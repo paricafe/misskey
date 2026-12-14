@@ -222,7 +222,11 @@
 			|| (storedScheme !== 'light' && storedDark !== 'false' && prefersDark);
 		const validScheme = cachedPakki && (cachedPakki.colorScheme === 'dark' || cachedPakki.colorScheme === 'light');
 		const validContrast = cachedPakki && (cachedPakki.contrast === 'high' || cachedPakki.contrast === 'medium' || cachedPakki.contrast === 'low');
-		const bootPalette = (validScheme && validContrast && cachedPakki.bg && cachedPakki.fg && cachedPakki.accent && cachedPakki.htmlThemeColor)
+		// Older Pakki caches could contain a custom palette for the same scheme and contrast.
+		const builtinId = validScheme && validContrast
+			? 'pakki-' + cachedPakki.colorScheme + (cachedPakki.contrast === 'high' ? '' : '-' + cachedPakki.contrast)
+			: null;
+		const bootPalette = (builtinId && cachedPakki.id === builtinId && cachedPakki.bg && cachedPakki.fg && cachedPakki.accent && cachedPakki.htmlThemeColor)
 			? cachedPakki
 			: (fallbackDark
 				? { bg: '#0c0c0e', fg: '#dcdce2', accent: '#d4d4dc', htmlThemeColor: '#0c0c0e', colorScheme: 'dark', contrast: 'medium' }

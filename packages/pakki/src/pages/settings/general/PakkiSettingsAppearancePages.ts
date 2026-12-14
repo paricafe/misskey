@@ -16,7 +16,7 @@ import {
 	subscribePakkiFontSize,
 } from '../../../core/font-size.js';
 import { getPakkiCopy } from '../../../core/pakki-copy.js';
-import { getPakkiTheme, isPakkiBuiltinTheme } from '../../../core/pakki-palette.js';
+import { getPakkiTheme } from '../../../core/pakki-palette.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -24,12 +24,7 @@ import {
 	usePakkiStoreValue,
 } from '../../../core/settings-context.js';
 import { pakkiStorage } from '../../../core/storage.js';
-import {
-	pakkiAlert,
-	pakkiInputText,
-	pakkiSuccess,
-	pakkiToast,
-} from '../../../overlays/PakkiOverlayHost.js';
+import { pakkiToast } from '../../../overlays/PakkiOverlayHost.js';
 import {
 	PakkiButton,
 	PakkiCodeEditor,
@@ -44,80 +39,6 @@ import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import { PakkiSettingsDisplayOptions, usePreferenceVisibility } from './PakkiSettingsPreferencesPage.js';
 import styles from './pakki-settings-general.module.scss';
 import type { PakkiContrastLevel, PakkiFontPreset } from '../../../core/types.js';
-import type { Theme } from '@@/js/theme.js';
-
-const BUILTIN_LIGHT_THEMES: readonly Theme[] = [
-	{
-		id: 'l-light',
-		name: 'Misskey Light',
-		author: 'syuilo',
-		base: 'light',
-		props: {
-			accent: '#86b300',
-			bg: '#f5f5f5',
-			fg: '#5f5f5f',
-			panel: '#ffffff',
-			divider: 'rgba(0, 0, 0, 0.08)',
-		},
-	},
-];
-
-const BUILTIN_DARK_THEMES: readonly Theme[] = [
-	{
-		id: 'd-dark',
-		name: 'Misskey Dark',
-		author: 'syuilo',
-		base: 'dark',
-		props: {
-			accent: '#98c900',
-			bg: '#1c1d1f',
-			fg: '#dadada',
-			panel: '#242629',
-			divider: 'rgba(255, 255, 255, 0.08)',
-		},
-	},
-	{
-		id: 'd-midnight',
-		name: 'Midnight',
-		author: 'syuilo',
-		base: 'dark',
-		props: {
-			accent: '#42a5f5',
-			bg: '#0d1117',
-			fg: '#e6edf3',
-			panel: '#161b22',
-			divider: 'rgba(255, 255, 255, 0.1)',
-		},
-	},
-];
-
-function isValidThemeRecord(candidate: unknown): candidate is Theme {
-	if (!candidate || typeof candidate !== 'object') return false;
-	const obj = candidate as Record<string, unknown>;
-	return (
-		typeof obj.id === 'string'
-		&& typeof obj.name === 'string'
-		&& (obj.base === 'light' || obj.base === 'dark')
-		&& Boolean(obj.props && typeof obj.props === 'object')
-	);
-}
-
-function getThemeProp(theme: Theme, key: string, fallback: string): string {
-	const value = theme.props[key];
-	return typeof value === 'string' && value.trim().length > 0 ? value : fallback;
-}
-
-function dedupeThemes(list: readonly Theme[]): Theme[] {
-	const seen = new Set<string>();
-	const result: Theme[] = [];
-	for (const item of list) {
-		if (!seen.has(item.id)) {
-			seen.add(item.id);
-			result.push(item);
-		}
-	}
-	return result;
-}
 
 export function PakkiSettingsAppearancePage() {
 	const bridge = useOptionalPakkiBridge();
@@ -145,7 +66,6 @@ export function PakkiSettingsAppearancePage() {
 
 function ThemeOptions() {
 	const visible = usePreferenceVisibility();
-	const bridge = useOptionalPakkiSettingsBridge();
 	const [storeSyncDeviceDarkMode, setStoreSyncDeviceDarkMode] = usePakkiStoreValue<
 		boolean | undefined
 	>('syncDeviceDarkMode', undefined);
@@ -154,10 +74,7 @@ function ThemeOptions() {
 		true,
 	);
 	const [darkMode, setDarkMode] = usePakkiStoreValue<boolean>('darkMode', false);
-	const [lightTheme, setLightTheme] = usePakkiPref<Theme | null>('lightTheme', null);
-	const [darkTheme, setDarkTheme] = usePakkiPref<Theme | null>('darkTheme', null);
 	const [contrast] = usePakkiPref<PakkiContrastLevel>('pakkiContrast', 'medium');
-	const [savedThemes, setSavedThemes] = usePakkiPref<Theme[]>('themes', []);
 
 	const syncDeviceDarkMode =
 		storeSyncDeviceDarkMode !== undefined
@@ -176,106 +93,17 @@ function ThemeOptions() {
 		[setPrefSyncDeviceDarkMode, setStoreSyncDeviceDarkMode],
 	);
 
-	const customList = useMemo(
-		() => (Array.isArray(savedThemes) ? savedThemes.filter(isValidThemeRecord) : []),
-		[savedThemes],
-	);
-
 	useEffect(() => {
 		setViewMode(darkMode ? 'dark' : 'light');
 	}, [darkMode]);
 
-	const palette = getPakkiTheme(viewMode === 'dark', contrast);
-	const selected = viewMode === 'light' ? lightTheme : darkTheme;
-	const activeTheme = isValidThemeRecord(selected) && selected.base === viewMode && !isPakkiBuiltinTheme(selected)
-		? selected
-		: palette;
-	const availableThemes = dedupeThemes([
-		palette,
-		...customList.filter(t => t.base === viewMode && !isPakkiBuiltinTheme(t)),
-		...(viewMode === 'light' ? BUILTIN_LIGHT_THEMES : BUILTIN_DARK_THEMES),
-		activeTheme,
-	]);
-
-	const selectTheme = useCallback(
-		(theme: Theme) => {
-			if (viewMode === 'light' || theme.base === 'light') {
-				setLightTheme(theme);
-			} else {
-				setDarkTheme(theme);
-			}
-			pakkiToast(theme.name);
-		},
-		[setDarkTheme, setLightTheme, viewMode],
-	);
-
-	const handleImportTheme = useCallback(async () => {
-		const res = await pakkiInputText({
-			title: pakkiI18n.ts._theme.install,
-			text: pakkiI18n.ts._theme.code,
-			default: '',
-		});
-		if (res.canceled || !res.result?.trim()) return;
-		try {
-			const parsed = JSON.parse(res.result) as Record<string, unknown>;
-			const base = parsed.base === 'dark' ? 'dark' : parsed.base === 'light' ? 'light' : null;
-			if (
-				!base
-				|| typeof parsed.name !== 'string'
-				|| !parsed.props
-				|| typeof parsed.props !== 'object'
-			) {
-				await pakkiAlert({
-					type: 'error',
-					text: pakkiI18n.ts._theme.invalid,
-				});
-				return;
-			}
-			const imported: Theme = {
-				id:
-					typeof parsed.id === 'string' && parsed.id.trim().length > 0
-						? parsed.id.trim()
-						: `custom-${Date.now()}`,
-				name: parsed.name.trim(),
-				author: typeof parsed.author === 'string' ? parsed.author : 'custom',
-				base,
-				props: parsed.props as Record<string, string>,
-			};
-			const nextCustom = [...customList.filter((item) => item.id !== imported.id), imported];
-			setSavedThemes(nextCustom);
-			if (base === 'light') {
-				setLightTheme(imported);
-				setViewMode('light');
-			} else {
-				setDarkTheme(imported);
-				setViewMode('dark');
-			}
-			pakkiSuccess();
-		} catch {
-			await pakkiAlert({
-				type: 'error',
-				text: pakkiI18n.ts._theme.invalid,
-			});
-		}
-	}, [customList, setDarkTheme, setLightTheme, setSavedThemes]);
-
+	const activeTheme = getPakkiTheme(viewMode === 'dark', contrast);
 	const handleExportTheme = useCallback(() => {
 		copyPakkiClipboardText(JSON.stringify(activeTheme, null, 2));
 		pakkiToast(pakkiI18n.ts.copiedToClipboard);
 	}, [activeTheme]);
 
-	const previewBg = getThemeProp(
-		activeTheme,
-		'bg',
-		viewMode === 'dark' ? '#1c1d1f' : '#f5f5f5',
-	);
-	const previewPanel = getThemeProp(
-		activeTheme,
-		'panel',
-		viewMode === 'dark' ? '#242629' : '#ffffff',
-	);
-	const previewAccent = getThemeProp(activeTheme, 'accent', '#86b300');
-	const previewFg = getThemeProp(activeTheme, 'fg', viewMode === 'dark' ? '#dadada' : '#5f5f5f');
+	const { bg, panel, accent, fg, fgOnAccent } = activeTheme.props;
 
 	return h(
 		Fragment,
@@ -361,8 +189,8 @@ function ThemeOptions() {
 					{
 						className: styles.themePreviewCard,
 						style: {
-							background: previewBg,
-							color: previewFg,
+							background: bg,
+							color: fg,
 						},
 					},
 					h(
@@ -374,8 +202,8 @@ function ThemeOptions() {
 							{
 								className: styles.themePreviewBadge,
 								style: {
-									background: previewAccent,
-									color: getThemeProp(activeTheme, 'fgOnAccent', '#ffffff'),
+									background: accent,
+									color: fgOnAccent,
 								},
 							},
 							viewMode === 'light' ? pakkiI18n.ts.light : pakkiI18n.ts.dark,
@@ -385,94 +213,19 @@ function ThemeOptions() {
 						'div',
 						{
 							style: {
-								background: previewPanel,
+								background: panel,
 								padding: '10px 12px',
 								borderRadius: 'var(--pakki-radius-xs)',
 								cornerShape: 'var(--pakki-corner)',
 							},
 						},
-						h('span', null, activeTheme.author ? `@${activeTheme.author}` : activeTheme.id),
+						h('span', null, activeTheme.author),
 					),
 				),
-				h(
-					'div',
-					{ className: styles.themeGrid },
-					availableThemes.map((theme) => {
-						const isSelected = activeTheme.id === theme.id;
-						const swatches = [
-							getThemeProp(theme, 'bg', previewBg),
-							getThemeProp(theme, 'panel', previewPanel),
-							getThemeProp(theme, 'accent', previewAccent),
-							getThemeProp(theme, 'fg', previewFg),
-						];
-						return h(
-							'button',
-							{
-								key: theme.id,
-								type: 'button',
-								className: cx(styles.themeCard, isSelected && styles.themeCardActive),
-								'aria-pressed': isSelected,
-								onClick: () => selectTheme(theme),
-							},
-							h(
-								'div',
-								{ className: styles.themeHeaderRow },
-								h('span', { className: styles.themeName }, theme.name),
-								isSelected
-									? h('i', { className: 'ti ti-check', 'aria-hidden': 'true' })
-									: null,
-							),
-							h('span', { className: styles.themeAuthor }, theme.author || theme.id),
-							h(
-								'div',
-								{ className: styles.themeSwatches },
-								swatches.map((color, idx) =>
-									h('span', {
-										key: idx,
-										className: styles.themeSwatch,
-										style: { backgroundColor: color },
-									}),
-								),
-							),
-						);
-					}),
-				),
-				h(
-					'div',
-					{ className: styles.rowActions },
-					h(
-						PakkiButton,
-						{
-							onClick: () => {
-								void handleImportTheme();
-							},
-						},
-						h('i', { className: 'ti ti-upload', 'aria-hidden': 'true' }),
-						' ',
-						pakkiI18n.ts._theme.install,
-					),
-					h(
-						PakkiButton,
-						{
-							onClick: handleExportTheme,
-						},
-						h('i', { className: 'ti ti-copy', 'aria-hidden': 'true' }),
-						' ',
-						pakkiI18n.ts._theme.copyThemeCode,
-					),
-					bridge
-						? h(
-							PakkiButton,
-							{
-								onClick: () => {
-									bridge.suggestReload();
-								},
-							},
-							h('i', { className: 'ti ti-refresh', 'aria-hidden': 'true' }),
-							' ',
-							pakkiI18n.ts.reload,
-						)
-						: null,
+				h(PakkiButton, { onClick: handleExportTheme },
+					h('i', { className: 'ti ti-copy', 'aria-hidden': 'true' }),
+					' ',
+					pakkiI18n.ts._theme.copyThemeCode,
 				),
 			),
 		),

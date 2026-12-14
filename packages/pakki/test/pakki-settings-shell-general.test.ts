@@ -959,8 +959,15 @@ describe('Pakki settings shell and general pages', () => {
 			initialStore: { darkMode: false },
 		});
 		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
-		expect(container.querySelector('button[aria-pressed="true"]')?.textContent).toContain('Pakki Light');
-		expect(container.textContent).toContain('Saved Light');
+		expect(container.textContent).toContain('Pakki Light');
+		expect(container.textContent).toContain('pari.cafe');
+		expect(container.textContent).not.toContain('Saved Light');
+		expect(container.textContent).not.toContain(pakkiI18n.ts._theme.install);
+		await clickEl(container.querySelectorAll('[role="tab"]')[1]);
+		expect(container.textContent).toContain('Pakki Dark');
+		expect(container.textContent).toContain('pari.cafe');
+		expect(container.textContent).not.toContain('Misskey Dark');
+		expect(container.textContent).not.toContain('Midnight');
 	});
 
 	it('combines theme, live font preview, contrast and available display options with a Custom CSS link', async () => {
@@ -971,7 +978,7 @@ describe('Pakki settings shell and general pages', () => {
 
 		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
 		await flushUi();
-		expect(container.textContent).toContain('Misskey Light');
+		expect(container.textContent).not.toContain('Misskey Light');
 		expect(container.textContent).toContain('Pari Plus!');
 		expect(container.querySelector('a[href="/settings/custom-css"]')).not.toBeNull();
 		for (const key of ['fontSize', 'useSystemFont', 'squareAvatars', 'useStickyIcons', 'animation', 'instanceTicker']) {
@@ -984,12 +991,6 @@ describe('Pakki settings shell and general pages', () => {
 		await clickEl(mfm!.querySelector('button[aria-label]'));
 		expect(openPerPrefMenu).toHaveBeenCalledWith('animatedMfm', expect.any(HTMLElement), false);
 		expect(container.querySelector('[data-pakki-emoji-style="twemoji"]')).not.toBeNull();
-
-		const themeCard = Array.from(container.querySelectorAll('button')).find((b) =>
-			(b.textContent ?? '').includes('Misskey Light'),
-		) ?? null;
-		await clickEl(themeCard);
-		expect((prefValues.lightTheme as { id?: string })?.id).toBe('l-light');
 
 		const sizeControl = container.querySelector('[role="slider"]');
 		expect(sizeControl).not.toBeNull();

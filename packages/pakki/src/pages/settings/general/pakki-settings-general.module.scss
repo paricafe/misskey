@@ -157,85 +157,6 @@
 	font-weight: 700;
 }
 
-.themeGrid {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
-	gap: 10px;
-}
-
-.themeCard {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding: 12px;
-	border-radius: var(--pakki-radius-sm);
-	corner-shape: var(--pakki-corner);
-	border: 1px solid var(--MI_THEME-divider);
-	background: var(--MI_THEME-panel);
-	color: var(--MI_THEME-fg);
-	font: inherit;
-	text-align: left;
-	cursor: pointer;
-	min-width: 0;
-	transition:
-		border-color 150ms ease,
-		background-color 150ms ease,
-		box-shadow 150ms ease;
-
-	&:hover {
-		border-color: var(--MI_THEME-accent);
-	}
-
-	&:focus-visible {
-		outline: 2px solid var(--MI_THEME-accent);
-		outline-offset: 2px;
-	}
-}
-
-.themeCardActive {
-	border-color: var(--MI_THEME-accent);
-	box-shadow: 0 0 0 1px var(--MI_THEME-accent);
-}
-
-.themeHeaderRow {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	min-width: 0;
-}
-
-.themeName {
-	font-weight: 700;
-	font-size: 0.92em;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.themeAuthor {
-	font-size: 0.8em;
-	opacity: 0.72;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.themeSwatches {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	margin-top: 4px;
-}
-
-.themeSwatch {
-	width: 16px;
-	height: 16px;
-	border-radius: 999px;
-	border: 1px solid rgba(128, 128, 128, 0.28);
-	flex-shrink: 0;
-}
-
 .pageStack[data-pakki-page="appearance"] {
 	container: pari / inline-size;
 }
@@ -290,12 +211,21 @@
 	text-wrap: pretty;
 }
 
-.pariFontGrid {
+.pariFontGrid,
+.pariOptionGrid {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 10px;
 	contain: layout paint;
 	overflow-clip-margin: 5px;
+
+	// Keep each set of cards on one backing layer during asynchronous touch scrolling.
+	@media (pointer: coarse) {
+		transform: translateZ(0);
+	}
+}
+
+.pariFontGrid {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
 }
 
 @container pari (max-width: 31rem) {
@@ -308,9 +238,6 @@
 	position: relative;
 	min-width: 0;
 	gap: 6px;
-	appearance: none;
-	-webkit-appearance: none;
-	touch-action: manipulation;
 
 	.pariOptionTitle {
 		padding-inline-end: 1.5em;
@@ -379,7 +306,6 @@
 }
 
 .pariOptionGrid {
-	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: 8px;
 
@@ -394,6 +320,9 @@
 }
 
 .pariOptionCard {
+	appearance: none;
+	-webkit-appearance: none;
+	touch-action: manipulation;
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
@@ -560,7 +489,6 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.dayNightTab,
-	.themeCard,
 	.pariOptionCard,
 	.emojiChip,
 	.emojiChipRemove {

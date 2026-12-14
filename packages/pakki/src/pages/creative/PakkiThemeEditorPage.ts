@@ -191,13 +191,15 @@ export function PakkiThemeEditorPage() {
 			name,
 			...(description.trim() !== '' ? { desc: description } : {}),
 		};
-		await themeBridge.saveAndApplyTheme(nextTheme);
+		const code = themeBridge.stringifyThemeCode(nextTheme);
 		setTheme(nextTheme);
-		setThemeCode(themeBridge.stringifyThemeCode(nextTheme));
-		await pakkiAlert({
-			type: 'success',
-			text: pakkiI18n.tsx._theme.installed({ name: nextTheme.name }),
-		});
+		setThemeCode(code);
+		const anchor = window.document.createElement('a');
+		const url = URL.createObjectURL(new Blob([code], { type: 'application/json5' }));
+		anchor.href = url;
+		anchor.download = name + '.json5';
+		anchor.click();
+		window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}, [description, theme, themeBridge]);
 
 	const metadata = useMemo(() => ({
@@ -213,7 +215,7 @@ export function PakkiThemeEditorPage() {
 		handler: () => setShowPreview((prev) => !prev),
 	}, {
 		asFullButton: true,
-		icon: 'ti ti-check',
+		icon: 'ti ti-download',
 		text: pakkiI18n.ts.saveAs,
 		handler: () => { void handleSaveAs(); },
 	}], [handleSaveAs]);

@@ -119,12 +119,9 @@ function createThemeBridge(overrides: Partial<PakkiThemeHostBridge> = {}): Pakki
 		})),
 		colorsEqual: (a, b) => a.toLowerCase() === b.toLowerCase(),
 		stringifyThemeCode: (theme) => JSON.stringify(theme, null, '\t'),
-		parseThemeCode: (code) => JSON.parse(code) as PakkiThemeJson,
 		parseThemeCodeLoose: (code) => JSON.parse(code) as PakkiThemeJson,
 		previewTheme: vi.fn(),
 		clearPreview: vi.fn(),
-		saveAndApplyTheme: vi.fn(async () => {}),
-		installThemeCode: vi.fn(async () => {}),
 		parsePluginMeta: vi.fn(async () => ({
 			name: 'Sample Plugin',
 			version: '1.0.0',
@@ -226,7 +223,7 @@ describe('Batch 6.3: Creative Tools & Dev Utilities', () => {
 		expect(container!.textContent).toContain('PakkiInput');
 	});
 
-	it('updates theme colors, previews changes, handles invalid code alert, and saves in PakkiThemeEditorPage', async () => {
+	it('previews theme changes and exports a draft without installing it', async () => {
 		const themeBridge = createThemeBridge();
 		const bridge = createBridge({ theme: themeBridge });
 
@@ -266,6 +263,7 @@ describe('Batch 6.3: Creative Tools & Dev Utilities', () => {
 		)!;
 		expect(applyBtn).toBeTruthy();
 
+		const download = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 		const saveAsBtn = Array.from(container!.querySelectorAll('button')).find((b) =>
 			b.getAttribute('aria-label') === i18n.ts.saveAs || b.title === i18n.ts.saveAs,
 		)!;
@@ -290,7 +288,8 @@ describe('Batch 6.3: Creative Tools & Dev Utilities', () => {
 		});
 		await flushMicrotasks();
 
-		expect(themeBridge.saveAndApplyTheme).toHaveBeenCalledWith(expect.objectContaining({ name: 'Monochrome Silk' }));
+		expect(download).toHaveBeenCalledTimes(1);
+		expect(download.mock.contexts[0]).toMatchObject({ download: 'Monochrome Silk.json5' });
 
 		act(() => {
 			activeRoot!.unmount();
@@ -356,7 +355,7 @@ describe('Batch 6.3: Creative Tools & Dev Utilities', () => {
 		expect(abortSpy).toHaveBeenCalledTimes(1);
 	});
 
-	it('handles PakkiInstallExtensionsPage invalid params, hash mismatch, plugin/theme install, and redirect', async () => {
+	it('handles PakkiInstallExtensionsPage invalid params, hash mismatch, plugin installation, unsupported themes and redirect', async () => {
 		const i18n = createTestPakkiI18n();
 		const bridge = createBridge();
 
@@ -420,7 +419,19 @@ describe('Batch 6.3: Creative Tools & Dev Utilities', () => {
 		await flushMicrotasks();
 		expect(themeBridge.installPluginCode).toHaveBeenCalledTimes(1);
 
-		// 4. Redirect preserving query string
+		setPakkiApiRuntime(createTestApiRuntime(vi.fn(async () => ({ type: 'theme', data: '{}' }))));
+		await act(async () => {
+			activeRoot!.render(
+				h(PakkiHostProvider, { bridge: pluginBridge },
+					h(PakkiInstallExtensionsPage, { query: new URLSearchParams('url=https://example.com/t.json&hash=abcd') }),
+				),
+			);
+		});
+		await flushMicrotasks();
+		expect(container!.textContent).toContain(i18n.ts._externalResourceInstaller._errors._resourceTypeNotSupported.title);
+		expect(themeBridge.installPluginCode).toHaveBeenCalledTimes(1);
+
+		// Redirect preserving query string
 		const navigate = vi.fn();
 		const redirectBridge = createBridge({ navigate });
 		await act(async () => {

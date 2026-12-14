@@ -19,7 +19,6 @@ import { usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-creative.module.scss';
 
 type ParsedPluginExtension = {
-	type: 'plugin';
 	raw: string;
 	meta: {
 		name: string;
@@ -29,18 +28,6 @@ type ParsedPluginExtension = {
 		permissions?: string[];
 	};
 };
-
-type ParsedThemeExtension = {
-	type: 'theme';
-	raw: string;
-	meta: {
-		name: string;
-		author: string;
-		base?: 'light' | 'dark';
-	};
-};
-
-type ParsedExtension = ParsedPluginExtension | ParsedThemeExtension;
 
 type InstallerErrorState = {
 	title: string;
@@ -61,7 +48,7 @@ export function PakkiInstallExtensionsPage({ query }: PakkiInstallExtensionsPage
 	const hash = query.get('hash');
 
 	const [phase, setPhase] = useState<'loading' | 'confirm' | 'error'>('loading');
-	const [extension, setExtension] = useState<ParsedExtension | null>(null);
+	const [extension, setExtension] = useState<ParsedPluginExtension | null>(null);
 	const [errorInfo, setErrorInfo] = useState<InstallerErrorState | null>(null);
 	const [installing, setInstalling] = useState(false);
 
@@ -152,7 +139,6 @@ export function PakkiInstallExtensionsPage({ query }: PakkiInstallExtensionsPage
 					const meta = await themeBridge.parsePluginMeta(res.data);
 					if (cancelled) return;
 					setExtension({
-						type: 'plugin',
 						raw: res.data,
 						meta,
 					});
@@ -162,35 +148,6 @@ export function PakkiInstallExtensionsPage({ query }: PakkiInstallExtensionsPage
 					setErrorInfo({
 						title: pakkiI18n.ts._externalResourceInstaller._errors._pluginParseFailed.title,
 						description: pakkiI18n.ts._externalResourceInstaller._errors._pluginParseFailed.description,
-					});
-					setPhase('error');
-				}
-				return;
-			}
-
-			if (res.type === 'theme') {
-				try {
-					if (!themeBridge) throw new Error('Missing theme/plugin bridge');
-					const parsed = themeBridge.parseThemeCode(res.data);
-					if (cancelled) return;
-					setExtension({
-						type: 'theme',
-						raw: res.data,
-						meta: {
-							name: parsed.name,
-							author: parsed.author,
-							base: parsed.base,
-						},
-					});
-					setPhase('confirm');
-				} catch (err) {
-					if (cancelled) return;
-					const msg = err instanceof Error ? err.message.toLowerCase() : '';
-					setErrorInfo({
-						title: pakkiI18n.ts._externalResourceInstaller._errors._themeParseFailed.title,
-						description: msg === 'this theme is already installed'
-							? pakkiI18n.ts._theme.alreadyInstalled
-							: pakkiI18n.ts._externalResourceInstaller._errors._themeParseFailed.description,
 					});
 					setPhase('error');
 				}
@@ -215,40 +172,21 @@ export function PakkiInstallExtensionsPage({ query }: PakkiInstallExtensionsPage
 		setInstalling(true);
 		const themeBridge = bridge.actions.theme;
 		try {
-			if (extension.type === 'plugin') {
-				try {
-					await themeBridge.installPluginCode(extension.raw, extension.meta);
-					void pakkiSuccess();
-					closeTimerRef.current = window.setTimeout(() => {
-						closeInstaller();
-					}, 3000);
-				} catch {
-					setErrorInfo({
-						title: pakkiI18n.ts._externalResourceInstaller._errors._pluginInstallFailed.title,
-						description: pakkiI18n.ts._externalResourceInstaller._errors._pluginInstallFailed.description,
-					});
-					setPhase('error');
-				}
-			} else {
-				await themeBridge.installThemeCode(extension.raw);
-				void pakkiSuccess();
-				closeTimerRef.current = window.setTimeout(() => {
-					closeInstaller();
-				}, 3000);
-			}
+			await themeBridge.installPluginCode(extension.raw, extension.meta);
+			void pakkiSuccess();
+			closeTimerRef.current = window.setTimeout(closeInstaller, 3000);
+		} catch {
+			setErrorInfo({
+				title: pakkiI18n.ts._externalResourceInstaller._errors._pluginInstallFailed.title,
+				description: pakkiI18n.ts._externalResourceInstaller._errors._pluginInstallFailed.description,
+			});
+			setPhase('error');
 		} finally {
 			setInstalling(false);
 		}
 	};
 
 	const permissionsDict = pakkiI18n.ts._permissions as Record<string, string | undefined>;
-	const baseLabel = extension?.type === 'theme'
-		? ({
-			light: pakkiI18n.ts.light,
-			dark: pakkiI18n.ts.dark,
-			none: pakkiI18n.ts.none,
-		}[extension.meta.base ?? 'none'])
-		: null;
 
 	return h('div', { className: styles.installerSpacer, 'data-pakki-page': 'install-extensions' },
 		h('div', { className: styles.stack },
@@ -278,14 +216,12 @@ export function PakkiInstallExtensionsPage({ query }: PakkiInstallExtensionsPage
 			phase === 'confirm' && extension && h('div', { className: styles.extInstallerRoot },
 				h('div', { className: styles.extInstallerIconWrapper },
 					h('i', {
-						className: extension.type === 'plugin' ? 'ti ti-plug' : 'ti ti-palette',
+						className: 'ti ti-plug',
 						'aria-hidden': true,
 					}),
 				),
 				h('h2', { className: styles.extInstallerTitle },
-					extension.type === 'plugin'
-						? pakkiI18n.ts._externalResourceInstaller._plugin.title
-						: pakkiI18n.ts._externalResourceInstaller._theme.title,
+					pakkiI18n.ts._externalResourceInstaller._plugin.title,
 				),
 				h(PakkiInfo, { warn: true }, pakkiI18n.ts._externalResourceInstaller.checkVendorBeforeInstall),
 				h(PakkiFolder, {
@@ -304,35 +240,30 @@ export function PakkiInstallExtensionsPage({ query }: PakkiInstallExtensionsPage
 							value: extension.meta.author,
 						}),
 					),
-					extension.type === 'plugin'
-						? h('div', { className: styles.smallStack },
-							h(PakkiKeyValue, {
-								keyLabel: pakkiI18n.ts.description,
-								value: extension.meta.description ?? pakkiI18n.ts.none,
-							}),
-							h(PakkiKeyValue, {
-								keyLabel: pakkiI18n.ts.version,
-								value: extension.meta.version,
-							}),
-							h(PakkiKeyValue, {
-								keyLabel: pakkiI18n.ts.permission,
-								value: extension.meta.permissions && extension.meta.permissions.length > 0
-									? h('ul', { className: styles.extInstallerKVList },
-										extension.meta.permissions.map((perm) => h('li', { key: perm }, permissionsDict[perm] ?? perm)),
-									)
-									: pakkiI18n.ts.none,
-							}),
-						)
-						: h(PakkiKeyValue, {
-							keyLabel: pakkiI18n.ts._externalResourceInstaller._meta.base,
-							value: baseLabel ?? pakkiI18n.ts.none,
+					h('div', { className: styles.smallStack },
+						h(PakkiKeyValue, {
+							keyLabel: pakkiI18n.ts.description,
+							value: extension.meta.description ?? pakkiI18n.ts.none,
 						}),
+						h(PakkiKeyValue, {
+							keyLabel: pakkiI18n.ts.version,
+							value: extension.meta.version,
+						}),
+						h(PakkiKeyValue, {
+							keyLabel: pakkiI18n.ts.permission,
+							value: extension.meta.permissions && extension.meta.permissions.length > 0
+								? h('ul', { className: styles.extInstallerKVList },
+									extension.meta.permissions.map((perm) => h('li', { key: perm }, permissionsDict[perm] ?? perm)),
+								)
+								: pakkiI18n.ts.none,
+						}),
+					),
 				),
 				),
 				h(PakkiFolder, {
 					defaultOpen: false,
 					icon: h('i', { className: 'ti ti-code' }),
-					label: extension.type === 'plugin' ? pakkiI18n.ts._plugin.viewSource : pakkiI18n.ts._theme.code,
+					label: pakkiI18n.ts._plugin.viewSource,
 				}, h(PakkiCode, { code: extension.raw, forceShow: true })),
 				h('div', { className: styles.buttonsRow, style: { justifyContent: 'center' } },
 					h(PakkiButton, {

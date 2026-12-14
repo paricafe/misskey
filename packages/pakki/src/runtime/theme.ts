@@ -5,7 +5,7 @@
 
 import { isSafeMode } from '@@/js/config.js';
 import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/runtime/types.js';
-import { getPakkiBootThemeCache, getPakkiTheme, isPakkiBuiltinTheme } from '@/core/pakki-palette.js';
+import { getPakkiBootThemeCache, getPakkiTheme } from '@/core/pakki-palette.js';
 import { commitPref, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { resolveViewportMode } from '@/core/viewport.js';
@@ -13,7 +13,6 @@ import { compileTheme, toHexColorString } from '@/runtime/theme-compiler.js';
 import { revealPakkiTheme } from '@/ui/pakki-theme-motion.js';
 
 let previewTheme: PakkiThemeData | null = null;
-let overrideTheme: PakkiThemeData | null = null;
 let lastAppliedThemeKey: string | PakkiThemeData | null = null;
 let lastAppliedBootKey: string | null = null;
 let stopListeners: (() => void) | null = null;
@@ -87,21 +86,13 @@ export function applyPakkiDocumentState(opts: {
 	const font = getPref('pakkiFont');
 	const animation = getPref('animation');
 	const viewport = opts.viewport ?? resolveViewportMode();
-	const schemeBase = darkMode ? 'dark' : 'light';
-	const savedPrefTheme = darkMode ? getPref('darkTheme') : getPref('lightTheme');
-	if (overrideTheme && savedPrefTheme && savedPrefTheme.id !== overrideTheme.id && overrideTheme.base === schemeBase) {
-		overrideTheme = null;
-	}
-	const persistedCustomTheme = savedPrefTheme && !isPakkiBuiltinTheme(savedPrefTheme) ? savedPrefTheme : null;
-	const scopedOverride = overrideTheme && overrideTheme.base === schemeBase ? overrideTheme : null;
-	const activeCustomTheme = previewTheme ?? scopedOverride ?? persistedCustomTheme;
 	const isPreview = previewTheme != null;
 
 	for (const el of [html, body]) {
 		const data = el.dataset;
 		if (data.ui !== 'pakki') data.ui = 'pakki';
 		if (data.pakkiThemePreview !== String(isPreview)) data.pakkiThemePreview = String(isPreview);
-		if (data.pakkiCustomTheme !== String(activeCustomTheme != null)) data.pakkiCustomTheme = String(activeCustomTheme != null);
+		if (data.pakkiCustomTheme !== String(isPreview)) data.pakkiCustomTheme = String(isPreview);
 		if (data.pakkiFont !== font) data.pakkiFont = font;
 		if (data.pakkiContrast !== contrast) data.pakkiContrast = contrast;
 	}
@@ -121,9 +112,9 @@ export function applyPakkiDocumentState(opts: {
 	html.classList.toggle('useSystemFont', Boolean(getPref('useSystemFont')));
 	applyCustomCssStyle(getPref('customCss'));
 
-	const themeKey = activeCustomTheme ?? `${darkMode}:${contrast}`;
+	const themeKey = previewTheme ?? `${darkMode}:${contrast}`;
 	if (lastAppliedThemeKey !== themeKey) {
-		applyThemeCssVars(activeCustomTheme ?? getPakkiTheme(darkMode, contrast), typeof themeKey === 'string' ? themeKey : undefined);
+		applyThemeCssVars(previewTheme ?? getPakkiTheme(darkMode, contrast), typeof themeKey === 'string' ? themeKey : undefined);
 		lastAppliedThemeKey = themeKey;
 		lastAppliedBootKey = null;
 	}
@@ -133,12 +124,6 @@ export function applyPakkiDocumentState(opts: {
 	if (lastAppliedBootKey !== bootKey) {
 		lastAppliedBootKey = bootKey;
 		const baseBoot = getPakkiBootThemeCache(darkMode, contrast);
-		if (activeCustomTheme) {
-			for (const key of ['bg', 'fg', 'accent', 'htmlThemeColor'] as const) {
-				const color = html.style.getPropertyValue(`--MI_THEME-${key}`);
-				if (color) baseBoot[key] = toHexColorString(color);
-			}
-		}
 		pakkiStorage.setItemAsJson('pakkiBootTheme', { ...baseBoot, font });
 		pakkiStorage.setItem('colorScheme', baseBoot.colorScheme);
 		pakkiStorage.setItem('darkMode', darkMode ? 'true' : 'false');
@@ -223,16 +208,6 @@ export function setPakkiFontPreset(preset: PakkiFontPreset): void {
 
 export function setPreviewTheme(theme: PakkiThemeData | null): void {
 	previewTheme = theme;
-	lastAppliedThemeKey = null;
-	lastAppliedBootKey = null;
-	if (typeof window !== 'undefined') {
-		applyPakkiDocumentState({ isTimelineRoute: window.document.body.dataset.pakkiTimelineManaged === 'true' });
-	}
-	for (const fn of [...themeListeners]) fn();
-}
-
-export function applyCustomSavedTheme(theme: PakkiThemeData | null): void {
-	overrideTheme = theme;
 	lastAppliedThemeKey = null;
 	lastAppliedBootKey = null;
 	if (typeof window !== 'undefined') {

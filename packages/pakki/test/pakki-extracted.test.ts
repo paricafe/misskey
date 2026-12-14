@@ -217,12 +217,18 @@ afterEach(() => {
 
 describe('packages/pakki standalone extraction', () => {
 	test('pakki-palette returns exact high/medium/low themes and boot cache', () => {
+		for (const dark of [false, true]) {
+			for (const level of ['high', 'medium', 'low'] as const) {
+				expect(getPakkiTheme(dark, level).author).toBe('pari.cafe');
+			}
+		}
 		expect(getPakkiTheme(false, 'high')).toBe(PAKKI_LIGHT_THEME);
 		expect(getPakkiTheme(true, 'high')).toBe(PAKKI_DARK_THEME);
 		expect(getPakkiTheme(false, 'medium').id).toBe('pakki-light-medium');
 		expect(getPakkiTheme(true, 'low').id).toBe('pakki-dark-low');
 
 		const bootCache = getPakkiBootThemeCache(true, 'medium');
+		expect(bootCache.id).toBe('pakki-dark-medium');
 		expect(bootCache.colorScheme).toBe('dark');
 		expect(bootCache.contrast).toBe('medium');
 		expect(bootCache.bg).toBe('#0c0c0e');

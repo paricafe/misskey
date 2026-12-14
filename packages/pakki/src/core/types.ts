@@ -518,12 +518,9 @@ export type PakkiThemeHostBridge = {
 	getBaseThemeProps: (base: 'light' | 'dark') => Record<string, string>;
 	colorsEqual: (a: string, b: string) => boolean;
 	stringifyThemeCode: (theme: PakkiThemeJson) => string;
-	parseThemeCode: (code: string) => PakkiThemeJson;
 	parseThemeCodeLoose: (code: string) => PakkiThemeJson;
 	previewTheme: (theme: PakkiThemeJson) => void;
 	clearPreview: () => void;
-	saveAndApplyTheme: (theme: PakkiThemeJson) => Promise<void>;
-	installThemeCode: (code: string) => Promise<void>;
 	parsePluginMeta: (code: string) => Promise<{
 		name: string;
 		version: string;

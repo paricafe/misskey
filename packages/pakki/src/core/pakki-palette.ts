@@ -9,7 +9,7 @@ import type { PakkiContrastLevel } from './types.js';
 export const PAKKI_LIGHT_THEME: Theme = {
 	id: 'pakki-light',
 	name: 'Pakki Light',
-	author: 'misskey-project',
+	author: 'pari.cafe',
 	desc: 'Monochrome editorial light theme for Pakki UI',
 	kind: 'light',
 	base: 'light',
@@ -85,7 +85,7 @@ export const PAKKI_LIGHT_THEME: Theme = {
 export const PAKKI_DARK_THEME: Theme = {
 	id: 'pakki-dark',
 	name: 'Pakki Dark',
-	author: 'misskey-project',
+	author: 'pari.cafe',
 	desc: 'Monochrome editorial dark theme for Pakki UI',
 	kind: 'dark',
 	base: 'dark',
@@ -354,6 +354,7 @@ const PAKKI_CONTRAST_OVERRIDES: Record<'light' | 'dark', Partial<Record<Exclude<
 };
 
 export type PakkiBootThemeCache = {
+	id: string;
 	bg: string;
 	fg: string;
 	accent: string;
@@ -368,6 +369,7 @@ export function getPakkiBootThemeCache(
 ): PakkiBootThemeCache {
 	const theme = getPakkiTheme(darkMode, contrast);
 	return {
+		id: theme.id,
 		bg: theme.props.bg,
 		fg: theme.props.fg,
 		accent: theme.props.accent,
@@ -375,15 +377,6 @@ export function getPakkiBootThemeCache(
 		colorScheme: darkMode ? 'dark' : 'light',
 		contrast,
 	};
-}
-
-export function isPakkiBuiltinTheme(theme: { id?: string; props?: unknown } | null | undefined): boolean {
-	if (!theme || !theme.props || typeof theme.props !== 'object') return true;
-	const id = typeof theme.id === 'string' ? theme.id : '';
-	return id === 'pakki-light'
-		|| id === 'pakki-dark'
-		|| id.startsWith('pakki-light-')
-		|| id.startsWith('pakki-dark-');
 }
 
 export function getPakkiTheme(darkMode: boolean, contrast: PakkiContrastLevel = 'medium'): Theme {

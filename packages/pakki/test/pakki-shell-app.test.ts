@@ -1932,6 +1932,7 @@ describe('pakki nav customization', () => {
 		const lightMed = getPakkiBootThemeCache(false);
 		const darkLow = getPakkiBootThemeCache(true, 'low');
 		expect(lightMed).toEqual({
+			id: 'pakki-light-medium',
 			bg: '#f8f8fa',
 			fg: '#26262c',
 			accent: '#2b2b33',

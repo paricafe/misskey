@@ -958,17 +958,16 @@ describe('Pakki theme base merge, persistence, CSS var cleanup and contrast sele
 		expect(htmlStyle.getPropertyValue('--MI_THEME-panelBorder')).toBe('');
 	});
 
-	it('applies persisted custom lightTheme/darkTheme in applyPakkiDocumentState and guards pakki-contrast.scss dark mode', async () => {
+	it('ignores saved non-Pakki themes outside the editor preview and guards pakki-contrast.scss dark mode', async () => {
 		const fs = await import('node:fs');
 		const path = await import('node:path');
 		const { commitPref, setStoreVal } = await import('@/runtime/preferences.js');
-		const { applyCustomSavedTheme, applyPakkiDocumentState, setPreviewTheme } = await import('@/runtime/theme.js');
+		const { applyPakkiDocumentState, setPreviewTheme } = await import('@/runtime/theme.js');
 
 		const prevDark = getPref('darkTheme' as never);
 		const prevLight = getPref('lightTheme' as never);
 		const prevDarkMode = (await import('@/runtime/preferences.js')).getStoreVal('darkMode');
 		try {
-			applyCustomSavedTheme(null);
 			setStoreVal('darkMode', true);
 			commitPref('darkTheme', {
 				id: 'persisted-dark',
@@ -978,17 +977,17 @@ describe('Pakki theme base merge, persistence, CSS var cleanup and contrast sele
 				props: { accent: '#ff5500' },
 			});
 			applyPakkiDocumentState({ isTimelineRoute: false });
-			expect(window.document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe('rgb(255, 85, 0)');
-			expect(window.document.body.dataset.pakkiCustomTheme).toBe('true');
 			const boot = window.localStorage.getItem('pakkiBootTheme');
-			expect(JSON.parse(boot!)).toMatchObject({ accent: '#ff5500', colorScheme: 'dark' });
-			setPreviewTheme(getPakkiTheme(false, 'low'));
+			expect(JSON.parse(boot!)).toMatchObject({ accent: getPakkiTheme(true, getPref('pakkiContrast')).props.accent, colorScheme: 'dark' });
+			expect(window.document.body.dataset.pakkiCustomTheme).toBe('false');
+			expect(window.document.documentElement.style.getPropertyValue('--MI_THEME-accent')).not.toBe('rgb(255, 85, 0)');
+			setPreviewTheme(getPref('darkTheme'));
+			expect(window.document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe('rgb(255, 85, 0)');
 			expect(window.localStorage.getItem('pakkiBootTheme')).toBe(boot);
 			setPreviewTheme(null);
 
-			// Switching back to built-in Pakki theme restores built-in tokens and clears custom flag
-			commitPref('darkTheme', getPakkiTheme(true, 'high'));
-			applyPakkiDocumentState({ isTimelineRoute: false });
+			expect(getPref('darkTheme')?.id).toBe('persisted-dark');
+			expect(window.document.documentElement.style.getPropertyValue('--MI_THEME-accent')).not.toBe('rgb(255, 85, 0)');
 			expect(window.document.body.dataset.pakkiCustomTheme).toBe('false');
 			expect(JSON.parse(window.localStorage.getItem('pakkiBootTheme')!).accent).toBe(getPakkiTheme(true, getPref('pakkiContrast')).props.accent);
 		} finally {

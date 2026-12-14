@@ -9,7 +9,6 @@ import tinycolor from 'tinycolor2';
 import { apiUrl, isSafeMode, url as serverUrl } from '@@/js/config.js';
 import darkTheme from '@@/themes/_dark.json5';
 import lightTheme from '@@/themes/_light.json5';
-import { parseThemeCode } from '@@/js/theme-code.js';
 import type { Interpreter } from '@syuilo/aiscript';
 import type { Value } from '@syuilo/aiscript/interpreter/value.js';
 import type * as Misskey from 'misskey-js';
@@ -27,8 +26,7 @@ import type {
 } from '@/runtime/types.js';
 import { pakkiAlert, pakkiInputText } from '@/overlays/PakkiOverlayHost.js';
 import { claimAchievement } from '@/runtime/achievements.js';
-import { commitPref, getPref, getStoreVal } from '@/runtime/preferences.js';
-import { applyCustomSavedTheme, setPreviewTheme } from '@/runtime/theme.js';
+import { setPreviewTheme } from '@/runtime/theme.js';
 
 function genClientId(): string {
 	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -358,29 +356,9 @@ export function createThemeHostBridge(): PakkiThemeHostBridge {
 		getBaseThemeProps: (base) => deepCloneValue(base === 'dark' ? darkBaseProps : lightBaseProps),
 		colorsEqual: (a, b) => tinycolor(a).toRgbString() === tinycolor(b).toRgbString(),
 		stringifyThemeCode: (theme) => JSON5.stringify(theme, null, '\t'),
-		parseThemeCode: (code) => parseThemeCode(code) as PakkiThemeJson,
 		parseThemeCodeLoose: (code) => JSON5.parse(code) as PakkiThemeJson,
 		previewTheme: (theme) => setPreviewTheme(theme as PakkiThemeData),
 		clearPreview: () => setPreviewTheme(null),
-		saveAndApplyTheme: async (theme) => {
-			const themeData = theme as PakkiThemeData;
-			const nextThemes = getPref('themes').filter((t) => t.id !== themeData.id).concat(themeData);
-			commitPref('themes', nextThemes);
-			if (getStoreVal('darkMode')) {
-				commitPref('darkTheme', themeData);
-			} else {
-				commitPref('lightTheme', themeData);
-			}
-			applyCustomSavedTheme(themeData);
-		},
-		installThemeCode: async (code) => {
-			const parsed = parseThemeCode(code) as PakkiThemeData;
-			const existing = getPref('themes');
-			if (existing.some((t) => t.id === parsed.id)) {
-				throw new Error('Theme already installed');
-			}
-			commitPref('themes', [...existing, parsed]);
-		},
 		parsePluginMeta: async (code) => {
 			if (!code) throw new Error('code is required');
 			const { Interpreter, Parser, utils } = await import('@syuilo/aiscript');
