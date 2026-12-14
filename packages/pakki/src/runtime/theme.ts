@@ -18,12 +18,15 @@ let lastAppliedThemeKey: string | PakkiThemeData | null = null;
 let lastAppliedBootKey: string | null = null;
 let stopListeners: (() => void) | null = null;
 const appliedThemeCssVars = new Set<string>();
+const builtInPalettes = new Map<string, ReturnType<typeof compileTheme>>();
 const themeListeners = new Set<() => void>();
 
-export function applyThemeCssVars(theme: PakkiThemeData): void {
+export function applyThemeCssVars(theme: PakkiThemeData, paletteKey?: string): void {
 	if (typeof window === 'undefined') return;
 	const html = window.document.documentElement;
-	const compiled = compileTheme(theme);
+	const cached = paletteKey ? builtInPalettes.get(paletteKey) : undefined;
+	const compiled = cached ?? compileTheme(theme);
+	if (paletteKey && !cached) builtInPalettes.set(paletteKey, compiled);
 	const scheme = theme.base === 'dark' ? 'dark' : 'light';
 	html.dataset.colorScheme = scheme;
 	html.style.setProperty('color-scheme', scheme);
@@ -34,7 +37,7 @@ export function applyThemeCssVars(theme: PakkiThemeData): void {
 			const varName = `--MI_THEME-${key}`;
 			nextVars.add(varName);
 			appliedThemeCssVars.add(varName);
-			html.style.setProperty(varName, value);
+			if (html.style.getPropertyValue(varName) !== value) html.style.setProperty(varName, value);
 		}
 	}
 	for (const varName of appliedThemeCssVars) {
@@ -94,19 +97,17 @@ export function applyPakkiDocumentState(opts: {
 	const activeCustomTheme = previewTheme ?? scopedOverride ?? persistedCustomTheme;
 	const isPreview = previewTheme != null;
 
-	html.dataset.ui = 'pakki';
-	body.dataset.ui = 'pakki';
-	html.dataset.pakkiThemePreview = isPreview ? 'true' : 'false';
-	body.dataset.pakkiThemePreview = isPreview ? 'true' : 'false';
-	html.dataset.pakkiCustomTheme = activeCustomTheme != null ? 'true' : 'false';
-	body.dataset.pakkiCustomTheme = activeCustomTheme != null ? 'true' : 'false';
-	body.dataset.pakkiAnimate = animation ? 'true' : 'false';
-	body.dataset.pakkiTimelineManaged = opts.isTimelineRoute ? 'true' : 'false';
-	body.dataset.pakkiViewport = viewport;
-	html.dataset.pakkiFont = font;
-	body.dataset.pakkiFont = font;
-	html.dataset.pakkiContrast = contrast;
-	body.dataset.pakkiContrast = contrast;
+	for (const el of [html, body]) {
+		const data = el.dataset;
+		if (data.ui !== 'pakki') data.ui = 'pakki';
+		if (data.pakkiThemePreview !== String(isPreview)) data.pakkiThemePreview = String(isPreview);
+		if (data.pakkiCustomTheme !== String(activeCustomTheme != null)) data.pakkiCustomTheme = String(activeCustomTheme != null);
+		if (data.pakkiFont !== font) data.pakkiFont = font;
+		if (data.pakkiContrast !== contrast) data.pakkiContrast = contrast;
+	}
+	if (body.dataset.pakkiAnimate !== String(animation)) body.dataset.pakkiAnimate = String(animation);
+	if (body.dataset.pakkiTimelineManaged !== String(opts.isTimelineRoute)) body.dataset.pakkiTimelineManaged = String(opts.isTimelineRoute);
+	if (body.dataset.pakkiViewport !== viewport) body.dataset.pakkiViewport = viewport;
 
 	html.style.setProperty('--MI-modalBgFilter', getPref('useBlurEffectForModal') ? 'blur(4px)' : 'none');
 	const useBlur = getPref('useBlurEffect');
@@ -122,7 +123,7 @@ export function applyPakkiDocumentState(opts: {
 
 	const themeKey = activeCustomTheme ?? `${darkMode}:${contrast}`;
 	if (lastAppliedThemeKey !== themeKey) {
-		applyThemeCssVars(activeCustomTheme ?? getPakkiTheme(darkMode, contrast));
+		applyThemeCssVars(activeCustomTheme ?? getPakkiTheme(darkMode, contrast), typeof themeKey === 'string' ? themeKey : undefined);
 		lastAppliedThemeKey = themeKey;
 		lastAppliedBootKey = null;
 	}

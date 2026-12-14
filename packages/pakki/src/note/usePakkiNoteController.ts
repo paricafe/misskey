@@ -1050,7 +1050,7 @@ export function usePakkiNoteController({
 			blockTouchContextMenu = true;
 			window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
 			releaseSuppression();
-			releaseSelectSuppress = acquirePakkiSelectionSuppression();
+			releaseSelectSuppress = acquirePakkiSelectionSuppression(targetEl);
 		};
 
 		const onPointerDown = (ev: PointerEvent) => {
@@ -1093,7 +1093,7 @@ export function usePakkiNoteController({
 			if (!touch) return;
 			if (canTriggerPakkiNoteLongPress(ev.target, touch.clientX, touch.clientY, targetEl)) {
 				releaseSuppression();
-				releaseSelectSuppress = acquirePakkiSelectionSuppression();
+				releaseSelectSuppress = acquirePakkiSelectionSuppression(targetEl);
 			}
 		};
 

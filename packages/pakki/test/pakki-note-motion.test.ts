@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { clearPakkiEntityStore, ingestPakkiNotes } from '../src/core/entity-store.js';
-import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { onPakkiMotionInterrupt, setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNote, PakkiNoteProvider, PakkiThreadCard } from '../src/note/index.js';
@@ -133,6 +133,22 @@ function setupDiscussion() {
 }
 
 describe('timeline note handoff', () => {
+	it('shares the wheel listener and drops interrupted handoffs', () => {
+		const listen = vi.spyOn(window, 'addEventListener');
+		const first = new AbortController();
+		const next = new AbortController();
+		const stale = vi.fn();
+		const stop = vi.fn(() => next.abort());
+		onPakkiMotionInterrupt(stale, first.signal);
+		first.abort();
+		onPakkiMotionInterrupt(stop, next.signal);
+		expect(listen.mock.calls.filter(([type]) => type === 'wheel').length).toBeLessThanOrEqual(1);
+		window.dispatchEvent(new window.WheelEvent('wheel'));
+		window.dispatchEvent(new window.WheelEvent('wheel'));
+		expect(stale).not.toHaveBeenCalled();
+		expect(stop).toHaveBeenCalledOnce();
+	});
+
 	it('keeps the visible discussion path through hydration and moves the same branch and lines both ways', async () => {
 		const { open, moves, back, tick, response, reply } = setupDiscussion();
 		await open('[data-pakki-thread-full-discussion]');

@@ -25,8 +25,8 @@ html[data-ui='pakki']:not(.forceSelectableAll) {
 	-webkit-touch-callout: none;
 }
 
-html[data-pakki-suppress-select='true'],
-html[data-pakki-suppress-select='true'] * {
+[data-pakki-suppress-select='true'],
+[data-pakki-suppress-select='true'] * {
 	user-select: none !important;
 	-webkit-user-select: none !important;
 	-webkit-touch-callout: none !important;

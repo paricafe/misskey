@@ -461,9 +461,12 @@ describe('pakki note action drawer & gesture logic', () => {
 			for (const cancel of [() => touch('pointermove', 126), () => touch('pointermove', 100, 210), () => touch('pointercancel'), () => window.dispatchEvent(new Event('scroll'))]) {
 				act(() => {
 					touch('pointerdown');
+					expect(origin.dataset.pakkiSuppressSelect).toBe('true');
+					expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBeUndefined();
 					cancel();
 					vi.advanceTimersByTime(400);
 				});
+				expect(origin.dataset.pakkiSuppressSelect).toBeUndefined();
 				expect(window.document.querySelector('[data-pakki-drawer-panel]')).toBeNull();
 				expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBeUndefined();
 			}

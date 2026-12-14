@@ -743,6 +743,35 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		expect(unobserve).not.toHaveBeenCalled();
 	});
 
+	it('restores visible rows before refilling the scroll buffer on return and tab resume', async () => {
+		const items = Array.from({ length: 40 }, (_, i) => ({ id: String(i) }));
+		const layout = new PakkiVirtualListLayout(100);
+		const ids = items.map(item => item.id);
+		layout.update(ids);
+		const snapshotRef = { current: { ids, layout, viewport: { top: 1010, height: 260 } } };
+		const view = (suspended: boolean) => createElement('div', { style: { overflowY: 'auto' } },
+			createElement(PakkiVirtualList<typeof items[number]>, {
+				items, snapshotRef, suspended, overscan: 300, renderItem: item => item.id,
+			}));
+		const scroller = mount(view(false)).firstElementChild as HTMLElement;
+		Object.defineProperty(scroller, 'clientHeight', { value: 260 });
+		scroller.scrollTop = 1010;
+		const rendered = () => Array.from(scroller.querySelectorAll<HTMLElement>('[data-virtual-item]'), el => el.dataset.virtualItem);
+		for (const resume of [false, true]) {
+			if (resume) {
+				act(() => roots.at(-1)!.render(view(true)));
+				expect(rendered()).toEqual([]);
+				act(() => roots.at(-1)!.render(view(false)));
+			}
+			const list = scroller.querySelector<HTMLElement>('[data-virtual-list]')!;
+			vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 390, 4000));
+			expect(rendered()).toEqual(['10', '11', '12']);
+			await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
+			expect(rendered()).toEqual(ids.slice(7, 16));
+			expect(scroller.scrollTop).toBe(1010);
+		}
+	});
+
 	it('mounts the destination before paint when a scroll jump skips the overscan', () => {
 		const scroller = mount(createElement('div', { style: { overflowY: 'auto' } },
 			createElement(PakkiVirtualList, {

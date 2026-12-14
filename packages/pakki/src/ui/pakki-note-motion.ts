@@ -5,14 +5,13 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { getPakkiNote, isPakkiNoteDeleted } from '../core/entity-store.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { onPakkiMotionInterrupt, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { measurePopoverSafeArea } from '../mfm/morph-popover-portal.js';
 import { historyKey } from './pakki-profile-origin.js';
 import type { entities } from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
 const parts = ['avatar', 'author', 'body', 'line'] as const;
-const interruptEvents = ['pointerdown', 'touchstart', 'wheel', 'keydown', 'resize', 'pakki:before-history-restore'];
 const conversationLimit = 10; // notes/conversation default
 type Part = typeof parts[number];
 type Boxes = Partial<Record<Part, DOMRect>>;
@@ -191,9 +190,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 	};
 	animations[0].addEventListener('finish', finish, { once: true });
 	animations[0].addEventListener('cancel', finish, { once: true });
-	for (const type of interruptEvents) {
-		window.addEventListener(type, finish, { capture: true, passive: true, signal: abort.signal });
-	}
+	onPakkiMotionInterrupt(finish, abort.signal);
 	return finish;
 }
 
@@ -245,9 +242,7 @@ function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) 
 	const observer = new MutationObserver(() => queueMicrotask(land));
 	const shell = article.closest('[data-pakki-shell]');
 	if (shell) observer.observe(shell, { childList: true, subtree: true });
-	for (const type of interruptEvents) {
-		window.addEventListener(type, stop, { capture: true, passive: true, signal: abort.signal });
-	}
+	onPakkiMotionInterrupt(stop, abort.signal);
 	frame = window.requestAnimationFrame(land);
 }
 
@@ -289,9 +284,7 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 			anchor.current = null;
 			abort.abort();
 		};
-		for (const type of interruptEvents) {
-			window.addEventListener(type, stop, { capture: true, passive: true, signal: abort.signal });
-		}
+		onPakkiMotionInterrupt(stop, abort.signal);
 		return () => abort.abort();
 	}, [conversationReady, discussion]);
 	// A conversation fetch can still insert older ancestors above a nested reply.

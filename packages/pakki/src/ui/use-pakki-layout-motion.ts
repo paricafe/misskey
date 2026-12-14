@@ -4,7 +4,7 @@
  */
 
 import { useLayoutEffect, useRef } from 'react';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { shouldAnimatePakki, subscribePakkiWheel } from '../core/pakki-motion.js';
 import type { RefObject } from 'react';
 
 type Layout = {
@@ -120,11 +120,13 @@ export function usePakkiLayoutMotion(rootRef: RefObject<HTMLElement | null>, mod
 		const observer = !split && typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
 		observer?.observe(root);
 		root.addEventListener('pointerdown', stop, true);
-		root.addEventListener('wheel', stop, { capture: true, passive: true });
+		const unsubscribeWheel = subscribePakkiWheel(event => {
+			if (running.size && event.target instanceof Node && root.contains(event.target)) stop();
+		});
 		return () => {
 			observer?.disconnect();
 			root.removeEventListener('pointerdown', stop, true);
-			root.removeEventListener('wheel', stop, true);
+			unsubscribeWheel();
 			// A quick reversal should start at the visible position, not the old destination.
 			const last = state.current;
 			if (running.size && last?.main?.isConnected) {

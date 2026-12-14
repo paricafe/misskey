@@ -76,6 +76,23 @@ describe('Pakki theme changes', () => {
 		expect(html.dataset.colorScheme).toBe('light');
 	});
 
+	it('keeps unrelated document attributes stable through a theme sweep', async () => {
+		const changed = vi.fn();
+		const observer = new window.MutationObserver(changed);
+		observer.observe(html, {
+			attributes: true, subtree: true,
+			attributeFilter: ['data-ui', 'data-pakki-contrast', 'data-pakki-font', 'data-pakki-viewport', 'data-pakki-timeline-managed'],
+		});
+		try {
+			await togglePakkiDarkMode();
+			expect(html.dataset.colorScheme).toBe('dark');
+			expect(observer.takeRecords()).toHaveLength(0);
+			expect(changed).not.toHaveBeenCalled();
+		} finally {
+			observer.disconnect();
+		}
+	});
+
 	it('discards a system change superseded before its update callback runs', async () => {
 		const changed = vi.fn();
 		const unsubscribe = subscribeStoreKey('darkMode', changed);

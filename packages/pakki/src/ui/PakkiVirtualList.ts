@@ -74,7 +74,9 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		top: saved?.viewport.top ?? 0,
 		height: saved?.viewport.height ?? (typeof window !== 'undefined' ? window.innerHeight : 900),
 	});
-	const [range, setRange] = useState(() => layout.range(viewportRef.current.top, viewportRef.current.height, overscan));
+	// Restore the measured reading window first. The scheduled measurement below fills in offscreen rows.
+	const resuming = useRef(Boolean(saved));
+	const [range, setRange] = useState(() => layout.range(viewportRef.current.top, viewportRef.current.height, saved ? 0 : overscan));
 	const rangeRef = useRef(range);
 
 	// The return snapshot shares the live viewport, even when no row enters or leaves the window.
@@ -205,6 +207,15 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	useLayoutEffect(() => {
 		if (suspended) {
 			pendingScrollAdjustRef.current = null;
+			if (overscan && !reversed && range.end > range.start) {
+				const { top, height } = viewportRef.current;
+				const windowRange = layout.range(top, height, 0);
+				resuming.current = true;
+				if (windowRange.start !== range.start || windowRange.end !== range.end) {
+					rangeRef.current = windowRange;
+					setRange(windowRange);
+				}
+			}
 			return;
 		}
 		const pending = pendingScrollAdjustRef.current;
@@ -224,7 +235,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			}
 			measureViewport();
 		}
-	}, [measureViewport, range, suspended]);
+	}, [layout, measureViewport, overscan, range, reversed, suspended]);
 
 	useEffect(() => {
 		const root = rootRef.current;
@@ -240,8 +251,9 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				measureViewport();
 			});
 		};
-		if (saved) {
+		if (resuming.current) {
 			// The router restores the shell after the new content is mounted.
+			resuming.current = false;
 			scheduleMeasure();
 		} else {
 			measureViewport();
@@ -347,7 +359,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				resizeObserverRef.current = null;
 			}
 		};
-	}, [applyLayoutWithAnchor, layout, measureViewport, readLiveViewport, saved, suspended, updateViewport]);
+	}, [applyLayoutWithAnchor, layout, measureViewport, readLiveViewport, suspended, updateViewport]);
 
 	const handleRowFocusOut = useCallback((el: HTMLDivElement, ev: FocusEvent<HTMLDivElement>) => {
 		const related = ev.relatedTarget;

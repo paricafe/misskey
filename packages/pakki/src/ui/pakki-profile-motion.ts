@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { PAKKI_LAYER_BANDS } from '../core/pakki-layers.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { onPakkiMotionInterrupt, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { clearProfileSource, findReturnRoot, historyKey, measurePart, parts, profileSource } from './pakki-profile-origin.js';
 import type { Arrival, Origin, Part } from './pakki-profile-origin.js';
 
@@ -138,9 +138,7 @@ function returnToSource(card: HTMLElement, arrival: Arrival) {
 		backdrop?.restore();
 	};
 	const timeout = window.setTimeout(finish, duration + 350);
-	for (const event of ['pointerdown', 'wheel', 'touchstart', 'keydown', 'resize', 'pakki:before-history-restore']) {
-		window.addEventListener(event, finish, { capture: true, passive: true, signal: abort.signal });
-	}
+	onPakkiMotionInterrupt(finish, abort.signal);
 
 	// The old page disappears before the virtual list has mounted and restored scroll.
 	const land = () => {

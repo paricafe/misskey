@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type { PakkiNavigationMode } from '@/runtime/types.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
+import { subscribePakkiWheel } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance } from '@/runtime/session.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
@@ -14,7 +15,7 @@ const routeListeners = new Set<() => void>();
 const scrollCache = new Map<string, number>();
 const MAX_SCROLL_CACHE_ENTRIES = 200;
 
-const SCROLL_ABORT_EVENTS = ['wheel', 'touchstart', 'pointerdown'] as const;
+const SCROLL_ABORT_EVENTS = ['touchstart', 'pointerdown'] as const;
 const SCROLL_ABORT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 let shellElement: HTMLElement | null = null;
@@ -155,6 +156,7 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 		mo?.disconnect();
 		mo = null;
 		observed.clear();
+		unsubscribeWheel();
 		for (const evt of SCROLL_ABORT_EVENTS) {
 			window.removeEventListener(evt, onUserAbort, true);
 		}
@@ -207,6 +209,7 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 	};
 
 	activeRestoreCleanup = cleanup;
+	const unsubscribeWheel = subscribePakkiWheel(onUserAbort);
 	for (const evt of SCROLL_ABORT_EVENTS) {
 		window.addEventListener(evt, onUserAbort, { capture: true, passive: true });
 	}

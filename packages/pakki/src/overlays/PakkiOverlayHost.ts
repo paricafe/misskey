@@ -4,6 +4,7 @@
  */
 
 import { Fragment, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { pakkiApi } from '../core/api-client.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { h } from '../shell/h.js';
@@ -97,7 +98,10 @@ export function PakkiOverlayHost() {
 		};
 	}, []);
 
-	return h(Fragment, null, entries.map((entry) => h(Fragment, { key: entry.id }, entry.render())));
+	const children = entries.map((entry) => h(Fragment, { key: entry.id }, entry.render()));
+	return typeof window !== 'undefined' && window.document.body
+		? createPortal(children, window.document.body)
+		: children;
 }
 
 export function pakkiAlert(props: Omit<PakkiDialogProps, 'onDone' | 'onClosed'>): Promise<void> {

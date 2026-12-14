@@ -398,30 +398,62 @@ export function createScrollAnchorTracker(anchor: Element | null): PakkiScrollAn
 	};
 }
 
-let activeSelectionSuppressions = 0;
+// Changing a window wheel listener invalidates hit testing across the page in WebKit.
+type WheelSubscriber = (event: WheelEvent) => void;
+const wheelSubscribers = new WeakMap<Window, Set<WheelSubscriber>>();
+
+export function subscribePakkiWheel(stop: WheelSubscriber): () => void {
+	let listeners = wheelSubscribers.get(window);
+	if (!listeners) {
+		const callbacks = new Set<WheelSubscriber>();
+		window.addEventListener('wheel', event => {
+			for (const fn of [...callbacks]) fn(event);
+		}, { capture: true, passive: true });
+		wheelSubscribers.set(window, callbacks);
+		listeners = callbacks;
+	}
+	listeners.add(stop);
+	return () => listeners.delete(stop);
+}
+
+export function onPakkiMotionInterrupt(stop: () => void, signal: AbortSignal): void {
+	if (signal.aborted) return;
+	signal.addEventListener('abort', subscribePakkiWheel(stop), { once: true });
+	for (const type of ['pointerdown', 'touchstart', 'keydown', 'resize', 'pakki:before-history-restore']) {
+		window.addEventListener(type, stop, { capture: true, passive: true, signal });
+	}
+}
+
+const suppressedRoots = new WeakMap<HTMLElement, number>();
 
 function preventPakkiSelectStart(ev: Event): void {
 	ev.preventDefault();
 	ev.stopPropagation();
 }
 
-export function acquirePakkiSelectionSuppression(): () => void {
+export function acquirePakkiSelectionSuppression(scope?: HTMLElement): () => void {
 	if (typeof window === 'undefined' || !window.document) {
 		return () => {};
 	}
-	activeSelectionSuppressions += 1;
-	if (activeSelectionSuppressions === 1) {
-		window.document.documentElement?.setAttribute('data-pakki-suppress-select', 'true');
-		window.addEventListener('selectstart', preventPakkiSelectStart, true);
+	const root = scope ?? window.document.documentElement;
+	const count = suppressedRoots.get(root) ?? 0;
+	suppressedRoots.set(root, count + 1);
+	const target = scope ?? window;
+	if (count === 0) {
+		root.setAttribute('data-pakki-suppress-select', 'true');
+		target.addEventListener('selectstart', preventPakkiSelectStart, true);
 	}
 	let released = false;
 	return () => {
 		if (released) return;
 		released = true;
-		activeSelectionSuppressions = Math.max(0, activeSelectionSuppressions - 1);
-		if (activeSelectionSuppressions === 0) {
-			window.document.documentElement?.removeAttribute('data-pakki-suppress-select');
-			window.removeEventListener('selectstart', preventPakkiSelectStart, true);
+		const remaining = (suppressedRoots.get(root) ?? 1) - 1;
+		if (remaining === 0) {
+			suppressedRoots.delete(root);
+			root.removeAttribute('data-pakki-suppress-select');
+			target.removeEventListener('selectstart', preventPakkiSelectStart, true);
+		} else {
+			suppressedRoots.set(root, remaining);
 		}
 	};
 }

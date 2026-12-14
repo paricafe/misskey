@@ -331,8 +331,11 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 	useLayoutEffect(() => {
 		window.document.body.dataset.pakkiViewport = snapshot.viewport;
+	}, [snapshot.viewport]);
+
+	useLayoutEffect(() => {
 		window.document.body.dataset.pakkiTimelineManaged = String(snapshot.isTimelineRoute);
-	}, [snapshot.viewport, snapshot.isTimelineRoute]);
+	}, [snapshot.isTimelineRoute]);
 
 	usePakkiLayoutMotion(stageElRef, `${snapshot.viewport}:${wideLayout}`,
 		snapshot.animation && !matchedReactRoute?.entry.chromeless && !isDrawerDragging && !navDrag.active);
