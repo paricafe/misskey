@@ -66,6 +66,7 @@ import {
 	usePref,
 } from '@/runtime/preferences.js';
 import { dismissReloadSuggestion, useReloadSuggested, watchModuleLoadFailures } from '@/runtime/reload-suggest.js';
+import { onPageExit } from '@/runtime/page-exit.js';
 import { bindShellScrollElement, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
 import {
 	PAKKI_VERSION,
@@ -521,7 +522,7 @@ async function bootPakki(): Promise<void> {
 		window.setTimeout(runPostMount, 0);
 	}
 
-	window.addEventListener('beforeunload', () => {
+	onPageExit(() => {
 		clearAutoBackupTimer();
 		unsubFontPref();
 		unsubAutoBackupPref();

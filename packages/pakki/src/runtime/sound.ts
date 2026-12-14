@@ -4,6 +4,7 @@
  */
 
 import type { PakkiSoundEventKey } from '@/runtime/pref-defaults.js';
+import { onPageExit } from '@/runtime/page-exit.js';
 import { getPref } from '@/runtime/preferences.js';
 
 let ctx: AudioContext | null = null;
@@ -14,7 +15,7 @@ function getAudioContext(): AudioContext | null {
 	if (typeof window === 'undefined' || typeof window.AudioContext !== 'function') return null;
 	if (!ctx) {
 		ctx = new window.AudioContext();
-		window.addEventListener('beforeunload', () => {
+		onPageExit(() => {
 			void ctx?.close().catch(() => {});
 		});
 	}

@@ -15,6 +15,7 @@ import {
 } from '@/pages/index.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { pakkiStorage } from '@/runtime/storage.js';
+import { onPageExit } from '@/runtime/page-exit.js';
 import { getAccount, setAccount, switchUiMode } from '@/runtime/session.js';
 import type { AccountWithToken } from '@/runtime/session.js';
 import { PakkiStandaloneProviders } from '@/host/PakkiStandaloneProviders.js';
@@ -70,6 +71,19 @@ describe('pakki zero-Vue host and bridge', () => {
 
 		expect(resolveId('react')).toBeNull();
 		expect(load('/app/src/boot.tsx')).toBeNull();
+	});
+
+	it('keeps Pakki mounted until navigation commits and across back-forward cache restores', () => {
+		const dispose = vi.fn();
+		onPageExit(dispose);
+		window.dispatchEvent(new Event('beforeunload'));
+		expect(dispose).not.toHaveBeenCalled();
+		window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+		window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+		expect(dispose).not.toHaveBeenCalled();
+		window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }));
+		window.dispatchEvent(new Event('pagehide'));
+		expect(dispose).toHaveBeenCalledTimes(1);
 	});
 
 	it('switchUiMode normalizes pakki-standalone and clears Pakki state when switching back to Vue', () => {
