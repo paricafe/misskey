@@ -1,0 +1,10 @@
+Blobmoji artwork by C1710 and the Blobmoji contributors, based on Google Noto Emoji.
+https://github.com/C1710/blobmoji/releases/tag/v15.1-beta1
+Pakki resizes the PNG artwork and packs it into WebP sprite sheets.
+See Blobmoji-Apache-2.0.txt and the upstream region flag credits at
+https://github.com/C1710/blobmoji/tree/v15.1-beta1/third_party/region-flags
+
+Noto Emoji, Copyright 2013 Google LLC.
+https://github.com/google/fonts/tree/main/ofl/notoemoji
+Pakki uses a static weight 500 WOFF2 instance under the SIL Open Font License 1.1.
+See Noto-OFL.txt.

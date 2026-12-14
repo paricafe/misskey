@@ -12,6 +12,7 @@ import {
 } from '../../../core/settings-context.js';
 import { isPakkiLockedPrefKey } from '../../../core/pakki-locks.js';
 import { pakkiI18n } from '../../../core/runtime.js';
+import { DEFAULT_PAKKI_EMOJI_STYLE, pakkiEmojiStyles } from '../../../emoji/emoji-styles.js';
 import { PakkiMfm } from '../../../mfm/PakkiMfm.js';
 import { PakkiMfmProvider } from '../../../mfm/mfm-context.js';
 import {
@@ -32,6 +33,7 @@ import {
 } from '../../../ui/index.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
+import type { PakkiEmojiStyle } from '../../../emoji/emoji-styles.js';
 import type { PakkiSelectItem } from '../../../ui/index.js';
 import type { ReactElement, ReactNode } from 'react';
 
@@ -178,12 +180,12 @@ function DataSaverSwitch({
 
 export function PakkiSettingsDisplayOptions() {
 	const visible = usePreferenceVisibility();
-	const [emojiStyle] = usePakkiPref<string>('emojiStyle', 'twemoji');
-	const emojiStyleItems: PakkiSelectItem<'native' | 'twemoji' | 'fluent'>[] = [
-		{ label: pakkiI18n.ts.native, value: 'native' },
-		{ label: 'Twemoji', value: 'twemoji' },
-		{ label: 'Fluent Emoji', value: 'fluent' },
-	];
+	const [savedEmojiStyle] = usePakkiPref<PakkiEmojiStyle | undefined>('emojiStyle', undefined);
+	const emojiStyle = savedEmojiStyle ?? DEFAULT_PAKKI_EMOJI_STYLE;
+	const emojiStyleItems = Object.entries(pakkiEmojiStyles).map(([value, label]) => ({
+		label: label ?? pakkiI18n.ts.native,
+		value: value === 'fluent' && emojiStyle === 'fluentEmoji' ? emojiStyle : value,
+	}));
 
 	const reactionSizeItems: PakkiSelectItem<'small' | 'medium' | 'large'>[] = [
 		{ label: pakkiI18n.ts.small, value: 'small' },
@@ -228,7 +230,7 @@ export function PakkiSettingsDisplayOptions() {
 		}),
 		h(PrefSelectRow, {
 			prefKey: 'emojiStyle',
-			defaultValue: 'twemoji',
+			defaultValue: DEFAULT_PAKKI_EMOJI_STYLE,
 			label: pakkiI18n.ts.emojiStyle,
 			items: emojiStyleItems,
 		}),
@@ -245,7 +247,7 @@ export function PakkiSettingsDisplayOptions() {
 				h('div', { className: styles.sectionContent },
 					emojiRows,
 					visible('emojiStyle') && h(PakkiFormSlot, { label: pakkiI18n.ts.preview },
-						h(PakkiMfmProvider, { value: { emojiStyle: emojiStyle || 'twemoji' } },
+						h(PakkiMfmProvider, { value: { emojiStyle } },
 							h('div', { className: styles.emojiPreviewRow, 'data-pakki-emoji-style': emojiStyle },
 								h(PakkiMfm, { text: '👍 ❤️ 😆 🤔 🎉' }),
 							),

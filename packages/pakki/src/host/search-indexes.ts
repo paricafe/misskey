@@ -25,7 +25,7 @@ export function buildSettingsSearchIndex(): readonly PakkiSettingsSearchIndexIte
 		{ id: 'pari', parentId: 'theme', label: getPakkiCopy('pakkiFontSetting'), keywords: [i18n.ts.fontSize, i18n.ts.useSystemFont, 'Pari Plus!', 'pari', 'pakki', 'font', 'fontSize', '字体', '字号'] },
 		{ id: 'contrast', parentId: 'theme', label: getPakkiCopy('pakkiContrastSetting'), keywords: ['contrast', '对比度'] },
 		{ id: 'display', parentId: 'theme', label: i18n.ts.display, keywords: [i18n.ts.disableShowingAnimatedImages, i18n.ts.enableAnimatedMfm, i18n.ts.useBlurEffect, i18n.ts.useBlurEffectForModal, 'animation', 'mfm', 'blur', '动画', '模糊'] },
-		{ id: 'emoji-style', parentId: 'theme', label: i18n.ts.emojiStyle, keywords: [i18n.ts.reactionsDisplaySize, i18n.ts.limitWidthOfReaction, 'emojiStyle', 'twemoji', 'fluent', '回应大小'] },
+		{ id: 'emoji-style', parentId: 'theme', label: i18n.ts.emojiStyle, keywords: [i18n.ts.reactionsDisplaySize, i18n.ts.limitWidthOfReaction, 'emojiStyle', 'twemoji', 'fluent', 'blobmoji', 'blobemoji', 'noto emoji', '回应大小'] },
 		{ id: 'switch-ui', parentId: 'theme', label: i18n.ts.switchUi, keywords: ['ui', 'switch', '界面切换'] },
 		{ id: 'statusbar', path: '/settings/statusbar', label: i18n.ts.statusbar, icon: 'ti ti-layout-navbar', keywords: ['statusbar', 'ticker', 'rss', '状态栏'] },
 		{ id: 'sounds', path: '/settings/sounds', label: i18n.ts.sounds, icon: 'ti ti-music', keywords: ['sounds', 'sfx', 'volume', '音效'] },

@@ -86,6 +86,37 @@
 	vertical-align: -0.25em;
 }
 
+@font-face {
+	font-family: 'Pakki Noto Emoji';
+	src: url('../emoji/assets/noto-emoji-500.woff2') format('woff2');
+	font-weight: 500;
+	font-display: swap;
+}
+
+.emojiGlyph {
+	position: relative;
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+	width: 1.25em;
+	height: 1.25em;
+	line-height: 1;
+}
+
+.blobmoji {
+	flex: none;
+	height: 100%;
+	aspect-ratio: 1;
+	background-repeat: no-repeat;
+}
+
+.notoEmoji {
+	position: absolute;
+	font: 500 1.15em/1 'Pakki Noto Emoji', sans-serif;
+	letter-spacing: normal;
+	font-variant-emoji: text;
+}
+
 .customEmojiRoot {
 	height: 2em;
 	vertical-align: middle;

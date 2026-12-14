@@ -11,6 +11,7 @@ import { setPakkiI18n } from '../src/core/runtime.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import {
 	PakkiAcct,
+	PakkiEmoji,
 	PakkiInstanceMorphPopover,
 	PakkiMention,
 	PakkiMentionGroup,
@@ -636,10 +637,34 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 		}),
 		));
 
-		const emojiImg = emojiHost.querySelector<HTMLImageElement>('img[alt="😄"]');
+		const emojiImg = emojiHost.querySelector<HTMLElement>('[role="img"][aria-label="😄"]');
+		expect((emojiImg?.firstElementChild as HTMLElement).style.backgroundImage).toContain('.webp');
 		act(() => {
 			emojiImg!.click();
 		});
+		expect(window.document.body.textContent).toContain('Add to emoji palette');
+	});
+
+	it.each(['blobmoji', 'noto'] as const)('renders %s with original reaction text, muting and glyph fallback', (emojiStyle) => {
+		const host = mount(createElement(PakkiMfmProvider, {
+			value: { emojiStyle, isEmojiMuted: value => value === '😄' },
+		},
+		createElement(PakkiOverlayHost),
+		createElement(PakkiMfm, { text: '❤️ 👩🏿‍⚕️ 🇯🇵', enableEmojiMenu: true }),
+		createElement(PakkiEmoji, { emoji: '🫩' }),
+		createElement(PakkiEmoji, { emoji: '😄' }),
+		));
+		const heart = host.querySelector<HTMLElement>('[role="img"][aria-label="❤️"]')!;
+		expect(host.querySelector('[aria-label="👩🏿‍⚕️"]')).not.toBeNull();
+		expect(host.querySelector('[aria-label="🇯🇵"]')).not.toBeNull();
+		if (emojiStyle === 'blobmoji') {
+			expect((heart.firstElementChild as HTMLElement).style.backgroundImage).toContain('.webp');
+		} else {
+			expect(heart.textContent).toBe('❤');
+		}
+		expect(host.querySelector('img[alt="🫩"]')?.getAttribute('src')).toBe('/twemoji/1fae9.svg');
+		expect(host.querySelector('img[alt="😄"]')?.getAttribute('src')).toBe('/client-assets/unknown.png');
+		act(() => heart.click());
 		expect(window.document.body.textContent).toContain('Add to emoji palette');
 	});
 });

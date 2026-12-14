@@ -35,6 +35,7 @@ import {
 	getPrefMeta,
 	getStoreVal,
 	reloadPreferencesFromStorage,
+	resetAnyPref,
 	setStoreVal,
 } from '@/runtime/preferences.js';
 import {
@@ -97,22 +98,26 @@ describe('pakki runtime foundations', () => {
 			storage.removeItem('preferences:pakki');
 			reloadPreferencesFromStorage();
 			expect(getPref('pakkiFont')).toBe('rcmd');
+			expect(getPref('emojiStyle')).toBe('blobmoji');
 			expect(getPref('lightTheme')).toBeNull();
 			expect(getPref('darkTheme')).toBeNull();
 			expect(getPref('themes')).toEqual([light, dark]);
 
 			storage.setItem('preferences:pakki', JSON.stringify({
 				id: 'existing', preferences: {
-					...preferences, darkTheme: [[{}, custom, {}]], pakkiFont: [[{}, 'serif', {}]],
+					...preferences, darkTheme: [[{}, custom, {}]], pakkiFont: [[{}, 'serif', {}]], emojiStyle: [[{}, 'twemoji', {}]],
 				},
 			}));
 			reloadPreferencesFromStorage();
 			expect(getPref('lightTheme')).toBeNull();
 			expect(getPref('darkTheme')).toEqual(custom);
 			expect(getPref('pakkiFont')).toBe('serif');
+			expect(getPref('emojiStyle')).toBe('twemoji');
+			resetAnyPref('emojiStyle');
 			commitPref('lightTheme', light);
 			reloadPreferencesFromStorage();
 			expect(getPref('lightTheme')).toEqual(light);
+			expect(getPref('emojiStyle')).toBe('blobmoji');
 			expect(storage.getItem('preferences')).toBe(base);
 		} finally {
 			if (original == null) storage.removeItem('preferences');

@@ -13,6 +13,8 @@ import {
 } from '@@/js/emoji-name.js';
 import { colorizeEmoji, getEmojiName } from '@@/js/emojilist.js';
 import { pakkiI18n } from '../core/runtime.js';
+import { getBlobmojiStyle, getNotoGlyph } from '../emoji/emoji-glyphs.js';
+import { DEFAULT_PAKKI_EMOJI_STYLE } from '../emoji/emoji-styles.js';
 import { pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
 import { copyMfmText, usePakkiMfmContext } from './mfm-context.js';
@@ -47,11 +49,9 @@ export function PakkiEmoji({
 	style,
 }: PakkiEmojiProps) {
 	const mfmCtx = usePakkiMfmContext();
-	const emojiStyle = mfmCtx?.emojiStyle ?? 'fluent';
-	const useNative = emojiStyle === 'native';
+	const emojiStyle = mfmCtx?.emojiStyle ?? DEFAULT_PAKKI_EMOJI_STYLE;
 	const isMuted = Boolean(mfmCtx?.isEmojiMuted?.(emoji));
 	const shouldMute = isMuted && !ignoreMuted;
-	const src = emojiStyle === 'twemoji' ? char2twemojiFilePath(emoji) : char2fluentEmojiFilePath(emoji);
 
 	const computeTitle = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
 		ev.currentTarget.title = getEmojiName(emoji);
@@ -115,38 +115,34 @@ export function PakkiEmoji({
 		void pakkiPopupMenu(items, target);
 	}, [emoji, isMuted, menu, menuReaction, mfmCtx]);
 
-	const emojiClass = cx(!noStyle && styles.emojiRoot, className);
-
-	if (shouldMute) {
-		return h('img', {
-			className: emojiClass,
-			style,
-			src: '/client-assets/unknown.png',
-			alt: emoji,
-			decoding: 'async',
-			onPointerEnter: computeTitle,
-			onClick: handleClick,
-		});
+	const props = { style, onPointerEnter: computeTitle, onClick: handleClick };
+	if (!shouldMute && emojiStyle === 'native') {
+		return h('span', { ...props, className }, colorizeEmoji(emoji));
 	}
 
-	if (!useNative) {
-		return h('img', {
-			className: emojiClass,
-			style,
-			src,
-			alt: emoji,
-			decoding: 'async',
-			onPointerEnter: computeTitle,
-			onClick: handleClick,
-		});
+	if (!shouldMute && (emojiStyle === 'blobmoji' || emojiStyle === 'noto')) {
+		const tile = emojiStyle === 'blobmoji' ? getBlobmojiStyle(emoji) : null;
+		const glyph = emojiStyle === 'noto' ? getNotoGlyph(emoji) : null;
+		if (tile || glyph) {
+			return h('span', {
+				...props,
+				className: cx(styles.emojiGlyph, !noStyle && styles.emojiRoot, className),
+				role: 'img',
+				'aria-label': emoji,
+			}, tile
+				? h('span', { className: styles.blobmoji, style: tile })
+				: h('span', { className: styles.notoEmoji }, glyph));
+		}
 	}
 
-	return h('span', {
-		className,
-		style,
-		onPointerEnter: computeTitle,
-		onClick: handleClick,
-	}, colorizeEmoji(emoji));
+	return h('img', {
+		...props,
+		className: cx(!noStyle && styles.emojiRoot, className),
+		src: shouldMute ? '/client-assets/unknown.png'
+			: emojiStyle === 'fluent' || emojiStyle === 'fluentEmoji' ? char2fluentEmojiFilePath(emoji) : char2twemojiFilePath(emoji),
+		alt: emoji,
+		decoding: 'async',
+	});
 }
 
 export type PakkiCustomEmojiProps = {

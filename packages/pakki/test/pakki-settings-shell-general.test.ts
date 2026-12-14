@@ -12,6 +12,7 @@ import { getPakkiFontSize } from '../src/core/font-size.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { getPakkiCopy } from '../src/core/pakki-copy.js';
 import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
+import { validSyncedPreference } from '../src/runtime/syncable-preferences.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -951,6 +952,32 @@ describe('Pakki settings shell and general pages', () => {
 			expect(item?.parentId).toBe('theme');
 			expect(container.querySelector('[data-in-app-search-marker-id="' + item!.id + '"]')).not.toBeNull();
 		}
+	});
+
+	it('shows Blobmoji in the selector and preview without writing a preference', async () => {
+		const { bridge, pakkiBridge, prefValues } = createMockHostBridge();
+		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
+		expect(container.querySelector('[data-pakki-pref-key="emojiStyle"] [role="combobox"]')?.textContent).toContain('Blobmoji');
+		expect(container.querySelectorAll('[data-pakki-emoji-style="blobmoji"] [role="img"]')).toHaveLength(5);
+		expect(prefValues.emojiStyle).toBeUndefined();
+	});
+
+	it('previews and saves both bundled emoji styles, including when upgrading from the old Fluent key', async () => {
+		const { bridge, pakkiBridge, prefValues } = createMockHostBridge({ initialPrefs: { emojiStyle: 'fluentEmoji' } });
+		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
+		const control = container.querySelector('[data-pakki-pref-key="emojiStyle"] [role="combobox"]')!;
+		expect(control.textContent).toContain('Fluent Emoji');
+		for (const [key, label] of [['blobmoji', 'Blobmoji'], ['noto', 'Noto Emoji']]) {
+			await act(async () => {
+				control.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+			});
+			const option = Array.from(window.document.querySelectorAll('[role="option"]')).find(item => item.textContent === label);
+			await clickEl(option ?? null);
+			expect(prefValues.emojiStyle).toBe(key);
+			expect(validSyncedPreference('emojiStyle', key)).toBe(true);
+			expect(container.querySelectorAll('[data-pakki-emoji-style="' + key + '"] [role="img"]')).toHaveLength(5);
+		}
+		expect(validSyncedPreference('emojiStyle', 'unknown')).toBe(false);
 	});
 
 	it('selects the Pakki palette even if the first saved theme belongs to the original UI', async () => {

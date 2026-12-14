@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { DEFAULT_PAKKI_EMOJI_STYLE } from '@/emoji/emoji-styles.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiImageFramePresetLike, PakkiWatermarkPresetLike } from '@/drive/drive-types.js';
+import type { PakkiEmojiStyle } from '@/emoji/emoji-styles.js';
 import type {
 	PakkiContrastLevel,
 	PakkiFontPreset,
@@ -76,7 +78,7 @@ export type PakkiPrefMap = {
 	showReactionsCount: boolean;
 	imageNewTab: boolean;
 	disableShowingAnimatedImages: boolean;
-	emojiStyle: 'native' | 'fluentEmoji' | 'twemoji';
+	emojiStyle: PakkiEmojiStyle;
 	useBlurEffectForModal: boolean;
 	useBlurEffect: boolean;
 	enableHighQualityImagePlaceholders: boolean;
@@ -240,7 +242,7 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	showReactionsCount: true,
 	imageNewTab: false,
 	disableShowingAnimatedImages: false,
-	emojiStyle: 'twemoji',
+	emojiStyle: DEFAULT_PAKKI_EMOJI_STYLE,
 	useBlurEffectForModal: true,
 	useBlurEffect: true,
 	enableHighQualityImagePlaceholders: true,

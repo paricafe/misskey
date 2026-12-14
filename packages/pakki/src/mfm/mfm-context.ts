@@ -10,6 +10,7 @@ import { createVisibilityAwareInterval } from '@@/js/interval.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiToast } from '../overlays/PakkiOverlayHost.js';
+import type { PakkiEmojiStyle } from '../emoji/emoji-styles.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
@@ -36,7 +37,7 @@ export type PakkiMfmContextValue = {
 	localInstance?: PakkiMfmLocalInstanceInfo | null;
 	advancedMfm?: boolean;
 	animatedMfm?: boolean;
-	emojiStyle?: 'native' | 'twemoji' | 'fluent' | string;
+	emojiStyle?: PakkiEmojiStyle;
 	disableShowingAnimatedImages?: boolean;
 	dataSaverAvatar?: boolean;
 	dataSaverCode?: boolean;

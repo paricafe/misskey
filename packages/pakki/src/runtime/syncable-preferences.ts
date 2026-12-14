@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isPakkiEmojiStyle } from '../emoji/emoji-styles.js';
 import type { PakkiPrefMap } from './pref-defaults.js';
 
 const flag = (value: unknown) => typeof value === 'boolean';
@@ -18,7 +19,7 @@ const validators = {
 	useBlurEffectForModal: flag,
 	reactionsDisplaySize: v => v === 'small' || v === 'medium' || v === 'large',
 	limitWidthOfReaction: flag,
-	emojiStyle: v => v === 'native' || v === 'twemoji' || v === 'fluent' || v === 'fluentEmoji',
+	emojiStyle: isPakkiEmojiStyle,
 	defaultNoteVisibility: v => v === 'public' || v === 'home' || v === 'followers' || v === 'specified',
 	rememberNoteVisibility: flag,
 	defaultNoteLocalOnly: flag,
