@@ -58,6 +58,14 @@ test('checkParameterizedI18nMisuse rejects direct i18n.ts on parameterized keys 
 		checkParameterizedI18nMisuse('A.vue', '<template>{{ i18n.ts.greet }}</template>', paramKeys)
 			.some((e) => e.includes('i18n.tsx.greet')),
 	);
+	assert.deepEqual(
+		checkParameterizedI18nMisuse('PakkiDemo.tsx', 'const x = pakkiI18n.tsx.greet({ name: "a" });', paramKeys),
+		[],
+	);
+	assert.ok(
+		checkParameterizedI18nMisuse('PakkiDemo.tsx', 'const x = pakkiI18n.ts.greet;', paramKeys)
+			.some((e) => e.includes('pakkiI18n.tsx.greet')),
+	);
 });
 
 test('inspectVueAddedLines catches hardcoded style colors and clickable div without keyboard/button semantics', () => {

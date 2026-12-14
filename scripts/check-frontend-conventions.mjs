@@ -101,13 +101,14 @@ export function checkLocaleAutogenParity(yamlText, autogenText) {
 export function checkParameterizedI18nMisuse(filePath, sourceText, paramKeys) {
 	/** @type {string[]} */
 	const errors = [];
-	const re = /\bi18n\.ts\.([a-zA-Z0-9_$.]+)/g;
+	const re = /\b(pakkiI18n|i18n)\.ts\.([a-zA-Z0-9_$.]+)/g;
 	for (const match of sourceText.matchAll(re)) {
-		const keyPath = match[1];
+		const ident = match[1];
+		const keyPath = match[2];
 		if (!paramKeys.has(keyPath)) continue;
 		const before = sourceText.slice(Math.max(0, match.index - 80), match.index);
 		if (/<I18n\b[^>]*:src\s*=\s*["']?$/.test(before)) continue;
-		errors.push(`${filePath}: parameterized locale key '${keyPath}' must use \`i18n.tsx.${keyPath}(...)\` or \`<I18n :src="i18n.ts.${keyPath}">\`, not \`i18n.ts.${keyPath}\``);
+		errors.push(`${filePath}: parameterized locale key '${keyPath}' must use \`${ident}.tsx.${keyPath}(...)\` or \`<I18n :src="i18n.ts.${keyPath}">\`, not \`${ident}.ts.${keyPath}\``);
 	}
 	return errors;
 }
@@ -250,11 +251,13 @@ function main() {
 	);
 
 	for (const relPath of [...changedFiles].sort()) {
-		if (!relPath.startsWith('packages/frontend/src/')) continue;
+		const isFrontendFile = relPath.startsWith('packages/frontend/src/');
+		const isPakkiFile = relPath.startsWith('packages/pakki/src/');
+		if (!isFrontendFile && !isPakkiFile) continue;
 		const fullPath = resolve(repoRoot, relPath);
 		if (!existsSync(fullPath)) continue;
 
-		if (relPath.endsWith('.stories.ts')) {
+		if (isFrontendFile && relPath.endsWith('.stories.ts')) {
 			errors.push(`${relPath}: generated *.stories.ts must not be committed; write *.stories.impl.ts only`);
 			continue;
 		}
@@ -270,12 +273,16 @@ function main() {
 			}
 		}
 
-		if (relPath.endsWith('.ts') || relPath.endsWith('.vue')) {
+		if (
+			relPath.endsWith('.ts')
+			|| (isPakkiFile && relPath.endsWith('.tsx'))
+			|| (isFrontendFile && relPath.endsWith('.vue'))
+		) {
 			const content = readFileSync(fullPath, 'utf8');
 			errors.push(...checkParameterizedI18nMisuse(relPath, content, paramKeys));
 			errors.push(...checkUnusedNoDefaultExportDisable(relPath, content));
 
-			if (relPath.endsWith('.vue')) {
+			if (isFrontendFile && relPath.endsWith('.vue')) {
 				const lineSet = untrackedFrontend.has(relPath)
 					? new Set(content.split('\n').map((_, i) => i + 1))
 					: (addedLinesByFile.get(relPath) ?? new Set());

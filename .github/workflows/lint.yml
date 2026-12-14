@@ -9,6 +9,7 @@ on:
       - packages/backend/**
       - packages/frontend/**
       - packages/frontend-shared/**
+      - packages/pakki/**
       - packages/frontend-builder/**
       - packages/frontend-embed/**
       - packages/icons-subsetter/**
@@ -27,6 +28,7 @@ on:
       - packages/backend/**
       - packages/frontend/**
       - packages/frontend-shared/**
+      - packages/pakki/**
       - packages/frontend-builder/**
       - packages/frontend-embed/**
       - packages/icons-subsetter/**
@@ -65,6 +67,7 @@ jobs:
         - frontend-shared
         - frontend-builder
         - frontend-embed
+        - pakki
         - icons-subsetter
         - sw
         - misskey-js
@@ -101,6 +104,7 @@ jobs:
         workspace:
         - backend
         - frontend
+        - pakki
         - sw
         - misskey-js
     steps:
