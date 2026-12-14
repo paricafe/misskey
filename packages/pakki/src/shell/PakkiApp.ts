@@ -160,6 +160,31 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		Boolean(snapshot.user?.chatAvailable),
 	);
 	const hideRightRail = snapshot.viewport !== 'desktop' || wideLayout;
+	const chromeless = matchedReactRoute?.entry.chromeless;
+	useLayoutEffect(() => {
+		const main = lastScrollContainerRef.current;
+		const shell = shellElRef.current;
+		if (!main || !shell || chromeless) return;
+		const bar = main.querySelector<HTMLElement>('[data-pakki-topbar]');
+		const lead = main.querySelector<HTMLElement>('[data-pakki-page-lead]');
+		const measure = () => {
+			const top = bar?.offsetHeight ?? 0;
+			const leadHeight = lead?.offsetHeight ?? 0;
+			const bottom = Number.parseFloat(window.getComputedStyle(main).paddingBottom) || 0;
+			main.style.setProperty('--pakki-topbar-height', top + 'px');
+			main.style.setProperty('--pakki-lead-height', leadHeight + 'px');
+			main.dataset.stickyContainerHeaderHeight = String(top);
+			main.dataset.stickyContainerFooterHeight = String(bottom);
+		};
+		measure();
+		if (typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(shell);
+		if (bar) observer.observe(bar);
+		if (lead) observer.observe(lead);
+		return () => observer.disconnect();
+	}, [chromeless, snapshot.isTimelineRoute, snapshot.viewport]);
+
 	const drawerOpen = overlay.kind === 'drawer';
 	const drawerOpenRef = useRef(drawerOpen);
 	drawerOpenRef.current = drawerOpen;
@@ -562,7 +587,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		'aria-busy': 'true',
 	});
 
-	if (matchedReactRoute?.entry.chromeless) {
+	if (chromeless && matchedReactRoute) {
 		return h(PakkiHostProvider, { bridge },
 			wrapWithProviders(
 				h('div', {
@@ -653,16 +678,18 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				onScrollToTop: scrollToTop,
 			}),
 
-			h('div', {
-				id: 'pakki-banners-slot',
-				className: shellStyles.bannersSlot,
-			}, renderBanners?.()),
+			h('div', { className: shellStyles.pageLead, 'data-pakki-page-lead': '' },
+				h('div', {
+					id: 'pakki-banners-slot',
+					className: shellStyles.bannersSlot,
+				}, renderBanners?.()),
 
-			h(PakkiQuickComposer, {
-				key: snapshot.user?.id ?? snapshot.user?.username,
-				snapshot,
-				actions: bridge.actions,
-			}),
+				h(PakkiQuickComposer, {
+					key: snapshot.user?.id ?? snapshot.user?.username,
+					snapshot,
+					actions: bridge.actions,
+				}),
+			),
 
 			matchedReactRoute != null && h(PakkiPageSlot, {
 				key: snapshot.user?.id ?? snapshot.user?.username,

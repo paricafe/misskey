@@ -65,17 +65,10 @@ export function PakkiStickyContainer({
 
 	useEffect(() => {
 		if (typeof window.ResizeObserver !== 'function') return;
-		let timerId: number | null = null;
-		const observer = new window.ResizeObserver(() => {
-			if (timerId != null) window.clearTimeout(timerId);
-			timerId = window.setTimeout(measure, 100);
-		});
+		const observer = new window.ResizeObserver(measure);
 		if (headerRef.current) observer.observe(headerRef.current);
 		if (footerRef.current) observer.observe(footerRef.current);
-		return () => {
-			if (timerId != null) window.clearTimeout(timerId);
-			observer.disconnect();
-		};
+		return () => observer.disconnect();
 	}, [measure]);
 
 	const nextContextValue = useMemo<StickyOffsetContextValue>(() => ({

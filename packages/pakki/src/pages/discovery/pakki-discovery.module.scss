@@ -10,8 +10,14 @@
 	margin-bottom: 8px;
 }
 
+.explorePanel {
+	display: flex;
+	flex-direction: column;
+	min-height: var(--pakki-page-body-height);
+}
+
 .exploreSwiper {
-	min-height: calc(var(--pakki-page-body-height) - 56px);
+	flex: 1 0 auto;
 }
 
 .exploreSection {

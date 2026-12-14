@@ -13,14 +13,14 @@
 }
 
 .stickyBody {
-	--pakki-page-body-height: calc(100cqh - var(--MI-stickyTop, 0px) - var(--MI-stickyBottom, 0px) - var(--pakki-page-bottom-space, 0px));
+	--pakki-page-body-height: max(0px, calc(var(--pakki-page-height, 100cqh) - var(--MI-stickyTop, 0px) - var(--MI-stickyBottom, 0px)));
 	position: relative;
 	z-index: 0;
 }
 
 .stickyFooter {
 	position: sticky;
-	bottom: var(--MI-stickyBottom, 0);
+	bottom: calc(var(--MI-stickyBottom, 0px) + var(--pakki-footer-offset, 0px));
 	z-index: 1;
 }
 

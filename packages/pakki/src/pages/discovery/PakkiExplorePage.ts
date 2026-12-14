@@ -101,7 +101,7 @@ function ExploreFeaturedPanel({ subTab, setSubTab }: { subTab: FeaturedTab; setS
 	], []);
 
 	return h('div', {
-		className: '_spacer',
+		className: cx('_spacer', styles.explorePanel),
 		style: { ['--MI_SPACER-w' as string]: '800px' },
 		'data-pakki-explore-panel': 'featured',
 		'data-pakki-tab-stack': '',
@@ -357,7 +357,7 @@ function ExploreUsersPanel({ tag, origin, setOrigin }: { tag?: string; origin: U
 	], []);
 
 	return h('div', {
-		className: '_spacer',
+		className: cx('_spacer', styles.explorePanel),
 		style: { ['--MI_SPACER-w' as string]: '1200px' },
 		'data-pakki-explore-panel': 'users',
 		'data-pakki-tab-stack': federationEnabled ? '' : undefined,

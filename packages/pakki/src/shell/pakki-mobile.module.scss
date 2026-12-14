@@ -341,7 +341,7 @@
 	visibility: visible;
 	contain: layout style paint;
 	transition: visibility 0s linear 0s;
-	padding: 16px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+	padding: calc(16px + var(--pakki-viewport-top)) 12px calc(24px + var(--pakki-viewport-bottom));
 	background: var(--pakki-drawer-bg);
 	color: var(--MI_THEME-fg);
 	scrollbar-width: none;
@@ -446,7 +446,7 @@
 
 :global(body[data-ui='pakki'][data-pakki-viewport='mobile']) {
 	.sideDrawer {
-		padding: 12px 10px calc(20px + env(safe-area-inset-bottom, 0px)) max(10px, var(--pakki-safe-left));
+		padding: calc(12px + var(--pakki-viewport-top)) 10px calc(20px + var(--pakki-viewport-bottom)) max(10px, var(--pakki-safe-left));
 	}
 
 	.popoverSection + .popoverSection {

@@ -377,7 +377,7 @@
 .filterPopover,
 .customizePopover {
 	@include glass.popup;
-	--popover-available: calc(100dvh - 76px - env(safe-area-inset-bottom, 0px));
+	--popover-available: max(0px, calc(var(--pakki-frame-height) - var(--pakki-topbar-height) - var(--pakki-page-bottom-space) - 12px));
 	max-height: var(--popover-available);
 	overflow-y: auto;
 	overscroll-behavior: contain;

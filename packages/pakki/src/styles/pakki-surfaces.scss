@@ -158,11 +158,6 @@ body[data-ui='pakki'] {
 		z-index: 2;
 	}
 
-	main:has([data-pakki-react-route] ._pageScrollableReversed) {
-		height: 100dvh;
-		min-height: 100dvh;
-		overflow: clip;
-	}
 
 	[data-pakki-react-route]:has(._pageScrollableReversed) {
 		flex: 1 1 0;
@@ -237,11 +232,6 @@ body[data-ui='pakki'][data-pakki-viewport='mobile'] {
 	--pakki-page-inline-gutter: 10px;
 	--MI-minBottomSpacing: var(--MI-minBottomSpacingMobile);
 
-	main:has([data-pakki-react-route] ._pageScrollableReversed) {
-		height: calc(100dvh - var(--pakki-dock-space) - 10px);
-		min-height: calc(100dvh - var(--pakki-dock-space) - 10px);
-		padding-bottom: 0;
-	}
 }
 
 body[data-ui='pakki'][data-pakki-drawer-open='true'] {

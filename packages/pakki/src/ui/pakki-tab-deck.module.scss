@@ -20,12 +20,9 @@
 		overflow-y: visible;
 	}
 
-	&[data-pakki-user-deck] {
+	&[data-pakki-user-deck],
+	&[data-pakki-timeline-deck] {
 		min-height: var(--pakki-page-body-height);
-	}
-
-	&[data-pakki-timeline-deck][data-sliding='true'] {
-		min-height: calc(100dvh - var(--pakki-mobile-topbar-height, 100px));
 	}
 
 	&[data-motion='true']:not([data-dragging]) > .pane[data-visible='true'] {
