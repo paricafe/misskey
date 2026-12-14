@@ -5,8 +5,7 @@
 
 import { useEffect } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { isPakkiDrawerOpen } from '../core/pakki-motion.js';
-import { hasPakkiFocusTrap, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
+import { subscribePakkiShortcuts } from '../overlays/overlay-stack.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiNotificationToastStack, PakkiStreamDisconnectToast } from '../overlays/PakkiToast.js';
 import { h } from '../shell/h.js';
@@ -49,11 +48,8 @@ export function PakkiGlobalChrome({
 
 	useEffect(() => {
 		const onKeydown = (ev: globalThis.KeyboardEvent) => {
-			if (ev.defaultPrevented || ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-			if (isEditableKeyboardTarget(ev.target) || hasPakkiFocusTrap()) return;
 			const key = ev.key.toLowerCase();
 			if (key !== 'p' && key !== 'd') return;
-			if (ev.repeat || isPakkiDrawerOpen() || window.document.querySelector('[data-pakki-timeline-filter-menu="true"], [data-pakki-timeline-customizer="true"]')) return;
 			if (key === 'p' && snapshot?.user) {
 				ev.preventDefault();
 				void bridge?.actions.openCompose();
@@ -66,8 +62,7 @@ export function PakkiGlobalChrome({
 				}
 			}
 		};
-		window.addEventListener('keydown', onKeydown);
-		return () => window.removeEventListener('keydown', onKeydown);
+		return subscribePakkiShortcuts(onKeydown);
 	}, [bridge, onToggleTheme, snapshot?.user]);
 
 	return h('div', { className: styles.globalChromeRoot, 'data-pakki-global-chrome': 'true' },

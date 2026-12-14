@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { acquirePakkiPopover } from '../overlays/overlay-stack.js';
+import { memo, useEffectEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { rememberPakkiAnchor } from '../overlays/popup-anchor.js';
@@ -45,6 +46,11 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const hasIndicator = indicatorBox.w > 0;
 	const filterOpen = overlay.kind === 'timelineFilter';
 	const showFilter = useAnchoredPanel(filterPanel, filterButtonRef, filterOpen, snapshot.animation);
+	const closePopover = useEffectEvent(() => onSetOverlay({ kind: 'none' }));
+	useLayoutEffect(() => {
+		if (!filterOpen || !filterPanel.current) return;
+		return acquirePakkiPopover(filterPanel.current, closePopover, filterButtonRef.current);
+	}, [filterOpen]);
 	const customizeOpen = overlay.kind === 'timelineCustomize';
 	const drawerOpen = overlay.kind === 'drawer';
 	const isMobile = snapshot.viewport === 'mobile';

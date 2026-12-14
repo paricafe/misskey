@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
+import { memo, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { lang } from '@@/js/config.js';
 import { getPakkiCopy } from '../core/pakki-copy.js';
 import { i18n } from '../core/runtime.js';
@@ -59,17 +60,17 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	const [accountSwitcherOpen, setAccountSwitcherOpen] = useState(false);
 	const [storedAccounts, setStoredAccounts] = useState<PakkiStoredAccount[]>([]);
 
+	const handleBack = useEffectEvent(() => {
+		if (accountSwitcherOpen) setAccountSwitcherOpen(false);
+		else onDismiss();
+	});
 	useEffect(() => {
 		const drawer = drawerRef.current;
 		if (!isOpen || !drawer) return;
 		const trigger = drawer.parentElement?.querySelector<HTMLElement>('[data-pakki-drawer-trigger][aria-expanded="true"]');
+		const release = acquirePakkiFocusTrap(drawer, { isolate: false, returnFocusTo: trigger, onBack: handleBack });
 		drawer.focus({ preventScroll: true });
-		return () => {
-			const focused = window.document.activeElement;
-			if (trigger?.isConnected && (focused === window.document.body || drawer.contains(focused))) {
-				trigger.focus({ preventScroll: true });
-			}
-		};
+		return release;
 	}, [isOpen]);
 
 	const refreshAccounts = useCallback(async () => {

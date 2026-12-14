@@ -510,7 +510,7 @@ export function pakkiPanDistance(dx: number): number {
 }
 
 export function isPakkiDrawerOpen(): boolean {
-	return typeof window !== 'undefined' && !!window.document.querySelector('[data-pakki-note-action-drawer-root], [data-pakki-drawer-open="true"]');
+	return typeof window !== 'undefined' && !!window.document.querySelector('[data-pakki-note-action-drawer-root]:not([inert]), [data-pakki-drawer-open="true"]');
 }
 
 export function isPtrBlockedByOverlay(target: EventTarget | null): boolean {

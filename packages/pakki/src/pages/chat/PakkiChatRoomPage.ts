@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { acquirePakkiPopover } from '../../overlays/overlay-stack.js';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PakkiAutocompleteController } from '../../composer/autocomplete-controller.js';
 import { pakkiApi, pakkiUploadFile, subscribePakkiNote } from '../../core/api-client.js';
@@ -434,13 +435,8 @@ function ChatRoom({
 	}, [initialized, setText, tab]);
 
 	useEffect(() => {
-		if (!emojiPopoverOpen || typeof window === 'undefined') return undefined;
-		const onMouseDown = (ev: MouseEvent) => {
-			const target = ev.target as Node | null;
-			if (emojiWrapRef.current && target && !emojiWrapRef.current.contains(target)) setEmojiPopoverOpen(false);
-		};
-		window.document.addEventListener('mousedown', onMouseDown);
-		return () => window.document.removeEventListener('mousedown', onMouseDown);
+		if (!emojiPopoverOpen || !emojiWrapRef.current) return;
+		return acquirePakkiPopover(emojiWrapRef.current, () => setEmojiPopoverOpen(false));
 	}, [emojiPopoverOpen]);
 
 	useEffect(() => {

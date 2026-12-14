@@ -23,7 +23,7 @@ export function supportsPakkiSwitchHaptics(): boolean {
 }
 
 // A first touch activates the Vibration API on release. Listen before the
-// context menu swallows the pointerup, independently of its click timeout.
+// context menu consumes the pointerup.
 export function triggerPakkiHold(event: PointerEvent, trigger?: (kind: PakkiHaptic) => void): (() => void) | null {
 	if (event.pointerType !== 'touch' || !trigger || window.document.hidden || typeof navigator.vibrate !== 'function') return null;
 	if (navigator.userActivation?.hasBeenActive !== false) {

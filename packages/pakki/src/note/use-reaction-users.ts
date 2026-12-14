@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { acquirePakkiFocusTrap, isTopPakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiToast } from '../overlays/PakkiOverlayHost.js';
 import { consumeDismissPress, consumeOutsideEvent } from '../ui/pakki-dismiss-press.js';
 import { usePakkiNoteContext } from './note-context.js';
-import { installPakkiClickSwallower, PAKKI_NOTE_MENU_CANCEL_MOVE_PX, PAKKI_NOTE_MENU_LONG_PRESS_MS } from './pakki-note-drawer-utils.js';
+import { PAKKI_NOTE_MENU_CANCEL_MOVE_PX, PAKKI_NOTE_MENU_LONG_PRESS_MS } from './pakki-note-drawer-utils.js';
 import type { entities } from 'misskey-js';
 import type { MouseEvent, PointerEvent } from 'react';
 
@@ -38,6 +39,7 @@ export function useReactionUsers(noteId: string, reaction: string | null, enable
 		const { signal } = controller;
 		const opts = { capture: true, passive: true, signal };
 		let held = false;
+		const trigger = press?.currentTarget;
 
 		const load = async () => {
 			try {
@@ -55,9 +57,11 @@ export function useReactionUsers(noteId: string, reaction: string | null, enable
 			}
 		};
 		const timer = window.setTimeout(() => {
-			if (press) {
+			if (press && trigger) {
 				held = true;
-				installPakkiClickSwallower({ releasePointerId: press.pointerId, events: ['click', 'contextmenu'] });
+				const release = acquirePakkiFocusTrap(trigger, { isolate: false, onBack: close, returnFocusTo: null });
+				signal.addEventListener('abort', release, { once: true });
+				consumeDismissPress(press, ['click', 'contextmenu']);
 			}
 			void load();
 		}, press ? PAKKI_NOTE_MENU_LONG_PRESS_MS : 100);
@@ -71,14 +75,15 @@ export function useReactionUsers(noteId: string, reaction: string | null, enable
 		window.addEventListener('pointerup', () => { if (!held) close(); }, opts);
 		window.addEventListener('pointerdown', ev => {
 			if (held) {
+				if (!trigger || !isTopPakkiFocusTrap(trigger)) return;
 				consumeOutsideEvent(ev);
-				consumeDismissPress();
+				consumeDismissPress(ev);
 			}
 			close();
 		}, { capture: true, signal });
 		window.addEventListener('scroll', close, opts);
 		window.addEventListener('blur', close, opts);
-		window.addEventListener('keydown', close, opts);
+		window.addEventListener('keydown', () => { if (!held) close(); }, opts);
 	};
 
 	const handlers = enabled ? {

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { consumeDismissPress } from '../src/ui/pakki-dismiss-press.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -22,7 +23,6 @@ import {
 	canTriggerPakkiNoteLongPress,
 	computePakkiNoteDrawerFrame,
 	computePakkiNoteDrawerLayout,
-	installPakkiClickSwallower,
 	isPointOnSelectableText,
 	preparePakkiNoteCardSnapshot,
 } from '../src/note/index.js';
@@ -190,36 +190,25 @@ describe('pakki note action drawer & gesture logic', () => {
 		expect(end.stageY + end.curVisualCardBottomRel + 310).toBeLessThanOrEqual(720);
 	});
 
-	it('swallows residual clicks globally while respecting ignoreSelector and expiring cleanly', () => {
+	it('consumes only the original press even if the next tap arrives immediately', () => {
 		vi.useFakeTimers();
-		const outsideBtn = window.document.createElement('button');
-		const panelEl = window.document.createElement('div');
-		panelEl.setAttribute('data-pakki-drawer-panel', 'true');
-		const drawerBtn = window.document.createElement('button');
-		panelEl.appendChild(drawerBtn);
-		window.document.body.append(outsideBtn, panelEl);
-		containers.push(outsideBtn, panelEl);
-
-		const outsideClick = vi.fn();
-		const drawerClick = vi.fn();
-		outsideBtn.addEventListener('click', outsideClick);
-		drawerBtn.addEventListener('click', drawerClick);
-
-		installPakkiClickSwallower({
-			durationMs: 300,
-			ignoreSelector: '[data-pakki-drawer-panel="true"]',
-			events: ['pointerup', 'click'],
-		});
-
-		outsideBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
-		expect(outsideClick).not.toHaveBeenCalled();
-
-		drawerBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
-		expect(drawerClick).toHaveBeenCalledTimes(1);
-
-		vi.advanceTimersByTime(320);
-		outsideBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
-		expect(outsideClick).toHaveBeenCalledTimes(1);
+		const target = window.document.createElement('button');
+		window.document.body.append(target);
+		containers.push(target);
+		const fire = (type: string, pointerId: number) => target.dispatchEvent(Object.assign(
+			new window.MouseEvent(type, { bubbles: true, cancelable: true }), { pointerId },
+		));
+		consumeDismissPress({ pointerId: 7 });
+		vi.advanceTimersByTime(1500);
+		expect(fire('pointerup', 7)).toBe(false);
+		expect(fire('click', 8)).toBe(true);
+		expect(fire('click', 7)).toBe(false);
+		expect(fire('click', 7)).toBe(true);
+		for (const interrupt of ['pointerdown', 'pointercancel', 'keydown']) {
+			consumeDismissPress({ pointerId: 7 });
+			expect(fire(interrupt, 7)).toBe(true);
+			expect(fire('click', 7)).toBe(true);
+		}
 	});
 
 	it('applies both spring positions once per display frame even when closing mid-lift', () => {

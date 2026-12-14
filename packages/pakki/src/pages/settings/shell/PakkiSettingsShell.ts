@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { acquirePakkiPopover } from '../../../overlays/overlay-stack.js';
 import {
 	useCallback,
 	useEffect,
@@ -346,20 +347,11 @@ export function PakkiSettingsShell({
 
 	useEffect(() => {
 		if (!iconSearchOpen || typeof window === 'undefined') return undefined;
-		const onPointerDown = (ev: PointerEvent) => {
-			const target = ev.target;
-			if (
-				target instanceof Node
-				&& (iconSearchPopoverRef.current?.contains(target) || iconSearchBtnRef.current?.contains(target))
-			) {
-				return;
-			}
-			closeIconSearch();
-		};
-		window.addEventListener('pointerdown', onPointerDown, true);
+		if (!iconSearchPopoverRef.current) return;
+		const release = acquirePakkiPopover(iconSearchPopoverRef.current, closeIconSearch, iconSearchBtnRef.current);
 		window.addEventListener('resize', updateIconPopoverPosition, { passive: true });
 		return () => {
-			window.removeEventListener('pointerdown', onPointerDown, true);
+			release();
 			window.removeEventListener('resize', updateIconPopoverPosition);
 		};
 	}, [closeIconSearch, iconSearchOpen, updateIconPopoverPosition]);

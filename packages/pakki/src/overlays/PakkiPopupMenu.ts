@@ -10,7 +10,7 @@ import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motio
 import { cx, h } from '../shell/h.js';
 import { PakkiMenu } from './PakkiMenu.js';
 import { PakkiModal } from './PakkiModal.js';
-import { claimPakkiZIndex } from './overlay-stack.js';
+import { acquirePakkiPopover, claimPakkiZIndex } from './overlay-stack.js';
 import styles from './pakki-overlays.module.scss';
 import type { PakkiModalHandle } from './PakkiModal.js';
 import type { PakkiMenuItemInput } from './PakkiMenu.js';
@@ -136,18 +136,10 @@ export function PakkiContextMenu({
 		return schedulePakkiEnterFrame(() => setEntered(true));
 	}, [animated]);
 
-	useEffect(() => {
-		if (typeof window === 'undefined') return;
-		const onMouseDown = (ev: MouseEvent) => {
-			if (!rootRef.current) return;
-			const target = ev.target as Node | null;
-			if (target && !rootRef.current.contains(target)) {
-				close();
-			}
-		};
-		window.document.body.addEventListener('mousedown', onMouseDown);
-		return () => window.document.body.removeEventListener('mousedown', onMouseDown);
-	}, [close]);
+	useLayoutEffect(() => {
+		if (!showing || !rootRef.current) return;
+		return acquirePakkiPopover(rootRef.current, close);
+	}, [close, showing]);
 
 	useEffect(() => {
 		if (showing) return;
@@ -157,6 +149,7 @@ export function PakkiContextMenu({
 
 	const node = h('div', {
 		ref: rootRef,
+		inert: !showing,
 		className: cx(
 			styles.contextMenuRoot,
 			(!showing || !entered) && styles.contextMenuHidden,

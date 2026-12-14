@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isPakkiTouchClick, supportsPakkiSwitchHaptics } from '../core/pakki-haptics.js';
@@ -95,7 +96,6 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const flowRef = useRef<Animation | null>(null);
 	const indicatorRafRef = useRef<number | null>(null);
 	const dragRef = useRef<DockDragState | null>(null);
-	const suppressClickRef = useRef(false);
 	const [isDockDragging, setIsDockDragging] = useState(false);
 	const [dragHighlightIndex, setDragHighlightIndex] = useState<number | null>(null);
 	const [haptics] = usePakkiPref('experimental.enableHapticFeedback', true);
@@ -224,7 +224,6 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		const pressedIndex = clampSlot(Math.floor((ev.clientX - trackLeft) / slotWidth), maxSlot);
 		const startSlot = activeIndex >= 0 ? activeIndex : pressedIndex;
 
-		suppressClickRef.current = false;
 		dragRef.current = {
 			pointerId: ev.pointerId,
 			startX: ev.clientX,
@@ -251,7 +250,6 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		if (!drag.dragging) {
 			if (Math.abs(dx) < 6) return;
 			drag.dragging = true;
-			suppressClickRef.current = true;
 			syncPointerCapture(dockRef.current, ev.pointerId, true);
 			setIsDockDragging(true);
 		}
@@ -291,7 +289,6 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		const flick = ev.pointerType === 'touch' && !drag.anchorAtFinger && !drag.crossedSlot
 			&& isHorizontalFlick(dx, ev.clientY - drag.startY, speed);
 		if (drag.dragging || flick) {
-			suppressClickRef.current = true;
 			let targetIndex = Math.round(slotAt(drag, ev.clientX, tabs.length - 1));
 			if (flick && targetIndex === activeIndex) {
 				targetIndex = clampSlot(activeIndex + Math.sign(dx), tabs.length - 1);
@@ -300,9 +297,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				if (haptics && ev.pointerType === 'touch' && targetIndex !== Math.round(drag.slotPos)) actions.triggerHaptic?.('step');
 				actions.navigate(tabs[targetIndex]!.route, { mode: 'peer' });
 			}
-			window.setTimeout(() => {
-				suppressClickRef.current = false;
-			}, 0);
+			if (!canceled) consumeDismissPress(ev, ['touchend', 'click']);
 			return;
 		}
 	}, [actions, activeIndex, cancelDockDrag, haptics, tabs]);
@@ -311,21 +306,15 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		const guardTouchMove = (ev: globalThis.TouchEvent) => {
 			if (ev.cancelable) ev.preventDefault();
 		};
-		const guardSwitchRelease = (ev: globalThis.TouchEvent) => {
-			// A completed drag already navigated. Don't let the original switch also activate.
-			if (suppressClickRef.current && ev.cancelable) ev.preventDefault();
-		};
 		const dockEl = dockRef.current;
 		const fabEl = fabRef.current;
 		dockEl?.addEventListener('touchmove', guardTouchMove, { passive: false });
-		if (nativeSwitch) dockEl?.addEventListener('touchend', guardSwitchRelease, { passive: false });
 		fabEl?.addEventListener('touchmove', guardTouchMove, { passive: false });
 		return () => {
 			dockEl?.removeEventListener('touchmove', guardTouchMove);
-			dockEl?.removeEventListener('touchend', guardSwitchRelease);
 			fabEl?.removeEventListener('touchmove', guardTouchMove);
 		};
-	}, [nativeSwitch, showFab]);
+	}, [showFab]);
 
 	return h(Fragment, null,
 		showFab && h('button', {
@@ -391,10 +380,6 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 					key: tab.id,
 					className,
 					onClick: (ev) => {
-						if (suppressClickRef.current) {
-							ev.preventDefault();
-							return;
-						}
 						if (ev.target instanceof HTMLInputElement || (!current && isPakkiTouchClick(ev.nativeEvent))) return;
 						ev.preventDefault();
 						activateTab(tab);
@@ -409,7 +394,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 					'aria-pressed': current,
 					checked: current,
 					onChange: () => {
-						if (!suppressClickRef.current) activateTab(tab);
+						activateTab(tab);
 					},
 					onKeyDown: (ev) => {
 						if (ev.key !== 'Enter' && ev.key !== ' ') return;
@@ -425,7 +410,6 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				'aria-label': tab.label,
 				'aria-current': current ? 'page' : undefined,
 				onClick: (ev) => {
-					if (suppressClickRef.current) return;
 					if (haptics && !current && isPakkiTouchClick(ev.nativeEvent)) actions.triggerHaptic?.('confirm');
 					activateTab(tab);
 				},

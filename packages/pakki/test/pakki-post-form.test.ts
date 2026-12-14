@@ -1731,13 +1731,13 @@ describe('Pakki Composer suite', () => {
 				};
 				await back();
 				expect(window.document.body.textContent).toContain('Discard unuploaded files?');
-				expect(window.history.state.pakkiCompose).toBeDefined();
+				expect(window.history.state.pakkiOverlay).toBeDefined();
 				await back();
 				expect(window.document.body.textContent).not.toContain('Discard unuploaded files?');
 				expect(window.document.querySelector('[data-pakki-compose-dialog]')).not.toBeNull();
 				expect(onClosed).not.toHaveBeenCalled();
 				expect(window.history.state.pakkiKey).toBe(base.pakkiKey);
-				expect(window.history.state.pakkiCompose).toBeDefined();
+				expect(window.history.state.pakkiOverlay).toBeDefined();
 				await back();
 				await act(async () => { clickElement(window.document.querySelector('[data-testid="modal-dialog-ok"]')!); });
 				await flushTimers(500);

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { acquirePakkiSelectionSuppression } from '../core/pakki-motion.js';
 import {
@@ -261,9 +262,6 @@ export function usePakkiNavDrag({
 	const settleRaf1Ref = useRef<number | null>(null);
 	const settleRaf2Ref = useRef<number | null>(null);
 	const pressTimerRef = useRef<number | null>(null);
-	const suppressClickUntilRef = useRef(0);
-	const swallowClickCleanupRef = useRef<(() => void) | null>(null);
-	const clickCleanupTimerRef = useRef<number | null>(null);
 	const prevUserSelectRef = useRef<string | null>(null);
 	const releaseSelectSuppressRef = useRef<(() => void) | null>(null);
 	const drawerScrollLockRef = useRef<{ el: HTMLElement; prevOverflowY: string } | null>(null);
@@ -299,12 +297,6 @@ export function usePakkiNavDrag({
 		ghostElRef.current = node;
 	}, []);
 
-	const clearSwallowClick = useCallback(() => {
-		swallowClickCleanupRef.current?.();
-		swallowClickCleanupRef.current = null;
-		suppressClickUntilRef.current = 0;
-	}, []);
-
 	const latestRef = useRef({ enabled, drawerOpen, navPrimary, actions });
 	latestRef.current = { enabled, drawerOpen, navPrimary, actions };
 
@@ -330,28 +322,7 @@ export function usePakkiNavDrag({
 		}
 	}, []);
 
-	const blockNextWindowClick = useCallback(() => {
-		clearSwallowClick();
-		suppressClickUntilRef.current = Date.now() + 80;
-		const swallowClick = (ev: MouseEvent) => {
-			ev.preventDefault();
-			ev.stopPropagation();
-			clearSwallowClick();
-		};
-		window.addEventListener('click', swallowClick, true);
-		const timerId = window.setTimeout(() => {
-			clearSwallowClick();
-		}, 80);
-		clickCleanupTimerRef.current = timerId;
-		swallowClickCleanupRef.current = () => {
-			window.removeEventListener('click', swallowClick, true);
-			window.clearTimeout(timerId);
-			if (clickCleanupTimerRef.current === timerId) {
-				clickCleanupTimerRef.current = null;
-			}
-		};
-	}, [clearSwallowClick]);
-
+	const releasePress = useRef<(() => void) | null>(null);
 	const cleanupWindowListenersRef = useRef<(() => void) | null>(null);
 
 	const resetDrag = useCallback((commit: boolean) => {
@@ -384,7 +355,6 @@ export function usePakkiNavDrag({
 		setDropTarget(null);
 
 		if (!currentActive) return;
-		blockNextWindowClick();
 
 		if (!commit || !currentTarget) return;
 		const { actions: currentActions, navPrimary: currentPrimary } = latestRef.current;
@@ -418,7 +388,7 @@ export function usePakkiNavDrag({
 		if (currentTarget.kind === 'drawerRemove' && currentActive.source === 'primary' && currentActive.item.id !== 'timeline') {
 			currentActions.removeNavPrimaryItem(currentActive.item.id);
 		}
-	}, [blockNextWindowClick, cancelSettle, clearTimer, restoreUserSelect]);
+	}, [cancelSettle, clearTimer, restoreUserSelect]);
 
 	const activateDrag = useCallback((currentPending: PendingPress, pointerX: number, pointerY: number) => {
 		if (activeRef.current || !latestRef.current.enabled) return;
@@ -584,6 +554,7 @@ export function usePakkiNavDrag({
 
 		const onPointerUp = (upEv: PointerEvent) => {
 			if (upEv.pointerId !== pending.pointerId) return;
+			if (activeRef.current) releasePress.current = consumeDismissPress(upEv, ['click']);
 			resetDrag(true);
 		};
 
@@ -627,7 +598,7 @@ export function usePakkiNavDrag({
 	}, [activateDrag, cancelSettle, resetDrag]);
 
 	const shouldSuppressClick = useCallback(() => {
-		return Boolean(activeRef.current) || Date.now() < suppressClickUntilRef.current;
+		return Boolean(activeRef.current);
 	}, []);
 
 	const primaryIds = useMemo(() => navPrimary.map((item) => item.id), [navPrimary]);
@@ -679,9 +650,9 @@ export function usePakkiNavDrag({
 		return () => {
 			cancelSettle();
 			resetDrag(false);
-			clearSwallowClick();
+			releasePress.current?.();
 		};
-	}, [cancelSettle, clearSwallowClick, resetDrag]);
+	}, [cancelSettle, resetDrag]);
 
 	return useMemo(() => ({
 		active,

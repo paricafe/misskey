@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import {
 	createContext,
 	forwardRef,
@@ -32,7 +33,6 @@ import {
 import {
 	acquirePakkiFocusTrap,
 	claimPakkiZIndex,
-	isEditableKeyboardTarget,
 	isTopPakkiFocusTrap,
 	lockPakkiBodyScroll,
 } from './overlay-stack.js';
@@ -184,7 +184,6 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const contentElRef = useRef<HTMLDivElement | null>(null);
 	const panelVisible = useAnchoredPanel(contentElRef, liveAnchor, rendered && isShown, anchored, modalType === 'drawer', originRect, popupSurface);
 	const contentClickingRef = useRef(false);
-	const bgMouseDownHandledRef = useRef(false);
 	const releaseTrapRef = useRef<(() => void) | null>(null);
 	const releaseScrollRef = useRef<(() => void) | null>(null);
 	const wasShownRef = useRef(false);
@@ -415,13 +414,14 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			releaseTrapRef.current?.();
 			releaseTrapRef.current = acquirePakkiFocusTrap(rootElRef.current, {
 				onBack: () => onEscRef.current?.(),
-				returnFocusTo: returnFocusTo ?? anchorElement,
-				hasInteractionWithOtherFocusTrappedEls,
+				returnFocusTo: returnFocusTo ?? anchorElement ?? undefined,
+				escInInputs,
+				isolate: !hasInteractionWithOtherFocusTrappedEls,
 				coveredBy: portal && (docked || (modalType === 'dialog' && rootElRef.current.querySelector('[aria-modal="true"]')))
 					? rootElRef.current : undefined,
 			});
 			const activeEl = window.document.activeElement;
-			if (!activeEl || !rootElRef.current.contains(activeEl)) {
+			if (isTopPakkiFocusTrap(rootElRef.current) && (!activeEl || !rootElRef.current.contains(activeEl))) {
 				rootElRef.current.focus({ preventScroll: true });
 			}
 		}
@@ -437,19 +437,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			releaseScrollRef.current?.();
 			releaseScrollRef.current = null;
 		};
-	}, [anchorElement, docked, hasInteractionWithOtherFocusTrappedEls, isShown, lockScroll, mobilePopup, modalType, portal, rendered, returnFocusTo]);
-
-	useEffect(() => {
-		if (!isShown || typeof window === 'undefined') return;
-		const onKeyDown = (ev: KeyboardEvent) => {
-			if (ev.key !== 'Escape') return;
-			if (!isTopPakkiFocusTrap(rootElRef.current)) return;
-			if (!escInInputs && isEditableKeyboardTarget(ev.target)) return;
-			onEscRef.current?.();
-		};
-		window.document.addEventListener('keydown', onKeyDown);
-		return () => window.document.removeEventListener('keydown', onKeyDown);
-	}, [escInInputs, isShown]);
+	}, [anchorElement, docked, escInInputs, hasInteractionWithOtherFocusTrappedEls, isShown, lockScroll, mobilePopup, modalType, portal, rendered, returnFocusTo]);
 
 	const handleContentMouseDown = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (ev.target === contentElRef.current) {
@@ -457,31 +445,19 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			return;
 		}
 		contentClickingRef.current = true;
-		const onUp = () => {
-			window.setTimeout(() => {
-				contentClickingRef.current = false;
-			}, 100);
-		};
+		const onUp = () => { contentClickingRef.current = false; };
 		window.addEventListener('mouseup', onUp, { once: true });
 	}, []);
 
 	const handleBgMouseDown = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
-		if (contentClickingRef.current) return;
 		ev.preventDefault();
-		if (mobilePopup) return;
-		bgMouseDownHandledRef.current = true;
-		window.setTimeout(() => {
-			bgMouseDownHandledRef.current = false;
-		}, 0);
+		if (mobilePopup || !isTopPakkiFocusTrap(rootElRef.current)) return;
+		consumeDismissPress(ev.nativeEvent, ['click']);
 		onClick?.();
 	}, [mobilePopup, onClick]);
 
 	const handleBgClick = useCallback(() => {
-		if (bgMouseDownHandledRef.current) {
-			bgMouseDownHandledRef.current = false;
-			return;
-		}
-		if (contentClickingRef.current) return;
+		if (contentClickingRef.current || !isTopPakkiFocusTrap(rootElRef.current)) return;
 		onClick?.();
 	}, [onClick]);
 
@@ -516,6 +492,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const tree = h(PakkiInModalContext.Provider, { value: true },
 		h('div', {
 			ref: rootElRef,
+			inert: !isShown,
 			tabIndex: -1,
 			'data-pakki-modal-type': modalType,
 			className: cx(

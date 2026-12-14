@@ -28,6 +28,7 @@ import { isPakkiMobile } from '../core/viewport.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiSwitchButton } from '../ui/PakkiSwitch.js';
+import { acquirePakkiFocusTrap, ownsPakkiFocus } from './overlay-stack.js';
 import { usePakkiInModal } from './PakkiModal.js';
 import { PakkiEllipsis } from './PakkiSystemIcon.js';
 import {
@@ -363,7 +364,22 @@ export function PakkiMenu(props: PakkiMenuProps): ReactNode {
 		focusables[nextIdx]?.focus({ preventScroll: true });
 	}, []);
 
+	const back = parentMenu?.back;
+	useLayoutEffect(() => {
+		const child = childElRef.current;
+		const root = child ?? rootElRef.current;
+		const onBack = child ? closeChild : back;
+		if (!root || !onBack) return;
+		return acquirePakkiFocusTrap(root, {
+			onBack,
+			isolate: false,
+			returnFocusTo: child ? childAnchorElRef.current : null,
+		});
+	}, [activeSubmenu, back, closeChild]);
+
 	const handleKeyDown = useCallback((ev: ReactKeyboardEvent<HTMLDivElement>) => {
+		if (ev.nativeEvent.isComposing || ev.keyCode === 229 || ev.defaultPrevented) return;
+		if (ev.key === 'Escape' && (isNesting || childElRef.current)) return;
 		ev.stopPropagation();
 		if (parentMenu && (ev.key === 'Escape' || ev.key === 'ArrowLeft')) {
 			ev.preventDefault();
@@ -384,7 +400,7 @@ export function PakkiMenu(props: PakkiMenuProps): ReactNode {
 			ev.preventDefault();
 			focusRelative(1);
 		}
-	}, [close, focusRelative, parentMenu]);
+	}, [close, focusRelative, isNesting, parentMenu]);
 
 	useLayoutEffect(() => {
 		if (isNesting || replacing || typeof window === 'undefined') return;
@@ -402,7 +418,7 @@ export function PakkiMenu(props: PakkiMenuProps): ReactNode {
 		const onDocumentFocusIn = (ev: FocusEvent) => {
 			if (childElRef.current) return;
 			const target = ev.target as Node | null;
-			if (!itemsElRef.current || !target) return;
+			if (!itemsElRef.current || !target || !ownsPakkiFocus(itemsElRef.current)) return;
 			if (!itemsElRef.current.contains(target)) {
 				focusRelative(1);
 			}
@@ -410,8 +426,8 @@ export function PakkiMenu(props: PakkiMenuProps): ReactNode {
 
 		const onDocumentMouseDown = (ev: MouseEvent) => {
 			const target = ev.target as Node | null;
-			if (!target) return;
-			if (childElRef.current?.contains(target)) return;
+			if (!target || !childElRef.current || !ownsPakkiFocus(childElRef.current)) return;
+			if (childElRef.current.contains(target)) return;
 			if (childAnchorElRef.current?.contains(target)) return;
 			closeChild();
 		};

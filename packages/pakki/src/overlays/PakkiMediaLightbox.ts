@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { isPakkiMobile } from '../core/viewport.js';
@@ -21,7 +21,7 @@ import {
 	clampPakkiLightboxPan,
 	computePakkiLightboxSourceTransform,
 } from './overlay-position.js';
-import { acquirePakkiFocusTrap, claimPakkiZIndex, isTopPakkiFocusTrap, lockPakkiBodyScroll } from './overlay-stack.js';
+import { acquirePakkiFocusTrap, claimPakkiZIndex, lockPakkiBodyScroll } from './overlay-stack.js';
 import styles from './pakki-lightbox.module.scss';
 import type { PakkiMenuItemInput } from './PakkiMenu.js';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
@@ -747,10 +747,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 		if (closingRef.current) return;
 		closingRef.current = true;
 		setShowing(false);
-		if (syncHistory && typeof window !== 'undefined' && window.location.hash === '#pswp') {
-			window.history.back();
-		}
-	}, [syncHistory]);
+	}, []);
 
 	useImperativeHandle(ref, () => ({ close }), [close]);
 
@@ -805,53 +802,27 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 		return () => restoreSourceRef.current?.();
 	}, [current]);
 
-	useEffect(() => {
-		if (typeof window === 'undefined') return undefined;
+	const handleKey = useEffectEvent((ev: KeyboardEvent) => {
+		if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+		ev.preventDefault();
+		if (ev.key === 'ArrowLeft') handlePrev();
+		else handleNext();
+	});
+
+	useLayoutEffect(() => {
+		const root = rootElRef.current;
+		if (!showing || !root) return;
 		const releaseScroll = lockPakkiBodyScroll();
-		const releaseTrap = rootElRef.current ? acquirePakkiFocusTrap(rootElRef.current) : () => {};
-		rootElRef.current?.focus({ preventScroll: true });
-
-		if (syncHistory) {
-			const depth = (window.history.state as { pakkiNavIdx?: number } | null)?.pakkiNavIdx ?? 0;
-			window.history.pushState({ pakkiKey: `#pswp:${Date.now()}`, pakkiNavIdx: depth + 1 }, '', '#pswp');
-		}
+		const releaseTrap = acquirePakkiFocusTrap(root, { onBack: close, onKeyDown: handleKey, syncHistory });
+		root.focus({ preventScroll: true });
 		const onResize = () => setScreenWidth(window.innerWidth);
-		const onPopState = () => {
-			closingRef.current = true;
-			setShowing(false);
-		};
-
 		window.addEventListener('resize', onResize);
-		window.addEventListener('popstate', onPopState);
 		return () => {
 			window.removeEventListener('resize', onResize);
-			window.removeEventListener('popstate', onPopState);
 			releaseTrap();
 			releaseScroll();
 		};
-	}, [syncHistory]);
-
-	useEffect(() => {
-		if (typeof window === 'undefined') return undefined;
-		const onKeyDown = (ev: KeyboardEvent) => {
-			if (!isTopPakkiFocusTrap(rootElRef.current)) return;
-			if (ev.key === 'Escape') {
-				ev.preventDefault();
-				close();
-			} else if (ev.key === 'ArrowLeft') {
-				ev.preventDefault();
-				handlePrev();
-			} else if (ev.key === 'ArrowRight') {
-				ev.preventDefault();
-				handleNext();
-			}
-		};
-
-		window.document.addEventListener('keydown', onKeyDown);
-		return () => {
-			window.document.removeEventListener('keydown', onKeyDown);
-		};
-	}, [close, handleNext, handlePrev]);
+	}, [close, showing, syncHistory]);
 
 	const handleSwipeOffsetX = useCallback((dx: number | null, vx: number) => {
 		if (dx == null) {
@@ -879,6 +850,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 
 	const node = h('div', {
 		ref: rootElRef,
+		inert: !showing,
 		tabIndex: -1,
 		role: 'dialog',
 		'aria-modal': true,

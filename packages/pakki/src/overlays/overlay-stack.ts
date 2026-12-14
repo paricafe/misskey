@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { consumeDismissPress, consumeOutsideEvent } from '../ui/pakki-dismiss-press.js';
+import { holdOverlayHistory } from '../runtime/overlay-history.js';
 import { PAKKI_LAYER_BANDS } from '../core/pakki-layers.js';
 
 export type PakkiZPriority = 'veryLow' | 'low' | 'middle' | 'high';
@@ -45,10 +47,19 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 	return Boolean(el.isContentEditable || el.getAttribute?.('contenteditable') === 'true');
 }
 
-type TrapEntry = {
-	rootEl: HTMLElement;
+type LayerOptions = {
 	coveredBy?: HTMLElement;
-	onBack?: () => void;
+	returnFocusTo?: HTMLElement | null;
+	onBack: () => void;
+	onKeyDown?: (ev: KeyboardEvent) => void;
+	escInInputs?: boolean;
+	isolate?: boolean;
+	trapTab?: boolean;
+	syncHistory?: boolean;
+};
+
+type TrapEntry = LayerOptions & {
+	rootEl: HTMLElement;
 	inertReleases: Array<() => void>;
 	returnFocusTo: HTMLElement | null;
 };
@@ -59,6 +70,7 @@ type InertLockState = {
 };
 
 const activeTraps = new Set<TrapEntry>();
+const shortcuts = new Set<(ev: KeyboardEvent) => void>();
 const inertLocks = new Map<HTMLElement, InertLockState>();
 
 export function acquirePakkiInert(el: HTMLElement): () => void {
@@ -162,7 +174,10 @@ function applyInertToTopTrap(): void {
 		}
 	}
 
-	const top = topTrap();
+	const owner = current;
+	const top = owner?.isolate === false
+		? [...activeTraps].reverse().find(layer => layer.isolate !== false && layer.rootEl.contains(owner.rootEl))
+		: owner;
 	if (top) {
 		const panel = top.coveredBy;
 		top.inertReleases = collectTrapSiblings(top.rootEl).map(el =>
@@ -180,73 +195,134 @@ export function hasPakkiFocusTrap(): boolean {
 	return activeTraps.size > 0;
 }
 
-function topTrap(): TrapEntry | undefined {
-	if (activeTraps.size < 2) return activeTraps.values().next().value;
-	return Array.from(activeTraps).sort((a, b) => getComputedZIndex(b.rootEl) - getComputedZIndex(a.rootEl))[0];
+let current: TrapEntry | undefined;
+let releaseHistory: (() => void) | undefined;
+
+function updateTop(): void {
+	let top: TrapEntry | undefined;
+	for (const entry of activeTraps) {
+		if (!top || top.rootEl.contains(entry.rootEl) || (!entry.rootEl.contains(top.rootEl)
+			&& getComputedZIndex(entry.rootEl) >= getComputedZIndex(top.rootEl))) top = entry;
+	}
+	current = top;
+	applyInertToTopTrap();
+}
+
+export function ownsPakkiFocus(el: HTMLElement): boolean {
+	return !current || current.rootEl.contains(el);
 }
 
 export function isTopPakkiFocusTrap(rootEl: HTMLElement | null): boolean {
-	return !rootEl || !activeTraps.size || topTrap()?.rootEl === rootEl;
+	return current?.rootEl === rootEl;
 }
 
-export function dismissTrapAbove(el: HTMLElement): boolean {
-	const top = topTrap();
-	if (!top || top.rootEl.contains(el)) return false;
-	top.onBack?.();
-	return true;
+function ignoreKey(ev: KeyboardEvent): boolean {
+	return ev.defaultPrevented || ev.isComposing || ev.keyCode === 229;
 }
 
-export function acquirePakkiFocusTrap(
-	rootEl: HTMLElement,
-	options?: {
-		returnFocusTo?: HTMLElement | null;
-		coveredBy?: HTMLElement;
-		onBack?: () => void;
-		hasInteractionWithOtherFocusTrappedEls?: boolean;
-	},
-): () => void {
-	if (typeof window === 'undefined' || options?.hasInteractionWithOtherFocusTrappedEls) {
-		return () => {};
+export function subscribePakkiShortcuts(handler: (ev: KeyboardEvent) => void): () => void {
+	shortcuts.add(handler);
+	if (shortcuts.size === 1 && !current) window.addEventListener('keydown', captureKey, true);
+	return () => {
+		shortcuts.delete(handler);
+		if (!shortcuts.size && !current) window.removeEventListener('keydown', captureKey, true);
+	};
+}
+
+function dispatchShortcut(ev: KeyboardEvent): void {
+	const command = (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k';
+	if (ev.repeat || ev.altKey || (!command && (ev.metaKey || ev.ctrlKey || isEditableKeyboardTarget(ev.target)))) return;
+	for (const handler of shortcuts) {
+		handler(ev);
+		if (ev.defaultPrevented || current) break;
 	}
+}
 
+function captureKey(ev: KeyboardEvent): void {
+	const top = current;
+	if (ignoreKey(ev)) return;
+	if (!top) return dispatchShortcut(ev);
+	if (ev.key === 'Escape' && (!ev.bubbles || !(ev.target instanceof Node && top.rootEl.contains(ev.target)))) return handleEscape(ev);
+	top.onKeyDown?.(ev);
+	if (ev.defaultPrevented || top !== current) return;
+	if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') ev.preventDefault();
+	if (ev.key !== 'Tab' || top.trapTab === false) return;
+	const controls = Array.from(top.rootEl.querySelectorAll<HTMLElement>(
+		'a[href],button,input,textarea,select,iframe,[tabindex],[contenteditable="true"]',
+	)).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert],[hidden],[aria-hidden="true"]') && el.getClientRects().length);
+	const index = controls.indexOf(window.document.activeElement as HTMLElement);
+	if (index >= 0 && (ev.shiftKey ? index > 0 : index < controls.length - 1)) return;
+	ev.preventDefault();
+	(ev.shiftKey ? controls.at(-1) : controls[0])?.focus({ preventScroll: true });
+}
+
+// Give local controls such as the editor's autocomplete first refusal.
+function handleEscape(ev: KeyboardEvent): void {
+	const top = current;
+	if (!top || ev.key !== 'Escape' || ignoreKey(ev)) return;
+	if (top.escInInputs === false && isEditableKeyboardTarget(ev.target)) return;
+	ev.preventDefault();
+	ev.stopPropagation();
+	if (!ev.repeat) top.onBack();
+}
+
+export function acquirePakkiFocusTrap(rootEl: HTMLElement, options: LayerOptions): () => void {
+	const focused = window.document.activeElement;
 	const entry: TrapEntry = {
-		rootEl,
-		coveredBy: options?.coveredBy,
-		onBack: options?.onBack,
-		inertReleases: [],
-		returnFocusTo: options?.returnFocusTo ?? (window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null),
+		...options, rootEl, inertReleases: [],
+		returnFocusTo: options.returnFocusTo === undefined ? (focused instanceof HTMLElement ? focused : null) : options.returnFocusTo,
 	};
 	activeTraps.add(entry);
-	applyInertToTopTrap();
+	updateTop();
+	if (activeTraps.size === 1) {
+		if (!shortcuts.size) window.addEventListener('keydown', captureKey, true);
+		window.addEventListener('keydown', handleEscape);
+		releaseHistory = holdOverlayHistory(() => current?.onBack(), options.syncHistory);
+	}
 
 	return () => {
-		const ownReleases = entry.inertReleases;
-		entry.inertReleases = [];
-		activeTraps.delete(entry);
-		if (entry.returnFocusTo && entry.returnFocusTo.isConnected) {
-			for (const remaining of activeTraps) {
-				if (
-					!remaining.rootEl.contains(entry.returnFocusTo)
-					&& (
-						!remaining.returnFocusTo
-						|| remaining.returnFocusTo === window.document.body
-						|| !remaining.returnFocusTo.isConnected
-						|| entry.rootEl.contains(remaining.returnFocusTo)
-					)
-				) {
-					remaining.returnFocusTo = entry.returnFocusTo;
-				}
+		if (!activeTraps.delete(entry)) return;
+		const wasTop = current === entry;
+		const target = entry.returnFocusTo;
+		for (const remaining of activeTraps) {
+			if (target?.isConnected && (!remaining.returnFocusTo?.isConnected || entry.rootEl.contains(remaining.returnFocusTo))) {
+				remaining.returnFocusTo = target;
 			}
 		}
-		applyInertToTopTrap();
-		for (const release of ownReleases) {
-			release();
+		updateTop();
+		for (const release of entry.inertReleases) release();
+		if (!current) {
+			if (!shortcuts.size) window.removeEventListener('keydown', captureKey, true);
+			window.removeEventListener('keydown', handleEscape);
+			releaseHistory?.();
+			releaseHistory = undefined;
 		}
-		const target = entry.returnFocusTo;
-		// An autofocus control may have taken focus before this trap was registered.
-		if (target?.isConnected && !target.inert && !rootEl.contains(target) && target !== window.document.activeElement) {
+		if (wasTop && target?.isConnected && !target.closest('[inert]') && !rootEl.contains(target)
+			&& (!current || current.rootEl.contains(target)) && target !== window.document.activeElement) {
 			target.focus({ preventScroll: true });
 		}
+	};
+}
+
+export function acquirePakkiPopover(root: HTMLElement, onBack: () => void, trigger?: HTMLElement | null): () => void {
+	const release = acquirePakkiFocusTrap(root, {
+		onBack, isolate: false, returnFocusTo: trigger, trapTab: !isEditableKeyboardTarget(trigger ?? null),
+	});
+	const controller = new AbortController();
+	const dismiss = (ev: Event) => {
+		if (!isTopPakkiFocusTrap(root)) return;
+		if (ev.target instanceof Node && (root.contains(ev.target) || trigger?.contains(ev.target))) return;
+		controller.abort();
+		consumeOutsideEvent(ev);
+		if (ev.type === 'pointerdown' || ev.type === 'touchstart' || ev.type === 'mousedown') consumeDismissPress(ev);
+		onBack();
+	};
+	for (const type of ['pointerdown', 'touchstart', 'mousedown', 'click', 'auxclick', 'contextmenu']) {
+		window.addEventListener(type, dismiss, { capture: true, passive: false, signal: controller.signal });
+	}
+	return () => {
+		controller.abort();
+		release();
 	};
 }
 

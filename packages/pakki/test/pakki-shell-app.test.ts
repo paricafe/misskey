@@ -26,7 +26,8 @@ import { h } from '../src/shell/h.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '../src/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
 import { registerPakkiReactRoute } from '../src/core/route-registry.js';
-import { bindShellScrollElement, getCurrentFullPath, holdComposeHistory, initRouter, navigateTo } from '../src/runtime/router.js';
+import { holdOverlayHistory } from '../src/runtime/overlay-history.js';
+import { bindShellScrollElement, getCurrentFullPath, initRouter, navigateTo } from '../src/runtime/router.js';
 import {
 	canPublishQuickNote,
 	classifyViewport,
@@ -2185,7 +2186,7 @@ describe('pakki nav customization', () => {
 		navigateTo('/notes/draft', { mode: 'replace' });
 		const base = window.history.state;
 		const close = vi.fn<() => void>();
-		const release = holdComposeHistory(close);
+		const release = holdOverlayHistory(close);
 		close.mockImplementationOnce(() => {}).mockImplementationOnce(release);
 		const back = async () => {
 			window.history.back();
@@ -2194,7 +2195,7 @@ describe('pakki nav customization', () => {
 		try {
 			expect(window.history.state.pakkiKey).toBe(base.pakkiKey);
 			await back();
-			expect(window.history.state.pakkiCompose).toBeDefined();
+			expect(window.history.state.pakkiOverlay).toBeDefined();
 			expect(getCurrentFullPath()).toBe('/notes/draft');
 			await back();
 			expect(window.history.state).toEqual(base);
@@ -2202,6 +2203,34 @@ describe('pakki nav customization', () => {
 			expect(getCurrentFullPath()).toBe('/notes/draft');
 		} finally {
 			release();
+			navigateTo('/', { mode: 'replace' });
+		}
+	});
+
+	test('reuses an overlay entry across a handoff and consumes it when navigating from the drawer', async () => {
+		initRouter();
+		navigateTo('/', { mode: 'replace' });
+		const base = window.history.state;
+		const close = vi.fn();
+		const release = holdOverlayHistory(close);
+		const first = window.history.state.pakkiOverlay;
+		release();
+		const next = holdOverlayHistory(close);
+		try {
+			await Promise.resolve();
+			expect(window.history.state.pakkiOverlay).toBe(first);
+			navigateTo('/notes/from-menu');
+			next();
+			await Promise.resolve();
+			expect(window.history.state.pakkiOverlay).toBeUndefined();
+			expect(window.history.state.pakkiNavIdx).toBe(1);
+			window.history.back();
+			await Promise.resolve();
+			expect(window.history.state).toEqual(base);
+			expect(getCurrentFullPath()).toBe('/');
+			expect(close).not.toHaveBeenCalled();
+		} finally {
+			next();
 			navigateTo('/', { mode: 'replace' });
 		}
 	});

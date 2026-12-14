@@ -795,7 +795,7 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		if (action === 'tab') panel.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
 		if (action === 'focus') background.focus();
 		expect(app.inert).toBe(action !== 'touch');
-		expect(window.document.activeElement).toBe(panel);
+		expect(panel.contains(window.document.activeElement)).toBe(true);
 		act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); });
 		expect(app.hasAttribute('aria-hidden')).toBe(false);
 		expect(app.inert).toBe(false);

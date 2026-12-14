@@ -6,6 +6,7 @@
 import {
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -21,7 +22,7 @@ import { getDefaultPakkiDriveLaunchers } from '../drive/drive-types.js';
 import { recordPakkiRecentlyUsedEmoji, usePakkiEmojiPickerRuntime } from '../emoji/emoji-catalog.js';
 import { PakkiCustomEmoji, PakkiEmoji } from '../mfm/PakkiMfmEmojiNodes.js';
 import { PakkiUserName } from '../note/PakkiUserName.js';
-import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
+import { acquirePakkiPopover, claimPakkiZIndex, isTopPakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { getPakkiPopupViewport } from '../overlays/popup-anchor.js';
 import { cx, h } from '../shell/h.js';
 import {
@@ -417,27 +418,11 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 
 	useEffect(() => {
 		const onTextareaKeydown = (ev: globalThis.KeyboardEvent) => {
-			handleNavigationKey(ev);
+			if (!rootElRef.current || isTopPakkiFocusTrap(rootElRef.current)) handleNavigationKey(ev);
 		};
-		const onDocumentMousedown = (ev: MouseEvent) => {
-			const target = ev.target as Node | null;
-			if (!rootElRef.current || !target) return;
-			if (rootElRef.current !== target && !rootElRef.current.contains(target)) {
-				close();
-			}
-		};
-
 		textarea.addEventListener('keydown', onTextareaKeydown);
-		if (typeof window !== 'undefined' && window.document?.body) {
-			window.document.body.addEventListener('mousedown', onDocumentMousedown);
-		}
-		return () => {
-			textarea.removeEventListener('keydown', onTextareaKeydown);
-			if (typeof window !== 'undefined' && window.document?.body) {
-				window.document.body.removeEventListener('mousedown', onDocumentMousedown);
-			}
-		};
-	}, [close, handleNavigationKey, textarea]);
+		return () => textarea.removeEventListener('keydown', onTextareaKeydown);
+	}, [handleNavigationKey, textarea]);
 
 	useEffect(() => {
 		const list = suggestsRef.current;
@@ -585,6 +570,12 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 	};
 
 	const listNode = renderList();
+	const visible = listNode != null;
+	const dismiss = useEffectEvent(close);
+	useLayoutEffect(() => {
+		if (!visible || !rootElRef.current) return;
+		return acquirePakkiPopover(rootElRef.current, dismiss, textarea);
+	}, [visible, textarea]);
 	if (!listNode) return null;
 
 	const popup = h('div', {

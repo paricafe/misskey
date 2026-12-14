@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { ownsPakkiFocus } from '../overlays/overlay-stack.js';
+import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
@@ -29,7 +31,6 @@ import {
 	canTriggerPakkiNoteContextMenu,
 	canTriggerPakkiNoteLongPress,
 	clearPakkiWindowSelection,
-	installPakkiClickSwallower,
 } from './pakki-note-drawer-utils.js';
 import {
 	PAKKI_DEFAULT_REACTION,
@@ -883,12 +884,9 @@ export function usePakkiNoteController({
 				clearContextBlocker();
 				releaseHoldFeedback?.();
 				releaseHoldFeedback = triggerPakkiHold(ev, bridge?.actions.triggerHaptic);
-				releaseResidualEvents = installPakkiClickSwallower({
-					releasePointerId: ev.pointerId,
-					durationMs: 500,
-					ignoreSelector: '[data-pakki-drawer-panel="true"]',
-					events: ['pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu'],
-				});
+				releaseResidualEvents = consumeDismissPress(ev, [
+					'pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu',
+				]);
 				openPakkiNoteDrawer(targetEl, startX);
 			}, PAKKI_NOTE_MENU_LONG_PRESS_MS);
 		};
@@ -979,6 +977,7 @@ export function usePakkiNoteController({
 	}, [appearNote, mock, navigatePath, noteCtx]);
 
 	const handleKeyDown = useCallback((ev: ReactKeyboardEvent<HTMLDivElement>) => {
+		if (ev.defaultPrevented || ev.nativeEvent.isComposing || ev.keyCode === 229 || !ownsPakkiFocus(ev.currentTarget)) return;
 		const target = ev.target instanceof Element ? ev.target : null;
 		if (target && target.closest('input, textarea, select, [contenteditable="true"]') != null) {
 			return;

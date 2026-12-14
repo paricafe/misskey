@@ -13,8 +13,7 @@ import {
 	runPakkiSpring,
 	shouldAnimatePakki,
 } from '../core/pakki-motion.js';
-import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
-import { consumeDismissPress, consumeOutsideEvent } from '../ui/pakki-dismiss-press.js';
+import { acquirePakkiPopover, claimPakkiZIndex } from '../overlays/overlay-stack.js';
 import { usePakkiMfmContext } from './mfm-context.js';
 import {
 	applyPopoverDomBox,
@@ -83,7 +82,6 @@ export type UseMorphPopoverOptions = {
 const OPEN_SCROLL_GRACE_MS = 80;
 const SCROLL_TRIGGER_THRESHOLD_PX = 3;
 const ZERO_BOX: MorphRectBox = { left: 0, top: 0, width: 0, height: 0 };
-const DISMISS_EVENTS = ['pointerdown', 'mousedown', 'touchstart', 'click', 'auxclick', 'contextmenu'] as const;
 
 function isUsableRect(rect: PakkiAnchorRect | null): rect is PakkiAnchorRect {
 	return rect != null && rect.width > 0 && rect.height > 0;
@@ -120,7 +118,6 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 
 	const activeMotionRef = useRef<PakkiMotionHandle | null>(null);
 	const detachRef = useRef<(() => void) | null>(null);
-	const releasePressRef = useRef<(() => void) | null>(null);
 	const openBaseRef = useRef<MorphRectBox | null>(null);
 	const targetRadiusRef = useRef(0);
 	const anchorOffsetRef = useRef({ x: 0, y: 0 });
@@ -200,8 +197,6 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 
 	const finishClose = useCallback(() => {
 		const popover = optionsRef.current.popoverEl.current;
-		const hadPopoverFocus = typeof window !== 'undefined'
-			&& (popover?.contains(window.document.activeElement) ?? false);
 		runGenRef.current++;
 		cancelMotion();
 		detachListeners();
@@ -229,9 +224,6 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			contentBox: ZERO_BOX,
 			targetBox: ZERO_BOX,
 		});
-		if (hadPopoverFocus) {
-			optionsRef.current.anchorEl.current?.focus({ preventScroll: true });
-		}
 	}, [applyTriggerFade, cancelMotion, detachListeners]);
 
 	const closeImmediate = useCallback(() => {
@@ -352,17 +344,9 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const attachListeners = useCallback(() => {
 		if (typeof window === 'undefined') return;
 		detachListeners();
-		const onOutsideActivation = (ev: Event) => {
-			if (!isOpenRef.current) return;
-			const target = ev.target;
-			if (target instanceof Node && optionsRef.current.popoverEl.current?.contains(target)) return;
-			consumeOutsideEvent(ev);
-			if (ev.type === 'pointerdown' || ev.type === 'mousedown' || ev.type === 'touchstart') {
-				releasePressRef.current?.();
-				releasePressRef.current = consumeDismissPress();
-			}
-			collapseRef.current();
-		};
+		const popover = optionsRef.current.popoverEl.current;
+		if (!popover) return;
+		const release = acquirePakkiPopover(popover, () => collapseRef.current(), optionsRef.current.anchorEl.current);
 		const onOutsideScroll = (ev: Event) => {
 			if (!isOpenRef.current || phaseRef.current === 'measuring' || phaseRef.current === 'closing') return;
 			const target = ev.target;
@@ -371,21 +355,10 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			if ((anchorTrackerRef.current?.getMaxScrollDelta() ?? 0) < SCROLL_TRIGGER_THRESHOLD_PX) return;
 			collapseRef.current();
 		};
-		const onKeydown = (ev: KeyboardEvent) => {
-			if (ev.key === 'Escape') {
-				ev.stopPropagation();
-				collapseRef.current();
-			}
-		};
-		for (const type of DISMISS_EVENTS) window.document.addEventListener(type, onOutsideActivation, true);
-		window.document.addEventListener('keydown', onKeydown, true);
 		window.addEventListener('scroll', onOutsideScroll, true);
 		window.addEventListener('resize', closeImmediate);
 		const unsubs = [
-			() => {
-				for (const type of DISMISS_EVENTS) window.document.removeEventListener(type, onOutsideActivation, true);
-			},
-			() => window.document.removeEventListener('keydown', onKeydown, true),
+			release,
 			() => window.removeEventListener('scroll', onOutsideScroll, true),
 			() => window.removeEventListener('resize', closeImmediate),
 		];
@@ -402,9 +375,6 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				}
 			}));
 		}
-		const onPopstate = () => closeImmediate();
-		window.addEventListener('popstate', onPopstate);
-		unsubs.push(() => window.removeEventListener('popstate', onPopstate));
 		detachRef.current = () => {
 			for (const unsub of unsubs) unsub();
 		};
@@ -435,9 +405,8 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		isOpenRef.current = true;
 		setPhase('measuring');
 		setIsOpen(true);
-		attachListeners();
 		return true;
-	}, [attachListeners, cancelMotion, collapse]);
+	}, [cancelMotion, collapse]);
 
 	useLayoutEffect(() => {
 		if (!isOpen || phase !== 'measuring' || typeof window === 'undefined') return;
@@ -453,6 +422,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			return;
 		}
 
+		attachListeners();
 		const popEl = optionsRef.current.popoverEl.current;
 		const inner = optionsRef.current.innerEl.current;
 		const surface = optionsRef.current.surfaceEl?.current;
@@ -546,10 +516,9 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				writeBoxFrame(targetBox, curAnchor, targetBox, 1, 1, 'open');
 			},
 		});
-	}, [cancelMotion, computeLiveBox, finishClose, isOpen, measureTargetBox, openSpring, phase, writeBoxFrame]);
+	}, [attachListeners, cancelMotion, computeLiveBox, finishClose, isOpen, measureTargetBox, openSpring, phase, writeBoxFrame]);
 
 	useEffect(() => () => {
-		releasePressRef.current?.();
 		finishClose();
 	}, [finishClose]);
 

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setPakkiI18n, setPakkiMotionEnabledGetter } from '../src/index.js';
+import { acquirePakkiFocusTrap, subscribePakkiShortcuts } from '../src/overlays/overlay-stack.js';
+import { handleOverlayBack } from '../src/runtime/overlay-history.js';
 import { rememberPakkiAnchor } from '../src/overlays/popup-anchor.js';
 import { followComposeViewport } from '../src/overlays/compose-viewport.js';
 import { schedulePakkiEnterFrame } from '../src/core/pakki-motion.js';
@@ -482,6 +484,45 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(onClosed).toHaveBeenCalledOnce();
 	});
 
+	it('routes dismissal to the most recent equal layer without letting a lower unmount reclaim focus', () => {
+		const trigger = window.document.body.appendChild(window.document.createElement('button'));
+		const lower = window.document.body.appendChild(window.document.createElement('div'));
+		const upper = window.document.body.appendChild(window.document.createElement('div'));
+		const input = upper.appendChild(window.document.createElement('button'));
+		lower.style.zIndex = upper.style.zIndex = '10';
+		const lowerBack = vi.fn();
+		const upperBack = vi.fn();
+		const shortcut = vi.fn();
+		const unsubscribe = subscribePakkiShortcuts(shortcut);
+		trigger.focus();
+		const releaseLower = acquirePakkiFocusTrap(lower, { onBack: lowerBack });
+		const releaseUpper = acquirePakkiFocusTrap(upper, { onBack: upperBack, returnFocusTo: lower });
+		const key = (key: string, isComposing = false) => input.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true, cancelable: true }));
+		try {
+			input.focus();
+			key('p');
+			key('Escape', true);
+			expect(shortcut).not.toHaveBeenCalled();
+			expect(upperBack).not.toHaveBeenCalled();
+			expect(handleOverlayBack()).toBe(true);
+			expect(upperBack).toHaveBeenCalledOnce();
+			expect(lowerBack).not.toHaveBeenCalled();
+			releaseLower();
+			expect(window.document.activeElement).toBe(input);
+			key('Escape');
+			expect(upperBack).toHaveBeenCalledTimes(2);
+			releaseUpper();
+			expect(handleOverlayBack()).toBe(false);
+			expect(window.document.activeElement).toBe(trigger);
+			key('p');
+			expect(shortcut).toHaveBeenCalledOnce();
+		} finally {
+			releaseUpper();
+			releaseLower();
+			unsubscribe();
+		}
+	});
+
 	it('renders PakkiModal into body portal with ._modalBg, inert focus trap, nested Escape isolation, and drag-out guard', () => {
 		const outsideBtn = window.document.createElement('button');
 		outsideBtn.textContent = 'Trigger';
@@ -535,12 +576,9 @@ describe('Batch 1.2 overlay React components', () => {
 			window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
 		});
 		act(() => {
-			vi.advanceTimersByTime(120);
-		});
-		act(() => {
 			outerBg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 		});
-		expect(outerBgClick).toHaveBeenCalledTimes(1);
+		expect(outerBgClick).not.toHaveBeenCalled();
 
 		act(() => {
 			outerRef.current?.close();
@@ -737,6 +775,11 @@ describe('Batch 1.2 overlay React components', () => {
 		});
 		expect(childLoader).toHaveBeenCalledTimes(1);
 		expect(host.textContent).toContain('Loaded Leaf');
+		act(() => {
+			menuEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		});
+		expect(host.textContent).not.toContain('Loaded Leaf');
+		expect(onClose).not.toHaveBeenCalled();
 
 		act(() => {
 			menuEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -753,6 +796,8 @@ describe('Batch 1.2 overlay React components', () => {
 		}));
 		act(() => {
 			window.document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+			window.document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+			expect(window.document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(false);
 		});
 		act(() => {
 			vi.advanceTimersByTime(10);

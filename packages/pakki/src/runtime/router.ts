@@ -4,6 +4,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import { handleOverlayBack, isStaleOverlayEntry, setHistoryUnwinding } from './overlay-history.js';
 import type { PakkiNavigationMode } from '@/runtime/types.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
 import { subscribePakkiWheel } from '@/core/pakki-motion.js';
@@ -30,7 +31,7 @@ let currentHistoryIdx = typeof window !== 'undefined'
 		? ((window.history.state as { pakkiNavIdx: number }).pakkiNavIdx)
 		: 0)
 	: 0;
-let pendingPeerUnwind: { target: string; queuedPushes: string[]; timer: number } | null = null;
+let pendingPeerUnwind: { target: string; depth: number; queuedPushes: string[]; timer: number } | null = null;
 let discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
 
 function readWindowFullPath(): string {
@@ -112,19 +113,20 @@ function clearPendingPeerUnwind(): void {
 	if (!pendingPeerUnwind) return;
 	if (typeof window !== 'undefined') window.clearTimeout(pendingPeerUnwind.timer);
 	pendingPeerUnwind = null;
+	setHistoryUnwinding(false);
 }
 
 function finalizePeerUnwind(): void {
 	if (typeof window === 'undefined' || !pendingPeerUnwind) return;
-	const { target, queuedPushes } = pendingPeerUnwind;
+	const { target, depth, queuedPushes } = pendingPeerUnwind;
 	clearPendingPeerUnwind();
 	const now = Date.now();
-	window.history.replaceState({ pakkiKey: `${target}#${now}`, pakkiNavIdx: 0 }, '', target);
+	window.history.replaceState({ pakkiKey: `${target}#${now}`, pakkiNavIdx: depth }, '', target);
 	for (let i = 0; i < queuedPushes.length; i += 1) {
 		const nextPath = queuedPushes[i];
-		window.history.pushState({ pakkiKey: `${nextPath}#${now + i + 1}`, pakkiNavIdx: i + 1 }, '', nextPath);
+		window.history.pushState({ pakkiKey: `${nextPath}#${now + i + 1}`, pakkiNavIdx: depth + i + 1 }, '', nextPath);
 	}
-	currentHistoryIdx = queuedPushes.length;
+	currentHistoryIdx = depth + queuedPushes.length;
 	if (currentHistoryIdx) discardForward = false;
 }
 
@@ -242,44 +244,13 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 	}, 1500);
 }
 
-const composeEntries = new Set<number>();
-let composeSeq = 0;
-
-// The temporary entry shares the route and scroll key with its page. Only the
-// editor which pushed it can remove it, including when another dialog is on top.
-export function holdComposeHistory(onBack: () => void): () => void {
-	const base = window.history.state;
-	if (!base?.pakkiKey || pendingPeerUnwind) return () => {};
-	const id = ++composeSeq;
-	const push = () => window.history.pushState({ ...base, pakkiCompose: id }, '');
-	const atBase = () => window.history.state?.pakkiKey === base.pakkiKey && window.history.state?.pakkiCompose === base.pakkiCompose;
-	const pop = () => {
-		if (!atBase()) return;
-		onBack();
-		// A normal close releases the entry after canClose(). A fullscreen exit
-		// or pending upload confirmation still needs to intercept the next Back.
-		queueMicrotask(() => {
-			if (composeEntries.has(id) && atBase()) push();
-		});
-	};
-	composeEntries.add(id);
-	push();
-	window.addEventListener('popstate', pop);
-	return () => {
-		if (!composeEntries.delete(id)) return;
-		window.removeEventListener('popstate', pop);
-		if (window.history.state?.pakkiCompose === id) window.history.back();
-	};
-}
-
 function syncFromWindow(restoreScroll: boolean): void {
 	if (pendingPeerUnwind) {
 		finalizePeerUnwind();
 		return;
 	}
-	// Forward or reload can revisit a dismissed editor without its mounted form.
-	const compose = window.history.state?.pakkiCompose;
-	if (compose != null && !composeEntries.has(compose)) {
+	// Forward or reload can revisit a dismissed layer without its mounted UI.
+	if (isStaleOverlayEntry()) {
 		window.history.back();
 		return;
 	}
@@ -330,7 +301,7 @@ export function initRouter(): () => void {
 		}
 		discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
 		window.addEventListener('popstate', () => syncFromWindow(true));
-		if (existing?.pakkiCompose != null) syncFromWindow(false);
+		if (isStaleOverlayEntry()) syncFromWindow(false);
 	}
 	updateDocumentTitle();
 	return () => {};
@@ -359,6 +330,7 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	if (pendingPeerUnwind) {
 		if (mode === 'peer') {
 			pendingPeerUnwind.target = normalized;
+			pendingPeerUnwind.depth = 0;
 			pendingPeerUnwind.queuedPushes = [];
 			currentHistoryIdx = 0;
 			pendingScrollTarget = 0;
@@ -371,18 +343,21 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 			pendingScrollTarget = null;
 		} else {
 			pendingPeerUnwind.queuedPushes.push(normalized);
-			currentHistoryIdx = pendingPeerUnwind.queuedPushes.length;
+			currentHistoryIdx = pendingPeerUnwind.depth + pendingPeerUnwind.queuedPushes.length;
 			pendingScrollTarget = 0;
 		}
 		window.clearTimeout(pendingPeerUnwind.timer);
 		pendingPeerUnwind.timer = window.setTimeout(() => finalizePeerUnwind(), 220);
-	} else if (mode === 'peer') {
-		const unwindSteps = currentHistoryIdx;
-		currentHistoryIdx = 0;
-		pendingScrollTarget = 0;
+	} else if (mode === 'peer' || (mode === 'replace' && window.history.state?.pakkiOverlay != null)) {
+		// Replacing a page must replace the underlying route, not leave it beneath the overlay entry.
+		const peer = mode === 'peer';
+		const unwindSteps = (peer ? currentHistoryIdx : 0) + (window.history.state?.pakkiOverlay != null ? 1 : 0);
+		if (peer) currentHistoryIdx = 0;
+		pendingScrollTarget = peer ? 0 : null;
 		if (unwindSteps > 0) {
 			const timer = window.setTimeout(() => finalizePeerUnwind(), 220);
-			pendingPeerUnwind = { target: normalized, queuedPushes: [], timer };
+			pendingPeerUnwind = { target: normalized, depth: currentHistoryIdx, queuedPushes: [], timer };
+			setHistoryUnwinding(true);
 			window.history.go(-unwindSteps);
 		} else {
 			window.history.replaceState({ pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: 0 }, '', normalized);
@@ -393,7 +368,7 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 		pendingScrollTarget = mode === 'replace' ? null : 0;
 		if (nextIdx > 0) discardForward = false;
 		const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
-		if (mode === 'replace') {
+		if (mode === 'replace' || window.history.state?.pakkiOverlay != null) {
 			window.history.replaceState(state, '', normalized);
 		} else {
 			window.history.pushState(state, '', normalized);
@@ -415,7 +390,7 @@ export function goBack(): void {
 		if (pendingPeerUnwind.queuedPushes.length > 0) {
 			pendingPeerUnwind.queuedPushes.pop();
 			const backPath = pendingPeerUnwind.queuedPushes.at(-1) ?? pendingPeerUnwind.target;
-			currentHistoryIdx = pendingPeerUnwind.queuedPushes.length;
+			currentHistoryIdx = pendingPeerUnwind.depth + pendingPeerUnwind.queuedPushes.length;
 			pendingScrollTarget = null;
 			currentFullPath = backPath;
 			updateDocumentTitle();
@@ -425,7 +400,8 @@ export function goBack(): void {
 		}
 		return;
 	}
-	if ((currentHistoryIdx > 0 || window.history.state?.pakkiCompose != null) && window.history.length > 1) {
+	if (handleOverlayBack()) return;
+	if (currentHistoryIdx > 0 && window.history.length > 1) {
 		window.history.back();
 	} else {
 		navigateTo('/', { mode: 'replace' });

@@ -11,13 +11,12 @@ import {
 	matchPakkiReactRoute,
 	subscribePakkiReactRoutes,
 } from '../core/route-registry.js';
-import { consumeDismissPress, consumeOutsideEvent } from '../ui/pakki-dismiss-press.js';
-import { hasPakkiFocusTrap, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
+import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
+import { subscribePakkiShortcuts, hasPakkiFocusTrap, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
 import { usePakkiLayoutMotion } from '../ui/use-pakki-layout-motion.js';
 import { capturePakkiProfile } from '../ui/pakki-profile-motion.js';
 import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
 import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
-import { installPakkiClickSwallower } from '../note/pakki-note-drawer-utils.js';
 import { cx, h } from './h.js';
 import { isPakkiPeerRoute, shouldUseWideLayout } from './layout-rules.js';
 import { PakkiNavRail } from './PakkiNavRail.js';
@@ -49,16 +48,6 @@ type PakkiAppProps = {
 	renderGlobalChrome?: () => ReactNode;
 };
 
-function resolvePopoverDismissSelectors(kind: PakkiOverlayState['kind']): string | null {
-	if (kind === 'timelineFilter') {
-		return '[data-pakki-timeline-filter-menu="true"], [data-pakki-timeline-filter-trigger="true"]';
-	}
-	if (kind === 'timelineCustomize') {
-		return '[data-pakki-timeline-customizer="true"], [data-pakki-timeline-add="true"]';
-	}
-	return null;
-}
-
 function resolveEventTargetElement(target: EventTarget | null): Element | null {
 	if (target instanceof Element) return target;
 	if (target instanceof Node) return target.parentElement;
@@ -84,27 +73,13 @@ function guardTextSelection() {
 		ev.stopImmediatePropagation();
 		const control = resolveEventTargetElement(ev.target)?.closest('button, a, input, textarea, label, select, [contenteditable="true"], [role="button"]');
 		if (control) ev.preventDefault();
-		release = installPakkiClickSwallower({
-			releasePointerId: ev.pointerId,
-			events: ['click', 'touchend'],
-		});
+		release = consumeDismissPress(ev, ['click', 'touchend']);
 	};
 	window.addEventListener('pointerdown', onPress, true);
 	return () => {
 		release?.();
 		window.removeEventListener('pointerdown', onPress, true);
 	};
-}
-
-function hasActiveModalOverlay(): boolean {
-	const modals = window.document.querySelectorAll('._modalBg');
-	for (const node of modals) {
-		const root = node.parentElement;
-		if (root && window.getComputedStyle(root).display === 'none') continue;
-		if (window.getComputedStyle(node).display === 'none') continue;
-		return true;
-	}
-	return false;
 }
 
 function findTouchById(touches: TouchList, id: number): Touch | null {
@@ -151,7 +126,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 	const shellElRef = useRef<HTMLDivElement | null>(null);
 	const searchInputElRef = useRef<HTMLInputElement | null>(null);
 	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
-	const dismissDragSuppressClickRef = useRef(false);
 	const prevPathRef = useRef(snapshot.fullPath);
 	const lastScrollContainerRef = useRef<HTMLElement | null>(null);
 
@@ -311,16 +285,10 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {
-			if (ev.defaultPrevented || ev.isComposing || hasPakkiFocusTrap()) return;
-			if (ev.key === 'Escape') {
-				setOverlay((prev) => prev.kind === 'none' ? prev : { kind: 'none' });
-				return;
-			}
 			const key = ev.key.toLowerCase();
 			const togglePalette = (ev.metaKey || ev.ctrlKey) && key === 'k';
-			if (!togglePalette && (ev.metaKey || ev.ctrlKey || ev.altKey || isEditableKeyboardTarget(ev.target))) return;
 			if (!togglePalette && key !== '/' && key !== 'n') return;
-			if (ev.repeat || overlay.kind !== 'none' || isPakkiDrawerOpen()) return;
+			if (overlay.kind !== 'none') return;
 			if (togglePalette) {
 				ev.preventDefault();
 				setOverlay({ kind: 'commandPalette' });
@@ -347,8 +315,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}
 		};
 
-		window.addEventListener('keydown', handleKeydown, true);
-		return () => window.removeEventListener('keydown', handleKeydown, true);
+		return subscribePakkiShortcuts(handleKeydown);
 	}, [bridge.actions, hideRightRail, overlay.kind, snapshot.user]);
 
 	useLayoutEffect(() => {
@@ -397,7 +364,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			lastTime = Date.now();
 			velocityX = 0;
 			dragging = false;
-			dismissDragSuppressClickRef.current = false;
 		};
 
 		const onPointerMove = (ev: PointerEvent) => {
@@ -407,7 +373,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			if (!dragging) {
 				if (Math.abs(dx) < 6 || Math.abs(dy) > Math.abs(dx) * 1.2) return;
 				dragging = true;
-				dismissDragSuppressClickRef.current = true;
 				syncPointerCapture(el, ev.pointerId, true);
 			}
 			const now = Date.now();
@@ -435,9 +400,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 					canceled,
 				});
 				finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
-				window.setTimeout(() => {
-					dismissDragSuppressClickRef.current = false;
-				}, 0);
+				if (!canceled) consumeDismissPress(ev, ['click']);
 			}
 			resetShieldDrag();
 		};
@@ -496,7 +459,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			if (ev.target instanceof Element && ev.target.closest('[role="dialog"], [role="menu"], [aria-modal="true"], ._popup, ._modalBg, [data-pakki-mobile-dock="true"]')) {
 				return;
 			}
-			if (hasActiveModalOverlay()) return;
+			if (hasPakkiFocusTrap()) return;
 
 			// WebKit decides on history navigation before touchmove reaches the drawer.
 			if (guardHomeEdges && edge <= 12 && ev.cancelable) ev.preventDefault();
@@ -519,7 +482,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			const dy = touch.clientY - startY;
 			if (!dragging) {
 				if (Math.max(Math.abs(dx), Math.abs(dy)) <= PAKKI_SWIPE_LOCK_PX) return;
-				if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 1.1 || isPakkiDrawerOpen() || hasActiveModalOverlay()) {
+				if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 1.1 || isPakkiDrawerOpen() || hasPakkiFocusTrap()) {
 					aborted = true;
 					return;
 				}
@@ -551,7 +514,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 					drawerWidth,
 					velocityX: recentVelocity,
 					wasOpen: false,
-					canceled: canceled || isPakkiDrawerOpen() || hasActiveModalOverlay(),
+					canceled: canceled || isPakkiDrawerOpen() || hasPakkiFocusTrap(),
 				});
 				finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
 			}
@@ -582,28 +545,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			finishStageDrag();
 		}
 	}, [finishStageDrag, isMobile, snapshot.viewport]);
-
-	useEffect(() => {
-		const insideSelector = resolvePopoverDismissSelectors(overlay.kind);
-		if (!insideSelector) return;
-
-		const controller = new AbortController();
-		const dismissFromOutside = (ev: Event) => {
-			const targetEl = resolveEventTargetElement(ev.target);
-			if (targetEl && targetEl.closest(insideSelector) != null) return;
-			controller.abort();
-			consumeOutsideEvent(ev);
-			if (ev.type === 'pointerdown' || ev.type === 'touchstart' || ev.type === 'mousedown') consumeDismissPress();
-			setOverlay({ kind: 'none' });
-		};
-
-		const opts = { capture: true, passive: false, signal: controller.signal };
-		const dismissEvents = ['pointerdown', 'touchstart', 'mousedown', 'click', 'contextmenu'] as const;
-		for (const type of dismissEvents) {
-			window.addEventListener(type, dismissFromOutside, opts);
-		}
-		return () => controller.abort();
-	}, [overlay.kind]);
 
 	useEffect(() => {
 		if (prevPathRef.current === snapshot.fullPath) return;
@@ -751,7 +692,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				className: shellStyles.stageDismissShield,
 				'data-pakki-stage-dismiss': 'true',
 				onClick: () => {
-					if (navDrag.shouldSuppressClick() || dismissDragSuppressClickRef.current) return;
+					if (navDrag.shouldSuppressClick()) return;
 					dismissOverlay();
 				},
 			}),

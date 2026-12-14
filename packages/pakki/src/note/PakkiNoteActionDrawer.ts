@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { runPakkiSpringGroup, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { acquirePakkiFocusTrap, acquirePakkiInert, claimPakkiZIndex, isTopPakkiFocusTrap, lockPakkiBodyScroll } from '../overlays/overlay-stack.js';
+import { acquirePakkiFocusTrap, acquirePakkiInert, claimPakkiZIndex, lockPakkiBodyScroll } from '../overlays/overlay-stack.js';
 import { PakkiEllipsis } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
@@ -22,7 +23,6 @@ import {
 	clearPakkiWindowSelection,
 	computePakkiNoteDrawerFrame,
 	computePakkiNoteDrawerLayout,
-	installPakkiClickSwallower,
 	isPointOnSelectableText,
 	makePakkiNotePreviewReadOnly,
 	measurePakkiNoteCardCollar,
@@ -245,15 +245,16 @@ export function PakkiNoteActionDrawer({
 		releaseSuppressionRef.current?.();
 		releaseSuppressionRef.current = null;
 		restoreOrigin();
-		if (triggerRef.current?.isConnected && stageRef.current?.contains(window.document.activeElement)) {
-			triggerRef.current.focus({ preventScroll: true });
-		}
 		onCloseRef.current();
 	}, [restoreOrigin]);
 
 	const requestClose = useCallback(() => {
 		if (closingRef.current || closedRef.current) return;
 		closingRef.current = true;
+		const root = stageRef.current?.parentElement;
+		if (root) root.inert = true;
+		releasePanelRef.current?.();
+		releasePanelRef.current = null;
 		if (panelClosingRef.current) {
 			if (drawerPanelRef.current) drawerPanelRef.current.inert = true;
 			panelClosingRef.current();
@@ -261,6 +262,11 @@ export function PakkiNoteActionDrawer({
 		fallbackTimerRef.current = window.setTimeout(finishClose, 380);
 		animateTo(0, finishClose);
 	}, [animateTo, finishClose]);
+
+	const handleBack = useEffectEvent(() => {
+		if (submenuStack.length) setSubmenuStack(prev => prev.slice(0, -1));
+		else requestClose();
+	});
 
 	const currentItems = submenuStack.length > 0 ? submenuStack[submenuStack.length - 1].items : items;
 	const currentSubmenuTitle = submenuStack.length > 0 ? submenuStack[submenuStack.length - 1].title : '';
@@ -351,7 +357,7 @@ export function PakkiNoteActionDrawer({
 		if (drawerRoot) {
 			const panel = drawerPanelRef.current;
 			panel?.focus({ preventScroll: true });
-			const releaseTrap = acquirePakkiFocusTrap(drawerRoot, { returnFocusTo: panelTrigger, coveredBy: panel ?? undefined });
+			const releaseTrap = acquirePakkiFocusTrap(drawerRoot, { onBack: handleBack, returnFocusTo: panelTrigger ?? triggerRef.current, coveredBy: panel ?? undefined });
 			const releaseScroll = panelTrigger ? lockPakkiBodyScroll() : undefined;
 			const releaseOrigin = !panelTrigger && isLiveCard && !originEl.contains(drawerRoot) ? acquirePakkiInert(originEl) : undefined;
 			releasePanelRef.current = () => {
@@ -422,13 +428,6 @@ export function PakkiNoteActionDrawer({
 
 		animateTo(1);
 
-		const onWindowKeyDown = (ev: KeyboardEvent) => {
-			if (ev.key === 'Escape' && !ev.isComposing && ev.keyCode !== 229 && isTopPakkiFocusTrap(drawerRoot ?? null)) {
-				ev.preventDefault();
-				ev.stopPropagation();
-				requestClose();
-			}
-		};
 		const onWindowResize = () => {
 			if (closingRef.current || closedRef.current) return;
 			if (!panelTrigger) return requestClose();
@@ -445,7 +444,6 @@ export function PakkiNoteActionDrawer({
 			});
 		};
 
-		window.addEventListener('keydown', onWindowKeyDown, true);
 		window.addEventListener('resize', onWindowResize, { passive: true });
 		visualViewport?.addEventListener('resize', onWindowResize);
 		visualViewport?.addEventListener('scroll', onWindowResize);
@@ -468,7 +466,6 @@ export function PakkiNoteActionDrawer({
 			}
 			motionRef.current?.cancel();
 			releaseSuppressionOnce();
-			window.removeEventListener('keydown', onWindowKeyDown, true);
 			window.removeEventListener('resize', onWindowResize);
 			visualViewport?.removeEventListener('resize', onWindowResize);
 			visualViewport?.removeEventListener('scroll', onWindowResize);
@@ -530,7 +527,7 @@ export function PakkiNoteActionDrawer({
 		'data-pakki-layer-z': String(zIndex),
 		className: cx(styles.overlayRoot, panel && styles.panelOverlay),
 		style: { zIndex },
-		onKeyDown: isolatePreviewEvent,
+		onKeyDown: ev => { if (ev.key !== 'Escape') isolatePreviewEvent(ev); },
 	},
 	h('div', {
 		ref: backdropRef,
@@ -539,7 +536,7 @@ export function PakkiNoteActionDrawer({
 		onPointerDown: (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
-			installPakkiClickSwallower(360);
+			consumeDismissPress(ev);
 			requestClose();
 		},
 		onPointerUp: (ev) => {

@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { i18n } from '../core/runtime.js';
-import { acquirePakkiFocusTrap, isTopPakkiFocusTrap } from '../overlays/overlay-stack.js';
+import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { cx, h } from './h.js';
 import { filterCommandItems, resolveSearchTarget } from './layout-rules.js';
@@ -41,10 +41,17 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	const list = useRef<HTMLDivElement>(null);
 	const listId = useId();
 
+	const dismiss = useEffectEvent(onDismiss);
+	const handleKey = useEffectEvent((ev: KeyboardEvent) => {
+		if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+			ev.preventDefault();
+			if (!ev.repeat) onDismiss();
+		}
+	});
 	useLayoutEffect(() => {
 		const root = backdrop.current;
 		if (!isOpen || !root) return;
-		const release = acquirePakkiFocusTrap(root, { returnFocusTo: origin });
+		const release = acquirePakkiFocusTrap(root, { returnFocusTo: origin, onBack: dismiss, onKeyDown: handleKey });
 		inputRef.current?.focus({ preventScroll: true });
 		return release;
 	}, [isOpen, origin]);
@@ -55,25 +62,6 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 			setActiveIndex(0);
 		}
 	}, [visible]);
-
-	useEffect(() => {
-		if (!isOpen) return;
-		const handleKey = (ev: KeyboardEvent) => {
-			if (ev.defaultPrevented || ev.isComposing || !isTopPakkiFocusTrap(backdrop.current)) return;
-			if (ev.key === 'Escape' || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k')) {
-				ev.preventDefault();
-				if (!ev.repeat) onDismiss();
-			} else if (ev.key === 'Tab') {
-				ev.preventDefault();
-				const input = inputRef.current;
-				const close = panel.current?.querySelector('button');
-				const moveToClose = window.document.activeElement === input;
-				(moveToClose ? close : input)?.focus({ preventScroll: true });
-			}
-		};
-		window.addEventListener('keydown', handleKey, true);
-		return () => window.removeEventListener('keydown', handleKey, true);
-	}, [isOpen, onDismiss]);
 
 	const baseItems = useMemo<PakkiCommandItem[]>(() => {
 		const navItems = [...snapshot.navPrimary, ...snapshot.navSecondary]

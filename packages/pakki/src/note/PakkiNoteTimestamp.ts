@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { usePakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { h } from '../shell/h.js';
-import { consumeDismissPress, consumeOutsideEvent } from '../ui/pakki-dismiss-press.js';
+import { acquirePakkiPopover } from '../overlays/overlay-stack.js';
 import styles from './pakki-note-timestamp.module.scss';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
@@ -46,24 +46,9 @@ export function PakkiNoteTimestamp({ time, href, onNavigate, mock, colored = tru
 		return () => observer.disconnect();
 	}, [expanded]);
 
-	const releasePress = useRef<(() => void) | null>(null);
-	useEffect(() => () => releasePress.current?.(), []);
-	useEffect(() => {
-		if (reveal !== 'touch') return;
-		const dismiss = (ev: Event) => {
-			if (ev.target instanceof Node && link.current?.contains(ev.target)) return;
-			consumeOutsideEvent(ev);
-			if (ev.type !== 'click') {
-				releasePress.current?.();
-				releasePress.current = consumeDismissPress();
-			}
-			setReveal(null);
-		};
-		const events = ['pointerdown', 'touchstart', 'click'];
-		for (const type of events) window.document.addEventListener(type, dismiss, true);
-		return () => {
-			for (const type of events) window.document.removeEventListener(type, dismiss, true);
-		};
+	useLayoutEffect(() => {
+		if (reveal !== 'touch' || !link.current) return;
+		return acquirePakkiPopover(link.current, () => setReveal(null));
 	}, [reveal]);
 
 	if (mock) return h('time', { className, dateTime: time }, body);

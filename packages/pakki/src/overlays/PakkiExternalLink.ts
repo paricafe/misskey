@@ -111,11 +111,6 @@ function ExternalLinkPanel({ url, anchor, dispose }: PanelProps) {
 	}, [animated, dispose]);
 	const label = getPakkiCopy('sandboxLabel').replace('{instance}', () => snapshot?.instanceName || window.location.host);
 
-	useEffect(() => {
-		window.addEventListener('popstate', close);
-		return () => window.removeEventListener('popstate', close);
-	}, [close]);
-
 	useLayoutEffect(() => {
 		const surface = panel.current;
 		const start = origin.current;

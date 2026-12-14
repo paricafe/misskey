@@ -3,9 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
-import { dismissTrapAbove, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
-import { holdComposeHistory } from '../runtime/router.js';
+import { useCallback, useRef } from 'react';
+import { isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiPostForm } from './PakkiPostForm.js';
@@ -67,17 +66,6 @@ export function PakkiPostFormDialog({
 		}
 	}, [formRef, fullscreen, onCancel, onEsc, toggleFullscreen]);
 
-	const releaseHistory = useRef<(() => void) | undefined>(undefined);
-	const handleBack = useEffectEvent(() => {
-		if (surfaceRef.current && dismissTrapAbove(surfaceRef.current)) return;
-		void attemptClose('esc');
-	});
-	useEffect(() => {
-		const release = holdComposeHistory(handleBack);
-		releaseHistory.current = release;
-		return release;
-	}, []);
-
 	const form = h(PakkiPostForm, {
 		...formProps,
 		ref: formRef,
@@ -98,7 +86,6 @@ export function PakkiPostFormDialog({
 		returnFocusTo: composeButton,
 		onClick: () => { void attemptClose('bg'); },
 		onEsc: () => { void attemptClose('esc'); },
-		onClose: () => releaseHistory.current?.(),
 		onClosed,
 	}, h('div', {
 		ref: surfaceRef,

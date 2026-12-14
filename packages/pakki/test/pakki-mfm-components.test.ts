@@ -405,6 +405,8 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 
 		act(() => {
 			window.document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+			window.document.dispatchEvent(new Event('pointerup', { bubbles: true }));
+			window.document.dispatchEvent(new Event('click', { bubbles: true }));
 		});
 		expect(window.document.body.querySelector('[data-instance-morph-popover="true"]')).toBeNull();
 	});
@@ -458,8 +460,6 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 			host: 'remote.example',
 			fetchRemoteInstance: () => deferred.promise,
 		}));
-		const listen = vi.spyOn(window.document, 'addEventListener');
-		const remove = vi.spyOn(window.document, 'removeEventListener');
 		const trigger = container.querySelector('button')!;
 		act(() => { trigger.click(); });
 		const pop = window.document.querySelector<HTMLElement>('[data-instance-morph-popover]')!;
@@ -475,11 +475,11 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 		expect(pop.style.width).toBe(width);
 		expect(pop.style.transform).toBe(origin);
 		act(() => { window.document.dispatchEvent(new Event('pointerdown')); });
-		for (const type of ['keydown', 'pointerdown']) {
-			const handler = listen.mock.calls.find(args => args[0] === type && args[2] === true)?.[1];
-			expect(handler).toBeDefined();
-			expect(remove).toHaveBeenCalledWith(type, handler, true);
-		}
+		expect(trigger.getAttribute('aria-expanded')).toBe('false');
+		const next = new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+		const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+		expect(trigger.dispatchEvent(next)).toBe(true);
+		expect(trigger.dispatchEvent(escape)).toBe(true);
 	});
 
 	it('keeps names beside their avatars and reverses a partially unfolded group without resetting the clip', () => {

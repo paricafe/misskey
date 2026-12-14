@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useRef, useState } from 'react';
+import { acquirePakkiPopover } from '../overlays/overlay-stack.js';
+import { memo, useEffectEvent, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { i18n } from '../core/runtime.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { cx, Fragment, h } from './h.js';
@@ -39,6 +40,11 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 }) => {
 	const panel = useRef<HTMLDivElement>(null);
 	const visible = useAnchoredPanel(panel, anchor, isOpen, snapshot.animation);
+	const closePopover = useEffectEvent(onDismiss);
+	useLayoutEffect(() => {
+		if (!isOpen || !panel.current) return;
+		return acquirePakkiPopover(panel.current, closePopover, anchor.current);
+	}, [isOpen, anchor]);
 	const [sources, setSources] = useState<PakkiTimelineSources | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState(false);

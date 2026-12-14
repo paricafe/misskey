@@ -33,8 +33,7 @@ import { registerPakkiBatch5Routes } from '@/pages/batch5-routes.js';
 import { registerPakkiBatch5BRoutes } from '@/pages/batch5b-routes.js';
 import { registerPakkiBatch6Routes } from '@/pages/batch6-routes.js';
 import { registerPakkiNotFoundRoute } from '@/pages/tools/PakkiNotFoundPage.js';
-import { isPakkiDrawerOpen } from '@/core/pakki-motion.js';
-import { hasPakkiFocusTrap, isEditableKeyboardTarget } from '@/overlays/overlay-stack.js';
+import { subscribePakkiShortcuts } from '@/overlays/overlay-stack.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { PakkiGlobalChrome } from '@/shell/PakkiGlobalChrome.js';
 import { initSwOrderListener, resolveBootLoginIdIfPresent } from '@/runtime/account-ops.js';
@@ -268,8 +267,6 @@ function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
 		let safemodeCount = 0;
 		let safemodeTimer: number | null = null;
 		const onKeydown = (ev: globalThis.KeyboardEvent) => {
-			if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-			if (isEditableKeyboardTarget(ev.target) || hasPakkiFocusTrap() || isPakkiDrawerOpen()) return;
 			const key = ev.key.toLowerCase();
 			if (key === 's') {
 				ev.preventDefault();
@@ -298,9 +295,9 @@ function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
 				}, 300);
 			}
 		};
-		window.addEventListener('keydown', onKeydown);
+		const release = subscribePakkiShortcuts(onKeydown);
 		return () => {
-			window.removeEventListener('keydown', onKeydown);
+			release();
 			if (safemodeTimer != null) window.clearTimeout(safemodeTimer);
 		};
 	}, []);

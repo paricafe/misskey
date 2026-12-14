@@ -6,6 +6,7 @@
 import {
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useLayoutEffect,
 	useMemo,
@@ -233,18 +234,34 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		};
 	}, [isMobileViewport, items, opening]);
 
+	const handleKey = useEffectEvent((ev: globalThis.KeyboardEvent) => {
+		const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+		if (buttons.length === 0) return;
+		const currentIdx = buttons.indexOf(window.document.activeElement as HTMLButtonElement);
+		if (ev.key === 'ArrowDown' || ev.key === 'j' || (ev.key === 'Tab' && !ev.shiftKey)) {
+			ev.preventDefault();
+			const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % buttons.length;
+			buttons[nextIdx]?.focus();
+		} else if (ev.key === 'ArrowUp' || ev.key === 'k' || (ev.key === 'Tab' && ev.shiftKey)) {
+			ev.preventDefault();
+			const prevIdx = currentIdx <= 0 ? buttons.length - 1 : currentIdx - 1;
+			buttons[prevIdx]?.focus();
+		}
+	});
+
 	useLayoutEffect(() => {
-		if (!visible || !backdropRef.current) return;
+		if (!opening || !visible || !backdropRef.current) return;
 		const unlock = isMobileViewport ? lockPakkiBodyScroll() : null;
 		const release = acquirePakkiFocusTrap(backdropRef.current, {
 			onBack: closeMenu,
+			onKeyDown: handleKey,
 			returnFocusTo: containerRef.current,
 		});
 		return () => {
 			unlock?.();
 			release();
 		};
-	}, [visible, isMobileViewport]);
+	}, [closeMenu, opening, visible, isMobileViewport]);
 
 	useLayoutEffect(() => {
 		if (!opening) return;
@@ -256,30 +273,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 				menu.scrollTop = option.offsetTop - (menu.clientHeight - option.offsetHeight) / 2;
 			}
 		}
-		const onKeyDown = (ev: globalThis.KeyboardEvent) => {
-			if (!isTopPakkiFocusTrap(backdropRef.current)) return;
-			if (ev.key === 'Escape') {
-				ev.preventDefault();
-				ev.stopPropagation();
-				closeMenu();
-				return;
-			}
-			const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
-			if (buttons.length === 0) return;
-			const currentIdx = buttons.indexOf(window.document.activeElement as HTMLButtonElement);
-			if (ev.key === 'ArrowDown' || ev.key === 'j' || (ev.key === 'Tab' && !ev.shiftKey)) {
-				ev.preventDefault();
-				const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % buttons.length;
-				buttons[nextIdx]?.focus();
-			} else if (ev.key === 'ArrowUp' || ev.key === 'k' || (ev.key === 'Tab' && ev.shiftKey)) {
-				ev.preventDefault();
-				const prevIdx = currentIdx <= 0 ? buttons.length - 1 : currentIdx - 1;
-				buttons[prevIdx]?.focus();
-			}
-		};
-		window.addEventListener('keydown', onKeyDown, true);
-		return () => window.removeEventListener('keydown', onKeyDown, true);
-	}, [closeMenu, opening]);
+	}, [opening]);
 
 	const openMenu = useCallback(() => {
 		if (opening || disabled || readonly) return;
@@ -355,6 +349,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		? createPortal(
 			h('div', {
 				ref: backdropRef,
+				inert: !opening,
 				className: styles.menuBackdrop,
 				style: { zIndex: menuZIndex },
 				onPointerDown: (ev) => ev.stopPropagation(),
