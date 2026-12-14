@@ -4,6 +4,7 @@
  */
 
 const EDGE_GAP = 12;
+const KEYBOARD_MOTION_MS = 500;
 
 export function followComposeViewport(surface: HTMLElement, button: HTMLElement | null, animated: boolean): () => void {
 	const viewport = window.visualViewport;
@@ -17,33 +18,52 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 	let pan = 0;
 	let limit = -1;
 	let frame: number | undefined;
-	let settleTimer: number | undefined;
+	let watchUntil = 0;
+	let hadKeyboard = false;
+	let keyboardVisible = false;
+	let lastOffset = 0;
+	let lastHeight = 0;
+	let lastVisibleHeight = 0;
 
 	const measure = () => {
 		frame = undefined;
+		const watching = window.performance.now() < watchUntil;
+		if (watching) frame = window.requestAnimationFrame(measure);
 		const layoutHeight = window.innerHeight;
 		// On refocus WebKit may move the fixed root before offsetTop updates,
 		// while both innerHeight and visualViewport.height already exclude the keyboard.
-		const shift = root && window.scrollY > 0 ? -root.getBoundingClientRect().top : 0;
+		const shift = root && (watching || window.scrollY > 0) ? -root.getBoundingClientRect().top : 0;
 		const top = Math.max(0, viewport?.offsetTop ?? 0, shift);
 		const visibleHeight = Math.min(layoutHeight, viewport?.height ?? layoutHeight);
 		const reset = window.innerWidth !== width || layoutHeight > height;
 		if (reset) {
 			width = window.innerWidth;
 			height = layoutHeight;
+			hadKeyboard = false;
 		}
+		keyboardVisible = height - visibleHeight > 100;
+		if (keyboardVisible) hadKeyboard = true;
 		// WebKit can pan the whole document to expose a refocused editable. Offset only the inert app.
 		if (backdrop) {
 			const y = viewport?.scale && viewport.scale !== 1 ? 0 : Math.max(top, viewport?.pageTop ?? 0, window.scrollY);
-			// Leave inherited variables unset until the keyboard actually moves the page.
-			if (y > 0) backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
-			else backdrop.style.removeProperty('--pakki-backdrop-offset');
-			if (y > 0 || layoutHeight < height) backdrop.style.setProperty('--pakki-backdrop-height', `${height}px`);
-			else backdrop.style.removeProperty('--pakki-backdrop-height');
+			const pinnedHeight = y > 0 || layoutHeight < height ? height : 0;
+			if (lastOffset !== y) {
+				lastOffset = y;
+				if (y > 0) backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
+				else backdrop.style.removeProperty('--pakki-backdrop-offset');
+			}
+			if (lastHeight !== pinnedHeight) {
+				lastHeight = pinnedHeight;
+				if (pinnedHeight) backdrop.style.setProperty('--pakki-backdrop-height', `${pinnedHeight}px`);
+				else backdrop.style.removeProperty('--pakki-backdrop-height');
+			}
 		}
+		if (watching && !reset && top === pan && visibleHeight === lastVisibleHeight) return;
+		lastVisibleHeight = visibleHeight;
 		surface.style.setProperty('--pakki-compose-top', `${top}px`);
 		surface.style.setProperty('--pakki-compose-height', `${visibleHeight}px`);
 		if (!button) {
+			pan = top;
 			if (surface.hasAttribute('data-pakki-compose-dialog')) return;
 			// Replies start near the top. Keep the original margin as the viewport pans.
 			const available = Math.max(0, Math.floor(visibleHeight - surface.offsetTop - EDGE_GAP));
@@ -74,10 +94,18 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 	const schedule = () => {
 		if (frame == null) frame = window.requestAnimationFrame(measure);
 	};
-	const onEdit = () => {
+	const onEdit = (event: Event) => {
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		const field = target.closest<HTMLElement>('textarea, input:not([type]), input[type="text"], [contenteditable]');
+		if (!field || field.matches(':disabled, [readonly], [contenteditable="false"]')) return;
+		// Start before the delayed resize/scroll events, including taps on an already focused editor.
+		watchUntil = window.performance.now() + KEYBOARD_MOTION_MS;
 		schedule();
-		window.clearTimeout(settleTimer);
-		settleTimer = window.setTimeout(schedule, 350);
+		if (event.type === 'mousedown' && hadKeyboard && !keyboardVisible && !event.defaultPrevented
+			&& (event as MouseEvent).button === 0 && field !== window.document.activeElement) {
+			field.focus({ preventScroll: true });
+		}
 	};
 
 	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
@@ -89,6 +117,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 	surface.addEventListener('focusin', onEdit);
 	surface.addEventListener('focusout', onEdit);
 	surface.addEventListener('pointerdown', onEdit, true);
+	surface.addEventListener('mousedown', onEdit);
 	return () => {
 		viewport?.removeEventListener('resize', schedule);
 		viewport?.removeEventListener('scroll', schedule);
@@ -97,7 +126,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		surface.removeEventListener('focusin', onEdit);
 		surface.removeEventListener('focusout', onEdit);
 		surface.removeEventListener('pointerdown', onEdit, true);
-		window.clearTimeout(settleTimer);
+		surface.removeEventListener('mousedown', onEdit);
 		if (frame != null) window.cancelAnimationFrame(frame);
 		backdrop?.style.removeProperty('--pakki-backdrop-offset');
 		backdrop?.style.removeProperty('--pakki-backdrop-height');

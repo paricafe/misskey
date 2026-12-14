@@ -216,6 +216,23 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(read('lift-time')).toBe('0ms');
 		resize(844);
 		expect(read('compose-edge')).toBe('768px');
+		if (mode !== 'layout') {
+			const editor = surface.querySelector('textarea')!;
+			const focus = vi.spyOn(editor, 'focus');
+			editor.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+			expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+			const root = surface.closest('[data-pakki-modal-type]')!;
+			const bounds = vi.spyOn(root, 'getBoundingClientRect');
+			// The fixed root moves for several frames before the viewport events arrive.
+			for (const shift of [18, 53, 108, 0]) {
+				bounds.mockReturnValue(new DOMRect(0, -shift, 390, 844));
+				act(() => { vi.advanceTimersToNextFrame(); });
+				expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe(shift ? `0 ${shift}px` : '');
+				expect(read('compose-edge')).toBe(`${768 + shift}px`);
+				expect(read('lift-time')).toBe('0ms');
+			}
+			bounds.mockRestore();
+		}
 		resize(460);
 		expect(read('compose-edge')).toBe('448px');
 		if (mode !== 'layout') {
@@ -223,7 +240,7 @@ describe('Batch 1.2 overlay React components', () => {
 			vi.stubGlobal('innerHeight', 383);
 			vi.stubGlobal('scrollY', 331);
 			const root = surface.closest('[data-pakki-modal-type]')!;
-			vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -331, 390, 714));
+			const bounds = vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -331, 390, 714));
 			viewport.height = 383;
 			window.dispatchEvent(new Event('scroll'));
 			act(() => { vi.advanceTimersToNextFrame(); });
@@ -234,6 +251,7 @@ describe('Batch 1.2 overlay React components', () => {
 			resize(383, 331);
 			expect(read('compose-edge')).toBe('702px');
 			expect(read('compose-limit')).toBe('359px');
+			bounds.mockRestore();
 			vi.stubGlobal('scrollY', 0);
 			vi.stubGlobal('innerHeight', 844);
 		}
@@ -320,8 +338,10 @@ describe('Batch 1.2 overlay React components', () => {
 		wait(160);
 		viewport.height = 485;
 		viewport.offsetTop = 13;
-		wait(500);
+		wait(16);
 		expect(readEdge()).toBe('486px');
+		wait(500);
+		expect(vi.getTimerCount()).toBe(0);
 
 		editor.blur();
 		viewport.height = 844;
