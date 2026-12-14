@@ -1,0 +1,98 @@
+packages/i18n/src/custom-locales.ts
+  f673080d5fd013ca 189,588,986
+locales/ja-JP.yml
+  f673080d5fd013ca 3785
+packages/pakki/src/runtime/i18n.ts
+  f673080d5fd013ca 60
+packages/pakki/src/runtime/session.ts
+  f673080d5fd013ca 552-557
+packages/frontend/src/ui/ui-modes.ts
+  f673080d5fd013ca 18-20
+packages/pakki/src/boot.tsx
+  f673080d5fd013ca 26,73,394-396
+packages/frontend/src/local-storage.ts
+  f673080d5fd013ca 33
+packages/pakki/src/runtime/storage.ts
+  f673080d5fd013ca 28
+packages/pakki/test/pakki-runtime-core.test.ts
+  f673080d5fd013ca 48,67-74
+packages/i18n/src/autogen/locale.ts
+  f673080d5fd013ca 14150-14152
+packages/pakki/test/test-i18n.ts
+  f673080d5fd013ca 110
+packages/frontend/test/unit/ui-modes.test.ts
+  f673080d5fd013ca 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "628a33584097d458f0ef2b0985bbeaf7024d4995",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 38,
+      "total_deletions": 3,
+      "accepted_lines": 38,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/runtime/storage.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/i18n.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/test-i18n.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 5,
+          "deletions": 1,
+          "accepted_lines": 5
+        },
+        "packages/pakki/test/pakki-runtime-core.test.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/ui/ui-modes.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/local-storage.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/ui-modes.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "locales/ja-JP.yml": {
+          "additions": 1,
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}
