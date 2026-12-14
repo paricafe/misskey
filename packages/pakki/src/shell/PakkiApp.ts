@@ -81,6 +81,37 @@ function isEditableElement(target: EventTarget | null): boolean {
 	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
+function guardTextSelection() {
+	let release: (() => void) | undefined;
+	const onPress = (ev: PointerEvent) => {
+		release?.();
+		release = undefined;
+		if (ev.button !== 0 || ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+		const selection = window.getSelection();
+		if (!selection?.rangeCount || selection.isCollapsed) return;
+		const source = resolveEventTargetElement(selection.anchorNode);
+		if (isEditableElement(source) || isEditableElement(window.document.activeElement)) return;
+		const range = selection.getRangeAt(0);
+		if (ev.target instanceof Node && range.intersectsNode(ev.target) && Array.from(range.getClientRects()).some(rect =>
+			ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom)) return;
+
+		// The browser collapses the selection before click. Consume only this pointer sequence.
+		selection.removeAllRanges();
+		ev.stopImmediatePropagation();
+		const control = resolveEventTargetElement(ev.target)?.closest('button, a, input, textarea, label, select, [contenteditable="true"], [role="button"]');
+		if (control) ev.preventDefault();
+		release = installPakkiClickSwallower({
+			releasePointerId: ev.pointerId,
+			events: ['click', 'touchend'],
+		});
+	};
+	window.addEventListener('pointerdown', onPress, true);
+	return () => {
+		release?.();
+		window.removeEventListener('pointerdown', onPress, true);
+	};
+}
+
 function hasActiveModalOverlay(): boolean {
 	const modals = window.document.querySelectorAll('._modalBg');
 	for (const node of modals) {
@@ -120,6 +151,7 @@ function PakkiPageSlot({ route, fallback }: { route: PakkiReactRouteMatch; fallb
 }
 
 export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
+	useEffect(guardTextSelection, []);
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
 	useSyncExternalStore(subscribePakkiReactRoutes, getPakkiReactRoutesVersion, getPakkiReactRoutesVersion);
 	const [overlay, setOverlay] = useState<PakkiOverlayState>({ kind: 'none' });

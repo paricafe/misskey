@@ -311,6 +311,25 @@ describe('layout-rules', () => {
 });
 
 describe('PakkiApp React 19 shell', () => {
+	test.each(['mouse', 'touch'])('uses the first %s press only to dismiss a reading selection', async pointerType => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'desktop' }));
+		const link = container.querySelector<HTMLButtonElement>('[data-pakki-nav-id="settings"]')!;
+		const text = container.appendChild(window.document.createElement('span'));
+		text.textContent = 'selected text';
+		const selection = window.getSelection()!;
+		selection.selectAllChildren(text);
+		const press = () => act(() => {
+			dispatchPointerEvent(link, 'pointerdown', { pointerType });
+			dispatchPointerEvent(link, 'pointerup', { pointerType });
+			link.click();
+		});
+		press();
+		expect(selection.isCollapsed).toBe(true);
+		expect(actions.navigate).not.toHaveBeenCalled();
+		press();
+		expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/settings', { mode: 'push' });
+	});
+
 	test('keeps the outgoing page inert while loading and ignores a late route after a second navigation', async () => {
 		const chunk = Promise.withResolvers<{ default: () => string }>();
 		const slow = lazy(() => chunk.promise);
