@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-@use '../styles/pakki-glass' as glass;
-
 .trigger {
 	appearance: none;
 	-webkit-appearance: none;
@@ -37,7 +35,7 @@
 }
 
 .popover {
-	--inst-bg: rgb(255 255 255);
+	--inst-bg: rgba(255, 255, 255, 0.56);
 	--inst-hero-bg: rgba(17, 17, 19, 0.05);
 	--inst-hover-bg: rgba(17, 17, 19, 0.06);
 	--inst-hover-bg-strong: rgba(17, 17, 19, 0.11);
@@ -112,7 +110,9 @@
 	z-index: 0;
 	border-radius: inherit;
 	corner-shape: inherit;
-	@include glass.popup(var(--inst-bg), max(94%, var(--pakki-popup-tint, 100%)));
+	background: var(--inst-bg);
+	-webkit-backdrop-filter: saturate(140%) blur(24px);
+	backdrop-filter: saturate(140%) blur(24px);
 	box-sizing: border-box;
 	pointer-events: none;
 }
@@ -344,7 +344,7 @@
 
 :global(html[data-color-scheme='dark']) {
 	.popover {
-		--inst-bg: rgb(24 24 28);
+		--inst-bg: rgba(24, 24, 28, 0.56);
 		--inst-hero-bg: rgba(255, 255, 255, 0.07);
 		--inst-hover-bg: rgba(255, 255, 255, 0.08);
 		--inst-hover-bg-strong: rgba(255, 255, 255, 0.14);
