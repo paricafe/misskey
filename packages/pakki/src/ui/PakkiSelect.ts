@@ -96,6 +96,34 @@ function findLabel<T extends PakkiSelectOptionValue>(
 	return null;
 }
 
+function uniformRowHeight(menu: HTMLElement): number {
+	const first = menu.firstElementChild;
+	if (!(first instanceof HTMLButtonElement)) return 0;
+	// Groups and wrapped labels can have different heights. Only snap a uniform list.
+	const row = first.offsetHeight;
+	return menu.scrollHeight === row * menu.childElementCount + first.offsetTop * 2 ? row : 0;
+}
+
+function fitOptionRows(menu: HTMLElement, limit: number): number {
+	if (menu.scrollHeight <= limit) return limit;
+	const row = uniformRowHeight(menu);
+	if (!row) return limit;
+	const padding = menu.scrollHeight - row * menu.childElementCount;
+	const count = Math.floor((limit - padding) / row);
+	return count > 0 ? count * row + padding : limit;
+}
+
+function revealOption(menu: HTMLElement, option: HTMLElement): void {
+	const { clientHeight, scrollTop } = menu;
+	const { offsetTop, offsetHeight } = option;
+	if (!clientHeight || !offsetHeight) return;
+	if (offsetTop < scrollTop || offsetTop + offsetHeight > scrollTop + clientHeight) {
+		const center = Math.max(0, offsetTop - (clientHeight - offsetHeight) / 2);
+		const row = uniformRowHeight(menu);
+		menu.scrollTop = row ? Math.round(center / row) * row : center;
+	}
+}
+
 export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOptionValue>({
 	items,
 	value,
@@ -127,7 +155,6 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 	const backdropRef = useRef<HTMLDivElement | null>(null);
 	const menuRef = useRef<HTMLDivElement | null>(null);
 
-	const [focused, setFocused] = useState(false);
 	const [opening, setOpening] = useState(false);
 	const [menuZIndex, setMenuZIndex] = useState<number>(() => claimPakkiZIndex('high'));
 	const visible = useAnchoredPanel(menuRef, containerRef, opening, isMobileViewport && (snapshot?.animation ?? true));
@@ -166,39 +193,39 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		const anchor = containerRef.current;
 		const menuEl = menuRef.current;
 		if (!opening || !anchor || !menuEl) return;
+		let lastWidth = 0;
+		let lastHeight = 0;
 		const align = () => {
 			const anchorRect = anchor.getBoundingClientRect();
+			// In WebKit, a translating ancestor can vary the rect width and retrigger the menu observer.
+			const fieldWidth = anchor.offsetWidth;
 			const viewport = getPakkiPopupViewport();
-			if (!isMobileViewport) {
-				const margin = 12;
-				const width = Math.min(Math.max(200, Math.round(anchorRect.width)), Math.max(0, viewport.width - 2 * margin));
-				menuEl.style.width = `${width}px`;
-				menuEl.style.maxHeight = viewport.height < window.innerHeight ? `${Math.max(0, viewport.height - 32)}px` : '';
-				menuEl.style.transformOrigin = '';
-				const menuHeight = menuEl.offsetHeight;
-				const belowTop = anchorRect.bottom + 4;
-				const aboveTop = anchorRect.top - menuHeight - 4;
-				const minTop = viewport.top + margin;
-				const maxTop = viewport.top + viewport.height - menuHeight - margin;
-				const top = belowTop > maxTop && aboveTop >= minTop ? aboveTop : Math.min(belowTop, maxTop);
-				const left = Math.max(viewport.left + margin, Math.min(anchorRect.left, viewport.left + viewport.width - width - margin));
-				menuEl.style.left = `${Math.round(left)}px`;
-				menuEl.style.top = `${Math.round(Math.max(minTop, top))}px`;
-				return;
-			}
-
-			const width = Math.min(420, Math.max(224, anchorRect.width));
-			const heightLimit = Math.min(400, Math.max(144, viewport.height * 0.44));
-			const bounds = { anchorRect, viewport, width };
-			const { maxWidth } = computePakkiAnchoredPosition({ ...bounds, height: heightLimit });
-			menuEl.style.width = `${Math.min(width, maxWidth)}px`;
+			const bounds = {
+				anchorRect,
+				viewport,
+				width: isMobileViewport ? Math.min(420, Math.max(224, fieldWidth)) : Math.max(200, fieldWidth),
+				minHeight: 0,
+				gap: isMobileViewport ? 6 : 4,
+				align: isMobileViewport ? 'center' : 'start',
+			} as const;
+			const { maxWidth, maxHeight } = computePakkiAnchoredPosition({ ...bounds, height: 0 });
+			const width = Math.min(bounds.width, maxWidth);
+			menuEl.style.width = `${width}px`;
 			// Measure the full list after wrapping labels at the final width, independent of its current clip.
+			const limit = isMobileViewport ? Math.min(maxHeight, 400, Math.max(3 * 44 + 16, viewport.height * 0.44)) : maxHeight;
+			const heightLimit = fitOptionRows(menuEl, limit);
 			const height = Math.min(menuEl.scrollHeight, heightLimit);
 			const pos = computePakkiAnchoredPosition({ ...bounds, height });
+			menuEl.style.maxHeight = `${heightLimit}px`;
 			menuEl.style.left = `${pos.left}px`;
 			menuEl.style.top = `${pos.top}px`;
-			menuEl.style.maxHeight = `${Math.min(heightLimit, pos.maxHeight)}px`;
-			menuEl.style.transformOrigin = pos.transformOrigin;
+			menuEl.style.transformOrigin = isMobileViewport ? pos.transformOrigin : '';
+			if (width !== lastWidth || height !== lastHeight) {
+				lastWidth = width;
+				lastHeight = height;
+				const active = window.document.activeElement;
+				if (active instanceof HTMLElement && menuEl.contains(active)) revealOption(menuEl, active);
+			}
 		};
 		// Layout animations translate the column after a resize without resizing the field again.
 		const layout: HTMLElement[] = [];
@@ -217,7 +244,11 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 			});
 		};
 		followLayout();
-		const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(followLayout) : null;
+		const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(() => {
+			// The scroll container can finish resizing after the window changes orientation.
+			anchor.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+			followLayout();
+		}) : null;
 		for (const el of layout) {
 			observer?.observe(el);
 			if (!el.matches('main, [data-pakki-split-content]')) continue;
@@ -269,9 +300,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		const option = menu?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? menu?.querySelector<HTMLButtonElement>('button:not(:disabled)');
 		if (menu && option && isTopPakkiFocusTrap(backdropRef.current)) {
 			option.focus({ preventScroll: true });
-			if (option.offsetTop + option.offsetHeight > menu.clientHeight) {
-				menu.scrollTop = option.offsetTop - (menu.clientHeight - option.offsetHeight) / 2;
-			}
+			revealOption(menu, option);
 		}
 	}, [opening]);
 
@@ -404,10 +433,8 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 				large && styles.fieldHeightLg,
 				inline && styles.fieldWrapInline,
 				disabled && styles.fieldWrapDisabled,
-				(focused || opening) && styles.fieldWrapFocused,
+				opening && styles.fieldWrapFocused,
 			),
-			onFocus: () => setFocused(true),
-			onBlur: () => setFocused(false),
 			onMouseDown: handleMouseDown,
 			onKeyDown: handleContainerKeyDown,
 		},

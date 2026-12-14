@@ -47,15 +47,16 @@ export function resolvePakkiModalType(
 	return env.hasAnchor ? 'popup' : 'dialog';
 }
 
-export function computePakkiAnchoredPosition({ anchorRect, viewport, width, height, minHeight = 4 * 44 + 16 }: {
+export function computePakkiAnchoredPosition({ anchorRect, viewport, width, height, minHeight = 4 * 44 + 16, gap = 6, align = 'center' }: {
 	minHeight?: number;
+	gap?: number;
+	align?: 'start' | 'center';
 	anchorRect: PakkiRect;
 	viewport: PakkiRect;
 	width: number;
 	height: number;
 }) {
 	const margin = 12;
-	const gap = 6;
 	const minX = viewport.left + margin;
 	const minY = viewport.top + margin;
 	const maxWidth = Math.max(0, viewport.width - margin * 2);
@@ -71,7 +72,8 @@ export function computePakkiAnchoredPosition({ anchorRect, viewport, width, heig
 	const w = Math.min(width, maxWidth);
 	const h = Math.min(height, maxHeight);
 	const flip = h > spaceBelow && spaceAbove > spaceBelow;
-	const left = Math.max(minX, Math.min(centerX - w / 2, minX + maxWidth - w));
+	const preferredLeft = align === 'start' ? anchorRect.left : centerX - w / 2;
+	const left = Math.max(minX, Math.min(preferredLeft, minX + maxWidth - w));
 	const top = Math.max(minY, Math.min(flip ? above - h : below, bottom - h));
 	const origin = Math.max(0, Math.min(centerX - left, w));
 	return { left, top, maxWidth, maxHeight, transformOrigin: `${origin}px ${flip ? 'bottom' : 'top'}` };
