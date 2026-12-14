@@ -76,6 +76,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	});
 	// Restore the measured reading window first. The scheduled measurement below fills in offscreen rows.
 	const resuming = useRef(Boolean(saved));
+	const hasMeasurements = useRef(Boolean(saved));
 	const [range, setRange] = useState(() => layout.range(viewportRef.current.top, viewportRef.current.height, saved ? 0 : overscan));
 	const rangeRef = useRef(range);
 
@@ -122,7 +123,10 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const applyLayoutWithAnchor = useCallback((mutateLayout: () => boolean, syncScroll: boolean) => {
 		const live = readLiveViewport();
 		const beforeTotalHeight = layout.totalHeight;
-		const anchor = reversed || live.top > 0 ? layout.anchor(Math.max(0, live.top)) : null;
+		// A restored pixel offset already includes the initial DOM heights. Only
+		// subsequent resizes have a measured anchor to compensate against.
+		const preserveAnchor = reversed || (live.top > 0 && (!syncScroll || hasMeasurements.current));
+		const anchor = preserveAnchor ? layout.anchor(Math.max(0, live.top)) : null;
 
 		const changed = mutateLayout();
 		if (!changed) return;
@@ -301,6 +305,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 						}
 						return changed;
 					}, true);
+					hasMeasurements.current = true;
 				}
 				if (viewportNeedsMeasure && !measured.length) measureViewport();
 			})

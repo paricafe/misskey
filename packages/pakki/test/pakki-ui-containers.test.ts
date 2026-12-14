@@ -897,7 +897,7 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		expect(scroller.scrollTop).toBe(-450);
 	});
 
-	it('synchronously compensates scrollTop inside ResizeObserver when an above-viewport row grows', () => {
+	it('preserves restored pixels on first measurement and compensates subsequent growth above the viewport', () => {
 		const OriginalResizeObserver = window.ResizeObserver;
 		let roCallback: ResizeObserverCallback | null = null;
 		class MockResizeObserver {
@@ -930,19 +930,20 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 			expect(row0).not.toBeNull();
 			expect(roCallback).not.toBeNull();
 
-			let scrollTopRightAfterRo = -1;
-			act(() => {
+			const resize = (height: number) => act(() => {
 				roCallback!([{
 					target: row0,
-					borderBoxSize: [{ inlineSize: 320, blockSize: 200 }],
+					borderBoxSize: [{ inlineSize: 320, blockSize: height }],
 					contentBoxSize: [],
 					devicePixelContentBoxSize: [],
-					contentRect: { x: 0, y: 0, width: 320, height: 200, top: 0, left: 0, right: 320, bottom: 200, toJSON: () => ({}) },
+					contentRect: new DOMRect(0, 0, 320, height),
 				}], {} as ResizeObserver);
-				scrollTopRightAfterRo = scroller.scrollTop;
 			});
 
-			expect(scrollTopRightAfterRo).toBe(450);
+			resize(163);
+			expect(scroller.scrollTop).toBe(350);
+			resize(263);
+			expect(scroller.scrollTop).toBe(450);
 		} finally {
 			window.ResizeObserver = OriginalResizeObserver;
 		}
