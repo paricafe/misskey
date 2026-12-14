@@ -1,0 +1,954 @@
+packages/misskey-js/generator/src/generator.ts
+  f673080d5fd013ca 3,12,67,89,202,271,276,280,285,403
+packages/backend/test/unit/server/ApiCallService.ts
+  f673080d5fd013ca 6,9,18,103-168
+packages/mastodon-compat/package.json
+  f673080d5fd013ca 18-19,23,26,29-30
+packages/sw/package.json
+  f673080d5fd013ca 18-19
+packages/frontend/src/utility/watermark/WatermarkRenderer.ts
+  f673080d5fd013ca 253
+packages/frontend/src/boot/main-boot.ts
+  f673080d5fd013ca 360,369-370,374-375
+packages/backend/src/core/HttpRequestService.ts
+  f673080d5fd013ca 30-34,134-135,137-152,154-156,158-177
+packages/backend/src/core/telemetry/adapters/SentryTelemetryAdapter.ts
+  f673080d5fd013ca 84
+locales/zh-CN.yml
+  f673080d5fd013ca 92,3418-3419,3441
+packages/frontend/src/components/MkEmojiPicker.vue
+  f673080d5fd013ca 88,93,96,432-433
+packages/backend/test/unit/ApInboxService.ts
+  f673080d5fd013ca 1-51
+packages/frontend/test/unit/paginator.test.ts
+  f673080d5fd013ca 249,259,267,274
+packages-private/diagnostics-frontend/package.json
+  f673080d5fd013ca 18,20,22
+packages/backend/src/core/SensitiveMediaDetectionService.ts
+  f673080d5fd013ca 9,92
+packages/frontend/src/components/MkUserListPreview.vue
+  f673080d5fd013ca 1-40
+packages/backend/test/unit/insert-one.ts
+  f673080d5fd013ca 1-123
+packages/frontend/src/components/MkDrive.file.vue
+  f673080d5fd013ca 54,56,71-72
+packages/misskey-js/package.json
+  f673080d5fd013ca 4,30,39-43,48
+packages/misskey-js/vitest.config.ts
+  f673080d5fd013ca 6-10
+packages/frontend/src/components/MkNoteDetailed.body.vue
+  f673080d5fd013ca 211,228
+packages/backend/src/misc/re2-cache.ts
+  f673080d5fd013ca 1-39
+packages/backend/src/misc/check-word-mute.ts
+  f673080d5fd013ca 7,35
+packages/frontend/package.json
+  f673080d5fd013ca 26,36,40,46,56,70,76,81,92-93,98,102,109-113,115,123-124,128,132-133,135,139-140,142
+packages/sw/src/sw.ts
+  f673080d5fd013ca 93-94
+packages/frontend-embed/src/components/EmNoteSub.vue
+  f673080d5fd013ca 28
+packages/misskey-js/test-d/tsconfig.json
+  f673080d5fd013ca 1-13
+packages/backend/test-federation/test/user.test.ts
+  f673080d5fd013ca 118-123,139-140,143,147,151
+packages/frontend/src/utility/image-compositor-functions/grayscale.glsl
+  f673080d5fd013ca 12,22
+packages/backend/src/config.ts
+  f673080d5fd013ca 87
+packages/frontend/src/components/MkImageFrameEditorDialog.vue
+  f673080d5fd013ca 38-41
+packages/backend/src/server/api/stream/ChannelEventBus.test.ts
+  f673080d5fd013ca 27-28,30-31,75-90
+packages-private/diagnostics-backend/package.json
+  f673080d5fd013ca 19,21,24
+packages/misskey-js/generator/tsconfig.json
+  f673080d5fd013ca 6,13-15
+CHANGELOG.md
+  f673080d5fd013ca 13-63
+packages/frontend/src/composables/use-uploader.ts
+  f673080d5fd013ca 12,132-134,158,225,227-231,321,500,505,510,572,760-762
+.dockerignore
+  f673080d5fd013ca 4-5,13
+packages/frontend/test/unit/paginator.fetch-older.test.ts
+  f673080d5fd013ca 1-112
+packages/frontend/src/utility/reaction-picker.ts
+  f673080d5fd013ca 15-20,36,48-57,59-62,64-67,70-71,73-78,81-85
+locales/ko-KR.yml
+  f673080d5fd013ca 3418-3419,3441
+packages/frontend/src/ui/_common_/mobile-footer-menu.vue
+  f673080d5fd013ca 10,23
+packages/frontend/src/utility/image-compositor-functions/bloom.glsl
+  f673080d5fd013ca 1-53
+packages/frontend/src/ui/_common_/navbar.vue
+  f673080d5fd013ca 38,50
+packages/backend/src/core/activitypub/ApInboxService.ts
+  f673080d5fd013ca 55,133-149
+packages/frontend/src/components/MkPostForm.vue
+  f673080d5fd013ca 858,885,893-896,1192
+packages/backend/src/core/GlobalEventService.ts
+  f673080d5fd013ca 79-87,181-192
+packages/backend/test/unit/logging/LogManager.ts
+  f673080d5fd013ca 220-238
+packages/backend/test/unit/logging/PrettyConsoleBackend.ts
+  f673080d5fd013ca 83-93
+packages/frontend/src/style.scss
+  f673080d5fd013ca 24,630-631
+packages/frontend/src/components/MkAvatars.vue
+  f673080d5fd013ca 9,23,26
+packages/backend/test/unit/http-response-body.ts
+  f673080d5fd013ca 1-181
+packages/frontend/src/pages/user/lists.vue
+  f673080d5fd013ca 11,23
+locales/zh-TW.yml
+  f673080d5fd013ca 164,361,1020,1305,1578-1579,1600-1614,1665-1667,3418-3419,3441
+packages/misskey-js/generator/package.json
+  f673080d5fd013ca 10-14,16
+packages/frontend/src/utility/paginator.ts
+  f673080d5fd013ca 77,120,269,355,385,389
+packages/frontend/src/utility/image-compositor-functions/zoomLines.glsl
+  f673080d5fd013ca 2,22,24,26-43
+packages/frontend-embed/package.json
+  f673080d5fd013ca 24,33,37-38,40-41,49
+packages/frontend/src/components/MkDrive.vue
+  f673080d5fd013ca 109,133,163,224,226-230,236-238,282-285,311-323,325-327,330-336,339-341,563,581,633-634,636-637,639-641,643-644,646-661,787-791,798-801,803
+packages/frontend/src/utility/get-drive-file-menu.ts
+  f673080d5fd013ca 95,112
+packages/backend/src/server/api/ApiCallService.ts
+  f673080d5fd013ca 31-33,75,283,285-296
+packages/backend/src/server/api/endpoints/users-query.ts
+  f673080d5fd013ca 86-88,97,103-106,111
+packages/frontend/src/components/MkUrlPreview.vue
+  f673080d5fd013ca 15,36
+packages/frontend/src/utility/image-compositor-functions/vignette.glsl
+  f673080d5fd013ca 1-20
+packages/misskey-js/test-d/streaming.ts
+  f673080d5fd013ca 1,9
+locales/it-IT.yml
+  f673080d5fd013ca 182,939,1247,1253,1760,2708,2711,2718,3418-3419,3441
+packages/frontend/src/components/MkPagination.vue
+  f673080d5fd013ca 28,35,117-122,138-143
+packages/misskey-bubble-game/package.json
+  f673080d5fd013ca 28,30-31
+packages/backend/test/unit/ApDbResolverService.ts
+  f673080d5fd013ca 1-53
+packages/frontend/src/components/MkYouTubePlayer.vue
+  f673080d5fd013ca 20
+packages/frontend/src/utility/autocomplete.ts
+  f673080d5fd013ca 14-16,111-112,116,174-179,358-364,366,370
+packages/backend/test/unit/server/api/endpoints/fetch-rss.ts
+  f673080d5fd013ca 6,131-132,135
+packages/frontend/src/utility/image-frame-renderer/ImageFrameRenderer.ts
+  f673080d5fd013ca 83-84,236
+packages/backend/src/logging/PrettyConsoleBackend.ts
+  f673080d5fd013ca 24-34,55,57-59
+packages/backend/src/core/activitypub/models/ApPersonService.ts
+  f673080d5fd013ca 286-288,398-400
+scripts/tarball.mjs
+  f673080d5fd013ca 6,10,24-26,31-35
+packages/backend/src/core/RelayService.ts
+  f673080d5fd013ca 19-33,86,99
+package.json
+  f673080d5fd013ca 3,9,60,62,67-69
+packages/backend/src/models/_.ts
+  f673080d5fd013ca 48-72
+packages/icons-subsetter/package.json
+  f673080d5fd013ca 14,16-17
+packages/backend/src/core/CaptchaService.ts
+  f673080d5fd013ca 7,82-85,118
+packages/frontend/src/components/MkImageEffectorDialog.vue
+  f673080d5fd013ca 92-104,106,109-111
+packages/frontend/src/components/MkModal.vue
+  f673080d5fd013ca 33,35,37,46,104,107,109-116,153,165,169-173,176-180,183,188,194,301,304-310,313-318,320,323-345
+packages/frontend/src/ui/_common_/navbar-h.vue
+  f673080d5fd013ca 20,29
+packages/frontend/src/utility/image-compositor-functions/bloom.ts
+  f673080d5fd013ca 1-62
+packages/frontend/src/boot/common.ts
+  f673080d5fd013ca 223-226
+packages/frontend/src/utility/image-effector/fxs.ts
+  f673080d5fd013ca 24-25,48-49
+locales/ja-JP.yml
+  f673080d5fd013ca 1312,1464,3703-3704,3727
+packages/frontend/src/components/MkLaunchPad.vue
+  f673080d5fd013ca 15,21
+pnpm-workspace.yaml
+  f673080d5fd013ca 58-59
+packages/frontend/src/pages/gallery/post.vue
+  f673080d5fd013ca 48
+packages/backend/test/unit/core/telemetry/adapters/SentryTelemetryAdapter.ts
+  f673080d5fd013ca 179-200
+packages/frontend/src/components/MkAutocomplete.vue
+  f673080d5fd013ca 341
+packages/frontend/src/utility/image-compositor-functions/vignette.ts
+  f673080d5fd013ca 1-44
+packages/misskey-js/test-d/api.ts
+  f673080d5fd013ca 1,11,21,24,27,30,40,43
+packages/frontend/src/components/MkEmojiPicker.section.vue
+  f673080d5fd013ca 23,42,56,81
+packages/backend/src/core/activitypub/ApInboxService.test.ts
+  f673080d5fd013ca 20,279
+packages/i18n/src/autogen/locale.ts
+  f673080d5fd013ca 5253-5255,5849-5851,13844-13851,13934-13937
+packages/frontend/src/pages/my-lists/index.vue
+  f673080d5fd013ca 19-21,31
+packages/frontend/src/components/MkLightbox.item.vue
+  f673080d5fd013ca 9-11,207,209,277,308,404,414,471,476-478,490,548,567-568,642-646,673,685,749,753-754,789-796,806,809,816,819,835,892,946,1043,1291-1293
+packages-private/changelog-checker/package.json
+  f673080d5fd013ca 15-16,22
+packages/backend/src/server/api/stream/Connection.ts
+  f673080d5fd013ca 167-172
+packages/backend/src/server/api/stream/Connection.test.ts
+  f673080d5fd013ca 41-62
+packages/frontend/src/components/MkWatermarkEditorDialog.vue
+  f673080d5fd013ca 89
+packages/frontend/src/utility/image-compositor-functions/grayscale.ts
+  f673080d5fd013ca 11-13,16,23-31
+packages/frontend/src/ui/_common_/common.vue
+  f673080d5fd013ca 95-96,112,490-502
+packages/misskey-js/CONTRIBUTING.md
+  f673080d5fd013ca 41-42,48-51
+locales/ca-ES.yml
+  f673080d5fd013ca 3418-3419,3441
+packages-private/diagnostics-shared/package.json
+  f673080d5fd013ca 20-21
+packages/backend/src/core/activitypub/JsonLdService.ts
+  f673080d5fd013ca 10,160-163
+packages/frontend/src/components/MkLightbox.vue
+  f673080d5fd013ca 114,129,133,207,214,235
+packages/backend/src/server/WellKnownServerService.ts
+  f673080d5fd013ca 8
+packages/backend/src/server/web/ClientServerService.ts
+  f673080d5fd013ca 13
+packages/frontend/src/utility/image-frame-renderer/frame.glsl
+  f673080d5fd013ca 2,21,33-42,44-48,50-54,70-78,80-81,83
+packages/backend/package.json
+  f673080d5fd013ca 51,54-55,57-60,66-68,71-72,80,86,98,105,116,120,125,136,141,143,148-150,157,170-172,174,180,182-184
+packages/backend/src/core/UtilityService.ts
+  f673080d5fd013ca 12,139
+packages/backend/test/unit/RelayService.ts
+  f673080d5fd013ca 96-122
+packages/misskey-reversi/package.json
+  f673080d5fd013ca 27-29
+packages/frontend/test/unit/lightbox.test.ts
+  f673080d5fd013ca 50-61,87-121
+packages/frontend/src/components/MkNoteSub.vue
+  f673080d5fd013ca 31
+packages/frontend/src/utility/focus-trap.ts
+  f673080d5fd013ca 7-12,19,28,48-49,77,97,99,101-102,104-110,112-117
+packages/backend/src/server/api/endpoints/public-meta.ts
+  f673080d5fd013ca 13,129-132
+packages/i18n/package.json
+  f673080d5fd013ca 30-32
+packages/frontend/src/utility/image-frame-renderer/frame.ts
+  f673080d5fd013ca 19,38
+packages/backend/src/server/ActivityPubServerService.ts
+  f673080d5fd013ca 13
+packages/pakki/package.json
+  f673080d5fd013ca 44,48-49,58-59
+packages/frontend/test/unit/interactive-components.test.ts
+  f673080d5fd013ca 34-35,38,40-53
+locales/en-US.yml
+  f673080d5fd013ca 3418-3419,3441
+packages/frontend/src/pages/page.vue
+  f673080d5fd013ca 86
+packages/frontend/test/unit/drive.test.ts
+  f673080d5fd013ca 1-81
+packages/backend/test/unit/misc/re2-cache.ts
+  f673080d5fd013ca 1-108
+packages/backend/src/queue/processors/webhook-processors.ts
+  f673080d5fd013ca 12,54
+packages/frontend-shared/package.json
+  f673080d5fd013ca 11,14-15,31
+packages/backend/src/core/activitypub/ApRequestService.ts
+  f673080d5fd013ca 16,117-118,137-142
+.github/workflows/dockle.yml
+  f673080d5fd013ca 12-24
+packages/backend/migration/1796020350111-TruncateUserEmojis.js
+  f673080d5fd013ca 1-23
+packages/frontend-builder/package.json
+  f673080d5fd013ca 13-17,23-24
+packages/backend/src/core/activitypub/ApDbResolverService.ts
+  f673080d5fd013ca 27-28,77-80,91,93,95
+packages/frontend/src/components/MkMenu.vue
+  f673080d5fd013ca 65,88,103,205
+locales/es-ES.yml
+  f673080d5fd013ca 3418-3419,3441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d9d242dc8a0e9bc1982b26da785a492e5730c799",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2617,
+      "total_deletions": 645,
+      "accepted_lines": 2377,
+      "overriden_lines": 1,
+      "per_file_stats": {
+        "packages/sw/src/sw.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/user/lists.vue": {
+          "additions": 2,
+          "deletions": 20,
+          "accepted_lines": 2
+        },
+        "packages/misskey-bubble-game/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/style.scss": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/misskey-js/generator/src/generator.ts": {
+          "additions": 10,
+          "deletions": 10,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/utility/image-compositor-functions/vignette.glsl": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/misskey-js/vitest.config.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/frontend-shared/package.json": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/misc/check-word-mute.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/ui/_common_/navbar.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/HttpRequestService.ts": {
+          "additions": 47,
+          "deletions": 14,
+          "accepted_lines": 47
+        },
+        "packages/backend/src/core/UtilityService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/activitypub/ApDbResolverService.ts": {
+          "additions": 9,
+          "deletions": 7,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/core/telemetry/adapters/SentryTelemetryAdapter.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/http-response-body.ts": {
+          "additions": 181,
+          "accepted_lines": 181
+        },
+        "packages/frontend/src/components/MkLaunchPad.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/ui/_common_/common.vue": {
+          "additions": 17,
+          "deletions": 3,
+          "accepted_lines": 17
+        },
+        "packages/frontend/src/ui/_common_/navbar-h.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/test/unit/logging/LogManager.ts": {
+          "additions": 19,
+          "accepted_lines": 19
+        },
+        "packages/backend/src/config.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/package.json": {
+          "additions": 34,
+          "deletions": 35,
+          "accepted_lines": 34
+        },
+        "packages/backend/src/core/activitypub/ApInboxService.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/misskey-js/test-d/api.ts": {
+          "additions": 8,
+          "deletions": 9,
+          "accepted_lines": 8
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/backend/test/unit/logging/PrettyConsoleBackend.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/components/MkImageEffectorDialog.vue": {
+          "additions": 18,
+          "deletions": 14,
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/pages/gallery/post.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "locales/ja-JP.yml": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/core/SensitiveMediaDetectionService.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/test/unit/server/ApiCallService.ts": {
+          "additions": 72,
+          "deletions": 2,
+          "accepted_lines": 72
+        },
+        "packages/frontend/src/components/MkUserListPreview.vue": {
+          "additions": 40,
+          "accepted_lines": 40
+        },
+        "locales/it-IT.yml": {
+          "additions": 11,
+          "deletions": 8,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/utility/image-frame-renderer/frame.glsl": {
+          "additions": 34,
+          "deletions": 11,
+          "accepted_lines": 34
+        },
+        "packages/backend/test/unit/core/telemetry/adapters/SentryTelemetryAdapter.ts": {
+          "additions": 22,
+          "accepted_lines": 22
+        },
+        "packages/frontend/test/unit/interactive-components.test.ts": {
+          "additions": 19,
+          "deletions": 2,
+          "accepted_lines": 17,
+          "overriden_lines": 1
+        },
+        ".github/workflows/dockle.yml": {
+          "additions": 13,
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/components/MkWatermarkEditorDialog.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/misc/re2-cache.ts": {
+          "additions": 108,
+          "accepted_lines": 108
+        },
+        "packages/pakki/package.json": {
+          "additions": 5,
+          "deletions": 5,
+          "accepted_lines": 5
+        },
+        "packages/misskey-js/test-d/streaming.ts": {
+          "additions": 2,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkModal.vue": {
+          "additions": 69,
+          "deletions": 61,
+          "accepted_lines": 69
+        },
+        "packages/frontend/src/utility/image-compositor-functions/grayscale.ts": {
+          "additions": 13,
+          "deletions": 1,
+          "accepted_lines": 13
+        },
+        "packages/backend/src/server/WellKnownServerService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        ".dockerignore": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/icons-subsetter/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/sw/package.json": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/logging/PrettyConsoleBackend.ts": {
+          "additions": 15,
+          "deletions": 3,
+          "accepted_lines": 15
+        },
+        "packages/backend/src/core/CaptchaService.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/image-compositor-functions/zoomLines.glsl": {
+          "additions": 21,
+          "deletions": 29,
+          "accepted_lines": 21
+        },
+        "packages/backend/src/core/RelayService.ts": {
+          "additions": 17,
+          "deletions": 2,
+          "accepted_lines": 17
+        },
+        "locales/zh-TW.yml": {
+          "additions": 27,
+          "accepted_lines": 27
+        },
+        "packages/frontend/src/components/MkMenu.vue": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/utility/focus-trap.ts": {
+          "additions": 29,
+          "deletions": 43,
+          "accepted_lines": 29
+        },
+        "locales/ko-KR.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkLightbox.vue": {
+          "additions": 6,
+          "deletions": 4,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/components/MkDrive.file.vue": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/ActivityPubServerService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages-private/changelog-checker/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/reaction-picker.ts": {
+          "additions": 40,
+          "deletions": 13,
+          "accepted_lines": 40
+        },
+        "packages/frontend-builder/package.json": {
+          "additions": 7,
+          "deletions": 7,
+          "accepted_lines": 7
+        },
+        "locales/en-US.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend-embed/src/components/EmNoteSub.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/my-lists/index.vue": {
+          "additions": 4,
+          "deletions": 18,
+          "accepted_lines": 4
+        },
+        "scripts/tarball.mjs": {
+          "additions": 10,
+          "deletions": 9,
+          "accepted_lines": 10
+        },
+        "packages/mastodon-compat/package.json": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 7,
+          "deletions": 2,
+          "accepted_lines": 7
+        },
+        "packages/backend/test/unit/RelayService.ts": {
+          "additions": 27,
+          "accepted_lines": 27
+        },
+        "packages/frontend/src/utility/image-compositor-functions/bloom.ts": {
+          "additions": 62,
+          "accepted_lines": 62
+        },
+        "packages/frontend/src/components/MkUrlPreview.vue": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/activitypub/JsonLdService.ts": {
+          "additions": 5,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/core/activitypub/ApInboxService.ts": {
+          "additions": 19,
+          "deletions": 6,
+          "accepted_lines": 18
+        },
+        "packages/frontend/test/unit/paginator.test.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkImageFrameEditorDialog.vue": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/i18n/package.json": {
+          "additions": 3,
+          "deletions": 4,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/queue/processors/webhook-processors.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/models/_.ts": {
+          "additions": 25,
+          "deletions": 1,
+          "accepted_lines": 25
+        },
+        "package.json": {
+          "additions": 7,
+          "deletions": 7,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/utility/get-drive-file-menu.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/stream/ChannelEventBus.test.ts": {
+          "additions": 22,
+          "deletions": 1,
+          "accepted_lines": 22
+        },
+        "packages/backend/src/misc/re2-cache.ts": {
+          "additions": 39,
+          "accepted_lines": 39
+        },
+        "packages/frontend/src/components/MkDrive.vue": {
+          "additions": 85,
+          "deletions": 20,
+          "accepted_lines": 85
+        },
+        "packages/misskey-js/CONTRIBUTING.md": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        },
+        "packages/backend/test/unit/insert-one.ts": {
+          "additions": 123,
+          "accepted_lines": 123
+        },
+        "packages/backend/test/unit/ApInboxService.ts": {
+          "additions": 51,
+          "accepted_lines": 51
+        },
+        "packages-private/diagnostics-frontend/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/misskey-js/generator/package.json": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/image-compositor-functions/vignette.ts": {
+          "additions": 44,
+          "accepted_lines": 44
+        },
+        "packages/frontend/src/utility/image-effector/fxs.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkNoteSub.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/test-d/tsconfig.json": {
+          "additions": 13,
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/composables/use-uploader.ts": {
+          "additions": 20,
+          "deletions": 11,
+          "accepted_lines": 20
+        },
+        "packages/misskey-reversi/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/activitypub/models/ApPersonService.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/image-frame-renderer/frame.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkPagination.vue": {
+          "additions": 14,
+          "deletions": 2,
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/components/MkNoteDetailed.body.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/watermark/WatermarkRenderer.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 7,
+          "deletions": 18,
+          "accepted_lines": 7
+        },
+        "packages/frontend/package.json": {
+          "additions": 27,
+          "deletions": 27,
+          "accepted_lines": 27
+        },
+        "locales/ca-ES.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/misskey-js/package.json": {
+          "additions": 8,
+          "deletions": 10,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/utility/image-frame-renderer/ImageFrameRenderer.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkAvatars.vue": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/endpoints/public-meta.ts": {
+          "additions": 5,
+          "deletions": 1,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/api/stream/Connection.test.ts": {
+          "additions": 22,
+          "accepted_lines": 22
+        },
+        "packages-private/diagnostics-backend/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/autocomplete.ts": {
+          "additions": 21,
+          "deletions": 17,
+          "accepted_lines": 21
+        },
+        "locales/es-ES.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/server/api/stream/StreamingChannelFanout.ts": {
+          "additions": 132
+        },
+        "packages/backend/test/unit/ApDbResolverService.ts": {
+          "additions": 53,
+          "accepted_lines": 53
+        },
+        "packages/frontend/test/unit/paginator.fetch-older.test.ts": {
+          "additions": 112,
+          "accepted_lines": 112
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 44,
+          "deletions": 31,
+          "accepted_lines": 21
+        },
+        "packages/frontend/src/components/MkYouTubePlayer.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/image-compositor-functions/bloom.glsl": {
+          "additions": 53,
+          "accepted_lines": 53
+        },
+        "packages/backend/test/unit/server/api/endpoints/fetch-rss.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/stream/Connection.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/unit/drive.test.ts": {
+          "additions": 81,
+          "accepted_lines": 81
+        },
+        "packages/frontend/src/ui/_common_/mobile-footer-menu.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "locales/zh-CN.yml": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/utility/image-compositor-functions/grayscale.glsl": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/migration/1796020350111-TruncateUserEmojis.js": {
+          "additions": 23,
+          "accepted_lines": 23
+        },
+        "packages/frontend/src/components/MkLightbox.item.vue": {
+          "additions": 50,
+          "deletions": 21,
+          "accepted_lines": 50
+        },
+        "packages/frontend/test/unit/lightbox.test.ts": {
+          "additions": 49,
+          "accepted_lines": 49
+        },
+        "packages/frontend/src/components/MkEmojiPicker.section.vue": {
+          "additions": 4,
+          "deletions": 8,
+          "accepted_lines": 4
+        },
+        "packages/frontend-embed/package.json": {
+          "additions": 7,
+          "deletions": 7,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/server/api/endpoints/users-query.ts": {
+          "additions": 9,
+          "deletions": 4,
+          "accepted_lines": 9
+        },
+        "pnpm-workspace.yaml": {
+          "additions": 2,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/page.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/stream/StreamingChannelFanout.ts": {
+          "additions": 81
+        },
+        "packages/misskey-js/generator/tsconfig.json": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "additions": 22,
+          "deletions": 3,
+          "accepted_lines": 21
+        },
+        "packages-private/diagnostics-shared/package.json": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/test-federation/test/user.test.ts": {
+          "additions": 11,
+          "deletions": 6,
+          "accepted_lines": 11
+        },
+        "CHANGELOG.md": {
+          "additions": 51,
+          "accepted_lines": 51
+        },
+        "packages/backend/src/core/activitypub/ApRequestService.ts": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        }
+      }
+    }
+  }
+}

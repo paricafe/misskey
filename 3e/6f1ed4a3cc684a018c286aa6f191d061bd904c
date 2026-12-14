@@ -1,0 +1,164 @@
+packages/frontend/src/components/MkPostForm.vue
+  01eb58b871fa0622 326-328,330
+  b3ca9d3e5815456d 80-109,163-164,224,269,274,276-325,329,331-346,466,493,656-657,661,894,909,919,932,963,979,988,1401-1402,1414,1453,1463-1464,1480,1610-1611,1621,1649-1654,1657,1666,1720,1727
+packages/frontend/src/utility/post-form-emoji-editor.ts
+  b3ca9d3e5815456d 1-459,488-491,493-510,513,521-533,535-540,542-548,550-552
+  01eb58b871fa0622 460-487,492,511-512,514-520,534,541,549
+packages/frontend/test/unit/post-form-edit.test.ts
+  b3ca9d3e5815456d 16,50-65,76,108,127,146,149-151,160,171-172
+packages/frontend/src/pages/settings/pari.vue
+  b3ca9d3e5815456d 92-97,155
+packages/frontend/test/e2e/timeline-performance.spec.ts
+  b3ca9d3e5815456d 181-187
+packages/frontend/test/setup.unit.ts
+  b3ca9d3e5815456d 59-61
+packages/i18n/src/autogen/locale.ts
+  b3ca9d3e5815456d 13023-13029
+packages/i18n/src/custom-locales.ts
+  b3ca9d3e5815456d 136-137,278-279,419-420
+packages/frontend/src/preferences/def.ts
+  b3ca9d3e5815456d 572-574
+packages/frontend/src/utility/autocomplete.ts
+  b3ca9d3e5815456d 16-30,47,62,78,82,195-212,226
+  01eb58b871fa0622 48,69
+packages/frontend/test/unit/post-form-emoji-editor.test.ts
+  b3ca9d3e5815456d 1-25,27-36,38-41,43-181,183-193,215-224,226-237,239-389,392-395,405-406,417-421,484-563
+  01eb58b871fa0622 26,37,42,182,194-214,225,238,390-391,396-404,407-416,422-483
+packages/frontend/test/unit/custom-locales.test.ts
+  b3ca9d3e5815456d 97-98,112-113
+packages/frontend/src/components/MkPostFormEmojiEditor.vue
+  b3ca9d3e5815456d 1-18,20-97,100-164,166-169,181-184,196-282,285-296,298-308,310-340,342,349-370,372-373,377-379,382-405,407-411,413-419,421-429,434-435,437-458,460-501,503-517,519-521,523,528-632
+  01eb58b871fa0622 19,98-99,165,170-180,185-195,283-284,297,309,341,343-348,371,374-376,380-381,406,412,420,430-433,436,459,502,518,522,524-527
+locales/ja-JP.yml
+  b3ca9d3e5815456d 3472-3473
+packages/frontend/src/components/MkAutocomplete.vue
+  b3ca9d3e5815456d 159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "3e6f1ed4a3cc684a018c286aa6f191d061bd904c",
+  "prompts": {
+    "01eb58b871fa0622": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cc7-e01f-70a0-a7f1-7e4574128e2c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 221,
+      "total_deletions": 38,
+      "accepted_lines": 216,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/utility/autocomplete.ts": {
+          "additions": 2,
+          "deletions": 4,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 4,
+          "deletions": 5,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkPostFormEmojiEditor.vue": {
+          "additions": 59,
+          "deletions": 12,
+          "accepted_lines": 59
+        },
+        "packages/frontend/src/utility/post-form-emoji-editor.ts": {
+          "additions": 46,
+          "deletions": 6,
+          "accepted_lines": 41
+        },
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 110,
+          "deletions": 11,
+          "accepted_lines": 110
+        }
+      }
+    },
+    "b3ca9d3e5815456d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cc0-4d04-75d3-890f-02e774621245",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1812,
+      "total_deletions": 60,
+      "accepted_lines": 1781,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/post-form-edit.test.ts": {
+          "additions": 27,
+          "deletions": 10,
+          "accepted_lines": 27
+        },
+        "packages/frontend/src/preferences/def.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/autocomplete.ts": {
+          "additions": 42,
+          "deletions": 11,
+          "accepted_lines": 40
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend/test/setup.unit.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/custom-locales.test.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 141,
+          "deletions": 35,
+          "accepted_lines": 136
+        },
+        "packages/frontend/src/pages/settings/pari.vue": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "locales/ja-JP.yml": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 464,
+          "accepted_lines": 453
+        },
+        "packages/frontend/src/components/MkPostFormEmojiEditor.vue": {
+          "additions": 585,
+          "accepted_lines": 573
+        },
+        "packages/frontend/src/utility/post-form-emoji-editor.ts": {
+          "additions": 512,
+          "accepted_lines": 511
+        },
+        "packages/frontend/test/e2e/timeline-performance.spec.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        }
+      }
+    }
+  }
+}
