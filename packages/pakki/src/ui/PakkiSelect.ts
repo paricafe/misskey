@@ -237,6 +237,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		if (!visible || !backdropRef.current) return;
 		const unlock = isMobileViewport ? lockPakkiBodyScroll() : null;
 		const release = acquirePakkiFocusTrap(backdropRef.current, {
+			onBack: closeMenu,
 			returnFocusTo: containerRef.current,
 		});
 		return () => {

@@ -11,7 +11,7 @@ import type { PakkiMenuItemInput } from '@/overlays/pakki-menu-types.js';
 import type { PakkiNoteVisibility, PakkiTimelineSrc } from '@/runtime/types.js';
 import { markPakkiNoteDeleted } from '@/core/entity-store.js';
 import { copyPakkiClipboardText } from '@/core/runtime.js';
-import { PakkiPostFormDialog } from '@/composer/PakkiPostFormDialog.js';
+import { pakkiPost } from '@/composer/post-form-controller.js';
 import { openExternalLinkMenu } from '@/overlays/PakkiExternalLink.js';
 import {
 	mountPakkiOverlay,
@@ -727,11 +727,10 @@ export function buildNoteMenuItems(
 				items.push({
 					icon: 'ti ti-edit',
 					text: i18n.ts.edit,
-					action: () => mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+					action: () => void pakkiPost({
 						initialNote: appearNote,
 						updateMode: true,
-						onClosed: dispose,
-					})),
+					}),
 				});
 			}
 			if (appearNote.userId === account.id) {
@@ -742,7 +741,7 @@ export function buildNoteMenuItems(
 						const { canceled } = await pakkiConfirm({ type: 'warning', text: i18n.ts.deleteAndEditConfirm });
 						if (canceled) return;
 						if (!await deleteNote(appearNote.id)) return;
-						mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+						void pakkiPost({
 							initialText: appearNote.text ?? '',
 							initialCw: appearNote.cw ?? undefined,
 							initialVisibility: appearNote.visibility as PakkiNoteVisibility,
@@ -750,8 +749,7 @@ export function buildNoteMenuItems(
 							initialFiles: appearNote.files,
 							reply: appearNote.reply ?? undefined,
 							renote: appearNote.renote ?? undefined,
-							onClosed: dispose,
-						}));
+						});
 					},
 				});
 			}
@@ -822,10 +820,9 @@ export function buildRenoteMenuItems(
 		}, {
 			text: i18n.ts.quote,
 			icon: 'ti ti-quote',
-			action: () => mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+			action: () => void pakkiPost({
 				renote: target,
-				onClosed: dispose,
-			})),
+			}),
 		}, {
 			type: 'parent',
 			icon: 'ti ti-repeat',

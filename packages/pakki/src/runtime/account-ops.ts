@@ -3,13 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createElement } from 'react';
 import { apiUrl, host } from '@@/js/config.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
-import { PakkiPostFormDialog } from '@/composer/PakkiPostFormDialog.js';
-import { mountPakkiOverlay } from '@/overlays/PakkiOverlayHost.js';
+import { pakkiPost } from '@/composer/post-form-controller.js';
 import { disposeStream, pakkiApi } from '@/runtime/api.js';
 import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/runtime/idb.js';
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
@@ -83,11 +81,10 @@ async function handleSwOrderMessage(data: {
 		} catch {
 			return;
 		}
-		mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+		void pakkiPost({
 			...props,
 			instant: true,
-			onClosed: dispose,
-		}));
+		});
 		return;
 	}
 

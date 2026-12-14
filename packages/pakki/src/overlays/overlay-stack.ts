@@ -48,6 +48,7 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 type TrapEntry = {
 	rootEl: HTMLElement;
 	coveredBy?: HTMLElement;
+	onBack?: () => void;
 	inertReleases: Array<() => void>;
 	returnFocusTo: HTMLElement | null;
 };
@@ -161,18 +162,13 @@ function applyInertToTopTrap(): void {
 		}
 	}
 
-	if (activeTraps.size > 0) {
-		const sorted = Array.from(activeTraps).sort(
-			(a, b) => getComputedZIndex(b.rootEl) - getComputedZIndex(a.rootEl),
-		);
-		const top = sorted[0];
-		if (top) {
-			const panel = top.coveredBy;
-			top.inertReleases = collectTrapSiblings(top.rootEl).map(el =>
-				panel && el.id === 'misskey_app' && !el.inert && !el.hasAttribute('aria-hidden') && panel.contains(window.document.activeElement)
-					? coverApp(el, panel)
-					: acquirePakkiInert(el));
-		}
+	const top = topTrap();
+	if (top) {
+		const panel = top.coveredBy;
+		top.inertReleases = collectTrapSiblings(top.rootEl).map(el =>
+			panel && el.id === 'misskey_app' && !el.inert && !el.hasAttribute('aria-hidden') && panel.contains(window.document.activeElement)
+				? coverApp(el, panel)
+				: acquirePakkiInert(el));
 	}
 
 	for (const release of prevReleases) {
@@ -180,14 +176,24 @@ function applyInertToTopTrap(): void {
 	}
 }
 
+export function hasPakkiFocusTrap(): boolean {
+	return activeTraps.size > 0;
+}
+
+function topTrap(): TrapEntry | undefined {
+	if (activeTraps.size < 2) return activeTraps.values().next().value;
+	return Array.from(activeTraps).sort((a, b) => getComputedZIndex(b.rootEl) - getComputedZIndex(a.rootEl))[0];
+}
+
 export function isTopPakkiFocusTrap(rootEl: HTMLElement | null): boolean {
-	if (typeof window === 'undefined' || !rootEl || activeTraps.size === 0) {
-		return true;
-	}
-	const sorted = Array.from(activeTraps).sort(
-		(a, b) => getComputedZIndex(b.rootEl) - getComputedZIndex(a.rootEl),
-	);
-	return sorted[0]?.rootEl === rootEl;
+	return !rootEl || !activeTraps.size || topTrap()?.rootEl === rootEl;
+}
+
+export function dismissTrapAbove(el: HTMLElement): boolean {
+	const top = topTrap();
+	if (!top || top.rootEl.contains(el)) return false;
+	top.onBack?.();
+	return true;
 }
 
 export function acquirePakkiFocusTrap(
@@ -195,6 +201,7 @@ export function acquirePakkiFocusTrap(
 	options?: {
 		returnFocusTo?: HTMLElement | null;
 		coveredBy?: HTMLElement;
+		onBack?: () => void;
 		hasInteractionWithOtherFocusTrappedEls?: boolean;
 	},
 ): () => void {
@@ -205,6 +212,7 @@ export function acquirePakkiFocusTrap(
 	const entry: TrapEntry = {
 		rootEl,
 		coveredBy: options?.coveredBy,
+		onBack: options?.onBack,
 		inertReleases: [],
 		returnFocusTo: options?.returnFocusTo ?? (window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null),
 	};

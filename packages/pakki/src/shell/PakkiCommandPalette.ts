@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { i18n } from '../core/runtime.js';
+import { acquirePakkiFocusTrap, isTopPakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { cx, h } from './h.js';
 import { filterCommandItems, resolveSearchTarget } from './layout-rules.js';
@@ -36,27 +37,43 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	const [query, setQuery] = useState('');
 	const [activeIndex, setActiveIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
-	const previousFocusRef = useRef<HTMLElement | null>(null);
+	const backdrop = useRef<HTMLDivElement>(null);
+	const list = useRef<HTMLDivElement>(null);
+	const listId = useId();
+
+	useLayoutEffect(() => {
+		const root = backdrop.current;
+		if (!isOpen || !root) return;
+		const release = acquirePakkiFocusTrap(root, { returnFocusTo: origin });
+		inputRef.current?.focus({ preventScroll: true });
+		return release;
+	}, [isOpen, origin]);
 
 	useEffect(() => {
-		if (!isOpen) {
-			if (!visible) {
-				setQuery('');
-				setActiveIndex(0);
-			}
-			const prev = previousFocusRef.current;
-			previousFocusRef.current = null;
-			if (prev && prev.isConnected) {
-				prev.focus({ preventScroll: true });
-			}
-			return;
+		if (!visible) {
+			setQuery('');
+			setActiveIndex(0);
 		}
-		if (window.document.activeElement instanceof HTMLElement) {
-			previousFocusRef.current = window.document.activeElement;
-		}
-		const timerId = window.setTimeout(() => inputRef.current?.focus(), 0);
-		return () => window.clearTimeout(timerId);
-	}, [isOpen, visible]);
+	}, [visible]);
+
+	useEffect(() => {
+		if (!isOpen) return;
+		const handleKey = (ev: KeyboardEvent) => {
+			if (ev.defaultPrevented || ev.isComposing || !isTopPakkiFocusTrap(backdrop.current)) return;
+			if (ev.key === 'Escape' || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k')) {
+				ev.preventDefault();
+				if (!ev.repeat) onDismiss();
+			} else if (ev.key === 'Tab') {
+				ev.preventDefault();
+				const input = inputRef.current;
+				const close = panel.current?.querySelector('button');
+				const moveToClose = window.document.activeElement === input;
+				(moveToClose ? close : input)?.focus({ preventScroll: true });
+			}
+		};
+		window.addEventListener('keydown', handleKey, true);
+		return () => window.removeEventListener('keydown', handleKey, true);
+	}, [isOpen, onDismiss]);
 
 	const baseItems = useMemo<PakkiCommandItem[]>(() => {
 		const navItems = [...snapshot.navPrimary, ...snapshot.navSecondary]
@@ -146,9 +163,19 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		];
 	}, [actions, baseItems, query]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		setActiveIndex(0);
-	}, [results.length]);
+	}, [query, results.length]);
+
+	useLayoutEffect(() => {
+		const el = list.current;
+		const selected = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+		if (!isOpen || !el || !selected) return;
+		const top = selected.offsetTop - el.scrollTop;
+		const overflow = top + selected.offsetHeight - el.clientHeight;
+		if (top < 0) el.scrollTop += top;
+		else if (overflow > 0) el.scrollTop += overflow;
+	}, [isOpen, activeIndex, query]);
 
 	if (!visible) return null;
 
@@ -158,6 +185,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	};
 
 	return h('div', {
+		ref: backdrop,
 		className: styles.paletteBackdrop,
 		inert: !isOpen,
 		role: 'presentation',
@@ -176,6 +204,10 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		h('i', { className: 'ti ti-terminal-2' }),
 		h('input', {
 			ref: inputRef,
+			role: 'combobox',
+			'aria-expanded': isOpen,
+			'aria-controls': listId,
+			'aria-activedescendant': results[activeIndex] ? listId + '-' + activeIndex : undefined,
 			type: 'text',
 			value: query,
 			className: styles.paletteInput,
@@ -183,10 +215,8 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 			'aria-label': i18n.ts._pakki.commandPalettePlaceholder,
 			onChange: (ev) => setQuery(ev.target.value),
 			onKeyDown: (ev) => {
-				if (ev.key === 'Escape') {
-					ev.preventDefault();
-					onDismiss();
-				} else if (ev.key === 'ArrowDown') {
+				if (ev.nativeEvent.isComposing) return;
+				if (ev.key === 'ArrowDown') {
 					ev.preventDefault();
 					setActiveIndex((idx) => results.length === 0 ? 0 : (idx + 1) % results.length);
 				} else if (ev.key === 'ArrowUp') {
@@ -209,16 +239,18 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		}, h('i', { className: 'ti ti-x' })),
 	),
 
-	h('div', { className: styles.paletteList, role: 'listbox' },
+	h('div', { ref: list, id: listId, className: styles.paletteList, role: 'listbox' },
 		results.length === 0
 			? h('div', { className: styles.paletteEmpty }, i18n.ts._pakki.noResults)
 			: results.map((item, idx) => h('button', {
 				key: item.id,
 				type: 'button',
 				role: 'option',
+				id: listId + '-' + idx,
+				tabIndex: -1,
 				'aria-selected': idx === activeIndex,
 				className: cx(styles.paletteItem, idx === activeIndex && styles.paletteItemActive),
-				onMouseEnter: () => setActiveIndex(idx),
+				onMouseMove: () => setActiveIndex(idx),
 				onClick: () => runItem(item),
 			},
 			h('i', { className: item.icon }),

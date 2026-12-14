@@ -414,6 +414,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		if (rootElRef.current) {
 			releaseTrapRef.current?.();
 			releaseTrapRef.current = acquirePakkiFocusTrap(rootElRef.current, {
+				onBack: () => onEscRef.current?.(),
 				returnFocusTo: returnFocusTo ?? anchorElement,
 				hasInteractionWithOtherFocusTrappedEls,
 				coveredBy: portal && (docked || (modalType === 'dialog' && rootElRef.current.querySelector('[aria-modal="true"]')))

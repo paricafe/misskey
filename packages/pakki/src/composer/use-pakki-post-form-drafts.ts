@@ -38,24 +38,14 @@ export type PakkiPostFormDraftSetters = {
 };
 
 export function usePakkiPostFormDrafts(params: {
-	instant: boolean;
-	mock: boolean;
-	updateMode: boolean;
-	hasMentionOrSpecified: boolean;
-	hasInitialNote: boolean;
-	hasInitialContent?: boolean;
+	skipLocalDraft: boolean;
 	draftKey: string;
 	latestStateRef: MutableRefObject<PakkiPostFormLiveState>;
 	watchedDeps: readonly unknown[];
 	setters: PakkiPostFormDraftSetters;
 }) {
 	const {
-		instant,
-		mock,
-		updateMode,
-		hasMentionOrSpecified,
-		hasInitialNote,
-		hasInitialContent = false,
+		skipLocalDraft,
 		draftKey,
 		latestStateRef,
 		watchedDeps,
@@ -71,8 +61,6 @@ export function usePakkiPostFormDrafts(params: {
 			draftSaveTimerRef.current = null;
 		}
 	}, []);
-
-	const skipLocalDraft = instant || mock || updateMode || hasMentionOrSpecified || hasInitialContent || hasInitialNote;
 
 	const saveDraftNow = useCallback(() => {
 		if (skipLocalDraft) return;
@@ -112,7 +100,7 @@ export function usePakkiPostFormDrafts(params: {
 	}, [cancelScheduledDraftSave, latestStateRef, skipLocalDraft]);
 
 	useEffect(() => {
-		if (!instant && !hasMentionOrSpecified && !hasInitialContent && !mock && !updateMode && !hasInitialNote) {
+		if (!skipLocalDraft) {
 			const drafts = pakkiStorage.getJson<PakkiStoredDrafts>('drafts');
 			const draft = drafts?.[draftKey];
 			if (draft?.data) {

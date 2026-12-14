@@ -33,6 +33,8 @@ import { registerPakkiBatch5Routes } from '@/pages/batch5-routes.js';
 import { registerPakkiBatch5BRoutes } from '@/pages/batch5b-routes.js';
 import { registerPakkiBatch6Routes } from '@/pages/batch6-routes.js';
 import { registerPakkiNotFoundRoute } from '@/pages/tools/PakkiNotFoundPage.js';
+import { isPakkiDrawerOpen } from '@/core/pakki-motion.js';
+import { hasPakkiFocusTrap, isEditableKeyboardTarget } from '@/overlays/overlay-stack.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { PakkiGlobalChrome } from '@/shell/PakkiGlobalChrome.js';
 import { initSwOrderListener, resolveBootLoginIdIfPresent } from '@/runtime/account-ops.js';
@@ -115,12 +117,6 @@ function getOrCreateMountRoot(): HTMLElement {
 	el.id = 'misskey_app';
 	window.document.body.appendChild(el);
 	return el;
-}
-
-function isEditableKeyboardTarget(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	const tag = target.tagName;
-	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 function describeNotificationToast(notification: Misskey.entities.Notification): PakkiNotificationToastItem {
@@ -273,7 +269,7 @@ function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
 		let safemodeTimer: number | null = null;
 		const onKeydown = (ev: globalThis.KeyboardEvent) => {
 			if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-			if (isEditableKeyboardTarget(ev.target)) return;
+			if (isEditableKeyboardTarget(ev.target) || hasPakkiFocusTrap() || isPakkiDrawerOpen()) return;
 			const key = ev.key.toLowerCase();
 			if (key === 's') {
 				ev.preventDefault();

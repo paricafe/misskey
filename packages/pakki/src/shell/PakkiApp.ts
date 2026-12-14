@@ -11,6 +11,8 @@ import {
 	matchPakkiReactRoute,
 	subscribePakkiReactRoutes,
 } from '../core/route-registry.js';
+import { consumeDismissPress, consumeOutsideEvent } from '../ui/pakki-dismiss-press.js';
+import { hasPakkiFocusTrap, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
 import { usePakkiLayoutMotion } from '../ui/use-pakki-layout-motion.js';
 import { capturePakkiProfile } from '../ui/pakki-profile-motion.js';
 import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
@@ -47,18 +49,6 @@ type PakkiAppProps = {
 	renderGlobalChrome?: () => ReactNode;
 };
 
-const POPOVER_SWALLOW_EVENTS = [
-	'pointerdown',
-	'pointerup',
-	'mousedown',
-	'mouseup',
-	'touchstart',
-	'touchend',
-	'selectstart',
-	'click',
-	'contextmenu',
-] as const;
-
 function resolvePopoverDismissSelectors(kind: PakkiOverlayState['kind']): string | null {
 	if (kind === 'timelineFilter') {
 		return '[data-pakki-timeline-filter-menu="true"], [data-pakki-timeline-filter-trigger="true"]';
@@ -75,12 +65,6 @@ function resolveEventTargetElement(target: EventTarget | null): Element | null {
 	return null;
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	const tag = target.tagName;
-	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
-
 function guardTextSelection() {
 	let release: (() => void) | undefined;
 	const onPress = (ev: PointerEvent) => {
@@ -90,7 +74,7 @@ function guardTextSelection() {
 		const selection = window.getSelection();
 		if (!selection?.rangeCount || selection.isCollapsed) return;
 		const source = resolveEventTargetElement(selection.anchorNode);
-		if (isEditableElement(source) || isEditableElement(window.document.activeElement)) return;
+		if (isEditableKeyboardTarget(source) || isEditableKeyboardTarget(window.document.activeElement)) return;
 		const range = selection.getRangeAt(0);
 		if (ev.target instanceof Node && range.intersectsNode(ev.target) && Array.from(range.getClientRects()).some(rect =>
 			ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom)) return;
@@ -327,18 +311,19 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {
+			if (ev.defaultPrevented || ev.isComposing || hasPakkiFocusTrap()) return;
 			if (ev.key === 'Escape') {
 				setOverlay((prev) => prev.kind === 'none' ? prev : { kind: 'none' });
 				return;
 			}
 			const key = ev.key.toLowerCase();
 			const togglePalette = (ev.metaKey || ev.ctrlKey) && key === 'k';
-			if (!togglePalette && (ev.metaKey || ev.ctrlKey || ev.altKey || isEditableElement(ev.target))) return;
+			if (!togglePalette && (ev.metaKey || ev.ctrlKey || ev.altKey || isEditableKeyboardTarget(ev.target))) return;
 			if (!togglePalette && key !== '/' && key !== 'n') return;
-			if (isPakkiDrawerOpen()) return;
+			if (ev.repeat || overlay.kind !== 'none' || isPakkiDrawerOpen()) return;
 			if (togglePalette) {
 				ev.preventDefault();
-				setOverlay((prev) => prev.kind === 'commandPalette' ? { kind: 'none' } : { kind: 'commandPalette' });
+				setOverlay({ kind: 'commandPalette' });
 				return;
 			}
 			if (key === '/') {
@@ -364,7 +349,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 		window.addEventListener('keydown', handleKeydown, true);
 		return () => window.removeEventListener('keydown', handleKeydown, true);
-	}, [bridge.actions, hideRightRail, snapshot.user]);
+	}, [bridge.actions, hideRightRail, overlay.kind, snapshot.user]);
 
 	useLayoutEffect(() => {
 		window.document.body.dataset.pakkiViewport = snapshot.viewport;
@@ -507,7 +492,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			if (!touch) return;
 			const edge = Math.min(touch.clientX, window.innerWidth - touch.clientX);
 			if (touch.clientX > PAKKI_LEFT_EDGE_SWIPE_PX && !(guardHomeEdges && edge <= 12)) return;
-			if (isEditableElement(ev.target)) return;
+			if (isEditableKeyboardTarget(ev.target)) return;
 			if (ev.target instanceof Element && ev.target.closest('[role="dialog"], [role="menu"], [aria-modal="true"], ._popup, ._modalBg, [data-pakki-mobile-dock="true"]')) {
 				return;
 			}
@@ -602,33 +587,22 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		const insideSelector = resolvePopoverDismissSelectors(overlay.kind);
 		if (!insideSelector) return;
 
-		let stopSwallow: (() => void) | null = null;
+		const controller = new AbortController();
 		const dismissFromOutside = (ev: Event) => {
 			const targetEl = resolveEventTargetElement(ev.target);
 			if (targetEl && targetEl.closest(insideSelector) != null) return;
-			ev.preventDefault();
-			ev.stopPropagation();
-			ev.stopImmediatePropagation?.();
-			stopSwallow?.();
-			stopSwallow = installPakkiClickSwallower({
-				durationMs: 320,
-				ignoreSelector: insideSelector,
-				events: POPOVER_SWALLOW_EVENTS,
-			});
+			controller.abort();
+			consumeOutsideEvent(ev);
+			if (ev.type === 'pointerdown' || ev.type === 'touchstart' || ev.type === 'mousedown') consumeDismissPress();
 			setOverlay({ kind: 'none' });
 		};
 
-		const opts: AddEventListenerOptions = { capture: true, passive: false };
+		const opts = { capture: true, passive: false, signal: controller.signal };
 		const dismissEvents = ['pointerdown', 'touchstart', 'mousedown', 'click', 'contextmenu'] as const;
 		for (const type of dismissEvents) {
 			window.addEventListener(type, dismissFromOutside, opts);
 		}
-		return () => {
-			for (const type of dismissEvents) {
-				window.removeEventListener(type, dismissFromOutside, true);
-			}
-			// Keep short trailing click swallower alive if dismissal happened mid-gesture.
-		};
+		return () => controller.abort();
 	}, [overlay.kind]);
 
 	useEffect(() => {

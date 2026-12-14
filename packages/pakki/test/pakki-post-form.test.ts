@@ -1692,6 +1692,63 @@ describe('Pakki Composer suite', () => {
 			);
 		});
 
+		it('reuses a live local draft even before mount and keeps compose shortcuts out of the text', async () => {
+			await act(async () => {
+				const first = pakkiPost();
+				expect(pakkiPost()).toBe(first);
+			});
+			const form = window.document.querySelector<HTMLElement>('[data-pakki-compose-dialog]')!;
+			const more = form.querySelector<HTMLButtonElement>('[data-testid="post-form-more"]')!;
+			const text = form.querySelector<HTMLElement>('[data-testid="post-form-text"]')!;
+			more.focus();
+			const repeat = new window.KeyboardEvent('keydown', { key: 'p', bubbles: true, cancelable: true });
+			act(() => { more.dispatchEvent(repeat); });
+			expect(repeat.defaultPrevented).toBe(true);
+			expect(window.document.activeElement).toBe(text);
+			const search = new window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+			act(() => { text.dispatchEvent(search); });
+			expect(search.defaultPrevented).toBe(true);
+			expect(window.document.querySelectorAll('[data-pakki-compose-dialog]')).toHaveLength(1);
+			act(() => { void pakkiPost({ initialText: 'separate prefill' }); });
+			expect(window.document.querySelectorAll('[data-pakki-compose-dialog]')).toHaveLength(2);
+		});
+
+		it('uses the next Back to cancel a pending upload confirmation and keeps the editor on the detail page', async () => {
+			vi.useFakeTimers();
+			const oldState = window.history.state;
+			const base = { pakkiKey: '/notes/a#1', pakkiNavIdx: 1 };
+			window.history.replaceState(base, '');
+			const uploader = createMockUploader([createMockUploadItem()]);
+			const onClosed = vi.fn();
+			try {
+				await act(async () => {
+					root.render(h(PakkiPostFormProvider, { value: { createUploader: () => uploader } }, h(PakkiPostFormDialog, { onClosed })));
+				});
+				await flushTimers();
+				const back = async () => {
+					await act(async () => window.history.back());
+					await flushTimers(500);
+				};
+				await back();
+				expect(window.document.body.textContent).toContain('Discard unuploaded files?');
+				expect(window.history.state.pakkiCompose).toBeDefined();
+				await back();
+				expect(window.document.body.textContent).not.toContain('Discard unuploaded files?');
+				expect(window.document.querySelector('[data-pakki-compose-dialog]')).not.toBeNull();
+				expect(onClosed).not.toHaveBeenCalled();
+				expect(window.history.state.pakkiKey).toBe(base.pakkiKey);
+				expect(window.history.state.pakkiCompose).toBeDefined();
+				await back();
+				await act(async () => { clickElement(window.document.querySelector('[data-testid="modal-dialog-ok"]')!); });
+				await flushTimers(500);
+				expect(onClosed).toHaveBeenCalledOnce();
+				expect(window.history.state).toEqual(base);
+			} finally {
+				await act(async () => { root.render(null); });
+				window.history.replaceState(oldState, '');
+			}
+		});
+
 		it('confirms close on PakkiPostFormDialog when staged files exist and supports pakkiPost()', async () => {
 			vi.useFakeTimers();
 

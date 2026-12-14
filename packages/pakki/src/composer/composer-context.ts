@@ -243,6 +243,11 @@ export function isAnnoyingMfmText(text: string): boolean {
 		|| text.includes('$[position');
 }
 
+export function usesLocalPostDraft(props: PakkiPostFormProps): boolean {
+	return !props.instant && !props.mock && !props.updateMode && !props.mention && !props.specified
+		&& !props.initialNote && !props.quickCompose && props.initialText == null && props.initialCw == null && !props.initialFiles?.length;
+}
+
 export function computePostFormDraftKey(opts: {
 	channelId?: string | null;
 	renoteId?: string | null;

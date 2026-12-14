@@ -27,6 +27,7 @@ import {
 	configUrl,
 	usePakkiComposerUploader,
 	usePakkiPostFormRuntime,
+	usesLocalPostDraft,
 } from './composer-context.js';
 import {
 	choosePostFormFilesFromDrive,
@@ -93,7 +94,6 @@ export function usePakkiPostFormState(
 		initialLocalOnly,
 		initialVisibleUsers = [],
 		initialNote,
-		instant = false,
 		updateMode = false,
 		autofocus = true,
 		freezeAfterPosted = false,
@@ -360,12 +360,7 @@ export function usePakkiPostFormState(
 	}), [pushVisibleUser, setFiles]);
 
 	const { deleteDraft, saveServerDraft, restoreServerDraft } = usePakkiPostFormDrafts({
-		instant,
-		mock,
-		updateMode,
-		hasMentionOrSpecified: Boolean(mention || specified),
-		hasInitialNote: Boolean(initialNote),
-		hasInitialContent: Boolean(quickDraft || initialText != null || initialCw != null || (initialFiles?.length ?? 0) > 0),
+		skipLocalDraft: !usesLocalPostDraft(props),
 		draftKey,
 		latestStateRef,
 		watchedDeps: [

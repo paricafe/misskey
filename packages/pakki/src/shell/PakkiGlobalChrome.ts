@@ -6,6 +6,7 @@
 import { useEffect } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { isPakkiDrawerOpen } from '../core/pakki-motion.js';
+import { hasPakkiFocusTrap, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiNotificationToastStack, PakkiStreamDisconnectToast } from '../overlays/PakkiToast.js';
 import { h } from '../shell/h.js';
@@ -28,12 +29,6 @@ export type PakkiGlobalChromeProps = {
 	onToggleTheme?: () => void;
 };
 
-function isEditableKeyboardTarget(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	const tag = target.tagName;
-	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
-
 export function PakkiGlobalChrome({
 	notifications = [],
 	notificationPosition = 'close',
@@ -54,15 +49,16 @@ export function PakkiGlobalChrome({
 
 	useEffect(() => {
 		const onKeydown = (ev: globalThis.KeyboardEvent) => {
-			if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-			if (isEditableKeyboardTarget(ev.target)) return;
+			if (ev.defaultPrevented || ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+			if (isEditableKeyboardTarget(ev.target) || hasPakkiFocusTrap()) return;
 			const key = ev.key.toLowerCase();
-			if (key === 'p' && snapshot?.user && !isPakkiDrawerOpen()) {
+			if (key !== 'p' && key !== 'd') return;
+			if (ev.repeat || isPakkiDrawerOpen() || window.document.querySelector('[data-pakki-timeline-filter-menu="true"], [data-pakki-timeline-customizer="true"]')) return;
+			if (key === 'p' && snapshot?.user) {
 				ev.preventDefault();
 				void bridge?.actions.openCompose();
 			} else if (key === 'd') {
 				ev.preventDefault();
-				if (ev.repeat) return;
 				if (onToggleTheme) {
 					onToggleTheme();
 				} else {

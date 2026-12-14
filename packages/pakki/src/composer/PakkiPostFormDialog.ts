@@ -3,21 +3,26 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
+import { dismissTrapAbove, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
+import { holdComposeHistory } from '../runtime/router.js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiPostForm } from './PakkiPostForm.js';
 import { usePostFormFullscreen } from './use-post-form-fullscreen.js';
 import styles from './pakki-post-form.module.scss';
+import type { RefObject } from 'react';
 import type { PakkiPostFormHandle, PakkiPostFormProps } from './composer-context.js';
 import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
 
 export type PakkiPostFormDialogProps = Omit<PakkiPostFormProps, 'freezeAfterPosted' | 'fullscreen' | 'onToggleFullscreen'> & {
+	formRef?: RefObject<PakkiPostFormHandle | null>;
 	onClosed?: () => void;
 };
 
 export function PakkiPostFormDialog({
 	composeButton,
+	formRef: externalFormRef,
 	onClosed,
 	onPosted,
 	onCancel,
@@ -27,7 +32,8 @@ export function PakkiPostFormDialog({
 }: PakkiPostFormDialogProps) {
 	const { surfaceRef, fullscreen, toggleFullscreen } = usePostFormFullscreen();
 	const modalRef = useRef<PakkiModalHandle | null>(null);
-	const formRef = useRef<PakkiPostFormHandle | null>(null);
+	const localFormRef = useRef<PakkiPostFormHandle | null>(null);
+	const formRef = externalFormRef ?? localFormRef;
 	const closingInFlightRef = useRef(false);
 	const { quickCompose } = formProps;
 	const origin = quickCompose?.anchor ?? composeButton;
@@ -59,7 +65,18 @@ export function PakkiPostFormDialog({
 		} finally {
 			if (!closing) closingInFlightRef.current = false;
 		}
-	}, [fullscreen, onCancel, onEsc, toggleFullscreen]);
+	}, [formRef, fullscreen, onCancel, onEsc, toggleFullscreen]);
+
+	const releaseHistory = useRef<(() => void) | undefined>(undefined);
+	const handleBack = useEffectEvent(() => {
+		if (surfaceRef.current && dismissTrapAbove(surfaceRef.current)) return;
+		void attemptClose('esc');
+	});
+	useEffect(() => {
+		const release = holdComposeHistory(handleBack);
+		releaseHistory.current = release;
+		return release;
+	}, []);
 
 	const form = h(PakkiPostForm, {
 		...formProps,
@@ -81,8 +98,24 @@ export function PakkiPostFormDialog({
 		returnFocusTo: composeButton,
 		onClick: () => { void attemptClose('bg'); },
 		onEsc: () => { void attemptClose('esc'); },
+		onClose: () => releaseHistory.current?.(),
 		onClosed,
-	}, h('div', { ref: surfaceRef, className: styles.dialogForm, 'data-pakki-compose-dialog': true },
+	}, h('div', {
+		ref: surfaceRef,
+		className: styles.dialogForm,
+		'data-pakki-compose-dialog': true,
+		onKeyDown: (ev) => {
+			if (ev.defaultPrevented || ev.nativeEvent.isComposing || ev.altKey) return;
+			if (ev.ctrlKey || ev.metaKey) {
+				if (ev.key.toLowerCase() === 'k') ev.preventDefault();
+				return;
+			}
+			if (isEditableKeyboardTarget(ev.target)) return;
+			if (ev.key.toLowerCase() !== 'p' && ev.key.toLowerCase() !== 'n') return;
+			ev.preventDefault();
+			formRef.current?.focus();
+		},
+	},
 		composeButton && h('span', { 'data-pakki-button-face': true, 'aria-hidden': true, hidden: true },
 			h('span', null, h('i', { className: 'ti ti-feather' }), composeButton.textContent),
 		),

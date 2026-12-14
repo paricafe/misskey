@@ -26,7 +26,7 @@ import { h } from '../src/shell/h.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '../src/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
 import { registerPakkiReactRoute } from '../src/core/route-registry.js';
-import { bindShellScrollElement, getCurrentFullPath, initRouter, navigateTo } from '../src/runtime/router.js';
+import { bindShellScrollElement, getCurrentFullPath, holdComposeHistory, initRouter, navigateTo } from '../src/runtime/router.js';
 import {
 	canPublishQuickNote,
 	classifyViewport,
@@ -403,6 +403,35 @@ describe('PakkiApp React 19 shell', () => {
 		expect(window.document.activeElement).toBe(trigger);
 		key('n');
 		expect(actions.openCompose).toHaveBeenCalledOnce();
+	});
+
+	test('keeps quick jump focus, selection and shortcuts inside the dialog', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const send = (key: string, options: KeyboardEventInit = {}) => act(() => {
+			window.document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...options }));
+		});
+		const trigger = container.querySelector<HTMLButtonElement>('[data-pakki-topbar] button:has(.ti-search)')!;
+		trigger.focus();
+		act(() => trigger.click());
+		const input = container.querySelector<HTMLInputElement>('[role="combobox"]')!;
+		const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
+		const stage = container.querySelector('[data-pakki-stage]')!;
+		expect(stage.hasAttribute('inert')).toBe(true);
+		expect(window.document.activeElement).toBe(input);
+		Object.defineProperty(list, 'clientHeight', { value: 70 });
+		Object.defineProperties(list.children[1], { offsetTop: { value: 55 }, offsetHeight: { value: 35 } });
+		send('ArrowDown');
+		expect(list.scrollTop).toBe(20);
+		expect(input.getAttribute('aria-activedescendant')).toBe(list.children[1].id);
+		send('Tab', { shiftKey: true });
+		expect(input.closest('[role="dialog"]')?.contains(window.document.activeElement)).toBe(true);
+		send('n');
+		expect(actions.openCompose).not.toHaveBeenCalled();
+		send('Tab');
+		expect(window.document.activeElement).toBe(input);
+		send('Escape');
+		expect(stage.hasAttribute('inert')).toBe(false);
+		expect(window.document.activeElement).toBe(trigger);
 	});
 
 	test('keeps the outgoing page inert while loading and ignores a late route after a second navigation', async () => {
@@ -1269,7 +1298,7 @@ describe('PakkiApp React 19 shell', () => {
 			expect(underlyingClick).not.toHaveBeenCalled();
 
 			act(() => {
-				vi.advanceTimersByTime(360);
+				vi.advanceTimersByTime(20);
 			});
 
 			const filterBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-timeline-filter-trigger="true"]')!;
@@ -1288,9 +1317,11 @@ describe('PakkiApp React 19 shell', () => {
 			expect(underlyingClick).not.toHaveBeenCalled();
 
 			act(() => {
-				vi.advanceTimersByTime(360);
+				vi.advanceTimersByTime(20);
 			});
+			underlyingBtn.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
 			underlyingBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			expect(underlyingPointerDown).toHaveBeenCalledTimes(1);
 			expect(underlyingClick).toHaveBeenCalledTimes(1);
 		} finally {
 			vi.useRealTimers();
@@ -2145,6 +2176,32 @@ describe('pakki nav customization', () => {
 			expect(getCurrentFullPath()).toBe('/timeline');
 		} finally {
 			go.mockRestore();
+			navigateTo('/', { mode: 'replace' });
+		}
+	});
+
+	test('keeps the route and scroll key until the composer accepts Back', async () => {
+		initRouter();
+		navigateTo('/notes/draft', { mode: 'replace' });
+		const base = window.history.state;
+		const close = vi.fn<() => void>();
+		const release = holdComposeHistory(close);
+		close.mockImplementationOnce(() => {}).mockImplementationOnce(release);
+		const back = async () => {
+			window.history.back();
+			await Promise.resolve();
+		};
+		try {
+			expect(window.history.state.pakkiKey).toBe(base.pakkiKey);
+			await back();
+			expect(window.history.state.pakkiCompose).toBeDefined();
+			expect(getCurrentFullPath()).toBe('/notes/draft');
+			await back();
+			expect(window.history.state).toEqual(base);
+			expect(close).toHaveBeenCalledTimes(2);
+			expect(getCurrentFullPath()).toBe('/notes/draft');
+		} finally {
+			release();
 			navigateTo('/', { mode: 'replace' });
 		}
 	});

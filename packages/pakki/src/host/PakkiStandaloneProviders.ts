@@ -14,7 +14,7 @@ import type { PakkiMfmContextValue, PakkiMfmNavigationBehavior } from '@/mfm/mfm
 import type { PakkiNoteContextValue, PakkiUrlPreviewSummary } from '@/note/note-context.js';
 import type { PakkiLightboxContent } from '@/overlays/index.js';
 import type { PakkiPostFormRuntime } from '@/composer/composer-context.js';
-import { PakkiPostFormDialog } from '@/composer/PakkiPostFormDialog.js';
+import { pakkiPost } from '@/composer/post-form-controller.js';
 import { PakkiPostFormProvider } from '@/composer/composer-context.js';
 import { copyPakkiClipboardText } from '@/core/runtime.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
@@ -38,7 +38,6 @@ import {
 } from '@/mfm/mfm-context.js';
 import { PakkiNoteProvider } from '@/note/note-context.js';
 import {
-	mountPakkiOverlay,
 	pakkiContextMenu,
 	pakkiOpenLightbox,
 	pakkiOpenPageWindow,
@@ -509,18 +508,16 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				navigateTo(path);
 			},
 			onReply: (note: Misskey.entities.Note) => {
-				mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+				void pakkiPost({
 					reply: note,
 					channel: note.channel,
-					onClosed: dispose,
-				}));
+				});
 			},
 			onQuote: (note: Misskey.entities.Note) => {
-				mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+				void pakkiPost({
 					renote: note,
 					channel: note.channel,
-					onClosed: dispose,
-				}));
+				});
 			},
 			onOpenReactionPicker: (anchorEl, rawNote, onPick) => {
 				pakkiReactionPicker.show(anchorEl, rawNote, onPick);

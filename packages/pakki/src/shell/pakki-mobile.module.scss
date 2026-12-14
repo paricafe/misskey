@@ -350,6 +350,10 @@
 		display: none;
 	}
 
+	&:focus {
+		outline: none;
+	}
+
 	&.sideDrawerClosed {
 		pointer-events: none;
 		visibility: hidden;

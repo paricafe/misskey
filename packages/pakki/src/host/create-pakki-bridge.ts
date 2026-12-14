@@ -13,7 +13,6 @@ import type {
 	PakkiBridgeActions,
 	PakkiGlobalEventMap,
 	PakkiNoteVisibility,
-	PakkiPostFormOptions,
 	PakkiSnapshot,
 	PakkiTimelineFilter,
 	PakkiTimelineSrc,
@@ -21,7 +20,7 @@ import type {
 	PakkiUserLite,
 	PakkiViewportMode,
 } from '@/runtime/types.js';
-import { PakkiPostFormDialog } from '@/composer/PakkiPostFormDialog.js';
+import { pakkiPost } from '@/composer/post-form-controller.js';
 import { PakkiVisibilityPicker } from '@/composer/PakkiVisibilityPicker.js';
 import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-types.js';
 import { chooseDriveFile, selectUser } from '@/drive/drive-launchers.js';
@@ -348,17 +347,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		goBack: () => {
 			goBack();
 		},
-		openCompose: async (opts?: PakkiPostFormOptions) => {
-			await new Promise<void>((resolve) => {
-				mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
-					...opts,
-					onClosed: () => {
-						dispose();
-						resolve();
-					},
-				}));
-			});
-		},
+		openCompose: pakkiPost,
 		publishQuickNote: async (payload) => {
 			if (!getAccount()) {
 				await pakkiAlert({ type: 'info', text: i18n.ts.signinRequired });

@@ -242,9 +242,45 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 	}, 1500);
 }
 
+const composeEntries = new Set<number>();
+let composeSeq = 0;
+
+// The temporary entry shares the route and scroll key with its page. Only the
+// editor which pushed it can remove it, including when another dialog is on top.
+export function holdComposeHistory(onBack: () => void): () => void {
+	const base = window.history.state;
+	if (!base?.pakkiKey || pendingPeerUnwind) return () => {};
+	const id = ++composeSeq;
+	const push = () => window.history.pushState({ ...base, pakkiCompose: id }, '');
+	const atBase = () => window.history.state?.pakkiKey === base.pakkiKey && window.history.state?.pakkiCompose === base.pakkiCompose;
+	const pop = () => {
+		if (!atBase()) return;
+		onBack();
+		// A normal close releases the entry after canClose(). A fullscreen exit
+		// or pending upload confirmation still needs to intercept the next Back.
+		queueMicrotask(() => {
+			if (composeEntries.has(id) && atBase()) push();
+		});
+	};
+	composeEntries.add(id);
+	push();
+	window.addEventListener('popstate', pop);
+	return () => {
+		if (!composeEntries.delete(id)) return;
+		window.removeEventListener('popstate', pop);
+		if (window.history.state?.pakkiCompose === id) window.history.back();
+	};
+}
+
 function syncFromWindow(restoreScroll: boolean): void {
 	if (pendingPeerUnwind) {
 		finalizePeerUnwind();
+		return;
+	}
+	// Forward or reload can revisit a dismissed editor without its mounted form.
+	const compose = window.history.state?.pakkiCompose;
+	if (compose != null && !composeEntries.has(compose)) {
+		window.history.back();
 		return;
 	}
 	const nextPath = readWindowFullPath();
@@ -294,6 +330,7 @@ export function initRouter(): () => void {
 		}
 		discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
 		window.addEventListener('popstate', () => syncFromWindow(true));
+		if (existing?.pakkiCompose != null) syncFromWindow(false);
 	}
 	updateDocumentTitle();
 	return () => {};
@@ -388,7 +425,7 @@ export function goBack(): void {
 		}
 		return;
 	}
-	if (currentHistoryIdx > 0 && window.history.length > 1) {
+	if ((currentHistoryIdx > 0 || window.history.state?.pakkiCompose != null) && window.history.length > 1) {
 		window.history.back();
 	} else {
 		navigateTo('/', { mode: 'replace' });

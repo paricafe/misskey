@@ -3,53 +3,51 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createRef } from 'react';
 import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
+import { getAccount } from '../runtime/session.js';
 import { h } from '../shell/h.js';
 import { PakkiPostFormDialog } from './PakkiPostFormDialog.js';
+import { computePostFormDraftKey, usesLocalPostDraft } from './composer-context.js';
 import type { PakkiPostFormDialogProps } from './PakkiPostFormDialog.js';
+import type { PakkiPostFormHandle } from './composer-context.js';
 
-const activePostFormDisposers = new Set<() => void>();
+type OpenForm = { focus: () => void; close: () => void; closed: Promise<void> };
+const openForms = new Map<string | symbol, OpenForm>();
 
 export function pakkiPost(props: PakkiPostFormDialogProps = {}): Promise<void> {
-	return new Promise((resolve) => {
-		let settled = false;
-		let handleDispose: (() => void) | null = null;
+	const key = usesLocalPostDraft(props) ? computePostFormDraftKey({
+		userId: getAccount()?.id,
+		channelId: props.channel?.id,
+		replyId: props.reply?.id,
+		renoteId: props.renote?.id,
+	}) : Symbol();
+	const existing = openForms.get(key);
+	if (existing) {
+		existing.focus();
+		return existing.closed;
+	}
 
-		const settle = () => {
-			if (settled) return;
-			settled = true;
-			if (handleDispose) {
-				activePostFormDisposers.delete(handleDispose);
-				handleDispose();
-				handleDispose = null;
-			}
-			resolve();
-		};
-
-		const handle = mountPakkiOverlay((dispose) => h(PakkiPostFormDialog, {
-			...props,
-			onClosed: () => {
-				props.onClosed?.();
-				dispose();
-				if (!settled) {
-					settled = true;
-					activePostFormDisposers.delete(dispose);
-					resolve();
-				}
-			},
-		}));
-
-		handleDispose = () => {
-			handle.dispose();
-			settle();
-		};
-		activePostFormDisposers.add(handleDispose);
-	});
+	const formRef = createRef<PakkiPostFormHandle>();
+	let resolve: () => void;
+	const promise = new Promise<void>(done => { resolve = done; });
+	const close = () => {
+		if (!openForms.delete(key)) return;
+		handle.dispose();
+		resolve();
+	};
+	const handle = mountPakkiOverlay(() => h(PakkiPostFormDialog, {
+		...props,
+		formRef,
+		onClosed: () => {
+			close();
+			props.onClosed?.();
+		},
+	}));
+	openForms.set(key, { focus: () => formRef.current?.focus(), close, closed: promise });
+	return promise;
 }
 
 export function resetPakkiPostFormsForTest(): void {
-	for (const dispose of [...activePostFormDisposers]) {
-		dispose();
-	}
-	activePostFormDisposers.clear();
+	for (const form of openForms.values()) form.close();
 }
