@@ -1,0 +1,58 @@
+packages/pakki/test/pakki-note-full.test.ts
+  f673080d5fd013ca 1437,1444-1445
+packages/pakki/test/pakki-runtime-core.test.ts
+  f673080d5fd013ca 129,136,143,148
+packages/pakki/test/pakki-mfm-components.test.ts
+  f673080d5fd013ca 640-641
+packages/pakki/src/emoji/emoji-styles.ts
+  f673080d5fd013ca 16
+packages/pakki/test/pakki-settings-shell-general.test.ts
+  f673080d5fd013ca 956,959-960
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "7c31dafa06a112b957b4e9af16b8f2e90d4d1ac6",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 13,
+      "accepted_lines": 13,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/test/pakki-runtime-core.test.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/emoji/emoji-styles.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-settings-shell-general.test.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/test/pakki-note-full.test.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/test/pakki-mfm-components.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        }
+      }
+    }
+  }
+}
