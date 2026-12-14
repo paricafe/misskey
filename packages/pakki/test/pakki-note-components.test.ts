@@ -693,6 +693,54 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(onReactFeedback).toHaveBeenCalledOnce();
 	});
 
+	it('shows the matching users on hold, ignores the release click, and cancels movement and late results', async () => {
+		vi.useFakeTimers();
+		const onToggleReaction = vi.fn();
+		const rows = [{ id: 'r1', createdAt: '2026-01-01T00:00:00.000Z', type: '👍', user: makeUser({ name: 'Ada' }) }];
+		const pending = Promise.withResolvers<Misskey.entities.NoteReaction[]>();
+		const fetchNoteReactions = vi.fn().mockResolvedValueOnce(rows).mockReturnValueOnce(pending.promise);
+		const el = mount(createElement(PakkiNoteProvider, { value: { currentUser: makeUser(), fetchNoteReactions, onToggleReaction } },
+			createElement(PakkiReactionsViewer, { noteId: 'n-touch', reactions: { '👍': 1 }, reactionEmojis: {}, myReaction: null }),
+		));
+		const pill = el.querySelector('button')!;
+		const pointer = (type: string, clientY = 20) => pill.dispatchEvent(new window.PointerEvent(type, {
+			isPrimary: true, pointerType: 'touch', pointerId: 4, button: 0, clientY, bubbles: true, cancelable: true,
+		}));
+		const hold = async () => {
+			await act(async () => {
+				pointer('pointerdown');
+				await vi.advanceTimersByTimeAsync(500);
+				pointer('pointerup');
+				pill.click();
+			});
+		};
+		await act(async () => {
+			pointer('pointerdown');
+			pointer('pointermove', 50);
+			await vi.advanceTimersByTimeAsync(500);
+			pointer('pointercancel');
+		});
+		expect(fetchNoteReactions).not.toHaveBeenCalled();
+		await hold();
+		expect(fetchNoteReactions).toHaveBeenCalledWith('n-touch', '👍', 10);
+		const tip = () => window.document.querySelector('[role="tooltip"]');
+		expect(tip()?.textContent).toContain('Ada');
+		act(() => { window.dispatchEvent(new Event('scroll')); });
+		await act(async () => vi.advanceTimersByTimeAsync(200));
+		expect(tip()).toBeNull();
+		await hold();
+		act(() => { window.dispatchEvent(new Event('scroll')); });
+		await act(async () => { pending.resolve(rows); });
+		expect(tip()).toBeNull();
+		expect(onToggleReaction).not.toHaveBeenCalled();
+		await act(async () => {
+			pointer('pointerdown');
+			pointer('pointerup');
+			pill.click();
+		});
+		expect(onToggleReaction).toHaveBeenCalledOnce();
+	});
+
 	it('renders PakkiSubNoteContent, PakkiNoteSimple, and PakkiNoteSub with smooth file collapse, word mute, and depth=5 thread limit', async () => {
 		const threadReply = makeNote({
 			id: 'reply-depth2',

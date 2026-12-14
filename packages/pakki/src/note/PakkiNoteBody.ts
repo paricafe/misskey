@@ -169,7 +169,7 @@ export function PakkiNoteBody({
 					nyaize: 'respect',
 					emojiUrls: ctrl.appearNote.emojis,
 					enableEmojiMenu: true,
-					enableEmojiMenuReaction: true,
+					getEmojiReactionAction: ctrl.getEmojiReactionAction,
 					className: '_textAutoSpacing',
 				}),
 				h(PakkiCwButton, {
@@ -201,7 +201,7 @@ export function PakkiNoteBody({
 					nyaize: 'respect',
 					emojiUrls: ctrl.appearNote.emojis,
 					enableEmojiMenu: true,
-					enableEmojiMenuReaction: true,
+					getEmojiReactionAction: ctrl.getEmojiReactionAction,
 					className: '_selectable _textAutoSpacing',
 				}),
 				ctrl.enableTranslateButton && ctrl.canTranslate && ctrl.appearNote.text && h('div', {

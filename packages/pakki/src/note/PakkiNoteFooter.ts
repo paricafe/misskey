@@ -16,6 +16,7 @@ import { PakkiNoteFooterBar } from './PakkiNoteFooterBar.js';
 import { usePakkiNoteContext, usePakkiShouldAnimate } from './note-context.js';
 import { formatPakkiNumber, isPakkiHeartReaction } from './pakki-note-actions.js';
 import { heartIcon, likedIcon, playFooterIcon, quoteIcon, reactionPickerIcon, renoteIcon, replyIcon } from './pakki-note-footer-icons.js';
+import { useReactionUsers } from './use-reaction-users.js';
 import styles from './pakki-note.module.scss';
 import footerStyles from './pakki-note-footer.module.scss';
 import type * as Misskey from 'misskey-js';
@@ -142,15 +143,12 @@ export function PakkiNoteFooter({
 	const [renoteTipShowing, setRenoteTipShowing] = useState(false);
 	const [renoteUsers, setRenoteUsers] = useState<Misskey.entities.UserLite[] | null>(null);
 
-	const reactHoverTimerRef = useRef<number | null>(null);
-	const [reactTipRendered, setReactTipRendered] = useState(false);
-	const [reactTipShowing, setReactTipShowing] = useState(false);
-	const [reactUsers, setReactUsers] = useState<Misskey.entities.UserLite[] | null>(null);
+	const likes = useReactionUsers(appearNote.id, null,
+		appearNote.reactionAcceptance === 'likeOnly' && reactionCount > 0 && (!mock || Boolean(noteCtx?.fetchNoteReactions)));
 
 	useEffect(() => () => {
 		if (typeof window === 'undefined') return;
 		if (renoteHoverTimerRef.current != null) window.clearTimeout(renoteHoverTimerRef.current);
-		if (reactHoverTimerRef.current != null) window.clearTimeout(reactHoverTimerRef.current);
 	}, []);
 
 	const openRenoteTooltip = useCallback(() => {
@@ -181,36 +179,6 @@ export function PakkiNoteFooter({
 			renoteHoverTimerRef.current = null;
 		}
 		setRenoteTipShowing(false);
-	}, []);
-
-	const openLikeOnlyTooltip = useCallback(() => {
-		if (appearNote.reactionAcceptance !== 'likeOnly') return;
-		if (mock && !noteCtx?.fetchNoteReactions) return;
-		if (reactionCount <= 0 || typeof window === 'undefined') return;
-		if (reactHoverTimerRef.current != null) window.clearTimeout(reactHoverTimerRef.current);
-		reactHoverTimerRef.current = window.setTimeout(() => {
-			reactHoverTimerRef.current = null;
-			const loader = noteCtx?.fetchNoteReactions
-				? noteCtx.fetchNoteReactions(appearNote.id, '❤️', 10)
-				: pakkiApi<Misskey.entities.NoteReaction[]>('notes/reactions', { noteId: appearNote.id, limit: 10 });
-			void loader
-				.then((reactions) => {
-					const users = reactions.map((x) => x.user);
-					if (users.length < 1 || !reactButtonRef.current) return;
-					setReactUsers(users);
-					setReactTipRendered(true);
-					setReactTipShowing(true);
-				})
-				.catch(() => {});
-		}, 120);
-	}, [appearNote.id, appearNote.reactionAcceptance, mock, noteCtx, reactButtonRef, reactionCount]);
-
-	const closeLikeOnlyTooltip = useCallback(() => {
-		if (reactHoverTimerRef.current != null && typeof window !== 'undefined') {
-			window.clearTimeout(reactHoverTimerRef.current);
-			reactHoverTimerRef.current = null;
-		}
-		setReactTipShowing(false);
 	}, []);
 
 	const reactState = myReaction == null ? 'idle' : isPakkiHeartReaction(myReaction) ? 'heart' : 'custom';
@@ -323,8 +291,7 @@ export function PakkiNoteFooter({
 					styles.footerButton,
 					styles.pakkiReactButton,
 				),
-				onMouseEnter: openLikeOnlyTooltip,
-				onMouseLeave: closeLikeOnlyTooltip,
+				...likes.handlers,
 				onClick: reactBtnHandlers.onClick,
 			},
 			myReaction == null
@@ -350,8 +317,7 @@ export function PakkiNoteFooter({
 					ref: reactButtonRef,
 					type: 'button',
 					className: cx('_button', styles.footerButton),
-					onMouseEnter: openLikeOnlyTooltip,
-					onMouseLeave: closeLikeOnlyTooltip,
+					...likes.handlers,
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 						ev.stopPropagation();
 						onToggleReact();
@@ -405,12 +371,12 @@ export function PakkiNoteFooter({
 			anchorElement: renoteButtonRef.current,
 			onClosed: () => setRenoteTipRendered(false),
 		}),
-		reactTipRendered && reactUsers && reactButtonRef.current && h(PakkiUsersTooltip, {
-			showing: reactTipShowing,
-			users: reactUsers,
+		likes.users && reactButtonRef.current && h(PakkiUsersTooltip, {
+			showing: likes.showing,
+			users: likes.users,
 			count: reactionCount,
 			anchorElement: reactButtonRef.current,
-			onClosed: () => setReactTipRendered(false),
+			onClosed: likes.onClosed,
 		}),
 	);
 }

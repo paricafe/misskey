@@ -5,10 +5,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
+import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
+import { reactionTotal, updateNoteReaction } from '../core/note-reactions.js';
 import { isPakkiTouchClick, triggerPakkiHold } from '../core/pakki-haptics.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
@@ -38,8 +40,6 @@ import {
 	focusPrevPakkiNote,
 	getPakkiAppearNote,
 	getPakkiMyRenoteId,
-	normalizeReactionKey,
-	reactionComparisonKey,
 	sameReactionKey,
 	setPakkiMyRenoteId,
 	setPakkiMyRenoted,
@@ -47,6 +47,7 @@ import {
 	usePakkiReactButton,
 	usePakkiRenote,
 } from './pakki-note-actions.js';
+import type { PakkiReactionChange } from '../core/note-reactions.js';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 
@@ -62,21 +63,6 @@ export type UsePakkiNoteControllerParams = {
 	onReaction?: (emoji: string) => void;
 	onRemoveReaction?: (emoji: string) => void;
 };
-
-const NO_CAPTURED_REACTION = Symbol('noCapturedReaction');
-
-function findExistingReactionKey(map: Readonly<Record<string, number>>, raw: string): string {
-	if (raw in map) return raw;
-	const norm = normalizeReactionKey(raw);
-	if (norm in map) return norm;
-	const cmp = reactionComparisonKey(raw);
-	for (const key of Object.keys(map)) {
-		if (reactionComparisonKey(key) === cmp) {
-			return key;
-		}
-	}
-	return norm;
-}
 
 type CapturedNotePatch = Partial<
 	Pick<Misskey.entities.Note, 'cw' | 'text' | 'updatedAt' | 'tags' | 'emojis' | 'fileIds' | 'files'>
@@ -171,17 +157,16 @@ export function usePakkiNoteController({
 
 	const [muted, setMuted] = useState<Array<string | readonly string[]> | 'sensitiveMute' | false>(() => computeSoftMute(baseAppearNote));
 
-	const [myReaction, setMyReaction] = useState<string | null | undefined>(() => appearNote.myReaction);
-	const [reactions, setReactions] = useState<Record<string, number>>(() => ({ ...(appearNote.reactions ?? {}) }));
-	const [reactionEmojis, setReactionEmojis] = useState<Record<string, string>>(() => ({ ...(appearNote.reactionEmojis ?? {}) }));
+	const [reactionNote, setReactionNote] = useState(baseAppearNote);
+	const { myReaction, reactions, reactionEmojis } = reactionNote;
+	const reactionCount = useMemo(() => reactionTotal(reactionNote), [reactionNote]);
+	const changeReaction = useCallback((change: PakkiReactionChange) => {
+		const update = (current: Misskey.entities.Note) => updateNoteReaction(current, change);
+		const cached = mock ? null : patchPakkiNote(baseAppearNote.id, update);
+		setReactionNote(current => current.id === baseAppearNote.id ? cached ?? update(current) : current);
+	}, [baseAppearNote.id, mock]);
 	const [repliesCount, setRepliesCount] = useState<number>(() => appearNote.repliesCount ?? 0);
 	const [renoteCount, setRenoteCount] = useState<number>(() => appearNote.renoteCount ?? 0);
-	const [reactionCount, setReactionCount] = useState<number>(() => (
-		Object.values(appearNote.reactions ?? {}).reduce((sum, count) => sum + count, 0)
-		|| appearNote.reactionCount
-		|| 0
-	));
-
 	const [standaloneRootLine, setStandaloneRootLine] = useState<{ connected: boolean; scale: number }>({
 		connected: false,
 		scale: 0,
@@ -191,7 +176,6 @@ export function usePakkiNoteController({
 	baseAppearNoteRef.current = baseAppearNote;
 	const computeSoftMuteRef = useRef(computeSoftMute);
 	computeSoftMuteRef.current = computeSoftMute;
-	const reactionUserMapRef = useRef<Map<string, string | typeof NO_CAPTURED_REACTION>>(new Map());
 
 	useEffect(() => {
 		setIsDeleted(false);
@@ -200,7 +184,6 @@ export function usePakkiNoteController({
 		setTranslating(false);
 		setCapturedPatch(null);
 		setStandaloneRootLine(prev => prev.connected ? { connected: false, scale: 0 } : prev);
-		reactionUserMapRef.current.clear();
 	}, [baseAppearNote.id]);
 
 	useEffect(() => {
@@ -224,25 +207,23 @@ export function usePakkiNoteController({
 			return;
 		}
 		setPollChoices(baseAppearNote.poll?.choices ?? []);
-		setMyReaction(baseAppearNote.myReaction);
-		setReactions({ ...(baseAppearNote.reactions ?? {}) });
-		setReactionEmojis({ ...(baseAppearNote.reactionEmojis ?? {}) });
 		setRepliesCount(baseAppearNote.repliesCount ?? 0);
 		setRenoteCount(baseAppearNote.renoteCount ?? 0);
-		setReactionCount(
-			Object.values(baseAppearNote.reactions ?? {}).reduce((sum, count) => sum + count, 0)
-			|| baseAppearNote.reactionCount
-			|| 0,
-		);
+	}, [
+		baseAppearNote.id,
+		baseAppearNote.poll?.choices,
+		baseAppearNote.renoteCount,
+		baseAppearNote.repliesCount,
+	]);
+
+	useEffect(() => {
+		setReactionNote(baseAppearNoteRef.current);
 	}, [
 		baseAppearNote.id,
 		baseAppearNote.myReaction,
-		baseAppearNote.poll?.choices,
 		baseAppearNote.reactionCount,
 		baseAppearNote.reactionEmojis,
 		baseAppearNote.reactions,
-		baseAppearNote.renoteCount,
-		baseAppearNote.repliesCount,
 	]);
 
 	const onChildrenChangedRef = useRef(onChildrenChanged);
@@ -256,7 +237,6 @@ export function usePakkiNoteController({
 			return undefined;
 		}
 		const targetNoteId = baseAppearNote.id;
-		const reactionUserMap = reactionUserMapRef.current;
 		let latestPollVotedKey: string | null = null;
 		const subscribedIds = new Set<string>([targetNoteId]);
 		if (isRenote && rawNote.id !== targetNoteId) {
@@ -267,99 +247,16 @@ export function usePakkiNoteController({
 		const handleCapturedUpdate = (type: string, body: unknown) => {
 			const payload = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
 			switch (type) {
-				case 'reacted': {
-					const userId = typeof payload.userId === 'string' ? payload.userId : '';
-					const rawReaction = typeof payload.reaction === 'string' ? payload.reaction : '';
-					if (!rawReaction) return;
-					const normalized = normalizeReactionKey(rawReaction);
-					const cmp = reactionComparisonKey(rawReaction);
-					const prevUserReaction = userId ? reactionUserMap.get(userId) : undefined;
-					if (typeof prevUserReaction === 'string' && reactionComparisonKey(prevUserReaction) === cmp) return;
-					if (userId) reactionUserMap.set(userId, normalized);
-					const replacedReaction = typeof prevUserReaction === 'string' ? prevUserReaction : null;
-					const emojiMeta = payload.emoji as { name?: string; url?: string } | null | undefined;
-					if (emojiMeta?.name && emojiMeta.url) {
-						setReactionEmojis((prev) => (prev[emojiMeta.name!] === emojiMeta.url
-							? prev
-							: { ...prev, [emojiMeta.name!]: emojiMeta.url! }));
-					}
-					setReactions((prev) => {
-						const next = { ...prev };
-						if (replacedReaction != null) {
-							const oldKey = findExistingReactionKey(next, replacedReaction);
-							const oldCount = next[oldKey] ?? 0;
-							if (oldCount <= 1) delete next[oldKey];
-							else next[oldKey] = oldCount - 1;
-						}
-						const targetKey = findExistingReactionKey(next, normalized);
-						next[targetKey] = (next[targetKey] ?? 0) + 1;
-						return next;
-					});
-					if (replacedReaction == null) {
-						setReactionCount((c) => c + 1);
-					}
-					if (me?.id && userId === me.id) {
-						setMyReaction(normalized);
-					}
-					patchPakkiNote(targetNoteId, (prev) => {
-						const nextReactions = { ...prev.reactions };
-						if (replacedReaction != null) {
-							const oldKey = findExistingReactionKey(nextReactions, replacedReaction);
-							const oldCount = nextReactions[oldKey] ?? 0;
-							if (oldCount <= 1) delete nextReactions[oldKey];
-							else nextReactions[oldKey] = oldCount - 1;
-						}
-						const targetKey = findExistingReactionKey(nextReactions, normalized);
-						nextReactions[targetKey] = (nextReactions[targetKey] ?? 0) + 1;
-						return {
-							...prev,
-							reactions: nextReactions,
-							reactionCount: replacedReaction == null ? (prev.reactionCount ?? 0) + 1 : prev.reactionCount,
-							myReaction: me?.id && userId === me.id ? targetKey : prev.myReaction,
-							reactionEmojis: emojiMeta?.name && emojiMeta.url
-								? { ...prev.reactionEmojis, [emojiMeta.name]: emojiMeta.url }
-								: prev.reactionEmojis,
-						};
-					});
-					break;
-				}
+				case 'reacted':
 				case 'unreacted': {
-					const userId = typeof payload.userId === 'string' ? payload.userId : '';
-					const rawReaction = typeof payload.reaction === 'string' ? payload.reaction : '';
-					if (!rawReaction) return;
-					const normalized = normalizeReactionKey(rawReaction);
-					if (userId && reactionUserMap.get(userId) === NO_CAPTURED_REACTION) return;
-					if (userId) reactionUserMap.set(userId, NO_CAPTURED_REACTION);
-					setReactions((prev) => {
-						const key = findExistingReactionKey(prev, normalized);
-						const currentCount = prev[key] ?? 0;
-						const next = { ...prev };
-						if (currentCount <= 1) {
-							delete next[key];
-						} else {
-							next[key] = currentCount - 1;
-						}
-						return next;
-					});
-					setReactionCount((c) => Math.max(0, c - 1));
-					if (me?.id && userId === me.id) {
-						setMyReaction(null);
-					}
-					patchPakkiNote(targetNoteId, (prev) => {
-						const key = findExistingReactionKey(prev.reactions, normalized);
-						const currentCount = prev.reactions[key] ?? 0;
-						const nextReactions = { ...prev.reactions };
-						if (currentCount <= 1) {
-							delete nextReactions[key];
-						} else {
-							nextReactions[key] = currentCount - 1;
-						}
-						return {
-							...prev,
-							reactions: nextReactions,
-							reactionCount: Math.max(0, (prev.reactionCount ?? 0) - 1),
-							myReaction: me?.id && userId === me.id ? null : prev.myReaction,
-						};
+					if (typeof payload.reaction !== 'string' || !payload.reaction) return;
+					const userId = typeof payload.userId === 'string' ? payload.userId : undefined;
+					changeReaction({
+						reaction: payload.reaction,
+						remove: type === 'unreacted',
+						own: !!me?.id && userId === me.id,
+						userId,
+						emoji: payload.emoji as PakkiReactionChange['emoji'],
 					});
 					break;
 				}
@@ -450,6 +347,7 @@ export function usePakkiNoteController({
 	}, [
 		baseAppearNote.createdAt,
 		baseAppearNote.id,
+		changeReaction,
 		forceNoteCapture,
 		isRenote,
 		me?.id,
@@ -502,125 +400,21 @@ export function usePakkiNoteController({
 	}, [bridge, noteCtx]);
 
 	const applyLocalReactionSet = useCallback((reaction: string) => {
-		const normNext = normalizeReactionKey(reaction);
-		if (me?.id) {
-			reactionUserMapRef.current.set(me.id, normNext);
-		}
-		setReactions((prev) => {
-			const next = { ...prev };
-			if (myReaction != null) {
-				const oldKey = findExistingReactionKey(next, myReaction);
-				if (next[oldKey] != null) {
-					next[oldKey] = Math.max(0, next[oldKey] - 1);
-					if (next[oldKey] === 0) delete next[oldKey];
-				}
-			}
-			const targetKey = findExistingReactionKey(next, reaction);
-			next[targetKey] = (next[targetKey] ?? 0) + 1;
-			return next;
-		});
-		if (myReaction != null) {
-			onRemoveReaction?.(myReaction);
-		} else {
-			setReactionCount((c) => c + 1);
-		}
-		if (!mock) {
-			patchPakkiNote(appearNote.id, (prev) => {
-				const nextReactions = { ...prev.reactions };
-				if (myReaction != null) {
-					const oldKey = findExistingReactionKey(nextReactions, myReaction);
-					if (nextReactions[oldKey] != null) {
-						if (nextReactions[oldKey] <= 1) delete nextReactions[oldKey];
-						else nextReactions[oldKey] = nextReactions[oldKey] - 1;
-					}
-				}
-				const targetKey = findExistingReactionKey(nextReactions, reaction);
-				nextReactions[targetKey] = (nextReactions[targetKey] ?? 0) + 1;
-				return {
-					...prev,
-					reactions: nextReactions,
-					reactionCount: myReaction == null ? (prev.reactionCount ?? 0) + 1 : prev.reactionCount,
-					myReaction: targetKey,
-				};
-			});
-		}
+		changeReaction({ reaction, own: true, remove: false });
+		if (myReaction != null) onRemoveReaction?.(myReaction);
 		onReaction?.(reaction);
-		setMyReaction(normNext);
-	}, [appearNote.id, me?.id, mock, myReaction, onReaction, onRemoveReaction]);
+	}, [changeReaction, myReaction, onReaction, onRemoveReaction]);
 
-	const applyLocalReactionUndo = useCallback(() => {
-		if (myReaction == null) return;
-		const old = myReaction;
-		if (me?.id) {
-			reactionUserMapRef.current.set(me.id, NO_CAPTURED_REACTION);
-		}
-		setReactions((prev) => {
-			const next = { ...prev };
-			const oldKey = findExistingReactionKey(next, old);
-			if (next[oldKey] != null) {
-				next[oldKey] = Math.max(0, next[oldKey] - 1);
-				if (next[oldKey] === 0) delete next[oldKey];
-			}
-			return next;
-		});
-		setReactionCount((c) => Math.max(0, c - 1));
-		setMyReaction(null);
-		if (!mock) {
-			patchPakkiNote(appearNote.id, (prev) => {
-				const nextReactions = { ...prev.reactions };
-				const oldKey = findExistingReactionKey(nextReactions, old);
-				if (nextReactions[oldKey] != null) {
-					if (nextReactions[oldKey] <= 1) delete nextReactions[oldKey];
-					else nextReactions[oldKey] = nextReactions[oldKey] - 1;
-				}
-				return {
-					...prev,
-					reactions: nextReactions,
-					reactionCount: Math.max(0, (prev.reactionCount ?? 0) - 1),
-					myReaction: null,
-				};
-			});
-		}
-		onRemoveReaction?.(old);
-	}, [appearNote.id, me?.id, mock, myReaction, onRemoveReaction]);
+	const applyLocalReactionUndo = useCallback((reaction = myReaction) => {
+		if (reaction == null) return;
+		changeReaction({ reaction, own: true, remove: true });
+		onRemoveReaction?.(reaction);
+	}, [changeReaction, myReaction, onRemoveReaction]);
 
 	const handleViewerReactionToggled = useCallback((emoji: string, delta: number) => {
-		if (delta < 0) {
-			if (me?.id && (myReaction == null || sameReactionKey(myReaction, emoji))) {
-				reactionUserMapRef.current.set(me.id, NO_CAPTURED_REACTION);
-			}
-			setReactions((prev) => {
-				const next = { ...prev };
-				const key = findExistingReactionKey(next, emoji);
-				if (next[key] != null) {
-					next[key] = Math.max(0, next[key] + delta);
-					if (next[key] === 0) delete next[key];
-				}
-				return next;
-			});
-			setReactionCount((c) => Math.max(0, c + delta));
-			if (sameReactionKey(myReaction, emoji)) setMyReaction(null);
-			if (!mock) {
-				patchPakkiNote(appearNote.id, (prev) => {
-					const nextReactions = { ...prev.reactions };
-					const key = findExistingReactionKey(nextReactions, emoji);
-					if (nextReactions[key] != null) {
-						nextReactions[key] = Math.max(0, nextReactions[key] + delta);
-						if (nextReactions[key] === 0) delete nextReactions[key];
-					}
-					return {
-						...prev,
-						reactions: nextReactions,
-						reactionCount: Math.max(0, (prev.reactionCount ?? 0) + delta),
-						myReaction: sameReactionKey(myReaction, emoji) ? null : prev.myReaction,
-					};
-				});
-			}
-			onRemoveReaction?.(emoji);
-		} else if (delta > 0) {
-			applyLocalReactionSet(emoji);
-		}
-	}, [appearNote.id, applyLocalReactionSet, me?.id, mock, myReaction, onRemoveReaction]);
+		if (delta < 0) applyLocalReactionUndo(emoji);
+		else if (delta > 0) applyLocalReactionSet(emoji);
+	}, [applyLocalReactionSet, applyLocalReactionUndo]);
 
 	const pakkiRenote = usePakkiRenote({
 		noteId: appearNote.id,
@@ -767,6 +561,18 @@ export function usePakkiNoteController({
 			});
 		}
 	}, [appearNote.id, appearNote.reactionAcceptance, applyLocalReactionSet, applyLocalReactionUndo, disableReactionsViewer, isPakkiUi, mock, myReaction, noteCtx]);
+
+	const getEmojiReactionAction = useCallback((emoji: string) => {
+		if (sameReactionKey(myReaction, emoji) || noteCtx?.canReactEmoji?.(emoji) === false) return;
+		if (emoji.startsWith(':') && noteCtx?.isLocalEmojiAvailable?.(getEmojiNameFromReaction(emoji), baseAppearNoteRef.current) === false) return;
+		return async () => {
+			if (myReaction && (noteCtx?.confirmWhenChangingReaction ?? true)) {
+				const { canceled } = await pakkiConfirm({ type: 'warning', text: pakkiI18n.ts.changeReactionConfirm });
+				if (canceled) return;
+			}
+			await submitReaction(emoji);
+		};
+	}, [myReaction, noteCtx, submitReaction]);
 
 	const undoReaction = useCallback(async () => {
 		if (myReaction == null) return;
@@ -1295,6 +1101,7 @@ export function usePakkiNoteController({
 		navigatePath,
 		handleViewerReactionToggled,
 		submitReaction,
+		getEmojiReactionAction: appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer ? undefined : getEmojiReactionAction,
 		handleToggleReact,
 		handleReply,
 		handleQuote,

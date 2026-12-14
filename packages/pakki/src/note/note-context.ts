@@ -97,7 +97,7 @@ export type PakkiNoteContextValue = {
 	devMode?: boolean;
 	lang?: string;
 	canReactEmoji?: (reaction: string) => boolean;
-	isLocalEmojiAvailable?: (name: string) => boolean;
+	isLocalEmojiAvailable?: (name: string, note?: Misskey.entities.Note) => boolean;
 	onPlayReactionEffect?: (reaction: string, buttonEl: HTMLElement) => void;
 	onReactFeedback?: (isChangeOrCreate: boolean) => void;
 	renderBlurhash?: (hash: string, canvas: HTMLCanvasElement) => Promise<void> | void;

@@ -122,19 +122,7 @@ export function checkPakkiSensitiveSoftMute(
 	return false;
 }
 
-export function normalizeReactionKey(raw: string): string {
-	return raw.replace(/^:([^:@]+):$/, ':$1@.:');
-}
-
-export function reactionComparisonKey(raw: string): string {
-	const stripped = normalizeReactionKey(raw).replace(/@\./g, '');
-	return stripped.includes('\u200d') ? stripped : stripped.replace(/\ufe0f/g, '');
-}
-
-export function sameReactionKey(a: string | null | undefined, b: string | null | undefined): boolean {
-	if (a == null || b == null) return a === b;
-	return reactionComparisonKey(a) === reactionComparisonKey(b);
-}
+export { normalizeReactionKey, reactionComparisonKey, sameReactionKey } from '../core/note-reactions.js';
 
 export function isPakkiHeartReaction(reaction: string | null | undefined): boolean {
 	if (reaction == null) return false;

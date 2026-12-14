@@ -8,9 +8,11 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import {
+	applyNoteUpdatedEvent,
 	clearPakkiEntityStore,
 	getPakkiNote,
 	markPakkiNoteDeleted,
+	subscribeNoteEvents,
 } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
@@ -362,6 +364,103 @@ afterEach(() => {
 });
 
 describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
+	it.each(['before', 'after'])('counts each reaction once when streaming arrives %s the HTTP response', async (order) => {
+		const note = makeNote();
+		const me = makeUser({ id: 'me' });
+		const { apiCalls, emitNoteEvent } = installRuntimeMock(endpoint => endpoint === 'notes/show' ? note : []);
+		const unsub = subscribeNoteEvents(ev => emitNoteEvent(ev.id, ev.type, ev.body));
+		const send = (type: 'reacted' | 'unreacted', reaction: string, userId = me.id) => {
+			applyNoteUpdatedEvent({ id: note.id, type, body: { userId, reaction } }, me.id);
+		};
+		const pending: (() => void)[] = [];
+		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: note.id }), {
+			noteCtx: {
+				currentUser: me,
+				confirmWhenChangingReaction: false,
+				showReactionsCount: true,
+				onToggleReaction: (_id, reaction, old) => {
+					const echo = () => {
+						if (old) send('unreacted', old);
+						if (reaction !== old) send('reacted', reaction);
+					};
+					if (order === 'before') echo();
+					else pending.push(echo);
+				},
+			},
+		}));
+		await flushAsync();
+		const check = (counts: Record<string, number>, mine: string | null) => {
+			const total = Object.values(counts).reduce((n, value) => n + value, 0);
+			expect(getPakkiNote(note.id)).toMatchObject({ reactionCount: total, myReaction: mine });
+			expect(getPakkiNote(note.id)?.reactions).toEqual(counts);
+			expect(el.querySelector('[data-pakki-react-button]')?.textContent).toBe(String(total));
+			expect([...el.querySelectorAll('[data-pakki-reactions] button')].map(b => b.textContent)).toEqual(Object.values(counts).map(String));
+		};
+		const click = async (index: number, counts: Record<string, number>, mine: string | null) => {
+			await act(async () => el.querySelectorAll<HTMLButtonElement>('[data-pakki-reactions] button')[index]!.click());
+			check(counts, mine);
+			act(() => { pending.shift()?.(); });
+			check(counts, mine);
+		};
+		try {
+			await click(0, { '👍': 3 }, '👍');
+			act(() => {
+				send('reacted', '🔥', 'other');
+				send('reacted', '🔥', 'other');
+			});
+			check({ '👍': 3, '🔥': 1 }, '👍');
+			await click(1, { '👍': 2, '🔥': 2 }, '🔥');
+			await click(1, { '👍': 2, '🔥': 1 }, null);
+			await act(async () => el.querySelector<HTMLButtonElement>('[data-pakki-note-tab="reactions"]')!.click());
+			await act(async () => el.querySelector<HTMLButtonElement>('[data-pakki-reaction-filter="🔥"]')!.click());
+			const lastFilter = () => apiCalls.filter(c => c.endpoint === 'notes/reactions').at(-1)?.params.type;
+			expect(lastFilter()).toBe('🔥');
+			act(() => {
+				send('unreacted', '🔥', 'other');
+				send('unreacted', '🔥', 'other');
+			});
+			await flushAsync();
+			check({ '👍': 2 }, null);
+			expect(lastFilter()).toBeUndefined();
+			expect(el.querySelector('[data-pakki-reaction-filter="🔥"]')).toBeNull();
+		} finally {
+			unsub();
+		}
+	});
+
+	it.each(['🔥', ':cat:'])('offers a reaction for %s in the note text', async (emoji) => {
+		const note = makeNote({ text: 'Look ' + emoji });
+		const { apiCalls } = installRuntimeMock(() => []);
+		const el = mount(withProviders(createElement(PakkiNoteDetailed, { note }), {
+			noteCtx: { currentUser: makeUser({ id: 'reader' }) },
+			mfmCtx: { emojiStyle: 'twemoji', hasLocalEmoji: () => true, getLocalCustomEmojiUrl: () => '/cat.png' },
+		}));
+		await flushAsync();
+		await act(async () => el.querySelector<HTMLElement>('[data-pakki-note-body] img')!.click());
+		const action = Array.from(window.document.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Add reaction');
+		expect(action).toBeDefined();
+		await act(async () => action!.click());
+		await flushAsync();
+		expect(apiCalls.filter(call => call.endpoint === 'notes/reactions/create')).toEqual([
+			{ endpoint: 'notes/reactions/create', params: { noteId: note.id, reaction: emoji } },
+		]);
+	});
+
+	it('keeps copy available without offering restricted custom emoji as reactions', async () => {
+		const note = makeNote({ text: 'Look :cat:' });
+		installRuntimeMock(() => []);
+		const isLocalEmojiAvailable = vi.fn(() => false);
+		const el = mount(withProviders(createElement(PakkiNoteDetailed, { note }), {
+			noteCtx: { currentUser: makeUser({ id: 'reader' }), isLocalEmojiAvailable },
+			mfmCtx: { hasLocalEmoji: () => true, getLocalCustomEmojiUrl: () => '/cat.png' },
+		}));
+		await flushAsync();
+		await act(async () => el.querySelector<HTMLElement>('[data-pakki-note-body] img')!.click());
+		expect(isLocalEmojiAvailable).toHaveBeenCalledWith('cat', note);
+		expect(window.document.body.textContent).toContain('Copy');
+		expect(window.document.body.textContent).not.toContain('Add reaction');
+	});
+
 	it('hydrates synchronously from getServerContextNote, fetches details cleanly, renders chronological ancestors, clips, remote caution, and metadata', async () => {
 		const rootAncestor = makeNote({ id: 'n-root', text: 'Root ancestor note' });
 		const parentAncestor = makeNote({ id: 'n-parent', replyId: 'n-root', reply: rootAncestor, text: 'Parent reply note' });

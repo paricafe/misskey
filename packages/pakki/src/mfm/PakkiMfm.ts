@@ -24,6 +24,7 @@ import {
 	usePakkiMfmContext,
 	usePakkiMfmNavigate,
 } from './mfm-context.js';
+import type { GetEmojiReactionAction } from './PakkiMfmEmojiNodes.js';
 import type { PakkiMentionGroupMember } from './PakkiMentionGroup.js';
 import type * as mfm from 'mfm-js';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
@@ -121,6 +122,7 @@ export type PakkiMfmProps = {
 	parsedNodes?: mfm.MfmNode[] | null;
 	enableEmojiMenu?: boolean;
 	enableEmojiMenuReaction?: boolean;
+	getEmojiReactionAction?: GetEmojiReactionAction;
 	linkNavigationBehavior?: PakkiMfmNavigationBehavior;
 	className?: string;
 	style?: CSSProperties;
@@ -140,6 +142,7 @@ export const PakkiMfm = memo(({
 	parsedNodes = null,
 	enableEmojiMenu = false,
 	enableEmojiMenuReaction = false,
+	getEmojiReactionAction,
 	linkNavigationBehavior,
 	className,
 	style,
@@ -515,7 +518,7 @@ export const PakkiMfm = memo(({
 						host: null,
 						useOriginalSize: scale >= 2.5,
 						menu: enableEmojiMenu,
-						menuReaction: enableEmojiMenuReaction,
+						menuReaction: getEmojiReactionAction ?? enableEmojiMenuReaction,
 						fallbackToImage: false,
 					});
 				}
@@ -538,7 +541,7 @@ export const PakkiMfm = memo(({
 					key: nodePath,
 					emoji: token.props.emoji,
 					menu: enableEmojiMenu,
-					menuReaction: enableEmojiMenuReaction,
+					menuReaction: getEmojiReactionAction ?? enableEmojiMenuReaction,
 				});
 			case 'mathInline':
 			case 'mathBlock':

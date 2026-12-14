@@ -23,7 +23,7 @@ import { PakkiDriveProvider, emitPakkiDriveEvent } from '@/drive/PakkiDriveProvi
 import { selectUser } from '@/drive/drive-launchers.js';
 import {
 	PakkiEmojiPickerProvider,
-	
+	checkPakkiReactionPermissions,
 	readPersistedPakkiRecentlyUsedEmojis,
 	setPakkiEmojiPickerRuntime,
 } from '@/emoji/emoji-catalog.js';
@@ -500,7 +500,10 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			lang: versatileLang,
 			showNoteActionsOnlyHover: getPref('showNoteActionsOnlyHover'),
 			skipNoteRender: getPref('skipNoteRender'),
-			isLocalEmojiAvailable: (name: string) => getCustomEmoji(name) != null,
+			isLocalEmojiAvailable: (name, note) => {
+				const emoji = getCustomEmoji(name);
+				return emoji != null && (!note || checkPakkiReactionPermissions(account, note, emoji));
+			},
 			resolveStaticImageUrl: getStaticImageUrl,
 			onNavigate: (path: string) => {
 				navigateTo(path);

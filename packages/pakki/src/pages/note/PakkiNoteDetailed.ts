@@ -276,6 +276,10 @@ function PakkiNoteDetailedBody({
 		reloadKey: ctrl.appearNote.id,
 		enabled: !mock && tab === 'renotes' && !isMissingRenoteTarget && !isDeleted,
 	});
+	useEffect(() => {
+		if (reactionTabType && !ctrl.reactions[reactionTabType]) setReactionTabType(null);
+	}, [ctrl.reactions, reactionTabType]);
+
 	const reactionsPaginator = usePakkiPaginator<Misskey.entities.NoteReaction>({
 		endpoint: 'notes/reactions',
 		params: () => ({ noteId: ctrl.appearNote.id, ...(reactionTabType != null ? { type: reactionTabType } : {}) }),
@@ -600,7 +604,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 		ctrl.appearNote.cw != null && h('p', { className: styles.cw },
 			ctrl.appearNote.cw !== '' && h(PakkiMfm, {
 				text: ctrl.appearNote.cw, author: ctrl.appearNote.user, nyaize: 'respect',
-				emojiUrls: ctrl.appearNote.emojis, enableEmojiMenu: true, enableEmojiMenuReaction: true, className: '_textAutoSpacing',
+				emojiUrls: ctrl.appearNote.emojis, enableEmojiMenu: true, getEmojiReactionAction: ctrl.getEmojiReactionAction, className: '_textAutoSpacing',
 			}),
 			h(PakkiCwButton, {
 				modelValue: ctrl.showContent, onUpdateModelValue: ctrl.setShowContent,
@@ -615,7 +619,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 			}, h('i', { className: 'ti ti-arrow-back-up' })),
 			ctrl.appearNote.text && h(PakkiMfm, {
 				parsedNodes: ctrl.parsedMfm, text: ctrl.appearNote.text, author: ctrl.appearNote.user, nyaize: 'respect',
-				emojiUrls: ctrl.appearNote.emojis, enableEmojiMenu: true, enableEmojiMenuReaction: true, className: '_selectable _textAutoSpacing',
+				emojiUrls: ctrl.appearNote.emojis, enableEmojiMenu: true, getEmojiReactionAction: ctrl.getEmojiReactionAction, className: '_selectable _textAutoSpacing',
 			}),
 			ctrl.appearNote.renote != null && h('a', { className: styles.rn }, 'RN:'),
 			ctrl.enableTranslateButton && ctrl.canTranslate && ctrl.appearNote.text && h('div', { style: { paddingTop: '5px', color: 'var(--MI_THEME-accent)' } },

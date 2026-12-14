@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
+import { updateNoteReaction } from './note-reactions.js';
 
 export const PAKKI_MAX_CACHED_NOTES = 2000;
 export const PAKKI_MAX_CACHED_USERS = 2000;
@@ -169,6 +170,7 @@ export function patchPakkiNote(
 	const prev = notesById.get(noteId);
 	if (!prev) return null;
 	const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+	if (next === prev) return prev;
 	touchMapEntry(notesById, noteId, next);
 	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(noteId);
@@ -266,48 +268,12 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 	const prev = getPakkiNote(event.id);
 	if (!prev) return;
 
-	if (event.type === 'reacted') {
-		const { reaction, emoji, userId } = event.body;
-		patchPakkiNote(event.id, (current) => {
-			const nextReactions = { ...(current.reactions ?? {}) };
-			nextReactions[reaction] = (nextReactions[reaction] ?? 0) + 1;
-			const prevReactionCount = typeof current.reactionCount === 'number'
-				? current.reactionCount
-				: Object.values(current.reactions ?? {}).reduce((sum, count) => sum + count, 0);
-			const nextEmojis = emoji?.name && emoji?.url
-				? { ...(current.reactionEmojis ?? {}), [emoji.name]: emoji.url }
-				: current.reactionEmojis;
-			return {
-				...current,
-				reactions: nextReactions,
-				reactionCount: prevReactionCount + 1,
-				reactionEmojis: nextEmojis,
-				myReaction: myUserId && userId === myUserId ? reaction : current.myReaction,
-			};
-		});
-		return;
-	}
-
-	if (event.type === 'unreacted') {
-		const { reaction, userId } = event.body;
-		patchPakkiNote(event.id, (current) => {
-			const nextReactions = { ...(current.reactions ?? {}) };
-			const nextCount = (nextReactions[reaction] ?? 0) - 1;
-			if (nextCount > 0) {
-				nextReactions[reaction] = nextCount;
-			} else {
-				delete nextReactions[reaction];
-			}
-			const prevReactionCount = typeof current.reactionCount === 'number'
-				? current.reactionCount
-				: Object.values(current.reactions ?? {}).reduce((sum, count) => sum + count, 0);
-			return {
-				...current,
-				reactions: nextReactions,
-				reactionCount: Math.max(0, prevReactionCount - 1),
-				myReaction: myUserId && userId === myUserId && current.myReaction === reaction ? null : current.myReaction,
-			};
-		});
+	if (event.type === 'reacted' || event.type === 'unreacted') {
+		patchPakkiNote(event.id, (current) => updateNoteReaction(current, {
+			...event.body,
+			remove: event.type === 'unreacted',
+			own: !!myUserId && event.body.userId === myUserId,
+		}));
 		return;
 	}
 

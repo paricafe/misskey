@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { getEmojiName, getUnicodeEmojiOrNull } from '@@/js/emojilist.js';
 import { pakkiApi } from '../core/api-client.js';
@@ -19,6 +19,7 @@ import { PakkiReactionIcon } from './PakkiReactionIcon.js';
 import { PakkiUserName } from './PakkiUserName.js';
 import { usePakkiNoteContext } from './note-context.js';
 import { sameReactionKey } from './pakki-note-actions.js';
+import { useReactionUsers } from './use-reaction-users.js';
 import styles from './pakki-reactions-viewer.module.scss';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type * as Misskey from 'misskey-js';
@@ -61,12 +62,9 @@ export function PakkiReactionPill({
 	const isReacted = sameReactionKey(myReaction, reaction);
 	const prevCountRef = useRef(isInitial ? count : 0);
 	const wasReacted = useRef(isInitial && isReacted);
-	const hoverTimerRef = useRef<number | null>(null);
 	const inFlightRef = useRef(false);
 
-	const [tooltipShowing, setTooltipShowing] = useState(false);
-	const [tooltipRendered, setTooltipRendered] = useState(false);
-	const [detailUsers, setDetailUsers] = useState<Misskey.entities.UserLite[] | null>(null);
+	const details = useReactionUsers(noteId, reaction, !mock || Boolean(noteCtx?.fetchNoteReactions));
 
 	const emojiName = useMemo(() => getEmojiNameFromReaction(reaction), [reaction]);
 	const isLocalCustomEmoji = useMemo(() => isLocalCustomEmojiReaction(reaction), [reaction]);
@@ -94,12 +92,6 @@ export function PakkiReactionPill({
 		prevCountRef.current = count;
 		wasReacted.current = isReacted;
 	}, [count, isReacted, noteCtx, reaction]);
-
-	useEffect(() => () => {
-		if (hoverTimerRef.current != null && typeof window !== 'undefined') {
-			window.clearTimeout(hoverTimerRef.current);
-		}
-	}, []);
 
 	const handleToggle = useCallback(async (ev: ReactMouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();
@@ -233,39 +225,6 @@ export function PakkiReactionPill({
 		void pakkiPopupMenu(items, target);
 	}, [canToggle, emojiName, isLocalCustomEmoji, mfmCtx, reaction]);
 
-	const openTooltip = useCallback(() => {
-		if (mock && !noteCtx?.fetchNoteReactions) return;
-		if (hoverTimerRef.current != null && typeof window !== 'undefined') {
-			window.clearTimeout(hoverTimerRef.current);
-		}
-		const run = async () => {
-			try {
-				const loaded = noteCtx?.fetchNoteReactions
-					? await noteCtx.fetchNoteReactions(noteId, reaction, 10)
-					: await pakkiApi<Misskey.entities.NoteReaction[]>('notes/reactions', { noteId, type: reaction, limit: 10 });
-				setDetailUsers(loaded.map((item) => item.user));
-				setTooltipRendered(true);
-				setTooltipShowing(true);
-			} catch {
-				setDetailUsers([]);
-			}
-		};
-		if (typeof window !== 'undefined') {
-			hoverTimerRef.current = window.setTimeout(() => {
-				hoverTimerRef.current = null;
-				void run();
-			}, 100);
-		}
-	}, [mock, noteCtx, noteId, reaction]);
-
-	const closeTooltip = useCallback(() => {
-		if (hoverTimerRef.current != null && typeof window !== 'undefined') {
-			window.clearTimeout(hoverTimerRef.current);
-			hoverTimerRef.current = null;
-		}
-		setTooltipShowing(false);
-	}, []);
-
 	const size = noteCtx?.reactionDisplaySize ?? 'medium';
 
 	return h(Fragment, null,
@@ -282,8 +241,7 @@ export function PakkiReactionPill({
 			),
 			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => { void handleToggle(ev); },
 			onContextMenu: handleContextMenu,
-			onMouseEnter: openTooltip,
-			onMouseLeave: closeTooltip,
+			...details.handlers,
 		},
 		h(PakkiReactionIcon, {
 			className: cx(styles.icon, noteCtx?.limitWidthOfReaction && styles.limitWidth),
@@ -293,11 +251,11 @@ export function PakkiReactionPill({
 		}),
 		h('span', { className: styles.count }, String(count)),
 		),
-		tooltipRendered && detailUsers && buttonElRef.current && h(PakkiTooltip, {
-			showing: tooltipShowing,
+		details.users && buttonElRef.current && h(PakkiTooltip, {
+			showing: details.showing,
 			anchorElement: buttonElRef.current,
 			maxWidth: 340,
-			onClosed: () => setTooltipRendered(false),
+			onClosed: details.onClosed,
 			content: h('div', { className: styles.detailsRoot },
 				h('div', { className: styles.detailsReaction },
 					h(PakkiReactionIcon, {
@@ -309,7 +267,7 @@ export function PakkiReactionPill({
 					h('div', { className: styles.detailsReactionName }, formatReactionDetailsName(reaction)),
 				),
 				h('div', { className: styles.detailsUsers },
-					detailUsers.map((u) => h('div', { key: u.id, className: styles.detailsUser },
+					details.users.map((u) => h('div', { key: u.id, className: styles.detailsUser },
 						h(PakkiAvatar, { className: styles.detailsAvatar, user: u }),
 						h(PakkiUserName, { user: u, nowrap: true }),
 					)),

@@ -20,10 +20,17 @@ import styles from './pakki-mfm.module.scss';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
+export type GetEmojiReactionAction = (emoji: string) => (() => void) | undefined;
+
+function emojiReactionAction(menu: boolean | GetEmojiReactionAction, emoji: string, react?: ((emoji: string) => void) | null) {
+	if (typeof menu === 'function') return menu(emoji);
+	return menu && react ? () => react(emoji) : undefined;
+}
+
 export type PakkiEmojiProps = {
 	emoji: string;
 	menu?: boolean;
-	menuReaction?: boolean;
+	menuReaction?: boolean | GetEmojiReactionAction;
 	ignoreMuted?: boolean;
 	noStyle?: boolean;
 	className?: string;
@@ -62,12 +69,12 @@ export function PakkiEmoji({
 				action: () => copyMfmText(mfmCtx, emoji),
 			},
 		];
-		if (menuReaction && mfmCtx?.onEmojiReact) {
-			const reactCb = mfmCtx.onEmojiReact;
+		const react = emojiReactionAction(menuReaction, emoji, mfmCtx?.onEmojiReact);
+		if (react) {
 			items.push({
 				text: pakkiI18n.ts.doReaction,
 				icon: 'ti ti-plus',
-				action: () => reactCb(emoji),
+				action: react,
 			});
 		}
 		items.push({ type: 'divider' });
@@ -150,7 +157,7 @@ export type PakkiCustomEmojiProps = {
 	url?: string;
 	useOriginalSize?: boolean;
 	menu?: boolean;
-	menuReaction?: boolean;
+	menuReaction?: boolean | GetEmojiReactionAction;
 	fallbackToImage?: boolean;
 	ignoreMuted?: boolean;
 	className?: string;
@@ -215,12 +222,12 @@ export function PakkiCustomEmoji({
 				action: () => copyMfmText(mfmCtx, `:${name}:`),
 			});
 		}
-		if (menuReaction && mfmCtx?.onEmojiReact) {
-			const reactCb = mfmCtx.onEmojiReact;
+		const react = emojiReactionAction(menuReaction, `:${name}:`, mfmCtx?.onEmojiReact);
+		if (react) {
 			items.push({
 				text: pakkiI18n.ts.doReaction,
 				icon: 'ti ti-plus',
-				action: () => reactCb(`:${name}:`),
+				action: react,
 			});
 		}
 		if (isLocal && mfmCtx?.onOpenEmojiInfo) {
