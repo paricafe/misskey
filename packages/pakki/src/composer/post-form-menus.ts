@@ -52,7 +52,7 @@ export async function pickPostFormUserWithFallback(params: {
 	}
 	const { canceled, result } = await pakkiInputText({
 		title: pakkiI18n.ts.selectUser,
-		placeholder: 'username',
+		placeholder: pakkiI18n.ts.username,
 	});
 	if (canceled || !result || result.trim() === '') return null;
 	const clean = result.trim().replace(/^@/, '');

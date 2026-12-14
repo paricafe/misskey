@@ -197,7 +197,7 @@ export function pakkiUploadFileWithProgress(
 		});
 		xhr.addEventListener('error', () => {
 			if (!aborted) {
-				const err = new PakkiApiError(xhr.status || 0, { message: 'Upload failed' });
+				const err = new PakkiApiError(xhr.status || 0, { message: i18n.ts.failedToUpload });
 				opts.onError?.(err);
 				reject(err);
 			}

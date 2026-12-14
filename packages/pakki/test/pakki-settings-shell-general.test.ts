@@ -10,7 +10,6 @@ import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client
 import { buildAdminSearchIndex, buildSettingsSearchIndex } from '../src/host/search-indexes.js';
 import { getPakkiFontSize } from '../src/core/font-size.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
-import { getPakkiCopy } from '../src/core/pakki-copy.js';
 import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
 import { validSyncedPreference } from '../src/runtime/syncable-preferences.js';
 
@@ -1036,22 +1035,22 @@ describe('Pakki settings shell and general pages', () => {
 		expect(container.querySelector('[data-pakki-keep-caption="true"]')).not.toBeNull();
 		const fontButtons = container.querySelectorAll('[data-pakki-font-option]');
 		expect(fontButtons).toHaveLength(4);
-		const rcmd = findButtonByText(container, getPakkiCopy('pakkiFontRcmd'));
+		const rcmd = findButtonByText(container, pakkiI18n.ts._pakki.pakkiFontRcmd);
 		expect(rcmd?.textContent).toContain('New York + Noto Serif CJK');
 		expect(rcmd?.textContent).toContain('Lexend + Noto Sans CJK');
 		expect(container.querySelector('[data-pakki-font-option="serif"]')?.textContent).toContain('New York + Noto Serif CJK');
 		expect(container.querySelector('[data-pakki-font-option="sans"]')?.textContent).toContain('Lexend + Noto Sans CJK');
-		expect(container.querySelector('[data-pakki-font-option="system"]')?.textContent).toContain(getPakkiCopy('pakkiFontSystemStack'));
+		expect(container.querySelector('[data-pakki-font-option="system"]')?.textContent).toContain(pakkiI18n.ts._pakki.pakkiFontSystemStack);
 		await clickEl(rcmd);
 		expect(prefValues.pakkiFont).toBe('rcmd');
 		expect(rcmd?.getAttribute('aria-pressed')).toBe('true');
-		expect(container.querySelector('[data-pakki-font-preview="rcmd"]')?.textContent).toContain(getPakkiCopy('pakkiFontSample'));
+		expect(container.querySelector('[data-pakki-font-preview="rcmd"]')?.textContent).toContain(pakkiI18n.ts._pakki.pakkiFontSample);
 		expect(suggestReload).not.toHaveBeenCalled();
-		const sansBtn = findButtonByText(container, getPakkiCopy('pakkiFontSans'));
+		const sansBtn = findButtonByText(container, pakkiI18n.ts._pakki.pakkiFontSans);
 		await clickEl(sansBtn);
 		expect(prefValues.pakkiFont).toBe('sans');
 
-		const highContrastBtn = findButtonByText(container, getPakkiCopy('pakkiContrastHigh'));
+		const highContrastBtn = findButtonByText(container, pakkiI18n.ts._pakki.pakkiContrastHigh);
 		await clickEl(highContrastBtn);
 		expect(prefValues.pakkiContrast).toBe('high');
 
@@ -1170,8 +1169,8 @@ describe('Pakki settings shell and general pages', () => {
 		expect(prefValues.devMode).toBe(true);
 
 		const haptics = container.querySelector('[data-in-app-search-marker-id="haptics"]');
-		expect(haptics?.textContent).toContain(getPakkiCopy('hapticFeedback'));
-		expect(haptics?.textContent).toContain(getPakkiCopy('hapticFeedbackHint'));
+		expect(haptics?.textContent).toContain(pakkiI18n.ts._pakki.hapticFeedback);
+		expect(haptics?.textContent).toContain(pakkiI18n.ts._pakki.hapticFeedbackHint);
 		expect(haptics!.querySelector('input')?.checked).toBe(true);
 		await clickEl(haptics!.querySelector('[data-testid="switch-toggle"]'));
 		expect(prefValues['experimental.enableHapticFeedback']).toBe(false);

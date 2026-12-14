@@ -4,6 +4,7 @@
  */
 
 import { memo } from 'react';
+import { formatPakkiDateTime } from '../core/locale-format.js';
 import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
@@ -209,7 +210,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 						onChangePoll({ ...poll, expiresAt: null, expiredAfter: ms > 0 ? ms : null });
 					},
 				},
-				poll.expiresAt != null && h('option', { value: 'at' }, new Date(poll.expiresAt).toLocaleString()),
+				poll.expiresAt != null && h('option', { value: 'at' }, formatPakkiDateTime(poll.expiresAt)),
 				poll.expiredAfter != null && !POLL_EXPIRY_OPTIONS.some((opt) => Number(opt.value) === poll.expiredAfter)
 					&& h('option', { value: String(poll.expiredAfter) }, `${poll.expiredAfter / 1000} ${i18n.ts._time.second}`),
 				POLL_EXPIRY_OPTIONS.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label())),

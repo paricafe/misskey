@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
+import { formatPakkiDateTime } from '../../../core/locale-format.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { selectUser } from '../../../drive/drive-launchers.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
@@ -288,7 +289,7 @@ export function PakkiAdminRoleDetailPage({
 										isExpanded && h('div', { className: styles.roleUserSub },
 											h('div', null, 'Assigned: ', h(PakkiTime, { time: item.createdAt, mode: 'detail' })),
 											item.expiresAt
-												? h('div', null, `Period: ${new Date(item.expiresAt).toLocaleString()}`)
+												? h('div', null, `Period: ${formatPakkiDateTime(item.expiresAt)}`)
 												: h('div', null, `Period: ${pakkiI18n.ts.indefinitely}`),
 										),
 										);

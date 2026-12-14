@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { formatPakkiDateTime } from '../../../core/locale-format.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiStorage } from '../../../core/storage.js';
 import { selectUser } from '../../../drive/drive-launchers.js';
@@ -241,7 +242,7 @@ export function PakkiAdminUsersPage({ onNavigate }: PakkiAdminUsersPageProps) {
 			renderItems: (items) => h('div', { className: styles.usersGrid },
 				items.map((user) => {
 					const targetPath = `/admin/user/${user.id}`;
-					const tooltip = `Last posted: ${user.updatedAt ? new Date(user.updatedAt).toLocaleString() : 'Unknown'}`;
+					const tooltip = `Last posted: ${user.updatedAt ? formatPakkiDateTime(user.updatedAt) : 'Unknown'}`;
 					return h('a', {
 						key: user.id,
 						href: targetPath,

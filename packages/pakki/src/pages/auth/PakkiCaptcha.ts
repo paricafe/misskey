@@ -373,13 +373,13 @@ export const PakkiCaptcha = forwardRef<PakkiCaptchaHandle, PakkiCaptchaProps>(({
 	!loadError && provider === 'testcaptcha' && h('div', { className: styles.testcaptchaBox },
 		h('img', {
 			src: '/client-assets/testcaptcha.png',
-			alt: 'testcaptcha',
+			alt: pakkiI18n.ts._pakki.testCaptchaAlt,
 			className: styles.testcaptchaImg,
 		}),
 		testcaptchaPassed
-			? h('div', { className: styles.statusSuccess, 'data-testid': 'testcaptcha-passed' }, 'Test captcha passed!')
+			? h('div', { className: styles.statusSuccess, 'data-testid': 'testcaptcha-passed' }, pakkiI18n.ts._pakki.testCaptchaPassed)
 			: h('div', { className: styles.testcaptchaControls },
-				h('div', { className: styles.testcaptchaPrompt }, 'Type "ai-chan-kawaii" to pass captcha'),
+				h('div', { className: styles.testcaptchaPrompt }, pakkiI18n.ts._pakki.testCaptchaPrompt),
 				h('div', { className: styles.testcaptchaRow },
 					h('input', {
 						type: 'text',
@@ -394,7 +394,7 @@ export const PakkiCaptcha = forwardRef<PakkiCaptchaHandle, PakkiCaptchaProps>(({
 						inline: true,
 						dataTestId: 'testcaptcha-submit',
 						onClick: handleTestcaptchaSubmit,
-					}, 'Submit'),
+					}, pakkiI18n.ts._pakki.submit),
 				),
 			),
 	),

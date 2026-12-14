@@ -6,6 +6,7 @@
 import { lang, version } from '@@/js/config.js';
 import { I18n } from '@@/js/i18n.js';
 import type { Locale } from 'i18n';
+import { setPakkiActiveLocaleResolver } from '@/core/locale-format.js';
 import { setPakkiI18n } from '@/core/runtime.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 
@@ -39,13 +40,11 @@ function syncPakkiRuntimeI18n(): void {
 
 syncPakkiRuntimeI18n();
 
-export function tr(val: unknown, fallback: string): string {
-	return typeof val === 'string' && val.length > 0 ? val : fallback;
-}
-
 export function resolveActiveLang(): string {
 	return pakkiStorage.getItem('lang') ?? lang ?? 'en-US';
 }
+
+setPakkiActiveLocaleResolver(resolveActiveLang);
 
 export async function initI18n(): Promise<Locale> {
 	const targetLang = resolveActiveLang();

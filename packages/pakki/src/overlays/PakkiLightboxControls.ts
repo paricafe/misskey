@@ -30,7 +30,7 @@ export function PakkiMediaRange({
 			className: styles.seekbarBuffer,
 			value: Number.isNaN(buffer) ? 0 : Math.min(1, Math.max(0, buffer)),
 			max: 1,
-		}, `${Math.round((Number.isNaN(buffer) ? 0 : buffer) * 100)}% buffered`),
+		}, pakkiI18n.tsx._pakki.mediaBuffered({ percent: Math.round((Number.isNaN(buffer) ? 0 : buffer) * 100) })),
 		h('input', {
 			type: 'range',
 			min: 0,
@@ -195,7 +195,7 @@ export function PakkiMediaControls({
 			h(PakkiMediaRange, {
 				value: progressRatio,
 				buffer: bufferedRatio,
-				ariaLabel: 'Seek',
+				ariaLabel: pakkiI18n.ts._pakki.mediaSeek,
 				onChange: (next) => {
 					if (!mediaEl || durationMs <= 0) return;
 					mediaEl.currentTime = (next * durationMs) / 1000;
@@ -208,7 +208,7 @@ export function PakkiMediaControls({
 				type: 'button',
 				className: cx('_button', styles.controlsButton),
 				disabled: !isReady,
-				'aria-label': isPlaying ? 'Pause' : 'Play',
+				'aria-label': isPlaying ? pakkiI18n.ts._pakki.mediaPause : pakkiI18n.ts._pakki.mediaPlay,
 				onClick: togglePlay,
 			}, h('i', { className: isPlaying ? 'ti ti-player-pause' : 'ti ti-player-play' })),
 			h('span', { className: styles.controlsTime }, `${formatPakkiHms(elapsedMs)} / ${formatPakkiHms(durationMs)}`),
@@ -218,13 +218,13 @@ export function PakkiMediaControls({
 			h('button', {
 				type: 'button',
 				className: cx('_button', styles.controlsButton),
-				'aria-label': volume === 0 ? 'Unmute' : 'Mute',
+				'aria-label': volume === 0 ? pakkiI18n.ts._pakki.mediaUnmute : pakkiI18n.ts._pakki.mediaMute,
 				onClick: toggleMute,
 			}, h('i', { className: volume === 0 ? 'ti ti-volume-3' : 'ti ti-volume' })),
 			h('div', { style: { width: '72px' } },
 				h(PakkiMediaRange, {
 					value: volume,
-					ariaLabel: 'Volume',
+					ariaLabel: pakkiI18n.ts.volume,
 					onChange: (next) => onVolumeChange(next),
 				}),
 			),

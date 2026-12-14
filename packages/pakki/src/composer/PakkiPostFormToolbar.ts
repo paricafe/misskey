@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { getPakkiCopy } from '../core/pakki-copy.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAttachmentButton } from './PakkiAttachmentButton.js';
@@ -65,7 +64,7 @@ export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 		onTextManageClick,
 	} = props;
 
-	const fullscreenLabel = getPakkiCopy(fullscreen ? 'exitFullscreenEditor' : 'fullscreenEditor');
+	const fullscreenLabel = fullscreen ? pakkiI18n.ts._pakki.exitFullscreenEditor : pakkiI18n.ts._pakki.fullscreenEditor;
 
 	return h('footer', { ref: footerElRef, className: styles.footer },
 		h('div', { className: styles.footerLeft },

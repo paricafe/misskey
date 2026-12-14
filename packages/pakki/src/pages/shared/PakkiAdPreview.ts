@@ -67,7 +67,7 @@ export function PakkiAdPreviewCard({
 
 	if (showMenu && !previewOnly) {
 		return h('div', { className: cx(styles.adMenu, className), 'data-pakki-ad-menu': ad.id },
-			h('div', null, `Ads by ${configHost}`),
+			h('div', null, pakkiI18n.tsx._pakki.adsByHost({ host: configHost })),
 			ad.ratio !== 0 && h(PakkiButton, {
 				className: styles.adMenuButton,
 				onClick: () => {

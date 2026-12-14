@@ -942,7 +942,7 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		act(() => {
 			inlineOpenBtns[0]?.click();
 		});
-		expect(el.textContent).toContain('invalid url');
+		expect(el.textContent).toContain('Invalid URL');
 	});
 
 	it('renders img in dataSaverMedia without HQ placeholder and preserves revealed state across noteCtx rebuilds', async () => {

@@ -6,6 +6,7 @@
 import { useCallback } from 'react';
 import { acct } from '@@/js/user.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
+import { formatPakkiDateTime } from '../../../core/locale-format.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
 import { PakkiAcct } from '../../../mfm/PakkiAcct.js';
@@ -136,7 +137,7 @@ export function PakkiAdminFileList({
 		items.map((file) => {
 			const targetPath = `/admin/file/${file.id}`;
 			const ownerText = file.user ? `@${acct(file.user)}` : 'system';
-			const tooltip = `${file.type}\n${formatPakkiBytes(file.size)}\n${new Date(file.createdAt).toLocaleString()}\nby ${ownerText}`;
+			const tooltip = `${file.type}\n${formatPakkiBytes(file.size)}\n${formatPakkiDateTime(file.createdAt)}\nby ${ownerText}`;
 
 			return h('a', {
 				key: file.id,

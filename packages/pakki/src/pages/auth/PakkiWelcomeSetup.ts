@@ -221,7 +221,7 @@ export function PakkiWelcomeSetup() {
 	},
 	h('div', { className: cx(styles.authCard, styles.authCardSetup) },
 		h('div', { className: styles.setupHeader },
-			h('div', { className: styles.setupTitle }, 'Welcome to Misskey!'),
+			h('div', { className: styles.setupTitle }, pakkiI18n.ts._pakki.welcomeToMisskey),
 			h('div', { className: styles.setupVersion }, `v${version}`),
 		),
 		h('div', { className: styles.cardBody },

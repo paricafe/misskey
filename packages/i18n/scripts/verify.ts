@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-let valid = true;
+let hasError = false;
 
 interface LocaleRecord {
 	[key: string]: string | LocaleRecord;
@@ -18,7 +18,7 @@ interface ErrorData {
 function writeError(type: string, lang: string, tree: string, data: ErrorData): void {
 	process.stderr.write(JSON.stringify({ type, lang, tree, data }));
 	process.stderr.write('\n');
-	valid = false;
+	hasError = true;
 }
 
 function verify(expected: LocaleRecord, actual: LocaleRecord, lang: string, trace?: string): void {
@@ -47,22 +47,32 @@ function verify(expected: LocaleRecord, actual: LocaleRecord, lang: string, trac
 							writeError('missing_parameter', lang, trace ? `${trace}.${key}` : key, { parameter });
 						}
 					}
+					for (const parameter of actualParameters) {
+						if (!expectedParameters.has(parameter)) {
+							writeError('extra_parameter', lang, trace ? `${trace}.${key}` : key, { parameter });
+						}
+					}
 				}
 			}
 		}
 	}
 }
 
-const locales = await import('../built/index.js');
-const { 'ja-JP': original, ...verifiees } = locales as unknown as Record<string, LocaleRecord>;
+const { locales } = await import('../built/index.js');
+const localeMap = locales as unknown as Record<string, LocaleRecord | undefined>;
+const original = localeMap['ja-JP'];
+const verifiees = Object.entries(localeMap).filter(
+	(entry): entry is [string, LocaleRecord] => entry[0] !== 'ja-JP' && entry[1] !== undefined,
+);
 
-for (const lang in verifiees) {
-	if (!Object.prototype.hasOwnProperty.call(locales, lang)) {
-		continue;
-	}
-	verify(original, verifiees[lang], lang);
+if (original === undefined || verifiees.length === 0) {
+	throw new Error('Failed to load locales from ../built/index.js');
 }
 
-if (!valid) {
+for (const [lang, locale] of verifiees) {
+	verify(original, locale, lang);
+}
+
+if (hasError as boolean) {
 	process.exit(1);
 }

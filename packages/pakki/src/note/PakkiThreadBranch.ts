@@ -6,7 +6,7 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { notePage } from '@@/js/note.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
-import { formatPakkiCopy } from '../core/pakki-copy.js';
+import { pakkiI18n } from '../core/runtime.js';
 import { easeOutCubic, remapProgress } from '../core/pakki-motion.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { capturePakkiThreadDiscussion } from '../ui/pakki-note-motion.js';
@@ -180,7 +180,12 @@ export function PakkiThreadBranch({
 					'data-pakki-thread-full-discussion': 'true',
 					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigatePath(noteUrl, ev),
 				},
-				h('span', null, formatPakkiCopy('viewBranchReplies', node.truncatedDescendantCount)),
+				h('span', null, (() => {
+					const replyCount = Math.max(0, Math.floor(node.truncatedDescendantCount));
+					return replyCount === 1
+						? pakkiI18n.ts._pakki.viewBranchRepliesOne
+						: pakkiI18n.tsx._pakki.viewBranchReplies({ n: replyCount });
+				})()),
 				h('i', { className: 'ti ti-chevron-right', 'aria-hidden': true }),
 				),
 				)
@@ -226,7 +231,10 @@ function PakkiThreadSiblings({ siblings, mock }: { siblings: PakkiThreadDisplayN
 			},
 		};
 	});
-	const label = formatPakkiCopy(expanded ? 'collapseMoreBranches' : 'expandMoreBranches', siblings.length);
+	const siblingCount = Math.max(0, Math.floor(siblings.length));
+	const label = expanded
+		? (siblingCount === 1 ? pakkiI18n.ts._pakki.collapseMoreBranchesOne : pakkiI18n.tsx._pakki.collapseMoreBranches({ n: siblingCount }))
+		: (siblingCount === 1 ? pakkiI18n.ts._pakki.expandMoreBranchesOne : pakkiI18n.tsx._pakki.expandMoreBranches({ n: siblingCount }));
 
 	return h(Fragment, null,
 		h('div', {

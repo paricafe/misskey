@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApiGet } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
+import { formatPakkiNumber } from '../../core/locale-format.js';
 import { copyPakkiClipboardText, pakkiI18n, renderPakkiTsxWithSlots } from '../../core/runtime.js';
 import { pakkiConfirm } from '../../overlays/PakkiOverlayHost.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
@@ -132,7 +133,7 @@ function PakkiBubbleGameStage({
 		if (!controller || !state) return;
 		const file = await controller.captureShareFile();
 		await bridge?.actions.openCompose({
-			initialText: `#BubbleGame (${gameMode})\nSCORE: ${state.score.toLocaleString()}${getScoreUnit(gameMode)}`,
+			initialText: `#BubbleGame (${gameMode})\nSCORE: ${formatPakkiNumber(state.score)}${getScoreUnit(gameMode)}`,
 			...(file ? { initialFiles: [file] } : {}),
 			instant: true,
 		});
@@ -154,7 +155,7 @@ function PakkiBubbleGameStage({
 			h('div', { className: styles.bubbleTopHud },
 				h('div', { className: styles.stockGroup },
 					state?.currentPick && h('span', { className: styles.stockChip },
-						h('span', null, 'NEXT:'),
+						h('span', null, `${pakkiI18n.ts._pakki.bubbleGameNext}:`),
 						state.currentPick.mono.imgUrl && h('img', {
 							src: state.currentPick.mono.imgUrl,
 							alt: '',
@@ -209,16 +210,16 @@ function PakkiBubbleGameStage({
 			state?.isGameOver && !state.replaying && h('div', { className: styles.gameOverOverlay },
 				h('img', {
 					src: '/client-assets/drop-and-fusion/gameover.png',
-					alt: 'Game Over',
+					alt: pakkiI18n.ts._pakki.gameOver,
 					className: styles.gameOverImg,
 				}),
-				h('div', null, `${pakkiI18n.ts._bubbleGame._score.score}: ${state.score.toLocaleString()}${unit}`),
-				h('div', null, `${pakkiI18n.ts._bubbleGame._score.maxChain}: ${state.maxCombo.toLocaleString()}`),
+				h('div', null, `${pakkiI18n.ts._bubbleGame._score.score}: ${formatPakkiNumber(state.score)}${unit}`),
+				h('div', null, `${pakkiI18n.ts._bubbleGame._score.maxChain}: ${formatPakkiNumber(state.maxCombo)}`),
 				gameMode === 'yen' && h('div', null,
 					pakkiI18n.ts._bubbleGame._score.scoreYen, ': ',
 					renderPakkiTsxWithSlots(
 						pakkiI18n.tsx._bubbleGame._score.yen({ yen: '__YEN__' }),
-						{ __YEN__: h('b', null, (state.yenTotal ?? state.score).toLocaleString()) },
+						{ __YEN__: h('b', null, formatPakkiNumber(state.yenTotal ?? state.score)) },
 					),
 				),
 				gameMode === 'sweets' && h('div', null,
@@ -266,8 +267,8 @@ function PakkiBubbleGameStage({
 				h(PakkiButton, { rounded: true, onClick: handleCopyReplay }, pakkiI18n.ts.copyReplayData),
 			),
 			state && h('div', { className: styles.buttonsRow },
-				h('span', null, `${pakkiI18n.ts._bubbleGame._score.score}: `, h('b', null, `${state.score.toLocaleString()}${unit}`)),
-				h('span', null, `${pakkiI18n.ts._bubbleGame._score.highScore}: `, h('b', null, state.highScore != null ? `${state.highScore.toLocaleString()}${unit}` : '-')),
+				h('span', null, `${pakkiI18n.ts._bubbleGame._score.score}: `, h('b', null, `${formatPakkiNumber(state.score)}${unit}`)),
+				h('span', null, `${pakkiI18n.ts._bubbleGame._score.highScore}: `, h('b', null, state.highScore != null ? `${formatPakkiNumber(state.highScore)}${unit}` : '-')),
 			),
 			state && state.recipe.length > 0 && h('div', { className: styles.recipeStrip },
 				state.recipe.map((mono, idx) => h('img', {
@@ -363,10 +364,10 @@ export function PakkiBubbleGamePage() {
 								}
 							},
 							items: [
-								{ value: 'normal', label: 'NORMAL' },
-								{ value: 'square', label: 'SQUARE' },
-								{ value: 'yen', label: 'YEN' },
-								{ value: 'sweets', label: 'SWEETS' },
+								{ value: 'normal', label: pakkiI18n.ts._pakki.bubbleModeNormal },
+								{ value: 'square', label: pakkiI18n.ts._pakki.bubbleModeSquare },
+								{ value: 'yen', label: pakkiI18n.ts._pakki.bubbleModeYen },
+								{ value: 'sweets', label: pakkiI18n.ts._pakki.bubbleModeSweets },
 							],
 						}),
 						h(PakkiSwitch, {
@@ -398,7 +399,7 @@ export function PakkiBubbleGamePage() {
 											className: styles.rankingAvatar,
 										}),
 										r.user && h(PakkiUserName, { user: r.user }),
-										h('b', { style: { marginLeft: 'auto' } }, `${r.score.toLocaleString()} ${unit}`),
+										h('b', { style: { marginLeft: 'auto' } }, `${formatPakkiNumber(r.score)} ${unit}`),
 									)),
 								),
 					),

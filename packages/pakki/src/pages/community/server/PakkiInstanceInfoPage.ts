@@ -194,7 +194,7 @@ export function PakkiInstanceInfoPage({
 			{ key: 'chart' as const, title: pakkiI18n.ts.charts, icon: 'ti ti-chart-line' },
 			{ key: 'users' as const, title: pakkiI18n.ts.users, icon: 'ti ti-users' },
 		] : []),
-		{ key: 'raw', title: 'Raw', icon: 'ti ti-code' },
+		{ key: 'raw', title: pakkiI18n.ts._pakki.rawData, icon: 'ti ti-code' },
 	], [isModerator]);
 
 	const chartSrcItems = useMemo<readonly PakkiSelectItem<PakkiInstanceChartSrc>[]>(() => [
@@ -257,7 +257,7 @@ export function PakkiInstanceInfoPage({
 		void pakkiApi('admin/federation/refresh-remote-instance-metadata', {
 			host: instance.host,
 		}).catch(() => {});
-		void pakkiAlert({ text: 'Refresh requested' });
+		void pakkiAlert({ text: pakkiI18n.ts._pakki.refreshRequested });
 	}, [instance, isModerator]);
 
 	const handleSaveModerationNote = useCallback(async (nextNote: string) => {
@@ -270,11 +270,11 @@ export function PakkiInstanceInfoPage({
 	}, [instance, isModerator]);
 
 	const formatHourVal = useCallback((v: number) => (
-		chartHourData.isBytes ? formatPakkiBytes(v * 1000, 1) : v.toLocaleString()
+		chartHourData.isBytes ? formatPakkiBytes(v * 1000, 1) : formatPakkiNumber(v)
 	), [chartHourData.isBytes]);
 
 	const formatDayVal = useCallback((v: number) => (
-		chartDayData.isBytes ? formatPakkiBytes(v * 1000, 1) : v.toLocaleString()
+		chartDayData.isBytes ? formatPakkiBytes(v * 1000, 1) : formatPakkiNumber(v)
 	), [chartDayData.isBytes]);
 
 	const renderBody = () => {
@@ -399,7 +399,7 @@ export function PakkiInstanceInfoPage({
 					}),
 					h(PakkiButton, {
 						onClick: handleRefreshMetadata,
-					}, h('i', { className: 'ti ti-refresh', 'aria-hidden': true }), ' Refresh metadata'),
+					}, h('i', { className: 'ti ti-refresh', 'aria-hidden': true }), ' ', pakkiI18n.ts._pakki.refreshMetadata),
 					h(PakkiTextarea, {
 						value: moderationNote,
 						manualSave: true,
@@ -446,7 +446,7 @@ export function PakkiInstanceInfoPage({
 					}),
 				),
 			),
-			h(PakkiFormSection, { label: 'Well-known resources' },
+			h(PakkiFormSection, { label: pakkiI18n.ts._pakki.wellKnownResources },
 				h('div', { className: '_gaps_s' },
 					h(PakkiFormLink, { to: `https://${decodedHost}/.well-known/host-meta`, external: true }, 'host-meta'),
 					h(PakkiFormLink, { to: `https://${decodedHost}/.well-known/host-meta.json`, external: true }, 'host-meta.json'),

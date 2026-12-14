@@ -1,0 +1,51 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dismissReloadSuggestion, getReloadSuggested, suggestReload, watchModuleLoadFailures } from '@/runtime/reload-suggest.js';
+
+describe('Pakki runtime module failures', () => {
+	const fail = () => window.dispatchEvent(new window.Event('vite:preloadError', { cancelable: true }));
+	let stop: () => void;
+
+	afterEach(() => {
+		stop();
+		dismissReloadSuggestion();
+		vi.restoreAllMocks();
+	});
+
+	it('checks once per burst, leaves matching builds alone and lets the user skip or retry', async () => {
+		const fetch = vi.spyOn(window, 'fetch')
+			.mockResolvedValueOnce(Response.json({ version: '1.0.0' }))
+			.mockResolvedValue(Response.json({ version: '1.0.1' }));
+		stop = watchModuleLoadFailures('1.0.0');
+		expect(fetch).not.toHaveBeenCalled();
+		expect(fail()).toBe(true);
+		fail();
+		await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(getReloadSuggested()).toBeNull();
+		fail();
+		await vi.waitFor(() => expect(getReloadSuggested()).toBe('version'));
+		suggestReload();
+		fail();
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(getReloadSuggested()).toBe('version');
+		dismissReloadSuggestion();
+		suggestReload();
+		expect(getReloadSuggested()).toBe('settings');
+	});
+
+	it('stops listening and ignores a pending response after unmount', async () => {
+		const fetch = vi.spyOn(window, 'fetch').mockResolvedValue(Response.json({ version: '1.0.1' }));
+		stop = watchModuleLoadFailures('1.0.0');
+		fail();
+		stop();
+		fail();
+		await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(getReloadSuggested()).toBeNull();
+	});
+});

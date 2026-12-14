@@ -27,6 +27,7 @@ import {
 	pakkiConfirm,
 	pakkiSelectDialog,
 	pakkiSuccess,
+	pakkiToast,
 } from '@/overlays/index.js';
 import { registerPakkiBatch3Routes, registerPakkiBatch4Routes } from '@/pages/core-routes.js';
 import { registerPakkiBatch5Routes } from '@/pages/batch5-routes.js';
@@ -64,11 +65,13 @@ import {
 	subscribeStoreKey,
 	usePref,
 } from '@/runtime/preferences.js';
-import { dismissReloadSuggestion, useReloadSuggested } from '@/runtime/reload-suggest.js';
+import { dismissReloadSuggestion, useReloadSuggested, watchModuleLoadFailures } from '@/runtime/reload-suggest.js';
 import { bindShellScrollElement, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
 import {
+	PAKKI_VERSION,
 	fetchCustomEmojisIfNeeded,
 	getAccount,
+	recordClientVersion,
 	refreshCurrentAccount,
 	refreshInstanceIfStale,
 	restoreDesktopUiTempIfNeeded,
@@ -131,13 +134,13 @@ function describeNotificationToast(notification: Misskey.entities.Notification):
 		case 'followRequestAccepted':
 			return { id: notification.id, title: actor, body: i18n.ts._notification.yourFollowRequestAccepted };
 		case 'mention':
-			return { id: notification.id, title: actor ?? i18n.tsx._notification.youGotMention({ name: '' }).trim(), body: noteText };
+			return { id: notification.id, title: actor ?? i18n.ts._notification._types.mention, body: noteText };
 		case 'reply':
-			return { id: notification.id, title: actor ?? i18n.tsx._notification.youGotReply({ name: '' }).trim(), body: noteText };
+			return { id: notification.id, title: actor ?? i18n.ts._notification._types.reply, body: noteText };
 		case 'renote':
-			return { id: notification.id, title: actor ?? i18n.tsx._notification.youRenoted({ name: '' }).trim(), body: noteText };
+			return { id: notification.id, title: actor ?? i18n.ts._notification._types.renote, body: noteText };
 		case 'quote':
-			return { id: notification.id, title: actor ?? i18n.tsx._notification.youGotQuote({ name: '' }).trim(), body: noteText };
+			return { id: notification.id, title: actor ?? i18n.ts._notification._types.quote, body: noteText };
 		case 'reaction':
 			return {
 				id: notification.id,
@@ -146,8 +149,10 @@ function describeNotificationToast(notification: Misskey.entities.Notification):
 			};
 		case 'test':
 			return { id: notification.id, title: i18n.ts._notification.testNotification };
-		default:
-			return { id: notification.id, title: actor ?? notification.type, body: noteText };
+		default: {
+			const fallbackTitle = (i18n.ts._notification._types as Record<string, string | undefined>)[notification.type];
+			return { id: notification.id, title: actor ?? fallbackTitle ?? notification.type, body: noteText };
+		}
 	}
 }
 
@@ -199,7 +204,8 @@ function PakkiStandaloneBanners() {
 
 	return createElement(PakkiTopBanners, {
 		reloadSuggestion: {
-			showing: reloadSuggested,
+			showing: reloadSuggested != null,
+			message: reloadSuggested === 'version' ? i18n.ts.newVersionOfClientAvailable : undefined,
 			onReload: () => window.location.reload(),
 			onSkip: () => dismissReloadSuggestion(),
 		},
@@ -381,6 +387,13 @@ function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
 function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 	const selectableAll = usePref('makeEveryTextElementsSelectable');
 	const fontSize = usePref('fontSize');
+
+	useEffect(() => {
+		if (recordClientVersion(PAKKI_VERSION) && getAccount()) {
+			pakkiToast(i18n.ts.misskeyUpdated, 3000);
+		}
+		return watchModuleLoadFailures(PAKKI_VERSION);
+	}, []);
 
 	useEffect(() => {
 		const html = window.document.documentElement;

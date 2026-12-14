@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { instanceName as configInstanceName } from '@@/js/config.js';
 import { pakkiApi, pakkiApiGet } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { formatPakkiNumber } from '../../core/locale-format.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
@@ -196,11 +197,11 @@ export function PakkiWelcomePage() {
 	const statsCard = showActivities && stats && h('div', { className: styles.welcomeStatsGrid, 'data-testid': 'welcome-stats' },
 		h('div', { className: styles.welcomeStatCard },
 			h('div', { className: styles.welcomeStatLabel }, pakkiI18n.ts.users),
-			h('div', { className: styles.welcomeStatValue }, (stats.originalUsersCount ?? 0).toLocaleString()),
+			h('div', { className: styles.welcomeStatValue }, formatPakkiNumber(stats.originalUsersCount ?? 0)),
 		),
 		h('div', { className: styles.welcomeStatCard },
 			h('div', { className: styles.welcomeStatLabel }, pakkiI18n.ts.notes),
-			h('div', { className: styles.welcomeStatValue }, (stats.originalNotesCount ?? 0).toLocaleString()),
+			h('div', { className: styles.welcomeStatValue }, formatPakkiNumber(stats.originalNotesCount ?? 0)),
 		),
 	);
 

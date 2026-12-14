@@ -5,8 +5,6 @@
 
 import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { memo, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { lang } from '@@/js/config.js';
-import { getPakkiCopy } from '../core/pakki-copy.js';
 import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import { runPakkiNavAction } from './layout-rules.js';
@@ -302,7 +300,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					onClick: () => navigatePath(`/@${currentUser.username}/following`),
 				},
 				h('span', { className: mobileStyles.drawerStatNum }, String(currentUser.followingCount)),
-				h('span', { className: mobileStyles.drawerStatLabel }, lang === 'zh-CN' ? i18n.ts.youFollowing : i18n.ts.following),
+				h('span', { className: mobileStyles.drawerStatLabel }, i18n.ts.following),
 				),
 				h('button', {
 					type: 'button',
@@ -373,16 +371,16 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	h('i', { className: snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon' }),
 	h('span', null, `${i18n.ts._pakki.toggleTheme} (${snapshot.darkMode ? i18n.ts.light : i18n.ts.dark})`),
 	),
-	h('div', { className: mobileStyles.drawerContrastLabel }, getPakkiCopy('pakkiContrastSetting')),
+	h('div', { className: mobileStyles.drawerContrastLabel }, i18n.ts._pakki.pakkiContrastSetting),
 	h('div', {
 		className: componentStyles.uiSegmented,
 		role: 'group',
-		'aria-label': getPakkiCopy('pakkiContrastSetting'),
+		'aria-label': i18n.ts._pakki.pakkiContrastSetting,
 		'data-pakki-drawer-contrast': 'true',
 	}, ([
-		{ value: 'high', label: getPakkiCopy('pakkiContrastHigh') },
-		{ value: 'medium', label: getPakkiCopy('pakkiContrastMedium') },
-		{ value: 'low', label: getPakkiCopy('pakkiContrastLow') },
+		{ value: 'high', label: i18n.ts._pakki.pakkiContrastHigh },
+		{ value: 'medium', label: i18n.ts._pakki.pakkiContrastMedium },
+		{ value: 'low', label: i18n.ts._pakki.pakkiContrastLow },
 	] as const satisfies ReadonlyArray<{ value: PakkiContrastLevel; label: string }>).map((option) => h('button', {
 		key: option.value,
 		type: 'button',

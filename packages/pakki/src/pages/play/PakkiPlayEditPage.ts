@@ -383,16 +383,16 @@ export function PakkiPlayEditPage({ flashId }: PakkiPlayEditPageProps) {
 
 	const handleSelectPreset = (ev: ReactMouseEvent<HTMLElement>) => {
 		void pakkiPopupMenu([{
-			text: 'Omikuji',
+			text: pakkiI18n.ts._pakki.playPresetOmikuji,
 			action: () => setScript(presets.presetOmikuji),
 		}, {
-			text: 'Shuffle',
+			text: pakkiI18n.ts.shuffle,
 			action: () => setScript(presets.presetShuffle),
 		}, {
-			text: 'Quiz',
+			text: pakkiI18n.ts._pakki.playPresetQuiz,
 			action: () => setScript(presets.presetQuiz),
 		}, {
-			text: 'Timeline viewer',
+			text: pakkiI18n.ts._pakki.playPresetTimelineViewer,
 			action: () => setScript(presets.presetTimeline),
 		}], ev.currentTarget);
 	};
@@ -428,7 +428,7 @@ export function PakkiPlayEditPage({ flashId }: PakkiPlayEditPageProps) {
 
 	const handleShow = () => {
 		if (!loadedFlash) {
-			void pakkiAlert({ text: 'Please save' });
+			void pakkiAlert({ text: pakkiI18n.ts._pakki.pleaseSaveFirst });
 			return;
 		}
 		if (bridge?.actions.openPageWindow) {

@@ -7,9 +7,9 @@ import './setup-runtime-i18n.js';
 import { haptic } from 'ios-haptics';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPakkiTouchClick } from '@/core/pakki-haptics.js';
-import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
 import { buildSettingsSearchIndex } from '@/host/search-indexes.js';
+import { i18n } from '@/runtime/i18n.js';
 import { commitPref, getPakkiPreferencesProfile, getPref, reloadPreferencesFromStorage, resetAnyPref } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 
@@ -105,7 +105,7 @@ describe('Pakki touch feedback', () => {
 	it('indexes the visible setting under Other in the local language', () => {
 		const index = buildSettingsSearchIndex();
 		const item = index.find(entry => entry.id === 'haptics')!;
-		expect(item.label).toBe(getPakkiCopy('hapticFeedback'));
+		expect(item.label).toBe(i18n.ts._pakki.hapticFeedback);
 		expect(item.keywords).toContain('震动');
 		expect(index.find(entry => entry.id === item.parentId)?.path).toBe('/settings/other');
 	});

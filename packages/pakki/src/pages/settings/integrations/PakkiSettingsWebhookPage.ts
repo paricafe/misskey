@@ -472,7 +472,7 @@ export function PakkiSettingsWebhookPage({
 									transparent: true,
 									className: styles.testButton,
 									disabled: testDisabled,
-									ariaLabel: `Test ${evt.key}`,
+									ariaLabel: pakkiI18n.tsx._pakki.testWebhookEvent({ event: evt.key }),
 									dataTestId: `webhook-test-${evt.key}`,
 									onClick: () => {
 										void handleTestEvent(evt.key);

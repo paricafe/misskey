@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
-import { getPakkiCopy } from '../../core/pakki-copy.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiAcct, PakkiTime } from '../../mfm/index.js';
 import { PakkiUserName } from '../../note/index.js';
@@ -245,14 +244,14 @@ function GroupDirectStartModal({ meId, canLocalRoom, canFederated, onNavigate, o
 		okButtonDisabled: selectedUsers.length === 0 || submitting,
 		width: 440,
 		height: 520,
-		header: getPakkiCopy('startConversation'),
+		header: pakkiI18n.ts._pakki.startConversation,
 		onClick: onClose,
 		onClose,
 		onEsc: onClose,
 		onOk: () => { void submit(); },
 	},
 	h('div', { className: styles.modalStack },
-		h('div', { className: styles.modalHint }, getPakkiCopy('selectParticipantsHint')),
+		h('div', { className: styles.modalHint }, pakkiI18n.ts._pakki.selectParticipantsHint),
 		selectedUsers.length > 0 && h('div', { className: styles.selectedList },
 			selectedUsers.map((u) => h('button', {
 				key: u.id,
@@ -268,7 +267,7 @@ function GroupDirectStartModal({ meId, canLocalRoom, canFederated, onNavigate, o
 		showRoomNameInput && h(PakkiInput, {
 			value: roomName,
 			label: pakkiI18n.ts.name,
-			placeholder: getPakkiCopy('groupNameOptional'),
+			placeholder: pakkiI18n.ts._pakki.groupNameOptional,
 			onChange: (v) => setRoomName(String(v)),
 		}),
 		h(PakkiInput, {
@@ -657,7 +656,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 					h(PakkiButton, {
 						rounded: true, dataTestId: 'chat-start-group-btn',
 						onClick: () => setGroupModalOpen(true),
-					}, h('i', { className: 'ti ti-users-group' }), ' ', getPakkiCopy('startConversation')),
+					}, h('i', { className: 'ti ti-users-group' }), ' ', pakkiI18n.ts._pakki.startConversation),
 					canCreateRoom && h(PakkiButton, {
 						rounded: true, dataTestId: 'chat-create-room-btn',
 						onClick: () => setCreateRoomOpen(true),
@@ -678,7 +677,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 				invitations.length > 0 && h('div', { className: styles.invitationsCard },
 					h('div', { className: styles.invitationsHeader },
 						h('i', { className: 'ti ti-mail-opened' }),
-						h('span', null, `${getPakkiCopy('pendingInvitations')} (${invitations.length})`),
+						h('span', null, `${pakkiI18n.ts._pakki.pendingInvitations} (${invitations.length})`),
 					),
 					h('div', { className: '_gaps_s' },
 						invitations.map((inv) => h('div', { key: inv.id, className: styles.invitationRow },

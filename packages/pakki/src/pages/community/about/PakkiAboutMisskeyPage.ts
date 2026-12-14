@@ -215,7 +215,7 @@ export function PakkiAboutMisskeyPage() {
 					type: 'button',
 					className: cx('_button', styles.aboutMisskeyTreasureBtn),
 					'data-pakki-treasure-btn': 'true',
-					'aria-label': 'Treasure',
+					'aria-label': pakkiI18n.ts._pakki.treasure,
 					onClick: handleGetTreasure,
 				}, h('img', {
 					src: '/fluent-emoji/1f3c6.png',
@@ -298,7 +298,7 @@ export function PakkiAboutMisskeyPage() {
 					)),
 				),
 			),
-			h(PakkiFormSection, { label: 'Special thanks' },
+			h(PakkiFormSection, { label: pakkiI18n.ts._pakki.specialThanks },
 				h('div', { className: styles.sponsorsGrid },
 					ABOUT_MISSKEY_SPONSORS.map((sponsor) => h('div', { key: sponsor.title },
 						h('a', {

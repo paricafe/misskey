@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { h } from '../../../shell/h.js';
-import { getPakkiCopy } from '../../../core/pakki-copy.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -267,7 +266,7 @@ export function PakkiSettingsOtherPage() {
 	const bridge = useOptionalPakkiSettingsBridge();
 	const account = usePakkiAccountDetails();
 
-	const [lang, setLang] = usePakkiStoreValue<string>('lang', 'ja-JP');
+	const [lang, setLang] = usePakkiStoreValue<string>('lang', 'en-US');
 	const [devMode, setDevMode] = usePakkiPref<boolean>('devMode', false);
 	const [safeMode, setSafeMode] = usePakkiStoreValue<boolean>('safeMode', false);
 	const [additionalIndexes] = usePakkiStoreValue<Record<string, unknown>>(
@@ -404,7 +403,7 @@ export function PakkiSettingsOtherPage() {
 					{ className: styles.sectionContent },
 					h(PakkiSelect<string>, {
 						label: pakkiI18n.ts.uiLanguage,
-						value: lang || 'ja-JP',
+						value: lang || 'en-US',
 						items: langItems,
 						onChange: (next) => {
 							void handleChangeLang(next);
@@ -521,7 +520,7 @@ export function PakkiSettingsOtherPage() {
 								void setSafeMode(next);
 							},
 						},
-						'Safe Mode',
+						pakkiI18n.ts._pakki.safeMode,
 					),
 					bridge?.storagePersistence.supported
 						? h(
@@ -556,9 +555,9 @@ export function PakkiSettingsOtherPage() {
 						h(PakkiSwitch, {
 							checked: enableHapticFeedback ?? true,
 							onChange: setEnableHapticFeedback,
-							ariaLabel: getPakkiCopy('hapticFeedback'),
-							caption: getPakkiCopy('hapticFeedbackHint'),
-						}, getPakkiCopy('hapticFeedback')),
+							ariaLabel: pakkiI18n.ts._pakki.hapticFeedback,
+							caption: pakkiI18n.ts._pakki.hapticFeedbackHint,
+						}, pakkiI18n.ts._pakki.hapticFeedback),
 					),
 					h(
 						PakkiFolder,
@@ -572,7 +571,7 @@ export function PakkiSettingsOtherPage() {
 									checked: Boolean(stackingRouterView),
 									onChange: setStackingRouterView,
 								},
-								'Enable stacking router view',
+								pakkiI18n.ts._pakki.enableStackingRouterView,
 							),
 							h(
 								PakkiSwitch,
@@ -580,7 +579,7 @@ export function PakkiSettingsOtherPage() {
 									checked: Boolean(enableFolderPageView),
 									onChange: setEnableFolderPageView,
 								},
-								'Enable folder page view',
+								pakkiI18n.ts._pakki.enableFolderPageView,
 							),
 							h(
 								PakkiSwitch,
@@ -588,7 +587,7 @@ export function PakkiSettingsOtherPage() {
 									checked: Boolean(enableWebTranslatorApi),
 									onChange: setEnableWebTranslatorApi,
 								},
-								'Enable in-browser translator API',
+								pakkiI18n.ts._pakki.enableWebTranslatorApi,
 							),
 						),
 					),

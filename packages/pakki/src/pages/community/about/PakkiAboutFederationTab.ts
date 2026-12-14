@@ -156,7 +156,7 @@ export function PakkiAboutFederationTab() {
 								return h('a', {
 									key: inst.id,
 									href,
-									title: `Status: ${getPakkiInstanceStatusText(inst)}`,
+									title: pakkiI18n.tsx._pakki.statusWithValue({ status: getPakkiInstanceStatusText(inst) }),
 									className: styles.federationLink,
 									onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 										if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0 && bridge) {

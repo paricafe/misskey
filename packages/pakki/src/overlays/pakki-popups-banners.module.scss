@@ -328,6 +328,23 @@
 	margin-left: 10px;
 }
 
+.bannerBarAccent[data-version-update] {
+	height: auto;
+	min-height: 32px;
+	align-items: center;
+	contain: layout paint;
+
+	.bannerTitleStatic {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.bannerBody {
+		flex: none;
+		padding-right: 10px;
+	}
+}
+
 .bannerTitleStatic {
 	padding: 0 10px;
 	font-weight: bold;

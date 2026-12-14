@@ -19,12 +19,12 @@ import {
 	computeNavDragMotion,
 	filterCommandItems,
 	getPakkiBootThemeCache,
-	getPakkiCopy,
 	getPakkiTheme,
 	groupSecondaryNavItems,
 	h,
 	isPakkiPeerRoute,
 	isTimelinePath,
+	pakkiI18n,
 	resolveGapFreeSlotTarget,
 	resolvePakkiDrawerWidth,
 	resolveSearchTarget,
@@ -251,7 +251,7 @@ describe('packages/pakki standalone extraction', () => {
 		}
 	});
 
-	test('layout-rules and pakki-copy work without Vue', () => {
+	test('layout-rules and pakkiI18n work without Vue', () => {
 		expect(classifyViewport(1440, false)).toBe('desktop');
 		expect(classifyViewport(900, false)).toBe('compact');
 		expect(classifyViewport(390, false)).toBe('mobile');
@@ -281,7 +281,7 @@ describe('packages/pakki standalone extraction', () => {
 			{ id: '2', label: 'Explore', icon: 'ti ti-hash', keywords: ['discover'], group: 'navigation', run: () => {} },
 		], 'set');
 		expect(filtered.map((item) => item.id)).toEqual(['1']);
-		expect(getPakkiCopy('expandThread').length).toBeGreaterThan(0);
+		expect(pakkiI18n.ts._pakki.expandThread.length).toBeGreaterThan(0);
 	});
 
 	test('drawer-gesture handles width, clamping, and release thresholds', () => {

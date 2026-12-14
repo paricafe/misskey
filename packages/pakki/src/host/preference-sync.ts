@@ -5,7 +5,7 @@
 
 import { startPakkiRegistrySync } from './registry-sync.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
-import { getPakkiCopy } from '@/core/pakki-copy.js';
+import { pakkiI18n } from '@/core/runtime.js';
 import { pakkiToast } from '@/overlays/PakkiOverlayHost.js';
 import { pakkiApi, PakkiApiError } from '@/runtime/api.js';
 import { emitGlobalEvent, subscribeGlobalEvent } from '@/runtime/global-events.js';
@@ -73,7 +73,7 @@ export async function setPreferenceSyncEnabled(key: string, enabled: boolean): P
 	} catch (error) {
 		if (!current()) return false;
 		console.warn('[pakki] Could not change preference sync', error);
-		pakkiToast(getPakkiCopy('preferenceSyncToggleFailed'));
+		pakkiToast(pakkiI18n.ts._pakki.preferenceSyncToggleFailed);
 		return Boolean(getSyncedPreference(key));
 	}
 }
@@ -129,7 +129,7 @@ export function startPakkiPreferenceSync() {
 						failed.delete(key);
 					} catch (error) {
 						if (!current()) return;
-						if (!failed.has(key)) pakkiToast(getPakkiCopy('preferenceSyncSaveFailed'));
+						if (!failed.has(key)) pakkiToast(pakkiI18n.ts._pakki.preferenceSyncSaveFailed);
 						failed.add(key);
 						if (error instanceof PakkiApiError && [400, 413, 422].includes(error.status)) {
 							console.warn('[pakki] Registry rejected preference', key, error.status);

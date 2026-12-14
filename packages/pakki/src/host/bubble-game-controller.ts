@@ -6,6 +6,7 @@
 import * as Matter from 'matter-js';
 import { DropAndFusionGame } from 'misskey-bubble-game';
 import { apiUrl } from '@@/js/config.js';
+import { formatPakkiNumber } from '@/core/locale-format.js';
 import type * as Misskey from 'misskey-js';
 import type { Mono } from 'misskey-bubble-game';
 import type {
@@ -574,7 +575,7 @@ export const createBubbleGameController: PakkiBubbleGameFactory = (opts) => {
 				ctx.fillStyle = '#000';
 				ctx.font = '16px bold sans-serif';
 				ctx.textBaseline = 'top';
-				ctx.fillText(`SCORE: ${state.score.toLocaleString()}${getBubbleGameScoreUnit(opts.gameMode)}`, 10, 10);
+				ctx.fillText(`SCORE: ${formatPakkiNumber(state.score)}${getBubbleGameScoreUnit(opts.gameMode)}`, 10, 10);
 				ctx.globalAlpha = 0.7;
 				ctx.drawImage(logo, game.GAME_WIDTH * 0.55, 6, game.GAME_WIDTH * 0.45, game.GAME_WIDTH * 0.45 * (logo.height / logo.width));
 				ctx.globalAlpha = 1;

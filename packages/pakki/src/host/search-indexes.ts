@@ -4,7 +4,6 @@
  */
 
 import type { PakkiSettingsSearchIndexItem } from '@/core/settings-context.js';
-import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { filterSettingsSearchIndexForPakki } from '@/core/pakki-locks.js';
 import { i18n } from '@/runtime/i18n.js';
 
@@ -22,8 +21,8 @@ export function buildSettingsSearchIndex(): readonly PakkiSettingsSearchIndexIte
 		{ id: 'word-mute', parentId: 'mute-block', label: i18n.ts.wordMute, icon: 'ti ti-microphone-off', keywords: ['word mute', 'muted words', '关键词屏蔽'] },
 		{ id: 'preferences', path: '/settings/preferences', label: i18n.ts.preferences, icon: 'ti ti-adjustments', keywords: [i18n.ts.general, i18n.ts.clientSettings, 'general', 'preferences', '常规', '流量'] },
 		{ id: 'theme', path: '/settings/theme', label: i18n.ts.appearance, icon: 'ti ti-palette', keywords: [i18n.ts.theme, 'appearance', 'theme', 'dark', 'light', '主题', '深色'] },
-		{ id: 'pari', parentId: 'theme', label: getPakkiCopy('pakkiFontSetting'), keywords: [i18n.ts.fontSize, i18n.ts.useSystemFont, 'Pari Plus!', 'pari', 'pakki', 'font', 'fontSize', '字体', '字号'] },
-		{ id: 'contrast', parentId: 'theme', label: getPakkiCopy('pakkiContrastSetting'), keywords: ['contrast', '对比度'] },
+		{ id: 'pari', parentId: 'theme', label: i18n.ts._pakki.pakkiFontSetting, keywords: [i18n.ts.fontSize, i18n.ts.useSystemFont, 'Pari Plus!', 'pari', 'pakki', 'font', 'fontSize', '字体', '字号'] },
+		{ id: 'contrast', parentId: 'theme', label: i18n.ts._pakki.pakkiContrastSetting, keywords: ['contrast', '对比度'] },
 		{ id: 'display', parentId: 'theme', label: i18n.ts.display, keywords: [i18n.ts.disableShowingAnimatedImages, i18n.ts.enableAnimatedMfm, i18n.ts.useBlurEffect, i18n.ts.useBlurEffectForModal, 'animation', 'mfm', 'blur', '动画', '模糊'] },
 		{ id: 'emoji-style', parentId: 'theme', label: i18n.ts.emojiStyle, keywords: [i18n.ts.reactionsDisplaySize, i18n.ts.limitWidthOfReaction, 'emojiStyle', 'twemoji', 'fluent', 'blobmoji', 'blobemoji', 'noto emoji', '回应大小'] },
 		{ id: 'switch-ui', parentId: 'theme', label: i18n.ts.switchUi, keywords: ['ui', 'switch', '界面切换'] },
@@ -38,7 +37,7 @@ export function buildSettingsSearchIndex(): readonly PakkiSettingsSearchIndexIte
 		{ id: 'other', path: '/settings/other', label: i18n.ts.other, icon: 'ti ti-dots', keywords: ['other', 'account', '其他'] },
 		{ id: 'custom-css', path: '/settings/custom-css', label: i18n.ts.customCss, icon: 'ti ti-code', keywords: ['custom css', 'css'] },
 		{ id: 'language', parentId: 'other', label: i18n.ts.uiLanguage, keywords: ['lang', 'language', '语言'] },
-		{ id: 'haptics', parentId: 'other', label: getPakkiCopy('hapticFeedback'), keywords: ['haptic', 'vibration', '震动', '振动', '触感', '触觉', '震動', '振動', '觸覺'] },
+		{ id: 'haptics', parentId: 'other', label: i18n.ts._pakki.hapticFeedback, keywords: ['haptic', 'vibration', '震动', '振动', '触感', '触觉', '震動', '振動', '觸覺'] },
 		{ id: 'account-info', parentId: 'other', label: i18n.ts.accountInfo, icon: 'ti ti-id', keywords: ['account', 'info', 'id', '账号信息'] },
 	];
 	return filterSettingsSearchIndexForPakki(raw);

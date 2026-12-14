@@ -175,7 +175,7 @@ export function PakkiAboutOverviewTab() {
 					}),
 				),
 		),
-		h(PakkiFormSection, { label: 'Well-known resources' },
+		h(PakkiFormSection, { label: pakkiI18n.ts._pakki.wellKnownResources },
 			h('div', { className: '_gaps_s' },
 				h(PakkiFormLink, { to: '/.well-known/host-meta', external: true }, 'host-meta'),
 				h(PakkiFormLink, { to: '/.well-known/host-meta.json', external: true }, 'host-meta.json'),

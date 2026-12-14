@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { formatPakkiNumber } from '../core/locale-format.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
@@ -61,7 +62,7 @@ export function isPakkiFollowersVisibleForMe(user: PakkiUserPopupUser, viewer?: 
 }
 
 function formatCompactCount(value: number): string {
-	return Number.isFinite(value) ? value.toLocaleString() : '0';
+	return Number.isFinite(value) ? formatPakkiNumber(value) : '0';
 }
 
 export type PakkiUserPopupProps = {

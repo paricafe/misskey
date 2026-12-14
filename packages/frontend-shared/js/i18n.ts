@@ -37,11 +37,22 @@ type Tsx<T extends ILocale> = {
 export class I18n<T extends ILocale> {
 	private tsxCache?: Tsx<T>;
 	private devMode: boolean;
+	private currentLocale: T;
 
-	constructor(public locale: T, devMode = false) {
+	constructor(locale: T, devMode = false) {
+		this.currentLocale = locale;
 		this.devMode = devMode;
 
 		this.t = this.t.bind(this);
+	}
+
+	public get locale(): T {
+		return this.currentLocale;
+	}
+
+	public set locale(value: T) {
+		this.currentLocale = value;
+		this.tsxCache = undefined;
 	}
 
 	public get ts(): T {

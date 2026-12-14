@@ -332,7 +332,7 @@ function UrlPreviewContent({
 						src: playerSrc,
 						style: { border: 0 },
 					})
-					: h('span', null, 'invalid url'),
+					: h('span', null, pakkiI18n.ts._pakki.invalidUrl),
 			),
 			h('div', { className: styles.action },
 				h(PakkiButton, {

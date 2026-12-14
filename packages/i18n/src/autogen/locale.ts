@@ -2641,14 +2641,6 @@ export interface Locale extends ILocale {
      */
     "expandTweet": string;
     /**
-     * スレッドを展開
-     */
-    "expandThread": string;
-    /**
-     * スレッドを閉じる
-     */
-    "collapseThread": string;
-    /**
      * テーマエディター
      */
     "themeEditor": string;
@@ -5951,22 +5943,6 @@ export interface Locale extends ILocale {
          * メッセージ
          */
         "messages": string;
-        /**
-         * 会話を作成
-         */
-        "startConversation": string;
-        /**
-         * 外部サーバーのユーザーをローカルグループに招待することはできないため、現在のメンバーとこのユーザーで新しいクロスサーバー複数人メッセージを作成しますか？（過去のローカル履歴は引き継がれません）
-         */
-        "createGroupConfirmRemote": string;
-        /**
-         * 参加メンバー
-         */
-        "groupMembers": string;
-        /**
-         * 保留中の招待
-         */
-        "pendingInvitations": string;
         /**
          * まだメッセージはありません
          */
@@ -14194,5 +14170,485 @@ export interface Locale extends ILocale {
          * ワイド表示
          */
         "wideView": string;
+        /**
+         * 全画面で編集
+         */
+        "fullscreenEditor": string;
+        /**
+         * 全画面を終了
+         */
+        "exitFullscreenEditor": string;
+        /**
+         * サンドボックスで開く
+         */
+        "openSandbox": string;
+        /**
+         * 直接開く
+         */
+        "directOpen": string;
+        /**
+         * スクリプトは無効です。IP アドレスはサイトに伝わります
+         */
+        "sandboxDetails": string;
+        /**
+         * {instance} 内で隔離して閲覧中
+         */
+        "sandboxLabel": ParameterizedString<"instance">;
+        /**
+         * このページはサンドボックスで表示できません
+         */
+        "sandboxUnavailable": string;
+        /**
+         * コピーできませんでした。リンクを手動でコピーしてください。
+         */
+        "copyLinkFailed": string;
+        /**
+         * 同期設定を変更できませんでした。もう一度お試しください。
+         */
+        "preferenceSyncToggleFailed": string;
+        /**
+         * この端末に保存しました。他の端末にはまだ同期されていません。
+         */
+        "preferenceSyncSaveFailed": string;
+        /**
+         * 前の投稿を読み込む
+         */
+        "expandThread": string;
+        /**
+         * 読み込みを中止
+         */
+        "cancelThreadLoad": string;
+        /**
+         * 前の投稿を再読み込み
+         */
+        "retryThreadLoad": string;
+        /**
+         * スレッドを閉じる
+         */
+        "collapseThread": string;
+        /**
+         * 会話を作成
+         */
+        "startConversation": string;
+        /**
+         * 1人以上のユーザーを選択（リモート連携対応）
+         */
+        "selectParticipantsHint": string;
+        /**
+         * グループ名（ローカル複数人の場合）
+         */
+        "groupNameOptional": string;
+        /**
+         * 外部サーバーのユーザーをローカルグループに招待することはできないため、現在のメンバーと新しい複数人メッセージを作成しますか？（過去の履歴は引き継がれません）
+         */
+        "createGroupConfirmRemote": string;
+        /**
+         * 参加メンバー
+         */
+        "groupMembers": string;
+        /**
+         * 保留中の招待
+         */
+        "pendingInvitations": string;
+        /**
+         * メンション先
+         */
+        "mentionListLabel": string;
+        /**
+         * 触覚フィードバック
+         */
+        "hapticFeedback": string;
+        /**
+         * 対応端末で下部タブの切り替え、長押し、並べ替え、いいね、絵文字の選択時に軽く振動します。iPhone では下部タブをタップして切り替えると振動します。ノートの長押しでは振動しません。
+         */
+        "hapticFeedbackHint": string;
+        /**
+         * フォント設定
+         */
+        "pakkiFontSetting": string;
+        /**
+         * Pakki RCMD セット
+         */
+        "pakkiFontRcmd": string;
+        /**
+         * 本文
+         */
+        "pakkiFontReading": string;
+        /**
+         * 操作
+         */
+        "pakkiFontInterface": string;
+        /**
+         * システムの欧文フォント + 和文フォント
+         */
+        "pakkiFontSystemStack": string;
+        /**
+         * 指定のフォントがない場合は代替フォントを使用します。
+         */
+        "pakkiFontFallback": string;
+        /**
+         * 窓の外は小雨。レコードからは Blue in Green が流れている。
+         */
+        "pakkiFontSample": string;
+        /**
+         * Pakki Serif セット
+         */
+        "pakkiFontSerif": string;
+        /**
+         * Pakki Sans セット
+         */
+        "pakkiFontSans": string;
+        /**
+         * システム標準
+         */
+        "pakkiFontSystem": string;
+        /**
+         * Pakki コントラスト
+         */
+        "pakkiContrastSetting": string;
+        /**
+         * 高
+         */
+        "pakkiContrastHigh": string;
+        /**
+         * 中
+         */
+        "pakkiContrastMedium": string;
+        /**
+         * 低
+         */
+        "pakkiContrastLow": string;
+        /**
+         * {n} 件の返信を展開
+         */
+        "expandCollapsedNotes": ParameterizedString<"n">;
+        /**
+         * 1 件の返信を展開
+         */
+        "expandCollapsedNotesOne": string;
+        /**
+         * {n} 件の返信を閉じる
+         */
+        "collapseCollapsedNotes": ParameterizedString<"n">;
+        /**
+         * 1 件の返信を閉じる
+         */
+        "collapseCollapsedNotesOne": string;
+        /**
+         * ほか {n} 件のスレッド
+         */
+        "expandMoreBranches": ParameterizedString<"n">;
+        /**
+         * ほか 1 件のスレッド
+         */
+        "expandMoreBranchesOne": string;
+        /**
+         * {n} 件を閉じる
+         */
+        "collapseMoreBranches": ParameterizedString<"n">;
+        /**
+         * 1 件を閉じる
+         */
+        "collapseMoreBranchesOne": string;
+        /**
+         * このスレッドの返信 {n} 件
+         */
+        "viewBranchReplies": ParameterizedString<"n">;
+        /**
+         * このスレッドの返信 1 件
+         */
+        "viewBranchRepliesOne": string;
+        /**
+         * {percent}% 読み込み済み
+         */
+        "mediaBuffered": ParameterizedString<"percent">;
+        /**
+         * シーク
+         */
+        "mediaSeek": string;
+        /**
+         * 再生
+         */
+        "mediaPlay": string;
+        /**
+         * 一時停止
+         */
+        "mediaPause": string;
+        /**
+         * ミュート
+         */
+        "mediaMute": string;
+        /**
+         * ミュート解除
+         */
+        "mediaUnmute": string;
+        /**
+         * 前へ
+         */
+        "previous": string;
+        /**
+         * 上に移動
+         */
+        "moveUp": string;
+        /**
+         * 下に移動
+         */
+        "moveDown": string;
+        /**
+         * 項目 {n} を上に移動
+         */
+        "moveUpItem": ParameterizedString<"n">;
+        /**
+         * 項目 {n} を下に移動
+         */
+        "moveDownItem": ParameterizedString<"n">;
+        /**
+         * セーフモード
+         */
+        "safeMode": string;
+        /**
+         * スタック型ルータービューを有効にする
+         */
+        "enableStackingRouterView": string;
+        /**
+         * フォルダー形式のページ表示を有効にする
+         */
+        "enableFolderPageView": string;
+        /**
+         * ブラウザー内蔵翻訳 API を有効にする
+         */
+        "enableWebTranslatorApi": string;
+        /**
+         * {axis} 位置
+         */
+        "axisPosition": ParameterizedString<"axis">;
+        /**
+         * インポート元
+         */
+        "importSource": string;
+        /**
+         * API コンソール
+         */
+        "apiConsole": string;
+        /**
+         * API ドキュメント
+         */
+        "apiDoc": string;
+        /**
+         * {event} をテスト
+         */
+        "testWebhookEvent": ParameterizedString<"event">;
+        /**
+         * Bot
+         */
+        "botBadge": string;
+        /**
+         * Raw
+         */
+        "rawData": string;
+        /**
+         * 凍結中
+         */
+        "userSuspended": string;
+        /**
+         * サイレンス中
+         */
+        "userSilenced": string;
+        /**
+         * Misskey へようこそ！
+         */
+        "welcomeToMisskey": string;
+        /**
+         * テスト CAPTCHA
+         */
+        "testCaptchaAlt": string;
+        /**
+         * テスト CAPTCHA に合格しました！
+         */
+        "testCaptchaPassed": string;
+        /**
+         * CAPTCHA を通過するには「ai-chan-kawaii」と入力してください
+         */
+        "testCaptchaPrompt": string;
+        /**
+         * 送信
+         */
+        "submit": string;
+        /**
+         * ゲーム
+         */
+        "games": string;
+        /**
+         * 無効な URL
+         */
+        "invalidUrl": string;
+        /**
+         * {host} による広告
+         */
+        "adsByHost": ParameterizedString<"host">;
+        /**
+         * {title} (コピー)
+         */
+        "titleCopy": ParameterizedString<"title">;
+        /**
+         * エンドポイント
+         */
+        "apiEndpoint": string;
+        /**
+         * パラメーター (JSON / JSON5)
+         */
+        "apiParams": string;
+        /**
+         * 認証情報を含める
+         */
+        "apiWithCredential": string;
+        /**
+         * レスポンス
+         */
+        "apiResponse": string;
+        /**
+         * ユーザーではありません
+         */
+        "notAUser": string;
+        /**
+         * Misskey ロゴ
+         */
+        "misskeyLogoAlt": string;
+        /**
+         * 背景 {color}
+         */
+        "themeSwatchBackground": ParameterizedString<"color">;
+        /**
+         * アクセント {color}
+         */
+        "themeSwatchAccent": ParameterizedString<"color">;
+        /**
+         * 文字 {color}
+         */
+        "themeSwatchText": ParameterizedString<"color">;
+        /**
+         * 表示中
+         */
+        "stateShown": string;
+        /**
+         * 非表示
+         */
+        "stateHidden": string;
+        /**
+         * おみくじ
+         */
+        "playPresetOmikuji": string;
+        /**
+         * クイズ
+         */
+        "playPresetQuiz": string;
+        /**
+         * タイムラインビューアー
+         */
+        "playPresetTimelineViewer": string;
+        /**
+         * 先に保存してください
+         */
+        "pleaseSaveFirst": string;
+        /**
+         * AP リクエスト: 受信
+         */
+        "apRequestsInboxReceived": string;
+        /**
+         * AP リクエスト: 配信成功
+         */
+        "apRequestsDeliverSucceeded": string;
+        /**
+         * AP リクエスト: 配信失敗
+         */
+        "apRequestsDeliverFailed": string;
+        /**
+         * アクティブユーザーヒートマップ
+         */
+        "activeUsersHeatmap": string;
+        /**
+         * 継続率
+         */
+        "retentionRate": string;
+        /**
+         * 購読
+         */
+        "federationSub": string;
+        /**
+         * 配信
+         */
+        "federationPub": string;
+        /**
+         * ステータス: {status}
+         */
+        "statusWithValue": ParameterizedString<"status">;
+        /**
+         * お宝
+         */
+        "treasure": string;
+        /**
+         * スペシャルサンクス
+         */
+        "specialThanks": string;
+        /**
+         * Well-known リソース
+         */
+        "wellKnownResources": string;
+        /**
+         * 再取得をリクエストしました
+         */
+        "refreshRequested": string;
+        /**
+         * メタデータを再取得
+         */
+        "refreshMetadata": string;
+        /**
+         * マス ({x}, {y})
+         */
+        "reversiCell": ParameterizedString<"x" | "y">;
+        /**
+         * マス {pos}
+         */
+        "reversiSquare": ParameterizedString<"pos">;
+        /**
+         * クッキーをクリック
+         */
+        "clickCookie": string;
+        /**
+         * クッキー
+         */
+        "cookieAlt": string;
+        /**
+         * クリック数: {count}
+         */
+        "clicksCount": ParameterizedString<"count">;
+        /**
+         * つぎ
+         */
+        "bubbleGameNext": string;
+        /**
+         * ゲームオーバー
+         */
+        "gameOver": string;
+        /**
+         * ノーマル
+         */
+        "bubbleModeNormal": string;
+        /**
+         * スクエア
+         */
+        "bubbleModeSquare": string;
+        /**
+         * 円
+         */
+        "bubbleModeYen": string;
+        /**
+         * スイーツ
+         */
+        "bubbleModeSweets": string;
+        /**
+         * 開発ビルド
+         */
+        "devBuild": string;
     };
 }

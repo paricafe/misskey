@@ -54,7 +54,7 @@ export function PakkiApiConsolePage() {
 	const settings = useOptionalPakkiSettingsBridge();
 
 	const metadata = useMemo(() => ({
-		title: 'API console',
+		title: pakkiI18n.ts._pakki.apiConsole,
 		icon: 'ti ti-terminal-2',
 		needWideArea: true,
 	}), []);
@@ -200,20 +200,20 @@ export function PakkiApiConsolePage() {
 		h(PakkiInput, {
 			value: endpoint,
 			datalist: endpoints,
-			label: 'Endpoint',
+			label: pakkiI18n.ts._pakki.apiEndpoint,
 			placeholder: 'notes/show',
 			onChange: (next) => handleEndpointChange(String(next)),
 		}),
 		h(PakkiTextarea, {
 			value: body,
 			code: true,
-			label: 'Params (JSON or JSON5)',
+			label: pakkiI18n.ts._pakki.apiParams,
 			onChange: setBody,
 		}),
 		h('div', { className: styles.consoleMetaRow },
 			h(PakkiSwitch, {
 				checked: withCredential,
-				label: 'With credential',
+				label: pakkiI18n.ts._pakki.apiWithCredential,
 				onChange: setWithCredential,
 			}),
 			h(PakkiButton, {
@@ -224,7 +224,7 @@ export function PakkiApiConsolePage() {
 				wait: sending,
 				disabled: sending || endpoint.trim().length === 0,
 				dataTestId: 'api-console-send',
-			}, h('i', { className: 'ti ti-send', 'aria-hidden': true }), ' Send'),
+			}, h('i', { className: 'ti ti-send', 'aria-hidden': true }), ' ', pakkiI18n.ts.send),
 		),
 		),
 
@@ -248,7 +248,7 @@ export function PakkiApiConsolePage() {
 				code: true,
 				readonly: true,
 				tall: true,
-				label: 'Response',
+				label: pakkiI18n.ts._pakki.apiResponse,
 			}),
 		),
 	),

@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { getPakkiCopy } from '../core/pakki-copy.js';
 import { isPakkiTouchClick } from '../core/pakki-haptics.js';
 import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -66,7 +65,7 @@ function SandboxPage({ url }: { url: URL }) {
 		status === 'loading' && h('div', { role: 'progressbar', 'aria-label': pakkiI18n.ts.loading, className: styles.progress }),
 		status === 'blocked' && h('div', { role: 'status', className: styles.notice },
 			h('i', { className: 'ti ti-shield-lock', 'aria-hidden': true }),
-			getPakkiCopy('sandboxUnavailable'),
+			pakkiI18n.ts._pakki.sandboxUnavailable,
 		),
 	);
 }
@@ -109,7 +108,7 @@ function ExternalLinkPanel({ url, anchor, dispose }: PanelProps) {
 		if (animated) setOpen(false);
 		else dispose();
 	}, [animated, dispose]);
-	const label = getPakkiCopy('sandboxLabel').replace('{instance}', () => snapshot?.instanceName || window.location.host);
+	const label = pakkiI18n.tsx._pakki.sandboxLabel({ instance: snapshot?.instanceName || window.location.host });
 
 	useLayoutEffect(() => {
 		const surface = panel.current;
@@ -135,11 +134,11 @@ function ExternalLinkPanel({ url, anchor, dispose }: PanelProps) {
 			close();
 		} catch (error) {
 			console.warn('[pakki] Clipboard unavailable', error);
-			pakkiToast(getPakkiCopy('copyLinkFailed'));
+			pakkiToast(pakkiI18n.ts._pakki.copyLinkFailed);
 		}
 	};
 
-	const directLabel = getPakkiCopy('directOpen');
+	const directLabel = pakkiI18n.ts._pakki.directOpen;
 	const direct = h('a', {
 		href: url.href, rel: 'noopener noreferrer', target: '_blank',
 		className: cx('_button', browser ? styles.control : styles.action),
@@ -178,7 +177,7 @@ function ExternalLinkPanel({ url, anchor, dispose }: PanelProps) {
 		browser ? h(SandboxPage, { url }) : h('div', { className: styles.actions },
 			h('button', { type: 'button', ref: firstAction, className: cx('_button', styles.action, styles.primary), onClick: expand },
 				h('i', { className: 'ti ti-shield-lock', 'aria-hidden': true }),
-				h('span', null, getPakkiCopy('openSandbox'), h('small', null, getPakkiCopy('sandboxDetails'))),
+				h('span', null, pakkiI18n.ts._pakki.openSandbox, h('small', null, pakkiI18n.ts._pakki.sandboxDetails)),
 			),
 			direct,
 			h('button', { type: 'button', className: cx('_button', styles.action), onClick: () => void copy() },

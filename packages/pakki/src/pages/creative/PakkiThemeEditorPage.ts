@@ -231,7 +231,7 @@ export function PakkiThemeEditorPage() {
 								BG_COLORS.filter((c) => c.kind === 'light').map((color) => h('button', {
 									key: color.color,
 									type: 'button',
-									'aria-label': `Background ${color.color}`,
+									'aria-label': pakkiI18n.tsx._pakki.themeSwatchBackground({ color: color.color }),
 									className: cx(
 										styles.colorSwatch,
 										theme.props.bg === color.color && styles.colorSwatchActive,
@@ -246,7 +246,7 @@ export function PakkiThemeEditorPage() {
 								BG_COLORS.filter((c) => c.kind === 'dark').map((color) => h('button', {
 									key: color.color,
 									type: 'button',
-									'aria-label': `Background ${color.color}`,
+									'aria-label': pakkiI18n.tsx._pakki.themeSwatchBackground({ color: color.color }),
 									className: cx(
 										styles.colorSwatch,
 										theme.props.bg === color.color && styles.colorSwatchActive,
@@ -264,7 +264,7 @@ export function PakkiThemeEditorPage() {
 								ACCENT_COLORS.map((color) => h('button', {
 									key: color,
 									type: 'button',
-									'aria-label': `Accent ${color}`,
+									'aria-label': pakkiI18n.tsx._pakki.themeSwatchAccent({ color }),
 									className: cx(
 										styles.colorSwatch,
 										styles.colorSwatchAccent,
@@ -285,7 +285,7 @@ export function PakkiThemeEditorPage() {
 									return h('button', {
 										key: color.color,
 										type: 'button',
-										'aria-label': `Text ${color.color}`,
+										'aria-label': pakkiI18n.tsx._pakki.themeSwatchText({ color: color.color }),
 										className: cx(
 											styles.colorSwatch,
 											isActive && styles.colorSwatchActive,

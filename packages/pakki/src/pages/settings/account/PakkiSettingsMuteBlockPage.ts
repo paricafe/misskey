@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { normalizeCustomEmojiName } from '@@/js/emoji-name.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
+import { formatPakkiDateTime } from '../../../core/locale-format.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
 	usePakkiAccountDetails,
@@ -518,7 +519,7 @@ export function PakkiSettingsMuteBlockPage({
 			extractUser: (item) => item.mutee,
 			renderExtraMeta: (item) => h('div', null,
 				item.expiresAt
-					? `${pakkiI18n.ts.dateAndTime}: ${new Date(item.expiresAt).toLocaleString()}`
+					? `${pakkiI18n.ts.dateAndTime}: ${formatPakkiDateTime(item.expiresAt)}`
 					: pakkiI18n.ts.indefinitely,
 			),
 			onNavigate,

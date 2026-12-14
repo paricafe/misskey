@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
+import { formatPakkiNumber } from '../../core/locale-format.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -132,7 +133,7 @@ export function PakkiClickerPage() {
 	};
 
 	const metadata = useMemo(() => ({
-		title: 'Clicker',
+		title: pakkiI18n.ts._widgets.clicker,
 		icon: 'ti ti-cookie',
 	}), []);
 	usePakkiPageMetadata(metadata);
@@ -146,24 +147,24 @@ export function PakkiClickerPage() {
 				: !saveData
 					? h(PakkiLoading)
 					: h('div', { className: styles.clickerPanel },
-						h('div', { className: styles.clickerCps }, `${cps.toLocaleString()}cps`),
+						h('div', { className: styles.clickerCps }, `${formatPakkiNumber(cps)}cps`),
 						h('div', { className: styles.clickerCount, 'data-testid': 'count' },
 							h('i', { className: 'ti ti-cookie', 'aria-hidden': true }),
-							h('span', null, saveData.cookies.toLocaleString()),
+							h('span', null, formatPakkiNumber(saveData.cookies)),
 						),
 						h('button', {
 							type: 'button',
 							className: styles.clickerButton,
-							'aria-label': 'Click cookie',
+							'aria-label': pakkiI18n.ts._pakki.clickCookie,
 							onClick: handleCookieClick,
 						}, h('img', {
 							src: '/client-assets/cookie.png',
-							alt: 'Cookie',
+							alt: pakkiI18n.ts._pakki.cookieAlt,
 							className: styles.clickerImg,
 						})),
 						h('div', { className: styles.clickerStats },
-							h('span', null, `Total: ${saveData.totalCookies.toLocaleString()}`),
-							h('span', null, `Clicks: ${saveData.clicked.toLocaleString()}`),
+							h('span', null, `${pakkiI18n.ts.total}: ${formatPakkiNumber(saveData.totalCookies)}`),
+							h('span', null, pakkiI18n.tsx._pakki.clicksCount({ count: formatPakkiNumber(saveData.clicked) })),
 						),
 					),
 		),

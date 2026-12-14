@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { acct } from '@@/js/user.js';
 import { pakkiApi, pakkiApiGet } from '../../../core/api-client.js';
+import { formatPakkiDateTime } from '../../../core/locale-format.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiUserName } from '../../../note/PakkiUserName.js';
@@ -457,7 +458,7 @@ export function PakkiAdminUserPage({
 						expanded && assign && h('div', { className: styles.roleItemSub },
 							h('div', null, 'Assigned: ', h(PakkiTime, { time: assign.createdAt, mode: 'detail' })),
 							h('div', null, assign.expiresAt
-								? `Period: ${new Date(assign.expiresAt).toLocaleString()}`
+								? `Period: ${formatPakkiDateTime(assign.expiresAt)}`
 								: `Period: ${pakkiI18n.ts.indefinitely}`),
 						),
 					);

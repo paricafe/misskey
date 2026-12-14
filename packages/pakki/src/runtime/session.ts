@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { compareVersions, validate } from 'compare-versions';
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, version } from '@@/js/config.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
@@ -546,6 +547,14 @@ export function getServerContextUser(username: string, acctHost: string | null):
 export function getServerContextClip(clipId: string): Misskey.entities.Clip | null {
 	const ctx = readServerContext();
 	return ctx?.clip?.id === clipId ? ctx.clip : null;
+}
+
+export function recordClientVersion(current: string): boolean {
+	// Older Pakki builds only cached the instance version.
+	const previous = pakkiStorage.getItem('lastVersion') ?? pakkiStorage.getItem('v');
+	pakkiStorage.setItem('lastVersion', current);
+	return previous != null && previous !== current && validate(previous) && validate(current)
+		&& compareVersions(current, previous) > 0;
 }
 
 export { version as PAKKI_VERSION };

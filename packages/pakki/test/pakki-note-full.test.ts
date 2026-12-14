@@ -13,9 +13,8 @@ import {
 	resetPakkiApiRuntime,
 	setPakkiApiRuntime,
 } from '../src/index.js';
-import { formatPakkiCopy, getPakkiCopy } from '../src/core/pakki-copy.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
-import { setPakkiI18n } from '../src/core/runtime.js';
+import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import {
 	buildPakkiMorphFrame,
@@ -928,13 +927,13 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		const middleWrap = el.querySelector('[data-pakki-thread-middle="true"]')!;
 		const foldBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!;
 		expect(foldBtn.querySelector('.ti-chevrons-down')).not.toBeNull();
-		expect(foldBtn.textContent?.trim()).toBe(formatPakkiCopy('expandCollapsedNotes', 2));
+		expect(foldBtn.textContent?.trim()).toBe(pakkiI18n.tsx._pakki.expandCollapsedNotes({ n: 2 }));
 		expect(middleWrap.getAttribute('data-expanded')).toBe('false');
 		expect(middleWrap.hasAttribute('inert')).toBe(true);
 		act(() => {
 			foldBtn.click();
 		});
-		expect(foldBtn.textContent?.trim()).toBe(formatPakkiCopy('collapseCollapsedNotes', 2));
+		expect(foldBtn.textContent?.trim()).toBe(pakkiI18n.tsx._pakki.collapseCollapsedNotes({ n: 2 }));
 		expect(middleWrap.getAttribute('data-expanded')).toBe('true');
 		expect(middleWrap.hasAttribute('inert')).toBe(false);
 		expect(el.textContent).toContain('Step 2');
@@ -943,13 +942,13 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		// Parallel collapsed sibling branch toggle
 		const sibBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-siblings-toggle="true"]')!;
 		expect(sibBtn.querySelector('.ti-git-branch')).not.toBeNull();
-		expect(sibBtn.textContent?.trim()).toBe(formatPakkiCopy('expandMoreBranches', 1));
+		expect(sibBtn.textContent?.trim()).toBe(pakkiI18n.ts._pakki.expandMoreBranchesOne);
 		expect(sibBtn.getAttribute('aria-expanded')).toBe('false');
 		act(() => {
 			sibBtn.click();
 		});
 		expect(sibBtn.getAttribute('aria-expanded')).toBe('true');
-		expect(sibBtn.textContent?.trim()).toBe(formatPakkiCopy('collapseMoreBranches', 1));
+		expect(sibBtn.textContent?.trim()).toBe(pakkiI18n.ts._pakki.collapseMoreBranchesOne);
 		expect(el.querySelector('[data-pakki-thread-collapsed-siblings="true"]')?.getAttribute('data-expanded')).toBe('true');
 
 		const plan: PakkiMeasuredDotsPlan = {
@@ -973,7 +972,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		expect(scatterPhase.breakT).toBeGreaterThan(0);
 		expect(scatterPhase.curH).toBeGreaterThan(0);
 
-		expect(el.querySelector('[data-pakki-thread-full-discussion]')?.textContent).toBe(formatPakkiCopy('viewBranchReplies', 2));
+		expect(el.querySelector('[data-pakki-thread-full-discussion]')?.textContent).toBe(pakkiI18n.tsx._pakki.viewBranchReplies({ n: 2 }));
 	});
 
 	it('fetches and slices remote conversation gap notes in PakkiThreadFold', async () => {
@@ -996,7 +995,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		));
 
 		const toggleBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!;
-		expect(toggleBtn.textContent).toBe(getPakkiCopy('expandThread'));
+		expect(toggleBtn.textContent).toBe(pakkiI18n.ts._pakki.expandThread);
 		await act(async () => {
 			toggleBtn.click();
 		});

@@ -290,7 +290,7 @@ export function PakkiSettingsAccountDataPage() {
 				importExtras: h(PakkiRadios<NoteImportType>, {
 					value: noteType,
 					options: NOTE_TYPE_OPTIONS,
-					label: 'Origin',
+					label: pakkiI18n.ts._pakki.importSource,
 					onChange: (next) => setNoteType(next),
 				}),
 			}),

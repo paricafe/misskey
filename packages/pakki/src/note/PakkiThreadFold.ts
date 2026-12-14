@@ -4,7 +4,7 @@
  */
 
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { formatPakkiCopy, getPakkiCopy } from '../core/pakki-copy.js';
+import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiNoteSub } from './PakkiNoteSub.js';
 import { usePakkiNoteContext } from './note-context.js';
@@ -229,11 +229,15 @@ export function PakkiThreadFold({
 		toggle();
 	};
 
-	const replyCount = displayNotes.length;
-	const toggleLabel = loading ? getPakkiCopy('cancelThreadLoad')
-		: failed ? getPakkiCopy('retryThreadLoad')
-		: replyCount ? formatPakkiCopy(expanded ? 'collapseCollapsedNotes' : 'expandCollapsedNotes', replyCount)
-		: getPakkiCopy(expanded ? 'collapseThread' : 'expandThread');
+	const replyCount = Math.max(0, Math.floor(displayNotes.length));
+	const toggleLabel = loading ? pakkiI18n.ts._pakki.cancelThreadLoad
+		: failed ? pakkiI18n.ts._pakki.retryThreadLoad
+		: replyCount > 0 ? (
+			expanded
+				? (replyCount === 1 ? pakkiI18n.ts._pakki.collapseCollapsedNotesOne : pakkiI18n.tsx._pakki.collapseCollapsedNotes({ n: replyCount }))
+				: (replyCount === 1 ? pakkiI18n.ts._pakki.expandCollapsedNotesOne : pakkiI18n.tsx._pakki.expandCollapsedNotes({ n: replyCount }))
+		)
+		: expanded ? pakkiI18n.ts._pakki.collapseThread : pakkiI18n.ts._pakki.expandThread;
 
 	const showIdleDots = !expanded && !animating;
 

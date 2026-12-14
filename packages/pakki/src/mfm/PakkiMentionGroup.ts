@@ -5,8 +5,8 @@
 
 import { useCallback, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { getPakkiCopy } from '../core/pakki-copy.js';
 import { lerp, remapProgress } from '../core/pakki-motion.js';
+import { pakkiI18n } from '../core/runtime.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { toUnicodeHost } from './instance-info.js';
 import { resolveMfmLocalHost, usePakkiMfmContext, usePakkiMfmNavigate } from './mfm-context.js';
@@ -112,7 +112,7 @@ export function PakkiMentionGroup({
 	const overflowCount = Math.max(0, normalizedMembers.length - MAX_VISIBLE_MENTION_AVATARS);
 	const ariaLabel = normalizedMembers.map((m) => m.canonical).join(' ');
 	const popoverId = useId();
-	const popoverAriaLabel = getPakkiCopy('mentionListLabel');
+	const popoverAriaLabel = pakkiI18n.ts._pakki.mentionListLabel;
 
 	const anchorElRef = useRef<HTMLButtonElement | null>(null);
 	const triggerAtElRef = useRef<HTMLSpanElement | null>(null);

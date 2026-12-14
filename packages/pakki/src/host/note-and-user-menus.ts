@@ -119,9 +119,9 @@ export function openInstanceMenu(anchorEl: HTMLElement | null): void {
 
 	const toolsItems: PakkiMenuItemInput[] = [
 		{ type: 'link', to: '/scratchpad', text: i18n.ts.scratchpad, icon: 'ti ti-terminal-2' },
-		{ type: 'link', to: '/api-console', text: 'API Console', icon: 'ti ti-terminal-2' },
+		{ type: 'link', to: '/api-console', text: i18n.ts._pakki.apiConsole, icon: 'ti ti-terminal-2' },
 		{ type: 'link', to: '/clicker', text: '🍪👈', icon: 'ti ti-cookie' },
-		{ type: 'link', to: '/games', text: 'Games', icon: 'ti ti-device-gamepad-2' },
+		{ type: 'link', to: '/games', text: i18n.ts._pakki.games, icon: 'ti ti-device-gamepad-2' },
 	];
 	if (account && (account.isAdmin || account.policies?.canManageCustomEmojis)) {
 		toolsItems.push({

@@ -456,7 +456,7 @@ export function PakkiUserHomeTab({
 	user.isLocked && h('span', { className: styles.metaFlagIcon, title: pakkiI18n.ts.private },
 		h('i', { className: 'ti ti-lock', 'aria-hidden': true }),
 	),
-	user.isBot && h('span', { className: styles.metaFlagIcon, title: 'Bot' },
+	user.isBot && h('span', { className: styles.metaFlagIcon, title: pakkiI18n.ts._pakki.botBadge },
 		h('i', { className: 'ti ti-robot', 'aria-hidden': true }),
 	),
 	isSignedIn && !isEditingMemo && memoDraft === '' && h('button', {

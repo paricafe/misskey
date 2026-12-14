@@ -258,7 +258,7 @@ export function PakkiReversiIndexPage() {
 	};
 
 	const metadata = useMemo(() => ({
-		title: 'Reversi',
+		title: pakkiI18n.ts._reversi.reversi,
 		icon: 'ti ti-device-gamepad',
 	}), []);
 	usePakkiPageMetadata(metadata);

@@ -129,14 +129,14 @@ function renderEditableBlocks({
 						small: true,
 						iconOnly: true,
 						disabled: idx === 0,
-						ariaLabel: 'Move up',
+						ariaLabel: pakkiI18n.ts._pakki.moveUp,
 						onClick: () => onChange(moveArrayItem(blocks, idx, -1)),
 					}, h('i', { className: 'ti ti-arrow-up', 'aria-hidden': true })),
 					h(PakkiButton, {
 						small: true,
 						iconOnly: true,
 						disabled: idx === blocks.length - 1,
-						ariaLabel: 'Move down',
+						ariaLabel: pakkiI18n.ts._pakki.moveDown,
 						onClick: () => onChange(moveArrayItem(blocks, idx, 1)),
 					}, h('i', { className: 'ti ti-arrow-down', 'aria-hidden': true })),
 					h(PakkiButton, {
@@ -378,7 +378,7 @@ export function PakkiPageEditorPage({ initPageId }: PakkiPageEditorPageProps) {
 		if (!loadedPage) return;
 		const payload = {
 			...buildPayload(),
-			title: `${title} (copy)`,
+			title: pakkiI18n.tsx._pakki.titleCopy({ title }),
 			name: `${name}-copy-${Date.now().toString(36)}`,
 		};
 		const created = await pakkiApi<Misskey.entities.Page>('pages/create', payload);

@@ -45,10 +45,12 @@ import {
 	getServerContextUser,
 	normalizeUiMode,
 	patchAccount,
+	recordClientVersion,
 	setAccount,
 	subscribeSession,
 } from '@/runtime/session.js';
 import { isWideAreaRoutePath } from '@/runtime/router.js';
+import { pakkiStorage } from '@/runtime/storage.js';
 
 describe('pakki runtime foundations', () => {
 	beforeEach(() => {
@@ -59,6 +61,21 @@ describe('pakki runtime foundations', () => {
 		disposeStream();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+	});
+
+	it.each([
+		[null, null, false],
+		[null, '2026.12.0-pari.8', true],
+		['2026.12.0-pari.9', null, true],
+		['2026.12.0-pari.10', '2026.12.0-pari.7', false],
+		['2026.12.0-pari.11', null, false],
+		['invalid', null, false],
+	] as const)('records the client upgrade once from %s with cached server %s', (last, cached, expected) => {
+		const storage = new Map<string, string | null>([['lastVersion', last], ['v', cached]]);
+		vi.spyOn(pakkiStorage, 'getItem').mockImplementation(key => storage.get(key) ?? null);
+		vi.spyOn(pakkiStorage, 'setItem').mockImplementation((key, value) => { storage.set(key, value); });
+		expect(recordClientVersion('2026.12.0-pari.10')).toBe(expected);
+		expect(recordClientVersion('2026.12.0-pari.10')).toBe(false);
 	});
 
 	it('compiles monochrome light and dark contrast themes cleanly', () => {

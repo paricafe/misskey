@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { pakkiApi, pakkiApiGet } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
+import { formatPakkiNumber } from '../../../core/locale-format.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
 import { formatPakkiBytes } from '../../../note/note-context.js';
@@ -131,9 +132,9 @@ export function PakkiAboutChartsTab() {
 		{ value: 'notes', label: pakkiI18n.ts.notes },
 		...(shouldShowFederation
 			? [
-				{ value: 'ap-requests-inbox-received' as const, label: 'AP Requests: inboxReceived' },
-				{ value: 'ap-requests-deliver-succeeded' as const, label: 'AP Requests: deliverSucceeded' },
-				{ value: 'ap-requests-deliver-failed' as const, label: 'AP Requests: deliverFailed' },
+				{ value: 'ap-requests-inbox-received' as const, label: pakkiI18n.ts._pakki.apRequestsInboxReceived },
+				{ value: 'ap-requests-deliver-succeeded' as const, label: pakkiI18n.ts._pakki.apRequestsDeliverSucceeded },
+				{ value: 'ap-requests-deliver-failed' as const, label: pakkiI18n.ts._pakki.apRequestsDeliverFailed },
 			]
 			: []),
 	], [shouldShowFederation]);
@@ -304,7 +305,7 @@ export function PakkiAboutChartsTab() {
 				}));
 				subs.push({
 					id: '__other__',
-					label: '(other)',
+					label: `(${pakkiI18n.ts.other})`,
 					value: fedStats.otherFollowersCount,
 					color: '#80808080',
 				});
@@ -316,7 +317,7 @@ export function PakkiAboutChartsTab() {
 				}));
 				pubs.push({
 					id: '__other__',
-					label: '(other)',
+					label: `(${pakkiI18n.ts.other})`,
 					value: fedStats.otherFollowingCount,
 					color: '#80808080',
 				});
@@ -340,11 +341,11 @@ export function PakkiAboutChartsTab() {
 	}, [bridge]);
 
 	const formatLineValue = useCallback((val: number) => (
-		chartSrc === 'drive' ? formatPakkiBytes(val * 1000, 1) : val.toLocaleString()
+		chartSrc === 'drive' ? formatPakkiBytes(val * 1000, 1) : formatPakkiNumber(val)
 	), [chartSrc]);
 
 	return h('div', { className: '_gaps', 'data-pakki-about-tab': 'charts' },
-		h(PakkiFolder, { defaultOpen: true, label: 'Chart' },
+		h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts.charts },
 			h('div', { className: styles.chartControls },
 				h('div', { className: styles.chartControlGrow },
 					h(PakkiSelect<PakkiAboutChartSrc>, {
@@ -367,7 +368,7 @@ export function PakkiAboutChartsTab() {
 				}),
 			),
 		),
-		h(PakkiFolder, { defaultOpen: true, label: 'Active users heatmap' },
+		h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts._pakki.activeUsersHeatmap },
 			h('div', { style: { marginBottom: '12px' } },
 				h(PakkiSelect<PakkiHeatmapSrc>, {
 					value: heatmapSrc,
@@ -384,7 +385,7 @@ export function PakkiAboutChartsTab() {
 				}),
 			),
 		),
-		h(PakkiFolder, { defaultOpen: true, label: 'Retention rate' },
+		h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts._pakki.retentionRate },
 			h('div', { className: '_gaps' },
 				h('div', { className: cx('_panel', styles.chartPanel) },
 					h(PakkiMatrixHeatmap, {
@@ -403,21 +404,21 @@ export function PakkiAboutChartsTab() {
 				),
 			),
 		),
-		shouldShowFederation && h(PakkiFolder, { defaultOpen: true, label: 'Federation' },
+		shouldShowFederation && h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts.federation },
 			h('div', { className: styles.piesGrid },
 				h('div', { className: styles.pieCard },
-					h('div', { className: styles.pieTitle }, 'Sub'),
+					h('div', { className: styles.pieTitle }, pakkiI18n.ts._pakki.federationSub),
 					h(PakkiDoughnutChart, {
-						title: 'Sub',
+						title: pakkiI18n.ts._pakki.federationSub,
 						slices: subSlices,
 						loading: fedLoading,
 						onSelectSlice: handleSelectInstanceSlice,
 					}),
 				),
 				h('div', { className: styles.pieCard },
-					h('div', { className: styles.pieTitle }, 'Pub'),
+					h('div', { className: styles.pieTitle }, pakkiI18n.ts._pakki.federationPub),
 					h(PakkiDoughnutChart, {
-						title: 'Pub',
+						title: pakkiI18n.ts._pakki.federationPub,
 						slices: pubSlices,
 						loading: fedLoading,
 						onSelectSlice: handleSelectInstanceSlice,

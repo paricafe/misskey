@@ -49,4 +49,26 @@ describe('i18n', () => {
 		expect(i18n.tsx.bar.qux({ 0: 'hoge' })).toBe('qux hoge');
 		expect(i18n.tsx.bar.quux({ 0: 'hoge', 1: 'fuga' })).toBe('quux hoge fuga');
 	});
+	it.each([false, true])('invalidates tsxCache when locale is reassigned (devMode=%s)', (devMode) => {
+		const i18n = new I18n({
+			foo: 'foo-en',
+			bar: {
+				baz: 'baz-en',
+				qux: 'qux-en {0}' as unknown as ParameterizedString<'0'>,
+			},
+		}, devMode);
+
+		expect(i18n.tsx.bar.qux({ 0: 'v1' })).toBe('qux-en v1');
+
+		i18n.locale = {
+			foo: 'foo-ja',
+			bar: {
+				baz: 'baz-ja',
+				qux: 'qux-ja {0}' as unknown as ParameterizedString<'0'>,
+			},
+		};
+
+		expect(i18n.ts.foo).toBe('foo-ja');
+		expect(i18n.tsx.bar.qux({ 0: 'v2' })).toBe('qux-ja v2');
+	});
 });

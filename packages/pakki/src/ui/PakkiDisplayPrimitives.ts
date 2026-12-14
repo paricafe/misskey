@@ -265,9 +265,9 @@ export function PakkiRolePreview({
 			h('span', { className: styles.roleName }, role.name),
 			detailed && role.target != null && (
 				role.target === 'manual' && role.usersCount != null
-					? h('span', { className: styles.roleUsers }, `${role.usersCount} users`)
+					? h('span', { className: styles.roleUsers }, pakkiI18n.tsx.nUsers({ n: role.usersCount }))
 					: role.target === 'conditional'
-						? h('span', { className: styles.roleUsers }, '? users')
+						? h('span', { className: styles.roleUsers }, pakkiI18n.tsx.nUsers({ n: '?' }))
 						: null
 			),
 		),

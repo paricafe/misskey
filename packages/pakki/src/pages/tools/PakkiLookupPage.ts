@@ -130,7 +130,7 @@ export function PakkiLookupPage({
 					setState('done');
 					void pakkiAlert({
 						type: 'error',
-						text: 'Not a user',
+						text: pakkiI18n.ts._pakki.notAUser,
 					});
 				}
 			} else {

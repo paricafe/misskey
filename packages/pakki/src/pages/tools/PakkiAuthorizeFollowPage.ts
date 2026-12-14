@@ -126,8 +126,8 @@ export function PakkiAuthorizeFollowPage({
 					} else if (res?.type === 'Note') {
 						setResolved({ kind: 'note', note: res.object });
 					} else {
-						setErrorText('Not a user');
-						void pakkiAlert({ type: 'error', text: 'Not a user' });
+						setErrorText(pakkiI18n.ts._pakki.notAUser);
+						void pakkiAlert({ type: 'error', text: pakkiI18n.ts._pakki.notAUser });
 					}
 				} else {
 					const cleanAcct = targetParam.startsWith('acct:') ? targetParam.slice(5) : targetParam;

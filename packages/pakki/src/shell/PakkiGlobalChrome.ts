@@ -81,7 +81,7 @@ export function PakkiGlobalChrome({
 			onDismiss: onDismissStreamDisconnected ?? (() => {}),
 		}),
 		(isDevBuild || isBot || isSafeMode) && h('div', { className: styles.statusTickers },
-			isDevBuild && h('div', { className: styles.statusTickerItem }, 'DEV BUILD'),
+			isDevBuild && h('div', { className: styles.statusTickerItem }, pakkiI18n.ts._pakki.devBuild),
 			isBot && h('div', { className: styles.statusTickerItem }, pakkiI18n.ts.loggedInAsBot),
 			isSafeMode && h('div', { className: styles.statusTickerItem },
 				h('span', null, pakkiI18n.ts.safeModeEnabled),

@@ -94,7 +94,7 @@ function InviteCodeCard({
 					h(PakkiUserName, { user: invite.createdBy, nowrap: false }),
 					h('div', null, `(${invite.createdBy.id})`),
 				)
-				: h('div', null, 'system'),
+				: h('div', null, pakkiI18n.ts.system),
 		),
 		invite.used && h('div', null,
 			h('div', { className: styles.inviteDetailLabel }, pakkiI18n.ts.registeredUserUsingInviteCode),

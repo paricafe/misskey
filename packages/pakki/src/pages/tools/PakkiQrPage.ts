@@ -261,12 +261,12 @@ function PakkiQrShowPanel() {
 			}, h('img', {
 				className: styles.qrLogo,
 				src: '/client-assets/misskey.svg',
-				alt: 'Misskey Logo',
+				alt: pakkiI18n.ts._pakki.misskeyLogoAlt,
 			}))
 			: h('img', {
 				className: cx(styles.qrLogo, flipClass),
 				src: '/client-assets/misskey.svg',
-				alt: 'Misskey Logo',
+				alt: pakkiI18n.ts._pakki.misskeyLogoAlt,
 			}),
 	);
 }

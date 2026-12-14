@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ACHIEVEMENT_BADGES, ACHIEVEMENT_TYPES } from '@@/js/achievements.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
+import { formatPakkiDateTime } from '../../core/locale-format.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
@@ -100,7 +101,7 @@ export function PakkiAchievements({
 						h('div', { className: styles.header },
 							h('span', { className: styles.title }, tr?.title ?? achievement.name),
 							h('span', { className: styles.time },
-								h('time', { title: unlockedDate.toLocaleString() }, dateText),
+								h('time', { title: formatPakkiDateTime(unlockedDate) }, dateText),
 							),
 						),
 						h('div', { className: styles.description },

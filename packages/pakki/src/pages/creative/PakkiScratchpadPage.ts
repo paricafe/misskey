@@ -116,7 +116,7 @@ export function PakkiScratchpadPage() {
 							h('div', { className: styles.inspectorHeader },
 								h('span', null, item.type),
 								h('span', null, `(${item.id})`),
-								h('span', { className: styles.inspectorBadge }, item.shown ? 'shown' : 'hidden'),
+								h('span', { className: styles.inspectorBadge }, item.shown ? pakkiI18n.ts._pakki.stateShown : pakkiI18n.ts._pakki.stateHidden),
 							),
 							h('pre', { className: styles.inspectorProps }, item.propsJson),
 						)),

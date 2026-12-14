@@ -16,7 +16,7 @@ export function PakkiGamesIndexPage() {
 	const bridge = useOptionalPakkiBridge();
 
 	const metadata = useMemo(() => ({
-		title: 'Games',
+		title: pakkiI18n.ts._pakki.games,
 		icon: 'ti ti-device-gamepad',
 	}), []);
 	usePakkiPageMetadata(metadata);
@@ -27,11 +27,11 @@ export function PakkiGamesIndexPage() {
 		icon: 'ti ti-circles',
 	}, {
 		to: '/reversi',
-		title: 'Reversi',
+		title: pakkiI18n.ts._reversi.reversi,
 		icon: 'ti ti-grid-dots',
 	}, {
 		to: '/clicker',
-		title: 'Clicker',
+		title: pakkiI18n.ts._widgets.clicker,
 		icon: 'ti ti-cookie',
 	}], []);
 

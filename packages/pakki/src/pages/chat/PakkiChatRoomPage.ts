@@ -8,7 +8,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PakkiAutocompleteController } from '../../composer/autocomplete-controller.js';
 import { pakkiApi, pakkiUploadFile, subscribePakkiNote } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
-import { getPakkiCopy } from '../../core/pakki-copy.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { checkPakkiDragDataType, chooseDriveFile, chooseFileFromUrl, getPakkiDragData, isFileDragEvent, resolveDropEffectForDrag } from '../../drive/index.js';
 import { PakkiEmojiPicker } from '../../emoji/index.js';
@@ -629,7 +628,7 @@ function ChatRoom({
 		const invitee = await resolvePickedChatUser(bridge, { includeSelf: false, localOnly: snapshot?.federation === 'none' });
 		if (!invitee) return false;
 		if (invitee.host != null) {
-			const { canceled } = await pakkiConfirm({ type: 'question', text: getPakkiCopy('createGroupConfirmRemote') });
+			const { canceled } = await pakkiConfirm({ type: 'question', text: pakkiI18n.ts._pakki.createGroupConfirmRemote });
 			if (canceled) return false;
 			const memberships = await pakkiApi<Misskey.entities.ChatRoomMembership[]>('chat/rooms/members', { roomId: room.id, limit: 50 }).catch(() => []);
 			const nextPeerIds = [...new Set([room.ownerId, ...memberships.map((m) => m.userId), invitee.id])].filter((id) => id !== viewerEntity.id);
@@ -688,7 +687,7 @@ function ChatRoom({
 		if (room) {
 			tabs.push({ key: 'members', title: pakkiI18n.ts._chat.members, icon: 'ti ti-users' }, { key: 'search', title: pakkiI18n.ts.search, icon: 'ti ti-search' }, { key: 'info', title: pakkiI18n.ts.info, icon: 'ti ti-info-circle' });
 		} else if (isDirectGroup) {
-			tabs.push({ key: 'members', title: getPakkiCopy('groupMembers'), icon: 'ti ti-users-group' }, { key: 'search', title: pakkiI18n.ts.search, icon: 'ti ti-search' });
+			tabs.push({ key: 'members', title: pakkiI18n.ts._pakki.groupMembers, icon: 'ti ti-users-group' }, { key: 'search', title: pakkiI18n.ts.search, icon: 'ti ti-search' });
 		} else {
 			tabs.push({ key: 'search', title: pakkiI18n.ts.search, icon: 'ti ti-search' });
 		}

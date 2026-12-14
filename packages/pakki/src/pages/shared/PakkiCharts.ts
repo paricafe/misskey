@@ -4,6 +4,7 @@
  */
 
 import { createElement, useId, useMemo, useState } from 'react';
+import { formatPakkiNumber } from '../../core/locale-format.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
@@ -118,7 +119,7 @@ export type PakkiBarChartProps = {
 };
 
 function defaultFormatNumber(value: number): string {
-	return Number.isInteger(value) ? value.toLocaleString() : value.toFixed(1);
+	return Number.isInteger(value) ? formatPakkiNumber(value) : value.toFixed(1);
 }
 
 export function PakkiLineChart({
@@ -679,7 +680,7 @@ export function PakkiDoughnutChart({
 					}),
 				),
 				h('div', { className: styles.doughnutCenter },
-					h('span', { className: styles.doughnutValue }, (activeSlice?.value ?? total).toLocaleString()),
+					h('span', { className: styles.doughnutValue }, formatPakkiNumber(activeSlice?.value ?? total)),
 					h('span', { className: styles.doughnutSub }, activeSlice?.label ?? title ?? ''),
 				),
 			),
@@ -698,7 +699,7 @@ export function PakkiDoughnutChart({
 						h('span', { className: styles.legendSwatch, style: { background: color } }),
 						h('span', null, slice.label),
 					),
-					h('span', { className: styles.doughnutRowCount }, slice.value.toLocaleString()),
+					h('span', { className: styles.doughnutRowCount }, formatPakkiNumber(slice.value)),
 					);
 				}),
 			),

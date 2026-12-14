@@ -271,14 +271,14 @@ export function PakkiPollEditor({
 				type: 'button',
 				className: cx('_button', styles.actionBtn),
 				'data-pakki-poll-action': 'move-up',
-				'aria-label': `Move up ${i + 1}`,
+				'aria-label': pakkiI18n.tsx._pakki.moveUpItem({ n: i + 1 }),
 				onClick: () => reorderChoice(i, i - 1),
 			}, h('i', { className: 'ti ti-chevron-up' })),
 			i < choices.length - 1 && h('button', {
 				type: 'button',
 				className: cx('_button', styles.actionBtn),
 				'data-pakki-poll-action': 'move-down',
-				'aria-label': `Move down ${i + 1}`,
+				'aria-label': pakkiI18n.tsx._pakki.moveDownItem({ n: i + 1 }),
 				onClick: () => reorderChoice(i, i + 1),
 			}, h('i', { className: 'ti ti-chevron-down' })),
 			h('button', {

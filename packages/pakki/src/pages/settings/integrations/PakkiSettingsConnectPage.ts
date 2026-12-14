@@ -135,12 +135,12 @@ export function PakkiSettingsConnectPage({ onNavigate }: PakkiSettingsConnectPag
 				to: '/api-console',
 				icon: h('i', { className: 'ti ti-terminal-2', 'aria-hidden': true }),
 				onClick: (ev) => handleNavigate(ev, '/api-console'),
-			}, 'API console'),
+			}, pakkiI18n.ts._pakki.apiConsole),
 			h(PakkiFormLink, {
 				to: '/api-doc',
 				behavior: 'browser',
 				icon: h('i', { className: 'ti ti-book', 'aria-hidden': true }),
-			}, 'API doc'),
+			}, pakkiI18n.ts._pakki.apiDoc),
 		),
 		),
 		h(PakkiFormSection, {

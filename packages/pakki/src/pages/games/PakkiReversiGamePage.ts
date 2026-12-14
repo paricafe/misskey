@@ -206,7 +206,7 @@ function PakkiReversiSettingsView({
 					key: `${y}-${x}`,
 					type: 'button',
 					className: cx(styles.mapEditorCell, pixel === ' ' && styles.mapEditorCellNone),
-					'aria-label': `Cell ${x},${y}`,
+					'aria-label': pakkiI18n.tsx._pakki.reversiCell({ x, y }),
 					onClick: () => handleMapCellClick(y, x, pixel),
 				},
 				pixel === 'b'
@@ -589,7 +589,7 @@ function PakkiReversiBoardView({
 							key: pos,
 							type: 'button',
 							disabled: isNone,
-							'aria-label': `Square ${pos}`,
+							'aria-label': pakkiI18n.tsx._pakki.reversiSquare({ pos }),
 							className: cx(
 								styles.boardCell,
 								isEmpty && styles.boardCellEmpty,
@@ -747,7 +747,7 @@ export function PakkiReversiGamePage({ gameId }: PakkiReversiGamePageProps) {
 	}, []);
 
 	const metadata = useMemo(() => ({
-		title: 'Reversi',
+		title: pakkiI18n.ts._reversi.reversi,
 		icon: 'ti ti-device-gamepad',
 	}), []);
 	usePakkiPageMetadata(metadata);

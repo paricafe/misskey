@@ -23,18 +23,20 @@ export type PakkiAnnouncementItem = {
 };
 
 export function PakkiReloadSuggestionBanner({
+	message,
 	showing,
 	onReload,
 	onSkip,
 }: {
 	showing: boolean;
+	message?: string;
 	onReload: () => void;
 	onSkip: () => void;
 }) {
 	if (!showing) return null;
-	return h('div', { className: styles.bannerBarAccent },
+	return h('div', { className: styles.bannerBarAccent, role: 'status', 'data-version-update': message ? '' : undefined },
 		h('span', { className: styles.bannerIcon }, h(PakkiAnnouncementIcon, {})),
-		h('span', { className: styles.bannerTitleStatic }, pakkiI18n.ts.reloadRequiredToApplySettings),
+		h('span', { className: styles.bannerTitleStatic }, message ?? pakkiI18n.ts.reloadRequiredToApplySettings),
 		h('span', { className: styles.bannerBody },
 			h('button', { type: 'button', className: '_textButton', style: { color: 'var(--MI_THEME-fgOnAccent)' }, onClick: onReload }, pakkiI18n.ts.reload),
 			' | ',
@@ -129,7 +131,7 @@ export function PakkiTopBanners({
 	themePreview,
 	announcements,
 }: {
-	reloadSuggestion?: { showing: boolean; onReload: () => void; onSkip: () => void };
+	reloadSuggestion?: { message?: string; showing: boolean; onReload: () => void; onSkip: () => void };
 	preferenceRestore?: { showing: boolean; onRestore: () => void; onSkip: () => void };
 	themePreview?: { showing: boolean; onRestore: () => void; onOpenSettings: () => void };
 	announcements?: { items: readonly PakkiAnnouncementItem[]; onNavigateAnnouncement?: (id: string) => void };

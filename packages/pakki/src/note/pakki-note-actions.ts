@@ -5,9 +5,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
-import { numberFormat } from '@@/js/intl-const.js';
 import { getScrollContainer, getScrollPosition, getStickyBottom, getStickyTop } from '@@/js/scroll.js';
 import { pakkiApi } from '../core/api-client.js';
+import { formatPakkiNumber } from '../core/locale-format.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { getPakkiCachedThreadConversation } from '../timeline/thread-lookup.js';
 import { checkPakkiWordMute } from './note-context.js';
@@ -19,9 +19,7 @@ export const PAKKI_MOVE_CANCEL_PX = 10;
 
 type Visibility = (typeof Misskey.noteVisibilities)[number];
 
-export function formatPakkiNumber(n?: number): string {
-	return n == null ? 'N/A' : numberFormat.format(n);
-}
+export { formatPakkiNumber };
 
 export function getPakkiAppearNote(note: Misskey.entities.Note): Misskey.entities.Note {
 	return Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;

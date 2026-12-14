@@ -5,22 +5,23 @@
 
 import { useSyncExternalStore } from 'react';
 
-let reloadSuggested = false;
+type ReloadReason = 'settings' | 'version';
+let reloadSuggested: ReloadReason | null = null;
 const listeners = new Set<() => void>();
 
-export function suggestReload(): void {
-	if (reloadSuggested) return;
-	reloadSuggested = true;
+export function suggestReload(reason: ReloadReason = 'settings'): void {
+	if (reloadSuggested === reason || reloadSuggested === 'version') return;
+	reloadSuggested = reason;
 	for (const fn of [...listeners]) fn();
 }
 
 export function dismissReloadSuggestion(): void {
 	if (!reloadSuggested) return;
-	reloadSuggested = false;
+	reloadSuggested = null;
 	for (const fn of [...listeners]) fn();
 }
 
-export function getReloadSuggested(): boolean {
+export function getReloadSuggested(): ReloadReason | null {
 	return reloadSuggested;
 }
 
@@ -29,6 +30,39 @@ export function subscribeReloadSuggest(listener: () => void): () => void {
 	return () => listeners.delete(listener);
 }
 
-export function useReloadSuggested(): boolean {
+export function useReloadSuggested(): ReloadReason | null {
 	return useSyncExternalStore(subscribeReloadSuggest, getReloadSuggested, getReloadSuggested);
+}
+
+export function watchModuleLoadFailures(version: string): () => void {
+	const controller = new AbortController();
+	let checking = false;
+	const checkVersion = async () => {
+		if (checking || reloadSuggested === 'version') return;
+		checking = true;
+		try {
+			const response = await window.fetch('/api/meta', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ detail: false }),
+				cache: 'no-store',
+				credentials: 'omit',
+				signal: controller.signal,
+			});
+			if (!response.ok) return;
+			const meta = await response.json();
+			if (!controller.signal.aborted && typeof meta?.version === 'string' && meta.version.trim() && meta.version !== version) {
+				suggestReload('version');
+			}
+		} catch (error) {
+			if (!controller.signal.aborted) console.warn('[pakki] Failed to check client version', error);
+		} finally {
+			checking = false;
+		}
+	};
+	window.addEventListener('vite:preloadError', checkVersion);
+	return () => {
+		window.removeEventListener('vite:preloadError', checkVersion);
+		controller.abort();
+	};
 }

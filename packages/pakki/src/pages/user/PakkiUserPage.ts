@@ -296,7 +296,7 @@ export function buildPakkiUserHeaderTabs({
 	if (devMode || activeTab === 'raw') {
 		tabs.push({
 			key: 'raw',
-			title: 'Raw',
+			title: pakkiI18n.ts._pakki.rawData,
 			icon: 'ti ti-code',
 		});
 	}

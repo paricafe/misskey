@@ -493,7 +493,7 @@ function ExploreRolesPanel() {
 								h('div', { className: styles.roleCardTitle },
 									h('span', { className: styles.roleCardIcon }, renderRoleBadgeIcon(role)),
 									h('span', { className: styles.roleCardName }, role.name),
-									role.target === 'manual' && h('span', { className: styles.roleCardUsersCount }, `${role.usersCount} users`),
+									role.target === 'manual' && h('span', { className: styles.roleCardUsersCount }, pakkiI18n.tsx.nUsers({ n: role.usersCount })),
 									h('a', {
 										href: `/roles/${role.id}`,
 										className: styles.roleCardOpenLink,

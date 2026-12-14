@@ -15,7 +15,6 @@ import {
 	MIN_PAKKI_FONT_SIZE,
 	subscribePakkiFontSize,
 } from '../../../core/font-size.js';
-import { getPakkiCopy } from '../../../core/pakki-copy.js';
 import { getPakkiTheme } from '../../../core/pakki-palette.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
 import {
@@ -247,20 +246,20 @@ function ReadingOptions() {
 	const serif = 'New York + Noto Serif CJK';
 	const sans = 'Lexend + Noto Sans CJK';
 	const fontOptions: readonly { value: PakkiFontPreset; label: string; families: string[] }[] = [
-		{ value: 'rcmd', label: getPakkiCopy('pakkiFontRcmd'), families: [serif, sans] },
-		{ value: 'serif', label: getPakkiCopy('pakkiFontSerif'), families: [serif] },
-		{ value: 'sans', label: getPakkiCopy('pakkiFontSans'), families: [sans] },
-		{ value: 'system', label: getPakkiCopy('pakkiFontSystem'), families: [getPakkiCopy('pakkiFontSystemStack')] },
+		{ value: 'rcmd', label: pakkiI18n.ts._pakki.pakkiFontRcmd, families: [serif, sans] },
+		{ value: 'serif', label: pakkiI18n.ts._pakki.pakkiFontSerif, families: [serif] },
+		{ value: 'sans', label: pakkiI18n.ts._pakki.pakkiFontSans, families: [sans] },
+		{ value: 'system', label: pakkiI18n.ts._pakki.pakkiFontSystem, families: [pakkiI18n.ts._pakki.pakkiFontSystemStack] },
 	];
 
 	const contrastOptions: readonly { value: PakkiContrastLevel; label: string }[] = [
-		{ value: 'high', label: getPakkiCopy('pakkiContrastHigh') },
-		{ value: 'medium', label: getPakkiCopy('pakkiContrastMedium') },
-		{ value: 'low', label: getPakkiCopy('pakkiContrastLow') },
+		{ value: 'high', label: pakkiI18n.ts._pakki.pakkiContrastHigh },
+		{ value: 'medium', label: pakkiI18n.ts._pakki.pakkiContrastMedium },
+		{ value: 'low', label: pakkiI18n.ts._pakki.pakkiContrastLow },
 	];
 
-	const fontLabel = getPakkiCopy('pakkiFontSetting');
-	const contrastLabel = getPakkiCopy('pakkiContrastSetting');
+	const fontLabel = pakkiI18n.ts._pakki.pakkiFontSetting;
+	const contrastLabel = pakkiI18n.ts._pakki.pakkiContrastSetting;
 
 	return h(
 		Fragment,
@@ -290,7 +289,7 @@ function ReadingOptions() {
 									h('strong', { className: styles.pariPreviewTitle }, pakkiI18n.ts.preview),
 									h('span', { className: styles.pariPreviewMeta }, '@pakki · 18:24'),
 								),
-								h('p', { className: styles.pariPreviewText }, getPakkiCopy('pakkiFontSample')),
+								h('p', { className: styles.pariPreviewText }, pakkiI18n.ts._pakki.pakkiFontSample),
 							),
 						},
 						h(
@@ -337,7 +336,7 @@ function ReadingOptions() {
 							h('span', { className: styles.pariFontFamilies },
 								option.families.map((family, index) => h('span', { key: family },
 									option.value === 'rcmd' && h('span', { className: styles.pariFontRole },
-										getPakkiCopy(index === 0 ? 'pakkiFontReading' : 'pakkiFontInterface'),
+										index === 0 ? pakkiI18n.ts._pakki.pakkiFontReading : pakkiI18n.ts._pakki.pakkiFontInterface,
 									),
 									family,
 								)),
@@ -346,7 +345,7 @@ function ReadingOptions() {
 							);
 						}),
 					),
-					visible('pakkiFont') && h('p', { className: styles.pariFontFallback }, getPakkiCopy('pakkiFontFallback')),
+					visible('pakkiFont') && h('p', { className: styles.pariFontFallback }, pakkiI18n.ts._pakki.pakkiFontFallback),
 				),
 			),
 		),
