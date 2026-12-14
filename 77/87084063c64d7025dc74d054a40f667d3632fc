@@ -1,0 +1,36 @@
+packages/backend/test/unit/ClipService.ts
+  f673080d5fd013ca 67-84
+packages/backend/src/core/ClipService.ts
+  f673080d5fd013ca 6,18,123-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "7787084063c64d7025dc74d054a40f667d3632fc",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 38,
+      "total_deletions": 2,
+      "accepted_lines": 38,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/test/unit/ClipService.ts": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
+        "packages/backend/src/core/ClipService.ts": {
+          "additions": 20,
+          "deletions": 2,
+          "accepted_lines": 20
+        }
+      }
+    }
+  }
+}
