@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
-import { PAKKI_EASING, PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, canPreviewPakkiPan, isPakkiDrawerOpen, pakkiPanDistance, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { isHorizontalFlick, isHorizontalSwipe, setPakkiHorizontalSwipeActive } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { PakkiTab } from './PakkiTabs.js';
@@ -46,6 +46,7 @@ type SwipeGesture = {
 	startY: number;
 	source: 'pointer' | 'touch' | null;
 	horizontal: boolean;
+	previewing: boolean;
 };
 
 // Touch delivery can skip the last move or end in a tiny correction. Use the
@@ -183,7 +184,7 @@ export function PakkiSwiper<K extends string = string>({
 		// At a shared edge, the first horizontal movement selects one owner until release.
 		const outward = edge === 'start' ? 1 : edge === 'end' ? -1 : 0;
 		allowedSignRef.current = nested ? outward : -outward;
-		gestureRef.current = { startX: touch.screenX, startY: touch.screenY, source: null, horizontal: false };
+		gestureRef.current = { startX: touch.screenX, startY: touch.screenY, source: null, horizontal: false, previewing: false };
 		overswipeEngagedRef.current = false;
 		overswipeDeltaRef.current = 0;
 		swipeWidthRef.current = rootRef.current?.clientWidth ?? 0;
@@ -203,10 +204,12 @@ export function PakkiSwiper<K extends string = string>({
 		const dx = screenX - gesture.startX;
 		const dy = screenY - gesture.startY;
 
-		if (!gesture.horizontal && Math.max(Math.abs(dx), Math.abs(dy)) <= PAKKI_SWIPE_LOCK_PX) return;
+		const tentative = !gesture.horizontal && Math.max(Math.abs(dx), Math.abs(dy)) <= PAKKI_SWIPE_LOCK_PX;
+		if (tentative && !gesture.previewing && !canPreviewPakkiPan(dx, dy)) return;
 		if (allowedSignRef.current * dx < 0) {
-			if (!gesture.horizontal) gestureRef.current = null;
-			else onSwipeProgress?.(0, swipeWidthRef.current);
+			if (gesture.horizontal) onSwipeProgress?.(0, swipeWidthRef.current);
+			else if (gesture.previewing) cancelGesture();
+			else if (!tentative) gestureRef.current = null;
 			return;
 		}
 		const now = Date.now();
@@ -218,18 +221,18 @@ export function PakkiSwiper<K extends string = string>({
 		if (!gesture.horizontal) {
 			// A long press may have opened a menu since touchstart.
 			if (!isHorizontalSwipe(dx, dy) || isPakkiDrawerOpen()) {
-				resetTouchState();
+				cancelGesture();
 				return;
 			}
-			gesture.horizontal = true;
+			gesture.previewing = tentative;
+			gesture.horizontal = !tentative;
 		}
 
 		const samples = samplesRef.current;
 		while (samples.length > 1 && samples[1].time <= time - FLICK_WINDOW_MS) samples.shift();
 		samples.push({ x: dx, time });
 
-		// Consume the direction lock once visually, but keep raw travel for release.
-		const travel = Math.sign(dx) * Math.max(0, Math.abs(dx) - PAKKI_SWIPE_LOCK_PX);
+		const travel = pakkiPanDistance(dx);
 		if (overswipeEngagedRef.current && travel <= 0) {
 			overswipeEngagedRef.current = false;
 			overswipeDeltaRef.current = 0;
@@ -278,6 +281,7 @@ export function PakkiSwiper<K extends string = string>({
 		setPullDistance(Math.sign(travel) * Math.min(Math.abs(travel), MAX_SWIPE_DISTANCE));
 	}, [
 		allowOverswipeStart,
+		cancelGesture,
 		canSwipeTabs,
 		canTrackSwipe,
 		isAtEndEdge,
@@ -286,7 +290,6 @@ export function PakkiSwiper<K extends string = string>({
 		onOverswipeEnd,
 		onOverswipeMove,
 		onSwipeProgress,
-		resetTouchState,
 	]);
 
 	const handleTouchEnd = useCallback((ev: TouchEvent<HTMLDivElement>) => {
@@ -303,7 +306,7 @@ export function PakkiSwiper<K extends string = string>({
 			onOverswipeEnd?.({
 				deltaX: overswipeDeltaRef.current,
 				velocityX,
-				canceled: false,
+				canceled: !gesture.horizontal,
 			});
 			resetTouchState();
 			return;

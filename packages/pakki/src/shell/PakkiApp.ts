@@ -5,7 +5,7 @@
 
 import { Suspense, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider } from '../core/host-context.js';
-import { PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen } from '../core/pakki-motion.js';
+import { PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen, pakkiPanDistance } from '../core/pakki-motion.js';
 import {
 	getPakkiReactRoutesVersion,
 	matchPakkiReactRoute,
@@ -417,7 +417,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}
 			lastX = ev.clientX;
 			lastTime = now;
-			applyStageDragOffset(dx, true);
+			applyStageDragOffset(pakkiPanDistance(dx), true);
 		};
 
 		const onPointerFinish = (ev: PointerEvent, canceled: boolean) => {
@@ -535,7 +535,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}
 			lastX = touch.clientX;
 			lastTime = now;
-			applyStageDragOffset(dx);
+			applyStageDragOffset(pakkiPanDistance(dx));
 		};
 
 		const onTouchFinish = (ev: TouchEvent, canceled: boolean) => {

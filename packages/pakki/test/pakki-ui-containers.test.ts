@@ -503,7 +503,7 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		expect(hasScrolledNestedContainer(nestedScroller, scrollHost)).toBe(false);
 	});
 
-	it('pans only beyond the direction lock, samples one move stream and releases from the full gesture', () => {
+	it('ramps into a 1:1 pan, samples one move stream and releases from the full gesture', () => {
 		const onSwipeProgress = vi.fn();
 		const onTabChange = vi.fn();
 		const container = mount(createElement(PakkiSwiper, {
@@ -520,14 +520,17 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 			act(() => { swiper.dispatchEvent(ev); });
 		};
 		send('touchstart', 0, 0);
-		send('pointermove', -8, 16);
+		send('pointermove', -2, 4);
+		send('pointermove', -4, 8, 3);
 		expect(onSwipeProgress).not.toHaveBeenCalled();
+		send('pointermove', -5, 12);
+		send('pointermove', -8, 16);
 		send('pointermove', -9, 32);
 		send('pointermove', -10, 48);
 		send('pointermove', -17, 64);
 		send('touchmove', -16, 65);
 		send('pointermove', -9, 80);
-		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([-1, -2, -9, -1]);
+		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([-0.375, -1.5, -49 / 24, -64 / 24, -9, -49 / 24]);
 		send('touchcancel', -9, 90);
 		expect(getPakkiHorizontalSwipeActive()).toBe(false);
 
@@ -536,7 +539,7 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		send('touchmove', 9, 120);
 		send('touchmove', 10, 140);
 		send('touchmove', 110, 700);
-		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([1, 2, 102]);
+		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([49 / 24, 64 / 24, 102]);
 		send('touchend', 110, 910);
 		expect(onTabChange).toHaveBeenCalledExactlyOnceWith('a');
 
@@ -546,7 +549,7 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		send('pointercancel', 11, 1030, 24);
 		send('touchmove', 120, 1040, 210);
 		send('touchend', 120, 1050, 210);
-		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([2, null]);
+		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([64 / 24, null]);
 		expect(onTabChange).toHaveBeenCalledTimes(1);
 
 		onSwipeProgress.mockClear();
@@ -558,7 +561,7 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		send('pointermove', -130, 1510);
 		send('touchend', -130, 1520);
 		expect(getPakkiHorizontalSwipeActive()).toBe(false);
-		expect(onSwipeProgress.mock.calls.every(([x]) => x === null)).toBe(true);
+		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([-16 / 24, null]);
 		expect(onTabChange).toHaveBeenCalledTimes(1);
 		drawer.remove();
 	});
@@ -645,11 +648,11 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		act(() => swiperEl.dispatchEvent(startEv));
 
 		const slide = swiperEl.firstElementChild as HTMLElement;
-		for (const distance of [8, 9, 10, 20, 9, 8]) {
+		for (const [distance, travel] of [[2, 0], [5, 0.375], [8, 1.5], [14, 6], [20, 12], [8, 1.5], [2, 0]] as const) {
 			const ev = new window.Event('touchmove', { bubbles: true });
 			Object.assign(ev, { touches: [{ screenX: 180 - distance, screenY: 101 }] });
 			act(() => swiperEl.dispatchEvent(ev));
-			expect(slide.style.transform).toBe(`translateX(${8 - distance}px)`);
+			expect(slide.style.transform).toBe(`translateX(${-travel}px)`);
 		}
 		const moveEv = new window.Event('touchmove', { bubbles: true });
 		Object.defineProperty(moveEv, 'touches', { value: [{ clientX: 70, screenX: 70, screenY: 102 }] });

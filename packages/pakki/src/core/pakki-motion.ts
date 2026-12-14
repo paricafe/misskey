@@ -494,6 +494,20 @@ export function hasScrolledNestedContainer(target: EventTarget | null, boundary:
 
 export const PAKKI_LEFT_EDGE_SWIPE_PX = 28;
 export const PAKKI_SWIPE_LOCK_PX = 8;
+const PAN_SLOP = 2;
+const PAN_RAMP = 2 * (PAKKI_SWIPE_LOCK_PX - PAN_SLOP);
+
+export function canPreviewPakkiPan(dx: number, dy: number): boolean {
+	return Math.abs(dx) > PAN_SLOP && Math.abs(dy) <= Math.abs(dx) * 0.5;
+}
+
+// Integrate a linear speed ramp. At the join, both position and speed match the old 1:1 track.
+export function pakkiPanDistance(dx: number): number {
+	const travel = Math.max(0, Math.abs(dx) - PAN_SLOP);
+	return travel < PAN_RAMP
+		? Math.sign(dx) * travel * travel / (2 * PAN_RAMP)
+		: dx - Math.sign(dx) * PAKKI_SWIPE_LOCK_PX;
+}
 
 export function isPakkiDrawerOpen(): boolean {
 	return typeof window !== 'undefined' && !!window.document.querySelector('[data-pakki-note-action-drawer-root], [data-pakki-drawer-open="true"]');

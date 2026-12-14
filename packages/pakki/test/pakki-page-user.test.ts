@@ -770,14 +770,14 @@ describe('PakkiUserPage tab gestures', () => {
 		touch('touchmove', 99);
 		expect(indicator.style.getPropertyValue('--pan-left')).toBe('41px');
 		expect(indicator.style.getPropertyValue('--pan-width')).toBe('75px');
-		touch('touchmove', 294);
+		touch('touchmove', 300);
 		expect(deck.style.getPropertyValue('--pan-x')).toBe('0px');
 		expect(deck.hasAttribute('data-dragging')).toBe(true);
 		expect(indicator.style.getPropertyValue('--pan-left')).toBe('4px');
 		expect(indicator.style.getPropertyValue('--pan-width')).toBe('70px');
-		touch('touchmove', 293);
-		expect(deck.style.getPropertyValue('--pan-x')).toBe('-1px');
-		touch('touchcancel', 293);
+		touch('touchmove', 296);
+		expect(parseFloat(deck.style.getPropertyValue('--pan-x'))).toBeCloseTo(-2 / 3);
+		touch('touchcancel', 296);
 		expect(deck.hasAttribute('data-dragging')).toBe(false);
 		expect(indicator.hasAttribute('data-panning')).toBe(false);
 		expect(navigate).not.toHaveBeenCalled();
