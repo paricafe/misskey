@@ -10,6 +10,7 @@ import { PakkiNoteSub } from './PakkiNoteSub.js';
 import { usePakkiNoteContext } from './note-context.js';
 import { fetchPakkiThreadConversation, getPakkiThreadConversation } from './pakki-note-actions.js';
 import {
+	PAKKI_THREAD_FOLD_EXPAND_MS,
 	PAKKI_THREAD_MORPH_MAX_AVATARS,
 	PAKKI_THREAD_MORPH_SLOTS,
 	evaluatePakkiThreadFoldRowOffset,
@@ -151,6 +152,7 @@ export function PakkiThreadFold({
 			const rows = rowWrapRefs.current.slice(0, displayNotes.length);
 			let previousScale = -1;
 			return {
+				expandMs: PAKKI_THREAD_FOLD_EXPAND_MS,
 				frame(timelineT, height) {
 					plan.totalHeight = height;
 					const state = evaluatePakkiThreadFoldTimeline(timelineT, plan);

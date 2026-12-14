@@ -13,6 +13,7 @@ import type * as Misskey from 'misskey-js';
 import type { FocusEvent, PointerEvent } from 'react';
 
 export type PakkiThreadReveal = {
+	expandMs?: number;
 	frame: (progress: number, height: number) => number;
 	clear: () => void;
 };
@@ -209,7 +210,7 @@ export function usePakkiThreadReveal(
 		const motion = runPakkiTween({
 			from: start,
 			to: target,
-			durationMs: (target ? PAKKI_THREAD_EXPAND_MS : PAKKI_THREAD_COLLAPSE_MS) * Math.abs(target - start),
+			durationMs: (target ? plan.expandMs ?? PAKKI_THREAD_EXPAND_MS : PAKKI_THREAD_COLLAPSE_MS) * Math.abs(target - start),
 			easing: t => t,
 			onUpdate: paint,
 			onComplete: settle,

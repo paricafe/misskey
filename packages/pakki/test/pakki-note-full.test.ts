@@ -292,6 +292,39 @@ describe('Batch 1.5 pure logic & helpers', () => {
 		expect(getPakkiThreadConversation('target-1')).toBeNull();
 	});
 
+	it.each([1, 2, 3])('extends the thread line into each dot before revealing %i replies', count => {
+		const plan: PakkiMeasuredDotsPlan = {
+			foldRowHeight: 60,
+			totalHeight: 120 * count,
+			dotCenters: [23.5, 30, 36.5].map(y => ({ x: 42, y })),
+			targets: Array.from({ length: count }, (_, i) => ({ x: 42, centerY: 80 + 120 * i, size: 40, avatarUrl: TINY_IMG_DATA })),
+			lineTargets: [],
+		};
+		const sample = (t: number) => evaluatePakkiThreadFoldTimeline(t, plan);
+		const midway = sample(0.12);
+		expect(midway.rootLineScale).toBeGreaterThan(0);
+		expect(midway.rootLineScale).toBeLessThan(1);
+		expect(midway.foldSpineScale).toBe(0);
+		const hit = [false, false, false];
+		for (let frame = 0; frame <= 60; frame++) {
+			const state = sample(frame / 60);
+			const tip = state.foldSpineScale * plan.foldRowHeight;
+			if (tip > 0) expect(state.rootLineScale).toBe(1);
+			if (state.curH > 0) expect(tip).toBeGreaterThanOrEqual(plan.dotCenters[2].y);
+			for (const item of state.items) {
+				const size = item.kind === 'line' ? item.width : item.targetSize * item.scale;
+				if (tip <= plan.dotCenters[item.index].y) expect(size).toBeCloseTo(3.5);
+				if (size > 4 && !hit[item.index]) {
+					if (item.index > 0) expect(hit[item.index - 1]).toBe(true);
+					if (item.index < 2) expect(state.curH).toBe(0);
+					hit[item.index] = true;
+				}
+			}
+		}
+		expect(hit).toEqual([true, true, true]);
+		expect(sample(1).curH).toBe(plan.totalHeight);
+	});
+
 	it('builds morph frames for dot-to-avatar and spine transitions', () => {
 		const plan: PakkiMeasuredDotsPlan = {
 			foldRowHeight: 24,

@@ -11,7 +11,11 @@ export const PAKKI_THREAD_MORPH_MAX_AVATARS = 3;
 export const PAKKI_THREAD_MORPH_SLOTS = [0, 1, 2] as const;
 export const PAKKI_THREAD_EXPAND_MS = 380;
 export const PAKKI_THREAD_COLLAPSE_MS = 300;
-export const PAKKI_THREAD_IMPACT_T = 0.13;
+export const PAKKI_THREAD_FOLD_EXPAND_MS = 480;
+const ROOT_END_T = 0.20;
+export const PAKKI_THREAD_IMPACT_T = 0.26;
+const CONTACT_STEP = 0.055;
+const SCATTER_T = PAKKI_THREAD_IMPACT_T + 2 * CONTACT_STEP;
 
 export type PakkiMorphAvatarItem = {
 	kind: 'avatar';
@@ -159,7 +163,7 @@ export function measurePakkiFoldPlan(params: {
 	};
 }
 
-export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: number, curH: number): PakkiMorphItem[] {
+export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: number, curH: number, timelineT = 1): PakkiMorphItem[] {
 	const items: PakkiMorphItem[] = [];
 	const breakT = clamp(breakTInput, 0, 1);
 	const avatarCount = plan.targets.length;
@@ -171,21 +175,20 @@ export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: n
 
 	for (let i = 0; i < 3; i++) {
 		const dot = plan.dotCenters[i] ?? { x: lineCenterX, y: 12 };
+		const contact = PAKKI_THREAD_IMPACT_T + i * CONTACT_STEP;
+		const age = (timelineT - contact) / CONTACT_STEP;
+		const pulse = age > 0 && age < 2 ? Math.sin(age * Math.PI / 2) : 0;
+		const diameter = 3.5 + 1.6 * pulse;
+		const dotY = dot.y + 2.6 * pulse;
 		if (i < avatarCount) {
 			const tgt = plan.targets[i];
 			const delay = i * 0.06;
 			const localRaw = remapProgress(breakT, delay, 0.56 + delay);
 			const localP = Math.min(easeOutCubic(localRaw), flight);
-			const baseDotScale = 3.5 / Math.max(1, tgt.size);
-			const impactPulse = localRaw > 0 && localRaw < 0.28
-				? 1 + 0.28 * Math.sin((localRaw / 0.28) * Math.PI)
-				: 1;
-			const dotScale = baseDotScale * impactPulse;
-			const curScale = lerp(dotScale, 1, localP);
-			const curY = lerp(dot.y, tgt.centerY, flight);
+			const curScale = lerp(diameter / Math.max(1, tgt.size), 1, localP);
+			const curY = lerp(dotY, tgt.centerY, flight);
 			const dotFadeOut = clamp(1 - localP / 0.52, 0, 1);
-			const dotContactGain = lerp(0.72, 1, clamp(localRaw / 0.08, 0, 1));
-			const dotOpacity = localRaw <= 0 ? 0.72 : dotContactGain * dotFadeOut;
+			const dotOpacity = (0.72 + 0.28 * pulse) * dotFadeOut;
 			const imgOpacity = clamp((localP - 0.14) / 0.62, 0, 1);
 			items.push({
 				kind: 'avatar',
@@ -205,18 +208,18 @@ export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: n
 			const lineDelay = i * 0.06;
 			const localRaw = clamp((breakT - lineDelay) / (0.85 - lineDelay), 0, 1);
 			const localP = evaluatePakkiThreadRevealHeight(localRaw);
-			const rawTop = lerp(dot.y - 1.75, lineTgt.top, localP);
+			const rawTop = lerp(dotY - diameter / 2, lineTgt.top, localP);
 			const clampedTop = Math.min(rawTop, Math.max(0, maxBottom - 3.5));
-			const rawHeight = lerp(3.5, lineTgt.height, localP);
+			const rawHeight = lerp(diameter, lineTgt.height, localP);
 			const clampedHeight = clamp(rawHeight, 2, Math.max(2, maxBottom - clampedTop));
 			items.push({
 				kind: 'line',
 				index: i,
 				centerX: lerp(dot.x, lineCenterX, localP),
 				top: clampedTop,
-				width: lerp(3.5, 2, localP),
+				width: lerp(diameter, 2, localP),
 				height: clampedHeight,
-				opacity: lerp(0.72, 1, localP) * (1 - remapProgress(localRaw, 0.6, 1)),
+				opacity: lerp(0.72 + 0.28 * pulse, 1, localP) * (1 - remapProgress(localRaw, 0.6, 1)),
 			});
 		}
 	}
@@ -244,35 +247,27 @@ export function evaluatePakkiThreadFoldTimeline(
 	plan: PakkiMeasuredDotsPlan,
 ): PakkiThreadFoldTimelineState {
 	const timelineT = clamp(rawTimelineT, 0, 1);
-	if (timelineT <= PAKKI_THREAD_IMPACT_T) {
-		const shotT = clamp(timelineT / PAKKI_THREAD_IMPACT_T, 0, 1);
-		const shotAccel = Math.pow(shotT, 1.55);
-		const rootLineScale = remapProgress(shotAccel, 0, 0.78);
-		const foldSpineScale = remapProgress(shotAccel, 0.68, 1) * 0.30;
-		const foldSpineOpacity = foldSpineScale <= 0.005 ? 0 : Math.min(1, foldSpineScale / 0.14);
-		return {
-			timelineT,
-			breakT: 0,
-			curH: 0,
-			rootLineScale,
-			foldSpineScale,
-			foldSpineOpacity,
-			items: buildPakkiMorphFrame(plan, 0, 0),
-		};
-	}
+	const shot = remapProgress(timelineT, 0, ROOT_END_T);
+	const rootLineScale = shot * (0.65 + 0.35 * shot);
+	const breakT = remapProgress(timelineT, SCATTER_T, 1);
+	const curH = plan.totalHeight * evaluatePakkiThreadRevealHeight(breakT);
 
-	const breakT = clamp((timelineT - PAKKI_THREAD_IMPACT_T) / (1 - PAKKI_THREAD_IMPACT_T), 0, 1);
-	const heightEased = evaluatePakkiThreadRevealHeight(breakT);
-	const curH = lerp(0, plan.totalHeight, heightEased);
-	const foldSpineScale = 0.30 + 0.70 * remapProgress(breakT, 0, 0.42);
+	// Follow the measured centers, including when the fold label wraps to another line.
+	let tip = 0;
+	for (const i of PAKKI_THREAD_MORPH_SLOTS) {
+		const end = PAKKI_THREAD_IMPACT_T + i * CONTACT_STEP;
+		const start = i === 0 ? ROOT_END_T : end - CONTACT_STEP;
+		tip = lerp(tip, plan.dotCenters[i]?.y ?? tip, remapProgress(timelineT, start, end));
+	}
+	const foldSpineScale = lerp(clamp(tip / plan.foldRowHeight, 0, 1), 1, remapProgress(breakT, 0, 0.42));
 	return {
 		timelineT,
 		breakT,
 		curH,
-		rootLineScale: 1,
+		rootLineScale,
 		foldSpineScale,
-		foldSpineOpacity: 1,
-		items: buildPakkiMorphFrame(plan, breakT, curH),
+		foldSpineOpacity: foldSpineScale > 0 ? 1 : 0,
+		items: buildPakkiMorphFrame(plan, breakT, curH, timelineT),
 	};
 }
 
@@ -328,6 +323,10 @@ export function writePakkiMorphSlotsToDom(params: {
 			ln.style.width = `${item.width.toFixed(2)}px`;
 			ln.style.height = `${item.height.toFixed(2)}px`;
 			ln.style.transform = `translate3d(${((3.5 - item.width) / 2).toFixed(2)}px, ${item.top.toFixed(2)}px, 0)`;
+			const ink = remapProgress(item.width, 2, 3.5);
+			ln.style.backgroundColor = ink === 1 ? 'var(--pakki-fg-muted)'
+				: ink === 0 ? ''
+				: `color-mix(in srgb, var(--pakki-fg-muted) ${(ink * 100).toFixed(1)}%, var(--pakki-thread-line))`;
 			ln.style.opacity = item.opacity.toFixed(3);
 		}
 	}
