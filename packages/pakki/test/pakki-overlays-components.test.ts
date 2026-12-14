@@ -8,6 +8,7 @@ import { act, createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setPakkiI18n, setPakkiMotionEnabledGetter } from '../src/index.js';
 import { rememberPakkiAnchor } from '../src/overlays/popup-anchor.js';
+import { followComposeViewport } from '../src/overlays/compose-viewport.js';
 import { schedulePakkiEnterFrame } from '../src/core/pakki-motion.js';
 import iconStyles from '../src/overlays/pakki-system-icon.module.scss';
 import modalStyles from '../src/overlays/pakki-overlays.module.scss';
@@ -305,6 +306,59 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(window.document.activeElement).toBe(trigger);
 		window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab' }));
 		expect(app.inert).toBe(false);
+	});
+
+	it('takes over only a short WebKit tap to reopen the keyboard and keeps the tapped caret', () => {
+		vi.useFakeTimers();
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
+		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerHeight', 844);
+		const surface = mount(createElement('div', { contentEditable: true, tabIndex: 0 }));
+		const field = surface.firstElementChild as HTMLElement;
+		const text = field.appendChild(window.document.createTextNode('hello'));
+		const caret = window.document.createRange();
+		caret.setStart(text, 2);
+		const original = Object.getOwnPropertyDescriptor(window.document, 'caretRangeFromPoint');
+		Object.defineProperty(window.document, 'caretRangeFromPoint', { configurable: true, value: () => caret });
+		const focus = vi.spyOn(field, 'focus');
+		const stop = followComposeViewport(surface, null, false);
+		const touch = (type: string, x: number) => {
+			const ev = new window.Event(type, { bubbles: true, cancelable: true });
+			const point = { clientX: x, clientY: 100 };
+			Object.assign(ev, { touches: type === 'touchend' ? [] : [point], changedTouches: [point] });
+			field.dispatchEvent(ev);
+			return ev.defaultPrevented;
+		};
+		const resize = (height: number) => {
+			viewport.height = height;
+			viewport.dispatchEvent(new Event('resize'));
+			vi.advanceTimersByTime(50);
+		};
+		try {
+			touch('touchstart', 100);
+			expect(touch('touchend', 100)).toBe(false);
+			resize(490);
+			touch('touchstart', 100);
+			expect(touch('touchend', 100)).toBe(false);
+			resize(844);
+			touch('touchstart', 100);
+			touch('touchmove', 130);
+			expect(touch('touchend', 100)).toBe(false);
+			expect(focus).not.toHaveBeenCalled();
+			touch('touchstart', 100);
+			expect(touch('touchend', 100)).toBe(true);
+			expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+			expect(window.getSelection()?.anchorOffset).toBe(2);
+		} finally {
+			stop();
+			if (original) Object.defineProperty(window.document, 'caretRangeFromPoint', original);
+			else Reflect.deleteProperty(window.document, 'caretRangeFromPoint');
+			window.getSelection()?.removeAllRanges();
+		}
+		touch('touchstart', 100);
+		expect(touch('touchend', 100)).toBe(false);
 	});
 
 	it('resamples a reopened keyboard after the last viewport event and cancels the follow-up on close', () => {

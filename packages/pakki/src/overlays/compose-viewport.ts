@@ -6,6 +6,56 @@
 const EDGE_GAP = 12;
 const KEYBOARD_MOTION_MS = 500;
 
+function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
+	// On iOS the default tap may pan the visual viewport before a scroll event reaches JS.
+	let tap: { field: HTMLElement; x: number; y: number; time: number } | null = null;
+	const cancel = () => { tap = null; };
+	const start = (ev: TouchEvent) => {
+		cancel();
+		if (ev.touches.length !== 1 || !canReopen() || !(ev.target instanceof Element)) return;
+		if (ev.target.closest('[data-pakki-editor-mfm], [contenteditable="false"], a, button')) return;
+		const field = ev.target.closest<HTMLElement>('[contenteditable="true"]');
+		if (!field || window.getSelection()?.isCollapsed === false) return;
+		const { clientX: x, clientY: y } = ev.touches[0];
+		tap = { field, x, y, time: ev.timeStamp };
+	};
+	const move = (ev: TouchEvent) => {
+		if (!tap) return;
+		const touch = ev.touches[0];
+		if (ev.touches.length !== 1 || Math.hypot(touch.clientX - tap.x, touch.clientY - tap.y) > 9) cancel();
+	};
+	const end = (ev: TouchEvent) => {
+		const pending = tap;
+		cancel();
+		if (!pending || !ev.cancelable || ev.defaultPrevented || ev.touches.length || !canReopen()) return;
+		const { field, x, y, time } = pending;
+		const touch = ev.changedTouches[0];
+		if (!touch || ev.timeStamp - time > 350 || Math.hypot(touch.clientX - x, touch.clientY - y) > 9) return;
+		if (!field.isConnected || window.getSelection()?.isCollapsed === false) return;
+		const doc = field.ownerDocument;
+		const caret = doc.caretPositionFromPoint?.(x, y);
+		const range = caret ? doc.createRange() : doc.caretRangeFromPoint?.(x, y);
+		if (caret && range) range.setStart(caret.offsetNode, caret.offset);
+		if (field.hasChildNodes() && (!range || !field.contains(range.startContainer))) return;
+
+		// Preserve the insertion point while replacing only the browser's tap-to-focus action.
+		ev.preventDefault();
+		if (doc.activeElement === field) field.blur();
+		field.focus({ preventScroll: true });
+		if (range && field.contains(range.startContainer)) window.getSelection()?.collapse(range.startContainer, range.startOffset);
+	};
+	surface.addEventListener('touchstart', start, { passive: true });
+	surface.addEventListener('touchmove', move, { passive: true });
+	surface.addEventListener('touchcancel', cancel);
+	surface.addEventListener('touchend', end, { passive: false });
+	return () => {
+		surface.removeEventListener('touchstart', start);
+		surface.removeEventListener('touchmove', move);
+		surface.removeEventListener('touchcancel', cancel);
+		surface.removeEventListener('touchend', end);
+	};
+}
+
 export function followComposeViewport(surface: HTMLElement, button: HTMLElement | null, animated: boolean): () => void {
 	const viewport = window.visualViewport;
 	const root = surface.closest('[data-pakki-modal-type]');
@@ -37,9 +87,9 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		const visibleHeight = Math.min(layoutHeight, viewport?.height ?? layoutHeight);
 		const reset = window.innerWidth !== width || layoutHeight > height;
 		if (reset) {
+			if (window.innerWidth !== width) hadKeyboard = false;
 			width = window.innerWidth;
 			height = layoutHeight;
-			hadKeyboard = false;
 		}
 		keyboardVisible = height - visibleHeight > 100;
 		if (keyboardVisible) hadKeyboard = true;
@@ -108,6 +158,8 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		}
 	};
 
+	const touchWebKit = window.CSS?.supports?.('-webkit-touch-callout', 'none') && window.navigator.maxTouchPoints > 0;
+	const unbindReopen = touchWebKit ? bindKeyboardReopen(surface, () => hadKeyboard && !keyboardVisible) : undefined;
 	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 	measure();
 	viewport?.addEventListener('resize', schedule);
@@ -119,6 +171,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 	surface.addEventListener('pointerdown', onEdit, true);
 	surface.addEventListener('mousedown', onEdit);
 	return () => {
+		unbindReopen?.();
 		viewport?.removeEventListener('resize', schedule);
 		viewport?.removeEventListener('scroll', schedule);
 		window.removeEventListener('resize', schedule);
