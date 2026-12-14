@@ -64,12 +64,12 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(getInstanceTextStyle('rgb(0, 0, 0) junk')).toBeNull();
 	});
 
-	it('reflects dark instance colors without swapping hues and preserves readable colors', () => {
+	it('reflects only neutral extremes on matching backgrounds', () => {
 		expect(getInstanceTextStyle('#000')).toEqual({ color: 'light-dark(rgb(0, 0, 0), rgb(255, 255, 255))' });
 		expect(getInstanceTextStyle('#fff')).toEqual(getInstanceTextStyle('#000'));
 		expect(getInstanceTextStyle('#191b22')?.color).toBe('light-dark(rgb(25, 27, 34), rgb(221, 223, 230))');
-		expect(getInstanceTextStyle('#1e3a8a')?.color).toBe('light-dark(rgb(30, 58, 138), rgb(117, 145, 225))');
-		expect(getInstanceTextStyle(' #fef08a ')?.color).toContain(', rgb(254, 240, 138))');
+		expect(getInstanceTextStyle('#dddfe6')).toEqual(getInstanceTextStyle('#191b22'));
+		expect(getInstanceTextStyle('#242424')).toEqual(getInstanceTextStyle('#dbdbdb'));
 	});
 
 	it('caches and deduplicates remote instance fetches and resolves local/remote summaries', async () => {
@@ -295,16 +295,11 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(cachedA).toBe(cachedB);
 	});
 
-	it.each(['#f5f7a0', '#111827', '#0000ff', '#ff0000', '#747474', '#6364ff', '#86b300'])('keeps %s readable on light and dark instance surfaces', (input) => {
-		const contrastAgainst = (cssColor: string, bgLum: number): number => {
-			const rgb = parseCssColorRgb(cssColor)!;
-			const lum = getRelativeLuminance(rgb);
-			return (Math.max(lum, bgLum) + 0.05) / (Math.min(lum, bgLum) + 0.05);
-		};
-
-		const [light, dark] = getInstanceTextStyle(input)!.color!.match(/rgb\([^)]+\)/g)!;
-		expect(contrastAgainst(light, 0.89)).toBeGreaterThanOrEqual(4.5);
-		expect(contrastAgainst(dark, 0.015)).toBeGreaterThanOrEqual(4.5);
+	it.each([
+		'#1e3a8a', ' #fef08a ', '#111827', '#0000ff', '#ff0000', '#747474', '#6364ff', '#86b300',
+		'#252525', '#dadada', '#001111', '#ffeeff', '#12345678', 'rgba(12, 34, 56, 0.7)',
+	])('preserves the original instance color %s in both themes', (input) => {
+		expect(getInstanceTextStyle(input)?.color).toBe(input.trim());
 	});
 
 	it('resolves intermediate shell portal hosts, FAB clearance bottom, and zero-shift clip geometry', () => {

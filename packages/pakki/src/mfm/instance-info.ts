@@ -64,53 +64,9 @@ export function getRelativeLuminance(rgb: [number, number, number]): number {
 	return 0.2126 * linearizeChannel(r) + 0.7152 * linearizeChannel(g) + 0.0722 * linearizeChannel(b);
 }
 
-function contrastRatio(lumA: number, lumB: number): number {
-	const lighter = Math.max(lumA, lumB);
-	const darker = Math.min(lumA, lumB);
-	return (lighter + 0.05) / (darker + 0.05);
-}
-
-const INSTANCE_TEXT_TARGET_CONTRAST = 4.5;
-const INSTANCE_TEXT_LUM_LIGHT = 0.89;
-const INSTANCE_TEXT_LUM_DARK = 0.015;
+const NEUTRAL_EDGE = 36;
+const NEUTRAL_SPREAD = 12;
 const instanceTextStyles = new LruCache<string, CSSProperties>(MAX_INSTANCE_CACHE);
-
-function resolveInstanceContrastColor(rgb: [number, number, number], isDark: boolean): string {
-	const bgLum = isDark ? INSTANCE_TEXT_LUM_DARK : INSTANCE_TEXT_LUM_LIGHT;
-	const readable = (color: [number, number, number]) =>
-		contrastRatio(getRelativeLuminance(color), bgLum) >= INSTANCE_TEXT_TARGET_CONTRAST;
-	if (readable(rgb)) return `rgb(${rgb.join(', ')})`;
-
-	// Reflect HSL lightness without turning the instance hue into its complement.
-	const shift = 255 - Math.min(...rgb) - Math.max(...rgb);
-	if (isDark ? shift > 0 : shift < 0) {
-		const reflected: [number, number, number] = [rgb[0] + shift, rgb[1] + shift, rgb[2] + shift];
-		if (readable(reflected)) return `rgb(${reflected.join(', ')})`;
-	}
-
-	const pole: [number, number, number] = isDark ? [255, 255, 255] : [0, 0, 0];
-	let lo = 0;
-	let hi = 1;
-	for (let i = 0; i < 18; i++) {
-		const mid = (lo + hi) / 2;
-		const mixed: [number, number, number] = [
-			rgb[0] + (pole[0] - rgb[0]) * mid,
-			rgb[1] + (pole[1] - rgb[1]) * mid,
-			rgb[2] + (pole[2] - rgb[2]) * mid,
-		];
-		if (readable(mixed)) {
-			hi = mid;
-		} else {
-			lo = mid;
-		}
-	}
-
-	const roundChannel = isDark ? Math.ceil : Math.floor;
-	const r = roundChannel(rgb[0] + (pole[0] - rgb[0]) * hi);
-	const g = roundChannel(rgb[1] + (pole[1] - rgb[1]) * hi);
-	const b = roundChannel(rgb[2] + (pole[2] - rgb[2]) * hi);
-	return `rgb(${r}, ${g}, ${b})`;
-}
 
 export function getInstanceTextStyle(themeColor: string | null | undefined): CSSProperties | null {
 	if (!themeColor) return null;
@@ -118,9 +74,16 @@ export function getInstanceTextStyle(themeColor: string | null | undefined): CSS
 	if (cached) return cached;
 	const rgb = parseCssColorRgb(themeColor);
 	if (!rgb) return null;
-	const light = resolveInstanceContrastColor(rgb, false);
-	const dark = resolveInstanceContrastColor(rgb, true);
-	const style = { color: `light-dark(${light}, ${dark})` };
+	const min = Math.min(...rgb);
+	const max = Math.max(...rgb);
+	let color = themeColor.trim();
+	if (max - min <= NEUTRAL_SPREAD && (max <= NEUTRAL_EDGE || min >= 255 - NEUTRAL_EDGE)) {
+		const shift = 255 - min - max;
+		const original = `rgb(${rgb.join(', ')})`;
+		const reflected = `rgb(${rgb.map(channel => channel + shift).join(', ')})`;
+		color = shift > 0 ? `light-dark(${original}, ${reflected})` : `light-dark(${reflected}, ${original})`;
+	}
+	const style = { color };
 	instanceTextStyles.set(themeColor, style);
 	return style;
 }
