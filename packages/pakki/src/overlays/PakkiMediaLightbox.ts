@@ -83,6 +83,8 @@ function calcRenderingSize(
 	return { width: width * ratio, height: height * ratio };
 }
 
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_RADIUS = 24;
 const OPEN_MS = 250;
 const CLOSE_MS = 245;
 const RETURN_MS = 305;
@@ -169,7 +171,6 @@ type SlideProps = {
 	ignoreNsfw: boolean;
 	useNativeControls: boolean;
 	isSmartphone: boolean;
-	isTouchUsing: boolean;
 	onSwipeOffsetX: (dx: number | null, vx: number) => void;
 	onCloseRequest: () => void;
 	onExitEnd: () => void;
@@ -192,7 +193,6 @@ function PakkiLightboxSlide({
 	ignoreNsfw,
 	useNativeControls,
 	isSmartphone,
-	isTouchUsing,
 	onSwipeOffsetX,
 	onCloseRequest,
 	onExitEnd,
@@ -331,6 +331,14 @@ function PakkiLightboxSlide({
 		});
 	}, []);
 
+	const pendingTap = useRef<{ timer: number | null; x: number; y: number } | null>(null);
+	const cancelTap = useCallback(() => {
+		if (!pendingTap.current) return;
+		if (pendingTap.current.timer != null) window.clearTimeout(pendingTap.current.timer);
+		pendingTap.current = null;
+	}, []);
+	useLayoutEffect(() => cancelTap, [active, cancelTap, content.id]);
+
 	useEffect(() => {
 		const el = mainElRef.current;
 		if (!el) return undefined;
@@ -338,12 +346,13 @@ function PakkiLightboxSlide({
 			ev.preventDefault();
 			ev.stopPropagation();
 			if (ev.deltaY === 0) return;
+			cancelTap();
 			const factor = ev.deltaY < 0 ? 1.1 : 1 / 1.1;
 			zoomAt(ev.clientX, ev.clientY, factor, false);
 		};
 		el.addEventListener('wheel', onWheel, { passive: false });
 		return () => el.removeEventListener('wheel', onWheel);
-	}, [zoomAt]);
+	}, [cancelTap, zoomAt]);
 
 	const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
 	const gestureRef = useRef<{
@@ -353,9 +362,6 @@ function PakkiLightboxSlide({
 		lastX: number;
 		lastY: number;
 		startTime: number;
-		lastTapTime: number;
-		lastTapX: number;
-		lastTapY: number;
 		pinchDist: number;
 		moved: boolean;
 	}>({
@@ -365,9 +371,6 @@ function PakkiLightboxSlide({
 		lastX: 0,
 		lastY: 0,
 		startTime: 0,
-		lastTapTime: 0,
-		lastTapX: 0,
-		lastTapY: 0,
 		pinchDist: 0,
 		moved: false,
 	});
@@ -376,8 +379,19 @@ function PakkiLightboxSlide({
 		pointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 		const g = gestureRef.current;
 		g.moved = false;
+		// Don't close between the second press and its click.
+		const first = pendingTap.current;
+		if (first) {
+			if (first.timer == null) cancelTap();
+			else {
+				window.clearTimeout(first.timer);
+				first.timer = null;
+			}
+		}
 		if (pointersRef.current.size === 2) {
 			const pts = Array.from(pointersRef.current.values());
+			cancelTap();
+			g.moved = true;
 			g.mode = 'pinch';
 			g.pinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
 			return;
@@ -388,7 +402,7 @@ function PakkiLightboxSlide({
 		g.lastX = ev.clientX;
 		g.lastY = ev.clientY;
 		g.startTime = performance.now();
-	}, [isZooming]);
+	}, [cancelTap, isZooming]);
 
 	const handlePointerMove = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
 		if (!pointersRef.current.has(ev.pointerId)) return;
@@ -413,7 +427,10 @@ function PakkiLightboxSlide({
 		const dy = ev.clientY - g.lastY;
 		const totalDx = ev.clientX - g.startX;
 		const totalDy = ev.clientY - g.startY;
-		if (Math.hypot(totalDx, totalDy) > 5) g.moved = true;
+		if (!g.moved && Math.hypot(totalDx, totalDy) > 5) {
+			g.moved = true;
+			cancelTap();
+		}
 
 		if (g.mode === 'pan') {
 			const rect = mainElRef.current?.getBoundingClientRect();
@@ -434,7 +451,7 @@ function PakkiLightboxSlide({
 
 		g.lastX = ev.clientX;
 		g.lastY = ev.clientY;
-	}, [isZooming, onSwipeOffsetX, zoomAt]);
+	}, [cancelTap, isZooming, onSwipeOffsetX, zoomAt]);
 
 	const handlePointerUp = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
 		pointersRef.current.delete(ev.pointerId);
@@ -454,23 +471,9 @@ function PakkiLightboxSlide({
 			}
 		} else if (g.mode === 'swipeX') {
 			onSwipeOffsetX(totalDx, totalDx / dt);
-		} else if (!g.moved && isTouchUsing && ev.pointerType === 'touch') {
-			const now = performance.now();
-			if (now - g.lastTapTime < 300 && Math.hypot(ev.clientX - g.lastTapX, ev.clientY - g.lastTapY) < 10) {
-				if (isZooming) {
-					resetZoom(true);
-				} else {
-					zoomAt(ev.clientX, ev.clientY, 2, true);
-				}
-				g.lastTapTime = 0;
-			} else {
-				g.lastTapTime = now;
-				g.lastTapX = ev.clientX;
-				g.lastTapY = ev.clientY;
-			}
 		}
 		g.mode = 'idle';
-	}, [isTouchUsing, isZooming, onCloseRequest, onSwipeOffsetX, resetZoom, zoomAt]);
+	}, [onCloseRequest, onSwipeOffsetX]);
 
 	const handleMainClick = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (gestureRef.current.moved) return;
@@ -486,12 +489,28 @@ function PakkiLightboxSlide({
 			}
 			return;
 		}
-		if (isZooming) {
-			resetZoom(true);
-		} else {
-			onCloseRequest();
+		const singleTap = () => {
+			if (isZooming) resetZoom(true);
+			else onCloseRequest();
+		};
+		if (content.type === 'image' && !hidden && !imageFailed) {
+			const { clientX: x, clientY: y } = ev;
+			const first = pendingTap.current;
+			cancelTap();
+			if (first && Math.hypot(x - first.x, y - first.y) <= DOUBLE_TAP_RADIUS) {
+				if (isZooming) resetZoom(true);
+				else zoomAt(x, y, 2, true);
+				return;
+			}
+			const timer = window.setTimeout(() => {
+				pendingTap.current = null;
+				singleTap();
+			}, DOUBLE_TAP_MS);
+			pendingTap.current = { timer, x, y };
+			return;
 		}
-	}, [isZooming, mediaEl, onCloseRequest, resetZoom, useNativeControls]);
+		singleTap();
+	}, [cancelTap, content.type, hidden, imageFailed, isZooming, mediaEl, onCloseRequest, resetZoom, useNativeControls, zoomAt]);
 
 	const handleRevealClick = useCallback(async (ev: ReactMouseEvent<HTMLDivElement>) => {
 		ev.stopPropagation();
@@ -565,7 +584,11 @@ function PakkiLightboxSlide({
 			onPointerDown: handlePointerDown,
 			onPointerMove: handlePointerMove,
 			onPointerUp: handlePointerUp,
-			onPointerCancel: () => { pointersRef.current.clear(); },
+			onPointerCancel: () => {
+				cancelTap();
+				pointersRef.current.clear();
+				gestureRef.current.moved = true;
+			},
 			onClick: handleMainClick,
 		},
 		h('div', {
@@ -884,7 +907,6 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 				ignoreNsfw,
 				useNativeControls: useNativeVideoAudioControls,
 				isSmartphone,
-				isTouchUsing,
 				onSwipeOffsetX: handleSwipeOffsetX,
 				onCloseRequest: close,
 				onExitEnd: finishClose,

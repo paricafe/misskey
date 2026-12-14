@@ -60,6 +60,16 @@ function frameTile(tile: HTMLElement) {
 	return stage;
 }
 
+function tapImage(pointerType: string, clientX: number, clientY: number) {
+	const image = window.document.querySelector('.' + styles.slideMain + ' img');
+	if (!image) throw new Error('Missing lightbox image');
+	for (const type of ['pointerdown', 'pointerup', 'click']) {
+		act(() => {
+			image.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType, clientX, clientY }));
+		});
+	}
+}
+
 function key(key: string) {
 	act(() => { window.document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
 }
@@ -89,6 +99,35 @@ describe('Pakki lightbox image motion', () => {
 		setPakkiMotionEnabledGetter(null);
 		vi.restoreAllMocks();
 		vi.useRealTimers();
+	});
+
+	it.each(['mouse', 'touch'])('zooms at the second %s tap and returns to fit without closing', pointer => {
+		viewport = new DOMRect(20, 40, 660, 470);
+		const closed = open([makeImage('a').item]);
+		const image = window.document.querySelector<HTMLElement>('.' + styles.slideTransformer);
+		tapImage(pointer, 152, 115);
+		act(() => { vi.advanceTimersByTime(160); });
+		tapImage(pointer, 150, 120);
+		expect(image?.style.transform).toBe('translate(-130px, -80px) scale(2)');
+		act(() => { vi.advanceTimersByTime(900); });
+		tapImage(pointer, 150, 120);
+		tapImage(pointer, 150, 120);
+		act(() => { vi.advanceTimersByTime(900); });
+		expect(image?.style.transform).toBe('translate(0px, 0px) scale(1)');
+		expect(closed).not.toHaveBeenCalled();
+	});
+
+	it('closes on a single image tap and cancels pending taps when changing slides', () => {
+		const closed = open([makeImage('a').item, makeImage('b').item]);
+		tapImage('touch', 200, 100);
+		key('ArrowRight');
+		act(() => { vi.advanceTimersByTime(900); });
+		expect(closed).not.toHaveBeenCalled();
+		key('ArrowLeft');
+		tapImage('touch', 200, 100);
+		act(() => { vi.advanceTimersByTime(350); });
+		act(() => { vi.advanceTimersByTime(500); });
+		expect(closed).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([
