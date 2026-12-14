@@ -361,7 +361,7 @@
 	&.fieldWrapFocused > .fieldCore,
 	&.fieldWrapFocused > .textareaCore {
 		border-color: transparent !important;
-		box-shadow: 0 0 0 2px var(--MI_THEME-focus) !important;
+		box-shadow: inset 0 0 0 2px var(--MI_THEME-focus) !important;
 	}
 }
 
