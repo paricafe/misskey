@@ -514,7 +514,7 @@ export function usePakkiNoteController({
 		if (!mock && noteCtx?.onRequireLogin && !(await noteCtx.onRequireLogin(appearNote.id))) {
 			return;
 		}
-		if (!mock && noteCtx?.confirmOnReact) {
+		if (!mock && !myReaction && noteCtx?.confirmOnReact) {
 			const { canceled } = await pakkiConfirm({
 				type: 'question',
 				text: pakkiI18n.tsx.reactAreYouSure({ emoji: emoji.replace('@.', '') }),
@@ -566,13 +566,7 @@ export function usePakkiNoteController({
 	const getEmojiReactionAction = useCallback((emoji: string) => {
 		if (sameReactionKey(myReaction, emoji) || noteCtx?.canReactEmoji?.(emoji) === false) return;
 		if (emoji.startsWith(':') && noteCtx?.isLocalEmojiAvailable?.(getEmojiNameFromReaction(emoji), baseAppearNoteRef.current) === false) return;
-		return async () => {
-			if (myReaction && (noteCtx?.confirmWhenChangingReaction ?? true)) {
-				const { canceled } = await pakkiConfirm({ type: 'warning', text: pakkiI18n.ts.changeReactionConfirm });
-				if (canceled) return;
-			}
-			await submitReaction(emoji);
-		};
+		return () => submitReaction(emoji);
 	}, [myReaction, noteCtx, submitReaction]);
 
 	const undoReaction = useCallback(async () => {

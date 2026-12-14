@@ -645,7 +645,6 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 
 		const noteCtx: PakkiNoteContextValue = {
 			currentUser: makeUser(),
-			confirmWhenChangingReaction: false,
 			onToggleReaction: toggleSpy,
 			onReactFeedback,
 			fetchNoteReactions: fetchReactionsSpy,
@@ -1002,7 +1001,6 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			const onReactionToggled = vi.fn();
 			const noteCtx: PakkiNoteContextValue = {
 				currentUser: makeUser(),
-				confirmWhenChangingReaction: false,
 				confirmWhenReacting: false,
 			};
 

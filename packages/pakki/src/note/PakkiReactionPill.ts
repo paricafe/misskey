@@ -102,13 +102,6 @@ export function PakkiReactionPill({
 		try {
 			if (oldReaction) {
 				const isSameReaction = isReacted;
-				if (noteCtx?.confirmWhenChangingReaction ?? true) {
-					const { canceled } = await pakkiConfirm({
-						type: 'warning',
-						text: isSameReaction ? pakkiI18n.ts.cancelReactionConfirm : pakkiI18n.ts.changeReactionConfirm,
-					});
-					if (canceled) return;
-				}
 				if (touch && !isSameReaction) {
 					noteCtx?.onReactFeedback?.(true);
 				}

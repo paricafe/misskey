@@ -90,7 +90,6 @@ export type PakkiNoteContextValue = {
 	reactionDisplaySize?: 'small' | 'medium' | 'large';
 	limitWidthOfReaction?: boolean;
 	confirmWhenReacting?: boolean;
-	confirmWhenChangingReaction?: boolean;
 	mutedWords?: ReadonlyArray<string | string[]>;
 	useNativeVideoAudioControls?: boolean;
 	isModerator?: boolean;

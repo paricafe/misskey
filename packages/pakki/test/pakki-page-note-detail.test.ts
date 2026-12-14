@@ -376,7 +376,6 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: note.id }), {
 			noteCtx: {
 				currentUser: me,
-				confirmWhenChangingReaction: false,
 				showReactionsCount: true,
 				onToggleReaction: (_id, reaction, old) => {
 					const echo = () => {
