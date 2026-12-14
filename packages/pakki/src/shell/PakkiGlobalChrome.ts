@@ -5,6 +5,7 @@
 
 import { useEffect } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiDrawerOpen } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiNotificationToastStack, PakkiStreamDisconnectToast } from '../overlays/PakkiToast.js';
 import { h } from '../shell/h.js';
@@ -56,7 +57,7 @@ export function PakkiGlobalChrome({
 			if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
 			if (isEditableKeyboardTarget(ev.target)) return;
 			const key = ev.key.toLowerCase();
-			if (key === 'p' && snapshot?.user) {
+			if (key === 'p' && snapshot?.user && !isPakkiDrawerOpen()) {
 				ev.preventDefault();
 				void bridge?.actions.openCompose();
 			} else if (key === 'd') {

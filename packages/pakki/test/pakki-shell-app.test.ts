@@ -333,17 +333,76 @@ describe('PakkiApp React 19 shell', () => {
 	test('reserves only the outer WebKit edges on home for Pakki gestures', async () => {
 		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
 		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
-		const start = (clientX: number) => {
-			const ev = new window.Event('touchstart', { bubbles: true, cancelable: true });
-			Object.assign(ev, { touches: [{ clientX, clientY: 200, identifier: 1 }] });
-			container.querySelector('[data-pakki-stage]')!.dispatchEvent(ev);
-			return ev.defaultPrevented;
-		};
+		const start = (x: number) => dispatchStageTouch(container, 'touchstart', x);
 		expect(start(4)).toBe(true);
 		expect(start(window.innerWidth - 4)).toBe(true);
 		expect(start(145)).toBe(false);
 		await act(async () => updateSnapshot({ isTimelineRoute: false, fullPath: '/explore' }));
 		expect(start(4)).toBe(false);
+	});
+
+	test('keeps the stage still when a note menu claims a pending left-edge touch', async () => {
+		const { container } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const stage = container.querySelector<HTMLElement>('[data-pakki-stage]')!;
+		const drawer = container.querySelector('[data-pakki-drawer]')!;
+		dispatchStageTouch(container, 'touchstart', 15);
+		const menu = container.appendChild(window.document.createElement('div'));
+		menu.dataset.pakkiNoteActionDrawerRoot = 'true';
+		dispatchStageTouch(container, 'touchmove', 122);
+		expect(stage.dataset.pakkiStageDragging).toBe('false');
+		expect(drawer.hasAttribute('inert')).toBe(true);
+		dispatchStageTouch(container, 'touchend', 122);
+		expect(drawer.getAttribute('data-pakki-drawer-open')).toBe('false');
+		menu.remove();
+		dispatchStageTouch(container, 'touchstart', 15);
+		dispatchStageTouch(container, 'touchmove', 23);
+		expect(stage.dataset.pakkiStageDragging).toBe('false');
+		dispatchStageTouch(container, 'touchmove', 152);
+		expect(stage.dataset.pakkiStageDragging).toBe('true');
+		expect(drawer.hasAttribute('inert')).toBe(true);
+		dispatchStageTouch(container, 'touchend', 152);
+		expect(drawer.getAttribute('data-pakki-drawer-open')).toBe('true');
+		expect(drawer.hasAttribute('inert')).toBe(false);
+		expect(container.querySelector('main')!.hasAttribute('inert')).toBe(true);
+	});
+
+	test('ends an edge drag after clearing a selection while still suppressing the click', async () => {
+		const { container } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const stage = container.querySelector<HTMLElement>('[data-pakki-stage]')!;
+		const text = container.appendChild(window.document.createElement('span'));
+		text.textContent = 'selected text';
+		window.getSelection()!.selectAllChildren(text);
+		const clicked = vi.fn();
+		stage.addEventListener('click', clicked);
+		dispatchPointerEvent(stage, 'pointerdown', { pointerType: 'touch' });
+		dispatchStageTouch(container, 'touchstart', 15);
+		dispatchStageTouch(container, 'touchmove', 145);
+		dispatchPointerEvent(stage, 'pointerup', { pointerType: 'touch' });
+		expect(dispatchStageTouch(container, 'touchend', 145)).toBe(true);
+		stage.click();
+		expect(clicked).not.toHaveBeenCalled();
+		expect(stage.dataset.pakkiStageDragging).toBe('false');
+		expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
+	});
+
+	test('keeps shortcuts and focus out of the timeline behind the mobile drawer', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const trigger = container.querySelector<HTMLButtonElement>('[data-pakki-drawer-trigger]')!;
+		const key = (key: string) => act(() => {
+			window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+		});
+		act(() => trigger.click());
+		const drawer = container.querySelector('[data-pakki-drawer]')!;
+		expect(window.document.activeElement).toBe(drawer);
+		key('n');
+		key('/');
+		expect(actions.openCompose).not.toHaveBeenCalled();
+		expect(drawer.hasAttribute('inert')).toBe(false);
+		key('Escape');
+		expect(drawer.hasAttribute('inert')).toBe(true);
+		expect(window.document.activeElement).toBe(trigger);
+		key('n');
+		expect(actions.openCompose).toHaveBeenCalledOnce();
 	});
 
 	test('keeps the outgoing page inert while loading and ignores a late route after a second navigation', async () => {
@@ -1238,6 +1297,14 @@ describe('PakkiApp React 19 shell', () => {
 		}
 	});
 });
+
+function dispatchStageTouch(container: HTMLElement, type: string, clientX: number): boolean {
+	const point = { clientX, clientY: 240, identifier: 1 };
+	const ev = new window.Event(type, { bubbles: true, cancelable: true });
+	Object.assign(ev, { touches: type === 'touchend' ? [] : [point], changedTouches: [point] });
+	act(() => { container.querySelector('[data-pakki-stage]')!.dispatchEvent(ev); });
+	return ev.defaultPrevented;
+}
 
 function dispatchPointerEvent(
 	target: EventTarget,

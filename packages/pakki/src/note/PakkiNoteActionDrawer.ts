@@ -348,13 +348,15 @@ export function PakkiNoteActionDrawer({
 		const visualViewport = panelTrigger ? window.visualViewport : null;
 		const panelHeight = panelTrigger ? undefined : drawerPanelRef.current?.offsetHeight || drawerPanelRef.current?.scrollHeight || undefined;
 		const drawerRoot = stageRef.current?.parentElement;
-		if (panelTrigger && drawerRoot) {
+		if (drawerRoot) {
 			const panel = drawerPanelRef.current;
 			panel?.focus({ preventScroll: true });
 			const releaseTrap = acquirePakkiFocusTrap(drawerRoot, { returnFocusTo: panelTrigger, coveredBy: panel ?? undefined });
-			const releaseScroll = lockPakkiBodyScroll();
+			const releaseScroll = panelTrigger ? lockPakkiBodyScroll() : undefined;
+			const releaseOrigin = !panelTrigger && isLiveCard && !originEl.contains(drawerRoot) ? acquirePakkiInert(originEl) : undefined;
 			releasePanelRef.current = () => {
-				releaseScroll();
+				releaseOrigin?.();
+				releaseScroll?.();
 				releaseTrap();
 			};
 		}
@@ -381,10 +383,6 @@ export function PakkiNoteActionDrawer({
 		originEl.style.opacity = '0';
 		if (!panelTrigger) originEl.style.pointerEvents = 'none';
 		applyFrame();
-		if (!panelTrigger && isLiveCard && drawerRoot && !originEl.contains(drawerRoot)) {
-			releasePanelRef.current = acquirePakkiInert(originEl);
-		}
-		if (!panelTrigger) drawerPanelRef.current?.focus({ preventScroll: true });
 
 		let cardResizeRaf: number | null = null;
 		const cardResizeObserver = isLiveCard && snapshotHost && typeof window.ResizeObserver === 'function'
@@ -425,7 +423,7 @@ export function PakkiNoteActionDrawer({
 		animateTo(1);
 
 		const onWindowKeyDown = (ev: KeyboardEvent) => {
-			if (ev.key === 'Escape' && !ev.isComposing && ev.keyCode !== 229 && (!panelTrigger || isTopPakkiFocusTrap(drawerRoot ?? null))) {
+			if (ev.key === 'Escape' && !ev.isComposing && ev.keyCode !== 229 && isTopPakkiFocusTrap(drawerRoot ?? null)) {
 				ev.preventDefault();
 				ev.stopPropagation();
 				requestClose();

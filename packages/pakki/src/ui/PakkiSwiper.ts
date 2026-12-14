@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
-import { PAKKI_EASING, isPakkiDrawerOpen, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { isHorizontalFlick, isHorizontalSwipe, setPakkiHorizontalSwipeActive } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { PakkiTab } from './PakkiTabs.js';
@@ -35,8 +35,6 @@ export type PakkiSwiperProps<K extends string = string> = {
 	style?: CSSProperties;
 };
 
-const PAKKI_LEFT_EDGE_SWIPE_PX = 28;
-const DIRECTION_LOCK_PX = 8;
 const SWIPE_DISTANCE_THRESHOLD = 70;
 const MAX_SWIPE_DISTANCE = 120;
 const OVERSWIPE_MAX_PULL = 72;
@@ -205,7 +203,7 @@ export function PakkiSwiper<K extends string = string>({
 		const dx = screenX - gesture.startX;
 		const dy = screenY - gesture.startY;
 
-		if (!gesture.horizontal && Math.max(Math.abs(dx), Math.abs(dy)) <= DIRECTION_LOCK_PX) return;
+		if (!gesture.horizontal && Math.max(Math.abs(dx), Math.abs(dy)) <= PAKKI_SWIPE_LOCK_PX) return;
 		if (allowedSignRef.current * dx < 0) {
 			if (!gesture.horizontal) gestureRef.current = null;
 			else onSwipeProgress?.(0, swipeWidthRef.current);
@@ -231,7 +229,7 @@ export function PakkiSwiper<K extends string = string>({
 		samples.push({ x: dx, time });
 
 		// Consume the direction lock once visually, but keep raw travel for release.
-		const travel = Math.sign(dx) * Math.max(0, Math.abs(dx) - DIRECTION_LOCK_PX);
+		const travel = Math.sign(dx) * Math.max(0, Math.abs(dx) - PAKKI_SWIPE_LOCK_PX);
 		if (overswipeEngagedRef.current && travel <= 0) {
 			overswipeEngagedRef.current = false;
 			overswipeDeltaRef.current = 0;
@@ -294,7 +292,7 @@ export function PakkiSwiper<K extends string = string>({
 	const handleTouchEnd = useCallback((ev: TouchEvent<HTMLDivElement>) => {
 		const gesture = gestureRef.current;
 		if (!gesture) return;
-		if (!canTrackSwipe) {
+		if (!canTrackSwipe || (gesture.horizontal && isPakkiDrawerOpen())) {
 			cancelGesture();
 			return;
 		}

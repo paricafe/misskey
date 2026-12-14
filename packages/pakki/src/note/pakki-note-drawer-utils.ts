@@ -5,6 +5,7 @@
 
 import {
 	PAKKI_SPRINGS,
+	PAKKI_SWIPE_LOCK_PX,
 	acquirePakkiSelectionSuppression,
 	clamp,
 	clearPakkiWindowSelection,
@@ -18,7 +19,7 @@ export { acquirePakkiSelectionSuppression, clearPakkiWindowSelection };
 
 export const PAKKI_NOTE_MENU_PRESS_HINT_MS = 110;
 export const PAKKI_NOTE_MENU_LONG_PRESS_MS = 380;
-export const PAKKI_NOTE_MENU_CANCEL_MOVE_PX = 8;
+export const PAKKI_NOTE_MENU_CANCEL_MOVE_PX = PAKKI_SWIPE_LOCK_PX;
 const NOTE_MENU_EDGE_PX = 24;
 
 const DRAWER_OVERLAY_ANCESTOR_SELECTOR = '._modalBg, ._popup, [role="dialog"], [data-pakki-layer-z], [data-pakki-note-action-drawer-root]';
@@ -829,6 +830,8 @@ export function installPakkiClickSwallower(
 			}
 		}
 		ev.preventDefault();
+		// A press claimed after touchstart must still let the original gesture settle.
+		if (ev.type === 'touchend' && optsInput.releasePointerId != null) return;
 		ev.stopPropagation();
 		ev.stopImmediatePropagation?.();
 	};

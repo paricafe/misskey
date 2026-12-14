@@ -5,6 +5,7 @@
 
 import { Suspense, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider } from '../core/host-context.js';
+import { PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen } from '../core/pakki-motion.js';
 import {
 	getPakkiReactRoutesVersion,
 	matchPakkiReactRoute,
@@ -46,7 +47,6 @@ type PakkiAppProps = {
 	renderGlobalChrome?: () => ReactNode;
 };
 
-const LEFT_EDGE_SWIPE_THRESHOLD_PX = 28;
 const POPOVER_SWALLOW_EVENTS = [
 	'pointerdown',
 	'pointerup',
@@ -327,16 +327,21 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {
-			if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
-				ev.preventDefault();
-				setOverlay((prev) => prev.kind === 'commandPalette' ? { kind: 'none' } : { kind: 'commandPalette' });
-				return;
-			}
 			if (ev.key === 'Escape') {
 				setOverlay((prev) => prev.kind === 'none' ? prev : { kind: 'none' });
 				return;
 			}
-			if (ev.key === '/' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !isEditableElement(ev.target)) {
+			const key = ev.key.toLowerCase();
+			const togglePalette = (ev.metaKey || ev.ctrlKey) && key === 'k';
+			if (!togglePalette && (ev.metaKey || ev.ctrlKey || ev.altKey || isEditableElement(ev.target))) return;
+			if (!togglePalette && key !== '/' && key !== 'n') return;
+			if (isPakkiDrawerOpen()) return;
+			if (togglePalette) {
+				ev.preventDefault();
+				setOverlay((prev) => prev.kind === 'commandPalette' ? { kind: 'none' } : { kind: 'commandPalette' });
+				return;
+			}
+			if (key === '/') {
 				ev.preventDefault();
 				if (!hideRightRail && searchInputElRef.current) {
 					searchInputElRef.current.focus();
@@ -345,7 +350,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				}
 				return;
 			}
-			if (ev.key.toLowerCase() === 'n' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !isEditableElement(ev.target) && snapshot.user) {
+			if (key === 'n' && snapshot.user) {
 				ev.preventDefault();
 				ev.stopPropagation();
 				const quickInput = window.document.querySelector<HTMLElement>('[data-pakki-quick-composer-input="true"]');
@@ -501,7 +506,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			const touch = ev.touches[0];
 			if (!touch) return;
 			const edge = Math.min(touch.clientX, window.innerWidth - touch.clientX);
-			if (touch.clientX > LEFT_EDGE_SWIPE_THRESHOLD_PX && !(guardHomeEdges && edge <= 12)) return;
+			if (touch.clientX > PAKKI_LEFT_EDGE_SWIPE_PX && !(guardHomeEdges && edge <= 12)) return;
 			if (isEditableElement(ev.target)) return;
 			if (ev.target instanceof Element && ev.target.closest('[role="dialog"], [role="menu"], [aria-modal="true"], ._popup, ._modalBg, [data-pakki-mobile-dock="true"]')) {
 				return;
@@ -510,7 +515,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 			// WebKit decides on history navigation before touchmove reaches the drawer.
 			if (guardHomeEdges && edge <= 12 && ev.cancelable) ev.preventDefault();
-			if (touch.clientX > LEFT_EDGE_SWIPE_THRESHOLD_PX) return;
+			if (touch.clientX > PAKKI_LEFT_EDGE_SWIPE_PX) return;
 			touchId = touch.identifier;
 			startX = touch.clientX;
 			startY = touch.clientY;
@@ -528,8 +533,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			const dx = touch.clientX - startX;
 			const dy = touch.clientY - startY;
 			if (!dragging) {
-				if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-				if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 1.1) {
+				if (Math.max(Math.abs(dx), Math.abs(dy)) <= PAKKI_SWIPE_LOCK_PX) return;
+				if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 1.1 || isPakkiDrawerOpen() || hasActiveModalOverlay()) {
 					aborted = true;
 					return;
 				}
@@ -561,7 +566,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 					drawerWidth,
 					velocityX: recentVelocity,
 					wasOpen: false,
-					canceled,
+					canceled: canceled || isPakkiDrawerOpen() || hasActiveModalOverlay(),
 				});
 				finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
 			}

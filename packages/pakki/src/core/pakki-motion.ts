@@ -492,6 +492,9 @@ export function hasScrolledNestedContainer(target: EventTarget | null, boundary:
 	return false;
 }
 
+export const PAKKI_LEFT_EDGE_SWIPE_PX = 28;
+export const PAKKI_SWIPE_LOCK_PX = 8;
+
 export function isPakkiDrawerOpen(): boolean {
 	return typeof window !== 'undefined' && !!window.document.querySelector('[data-pakki-note-action-drawer-root], [data-pakki-drawer-open="true"]');
 }

@@ -59,6 +59,19 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	const [accountSwitcherOpen, setAccountSwitcherOpen] = useState(false);
 	const [storedAccounts, setStoredAccounts] = useState<PakkiStoredAccount[]>([]);
 
+	useEffect(() => {
+		const drawer = drawerRef.current;
+		if (!isOpen || !drawer) return;
+		const trigger = drawer.parentElement?.querySelector<HTMLElement>('[data-pakki-drawer-trigger][aria-expanded="true"]');
+		drawer.focus({ preventScroll: true });
+		return () => {
+			const focused = window.document.activeElement;
+			if (trigger?.isConnected && (focused === window.document.body || drawer.contains(focused))) {
+				trigger.focus({ preventScroll: true });
+			}
+		};
+	}, [isOpen]);
+
 	const refreshAccounts = useCallback(async () => {
 		try {
 			const next = await actions.loadStoredAccounts();
@@ -178,6 +191,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 			? { paddingBottom: `calc(24px + ${trailingShiftY}px + env(safe-area-inset-bottom, 0px))` }
 			: undefined,
 		role: isOpen ? 'dialog' : undefined,
+		tabIndex: isOpen ? -1 : undefined,
 		'aria-modal': isOpen || undefined,
 		'aria-hidden': !isRevealed || undefined,
 		'aria-label': i18n.ts.menu,

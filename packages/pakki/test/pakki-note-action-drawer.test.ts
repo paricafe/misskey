@@ -511,6 +511,7 @@ describe('pakki note action drawer & gesture logic', () => {
 		const surface = window.document.querySelector<HTMLElement>('[data-pakki-drawer-surface]');
 		expect(window.document.activeElement).toBe(panel);
 		expect(origin.hasAttribute('inert')).toBe(true);
+		expect(host.hasAttribute('inert')).toBe(true);
 		const replyCount = onReply.mock.calls.length;
 		act(() => { panel!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', bubbles: true })); });
 		expect(onReply).toHaveBeenCalledTimes(replyCount);
@@ -526,6 +527,7 @@ describe('pakki note action drawer & gesture logic', () => {
 		expect(window.document.querySelector('[data-pakki-drawer-panel]')).toBeNull();
 		expect(window.document.activeElement).toBe(origin);
 		expect(origin.hasAttribute('inert')).toBe(false);
+		expect(host.hasAttribute('inert')).toBe(false);
 		if (gesture === 'footer edge') {
 			act(() => { reply.click(); });
 			expect(onReply).toHaveBeenCalledTimes(2);
