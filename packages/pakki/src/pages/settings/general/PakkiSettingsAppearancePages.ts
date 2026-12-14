@@ -24,6 +24,7 @@ import {
 	usePakkiStoreValue,
 } from '../../../core/settings-context.js';
 import { pakkiStorage } from '../../../core/storage.js';
+import { DEFAULT_PREFS } from '../../../runtime/pref-defaults.js';
 import { pakkiToast } from '../../../overlays/PakkiOverlayHost.js';
 import {
 	PakkiButton,
@@ -235,12 +236,12 @@ function ThemeOptions() {
 function ReadingOptions() {
 	const visible = usePreferenceVisibility();
 	const fontSizeLevel = useSyncExternalStore(subscribePakkiFontSize, getPakkiFontSize);
-	const [rawFontPreset, setFontPreset] = usePakkiPref<PakkiFontPreset | undefined>('pakkiFont', 'serif');
+	const [rawFontPreset, setFontPreset] = usePakkiPref<PakkiFontPreset | undefined>('pakkiFont', undefined);
 	const [rawContrastLevel, setContrastLevel] = usePakkiPref<PakkiContrastLevel | undefined>(
 		'pakkiContrast',
 		'medium',
 	);
-	const fontPreset = rawFontPreset ?? 'serif';
+	const fontPreset = rawFontPreset ?? DEFAULT_PREFS.pakkiFont;
 	const contrastLevel = rawContrastLevel ?? 'medium';
 
 	const serif = 'New York + Noto Serif CJK';

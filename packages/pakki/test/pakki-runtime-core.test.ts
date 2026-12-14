@@ -96,16 +96,20 @@ describe('pakki runtime foundations', () => {
 			storage.setItem('preferences', base);
 			storage.removeItem('preferences:pakki');
 			reloadPreferencesFromStorage();
+			expect(getPref('pakkiFont')).toBe('rcmd');
 			expect(getPref('lightTheme')).toBeNull();
 			expect(getPref('darkTheme')).toBeNull();
 			expect(getPref('themes')).toEqual([light, dark]);
 
 			storage.setItem('preferences:pakki', JSON.stringify({
-				id: 'existing', preferences: { ...preferences, darkTheme: [[{}, custom, {}]] },
+				id: 'existing', preferences: {
+					...preferences, darkTheme: [[{}, custom, {}]], pakkiFont: [[{}, 'serif', {}]],
+				},
 			}));
 			reloadPreferencesFromStorage();
 			expect(getPref('lightTheme')).toBeNull();
 			expect(getPref('darkTheme')).toEqual(custom);
+			expect(getPref('pakkiFont')).toBe('serif');
 			commitPref('lightTheme', light);
 			reloadPreferencesFromStorage();
 			expect(getPref('lightTheme')).toEqual(light);

@@ -991,6 +991,8 @@ describe('Pakki settings shell and general pages', () => {
 		await clickEl(mfm!.querySelector('button[aria-label]'));
 		expect(openPerPrefMenu).toHaveBeenCalledWith('animatedMfm', expect.any(HTMLElement), false);
 		expect(container.querySelector('[data-pakki-emoji-style="twemoji"]')).not.toBeNull();
+		expect(container.querySelector('[data-pakki-font-option="rcmd"]')?.getAttribute('aria-pressed')).toBe('true');
+		expect(container.querySelector('[data-pakki-font-preview="rcmd"]')).not.toBeNull();
 
 		const sizeControl = container.querySelector('[role="slider"]');
 		expect(sizeControl).not.toBeNull();

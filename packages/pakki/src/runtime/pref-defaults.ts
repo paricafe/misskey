@@ -232,7 +232,7 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	rememberNoteVisibility: false,
 	pakkiNavPrimaryIds: null,
 	pakkiMobileDrawerIds: null,
-	pakkiFont: 'serif',
+	pakkiFont: 'rcmd',
 	pakkiContrast: 'medium',
 	nsfw: 'respect',
 	animation: true,

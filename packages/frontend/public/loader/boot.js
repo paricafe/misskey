@@ -235,9 +235,9 @@
 		document.documentElement.dataset.ui = 'pakki';
 		document.documentElement.dataset.colorScheme = bootPalette.colorScheme;
 		document.documentElement.dataset.pakkiContrast = bootPalette.contrast;
-		if (cachedPakki && (cachedPakki.font === 'rcmd' || cachedPakki.font === 'serif' || cachedPakki.font === 'sans' || cachedPakki.font === 'system')) {
-			document.documentElement.dataset.pakkiFont = cachedPakki.font;
-		}
+		document.documentElement.dataset.pakkiFont = cachedPakki && (cachedPakki.font === 'serif' || cachedPakki.font === 'sans' || cachedPakki.font === 'system')
+			? cachedPakki.font
+			: 'rcmd';
 		document.documentElement.style.setProperty('color-scheme', bootPalette.colorScheme);
 		document.documentElement.style.setProperty('--MI_THEME-bg', String(bootPalette.bg));
 		document.documentElement.style.setProperty('--MI_THEME-fg', String(bootPalette.fg));
