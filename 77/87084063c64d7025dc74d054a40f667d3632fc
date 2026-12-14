@@ -1,7 +1,7 @@
-packages/backend/test/unit/ClipService.ts
-  f673080d5fd013ca 67-84
 packages/backend/src/core/ClipService.ts
   f673080d5fd013ca 6,18,123-139
+packages/backend/test/unit/ClipService.ts
+  f673080d5fd013ca 67-84
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -21,14 +21,14 @@ packages/backend/src/core/ClipService.ts
       "accepted_lines": 38,
       "overriden_lines": 0,
       "per_file_stats": {
+        "packages/backend/test/unit/ClipService.ts": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
         "packages/backend/src/core/ClipService.ts": {
           "additions": 20,
           "deletions": 2,
           "accepted_lines": 20
-        },
-        "packages/backend/test/unit/ClipService.ts": {
-          "additions": 18,
-          "accepted_lines": 18
         }
       }
     }
