@@ -13,7 +13,7 @@ import { cx, Fragment, h } from '../shell/h.js';
 import {
 	fetchRemoteInstanceCached,
 	getCachedRemoteInstance,
-	getInstanceNameStyle,
+	getInstanceTextStyle,
 	resolveInstanceSummary,
 } from './instance-info.js';
 import { usePakkiMfmContext, usePakkiMfmNavigate } from './mfm-context.js';
@@ -118,13 +118,7 @@ export function PakkiInstanceMorphPopover({
 		? summary.softwareText
 		: (loading ? `@${summary.unicodeHost} …` : `@${summary.unicodeHost}`);
 
-	const isDark = snapshot?.darkMode ?? (
-		typeof window !== 'undefined' && window.document.documentElement.dataset.colorScheme === 'dark'
-	);
-	const instanceNameStyle = useMemo(
-		() => getInstanceNameStyle(summary.themeColor, isDark),
-		[isDark, summary.themeColor],
-	);
+	const instanceNameStyle = getInstanceTextStyle(summary.themeColor);
 
 	const syncLogoSize = useCallback(() => {
 		const inner = innerElRef.current;

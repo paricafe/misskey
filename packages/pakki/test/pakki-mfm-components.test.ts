@@ -585,6 +585,17 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 		expect(window.document.body.querySelector('[data-mention-group-popover="true"]')).toBeNull();
 	});
 
+	it.each([false, true])('does not dim a remote domain twice when its color is missing (interactive: %s)', (interactiveHost) => {
+		const container = mount(createElement(PakkiAcct, {
+			user: { username: 'bob', host: 'remote.example' },
+			interactiveHost,
+		}));
+		const host = container.querySelector<HTMLElement>('[data-pakki-profile-part="acct"] > :last-child')!;
+		expect(host.textContent).toBe('@remote.example');
+		expect(host.style.color).toBe('var(--pakki-fg-muted, currentColor)');
+		expect(host.className).not.toMatch(/mutedHost/i);
+	});
+
 	it('renders PakkiAcct statically and interactively, plus PakkiMfm emoji menu integration', () => {
 		const staticEl = mount(createElement(PakkiMfmProvider, { value: { localHost: 'local.test' } },
 			createElement(PakkiAcct, {

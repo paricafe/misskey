@@ -20,13 +20,11 @@ import {
 	computeSharedSlotTransform,
 	fetchRemoteInstanceCached,
 	getCachedRemoteInstance,
-	getInstanceDomainStyle,
-	getInstanceNameStyle,
+	getInstanceTextStyle,
 	getRelativeLuminance,
 	normalizeMentionGroupMembers,
 	parseCssColorRgb,
 	parseMfmCached,
-	resolveInstanceContrastColor,
 	resolveInstanceSummary,
 	safeParseFloat,
 	toRelativeSlot,
@@ -50,7 +48,7 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(toUnicodeHost('invalid host with spaces')).toBe('invalid host with spaces');
 	});
 
-	it('parses hex & rgb(a) theme colors and computes plain domain color styles without stroke', () => {
+	it('parses instance colors and leaves absent or invalid colors to the theme', () => {
 		expect(parseCssColorRgb('#f0a')).toEqual([255, 0, 170]);
 		expect(parseCssColorRgb('#11223344')).toEqual([17, 34, 51]);
 		expect(parseCssColorRgb('rgba(12, 34, 56, 0.7)')).toEqual([12, 34, 56]);
@@ -60,18 +58,18 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(getRelativeLuminance([0, 0, 0])).toBeCloseTo(0, 6);
 		expect(getRelativeLuminance([255, 255, 255])).toBeCloseTo(1, 6);
 
-		const darkStyle = getInstanceDomainStyle('#1e3a8a');
-		expect(darkStyle?.color).toBe('#1e3a8a');
-		expect(darkStyle?.opacity).toBe(1);
-		expect(darkStyle?.WebkitTextStroke).toBeUndefined();
-		expect(darkStyle?.paintOrder).toBeUndefined();
+		expect(getInstanceTextStyle(null)).toBeNull();
+		expect(getInstanceTextStyle(undefined)).toBeNull();
+		expect(getInstanceTextStyle('#0g0g0g')).toBeNull();
+		expect(getInstanceTextStyle('rgb(0, 0, 0) junk')).toBeNull();
+	});
 
-		const lightStyle = getInstanceDomainStyle(' #fef08a ');
-		expect(lightStyle?.color).toBe('#fef08a');
-		expect(lightStyle?.opacity).toBe(1);
-		expect(lightStyle?.WebkitTextStroke).toBeUndefined();
-		expect(lightStyle?.paintOrder).toBeUndefined();
-		expect(getInstanceDomainStyle(null)).toBeNull();
+	it('reflects dark instance colors without swapping hues and preserves readable colors', () => {
+		expect(getInstanceTextStyle('#000')).toEqual({ color: 'light-dark(rgb(0, 0, 0), rgb(255, 255, 255))' });
+		expect(getInstanceTextStyle('#fff')).toEqual(getInstanceTextStyle('#000'));
+		expect(getInstanceTextStyle('#191b22')?.color).toBe('light-dark(rgb(25, 27, 34), rgb(221, 223, 230))');
+		expect(getInstanceTextStyle('#1e3a8a')?.color).toBe('light-dark(rgb(30, 58, 138), rgb(117, 145, 225))');
+		expect(getInstanceTextStyle(' #fef08a ')?.color).toContain(', rgb(254, 240, 138))');
 	});
 
 	it('caches and deduplicates remote instance fetches and resolves local/remote summaries', async () => {
@@ -297,21 +295,16 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(cachedA).toBe(cachedB);
 	});
 
-	it('adjusts instance name contrast to WCAG AA threshold across light and dark glass surfaces', () => {
+	it.each(['#f5f7a0', '#111827', '#0000ff', '#ff0000', '#747474', '#6364ff', '#86b300'])('keeps %s readable on light and dark instance surfaces', (input) => {
 		const contrastAgainst = (cssColor: string, bgLum: number): number => {
 			const rgb = parseCssColorRgb(cssColor)!;
 			const lum = getRelativeLuminance(rgb);
 			return (Math.max(lum, bgLum) + 0.05) / (Math.min(lum, bgLum) + 0.05);
 		};
 
-		expect(resolveInstanceContrastColor(undefined, false)).toBeNull();
-		const darkened = resolveInstanceContrastColor('#f5f7a0', false)!;
-		expect(contrastAgainst(darkened, 0.89)).toBeGreaterThanOrEqual(4.5);
-
-		const lightened = resolveInstanceContrastColor('#111827', true)!;
-		expect(contrastAgainst(lightened, 0.015)).toBeGreaterThanOrEqual(4.5);
-
-		expect(getInstanceNameStyle('#86b300', false)?.color).toBeTruthy();
+		const [light, dark] = getInstanceTextStyle(input)!.color!.match(/rgb\([^)]+\)/g)!;
+		expect(contrastAgainst(light, 0.89)).toBeGreaterThanOrEqual(4.5);
+		expect(contrastAgainst(dark, 0.015)).toBeGreaterThanOrEqual(4.5);
 	});
 
 	it('resolves intermediate shell portal hosts, FAB clearance bottom, and zero-shift clip geometry', () => {

@@ -5,10 +5,12 @@
 
 import { h } from '../shell/h.js';
 import { PakkiInstanceMorphPopover } from './PakkiInstanceMorphPopover.js';
-import { getInstanceDomainStyle, toUnicodeHost } from './instance-info.js';
+import { getInstanceTextStyle, toUnicodeHost } from './instance-info.js';
 import { resolveMfmLocalHost, usePakkiMfmContext } from './mfm-context.js';
 import styles from './pakki-mfm.module.scss';
 import type * as Misskey from 'misskey-js';
+
+const defaultRemoteHostStyle = { color: 'var(--pakki-fg-muted, currentColor)' };
 
 export type PakkiAcctProps = {
 	user: Pick<Misskey.entities.UserLite, 'username' | 'host' | 'instance'>;
@@ -25,7 +27,7 @@ export function PakkiAcct({
 	const hostRaw = resolveMfmLocalHost(mfmCtx);
 	const localUnicodeHost = toUnicodeHost(hostRaw);
 	const unicodeHost = user.host ? toUnicodeHost(user.host) : '';
-	const hostStyle = user.host ? getInstanceDomainStyle(user.instance?.themeColor) : null;
+	const hostStyle = getInstanceTextStyle(user.instance?.themeColor) ?? defaultRemoteHostStyle;
 
 	return h('span', { 'data-pakki-profile-part': 'acct' },
 		h('span', null, `@${user.username}`),
@@ -34,13 +36,9 @@ export function PakkiAcct({
 				host: user.host,
 				initialInstance: user.instance,
 				triggerStyle: hostStyle,
-				muted: hostStyle == null,
 			})
 			: user.host
-				? h('span', {
-					className: hostStyle == null ? styles.acctMutedHost : undefined,
-					style: hostStyle ?? undefined,
-				}, `@${unicodeHost}`)
+				? h('span', { style: hostStyle }, `@${unicodeHost}`)
 				: interactiveHost && detail
 					? h(PakkiInstanceMorphPopover, {
 						host: hostRaw,

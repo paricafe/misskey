@@ -5,6 +5,7 @@
 
 import { parseUrlForDisplay } from '@@/js/url.js';
 import { pakkiApi } from '../core/api-client.js';
+import { LruCache } from '../runtime/caches.js';
 import type { CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import type { PakkiMfmLocalInstanceInfo } from './mfm-context.js';
@@ -24,6 +25,7 @@ export function toUnicodeHost(host: string): string {
 
 function parseColorChannelHex(hex: string): [number, number, number] | null {
 	const raw = hex.trim().replace(/^#/, '');
+	if (!/^[\da-f]+$/i.test(raw)) return null;
 	if (raw.length === 3 || raw.length === 4) {
 		const r = Number.parseInt(raw[0] + raw[0], 16);
 		const g = Number.parseInt(raw[1] + raw[1], 16);
@@ -45,7 +47,7 @@ export function parseCssColorRgb(color: string | null | undefined): [number, num
 	if (trimmed.startsWith('#')) {
 		return parseColorChannelHex(trimmed);
 	}
-	const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(trimmed);
+	const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*[\d.]+%?\s*)?\)$/i.exec(trimmed);
 	if (!rgbMatch) return null;
 	const channels = [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
 	if (channels.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return null;
@@ -68,16 +70,22 @@ function contrastRatio(lumA: number, lumB: number): number {
 	return (lighter + 0.05) / (darker + 0.05);
 }
 
-const INSTANCE_NAME_TARGET_CONTRAST = 4.5;
-const INSTANCE_NAME_GLASS_LUM_LIGHT = 0.89;
-const INSTANCE_NAME_GLASS_LUM_DARK = 0.015;
+const INSTANCE_TEXT_TARGET_CONTRAST = 4.5;
+const INSTANCE_TEXT_LUM_LIGHT = 0.89;
+const INSTANCE_TEXT_LUM_DARK = 0.015;
+const instanceTextStyles = new LruCache<string, CSSProperties>(MAX_INSTANCE_CACHE);
 
-export function resolveInstanceContrastColor(themeColor: string | null | undefined, isDark: boolean): string | null {
-	const rgb = parseCssColorRgb(themeColor);
-	if (!rgb) return null;
-	const bgLum = isDark ? INSTANCE_NAME_GLASS_LUM_DARK : INSTANCE_NAME_GLASS_LUM_LIGHT;
-	if (contrastRatio(getRelativeLuminance(rgb), bgLum) >= INSTANCE_NAME_TARGET_CONTRAST) {
-		return themeColor!.trim();
+function resolveInstanceContrastColor(rgb: [number, number, number], isDark: boolean): string {
+	const bgLum = isDark ? INSTANCE_TEXT_LUM_DARK : INSTANCE_TEXT_LUM_LIGHT;
+	const readable = (color: [number, number, number]) =>
+		contrastRatio(getRelativeLuminance(color), bgLum) >= INSTANCE_TEXT_TARGET_CONTRAST;
+	if (readable(rgb)) return `rgb(${rgb.join(', ')})`;
+
+	// Reflect HSL lightness without turning the instance hue into its complement.
+	const shift = 255 - Math.min(...rgb) - Math.max(...rgb);
+	if (isDark ? shift > 0 : shift < 0) {
+		const reflected: [number, number, number] = [rgb[0] + shift, rgb[1] + shift, rgb[2] + shift];
+		if (readable(reflected)) return `rgb(${reflected.join(', ')})`;
 	}
 
 	const pole: [number, number, number] = isDark ? [255, 255, 255] : [0, 0, 0];
@@ -90,7 +98,7 @@ export function resolveInstanceContrastColor(themeColor: string | null | undefin
 			rgb[1] + (pole[1] - rgb[1]) * mid,
 			rgb[2] + (pole[2] - rgb[2]) * mid,
 		];
-		if (contrastRatio(getRelativeLuminance(mixed), bgLum) >= INSTANCE_NAME_TARGET_CONTRAST) {
+		if (readable(mixed)) {
 			hi = mid;
 		} else {
 			lo = mid;
@@ -104,18 +112,17 @@ export function resolveInstanceContrastColor(themeColor: string | null | undefin
 	return `rgb(${r}, ${g}, ${b})`;
 }
 
-export function getInstanceNameStyle(themeColor: string | null | undefined, isDark: boolean): CSSProperties | null {
-	const resolved = resolveInstanceContrastColor(themeColor, isDark);
-	return resolved ? { color: resolved } : null;
-}
-
-export function getInstanceDomainStyle(themeColor: string | null | undefined): CSSProperties | null {
+export function getInstanceTextStyle(themeColor: string | null | undefined): CSSProperties | null {
+	if (!themeColor) return null;
+	const cached = instanceTextStyles.get(themeColor);
+	if (cached) return cached;
 	const rgb = parseCssColorRgb(themeColor);
 	if (!rgb) return null;
-	return {
-		color: themeColor!.trim(),
-		opacity: 1,
-	};
+	const light = resolveInstanceContrastColor(rgb, false);
+	const dark = resolveInstanceContrastColor(rgb, true);
+	const style = { color: `light-dark(${light}, ${dark})` };
+	instanceTextStyles.set(themeColor, style);
+	return style;
 }
 
 export type ResolvedInstanceSummary = {
