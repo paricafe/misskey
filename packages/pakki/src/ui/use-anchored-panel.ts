@@ -4,7 +4,7 @@
  */
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import { clamp, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, clamp, shouldAnimatePakki } from '../core/pakki-motion.js';
 import type { RefObject } from 'react';
 
 type Anchor = HTMLElement | RefObject<HTMLElement | null> | null;
@@ -94,7 +94,7 @@ export function useAnchoredPanel(
 				const visible = source && source.width && source.height && source.bottom > 0 && source.top < window.innerHeight;
 				motion = panel.animate(panelFrames(visible ? source : fallback, target, open), {
 					duration: panelDuration(open, drawer),
-					easing: open ? 'cubic-bezier(.2,.76,.23,1)' : 'cubic-bezier(.36,.05,.55,1)',
+					easing: open ? PAKKI_EASING.settle : PAKKI_EASING.exit,
 					fill: 'both',
 				});
 			}

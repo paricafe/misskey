@@ -195,7 +195,7 @@
 }
 
 .modalFromButton:not(.modalSending) {
-	--button-motion: var(--pakki-button-duration) cubic-bezier(.24, .78, .22, 1);
+	--button-motion: var(--pakki-button-duration) var(--pakki-ease-out);
 	--face-inset: 0px 0px;
 	--face-radius: var(--pakki-radius-lg);
 

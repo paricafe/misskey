@@ -4,7 +4,7 @@
  */
 
 import { Component, createRef } from 'react';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { h } from '../shell/h.js';
 import styles from './pakki-note.module.scss';
 import type { ReactNode } from 'react';
@@ -16,7 +16,7 @@ type Props = {
 	children?: ReactNode;
 };
 
-const ease = 'cubic-bezier(.24,.76,.2,1)';
+const ease = PAKKI_EASING.move;
 const pose = (dx: number, scale: number) => `translateX(${dx}px) scale(${scale})`;
 
 function measure(bar: HTMLElement) {

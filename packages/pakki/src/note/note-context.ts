@@ -19,7 +19,7 @@ import { hostname as configHostname, prefersReducedMotion } from '@@/js/config.j
 import { FILE_TYPE_BROWSERSAFE } from '@@/js/const.js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import { usePakkiSnapshotField } from '../core/host-context.js';
-import { easeOutQuart, runPakkiTween, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { runPakkiTween, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached, usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
@@ -494,7 +494,6 @@ export function usePakkiHeightCollapse({
 				durationMs: expandDurationMs,
 				from: fromHeight,
 				to: targetHeight,
-				easing: easeOutQuart,
 				onUpdate: (nextH) => {
 					const node = elRef.current;
 					if (token !== runGenerationRef.current || !node?.isConnected) {
@@ -529,7 +528,6 @@ export function usePakkiHeightCollapse({
 			durationMs: collapseDurationMs,
 			from: fromHeight,
 			to: targetHeight,
-			easing: easeOutQuart,
 			onUpdate: (nextH) => {
 				const node = elRef.current;
 				if (token !== runGenerationRef.current || !node?.isConnected) {

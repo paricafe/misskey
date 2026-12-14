@@ -4,13 +4,13 @@
  */
 
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { shouldAnimatePakki } from '../../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../../core/pakki-motion.js';
 import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import { captureTimelineRemoval, playTimelineRemoval } from './pakki-timeline-removal.js';
 import styles from './pakki-pages-shared.module.scss';
 import type { TimelineRemoval } from './pakki-timeline-removal.js';
 
-const easing = 'cubic-bezier(.22,.76,.22,1)';
+const easing = PAKKI_EASING.move;
 
 function reveal(root: HTMLElement, count: number, posted: boolean, running: Map<Element, Animation>) {
 	const rows = root.querySelectorAll<HTMLElement>('[data-virtual-list] > [data-virtual-item]');

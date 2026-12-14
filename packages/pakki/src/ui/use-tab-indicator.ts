@@ -4,11 +4,11 @@
  */
 
 import { useLayoutEffect, useRef } from 'react';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import type { PakkiTabDeckKind } from './PakkiTabDeck.js';
 
 export const TAB_SETTLE_MS = 360;
-export const TAB_SETTLE_MOTION = `${TAB_SETTLE_MS}ms cubic-bezier(.24, .43, .25, 1)`;
+export const TAB_SETTLE_MOTION = `${TAB_SETTLE_MS}ms ${PAKKI_EASING.move}`;
 
 export function revealTab(container: HTMLElement, button: HTMLElement, animate: boolean) {
 	const start = (button.offsetParent === container ? 0 : button.parentElement?.offsetLeft ?? 0) + button.offsetLeft;
@@ -42,7 +42,7 @@ export function useTabIndicator(width: number, ready: boolean) {
 		resizing.current = el.animate([
 			{ scale: `${from * currentScale / width} 1` },
 			{ scale: '1 1' },
-		], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+		], { duration: 180, easing: PAKKI_EASING.settle });
 	}, [ready, width]);
 
 	return element;

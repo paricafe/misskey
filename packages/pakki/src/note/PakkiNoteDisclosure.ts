@@ -4,6 +4,7 @@
  */
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { PAKKI_EASING } from '../core/pakki-motion.js';
 import { h } from '../shell/h.js';
 import { usePakkiShouldAnimate } from './note-context.js';
 import type { ReactNode } from 'react';
@@ -53,7 +54,7 @@ export function PakkiNoteDisclosure({ open, body, summary }: DisclosureProps) {
 		const options: KeyframeAnimationOptions = {
 			duration: open ? 340 : 265,
 			direction: open ? 'normal' : 'reverse',
-			easing: open ? 'cubic-bezier(.22,.75,.22,1)' : 'cubic-bezier(.72,0,.78,.25)',
+			easing: open ? PAKKI_EASING.move : PAKKI_EASING.exit,
 			fill: 'both',
 		};
 		motion.current = [

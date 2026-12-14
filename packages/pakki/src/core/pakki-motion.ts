@@ -12,6 +12,13 @@ export type PakkiSpringConfig = {
 	precision?: number;
 };
 
+// Match the CSS motion tokens. Keep overshoot off clipped surfaces and measured heights.
+export const PAKKI_EASING = {
+	move: 'cubic-bezier(.28,.10,.20,1)',
+	settle: 'cubic-bezier(.27,.14,.22,1.10)',
+	exit: 'cubic-bezier(.34,.03,.31,1)',
+} as const;
+
 export const PAKKI_SPRINGS = {
 	snappy: { stiffness: 360, damping: 32, mass: 1, precision: 0.001 },
 	criticalSnappy: { stiffness: 420, damping: 41, mass: 1, precision: 0.001 },
@@ -64,6 +71,11 @@ export function lerp(a: number, b: number, t: number): number {
 export function remapProgress(value: number, inMin: number, inMax: number): number {
 	if (inMax === inMin) return value >= inMax ? 1 : 0;
 	return clamp((value - inMin) / (inMax - inMin), 0, 1);
+}
+
+export function easePakkiTravel(t: number): number {
+	const p = clamp(t, 0, 1);
+	return 1 - (1 - p) ** 3 * (1 + 2.6 * p);
 }
 
 export function easeOutCubic(t: number): number {
@@ -229,7 +241,7 @@ export function runPakkiTween(opts: {
 }): PakkiMotionHandle {
 	const from = opts.from ?? 0;
 	const to = opts.to ?? 1;
-	const easing = opts.easing ?? easeOutCubic;
+	const easing = opts.easing ?? easePakkiTravel;
 
 	if (opts.immediate || !shouldAnimatePakki() || opts.durationMs <= 0) {
 		opts.onUpdate(to, 1);

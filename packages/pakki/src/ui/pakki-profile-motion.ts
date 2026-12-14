@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { PAKKI_LAYER_BANDS } from '../core/pakki-layers.js';
-import { onPakkiMotionInterrupt, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, onPakkiMotionInterrupt, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { clearProfileSource, findReturnRoot, historyKey, measurePart, parts, profileSource } from './pakki-profile-origin.js';
 import type { Arrival, Origin, Part } from './pakki-profile-origin.js';
 
@@ -165,7 +165,7 @@ function returnToSource(card: HTMLElement, arrival: Arrival) {
 		for (const [index, { part, item, copy }] of copies.entries()) {
 			const target = targets[index];
 			if (target) {
-				play(copy, movement(part, target, item, stacked).reverse(), 'cubic-bezier(.25,.72,.23,1)');
+				play(copy, movement(part, target, item, stacked).reverse(), PAKKI_EASING.move);
 				play(target.el, [{ opacity: 0 }, { opacity: 0, offset: 0.72 }, { opacity: getComputedStyle(target.el).opacity }]);
 				play(copy, [{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }]);
 			} else if (landing) {
@@ -175,7 +175,7 @@ function returnToSource(card: HTMLElement, arrival: Arrival) {
 					{ transform: 'none', opacity: 1 },
 					{ transform: `translate3d(${dx}px,${dy}px,0) scale(.65)`, opacity: 0, offset: 0.72 },
 					{ opacity: 0 },
-				], 'cubic-bezier(.25,.72,.23,1)');
+				], PAKKI_EASING.move);
 			} else {
 				play(copy, [{ opacity: 1 }, { opacity: 0 }]);
 			}
@@ -235,7 +235,7 @@ export function usePakkiProfileArrival(acct: string, enabled: boolean, loadedId?
 		const stage = arrival.fromDrawer ? card.closest('[data-pakki-stage]') : null;
 		const offset = stage?.getBoundingClientRect().left ?? 0;
 		const play = (el: HTMLElement, frames: Keyframe[]) => {
-			const animation = el.animate(frames, { duration, easing: 'cubic-bezier(.25,.72,.23,1)' });
+			const animation = el.animate(frames, { duration, easing: PAKKI_EASING.move });
 			animation.startTime = startedAt;
 			animations.push(animation);
 		};

@@ -88,15 +88,15 @@ html[data-ui='pakki'] {
 		Consolas,
 		'Liberation Mono',
 		monospace;
-	--pakki-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-	--pakki-ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1);
-	--pakki-ease-press: cubic-bezier(0.2, 0, 0, 1);
-	--pakki-ease-overshoot: cubic-bezier(0.22, 1.12, 0.36, 1);
+	--pakki-ease-out: cubic-bezier(.28, .10, .20, 1);
+	--pakki-ease-spring: cubic-bezier(.27, .14, .22, 1.10);
+	--pakki-ease-press: cubic-bezier(.23, .12, .22, 1);
+	--pakki-ease-overshoot: cubic-bezier(.26, .15, .20, 1.16);
 	--pakki-dur-press: 110ms;
-	--pakki-dur-fast: 140ms;
-	--pakki-dur-base: 180ms;
-	--pakki-dur-panel: 240ms;
-	--pakki-dur-drawer: 280ms;
+	--pakki-dur-fast: 135ms;
+	--pakki-dur-base: 170ms;
+	--pakki-dur-panel: 225ms;
+	--pakki-dur-drawer: 265ms;
 	--pakki-press-scale: 0.97;
 	--pakki-press-scale-sm: 0.94;
 	--pakki-press-scale-card: 0.985;

@@ -38,6 +38,7 @@ import {
 	easeOutCubic,
 	easeOutQuart,
 	easeOutQuint,
+	easePakkiTravel,
 	remapProgress,
 	runPakkiSpring,
 	runPakkiTween,
@@ -403,6 +404,17 @@ describe('pakki-motion', () => {
 		expect(fast[3]).toBeCloseTo(normal[0], 8);
 		expect(high[1]).toBeCloseTo(normal[0], 8);
 		expect(sample([500])[0]).toBeCloseTo(sample([50])[0], 8);
+	});
+
+	it('accelerates measured travel then slows into the target without overshooting it', () => {
+		const positions = Array.from({ length: 61 }, (_, i) => easePakkiTravel(i / 60));
+		const distances = positions.slice(1).map((value, i) => value - positions[i]);
+		expect(positions[0]).toBe(0);
+		expect(positions.at(-1)).toBe(1);
+		expect(Math.min(...distances)).toBeGreaterThan(0);
+		expect(distances[18]).toBeGreaterThan(distances[0]);
+		expect(distances[18]).toBeGreaterThan(distances[45]);
+		expect(distances[59]).toBeLessThan(distances[45]);
 	});
 
 	it('respects injectable motion getter and settles immediately when disabled', () => {

@@ -35,7 +35,7 @@
 @media (prefers-reduced-motion: no-preference) {
 	.composerAnimated {
 		transition:
-			height var(--pakki-dur-panel) cubic-bezier(.25,.8,.28,1),
+			height var(--pakki-dur-panel) var(--pakki-ease-out),
 			box-shadow 180ms var(--pakki-ease-out),
 			opacity 130ms ease-out 90ms;
 

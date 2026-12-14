@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { getPakkiCopy } from '../core/pakki-copy.js';
 import { isPakkiTouchClick } from '../core/pakki-haptics.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { configureSandboxFrame, resolveExternalLink } from '../runtime/external-link.js';
 import { cx, h } from '../shell/h.js';
@@ -77,7 +77,7 @@ function expandPanel(panel: HTMLElement, heading: HTMLElement, start: MenuOrigin
 	const { panel: from, heading: titleFrom } = start;
 	const box = panel.getBoundingClientRect();
 	const title = heading.getBoundingClientRect();
-	const motion = { duration: 390, easing: 'cubic-bezier(.22,.78,.2,1)' };
+	const motion = { duration: 390, easing: PAKKI_EASING.move };
 	// Reveal the final-size page behind a moving edge so the document never scales or reflows mid-transition.
 	const x = (box.width - from.width) / 2;
 	const y = (box.height - from.height) / 2;

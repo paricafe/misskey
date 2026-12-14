@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { clamp, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, clamp, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { syncPointerCapture } from './drawer-gesture.js';
 import type { KeyboardEvent, MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiSnapshot, PakkiTimelineSrc } from '../core/types.js';
@@ -129,7 +129,7 @@ export function usePakkiTimelineSort(snapshot: PakkiSnapshot, actions: PakkiBrid
 					{ transform: `translateX(${delta}px) scale(${rect.width / end.width})` },
 					{ transform: 'translateX(0) scale(1)' },
 				];
-				const timing = { duration: 200, easing: 'cubic-bezier(.22,.8,.24,1)' };
+				const timing = { duration: 200, easing: PAKKI_EASING.settle };
 				tab.animate?.(frames, timing);
 				if (tab.getAttribute('aria-selected') === 'true') indicator?.animate?.(frames, timing);
 			});

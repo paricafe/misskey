@@ -6,7 +6,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { attachEditorAutocomplete } from '../composer/autocomplete-controller.js';
 import { PakkiPostFormEmojiEditor } from '../composer/PakkiPostFormEmojiEditor.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { canPublishQuickNote, isValidPollDraft } from './layout-rules.js';
@@ -100,7 +100,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			const previous = extrasOffsets.current.get(item);
 			if (previous != null && previous !== top && item.animate && shouldAnimatePakki()) {
 				item.animate([{ translate: `0 ${previous - top}px` }, { translate: '0 0' }], {
-					duration: 240, easing: 'cubic-bezier(.25,.8,.28,1)',
+					duration: 240, easing: PAKKI_EASING.settle,
 				});
 			}
 		}

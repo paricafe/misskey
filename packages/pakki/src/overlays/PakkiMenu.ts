@@ -22,7 +22,7 @@ import type {
 	ReactNode,
 } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiMobile } from '../core/viewport.js';
 import { cx, h } from '../shell/h.js';
@@ -397,7 +397,7 @@ export function PakkiMenu(props: PakkiMenuProps): ReactNode {
 		const motion = animated && (position || isSubmenu) ? list?.animate?.([
 			{ opacity: 0.65, translate: position ? '-8px 0' : '8px 0' },
 			{ opacity: 1, translate: '0 0' },
-		], { duration: 160, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }) : undefined;
+		], { duration: 160, easing: PAKKI_EASING.settle }) : undefined;
 
 		const onDocumentFocusIn = (ev: FocusEvent) => {
 			if (childElRef.current) return;

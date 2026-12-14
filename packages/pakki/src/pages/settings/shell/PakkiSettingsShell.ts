@@ -14,7 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { filterSettingsSearchIndexForPakki } from '../../../core/pakki-locks.js';
-import { shouldAnimatePakki } from '../../../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../../../core/pakki-motion.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -250,7 +250,7 @@ export function PakkiSettingsShell({
 		const entry = pane?.animate?.([
 			{ translate, opacity: .82 },
 			{ translate: '0 0', opacity: 1 },
-		], { duration: narrow ? 230 : 180, easing: 'cubic-bezier(.2,.78,.2,1)' });
+		], { duration: narrow ? 230 : 180, easing: PAKKI_EASING.move });
 		return () => entry?.cancel();
 	}, [pathname, isSettingsRoot, narrow, snapshot?.animation]);
 

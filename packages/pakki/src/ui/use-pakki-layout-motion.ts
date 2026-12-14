@@ -4,7 +4,7 @@
  */
 
 import { useLayoutEffect, useRef } from 'react';
-import { shouldAnimatePakki, subscribePakkiWheel } from '../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki, subscribePakkiWheel } from '../core/pakki-motion.js';
 import type { RefObject } from 'react';
 
 type Layout = {
@@ -19,7 +19,7 @@ type Layout = {
 	feedTop: number;
 };
 
-const easing = 'cubic-bezier(.2,.78,.2,1)';
+const easing = PAKKI_EASING.move;
 const limit = (value: number, max: number) => Math.max(-max, Math.min(max, value));
 
 function measure(root: HTMLElement, mode: string, width: number, split: boolean): Layout {

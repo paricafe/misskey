@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { PAKKI_EASING } from '../core/pakki-motion.js';
 import { usePakkiShouldAnimate } from '../note/note-context.js';
 import styles from './pakki-post-form.module.scss';
 
@@ -85,7 +86,7 @@ export function usePostFormFullscreen() {
 			.map(value => `${value}px`).join(' ');
 		const options: KeyframeAnimationOptions = {
 			duration: opening ? 350 : 285,
-			easing: opening ? 'cubic-bezier(.2,.82,.22,1)' : 'cubic-bezier(.78,0,.7,.93)',
+			easing: opening ? PAKKI_EASING.move : PAKKI_EASING.exit,
 			direction: opening ? 'normal' : 'reverse',
 			fill: 'both',
 		};

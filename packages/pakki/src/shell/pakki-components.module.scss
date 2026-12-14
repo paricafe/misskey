@@ -274,7 +274,7 @@
 	}
 
 	&[data-sorting='move'] .tabButton {
-		transition: translate 185ms cubic-bezier(.22, .8, .24, 1);
+		transition: translate 185ms var(--pakki-ease-out);
 
 		&[data-grabbed] {
 			scale: 1.05;

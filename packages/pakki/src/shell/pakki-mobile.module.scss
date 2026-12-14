@@ -29,7 +29,7 @@
 }
 
 .mobileDockIndicator {
-	--dock-slide: 280ms cubic-bezier(.27, .25, .24, 1);
+	--dock-slide: 280ms var(--pakki-ease-spring);
 	position: absolute;
 	top: 4px;
 	bottom: 4px;
