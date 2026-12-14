@@ -600,7 +600,8 @@
 .centerColumnMobile {
 	--pakki-mobile-topbar-height: 52px;
 	max-width: 100%;
-	padding-bottom: var(--MI-minBottomSpacing);
+	--pakki-page-bottom-space: var(--MI-minBottomSpacing);
+	padding-bottom: var(--pakki-page-bottom-space);
 }
 
 .bannersSlot {

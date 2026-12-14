@@ -13,6 +13,7 @@
 }
 
 .stickyBody {
+	--pakki-page-body-height: calc(100cqh - var(--MI-stickyTop, 0px) - var(--MI-stickyBottom, 0px) - var(--pakki-page-bottom-space, 0px));
 	position: relative;
 	z-index: 0;
 }
@@ -697,7 +698,6 @@
  * PakkiPageWithHeader (1:1 PageWithHeader)
  * ============================================================ */
 .pageWithHeaderBody {
-	--pakki-page-body-height: calc(100cqh - (var(--MI-stickyTop, 0px) + var(--MI-stickyBottom, 0px)));
 	min-height: var(--pakki-page-body-height);
 
 	> .swiperRoot {

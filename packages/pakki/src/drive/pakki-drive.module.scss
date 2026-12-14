@@ -122,7 +122,7 @@
 }
 
 .main {
-	min-height: 100cqh;
+	min-height: var(--pakki-page-body-height, 100cqh);
 	user-select: none;
 
 	&.fetching {
