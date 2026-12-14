@@ -1,0 +1,45 @@
+packages/pakki/src/note/usePakkiNoteController.ts
+  f673080d5fd013ca 517,569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "66cb1388c0c71d6eb91e9f60fda16bd359f9843f",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 21,
+      "accepted_lines": 2,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/test/test-i18n.ts": {
+          "deletions": 2
+        },
+        "packages/pakki/src/note/note-context.ts": {
+          "deletions": 1
+        },
+        "packages/pakki/test/pakki-page-note-detail.test.ts": {
+          "deletions": 1
+        },
+        "packages/pakki/test/pakki-note-components.test.ts": {
+          "deletions": 2
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "additions": 2,
+          "deletions": 8,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/PakkiReactionPill.ts": {
+          "deletions": 7
+        }
+      }
+    }
+  }
+}
