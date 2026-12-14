@@ -1,0 +1,51 @@
+packages/backend/src/core/ChatService.ts
+  f673080d5fd013ca 10-11,35,38-40,55-63,98-131,134-137,140-143,209,225,235,243-244,332-334,360,362-363,367,369,396
+packages/backend/src/server/api/endpoints/chat.ts
+  f673080d5fd013ca 105,140
+packages/backend/src/server/api/stream/channels/feature-channels.ts
+  f673080d5fd013ca 181-182
+packages/backend/src/core/ChatService.test.ts
+  f673080d5fd013ca 1-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "ebcd68523efd993e5737ce73d7ba27cfc83b9dbc",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 258,
+      "total_deletions": 81,
+      "accepted_lines": 241,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/server/api/stream/channels/feature-channels.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/chat.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/ChatService.ts": {
+          "additions": 78,
+          "deletions": 67,
+          "accepted_lines": 71
+        },
+        "packages/backend/src/core/ChatService.test.ts": {
+          "additions": 176,
+          "deletions": 10,
+          "accepted_lines": 166
+        }
+      }
+    }
+  }
+}
