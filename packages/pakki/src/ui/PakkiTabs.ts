@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
-import { trackTabPan, useTabIndicator } from './use-tab-indicator.js';
+import { revealTab, TAB_SETTLE_MOTION, trackTabPan, useTabIndicator } from './use-tab-indicator.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { PakkiTabDeckKind } from './PakkiTabDeck.js';
 import type { CSSProperties, MouseEvent, WheelEvent } from 'react';
@@ -48,7 +48,7 @@ export function PakkiTabs<K extends string = string>({
 	const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const [indicatorReady, setIndicatorReady] = useState(false);
-	const indicatorRef = useTabIndicator(indicatorBox.w, indicatorReady);
+	const indicatorRef = useTabIndicator(indicatorBox.w, indicatorReady && !tabDeck);
 	const hasIndicator = indicatorBox.w > 0;
 	const tabsSignature = tabs.map((item) => `${item.key}:${item.title}:${item.iconOnly ? 1 : 0}`).join('|');
 
@@ -97,20 +97,11 @@ export function PakkiTabs<K extends string = string>({
 		return schedulePakkiEnterFrame(() => setIndicatorReady(true));
 	}, [hasIndicator]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const container = rootRef.current;
 		const activeEl = tab != null ? tabButtonRefs.current[tab] : null;
-		if (!container || !activeEl) return;
-		const left = activeEl.offsetLeft;
-		const right = left + activeEl.offsetWidth;
-		const viewLeft = container.scrollLeft;
-		const viewRight = viewLeft + container.clientWidth;
-		if (left < viewLeft) {
-			container.scrollLeft = left;
-		} else if (right > viewRight) {
-			container.scrollLeft = right - container.clientWidth;
-		}
-	}, [tab, tabs]);
+		if (container && activeEl) revealTab(container, activeEl, indicatorReady);
+	}, [tab, indicatorBox, indicatorReady]);
 
 	const handleWheel = useCallback((ev: WheelEvent<HTMLDivElement>) => {
 		if (variant !== 'header') return;
@@ -178,6 +169,7 @@ export function PakkiTabs<K extends string = string>({
 			'aria-hidden': true,
 			'data-pakki-tab-indicator': 'true',
 			style: {
+				['--settle' as string]: tabDeck ? TAB_SETTLE_MOTION : undefined,
 				opacity: hasIndicator ? 1 : 0,
 				width: tabDeck ? `var(--pan-width, ${indicatorBox.w}px)` : `${indicatorBox.w}px`,
 				translate: tabDeck ? `var(--pan-left, ${indicatorBox.x}px) 0` : `${indicatorBox.x}px 0`,

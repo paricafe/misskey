@@ -8,7 +8,7 @@ import * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
 import { isPakkiTouchClick, triggerPakkiHold } from '../core/pakki-haptics.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
@@ -95,10 +95,11 @@ export function usePakkiNoteController({
 	onRemoveReaction,
 }: UsePakkiNoteControllerParams) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const uiMode = usePakkiSnapshotField('uiMode');
+	const realtimeEnabled = usePakkiSnapshotField('realtimeMode') ?? true;
 	const noteCtx = usePakkiNoteContext();
 
-	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
+	const isPakkiUi = (uiMode ?? 'pakki') === 'pakki';
 	const me = noteCtx?.currentUser ?? null;
 
 	const rawNote = note;
@@ -249,7 +250,6 @@ export function usePakkiNoteController({
 
 	useEffect(() => {
 		if (mock || typeof window === 'undefined') return undefined;
-		const realtimeEnabled = snapshot?.realtimeMode ?? true;
 		const ageMs = Date.now() - new Date(baseAppearNote.createdAt).getTime();
 		const withinFreshWindow = !Number.isFinite(ageMs) || ageMs < 5 * 60 * 1000;
 		if (!forceNoteCapture && (!realtimeEnabled || !withinFreshWindow)) {
@@ -456,7 +456,7 @@ export function usePakkiNoteController({
 		mock,
 		noteCtx,
 		rawNote.id,
-		snapshot?.realtimeMode,
+		realtimeEnabled,
 	]);
 
 	const urls = useMemo(() => (

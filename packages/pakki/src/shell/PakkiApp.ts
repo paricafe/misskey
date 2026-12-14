@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider } from '../core/host-context.js';
 import {
 	getPakkiReactRoutesVersion,
@@ -34,6 +34,7 @@ import {
 	syncPointerCapture,
 } from './drawer-gesture.js';
 import type { PakkiBridge, PakkiOverlayState } from '../core/types.js';
+import type { PakkiReactRouteMatch } from '../core/route-registry.js';
 import type { PakkiDrawerDragEventDetail } from './drawer-gesture.js';
 import type { ReactNode } from 'react';
 
@@ -97,6 +98,25 @@ function findTouchById(touches: TouchList, id: number): Touch | null {
 		if (touch && touch.identifier === id) return touch;
 	}
 	return null;
+}
+
+function PakkiPageSlot({ route, fallback }: { route: PakkiReactRouteMatch; fallback: ReactNode }) {
+	// Defer the path, not the match object which is recreated on every shell update.
+	const path = useDeferredValue(route.context.fullPath);
+	const previous = !route.entry.sharedMotion && path !== route.context.fullPath ? matchPakkiReactRoute(path) : null;
+	const shown = previous ?? route;
+	const page = useMemo(() => shown.entry.render(shown.params, shown.context), [shown]);
+	return h('div', {
+		className: shellStyles.pageSlot,
+		'data-pakki-react-route': shown.entry.id,
+		'aria-busy': previous ? true : undefined,
+		inert: !!previous,
+	},
+	h(PakkiErrorBoundary, {
+		resetKey: shown.context.fullPath,
+		label: shown.entry.id,
+	}, h(Suspense, { fallback }, page)),
+	);
 }
 
 export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
@@ -683,15 +703,11 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				actions: bridge.actions,
 			}),
 
-			matchedReactRoute != null && h('div', {
-				className: shellStyles.pageSlot,
-				'data-pakki-react-route': matchedReactRoute.entry.id,
-			},
-			h(PakkiErrorBoundary, {
-				resetKey: snapshot.fullPath,
-				label: matchedReactRoute.entry.id,
-			}, h(Suspense, { fallback: routeLoadingFallback }, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context))),
-			),
+			matchedReactRoute != null && h(PakkiPageSlot, {
+				key: snapshot.user?.id ?? snapshot.user?.username,
+				route: matchedReactRoute,
+				fallback: routeLoadingFallback,
+			}),
 			),
 
 			h(PakkiErrorBoundary, {

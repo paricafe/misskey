@@ -7,6 +7,23 @@ import { useLayoutEffect, useRef } from 'react';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import type { PakkiTabDeckKind } from './PakkiTabDeck.js';
 
+export const TAB_SETTLE_MS = 360;
+export const TAB_SETTLE_MOTION = `${TAB_SETTLE_MS}ms cubic-bezier(.24, .43, .25, 1)`;
+
+export function revealTab(container: HTMLElement, button: HTMLElement, animate: boolean) {
+	const start = (button.offsetParent === container ? 0 : button.parentElement?.offsetLeft ?? 0) + button.offsetLeft;
+	const left = start - 4;
+	const right = start + button.offsetWidth + 4 - container.clientWidth;
+	const current = container.scrollLeft;
+	const target = left < current ? left : right > current ? right : current;
+	if (target === current) return;
+	if (animate && shouldAnimatePakki() && container.scrollTo) {
+		container.scrollTo({ left: target, behavior: 'smooth' });
+	} else {
+		container.scrollLeft = target;
+	}
+}
+
 export function useTabIndicator(width: number, ready: boolean) {
 	const element = useRef<HTMLDivElement | null>(null);
 	const previous = useRef(0);

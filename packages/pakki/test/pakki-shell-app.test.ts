@@ -7,7 +7,7 @@ import { createMockDriveFile } from './drive-file-fixture.js';
 import './setup-runtime-i18n.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { act } from 'react';
+import { act, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { compile, themeProps, validateTheme } from '@@/js/theme.js';
@@ -25,6 +25,7 @@ import {
 import { h } from '../src/shell/h.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '../src/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
+import { registerPakkiReactRoute } from '../src/core/route-registry.js';
 import { bindShellScrollElement, initRouter, navigateTo } from '../src/runtime/router.js';
 import {
 	canPublishQuickNote,
@@ -310,6 +311,33 @@ describe('layout-rules', () => {
 });
 
 describe('PakkiApp React 19 shell', () => {
+	test('keeps the outgoing page inert while loading and ignores a late route after a second navigation', async () => {
+		const chunk = Promise.withResolvers<{ default: () => string }>();
+		const slow = lazy(() => chunk.promise);
+		const dispose = registerPakkiReactRoute({
+			id: 'transition',
+			match: path => path.startsWith('/transition/') ? { path } : null,
+			render: ({ path }) => path === '/transition/slow' ? h(slow) : h('button', null, path),
+		});
+		try {
+			const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+				fullPath: '/transition/first', isTimelineRoute: false,
+			}));
+			const slot = container.querySelector('[data-pakki-react-route="transition"]')!;
+			const original = slot.firstElementChild;
+			await act(async () => updateSnapshot({ fullPath: '/transition/slow' }));
+			expect(slot.firstElementChild).toBe(original);
+			expect(slot.hasAttribute('inert')).toBe(true);
+			expect(slot.querySelector('[data-pakki-route-loading]')).toBeNull();
+			await act(async () => updateSnapshot({ fullPath: '/transition/last' }));
+			await act(async () => chunk.resolve({ default: () => 'too late' }));
+			expect(slot.textContent).toBe('/transition/last');
+			expect(slot.hasAttribute('inert')).toBe(false);
+		} finally {
+			act(() => dispose());
+		}
+	});
+
 	test('preserves shell main and banners DOM node identity across route and wide-layout transitions', async () => {
 		const { container, getScrollContainer, updateSnapshot } = await mountPakkiApp(makeSnapshot());
 		const initialMain = getScrollContainer();

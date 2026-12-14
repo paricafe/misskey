@@ -166,7 +166,7 @@ export function PakkiSettingsConnectPage({ onNavigate }: PakkiSettingsConnectPag
 				label: pakkiI18n.ts.manage,
 			},
 			webhooksLoading
-				? h(PakkiLoading)
+				? h(PakkiLoading, { reserveResult: true })
 				: webhooksError
 					? h(PakkiResult, { type: 'error' },
 						h(PakkiButton, {

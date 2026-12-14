@@ -16,7 +16,7 @@ import { formatRelativeTime, parseTime } from '@@/js/relative-time.js';
 import { maybeMakeRelative, parseUrlForDisplay } from '@@/js/url.js';
 import { handleExternalLinkClick } from '@/overlays/PakkiExternalLink.js';
 import { resolveExternalLink } from '@/runtime/external-link.js';
-import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { usePakkiSnapshotField } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { toUnicodeHost } from './instance-info.js';
@@ -285,8 +285,7 @@ export function PakkiCode({
 	lang,
 }: PakkiCodeProps) {
 	const mfmCtx = usePakkiMfmContext();
-	const snapshot = useOptionalPakkiSnapshot();
-	const darkMode = snapshot?.darkMode ?? false;
+	const darkMode = usePakkiSnapshotField('darkMode') ?? false;
 	const [show, setShow] = useState(() => (forceShow ? true : !mfmCtx?.dataSaverCode));
 	const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
 	const highlightContainerRef = useRef<HTMLDivElement | null>(null);

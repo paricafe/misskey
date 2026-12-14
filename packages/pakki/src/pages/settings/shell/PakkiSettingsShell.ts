@@ -83,7 +83,8 @@ export function PakkiSettingsShell({
 	);
 
 	const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
-	const [searchIndex, setSearchIndex] = useState<readonly PakkiSettingsSearchIndexItem[]>([]);
+	const [loadedIndex, setSearchIndex] = useState<readonly PakkiSettingsSearchIndexItem[] | null>(null);
+	const searchIndex = loadedIndex ?? [];
 	const [searchQuery, setSearchQuery] = useState('');
 	const [iconSearchOpen, setIconSearchOpen] = useState(false);
 	const [popoverPos, setPopoverPos] = useState({ left: 72, top: 16 });
@@ -551,54 +552,10 @@ export function PakkiSettingsShell({
 					),
 				),
 			),
-			!iconOnly && settingsBridge?.storagePersistence.supported && storagePersisted === false && showStoragePersistenceSuggestion && h(PakkiInfo, null,
-				h('div', { className: styles.bannerText },
-					h('div', null, pakkiI18n.ts._settings.settingsPersistence_description1),
-					h('div', null, pakkiI18n.ts._settings.settingsPersistence_description2),
-					h('div', { className: styles.bannerActions },
-						h('button', {
-							type: 'button',
-							className: '_textButton',
-							onClick: () => {
-								void settingsBridge.storagePersistence.enable().then((ok) => {
-									if (ok) setStoragePersisted(true);
-								});
-							},
-						}, pakkiI18n.ts.enable),
-						h('span', { 'aria-hidden': true }, '|'),
-						h('button', {
-							type: 'button',
-							className: '_textButton',
-							onClick: () => settingsBridge.storagePersistence.skip(),
-						}, pakkiI18n.ts.skip),
-					),
-				),
-			),
-			!iconOnly && settingsBridge && !enableAutoBackup && showAutoBackupSuggestion && h(PakkiInfo, null,
-				h('div', { className: styles.bannerText },
-					h('div', null, pakkiI18n.ts._preferencesBackup.autoPreferencesBackupIsNotEnabledForThisDevice),
-					h('div', { className: styles.bannerActions },
-						h('button', {
-							type: 'button',
-							className: '_textButton',
-							onClick: () => {
-								void settingsBridge.prefs.enableAutoBackup();
-							},
-						}, pakkiI18n.ts.enable),
-						h('span', { 'aria-hidden': true }, '|'),
-						h('button', {
-							type: 'button',
-							className: '_textButton',
-							onClick: () => {
-								void setShowAutoBackupSuggestion(false);
-							},
-						}, pakkiI18n.ts.skip),
-					),
-				),
-			),
-			hasSearchIndex && (iconOnly
+			(hasSearchIndex || (settingsBridge && loadedIndex == null)) && (iconOnly
 				? h('button', {
 					ref: iconSearchBtnRef,
+					disabled: !hasSearchIndex,
 					type: 'button',
 					className: cx('_button', styles.iconSearchBtn),
 					'data-testid': 'super-menu-icon-search',
@@ -610,6 +567,7 @@ export function PakkiSettingsShell({
 				: h('div', { className: styles.menuSearchWrap },
 					h(PakkiInput, {
 						type: 'search',
+						disabled: !hasSearchIndex,
 						value: searchQuery,
 						placeholder: pakkiI18n.ts.search,
 						ariaLabel: pakkiI18n.ts.search,
@@ -638,6 +596,51 @@ export function PakkiSettingsShell({
 				}, group.items.map((item, idx) => renderMenuItem(item, idx, isGrid))),
 				)),
 				),
+			!iconOnly && settingsBridge && !enableAutoBackup && showAutoBackupSuggestion && h(PakkiInfo, null,
+				h('div', { className: styles.bannerText },
+					h('div', null, pakkiI18n.ts._preferencesBackup.autoPreferencesBackupIsNotEnabledForThisDevice),
+					h('div', { className: styles.bannerActions },
+						h('button', {
+							type: 'button',
+							className: '_textButton',
+							onClick: () => {
+								void settingsBridge.prefs.enableAutoBackup();
+							},
+						}, pakkiI18n.ts.enable),
+						h('span', { 'aria-hidden': true }, '|'),
+						h('button', {
+							type: 'button',
+							className: '_textButton',
+							onClick: () => {
+								void setShowAutoBackupSuggestion(false);
+							},
+						}, pakkiI18n.ts.skip),
+					),
+				),
+			),
+			!iconOnly && settingsBridge?.storagePersistence.supported && storagePersisted === false && showStoragePersistenceSuggestion && h(PakkiInfo, null,
+				h('div', { className: styles.bannerText },
+					h('div', null, pakkiI18n.ts._settings.settingsPersistence_description1),
+					h('div', null, pakkiI18n.ts._settings.settingsPersistence_description2),
+					h('div', { className: styles.bannerActions },
+						h('button', {
+							type: 'button',
+							className: '_textButton',
+							onClick: () => {
+								void settingsBridge.storagePersistence.enable().then((ok) => {
+									if (ok) setStoragePersisted(true);
+								});
+							},
+						}, pakkiI18n.ts.enable),
+						h('span', { 'aria-hidden': true }, '|'),
+						h('button', {
+							type: 'button',
+							className: '_textButton',
+							onClick: () => settingsBridge.storagePersistence.skip(),
+						}, pakkiI18n.ts.skip),
+					),
+				),
+			),
 		),
 		);
 	};

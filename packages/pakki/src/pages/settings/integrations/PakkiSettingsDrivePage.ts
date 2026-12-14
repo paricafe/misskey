@@ -345,55 +345,54 @@ export function PakkiSettingsDrivePage({ onNavigate }: PakkiSettingsDrivePagePro
 			first: true,
 			label: pakkiI18n.ts.usageAmount,
 		},
-		driveLoading
-			? h(PakkiLoading)
-			: driveError
-				? h(PakkiResult, { type: 'error' },
-					h(PakkiButton, {
-						primary: true,
-						rounded: true,
-						inline: true,
-						onClick: () => setReloadSeq((n) => n + 1),
-					}, pakkiI18n.ts.retry),
-				)
-				: h('div', { className: styles.sectionStack },
-					h('div', { className: styles.storageMeterBlock },
-						h('div', { className: styles.storageHeader },
-							h('span', { className: styles.storageLabel },
-								`${formatPakkiFileBytes(usage, 1)} / ${formatPakkiFileBytes(capacity, 1)}`,
-							),
-							h('span', { className: styles.storagePercent, 'data-testid': 'drive-usage-percent' },
-								`${usagePercent.toFixed(1)}%`,
-							),
+		driveError
+			? h(PakkiResult, { type: 'error' },
+				h(PakkiButton, {
+					primary: true,
+					rounded: true,
+					inline: true,
+					onClick: () => setReloadSeq((n) => n + 1),
+				}, pakkiI18n.ts.retry),
+			)
+			: h('div', { className: styles.sectionStack, 'aria-busy': driveLoading },
+				driveLoading && h(PakkiLoading, { className: styles.storageLoading }),
+				h('div', { className: styles.storageMeterBlock },
+					h('div', { className: styles.storageHeader },
+						h('span', { className: styles.storageLabel },
+							`${formatPakkiFileBytes(usage, 1)} / ${formatPakkiFileBytes(capacity, 1)}`,
 						),
-						h('div', {
-							className: styles.meterTrack,
-							role: 'progressbar',
-							'aria-valuemin': 0,
-							'aria-valuemax': capacity,
-							'aria-valuenow': usage,
-							'aria-label': pakkiI18n.ts.usageAmount,
-						},
-						h('div', {
-							className: styles.meterFill,
-							style: {
-								transform: `scaleX(${Math.max(0, Math.min(1, usagePercent / 100)).toFixed(4)})`,
-								backgroundColor: getMeterColor(usage, capacity),
-							},
-						}),
+						h('span', { className: styles.storagePercent, 'data-testid': 'drive-usage-percent' },
+							`${usagePercent.toFixed(1)}%`,
 						),
 					),
-					h(PakkiFormSplit, null,
-						h(PakkiKeyValue, {
-							keyLabel: pakkiI18n.ts.capacity,
-							value: formatPakkiFileBytes(capacity, 1),
-						}),
-						h(PakkiKeyValue, {
-							keyLabel: pakkiI18n.ts.inUse,
-							value: formatPakkiFileBytes(usage, 1),
-						}),
+					h('div', {
+						className: styles.meterTrack,
+						role: 'progressbar',
+						'aria-valuemin': 0,
+						'aria-valuemax': capacity,
+						'aria-valuenow': usage,
+						'aria-label': pakkiI18n.ts.usageAmount,
+					},
+					h('div', {
+						className: styles.meterFill,
+						style: {
+							transform: `scaleX(${Math.max(0, Math.min(1, usagePercent / 100)).toFixed(4)})`,
+							backgroundColor: getMeterColor(usage, capacity),
+						},
+					}),
 					),
 				),
+				h(PakkiFormSplit, null,
+					h(PakkiKeyValue, {
+						keyLabel: pakkiI18n.ts.capacity,
+						value: formatPakkiFileBytes(capacity, 1),
+					}),
+					h(PakkiKeyValue, {
+						keyLabel: pakkiI18n.ts.inUse,
+						value: formatPakkiFileBytes(usage, 1),
+					}),
+				),
+			),
 		),
 		h(PakkiFormSection, {
 			label: pakkiI18n.ts.general,

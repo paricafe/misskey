@@ -10,6 +10,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Fragment, cx, h } from '../shell/h.js';
 import { PakkiVirtualListLayout } from './virtual-list-layout.js';
 import { getPakkiScrollContainer, getPakkiStickyBottom, getPakkiStickyTop } from './shared-gesture-state.js';
@@ -247,7 +248,20 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		}
 
 		const scrollTarget = scrollContainer ?? window;
-		scrollTarget.addEventListener('scroll', scheduleMeasure, { passive: true });
+		const onScroll = () => {
+			// Scrollbar jumps can skip every overscanned row before the next paint.
+			const live = readLiveViewport();
+			if (!live.hasRealLayout) return;
+			const { start, end } = rangeRef.current;
+			const missed = (start > 0 && live.top < layout.offset(start)) ||
+				(end < itemsRef.current.length && live.top + live.height > layout.offset(end));
+			if (missed) {
+				flushSync(() => updateViewport(live.top, live.height));
+			} else {
+				updateViewport(live.top, live.height);
+			}
+		};
+		scrollTarget.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('resize', scheduleMeasure, { passive: true });
 
 		const ro = typeof window.ResizeObserver === 'function'
@@ -325,7 +339,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 
 		return () => {
 			if (rafId != null) window.cancelAnimationFrame(rafId);
-			scrollTarget.removeEventListener('scroll', scheduleMeasure);
+			scrollTarget.removeEventListener('scroll', onScroll);
 			window.removeEventListener('resize', scheduleMeasure);
 			root.removeEventListener('virtual-list-focus', onVirtualListFocus);
 			ro?.disconnect();
@@ -333,7 +347,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				resizeObserverRef.current = null;
 			}
 		};
-	}, [applyLayoutWithAnchor, layout, measureViewport, saved, suspended]);
+	}, [applyLayoutWithAnchor, layout, measureViewport, readLiveViewport, saved, suspended, updateViewport]);
 
 	const handleRowFocusOut = useCallback((el: HTMLDivElement, ev: FocusEvent<HTMLDivElement>) => {
 		const related = ev.relatedTarget;

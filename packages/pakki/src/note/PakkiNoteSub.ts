@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi } from '../core/api-client.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, h } from '../shell/h.js';
@@ -57,10 +57,10 @@ export function PakkiNoteSub({
 	dataPakkiThreadMiddleNote,
 }: PakkiNoteSubProps): ReactNode {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const uiMode = usePakkiSnapshotField('uiMode');
 	const noteCtx = usePakkiNoteContext();
 
-	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
+	const isPakkiUi = (uiMode ?? 'pakki') === 'pakki';
 
 	const [muted, setMuted] = useState(() => {
 		const me = noteCtx?.currentUser;

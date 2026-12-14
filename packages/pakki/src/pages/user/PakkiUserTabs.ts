@@ -5,7 +5,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
-import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
+import { ingestPakkiNotes } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
@@ -23,6 +23,7 @@ import { PakkiFormSection, PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
+import { PakkiListMemberAvatars } from '../shared/PakkiListMemberAvatars.js';
 import { PakkiLoadMoreSentinel } from '../shared/PakkiLoadMoreSentinel.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
@@ -388,43 +389,6 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 					}),
 					pane?.active !== false && h(PakkiLoadMoreSentinel, { paginator, className: styles.moreSentinelWrap }),
 				),
-	);
-}
-
-function PakkiListMemberAvatars({ userIds }: { userIds: readonly string[] }) {
-	const [users, setUsers] = useState<Misskey.entities.UserLite[]>([]);
-
-	useEffect(() => {
-		const targetIds = userIds.slice(0, 10);
-		if (targetIds.length === 0) {
-			setUsers([]);
-			return undefined;
-		}
-		let cancelled = false;
-		void pakkiApi<Misskey.entities.UserDetailed[] | Misskey.entities.UserDetailed>('users/show', {
-			userIds: targetIds,
-		}).then((res) => {
-			if (cancelled || !Array.isArray(res)) return;
-			ingestPakkiUsers(res);
-			setUsers(res);
-		}).catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [userIds]);
-
-	if (users.length === 0) return null;
-
-	return h('div', { className: styles.listAvatarsRow },
-		users.map((member) => h(PakkiAvatar, {
-			key: member.id,
-			user: member,
-			indicator: true,
-			className: styles.listMemberAvatar,
-		})),
-		userIds.length > users.length && h('span', { className: styles.listMetaCount },
-			`+${formatPakkiNumber(userIds.length - users.length)}`,
-		),
 	);
 }
 

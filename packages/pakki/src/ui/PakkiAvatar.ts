@@ -6,7 +6,7 @@
 import { useCallback, useMemo } from 'react';
 import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
 import { cx, h } from '../shell/h.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { PakkiUserOnlineIndicator } from './PakkiUserOnlineIndicator.js';
 import styles from './pakki-ui-layout.module.scss';
@@ -77,8 +77,8 @@ export function PakkiAvatar({
 	dataPakkiThreadAvatar,
 }: PakkiAvatarProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
-	const animated = snapshot ? snapshot.animation : shouldAnimatePakki();
+	const animation = usePakkiSnapshotField('animation');
+	const animated = animation ?? shouldAnimatePakki();
 
 	const avgColor = useMemo(() => {
 		if (!user.avatarBlurhash) return undefined;

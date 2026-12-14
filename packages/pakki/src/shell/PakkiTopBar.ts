@@ -8,7 +8,7 @@ import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { rememberPakkiAnchor } from '../overlays/popup-anchor.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
-import { trackTabPan, useTabIndicator } from '../ui/use-tab-indicator.js';
+import { revealTab, TAB_SETTLE_MOTION, trackTabPan } from '../ui/use-tab-indicator.js';
 import { cx, h } from './h.js';
 import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
 import styles from './pakki-components.module.scss';
@@ -41,7 +41,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const addButton = useRef<HTMLButtonElement>(null);
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const [indicatorReady, setIndicatorReady] = useState(false);
-	const indicatorRef = useTabIndicator(indicatorBox.w, indicatorReady && snapshot.animation);
+	const indicatorRef = useRef<HTMLDivElement>(null);
 	const hasIndicator = indicatorBox.w > 0;
 	const filterOpen = overlay.kind === 'timelineFilter';
 	const showFilter = useAnchoredPanel(filterPanel, filterButtonRef, filterOpen, snapshot.animation);
@@ -58,16 +58,9 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		setIndicatorBox((prev) => prev.x === x && prev.w === w ? prev : { x, w });
 		const wrapEl = tabListWrapRef.current;
 		if (activeEl && wrapEl && !drawerOpen) {
-			const right = x + w;
-			const viewLeft = wrapEl.scrollLeft;
-			const viewRight = viewLeft + wrapEl.clientWidth;
-			if (x < viewLeft) {
-				wrapEl.scrollLeft = x;
-			} else if (right > viewRight) {
-				wrapEl.scrollLeft = right - wrapEl.clientWidth;
-			}
+			revealTab(wrapEl, activeEl, indicatorReady && snapshot.animation);
 		}
-	}, [drawerOpen, snapshot.timelineSrc]);
+	}, [drawerOpen, snapshot.timelineSrc, indicatorReady, snapshot.animation]);
 
 	useLayoutEffect(() => {
 		const main = tabListRef.current?.closest('main');
@@ -280,6 +273,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			className: cx(styles.tabIndicator, !indicatorReady && styles.tabIndicatorInstant),
 			'aria-hidden': true,
 			style: {
+				['--settle' as string]: TAB_SETTLE_MOTION,
 				opacity: hasIndicator ? 1 : 0,
 				width: `var(--pan-width, ${indicatorBox.w}px)`,
 				translate: `var(--pan-left, ${indicatorBox.x}px) 0`,

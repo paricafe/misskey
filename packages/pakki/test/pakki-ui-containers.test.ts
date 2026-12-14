@@ -743,6 +743,26 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		expect(unobserve).not.toHaveBeenCalled();
 	});
 
+	it('mounts the destination before paint when a scroll jump skips the overscan', () => {
+		const scroller = mount(createElement('div', { style: { overflowY: 'auto' } },
+			createElement(PakkiVirtualList, {
+				items: Array.from({ length: 150 }, (_, i) => ({ id: String(i) })),
+				estimatedHeight: 100, renderItem: item => item.id,
+			}),
+		)).firstElementChild as HTMLElement;
+		const list = scroller.querySelector<HTMLElement>('[data-virtual-list]')!;
+		Object.defineProperty(scroller, 'clientHeight', { value: 500 });
+		vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 390, 15000));
+		for (const top of [9500, 1100, 14500, 0]) {
+			act(() => {
+				scroller.scrollTop = top;
+				scroller.dispatchEvent(new window.Event('scroll'));
+				expect(list.querySelector(`[data-virtual-item="${top / 100}"]`)).not.toBeNull();
+				expect(list.querySelector(`[data-virtual-item="${top / 100 + 4}"]`)).not.toBeNull();
+			});
+		}
+	});
+
 	it('does not undo a newer scroll while committing a virtual window change', async () => {
 		const scroller = mount(createElement('div', { style: { overflowY: 'auto' } },
 			createElement(PakkiVirtualList, {

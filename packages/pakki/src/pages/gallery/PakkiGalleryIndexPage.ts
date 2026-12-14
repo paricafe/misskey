@@ -32,7 +32,7 @@ function renderGalleryGrid<T extends { id: string }>(
 	getPost: (item: T) => Misskey.entities.GalleryPost,
 ) {
 	if (paginator.fetching && paginator.items.length === 0) {
-		return h(PakkiLoading);
+		return h(PakkiLoading, { reserveResult: true });
 	}
 	if (paginator.error && paginator.items.length === 0) {
 		return h(PakkiResult, { type: 'error' },

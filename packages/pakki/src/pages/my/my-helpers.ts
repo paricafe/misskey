@@ -3,9 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { pakkiApi } from '../../core/api-client.js';
-import { ingestPakkiUsers } from '../../core/entity-store.js';
+import { useCallback, useRef, useState } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../core/settings-context.js';
@@ -60,51 +58,8 @@ export function formatApiError(err: unknown): string {
 	return pakkiI18n.ts.somethingHappened;
 }
 
-export type PakkiListMemberAvatarsProps = {
-	userIds: readonly string[];
-	limit?: number;
-};
-
-export function PakkiListMemberAvatars({
-	userIds,
-	limit = 10,
-}: PakkiListMemberAvatarsProps) {
-	const [users, setUsers] = useState<Misskey.entities.UserLite[]>([]);
-	const targetKey = userIds.slice(0, limit).join(',');
-
-	useEffect(() => {
-		const targetIds = targetKey ? targetKey.split(',') : [];
-		if (targetIds.length === 0) {
-			setUsers([]);
-			return undefined;
-		}
-		let cancelled = false;
-		void pakkiApi<Misskey.entities.UserDetailed[]>('users/show', {
-			userIds: targetIds,
-		}).then((res) => {
-			if (cancelled || !Array.isArray(res)) return;
-			ingestPakkiUsers(res);
-			setUsers(res);
-		}).catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [targetKey]);
-
-	if (users.length === 0) return null;
-
-	return h('div', { className: styles.listAvatarsRow },
-		users.map((member) => h(PakkiAvatar, {
-			key: member.id,
-			user: member,
-			indicator: true,
-			className: styles.listMemberAvatar,
-		})),
-		userIds.length > users.length && h('span', { className: cx(styles.mutedText, styles.tabularText) },
-			`+${formatPakkiNumber(userIds.length - users.length)}`,
-		),
-	);
-}
+export { PakkiListMemberAvatars } from '../shared/PakkiListMemberAvatars.js';
+export type { PakkiListMemberAvatarsProps } from '../shared/PakkiListMemberAvatars.js';
 
 export type PakkiClipPreviewProps = {
 	clip: Misskey.entities.Clip;

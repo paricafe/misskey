@@ -9,6 +9,7 @@ import { clamp, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { h } from '../shell/h.js';
 import { PakkiSwiper } from './PakkiSwiper.js';
 import { getPakkiScrollContainer, getPakkiStickyTop } from './shared-gesture-state.js';
+import { TAB_SETTLE_MOTION, TAB_SETTLE_MS } from './use-tab-indicator.js';
 import styles from './pakki-tab-deck.module.scss';
 import type { PakkiSwiperProps } from './PakkiSwiper.js';
 import type { CSSProperties, ReactNode, TransitionEvent } from 'react';
@@ -31,12 +32,11 @@ type Props<K extends string> = PakkiSwiperProps<K> & {
 };
 
 const MAX_PANES = 8;
-const SETTLE_MS = 360;
 
 function releaseMotion(width: number, offset: number, direction: number, speed: number | undefined) {
 	const travel = Math.abs((speed == null ? 0 : direction * width) - offset);
 	const fraction = Math.min(1, travel / Math.max(1, width));
-	const duration = Math.round(190 + (SETTLE_MS - 190) * Math.sqrt(fraction));
+	const duration = Math.round(190 + (TAB_SETTLE_MS - 190) * Math.sqrt(fraction));
 	const slope = speed == null ? 1.8 : clamp(speed * duration / Math.max(1, travel), travel > width ? 1.2 : 0.7, 2.4);
 	return `${duration}ms cubic-bezier(.24, ${(.24 * slope).toFixed(3)}, .25, 1)`;
 }
@@ -164,7 +164,7 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 
 	useEffect(() => {
 		if (dragging || !neighbor) return;
-		const id = window.setTimeout(settle, SETTLE_MS + 32);
+		const id = window.setTimeout(settle, TAB_SETTLE_MS + 32);
 		return () => window.clearTimeout(id);
 	}, [dragging, neighbor, shown, settle]);
 
@@ -181,7 +181,7 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 			'data-motion': animate,
 			'data-sliding': animate && (changing || neighbor != null),
 			'aria-busy': pending,
-			style: { '--settle': SETTLE_MS + 'ms' } as CSSProperties,
+			style: { '--settle': TAB_SETTLE_MOTION } as CSSProperties,
 		},
 		ordered.map((key, i) => {
 			const active = key === (queued ? shown : selected);

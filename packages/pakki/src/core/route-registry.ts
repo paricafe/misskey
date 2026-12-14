@@ -19,6 +19,8 @@ export type PakkiReactRouteEntry = {
 	render: (params: Record<string, string>, context: PakkiReactRouteRenderContext) => ReactNode;
 	wide?: boolean;
 	chromeless?: boolean;
+	/** Consume shared element geometry before the next paint. */
+	sharedMotion?: boolean;
 };
 
 export type PakkiReactRouteMatch = {

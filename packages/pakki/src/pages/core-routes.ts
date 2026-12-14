@@ -51,11 +51,13 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 	const disposers = [
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-home-timeline',
+			sharedMotion: true,
 			match: (normalizedPath) => (isSignedIn() && normalizedPath === '/' ? {} : null),
 			render: (_params, context) => h(TimelineOrNote, { context }),
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-timeline',
+			sharedMotion: true,
 			match: (normalizedPath) => {
 				if (normalizedPath === '/timeline') return {};
 				if (/^\/timeline\/(?:list|antenna|channel)\/[^/]+$/.test(normalizedPath)) {
@@ -67,6 +69,7 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-note',
+			sharedMotion: true,
 			match: (normalizedPath) => {
 				const matched = normalizedPath.match(/^\/notes\/([^/]+)(?:\/([^/]+))?$/);
 				if (!matched?.[1]) return null;
@@ -232,6 +235,7 @@ export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {})
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch4-user-profile',
+			sharedMotion: true,
 			match: (normalizedPath) => {
 				const matched = normalizedPath.match(/^\/@([^/]+)(?:\/([^/]+))?$/);
 				if (!matched?.[1]) return null;

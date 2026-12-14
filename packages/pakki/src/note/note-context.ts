@@ -18,7 +18,7 @@ import { shouldCollapsed } from '@@/js/collapsed.js';
 import { hostname as configHostname, prefersReducedMotion } from '@@/js/config.js';
 import { FILE_TYPE_BROWSERSAFE } from '@@/js/const.js';
 import { getScrollContainer } from '@@/js/scroll.js';
-import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { usePakkiSnapshotField } from '../core/host-context.js';
 import { easeOutQuart, runPakkiTween, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached, usePakkiMfmContext } from '../mfm/mfm-context.js';
@@ -378,8 +378,8 @@ export function extractPakkiPreviewUrls(text: string | null | undefined): string
 }
 
 export function usePakkiShouldAnimate(): boolean {
-	const snapshot = useOptionalPakkiSnapshot();
-	return snapshot ? (Boolean(snapshot.animation) && !prefersReducedMotion) : shouldAnimatePakki();
+	const animation = usePakkiSnapshotField('animation');
+	return animation == null ? shouldAnimatePakki() : animation && !prefersReducedMotion;
 }
 
 export type PakkiHeightCollapseOptions = {

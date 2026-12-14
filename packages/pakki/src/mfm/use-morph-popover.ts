@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
 import {
 	PAKKI_SPRINGS,
 	clamp,
@@ -91,7 +91,7 @@ function isUsableRect(rect: PakkiAnchorRect | null): rect is PakkiAnchorRect {
 
 export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const animation = usePakkiSnapshotField('animation');
 	const mfmCtx = usePakkiMfmContext();
 
 	const minWidthOpt = options.minWidth ?? 210;
@@ -100,7 +100,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const padding = options.viewportPadding ?? 8;
 	const openSpring = options.openSpring ?? PAKKI_SPRINGS.morphOpen;
 	const closeSpring = options.closeSpring ?? PAKKI_SPRINGS.morphClose;
-	const animated = (snapshot?.animation ?? true) && shouldAnimatePakki();
+	const animated = (animation ?? true) && shouldAnimatePakki();
 
 	const [isOpen, setIsOpen] = useState(false);
 	const [phase, setPhase] = useState<MorphPhase>('closed');

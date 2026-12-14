@@ -1205,6 +1205,14 @@
 	}
 }
 
+.loadingResult {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	// Match a one-line PakkiResult so the next folder stays in place.
+	min-height: calc(64px + 80px + 12px + 1lh);
+}
+
 .loadingContainer {
 	position: relative;
 	width: var(--size);

@@ -10,6 +10,7 @@ import type { CSSProperties } from 'react';
 
 export type PakkiLoadingProps = {
 	isStatic?: boolean;
+	reserveResult?: boolean;
 	inline?: boolean;
 	colored?: boolean;
 	mini?: boolean;
@@ -20,6 +21,7 @@ export type PakkiLoadingProps = {
 
 export function PakkiLoading({
 	isStatic = false,
+	reserveResult = false,
 	inline = false,
 	colored = true,
 	mini = false,
@@ -30,6 +32,7 @@ export function PakkiLoading({
 	return h('div', {
 		className: cx(
 			styles.loadingRoot,
+			reserveResult && styles.loadingResult,
 			inline && styles.loadingInline,
 			colored && styles.loadingColored,
 			mini && styles.loadingMini,

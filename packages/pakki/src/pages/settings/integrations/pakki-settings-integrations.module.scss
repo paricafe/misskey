@@ -37,6 +37,21 @@
 	gap: 8px;
 }
 
+.sectionStack[aria-busy='true'] {
+	position: relative;
+
+	> :not(.storageLoading) {
+		visibility: hidden;
+	}
+}
+
+.storageLoading {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+}
+
 .storageMeterBlock {
 	display: flex;
 	flex-direction: column;

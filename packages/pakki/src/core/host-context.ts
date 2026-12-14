@@ -35,6 +35,13 @@ export function useOptionalPakkiSnapshot(): PakkiSnapshot | null {
 	);
 }
 
+// Repeated feed elements should not all render when only navigation or unread counts change.
+export function usePakkiSnapshotField<K extends keyof PakkiSnapshot>(key: K): PakkiSnapshot[K] | undefined {
+	const bridge = useContext(PakkiHostContext);
+	const read = () => bridge?.getSnapshot()[key];
+	return useSyncExternalStore(bridge?.subscribe ?? noopSubscribe, read, read);
+}
+
 export function usePakkiBridge(): PakkiBridge {
 	const bridge = useContext(PakkiHostContext);
 	if (!bridge) {
