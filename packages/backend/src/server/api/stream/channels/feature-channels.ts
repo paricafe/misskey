@@ -178,8 +178,8 @@ export class ChatUserChannel extends Channel {
 
 	@bindThis private onEvent(data: GlobalEvents['chatUser']['payload']) { this.send(data.type, data.body); }
 
-	@bindThis public onMessage(type: string, _body: JsonValue) {
-		if (type === 'read' && this.otherId) void this.chatService.readUserChatMessage(this.user!.id, this.otherId);
+	@bindThis public async onMessage(type: string, _body: JsonValue) {
+		if (type === 'read' && this.otherId) await this.chatService.readUserChatMessage(this.user!.id, this.otherId);
 	}
 
 	@bindThis public dispose() { this.subscriber.off(`chatUserStream:${this.user!.id}-${this.otherId}`, this.onEvent); }

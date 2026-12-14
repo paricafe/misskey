@@ -7,6 +7,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { Brackets, type ObjectLiteral, type SelectQueryBuilder } from 'typeorm';
 import { DI } from '@/di-symbols.js';
+import Logger from '@/logger.js';
+import { runPostCommit } from '@/misc/post-commit.js';
 import type { Config } from '@/config.js';
 import { QueueService } from '@/core/QueueService.js';
 import { IdService } from '@/core/IdService.js';
@@ -30,8 +32,12 @@ import { ModerationLogService } from '@/core/ModerationLogService.js';
 
 export class ChatMessageAccessError extends Error {}
 
+const logger = new Logger('chat');
 const MAX_ROOM_MEMBERS = 50;
 const MAX_REACTIONS_PER_MESSAGE = 100;
+const unreadKey = (userId: string) => `newChatMessagesExists:${userId}`;
+const pendingKey = (userId: string) => `pendingChatNotifications:${userId}`;
+const conversationPendingKey = (userId: string, member: string) => `pendingChatNotifications:${userId}:${member}`;
 const isCustomEmojiRegexp = /^:([\w+-]+)(?:@\.)?:$/;
 const CHAT_AVAILABILITY_MAP = {
 	available: { read: true, write: true },
@@ -44,6 +50,15 @@ function normalizeEmojiString(x: string) {
 	if (!match) throw new Error('invalid emoji');
 	const unicode = match[0];
 	return unicode.match('\u200d') ? unicode : unicode.replace(/\ufe0f/g, '');
+}
+
+async function execChatBatch(batch: Redis.ChainableCommander) {
+	const rows = await batch.exec();
+	if (rows == null) throw new Error('Chat Redis transaction aborted');
+	return rows.map(([error, value]) => {
+		if (error) throw error;
+		return value;
+	});
 }
 
 @Injectable()
@@ -80,28 +95,52 @@ export class ChatService {
 		})).setParameter('meId', meId).setParameter('otherId', otherId);
 	}
 
-	private setUnreadMarker(userId: MiUser['id'], key: string, setMember: string, value: string) {
-		const p = this.redisClient.pipeline();
-		p.set(key, value);
-		p.sadd(`newChatMessagesExists:${userId}`, setMember);
-		return p.exec();
+	private async queueChatNotifications(readerIds: string[], member: string, message: MiChatMessage, recipient?: MiUser) {
+		if (readerIds.length === 0) return;
+		const notify = async () => {
+			const check = this.redisClient.pipeline();
+			for (const id of readerIds) check.sismember(unreadKey(id), member);
+			const unread = await execChatBatch(check);
+			const packed = unread.includes(1) ? await this.chatEntityService.packMessageDetailed(message, recipient) : null;
+			// A read can occur during packing. Claim both markers atomically so a later message cannot revive this one.
+			const claim = this.redisClient.multi();
+			for (const id of readerIds) {
+				claim.srem(pendingKey(id), message.id);
+				claim.srem(conversationPendingKey(id, member), message.id);
+			}
+			const pending = await execChatBatch(claim);
+			if (!packed) return;
+			await Promise.all(readerIds.map(async (id, i) => {
+				if (pending[2 * i] !== 1 || pending[2 * i + 1] !== 1) return;
+				this.globalEventService.publishMainStream(id, 'newChatMessage', packed);
+				await this.pushNotificationService.pushNotification(id, 'newChatMessage', packed);
+			}));
+		};
+
+		await runPostCommit(logger, `mark chat message ${message.id} unread`, async () => {
+			const batch = this.redisClient.multi();
+			for (const id of readerIds) {
+				batch.sadd(unreadKey(id), member);
+				for (const key of [pendingKey(id), conversationPendingKey(id, member)]) {
+					batch.sadd(key, message.id);
+					batch.expire(key, 60);
+				}
+			}
+			await execChatBatch(batch);
+			setTimeout(() => void runPostCommit(logger, `notify chat message ${message.id}`, notify), 3000);
+		});
 	}
 
-	private clearUnreadMarker(userId: MiUser['id'], key: string, setMember: string) {
-		const p = this.redisClient.pipeline();
-		p.del(key);
-		p.srem(`newChatMessagesExists:${userId}`, setMember);
-		return p.exec();
+	private async clearUnreadMarker(userId: MiUser['id'], legacyKey: string, setMember: string) {
+		await execChatBatch(this.redisClient.multi()
+			.del(legacyKey, conversationPendingKey(userId, setMember))
+			.srem(unreadKey(userId), setMember));
 	}
 
-	private async getReadStateMap(prefix: string, userId: MiUser['id'], ids: string[]) {
-		const p = this.redisClient.pipeline();
-		for (const id of ids) p.get(`${prefix}:${userId}:${id}`);
-		const markers = await p.exec();
-		if (markers == null) throw new Error('redis error');
-		const map: Record<string, boolean> = {};
-		for (let i = 0; i < ids.length; i++) map[ids[i]] = markers[i][1] == null;
-		return map;
+	private async getReadStateMap(type: 'room' | 'user', userId: MiUser['id'], ids: string[]): Promise<Record<string, boolean>> {
+		if (ids.length === 0) return {};
+		const unread = await this.redisClient.smismember(unreadKey(userId), ids.map(id => `${type}:${id}`));
+		return Object.fromEntries(ids.map((id, i) => [id, unread[i] === 0]));
 	}
 
 	private async getRoomMembersWithOwner(room: MiChatRoom) {
@@ -167,16 +206,10 @@ export class ChatService {
 
 		const packedMessage = await this.chatEntityService.packMessageLiteFor1on1(inserted);
 		const toIsLocal = this.userEntityService.isLocalUser(toUser);
-		if (toIsLocal) this.setUnreadMarker(toUser.id, `newUserChatMessageExists:${toUser.id}:${fromUser.id}`, `user:${fromUser.id}`, message.id);
+		if (toIsLocal) await this.queueChatNotifications([toUser.id], `user:${fromUser.id}`, inserted, toUser);
 		if (this.userEntityService.isLocalUser(fromUser)) this.globalEventService.publishChatUserStream(fromUser.id, toUser.id, 'message', packedMessage);
 		if (toIsLocal) {
 			this.globalEventService.publishChatUserStream(toUser.id, fromUser.id, 'message', packedMessage);
-			setTimeout(async () => {
-				if ((await this.redisClient.get(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`)) == null) return;
-				const packedForTo = await this.chatEntityService.packMessageDetailed(inserted, toUser);
-				this.globalEventService.publishMainStream(toUser.id, 'newChatMessage', packedForTo);
-				this.pushNotificationService.pushNotification(toUser.id, 'newChatMessage', packedForTo);
-			}, 3000);
 		}
 		return packedMessage;
 	}
@@ -189,7 +222,7 @@ export class ChatService {
 	): Promise<Packed<'ChatMessageLiteForRoom'>> {
 		const memberships = await this.getRoomMembersWithOwner(toRoom);
 		if (!memberships.some(m => m.userId === fromUser.id)) throw new Error('you are not a member of the room');
-		const others = memberships.filter(m => m.userId !== fromUser.id);
+		const recipients = memberships.filter(m => m.userId !== fromUser.id && !m.isMuted).map(m => m.userId);
 
 		const message = {
 			id: this.idService.gen(), fromUserId: fromUser.id, toRoomId: toRoom.id,
@@ -199,38 +232,16 @@ export class ChatService {
 
 		const inserted = await this.chatMessagesRepository.insertOne(message);
 		const packedMessage = await this.chatEntityService.packMessageLiteForRoom(inserted);
+		await this.queueChatNotifications(recipients, `room:${toRoom.id}`, inserted);
 		this.globalEventService.publishChatRoomStream(toRoom.id, 'message', packedMessage);
-
-		const p = this.redisClient.pipeline();
-		for (const m of others) {
-			if (m.isMuted) continue;
-			p.set(`newRoomChatMessageExists:${m.userId}:${toRoom.id}`, message.id);
-			p.sadd(`newChatMessagesExists:${m.userId}`, `room:${toRoom.id}`);
-		}
-		p.exec();
-
-		setTimeout(async () => {
-			const check = this.redisClient.pipeline();
-			for (const m of others) check.get(`newRoomChatMessageExists:${m.userId}:${toRoom.id}`);
-			const markers = await check.exec();
-			if (markers == null) throw new Error('redis error');
-			if (markers.every(m => m[1] == null)) return;
-
-			const packedForTo = await this.chatEntityService.packMessageDetailed(inserted);
-			for (let i = 0; i < others.length; i++) {
-				if (markers[i][1] == null) continue;
-				this.globalEventService.publishMainStream(others[i].userId, 'newChatMessage', packedForTo);
-				this.pushNotificationService.pushNotification(others[i].userId, 'newChatMessage', packedForTo);
-			}
-		}, 3000);
 
 		return packedMessage;
 	}
 
 	@bindThis public async readUserChatMessage(readerId: MiUser['id'], senderId: MiUser['id']): Promise<void> { await this.clearUnreadMarker(readerId, `newUserChatMessageExists:${readerId}:${senderId}`, `user:${senderId}`); }
 	@bindThis public async readRoomChatMessage(readerId: MiUser['id'], roomId: MiChatRoom['id']): Promise<void> { await this.clearUnreadMarker(readerId, `newRoomChatMessageExists:${readerId}:${roomId}`, `room:${roomId}`); }
-	@bindThis public async readAllChatMessages(readerId: MiUser['id']): Promise<void> { await this.redisClient.del(`newChatMessagesExists:${readerId}`); }
-	@bindThis public async markDirectMessageUnread(recipientId: MiUser['id'], conversationKey: string, noteId: MiNote['id']): Promise<void> { await this.setUnreadMarker(recipientId, `newDirectMessageExists:${recipientId}:${conversationKey}`, conversationKey, noteId); }
+	@bindThis public async readAllChatMessages(readerId: MiUser['id']): Promise<void> { await this.redisClient.del(unreadKey(readerId), pendingKey(readerId)); }
+	@bindThis public async markDirectMessageUnread(recipientId: MiUser['id'], conversationKey: string, _noteId: MiNote['id']): Promise<void> { await this.redisClient.sadd(unreadKey(recipientId), conversationKey); }
 	@bindThis public async readDirectMessage(readerId: MiUser['id'], conversationKey: string): Promise<void> { await this.clearUnreadMarker(readerId, `newDirectMessageExists:${readerId}:${conversationKey}`, conversationKey); }
 
 	@bindThis public findMessageById(messageId: MiChatMessage['id']) { return this.chatMessagesRepository.findOneBy({ id: messageId }); }
@@ -318,9 +329,9 @@ export class ChatService {
 		return history;
 	}
 
-	@bindThis public getUserReadStateMap(userId: MiUser['id'], otherIds: MiUser['id'][]) { return this.getReadStateMap('newUserChatMessageExists', userId, otherIds); }
-	@bindThis public getRoomReadStateMap(userId: MiUser['id'], roomIds: MiChatRoom['id'][]) { return this.getReadStateMap('newRoomChatMessageExists', userId, roomIds); }
-	@bindThis public async hasUnreadMessages(userId: MiUser['id']) { return (await this.redisClient.scard(`newChatMessagesExists:${userId}`)) > 0; }
+	@bindThis public getUserReadStateMap(userId: MiUser['id'], otherIds: MiUser['id'][]) { return this.getReadStateMap('user', userId, otherIds); }
+	@bindThis public getRoomReadStateMap(userId: MiUser['id'], roomIds: MiChatRoom['id'][]) { return this.getReadStateMap('room', userId, roomIds); }
+	@bindThis public async hasUnreadMessages(userId: MiUser['id']) { return (await this.redisClient.scard(unreadKey(userId))) > 0; }
 
 	@bindThis
 	public async createRoom(owner: MiUser, params: Partial<{ name: string; description: string }>) {
@@ -346,16 +357,16 @@ export class ChatService {
 			this.getRoomMembersWithOwner(room),
 			this.chatRoomInvitationsRepository.findBy({ roomId: room.id }),
 		]);
-		const p = this.redisClient.pipeline();
+		const p = this.redisClient.multi();
 		for (const m of memberships) {
-			p.del(`newRoomChatMessageExists:${m.userId}:${room.id}`);
-			p.srem(`newChatMessagesExists:${m.userId}`, `room:${room.id}`);
+			p.del(`newRoomChatMessageExists:${m.userId}:${room.id}`, conversationPendingKey(m.userId, `room:${room.id}`));
+			p.srem(unreadKey(m.userId), `room:${room.id}`);
 		}
 		for (const inv of invitations) {
 			p.del(`newChatRoomInvitationExists:${inv.userId}:${room.id}`);
-			p.srem(`newChatMessagesExists:${inv.userId}`, `invite:${room.id}`);
+			p.srem(unreadKey(inv.userId), `invite:${room.id}`);
 		}
-		await p.exec();
+		await execChatBatch(p);
 		await this.chatRoomsRepository.delete(room.id);
 		if (deleter && await this.roleService.isModerator(deleter)) {
 			this.moderationLogService.log(deleter, 'deleteChatRoom', { roomId: room.id, room });
@@ -382,7 +393,7 @@ export class ChatService {
 		if (blocking) throw new Error('blocking');
 
 		const created = await this.chatRoomInvitationsRepository.insertOne({ id: this.idService.gen(), roomId: room.id, userId: inviteeId } satisfies Partial<MiChatRoomInvitation>);
-		await this.setUnreadMarker(inviteeId, `newChatRoomInvitationExists:${inviteeId}:${room.id}`, `invite:${room.id}`, created.id);
+		await runPostCommit(logger, `mark chat invitation ${created.id} unread`, () => this.redisClient.sadd(unreadKey(inviteeId), `invite:${room.id}`));
 		this.globalEventService.publishMainStream(inviteeId, 'chatRoomInvitationReceived', await this.chatEntityService.packRoomInvitation(created, { id: inviteeId }));
 		return created;
 	}

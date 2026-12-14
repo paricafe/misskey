@@ -102,7 +102,7 @@ export const chatEndpoints = {
 		await ctx.chatService.checkChatAvailability(me.id, 'read');
 		const room = await getRoomAuthorized(ctx, ps.roomId, ext.errors.noSuchRoom, r => ctx.chatService.hasPermissionToViewRoomTimeline(me.id, r));
 		const messages = await ctx.chatService.roomTimeline(room.id, ps.limit, sinceId, untilId);
-		ctx.chatService.readRoomChatMessage(me.id, room.id);
+		await ctx.chatService.readRoomChatMessage(me.id, room.id);
 		return await ctx.chatEntityService.packMessagesLiteForRoom(messages);
 	}),
 	'chat/messages/search': defineEndpoint({
@@ -137,7 +137,7 @@ export const chatEndpoints = {
 		await ctx.chatService.checkChatAvailability(me.id, 'read');
 		const other = await getUserOr(ctx, ps.userId, ext.errors.noSuchUser);
 		const messages = await ctx.chatService.userTimeline(me.id, other.id, ps.limit, sinceId, untilId);
-		ctx.chatService.readUserChatMessage(me.id, other.id);
+		await ctx.chatService.readUserChatMessage(me.id, other.id);
 		return await ctx.chatEntityService.packMessagesLiteFor1on1(messages);
 	}),
 	'chat/read-all': defineEndpoint({ tags: ['chat'], requireCredential: true, kind: 'write:chat', errors: {} }, p.obj({}), async (_ps, me, ctx) => {
