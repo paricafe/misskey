@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { PAKKI_LAYER_BANDS } from '../core/pakki-layers.js';
 import { isSystemPrefersReducedMotion } from '../core/pakki-locks.js';
 import { PakkiBlurhashCanvas } from '../note/PakkiBlurhashCanvas.js';
@@ -83,18 +83,19 @@ function calcRenderingSize(
 	return { width: width * ratio, height: height * ratio };
 }
 
-const OPEN_MS = 260;
-const CLOSE_MS = 220;
-const SETTLE_MS = 160;
+const OPEN_MS = 250;
+const CLOSE_MS = 245;
+const RETURN_MS = 305;
 const FULL_CLIP = 'inset(0px 0px 0px 0px round 0px)';
 
-function getReturnOffset(stage: HTMLElement, rect: DOMRect) {
-	const dock = stage.querySelector('[data-pakki-mobile-dock]')?.getBoundingClientRect();
-	const header = stage.querySelector('[data-pakki-topbar]')?.getBoundingClientRect();
-	const overlaps = (bar: DOMRect) => bar.height > 0 && rect.right > bar.left && rect.left < bar.right;
-	if (dock && overlaps(dock) && rect.top < dock.top && rect.bottom > dock.top) return dock.top - rect.bottom;
-	if (header && overlaps(header) && rect.bottom > header.bottom && rect.top < header.bottom) return header.bottom - rect.top;
-	return 0;
+function returnStage(source: HTMLElement, rect: DOMRect) {
+	const stage = source.closest<HTMLElement>('[data-pakki-stage]');
+	if (!stage) return null;
+	for (const bar of stage.querySelectorAll('[data-pakki-mobile-dock], [data-pakki-topbar], [data-pakki-mobile-fab]')) {
+		const box = bar.getBoundingClientRect();
+		if (box.width && box.height && rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top) return stage;
+	}
+	return null;
 }
 
 function getSourceFrame(content: PakkiLightboxContent, main: HTMLElement, padding: ReturnType<typeof resolveSlidePadding>, closing: boolean) {
@@ -110,10 +111,10 @@ function getSourceFrame(content: PakkiLightboxContent, main: HTMLElement, paddin
 	if (!size) return null;
 	const radius = Number.parseFloat(window.getComputedStyle(tile ?? source).borderTopLeftRadius) || 0;
 	const fit = window.getComputedStyle(source).objectFit;
-	const settle = closing && source instanceof HTMLImageElement ? prepareThumbnail(source, rect, fit, radius) : null;
+	const stage = closing && source instanceof HTMLImageElement ? returnStage(source, rect) : null;
 	// The slide track can still be moving horizontally when Escape is pressed.
 	const left = rect.left;
-	const top = rect.top - viewport.top + (settle?.offset ?? 0);
+	const top = rect.top - viewport.top;
 	const right = viewport.width - left - rect.width;
 	const bottom = viewport.height - top - rect.height;
 	const { x, y, scale } = computePakkiLightboxSourceTransform({
@@ -126,38 +127,32 @@ function getSourceFrame(content: PakkiLightboxContent, main: HTMLElement, paddin
 		sourceRect: { left, top, width: rect.width, height: rect.height },
 	});
 	return {
-		settle,
+		stage,
+		viewport,
 		transform: `translate(${x}px, ${y}px) scale(${scale})`,
 		clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px round ${radius}px)`,
 	};
 }
 
-// The thumbnail's note clips its children. Finish the slide inside the stage, under both bars.
-function prepareThumbnail(source: HTMLImageElement, rect: DOMRect, fit: string, radius: number) {
-	const stage = source.closest<HTMLElement>('[data-pakki-stage]');
-	if (!stage) return null;
-	const offset = getReturnOffset(stage, rect);
-	if (!offset) return null;
-	const fab = stage.querySelector<HTMLElement>('[data-pakki-mobile-fab]');
-	const button = fab?.getBoundingClientRect();
-	const covered = button && button.left < rect.right && button.right > rect.left
-		&& button.top < rect.bottom + offset && button.bottom > rect.top + offset;
+// Run the same crop and transform below the bars while the foreground fades away.
+function mirrorReturn(stage: HTMLElement, viewport: DOMRect, transformer: HTMLElement) {
 	const origin = stage.getBoundingClientRect();
-	const image = window.document.createElement('img');
-	image.alt = '';
-	image.src = source.currentSrc || source.src;
-	Object.assign(image.style, {
+	const layer = window.document.createElement('div');
+	layer.setAttribute('aria-hidden', 'true');
+	layer.inert = true;
+	Object.assign(layer.style, {
 		position: 'absolute',
 		pointerEvents: 'none',
 		zIndex: PAKKI_LAYER_BANDS.inPagePopover,
-		left: `${rect.left - origin.left}px`,
-		top: `${rect.top - origin.top}px`,
-		width: `${rect.width}px`,
-		height: `${rect.height}px`,
-		borderRadius: `${radius}px`,
-		objectFit: fit,
+		left: String(-origin.left) + 'px',
+		top: String(viewport.top - origin.top) + 'px',
+		width: String(viewport.width) + 'px',
+		height: String(viewport.height) + 'px',
 	});
-	return { stage, source, image, offset, fab: covered ? fab : null };
+	const image = transformer.cloneNode(true) as HTMLElement;
+	layer.appendChild(image);
+	stage.appendChild(layer);
+	return { layer, image };
 }
 
 type SlideProps = {
@@ -263,8 +258,8 @@ function PakkiLightboxSlide({
 		}
 		const source = hidden || shouldHideByDefault ? null : getSourceFrame(content, main, padding, closing);
 		const timing: KeyframeAnimationOptions = {
-			duration: closing ? CLOSE_MS : OPEN_MS,
-			easing: closing ? 'cubic-bezier(.34, 0, .26, 1)' : 'cubic-bezier(.18, .76, .18, 1)',
+			duration: source?.stage ? RETURN_MS : closing ? CLOSE_MS : OPEN_MS,
+			easing: closing ? PAKKI_EASING.exit : PAKKI_EASING.move,
 			fill: closing ? 'both' : 'backwards',
 		};
 		if (source) {
@@ -274,10 +269,22 @@ function PakkiLightboxSlide({
 			const full = current && current !== 'none' ? current : 'translate(0px, 0px) scale(1)';
 			const fullClip = clip && clip !== 'none' ? clip : FULL_CLIP;
 			cancelMotion();
-			motionRef.current = [
-				transformer.animate({ transform: closing ? [full, source.transform] : [source.transform, full] }, timing),
-				main.animate({ clipPath: closing ? [fullClip, source.clipPath] : [source.clipPath, fullClip] }, timing),
-			];
+			const movement = { transform: closing ? [full, source.transform] : [source.transform, full] };
+			const crop = { clipPath: closing ? [fullClip, source.clipPath] : [source.clipPath, fullClip] };
+			motionRef.current = [transformer.animate(movement, timing), main.animate(crop, timing)];
+			if (source.stage) {
+				const { layer, image } = mirrorReturn(source.stage, source.viewport, transformer);
+				motionRef.current.push(
+					image.animate(movement, timing),
+					layer.animate(crop, timing),
+					main.animate({ opacity: [1, 0] }, { delay: 100, duration: 105, easing: 'ease-in-out', fill: 'both' }),
+				);
+				motionRef.current[0].onfinish = () => {
+					layer.remove();
+					onExitEnd();
+				};
+				return () => layer.remove();
+			}
 		} else {
 			const opacity = closing ? window.getComputedStyle(main).opacity || '1' : '0';
 			for (const animation of motionRef.current) {
@@ -285,35 +292,8 @@ function PakkiLightboxSlide({
 			}
 			motionRef.current.unshift(main.animate({ opacity: [opacity, closing ? '0' : '1'] }, timing));
 		}
-		if (!closing) return;
-		const settle = source?.settle;
-		if (!settle) {
-			motionRef.current[0].onfinish = onExitEnd;
-			return;
-		}
-		if (settle.fab) {
-			motionRef.current.push(settle.fab.animate({ opacity: [0, 1] }, {
-				delay: CLOSE_MS, duration: SETTLE_MS, easing: 'ease-out', fill: 'backwards',
-			}));
-		}
-		motionRef.current[0].onfinish = () => {
-			if (!settle.source.isConnected || !settle.stage.contains(settle.source)) {
-				onExitEnd();
-				return;
-			}
-			const { image, stage, offset } = settle;
-			stage.appendChild(image);
-			const animation = image.animate({ transform: [`translateY(${offset}px)`, 'translateY(0px)'] }, {
-				duration: SETTLE_MS, easing: 'cubic-bezier(.22, .66, .24, 1)', fill: 'both',
-			});
-			main.style.visibility = 'hidden';
-			motionRef.current.push(animation);
-			animation.onfinish = () => {
-				image.remove();
-				onExitEnd();
-			};
-		};
-		return () => settle.image.remove();
+		if (closing) motionRef.current[0].onfinish = onExitEnd;
+		return undefined;
 	}, [animated, cancelMotion, content, hidden, onExitEnd, padding, phase, shouldHideByDefault]);
 
 	useEffect(() => {
@@ -805,7 +785,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 
 	useEffect(() => {
 		if (showing) return;
-		const timer = window.setTimeout(finishClose, animated ? CLOSE_MS + SETTLE_MS + 60 : 0);
+		const timer = window.setTimeout(finishClose, animated ? RETURN_MS + 60 : 0);
 		return () => window.clearTimeout(timer);
 	}, [animated, finishClose, showing]);
 

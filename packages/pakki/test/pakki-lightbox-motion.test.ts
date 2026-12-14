@@ -113,45 +113,48 @@ describe('Pakki lightbox image motion', () => {
 	});
 
 	it.each([
-		['dock', 300, -44, 'inset(256px 486px 64px 24px round 14px)'],
-		['header', 20, 32, 'inset(52px 486px 268px 24px round 14px)'],
-	] as const)('meets the %s before sliding under it, without duplicating the tile', (_, top, offset, clip) => {
+		['dock', 300, 'inset(300px 486px 20px 24px round 14px)'],
+		['header', 20, 'inset(20px 486px 300px 24px round 14px)'],
+	] as const)('returns through the %s in a single continuous movement', (_, top, clip) => {
 		const { item, tile, rect } = makeImage('a');
 		const stage = frameTile(tile);
 		rect.mockReturnValue(new DOMRect(24, top, 150, 150));
 		const onClosed = open([item]);
 		key('Escape');
 		expect(motions[3].frames.clipPath).toEqual([expect.any(String), clip]);
-		expect(motions[2].frames.transform).toContain(`translate(-24.75px, ${top + offset - 15}px) scale(0.375)`);
-		act(() => { motions[2].animation.dispatchEvent(new Event('finish')); });
-		const copy = motions[4].target;
-		expect(copy.parentElement).toBe(stage);
-		expect(Number(copy.style.zIndex)).toBeLessThan(30);
-		expect(copy.style.pointerEvents).toBe('none');
-		expect(copy.style.top).toBe(`${top}px`);
-		expect(motions[4].frames.transform).toEqual([`translateY(${offset}px)`, 'translateY(0px)']);
+		expect(motions[2].frames.transform).toContain(`translate(-24.75px, ${top - 15}px) scale(0.375)`);
+		const layer = motions[5].target;
+		expect(layer.parentElement).toBe(stage);
+		expect(Number(layer.style.zIndex)).toBeLessThan(30);
+		expect(layer.style.pointerEvents).toBe('none');
+		expect(layer.inert).toBe(true);
+		expect(motions[4].frames).toEqual(motions[2].frames);
+		expect(motions[5].frames).toEqual(motions[3].frames);
+		const calls = vi.mocked(HTMLElement.prototype.animate).mock.calls;
+		expect(calls[4][1]).toEqual(calls[2][1]);
+		expect(calls[5][1]).toEqual(calls[3][1]);
 		expect(tile.style.visibility).toBe('hidden');
 		expect(onClosed).not.toHaveBeenCalled();
-		act(() => { motions[4].animation.dispatchEvent(new Event('finish')); });
+		const started = motions.length;
+		act(() => { motions[2].animation.dispatchEvent(new Event('finish')); });
+		expect(motions).toHaveLength(started);
 		expect(tile.style.visibility).toBe('visible');
-		expect(copy.isConnected).toBe(false);
+		expect(layer.isConnected).toBe(false);
 		expect(onClosed).toHaveBeenCalledOnce();
 	});
 
-	it('fades the compose button back above the image after the handoff', () => {
+	it('keeps the compose button in its own layer without animating it separately', () => {
 		const { item, tile, rect } = makeImage('a');
 		const stage = frameTile(tile);
 		const fab = window.document.createElement('button');
 		fab.dataset.pakkiMobileFab = 'true';
 		fab.getBoundingClientRect = () => new DOMRect(560, 342, 52, 52);
 		stage.appendChild(fab);
-		rect.mockReturnValue(new DOMRect(460, 300, 150, 150));
+		rect.mockReturnValue(new DOMRect(460, 245, 150, 150));
 		open([item]);
 		key('Escape');
-		expect(motions[4].target).toBe(fab);
-		expect(motions[4].frames.opacity).toEqual([0, 1]);
-		const calls = vi.mocked(HTMLElement.prototype.animate).mock.calls;
-		expect(calls[4][1]).toMatchObject({ delay: 220, duration: 160, fill: 'backwards' });
+		expect(motions.some(m => m.target === fab)).toBe(false);
+		expect(motions[5].target.parentElement).toBe(stage);
 	});
 
 	it('removes the returning image and restores the original if unmounted midway', () => {
@@ -160,8 +163,9 @@ describe('Pakki lightbox image motion', () => {
 		rect.mockReturnValue(new DOMRect(24, 310, 150, 150));
 		open([item]);
 		key('Escape');
-		act(() => { motions[2].animation.dispatchEvent(new Event('finish')); });
+		expect(motions[5].target.isConnected).toBe(true);
 		act(() => { root.render(null); });
+		expect(motions[5].target.isConnected).toBe(false);
 		expect(stage.querySelectorAll('img')).toHaveLength(1);
 		expect(tile.style.visibility).toBe('visible');
 	});
