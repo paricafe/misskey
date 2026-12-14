@@ -763,14 +763,17 @@ export function applyPakkiNoteDrawerFrameDom(
 	}
 	if (refs.drawerSlideEl) {
 		refs.drawerSlideEl.style.transform = `translate3d(0, ${frame.drawerSlideY.toFixed(2)}px, 0)`;
-		refs.drawerSlideEl.style.setProperty('--pakki-drawer-opacity', frame.drawerOpacity.toFixed(3));
 	}
+	const opacity = frame.drawerOpacity.toFixed(3);
 	if (refs.drawerSurfaceEl) {
+		refs.drawerSurfaceEl.style.opacity = opacity;
 		refs.drawerSurfaceEl.style.transform = `scale(${frame.drawerSpread.toFixed(4)}, ${(frame.drawerReveal * frame.drawerStretchScaleY).toFixed(4)})`;
 	}
 	if (refs.drawerPanelEl) {
+		const style = refs.drawerPanelEl.style;
+		style.opacity = opacity;
 		const radius = 'calc(var(--pakki-radius-lg, 20px) * var(--pakki-clip-radius-ratio, 1))';
-		refs.drawerPanelEl.style.clipPath = frame.drawerReveal === 1
+		style.clipPath = frame.drawerReveal === 1
 			? 'none'
 			: `inset(0 ${frame.drawerClipRight.toFixed(2)}px ${((1 - frame.drawerReveal) * 100).toFixed(3)}% ${frame.drawerClipLeft.toFixed(2)}px round 0 0 ${radius} ${radius})`;
 	}

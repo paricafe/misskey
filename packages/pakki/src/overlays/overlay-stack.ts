@@ -234,8 +234,10 @@ export function acquirePakkiFocusTrap(
 		for (const release of ownReleases) {
 			release();
 		}
-		if (entry.returnFocusTo && entry.returnFocusTo.isConnected && !entry.returnFocusTo.inert) {
-			entry.returnFocusTo.focus({ preventScroll: true });
+		const target = entry.returnFocusTo;
+		// An autofocus control may have taken focus before this trap was registered.
+		if (target?.isConnected && !target.inert && !rootEl.contains(target) && target !== window.document.activeElement) {
+			target.focus({ preventScroll: true });
 		}
 	};
 }

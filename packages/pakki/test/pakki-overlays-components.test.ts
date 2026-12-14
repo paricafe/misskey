@@ -247,6 +247,19 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(read('compose-edge')).toBe('768px');
 	});
 
+	it('does not refocus a closing confirmation button after autofocus took the initial focus', () => {
+		const modal = createRef<PakkiModalHandle>();
+		mount(createElement(PakkiModal, { ref: modal, preferType: 'dialog' },
+			createElement('div', { role: 'dialog', 'aria-modal': true },
+				createElement('button', { autoFocus: true }, 'OK'))));
+		const button = window.document.querySelector<HTMLButtonElement>('[role="dialog"] button')!;
+		expect(window.document.activeElement).toBe(button);
+		const focus = vi.spyOn(button, 'focus');
+		button.blur();
+		act(() => modal.current?.close());
+		expect(focus).not.toHaveBeenCalled();
+	});
+
 	it('keeps the app locked as a covered dialog passes focus to a second overlay and back', () => {
 		const app = window.document.body.appendChild(window.document.createElement('div'));
 		app.id = 'misskey_app';

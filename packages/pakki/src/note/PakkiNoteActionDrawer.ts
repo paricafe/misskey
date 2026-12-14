@@ -4,9 +4,9 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { runPakkiSpringGroup } from '../core/pakki-motion.js';
+import { runPakkiSpringGroup, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { acquirePakkiFocusTrap, acquirePakkiInert, claimPakkiZIndex, isTopPakkiFocusTrap, lockPakkiBodyScroll } from '../overlays/overlay-stack.js';
 import { PakkiEllipsis } from '../overlays/PakkiSystemIcon.js';
@@ -103,6 +103,7 @@ export function PakkiNoteActionDrawer({
 	const snapshot = useOptionalPakkiSnapshot();
 	const immediate = snapshot?.animation === false || panel?.animation === false;
 	const panelTrigger = panel?.trigger;
+	const [panelReady, setPanelReady] = useState(() => !panelTrigger || immediate || !shouldAnimatePakki());
 	const panelClosingRef = useRef(panel?.onClosing);
 	panelClosingRef.current = panel?.onClosing;
 	const initialFullPathRef = useRef(snapshot?.fullPath);
@@ -289,6 +290,15 @@ export function PakkiNoteActionDrawer({
 		}
 		return out;
 	}, [asyncTick, currentItems]);
+
+	useLayoutEffect(() => {
+		if (panelReady) return;
+		// The fixed-height panel is fully clipped at rest. Mount its contents before the first spring frame.
+		const frame = window.requestAnimationFrame(() => {
+			if (!closingRef.current) flushSync(() => setPanelReady(true));
+		});
+		return () => window.cancelAnimationFrame(frame);
+	}, [panelReady]);
 
 	useLayoutEffect(() => {
 		if (panelTrigger && !originEl.isConnected) {
@@ -479,12 +489,12 @@ export function PakkiNoteActionDrawer({
 	}, [finishClose, snapshot?.fullPath]);
 
 	useEffect(() => {
-		if (!mountedOnceRef.current || closingRef.current || closedRef.current) return;
+		if (panelTrigger || !mountedOnceRef.current || closingRef.current || closedRef.current) return;
 		const nextH = drawerPanelRef.current?.offsetHeight || drawerPanelRef.current?.scrollHeight || 0;
 		if (nextH <= 0 || nextH === measuredPanelHeightRef.current) return;
 		measuredPanelHeightRef.current = nextH;
 		applyFrame();
-	}, [applyFrame, resolvedItems]);
+	}, [applyFrame, panelTrigger, resolvedItems]);
 
 	const handleActionClick = useCallback((action: PakkiMenuAction, ev: ReactMouseEvent<HTMLElement>) => {
 		action(ev);
@@ -689,7 +699,7 @@ export function PakkiNoteActionDrawer({
 	h('i', { className: 'ti ti-chevron-left ti-fw' }),
 	h('span', { className: styles.submenuBackTitle }, currentSubmenuTitle || pakkiI18n.ts.goBack),
 	),
-	panel ? panelContent : h('div', { className: styles.drawerItems },
+	panel ? panelReady && panelContent : h('div', { className: styles.drawerItems },
 		resolvedItems.length === 0
 			? h('div', { className: cx(styles.item, styles.emptyItem) }, pakkiI18n.ts.none)
 			: resolvedItems.map((item, idx) => {

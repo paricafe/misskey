@@ -83,12 +83,19 @@ import { startPakkiNavSync } from '@/host/nav-sync.js';
 import { startPakkiTimelineSync } from '@/host/timeline-sync.js';
 import { getCachedThreadConversation } from '@/host/media-and-emoji-helpers.js';
 
-let pakkiSerifFontLoaded = false;
+let serifFontRequested = false;
 
-function ensurePakkiSerifFontLoaded(): void {
-	if (pakkiSerifFontLoaded) return;
-	pakkiSerifFontLoaded = true;
-	void import('@/styles/pakki-cjk-font.css');
+async function ensurePakkiSerifFontLoaded(): Promise<void> {
+	if (serifFontRequested) return;
+	serifFontRequested = true;
+	// Registering hundreds of unused unicode ranges slows WebKit's view transition cleanup.
+	const local = await window.document.fonts?.load?.('16px PakkiCJKLocal', '漢').catch((error: unknown) => {
+		if (!(error instanceof DOMException && error.name === 'NetworkError')) {
+			console.warn('Pakki local serif lookup failed', error);
+		}
+		return [];
+	});
+	if (!local?.length) await import('@/styles/pakki-cjk-font.css');
 }
 
 function removeSplash(): void {
@@ -419,7 +426,7 @@ async function bootPakki(): Promise<void> {
 
 	const loadPresetFonts = () => {
 		const preset = getPref('pakkiFont');
-		if (preset === 'serif' || preset === 'rcmd') ensurePakkiSerifFontLoaded();
+		if (preset === 'serif' || preset === 'rcmd') void ensurePakkiSerifFontLoaded();
 	};
 	loadPresetFonts();
 	const unsubFontPref = subscribeAnyPref(loadPresetFonts);

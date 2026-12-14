@@ -261,7 +261,12 @@ describe('pakki note action drawer & gesture logic', () => {
 		expect(writes).toHaveBeenCalledTimes(2);
 		expect(slide.style.transform).not.toBe(initialSlide);
 		expect(slide.style.opacity).toBe('');
-		expect(slide.style.getPropertyValue('--pakki-drawer-opacity')).toBe(writes.mock.lastCall![1].drawerOpacity.toFixed(3));
+		const opacity = writes.mock.lastCall![1].drawerOpacity;
+		const layers = host.querySelectorAll<HTMLElement>('[data-pakki-drawer-panel], [data-pakki-drawer-surface]');
+		expect(layers).toHaveLength(2);
+		for (const el of layers) {
+			expect(Number(el.style.opacity)).toBeCloseTo(opacity, 3);
+		}
 		expect(clip.style.clipPath).not.toBe(initialClip);
 		act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
 		act(() => { frame(); });

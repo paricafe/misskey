@@ -732,9 +732,13 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		});
 		const closed = vi.fn();
 		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen, closed));
-		act(() => { vi.advanceTimersByTime(600); });
-
 		const panel = window.document.querySelector<HTMLElement>('[data-pakki-drawer-panel][role="dialog"]')!;
+		expect(window.document.activeElement).toBe(panel);
+		expect(Number(panel.style.opacity)).toBe(0);
+		expect(panel.querySelector('input')).toBeNull();
+		act(() => { vi.advanceTimersToNextFrame(); });
+		expect(panel.querySelector('input')).toBeTruthy();
+		act(() => { vi.advanceTimersByTime(600); });
 		expect(panel.getAttribute('aria-modal')).toBe('true');
 		expect(window.document.activeElement).toBe(panel);
 		expect(window.document.querySelector('[data-pakki-drawer-floating-card]')?.textContent).toContain('React');
@@ -751,6 +755,24 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		expect(closed).toHaveBeenCalledExactlyOnceWith(false);
 		expect(window.document.body.style.overflow).toBe('');
 		expect(panel.isConnected).toBe(false);
+	});
+
+	it('cancels the pending reaction grid when dismissed before the first frame', () => {
+		vi.useFakeTimers();
+		mountPickerHost('mobile', true);
+		const { trigger } = makeReactionOrigin();
+		trigger.focus();
+		const chosen = vi.fn();
+		const closed = vi.fn();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen, closed));
+		const panel = window.document.querySelector<HTMLElement>('[data-pakki-drawer-panel]')!;
+		act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); });
+		act(() => { vi.advanceTimersByTime(600); });
+		expect(panel.querySelector('input')).toBeNull();
+		expect(panel.isConnected).toBe(false);
+		expect(window.document.activeElement).toBe(trigger);
+		expect(chosen).not.toHaveBeenCalled();
+		expect(closed).toHaveBeenCalledExactlyOnceWith(false);
 	});
 
 	it.each(['touch', 'tab', 'focus'])('protects the covered timeline and restores the trigger after %s', (action) => {
