@@ -113,10 +113,10 @@ export function PakkiEmojiLogsView({ logs }: PakkiEmojiLogsViewProps) {
 	);
 
 	const columns = useMemo<readonly PakkiGridColumn<RequestLogItem>[]>(() => [
-		{ key: 'failed', title: 'failed', type: 'boolean', editable: false, width: '60px' },
-		{ key: 'url', title: 'icon', type: 'image', editable: false, width: '60px' },
-		{ key: 'name', title: 'name', type: 'string', editable: false, width: '140px' },
-		{ key: 'error', title: 'log', type: 'string', editable: false },
+		{ key: 'failed', title: pakkiI18n.ts._pakki.adminFailed, type: 'boolean', editable: false, width: '60px' },
+		{ key: 'url', title: pakkiI18n.ts.icon, type: 'image', editable: false, width: '60px' },
+		{ key: 'name', title: pakkiI18n.ts.name, type: 'string', editable: false, width: '140px' },
+		{ key: 'error', title: pakkiI18n.ts.logs, type: 'string', editable: false },
 	], []);
 
 	if (logs.length === 0) {

@@ -177,7 +177,7 @@ function ObjectStorageLoadedView({ meta }: { meta: Misskey.entities.AdminMetaRes
 					h(PakkiInput, {
 						value: objectStorageAccessKey,
 						prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-						label: 'Access key',
+						label: pakkiI18n.ts._pakki.adminAccessKey,
 						onChange: (next) => setObjectStorageAccessKey(String(next ?? '')),
 					}),
 				),
@@ -187,7 +187,7 @@ function ObjectStorageLoadedView({ meta }: { meta: Misskey.entities.AdminMetaRes
 						autocomplete: 'new-password',
 						value: objectStorageSecretKey,
 						prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-						label: 'Secret key',
+						label: pakkiI18n.ts._pakki.adminSecretKey,
 						onChange: (next) => setObjectStorageSecretKey(String(next ?? '')),
 					}),
 				),
@@ -218,7 +218,7 @@ function ObjectStorageLoadedView({ meta }: { meta: Misskey.entities.AdminMetaRes
 			h(PakkiSearchMarker, { key: 'forcePath' },
 				h(PakkiSwitch, {
 					checked: objectStorageS3ForcePathStyle,
-					label: 's3ForcePathStyle',
+					label: pakkiI18n.ts._pakki.adminPathStyle,
 					caption: pakkiI18n.ts.s3ForcePathStyleDesc,
 					onChange: setObjectStorageS3ForcePathStyle,
 				}),

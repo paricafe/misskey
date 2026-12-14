@@ -137,7 +137,7 @@ function PerformanceContent({ meta }: { meta: Misskey.entities.AdminMetaResponse
 				defaultOpen: true,
 				icon: h('i', { className: 'ti ti-bolt', 'aria-hidden': true }),
 				label: 'Misskey® Fan-out Timeline Technology™ (FTT)',
-				suffix: fttForm.saved.enableFanoutTimeline ? 'Enabled' : 'Disabled',
+				suffix: fttForm.saved.enableFanoutTimeline ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
 				footer: fttForm.hasModified ? h(AdminFormFooter, { form: fttForm }) : undefined,
 			},
 			h('div', { className: '_gaps' },
@@ -208,7 +208,7 @@ function PerformanceContent({ meta }: { meta: Misskey.entities.AdminMetaResponse
 				defaultOpen: true,
 				icon: h('i', { className: 'ti ti-bolt', 'aria-hidden': true }),
 				label: 'Misskey® Reactions Boost Technology™ (RBT)',
-				suffix: rbtForm.saved.enableReactionsBuffering ? 'Enabled' : 'Disabled',
+				suffix: rbtForm.saved.enableReactionsBuffering ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
 				footer: rbtForm.hasModified ? h(AdminFormFooter, { form: rbtForm }) : undefined,
 			},
 			h('div', { className: '_gaps_m' },
@@ -227,8 +227,8 @@ function PerformanceContent({ meta }: { meta: Misskey.entities.AdminMetaResponse
 			h(PakkiFolder, {
 				defaultOpen: true,
 				icon: h('i', { className: 'ti ti-recycle', 'aria-hidden': true }),
-				label: 'Remote Notes Cleaning (仮)',
-				suffix: remoteNotesCleaningForm.saved.enableRemoteNotesCleaning ? 'Enabled' : 'Disabled',
+				label: pakkiI18n.ts._pakki.adminRemoteCleaning,
+				suffix: remoteNotesCleaningForm.saved.enableRemoteNotesCleaning ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
 				footer: remoteNotesCleaningForm.hasModified
 					? h(AdminFormFooter, { form: remoteNotesCleaningForm })
 					: undefined,

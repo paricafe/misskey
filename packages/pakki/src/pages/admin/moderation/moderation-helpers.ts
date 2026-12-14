@@ -137,7 +137,7 @@ export function PakkiAdminFileList({
 		items.map((file) => {
 			const targetPath = `/admin/file/${file.id}`;
 			const ownerText = file.user ? `@${acct(file.user)}` : 'system';
-			const tooltip = `${file.type}\n${formatPakkiBytes(file.size)}\n${formatPakkiDateTime(file.createdAt)}\nby ${ownerText}`;
+			const tooltip = `${file.type}\n${formatPakkiBytes(file.size)}\n${formatPakkiDateTime(file.createdAt)}\n${pakkiI18n.ts._pakki.adminOwner}: ${ownerText}`;
 
 			return h('a', {
 				key: file.id,

@@ -175,7 +175,7 @@ export function PakkiAdminFederationPage() {
 					: h('div', { className: '_gaps' },
 						h('div', { className: styles.federationInstancesGrid },
 							paginator.items.map((inst) => {
-								const statusText = `Status: ${getPakkiInstanceStatusText(inst, true)}`;
+								const statusText = pakkiI18n.tsx._pakki.statusWithValue({ status: getPakkiInstanceStatusText(inst, true) });
 								return h(PakkiHoverTooltipLink, {
 									key: inst.id,
 									href: `/instance-info/${encodeURIComponent(inst.host)}`,

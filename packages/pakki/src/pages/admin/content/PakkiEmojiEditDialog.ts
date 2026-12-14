@@ -207,7 +207,7 @@ export function PakkiEmojiEditDialog({
 		onEsc: closeModal,
 		onClick: closeModal,
 		onClosed,
-		header: emoji ? `:${emoji.name}:` : 'New emoji',
+		header: emoji ? `:${emoji.name}:` : pakkiI18n.ts._pakki.adminEmoji,
 		footer: h('div', { className: styles.buttonRowCenter },
 			h(PakkiButton, {
 				primary: true,

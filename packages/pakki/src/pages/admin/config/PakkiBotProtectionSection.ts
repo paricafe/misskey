@@ -138,7 +138,7 @@ function BotProtectionForm({ current }: { current: Misskey.entities.AdminCaptcha
 				: savedProvider === 'turnstile'
 					? 'Turnstile'
 					: savedProvider === 'testcaptcha'
-						? 'testCaptcha'
+						? pakkiI18n.ts._pakki.adminTestCaptcha
 						: `${pakkiI18n.ts.none} (${pakkiI18n.ts.notRecommended})`;
 
 	return h(PakkiFolder, {
@@ -156,7 +156,7 @@ function BotProtectionForm({ current }: { current: Misskey.entities.AdminCaptcha
 				{ value: 'mcaptcha', label: 'mCaptcha' },
 				{ value: 'recaptcha', label: 'reCAPTCHA' },
 				{ value: 'turnstile', label: 'Turnstile' },
-				{ value: 'testcaptcha', label: 'testCaptcha' },
+				{ value: 'testcaptcha', label: pakkiI18n.ts._pakki.adminTestCaptcha },
 			],
 			onChange: (next) => form.setField('provider', next),
 		}),
@@ -330,7 +330,7 @@ function BotProtectionForm({ current }: { current: Misskey.entities.AdminCaptcha
 							target: '_blank',
 							rel: 'noopener noreferrer',
 							className: '_link',
-						}, 'Cloudflare Docs'),
+						}, pakkiI18n.ts._pakki.adminCloudflareDocs),
 					),
 				),
 			),

@@ -4,6 +4,7 @@
  */
 
 import { useMemo } from 'react';
+import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
 import styles from './pakki-admin-shared.module.scss';
 
@@ -48,14 +49,14 @@ export function PakkiPagingButtons({
 		className: styles.pagingBtn,
 		disabled: currentPage <= 1,
 		onClick: () => onChangePage(1),
-		'aria-label': 'First page',
+		'aria-label': pakkiI18n.ts._pakki.adminFirstPage,
 	}, h('i', { className: 'ti ti-chevrons-left', 'aria-hidden': true })),
 	h('button', {
 		type: 'button',
 		className: styles.pagingBtn,
 		disabled: currentPage <= 1,
 		onClick: () => onChangePage(Math.max(1, currentPage - 1)),
-		'aria-label': 'Previous page',
+		'aria-label': pakkiI18n.ts._pakki.adminPreviousPage,
 	}, h('i', { className: 'ti ti-chevron-left', 'aria-hidden': true })),
 	pages.map((page) => h('button', {
 		key: page,
@@ -69,14 +70,14 @@ export function PakkiPagingButtons({
 		className: styles.pagingBtn,
 		disabled: currentPage >= safeTotal,
 		onClick: () => onChangePage(Math.min(safeTotal, currentPage + 1)),
-		'aria-label': 'Next page',
+		'aria-label': pakkiI18n.ts._pakki.adminNextPage,
 	}, h('i', { className: 'ti ti-chevron-right', 'aria-hidden': true })),
 	h('button', {
 		type: 'button',
 		className: styles.pagingBtn,
 		disabled: currentPage >= safeTotal,
 		onClick: () => onChangePage(safeTotal),
-		'aria-label': 'Last page',
+		'aria-label': pakkiI18n.ts._pakki.adminLastPage,
 	}, h('i', { className: 'ti ti-chevrons-right', 'aria-hidden': true })),
 	);
 }

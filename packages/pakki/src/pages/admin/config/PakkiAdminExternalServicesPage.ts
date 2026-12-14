@@ -78,7 +78,7 @@ function ExternalServicesContent({ meta }: { meta: Misskey.entities.AdminMetaRes
 					h(PakkiInput, {
 						value: googleAnalyticsMeasurementId,
 						prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-						label: 'Measurement ID',
+						label: pakkiI18n.ts._pakki.adminMeasurement,
 						onChange: (next) => setGoogleAnalyticsMeasurementId(String(next ?? '')),
 					}),
 				),
@@ -96,21 +96,21 @@ function ExternalServicesContent({ meta }: { meta: Misskey.entities.AdminMetaRes
 		h(PakkiSearchMarker, {
 			children: ({ isParentOfTarget }) => h(PakkiFolder, {
 				defaultOpen: isParentOfTarget,
-				label: 'DeepL Translation',
+				label: pakkiI18n.ts._pakki.adminDeepL,
 			},
 			h('div', { className: '_gaps_m' },
 				h(PakkiSearchMarker, null,
 					h(PakkiInput, {
 						value: deeplAuthKey,
 						prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-						label: 'Auth Key',
+						label: pakkiI18n.ts._pakki.adminAuthKey,
 						onChange: (next) => setDeeplAuthKey(String(next ?? '')),
 					}),
 				),
 				h(PakkiSearchMarker, null,
 					h(PakkiSwitch, {
 						checked: deeplIsPro,
-						label: 'Pro account',
+						label: pakkiI18n.ts._pakki.adminProAccount,
 						onChange: setDeeplIsPro,
 					}),
 				),

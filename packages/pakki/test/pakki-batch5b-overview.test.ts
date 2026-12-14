@@ -460,7 +460,7 @@ describe('Pakki Batch 5B.1 Admin Overview & Infra Pages', () => {
 		});
 		expect(container.textContent).toContain('33');
 
-		const inboxTab = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Inbox')!;
+		const inboxTab = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === pakkiI18n.ts._pakki.adminInbox)!;
 		await act(async () => {
 			inboxTab.click();
 		});
@@ -574,7 +574,7 @@ describe('Pakki Batch 5B.1 Admin Overview & Infra Pages', () => {
 		});
 		await flush();
 
-		expect(container.textContent).toContain('Overview: deliver');
+		expect(container.textContent).toContain(pakkiI18n.ts.overview + ': deliver');
 		expect(container.textContent).toContain('#101:6379 / run-1');
 		expect(container.textContent).toContain('512KB');
 
@@ -589,7 +589,7 @@ describe('Pakki Batch 5B.1 Admin Overview & Infra Pages', () => {
 		expect(container.textContent).toContain('Resume queue');
 
 		// Failed state tab
-		const failedTab = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Failed')!;
+		const failedTab = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === pakkiI18n.ts._pakki.adminFailed)!;
 		await act(async () => {
 			failedTab.click();
 		});
@@ -614,10 +614,10 @@ describe('Pakki Batch 5B.1 Admin Overview & Infra Pages', () => {
 			Array.from(jobRow.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Timeline')!.click();
 		});
 		await flush();
-		expect(jobRow.textContent).toContain('Finished');
-		expect(jobRow.textContent).toContain('Processed');
-		expect(jobRow.textContent).toContain('Attempt #1');
-		expect(jobRow.textContent).toContain('Created');
+		expect(jobRow.textContent).toContain(pakkiI18n.ts.done);
+		expect(jobRow.textContent).toContain(pakkiI18n.ts._pakki.adminProcessed);
+		expect(jobRow.textContent).toContain(`${pakkiI18n.ts._pakki.adminAttempt} #1`);
+		expect(jobRow.textContent).toContain(pakkiI18n.ts._pakki.adminCreated);
 
 		// Logs tab + Load logs
 		await act(async () => {
@@ -739,9 +739,9 @@ describe('Pakki Batch 5B.1 Admin Overview & Infra Pages', () => {
 
 		expect(queueStatsCalls).toBe(1);
 		expect(jobsCalls).toBe(1);
-		expect(container.textContent).toContain('Overview: deliver');
+		expect(container.textContent).toContain(pakkiI18n.ts.overview + ': deliver');
 
-		const failedTab = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Failed')!;
+		const failedTab = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === pakkiI18n.ts._pakki.adminFailed)!;
 		await act(async () => {
 			failedTab.click();
 		});

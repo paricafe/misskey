@@ -73,9 +73,9 @@ export function PakkiAdminJobQueueJob({
 	const tabs = useMemo<readonly PakkiTab<JobDetailTab>[]>(() => [
 		{ key: 'info', title: pakkiI18n.ts.info, icon: 'ti ti-info-circle' },
 		{ key: 'timeline', title: pakkiI18n.ts.timeline, icon: 'ti ti-timeline-event' },
-		{ key: 'data', title: 'Data', icon: 'ti ti-package' },
+		{ key: 'data', title: pakkiI18n.ts._pakki.adminData, icon: 'ti ti-package' },
 		...(canEdit ? [{ key: 'dataEdit' as const, title: `${pakkiI18n.ts.edit}`, icon: 'ti ti-package' }] : []),
-		...(job.returnValue != null ? [{ key: 'result' as const, title: 'Result', icon: 'ti ti-check' }] : []),
+		...(job.returnValue != null ? [{ key: 'result' as const, title: pakkiI18n.ts._pakki.adminResult, icon: 'ti ti-check' }] : []),
 		...(Array.isArray(job.stacktrace) && job.stacktrace.length > 0
 			? [{ key: 'error' as const, title: pakkiI18n.ts.error, icon: 'ti ti-alert-triangle' }]
 			: []),
@@ -122,7 +122,7 @@ export function PakkiAdminJobQueueJob({
 			let leftNode;
 			if (entry.kind === 'finished') {
 				leftNode = h('div', null,
-					h('b', null, 'Finished'),
+					h('b', null, pakkiI18n.ts.done),
 					' ',
 					job.isFailed
 						? h('i', { className: 'ti ti-circle-x', style: { color: 'var(--MI_THEME-error)' }, 'aria-hidden': true })
@@ -130,19 +130,19 @@ export function PakkiAdminJobQueueJob({
 				);
 			} else if (entry.kind === 'processed') {
 				leftNode = h('div', null,
-					h('b', null, 'Processed'),
+					h('b', null, pakkiI18n.ts._pakki.adminProcessed),
 					' ',
 					h('i', { className: 'ti ti-player-play', 'aria-hidden': true }),
 				);
 			} else if (entry.kind === 'attempt') {
 				leftNode = h('div', null,
-					h('b', null, `Attempt #${entry.attempt}`),
+					h('b', null, `${pakkiI18n.ts._pakki.adminAttempt} #${entry.attempt}`),
 					' ',
 					h('i', { className: 'ti ti-alert-triangle', style: { color: 'var(--MI_THEME-warn)' }, 'aria-hidden': true }),
 				);
 			} else {
 				leftNode = h('div', null,
-					h('b', null, 'Created'),
+					h('b', null, pakkiI18n.ts._pakki.adminCreated),
 					' ',
 					h('i', { className: 'ti ti-plus', 'aria-hidden': true }),
 				);
@@ -277,21 +277,21 @@ export function PakkiAdminJobQueueJob({
 		tab === 'info' && h('div', { className: '_gaps_s' },
 			h('div', { className: styles.jobInfoGrid },
 				h(PakkiKeyValue, { keyLabel: 'ID', value: job.id }),
-				h(PakkiKeyValue, { keyLabel: 'Created at', value: h(PakkiTime, { time: job.timestamp, mode: 'detail' }) }),
+				h(PakkiKeyValue, { keyLabel: pakkiI18n.ts.createdAt, value: h(PakkiTime, { time: job.timestamp, mode: 'detail' }) }),
 				job.processedOn != null && h(PakkiKeyValue, {
-					keyLabel: 'Processed at',
+					keyLabel: pakkiI18n.ts._pakki.adminProcessedAt,
 					value: h(PakkiTime, { time: job.processedOn, mode: 'detail' }),
 				}),
 				job.finishedOn != null && h(PakkiKeyValue, {
-					keyLabel: 'Finished at',
+					keyLabel: pakkiI18n.ts._pakki.adminFinishedAt,
 					value: h(PakkiTime, { time: job.finishedOn, mode: 'detail' }),
 				}),
 				job.processedOn != null && job.finishedOn != null && h(PakkiKeyValue, {
-					keyLabel: 'Spent',
+					keyLabel: pakkiI18n.ts._pakki.adminSpent,
 					value: h('span', { className: styles.tabularValue }, `${job.finishedOn - job.processedOn}ms`),
 				}),
 				job.failedReason != null && job.failedReason !== '' && h(PakkiKeyValue, {
-					keyLabel: 'Failed reason',
+					keyLabel: pakkiI18n.ts._pakki.adminFailedReason,
 					value: h('span', null,
 						h('i', { className: 'ti ti-alert-triangle', style: { color: 'var(--MI_THEME-error)' }, 'aria-hidden': true }),
 						' ',
@@ -299,15 +299,15 @@ export function PakkiAdminJobQueueJob({
 					),
 				}),
 				maxAttempts != null && h(PakkiKeyValue, {
-					keyLabel: 'Attempts',
+					keyLabel: pakkiI18n.ts._pakki.adminAttempts,
 					value: h('span', { className: styles.tabularValue }, `${job.attempts} of ${maxAttempts}`),
 				}),
 				progressPct != null && h(PakkiKeyValue, {
-					keyLabel: 'Progress',
+					keyLabel: pakkiI18n.ts._pakki.adminProgress,
 					value: h('span', { className: styles.tabularValue }, `${progressPct}%`),
 				}),
 			),
-			h(PakkiFolder, { withSpacer: false, label: 'Options' },
+			h(PakkiFolder, { withSpacer: false, label: pakkiI18n.ts.options },
 				h(PakkiCode, {
 					code: stringifyJson5WithFallback(settingsBridge, job.opts ?? {}, '\t'),
 					lang: 'js',

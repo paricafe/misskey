@@ -203,7 +203,7 @@ export function PakkiAdminUserPage({
 		isSystem
 			? [
 				{ key: 'overview', title: pakkiI18n.ts.overview, icon: 'ti ti-info-circle' },
-				{ key: 'raw', title: 'Raw', icon: 'ti ti-code' },
+				{ key: 'raw', title: pakkiI18n.ts._pakki.rawData, icon: 'ti ti-code' },
 			]
 			: [
 				{ key: 'overview', title: pakkiI18n.ts.overview, icon: 'ti ti-info-circle' },
@@ -211,7 +211,7 @@ export function PakkiAdminUserPage({
 				{ key: 'announcements', title: pakkiI18n.ts.announcements, icon: 'ti ti-speakerphone' },
 				{ key: 'drive', title: pakkiI18n.ts.drive, icon: 'ti ti-cloud' },
 				{ key: 'chart', title: pakkiI18n.ts.charts, icon: 'ti ti-chart-line' },
-				{ key: 'raw', title: 'Raw', icon: 'ti ti-code' },
+				{ key: 'raw', title: pakkiI18n.ts._pakki.rawData, icon: 'ti ti-code' },
 			]
 	), [isSystem]);
 
@@ -323,7 +323,7 @@ export function PakkiAdminUserPage({
 		if (typed.result === user.username) {
 			await pakkiApiWithDialog('admin/delete-account', { userId: user.id });
 		} else {
-			await pakkiAlert({ type: 'error', text: 'input not match' });
+			await pakkiAlert({ type: 'error', text: pakkiI18n.ts._pakki.adminMismatch });
 		}
 	}, [isAdmin, user]);
 
@@ -458,8 +458,8 @@ export function PakkiAdminUserPage({
 						expanded && assign && h('div', { className: styles.roleItemSub },
 							h('div', null, 'Assigned: ', h(PakkiTime, { time: assign.createdAt, mode: 'detail' })),
 							h('div', null, assign.expiresAt
-								? `Period: ${formatPakkiDateTime(assign.expiresAt)}`
-								: `Period: ${pakkiI18n.ts.indefinitely}`),
+								? `${pakkiI18n.ts.period}: ${formatPakkiDateTime(assign.expiresAt)}`
+								: `${pakkiI18n.ts.period}: ${pakkiI18n.ts.indefinitely}`),
 						),
 					);
 				}),
@@ -652,7 +652,7 @@ export function PakkiAdminUserPage({
 						!isAdmin
 							? h(PakkiInfo, { warn: true }, pakkiI18n.ts.requireAdminForView)
 							: h('div', { className: '_gaps_s' },
-								h(PakkiInfo, null, 'The date is the IP address was first acknowledged.'),
+								h(PakkiInfo, null, pakkiI18n.ts._pakki.adminIpFirstSeen),
 								ips?.map((record) => h('div', {
 									key: `${record.ip}:${record.createdAt}`,
 									className: cx('_monospace', styles.ipRow),

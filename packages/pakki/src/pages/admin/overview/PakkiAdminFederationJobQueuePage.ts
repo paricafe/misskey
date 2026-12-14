@@ -66,7 +66,7 @@ function FederationQueueTabPanel({ domain }: { domain: ApQueueDomain }) {
 			defaultOpen: true,
 			maxHeight: 250,
 			icon: h('i', { className: 'ti ti-alert-triangle', 'aria-hidden': true }),
-			label: 'Errored instances',
+			label: pakkiI18n.ts._pakki.adminErrored,
 			suffix: `(${formatPakkiNumber(totalDelayedJobs)} jobs)`,
 		},
 		jobs.length > 0
@@ -103,8 +103,8 @@ export function PakkiAdminFederationJobQueuePage({
 	usePakkiPageMetadata(metadata);
 
 	const tabs = useMemo<readonly PakkiTab<ApQueueDomain>[]>(() => [
-		{ key: 'deliver', title: 'Deliver' },
-		{ key: 'inbox', title: 'Inbox' },
+		{ key: 'deliver', title: pakkiI18n.ts._pakki.adminDeliver },
+		{ key: 'inbox', title: pakkiI18n.ts._pakki.adminInbox },
 	], []);
 
 	const handleTabChange = useCallback((next: string) => {

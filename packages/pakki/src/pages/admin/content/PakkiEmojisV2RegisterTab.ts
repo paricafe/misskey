@@ -107,10 +107,10 @@ export function PakkiEmojisV2RegisterTab() {
 	);
 
 	const columns = useMemo<readonly PakkiGridColumn<RegisterGridItem>[]>(() => [
-		{ key: 'url', title: 'icon', type: 'image', editable: false, required: true },
+		{ key: 'url', title: pakkiI18n.ts.icon, type: 'image', editable: false, required: true },
 		{
 			key: 'name',
-			title: 'name',
+			title: pakkiI18n.ts.name,
 			type: 'string',
 			editable: true,
 			required: true,
@@ -118,14 +118,14 @@ export function PakkiEmojisV2RegisterTab() {
 			regex: /^[a-zA-Z0-9_]+$/,
 			width: '140px',
 		},
-		{ key: 'category', title: 'category', type: 'string', editable: true, width: '140px' },
-		{ key: 'aliases', title: 'aliases', type: 'string', editable: true, width: '140px' },
-		{ key: 'license', title: 'license', type: 'string', editable: true, width: '140px' },
-		{ key: 'isSensitive', title: 'sensitive', type: 'boolean', editable: true, width: '90px' },
-		{ key: 'localOnly', title: 'localOnly', type: 'boolean', editable: true, width: '90px' },
+		{ key: 'category', title: pakkiI18n.ts.category, type: 'string', editable: true, width: '140px' },
+		{ key: 'aliases', title: pakkiI18n.ts.tags, type: 'string', editable: true, width: '140px' },
+		{ key: 'license', title: pakkiI18n.ts.license, type: 'string', editable: true, width: '140px' },
+		{ key: 'isSensitive', title: pakkiI18n.ts.sensitive, type: 'boolean', editable: true, width: '90px' },
+		{ key: 'localOnly', title: pakkiI18n.ts.localOnly, type: 'boolean', editable: true, width: '90px' },
 		{
 			key: 'roleIdsThatCanBeUsedThisEmojiAsReaction',
-			title: 'role',
+			title: pakkiI18n.ts.role,
 			type: 'custom',
 			editable: true,
 			width: '140px',
@@ -145,7 +145,7 @@ export function PakkiEmojisV2RegisterTab() {
 				)));
 			},
 		},
-		{ key: 'type', title: 'type', type: 'string', editable: false, width: '90px' },
+		{ key: 'type', title: pakkiI18n.ts.type, type: 'string', editable: false, width: '90px' },
 	], []);
 
 	const hasViolations = useMemo(

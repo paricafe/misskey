@@ -63,7 +63,7 @@ function SystemWebhookItem({
 	},
 	h('div', { className: '_gaps' },
 		h(PakkiKeyValue, {
-			keyLabel: 'latestStatus',
+			keyLabel: pakkiI18n.ts.latestStatus,
 			value: entity.latestStatus ?? '-',
 		}),
 	),
@@ -76,7 +76,7 @@ export function PakkiAdminSystemWebhookPage() {
 	const [error, setError] = useState<Error | null>(null);
 
 	const metadata = useMemo(() => ({
-		title: 'SystemWebhook',
+		title: pakkiI18n.ts._pakki.adminSystemWebhook,
 		icon: 'ti ti-webhook',
 	}), []);
 	usePakkiPageMetadata(metadata, [metadata.title]);
@@ -154,7 +154,7 @@ export function PakkiAdminSystemWebhookPage() {
 	},
 	h(PakkiSearchMarker, {
 		path: '/admin/system-webhook',
-		label: 'SystemWebhook',
+		label: pakkiI18n.ts._pakki.adminSystemWebhook,
 		keywords: ['webhook'],
 		icon: 'ti ti-webhook',
 	},

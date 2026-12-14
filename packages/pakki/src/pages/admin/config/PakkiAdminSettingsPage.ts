@@ -347,7 +347,7 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 						h(PakkiInput, {
 							value: serviceWorkerForm.values.swPublicKey,
 							prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-							label: h('span', null, 'Public key', h(AdminModifiedBadge, { modified: serviceWorkerForm.modifiedStates.swPublicKey })),
+							label: h('span', null, pakkiI18n.ts._pakki.adminPublicKey, h(AdminModifiedBadge, { modified: serviceWorkerForm.modifiedStates.swPublicKey })),
 							onChange: (next) => serviceWorkerForm.setField('swPublicKey', String(next ?? '')),
 						}),
 					),
@@ -355,7 +355,7 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 						h(PakkiInput, {
 							value: serviceWorkerForm.values.swPrivateKey,
 							prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-							label: h('span', null, 'Private key', h(AdminModifiedBadge, { modified: serviceWorkerForm.modifiedStates.swPrivateKey })),
+							label: h('span', null, pakkiI18n.ts._pakki.adminPrivateKey, h(AdminModifiedBadge, { modified: serviceWorkerForm.modifiedStates.swPrivateKey })),
 							onChange: (next) => serviceWorkerForm.setField('swPrivateKey', String(next ?? '')),
 						}),
 					),
@@ -653,7 +653,7 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 			onClick: () => {
 				void openSetupWizard();
 			},
-		}, 'Open setup wizard'),
+		}, pakkiI18n.ts._pakki.adminOpenSetup),
 	);
 }
 

@@ -233,7 +233,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 			keywords: ['email', 'validation'],
 			children: ({ isParentOfTarget }) => h(PakkiFolder, {
 				defaultOpen: isParentOfTarget,
-				label: 'Active Email Validation',
+				label: pakkiI18n.ts._pakki.adminEmailValidation,
 				suffix: emailValidationForm.saved.enableActiveEmailValidation ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
 				footer: emailValidationForm.hasModified
 					? h(AdminFormFooter, { form: emailValidationForm })
@@ -251,7 +251,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 				h(PakkiSearchMarker, null,
 					h(PakkiSwitch, {
 						checked: emailValidationForm.values.enableVerifymailApi,
-						label: 'Use Verifymail.io API',
+						label: pakkiI18n.ts._pakki.adminUseVerify,
 						onChange: (next) => emailValidationForm.setField('enableVerifymailApi', next),
 					}),
 				),
@@ -259,14 +259,14 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 					h(PakkiInput, {
 						value: emailValidationForm.values.verifymailAuthKey,
 						prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-						label: 'Verifymail.io API Auth Key',
+						label: `Verifymail.io API ${pakkiI18n.ts._pakki.adminAuthKey}`,
 						onChange: (next) => emailValidationForm.setField('verifymailAuthKey', String(next ?? '')),
 					}),
 				),
 				h(PakkiSearchMarker, null,
 					h(PakkiSwitch, {
 						checked: emailValidationForm.values.enableTruemailApi,
-						label: 'Use TrueMail API',
+						label: pakkiI18n.ts._pakki.adminUseTrueMail,
 						onChange: (next) => emailValidationForm.setField('enableTruemailApi', next),
 					}),
 				),
@@ -274,7 +274,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 					h(PakkiInput, {
 						value: emailValidationForm.values.truemailInstance,
 						prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-						label: 'TrueMail API Instance',
+						label: pakkiI18n.ts._pakki.adminTrueMailInstance,
 						onChange: (next) => emailValidationForm.setField('truemailInstance', String(next ?? '')),
 					}),
 				),
@@ -282,7 +282,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 					h(PakkiInput, {
 						value: emailValidationForm.values.truemailAuthKey,
 						prefix: h('i', { className: 'ti ti-key', 'aria-hidden': true }),
-						label: 'TrueMail API Auth Key',
+						label: `TrueMail API ${pakkiI18n.ts._pakki.adminAuthKey}`,
 						onChange: (next) => emailValidationForm.setField('truemailAuthKey', String(next ?? '')),
 					}),
 				),
@@ -293,7 +293,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 			keywords: ['banned', 'email', 'domains', 'blacklist'],
 			children: ({ isParentOfTarget }) => h(PakkiFolder, {
 				defaultOpen: isParentOfTarget,
-				label: 'Banned Email Domains',
+				label: pakkiI18n.ts._pakki.adminBannedDomains,
 				footer: bannedEmailDomainsForm.hasModified
 					? h(AdminFormFooter, { form: bannedEmailDomainsForm })
 					: undefined,
@@ -302,7 +302,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 				h(PakkiSearchMarker, null,
 					h(PakkiTextarea, {
 						value: bannedEmailDomainsForm.values.bannedEmailDomains,
-						label: 'Banned Email Domains List',
+						label: pakkiI18n.ts._pakki.adminBannedList,
 						onChange: (next) => bannedEmailDomainsForm.setField('bannedEmailDomains', String(next ?? '')),
 					}),
 				),
@@ -313,8 +313,8 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 			keywords: ['log', 'ipAddress'],
 			children: ({ isParentOfTarget }) => h(PakkiFolder, {
 				defaultOpen: isParentOfTarget,
-				label: 'Log IP address',
-				suffix: ipLoggingForm.saved.enableIpLogging ? 'Enabled' : 'Disabled',
+				label: pakkiI18n.ts._pakki.adminLogIp,
+				suffix: ipLoggingForm.saved.enableIpLogging ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
 				footer: ipLoggingForm.hasModified
 					? h(AdminFormFooter, { form: ipLoggingForm })
 					: undefined,
@@ -323,7 +323,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 				h(PakkiSearchMarker, null,
 					h(PakkiSwitch, {
 						checked: ipLoggingForm.values.enableIpLogging,
-						label: 'Enable',
+						label: pakkiI18n.ts.enable,
 						onChange: (next) => ipLoggingForm.setField('enableIpLogging', next),
 					}),
 				),

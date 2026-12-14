@@ -598,11 +598,11 @@ describe('Pakki Batch 5B.3 Admin Content Pages', () => {
 		await act(async () => {
 			switchToggle.click();
 		});
-		const selectAllBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Select all')!;
+		const selectAllBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === pakkiI18n.ts._pakki.adminSelectAll)!;
 		await act(async () => {
 			selectAllBtn.click();
 		});
-		const setCategoryBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Set category')!;
+		const setCategoryBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === pakkiI18n.ts._pakki.adminSetCategory)!;
 		await act(async () => {
 			setCategoryBtn.click();
 		});
@@ -771,7 +771,7 @@ describe('Pakki Batch 5B.3 Admin Content Pages', () => {
 			});
 			await flush();
 			const falseOpt = Array.from(window.document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'))
-				.find((el) => el.textContent === 'false')!;
+				.find((el) => el.textContent === pakkiI18n.ts.no)!;
 			await act(async () => {
 				falseOpt.click();
 			});
@@ -999,7 +999,7 @@ describe('Pakki Batch 5B.3 Admin Content Pages', () => {
 			container.querySelector<HTMLButtonElement>('[data-testid="announcement-save-new"]')?.click();
 		});
 		await flush();
-		expect(calls.some((c) => c.endpoint === 'admin/announcements/create' && c.params.title === 'New announcement')).toBe(true);
+		expect(calls.some((c) => c.endpoint === 'admin/announcements/create' && c.params.title === pakkiI18n.ts._pakki.adminAnnouncement)).toBe(true);
 
 		// Open existing announcement folder and archive it
 		const annFolderHeaders = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="folder-header"]'));

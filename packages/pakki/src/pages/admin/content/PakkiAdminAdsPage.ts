@@ -266,7 +266,7 @@ export function PakkiAdminAdsPage() {
 				h(PakkiRadios, {
 					value: ad.place,
 					options: placeOptions,
-					label: 'Form',
+					label: pakkiI18n.ts._pakki.adminForm,
 					onChange: (v) => patchAd(ad.localKey, { place: v as AdPlace }),
 				}),
 				h(PakkiFormSplit, null,

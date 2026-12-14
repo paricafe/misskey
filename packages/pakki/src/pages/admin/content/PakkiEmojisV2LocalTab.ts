@@ -136,8 +136,8 @@ function PakkiEmojisV2SearchDialog({
 
 	const triBoolItems = useMemo(() => [
 		{ label: '-', value: null },
-		{ label: 'true', value: 'true' },
-		{ label: 'false', value: 'false' },
+		{ label: pakkiI18n.ts.yes, value: 'true' },
+		{ label: pakkiI18n.ts.no, value: 'false' },
 	], []);
 
 	const handleEditRoles = async () => {
@@ -191,61 +191,61 @@ function PakkiEmojisV2SearchDialog({
 					value: draft.name,
 					type: 'search',
 					autocapitalize: 'off',
-					label: 'name',
+					label: pakkiI18n.ts.name,
 					onChange: (v) => setDraft((p) => ({ ...p, name: String(v ?? '') })),
 				}),
 				h(PakkiInput, {
 					value: draft.category,
 					type: 'search',
 					autocapitalize: 'off',
-					label: 'category',
+					label: pakkiI18n.ts.category,
 					onChange: (v) => setDraft((p) => ({ ...p, category: String(v ?? '') })),
 				}),
 				h(PakkiInput, {
 					value: draft.aliases,
 					type: 'search',
 					autocapitalize: 'off',
-					label: 'aliases',
+					label: pakkiI18n.ts.tags,
 					onChange: (v) => setDraft((p) => ({ ...p, aliases: String(v ?? '') })),
 				}),
 				h(PakkiInput, {
 					value: draft.type,
 					type: 'search',
 					autocapitalize: 'off',
-					label: 'type',
+					label: pakkiI18n.ts.type,
 					onChange: (v) => setDraft((p) => ({ ...p, type: String(v ?? '') })),
 				}),
 				h(PakkiInput, {
 					value: draft.license,
 					type: 'search',
 					autocapitalize: 'off',
-					label: 'license',
+					label: pakkiI18n.ts.license,
 					onChange: (v) => setDraft((p) => ({ ...p, license: String(v ?? '') })),
 				}),
 				h(PakkiSelect, {
 					value: draft.sensitive,
 					items: triBoolItems,
-					label: 'sensitive',
+					label: pakkiI18n.ts.sensitive,
 					onChange: (v) => setDraft((p) => ({ ...p, sensitive: v == null ? null : String(v) })),
 				}),
 				h(PakkiSelect, {
 					value: draft.localOnly,
 					items: triBoolItems,
-					label: 'localOnly',
+					label: pakkiI18n.ts.localOnly,
 					onChange: (v) => setDraft((p) => ({ ...p, localOnly: v == null ? null : String(v) })),
 				}),
 				h(PakkiInput, {
 					value: draft.updatedAtFrom,
 					type: 'date',
 					autocapitalize: 'off',
-					label: 'updatedAt(from)',
+					label: pakkiI18n.ts._pakki.adminUpdatedFrom,
 					onChange: (v) => setDraft((p) => ({ ...p, updatedAtFrom: String(v ?? '') })),
 				}),
 				h(PakkiInput, {
 					value: draft.updatedAtTo,
 					type: 'date',
 					autocapitalize: 'off',
-					label: 'updatedAt(to)',
+					label: pakkiI18n.ts._pakki.adminUpdatedTo,
 					onChange: (v) => setDraft((p) => ({ ...p, updatedAtTo: String(v ?? '') })),
 				}),
 				h('div', {
@@ -265,7 +265,7 @@ function PakkiEmojisV2SearchDialog({
 					value: rolesText,
 					readonly: true,
 					autocapitalize: 'off',
-					label: 'role',
+					label: pakkiI18n.ts.role,
 					suffix: h('i', { className: 'ti ti-pencil', 'aria-hidden': true }),
 				}),
 				),
@@ -354,10 +354,10 @@ export function PakkiEmojisV2LocalTab() {
 	}, []);
 
 	const columns = useMemo<readonly PakkiGridColumn<LocalEmojiGridItem>[]>(() => [
-		{ key: 'checked', title: 'Del', type: 'boolean', editable: true, width: '44px' },
+		{ key: 'checked', title: pakkiI18n.ts.delete, type: 'boolean', editable: true, width: '44px' },
 		{
 			key: 'url',
-			title: 'icon',
+			title: pakkiI18n.ts.icon,
 			type: 'image',
 			editable: true,
 			required: true,
@@ -371,7 +371,7 @@ export function PakkiEmojisV2LocalTab() {
 		},
 		{
 			key: 'name',
-			title: 'name',
+			title: pakkiI18n.ts.name,
 			type: 'string',
 			editable: true,
 			required: true,
@@ -379,14 +379,14 @@ export function PakkiEmojisV2LocalTab() {
 			regex: /^[a-zA-Z0-9_]+$/,
 			width: '140px',
 		},
-		{ key: 'category', title: 'category', type: 'string', editable: true, width: '140px' },
-		{ key: 'aliases', title: 'aliases', type: 'string', editable: true, width: '140px' },
-		{ key: 'license', title: 'license', type: 'string', editable: true, width: '140px' },
-		{ key: 'isSensitive', title: 'sensitive', type: 'boolean', editable: true, width: '90px' },
-		{ key: 'localOnly', title: 'localOnly', type: 'boolean', editable: true, width: '90px' },
+		{ key: 'category', title: pakkiI18n.ts.category, type: 'string', editable: true, width: '140px' },
+		{ key: 'aliases', title: pakkiI18n.ts.tags, type: 'string', editable: true, width: '140px' },
+		{ key: 'license', title: pakkiI18n.ts.license, type: 'string', editable: true, width: '140px' },
+		{ key: 'isSensitive', title: pakkiI18n.ts.sensitive, type: 'boolean', editable: true, width: '90px' },
+		{ key: 'localOnly', title: pakkiI18n.ts.localOnly, type: 'boolean', editable: true, width: '90px' },
 		{
 			key: 'roleIdsThatCanBeUsedThisEmojiAsReaction',
-			title: 'role',
+			title: pakkiI18n.ts.role,
 			type: 'custom',
 			editable: true,
 			width: '140px',
@@ -406,10 +406,10 @@ export function PakkiEmojisV2LocalTab() {
 				)));
 			},
 		},
-		{ key: 'type', title: 'type', type: 'string', editable: false, width: '90px' },
-		{ key: 'updatedAt', title: 'updatedAt', type: 'string', editable: false },
-		{ key: 'publicUrl', title: 'publicUrl', type: 'string', editable: false, width: '180px' },
-		{ key: 'originalUrl', title: 'originalUrl', type: 'string', editable: false, width: '180px' },
+		{ key: 'type', title: pakkiI18n.ts.type, type: 'string', editable: false, width: '90px' },
+		{ key: 'updatedAt', title: pakkiI18n.ts.updatedAt, type: 'string', editable: false },
+		{ key: 'publicUrl', title: pakkiI18n.ts._pakki.adminPublicUrl, type: 'string', editable: false, width: '180px' },
+		{ key: 'originalUrl', title: pakkiI18n.ts._pakki.adminOriginalUrl, type: 'string', editable: false, width: '180px' },
 	], []);
 
 	const hasViolations = useMemo(

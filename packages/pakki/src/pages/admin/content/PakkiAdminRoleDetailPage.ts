@@ -289,8 +289,8 @@ export function PakkiAdminRoleDetailPage({
 										isExpanded && h('div', { className: styles.roleUserSub },
 											h('div', null, 'Assigned: ', h(PakkiTime, { time: item.createdAt, mode: 'detail' })),
 											item.expiresAt
-												? h('div', null, `Period: ${formatPakkiDateTime(item.expiresAt)}`)
-												: h('div', null, `Period: ${pakkiI18n.ts.indefinitely}`),
+												? h('div', null, `${pakkiI18n.ts.period}: ${formatPakkiDateTime(item.expiresAt)}`)
+												: h('div', null, `${pakkiI18n.ts.period}: ${pakkiI18n.ts.indefinitely}`),
 										),
 										);
 									}),
@@ -328,7 +328,7 @@ export type PakkiAdminRoleEditPageProps = {
 
 function createNewRoleDraft(): PakkiRoleEditableData {
 	return {
-		name: 'New Role',
+		name: pakkiI18n.ts._pakki.adminRole,
 		description: '',
 		isAdministrator: false,
 		isModerator: false,

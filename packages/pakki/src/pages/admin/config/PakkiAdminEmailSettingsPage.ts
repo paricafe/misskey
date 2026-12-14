@@ -121,7 +121,7 @@ function EmailSettingsLoadedView({ meta }: { meta: Misskey.entities.AdminMetaRes
 
 	const testEmail = useCallback(async () => {
 		const { canceled, result: destination } = await pakkiInputText({
-			title: 'To',
+			title: pakkiI18n.ts.recipient,
 			type: 'email',
 			default: instanceMeta?.maintainerEmail ?? snapshot?.maintainerEmail ?? meta.maintainerEmail ?? '',
 			placeholder: 'test@example.com',
@@ -131,8 +131,8 @@ function EmailSettingsLoadedView({ meta }: { meta: Misskey.entities.AdminMetaRes
 		try {
 			await pakkiApiWithDialog('admin/send-email', {
 				to: destination,
-				subject: 'Test email',
-				text: 'Yo',
+				subject: pakkiI18n.ts._pakki.adminTestEmail,
+				text: pakkiI18n.ts._pakki.adminTestBody,
 			});
 		} catch {
 			// Error dialog is already presented by pakkiApiWithDialog.

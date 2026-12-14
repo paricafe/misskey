@@ -181,13 +181,13 @@ export function OverviewActiveUsers() {
 			setSeries([
 				{
 					key: 'read',
-					label: 'Read',
+					label: pakkiI18n.ts._pakki.adminRead,
 					color: '#3498db',
 					points: buildDailyPoints(Array.isArray(raw.read) ? raw.read : [], now),
 				},
 				{
 					key: 'write',
-					label: 'Write',
+					label: pakkiI18n.ts._pakki.adminWrite,
 					color: '#2ecc71',
 					points: buildDailyPoints(Array.isArray(raw.write) ? raw.write : [], now),
 				},
@@ -226,9 +226,9 @@ export function OverviewHeatmap() {
 	const srcItems = useMemo<readonly PakkiSelectItem<PakkiHeatmapSrc>[]>(() => [
 		{ label: pakkiI18n.ts._charts.activeUsers, value: 'active-users' },
 		{ label: pakkiI18n.ts.notes, value: 'notes' },
-		{ label: 'AP Requests: inboxReceived', value: 'ap-requests-inbox-received' },
-		{ label: 'AP Requests: deliverSucceeded', value: 'ap-requests-deliver-succeeded' },
-		{ label: 'AP Requests: deliverFailed', value: 'ap-requests-deliver-failed' },
+		{ label: pakkiI18n.ts._pakki.apRequestsInboxReceived, value: 'ap-requests-inbox-received' },
+		{ label: pakkiI18n.ts._pakki.apRequestsDeliverSucceeded, value: 'ap-requests-deliver-succeeded' },
+		{ label: pakkiI18n.ts._pakki.apRequestsDeliverFailed, value: 'ap-requests-deliver-failed' },
 	], []);
 
 	useEffect(() => {
@@ -274,7 +274,7 @@ export function OverviewHeatmap() {
 				value: src,
 				items: srcItems,
 				small: true,
-				ariaLabel: 'Heatmap source',
+				ariaLabel: pakkiI18n.ts._pakki.adminHeatmapSource,
 				onChange: setSrc,
 			}),
 		),

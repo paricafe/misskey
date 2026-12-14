@@ -14650,5 +14650,361 @@ export interface Locale extends ILocale {
          * 開発ビルド
          */
         "devBuild": string;
+        /**
+         * 最終投稿
+         */
+        "adminLastPosted": string;
+        /**
+         * アップロード者
+         */
+        "adminOwner": string;
+        /**
+         * ユーザーID
+         */
+        "adminUserId": string;
+        /**
+         * 入力が一致しません
+         */
+        "adminMismatch": string;
+        /**
+         * 日付はこの IP アドレスを初めて確認した日時です。
+         */
+        "adminIpFirstSeen": string;
+        /**
+         * IDをコピー
+         */
+        "adminCopyId": string;
+        /**
+         * JSONをコピー
+         */
+        "adminCopyJson": string;
+        /**
+         * お知らせを作成
+         */
+        "adminAnnouncement": string;
+        /**
+         * 絵文字を追加
+         */
+        "adminEmoji": string;
+        /**
+         * デコレーションを追加
+         */
+        "adminDecoration": string;
+        /**
+         * ヘッダー
+         */
+        "adminHeaders": string;
+        /**
+         * 選択モード
+         */
+        "adminSelectMode": string;
+        /**
+         * すべて選択
+         */
+        "adminSelectAll": string;
+        /**
+         * カテゴリを設定
+         */
+        "adminSetCategory": string;
+        /**
+         * タグを設定
+         */
+        "adminSetTag": string;
+        /**
+         * タグを追加
+         */
+        "adminAddTag": string;
+        /**
+         * タグを削除
+         */
+        "adminRemoveTag": string;
+        /**
+         * ライセンスを設定
+         */
+        "adminSetLicense": string;
+        /**
+         * 更新日時（開始）
+         */
+        "adminUpdatedFrom": string;
+        /**
+         * 更新日時（終了）
+         */
+        "adminUpdatedTo": string;
+        /**
+         * 最初のページ
+         */
+        "adminFirstPage": string;
+        /**
+         * 前のページ
+         */
+        "adminPreviousPage": string;
+        /**
+         * 次のページ
+         */
+        "adminNextPage": string;
+        /**
+         * 最後のページ
+         */
+        "adminLastPage": string;
+        /**
+         * ヒートマップ
+         */
+        "adminHeatmap": string;
+        /**
+         * ヒートマップのデータソース
+         */
+        "adminHeatmapSource": string;
+        /**
+         * 配送
+         */
+        "adminDeliver": string;
+        /**
+         * 受信
+         */
+        "adminInbox": string;
+        /**
+         * 配送キュー
+         */
+        "adminDeliverQueue": string;
+        /**
+         * 受信キュー
+         */
+        "adminInboxQueue": string;
+        /**
+         * エラーが発生したサーバー
+         */
+        "adminErrored": string;
+        /**
+         * 処理
+         */
+        "adminProcess": string;
+        /**
+         * 待機中
+         */
+        "adminWaiting": string;
+        /**
+         * 失敗
+         */
+        "adminFailed": string;
+        /**
+         * 最新
+         */
+        "adminLatest": string;
+        /**
+         * データ
+         */
+        "adminData": string;
+        /**
+         * 結果
+         */
+        "adminResult": string;
+        /**
+         * 試行回数
+         */
+        "adminAttempts": string;
+        /**
+         * 試行
+         */
+        "adminAttempt": string;
+        /**
+         * 進捗
+         */
+        "adminProgress": string;
+        /**
+         * 所要時間
+         */
+        "adminSpent": string;
+        /**
+         * 処理日時
+         */
+        "adminProcessedAt": string;
+        /**
+         * 終了日時
+         */
+        "adminFinishedAt": string;
+        /**
+         * 失敗の理由
+         */
+        "adminFailedReason": string;
+        /**
+         * 作成
+         */
+        "adminCreated": string;
+        /**
+         * 処理済み
+         */
+        "adminProcessed": string;
+        /**
+         * 読み込み
+         */
+        "adminRead": string;
+        /**
+         * 書き込み
+         */
+        "adminWrite": string;
+        /**
+         * 稼働時間
+         */
+        "adminUptime": string;
+        /**
+         * 待機中のクライアント
+         */
+        "adminClientsBlocked": string;
+        /**
+         * 接続中のクライアント
+         */
+        "adminClientsConnected": string;
+        /**
+         * メモリ使用量のピーク
+         */
+        "adminMemoryPeak": string;
+        /**
+         * 合計メモリ
+         */
+        "adminMemoryTotal": string;
+        /**
+         * 使用中のメモリ
+         */
+        "adminMemoryUsed": string;
+        /**
+         * 受信
+         */
+        "adminInbound": string;
+        /**
+         * 送信失敗
+         */
+        "adminOutFail": string;
+        /**
+         * 送信成功
+         */
+        "adminOutSuccess": string;
+        /**
+         * AP リクエスト
+         */
+        "adminApRequests": string;
+        /**
+         * メールアドレスの有効性確認
+         */
+        "adminEmailValidation": string;
+        /**
+         * Verifymail.io API を使用
+         */
+        "adminUseVerify": string;
+        /**
+         * TrueMail API を使用
+         */
+        "adminUseTrueMail": string;
+        /**
+         * 禁止メールドメイン
+         */
+        "adminBannedDomains": string;
+        /**
+         * 禁止メールドメインの一覧
+         */
+        "adminBannedList": string;
+        /**
+         * IP アドレスを記録
+         */
+        "adminLogIp": string;
+        /**
+         * リモートノートの削除（試験的）
+         */
+        "adminRemoteCleaning": string;
+        /**
+         * 測定 ID
+         */
+        "adminMeasurement": string;
+        /**
+         * 認証キー
+         */
+        "adminAuthKey": string;
+        /**
+         * Pro アカウント
+         */
+        "adminProAccount": string;
+        /**
+         * TrueMail API インスタンス
+         */
+        "adminTrueMailInstance": string;
+        /**
+         * サーバー設定ウィザード
+         */
+        "adminSetup": string;
+        /**
+         * 設定ウィザードを開く
+         */
+        "adminOpenSetup": string;
+        /**
+         * 公開鍵
+         */
+        "adminPublicKey": string;
+        /**
+         * 秘密鍵
+         */
+        "adminPrivateKey": string;
+        /**
+         * アクセスキー
+         */
+        "adminAccessKey": string;
+        /**
+         * シークレットキー
+         */
+        "adminSecretKey": string;
+        /**
+         * フォーム
+         */
+        "adminForm": string;
+        /**
+         * サイズ
+         */
+        "adminSize": string;
+        /**
+         * Cloudflare ドキュメント
+         */
+        "adminCloudflareDocs": string;
+        /**
+         * 新しいロール
+         */
+        "adminRole": string;
+        /**
+         * システム Webhook
+         */
+        "adminSystemWebhook": string;
+        /**
+         * DeepL 翻訳
+         */
+        "adminDeepL": string;
+        /**
+         * テストメール
+         */
+        "adminTestEmail": string;
+        /**
+         * これはテストメールです。
+         */
+        "adminTestBody": string;
+        /**
+         * ジョブ
+         */
+        "adminJobs": string;
+        /**
+         * MIME タイプ
+         */
+        "adminMime": string;
+        /**
+         * 公開 URL
+         */
+        "adminPublicUrl": string;
+        /**
+         * 元の URL
+         */
+        "adminOriginalUrl": string;
+        /**
+         * テスト用 CAPTCHA
+         */
+        "adminTestCaptcha": string;
+        /**
+         * パス形式の URL を強制
+         */
+        "adminPathStyle": string;
     };
 }

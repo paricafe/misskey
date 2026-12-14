@@ -758,8 +758,8 @@ describe('Pakki Batch 5B.4 Admin Config Pages', () => {
 		await flush();
 		expect(calls.find((c) => c.endpoint === 'admin/send-email')?.params).toEqual({
 			to: 'admin@example.com',
-			subject: 'Test email',
-			text: 'Yo',
+			subject: pakkiI18n.ts._pakki.adminTestEmail,
+			text: pakkiI18n.ts._pakki.adminTestBody,
 		});
 	});
 
@@ -810,7 +810,7 @@ describe('Pakki Batch 5B.4 Admin Config Pages', () => {
 		expect(container.querySelector('[data-in-app-search-marker-id="botProtection"]')).not.toBeNull();
 		const botFolder = await openFolderByLabel(container, pakkiI18n.ts.botProtection);
 		const testcaptchaRadio = Array.from(botFolder.querySelectorAll('[role="radio"]'))
-			.find((r) => r.textContent?.includes('testCaptcha')) as HTMLElement;
+			.find((r) => r.textContent?.includes(pakkiI18n.ts._pakki.adminTestCaptcha)) as HTMLElement;
 		await act(async () => {
 			testcaptchaRadio.click();
 		});
@@ -896,7 +896,7 @@ describe('Pakki Batch 5B.4 Admin Config Pages', () => {
 		});
 
 		// Active Email Validation, Banned Email Domains, Log IP address
-		const emailValFolder = await openFolderByLabel(container, 'Active Email Validation');
+		const emailValFolder = await openFolderByLabel(container, pakkiI18n.ts._pakki.adminEmailValidation);
 		await act(async () => {
 			emailValFolder.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0]!.click();
 		});
@@ -909,7 +909,7 @@ describe('Pakki Batch 5B.4 Admin Config Pages', () => {
 			enableActiveEmailValidation: true,
 		});
 
-		const bannedFolder = await openFolderByLabel(container, 'Banned Email Domains');
+		const bannedFolder = await openFolderByLabel(container, pakkiI18n.ts._pakki.adminBannedDomains);
 		await act(async () => {
 			setTextareaValue(bannedFolder.querySelector<HTMLTextAreaElement>('textarea')!, 'junk.example');
 		});
@@ -922,7 +922,7 @@ describe('Pakki Batch 5B.4 Admin Config Pages', () => {
 			bannedEmailDomains: ['junk.example'],
 		});
 
-		const ipFolder = await openFolderByLabel(container, 'Log IP address');
+		const ipFolder = await openFolderByLabel(container, pakkiI18n.ts._pakki.adminLogIp);
 		await act(async () => {
 			ipFolder.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
 		});
@@ -1009,7 +1009,7 @@ describe('Pakki Batch 5B.4 Admin Config Pages', () => {
 			googleAnalyticsMeasurementId: 'G-999',
 		});
 
-		const deeplFolder = await openFolderByLabel(container, 'DeepL Translation');
+		const deeplFolder = await openFolderByLabel(container, pakkiI18n.ts._pakki.adminDeepL);
 		const deeplInput = deeplFolder.querySelector<HTMLInputElement>('input[type="text"]')!;
 		const proSwitch = deeplFolder.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 		await act(async () => {

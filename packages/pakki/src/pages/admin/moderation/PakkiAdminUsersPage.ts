@@ -242,7 +242,7 @@ export function PakkiAdminUsersPage({ onNavigate }: PakkiAdminUsersPageProps) {
 			renderItems: (items) => h('div', { className: styles.usersGrid },
 				items.map((user) => {
 					const targetPath = `/admin/user/${user.id}`;
-					const tooltip = `Last posted: ${user.updatedAt ? formatPakkiDateTime(user.updatedAt) : 'Unknown'}`;
+					const tooltip = `${pakkiI18n.ts._pakki.adminLastPosted}: ${user.updatedAt ? formatPakkiDateTime(user.updatedAt) : pakkiI18n.ts.unknown}`;
 					return h('a', {
 						key: user.id,
 						href: targetPath,

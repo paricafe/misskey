@@ -91,7 +91,7 @@ function PakkiAbuseReportCard({
 		void pakkiPopupMenu([
 			{
 				icon: 'ti ti-hash',
-				text: 'Copy ID',
+				text: pakkiI18n.ts._pakki.adminCopyId,
 				action: () => {
 					copyPakkiClipboardText(report.id);
 					pakkiToast(pakkiI18n.ts.copiedToClipboard);
@@ -99,7 +99,7 @@ function PakkiAbuseReportCard({
 			},
 			{
 				icon: 'ti ti-json',
-				text: 'Copy JSON',
+				text: pakkiI18n.ts._pakki.adminCopyJson,
 				action: () => {
 					copyPakkiClipboardText(JSON.stringify(report, null, '\t'));
 					pakkiToast(pakkiI18n.ts.copiedToClipboard);

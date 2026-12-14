@@ -123,7 +123,7 @@ export function PakkiServerSetupWizardDialog({
 		[pakkiI18n.ts._serverSettings.singleUserMode, yesNoLabel(serverSettings.singleUserMode)],
 		[pakkiI18n.ts._serverSettings.openRegistration, yesNoLabel(!serverSettings.disableRegistration)],
 		[pakkiI18n.ts.emailRequiredForSignup, yesNoLabel(serverSettings.emailRequiredForSignup)],
-		['Log IP', yesNoLabel(serverSettings.enableIpLogging)],
+		[pakkiI18n.ts._pakki.adminLogIp, yesNoLabel(serverSettings.enableIpLogging)],
 		[pakkiI18n.ts.federation, serverSettings.federation === 'none' ? pakkiI18n.ts.no : pakkiI18n.ts.all],
 		[pakkiI18n.ts._serverSettings.remoteNotesCleaning, yesNoLabel(serverSettings.enableRemoteNotesCleaning)],
 		['FTT', yesNoLabel(serverSettings.enableFanoutTimeline)],
@@ -191,7 +191,7 @@ export function PakkiServerSetupWizardDialog({
 		height: 600,
 		onClose: () => modalRef.current?.close(),
 		onClosed: () => onClosed?.(),
-		header: h('span', null, 'Server setup wizard'),
+		header: h('span', null, pakkiI18n.ts._pakki.adminSetup),
 	},
 	h('div', {
 		className: `_spacer ${styles.wizardSpacer}`,

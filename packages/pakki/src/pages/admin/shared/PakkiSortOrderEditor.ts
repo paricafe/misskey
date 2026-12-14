@@ -4,6 +4,7 @@
  */
 
 import { useMemo } from 'react';
+import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiPopupMenu } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -82,7 +83,7 @@ export function PakkiSortOrderEditor({
 			h('button', {
 				type: 'button',
 				className: styles.sortPillBtn,
-				'aria-label': `Remove ${entry.key}`,
+				'aria-label': `${pakkiI18n.ts.remove} ${entry.key}`,
 				onClick: () => removeAt(idx),
 			}, h('i', { className: 'ti ti-x', 'aria-hidden': true })),
 		)),

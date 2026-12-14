@@ -258,56 +258,56 @@ export function PakkiAdminEmojisPage({
 		}),
 		h(PakkiSwitch, {
 			checked: selectMode,
-			label: 'Select mode',
+			label: pakkiI18n.ts._pakki.adminSelectMode,
 			onChange: setSelectMode,
 		}),
 		selectMode && h('div', { className: styles.buttonRow },
-			h(PakkiButton, { inline: true, onClick: selectAll }, 'Select all'),
+			h(PakkiButton, { inline: true, onClick: selectAll }, pakkiI18n.ts._pakki.adminSelectAll),
 			h(PakkiButton, {
 				inline: true,
 				onClick: () => {
-					void runBulkInput('Category', 'admin/emoji/set-category-bulk', (category) => ({
+					void runBulkInput(pakkiI18n.ts.category, 'admin/emoji/set-category-bulk', (category) => ({
 						ids: selectedEmojis,
 						category,
 					}));
 				},
-			}, 'Set category'),
+			}, pakkiI18n.ts._pakki.adminSetCategory),
 			h(PakkiButton, {
 				inline: true,
 				onClick: () => {
-					void runBulkInput('Tag', 'admin/emoji/set-aliases-bulk', (res) => ({
+					void runBulkInput(pakkiI18n.ts.tags, 'admin/emoji/set-aliases-bulk', (res) => ({
 						ids: selectedEmojis,
 						aliases: res.split(' '),
 					}), true);
 				},
-			}, 'Set tag'),
+			}, pakkiI18n.ts._pakki.adminSetTag),
 			h(PakkiButton, {
 				inline: true,
 				onClick: () => {
-					void runBulkInput('Tag', 'admin/emoji/add-aliases-bulk', (res) => ({
+					void runBulkInput(pakkiI18n.ts.tags, 'admin/emoji/add-aliases-bulk', (res) => ({
 						ids: selectedEmojis,
 						aliases: res.split(' '),
 					}), true);
 				},
-			}, 'Add tag'),
+			}, pakkiI18n.ts._pakki.adminAddTag),
 			h(PakkiButton, {
 				inline: true,
 				onClick: () => {
-					void runBulkInput('Tag', 'admin/emoji/remove-aliases-bulk', (res) => ({
+					void runBulkInput(pakkiI18n.ts.tags, 'admin/emoji/remove-aliases-bulk', (res) => ({
 						ids: selectedEmojis,
 						aliases: res.split(' '),
 					}), true);
 				},
-			}, 'Remove tag'),
+			}, pakkiI18n.ts._pakki.adminRemoveTag),
 			h(PakkiButton, {
 				inline: true,
 				onClick: () => {
-					void runBulkInput('License', 'admin/emoji/set-license-bulk', (license) => ({
+					void runBulkInput(pakkiI18n.ts.license, 'admin/emoji/set-license-bulk', (license) => ({
 						ids: selectedEmojis,
 						license,
 					}));
 				},
-			}, 'Set License'),
+			}, pakkiI18n.ts._pakki.adminSetLicense),
 			h(PakkiButton, {
 				inline: true,
 				danger: true,

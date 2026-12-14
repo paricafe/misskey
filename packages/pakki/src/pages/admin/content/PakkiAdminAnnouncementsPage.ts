@@ -139,7 +139,7 @@ export function PakkiAdminAnnouncementsPage() {
 			{
 				localKey: genAdminLocalId(),
 				id: null,
-				title: 'New announcement',
+				title: pakkiI18n.ts._pakki.adminAnnouncement,
 				text: '',
 				imageUrl: null,
 				icon: 'info',

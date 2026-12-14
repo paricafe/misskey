@@ -199,7 +199,7 @@ export function PakkiAdminFilePage({
 			{ key: 'usage' as const, title: pakkiI18n.ts._fileViewer.usage, icon: 'ti ti-plus' },
 			{ key: 'ip' as const, title: 'IP', icon: 'ti ti-password' },
 		] : []),
-		{ key: 'raw', title: 'Raw data', icon: 'ti ti-code' },
+		{ key: 'raw', title: pakkiI18n.ts._pakki.rawData, icon: 'ti ti-code' },
 	], [isModerator]);
 
 	const usageSubTabs = useMemo<readonly PakkiTab<'note' | 'chat'>[]>(() => [
@@ -237,7 +237,7 @@ export function PakkiAdminFilePage({
 					className: '_monospace',
 					value: info.requestIp,
 				}),
-				headers && h(PakkiFormSection, { label: 'Headers' },
+				headers && h(PakkiFormSection, { label: pakkiI18n.ts._pakki.adminHeaders },
 					h('div', { className: '_gaps_s' },
 						Object.entries(headers).map(([k, v]) => h(PakkiKeyValue, {
 							key: k,
@@ -271,13 +271,13 @@ export function PakkiAdminFilePage({
 			),
 			h('div', { className: '_gaps_s' },
 				h(PakkiKeyValue, {
-					keyLabel: 'MIME Type',
+					keyLabel: pakkiI18n.ts._pakki.adminMime,
 					copy: file.type,
 					oneline: true,
 					value: h('span', { className: '_monospace' }, file.type),
 				}),
 				h(PakkiKeyValue, {
-					keyLabel: 'Size',
+					keyLabel: pakkiI18n.ts._pakki.adminSize,
 					oneline: true,
 					value: h('span', { className: '_monospace' }, formatPakkiBytes(file.size)),
 				}),

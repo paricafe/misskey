@@ -175,7 +175,7 @@ export function PakkiUserAnnouncementEditDialog({
 		width: 400,
 		onClose: () => modalRef.current?.close(),
 		onClosed,
-		header: h('span', null, announcement ? `:${announcement.title}:` : 'New announcement'),
+		header: h('span', null, announcement ? `:${announcement.title}:` : pakkiI18n.ts._pakki.adminAnnouncement),
 		footer: h('div', { className: styles.modalFooter },
 			h(PakkiButton, {
 				primary: true,

@@ -36,10 +36,10 @@ const EMPTY_HISTORY: QueueHistoryState = {
 type QueueMetricKey = keyof QueueHistoryState;
 
 const QUEUE_CHART_META: ReadonlyArray<{ key: QueueMetricKey; title: string; color: string }> = [
-	{ key: 'process', title: 'Process', color: '#00E396' },
-	{ key: 'active', title: 'Active', color: '#00BCD4' },
-	{ key: 'delayed', title: 'Delayed', color: '#E53935' },
-	{ key: 'waiting', title: 'Waiting', color: '#FFB300' },
+	{ key: 'process', get title() { return pakkiI18n.ts._pakki.adminProcess; }, color: '#00E396' },
+	{ key: 'active', get title() { return pakkiI18n.ts.active; }, color: '#00BCD4' },
+	{ key: 'delayed', get title() { return pakkiI18n.ts.delayed; }, color: '#E53935' },
+	{ key: 'waiting', get title() { return pakkiI18n.ts._pakki.adminWaiting; }, color: '#FFB300' },
 ];
 
 export function handleAdminNavigationClick(
@@ -164,9 +164,9 @@ export function PakkiQueueStatsStreamMonitor({
 	}, [domain, historyLength]);
 
 	const statusItems = [
-		{ label: 'Process', value: counts.activeSincePrevTick },
+		{ label: pakkiI18n.ts._pakki.adminProcess, value: counts.activeSincePrevTick },
 		{ label: pakkiI18n.ts.active, value: counts.active },
-		{ label: 'Waiting', value: counts.waiting },
+		{ label: pakkiI18n.ts._pakki.adminWaiting, value: counts.waiting },
 		{ label: pakkiI18n.ts.delayed, value: counts.delayed },
 	];
 
@@ -234,14 +234,14 @@ export function PakkiQueueMetricsChart({
 		return [
 			{
 				key: 'completed',
-				label: 'Completed',
+				label: pakkiI18n.ts.done,
 				color: '#4caf50',
 				area: true,
 				points: completed.map((value, idx) => ({ label: String(idx + 1), value })),
 			},
 			{
 				key: 'failed',
-				label: 'Failed',
+				label: pakkiI18n.ts._pakki.adminFailed,
 				color: '#ff0000',
 				area: true,
 				points: failed.map((value, idx) => ({ label: String(idx + 1), value })),

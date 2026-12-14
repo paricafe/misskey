@@ -168,7 +168,7 @@ export function PakkiAvatarDecorationEditDialog({
 		onEsc: closeModal,
 		onClick: closeModal,
 		onClosed,
-		header: avatarDecoration ? avatarDecoration.name : 'New decoration',
+		header: avatarDecoration ? avatarDecoration.name : pakkiI18n.ts._pakki.adminDecoration,
 		footer: h('div', { className: styles.buttonRowCenter },
 			h(PakkiButton, {
 				primary: true,
