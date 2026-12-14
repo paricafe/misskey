@@ -185,6 +185,26 @@ describe('pakki runtime i18n', () => {
 		expect(pakkiI18n.ts.login).toBe(locales['zh-CN'].login);
 	});
 
+	it.each(['zh-CN', 'en-US'])('keeps timeline and poll labels usable offline for %s', async (code) => {
+		window.localStorage.setItem('lang', code);
+		runtimeI18n.setI18nLocale(locales['ja-JP']);
+		const fetchSpy = vi.spyOn(window, 'fetch').mockRejectedValue(new Error('offline'));
+		await runtimeI18n.initI18n();
+		expect(fetchSpy).toHaveBeenCalledTimes(code === 'en-US' ? 1 : 2);
+		expect(pakkiI18n.ts.login).toBe(locales['en-US'].login);
+		expect(pakkiI18n.tsx._ago.minutesAgo({ n: 3 })).toContain('3');
+		expect(pakkiI18n.tsx._pakki.moveDownItem({ n: 2 })).toContain('2');
+		expect(window.localStorage.getItem('lang')).toBe(code);
+	});
+
+	it('rejects cached language packs missing the poll translations', async () => {
+		window.localStorage.setItem('lang', 'zh-CN');
+		vi.spyOn(window, 'fetch').mockResolvedValueOnce(Response.json({ ...locales['zh-CN'], _pakki: {} }))
+			.mockResolvedValueOnce(Response.json(locales['en-US']));
+		await runtimeI18n.initI18n();
+		expect(pakkiI18n.tsx._pakki.moveDownItem({ n: 2 })).toContain('2');
+	});
+
 	it('invalidates I18n.tsxCache when switching locales via setI18nLocale and initI18n', async () => {
 		runtimeI18n.setI18nLocale(locales['en-US']);
 		expect(runtimeI18n.i18n.tsx.nUsers({ n: 5 })).toBe(locales['en-US'].nUsers.replace('{n}', '5'));

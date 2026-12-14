@@ -10,6 +10,8 @@ import { setPakkiActiveLocaleResolver } from '@/core/locale-format.js';
 import { setPakkiI18n } from '@/core/runtime.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 
+declare const _PAKKI_FALLBACK_LOCALE_: string;
+
 const listeners = new Set<() => void>();
 let localeVersion = 0;
 
@@ -54,31 +56,27 @@ export async function initI18n(): Promise<Locale> {
 				cache: _DEV_ ? 'no-cache' : 'default',
 			});
 			if (!res.ok) return null;
-			return (await res.json()) as Locale;
+			const locale = await res.json() as Locale;
+			if (typeof locale?._ago?.minutesAgo !== 'string' || typeof locale._pakki?.moveDownItem !== 'string') return null;
+			return locale;
 		} catch {
 			return null;
 		}
 	};
 
 	const loaded = (await tryFetch(targetLang))
-		?? (targetLang !== 'en-US' ? await tryFetch('en-US') : null);
+		?? (targetLang !== 'en-US' ? await tryFetch('en-US') : null)
+		?? JSON.parse(_PAKKI_FALLBACK_LOCALE_) as Locale;
 
-	if (loaded != null) {
-		i18n.locale = loaded;
-		syncPakkiRuntimeI18n();
-		const bootErrors = (loaded as unknown as { _bootErrors?: Record<string, string>; reload?: string })._bootErrors;
-		if (bootErrors) {
-			pakkiStorage.setItemAsJson('bootloaderLocales', {
-				...bootErrors,
-				reload: (loaded as unknown as { reload?: string }).reload ?? 'Reload',
-			});
-		}
-		localeVersion++;
-		for (const listener of listeners) {
-			listener();
-		}
+	setI18nLocale(loaded);
+	const bootErrors = loaded._bootErrors;
+	if (bootErrors) {
+		pakkiStorage.setItemAsJson('bootloaderLocales', {
+			...bootErrors,
+			reload: loaded.reload,
+		});
 	}
-	return i18n.locale;
+	return loaded;
 }
 
 export function setI18nLocale(locale: Locale): void {

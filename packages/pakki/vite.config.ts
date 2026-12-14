@@ -11,6 +11,9 @@ import { load as loadYaml } from 'js-yaml';
 import { Features } from 'lightningcss';
 import { defineConfig, type Alias, type Plugin, type UserConfig } from 'vite';
 
+// Keep the emergency locale in the entry bundle so recovery needs no additional network request.
+export const fallbackLocaleJson = JSON.stringify(JSON.stringify(locales['en-US']));
+
 const __dirname = import.meta.dirname;
 
 function isForbiddenVueSpecifier(specifier: string): boolean {
@@ -148,6 +151,7 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 			},
 		},
 		define: {
+			_PAKKI_FALLBACK_LOCALE_: fallbackLocaleJson,
 			_VERSION_: JSON.stringify(meta.version),
 			_LANGS_: JSON.stringify(Object.entries(locales).map(([k, v]) => [k, v._lang_])),
 			_DEV_: !isProduction,

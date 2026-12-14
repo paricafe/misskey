@@ -4,7 +4,7 @@
  */
 
 import { defineConfig } from 'vitest/config';
-import { forbidVuePlugin, getPakkiAliases, json5Plugin } from './vite.config.js';
+import { fallbackLocaleJson, forbidVuePlugin, getPakkiAliases, json5Plugin } from './vite.config.js';
 
 export default defineConfig({
 	plugins: [forbidVuePlugin(), json5Plugin()],
@@ -13,6 +13,7 @@ export default defineConfig({
 		alias: getPakkiAliases(),
 	},
 	define: {
+		_PAKKI_FALLBACK_LOCALE_: fallbackLocaleJson,
 		_VERSION_: JSON.stringify('test'),
 		_LANGS_: JSON.stringify([['zh-CN', '简体中文'], ['ja-JP', '日本語'], ['en-US', 'English']]),
 		_DEV_: true,
