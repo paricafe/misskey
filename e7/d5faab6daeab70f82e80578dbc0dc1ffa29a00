@@ -1,0 +1,145 @@
+packages/pakki/test/pakki-lightbox-motion.test.ts
+  f673080d5fd013ca 63-72,104-130
+packages/pakki/src/overlays/PakkiMediaLightbox.ts
+  f673080d5fd013ca 86-87,334-341,349,355,382-390,393-394,405,430-433,454,476,492-503,505-509,512-513,587-591
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e7d5faab6daeab70f82e80578dbc0dc1ffa29a00",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 232,
+      "total_deletions": 120,
+      "accepted_lines": 224,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/test/pakki-settings-shell-general.test.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/test/pakki-lightbox-motion.test.ts": {
+          "additions": 39,
+          "accepted_lines": 39
+        },
+        "packages/pakki/test/pakki-page-note-detail.test.ts": {
+          "deletions": 1
+        },
+        "packages/pakki/src/note/PakkiThreadFold.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/test-i18n.ts": {
+          "additions": 1,
+          "deletions": 2,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/pakki-thread-morph.ts": {
+          "additions": 38,
+          "deletions": 39,
+          "accepted_lines": 37
+        },
+        "locales/ja-JP.yml": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/overlays/PakkiMediaLightbox.ts": {
+          "additions": 64,
+          "deletions": 42,
+          "accepted_lines": 57
+        },
+        "packages/frontend/src/ui/ui-modes.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "additions": 2,
+          "deletions": 8,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-mfm-components.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-note-components.test.ts": {
+          "deletions": 2
+        },
+        "packages/pakki/test/pakki-runtime-core.test.ts": {
+          "additions": 15,
+          "deletions": 4,
+          "accepted_lines": 15
+        },
+        "package.json": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/ui-modes.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/note-context.ts": {
+          "deletions": 1
+        },
+        "packages/pakki/test/pakki-note-full.test.ts": {
+          "additions": 36,
+          "deletions": 3,
+          "accepted_lines": 36
+        },
+        "packages/pakki/src/runtime/storage.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/emoji/emoji-styles.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/runtime/i18n.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/PakkiReactionPill.ts": {
+          "deletions": 7
+        },
+        "packages/frontend/src/local-storage.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/use-pakki-thread-reveal.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 5,
+          "deletions": 1,
+          "accepted_lines": 5
+        }
+      }
+    }
+  }
+}
