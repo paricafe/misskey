@@ -46,6 +46,7 @@ export type Keys = (
 	'lastEmojisFetchedAt' |
 	'emojis' |
 	`channelLastReadedAt:${string}` |
+	`federatedDmLastRead:${string}` |
 	`idbfallback::${string}`
 );
 

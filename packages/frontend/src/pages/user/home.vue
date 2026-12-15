@@ -32,6 +32,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<span v-if="$i && $i.id != user.id && user.isFollowed" class="followed">{{ i18n.ts.followsYou }}</span>
 							<div class="actions">
 								<button class="menu _button" @click="menu"><i class="ti ti-dots"></i></button>
+								<MkA v-if="canDirectMessage" class="dm _button" :to="`/chat/user/${user.id}`" :title="i18n.ts._chat.chatWithThisUser" :aria-label="i18n.ts._chat.chatWithThisUser"><i class="ti ti-messages"></i></MkA>
 								<MkFollowButton v-if="$i?.id != user.id" v-model:user="user" :inline="true" :transparent="false" :full="true" class="koudoku"/>
 							</div>
 						</div>
@@ -174,6 +175,7 @@ import { userPage } from '@@/js/user.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { $i, iAmModerator } from '@/i.js';
+import { instance } from '@/instance.js';
 import { dateString } from '@/filters/date.js';
 import { confetti } from '@/utility/confetti.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -253,6 +255,13 @@ const style = computed(() => {
 
 const age = computed(() => {
 	return props.user.birthday ? calcAge(props.user.birthday) : NaN;
+});
+
+const canDirectMessage = computed(() => {
+	if (!$i || $i.id === user.value.id) return false;
+	return user.value.host == null
+		? ($i.policies.chatAvailability === 'available' && user.value.canChat)
+		: instance.federation !== 'none';
 });
 
 function menu(ev: PointerEvent) {
@@ -419,13 +428,21 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 						padding: 8px;
 						border-radius: 24px;
 
-						> .menu {
+						> .menu,
+						> .dm {
+							display: inline-flex;
+							align-items: center;
+							justify-content: center;
 							vertical-align: bottom;
 							height: 31px;
 							width: 31px;
 							color: #fff;
 							text-shadow: 0 0 8px #000;
 							font-size: 16px;
+						}
+
+						> .dm {
+							margin-left: 2px;
 						}
 
 						> .koudoku {

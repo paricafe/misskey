@@ -8,6 +8,7 @@ import { ui } from '@@/js/config.js';
 import { clearCache } from './utility/clear-cache.js';
 import type { ComputedRef } from 'vue';
 import { $i } from '@/i.js';
+import { instance } from '@/instance.js';
 import { openInstanceMenu, openToolsMenu } from '@/ui/_common_/common.js';
 import { lookup } from '@/utility/lookup.js';
 import * as os from '@/os.js';
@@ -130,7 +131,7 @@ export const navbarItemDef = reactive<{
 		title: i18n.ts.directMessage_short,
 		icon: 'ti ti-messages',
 		to: '/chat',
-		show: computed(() => $i != null && $i.policies.chatAvailability !== 'unavailable'),
+		show: computed(() => $i != null && ($i.policies.chatAvailability !== 'unavailable' || instance.federation !== 'none')),
 		indicated: computed(() => $i != null && $i.hasUnreadChatMessages),
 	},
 	achievements: {

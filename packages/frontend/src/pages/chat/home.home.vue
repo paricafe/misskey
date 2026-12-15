@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div class="_gaps">
-	<MkButton v-if="$i.policies.chatAvailability === 'available'" primary gradate rounded :class="$style.start" @click="start"><i class="ti ti-plus"></i> {{ i18n.ts.startChat }}</MkButton>
+	<MkButton v-if="canStartChat" primary gradate rounded :class="$style.start" @click="start"><i class="ti ti-plus"></i> {{ i18n.ts.startChat }}</MkButton>
 
 	<MkInfo v-else>{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
 
@@ -40,10 +40,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onActivated, onDeactivated, onMounted, ref } from 'vue';
-import * as Misskey from 'misskey-js';
-import { useInterval } from '@@/js/use-interval.js';
+import { computed, onMounted, ref } from 'vue';
 import XMessage from './XMessage.vue';
+import type { NormalizedChatMessage } from '@/utility/unified-chat.js';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -51,20 +50,29 @@ import { ensureSignin } from '@/i.js';
 import { useRouter } from '@/router.js';
 import * as os from '@/os.js';
 import { updateCurrentAccount } from '@/accounts.js';
+import { instance } from '@/instance.js';
 import MkInput from '@/components/MkInput.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkChatHistories from '@/components/MkChatHistories.vue';
+import { searchUnifiedChatMessages } from '@/utility/unified-chat.js';
 
 const $i = ensureSignin();
 
 const router = useRouter();
 
+const canLocalChat = computed(() => $i.policies.chatAvailability === 'available');
+const canStartChat = computed(() => canLocalChat.value || instance.federation !== 'none');
+
 const searchQuery = ref('');
 const searched = ref(false);
-const searchResults = ref<Misskey.entities.ChatMessage[]>([]);
+const searchResults = ref<NormalizedChatMessage[]>([]);
 
 function start(ev: PointerEvent) {
+	if (!canLocalChat.value) {
+		void startUser();
+		return;
+	}
 	os.popupMenu([{
 		text: i18n.ts._chat.individualChat,
 		caption: i18n.ts._chat.individualChat_description,
@@ -84,7 +92,7 @@ function start(ev: PointerEvent) {
 }
 
 async function startUser() {
-	os.selectUser({ localOnly: true }).then(user => {
+	os.selectUser({ includeSelf: false, localOnly: instance.federation === 'none' }).then(user => {
 		router.push('/chat/user/:userId', {
 			params: {
 				userId: user.id,
@@ -112,11 +120,11 @@ async function createRoom() {
 }
 
 async function search() {
-	const res = await misskeyApi('chat/messages/search', {
+	searchResults.value = await searchUnifiedChatMessages({
 		query: searchQuery.value,
+		me: $i,
+		canLocalChat: $i.policies.chatAvailability !== 'unavailable',
 	});
-
-	searchResults.value = res;
 	searched.value = true;
 }
 

@@ -15,6 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:class="$style.textarea"
 		class="_acrylic"
 		:placeholder="i18n.ts.inputMessageHere"
+		:disabled="disabled"
 		:readonly="textareaReadOnly"
 		@keydown="onKeydown"
 		@paste="onPaste"
@@ -22,9 +23,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<footer :class="$style.footer">
 		<div v-if="file" :class="$style.file" @click="file = null">{{ file.name }}</div>
 		<div :class="$style.buttons">
-			<button class="_button" :class="$style.button" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
-			<button class="_button" :class="$style.button" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
-			<button class="_button" :class="[$style.button, $style.send]" :disabled="!canSend || sending" :title="i18n.ts.send" @click="send">
+			<button class="_button" :class="$style.button" :disabled="disabled" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
+			<button class="_button" :class="$style.button" :disabled="disabled" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
+			<button class="_button" :class="[$style.button, $style.send]" :disabled="disabled || !canSend || sending" :title="i18n.ts.send" @click="send">
 				<template v-if="!sending"><i class="ti ti-send"></i></template><template v-if="sending"><MkLoading :em="true"/></template>
 			</button>
 		</div>
@@ -36,6 +37,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { onMounted, watch, ref, shallowRef, computed, nextTick, readonly, onBeforeUnmount } from 'vue';
 import * as Misskey from 'misskey-js';
+import type { NormalizedChatMessage } from '@/utility/unified-chat.js';
 import { formatTimeString } from '@/utility/format-time-string.js';
 import { selectFile } from '@/utility/drive.js';
 import * as os from '@/os.js';
@@ -46,10 +48,27 @@ import { prefer } from '@/preferences.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { checkDragDataType, getDragData } from '@/drag-and-drop.js';
+import { ensureSignin } from '@/i.js';
+import {
+	formatFederatedDirectMessageText,
+	formatGroupDirectMessageText,
+	getDirectMessageTransport,
+	noteToUnifiedMessage,
+	
+} from '@/utility/unified-chat.js';
+
+const $i = ensureSignin();
 
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
 	room?: Misskey.entities.ChatRoom | null;
+	directPeers?: Misskey.entities.UserLite[];
+	latestDirectNoteId?: string | null;
+	disabled?: boolean;
+}>();
+
+const emit = defineEmits<{
+	(ev: 'sent', message: NormalizedChatMessage): void;
 }>();
 
 const textareaEl = shallowRef<HTMLTextAreaElement>();
@@ -64,6 +83,9 @@ let autocompleteInstance: Autocomplete | null = null;
 const canSend = computed(() => (text.value != null && text.value !== '') || file.value != null);
 
 function getDraftKey() {
+	if (props.directPeers && props.directPeers.length >= 2) {
+		return 'direct:' + props.directPeers.map(u => u.id).sort().join(',');
+	}
 	return props.user ? 'user:' + props.user.id : 'room:' + props.room?.id;
 }
 
@@ -185,20 +207,55 @@ function onChangeFile() {
 }
 
 function send() {
-	if (!canSend.value) return;
+	if (props.disabled || !canSend.value || sending.value) return;
 
 	sending.value = true;
+	const isDirectGroup = (props.directPeers?.length ?? 0) >= 2;
+	const useFederatedDirect = isDirectGroup || (
+		props.user != null && (
+			getDirectMessageTransport(props.user) === 'federated'
+			|| $i.policies.chatAvailability !== 'available'
+		)
+	);
 
-	if (props.user) {
+	if (useFederatedDirect) {
+		const peers = isDirectGroup ? props.directPeers! : [props.user!];
+		const peersMap = new Map<string, Misskey.entities.UserLite>(peers.map(u => [u.id, u]));
+		misskeyApi('notes/create', {
+			visibility: 'specified',
+			visibleUserIds: peers.map(u => u.id),
+			replyId: props.latestDirectNoteId ?? undefined,
+			localOnly: peers.every(u => u.host == null),
+			text: isDirectGroup
+				? formatGroupDirectMessageText(text.value, peers)
+				: formatFederatedDirectMessageText(text.value, props.user!),
+			fileIds: file.value ? [file.value.id] : undefined,
+		}).then(({ createdNote }) => {
+			emit('sent', noteToUnifiedMessage(createdNote, $i, isDirectGroup ? peersMap : props.user!));
+			clear();
+		}).catch(err => {
+			console.error(err);
+			os.alert({
+				type: 'error',
+				text: (err as { message?: string } | null)?.message || i18n.ts.somethingHappened,
+			});
+		}).finally(() => {
+			sending.value = false;
+		});
+	} else if (props.user) {
 		misskeyApi('chat/messages/create-to-user', {
 			toUserId: props.user.id,
 			text: text.value ? text.value : undefined,
 			fileId: file.value ? file.value.id : undefined,
-		}).then(message => {
+		}).then(() => {
 			clear();
 		}).catch(err => {
 			console.error(err);
-		}).then(() => {
+			os.alert({
+				type: 'error',
+				text: (err as { message?: string } | null)?.message || i18n.ts.somethingHappened,
+			});
+		}).finally(() => {
 			sending.value = false;
 		});
 	} else if (props.room) {
@@ -206,13 +263,19 @@ function send() {
 			toRoomId: props.room.id,
 			text: text.value ? text.value : undefined,
 			fileId: file.value ? file.value.id : undefined,
-		}).then(message => {
+		}).then(() => {
 			clear();
 		}).catch(err => {
 			console.error(err);
-		}).then(() => {
+			os.alert({
+				type: 'error',
+				text: (err as { message?: string } | null)?.message || i18n.ts.somethingHappened,
+			});
+		}).finally(() => {
 			sending.value = false;
 		});
+	} else {
+		sending.value = false;
 	}
 }
 

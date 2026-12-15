@@ -14,6 +14,7 @@ import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { $i, iAmModerator } from '@/i.js';
+import { instance } from '@/instance.js';
 import { notesSearchAvailable, canSearchNonLocalNotes } from '@/utility/check-permissions.js';
 import { antennasCache, rolesCache, userListsCache } from '@/cache.js';
 import { mainRouter } from '@/router.js';
@@ -386,7 +387,10 @@ export function getUserMenu(user: Misskey.entities.UserDetailed, router: Router 
 			},
 		});
 
-		if ($i.policies.chatAvailability === 'available' && user.canChat && user.host == null) {
+		const canChatWithUser = user.host == null
+			? ($i.policies.chatAvailability === 'available' && user.canChat)
+			: instance.federation !== 'none';
+		if (canChatWithUser) {
 			menuItems.push({
 				type: 'link',
 				icon: 'ti ti-messages',

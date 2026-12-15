@@ -7,10 +7,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div v-if="history.length > 0" class="_gaps_s">
 	<MkA
 		v-for="item in history"
-		:key="item.id"
-		:class="[$style.message, { [$style.isMe]: item.isMe, [$style.isRead]: item.message.isRead }]"
+		:key="item.key"
+		:class="[$style.message, { [$style.isMe]: item.isMe, [$style.isRead]: item.isRead }]"
 		class="_panel"
-		:to="item.message.toRoomId ? `/chat/room/${item.message.toRoomId}` : `/chat/user/${item.other!.id}`"
+		:to="item.to"
 	>
 		<MkAvatar v-if="item.message.toRoomId" :class="$style.messageAvatar" :user="item.message.fromUser" indicator :preview="false"/>
 		<MkAvatar v-else-if="item.other" :class="$style.messageAvatar" :user="item.other" indicator :preview="false"/>
@@ -19,12 +19,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<span :class="$style.messageHeaderName"><i class="ti ti-users"></i> {{ item.message.toRoom.name }}</span>
 				<MkTime :time="item.message.createdAt" :class="$style.messageHeaderTime"/>
 			</header>
-			<header v-else :class="$style.messageHeader">
-				<MkUserName :class="$style.messageHeaderName" :user="item.other!"/>
-				<MkAcct :class="$style.messageHeaderUsername" :user="item.other!"/>
+			<header v-else-if="item.groupPeers.length > 0" :class="$style.messageHeader">
+				<span :class="$style.messageHeaderName"><i class="ti ti-users"></i> {{ item.groupTitle }}</span>
 				<MkTime :time="item.message.createdAt" :class="$style.messageHeaderTime"/>
 			</header>
-			<div :class="$style.messageBodyText"><span v-if="item.isMe" :class="$style.youSaid">{{ i18n.ts.you }}:</span>{{ item.message.text }}</div>
+			<header v-else-if="item.other" :class="$style.messageHeader">
+				<MkUserName :class="$style.messageHeaderName" :user="item.other"/>
+				<MkAcct :class="$style.messageHeaderUsername" :user="item.other"/>
+				<MkTime :time="item.message.createdAt" :class="$style.messageHeaderTime"/>
+			</header>
+			<div :class="$style.messageBodyText">
+				<span v-if="item.isMe" :class="$style.youSaid">{{ i18n.ts.you }}:</span>{{ item.message.text ?? (item.message.file ? `[${item.message.file.name}]` : '') }}
+			</div>
 		</div>
 	</MkA>
 </div>
@@ -34,20 +40,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { onActivated, onDeactivated, onMounted, ref } from 'vue';
-import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
-import { misskeyApi } from '@/utility/misskey-api.js';
+import type { UnifiedChatHistoryEntry } from '@/utility/unified-chat.js';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
+import { fetchUnifiedChatHistory } from '@/utility/unified-chat.js';
 
 const $i = ensureSignin();
 
-const history = ref<{
-	id: string;
-	message: Misskey.entities.ChatMessage;
-	other: Misskey.entities.ChatMessage['fromUser'] | Misskey.entities.ChatMessage['toUser'] | null;
-	isMe: boolean;
-}[]>([]);
+const history = ref<UnifiedChatHistoryEntry[]>([]);
 
 const initializing = ref(true);
 const fetching = ref(false);
@@ -57,22 +58,12 @@ async function fetchHistory() {
 
 	fetching.value = true;
 
-	const [userMessages, roomMessages] = await Promise.all([
-		misskeyApi('chat/history', { room: false }),
-		misskeyApi('chat/history', { room: true }),
-	]);
-
-	history.value = [...userMessages, ...roomMessages]
-		.toSorted((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-		.map(m => ({
-			id: m.id,
-			message: m,
-			other: (!('room' in m) || m.room == null) ? (m.fromUserId === $i.id ? m.toUser : m.fromUser) : null,
-			isMe: m.fromUserId === $i.id,
-		}));
-
-	fetching.value = false;
-	initializing.value = false;
+	try {
+		history.value = await fetchUnifiedChatHistory($i, $i.policies.chatAvailability !== 'unavailable');
+	} finally {
+		fetching.value = false;
+		initializing.value = false;
+	}
 }
 
 let isActivated = true;
