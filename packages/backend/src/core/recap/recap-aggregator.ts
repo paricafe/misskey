@@ -510,7 +510,7 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		: 0;
 
 	return {
-		schemaVersion: 7,
+		schemaVersion: 8,
 		year,
 		tzOffsetMinutes,
 		isLowActivity,

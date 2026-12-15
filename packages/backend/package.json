@@ -65,6 +65,7 @@
 		"@misskey-dev/summaly": "5.6.0",
 		"@nestjs/common": "12.6.3",
 		"@nestjs/core": "12.6.3",
+		"@node-rs/jieba": "2.0.4",
 		"@oxc-project/runtime": "0.160.0",
 		"@pari/mastodon-compat": "workspace:*",
 		"@peertube/http-signature": "1.7.0",

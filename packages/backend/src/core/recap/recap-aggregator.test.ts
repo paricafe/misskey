@@ -433,7 +433,7 @@ describe('aggregateUserYearRecap', () => {
 			instanceLocalNotes: 100,
 		});
 
-		expect(result.schemaVersion).toBe(7);
+		expect(result.schemaVersion).toBe(8);
 		expect(result.social.topPartners.some((p) => p.userId === 'u-me')).toBe(false);
 		expect(result.social.topPartners.length).toBe(20);
 		expect(result.social.topPartners[0]).toEqual({ userId: 'u-p1', score: 4 });
