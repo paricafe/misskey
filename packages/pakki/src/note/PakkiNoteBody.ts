@@ -185,7 +185,7 @@ export function PakkiNoteBody({
 			renderPakkiCwBody(ctrl.appearNote.cw, ctrl.showContent, () => h('div', {
 				ref: floating ? undefined : ctrl.longContentRef,
 				'data-pakki-long-note-wrap': 'true',
-				className: cx(ctrl.isLong && (ctrl.collapsed || ctrl.longCollapseAnimating) && styles.contentCollapsed),
+				className: cx(ctrl.isLong && ctrl.collapsed && styles.contentCollapsed),
 			},
 			h('div', { className: styles.text },
 				ctrl.appearNote.isHidden && h('span', { style: { opacity: 0.5 } }, `(${pakkiI18n.ts.private})`),

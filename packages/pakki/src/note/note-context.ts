@@ -428,14 +428,18 @@ export function usePakkiHeightCollapse({
 		}
 	}, []);
 
-	const cancelImmediately = useCallback(() => {
+	const finishMotion = useCallback(() => {
 		runGenerationRef.current += 1;
 		cancelMotion();
 		pendingTransitionRef.current = null;
 		currentVisualHeightRef.current = null;
 		setIsAnimating(false);
+	}, [cancelMotion]);
+
+	const cancelImmediately = useCallback(() => {
+		finishMotion();
 		clearInlineStyles(elRef.current);
-	}, [cancelMotion, clearInlineStyles, elRef]);
+	}, [clearInlineStyles, elRef, finishMotion]);
 
 	const measureCollapsedHeight = useCallback((el: HTMLElement): number => {
 		if (typeof window === 'undefined') return 144;
@@ -504,7 +508,7 @@ export function usePakkiHeightCollapse({
 				},
 				onComplete: () => {
 					if (token === runGenerationRef.current) {
-						cancelImmediately();
+						finishMotion();
 					}
 				},
 			});
@@ -547,11 +551,19 @@ export function usePakkiHeightCollapse({
 			},
 			onComplete: () => {
 				if (token === runGenerationRef.current) {
-					cancelImmediately();
+					finishMotion();
 				}
 			},
 		});
-	}, [cancelImmediately, collapsed, collapseDurationMs, elRef, expandDurationMs, measureCollapsedHeight, useAnimation]);
+	}, [cancelImmediately, collapsed, collapseDurationMs, elRef, expandDurationMs, finishMotion, measureCollapsedHeight, useAnimation]);
+
+	// Clear pinned inline height/maxHeight only after React commits isAnimating = false,
+	// preventing a 1-frame snap back to collapsed max-height at the end of expansion.
+	useLayoutEffect(() => {
+		if (!isAnimating && !pendingTransitionRef.current) {
+			clearInlineStyles(elRef.current);
+		}
+	}, [clearInlineStyles, collapsed, elRef, isAnimating]);
 
 	const lastResetKeyRef = useRef(resetKey);
 	const initialCollapsedRef = useRef(initialCollapsed);

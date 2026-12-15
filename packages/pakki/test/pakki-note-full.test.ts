@@ -859,6 +859,8 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		try {
 			act(() => more.click());
 			expect(measured).toEqual(['148.5px']);
+			expect(body.style.maxHeight).toBe('none');
+			expect(body.className).not.toContain('collapsed');
 		} finally {
 			setPakkiMotionEnabledGetter(() => false);
 		}

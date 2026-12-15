@@ -44,7 +44,7 @@ export function PakkiSubNoteContent({
 		setFilesExpanded(false);
 	}, [note.id]);
 
-	const { collapsed, setCollapsed, isAnimating } = usePakkiHeightCollapse({
+	const { collapsed, setCollapsed } = usePakkiHeightCollapse({
 		elRef: rootElRef,
 		initialCollapsed: isLong,
 		resetKey: note.id,
@@ -83,7 +83,7 @@ export function PakkiSubNoteContent({
 
 	return h('div', {
 		ref: rootElRef,
-		className: cx(styles.root, (collapsed || isAnimating) && styles.collapsed, className),
+		className: cx(styles.root, collapsed && styles.collapsed, className),
 	},
 	h('div', {
 		className: cx(noteCtx?.noteClickToOpen && styles.noteClickToOpen),
