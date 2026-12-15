@@ -170,7 +170,7 @@
 /* Continuous pinned stage */
 .pari-recap-overlay .rc-scroll-track {
 	position: relative;
-	height: 680vh;
+	height: 800vh;
 	z-index: 2;
 }
 

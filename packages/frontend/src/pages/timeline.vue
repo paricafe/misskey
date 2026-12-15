@@ -314,7 +314,6 @@ function switchTlIfNeeded() {
 }
 
 const headerActions = computed<PageHeaderItem[]>(() => {
-	if (src.value === TIMELINE_EVENT_TAB_KEY) return [];
 	const items: PageHeaderItem[] = [{
 		icon: 'ti ti-dots',
 		text: i18n.ts.options,

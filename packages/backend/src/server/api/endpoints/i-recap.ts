@@ -89,7 +89,17 @@ const recapPayloadSchema = s.obj({
 			required: ['dateKey', 'count'] as const,
 		},
 		source: s.en(['notes', 'activity'] as const),
-		chronotypeCode: s.en(['nightOwl', 'eveningGlow', 'dayWalker', 'earlyBird'] as const),
+		chronotypeCode: s.en([
+			'midnightDrifter',
+			'nightOwl',
+			'dawnBrew',
+			'earlyBird',
+			'afternoonSip',
+			'twilightRoast',
+			'allDayAura',
+			'eveningGlow',
+			'dayWalker',
+		] as const),
 	}),
 	reactions: s.obj({
 		receivedTotal: s.int(),
@@ -121,7 +131,22 @@ const recapPayloadSchema = s.obj({
 		totalCount: s.int(),
 	}),
 	persona: s.obj({
-		code: s.en(['nightCreator', 'originalRoaster', 'socialSpark', 'quietObserver', 'steadySipper'] as const),
+		code: s.en([
+			'quietObserver',
+			'silentCheerleader',
+			'visualCurator',
+			'longformWriter',
+			'renoteCurator',
+			'federationVoyager',
+			'streakKeeper',
+			'nightCreator',
+			'dawnRoaster',
+			'popularBarista',
+			'socialSpark',
+			'reactionAlchemist',
+			'originalRoaster',
+			'steadySipper',
+		] as const),
 	}),
 });
 

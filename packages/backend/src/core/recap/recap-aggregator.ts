@@ -40,6 +40,33 @@ export type RecapAchievementRow = {
 	unlockedAt: number;
 };
 
+export type RecapChronotypeCode =
+	| 'midnightDrifter'
+	| 'nightOwl'
+	| 'dawnBrew'
+	| 'earlyBird'
+	| 'afternoonSip'
+	| 'twilightRoast'
+	| 'allDayAura'
+	| 'eveningGlow'
+	| 'dayWalker';
+
+export type RecapPersonaCode =
+	| 'quietObserver'
+	| 'silentCheerleader'
+	| 'visualCurator'
+	| 'longformWriter'
+	| 'renoteCurator'
+	| 'federationVoyager'
+	| 'streakKeeper'
+	| 'nightCreator'
+	| 'dawnRoaster'
+	| 'popularBarista'
+	| 'socialSpark'
+	| 'reactionAlchemist'
+	| 'originalRoaster'
+	| 'steadySipper';
+
 export type RecapStoredPayload = {
 	schemaVersion: number;
 	year: number;
@@ -77,7 +104,7 @@ export type RecapStoredPayload = {
 		longestStreakDays: number;
 		busiestDay: { dateKey: string; count: number } | null;
 		source: 'notes' | 'activity';
-		chronotypeCode: 'nightOwl' | 'eveningGlow' | 'dayWalker' | 'earlyBird';
+		chronotypeCode: RecapChronotypeCode;
 	};
 	reactions: {
 		receivedTotal: number;
@@ -101,7 +128,7 @@ export type RecapStoredPayload = {
 		totalCount: number;
 	};
 	persona: {
-		code: 'nightCreator' | 'originalRoaster' | 'socialSpark' | 'quietObserver' | 'steadySipper';
+		code: RecapPersonaCode;
 	};
 };
 
@@ -159,18 +186,28 @@ function computeLongestStreak(dateKeys: Set<string>): number {
 	return best;
 }
 
-function pickChronotype(hourly: number[]): 'nightOwl' | 'eveningGlow' | 'dayWalker' | 'earlyBird' {
+function pickChronotype(hourly: number[]): RecapChronotypeCode {
 	const sumRange = (hrs: number[]) => hrs.reduce((acc, h) => acc + (hourly[h] ?? 0), 0);
-	const lateNight = sumRange([23, 0, 1, 2, 3, 4]);
-	const evening = sumRange([18, 19, 20, 21, 22]);
-	const morning = sumRange([5, 6, 7, 8, 9, 10]);
-	const daytime = sumRange([11, 12, 13, 14, 15, 16, 17]);
-	const total = lateNight + evening + morning + daytime;
+	const total = hourly.reduce((acc, v) => acc + (v ?? 0), 0);
 	if (total === 0) return 'eveningGlow';
-	if (lateNight / total >= 0.32) return 'nightOwl';
-	if (morning / total >= 0.34) return 'earlyBird';
-	if (evening >= daytime) return 'eveningGlow';
-	return 'dayWalker';
+
+	const midnight = sumRange([0, 1, 2, 3, 4]);
+	const lateNight = sumRange([22, 23, 0, 1, 2, 3]);
+	const dawn = sumRange([5, 6, 7, 8]);
+	const morning = sumRange([6, 7, 8, 9, 10, 11]);
+	const afternoon = sumRange([12, 13, 14, 15, 16]);
+	const twilight = sumRange([17, 18, 19, 20]);
+	const activeHoursCount = hourly.filter((v) => v > 0).length;
+	const maxHourShare = Math.max(...hourly, 0) / total;
+
+	if (midnight / total >= 0.28) return 'midnightDrifter';
+	if (lateNight / total >= 0.34) return 'nightOwl';
+	if (dawn / total >= 0.24) return 'dawnBrew';
+	if (morning / total >= 0.38) return 'earlyBird';
+	if (activeHoursCount >= 18 && maxHourShare < 0.14) return 'allDayAura';
+	if (afternoon / total >= 0.36) return 'afternoonSip';
+	if (twilight / total >= 0.32) return 'twilightRoast';
+	return 'eveningGlow';
 }
 
 export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredPayload {
@@ -385,15 +422,65 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 	const chronotypeCode = pickChronotype(rhythmHourly);
 	const companionDays = Math.max(1, Math.floor((now.getTime() - userCreatedAt.getTime()) / 86_400_000));
 
-	let personaCode: RecapStoredPayload['persona']['code'] = 'steadySipper';
+	const avgWrittenChars = totalChars / Math.max(1, normalNotes + replyNotes);
+	const totalHourly = rhythmHourly.reduce((acc, v) => acc + (v ?? 0), 0);
+	const sumHrs = (hrs: number[]) => hrs.reduce((acc, h) => acc + (rhythmHourly[h] ?? 0), 0);
+	const lateNightShare = totalHourly > 0 ? sumHrs([22, 23, 0, 1, 2, 3]) / totalHourly : 0;
+	const morningShare = totalHourly > 0 ? sumHrs([5, 6, 7, 8, 9, 10, 11]) / totalHourly : 0;
+
+	let personaCode: RecapPersonaCode = 'steadySipper';
 	if (isLowActivity) {
-		personaCode = 'quietObserver';
-	} else if (chronotypeCode === 'nightOwl' && normalNotes >= totalNotes * 0.4) {
-		personaCode = 'nightCreator';
-	} else if (replyNotes >= totalNotes * 0.35 || receivedTotal >= totalNotes * 3) {
-		personaCode = 'socialSpark';
-	} else if (normalNotes >= totalNotes * 0.55) {
-		personaCode = 'originalRoaster';
+		personaCode = safeReactionsSent.length >= 30 ? 'silentCheerleader' : 'quietObserver';
+	} else {
+		const normalRatio = normalNotes / totalNotes;
+		const replyRatio = replyNotes / totalNotes;
+		const renoteRatio = renoteNotes / totalNotes;
+		const fileRatio = notesWithFiles / totalNotes;
+		const avgReceived = receivedTotal / totalNotes;
+		const sentPerNote = safeReactionsSent.length / totalNotes;
+		const activeDaysCount = noteDayCounts.size;
+
+		// Score each qualifying trait by how strongly it stands out, so no single early rule monopolizes active users.
+		const candidates: { code: RecapPersonaCode; score: number }[] = [];
+
+		if (notesWithFiles >= 12 && fileRatio >= 0.42) {
+			candidates.push({ code: 'visualCurator', score: Math.min(2.2, (fileRatio / 0.42) * 1.05) });
+		}
+		if ((normalNotes + replyNotes) >= 5 && avgWrittenChars >= 160 && longestNoteChars >= 500) {
+			candidates.push({ code: 'longformWriter', score: Math.min(2.2, (avgWrittenChars / 160) * 1.05) });
+		}
+		if (renoteNotes >= 20 && renoteRatio >= 0.48) {
+			candidates.push({ code: 'renoteCurator', score: Math.min(2.2, (renoteRatio / 0.48) * 1.05) });
+		}
+		if (federatedHosts.size >= 35 && (federatedHosts.size / Math.max(10, totalNotes)) >= 0.08) {
+			candidates.push({ code: 'federationVoyager', score: Math.min(1.95, (federatedHosts.size / 35) * 0.95) });
+		}
+		if (longestStreakDays >= 60 || activeDaysCount >= 240) {
+			candidates.push({ code: 'streakKeeper', score: Math.min(1.75, Math.max(longestStreakDays / 60, activeDaysCount / 240) * 0.9) });
+		}
+		if ((chronotypeCode === 'midnightDrifter' || chronotypeCode === 'nightOwl') && normalRatio >= 0.35 && lateNightShare >= 0.34) {
+			candidates.push({ code: 'nightCreator', score: Math.min(2.1, (lateNightShare / 0.34) * 1.05) });
+		}
+		if ((chronotypeCode === 'dawnBrew' || chronotypeCode === 'earlyBird') && normalRatio >= 0.35 && morningShare >= 0.34) {
+			candidates.push({ code: 'dawnRoaster', score: Math.min(2.1, (morningShare / 0.34) * 1.05) });
+		}
+		if (receivedTotal >= 120 && avgReceived >= 5) {
+			candidates.push({ code: 'popularBarista', score: Math.min(2.1, (avgReceived / 5) * 1.0) });
+		}
+		if (replyNotes >= 15 && replyRatio >= 0.38) {
+			candidates.push({ code: 'socialSpark', score: Math.min(2.1, (replyRatio / 0.38) * 1.05) });
+		}
+		if (safeReactionsSent.length >= 150 && sentPerNote >= 3) {
+			candidates.push({ code: 'reactionAlchemist', score: Math.min(2.0, (sentPerNote / 3) * 1.0) });
+		}
+		if (normalNotes >= 25 && normalRatio >= 0.65) {
+			candidates.push({ code: 'originalRoaster', score: Math.min(1.65, (normalRatio / 0.65) * 0.92) });
+		}
+
+		candidates.sort((a, b) => b.score - a.score);
+		if (candidates[0]) {
+			personaCode = candidates[0].code;
+		}
 	}
 
 	const instanceSharePercent = input.instanceLocalNotes > 0
@@ -401,7 +488,7 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		: 0;
 
 	return {
-		schemaVersion: 2,
+		schemaVersion: 3,
 		year,
 		tzOffsetMinutes,
 		isLowActivity,

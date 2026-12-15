@@ -199,8 +199,54 @@ describe('aggregateUserYearRecap', () => {
 			instanceLocalNotes: 100,
 		});
 
-		expect(result.schemaVersion).toBe(2);
+		expect(result.schemaVersion).toBe(3);
 		expect(result.social.topPartners.length).toBe(20);
 		expect(result.social.topPartners[0]).toEqual({ userId: 'u-p1', score: 4 });
+	});
+
+	test('assigns expanded chronotypes and personas accurately', () => {
+		const mediaNotes = Array.from({ length: 12 }, (_, i) => makeNote({
+			id: `m-${i}`,
+			createdAt: new Date(`2026-04-${String(i + 1).padStart(2, '0')}T18:30:00Z`), // 02:30 in UTC+8
+			attachedFileTypes: ['image/png'],
+		}));
+		const visualResult = aggregateUserYearRecap({
+			year: 2026,
+			tzOffsetMinutes: 480,
+			userId: 'u-vis',
+			userCreatedAt: new Date('2025-01-01T00:00:00Z'),
+			now: new Date('2026-12-15T00:00:00Z'),
+			notes: mediaNotes,
+			reactionsSent: [],
+			loggedInDates: [],
+			achievements: [],
+			followersDelta: 0,
+			followingDelta: 0,
+			instanceLocalNotes: 100,
+		});
+		expect(visualResult.rhythm.chronotypeCode).toBe('midnightDrifter');
+		expect(visualResult.persona.code).toBe('visualCurator');
+
+		const cheerResult = aggregateUserYearRecap({
+			year: 2026,
+			tzOffsetMinutes: 480,
+			userId: 'u-cheer',
+			userCreatedAt: new Date('2025-01-01T00:00:00Z'),
+			now: new Date('2026-12-15T00:00:00Z'),
+			notes: [],
+			reactionsSent: Array.from({ length: 35 }, (_, i) => ({
+				id: `c-${i}`,
+				createdAt: new Date('2026-05-01T22:30:00Z'), // 06:30 in UTC+8
+				reaction: '❤️',
+				targetUserId: `u-t${i % 5}`,
+			})),
+			loggedInDates: [],
+			achievements: [],
+			followersDelta: 0,
+			followingDelta: 0,
+			instanceLocalNotes: 100,
+		});
+		expect(cheerResult.rhythm.chronotypeCode).toBe('dawnBrew');
+		expect(cheerResult.persona.code).toBe('silentCheerleader');
 	});
 });

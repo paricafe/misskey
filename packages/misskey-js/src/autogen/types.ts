@@ -27612,7 +27612,7 @@ export interface operations {
                                 /** @enum {string} */
                                 source: 'notes' | 'activity';
                                 /** @enum {string} */
-                                chronotypeCode: 'nightOwl' | 'eveningGlow' | 'dayWalker' | 'earlyBird';
+                                chronotypeCode: 'midnightDrifter' | 'nightOwl' | 'dawnBrew' | 'earlyBird' | 'afternoonSip' | 'twilightRoast' | 'allDayAura' | 'eveningGlow' | 'dayWalker';
                             };
                             reactions: {
                                 receivedTotal: number;
@@ -27676,7 +27676,7 @@ export interface operations {
                             };
                             persona: {
                                 /** @enum {string} */
-                                code: 'nightCreator' | 'originalRoaster' | 'socialSpark' | 'quietObserver' | 'steadySipper';
+                                code: 'quietObserver' | 'silentCheerleader' | 'visualCurator' | 'longformWriter' | 'renoteCurator' | 'federationVoyager' | 'streakKeeper' | 'nightCreator' | 'dawnRoaster' | 'popularBarista' | 'socialSpark' | 'reactionAlchemist' | 'originalRoaster' | 'steadySipper';
                             };
                         } | null;
                     };

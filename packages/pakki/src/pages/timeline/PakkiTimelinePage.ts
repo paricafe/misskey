@@ -463,7 +463,6 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	}, [gtlAvailable, ltlAvailable, signedIn, snapshot?.timelineTabs]);
 
 	const headerActions = useMemo<PakkiPageHeaderAction[]>(() => {
-		if (isEventTabActive) return [];
 		const opts: PakkiPageHeaderAction = {
 			icon: 'ti ti-dots',
 			text: pakkiI18n.ts.options,
@@ -471,7 +470,15 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		};
 		return snapshot?.viewport === 'mobile'
 			? [opts]
-			: [{ icon: 'ti ti-refresh', text: pakkiI18n.ts.reload, handler: () => { void reloadActive.current?.(); } }, opts];
+			: [{
+				icon: 'ti ti-refresh',
+				text: pakkiI18n.ts.reload,
+				handler: () => {
+					if (!isEventTabActive) {
+						void reloadActive.current?.();
+					}
+				},
+			}, opts];
 	}, [isEventTabActive, snapshot?.viewport]);
 
 	const optionsMenuItems = useMemo<PakkiMenuItemInput[]>(() => [

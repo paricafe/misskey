@@ -99,7 +99,16 @@ export type RecapData = {
 		longestStreakDays: number;
 		busiestDay: { dateKey: string; count: number } | null;
 		source: 'notes' | 'activity';
-		chronotypeCode: 'nightOwl' | 'eveningGlow' | 'dayWalker' | 'earlyBird';
+		chronotypeCode:
+			| 'midnightDrifter'
+			| 'nightOwl'
+			| 'dawnBrew'
+			| 'earlyBird'
+			| 'afternoonSip'
+			| 'twilightRoast'
+			| 'allDayAura'
+			| 'eveningGlow'
+			| 'dayWalker';
 	};
 	reactions: {
 		receivedTotal: number;
@@ -122,7 +131,21 @@ export type RecapData = {
 		totalCount: number;
 	};
 	persona: {
-		code: 'nightCreator' | 'originalRoaster' | 'socialSpark' | 'quietObserver' | 'steadySipper';
+		code:
+			| 'quietObserver'
+			| 'silentCheerleader'
+			| 'visualCurator'
+			| 'longformWriter'
+			| 'renoteCurator'
+			| 'federationVoyager'
+			| 'streakKeeper'
+			| 'nightCreator'
+			| 'dawnRoaster'
+			| 'popularBarista'
+			| 'socialSpark'
+			| 'reactionAlchemist'
+			| 'originalRoaster'
+			| 'steadySipper';
 	};
 };
 
@@ -136,21 +159,57 @@ export type RecapShowResponse = {
 };
 
 export const RECAP_PERSONA_COPY: Record<RecapData['persona']['code'], { title: string; desc: string }> = {
+	quietObserver: {
+		title: '窗边静谧品鉴家',
+		desc: '偏爱安静地靠窗啜饮与阅读，每一次停留都是 Pari Cafe 温柔的微光。',
+	},
+	silentCheerleader: {
+		title: '暗中点亮全场的星光客',
+		desc: '话不多却总在第一时间送出回应，用无数次暖心反应悄悄点亮了时间线。',
+	},
+	visualCurator: {
+		title: '胶片与拿铁拉花收藏家',
+		desc: '习惯用影像与画面定格日常，把 Pari Cafe 酿成了一本值得反复翻阅的视觉画册。',
+	},
+	longformWriter: {
+		title: '手冲慢焙长文主理人',
+		desc: '不疾不徐地研磨每一段思考，长长的字句里藏着这一年最滚烫的余温。',
+	},
+	renoteCurator: {
+		title: '时间线风味策展人',
+		desc: '总能从浩瀚联邦里打捞出最妙的瞬间，让整条时间线时刻充满惊喜风味。',
+	},
+	federationVoyager: {
+		title: '跨星系联邦漫游品豆师',
+		desc: '足迹横跨几十座联邦宇宙，把远方的灵感与问候都带回了 Pari Cafe 的吧台。',
+	},
+	streakKeeper: {
+		title: '全年全勤的常驻吧台客',
+		desc: '无论晴雨冷暖总会在熟悉的座位准时现身，是 Pari Cafe 最安心的四季坐标。',
+	},
 	nightCreator: {
 		title: '午夜薰衣草手冲师',
 		desc: '在深夜时段依然灵感涌动，用源源不断的原创与分享点亮 Pari Cafe 的夜色。',
 	},
-	originalRoaster: {
-		title: '高产灵感烘焙师',
-		desc: '超过半数笔记都是独立原创，在 Pari Cafe 源源不断端出新鲜的日常风味。',
+	dawnRoaster: {
+		title: '晨光第一炉唤醒师',
+		desc: '趁着晨雾未散便推开咖啡馆木门，用清爽明亮的早安笔记开启大家的一天。',
+	},
+	popularBarista: {
+		title: '自带高光的人气特调师',
+		desc: '每一杯端上桌的灵感都能激起满堂共鸣，是时间线里自带聚光灯的暖场焦点。',
 	},
 	socialSpark: {
 		title: '咖啡馆暖场社交家',
 		desc: '最擅长在时间线里接住每一句对话，让整间 Pari Cafe 始终充满温暖回响。',
 	},
-	quietObserver: {
-		title: '窗边静谧品鉴家',
-		desc: '偏爱安静地靠窗啜饮与点亮反应，每一次停留都是 Pari Cafe 温柔的微光。',
+	reactionAlchemist: {
+		title: '热衷回应的表情炼金师',
+		desc: '比起自己发言更爱用五花八门的表情回应大家，把善意洒满时间线的每个角落。',
+	},
+	originalRoaster: {
+		title: '高产灵感烘焙师',
+		desc: '超过半数笔记都是独立原创，在 Pari Cafe 源源不断端出新鲜的日常风味。',
 	},
 	steadySipper: {
 		title: '四季常驻品饮客',
@@ -159,10 +218,15 @@ export const RECAP_PERSONA_COPY: Record<RecapData['persona']['code'], { title: s
 };
 
 export const RECAP_CHRONOTYPE_HEADING: Record<RecapData['rhythm']['chronotypeCode'], string> = {
+	midnightDrifter: '零点后仍在场的守夜人',
 	nightOwl: '深夜微光与零点余韵',
-	eveningGlow: '傍晚微醺与零点余韵',
-	dayWalker: '日光午后的轻盈节拍',
+	dawnBrew: '破晓时分的第一缕咖啡香',
 	earlyBird: '清晨第一杯的苏醒时刻',
+	afternoonSip: '日光午后的轻盈节拍',
+	twilightRoast: '黄昏落日与晚风余温',
+	allDayAura: '从晨光到星夜的全时常驻',
+	eveningGlow: '傍晚微醺与夜色序曲',
+	dayWalker: '日光午后的轻盈节拍',
 };
 
 export const RECAP_ACHIEVEMENT_LABELS: Record<string, { icon: string; title: string }> = {
