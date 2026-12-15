@@ -572,6 +572,12 @@
 		height: 22px;
 	}
 
+	.renoteIcon,
+	.renoteText,
+	.renoteUserName {
+		color: var(--MI_THEME-success);
+	}
+
 	.collapsedRenoteTarget,
 	.collapsedInReplyTo {
 		padding: 0 22px 10px;

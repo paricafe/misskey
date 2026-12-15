@@ -155,7 +155,7 @@ export function PakkiNoteRenoteHeader({
 			onPreviewEnter: noteCtx?.onUserPreviewEnter,
 			onPreviewLeave: noteCtx?.onUserPreviewLeave,
 		}),
-		h('i', { className: 'ti ti-repeat', style: { marginRight: '4px' } }),
+		h('i', { className: cx('ti ti-repeat', styles.renoteIcon), style: { marginRight: '4px' } }),
 		h('span', { className: styles.renoteText },
 			renderPakkiTsxWithSlots(
 				pakkiI18n.tsx.renotedBy({ user: NOTE_USER_MARKER }),
