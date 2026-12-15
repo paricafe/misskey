@@ -10,6 +10,7 @@
 	"devDependencies": {
 		"@types/node": "26.6.11",
 		"@types/punycode.js": "npm:@types/punycode@2.1.4",
+		"@types/three": "0.187.0",
 		"@types/tinycolor2": "1.4.6",
 		"@typescript-eslint/eslint-plugin": "8.74.0",
 		"@typescript-eslint/parser": "8.74.0",
@@ -27,6 +28,7 @@
 		"misskey-js": "workspace:*",
 		"punycode.js": "2.3.1",
 		"shiki": "4.6.0",
+		"three": "0.187.0",
 		"tinycolor2": "1.6.0",
 		"vue": "3.5.46"
 	}

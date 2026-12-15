@@ -4,6 +4,7 @@
  */
 
 export * from './PakkiGamesIndexPage.js';
+export * from './PakkiPariDashPage.js';
 export * from './PakkiClickerPage.js';
 export * from './PakkiBubbleGamePage.js';
 export * from './PakkiReversiIndexPage.js';

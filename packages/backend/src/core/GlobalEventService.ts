@@ -110,6 +110,28 @@ export interface ReversiGameEventTypes {
 	ended: { winnerId: MiUser['id'] | null; game: Packed<'ReversiGameDetailed'> };
 	canceled: { userId: MiUser['id'] };
 }
+export interface PariDashEventTypes {
+	state: {
+		playerId: string;
+		name: string;
+		x: number;
+		trackPos: number;
+		speed: number;
+		themeId: number;
+		nitro: boolean;
+		playing: boolean;
+		ts: number;
+	};
+	hit: {
+		fromPlayerId: string;
+		fromName: string;
+		targetPlayerId: string;
+		kind: 'side' | 'nitro' | 'rear';
+	};
+	leave: {
+		playerId: string;
+	};
+}
 
 type EventUnionFromDictionary<T extends object, U = { [K in keyof T]: { type: K; body: T[K] } }> = U[keyof U];
 type UndefinedAsNullAll<T> = { [K in keyof T]: T[K] extends undefined ? null : T[K] };
@@ -158,6 +180,7 @@ export type GlobalEvents = {
 	chatRoomMembership: { name: `chatRoomMembership:${MiChatRoom['id']}:${MiUser['id']}`; payload: EventTypesToEventPayload<Pick<InternalEventTypes, 'chatRoomMemberLeft'>> };
 	reversi: { name: `reversiStream:${MiUser['id']}`; payload: EventTypesToEventPayload<ReversiEventTypes> };
 	reversiGame: { name: `reversiGameStream:${MiReversiGame['id']}`; payload: EventTypesToEventPayload<ReversiGameEventTypes> };
+	pariDash: { name: 'pariDashStream'; payload: EventTypesToEventPayload<PariDashEventTypes> };
 };
 
 type EventEmitterDictionary = { [x in keyof GlobalEvents]: Emitter.default<EventEmitter, { [y in GlobalEvents[x]['name']]: (e: GlobalEvents[x]['payload']) => void }> };
@@ -200,4 +223,5 @@ export class GlobalEventService {
 	@bindThis public publishChatRoomStream<K extends keyof ChatEventTypes>(toRoomId: MiChatRoom['id'], type: K, value?: ChatEventTypes[K]): void { void this.publish(`chatRoomStream:${toRoomId}`, type, value); }
 	@bindThis public publishReversiStream<K extends keyof ReversiEventTypes>(userId: MiUser['id'], type: K, value?: ReversiEventTypes[K]): void { void this.publish(`reversiStream:${userId}`, type, value); }
 	@bindThis public publishReversiGameStream<K extends keyof ReversiGameEventTypes>(gameId: MiReversiGame['id'], type: K, value?: ReversiGameEventTypes[K]): void { void this.publish(`reversiGameStream:${gameId}`, type, value); }
+	@bindThis public publishPariDashStream<K extends keyof PariDashEventTypes>(type: K, value?: PariDashEventTypes[K]): void { void this.publish('pariDashStream', type, value); }
 }

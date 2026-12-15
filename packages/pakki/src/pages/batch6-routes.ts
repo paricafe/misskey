@@ -32,6 +32,7 @@ const PakkiGalleryPostPage = lazyNamedExport(loadGalleryPages, 'PakkiGalleryPost
 const PakkiBubbleGamePage = lazyNamedExport(loadGamesPages, 'PakkiBubbleGamePage');
 const PakkiClickerPage = lazyNamedExport(loadGamesPages, 'PakkiClickerPage');
 const PakkiGamesIndexPage = lazyNamedExport(loadGamesPages, 'PakkiGamesIndexPage');
+const PakkiPariDashPage = lazyNamedExport(loadGamesPages, 'PakkiPariDashPage');
 const PakkiReversiGamePage = lazyNamedExport(loadGamesPages, 'PakkiReversiGamePage');
 const PakkiReversiIndexPage = lazyNamedExport(loadGamesPages, 'PakkiReversiIndexPage');
 
@@ -217,6 +218,11 @@ export function registerPakkiBatch6Routes(options: PakkiBatch6RouteOptions = {})
 			id: 'pakki-batch6-games-index',
 			match: (normalizedPath) => (matchesExactOrSlash(normalizedPath, '/games') ? {} : null),
 			render: () => h(PakkiGamesIndexPage),
+		}),
+		registerPakkiReactRoute({
+			id: 'pakki-batch6-pari-dash',
+			match: (normalizedPath) => (matchesExactOrSlash(normalizedPath, '/pari-dash') ? {} : null),
+			render: () => h(PakkiPariDashPage),
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch6-clicker',

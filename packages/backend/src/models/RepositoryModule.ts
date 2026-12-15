@@ -85,6 +85,7 @@ const REPO_ENTRIES: ReadonlyArray<readonly [symbol, EntityTarget<ObjectLiteral>]
 	[DI.chatRoomInvitationsRepository, M.MiChatRoomInvitation],
 	[DI.chatApprovalsRepository, M.MiChatApproval],
 	[DI.bubbleGameRecordsRepository, M.MiBubbleGameRecord],
+	[DI.pariGameRecordsRepository, M.MiPariGameRecord],
 	[DI.reversiGamesRepository, M.MiReversiGame],
 ];
 

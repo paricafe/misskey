@@ -15103,4 +15103,22 @@ export interface Locale extends ILocale {
          */
         "downloadPng": string;
     };
+    "_pariDash": {
+        /**
+         * Pari カフェ急送
+         */
+        "title": string;
+        /**
+         * バリスタ猫カーで高速道路を爆走しよう！車線をすり抜けて週間・総合ランキングに挑戦。
+         */
+        "subtitle": string;
+        /**
+         * 週間ランキング
+         */
+        "weekly": string;
+        /**
+         * 総合ランキング
+         */
+        "allTime": string;
+    };
 }

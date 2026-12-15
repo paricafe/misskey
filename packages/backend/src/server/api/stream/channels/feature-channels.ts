@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import crypto from 'node:crypto';
 import Xev from 'xev';
 import { Inject, Injectable, Scope } from '@nestjs/common';
 import { REQUEST } from '@nestjs/core';
 import { reversiUpdateKeys } from 'misskey-js';
 import type { ChatRoomsRepository, ClipsRepository, MiReversiGame } from '@/models/_.js';
-import type { AdminEventTypes, DriveEventTypes, EventTypesToEventPayload, GlobalEvents, MainEventTypes } from '@/core/GlobalEventService.js';
+import { GlobalEventService, type AdminEventTypes, type DriveEventTypes, type EventTypesToEventPayload, type GlobalEvents, type MainEventTypes, type PariDashEventTypes } from '@/core/GlobalEventService.js';
 import { ChatService } from '@/core/ChatService.js';
 import { ReversiService } from '@/core/ReversiService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
@@ -304,6 +305,96 @@ export class ReversiGameChannel extends Channel {
 	@bindThis public dispose() { this.subscriber.off(`reversiGameStream:${this.gameId}`, this.send); }
 }
 
+@Injectable({ scope: Scope.TRANSIENT })
+export class PariDashChannel extends Channel {
+	public readonly chName = 'pariDash';
+	public static shouldShare = false;
+	public static requireCredential = false as const;
+	private playerId = '';
+	private lastStateAt = 0;
+	private lastHitAt = 0;
+	private hasBroadcast = false;
+
+	constructor(@Inject(REQUEST) request: ChannelRequest, private globalEventService: GlobalEventService) { super(request); }
+
+	private getDisplayName(): string {
+		if (this.user) {
+			const raw = (this.user.name || this.user.username || '').trim();
+			if (raw.length > 0) return raw.slice(0, 24);
+		}
+		return `访客-${this.playerId.slice(0, 4)}`;
+	}
+
+	@bindThis
+	public async init(_params: JsonObject) {
+		this.playerId = crypto.randomBytes(6).toString('hex');
+		this.subscriber.on('pariDashStream', this.onStreamEvent);
+		this.send('welcome', { playerId: this.playerId });
+	}
+
+	@bindThis
+	private onStreamEvent(ev: EventTypesToEventPayload<PariDashEventTypes>) {
+		if (ev.type === 'state' && ev.body.playerId === this.playerId) return;
+		if (ev.type === 'leave' && ev.body.playerId === this.playerId) return;
+		if (ev.type === 'hit' && ev.body.fromPlayerId === this.playerId) return;
+		this.send(ev);
+	}
+
+	@bindThis
+	public onMessage(type: string, body: JsonValue) {
+		const now = Date.now();
+		if (type === 'state' && isJsonObject(body)) {
+			if (now - this.lastStateAt < 55) return;
+			const x = typeof body.x === 'number' && Number.isFinite(body.x) ? Math.max(-5, Math.min(5, body.x)) : null;
+			const trackPos = typeof body.trackPos === 'number' && Number.isFinite(body.trackPos) ? Math.max(-1e7, Math.min(1e7, body.trackPos)) : null;
+			const speed = typeof body.speed === 'number' && Number.isFinite(body.speed) ? Math.max(0, Math.min(220, body.speed)) : null;
+			const themeId = typeof body.themeId === 'number' && Number.isInteger(body.themeId) ? Math.max(0, Math.min(15, body.themeId)) : 0;
+			const nitro = body.nitro === true;
+			const playing = body.playing === true;
+			if (x == null || trackPos == null || speed == null) return;
+			this.lastStateAt = now;
+			this.hasBroadcast = true;
+			this.globalEventService.publishPariDashStream('state', {
+				playerId: this.playerId,
+				name: this.getDisplayName(),
+				x,
+				trackPos,
+				speed,
+				themeId,
+				nitro,
+				playing,
+				ts: now,
+			});
+		} else if (type === 'hit' && isJsonObject(body)) {
+			if (now - this.lastHitAt < 180) return;
+			const targetPlayerId = typeof body.targetPlayerId === 'string' && body.targetPlayerId.length > 0 && body.targetPlayerId.length <= 32 ? body.targetPlayerId : null;
+			const kind = body.kind === 'side' || body.kind === 'nitro' || body.kind === 'rear' ? body.kind : null;
+			if (!targetPlayerId || !kind || targetPlayerId === this.playerId) return;
+			this.lastHitAt = now;
+			this.globalEventService.publishPariDashStream('hit', {
+				fromPlayerId: this.playerId,
+				fromName: this.getDisplayName(),
+				targetPlayerId,
+				kind,
+			});
+		} else if (type === 'leave') {
+			if (this.hasBroadcast) {
+				this.hasBroadcast = false;
+				this.globalEventService.publishPariDashStream('leave', { playerId: this.playerId });
+			}
+		}
+	}
+
+	@bindThis
+	public dispose() {
+		this.subscriber.off('pariDashStream', this.onStreamEvent);
+		if (this.hasBroadcast && this.playerId) {
+			this.hasBroadcast = false;
+			this.globalEventService.publishPariDashStream('leave', { playerId: this.playerId });
+		}
+	}
+}
+
 export const STREAM_CHANNEL_MAP: Record<string, ChannelConstructor<boolean>> = {
 	main: MainChannel, homeTimeline: HomeTimelineChannel, localTimeline: LocalTimelineChannel,
 	hybridTimeline: HybridTimelineChannel, globalTimeline: GlobalTimelineChannel, userList: UserListChannel,
@@ -311,6 +402,7 @@ export const STREAM_CHANNEL_MAP: Record<string, ChannelConstructor<boolean>> = {
 	antenna: AntennaChannel, channel: ChannelChannel, drive: DriveChannel,
 	serverStats: ServerStatsChannel, queueStats: QueueStatsChannel, admin: AdminChannel,
 	chatUser: ChatUserChannel, chatRoom: ChatRoomChannel, reversi: ReversiChannel, reversiGame: ReversiGameChannel,
+	pariDash: PariDashChannel,
 };
 
 export const ALL_STREAM_CHANNELS = Object.values(STREAM_CHANNEL_MAP);

@@ -575,6 +575,12 @@ import type {
 	PagesShowResponse,
 	PagesUnlikeRequest,
 	PagesUpdateRequest,
+	PariGamesRankingRequest,
+	PariGamesRankingResponse,
+	PariGamesStartRequest,
+	PariGamesStartResponse,
+	PariGamesSubmitRequest,
+	PariGamesSubmitResponse,
 	PingResponse,
 	PinnedUsersResponse,
 	PromoReadRequest,
@@ -1062,6 +1068,9 @@ export type Endpoints = {
 	'pages/show': { req: PagesShowRequest; res: PagesShowResponse };
 	'pages/unlike': { req: PagesUnlikeRequest; res: EmptyResponse };
 	'pages/update': { req: PagesUpdateRequest; res: EmptyResponse };
+	'pari-games/ranking': { req: PariGamesRankingRequest; res: PariGamesRankingResponse };
+	'pari-games/start': { req: PariGamesStartRequest; res: PariGamesStartResponse };
+	'pari-games/submit': { req: PariGamesSubmitRequest; res: PariGamesSubmitResponse };
 	'ping': { req: EmptyRequest; res: PingResponse };
 	'pinned-users': { req: EmptyRequest; res: PinnedUsersResponse };
 	'promo/read': { req: PromoReadRequest; res: EmptyResponse };

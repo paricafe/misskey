@@ -2126,6 +2126,12 @@ declare namespace entities {
         PagesShowResponse,
         PagesUnlikeRequest,
         PagesUpdateRequest,
+        PariGamesRankingRequest,
+        PariGamesRankingResponse,
+        PariGamesStartRequest,
+        PariGamesStartResponse,
+        PariGamesSubmitRequest,
+        PariGamesSubmitResponse,
         PingResponse,
         PinnedUsersResponse,
         PromoReadRequest,
@@ -3246,6 +3252,24 @@ type PagesUnlikeRequest = operations['pages___unlike']['requestBody']['content']
 
 // @public (undocumented)
 type PagesUpdateRequest = operations['pages___update']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type PariGamesRankingRequest = operations['pari-games___ranking']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type PariGamesRankingResponse = operations['pari-games___ranking']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type PariGamesStartRequest = operations['pari-games___start']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type PariGamesStartResponse = operations['pari-games___start']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type PariGamesSubmitRequest = operations['pari-games___submit']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type PariGamesSubmitResponse = operations['pari-games___submit']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 function parse(_acct: string): Acct;

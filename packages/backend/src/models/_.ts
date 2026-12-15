@@ -28,7 +28,7 @@ import {
 } from './content-models.js';
 import {
 	MiBubbleGameRecord, MiChatApproval, MiChatMessage, MiChatRoom,
-	MiChatRoomInvitation, MiChatRoomMembership, MiReversiGame,
+	MiChatRoomInvitation, MiChatRoomMembership, MiPariGameRecord, MiReversiGame,
 } from './chat-game-models.js';
 import {
 	MiAbuseReportNotificationRecipient, MiAbuseUserReport, MiAd, MiAnnouncement,
@@ -87,7 +87,7 @@ export const ALL_MODELS = [
 	MiAd, MiPasswordResetRequest, MiUserPending, MiWebhook, MiSystemWebhook, MiUserIp,
 	MiRetentionAggregation, MiRole, MiRoleAssignment, MiFlash, MiFlashLike, MiUserMemo,
 	MiChatMessage, MiChatRoom, MiChatRoomMembership, MiChatRoomInvitation, MiChatApproval,
-	MiBubbleGameRecord, MiReversiGame,
+	MiBubbleGameRecord, MiPariGameRecord, MiReversiGame,
 ] as const;
 
 export {
@@ -99,7 +99,7 @@ export {
 	MiFollowRequest, MiFollowing, MiMuting, MiRenoteMuting, MiUserList, MiUserListFavorite, MiUserListMembership,
 	MiClip, MiClipFavorite, MiClipNote, MiDriveFolder, MiFlash, MiFlashLike, MiGalleryLike,
 	MiGalleryPost, MiHashtag, MiNoteFavorite, MiNoteReaction, MiNoteThreadMuting, MiPage, MiPageLike, MiPoll, MiPollVote, MiPromoNote, MiPromoRead,
-	MiBubbleGameRecord, MiChatApproval, MiChatMessage, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership, MiReversiGame,
+	MiBubbleGameRecord, MiChatApproval, MiChatMessage, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership, MiPariGameRecord, MiReversiGame,
 	MiAbuseReportNotificationRecipient, MiAbuseUserReport, MiAd, MiAnnouncement, MiAnnouncementRead, MiEmoji, MiModerationLog, MiRegistrationTicket,
 	MiInstance, MiMastodonCompatEntry, MiRegistryItem, MiRelay, MiRetentionAggregation, MiSystemAccount, MiSystemWebhook, MiWebhook,
 };
@@ -182,4 +182,5 @@ export type ChatRoomMembershipsRepository = MiRepo<MiChatRoomMembership>;
 export type ChatRoomInvitationsRepository = MiRepo<MiChatRoomInvitation>;
 export type ChatApprovalsRepository = MiRepo<MiChatApproval>;
 export type BubbleGameRecordsRepository = MiRepo<MiBubbleGameRecord>;
+export type PariGameRecordsRepository = MiRepo<MiPariGameRecord>;
 export type ReversiGamesRepository = MiRepo<MiReversiGame>;

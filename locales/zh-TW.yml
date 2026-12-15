@@ -3498,3 +3498,8 @@ _qr:
   scanFile: "掃描在裝置上的影像"
   raw: "文字"
   mfm: "MFM"
+_pariDash:
+  title: "Pari 極速外送"
+  subtitle: "駕駛咖啡師小貓車狂飆高架高速，貼身擦車衝刺全站週榜與總榜！"
+  weekly: "週榜"
+  allTime: "總榜"

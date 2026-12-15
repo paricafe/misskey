@@ -302,6 +302,45 @@ export type Channels = {
 			};
 		};
 	};
+	pariDash: {
+		params: null;
+		events: {
+			welcome: (payload: { playerId: string }) => void;
+			state: (payload: {
+				playerId: string;
+				name: string;
+				x: number;
+				trackPos: number;
+				speed: number;
+				themeId: number;
+				nitro: boolean;
+				playing: boolean;
+				ts: number;
+			}) => void;
+			hit: (payload: {
+				fromPlayerId: string;
+				fromName: string;
+				targetPlayerId: string;
+				kind: 'side' | 'nitro' | 'rear';
+			}) => void;
+			leave: (payload: { playerId: string }) => void;
+		};
+		receives: {
+			state: {
+				x: number;
+				trackPos: number;
+				speed: number;
+				themeId: number;
+				nitro: boolean;
+				playing: boolean;
+			};
+			hit: {
+				targetPlayerId: string;
+				kind: 'side' | 'nitro' | 'rear';
+			};
+			leave: null | Record<string, never>;
+		};
+	};
 };
 
 export type NoteUpdatedEvent = { id: Note['id'] } & ({

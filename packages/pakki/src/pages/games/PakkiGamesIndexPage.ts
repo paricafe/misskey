@@ -22,6 +22,10 @@ export function PakkiGamesIndexPage() {
 	usePakkiPageMetadata(metadata);
 
 	const items = useMemo(() => [{
+		to: '/pari-dash',
+		title: pakkiI18n.ts._pariDash.title,
+		icon: 'ti ti-sparkles',
+	}, {
 		to: '/bubble-game',
 		title: pakkiI18n.ts.bubbleGame,
 		icon: 'ti ti-circles',

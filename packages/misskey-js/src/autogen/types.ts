@@ -3499,6 +3499,33 @@ export type paths = {
          */
         post: operations['pages___update'];
     };
+    '/pari-games/ranking': {
+        /**
+         * pari-games/ranking
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['pari-games___ranking'];
+    };
+    '/pari-games/start': {
+        /**
+         * pari-games/start
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:account*
+         */
+        post: operations['pari-games___start'];
+    };
+    '/pari-games/submit': {
+        /**
+         * pari-games/submit
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:account*
+         */
+        post: operations['pari-games___submit'];
+    };
     '/ping': {
         /**
          * ping
@@ -33642,6 +33669,275 @@ export interface operations {
             204: {
                 headers: {
                     [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'pari-games___ranking': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    gameId: 'pari-dash';
+                    /**
+                     * @default weekly
+                     * @enum {string}
+                     */
+                    scope?: 'weekly' | 'all';
+                    /** @default 20 */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        gameId: 'pari-dash';
+                        /** @enum {string} */
+                        scope: 'weekly' | 'all';
+                        weekKey: string;
+                        /** Format: date-time */
+                        weekResetAt: string;
+                        entries: {
+                            rank: number;
+                            /** Format: id */
+                            recordId: string;
+                            score: number;
+                            nearMisses: number;
+                            /** Format: date-time */
+                            playedAt: string;
+                            user: components['schemas']['UserLite'];
+                        }[];
+                        me: {
+                            bestScore: number;
+                            rank: number;
+                        } | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'pari-games___start': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    gameId: 'pari-dash';
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        runToken: string;
+                        /** Format: date-time */
+                        startedAt: string;
+                        weekKey: string;
+                        /** Format: date-time */
+                        weekResetAt: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'pari-games___submit': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    gameId: 'pari-dash';
+                    runToken: string;
+                    score: number;
+                    /** @default 0 */
+                    nearMisses?: number;
+                    durationMs: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** Format: id */
+                        recordId: string | null;
+                        score: number;
+                        nearMisses: number;
+                        weekKey: string;
+                        weeklyBest: number;
+                        allTimeBest: number;
+                        weeklyRank: number | null;
+                        allTimeRank: number | null;
+                        isNewWeeklyBest: boolean;
+                        isNewAllTimeBest: boolean;
+                    };
                 };
             };
             /** @description Client error */

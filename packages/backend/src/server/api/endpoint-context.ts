@@ -58,6 +58,7 @@ import { NotePiningService } from '@/core/NotePiningService.js';
 import { NoteUpdateService } from '@/core/NoteUpdateService.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import { PageService } from '@/core/PageService.js';
+import { PariGamesService } from '@/core/PariGamesService.js';
 import { PollVoteService } from '@/core/PollVoteService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { QueryService } from '@/core/QueryService.js';
@@ -142,6 +143,7 @@ const TOKEN_BINDINGS = {
 	noteThreadMutingsRepository: bind<M.NoteThreadMutingsRepository>(DI.noteThreadMutingsRepository),
 	pageLikesRepository: bind<M.PageLikesRepository>(DI.pageLikesRepository),
 	pagesRepository: bind<M.PagesRepository>(DI.pagesRepository),
+	pariGameRecordsRepository: bind<M.PariGameRecordsRepository>(DI.pariGameRecordsRepository),
 	passwordResetRequestsRepository: bind<M.PasswordResetRequestsRepository>(DI.passwordResetRequestsRepository),
 	pollsRepository: bind<M.PollsRepository>(DI.pollsRepository),
 	pollVotesRepository: bind<M.PollVotesRepository>(DI.pollVotesRepository),
@@ -251,6 +253,7 @@ const CLASS_SERVICES = {
 	pageEntityService: PageEntityService,
 	pageLikeEntityService: PageLikeEntityService,
 	pageService: PageService,
+	pariGamesService: PariGamesService,
 	perUserDriveChart: PerUserDriveChart,
 	perUserFollowingChart: PerUserFollowingChart,
 	perUserNotesChart: PerUserNotesChart,

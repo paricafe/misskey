@@ -3498,3 +3498,8 @@ _qr:
   scanFile: "Scan image from device"
   raw: "Text"
   mfm: "MFM"
+_pariDash:
+  title: "Pari Cafe Dash"
+  subtitle: "Race down the highway in Pari Cafe's barista cat car. Dodge traffic and climb the weekly & all-time leaderboards!"
+  weekly: "Weekly"
+  allTime: "All-Time"

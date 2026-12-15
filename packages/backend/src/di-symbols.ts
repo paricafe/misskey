@@ -45,6 +45,6 @@ export const DI = {
 	userMemosRepository: s('userMemosRepository'), chatMessagesRepository: s('chatMessagesRepository'),
 	chatApprovalsRepository: s('chatApprovalsRepository'), chatRoomsRepository: s('chatRoomsRepository'),
 	chatRoomMembershipsRepository: s('chatRoomMembershipsRepository'), chatRoomInvitationsRepository: s('chatRoomInvitationsRepository'),
-	bubbleGameRecordsRepository: s('bubbleGameRecordsRepository'), reversiGamesRepository: s('reversiGamesRepository'),
+	bubbleGameRecordsRepository: s('bubbleGameRecordsRepository'), pariGameRecordsRepository: s('pariGameRecordsRepository'), reversiGamesRepository: s('reversiGamesRepository'),
 	noteDraftsRepository: s('noteDraftsRepository'),
 };

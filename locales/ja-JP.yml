@@ -4022,3 +4022,8 @@ _recap:
   exit: "終了"
   shareButton: "タイムラインにシェア"
   downloadPng: "高画質 PNG を保存"
+_pariDash:
+  title: "Pari カフェ急送"
+  subtitle: "バリスタ猫カーで高速道路を爆走しよう！車線をすり抜けて週間・総合ランキングに挑戦。"
+  weekly: "週間ランキング"
+  allTime: "総合ランキング"

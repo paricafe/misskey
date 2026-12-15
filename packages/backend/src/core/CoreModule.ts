@@ -78,6 +78,7 @@ import { ChatService } from './ChatService.js';
 import { RegistryApiService } from './RegistryApiService.js';
 import { ReversiService } from './ReversiService.js';
 import { PageService } from './PageService.js';
+import { PariGamesService } from './PariGamesService.js';
 import { ChartLoggerService } from './chart/ChartLoggerService.js';
 import { PRODUCTION_CHART_MAP } from './chart/charts.js';
 import { ChartManagementService } from './chart/ChartManagementService.js';
@@ -125,7 +126,7 @@ const ALIASED_SERVICES = {
 	UserKeypairService, UserListService, UserMutingService, UserRenoteMutingService, UserSearchService, UserSuspendService, UserAuthService,
 	VideoProcessingService, UserWebhookService, SystemWebhookService, WebhookTestService, UtilityService, FileInfoService, FlashService,
 	SearchService, ClipService, FeaturedService, FanoutTimelineService, FanoutTimelineEndpointService, ChannelFollowingService,
-	ChannelMutingService, ChatService, RegistryApiService, ReversiService, PageService, ChartLoggerService, ...PRODUCTION_CHART_MAP,
+	ChannelMutingService, ChatService, RegistryApiService, ReversiService, PageService, PariGamesService, ChartLoggerService, ...PRODUCTION_CHART_MAP,
 	ChartManagementService, ChatEntityService, DriveFileEntityService, DriveFolderEntityService, MetaEntityService, NoteEntityService,
 	NotificationEntityService, UserEntityService,
 	...Object.fromEntries([...USER_RELATION_ENTITY_SERVICES, ...MODERATION_ENTITY_SERVICES, ...SOCIAL_CONTENT_ENTITY_SERVICES, ...CREATIVE_CONTENT_ENTITY_SERVICES].map(c => [c.name, c])),

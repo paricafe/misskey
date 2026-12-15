@@ -5,6 +5,7 @@
 
 import ms from 'ms';
 import { Brackets, MoreThan } from 'typeorm';
+import { PARI_GAME_IDS } from '@/core/PariGamesService.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
@@ -190,5 +191,99 @@ export const gamesEndpoints = {
 				desynced: false,
 			};
 		}
+	}),
+	'pari-games/start': defineEndpoint({
+		requireCredential: true,
+		kind: 'write:account',
+		limit: { duration: ms('1minute'), max: 60 },
+		errors: {},
+		res: s.obj({
+			runToken: s.str(),
+			startedAt: s.date(),
+			weekKey: s.str(),
+			weekResetAt: s.date(),
+		}),
+	}, p.obj({
+		gameId: p.en(PARI_GAME_IDS),
+	}, ['gameId']), async (ps, me, ctx) => {
+		return await ctx.pariGamesService.startRun(me, ps.gameId);
+	}),
+	'pari-games/submit': defineEndpoint({
+		requireCredential: true,
+		kind: 'write:account',
+		limit: { duration: ms('1minute'), max: 30 },
+		errors: {
+			invalidToken: err('INVALID_TOKEN', 'Provided run token is invalid or expired.', 'f44b08e0-1d4c-4c3c-96f9-26c62b4d6e30'),
+			invalidScore: err('INVALID_SCORE', 'Submitted score failed verification.', '30e04f1e-1d06-4417-b84c-8d952f5989b4'),
+		},
+		res: s.obj({
+			recordId: s.idN(),
+			score: s.int(),
+			nearMisses: s.int(),
+			weekKey: s.str(),
+			weeklyBest: s.int(),
+			allTimeBest: s.int(),
+			weeklyRank: s.intN(),
+			allTimeRank: s.intN(),
+			isNewWeeklyBest: s.bool(),
+			isNewAllTimeBest: s.bool(),
+		}),
+	}, p.obj({
+		gameId: p.en(PARI_GAME_IDS),
+		runToken: p.str({ minLength: 16, maxLength: 128 }),
+		score: p.int({ minimum: 0, maximum: 500_000 }),
+		nearMisses: p.int({ minimum: 0, maximum: 10_000, default: 0 }),
+		durationMs: p.int({ minimum: 0, maximum: 30 * 60 * 1000 }),
+	}, ['gameId', 'runToken', 'score', 'durationMs']), async (ps, me, ctx, ext) => {
+		const outcome = await ctx.pariGamesService.submitScore(me, {
+			gameId: ps.gameId,
+			runToken: ps.runToken,
+			score: ps.score,
+			nearMisses: ps.nearMisses,
+			durationMs: ps.durationMs,
+		});
+		if (!outcome.ok) {
+			throw new ApiError(outcome.code === 'INVALID_TOKEN' ? ext.errors.invalidToken : ext.errors.invalidScore);
+		}
+		return outcome.result;
+	}),
+	'pari-games/ranking': defineEndpoint({
+		allowGet: true,
+		cacheSec: 15,
+		errors: {},
+		res: s.obj({
+			gameId: s.en(PARI_GAME_IDS),
+			scope: s.en(['weekly', 'all'] as const),
+			weekKey: s.str(),
+			weekResetAt: s.date(),
+			entries: s.arr(s.obj({
+				rank: s.int(),
+				recordId: s.id(),
+				score: s.int(),
+				nearMisses: s.int(),
+				playedAt: s.date(),
+				user: s.ref('UserLite'),
+			})),
+			me: {
+				type: 'object' as const,
+				optional: false,
+				nullable: true,
+				properties: {
+					bestScore: s.int(),
+					rank: s.int(),
+				},
+				required: ['bestScore', 'rank'] as const,
+			},
+		}),
+	}, p.obj({
+		gameId: p.en(PARI_GAME_IDS),
+		scope: p.en(['weekly', 'all'] as const, { default: 'weekly' }),
+		limit: p.int({ minimum: 1, maximum: 50, default: 20 }),
+	}, ['gameId']), async (ps, me, ctx) => {
+		return await ctx.pariGamesService.getRanking(me, {
+			gameId: ps.gameId,
+			scope: ps.scope,
+			limit: ps.limit,
+		});
 	}),
 };

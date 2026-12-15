@@ -81,6 +81,22 @@ export class MiBubbleGameRecord {
 	@bool(false) public isVerified: boolean;
 }
 
+@Entity('pari_game_record')
+@Index(['gameId', 'weekKey', 'score'])
+@Index(['gameId', 'score'])
+@Index(['gameId', 'userId', 'weekKey'])
+export class MiPariGameRecord {
+	@pkId() public id: string;
+	@vc(64) public gameId: string;
+	@colId({ idx: true }) public userId: MiUser['id'];
+	@fkMany(() => MiUser) public user: MiUser | null;
+	@int() public score: number;
+	@int(0) public nearMisses: number;
+	@int(0) public durationMs: number;
+	@vc(16) public weekKey: string;
+	@ts() public playedAt: Date;
+}
+
 @Entity('reversi_game')
 export class MiReversiGame {
 	@pkId() public id: string;
