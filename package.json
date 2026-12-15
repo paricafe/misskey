@@ -1,6 +1,6 @@
 {
 	"name": "misskey",
-	"version": "2026.12.0-pari.23",
+	"version": "2026.12.0-pari.24",
 	"codename": "nasubi",
 	"repository": {
 		"type": "git",
