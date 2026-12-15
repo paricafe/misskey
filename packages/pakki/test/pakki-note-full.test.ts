@@ -31,6 +31,7 @@ import {
 	isPakkiHeartReaction,
 	PakkiNote,
 	PakkiNoteProvider,
+	PakkiNoteSub,
 	PakkiThreadCard,
 	PakkiThreadFold,
 	resetPakkiRenoteTracker,
@@ -838,6 +839,47 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 });
 
 describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
+	it('pins the thread body while measuring the expanded text', () => {
+		const bridge = makeBridge();
+		const snapshot = makeSnapshot({ animation: true });
+		bridge.getSnapshot = () => snapshot;
+		const note = makeNote({ text: 'A line\n'.repeat(20) });
+		const el = mount(withProviders(createElement(PakkiNoteSub, { note, threadContinue: true, mock: true }), { bridge }));
+		const more = el.querySelector<HTMLButtonElement>('[data-pakki-long-toggle="more"]')!;
+		const body = more.parentElement!;
+		body.getBoundingClientRect = () => new DOMRect(0, 0, 320, 148.5);
+		const measured: string[] = [];
+		Object.defineProperty(body, 'scrollHeight', {
+			get() {
+				measured.push(body.style.height);
+				return 600;
+			},
+		});
+		setPakkiMotionEnabledGetter(() => true);
+		try {
+			act(() => more.click());
+			expect(measured).toEqual(['148.5px']);
+		} finally {
+			setPakkiMotionEnabledGetter(() => false);
+		}
+	});
+
+	it('keeps a thread CW open across reaction updates and resets it on a new warning', () => {
+		const note = makeNote({ cw: 'Warning', text: 'Hidden text' });
+		const render = (value: Misskey.entities.Note) => withProviders(createElement(PakkiNoteSub, {
+			note: value, threadContinue: true, mock: true,
+		}));
+		const el = mount(render(note));
+		const root = roots.at(-1)!;
+		act(() => el.querySelector<HTMLButtonElement>('p button')!.click());
+		const body = el.querySelector('[data-pakki-disclosure]')!;
+		expect(body.textContent).toContain('Hidden text');
+		act(() => root.render(render({ ...note, reactions: { '🎉': 1 } })));
+		expect(el.querySelector('[data-pakki-disclosure]')).toBe(body);
+		act(() => root.render(render({ ...note, cw: 'New warning' })));
+		expect(el.textContent).not.toContain('Hidden text');
+	});
+
 	it('compacts long serial chains, reveals parallel collapsed siblings, and links full discussion on depth cap', () => {
 		const n1 = makeNote({ id: 't1', text: 'Step 1' });
 		const n2 = makeNote({ id: 't2', replyId: 't1', text: 'Step 2' });

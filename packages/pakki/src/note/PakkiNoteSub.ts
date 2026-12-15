@@ -76,8 +76,11 @@ export function PakkiNoteSub({
 		const me = noteCtx?.currentUser;
 		const words = noteCtx?.mutedWords;
 		setMuted(Boolean(note && me && words && words.length > 0 && checkPakkiWordMute(note, me, words)));
-		setShowContent(false);
 	}, [note, noteCtx?.currentUser, noteCtx?.mutedWords]);
+
+	useEffect(() => {
+		setShowContent(false);
+	}, [note?.id, note?.cw, note?.updatedAt]);
 
 	useEffect(() => {
 		if (initialReplies !== undefined) {

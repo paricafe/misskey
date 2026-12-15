@@ -462,9 +462,10 @@ export function usePakkiHeightCollapse({
 		runGenerationRef.current += 1;
 		cancelMotion();
 		setIsAnimating(true);
+		// Measure scrollHeight with the visible box pinned, even before React commits the toggle.
+		el.style.height = `${fromHeight}px`;
 		el.style.maxHeight = 'none';
 		el.style.overflow = 'clip';
-		el.style.height = nextVal ? `${fromHeight.toFixed(1)}px` : 'auto';
 		setCollapsedState(nextVal);
 	}, [cancelImmediately, cancelMotion, collapsed, elRef, useAnimation]);
 
@@ -488,7 +489,6 @@ export function usePakkiHeightCollapse({
 				cancelImmediately();
 				return;
 			}
-			el.style.height = `${fromHeight.toFixed(1)}px`;
 			activeMotionRef.current = runPakkiTween({
 				durationMs: expandDurationMs,
 				from: fromHeight,
