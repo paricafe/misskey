@@ -375,6 +375,50 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</MkFolder>
 				</SearchMarker>
 
+				<SearchMarker v-slot="slotProps" :keywords="['event', 'recap', 'campaign', 'timeline']">
+					<MkFolder :defaultOpen="slotProps.isParentOfTarget">
+						<template #icon><SearchIcon><i class="ti ti-sparkles"></i></SearchIcon></template>
+						<template #label><SearchLabel>{{ i18n.ts._eventTab.sectionTitle }}</SearchLabel></template>
+						<template #suffix>{{ eventTabForm.savedState.enabled ? eventTabForm.savedState.id : i18n.ts.none }}</template>
+						<template v-if="eventTabForm.modified.value" #footer>
+							<MkFormFooter :form="eventTabForm"/>
+						</template>
+
+						<div class="_gaps">
+							<MkInfo>{{ i18n.ts._eventTab.sectionDescription }}</MkInfo>
+
+							<MkSwitch v-model="eventTabForm.state.enabled">
+								<template #label><SearchLabel>{{ i18n.ts._eventTab.enabled }}</SearchLabel><span v-if="eventTabForm.modifiedStates.enabled" class="_modified">{{ i18n.ts.modified }}</span></template>
+							</MkSwitch>
+
+							<MkInput v-model="eventTabForm.state.id" type="text">
+								<template #label><SearchLabel>{{ i18n.ts._eventTab.eventId }}</SearchLabel><span v-if="eventTabForm.modifiedStates.id" class="_modified">{{ i18n.ts.modified }}</span></template>
+								<template #caption>{{ i18n.ts._eventTab.presetRecap2026 }}</template>
+							</MkInput>
+
+							<MkRadios
+								v-model="eventTabForm.state.icon"
+								:options="[
+									{ value: 'sparkle', label: i18n.ts._eventTab.iconSparkle },
+									{ value: 'cake', label: i18n.ts._eventTab.iconCake },
+									{ value: 'gift', label: i18n.ts._eventTab.iconGift },
+									{ value: 'confetti', label: i18n.ts._eventTab.iconConfetti },
+								]"
+							>
+								<template #label><SearchLabel>{{ i18n.ts._eventTab.eventIcon }}</SearchLabel><span v-if="eventTabForm.modifiedStates.icon" class="_modified">{{ i18n.ts.modified }}</span></template>
+							</MkRadios>
+
+							<MkInput v-model="eventTabForm.state.title" type="text">
+								<template #label><SearchLabel>{{ i18n.ts._eventTab.eventTitle }}</SearchLabel><span v-if="eventTabForm.modifiedStates.title" class="_modified">{{ i18n.ts.modified }}</span></template>
+							</MkInput>
+
+							<MkSwitch v-model="eventTabForm.state.localOnly">
+								<template #label><SearchLabel>{{ i18n.ts._eventTab.localOnly }}</SearchLabel><span v-if="eventTabForm.modifiedStates.localOnly" class="_modified">{{ i18n.ts.modified }}</span></template>
+							</MkSwitch>
+						</div>
+					</MkFolder>
+				</SearchMarker>
+
 				<MkButton primary @click="openSetupWizard">
 					Open setup wizard
 				</MkButton>
@@ -401,6 +445,8 @@ import MkFolder from '@/components/MkFolder.vue';
 import { useForm } from '@/composables/use-form.js';
 import MkFormFooter from '@/components/MkFormFooter.vue';
 import MkRadios from '@/components/MkRadios.vue';
+import { createDefaultEventTabConfig } from '@@/js/events/event-tab.js';
+import type { EventTabIcon } from '@@/js/events/event-tab.js';
 
 const meta = await misskeyApi('admin/meta');
 
@@ -515,6 +561,28 @@ const proxyAccountForm = useForm({
 }, async (state) => {
 	await os.apiWithDialog('admin/update-proxy-account', {
 		description: state.description,
+	});
+	fetchInstance(true);
+});
+
+const initialEventTab = meta.activeEventTab ?? createDefaultEventTabConfig();
+const eventTabForm = useForm({
+	enabled: initialEventTab.enabled,
+	id: initialEventTab.id,
+	icon: initialEventTab.icon as EventTabIcon,
+	title: initialEventTab.title,
+	localOnly: initialEventTab.localOnly,
+}, async (state) => {
+	const trimmedId = state.id.trim();
+	const trimmedTitle = state.title.trim() || trimmedId || 'Pari Cafe';
+	await os.apiWithDialog('admin/update-meta', {
+		activeEventTab: trimmedId ? {
+			id: trimmedId,
+			enabled: state.enabled,
+			icon: state.icon,
+			title: trimmedTitle,
+			localOnly: state.localOnly,
+		} : null,
 	});
 	fetchInstance(true);
 });

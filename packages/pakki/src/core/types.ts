@@ -4,13 +4,14 @@
  */
 
 import type { PakkiHaptic } from './pakki-haptics.js';
+import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
 import type * as Misskey from 'misskey-js';
 
 export type UiMode = 'default' | 'deck' | 'pakki';
 
 export type BasicTimelineType = 'home' | 'local' | 'social' | 'global';
 
-export type PakkiTimelineSrc = BasicTimelineType | `list:${string}` | `antenna:${string}`;
+export type PakkiTimelineSrc = BasicTimelineType | 'event' | `list:${string}` | `antenna:${string}`;
 
 export type PakkiViewportMode = 'desktop' | 'compact' | 'mobile';
 
@@ -38,6 +39,9 @@ export type PakkiTimelineTab = {
 	key: PakkiTimelineSrc;
 	label: string;
 	icon: string;
+	svgPath?: string;
+	hideLabel?: boolean;
+	nonSortable?: boolean;
 };
 
 export type PakkiNavActionId = 'clearCache';
@@ -127,6 +131,7 @@ export type PakkiSnapshot = {
 	maxNoteTextLength: number;
 	timelineSrc: PakkiTimelineSrc;
 	timelineTabs: PakkiTimelineTab[];
+	activeEventTab?: ActiveEventTabConfig | null;
 	pinnedListIds: string[];
 	pinnedAntennaIds: string[];
 	pinnedAntennas?: readonly PakkiTimelineSourceItem[];

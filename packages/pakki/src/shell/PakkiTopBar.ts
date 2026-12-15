@@ -227,6 +227,19 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 
 	const tabButtons = snapshot.timelineTabs.map((tab) => {
 		const active = tab.key === snapshot.timelineSrc;
+		const sortable = sort.canSort && !tab.nonSortable;
+		const iconNode = tab.svgPath
+			? h('svg', {
+				viewBox: '0 0 24 24',
+				width: 18,
+				height: 18,
+				fill: 'currentColor',
+				'aria-hidden': true,
+				className: styles.tabIcon,
+				style: { display: 'block', flexShrink: 0 },
+			}, h('path', { d: tab.svgPath }))
+			: h('i', { className: cx(tab.icon, styles.tabIcon), 'aria-hidden': true });
+
 		return h('button', {
 			key: tab.key,
 			ref: (node: HTMLButtonElement | null) => {
@@ -235,10 +248,12 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			type: 'button',
 			role: 'tab',
 			'aria-selected': active,
-			'aria-keyshortcuts': sort.canSort ? 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight' : undefined,
+			'aria-label': tab.hideLabel ? tab.label : undefined,
+			title: tab.hideLabel ? tab.label : undefined,
+			'aria-keyshortcuts': sortable ? 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight' : undefined,
 			'data-pakki-timeline-tab': tab.key,
-			onPointerDown: sort.start,
-			onKeyDown: ev => sort.onKeyDown(ev, tab.key),
+			onPointerDown: sortable ? sort.start : undefined,
+			onKeyDown: sortable ? (ev => sort.onKeyDown(ev, tab.key)) : undefined,
 			className: cx(styles.tabButton, active && styles.tabButtonActive),
 			onClick: () => {
 				if (active) {
@@ -248,8 +263,8 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 				}
 			},
 		},
-		h('i', { className: cx(tab.icon, styles.tabIcon), 'aria-hidden': true }),
-		h('span', null, tab.label),
+		iconNode,
+		!tab.hideLabel && h('span', null, tab.label),
 		);
 	});
 

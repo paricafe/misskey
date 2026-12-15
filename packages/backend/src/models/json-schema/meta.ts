@@ -75,6 +75,19 @@ export const packedMetaLiteSchema = s.obj({
 	noteSearchableScope: s.en(['local', 'global'], { default: 'local' }),
 	maxFileSize: s.num(),
 	federation: s.en(['all', 'specified', 'none']),
+	activeEventTab: {
+		type: 'object' as const,
+		optional: false,
+		nullable: true,
+		properties: {
+			id: s.str(),
+			enabled: s.bool(),
+			icon: s.en(['sparkle', 'cake', 'gift', 'confetti'] as const),
+			title: s.str(),
+			localOnly: s.bool(),
+		},
+		required: ['id', 'enabled', 'icon', 'title', 'localOnly'] as const,
+	},
 });
 
 export const packedMetaDetailedOnlySchema = s.obj({

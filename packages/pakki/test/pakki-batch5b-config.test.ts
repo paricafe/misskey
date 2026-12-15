@@ -69,6 +69,7 @@ function createAdminMeta(overrides: Partial<Misskey.entities.AdminMetaResponse> 
 		app512IconUrl: null,
 		enableEmail: false,
 		enableServiceWorker: true,
+		activeEventTab: null,
 		translatorAvailable: false,
 		silencedHosts: ['bad.example'],
 		mediaSilencedHosts: ['media-bad.example'],

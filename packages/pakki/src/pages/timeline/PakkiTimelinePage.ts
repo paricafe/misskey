@@ -21,6 +21,8 @@ import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js'
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTimelineQueue, usePakkiTimelineRecovery } from '../shared/PakkiTimelineQueue.js';
+import { PakkiTimelineEventPane } from '../events/PakkiTimelineEventPane.js';
+import { TIMELINE_EVENT_TAB_KEY } from '@@/js/events/event-tab.js';
 import styles from './pakki-timeline.module.scss';
 import type { PakkiTabPaneState } from '../../ui/PakkiTabDeck.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
@@ -391,15 +393,17 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		}
 	}, [requestedRawSrc]);
 
+	const isEventTabActive = !explicitInput.hasOverride && requestedRawSrc === TIMELINE_EVENT_TAB_KEY && Boolean(snapshot?.activeEventTab?.enabled);
+
 	const feed = useMemo(() => resolvePakkiTimelineFeed({
-		rawSrc: requestedRawSrc, signedIn, ltlAvailable, gtlAvailable, rawFilter, localSocialPreferred, failedSourceKeys,
+		rawSrc: isEventTabActive ? 'home' : requestedRawSrc, signedIn, ltlAvailable, gtlAvailable, rawFilter, localSocialPreferred, failedSourceKeys,
 		explicitIds: { listId: explicitInput.listId, antennaId: explicitInput.antennaId, channelId: explicitInput.channelId },
-	}), [explicitInput.antennaId, explicitInput.channelId, explicitInput.listId, failedSourceKeys, gtlAvailable, localSocialPreferred, ltlAvailable, rawFilter, requestedRawSrc, signedIn]);
+	}), [explicitInput.antennaId, explicitInput.channelId, explicitInput.listId, failedSourceKeys, gtlAvailable, isEventTabActive, localSocialPreferred, ltlAvailable, rawFilter, requestedRawSrc, signedIn]);
 
 	useEffect(() => {
-		if (!signedIn || explicitInput.hasOverride || !feed.fallbackApplied || !feed.kind) return;
+		if (!signedIn || explicitInput.hasOverride || isEventTabActive || !feed.fallbackApplied || !feed.kind) return;
 		if (isBasicTimeline(feed.kind) && snapshot?.timelineSrc !== feed.kind) bridge?.actions.setTimelineSrc?.(feed.kind);
-	}, [bridge, explicitInput.hasOverride, feed.fallbackApplied, feed.kind, signedIn, snapshot?.timelineSrc]);
+	}, [bridge, explicitInput.hasOverride, feed.fallbackApplied, feed.kind, isEventTabActive, signedIn, snapshot?.timelineSrc]);
 
 	const pageTitle = pakkiI18n.ts.timeline;
 	usePakkiPageMetadata({ title: pageTitle, icon: feed.icon }, [pageTitle, feed.icon]);
@@ -444,7 +448,14 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 
 	const headerTabs = useMemo<PakkiTab<PakkiTimelineSrc>[]>(() => {
 		if (snapshot?.timelineTabs?.length) {
-			return snapshot.timelineTabs.map((t) => ({ key: t.key, title: t.label, icon: t.icon, iconOnly: true }));
+			return snapshot.timelineTabs.map((t) => ({
+				key: t.key,
+				title: t.label,
+				icon: t.icon,
+				svgPath: t.svgPath,
+				iconOnly: true,
+				hideLabel: t.hideLabel,
+			}));
 		}
 		return ([['home', signedIn], ['local', ltlAvailable], ['global', gtlAvailable]] as const)
 			.filter(([, show]) => show)
@@ -452,6 +463,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	}, [gtlAvailable, ltlAvailable, signedIn, snapshot?.timelineTabs]);
 
 	const headerActions = useMemo<PakkiPageHeaderAction[]>(() => {
+		if (isEventTabActive) return [];
 		const opts: PakkiPageHeaderAction = {
 			icon: 'ti ti-dots',
 			text: pakkiI18n.ts.options,
@@ -460,7 +472,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		return snapshot?.viewport === 'mobile'
 			? [opts]
 			: [{ icon: 'ti ti-refresh', text: pakkiI18n.ts.reload, handler: () => { void reloadActive.current?.(); } }, opts];
-	}, [snapshot?.viewport]);
+	}, [isEventTabActive, snapshot?.viewport]);
 
 	const optionsMenuItems = useMemo<PakkiMenuItemInput[]>(() => [
 		{ type: 'switch', icon: 'ti ti-repeat', text: pakkiI18n.ts.showRenotes, checked: feed.filter.withRenotes, onChange: () => handleToggleFilter('withRenotes') },
@@ -483,11 +495,12 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		},
 	], [feed.filter, feed.kind, handleToggleFilter, signedIn]);
 
-	const activeTabKey = useMemo<PakkiTimelineSrc | undefined>(() => (
-		isBasicTimeline(feed.key) || feed.key.startsWith('list:') || feed.key.startsWith('antenna:')
+	const activeTabKey = useMemo<PakkiTimelineSrc | undefined>(() => {
+		if (isEventTabActive) return TIMELINE_EVENT_TAB_KEY;
+		return isBasicTimeline(feed.key) || feed.key.startsWith('list:') || feed.key.startsWith('antenna:')
 			? (feed.key as PakkiTimelineSrc)
-			: undefined
-	), [feed.key]);
+			: undefined;
+	}, [feed.key, isEventTabActive]);
 
 	const swipeProps = {
 		tabs: headerTabs,
@@ -504,11 +517,19 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		kind: 'timeline',
 		...swipeProps,
 		key: JSON.stringify([currentUserId, rawFilter]),
-		selected: feed.key,
+		selected: isEventTabActive ? TIMELINE_EVENT_TAB_KEY : feed.key,
 		tabs: explicitInput.hasOverride ? [] : headerTabs,
 		animation: snapshot?.animation ?? true,
 		onTabChange: handleSelectTimelineSrc,
 		renderPane: (key, state) => {
+			if (key === TIMELINE_EVENT_TAB_KEY) {
+				if (!snapshot?.activeEventTab?.enabled) return null;
+				return h(PakkiTimelineEventPane, {
+					eventTab: snapshot.activeEventTab,
+					active: state.active,
+					onReady: () => state.onReady(TIMELINE_EVENT_TAB_KEY, true),
+				});
+			}
 			const paneFeed = key === feed.key ? feed : resolvePakkiTimelineFeed({
 				rawSrc: key, signedIn, ltlAvailable, gtlAvailable, rawFilter, localSocialPreferred,
 			});

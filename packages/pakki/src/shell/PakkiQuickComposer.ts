@@ -57,7 +57,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const holdingOpenRef = useRef(false);
 
-	const onTimeline = snapshot.isTimelineRoute && !!user && snapshot.viewport !== 'mobile';
+	const onTimeline = snapshot.isTimelineRoute && snapshot.timelineSrc !== 'event' && !!user && snapshot.viewport !== 'mobile';
 	const hasDraftContent = text.length > 0 || attachedFiles.length > 0 || poll != null || cwOpen
 		|| reactionAcceptance != null || visibleUsers.length > 0 || uploadingCount > 0;
 	const needsFullEditor = Boolean(draft.scheduledAt || draft.quoteId || draft.replyTargetNote || draft.renoteTargetNote

@@ -4,7 +4,7 @@
  */
 
 import { Column, Entity, PrimaryColumn } from 'typeorm';
-import { bool, colIdN, en, fkMany, int, intN, jsonb, vc, vcArr, vcN } from './util/columns.js';
+import { bool, colIdN, en, fkMany, int, intN, jsonb, jsonbN, vc, vcArr, vcN } from './util/columns.js';
 import { MiUser } from './User.js';
 
 const PRESERVED_USERNAMES = [
@@ -13,6 +13,14 @@ const PRESERVED_USERNAMES = [
 	'official', 'help', 'helps', 'support', 'supports', 'info', 'information', 'informations', 'announce', 'announces',
 	'announcement', 'announcements', 'notice', 'notification', 'notifications', 'dev', 'developer', 'developers', 'tech', 'misskey',
 ];
+
+export type ActiveEventTabMeta = {
+	id: string;
+	enabled: boolean;
+	icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
+	title: string;
+	localOnly: boolean;
+};
 
 @Entity('meta')
 export class MiMeta {
@@ -116,6 +124,7 @@ export class MiMeta {
 	@bool(true) public enableStatsForFederatedInstances: boolean;
 	@bool(false) public enableServerMachineStats: boolean;
 	@bool(true) public enableIdenticonGeneration: boolean;
+	@jsonbN() public activeEventTab: ActiveEventTabMeta | null;
 	@jsonb({}) public policies: Record<string, any>;
 	@vcArr(280) public serverRules: string[];
 	@vc(8192, { default: '{}' }) public manifestJsonOverride: string;

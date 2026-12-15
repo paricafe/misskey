@@ -15011,4 +15011,54 @@ export interface Locale extends ILocale {
          */
         "adminPathStyle": string;
     };
+    "_eventTab": {
+        /**
+         * タイムライン活動タブ
+         */
+        "sectionTitle": string;
+        /**
+         * タイムライン最左端に季節イベントや年間まとめなどの特設タブを配置できます。
+         */
+        "sectionDescription": string;
+        /**
+         * 活動タブを表示
+         */
+        "enabled": string;
+        /**
+         * イベント種別
+         */
+        "eventId": string;
+        /**
+         * アイコン
+         */
+        "eventIcon": string;
+        /**
+         * 表示タイトル（ツールチップ / 読み上げ用）
+         */
+        "eventTitle": string;
+        /**
+         * ローカルユーザーのみに表示
+         */
+        "localOnly": string;
+        /**
+         * 四芒星 (✦)
+         */
+        "iconSparkle": string;
+        /**
+         * ケーキ
+         */
+        "iconCake": string;
+        /**
+         * ギフト
+         */
+        "iconGift": string;
+        /**
+         * クラッカー
+         */
+        "iconConfetti": string;
+        /**
+         * Pari Cafe 2026 年間まとめ (recap-2026)
+         */
+        "presetRecap2026": string;
+    };
 }

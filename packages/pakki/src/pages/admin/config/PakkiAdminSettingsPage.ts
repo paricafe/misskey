@@ -4,6 +4,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createDefaultEventTabConfig } from '@@/js/events/event-tab.js';
+import type { EventTabIcon } from '@@/js/events/event-tab.js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -187,6 +189,27 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 		});
 		await refreshInstanceMeta();
 	}, [refreshInstanceMeta]));
+
+	const initialEventTab = meta.activeEventTab ?? createDefaultEventTabConfig();
+	const eventTabForm = usePakkiForm({
+		enabled: initialEventTab.enabled,
+		id: initialEventTab.id,
+		icon: initialEventTab.icon as EventTabIcon,
+		title: initialEventTab.title,
+		localOnly: initialEventTab.localOnly,
+	}, useCallback(async (state) => {
+		const trimmedId = state.id.trim();
+		const trimmedTitle = state.title.trim() || trimmedId || 'Pari Cafe';
+		await saveMeta({
+			activeEventTab: trimmedId ? {
+				id: trimmedId,
+				enabled: state.enabled,
+				icon: state.icon,
+				title: trimmedTitle,
+				localOnly: state.localOnly,
+			} : null,
+		});
+	}, [saveMeta]));
 
 	const openSetupWizard = useCallback(async () => {
 		const { canceled } = await pakkiConfirm({
@@ -644,6 +667,52 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 						onChange: (next) => proxyAccountForm.setField('description', String(next ?? '')),
 					}),
 				),
+			),
+			),
+		}),
+		h(PakkiSearchMarker, {
+			keywords: ['event', 'recap', 'campaign', 'timeline'],
+			children: ({ isParentOfTarget }) => h(PakkiFolder, {
+				defaultOpen: isParentOfTarget,
+				icon: h('i', { className: 'ti ti-sparkles', 'aria-hidden': true }),
+				label: pakkiI18n.ts._eventTab.sectionTitle,
+				suffix: eventTabForm.saved.enabled ? eventTabForm.saved.id : pakkiI18n.ts.none,
+				footer: eventTabForm.hasModified ? h(AdminFormFooter, { form: eventTabForm }) : undefined,
+			},
+			h('div', { className: '_gaps' },
+				h(PakkiInfo, null, pakkiI18n.ts._eventTab.sectionDescription),
+				h(PakkiSwitch, {
+					checked: eventTabForm.values.enabled,
+					label: h('span', null, pakkiI18n.ts._eventTab.enabled, h(AdminModifiedBadge, { modified: eventTabForm.modifiedStates.enabled })),
+					onChange: (next) => eventTabForm.setField('enabled', next),
+				}),
+				h(PakkiInput, {
+					value: eventTabForm.values.id,
+					label: h('span', null, pakkiI18n.ts._eventTab.eventId, h(AdminModifiedBadge, { modified: eventTabForm.modifiedStates.id })),
+					caption: pakkiI18n.ts._eventTab.presetRecap2026,
+					onChange: (next) => eventTabForm.setField('id', String(next ?? '')),
+				}),
+				h(PakkiRadios, {
+					value: eventTabForm.values.icon,
+					options: [
+						{ value: 'sparkle', label: pakkiI18n.ts._eventTab.iconSparkle },
+						{ value: 'cake', label: pakkiI18n.ts._eventTab.iconCake },
+						{ value: 'gift', label: pakkiI18n.ts._eventTab.iconGift },
+						{ value: 'confetti', label: pakkiI18n.ts._eventTab.iconConfetti },
+					],
+					label: h('span', null, pakkiI18n.ts._eventTab.eventIcon, h(AdminModifiedBadge, { modified: eventTabForm.modifiedStates.icon })),
+					onChange: (next) => eventTabForm.setField('icon', next as EventTabIcon),
+				}),
+				h(PakkiInput, {
+					value: eventTabForm.values.title,
+					label: h('span', null, pakkiI18n.ts._eventTab.eventTitle, h(AdminModifiedBadge, { modified: eventTabForm.modifiedStates.title })),
+					onChange: (next) => eventTabForm.setField('title', String(next ?? '')),
+				}),
+				h(PakkiSwitch, {
+					checked: eventTabForm.values.localOnly,
+					label: h('span', null, pakkiI18n.ts._eventTab.localOnly, h(AdminModifiedBadge, { modified: eventTabForm.modifiedStates.localOnly })),
+					onChange: (next) => eventTabForm.setField('localOnly', next),
+				}),
 			),
 			),
 		}),

@@ -24,9 +24,10 @@ export function usePakkiTimelineSort(snapshot: PakkiSnapshot, actions: PakkiBrid
 	const cancel = useRef<(() => void) | null>(null);
 	const suppressClick = useRef(false);
 	const keys = snapshot.timelineTabs.map(tab => tab.key);
+	const minSortable = Math.max(0, snapshot.timelineTabs.findIndex(tab => !tab.nonSortable));
 	const signature = keys.join('|');
 	const save = actions.setTimelineTabOrder;
-	const canSort = enabled && keys.length > 1 && save != null;
+	const canSort = enabled && keys.length - minSortable > 1 && save != null;
 	const animated = snapshot.animation && shouldAnimatePakki();
 
 	useLayoutEffect(() => () => cancel.current?.(), [
@@ -42,7 +43,7 @@ export function usePakkiTimelineSort(snapshot: PakkiSnapshot, actions: PakkiBrid
 		const wrap = list.parentElement!;
 		const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
 		const from = tabs.indexOf(button);
-		if (from < 0 || tabs.length !== keys.length) return;
+		if (from < minSortable || tabs.length !== keys.length) return;
 		const { pointerId, clientX: startX, clientY: startY } = ev;
 		const controller = new window.AbortController();
 		const options = { signal: controller.signal, capture: true };
@@ -59,11 +60,11 @@ export function usePakkiTimelineSort(snapshot: PakkiSnapshot, actions: PakkiBrid
 
 		// Keep the actual buttons under the same pointer until release, even for unequal tab widths.
 		function position(touchMove = false) {
-			const dx = clamp(pointerX - startX + wrap.scrollLeft - initialScroll, offset[0]!, offset[offset.length - 1]!);
+			const dx = clamp(pointerX - startX + wrap.scrollLeft - initialScroll, offset[minSortable]!, offset[offset.length - 1]!);
 			button.style.setProperty('--sort-x', dx + 'px');
 			let next = target;
 			while (next < offset.length - 1 && dx > (offset[next]! + offset[next + 1]!) / 2 + 3) next++;
-			while (next > 0 && dx < (offset[next]! + offset[next - 1]!) / 2 - 3) next--;
+			while (next > minSortable && dx < (offset[next]! + offset[next - 1]!) / 2 - 3) next--;
 			if (next === target) return;
 			target = next;
 			if (touchMove) actions.triggerHaptic?.('step');
@@ -179,8 +180,9 @@ export function usePakkiTimelineSort(snapshot: PakkiSnapshot, actions: PakkiBrid
 		ev.preventDefault();
 		ev.stopPropagation();
 		const from = keys.indexOf(key);
+		if (from < minSortable) return;
 		const to = from + (ev.key === 'ArrowLeft' ? -1 : 1);
-		if (to < 0 || to >= keys.length) return;
+		if (to < minSortable || to >= keys.length) return;
 		flushSync(() => save(moveKey(keys, from, to)));
 		ev.currentTarget.focus({ preventScroll: true });
 	}

@@ -7,6 +7,7 @@ import { createElement } from 'react';
 import { toUnicode } from 'punycode.js';
 import { AISCRIPT_VERSION } from '@syuilo/aiscript/constants.js';
 import { host as instanceHost, instanceName as configInstanceName, version as configVersion } from '@@/js/config.js';
+import { isEventTabVisibleForUser, TIMELINE_EVENT_TAB_KEY } from '@@/js/events/event-tab.js';
 import type * as Misskey from 'misskey-js';
 import type {
 	PakkiBridge,
@@ -153,6 +154,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 	let lastTrackedPath = getCurrentFullPath();
 	let tabOrderKey = timelineTabOrderKey(getAccount()?.id);
 	let tabOrder = pakkiStorage.getItemAsJson<PakkiTimelineSrc[]>(tabOrderKey);
+	let viewingEventTab = false;
 
 	const createSnapshot = (): PakkiSnapshot => {
 		const account = getAccount();
@@ -160,11 +162,18 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		if (tabOrderKey !== orderKey) {
 			tabOrderKey = orderKey;
 			tabOrder = pakkiStorage.getItemAsJson<PakkiTimelineSrc[]>(orderKey);
+			viewingEventTab = false;
 		}
 		const inst = getInstance();
 		const fullPath = getCurrentFullPath();
 		const rawTl = getStoreVal('tl');
-		const timelineSrc = resolvePakkiTimelineSrc(rawTl.src);
+		const visibleEventTab = isEventTabVisibleForUser(inst.activeEventTab ?? null, {
+			signedIn: account != null,
+			isLocalUser: account != null,
+		}) ? (inst.activeEventTab ?? null) : null;
+		const timelineSrc: PakkiTimelineSrc = (viewingEventTab && visibleEventTab)
+			? TIMELINE_EVENT_TAB_KEY
+			: resolvePakkiTimelineSrc(rawTl.src);
 		const tlFilter = rawTl.filter;
 		const isTimelineRoute = isTimelineRoutePath(fullPath);
 		const nav = buildNavItems(account);
@@ -228,7 +237,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			gtlAvailable: inst.policies?.gtlAvailable,
 			maxNoteTextLength: inst.maxNoteTextLength,
 			timelineSrc,
-			timelineTabs: buildTimelineTabs(account, tabOrder),
+			timelineTabs: buildTimelineTabs(account, tabOrder, visibleEventTab),
+			activeEventTab: visibleEventTab,
 			pinnedListIds: account ? pinnedLists.map((list) => list.id) : [],
 			pinnedAntennaIds: account ? pinnedAntennas.map((antenna) => listOrAntennaSummaryId(antenna)) : [],
 			pinnedAntennas: account ? pinnedAntennas.map((antenna) => ({ id: antenna.id, name: antenna.name })) : [],
@@ -494,6 +504,15 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			await togglePakkiDarkMode(origin);
 		},
 		setTimelineSrc: (src: PakkiTimelineSrc) => {
+			if (src === TIMELINE_EVENT_TAB_KEY) {
+				if (!viewingEventTab) {
+					viewingEventTab = true;
+					emitUpdate();
+				}
+				return;
+			}
+			const wasEvent = viewingEventTab;
+			viewingEventTab = false;
 			const safeSrc = resolvePakkiTimelineSrc(src);
 			const prev = getStoreVal('tl');
 			const nextUserList = safeSrc.startsWith('list:')
@@ -504,9 +523,11 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				src: safeSrc,
 				userList: nextUserList,
 			});
+			if (wasEvent) emitUpdate();
 		},
 		setTimelineTabOrder: (keys) => {
-			tabOrder = buildTimelineTabs(getAccount(), keys).map(tab => tab.key);
+			const cleanKeys = keys.filter((k) => k !== TIMELINE_EVENT_TAB_KEY);
+			tabOrder = buildTimelineTabs(getAccount(), cleanKeys, null).map(tab => tab.key);
 			pakkiStorage.setItemAsJson(tabOrderKey, tabOrder);
 			emitUpdate();
 			emitGlobalEvent('timelineLayoutEdited');

@@ -51,6 +51,7 @@ export class MiNoteFavorite {
 
 @Entity('note_reaction')
 @Index(['userId', 'noteId'], { unique: true })
+@Index('IDX_note_reaction_userId_id', ['userId', 'id'])
 export class MiNoteReaction {
 	@pkId() public id: string;
 	@colId({ idx: true }) public userId: MiUser['id'];

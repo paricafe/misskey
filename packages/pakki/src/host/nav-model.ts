@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isEventTabVisibleForUser, resolveEventTabSvgPath, TIMELINE_EVENT_TAB_KEY } from '@@/js/events/event-tab.js';
+import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
 import type { PakkiNavItem, PakkiTimelineSrc, PakkiTimelineTab } from '@/runtime/types.js';
 import type { AccountWithToken } from '@/runtime/session.js';
 import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-types.js';
@@ -280,8 +282,24 @@ export function buildNavItems(
 export function buildTimelineTabs(
 	currentUser: AccountWithToken | null = getAccount(),
 	customKeys?: readonly PakkiTimelineSrc[],
+	eventTabOverride?: ActiveEventTabConfig | null,
 ): PakkiTimelineTab[] {
 	const inst = getInstance();
+	const rawEventTab = eventTabOverride !== undefined ? eventTabOverride : (inst.activeEventTab ?? null);
+	const visibleEventTab = isEventTabVisibleForUser(rawEventTab, {
+		signedIn: currentUser != null,
+		isLocalUser: currentUser != null,
+	}) ? rawEventTab : null;
+
+	const eventPrefix: PakkiTimelineTab[] = visibleEventTab ? [{
+		key: TIMELINE_EVENT_TAB_KEY,
+		label: visibleEventTab.title,
+		icon: '',
+		svgPath: resolveEventTabSvgPath(visibleEventTab.icon),
+		hideLabel: true,
+		nonSortable: true,
+	}] : [];
+
 	const basicTabs: PakkiTimelineTab[] = (['home', 'local', 'global'] as const)
 		.filter((tl) => {
 			if (tl === 'home') return currentUser != null;
@@ -294,8 +312,10 @@ export function buildTimelineTabs(
 			icon: basicTimelineIconClass(tl),
 		}));
 
+	const filteredCustomKeys = customKeys?.filter((k) => k !== TIMELINE_EVENT_TAB_KEY);
+
 	if (!currentUser) {
-		return resolveOrderedNavList(basicTabs, customKeys);
+		return [...eventPrefix, ...resolveOrderedNavList(basicTabs, filteredCustomKeys)];
 	}
 
 	const pinnedListTabs: PakkiTimelineTab[] = getPref('pinnedUserLists').map((list) => ({
@@ -310,5 +330,6 @@ export function buildTimelineTabs(
 		icon: 'ti ti-antenna',
 	}));
 
-	return resolveOrderedNavList([...basicTabs, ...pinnedListTabs, ...pinnedAntennaTabs], customKeys);
+	const orderedTabs = resolveOrderedNavList([...basicTabs, ...pinnedListTabs, ...pinnedAntennaTabs], filteredCustomKeys);
+	return [...eventPrefix, ...orderedTabs];
 }

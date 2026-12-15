@@ -5658,6 +5658,14 @@ export type components = {
             maxFileSize: number;
             /** @enum {string} */
             federation: 'all' | 'specified' | 'none';
+            activeEventTab: {
+                id: string;
+                enabled: boolean;
+                /** @enum {string} */
+                icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
+                title: string;
+                localOnly: boolean;
+            } | null;
         };
         MetaDetailedOnly: {
             features?: {
@@ -9739,6 +9747,14 @@ export interface operations {
                         enableStatsForFederatedInstances: boolean;
                         enableServerMachineStats: boolean;
                         enableIdenticonGeneration: boolean;
+                        activeEventTab: {
+                            id: string;
+                            enabled: boolean;
+                            /** @enum {string} */
+                            icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
+                            title: string;
+                            localOnly: boolean;
+                        } | null;
                         manifestJsonOverride: string;
                         policies: Record<string, never>;
                         enableFanoutTimeline: boolean;
@@ -13283,6 +13299,14 @@ export interface operations {
                     enableStatsForFederatedInstances?: boolean;
                     enableServerMachineStats?: boolean;
                     enableIdenticonGeneration?: boolean;
+                    activeEventTab?: {
+                        id: string;
+                        enabled: boolean;
+                        /** @enum {string} */
+                        icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
+                        title: string;
+                        localOnly: boolean;
+                    } | null;
                     serverRules?: string[];
                     bannedEmailDomains?: string[];
                     preservedUsernames?: string[];

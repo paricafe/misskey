@@ -19,12 +19,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 		v-model:tab="src"
 		:tabs="swipeableTabs"
 		:enabled="prefer.r.enableHorizontalSwipe.value"
-		:getSavedScrollTop="(k) => timelineCachePool.getSavedScrollTop(k as TimelinePageSrc)"
-		@scrollChange="(k, top) => timelineCachePool.saveScrollTop(k as TimelinePageSrc, top)"
+		:getSavedScrollTop="(k) => k === TIMELINE_EVENT_TAB_KEY ? 0 : timelineCachePool.getSavedScrollTop(k as TimelineFeedSrc)"
+		@scrollChange="(k, top) => { if (k !== TIMELINE_EVENT_TAB_KEY) timelineCachePool.saveScrollTop(k as TimelineFeedSrc, top); }"
 		@swipeHint="(h) => { swipeHint = h; }"
 	>
 		<template #slide="{ tabKey, isActive, isRevealed, scrollEl, restoringScroll }">
-			<div class="_spacer" style="--MI_SPACER-w: 800px;">
+			<MkTimelineEventPane
+				v-if="tabKey === TIMELINE_EVENT_TAB_KEY && activeEventTab"
+				:eventTab="activeEventTab"
+				:active="isActive"
+			/>
+			<div v-else class="_spacer" style="--MI_SPACER-w: 800px;">
 				<MkTip v-if="isBasicTimeline(tabKey)" :k="`tl.${tabKey}`" style="margin-bottom: var(--MI-margin);">
 					{{ i18n.ts._timelineDescription[tabKey] }}
 				</MkTip>
@@ -33,17 +38,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 					:ref="(el) => setTimelineRef(tabKey, el)"
 					:key="tabKey"
 					:class="$style.tl"
-					:cacheEntry="getSlideCacheEntry(tabKey as TimelinePageSrc)"
+					:cacheEntry="getSlideCacheEntry(tabKey as TimelineFeedSrc)"
 					:active="isActive"
 					:revealed="isRevealed"
 					:scrollContainerEl="scrollEl"
 					:restoringScroll="restoringScroll"
 					:src="(tabKey.split(':')[0] as (BasicTimelineType | 'list'))"
 					:list="tabKey.split(':')[1]"
-					:withRenotes="getFilterForTab(tabKey as TimelinePageSrc).withRenotes"
-					:withReplies="getFilterForTab(tabKey as TimelinePageSrc).withReplies"
+					:withRenotes="getFilterForTab(tabKey as TimelineFeedSrc).withRenotes"
+					:withReplies="getFilterForTab(tabKey as TimelineFeedSrc).withReplies"
 					:withSensitive="withSensitive"
-					:onlyFiles="getFilterForTab(tabKey as TimelinePageSrc).onlyFiles"
+					:onlyFiles="getFilterForTab(tabKey as TimelineFeedSrc).onlyFiles"
 					:sound="true"
 				>
 					<template v-if="$i && tabKey === 'home'" #empty>
@@ -72,6 +77,9 @@ import type { TimelineFilter } from '@/utility/timeline-cache.js';
 import type { TimelineSwipeHint } from '@/components/MkTimelineSwiper.vue';
 import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue';
 import MkTimelineSwiper from '@/components/MkTimelineSwiper.vue';
+import { isEventTabVisibleForUser, resolveEventTabSvgPath, TIMELINE_EVENT_TAB_KEY } from '@@/js/events/event-tab.js';
+import { instance } from '@/instance.js';
+const MkTimelineEventPane = defineAsyncComponent(() => import('@/components/events/MkTimelineEventPane.vue'));
 const MkPostForm = defineAsyncComponent(() => import('@/components/MkPostForm.vue'));
 import MkButton from '@/components/MkButton.vue';
 import * as os from '@/os.js';
@@ -105,11 +113,21 @@ function setTimelineRef(tabKey: string, el: unknown): void {
 	}
 }
 
-type TimelinePageSrc = BasicTimelineType | `list:${string}`;
+type TimelineFeedSrc = BasicTimelineType | `list:${string}`;
+type TimelinePageSrc = TimelineFeedSrc | typeof TIMELINE_EVENT_TAB_KEY;
+
+const activeEventTab = computed(() => {
+	const tab = instance.activeEventTab;
+	return isEventTabVisibleForUser(tab, { signedIn: Boolean($i), isLocalUser: $i?.host == null }) ? tab : null;
+});
+const viewingEventTab = ref(false);
 
 const srcWhenNotSignin = ref<'local' | 'global'>(isAvailableBasicTimeline('local') ? 'local' : 'global');
 const src = computed<TimelinePageSrc>({
-	get: () => ($i ? store.r.tl.value.src : srcWhenNotSignin.value),
+	get: () => {
+		if (viewingEventTab.value && activeEventTab.value) return TIMELINE_EVENT_TAB_KEY;
+		return ($i ? store.r.tl.value.src : srcWhenNotSignin.value) as TimelineFeedSrc;
+	},
 	set: (x) => saveSrc(x),
 });
 const withRenotes = computed<boolean>({
@@ -160,7 +178,7 @@ const withSensitive = computed<boolean>({
 	set: (x) => saveTlFilter('withSensitive', x),
 });
 
-function getFilterForTab(tabKey: TimelinePageSrc): TimelineFilter {
+function getFilterForTab(tabKey: TimelineFeedSrc): TimelineFilter {
 	const baseWithRenotes = store.r.tl.value.filter.withRenotes;
 	const baseWithSensitive = store.r.tl.value.filter.withSensitive;
 	const baseOnlyFiles = store.r.tl.value.filter.onlyFiles;
@@ -193,7 +211,7 @@ function getFilterForTab(tabKey: TimelinePageSrc): TimelineFilter {
 	};
 }
 
-function getSlideCacheEntry(tabKey: TimelinePageSrc) {
+function getSlideCacheEntry(tabKey: TimelineFeedSrc) {
 	return timelineCachePool.getEntry(tabKey, getFilterForTab(tabKey));
 }
 
@@ -264,6 +282,11 @@ async function chooseChannel(ev: PointerEvent): Promise<void> {
 }
 
 function saveSrc(newSrc: TimelinePageSrc): void {
+	if (newSrc === TIMELINE_EVENT_TAB_KEY) {
+		viewingEventTab.value = true;
+		return;
+	}
+	viewingEventTab.value = false;
 	const out = deepMerge({ src: newSrc }, store.s.tl);
 
 	if (newSrc.startsWith('userList:')) {
@@ -291,6 +314,7 @@ function switchTlIfNeeded() {
 }
 
 const headerActions = computed<PageHeaderItem[]>(() => {
+	if (src.value === TIMELINE_EVENT_TAB_KEY) return [];
 	const items: PageHeaderItem[] = [{
 		icon: 'ti ti-dots',
 		text: i18n.ts.options,
@@ -342,7 +366,9 @@ const headerActions = computed<PageHeaderItem[]>(() => {
 			icon: 'ti ti-refresh',
 			text: i18n.ts.reload,
 			handler: () => {
-				void timelineCachePool.refreshEntry(src.value);
+				if (src.value !== TIMELINE_EVENT_TAB_KEY) {
+					void timelineCachePool.refreshEntry(src.value);
+				}
 			},
 		});
 	}
@@ -350,7 +376,16 @@ const headerActions = computed<PageHeaderItem[]>(() => {
 	return items;
 });
 
-const headerTabs = computed(() => [...(prefer.r.pinnedUserLists.value.map(l => ({
+const eventTabItem = computed<Tab[]>(() => (activeEventTab.value ? [{
+	key: TIMELINE_EVENT_TAB_KEY,
+	title: activeEventTab.value.title,
+	svgPath: resolveEventTabSvgPath(activeEventTab.value.icon),
+	hideTitle: true,
+}] : []));
+
+const headerTabs = computed(() => [
+	...eventTabItem.value,
+	...(prefer.r.pinnedUserLists.value.map(l => ({
 	key: 'list:' + l.id,
 	title: l.name,
 	icon: 'ti ti-star',
@@ -377,7 +412,7 @@ const headerTabs = computed(() => [...(prefer.r.pinnedUserLists.value.map(l => (
 	onClick: chooseChannel,
 }] as Tab[]);
 
-const headerTabsWhenNotLogin = computed(() => [...availableBasicTimelines().map(tl => ({
+const headerTabsWhenNotLogin = computed(() => [...eventTabItem.value, ...availableBasicTimelines().map(tl => ({
 	key: tl,
 	title: i18n.ts._timelines[tl],
 	icon: basicTimelineIconClass(tl),
@@ -399,16 +434,24 @@ watch(
 		localSocialTLFilterSwitchStore.value,
 	] as const,
 	([keys]) => {
-		timelineCachePool.syncTabs(keys, src.value, getFilterForTab);
+		const feedKeys = keys.filter((k): k is TimelineFeedSrc => k !== TIMELINE_EVENT_TAB_KEY);
+		const activeFeed = src.value === TIMELINE_EVENT_TAB_KEY ? (store.r.tl.value.src as TimelineFeedSrc) : src.value;
+		timelineCachePool.syncTabs(feedKeys, activeFeed, getFilterForTab);
 	},
 	{ immediate: true },
 );
 
 watch(src, (nextSrc) => {
-	timelineCachePool.setActive(nextSrc);
+	if (nextSrc !== TIMELINE_EVENT_TAB_KEY) {
+		timelineCachePool.setActive(nextSrc);
+	}
 });
 
 function onScrollToTop(): void {
+	if (src.value === TIMELINE_EVENT_TAB_KEY) {
+		swiperRef.value?.scrollActiveToTop('smooth');
+		return;
+	}
 	const activeTimeline = timelineRefs.get(src.value);
 	if (activeTimeline) {
 		activeTimeline.scrollToTopAndReleaseQueue();
@@ -424,13 +467,13 @@ function onScrollToTop(): void {
 onMounted(() => {
 	switchTlIfNeeded();
 	timelineCachePool.setViewActive(true);
-	timelineCachePool.setActive(src.value);
+	if (src.value !== TIMELINE_EVENT_TAB_KEY) timelineCachePool.setActive(src.value);
 });
 
 onActivated(() => {
 	switchTlIfNeeded();
 	timelineCachePool.setViewActive(true);
-	timelineCachePool.setActive(src.value);
+	if (src.value !== TIMELINE_EVENT_TAB_KEY) timelineCachePool.setActive(src.value);
 });
 
 onDeactivated(() => {

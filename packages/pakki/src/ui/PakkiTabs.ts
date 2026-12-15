@@ -15,7 +15,9 @@ export type PakkiTab<K extends string = string> = {
 	key: K;
 	title: string;
 	icon?: string;
+	svgPath?: string;
 	iconOnly?: boolean;
+	hideLabel?: boolean;
 	onClick?: (ev: MouseEvent<HTMLButtonElement>) => void;
 };
 
@@ -132,7 +134,19 @@ export function PakkiTabs<K extends string = string>({
 	},
 		tabs.map((item) => {
 			const isActive = item.key === tab;
-			const hideLabel = Boolean(item.iconOnly && !isActive);
+			const hideLabel = Boolean(item.hideLabel || (item.iconOnly && !isActive));
+			const iconNode = item.svgPath
+				? h('svg', {
+					viewBox: '0 0 24 24',
+					width: 18,
+					height: 18,
+					fill: 'currentColor',
+					'aria-hidden': true,
+					className: styles.tabIcon,
+					style: { display: 'block', flexShrink: 0 },
+				}, h('path', { d: item.svgPath }))
+				: (item.icon && h('i', { className: cx(styles.tabIcon, item.icon) }));
+
 			return h('button', {
 				key: item.key,
 				type: 'button',
@@ -140,6 +154,7 @@ export function PakkiTabs<K extends string = string>({
 					tabButtonRefs.current[item.key] = el;
 				},
 				className: cx('_button', styles.tabBtn, isActive && styles.tabBtnActive),
+				'aria-label': item.hideLabel ? item.title : undefined,
 				title: item.title,
 				onMouseDown: tabDeck ? undefined : () => {
 					if (item.key) {
@@ -158,7 +173,7 @@ export function PakkiTabs<K extends string = string>({
 				},
 			},
 			h('div', { className: styles.tabInner },
-				item.icon && h('i', { className: cx(styles.tabIcon, item.icon) }),
+				iconNode,
 				!hideLabel && h('div', { className: cx(styles.tabTitle, styles.tabTitleAnimate) }, item.title),
 			),
 			);
