@@ -28,6 +28,7 @@ export default defineConfig((args) => {
 		'sharp',
 		'jsdom',
 		're2',
+		/^@node-rs\/jieba(?:[-/].*)?$/,
 		'ipaddr.js',
 		'file-type',
 		'pg',
