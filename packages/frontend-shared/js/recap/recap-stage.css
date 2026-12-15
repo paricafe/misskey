@@ -10,7 +10,6 @@
 	overflow-y: auto;
 	overflow-x: hidden;
 	overscroll-behavior: contain;
-	scroll-snap-type: y proximity;
 	--rc-bg-base: rgb(11, 9, 17);
 	--rc-fg-primary: rgb(247, 244, 250);
 	--rc-fg-muted: rgba(247, 244, 250, 0.74);
@@ -173,15 +172,6 @@
 	position: relative;
 	height: 800vh;
 	z-index: 2;
-}
-
-.pari-recap-overlay .rc-snap-anchor {
-	position: absolute;
-	left: 0;
-	width: 1px;
-	height: 1px;
-	pointer-events: none;
-	scroll-snap-align: start;
 }
 
 .pari-recap-overlay .rc-pinned-stage {
@@ -885,7 +875,6 @@
 	position: relative;
 	z-index: 10;
 	min-height: 100dvh;
-	scroll-snap-align: start;
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
@@ -1339,10 +1328,8 @@
 .pari-recap-overlay .rc-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 @media (prefers-reduced-motion: reduce) {
-	.pari-recap-overlay { scroll-snap-type: none; }
 	.pari-recap-overlay.pari-recap-overlay--leaving { transition: none; transform: none; }
 	.pari-recap-overlay .rc-scroll-track { height: auto; }
-	.pari-recap-overlay .rc-snap-anchor { display: none; }
 	.pari-recap-overlay .rc-pinned-stage { position: static; height: auto; display: flex; flex-direction: column; gap: 64px; padding: 56px 24px; }
 	.pari-recap-overlay .rc-logo-actor { position: relative; top: auto; left: auto; margin: 0 auto; opacity: 1 !important; transform: none !important; }
 	.pari-recap-overlay .rc-stage-layer { position: static; opacity: 1 !important; transform: none !important; pointer-events: auto !important; padding: 20px 0; }
