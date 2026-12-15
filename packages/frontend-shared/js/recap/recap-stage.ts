@@ -933,7 +933,7 @@ function mountRecapStageIntoOverlay(
 					<div class="rc-poster-quote-meta">
 						<span><i class="ti ti-heart-filled"></i>${selectedHl.reactionsCount.toLocaleString()}</span>
 						<span><i class="ti ti-repeat"></i>${selectedHl.renoteCount.toLocaleString()}</span>
-						<span><i class="ti ti-message-circle"></i>${selectedHl.repliesCount.toLocaleString()}</span>
+						<span><i class="ti ti-message"></i>${selectedHl.repliesCount.toLocaleString()}</span>
 					</div>
 				</div>
 			`
