@@ -1,0 +1,449 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { extractRecapKeywords, type RecapKeyword } from './recap-keywords.js';
+
+export type RecapNoteRow = {
+	id: string;
+	createdAt: Date;
+	text: string | null;
+	cw: string | null;
+	visibility: 'public' | 'home' | 'followers' | 'specified';
+	replyId: string | null;
+	replyUserId: string | null;
+	replyUserHost: string | null;
+	renoteId: string | null;
+	renoteUserId: string | null;
+	renoteUserHost: string | null;
+	mentions: string[] | null;
+	tags: string[] | null;
+	emojis: string[] | null;
+	attachedFileTypes: string[] | null;
+	reactions: Record<string, number> | null;
+	renoteCount: number;
+	repliesCount: number;
+	clippedCount: number;
+	hasPoll: boolean;
+};
+
+export type RecapReactionSentRow = {
+	id: string;
+	createdAt: Date;
+	reaction: string;
+	targetUserId: string | null;
+};
+
+export type RecapAchievementRow = {
+	name: string;
+	unlockedAt: number;
+};
+
+export type RecapStoredPayload = {
+	schemaVersion: number;
+	year: number;
+	tzOffsetMinutes: number;
+	isLowActivity: boolean;
+	companionDays: number;
+	overview: {
+		totalNotes: number;
+		normalNotes: number;
+		replyNotes: number;
+		renoteNotes: number;
+		notesWithFiles: number;
+		totalChars: number;
+		longestNoteChars: number;
+		activeDays: number;
+		loggedInDays: number;
+		monthlyNotes: number[];
+		monthlyActivity: number[];
+		mediaBreakdown: {
+			image: number;
+			video: number;
+			audio: number;
+			other: number;
+		};
+		clippedTotal: number;
+		pollsCount: number;
+		federatedHostsCount: number;
+		instanceLocalNotes: number;
+		instanceSharePercent: number;
+	};
+	rhythm: {
+		hourlyActivity: number[];
+		peakHour: number;
+		secondaryPeakHour: number;
+		longestStreakDays: number;
+		busiestDay: { dateKey: string; count: number } | null;
+		source: 'notes' | 'activity';
+		chronotypeCode: 'nightOwl' | 'eveningGlow' | 'dayWalker' | 'earlyBird';
+	};
+	reactions: {
+		receivedTotal: number;
+		sentTotal: number;
+		topReceived: { reaction: string; count: number }[];
+		topSent: { reaction: string; count: number }[];
+		topTextEmojis: { name: string; count: number }[];
+	};
+	highlights: {
+		topNoteIds: string[];
+	};
+	social: {
+		topPartners: { userId: string; score: number }[];
+		followersDelta: number;
+		followingDelta: number;
+		source: 'notes' | 'reactions';
+	};
+	keywords: RecapKeyword[];
+	achievements: {
+		inYear: RecapAchievementRow[];
+		totalCount: number;
+	};
+	persona: {
+		code: 'nightCreator' | 'originalRoaster' | 'socialSpark' | 'quietObserver' | 'steadySipper';
+	};
+};
+
+export type AggregateRecapInput = {
+	year: number;
+	tzOffsetMinutes: number;
+	userId: string;
+	userCreatedAt: Date;
+	now: Date;
+	notes: RecapNoteRow[];
+	reactionsSent: RecapReactionSentRow[];
+	loggedInDates: string[];
+	achievements: RecapAchievementRow[];
+	followersDelta: number;
+	followingDelta: number;
+	instanceLocalNotes: number;
+};
+
+function toLocalParts(date: Date, tzOffsetMinutes: number): { year: number; month: number; day: number; hour: number; dateKey: string } {
+	const shifted = new Date(date.getTime() + tzOffsetMinutes * 60_000);
+	const y = shifted.getUTCFullYear();
+	const m = shifted.getUTCMonth();
+	const d = shifted.getUTCDate();
+	const h = shifted.getUTCHours();
+	const dateKey = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+	return { year: y, month: m, day: d, hour: h, dateKey };
+}
+
+function parseLoggedInDateKey(raw: string): { year: number; month: number; dateKey: string } | null {
+	const parts = raw.split(/[-/]/);
+	if (parts.length !== 3) return null;
+	const y = Number(parts[0]);
+	const m = Number(parts[1]);
+	const d = Number(parts[2]);
+	if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+	if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+	return { year: y, month: m - 1, dateKey: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` };
+}
+
+function computeLongestStreak(dateKeys: Set<string>): number {
+	if (dateKeys.size === 0) return 0;
+	const sorted = [...dateKeys].sort();
+	let best = 1;
+	let cur = 1;
+	for (let i = 1; i < sorted.length; i++) {
+		const prev = Date.parse(`${sorted[i - 1]}T00:00:00Z`);
+		const next = Date.parse(`${sorted[i]}T00:00:00Z`);
+		if (next - prev === 86_400_000) {
+			cur++;
+			if (cur > best) best = cur;
+		} else if (next > prev) {
+			cur = 1;
+		}
+	}
+	return best;
+}
+
+function pickChronotype(hourly: number[]): 'nightOwl' | 'eveningGlow' | 'dayWalker' | 'earlyBird' {
+	const sumRange = (hrs: number[]) => hrs.reduce((acc, h) => acc + (hourly[h] ?? 0), 0);
+	const lateNight = sumRange([23, 0, 1, 2, 3, 4]);
+	const evening = sumRange([18, 19, 20, 21, 22]);
+	const morning = sumRange([5, 6, 7, 8, 9, 10]);
+	const daytime = sumRange([11, 12, 13, 14, 15, 16, 17]);
+	const total = lateNight + evening + morning + daytime;
+	if (total === 0) return 'eveningGlow';
+	if (lateNight / total >= 0.32) return 'nightOwl';
+	if (morning / total >= 0.34) return 'earlyBird';
+	if (evening >= daytime) return 'eveningGlow';
+	return 'dayWalker';
+}
+
+export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredPayload {
+	const { year, tzOffsetMinutes, userId, userCreatedAt, now } = input;
+
+	// Hard privacy boundary: always exclude 'specified' (DM) notes regardless of caller query
+	const safeNotes = input.notes.filter((n) => {
+		if (n.visibility === 'specified') return false;
+		const local = toLocalParts(n.createdAt, tzOffsetMinutes);
+		return local.year === year;
+	});
+
+	const safeReactionsSent = input.reactionsSent.filter((r) => toLocalParts(r.createdAt, tzOffsetMinutes).year === year);
+
+	const monthlyNotes = Array.from({ length: 12 }, () => 0);
+	const monthlyActivity = Array.from({ length: 12 }, () => 0);
+	const hourlyNotes = Array.from({ length: 24 }, () => 0);
+	const hourlyActivity = Array.from({ length: 24 }, () => 0);
+
+	const noteDayCounts = new Map<string, number>();
+	const activityDayCounts = new Map<string, number>();
+	const loggedInDayKeys = new Set<string>();
+
+	for (const rawDate of input.loggedInDates) {
+		const parsed = parseLoggedInDateKey(rawDate);
+		if (!parsed || parsed.year !== year) continue;
+		loggedInDayKeys.add(parsed.dateKey);
+		monthlyActivity[parsed.month] = (monthlyActivity[parsed.month] ?? 0) + 1;
+	}
+
+	let normalNotes = 0;
+	let replyNotes = 0;
+	let renoteNotes = 0;
+	let notesWithFiles = 0;
+	let totalChars = 0;
+	let longestNoteChars = 0;
+	let clippedTotal = 0;
+	let pollsCount = 0;
+	const mediaBreakdown = { image: 0, video: 0, audio: 0, other: 0 };
+	const federatedHosts = new Set<string>();
+
+	const receivedReactionCounts = new Map<string, number>();
+	const textEmojiCounts = new Map<string, number>();
+	const partnerScoreFromNotes = new Map<string, number>();
+	const highlightCandidates: { id: string; score: number; createdAt: number }[] = [];
+
+	let receivedTotal = 0;
+
+	for (const n of safeNotes) {
+		const local = toLocalParts(n.createdAt, tzOffsetMinutes);
+		monthlyNotes[local.month] = (monthlyNotes[local.month] ?? 0) + 1;
+		monthlyActivity[local.month] = (monthlyActivity[local.month] ?? 0) + 1;
+		hourlyNotes[local.hour] = (hourlyNotes[local.hour] ?? 0) + 1;
+		hourlyActivity[local.hour] = (hourlyActivity[local.hour] ?? 0) + 1;
+
+		noteDayCounts.set(local.dateKey, (noteDayCounts.get(local.dateKey) ?? 0) + 1);
+		activityDayCounts.set(local.dateKey, (activityDayCounts.get(local.dateKey) ?? 0) + 1);
+
+		const isPureRenote = n.renoteId != null && !n.text && (n.attachedFileTypes?.length ?? 0) === 0;
+		if (n.replyId != null) replyNotes++;
+		else if (isPureRenote) renoteNotes++;
+		else normalNotes++;
+
+		if (n.text) {
+			const len = n.text.trim().length;
+			totalChars += len;
+			if (len > longestNoteChars) longestNoteChars = len;
+
+			const emojiMatches = n.text.matchAll(/:([a-zA-Z0-9_+-]+):/g);
+			for (const m of emojiMatches) {
+				const name = m[1];
+				if (name) textEmojiCounts.set(name, (textEmojiCounts.get(name) ?? 0) + 1);
+			}
+		}
+
+		if (n.attachedFileTypes && n.attachedFileTypes.length > 0) {
+			notesWithFiles++;
+			for (const mime of n.attachedFileTypes) {
+				if (mime.startsWith('image/')) mediaBreakdown.image++;
+				else if (mime.startsWith('video/')) mediaBreakdown.video++;
+				else if (mime.startsWith('audio/')) mediaBreakdown.audio++;
+				else mediaBreakdown.other++;
+			}
+		}
+
+		if (n.clippedCount > 0) clippedTotal += n.clippedCount;
+		if (n.hasPoll) pollsCount++;
+
+		if (n.replyUserHost) federatedHosts.add(n.replyUserHost.toLowerCase());
+		if (n.renoteUserHost) federatedHosts.add(n.renoteUserHost.toLowerCase());
+
+		if (n.replyUserId && n.replyUserId !== userId) {
+			partnerScoreFromNotes.set(n.replyUserId, (partnerScoreFromNotes.get(n.replyUserId) ?? 0) + 3);
+		}
+		if (n.renoteUserId && n.renoteUserId !== userId) {
+			partnerScoreFromNotes.set(n.renoteUserId, (partnerScoreFromNotes.get(n.renoteUserId) ?? 0) + 1);
+		}
+		if (n.mentions) {
+			for (const uid of n.mentions) {
+				if (uid && uid !== userId) {
+					partnerScoreFromNotes.set(uid, (partnerScoreFromNotes.get(uid) ?? 0) + 2);
+				}
+			}
+		}
+
+		let noteReactTotal = 0;
+		if (n.reactions) {
+			for (const [key, count] of Object.entries(n.reactions)) {
+				if (count > 0) {
+					noteReactTotal += count;
+					receivedTotal += count;
+					receivedReactionCounts.set(key, (receivedReactionCounts.get(key) ?? 0) + count);
+				}
+			}
+		}
+
+		// Highlights strictly allow public/home non-pure-renote text notes
+		if ((n.visibility === 'public' || n.visibility === 'home') && n.text && n.text.trim().length > 0 && !isPureRenote) {
+			const score = noteReactTotal + n.renoteCount * 2 + n.repliesCount * 1.5;
+			highlightCandidates.push({ id: n.id, score, createdAt: n.createdAt.getTime() });
+		}
+	}
+
+	const sentReactionCounts = new Map<string, number>();
+	const partnerScoreFromReactions = new Map<string, number>();
+	for (const r of safeReactionsSent) {
+		const local = toLocalParts(r.createdAt, tzOffsetMinutes);
+		monthlyActivity[local.month] = (monthlyActivity[local.month] ?? 0) + 1;
+		hourlyActivity[local.hour] = (hourlyActivity[local.hour] ?? 0) + 1;
+		activityDayCounts.set(local.dateKey, (activityDayCounts.get(local.dateKey) ?? 0) + 1);
+
+		sentReactionCounts.set(r.reaction, (sentReactionCounts.get(r.reaction) ?? 0) + 1);
+		if (r.targetUserId && r.targetUserId !== userId) {
+			partnerScoreFromReactions.set(r.targetUserId, (partnerScoreFromReactions.get(r.targetUserId) ?? 0) + 1);
+		}
+	}
+
+	const totalNotes = safeNotes.length;
+	const isLowActivity = totalNotes < 5;
+
+	// Choose rhythm source: notes for regular users, combined activity for low-activity users
+	const rhythmHourly = isLowActivity ? hourlyActivity : hourlyNotes;
+	const rhythmSource: 'notes' | 'activity' = isLowActivity ? 'activity' : 'notes';
+
+	let peakHour = 19;
+	let secondaryPeakHour = 11;
+	const sortedHours = rhythmHourly
+		.map((v, h) => ({ h, v }))
+		.sort((a, b) => b.v - a.v || a.h - b.h);
+	if (sortedHours[0] && sortedHours[0].v > 0) peakHour = sortedHours[0].h;
+	const secondPick = sortedHours.find((x) => Math.abs(x.h - peakHour) >= 3 && x.v > 0);
+	if (secondPick) secondaryPeakHour = secondPick.h;
+
+	const streakKeySet = isLowActivity
+		? new Set<string>([...loggedInDayKeys, ...activityDayCounts.keys()])
+		: new Set<string>(noteDayCounts.keys());
+	const longestStreakDays = computeLongestStreak(streakKeySet);
+
+	const busiestMap = isLowActivity ? activityDayCounts : noteDayCounts;
+	let busiestDay: { dateKey: string; count: number } | null = null;
+	for (const [dateKey, count] of busiestMap.entries()) {
+		if (!busiestDay || count > busiestDay.count) {
+			busiestDay = { dateKey, count };
+		}
+	}
+
+	// Partners: prefer notes interactions, fall back to reactions sent for quiet users
+	const useReactionPartners = partnerScoreFromNotes.size === 0 && partnerScoreFromReactions.size > 0;
+	const partnerSourceMap = useReactionPartners ? partnerScoreFromReactions : partnerScoreFromNotes;
+	const topPartners = [...partnerSourceMap.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.slice(0, 12) // Keep extra buffer so real-time block/mute filtering still leaves Top 3
+		.map(([uid, score]) => ({ userId: uid, score }));
+
+	highlightCandidates.sort((a, b) => b.score - a.score || b.createdAt - a.createdAt);
+	const topNoteIds = highlightCandidates.slice(0, 8).map((c) => c.id); // Keep buffer in case a note is deleted
+
+	const topReceived = [...receivedReactionCounts.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.slice(0, 5)
+		.map(([reaction, count]) => ({ reaction, count }));
+
+	const topSent = [...sentReactionCounts.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.slice(0, 5)
+		.map(([reaction, count]) => ({ reaction, count }));
+
+	const topTextEmojis = [...textEmojiCounts.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.slice(0, 5)
+		.map(([name, count]) => ({ name, count }));
+
+	const keywords = extractRecapKeywords(safeNotes.map((n) => ({ text: n.text, tags: n.tags })), 8);
+
+	const inYearAchievements = input.achievements
+		.filter((a) => toLocalParts(new Date(a.unlockedAt), tzOffsetMinutes).year === year)
+		.sort((a, b) => b.unlockedAt - a.unlockedAt);
+
+	const chronotypeCode = pickChronotype(rhythmHourly);
+	const companionDays = Math.max(1, Math.floor((now.getTime() - userCreatedAt.getTime()) / 86_400_000));
+
+	let personaCode: RecapStoredPayload['persona']['code'] = 'steadySipper';
+	if (isLowActivity) {
+		personaCode = 'quietObserver';
+	} else if (chronotypeCode === 'nightOwl' && normalNotes >= totalNotes * 0.4) {
+		personaCode = 'nightCreator';
+	} else if (replyNotes >= totalNotes * 0.35 || receivedTotal >= totalNotes * 3) {
+		personaCode = 'socialSpark';
+	} else if (normalNotes >= totalNotes * 0.55) {
+		personaCode = 'originalRoaster';
+	}
+
+	const instanceSharePercent = input.instanceLocalNotes > 0
+		? Math.round((totalNotes / input.instanceLocalNotes) * 10_000) / 100
+		: 0;
+
+	return {
+		schemaVersion: 1,
+		year,
+		tzOffsetMinutes,
+		isLowActivity,
+		companionDays,
+		overview: {
+			totalNotes,
+			normalNotes,
+			replyNotes,
+			renoteNotes,
+			notesWithFiles,
+			totalChars,
+			longestNoteChars,
+			activeDays: noteDayCounts.size,
+			loggedInDays: loggedInDayKeys.size,
+			monthlyNotes,
+			monthlyActivity,
+			mediaBreakdown,
+			clippedTotal,
+			pollsCount,
+			federatedHostsCount: federatedHosts.size,
+			instanceLocalNotes: input.instanceLocalNotes,
+			instanceSharePercent,
+		},
+		rhythm: {
+			hourlyActivity: rhythmHourly,
+			peakHour,
+			secondaryPeakHour,
+			longestStreakDays,
+			busiestDay,
+			source: rhythmSource,
+			chronotypeCode,
+		},
+		reactions: {
+			receivedTotal,
+			sentTotal: safeReactionsSent.length,
+			topReceived,
+			topSent,
+			topTextEmojis,
+		},
+		highlights: {
+			topNoteIds,
+		},
+		social: {
+			topPartners,
+			followersDelta: input.followersDelta,
+			followingDelta: input.followingDelta,
+			source: useReactionPartners ? 'reactions' : 'notes',
+		},
+		keywords,
+		achievements: {
+			inYear: inYearAchievements.slice(0, 6),
+			totalCount: input.achievements.length,
+		},
+		persona: {
+			code: personaCode,
+		},
+	};
+}

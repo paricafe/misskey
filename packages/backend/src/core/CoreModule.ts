@@ -49,6 +49,7 @@ import { PushNotificationService } from './PushNotificationService.js';
 import { QueryService } from './QueryService.js';
 import { ReactionService } from './ReactionService.js';
 import { ReactionsBufferingService } from './ReactionsBufferingService.js';
+import { RecapService } from './RecapService.js';
 import { RelayService } from './RelayService.js';
 import { RoleService } from './RoleService.js';
 import { S3Service } from './S3Service.js';
@@ -119,7 +120,7 @@ const ALIASED_SERVICES = {
 	CustomEmojiService, DeleteAccountService, DownloadService, DriveService, EmailService, FederatedInstanceService, FetchInstanceMetadataService,
 	GlobalEventService, HashtagService, HttpRequestService, IdService, ImageProcessingService, InternalStorageService, MetaService, MfmService,
 	ModerationLogService, NoteCreateService, NoteUpdateService, NoteDeleteService, NotePiningService, NoteDraftService, NotificationService,
-	PollService, PollVoteService, SystemAccountService, PushNotificationService, QueryService, ReactionService, ReactionsBufferingService,
+	PollService, PollVoteService, SystemAccountService, PushNotificationService, QueryService, ReactionService, ReactionsBufferingService, RecapService,
 	RelayService, RoleService, S3Service, SignupService, WebAuthnService, UserBlockingService, CacheService, UserService, UserFollowingService,
 	UserKeypairService, UserListService, UserMutingService, UserRenoteMutingService, UserSearchService, UserSuspendService, UserAuthService,
 	VideoProcessingService, UserWebhookService, SystemWebhookService, WebhookTestService, UtilityService, FileInfoService, FlashService,

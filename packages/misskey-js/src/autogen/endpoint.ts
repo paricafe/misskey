@@ -450,6 +450,9 @@ import type {
 	IPinRequest,
 	IPinResponse,
 	IReadAnnouncementRequest,
+	IRecapAvailableResponse,
+	IRecapShowRequest,
+	IRecapShowResponse,
 	IRegenerateTokenRequest,
 	IRegistryGetRequest,
 	IRegistryGetResponse,
@@ -977,6 +980,8 @@ export type Endpoints = {
 	'i/pages': { req: IPagesRequest; res: IPagesResponse };
 	'i/pin': { req: IPinRequest; res: IPinResponse };
 	'i/read-announcement': { req: IReadAnnouncementRequest; res: EmptyResponse };
+	'i/recap/available': { req: EmptyRequest; res: IRecapAvailableResponse };
+	'i/recap/show': { req: IRecapShowRequest; res: IRecapShowResponse };
 	'i/regenerate-token': { req: IRegenerateTokenRequest; res: EmptyResponse };
 	'i/registry/get': { req: IRegistryGetRequest; res: IRegistryGetResponse };
 	'i/registry/get-all': { req: IRegistryGetAllRequest; res: IRegistryGetAllResponse };

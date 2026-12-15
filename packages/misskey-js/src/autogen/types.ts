@@ -2754,6 +2754,24 @@ export type paths = {
          */
         post: operations['i___read-announcement'];
     };
+    '/i/recap/available': {
+        /**
+         * i/recap/available
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:account*
+         */
+        post: operations['i___recap___available'];
+    };
+    '/i/recap/show': {
+        /**
+         * i/recap/show
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:account*
+         */
+        post: operations['i___recap___show'];
+    };
     '/i/regenerate-token': {
         /**
          * i/regenerate-token
@@ -27429,6 +27447,279 @@ export interface operations {
             };
             /** @description I'm Ai */
             418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    i___recap___available: {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        enabled: boolean;
+                        defaultYear: number | null;
+                        years: number[];
+                        readyYears: number[];
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    i___recap___show: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    year?: number;
+                    /** @default 0 */
+                    tzOffsetMinutes?: number;
+                    /** @default false */
+                    refresh?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        status: 'pending' | 'ready' | 'failed';
+                        year: number;
+                        generatedAt: string | null;
+                        cutoffAt: string | null;
+                        canRefresh: boolean;
+                        recap: {
+                            year: number;
+                            isLowActivity: boolean;
+                            companionDays: number;
+                            user: {
+                                /** Format: id */
+                                id: string;
+                                name: string;
+                                username: string;
+                                handle: string;
+                                avatarUrl: string | null;
+                                followersCount: number;
+                                followingCount: number;
+                                notesCount: number;
+                            };
+                            instance: {
+                                name: string;
+                                host: string;
+                                iconUrl: string | null;
+                                localNotes: number;
+                                sharePercent: number;
+                            };
+                            overview: {
+                                totalNotes: number;
+                                normalNotes: number;
+                                replyNotes: number;
+                                renoteNotes: number;
+                                notesWithFiles: number;
+                                totalChars: number;
+                                longestNoteChars: number;
+                                activeDays: number;
+                                loggedInDays: number;
+                                monthlyNotes: number[];
+                                monthlyActivity: number[];
+                                mediaBreakdown: {
+                                    image: number;
+                                    video: number;
+                                    audio: number;
+                                    other: number;
+                                };
+                                clippedTotal: number;
+                                pollsCount: number;
+                                federatedHostsCount: number;
+                                instanceLocalNotes: number;
+                                instanceSharePercent: number;
+                            };
+                            rhythm: {
+                                hourlyActivity: number[];
+                                peakHour: number;
+                                secondaryPeakHour: number;
+                                longestStreakDays: number;
+                                busiestDay: {
+                                    dateKey: string;
+                                    count: number;
+                                } | null;
+                                /** @enum {string} */
+                                source: 'notes' | 'activity';
+                                /** @enum {string} */
+                                chronotypeCode: 'nightOwl' | 'eveningGlow' | 'dayWalker' | 'earlyBird';
+                            };
+                            reactions: {
+                                receivedTotal: number;
+                                sentTotal: number;
+                                topReceived: {
+                                    reaction: string;
+                                    count: number;
+                                }[];
+                                topSent: {
+                                    reaction: string;
+                                    count: number;
+                                }[];
+                                topTextEmojis: {
+                                    name: string;
+                                    count: number;
+                                }[];
+                            };
+                            emojiUrls: {
+                                [key: string]: string;
+                            };
+                            highlights: {
+                                /** Format: id */
+                                id: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                                text: string;
+                                cw: string | null;
+                                url: string;
+                                reactionsCount: number;
+                                renoteCount: number;
+                                repliesCount: number;
+                            }[];
+                            social: {
+                                topPartners: {
+                                    /** Format: id */
+                                    id: string;
+                                    name: string;
+                                    username: string;
+                                    host: string | null;
+                                    handle: string;
+                                    avatarUrl: string | null;
+                                    score: number;
+                                }[];
+                                followersDelta: number;
+                                followingDelta: number;
+                                /** @enum {string} */
+                                source: 'notes' | 'reactions';
+                            };
+                            keywords: {
+                                word: string;
+                                df: number;
+                                /** @enum {string} */
+                                kind: 'phrase' | 'word';
+                            }[];
+                            achievements: {
+                                inYear: {
+                                    name: string;
+                                    unlockedAt: number;
+                                }[];
+                                totalCount: number;
+                            };
+                            persona: {
+                                /** @enum {string} */
+                                code: 'nightCreator' | 'originalRoaster' | 'socialSpark' | 'quietObserver' | 'steadySipper';
+                            };
+                        } | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

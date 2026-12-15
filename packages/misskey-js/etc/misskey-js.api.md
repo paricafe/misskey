@@ -2001,6 +2001,9 @@ declare namespace entities {
         IPinRequest,
         IPinResponse,
         IReadAnnouncementRequest,
+        IRecapAvailableResponse,
+        IRecapShowRequest,
+        IRecapShowResponse,
         IRegenerateTokenRequest,
         IRegistryGetRequest,
         IRegistryGetResponse,
@@ -2745,6 +2748,15 @@ type IPinResponse = operations['i___pin']['responses']['200']['content']['applic
 
 // @public (undocumented)
 type IReadAnnouncementRequest = operations['i___read-announcement']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IRecapAvailableResponse = operations['i___recap___available']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type IRecapShowRequest = operations['i___recap___show']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IRecapShowResponse = operations['i___recap___show']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type IRegenerateTokenRequest = operations['i___regenerate-token']['requestBody']['content']['application/json'];

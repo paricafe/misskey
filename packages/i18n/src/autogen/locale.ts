@@ -15061,4 +15061,42 @@ export interface Locale extends ILocale {
          */
         "presetRecap2026": string;
     };
+    "_recap": {
+        /**
+         * Pari Cafe {year} 年間まとめ
+         */
+        "tabTitle": ParameterizedString<"year">;
+        /**
+         * Pari Cafe と過ごして {days} 日。あなただけの {year} 年を振り返ろう。
+         */
+        "coverLead": ParameterizedString<"days" | "year">;
+        /**
+         * {year} 年のまとめを開く
+         */
+        "enterButton": ParameterizedString<"year">;
+        /**
+         * あなたの {year} 年を淹れています…
+         */
+        "loading": ParameterizedString<"year">;
+        /**
+         * 年間まとめの読み込みに失敗しました
+         */
+        "loadFailed": string;
+        /**
+         * 再試行
+         */
+        "retry": string;
+        /**
+         * 終了
+         */
+        "exit": string;
+        /**
+         * タイムラインにシェア
+         */
+        "shareButton": string;
+        /**
+         * 高画質 PNG を保存
+         */
+        "downloadPng": string;
+    };
 }

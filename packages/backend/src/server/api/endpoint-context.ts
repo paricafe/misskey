@@ -63,6 +63,7 @@ import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { QueueService } from '@/core/QueueService.js';
 import { ReactionService } from '@/core/ReactionService.js';
+import { RecapService } from '@/core/RecapService.js';
 import { RegistryApiService } from '@/core/RegistryApiService.js';
 import { RelayService } from '@/core/RelayService.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
@@ -260,6 +261,7 @@ const CLASS_SERVICES = {
 	queryService: QueryService,
 	queueService: QueueService,
 	reactionService: ReactionService,
+	recapService: RecapService,
 	registryApiService: RegistryApiService,
 	relayService: RelayService,
 	remoteUserResolveService: RemoteUserResolveService,

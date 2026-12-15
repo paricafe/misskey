@@ -4011,3 +4011,13 @@ _eventTab:
   iconGift: "ギフト"
   iconConfetti: "クラッカー"
   presetRecap2026: "Pari Cafe 2026 年間まとめ (recap-2026)"
+_recap:
+  tabTitle: "Pari Cafe {year} 年間まとめ"
+  coverLead: "Pari Cafe と過ごして {days} 日。あなただけの {year} 年を振り返ろう。"
+  enterButton: "{year} 年のまとめを開く"
+  loading: "あなたの {year} 年を淹れています…"
+  loadFailed: "年間まとめの読み込みに失敗しました"
+  retry: "再試行"
+  exit: "終了"
+  shareButton: "タイムラインにシェア"
+  downloadPng: "高画質 PNG を保存"

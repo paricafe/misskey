@@ -26,6 +26,7 @@ import { i2faEndpoints } from './endpoints/i-2fa.js';
 import { iAppsWebhooksEndpoints } from './endpoints/i-apps-webhooks.js';
 import { iCoreEndpoints } from './endpoints/i-core.js';
 import { iImportExportEndpoints } from './endpoints/i-import-export.js';
+import { iRecapEndpoints } from './endpoints/i-recap.js';
 import { notesCoreEndpoints } from './endpoints/notes-core.js';
 import { notesDmEndpoints } from './endpoints/notes-dm.js';
 import { notesInteractionsEndpoints } from './endpoints/notes-interactions.js';
@@ -64,6 +65,7 @@ export const endpointRegistry: Record<string, EndpointDef<any, any>> = {
 	...iAppsWebhooksEndpoints,
 	...iCoreEndpoints,
 	...iImportExportEndpoints,
+	...iRecapEndpoints,
 	...notesCoreEndpoints,
 	...notesDmEndpoints,
 	...notesInteractionsEndpoints,
