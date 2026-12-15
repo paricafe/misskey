@@ -735,7 +735,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	let orbitNodes: HTMLElement[] = [];
 	const renderSocial = () => {
-		const radarPartners = data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length);
+		const radarPartners = data.social.topPartners.filter((p) => p.id !== data.user.id).slice(0, RECAP_ORBIT_SLOTS.length);
 		q<HTMLElement>('[data-orbit-nodes]').innerHTML = radarPartners.map((p, i) => {
 			const slot = RECAP_ORBIT_SLOTS[i]!;
 			const borderMix = ORBIT_RING_BORDER_MIX[slot.ring] ?? 52;
@@ -830,7 +830,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	};
 
 	const renderMiniRadarMarkup = (): string => {
-		const partners = data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length);
+		const partners = data.social.topPartners.filter((p) => p.id !== data.user.id).slice(0, RECAP_ORBIT_SLOTS.length);
 		const ringsHtml = RECAP_ORBIT_RING_RADII
 			.map((r) => `<div class="rc-mini-radar-ring" style="--inset:${((1 - r) * 50).toFixed(1)}%"></div>`)
 			.join('');
@@ -879,7 +879,8 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			: '';
 
 		const showKeywords = state.posterModules.keywords && data.keywords.length > 0;
-		const showRadar = state.posterModules.radar && data.social.topPartners.length > 0;
+		const filteredPartners = data.social.topPartners.filter((p) => p.id !== data.user.id);
+		const showRadar = state.posterModules.radar && filteredPartners.length > 0;
 		const kwItems = data.keywords.slice(0, isPortrait ? 6 : 5);
 		const keywordsHtml = showKeywords
 			? `<div class="rc-poster-kw-wrap">${kwItems.map((k, idx) => `<span class="rc-poster-kw-pill ${idx === 0 ? 'primary' : ''}"># ${escapeHtml(k.word)}</span>`).join('')}</div>`
@@ -895,7 +896,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 		const topNamesHtml = state.anonFriends
 			? '<span class="rc-poster-radar-name-item">已开启好友隐私隐藏</span>'
-			: data.social.topPartners.slice(0, 3).map((p, idx) =>
+			: filteredPartners.slice(0, 3).map((p, idx) =>
 				`<span class="rc-poster-radar-name-item ${idx === 0 ? 'top' : ''}">${idx + 1}. ${escapeHtml(p.name)}</span>`,
 			).join('');
 
@@ -929,7 +930,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					<div class="rc-poster-radar-card">
 						${renderMiniRadarMarkup()}
 						<div class="rc-poster-radar-meta">
-							<span class="rc-poster-radar-eyebrow">馆内星轨（${data.social.topPartners.length} 位伙伴）</span>
+							<span class="rc-poster-radar-eyebrow">馆内星轨（${filteredPartners.length} 位伙伴）</span>
 							<div class="rc-poster-radar-names">${topNamesHtml}</div>
 						</div>
 					</div>

@@ -41,10 +41,10 @@ const SITE_CORPUS_MEM_CACHE_MS = 6 * 60 * 60 * 1000;
 const PAST_SITE_CORPUS_MEM_CACHE_MS = 24 * 60 * 60 * 1000;
 const SITE_CORPUS_REDIS_TTL_SEC = 24 * 60 * 60;
 const PAST_SITE_CORPUS_REDIS_TTL_SEC = 7 * 24 * 60 * 60;
-const SITE_CORPUS_SCHEMA_VERSION = 1;
+const SITE_CORPUS_SCHEMA_VERSION = 2;
 const SITE_CORPUS_MAX_USERS = 150;
 const SITE_CORPUS_NOTES_PER_USER = 40;
-const RECAP_SCHEMA_VERSION = 4;
+const RECAP_SCHEMA_VERSION = 5;
 const MAX_SCAN_NOTES = 20_000;
 const MAX_SCAN_REACTIONS = 30_000;
 
@@ -560,13 +560,13 @@ export class RecapService {
 				});
 		}
 
-		// Re-pack top social partners (filter blocked/muted/suspended in real time)
-		const eligiblePartners = payload.social.topPartners.filter((p) => !excludedUserIds.has(p.userId));
+		// Re-pack top social partners (strictly exclude self and filter blocked/muted/suspended in real time)
+		const eligiblePartners = payload.social.topPartners.filter((p) => p.userId !== me.id && !excludedUserIds.has(p.userId));
 		let topPartners: NonNullable<PackedRecapShowResult['recap']>['social']['topPartners'] = [];
 		if (eligiblePartners.length > 0) {
 			const partnerIds = eligiblePartners.map((p) => p.userId);
 			const users = await this.usersRepository.findBy({ id: In(partnerIds) });
-			const activeUsers = users.filter((u) => !u.isSuspended && !u.isDeleted);
+			const activeUsers = users.filter((u) => u.id !== me.id && !u.isSuspended && !u.isDeleted);
 			const packedUsers = await this.userEntityService.packMany(activeUsers, me, { schema: 'UserLite' });
 			const userMap = new Map(packedUsers.map((u) => [u.id, u]));
 			topPartners = eligiblePartners

@@ -281,8 +281,18 @@ describe('aggregateUserYearRecap', () => {
 					createdAt: new Date('2026-06-01T10:00:00Z'),
 					replyUserId: 'u-p1',
 				}),
+				makeNote({
+					id: 'n-self',
+					createdAt: new Date('2026-06-02T10:00:00Z'),
+					replyUserId: 'u-me',
+					renoteUserId: 'u-me',
+					mentions: ['u-me'],
+				}),
 			],
-			reactionsSent,
+			reactionsSent: [
+				{ id: 'r-self', createdAt: new Date('2026-06-03T10:00:00Z'), reaction: '❤️', targetUserId: 'u-me' },
+				...reactionsSent,
+			],
 			loggedInDates: ['2026/6/1'],
 			achievements: [],
 			followersDelta: 0,
@@ -290,7 +300,8 @@ describe('aggregateUserYearRecap', () => {
 			instanceLocalNotes: 100,
 		});
 
-		expect(result.schemaVersion).toBe(4);
+		expect(result.schemaVersion).toBe(5);
+		expect(result.social.topPartners.some((p) => p.userId === 'u-me')).toBe(false);
 		expect(result.social.topPartners.length).toBe(20);
 		expect(result.social.topPartners[0]).toEqual({ userId: 'u-p1', score: 4 });
 	});

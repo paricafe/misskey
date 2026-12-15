@@ -225,8 +225,8 @@ function drawMiniRadarCanvas(
 	}
 	ctx.restore();
 
-	// Center user avatar
-	const coreR = Math.max(10, outerR * 0.108);
+	// Center user avatar (compact core so ring-1 partner avatars have breathing room)
+	const coreR = Math.max(8, outerR * 0.092);
 	drawCircleAvatar(
 		ctx,
 		opts.avatarImg,
@@ -234,14 +234,14 @@ function drawMiniRadarCanvas(
 		cy,
 		coreR,
 		theme.accent,
-		3,
+		2.2,
 		theme.pillBg,
 		data.user.name.slice(0, 1).toUpperCase() || '✦',
 		theme.accent,
 	);
 
-	// 16 partner nodes across 5 rings
-	const partners = data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length);
+	// 16 partner nodes across 5 rings (defensively exclude self)
+	const partners = data.social.topPartners.filter((p) => p.id !== data.user.id).slice(0, RECAP_ORBIT_SLOTS.length);
 	partners.forEach((partner, idx) => {
 		const slot = RECAP_ORBIT_SLOTS[idx];
 		if (!slot) return;
@@ -531,7 +531,8 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 	const cleanQ = getRecapQuoteText(data, opts.quoteChoice);
 	const hasQuote = Boolean(cleanQ && selectedHighlight);
 	const showKeywords = opts.modules.keywords && data.keywords.length > 0;
-	const showRadar = opts.modules.radar && data.social.topPartners.length > 0;
+	const filteredPartners = data.social.topPartners.filter((p) => p.id !== data.user.id);
+	const showRadar = opts.modules.radar && filteredPartners.length > 0;
 	const extrasCount = (hasQuote ? 1 : 0) + (showKeywords ? 1 : 0) + (showRadar ? 1 : 0);
 
 	const pad = isPortrait ? 84 : 72;
@@ -602,14 +603,14 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 
 			ctx.fillStyle = t.fg;
 			ctx.font = '800 34px Lexend, system-ui, sans-serif';
-			ctx.fillText(`${data.social.topPartners.length} 位同频微光`, infoX, curY + 124);
+			ctx.fillText(`${filteredPartners.length} 位同频微光`, infoX, curY + 124);
 
 			ctx.fillStyle = t.muted;
 			ctx.font = '500 24px Lexend, system-ui, sans-serif';
 			if (opts.anonFriends) {
 				ctx.fillText('已开启好友隐私隐藏', infoX, curY + 178);
 			} else {
-				const topThree = data.social.topPartners.slice(0, 3);
+				const topThree = filteredPartners.slice(0, 3);
 				topThree.forEach((p, idx) => {
 					ctx.fillStyle = idx === 0 ? t.fg : t.muted;
 					ctx.font = `${idx === 0 ? 700 : 500} 24px Lexend, system-ui, sans-serif`;

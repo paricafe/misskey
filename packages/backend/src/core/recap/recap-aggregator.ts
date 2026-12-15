@@ -392,7 +392,9 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 			combinedPartnerScores.set(uid, (combinedPartnerScores.get(uid) ?? 0) + score);
 		}
 	}
+	combinedPartnerScores.delete(userId);
 	const topPartners = [...combinedPartnerScores.entries()]
+		.filter(([uid]) => uid !== userId)
 		.sort((a, b) => b[1] - a[1])
 		.slice(0, 32) // Keep extra buffer so real-time block/mute filtering still fills all 5 orbit rings (16 users)
 		.map(([uid, score]) => ({ userId: uid, score }));
@@ -495,7 +497,7 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		: 0;
 
 	return {
-		schemaVersion: 4,
+		schemaVersion: 5,
 		year,
 		tzOffsetMinutes,
 		isLowActivity,
