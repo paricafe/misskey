@@ -171,6 +171,114 @@ describe('extractRecapKeywords', () => {
 		expect(words).not.toContain('拉默铁骑萨姆降临');
 		expect(words).not.toContain('格拉默铁骑萨姆');
 	});
+
+	test('unifies hashtag and rescued text df and protects evergreen hobbies against cross-year over-demotion', () => {
+		// P0-2: Mixing hashtag and rescued text mentions of the same term must keep full union df = 6
+		for (const tagged of [0, 1, 2, 3, 6]) {
+			const notes = [
+				...Array.from({ length: 6 - tagged }, (_, i) => ({ text: `今天继续打丝之歌 ${i}` })),
+				...Array.from({ length: tagged }, (_, i) => ({ text: `打卡 #丝之歌 ${i}`, tags: ['丝之歌'] })),
+				...Array.from({ length: 4 }, (_, i) => ({ text: `今天天气还行 ${i}` })),
+			];
+			const kw = extractRecapKeywords(notes, 8).find((k) => k.word === '丝之歌');
+			expect(kw?.df).toBe(6);
+		}
+
+		// P0-1: 12-note evergreen works/hobbies must beat 2-note rare terms even under high two-year coverage
+		const evergreen = ['艾尔登法环', '原神', 'TypeScript', '咖啡', '猫咪', 'Switch', '星穹铁道', '塞尔达'];
+		const rare = ['Rust', 'Docker', 'Blender', 'Krita', 'Godot', 'Vim', 'Unity', 'Python'];
+		const prefixes = ['今天聊聊', '周末折腾', '晚间继续', '顺手看看', '最近迷上', '一直很爱', '又在研究', '每天必看', '熬夜刷完', '终于搞定', '心情不错聊', '换个角度看'];
+		const personal = [
+			...Array.from({ length: 12 }, (_, i) => ({ text: `${prefixes[i]}：${evergreen.join('，')}` })),
+			...Array.from({ length: 2 }, (_, i) => ({ text: `偶尔试试${i}：${rare.join('，')}` })),
+		];
+		const corpus53 = {
+			totalUsers: 150,
+			totalNotes: 6000,
+			tokenUsers: Object.fromEntries(evergreen.map((w) => [w.toLowerCase(), 53])),
+		};
+		const top8 = extractRecapKeywords(personal, 8, corpus53, corpus53).map((k) => k.word.toLowerCase());
+		for (const ev of evergreen) {
+			expect(top8).toContain(ev.toLowerCase());
+		}
+	});
+
+	test('protects titles, versioned names, tech terms, strips nested MFM/URLs cleanly, and deduplicates by true co-occurrence', () => {
+		const mixed = [
+			...Array.from({ length: 4 }, (_, i) => ({ text: `$[x2 $[fg.color=ff00aa $[bounce 好耶 ${i}]]]` })),
+			{ text: 'https://example.com/p0，原神新地图真好看' },
+			{ text: 'https://example.com/p1，原神深渊满星了' },
+			{ text: 'https://example.com/p2，原神抽卡欧气满满' },
+			{ text: 'https://example.com/p3，原神配乐真不错' },
+			...Array.from({ length: 4 }, (_, i) => ({ text: `喝咖啡 @alice 撸猫咪 ${i}` })),
+			...Array.from({ length: 4 }, () => ({ text: 'I want to go home and write Go with C++ and C#' })),
+		];
+		const mixedWords = extractRecapKeywords(mixed, 12).map((k) => k.word);
+		expect(mixedWords).toContain('原神');
+		expect(mixedWords).toContain('咖啡');
+		expect(mixedWords).toContain('猫咪');
+		expect(mixedWords).toContain('C++');
+		expect(mixedWords).toContain('C#');
+		expect(mixedWords).toContain('Go');
+		expect(mixedWords).not.toContain('go');
+		expect(mixedWords).not.toContain('fg.color');
+		expect(mixedWords).not.toContain('ff00aa');
+		expect(mixedWords).not.toContain('bounce');
+		expect(mixedWords).not.toContain('咖啡猫咪');
+
+		// Independent OpenAI and AI in separate notes must both survive deduplication
+		const indep = [
+			...Array.from({ length: 4 }, (_, i) => ({ text: `OpenAI 新模型发布 ${i}` })),
+			...Array.from({ length: 4 }, (_, i) => ({ text: `AI 编程工具效率高 ${i}` })),
+		];
+		const indepWords = extractRecapKeywords(indep, 8).map((k) => k.word);
+		expect(indepWords).toContain('OpenAI');
+		expect(indepWords.some((w) => w === 'AI' || w.startsWith('AI '))).toBe(true);
+
+		// 24 popular works/games/tech/memes must all hit Top 8 under both trending and two-year evergreen corpora
+		const make4 = (t: string) => [
+			{ text: `最近在聊 ${t}，体验真不错` },
+			{ text: `周末继续看 ${t}，感觉挺有意思` },
+			{ text: `关于 ${t} 今天又发现新东西` },
+			{ text: `还是最喜欢 ${t} 啦` },
+		];
+		const suite24: { expected: string; notes: { text: string }[] }[] = [
+			{ expected: '丝之歌', notes: [{ text: '今天继续打丝之歌' }, { text: '丝之歌地图设计绝了' }, { text: '买了丝之歌停不下来' }, { text: '丝之歌音乐真好听' }] },
+			{ expected: '氛围编程', notes: [{ text: '用AI工具做氛围编程' }, { text: '氛围编程效率太高了' }, { text: '昨晚试了氛围编程写脚本' }, { text: '越来越喜欢氛围编程' }] },
+			{ expected: '艾尔登法环', notes: [{ text: '玩过艾尔登法环手感回不去了' }, { text: '聊艾尔登法环剧情' }, { text: '艾尔登法环地图太宏大了' }, { text: '安利艾尔登法环给朋友' }] },
+			{ expected: '明日方舟', notes: [{ text: '今天打明日方舟肉鸽' }, { text: '明日方舟新活动剧情不错' }, { text: '刷了一晚明日方舟' }, { text: '明日方舟美术一直在线' }] },
+			{ expected: '黑神话悟空', notes: [{ text: '黑神话悟空第1章打完了' }, { text: '黑神话悟空第2章boss真难' }, { text: '通关黑神话悟空太爽了' }, { text: '黑神话悟空演出拉满' }] },
+			{ expected: '崩坏星穹铁道', notes: [{ text: '崩坏星穹铁道新主线真催泪' }, { text: '在玩崩坏星穹铁道' }, { text: '崩坏星穹铁道抽卡欧了' }, { text: '崩坏星穹铁道配乐好听' }] },
+			{ expected: '怪物猎人荒野', notes: [{ text: '联机打怪物猎人荒野' }, { text: '怪物猎人荒野太刀手感爽' }, { text: '怪物猎人荒野正式版冲了' }, { text: '昨晚刷怪物猎人荒野素材' }] },
+			{ expected: '博德之门3', notes: [{ text: '玩博德之门3停不下来' }, { text: '博德之门3第三章内容好多' }, { text: '终于把博德之门3通关了' }, { text: '博德之门3自由度太高' }] },
+			{ expected: '赛博朋克2077', notes: [{ text: '重玩赛博朋克2077' }, { text: '赛博朋克2077夜之城氛围无敌' }, { text: '赛博朋克2077往日之影绝了' }, { text: '逛赛博朋克2077街头' }] },
+			{ expected: '最终幻想14', notes: [{ text: '最终幻想14开荒零式' }, { text: '今晚打最终幻想14绝本' }, { text: '最终幻想14剧情太感人' }, { text: '最终幻想14拍了好多截图' }] },
+			{ expected: '葬送的芙莉莲', notes: [{ text: '追《葬送的芙莉莲》看哭了' }, { text: '二刷《葬送的芙莉莲》' }, { text: '《葬送的芙莉莲》配乐太顶' }, { text: '安利《葬送的芙莉莲》' }] },
+			{ expected: '肖申克的救赎', notes: [{ text: '重温《肖申克的救赎》' }, { text: '《肖申克的救赎》依旧经典' }, { text: '昨晚看了《肖申克的救赎》' }, { text: '推荐《肖申克的救赎》' }] },
+			{ expected: '原神', notes: [{ text: '原神新地图风景真好看' }, { text: '打原神深渊满星了' }, { text: '原神新角色挺可爱' }, { text: '今天逛原神须弥' }] },
+			{ expected: '绝区零', notes: [{ text: '绝区零新角色手感丝滑' }, { text: '玩绝区零战斗好爽' }, { text: '绝区零美术风格很潮' }, { text: '绝区零抽卡歪了' }] },
+			{ expected: 'Switch 2', notes: make4('Switch 2') },
+			{ expected: 'Claude Code', notes: make4('Claude Code') },
+			{ expected: 'GPT-5', notes: make4('GPT-5') },
+			{ expected: 'DeepSeek', notes: make4('DeepSeek') },
+			{ expected: 'TypeScript', notes: make4('TypeScript') },
+			{ expected: 'C++', notes: make4('C++') },
+			{ expected: 'C#', notes: make4('C#') },
+			{ expected: 'Go', notes: make4('Go') },
+			{ expected: '网友吕布', notes: [{ text: '网友吕布今天又发言了' }, { text: '笑死网友吕布太有梗' }, { text: '今天看到网友吕布新段子' }, { text: '网友吕布真是个传奇' }] },
+			{ expected: '开源项目', notes: [{ text: '维护了一个小型开源项目' }, { text: '给开源项目提了PR' }, { text: '发现很棒的开源项目' }, { text: '整理今年喜欢的开源项目' }] },
+		];
+		const filler = Array.from({ length: 6 }, (_, i) => ({ text: `今天上班摸鱼吃午饭，天气不错，下班回家睡大觉 ${i}` }));
+		for (const item of suite24) {
+			const notes = [...item.notes, ...filler];
+			const curOnly = { totalUsers: 150, totalNotes: 6000, tokenUsers: { [item.expected.toLowerCase()]: 60 } };
+			const emptyPrev = { totalUsers: 150, totalNotes: 6000, tokenUsers: {} };
+			const rNew = extractRecapKeywords(notes, 8, curOnly, emptyPrev);
+			const rEvergreen = extractRecapKeywords(notes, 8, curOnly, curOnly);
+			expect(rNew.some((k) => k.word.toLowerCase() === item.expected.toLowerCase())).toBe(true);
+			expect(rEvergreen.some((k) => k.word.toLowerCase() === item.expected.toLowerCase())).toBe(true);
+		}
+	});
 });
 
 describe('aggregateUserYearRecap', () => {
@@ -325,7 +433,7 @@ describe('aggregateUserYearRecap', () => {
 			instanceLocalNotes: 100,
 		});
 
-		expect(result.schemaVersion).toBe(6);
+		expect(result.schemaVersion).toBe(7);
 		expect(result.social.topPartners.some((p) => p.userId === 'u-me')).toBe(false);
 		expect(result.social.topPartners.length).toBe(20);
 		expect(result.social.topPartners[0]).toEqual({ userId: 'u-p1', score: 4 });
