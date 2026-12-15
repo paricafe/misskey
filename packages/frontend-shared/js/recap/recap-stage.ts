@@ -14,10 +14,13 @@ import {
 	formatAchievementLabel,
 	formatRecapShareText,
 	RECAP_CHRONOTYPE_HEADING,
+	RECAP_ORBIT_RING_RADII,
+	RECAP_ORBIT_SLOTS,
 	RECAP_PERSONA_COPY,
 } from './types.js';
 import type {
 	RecapData,
+	RecapPosterModules,
 	RecapQuoteChoice,
 	RecapRatio,
 	RecapSkin,
@@ -62,11 +65,8 @@ const ORB_CONFIGS = [
 	{ x: 50, y: 84, size: 86, speed: 1.65, drift: 0 },
 ] as const;
 
-const ORBIT_PHYSICS = [
-	{ radius: 96, speed: 1.3, phase: 0.4 },
-	{ radius: 132, speed: -0.95, phase: 2.5 },
-	{ radius: 162, speed: 0.72, phase: 4.5 },
-] as const;
+const ORBIT_RING_BORDER_MIX = [96, 84, 72, 60, 48] as const;
+const MINI_RADAR_DOT_PCT = [13.5, 12.2, 11.1, 10.1, 9.2] as const;
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -183,6 +183,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		ratio: RecapRatio;
 		skin: RecapSkin;
 		posterQuote: RecapQuoteChoice;
+		posterModules: RecapPosterModules;
 		sharing: boolean;
 	} = {
 		selectedMonth: peakMonthIdx,
@@ -192,11 +193,23 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		ratio: 'portrait',
 		skin: 'lavender',
 		posterQuote: data.highlights.length > 0 ? 0 : 'none',
+		posterModules: {
+			keywords: data.keywords.length > 0,
+			radar: data.social.topPartners.length > 0,
+		},
 		sharing: false,
 	};
 
+	const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+	let isReducedMotion = reducedMotionQuery.matches;
+	const hasFlipOrigin = Boolean(
+		!isReducedMotion
+		&& options.transitionOrigin
+		&& (options.transitionOrigin.logoRect || options.transitionOrigin.titleRect),
+	);
+
 	const overlay = window.document.createElement('div');
-	overlay.className = 'pari-recap-overlay';
+	overlay.className = hasFlipOrigin ? 'pari-recap-overlay pari-recap-overlay--flip' : 'pari-recap-overlay';
 	overlay.setAttribute('role', 'dialog');
 	overlay.setAttribute('aria-modal', 'true');
 	overlay.setAttribute('aria-label', `Pari Cafe ${year} 年度特调`);
@@ -343,13 +356,11 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					</div>
 				</div>
 
-				<!-- ACT 5A: Social Orbit -->
+				<!-- ACT 5A: Social Orbit (5-axis radar) -->
 				<div class="rc-stage-layer rc-act-split" data-act="social">
 					<div class="rc-col rc-orbit-col">
 						<div class="rc-orbit-stage" data-orbit-stage>
-							<div class="rc-orbit-ring" style="--inset:12%"></div>
-							<div class="rc-orbit-ring" style="--inset:25%"></div>
-							<div class="rc-orbit-ring" style="--inset:38%"></div>
+							${RECAP_ORBIT_RING_RADII.map((r) => `<div class="rc-orbit-ring" style="--inset:${((1 - r) * 50).toFixed(1)}%"></div>`).join('')}
 							<div data-orbit-nodes></div>
 						</div>
 					</div>
@@ -438,6 +449,26 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 						</div>
 					</div>
 
+					<div class="rc-studio-row">
+						<strong>卡片模块</strong>
+						<div class="rc-module-toggles" role="group" aria-label="选择海报附加模块">
+							<button
+								type="button"
+								class="rc-toggle-pill ${state.posterModules.keywords ? 'active' : ''}"
+								data-poster-mod="keywords"
+								aria-pressed="${state.posterModules.keywords ? 'true' : 'false'}"
+								${data.keywords.length === 0 ? 'disabled' : ''}
+							>✦ 年度关键词</button>
+							<button
+								type="button"
+								class="rc-toggle-pill ${state.posterModules.radar ? 'active' : ''}"
+								data-poster-mod="radar"
+								aria-pressed="${state.posterModules.radar ? 'true' : 'false'}"
+								${data.social.topPartners.length === 0 ? 'disabled' : ''}
+							>◎ 好友星轨</button>
+						</div>
+					</div>
+
 					<div class="rc-studio-actions">
 						<button type="button" class="rc-cta-primary" data-rc-share>一键发帖分享</button>
 						<button type="button" class="rc-text-action" data-rc-download>下载高清 PNG</button>
@@ -499,8 +530,16 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	let logoImgLoaded: HTMLImageElement | null = null;
 	let avatarImgLoaded: HTMLImageElement | null = null;
+	const partnerAvatarImgs = new Map<string, HTMLImageElement | null>();
 	void loadCorsSafeImage(logoUrl).then((img) => { logoImgLoaded = img; });
 	void loadCorsSafeImage(data.user.avatarUrl).then((img) => { avatarImgLoaded = img; });
+	for (const partner of data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length)) {
+		if (partner.avatarUrl) {
+			void loadCorsSafeImage(partner.avatarUrl).then((img) => {
+				partnerAvatarImgs.set(partner.id, img);
+			});
+		}
+	}
 
 	let toastTimer = 0;
 	const showToast = (msg: string) => {
@@ -509,9 +548,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		window.clearTimeout(toastTimer);
 		toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2800);
 	};
-
-	const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-	let isReducedMotion = reducedMotionQuery.matches;
 
 	// Hydrate Overview
 	const totalOverviewTarget = data.isLowActivity ? Math.max(ov.loggedInDays, ov.activeDays) : ov.totalNotes;
@@ -697,27 +733,39 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	let orbitNodes: HTMLElement[] = [];
 	const renderSocial = () => {
-		const partners = data.social.topPartners.slice(0, 3);
-		q<HTMLElement>('[data-orbit-nodes]').innerHTML = partners.map((p, i) => `
-			<div class="rc-orbit-node" data-idx="${i}">
-				<div class="rc-orbit-avatar">
-					${p.avatarUrl ? `<img src="${escapeHtml(p.avatarUrl)}" alt="${escapeHtml(p.name)}" class="${state.anonFriends ? 'rc-anon-blur' : ''}" />` : escapeHtml(p.name.slice(0, 1))}
+		const radarPartners = data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length);
+		q<HTMLElement>('[data-orbit-nodes]').innerHTML = radarPartners.map((p, i) => {
+			const slot = RECAP_ORBIT_SLOTS[i]!;
+			const borderMix = ORBIT_RING_BORDER_MIX[slot.ring] ?? 52;
+			const displayName = state.anonFriends ? `常客 ${i + 1}` : p.name;
+			const showTag = slot.ring === 0;
+			return `
+				<div class="rc-orbit-node" data-slot="${i}" title="${escapeHtml(displayName)}" style="--orb-sz:${slot.sizeDesktop}px;--orb-border-mix:${borderMix}%">
+					<div class="rc-orbit-avatar">
+						${p.avatarUrl ? `<img src="${escapeHtml(p.avatarUrl)}" alt="${escapeHtml(displayName)}" class="${state.anonFriends ? 'rc-anon-blur' : ''}" />` : escapeHtml(p.name.slice(0, 1))}
+					</div>
+					${showTag ? `<span class="rc-orbit-label ${state.anonFriends ? 'rc-anon-blur' : ''}">${escapeHtml(displayName)}</span>` : ''}
 				</div>
-				<span class="rc-orbit-label ${state.anonFriends ? 'rc-anon-blur' : ''}">${state.anonFriends ? `常客 ${i + 1}` : escapeHtml(p.name)}</span>
-			</div>
-		`).join('');
+			`;
+		}).join('');
 		orbitNodes = [...overlay.querySelectorAll<HTMLElement>('[data-orbit-nodes] .rc-orbit-node')];
 
 		const listHost = q<HTMLElement>('[data-partner-list]');
-		if (partners.length === 0) {
+		if (radarPartners.length === 0) {
 			listHost.innerHTML = `<p class="rc-prose" style="padding:14px 0;">这一年独自漫步在星海里，静候更多熟悉微光相遇。</p>`;
 			return;
 		}
-		listHost.innerHTML = partners.map((p, i) => `
+		const listPartners = radarPartners.slice(0, 4);
+		listHost.innerHTML = listPartners.map((p, i) => `
 			<div class="rc-partner-row">
-				<div style="min-width:0;">
-					<strong class="${state.anonFriends ? 'rc-anon-blur' : ''}" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${state.anonFriends ? `神秘常客 ${i + 1}` : escapeHtml(p.name)}</strong>
-					<span class="rc-prose ${state.anonFriends ? 'rc-anon-blur' : ''}" style="display:block;font-size:var(--rc-fs-sm);">${state.anonFriends ? '@******' : escapeHtml(p.handle)}</span>
+				<div class="rc-partner-row-left">
+					<div class="rc-partner-mini-av">
+						${p.avatarUrl ? `<img src="${escapeHtml(p.avatarUrl)}" alt="" class="${state.anonFriends ? 'rc-anon-blur' : ''}" />` : escapeHtml(p.name.slice(0, 1))}
+					</div>
+					<div style="min-width:0;">
+						<strong class="${state.anonFriends ? 'rc-anon-blur' : ''}" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${state.anonFriends ? `神秘常客 ${i + 1}` : escapeHtml(p.name)}</strong>
+						<span class="rc-prose ${state.anonFriends ? 'rc-anon-blur' : ''}" style="display:block;font-size:var(--rc-fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${state.anonFriends ? '@******' : escapeHtml(p.handle)}</span>
+					</div>
 				</div>
 				<strong class="tabular rc-accent" style="flex-shrink:0;">互动 ${p.score}</strong>
 			</div>
@@ -779,13 +827,45 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		});
 	};
 
+	const renderMiniRadarMarkup = (): string => {
+		const partners = data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length);
+		const ringsHtml = RECAP_ORBIT_RING_RADII
+			.map((r) => `<div class="rc-mini-radar-ring" style="--inset:${((1 - r) * 50).toFixed(1)}%"></div>`)
+			.join('');
+		const dotsHtml = partners.map((p, i) => {
+			const slot = RECAP_ORBIT_SLOTS[i]!;
+			const leftPct = 50 + Math.cos(slot.angle) * slot.radiusRatio * 50;
+			const topPct = 50 + Math.sin(slot.angle) * slot.radiusRatio * 50;
+			const dotPct = MINI_RADAR_DOT_PCT[slot.ring] ?? 9.5;
+			const inner = !state.anonFriends && p.avatarUrl
+				? `<img src="${escapeHtml(p.avatarUrl)}" alt="" />`
+				: (state.anonFriends ? '✦' : escapeHtml(p.name.slice(0, 1)));
+			return `<div class="rc-mini-radar-dot" style="left:${leftPct.toFixed(2)}%;top:${topPct.toFixed(2)}%;--dot-sz:${dotPct}%">${inner}</div>`;
+		}).join('');
+		return `
+			<div class="rc-mini-radar" aria-hidden="true">
+				${ringsHtml}
+				<img src="${escapeHtml(logoUrl)}" alt="" class="rc-mini-radar-logo" />
+				${dotsHtml}
+			</div>
+		`;
+	};
+
 	const renderPosterStage = () => {
-		const ratioClass = state.ratio === 'portrait' ? 'ratio-portrait' : 'ratio-square';
+		const isPortrait = state.ratio === 'portrait';
+		const ratioClass = isPortrait ? 'ratio-portrait' : 'ratio-square';
 		const skinClass = `skin-${state.skin}`;
 		const cleanQuote = getRecapQuoteText(data, state.posterQuote);
-		const maxLen = state.ratio === 'portrait' ? 44 : 32;
+		const maxLen = isPortrait ? 44 : 34;
 		const quoteLine = cleanQuote
 			? `<p class="rc-poster-quote-line">“${escapeHtml(cleanQuote.slice(0, maxLen))}${cleanQuote.length > maxLen ? '…' : ''}”</p>`
+			: '';
+
+		const showKeywords = state.posterModules.keywords && data.keywords.length > 0;
+		const showRadar = state.posterModules.radar && data.social.topPartners.length > 0;
+		const kwItems = data.keywords.slice(0, isPortrait ? 6 : 5);
+		const keywordsHtml = showKeywords
+			? `<div class="rc-poster-kw-wrap">${kwItems.map((k, idx) => `<span class="rc-poster-kw-pill ${idx === 0 ? 'primary' : ''}"># ${escapeHtml(k.word)}</span>`).join('')}</div>`
 			: '';
 
 		const firstVal = data.isLowActivity ? `${ov.loggedInDays} 天` : String(ov.totalNotes);
@@ -796,21 +876,24 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			? `<img src="${escapeHtml(data.user.avatarUrl)}" alt="" class="rc-poster-user-avatar" />`
 			: '';
 
-		q<HTMLElement>('[data-poster-slot]').innerHTML = `
-			<div class="rc-poster-surface ${ratioClass} ${skinClass}" data-poster-card>
-				<div class="rc-holo-sheen" aria-hidden="true"></div>
+		const topNamesText = state.anonFriends
+			? '已开启好友隐私隐藏'
+			: data.social.topPartners.slice(0, 3).map((p) => p.name).join(' · ');
+
+		const bodyHtml = isPortrait
+			? `
 				<div>
 					<div class="rc-poster-top">
 						<span class="rc-poster-brand-lock">
-							<img src="${escapeHtml(logoUrl)}" alt="" class="rc-poster-logo-mini" width="28" height="28" />
+							<img src="${escapeHtml(logoUrl)}" alt="" class="rc-poster-logo-mini" width="24" height="24" />
 							<span>Pari Cafe · ${year}</span>
 						</span>
 					</div>
 					<div class="rc-poster-user-row">
 						${posterAvatar}
 						<div style="min-width:0;">
-							<div style="font-size:0.85rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(data.user.name)}</div>
-							<div style="font-size:0.78rem;color:var(--p-muted);">${escapeHtml(data.user.handle)}</div>
+							<div style="font-size:0.82rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(data.user.name)}</div>
+							<div style="font-size:0.72rem;color:var(--p-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(data.user.handle)}</div>
 						</div>
 					</div>
 					<h3 class="rc-poster-headline">${escapeHtml(persona.title)}</h3>
@@ -823,8 +906,64 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					<div><div class="rc-poster-stat-val">${data.companionDays} 天</div><div class="rc-poster-stat-lbl">与 Pari Cafe 相伴</div></div>
 				</div>
 
-				${quoteLine}
+				${showRadar ? `
+					<div class="rc-poster-radar-card">
+						${renderMiniRadarMarkup()}
+						<div class="rc-poster-radar-meta">
+							<span class="rc-poster-radar-eyebrow">馆内星轨 · ${data.social.topPartners.length} 位伙伴</span>
+							<span class="rc-poster-radar-names">${escapeHtml(topNamesText)}</span>
+						</div>
+					</div>
+				` : ''}
 
+				${keywordsHtml}
+				${quoteLine}
+			`
+			: `
+				<div>
+					<div class="rc-poster-top">
+						<span class="rc-poster-brand-lock">
+							<img src="${escapeHtml(logoUrl)}" alt="" class="rc-poster-logo-mini" width="24" height="24" />
+							<span>Pari Cafe · ${year}</span>
+						</span>
+						<span class="rc-poster-user-compact">
+							${posterAvatar}
+							<span>${escapeHtml(data.user.name)}</span>
+						</span>
+					</div>
+					<h3 class="rc-poster-headline">${escapeHtml(persona.title)}</h3>
+				</div>
+
+				${showRadar ? `
+					<div class="rc-poster-sq-body">
+						<div class="rc-poster-metrics">
+							<div class="rc-poster-sq-stat-card"><div class="rc-poster-stat-val">${firstVal}</div><div class="rc-poster-stat-lbl">${firstLbl}</div></div>
+							<div class="rc-poster-sq-stat-card"><div class="rc-poster-stat-val">${secondVal}</div><div class="rc-poster-stat-lbl">${secondLbl}</div></div>
+							<div class="rc-poster-sq-stat-card"><div class="rc-poster-stat-val">${followersSigned}</div><div class="rc-poster-stat-lbl">粉丝变化</div></div>
+							<div class="rc-poster-sq-stat-card"><div class="rc-poster-stat-val">${data.companionDays} 天</div><div class="rc-poster-stat-lbl">相伴天数</div></div>
+						</div>
+						<div class="rc-poster-radar-card rc-poster-radar-card--sq">
+							${renderMiniRadarMarkup()}
+							<span class="rc-poster-radar-eyebrow">馆内星轨</span>
+						</div>
+					</div>
+				` : `
+					<div class="rc-poster-metrics">
+						<div><div class="rc-poster-stat-val">${firstVal}</div><div class="rc-poster-stat-lbl">${firstLbl}</div></div>
+						<div><div class="rc-poster-stat-val">${secondVal}</div><div class="rc-poster-stat-lbl">${secondLbl}</div></div>
+						<div><div class="rc-poster-stat-val">${followersSigned}</div><div class="rc-poster-stat-lbl">年度粉丝变化</div></div>
+						<div><div class="rc-poster-stat-val">${data.companionDays} 天</div><div class="rc-poster-stat-lbl">与 Pari Cafe 相伴</div></div>
+					</div>
+				`}
+
+				${keywordsHtml}
+				${quoteLine}
+			`;
+
+		q<HTMLElement>('[data-poster-slot]').innerHTML = `
+			<div class="rc-poster-surface ${ratioClass} ${skinClass}" data-poster-card>
+				<div class="rc-holo-sheen" aria-hidden="true"></div>
+				${bodyHtml}
 				<div class="rc-poster-foot">
 					<span>${escapeHtml(data.instance.host)}</span>
 					<span>#PariCafe #${year}Recap</span>
@@ -889,7 +1028,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		if (or.width > 0) {
 			anchors.orbitX = (or.left + or.width / 2) - scx;
 			anchors.orbitY = (or.top + or.height / 2) - scy;
-			anchors.orbitScale = (or.width * 0.23) / baseImgSize;
+			anchors.orbitScale = (or.width * 0.145) / baseImgSize;
 		}
 
 		actRhythm.style.transform = prevR;
@@ -980,6 +1119,33 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	let smoothP = 0;
 	let personaPopped = false;
 
+	type FlipIntroState = {
+		startMs: number;
+		durationMs: number;
+		logoDx: number;
+		logoDy: number;
+		logoScaleFrom: number;
+		titleDx: number;
+		titleDy: number;
+		titleScaleFrom: number;
+	};
+	let flipIntro: FlipIntroState | null = null;
+	const heroSecondaryEls = [
+		q<HTMLElement>('.rc-hero-user-row'),
+		q<HTMLElement>('[data-act="hero"] > .rc-prose'),
+		q<HTMLElement>('.rc-hero-actions'),
+		q<HTMLElement>('.rc-stage-readout'),
+		q<HTMLElement>('.rc-timeline-rail'),
+	];
+
+	const clearFlipIntroStyles = () => {
+		heroWordmark.style.transform = '';
+		for (const el of heroSecondaryEls) {
+			el.style.opacity = '';
+			el.style.transform = '';
+		}
+	};
+
 	const applyTimeline = (p: number, now: number) => {
 		const col = sampleColorState(p);
 		activeOrbs = col.orbs;
@@ -1045,8 +1211,35 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		];
 		const lf = sampleTrack(p, logoFrames);
 		const idleSpin = isReducedMotion ? 0 : (now * 0.014) % 360;
+		let logoX = lf.x;
+		let logoY = lf.y;
+		let logoS = lf.s;
+		let heroWordmarkFlipTransform = '';
+
+		if (flipIntro) {
+			const introRaw = clamp01((now - flipIntro.startMs) / flipIntro.durationMs);
+			if (introRaw >= 1) {
+				flipIntro = null;
+				clearFlipIntroStyles();
+			} else {
+				const ease = 1 - Math.pow(1 - introRaw, 4.2);
+				const rem = 1 - ease;
+				logoX += flipIntro.logoDx * rem;
+				logoY += flipIntro.logoDy * rem;
+				logoS *= lerp(flipIntro.logoScaleFrom, 1, ease);
+				const tScale = lerp(flipIntro.titleScaleFrom, 1, ease);
+				heroWordmarkFlipTransform = `translate3d(${(flipIntro.titleDx * rem).toFixed(1)}px, ${(flipIntro.titleDy * rem).toFixed(1)}px, 0) scale(${tScale.toFixed(4)})`;
+				const secAlpha = smoothstep(clamp01((introRaw - 0.24) / 0.76));
+				const secY = (1 - secAlpha) * 16;
+				for (const el of heroSecondaryEls) {
+					el.style.opacity = secAlpha.toFixed(3);
+					el.style.transform = `translate3d(0, ${secY.toFixed(1)}px, 0)`;
+				}
+			}
+		}
+
 		logoActor.style.opacity = lf.o.toFixed(3);
-		logoActor.style.transform = `translate3d(${lf.x.toFixed(1)}px, ${lf.y.toFixed(1)}px, 0) scale(${lf.s.toFixed(3)}) rotate(${lf.r.toFixed(1)}deg)`;
+		logoActor.style.transform = `translate3d(${logoX.toFixed(1)}px, ${logoY.toFixed(1)}px, 0) scale(${logoS.toFixed(3)}) rotate(${lf.r.toFixed(1)}deg)`;
 		logoRing.style.opacity = lf.ring.toFixed(3);
 		logoRing.style.transform = `rotate(${idleSpin.toFixed(1)}deg)`;
 		logoHalo.style.opacity = lf.o > 0.5 ? '0.9' : '0.2';
@@ -1056,6 +1249,9 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		const a1Push = range(p, 0.00, 0.125);
 		setLayerVis(actHero, a1, -a1Push * 65, 1 + a1Push * 0.14);
 		heroWordmark.style.letterSpacing = `${(-0.045 + a1Push * 0.06).toFixed(4)}em`;
+		if (heroWordmarkFlipTransform) {
+			heroWordmark.style.transform = heroWordmarkFlipTransform;
+		}
 
 		// Act 2
 		const a2 = band(p, 0.13, 0.175, 0.265, 0.305);
@@ -1116,16 +1312,20 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			highlightWrap.style.transform = `rotateX(${(lerp(24, 0, enter) - exit * 16).toFixed(1)}deg) translate3d(0, ${(lerp(70, 0, enter) - exit * 60).toFixed(1)}px, 0) scale(${(lerp(0.86, 1, enter) - exit * 0.06).toFixed(3)})`;
 		}
 
-		// Act 5A
+		// Act 5A (5-axis social orbit)
 		setLayerVis(actSocial, a5a, a5aY, 1);
 		if (a5a > 0.01) {
 			const stageEl = q<HTMLElement>('[data-orbit-stage]');
-			const scale = Math.min(1, (stageEl.clientWidth || 370) / 370);
-			const spinBase = p * 18 + (isReducedMotion ? 0 : now * 0.00025);
+			const stageWidth = stageEl.clientWidth || 410;
+			const stageHalf = stageWidth / 2;
+			const isCompactOrbit = stageWidth < 360;
+			const spinBase = p * 12 + (isReducedMotion ? 0 : now * 0.00018);
 			orbitNodes.forEach((node) => {
-				const ph = ORBIT_PHYSICS[Number(node.dataset.idx)] ?? ORBIT_PHYSICS[0];
-				const theta = ph.phase + spinBase * ph.speed;
-				const r = ph.radius * scale;
+				const slot = RECAP_ORBIT_SLOTS[Number(node.dataset.slot)] ?? RECAP_ORBIT_SLOTS[0]!;
+				const theta = slot.angle + spinBase * slot.speed;
+				const r = slot.radiusRatio * stageHalf;
+				const sz = isCompactOrbit ? slot.sizeMobile : slot.sizeDesktop;
+				node.style.setProperty('--orb-sz', `${sz}px`);
 				node.style.transform = `translate(calc(-50% + ${(Math.cos(theta) * r).toFixed(1)}px), calc(-50% + ${(Math.sin(theta) * r).toFixed(1)}px))`;
 			});
 		}
@@ -1184,6 +1384,18 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	q<HTMLInputElement>('[data-anon-toggle]').addEventListener('change', (ev) => {
 		state.anonFriends = (ev.target as HTMLInputElement).checked;
 		renderSocial();
+		renderPosterStage();
+	});
+
+	qAll<HTMLButtonElement>('[data-poster-mod]').forEach((btn) => {
+		btn.addEventListener('click', () => {
+			const mod = btn.dataset.posterMod as keyof RecapPosterModules | undefined;
+			if (!mod) return;
+			state.posterModules[mod] = !state.posterModules[mod];
+			btn.classList.toggle('active', state.posterModules[mod]);
+			btn.setAttribute('aria-pressed', state.posterModules[mod] ? 'true' : 'false');
+			renderPosterStage();
+		});
 	});
 
 	qAll<HTMLButtonElement>('[data-ratio]').forEach((btn) => {
@@ -1216,8 +1428,11 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			ratio: state.ratio,
 			skin: state.skin,
 			quoteChoice: state.posterQuote,
+			modules: state.posterModules,
+			anonFriends: state.anonFriends,
 			logoImg: logoImgLoaded,
 			avatarImg: avatarImgLoaded,
+			partnerAvatarImgs,
 		});
 		const a = window.document.createElement('a');
 		a.download = `pari-cafe-${year}-${state.ratio}-${state.skin}.png`;
@@ -1238,8 +1453,11 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 				ratio: state.ratio,
 				skin: state.skin,
 				quoteChoice: state.posterQuote,
+				modules: state.posterModules,
+				anonFriends: state.anonFriends,
 				logoImg: logoImgLoaded,
 				avatarImg: avatarImgLoaded,
+				partnerAvatarImgs,
 			});
 			const blob = await canvasToPngBlob(canvas);
 			await options.onShare({
@@ -1287,10 +1505,50 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const ro = new ResizeObserver(() => resizeCanvases());
 	ro.observe(overlay);
 
-	// Initial measurement & loop
+	// Initial measurement, optional FLIP entrance from cover, & loop
 	resizeCanvases();
-	if (!isReducedMotion) applyTimeline(0, performance.now());
-	else {
+	if (!isReducedMotion) {
+		const now0 = performance.now();
+		applyTimeline(0, now0);
+		if (hasFlipOrigin && options.transitionOrigin) {
+			const originLogo = options.transitionOrigin.logoRect;
+			const originTitle = options.transitionOrigin.titleRect;
+			const targetLogo = logoActor.getBoundingClientRect();
+			const targetTitle = heroWordmark.getBoundingClientRect();
+
+			const logoDx = originLogo && targetLogo.width > 0
+				? (originLogo.left + originLogo.width / 2) - (targetLogo.left + targetLogo.width / 2)
+				: 0;
+			const logoDy = originLogo && targetLogo.height > 0
+				? (originLogo.top + originLogo.height / 2) - (targetLogo.top + targetLogo.height / 2)
+				: 0;
+			const logoScaleFrom = originLogo && targetLogo.width > 0
+				? Math.max(0.45, Math.min(1.35, originLogo.width / targetLogo.width))
+				: 0.82;
+
+			const titleDx = originTitle && targetTitle.width > 0
+				? (originTitle.left + originTitle.width / 2) - (targetTitle.left + targetTitle.width / 2)
+				: 0;
+			const titleDy = originTitle && targetTitle.height > 0
+				? (originTitle.top + originTitle.height / 2) - (targetTitle.top + targetTitle.height / 2)
+				: 0;
+			const titleScaleFrom = originTitle && targetTitle.width > 0 && targetTitle.height > 0
+				? Math.max(0.42, Math.min(1.2, Math.min(originTitle.width / targetTitle.width, originTitle.height / targetTitle.height)))
+				: 0.72;
+
+			flipIntro = {
+				startMs: now0,
+				durationMs: 680,
+				logoDx,
+				logoDy,
+				logoScaleFrom,
+				titleDx,
+				titleDy,
+				titleScaleFrom,
+			};
+			applyTimeline(0, now0);
+		}
+	} else {
 		ovCountEl.textContent = totalOverviewTarget.toLocaleString();
 		reactNumEl.textContent = reactTotalTarget.toLocaleString();
 		streakNumEl.textContent = `${rh.longestStreakDays} 天`;

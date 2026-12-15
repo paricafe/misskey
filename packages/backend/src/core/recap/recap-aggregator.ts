@@ -337,12 +337,25 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		}
 	}
 
-	// Partners: prefer notes interactions, fall back to reactions sent for quiet users
+	// Partners: combine notes interactions + reactions sent so 5-ring radar has rich coverage;
+	// keep source = 'reactions' for quiet users with no note interactions
 	const useReactionPartners = partnerScoreFromNotes.size === 0 && partnerScoreFromReactions.size > 0;
-	const partnerSourceMap = useReactionPartners ? partnerScoreFromReactions : partnerScoreFromNotes;
-	const topPartners = [...partnerSourceMap.entries()]
+	const combinedPartnerScores = new Map<string, number>();
+	if (useReactionPartners) {
+		for (const [uid, score] of partnerScoreFromReactions.entries()) {
+			combinedPartnerScores.set(uid, score);
+		}
+	} else {
+		for (const [uid, score] of partnerScoreFromNotes.entries()) {
+			combinedPartnerScores.set(uid, score);
+		}
+		for (const [uid, score] of partnerScoreFromReactions.entries()) {
+			combinedPartnerScores.set(uid, (combinedPartnerScores.get(uid) ?? 0) + score);
+		}
+	}
+	const topPartners = [...combinedPartnerScores.entries()]
 		.sort((a, b) => b[1] - a[1])
-		.slice(0, 12) // Keep extra buffer so real-time block/mute filtering still leaves Top 3
+		.slice(0, 32) // Keep extra buffer so real-time block/mute filtering still fills all 5 orbit rings (16 users)
 		.map(([uid, score]) => ({ userId: uid, score }));
 
 	highlightCandidates.sort((a, b) => b.score - a.score || b.createdAt - a.createdAt);
@@ -388,7 +401,7 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		: 0;
 
 	return {
-		schemaVersion: 1,
+		schemaVersion: 2,
 		year,
 		tzOffsetMinutes,
 		isLowActivity,

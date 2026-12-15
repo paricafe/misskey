@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div class="pari-recap-cover-wrap pari-recap-cover-wrap--bleed">
 	<section class="pari-recap-cover-card" :aria-label="i18n.tsx._recap.tabTitle({ year: RECAP_YEAR })">
-		<div class="pari-recap-cover-logo-box" aria-hidden="true">
+		<div ref="logoBoxEl" class="pari-recap-cover-logo-box" aria-hidden="true">
 			<svg class="pari-recap-cover-ring" viewBox="0 0 280 280">
 				<defs>
 					<path :id="ringId" d="M 140,140 m -116,0 a 116,116 0 1,1 232,0 a 116,116 0 1,1 -232,0"/>
@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<img :src="logoUrl" alt="" class="pari-recap-cover-logo"/>
 		</div>
 
-		<h2 class="pari-recap-cover-title">
+		<h2 ref="titleEl" class="pari-recap-cover-title">
 			<span>Pari Cafe</span>
 			<span class="pari-recap-cover-year">{{ RECAP_YEAR }}</span>
 		</h2>
@@ -57,7 +57,7 @@ import '@@/js/recap/recap-cover.css';
 import '@@/js/recap/recap-stage.css';
 import { mountRecapStage } from '@@/js/recap/recap-stage.js';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
-import type { RecapData, RecapShowResponse } from '@@/js/recap/types.js';
+import type { RecapData, RecapShowResponse, RecapTransitionOrigin } from '@@/js/recap/types.js';
 import { $i } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
@@ -78,6 +78,8 @@ const loading = ref(false);
 const loadError = ref(false);
 const fullscreenOpen = ref(false);
 const fullscreenHostEl = useTemplateRef<HTMLDivElement>('fullscreenHostEl');
+const logoBoxEl = useTemplateRef<HTMLDivElement>('logoBoxEl');
+const titleEl = useTemplateRef<HTMLHeadingElement>('titleEl');
 let stageHandle: { destroy: () => void } | null = null;
 let pushedHistoryState = false;
 
@@ -139,7 +141,19 @@ function closeFullscreen(popHistory = true): void {
 	}
 }
 
-async function openFullscreen(data: RecapData): Promise<void> {
+function captureTransitionOrigin(): RecapTransitionOrigin {
+	const toRect = (el: HTMLElement | null) => {
+		if (!el) return null;
+		const r = el.getBoundingClientRect();
+		return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+	};
+	return {
+		logoRect: toRect(logoBoxEl.value),
+		titleRect: toRect(titleEl.value),
+	};
+}
+
+async function openFullscreen(data: RecapData, transitionOrigin: RecapTransitionOrigin): Promise<void> {
 	fullscreenOpen.value = true;
 	await nextTick();
 	const host = fullscreenHostEl.value;
@@ -154,6 +168,7 @@ async function openFullscreen(data: RecapData): Promise<void> {
 	stageHandle = mountRecapStage(host, {
 		data,
 		logoUrl: logoUrl.value,
+		transitionOrigin,
 		onShare: async ({ blob, filename, altText, text }) => {
 			const uploaded = await uploadFile(blob, { name: filename, caption: altText }).filePromise;
 			await os.post({
@@ -168,7 +183,8 @@ async function openFullscreen(data: RecapData): Promise<void> {
 async function onEnterClick(): Promise<void> {
 	const data = recapData.value ?? await fetchRecap();
 	if (!data) return;
-	await openFullscreen(data);
+	const origin = captureTransitionOrigin();
+	await openFullscreen(data, origin);
 }
 
 onUnmounted(() => {

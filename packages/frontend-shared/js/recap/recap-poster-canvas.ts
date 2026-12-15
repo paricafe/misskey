@@ -3,15 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { RECAP_PERSONA_COPY } from './types.js';
-import type { RecapData, RecapQuoteChoice, RecapRatio, RecapSkin } from './types.js';
+import { RECAP_ORBIT_RING_RADII, RECAP_ORBIT_SLOTS, RECAP_PERSONA_COPY } from './types.js';
+import type { RecapData, RecapPosterModules, RecapQuoteChoice, RecapRatio, RecapSkin } from './types.js';
 
 export type RenderPosterOptions = {
 	ratio: RecapRatio;
 	skin: RecapSkin;
 	quoteChoice: RecapQuoteChoice;
+	modules: RecapPosterModules;
+	anonFriends?: boolean;
 	logoImg?: HTMLImageElement | null;
 	avatarImg?: HTMLImageElement | null;
+	partnerAvatarImgs?: ReadonlyMap<string, HTMLImageElement | null>;
 };
 
 type PosterTheme = {
@@ -20,8 +23,11 @@ type PosterTheme = {
 	fg: string;
 	muted: string;
 	accent: string;
+	accentFg: string;
 	card: string;
+	pillBg: string;
 	stroke: string;
+	ringStroke: string;
 	logoTint: string | null;
 };
 
@@ -32,8 +38,11 @@ const POSTER_THEMES: Record<RecapSkin, PosterTheme> = {
 		fg: '#f8f4fc',
 		muted: 'rgba(248,244,252,0.72)',
 		accent: '#e9c6fc',
-		card: 'rgba(255,255,255,0.08)',
-		stroke: 'rgba(233,198,252,0.34)',
+		accentFg: '#180c24',
+		card: 'rgba(255,255,255,0.075)',
+		pillBg: 'rgba(233,198,252,0.14)',
+		stroke: 'rgba(233,198,252,0.3)',
+		ringStroke: 'rgba(233,198,252,0.28)',
 		logoTint: null,
 	},
 	porcelain: {
@@ -42,8 +51,11 @@ const POSTER_THEMES: Record<RecapSkin, PosterTheme> = {
 		fg: '#141219',
 		muted: 'rgba(20,18,25,0.68)',
 		accent: '#7e3bad',
+		accentFg: '#ffffff',
 		card: 'rgba(20,18,25,0.045)',
+		pillBg: 'rgba(126,59,173,0.1)',
 		stroke: 'rgba(126,59,173,0.22)',
+		ringStroke: 'rgba(126,59,173,0.24)',
 		logoTint: '#7e3bad',
 	},
 	roast: {
@@ -52,11 +64,16 @@ const POSTER_THEMES: Record<RecapSkin, PosterTheme> = {
 		fg: '#211912',
 		muted: 'rgba(33,25,18,0.68)',
 		accent: '#7a4b1e',
+		accentFg: '#ffffff',
 		card: 'rgba(33,25,18,0.05)',
+		pillBg: 'rgba(122,75,30,0.11)',
 		stroke: 'rgba(122,75,30,0.24)',
+		ringStroke: 'rgba(122,75,30,0.26)',
 		logoTint: '#7a4b1e',
 	},
 };
+
+const RADAR_RING_AVATAR_SCALE = [0.102, 0.093, 0.085, 0.077, 0.069] as const;
 
 export function loadCorsSafeImage(src: string | null | undefined): Promise<HTMLImageElement | null> {
 	if (!src) return Promise.resolve(null);
@@ -85,16 +102,17 @@ export function buildPosterAltText(data: RecapData): string {
 }
 
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+	const cr = Math.min(r, w / 2, h / 2);
 	ctx.beginPath();
-	ctx.moveTo(x + r, y);
-	ctx.arcTo(x + w, y, x + w, y + h, r);
-	ctx.arcTo(x + w, y + h, x, y + h, r);
-	ctx.arcTo(x, y + h, x, y, r);
-	ctx.arcTo(x, y, x + w, y, r);
+	ctx.moveTo(x + cr, y);
+	ctx.arcTo(x + w, y, x + w, y + h, cr);
+	ctx.arcTo(x + w, y + h, x, y + h, cr);
+	ctx.arcTo(x, y + h, x, y, cr);
+	ctx.arcTo(x, y, x + w, y, cr);
 	ctx.closePath();
 }
 
-function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number, maxLines = 3): void {
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number, maxLines = 3): number {
 	let line = '';
 	let cy = y;
 	let lineCount = 0;
@@ -104,7 +122,7 @@ function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, x: number, 
 			lineCount++;
 			if (lineCount >= maxLines) {
 				ctx.fillText(`${line.slice(0, -1)}…`, x, cy);
-				return;
+				return cy + lineH;
 			}
 			ctx.fillText(line, x, cy);
 			line = ch;
@@ -113,7 +131,11 @@ function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, x: number, 
 			line = test;
 		}
 	}
-	if (line) ctx.fillText(line, x, cy);
+	if (line) {
+		ctx.fillText(line, x, cy);
+		cy += lineH;
+	}
+	return cy;
 }
 
 function drawTintedLogo(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null | undefined, x: number, y: number, size: number, tint: string | null): void {
@@ -123,30 +145,161 @@ function drawTintedLogo(ctx: CanvasRenderingContext2D, img: HTMLImageElement | n
 		return;
 	}
 	const off = window.document.createElement('canvas');
-	off.width = size;
-	off.height = size;
+	off.width = Math.max(1, Math.round(size));
+	off.height = Math.max(1, Math.round(size));
 	const octx = off.getContext('2d');
 	if (!octx) return;
-	octx.drawImage(img, 0, 0, size, size);
+	octx.drawImage(img, 0, 0, off.width, off.height);
 	octx.globalCompositeOperation = 'source-in';
 	octx.fillStyle = tint;
-	octx.fillRect(0, 0, size, size);
-	ctx.drawImage(off, x, y);
+	octx.fillRect(0, 0, off.width, off.height);
+	ctx.drawImage(off, x, y, size, size);
 }
 
-function drawCircleAvatar(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null | undefined, cx: number, cy: number, r: number, borderCol: string): void {
-	if (!img || !img.complete || !img.naturalWidth) return;
+function drawCircleAvatar(
+	ctx: CanvasRenderingContext2D,
+	img: HTMLImageElement | null | undefined,
+	cx: number,
+	cy: number,
+	r: number,
+	borderCol: string,
+	lineWidth = 4,
+	fallbackBg?: string,
+	fallbackLabel?: string,
+	fallbackFg?: string,
+): void {
 	ctx.save();
 	ctx.beginPath();
 	ctx.arc(cx, cy, r, 0, Math.PI * 2);
 	ctx.clip();
-	ctx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
+	if (img && img.complete && img.naturalWidth > 0) {
+		ctx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
+	} else {
+		ctx.fillStyle = fallbackBg ?? borderCol;
+		ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+		if (fallbackLabel) {
+			ctx.fillStyle = fallbackFg ?? '#ffffff';
+			ctx.font = `700 ${Math.max(10, Math.round(r * 0.95))}px Lexend, system-ui, sans-serif`;
+			ctx.textAlign = 'center';
+			ctx.textBaseline = 'middle';
+			ctx.fillText(fallbackLabel, cx, cy + 1);
+			ctx.textAlign = 'left';
+			ctx.textBaseline = 'alphabetic';
+		}
+	}
 	ctx.restore();
 	ctx.strokeStyle = borderCol;
-	ctx.lineWidth = 4;
+	ctx.lineWidth = lineWidth;
 	ctx.beginPath();
 	ctx.arc(cx, cy, r, 0, Math.PI * 2);
 	ctx.stroke();
+}
+
+function drawMiniRadarCanvas(
+	ctx: CanvasRenderingContext2D,
+	cx: number,
+	cy: number,
+	outerR: number,
+	data: RecapData,
+	opts: RenderPosterOptions,
+	theme: PosterTheme,
+): void {
+	// Soft center glow
+	const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, outerR * 0.6);
+	glow.addColorStop(0, theme.pillBg);
+	glow.addColorStop(1, 'rgba(0,0,0,0)');
+	ctx.fillStyle = glow;
+	ctx.beginPath();
+	ctx.arc(cx, cy, outerR * 0.6, 0, Math.PI * 2);
+	ctx.fill();
+
+	// 5 concentric dashed rings
+	ctx.save();
+	ctx.strokeStyle = theme.ringStroke;
+	ctx.lineWidth = 1.6;
+	ctx.setLineDash([4, 5]);
+	for (const ratio of RECAP_ORBIT_RING_RADII) {
+		ctx.beginPath();
+		ctx.arc(cx, cy, outerR * ratio, 0, Math.PI * 2);
+		ctx.stroke();
+	}
+	ctx.restore();
+
+	// Center logo
+	const logoSize = outerR * 0.28;
+	drawTintedLogo(ctx, opts.logoImg, cx - logoSize / 2, cy - logoSize / 2, logoSize, theme.logoTint);
+
+	// 16 partner nodes across 5 rings
+	const partners = data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length);
+	partners.forEach((partner, idx) => {
+		const slot = RECAP_ORBIT_SLOTS[idx];
+		if (!slot) return;
+		const dist = outerR * slot.radiusRatio;
+		const nx = cx + Math.cos(slot.angle) * dist;
+		const ny = cy + Math.sin(slot.angle) * dist;
+		const r = Math.max(7, outerR * (RADAR_RING_AVATAR_SCALE[slot.ring] ?? 0.07));
+		const img = opts.anonFriends ? null : (opts.partnerAvatarImgs?.get(partner.id) ?? null);
+		const label = opts.anonFriends ? '✦' : (partner.name.slice(0, 1).toUpperCase() || '·');
+		drawCircleAvatar(
+			ctx,
+			img,
+			nx,
+			ny,
+			r,
+			slot.ring <= 1 ? theme.accent : theme.stroke,
+			slot.ring === 0 ? 3 : 2,
+			theme.pillBg,
+			label,
+			theme.accent,
+		);
+	});
+}
+
+function drawKeywordPillsCanvas(
+	ctx: CanvasRenderingContext2D,
+	keywords: { word: string; df: number }[],
+	x: number,
+	y: number,
+	maxW: number,
+	theme: PosterTheme,
+	maxRows: number,
+	fontSize: number,
+	pillH: number,
+): number {
+	const padX = Math.round(fontSize * 0.82);
+	const gapX = 14;
+	const gapY = 14;
+	let cx = x;
+	let cy = y;
+	let row = 0;
+
+	ctx.font = `700 ${fontSize}px Lexend, system-ui, sans-serif`;
+	for (let i = 0; i < keywords.length; i++) {
+		const kw = keywords[i];
+		if (!kw) continue;
+		const label = `# ${kw.word}`;
+		const textW = ctx.measureText(label).width;
+		const pillW = Math.min(maxW, textW + padX * 2);
+		if (cx > x && cx + pillW > x + maxW) {
+			row++;
+			if (row >= maxRows) break;
+			cx = x;
+			cy += pillH + gapY;
+		}
+		ctx.fillStyle = i === 0 ? theme.accent : theme.pillBg;
+		ctx.strokeStyle = i === 0 ? theme.accent : theme.stroke;
+		ctx.lineWidth = 1.5;
+		roundRectPath(ctx, cx, cy, pillW, pillH, pillH / 2);
+		ctx.fill();
+		ctx.stroke();
+
+		ctx.fillStyle = i === 0 ? theme.accentFg : theme.fg;
+		ctx.textBaseline = 'middle';
+		ctx.fillText(label, cx + padX, cy + pillH / 2 + 1, pillW - padX * 2);
+		ctx.textBaseline = 'alphabetic';
+		cx += pillW + gapX;
+	}
+	return cy + pillH;
 }
 
 export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptions): HTMLCanvasElement {
@@ -167,40 +320,18 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 	ctx.fillRect(0, 0, W, H);
 
 	ctx.save();
-	ctx.globalAlpha = 0.08;
-	drawTintedLogo(ctx, opts.logoImg, W - 460, H - 460, 520, t.logoTint);
+	ctx.globalAlpha = 0.075;
+	drawTintedLogo(ctx, opts.logoImg, W - 440, H - 440, 500, t.logoTint);
 	ctx.restore();
 
-	const pad = 88;
-	drawTintedLogo(ctx, opts.logoImg, pad, pad - 10, 72, t.logoTint);
-	ctx.fillStyle = t.accent;
-	ctx.font = '800 38px Lexend, system-ui, sans-serif';
-	ctx.fillText(`Pari Cafe · ${data.year}`, pad + 90, pad + 38);
-
-	drawCircleAvatar(ctx, opts.avatarImg, pad + 42, pad + 148, 42, t.accent);
-	const userTextX = opts.avatarImg ? pad + 104 : pad;
-	ctx.fillStyle = t.fg;
-	ctx.font = '700 34px Lexend, system-ui, sans-serif';
-	ctx.fillText(data.user.name.slice(0, 26), userTextX, pad + 142);
-	ctx.fillStyle = t.muted;
-	ctx.font = '500 26px Lexend, system-ui, sans-serif';
-	ctx.fillText(data.user.handle, userTextX, pad + 180);
-
 	const persona = RECAP_PERSONA_COPY[data.persona.code];
-	ctx.fillStyle = t.fg;
-	ctx.font = '800 72px Lexend, system-ui, sans-serif';
-	ctx.fillText(persona.title, pad, pad + 296);
-
 	const firstStat: [string, string] = data.isLowActivity
 		? [`${data.overview.loggedInDays} 天`, `${data.year} 来访陪伴`]
 		: [String(data.overview.totalNotes), `${data.year} 年度笔迹`];
-
 	const secondStat: [string, string] = data.reactions.receivedTotal > 0
 		? [data.reactions.receivedTotal.toLocaleString(), '收获暖心反应']
 		: [data.reactions.sentTotal.toLocaleString(), '送出暖心反应'];
-
 	const followersLabel = data.social.followersDelta >= 0 ? `+${data.social.followersDelta}` : String(data.social.followersDelta);
-
 	const stats: [string, string][] = [
 		firstStat,
 		secondStat,
@@ -210,69 +341,270 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 
 	const cleanQ = getRecapQuoteText(data, opts.quoteChoice);
 	const hasQuote = Boolean(cleanQ);
-	const gridY = isPortrait ? 470 : (hasQuote ? 404 : 430);
-	const gap = 28;
-	const cw = (W - pad * 2 - gap) / 2;
-	const ch = isPortrait ? 236 : (hasQuote ? 174 : 194);
+	const showKeywords = opts.modules.keywords && data.keywords.length > 0;
+	const showRadar = opts.modules.radar && data.social.topPartners.length > 0;
+	const extrasCount = (hasQuote ? 1 : 0) + (showKeywords ? 1 : 0) + (showRadar ? 1 : 0);
 
-	stats.forEach(([val, lbl], i) => {
-		const x = pad + (i % 2) * (cw + gap);
-		const y = gridY + Math.floor(i / 2) * (ch + gap);
-		ctx.fillStyle = t.card;
-		ctx.strokeStyle = t.stroke;
-		ctx.lineWidth = 2;
-		roundRectPath(ctx, x, y, cw, ch, 28);
-		ctx.fill();
-		ctx.stroke();
-		ctx.fillStyle = i === 0 ? t.accent : t.fg;
-		ctx.font = '800 60px Lexend, system-ui, sans-serif';
-		ctx.fillText(val, x + 36, y + (isPortrait ? 104 : 92));
-		ctx.fillStyle = t.muted;
-		ctx.font = '500 26px Lexend, system-ui, sans-serif';
-		ctx.fillText(lbl, x + 36, y + (isPortrait ? 158 : 142));
-	});
+	const pad = isPortrait ? 84 : 72;
+	const footerLineY = H - pad - 72;
 
 	if (isPortrait) {
-		const afterGridY = gridY + (ch + gap) * 2 + 28;
-		if (hasQuote) {
-			ctx.fillStyle = t.card;
-			roundRectPath(ctx, pad, afterGridY, W - pad * 2, 276, 28);
-			ctx.fill();
-			ctx.fillStyle = t.accent;
-			ctx.font = '700 28px Lexend, system-ui, sans-serif';
-			ctx.fillText('年度高光瞬间', pad + 38, afterGridY + 64);
-			const qt = `“${cleanQ.slice(0, 44)}${cleanQ.length > 44 ? '…' : ''}”`;
-			ctx.fillStyle = t.fg;
-			ctx.font = '500 32px Lexend, system-ui, sans-serif';
-			wrapCanvasText(ctx, qt, pad + 38, afterGridY + 132, W - pad * 2 - 76, 50, 3);
-		}
-		if (data.keywords.length > 0) {
-			ctx.fillStyle = t.muted;
-			ctx.font = '600 28px Lexend, system-ui, sans-serif';
-			const kwLine = `${data.year} 年度关键词：` + data.keywords.slice(0, 5).map((k) => k.word).join(' · ');
-			ctx.fillText(kwLine, pad, hasQuote ? afterGridY + 356 : afterGridY + 72);
-		}
-	} else if (hasQuote) {
-		const qY = gridY + (ch + gap) * 2 + 12;
-		const qt = `“${cleanQ.slice(0, 34)}${cleanQ.length > 34 ? '…' : ''}”`;
+		drawTintedLogo(ctx, opts.logoImg, pad, pad - 10, 68, t.logoTint);
+		ctx.fillStyle = t.accent;
+		ctx.font = '800 36px Lexend, system-ui, sans-serif';
+		ctx.fillText(`Pari Cafe · ${data.year}`, pad + 84, pad + 36);
+
+		drawCircleAvatar(ctx, opts.avatarImg, pad + 40, pad + 138, 40, t.accent, 3.5, t.pillBg, data.user.name.slice(0, 1), t.accent);
+		const userTextX = pad + 98;
+		ctx.fillStyle = t.fg;
+		ctx.font = '700 32px Lexend, system-ui, sans-serif';
+		ctx.fillText(data.user.name.slice(0, 24), userTextX, pad + 132);
 		ctx.fillStyle = t.muted;
-		ctx.font = '500 28px Lexend, system-ui, sans-serif';
-		wrapCanvasText(ctx, qt, pad, qY + 42, W - pad * 2, 42, 2);
+		ctx.font = '500 24px Lexend, system-ui, sans-serif';
+		ctx.fillText(data.user.handle, userTextX, pad + 168);
+
+		ctx.fillStyle = t.fg;
+		ctx.font = '800 66px Lexend, system-ui, sans-serif';
+		ctx.fillText(persona.title, pad, pad + 272);
+
+		const gridY = 412;
+		const gap = 24;
+		const cw = (W - pad * 2 - gap) / 2;
+		const ch = extrasCount >= 3 ? 176 : extrasCount === 2 ? 196 : 228;
+
+		stats.forEach(([val, lbl], i) => {
+			const x = pad + (i % 2) * (cw + gap);
+			const y = gridY + Math.floor(i / 2) * (ch + gap);
+			ctx.fillStyle = t.card;
+			ctx.strokeStyle = t.stroke;
+			ctx.lineWidth = 2;
+			roundRectPath(ctx, x, y, cw, ch, 26);
+			ctx.fill();
+			ctx.stroke();
+			ctx.fillStyle = i === 0 ? t.accent : t.fg;
+			ctx.font = `800 ${extrasCount >= 3 ? 52 : 58}px Lexend, system-ui, sans-serif`;
+			ctx.fillText(val, x + 32, y + Math.round(ch * 0.48));
+			ctx.fillStyle = t.muted;
+			ctx.font = '500 24px Lexend, system-ui, sans-serif';
+			ctx.fillText(lbl, x + 32, y + Math.round(ch * 0.76));
+		});
+
+		let curY = gridY + (ch + gap) * 2 + 12;
+
+		if (showRadar) {
+			const radarCardH = extrasCount >= 3 ? 344 : 390;
+			ctx.fillStyle = t.card;
+			ctx.strokeStyle = t.stroke;
+			ctx.lineWidth = 2;
+			roundRectPath(ctx, pad, curY, W - pad * 2, radarCardH, 28);
+			ctx.fill();
+			ctx.stroke();
+
+			const radarR = Math.round((radarCardH - 44) / 2);
+			const radarCx = pad + radarR + 34;
+			const radarCy = curY + radarCardH / 2;
+			drawMiniRadarCanvas(ctx, radarCx, radarCy, radarR, data, opts, t);
+
+			const infoX = radarCx + radarR + 40;
+			const infoMaxW = W - pad - infoX - 28;
+			ctx.fillStyle = t.accent;
+			ctx.font = '700 24px Lexend, system-ui, sans-serif';
+			ctx.fillText('馆内星轨 · 好友雷达', infoX, curY + 74);
+
+			ctx.fillStyle = t.fg;
+			ctx.font = '800 34px Lexend, system-ui, sans-serif';
+			ctx.fillText(`${data.social.topPartners.length} 位同频微光`, infoX, curY + 124);
+
+			ctx.fillStyle = t.muted;
+			ctx.font = '500 24px Lexend, system-ui, sans-serif';
+			if (opts.anonFriends) {
+				ctx.fillText('已开启好友隐私隐藏', infoX, curY + 178);
+			} else {
+				const topThree = data.social.topPartners.slice(0, 3);
+				topThree.forEach((p, idx) => {
+					ctx.fillStyle = idx === 0 ? t.fg : t.muted;
+					ctx.font = `${idx === 0 ? 700 : 500} 24px Lexend, system-ui, sans-serif`;
+					ctx.fillText(`${idx + 1}. ${p.name}`, infoX, curY + 178 + idx * 44, infoMaxW);
+				});
+			}
+
+			curY += radarCardH + 26;
+		}
+
+		if (showKeywords) {
+			ctx.fillStyle = t.accent;
+			ctx.font = '700 24px Lexend, system-ui, sans-serif';
+			ctx.fillText(`${data.year} 年度关键词`, pad, curY + 26);
+			const endY = drawKeywordPillsCanvas(
+				ctx,
+				data.keywords.slice(0, 7),
+				pad,
+				curY + 46,
+				W - pad * 2,
+				t,
+				2,
+				26,
+				52,
+			);
+			curY = endY + 26;
+		}
+
+		if (hasQuote && curY + 160 < footerLineY) {
+			const availH = Math.min(252, Math.max(176, footerLineY - curY - 24));
+			ctx.fillStyle = t.card;
+			ctx.strokeStyle = t.stroke;
+			ctx.lineWidth = 2;
+			roundRectPath(ctx, pad, curY, W - pad * 2, availH, 26);
+			ctx.fill();
+			ctx.stroke();
+
+			ctx.fillStyle = t.accent;
+			ctx.font = '700 24px Lexend, system-ui, sans-serif';
+			ctx.fillText('年度高光瞬间', pad + 34, curY + 54);
+			const qt = `“${cleanQ.slice(0, 48)}${cleanQ.length > 48 ? '…' : ''}”`;
+			ctx.fillStyle = t.fg;
+			ctx.font = '500 30px Lexend, system-ui, sans-serif';
+			wrapCanvasText(ctx, qt, pad + 34, curY + 110, W - pad * 2 - 68, 46, availH >= 220 ? 3 : 2);
+		}
+	} else {
+		// 1:1 Square Collector Card (1200 x 1200)
+		drawTintedLogo(ctx, opts.logoImg, pad, pad - 6, 56, t.logoTint);
+		ctx.fillStyle = t.accent;
+		ctx.font = '800 32px Lexend, system-ui, sans-serif';
+		ctx.fillText(`Pari Cafe · ${data.year}`, pad + 70, pad + 32);
+
+		// User pill on top-right
+		ctx.textAlign = 'right';
+		ctx.fillStyle = t.fg;
+		ctx.font = '700 28px Lexend, system-ui, sans-serif';
+		ctx.fillText(data.user.name.slice(0, 18), W - pad - 76, pad + 20);
+		ctx.fillStyle = t.muted;
+		ctx.font = '500 22px Lexend, system-ui, sans-serif';
+		ctx.fillText(data.user.handle, W - pad - 76, pad + 50);
+		ctx.textAlign = 'left';
+		drawCircleAvatar(ctx, opts.avatarImg, W - pad - 30, pad + 24, 30, t.accent, 3, t.pillBg, data.user.name.slice(0, 1), t.accent);
+
+		ctx.fillStyle = t.fg;
+		ctx.font = '800 58px Lexend, system-ui, sans-serif';
+		ctx.fillText(persona.title, pad, pad + 136);
+
+		const bodyY = 248;
+		const gap = 22;
+		let bodyBottom = bodyY;
+
+		if (showRadar) {
+			const leftW = 516;
+			const rightX = pad + leftW + 26;
+			const rightW = W - pad - rightX;
+			const ch = 176;
+			const cw = (leftW - gap) / 2;
+			const totalH = ch * 2 + gap;
+
+			stats.forEach(([val, lbl], i) => {
+				const x = pad + (i % 2) * (cw + gap);
+				const y = bodyY + Math.floor(i / 2) * (ch + gap);
+				ctx.fillStyle = t.card;
+				ctx.strokeStyle = t.stroke;
+				ctx.lineWidth = 2;
+				roundRectPath(ctx, x, y, cw, ch, 24);
+				ctx.fill();
+				ctx.stroke();
+				ctx.fillStyle = i === 0 ? t.accent : t.fg;
+				ctx.font = '800 46px Lexend, system-ui, sans-serif';
+				ctx.fillText(val, x + 26, y + 84, cw - 42);
+				ctx.fillStyle = t.muted;
+				ctx.font = '500 22px Lexend, system-ui, sans-serif';
+				ctx.fillText(lbl, x + 26, y + 134, cw - 42);
+			});
+
+			ctx.fillStyle = t.card;
+			ctx.strokeStyle = t.stroke;
+			ctx.lineWidth = 2;
+			roundRectPath(ctx, rightX, bodyY, rightW, totalH, 26);
+			ctx.fill();
+			ctx.stroke();
+
+			ctx.fillStyle = t.accent;
+			ctx.font = '700 20px Lexend, system-ui, sans-serif';
+			ctx.fillText('馆内星轨', rightX + 24, bodyY + 36);
+
+			const radarR = Math.min(rightW / 2 - 24, totalH / 2 - 26);
+			drawMiniRadarCanvas(ctx, rightX + rightW / 2, bodyY + totalH / 2 + 8, radarR, data, opts, t);
+			bodyBottom = bodyY + totalH;
+		} else {
+			const cw = (W - pad * 2 - gap) / 2;
+			const ch = (hasQuote && showKeywords) ? 168 : 196;
+			stats.forEach(([val, lbl], i) => {
+				const x = pad + (i % 2) * (cw + gap);
+				const y = bodyY + Math.floor(i / 2) * (ch + gap);
+				ctx.fillStyle = t.card;
+				ctx.strokeStyle = t.stroke;
+				ctx.lineWidth = 2;
+				roundRectPath(ctx, x, y, cw, ch, 26);
+				ctx.fill();
+				ctx.stroke();
+				ctx.fillStyle = i === 0 ? t.accent : t.fg;
+				ctx.font = '800 56px Lexend, system-ui, sans-serif';
+				ctx.fillText(val, x + 34, y + Math.round(ch * 0.48));
+				ctx.fillStyle = t.muted;
+				ctx.font = '500 24px Lexend, system-ui, sans-serif';
+				ctx.fillText(lbl, x + 34, y + Math.round(ch * 0.76));
+			});
+			bodyBottom = bodyY + ch * 2 + gap;
+		}
+
+		let curY = bodyBottom + 28;
+		if (showKeywords) {
+			const endY = drawKeywordPillsCanvas(
+				ctx,
+				data.keywords.slice(0, 6),
+				pad,
+				curY,
+				W - pad * 2,
+				t,
+				hasQuote ? 1 : 2,
+				24,
+				48,
+			);
+			curY = endY + 24;
+		}
+
+		if (hasQuote && curY + 80 < footerLineY) {
+			const availH = Math.min(182, footerLineY - curY - 18);
+			if (availH >= 132) {
+				ctx.fillStyle = t.card;
+				ctx.strokeStyle = t.stroke;
+				ctx.lineWidth = 1.8;
+				roundRectPath(ctx, pad, curY, W - pad * 2, availH, 22);
+				ctx.fill();
+				ctx.stroke();
+				const qt = `“${cleanQ.slice(0, 44)}${cleanQ.length > 44 ? '…' : ''}”`;
+				ctx.fillStyle = t.fg;
+				ctx.font = '500 27px Lexend, system-ui, sans-serif';
+				wrapCanvasText(ctx, qt, pad + 30, curY + 56, W - pad * 2 - 60, 40, availH >= 164 ? 3 : 2);
+			} else {
+				const qt = `“${cleanQ.slice(0, 38)}${cleanQ.length > 38 ? '…' : ''}”`;
+				ctx.fillStyle = t.muted;
+				ctx.font = '500 26px Lexend, system-ui, sans-serif';
+				wrapCanvasText(ctx, qt, pad, curY + 34, W - pad * 2, 38, 2);
+			}
+		}
 	}
 
 	const fy = H - pad;
 	ctx.strokeStyle = t.stroke;
+	ctx.lineWidth = 1.5;
 	ctx.beginPath();
-	ctx.moveTo(pad, fy - 76);
-	ctx.lineTo(W - pad, fy - 76);
+	ctx.moveTo(pad, footerLineY);
+	ctx.lineTo(W - pad, footerLineY);
 	ctx.stroke();
 	ctx.fillStyle = t.muted;
-	ctx.font = '500 26px Lexend, system-ui, sans-serif';
-	ctx.fillText(`${data.instance.host} · Pari Cafe`, pad, fy - 18);
+	ctx.font = '500 25px Lexend, system-ui, sans-serif';
+	ctx.fillText(`${data.instance.host} · Pari Cafe`, pad, fy - 14);
 	ctx.fillStyle = t.accent;
-	ctx.font = '700 28px Lexend, system-ui, sans-serif';
+	ctx.font = '700 27px Lexend, system-ui, sans-serif';
 	ctx.textAlign = 'right';
-	ctx.fillText(`#PariCafe #${data.year}Recap`, W - pad, fy - 18);
+	ctx.fillText(`#PariCafe #${data.year}Recap`, W - pad, fy - 14);
 	ctx.textAlign = 'left';
 
 	return canvas;

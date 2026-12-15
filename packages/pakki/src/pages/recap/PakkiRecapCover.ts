@@ -9,7 +9,7 @@ import '@@/js/recap/recap-cover.css';
 import '@@/js/recap/recap-stage.css';
 import { mountRecapStage } from '@@/js/recap/recap-stage.js';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
-import type { RecapData, RecapShowResponse } from '@@/js/recap/types.js';
+import type { RecapData, RecapShowResponse, RecapTransitionOrigin } from '@@/js/recap/types.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -36,6 +36,9 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 	const [fullscreenData, setFullscreenData] = useState<RecapData | null>(null);
 
 	const hostElRef = useRef<HTMLDivElement | null>(null);
+	const logoBoxRef = useRef<HTMLDivElement | null>(null);
+	const titleRef = useRef<HTMLHeadingElement | null>(null);
+	const transitionOriginRef = useRef<RecapTransitionOrigin | undefined>(undefined);
 	const stageRef = useRef<{ destroy: () => void } | null>(null);
 	const pushedHistoryRef = useRef(false);
 
@@ -109,6 +112,7 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 		stageRef.current = mountRecapStage(hostElRef.current, {
 			data: fullscreenData,
 			logoUrl,
+			transitionOrigin: transitionOriginRef.current,
 			onShare: async ({ blob, filename, altText, text }) => {
 				if (!bridge) return;
 				const file = new File([blob], filename, { type: 'image/png' });
@@ -139,6 +143,15 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 	const handleEnter = useCallback(async () => {
 		const data = recapData ?? await fetchRecap();
 		if (!data) return;
+		const toRect = (el: HTMLElement | null) => {
+			if (!el) return null;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+		};
+		transitionOriginRef.current = {
+			logoRect: toRect(logoBoxRef.current),
+			titleRect: toRect(titleRef.current),
+		};
 		setFullscreenData(data);
 	}, [fetchRecap, recapData]);
 
@@ -149,7 +162,7 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 			className: 'pari-recap-cover-card',
 			'aria-label': pakkiI18n.tsx._recap.tabTitle({ year: RECAP_YEAR }),
 		},
-		h('div', { className: 'pari-recap-cover-logo-box', 'aria-hidden': true },
+		h('div', { ref: logoBoxRef, className: 'pari-recap-cover-logo-box', 'aria-hidden': true },
 			h('svg', { className: 'pari-recap-cover-ring', viewBox: '0 0 280 280' },
 				h('defs', null,
 					h('path', { id: ringId, d: 'M 140,140 m -116,0 a 116,116 0 1,1 232,0 a 116,116 0 1,1 -232,0' }),
@@ -163,7 +176,7 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 			h('div', { className: 'pari-recap-cover-halo' }),
 			h('img', { src: logoUrl, alt: '', className: 'pari-recap-cover-logo' }),
 		),
-		h('h2', { className: 'pari-recap-cover-title' },
+		h('h2', { ref: titleRef, className: 'pari-recap-cover-title' },
 			h('span', null, 'Pari Cafe'),
 			h('span', { className: 'pari-recap-cover-year' }, String(RECAP_YEAR)),
 		),

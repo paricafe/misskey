@@ -36,7 +36,7 @@ const RECAP_EVENT_YEAR = 2026;
 const CURRENT_YEAR_CACHE_SEC = 24 * 60 * 60;
 const PAST_YEAR_CACHE_SEC = 7 * 24 * 60 * 60;
 const INSTANCE_BASELINE_CACHE_MS = 6 * 60 * 60 * 1000;
-const RECAP_SCHEMA_VERSION = 1;
+const RECAP_SCHEMA_VERSION = 2;
 const MAX_SCAN_NOTES = 20_000;
 const MAX_SCAN_REACTIONS = 30_000;
 
@@ -489,7 +489,7 @@ export class RecapService {
 					};
 				})
 				.filter((x): x is NonNullable<typeof x> => x != null)
-				.slice(0, 3);
+				.slice(0, 16);
 		}
 
 		// Resolve local custom emoji URLs used in top reactions & highlight texts

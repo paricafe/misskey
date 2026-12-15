@@ -202,9 +202,62 @@ export function formatAchievementLabel(name: string): { icon: string; title: str
 	return RECAP_ACHIEVEMENT_LABELS[name] ?? { icon: '🏆', title: name };
 }
 
+export type RecapTransitionRect = {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+};
+
+export type RecapTransitionOrigin = {
+	logoRect?: RecapTransitionRect | null;
+	titleRect?: RecapTransitionRect | null;
+};
+
+export type RecapPosterModules = {
+	keywords: boolean;
+	radar: boolean;
+};
+
+export type RecapOrbitSlot = {
+	ring: number;
+	radiusRatio: number;
+	angle: number;
+	speed: number;
+	sizeDesktop: number;
+	sizeMobile: number;
+};
+
+export const RECAP_ORBIT_RING_RADII = [0.27, 0.43, 0.59, 0.75, 0.91] as const;
+
+export const RECAP_ORBIT_SLOTS: readonly RecapOrbitSlot[] = (() => {
+	const ringDefs: readonly { count: number; radiusRatio: number; speed: number; phaseOffset: number; sizeDesktop: number; sizeMobile: number }[] = [
+		{ count: 1, radiusRatio: 0.27, speed: 0.9, phaseOffset: -0.65, sizeDesktop: 38, sizeMobile: 31 },
+		{ count: 2, radiusRatio: 0.43, speed: -0.7, phaseOffset: 0.55, sizeDesktop: 35, sizeMobile: 29 },
+		{ count: 3, radiusRatio: 0.59, speed: 0.54, phaseOffset: 2.05, sizeDesktop: 32, sizeMobile: 27 },
+		{ count: 4, radiusRatio: 0.75, speed: -0.42, phaseOffset: 0.35, sizeDesktop: 29, sizeMobile: 25 },
+		{ count: 6, radiusRatio: 0.91, speed: 0.32, phaseOffset: 0.92, sizeDesktop: 26, sizeMobile: 23 },
+	];
+	const slots: RecapOrbitSlot[] = [];
+	ringDefs.forEach((def, ring) => {
+		for (let i = 0; i < def.count; i++) {
+			slots.push({
+				ring,
+				radiusRatio: def.radiusRatio,
+				angle: def.phaseOffset + (i / def.count) * Math.PI * 2,
+				speed: def.speed,
+				sizeDesktop: def.sizeDesktop,
+				sizeMobile: def.sizeMobile,
+			});
+		}
+	});
+	return slots;
+})();
+
 export type RecapStageMountOptions = {
 	data: RecapData;
 	logoUrl?: string;
+	transitionOrigin?: RecapTransitionOrigin;
 	onShare: (payload: { blob: Blob; filename: string; altText: string; text: string }) => Promise<void>;
 	onExit: () => void;
 };

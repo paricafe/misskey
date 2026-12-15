@@ -170,4 +170,37 @@ describe('aggregateUserYearRecap', () => {
 		expect(result.social.source).toBe('reactions');
 		expect(result.social.topPartners[0]).toEqual({ userId: 'u-alpha', score: 2 });
 	});
+
+	test('combines note and reaction partner scores and preserves up to 32 candidates for 5-axis radar', () => {
+		const reactionsSent = Array.from({ length: 20 }, (_, i) => ({
+			id: `r-${i}`,
+			createdAt: new Date('2026-06-10T10:00:00Z'),
+			reaction: '❤️',
+			targetUserId: `u-p${i + 1}`,
+		}));
+		const result = aggregateUserYearRecap({
+			year: 2026,
+			tzOffsetMinutes: 480,
+			userId: 'u-me',
+			userCreatedAt: new Date('2025-01-01T00:00:00Z'),
+			now: new Date('2026-12-15T00:00:00Z'),
+			notes: [
+				makeNote({
+					id: 'n-1',
+					createdAt: new Date('2026-06-01T10:00:00Z'),
+					replyUserId: 'u-p1',
+				}),
+			],
+			reactionsSent,
+			loggedInDates: ['2026/6/1'],
+			achievements: [],
+			followersDelta: 0,
+			followingDelta: 0,
+			instanceLocalNotes: 100,
+		});
+
+		expect(result.schemaVersion).toBe(2);
+		expect(result.social.topPartners.length).toBe(20);
+		expect(result.social.topPartners[0]).toEqual({ userId: 'u-p1', score: 4 });
+	});
 });
