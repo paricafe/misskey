@@ -44,7 +44,6 @@ type LogoFrame = { p: number; x: number; y: number; s: number; r: number; o: num
 
 const DEFAULT_LOGO_URL = '/static-assets/icons/512.png';
 const RING_DEG_PER_MS = 360 / 28000;
-const SNAP_STOPS = [0.00, 0.235, 0.425, 0.535, 0.635, 0.74, 0.842, 0.97] as const;
 
 const COLOR_KEYS: ColorKey[] = [
 	{ p: 0.00, bg: [11, 9, 17], fg: [247, 244, 250], accent: [229, 191, 250], accentFg: [24, 12, 36], light: 0, orbs: [[229, 191, 250], [139, 73, 184], [62, 42, 92]], label: 'Pari Cafe' },
@@ -247,7 +246,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		</nav>
 
 		<div class="rc-scroll-track">
-			${SNAP_STOPS.map((sp) => `<div class="rc-snap-anchor" style="top:calc(${sp} * (100% - 100dvh))" aria-hidden="true"></div>`).join('')}
 			<div class="rc-pinned-stage">
 				<div class="rc-logo-actor" aria-hidden="true">
 					<svg class="rc-logo-ring-svg" viewBox="0 0 280 280">
@@ -1378,7 +1376,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		if (glideRafId) {
 			window.cancelAnimationFrame(glideRafId);
 			glideRafId = 0;
-			overlay.style.scrollSnapType = '';
 		}
 	};
 
@@ -1394,8 +1391,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		const distance = targetTop - startTop;
 		if (Math.abs(distance) < 2) return;
 
-		// Suspend scroll-snap during custom glide so the browser doesn't abruptly yank to the next stop
-		overlay.style.scrollSnapType = 'none';
 		const startMs = performance.now();
 		const step = (now: number) => {
 			if (disposed || glideRafId === 0) return;
@@ -1407,7 +1402,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			} else {
 				glideRafId = 0;
 				overlay.scrollTop = targetTop;
-				overlay.style.scrollSnapType = '';
 			}
 		};
 		glideRafId = window.requestAnimationFrame(step);

@@ -453,7 +453,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 				title: t.label,
 				icon: t.icon,
 				svgPath: t.svgPath,
-				iconOnly: t.key === TIMELINE_EVENT_TAB_KEY ? false : true,
+				iconOnly: true,
 				hideLabel: t.hideLabel,
 			}));
 		}

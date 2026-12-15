@@ -380,8 +380,7 @@ const eventTabItem = computed<Tab[]>(() => (activeEventTab.value ? [{
 	key: TIMELINE_EVENT_TAB_KEY,
 	title: i18n.ts._eventTab.defaultTabLabel,
 	svgPath: resolveEventTabSvgPath(activeEventTab.value.icon),
-	hideTitle: false,
-	iconOnly: false,
+	iconOnly: true,
 }] : []));
 
 const headerTabs = computed(() => [
