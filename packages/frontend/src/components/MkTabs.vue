@@ -20,23 +20,35 @@ SPDX-License-Identifier: AGPL-3.0-only
 			@click="(ev) => onTabClick(t, ev)"
 		>
 			<div :class="$style.tabInner">
-				<i v-if="t.icon" :class="[$style.tabIcon, t.icon]"></i>
-				<div
-					v-if="!t.iconOnly || (!prefer.s.animation && t.key === tab)"
-					:class="$style.tabTitle"
-				>
-					{{ t.title }}
-				</div>
-				<Transition
-					v-else
-					mode="in-out"
-					@enter="enter"
-					@afterEnter="afterEnter"
-					@leave="leave"
-					@afterLeave="afterLeave"
-				>
-					<div v-show="t.key === tab" :class="[$style.tabTitle, $style.animate]">{{ t.title }}</div>
-				</Transition>
+				<svg
+					v-if="t.svgPath"
+					viewBox="0 0 24 24"
+					width="18"
+					height="18"
+					fill="currentColor"
+					aria-hidden="true"
+					:class="$style.tabIcon"
+					style="display:block;flex-shrink:0;"
+				><path :d="t.svgPath"/></svg>
+				<i v-else-if="t.icon" :class="[$style.tabIcon, t.icon]"></i>
+				<template v-if="!t.hideTitle">
+					<div
+						v-if="!t.iconOnly || (!prefer.s.animation && t.key === tab)"
+						:class="$style.tabTitle"
+					>
+						{{ t.title }}
+					</div>
+					<Transition
+						v-else
+						mode="in-out"
+						@enter="enter"
+						@afterEnter="afterEnter"
+						@leave="leave"
+						@afterLeave="afterLeave"
+					>
+						<div v-show="t.key === tab" :class="[$style.tabTitle, $style.animate]">{{ t.title }}</div>
+					</Transition>
+				</template>
 			</div>
 		</button>
 	</div>
@@ -52,8 +64,10 @@ export type Tab<K = string> = {
 	key: K;
 	onClick?: (ev: PointerEvent) => void;
 	iconOnly?: boolean;
+	hideTitle?: boolean;
 	title: string;
 	icon?: string;
+	svgPath?: string;
 };
 </script>
 

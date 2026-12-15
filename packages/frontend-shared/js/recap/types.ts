@@ -6,7 +6,7 @@
 export const RECAP_TAB_KEY = 'recap' as const;
 
 export const RECAP_FOUR_POINT_STAR_PATH =
-	'M12 2.25c.62 4.38 2.87 6.63 7.25 7.25-4.38.62-6.63 2.87-7.25 7.25-.62-4.38-2.87-6.63-7.25-7.25 4.38-.62 6.63-2.87 7.25-7.25Z';
+	'M12 3.75c.71 4.98 3.27 7.54 8.25 8.25-4.98.71-7.54 3.27-8.25 8.25-.71-4.98-3.27-7.54-8.25-8.25 4.98-.71 7.54-3.27 8.25-8.25Z';
 
 export const RECAP_FOUR_POINT_STAR_SVG =
 	`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="${RECAP_FOUR_POINT_STAR_PATH}"/></svg>`;

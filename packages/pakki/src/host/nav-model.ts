@@ -291,12 +291,13 @@ export function buildTimelineTabs(
 		isLocalUser: currentUser != null,
 	}) ? rawEventTab : null;
 
+	const customEventLabel = visibleEventTab?.label?.trim() ?? '';
 	const eventPrefix: PakkiTimelineTab[] = visibleEventTab ? [{
 		key: TIMELINE_EVENT_TAB_KEY,
-		label: visibleEventTab.title,
+		label: customEventLabel || visibleEventTab.title,
 		icon: '',
 		svgPath: resolveEventTabSvgPath(visibleEventTab.icon),
-		hideLabel: true,
+		hideLabel: customEventLabel.length === 0,
 		nonSortable: true,
 	}] : [];
 

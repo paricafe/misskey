@@ -83,6 +83,7 @@ export const packedMetaLiteSchema = s.obj({
 			id: s.str(),
 			enabled: s.bool(),
 			icon: s.en(['sparkle', 'cake', 'gift', 'confetti'] as const),
+			label: s.strO(),
 			title: s.str(),
 			localOnly: s.bool(),
 		},

@@ -229,15 +229,15 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		const active = tab.key === snapshot.timelineSrc;
 		const sortable = sort.canSort && !tab.nonSortable;
 		const iconNode = tab.svgPath
-			? h('svg', {
-				viewBox: '0 0 24 24',
-				width: 18,
-				height: 18,
-				fill: 'currentColor',
-				'aria-hidden': true,
-				className: styles.tabIcon,
-				style: { display: 'block', flexShrink: 0 },
-			}, h('path', { d: tab.svgPath }))
+			? h('span', { className: styles.tabIcon, 'aria-hidden': true },
+				h('svg', {
+					viewBox: '0 0 24 24',
+					width: 18,
+					height: 18,
+					fill: 'currentColor',
+					style: { display: 'block', width: '1.12em', height: '1.12em', flexShrink: 0 },
+				}, h('path', { d: tab.svgPath })),
+			)
 			: h('i', { className: cx(tab.icon, styles.tabIcon), 'aria-hidden': true });
 
 		return h('button', {

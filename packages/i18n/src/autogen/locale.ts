@@ -15033,6 +15033,14 @@ export interface Locale extends ILocale {
          */
         "eventIcon": string;
         /**
+         * タブラベル文字
+         */
+        "eventLabel": string;
+        /**
+         * 空欄の場合はアイコンのみ表示します。
+         */
+        "eventLabelCaption": string;
+        /**
          * 表示タイトル（ツールチップ / 読み上げ用）
          */
         "eventTitle": string;

@@ -5681,6 +5681,7 @@ export type components = {
                 enabled: boolean;
                 /** @enum {string} */
                 icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
+                label?: string;
                 title: string;
                 localOnly: boolean;
             } | null;
@@ -9770,6 +9771,7 @@ export interface operations {
                             enabled: boolean;
                             /** @enum {string} */
                             icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
+                            label?: string;
                             title: string;
                             localOnly: boolean;
                         } | null;
@@ -13322,6 +13324,7 @@ export interface operations {
                         enabled: boolean;
                         /** @enum {string} */
                         icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
+                        label?: string;
                         title: string;
                         localOnly: boolean;
                     } | null;

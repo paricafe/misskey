@@ -376,12 +376,17 @@ const headerActions = computed<PageHeaderItem[]>(() => {
 	return items;
 });
 
-const eventTabItem = computed<Tab[]>(() => (activeEventTab.value ? [{
-	key: TIMELINE_EVENT_TAB_KEY,
-	title: activeEventTab.value.title,
-	svgPath: resolveEventTabSvgPath(activeEventTab.value.icon),
-	hideTitle: true,
-}] : []));
+const eventTabItem = computed<Tab[]>(() => {
+	if (!activeEventTab.value) return [];
+	const customLabel = activeEventTab.value.label?.trim() ?? '';
+	return [{
+		key: TIMELINE_EVENT_TAB_KEY,
+		title: customLabel || activeEventTab.value.title,
+		svgPath: resolveEventTabSvgPath(activeEventTab.value.icon),
+		hideTitle: customLabel.length === 0,
+		iconOnly: false,
+	}];
+});
 
 const headerTabs = computed(() => [
 	...eventTabItem.value,
