@@ -5,7 +5,17 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import '@@/js/games/pari-dash/pari-dash.css';
-import type { PariDashHandle, PariDashHitEvent, PariDashPeerState, PariDashRankingResponse, PariDashStartResponse, PariDashSubmitResponse } from '@@/js/games/pari-dash/types.js';
+import type {
+	PariDashHandle,
+	PariDashHitEvent,
+	PariDashPeerState,
+	PariDashPickupEvent,
+	PariDashRamEvent,
+	PariDashRankingResponse,
+	PariDashStartResponse,
+	PariDashSubmitResponse,
+	PariDashWelcomePayload,
+} from '@@/js/games/pari-dash/types.js';
 import { connectPakkiChannel, pakkiApi, pakkiApiGet } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -67,12 +77,16 @@ export function PakkiPariDashPage() {
 				connectChannel: () => {
 					const conn = connectPakkiChannel('pariDash');
 					return {
-						onWelcome: (cb) => conn.on('welcome', (p) => cb(p as { playerId: string })),
+						onWelcome: (cb) => conn.on('welcome', (p) => cb(p as PariDashWelcomePayload)),
 						onState: (cb) => conn.on('state', (p) => cb(p as PariDashPeerState)),
 						onHit: (cb) => conn.on('hit', (p) => cb(p as PariDashHitEvent)),
+						onPickup: (cb) => conn.on('pickup', (p) => cb(p as PariDashPickupEvent)),
+						onRam: (cb) => conn.on('ram', (p) => cb(p as PariDashRamEvent)),
 						onLeave: (cb) => conn.on('leave', (p) => cb(p as { playerId: string })),
 						sendState: (payload) => conn.send('state', payload),
 						sendHit: (payload) => conn.send('hit', payload),
+						sendPickup: (payload) => conn.send('pickup', payload),
+						sendRam: (payload) => conn.send('ram', payload),
 						sendLeave: () => conn.send('leave', {}),
 						dispose: () => conn.dispose(),
 					};

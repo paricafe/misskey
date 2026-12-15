@@ -6,11 +6,18 @@
 import { PariDashAudio } from './audio.js';
 import {
 	CAT_CAR_THEMES,
-	LANE_X,
 	PariDashScene3D,
 	PLAYER_MAX_X,
 	PLAYER_MIN_X,
 } from './scene-3d.js';
+import {
+	getWorldFogAmount,
+	getWorldPickupsInView,
+	getWorldVehiclesInView,
+	pickSafeStartLaneX,
+	TRAFFIC_FLOW_SPEED,
+	WORLD_EPOCH_SEC,
+} from './world-gen.js';
 import type { PeerRenderInfo } from './scene-3d.js';
 import type {
 	PariDashChannelAdapter,
@@ -45,7 +52,6 @@ type TrackedPeer = {
 const STORAGE_PREFIX = 'pari-dash:';
 const NITRO_DURATION_SEC = 3.0;
 const NITRO_SPEED_MULT = 1.55;
-const FOG_TOTAL_DURATION_SEC = 4.8;
 
 function readPref<T>(key: string, fallback: T): T {
 	try {
@@ -119,7 +125,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 				<span data-pd-kmh>122 km/h</span>
 				<span>✦ 擦车 <b data-pd-nm>0</b></span>
 			</div>
-			<div class="pari-dash-nitro-pill" data-pd-nitro-pill hidden>⚡ N₂O 无敌加速 <span data-pd-nitro-sec>3.0</span>s</div>
+			<div class="pari-dash-nitro-pill" data-pd-nitro-pill hidden>⚡ 氮气无敌加速 <span data-pd-nitro-sec>3.0</span>s</div>
 		</div>
 
 		<div class="pari-dash-callout" data-pd-callout></div>
@@ -129,7 +135,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			<button type="button" class="pari-dash-tap-pad" data-pd-right aria-label="向右变道">▶</button>
 		</div>
 
-		<div class="pari-dash-hint-foot" data-pd-hint>点按屏幕左侧向左、右侧向右平移 · 吃液氮 3s 无敌撞飞</div>
+		<div class="pari-dash-hint-foot" data-pd-hint>点按屏幕左侧向左、右侧向右平移 · 抢氮气 3s 无敌撞飞</div>
 
 		<!-- Title / Gameover / Pause Overlay -->
 		<div class="pari-dash-overlay" data-pd-main-overlay>
@@ -232,22 +238,23 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	let nearMissCombo = 0;
 	let nearMissComboTimer = 0;
 	let nextMilestone = 500;
-	let spawnTimer = 0.5;
 	let runElapsedSec = 0;
 	let crashElapsed = 0;
 	let crashBanner = '☕ 拿铁洒了一地！';
 	let crashedPeerSummary: string | null = null;
 
-	// Infrequent short fog bank
-	let fogActive = false;
-	let fogElapsed = 0;
-	let fogAmount = 0;
-	let nextFogTimer = 24;
+	// Synchronized deterministic highway world state
+	let serverTimeOffsetMs = 0;
+	let worldSeed = Math.floor(Date.now() / 86_400_000);
+	const claimedPickups = new Set<number>();
+	const rammedCarKeys = new Set<string>();
+	let lastFogBlockIdx = -999999;
 
-	// Infrequent N2O ground pickup & 3s invincible boost
+	// Nitro 3s invincible boost
 	let nitroTimer = 0;
 	let nitroGraceTimer = 0;
-	let nextNitroSpawnTimer = 16;
+
+	const getWorldSec = (): number => (Date.now() + serverTimeOffsetMs) / 1000 - WORLD_EPOCH_SEC;
 
 	// Multiplayer realtime channel state
 	let channel: PariDashChannelAdapter | null = null;
@@ -342,8 +349,19 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	}
 
 	if (channel) {
-		channel.onWelcome(({ playerId }) => {
+		channel.onWelcome(({ playerId, serverNow, worldSeed: seed, claimedPickups: initialClaimed }) => {
 			myPlayerId = playerId;
+			if (Number.isFinite(serverNow)) {
+				serverTimeOffsetMs = serverNow - Date.now();
+			}
+			if (Number.isInteger(seed)) {
+				worldSeed = seed;
+			}
+			if (Array.isArray(initialClaimed)) {
+				for (const id of initialClaimed) {
+					if (Number.isInteger(id)) claimedPickups.add(id);
+				}
+			}
 			updateOnlineBadge();
 		});
 		channel.onState((st) => {
@@ -396,7 +414,31 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			if (ev.kind === 'side') {
 				void triggerCrash(`💥 与 ${ev.fromName} 侧面相撞，同归于尽！`, `与 ${ev.fromName} 侧面相撞同归于尽`);
 			} else if (ev.kind === 'nitro') {
-				void triggerCrash(`⚡ 被 ${ev.fromName} 的液氮小猫车撞飞！`, `被 ${ev.fromName} 的液氮小猫车撞飞`);
+				void triggerCrash(`⚡ 被 ${ev.fromName} 的氮气小猫车撞飞！`, `被 ${ev.fromName} 的氮气小猫车撞飞`);
+			}
+		});
+		channel.onPickup((ev) => {
+			claimedPickups.add(ev.pickupId);
+			const matched = scene3d.getPickups().find((p) => p.active && p.pickupId === ev.pickupId);
+			if (matched) {
+				matched.active = false;
+				matched.pickupId = null;
+				matched.mesh.visible = false;
+				scene3d.burstSparks(matched.x, 0.9, matched.z, 12, 'cyan');
+				if (phase === 'playing') {
+					showCallout(`⚡ ${ev.name} 抢走了前方氮气！`);
+				}
+			}
+		});
+		channel.onRam((ev) => {
+			rammedCarKeys.add(ev.carKey);
+			if (rammedCarKeys.size > 240) {
+				const first = rammedCarKeys.values().next().value;
+				if (first !== undefined) rammedCarKeys.delete(first);
+			}
+			const flipped = scene3d.launchVehicleByKey(ev.carKey, ev.fromX);
+			if (flipped) {
+				scene3d.burstSparks(flipped.x, 1.0, flipped.z, 12, 'cyan');
 			}
 		});
 		channel.onLeave(({ playerId }) => {
@@ -408,8 +450,8 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	const syncControlUI = () => {
 		tapZones.classList.toggle('active', phase === 'playing' && controlMode === 'buttons');
 		hintEl.textContent = controlMode === 'buttons'
-			? '按住左下/右下按键平移 · 吃液氮 3s 无敌撞飞'
-			: '点按屏幕左侧向左、右侧向右平移 · 吃液氮 3s 无敌撞飞';
+			? '按住左下/右下按键平移 · 抢氮气 3s 无敌撞飞'
+			: '点按屏幕左侧向左、右侧向右平移 · 抢氮气 3s 无敌撞飞';
 		root.querySelectorAll<HTMLButtonElement>('[data-pd-ctrl]').forEach((b) => {
 			b.classList.toggle('active', b.dataset.pdCtrl === controlMode);
 		});
@@ -444,7 +486,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 					<span class="pari-dash-theme-swatch" style="background:${currentTheme.swatch}"></span>
 					<span>随机涂装 · ${escapeHtml(currentTheme.name)}</span>
 				</div>
-				<p class="pari-dash-desc">驾驶咖啡师小猫车狂飙高架高速！捡液氮 3 秒无敌撞飞前车、留神短时团雾；联机同跑时追尾后车输、侧面互撞一起输。</p>
+				<p class="pari-dash-desc">驾驶咖啡师小猫车全员同图飙车！地面氮气先抢先得（3 秒无敌撞飞前车）、全员同步入雾；追尾后车输、侧面互撞一起输。</p>
 				<div class="pari-dash-stat-grid">
 					<div class="pari-dash-stat-cell">
 						<div class="pari-dash-stat-val pari-dash-stat-val--accent">${localBest.toLocaleString()} m</div>
@@ -591,7 +633,8 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		currentThemeId = pickRandomThemeId(currentThemeId);
 		currentTheme = scene3d.setPlayerTheme(currentThemeId);
 
-		// Join active multiplayer highway pack if peers are live
+		// Join active multiplayer highway pack if peers are live, else join shared world highway at current flow position
+		const worldSec = getWorldSec();
 		const livePeerPositions: number[] = [];
 		for (const p of peers.values()) {
 			if (p.playing && p.rammedElapsed === 0) livePeerPositions.push(p.visTrackPos);
@@ -600,17 +643,16 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			livePeerPositions.sort((a, b) => a - b);
 			const medianPos = livePeerPositions[Math.floor(livePeerPositions.length / 2)]!;
 			trackPos = medianPos - 18;
-			const openStartLane = LANE_X.find((lx) => {
-				for (const p of peers.values()) {
-					if (p.playing && Math.abs(p.visTrackPos - trackPos) < 8 && Math.abs(p.visX - lx) < 1.2) return false;
-				}
-				return true;
-			});
-			playerX = openStartLane ?? 0;
 		} else {
-			trackPos = 0;
-			playerX = 0;
+			trackPos = Math.round(worldSec * TRAFFIC_FLOW_SPEED);
 		}
+		const occupiedPeerXs: number[] = [];
+		for (const p of peers.values()) {
+			if (p.playing && Math.abs(p.visTrackPos - trackPos) < 10) {
+				occupiedPeerXs.push(p.visX);
+			}
+		}
+		playerX = pickSafeStartLaneX(trackPos, worldSec, worldSeed, occupiedPeerXs);
 		targetX = playerX;
 
 		phase = 'playing';
@@ -623,21 +665,15 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		nearMissCombo = 0;
 		nearMissComboTimer = 0;
 		nextMilestone = 500;
-		spawnTimer = 0.45;
 		runElapsedSec = 0;
 		crashElapsed = 0;
 		crashBanner = '☕ 拿铁洒了一地！';
 		crashedPeerSummary = null;
-
-		fogActive = false;
-		fogElapsed = 0;
-		fogAmount = 0;
+		lastFogBlockIdx = -999999;
 		fogVeil.style.opacity = '0';
-		nextFogTimer = 20 + Math.random() * 12;
 
 		nitroTimer = 0;
 		nitroGraceTimer = 0;
-		nextNitroSpawnTimer = 13 + Math.random() * 9;
 
 		lastSubmit = null;
 		submitting = false;
@@ -974,25 +1010,13 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			distance += effectiveSpeed * dt;
 			trackPos += effectiveSpeed * dt;
 
-			// Short infrequent fog bank
-			if (fogActive) {
-				fogElapsed += dt;
-				if (fogElapsed < 0.9) fogAmount = fogElapsed / 0.9;
-				else if (fogElapsed < FOG_TOTAL_DURATION_SEC - 1.0) fogAmount = 1;
-				else if (fogElapsed < FOG_TOTAL_DURATION_SEC) fogAmount = Math.max(0, (FOG_TOTAL_DURATION_SEC - fogElapsed) / 1.0);
-				else {
-					fogActive = false;
-					fogAmount = 0;
-					nextFogTimer = 32 + Math.random() * 18;
-				}
-			} else {
-				fogAmount = 0;
-				nextFogTimer -= dt;
-				if (nextFogTimer <= 0) {
-					fogActive = true;
-					fogElapsed = 0;
-					showCallout('🌫 前方短时起雾 · 注意车距');
-				}
+			const worldSec = getWorldSec();
+
+			// Synchronized deterministic short fog bank (everyone enters & exits the exact same fog stretch)
+			const { amount: fogAmount, blockIdx } = getWorldFogAmount(trackPos, worldSeed);
+			if (fogAmount > 0.08 && blockIdx !== lastFogBlockIdx) {
+				lastFogBlockIdx = blockIdx;
+				showCallout('🌫 前方短时起雾 · 注意车距');
 			}
 			fogVeil.style.opacity = String((fogAmount * 0.85).toFixed(3));
 
@@ -1012,36 +1036,23 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 				if (nearMissComboTimer <= 0) nearMissCombo = 0;
 			}
 
-			// Traffic spawning
-			spawnTimer -= dt;
-			if (spawnTimer <= 0) {
-				scene3d.spawnVehicleWave(playerSpeed, distance);
-				const pace = Math.max(0.28, 0.86 - (playerSpeed - 34) * 0.01);
-				spawnTimer = pace * (0.75 + Math.random() * 0.45);
-			}
+			// Sync deterministic shared highway vehicles & nitro pickups
+			const worldCars = getWorldVehiclesInView(trackPos, worldSec, worldSeed);
+			scene3d.syncWorldVehicles(worldCars, rammedCarKeys);
 
-			// Infrequent N2O ground pickup spawning
-			nextNitroSpawnTimer -= dt;
-			if (nextNitroSpawnTimer <= 0) {
-				if (!nitroActive) {
-					scene3d.spawnNitroPickup();
-				}
-				nextNitroSpawnTimer = 22 + Math.random() * 12;
-			}
+			const worldPickups = getWorldPickupsInView(trackPos, worldSeed, claimedPickups);
+			scene3d.syncWorldPickups(worldPickups);
 
-			// Advance N2O pickups & check pickup
+			// Check first-come-first-served Nitro pickup
 			for (const p of scene3d.getPickups()) {
-				if (!p.active) continue;
-				p.z += effectiveSpeed * dt;
-				p.mesh.position.z = p.z;
-				if (p.z > 12) {
-					p.active = false;
-					p.mesh.visible = false;
-					continue;
-				}
+				if (!p.active || p.pickupId == null) continue;
 				if (Math.abs(playerX - p.x) < 1.08 && Math.abs(p.z) < 1.45) {
+					const pid = p.pickupId;
+					claimedPickups.add(pid);
 					p.active = false;
+					p.pickupId = null;
 					p.mesh.visible = false;
+					channel?.sendPickup({ pickupId: pid });
 					nitroTimer = NITRO_DURATION_SEC;
 					nitroGraceTimer = 0;
 					nitroPill.hidden = false;
@@ -1049,31 +1060,26 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 					audio.playNitroPickup();
 					vibrate([18, 25, 36]);
 					scene3d.burstSparks(playerX, 0.9, 0, 16, 'cyan');
-					showCallout('⚡ 液氮加速！3s 无敌撞飞');
+					showCallout('⚡ 氮气加速！3s 无敌撞飞');
 				}
 			}
 
-			// Advance traffic & check collision / nitro ramming / near-miss
+			// Check traffic collision / nitro ramming / tight near-miss
 			let crashReason: string | null = null;
 			let crashPeerNote: string | null = null;
 			const catHalfW = 0.5;
 			const catHalfL = 0.78;
 			for (const v of scene3d.getVehicles()) {
 				if (!v.active || v.launched) continue;
-				const relSpeed = effectiveSpeed - v.speed;
-				v.z += relSpeed * dt;
-				v.mesh.position.z = v.z;
-
-				if (v.z > 14) {
-					v.active = false;
-					v.mesh.visible = false;
-					continue;
-				}
 
 				const dx = Math.abs(playerX - v.x);
 				const dz = Math.abs(v.z);
 				if (dx < (v.halfW + catHalfW) * 0.86 && dz < (v.halfL + catHalfL) * 0.86) {
 					if (nitroTimer > 0) {
+						if (v.carKey) {
+							rammedCarKeys.add(v.carKey);
+							channel?.sendRam({ carKey: v.carKey, fromX: playerX });
+						}
 						scene3d.launchVehicle(v, playerX);
 						const gain = 30;
 						distance += gain;
@@ -1085,24 +1091,36 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 						showCallout(`⚡ 撞飞车辆 +${gain}m`);
 						continue;
 					}
-					if (nitroGraceTimer <= 0) {
+					if (nitroGraceTimer <= 0 && runElapsedSec > 0.6) {
 						crashReason = '☕ 拿铁洒了一地！';
 						break;
 					}
 				}
-				if (!v.nearMissed && v.z > 0.25 && v.z < v.halfL + 1.05 && dx < v.halfW + catHalfW + 0.36) {
-					v.nearMissed = true;
-					nearMisses++;
-					nearMissCombo++;
-					nearMissComboTimer = 2.6;
-					const gain = 20;
-					distance += gain;
-					bonusDistance += gain;
-					audio.playNearMiss(nearMissCombo);
-					vibrate(14);
-					scene3d.burstSparks(playerX, 0.95, 0, 8, 'gold');
-					const spdTag = nearMisses * 1.6 <= 36 ? ' · 极速+6' : '';
-					showCallout(nearMissCombo > 1 ? `✦ 擦车 ×${nearMissCombo} +${gain}m${spdTag}` : `✦ 惊险擦车 +${gain}m${spdTag}`);
+				if (!v.nearMissed) {
+					const hitHalfW = (v.halfW + catHalfW) * 0.86;
+					const hitHalfL = (v.halfL + catHalfL) * 0.86;
+					// Arm rear close-shave when rushing up right behind a car's bumper
+					if (v.z < -hitHalfL && v.z > -(v.halfL + catHalfL + 1.55) && dx < hitHalfW) {
+						v.nearMissArmed = true;
+					}
+					const rearDodgeCleared = v.nearMissArmed && (dx >= hitHalfW || v.z > 0.25);
+					const frontCutInClose = v.z > hitHalfL && v.z < v.halfL + catHalfL + 1.55 && dx < v.halfW + catHalfW * 0.85;
+					const sideNearMiss = v.z > 0.25 && v.z < v.halfL + 1.05 && dx < v.halfW + catHalfW + 0.36;
+					if (rearDodgeCleared || frontCutInClose || sideNearMiss) {
+						v.nearMissed = true;
+						v.nearMissArmed = false;
+						nearMisses++;
+						nearMissCombo++;
+						nearMissComboTimer = 2.6;
+						const gain = 20;
+						distance += gain;
+						bonusDistance += gain;
+						audio.playNearMiss(nearMissCombo);
+						vibrate(14);
+						scene3d.burstSparks(playerX, 0.95, 0, 8, 'gold');
+						const spdTag = nearMisses * 1.6 <= 36 ? ' · 极速+6' : '';
+						showCallout(nearMissCombo > 1 ? `✦ 擦车 ×${nearMissCombo} +${gain}m${spdTag}` : `✦ 惊险擦车 +${gain}m${spdTag}`);
+					}
 				}
 			}
 
@@ -1125,7 +1143,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 							audio.playRamFlip();
 							vibrate(26);
 							scene3d.burstSparks(peer.visX, 1.0, relZ, 16, 'cyan');
-							showCallout(`⚡ 液氮撞飞 ${peer.name}！+40m`);
+							showCallout(`⚡ 氮气撞飞 ${peer.name}！+40m`);
 						} else {
 							// Both invincible -> push apart with sparks
 							targetX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, playerX + (playerX >= peer.visX ? 1.1 : -1.1)));
@@ -1136,8 +1154,8 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 
 					if (peer.nitro) {
 						if (nitroGraceTimer <= 0) {
-							crashReason = `⚡ 被 ${peer.name} 的液氮小猫车撞飞！`;
-							crashPeerNote = `被 ${peer.name} 的液氮小猫车撞飞`;
+							crashReason = `⚡ 被 ${peer.name} 的氮气小猫车撞飞！`;
+							crashPeerNote = `被 ${peer.name} 的氮气小猫车撞飞`;
 							break;
 						}
 						continue;
@@ -1184,7 +1202,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			nmEl.textContent = String(nearMisses);
 
 			scene3d.syncPeers(dt, runElapsedSec, peerRenderList);
-			scene3d.stepVisuals(dt, runElapsedSec, playerX, playerVx, effectiveSpeed, distance, false, 0, nitroActive, fogAmount);
+			scene3d.stepVisuals(dt, runElapsedSec, playerX, playerVx, effectiveSpeed, trackPos, false, 0, nitroActive, fogAmount);
 			scene3d.render();
 
 			if (crashReason) {
@@ -1200,7 +1218,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			crashElapsed += dt;
 			fogVeil.style.opacity = '0';
 			scene3d.syncPeers(dt, runElapsedSec, peerRenderList);
-			scene3d.stepVisuals(dt, runElapsedSec, playerX, 0, Math.max(0, 16 - crashElapsed * 22), distance, true, crashElapsed, false, 0);
+			scene3d.stepVisuals(dt, runElapsedSec, playerX, 0, Math.max(0, 16 - crashElapsed * 22), trackPos, true, crashElapsed, false, 0);
 			scene3d.render();
 		}
 

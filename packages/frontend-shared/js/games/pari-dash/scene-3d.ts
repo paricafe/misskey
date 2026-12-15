@@ -15,36 +15,36 @@ export type CatCarTheme = {
 	id: number;
 	name: string;
 	swatch: string;
-	fur: number;
-	furWarm: number;
-	skirt: number;
-	trim: number;
-	beret: number;
-	earInner: number;
-	tailTip: number;
+	body: number;
+	stripe: number;
+	accent: number;
+	accentDeep: number;
+	blush: number;
 };
 
 export const CAT_CAR_THEMES: readonly CatCarTheme[] = [
-	{ id: 0, name: '奶油薰衣草', swatch: '#c084fc', fur: 0xfff3e0, furWarm: 0xf7dfc2, skirt: 0x8b49b8, trim: 0xc084fc, beret: 0x6b2fa0, earInner: 0xf7a8b8, tailTip: 0xc084fc },
-	{ id: 1, name: '抹茶拿铁', swatch: '#52b788', fur: 0xf4f9eb, furWarm: 0xdcebd0, skirt: 0x2f7d57, trim: 0x74c69d, beret: 0x1f5c3f, earInner: 0xf6a9b6, tailTip: 0x74c69d },
-	{ id: 2, name: '草莓牛奶', swatch: '#f472b6', fur: 0xfff0f5, furWarm: 0xfcd7e4, skirt: 0xdb4c89, trim: 0xf9a8d4, beret: 0xb8326d, earInner: 0xff8fab, tailTip: 0xf472b6 },
-	{ id: 3, name: '焦糖玛奇朵', swatch: '#d98236', fur: 0xfff2dc, furWarm: 0xf3d4a7, skirt: 0x8c4a1c, trim: 0xe6a15c, beret: 0x613010, earInner: 0xf5a6a6, tailTip: 0xe6a15c },
-	{ id: 4, name: '伯爵薄荷', swatch: '#2dd4bf', fur: 0xebfbf9, furWarm: 0xcbf1ec, skirt: 0x0f766e, trim: 0x5eead4, beret: 0x115e59, earInner: 0xf7a8b8, tailTip: 0x5eead4 },
-	{ id: 5, name: '蓝莓夜曲', swatch: '#60a5fa', fur: 0xeef4ff, furWarm: 0xd2e1fc, skirt: 0x3b5bdb, trim: 0x93c5fd, beret: 0x263f9e, earInner: 0xf6a6c1, tailTip: 0x93c5fd },
-	{ id: 6, name: '蜜桃乌龙', swatch: '#fb923c', fur: 0xfff3eb, furWarm: 0xfed9c4, skirt: 0xe05d38, trim: 0xfdba74, beret: 0xb84020, earInner: 0xff9eb5, tailTip: 0xfdba74 },
-	{ id: 7, name: '黑芝麻拿铁', swatch: '#94a3b8', fur: 0xe5e7eb, furWarm: 0xcbd5e1, skirt: 0x334155, trim: 0xa78bfa, beret: 0x1e293b, earInner: 0xf4a5b8, tailTip: 0xa78bfa },
+	{ id: 0, name: '薰衣草拿铁', swatch: '#a78bfa', body: 0xdcc4ff, stripe: 0xb78bfa, accent: 0x7c3aed, accentDeep: 0x5b21b6, blush: 0xffa6c9 },
+	{ id: 1, name: '抹茶拿铁', swatch: '#4ade80', body: 0xc2ebb8, stripe: 0x7bc97a, accent: 0x2f855a, accentDeep: 0x1e5c3e, blush: 0xffa3b5 },
+	{ id: 2, name: '草莓牛奶', swatch: '#f472b6', body: 0xffc8dd, stripe: 0xf48fb1, accent: 0xd6337c, accentDeep: 0x9d174d, blush: 0xff7aa8 },
+	{ id: 3, name: '焦糖布丁', swatch: '#f59e0b', body: 0xffe0a3, stripe: 0xf0ae56, accent: 0xb45309, accentDeep: 0x78350f, blush: 0xff9b9b },
+	{ id: 4, name: '海盐薄荷', swatch: '#2dd4bf', body: 0xb5f5eb, stripe: 0x5cd6c6, accent: 0x0f766e, accentDeep: 0x115e59, blush: 0xffa8be },
+	{ id: 5, name: '蓝莓慕斯', swatch: '#60a5fa', body: 0xc2dcff, stripe: 0x7aaeff, accent: 0x2563eb, accentDeep: 0x1d4ed8, blush: 0xffa6c4 },
+	{ id: 6, name: '蜜桃乌龙', swatch: '#fb923c', body: 0xffcfb3, stripe: 0xf8966b, accent: 0xea580c, accentDeep: 0xb43c09, blush: 0xff8fab },
+	{ id: 7, name: '黑芝麻奶盖', swatch: '#94a3b8', body: 0xcbd5e1, stripe: 0x94a3b8, accent: 0x334155, accentDeep: 0x1e293b, blush: 0xf4a5c0 },
 ];
 
 export type ActiveVehicle = {
+	carKey: string | null;
 	mesh: THREE.Group;
+	bodyMat: THREE.MeshStandardMaterial;
 	kind: VehicleKind;
 	lane: number;
 	x: number;
 	z: number;
-	speed: number;
 	halfW: number;
 	halfL: number;
 	nearMissed: boolean;
+	nearMissArmed: boolean;
 	active: boolean;
 	launched: boolean;
 	vx: number;
@@ -55,6 +55,7 @@ export type ActiveVehicle = {
 };
 
 export type NitroPickup = {
+	pickupId: number | null;
 	mesh: THREE.Group;
 	ring: THREE.Mesh;
 	bottle: THREE.Group;
@@ -62,6 +63,22 @@ export type NitroPickup = {
 	x: number;
 	z: number;
 	active: boolean;
+};
+
+export type SyncVehicleInput = {
+	carKey: string;
+	lane: number;
+	x: number;
+	relZ: number;
+	kind: VehicleKind;
+	colorHex: number;
+};
+
+export type SyncPickupInput = {
+	pickupId: number;
+	lane: number;
+	x: number;
+	relZ: number;
 };
 
 export type PeerRenderInfo = {
@@ -165,174 +182,210 @@ function createCatCarRig(
 		return m;
 	};
 
-	const furMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.fur, roughness: 0.56 }));
-	const furWarmMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.furWarm, roughness: 0.62 }));
-	const earInnerMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.earInner, roughness: 0.6 }));
-	const apronMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.skirt, roughness: 0.45, metalness: 0.08 }));
-	const trimMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.trim, roughness: 0.42 }));
-	const tailTipMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.tailTip, roughness: 0.42 }));
-	const beretMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.beret, roughness: 0.52 }));
-	const goldMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf6d57a, roughness: 0.32, metalness: 0.38, emissive: 0x6b4e10, emissiveIntensity: 0.35 }));
-	const glassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x261f3d, roughness: 0.16, metalness: 0.35 }));
-	const tireMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e1a28, roughness: 0.85 }));
-	const rimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff7ec, roughness: 0.38, metalness: 0.2 }));
-	const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdcd6e8, roughness: 0.25, metalness: 0.65 }));
-	const eyeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1b1526, roughness: 0.2 }));
-	const headlightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfff7d6, emissive: 0xffe48f, emissiveIntensity: 1.0, roughness: 0.2 }));
-	const tailLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xff5277, emissive: 0xff2b59, emissiveIntensity: 1.25, roughness: 0.25 }));
-	const blinkerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffc857, emissive: 0xffaa2b, emissiveIntensity: 0.85, roughness: 0.3 }));
-	const cupMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfdf7ee, roughness: 0.5 }));
+	const bodyMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.body, roughness: 0.72, metalness: 0.02 }));
+	const stripeMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.stripe, roughness: 0.7, metalness: 0.02 }));
+	const accentMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.accent, roughness: 0.56, metalness: 0.05 }));
+	const accentDeepMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.accentDeep, roughness: 0.55 }));
+	const blushMat = trackMat(new THREE.MeshStandardMaterial({ color: theme.blush, roughness: 0.65 }));
+	const creamMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfffaf2, roughness: 0.62 }));
+	const goldMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffdf7e, roughness: 0.3, metalness: 0.35, emissive: 0x8a6110, emissiveIntensity: 0.35 }));
+	const tireMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2a2338, roughness: 0.85 }));
+	const chromeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xeee8f8, roughness: 0.28, metalness: 0.52 }));
+	const eyeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e162b, roughness: 0.14 }));
+	const eyeSparkMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+	const tailLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xff6b8b, emissive: 0xff3b6b, emissiveIntensity: 1.2, roughness: 0.25 }));
 	const latteMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc98a4b, roughness: 0.4 }));
-	const steamMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, roughness: 0.9 }));
-	const nitroShieldMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.24, wireframe: false, depthWrite: false }));
+	const steamMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, roughness: 0.9 }));
+	const nitroShieldMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.24, depthWrite: false }));
 	const nitroConeMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x5ef2ff, transparent: true, opacity: 0.86 }));
 
 	const root = new THREE.Group();
 	const bodyPivot = new THREE.Group();
 	root.add(bodyPivot);
 
-	// Plump rounded cat-car chassis
-	const mainHull = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.56, 0.74, 12, 20)), furMat);
-	mainHull.rotation.x = Math.PI / 2;
-	mainHull.scale.set(1.06, 1.0, 0.88);
-	mainHull.position.set(0, 0.66, 0);
-	bodyPivot.add(mainHull);
+	// 1. Plump squishy mochi cat-loaf body (bathed in signature pastel theme color!)
+	const mainMochi = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.68, 28, 22)), bodyMat);
+	mainMochi.scale.set(1.06, 0.84, 1.36);
+	mainMochi.position.set(0, 0.72, 0.02);
+	bodyPivot.add(mainMochi);
 
-	// Cozy cabin dome
-	const cabin = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.54, 18, 14)), furMat);
-	cabin.scale.set(0.96, 0.76, 1.18);
-	cabin.position.set(0, 0.94, 0.06);
-	bodyPivot.add(cabin);
+	// Chubby pear-soft lower mochi cushion
+	const lowerPuff = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.64, 24, 16)), bodyMat);
+	lowerPuff.scale.set(1.13, 0.55, 1.28);
+	lowerPuff.position.set(0, 0.52, 0.04);
+	bodyPivot.add(lowerPuff);
 
-	// Barista apron skirt & accent trim
-	const sideSkirt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.22, 1.32)), apronMat);
-	sideSkirt.position.set(0, 0.38, 0.02);
-	bodyPivot.add(sideSkirt);
+	// Soft cream milk-foam belly patch
+	const belly = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.54, 18, 14)), creamMat);
+	belly.scale.set(0.92, 0.42, 1.05);
+	belly.position.set(0, 0.37, -0.06);
+	bodyPivot.add(belly);
 
-	const accentStripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.06, 1.28)), trimMat);
-	accentStripe.position.set(0, 0.49, 0.02);
-	bodyPivot.add(accentStripe);
-
-	// Soft fenders over the 4 wheels
-	const archGeo = trackGeo(new THREE.TorusGeometry(0.28, 0.065, 8, 14, Math.PI));
-	archGeo.rotateY(Math.PI / 2);
-	for (const z of [-0.54, 0.54]) {
-		for (const side of [-1, 1]) {
-			const arch = new THREE.Mesh(archGeo, furWarmMat);
-			arch.position.set(side * 0.58, 0.28, z);
-			bodyPivot.add(arch);
-		}
+	// Cute soft curved tabby stripes hugging the mochi back (high visual charm from chase cam!)
+	const stripeGeo = trackGeo(new THREE.TorusGeometry(0.56, 0.058, 10, 22, Math.PI * 0.72));
+	for (const sz of [-0.08, 0.16, 0.4]) {
+		const st = new THREE.Mesh(stripeGeo, stripeMat);
+		st.position.set(0, 0.78 - Math.abs(sz - 0.1) * 0.16, sz);
+		st.rotation.z = Math.PI * 0.14;
+		st.scale.set(1.18, 0.94, 0.9);
+		bodyPivot.add(st);
 	}
 
-	// Cabin windows
-	const frontGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.84, 0.28, 0.14)), glassMat);
-	frontGlass.position.set(0, 0.98, -0.52);
-	frontGlass.rotation.x = -0.45;
-	bodyPivot.add(frontGlass);
+	// 2. Pari Cafe barista apron-cape wrap + ruffled cream collar + big fluffy bow on the back!
+	const apronBand = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.66, 0.73, 0.28, 24, 1, true)), accentMat);
+	apronBand.scale.set(1.05, 1, 1.24);
+	apronBand.position.set(0, 0.52, 0.04);
+	bodyPivot.add(apronBand);
 
-	const rearGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.82, 0.28, 0.12)), glassMat);
-	rearGlass.position.set(0, 0.96, 0.64);
-	rearGlass.rotation.x = 0.38;
-	bodyPivot.add(rearGlass);
+	const collarTrim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.67, 0.045, 10, 28)), creamMat);
+	collarTrim.rotation.x = Math.PI / 2;
+	collarTrim.scale.set(1.05, 1.23, 1);
+	collarTrim.position.set(0, 0.65, 0.04);
+	bodyPivot.add(collarTrim);
 
-	const sideGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.04, 0.24, 0.62)), glassMat);
-	sideGlass.position.set(0, 0.95, 0.06);
-	bodyPivot.add(sideGlass);
+	// Big adorable puffy cream barista bow on the rear back
+	const bowGroup = new THREE.Group();
+	bowGroup.position.set(0, 0.71, 0.89);
+	bodyPivot.add(bowGroup);
+	const bowWingGeo = trackGeo(new THREE.SphereGeometry(0.16, 14, 12));
+	const bowTailGeo = trackGeo(new THREE.CapsuleGeometry(0.055, 0.18, 6, 10));
+	for (const side of [-1, 1]) {
+		const wing = new THREE.Mesh(bowWingGeo, creamMat);
+		wing.scale.set(1.25, 0.82, 0.55);
+		wing.position.set(side * 0.17, 0.02, 0);
+		wing.rotation.z = -side * 0.25;
+		bowGroup.add(wing);
 
-	// Cat ears + tilted barista beret
+		const rib = new THREE.Mesh(bowTailGeo, accentMat);
+		rib.position.set(side * 0.1, -0.14, 0.02);
+		rib.rotation.z = side * 0.34;
+		bowGroup.add(rib);
+	}
+	const bowCenter = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.085, 12, 10)), goldMat);
+	bowCenter.position.set(0, 0.01, 0.05);
+	bowGroup.add(bowCenter);
+
+	// 3. Soft chubby rounded cat ears + plush tilted Pari Cafe barista beret + golden 4-point star
 	const earsGroup = new THREE.Group();
-	earsGroup.position.set(0, 1.22, 0.04);
+	earsGroup.position.set(0, 1.18, -0.18);
 	bodyPivot.add(earsGroup);
 
-	const earGeo = trackGeo(new THREE.ConeGeometry(0.21, 0.38, 4));
-	const earInGeo = trackGeo(new THREE.ConeGeometry(0.12, 0.24, 4));
+	const earOuterGeo = trackGeo(new THREE.SphereGeometry(0.22, 16, 14));
+	const earInnerGeo = trackGeo(new THREE.SphereGeometry(0.13, 12, 10));
 	for (const side of [-1, 1]) {
-		const ear = new THREE.Mesh(earGeo, furMat);
-		ear.position.set(side * 0.34, 0.16, -0.06);
-		ear.rotation.z = -side * 0.34;
-		ear.rotation.y = Math.PI / 4;
+		const ear = new THREE.Mesh(earOuterGeo, bodyMat);
+		ear.scale.set(0.86, 1.32, 0.66);
+		ear.position.set(side * 0.4, 0.14, -0.04);
+		ear.rotation.z = -side * 0.36;
+		ear.rotation.y = side * 0.14;
 		earsGroup.add(ear);
 
-		const inner = new THREE.Mesh(earInGeo, earInnerMat);
-		inner.position.set(side * 0.34, 0.15, -0.12);
-		inner.rotation.z = -side * 0.34;
-		inner.rotation.y = Math.PI / 4;
+		const inner = new THREE.Mesh(earInnerGeo, blushMat);
+		inner.scale.set(0.82, 1.24, 0.5);
+		inner.position.set(side * 0.4, 0.13, -0.11);
+		inner.rotation.z = -side * 0.36;
+		inner.rotation.y = side * 0.14;
 		earsGroup.add(inner);
 	}
 
-	const beret = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.26, 0.14, 16)), beretMat);
-	beret.position.set(-0.04, 0.14, 0.04);
-	beret.rotation.z = 0.16;
-	beret.rotation.x = 0.08;
+	// Plush puffed barista beret in rich theme accent color
+	const beret = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.39, 20, 14)), accentMat);
+	beret.scale.set(1.08, 0.44, 1.04);
+	beret.position.set(-0.04, 0.16, 0.14);
+	beret.rotation.z = 0.17;
+	beret.rotation.x = 0.1;
 	earsGroup.add(beret);
 
-	const beretStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.08, 8)), beretMat);
-	beretStem.position.set(-0.06, 0.23, 0.05);
-	earsGroup.add(beretStem);
+	const beretBrim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.042, 8, 22)), accentDeepMat);
+	beretBrim.rotation.x = Math.PI / 2 + 0.1;
+	beretBrim.rotation.y = -0.17;
+	beretBrim.position.set(-0.04, 0.08, 0.14);
+	earsGroup.add(beretBrim);
 
-	const badge = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.085, 0)), goldMat);
-	badge.position.set(0.11, 0.15, 0.26);
-	badge.scale.set(1, 1, 0.5);
-	earsGroup.add(badge);
+	const beretPom = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.065, 10, 10)), creamMat);
+	beretPom.position.set(-0.08, 0.33, 0.16);
+	earsGroup.add(beretPom);
 
-	// Roof-mounted Pari Cafe steaming latte cup
+	// Glowing golden Pari Cafe 4-point star badge visible from behind
+	const starPin = new THREE.Group();
+	starPin.position.set(0.14, 0.16, 0.48);
+	const starGeo = trackGeo(new THREE.OctahedronGeometry(0.095, 0));
+	const starMesh = new THREE.Mesh(starGeo, goldMat);
+	starMesh.scale.set(1.05, 1.05, 0.42);
+	starPin.add(starMesh);
+	earsGroup.add(starPin);
+
+	// 4. Steaming Pari Cafe Latte Cup with whipped cream swirl on side-back carrier
 	const cupGroup = new THREE.Group();
-	cupGroup.position.set(0.24, 1.38, 0.28);
+	cupGroup.position.set(0.52, 1.12, 0.24);
+	cupGroup.rotation.z = -0.14;
 	bodyPivot.add(cupGroup);
 
-	cupGroup.add(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.105, 0.3, 14)), cupMat));
-	cupGroup.add(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.136, 0.122, 0.12, 14)), trimMat));
-	const foam = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.128, 0.128, 0.035, 14)), latteMat);
-	foam.position.y = 0.148;
+	cupGroup.add(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 0.11, 0.32, 16)), creamMat));
+	cupGroup.add(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.148, 0.132, 0.13, 16)), accentMat));
+	const foam = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.138, 0.138, 0.036, 16)), latteMat);
+	foam.position.y = 0.155;
 	cupGroup.add(foam);
+	const whip = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.085, 12, 10)), creamMat);
+	whip.scale.set(1.1, 0.85, 1.1);
+	whip.position.y = 0.2;
+	cupGroup.add(whip);
 
 	const steamPuffs: THREE.Mesh[] = [];
 	const steamGeo = trackGeo(new THREE.SphereGeometry(0.055, 8, 8));
 	for (let i = 0; i < 3; i++) {
 		const puff = new THREE.Mesh(steamGeo, steamMat);
-		puff.position.set(0, 0.24 + i * 0.13, 0);
+		puff.position.set(0, 0.3 + i * 0.13, 0);
 		cupGroup.add(puff);
 		steamPuffs.push(puff);
 	}
 
-	// Front cat face
-	const headLightGeo = trackGeo(new THREE.SphereGeometry(0.11, 10, 10));
-	const eyeGeo = trackGeo(new THREE.SphereGeometry(0.065, 10, 10));
-	const blushGeo = trackGeo(new THREE.SphereGeometry(0.075, 8, 8));
+	// 5. Super-kawaii mochi cat face (big shiny boba eyes + white highlight + rosy cheeks + :3 mouth)
+	const eyeGeo = trackGeo(new THREE.SphereGeometry(0.095, 14, 12));
+	const sparkDotGeo = trackGeo(new THREE.SphereGeometry(0.03, 8, 8));
+	const blushGeo = trackGeo(new THREE.SphereGeometry(0.09, 10, 10));
+	const whiskerGeo = trackGeo(new THREE.CapsuleGeometry(0.012, 0.15, 4, 6));
+	whiskerGeo.rotateZ(Math.PI / 2);
 	for (const side of [-1, 1]) {
-		const hl = new THREE.Mesh(headLightGeo, headlightMat);
-		hl.position.set(side * 0.36, 0.56, -0.9);
-		hl.scale.set(1, 1, 0.55);
-		bodyPivot.add(hl);
-
 		const eye = new THREE.Mesh(eyeGeo, eyeMat);
-		eye.position.set(side * 0.24, 0.72, -0.91);
+		eye.position.set(side * 0.25, 0.8, -0.84);
+		eye.scale.set(1, 1.08, 0.72);
 		bodyPivot.add(eye);
 
-		const blush = new THREE.Mesh(blushGeo, earInnerMat);
-		blush.position.set(side * 0.44, 0.62, -0.82);
-		blush.scale.set(1.2, 0.65, 0.5);
-		bodyPivot.add(blush);
+		const dot = new THREE.Mesh(sparkDotGeo, eyeSparkMat);
+		dot.position.set(side * 0.25 - 0.025, 0.84, -0.905);
+		bodyPivot.add(dot);
+
+		const cheek = new THREE.Mesh(blushGeo, blushMat);
+		cheek.position.set(side * 0.42, 0.68, -0.78);
+		cheek.scale.set(1.3, 0.68, 0.45);
+		bodyPivot.add(cheek);
+
+		for (const wy of [-0.03, 0.04]) {
+			const wh = new THREE.Mesh(whiskerGeo, accentDeepMat);
+			wh.position.set(side * 0.56, 0.69 + wy, -0.68);
+			wh.rotation.y = side * 0.32;
+			wh.rotation.z = side * (wy > 0 ? 0.12 : -0.1);
+			bodyPivot.add(wh);
+		}
 	}
-	const nose = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.055, 8, 8)), earInnerMat);
-	nose.position.set(0, 0.64, -0.95);
+	const nose = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.052, 10, 10)), blushMat);
+	nose.scale.set(1.2, 0.85, 0.7);
+	nose.position.set(0, 0.71, -0.92);
 	bodyPivot.add(nose);
 
-	// Rear bumper, glowing taillights, license plate & twin chrome exhausts
-	const rearBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.16, 0.16)), chromeMat);
-	rearBumper.position.set(0, 0.34, 0.9);
-	bodyPivot.add(rearBumper);
+	// Tiny cute :3 mouth arcs
+	const mouthGeo = trackGeo(new THREE.TorusGeometry(0.055, 0.014, 6, 12, Math.PI));
+	for (const side of [-1, 1]) {
+		const mArc = new THREE.Mesh(mouthGeo, eyeMat);
+		mArc.position.set(side * 0.05, 0.66, -0.91);
+		mArc.rotation.z = Math.PI;
+		bodyPivot.add(mArc);
+	}
 
-	const plateBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.16, 0.05)), goldMat);
-	plateBack.position.set(0, 0.49, 0.91);
-	bodyPivot.add(plateBack);
-	const plateInner = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.1, 0.06)), apronMat);
-	plateInner.position.set(0, 0.49, 0.92);
-	bodyPivot.add(plateInner);
-
-	const tailLightGeo = trackGeo(new THREE.SphereGeometry(0.105, 12, 10));
-	const blinkerGeo = trackGeo(new THREE.SphereGeometry(0.055, 8, 8));
-	const exhaustGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.062, 0.22, 10));
+	// 6. Cute rear berry taillights, tiny twin exhaust pips & nitro cones
+	const tailLightGeo = trackGeo(new THREE.SphereGeometry(0.095, 12, 10));
+	const exhaustGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.055, 0.18, 10));
 	exhaustGeo.rotateX(Math.PI / 2);
 	const coneGeo = trackGeo(new THREE.ConeGeometry(0.11, 0.82, 10));
 	coneGeo.rotateX(Math.PI / 2);
@@ -340,63 +393,60 @@ function createCatCarRig(
 	const nitroCones: THREE.Mesh[] = [];
 	for (const side of [-1, 1]) {
 		const tl = new THREE.Mesh(tailLightGeo, tailLightMat);
-		tl.position.set(side * 0.38, 0.6, 0.87);
-		tl.scale.set(1.15, 0.9, 0.55);
+		tl.position.set(side * 0.38, 0.49, 0.87);
+		tl.scale.set(1.15, 0.85, 0.55);
 		bodyPivot.add(tl);
 
-		const bl = new THREE.Mesh(blinkerGeo, blinkerMat);
-		bl.position.set(side * 0.49, 0.56, 0.83);
-		bl.scale.set(1, 0.85, 0.6);
-		bodyPivot.add(bl);
-
 		const ex = new THREE.Mesh(exhaustGeo, chromeMat);
-		ex.position.set(side * 0.28, 0.24, 0.93);
+		ex.position.set(side * 0.24, 0.25, 0.88);
 		bodyPivot.add(ex);
 
 		const cone = new THREE.Mesh(coneGeo, nitroConeMat);
-		cone.position.set(side * 0.28, 0.24, 1.44);
+		cone.position.set(side * 0.24, 0.25, 1.38);
 		cone.visible = false;
 		bodyPivot.add(cone);
 		nitroCones.push(cone);
 	}
 
-	// Translucent cyan Nitro invincibility shield aura
-	const nitroShield = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1.14, 18, 14)), nitroShieldMat);
-	nitroShield.scale.set(0.84, 0.78, 1.18);
+	// Translucent cyan Nitro invincibility shield
+	const nitroShield = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1.16, 18, 14)), nitroShieldMat);
+	nitroShield.scale.set(0.86, 0.8, 1.16);
 	nitroShield.position.set(0, 0.74, 0.02);
 	nitroShield.visible = false;
 	bodyPivot.add(nitroShield);
 
-	// Wagging fluffy cat tail
+	// 7. Chubby wagging mochi tail (theme body color + rich accent tip!)
 	const tail = new THREE.Group();
-	tail.position.set(0, 0.68, 0.88);
+	tail.position.set(0, 0.5, 0.89);
 	bodyPivot.add(tail);
-	const tailSeg1 = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.068, 0.32, 6, 10)), furMat);
-	tailSeg1.position.set(0, 0.12, 0.12);
-	tailSeg1.rotation.x = 0.72;
-	tail.add(tailSeg1);
-	const tailTip = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.085, 10, 10)), tailTipMat);
-	tailTip.position.set(0, 0.28, 0.26);
+	const tailSeg = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.088, 0.28, 8, 12)), bodyMat);
+	tailSeg.position.set(0, 0.1, 0.12);
+	tailSeg.rotation.x = 0.78;
+	tail.add(tailSeg);
+	const tailTip = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.105, 12, 10)), accentMat);
+	tailTip.position.set(0, 0.24, 0.25);
 	tail.add(tailTip);
 
-	// 4 chunky spinning wheels with hubcap spokes
+	// 8. 4 chubby hamster-car style toy wheels with cream rims & theme-colored hubcaps
 	const wheelSpins: THREE.Group[] = [];
 	const frontWheelSteers: THREE.Group[] = [];
-	const tireGeo = trackGeo(new THREE.CylinderGeometry(0.27, 0.27, 0.22, 16));
+	const tireGeo = trackGeo(new THREE.CylinderGeometry(0.25, 0.25, 0.21, 18));
 	tireGeo.rotateZ(Math.PI / 2);
-	const hubGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.15, 0.235, 12));
+	const rimGeo = trackGeo(new THREE.CylinderGeometry(0.175, 0.175, 0.222, 16));
+	rimGeo.rotateZ(Math.PI / 2);
+	const hubGeo = trackGeo(new THREE.CylinderGeometry(0.115, 0.115, 0.236, 14));
 	hubGeo.rotateZ(Math.PI / 2);
-	const spokeGeo = trackGeo(new THREE.BoxGeometry(0.245, 0.045, 0.22));
+	const spokeGeo = trackGeo(new THREE.BoxGeometry(0.242, 0.04, 0.24));
 
 	const wheelSpecs: { x: number; z: number; front: boolean }[] = [
-		{ x: -0.6, z: -0.54, front: true },
-		{ x: 0.6, z: -0.54, front: true },
-		{ x: -0.6, z: 0.54, front: false },
-		{ x: 0.6, z: 0.54, front: false },
+		{ x: -0.64, z: -0.46, front: true },
+		{ x: 0.64, z: -0.46, front: true },
+		{ x: -0.64, z: 0.48, front: false },
+		{ x: 0.64, z: 0.48, front: false },
 	];
 	for (const ws of wheelSpecs) {
 		const steerPivot = new THREE.Group();
-		steerPivot.position.set(ws.x, 0.27, ws.z);
+		steerPivot.position.set(ws.x, 0.25, ws.z);
 		root.add(steerPivot);
 		if (ws.front) frontWheelSteers.push(steerPivot);
 
@@ -405,29 +455,28 @@ function createCatCarRig(
 		wheelSpins.push(spinGroup);
 
 		spinGroup.add(new THREE.Mesh(tireGeo, tireMat));
-		spinGroup.add(new THREE.Mesh(hubGeo, rimMat));
-		spinGroup.add(new THREE.Mesh(spokeGeo, apronMat));
-		const sp2 = new THREE.Mesh(spokeGeo, apronMat);
+		spinGroup.add(new THREE.Mesh(rimGeo, creamMat));
+		spinGroup.add(new THREE.Mesh(hubGeo, accentMat));
+		spinGroup.add(new THREE.Mesh(spokeGeo, accentMat));
+		const sp2 = new THREE.Mesh(spokeGeo, accentMat);
 		sp2.rotation.x = Math.PI / 2;
 		spinGroup.add(sp2);
 	}
 
-	// Ground contact shadow
-	const shadowMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x120820, transparent: true, opacity: 0.38 }));
-	const shadowDisc = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.82, 20)), shadowMat);
+	// Soft oval ground shadow
+	const shadowMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x120820, transparent: true, opacity: 0.34 }));
+	const shadowDisc = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.86, 22)), shadowMat);
 	shadowDisc.rotation.x = -Math.PI / 2;
-	shadowDisc.scale.set(0.95, 1.32, 1);
+	shadowDisc.scale.set(0.96, 1.28, 1);
 	shadowDisc.position.y = 0.025;
 	root.add(shadowDisc);
 
 	const applyTheme = (next: CatCarTheme) => {
-		furMat.color.setHex(next.fur);
-		furWarmMat.color.setHex(next.furWarm);
-		earInnerMat.color.setHex(next.earInner);
-		apronMat.color.setHex(next.skirt);
-		trimMat.color.setHex(next.trim);
-		tailTipMat.color.setHex(next.tailTip);
-		beretMat.color.setHex(next.beret);
+		bodyMat.color.setHex(next.body);
+		stripeMat.color.setHex(next.stripe);
+		accentMat.color.setHex(next.accent);
+		accentDeepMat.color.setHex(next.accentDeep);
+		blushMat.color.setHex(next.blush);
 	};
 
 	const disposeLocal = () => {
@@ -473,7 +522,7 @@ function createVehicleMesh(
 	kind: VehicleKind,
 	colorHex: number,
 	disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
-): { mesh: THREE.Group; halfW: number; halfL: number } {
+): { mesh: THREE.Group; bodyMat: THREE.MeshStandardMaterial; halfW: number; halfL: number } {
 	const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
 		disposables.geometries.push(g);
 		return g;
@@ -526,7 +575,7 @@ function createVehicleMesh(
 			group.add(tl);
 		}
 		addWheels(0.88, [-1.1, 1.1]);
-		return { mesh: group, halfW: 0.86, halfL: 1.75 };
+		return { mesh: group, bodyMat, halfW: 0.86, halfL: 1.75 };
 	}
 
 	if (kind === 'van') {
@@ -548,7 +597,7 @@ function createVehicleMesh(
 			group.add(tl);
 		}
 		addWheels(0.95, [-1.35, 1.35]);
-		return { mesh: group, halfW: 0.92, halfL: 2.15 };
+		return { mesh: group, bodyMat, halfW: 0.92, halfL: 2.15 };
 	}
 
 	// Double-decker cafe bus
@@ -574,7 +623,7 @@ function createVehicleMesh(
 		group.add(tl);
 	}
 	addWheels(1.02, [-2.05, 2.05]);
-	return { mesh: group, halfW: 0.98, halfL: 3.12 };
+	return { mesh: group, bodyMat, halfW: 0.98, halfL: 3.12 };
 }
 
 type PeerVisualEntry = {
@@ -761,33 +810,28 @@ export class PariDashScene3D {
 	}
 
 	private buildVehiclePool(): void {
-		const sedanColors = [0xf7d8b5, 0xc9a3f2, 0x93d4c7, 0xf29fb4, 0xa8c8f5, 0xf5df8e];
-		const vanColors = [0xfff5e4, 0xd8c2f0, 0xbbe0d4];
-		const busColors = [0xd48b4b, 0x9b59b6];
-
-		const specs: { kind: VehicleKind; color: number }[] = [
-			...sedanColors.map((c) => ({ kind: 'sedan' as const, color: c })),
-			...sedanColors.slice(0, 4).map((c) => ({ kind: 'sedan' as const, color: c })),
-			...vanColors.map((c) => ({ kind: 'van' as const, color: c })),
-			...vanColors.slice(0, 2).map((c) => ({ kind: 'van' as const, color: c })),
-			...busColors.map((c) => ({ kind: 'bus' as const, color: c })),
-			{ kind: 'bus', color: 0xe27d60 },
+		const specs: VehicleKind[] = [
+			...Array<VehicleKind>(16).fill('sedan'),
+			...Array<VehicleKind>(8).fill('van'),
+			...Array<VehicleKind>(6).fill('bus'),
 		];
 
-		for (const spec of specs) {
-			const { mesh, halfW, halfL } = createVehicleMesh(spec.kind, spec.color, this.disposables);
+		for (const kind of specs) {
+			const { mesh, bodyMat, halfW, halfL } = createVehicleMesh(kind, 0xf7d8b5, this.disposables);
 			mesh.visible = false;
 			this.scene.add(mesh);
 			this.vehicles.push({
+				carKey: null,
 				mesh,
-				kind: spec.kind,
+				bodyMat,
+				kind,
 				lane: 0,
 				x: 0,
 				z: -200,
-				speed: 14,
 				halfW,
 				halfL,
 				nearMissed: false,
+				nearMissArmed: false,
 				active: false,
 				launched: false,
 				vx: 0,
@@ -819,7 +863,7 @@ export class PariDashScene3D {
 		ringGeo.rotateX(-Math.PI / 2);
 		const beamGeo = this.trackGeo(new THREE.CylinderGeometry(0.42, 0.62, 2.8, 14, 1, true));
 
-		for (let i = 0; i < 3; i++) {
+		for (let i = 0; i < 5; i++) {
 			const group = new THREE.Group();
 			const ring = new THREE.Mesh(ringGeo, ringMat);
 			ring.position.y = 0.04;
@@ -842,6 +886,7 @@ export class PariDashScene3D {
 			group.visible = false;
 			this.scene.add(group);
 			this.pickups.push({
+				pickupId: null,
 				mesh: group,
 				ring,
 				bottle,
@@ -872,14 +917,17 @@ export class PariDashScene3D {
 
 	public reset(): void {
 		for (const v of this.vehicles) {
+			v.carKey = null;
 			v.active = false;
 			v.launched = false;
 			v.mesh.visible = false;
 			v.mesh.position.set(0, 0, -200);
 			v.mesh.rotation.set(0, 0, 0);
 			v.nearMissed = false;
+			v.nearMissArmed = false;
 		}
 		for (const p of this.pickups) {
+			p.pickupId = null;
 			p.active = false;
 			p.mesh.visible = false;
 		}
@@ -890,6 +938,7 @@ export class PariDashScene3D {
 		this.catCar.root.position.set(0, 0, 0);
 		this.catCar.bodyPivot.rotation.set(0, 0, 0);
 		this.catCar.bodyPivot.position.set(0, 0, 0);
+		this.catCar.bodyPivot.scale.set(1, 1, 1);
 		this.catCar.nitroShield.visible = false;
 		this.catCar.nitroCones.forEach((c) => { c.visible = false; });
 		this.catCar.frontWheelSteers.forEach((p) => { p.rotation.y = 0; });
@@ -916,67 +965,78 @@ export class PariDashScene3D {
 		v.rotVz = -pushDir * (5.5 + Math.random() * 4);
 	}
 
-	public spawnVehicleWave(playerSpeed: number, distance: number): void {
-		const blockedLanes = new Set<number>();
+	public launchVehicleByKey(carKey: string, fromX: number): ActiveVehicle | null {
+		const target = this.vehicles.find((v) => v.active && !v.launched && v.carKey === carKey);
+		if (!target) return null;
+		this.launchVehicle(target, fromX);
+		return target;
+	}
+
+	public syncWorldVehicles(specs: readonly SyncVehicleInput[], rammedKeys: ReadonlySet<string>): void {
+		const wantedKeys = new Set<string>();
+		for (const sp of specs) wantedKeys.add(sp.carKey);
+
+		const activeByKey = new Map<string, ActiveVehicle>();
 		for (const v of this.vehicles) {
-			if (v.active && !v.launched && v.z < -95 && v.z > -168) {
-				blockedLanes.add(v.lane);
+			if (!v.active) continue;
+			if (v.launched) {
+				if (v.carKey) activeByKey.set(v.carKey, v);
+				continue;
 			}
-		}
-		const availableLanes = [0, 1, 2, 3].filter((l) => !blockedLanes.has(l));
-		if (availableLanes.length <= 1) return;
-
-		const difficulty = Math.min(1, distance / 2000);
-		const maxWave = difficulty > 0.45 ? 3 : 2;
-		const desiredCount = Math.min(availableLanes.length - 1, Math.random() < (0.35 + difficulty * 0.42) ? maxWave : 1);
-
-		for (let i = availableLanes.length - 1; i > 0; i--) {
-			const j = Math.floor(Math.random() * (i + 1));
-			const tmp = availableLanes[i]!;
-			availableLanes[i] = availableLanes[j]!;
-			availableLanes[j] = tmp;
+			if (!v.carKey || !wantedKeys.has(v.carKey) || rammedKeys.has(v.carKey)) {
+				v.carKey = null;
+				v.active = false;
+				v.mesh.visible = false;
+				v.nearMissed = false;
+				v.nearMissArmed = false;
+				continue;
+			}
+			activeByKey.set(v.carKey, v);
 		}
 
-		for (let i = 0; i < desiredCount; i++) {
-			const lane = availableLanes[i]!;
-			const pickPool = this.vehicles.filter((v) => !v.active);
-			if (pickPool.length === 0) break;
-			const v = pickPool[Math.floor(Math.random() * pickPool.length)]!;
-			v.active = true;
-			v.launched = false;
-			v.nearMissed = false;
-			v.lane = lane;
-			v.x = LANE_X[lane]!;
-			v.z = -152 - i * (10 + Math.random() * 14);
-			const baseTraffic = v.kind === 'bus' ? 12 : v.kind === 'van' ? 15 : 19;
-			v.speed = Math.min(playerSpeed * 0.54, baseTraffic + Math.random() * 7);
-			v.mesh.position.set(v.x, 0, v.z);
-			v.mesh.rotation.set(0, 0, 0);
-			v.mesh.visible = true;
+		for (const sp of specs) {
+			if (rammedKeys.has(sp.carKey)) continue;
+			let v = activeByKey.get(sp.carKey);
+			if (!v) {
+				v = this.vehicles.find((slot) => !slot.active && slot.kind === sp.kind);
+				if (!v) continue;
+				v.carKey = sp.carKey;
+				v.active = true;
+				v.launched = false;
+				v.nearMissed = false;
+				v.nearMissArmed = false;
+				v.lane = sp.lane;
+				v.bodyMat.color.setHex(sp.colorHex);
+				v.mesh.rotation.set(0, 0, 0);
+				v.mesh.visible = true;
+				activeByKey.set(sp.carKey, v);
+			}
+			if (!v.launched) {
+				v.x = sp.x;
+				v.z = sp.relZ;
+				v.mesh.position.set(sp.x, 0, sp.relZ);
+			}
 		}
 	}
 
-	public spawnNitroPickup(): boolean {
-		const slot = this.pickups.find((p) => !p.active);
-		if (!slot) return false;
-		const spawnZ = -138;
-		const busy = new Set<number>();
-		for (const v of this.vehicles) {
-			if (v.active && !v.launched && Math.abs(v.z - spawnZ) < 18) {
-				busy.add(v.lane);
+	public syncWorldPickups(specs: readonly SyncPickupInput[]): void {
+		for (let i = 0; i < this.pickups.length; i++) {
+			const slot = this.pickups[i]!;
+			const sp = specs[i];
+			if (!sp) {
+				slot.pickupId = null;
+				slot.active = false;
+				slot.mesh.visible = false;
+				continue;
 			}
+			slot.pickupId = sp.pickupId;
+			slot.active = true;
+			slot.lane = sp.lane;
+			slot.x = sp.x;
+			slot.z = sp.relZ;
+			slot.mesh.position.set(sp.x, 0, sp.relZ);
+			slot.mesh.visible = true;
 		}
-		const openLanes = [0, 1, 2, 3].filter((l) => !busy.has(l));
-		const lane = openLanes.length > 0
-			? openLanes[Math.floor(Math.random() * openLanes.length)]!
-			: Math.floor(Math.random() * 4);
-		slot.active = true;
-		slot.lane = lane;
-		slot.x = LANE_X[lane]!;
-		slot.z = spawnZ;
-		slot.mesh.position.set(slot.x, 0, slot.z);
-		slot.mesh.visible = true;
-		return true;
 	}
 
 	public burstSparks(x: number, y: number, z: number, count: number, colorMode: 'gold' | 'lavender' | 'cyan'): void {
@@ -1135,6 +1195,7 @@ export class PariDashScene3D {
 			v.mesh.rotation.x += v.rotVx * dt;
 			v.mesh.rotation.z += v.rotVz * dt;
 			if (v.mesh.position.y < -8 || v.mesh.position.z < -180 || v.mesh.position.z > 28) {
+				v.carKey = null;
 				v.active = false;
 				v.launched = false;
 				v.mesh.visible = false;
@@ -1154,15 +1215,17 @@ export class PariDashScene3D {
 				pivot.rotation.y += (steerAngle - pivot.rotation.y) * Math.min(1, dt * 16);
 			}
 
-			const rumble = Math.sin(elapsedSec * (16 + effectiveSpeed * 0.16)) * (nitroActive ? 0.045 : 0.032);
-			this.catCar.bodyPivot.position.y = Math.abs(rumble) + 0.01;
+			const squishPhase = elapsedSec * (nitroActive ? 14 : 9.5);
+			const squish = Math.sin(squishPhase) * (nitroActive ? 0.02 : 0.012);
+			this.catCar.bodyPivot.position.y = Math.max(0, squish) * 0.25 + 0.01;
+			this.catCar.bodyPivot.scale.set(1 - squish * 0.5, 1 + squish, 1 - squish * 0.25);
 			const tilt = Math.max(-0.28, Math.min(0.28, -playerVx * 0.028));
 			this.catCar.bodyPivot.rotation.z += (tilt - this.catCar.bodyPivot.rotation.z) * Math.min(1, dt * 14);
 			this.catCar.bodyPivot.rotation.x = -0.04 - Math.min(0.08, (effectiveSpeed - 34) * 0.0012);
 			this.catCar.bodyPivot.rotation.y = Math.max(-0.24, Math.min(0.24, -playerVx * 0.022));
 
-			this.catCar.earsGroup.rotation.z = -tilt * 0.55;
-			this.catCar.tail.rotation.z = Math.sin(elapsedSec * (nitroActive ? 16 : 9.5)) * 0.44 - tilt * 1.1;
+			this.catCar.earsGroup.rotation.z = -tilt * 0.68;
+			this.catCar.tail.rotation.z = Math.sin(elapsedSec * (nitroActive ? 16 : 9.5)) * 0.48 - tilt * 1.1;
 
 			// Nitro shield & twin cyan exhaust flame jets
 			this.catCar.nitroShield.visible = nitroActive;
@@ -1197,6 +1260,7 @@ export class PariDashScene3D {
 		} else {
 			this.catCar.nitroShield.visible = false;
 			this.catCar.nitroCones.forEach((c) => { c.visible = false; });
+			this.catCar.bodyPivot.scale.set(1, 1, 1);
 			const t = Math.min(1, crashElapsed / 0.58);
 			this.catCar.bodyPivot.position.y = Math.sin(t * Math.PI) * 1.5;
 			this.catCar.bodyPivot.rotation.x = t * Math.PI * 1.15;
@@ -1215,7 +1279,7 @@ export class PariDashScene3D {
 		const shake = crashed && crashElapsed < 0.38
 			? (1 - crashElapsed / 0.38) * 0.32
 			: nitroActive
-				? 0.045
+				? 0.018
 				: 0;
 		this.camera.position.y = 3.25 + (Math.random() - 0.5) * shake;
 		this.camera.position.z = 5.95 + Math.min(0.75, (effectiveSpeed - 34) * 0.01);
@@ -1238,7 +1302,7 @@ export class PariDashScene3D {
 			sp.mesh.scale.setScalar(scale);
 		}
 
-		this.updateAtmosphere(distance, fogAmount);
+		this.updateAtmosphere(Math.abs(distance), fogAmount);
 	}
 
 	public render(): void {

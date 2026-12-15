@@ -4,6 +4,7 @@
  */
 
 import crypto from 'node:crypto';
+import type * as Redis from 'ioredis';
 import Xev from 'xev';
 import { Inject, Injectable, Scope } from '@nestjs/common';
 import { REQUEST } from '@nestjs/core';
@@ -305,17 +306,26 @@ export class ReversiGameChannel extends Channel {
 	@bindThis public dispose() { this.subscriber.off(`reversiGameStream:${this.gameId}`, this.send); }
 }
 
+const PARI_DASH_CAR_KEY_RE = /^-?\d{1,10}:[0-3]$/;
+const PARI_DASH_CLAIMED_WINDOW_MS = 5 * 60_000;
+
 @Injectable({ scope: Scope.TRANSIENT })
 export class PariDashChannel extends Channel {
 	public readonly chName = 'pariDash';
 	public static shouldShare = false;
 	public static requireCredential = false as const;
 	private playerId = '';
+	private worldSeed = 0;
 	private lastStateAt = 0;
 	private lastHitAt = 0;
+	private lastRamAt = 0;
 	private hasBroadcast = false;
 
-	constructor(@Inject(REQUEST) request: ChannelRequest, private globalEventService: GlobalEventService) { super(request); }
+	constructor(
+		@Inject(REQUEST) request: ChannelRequest,
+		private globalEventService: GlobalEventService,
+		@Inject(DI.redis) private redis: Redis.Redis,
+	) { super(request); }
 
 	private getDisplayName(): string {
 		if (this.user) {
@@ -325,11 +335,30 @@ export class PariDashChannel extends Channel {
 		return `访客-${this.playerId.slice(0, 4)}`;
 	}
 
+	private claimedKey(): string {
+		return `pari:dash:claimed:${this.worldSeed}`;
+	}
+
 	@bindThis
 	public async init(_params: JsonObject) {
+		const now = Date.now();
 		this.playerId = crypto.randomBytes(6).toString('hex');
+		this.worldSeed = Math.floor(now / 86_400_000);
 		this.subscriber.on('pariDashStream', this.onStreamEvent);
-		this.send('welcome', { playerId: this.playerId });
+		let claimedPickups: number[] = [];
+		try {
+			const minTs = now - PARI_DASH_CLAIMED_WINDOW_MS;
+			const raw = await this.redis.zrangebyscore(this.claimedKey(), minTs, '+inf');
+			claimedPickups = raw.map((v) => Number(v)).filter((n) => Number.isInteger(n));
+		} catch {
+			claimedPickups = [];
+		}
+		this.send('welcome', {
+			playerId: this.playerId,
+			serverNow: now,
+			worldSeed: this.worldSeed,
+			claimedPickups,
+		});
 	}
 
 	@bindThis
@@ -337,6 +366,8 @@ export class PariDashChannel extends Channel {
 		if (ev.type === 'state' && ev.body.playerId === this.playerId) return;
 		if (ev.type === 'leave' && ev.body.playerId === this.playerId) return;
 		if (ev.type === 'hit' && ev.body.fromPlayerId === this.playerId) return;
+		if (ev.type === 'pickup' && ev.body.playerId === this.playerId) return;
+		if (ev.type === 'ram' && ev.body.playerId === this.playerId) return;
 		this.send(ev);
 	}
 
@@ -346,8 +377,8 @@ export class PariDashChannel extends Channel {
 		if (type === 'state' && isJsonObject(body)) {
 			if (now - this.lastStateAt < 55) return;
 			const x = typeof body.x === 'number' && Number.isFinite(body.x) ? Math.max(-5, Math.min(5, body.x)) : null;
-			const trackPos = typeof body.trackPos === 'number' && Number.isFinite(body.trackPos) ? Math.max(-1e7, Math.min(1e7, body.trackPos)) : null;
-			const speed = typeof body.speed === 'number' && Number.isFinite(body.speed) ? Math.max(0, Math.min(220, body.speed)) : null;
+			const trackPos = typeof body.trackPos === 'number' && Number.isFinite(body.trackPos) ? Math.max(-1e8, Math.min(1e8, body.trackPos)) : null;
+			const speed = typeof body.speed === 'number' && Number.isFinite(body.speed) ? Math.max(0, Math.min(240, body.speed)) : null;
 			const themeId = typeof body.themeId === 'number' && Number.isInteger(body.themeId) ? Math.max(0, Math.min(15, body.themeId)) : 0;
 			const nitro = body.nitro === true;
 			const playing = body.playing === true;
@@ -376,6 +407,39 @@ export class PariDashChannel extends Channel {
 				fromName: this.getDisplayName(),
 				targetPlayerId,
 				kind,
+			});
+		} else if (type === 'pickup' && isJsonObject(body)) {
+			const pickupId = typeof body.pickupId === 'number' && Number.isInteger(body.pickupId) && body.pickupId >= -1e7 && body.pickupId <= 1e7 ? body.pickupId : null;
+			if (pickupId == null) return;
+			const key = this.claimedKey();
+			const name = this.getDisplayName();
+			void this.redis.zadd(key, 'NX', now, String(pickupId)).then((added) => {
+				if (added === 1) {
+					void this.redis.zremrangebyscore(key, '-inf', now - PARI_DASH_CLAIMED_WINDOW_MS).catch(() => undefined);
+					void this.redis.expire(key, 600).catch(() => undefined);
+					this.globalEventService.publishPariDashStream('pickup', {
+						pickupId,
+						playerId: this.playerId,
+						name,
+					});
+				}
+			}).catch(() => {
+				this.globalEventService.publishPariDashStream('pickup', {
+					pickupId,
+					playerId: this.playerId,
+					name,
+				});
+			});
+		} else if (type === 'ram' && isJsonObject(body)) {
+			if (now - this.lastRamAt < 50) return;
+			const carKey = typeof body.carKey === 'string' && PARI_DASH_CAR_KEY_RE.test(body.carKey) ? body.carKey : null;
+			const fromX = typeof body.fromX === 'number' && Number.isFinite(body.fromX) ? Math.max(-5, Math.min(5, body.fromX)) : null;
+			if (!carKey || fromX == null) return;
+			this.lastRamAt = now;
+			this.globalEventService.publishPariDashStream('ram', {
+				carKey,
+				fromX,
+				playerId: this.playerId,
 			});
 		} else if (type === 'leave') {
 			if (this.hasBroadcast) {

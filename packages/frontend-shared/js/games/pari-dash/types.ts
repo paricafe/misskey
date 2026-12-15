@@ -77,10 +77,31 @@ export type PariDashHitEvent = {
 	kind: 'side' | 'nitro' | 'rear';
 };
 
+export type PariDashWelcomePayload = {
+	playerId: string;
+	serverNow: number;
+	worldSeed: number;
+	claimedPickups: number[];
+};
+
+export type PariDashPickupEvent = {
+	pickupId: number;
+	playerId: string;
+	name: string;
+};
+
+export type PariDashRamEvent = {
+	carKey: string;
+	fromX: number;
+	playerId: string;
+};
+
 export type PariDashChannelAdapter = {
-	onWelcome: (cb: (payload: { playerId: string }) => void) => void;
+	onWelcome: (cb: (payload: PariDashWelcomePayload) => void) => void;
 	onState: (cb: (payload: PariDashPeerState) => void) => void;
 	onHit: (cb: (payload: PariDashHitEvent) => void) => void;
+	onPickup: (cb: (payload: PariDashPickupEvent) => void) => void;
+	onRam: (cb: (payload: PariDashRamEvent) => void) => void;
 	onLeave: (cb: (payload: { playerId: string }) => void) => void;
 	sendState: (payload: {
 		x: number;
@@ -94,6 +115,8 @@ export type PariDashChannelAdapter = {
 		targetPlayerId: string;
 		kind: 'side' | 'nitro' | 'rear';
 	}) => void;
+	sendPickup: (payload: { pickupId: number }) => void;
+	sendRam: (payload: { carKey: string; fromX: number }) => void;
 	sendLeave: () => void;
 	dispose: () => void;
 };

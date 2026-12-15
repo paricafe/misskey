@@ -305,7 +305,12 @@ export type Channels = {
 	pariDash: {
 		params: null;
 		events: {
-			welcome: (payload: { playerId: string }) => void;
+			welcome: (payload: {
+				playerId: string;
+				serverNow: number;
+				worldSeed: number;
+				claimedPickups: number[];
+			}) => void;
 			state: (payload: {
 				playerId: string;
 				name: string;
@@ -323,6 +328,16 @@ export type Channels = {
 				targetPlayerId: string;
 				kind: 'side' | 'nitro' | 'rear';
 			}) => void;
+			pickup: (payload: {
+				pickupId: number;
+				playerId: string;
+				name: string;
+			}) => void;
+			ram: (payload: {
+				carKey: string;
+				fromX: number;
+				playerId: string;
+			}) => void;
 			leave: (payload: { playerId: string }) => void;
 		};
 		receives: {
@@ -337,6 +352,13 @@ export type Channels = {
 			hit: {
 				targetPlayerId: string;
 				kind: 'side' | 'nitro' | 'rear';
+			};
+			pickup: {
+				pickupId: number;
+			};
+			ram: {
+				carKey: string;
+				fromX: number;
 			};
 			leave: null | Record<string, never>;
 		};

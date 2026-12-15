@@ -187,6 +187,7 @@ export function buildNavItems(
 		];
 		const secondary: PakkiNavItem[] = [
 			{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
+			{ id: 'games', label: i18n.ts._pakki.games, icon: 'ti ti-device-gamepad-2', to: '/games', group: 'more' },
 		];
 		const dockIds = getMobileDockNavIds(null);
 		return {
@@ -245,6 +246,7 @@ export function buildNavItems(
 			group: 'more',
 		},
 		{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
+		{ id: 'games', label: i18n.ts._pakki.games, icon: 'ti ti-device-gamepad-2', to: '/games', group: 'more' },
 		{ id: 'clearCache', label: i18n.ts.clearCache, icon: 'ti ti-trash', actionId: 'clearCache', group: 'more' },
 	];
 

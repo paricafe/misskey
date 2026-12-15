@@ -62,9 +62,13 @@ onMounted(async () => {
 				onWelcome: (cb) => conn.on('welcome', cb),
 				onState: (cb) => conn.on('state', cb),
 				onHit: (cb) => conn.on('hit', cb),
+				onPickup: (cb) => conn.on('pickup', cb),
+				onRam: (cb) => conn.on('ram', cb),
 				onLeave: (cb) => conn.on('leave', cb),
 				sendState: (payload) => conn.send('state', payload),
 				sendHit: (payload) => conn.send('hit', payload),
+				sendPickup: (payload) => conn.send('pickup', payload),
+				sendRam: (payload) => conn.send('ram', payload),
 				sendLeave: () => conn.send('leave', {}),
 				dispose: () => conn.dispose(),
 			};

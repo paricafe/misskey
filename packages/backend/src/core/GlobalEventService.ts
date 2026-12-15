@@ -128,6 +128,16 @@ export interface PariDashEventTypes {
 		targetPlayerId: string;
 		kind: 'side' | 'nitro' | 'rear';
 	};
+	pickup: {
+		pickupId: number;
+		playerId: string;
+		name: string;
+	};
+	ram: {
+		carKey: string;
+		fromX: number;
+		playerId: string;
+	};
 	leave: {
 		playerId: string;
 	};
