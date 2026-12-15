@@ -31,12 +31,20 @@ import {
 	type RecapReactionSentRow,
 	type RecapStoredPayload,
 } from './recap/recap-aggregator.js';
+import { buildRecapSiteCorpus, type RecapSiteCorpus } from './recap/recap-keywords.js';
 
 const RECAP_EVENT_YEAR = 2026;
 const CURRENT_YEAR_CACHE_SEC = 24 * 60 * 60;
 const PAST_YEAR_CACHE_SEC = 7 * 24 * 60 * 60;
 const INSTANCE_BASELINE_CACHE_MS = 6 * 60 * 60 * 1000;
-const RECAP_SCHEMA_VERSION = 3;
+const SITE_CORPUS_MEM_CACHE_MS = 6 * 60 * 60 * 1000;
+const PAST_SITE_CORPUS_MEM_CACHE_MS = 24 * 60 * 60 * 1000;
+const SITE_CORPUS_REDIS_TTL_SEC = 24 * 60 * 60;
+const PAST_SITE_CORPUS_REDIS_TTL_SEC = 7 * 24 * 60 * 60;
+const SITE_CORPUS_SCHEMA_VERSION = 1;
+const SITE_CORPUS_MAX_USERS = 150;
+const SITE_CORPUS_NOTES_PER_USER = 40;
+const RECAP_SCHEMA_VERSION = 4;
 const MAX_SCAN_NOTES = 20_000;
 const MAX_SCAN_REACTIONS = 30_000;
 
@@ -55,6 +63,10 @@ function isRecapEventActive(eventTab: ActiveEventTabMeta | null | undefined): bo
 function recapCacheKey(userId: string, year: number, tzOffsetMinutes: number): string {
 	const tzBucket = Math.round(tzOffsetMinutes / 60);
 	return `pari:recap:v${RECAP_SCHEMA_VERSION}:${userId}:${year}:tz${tzBucket}`;
+}
+
+function siteCorpusCacheKey(year: number): string {
+	return `pari:recap:corpus:v${SITE_CORPUS_SCHEMA_VERSION}:${year}`;
 }
 
 export type PackedRecapAvailability = {
@@ -129,6 +141,8 @@ export type PackedRecapShowResult = {
 export class RecapService {
 	private inFlight = new Map<string, Promise<CachedRecapEnvelope>>();
 	private baselineCache = new Map<number, { localNotes: number; cachedAt: number }>();
+	private siteCorpusCache = new Map<number, { corpus: RecapSiteCorpus; cachedAt: number }>();
+	private siteCorpusInFlight = new Map<number, Promise<RecapSiteCorpus | null>>();
 
 	constructor(
 		@Inject(DI.config)
@@ -267,7 +281,7 @@ export class RecapService {
 		const sinceId = this.idService.gen(Math.max(1, startUtc));
 		const untilId = this.idService.gen(Math.max(startUtc + 1, endUtc));
 
-		const [profile, rawNotes, rawReactions, instanceLocalNotes, followDelta] = await Promise.all([
+		const [profile, rawNotes, rawReactions, instanceLocalNotes, followDelta, siteCorpus, prevYearCorpus] = await Promise.all([
 			this.userProfilesRepository.findOneBy({ userId: me.id }),
 			this.notesRepository.createQueryBuilder('note')
 				.select([
@@ -310,6 +324,8 @@ export class RecapService {
 				.getMany(),
 			this.getInstanceLocalNotesForYear(year, now),
 			this.getFollowingDeltaForYear(me.id, year, now),
+			this.getSiteCorpusForYear(year, now, !isCurrentYear),
+			this.getSiteCorpusForYear(year - 1, now, true),
 		]);
 
 		let userCreatedAt = now;
@@ -362,6 +378,8 @@ export class RecapService {
 			followersDelta: followDelta.followersDelta,
 			followingDelta: followDelta.followingDelta,
 			instanceLocalNotes,
+			siteCorpus,
+			prevYearCorpus,
 		});
 
 		const envelope: CachedRecapEnvelope = {
@@ -380,6 +398,84 @@ export class RecapService {
 		}
 
 		return envelope;
+	}
+
+	private async getSiteCorpusForYear(year: number, now: Date, isPastYear: boolean): Promise<RecapSiteCorpus | null> {
+		const memTtlMs = isPastYear ? PAST_SITE_CORPUS_MEM_CACHE_MS : SITE_CORPUS_MEM_CACHE_MS;
+		const mem = this.siteCorpusCache.get(year);
+		if (mem && now.getTime() - mem.cachedAt < memTtlMs) {
+			return mem.corpus;
+		}
+
+		const existing = this.siteCorpusInFlight.get(year);
+		if (existing) return existing;
+
+		const promise = (async (): Promise<RecapSiteCorpus | null> => {
+			const redisKey = siteCorpusCacheKey(year);
+			try {
+				const raw = await this.redis.get(redisKey);
+				if (raw) {
+					const parsed = JSON.parse(raw) as RecapSiteCorpus;
+					if (parsed && typeof parsed.totalUsers === 'number' && parsed.tokenUsers && typeof parsed.tokenUsers === 'object') {
+						this.siteCorpusCache.set(year, { corpus: parsed, cachedAt: now.getTime() });
+						return parsed;
+					}
+				}
+			} catch {
+				// Fall through to DB sampling on cache read error
+			}
+
+			try {
+				const startUtc = Date.UTC(year, 0, 1, 0, 0, 0);
+				const endUtc = Math.min(now.getTime() + 60_000, Date.UTC(year + 1, 0, 1, 0, 0, 0));
+				const sinceId = this.idService.gen(Math.max(1, startUtc));
+				const untilId = this.idService.gen(Math.max(startUtc + 1, endUtc));
+
+				const rows = await this.notesRepository.query(
+					`SELECT u.id AS "userId", n.text, n.tags
+					FROM (
+						SELECT id
+						FROM "user"
+						WHERE host IS NULL
+							AND "isSuspended" = FALSE
+							AND "isDeleted" = FALSE
+							AND "isBot" = FALSE
+							AND "notesCount" >= 5
+						ORDER BY "lastActiveDate" DESC NULLS LAST, "notesCount" DESC
+						LIMIT $3
+					) u
+					CROSS JOIN LATERAL (
+						SELECT text, tags
+						FROM note
+						WHERE "userId" = u.id
+							AND id >= $1
+							AND id < $2
+							AND visibility = 'public'
+							AND text IS NOT NULL
+						ORDER BY id DESC
+						LIMIT $4
+					) n`,
+					[sinceId, untilId, SITE_CORPUS_MAX_USERS, SITE_CORPUS_NOTES_PER_USER],
+				) as { userId: string; text: string | null; tags: string[] | null }[];
+
+				const corpus = buildRecapSiteCorpus(rows);
+				this.siteCorpusCache.set(year, { corpus, cachedAt: now.getTime() });
+				try {
+					const redisTtlSec = isPastYear ? PAST_SITE_CORPUS_REDIS_TTL_SEC : SITE_CORPUS_REDIS_TTL_SEC;
+					await this.redis.set(redisKey, JSON.stringify(corpus), 'EX', redisTtlSec);
+				} catch {
+					// Non-fatal
+				}
+				return corpus;
+			} catch {
+				return null;
+			}
+		})().finally(() => {
+			this.siteCorpusInFlight.delete(year);
+		});
+
+		this.siteCorpusInFlight.set(year, promise);
+		return promise;
 	}
 
 	private async getInstanceLocalNotesForYear(year: number, now: Date): Promise<number> {

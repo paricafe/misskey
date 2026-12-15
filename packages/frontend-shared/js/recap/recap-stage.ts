@@ -844,10 +844,13 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 				: (state.anonFriends ? '✦' : escapeHtml(p.name.slice(0, 1)));
 			return `<div class="rc-mini-radar-dot" style="left:${leftPct.toFixed(2)}%;top:${topPct.toFixed(2)}%;--dot-sz:${dotPct}%">${inner}</div>`;
 		}).join('');
+		const coreInner = data.user.avatarUrl
+			? `<img src="${escapeHtml(data.user.avatarUrl)}" alt="" />`
+			: escapeHtml(data.user.name.slice(0, 1).toUpperCase() || '✦');
 		return `
 			<div class="rc-mini-radar" aria-hidden="true">
 				${ringsHtml}
-				<img src="${escapeHtml(logoUrl)}" alt="" class="rc-mini-radar-logo" />
+				<div class="rc-mini-radar-avatar">${coreInner}</div>
 				${dotsHtml}
 			</div>
 		`;
@@ -857,10 +860,22 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		const isPortrait = state.ratio === 'portrait';
 		const ratioClass = isPortrait ? 'ratio-portrait' : 'ratio-square';
 		const skinClass = `skin-${state.skin}`;
+		const selectedHl = state.posterQuote === 'none' ? null : (data.highlights[state.posterQuote] ?? null);
 		const cleanQuote = getRecapQuoteText(data, state.posterQuote);
-		const maxLen = isPortrait ? 44 : 34;
-		const quoteLine = cleanQuote
-			? `<p class="rc-poster-quote-line">“${escapeHtml(cleanQuote.slice(0, maxLen))}${cleanQuote.length > maxLen ? '…' : ''}”</p>`
+		const maxLen = isPortrait ? 50 : 42;
+		const quoteLine = cleanQuote && selectedHl
+			? `
+				<div class="rc-poster-quote-card">
+					<span class="rc-poster-quote-mark open" aria-hidden="true">“</span>
+					<span class="rc-poster-quote-mark close" aria-hidden="true">”</span>
+					<p class="rc-poster-quote-text">${escapeHtml(cleanQuote.slice(0, maxLen))}${cleanQuote.length > maxLen ? '…' : ''}</p>
+					<div class="rc-poster-quote-meta">
+						<span><i class="ti ti-heart-filled"></i>${selectedHl.reactionsCount.toLocaleString()}</span>
+						<span><i class="ti ti-repeat"></i>${selectedHl.renoteCount.toLocaleString()}</span>
+						<span><i class="ti ti-message-circle"></i>${selectedHl.repliesCount.toLocaleString()}</span>
+					</div>
+				</div>
+			`
 			: '';
 
 		const showKeywords = state.posterModules.keywords && data.keywords.length > 0;
@@ -970,7 +985,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 				${bodyHtml}
 				<div class="rc-poster-foot">
 					<span>${escapeHtml(data.instance.host)}</span>
-					<span>#PariCafe #${year}Recap</span>
+					<span>#PariCafe #${year}Recap #PariEvent</span>
 				</div>
 			</div>
 		`;

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { extractRecapKeywords, type RecapKeyword } from './recap-keywords.js';
+import { extractRecapKeywords, type RecapKeyword, type RecapSiteCorpus } from './recap-keywords.js';
 
 export type RecapNoteRow = {
 	id: string;
@@ -145,6 +145,8 @@ export type AggregateRecapInput = {
 	followersDelta: number;
 	followingDelta: number;
 	instanceLocalNotes: number;
+	siteCorpus?: RecapSiteCorpus | null;
+	prevYearCorpus?: RecapSiteCorpus | null;
 };
 
 function toLocalParts(date: Date, tzOffsetMinutes: number): { year: number; month: number; day: number; hour: number; dateKey: string } {
@@ -413,7 +415,12 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		.slice(0, 5)
 		.map(([name, count]) => ({ name, count }));
 
-	const keywords = extractRecapKeywords(safeNotes.map((n) => ({ text: n.text, tags: n.tags })), 8);
+	const keywords = extractRecapKeywords(
+		safeNotes.map((n) => ({ text: n.text, tags: n.tags })),
+		8,
+		input.siteCorpus,
+		input.prevYearCorpus,
+	);
 
 	const inYearAchievements = input.achievements
 		.filter((a) => toLocalParts(new Date(a.unlockedAt), tzOffsetMinutes).year === year)
@@ -488,7 +495,7 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		: 0;
 
 	return {
-		schemaVersion: 3,
+		schemaVersion: 4,
 		year,
 		tzOffsetMinutes,
 		isLowActivity,

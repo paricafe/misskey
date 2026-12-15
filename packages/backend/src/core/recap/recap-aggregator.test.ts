@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { aggregateUserYearRecap, type RecapNoteRow } from './recap-aggregator.js';
-import { extractRecapKeywords } from './recap-keywords.js';
+import { buildRecapSiteCorpus, extractRecapKeywords } from './recap-keywords.js';
 
 function makeNote(overrides: Partial<RecapNoteRow> & { id: string; createdAt: Date }): RecapNoteRow {
 	return {
@@ -54,6 +54,91 @@ describe('extractRecapKeywords', () => {
 		expect(words).not.toContain('test in');
 		expect(kws.some((k) => k.kind === 'phrase')).toBe(true);
 		expect(kws.some((k) => k.kind === 'word')).toBe(true);
+	});
+
+	test('demotes perennial everyday words while preserving current-year trending buzzwords and distinctive tags', () => {
+		const prevYearNotes = [];
+		const currYearNotes = [];
+		// 20 site users talk about perennial daily words (上班 / 手机 / 电脑 / 天气) in BOTH years
+		for (let i = 0; i < 20; i++) {
+			prevYearNotes.push({
+				userId: `u-${i}`,
+				text: '每天上班看手机，电脑坏了，天气很热，回家休息，看看网友评论',
+			});
+			currYearNotes.push({
+				userId: `u-${i}`,
+				text: '每天上班看手机，电脑坏了，天气很热，回家休息，看看网友评论',
+			});
+			// Current-year trending buzzwords discussed by 14/20 users this year, absent last year (including ICU-fragmented neologisms & compound memes)
+			if (i < 14) {
+				currYearNotes.push({
+					userId: `u-${i}`,
+					text: '今年全站都在聊 DeepSeek、丝之歌、氛围编程和网友吕布，太火了',
+				});
+			}
+		}
+		// One spammy user repeats a niche word 10 times; corpus must deduplicate per userId
+		for (let j = 0; j < 10; j++) {
+			currYearNotes.push({ userId: 'u-0', text: '手冲咖啡和胶片相机真香' });
+		}
+
+		const prevCorpus = buildRecapSiteCorpus(prevYearNotes);
+		const currCorpus = buildRecapSiteCorpus(currYearNotes);
+		expect(currCorpus.totalUsers).toBe(20);
+		expect(currCorpus.tokenUsers['上班']).toBe(20);
+		expect(currCorpus.tokenUsers['网友']).toBe(20);
+		expect(currCorpus.tokenUsers['deepseek']).toBe(14);
+		expect(currCorpus.tokenUsers['丝之歌']).toBe(14);
+		expect(currCorpus.tokenUsers['氛围编程']).toBe(14);
+		expect(currCorpus.tokenUsers['网友吕布']).toBe(14);
+		expect(prevCorpus.tokenUsers['deepseek']).toBeUndefined();
+		expect(prevCorpus.tokenUsers['丝之歌']).toBeUndefined();
+		expect(prevCorpus.tokenUsers['氛围编程']).toBeUndefined();
+		expect(prevCorpus.tokenUsers['网友吕布']).toBeUndefined();
+		expect(currCorpus.tokenUsers['胶片']).toBeUndefined(); // Only 1 distinct user
+
+		const userNotes = [
+			...Array.from({ length: 12 }, () => ({ text: '上班看手机，电脑卡顿，今天天气一般，算了吧，两个小时过去了哈哈哈' })),
+			{ text: '今天又上班摸鱼了半小时' },
+			{ text: '周末用胶片相机拍了几卷照片，手冲耶加雪菲真香', tags: ['胶片摄影', '2026Recap'] },
+			{ text: '继续冲洗胶片，顺便磨了耶加雪菲豆子', tags: ['胶片摄影', 'PariEvent'] },
+			{ text: '手冲耶加雪菲配新胶片卷', tags: ['胶片摄影'] },
+			{ text: '终于玩上丝之歌了，顺手用 DeepSeek 和氛围编程写了个小工具' },
+			{ text: '丝之歌地图设计太绝，继续用 DeepSeek 配合氛围编程做攻略' },
+			{ text: '今天继续刷丝之歌，体验了一把氛围编程和 DeepSeek' },
+			{ text: '丝之歌全成就打卡，DeepSeek 配合 TypeScript 写点记录' },
+			{ text: '笑死，网友吕布今天又在评论区出没了' },
+			{ text: '再次见识到网友吕布的战斗力，真离谱' },
+			{ text: '今天热搜底下全都是网友吕布的名场面' },
+			{ text: '刷时间线又碰到一位网友吕布' },
+		];
+
+		const kws = extractRecapKeywords(userNotes, 8, currCorpus, prevCorpus);
+		const words = kws.map((k) => k.word.toLowerCase());
+
+		// Both personal distinctive terms, ICU-fragmented neologisms, and tightly bonded compound memes are preserved intact
+		expect(words).toContain('胶片摄影');
+		expect(words).toContain('deepseek');
+		expect(words).toContain('丝之歌');
+		expect(words).toContain('氛围编程');
+		expect(words).toContain('网友吕布');
+		expect(words).not.toContain('网友');
+		expect(words).not.toContain('吕布');
+		expect(words).not.toContain('之歌');
+		expect(words).not.toContain('丝之');
+		// Perennial everyday words and artificial bigrams glued to them are demoted
+		expect(words.slice(0, 5)).not.toContain('上班');
+		expect(words.slice(0, 5)).not.toContain('上班摸鱼');
+		expect(words.slice(0, 5)).not.toContain('电脑卡顿');
+		expect(words.slice(0, 5)).not.toContain('手机');
+		expect(words.slice(0, 5)).not.toContain('电脑');
+		expect(words.slice(0, 5)).not.toContain('天气');
+		// Noise patterns & recap meta hashtags should be filtered out
+		expect(words).not.toContain('两个');
+		expect(words).not.toContain('算了');
+		expect(words).not.toContain('哈哈哈');
+		expect(words).not.toContain('2026recap');
+		expect(words).not.toContain('parievent');
 	});
 });
 
@@ -199,7 +284,7 @@ describe('aggregateUserYearRecap', () => {
 			instanceLocalNotes: 100,
 		});
 
-		expect(result.schemaVersion).toBe(3);
+		expect(result.schemaVersion).toBe(4);
 		expect(result.social.topPartners.length).toBe(20);
 		expect(result.social.topPartners[0]).toEqual({ userId: 'u-p1', score: 4 });
 	});

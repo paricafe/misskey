@@ -225,9 +225,20 @@ function drawMiniRadarCanvas(
 	}
 	ctx.restore();
 
-	// Center logo
-	const logoSize = outerR * 0.28;
-	drawTintedLogo(ctx, opts.logoImg, cx - logoSize / 2, cy - logoSize / 2, logoSize, theme.logoTint);
+	// Center user avatar
+	const coreR = Math.max(12, outerR * 0.145);
+	drawCircleAvatar(
+		ctx,
+		opts.avatarImg,
+		cx,
+		cy,
+		coreR,
+		theme.accent,
+		3,
+		theme.pillBg,
+		data.user.name.slice(0, 1).toUpperCase() || '✦',
+		theme.accent,
+	);
 
 	// 16 partner nodes across 5 rings
 	const partners = data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length);
@@ -302,6 +313,183 @@ function drawKeywordPillsCanvas(
 	return cy + pillH;
 }
 
+function drawMetricHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string): void {
+	const s = size / 2;
+	ctx.save();
+	ctx.fillStyle = color;
+	ctx.beginPath();
+	ctx.moveTo(cx, cy + s * 0.82);
+	ctx.bezierCurveTo(cx - s * 1.12, cy + s * 0.14, cx - s * 1.06, cy - s * 0.78, cx - s * 0.44, cy - s * 0.78);
+	ctx.bezierCurveTo(cx - s * 0.12, cy - s * 0.78, cx, cy - s * 0.46, cx, cy - s * 0.32);
+	ctx.bezierCurveTo(cx, cy - s * 0.46, cx + s * 0.12, cy - s * 0.78, cx + s * 0.44, cy - s * 0.78);
+	ctx.bezierCurveTo(cx + s * 1.06, cy - s * 0.78, cx + s * 1.12, cy + s * 0.14, cx, cy + s * 0.82);
+	ctx.closePath();
+	ctx.fill();
+	ctx.restore();
+}
+
+function drawMetricRenote(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string): void {
+	const s = size / 2;
+	ctx.save();
+	ctx.strokeStyle = color;
+	ctx.lineWidth = Math.max(1.8, size * 0.115);
+	ctx.lineCap = 'round';
+	ctx.lineJoin = 'round';
+
+	// Top path going right
+	ctx.beginPath();
+	ctx.moveTo(cx - s * 0.82, cy - s * 0.08);
+	ctx.lineTo(cx - s * 0.82, cy - s * 0.42);
+	ctx.quadraticCurveTo(cx - s * 0.82, cy - s * 0.68, cx - s * 0.54, cy - s * 0.68);
+	ctx.lineTo(cx + s * 0.68, cy - s * 0.68);
+	ctx.stroke();
+
+	ctx.beginPath();
+	ctx.moveTo(cx + s * 0.40, cy - s * 0.96);
+	ctx.lineTo(cx + s * 0.72, cy - s * 0.68);
+	ctx.lineTo(cx + s * 0.40, cy - s * 0.40);
+	ctx.stroke();
+
+	// Bottom path going left
+	ctx.beginPath();
+	ctx.moveTo(cx + s * 0.82, cy + s * 0.08);
+	ctx.lineTo(cx + s * 0.82, cy + s * 0.42);
+	ctx.quadraticCurveTo(cx + s * 0.82, cy + s * 0.68, cx + s * 0.54, cy + s * 0.68);
+	ctx.lineTo(cx - s * 0.68, cy + s * 0.68);
+	ctx.stroke();
+
+	ctx.beginPath();
+	ctx.moveTo(cx - s * 0.40, cy + s * 0.40);
+	ctx.lineTo(cx - s * 0.72, cy + s * 0.68);
+	ctx.lineTo(cx - s * 0.40, cy + s * 0.96);
+	ctx.stroke();
+	ctx.restore();
+}
+
+function drawMetricReply(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string): void {
+	const s = size / 2;
+	ctx.save();
+	ctx.strokeStyle = color;
+	ctx.lineWidth = Math.max(1.8, size * 0.115);
+	ctx.lineCap = 'round';
+	ctx.lineJoin = 'round';
+
+	ctx.beginPath();
+	ctx.moveTo(cx - s * 0.68, cy + s * 0.78);
+	ctx.lineTo(cx - s * 0.56, cy + s * 0.34);
+	ctx.bezierCurveTo(cx - s * 0.98, cy + s * 0.12, cx - s * 0.94, cy - s * 0.74, cx, cy - s * 0.74);
+	ctx.bezierCurveTo(cx + s * 0.94, cy - s * 0.74, cx + s * 0.98, cy + s * 0.48, cx, cy + s * 0.48);
+	ctx.quadraticCurveTo(cx - s * 0.22, cy + s * 0.48, cx - s * 0.36, cy + s * 0.44);
+	ctx.closePath();
+	ctx.stroke();
+	ctx.restore();
+}
+
+function drawHighlightQuoteCard(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	cleanQ: string,
+	metrics: { reactionsCount: number; renoteCount: number; repliesCount: number },
+	theme: PosterTheme,
+	isPortrait: boolean,
+): void {
+	const radius = isPortrait ? 28 : 24;
+	const footerH = isPortrait ? 58 : 50;
+	const showTitle = isPortrait || h >= 202;
+
+	ctx.save();
+	ctx.fillStyle = theme.card;
+	ctx.strokeStyle = theme.stroke;
+	ctx.lineWidth = isPortrait ? 2 : 1.8;
+	roundRectPath(ctx, x, y, w, h, radius);
+	ctx.fill();
+	ctx.stroke();
+	ctx.clip();
+
+	// Large decorative serif double quotation marks
+	const openQuoteSize = isPortrait ? 140 : 116;
+	const closeQuoteSize = isPortrait ? 116 : 94;
+	ctx.save();
+	ctx.fillStyle = theme.accent;
+	ctx.globalAlpha = 0.24;
+	ctx.font = `700 ${openQuoteSize}px Georgia, "Songti SC", "Noto Serif SC", "Times New Roman", serif`;
+	ctx.fillText('“', x + (isPortrait ? 16 : 14), y + (isPortrait ? 142 : 118));
+
+	ctx.globalAlpha = 0.16;
+	ctx.textAlign = 'right';
+	ctx.font = `700 ${closeQuoteSize}px Georgia, "Songti SC", "Noto Serif SC", "Times New Roman", serif`;
+	ctx.fillText('”', x + w - (isPortrait ? 18 : 16), y + h - footerH + (isPortrait ? 44 : 36));
+	ctx.textAlign = 'left';
+	ctx.restore();
+
+	const textX = x + (isPortrait ? 92 : 76);
+	const textMaxW = w - (isPortrait ? 92 + 56 : 76 + 48);
+
+	if (showTitle) {
+		ctx.fillStyle = theme.accent;
+		ctx.font = `700 ${isPortrait ? 21 : 19}px Lexend, system-ui, sans-serif`;
+		ctx.fillText('年度高光瞬间', textX, y + (isPortrait ? 44 : 38));
+	}
+
+	const maxChars = isPortrait ? 54 : 50;
+	const bodyText = cleanQ.length > maxChars ? `${cleanQ.slice(0, maxChars)}…` : cleanQ;
+	const bodyFontSize = isPortrait ? 29 : 26;
+	const bodyLineH = isPortrait ? 44 : 38;
+	const bodyY = showTitle ? y + (isPortrait ? 90 : 76) : y + 52;
+	const availBodyH = (y + h - footerH - 12) - (bodyY - bodyFontSize);
+	const maxLines = Math.max(2, Math.min(3, Math.floor(availBodyH / bodyLineH)));
+
+	ctx.fillStyle = theme.fg;
+	ctx.font = `500 ${bodyFontSize}px Lexend, system-ui, sans-serif`;
+	wrapCanvasText(ctx, bodyText, textX, bodyY, textMaxW, bodyLineH, maxLines);
+
+	// Subtle divider above engagement metrics
+	const divY = y + h - footerH;
+	ctx.save();
+	ctx.strokeStyle = theme.stroke;
+	ctx.globalAlpha = 0.55;
+	ctx.lineWidth = 1.2;
+	ctx.beginPath();
+	ctx.moveTo(x + (isPortrait ? 32 : 28), divY);
+	ctx.lineTo(x + w - (isPortrait ? 32 : 28), divY);
+	ctx.stroke();
+	ctx.restore();
+
+	// Engagement metrics row: reactions (likes), renotes, replies
+	const metricCy = divY + footerH / 2;
+	const iconSize = isPortrait ? 19 : 17;
+	const metricFontSize = isPortrait ? 22 : 20;
+	const iconGap = isPortrait ? 10 : 8;
+	const itemGap = isPortrait ? 34 : 28;
+	let mx = x + (isPortrait ? 36 : 30);
+
+	const items: {
+		drawIcon: (c: CanvasRenderingContext2D, cx: number, cy: number, s: number, col: string) => void;
+		color: string;
+		value: string;
+	}[] = [
+		{ drawIcon: drawMetricHeart, color: theme.accent, value: metrics.reactionsCount.toLocaleString() },
+		{ drawIcon: drawMetricRenote, color: theme.muted, value: metrics.renoteCount.toLocaleString() },
+		{ drawIcon: drawMetricReply, color: theme.muted, value: metrics.repliesCount.toLocaleString() },
+	];
+
+	ctx.font = `600 ${metricFontSize}px Lexend, system-ui, sans-serif`;
+	ctx.textBaseline = 'middle';
+	for (const item of items) {
+		item.drawIcon(ctx, mx + iconSize / 2, metricCy, iconSize, item.color);
+		mx += iconSize + iconGap;
+		ctx.fillStyle = theme.muted;
+		ctx.fillText(item.value, mx, metricCy + 1);
+		mx += ctx.measureText(item.value).width + itemGap;
+	}
+	ctx.textBaseline = 'alphabetic';
+
+	ctx.restore();
+}
+
 export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptions): HTMLCanvasElement {
 	const isPortrait = opts.ratio === 'portrait';
 	const W = isPortrait ? 1080 : 1200;
@@ -339,8 +527,9 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 		[`${data.companionDays} 天`, '与 Pari Cafe 相伴'],
 	];
 
+	const selectedHighlight = opts.quoteChoice === 'none' ? null : (data.highlights[opts.quoteChoice] ?? null);
 	const cleanQ = getRecapQuoteText(data, opts.quoteChoice);
-	const hasQuote = Boolean(cleanQ);
+	const hasQuote = Boolean(cleanQ && selectedHighlight);
 	const showKeywords = opts.modules.keywords && data.keywords.length > 0;
 	const showRadar = opts.modules.radar && data.social.topPartners.length > 0;
 	const extrasCount = (hasQuote ? 1 : 0) + (showKeywords ? 1 : 0) + (showRadar ? 1 : 0);
@@ -449,22 +638,23 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 			curY = endY + 26;
 		}
 
-		if (hasQuote && curY + 160 < footerLineY) {
-			const availH = Math.min(252, Math.max(176, footerLineY - curY - 24));
-			ctx.fillStyle = t.card;
-			ctx.strokeStyle = t.stroke;
-			ctx.lineWidth = 2;
-			roundRectPath(ctx, pad, curY, W - pad * 2, availH, 26);
-			ctx.fill();
-			ctx.stroke();
-
-			ctx.fillStyle = t.accent;
-			ctx.font = '700 24px Lexend, system-ui, sans-serif';
-			ctx.fillText('年度高光瞬间', pad + 34, curY + 54);
-			const qt = `“${cleanQ.slice(0, 48)}${cleanQ.length > 48 ? '…' : ''}”`;
-			ctx.fillStyle = t.fg;
-			ctx.font = '500 30px Lexend, system-ui, sans-serif';
-			wrapCanvasText(ctx, qt, pad + 34, curY + 110, W - pad * 2 - 68, 46, availH >= 220 ? 3 : 2);
+		if (hasQuote && selectedHighlight && curY + 190 < footerLineY) {
+			const availH = Math.min(278, Math.max(204, footerLineY - curY - 22));
+			drawHighlightQuoteCard(
+				ctx,
+				pad,
+				curY,
+				W - pad * 2,
+				availH,
+				cleanQ,
+				{
+					reactionsCount: selectedHighlight.reactionsCount,
+					renoteCount: selectedHighlight.renoteCount,
+					repliesCount: selectedHighlight.repliesCount,
+				},
+				t,
+				true,
+			);
 		}
 	} else {
 		// 1:1 Square Collector Card (1200 x 1200)
@@ -569,25 +759,23 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 			curY = endY + 24;
 		}
 
-		if (hasQuote && curY + 80 < footerLineY) {
-			const availH = Math.min(182, footerLineY - curY - 18);
-			if (availH >= 132) {
-				ctx.fillStyle = t.card;
-				ctx.strokeStyle = t.stroke;
-				ctx.lineWidth = 1.8;
-				roundRectPath(ctx, pad, curY, W - pad * 2, availH, 22);
-				ctx.fill();
-				ctx.stroke();
-				const qt = `“${cleanQ.slice(0, 44)}${cleanQ.length > 44 ? '…' : ''}”`;
-				ctx.fillStyle = t.fg;
-				ctx.font = '500 27px Lexend, system-ui, sans-serif';
-				wrapCanvasText(ctx, qt, pad + 30, curY + 56, W - pad * 2 - 60, 40, availH >= 164 ? 3 : 2);
-			} else {
-				const qt = `“${cleanQ.slice(0, 38)}${cleanQ.length > 38 ? '…' : ''}”`;
-				ctx.fillStyle = t.muted;
-				ctx.font = '500 26px Lexend, system-ui, sans-serif';
-				wrapCanvasText(ctx, qt, pad, curY + 34, W - pad * 2, 38, 2);
-			}
+		if (hasQuote && selectedHighlight && curY + 150 < footerLineY) {
+			const availH = Math.min(238, footerLineY - curY - 18);
+			drawHighlightQuoteCard(
+				ctx,
+				pad,
+				curY,
+				W - pad * 2,
+				availH,
+				cleanQ,
+				{
+					reactionsCount: selectedHighlight.reactionsCount,
+					renoteCount: selectedHighlight.renoteCount,
+					repliesCount: selectedHighlight.repliesCount,
+				},
+				t,
+				false,
+			);
 		}
 	}
 
@@ -602,9 +790,9 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 	ctx.font = '500 25px Lexend, system-ui, sans-serif';
 	ctx.fillText(data.instance.host, pad, fy - 14);
 	ctx.fillStyle = t.accent;
-	ctx.font = '700 27px Lexend, system-ui, sans-serif';
+	ctx.font = '700 25px Lexend, system-ui, sans-serif';
 	ctx.textAlign = 'right';
-	ctx.fillText(`#PariCafe #${data.year}Recap`, W - pad, fy - 14);
+	ctx.fillText(`#PariCafe #${data.year}Recap #PariEvent`, W - pad, fy - 14, W - pad * 2 - 200);
 	ctx.textAlign = 'left';
 
 	return canvas;
