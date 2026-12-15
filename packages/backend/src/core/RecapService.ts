@@ -27,6 +27,7 @@ import { NoteEntityService } from './entities/NoteEntityService.js';
 import { UserEntityService } from './entities/UserEntityService.js';
 import {
 	aggregateUserYearRecap,
+	getYearChartQueryWindow,
 	type RecapNoteRow,
 	type RecapReactionSentRow,
 	type RecapStoredPayload,
@@ -44,9 +45,11 @@ const PAST_SITE_CORPUS_REDIS_TTL_SEC = 7 * 24 * 60 * 60;
 const SITE_CORPUS_SCHEMA_VERSION = 2;
 const SITE_CORPUS_MAX_USERS = 150;
 const SITE_CORPUS_NOTES_PER_USER = 40;
-const RECAP_SCHEMA_VERSION = 5;
-const MAX_SCAN_NOTES = 20_000;
-const MAX_SCAN_REACTIONS = 30_000;
+const RECAP_SCHEMA_VERSION = 6;
+const SCAN_PAGE_SIZE = 10_000;
+const MAX_SCAN_NOTES = 100_000;
+const MAX_SCAN_REACTIONS = 150_000;
+const REFRESH_COOLDOWN_MS = 60 * 60 * 1000;
 
 type CachedRecapEnvelope = {
 	schemaVersion: number;
@@ -61,8 +64,7 @@ function isRecapEventActive(eventTab: ActiveEventTabMeta | null | undefined): bo
 }
 
 function recapCacheKey(userId: string, year: number, tzOffsetMinutes: number): string {
-	const tzBucket = Math.round(tzOffsetMinutes / 60);
-	return `pari:recap:v${RECAP_SCHEMA_VERSION}:${userId}:${year}:tz${tzBucket}`;
+	return `pari:recap:v${RECAP_SCHEMA_VERSION}:${userId}:${year}:tz${tzOffsetMinutes}`;
 }
 
 function siteCorpusCacheKey(year: number): string {
@@ -226,22 +228,33 @@ export class RecapService {
 		const cacheKey = recapCacheKey(me.id, targetYear, tzOffsetMinutes);
 
 		let envelope: CachedRecapEnvelope | null = null;
-		if (!opts.refresh) {
-			try {
-				const raw = await this.redis.get(cacheKey);
-				if (raw) {
-					const parsed = JSON.parse(raw) as CachedRecapEnvelope;
-					if (parsed.schemaVersion === RECAP_SCHEMA_VERSION && parsed.payload) {
-						envelope = parsed;
-					}
+		try {
+			const raw = await this.redis.get(cacheKey);
+			if (raw) {
+				const parsed = JSON.parse(raw) as CachedRecapEnvelope;
+				if (
+					parsed.schemaVersion === RECAP_SCHEMA_VERSION
+					&& parsed.tzOffsetMinutes === tzOffsetMinutes
+					&& parsed.payload
+				) {
+					envelope = parsed;
 				}
-			} catch {
+			}
+		} catch {
+			envelope = null;
+		}
+
+		// Enforce server-side refresh cooldown and disallow forced recomputation for past years
+		if (envelope && opts.refresh) {
+			const cachedAtMs = Date.parse(envelope.generatedAt);
+			const allowedToRefresh = isCurrentYear && Number.isFinite(cachedAtMs) && (now.getTime() - cachedAtMs >= REFRESH_COOLDOWN_MS);
+			if (allowedToRefresh) {
 				envelope = null;
 			}
 		}
 
 		if (!envelope) {
-			const flightKey = `${me.id}:${targetYear}:${tzOffsetMinutes}`;
+			const flightKey = cacheKey;
 			let promise = this.inFlight.get(flightKey);
 			if (!promise) {
 				promise = this.computeAndCache(me, targetYear, tzOffsetMinutes, now, cacheKey, isCurrentYear)
@@ -254,7 +267,7 @@ export class RecapService {
 		}
 
 		const generatedAtMs = Date.parse(envelope.generatedAt);
-		const canRefresh = isCurrentYear && Number.isFinite(generatedAtMs) && (now.getTime() - generatedAtMs >= 60 * 60 * 1000);
+		const canRefresh = isCurrentYear && Number.isFinite(generatedAtMs) && (now.getTime() - generatedAtMs >= REFRESH_COOLDOWN_MS);
 		const packed = await this.repackForViewer(me, envelope.payload, meta);
 
 		return {
@@ -283,45 +296,8 @@ export class RecapService {
 
 		const [profile, rawNotes, rawReactions, instanceLocalNotes, followDelta, siteCorpus, prevYearCorpus] = await Promise.all([
 			this.userProfilesRepository.findOneBy({ userId: me.id }),
-			this.notesRepository.createQueryBuilder('note')
-				.select([
-					'note.id',
-					'note.text',
-					'note.cw',
-					'note.visibility',
-					'note.replyId',
-					'note.replyUserId',
-					'note.replyUserHost',
-					'note.renoteId',
-					'note.renoteUserId',
-					'note.renoteUserHost',
-					'note.mentions',
-					'note.tags',
-					'note.emojis',
-					'note.attachedFileTypes',
-					'note.reactions',
-					'note.renoteCount',
-					'note.repliesCount',
-					'note.clippedCount',
-					'note.hasPoll',
-				])
-				.where('note.userId = :userId', { userId: me.id })
-				.andWhere('note.id >= :sinceId', { sinceId })
-				.andWhere('note.id < :untilId', { untilId })
-				.andWhere('note.visibility != :specified', { specified: 'specified' })
-				.orderBy('note.id', 'DESC')
-				.limit(MAX_SCAN_NOTES)
-				.getMany(),
-			this.noteReactionsRepository.createQueryBuilder('reaction')
-				.select(['reaction.id', 'reaction.reaction', 'reaction.noteId'])
-				.leftJoin('reaction.note', 'note')
-				.addSelect(['note.userId', 'note.visibility'])
-				.where('reaction.userId = :userId', { userId: me.id })
-				.andWhere('reaction.id >= :sinceId', { sinceId })
-				.andWhere('reaction.id < :untilId', { untilId })
-				.orderBy('reaction.id', 'DESC')
-				.limit(MAX_SCAN_REACTIONS)
-				.getMany(),
+			this.fetchUserNotesInRange(me.id, sinceId, untilId),
+			this.fetchUserReactionsInRange(me.id, sinceId, untilId),
 			this.getInstanceLocalNotesForYear(year, now),
 			this.getFollowingDeltaForYear(me.id, year, now),
 			this.getSiteCorpusForYear(year, now, !isCurrentYear),
@@ -478,17 +454,82 @@ export class RecapService {
 		return promise;
 	}
 
+	private async fetchUserNotesInRange(userId: string, sinceId: string, untilId: string) {
+		const collected: Awaited<ReturnType<NotesRepository['find']>> = [];
+		let cursorId = untilId;
+		while (collected.length < MAX_SCAN_NOTES) {
+			const remaining = MAX_SCAN_NOTES - collected.length;
+			const take = Math.min(SCAN_PAGE_SIZE, remaining);
+			const batch = await this.notesRepository.createQueryBuilder('note')
+				.select([
+					'note.id',
+					'note.text',
+					'note.cw',
+					'note.visibility',
+					'note.replyId',
+					'note.replyUserId',
+					'note.replyUserHost',
+					'note.renoteId',
+					'note.renoteUserId',
+					'note.renoteUserHost',
+					'note.mentions',
+					'note.tags',
+					'note.emojis',
+					'note.attachedFileTypes',
+					'note.reactions',
+					'note.renoteCount',
+					'note.repliesCount',
+					'note.clippedCount',
+					'note.hasPoll',
+				])
+				.where('note.userId = :userId', { userId })
+				.andWhere('note.id >= :sinceId', { sinceId })
+				.andWhere('note.id < :cursorId', { cursorId })
+				.andWhere('note.visibility != :specified', { specified: 'specified' })
+				.orderBy('note.id', 'DESC')
+				.limit(take)
+				.getMany();
+			if (batch.length === 0) break;
+			collected.push(...batch);
+			if (batch.length < take) break;
+			cursorId = batch[batch.length - 1]!.id;
+		}
+		return collected;
+	}
+
+	private async fetchUserReactionsInRange(userId: string, sinceId: string, untilId: string) {
+		const collected: Awaited<ReturnType<NoteReactionsRepository['find']>> = [];
+		let cursorId = untilId;
+		while (collected.length < MAX_SCAN_REACTIONS) {
+			const remaining = MAX_SCAN_REACTIONS - collected.length;
+			const take = Math.min(SCAN_PAGE_SIZE, remaining);
+			const batch = await this.noteReactionsRepository.createQueryBuilder('reaction')
+				.select(['reaction.id', 'reaction.reaction', 'reaction.noteId'])
+				.leftJoin('reaction.note', 'note')
+				.addSelect(['note.userId', 'note.visibility'])
+				.where('reaction.userId = :userId', { userId })
+				.andWhere('reaction.id >= :sinceId', { sinceId })
+				.andWhere('reaction.id < :cursorId', { cursorId })
+				.orderBy('reaction.id', 'DESC')
+				.limit(take)
+				.getMany();
+			if (batch.length === 0) break;
+			collected.push(...batch);
+			if (batch.length < take) break;
+			cursorId = batch[batch.length - 1]!.id;
+		}
+		return collected;
+	}
+
 	private async getInstanceLocalNotesForYear(year: number, now: Date): Promise<number> {
 		const cached = this.baselineCache.get(year);
 		if (cached && now.getTime() - cached.cachedAt < INSTANCE_BASELINE_CACHE_MS) {
 			return cached.localNotes;
 		}
 		try {
-			const yearStart = Date.UTC(year, 0, 1);
-			const yearEnd = Math.min(now.getTime(), Date.UTC(year + 1, 0, 1) - 1);
-			const days = Math.max(1, Math.min(366, Math.ceil((yearEnd - yearStart) / 86_400_000) + 1));
-			const chart = await this.notesChart.getChart('day', days, new Date(yearEnd));
-			const inc = chart?.local?.inc ?? [];
+			const { cursor, amount, exactDays } = getYearChartQueryWindow(year, now);
+			const chart = await this.notesChart.getChart('day', amount, cursor);
+			const inc = (chart?.local?.inc ?? []).slice(0, exactDays);
 			const total = inc.reduce((sum: number, v: number) => sum + (Number.isFinite(v) ? v : 0), 0);
 			this.baselineCache.set(year, { localNotes: total, cachedAt: now.getTime() });
 			return total;
@@ -499,11 +540,9 @@ export class RecapService {
 
 	private async getFollowingDeltaForYear(userId: string, year: number, now: Date): Promise<{ followersDelta: number; followingDelta: number }> {
 		try {
-			const yearStart = Date.UTC(year, 0, 1);
-			const yearEnd = Math.min(now.getTime(), Date.UTC(year + 1, 0, 1) - 1);
-			const days = Math.max(1, Math.min(366, Math.ceil((yearEnd - yearStart) / 86_400_000) + 1));
-			const chart = await this.perUserFollowingChart.getChart('day', days, new Date(yearEnd), userId);
-			const sumArr = (arr?: number[]) => (arr ?? []).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+			const { cursor, amount, exactDays } = getYearChartQueryWindow(year, now);
+			const chart = await this.perUserFollowingChart.getChart('day', amount, cursor, userId);
+			const sumArr = (arr?: number[]) => (arr ?? []).slice(0, exactDays).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
 			const followersDelta = sumArr(chart?.local?.followers?.inc) + sumArr(chart?.remote?.followers?.inc)
 				- sumArr(chart?.local?.followers?.dec) - sumArr(chart?.remote?.followers?.dec);
 			const followingDelta = sumArr(chart?.local?.followings?.inc) + sumArr(chart?.remote?.followings?.inc)

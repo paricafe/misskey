@@ -45,6 +45,8 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 	const userRef = useRef<HTMLDivElement | null>(null);
 	const transitionOriginRef = useRef<RecapTransitionOrigin | undefined>(undefined);
 	const stageRef = useRef<RecapStageHandle | null>(null);
+	const bridgeRef = useRef(bridge);
+	bridgeRef.current = bridge;
 	const uploadedPosterCacheRef = useRef<Map<string, Misskey.entities.DriveFile>>(new Map());
 	const pushedHistoryRef = useRef(false);
 
@@ -133,8 +135,10 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 		}
 	}, []);
 
+	const isFullscreenOpen = Boolean(fullscreenData);
+
 	useEffect(() => {
-		if (!fullscreenData || !hostElRef.current) return undefined;
+		if (!isFullscreenOpen) return undefined;
 
 		const onPopState = () => {
 			pushedHistoryRef.current = false;
@@ -152,46 +156,50 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 			pushedHistoryRef.current = false;
 		}
 
-		stageRef.current = mountRecapStage(hostElRef.current, {
-			data: fullscreenData,
-			logoUrl,
-			transitionOrigin: transitionOriginRef.current,
-			onShare: async ({ blob, filename, altText, text, cacheKey }) => {
-				if (!bridge) return;
-				let uploaded = uploadedPosterCacheRef.current.get(cacheKey);
-				if (!uploaded) {
-					const file = new File([blob], filename, { type: blob.type || 'image/webp' });
-					const uploadedList = await bridge.actions.uploadFiles([file]);
-					uploaded = uploadedList[0];
-					if (uploaded) {
+		return () => {
+			window.removeEventListener('popstate', onPopState);
+		};
+	}, [closeFullscreen, isFullscreenOpen]);
+
+	useEffect(() => {
+		if (!fullscreenData || !hostElRef.current) return undefined;
+
+		try {
+			stageRef.current = mountRecapStage(hostElRef.current, {
+				data: fullscreenData,
+				logoUrl,
+				transitionOrigin: transitionOriginRef.current,
+				onShare: async ({ blob, filename, altText, text, cacheKey }) => {
+					const activeBridge = bridgeRef.current;
+					if (!activeBridge) throw new Error('Pakki bridge unavailable');
+					let uploaded = uploadedPosterCacheRef.current.get(cacheKey);
+					if (!uploaded) {
+						const file = new File([blob], filename, { type: blob.type || 'image/webp' });
+						const uploadedList = await activeBridge.actions.uploadFiles([file]);
+						uploaded = uploadedList[0];
+						if (!uploaded) throw new Error('Failed to upload recap poster');
 						uploadedPosterCacheRef.current.set(cacheKey, uploaded);
 						void pakkiApi('drive/files/update', { fileId: uploaded.id, comment: altText }).catch(() => undefined);
 					}
-				}
-				if (uploaded) {
-					void bridge.actions.openCompose({
+					void activeBridge.actions.openCompose({
 						initialText: text,
 						initialFiles: [uploaded],
 						instant: true,
 					});
-				} else {
-					void bridge.actions.openCompose({
-						initialText: text,
-						instant: true,
-					});
-				}
-			},
-			onExit: () => closeFullscreen(true),
-		});
+				},
+				onExit: () => closeFullscreen(true),
+			});
+		} catch {
+			closeFullscreen(true);
+		}
 
 		return () => {
-			window.removeEventListener('popstate', onPopState);
 			if (stageRef.current) {
 				stageRef.current.destroy();
 				stageRef.current = null;
 			}
 		};
-	}, [bridge, closeFullscreen, fullscreenData, logoUrl]);
+	}, [closeFullscreen, fullscreenData, logoUrl]);
 
 	const handleEnter = useCallback(async () => {
 		const data = recapData ?? await fetchRecap();

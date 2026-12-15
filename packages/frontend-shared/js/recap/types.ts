@@ -313,6 +313,10 @@ export const RECAP_ORBIT_RING_RADII = [0.27, 0.43, 0.59, 0.75, 0.91] as const;
 export const RECAP_MINI_RADAR_CORE_RATIO = 0.155;
 export const RECAP_MINI_RADAR_RING_AVATAR_RATIOS = [0.102, 0.093, 0.085, 0.077, 0.069] as const;
 
+// Shared poster truncation limits so HTML preview matches exported Canvas 1:1.
+export const RECAP_POSTER_KEYWORD_LIMIT: Record<RecapRatio, number> = { portrait: 6, square: 5 };
+export const RECAP_POSTER_QUOTE_MAX_CHARS: Record<RecapRatio, number> = { portrait: 52, square: 44 };
+
 export const RECAP_ORBIT_SLOTS: readonly RecapOrbitSlot[] = (() => {
 	const ringDefs: readonly { count: number; radiusRatio: number; speed: number; phaseOffset: number; sizeDesktop: number; sizeMobile: number }[] = [
 		{ count: 1, radiusRatio: 0.27, speed: 0.9, phaseOffset: -0.65, sizeDesktop: 38, sizeMobile: 31 },

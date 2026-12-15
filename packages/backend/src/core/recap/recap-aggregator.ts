@@ -212,6 +212,17 @@ function pickChronotype(hourly: number[]): RecapChronotypeCode {
 	return 'eveningGlow';
 }
 
+export function getYearChartQueryWindow(year: number, now: Date): { cursor: Date; amount: number; exactDays: number } {
+	const yearStart = Date.UTC(year, 0, 1);
+	const yearEndCap = Date.UTC(year, 11, 31);
+	const nowDayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+	const endDayUtc = Math.max(yearStart, Math.min(nowDayUtc, yearEndCap));
+	const exactDays = Math.floor((endDayUtc - yearStart) / 86_400_000) + 1;
+	// Request exactDays + 1 so Chart.getChartRaw's gt (computed from nextDay - (amount - 1)) covers Jan 1,
+	// while cursor at endDay 00:00 UTC keeps lt at endDay 23:59:59.999 UTC (never leaking into year + 1).
+	return { cursor: new Date(endDayUtc), amount: exactDays + 1, exactDays };
+}
+
 export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredPayload {
 	const { year, tzOffsetMinutes, userId, userCreatedAt, now } = input;
 
@@ -417,8 +428,10 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		.slice(0, 5)
 		.map(([name, count]) => ({ name, count }));
 
+	// Limit keywords to public/home notes so default-enabled poster sharing never leaks followers-only vocabulary
+	const publicHomeNotes = safeNotes.filter((n) => n.visibility === 'public' || n.visibility === 'home');
 	const keywords = extractRecapKeywords(
-		safeNotes.map((n) => ({ text: n.text, tags: n.tags })),
+		publicHomeNotes.map((n) => ({ text: n.text, tags: n.tags })),
 		8,
 		input.siteCorpus,
 		input.prevYearCorpus,
@@ -497,7 +510,7 @@ export function aggregateUserYearRecap(input: AggregateRecapInput): RecapStoredP
 		: 0;
 
 	return {
-		schemaVersion: 5,
+		schemaVersion: 6,
 		year,
 		tzOffsetMinutes,
 		isLowActivity,

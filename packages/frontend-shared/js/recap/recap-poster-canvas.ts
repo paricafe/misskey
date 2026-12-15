@@ -9,6 +9,8 @@ import {
 	RECAP_ORBIT_RING_RADII,
 	RECAP_ORBIT_SLOTS,
 	RECAP_PERSONA_COPY,
+	RECAP_POSTER_KEYWORD_LIMIT,
+	RECAP_POSTER_QUOTE_MAX_CHARS,
 } from './types.js';
 import type { RecapData, RecapPosterModules, RecapQuoteChoice, RecapRatio, RecapSkin } from './types.js';
 
@@ -438,7 +440,7 @@ function drawHighlightQuoteCard(
 		ctx.fillText('年度高光瞬间', textX, y + (isPortrait ? 44 : 38));
 	}
 
-	const maxChars = isPortrait ? 54 : 50;
+	const maxChars = RECAP_POSTER_QUOTE_MAX_CHARS[isPortrait ? 'portrait' : 'square'];
 	const bodyText = cleanQ.length > maxChars ? `${cleanQ.slice(0, maxChars)}…` : cleanQ;
 	const bodyFontSize = isPortrait ? 29 : 26;
 	const bodyLineH = isPortrait ? 44 : 38;
@@ -502,7 +504,7 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 	canvas.width = W;
 	canvas.height = H;
 	const ctx = canvas.getContext('2d');
-	if (!ctx) return canvas;
+	if (!ctx) throw new Error('Failed to acquire 2D canvas context');
 
 	const t = POSTER_THEMES[opts.skin];
 	const grad = ctx.createLinearGradient(0, 0, W, H);
@@ -631,7 +633,7 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 			ctx.fillText(`${data.year} 年度关键词`, pad, curY + 26);
 			const endY = drawKeywordPillsCanvas(
 				ctx,
-				data.keywords.slice(0, 7),
+				data.keywords.slice(0, RECAP_POSTER_KEYWORD_LIMIT.portrait),
 				pad,
 				curY + 46,
 				W - pad * 2,
@@ -752,7 +754,7 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 		if (showKeywords) {
 			const endY = drawKeywordPillsCanvas(
 				ctx,
-				data.keywords.slice(0, 6),
+				data.keywords.slice(0, RECAP_POSTER_KEYWORD_LIMIT.square),
 				pad,
 				curY,
 				W - pad * 2,

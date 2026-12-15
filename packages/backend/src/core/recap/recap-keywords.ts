@@ -540,11 +540,19 @@ export function extractRecapKeywords(
 		})
 		.sort((a, b) => b[0].length - a[0].length || b[1] - a[1]);
 
-	const keptRescued: { word: string; df: number }[] = [];
+	const coveredSubstrMaxDf = new Map<string, number>();
 	for (const [frag, df] of promotedRescued) {
-		const coveredByLonger = keptRescued.some((longer) => longer.word.includes(frag) && df <= longer.df + 1);
-		if (coveredByLonger) continue;
-		keptRescued.push({ word: frag, df });
+		const coveringDf = coveredSubstrMaxDf.get(frag);
+		if (coveringDf !== undefined && df <= coveringDf + 1) continue;
+		for (let i = 0; i < frag.length; i++) {
+			for (let j = i + 2; j <= frag.length; j++) {
+				const sub = frag.slice(i, j);
+				const prev = coveredSubstrMaxDf.get(sub);
+				if (prev === undefined || df > prev) {
+					coveredSubstrMaxDf.set(sub, df);
+				}
+			}
+		}
 		unigramDf.set(frag, df);
 		recordCase(unigramCase, frag, frag);
 	}

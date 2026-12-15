@@ -5,6 +5,7 @@
 
 import {
 	buildPosterAltText,
+	canvasToPngBlob,
 	canvasToShareBlob,
 	getRecapQuoteText,
 	loadCorsSafeImage,
@@ -19,6 +20,8 @@ import {
 	RECAP_ORBIT_RING_RADII,
 	RECAP_ORBIT_SLOTS,
 	RECAP_PERSONA_COPY,
+	RECAP_POSTER_KEYWORD_LIMIT,
+	RECAP_POSTER_QUOTE_MAX_CHARS,
 } from './types.js';
 import type {
 	RecapData,
@@ -84,10 +87,16 @@ function escapeHtml(s: string): string {
 	return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function getSafeEmojiUrl(emojiUrls: Record<string, string>, name: string): string | null {
+	if (!Object.hasOwn(emojiUrls, name)) return null;
+	const src = emojiUrls[name];
+	return typeof src === 'string' && src.length > 0 ? src : null;
+}
+
 function renderTextWithCustomEmojis(raw: string, emojiUrls: Record<string, string>): string {
 	const escaped = escapeHtml(raw).replace(/\n/g, '<br/>');
 	return escaped.replace(/:([a-zA-Z0-9_+-]+):/g, (full, name: string) => {
-		const src = emojiUrls[name];
+		const src = getSafeEmojiUrl(emojiUrls, name);
 		if (src) return `<img src="${escapeHtml(src)}" alt=":${escapeHtml(name)}:" class="rc-inline-emoji" />`;
 		return full;
 	});
@@ -96,7 +105,7 @@ function renderTextWithCustomEmojis(raw: string, emojiUrls: Record<string, strin
 function formatReactionVisual(reaction: string, emojiUrls: Record<string, string>, imgClass: string): string {
 	const customMatch = reaction.match(/^:([a-zA-Z0-9_+-]+)(?:@(\.))?:$/);
 	if (customMatch?.[1]) {
-		const url = emojiUrls[customMatch[1]];
+		const url = getSafeEmojiUrl(emojiUrls, customMatch[1]);
 		if (url) return `<img src="${escapeHtml(url)}" alt="${escapeHtml(reaction)}" class="${imgClass}" />`;
 	}
 	const glyph = reaction === '❤' ? '❤️' : reaction;
@@ -165,6 +174,20 @@ function sampleTrack(p: number, frames: LogoFrame[]): LogoFrame {
 }
 
 export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOptions): RecapStageHandle {
+	const overlay = window.document.createElement('div');
+	try {
+		return mountRecapStageIntoOverlay(mountEl, overlay, options);
+	} catch (err) {
+		overlay.remove();
+		throw err;
+	}
+}
+
+function mountRecapStageIntoOverlay(
+	mountEl: HTMLElement,
+	overlay: HTMLDivElement,
+	options: RecapStageMountOptions,
+): RecapStageHandle {
 	const data: RecapData = options.data;
 	const logoUrl = options.logoUrl || data.instance.iconUrl || DEFAULT_LOGO_URL;
 	const year = data.year;
@@ -211,7 +234,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		&& (options.transitionOrigin.logoRect || options.transitionOrigin.titleRect || options.transitionOrigin.userRect),
 	);
 
-	const overlay = window.document.createElement('div');
 	overlay.className = hasFlipOrigin ? 'pari-recap-overlay pari-recap-overlay--flip' : 'pari-recap-overlay';
 	overlay.setAttribute('role', 'dialog');
 	overlay.setAttribute('aria-modal', 'true');
@@ -285,7 +307,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 							<div class="rc-breakdown-seg" data-seg="0" style="background:#8b49b8"></div>
 							<div class="rc-breakdown-seg" data-seg="1" style="background:#3b82f6"></div>
 							<div class="rc-breakdown-seg" data-seg="2" style="background:#18181b"></div>
-							<div class="rc-breakdown-seg" data-seg="3" style="background:#c98a3a"></div>
 						</div>
 						<div class="rc-legend-inline" data-ov-legend></div>
 					</div>
@@ -514,7 +535,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const actOverview = q<HTMLElement>('[data-act="overview"]');
 	const ovCountEl = q<HTMLElement>('[data-ov-count]');
 	const ovRingArc = q<SVGCircleElement>('[data-ov-ring]');
-	const segEls = [0, 1, 2, 3].map((i) => q<HTMLElement>(`[data-seg="${i}"]`));
+	const segEls = [0, 1, 2].map((i) => q<HTMLElement>(`[data-seg="${i}"]`));
 	const actRhythm = q<HTMLElement>('[data-act="rhythm"]');
 	const polarSvg = q<SVGSVGElement>('[data-polar-svg]');
 	const streakNumEl = q<HTMLElement>('[data-streak-num]');
@@ -534,15 +555,24 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	let logoImgLoaded: HTMLImageElement | null = null;
 	let avatarImgLoaded: HTMLImageElement | null = null;
 	const partnerAvatarImgs = new Map<string, HTMLImageElement | null>();
-	void loadCorsSafeImage(logoUrl).then((img) => { logoImgLoaded = img; });
-	void loadCorsSafeImage(data.user.avatarUrl).then((img) => { avatarImgLoaded = img; });
-	for (const partner of data.social.topPartners.slice(0, RECAP_ORBIT_SLOTS.length)) {
+	const assetLoadPromises: Promise<unknown>[] = [
+		loadCorsSafeImage(logoUrl).then((img) => { logoImgLoaded = img; }),
+		loadCorsSafeImage(data.user.avatarUrl).then((img) => { avatarImgLoaded = img; }),
+	];
+	for (const partner of data.social.topPartners.filter((p) => p.id !== data.user.id).slice(0, RECAP_ORBIT_SLOTS.length)) {
 		if (partner.avatarUrl) {
-			void loadCorsSafeImage(partner.avatarUrl).then((img) => {
-				partnerAvatarImgs.set(partner.id, img);
-			});
+			assetLoadPromises.push(
+				loadCorsSafeImage(partner.avatarUrl).then((img) => {
+					partnerAvatarImgs.set(partner.id, img);
+				}),
+			);
 		}
 	}
+	const assetsReadyPromise = Promise.allSettled(assetLoadPromises);
+	const waitPosterAssets = (timeoutMs = 2000): Promise<void> => Promise.race([
+		assetsReadyPromise.then(() => undefined),
+		new Promise<void>((resolve) => { window.setTimeout(resolve, timeoutMs); }),
+	]);
 
 	let toastTimer = 0;
 	const showToast = (msg: string) => {
@@ -554,14 +584,18 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	// Hydrate Overview
 	const totalOverviewTarget = data.isLowActivity ? Math.max(ov.loggedInDays, ov.activeDays) : ov.totalNotes;
-	const totalSafe = Math.max(1, ov.totalNotes);
-	const pNormal = Math.round((ov.normalNotes / totalSafe) * 100);
-	const pReply = Math.round((ov.replyNotes / totalSafe) * 100);
-	const pRenote = Math.max(4, 100 - pNormal - pReply);
-	segEls[0]!.style.width = `${pNormal}%`;
-	segEls[1]!.style.width = `${pReply}%`;
-	segEls[2]!.style.width = `${pRenote}%`;
-	segEls[3]!.style.width = `${Math.max(4, Math.round((ov.notesWithFiles / totalSafe) * 100))}%`;
+	const breakdownCounts = [ov.normalNotes, ov.replyNotes, ov.renoteNotes];
+	const breakdownTotal = breakdownCounts.reduce((acc, v) => acc + v, 0);
+	segEls.forEach((seg, idx) => {
+		const count = breakdownCounts[idx] ?? 0;
+		if (breakdownTotal <= 0 || count <= 0) {
+			seg.style.width = '0%';
+			seg.style.display = 'none';
+		} else {
+			seg.style.width = `${((count / breakdownTotal) * 100).toFixed(2)}%`;
+			seg.style.display = '';
+		}
+	});
 
 	q<HTMLElement>('[data-ov-desc]').textContent = data.isLowActivity
 		? `${year} 年共来访 ${ov.loggedInDays} 天，写下 ${ov.totalNotes} 条笔记，送出 ${data.reactions.sentTotal} 次反应。`
@@ -599,16 +633,24 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		btn.addEventListener('mouseenter', pick);
 	});
 
+	const hasMonthlyData = monthlySeries.some((v) => v > 0);
 	q<HTMLElement>('[data-ov-pct-title]').textContent = data.instance.localNotes > 0
 		? `Pari Cafe ${year} 全站共诞生 ${data.instance.localNotes.toLocaleString()} 条笔记`
 		: `Pari Cafe ${year} 年度陪伴`;
 	q<HTMLElement>('[data-ov-pct-desc]').textContent = data.instance.localNotes > 0 && ov.totalNotes > 0
 		? `你的笔迹点亮了其中 ${data.instance.sharePercent}% 的时光，${peakMonthIdx + 1} 月迎来全年最热节拍。`
-		: `你在 ${peakMonthIdx + 1} 月与大家相遇得最为频繁。`;
+		: hasMonthlyData
+			? `你在 ${peakMonthIdx + 1} 月与大家相遇得最为频繁。`
+			: `这一年在 Pari Cafe 留下了安静的足迹，随时欢迎回来坐坐。`;
 
 	// Hydrate Polar Clock
-	q<HTMLElement>('[data-rhythm-desc]').innerHTML =
-		`你最常在 <strong>${rh.peakHour}:00</strong>（${rh.hourlyActivity[rh.peakHour] ?? 0} 次）与 <strong>${rh.secondaryPeakHour}:00</strong>（${rh.hourlyActivity[rh.secondaryPeakHour] ?? 0} 次）现身时间线。`;
+	const hasHourlyData = rh.hourlyActivity.some((v) => v > 0);
+	const hasSecondaryPeak = rh.secondaryPeakHour !== rh.peakHour && (rh.hourlyActivity[rh.secondaryPeakHour] ?? 0) > 0;
+	q<HTMLElement>('[data-rhythm-desc]').innerHTML = !hasHourlyData
+		? '这一年静静旁观时间线流转，随时欢迎来喝一杯。'
+		: hasSecondaryPeak
+			? `你最常在 <strong>${rh.peakHour}:00</strong>（${rh.hourlyActivity[rh.peakHour] ?? 0} 次）与 <strong>${rh.secondaryPeakHour}:00</strong>（${rh.hourlyActivity[rh.secondaryPeakHour] ?? 0} 次）现身时间线。`
+			: `你最常在 <strong>${rh.peakHour}:00</strong>（${rh.hourlyActivity[rh.peakHour] ?? 0} 次）现身时间线。`;
 	const maxHour = Math.max(...rh.hourlyActivity, 1);
 	const raysGroup = q<SVGGElement>('[data-polar-rays]');
 	raysGroup.innerHTML = rh.hourlyActivity.map((v, h) => {
@@ -650,7 +692,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const topTextEmojis = data.reactions.topTextEmojis.slice(0, 3);
 	if (topTextEmojis.length > 0) {
 		textEmojiStrip.innerHTML = '<span>最常用的自定义表情：</span>' + topTextEmojis.map((emojiItem) => {
-			const src = data.emojiUrls[emojiItem.name];
+			const src = getSafeEmojiUrl(data.emojiUrls, emojiItem.name);
 			return `<span class="rc-text-emoji-chip">${src ? `<img src="${escapeHtml(src)}" alt=":${escapeHtml(emojiItem.name)}:" />` : `:${escapeHtml(emojiItem.name)}:`}<span>×${emojiItem.count}</span></span>`;
 		}).join('');
 	} else {
@@ -735,6 +777,20 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		`这一年在时间线里最常相遇的伙伴。今年粉丝变化 <strong>${followersSigned}</strong>（现 ${data.user.followersCount} 位）、关注变化 <strong>${followingSigned}</strong>。`;
 
 	let orbitNodes: HTMLElement[] = [];
+	const layoutOrbitNodes = (spinBase: number) => {
+		const stageEl = q<HTMLElement>('[data-orbit-stage]');
+		const stageWidth = stageEl.clientWidth || 410;
+		const stageHalf = stageWidth / 2;
+		const isCompactOrbit = stageWidth < 360;
+		orbitNodes.forEach((node) => {
+			const slot = RECAP_ORBIT_SLOTS[Number(node.dataset.slot)] ?? RECAP_ORBIT_SLOTS[0]!;
+			const theta = slot.angle + spinBase * slot.speed;
+			const r = slot.radiusRatio * stageHalf;
+			const sz = isCompactOrbit ? slot.sizeMobile : slot.sizeDesktop;
+			node.style.setProperty('--orb-sz', `${sz}px`);
+			node.style.transform = `translate(calc(-50% + ${(Math.cos(theta) * r).toFixed(1)}px), calc(-50% + ${(Math.sin(theta) * r).toFixed(1)}px))`;
+		});
+	};
 	const renderSocial = () => {
 		const radarPartners = data.social.topPartners.filter((p) => p.id !== data.user.id).slice(0, RECAP_ORBIT_SLOTS.length);
 		q<HTMLElement>('[data-orbit-nodes]').innerHTML = radarPartners.map((p, i) => {
@@ -752,6 +808,9 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			`;
 		}).join('');
 		orbitNodes = [...overlay.querySelectorAll<HTMLElement>('[data-orbit-nodes] .rc-orbit-node')];
+		if (isReducedMotion) {
+			layoutOrbitNodes(0);
+		}
 
 		const listHost = q<HTMLElement>('[data-partner-list]');
 		if (radarPartners.length === 0) {
@@ -864,7 +923,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		const skinClass = `skin-${state.skin}`;
 		const selectedHl = state.posterQuote === 'none' ? null : (data.highlights[state.posterQuote] ?? null);
 		const cleanQuote = getRecapQuoteText(data, state.posterQuote);
-		const maxLen = isPortrait ? 50 : 42;
+		const maxLen = RECAP_POSTER_QUOTE_MAX_CHARS[state.ratio];
 		const quoteLine = cleanQuote && selectedHl
 			? `
 				<div class="rc-poster-quote-card">
@@ -883,7 +942,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		const showKeywords = state.posterModules.keywords && data.keywords.length > 0;
 		const filteredPartners = data.social.topPartners.filter((p) => p.id !== data.user.id);
 		const showRadar = state.posterModules.radar && filteredPartners.length > 0;
-		const kwItems = data.keywords.slice(0, isPortrait ? 6 : 5);
+		const kwItems = data.keywords.slice(0, RECAP_POSTER_KEYWORD_LIMIT[state.ratio]);
 		const keywordsHtml = showKeywords
 			? `<div class="rc-poster-kw-wrap">${kwItems.map((k, idx) => `<span class="rc-poster-kw-pill ${idx === 0 ? 'primary' : ''}"># ${escapeHtml(k.word)}</span>`).join('')}</div>`
 			: '';
@@ -1347,19 +1406,8 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		// Act 5A (5-axis social orbit)
 		setLayerVis(actSocial, a5a, a5aY, 1);
 		if (a5a > 0.01) {
-			const stageEl = q<HTMLElement>('[data-orbit-stage]');
-			const stageWidth = stageEl.clientWidth || 410;
-			const stageHalf = stageWidth / 2;
-			const isCompactOrbit = stageWidth < 360;
 			const spinBase = p * 12 + (isReducedMotion ? 0 : now * 0.00018);
-			orbitNodes.forEach((node) => {
-				const slot = RECAP_ORBIT_SLOTS[Number(node.dataset.slot)] ?? RECAP_ORBIT_SLOTS[0]!;
-				const theta = slot.angle + spinBase * slot.speed;
-				const r = slot.radiusRatio * stageHalf;
-				const sz = isCompactOrbit ? slot.sizeMobile : slot.sizeDesktop;
-				node.style.setProperty('--orb-sz', `${sz}px`);
-				node.style.transform = `translate(calc(-50% + ${(Math.cos(theta) * r).toFixed(1)}px), calc(-50% + ${(Math.sin(theta) * r).toFixed(1)}px))`;
-			});
+			layoutOrbitNodes(spinBase);
 		}
 
 		// Act 5B
@@ -1511,22 +1559,38 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		});
 	});
 
-	q<HTMLButtonElement>('[data-rc-download]').addEventListener('click', () => {
-		const canvas = renderRecapPosterCanvas(data, {
-			ratio: state.ratio,
-			skin: state.skin,
-			quoteChoice: state.posterQuote,
-			modules: state.posterModules,
-			anonFriends: state.anonFriends,
-			logoImg: logoImgLoaded,
-			avatarImg: avatarImgLoaded,
-			partnerAvatarImgs,
-		});
-		const a = window.document.createElement('a');
-		a.download = `pari-cafe-${year}-${state.ratio}-${state.skin}.png`;
-		a.href = canvas.toDataURL('image/png');
-		a.click();
-		showToast(`已保存 ${canvas.width} × ${canvas.height} 高清纪念海报`);
+	const downloadBtn = q<HTMLButtonElement>('[data-rc-download]');
+	let downloading = false;
+	downloadBtn.addEventListener('click', async () => {
+		if (downloading) return;
+		downloading = true;
+		downloadBtn.disabled = true;
+		try {
+			await waitPosterAssets();
+			const canvas = renderRecapPosterCanvas(data, {
+				ratio: state.ratio,
+				skin: state.skin,
+				quoteChoice: state.posterQuote,
+				modules: state.posterModules,
+				anonFriends: state.anonFriends,
+				logoImg: logoImgLoaded,
+				avatarImg: avatarImgLoaded,
+				partnerAvatarImgs,
+			});
+			const blob = await canvasToPngBlob(canvas);
+			const url = URL.createObjectURL(blob);
+			const a = window.document.createElement('a');
+			a.download = `pari-cafe-${year}-${state.ratio}-${state.skin}.png`;
+			a.href = url;
+			a.click();
+			window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+			showToast(`已保存 ${canvas.width} × ${canvas.height} 高清纪念海报`);
+		} catch {
+			showToast('海报生成失败，请重试');
+		} finally {
+			downloading = false;
+			downloadBtn.disabled = false;
+		}
 	});
 
 	const shareBtn = q<HTMLButtonElement>('[data-rc-share]');
@@ -1539,6 +1603,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		try {
 			// Yield one frame so the button loading state paints immediately before canvas encoding
 			await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
+			await waitPosterAssets();
 			const cacheKey = [
 				year,
 				state.ratio,
@@ -1598,10 +1663,41 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	};
 	window.addEventListener('keydown', onKeyDown);
 
-	const onMotionChange = (ev: MediaQueryListEvent) => { isReducedMotion = ev.matches; };
+	const applyStaticFinalState = () => {
+		ovCountEl.textContent = totalOverviewTarget.toLocaleString();
+		monthPillars.forEach((pillar) => { pillar.style.transform = 'scaleY(1)'; });
+		segEls.forEach((seg) => { seg.style.transform = 'scaleX(1)'; });
+		ovRingArc.style.strokeDashoffset = '38.5';
+
+		polarSvg.style.transform = 'none';
+		polarRays.forEach((line) => {
+			const ang = Number(line.dataset.ang);
+			const len = Number(line.dataset.len);
+			const x1 = 180 + Math.cos(ang) * 76;
+			const y1 = 180 + Math.sin(ang) * 76;
+			line.setAttribute('x2', (x1 + Math.cos(ang) * len).toFixed(1));
+			line.setAttribute('y2', (y1 + Math.sin(ang) * len).toFixed(1));
+		});
+		streakNumEl.textContent = `${rh.longestStreakDays} 天`;
+		streakCells.forEach((cell, i) => cell.classList.toggle('lit', i < Math.min(12, rh.longestStreakDays)));
+
+		reactNumEl.textContent = reactTotalTarget.toLocaleString();
+		layoutOrbitNodes(0);
+	};
+
+	const onMotionChange = (ev: MediaQueryListEvent) => {
+		isReducedMotion = ev.matches;
+		if (isReducedMotion) {
+			cancelGlide();
+			applyStaticFinalState();
+		}
+	};
 	reducedMotionQuery.addEventListener('change', onMotionChange);
 
-	const ro = new ResizeObserver(() => resizeCanvases());
+	const ro = new ResizeObserver(() => {
+		resizeCanvases();
+		if (isReducedMotion) layoutOrbitNodes(0);
+	});
 	ro.observe(overlay);
 
 	// Initial measurement, optional FLIP entrance from cover, & loop
@@ -1664,9 +1760,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			applyTimeline(0, now0);
 		}
 	} else {
-		ovCountEl.textContent = totalOverviewTarget.toLocaleString();
-		reactNumEl.textContent = reactTotalTarget.toLocaleString();
-		streakNumEl.textContent = `${rh.longestStreakDays} 天`;
+		applyStaticFinalState();
 	}
 
 	let rafId = 0;

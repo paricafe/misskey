@@ -197,10 +197,14 @@ function captureTransitionOrigin(): RecapTransitionOrigin {
 }
 
 async function openFullscreen(data: RecapData, transitionOrigin: RecapTransitionOrigin): Promise<void> {
+	if (fullscreenOpen.value || stageHandle) return;
 	fullscreenOpen.value = true;
 	await nextTick();
 	const host = fullscreenHostEl.value;
-	if (!host) return;
+	if (!host) {
+		fullscreenOpen.value = false;
+		return;
+	}
 	try {
 		window.history.pushState({ ...(window.history.state ?? {}), pariRecapOpen: true }, '');
 		pushedHistoryState = true;
@@ -208,25 +212,29 @@ async function openFullscreen(data: RecapData, transitionOrigin: RecapTransition
 	} catch {
 		pushedHistoryState = false;
 	}
-	stageHandle = mountRecapStage(host, {
-		data,
-		logoUrl: logoUrl.value,
-		transitionOrigin,
-		onShare: async ({ blob, filename, altText, text, cacheKey }) => {
-			let uploaded = uploadedPosterCache.get(cacheKey);
-			if (!uploaded) {
-				const file = new File([blob], filename, { type: blob.type || 'image/webp' });
-				uploaded = await uploadFile(file, { name: filename, caption: altText }).filePromise;
-				uploadedPosterCache.set(cacheKey, uploaded);
-			}
-			void os.post({
-				initialText: text,
-				initialFiles: [uploaded],
-				instant: true,
-			});
-		},
-		onExit: () => closeFullscreen(true),
-	});
+	try {
+		stageHandle = mountRecapStage(host, {
+			data,
+			logoUrl: logoUrl.value,
+			transitionOrigin,
+			onShare: async ({ blob, filename, altText, text, cacheKey }) => {
+				let uploaded = uploadedPosterCache.get(cacheKey);
+				if (!uploaded) {
+					const file = new File([blob], filename, { type: blob.type || 'image/webp' });
+					uploaded = await uploadFile(file, { name: filename, caption: altText }).filePromise;
+					uploadedPosterCache.set(cacheKey, uploaded);
+				}
+				void os.post({
+					initialText: text,
+					initialFiles: [uploaded],
+					instant: true,
+				});
+			},
+			onExit: () => closeFullscreen(true),
+		});
+	} catch {
+		closeFullscreen(true);
+	}
 }
 
 async function onEnterClick(): Promise<void> {

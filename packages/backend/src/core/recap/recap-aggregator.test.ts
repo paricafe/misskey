@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { aggregateUserYearRecap, type RecapNoteRow } from './recap-aggregator.js';
+import { aggregateUserYearRecap, getYearChartQueryWindow, type RecapNoteRow } from './recap-aggregator.js';
 import { buildRecapSiteCorpus, extractRecapKeywords } from './recap-keywords.js';
 
 function makeNote(overrides: Partial<RecapNoteRow> & { id: string; createdAt: Date }): RecapNoteRow {
@@ -325,7 +325,7 @@ describe('aggregateUserYearRecap', () => {
 			instanceLocalNotes: 100,
 		});
 
-		expect(result.schemaVersion).toBe(5);
+		expect(result.schemaVersion).toBe(6);
 		expect(result.social.topPartners.some((p) => p.userId === 'u-me')).toBe(false);
 		expect(result.social.topPartners.length).toBe(20);
 		expect(result.social.topPartners[0]).toEqual({ userId: 'u-p1', score: 4 });
@@ -375,5 +375,61 @@ describe('aggregateUserYearRecap', () => {
 		});
 		expect(cheerResult.rhythm.chronotypeCode).toBe('dawnBrew');
 		expect(cheerResult.persona.code).toBe('silentCheerleader');
+	});
+
+	test('excludes followers-only note vocabulary from keywords so poster sharing never leaks private terms', () => {
+		const notes: RecapNoteRow[] = [
+			...Array.from({ length: 6 }, (_, i) => makeNote({
+				id: `f-${i}`,
+				createdAt: new Date(`2026-07-0${i + 1}T10:00:00Z`),
+				visibility: 'followers',
+				text: '仅关注者可见的秘密代号 ProjectNebula',
+			})),
+			...Array.from({ length: 4 }, (_, i) => makeNote({
+				id: `p-${i}`,
+				createdAt: new Date(`2026-07-1${i + 1}T10:00:00Z`),
+				visibility: 'public',
+				text: '公开分享一下手冲耶加雪菲',
+			})),
+		];
+		const result = aggregateUserYearRecap({
+			year: 2026,
+			tzOffsetMinutes: 480,
+			userId: 'u-priv',
+			userCreatedAt: new Date('2025-01-01T00:00:00Z'),
+			now: new Date('2026-12-15T00:00:00Z'),
+			notes,
+			reactionsSent: [],
+			loggedInDates: [],
+			achievements: [],
+			followersDelta: 0,
+			followingDelta: 0,
+			instanceLocalNotes: 100,
+		});
+		const words = result.keywords.map((k) => k.word);
+		expect(words).not.toContain('ProjectNebula');
+		expect(words.some((w) => w.includes('耶加雪菲'))).toBe(true);
+	});
+
+	test('computes exact UTC chart query windows without leaking into next year or missing Jan 1', () => {
+		const midYear = getYearChartQueryWindow(2026, new Date('2026-12-15T15:00:00Z'));
+		expect(midYear.cursor.toISOString()).toBe('2026-12-15T00:00:00.000Z');
+		expect(midYear.exactDays).toBe(349);
+		expect(midYear.amount).toBe(350);
+
+		const newYear = getYearChartQueryWindow(2026, new Date('2026-01-01T00:00:00Z'));
+		expect(newYear.cursor.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+		expect(newYear.exactDays).toBe(1);
+		expect(newYear.amount).toBe(2);
+
+		const recomputeIn2027 = getYearChartQueryWindow(2026, new Date('2027-01-03T12:00:00Z'));
+		expect(recomputeIn2027.cursor.toISOString()).toBe('2026-12-31T00:00:00.000Z');
+		expect(recomputeIn2027.exactDays).toBe(365);
+		expect(recomputeIn2027.amount).toBe(366);
+
+		const leapYear = getYearChartQueryWindow(2024, new Date('2025-01-10T00:00:00Z'));
+		expect(leapYear.cursor.toISOString()).toBe('2024-12-31T00:00:00.000Z');
+		expect(leapYear.exactDays).toBe(366);
+		expect(leapYear.amount).toBe(367);
 	});
 });
