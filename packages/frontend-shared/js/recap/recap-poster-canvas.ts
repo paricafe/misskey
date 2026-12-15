@@ -3,7 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { RECAP_ORBIT_RING_RADII, RECAP_ORBIT_SLOTS, RECAP_PERSONA_COPY } from './types.js';
+import {
+	RECAP_MINI_RADAR_CORE_RATIO,
+	RECAP_MINI_RADAR_RING_AVATAR_RATIOS,
+	RECAP_ORBIT_RING_RADII,
+	RECAP_ORBIT_SLOTS,
+	RECAP_PERSONA_COPY,
+} from './types.js';
 import type { RecapData, RecapPosterModules, RecapQuoteChoice, RecapRatio, RecapSkin } from './types.js';
 
 export type RenderPosterOptions = {
@@ -72,8 +78,6 @@ const POSTER_THEMES: Record<RecapSkin, PosterTheme> = {
 		logoTint: '#7a4b1e',
 	},
 };
-
-const RADAR_RING_AVATAR_SCALE = [0.102, 0.093, 0.085, 0.077, 0.069] as const;
 
 export function loadCorsSafeImage(src: string | null | undefined): Promise<HTMLImageElement | null> {
 	if (!src) return Promise.resolve(null);
@@ -226,7 +230,7 @@ function drawMiniRadarCanvas(
 	ctx.restore();
 
 	// Center user avatar (compact core so ring-1 partner avatars have breathing room)
-	const coreR = Math.max(8, outerR * 0.092);
+	const coreR = Math.max(8, outerR * RECAP_MINI_RADAR_CORE_RATIO);
 	drawCircleAvatar(
 		ctx,
 		opts.avatarImg,
@@ -248,7 +252,7 @@ function drawMiniRadarCanvas(
 		const dist = outerR * slot.radiusRatio;
 		const nx = cx + Math.cos(slot.angle) * dist;
 		const ny = cy + Math.sin(slot.angle) * dist;
-		const r = Math.max(7, outerR * (RADAR_RING_AVATAR_SCALE[slot.ring] ?? 0.07));
+		const r = Math.max(7, outerR * (RECAP_MINI_RADAR_RING_AVATAR_RATIOS[slot.ring] ?? 0.069));
 		const img = opts.anonFriends ? null : (opts.partnerAvatarImgs?.get(partner.id) ?? null);
 		const label = opts.anonFriends ? '✦' : (partner.name.slice(0, 1).toUpperCase() || '✦');
 		drawCircleAvatar(

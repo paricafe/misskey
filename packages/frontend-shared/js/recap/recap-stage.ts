@@ -14,6 +14,8 @@ import {
 	formatAchievementLabel,
 	formatRecapShareText,
 	RECAP_CHRONOTYPE_HEADING,
+	RECAP_MINI_RADAR_CORE_RATIO,
+	RECAP_MINI_RADAR_RING_AVATAR_RATIOS,
 	RECAP_ORBIT_RING_RADII,
 	RECAP_ORBIT_SLOTS,
 	RECAP_PERSONA_COPY,
@@ -68,7 +70,6 @@ const ORB_CONFIGS = [
 ] as const;
 
 const ORBIT_RING_BORDER_MIX = [96, 84, 72, 60, 48] as const;
-const MINI_RADAR_DOT_PCT = [13.5, 12.2, 11.1, 10.1, 9.2] as const;
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -838,19 +839,20 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			const slot = RECAP_ORBIT_SLOTS[i]!;
 			const leftPct = 50 + Math.cos(slot.angle) * slot.radiusRatio * 50;
 			const topPct = 50 + Math.sin(slot.angle) * slot.radiusRatio * 50;
-			const dotPct = MINI_RADAR_DOT_PCT[slot.ring] ?? 9.5;
+			const dotPct = (RECAP_MINI_RADAR_RING_AVATAR_RATIOS[slot.ring] ?? 0.069) * 100;
 			const inner = !state.anonFriends && p.avatarUrl
 				? `<img src="${escapeHtml(p.avatarUrl)}" alt="" />`
 				: (state.anonFriends ? '✦' : escapeHtml(p.name.slice(0, 1)));
-			return `<div class="rc-mini-radar-dot" style="left:${leftPct.toFixed(2)}%;top:${topPct.toFixed(2)}%;--dot-sz:${dotPct}%">${inner}</div>`;
+			return `<div class="rc-mini-radar-dot" style="left:${leftPct.toFixed(2)}%;top:${topPct.toFixed(2)}%;--dot-sz:${dotPct.toFixed(2)}%">${inner}</div>`;
 		}).join('');
+		const corePct = (RECAP_MINI_RADAR_CORE_RATIO * 100).toFixed(2);
 		const coreInner = data.user.avatarUrl
 			? `<img src="${escapeHtml(data.user.avatarUrl)}" alt="" />`
 			: escapeHtml(data.user.name.slice(0, 1).toUpperCase() || '✦');
 		return `
 			<div class="rc-mini-radar" aria-hidden="true">
 				${ringsHtml}
-				<div class="rc-mini-radar-avatar">${coreInner}</div>
+				<div class="rc-mini-radar-avatar" style="--core-sz:${corePct}%">${coreInner}</div>
 				${dotsHtml}
 			</div>
 		`;

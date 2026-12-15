@@ -309,6 +309,10 @@ export type RecapOrbitSlot = {
 
 export const RECAP_ORBIT_RING_RADII = [0.27, 0.43, 0.59, 0.75, 0.91] as const;
 
+// Diameter / totalDiameter === radius / outerR; shared by CSS preview and Canvas export.
+export const RECAP_MINI_RADAR_CORE_RATIO = 0.155;
+export const RECAP_MINI_RADAR_RING_AVATAR_RATIOS = [0.102, 0.093, 0.085, 0.077, 0.069] as const;
+
 export const RECAP_ORBIT_SLOTS: readonly RecapOrbitSlot[] = (() => {
 	const ringDefs: readonly { count: number; radiusRatio: number; speed: number; phaseOffset: number; sizeDesktop: number; sizeMobile: number }[] = [
 		{ count: 1, radiusRatio: 0.27, speed: 0.9, phaseOffset: -0.65, sizeDesktop: 38, sizeMobile: 31 },
