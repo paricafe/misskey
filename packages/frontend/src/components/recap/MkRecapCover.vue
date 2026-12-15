@@ -4,15 +4,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div class="pari-recap-cover-wrap">
-	<section class="pari-recap-cover-card" :aria-label="i18n.tsx._recap.tabTitle({ year: selectedYear })">
+<div class="pari-recap-cover-wrap pari-recap-cover-wrap--bleed">
+	<section class="pari-recap-cover-card" :aria-label="i18n.tsx._recap.tabTitle({ year: RECAP_YEAR })">
 		<div class="pari-recap-cover-logo-box" aria-hidden="true">
 			<svg class="pari-recap-cover-ring" viewBox="0 0 280 280">
 				<defs>
 					<path :id="ringId" d="M 140,140 m -116,0 a 116,116 0 1,1 232,0 a 116,116 0 1,1 -232,0"/>
 				</defs>
 				<text>
-					<textPath :href="`#${ringId}`" startOffset="0%">PARI CAFE · {{ selectedYear }} ANNUAL ROAST · PARI CAFE {{ selectedYear }} · YEAR IN REVIEW · </textPath>
+					<textPath :href="`#${ringId}`" startOffset="0%">PARI CAFE · 2026 ANNUAL ROAST · PARI CAFE 2026 · YEAR IN REVIEW · </textPath>
 				</text>
 			</svg>
 			<div class="pari-recap-cover-halo"></div>
@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 		<h2 class="pari-recap-cover-title">
 			<span>Pari Cafe</span>
-			<span class="pari-recap-cover-year">{{ selectedYear }}</span>
+			<span class="pari-recap-cover-year">{{ RECAP_YEAR }}</span>
 		</h2>
 
 		<div v-if="$i" class="pari-recap-cover-user">
@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<span><strong>{{ $i.name || $i.username }}</strong> · @{{ $i.username }}</span>
 		</div>
 
-		<p class="pari-recap-cover-lead">{{ i18n.tsx._recap.coverLead({ days: companionDays, year: selectedYear }) }}</p>
+		<p class="pari-recap-cover-lead">{{ i18n.tsx._recap.coverLead({ days: companionDays, year: RECAP_YEAR }) }}</p>
 
 		<p v-if="loadError" class="pari-recap-cover-error">{{ i18n.ts._recap.loadFailed }}</p>
 
@@ -39,23 +39,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:disabled="loading"
 			@click="onEnterClick"
 		>
-			<template v-if="loading">{{ i18n.tsx._recap.loading({ year: selectedYear }) }}</template>
+			<template v-if="loading">{{ i18n.tsx._recap.loading({ year: RECAP_YEAR }) }}</template>
 			<template v-else-if="loadError">{{ i18n.ts._recap.retry }}</template>
-			<template v-else>{{ i18n.tsx._recap.enterButton({ year: selectedYear }) }} →</template>
+			<template v-else>{{ i18n.tsx._recap.enterButton({ year: RECAP_YEAR }) }} →</template>
 		</button>
-
-		<div v-if="availableYears.length > 1" class="pari-recap-cover-years" role="tablist">
-			<button
-				v-for="y in availableYears"
-				:key="y"
-				type="button"
-				class="pari-recap-cover-year-btn"
-				:class="{ active: y === selectedYear }"
-				@click="selectYear(y)"
-			>
-				{{ y }}
-			</button>
-		</div>
 	</section>
 
 	<Teleport to="body">
@@ -70,7 +57,7 @@ import '@@/js/recap/recap-cover.css';
 import '@@/js/recap/recap-stage.css';
 import { mountRecapStage } from '@@/js/recap/recap-stage.js';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
-import type { RecapAvailability, RecapData, RecapShowResponse } from '@@/js/recap/types.js';
+import type { RecapData, RecapShowResponse } from '@@/js/recap/types.js';
 import { $i } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
@@ -78,25 +65,19 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { uploadFile } from '@/utility/drive.js';
 import * as os from '@/os.js';
 
+const RECAP_YEAR = 2026;
+
 const props = defineProps<{
 	eventTab: ActiveEventTabConfig;
 	active: boolean;
 }>();
 
-const parsedYearFromId = Number(props.eventTab.id.replace(/^recap-/, ''));
-const initialYear = Number.isInteger(parsedYearFromId) && parsedYearFromId >= 2015
-	? parsedYearFromId
-	: new Date().getFullYear();
-
 const ringId = `mk-recap-cover-ring-${Math.random().toString(36).slice(2, 8)}`;
-const availableYears = ref<number[]>([initialYear]);
-const selectedYear = ref<number>(initialYear);
 const recapData = ref<RecapData | null>(null);
 const loading = ref(false);
 const loadError = ref(false);
 const fullscreenOpen = ref(false);
 const fullscreenHostEl = useTemplateRef<HTMLDivElement>('fullscreenHostEl');
-let availabilityLoaded = false;
 let stageHandle: { destroy: () => void } | null = null;
 let pushedHistoryState = false;
 
@@ -109,13 +90,13 @@ const companionDays = computed(() => {
 	return Math.max(1, Math.floor((Date.now() - createdAt) / 86_400_000));
 });
 
-async function fetchRecapForYear(year: number): Promise<RecapData | null> {
+async function fetchRecap(): Promise<RecapData | null> {
 	loading.value = true;
 	loadError.value = false;
 	try {
 		const tzOffsetMinutes = -new Date().getTimezoneOffset();
 		const res = await misskeyApi('i/recap/show', {
-			year,
+			year: RECAP_YEAR,
 			tzOffsetMinutes,
 		}) as unknown as RecapShowResponse;
 		if (res.status === 'ready' && res.recap) {
@@ -132,30 +113,9 @@ async function fetchRecapForYear(year: number): Promise<RecapData | null> {
 	}
 }
 
-function selectYear(year: number): void {
-	if (selectedYear.value === year) return;
-	selectedYear.value = year;
-	recapData.value = null;
-	loadError.value = false;
-	void fetchRecapForYear(year);
-}
-
 watch(() => props.active, (isActive) => {
-	if (!isActive) return;
-	if (!availabilityLoaded) {
-		availabilityLoaded = true;
-		void misskeyApi('i/recap/available', {}).then((res) => {
-			const avail = res as unknown as RecapAvailability;
-			if (avail.years.length > 0) {
-				availableYears.value = avail.years;
-				if (!avail.years.includes(selectedYear.value) && avail.defaultYear != null) {
-					selectedYear.value = avail.defaultYear;
-				}
-			}
-		}).catch(() => undefined);
-	}
-	if (!recapData.value && !loading.value) {
-		void fetchRecapForYear(selectedYear.value);
+	if (isActive && !recapData.value && !loading.value) {
+		void fetchRecap();
 	}
 }, { immediate: true });
 
@@ -206,7 +166,7 @@ async function openFullscreen(data: RecapData): Promise<void> {
 }
 
 async function onEnterClick(): Promise<void> {
-	const data = recapData.value ?? await fetchRecapForYear(selectedYear.value);
+	const data = recapData.value ?? await fetchRecap();
 	if (!data) return;
 	await openFullscreen(data);
 }

@@ -32,6 +32,7 @@ import {
 	type RecapStoredPayload,
 } from './recap/recap-aggregator.js';
 
+const RECAP_EVENT_YEAR = 2026;
 const CURRENT_YEAR_CACHE_SEC = 24 * 60 * 60;
 const PAST_YEAR_CACHE_SEC = 7 * 24 * 60 * 60;
 const INSTANCE_BASELINE_CACHE_MS = 6 * 60 * 60 * 1000;
@@ -165,20 +166,8 @@ export class RecapService {
 		private userEntityService: UserEntityService,
 	) {}
 
-	private getAvailableYearsForUser(me: MiLocalUser, now = new Date()): number[] {
-		const currentYear = now.getUTCFullYear();
-		let joinYear = currentYear;
-		try {
-			joinYear = this.idService.parse(me.id).date.getUTCFullYear();
-		} catch {
-			joinYear = currentYear;
-		}
-		const startYear = Math.max(2015, Math.min(joinYear, currentYear));
-		const years: number[] = [];
-		for (let y = currentYear; y >= startYear; y--) {
-			years.push(y);
-		}
-		return years;
+	private getAvailableYearsForUser(): number[] {
+		return [RECAP_EVENT_YEAR];
 	}
 
 	@bindThis
@@ -188,10 +177,10 @@ export class RecapService {
 			return { enabled: false, defaultYear: null, years: [], readyYears: [] };
 		}
 
-		const years = this.getAvailableYearsForUser(me);
+		const years = this.getAvailableYearsForUser();
 		return {
-			enabled: years.length > 0,
-			defaultYear: years[0] ?? null,
+			enabled: true,
+			defaultYear: RECAP_EVENT_YEAR,
 			years,
 			readyYears: [],
 		};
@@ -204,8 +193,8 @@ export class RecapService {
 	): Promise<PackedRecapShowResult> {
 		const meta = await this.metaService.fetch();
 		const now = new Date();
-		const availableYears = this.getAvailableYearsForUser(me, now);
-		const targetYear = opts.year ?? availableYears[0] ?? now.getUTCFullYear();
+		const availableYears = this.getAvailableYearsForUser();
+		const targetYear = opts.year ?? RECAP_EVENT_YEAR;
 
 		if (!isRecapEventActive(meta.activeEventTab) || me.host != null || !availableYears.includes(targetYear)) {
 			return {
