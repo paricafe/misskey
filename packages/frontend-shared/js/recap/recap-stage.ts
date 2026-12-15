@@ -253,7 +253,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					<svg class="rc-logo-ring-svg" viewBox="0 0 280 280">
 						<defs><path id="${ringId}" d="M 140,140 m -116,0 a 116,116 0 1,1 232,0 a 116,116 0 1,1 -232,0" /></defs>
 						<text class="rc-logo-ring-text">
-							<textPath href="#${ringId}" startOffset="0%">PARI CAFE · ${year} ANNUAL ROAST · PARI CAFE ${year} · YEAR IN REVIEW · </textPath>
+							<textPath href="#${ringId}" startOffset="0%">PARI CAFE ${year} ANNUAL ROAST ✦ PARI CAFE ${year} YEAR IN REVIEW ✦ </textPath>
 						</text>
 					</svg>
 					<div class="rc-logo-halo"></div>
@@ -268,7 +268,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					</h1>
 					<div class="rc-hero-user-row">
 						${avatarMarkup}
-						<span><strong>${escapeHtml(data.user.name)}</strong> · ${escapeHtml(data.user.handle)}</span>
+						<span><strong>${escapeHtml(data.user.name)}</strong> <span style="opacity:0.72;">${escapeHtml(data.user.handle)}</span></span>
 					</div>
 					<div class="rc-hero-actions">
 						<button type="button" class="rc-cta-primary" data-rc-glide>向下滑动开启你的 ${year} ↓</button>
@@ -398,7 +398,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 							<div class="rc-holo-sheen" aria-hidden="true"></div>
 							<div class="rc-holo-brand-row">
 								<img src="${escapeHtml(logoUrl)}" alt="" width="44" height="44" />
-								<span>Pari Cafe · ${year} 专属风味签</span>
+								<span>Pari Cafe ${year} 专属风味签</span>
 							</div>
 							<h2 class="rc-persona-title">${escapeHtml(persona.title)}</h2>
 							<p class="rc-prose">${escapeHtml(persona.desc)}</p>
@@ -482,7 +482,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 			<footer class="rc-colophon">
 				<img src="${escapeHtml(logoUrl)}" alt="" width="24" height="24" />
-				<span>Pari Cafe · ${year} 年度特调</span>
+				<span>Pari Cafe ${year} 年度特调</span>
 			</footer>
 		</section>
 
@@ -587,7 +587,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const monthPillars = qAll<HTMLElement>('.rc-month-pillar');
 	const monthFocusEl = q<HTMLElement>('[data-month-focus]');
 	const updateMonthFocus = () => {
-		monthFocusEl.textContent = `${state.selectedMonth + 1} 月 · ${monthlySeries[state.selectedMonth] ?? 0} ${monthUnit}`;
+		monthFocusEl.textContent = `${state.selectedMonth + 1} 月 ${monthlySeries[state.selectedMonth] ?? 0} ${monthUnit}`;
 	};
 	updateMonthFocus();
 	monthBarsHost.querySelectorAll<HTMLButtonElement>('.rc-month-col').forEach((btn) => {
@@ -618,7 +618,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		const x1 = 180 + Math.cos(ang) * 76;
 		const y1 = 180 + Math.sin(ang) * 76;
 		const isPeak = v >= maxHour * 0.78 && v > 0;
-		return `<line data-ang="${ang}" data-len="${fullLen}" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="${isPeak ? '#eed4fc' : 'rgba(229,191,250,0.42)'}" stroke-width="${isPeak ? 8 : 5}" stroke-linecap="round"><title>${h}:00 · ${v}</title></line>`;
+		return `<line data-ang="${ang}" data-len="${fullLen}" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="${isPeak ? '#eed4fc' : 'rgba(229,191,250,0.42)'}" stroke-width="${isPeak ? 8 : 5}" stroke-linecap="round"><title>${h}:00 (${v})</title></line>`;
 	}).join('');
 	const polarRays = [...raysGroup.querySelectorAll('line')];
 	const streakMatrix = q<HTMLElement>('[data-streak-matrix]');
@@ -693,7 +693,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					<img src="${escapeHtml(logoUrl)}" alt="" width="20" height="20" />
 					<span>Pari Cafe</span>
 				</span>
-				<span>${escapeHtml(formatIsoDate(hl.createdAt))} · <a class="rc-note-link" href="${escapeHtml(hl.url)}" target="_blank" rel="noreferrer">查看原帖 ↗</a></span>
+				<span>${escapeHtml(formatIsoDate(hl.createdAt))} <a class="rc-note-link" style="margin-left:8px;" href="${escapeHtml(hl.url)}" target="_blank" rel="noreferrer">查看原帖 ↗</a></span>
 			</div>
 			${bodyHtml}
 			<div class="rc-highlight-counts">
@@ -793,7 +793,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const mediaTotal = ov.mediaBreakdown.image + ov.mediaBreakdown.video + ov.mediaBreakdown.audio;
 	q<HTMLElement>('[data-footprint-strip]').innerHTML = [
 		{ val: `${ov.longestNoteChars} 字`, lbl: '最长单条笔记' },
-		{ val: `${mediaTotal} 份`, lbl: `${ov.mediaBreakdown.image} 图 · ${ov.mediaBreakdown.video} 视频` },
+		{ val: `${mediaTotal} 份`, lbl: `${ov.mediaBreakdown.image} 图 / ${ov.mediaBreakdown.video} 视频` },
 		{ val: `${ov.federatedHostsCount} 座`, lbl: '相遇的联邦实例' },
 		{ val: `${data.achievements.totalCount} 枚`, lbl: '累计社区成就' },
 	].map((f) => `<div class="rc-fp-cell"><strong>${f.val}</strong><span>${f.lbl}</span></div>`).join('');
@@ -892,7 +892,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					<div class="rc-poster-top">
 						<span class="rc-poster-brand-lock">
 							<img src="${escapeHtml(logoUrl)}" alt="" class="rc-poster-logo-mini" width="24" height="24" />
-							<span>Pari Cafe · ${year}</span>
+							<span>Pari Cafe ${year}</span>
 						</span>
 					</div>
 					<div class="rc-poster-user-row">
@@ -916,7 +916,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					<div class="rc-poster-radar-card">
 						${renderMiniRadarMarkup()}
 						<div class="rc-poster-radar-meta">
-							<span class="rc-poster-radar-eyebrow">馆内星轨 · ${data.social.topPartners.length} 位伙伴</span>
+							<span class="rc-poster-radar-eyebrow">馆内星轨（${data.social.topPartners.length} 位伙伴）</span>
 							<div class="rc-poster-radar-names">${topNamesHtml}</div>
 						</div>
 					</div>
@@ -930,7 +930,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 					<div class="rc-poster-top">
 						<span class="rc-poster-brand-lock">
 							<img src="${escapeHtml(logoUrl)}" alt="" class="rc-poster-logo-mini" width="24" height="24" />
-							<span>Pari Cafe · ${year}</span>
+							<span>Pari Cafe ${year}</span>
 						</span>
 						<span class="rc-poster-user-compact">
 							${posterAvatar}

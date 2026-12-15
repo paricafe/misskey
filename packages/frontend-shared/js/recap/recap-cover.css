@@ -27,6 +27,15 @@
 	padding-bottom: calc(var(--MI-stickyBottom, 0px) + clamp(20px, 4vh, 48px));
 }
 
+.pari-recap-cover-wrap--pakki {
+	height: calc(var(--pakki-page-body-height, 100dvh) + var(--pakki-page-bottom-space, 0px));
+	max-height: calc(var(--pakki-page-body-height, 100dvh) + var(--pakki-page-bottom-space, 0px));
+}
+
+.pari-recap-cover-wrap--pakki .pari-recap-cover-card {
+	padding-bottom: calc(var(--pakki-page-bottom-space, 0px) + clamp(24px, 5vh, 56px));
+}
+
 .pari-recap-cover-card {
 	position: relative;
 	flex: 1 1 auto;

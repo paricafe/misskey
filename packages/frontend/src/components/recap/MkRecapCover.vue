@@ -12,7 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<path :id="ringId" d="M 140,140 m -116,0 a 116,116 0 1,1 232,0 a 116,116 0 1,1 -232,0"/>
 				</defs>
 				<text>
-					<textPath :href="`#${ringId}`" startOffset="0%">PARI CAFE · 2026 ANNUAL ROAST · PARI CAFE 2026 · YEAR IN REVIEW · </textPath>
+					<textPath :href="`#${ringId}`" startOffset="0%">PARI CAFE 2026 ANNUAL ROAST ✦ PARI CAFE 2026 YEAR IN REVIEW ✦ </textPath>
 				</text>
 			</svg>
 			<div class="pari-recap-cover-halo"></div>
@@ -26,7 +26,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 		<div v-if="$i" ref="userEl" class="pari-recap-cover-user">
 			<img v-if="$i.avatarUrl" :src="$i.avatarUrl" alt="" class="pari-recap-cover-avatar"/>
-			<span><strong>{{ $i.name || $i.username }}</strong> · @{{ $i.username }}</span>
+			<span><strong>{{ $i.name || $i.username }}</strong> <span style="opacity:0.72;">@{{ $i.username }}</span></span>
 		</div>
 
 		<p v-if="loadError" class="pari-recap-cover-error">{{ i18n.ts._recap.loadFailed }}</p>

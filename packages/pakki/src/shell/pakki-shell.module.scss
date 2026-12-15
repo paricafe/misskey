@@ -617,6 +617,10 @@
 	overflow: clip;
 }
 
+.centerColumn:has([data-pakki-timeline-pane][data-current='true'] :global(.pari-recap-cover-wrap--pakki)) {
+	padding-bottom: 0;
+}
+
 .pageLead {
 	display: flow-root;
 	flex: none;

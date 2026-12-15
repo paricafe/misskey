@@ -239,7 +239,7 @@ function drawMiniRadarCanvas(
 		const ny = cy + Math.sin(slot.angle) * dist;
 		const r = Math.max(7, outerR * (RADAR_RING_AVATAR_SCALE[slot.ring] ?? 0.07));
 		const img = opts.anonFriends ? null : (opts.partnerAvatarImgs?.get(partner.id) ?? null);
-		const label = opts.anonFriends ? '✦' : (partner.name.slice(0, 1).toUpperCase() || '·');
+		const label = opts.anonFriends ? '✦' : (partner.name.slice(0, 1).toUpperCase() || '✦');
 		drawCircleAvatar(
 			ctx,
 			img,
@@ -352,7 +352,7 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 		drawTintedLogo(ctx, opts.logoImg, pad, pad - 10, 68, t.logoTint);
 		ctx.fillStyle = t.accent;
 		ctx.font = '800 36px Lexend, system-ui, sans-serif';
-		ctx.fillText(`Pari Cafe · ${data.year}`, pad + 84, pad + 36);
+		ctx.fillText(`Pari Cafe ${data.year}`, pad + 84, pad + 36);
 
 		drawCircleAvatar(ctx, opts.avatarImg, pad + 40, pad + 138, 40, t.accent, 3.5, t.pillBg, data.user.name.slice(0, 1), t.accent);
 		const userTextX = pad + 98;
@@ -409,7 +409,7 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 			const infoMaxW = W - pad - infoX - 28;
 			ctx.fillStyle = t.accent;
 			ctx.font = '700 24px Lexend, system-ui, sans-serif';
-			ctx.fillText('馆内星轨 · 好友雷达', infoX, curY + 74);
+			ctx.fillText('馆内星轨', infoX, curY + 74);
 
 			ctx.fillStyle = t.fg;
 			ctx.font = '800 34px Lexend, system-ui, sans-serif';
@@ -471,7 +471,7 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 		drawTintedLogo(ctx, opts.logoImg, pad, pad - 6, 56, t.logoTint);
 		ctx.fillStyle = t.accent;
 		ctx.font = '800 32px Lexend, system-ui, sans-serif';
-		ctx.fillText(`Pari Cafe · ${data.year}`, pad + 70, pad + 32);
+		ctx.fillText(`Pari Cafe ${data.year}`, pad + 70, pad + 32);
 
 		// User pill on top-right
 		ctx.textAlign = 'right';
@@ -600,7 +600,7 @@ export function renderRecapPosterCanvas(data: RecapData, opts: RenderPosterOptio
 	ctx.stroke();
 	ctx.fillStyle = t.muted;
 	ctx.font = '500 25px Lexend, system-ui, sans-serif';
-	ctx.fillText(`${data.instance.host} · Pari Cafe`, pad, fy - 14);
+	ctx.fillText(data.instance.host, pad, fy - 14);
 	ctx.fillStyle = t.accent;
 	ctx.font = '700 27px Lexend, system-ui, sans-serif';
 	ctx.textAlign = 'right';

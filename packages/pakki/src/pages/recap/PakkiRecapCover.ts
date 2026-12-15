@@ -212,7 +212,7 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 
 	const user = snapshot?.user;
 
-	return h('div', { ref: wrapRef, className: 'pari-recap-cover-wrap' },
+	return h('div', { ref: wrapRef, className: 'pari-recap-cover-wrap pari-recap-cover-wrap--pakki' },
 		h('section', {
 			className: 'pari-recap-cover-card',
 			'aria-label': pakkiI18n.tsx._recap.tabTitle({ year: RECAP_YEAR }),
@@ -224,7 +224,7 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 				),
 				h('text', null,
 					h('textPath', { href: `#${ringId}`, startOffset: '0%' },
-						'PARI CAFE · 2026 ANNUAL ROAST · PARI CAFE 2026 · YEAR IN REVIEW · ',
+						'PARI CAFE 2026 ANNUAL ROAST ✦ PARI CAFE 2026 YEAR IN REVIEW ✦ ',
 					),
 				),
 			),
@@ -239,7 +239,8 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 			user.avatarUrl && h('img', { src: user.avatarUrl, alt: '', className: 'pari-recap-cover-avatar' }),
 			h('span', null,
 				h('strong', null, user.name || user.username),
-				` · @${user.username}`,
+				' ',
+				h('span', { style: { opacity: 0.72 } }, `@${user.username}`),
 			),
 		),
 		loadError && h('p', { className: 'pari-recap-cover-error' }, pakkiI18n.ts._recap.loadFailed),
