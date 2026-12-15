@@ -71,7 +71,9 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 		const onTouchMove = (ev: TouchEvent) => {
 			const t = ev.touches[0];
 			if (!t) return;
-			if (Math.abs(t.clientY - startY) > Math.abs(t.clientX - startX)) {
+			const dx = Math.abs(t.clientX - startX);
+			const dy = Math.abs(t.clientY - startY);
+			if (dy > 8 && dy > dx * 1.2) {
 				ev.preventDefault();
 			}
 		};
@@ -170,9 +172,13 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 					void bridge.actions.openCompose({
 						initialText: text,
 						initialFiles: [uploaded],
+						instant: true,
 					});
 				} else {
-					void bridge.actions.openCompose({ initialText: text });
+					void bridge.actions.openCompose({
+						initialText: text,
+						instant: true,
+					});
 				}
 			},
 			onExit: () => closeFullscreen(true),

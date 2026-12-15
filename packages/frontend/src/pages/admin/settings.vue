@@ -408,11 +408,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 								<template #label><SearchLabel>{{ i18n.ts._eventTab.eventIcon }}</SearchLabel><span v-if="eventTabForm.modifiedStates.icon" class="_modified">{{ i18n.ts.modified }}</span></template>
 							</MkRadios>
 
-							<MkInput v-model="eventTabForm.state.label" type="text">
-								<template #label><SearchLabel>{{ i18n.ts._eventTab.eventLabel }}</SearchLabel><span v-if="eventTabForm.modifiedStates.label" class="_modified">{{ i18n.ts.modified }}</span></template>
-								<template #caption>{{ i18n.ts._eventTab.eventLabelCaption }}</template>
-							</MkInput>
-
 							<MkInput v-model="eventTabForm.state.title" type="text">
 								<template #label><SearchLabel>{{ i18n.ts._eventTab.eventTitle }}</SearchLabel><span v-if="eventTabForm.modifiedStates.title" class="_modified">{{ i18n.ts.modified }}</span></template>
 							</MkInput>
@@ -575,19 +570,16 @@ const eventTabForm = useForm({
 	enabled: initialEventTab.enabled,
 	id: initialEventTab.id,
 	icon: initialEventTab.icon as EventTabIcon,
-	label: initialEventTab.label ?? '',
 	title: initialEventTab.title,
 	localOnly: initialEventTab.localOnly,
 }, async (state) => {
 	const trimmedId = state.id.trim();
-	const trimmedLabel = state.label.trim();
-	const trimmedTitle = state.title.trim() || trimmedLabel || trimmedId || 'Pari Cafe';
+	const trimmedTitle = state.title.trim() || trimmedId || 'Pari Cafe';
 	await os.apiWithDialog('admin/update-meta', {
 		activeEventTab: trimmedId ? {
 			id: trimmedId,
 			enabled: state.enabled,
 			icon: state.icon,
-			label: trimmedLabel,
 			title: trimmedTitle,
 			localOnly: state.localOnly,
 		} : null,

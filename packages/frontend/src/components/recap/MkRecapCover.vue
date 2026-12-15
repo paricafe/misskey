@@ -43,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</button>
 	</section>
 
-	<Teleport to="body">
+	<Teleport :to="teleportTarget">
 		<div v-if="fullscreenOpen" ref="fullscreenHostEl"></div>
 	</Teleport>
 </div>
@@ -88,6 +88,10 @@ let pushedHistoryState = false;
 const uploadedPosterCache = new Map<string, Misskey.entities.DriveFile>();
 
 const logoUrl = computed(() => instance.iconUrl || '/static-assets/icons/512.png');
+const teleportTarget = computed<HTMLElement | string>(() => {
+	if (typeof window === 'undefined') return 'body';
+	return window.document.querySelector<HTMLElement>('#misskey_app > div') ?? window.document.body;
+});
 
 let touchStartX = 0;
 let touchStartY = 0;
@@ -110,7 +114,9 @@ function onCoverTouchMove(ev: TouchEvent): void {
 	if (!props.active || fullscreenOpen.value) return;
 	const t = ev.touches[0];
 	if (!t) return;
-	if (Math.abs(t.clientY - touchStartY) > Math.abs(t.clientX - touchStartX)) {
+	const dx = Math.abs(t.clientX - touchStartX);
+	const dy = Math.abs(t.clientY - touchStartY);
+	if (dy > 8 && dy > dx * 1.2) {
 		ev.preventDefault();
 	}
 }
@@ -209,12 +215,14 @@ async function openFullscreen(data: RecapData, transitionOrigin: RecapTransition
 		onShare: async ({ blob, filename, altText, text, cacheKey }) => {
 			let uploaded = uploadedPosterCache.get(cacheKey);
 			if (!uploaded) {
-				uploaded = await uploadFile(blob, { name: filename, caption: altText }).filePromise;
+				const file = new File([blob], filename, { type: blob.type || 'image/webp' });
+				uploaded = await uploadFile(file, { name: filename, caption: altText }).filePromise;
 				uploadedPosterCache.set(cacheKey, uploaded);
 			}
 			void os.post({
 				initialText: text,
 				initialFiles: [uploaded],
+				instant: true,
 			});
 		},
 		onExit: () => closeFullscreen(true),

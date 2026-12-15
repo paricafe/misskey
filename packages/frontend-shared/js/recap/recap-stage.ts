@@ -880,9 +880,11 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			? `<img src="${escapeHtml(data.user.avatarUrl)}" alt="" class="rc-poster-user-avatar" />`
 			: '';
 
-		const topNamesText = state.anonFriends
-			? '已开启好友隐私隐藏'
-			: data.social.topPartners.slice(0, 3).map((p) => p.name).join(' · ');
+		const topNamesHtml = state.anonFriends
+			? '<span class="rc-poster-radar-name-item">已开启好友隐私隐藏</span>'
+			: data.social.topPartners.slice(0, 3).map((p, idx) =>
+				`<span class="rc-poster-radar-name-item ${idx === 0 ? 'top' : ''}">${idx + 1}. ${escapeHtml(p.name)}</span>`,
+			).join('');
 
 		const bodyHtml = isPortrait
 			? `
@@ -915,7 +917,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 						${renderMiniRadarMarkup()}
 						<div class="rc-poster-radar-meta">
 							<span class="rc-poster-radar-eyebrow">馆内星轨 · ${data.social.topPartners.length} 位伙伴</span>
-							<span class="rc-poster-radar-names">${escapeHtml(topNamesText)}</span>
+							<div class="rc-poster-radar-names">${topNamesHtml}</div>
 						</div>
 					</div>
 				` : ''}
@@ -1371,7 +1373,48 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		}
 	};
 
+	let glideRafId = 0;
+	const cancelGlide = () => {
+		if (glideRafId) {
+			window.cancelAnimationFrame(glideRafId);
+			glideRafId = 0;
+			overlay.style.scrollSnapType = '';
+		}
+	};
+
+	const smoothGlideToProgress = (targetP: number, durationMs = 1350) => {
+		cancelGlide();
+		const maxTrack = Math.max(1, scrollTrack.offsetHeight - overlay.clientHeight);
+		const targetTop = Math.round(targetP * maxTrack);
+		if (isReducedMotion) {
+			overlay.scrollTop = targetTop;
+			return;
+		}
+		const startTop = overlay.scrollTop;
+		const distance = targetTop - startTop;
+		if (Math.abs(distance) < 2) return;
+
+		// Suspend scroll-snap during custom glide so the browser doesn't abruptly yank to the next stop
+		overlay.style.scrollSnapType = 'none';
+		const startMs = performance.now();
+		const step = (now: number) => {
+			if (disposed || glideRafId === 0) return;
+			const t = clamp01((now - startMs) / durationMs);
+			const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+			overlay.scrollTop = startTop + distance * ease;
+			if (t < 1) {
+				glideRafId = window.requestAnimationFrame(step);
+			} else {
+				glideRafId = 0;
+				overlay.scrollTop = targetTop;
+				overlay.style.scrollSnapType = '';
+			}
+		};
+		glideRafId = window.requestAnimationFrame(step);
+	};
+
 	const scrollToProgress = (targetP: number) => {
+		cancelGlide();
 		if (targetP > 1) {
 			posterSection.scrollIntoView({ behavior: isReducedMotion ? 'auto' : 'smooth' });
 			return;
@@ -1384,7 +1427,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	q<HTMLButtonElement>('[data-rc-glide]').addEventListener('click', (ev) => {
 		const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
 		burstConfetti(r.left + r.width / 2, r.top + r.height / 2);
-		scrollToProgress(0.235);
+		smoothGlideToProgress(0.235, 1350);
 	});
 
 	railStops.forEach((btn) => {
@@ -1523,12 +1566,19 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const onScroll = () => {
 		if (isReducedMotion) return;
 		const tp = getRawProgress();
+		if (glideRafId !== 0) {
+			smoothP = tp;
+			applyTimeline(smoothP, performance.now());
+			return;
+		}
 		if (Math.abs(tp - smoothP) > 0.05) {
 			smoothP = tp;
 			applyTimeline(smoothP, performance.now());
 		}
 	};
 	overlay.addEventListener('scroll', onScroll, { passive: true });
+	overlay.addEventListener('wheel', cancelGlide, { passive: true });
+	overlay.addEventListener('touchstart', cancelGlide, { passive: true });
 
 	const onPointerMove = (ev: PointerEvent) => {
 		pointer.tx = ev.clientX / Math.max(1, overlay.clientWidth);
@@ -1635,11 +1685,14 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		animateOut,
 		destroy() {
 			disposed = true;
+			cancelGlide();
 			window.cancelAnimationFrame(rafId);
 			window.clearTimeout(toastTimer);
 			window.clearTimeout(exitTimer);
 			ro.disconnect();
 			overlay.removeEventListener('scroll', onScroll);
+			overlay.removeEventListener('wheel', cancelGlide);
+			overlay.removeEventListener('touchstart', cancelGlide);
 			overlay.removeEventListener('pointermove', onPointerMove);
 			window.removeEventListener('keydown', onKeyDown);
 			reducedMotionQuery.removeEventListener('change', onMotionChange);

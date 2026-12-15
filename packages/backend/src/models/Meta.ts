@@ -18,7 +18,6 @@ export type ActiveEventTabMeta = {
 	id: string;
 	enabled: boolean;
 	icon: 'sparkle' | 'cake' | 'gift' | 'confetti';
-	label?: string;
 	title: string;
 	localOnly: boolean;
 };

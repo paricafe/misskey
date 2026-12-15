@@ -195,19 +195,16 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 		enabled: initialEventTab.enabled,
 		id: initialEventTab.id,
 		icon: initialEventTab.icon as EventTabIcon,
-		label: initialEventTab.label ?? '',
 		title: initialEventTab.title,
 		localOnly: initialEventTab.localOnly,
 	}, useCallback(async (state) => {
 		const trimmedId = state.id.trim();
-		const trimmedLabel = state.label.trim();
-		const trimmedTitle = state.title.trim() || trimmedLabel || trimmedId || 'Pari Cafe';
+		const trimmedTitle = state.title.trim() || trimmedId || 'Pari Cafe';
 		await saveMeta({
 			activeEventTab: trimmedId ? {
 				id: trimmedId,
 				enabled: state.enabled,
 				icon: state.icon,
-				label: trimmedLabel,
 				title: trimmedTitle,
 				localOnly: state.localOnly,
 			} : null,
@@ -705,12 +702,6 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 					],
 					label: h('span', null, pakkiI18n.ts._eventTab.eventIcon, h(AdminModifiedBadge, { modified: eventTabForm.modifiedStates.icon })),
 					onChange: (next) => eventTabForm.setField('icon', next as EventTabIcon),
-				}),
-				h(PakkiInput, {
-					value: eventTabForm.values.label,
-					label: h('span', null, pakkiI18n.ts._eventTab.eventLabel, h(AdminModifiedBadge, { modified: eventTabForm.modifiedStates.label })),
-					caption: pakkiI18n.ts._eventTab.eventLabelCaption,
-					onChange: (next) => eventTabForm.setField('label', String(next ?? '')),
 				}),
 				h(PakkiInput, {
 					value: eventTabForm.values.title,

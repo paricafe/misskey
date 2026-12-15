@@ -11,7 +11,6 @@ export type ActiveEventTabConfig = {
 	id: string;
 	enabled: boolean;
 	icon: EventTabIcon;
-	label?: string;
 	title: string;
 	localOnly: boolean;
 };
@@ -61,7 +60,6 @@ export function createDefaultEventTabConfig(presetId = 'recap-2026'): ActiveEven
 		id: preset.id,
 		enabled: false,
 		icon: preset.defaultIcon,
-		label: '',
 		title: preset.defaultTitle,
 		localOnly: preset.defaultLocalOnly,
 	};

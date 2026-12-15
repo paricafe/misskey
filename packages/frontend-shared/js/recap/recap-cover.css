@@ -13,7 +13,6 @@
 	flex-direction: column;
 	overflow: hidden;
 	overscroll-behavior-y: none;
-	touch-action: pan-x;
 	box-sizing: border-box;
 }
 

@@ -12,7 +12,7 @@ export const RECAP_FOUR_POINT_STAR_SVG =
 	`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="${RECAP_FOUR_POINT_STAR_PATH}"/></svg>`;
 
 export function formatRecapShareText(year: number): string {
-	return `我的 Pari Cafe ${year} 年度特调 ☕✨\n#PariCafe #${year}Recap`;
+	return `我的 Pari Cafe ${year} 年度特调 ☕✨\n#PariCafe #${year}Recap #PariEvent`;
 }
 
 export type RecapRatio = 'portrait' | 'square';

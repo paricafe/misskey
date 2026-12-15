@@ -171,7 +171,7 @@
 /* Continuous pinned stage */
 .pari-recap-overlay .rc-scroll-track {
 	position: relative;
-	height: 1320vh;
+	height: 1000vh;
 	z-index: 2;
 }
 
@@ -1166,12 +1166,23 @@
 	color: var(--p-accent);
 }
 .pari-recap-overlay .rc-poster-radar-names {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin-top: 3px;
 	font-size: 0.7rem;
 	color: var(--p-muted);
-	line-height: 1.38;
+	line-height: 1.3;
+	min-width: 0;
+}
+.pari-recap-overlay .rc-poster-radar-name-item {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.pari-recap-overlay .rc-poster-radar-name-item.top {
+	color: inherit;
+	font-weight: 700;
 }
 
 .pari-recap-overlay .rc-poster-kw-wrap {

@@ -740,7 +740,6 @@ defineExpose({
 .slide:has(:global(.pari-recap-cover-wrap)) {
 	overflow-y: hidden;
 	overscroll-behavior-y: none;
-	touch-action: pan-x;
 }
 
 .slide:has(:global(.pari-recap-cover-wrap)) .slideInner {
