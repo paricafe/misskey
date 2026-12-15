@@ -269,10 +269,21 @@ export const RECAP_ORBIT_SLOTS: readonly RecapOrbitSlot[] = (() => {
 	return slots;
 })();
 
+export type RecapStageHandle = {
+	destroy: () => void;
+	animateOut: (done: () => void) => void;
+};
+
 export type RecapStageMountOptions = {
 	data: RecapData;
 	logoUrl?: string;
 	transitionOrigin?: RecapTransitionOrigin;
-	onShare: (payload: { blob: Blob; filename: string; altText: string; text: string }) => Promise<void>;
+	onShare: (payload: {
+		blob: Blob;
+		filename: string;
+		altText: string;
+		text: string;
+		cacheKey: string;
+	}) => Promise<void>;
 	onExit: () => void;
 };

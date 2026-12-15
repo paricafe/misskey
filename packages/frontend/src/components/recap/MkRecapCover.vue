@@ -55,8 +55,9 @@ import '@@/js/recap/recap-cover.css';
 import '@@/js/recap/recap-stage.css';
 import { mountRecapStage } from '@@/js/recap/recap-stage.js';
 import { readElementRotationDeg } from '@@/js/recap/types.js';
+import type * as Misskey from 'misskey-js';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
-import type { RecapData, RecapShowResponse, RecapTransitionOrigin } from '@@/js/recap/types.js';
+import type { RecapData, RecapShowResponse, RecapStageHandle, RecapTransitionOrigin } from '@@/js/recap/types.js';
 import { $i } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
@@ -82,8 +83,9 @@ const logoBoxEl = useTemplateRef<HTMLDivElement>('logoBoxEl');
 const ringSvgEl = useTemplateRef<SVGSVGElement>('ringSvgEl');
 const titleEl = useTemplateRef<HTMLHeadingElement>('titleEl');
 const userEl = useTemplateRef<HTMLDivElement>('userEl');
-let stageHandle: { destroy: () => void } | null = null;
+let stageHandle: RecapStageHandle | null = null;
 let pushedHistoryState = false;
+const uploadedPosterCache = new Map<string, Misskey.entities.DriveFile>();
 
 const logoUrl = computed(() => instance.iconUrl || '/static-assets/icons/512.png');
 
@@ -153,7 +155,11 @@ watch(() => props.active, (isActive) => {
 function onPopState(): void {
 	if (fullscreenOpen.value) {
 		pushedHistoryState = false;
-		closeFullscreen(false);
+		if (stageHandle) {
+			stageHandle.animateOut(() => closeFullscreen(false));
+		} else {
+			closeFullscreen(false);
+		}
 	}
 }
 
@@ -200,9 +206,13 @@ async function openFullscreen(data: RecapData, transitionOrigin: RecapTransition
 		data,
 		logoUrl: logoUrl.value,
 		transitionOrigin,
-		onShare: async ({ blob, filename, altText, text }) => {
-			const uploaded = await uploadFile(blob, { name: filename, caption: altText }).filePromise;
-			await os.post({
+		onShare: async ({ blob, filename, altText, text, cacheKey }) => {
+			let uploaded = uploadedPosterCache.get(cacheKey);
+			if (!uploaded) {
+				uploaded = await uploadFile(blob, { name: filename, caption: altText }).filePromise;
+				uploadedPosterCache.set(cacheKey, uploaded);
+			}
+			void os.post({
 				initialText: text,
 				initialFiles: [uploaded],
 			});

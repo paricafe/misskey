@@ -9,8 +9,9 @@ import '@@/js/recap/recap-cover.css';
 import '@@/js/recap/recap-stage.css';
 import { mountRecapStage } from '@@/js/recap/recap-stage.js';
 import { readElementRotationDeg } from '@@/js/recap/types.js';
+import type * as Misskey from 'misskey-js';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
-import type { RecapData, RecapShowResponse, RecapTransitionOrigin } from '@@/js/recap/types.js';
+import type { RecapData, RecapShowResponse, RecapStageHandle, RecapTransitionOrigin } from '@@/js/recap/types.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -43,7 +44,8 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 	const titleRef = useRef<HTMLHeadingElement | null>(null);
 	const userRef = useRef<HTMLDivElement | null>(null);
 	const transitionOriginRef = useRef<RecapTransitionOrigin | undefined>(undefined);
-	const stageRef = useRef<{ destroy: () => void } | null>(null);
+	const stageRef = useRef<RecapStageHandle | null>(null);
+	const uploadedPosterCacheRef = useRef<Map<string, Misskey.entities.DriveFile>>(new Map());
 	const pushedHistoryRef = useRef(false);
 
 	useEffect(() => {
@@ -134,7 +136,11 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 
 		const onPopState = () => {
 			pushedHistoryRef.current = false;
-			closeFullscreen(false);
+			if (stageRef.current) {
+				stageRef.current.animateOut(() => closeFullscreen(false));
+			} else {
+				closeFullscreen(false);
+			}
 		};
 		try {
 			window.history.pushState({ ...(window.history.state ?? {}), pariRecapOpen: true }, '');
@@ -148,19 +154,25 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 			data: fullscreenData,
 			logoUrl,
 			transitionOrigin: transitionOriginRef.current,
-			onShare: async ({ blob, filename, altText, text }) => {
+			onShare: async ({ blob, filename, altText, text, cacheKey }) => {
 				if (!bridge) return;
-				const file = new File([blob], filename, { type: 'image/png' });
-				const uploadedList = await bridge.actions.uploadFiles([file]);
-				const uploaded = uploadedList[0];
+				let uploaded = uploadedPosterCacheRef.current.get(cacheKey);
+				if (!uploaded) {
+					const file = new File([blob], filename, { type: blob.type || 'image/webp' });
+					const uploadedList = await bridge.actions.uploadFiles([file]);
+					uploaded = uploadedList[0];
+					if (uploaded) {
+						uploadedPosterCacheRef.current.set(cacheKey, uploaded);
+						void pakkiApi('drive/files/update', { fileId: uploaded.id, comment: altText }).catch(() => undefined);
+					}
+				}
 				if (uploaded) {
-					await pakkiApi('drive/files/update', { fileId: uploaded.id, comment: altText }).catch(() => undefined);
-					await bridge.actions.openCompose({
+					void bridge.actions.openCompose({
 						initialText: text,
 						initialFiles: [uploaded],
 					});
 				} else {
-					await bridge.actions.openCompose({ initialText: text });
+					void bridge.actions.openCompose({ initialText: text });
 				}
 			},
 			onExit: () => closeFullscreen(true),

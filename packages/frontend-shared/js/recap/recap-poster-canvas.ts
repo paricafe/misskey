@@ -618,3 +618,24 @@ export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 		}, 'image/png');
 	});
 }
+
+export function canvasToShareBlob(canvas: HTMLCanvasElement): Promise<{ blob: Blob; ext: string }> {
+	return new Promise((resolve, reject) => {
+		canvas.toBlob((webpBlob) => {
+			if (webpBlob && webpBlob.type === 'image/webp') {
+				resolve({ blob: webpBlob, ext: 'webp' });
+				return;
+			}
+			canvas.toBlob((jpegBlob) => {
+				if (jpegBlob && jpegBlob.type === 'image/jpeg') {
+					resolve({ blob: jpegBlob, ext: 'jpg' });
+					return;
+				}
+				canvas.toBlob((pngBlob) => {
+					if (pngBlob) resolve({ blob: pngBlob, ext: 'png' });
+					else reject(new Error('Failed to export poster share blob'));
+				}, 'image/png');
+			}, 'image/jpeg', 0.92);
+		}, 'image/webp', 0.92);
+	});
+}

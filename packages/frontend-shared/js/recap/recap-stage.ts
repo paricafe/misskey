@@ -5,7 +5,7 @@
 
 import {
 	buildPosterAltText,
-	canvasToPngBlob,
+	canvasToShareBlob,
 	getRecapQuoteText,
 	loadCorsSafeImage,
 	renderRecapPosterCanvas,
@@ -24,6 +24,7 @@ import type {
 	RecapQuoteChoice,
 	RecapRatio,
 	RecapSkin,
+	RecapStageHandle,
 	RecapStageMountOptions,
 } from './types.js';
 
@@ -163,7 +164,7 @@ function sampleTrack(p: number, frames: LogoFrame[]): LogoFrame {
 	return frames[frames.length - 1]!;
 }
 
-export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOptions): { destroy: () => void } {
+export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOptions): RecapStageHandle {
 	const data: RecapData = options.data;
 	const logoUrl = options.logoUrl || data.instance.iconUrl || DEFAULT_LOGO_URL;
 	const year = data.year;
@@ -1390,8 +1391,27 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		btn.addEventListener('click', () => scrollToProgress(Number(btn.dataset.p)));
 	});
 
+	let exiting = false;
+	let exitTimer = 0;
+	const animateOut = (done: () => void) => {
+		if (exiting) return;
+		exiting = true;
+		if (isReducedMotion) {
+			done();
+			return;
+		}
+		overlay.classList.add('pari-recap-overlay--leaving');
+		exitTimer = window.setTimeout(() => {
+			done();
+		}, 220);
+	};
+
+	const triggerExit = () => {
+		animateOut(() => options.onExit());
+	};
+
 	qAll<HTMLButtonElement>('[data-rc-exit]').forEach((btn) => {
-		btn.addEventListener('click', () => options.onExit());
+		btn.addEventListener('click', () => triggerExit());
 	});
 
 	q<HTMLInputElement>('[data-anon-toggle]').addEventListener('change', (ev) => {
@@ -1460,8 +1480,19 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		state.sharing = true;
 		shareBtn.disabled = true;
 		const origLabel = shareBtn.textContent;
-		shareBtn.textContent = '正在准备海报…';
+		shareBtn.textContent = '正在上传海报…';
 		try {
+			// Yield one frame so the button loading state paints immediately before canvas encoding
+			await new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()); });
+			const cacheKey = [
+				year,
+				state.ratio,
+				state.skin,
+				String(state.posterQuote),
+				state.posterModules.keywords ? 'k1' : 'k0',
+				state.posterModules.radar ? 'r1' : 'r0',
+				state.anonFriends ? 'a1' : 'a0',
+			].join('|');
 			const canvas = renderRecapPosterCanvas(data, {
 				ratio: state.ratio,
 				skin: state.skin,
@@ -1472,12 +1503,13 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 				avatarImg: avatarImgLoaded,
 				partnerAvatarImgs,
 			});
-			const blob = await canvasToPngBlob(canvas);
+			const { blob, ext } = await canvasToShareBlob(canvas);
 			await options.onShare({
 				blob,
-				filename: `pari-cafe-${year}-${state.ratio}.png`,
+				filename: `pari-cafe-${year}-${state.ratio}.${ext}`,
 				altText: buildPosterAltText(data),
 				text: formatRecapShareText(year),
+				cacheKey,
 			});
 		} catch {
 			showToast('海报准备失败，请重试');
@@ -1507,7 +1539,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const onKeyDown = (ev: KeyboardEvent) => {
 		if (ev.key === 'Escape') {
 			ev.preventDefault();
-			options.onExit();
+			triggerExit();
 		}
 	};
 	window.addEventListener('keydown', onKeyDown);
@@ -1600,10 +1632,12 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	rafId = window.requestAnimationFrame(tick);
 
 	return {
+		animateOut,
 		destroy() {
 			disposed = true;
 			window.cancelAnimationFrame(rafId);
 			window.clearTimeout(toastTimer);
+			window.clearTimeout(exitTimer);
 			ro.disconnect();
 			overlay.removeEventListener('scroll', onScroll);
 			overlay.removeEventListener('pointermove', onPointerMove);
