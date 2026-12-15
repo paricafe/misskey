@@ -1559,16 +1559,8 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	const onScroll = () => {
 		if (isReducedMotion) return;
-		const tp = getRawProgress();
-		if (glideRafId !== 0) {
-			smoothP = tp;
-			applyTimeline(smoothP, performance.now());
-			return;
-		}
-		if (Math.abs(tp - smoothP) > 0.05) {
-			smoothP = tp;
-			applyTimeline(smoothP, performance.now());
-		}
+		smoothP = getRawProgress();
+		applyTimeline(smoothP, performance.now());
 	};
 	overlay.addEventListener('scroll', onScroll, { passive: true });
 	overlay.addEventListener('wheel', cancelGlide, { passive: true });
@@ -1664,9 +1656,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const tick = (now: number) => {
 		if (disposed) return;
 		if (!isReducedMotion) {
-			const tp = getRawProgress();
-			const diff = tp - smoothP;
-			smoothP = Math.abs(diff) < 0.0005 ? tp : smoothP + diff * 0.22;
+			smoothP = getRawProgress();
 			applyTimeline(smoothP, now);
 		}
 		drawAmbient(now, smoothP);
