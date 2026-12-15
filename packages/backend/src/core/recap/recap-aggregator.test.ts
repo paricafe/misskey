@@ -111,9 +111,12 @@ describe('extractRecapKeywords', () => {
 			{ text: '再次见识到网友吕布的战斗力，真离谱' },
 			{ text: '今天热搜底下全都是网友吕布的名场面' },
 			{ text: '刷时间线又碰到一位网友吕布' },
+			{ text: '今年玩过艾尔登法环之后彻底上头了' },
+			{ text: '朋友问我玩过艾尔登法环没，强烈安利' },
+			{ text: '二周目玩过艾尔登法环 DLC 还是震撼' },
 		];
 
-		const kws = extractRecapKeywords(userNotes, 8, currCorpus, prevCorpus);
+		const kws = extractRecapKeywords(userNotes, 10, currCorpus, prevCorpus);
 		const words = kws.map((k) => k.word.toLowerCase());
 
 		// Both personal distinctive terms, ICU-fragmented neologisms, and tightly bonded compound memes are preserved intact
@@ -122,6 +125,9 @@ describe('extractRecapKeywords', () => {
 		expect(words).toContain('丝之歌');
 		expect(words).toContain('氛围编程');
 		expect(words).toContain('网友吕布');
+		expect(words).toContain('艾尔登法环');
+		expect(words).not.toContain('玩过艾尔');
+		expect(words).not.toContain('艾尔登法');
 		expect(words).not.toContain('网友');
 		expect(words).not.toContain('吕布');
 		expect(words).not.toContain('之歌');

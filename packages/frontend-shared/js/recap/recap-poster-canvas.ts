@@ -226,7 +226,7 @@ function drawMiniRadarCanvas(
 	ctx.restore();
 
 	// Center user avatar
-	const coreR = Math.max(12, outerR * 0.145);
+	const coreR = Math.max(10, outerR * 0.108);
 	drawCircleAvatar(
 		ctx,
 		opts.avatarImg,

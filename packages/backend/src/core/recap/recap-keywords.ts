@@ -113,9 +113,9 @@ const RECAP_META_TAGS = new Set([
 
 const ZH_REPEAT_NOISE_RE = /^([哈呵嘿嘻呜啊呀哦喔嗯唉诶草汗泪])\1+$/;
 const EN_LAUGH_NOISE_RE = /^(?:h+a+|a+h+|o+h+|e+m+|w+|h+|x+d+|l+o+l+|233+|666+)$/i;
-const ZH_PARTICLE_BOUNDARY_RE = /^(?:[的了嘛吗呢吧啊呀啦哦喔嗯].|.[的了着吗呢吧嘛啊呀啦哦喔嗯])$/;
+const ZH_PARTICLE_BOUNDARY_RE = /^(?:[的了嘛吗呢吧啊呀啦哦喔嗯].|.[的了着过吗呢吧嘛啊呀啦哦喔嗯])$/;
 const ZH_QUANTIFIER_RE = /^[一二三四五六七八九十百千万两几半多第上中下前后左右大小老新][个只条张件次遍回位名段句篇页行步场轮届代款套盒瓶杯碗盘份顿天周月年岁点分秒元块毛钱]$/;
-const ZH_FILLER_PREFIX_RE = /^(?:不太|不能|不会|不要|不用|不想|不敢|不够|不好|不对|不是|没有|没法|没空|没事|没啥|还没|还不|还是|还有|还要|还得|还能|还会|还在|就会|就能|就要|就在|就是|也就|也是|也有|也能|也会|都在|都是|都有|都能|都会|只能|只有|只要|只是|只好|好想|好大|好小|好多|好少|好快|好慢|好贵|好累|好困|好饿|太难|太贵|太大|太小|太快|太慢|太好|太差|太多|太少|有点|有些|有时|挺好|蛮好|真好)/;
+const ZH_FILLER_PREFIX_RE = /^(?:不太|不能|不会|不要|不用|不想|不敢|不够|不好|不对|不是|没有|没法|没空|没事|没啥|还没|还不|还是|还有|还要|还得|还能|还会|还在|就会|就能|就要|就在|就是|也就|也是|也有|也能|也会|都在|都是|都有|都能|都会|只能|只有|只要|只是|只好|好想|好大|好小|好多|好少|好快|好慢|好贵|好累|好困|好饿|太难|太贵|太大|太小|太快|太慢|太好|太差|太多|太少|有点|有些|有时|挺好|蛮好|真好|在玩|在看|在做|在写|在用|在听|想玩|想看|想买|想吃|想去|爱玩|爱看|爱吃)/;
 
 // Ultra-common single CJK function chars that act as safe break boundaries when rescuing fragmented new words
 const ZH_SINGLE_BOUNDARY = new Set([
@@ -199,7 +199,7 @@ function collectRescuedCjkFragments(clausePieces: { text: string; isWordLike: bo
 				acc += seg;
 				if (seg.length === 1) hasSingle = true;
 				else multiParts.push(seg);
-				if (acc.length > 4) break;
+				if (acc.length > 6) break;
 				// Only rescue spans that include at least one ICU-fragmented single Han character
 				if (hasSingle && acc.length >= 2 && !ZH_EDGE_LINKER_RE.test(acc) && isValidToken(acc)) {
 					if (!out.has(acc)) out.set(acc, [...multiParts]);
