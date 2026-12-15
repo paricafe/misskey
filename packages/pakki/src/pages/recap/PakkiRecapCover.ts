@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import '@@/js/recap/recap-cover.css';
 import '@@/js/recap/recap-stage.css';
 import { mountRecapStage } from '@@/js/recap/recap-stage.js';
+import { readElementRotationDeg } from '@@/js/recap/types.js';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
 import type { RecapData, RecapShowResponse, RecapTransitionOrigin } from '@@/js/recap/types.js';
 import { pakkiApi } from '../../core/api-client.js';
@@ -36,8 +37,11 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 	const [fullscreenData, setFullscreenData] = useState<RecapData | null>(null);
 
 	const hostElRef = useRef<HTMLDivElement | null>(null);
+	const wrapRef = useRef<HTMLDivElement | null>(null);
 	const logoBoxRef = useRef<HTMLDivElement | null>(null);
+	const ringSvgRef = useRef<SVGSVGElement | null>(null);
 	const titleRef = useRef<HTMLHeadingElement | null>(null);
+	const userRef = useRef<HTMLDivElement | null>(null);
 	const transitionOriginRef = useRef<RecapTransitionOrigin | undefined>(undefined);
 	const stageRef = useRef<{ destroy: () => void } | null>(null);
 	const pushedHistoryRef = useRef(false);
@@ -46,12 +50,43 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 		onReady?.();
 	}, [onReady]);
 
+	useEffect(() => {
+		const el = wrapRef.current;
+		if (!el || !active || fullscreenData) return undefined;
+		let startX = 0;
+		let startY = 0;
+		const onWheel = (ev: WheelEvent) => {
+			if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX)) {
+				ev.preventDefault();
+			}
+		};
+		const onTouchStart = (ev: TouchEvent) => {
+			const t = ev.touches[0];
+			if (!t) return;
+			startX = t.clientX;
+			startY = t.clientY;
+		};
+		const onTouchMove = (ev: TouchEvent) => {
+			const t = ev.touches[0];
+			if (!t) return;
+			if (Math.abs(t.clientY - startY) > Math.abs(t.clientX - startX)) {
+				ev.preventDefault();
+			}
+		};
+		el.addEventListener('wheel', onWheel, { passive: false });
+		el.addEventListener('touchstart', onTouchStart, { passive: true });
+		el.addEventListener('touchmove', onTouchMove, { passive: false });
+		return () => {
+			el.removeEventListener('wheel', onWheel);
+			el.removeEventListener('touchstart', onTouchStart);
+			el.removeEventListener('touchmove', onTouchMove);
+		};
+	}, [active, fullscreenData]);
+
 	const logoUrl = useMemo(() => {
 		const icon = snapshot?.instanceIconUrl;
 		return icon && icon !== '/favicon.ico' ? icon : '/static-assets/icons/512.png';
 	}, [snapshot?.instanceIconUrl]);
-
-	const companionDays = recapData?.companionDays ?? null;
 
 	const fetchRecap = useCallback(async (): Promise<RecapData | null> => {
 		setLoading(true);
@@ -150,20 +185,22 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 		};
 		transitionOriginRef.current = {
 			logoRect: toRect(logoBoxRef.current),
+			logoRingDeg: readElementRotationDeg(ringSvgRef.current),
 			titleRect: toRect(titleRef.current),
+			userRect: toRect(userRef.current),
 		};
 		setFullscreenData(data);
 	}, [fetchRecap, recapData]);
 
 	const user = snapshot?.user;
 
-	return h('div', { className: 'pari-recap-cover-wrap' },
+	return h('div', { ref: wrapRef, className: 'pari-recap-cover-wrap' },
 		h('section', {
 			className: 'pari-recap-cover-card',
 			'aria-label': pakkiI18n.tsx._recap.tabTitle({ year: RECAP_YEAR }),
 		},
 		h('div', { ref: logoBoxRef, className: 'pari-recap-cover-logo-box', 'aria-hidden': true },
-			h('svg', { className: 'pari-recap-cover-ring', viewBox: '0 0 280 280' },
+			h('svg', { ref: ringSvgRef, className: 'pari-recap-cover-ring', viewBox: '0 0 280 280' },
 				h('defs', null,
 					h('path', { id: ringId, d: 'M 140,140 m -116,0 a 116,116 0 1,1 232,0 a 116,116 0 1,1 -232,0' }),
 				),
@@ -180,17 +217,12 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 			h('span', null, 'Pari Cafe'),
 			h('span', { className: 'pari-recap-cover-year' }, String(RECAP_YEAR)),
 		),
-		user && h('div', { className: 'pari-recap-cover-user' },
+		user && h('div', { ref: userRef, className: 'pari-recap-cover-user' },
 			user.avatarUrl && h('img', { src: user.avatarUrl, alt: '', className: 'pari-recap-cover-avatar' }),
 			h('span', null,
 				h('strong', null, user.name || user.username),
 				` · @${user.username}`,
 			),
-		),
-		h('p', { className: 'pari-recap-cover-lead' },
-			companionDays != null
-				? pakkiI18n.tsx._recap.coverLead({ days: companionDays, year: RECAP_YEAR })
-				: pakkiI18n.tsx._recap.tabTitle({ year: RECAP_YEAR }),
 		),
 		loadError && h('p', { className: 'pari-recap-cover-error' }, pakkiI18n.ts._recap.loadFailed),
 		h('button', {

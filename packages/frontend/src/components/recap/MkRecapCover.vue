@@ -4,10 +4,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div class="pari-recap-cover-wrap pari-recap-cover-wrap--bleed">
+<div ref="wrapEl" class="pari-recap-cover-wrap pari-recap-cover-wrap--bleed">
 	<section class="pari-recap-cover-card" :aria-label="i18n.tsx._recap.tabTitle({ year: RECAP_YEAR })">
 		<div ref="logoBoxEl" class="pari-recap-cover-logo-box" aria-hidden="true">
-			<svg class="pari-recap-cover-ring" viewBox="0 0 280 280">
+			<svg ref="ringSvgEl" class="pari-recap-cover-ring" viewBox="0 0 280 280">
 				<defs>
 					<path :id="ringId" d="M 140,140 m -116,0 a 116,116 0 1,1 232,0 a 116,116 0 1,1 -232,0"/>
 				</defs>
@@ -24,12 +24,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<span class="pari-recap-cover-year">{{ RECAP_YEAR }}</span>
 		</h2>
 
-		<div v-if="$i" class="pari-recap-cover-user">
+		<div v-if="$i" ref="userEl" class="pari-recap-cover-user">
 			<img v-if="$i.avatarUrl" :src="$i.avatarUrl" alt="" class="pari-recap-cover-avatar"/>
 			<span><strong>{{ $i.name || $i.username }}</strong> · @{{ $i.username }}</span>
 		</div>
-
-		<p class="pari-recap-cover-lead">{{ i18n.tsx._recap.coverLead({ days: companionDays, year: RECAP_YEAR }) }}</p>
 
 		<p v-if="loadError" class="pari-recap-cover-error">{{ i18n.ts._recap.loadFailed }}</p>
 
@@ -52,10 +50,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import '@@/js/recap/recap-cover.css';
 import '@@/js/recap/recap-stage.css';
 import { mountRecapStage } from '@@/js/recap/recap-stage.js';
+import { readElementRotationDeg } from '@@/js/recap/types.js';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
 import type { RecapData, RecapShowResponse, RecapTransitionOrigin } from '@@/js/recap/types.js';
 import { $i } from '@/i.js';
@@ -78,18 +77,48 @@ const loading = ref(false);
 const loadError = ref(false);
 const fullscreenOpen = ref(false);
 const fullscreenHostEl = useTemplateRef<HTMLDivElement>('fullscreenHostEl');
+const wrapEl = useTemplateRef<HTMLDivElement>('wrapEl');
 const logoBoxEl = useTemplateRef<HTMLDivElement>('logoBoxEl');
+const ringSvgEl = useTemplateRef<SVGSVGElement>('ringSvgEl');
 const titleEl = useTemplateRef<HTMLHeadingElement>('titleEl');
+const userEl = useTemplateRef<HTMLDivElement>('userEl');
 let stageHandle: { destroy: () => void } | null = null;
 let pushedHistoryState = false;
 
 const logoUrl = computed(() => instance.iconUrl || '/static-assets/icons/512.png');
 
-const companionDays = computed(() => {
-	if (recapData.value) return recapData.value.companionDays;
-	const createdAt = $i?.createdAt ? Date.parse($i.createdAt) : NaN;
-	if (!Number.isFinite(createdAt)) return 1;
-	return Math.max(1, Math.floor((Date.now() - createdAt) / 86_400_000));
+let touchStartX = 0;
+let touchStartY = 0;
+
+function onCoverWheel(ev: WheelEvent): void {
+	if (!props.active || fullscreenOpen.value) return;
+	if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX)) {
+		ev.preventDefault();
+	}
+}
+
+function onCoverTouchStart(ev: TouchEvent): void {
+	const t = ev.touches[0];
+	if (!t) return;
+	touchStartX = t.clientX;
+	touchStartY = t.clientY;
+}
+
+function onCoverTouchMove(ev: TouchEvent): void {
+	if (!props.active || fullscreenOpen.value) return;
+	const t = ev.touches[0];
+	if (!t) return;
+	if (Math.abs(t.clientY - touchStartY) > Math.abs(t.clientX - touchStartX)) {
+		ev.preventDefault();
+	}
+}
+
+onMounted(() => {
+	const el = wrapEl.value;
+	if (!el) return;
+	el.addEventListener('wheel', onCoverWheel, { passive: false });
+	el.addEventListener('touchstart', onCoverTouchStart, { passive: true });
+	el.addEventListener('touchmove', onCoverTouchMove, { passive: false });
 });
 
 async function fetchRecap(): Promise<RecapData | null> {
@@ -149,7 +178,9 @@ function captureTransitionOrigin(): RecapTransitionOrigin {
 	};
 	return {
 		logoRect: toRect(logoBoxEl.value),
+		logoRingDeg: readElementRotationDeg(ringSvgEl.value),
 		titleRect: toRect(titleEl.value),
+		userRect: toRect(userEl.value),
 	};
 }
 
@@ -188,6 +219,12 @@ async function onEnterClick(): Promise<void> {
 }
 
 onUnmounted(() => {
+	const el = wrapEl.value;
+	if (el) {
+		el.removeEventListener('wheel', onCoverWheel);
+		el.removeEventListener('touchstart', onCoverTouchStart);
+		el.removeEventListener('touchmove', onCoverTouchMove);
+	}
 	closeFullscreen(false);
 });
 </script>

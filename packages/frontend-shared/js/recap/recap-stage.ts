@@ -42,6 +42,8 @@ type ColorKey = {
 type LogoFrame = { p: number; x: number; y: number; s: number; r: number; o: number; ring: number };
 
 const DEFAULT_LOGO_URL = '/static-assets/icons/512.png';
+const RING_DEG_PER_MS = 360 / 28000;
+const SNAP_STOPS = [0.00, 0.235, 0.425, 0.535, 0.635, 0.74, 0.842, 0.97] as const;
 
 const COLOR_KEYS: ColorKey[] = [
 	{ p: 0.00, bg: [11, 9, 17], fg: [247, 244, 250], accent: [229, 191, 250], accentFg: [24, 12, 36], light: 0, orbs: [[229, 191, 250], [139, 73, 184], [62, 42, 92]], label: 'Pari Cafe' },
@@ -205,7 +207,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	const hasFlipOrigin = Boolean(
 		!isReducedMotion
 		&& options.transitionOrigin
-		&& (options.transitionOrigin.logoRect || options.transitionOrigin.titleRect),
+		&& (options.transitionOrigin.logoRect || options.transitionOrigin.titleRect || options.transitionOrigin.userRect),
 	);
 
 	const overlay = window.document.createElement('div');
@@ -233,17 +235,18 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		<nav class="rc-timeline-rail" aria-label="年度回顾导航">
 			<div class="rc-rail-track"><div class="rc-rail-fill"></div></div>
 			<button type="button" class="rc-rail-stop active" data-p="0.00"><span>Pari Cafe</span></button>
-			<button type="button" class="rc-rail-stop" data-p="0.21"><span>年度笔迹</span></button>
-			<button type="button" class="rc-rail-stop" data-p="0.39"><span>出没星盘</span></button>
-			<button type="button" class="rc-rail-stop" data-p="0.52"><span>表情回响</span></button>
-			<button type="button" class="rc-rail-stop" data-p="0.62"><span>高光票据</span></button>
+			<button type="button" class="rc-rail-stop" data-p="0.235"><span>年度笔迹</span></button>
+			<button type="button" class="rc-rail-stop" data-p="0.425"><span>出没星盘</span></button>
+			<button type="button" class="rc-rail-stop" data-p="0.535"><span>表情回响</span></button>
+			<button type="button" class="rc-rail-stop" data-p="0.635"><span>高光票据</span></button>
 			<button type="button" class="rc-rail-stop" data-p="0.74"><span>馆内星轨</span></button>
-			<button type="button" class="rc-rail-stop" data-p="0.84"><span>年度关键词</span></button>
-			<button type="button" class="rc-rail-stop" data-p="0.95"><span>称号成就</span></button>
+			<button type="button" class="rc-rail-stop" data-p="0.842"><span>年度关键词</span></button>
+			<button type="button" class="rc-rail-stop" data-p="0.97"><span>称号成就</span></button>
 			<button type="button" class="rc-rail-stop" data-p="1.05"><span>纪念海报</span></button>
 		</nav>
 
 		<div class="rc-scroll-track">
+			${SNAP_STOPS.map((sp) => `<div class="rc-snap-anchor" style="top:calc(${sp} * (100% - 100dvh))" aria-hidden="true"></div>`).join('')}
 			<div class="rc-pinned-stage">
 				<div class="rc-logo-actor" aria-hidden="true">
 					<svg class="rc-logo-ring-svg" viewBox="0 0 280 280">
@@ -266,7 +269,6 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 						${avatarMarkup}
 						<span><strong>${escapeHtml(data.user.name)}</strong> · ${escapeHtml(data.user.handle)}</span>
 					</div>
-					<p class="rc-prose">已与 Pari Cafe 相伴 ${data.companionDays} 天，下滑重温你的 ${year}。</p>
 					<div class="rc-hero-actions">
 						<button type="button" class="rc-cta-primary" data-rc-glide>向下滑动开启你的 ${year} ↓</button>
 						<button type="button" class="rc-exit-btn" data-rc-exit="hero">退出</button>
@@ -508,6 +510,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	const actHero = q<HTMLElement>('[data-act="hero"]');
 	const heroWordmark = q<HTMLElement>('.rc-hero-wordmark');
+	const heroUserRow = q<HTMLElement>('.rc-hero-user-row');
 	const actOverview = q<HTMLElement>('[data-act="overview"]');
 	const ovCountEl = q<HTMLElement>('[data-ov-count]');
 	const ovRingArc = q<SVGCircleElement>('[data-ov-ring]');
@@ -1118,6 +1121,8 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	let smoothP = 0;
 	let personaPopped = false;
+	const ringBaseDeg = options.transitionOrigin?.logoRingDeg ?? 0;
+	let ringEpochMs = performance.now();
 
 	type FlipIntroState = {
 		startMs: number;
@@ -1128,11 +1133,12 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		titleDx: number;
 		titleDy: number;
 		titleScaleFrom: number;
+		userDx: number;
+		userDy: number;
+		userScaleFrom: number;
 	};
 	let flipIntro: FlipIntroState | null = null;
 	const heroSecondaryEls = [
-		q<HTMLElement>('.rc-hero-user-row'),
-		q<HTMLElement>('[data-act="hero"] > .rc-prose'),
 		q<HTMLElement>('.rc-hero-actions'),
 		q<HTMLElement>('.rc-stage-readout'),
 		q<HTMLElement>('.rc-timeline-rail'),
@@ -1140,6 +1146,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 
 	const clearFlipIntroStyles = () => {
 		heroWordmark.style.transform = '';
+		heroUserRow.style.transform = '';
 		for (const el of heroSecondaryEls) {
 			el.style.opacity = '';
 			el.style.transform = '';
@@ -1210,11 +1217,12 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			{ p: 1.00, x: 0, y: -h * 0.04, s: 2.8, r: 590, o: 0.09, ring: 0 },
 		];
 		const lf = sampleTrack(p, logoFrames);
-		const idleSpin = isReducedMotion ? 0 : (now * 0.014) % 360;
+		const idleSpin = isReducedMotion ? 0 : (ringBaseDeg + (now - ringEpochMs) * RING_DEG_PER_MS) % 360;
 		let logoX = lf.x;
 		let logoY = lf.y;
 		let logoS = lf.s;
 		let heroWordmarkFlipTransform = '';
+		let heroUserFlipTransform = '';
 
 		if (flipIntro) {
 			const introRaw = clamp01((now - flipIntro.startMs) / flipIntro.durationMs);
@@ -1229,6 +1237,8 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 				logoS *= lerp(flipIntro.logoScaleFrom, 1, ease);
 				const tScale = lerp(flipIntro.titleScaleFrom, 1, ease);
 				heroWordmarkFlipTransform = `translate3d(${(flipIntro.titleDx * rem).toFixed(1)}px, ${(flipIntro.titleDy * rem).toFixed(1)}px, 0) scale(${tScale.toFixed(4)})`;
+				const uScale = lerp(flipIntro.userScaleFrom, 1, ease);
+				heroUserFlipTransform = `translate3d(${(flipIntro.userDx * rem).toFixed(1)}px, ${(flipIntro.userDy * rem).toFixed(1)}px, 0) scale(${uScale.toFixed(4)})`;
 				const secAlpha = smoothstep(clamp01((introRaw - 0.24) / 0.76));
 				const secY = (1 - secAlpha) * 16;
 				for (const el of heroSecondaryEls) {
@@ -1251,6 +1261,9 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		heroWordmark.style.letterSpacing = `${(-0.045 + a1Push * 0.06).toFixed(4)}em`;
 		if (heroWordmarkFlipTransform) {
 			heroWordmark.style.transform = heroWordmarkFlipTransform;
+		}
+		if (heroUserFlipTransform) {
+			heroUserRow.style.transform = heroUserFlipTransform;
 		}
 
 		// Act 2
@@ -1292,7 +1305,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 		setLayerVis(actReactions, a4a, 0, 1);
 		if (a4a > 0.01) {
 			const travel = rangeLin(p, 0.48, 0.58);
-			reactNumEl.textContent = Math.round(reactTotalTarget * range(p, 0.485, 0.54)).toLocaleString();
+			reactNumEl.textContent = Math.round(reactTotalTarget * range(p, 0.485, 0.53)).toLocaleString();
 			reactCopyEl.style.transform = `translate3d(0, ${lerp(24, -24, travel).toFixed(1)}px, 0)`;
 			floatingOrbEls.forEach((orb, idx) => {
 				const cfg = ORB_CONFIGS[idx] ?? ORB_CONFIGS[0];
@@ -1346,7 +1359,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 			const flip = range(p, 0.895, 0.945);
 			personaCard.style.transform = `perspective(1100px) rotateY(${lerp(-28, 0, flip).toFixed(1)}deg) scale(${lerp(0.84, 1, flip).toFixed(3)})`;
 			achEls.forEach((ach, idx) => {
-				const ap = range(p, 0.902 + idx * 0.014, 0.935 + idx * 0.014);
+				const ap = range(p, 0.90 + idx * 0.01, 0.928 + idx * 0.01);
 				ach.style.opacity = ap.toFixed(3);
 				ach.style.transform = `translate3d(${((1 - ap) * 28).toFixed(1)}px, 0, 0)`;
 			});
@@ -1370,7 +1383,7 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	q<HTMLButtonElement>('[data-rc-glide]').addEventListener('click', (ev) => {
 		const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
 		burstConfetti(r.left + r.width / 2, r.top + r.height / 2);
-		scrollToProgress(0.22);
+		scrollToProgress(0.235);
 	});
 
 	railStops.forEach((btn) => {
@@ -1509,12 +1522,15 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 	resizeCanvases();
 	if (!isReducedMotion) {
 		const now0 = performance.now();
+		ringEpochMs = now0;
 		applyTimeline(0, now0);
 		if (hasFlipOrigin && options.transitionOrigin) {
 			const originLogo = options.transitionOrigin.logoRect;
 			const originTitle = options.transitionOrigin.titleRect;
+			const originUser = options.transitionOrigin.userRect;
 			const targetLogo = logoActor.getBoundingClientRect();
 			const targetTitle = heroWordmark.getBoundingClientRect();
+			const targetUser = heroUserRow.getBoundingClientRect();
 
 			const logoDx = originLogo && targetLogo.width > 0
 				? (originLogo.left + originLogo.width / 2) - (targetLogo.left + targetLogo.width / 2)
@@ -1536,6 +1552,16 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 				? Math.max(0.42, Math.min(1.2, Math.min(originTitle.width / targetTitle.width, originTitle.height / targetTitle.height)))
 				: 0.72;
 
+			const userDx = originUser && targetUser.width > 0
+				? (originUser.left + originUser.width / 2) - (targetUser.left + targetUser.width / 2)
+				: 0;
+			const userDy = originUser && targetUser.height > 0
+				? (originUser.top + originUser.height / 2) - (targetUser.top + targetUser.height / 2)
+				: 0;
+			const userScaleFrom = originUser && targetUser.width > 0 && targetUser.height > 0
+				? Math.max(0.65, Math.min(1.15, Math.min(originUser.width / targetUser.width, originUser.height / targetUser.height)))
+				: 0.9;
+
 			flipIntro = {
 				startMs: now0,
 				durationMs: 680,
@@ -1545,6 +1571,9 @@ export function mountRecapStage(mountEl: HTMLElement, options: RecapStageMountOp
 				titleDx,
 				titleDy,
 				titleScaleFrom,
+				userDx,
+				userDy,
+				userScaleFrom,
 			};
 			applyTimeline(0, now0);
 		}

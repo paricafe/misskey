@@ -5,33 +5,37 @@
 
 .pari-recap-cover-wrap {
 	width: 100%;
-	min-height: var(--pakki-page-body-height, calc(100dvh - var(--MI-stickyTop, 0px) - var(--MI-stickyBottom, 0px)));
+	height: var(--pakki-page-body-height, 100%);
+	max-height: var(--pakki-page-body-height, 100%);
 	margin: 0;
 	padding: 0;
 	display: flex;
 	flex-direction: column;
+	overflow: hidden;
+	overscroll-behavior-y: none;
+	touch-action: pan-x;
 	box-sizing: border-box;
 }
 
 .pari-recap-cover-wrap--bleed {
-	margin-top: calc(var(--MI-stickyTop, 0px) * -1);
-	margin-bottom: calc(var(--MI-stickyBottom, 0px) * -1);
-	min-height: 100dvh;
+	height: 100%;
+	max-height: 100%;
+	margin: 0;
 }
 
 .pari-recap-cover-wrap--bleed .pari-recap-cover-card {
-	padding-top: calc(var(--MI-stickyTop, 0px) + clamp(32px, 5vh, 64px));
-	padding-bottom: calc(var(--MI-stickyBottom, 0px) + clamp(32px, 5vh, 64px));
+	padding-top: calc(var(--MI-stickyTop, 0px) + clamp(20px, 4vh, 48px));
+	padding-bottom: calc(var(--MI-stickyBottom, 0px) + clamp(20px, 4vh, 48px));
 }
 
 .pari-recap-cover-card {
 	position: relative;
 	flex: 1 1 auto;
 	width: 100%;
-	min-height: 100%;
+	height: 100%;
 	overflow: hidden;
 	border-radius: 0;
-	padding: clamp(36px, 6vh, 72px) clamp(20px, 5vw, 48px);
+	padding: clamp(24px, 5vh, 56px) clamp(20px, 5vw, 48px);
 	text-align: center;
 	color: #f7f4fa;
 	background:
@@ -42,7 +46,7 @@
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: 20px;
+	gap: 18px;
 	box-sizing: border-box;
 }
 
@@ -81,16 +85,16 @@
 
 .pari-recap-cover-ring text {
 	fill: #e5bffa;
-	font-size: 11px;
+	font-size: 11.2px;
 	font-weight: 600;
-	letter-spacing: 0.13em;
+	letter-spacing: 0.125em;
 }
 
 .pari-recap-cover-logo {
 	position: relative;
 	z-index: 2;
-	width: 56%;
-	height: 56%;
+	width: 64%;
+	height: 64%;
 	object-fit: contain;
 	filter: drop-shadow(0 14px 28px rgba(176, 114, 224, 0.38));
 }

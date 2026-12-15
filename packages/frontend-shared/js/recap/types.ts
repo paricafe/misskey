@@ -211,8 +211,23 @@ export type RecapTransitionRect = {
 
 export type RecapTransitionOrigin = {
 	logoRect?: RecapTransitionRect | null;
+	logoRingDeg?: number | null;
 	titleRect?: RecapTransitionRect | null;
+	userRect?: RecapTransitionRect | null;
 };
+
+export function readElementRotationDeg(el: Element | null | undefined): number | null {
+	if (!el || typeof window === 'undefined') return null;
+	const tr = window.getComputedStyle(el).transform;
+	if (!tr || tr === 'none') return 0;
+	const match = tr.match(/^matrix(?:3d)?\(([^)]+)\)$/);
+	if (!match?.[1]) return 0;
+	const parts = match[1].split(',').map((s) => Number(s.trim()));
+	const a = parts[0] ?? 1;
+	const b = parts[1] ?? 0;
+	const deg = (Math.atan2(b, a) * 180) / Math.PI;
+	return ((deg % 360) + 360) % 360;
+}
 
 export type RecapPosterModules = {
 	keywords: boolean;

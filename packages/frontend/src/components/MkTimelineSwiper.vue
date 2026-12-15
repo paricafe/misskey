@@ -736,4 +736,16 @@ defineExpose({
 	padding-top: var(--MI-stickyTop, 0px);
 	padding-bottom: var(--MI-stickyBottom, 0px);
 }
+
+.slide:has(:global(.pari-recap-cover-wrap)) {
+	overflow-y: hidden;
+	overscroll-behavior-y: none;
+	touch-action: pan-x;
+}
+
+.slide:has(:global(.pari-recap-cover-wrap)) .slideInner {
+	height: 100%;
+	padding-top: 0;
+	padding-bottom: 0;
+}
 </style>
