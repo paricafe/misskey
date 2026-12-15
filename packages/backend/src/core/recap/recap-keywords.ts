@@ -180,29 +180,44 @@ function joinPair(a: string, b: string): string {
 	return `${a} ${b}`;
 }
 
+type RescuedFragmentInfo = {
+	multiParts: string[];
+	leftChar: string | null;
+	rightChar: string | null;
+};
+
 type ExtractedNoteTokens = {
 	unigrams: Map<string, string>;
 	tagKeys: Set<string>;
 	phrases: Map<string, { surface: string; parts: [string, string] }>;
-	rescuedFragments: Map<string, string[]>;
+	rescuedFragments: Map<string, RescuedFragmentInfo>;
 };
 
-function collectRescuedCjkFragments(clausePieces: { text: string; isWordLike: boolean }[], out: Map<string, string[]>): void {
+function collectRescuedCjkFragments(
+	clausePieces: { text: string; isWordLike: boolean }[],
+	out: Map<string, RescuedFragmentInfo>,
+): void {
 	const flushChunk = (chunk: string[]) => {
 		if (chunk.length < 2) return;
 		for (let i = 0; i < chunk.length; i++) {
 			let acc = chunk[i]!;
 			let hasSingle = chunk[i]!.length === 1;
 			const multiParts: string[] = chunk[i]!.length >= 2 ? [chunk[i]!] : [];
+			const leftSeg = i > 0 ? chunk[i - 1]! : null;
+			const leftChar = leftSeg ? leftSeg.slice(-1) : null;
 			for (let j = i + 1; j < chunk.length; j++) {
 				const seg = chunk[j]!;
 				acc += seg;
 				if (seg.length === 1) hasSingle = true;
 				else multiParts.push(seg);
-				if (acc.length > 6) break;
+				if (acc.length > 8) break;
 				// Only rescue spans that include at least one ICU-fragmented single Han character
 				if (hasSingle && acc.length >= 2 && !ZH_EDGE_LINKER_RE.test(acc) && isValidToken(acc)) {
-					if (!out.has(acc)) out.set(acc, [...multiParts]);
+					const rightSeg = j + 1 < chunk.length ? chunk[j + 1]! : null;
+					const rightChar = rightSeg ? rightSeg[0]! : null;
+					if (!out.has(acc)) {
+						out.set(acc, { multiParts: [...multiParts], leftChar, rightChar });
+					}
 				}
 			}
 		}
@@ -216,6 +231,17 @@ function collectRescuedCjkFragments(clausePieces: { text: string; isWordLike: bo
 		const isSafeMulti = isHanSeg && t.length >= 2 && t.length <= 3 && isValidToken(t);
 		if (isSafeSingle || isSafeMulti) {
 			chunk.push(t);
+		} else if (
+			chunk.length > 0
+			&& isHanSeg
+			&& t.length === 2
+			&& /[了的吧呢吗呀啊]$/.test(t)
+			&& !ZH_SINGLE_BOUNDARY.has(t[0]!)
+		) {
+			// Rescue a trailing neologism character accidentally merged with a sentence-final particle (e.g. 潘德拉了 -> 潘德拉 + 了)
+			chunk.push(t[0]!);
+			flushChunk(chunk);
+			chunk = [];
 		} else {
 			flushChunk(chunk);
 			chunk = [];
@@ -228,7 +254,7 @@ function extractNoteTokens(note: KeywordNoteInput): ExtractedNoteTokens {
 	const unigrams = new Map<string, string>();
 	const tagKeys = new Set<string>();
 	const phrases = new Map<string, { surface: string; parts: [string, string] }>();
-	const rescuedFragments = new Map<string, string[]>();
+	const rescuedFragments = new Map<string, RescuedFragmentInfo>();
 
 	if (note.tags) {
 		for (const rawTag of note.tags) {
@@ -419,6 +445,28 @@ export function extractRecapKeywords(
 	const phraseCase = new Map<string, Map<string, number>>();
 	const rescuedDf = new Map<string, number>();
 	const rescuedMultiParts = new Map<string, string[]>();
+	const rescuedLeftNeighbors = new Map<string, Map<string, number>>();
+	const rescuedRightNeighbors = new Map<string, Map<string, number>>();
+
+	const recordNeighbor = (store: Map<string, Map<string, number>>, key: string, ch: string | null) => {
+		if (!ch) return;
+		let m = store.get(key);
+		if (!m) {
+			m = new Map();
+			store.set(key, m);
+		}
+		m.set(ch, (m.get(ch) ?? 0) + 1);
+	};
+
+	const hasTruncatedBoundary = (store: Map<string, Map<string, number>>, key: string, totalDf: number): boolean => {
+		const m = store.get(key);
+		if (!m || totalDf < 3) return false;
+		let maxCount = 0;
+		for (const c of m.values()) {
+			if (c > maxCount) maxCount = c;
+		}
+		return maxCount / totalDf >= 0.8;
+	};
 
 	const recordCase = (store: Map<string, Map<string, number>>, key: string, surface: string) => {
 		let m = store.get(key);
@@ -457,10 +505,12 @@ export function extractRecapKeywords(
 			phraseParts.set(pk, info.parts);
 			recordCase(phraseCase, pk, info.surface);
 		}
-		for (const [frag, multiParts] of rescuedFragments.entries()) {
+		for (const [frag, info] of rescuedFragments.entries()) {
 			if (!unigrams.has(frag)) {
 				rescuedDf.set(frag, (rescuedDf.get(frag) ?? 0) + 1);
-				if (!rescuedMultiParts.has(frag)) rescuedMultiParts.set(frag, multiParts);
+				if (!rescuedMultiParts.has(frag)) rescuedMultiParts.set(frag, info.multiParts);
+				recordNeighbor(rescuedLeftNeighbors, frag, info.leftChar);
+				recordNeighbor(rescuedRightNeighbors, frag, info.rightChar);
 			}
 		}
 	}
@@ -477,10 +527,13 @@ export function extractRecapKeywords(
 		return cached;
 	};
 
-	// Promote recurring ICU-fragmented CJK neologisms (e.g. 丝之歌, 氛围编程, 黑神话) while rejecting spans glued to perennial everyday words
+	// Promote recurring ICU-fragmented CJK neologisms (2-8 chars) while rejecting truncated boundary fragments and perennial-word glues
 	const promotedRescued = [...rescuedDf.entries()]
 		.filter(([frag, df]) => {
-			if (df < 3 || unigramDf.has(frag) || phraseDf.has(frag)) return false;
+			const minDf = frag.length >= 7 ? 4 : 3;
+			if (df < minDf || unigramDf.has(frag) || phraseDf.has(frag)) return false;
+			if (hasTruncatedBoundary(rescuedLeftNeighbors, frag, df)) return false;
+			if (hasTruncatedBoundary(rescuedRightNeighbors, frag, df)) return false;
 			const parts = rescuedMultiParts.get(frag) ?? [];
 			if (parts.some((p) => getTokenSpec(p.toLowerCase()).isPerennialCommon)) return false;
 			return true;

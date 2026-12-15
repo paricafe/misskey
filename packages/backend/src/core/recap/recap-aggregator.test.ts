@@ -146,6 +146,31 @@ describe('extractRecapKeywords', () => {
 		expect(words).not.toContain('2026recap');
 		expect(words).not.toContain('parievent');
 	});
+
+	test('supports up to 8-char rescued CJK neologisms and rejects truncated fragments from 9+ char strings', () => {
+		const notes = [
+			// 8-char fragmented neologism across 4 notes -> should be preserved intact
+			{ text: '今天终于抽到阿尔托莉雅潘德拉了' },
+			{ text: '再次安利阿尔托莉雅潘德拉，立绘太美' },
+			{ text: '把阿尔托莉雅潘德拉练到满级了' },
+			{ text: '周末继续刷阿尔托莉雅潘德拉素材' },
+			// 9-char string exceeding 8-char cap across 5 notes -> boundary check must reject truncated 8-char fragments
+			{ text: '一二三看格拉默铁骑萨姆降临吧' },
+			{ text: '今天继续聊格拉默铁骑萨姆降临，真帅' },
+			{ text: '又刷到格拉默铁骑萨姆降临的视频了' },
+			{ text: '晚上打格拉默铁骑萨姆降临副本' },
+			{ text: '安利大家看格拉默铁骑萨姆降临' },
+		];
+
+		const kws = extractRecapKeywords(notes, 8);
+		const words = kws.map((k) => k.word);
+
+		expect(words).toContain('阿尔托莉雅潘德拉');
+		// None of the truncated 7-8 char slices of the 9-char span should leak through
+		expect(words).not.toContain('格拉默铁骑萨姆降');
+		expect(words).not.toContain('拉默铁骑萨姆降临');
+		expect(words).not.toContain('格拉默铁骑萨姆');
+	});
 });
 
 describe('aggregateUserYearRecap', () => {
