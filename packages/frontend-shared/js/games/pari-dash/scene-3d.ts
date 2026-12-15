@@ -654,6 +654,7 @@ export class PariDashScene3D {
 	};
 	private skyColor = new THREE.Color();
 	private fogColor = new THREE.Color();
+	private tmpProj = new THREE.Vector3();
 	private sparkGeo: THREE.BufferGeometry;
 	private sparkMatGold: THREE.MeshBasicMaterial;
 	private sparkMatLavender: THREE.MeshBasicMaterial;
@@ -1307,6 +1308,15 @@ export class PariDashScene3D {
 
 	public render(): void {
 		this.renderer.render(this.scene, this.camera);
+	}
+
+	public projectPoint(x: number, y: number, z: number): { ndcX: number; ndcY: number; behindCam: boolean } {
+		this.tmpProj.set(x, y, z).project(this.camera);
+		return {
+			ndcX: this.tmpProj.x,
+			ndcY: this.tmpProj.y,
+			behindCam: this.tmpProj.z > 1,
+		};
 	}
 
 	public destroy(): void {

@@ -82,11 +82,13 @@ export function PakkiPariDashPage() {
 						onHit: (cb) => conn.on('hit', (p) => cb(p as PariDashHitEvent)),
 						onPickup: (cb) => conn.on('pickup', (p) => cb(p as PariDashPickupEvent)),
 						onRam: (cb) => conn.on('ram', (p) => cb(p as PariDashRamEvent)),
+						onPong: (cb) => conn.on('pong', (p) => cb(p as { ts: number; serverNow: number })),
 						onLeave: (cb) => conn.on('leave', (p) => cb(p as { playerId: string })),
 						sendState: (payload) => conn.send('state', payload),
 						sendHit: (payload) => conn.send('hit', payload),
 						sendPickup: (payload) => conn.send('pickup', payload),
 						sendRam: (payload) => conn.send('ram', payload),
+						sendPing: (payload) => conn.send('ping', payload),
 						sendLeave: () => conn.send('leave', {}),
 						dispose: () => conn.dispose(),
 					};

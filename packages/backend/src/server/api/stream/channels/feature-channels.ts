@@ -441,6 +441,10 @@ export class PariDashChannel extends Channel {
 				fromX,
 				playerId: this.playerId,
 			});
+		} else if (type === 'ping' && isJsonObject(body)) {
+			const ts = typeof body.ts === 'number' && Number.isFinite(body.ts) ? body.ts : null;
+			if (ts == null) return;
+			this.send('pong', { ts, serverNow: now });
 		} else if (type === 'leave') {
 			if (this.hasBroadcast) {
 				this.hasBroadcast = false;

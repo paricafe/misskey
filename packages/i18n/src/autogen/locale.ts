@@ -15105,7 +15105,7 @@ export interface Locale extends ILocale {
     };
     "_pariDash": {
         /**
-         * Pari カフェ急送
+         * Pari Dash
          */
         "title": string;
         /**

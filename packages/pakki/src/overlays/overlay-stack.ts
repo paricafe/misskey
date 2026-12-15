@@ -231,7 +231,8 @@ export function subscribePakkiShortcuts(handler: (ev: KeyboardEvent) => void): (
 
 function dispatchShortcut(ev: KeyboardEvent): void {
 	const command = (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k';
-	if (ev.repeat || ev.altKey || (!command && (ev.metaKey || ev.ctrlKey || isEditableKeyboardTarget(ev.target)))) return;
+	const gameLocked = !command && typeof window !== 'undefined' && window.document.body.dataset.gameKeyboardLock === '1';
+	if (ev.repeat || ev.altKey || gameLocked || (!command && (ev.metaKey || ev.ctrlKey || isEditableKeyboardTarget(ev.target)))) return;
 	for (const handler of shortcuts) {
 		handler(ev);
 		if (ev.defaultPrevented || current) break;

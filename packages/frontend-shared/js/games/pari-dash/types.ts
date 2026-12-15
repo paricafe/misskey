@@ -102,6 +102,7 @@ export type PariDashChannelAdapter = {
 	onHit: (cb: (payload: PariDashHitEvent) => void) => void;
 	onPickup: (cb: (payload: PariDashPickupEvent) => void) => void;
 	onRam: (cb: (payload: PariDashRamEvent) => void) => void;
+	onPong: (cb: (payload: { ts: number; serverNow: number }) => void) => void;
 	onLeave: (cb: (payload: { playerId: string }) => void) => void;
 	sendState: (payload: {
 		x: number;
@@ -117,6 +118,7 @@ export type PariDashChannelAdapter = {
 	}) => void;
 	sendPickup: (payload: { pickupId: number }) => void;
 	sendRam: (payload: { carKey: string; fromX: number }) => void;
+	sendPing: (payload: { ts: number }) => void;
 	sendLeave: () => void;
 	dispose: () => void;
 };

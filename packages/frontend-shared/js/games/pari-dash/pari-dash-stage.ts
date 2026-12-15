@@ -103,6 +103,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			<div class="pari-dash-split-half pari-dash-split-half--left" data-pd-split-left></div>
 			<div class="pari-dash-split-half pari-dash-split-half--right" data-pd-split-right></div>
 		</div>
+		<div class="pari-dash-edge-layer" data-pd-edge-layer aria-hidden="true"></div>
 
 		<div class="pari-dash-hud">
 			<div class="pari-dash-hud-left">
@@ -110,7 +111,8 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 				<button type="button" class="pari-dash-pill-btn" data-pd-open-rank>🏆 榜单</button>
 				<div class="pari-dash-online-pill" data-pd-online hidden>
 					<span class="pari-dash-online-dot"></span>
-					<span data-pd-online-text>1 人同跑</span>
+					<span data-pd-online-text>在线联机中</span>
+					<span class="pari-dash-ping" data-pd-ping hidden></span>
 				</div>
 			</div>
 			<div class="pari-dash-hud-right">
@@ -145,7 +147,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		<!-- Ranking Modal -->
 		<div class="pari-dash-overlay" data-pd-rank-overlay hidden>
 			<div class="pari-dash-card">
-				<div class="pari-dash-badge">✦ Pari 极速外送 · 全站榜单</div>
+				<div class="pari-dash-badge">✦ Pari Dash · 全站榜单</div>
 				<div class="pari-dash-tabs" role="tablist">
 					<button type="button" class="pari-dash-tab active" data-pd-scope="weekly">本周榜</button>
 					<button type="button" class="pari-dash-tab" data-pd-scope="all">全期总榜</button>
@@ -194,8 +196,10 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	const fogVeil = q<HTMLElement>('[data-pd-fog-veil]');
 	const splitLeftEl = q<HTMLElement>('[data-pd-split-left]');
 	const splitRightEl = q<HTMLElement>('[data-pd-split-right]');
+	const edgeLayer = q<HTMLElement>('[data-pd-edge-layer]');
 	const onlinePill = q<HTMLElement>('[data-pd-online]');
 	const onlineText = q<HTMLElement>('[data-pd-online-text]');
+	const pingEl = q<HTMLElement>('[data-pd-ping]');
 	const scoreBox = q<HTMLElement>('[data-pd-score-box]');
 	const distEl = q<HTMLElement>('[data-pd-dist]');
 	const kmhEl = q<HTMLElement>('[data-pd-kmh]');
@@ -260,7 +264,10 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	let channel: PariDashChannelAdapter | null = null;
 	let myPlayerId: string | null = null;
 	const peers = new Map<string, TrackedPeer>();
+	const edgeNodes = new Map<string, { el: HTMLElement; labelEl: HTMLElement }>();
 	let lastNetSendAt = 0;
+	let pingMs: number | null = null;
+	let pingTimer = 0;
 
 	let runToken: string | null = null;
 	let runStartPromise: Promise<void> | null = null;
@@ -321,11 +328,94 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			if (p.playing && p.rammedElapsed === 0) livePeers++;
 		}
 		const total = livePeers + (phase === 'playing' ? 1 : 0);
-		if (channel && total > 0) {
+		if (channel && (total > 0 || myPlayerId != null)) {
 			onlinePill.hidden = false;
-			onlineText.textContent = livePeers > 0 ? `${total} 人同跑` : '在线联机中';
+			onlineText.textContent = livePeers > 0 ? `${Math.max(livePeers, total)} 人同跑` : '在线联机中';
+			if (pingMs != null) {
+				pingEl.hidden = false;
+				pingEl.textContent = `${pingMs}ms`;
+				pingEl.classList.toggle('pari-dash-ping--warn', pingMs >= 80 && pingMs < 160);
+				pingEl.classList.toggle('pari-dash-ping--bad', pingMs >= 160);
+			} else {
+				pingEl.hidden = true;
+			}
 		} else {
 			onlinePill.hidden = true;
+		}
+	};
+
+	const clearEdgeIndicators = () => {
+		for (const node of edgeNodes.values()) node.el.remove();
+		edgeNodes.clear();
+	};
+
+	const updateOffscreenEdgeIndicators = () => {
+		if (phase !== 'playing') {
+			if (edgeNodes.size > 0) clearEdgeIndicators();
+			return;
+		}
+		// Pick up to 6 closest off-screen playing peers
+		const offscreen: {
+			peer: TrackedPeer;
+			edge: 'top' | 'bottom' | 'left' | 'right';
+			leftPct: number;
+			topPct: number;
+			distM: number;
+		}[] = [];
+
+		for (const peer of peers.values()) {
+			if (!peer.playing || peer.rammedElapsed > 0) continue;
+			const relZ = trackPos - peer.visTrackPos;
+			const proj = scene3d.projectPoint(peer.visX, 1.0, relZ);
+			const lanePct = Math.max(14, Math.min(86, 50 + (peer.visX / PLAYER_MAX_X) * 34));
+			const distM = Math.max(1, Math.round(Math.abs(relZ)));
+
+			if (relZ < -118) {
+				offscreen.push({ peer, edge: 'top', leftPct: lanePct, topPct: 19, distM });
+			} else if (proj.behindCam || relZ > 3.2 || proj.ndcY < -1.02) {
+				offscreen.push({ peer, edge: 'bottom', leftPct: lanePct, topPct: 91, distM });
+			} else if (proj.ndcX < -1.02) {
+				const topPct = Math.max(24, Math.min(76, (1 - (proj.ndcY + 1) * 0.5) * 100));
+				offscreen.push({ peer, edge: 'left', leftPct: 2, topPct, distM });
+			} else if (proj.ndcX > 1.02) {
+				const topPct = Math.max(24, Math.min(76, (1 - (proj.ndcY + 1) * 0.5) * 100));
+				offscreen.push({ peer, edge: 'right', leftPct: 98, topPct, distM });
+			}
+		}
+
+		offscreen.sort((a, b) => a.distM - b.distM);
+		const shown = offscreen.slice(0, 6);
+		const activeIds = new Set<string>();
+
+		for (const item of shown) {
+			activeIds.add(item.peer.playerId);
+			let node = edgeNodes.get(item.peer.playerId);
+			if (!node) {
+				const el = window.document.createElement('div');
+				const tri = window.document.createElement('span');
+				tri.className = 'pari-dash-edge-tri';
+				const labelEl = window.document.createElement('span');
+				labelEl.className = 'pari-dash-edge-label';
+				el.appendChild(tri);
+				el.appendChild(labelEl);
+				edgeLayer.appendChild(el);
+				node = { el, labelEl };
+				edgeNodes.set(item.peer.playerId, node);
+			}
+			const theme = CAT_CAR_THEMES[((item.peer.themeId % CAT_CAR_THEMES.length) + CAT_CAR_THEMES.length) % CAT_CAR_THEMES.length]!;
+			node.el.className = `pari-dash-edge-ind pari-dash-edge-ind--${item.edge}`;
+			node.el.style.setProperty('--pd-peer-color', theme.swatch);
+			node.el.style.left = `${item.leftPct.toFixed(1)}%`;
+			node.el.style.top = `${item.topPct.toFixed(1)}%`;
+			const shortName = item.peer.name.length > 7 ? `${item.peer.name.slice(0, 6)}…` : item.peer.name;
+			node.labelEl.textContent = `${shortName} ${item.distM}m`;
+		}
+
+		for (const [id, node] of edgeNodes) {
+			if (!activeIds.has(id)) {
+				node.el.remove();
+				edgeNodes.delete(id);
+			}
 		}
 	};
 
@@ -362,8 +452,24 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 					if (Number.isInteger(id)) claimedPickups.add(id);
 				}
 			}
+			channel?.sendPing({ ts: Date.now() });
 			updateOnlineBadge();
 		});
+		channel.onPong(({ ts, serverNow }) => {
+			const now = Date.now();
+			const rtt = Math.max(1, Math.min(9999, Math.round(now - ts)));
+			pingMs = pingMs == null ? rtt : Math.round(pingMs * 0.65 + rtt * 0.35);
+			if (Number.isFinite(serverNow)) {
+				const estOffset = serverNow + rtt * 0.5 - now;
+				serverTimeOffsetMs = serverTimeOffsetMs * 0.7 + estOffset * 0.3;
+			}
+			updateOnlineBadge();
+		});
+		pingTimer = window.setInterval(() => {
+			if (channel && !window.document.hidden) {
+				channel.sendPing({ ts: Date.now() });
+			}
+		}, 2500);
 		channel.onState((st) => {
 			if (!st.playerId || st.playerId === myPlayerId) return;
 			const now = Date.now();
@@ -481,7 +587,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		if (phase === 'title') {
 			mainCard.innerHTML = `
 				<div class="pari-dash-badge">☕ Pari Cafe 实时联机 3D 小游戏</div>
-				<h1 class="pari-dash-title">Pari 极速外送</h1>
+				<h1 class="pari-dash-title">Pari Dash</h1>
 				<div class="pari-dash-theme-chip">
 					<span class="pari-dash-theme-swatch" style="background:${currentTheme.swatch}"></span>
 					<span>随机涂装 · ${escapeHtml(currentTheme.name)}</span>
@@ -704,6 +810,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		phase = 'paused';
 		audio.setBgmActive(false);
 		clearSplitPointers();
+		clearEdgeIndicators();
 		keyState.left = false;
 		keyState.right = false;
 		padState.left = false;
@@ -714,6 +821,14 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 
 	const resumeGame = () => {
 		if (phase !== 'paused') return;
+		const worldSec = getWorldSec();
+		const occupiedPeerXs: number[] = [];
+		for (const p of peers.values()) {
+			if (p.playing && Math.abs(p.visTrackPos - trackPos) < 10) occupiedPeerXs.push(p.visX);
+		}
+		playerX = pickSafeStartLaneX(trackPos, worldSec, worldSeed, occupiedPeerXs);
+		targetX = playerX;
+		nitroGraceTimer = Math.max(nitroGraceTimer, 0.6);
 		phase = 'playing';
 		audio.setBgmActive(true);
 		broadcastState(true, playerSpeed);
@@ -783,7 +898,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			if (lastSubmit?.allTimeRank != null) rankParts.push(`总榜 #${lastSubmit.allTimeRank}`);
 			const rankLine = rankParts.length > 0 ? ` · ${rankParts.join(' / ')}` : '';
 			const lines = [
-				`☕ 我在「Pari 极速外送」驾驶 ${currentTheme.name} 小猫车狂飙了 ${finalScore.toLocaleString()}m！`,
+				`☕ 我在「Pari Dash」驾驶 ${currentTheme.name} 小猫车狂飙了 ${finalScore.toLocaleString()}m！`,
 				`⚡ 最高时速 ${maxSpeedKmh} km/h · 惊险擦车 ${nearMisses} 次（奖励 +${bonusDistance}m）${rankLine}`,
 			];
 			if (crashedPeerSummary) {
@@ -891,7 +1006,23 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	bindPad(q<HTMLElement>('[data-pd-left]'), 'left');
 	bindPad(q<HTMLElement>('[data-pd-right]'), 'right');
 
+	const isEditableTarget = (target: EventTarget | null): boolean => {
+		if (!(target instanceof HTMLElement)) return false;
+		const tag = target.tagName.toUpperCase();
+		return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+	};
+	const GAME_KEYS = new Set([
+		'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+		'a', 'A', 'd', 'D', 'w', 'W', 's', 'S', 'p', 'P', 'Escape', ' ',
+	]);
+
+	window.document.body.dataset.gameKeyboardLock = '1';
+
 	const onKeyDown = (ev: KeyboardEvent) => {
+		if (ev.metaKey || ev.ctrlKey || ev.altKey || isEditableTarget(ev.target)) return;
+		if (!GAME_KEYS.has(ev.key)) return;
+		ev.preventDefault();
+		ev.stopPropagation();
 		if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') {
 			keyState.left = true;
 			hintEl.classList.add('hidden');
@@ -904,7 +1035,6 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			if (phase === 'playing') pauseGame();
 			else if (phase === 'paused') resumeGame();
 		} else if (ev.key === ' ' && (phase === 'title' || phase === 'gameover') && rankOverlay.hidden && settingsOverlay.hidden) {
-			ev.preventDefault();
 			startGame();
 		}
 	};
@@ -912,8 +1042,8 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') keyState.left = false;
 		else if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') keyState.right = false;
 	};
-	window.addEventListener('keydown', onKeyDown);
-	window.addEventListener('keyup', onKeyUp);
+	window.addEventListener('keydown', onKeyDown, true);
+	window.addEventListener('keyup', onKeyUp, true);
 
 	const onVisibilityChange = () => {
 		if (window.document.hidden && phase === 'playing') {
@@ -1204,6 +1334,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			scene3d.syncPeers(dt, runElapsedSec, peerRenderList);
 			scene3d.stepVisuals(dt, runElapsedSec, playerX, playerVx, effectiveSpeed, trackPos, false, 0, nitroActive, fogAmount);
 			scene3d.render();
+			updateOffscreenEdgeIndicators();
 
 			if (crashReason) {
 				void triggerCrash(crashReason, crashPeerNote);
@@ -1214,12 +1345,14 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			scene3d.syncPeers(dt, idleSec, peerRenderList);
 			scene3d.stepVisuals(dt, idleSec, idleX, Math.cos(idleSec * 0.9) * 1.2, 26, idleSec * 14, false, 0, false, 0);
 			scene3d.render();
+			updateOffscreenEdgeIndicators();
 		} else if (phase === 'gameover') {
 			crashElapsed += dt;
 			fogVeil.style.opacity = '0';
 			scene3d.syncPeers(dt, runElapsedSec, peerRenderList);
 			scene3d.stepVisuals(dt, runElapsedSec, playerX, 0, Math.max(0, 16 - crashElapsed * 22), trackPos, true, crashElapsed, false, 0);
 			scene3d.render();
+			updateOffscreenEdgeIndicators();
 		}
 
 		rafId = window.requestAnimationFrame(tick);
@@ -1232,12 +1365,15 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			window.cancelAnimationFrame(rafId);
 			window.clearTimeout(toastTimer);
 			window.clearTimeout(calloutTimer);
+			window.clearInterval(pingTimer);
+			clearEdgeIndicators();
 			ro.disconnect();
 			canvas.removeEventListener('pointerdown', onPointerDown);
 			canvas.removeEventListener('pointerup', onPointerUp);
 			canvas.removeEventListener('pointercancel', onPointerUp);
-			window.removeEventListener('keydown', onKeyDown);
-			window.removeEventListener('keyup', onKeyUp);
+			window.removeEventListener('keydown', onKeyDown, true);
+			window.removeEventListener('keyup', onKeyUp, true);
+			delete window.document.body.dataset.gameKeyboardLock;
 			window.document.removeEventListener('visibilitychange', onVisibilityChange);
 			if (channel) {
 				channel.sendLeave();

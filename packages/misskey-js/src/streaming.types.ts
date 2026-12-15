@@ -338,6 +338,10 @@ export type Channels = {
 				fromX: number;
 				playerId: string;
 			}) => void;
+			pong: (payload: {
+				ts: number;
+				serverNow: number;
+			}) => void;
 			leave: (payload: { playerId: string }) => void;
 		};
 		receives: {
@@ -359,6 +363,9 @@ export type Channels = {
 			ram: {
 				carKey: string;
 				fromX: number;
+			};
+			ping: {
+				ts: number;
 			};
 			leave: null | Record<string, never>;
 		};
