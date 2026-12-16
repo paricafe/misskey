@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { markRaw, onMounted, onBeforeUnmount, nextTick, shallowRef, ref, computed, useTemplateRef } from 'vue';
+import { markRaw, onActivated, onBeforeUnmount, onDeactivated, onMounted, nextTick, shallowRef, ref, computed, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import XFederation from './overview.federation.vue';
 import XInstances from './overview.instances.vue';
@@ -96,7 +96,8 @@ const federationSubActive = ref<number | null>(null);
 const federationSubActiveDiff = ref<number | null>(null);
 const newUsers = ref<Misskey.entities.UserDetailed[] | null>(null);
 const activeInstances = shallowRef<Misskey.entities.FederationInstancesResponse | null>(null);
-const queueStatsConnection = markRaw(useStream().useChannel('queueStats'));
+const createQueueStatsConnection = () => markRaw(useStream().useChannel('queueStats'));
+let queueStatsConnection: ReturnType<typeof createQueueStatsConnection> | null = null;
 const now = new Date();
 const filesPagination = {
 	endpoint: 'admin/drive/files' as const,
@@ -106,6 +107,25 @@ const filesPagination = {
 
 function onInstanceClick(i: Misskey.entities.FederationInstance) {
 	os.pageWindow(`/instance-info/${i.host}`);
+}
+
+function connectQueueStats(): void {
+	if (queueStatsConnection != null) return;
+	const conn = createQueueStatsConnection();
+	queueStatsConnection = conn;
+	nextTick(() => {
+		if (queueStatsConnection !== conn) return;
+		conn.send('requestLog', {
+			id: genId(),
+			length: 100,
+		});
+	});
+}
+
+function disconnectQueueStats(): void {
+	if (queueStatsConnection == null) return;
+	queueStatsConnection.dispose();
+	queueStatsConnection = null;
 }
 
 onMounted(async () => {
@@ -159,16 +179,19 @@ onMounted(async () => {
 		activeInstances.value = res;
 	});
 
-	nextTick(() => {
-		queueStatsConnection.send('requestLog', {
-			id: genId(),
-			length: 100,
-		});
-	});
+	connectQueueStats();
+});
+
+onActivated(() => {
+	connectQueueStats();
+});
+
+onDeactivated(() => {
+	disconnectQueueStats();
 });
 
 onBeforeUnmount(() => {
-	queueStatsConnection.dispose();
+	disconnectQueueStats();
 });
 
 const headerActions = computed(() => []);

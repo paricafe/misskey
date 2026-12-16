@@ -6,7 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <PageWithHeader v-model:tab="tab" :actions="headerActions" :tabs="headerTabs" :swipable="true">
 	<div class="_spacer" style="--MI_SPACER-w: 700px;">
-		<div v-if="channel && tab === 'overview'" class="_gaps">
+		<MkError v-if="error && channel == null" @retry="fetchChannel()"/>
+		<div v-else-if="channel && tab === 'overview'" class="_gaps">
 			<div class="_panel" :class="$style.bannerContainer">
 				<XChannelFollowButton :channel="channel" :full="true" :class="$style.subscribe"/>
 				<div :style="{ backgroundImage: channel.bannerUrl ? `url(${channel.bannerUrl})` : undefined }" :class="$style.banner">
@@ -40,7 +41,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</MkFoldableSection>
 		</div>
-		<div v-if="channel && tab === 'timeline'" class="_gaps">
+		<div v-else-if="channel && tab === 'timeline'" class="_gaps">
 			<MkInfo v-if="channel.isArchived" warn>{{ i18n.ts.thisChannelArchived }}</MkInfo>
 
 			<MkPostForm v-if="$i && prefer.r.showFixedPostFormInChannel.value" :channel="channel" class="post-form _panel" fixed :autofocus="deviceKind === 'desktop'"/>
@@ -78,7 +79,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, watch, ref, markRaw, shallowRef } from 'vue';
+import { computed, watch, ref, markRaw, onActivated, onBeforeUnmount, onDeactivated, shallowRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { url } from '@@/js/config.js';
 import { useInterval } from '@@/js/use-interval.js';
@@ -115,6 +116,7 @@ const props = defineProps<{
 const tab = ref('overview');
 
 const channel = ref<Misskey.entities.Channel | null>(null);
+const error = ref<any>(null);
 const searchQuery = ref('');
 const searchPaginator = shallowRef();
 const searchKey = ref('');
@@ -134,26 +136,118 @@ useInterval(() => {
 	afterMounted: true,
 });
 
-watch(() => props.channelId, async () => {
-	const _channel = await misskeyApi('channels/show', {
-		channelId: props.channelId,
-	});
+let fetchChannelToken = 0;
+let fetchChannelPending = false;
+let refetchChannelOnActivate = false;
+let wasDeactivated = false;
 
-	if (_channel.isFollowing) {
-		tab.value = 'timeline';
-	}
+function isDefinitiveChannelError(err: unknown): boolean {
+	if (!err || typeof err !== 'object') return false;
+	const candidate = err as {
+		code?: unknown;
+		kind?: unknown;
+		status?: unknown;
+		statusCode?: unknown;
+		httpStatusCode?: unknown;
+		info?: { code?: unknown; kind?: unknown; httpStatusCode?: unknown };
+	};
+	const code = typeof candidate.code === 'string'
+		? candidate.code
+		: typeof candidate.info?.code === 'string'
+			? candidate.info.code
+			: null;
+	const kind = typeof candidate.kind === 'string'
+		? candidate.kind
+		: typeof candidate.info?.kind === 'string'
+			? candidate.info.kind
+			: null;
+	const status = candidate.httpStatusCode ?? candidate.statusCode ?? candidate.status ?? candidate.info?.httpStatusCode;
+	if (kind === 'permission' || status === 404 || status === 401 || status === 403) return true;
+	return code === 'NO_SUCH_CHANNEL'
+		|| code === 'ACCESS_DENIED'
+		|| code === 'PERMISSION_DENIED'
+		|| code === 'AUTHENTICATION_FAILED'
+		|| code === 'CREDENTIAL_REQUIRED'
+		|| code === 'YOUR_ACCOUNT_SUSPENDED'
+		|| code === 'YOUR_ACCOUNT_DELETED';
+}
 
-	if (_channel.isFollowing && _channel.lastNotedAt) {
-		const lastReadedAt: number = miLocalStorage.getItemAsJson(`channelLastReadedAt:${_channel.id}`) ?? 0;
-		const lastNotedAt = Date.parse(_channel.lastNotedAt);
-
-		if (lastNotedAt > lastReadedAt) {
-			miLocalStorage.setItemAsJson(`channelLastReadedAt:${_channel.id}`, lastNotedAt);
+function fetchChannel(options?: { background?: boolean }): void {
+	const background = Boolean(options?.background);
+	const token = ++fetchChannelToken;
+	fetchChannelPending = true;
+	refetchChannelOnActivate = false;
+	if (!background) {
+		error.value = null;
+		if (channel.value?.id !== props.channelId) {
+			channel.value = null;
 		}
 	}
 
-	channel.value = _channel;
+	void misskeyApi('channels/show', {
+		channelId: props.channelId,
+	}).then(_channel => {
+		if (token !== fetchChannelToken) return;
+		fetchChannelPending = false;
+		error.value = null;
+
+		if (!background && _channel.isFollowing) {
+			tab.value = 'timeline';
+		}
+
+		if (_channel.isFollowing && _channel.lastNotedAt) {
+			const lastReadedAt: number = miLocalStorage.getItemAsJson(`channelLastReadedAt:${_channel.id}`) ?? 0;
+			const lastNotedAt = Date.parse(_channel.lastNotedAt);
+
+			if (lastNotedAt > lastReadedAt) {
+				miLocalStorage.setItemAsJson(`channelLastReadedAt:${_channel.id}`, lastNotedAt);
+			}
+		}
+
+		channel.value = _channel;
+	}).catch((err) => {
+		if (token !== fetchChannelToken) return;
+		fetchChannelPending = false;
+		if (isDefinitiveChannelError(err)) {
+			channel.value = null;
+			error.value = err;
+			return;
+		}
+		if (channel.value == null) {
+			error.value = err;
+		}
+	});
+}
+
+watch(() => props.channelId, () => {
+	fetchChannel();
 }, { immediate: true });
+
+onActivated(() => {
+	const returningFromCache = wasDeactivated;
+	wasDeactivated = false;
+	if (refetchChannelOnActivate) {
+		refetchChannelOnActivate = false;
+		fetchChannel({ background: channel.value != null });
+	} else if (returningFromCache) {
+		fetchChannel({ background: channel.value != null });
+	}
+});
+
+onDeactivated(() => {
+	wasDeactivated = true;
+	if (fetchChannelPending) {
+		fetchChannelPending = false;
+		refetchChannelOnActivate = true;
+	}
+	fetchChannelToken++;
+});
+
+onBeforeUnmount(() => {
+	fetchChannelPending = false;
+	refetchChannelOnActivate = false;
+	fetchChannelToken++;
+});
 
 function edit() {
 	router.push('/channels/:channelId/edit', {

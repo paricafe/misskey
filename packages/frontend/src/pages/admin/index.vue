@@ -26,13 +26,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</div>
 	<div v-if="!(narrow && currentPage?.route.name == null)" class="main _pageContainer" style="height: 100%;">
-		<NestedRouterView/>
+		<NestedRouterView ownerPath="/admin"/>
 	</div>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { onActivated, onMounted, onUnmounted, provide, watch, ref, computed } from 'vue';
+import { onActivated, onDeactivated, onMounted, onUnmounted, provide, watch, ref, shallowRef, computed } from 'vue';
 import type { SuperMenuDef } from '@/components/MkSuperMenu.vue';
 import type { PageMetadata } from '@/page.js';
 import { i18n } from '@/i18n.js';
@@ -52,6 +52,7 @@ const searchIndex = await import('search-index:admin').then(({ searchIndexes }) 
 const isEmpty = (x: string | null) => x == null || x === '';
 
 const router = useRouter();
+const isAdminRoute = (resolved: typeof router.current) => resolved.route.path === '/admin';
 
 const indexInfo = {
 	title: i18n.ts.controlPanel,
@@ -73,7 +74,7 @@ const noEmailServer = computed(() => !instance.enableEmail);
 const noInquiryUrl = computed(() => isEmpty(instance.inquiryUrl));
 const thereIsUnresolvedAbuseReport = ref(false);
 const pendingUserApprovals = ref(false);
-const currentPage = computed(() => router.currentRef.value.child);
+const currentPage = shallowRef(isAdminRoute(router.currentRef.value) ? (router.currentRef.value.child ?? null) : null);
 
 misskeyApi('admin/abuse-user-reports', {
 	state: 'unresolved',
@@ -92,7 +93,7 @@ misskeyApi('admin/show-users', {
 
 const NARROW_THRESHOLD = 600;
 const ro = new ResizeObserver((entries, observer) => {
-	if (entries.length === 0) return;
+	if (entries.length === 0 || !el.value?.isConnected) return;
 	narrow.value = entries[0].borderBoxSize[0].inlineSize < NARROW_THRESHOLD;
 });
 
@@ -265,13 +266,35 @@ onMounted(() => {
 	}
 });
 
+let isDeactivated = false;
+
 onActivated(() => {
+	isDeactivated = false;
+	if (isAdminRoute(router.current)) {
+		const prevChild = currentPage.value;
+		const nextChild = router.current.child ?? null;
+		currentPage.value = nextChild;
+		if (nextChild?.route !== prevChild?.route) {
+			childInfo.value = null;
+			INFO.value.needWideArea = undefined;
+		}
+	}
 	if (el.value != null) {
+		ro.observe(el.value);
 		narrow.value = el.value.offsetWidth < NARROW_THRESHOLD;
 	}
-	if (currentPage.value?.route.name == null && !narrow.value) {
-		router.replace('/admin/overview');
+	if (currentPage.value?.route.name == null) {
+		childInfo.value = null;
+		INFO.value.needWideArea = undefined;
+		if (!narrow.value) {
+			router.replace('/admin/overview');
+		}
 	}
+});
+
+onDeactivated(() => {
+	isDeactivated = true;
+	ro.disconnect();
 });
 
 onUnmounted(() => {
@@ -279,7 +302,15 @@ onUnmounted(() => {
 });
 
 watch(router.currentRef, (to) => {
-	if (to.route.path === '/admin' && to.child?.route.name == null && !narrow.value) {
+	if (!isAdminRoute(to)) return;
+	const prevChild = currentPage.value;
+	const nextChild = to.child ?? null;
+	currentPage.value = nextChild;
+	if (nextChild?.route !== prevChild?.route || nextChild?.route.name == null) {
+		childInfo.value = null;
+		INFO.value.needWideArea = undefined;
+	}
+	if (!isDeactivated && nextChild?.route.name == null && !narrow.value) {
 		router.replace('/admin/overview');
 	}
 });
@@ -288,6 +319,7 @@ provideMetadataReceiver((metadataGetter) => {
 	const info = metadataGetter();
 	if (info == null) {
 		childInfo.value = null;
+		INFO.value.needWideArea = undefined;
 	} else {
 		childInfo.value = info;
 		INFO.value.needWideArea = info.needWideArea ?? undefined;

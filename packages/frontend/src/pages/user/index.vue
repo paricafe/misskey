@@ -68,18 +68,20 @@ const error = ref<any>(null);
 let fetchUserToken = 0;
 let fetchUserPending = false;
 let refetchUserOnActivate = false;
+let wasDeactivated = false;
 
 const NO_SUCH_USER_ERROR_ID = '4362f8dc-731f-4ad8-a694-be5a88922a24';
 
-function getApiErrorFields(err: unknown): { id: string | null; code: string | null; status: number | null } {
-	if (!err || typeof err !== 'object') return { id: null, code: null, status: null };
+function getApiErrorFields(err: unknown): { id: string | null; code: string | null; kind: string | null; status: number | null } {
+	if (!err || typeof err !== 'object') return { id: null, code: null, kind: null, status: null };
 	const candidate = err as {
 		id?: unknown;
 		code?: unknown;
+		kind?: unknown;
 		status?: unknown;
 		statusCode?: unknown;
 		httpStatusCode?: unknown;
-		info?: { id?: unknown; code?: unknown; httpStatusCode?: unknown };
+		info?: { id?: unknown; code?: unknown; kind?: unknown; httpStatusCode?: unknown };
 	};
 	const id = typeof candidate.id === 'string'
 		? candidate.id
@@ -91,9 +93,14 @@ function getApiErrorFields(err: unknown): { id: string | null; code: string | nu
 		: typeof candidate.info?.code === 'string'
 			? candidate.info.code
 			: null;
+	const kind = typeof candidate.kind === 'string'
+		? candidate.kind
+		: typeof candidate.info?.kind === 'string'
+			? candidate.info.kind
+			: null;
 	const rawStatus = candidate.httpStatusCode ?? candidate.statusCode ?? candidate.status ?? candidate.info?.httpStatusCode;
 	const status = typeof rawStatus === 'number' ? rawStatus : null;
-	return { id, code, status };
+	return { id, code, kind, status };
 }
 
 function isNoSuchUserError(err: unknown): boolean {
@@ -103,9 +110,15 @@ function isNoSuchUserError(err: unknown): boolean {
 
 function isDefinitiveUserError(err: unknown): boolean {
 	if (isNoSuchUserError(err)) return true;
-	const { code, status } = getApiErrorFields(err);
-	if (status === 401 || status === 403) return true;
-	return code === 'ACCESS_DENIED' || code === 'PERMISSION_DENIED' || code === 'AUTHENTICATION_FAILED' || code === 'USER_SUSPENDED';
+	const { code, kind, status } = getApiErrorFields(err);
+	if (kind === 'permission' || status === 401 || status === 403) return true;
+	return code === 'ACCESS_DENIED'
+		|| code === 'PERMISSION_DENIED'
+		|| code === 'AUTHENTICATION_FAILED'
+		|| code === 'CREDENTIAL_REQUIRED'
+		|| code === 'USER_SUSPENDED'
+		|| code === 'YOUR_ACCOUNT_SUSPENDED'
+		|| code === 'YOUR_ACCOUNT_DELETED';
 }
 
 function stripAccountToken<T extends object>(value: T): Omit<T, 'token'> {
@@ -114,7 +127,8 @@ function stripAccountToken<T extends object>(value: T): Omit<T, 'token'> {
 	return copy as Omit<T, 'token'>;
 }
 
-function fetchUser(): void {
+function fetchUser(options?: { background?: boolean }): void {
+	const background = Boolean(options?.background);
 	const token = ++fetchUserToken;
 	fetchUserPending = false;
 	refetchUserOnActivate = false;
@@ -122,17 +136,19 @@ function fetchUser(): void {
 	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
 	const normalizedHost = isLocal ? null : host;
 
-	if (CTX_USER && CTX_USER.username === username && CTX_USER.host === normalizedHost) {
+	if (!background && CTX_USER && CTX_USER.username === username && CTX_USER.host === normalizedHost) {
 		user.value = CTX_USER;
 		return;
 	}
 
-	const selfMatch: Misskey.entities.UserDetailed | null = isLocal && $i && $i.username.toLowerCase() === username.toLowerCase()
-		? stripAccountToken($i)
-		: null;
-	const cached = getCachedUserDetailed(username, normalizedHost) ?? selfMatch;
-	user.value = cached;
-	error.value = null;
+	if (!background) {
+		const selfMatch: Misskey.entities.UserDetailed | null = isLocal && $i && $i.username.toLowerCase() === username.toLowerCase()
+			? stripAccountToken($i)
+			: null;
+		const cached = getCachedUserDetailed(username, normalizedHost) ?? selfMatch;
+		user.value = cached;
+		error.value = null;
+	}
 	fetchUserPending = true;
 	misskeyApi('users/show', {
 		username,
@@ -141,6 +157,7 @@ function fetchUser(): void {
 		if (token !== fetchUserToken) return;
 		setCachedUserDetailed(u);
 		fetchUserPending = false;
+		error.value = null;
 		user.value = u;
 	}).catch(async err => {
 		if (token !== fetchUserToken) return;
@@ -167,13 +184,18 @@ function fetchUser(): void {
 }
 
 onActivated(() => {
+	const returningFromCache = wasDeactivated;
+	wasDeactivated = false;
 	if (refetchUserOnActivate) {
 		refetchUserOnActivate = false;
-		fetchUser();
+		fetchUser({ background: user.value != null });
+	} else if (returningFromCache) {
+		fetchUser({ background: user.value != null });
 	}
 });
 
 onDeactivated(() => {
+	wasDeactivated = true;
 	if (fetchUserPending) {
 		fetchUserPending = false;
 		refetchUserOnActivate = true;
@@ -187,18 +209,39 @@ onBeforeUnmount(() => {
 	fetchUserToken++;
 });
 
-watch(() => props.acct, fetchUser, {
+watch(() => props.acct, () => {
+	fetchUser();
+}, {
 	immediate: true,
 });
 
 async function refreshUser(): Promise<void> {
 	if (props.acct == null) return;
+	const token = ++fetchUserToken;
+	fetchUserPending = true;
 
 	const { username, host } = Misskey.acct.parse(props.acct);
 	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
-	const refreshed = await misskeyApi('users/show', { username, host: isLocal ? null : host });
-	setCachedUserDetailed(refreshed);
-	user.value = refreshed;
+	const normalizedHost = isLocal ? null : host;
+	try {
+		const refreshed = await misskeyApi('users/show', { username, host: normalizedHost });
+		if (token !== fetchUserToken) return;
+		fetchUserPending = false;
+		setCachedUserDetailed(refreshed);
+		error.value = null;
+		user.value = refreshed;
+	} catch (err) {
+		if (token !== fetchUserToken) return;
+		fetchUserPending = false;
+		if (isDefinitiveUserError(err)) {
+			deleteCachedUserDetailed(username, normalizedHost);
+			user.value = null;
+			error.value = err;
+		} else if (user.value == null) {
+			error.value = err;
+		}
+		throw err;
+	}
 }
 
 const headerActions = computed(() => []);

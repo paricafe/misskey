@@ -32,10 +32,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkFolder :defaultOpen="true" :max-height="250">
 		<template #icon><i class="ti ti-alert-triangle"></i></template>
 		<template #label>Errored instances</template>
-		<template #suffix>({{ number(jobs.reduce((a, b) => a + b[1], 0)) }} jobs)</template>
+		<template #suffix>({{ jobsError ? i18n.ts.somethingHappened : `${number(jobs.reduce((a, b) => a + b[1], 0))} jobs` }})</template>
 
 		<div>
-			<div v-if="jobs.length > 0">
+			<MkError v-if="jobsError" @retry="fetchDelayedJobs()"/>
+			<div v-else-if="jobs.length > 0">
 				<div v-for="job in jobs" :key="job[0]">
 					<MkA :to="`/instance-info/${job[0]}`" behavior="window">{{ job[0] }}</MkA>
 					<span style="margin-left: 8px; opacity: 0.7;">({{ number(job[1]) }} jobs)</span>
@@ -48,7 +49,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { markRaw, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import { markRaw, onActivated, onDeactivated, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import XChart from './federation-job-queue.chart.chart.vue';
 import type { ApQueueDomain } from '@/pages/admin/federation-job-queue.vue';
@@ -59,13 +60,16 @@ import { i18n } from '@/i18n.js';
 import MkFolder from '@/components/MkFolder.vue';
 import { genId } from '@/utility/id.js';
 
-const connection = markRaw(useStream().useChannel('queueStats'));
+const createQueueStatsConnection = () => markRaw(useStream().useChannel('queueStats'));
+let connection: ReturnType<typeof createQueueStatsConnection> | null = null;
+let delayedJobsToken = 0;
 
 const activeSincePrevTick = ref(0);
 const active = ref(0);
 const delayed = ref(0);
 const waiting = ref(0);
 const jobs = ref<Misskey.Endpoints[`admin/queue/${ApQueueDomain}-delayed`]['res']>([]);
+const jobsError = ref<any>(null);
 const chartProcess = useTemplateRef('chartProcess');
 const chartActive = useTemplateRef('chartActive');
 const chartDelayed = useTemplateRef('chartDelayed');
@@ -106,24 +110,44 @@ function onStatsLog(statsLog: Misskey.entities.QueueStatsLog) {
 	if (chartWaiting.value != null) chartWaiting.value.setData(dataWaiting);
 }
 
-onMounted(() => {
-	misskeyApi(`admin/queue/${props.domain}-delayed`).then(result => {
+function fetchDelayedJobs(): void {
+	const token = ++delayedJobsToken;
+	jobsError.value = null;
+	void misskeyApi(`admin/queue/${props.domain}-delayed`).then(result => {
+		if (token !== delayedJobsToken) return;
+		jobsError.value = null;
 		jobs.value = result;
+	}).catch((err) => {
+		if (token !== delayedJobsToken) return;
+		jobsError.value = err;
 	});
+}
 
+function connectQueueStats(): void {
+	if (connection != null) return;
+	fetchDelayedJobs();
+	connection = createQueueStatsConnection();
 	connection.on('stats', onStats);
 	connection.on('statsLog', onStatsLog);
 	connection.send('requestLog', {
 		id: genId(),
 		length: 200,
 	});
-});
+}
 
-onUnmounted(() => {
+function disconnectQueueStats(): void {
+	delayedJobsToken++;
+	if (connection == null) return;
 	connection.off('stats', onStats);
 	connection.off('statsLog', onStatsLog);
 	connection.dispose();
-});
+	connection = null;
+}
+
+onMounted(connectQueueStats);
+onActivated(connectQueueStats);
+onDeactivated(disconnectQueueStats);
+onUnmounted(disconnectQueueStats);
 </script>
 
 <style lang="scss" module>

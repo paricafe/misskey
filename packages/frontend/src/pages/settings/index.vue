@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 				<div v-if="!(narrow && currentPage?.route.name == null)" class="main">
 					<div style="container-type: inline-size;">
-						<NestedRouterView/>
+						<NestedRouterView ownerPath="/settings"/>
 					</div>
 				</div>
 			</div>
@@ -35,7 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { PageMetadata } from '@/page.js';
 import type { SuperMenuDef } from '@/components/MkSuperMenu.vue';
 import { i18n } from '@/i18n.js';
@@ -67,14 +67,15 @@ const el = useTemplateRef('el');
 const childInfo = ref<null | PageMetadata>(null);
 
 const router = useRouter();
+const isSettingsRoute = (resolved: typeof router.current) => resolved.route.name === 'settings';
 
 const narrow = ref(false);
 const NARROW_THRESHOLD = 600;
 
-const currentPage = computed(() => router.currentRef.value.child);
+const currentPage = shallowRef(isSettingsRoute(router.currentRef.value) ? (router.currentRef.value.child ?? null) : null);
 
 const ro = new ResizeObserver((entries, observer) => {
-	if (entries.length === 0) return;
+	if (entries.length === 0 || !el.value?.isConnected) return;
 	narrow.value = entries[0].borderBoxSize[0].inlineSize < NARROW_THRESHOLD;
 });
 
@@ -212,14 +213,35 @@ onMounted(() => {
 	}
 });
 
+let isDeactivated = false;
+
 onActivated(() => {
-	if (el.value == null) return;
-
-	narrow.value = el.value.offsetWidth < NARROW_THRESHOLD;
-
-	if (!narrow.value && currentPage.value?.route.name == null) {
-		router.replace('/settings/profile');
+	isDeactivated = false;
+	if (isSettingsRoute(router.current)) {
+		const prevChild = currentPage.value;
+		const nextChild = router.current.child ?? null;
+		currentPage.value = nextChild;
+		if (nextChild?.route !== prevChild?.route) {
+			childInfo.value = null;
+			INFO.value.needWideArea = undefined;
+		}
 	}
+	if (el.value != null) {
+		ro.observe(el.value);
+		narrow.value = el.value.offsetWidth < NARROW_THRESHOLD;
+	}
+	if (currentPage.value?.route.name == null) {
+		childInfo.value = null;
+		INFO.value.needWideArea = undefined;
+		if (!narrow.value) {
+			router.replace('/settings/profile');
+		}
+	}
+});
+
+onDeactivated(() => {
+	isDeactivated = true;
+	ro.disconnect();
 });
 
 onUnmounted(() => {
@@ -227,7 +249,15 @@ onUnmounted(() => {
 });
 
 watch(router.currentRef, (to) => {
-	if (to.route.name === 'settings' && to.child?.route.name == null && !narrow.value) {
+	if (!isSettingsRoute(to)) return;
+	const prevChild = currentPage.value;
+	const nextChild = to.child ?? null;
+	currentPage.value = nextChild;
+	if (nextChild?.route !== prevChild?.route || nextChild?.route.name == null) {
+		childInfo.value = null;
+		INFO.value.needWideArea = undefined;
+	}
+	if (!isDeactivated && nextChild?.route.name == null && !narrow.value) {
 		router.replace('/settings/profile');
 	}
 });
@@ -238,6 +268,7 @@ provideMetadataReceiver((metadataGetter) => {
 	const info = metadataGetter();
 	if (info == null) {
 		childInfo.value = null;
+		INFO.value.needWideArea = undefined;
 	} else {
 		childInfo.value = info;
 		INFO.value.needWideArea = info.needWideArea ?? undefined;

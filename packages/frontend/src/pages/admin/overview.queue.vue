@@ -35,7 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { markRaw, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import { markRaw, onActivated, onDeactivated, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import XChart from './overview.queue.chart.vue';
 import type { ApQueueDomain } from '@/pages/admin/federation-job-queue.vue';
@@ -43,7 +43,8 @@ import number from '@/filters/number.js';
 import { useStream } from '@/stream.js';
 import { genId } from '@/utility/id.js';
 
-const connection = markRaw(useStream().useChannel('queueStats'));
+const createQueueStatsConnection = () => markRaw(useStream().useChannel('queueStats'));
+let connection: ReturnType<typeof createQueueStatsConnection> | null = null;
 
 const activeSincePrevTick = ref(0);
 const active = ref(0);
@@ -89,20 +90,29 @@ function onStatsLog(statsLog: Misskey.entities.QueueStatsLog) {
 	chartWaiting.value?.setData(dataWaiting);
 }
 
-onMounted(() => {
+function connectQueueStats(): void {
+	if (connection != null) return;
+	connection = createQueueStatsConnection();
 	connection.on('stats', onStats);
 	connection.on('statsLog', onStatsLog);
 	connection.send('requestLog', {
 		id: genId(),
 		length: 100,
 	});
-});
+}
 
-onUnmounted(() => {
+function disconnectQueueStats(): void {
+	if (connection == null) return;
 	connection.off('stats', onStats);
 	connection.off('statsLog', onStatsLog);
 	connection.dispose();
-});
+	connection = null;
+}
+
+onMounted(connectQueueStats);
+onActivated(connectQueueStats);
+onDeactivated(disconnectQueueStats);
+onUnmounted(disconnectQueueStats);
 </script>
 
 <style lang="scss" module>
