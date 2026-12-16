@@ -978,7 +978,7 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(containerEl.querySelector('img')).not.toBeNull();
 	});
 
-	it('does not optimistically increment PakkiReactionPill when reaction API fails and deletes old reaction on switch error', async () => {
+	it('replaces reactions atomically in a single create request and preserves existing reaction when create fails', async () => {
 		const requestMock = vi.fn(async (endpoint: string) => {
 			if (endpoint === 'notes/reactions/create') {
 				throw new Error('Reaction create failed');
@@ -1024,7 +1024,8 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			});
 			expect(onReactionToggled).not.toHaveBeenCalled();
 
-			// Case 2: switch reaction 👍 -> 🔥 where delete succeeds and create fails
+			// Case 2: switch reaction 👍 -> 🔥 uses atomic create (no delete request) so failure keeps 👍 intact
+			requestMock.mockClear();
 			const el2 = mount(createElement(PakkiNoteProvider, { value: noteCtx },
 				createElement(PakkiMfmProvider, { value: { emojiStyle: 'native' } as Partial<PakkiMfmContextValue> },
 					createElement(PakkiOverlayHost),
@@ -1043,8 +1044,9 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 				await Promise.resolve();
 				await Promise.resolve();
 			});
-			expect(onReactionToggled).not.toHaveBeenCalledWith('🔥', 1);
-			expect(onReactionToggled).toHaveBeenCalledWith('👍', -1);
+			expect(requestMock).toHaveBeenCalledTimes(1);
+			expect(requestMock).toHaveBeenCalledWith('notes/reactions/create', { noteId: 'n-fail-2', reaction: '🔥' }, undefined);
+			expect(onReactionToggled).not.toHaveBeenCalled();
 		} finally {
 			resetPakkiApiRuntime();
 		}

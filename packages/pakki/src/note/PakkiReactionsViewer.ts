@@ -127,11 +127,6 @@ export function PakkiReactionsViewer({
 					}
 				}
 				: undefined,
-			onReactionDeleted: onReactionToggled
-				? (emoji) => {
-					onReactionToggled(emoji, -1);
-				}
-				: undefined,
 		})),
 		hasMoreReactions ? more : null,
 	);

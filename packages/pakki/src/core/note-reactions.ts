@@ -42,6 +42,29 @@ export type PakkiReactionChange = {
 
 // A fresh server snapshot replaces the aggregate and invalidates the observed per-user choices.
 const observed = new WeakMap<entities.Note['reactions'], Map<string, string | null>>();
+const inFlightReactionLocks = new Map<string, number>();
+let nextReactionLockToken = 0;
+
+export function acquirePakkiReactionLock(noteId: string): number | null {
+	if (!noteId || inFlightReactionLocks.has(noteId)) return null;
+	const token = ++nextReactionLockToken;
+	inFlightReactionLocks.set(noteId, token);
+	return token;
+}
+
+export function isPakkiReactionLockActive(noteId: string, token: number): boolean {
+	return inFlightReactionLocks.get(noteId) === token;
+}
+
+export function releasePakkiReactionLock(noteId: string, token: number): void {
+	if (inFlightReactionLocks.get(noteId) === token) {
+		inFlightReactionLocks.delete(noteId);
+	}
+}
+
+export function clearPakkiReactionLocks(): void {
+	inFlightReactionLocks.clear();
+}
 
 export function reactionTotal(note: entities.Note): number {
 	return Object.values(note.reactions ?? {}).reduce((sum, count) => sum + count, 0) || note.reactionCount || 0;
