@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { host as instanceHost, url as instanceUrl } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
 import type { ReactNode } from 'react';
@@ -46,7 +46,7 @@ import {
 import { pakkiApiGet } from '@/runtime/api.js';
 import { muteEmoji, resolveEmojiMuteKey, unmuteEmoji } from '@/runtime/emoji-mute.js';
 import { emitGlobalEvent, subscribeGlobalEvent } from '@/runtime/global-events.js';
-import { i18n, subscribeI18n } from '@/runtime/i18n.js';
+import { getI18nVersion, i18n, subscribeI18n } from '@/runtime/i18n.js';
 import {
 	commitPref,
 	getPref,
@@ -102,6 +102,50 @@ function avatarDecorationsKey(account: ReturnType<typeof getAccount>): string {
 	const decos = account?.avatarDecorations;
 	return Array.isArray(decos) && decos.length > 0 ? decos.map((d) => `${d.id}:${d.url}`).join(',') : '';
 }
+
+type MutedWordEntry = string | readonly string[];
+
+function isMutedWordsEqual(
+	a: readonly MutedWordEntry[] | null | undefined,
+	b: readonly MutedWordEntry[] | null | undefined,
+): boolean {
+	if (Object.is(a, b)) return true;
+	const arrA = Array.isArray(a) ? a : [];
+	const arrB = Array.isArray(b) ? b : [];
+	if (arrA.length !== arrB.length) return false;
+	for (let i = 0; i < arrA.length; i++) {
+		const itemA = arrA[i];
+		const itemB = arrB[i];
+		if (itemA === itemB) continue;
+		if (Array.isArray(itemA) && Array.isArray(itemB)) {
+			if (itemA.length !== itemB.length) return false;
+			for (let j = 0; j < itemA.length; j++) {
+				if (itemA[j] !== itemB[j]) return false;
+			}
+			continue;
+		}
+		return false;
+	}
+	return true;
+}
+
+function createMutedWordsVersionReader() {
+	let lastValue: readonly MutedWordEntry[] | null | undefined = undefined;
+	let version = 0;
+	return (nextValue: readonly MutedWordEntry[] | null | undefined): number => {
+		if (Object.is(nextValue, lastValue)) return version;
+		if (isMutedWordsEqual(lastValue, nextValue)) {
+			lastValue = nextValue;
+			return version;
+		}
+		lastValue = nextValue;
+		version += 1;
+		return version;
+	};
+}
+
+const readMutedWordsVersion = createMutedWordsVersionReader();
+const readHardMutedWordsVersion = createMutedWordsVersionReader();
 
 const EMOJI_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 	sessionKey: () => {
@@ -160,9 +204,9 @@ const NOTE_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 	sessionKey: () => {
 		const acc = getAccount();
 		const inst = getInstance();
-		const mutedSig = acc?.mutedWords ? JSON.stringify(acc.mutedWords) : '';
-		const hardMutedSig = acc?.hardMutedWords ? JSON.stringify(acc.hardMutedWords) : '';
-		return `${acc?.id ?? ''}|${acc?.username ?? ''}|${acc?.name ?? ''}|${acc?.avatarUrl ?? ''}|${acc?.avatarBlurhash ?? ''}|${avatarDecorationsKey(acc)}|${acc?.isAdmin ? 1 : 0}|${acc?.isModerator ? 1 : 0}|${acc?.isCat ? 1 : 0}|${acc?.policies?.canUseTranslator ? 1 : 0}|${roleIdsKey(acc)}|${mutedSig}|${hardMutedSig}|${inst.enableUrlPreview ? 1 : 0}|${inst.translatorAvailable ? 1 : 0}|${getEmojiVersion()}`;
+		const mutedVer = readMutedWordsVersion(acc?.mutedWords);
+		const hardMutedVer = readHardMutedWordsVersion(acc?.hardMutedWords);
+		return `${acc?.id ?? ''}|${acc?.username ?? ''}|${acc?.name ?? ''}|${acc?.avatarUrl ?? ''}|${acc?.avatarBlurhash ?? ''}|${avatarDecorationsKey(acc)}|${acc?.isAdmin ? 1 : 0}|${acc?.isModerator ? 1 : 0}|${acc?.isCat ? 1 : 0}|${acc?.policies?.canUseTranslator ? 1 : 0}|${roleIdsKey(acc)}|${mutedVer}|${hardMutedVer}|${inst.enableUrlPreview ? 1 : 0}|${inst.translatorAvailable ? 1 : 0}|${getEmojiVersion()}`;
 	},
 	i18n: true,
 	prefs: [
@@ -229,45 +273,146 @@ const COMPOSER_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 	storeKeys: ['visibility', 'localOnly'],
 };
 
-function usePakkiSliceVersion(spec: PakkiSliceSubscriptionSpec): number {
-	const [version, setVersion] = useState(0);
+type PakkiSliceStore = {
+	subscribe: (listener: () => void) => () => void;
+	getSnapshot: () => number;
+};
 
-	useEffect(() => {
-		const bump = () => setVersion((prev) => prev + 1);
-		const unsubs: Array<() => void> = [];
+function createPakkiSliceStore(spec: PakkiSliceSubscriptionSpec): PakkiSliceStore {
+	let version = 0;
+	let lastNotifiedVersion = 0;
+	let hasSnapshot = false;
+	let lastSessionKey: string | null = null;
+	let lastI18nVersion: number | null = null;
+	const lastPrefValues: unknown[] = [];
+	const lastStoreValues: unknown[] = [];
+	const listeners = new Set<() => void>();
+	let unsubs: Array<() => void> = [];
+
+	const syncSnapshot = (): boolean => {
+		let changed = false;
 		if (spec.sessionKey) {
-			let lastKey = spec.sessionKey();
-			unsubs.push(subscribeSession(() => {
-				const nextKey = spec.sessionKey!();
-				if (nextKey !== lastKey) {
-					lastKey = nextKey;
-					bump();
-				}
-			}));
+			const nextSessionKey = spec.sessionKey();
+			if (hasSnapshot && nextSessionKey !== lastSessionKey) {
+				changed = true;
+			}
+			lastSessionKey = nextSessionKey;
 		}
-		if (spec.i18n) unsubs.push(subscribeI18n(bump));
+		if (spec.i18n) {
+			const nextI18n = getI18nVersion();
+			if (hasSnapshot && nextI18n !== lastI18nVersion) {
+				changed = true;
+			}
+			lastI18nVersion = nextI18n;
+		}
+		if (spec.prefs) {
+			for (let i = 0; i < spec.prefs.length; i++) {
+				const nextVal = getPref(spec.prefs[i] as never);
+				if (hasSnapshot && !Object.is(lastPrefValues[i], nextVal)) {
+					changed = true;
+				}
+				lastPrefValues[i] = nextVal;
+			}
+		}
+		if (spec.storeKeys) {
+			for (let i = 0; i < spec.storeKeys.length; i++) {
+				const nextVal = getStoreVal(spec.storeKeys[i] as never);
+				if (hasSnapshot && !Object.is(lastStoreValues[i], nextVal)) {
+					changed = true;
+				}
+				lastStoreValues[i] = nextVal;
+			}
+		}
+		hasSnapshot = true;
+		if (changed) {
+			version += 1;
+		}
+		return changed;
+	};
+
+	const notifyAll = () => {
+		for (const listener of [...listeners]) {
+			listener();
+		}
+	};
+
+	const handleExternalBump = () => {
+		const alreadyBumped = syncSnapshot();
+		if (!alreadyBumped) {
+			version += 1;
+		}
+		lastNotifiedVersion = version;
+		notifyAll();
+	};
+
+	const handleSessionChange = () => {
+		syncSnapshot();
+		if (version !== lastNotifiedVersion) {
+			lastNotifiedVersion = version;
+			notifyAll();
+		}
+	};
+
+	const attach = () => {
+		if (unsubs.length > 0) return;
+		if (spec.sessionKey) {
+			unsubs.push(subscribeSession(handleSessionChange));
+		}
+		if (spec.i18n) {
+			unsubs.push(subscribeI18n(handleExternalBump));
+		}
 		for (const prefKey of spec.prefs ?? []) {
-			unsubs.push(subscribePref(prefKey, bump));
+			unsubs.push(subscribePref(prefKey, handleExternalBump));
 		}
 		for (const storeKey of spec.storeKeys ?? []) {
-			unsubs.push(subscribeStoreKey(storeKey, bump));
+			unsubs.push(subscribeStoreKey(storeKey, handleExternalBump));
 		}
-		return () => {
-			for (const unsub of unsubs) {
-				unsub();
-			}
-		};
-	}, [spec]);
+	};
 
-	return version;
+	const detach = () => {
+		if (unsubs.length === 0) return;
+		for (const unsub of unsubs) {
+			unsub();
+		}
+		unsubs = [];
+	};
+
+	return {
+		subscribe(listener: () => void) {
+			listeners.add(listener);
+			if (listeners.size === 1) {
+				attach();
+			}
+			return () => {
+				listeners.delete(listener);
+				if (listeners.size === 0) {
+					detach();
+				}
+			};
+		},
+		getSnapshot() {
+			syncSnapshot();
+			return version;
+		},
+	};
+}
+
+const EMOJI_SLICE_STORE = createPakkiSliceStore(EMOJI_SLICE_SPEC);
+const MFM_SLICE_STORE = createPakkiSliceStore(MFM_SLICE_SPEC);
+const DRIVE_SLICE_STORE = createPakkiSliceStore(DRIVE_SLICE_SPEC);
+const NOTE_SLICE_STORE = createPakkiSliceStore(NOTE_SLICE_SPEC);
+const COMPOSER_SLICE_STORE = createPakkiSliceStore(COMPOSER_SLICE_SPEC);
+
+function usePakkiSliceVersion(store: PakkiSliceStore): number {
+	return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
 export function PakkiStandaloneProviders({ children }: { children?: ReactNode }) {
-	const emojiVersion = usePakkiSliceVersion(EMOJI_SLICE_SPEC);
-	const mfmVersion = usePakkiSliceVersion(MFM_SLICE_SPEC);
-	const driveVersion = usePakkiSliceVersion(DRIVE_SLICE_SPEC);
-	const noteVersion = usePakkiSliceVersion(NOTE_SLICE_SPEC);
-	const composerVersion = usePakkiSliceVersion(COMPOSER_SLICE_SPEC);
+	const emojiVersion = usePakkiSliceVersion(EMOJI_SLICE_STORE);
+	const mfmVersion = usePakkiSliceVersion(MFM_SLICE_STORE);
+	const driveVersion = usePakkiSliceVersion(DRIVE_SLICE_STORE);
+	const noteVersion = usePakkiSliceVersion(NOTE_SLICE_STORE);
+	const composerVersion = usePakkiSliceVersion(COMPOSER_SLICE_STORE);
 	const suppressHostDriveEchoRef = useRef(false);
 	const settingsHandle = useMemo(() => createStandalonePakkiSettingsBridge(), []);
 

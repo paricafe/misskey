@@ -570,4 +570,123 @@ describe('pakki standalone context slice isolation (Unit 3)', () => {
 			el.remove();
 		}
 	});
+
+	it('avoids JSON.stringify on session broadcasts and closes render-to-effect subscription gap', async () => {
+		const { PakkiStandaloneProviders: FreshProviders } = await import('@/host/PakkiStandaloneProviders.js');
+		const { usePakkiNoteContext } = await import('@/note/note-context.js');
+		const { getAccount, patchAccount, setAccount, subscribeSession } = await import('@/runtime/session.js');
+
+		const prevAccount = getAccount();
+		const observedMuted: unknown[] = [];
+		let mutateDuringRender = true;
+
+		function Probe() {
+			const noteCtx = usePakkiNoteContext();
+			observedMuted.push(noteCtx?.mutedWords);
+			// Simulate a synchronous session change occurring after PakkiStandaloneProviders renders
+			// and before commit/subscription runs.
+			if (mutateDuringRender) {
+				mutateDuringRender = false;
+				patchAccount({ mutedWords: [['render-window']] });
+			}
+			return createElement('div', null, 'probe');
+		}
+
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		const root = createRoot(el);
+		const stringifySpy = vi.spyOn(JSON, 'stringify');
+		try {
+			setAccount({
+				id: 'u-slice',
+				username: 'slice',
+				token: 'tok-slice',
+				mutedWords: [['initial']],
+				hardMutedWords: [['hard-init']],
+				unreadNotificationsCount: 0,
+			} as never);
+
+			await act(async () => {
+				root.render(createElement(FreshProviders, null, createElement(Probe)));
+			});
+			// Render-to-commit change must have been caught immediately by useSyncExternalStore.
+			expect(observedMuted.at(-1)).toEqual([['render-window']]);
+
+			const countAfterMount = observedMuted.length;
+			stringifySpy.mockClear();
+			await act(async () => {
+				// Unrelated unread counter update must NOT call JSON.stringify on mutedWords or re-render NoteContext.
+				patchAccount({ unreadNotificationsCount: 7 });
+			});
+			expect(stringifySpy.mock.calls.some(([arg]) => Array.isArray(arg))).toBe(false);
+			expect(observedMuted.length).toBe(countAfterMount);
+
+			// Equal-content new array reference for mutedWords must NOT trigger NoteContext re-render.
+			await act(async () => {
+				patchAccount({ mutedWords: [['render-window']] });
+			});
+			expect(observedMuted.length).toBe(countAfterMount);
+
+			// Actual mutedWords change MUST update NoteContext without JSON.stringify on mutedWords arrays.
+			stringifySpy.mockClear();
+			await act(async () => {
+				patchAccount({ mutedWords: [['render-window'], ['spoiler']] });
+			});
+			expect(stringifySpy.mock.calls.some(([arg]) => Array.isArray(arg))).toBe(false);
+			expect(observedMuted.at(-1)).toEqual([['render-window'], ['spoiler']]);
+
+			// Multi-instance re-entrancy: an earlier session listener flushing a second provider render
+			// advances shared version before handleSessionChange runs; existing mounted providers must still be notified.
+			await act(async () => {
+				root.unmount();
+			});
+			const { flushSync } = await import('react-dom');
+			const el1 = window.document.createElement('div');
+			const el2 = window.document.createElement('div');
+			window.document.body.appendChild(el1);
+			window.document.body.appendChild(el2);
+			const root1 = createRoot(el1);
+			const root2 = createRoot(el2);
+			const reentrantObserved: unknown[] = [];
+
+			function ReentrantProbe() {
+				reentrantObserved.push(usePakkiNoteContext()?.mutedWords);
+				return createElement('div', null, 'p1');
+			}
+
+			let triggerFlush = false;
+			const unsubEarly = subscribeSession(() => {
+				if (!triggerFlush) return;
+				flushSync(() => {
+					root2.render(createElement(FreshProviders, null, createElement('div', null, 'second')));
+				});
+			});
+			try {
+				await act(async () => {
+					root1.render(createElement(FreshProviders, null, createElement(ReentrantProbe)));
+				});
+				triggerFlush = true;
+				await act(async () => {
+					patchAccount({ mutedWords: [['reentrant-word']] });
+				});
+				expect(reentrantObserved.at(-1)).toEqual([['reentrant-word']]);
+			} finally {
+				triggerFlush = false;
+				unsubEarly();
+				await act(async () => {
+					root1.unmount();
+					root2.unmount();
+				});
+				el1.remove();
+				el2.remove();
+			}
+		} finally {
+			stringifySpy.mockRestore();
+			setAccount(prevAccount);
+			await act(async () => {
+				root.unmount();
+			});
+			el.remove();
+		}
+	});
 });

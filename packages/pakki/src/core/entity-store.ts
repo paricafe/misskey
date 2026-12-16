@@ -51,11 +51,39 @@ const noteEventListenersById = new Map<string, Set<(event: PakkiNoteUpdatedEvent
 const timelineCacheInvalidationListeners = new Set<() => void>();
 let timelineCacheVersion = 0;
 
-function hasShallowChanges(prev: Record<string, unknown>, incoming: Record<string, unknown>): boolean {
-	for (const key of Object.keys(incoming)) {
-		if (!Object.prototype.hasOwnProperty.call(prev, key) || !Object.is(prev[key], incoming[key])) {
-			return true;
+const MAX_ENTITY_COMPARE_DEPTH = 6;
+
+function isPlainObject(value: object): value is Record<string, unknown> {
+	const proto = Object.getPrototypeOf(value);
+	return proto === Object.prototype || proto === null;
+}
+
+function isSameEntityValue(a: unknown, b: unknown, depth = 0): boolean {
+	if (Object.is(a, b)) return true;
+	if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object') return false;
+	if (depth >= MAX_ENTITY_COMPARE_DEPTH) return false;
+	if (Array.isArray(a) || Array.isArray(b)) {
+		if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) {
+			if (!isSameEntityValue(a[i], b[i], depth + 1)) return false;
 		}
+		return true;
+	}
+	if (!isPlainObject(a) || !isPlainObject(b)) return false;
+	const keysA = Object.keys(a);
+	const keysB = Object.keys(b);
+	if (keysA.length !== keysB.length) return false;
+	for (const key of keysA) {
+		if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+		if (!isSameEntityValue(a[key], b[key], depth + 1)) return false;
+	}
+	return true;
+}
+
+function hasEntityChanges(prev: Record<string, unknown>, incoming: Record<string, unknown>): boolean {
+	for (const key of Object.keys(incoming)) {
+		if (!Object.prototype.hasOwnProperty.call(prev, key)) return true;
+		if (!isSameEntityValue(prev[key], incoming[key], 0)) return true;
 	}
 	return false;
 }
@@ -93,7 +121,7 @@ function evictOldestUnpinned<V>(
 function ingestSingleUser(user: PakkiStoredUser | null | undefined): void {
 	if (!user?.id) return;
 	const prev = usersById.get(user.id);
-	if (prev && !hasShallowChanges(prev as unknown as Record<string, unknown>, user as unknown as Record<string, unknown>)) {
+	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, user as unknown as Record<string, unknown>)) {
 		touchMapEntry(usersById, user.id, prev);
 		return;
 	}
@@ -157,7 +185,7 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.reply && visible.reply) ingestSingleNote(note.reply, visible.reply);
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
 	const prev = notesById.get(note.id);
-	if (prev && !hasShallowChanges(prev as unknown as Record<string, unknown>, visible as unknown as Record<string, unknown>)) {
+	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, visible as unknown as Record<string, unknown>)) {
 		touchMapEntry(notesById, note.id, prev);
 		return;
 	}
@@ -210,7 +238,7 @@ export function patchPakkiNote(
 	if (deletedNoteIds.has(noteId)) return null;
 	const prev = notesById.get(noteId);
 	if (!prev) return null;
-	if (typeof updater !== 'function' && !hasShallowChanges(prev as unknown as Record<string, unknown>, updater as unknown as Record<string, unknown>)) {
+	if (typeof updater !== 'function' && !hasEntityChanges(prev as unknown as Record<string, unknown>, updater as unknown as Record<string, unknown>)) {
 		return prev;
 	}
 	const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };

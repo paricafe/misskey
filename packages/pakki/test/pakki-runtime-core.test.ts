@@ -20,6 +20,7 @@ import {
 	isPakkiNoteDeleted,
 	markPakkiNoteDeleted,
 	subscribePakkiNote,
+	subscribePakkiUser,
 } from '@/core/entity-store.js';
 import {
 	computeStreamReconnectDelayMs,
@@ -199,6 +200,73 @@ describe('pakki runtime foundations', () => {
 
 		unsubA();
 		unsubB();
+	});
+
+	it('skips redundant subscriber notifications when re-ingesting newly deserialized identical nested note/user JSON', () => {
+		const makeDeserializedNote = (overrides: Record<string, unknown> = {}) => ({
+			id: 'n-deep-1',
+			userId: 'u-deep-1',
+			user: {
+				id: 'u-deep-1',
+				username: 'alice',
+				host: null,
+				avatarUrl: 'https://example.com/a.png',
+				avatarDecorations: [{ id: 'd1', url: 'https://example.com/d.png' }],
+			},
+			text: 'hello',
+			createdAt: '2026-01-01T00:00:00Z',
+			visibility: 'public',
+			localOnly: false,
+			reactions: { '👍': 2 },
+			reactionEmojis: { custom: 'https://example.com/e.png' },
+			emojis: { star: 'https://example.com/s.png' },
+			files: [{ id: 'f1', url: 'https://example.com/f.png', isSensitive: false }],
+			poll: {
+				multiple: false,
+				expiresAt: null,
+				choices: [{ text: 'A', votes: 1, isVoted: false }],
+			},
+			renoteCount: 0,
+			repliesCount: 0,
+			...overrides,
+		}) as never;
+
+		ingestPakkiNotes([makeDeserializedNote()]);
+		let noteNotifies = 0;
+		let userNotifies = 0;
+		const unsubNote = subscribePakkiNote('n-deep-1', () => { noteNotifies += 1; });
+		const unsubUser = subscribePakkiUser('u-deep-1', () => { userNotifies += 1; });
+
+		try {
+			// Freshly deserialized identical JSON objects/arrays must NOT trigger redundant notifications.
+			ingestPakkiNotes([makeDeserializedNote()]);
+			expect(noteNotifies).toBe(0);
+			expect(userNotifies).toBe(0);
+
+			// Real nested changes (poll vote count, reactions, files sensitivity) MUST still notify.
+			ingestPakkiNotes([makeDeserializedNote({
+				poll: {
+					multiple: false,
+					expiresAt: null,
+					choices: [{ text: 'A', votes: 2, isVoted: true }],
+				},
+			})]);
+			expect(noteNotifies).toBe(1);
+			expect(userNotifies).toBe(0);
+
+			ingestPakkiNotes([makeDeserializedNote({
+				poll: {
+					multiple: false,
+					expiresAt: null,
+					choices: [{ text: 'A', votes: 2, isVoted: true }],
+				},
+				reactions: { '👍': 3 },
+			})]);
+			expect(noteNotifies).toBe(2);
+		} finally {
+			unsubNote();
+			unsubUser();
+		}
 	});
 
 	it('normalizes UI modes including legacy pakki-standalone and classifies wide routes', () => {
