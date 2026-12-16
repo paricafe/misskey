@@ -290,11 +290,12 @@ export function PakkiNoteBody({
 				},
 			}, h('span', { className: styles.showLessLabel }, pakkiI18n.ts.showLess)),
 			)),
-			ctrl.appearNote.channel && !ctrl.noteCtx?.inChannelId && !ctrl.isPakkiUi && h('a', {
+			ctrl.appearNote.channel && h('a', {
 				className: styles.channel,
+				style: { ['--pakki-channel-color' as string]: ctrl.appearNote.channel.color },
 				href: `/channels/${ctrl.appearNote.channel.id}`,
 				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(`/channels/${ctrl.appearNote.channel!.id}`, ev),
-			}, h('i', { className: 'ti ti-device-tv' }), ' ', ctrl.appearNote.channel.name),
+			}, h('i', { className: 'ti ti-device-tv', 'aria-hidden': true }), ' ', ctrl.appearNote.channel.name),
 		),
 		),
 		ctrl.appearNote.reactionAcceptance !== 'likeOnly' && !ctrl.disableReactionsViewer && h(PakkiReactionsViewer, {

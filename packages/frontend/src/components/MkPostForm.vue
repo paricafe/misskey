@@ -20,19 +20,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 		<div :class="$style.headerRight">
 			<template v-if="!(targetChannel != null && fixed)">
-				<button v-if="targetChannel == null" ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" :disabled="updateMode" @click="setVisibility">
-					<span v-if="visibility === 'public'"><i class="ti ti-world"></i></span>
-					<span v-if="visibility === 'home'"><i class="ti ti-home"></i></span>
-					<span v-if="visibility === 'followers'"><i class="ti ti-lock"></i></span>
-					<span v-if="visibility === 'specified'"><i class="ti ti-mail"></i></span>
-					<span :class="$style.headerRightButtonText">{{ i18n.ts._visibility[visibility] }}</span>
-				</button>
-				<button v-else class="_button" :class="[$style.headerRightItem, $style.visibility]" disabled>
-					<span><i class="ti ti-device-tv"></i></span>
+				<span v-if="targetChannel != null" :class="[$style.headerRightItem, $style.visibility]" style="cursor: default;">
+					<span :style="{ color: targetChannel.color }"><i class="ti ti-device-tv"></i></span>
 					<span :class="$style.headerRightButtonText">{{ targetChannel.name }}</span>
-				</button>
+				</span>
 			</template>
-			<button v-if="visibility !== 'specified'" v-tooltip="i18n.ts._visibility.disableFederation" class="_button" :class="[$style.headerRightItem, { [$style.danger]: localOnly }]" :disabled="updateMode || targetChannel != null" @click="toggleLocalOnly">
+			<button ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" :disabled="updateMode" @click="setVisibility">
+				<span v-if="visibility === 'public'"><i class="ti ti-world"></i></span>
+				<span v-if="visibility === 'home'"><i class="ti ti-home"></i></span>
+				<span v-if="visibility === 'followers'"><i class="ti ti-lock"></i></span>
+				<span v-if="visibility === 'specified'"><i class="ti ti-mail"></i></span>
+				<span :class="$style.headerRightButtonText">{{ i18n.ts._visibility[visibility] }}</span>
+			</button>
+			<button v-if="visibility !== 'specified'" v-tooltip="i18n.ts._visibility.disableFederation" class="_button" :class="[$style.headerRightItem, { [$style.danger]: localOnly }]" :disabled="updateMode || (targetChannel != null && !targetChannel.federationEnabled && (visibility === 'public' || visibility === 'home'))" @click="toggleLocalOnly">
 				<span v-if="!localOnly"><i class="ti ti-rocket"></i></span>
 				<span v-else><i class="ti ti-rocket-off"></i></span>
 			</button>
@@ -554,8 +554,14 @@ if ($i.isSilenced && visibility.value === 'public') {
 
 if (targetChannel.value) {
 	visibility.value = 'public';
-	localOnly.value = true;
+	localOnly.value = !targetChannel.value.federationEnabled;
 }
+
+watch(visibility, (next) => {
+	if (targetChannel.value && !targetChannel.value.federationEnabled) {
+		localOnly.value = next === 'public' || next === 'home';
+	}
+});
 
 if (replyTargetNote.value && ['home', 'followers', 'specified'].includes(replyTargetNote.value.visibility)) {
 	if (replyTargetNote.value.visibility === 'home' && visibility.value === 'followers') {
@@ -695,11 +701,6 @@ function updateFileName(file: Misskey.entities.DriveFile, name: Misskey.entities
 
 function setVisibility() {
 	if (props.updateMode) return;
-	if (targetChannel.value) {
-		visibility.value = 'public';
-		localOnly.value = true;
-		return;
-	}
 
 	const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkVisibilityPicker.vue')), {
 		currentVisibility: visibility.value,

@@ -4,14 +4,14 @@
  */
 
 import { createPublicKey, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { In } from 'typeorm';
 import * as mfm from 'mfm-js';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import type { MiPartialLocalUser, MiLocalUser, MiPartialRemoteUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import type { IMentionedRemoteUsers, MiNote } from '@/models/Note.js';
-import type { MiBlocking, MiFollowRequest } from '@/models/social-models.js';
+import type { MiBlocking, MiChannel, MiFollowRequest } from '@/models/social-models.js';
 import type { MiRelay } from '@/models/system-models.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import type { MiNoteReaction, MiPoll, MiPollVote } from '@/models/content-models.js';
@@ -21,7 +21,7 @@ import { MfmService } from '@/core/MfmService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
 import type { MiUserKeypair } from '@/models/user-models.js';
-import type { UsersRepository, UserProfilesRepository, NotesRepository, DriveFilesRepository, PollsRepository, MiMeta } from '@/models/_.js';
+import type { UsersRepository, UserProfilesRepository, NotesRepository, DriveFilesRepository, PollsRepository, ChannelsRepository, MiMeta } from '@/models/_.js';
 import { bindThis } from '@/decorators.js';
 import { CustomEmojiService } from '@/core/CustomEmojiService.js';
 import { IdService } from '@/core/IdService.js';
@@ -53,6 +53,7 @@ export class ApRendererService {
 		private mfmService: MfmService,
 		private idService: IdService,
 		private utilityService: UtilityService,
+		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 	) {
 	}
 
@@ -283,25 +284,42 @@ export class ApRendererService {
 		const mentions = (JSON.parse(note.mentionedRemoteUsers) as IMentionedRemoteUsers).map(x => x.uri);
 		const { to, cc } = this.buildAudience(note.visibility, attributedTo, mentions);
 
-		const [mentionedUsers, files, poll, emojis] = await Promise.all([
+		const [mentionedUsers, files, poll, emojis, federatedChannel] = await Promise.all([
 			note.mentions.length > 0 ? this.usersRepository.findBy({ id: In(note.mentions) }) : [],
 			note.fileIds.length > 0
 				? this.driveFilesRepository.findBy({ id: In(note.fileIds) }).then(items => note.fileIds.map(id => items.find(i => i.id === id)).filter(x => x != null))
 				: [] as MiDriveFile[],
 			note.hasPoll ? this.pollsRepository.findOneBy({ noteId: note.id }) : null,
 			this.getEmojis(note.emojis),
+			note.channelId && this.channelsRepository
+				? this.channelsRepository.findOne({ where: { id: note.channelId }, select: { id: true, federationEnabled: true, handle: true, isArchived: true } })
+				: null,
 		]);
+
+		const channelAudience = (note.visibility === 'public' || note.visibility === 'home') && federatedChannel?.federationEnabled && !federatedChannel.isArchived
+			? this.genChannelUri(federatedChannel.id)
+			: undefined;
+		if (channelAudience && !to.includes(channelAudience) && !cc.includes(channelAudience)) {
+			cc.push(channelAudience);
+		}
 
 		const text = note.text ?? '';
 		const extraHtml = quote != null ? `<br><br><span class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></span>` : null;
 		const summary = note.cw === '' ? String.fromCharCode(0x200B) : note.cw;
 		const { content, noMisskeyContent } = this.apMfmService.getNoteHtml(note, extraHtml);
 
-		const tag = [
+		const tag: IObject[] = [
 			...note.tags.map(tag => this.renderHashtag(tag)),
 			...mentionedUsers.map(u => this.renderMention(u as MiLocalUser | MiRemoteUser)),
 			...emojis.filter(e => !e.localOnly).map(e => this.renderEmoji(e)),
 		];
+		if (channelAudience && federatedChannel?.handle && !tag.some(t => t.type === 'Mention' && t.href === channelAudience)) {
+			tag.push({
+				type: 'Mention',
+				href: channelAudience,
+				name: `@${federatedChannel.handle}@${this.config.host}`,
+			});
+		}
 
 		const asPoll = poll ? {
 			type: 'Question',
@@ -329,6 +347,7 @@ export class ApRendererService {
 			published: this.idService.parse(note.id).date.toISOString(),
 			to,
 			cc,
+			...(channelAudience ? { audience: channelAudience } : {}),
 			inReplyTo,
 			attachment: files.map(x => this.renderDocument(x)),
 			sensitive: note.cw != null || files.some(file => file.isSensitive),
@@ -500,6 +519,116 @@ export class ApRendererService {
 		const jsonLd = this.jsonLdService.use();
 		jsonLd.debug = false;
 		return await jsonLd.signRsaSignature2017(activity, keypair.privateKey, `${this.config.url}/users/${user.id}#main-key`);
+	}
+
+	@bindThis
+	public genChannelUri(channelId: MiChannel['id']): string {
+		return `${this.config.url}/channels/${channelId}`;
+	}
+
+	@bindThis
+	public renderChannelKey(channel: Pick<MiChannel, 'id' | 'publicKeyPem'>, postfix = '/publickey'): IKey {
+		if (!channel.publicKeyPem) throw new Error(`renderChannelKey: channel ${channel.id} missing publicKeyPem`);
+		const owner = this.genChannelUri(channel.id);
+		return {
+			id: `${owner}${postfix}`,
+			type: 'Key',
+			owner,
+			publicKeyPem: createPublicKey(channel.publicKeyPem).export({ type: 'spki', format: 'pem' }),
+		};
+	}
+
+	@bindThis
+	public async renderGroup(channel: MiChannel) {
+		const id = this.genChannelUri(channel.id);
+		const banner = channel.bannerId ? await this.driveFilesRepository.findOneBy({ id: channel.bannerId }) : null;
+		const icon = banner
+			? this.renderImage(banner)
+			: this.meta.iconUrl
+				? this.simpleImage(this.meta.iconUrl)
+				: null;
+		const image = banner ? this.renderImage(banner) : null;
+
+		return {
+			type: 'Group',
+			id,
+			inbox: `${id}/inbox`,
+			outbox: `${id}/outbox`,
+			followers: `${id}/followers`,
+			sharedInbox: `${this.config.url}/inbox`,
+			endpoints: { sharedInbox: `${this.config.url}/inbox` },
+			url: id,
+			preferredUsername: channel.handle,
+			name: channel.name,
+			summary: (channel.description ? this.mfmService.toHtml(mfm.parse(channel.description)) : undefined) ?? undefined,
+			_misskey_summary: channel.description ?? undefined,
+			...(icon ? { icon } : {}),
+			...(image ? { image } : {}),
+			...(channel.userId ? { attributedTo: [this.userEntityService.genLocalUserUri(channel.userId)] } : {}),
+			manuallyApprovesFollowers: false,
+			discoverable: !channel.isArchived,
+			publicKey: this.renderChannelKey(channel, '#main-key'),
+			postingRestrictedToMods: channel.postPolicy === 'local_only',
+		};
+	}
+
+	@bindThis
+	public renderChannelAccept(object: string | IObject, channel: Pick<MiChannel, 'id'>): IAccept {
+		return { type: 'Accept', actor: this.genChannelUri(channel.id), object };
+	}
+
+	@bindThis
+	public renderChannelReject(object: string | IObject, channel: Pick<MiChannel, 'id'>): IReject {
+		return { type: 'Reject', actor: this.genChannelUri(channel.id), object };
+	}
+
+	@bindThis
+	public renderChannelAnnounce(
+		channel: Pick<MiChannel, 'id'>,
+		note: Pick<MiNote, 'id' | 'uri' | 'userId'>,
+		authorUri?: string,
+	): IAnnounce {
+		const actor = this.genChannelUri(channel.id);
+		const objectUri = note.uri || `${this.config.url}/notes/${note.id}`;
+		const cc = [`${actor}/followers`];
+		if (authorUri && !cc.includes(authorUri)) cc.push(authorUri);
+		return {
+			id: `${actor}/announces/${note.id}`,
+			type: 'Announce',
+			actor,
+			published: this.idService.parse(note.id).date.toISOString(),
+			to: [AS_PUBLIC],
+			cc,
+			object: objectUri,
+		};
+	}
+
+	@bindThis
+	public renderChannelUndo(object: string | IObject, channel: Pick<MiChannel, 'id'>): IUndo {
+		const id = typeof object !== 'string' && typeof object.id === 'string' && this.utilityService.isUriLocal(object.id)
+			? `${object.id}/undo`
+			: undefined;
+		return {
+			type: 'Undo',
+			...(id ? { id } : {}),
+			actor: this.genChannelUri(channel.id),
+			object,
+			published: new Date().toISOString(),
+		};
+	}
+
+	@bindThis
+	public renderChannelUpdate(object: IObject, channel: Pick<MiChannel, 'id'>): IUpdate {
+		const actor = this.genChannelUri(channel.id);
+		return {
+			id: `${actor}#updates/${Date.now()}`,
+			type: 'Update',
+			actor,
+			to: [AS_PUBLIC],
+			cc: [`${actor}/followers`],
+			object,
+			published: new Date().toISOString(),
+		};
 	}
 
 	@bindThis

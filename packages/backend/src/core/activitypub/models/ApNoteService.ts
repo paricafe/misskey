@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
 import { In } from 'typeorm';
 import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
@@ -28,6 +28,7 @@ import { checkHttps } from '@/misc/check-https.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { getOneApId, getApId, getOneApHrefNullable, validPost, isEmoji, getApType } from '../type.js';
 import { ApLoggerService } from '../ApLoggerService.js';
+import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { ApMfmService } from '../ApMfmService.js';
 import { ApDbResolverService } from '../ApDbResolverService.js';
 import { ApResolverService } from '../ApResolverService.js';
@@ -68,6 +69,7 @@ export class ApNoteService {
 		private noteEntityService: NoteEntityService,
 		private apDbResolverService: ApDbResolverService,
 		private apLoggerService: ApLoggerService,
+		@Optional() private channelFederationService?: ChannelFederationService,
 	) {
 		this.logger = this.apLoggerService.logger;
 	}
@@ -232,6 +234,9 @@ export class ApNoteService {
 		}
 
 		const apEmojis = await this.extractEmojiNames(note.tag, actor.host);
+		const inboundChannel = this.channelFederationService
+			? await this.channelFederationService.resolveTargetChannelForInboundNote(actor, note, reply)
+			: null;
 
 		try {
 			return await this.noteCreateService.create(actor, {
@@ -245,6 +250,8 @@ export class ApNoteService {
 				localOnly: false,
 				visibility,
 				visibleUsers,
+				channel: inboundChannel,
+				skipReplyChannelInheritance: true,
 				apMentions,
 				apMentionRawCount,
 				apHashtags,

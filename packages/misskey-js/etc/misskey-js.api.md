@@ -953,7 +953,92 @@ export type Channels = {
             };
         };
     };
+    pariDash: {
+        params: null;
+        events: {
+            welcome: (payload: {
+                playerId: string;
+                serverNow: number;
+                worldSeed: number;
+                claimedPickups: number[];
+            }) => void;
+            state: (payload: {
+                playerId: string;
+                name: string;
+                x: number;
+                trackPos: number;
+                speed: number;
+                themeId: number;
+                nitro: boolean;
+                playing: boolean;
+                ts: number;
+            }) => void;
+            hit: (payload: {
+                fromPlayerId: string;
+                fromName: string;
+                targetPlayerId: string;
+                kind: 'side' | 'nitro' | 'rear';
+            }) => void;
+            pickup: (payload: {
+                pickupId: number;
+                playerId: string;
+                name: string;
+            }) => void;
+            ram: (payload: {
+                carKey: string;
+                fromX: number;
+                playerId: string;
+            }) => void;
+            pong: (payload: {
+                ts: number;
+                serverNow: number;
+            }) => void;
+            leave: (payload: {
+                playerId: string;
+            }) => void;
+        };
+        receives: {
+            state: {
+                x: number;
+                trackPos: number;
+                speed: number;
+                themeId: number;
+                nitro: boolean;
+                playing: boolean;
+            };
+            hit: {
+                targetPlayerId: string;
+                kind: 'side' | 'nitro' | 'rear';
+            };
+            pickup: {
+                pickupId: number;
+            };
+            ram: {
+                carKey: string;
+                fromX: number;
+            };
+            ping: {
+                ts: number;
+            };
+            leave: null | Record<string, never>;
+        };
+    };
 };
+
+// @public (undocumented)
+type ChannelsBlocksCreateRequest = operations['channels___blocks___create']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsBlocksCreateResponse = operations['channels___blocks___create']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsBlocksDeleteRequest = operations['channels___blocks___delete']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsBlocksListRequest = operations['channels___blocks___list']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsBlocksListResponse = operations['channels___blocks___list']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type ChannelsCreateRequest = operations['channels___create']['requestBody']['content']['application/json'];
@@ -993,6 +1078,9 @@ type ChannelsOwnedRequest = operations['channels___owned']['requestBody']['conte
 
 // @public (undocumented)
 type ChannelsOwnedResponse = operations['channels___owned']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsRemoveNoteRequest = operations['channels___remove-note']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
 type ChannelsSearchRequest = operations['channels___search']['requestBody']['content']['application/json'];
@@ -1734,6 +1822,11 @@ declare namespace entities {
         BubbleGameRankingRequest,
         BubbleGameRankingResponse,
         BubbleGameRegisterRequest,
+        ChannelsBlocksCreateRequest,
+        ChannelsBlocksCreateResponse,
+        ChannelsBlocksDeleteRequest,
+        ChannelsBlocksListRequest,
+        ChannelsBlocksListResponse,
         ChannelsCreateRequest,
         ChannelsCreateResponse,
         ChannelsFavoriteRequest,
@@ -1747,6 +1840,7 @@ declare namespace entities {
         ChannelsMyFavoritesResponse,
         ChannelsOwnedRequest,
         ChannelsOwnedResponse,
+        ChannelsRemoveNoteRequest,
         ChannelsSearchRequest,
         ChannelsSearchResponse,
         ChannelsShowRequest,

@@ -18,6 +18,9 @@ export function ChannelPage(props: CommonProps<{
 				<meta property="og:title" content={props.channel.name} />
 				{props.channel.description != null ? <meta property="og:description" content={props.channel.description} /> : null}
 				<meta property="og:url" content={`${props.config.url}/channels/${props.channel.id}`} />
+				{props.channel.federationEnabled ? (
+					<link rel="alternate" type="application/activity+json" href={`${props.config.url}/channels/${props.channel.id}`} />
+				) : null}
 				{props.channel.bannerUrl ? (
 					<>
 						<meta property="og:image" content={props.channel.bannerUrl} />

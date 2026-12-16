@@ -3,17 +3,19 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { IsNull, type FindOptionsWhere } from 'typeorm';
 import { vary } from 'vary';
 import fastifyAccepts from '@fastify/accepts';
 import { DI } from '@/di-symbols.js';
-import type { MiMeta, UsersRepository } from '@/models/_.js';
+import type { ChannelsRepository, MiMeta, UsersRepository } from '@/models/_.js';
 import type { Config } from '@/config.js';
 import { escapeAttribute, escapeValue } from '@/misc/prelude/xml.js';
 import type { MiUser } from '@/models/User.js';
+import type { MiChannel } from '@/models/social-models.js';
 import * as Acct from '@/misc/acct.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
+import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { bindThis } from '@/decorators.js';
 import { NodeinfoServerService } from './NodeinfoServerService.js';
 import { OAuth2ProviderService } from './oauth/OAuth2ProviderService.js';
@@ -32,6 +34,8 @@ export class WellKnownServerService {
 		private nodeinfoServerService: NodeinfoServerService,
 		private userEntityService: UserEntityService,
 		private oauth2ProviderService: OAuth2ProviderService,
+		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
+		@Optional() private channelFederationService?: ChannelFederationService,
 	) {}
 
 	@bindThis
@@ -72,34 +76,67 @@ export class WellKnownServerService {
 
 			const resource = request.query.resource.toLowerCase();
 			const baseUrl = this.config.url.toLowerCase();
-			let query: FindOptionsWhere<MiUser> | number;
+			let query: FindOptionsWhere<MiUser> | number | null = null;
+			let channelQuery: FindOptionsWhere<MiChannel> | null = null;
 			if (resource.startsWith(`${baseUrl}/users/`)) {
 				query = { id: resource.split('/').pop()!, host: IsNull(), isSuspended: false };
+			} else if (resource.startsWith(`${baseUrl}/channels/`)) {
+				const channelId = this.channelFederationService?.parseLocalChannelIdFromUri(request.query.resource) ?? null;
+				if (channelId) {
+					channelQuery = { id: channelId, federationEnabled: true, isArchived: false };
+				}
 			} else {
 				const acct = Acct.parse(resource.startsWith(`${baseUrl}/@`) ? resource.split('/').pop()! : resource.startsWith('acct:') ? resource.slice(5) : resource);
-				query = !acct.host || acct.host === this.config.host.toLowerCase()
-					? { usernameLower: acct.username.toLowerCase(), host: IsNull(), isSuspended: false }
-					: 422;
+				if (!acct.host || acct.host === this.config.host.toLowerCase()) {
+					const handleLower = acct.username.toLowerCase();
+					query = { usernameLower: handleLower, host: IsNull(), isSuspended: false };
+					channelQuery = { handleLower, federationEnabled: true, isArchived: false };
+				} else {
+					query = 422;
+				}
 			}
 			if (typeof query === 'number') { reply.code(query); return; }
 
-			const user = await this.usersRepository.findOneBy(query);
-			if (user == null) { reply.code(404); return; }
+			const user = query ? await this.usersRepository.findOneBy(query) : null;
+			if (user != null) {
+				const subject = `acct:${user.username}@${this.config.host}`;
+				const self = { rel: 'self', type: 'application/activity+json', href: this.userEntityService.genLocalUserUri(user.id) };
+				const profilePage = { rel: 'http://webfinger.net/rel/profile-page', type: 'text/html', href: `${this.config.url}/@${user.username}` };
+				const subscribe = { rel: 'http://ostatus.org/schema/1.0/subscribe', template: `${this.config.url}/authorize-follow?acct={uri}` };
 
-			const subject = `acct:${user.username}@${this.config.host}`;
-			const self = { rel: 'self', type: 'application/activity+json', href: this.userEntityService.genLocalUserUri(user.id) };
-			const profilePage = { rel: 'http://webfinger.net/rel/profile-page', type: 'text/html', href: `${this.config.url}/@${user.username}` };
-			const subscribe = { rel: 'http://ostatus.org/schema/1.0/subscribe', template: `${this.config.url}/authorize-follow?acct={uri}` };
+				vary(reply.raw, 'Accept');
+				reply.header('Cache-Control', 'public, max-age=180');
 
-			vary(reply.raw, 'Accept');
-			reply.header('Cache-Control', 'public, max-age=180');
-
-			if (request.accepts().type([jrd, xrd]) === xrd) {
-				reply.type(xrd);
-				return XRD({ element: 'Subject', value: subject }, { element: 'Link', attributes: self }, { element: 'Link', attributes: profilePage }, { element: 'Link', attributes: subscribe });
+				if (request.accepts().type([jrd, xrd]) === xrd) {
+					reply.type(xrd);
+					return XRD({ element: 'Subject', value: subject }, { element: 'Link', attributes: self }, { element: 'Link', attributes: profilePage }, { element: 'Link', attributes: subscribe });
+				}
+				reply.type(jrd);
+				return { subject, links: [self, profilePage, subscribe] };
 			}
-			reply.type(jrd);
-			return { subject, links: [self, profilePage, subscribe] };
+
+			if (channelQuery && this.channelsRepository && this.channelFederationService?.isGloballyEnabled()) {
+				const channel = await this.channelsRepository.findOneBy(channelQuery);
+				if (channel != null && channel.handle && this.channelFederationService.isChannelFederatable(channel)) {
+					const channelUri = this.channelFederationService.genChannelUri(channel.id);
+					const subject = `acct:${channel.handle}@${this.config.host}`;
+					const self = { rel: 'self', type: 'application/activity+json', href: channelUri };
+					const profilePage = { rel: 'http://webfinger.net/rel/profile-page', type: 'text/html', href: channelUri };
+
+					vary(reply.raw, 'Accept');
+					reply.header('Cache-Control', 'public, max-age=180');
+
+					if (request.accepts().type([jrd, xrd]) === xrd) {
+						reply.type(xrd);
+						return XRD({ element: 'Subject', value: subject }, { element: 'Link', attributes: self }, { element: 'Link', attributes: profilePage });
+					}
+					reply.type(jrd);
+					return { subject, links: [self, profilePage] };
+				}
+			}
+
+			reply.code(404);
+			return;
 		});
 
 		done();

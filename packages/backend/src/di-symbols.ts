@@ -35,6 +35,7 @@ export const DI = {
 	clipNotesRepository: s('clipNotesRepository'), clipFavoritesRepository: s('clipFavoritesRepository'),
 	antennasRepository: s('antennasRepository'), promoNotesRepository: s('promoNotesRepository'), promoReadsRepository: s('promoReadsRepository'),
 	relaysRepository: s('relaysRepository'), channelsRepository: s('channelsRepository'),
+	channelBlocksRepository: s('channelBlocksRepository'),
 	channelFollowingsRepository: s('channelFollowingsRepository'), channelFavoritesRepository: s('channelFavoritesRepository'),
 	channelMutingRepository: s('channelMutingRepository'), registryItemsRepository: s('registryItemsRepository'),
 	webhooksRepository: s('webhooksRepository'), systemWebhooksRepository: s('systemWebhooksRepository'),

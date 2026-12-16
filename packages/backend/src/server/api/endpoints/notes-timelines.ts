@@ -117,27 +117,25 @@ async function queryHomeTimelineDb(ctx: BackendContext, ps: HomeTimelineDbParams
 				qb.where('note.userId = :meId', { meId: me.id });
 			}
 			qb.orWhere('(note.visibility = \'public\') AND (note.userHost IS NULL)');
+			qb.orWhere('(note.visibility = \'specified\' AND :meId = ANY(note.visibleUserIds) AND note.channelId IS NOT NULL)', { meId: me.id });
 		}));
 		if (followingChannelIds.length > 0) {
-			query.andWhere('(note.channelId IN (:...followingChannelIds) OR note.channelId IS NULL)', { followingChannelIds });
+			query.andWhere('(note.channelId IN (:...followingChannelIds) OR note.channelId IS NULL OR note.visibility IN (\'followers\', \'specified\'))', { followingChannelIds });
 		} else {
-			query.andWhere('note.channelId IS NULL');
+			query.andWhere('(note.channelId IS NULL OR note.visibility IN (\'followers\', \'specified\'))');
 		}
 		applyTimelineFilters(query, me, { mutedChannelIds: mutingChannelIds });
 	} else {
 		const meOrFolloweeIds = [me.id, ...followeeIds];
-		if (followeeIds.length > 0 && followingChannelIds.length > 0) {
-			query.andWhere(new Brackets(qb => {
-				qb.where('(note.userId IN (:...meOrFolloweeIds) AND note.channelId IS NULL)', { meOrFolloweeIds })
-					.orWhere('note.channelId IN (:...followingChannelIds)', { followingChannelIds });
-			}));
-		} else if (followeeIds.length > 0) {
-			query.andWhere('note.channelId IS NULL').andWhere('note.userId IN (:...meOrFolloweeIds)', { meOrFolloweeIds });
+		query.andWhere(new Brackets(qb => {
+			qb.where('(note.userId IN (:...meOrFolloweeIds) AND (note.channelId IS NULL OR note.visibility IN (\'followers\', \'specified\')))', { meOrFolloweeIds });
+			qb.orWhere('(note.visibility = \'specified\' AND :meId = ANY(note.visibleUserIds) AND note.channelId IS NOT NULL)', { meId: me.id });
+			if (followingChannelIds.length > 0) {
+				qb.orWhere('note.channelId IN (:...followingChannelIds)', { followingChannelIds });
+			}
+		}));
+		if (followingChannelIds.length === 0) {
 			applyTimelineFilters(query, me, { mutedChannelIds: mutingChannelIds });
-		} else if (followingChannelIds.length > 0) {
-			query.andWhere('(note.channelId IN (:...followingChannelIds) OR note.userId = :meId)', { followingChannelIds, meId: me.id });
-		} else {
-			query.andWhere('note.channelId IS NULL').andWhere('note.userId = :meId', { meId: me.id });
 		}
 	}
 

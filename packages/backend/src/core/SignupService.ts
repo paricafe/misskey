@@ -4,11 +4,11 @@
  */
 
 import { generateKeyPair } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import { DataSource, IsNull } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import type { MiMeta, UsedUsernamesRepository, UsersRepository } from '@/models/_.js';
+import type { ChannelsRepository, MiMeta, UsedUsernamesRepository, UsersRepository } from '@/models/_.js';
 import { MiUser } from '@/models/User.js';
 import { MiUserProfile } from '@/models/UserProfile.js';
 import { IdService } from '@/core/IdService.js';
@@ -36,6 +36,7 @@ export class SignupService {
 		private systemAccountService: SystemAccountService,
 		private metaService: MetaService,
 		private usersChart: UsersChart,
+		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 	) {}
 
 	@bindThis
@@ -61,6 +62,7 @@ export class SignupService {
 		const secret = generateNativeUserToken();
 		if (await this.usersRepository.exists({ where: { usernameLower, host: IsNull() } })) throw new Error('DUPLICATED_USERNAME');
 		if (await this.usedUsernamesRepository.exists({ where: { username: usernameLower } })) throw new Error('USED_USERNAME');
+		if (this.channelsRepository && await this.channelsRepository.exists({ where: { handleLower: usernameLower } })) throw new Error('USED_USERNAME');
 
 		if (!opts.ignorePreservedUsernames && this.meta.rootUserId != null) {
 			if (this.meta.preservedUsernames.some(x => x.toLowerCase() === usernameLower) ||

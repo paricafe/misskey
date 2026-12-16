@@ -87,38 +87,34 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 			})),
 		),
 		h('div', { className: styles.headerRight },
-			!(targetChannel != null && fixed) && (
-				targetChannel == null
-					? h('button', {
-						ref: visibilityButtonRef,
-						type: 'button',
-						className: cx('_button', styles.headerRightItem, styles.visibility, local && styles.local),
-						title: visibilityLabel,
-						'aria-label': visibilityLabel,
-						disabled: updateMode,
-						'data-testid': 'post-form-visibility',
-						onClick: onOpenVisibilityMenu,
-					},
-					h('span', null, h('i', {
-						className: visibility === 'public'
-							? 'ti ti-world'
-							: visibility === 'home'
-								? 'ti ti-home'
-								: visibility === 'followers'
-									? 'ti ti-lock'
-									: 'ti ti-mail',
-					})),
-					h('span', { className: styles.headerRightButtonText }, pakkiI18n.ts._visibility[visibility]),
-					local && h('span', { className: styles.localLabel }, pakkiI18n.ts._visibility.disableFederation),
-					)
-					: h('button', {
-						type: 'button',
-						className: cx('_button', styles.headerRightItem, styles.visibility),
-						disabled: true,
-					},
-					h('span', null, h('i', { className: 'ti ti-device-tv' })),
-					h('span', { className: styles.headerRightButtonText }, targetChannel.name),
-					)
+			!(targetChannel != null && fixed) && targetChannel != null && h('span', {
+				className: cx(styles.headerRightItem, styles.visibility),
+				style: { cursor: 'default' },
+			},
+			h('span', { style: { color: targetChannel.color } }, h('i', { className: 'ti ti-device-tv' })),
+			h('span', { className: styles.headerRightButtonText }, targetChannel.name),
+			),
+			h('button', {
+				ref: visibilityButtonRef,
+				type: 'button',
+				className: cx('_button', styles.headerRightItem, styles.visibility, local && styles.local),
+				title: visibilityLabel,
+				'aria-label': visibilityLabel,
+				disabled: updateMode,
+				'data-testid': 'post-form-visibility',
+				onClick: onOpenVisibilityMenu,
+			},
+			h('span', null, h('i', {
+				className: visibility === 'public'
+					? 'ti ti-world'
+					: visibility === 'home'
+						? 'ti ti-home'
+						: visibility === 'followers'
+							? 'ti ti-lock'
+							: 'ti ti-mail',
+			})),
+			h('span', { className: styles.headerRightButtonText }, pakkiI18n.ts._visibility[visibility]),
+			local && h('span', { className: styles.localLabel }, pakkiI18n.ts._visibility.disableFederation),
 			),
 			h('button', {
 				ref: otherSettingsButtonRef,

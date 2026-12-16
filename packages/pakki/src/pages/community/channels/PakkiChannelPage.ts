@@ -236,6 +236,12 @@ export function PakkiChannelPage({
 		}));
 	}, [channel, searchQuery]);
 
+	const handleCopyFederatedAddress = useCallback(() => {
+		if (!channel?.federatedAddress) return;
+		copyPakkiClipboardText(channel.federatedAddress);
+		pakkiToast(pakkiI18n.ts.copiedToClipboard);
+	}, [channel]);
+
 	const headerActions = useMemo<readonly PakkiPageHeaderAction[] | null>(() => {
 		if (!channel) return null;
 		const items: PakkiPageHeaderAction[] = [
@@ -248,6 +254,13 @@ export function PakkiChannelPage({
 				},
 			},
 		];
+		if (channel.federationEnabled && channel.federatedAddress) {
+			items.push({
+				icon: 'ti ti-world',
+				text: pakkiI18n.ts._channel.federatedAddressCopy,
+				handler: handleCopyFederatedAddress,
+			});
+		}
 		if (typeof window !== 'undefined' && window.navigator && 'share' in window.navigator) {
 			items.push({
 				icon: 'ti ti-share',
@@ -288,7 +301,7 @@ export function PakkiChannelPage({
 			});
 		}
 		return items;
-	}, [bridge, channel, handleMute, handleUnmute, isModerator, isOwner]);
+	}, [bridge, channel, handleCopyFederatedAddress, handleMute, handleUnmute, isModerator, isOwner]);
 
 	const headerTabs = useMemo<readonly PakkiTab<PakkiChannelTab>[]>(() => [
 		{ key: 'overview', title: pakkiI18n.ts.overview, icon: 'ti ti-info-circle' },
@@ -392,6 +405,19 @@ export function PakkiChannelPage({
 				),
 				channel.isSensitive && h('div', { className: styles.channelPreviewSensitive }, pakkiI18n.ts.sensitive),
 				h('div', { className: styles.channelDetailFade }),
+				),
+				channel.federationEnabled && channel.federatedAddress && h('div', { className: styles.federationBar },
+					h('span', { className: styles.federationBadge },
+						h('i', { className: 'ti ti-world', 'aria-hidden': true }),
+						' ',
+						pakkiI18n.ts._channel.federatedBadge,
+					),
+					h('code', { className: styles.federationAddress }, channel.federatedAddress),
+					h(PakkiButton, {
+						small: true,
+						rounded: true,
+						onClick: handleCopyFederatedAddress,
+					}, h('i', { className: 'ti ti-copy', 'aria-hidden': true }), ' ', pakkiI18n.ts.copy),
 				),
 				channel.description && h('div', { className: styles.channelDetailDescription },
 					h(PakkiMfm, { text: channel.description, isNote: false }),

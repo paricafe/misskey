@@ -4,7 +4,7 @@
  */
 
 import { Entity, Index } from 'typeorm';
-import { bool, colId, colIdN, en, fkMany, int, jsonb, pkId, ts, tsN, vc, vcArr, vcN } from './util/columns.js';
+import { bool, colId, colIdN, en, fkMany, int, jsonb, pkId, ts, tsN, txtN, vc, vcArr, vcN } from './util/columns.js';
 import { MiDriveFile } from './DriveFile.js';
 import { MiUser } from './User.js';
 
@@ -132,7 +132,10 @@ export class MiAntenna {
 	@bool(false) public excludeNotesInSensitiveChannel: boolean;
 }
 
+export type ChannelPostPolicy = 'open' | 'followers' | 'local_only';
+
 @Entity('channel')
+@Index('IDX_channel_handleLower', ['handleLower'], { unique: true, where: '"handleLower" IS NOT NULL' })
 export class MiChannel {
 	@pkId() public id: string;
 	@tsN({ idx: true }) public lastNotedAt: Date | null;
@@ -149,6 +152,24 @@ export class MiChannel {
 	@int(0, { idx: true, comment: 'The count of users.' }) public usersCount: number;
 	@bool(false) public isSensitive: boolean;
 	@bool(true) public allowRenoteToExternal: boolean;
+	@bool(false, { idx: true }) public federationEnabled: boolean;
+	@vcN(64, { comment: 'ActivityPub Group handle (ch_<slug>).' }) public handle: string | null;
+	@vcN(64, { comment: 'Lowercased ActivityPub Group handle.' }) public handleLower: string | null;
+	@vc(32, { default: 'followers', comment: 'Inbound remote post policy.' }) public postPolicy: ChannelPostPolicy;
+	@txtN({ comment: 'ActivityPub Group RSA public key PEM.' }) public publicKeyPem: string | null;
+	@txtN({ comment: 'ActivityPub Group RSA private key PEM.' }) public privateKeyPem: string | null;
+}
+
+@Entity('channel_block')
+@Index('IDX_channel_block_channelId_userId', ['channelId', 'userId'], { unique: true, where: '"userId" IS NOT NULL' })
+@Index('IDX_channel_block_channelId_host', ['channelId', 'host'], { unique: true, where: '"host" IS NOT NULL' })
+export class MiChannelBlock {
+	@pkId() public id: string;
+	@colId({ idx: true }) public channelId: MiChannel['id'];
+	@fkMany(() => MiChannel) public channel: MiChannel | null;
+	@colIdN({ idx: true }) public userId: MiUser['id'] | null;
+	@fkMany(() => MiUser, { onDelete: 'CASCADE', nullable: true }) public user: MiUser | null;
+	@vcN(128, { idx: true }) public host: string | null;
 }
 
 @Entity('channel_following')

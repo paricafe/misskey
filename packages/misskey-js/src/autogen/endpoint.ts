@@ -181,6 +181,11 @@ import type {
 	BubbleGameRankingRequest,
 	BubbleGameRankingResponse,
 	BubbleGameRegisterRequest,
+	ChannelsBlocksCreateRequest,
+	ChannelsBlocksCreateResponse,
+	ChannelsBlocksDeleteRequest,
+	ChannelsBlocksListRequest,
+	ChannelsBlocksListResponse,
 	ChannelsCreateRequest,
 	ChannelsCreateResponse,
 	ChannelsFavoriteRequest,
@@ -194,6 +199,7 @@ import type {
 	ChannelsMyFavoritesResponse,
 	ChannelsOwnedRequest,
 	ChannelsOwnedResponse,
+	ChannelsRemoveNoteRequest,
 	ChannelsSearchRequest,
 	ChannelsSearchResponse,
 	ChannelsShowRequest,
@@ -811,6 +817,9 @@ export type Endpoints = {
 	'blocking/list': { req: BlockingListRequest; res: BlockingListResponse };
 	'bubble-game/ranking': { req: BubbleGameRankingRequest; res: BubbleGameRankingResponse };
 	'bubble-game/register': { req: BubbleGameRegisterRequest; res: EmptyResponse };
+	'channels/blocks/create': { req: ChannelsBlocksCreateRequest; res: ChannelsBlocksCreateResponse };
+	'channels/blocks/delete': { req: ChannelsBlocksDeleteRequest; res: EmptyResponse };
+	'channels/blocks/list': { req: ChannelsBlocksListRequest; res: ChannelsBlocksListResponse };
 	'channels/create': { req: ChannelsCreateRequest; res: ChannelsCreateResponse };
 	'channels/favorite': { req: ChannelsFavoriteRequest; res: EmptyResponse };
 	'channels/featured': { req: EmptyRequest; res: ChannelsFeaturedResponse };
@@ -821,6 +830,7 @@ export type Endpoints = {
 	'channels/mute/list': { req: EmptyRequest; res: ChannelsMuteListResponse };
 	'channels/my-favorites': { req: EmptyRequest; res: ChannelsMyFavoritesResponse };
 	'channels/owned': { req: ChannelsOwnedRequest; res: ChannelsOwnedResponse };
+	'channels/remove-note': { req: ChannelsRemoveNoteRequest; res: EmptyResponse };
 	'channels/search': { req: ChannelsSearchRequest; res: ChannelsSearchResponse };
 	'channels/show': { req: ChannelsShowRequest; res: ChannelsShowResponse };
 	'channels/timeline': { req: ChannelsTimelineRequest; res: ChannelsTimelineResponse };

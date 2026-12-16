@@ -8,7 +8,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkA :to="`/channels/${channel.id}`" class="eftoefju _panel" @click="updateLastReadedAt">
 		<div class="banner" :style="bannerStyle">
 			<div class="fade"></div>
-			<div class="name"><i class="ti ti-device-tv"></i> {{ channel.name }}</div>
+			<div class="name">
+				<i class="ti ti-device-tv"></i> {{ channel.name }}
+				<span v-if="channel.federationEnabled" style="margin-left: 6px; opacity: 0.85; font-size: 0.8em;" :title="channel.federatedAddress ?? i18n.ts._channel.federatedBadge"><i class="ti ti-world"></i></span>
+			</div>
 			<div v-if="channel.isSensitive" class="sensitiveIndicator">{{ i18n.ts.sensitive }}</div>
 			<div class="status">
 				<div>

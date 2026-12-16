@@ -6,11 +6,13 @@
 import * as crypto from 'node:crypto';
 import { URL } from 'node:url';
 import { promisify } from 'node:util';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { RsaKeyPair } from 'slacc';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import type { MiUser } from '@/models/User.js';
+import type { ChannelsRepository } from '@/models/_.js';
+import type { ThinUser } from '@/queue/types.js';
 import { UserKeypairService } from '@/core/UserKeypairService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { discardResponseBody, HttpRequestService } from '@/core/HttpRequestService.js';
@@ -100,18 +102,25 @@ export class ApRequestService {
 		private httpRequestService: HttpRequestService,
 		private loggerService: LoggerService,
 		private utilityService: UtilityService,
+		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 	) {
 		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 		this.logger = this.loggerService?.getLogger('ap-request');
 	}
 
-	private async getKey(user: { id: MiUser['id'] }): Promise<PrivateKey> {
+	private async getKey(user: ThinUser): Promise<PrivateKey> {
+		if (user.actorType === 'channel') {
+			if (!this.channelsRepository) throw new Error('channelsRepository not available');
+			const channel = await this.channelsRepository.findOneOrFail({ where: { id: user.id }, select: { id: true, privateKeyPem: true } });
+			if (!channel.privateKeyPem) throw new Error(`Channel ${channel.id} has no privateKeyPem`);
+			return { privateKeyPem: channel.privateKeyPem, keyId: `${this.config.url}/channels/${channel.id}#main-key` };
+		}
 		const keypair = await this.userKeypairService.getUserKeypair(user.id);
 		return { privateKeyPem: keypair.privateKey, keyId: `${this.config.url}/users/${user.id}#main-key` };
 	}
 
 	@bindThis
-	public async signedPost(user: { id: MiUser['id'] }, url: string, object: unknown, digest?: string): Promise<void> {
+	public async signedPost(user: ThinUser, url: string, object: unknown, digest?: string): Promise<void> {
 		const body = typeof object === 'string' ? object : JSON.stringify(object);
 		const req = await ApRequestCreator.createSignedPost({ key: await this.getKey(user), url, body, digest, additionalHeaders: {} });
 		const res = await this.httpRequestService.send(url, { method: req.request.method, headers: req.request.headers, body });
@@ -119,7 +128,7 @@ export class ApRequestService {
 	}
 
 	@bindThis
-	public async signedGet(url: string, user: { id: MiUser['id'] }, allowSoftfail: FetchAllowSoftFailMask = FetchAllowSoftFailMask.Strict, followAlternate?: boolean): Promise<unknown> {
+	public async signedGet(url: string, user: ThinUser, allowSoftfail: FetchAllowSoftFailMask = FetchAllowSoftFailMask.Strict, followAlternate?: boolean): Promise<unknown> {
 		const req = await ApRequestCreator.createSignedGet({ key: await this.getKey(user), url, additionalHeaders: {} });
 		const res = await this.httpRequestService.send(url, { method: req.request.method, headers: req.request.headers }, { throwErrorWhenResponseNotOk: true });
 		const contentType = res.headers.get('content-type');

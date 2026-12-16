@@ -658,10 +658,12 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 				h(PakkiNoteSimple, { note: ctrl.appearNote.renote ?? null, mock, className: styles.quoteNote }),
 			),
 		)),
-		ctrl.appearNote.channel && !ctrl.noteCtx?.inChannelId && !ctrl.isPakkiUi && h('a', {
-			className: styles.channel, href: `/channels/${ctrl.appearNote.channel.id}`,
+		ctrl.appearNote.channel && h('a', {
+			className: styles.channel,
+			style: { ['--pakki-channel-color' as string]: ctrl.appearNote.channel.color },
+			href: `/channels/${ctrl.appearNote.channel.id}`,
 			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(`/channels/${ctrl.appearNote.channel!.id}`, ev),
-		}, h('i', { className: 'ti ti-device-tv' }), ' ', ctrl.appearNote.channel.name),
+		}, h('i', { className: 'ti ti-device-tv', 'aria-hidden': true }), ' ', ctrl.appearNote.channel.name),
 	),
 	h('footer', { className: styles.noteFooter },
 		h('div', { className: styles.noteFooterInfo },

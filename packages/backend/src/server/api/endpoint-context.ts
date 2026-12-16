@@ -18,6 +18,7 @@ import { AnnouncementService } from '@/core/AnnouncementService.js';
 import { AvatarDecorationService } from '@/core/AvatarDecorationService.js';
 import { CacheService } from '@/core/CacheService.js';
 import { CaptchaService } from '@/core/CaptchaService.js';
+import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { ActiveUsersChart, ApRequestChart, DriveChart, FederationChart, InstanceChart, NotesChart, PerUserDriveChart, PerUserFollowingChart, PerUserNotesChart, PerUserPvChart, PerUserReactionsChart, UsersChart } from '@/core/chart/charts.js';
@@ -113,6 +114,7 @@ const TOKEN_BINDINGS = {
 	authSessionsRepository: bind<M.AuthSessionsRepository>(DI.authSessionsRepository),
 	blockingsRepository: bind<M.BlockingsRepository>(DI.blockingsRepository),
 	bubbleGameRecordsRepository: bind<M.BubbleGameRecordsRepository>(DI.bubbleGameRecordsRepository),
+	channelBlocksRepository: bind<M.ChannelBlocksRepository>(DI.channelBlocksRepository),
 	channelFavoritesRepository: bind<M.ChannelFavoritesRepository>(DI.channelFavoritesRepository),
 	channelFollowingsRepository: bind<M.ChannelFollowingsRepository>(DI.channelFollowingsRepository),
 	channelsRepository: bind<M.ChannelsRepository>(DI.channelsRepository),
@@ -195,6 +197,7 @@ const CLASS_SERVICES = {
 	cacheService: CacheService,
 	captchaService: CaptchaService,
 	channelEntityService: ChannelEntityService,
+	channelFederationService: ChannelFederationService,
 	channelFollowingService: ChannelFollowingService,
 	channelMutingService: ChannelMutingService,
 	chatEntityService: ChatEntityService,

@@ -7,7 +7,7 @@ import { setImmediate } from 'node:timers/promises';
 import * as mfm from 'mfm-js';
 import { In, DataSource, IsNull, LessThan } from 'typeorm';
 import * as Redis from 'ioredis';
-import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Optional, OnApplicationShutdown } from '@nestjs/common';
 import { extractMentions } from '@/misc/extract-mentions.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
@@ -37,6 +37,7 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { ChatService } from '@/core/ChatService.js';
+import { CHANNEL_FEDERATION_BLOCKED_ERROR_ID, ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { getDirectMessageConversationKey, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { ApDeliverManagerService } from '@/core/activitypub/ApDeliverManagerService.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
@@ -79,6 +80,7 @@ type Option = {
 	visibility?: string;
 	visibleUsers?: MinimumUser[] | null;
 	channel?: MiChannel | null;
+	skipReplyChannelInheritance?: boolean;
 	apMentions?: MinimumUser[] | null;
 	apMentionRawCount?: number | null;
 	apHashtags?: string[] | null;
@@ -176,6 +178,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		private cacheService: CacheService,
 		private loggerService: LoggerService,
 		private chatService: ChatService,
+		@Optional() private channelFederationService?: ChannelFederationService,
 	) {
 		this.logger = this.loggerService.getLogger('note-create');
 		this.updateNotesCountQueue = new CollapsedQueue(process.env.NODE_ENV !== 'test' ? 60 * 1000 * 5 : 0, this.collapseNotesCount, this.performUpdateNotesCount);
@@ -263,16 +266,20 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 	@bindThis
 	public async create(user: AuthorUser, data: Option, silent = false): Promise<MiNote> {
-		if (data.reply && ((data.channel && data.reply.channelId !== data.channel.id) || (data.channel == null && data.reply.channelId))) {
+		if (!data.skipReplyChannelInheritance && data.reply && ((data.channel && data.reply.channelId !== data.channel.id) || (data.channel == null && data.reply.channelId))) {
 			data.channel = data.reply.channelId ? await this.channelsRepository.findOneBy({ id: data.reply.channelId }) : null;
 		}
 		data.createdAt ??= new Date();
 		data.visibility ??= 'public';
 		data.localOnly ??= false;
 		if (data.channel != null) {
-			data.visibility = 'public';
-			data.visibleUsers = [];
-			data.localOnly = true;
+			if (user.host == null && this.channelFederationService && await this.channelFederationService.isBlocked(data.channel.id, user)) {
+				throw new IdentifiableError(CHANNEL_FEDERATION_BLOCKED_ERROR_ID, 'You are blocked from posting in this channel');
+			}
+			const canFederateChannel = this.channelFederationService?.isChannelFederatable(data.channel) ?? false;
+			if (!canFederateChannel && user.host == null && (data.visibility === 'public' || data.visibility === 'home')) {
+				data.localOnly = true;
+			}
 		}
 
 		let userRoles: Awaited<ReturnType<RoleService['getUserRoles']>> | null = null;
@@ -460,6 +467,10 @@ export class NoteCreateService implements OnApplicationShutdown {
 	) {
 		if (!silent && !data.localOnly && this.userEntityService.isLocalUser(user)) {
 			trackPromise(this.deliverNote(note, user, data, mentionedUsers).catch(err => this.logPostCreatedError(note, 'deliver', err)));
+		}
+		if (!silent && !data.localOnly && data.channel != null && this.channelFederationService?.isChannelFederatable(data.channel)) {
+			trackPromise(this.channelFederationService.announceNoteToFollowers(data.channel, note, user as MiUser)
+				.catch(err => this.logPostCreatedError(note, 'channelAnnounce', err)));
 		}
 
 		this.notesChart.update(note, true);
@@ -707,8 +718,36 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (note.channelId) {
 			this.fanoutTimelineService.push(`channelTimeline:${note.channelId}`, note.id, this.config.perChannelMaxNoteCacheCount, r);
 			this.fanoutTimelineService.push(`userTimelineWithChannel:${user.id}`, note.id, userTlMax, r);
-			const channelFollowings = await this.channelFollowingsRepository.find({ where: { followeeId: note.channelId }, select: { followerId: true } });
-			for (const cf of channelFollowings) pushPair(`homeTimeline:${cf.followerId}`, `homeTimelineWithFiles:${cf.followerId}`, this.meta.perUserHomeTimelineCacheMax);
+			if (note.visibility === 'specified') {
+				const targetIds = new Set<string>();
+				if (note.userHost == null) targetIds.add(user.id);
+				if (note.visibleUserIds.length > 0) {
+					const localRecipients = await this.usersRepository.find({
+						where: { id: In(note.visibleUserIds), host: IsNull() },
+						select: { id: true },
+					});
+					for (const u of localRecipients) targetIds.add(u.id);
+				}
+				for (const uid of targetIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
+			} else if (note.visibility === 'followers') {
+				const followings = await this.followingsRepository.find({
+					where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
+					select: { followerId: true, withReplies: true },
+				});
+				if (note.userHost == null) pushPair(`homeTimeline:${user.id}`, `homeTimelineWithFiles:${user.id}`, this.meta.perUserHomeTimelineCacheMax);
+				for (const f of followings) {
+					if (isReply(note, f.followerId) && !f.withReplies) continue;
+					pushPair(`homeTimeline:${f.followerId}`, `homeTimelineWithFiles:${f.followerId}`, this.meta.perUserHomeTimelineCacheMax);
+				}
+			} else {
+				const channelFollowings = await this.channelFollowingsRepository.createQueryBuilder('cf')
+					.innerJoin('user', 'u', 'u.id = cf."followerId"')
+					.select('cf."followerId"', 'followerId')
+					.where('cf."followeeId" = :channelId', { channelId: note.channelId })
+					.andWhere('u.host IS NULL')
+					.getRawMany<{ followerId: string }>();
+				for (const cf of channelFollowings) pushPair(`homeTimeline:${cf.followerId}`, `homeTimelineWithFiles:${cf.followerId}`, this.meta.perUserHomeTimelineCacheMax);
+			}
 		} else {
 			// eslint-disable-next-line prefer-const
 			let [followings, memberships] = await Promise.all([

@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { In } from 'typeorm';
 import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { ReactionService } from '@/core/ReactionService.js';
 import { RelayService } from '@/core/RelayService.js';
 import { NotePiningService } from '@/core/NotePiningService.js';
@@ -82,6 +83,7 @@ export class ApInboxService {
 		private apQuestionService: ApQuestionService,
 		private queueService: QueueService,
 		private globalEventService: GlobalEventService,
+		@Optional() private channelFederationService?: ChannelFederationService,
 	) {
 		this.logger = this.apLoggerService.logger;
 	}
@@ -175,7 +177,13 @@ export class ApInboxService {
 	@bindThis
 	private async follow(actor: MiRemoteUser, activity: IFollow): Promise<string> {
 		const followee = await this.apDbResolverService.getUserFromApId(activity.object);
-		if (followee == null) return 'skip: followee not found';
+		if (followee == null) {
+			const channelId = this.channelFederationService?.parseLocalChannelIdFromUri(activity.object);
+			if (channelId && this.channelFederationService) {
+				return await this.channelFederationService.handleRemoteFollow(actor, channelId, activity);
+			}
+			return 'skip: followee not found';
+		}
 		if (followee.host != null) return 'skip: フォローしようとしているユーザーはローカルユーザーではありません';
 		await this.userFollowingService.follow(actor, followee, { requestId: activity.id });
 		return 'ok';
@@ -448,7 +456,13 @@ export class ApInboxService {
 	@bindThis
 	private async undoFollow(actor: MiRemoteUser, activity: IFollow): Promise<string> {
 		const followee = await this.apDbResolverService.getUserFromApId(activity.object);
-		if (followee == null) return 'skip: followee not found';
+		if (followee == null) {
+			const channelId = this.channelFederationService?.parseLocalChannelIdFromUri(activity.object);
+			if (channelId && this.channelFederationService) {
+				return await this.channelFederationService.handleRemoteUndoFollow(actor, channelId);
+			}
+			return 'skip: followee not found';
+		}
 		if (followee.host != null) return 'skip: フォロー解除しようとしているユーザーはローカルユーザーではありません';
 
 		const where = { followerId: actor.id, followeeId: followee.id };

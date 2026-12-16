@@ -221,8 +221,8 @@ export function PakkiNoteRenoteHeader({
 				style: { marginLeft: '0.5em' },
 				title: pakkiI18n.ts._visibility.disableFederation,
 			}, h('i', { className: 'ti ti-rocket-off' })),
-			rawNote.channel && !isPakkiUi && h('span', {
-				style: { marginLeft: '0.5em' },
+			rawNote.channel && h('span', {
+				style: { marginLeft: '0.5em', color: rawNote.channel.color },
 				title: rawNote.channel.name,
 			}, h('i', { className: 'ti ti-device-tv' })),
 		),

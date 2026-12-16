@@ -363,7 +363,7 @@ export class NoteEntityService implements OnModuleInit {
 			renoteId: note.renoteId,
 			threadId: note.threadId ?? undefined,
 			channelId: note.channelId ?? undefined,
-			channel: channel ? { id: channel.id, name: channel.name, color: channel.color, isSensitive: channel.isSensitive, allowRenoteToExternal: channel.allowRenoteToExternal, userId: channel.userId } : undefined,
+			channel: channel ? { id: channel.id, name: channel.name, color: channel.color, isSensitive: channel.isSensitive, allowRenoteToExternal: channel.allowRenoteToExternal, federationEnabled: channel.federationEnabled ?? false, userId: channel.userId } : undefined,
 			mentions: note.mentions.length > 0 ? note.mentions : undefined,
 			hasPoll: note.hasPoll || undefined,
 			uri: note.uri ?? undefined,

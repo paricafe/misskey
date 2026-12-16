@@ -9383,6 +9383,70 @@ export interface Locale extends ILocale {
          * チャンネル外へのリノートと引用リノートを許可する
          */
         "allowRenoteToExternal": string;
+        /**
+         * ActivityPub グループ連合を有効にする
+         */
+        "federationEnabled": string;
+        /**
+         * 有効にすると、他サーバー（Mastodon / Misskey / Lemmy 等）からグループアカウントとしてフォロー・参加できるようになります。
+         */
+        "federationDescription": string;
+        /**
+         * 連合ハンドル
+         */
+        "federationHandle": string;
+        /**
+         * 2〜32文字の半角英数字・アンダースコア（自動で ch_ が付きます）
+         */
+        "federationHandleCaption": string;
+        /**
+         * 他サーバーからの投稿権限
+         */
+        "federationPostPolicy": string;
+        /**
+         * フォロワーのみ投稿・返信可
+         */
+        "federationPostPolicyFollowers": string;
+        /**
+         * 誰でもメンションで投稿可
+         */
+        "federationPostPolicyOpen": string;
+        /**
+         * 閲覧・配信のみ（ローカル投稿限定）
+         */
+        "federationPostPolicyLocalOnly": string;
+        /**
+         * 連合グループ
+         */
+        "federatedBadge": string;
+        /**
+         * 連合アドレスをコピー
+         */
+        "federatedAddressCopy": string;
+        /**
+         * チャンネルブロック管理
+         */
+        "federationBlocks": string;
+        /**
+         * サーバーをブロック（例: example.com）
+         */
+        "federationBlockHost": string;
+        /**
+         * サーバーを追加
+         */
+        "federationBlockAddHost": string;
+        /**
+         * ブロック中のユーザー・サーバーはありません
+         */
+        "federationBlockEmpty": string;
+        /**
+         * チャンネルからノートを外す
+         */
+        "federationRemoveNote": string;
+        /**
+         * ノートを外す
+         */
+        "federationRemoveNoteButton": string;
     };
     "_menuDisplay": {
         /**

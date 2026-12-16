@@ -273,6 +273,7 @@ export type PakkiPostFormChannel = {
 	color: string;
 	isSensitive: boolean;
 	allowRenoteToExternal: boolean;
+	federationEnabled?: boolean;
 	userId: string | null;
 };
 

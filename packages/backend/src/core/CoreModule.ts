@@ -74,6 +74,7 @@ import { ClipService } from './ClipService.js';
 import { FeaturedService } from './FeaturedService.js';
 import { FanoutTimelineService } from './FanoutTimelineService.js';
 import { ChannelFollowingService } from './ChannelFollowingService.js';
+import { ChannelFederationService } from './ChannelFederationService.js';
 import { ChatService } from './ChatService.js';
 import { RegistryApiService } from './RegistryApiService.js';
 import { ReversiService } from './ReversiService.js';
@@ -125,7 +126,7 @@ const ALIASED_SERVICES = {
 	RelayService, RoleService, S3Service, SignupService, WebAuthnService, UserBlockingService, CacheService, UserService, UserFollowingService,
 	UserKeypairService, UserListService, UserMutingService, UserRenoteMutingService, UserSearchService, UserSuspendService, UserAuthService,
 	VideoProcessingService, UserWebhookService, SystemWebhookService, WebhookTestService, UtilityService, FileInfoService, FlashService,
-	SearchService, ClipService, FeaturedService, FanoutTimelineService, FanoutTimelineEndpointService, ChannelFollowingService,
+	SearchService, ClipService, FeaturedService, FanoutTimelineService, FanoutTimelineEndpointService, ChannelFollowingService, ChannelFederationService,
 	ChannelMutingService, ChatService, RegistryApiService, ReversiService, PageService, PariGamesService, ChartLoggerService, ...PRODUCTION_CHART_MAP,
 	ChartManagementService, ChatEntityService, DriveFileEntityService, DriveFolderEntityService, MetaEntityService, NoteEntityService,
 	NotificationEntityService, UserEntityService,

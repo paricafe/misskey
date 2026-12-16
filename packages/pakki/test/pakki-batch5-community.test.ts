@@ -94,6 +94,7 @@ function makeChannel(overrides: Partial<Misskey.entities.Channel> = {}): Misskey
 		name: 'General', description: 'Welcome to general channel', userId: 'u1', bannerUrl: null,
 		bannerId: null, pinnedNoteIds: [], pinnedNotes: [], color: '#000', isArchived: false,
 		usersCount: 12, notesCount: 34, isSensitive: false, allowRenoteToExternal: true,
+		federationEnabled: false, handle: null, postPolicy: 'followers', federatedAddress: null,
 		isFollowing: false, isFavorited: false, isMuting: false,
 		...overrides,
 	};

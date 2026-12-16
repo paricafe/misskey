@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
 import { MAX_CHANNEL_PINNED_NOTES } from '@/const.js';
+import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
@@ -96,6 +97,7 @@ export class ChannelEntityService {
 		private noteEntityService: NoteEntityService,
 		private driveFileEntityService: DriveFileEntityService,
 		private idService: IdService,
+		@Optional() @Inject(DI.config) private config?: Config,
 	) {}
 
 	@bindThis
@@ -133,7 +135,9 @@ export class ChannelEntityService {
 					.map(note => [note.id, note]),
 			);
 			const orderedNotes = pinnedNoteIds.map(id => notesById.get(id)).filter((note): note is MiNote => note != null);
-			pinnedNotes = await this.noteEntityService.packMany(orderedNotes, me);
+			const visibleFlags = await Promise.all(orderedNotes.map(n => this.noteEntityService.isVisibleForMe(n, me?.id ?? null)));
+			const visibleNotes = orderedNotes.filter((_, i) => visibleFlags[i]);
+			pinnedNotes = await this.noteEntityService.packMany(visibleNotes, me);
 		}
 
 		return {
@@ -152,6 +156,12 @@ export class ChannelEntityService {
 			notesCount: channel.notesCount,
 			isSensitive: channel.isSensitive,
 			allowRenoteToExternal: channel.allowRenoteToExternal,
+			federationEnabled: channel.federationEnabled ?? false,
+			handle: channel.handle ?? null,
+			postPolicy: channel.postPolicy ?? 'followers',
+			federatedAddress: (channel.federationEnabled && channel.handle && this.config?.host)
+				? `@${channel.handle}@${this.config.host}`
+				: null,
 			...(me ? { isFollowing, isFavorited, isMuting, hasUnreadNote: false } : {}),
 			...(pinnedNotes !== undefined ? { pinnedNotes } : {}),
 		};
@@ -418,6 +428,7 @@ export class NoteDraftEntityService implements OnModuleInit {
 				color: channel.color,
 				isSensitive: channel.isSensitive,
 				allowRenoteToExternal: channel.allowRenoteToExternal,
+				federationEnabled: channel.federationEnabled ?? false,
 				userId: channel.userId,
 			} : undefined,
 			poll: noteDraft.hasPoll ? {

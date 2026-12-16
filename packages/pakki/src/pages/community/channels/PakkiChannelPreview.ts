@@ -92,6 +92,10 @@ export function PakkiChannelPreview({
 			h('i', { className: 'ti ti-device-tv', 'aria-hidden': true }),
 			' ',
 			channel.name,
+			channel.federationEnabled && h('span', {
+				className: styles.channelPreviewFederatedIcon,
+				title: channel.federatedAddress ?? pakkiI18n.ts._channel.federatedBadge,
+			}, h('i', { className: 'ti ti-world', 'aria-hidden': true })),
 		),
 		channel.isSensitive && h('div', { className: styles.channelPreviewSensitive }, pakkiI18n.ts.sensitive),
 		h('div', { className: cx(styles.channelPreviewStatus, styles.tabularNums) },

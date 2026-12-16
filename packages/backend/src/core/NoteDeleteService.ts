@@ -4,11 +4,12 @@
  */
 
 import { Brackets, DataSource, In, IsNull, Not } from 'typeorm';
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import * as mfm from 'mfm-js';
 import type { MiUser, MiLocalUser, MiRemoteUser } from '@/models/User.js';
 import { MiNote, type IMentionedRemoteUsers } from '@/models/Note.js';
-import type { InstancesRepository, MiMeta, NotesRepository, UsersRepository } from '@/models/_.js';
+import type { ChannelsRepository, InstancesRepository, MiMeta, NotesRepository, UsersRepository } from '@/models/_.js';
+import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { RelayService } from '@/core/RelayService.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { DI } from '@/di-symbols.js';
@@ -47,6 +48,8 @@ export class NoteDeleteService {
 		private perUserNotesChart: PerUserNotesChart,
 		private instanceChart: InstanceChart,
 		private remoteUserResolveService: RemoteUserResolveService,
+		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
+		@Optional() private channelFederationService?: ChannelFederationService,
 	) {}
 
 	async delete(user: Pick<MiUser, 'id' | 'uri' | 'host' | 'isBot'>, note: MiNote, quiet = false, deleter?: MiUser) {
@@ -75,6 +78,11 @@ export class NoteDeleteService {
 					? this.apRendererService.renderUndo(this.apRendererService.renderAnnounce(renote.uri ?? `${this.config.url}/notes/${renote.id}`, note), user)
 					: this.apRendererService.renderDelete(this.apRendererService.renderTombstone(`${this.config.url}/notes/${note.id}`), user));
 				void this.deliverToConcerned(user, note, content);
+			}
+			if (note.channelId && !note.localOnly && this.channelsRepository && this.channelFederationService) {
+				void this.channelsRepository.findOneBy({ id: note.channelId }).then(async channel => {
+					if (channel?.federationEnabled) await this.channelFederationService!.undoAnnounceNote(channel, note);
+				}).catch(() => {});
 			}
 			this.notesChart.update(note, false);
 			if (this.meta.enableChartsForRemoteUser || user.host == null) this.perUserNotesChart.update(user, note, false);

@@ -114,7 +114,13 @@ export class HomeTimelineChannel extends NoteStreamChannel {
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
 		if (this.missingRequiredFiles(note)) return;
-		if (note.channelId ? !this.followingChannels.has(note.channelId) : (this.user!.id !== note.userId && !Object.hasOwn(this.following, note.userId))) return;
+		const isDirectScopedChannelNote = note.channelId != null && (note.visibility === 'followers' || note.visibility === 'specified');
+		const allowed = note.channelId && !isDirectScopedChannelNote
+			? this.followingChannels.has(note.channelId)
+			: (this.user!.id === note.userId
+				|| Object.hasOwn(this.following, note.userId)
+				|| (note.visibility === 'specified' && (note.visibleUserIds ?? []).includes(this.user!.id)));
+		if (!allowed) return;
 		if (this.isFollowingStreamAllowed(note, false, this.withRenotes)) await this.deliverNote(note);
 	}
 
@@ -147,9 +153,14 @@ export class HybridTimelineChannel extends NoteStreamChannel {
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
 		if (this.missingRequiredFiles(note)) return;
-		if (note.channelId
-			? !this.followingChannels.has(note.channelId)
-			: !(this.user!.id === note.userId || Object.hasOwn(this.following, note.userId) || (note.user.host == null && note.visibility === 'public'))) return;
+		const isDirectScopedChannelNote = note.channelId != null && (note.visibility === 'followers' || note.visibility === 'specified');
+		const allowed = note.channelId && !isDirectScopedChannelNote
+			? this.followingChannels.has(note.channelId)
+			: (this.user!.id === note.userId
+				|| Object.hasOwn(this.following, note.userId)
+				|| (note.visibility === 'specified' && (note.visibleUserIds ?? []).includes(this.user!.id))
+				|| (note.channelId == null && note.user.host == null && note.visibility === 'public'));
+		if (!allowed) return;
 		if (this.isFollowingStreamAllowed(note, this.withReplies, this.withRenotes)) await this.deliverNote(note);
 	}
 

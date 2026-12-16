@@ -5,7 +5,7 @@
 
 import { Brackets, type SelectQueryBuilder } from 'typeorm';
 
-type NoteVisibility = { visibility: string; userId: string; visibleUserIds?: readonly string[] | null };
+type NoteVisibility = { visibility: string; userId: string; visibleUserIds?: readonly string[] | null; channelId?: string | null };
 
 export function getSpecifiedOtherRecipientIds(note: Pick<NoteVisibility, 'userId' | 'visibleUserIds'>): string[] {
 	const seen = new Set<string>();
@@ -17,7 +17,7 @@ export function getDirectMessageParticipantIds(note: Pick<NoteVisibility, 'userI
 }
 
 export function getDirectMessageConversationKey(note: NoteVisibility, viewerId: string): string | null {
-	if (note.visibility !== 'specified') return null;
+	if (note.channelId != null || note.visibility !== 'specified') return null;
 	const participants = getDirectMessageParticipantIds(note);
 	if (participants.length < 2 || !participants.includes(viewerId)) return null;
 	if (participants.length === 2) {
@@ -28,10 +28,12 @@ export function getDirectMessageConversationKey(note: NoteVisibility, viewerId: 
 }
 
 export const isDirectMessageNote = (note: NoteVisibility): boolean =>
-	note.visibility === 'specified' && getSpecifiedOtherRecipientIds(note).length >= 1;
+	note.channelId == null && note.visibility === 'specified' && getSpecifiedOtherRecipientIds(note).length >= 1;
 
 export function excludeDirectMessages(query: SelectQueryBuilder<any>, alias = 'note'): void {
 	query.andWhere(new Brackets(qb => {
-		qb.where(`${alias}.visibility != 'specified'`).orWhere(`cardinality(array_remove(${alias}.visibleUserIds, ${alias}.userId)) = 0`);
+		qb.where(`${alias}.visibility != 'specified'`)
+			.orWhere(`${alias}.channelId IS NOT NULL`)
+			.orWhere(`cardinality(array_remove(${alias}.visibleUserIds, ${alias}.userId)) = 0`);
 	}));
 }

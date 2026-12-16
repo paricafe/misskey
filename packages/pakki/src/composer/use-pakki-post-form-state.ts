@@ -161,7 +161,7 @@ export function usePakkiPostFormState(
 	const [localOnly, setLocalOnly] = useState<boolean>(() => {
 		if (quickDraft) return quickDraft.localOnly;
 		if (initialNote) return initialNote.localOnly ?? false;
-		if (channelProp) return true;
+		if (channelProp) return !channelProp.federationEnabled;
 		return initialLocalOnly
 			?? (rememberNoteVisibility ? pakkiStorage.getJson<boolean>('postForm:localOnly') : undefined)
 			?? runtime.defaultLocalOnly
@@ -493,11 +493,6 @@ export function usePakkiPostFormState(
 
 	const openVisibilityMenu = useCallback(() => {
 		if (updateMode) return;
-		if (targetChannel) {
-			setVisibility('public');
-			setLocalOnly(true);
-			return;
-		}
 		openPostFormVisibilityMenu({
 			visibility,
 			isSilenced: Boolean(currentUser?.isSilenced),
@@ -505,8 +500,19 @@ export function usePakkiPostFormState(
 			localOnly,
 			rememberNoteVisibility,
 			anchorElement: visibilityButtonRef.current,
-			onChangeVisibility: setVisibility,
-			onChangeLocalOnly: setLocalOnly,
+			onChangeVisibility: (next) => {
+				setVisibility(next);
+				if (targetChannel && !targetChannel.federationEnabled) {
+					setLocalOnly(next === 'public' || next === 'home');
+				}
+			},
+			onChangeLocalOnly: (next) => {
+				if (targetChannel && !targetChannel.federationEnabled && (visibility === 'public' || visibility === 'home')) {
+					setLocalOnly(true);
+					return;
+				}
+				setLocalOnly(next);
+			},
 		});
 	}, [currentUser?.isSilenced, localOnly, rememberNoteVisibility, replyTargetNote?.visibility, targetChannel, updateMode, visibility]);
 

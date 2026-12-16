@@ -136,7 +136,8 @@ export class QueueService implements OnModuleInit {
 	public deliver(user: ThinUser, content: IActivity | null, to: string | null, isSharedInbox: boolean) {
 		if (content == null || to == null) return null;
 		const contentBody = JSON.stringify(content);
-		const data: DeliverJobData = { user: { id: user.id }, content: contentBody, digest: ApRequestCreator.createDigest(contentBody), to, isSharedInbox };
+		const actor: ThinUser = user.actorType ? { id: user.id, actorType: user.actorType } : { id: user.id };
+		const data: DeliverJobData = { user: actor, content: contentBody, digest: ApRequestCreator.createDigest(contentBody), to, isSharedInbox };
 		return this.deliverQueue.add(to.replace('https://', '').replace('/inbox', ''), data, this.deliverOpts());
 	}
 
@@ -146,9 +147,10 @@ export class QueueService implements OnModuleInit {
 		const contentBody = JSON.stringify(content);
 		const digest = ApRequestCreator.createDigest(contentBody);
 		const opts = this.deliverOpts();
+		const actor: ThinUser = user.actorType ? { id: user.id, actorType: user.actorType } : { id: user.id };
 		await this.deliverQueue.addBulk(Array.from(inboxes.entries(), ([to, isSharedInbox]) => ({
 			name: to.replace('https://', '').replace('/inbox', ''),
-			data: { user: { id: user.id }, content: contentBody, digest, to, isSharedInbox } satisfies DeliverJobData,
+			data: { user: actor, content: contentBody, digest, to, isSharedInbox } satisfies DeliverJobData,
 			opts,
 		})));
 		return;

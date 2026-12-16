@@ -19,7 +19,7 @@ import {
 	MiUserKeypair, MiUserMemo, MiUserNotePining, MiUserPending, MiUserPublickey, MiUserSecurityKey,
 } from './user-models.js';
 import {
-	MiAntenna, MiBlocking, MiChannel, MiChannelFavorite, MiChannelFollowing, MiChannelMuting,
+	MiAntenna, MiBlocking, MiChannel, MiChannelBlock, MiChannelFavorite, MiChannelFollowing, MiChannelMuting,
 	MiFollowRequest, MiFollowing, MiMuting, MiRenoteMuting, MiUserList, MiUserListFavorite, MiUserListMembership,
 } from './social-models.js';
 import {
@@ -83,7 +83,7 @@ export const ALL_MODELS = [
 	MiPollVote, MiEmoji, MiHashtag, MiSwSubscription, MiSystemAccount, MiAbuseUserReport,
 	MiAbuseReportNotificationRecipient, MiRegistrationTicket, MiSignin, MiModerationLog,
 	MiClip, MiClipNote, MiClipFavorite, MiAntenna, MiPromoNote, MiPromoRead, MiRelay,
-	MiChannel, MiChannelFollowing, MiChannelFavorite, MiChannelMuting, MiRegistryItem,
+	MiChannel, MiChannelBlock, MiChannelFollowing, MiChannelFavorite, MiChannelMuting, MiRegistryItem,
 	MiAd, MiPasswordResetRequest, MiUserPending, MiWebhook, MiSystemWebhook, MiUserIp,
 	MiRetentionAggregation, MiRole, MiRoleAssignment, MiFlash, MiFlashLike, MiUserMemo,
 	MiChatMessage, MiChatRoom, MiChatRoomMembership, MiChatRoomInvitation, MiChatApproval,
@@ -95,7 +95,7 @@ export {
 	MiAccessToken, MiApp, MiAuthSession, MiAvatarDecoration, MiPasswordResetRequest,
 	MiRoleAssignment, MiSignin, MiSwSubscription, MiUsedUsername, MiUserIp,
 	MiUserKeypair, MiUserMemo, MiUserNotePining, MiUserPending, MiUserPublickey, MiUserSecurityKey,
-	MiAntenna, MiBlocking, MiChannel, MiChannelFavorite, MiChannelFollowing, MiChannelMuting,
+	MiAntenna, MiBlocking, MiChannel, MiChannelBlock, MiChannelFavorite, MiChannelFollowing, MiChannelMuting,
 	MiFollowRequest, MiFollowing, MiMuting, MiRenoteMuting, MiUserList, MiUserListFavorite, MiUserListMembership,
 	MiClip, MiClipFavorite, MiClipNote, MiDriveFolder, MiFlash, MiFlashLike, MiGalleryLike,
 	MiGalleryPost, MiHashtag, MiNoteFavorite, MiNoteReaction, MiNoteThreadMuting, MiPage, MiPageLike, MiPoll, MiPollVote, MiPromoNote, MiPromoRead,
@@ -117,6 +117,7 @@ export type AppsRepository = MiRepo<MiApp>;
 export type AvatarDecorationsRepository = MiRepo<MiAvatarDecoration>;
 export type AuthSessionsRepository = MiRepo<MiAuthSession>;
 export type BlockingsRepository = MiRepo<MiBlocking>;
+export type ChannelBlocksRepository = MiRepo<MiChannelBlock>;
 export type ChannelFollowingsRepository = MiRepo<MiChannelFollowing>;
 export type ChannelFavoritesRepository = MiRepo<MiChannelFavorite>;
 export type ChannelMutingRepository = MiRepo<MiChannelMuting>;

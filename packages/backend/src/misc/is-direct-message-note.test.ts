@@ -75,6 +75,13 @@ describe('is-direct-message-note', () => {
 		})).toBe(false);
 
 		expect(isDirectMessageNote({
+			visibility: 'specified',
+			userId: 'local-alice',
+			visibleUserIds: ['local-bob'],
+			channelId: 'ch-1',
+		})).toBe(false);
+
+		expect(isDirectMessageNote({
 			visibility: 'public',
 			userId: 'remote-carol',
 			visibleUserIds: ['local-alice'],
@@ -87,6 +94,7 @@ describe('is-direct-message-note', () => {
 		const [sql] = query.getQueryAndParameters();
 
 		expect(sql).toContain("note.visibility != 'specified'");
+		expect(sql).toContain('note.channelId IS NOT NULL');
 		expect(sql).toContain('cardinality(array_remove(note.visibleUserIds, note.userId)) = 0');
 	});
 });

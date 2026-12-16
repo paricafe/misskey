@@ -20,6 +20,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div v-if="channel.isSensitive" :class="$style.sensitiveIndicator">{{ i18n.ts.sensitive }}</div>
 					<div :class="$style.bannerFade"></div>
 				</div>
+				<div v-if="channel.federationEnabled && channel.federatedAddress" :class="$style.federationBar">
+					<span :class="$style.federationBadge">
+						<i class="ti ti-world"></i> {{ i18n.ts._channel.federatedBadge }}
+					</span>
+					<code :class="$style.federationAddress">{{ channel.federatedAddress }}</code>
+					<MkButton small rounded @click="copyFederatedAddress()">
+						<i class="ti ti-copy"></i> {{ i18n.ts.copy }}
+					</MkButton>
+				</div>
 				<div v-if="channel.description" :class="$style.description">
 					<Mfm :text="channel.description" :isNote="false"/>
 				</div>
@@ -157,6 +166,12 @@ function edit() {
 	});
 }
 
+function copyFederatedAddress() {
+	if (!channel.value?.federatedAddress) return;
+	copyToClipboard(channel.value.federatedAddress);
+	os.success();
+}
+
 function openPostForm() {
 	os.post({
 		channel: channel.value,
@@ -270,6 +285,16 @@ const headerActions = computed(() => {
 				copyToClipboard(`${url}/channels/${channel.value.id}`);
 			},
 		});
+
+		if (channel.value.federationEnabled && channel.value.federatedAddress) {
+			headerItems.push({
+				icon: 'ti ti-world',
+				text: i18n.ts._channel.federatedAddressCopy,
+				handler: async (): Promise<void> => {
+					copyFederatedAddress();
+				},
+			});
+		}
 
 		if (isSupportShare()) {
 			headerItems.push({
@@ -402,6 +427,35 @@ definePage(() => ({
 
 .description {
 	padding: 16px;
+}
+
+.federationBar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 16px;
+	border-bottom: solid 0.5px var(--MI_THEME-divider);
+}
+
+.federationBadge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 0.8em;
+	font-weight: 600;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-accent);
+}
+
+.federationAddress {
+	font-size: 0.9em;
+	opacity: 0.88;
+	word-break: break-all;
+	flex: 1;
+	min-width: 140px;
 }
 
 .sensitiveIndicator {

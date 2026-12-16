@@ -280,10 +280,19 @@
 }
 
 .channel {
-	opacity: 0.7;
-	font-size: 80%;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 8px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	border: 1px solid color-mix(in srgb, var(--pakki-channel-color, var(--MI_THEME-accent)) 38%, transparent);
+	background: color-mix(in srgb, var(--pakki-channel-color, var(--MI_THEME-accent)) 12%, transparent);
+	color: var(--pakki-channel-color, var(--MI_THEME-fg));
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
 	text-decoration: none;
-	color: inherit;
 }
 
 .noteFooter {
@@ -502,10 +511,6 @@
 		color: var(--pakki-fg-muted);
 		opacity: 1;
 		font-size: 0.84em;
-	}
-
-	.channel {
-		display: none !important;
 	}
 
 	.quoteNote {

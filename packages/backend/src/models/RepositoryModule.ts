@@ -65,6 +65,7 @@ const REPO_ENTRIES: ReadonlyArray<readonly [symbol, EntityTarget<ObjectLiteral>]
 	[DI.promoReadsRepository, M.MiPromoRead],
 	[DI.relaysRepository, M.MiRelay],
 	[DI.channelsRepository, M.MiChannel],
+	[DI.channelBlocksRepository, M.MiChannelBlock],
 	[DI.channelFollowingsRepository, M.MiChannelFollowing],
 	[DI.channelFavoritesRepository, M.MiChannelFavorite],
 	[DI.channelMutingRepository, M.MiChannelMuting],
