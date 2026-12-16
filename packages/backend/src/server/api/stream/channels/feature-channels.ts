@@ -375,9 +375,9 @@ export class PariDashChannel extends Channel {
 	public onMessage(type: string, body: JsonValue) {
 		const now = Date.now();
 		if (type === 'state' && isJsonObject(body)) {
-			if (now - this.lastStateAt < 55) return;
+			if (now - this.lastStateAt < 35) return;
 			const x = typeof body.x === 'number' && Number.isFinite(body.x) ? Math.max(-5, Math.min(5, body.x)) : null;
-			const trackPos = typeof body.trackPos === 'number' && Number.isFinite(body.trackPos) ? Math.max(-1e8, Math.min(1e8, body.trackPos)) : null;
+			const trackPos = typeof body.trackPos === 'number' && Number.isFinite(body.trackPos) ? Math.max(-1e12, Math.min(1e12, body.trackPos)) : null;
 			const speed = typeof body.speed === 'number' && Number.isFinite(body.speed) ? Math.max(0, Math.min(240, body.speed)) : null;
 			const themeId = typeof body.themeId === 'number' && Number.isInteger(body.themeId) ? Math.max(0, Math.min(15, body.themeId)) : 0;
 			const nitro = body.nitro === true;
@@ -409,7 +409,7 @@ export class PariDashChannel extends Channel {
 				kind,
 			});
 		} else if (type === 'pickup' && isJsonObject(body)) {
-			const pickupId = typeof body.pickupId === 'number' && Number.isInteger(body.pickupId) && body.pickupId >= -1e7 && body.pickupId <= 1e7 ? body.pickupId : null;
+			const pickupId = typeof body.pickupId === 'number' && Number.isInteger(body.pickupId) && body.pickupId >= -1e9 && body.pickupId <= 1e9 ? body.pickupId : null;
 			if (pickupId == null) return;
 			const key = this.claimedKey();
 			const name = this.getDisplayName();

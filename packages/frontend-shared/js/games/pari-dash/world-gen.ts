@@ -6,7 +6,6 @@
 import { LANE_X } from './scene-3d.js';
 import type { VehicleKind } from './scene-3d.js';
 
-export const WORLD_EPOCH_SEC = 1_760_000_000;
 export const TRAFFIC_FLOW_SPEED = 18; // Uniform m/s so adjacent lanes never drift into a 4-lane wall
 export const WAVE_LEN = 36;
 export const NITRO_SLOT_LEN = 380;

@@ -26,6 +26,7 @@
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
+	transition: transform 220ms var(--pakki-ease-out), opacity 180ms var(--pakki-ease-out);
 }
 
 .mobileDockIndicator {
@@ -64,6 +65,13 @@
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 	background: var(--pakki-surface-nested);
+}
+
+:global(body[data-game-playing='1']) .mobileBottomBar,
+:global(body[data-game-playing='1']) .mobileFab {
+	opacity: 0;
+	pointer-events: none;
+	transform: translateY(calc(100% + 40px));
 }
 
 .mobileBottomBtn {
@@ -127,7 +135,7 @@
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
-	transition: transform 140ms var(--pakki-ease-press), background-color 140ms var(--pakki-ease-out);
+	transition: transform 200ms var(--pakki-ease-out), opacity 180ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -394,6 +402,7 @@
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
+	transition: transform 220ms var(--pakki-ease-out), opacity 180ms var(--pakki-ease-out);
 }
 
 .popoverItem {

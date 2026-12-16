@@ -89,6 +89,10 @@ watch(rootEl, () => {
 	border-top: solid 0.5px var(--MI_THEME-divider);
 }
 
+:global(body[data-game-playing='1']) .root {
+	display: none;
+}
+
 .item {
 	padding: 12px 0;
 

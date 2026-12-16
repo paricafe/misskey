@@ -16,7 +16,6 @@ import {
 	getWorldVehiclesInView,
 	pickSafeStartLaneX,
 	TRAFFIC_FLOW_SPEED,
-	WORLD_EPOCH_SEC,
 } from './world-gen.js';
 import type { PeerRenderInfo } from './scene-3d.js';
 import type {
@@ -258,7 +257,15 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	let nitroTimer = 0;
 	let nitroGraceTimer = 0;
 
-	const getWorldSec = (): number => (Date.now() + serverTimeOffsetMs) / 1000 - WORLD_EPOCH_SEC;
+	const getWorldSec = (): number => (Date.now() + serverTimeOffsetMs) / 1000 - worldSeed * 86_400;
+
+	const syncGamePlayingAttr = () => {
+		if (phase === 'playing') {
+			window.document.body.dataset.gamePlaying = '1';
+		} else {
+			delete window.document.body.dataset.gamePlaying;
+		}
+	};
 
 	// Multiplayer realtime channel state
 	let channel: PariDashChannelAdapter | null = null;
@@ -406,7 +413,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			node.el.className = `pari-dash-edge-ind pari-dash-edge-ind--${item.edge}`;
 			node.el.style.setProperty('--pd-peer-color', theme.swatch);
 			node.el.style.left = `${item.leftPct.toFixed(1)}%`;
-			node.el.style.top = `${item.topPct.toFixed(1)}%`;
+			node.el.style.top = item.edge === 'bottom' ? '' : `${item.topPct.toFixed(1)}%`;
 			const shortName = item.peer.name.length > 7 ? `${item.peer.name.slice(0, 6)}…` : item.peer.name;
 			node.labelEl.textContent = `${shortName} ${item.distM}m`;
 		}
@@ -473,6 +480,8 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		channel.onState((st) => {
 			if (!st.playerId || st.playerId === myPlayerId) return;
 			const now = Date.now();
+			const ageSec = Number.isFinite(st.ts) ? Math.max(0, Math.min(0.35, (now + serverTimeOffsetMs - st.ts) / 1000)) : 0;
+			const projectedTrackPos = st.trackPos + (st.playing ? st.speed * ageSec : 0);
 			const existing = peers.get(st.playerId);
 			if (!existing) {
 				peers.set(st.playerId, {
@@ -481,8 +490,8 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 					targetX: st.x,
 					visX: st.x,
 					vx: 0,
-					targetTrackPos: st.trackPos,
-					visTrackPos: st.trackPos,
+					targetTrackPos: projectedTrackPos,
+					visTrackPos: projectedTrackPos,
 					speed: st.speed,
 					themeId: st.themeId,
 					nitro: st.nitro,
@@ -495,9 +504,9 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			} else {
 				existing.name = st.name || existing.name;
 				existing.targetX = st.x;
-				existing.targetTrackPos = st.trackPos;
-				if (Math.abs(existing.visTrackPos - st.trackPos) > 14 || (!existing.playing && st.playing)) {
-					existing.visTrackPos = st.trackPos;
+				existing.targetTrackPos = projectedTrackPos;
+				if (Math.abs(existing.visTrackPos - projectedTrackPos) > 22 || (!existing.playing && st.playing)) {
+					existing.visTrackPos = projectedTrackPos;
 					existing.visX = st.x;
 					existing.rammedElapsed = 0;
 				}
@@ -570,6 +579,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 	};
 
 	const renderMainOverlay = () => {
+		syncGamePlayingAttr();
 		updateOnlineBadge();
 		if (phase === 'playing') {
 			mainOverlay.hidden = true;
@@ -748,7 +758,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		if (livePeerPositions.length > 0) {
 			livePeerPositions.sort((a, b) => a - b);
 			const medianPos = livePeerPositions[Math.floor(livePeerPositions.length / 2)]!;
-			trackPos = medianPos - 18;
+			trackPos = medianPos - 10;
 		} else {
 			trackPos = Math.round(worldSec * TRAFFIC_FLOW_SPEED);
 		}
@@ -1322,7 +1332,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 				nextMilestone += 500;
 			}
 
-			if (now - lastNetSendAt >= 80) {
+			if (now - lastNetSendAt >= 65) {
 				lastNetSendAt = now;
 				broadcastState(true, effectiveSpeed);
 			}
@@ -1374,6 +1384,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 			window.removeEventListener('keydown', onKeyDown, true);
 			window.removeEventListener('keyup', onKeyUp, true);
 			delete window.document.body.dataset.gameKeyboardLock;
+			delete window.document.body.dataset.gamePlaying;
 			window.document.removeEventListener('visibilitychange', onVisibilityChange);
 			if (channel) {
 				channel.sendLeave();

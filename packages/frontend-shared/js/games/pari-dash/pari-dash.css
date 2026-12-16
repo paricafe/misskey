@@ -216,6 +216,9 @@
 
 .pari-dash-edge-ind--bottom {
 	flex-direction: column-reverse;
+	top: auto;
+	bottom: max(12px, env(safe-area-inset-bottom));
+	transform: translate(-50%, 0);
 }
 
 .pari-dash-edge-ind--left {
