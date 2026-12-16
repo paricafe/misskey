@@ -161,6 +161,9 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(button.classList.contains(modalStyles.originInUse)).toBe(true);
 		expect(surface.style.getPropertyValue('--pakki-button-inset')).toBe('88px 208px');
 		expect(surface.style.getPropertyValue('--pakki-button-offset')).toBe('-522px 298px');
+		expect(surface.style.getPropertyValue('--pakki-button-width')).toBe('204px');
+		expect(surface.style.getPropertyValue('--pakki-button-height')).toBe('44px');
+		expect(surface.style.getPropertyValue('--pakki-button-form-scale')).toBe(String(44 / 220));
 		act(() => { vi.advanceTimersByTime(400); });
 		rect.mockReturnValue(new DOMRect(16, 424, 204, 44));
 		act(() => { modal.current?.close({ useSendAnimation: sent }); });
@@ -211,14 +214,22 @@ describe('Batch 1.2 overlay React components', () => {
 			act(() => { vi.advanceTimersToNextFrame(); });
 		};
 		resize(528);
+		expect(read('compose-dock')).toBe('516px');
 		expect(read('compose-edge')).toBe('516px');
 		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '180ms');
 		resize(504, mode === 'layout' ? 0 : 16);
+		expect(read('compose-top')).toBe(mode === 'layout' ? '0px' : '16px');
+		expect(read('compose-dock')).toBe('492px');
 		expect(read('compose-edge')).toBe(mode === 'layout' ? '492px' : '508px');
 		expect(read('compose-limit')).toBe('480px');
+		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '164ms');
+		act(() => { vi.advanceTimersByTime(180); });
+		resize(500, mode === 'layout' ? 0 : 16);
+		expect(read('compose-dock')).toBe('488px');
 		expect(read('lift-time')).toBe('0ms');
 		resize(844);
 		expect(read('compose-edge')).toBe('768px');
+		act(() => { vi.advanceTimersByTime(180); });
 		if (mode !== 'layout') {
 			const editor = surface.querySelector('textarea')!;
 			const focus = vi.spyOn(editor, 'focus');
@@ -238,6 +249,7 @@ describe('Batch 1.2 overlay React components', () => {
 		}
 		resize(460);
 		expect(read('compose-edge')).toBe('448px');
+		act(() => { vi.advanceTimersByTime(180); });
 		if (mode !== 'layout') {
 			// WebKit moves the fixed root before visualViewport reports the pan.
 			vi.stubGlobal('innerHeight', 383);
@@ -266,6 +278,40 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
 		resize(430);
 		expect(read('compose-edge')).toBe('768px');
+	});
+
+	it('tracks initial WebKit fixed-root shifts when the compose editor autofocused before modal mount effects and covers #misskey_app without inert', () => {
+		vi.useFakeTimers();
+		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerHeight', 844);
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		window.document.body.appendChild(app);
+
+		function AutofocusComposeSurface() {
+			return createElement('div', { 'data-pakki-compose-dialog': true },
+				createElement('textarea', {
+					ref: (el: HTMLTextAreaElement | null) => {
+						el?.focus({ preventScroll: true });
+					},
+				}));
+		}
+
+		mount(createElement(PakkiModal, {
+			preferType: 'dialog',
+			isSmartphone: true,
+			isTouchUsing: true,
+		}, createElement(AutofocusComposeSurface)));
+		expect(app.getAttribute('aria-hidden')).toBe('true');
+		expect(app.inert).toBe(false);
+		const surface = window.document.querySelector<HTMLElement>('[data-pakki-compose-dialog]')!;
+		const root = surface.closest('[data-pakki-modal-type]')!;
+		const bounds = vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -42, 390, 844));
+		act(() => { vi.advanceTimersToNextFrame(); });
+		expect(surface.style.getPropertyValue('--pakki-compose-top')).toBe('42px');
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 42px');
+		bounds.mockRestore();
 	});
 
 	it('does not refocus a closing confirmation button after autofocus took the initial focus', () => {

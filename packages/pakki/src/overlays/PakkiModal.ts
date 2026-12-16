@@ -249,9 +249,15 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			const buttonStyle = window.getComputedStyle(dialogOrigin);
 			const insetX = (target.width - source.width) / 2;
 			const insetY = (target.height - source.height) / 2;
+			const sx = source.width / target.width;
+			const sy = source.height / target.height;
 			surface.style.setProperty('--pakki-button-inset', `${insetY}px ${insetX}px`);
 			surface.style.setProperty('--pakki-button-offset', `${dx - insetX}px ${docked ? insetY : dy - insetY}px`);
-			surface.style.setProperty('--pakki-button-scale', `${source.width / target.width} ${source.height / target.height}`);
+			surface.style.setProperty('--pakki-button-scale', `${sx} ${sy}`);
+			surface.style.setProperty('--pakki-button-width', `${source.width}px`);
+			surface.style.setProperty('--pakki-button-height', `${source.height}px`);
+			surface.style.setProperty('--pakki-button-inv-scale', `${target.width / source.width} ${target.height / source.height}`);
+			surface.style.setProperty('--pakki-button-form-scale', `${Math.min(1, sx, sy)}`);
 			surface.style.setProperty('--pakki-button-radius', buttonStyle.borderTopLeftRadius);
 			surface.style.setProperty('--pakki-button-color', buttonStyle.backgroundColor);
 			surface.style.setProperty('--pakki-button-font', buttonStyle.fontSize);
@@ -417,7 +423,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				returnFocusTo: returnFocusTo ?? anchorElement ?? undefined,
 				escInInputs,
 				isolate: !hasInteractionWithOtherFocusTrappedEls,
-				coveredBy: portal && (docked || (modalType === 'dialog' && rootElRef.current.querySelector('[aria-modal="true"]')))
+				coveredBy: portal && (docked || (modalType === 'dialog' && rootElRef.current.querySelector('[aria-modal="true"], [data-pakki-compose-dialog]')))
 					? rootElRef.current : undefined,
 			});
 			const activeEl = window.document.activeElement;
