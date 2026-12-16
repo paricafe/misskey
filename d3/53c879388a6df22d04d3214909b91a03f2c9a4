@@ -1,0 +1,393 @@
+packages/pakki/src/host/PakkiStandaloneProviders.ts
+  2f48f90103d3d9d9 41,45,49,371-377
+packages/pakki/src/pages/core-routes.ts
+  2f48f90103d3d9d9 18-24
+packages/pakki/src/emoji/emoji-picker-controller.ts
+  2f48f90103d3d9d9 6-8,72-73,80,88-93,105,114-119,133-134,143-145
+packages/frontend/public/loader/boot.js
+  2f48f90103d3d9d9 142-150
+packages/pakki/src/runtime/session.ts
+  2f48f90103d3d9d9 123-127,129-130,166,179-183,338
+packages/pakki/src/drive/PakkiDriveFolderSelectDialog.ts
+  2f48f90103d3d9d9 8,86-87
+packages/pakki/src/host/create-pakki-bridge.ts
+  2f48f90103d3d9d9 36,564,612,616,673,677,738,746,754,781-787
+packages/pakki/src/drive/PakkiUploaderDialog.ts
+  2f48f90103d3d9d9 9,257-258
+packages/pakki/src/host/media-and-emoji-helpers.ts
+  2f48f90103d3d9d9 26,196,235,244,257
+packages/pakki/src/overlays/PakkiOverlayHost.ts
+  2f48f90103d3d9d9 12,371-389,391,394-397,399
+packages/pakki/src/boot.tsx
+  2f48f90103d3d9d9 29-33
+packages/pakki/src/runtime/i18n.ts
+  2f48f90103d3d9d9 51-64,69-71
+packages/pakki/src/ui/PakkiTabDeck.ts
+  2f48f90103d3d9d9 35,174,177-179
+packages/pakki/src/pages/chat/pakki-chat-types.ts
+  2f48f90103d3d9d9 8
+packages/pakki/src/runtime/idb.ts
+  2f48f90103d3d9d9 16-18,20-31,44,132,136-142,144,155,159-164,166-169,171,175-182,184,188-205
+packages/pakki/src/drive/PakkiFileCaptionEditWindow.ts
+  2f48f90103d3d9d9 10,128-129
+packages/pakki/src/pages/tools/PakkiNotFoundPage.ts
+  2f48f90103d3d9d9 12-13
+packages/pakki/src/drive/PakkiUserSelectDialog.ts
+  2f48f90103d3d9d9 13,256-257
+packages/pakki/src/host/create-settings-bridge.ts
+  2f48f90103d3d9d9 27,361-362,375,380-386,418-426,533,551,564,671,681,691-694,704-707
+packages/pakki/src/drive/PakkiDriveFileSelectDialog.ts
+  2f48f90103d3d9d9 8,92-93
+packages/pakki/src/composer/PakkiPostFormDialog.ts
+  2f48f90103d3d9d9 7,113-114
+packages/pakki/src/overlays/PakkiMediaLightbox.ts
+  2f48f90103d3d9d9 24,947-948
+packages/pakki/src/composer/post-form-controller.ts
+  2f48f90103d3d9d9 7-9,33-35,41-52,55-58,60
+packages/pakki/src/drive/drive-launchers.ts
+  2f48f90103d3d9d9 8,50,52-70,72,75,79,86,88-107,109,112,116,176,178-204,206,209,213,311,319-323,335,343,351,360,369,371-395,397,400,404,411,413-437,439,442,446
+packages/pakki/src/emoji/PakkiEmojiPickerDialog.ts
+  2f48f90103d3d9d9 11,175-176
+packages/pakki/src/host/note-and-user-menus.ts
+  2f48f90103d3d9d9 255-261,316-319,528-531,637-640,735-738
+packages/pakki/src/overlays/lazy-overlay.ts
+  2f48f90103d3d9d9 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d353c879388a6df22d04d3214909b91a03f2c9a4",
+  "prompts": {
+    "2f48f90103d3d9d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27eec-3cdd-79f3-83dc-a74716fdf78a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2294,
+      "total_deletions": 677,
+      "accepted_lines": 1507,
+      "overriden_lines": 194,
+      "per_file_stats": {
+        "packages/frontend/src/components/MkTabs.vue": {
+          "additions": 265,
+          "deletions": 35,
+          "accepted_lines": 265
+        },
+        "packages/pakki/src/pages/core-routes.ts": {
+          "additions": 15,
+          "deletions": 10,
+          "accepted_lines": 7,
+          "overriden_lines": 4
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "additions": 76,
+          "deletions": 46,
+          "accepted_lines": 7,
+          "overriden_lines": 21
+        },
+        "packages/pakki/src/emoji/emoji-catalog.ts": {
+          "additions": 27
+        },
+        "packages/pakki/src/drive/PakkiUploaderDialog.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/note/PakkiSubNoteContent.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationItem.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/pages/user/PakkiUserPage.ts": {
+          "additions": 6,
+          "deletions": 4,
+          "overriden_lines": 4
+        },
+        "packages/pakki/src/note/PakkiNoteFooter.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/note/PakkiReactionPill.ts": {
+          "additions": 18,
+          "deletions": 9,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/ui/PakkiTabDeck.ts": {
+          "additions": 5,
+          "deletions": 1,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/pages/recap/PakkiRecapCover.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/drive/PakkiDriveFileSelectDialog.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/shell/PakkiApp.ts": {
+          "additions": 53,
+          "deletions": 39,
+          "accepted_lines": 34,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/note/PakkiBlurhashCanvas.ts": {
+          "additions": 89,
+          "deletions": 22,
+          "overriden_lines": 18
+        },
+        "packages/pakki/src/pages/chat/PakkiChatMessageItem.ts": {
+          "additions": 12,
+          "deletions": 9,
+          "overriden_lines": 9
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 34,
+          "deletions": 13,
+          "accepted_lines": 1,
+          "overriden_lines": 12
+        },
+        "packages/pakki/src/overlays/PakkiMediaLightbox.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/overlays/PakkiOverlayHost.ts": {
+          "additions": 29,
+          "deletions": 17,
+          "accepted_lines": 29
+        },
+        "packages/pakki/src/drive/PakkiFileCaptionEditWindow.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/note/pakki-note-actions.ts": {
+          "additions": 44,
+          "deletions": 23,
+          "accepted_lines": 1,
+          "overriden_lines": 19
+        },
+        "packages/pakki/src/host/create-settings-bridge.ts": {
+          "additions": 34,
+          "deletions": 27,
+          "accepted_lines": 34
+        },
+        "packages/frontend/src/components/MkTimelineSwiper.vue": {
+          "additions": 7,
+          "deletions": 11,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/runtime/i18n.ts": {
+          "additions": 17,
+          "deletions": 1,
+          "accepted_lines": 17
+        },
+        "packages/pakki/src/ui/PakkiVirtualList.ts": {
+          "additions": 11,
+          "deletions": 5,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/ui/shared-gesture-state.ts": {
+          "additions": 11,
+          "deletions": 4,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/emoji/emoji-picker-controller.ts": {
+          "additions": 24,
+          "deletions": 6,
+          "accepted_lines": 24
+        },
+        "packages/pakki/src/host/note-and-user-menus.ts": {
+          "additions": 27,
+          "deletions": 9,
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/pages/shared/PakkiNotesTimeline.ts": {
+          "additions": 13,
+          "deletions": 5,
+          "accepted_lines": 2,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/drive/PakkiDriveFolderSelectDialog.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/page-header-tabs-swipe.test.ts": {
+          "additions": 331,
+          "accepted_lines": 331
+        },
+        "packages/pakki/src/host/nav-model.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/pages/chat/pakki-chat-types.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/composer/PakkiPostFormEmojiEditor.ts": {
+          "additions": 10
+        },
+        "packages/pakki/src/pages/note/PakkiNotePage.ts": {
+          "additions": 62,
+          "deletions": 21,
+          "accepted_lines": 4,
+          "overriden_lines": 14
+        },
+        "packages/pakki/src/composer/post-form-controller.ts": {
+          "additions": 33,
+          "deletions": 19,
+          "accepted_lines": 25
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPickerSection.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/note/PakkiReactionIcon.ts": {
+          "additions": 7,
+          "deletions": 7,
+          "overriden_lines": 6
+        },
+        "packages/pakki/src/host/create-pakki-bridge.ts": {
+          "additions": 117,
+          "deletions": 50,
+          "accepted_lines": 43,
+          "overriden_lines": 16
+        },
+        "packages/pakki/src/runtime/idb.ts": {
+          "additions": 65,
+          "deletions": 13,
+          "accepted_lines": 65
+        },
+        "packages/pakki/src/note/pakki-media-list.module.scss": {
+          "additions": 1,
+          "deletions": 3,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/host/media-and-emoji-helpers.ts": {
+          "additions": 5,
+          "deletions": 5,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 15,
+          "deletions": 6,
+          "accepted_lines": 6,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/note/pakki-thread-card.module.scss": {
+          "additions": 1
+        },
+        "packages/pakki/src/pages/tools/PakkiNotFoundPage.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/drive/drive-launchers.ts": {
+          "additions": 172,
+          "deletions": 117,
+          "accepted_lines": 172
+        },
+        "packages/pakki/src/overlays/lazy-overlay.ts": {
+          "additions": 77,
+          "deletions": 10,
+          "accepted_lines": 67
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "additions": 45,
+          "deletions": 3,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/note/PakkiUrlPreview.ts": {
+          "additions": 5,
+          "deletions": 4,
+          "overriden_lines": 4
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 20,
+          "deletions": 7,
+          "accepted_lines": 18
+        },
+        "packages/pakki/src/mfm/use-morph-popover.ts": {
+          "additions": 12,
+          "deletions": 10,
+          "overriden_lines": 6
+        },
+        "packages/pakki/src/timeline/timeline-thread.ts": {
+          "additions": 48,
+          "deletions": 3,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/ui/PakkiSwiper.ts": {
+          "additions": 11,
+          "deletions": 12,
+          "accepted_lines": 3,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/mfm/PakkiInstanceMorphPopover.ts": {
+          "additions": 7,
+          "deletions": 6,
+          "overriden_lines": 6
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPickerDialog.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/composer/PakkiPostFormDialog.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/overlays/PakkiTooltip.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "overriden_lines": 3
+        },
+        "packages/frontend/src/components/global/MkPageHeader.tabs.vue": {
+          "additions": 261,
+          "deletions": 31,
+          "accepted_lines": 261
+        },
+        "packages/pakki/src/ui/PakkiPullToRefresh.ts": {
+          "additions": 38,
+          "deletions": 12,
+          "accepted_lines": 3,
+          "overriden_lines": 8
+        },
+        "packages/pakki/src/note/PakkiNoteBody.ts": {
+          "additions": 1
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 17,
+          "deletions": 8,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/drive/PakkiUserSelectDialog.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 6,
+          "deletions": 5,
+          "accepted_lines": 1,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/host/PakkiStandaloneProviders.ts": {
+          "additions": 61,
+          "deletions": 15,
+          "accepted_lines": 10,
+          "overriden_lines": 7
+        }
+      }
+    }
+  }
+}
