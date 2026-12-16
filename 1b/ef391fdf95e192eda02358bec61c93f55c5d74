@@ -1,0 +1,82 @@
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  a2462eabeb2c6a86 10,357,364
+packages/pakki/src/pages/core-routes.ts
+  a2462eabeb2c6a86 7,11-13,15,19,54-56,202
+packages/pakki/src/shell/PakkiTopBar.ts
+  a2462eabeb2c6a86 21,31,38,79,90,114,116
+packages/pakki/test/pakki-shell-app.test.ts
+  a2462eabeb2c6a86 28,30,2428-2537
+packages/pakki/src/shell/PakkiQuickComposer.ts
+  a2462eabeb2c6a86 27,42,61
+packages/pakki/src/core/host-context.ts
+  a2462eabeb2c6a86 10-14,16,28-39
+packages/pakki/test/pakki-host-bridge.test.ts
+  a2462eabeb2c6a86 17-18,111,123-124,132-145
+packages/pakki/src/composer/post-form-controller.ts
+  a2462eabeb2c6a86 7,9-10,41-44,48
+packages/pakki/src/ui/PakkiPageHeader.ts
+  a2462eabeb2c6a86 8,77,108
+packages/pakki/src/shell/PakkiApp.ts
+  a2462eabeb2c6a86 7,21,93-103,105-108,112-113,115-120,167-176,208,373-374,710,727,732,734-736
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "1bef391fdf95e192eda02358bec61c93f55c5d74",
+  "prompts": {
+    "a2462eabeb2c6a86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f29-41c5-72a3-bfff-1ce92c21853f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 266,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/shell/PakkiApp.ts": {
+          "accepted_lines": 44
+        },
+        "packages/frontend/src/components/global/MkPageHeader.tabs.vue": {
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/components/MkTabs.vue": {
+          "accepted_lines": 15
+        },
+        "packages/pakki/test/pakki-shell-app.test.ts": {
+          "accepted_lines": 114
+        },
+        "packages/pakki/src/ui/PakkiPageHeader.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/shell/PakkiQuickComposer.ts": {
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkTimelineSwiper.vue": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/composer/post-form-controller.ts": {
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/pages/core-routes.ts": {
+          "accepted_lines": 10
+        },
+        "packages/pakki/test/pakki-host-bridge.test.ts": {
+          "accepted_lines": 22
+        },
+        "packages/pakki/src/shell/PakkiTopBar.ts": {
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/core/host-context.ts": {
+          "accepted_lines": 20
+        }
+      }
+    }
+  }
+}
