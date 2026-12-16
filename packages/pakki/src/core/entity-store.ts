@@ -29,6 +29,7 @@ const userListeners = new Map<string, Set<() => void>>();
 const noteDeletedListeners = new Set<(noteId: string) => void>();
 const anyNoteEventListeners = new Set<(event: PakkiNoteUpdatedEvent) => void>();
 const noteEventListenersById = new Map<string, Set<(event: PakkiNoteUpdatedEvent) => void>>();
+const timelineCacheInvalidationListeners = new Set<() => void>();
 
 function hasShallowChanges(prev: Record<string, unknown>, incoming: Record<string, unknown>): boolean {
 	for (const key of Object.keys(incoming)) {
@@ -292,6 +293,19 @@ export function subscribeNoteEventsForId(noteId: string, listener: (event: Pakki
 		set.delete(listener);
 		if (set.size === 0) noteEventListenersById.delete(noteId);
 	};
+}
+
+export function subscribePakkiTimelineCacheInvalidation(listener: () => void): () => void {
+	timelineCacheInvalidationListeners.add(listener);
+	return () => {
+		timelineCacheInvalidationListeners.delete(listener);
+	};
+}
+
+export function invalidatePakkiTimelineCache(): void {
+	for (const fn of [...timelineCacheInvalidationListeners]) {
+		fn();
+	}
 }
 
 export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {

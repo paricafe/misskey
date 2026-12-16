@@ -18,6 +18,7 @@ import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot } from '../co
 
 type PakkiTopBarProps = {
 	snapshot: PakkiSnapshot;
+	visible?: boolean;
 	showSearch: boolean;
 	actions: PakkiBridgeActions;
 	overlay: PakkiOverlayState;
@@ -27,12 +28,14 @@ type PakkiTopBarProps = {
 
 export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	snapshot,
+	visible,
 	showSearch,
 	actions,
 	overlay,
 	onSetOverlay,
 	onScrollToTop,
 }) => {
+	const isVisible = visible ?? snapshot.isTimelineRoute;
 	const headerRef = useRef<HTMLElement | null>(null);
 	const tabListWrapRef = useRef<HTMLDivElement | null>(null);
 	const tabListRef = useRef<HTMLDivElement | null>(null);
@@ -73,7 +76,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		const indicator = indicatorRef.current;
 		if (!main || !indicator) return;
 		return trackTabPan(main, indicator, 'timeline', snapshot.timelineTabs, snapshot.timelineSrc, tabElsRef.current);
-	}, [indicatorRef, isMobile, snapshot.isTimelineRoute, snapshot.timelineSrc, snapshot.timelineTabs]);
+	}, [indicatorRef, isMobile, isVisible, snapshot.timelineSrc, snapshot.timelineTabs]);
 
 	useLayoutEffect(() => {
 		measureIndicator();
@@ -84,7 +87,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		observer.observe(listEl);
 		observer.observe(wrapEl);
 		return () => observer.disconnect();
-	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile, snapshot.user != null]);
+	}, [measureIndicator, isVisible, tabsSignature, isMobile, snapshot.user != null]);
 
 	useEffect(() => {
 		if (!hasIndicator) {
@@ -108,9 +111,9 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		return () => {
 			el.removeEventListener('touchmove', guardTouchMove);
 		};
-	}, [isMobile, snapshot.isTimelineRoute]);
+	}, [isMobile, isVisible]);
 
-	if (!snapshot.isTimelineRoute) {
+	if (!isVisible) {
 		return null;
 	}
 

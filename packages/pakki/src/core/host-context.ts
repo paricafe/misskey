@@ -7,7 +7,13 @@ import { createContext, createElement, useContext, useSyncExternalStore } from '
 import type { ReactNode } from 'react';
 import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from './types.js';
 
+export type PakkiShownRouteState = {
+	fullPath: string;
+	isTimelineRoute: boolean;
+};
+
 const PakkiHostContext = createContext<PakkiBridge | null>(null);
+const PakkiShownRouteContext = createContext<PakkiShownRouteState | null>(null);
 
 export function PakkiHostProvider({
 	bridge,
@@ -17,6 +23,20 @@ export function PakkiHostProvider({
 	children?: ReactNode;
 }) {
 	return createElement(PakkiHostContext.Provider, { value: bridge }, children);
+}
+
+export function PakkiShownRouteProvider({
+	value,
+	children,
+}: {
+	value: PakkiShownRouteState;
+	children?: ReactNode;
+}) {
+	return createElement(PakkiShownRouteContext.Provider, { value }, children);
+}
+
+export function useOptionalPakkiShownRoute(): PakkiShownRouteState | null {
+	return useContext(PakkiShownRouteContext);
 }
 
 const noopSubscribe = () => () => {};

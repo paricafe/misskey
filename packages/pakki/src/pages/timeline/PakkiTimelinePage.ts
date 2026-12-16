@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { getPakkiNote, ingestPakkiNotes, visiblePakkiNote } from '../../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
@@ -354,13 +354,14 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const { className, style } = props ?? {};
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
+	const shownRoute = useOptionalPakkiShownRoute();
 
 	const signedIn = Boolean(snapshot?.user);
 	const currentUserId = snapshot?.user?.id ?? '';
 	const ltlAvailable = snapshot?.ltlAvailable ?? true;
 	const gtlAvailable = snapshot?.gtlAvailable ?? true;
 	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
-	const isManagedTimeline = Boolean(snapshot?.isTimelineRoute);
+	const isManagedTimeline = Boolean(shownRoute ? shownRoute.isTimelineRoute : snapshot?.isTimelineRoute);
 
 	const [guestSrc, setGuestSrc] = useState<PakkiTimelineSrc>(() => (
 		getFallbackPakkiTimelineFeedKey({ signedIn: false, ltlAvailable, gtlAvailable }) ?? 'local'

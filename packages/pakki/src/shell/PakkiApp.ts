@@ -4,7 +4,7 @@
  */
 
 import { Suspense, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { PakkiHostProvider } from '../core/host-context.js';
+import { PakkiHostProvider, PakkiShownRouteProvider } from '../core/host-context.js';
 import { PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen, pakkiPanDistance } from '../core/pakki-motion.js';
 import {
 	getPakkiReactRoutesVersion,
@@ -18,7 +18,7 @@ import { capturePakkiProfile } from '../ui/pakki-profile-motion.js';
 import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
 import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from './h.js';
-import { isPakkiPeerRoute, shouldUseWideLayout } from './layout-rules.js';
+import { isPakkiPeerRoute, isTimelinePath, shouldUseWideLayout } from './layout-rules.js';
 import { PakkiNavRail } from './PakkiNavRail.js';
 import { PakkiSideDrawer } from './PakkiSideDrawer.js';
 import { PakkiTopBar } from './PakkiTopBar.js';
@@ -90,22 +90,34 @@ function findTouchById(touches: TouchList, id: number): Touch | null {
 	return null;
 }
 
-function PakkiPageSlot({ route, fallback }: { route: PakkiReactRouteMatch; fallback: ReactNode }) {
-	// Defer the path, not the match object which is recreated on every shell update.
-	const path = useDeferredValue(route.context.fullPath);
-	const previous = !route.entry.sharedMotion && path !== route.context.fullPath ? matchPakkiReactRoute(path) : null;
-	const shown = previous ?? route;
+function PakkiPageSlot({
+	shown,
+	isPending,
+	shownIsTimelineRoute,
+	fallback,
+}: {
+	shown: PakkiReactRouteMatch;
+	isPending: boolean;
+	shownIsTimelineRoute: boolean;
+	fallback: ReactNode;
+}) {
 	const page = useMemo(() => shown.entry.render(shown.params, shown.context), [shown.entry, shown.context.fullPath]);
+	const shownRouteValue = useMemo(
+		() => ({ fullPath: shown.context.fullPath, isTimelineRoute: shownIsTimelineRoute }),
+		[shown.context.fullPath, shownIsTimelineRoute],
+	);
 	return h('div', {
 		className: shellStyles.pageSlot,
 		'data-pakki-react-route': shown.entry.id,
-		'aria-busy': previous ? true : undefined,
-		inert: !!previous,
+		'aria-busy': isPending ? true : undefined,
+		inert: isPending,
 	},
-	h(PakkiErrorBoundary, {
-		resetKey: shown.context.fullPath,
-		label: shown.entry.id,
-	}, h(Suspense, { fallback }, page)),
+	h(PakkiShownRouteProvider, { value: shownRouteValue },
+		h(PakkiErrorBoundary, {
+			resetKey: shown.context.fullPath,
+			label: shown.entry.id,
+		}, h(Suspense, { fallback }, page)),
+	),
 	);
 }
 
@@ -152,6 +164,16 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 	}, []);
 
 	const matchedReactRoute = matchPakkiReactRoute(snapshot.fullPath);
+	// Defer the path, not the match object which is recreated on every shell update.
+	const targetFullPath = matchedReactRoute?.context.fullPath ?? snapshot.fullPath;
+	const deferredFullPath = useDeferredValue(targetFullPath);
+	const previousReactRoute = matchedReactRoute && !matchedReactRoute.entry.sharedMotion && deferredFullPath !== targetFullPath
+		? matchPakkiReactRoute(deferredFullPath)
+		: null;
+	const shownReactRoute = previousReactRoute ?? matchedReactRoute;
+	const shownIsTimelineRoute = previousReactRoute
+		? Boolean(snapshot.user) && isTimelinePath(previousReactRoute.context.fullPath)
+		: snapshot.isTimelineRoute;
 	const wideLayout = shouldUseWideLayout(snapshot.fullPath, snapshot.pageNeedWideArea, wideOverride) || Boolean(matchedReactRoute?.entry.wide);
 	const isMobile = snapshot.viewport === 'mobile';
 	const isPeerRoute = isPakkiPeerRoute(
@@ -183,7 +205,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		if (bar) observer.observe(bar);
 		if (lead) observer.observe(lead);
 		return () => observer.disconnect();
-	}, [chromeless, snapshot.isTimelineRoute, snapshot.viewport]);
+	}, [chromeless, shownIsTimelineRoute, snapshot.viewport]);
 
 	const drawerOpen = overlay.kind === 'drawer';
 	const drawerOpenRef = useRef(drawerOpen);
@@ -348,8 +370,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 	}, [snapshot.viewport]);
 
 	useLayoutEffect(() => {
-		window.document.body.dataset.pakkiTimelineManaged = String(snapshot.isTimelineRoute);
-	}, [snapshot.isTimelineRoute]);
+		window.document.body.dataset.pakkiTimelineManaged = String(shownIsTimelineRoute);
+	}, [shownIsTimelineRoute]);
 
 	usePakkiLayoutMotion(stageElRef, `${snapshot.viewport}:${wideLayout}`,
 		snapshot.animation && !matchedReactRoute?.entry.chromeless && !isDrawerDragging && !navDrag.active);
@@ -685,6 +707,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			},
 			h(PakkiTopBar, {
 				snapshot,
+				visible: shownIsTimelineRoute,
 				showSearch: hideRightRail,
 				actions: bridge.actions,
 				overlay,
@@ -701,13 +724,16 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				h(PakkiQuickComposer, {
 					key: snapshot.user?.id ?? snapshot.user?.username,
 					snapshot,
+					isTimelineRoute: shownIsTimelineRoute,
 					actions: bridge.actions,
 				}),
 			),
 
-			matchedReactRoute != null && h(PakkiPageSlot, {
+			shownReactRoute != null && h(PakkiPageSlot, {
 				key: snapshot.user?.id ?? snapshot.user?.username,
-				route: matchedReactRoute,
+				shown: shownReactRoute,
+				isPending: Boolean(previousReactRoute),
+				shownIsTimelineRoute,
 				fallback: routeLoadingFallback,
 			}),
 			),

@@ -4,10 +4,10 @@
  */
 
 import { createRef } from 'react';
-import { pakkiI18n } from '../core/runtime.js';
-import { renderLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
-import { mountPakkiOverlay, pakkiAlert } from '../overlays/PakkiOverlayHost.js';
+import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
 import { getAccount } from '../runtime/session.js';
+import { h } from '../shell/h.js';
+import { PakkiPostFormDialog } from './PakkiPostFormDialog.js';
 import { computePostFormDraftKey, usesLocalPostDraft } from './composer-context.js';
 import type { PakkiPostFormDialogProps } from './PakkiPostFormDialog.js';
 import type { PakkiPostFormHandle } from './composer-context.js';
@@ -38,26 +38,14 @@ export function pakkiPost(props: PakkiPostFormDialogProps = {}): Promise<void> {
 		handle.dispose();
 		resolve();
 	};
-	const handle = mountPakkiOverlay(() => renderLazyPakkiOverlay(
-		'post-form-dialog',
-		() => import('./PakkiPostFormDialog.js').then((m) => m.PakkiPostFormDialog),
-		{
-			...props,
-			formRef,
-			onClosed: () => {
-				close();
-				props.onClosed?.();
-			},
-		},
-		(err) => {
+	const handle = mountPakkiOverlay(() => h(PakkiPostFormDialog, {
+		...props,
+		formRef,
+		onClosed: () => {
 			close();
 			props.onClosed?.();
-			void pakkiAlert({
-				type: 'error',
-				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
-			});
 		},
-	));
+	}));
 	openForms.set(key, { focus: () => formRef.current?.focus(), close, closed: promise });
 	return promise;
 }

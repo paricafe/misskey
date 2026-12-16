@@ -4,24 +4,25 @@
  */
 
 import { useRef } from 'react';
+import { subscribePakkiTimelineCacheInvalidation } from '../core/entity-store.js';
 import { registerPakkiReactRoute } from '../core/route-registry.js';
 import { h } from '../shell/h.js';
 import { parsePakkiChatRoute } from './chat/pakki-chat-types.js';
+import { PakkiAnnouncementsPage } from './discovery/PakkiAnnouncementsPage.js';
+import { PakkiExplorePage } from './discovery/PakkiExplorePage.js';
+import { PakkiSearchPage } from './discovery/PakkiSearchPage.js';
 import { PakkiNotePage } from './note/PakkiNotePage.js';
+import { PakkiNotificationsPage } from './notifications/PakkiNotificationsPage.js';
 import { lazyNamedExport } from './shared/lazy-route.js';
 import { decodePathSegment } from './shared/route-url.js';
 import { PakkiTimelinePage } from './timeline/PakkiTimelinePage.js';
+import { PakkiUserPage } from './user/PakkiUserPage.js';
 import type { PakkiReactRouteRenderContext } from '../core/route-registry.js';
 import type { PakkiBridgeActions, PakkiUserSummary } from '../core/types.js';
 import type { TimelineReturn } from './timeline/PakkiTimelinePage.js';
 
-const PakkiAnnouncementsPage = lazyNamedExport(() => import('./discovery/PakkiAnnouncementsPage.js'), 'PakkiAnnouncementsPage');
-const PakkiExplorePage = lazyNamedExport(() => import('./discovery/PakkiExplorePage.js'), 'PakkiExplorePage');
-const PakkiSearchPage = lazyNamedExport(() => import('./discovery/PakkiSearchPage.js'), 'PakkiSearchPage');
 const PakkiTagPage = lazyNamedExport(() => import('./discovery/PakkiTagPage.js'), 'PakkiTagPage');
-const PakkiNotificationsPage = lazyNamedExport(() => import('./notifications/PakkiNotificationsPage.js'), 'PakkiNotificationsPage');
 const PakkiUserFollowPage = lazyNamedExport(() => import('./user/PakkiUserFollowPage.js'), 'PakkiUserFollowPage');
-const PakkiUserPage = lazyNamedExport(() => import('./user/PakkiUserPage.js'), 'PakkiUserPage');
 const PakkiChatListPage = lazyNamedExport(() => import('./chat/PakkiChatListPage.js'), 'PakkiChatListPage');
 const PakkiChatRoomPage = lazyNamedExport(() => import('./chat/PakkiChatRoomPage.js'), 'PakkiChatRoomPage');
 const PakkiSettingsRouteHost = lazyNamedExport(() => import('./settings/index.js'), 'PakkiSettingsRouteHost');
@@ -50,6 +51,9 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 	const getChatAvailability = options.getChatAvailability ?? (() => 'available');
 	const { onNavigate } = options;
 	const savedFeeds = new Map<string, TimelineReturn>();
+	const unsubscribeTimelineCache = subscribePakkiTimelineCacheInvalidation(() => {
+		savedFeeds.clear();
+	});
 
 	const disposers = [
 		registerPakkiReactRoute({
@@ -195,6 +199,7 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 	];
 
 	return () => {
+		unsubscribeTimelineCache();
 		savedFeeds.clear();
 		for (const dispose of disposers) {
 			dispose();

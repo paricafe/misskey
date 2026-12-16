@@ -16,6 +16,7 @@ import {
 	applyNoteUpdatedEvent,
 	ingestPakkiNotes,
 	ingestPakkiUsers,
+	invalidatePakkiTimelineCache,
 	isMisskeyNoteEntity,
 	markPakkiNoteDeleted,
 	subscribeNoteEventsForId,
@@ -51,6 +52,28 @@ export class PakkiApiError extends Error {
 }
 
 const NESTED_NOTE_KEYS = ['createdNote', 'note', 'relatedNote'] as const;
+
+const TIMELINE_VISIBILITY_MUTATION_ENDPOINTS = new Set([
+	'mute/create',
+	'mute/delete',
+	'renote-mute/create',
+	'renote-mute/delete',
+	'blocking/create',
+	'blocking/delete',
+	'following/create',
+	'following/delete',
+	'followers/invalidate',
+	'users/lists/push',
+	'users/lists/pull',
+	'users/lists/delete',
+	'antennas/update',
+	'antennas/delete',
+	'channels/follow',
+	'channels/unfollow',
+	'channels/mute/create',
+	'channels/mute/delete',
+	'i/update',
+]);
 
 export { isMisskeyNoteEntity } from '@/core/entity-store.js';
 
@@ -104,6 +127,9 @@ export async function pakkiApi<T = any>(
 	});
 
 	if (res.status === 204) {
+		if (TIMELINE_VISIBILITY_MUTATION_ENDPOINTS.has(endpoint)) {
+			invalidatePakkiTimelineCache();
+		}
 		return undefined as T;
 	}
 
@@ -122,6 +148,9 @@ export async function pakkiApi<T = any>(
 	}
 
 	autoIngestValue(data);
+	if (TIMELINE_VISIBILITY_MUTATION_ENDPOINTS.has(endpoint)) {
+		invalidatePakkiTimelineCache();
+	}
 
 	return data as T;
 }

@@ -5,7 +5,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiPeerRoute } from '../shell/layout-rules.js';
@@ -74,6 +74,7 @@ export function PakkiPageHeader<K extends string = string>({
 }: PakkiPageHeaderProps<K>) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
+	const shownRoute = useOptionalPakkiShownRoute();
 	const rootRef = useRef<HTMLDivElement | null>(null);
 
 	const isMobileViewport = isPakkiMobile(snapshot?.viewport);
@@ -104,7 +105,7 @@ export function PakkiPageHeader<K extends string = string>({
 	);
 
 	const showHeader = !effectiveHideTitle || tabs.length > 0 || (actions != null && actions.length > 0);
-	const resolvedPath = currentPath ?? snapshot?.fullPath ?? '/';
+	const resolvedPath = currentPath ?? shownRoute?.fullPath ?? snapshot?.fullPath ?? '/';
 	const normalizedPath = resolvedPath.split('?')[0]?.split('#')[0] ?? '/';
 	const isSignedIn = Boolean(snapshot?.user);
 	const chatAvailable = Boolean(snapshot?.user?.chatAvailable);

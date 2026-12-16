@@ -14,6 +14,8 @@ import {
 	registerPakkiNotFoundRoute,
 } from '@/pages/index.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
+import { invalidatePakkiTimelineCache, subscribePakkiTimelineCacheInvalidation } from '@/core/entity-store.js';
+import { pakkiApi } from '@/runtime/api.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { onPageExit } from '@/runtime/page-exit.js';
 import { getAccount, setAccount, switchUiMode } from '@/runtime/session.js';
@@ -106,6 +108,7 @@ describe('pakki zero-Vue host and bridge', () => {
 		try {
 			pakkiStorage.setItem('pakkiBootTheme', '{"bg":"#000"}');
 			switchUiMode('pakki-standalone');
+			expect(window.document.getElementById('splash')?.getAttribute('data-ui-switch-splash')).toBe('true');
 			expect(pakkiStorage.getItem('ui')).toBe('pakki');
 			expect(replaceSpy).toHaveBeenCalledWith(null, '', '/');
 			expect(replaceLocSpy).toHaveBeenCalledWith('/');
@@ -117,10 +120,29 @@ describe('pakki zero-Vue host and bridge', () => {
 			expect(replaceLocSpy).toHaveBeenCalledTimes(2);
 			expect(replaceLocSpy).toHaveBeenLastCalledWith('/');
 		} finally {
+			window.document.getElementById('splash')?.remove();
+			window.document.getElementById('ui-switch-splash-style')?.remove();
 			Object.defineProperty(window, 'location', {
 				configurable: true,
 				value: originalLocation,
 			});
+		}
+	});
+
+	it('invalidates saved timeline cache when timeline-visibility mutations succeed', async () => {
+		const invalidated = vi.fn();
+		const unsub = subscribePakkiTimelineCacheInvalidation(invalidated);
+		const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+		try {
+			await pakkiApi('mute/create', { userId: 'u-muted' });
+			expect(invalidated).toHaveBeenCalledTimes(1);
+			await pakkiApi('channels/mute/create', { channelId: 'ch-1' });
+			expect(invalidated).toHaveBeenCalledTimes(2);
+			invalidatePakkiTimelineCache();
+			expect(invalidated).toHaveBeenCalledTimes(3);
+		} finally {
+			fetchSpy.mockRestore();
+			unsub();
 		}
 	});
 

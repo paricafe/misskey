@@ -25,7 +25,9 @@ import {
 import { h } from '../src/shell/h.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '../src/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
+import { useOptionalPakkiShownRoute } from '../src/core/host-context.js';
 import { registerPakkiReactRoute } from '../src/core/route-registry.js';
+import { PakkiPageHeader } from '../src/ui/PakkiPageHeader.js';
 import { holdOverlayHistory } from '../src/runtime/overlay-history.js';
 import { bindShellScrollElement, getCurrentFullPath, initRouter, navigateTo } from '../src/runtime/router.js';
 import {
@@ -2421,6 +2423,118 @@ describe('pakki nav customization', () => {
 			window.ResizeObserver = OrigRO;
 			bindShellScrollElement(null);
 			navigateTo('/', { mode: 'replace' });
+		}
+	});
+
+	test('keeps PakkiTopBar, timeline-managed state, and outgoing PakkiPageHeader synchronized while a lazy destination suspends', async () => {
+		let resolveChat!: (mod: { default: () => ReturnType<typeof h> }) => void;
+		let resolveSettings!: (mod: { default: () => ReturnType<typeof h> }) => void;
+		const LazyChat = lazy(() => new Promise<{ default: () => ReturnType<typeof h> }>((resolve) => {
+			resolveChat = resolve;
+		}));
+		const LazySettings = lazy(() => new Promise<{ default: () => ReturnType<typeof h> }>((resolve) => {
+			resolveSettings = resolve;
+		}));
+		const seenTimelineManaged: boolean[] = [];
+
+		function TimelineStub() {
+			const shown = useOptionalPakkiShownRoute();
+			const managed = Boolean(shown?.isTimelineRoute);
+			seenTimelineManaged.push(managed);
+			return h('div', { 'data-testid': 'timeline-stub', 'data-managed': String(managed) });
+		}
+
+		function ExploreStub() {
+			return h('div', { 'data-testid': 'explore-stub' },
+				h(PakkiPageHeader, {
+					metadata: { title: 'Explore' },
+				}),
+			);
+		}
+
+		const disposers = [
+			registerPakkiReactRoute({
+				id: 'test-sync-home',
+				sharedMotion: true,
+				match: (p) => (p === '/' ? {} : null),
+				render: () => h(TimelineStub),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-sync-explore',
+				match: (p) => (p === '/explore' ? {} : null),
+				render: () => h(ExploreStub),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-sync-chat',
+				match: (p) => (p === '/chat' ? {} : null),
+				render: () => h(LazyChat),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-sync-settings',
+				match: (p) => (p === '/settings' ? {} : null),
+				render: () => h(LazySettings),
+			}),
+		];
+
+		try {
+			const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+				viewport: 'mobile',
+				fullPath: '/',
+				isTimelineRoute: true,
+			}));
+
+			expect(container.querySelector('[data-pakki-topbar="true"]')).not.toBeNull();
+			expect(window.document.body.dataset.pakkiTimelineManaged).toBe('true');
+			expect(container.querySelector('[data-testid="timeline-stub"]')?.getAttribute('data-managed')).toBe('true');
+
+			// Switch from timeline to lazy /chat via bottom bar; while /chat suspends, timeline top bar must stay intact.
+			await act(async () => {
+				updateSnapshot({ fullPath: '/chat', isTimelineRoute: false });
+			});
+			expect(container.querySelector('[data-pakki-topbar="true"]')).not.toBeNull();
+			expect(window.document.body.dataset.pakkiTimelineManaged).toBe('true');
+			expect(container.querySelector('[data-testid="timeline-stub"]')?.getAttribute('data-managed')).toBe('true');
+			expect(seenTimelineManaged.every((v) => v === true)).toBe(true);
+
+			// Once /chat resolves, PakkiTopBar unmounts and /chat header renders cleanly.
+			await act(async () => {
+				resolveChat({
+					default: () => h('div', { 'data-testid': 'chat-loaded' },
+						h(PakkiPageHeader, { metadata: { title: 'Chat' } }),
+					),
+				});
+				await Promise.resolve();
+			});
+			expect(container.querySelector('[data-pakki-topbar="true"]')).toBeNull();
+			expect(window.document.body.dataset.pakkiTimelineManaged).toBe('false');
+			expect(container.querySelector('[data-testid="chat-loaded"]')).not.toBeNull();
+			expect(container.querySelector('[data-testid="chat-loaded"] [data-pakki-drawer-trigger="true"]')).not.toBeNull();
+
+			// Navigate to eager /explore, then start navigating to lazy non-peer /settings.
+			await act(async () => {
+				updateSnapshot({ fullPath: '/explore', isTimelineRoute: false });
+			});
+			expect(container.querySelector('[data-testid="explore-stub"] [data-pakki-drawer-trigger="true"]')).not.toBeNull();
+			expect(container.querySelector(`[data-testid="explore-stub"] button[aria-label="${i18n.ts.goBack}"]`)).toBeNull();
+
+			await act(async () => {
+				updateSnapshot({ fullPath: '/settings', isTimelineRoute: false });
+			});
+			// While /settings suspends, /explore header must NOT mutate its drawer button into a back arrow.
+			expect(container.querySelector('[data-testid="explore-stub"] [data-pakki-drawer-trigger="true"]')).not.toBeNull();
+			expect(container.querySelector(`[data-testid="explore-stub"] button[aria-label="${i18n.ts.goBack}"]`)).toBeNull();
+
+			await act(async () => {
+				resolveSettings({
+					default: () => h('div', { 'data-testid': 'settings-loaded' },
+						h(PakkiPageHeader, { metadata: { title: 'Settings' } }),
+					),
+				});
+				await Promise.resolve();
+			});
+			expect(container.querySelector(`[data-testid="settings-loaded"] button[aria-label="${i18n.ts.goBack}"]`)).not.toBeNull();
+		} finally {
+			for (const dispose of disposers) dispose();
 		}
 	});
 });
