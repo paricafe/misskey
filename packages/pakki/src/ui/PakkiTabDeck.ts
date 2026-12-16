@@ -32,6 +32,7 @@ type Props<K extends string> = PakkiSwiperProps<K> & {
 };
 
 const MAX_PANES = 8;
+const MAX_WARM_TIMELINE_PANES = 3;
 
 function releaseMotion(width: number, offset: number, direction: number, speed: number | undefined) {
 	const travel = Math.abs((speed == null ? 0 : direction * width) - offset);
@@ -170,9 +171,12 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 	}, [dragging, neighbor, shown, settle]);
 
 	const first = Math.max(0, Math.min(index - Math.floor(MAX_PANES / 2), ordered.length - MAX_PANES));
+	const warmFirst = Math.max(0, Math.min(index - 1, ordered.length - MAX_WARM_TIMELINE_PANES));
 	const warm = kind !== 'timeline'
 		? ordered.filter((key, i) => ready.has(key) || (deckActive && ready.has(shown) && Math.abs(i - shownIndex) === 1))
-		: ready.size > 0 ? ordered.slice(first, first + MAX_PANES) : [];
+		: ready.size > 0
+			? ordered.slice(first, first + MAX_PANES).filter((key) => ready.has(key) || ordered.slice(warmFirst, warmFirst + MAX_WARM_TIMELINE_PANES).includes(key))
+			: [];
 	return h(PakkiSwiper<K>, { ...swipe, onSwipeProgress },
 		header,
 		h('div', {

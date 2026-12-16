@@ -139,6 +139,15 @@
 	let appEntryUrl;
 	if (isPakkiBoot) {
 		appEntryUrl = pakkiEntry ? `/pakki_vite/${pakkiEntry}` : '/pakki_vite/src/boot.tsx';
+		const pakkiLocaleUrl = (typeof VERSION === 'string' && VERSION.length > 0)
+			? `/assets/locales/${lang}.${VERSION}.json`
+			: null;
+		if (pakkiLocaleUrl && typeof fetch === 'function') {
+			window.__PAKKI_LOCALE_PREFETCH__ = {
+				url: pakkiLocaleUrl,
+				promise: fetch(pakkiLocaleUrl, { credentials: 'same-origin' }).catch(() => null),
+			};
+		}
 		if (document.head) {
 			for (const cssHref of pakkiCss) {
 				if (typeof cssHref !== 'string' || cssHref.length === 0) continue;

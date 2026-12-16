@@ -21,14 +21,16 @@ import { setPakkiApiRuntime } from '@/core/api-client.js';
 import { setPakkiThreadConversationLookup } from '@/core/runtime.js';
 import { PakkiMfm } from '@/mfm/PakkiMfm.js';
 import {
-	PakkiAnnouncementDialog,
-	PakkiTopBanners,
 	pakkiAlert,
 	pakkiConfirm,
 	pakkiSelectDialog,
 	pakkiSuccess,
 	pakkiToast,
-} from '@/overlays/index.js';
+} from '@/overlays/PakkiOverlayHost.js';
+import {
+	PakkiAnnouncementDialog,
+	PakkiTopBanners,
+} from '@/overlays/PakkiTopBanners.js';
 import { registerPakkiBatch3Routes, registerPakkiBatch4Routes } from '@/pages/core-routes.js';
 import { registerPakkiBatch5Routes } from '@/pages/batch5-routes.js';
 import { registerPakkiBatch5BRoutes } from '@/pages/batch5b-routes.js';

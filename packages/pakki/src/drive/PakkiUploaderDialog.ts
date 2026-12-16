@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { formatPakkiBytes } from '../note/note-context.js';
+import { registerLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
 import {
 	pakkiConfirm,
@@ -253,3 +254,5 @@ export function PakkiUploaderDialog({
 	),
 	);
 }
+
+registerLazyPakkiOverlay('drive-uploader-dialog', PakkiUploaderDialog);

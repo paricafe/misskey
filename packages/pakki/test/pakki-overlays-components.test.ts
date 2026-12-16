@@ -4,9 +4,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement, createRef } from 'react';
+import { act, createElement, createRef, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setPakkiI18n, setPakkiMotionEnabledGetter } from '../src/index.js';
+import { renderLazyPakkiOverlay } from '../src/overlays/lazy-overlay.js';
+import { mountPakkiOverlay } from '../src/overlays/PakkiOverlayHost.js';
 import { acquirePakkiFocusTrap, subscribePakkiShortcuts } from '../src/overlays/overlay-stack.js';
 import { handleOverlayBack } from '../src/runtime/overlay-history.js';
 import { rememberPakkiAnchor } from '../src/overlays/popup-anchor.js';
@@ -1431,5 +1433,78 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(onSuccess).toHaveBeenCalledWith('done');
 		expect(onFailure).toHaveBeenCalledTimes(1);
 		expect(window.document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
+	});
+
+	it('preserves lazy overlay component identity across sibling overlay mounts and forwards load errors', async () => {
+		mount(createElement(PakkiOverlayHost));
+		let mounts = 0;
+
+		function DraftDialog({ label }: { label: string }) {
+			const [text, setText] = useState('');
+			useEffect(() => {
+				mounts += 1;
+			}, []);
+			return createElement('input', {
+				'data-testid': 'lazy-draft-input',
+				'aria-label': label,
+				value: text,
+				onChange: (ev) => setText((ev.target as HTMLInputElement).value),
+			});
+		}
+
+		let firstHandle!: { dispose: () => void };
+		await act(async () => {
+			firstHandle = mountPakkiOverlay(() => renderLazyPakkiOverlay(
+				'test-lazy-draft-overlay',
+				async () => DraftDialog,
+				{ label: 'Draft' },
+			));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		const inputBefore = window.document.querySelector('[data-testid="lazy-draft-input"]') as HTMLInputElement;
+		expect(inputBefore).not.toBeNull();
+		expect(mounts).toBe(1);
+		act(() => {
+			const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+			setter?.call(inputBefore, 'unsaved text');
+			inputBefore.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		expect(inputBefore.value).toBe('unsaved text');
+
+		let secondHandle!: { dispose: () => void };
+		act(() => {
+			secondHandle = mountPakkiOverlay(() => createElement('div', { 'data-testid': 'sibling-overlay' }, 'Sibling'));
+		});
+
+		const inputAfter = window.document.querySelector('[data-testid="lazy-draft-input"]') as HTMLInputElement;
+		expect(inputAfter).toBe(inputBefore);
+		expect(inputAfter.value).toBe('unsaved text');
+		expect(mounts).toBe(1);
+
+		act(() => {
+			secondHandle.dispose();
+			firstHandle.dispose();
+		});
+
+		const onLoadError = vi.fn();
+		await act(async () => {
+			mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+				'test-lazy-failing-overlay',
+				async () => {
+					throw new Error('chunk failed');
+				},
+				{ label: 'Fail' },
+				(err) => {
+					onLoadError(err);
+					dispose();
+				},
+			));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(onLoadError).toHaveBeenCalledTimes(1);
+		expect((onLoadError.mock.calls[0]?.[0] as Error).message).toBe('chunk failed');
 	});
 });

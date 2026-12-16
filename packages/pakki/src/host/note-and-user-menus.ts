@@ -25,7 +25,6 @@ import {
 	pakkiWaiting,
 	showPakkiApiError,
 } from '@/overlays/PakkiOverlayHost.js';
-import { pakkiOpenAbuseReportDialog, pakkiOpenEmbedCodeDialog } from '@/overlays/index.js';
 import { PakkiRippleEffect } from '@/emoji/PakkiRippleEffect.js';
 import { claimAchievement } from '@/runtime/achievements.js';
 import { pakkiApi } from '@/runtime/api.js';
@@ -253,6 +252,13 @@ function openRemoteLink(url: string, anchor: HTMLElement): void {
 	if (path) navigateTo(path);
 }
 
+function reportDialogLoadError(err: unknown): void {
+	void pakkiAlert({
+		type: 'error',
+		text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+	});
+}
+
 export function buildUserMenuItems(
 	user: Misskey.entities.UserDetailed,
 	onMutated?: (patch: Partial<Misskey.entities.UserDetailed>) => void,
@@ -307,7 +313,10 @@ export function buildUserMenuItems(
 			type: 'parent',
 			children: [{
 				text: i18n.ts.noteOfThisUser,
-				action: () => void pakkiOpenEmbedCodeDialog('user-timeline', user.id),
+				action: () => void import('@/overlays/PakkiEmbedCodeDialog.js').then(
+					(m) => m.pakkiOpenEmbedCodeDialog('user-timeline', user.id),
+					reportDialogLoadError,
+				),
 			}],
 		});
 	}
@@ -516,7 +525,10 @@ export function buildUserMenuItems(
 		items.push({ type: 'divider' }, {
 			icon: 'ti ti-exclamation-circle',
 			text: i18n.ts.reportAbuse,
-			action: () => void pakkiOpenAbuseReportDialog(user),
+			action: () => void import('@/overlays/PakkiAbuseReportDialog.js').then(
+				(m) => m.pakkiOpenAbuseReportDialog(user),
+				reportDialogLoadError,
+			),
 		});
 	}
 
@@ -622,7 +634,10 @@ export function buildNoteMenuItems(
 		items.push({
 			icon: 'ti ti-code',
 			text: i18n.ts.embed,
-			action: () => void pakkiOpenEmbedCodeDialog('notes', appearNote.id),
+			action: () => void import('@/overlays/PakkiEmbedCodeDialog.js').then(
+				(m) => m.pakkiOpenEmbedCodeDialog('notes', appearNote.id),
+				reportDialogLoadError,
+			),
 		});
 	}
 
@@ -717,7 +732,10 @@ export function buildNoteMenuItems(
 				icon: 'ti ti-exclamation-circle',
 				text: i18n.ts.reportAbuse,
 				danger: true,
-				action: () => void pakkiOpenAbuseReportDialog(appearNote.user, `Note: ${instanceUrl}/notes/${appearNote.id}\n\n-----\n${appearNote.text ?? ''}\n-----`),
+				action: () => void import('@/overlays/PakkiAbuseReportDialog.js').then(
+					(m) => m.pakkiOpenAbuseReportDialog(appearNote.user, `Note: ${instanceUrl}/notes/${appearNote.id}\n\n-----\n${appearNote.text ?? ''}\n-----`),
+					reportDialogLoadError,
+				),
 			});
 		}
 

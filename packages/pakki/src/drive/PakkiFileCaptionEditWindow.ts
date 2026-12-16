@@ -7,6 +7,7 @@ import { useCallback, useRef, useState } from 'react';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiDriveFileThumbnail } from '../note/PakkiDriveFileThumbnail.js';
+import { registerLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
 import { pakkiAlert } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
@@ -124,3 +125,5 @@ export function PakkiFileCaptionEditWindow({
 	),
 	);
 }
+
+registerLazyPakkiOverlay('file-caption-edit-window', PakkiFileCaptionEditWindow);

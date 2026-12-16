@@ -18,16 +18,12 @@ import type {
 } from '@/overlays/pakki-media-renderers.js';
 import type { InstanceMetaWithEmojis } from '@/runtime/session.js';
 import type { PakkiCropperCtor } from '@/overlays/PakkiCropperDialog.js';
-import { pakkiOpenCropperDialog } from '@/overlays/PakkiCropperDialog.js';
-import { pakkiOpenImageFrameEditor } from '@/overlays/PakkiImageFrameEditorDialog.js';
-import { pakkiOpenWatermarkEditor } from '@/overlays/PakkiWatermarkEditorDialog.js';
 import {
 	pakkiActions,
 	pakkiAlert,
-	pakkiOpenSigninDialog,
 	pakkiSelectDialog,
 	pakkiSuccess,
-} from '@/overlays/index.js';
+} from '@/overlays/PakkiOverlayHost.js';
 import { pakkiApi } from '@/runtime/api.js';
 import { LruCache } from '@/runtime/caches.js';
 import { i18n } from '@/runtime/i18n.js';
@@ -197,6 +193,7 @@ export async function openPleaseLogin(opts: {
 		&& (inst.federation !== 'none' || opts.openOnRemote.type === 'share');
 	const openOnRemote = canRemote ? opts.openOnRemote : undefined;
 
+	const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 	await pakkiOpenSigninDialog({
 		autoSet: true,
 		message: opts.message ?? (openOnRemote ? i18n.ts.signinOrContinueOnRemote : i18n.ts.signinRequired),
@@ -235,6 +232,7 @@ export async function editUploaderImageFile(
 ): Promise<EditImageResult | null> {
 	switch (mode) {
 		case 'crop': {
+			const { pakkiOpenCropperDialog } = await import('@/overlays/PakkiCropperDialog.js');
 			const cropped = await pakkiOpenCropperDialog({
 				imageFile: item.file,
 				aspectRatio: null,
@@ -243,6 +241,7 @@ export async function editUploaderImageFile(
 			return cropped !== item.file ? { blob: cropped } : null;
 		}
 		case 'watermark': {
+			const { pakkiOpenWatermarkEditor } = await import('@/overlays/PakkiWatermarkEditorDialog.js');
 			const res = await pakkiOpenWatermarkEditor({
 				image: item.file,
 				layers: (item.watermarkLayers ?? null) as PakkiWatermarkLayers | null,
@@ -255,6 +254,7 @@ export async function editUploaderImageFile(
 			};
 		}
 		case 'frame': {
+			const { pakkiOpenImageFrameEditor } = await import('@/overlays/PakkiImageFrameEditorDialog.js');
 			const res = await pakkiOpenImageFrameEditor({
 				image: item.file,
 				params: (item.imageFrameParams ?? null) as PakkiImageFrameParams | null,

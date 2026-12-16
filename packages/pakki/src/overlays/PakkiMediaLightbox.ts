@@ -21,6 +21,7 @@ import {
 	clampPakkiLightboxPan,
 	computePakkiLightboxSourceTransform,
 } from './overlay-position.js';
+import { registerLazyPakkiOverlay } from './lazy-overlay.js';
 import { acquirePakkiFocusTrap, claimPakkiZIndex, lockPakkiBodyScroll } from './overlay-stack.js';
 import styles from './pakki-lightbox.module.scss';
 import type { PakkiMenuItemInput } from './PakkiMenu.js';
@@ -943,3 +944,5 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 	}
 	return node;
 });
+
+registerLazyPakkiOverlay('media-lightbox', PakkiMediaLightbox);

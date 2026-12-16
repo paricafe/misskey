@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useRef } from 'react';
+import { registerLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import { isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
 import { cx, h } from '../shell/h.js';
@@ -109,3 +110,5 @@ export function PakkiPostFormDialog({
 		form,
 	));
 }
+
+registerLazyPakkiOverlay('post-form-dialog', PakkiPostFormDialog);

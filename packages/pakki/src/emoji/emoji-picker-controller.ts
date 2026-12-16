@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
+import { pakkiI18n } from '../core/runtime.js';
+import { renderLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
+import { mountPakkiOverlay, pakkiAlert } from '../overlays/PakkiOverlayHost.js';
 import { h } from '../shell/h.js';
-import { PakkiEmojiPickerDialog } from './PakkiEmojiPickerDialog.js';
 import { PakkiReactionEffect } from './PakkiReactionEffect.js';
 import { PakkiRippleEffect } from './PakkiRippleEffect.js';
 import type { PakkiEmojiPickerDialogProps } from './PakkiEmojiPickerDialog.js';
@@ -68,13 +69,15 @@ class PakkiPickerSessionManager {
 const emojiPickerSession = new PakkiPickerSessionManager();
 const reactionPickerSession = new PakkiPickerSessionManager();
 
+const loadEmojiPickerDialog = () => import('./PakkiEmojiPickerDialog.js').then((m) => m.PakkiEmojiPickerDialog);
+
 export const pakkiEmojiPicker = {
 	show(
 		anchorElement: HTMLElement,
 		onChosen?: (emoji: string) => void,
 		onClosed?: (superseded?: boolean) => void,
 	): void {
-		emojiPickerSession.open((handleClosed) => h(PakkiEmojiPickerDialog, {
+		emojiPickerSession.open((handleClosed) => renderLazyPakkiOverlay('emoji-picker-dialog', loadEmojiPickerDialog, {
 			anchorElement,
 			asReactionPicker: false,
 			choseAndClose: false,
@@ -82,6 +85,12 @@ export const pakkiEmojiPicker = {
 				onChosen?.(emoji);
 			},
 			onClosed: handleClosed,
+		}, (err) => {
+			handleClosed();
+			void pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
 		}), onClosed);
 	},
 };
@@ -93,7 +102,7 @@ export const pakkiReactionPicker = {
 		onChosen?: (reaction: string) => void,
 		onClosed?: (superseded?: boolean) => void,
 	): void {
-		reactionPickerSession.open((handleClosed) => h(PakkiEmojiPickerDialog, {
+		reactionPickerSession.open((handleClosed) => renderLazyPakkiOverlay('emoji-picker-dialog', loadEmojiPickerDialog, {
 			anchorElement,
 			asReactionPicker: true,
 			targetNote,
@@ -102,6 +111,12 @@ export const pakkiReactionPicker = {
 				onChosen?.(reaction);
 			},
 			onClosed: handleClosed,
+		}, (err) => {
+			handleClosed();
+			void pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
 		}), onClosed);
 	},
 };
@@ -115,8 +130,8 @@ export function pakkiPickEmoji(
 	anchorElement: HTMLElement | null,
 	opts: PakkiPickEmojiOptions = {},
 ): Promise<string> {
-	return new Promise((resolve) => {
-		mountPakkiOverlay((dispose) => h(PakkiEmojiPickerDialog, {
+	return new Promise((resolve, reject) => {
+		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay('emoji-picker-dialog', loadEmojiPickerDialog, {
 			...opts,
 			anchorElement,
 			onDone: (emoji) => {
@@ -125,6 +140,9 @@ export function pakkiPickEmoji(
 			onClosed: () => {
 				dispose();
 			},
+		}, (err) => {
+			dispose();
+			reject(err);
 		}));
 	});
 }

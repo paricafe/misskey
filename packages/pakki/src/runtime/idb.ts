@@ -13,6 +13,22 @@ const RELOAD_CHANNEL_NAME = 'native:reload';
 let signingOutFlag = false;
 let reloadChannel: BroadcastChannel | null = null;
 let reloadListenerBound = false;
+let cachedIdbFactory: IDBFactory | null = null;
+let cachedDb: IDBDatabase | null = null;
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+
+function resetCachedKeyvalDb(closeExisting = true): void {
+	const db = cachedDb;
+	cachedDb = null;
+	cachedDbPromise = null;
+	cachedIdbFactory = null;
+	if (closeExisting && db) {
+		try {
+			db.close();
+		} catch {
+		}
+	}
+}
 
 export function markSigningOut(): void {
 	signingOutFlag = true;
@@ -25,6 +41,7 @@ export function isSigningOut(): boolean {
 export function resetSigningOutForTests(): void {
 	signingOutFlag = false;
 	reloadListenerBound = false;
+	resetCachedKeyvalDb();
 	if (reloadChannel) {
 		try {
 			reloadChannel.close();
@@ -112,13 +129,19 @@ type OpenedKeyval = {
 	tx: IDBTransaction;
 };
 
-function openKeyvalStore(mode: IDBTransactionMode): Promise<OpenedKeyval | null> {
+function getKeyvalDb(): Promise<IDBDatabase | null> {
 	if (typeof window === 'undefined' || !window.indexedDB || typeof window.indexedDB.open !== 'function') {
 		return Promise.resolve(null);
 	}
-	return new Promise((resolve) => {
+	if (cachedDbPromise && cachedIdbFactory === window.indexedDB) {
+		return cachedDbPromise;
+	}
+	resetCachedKeyvalDb();
+	const factory = window.indexedDB;
+	cachedIdbFactory = factory;
+	const pending = new Promise<IDBDatabase | null>((resolve) => {
 		try {
-			const req = window.indexedDB.open(IDB_NAME, 1);
+			const req = factory.open(IDB_NAME, 1);
 			req.onupgradeneeded = () => {
 				if (!req.result.objectStoreNames.contains(IDB_STORE)) {
 					req.result.createObjectStore(IDB_STORE);
@@ -129,28 +152,57 @@ function openKeyvalStore(mode: IDBTransactionMode): Promise<OpenedKeyval | null>
 					const db = req.result;
 					if (!db.objectStoreNames.contains(IDB_STORE)) {
 						db.close();
+						if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
 						resolve(null);
 						return;
 					}
-					const tx = db.transaction(IDB_STORE, mode);
-					const closeDb = () => {
-						try { db.close(); } catch {}
+					cachedDb = db;
+					db.onversionchange = () => {
+						if (cachedDb === db) resetCachedKeyvalDb(true);
+						else {
+							try { db.close(); } catch {}
+						}
 					};
-					if (typeof tx.addEventListener === 'function') {
-						tx.addEventListener('complete', closeDb, { once: true });
-						tx.addEventListener('abort', closeDb, { once: true });
-						tx.addEventListener('error', closeDb, { once: true });
-					}
-					resolve({ store: tx.objectStore(IDB_STORE), tx });
+					db.onclose = () => {
+						if (cachedDb === db) resetCachedKeyvalDb(false);
+					};
+					resolve(db);
 				} catch {
+					if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
 					resolve(null);
 				}
 			};
-			req.onerror = () => resolve(null);
+			req.onerror = () => {
+				if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
+				resolve(null);
+			};
+			req.onblocked = () => {
+				if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
+				resolve(null);
+			};
 		} catch {
+			resetCachedKeyvalDb(false);
 			resolve(null);
 		}
 	});
+	cachedDbPromise = pending;
+	return pending;
+}
+
+async function openKeyvalStore(mode: IDBTransactionMode): Promise<OpenedKeyval | null> {
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const db = await getKeyvalDb();
+		if (!db) return null;
+		try {
+			const tx = db.transaction(IDB_STORE, mode);
+			return { store: tx.objectStore(IDB_STORE), tx };
+		} catch {
+			if (cachedDb === db) {
+				resetCachedKeyvalDb(false);
+			}
+		}
+	}
+	return null;
 }
 
 export async function idbGet(key: IDBValidKey): Promise<any> {

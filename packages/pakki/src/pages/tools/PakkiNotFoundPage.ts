@@ -9,7 +9,8 @@ import { registerPakkiReactRoute } from '../../core/route-registry.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
-import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-tools.module.scss';
 
 export type PakkiNotFoundPageProps = {

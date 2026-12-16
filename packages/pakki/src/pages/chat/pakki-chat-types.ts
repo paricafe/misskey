@@ -5,7 +5,7 @@
 
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { pakkiStorage } from '../../core/storage.js';
-import { selectUser } from '../../drive/index.js';
+import { selectUser } from '../../drive/drive-launchers.js';
 import type { PakkiAttachedFile, PakkiBridge, PakkiUserLite, PakkiUserSummary } from '../../core/types.js';
 import type * as Misskey from 'misskey-js';
 

@@ -48,11 +48,27 @@ export function resolveActiveLang(): string {
 
 setPakkiActiveLocaleResolver(resolveActiveLang);
 
+type PakkiLocalePrefetch = {
+	url?: string;
+	promise?: Promise<Response | null>;
+};
+
+function consumePrefetchedLocale(url: string): Promise<Response | null> | null {
+	if (typeof window === 'undefined') return null;
+	const win = window as Window & { __PAKKI_LOCALE_PREFETCH__?: PakkiLocalePrefetch };
+	const entry = win.__PAKKI_LOCALE_PREFETCH__;
+	if (!entry) return null;
+	delete win.__PAKKI_LOCALE_PREFETCH__;
+	return entry.url === url && entry.promise ? entry.promise : null;
+}
+
 export async function initI18n(): Promise<Locale> {
 	const targetLang = resolveActiveLang();
 	const tryFetch = async (code: string): Promise<Locale | null> => {
 		try {
-			const res = await window.fetch(`/assets/locales/${code}.${version}.json`, {
+			const url = `/assets/locales/${code}.${version}.json`;
+			const prefetched = !_DEV_ ? consumePrefetchedLocale(url) : null;
+			const res = (prefetched ? await prefetched : null) ?? await window.fetch(url, {
 				cache: _DEV_ ? 'no-cache' : 'default',
 			});
 			if (!res.ok) return null;

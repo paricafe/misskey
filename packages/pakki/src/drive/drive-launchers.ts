@@ -5,15 +5,13 @@
 
 import { connectPakkiChannel, pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
+import { renderLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import {
 	mountPakkiOverlay,
 	pakkiAlert,
 	pakkiInputText,
 	pakkiPopupMenu,
 } from '../overlays/PakkiOverlayHost.js';
-import { h } from '../shell/h.js';
-import { PakkiDriveFileSelectDialog } from './PakkiDriveFileSelectDialog.js';
-import { PakkiDriveFolderSelectDialog } from './PakkiDriveFolderSelectDialog.js';
 import {
 	emitPakkiDriveEvent,
 	genPakkiDriveId,
@@ -21,9 +19,6 @@ import {
 	resetPakkiDriveEventsForTest,
 	resetPakkiDriveRuntimeForTest,
 } from './PakkiDriveProvider.js';
-import { PakkiFileCaptionEditWindow } from './PakkiFileCaptionEditWindow.js';
-import { PakkiUploaderDialog } from './PakkiUploaderDialog.js';
-import { PakkiUserSelectDialog } from './PakkiUserSelectDialog.js';
 import { setDefaultPakkiDriveLaunchers } from './drive-types.js';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type * as Misskey from 'misskey-js';
@@ -52,51 +47,73 @@ function cleanupActiveFileInput(): void {
 export function chooseDriveFile(
 	options: PakkiChooseDriveFileOptions = {},
 ): Promise<Misskey.entities.DriveFile[]> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		let settled = false;
-		mountPakkiOverlay((dispose) => h(PakkiDriveFileSelectDialog, {
-			multiple: options.multiple ?? false,
-			excludeSensitive: options.excludeSensitive ?? false,
-			onDone: (files) => {
-				if (!settled) {
-					settled = true;
-					resolve(files ?? []);
-				}
+		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+			'drive-file-select-dialog',
+			() => import('./PakkiDriveFileSelectDialog.js').then((m) => m.PakkiDriveFileSelectDialog),
+			{
+				multiple: options.multiple ?? false,
+				excludeSensitive: options.excludeSensitive ?? false,
+				onDone: (files) => {
+					if (!settled) {
+						settled = true;
+						resolve(files ?? []);
+					}
+				},
+				onClosed: () => {
+					if (!settled) {
+						settled = true;
+						resolve([]);
+					}
+					dispose();
+				},
 			},
-			onClosed: () => {
+			(err) => {
 				if (!settled) {
 					settled = true;
-					resolve([]);
+					reject(err);
 				}
 				dispose();
 			},
-		}));
+		));
 	});
 }
 
 export function selectDriveFolder(
 	initialFolder: Misskey.entities.DriveFolder['id'] | null,
 ): Promise<PakkiSelectDriveFolderResult> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		let settled = false;
-		mountPakkiOverlay((dispose) => h(PakkiDriveFolderSelectDialog, {
-			initialFolder,
-			onDone: (folders) => {
-				if (!settled) {
-					settled = true;
-					resolve(folders == null
-						? { canceled: true, folders: undefined }
-						: { canceled: false, folders });
-				}
+		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+			'drive-folder-select-dialog',
+			() => import('./PakkiDriveFolderSelectDialog.js').then((m) => m.PakkiDriveFolderSelectDialog),
+			{
+				initialFolder,
+				onDone: (folders) => {
+					if (!settled) {
+						settled = true;
+						resolve(folders == null
+							? { canceled: true, folders: undefined }
+							: { canceled: false, folders });
+					}
+				},
+				onClosed: () => {
+					if (!settled) {
+						settled = true;
+						resolve({ canceled: true, folders: undefined });
+					}
+					dispose();
+				},
 			},
-			onClosed: () => {
+			(err) => {
 				if (!settled) {
 					settled = true;
-					resolve({ canceled: true, folders: undefined });
+					reject(err);
 				}
 				dispose();
 			},
-		}));
+		));
 	});
 }
 
@@ -156,33 +173,44 @@ export function launchUploader(
 	if (files.length === 0) {
 		return Promise.resolve([]);
 	}
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		let settled = false;
-		mountPakkiOverlay((dispose) => h(PakkiUploaderDialog, {
-			files,
-			folderId: options.folderId,
-			multiple: options.multiple ?? true,
-			features: options.features,
-			onDone: (driveFiles) => {
-				if (!settled) {
-					settled = true;
-					resolve(driveFiles);
-				}
+		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+			'drive-uploader-dialog',
+			() => import('./PakkiUploaderDialog.js').then((m) => m.PakkiUploaderDialog),
+			{
+				files,
+				folderId: options.folderId,
+				multiple: options.multiple ?? true,
+				features: options.features,
+				onDone: (driveFiles) => {
+					if (!settled) {
+						settled = true;
+						resolve(driveFiles);
+					}
+				},
+				onCanceled: () => {
+					if (!settled) {
+						settled = true;
+						resolve([]);
+					}
+				},
+				onClosed: () => {
+					if (!settled) {
+						settled = true;
+						resolve([]);
+					}
+					dispose();
+				},
 			},
-			onCanceled: () => {
+			(err) => {
 				if (!settled) {
 					settled = true;
-					resolve([]);
-				}
-			},
-			onClosed: () => {
-				if (!settled) {
-					settled = true;
-					resolve([]);
+					reject(err);
 				}
 				dispose();
 			},
-		}));
+		));
 	});
 }
 
@@ -280,13 +308,18 @@ export async function selectFile<M extends boolean>(
 	type Ret = M extends true ? Misskey.entities.DriveFile[] : Misskey.entities.DriveFile;
 	const anchorEl = opts.anchorElement instanceof HTMLElement ? opts.anchorElement : null;
 
-	const files = await new Promise<Misskey.entities.DriveFile[]>((resolve) => {
+	const files = await new Promise<Misskey.entities.DriveFile[]>((resolve, reject) => {
 		let actionSelected = false;
 		let settled = false;
 		const finish = (selected: Misskey.entities.DriveFile[]) => {
 			if (settled) return;
 			settled = true;
 			resolve(selected);
+		};
+		const fail = (err: unknown) => {
+			if (settled) return;
+			settled = true;
+			reject(err);
 		};
 
 		const menu: PakkiMenuItemInput[] = [
@@ -299,7 +332,7 @@ export async function selectFile<M extends boolean>(
 					void chooseFileFromPcAndUpload({
 						multiple: opts.multiple,
 						features: opts.features,
-					}).then(finish);
+					}).then(finish, fail);
 				},
 			},
 			{
@@ -307,7 +340,7 @@ export async function selectFile<M extends boolean>(
 				icon: 'ti ti-cloud',
 				action: () => {
 					actionSelected = true;
-					void chooseDriveFile({ multiple: opts.multiple }).then(finish);
+					void chooseDriveFile({ multiple: opts.multiple }).then(finish, fail);
 				},
 			},
 			{
@@ -315,7 +348,7 @@ export async function selectFile<M extends boolean>(
 				icon: 'ti ti-link',
 				action: () => {
 					actionSelected = true;
-					void chooseFileFromUrl().then((file) => finish(file ? [file] : []));
+					void chooseFileFromUrl().then((file) => finish(file ? [file] : []), fail);
 				},
 			},
 		];
@@ -324,7 +357,7 @@ export async function selectFile<M extends boolean>(
 			if (!actionSelected) {
 				finish([]);
 			}
-		});
+		}, fail);
 	});
 
 	return (opts.multiple ? files : files[0]!) as Ret;
@@ -333,62 +366,84 @@ export async function selectFile<M extends boolean>(
 export function selectUser(
 	opts: { includeSelf?: boolean; localOnly?: boolean } = {},
 ): Promise<Misskey.entities.UserDetailed | null> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		let settled = false;
-		mountPakkiOverlay((dispose) => h(PakkiUserSelectDialog, {
-			includeSelf: opts.includeSelf,
-			localOnly: opts.localOnly,
-			onDone: (user) => {
-				if (!settled) {
-					settled = true;
-					resolve(user);
-				}
+		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+			'user-select-dialog',
+			() => import('./PakkiUserSelectDialog.js').then((m) => m.PakkiUserSelectDialog),
+			{
+				includeSelf: opts.includeSelf,
+				localOnly: opts.localOnly,
+				onDone: (user) => {
+					if (!settled) {
+						settled = true;
+						resolve(user);
+					}
+				},
+				onCancel: () => {
+					if (!settled) {
+						settled = true;
+						resolve(null);
+					}
+				},
+				onClosed: () => {
+					if (!settled) {
+						settled = true;
+						resolve(null);
+					}
+					dispose();
+				},
 			},
-			onCancel: () => {
+			(err) => {
 				if (!settled) {
 					settled = true;
-					resolve(null);
-				}
-			},
-			onClosed: () => {
-				if (!settled) {
-					settled = true;
-					resolve(null);
+					reject(err);
 				}
 				dispose();
 			},
-		}));
+		));
 	});
 }
 
 export function editFileCaption(
 	file: Misskey.entities.DriveFile,
 ): Promise<Misskey.entities.DriveFile | null> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		let settled = false;
-		mountPakkiOverlay((dispose) => h(PakkiFileCaptionEditWindow, {
-			file,
-			defaultValue: file.comment ?? '',
-			onDone: (updated) => {
-				if (!settled) {
-					settled = true;
-					resolve(updated);
-				}
+		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+			'file-caption-edit-window',
+			() => import('./PakkiFileCaptionEditWindow.js').then((m) => m.PakkiFileCaptionEditWindow),
+			{
+				file,
+				defaultValue: file.comment ?? '',
+				onDone: (updated) => {
+					if (!settled) {
+						settled = true;
+						resolve(updated);
+					}
+				},
+				onCancel: () => {
+					if (!settled) {
+						settled = true;
+						resolve(null);
+					}
+				},
+				onClosed: () => {
+					if (!settled) {
+						settled = true;
+						resolve(null);
+					}
+					dispose();
+				},
 			},
-			onCancel: () => {
+			(err) => {
 				if (!settled) {
 					settled = true;
-					resolve(null);
-				}
-			},
-			onClosed: () => {
-				if (!settled) {
-					settled = true;
-					resolve(null);
+					reject(err);
 				}
 				dispose();
 			},
-		}));
+		));
 	});
 }
 

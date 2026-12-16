@@ -5,6 +5,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
+import { registerLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
 import { h } from '../shell/h.js';
 import { PakkiDrive } from './PakkiDrive.js';
@@ -82,3 +83,5 @@ export function PakkiDriveFolderSelectDialog({
 	}),
 	);
 }
+
+registerLazyPakkiOverlay('drive-folder-select-dialog', PakkiDriveFolderSelectDialog);

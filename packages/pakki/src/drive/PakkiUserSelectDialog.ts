@@ -10,6 +10,7 @@ import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
 import { PakkiUserName } from '../note/PakkiUserName.js';
+import { registerLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
@@ -252,3 +253,5 @@ export function PakkiUserSelectDialog({
 	),
 	);
 }
+
+registerLazyPakkiOverlay('user-select-dialog', PakkiUserSelectDialog);

@@ -120,9 +120,14 @@ export function beginSignoutState(): void {
 
 export function setAccount(next: AccountWithToken | null): void {
 	if (isSigningOut()) return;
+	if (next === null && currentAccount === null) return;
+	const serializedNext = next ? JSON.stringify(next) : null;
+	if (next && currentAccount && pakkiStorage.getItem('account') === serializedNext && JSON.stringify(currentAccount) === serializedNext) {
+		return;
+	}
 	currentAccount = next;
-	if (next) {
-		pakkiStorage.setItemAsJson('account', next);
+	if (serializedNext !== null) {
+		pakkiStorage.setItem('account', serializedNext);
 	} else {
 		pakkiStorage.removeItem('account');
 	}
@@ -158,20 +163,24 @@ export function setInstance(meta: InstanceMetaWithEmojis): void {
 	}
 }
 
-export function setCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
-	if (isSigningOut()) return;
+function applyCustomEmojisInMemory(emojis: Misskey.entities.EmojiSimple[]): void {
 	customEmojisList = emojis;
 	customEmojisMap.clear();
 	for (const e of emojis) {
 		customEmojisMap.set(e.name, e);
 	}
-	pakkiStorage.setItemAsJson('emojis', emojis);
-	pakkiStorage.setItem('lastEmojisFetchedAt', String(Date.now()));
 	sessionSnapshot = {
 		...sessionSnapshot,
 		emojiVersion: sessionSnapshot.emojiVersion + 1,
 	};
 	emitSessionChange();
+}
+
+export function setCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
+	if (isSigningOut()) return;
+	pakkiStorage.setItemAsJson('emojis', emojis);
+	pakkiStorage.setItem('lastEmojisFetchedAt', String(Date.now()));
+	applyCustomEmojisInMemory(emojis);
 }
 
 export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple): void {
@@ -326,7 +335,7 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 		const cached = pakkiStorage.getItemAsJson<Misskey.entities.EmojiSimple[]>('emojis');
 		const lastAt = Number.parseInt(pakkiStorage.getItem('lastEmojisFetchedAt') ?? '0', 10) || 0;
 		if (Array.isArray(cached) && cached.length > 0 && Date.now() - lastAt < 1000 * 60 * 60) {
-			setCustomEmojis(cached);
+			applyCustomEmojisInMemory(cached);
 			return customEmojisList;
 		}
 	}

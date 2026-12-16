@@ -31,14 +31,9 @@ import {
 	pakkiAlert,
 	pakkiConfirm,
 	pakkiInputText,
-	pakkiOpenAbuseReportDialog,
-	pakkiOpenEmbedCodeDialog,
-	pakkiOpenPageWindow,
-	pakkiOpenSigninDialog,
-	pakkiOpenSignupDialog,
 	pakkiPopupMenu,
 	pakkiSuccess,
-} from '@/overlays/index.js';
+} from '@/overlays/PakkiOverlayHost.js';
 import { claimAchievement } from '@/runtime/achievements.js';
 import { pakkiApi, pakkiApiGet, pakkiUploadFile } from '@/runtime/api.js';
 import { triggerConfetti } from '@/runtime/confetti.js';
@@ -566,6 +561,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			const currentMe = getAccount();
 			if (currentMe && accountHost === instanceHost && id === currentMe.id) return;
 			if (needsSignin) {
+				const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 				await pakkiOpenSigninDialog({
 					autoSet: false,
 					initialUsername: username ?? '',
@@ -613,9 +609,11 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			commitPref('pakkiContrast', level);
 		},
 		openSignin: async () => {
+			const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 			await pakkiOpenSigninDialog({ autoSet: true });
 		},
 		openSignup: async () => {
+			const { pakkiOpenSignupDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 			await pakkiOpenSignupDialog({ autoSet: true });
 		},
 		loadTrends: async () => {
@@ -672,9 +670,11 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			patchAccount({ hasUnreadChatMessages: false });
 		},
 		openAbuseReport: async (user, initialComment) => {
+			const { pakkiOpenAbuseReportDialog } = await import('@/overlays/PakkiAbuseReportDialog.js');
 			await pakkiOpenAbuseReportDialog(user, initialComment);
 		},
 		openEmbedCode: async (entity, id) => {
+			const { pakkiOpenEmbedCodeDialog } = await import('@/overlays/PakkiEmbedCodeDialog.js');
 			await pakkiOpenEmbedCodeDialog(entity, id);
 		},
 		openPleaseLogin: async (opts) => await openPleaseLogin(opts),
@@ -735,6 +735,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		refreshInstanceMeta: async (force) => await refreshInstanceIfStale(force),
 		loadAuthAccounts: async () => await loadAuthAccountEntries(),
 		addAccountWithSignin: async () => {
+			const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 			const res = await pakkiOpenSigninDialog({ autoSet: false });
 			if (!res) return null;
 			const me = await pakkiApi<Misskey.entities.MeDetailed>('i', {}, res.i);
@@ -742,6 +743,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			return { id: res.id, token: res.i };
 		},
 		addAccountWithSignup: async () => {
+			const { pakkiOpenSignupDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 			const res = await pakkiOpenSignupDialog({ autoSet: false });
 			if (!res) return null;
 			const me = await pakkiApi<Misskey.entities.MeDetailed>('i', {}, res.token);
@@ -749,6 +751,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			return { id: res.id, token: res.token };
 		},
 		openSigninWithDone: async (onDone) => {
+			const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 			await pakkiOpenSigninDialog({
 				autoSet: false,
 				onDone,
@@ -775,7 +778,13 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		displayUnicodeHost: (asciiHost) => toUnicode(asciiHost),
 		runPageViewInterruptors: (page) => runPageViewInterruptors(page),
 		openPageWindow: (path) => {
-			pakkiOpenPageWindow(path);
+			void import('@/overlays/PakkiPageWindowDialog.js').then(
+				(m) => m.pakkiOpenPageWindow(path),
+				(err: unknown) => void pakkiAlert({
+					type: 'error',
+					text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+				}),
+			);
 		},
 		createAiScriptPlaySession: (opts) => createAiScriptPlaySession(opts),
 		runScratchpadSession: (code, opts) => runScratchpadSession(code, opts),

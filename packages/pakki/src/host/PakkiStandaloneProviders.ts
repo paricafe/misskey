@@ -38,16 +38,15 @@ import {
 } from '@/mfm/mfm-context.js';
 import { PakkiNoteProvider } from '@/note/note-context.js';
 import {
+	pakkiAlert,
 	pakkiContextMenu,
 	pakkiOpenLightbox,
-	pakkiOpenPageWindow,
 	pakkiPopupMenu,
-	
-} from '@/overlays/index.js';
+} from '@/overlays/PakkiOverlayHost.js';
 import { pakkiApiGet } from '@/runtime/api.js';
 import { muteEmoji, resolveEmojiMuteKey, unmuteEmoji } from '@/runtime/emoji-mute.js';
 import { emitGlobalEvent, subscribeGlobalEvent } from '@/runtime/global-events.js';
-import { subscribeI18n } from '@/runtime/i18n.js';
+import { i18n, subscribeI18n } from '@/runtime/i18n.js';
 import {
 	commitPref,
 	getPref,
@@ -369,7 +368,13 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 					return;
 				}
 				if (behavior === 'window') {
-					pakkiOpenPageWindow(path);
+					void import('@/overlays/PakkiPageWindowDialog.js').then(
+						(m) => m.pakkiOpenPageWindow(path),
+						(err: unknown) => void pakkiAlert({
+							type: 'error',
+							text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+						}),
+					);
 					return;
 				}
 				navigateTo(path);

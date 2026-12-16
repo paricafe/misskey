@@ -5,7 +5,6 @@
 
 import JSON5 from 'json5';
 import tinycolor from 'tinycolor2';
-import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { host as instanceHost, hostname, instanceName as configInstanceName, isSafeMode, langs, port, url as configUrl } from '@@/js/config.js';
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 import type { CornerOptions, QRCodeOptions, QRCodeSVGOptions } from 'etiket/qr';
@@ -17,7 +16,6 @@ import type {
 	PakkiQrCodeOptions,
 	PakkiSettingsAnchor,
 	PakkiSettingsHostBridge,
-	PakkiSettingsSearchIndexItem,
 } from '@/core/settings-context.js';
 import type { PakkiMenuItemInput } from '@/overlays/pakki-menu-types.js';
 import type {
@@ -26,18 +24,7 @@ import type {
 	PakkiWatermarkLayers,
 	PakkiWatermarkPreset,
 } from '@/overlays/pakki-media-renderers.js';
-import type { PakkiCropperCtor } from '@/overlays/index.js';
-import {
-	pakkiOpenAuthenticateDialog,
-	pakkiOpenCropperDialog,
-	pakkiOpenImageFrameEditor,
-	pakkiOpenSigninDialog,
-	pakkiOpenSignupDialog,
-	pakkiOpenWatermarkEditor,
-	renderImageFrameToCanvas,
-	renderWatermarkToCanvas,
-	
-} from '@/overlays/index.js';
+import type { PakkiCropperCtor } from '@/overlays/PakkiCropperDialog.js';
 import { setPreferenceSyncEnabled } from '@/host/preference-sync.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import {
@@ -95,7 +82,6 @@ import {
 	switchStoredAccount,
 } from '@/runtime/session.js';
 import { pakkiStorage } from '@/runtime/storage.js';
-import { buildAdminSearchIndex, buildSettingsSearchIndex } from '@/host/search-indexes.js';
 
 const QR_CORNER_OPTIONS: CornerOptions = {
 	outerShape: 'extra-rounded',
@@ -372,8 +358,8 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 		isPakkiUi: true,
 		isSafeMode,
 		langs: langs.map(([code, name]) => [code ?? '', name ?? ''] as const),
-		loadSettingsSearchIndex: async () => buildSettingsSearchIndex(),
-		loadAdminSearchIndex: async () => buildAdminSearchIndex(),
+		loadSettingsSearchIndex: async () => (await import('@/host/search-indexes.js')).buildSettingsSearchIndex(),
+		loadAdminSearchIndex: async () => (await import('@/host/search-indexes.js')).buildAdminSearchIndex(),
 		suggestReload: () => {
 			suggestReload();
 		},
@@ -386,15 +372,19 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			await signoutPakki();
 		},
 		authenticate: async () => {
+			const { pakkiOpenAuthenticateDialog } = await import('@/overlays/PakkiAuthenticateDialog.js');
 			const res = await pakkiOpenAuthenticateDialog();
 			if (res.canceled) return { canceled: true };
 			return { canceled: false, password: res.password, token: res.token };
 		},
-		cropImageFile: async (file, opts) => await pakkiOpenCropperDialog({
-			imageFile: file,
-			aspectRatio: opts.aspectRatio,
-			loadCropper: async () => (await import('cropperjs').then((m) => m.default ?? m)) as unknown as PakkiCropperCtor,
-		}),
+		cropImageFile: async (file, opts) => {
+			const { pakkiOpenCropperDialog } = await import('@/overlays/PakkiCropperDialog.js');
+			return await pakkiOpenCropperDialog({
+				imageFile: file,
+				aspectRatio: opts.aspectRatio,
+				loadCropper: async () => (await import('cropperjs').then((m) => m.default ?? m)) as unknown as PakkiCropperCtor,
+			});
+		},
 		renderQrCodeSvg: async (text: string, options?: PakkiQrCodeOptions) => {
 			const { qrcode } = await import('etiket/qr');
 			const inst = getInstance();
@@ -425,9 +415,15 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			});
 		},
 		webauthn: {
-			isSupported: () => browserSupportsWebAuthn(),
-			startRegistration: async (optionsJSON) => await startRegistration({ optionsJSON: optionsJSON as never }),
-			startAuthentication: async (optionsJSON) => await startAuthentication({ optionsJSON: optionsJSON as never }),
+			isSupported: () => typeof window !== 'undefined' && typeof window.PublicKeyCredential === 'function',
+			startRegistration: async (optionsJSON) => {
+				const { startRegistration } = await import('@simplewebauthn/browser');
+				return await startRegistration({ optionsJSON: optionsJSON as never });
+			},
+			startAuthentication: async (optionsJSON) => {
+				const { startAuthentication } = await import('@simplewebauthn/browser');
+				return await startAuthentication({ optionsJSON: optionsJSON as never });
+			},
 		},
 		json5: {
 			parse: (text) => JSON5.parse(text),
@@ -534,6 +530,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			listStored: async () => await loadAuthAccountEntries(),
 			switchAccount: async (accountHost, id, needsSignin = false, username) => {
 				if (needsSignin) {
+					const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 					await pakkiOpenSigninDialog({
 						autoSet: false,
 						initialUsername: username ?? '',
@@ -551,6 +548,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				await removeStoredAccount(accountHost, id);
 			},
 			addExisting: async () => {
+				const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 				let done = false;
 				await pakkiOpenSigninDialog({
 					autoSet: false,
@@ -563,6 +561,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				if (done) await pakkiSuccess();
 			},
 			createNew: async () => {
+				const { pakkiOpenSignupDialog } = await import('@/overlays/PakkiAuthDialogs.js');
 				let newToken: string | null = null;
 				await pakkiOpenSignupDialog({
 					autoSet: false,
@@ -669,6 +668,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 		},
 		drivePresets: {
 			editWatermarkPreset: async (preset) => {
+				const { pakkiOpenWatermarkEditor } = await import('@/overlays/PakkiWatermarkEditorDialog.js');
 				const typedPreset = (preset ?? null) as PakkiWatermarkPreset | null;
 				const res = await pakkiOpenWatermarkEditor({
 					presetEditMode: true,
@@ -678,6 +678,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				return (res?.preset ?? null) as Record<string, unknown> | null;
 			},
 			editImageFramePreset: async (preset) => {
+				const { pakkiOpenImageFrameEditor } = await import('@/overlays/PakkiImageFrameEditorDialog.js');
 				const typedPreset = (preset ?? null) as PakkiImageFramePreset | null;
 				const res = await pakkiOpenImageFrameEditor({
 					presetEditMode: true,
@@ -687,7 +688,10 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				return (res?.preset ?? null) as Record<string, unknown> | null;
 			},
 			renderWatermarkPreview: async (canvas, preset) => {
-				const sampleImg = await loadSampleImage();
+				const [{ renderWatermarkToCanvas }, sampleImg] = await Promise.all([
+					import('@/overlays/pakki-media-renderers.js'),
+					loadSampleImage(),
+				]);
 				await renderWatermarkToCanvas({
 					image: sampleImg,
 					layers: (preset.layers ?? []) as PakkiWatermarkLayers,
@@ -697,7 +701,10 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				});
 			},
 			renderImageFramePreview: async (canvas, preset) => {
-				const sampleImg = await loadSampleImage();
+				const [{ renderImageFrameToCanvas }, sampleImg] = await Promise.all([
+					import('@/overlays/pakki-media-renderers.js'),
+					loadSampleImage(),
+				]);
 				await renderImageFrameToCanvas({
 					image: sampleImg,
 					params: (preset.params ?? {}) as PakkiImageFrameParams,
