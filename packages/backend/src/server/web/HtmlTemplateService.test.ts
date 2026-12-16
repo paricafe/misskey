@@ -44,11 +44,14 @@ describe('HtmlTemplateService', () => {
 			'_a.js': {
 				file: 'scripts/a.js',
 				css: ['assets/a.css'],
-				imports: ['_b.js'],
+				imports: ['_b.js', '_transitive.js'],
 			},
 			'_b.js': {
 				file: 'scripts/b.js',
 				css: ['assets/b.css'],
+			},
+			'_transitive.js': {
+				file: 'scripts/i18n-transitive.js',
 			},
 		}));
 
@@ -110,7 +113,7 @@ describe('HtmlTemplateService', () => {
 			expect(data.frontendViteFiles).toEqual({
 				entryJs: 'scripts/entry.js',
 				css: ['assets/entry.css', 'assets/a.css', 'assets/b.css'],
-				modulePreloads: ['scripts/a.js', 'scripts/b.js'],
+				modulePreloads: ['scripts/a.js', 'scripts/b.js', 'scripts/i18n-transitive.js'],
 			});
 			expect(data.frontendEmbedViteFiles).toEqual({
 				entryJs: 'scripts/embed-entry.js',
@@ -164,7 +167,7 @@ describe('HtmlTemplateService', () => {
 		const common = await service.getCommonData();
 
 		const baseHtml = String(await BasePage({ ...common }));
-		expect(baseHtml).toContain('const CLIENT_PRELOADS = ["scripts/a.js","scripts/b.js"];');
+		expect(baseHtml).toContain('const CLIENT_PRELOADS = ["scripts/a.js","scripts/b.js","scripts/i18n-transitive.js"];');
 		expect(baseHtml).toContain('const CLIENT_CSS = ["assets/entry.css","assets/a.css","assets/b.css"];');
 		expect(baseHtml).not.toContain('rel="prefetch"');
 		expect(baseHtml).not.toContain('/vite/');

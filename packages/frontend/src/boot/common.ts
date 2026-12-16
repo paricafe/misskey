@@ -278,14 +278,6 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		window.document.documentElement.classList.add('forceSelectableAll');
 	}
 
-	if ($i && $i.token) {
-		if (_DEV_) {
-			console.log('account cache found. refreshing...');
-		}
-
-		refreshCurrentAccount();
-	}
-
 	const def_arr = miLocalStorage.getItem('defaultFontFace')?.split('_');
 	const fontId = def_arr?.[0];
 	if (fontId && fontId !== 'default') {
@@ -339,6 +331,12 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	removeSplash();
 
 	const initializeExtras = () => {
+		if ($i && $i.token) {
+			if (_DEV_) {
+				console.log('account cache found. refreshing...');
+			}
+			void refreshCurrentAccount();
+		}
 		void fetchCustomEmojisForBoot();
 		void initTelemetry(instance, app).catch(error => console.error('Failed to initialize telemetry:', error));
 		void launchPlugins();

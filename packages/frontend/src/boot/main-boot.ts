@@ -31,7 +31,32 @@ import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { preloadInteractiveComponents } from '@/utility/interactive-components.js';
 
+function prefetchLikelyBootChunks() {
+	const sp = new URLSearchParams(window.location.search);
+	const hasCachedAccount = miLocalStorage.getItem('account') != null;
+	let predictedUi = sp.get('ui') ?? ui;
+	if (!hasCachedAccount) predictedUi = 'visitor';
+	if (sp.has('zen')) predictedUi = 'zen';
+
+	const uiChunkPromise = (() => {
+		switch (predictedUi) {
+			case 'zen': return import('@/ui/zen.vue');
+			case 'deck': return import('@/ui/deck.vue');
+			case 'visitor': return import('@/ui/visitor.vue');
+			default: return import('@/ui/universal.vue');
+		}
+	})().catch(() => null);
+
+	const timelineChunkPromise = hasCachedAccount && predictedUi !== 'deck' && ['/', '/timeline'].includes(window.location.pathname)
+		? import('@/pages/timeline.vue').catch(() => null)
+		: null;
+
+	return { predictedUi, uiChunkPromise, timelineChunkPromise };
+}
+
 export async function mainBoot() {
+	const prefetched = prefetchLikelyBootChunks();
+
 	const { isClientUpdated, lastVersion } = await common(async () => {
 		let uiStyle = ui;
 		const searchParams = new URLSearchParams(window.location.search);
@@ -43,10 +68,18 @@ export async function mainBoot() {
 
 		if (searchParams.has('ui')) uiStyle = searchParams.get('ui');
 		const timelineReady = $i && uiStyle !== 'deck' && ['/', '/timeline'].includes(window.location.pathname)
-			? import('@/pages/timeline.vue').catch(() => {})
+			? (prefetched.timelineChunkPromise ?? import('@/pages/timeline.vue').catch(() => {}))
 			: Promise.resolve();
 
 		let rootComponent: Component;
+		if (uiStyle === prefetched.predictedUi) {
+			const preloaded = await prefetched.uiChunkPromise;
+			if (preloaded) {
+				rootComponent = preloaded.default;
+				await timelineReady;
+				return createApp(rootComponent);
+			}
+		}
 		switch (uiStyle) {
 			case 'zen':
 				rootComponent = await import('@/ui/zen.vue').then(x => x.default);

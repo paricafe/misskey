@@ -60,27 +60,18 @@ export class HtmlTemplateService {
 				seen.add(id);
 				const chunk = manifest[id];
 				if (!chunk) continue;
+				if (chunk.file) modulePreloads.add(chunk.file);
 				chunk.css?.forEach(c => cssFiles.add(c));
 				walk(chunk.imports);
 			}
 		};
-		for (const id of entry.imports ?? []) {
-			const file = manifest[id]?.file;
-			if (file) modulePreloads.add(file);
-		}
 		walk(entry.imports);
 
 		const mainBootChunk = manifest['src/boot/main-boot.ts'];
 		if (mainBootChunk) {
 			if (mainBootChunk.file) modulePreloads.add(mainBootChunk.file);
 			mainBootChunk.css?.forEach(c => cssFiles.add(c));
-			if (Array.isArray(mainBootChunk.imports)) {
-				for (const id of mainBootChunk.imports) {
-					const file = manifest[id]?.file;
-					if (file) modulePreloads.add(file);
-				}
-				walk(mainBootChunk.imports);
-			}
+			walk(mainBootChunk.imports);
 		}
 
 		return { entryJs: entry.file, css: [...cssFiles], modulePreloads: [...modulePreloads] };

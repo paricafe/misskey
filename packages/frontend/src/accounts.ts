@@ -145,21 +145,34 @@ export function replaceCurrentAccountData(accountData: Misskey.entities.MeDetail
 	if (!$i) return;
 	const token = $i.token;
 	for (const key of Object.keys($i)) {
-		delete $i[key as keyof typeof $i];
+		if (key !== 'token' && !Object.prototype.hasOwnProperty.call(accountData, key)) {
+			delete $i[key as keyof typeof $i];
+		}
 	}
 	for (const [key, value] of Object.entries(accountData)) {
-		($i[key as keyof typeof accountData] as any) = value;
+		const typedKey = key as keyof typeof accountData;
+		if (($i[typedKey] as unknown) !== value) {
+			($i[typedKey] as any) = value;
+		}
+	}
+	if ($i.token !== token) {
+		$i.token = token;
 	}
 	store.set('accountInfos', { ...store.s.accountInfos, [host + '/' + $i.id]: $i });
-	$i.token = token;
 	miLocalStorage.setItem('account', JSON.stringify($i));
 }
 
 export function updateCurrentAccount(accountData: Partial<Misskey.entities.MeDetailed>) {
 	if (!$i) return;
+	let changed = false;
 	for (const [key, value] of Object.entries(accountData)) {
-		($i[key as keyof typeof accountData] as any) = value;
+		const typedKey = key as keyof typeof accountData;
+		if (($i[typedKey] as unknown) !== value) {
+			($i[typedKey] as any) = value;
+			changed = true;
+		}
 	}
+	if (!changed) return;
 
 	store.set('accountInfos', { ...store.s.accountInfos, [host + '/' + $i.id]: $i });
 
