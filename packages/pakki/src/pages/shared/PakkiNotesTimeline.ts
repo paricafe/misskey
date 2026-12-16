@@ -41,6 +41,7 @@ export type PakkiNotesTimelineProps = {
 	noGap?: boolean;
 	forceDisableInfiniteScroll?: boolean;
 	suspended?: boolean;
+	disableMotion?: boolean;
 	emptyText?: string;
 	groupThreads?: boolean;
 	className?: string;
@@ -77,6 +78,7 @@ export function PakkiNotesTimeline({
 	noGap = false,
 	forceDisableInfiniteScroll = false,
 	suspended = false,
+	disableMotion = false,
 	emptyText,
 	groupThreads,
 	className,
@@ -107,7 +109,7 @@ export function PakkiNotesTimeline({
 	}, [paginator.items, shouldGroupThreads, suspended]);
 
 	const { rootRef: timelineRef, captureRemoval } = usePakkiTimelineMotion(entries,
-		isPakkiUi && !!snapshot?.animation && !suspended && !paginator.fetching && !paginator.error,
+		isPakkiUi && !!snapshot?.animation && !suspended && !disableMotion && !paginator.fetching && !paginator.error,
 		paginator.order === 'newest', postedId);
 
 	useEffect(() => {

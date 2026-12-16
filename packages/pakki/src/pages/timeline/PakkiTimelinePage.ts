@@ -7,7 +7,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import {
-	getPakkiNote, getPakkiTimelineCacheVersion, ingestPakkiNotes,
+	getPakkiChannelMuted, getPakkiEntityStoreGeneration, getPakkiNote, getPakkiTimelineCacheVersion,
+	ingestPakkiNotes, isPakkiChannelMuted, setPakkiChannelMuted,
 	subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -321,7 +322,7 @@ export function matchesPakkiNotePostedForFeed(
 	if (isPakkiTimelineHiddenDirectMessage(note, feed.kind, myUserId, signedIn)) return false;
 	if (!passesPakkiTimelineStreamFilter(note, feed.kind, myUserId, feed.filter)) return false;
 	if (feed.kind === 'channel') return note.channelId != null && note.channelId === feed.channelId;
-	if (note.channelId != null) return false;
+	if (note.channelId != null && (note.visibility !== 'public' || isPakkiChannelMuted(note.channelId))) return false;
 	if (feed.kind === 'home' || feed.kind === 'social') return true;
 	if (feed.kind === 'local') return note.visibility === 'public' && note.user?.host == null;
 	if (feed.kind === 'global') return note.visibility === 'public';
@@ -595,6 +596,32 @@ type TimelinePaneProps = PakkiTabPaneState & {
 };
 
 const MAX_SAVED_TIMELINE_FEEDS = 12;
+const channelMuteLookups = new Map<string, { generation: number; promise: Promise<boolean | null> }>();
+
+function resolveChannelMutedStatus(channelId: string): Promise<boolean | null> {
+	const cached = getPakkiChannelMuted(channelId);
+	if (cached !== undefined) return Promise.resolve(cached);
+	const generation = getPakkiEntityStoreGeneration();
+	const inflight = channelMuteLookups.get(channelId);
+	if (inflight && inflight.generation === generation) return inflight.promise;
+	const pending = pakkiApi<Misskey.entities.Channel>('channels/show', { channelId })
+		.then((ch) => {
+			if (generation !== getPakkiEntityStoreGeneration()) return null;
+			const latest = getPakkiChannelMuted(channelId);
+			if (latest !== undefined) return latest;
+			const muted = Boolean(ch?.isMuting);
+			setPakkiChannelMuted(channelId, muted);
+			return muted;
+		})
+		.catch(() => null)
+		.finally(() => {
+			if (channelMuteLookups.get(channelId)?.promise === pending) {
+				channelMuteLookups.delete(channelId);
+			}
+		});
+	channelMuteLookups.set(channelId, { generation, promise: pending });
+	return pending;
+}
 
 function TimelinePane({
 	active, visible, onReady, feed, cacheVersion, savedFeeds, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
@@ -771,23 +798,40 @@ function TimelinePane({
 	const subscribeGlobalEvent = bridge?.actions.subscribeGlobalEvent;
 	useEffect(() => {
 		if (!subscribeGlobalEvent) return undefined;
+		let disposed = false;
+		const insertPostedNote = (note: Misskey.entities.Note) => {
+			if (disposed) return;
+			const { feed: activeFeed, currentUserId: myId, signedIn: isSignedIn } = liveRef.current;
+			if (!matchesPakkiNotePostedForFeed(note, activeFeed, myId, isSignedIn)) return;
+			const cur = paginatorRef.current;
+			if (cur.aheadQueueItems.some((x) => x.id === note.id)) return;
+			const alreadyVisible = cur.items.some((x) => x.id === note.id);
+			const showNow = liveRef.current.active && !paused() && !cur.aheadQueueCount && atTop();
+			if (showNow && note.userId === myId && (!alreadyVisible || cur.items[0]?.id === note.id)) {
+				setPostedId(note.id);
+			}
+			if (alreadyVisible) return;
+			ingestPakkiNotes([note]);
+			if (showNow) cur.prepend(note);
+			else cur.enqueue(note);
+		};
 		const unsubs = [
 			subscribeGlobalEvent('notePosted', (payload) => {
 				const note = visiblePakkiNote(payload);
 				if (!note) return;
-				const { feed: activeFeed, currentUserId: myId, signedIn: isSignedIn } = liveRef.current;
-				if (!matchesPakkiNotePostedForFeed(note, activeFeed, myId, isSignedIn)) return;
-				const cur = paginatorRef.current;
-				if (cur.aheadQueueItems.some((x) => x.id === note.id)) return;
-				const alreadyVisible = cur.items.some((x) => x.id === note.id);
-				const showNow = liveRef.current.active && !paused() && !cur.aheadQueueCount && atTop();
-				if (showNow && note.userId === myId && (!alreadyVisible || cur.items[0]?.id === note.id)) {
-					setPostedId(note.id);
+				const { feed: activeFeed } = liveRef.current;
+				if (
+					activeFeed.kind !== 'channel'
+					&& note.channelId != null
+					&& note.visibility === 'public'
+					&& getPakkiChannelMuted(note.channelId) === undefined
+				) {
+					void resolveChannelMutedStatus(note.channelId).then((muted) => {
+						if (muted === false) insertPostedNote(note);
+					});
+					return;
 				}
-				if (alreadyVisible) return;
-				ingestPakkiNotes([note]);
-				if (showNow) cur.prepend(note);
-				else cur.enqueue(note);
+				insertPostedNote(note);
 			}),
 			subscribeGlobalEvent('noteUpdated', (payload) => {
 				const note = visiblePakkiNote(payload);
@@ -812,6 +856,7 @@ function TimelinePane({
 			}),
 		];
 		return () => {
+			disposed = true;
 			for (const unsub of unsubs) unsub();
 		};
 	}, [recover, atTop, paused, setFailedSourceKeys, subscribeGlobalEvent]);
@@ -825,6 +870,11 @@ function TimelinePane({
 	}), [expandedThreads, feed.channelId, feed.filter.withSensitive, feed.kind, parentNoteCtx]);
 
 	const showHomeEmptyActions = Boolean(signedIn && feed.kind === 'home' && !paginator.fetching && !paginator.error && paginator.items.length === 0);
+
+	const showingPreview = Boolean(preview?.length);
+	const displayedPaginator = showingPreview && preview
+		? { ...paginator, items: preview, fetching: false }
+		: paginator;
 
 	return h('div', {
 		ref: timelineContainerRef,
@@ -840,12 +890,13 @@ function TimelinePane({
 			h(PakkiNoteProvider, { value: timelineNoteCtx },
 				h(PakkiNotesTimeline, {
 					key: `${feed.key}|${feed.filter.withSensitive ? 1 : 0}`,
-					paginator: preview?.length ? { ...paginator, items: preview, fetching: false } : paginator,
+					paginator: displayedPaginator,
 					listSnapshot: savedFeeds ? listSnapshot : undefined,
 					live: active,
 					postedId,
 					withControl: false,
 					suspended: !visible,
+					disableMotion: showingPreview,
 					forceDisableInfiniteScroll: !active,
 					emptyText: signedIn && feed.kind === 'home' ? pakkiI18n.ts._signup.homeTimelineEmptyHint : pakkiI18n.ts.noNotes,
 				}),

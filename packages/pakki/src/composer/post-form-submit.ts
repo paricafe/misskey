@@ -5,6 +5,7 @@
 
 import * as mfm from 'mfm-js';
 import { pakkiApi } from '../core/api-client.js';
+import { getPakkiChannelMuted, setPakkiChannelMuted } from '../core/entity-store.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { pakkiPlayRippleEffect } from '../emoji/emoji-picker-controller.js';
@@ -268,6 +269,14 @@ export async function executePostFormSubmit(params: {
 			clear();
 		}
 
+		if (
+			!latestAfterUpload.postAccount
+			&& latestAfterUpload.targetChannel
+			&& typeof latestAfterUpload.targetChannel.isMuting === 'boolean'
+			&& getPakkiChannelMuted(latestAfterUpload.targetChannel.id) === undefined
+		) {
+			setPakkiChannelMuted(latestAfterUpload.targetChannel.id, latestAfterUpload.targetChannel.isMuting);
+		}
 		const resultingNote = 'updatedNote' in res ? res.updatedNote : res.createdNote;
 		if ('updatedNote' in res) {
 			runtime.onUpdated?.(res.updatedNote);

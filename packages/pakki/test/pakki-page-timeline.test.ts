@@ -8,7 +8,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import {
-	clearPakkiEntityStore, getPakkiNote, isPakkiNoteDeleted, markPakkiNoteDeleted,
+	clearPakkiEntityStore, getPakkiNote, isPakkiNoteDeleted, markPakkiNoteDeleted, setPakkiChannelMuted,
 	subscribePakkiNote, subscribePakkiUser,
 } from '../src/core/entity-store.js';
 import { createPakkiApiRuntime, pakkiApi } from '../src/runtime/api.js';
@@ -26,6 +26,7 @@ import { bindShellScrollElement, getCurrentFullPath, goBack, initRouter, navigat
 import {
 	PakkiTimelinePage,
 	isPakkiTimelineHiddenDirectMessage,
+	matchesPakkiNotePostedForFeed,
 	passesPakkiTimelineStreamFilter,
 	resolvePakkiTimelineFeed,
 } from '../src/pages/timeline/index.js';
@@ -321,14 +322,14 @@ async function flushMicrotasks(): Promise<void> {
 	});
 }
 
-function mountTimelineRoutes(request: PakkiApiRuntime['request']) {
+function mountTimelineRoutes(request: PakkiApiRuntime['request'], snapshotOverrides?: Partial<PakkiSnapshot>) {
 	const channels = makeChannelRegistry();
 	setPakkiApiRuntime({
 		request, requestGet: vi.fn(),
 		connectChannel: channels.connectChannel, subscribeNote: () => () => {},
 	});
 	const disposeRoutes = registerPakkiBatch3Routes();
-	const { bridge, emitSnapshot } = makeTestBridge();
+	const { bridge, emitSnapshot } = makeTestBridge(snapshotOverrides);
 	const host = window.document.createElement('div');
 	window.document.body.append(host);
 	const root = createRoot(host);
@@ -1609,5 +1610,151 @@ describe('PakkiTimelinePage component behavior', () => {
 			expect.any(AbortSignal),
 		);
 		expect(container.textContent).toContain('Polled note');
+	});
+
+	it('does not trigger reveal motion when replacing a cached preview with the fresh first page', async () => {
+		setPakkiMotionEnabledGetter(() => true);
+		const animateMock = vi.fn(() => ({ onfinish: null, oncancel: null, cancel: vi.fn() } as unknown as Animation));
+		const origAnimate = HTMLElement.prototype.animate;
+		const origRect = HTMLElement.prototype.getBoundingClientRect;
+		HTMLElement.prototype.animate = animateMock as unknown as typeof HTMLElement.prototype.animate;
+		HTMLElement.prototype.getBoundingClientRect = () => ({
+			top: 0, left: 0, bottom: 100, right: 400, width: 400, height: 100, x: 0, y: 0, toJSON: () => ({}),
+		} as DOMRect);
+
+		const old = makeNote({ id: '099', text: 'Cached preview note' });
+		const freshNote = makeNote({ id: '100', text: 'Fresh top note' });
+		const liveNote = makeNote({ id: '101', text: 'Live streamed note' });
+		const fresh = Promise.withResolvers<Misskey.entities.Note[]>();
+		let calls = 0;
+		const { host, show, dispose, channels } = mountTimelineRoutes((async (ep: string) => {
+			if (ep !== 'notes/timeline') return [];
+			calls += 1;
+			return calls === 1 ? [old] : fresh.promise;
+		}) as PakkiApiRuntime['request'], { animation: true });
+
+		try {
+			await show('/', 'home');
+			await show('/my/notifications', 'notifications');
+			await show('/', 'new-home');
+			expect(host.textContent).toContain('Cached preview note');
+
+			animateMock.mockClear();
+			await act(async () => {
+				fresh.resolve([freshNote, old]);
+				await Promise.resolve();
+			});
+			await flushMicrotasks();
+			expect(host.textContent).toContain('Fresh top note');
+			expect(animateMock).not.toHaveBeenCalled();
+
+			// Subsequent real-time prepend after fresh page settled still triggers reveal motion.
+			act(() => channels.latest()?.emit('note', liveNote));
+			await flushMicrotasks();
+			expect(host.textContent).toContain('Live streamed note');
+			expect(animateMock).toHaveBeenCalled();
+		} finally {
+			dispose();
+			HTMLElement.prototype.animate = origAnimate;
+			HTMLElement.prototype.getBoundingClientRect = origRect;
+			setPakkiMotionEnabledGetter(() => false);
+		}
+	});
+
+	it('matches broadcast public channel notes for non-channel timelines while keeping quiet home channel notes scoped to their channel', () => {
+		const rawFilter = { withRenotes: true, withReplies: true, withSensitive: true, onlyFiles: false };
+		const homeFeed = resolvePakkiTimelineFeed({ rawSrc: 'home', signedIn: true, ltlAvailable: true, gtlAvailable: true, rawFilter });
+		const socialFeed = resolvePakkiTimelineFeed({ rawSrc: 'social', signedIn: true, ltlAvailable: true, gtlAvailable: true, rawFilter });
+		const localFeed = resolvePakkiTimelineFeed({ rawSrc: 'local', signedIn: true, ltlAvailable: true, gtlAvailable: true, rawFilter });
+		const globalFeed = resolvePakkiTimelineFeed({ rawSrc: 'global', signedIn: true, ltlAvailable: true, gtlAvailable: true, rawFilter });
+		const ch1Feed = resolvePakkiTimelineFeed({ rawSrc: 'channel:ch1', signedIn: true, ltlAvailable: true, gtlAvailable: true, rawFilter });
+		const ch2Feed = resolvePakkiTimelineFeed({ rawSrc: 'channel:ch2', signedIn: true, ltlAvailable: true, gtlAvailable: true, rawFilter });
+
+		const broadcastChannelNote = makeNote({ id: 'bc1', channelId: 'ch1', visibility: 'public' });
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, homeFeed, 'u1', true)).toBe(true);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, socialFeed, 'u1', true)).toBe(true);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, localFeed, 'u1', true)).toBe(true);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, globalFeed, 'u1', true)).toBe(true);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, ch1Feed, 'u1', true)).toBe(true);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, ch2Feed, 'u1', true)).toBe(false);
+
+		const quietChannelNote = makeNote({ id: 'qc1', channelId: 'ch1', visibility: 'home' });
+		expect(matchesPakkiNotePostedForFeed(quietChannelNote, homeFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(quietChannelNote, socialFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(quietChannelNote, localFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(quietChannelNote, globalFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(quietChannelNote, ch1Feed, 'u1', true)).toBe(true);
+
+		// Muted broadcast channel notes stay scoped to their channel and do not leak into non-channel feeds.
+		setPakkiChannelMuted('ch1', true);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, homeFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, socialFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, localFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, globalFeed, 'u1', true)).toBe(false);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, ch1Feed, 'u1', true)).toBe(true);
+		setPakkiChannelMuted('ch1', false);
+		expect(matchesPakkiNotePostedForFeed(broadcastChannelNote, globalFeed, 'u1', true)).toBe(true);
+	});
+
+	it('resolves unknown channel mute state via channels/show before inserting public channel replies into non-channel timelines', async () => {
+		const channels = makeChannelRegistry();
+		const channelShows: string[] = [];
+		const racedShow = Promise.withResolvers<{ id: string; isMuting: boolean }>();
+		const requestMock = vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (endpoint === 'notes/timeline') return [makeNote({ id: 'n-base', text: 'Base note' })];
+			if (endpoint === 'channels/show') {
+				const id = String(params?.channelId ?? '');
+				channelShows.push(id);
+				if (id === 'ch-raced') return racedShow.promise;
+				return { id, isMuting: id === 'ch-muted' };
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request: requestMock as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+
+		const { bridge, emitGlobalEvent } = makeTestBridge({ timelineSrc: 'home' });
+		const container = mount(withProviders(createElement(PakkiTimelinePage), bridge));
+		await flushMicrotasks();
+
+		// Cold session: muted channel status is unknown until channels/show resolves.
+		await act(async () => {
+			emitGlobalEvent('notePosted', makeNote({ id: 'n-muted-reply', channelId: 'ch-muted', visibility: 'public', text: 'Muted channel reply' }));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(channelShows).toEqual(['ch-muted']);
+		expect(container.textContent).not.toContain('Muted channel reply');
+
+		// If the user mutes a channel while channels/show is still in flight, stale false must not overwrite true.
+		await act(async () => {
+			emitGlobalEvent('notePosted', makeNote({ id: 'n-raced-reply', channelId: 'ch-raced', visibility: 'public', text: 'Raced muted reply' }));
+		});
+		setPakkiChannelMuted('ch-raced', true);
+		await act(async () => {
+			racedShow.resolve({ id: 'ch-raced', isMuting: false });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(container.textContent).not.toContain('Raced muted reply');
+
+		// Unmuted channel resolves once and caches false so a second post needs no extra lookup.
+		await act(async () => {
+			emitGlobalEvent('notePosted', makeNote({ id: 'n-open-reply-1', channelId: 'ch-open', visibility: 'public', text: 'Open channel reply 1' }));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(channelShows).toEqual(['ch-muted', 'ch-raced', 'ch-open']);
+		expect(container.textContent).toContain('Open channel reply 1');
+
+		await act(async () => {
+			emitGlobalEvent('notePosted', makeNote({ id: 'n-open-reply-2', channelId: 'ch-open', visibility: 'public', text: 'Open channel reply 2' }));
+		});
+		expect(channelShows).toEqual(['ch-muted', 'ch-raced', 'ch-open']);
+		expect(container.textContent).toContain('Open channel reply 2');
 	});
 });

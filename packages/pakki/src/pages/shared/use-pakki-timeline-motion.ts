@@ -82,9 +82,13 @@ export function usePakkiTimelineMotion(entries: readonly { id: string }[], enabl
 	}, [enabled]);
 
 	useLayoutEffect(() => {
+		if (!enabled) {
+			previousPage.current = [];
+			return;
+		}
 		const prev = previousPage.current;
 		previousPage.current = entries;
-		if (!enabled || !prev.length || entries.length <= prev.length || prev[0].id !== head ||
+		if (!prev.length || entries.length <= prev.length || prev[0].id !== head ||
 			prev.at(-1)?.id !== entries[prev.length - 1].id || window.document.hidden || !shouldAnimatePakki()) return;
 
 		// Wait for the virtual window to commit, then reveal only the incoming cards near the fold.

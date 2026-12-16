@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { url as localUrl } from '@@/js/config.js';
 import { pakkiApi } from '../../../core/api-client.js';
+import { setPakkiChannelMuted } from '../../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
@@ -116,6 +117,9 @@ export function PakkiChannelPage({
 						pakkiStorage.setJson(getChannelLastReadedAtKey(res.id), lastNotedAt);
 					}
 				}
+				if (typeof res.isMuting === 'boolean') {
+					setPakkiChannelMuted(res.id, res.isMuting);
+				}
 				setChannel(res);
 				setLoading(false);
 			})
@@ -192,6 +196,7 @@ export function PakkiChannelPage({
 			channelId: channel.id,
 			expiresAt,
 		});
+		setPakkiChannelMuted(channel.id, true);
 		setChannel((prev) => (prev ? { ...prev, isMuting: true } : prev));
 	}, [channel]);
 
@@ -200,6 +205,7 @@ export function PakkiChannelPage({
 		await pakkiApiWithDialog('channels/mute/delete', {
 			channelId: channel.id,
 		});
+		setPakkiChannelMuted(channel.id, false);
 		setChannel((prev) => (prev ? { ...prev, isMuting: false } : prev));
 	}, [channel]);
 

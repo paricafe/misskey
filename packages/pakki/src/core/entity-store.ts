@@ -22,6 +22,25 @@ export type PakkiNoteUpdatedEvent =
 const notesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
 const deletedNoteIds = new Set<string>();
+const channelMutedById = new Map<string, boolean>();
+let entityStoreGeneration = 0;
+
+export function getPakkiEntityStoreGeneration(): number {
+	return entityStoreGeneration;
+}
+
+export function setPakkiChannelMuted(channelId: string, muted: boolean): void {
+	if (!channelId) return;
+	channelMutedById.set(channelId, muted);
+}
+
+export function getPakkiChannelMuted(channelId: string | null | undefined): boolean | undefined {
+	return channelId != null ? channelMutedById.get(channelId) : undefined;
+}
+
+export function isPakkiChannelMuted(channelId: string | null | undefined): boolean {
+	return channelId != null && channelMutedById.get(channelId) === true;
+}
 let ingestedNotes = new WeakSet<Misskey.entities.Note>();
 
 const noteListeners = new Map<string, Set<() => void>>();
@@ -364,8 +383,10 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 }
 
 export function clearPakkiEntityStore(): void {
+	entityStoreGeneration += 1;
 	notesById.clear();
 	ingestedNotes = new WeakSet();
 	usersById.clear();
 	deletedNoteIds.clear();
+	channelMutedById.clear();
 }

@@ -275,6 +275,7 @@ export type PakkiPostFormChannel = {
 	allowRenoteToExternal: boolean;
 	broadcastToPublicTimeline?: boolean;
 	federationEnabled?: boolean;
+	isMuting?: boolean;
 	userId: string | null;
 };
 
