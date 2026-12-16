@@ -60,6 +60,7 @@ import {
 	getAccount,
 	getCustomEmoji,
 	getCustomEmojis,
+	getEmojiVersion,
 	getInstance,
 	incNotesCount,
 	subscribeSession,
@@ -88,12 +89,25 @@ const MAX_CW_TEXT_LENGTH = 100;
 type PakkiSliceSubscriptionSpec = {
 	prefs?: readonly string[];
 	storeKeys?: readonly string[];
-	session?: boolean;
+	sessionKey?: () => string;
 	i18n?: boolean;
 };
 
+function roleIdsKey(account: ReturnType<typeof getAccount>): string {
+	const roles = (account as { roles?: readonly { id: string }[] } | null)?.roles;
+	return Array.isArray(roles) ? roles.map((r) => r.id).join(',') : '';
+}
+
+function avatarDecorationsKey(account: ReturnType<typeof getAccount>): string {
+	const decos = account?.avatarDecorations;
+	return Array.isArray(decos) && decos.length > 0 ? decos.map((d) => `${d.id}:${d.url}`).join(',') : '';
+}
+
 const EMOJI_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
-	session: true,
+	sessionKey: () => {
+		const acc = getAccount();
+		return `${acc?.id ?? ''}|${acc?.isAdmin ? 1 : 0}|${acc?.isModerator ? 1 : 0}|${roleIdsKey(acc)}|${getEmojiVersion()}`;
+	},
 	prefs: [
 		'emojiPalettes',
 		'emojiPaletteForMain',
@@ -110,7 +124,11 @@ const EMOJI_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 };
 
 const MFM_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
-	session: true,
+	sessionKey: () => {
+		const acc = getAccount();
+		const inst = getInstance();
+		return `${acc?.id ?? ''}|${acc?.username ?? ''}|${acc?.isAdmin ? 1 : 0}|${acc?.isModerator ? 1 : 0}|${inst.name ?? ''}|${inst.version ?? ''}|${inst.iconUrl ?? ''}|${inst.themeColor ?? ''}|${getEmojiVersion()}`;
+	},
 	prefs: [
 		'dataSaver',
 		'mutingEmojis',
@@ -122,7 +140,11 @@ const MFM_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 };
 
 const DRIVE_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
-	session: true,
+	sessionKey: () => {
+		const acc = getAccount();
+		const inst = getInstance();
+		return `${acc?.id ?? ''}|${acc?.policies?.maxFileSizeMb ?? ''}|${acc?.policies?.driveCapacityMb ?? ''}|${acc?.policies?.watermarkAvailable ? 1 : 0}|${inst.version ?? ''}|${inst.maxFileSize ?? ''}`;
+	},
 	prefs: [
 		'uploadFolder',
 		'keepOriginalFilename',
@@ -135,7 +157,13 @@ const DRIVE_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 };
 
 const NOTE_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
-	session: true,
+	sessionKey: () => {
+		const acc = getAccount();
+		const inst = getInstance();
+		const mutedSig = acc?.mutedWords ? JSON.stringify(acc.mutedWords) : '';
+		const hardMutedSig = acc?.hardMutedWords ? JSON.stringify(acc.hardMutedWords) : '';
+		return `${acc?.id ?? ''}|${acc?.username ?? ''}|${acc?.name ?? ''}|${acc?.avatarUrl ?? ''}|${acc?.avatarBlurhash ?? ''}|${avatarDecorationsKey(acc)}|${acc?.isAdmin ? 1 : 0}|${acc?.isModerator ? 1 : 0}|${acc?.isCat ? 1 : 0}|${acc?.policies?.canUseTranslator ? 1 : 0}|${roleIdsKey(acc)}|${mutedSig}|${hardMutedSig}|${inst.enableUrlPreview ? 1 : 0}|${inst.translatorAvailable ? 1 : 0}|${getEmojiVersion()}`;
+	},
 	i18n: true,
 	prefs: [
 		'dataSaver',
@@ -180,7 +208,11 @@ const NOTE_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 };
 
 const COMPOSER_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
-	session: true,
+	sessionKey: () => {
+		const acc = getAccount();
+		const inst = getInstance();
+		return `${acc?.id ?? ''}|${acc?.username ?? ''}|${acc?.name ?? ''}|${acc?.avatarUrl ?? ''}|${acc?.avatarBlurhash ?? ''}|${avatarDecorationsKey(acc)}|${acc?.isSilenced ? 1 : 0}|${acc?.policies?.noteDraftLimit ?? ''}|${acc?.policies?.scheduledNoteLimit ?? ''}|${inst.maxNoteTextLength ?? ''}`;
+	},
 	prefs: [
 		'rememberNoteVisibility',
 		'defaultNoteVisibility',
@@ -203,7 +235,16 @@ function usePakkiSliceVersion(spec: PakkiSliceSubscriptionSpec): number {
 	useEffect(() => {
 		const bump = () => setVersion((prev) => prev + 1);
 		const unsubs: Array<() => void> = [];
-		if (spec.session) unsubs.push(subscribeSession(bump));
+		if (spec.sessionKey) {
+			let lastKey = spec.sessionKey();
+			unsubs.push(subscribeSession(() => {
+				const nextKey = spec.sessionKey!();
+				if (nextKey !== lastKey) {
+					lastKey = nextKey;
+					bump();
+				}
+			}));
+		}
 		if (spec.i18n) unsubs.push(subscribeI18n(bump));
 		for (const prefKey of spec.prefs ?? []) {
 			unsubs.push(subscribePref(prefKey, bump));

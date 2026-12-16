@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { host as localHost } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
-import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
+import { findPakkiUserByAcct, ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
@@ -401,9 +401,11 @@ function PakkiUserPageInner({
 
 	const { pageRef, arrival, hasOrigin } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && snapshot?.animation !== false, user?.id);
 
-	const preview = useMemo(() => loading && arrival
-		? arrival.user ?? { ...parsedAcct, name: arrival.name, avatarUrl: arrival.avatarUrl }
-		: null, [arrival, loading, parsedAcct]);
+	const preview = useMemo(() => {
+		if (!loading) return null;
+		if (arrival) return arrival.user ?? { ...parsedAcct, name: arrival.name, avatarUrl: arrival.avatarUrl };
+		return findPakkiUserByAcct(canonicalAcct) ?? null;
+	}, [arrival, canonicalAcct, loading, parsedAcct]);
 
 	const headerTabs = useMemo(() => (
 		user || preview

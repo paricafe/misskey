@@ -18,7 +18,7 @@ import {
 	ingestPakkiUsers,
 	isMisskeyNoteEntity,
 	markPakkiNoteDeleted,
-	subscribeNoteEvents,
+	subscribeNoteEventsForId,
 } from '@/core/entity-store.js';
 import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { i18n } from '@/runtime/i18n.js';
@@ -576,7 +576,10 @@ export function subscribeNoteUpdates(noteId: string): () => void {
 			ensureStreamConnected();
 		}
 	}
+	let disposed = false;
 	return () => {
+		if (disposed) return;
+		disposed = true;
 		const cur = subscribedNotes.get(noteId) ?? 0;
 		if (cur <= 1) {
 			subscribedNotes.delete(noteId);
@@ -657,10 +660,8 @@ export function createPakkiApiRuntime(): PakkiApiRuntime {
 		},
 		subscribeNote: (noteId, cb) => {
 			const unsubSocket = subscribeNoteUpdates(noteId);
-			const unsubEvents = subscribeNoteEvents((ev) => {
-				if (ev.id === noteId) {
-					cb(ev.type, ev.body);
-				}
+			const unsubEvents = subscribeNoteEventsForId(noteId, (ev) => {
+				cb(ev.type, ev.body);
 			});
 			return () => {
 				unsubEvents();

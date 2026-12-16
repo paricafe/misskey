@@ -549,3 +549,30 @@ export function usePakkiEmojiPickerRuntime(): PakkiEmojiPickerRuntime {
 		return merged;
 	}, [contextValue, runtime]);
 }
+
+const noopEmojiSubscribe = () => () => {};
+const customEmojiUrlMapCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], Map<string, string>>();
+
+function lookupCustomEmojiUrl(list: readonly Misskey.entities.EmojiSimple[], name: string): string | undefined {
+	let map = customEmojiUrlMapCache.get(list);
+	if (!map) {
+		map = new Map<string, string>();
+		for (const item of list) {
+			map.set(item.name, item.url);
+		}
+		customEmojiUrlMapCache.set(list, map);
+	}
+	return map.get(name);
+}
+
+export function usePakkiFallbackCustomEmojiUrl(name: string | null): string | undefined {
+	const contextValue = useContext(PakkiEmojiPickerContext);
+	const contextList = contextValue?.customEmojis;
+	const storeUrl = useSyncExternalStore(
+		name != null && contextList === undefined ? subscribePakkiEmojiPickerRuntime : noopEmojiSubscribe,
+		() => (name != null && contextList === undefined ? lookupCustomEmojiUrl(getPakkiEmojiPickerRuntime().customEmojis, name) : undefined),
+		() => (name != null && contextList === undefined ? lookupCustomEmojiUrl(getPakkiEmojiPickerRuntime().customEmojis, name) : undefined),
+	);
+	if (name == null) return undefined;
+	return contextList !== undefined ? lookupCustomEmojiUrl(contextList, name) : storeUrl;
+}

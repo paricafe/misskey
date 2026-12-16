@@ -33,28 +33,30 @@ export type PakkiBatch3RouteOptions = {
 };
 
 // Keep just the last feed's data across note routes, never its DOM or live subscriptions.
-function TimelineOrNote({ context, noteId, initialTab }: {
+function TimelineOrNote({ context, noteId, initialTab, savedFeeds }: {
 	context: PakkiReactRouteRenderContext;
 	noteId?: string;
 	initialTab?: string;
+	savedFeeds: Map<string, TimelineReturn>;
 }) {
 	const feed = useRef<TimelineReturn | null>(null);
 	return noteId
 		? h(PakkiNotePage, { key: noteId, noteId, initialTab })
-		: h(PakkiTimelinePage, { routeContext: context, returnRef: feed });
+		: h(PakkiTimelinePage, { routeContext: context, returnRef: feed, savedFeeds });
 }
 
 export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {}): () => void {
 	const isSignedIn = options.isSignedIn ?? (() => true);
 	const getChatAvailability = options.getChatAvailability ?? (() => 'available');
 	const { onNavigate } = options;
+	const savedFeeds = new Map<string, TimelineReturn>();
 
 	const disposers = [
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-home-timeline',
 			sharedMotion: true,
 			match: (normalizedPath) => (isSignedIn() && normalizedPath === '/' ? {} : null),
-			render: (_params, context) => h(TimelineOrNote, { context }),
+			render: (_params, context) => h(TimelineOrNote, { context, savedFeeds }),
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-timeline',
@@ -66,7 +68,7 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 				}
 				return null;
 			},
-			render: (_params, context) => h(TimelineOrNote, { context }),
+			render: (_params, context) => h(TimelineOrNote, { context, savedFeeds }),
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-note',
@@ -86,6 +88,7 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 				context,
 				noteId: params.noteId,
 				initialTab: params.initialTab,
+				savedFeeds,
 			}),
 		}),
 		registerPakkiReactRoute({
@@ -192,6 +195,7 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 	];
 
 	return () => {
+		savedFeeds.clear();
 		for (const dispose of disposers) {
 			dispose();
 		}

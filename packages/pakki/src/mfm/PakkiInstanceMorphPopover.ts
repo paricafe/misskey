@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { usePakkiSnapshotField } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { lerp, remapProgress } from '../core/pakki-motion.js';
 import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
@@ -64,7 +64,8 @@ export function PakkiInstanceMorphPopover({
 	onNavigate,
 }: PakkiInstanceMorphPopoverProps) {
 	const mfmCtx = usePakkiMfmContext();
-	const snapshot = useOptionalPakkiSnapshot();
+	const snapshotInstanceName = usePakkiSnapshotField('instanceName');
+	const snapshotInstanceIconUrl = usePakkiSnapshotField('instanceIconUrl');
 	const navigate = usePakkiMfmNavigate(mfmCtx);
 
 	const anchorElRef = useRef<HTMLButtonElement | null>(null);
@@ -98,13 +99,13 @@ export function PakkiInstanceMorphPopover({
 	const effectiveLocalInstance = useMemo<PakkiMfmLocalInstanceInfo | null>(() => (
 		localInstance
 		?? mfmCtx?.localInstance
-		?? (snapshot
+		?? (snapshotInstanceName !== undefined
 			? {
-				name: snapshot.instanceName,
-				iconUrl: snapshot.instanceIconUrl,
+				name: snapshotInstanceName,
+				iconUrl: snapshotInstanceIconUrl ?? null,
 			}
 			: null)
-	), [localInstance, mfmCtx?.localInstance, snapshot]);
+	), [localInstance, mfmCtx?.localInstance, snapshotInstanceIconUrl, snapshotInstanceName]);
 
 	const summary = useMemo(() => resolveInstanceSummary({
 		host,

@@ -162,53 +162,74 @@ export function usePakkiReactButton(options: UsePakkiReactButtonOptions) {
 	}), [onClick, onContextMenu, onPointerDown, onPointerEnd, onPointerMove]);
 }
 
-const myRenotedMap: Record<string, boolean | undefined> = {};
-const myRenoteIdMap: Record<string, string | undefined> = {};
-const renoteTrackerListeners = new Set<() => void>();
+const MAX_TRACKED_RENOTES = 2000;
+const myRenotedMap = new Map<string, boolean>();
+const myRenoteIdMap = new Map<string, string>();
+const renoteTrackerListenersByNote = new Map<string, Set<() => void>>();
 
-function notifyRenoteTracker(): void {
-	for (const listener of renoteTrackerListeners) {
+function notifyRenoteTrackerForNote(noteId: string): void {
+	const set = renoteTrackerListenersByNote.get(noteId);
+	if (!set) return;
+	for (const listener of [...set]) {
 		listener();
 	}
 }
 
-function subscribeRenoteTracker(listener: () => void): () => void {
-	renoteTrackerListeners.add(listener);
+function subscribeRenoteTracker(noteId: string, listener: () => void): () => void {
+	let set = renoteTrackerListenersByNote.get(noteId);
+	if (!set) {
+		set = new Set();
+		renoteTrackerListenersByNote.set(noteId, set);
+	}
+	set.add(listener);
 	return () => {
-		renoteTrackerListeners.delete(listener);
+		set.delete(listener);
+		if (set.size === 0) renoteTrackerListenersByNote.delete(noteId);
 	};
 }
 
+function capTrackedMap<V>(map: Map<string, V>): void {
+	while (map.size > MAX_TRACKED_RENOTES) {
+		const oldest = map.keys().next().value;
+		if (oldest === undefined) break;
+		map.delete(oldest);
+	}
+}
+
 export function getPakkiMyRenoted(noteId: string): boolean | undefined {
-	return myRenotedMap[noteId];
+	return myRenotedMap.get(noteId);
 }
 
 export function setPakkiMyRenoted(noteId: string, value: boolean): void {
-	if (myRenotedMap[noteId] === value) return;
-	myRenotedMap[noteId] = value;
-	notifyRenoteTracker();
+	if (myRenotedMap.get(noteId) === value) return;
+	myRenotedMap.delete(noteId);
+	myRenotedMap.set(noteId, value);
+	capTrackedMap(myRenotedMap);
+	notifyRenoteTrackerForNote(noteId);
 }
 
 export function getPakkiMyRenoteId(noteId: string): string | undefined {
-	return myRenoteIdMap[noteId];
+	return myRenoteIdMap.get(noteId);
 }
 
 export function setPakkiMyRenoteId(noteId: string, renoteId: string | null | undefined): void {
 	if (renoteId == null) {
-		delete myRenoteIdMap[noteId];
+		myRenoteIdMap.delete(noteId);
 	} else {
-		myRenoteIdMap[noteId] = renoteId;
+		myRenoteIdMap.delete(noteId);
+		myRenoteIdMap.set(noteId, renoteId);
+		capTrackedMap(myRenoteIdMap);
 	}
 }
 
 export function resetPakkiRenoteTracker(): void {
-	for (const key of Object.keys(myRenotedMap)) {
-		delete myRenotedMap[key];
+	myRenotedMap.clear();
+	myRenoteIdMap.clear();
+	for (const set of [...renoteTrackerListenersByNote.values()]) {
+		for (const listener of [...set]) {
+			listener();
+		}
 	}
-	for (const key of Object.keys(myRenoteIdMap)) {
-		delete myRenoteIdMap[key];
-	}
-	notifyRenoteTracker();
 }
 
 export function smallerPakkiRenoteVisibility(a: Visibility, b: Visibility): Visibility {
@@ -242,7 +263,7 @@ export function usePakkiRenote(options: UsePakkiRenoteOptions) {
 	}, [initialIsMyPureRenote, noteId]);
 
 	const trackedState = useSyncExternalStore(
-		subscribeRenoteTracker,
+		useCallback((cb) => subscribeRenoteTracker(noteId, cb), [noteId]),
 		() => getPakkiMyRenoted(noteId),
 		() => getPakkiMyRenoted(noteId),
 	);

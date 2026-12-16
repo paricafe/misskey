@@ -8,6 +8,7 @@ import { host as configHost } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { pakkiApi } from '../../core/api-client.js';
 import {
+	getPakkiNote,
 	ingestPakkiNotes,
 	isPakkiNoteDeleted,
 	subscribePakkiNoteDeleted,
@@ -176,35 +177,52 @@ function PakkiNotePageInner({
 		};
 	}, [bridge, noteId]);
 
+	const startClipsFetch = useCallback((appearNote: Misskey.entities.Note): {
+		shouldClips: boolean;
+		promise: Promise<Misskey.entities.Clip[]>;
+	} => {
+		const shouldClips = shouldFetchClips(appearNote, resolvedInitialTab);
+		const promise = shouldClips
+			? pakkiApi<Misskey.entities.Clip[]>('notes/clips', { noteId: appearNote.id })
+				.then((res) => (Array.isArray(res) ? res : []))
+				.catch(() => [] as Misskey.entities.Clip[])
+			: Promise.resolve([] as Misskey.entities.Clip[]);
+		return { shouldClips, promise };
+	}, [resolvedInitialTab]);
+
+	const startRawConversationFetch = useCallback((appearNote: Misskey.entities.Note): Promise<Misskey.entities.Note[] | null> => {
+		return pakkiApi<Misskey.entities.Note[]>('notes/conversation', { noteId: appearNote.id })
+			.then((res) => (Array.isArray(res) ? res : []))
+			.catch(() => null);
+	}, []);
+
 	const fetchClipsAndConversation = useCallback(async (
 		targetNote: Misskey.entities.Note,
 		gen: number,
-		options?: { skipConversation?: boolean; skipClips?: boolean },
+		options?: {
+			skipConversation?: boolean;
+			skipClips?: boolean;
+			prefetchedClipsPromise?: Promise<Misskey.entities.Clip[]>;
+			prefetchedRawConvPromise?: Promise<Misskey.entities.Note[] | null>;
+		},
 	): Promise<void> => {
 		const appearNote = getPakkiAppearNote(targetNote);
 		const clipsPromise = options?.skipClips
 			? Promise.resolve<Misskey.entities.Clip[] | undefined>(undefined)
-			: shouldFetchClips(appearNote, resolvedInitialTab)
-				? pakkiApi<Misskey.entities.Clip[]>('notes/clips', { noteId: appearNote.id })
-					.then((res) => (Array.isArray(res) ? res : []))
-					.catch(() => [] as Misskey.entities.Clip[])
-				: Promise.resolve([] as Misskey.entities.Clip[]);
+			: (options?.prefetchedClipsPromise ?? startClipsFetch(appearNote).promise);
 
-		const convPromise = options?.skipConversation
-			? Promise.resolve<Misskey.entities.Note[] | undefined>(undefined)
-			: pakkiApi<Misskey.entities.Note[]>('notes/conversation', { noteId: appearNote.id })
-				.then((res) => {
-					const raw = Array.isArray(res) ? res : [];
-					ingestPakkiNotes(raw);
-					return orderPakkiConversationChronological(raw, appearNote);
-				})
-				.catch(() => orderPakkiConversationChronological([], appearNote));
+		const rawConvPromise = options?.skipConversation
+			? Promise.resolve<Misskey.entities.Note[] | null | undefined>(undefined)
+			: (options?.prefetchedRawConvPromise ?? startRawConversationFetch(appearNote));
 
-		const [nextClips, nextConv] = await Promise.all([clipsPromise, convPromise]);
+		const [nextClips, rawConv] = await Promise.all([clipsPromise, rawConvPromise]);
 		if (!mountedRef.current || gen !== requestGenRef.current) return;
 		if (nextClips !== undefined) setClips(nextClips);
-		if (nextConv !== undefined) setConversation(nextConv);
-	}, [resolvedInitialTab]);
+		if (rawConv !== undefined) {
+			if (rawConv) ingestPakkiNotes(rawConv);
+			setConversation(orderPakkiConversationChronological(rawConv ?? [], appearNote));
+		}
+	}, [startClipsFetch, startRawConversationFetch]);
 
 	const loadNote = useCallback(async () => {
 		const gen = ++requestGenRef.current;
@@ -218,6 +236,12 @@ function PakkiNotePageInner({
 		}
 
 		let prefetchedAppear: Misskey.entities.Note | null = null;
+		let storePrefetch: {
+			appearId: string;
+			shouldClips: boolean;
+			clipsPromise: Promise<Misskey.entities.Clip[]>;
+			rawConvPromise: Promise<Misskey.entities.Note[] | null>;
+		} | null = null;
 		const currentCtxNote = fetchedNoteRef.current ?? bridge?.actions.getServerContextNote?.(noteId) ?? null;
 		if (currentCtxNote && currentCtxNote.id === noteId) {
 			ingestPakkiNotes([currentCtxNote]);
@@ -228,6 +252,17 @@ function PakkiNotePageInner({
 			setFetchedNote(null);
 			setClips(undefined);
 			setConversation(undefined);
+			const cachedStoreNote = getPakkiNote(noteId) ?? null;
+			if (cachedStoreNote && cachedStoreNote.id === noteId) {
+				const cachedAppear = getPakkiAppearNote(cachedStoreNote);
+				const clipsTask = startClipsFetch(cachedAppear);
+				storePrefetch = {
+					appearId: cachedAppear.id,
+					shouldClips: clipsTask.shouldClips,
+					clipsPromise: clipsTask.promise,
+					rawConvPromise: startRawConversationFetch(cachedAppear),
+				};
+			}
 		}
 
 		try {
@@ -241,9 +276,15 @@ function PakkiNotePageInner({
 			const clipsAlreadyAttempted = prefetchedAppear != null
 				&& prefetchedAppear.id === nextAppear.id
 				&& shouldFetchClips(prefetchedAppear, resolvedInitialTab) === shouldFetchClips(nextAppear, resolvedInitialTab);
+			const canReuseStoreConv = storePrefetch != null && storePrefetch.appearId === nextAppear.id;
+			const canReuseStoreClips = canReuseStoreConv
+				&& storePrefetch != null
+				&& storePrefetch.shouldClips === shouldFetchClips(nextAppear, resolvedInitialTab);
 			await fetchClipsAndConversation(res, gen, {
 				skipConversation: sameAppear,
 				skipClips: clipsAlreadyAttempted,
+				prefetchedClipsPromise: canReuseStoreClips ? storePrefetch?.clipsPromise : undefined,
+				prefetchedRawConvPromise: canReuseStoreConv ? storePrefetch?.rawConvPromise : undefined,
 			});
 		} catch (err) {
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
@@ -270,7 +311,7 @@ function PakkiNotePageInner({
 			}
 			setErrorKind(isMissingNoteError(err) ? 'notFound' : 'error');
 		}
-	}, [bridge, fetchClipsAndConversation, mock, noteId, snapshot?.localHost]);
+	}, [bridge, fetchClipsAndConversation, mock, noteId, resolvedInitialTab, snapshot?.localHost, startClipsFetch, startRawConversationFetch]);
 
 	useEffect(() => {
 		void loadNote();

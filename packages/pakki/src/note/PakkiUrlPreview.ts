@@ -10,7 +10,7 @@ import { handleExternalLinkClick } from '@/overlays/PakkiExternalLink.js';
 import { resolveExternalLink } from '@/runtime/external-link.js';
 import { sanitizeNavigationUrl } from '../runtime/safe-url.js';
 import { pakkiApi } from '../core/api-client.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
 import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { resolveMfmLocalHost, resolveMfmLocalUrl, usePakkiMfmContext } from '../mfm/mfm-context.js';
@@ -83,7 +83,8 @@ function UrlPreviewContent({
 	renderNoteSimple,
 }: PakkiUrlPreviewProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const viewport = usePakkiSnapshotField('viewport');
+	const darkModeField = usePakkiSnapshotField('darkMode');
 	const noteCtx = usePakkiNoteContext();
 	const mfmCtx = usePakkiMfmContext();
 
@@ -91,8 +92,8 @@ function UrlPreviewContent({
 	const localHost = noteCtx?.localHost ?? resolveMfmLocalHost(mfmCtx);
 	const maybeRelativeUrl = maybeMakeRelative(url, localUrl);
 	const self = maybeRelativeUrl !== url && maybeRelativeUrl !== '';
-	const isMobile = isPakkiMobile(snapshot?.viewport);
-	const darkMode = snapshot?.darkMode ?? false;
+	const isMobile = isPakkiMobile(viewport);
+	const darkMode = darkModeField ?? false;
 
 	const { requestUrl, tweetId } = useMemo(() => {
 		const baseHref = typeof window !== 'undefined' ? window.location.href : 'https://localhost/';

@@ -95,7 +95,7 @@ function PakkiPageSlot({ route, fallback }: { route: PakkiReactRouteMatch; fallb
 	const path = useDeferredValue(route.context.fullPath);
 	const previous = !route.entry.sharedMotion && path !== route.context.fullPath ? matchPakkiReactRoute(path) : null;
 	const shown = previous ?? route;
-	const page = useMemo(() => shown.entry.render(shown.params, shown.context), [shown]);
+	const page = useMemo(() => shown.entry.render(shown.params, shown.context), [shown.entry, shown.context.fullPath]);
 	return h('div', {
 		className: shellStyles.pageSlot,
 		'data-pakki-react-route': shown.entry.id,

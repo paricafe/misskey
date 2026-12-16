@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { getEmojiName, getUnicodeEmojiOrNull } from '@@/js/emojilist.js';
 import { pakkiApi } from '../core/api-client.js';
@@ -63,6 +63,12 @@ export function PakkiReactionPill({
 	const prevCountRef = useRef(isInitial ? count : 0);
 	const wasReacted = useRef(isInitial && isReacted);
 	const inFlightRef = useRef(false);
+	const [optimisticTarget, setOptimisticTarget] = useState<boolean | null>(null);
+	const displayedReacted = optimisticTarget ?? isReacted;
+	const effectiveDelta = optimisticTarget === null || optimisticTarget === isReacted
+		? 0
+		: (optimisticTarget ? 1 : -1);
+	const displayedCount = Math.max(0, count + effectiveDelta);
 
 	const details = useReactionUsers(noteId, reaction, !mock || Boolean(noteCtx?.fetchNoteReactions));
 
@@ -109,6 +115,7 @@ export function PakkiReactionPill({
 					onReactionToggled?.(reaction, isSameReaction ? count - 1 : count + 1);
 					return;
 				}
+				setOptimisticTarget(!isSameReaction);
 				if (noteCtx?.onToggleReaction) {
 					await noteCtx.onToggleReaction(noteId, reaction, oldReaction);
 					onReactionToggled?.(reaction, isSameReaction ? count - 1 : count + 1);
@@ -143,6 +150,7 @@ export function PakkiReactionPill({
 				onReactionToggled?.(reaction, count + 1);
 				return;
 			}
+			setOptimisticTarget(true);
 			if (noteCtx?.onToggleReaction) {
 				await noteCtx.onToggleReaction(noteId, reaction, null);
 				onReactionToggled?.(reaction, count + 1);
@@ -157,6 +165,7 @@ export function PakkiReactionPill({
 			});
 		} finally {
 			inFlightRef.current = false;
+			setOptimisticTarget(null);
 		}
 	}, [canToggle, count, isReacted, mock, myReaction, noteCtx, noteId, onReactionDeleted, onReactionToggled, reaction]);
 
@@ -227,7 +236,7 @@ export function PakkiReactionPill({
 			className: cx(
 				'_button',
 				styles.pillRoot,
-				isReacted && styles.reacted,
+				displayedReacted && styles.reacted,
 				canToggle && styles.canToggle,
 				size === 'small' && styles.small,
 				size === 'large' && styles.large,
@@ -242,7 +251,7 @@ export function PakkiReactionPill({
 			reaction,
 			emojiUrl,
 		}),
-		h('span', { className: styles.count }, String(count)),
+		h('span', { className: styles.count }, String(displayedCount)),
 		),
 		details.users && buttonElRef.current && h(PakkiTooltip, {
 			showing: details.showing,

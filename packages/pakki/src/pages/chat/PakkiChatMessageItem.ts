@@ -7,7 +7,7 @@ import { useCallback, useMemo } from 'react';
 import { url as configUrl } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import { pakkiApi } from '../../core/api-client.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { isPakkiMobile } from '../../core/viewport.js';
 import { pakkiReactionPicker } from '../../emoji/index.js';
@@ -89,23 +89,26 @@ export function PakkiChatMessageItem({
 	onNavigate,
 }: PakkiChatMessageItemProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
-	const isMobile = isPakkiMobile(snapshot?.viewport);
+	const viewport = usePakkiSnapshotField('viewport');
+	const snapshotUser = usePakkiSnapshotField('user');
+	const chatShowSenderName = usePakkiSnapshotField('chatShowSenderName');
+	const useStickyIcons = usePakkiSnapshotField('useStickyIcons');
+	const isMobile = isPakkiMobile(viewport);
 	const parentMfmCtx = usePakkiMfmContext();
 
-	const viewerId = snapshot?.user?.id ?? null;
-	const chatAvailability = resolvePakkiChatAvailability(snapshot?.user);
+	const viewerId = snapshotUser?.id ?? null;
+	const chatAvailability = resolvePakkiChatAvailability(snapshotUser);
 	const isMe = viewerId != null && message.fromUserId === viewerId;
 	const isFederated = 'transport' in message && message.transport === 'federated';
 	const canReact = isFederated || chatAvailability === 'available';
 	const canDelete = isMe && (isFederated || chatAvailability === 'available');
-	const shouldShowSenderName = showSenderNameProp ?? Boolean(snapshot?.chatShowSenderName);
+	const shouldShowSenderName = showSenderNameProp ?? Boolean(chatShowSenderName);
 
 	const fromUser: Misskey.entities.UserLite = useMemo(() => {
 		if (message.fromUser != null) return message.fromUser;
-		if (isMe && snapshot?.user) return viewerToUserLite(snapshot.user);
+		if (isMe && snapshotUser) return viewerToUserLite(snapshotUser);
 		return createFallbackSender(message.fromUserId);
-	}, [isMe, message.fromUser, message.fromUserId, snapshot?.user]);
+	}, [isMe, message.fromUser, message.fromUserId, snapshotUser]);
 
 	const mediaFiles = useMemo<Misskey.entities.DriveFile[]>(() => {
 		if ('noteFiles' in message && message.noteFiles && message.noteFiles.length > 0) {
@@ -316,7 +319,7 @@ export function PakkiChatMessageItem({
 		link: !isMe,
 		preview: false,
 		onNavigate,
-		className: cx(styles.messageAvatar, snapshot?.useStickyIcons && styles.messageAvatarSticky),
+		className: cx(styles.messageAvatar, useStickyIcons && styles.messageAvatarSticky),
 	}),
 	h('div', {
 		className: cx(styles.messageBody, mediaFiles.length > 0 && styles.messageBodyFullWidth),

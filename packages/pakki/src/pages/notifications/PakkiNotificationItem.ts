@@ -8,7 +8,7 @@ import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { pakkiApi } from '../../core/api-client.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
@@ -119,7 +119,7 @@ export function PakkiNotificationItem({
 	onNavigate,
 }: PakkiNotificationItemProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const snapshotUser = usePakkiSnapshotField('user');
 	const noteCtx = usePakkiNoteContext();
 
 	const [followRequestDone, setFollowRequestDone] = useState(false);
@@ -156,7 +156,7 @@ export function PakkiNotificationItem({
 		void pakkiApi('following/requests/reject', { userId: notification.user.id }).catch(() => {});
 	}, [notification]);
 
-	const selfUser: PakkiAvatarUser | null = noteCtx?.currentUser ?? snapshot?.user ?? null;
+	const selfUser: PakkiAvatarUser | null = noteCtx?.currentUser ?? snapshotUser ?? null;
 
 	const renderAvatar = (user: PakkiAvatarUser, avatarClassName: string) => h(PakkiAvatar, {
 		className: avatarClassName,

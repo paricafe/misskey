@@ -411,12 +411,19 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 		html.classList.add(`f-${fontSize}`);
 	}, [fontSize, selectableAll]);
 
+	const renderRouteProviders = useCallback(
+		(children: React.ReactNode) => createElement(PakkiStandaloneProviders, null, children),
+		[],
+	);
+	const renderBanners = useCallback(() => createElement(PakkiStandaloneBanners), []);
+	const renderGlobalChrome = useCallback(() => createElement(PakkiStandaloneChrome, { bridge }), [bridge]);
+
 	return createElement(PakkiApp, {
 		bridge,
 		onScrollContainerReady: bindShellScrollElement,
-		renderRouteProviders: (children) => createElement(PakkiStandaloneProviders, null, children),
-		renderBanners: () => createElement(PakkiStandaloneBanners),
-		renderGlobalChrome: () => createElement(PakkiStandaloneChrome, { bridge }),
+		renderRouteProviders,
+		renderBanners,
+		renderGlobalChrome,
 	});
 }
 

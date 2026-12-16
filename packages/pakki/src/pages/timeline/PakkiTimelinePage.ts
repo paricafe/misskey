@@ -49,6 +49,7 @@ export type TimelineReturn = {
 export type PakkiTimelinePageProps = {
 	routeContext?: PakkiReactRouteRenderContext;
 	returnRef?: RefObject<TimelineReturn | null>;
+	savedFeeds?: Map<string, TimelineReturn>;
 	src?: PakkiTimelinePageSrcInput;
 	listId?: string;
 	antennaId?: string;
@@ -544,6 +545,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 			return h(TimelinePane, {
 				...state, feed: paneFeed,
 				returnRef: props.returnRef,
+				savedFeeds: props.savedFeeds,
 				setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
 			});
 		},
@@ -581,13 +583,16 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 type TimelinePaneProps = PakkiTabPaneState & {
 	feed: PakkiTimelineFeedResolution;
 	returnRef?: RefObject<TimelineReturn | null>;
+	savedFeeds?: Map<string, TimelineReturn>;
 	setFailedSourceKeys: Dispatch<SetStateAction<ReadonlySet<string>>>;
 	handleSelectTimelineSrc: (key: PakkiTimelineSrc) => void;
 	reloadActive: RefObject<(() => Promise<void>) | null>;
 };
 
+const MAX_SAVED_TIMELINE_FEEDS = 12;
+
 function TimelinePane({
-	active, visible, onReady, feed, returnRef, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
+	active, visible, onReady, feed, returnRef, savedFeeds, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
 }: TimelinePaneProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
@@ -624,13 +629,17 @@ function TimelinePane({
 		return visible;
 	}, []);
 
-	const saved = active && returnRef?.current?.reloadKey === reloadKey && returnRef.current.history === historyKey()
-		? returnRef.current : null;
-	const listSnapshot = useRef(saved?.list ?? null);
-	const expandedThreads = useMemo(() => saved?.expandedThreads ?? new Set<string>(), [reloadKey]);
-	const returning = useRef(Boolean(saved));
+	const candidateSaved = active
+		? ((returnRef?.current?.reloadKey === reloadKey ? returnRef.current : null) ?? savedFeeds?.get(reloadKey) ?? null)
+		: null;
+	const exactHistoryMatch = Boolean(candidateSaved && candidateSaved.history === historyKey());
+	const saved = candidateSaved;
+	const listSnapshot = useRef(exactHistoryMatch ? (saved?.list ?? null) : null);
+	const expandedThreads = useMemo(() => (exactHistoryMatch && saved ? saved.expandedThreads : new Set<string>()), [reloadKey]);
+	const returning = useRef(exactHistoryMatch);
 	const restoreNotes = (notes: Misskey.entities.Note[]) => notes
-		.map(item => getPakkiNote(item.id) ?? item);
+		.map(item => getPakkiNote(item.id) ?? item)
+		.filter((item): item is Misskey.entities.Note => visiblePakkiNote(item) != null);
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: feed.endpoint,
 		params: feed.apiParams,
@@ -638,7 +647,7 @@ function TimelinePane({
 		resume: saved ? {
 			...saved.page,
 			items: restoreNotes(saved.page.items),
-			aheadQueueItems: restoreNotes(saved.page.aheadQueueItems),
+			aheadQueueItems: exactHistoryMatch ? restoreNotes(saved.page.aheadQueueItems) : [],
 		} : undefined,
 		reloadKey,
 		fetcher: paginatorFetcher,
@@ -654,18 +663,30 @@ function TimelinePane({
 	}, [active, paginator.reload, reloadActive]);
 
 	useLayoutEffect(() => {
-		if (!active || !returnRef) return;
+		if (!active || (!returnRef && !savedFeeds)) return;
 		const history = historyKey();
-		returnRef.current = null;
+		if (returnRef) returnRef.current = null;
 		return () => {
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
-			if (fetching || error || !items.length || history === historyKey()) return;
-			returnRef.current = {
+			if (fetching || error || !items.length) return;
+			const snapshotEntry: TimelineReturn = {
 				history, reloadKey, list: listSnapshot.current, expandedThreads,
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
 			};
+			if (savedFeeds) {
+				savedFeeds.delete(reloadKey);
+				savedFeeds.set(reloadKey, snapshotEntry);
+				while (savedFeeds.size > MAX_SAVED_TIMELINE_FEEDS) {
+					const oldest = savedFeeds.keys().next().value;
+					if (oldest === undefined) break;
+					savedFeeds.delete(oldest);
+				}
+			}
+			if (returnRef && history !== historyKey()) {
+				returnRef.current = snapshotEntry;
+			}
 		};
-	}, [active, expandedThreads, reloadKey, returnRef]);
+	}, [active, expandedThreads, reloadKey, returnRef, savedFeeds]);
 
 	useEffect(() => {
 		if (paginator.fetching) return;

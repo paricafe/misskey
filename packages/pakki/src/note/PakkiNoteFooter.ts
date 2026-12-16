@@ -76,6 +76,7 @@ export type PakkiNoteFooterProps = {
 	isRenoted: boolean;
 	renoteBusy: boolean;
 	myReaction: string | null | undefined;
+	pickerMerged?: boolean;
 	reactionEmojis: Record<string, string>;
 	repliesCount: number;
 	renoteCount: number;
@@ -111,6 +112,7 @@ export function PakkiNoteFooter({
 	isRenoted,
 	renoteBusy,
 	myReaction,
+	pickerMerged = myReaction != null,
 	reactionEmojis,
 	repliesCount,
 	renoteCount,
@@ -194,7 +196,7 @@ export function PakkiNoteFooter({
 	return h(PakkiNoteFooterBar, {
 		noteId: appearNote.id,
 		animate: isPakkiUi && animate && canPick,
-		merged: myReaction != null,
+		merged: pickerMerged,
 	},
 		h('button', {
 			type: 'button',
@@ -333,7 +335,7 @@ export function PakkiNoteFooter({
 				showReactionCountText && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(reactionCount)),
 				),
 			),
-		isPakkiUi && canPick && myReaction == null && h('button', {
+		isPakkiUi && canPick && !pickerMerged && h('button', {
 			ref: reactionPickerButtonRef,
 			type: 'button',
 			'data-pakki-reaction-picker-button': 'true',

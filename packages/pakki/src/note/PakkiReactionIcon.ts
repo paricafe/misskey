@@ -5,7 +5,7 @@
 
 import { useEffect, useRef } from 'react';
 import { isLocalCustomEmojiName, normalizeCustomEmojiName } from '@@/js/emoji-name.js';
-import { buildPakkiCustomEmojiCatalog, usePakkiEmojiPickerRuntime } from '../emoji/emoji-catalog.js';
+import { usePakkiFallbackCustomEmojiUrl } from '../emoji/emoji-catalog.js';
 import { PakkiReactionTooltip } from '../emoji/PakkiReactionTooltip.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { PakkiCustomEmoji, PakkiEmoji } from '../mfm/PakkiMfmEmojiNodes.js';
@@ -35,17 +35,17 @@ export function PakkiReactionIcon({
 	style,
 }: PakkiReactionIconProps) {
 	const mfmCtx = usePakkiMfmContext();
-	const emojiRuntime = usePakkiEmojiPickerRuntime();
 	const wrapRef = useRef<HTMLSpanElement | null>(null);
 
-	let resolvedEmojiUrl = emojiUrl;
-	if (resolvedEmojiUrl == null && reaction[0] === ':') {
+	let fallbackLookupName: string | null = null;
+	if (emojiUrl == null && reaction[0] === ':' && !mfmCtx?.getLocalCustomEmojiUrl) {
 		const normalizedName = normalizeCustomEmojiName(reaction);
-		if (isLocalCustomEmojiName(normalizedName, undefined) && !mfmCtx?.getLocalCustomEmojiUrl) {
-			const catalog = buildPakkiCustomEmojiCatalog(emojiRuntime.customEmojis);
-			resolvedEmojiUrl = catalog.customEmojisMap.get(normalizedName)?.url;
+		if (isLocalCustomEmojiName(normalizedName, undefined)) {
+			fallbackLookupName = normalizedName;
 		}
 	}
+	const fallbackEmojiUrl = usePakkiFallbackCustomEmojiUrl(fallbackLookupName);
+	const resolvedEmojiUrl = emojiUrl ?? fallbackEmojiUrl;
 
 	useEffect(() => {
 		if (!withTooltip || typeof window === 'undefined') {

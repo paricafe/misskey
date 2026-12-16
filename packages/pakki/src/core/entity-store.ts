@@ -28,6 +28,16 @@ const noteListeners = new Map<string, Set<() => void>>();
 const userListeners = new Map<string, Set<() => void>>();
 const noteDeletedListeners = new Set<(noteId: string) => void>();
 const anyNoteEventListeners = new Set<(event: PakkiNoteUpdatedEvent) => void>();
+const noteEventListenersById = new Map<string, Set<(event: PakkiNoteUpdatedEvent) => void>>();
+
+function hasShallowChanges(prev: Record<string, unknown>, incoming: Record<string, unknown>): boolean {
+	for (const key of Object.keys(incoming)) {
+		if (!Object.prototype.hasOwnProperty.call(prev, key) || !Object.is(prev[key], incoming[key])) {
+			return true;
+		}
+	}
+	return false;
+}
 
 function notifyNote(noteId: string): void {
 	const set = noteListeners.get(noteId);
@@ -61,7 +71,12 @@ function evictOldestUnpinned<V>(
 
 function ingestSingleUser(user: PakkiStoredUser | null | undefined): void {
 	if (!user?.id) return;
-	const merged = { ...usersById.get(user.id), ...user };
+	const prev = usersById.get(user.id);
+	if (prev && !hasShallowChanges(prev as unknown as Record<string, unknown>, user as unknown as Record<string, unknown>)) {
+		touchMapEntry(usersById, user.id, prev);
+		return;
+	}
+	const merged = prev ? { ...prev, ...user } : { ...user };
 	touchMapEntry(usersById, user.id, merged);
 	evictOldestUnpinned(usersById, PAKKI_MAX_CACHED_USERS, userListeners);
 	notifyUser(user.id);
@@ -120,7 +135,12 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.user) ingestSingleUser(note.user);
 	if (note.reply && visible.reply) ingestSingleNote(note.reply, visible.reply);
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
-	const merged = { ...notesById.get(note.id), ...visible };
+	const prev = notesById.get(note.id);
+	if (prev && !hasShallowChanges(prev as unknown as Record<string, unknown>, visible as unknown as Record<string, unknown>)) {
+		touchMapEntry(notesById, note.id, prev);
+		return;
+	}
+	const merged = prev ? { ...prev, ...visible } : { ...visible };
 	touchMapEntry(notesById, note.id, merged);
 	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(note.id);
@@ -169,6 +189,9 @@ export function patchPakkiNote(
 	if (deletedNoteIds.has(noteId)) return null;
 	const prev = notesById.get(noteId);
 	if (!prev) return null;
+	if (typeof updater !== 'function' && !hasShallowChanges(prev as unknown as Record<string, unknown>, updater as unknown as Record<string, unknown>)) {
+		return prev;
+	}
 	const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
 	if (next === prev) return prev;
 	touchMapEntry(notesById, noteId, next);
@@ -258,8 +281,27 @@ export function subscribeNoteEvents(listener: (event: PakkiNoteUpdatedEvent) => 
 	};
 }
 
+export function subscribeNoteEventsForId(noteId: string, listener: (event: PakkiNoteUpdatedEvent) => void): () => void {
+	let set = noteEventListenersById.get(noteId);
+	if (!set) {
+		set = new Set();
+		noteEventListenersById.set(noteId, set);
+	}
+	set.add(listener);
+	return () => {
+		set.delete(listener);
+		if (set.size === 0) noteEventListenersById.delete(noteId);
+	};
+}
+
 export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {
-	for (const fn of [...anyNoteEventListeners]) fn(event);
+	const scoped = noteEventListenersById.get(event.id);
+	if (scoped) {
+		for (const fn of [...scoped]) fn(event);
+	}
+	if (anyNoteEventListeners.size > 0) {
+		for (const fn of [...anyNoteEventListeners]) fn(event);
+	}
 	if (event.type === 'deleted') {
 		markPakkiNoteDeleted(event.id);
 		return;

@@ -141,6 +141,52 @@ function timelineTabOrderKey(accountId?: string): `miux:${string}` {
 	return accountId ? `miux:pakki:timelineTabOrder:${accountId}` : 'miux:pakki:timelineTabOrder';
 }
 
+function shallowEqualRecord<T extends Record<string, unknown>>(a: T | null | undefined, b: T | null | undefined): boolean {
+	if (Object.is(a, b)) return true;
+	if (!a || !b) return false;
+	const keysA = Object.keys(a);
+	const keysB = Object.keys(b);
+	if (keysA.length !== keysB.length) return false;
+	for (let i = 0; i < keysA.length; i++) {
+		const k = keysA[i]!;
+		if (!Object.prototype.hasOwnProperty.call(b, k) || !Object.is(a[k], b[k])) return false;
+	}
+	return true;
+}
+
+function reuseRecord<T extends Record<string, unknown>>(prev: T | undefined, next: T): T;
+function reuseRecord<T extends Record<string, unknown>>(prev: T | null | undefined, next: T | null): T | null;
+
+function reuseRecord<T extends Record<string, unknown>>(prev: T | null | undefined, next: T | null): T | null {
+	if (prev == null || next == null) return next;
+	return shallowEqualRecord(prev, next) ? prev : next;
+}
+
+function reusePrimitiveArray<A extends readonly unknown[]>(prev: A | undefined, next: A): A {
+	if (!prev || prev.length !== next.length) return next;
+	for (let i = 0; i < next.length; i++) {
+		if (!Object.is(prev[i], next[i])) return next;
+	}
+	return prev;
+}
+
+function reuseObjectArray<T extends Record<string, unknown>, A extends readonly T[]>(prev: A | undefined, next: A): A {
+	if (!prev || prev.length !== next.length) return next;
+	let allSame = true;
+	const merged = new Array<T>(next.length);
+	for (let i = 0; i < next.length; i++) {
+		const prevItem = prev[i]!;
+		const nextItem = next[i]!;
+		if (shallowEqualRecord(prevItem, nextItem)) {
+			merged[i] = prevItem;
+		} else {
+			merged[i] = nextItem;
+			allSame = false;
+		}
+	}
+	return allSame ? prev : (merged as unknown as A);
+}
+
 export function createStandalonePakkiBridge(): PakkiBridge {
 	const listeners = new Set<() => void>();
 	let confirmingThemeChange = false;
@@ -150,6 +196,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 	let tabOrderKey = timelineTabOrderKey(getAccount()?.id);
 	let tabOrder = pakkiStorage.getItemAsJson<PakkiTimelineSrc[]>(tabOrderKey);
 	let viewingEventTab = false;
+
+	let prevSnapshot: PakkiSnapshot | undefined;
 
 	const createSnapshot = (): PakkiSnapshot => {
 		const account = getAccount();
@@ -182,7 +230,36 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		const pinnedLists = getPref('pinnedUserLists');
 		const pinnedAntennas = getPref('pinnedAntennas');
 
-		return {
+		const nextUser = reuseRecord(prevSnapshot?.user, account
+			? {
+				id: account.id,
+				username: account.username,
+				name: account.name,
+				avatarUrl: account.avatarUrl,
+				followingCount: account.followingCount,
+				followersCount: account.followersCount,
+				isAdmin: Boolean(account.isAdmin),
+				isModerator: Boolean(account.isModerator),
+				canManageCustomEmojis: Boolean(account.policies?.canManageCustomEmojis),
+				canManageAvatarDecorations: Boolean(account.policies?.canManageAvatarDecorations),
+				chatAvailable: canAccessPakkiDirectMessages(
+					{
+						chatAvailable: (account.policies?.chatAvailability ?? 'available') !== 'unavailable',
+						chatAvailability: account.policies?.chatAvailability ?? 'unavailable',
+					},
+					inst.federation,
+				),
+				chatAvailability: account.policies?.chatAvailability ?? 'unavailable',
+				hasUnreadNotification: Boolean(account.hasUnreadNotification),
+				unreadNotificationsCount: account.unreadNotificationsCount,
+				hasUnreadChatMessages: Boolean(account.hasUnreadChatMessages),
+				hasUnreadAnnouncement: Boolean(account.hasUnreadAnnouncement),
+				noteEachClipsLimit: account.policies?.noteEachClipsLimit ?? 0,
+				pinnedPageId: account.pinnedPageId ?? null,
+			}
+			: null);
+
+		const nextSnapshot: PakkiSnapshot = {
 			fullPath,
 			isTimelineRoute,
 			pageNeedWideArea,
@@ -190,34 +267,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			animation: getPref('animation'),
 			viewport: viewportState,
 			uiMode: 'pakki',
-			user: account
-				? {
-					id: account.id,
-					username: account.username,
-					name: account.name,
-					avatarUrl: account.avatarUrl,
-					followingCount: account.followingCount,
-					followersCount: account.followersCount,
-					isAdmin: Boolean(account.isAdmin),
-					isModerator: Boolean(account.isModerator),
-					canManageCustomEmojis: Boolean(account.policies?.canManageCustomEmojis),
-					canManageAvatarDecorations: Boolean(account.policies?.canManageAvatarDecorations),
-					chatAvailable: canAccessPakkiDirectMessages(
-						{
-							chatAvailable: (account.policies?.chatAvailability ?? 'available') !== 'unavailable',
-							chatAvailability: account.policies?.chatAvailability ?? 'unavailable',
-						},
-						inst.federation,
-					),
-					chatAvailability: account.policies?.chatAvailability ?? 'unavailable',
-					hasUnreadNotification: Boolean(account.hasUnreadNotification),
-					unreadNotificationsCount: account.unreadNotificationsCount,
-					hasUnreadChatMessages: Boolean(account.hasUnreadChatMessages),
-					hasUnreadAnnouncement: Boolean(account.hasUnreadAnnouncement),
-					noteEachClipsLimit: account.policies?.noteEachClipsLimit ?? 0,
-					pinnedPageId: account.pinnedPageId ?? null,
-				}
-				: null,
+			user: nextUser,
 			instanceName: inst.name ?? configInstanceName,
 			instanceIconUrl: inst.iconUrl && inst.iconUrl !== '' ? inst.iconUrl : '/favicon.ico',
 			localHost: instanceHost,
@@ -232,17 +282,17 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			gtlAvailable: inst.policies?.gtlAvailable,
 			maxNoteTextLength: inst.maxNoteTextLength,
 			timelineSrc,
-			timelineTabs: buildTimelineTabs(account, tabOrder, visibleEventTab),
+			timelineTabs: reuseObjectArray(prevSnapshot?.timelineTabs, buildTimelineTabs(account, tabOrder, visibleEventTab)),
 			activeEventTab: visibleEventTab,
-			pinnedListIds: account ? pinnedLists.map((list) => list.id) : [],
-			pinnedAntennaIds: account ? pinnedAntennas.map((antenna) => listOrAntennaSummaryId(antenna)) : [],
-			pinnedAntennas: account ? pinnedAntennas.map((antenna) => ({ id: antenna.id, name: antenna.name })) : [],
-			timelineFilter: {
+			pinnedListIds: reusePrimitiveArray(prevSnapshot?.pinnedListIds, account ? pinnedLists.map((list) => list.id) : []),
+			pinnedAntennaIds: reusePrimitiveArray(prevSnapshot?.pinnedAntennaIds, account ? pinnedAntennas.map((antenna) => listOrAntennaSummaryId(antenna)) : []),
+			pinnedAntennas: reuseObjectArray(prevSnapshot?.pinnedAntennas, account ? pinnedAntennas.map((antenna) => ({ id: antenna.id, name: antenna.name })) : []),
+			timelineFilter: reuseRecord(prevSnapshot?.timelineFilter, {
 				withRenotes: tlFilter.withRenotes,
 				withReplies: tlFilter.withReplies,
 				withSensitive: tlFilter.withSensitive,
 				onlyFiles: tlFilter.onlyFiles,
-			},
+			}),
 			canFilterReplies: account != null && isBasicTimeline(timelineSrc) && hasWithReplies(timelineSrc),
 			defaultVisibility: defaultVis,
 			defaultLocalOnly,
@@ -255,9 +305,9 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			useStickyIcons: getPref('useStickyIcons'),
 			chatSendOnEnter: getPref('chat.sendOnEnter'),
 			chatShowSenderName: getPref('chat.showSenderName'),
-			navPrimary: nav.primary,
-			navSecondary: nav.secondary,
-			navMobileDrawer: nav.mobileDrawer,
+			navPrimary: reuseObjectArray(prevSnapshot?.navPrimary, nav.primary),
+			navSecondary: reuseObjectArray(prevSnapshot?.navSecondary, nav.secondary),
+			navMobileDrawer: reuseObjectArray(prevSnapshot?.navMobileDrawer, nav.mobileDrawer),
 			hasSecondaryUnread: nav.hasSecondaryUnread,
 			themePreviewMode: isThemePreviewMode(),
 			allowSignup: !inst.disableRegistration,
@@ -277,12 +327,12 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			approvalRequiredForSignup: Boolean(inst.approvalRequiredForSignup),
 			emailRequiredForSignup: Boolean(inst.emailRequiredForSignup),
 			enableEmail: Boolean(inst.enableEmail),
-			serverRules: inst.serverRules ?? [],
+			serverRules: reusePrimitiveArray(prevSnapshot?.serverRules, inst.serverRules ?? []),
 			tosUrl: inst.tosUrl ?? null,
 			privacyPolicyUrl: inst.privacyPolicyUrl ?? null,
 			providesTarball: Boolean(inst.providesTarball),
 			maintainerEmail: inst.maintainerEmail ?? null,
-			captcha: {
+			captcha: reuseRecord(prevSnapshot?.captcha, {
 				enableHcaptcha: Boolean(inst.enableHcaptcha),
 				hcaptchaSiteKey: inst.hcaptchaSiteKey ?? null,
 				enableMcaptcha: Boolean(inst.enableMcaptcha),
@@ -293,9 +343,15 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				enableTurnstile: Boolean(inst.enableTurnstile),
 				turnstileSiteKey: inst.turnstileSiteKey ?? null,
 				enableTestcaptcha: Boolean(inst.enableTestcaptcha),
-			},
+			}),
 			aiscriptVersion: AISCRIPT_VERSION,
 		};
+
+		if (prevSnapshot && shallowEqualRecord(prevSnapshot, nextSnapshot)) {
+			return prevSnapshot;
+		}
+		prevSnapshot = nextSnapshot;
+		return nextSnapshot;
 	};
 
 	const normalizeSocialTimeline = (): boolean => {
@@ -312,7 +368,9 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 
 	const emitUpdate = () => {
 		if (normalizeSocialTimeline()) return;
-		snapshot = createSnapshot();
+		const nextSnapshot = createSnapshot();
+		if (nextSnapshot === snapshot) return;
+		snapshot = nextSnapshot;
 		for (const listener of [...listeners]) {
 			listener();
 		}

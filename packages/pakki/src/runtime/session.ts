@@ -209,6 +209,10 @@ export function getCustomEmoji(name: string): Misskey.entities.EmojiSimple | und
 	return customEmojisMap.get(name);
 }
 
+export function getEmojiVersion(): number {
+	return sessionSnapshot.emojiVersion;
+}
+
 export function getNotesCount(): number {
 	return currentAccount?.notesCount ?? 0;
 }

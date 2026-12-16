@@ -314,7 +314,9 @@ export function buildTimelineTabs(
 			icon: basicTimelineIconClass(tl),
 		}));
 
-	const filteredCustomKeys = customKeys?.filter((k) => k !== TIMELINE_EVENT_TAB_KEY);
+	const filteredCustomKeys = Array.isArray(customKeys)
+		? customKeys.filter((k) => k !== TIMELINE_EVENT_TAB_KEY)
+		: undefined;
 
 	if (!currentUser) {
 		return [...eventPrefix, ...resolveOrderedNavList(basicTabs, filteredCustomKeys)];

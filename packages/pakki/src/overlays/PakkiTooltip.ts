@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { usePakkiSnapshotField } from '../core/host-context.js';
 import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { computePakkiTooltipPosition } from './overlay-position.js';
@@ -40,8 +40,8 @@ export function PakkiTooltip({
 	portal = true,
 	onClosed,
 }: PakkiTooltipProps) {
-	const snapshot = useOptionalPakkiSnapshot();
-	const animated = snapshot ? snapshot.animation : shouldAnimatePakki();
+	const animationField = usePakkiSnapshotField('animation');
+	const animated = animationField !== undefined ? animationField : shouldAnimatePakki();
 	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const [zIndex] = useState(() => claimPakkiZIndex('high'));
 	const [rendered, setRendered] = useState(showing);

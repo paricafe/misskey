@@ -323,6 +323,7 @@ export function PakkiNoteBody({
 			isRenoted: ctrl.pakkiRenote.isRenoted,
 			renoteBusy: ctrl.pakkiRenote.busy,
 			myReaction: ctrl.myReaction,
+			pickerMerged: ctrl.committedMyReaction != null,
 			reactionEmojis: ctrl.reactionEmojis,
 			repliesCount: ctrl.repliesCount,
 			renoteCount: ctrl.renoteCount,
