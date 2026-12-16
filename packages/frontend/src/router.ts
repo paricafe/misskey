@@ -54,13 +54,15 @@ registerUiSwitchHistoryRewind((onReady) => {
 		return;
 	}
 	unwindingForUiSwitch = true;
+	const targetIdx = Math.max(0, sessionNavIdx - steps);
 	let finished = false;
 	let timer = 0;
 	const finalize = () => {
 		if (finished) return;
 		finished = true;
 		window.clearTimeout(timer);
-		window.removeEventListener('popstate', finalize);
+		window.removeEventListener('popstate', onPopstate);
+		unwindingForUiSwitch = false;
 		sessionNavIdx = 0;
 		try {
 			window.history.replaceState(null, '', '/');
@@ -68,9 +70,21 @@ registerUiSwitchHistoryRewind((onReady) => {
 		}
 		onReady();
 	};
-	window.addEventListener('popstate', finalize);
-	timer = window.setTimeout(finalize, 250);
-	window.history.go(-steps);
+	const onPopstate = (event: PopStateEvent) => {
+		const st = event.state as { misskeyNavIdx?: unknown } | null;
+		const idx = typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx)
+			? Math.max(0, st.misskeyNavIdx)
+			: 0;
+		if (idx > targetIdx) return;
+		finalize();
+	};
+	window.addEventListener('popstate', onPopstate);
+	timer = window.setTimeout(finalize, 800);
+	try {
+		window.history.go(-steps);
+	} catch {
+		finalize();
+	}
 });
 
 window.addEventListener('popstate', (event) => {

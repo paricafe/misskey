@@ -323,13 +323,14 @@ export function initRouter(): () => void {
 			return;
 		}
 		uiSwitchUnwinding = true;
+		const targetIdx = Math.max(0, currentHistoryIdx - Math.max(0, unwindSteps - overlaySteps));
 		let finished = false;
 		let timer = 0;
 		const finalize = () => {
 			if (finished) return;
 			finished = true;
 			window.clearTimeout(timer);
-			window.removeEventListener('popstate', finalize);
+			window.removeEventListener('popstate', onPopstate);
 			uiSwitchUnwinding = false;
 			currentHistoryIdx = 0;
 			try {
@@ -339,9 +340,22 @@ export function initRouter(): () => void {
 			setHistoryUnwinding(false);
 			onReady();
 		};
-		window.addEventListener('popstate', finalize);
-		timer = window.setTimeout(finalize, 250);
-		window.history.go(-unwindSteps);
+		const onPopstate = (event: PopStateEvent) => {
+			const nextState = event.state as { pakkiNavIdx?: unknown; pakkiOverlay?: unknown; pariRecapOpen?: unknown } | null;
+			if (nextState?.pakkiOverlay != null || nextState?.pariRecapOpen === true) return;
+			const idx = typeof nextState?.pakkiNavIdx === 'number' && Number.isFinite(nextState.pakkiNavIdx)
+				? Math.max(0, nextState.pakkiNavIdx)
+				: 0;
+			if (idx > targetIdx) return;
+			finalize();
+		};
+		window.addEventListener('popstate', onPopstate);
+		timer = window.setTimeout(finalize, 800);
+		try {
+			window.history.go(-unwindSteps);
+		} catch {
+			finalize();
+		}
 	});
 	updateDocumentTitle();
 	return () => {};
