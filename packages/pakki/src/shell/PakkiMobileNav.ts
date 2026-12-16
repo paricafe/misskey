@@ -21,6 +21,7 @@ import type { PakkiBridgeActions, PakkiSnapshot } from '../core/types.js';
 
 type PakkiMobileNavProps = {
 	snapshot: PakkiSnapshot;
+	shownFullPath?: string;
 	actions: PakkiBridgeActions;
 	onScrollToTop: () => void;
 	inert?: boolean;
@@ -86,6 +87,7 @@ function flowDock(surface: HTMLElement, start: string, distance: number, release
 
 export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	snapshot,
+	shownFullPath,
 	actions,
 	onScrollToTop,
 	inert,
@@ -101,11 +103,12 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const [haptics] = usePakkiPref('experimental.enableHapticFeedback', true);
 	const nativeSwitch = haptics && supportsPakkiSwitchHaptics();
 
+	const activeFullPath = shownFullPath ?? snapshot.fullPath;
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
 	const thirdLabel = snapshot.user ? i18n.ts.notifications : i18n.ts.announcements;
 	const thirdDot = Boolean(snapshot.user && (snapshot.user.hasUnreadNotification || (snapshot.user.unreadNotificationsCount ?? 0) > 0));
-	const showFab = Boolean(snapshot.user && !shouldHideMobileFab(snapshot.fullPath));
+	const showFab = Boolean(snapshot.user && !shouldHideMobileFab(activeFullPath));
 
 	const fourthRoute = snapshot.user?.chatAvailable ? '/chat' : '/search';
 	const fourthIcon = snapshot.user?.chatAvailable ? 'ti ti-messages' : 'ti ti-search';
@@ -143,7 +146,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		},
 	];
 
-	const activeIndex = tabs.findIndex((tab) => isRouteActive(snapshot.fullPath, tab.route, tab.exact));
+	const activeIndex = tabs.findIndex((tab) => isRouteActive(activeFullPath, tab.route, tab.exact));
 	const layoutKey = `${thirdRoute}:${fourthRoute}`;
 	const previous = useRef({ activeIndex, isDockDragging, layoutKey });
 	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
@@ -200,14 +203,14 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	}, [cancelDockDrag]);
 
 	const activateTab = useCallback((tab: MobileDockTab) => {
-		if (tab.scrollToTopOnActive && isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
-			onScrollToTop();
+		if (isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
+			if (tab.scrollToTopOnActive && isRouteActive(activeFullPath, tab.route, tab.exact)) {
+				onScrollToTop();
+			}
 			return;
 		}
-		if (!isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
-			actions.navigate(tab.route, { mode: 'peer' });
-		}
-	}, [actions, onScrollToTop, snapshot.fullPath]);
+		actions.navigate(tab.route, { mode: 'peer' });
+	}, [actions, activeFullPath, onScrollToTop, snapshot.fullPath]);
 
 	const handleDockPointerDown = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
 		if (ev.button !== 0 && ev.pointerType === 'mouse') return;
@@ -293,14 +296,15 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			if (flick && targetIndex === activeIndex) {
 				targetIndex = clampSlot(activeIndex + Math.sign(dx), tabs.length - 1);
 			}
-			if (!canceled && targetIndex !== activeIndex) {
+			const targetTab = tabs[targetIndex];
+			if (!canceled && targetTab && !isRouteActive(snapshot.fullPath, targetTab.route, targetTab.exact)) {
 				if (haptics && ev.pointerType === 'touch' && targetIndex !== Math.round(drag.slotPos)) actions.triggerHaptic?.('step');
-				actions.navigate(tabs[targetIndex]!.route, { mode: 'peer' });
+				actions.navigate(targetTab.route, { mode: 'peer' });
 			}
 			if (!canceled) consumeDismissPress(ev, ['touchend', 'click']);
 			return;
 		}
-	}, [actions, activeIndex, cancelDockDrag, haptics, tabs]);
+	}, [actions, activeIndex, cancelDockDrag, haptics, snapshot.fullPath, tabs]);
 
 	useEffect(() => {
 		const guardTouchMove = (ev: globalThis.TouchEvent) => {

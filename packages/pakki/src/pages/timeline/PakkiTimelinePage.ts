@@ -601,11 +601,12 @@ function TimelinePane({
 }: TimelinePaneProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
+	const shownRoute = useOptionalPakkiShownRoute();
 	const parentNoteCtx = usePakkiNoteContext();
 	const signedIn = Boolean(snapshot?.user);
 	const currentUserId = snapshot?.user?.id ?? '';
 	const ltlAvailable = snapshot?.ltlAvailable ?? true;
-	const isManagedTimeline = Boolean(snapshot?.isTimelineRoute);
+	const isManagedTimeline = Boolean(shownRoute ? shownRoute.isTimelineRoute : snapshot?.isTimelineRoute);
 	const realtimeMode = snapshot?.realtimeMode ?? true;
 	const apiParamsKey = useMemo(() => JSON.stringify(feed.apiParams), [feed.apiParams]);
 	const channelParamsKey = useMemo(() => JSON.stringify(feed.channelParams), [feed.channelParams]);

@@ -7,7 +7,8 @@ import { createMockDriveFile } from './drive-file-fixture.js';
 import './setup-runtime-i18n.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { act, lazy } from 'react';
+import { act, lazy, useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { compile, themeProps, validateTheme } from '@@/js/theme.js';
@@ -29,7 +30,7 @@ import { useOptionalPakkiShownRoute } from '../src/core/host-context.js';
 import { registerPakkiReactRoute } from '../src/core/route-registry.js';
 import { PakkiPageHeader } from '../src/ui/PakkiPageHeader.js';
 import { holdOverlayHistory } from '../src/runtime/overlay-history.js';
-import { bindShellScrollElement, getCurrentFullPath, initRouter, navigateTo } from '../src/runtime/router.js';
+import { bindShellScrollElement, commitRouteScroll, getCurrentFullPath, initRouter, navigateTo } from '../src/runtime/router.js';
 import {
 	canPublishQuickNote,
 	classifyViewport,
@@ -248,7 +249,7 @@ function enterQuickText(input: HTMLElement, text: string, start = text.length, e
 	input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-async function mountPakkiApp(snapshot: PakkiSnapshot) {
+async function mountPakkiApp(snapshot: PakkiSnapshot, opts?: { deferRouteScroll?: boolean; renderGlobalChrome?: () => ReactNode }) {
 	const mock = createMockBridge(snapshot);
 	let latestScrollContainer: HTMLElement | null = null;
 	const container = window.document.createElement('div');
@@ -262,7 +263,12 @@ async function mountPakkiApp(snapshot: PakkiSnapshot) {
 			bridge: mock.bridge,
 			onScrollContainerReady: (el) => {
 				latestScrollContainer = el;
+				if (opts?.deferRouteScroll) {
+					bindShellScrollElement(el, { deferRouteScroll: true });
+				}
 			},
+			onShownRouteCommit: opts?.deferRouteScroll ? commitRouteScroll : undefined,
+			renderGlobalChrome: opts?.renderGlobalChrome,
 		}));
 	});
 
@@ -2535,6 +2541,181 @@ describe('pakki nav customization', () => {
 			expect(container.querySelector(`[data-testid="settings-loaded"] button[aria-label="${i18n.ts.goBack}"]`)).not.toBeNull();
 		} finally {
 			for (const dispose of disposers) dispose();
+		}
+	});
+
+	test('keeps wideLayout, chromeless, right rail, and scrollTop aligned with shownReactRoute while lazy destinations suspend', async () => {
+		initRouter();
+		navigateTo('/normal-home', { mode: 'replace' });
+
+		let resolveWide!: (mod: { default: () => ReturnType<typeof h> }) => void;
+		let resolveChromeless!: (mod: { default: () => ReturnType<typeof h> }) => void;
+		const LazyWide = lazy(() => new Promise<{ default: () => ReturnType<typeof h> }>((resolve) => {
+			resolveWide = resolve;
+		}));
+		const LazyChromeless = lazy(() => new Promise<{ default: () => ReturnType<typeof h> }>((resolve) => {
+			resolveChromeless = resolve;
+		}));
+
+		let chromeMounts = 0;
+
+		function ChromeProbe() {
+			useEffect(() => {
+				chromeMounts += 1;
+			}, []);
+
+			return h('div', { 'data-testid': 'global-chrome-probe' });
+		}
+
+		const disposers = [
+			registerPakkiReactRoute({
+				id: 'test-defer-normal',
+				match: (p) => (p === '/normal-home' ? {} : null),
+				render: () => h('div', { 'data-testid': 'normal-home' }),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-defer-wide',
+				wide: true,
+				match: (p) => (p === '/explore' ? {} : null),
+				render: () => h(LazyWide),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-defer-chromeless',
+				chromeless: true,
+				match: (p) => (p === '/chromeless-dest' ? {} : null),
+				render: () => h(LazyChromeless),
+			}),
+		];
+
+		try {
+			const { bridge, container, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+				viewport: 'desktop',
+				fullPath: '/normal-home',
+				isTimelineRoute: false,
+			}), {
+				deferRouteScroll: true,
+				renderGlobalChrome: () => h(ChromeProbe),
+			});
+
+			const shellEl = container.querySelector<HTMLElement>('[data-pakki-shell="true"]')!;
+			let currentScrollTop = 640;
+			Object.defineProperty(shellEl, 'clientHeight', { get: () => 800, configurable: true });
+			Object.defineProperty(shellEl, 'scrollHeight', { get: () => 2400, configurable: true });
+			Object.defineProperty(shellEl, 'scrollTop', {
+				get: () => currentScrollTop,
+				set: (v: number) => { currentScrollTop = v; },
+				configurable: true,
+			});
+
+			const rightRailHidden = () => [...container.querySelectorAll<HTMLElement>('[data-pakki-shell="true"] aside')].at(-1)?.getAttribute('aria-hidden') ?? null;
+			const exploreNavBtn = () => container.querySelector<HTMLButtonElement>('[data-pakki-nav-id="explore"]');
+			const exploreNavCurrent = () => exploreNavBtn()?.getAttribute('aria-current') ?? null;
+			expect(rightRailHidden()).toBeNull();
+			expect(exploreNavCurrent()).toBeNull();
+			expect(container.querySelector('[data-pakki-chromeless="true"]')).toBeNull();
+			expect(chromeMounts).toBe(1);
+
+			// Navigate to lazy wide /explore: right rail, nav highlight, and scrollTop must stay intact until commit,
+			// even if navigateTo('/explore') is called again while still suspended; duplicate nav must not pollute
+			// the first /explore entry's scrollCache with /normal-home's 640px offset.
+			await act(async () => {
+				navigateTo('/explore', { mode: 'push' });
+				updateSnapshot({ fullPath: '/explore', isTimelineRoute: false });
+			});
+			expect(rightRailHidden()).toBeNull();
+			expect(exploreNavCurrent()).toBeNull();
+			expect(currentScrollTop).toBe(640);
+
+			// Clicking the pending target nav item again must be a no-op (no duplicate navigate, no scrollToTop).
+			const navigateSpy = vi.mocked(bridge.actions.navigate);
+			navigateSpy.mockClear();
+			await act(async () => {
+				exploreNavBtn()?.click();
+			});
+			expect(navigateSpy).not.toHaveBeenCalled();
+			expect(currentScrollTop).toBe(640);
+
+			await act(async () => {
+				navigateTo('/explore', { mode: 'push' });
+				updateSnapshot({ fullPath: '/explore', isTimelineRoute: false });
+			});
+			expect(currentScrollTop).toBe(640);
+
+			await act(async () => {
+				resolveWide({ default: () => h('div', { 'data-testid': 'wide-loaded' }) });
+				await Promise.resolve();
+			});
+			expect(container.querySelector('[data-testid="wide-loaded"]')).not.toBeNull();
+			expect(rightRailHidden()).toBe('true');
+			expect(exploreNavCurrent()).toBe('page');
+			expect(currentScrollTop).toBe(0);
+
+			// Back to the first /explore entry must stay at 0 (not polluted with /normal-home's 640px).
+			await act(async () => {
+				window.history.back();
+				window.dispatchEvent(new window.PopStateEvent('popstate', { state: window.history.state }));
+				await new Promise((r) => window.requestAnimationFrame(r));
+			});
+			expect(currentScrollTop).toBe(0);
+
+			// Same-path push + back restores saved scroll position even though fullPath stays '/explore'.
+			currentScrollTop = 480;
+			await act(async () => {
+				navigateTo('/explore', { mode: 'push' });
+				updateSnapshot({ fullPath: '/explore', isTimelineRoute: false });
+			});
+			expect(currentScrollTop).toBe(0);
+			await act(async () => {
+				window.history.back();
+				window.dispatchEvent(new window.PopStateEvent('popstate', { state: window.history.state }));
+				await new Promise((r) => window.requestAnimationFrame(r));
+			});
+			expect(currentScrollTop).toBe(480);
+
+			// Navigate to lazy chromeless destination: shell must not flip chromeless before commit,
+			// and global chrome must remain mounted across normal -> chromeless -> normal transitions.
+			currentScrollTop = 320;
+			await act(async () => {
+				navigateTo('/chromeless-dest', { mode: 'push' });
+				updateSnapshot({ fullPath: '/chromeless-dest', isTimelineRoute: false });
+			});
+			expect(container.querySelector('[data-pakki-chromeless="true"]')).toBeNull();
+			expect(currentScrollTop).toBe(320);
+
+			await act(async () => {
+				resolveChromeless({ default: () => h('div', { 'data-testid': 'chromeless-loaded' }) });
+				await Promise.resolve();
+			});
+			expect(container.querySelector('[data-pakki-chromeless="true"]')).not.toBeNull();
+			expect(container.querySelector('[data-testid="chromeless-loaded"]')).not.toBeNull();
+			expect(container.querySelector('[data-testid="global-chrome-probe"]')).not.toBeNull();
+			expect(chromeMounts).toBe(1);
+
+			// Navigating back from chromeless to normal shell must preserve and restore the saved scroll offset.
+			await act(async () => {
+				window.history.back();
+				window.dispatchEvent(new window.PopStateEvent('popstate', { state: window.history.state }));
+				updateSnapshot({ fullPath: '/explore', isTimelineRoute: false });
+			});
+			const restoredShell = container.querySelector<HTMLElement>('[data-pakki-shell="true"]')!;
+			let restoredScrollTop = 0;
+			Object.defineProperty(restoredShell, 'clientHeight', { get: () => 800, configurable: true });
+			Object.defineProperty(restoredShell, 'scrollHeight', { get: () => 2400, configurable: true });
+			Object.defineProperty(restoredShell, 'scrollTop', {
+				get: () => restoredScrollTop,
+				set: (v: number) => { restoredScrollTop = v; },
+				configurable: true,
+			});
+			await act(async () => {
+				restoredShell.appendChild(window.document.createElement('div'));
+				await new Promise((r) => window.requestAnimationFrame(r));
+			});
+			expect(restoredScrollTop).toBe(320);
+			expect(chromeMounts).toBe(1);
+		} finally {
+			for (const dispose of disposers) dispose();
+			bindShellScrollElement(null);
+			navigateTo('/', { mode: 'replace' });
 		}
 	});
 });

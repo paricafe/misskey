@@ -15,6 +15,7 @@ import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot
 
 type PakkiNavRailProps = {
 	snapshot: PakkiSnapshot;
+	shownFullPath?: string;
 	actions: PakkiBridgeActions;
 	overlay: PakkiOverlayState;
 	navDrag: PakkiNavDragController;
@@ -24,12 +25,14 @@ type PakkiNavRailProps = {
 
 export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	snapshot,
+	shownFullPath,
 	actions,
 	overlay,
 	navDrag,
 	onSetOverlay,
 	onScrollToTop,
 }) => {
+	const activeFullPath = shownFullPath ?? snapshot.fullPath;
 	const compact = snapshot.viewport === 'compact';
 	const drawerOpen = overlay.kind === 'drawer';
 	const canReorder = Boolean(snapshot.user) && snapshot.viewport !== 'mobile';
@@ -38,7 +41,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	const primaryMotion = navDrag.motion.primary;
 	const trailingShiftY = primaryMotion.trailingShift.offsetY;
 	const trailingDelayMs = primaryMotion.trailingShift.delayMs;
-	const activeIndex = snapshot.navPrimary.findIndex((item) => item.to && isRouteActive(snapshot.fullPath, item.to, item.exact));
+	const activeIndex = snapshot.navPrimary.findIndex((item) => item.to && isRouteActive(activeFullPath, item.to, item.exact));
 	const indicatorRef = usePakkiNavIndicator({
 		transform: activeIndex < 0 ? null : `translate3d(0, calc((100% + var(--nav-gap)) * ${activeIndex}), 0)`,
 		animated: snapshot.animation,
@@ -49,7 +52,9 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		onSetOverlay({ kind: 'none' });
 		if (item.to) {
 			if (isRouteActive(snapshot.fullPath, item.to, item.exact)) {
-				onScrollToTop();
+				if (isRouteActive(activeFullPath, item.to, item.exact)) {
+					onScrollToTop();
+				}
 			} else {
 				const isPeer = isPakkiPeerRoute(
 					item.to,
@@ -63,7 +68,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		if (item.actionId) {
 			runPakkiNavAction(item.actionId, actions, anchorEl);
 		}
-	}, [actions, onScrollToTop, onSetOverlay, snapshot.fullPath, snapshot.user]);
+	}, [actions, activeFullPath, onScrollToTop, onSetOverlay, snapshot.fullPath, snapshot.user]);
 
 	return h('aside', {
 		className: cx(styles.leftRail, compact && styles.leftRailCompact, editElevated && styles.leftRailEditing),

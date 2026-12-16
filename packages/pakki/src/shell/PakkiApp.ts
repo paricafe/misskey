@@ -17,7 +17,7 @@ import { usePakkiLayoutMotion } from '../ui/use-pakki-layout-motion.js';
 import { capturePakkiProfile } from '../ui/pakki-profile-motion.js';
 import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
 import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
-import { cx, h } from './h.js';
+import { cx, Fragment, h } from './h.js';
 import { isPakkiPeerRoute, isTimelinePath, shouldUseWideLayout } from './layout-rules.js';
 import { PakkiNavRail } from './PakkiNavRail.js';
 import { PakkiSideDrawer } from './PakkiSideDrawer.js';
@@ -43,6 +43,7 @@ import type { ReactNode } from 'react';
 type PakkiAppProps = {
 	bridge: PakkiBridge;
 	onScrollContainerReady?: (el: HTMLElement | null) => void;
+	onShownRouteCommit?: (fullPath: string) => void;
 	renderRouteProviders?: (children: ReactNode) => ReactNode;
 	renderBanners?: () => ReactNode;
 	renderGlobalChrome?: () => ReactNode;
@@ -121,7 +122,7 @@ function PakkiPageSlot({
 	);
 }
 
-export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
+export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, onShownRouteCommit, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
 	useEffect(guardTextSelection, []);
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
 	useSyncExternalStore(subscribePakkiReactRoutes, getPakkiReactRoutesVersion, getPakkiReactRoutesVersion);
@@ -171,18 +172,32 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		? matchPakkiReactRoute(deferredFullPath)
 		: null;
 	const shownReactRoute = previousReactRoute ?? matchedReactRoute;
+	const shownFullPath = shownReactRoute?.context.fullPath ?? snapshot.fullPath;
+	const isDeferringRoute = Boolean(previousReactRoute);
 	const shownIsTimelineRoute = previousReactRoute
 		? Boolean(snapshot.user) && isTimelinePath(previousReactRoute.context.fullPath)
 		: snapshot.isTimelineRoute;
-	const wideLayout = shouldUseWideLayout(snapshot.fullPath, snapshot.pageNeedWideArea, wideOverride) || Boolean(matchedReactRoute?.entry.wide);
+	const committedNeedWideRef = useRef(snapshot.pageNeedWideArea);
+	const shownPageNeedWideArea = isDeferringRoute ? committedNeedWideRef.current : snapshot.pageNeedWideArea;
+	const wideLayout = shouldUseWideLayout(shownFullPath, shownPageNeedWideArea, wideOverride) || Boolean(shownReactRoute?.entry.wide);
 	const isMobile = snapshot.viewport === 'mobile';
 	const isPeerRoute = isPakkiPeerRoute(
-		snapshot.fullPath,
+		shownFullPath,
 		Boolean(snapshot.user),
 		Boolean(snapshot.user?.chatAvailable),
 	);
 	const hideRightRail = snapshot.viewport !== 'desktop' || wideLayout;
-	const chromeless = matchedReactRoute?.entry.chromeless;
+	const chromeless = Boolean(shownReactRoute?.entry.chromeless);
+	useLayoutEffect(() => {
+		if (!isDeferringRoute) {
+			committedNeedWideRef.current = snapshot.pageNeedWideArea;
+		}
+	}, [isDeferringRoute, snapshot.pageNeedWideArea]);
+	useLayoutEffect(() => {
+		if (!isDeferringRoute && shownFullPath === targetFullPath) {
+			onShownRouteCommit?.(shownFullPath);
+		}
+	}, [chromeless, isDeferringRoute, onShownRouteCommit, shownFullPath, targetFullPath]);
 	useLayoutEffect(() => {
 		const main = lastScrollContainerRef.current;
 		const shell = shellElRef.current;
@@ -374,7 +389,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 	}, [shownIsTimelineRoute]);
 
 	usePakkiLayoutMotion(stageElRef, `${snapshot.viewport}:${wideLayout}`,
-		snapshot.animation && !matchedReactRoute?.entry.chromeless && !isDrawerDragging && !navDrag.active);
+		snapshot.animation && !chromeless && !isDrawerDragging && !navDrag.active);
 
 	useEffect(() => {
 		window.document.body.dataset.pakkiDrawerOpen = drawerOpen ? 'true' : 'false';
@@ -488,7 +503,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		let dragging = false;
 		let aborted = false;
 		let moveListenersAttached = false;
-		const guardHomeEdges = snapshot.isTimelineRoute && window.CSS?.supports?.('-webkit-touch-callout', 'none');
+		const guardHomeEdges = shownIsTimelineRoute && window.CSS?.supports?.('-webkit-touch-callout', 'none');
 
 		const onTouchMove = (ev: TouchEvent) => {
 			if (touchId == null || aborted) return;
@@ -599,7 +614,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}
 			resetEdgeDrag();
 		};
-	}, [applyStageDragOffset, drawerOpen, finishStageDrag, isMobile, isPeerRoute, overlay.kind, snapshot.isTimelineRoute]);
+	}, [applyStageDragOffset, drawerOpen, finishStageDrag, isMobile, isPeerRoute, overlay.kind, shownIsTimelineRoute]);
 
 	useEffect(() => {
 		if (!isMobile) {
@@ -623,40 +638,19 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		'aria-busy': 'true',
 	});
 
-	if (chromeless && matchedReactRoute) {
-		return h(PakkiHostProvider, { bridge },
-			wrapWithProviders(
-				h('div', {
-					className: cx(shellStyles.viewportRoot, shellStyles.chromelessRoot),
-					onClick: handleExternalLinkClick,
-					'data-pakki-viewport': snapshot.viewport,
-					'data-pakki-chromeless': 'true',
-				},
-				h('main', {
-					className: shellStyles.chromelessStage,
-					'data-pakki-react-route': matchedReactRoute.entry.id,
-				},
-				h(PakkiErrorBoundary, {
-					resetKey: snapshot.fullPath,
-					label: matchedReactRoute.entry.id,
-				}, h(Suspense, { fallback: routeLoadingFallback }, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context))),
-				),
-				renderGlobalChrome?.(),
-				h(PakkiOverlayHost),
-				),
-			),
-		);
-	}
+	const isChromelessView = chromeless && shownReactRoute != null;
 
-	return h(PakkiHostProvider, { bridge },
-		wrapWithProviders(
-			h('div', {
-				className: shellStyles.viewportRoot,
-				onClick: handleExternalLinkClick,
-				onClickCapture: snapshot.animation ? capturePakkiProfile : undefined,
-				'data-pakki-viewport': snapshot.viewport,
-				'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
-			},
+	const viewportContent = isChromelessView
+		? h('main', {
+			className: shellStyles.chromelessStage,
+			'data-pakki-react-route': shownReactRoute.entry.id,
+		},
+		h(PakkiErrorBoundary, {
+			resetKey: shownFullPath,
+			label: shownReactRoute.entry.id,
+		}, shownReactRoute.entry.render(shownReactRoute.params, shownReactRoute.context)),
+		)
+		: h(Fragment, null,
 			h(PakkiSideDrawer, {
 				isOpen: drawerOpen,
 				isRevealed: drawerRevealed,
@@ -689,6 +683,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			},
 			!isMobile && h(PakkiNavRail, {
 				snapshot,
+				shownFullPath,
 				actions: bridge.actions,
 				overlay,
 				navDrag,
@@ -739,7 +734,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			),
 
 			h(PakkiErrorBoundary, {
-				resetKey: snapshot.fullPath,
+				resetKey: shownFullPath,
 				silentFallback: true,
 				label: 'right-rail',
 			},
@@ -767,6 +762,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 			isMobile && h(PakkiMobileNav, {
 				snapshot,
+				shownFullPath,
 				actions: bridge.actions,
 				onScrollToTop: scrollToTop,
 				inert: drawerOpen ? true : undefined,
@@ -800,6 +796,19 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			),
 			!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && h('span', { className: shellStyles.navLabel }, navDrag.active.item.label),
 			),
+		);
+
+	return h(PakkiHostProvider, { bridge },
+		wrapWithProviders(
+			h('div', {
+				className: cx(shellStyles.viewportRoot, isChromelessView && shellStyles.chromelessRoot),
+				onClick: handleExternalLinkClick,
+				onClickCapture: !isChromelessView && snapshot.animation ? capturePakkiProfile : undefined,
+				'data-pakki-viewport': snapshot.viewport,
+				'data-pakki-chromeless': isChromelessView ? 'true' : undefined,
+				'data-pakki-drawer-open': isChromelessView ? undefined : (drawerOpen ? 'true' : 'false'),
+			},
+			h(Suspense, { fallback: routeLoadingFallback }, viewportContent),
 			renderGlobalChrome?.(),
 			h(PakkiOverlayHost),
 			),

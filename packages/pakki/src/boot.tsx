@@ -69,7 +69,7 @@ import {
 } from '@/runtime/preferences.js';
 import { dismissReloadSuggestion, useReloadSuggested, watchModuleLoadFailures } from '@/runtime/reload-suggest.js';
 import { onPageExit } from '@/runtime/page-exit.js';
-import { bindShellScrollElement, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
+import { bindShellScrollElement, commitRouteScroll, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
 import {
 	PAKKI_VERSION,
 	consumePakkiBetaNotice,
@@ -419,6 +419,9 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 		html.classList.add(`f-${fontSize}`);
 	}, [fontSize, selectableAll]);
 
+	const handleScrollContainerReady = useCallback((el: HTMLElement | null) => {
+		bindShellScrollElement(el, { deferRouteScroll: true });
+	}, []);
 	const renderRouteProviders = useCallback(
 		(children: React.ReactNode) => createElement(PakkiStandaloneProviders, null, children),
 		[],
@@ -428,7 +431,8 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 
 	return createElement(PakkiApp, {
 		bridge,
-		onScrollContainerReady: bindShellScrollElement,
+		onScrollContainerReady: handleScrollContainerReady,
+		onShownRouteCommit: commitRouteScroll,
 		renderRouteProviders,
 		renderBanners,
 		renderGlobalChrome,
