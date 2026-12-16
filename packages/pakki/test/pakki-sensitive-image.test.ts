@@ -6,6 +6,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearPakkiDecodedImages } from '../src/core/decoded-image-cache.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMediaList, PakkiNoteProvider } from '../src/note/index.js';
@@ -60,6 +61,7 @@ describe('Pakki sensitive image reveal', () => {
 		act(() => root.unmount());
 		host.remove();
 		fades.length = 0;
+		clearPakkiDecodedImages();
 		setPakkiMotionEnabledGetter(null);
 		vi.restoreAllMocks();
 	});
@@ -102,6 +104,17 @@ describe('Pakki sensitive image reveal', () => {
 		expect(fades[0].cover).toBe(cover);
 		act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Hide"]')!.click());
 		expect(host.querySelector('img[src]')).toBeNull();
+
+		// Re-expanding in data saver must still hold the cover until the newly mounted img loads.
+		const cover2 = host.querySelector<HTMLElement>('div[aria-hidden="true"]')!;
+		await act(async () => cover2.click());
+		expect(fades).toHaveLength(1);
+		expect(cover2.isConnected).toBe(true);
+		const img2 = host.querySelector('img')!;
+		expect(img2.style.display).toBe('none');
+		load(img2);
+		expect(fades).toHaveLength(2);
+		expect(fades[1].cover).toBe(cover2);
 	});
 
 	it.each(['app', 'system'])('reveals immediately without animation when disabled by %s', async (source) => {

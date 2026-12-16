@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
+import { clearPakkiDecodedImages } from './decoded-image-cache.js';
 import { clearPakkiReactionLocks, updateNoteReaction } from './note-reactions.js';
 
 export const PAKKI_MAX_CACHED_NOTES = 2000;
@@ -418,4 +419,5 @@ export function clearPakkiEntityStore(): void {
 	deletedNoteIds.clear();
 	channelMutedById.clear();
 	clearPakkiReactionLocks();
+	clearPakkiDecodedImages();
 }

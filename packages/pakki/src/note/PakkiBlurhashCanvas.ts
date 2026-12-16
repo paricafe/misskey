@@ -240,6 +240,7 @@ export function PakkiBlurhashCanvas({
 		draggable: false,
 		tabIndex: -1,
 		style: {
+			backgroundColor: avgColor,
 			WebkitUserDrag: 'none',
 		},
 	});

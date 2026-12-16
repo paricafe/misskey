@@ -13,17 +13,19 @@ const MAX_AVG_COLOR_CACHE = 2048;
 const avgColorCache = new Map<string, string>();
 
 export function extractAvgColorFromBlurhash(hash: string) {
-	if (typeof hash !== 'string') return undefined;
+	if (typeof hash !== 'string' || hash.length < 6) return undefined;
 
 	const cached = avgColorCache.get(hash);
 	if (cached !== undefined) return cached;
 
 	let acc = 0;
-	for (let i = 2; i < 6 && i < hash.length; i++) {
+	for (let i = 2; i < 6; i++) {
 		const code = hash.charCodeAt(i);
 		const digit = code < 128 ? BASE83_TABLE[code] : -1;
+		if (digit < 0) return undefined;
 		acc = acc * 83 + digit;
 	}
+	if (acc > 0xffffff) return undefined;
 	const color = '#' + acc.toString(16).padStart(6, '0');
 	if (avgColorCache.size >= MAX_AVG_COLOR_CACHE) {
 		avgColorCache.clear();

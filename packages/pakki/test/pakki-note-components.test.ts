@@ -1051,4 +1051,95 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			resetPakkiApiRuntime();
 		}
 	});
+
+	it('sets inline avgColor fallback on PakkiBlurhashCanvas, exposes loading/fetchPriority, and reuses decoded image cache across remounts', async () => {
+		const { clearPakkiDecodedImages, hasPakkiDecodedImage } = await import('../src/core/decoded-image-cache.js');
+		clearPakkiDecodedImages();
+		const decodeSpy = vi.spyOn(window.HTMLImageElement.prototype, 'decode').mockImplementation(() => new Promise(() => {}));
+		try {
+			const src = 'https://example.com/media-cache-test.webp';
+			const hash = 'LEHV6nWB2yk8pyo0adR*.7kCMdnj';
+
+			// Non-sensitive image defaults to loading="lazy" without display:none (so browser lazy-load triggers)
+			// and does not eagerly call img.decode() before load.
+			const el1 = mount(createElement(PakkiImgWithBlurhash, {
+				src,
+				hash,
+				fetchPriority: 'low',
+			}));
+			const canvas1 = el1.querySelector('canvas')!;
+			expect(canvas1).not.toBeNull();
+			expect(canvas1.style.backgroundColor).not.toBe('');
+			const img1 = el1.querySelector('img')!;
+			expect(img1.getAttribute('loading')).toBe('lazy');
+			expect(img1.getAttribute('fetchpriority')).toBe('low');
+			expect(img1.style.display).not.toBe('none');
+			expect(img1.style.opacity).toBe('0');
+			expect(decodeSpy).not.toHaveBeenCalled();
+
+			// Completing load marks URL decoded and reveals image.
+			await act(async () => {
+				img1.dispatchEvent(new window.Event('load'));
+			});
+			expect(hasPakkiDecodedImage(src)).toBe(true);
+			expect(el1.querySelector('canvas')).toBeNull();
+			expect(img1.style.opacity).toBe('');
+
+			// Remounting with the same decoded src renders ready on frame 0 without Blurhash canvas flash.
+			const el2 = mount(createElement(PakkiImgWithBlurhash, {
+				src,
+				hash,
+				loading: 'eager',
+				fetchPriority: 'high',
+			}));
+			expect(el2.querySelector('canvas')).toBeNull();
+			const img2 = el2.querySelector('img')!;
+			expect(img2.getAttribute('loading')).toBe('eager');
+			expect(img2.getAttribute('fetchpriority')).toBe('high');
+			expect(img2.style.display).not.toBe('none');
+			expect(img2.style.opacity).toBe('');
+
+			// Error evicts the URL from cache and restores Blurhash placeholder.
+			await act(async () => {
+				img2.dispatchEvent(new window.Event('error'));
+			});
+			expect(hasPakkiDecodedImage(src)).toBe(false);
+			expect(el2.querySelector('canvas')).not.toBeNull();
+
+			// Flipping an unloaded cache-hit image from non-sensitive to sensitive must wait for real load.
+			await act(async () => {
+				img2.dispatchEvent(new window.Event('load'));
+			});
+			expect(hasPakkiDecodedImage(src)).toBe(true);
+			const flipHost = window.document.createElement('div');
+			window.document.body.appendChild(flipHost);
+			const flipRoot = createRoot(flipHost);
+			roots.push(flipRoot);
+			await act(async () => {
+				flipRoot.render(createElement(PakkiImgWithBlurhash, { src, hash, sensitive: false }));
+			});
+			expect(flipHost.querySelector('canvas')).toBeNull();
+			await act(async () => {
+				flipRoot.render(createElement(PakkiImgWithBlurhash, { src, hash, sensitive: true }));
+			});
+			const flipImg = flipHost.querySelector('img')!;
+			expect(flipImg.style.display).toBe('none');
+			expect(flipHost.querySelector('canvas')).not.toBeNull();
+			await act(async () => {
+				flipImg.dispatchEvent(new window.Event('load'));
+			});
+			expect(flipImg.style.display).not.toBe('none');
+
+			// Malformed blurhash falls back to valid #888 canvas backgroundColor.
+			const el3 = mount(createElement(PakkiBlurhash, { blurhash: '00!', width: 64, height: 64 }));
+			const canvas3 = el3.querySelector('canvas')!;
+			expect(canvas3.style.backgroundColor).toBe('#888');
+			const el4 = mount(createElement(PakkiBlurhash, { blurhash: 'LE~~~~', width: 64, height: 64 }));
+			const canvas4 = el4.querySelector('canvas')!;
+			expect(canvas4.style.backgroundColor).toBe('#888');
+		} finally {
+			decodeSpy.mockRestore();
+			clearPakkiDecodedImages();
+		}
+	});
 });

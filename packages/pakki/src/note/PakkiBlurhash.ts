@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { evictPakkiDecodedImage, hasPakkiDecodedImage, markPakkiImageDecoded } from '../core/decoded-image-cache.js';
 import { cx, h } from '../shell/h.js';
 import { usePakkiNoteContext, usePakkiShouldAnimate } from './note-context.js';
 import { PakkiBlurhashCanvas } from './PakkiBlurhashCanvas.js';
@@ -49,6 +50,8 @@ export type PakkiImgWithBlurhashProps = {
 	sensitive?: boolean;
 	solidPlaceholder?: boolean;
 	onlyAvgColor?: boolean;
+	loading?: 'eager' | 'lazy';
+	fetchPriority?: 'high' | 'low' | 'auto';
 	marker?: string;
 	className?: string;
 	style?: CSSProperties;
@@ -66,38 +69,54 @@ export function PakkiImgWithBlurhash({
 	sensitive = false,
 	solidPlaceholder = false,
 	onlyAvgColor = false,
+	loading,
+	fetchPriority,
 	marker,
 	className,
 	style,
 }: PakkiImgWithBlurhashProps) {
 	const imgRef = useRef<HTMLImageElement | null>(null);
+	const effectiveLoading = loading ?? (sensitive ? 'eager' : 'lazy');
 	const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 	const [failedSrc, setFailedSrc] = useState<string | null>(null);
+	const [evictedSrc, setEvictedSrc] = useState<string | null>(null);
 	const failed = Boolean(src && failedSrc === src);
+	const cachedReady = Boolean(!sensitive && src && evictedSrc !== src && hasPakkiDecodedImage(src));
 
 	useEffect(() => {
-		setLoadedSrc(prev => prev === src ? prev : null);
-		setFailedSrc(prev => prev === src ? prev : null);
-		if (!src || failed) return;
+		setLoadedSrc(prev => (prev === src ? prev : null));
+		setFailedSrc(prev => (prev === src ? prev : null));
+		setEvictedSrc(prev => (prev === src ? prev : null));
+		if (!src || failed || cachedReady) return;
 		let cancelled = false;
 		const img = imgRef.current;
-		if (img && typeof img.decode === 'function') {
+		const shouldDecodeNow = Boolean(img && (effectiveLoading === 'eager' || (img.complete && img.naturalWidth > 0)));
+		if (img && shouldDecodeNow && typeof img.decode === 'function') {
 			void img.decode().then(
 				() => {
-					if (!cancelled) setLoadedSrc(src);
+					if (!cancelled) {
+						markPakkiImageDecoded(src);
+						setEvictedSrc(prev => (prev === src ? null : prev));
+						setLoadedSrc(src);
+					}
 				},
 				() => {
-					if (!cancelled && sensitive && img.complete && !img.naturalWidth) setFailedSrc(src);
+					if (!cancelled && sensitive && img.complete && !img.naturalWidth) {
+						evictPakkiDecodedImage(src);
+						setEvictedSrc(src);
+						setFailedSrc(src);
+					}
 				},
 			);
 		}
 		return () => {
 			cancelled = true;
 		};
-	}, [failed, sensitive, src]);
+	}, [cachedReady, effectiveLoading, failed, sensitive, src]);
 
-	const ready = Boolean(src && loadedSrc === src && !failed);
+	const ready = Boolean(src && (loadedSrc === src || cachedReady) && !failed);
 	const hide = !ready || forceBlurhash;
+	const lazyHiddenWhileLoading = hide && !forceBlurhash && effectiveLoading === 'lazy';
 	const placeholder = !solidPlaceholder && h(PakkiBlurhash, {
 		blurhash: hash,
 		height,
@@ -130,16 +149,37 @@ export function PakkiImgWithBlurhash({
 		title: title ?? undefined,
 		alt: alt ?? undefined,
 		'data-marker': marker ?? undefined,
-		loading: 'eager',
+		loading: effectiveLoading,
+		fetchPriority,
 		decoding: 'async',
 		draggable: false,
 		tabIndex: -1,
-		style: {
-			WebkitUserDrag: 'none',
-			display: hide ? 'none' : undefined,
+		style: lazyHiddenWhileLoading
+			? {
+				WebkitUserDrag: 'none',
+				position: 'absolute',
+				inset: 0,
+				opacity: 0,
+				pointerEvents: 'none',
+			}
+			: {
+				WebkitUserDrag: 'none',
+				display: hide ? 'none' : undefined,
+			},
+		onLoad: () => {
+			if (!src) return;
+			markPakkiImageDecoded(src);
+			setEvictedSrc(prev => (prev === src ? null : prev));
+			setLoadedSrc(src);
 		},
-		onLoad: () => setLoadedSrc(src),
-		onError: sensitive ? () => setFailedSrc(src) : undefined,
+		onError: () => {
+			if (src) {
+				evictPakkiDecodedImage(src);
+				setEvictedSrc(src);
+				setLoadedSrc(prev => (prev === src ? null : prev));
+			}
+			if (sensitive) setFailedSrc(src);
+		},
 	}),
 	);
 }
