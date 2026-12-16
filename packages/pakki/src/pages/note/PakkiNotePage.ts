@@ -94,6 +94,32 @@ function getApiErrorId(err: unknown): string | null {
 	return null;
 }
 
+function isDefinitiveNoteAccessError(err: unknown): boolean {
+	if (isMissingNoteError(err)) return true;
+	const errId = getApiErrorId(err);
+	if (errId === SIGNIN_REQUIRED_BY_AUTHOR_ID || errId === SIGNIN_REQUIRED_BY_SERVER_ID) return true;
+	if (!err || typeof err !== 'object') return false;
+	const candidate = err as {
+		code?: unknown;
+		status?: unknown;
+		statusCode?: unknown;
+		httpStatusCode?: unknown;
+		info?: { code?: unknown; httpStatusCode?: unknown };
+	};
+	const code = typeof candidate.code === 'string'
+		? candidate.code
+		: typeof candidate.info?.code === 'string'
+			? candidate.info.code
+			: null;
+	const rawStatus = candidate.httpStatusCode ?? candidate.statusCode ?? candidate.status ?? candidate.info?.httpStatusCode;
+	if (rawStatus === 401 || rawStatus === 403 || rawStatus === 404) return true;
+	return code === 'CONTENT_RESTRICTED_BY_USER'
+		|| code === 'CONTENT_RESTRICTED_BY_SERVER'
+		|| code === 'ACCESS_DENIED'
+		|| code === 'PERMISSION_DENIED'
+		|| code === 'AUTHENTICATION_FAILED';
+}
+
 function shouldFetchClips(appearNote: Misskey.entities.Note, activeTab: PakkiNoteDetailedTab): boolean {
 	if (activeTab === 'clips') return true;
 	if (appearNote.clippedCount == null || appearNote.clippedCount > 0) return true;
@@ -137,15 +163,19 @@ function PakkiNotePageInner({
 	const [showPrev, setShowPrev] = useState<'user' | 'channel' | false>(false);
 	const [showNext, setShowNext] = useState<'user' | 'channel' | false>(false);
 	const [errorKind, setErrorKind] = useState<NoteLoadErrorKind>(null);
+	const [cacheBlocked, setCacheBlocked] = useState(false);
 	const [deleted, setDeleted] = useState(() => isPakkiNoteDeleted(noteId));
 
 	const [preview] = useState(() => mock ? null : getPakkiDiscussionPreview(noteId));
-	const liveNote = usePakkiNote(noteId, fetchedNote ?? preview?.note) ?? fetchedNote;
-	const note = deleted ? null : liveNote;
+	const storeNote = usePakkiNote(noteId, cacheBlocked ? (fetchedNote ?? undefined) : (fetchedNote ?? preview?.note));
+	const liveNote = cacheBlocked ? fetchedNote : (storeNote ?? fetchedNote);
+	const note = deleted || errorKind != null ? null : liveNote;
 	const pageRef = usePakkiNoteMotion(noteId, note, !mock && !deleted, snapshot?.animation !== false, conversation !== undefined);
 
 	const requestGenRef = useRef(0);
 	const mountedRef = useRef(true);
+	const cacheBlockedRef = useRef(cacheBlocked);
+	cacheBlockedRef.current = cacheBlocked;
 	const fetchedNoteRef = useRef(fetchedNote);
 	fetchedNoteRef.current = fetchedNote;
 
@@ -242,7 +272,7 @@ function PakkiNotePageInner({
 			clipsPromise: Promise<Misskey.entities.Clip[]>;
 			rawConvPromise: Promise<Misskey.entities.Note[] | null>;
 		} | null = null;
-		const currentCtxNote = fetchedNoteRef.current ?? bridge?.actions.getServerContextNote?.(noteId) ?? null;
+		const currentCtxNote = cacheBlockedRef.current ? null : (fetchedNoteRef.current ?? bridge?.actions.getServerContextNote?.(noteId) ?? null);
 		if (currentCtxNote && currentCtxNote.id === noteId) {
 			ingestPakkiNotes([currentCtxNote]);
 			setFetchedNote(currentCtxNote);
@@ -252,7 +282,7 @@ function PakkiNotePageInner({
 			setFetchedNote(null);
 			setClips(undefined);
 			setConversation(undefined);
-			const cachedStoreNote = getPakkiNote(noteId) ?? null;
+			const cachedStoreNote = cacheBlockedRef.current ? null : (getPakkiNote(noteId) ?? null);
 			if (cachedStoreNote && cachedStoreNote.id === noteId) {
 				const cachedAppear = getPakkiAppearNote(cachedStoreNote);
 				const clipsTask = startClipsFetch(cachedAppear);
@@ -269,6 +299,8 @@ function PakkiNotePageInner({
 			const res = await pakkiApi<Misskey.entities.Note>('notes/show', { noteId });
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
 			ingestPakkiNotes([res]);
+			cacheBlockedRef.current = false;
+			setCacheBlocked(false);
 			setFetchedNote(res);
 			setErrorKind(null);
 			const nextAppear = getPakkiAppearNote(res);
@@ -288,9 +320,19 @@ function PakkiNotePageInner({
 			});
 		} catch (err) {
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
-			if (fetchedNoteRef.current && fetchedNoteRef.current.id === noteId) {
+			const definitive = isDefinitiveNoteAccessError(err);
+			if (!definitive && !cacheBlockedRef.current && (fetchedNoteRef.current?.id === noteId || getPakkiNote(noteId) != null || preview?.note != null)) {
 				return;
 			}
+			const nextErrorKind: NoteLoadErrorKind = isMissingNoteError(err) ? 'notFound' : 'error';
+			if (definitive) {
+				cacheBlockedRef.current = true;
+				setCacheBlocked(true);
+				setFetchedNote(null);
+				setClips(undefined);
+				setConversation(undefined);
+			}
+			setErrorKind(nextErrorKind);
 			const errId = getApiErrorId(err);
 			if (errId === SIGNIN_REQUIRED_BY_AUTHOR_ID || errId === SIGNIN_REQUIRED_BY_SERVER_ID) {
 				const remoteHost = snapshot?.localHost ?? configHost;
@@ -304,14 +346,14 @@ function PakkiNotePageInner({
 						url: `https://${remoteHost}/notes/${noteId}`,
 					},
 				});
-				if (loggedIn && mountedRef.current && gen === requestGenRef.current) {
+				if (!mountedRef.current || gen !== requestGenRef.current) return;
+				if (loggedIn) {
 					void loadNote();
 					return;
 				}
 			}
-			setErrorKind(isMissingNoteError(err) ? 'notFound' : 'error');
 		}
-	}, [bridge, fetchClipsAndConversation, mock, noteId, resolvedInitialTab, snapshot?.localHost, startClipsFetch, startRawConversationFetch]);
+	}, [bridge, fetchClipsAndConversation, mock, noteId, preview?.note, resolvedInitialTab, snapshot?.localHost, startClipsFetch, startRawConversationFetch]);
 
 	useEffect(() => {
 		void loadNote();

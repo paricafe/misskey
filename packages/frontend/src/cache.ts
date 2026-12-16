@@ -50,3 +50,7 @@ export function setCachedUserDetailed(user: Misskey.entities.UserDetailed): void
 		expiresAt: Date.now() + USER_DETAILED_CACHE_TTL_MS,
 	});
 }
+
+export function deleteCachedUserDetailed(username: string, host: string | null | undefined): void {
+	userDetailedByAcct.delete(makeUserAcctKey(username, host));
+}

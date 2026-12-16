@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, computed, watch, ref, toRaw } from 'vue';
+import { defineAsyncComponent, computed, watch, ref, toRaw, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 import * as Misskey from 'misskey-js';
 import { acct as getAcct } from '@@/js/user.js';
 import { host as localHost } from '@@/js/config.js';
@@ -35,7 +35,7 @@ import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
-import { getCachedUserDetailed, setCachedUserDetailed } from '@/cache.js';
+import { deleteCachedUserDetailed, getCachedUserDetailed, setCachedUserDetailed } from '@/cache.js';
 
 const XHome = defineAsyncComponent(() => import('./home.vue'));
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
@@ -66,6 +66,47 @@ const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
 const error = ref<any>(null);
 
 let fetchUserToken = 0;
+let fetchUserPending = false;
+let refetchUserOnActivate = false;
+
+const NO_SUCH_USER_ERROR_ID = '4362f8dc-731f-4ad8-a694-be5a88922a24';
+
+function getApiErrorFields(err: unknown): { id: string | null; code: string | null; status: number | null } {
+	if (!err || typeof err !== 'object') return { id: null, code: null, status: null };
+	const candidate = err as {
+		id?: unknown;
+		code?: unknown;
+		status?: unknown;
+		statusCode?: unknown;
+		httpStatusCode?: unknown;
+		info?: { id?: unknown; code?: unknown; httpStatusCode?: unknown };
+	};
+	const id = typeof candidate.id === 'string'
+		? candidate.id
+		: typeof candidate.info?.id === 'string'
+			? candidate.info.id
+			: null;
+	const code = typeof candidate.code === 'string'
+		? candidate.code
+		: typeof candidate.info?.code === 'string'
+			? candidate.info.code
+			: null;
+	const rawStatus = candidate.httpStatusCode ?? candidate.statusCode ?? candidate.status ?? candidate.info?.httpStatusCode;
+	const status = typeof rawStatus === 'number' ? rawStatus : null;
+	return { id, code, status };
+}
+
+function isNoSuchUserError(err: unknown): boolean {
+	const { id, code, status } = getApiErrorFields(err);
+	return code === 'NO_SUCH_USER' || id === NO_SUCH_USER_ERROR_ID || status === 404;
+}
+
+function isDefinitiveUserError(err: unknown): boolean {
+	if (isNoSuchUserError(err)) return true;
+	const { code, status } = getApiErrorFields(err);
+	if (status === 401 || status === 403) return true;
+	return code === 'ACCESS_DENIED' || code === 'PERMISSION_DENIED' || code === 'AUTHENTICATION_FAILED' || code === 'USER_SUSPENDED';
+}
 
 function stripAccountToken<T extends object>(value: T): Omit<T, 'token'> {
 	const copy = { ...toRaw(value) } as Record<string, unknown>;
@@ -75,6 +116,8 @@ function stripAccountToken<T extends object>(value: T): Omit<T, 'token'> {
 
 function fetchUser(): void {
 	const token = ++fetchUserToken;
+	fetchUserPending = false;
+	refetchUserOnActivate = false;
 	const { username, host } = Misskey.acct.parse(props.acct);
 	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
 	const normalizedHost = isLocal ? null : host;
@@ -90,28 +133,59 @@ function fetchUser(): void {
 	const cached = getCachedUserDetailed(username, normalizedHost) ?? selfMatch;
 	user.value = cached;
 	error.value = null;
+	fetchUserPending = true;
 	misskeyApi('users/show', {
 		username,
 		host: normalizedHost,
 	}).then(u => {
-		setCachedUserDetailed(u);
 		if (token !== fetchUserToken) return;
+		setCachedUserDetailed(u);
+		fetchUserPending = false;
 		user.value = u;
 	}).catch(async err => {
 		if (token !== fetchUserToken) return;
-		if (isLocal && username.toLowerCase().startsWith('ch_')) {
+		if (isLocal && username.toLowerCase().startsWith('ch_') && isNoSuchUserError(err)) {
 			const channel = await misskeyApi('channels/show', { handle: username }).catch(() => null);
 			if (token !== fetchUserToken) return;
 			if (channel != null) {
+				fetchUserPending = false;
 				router.replace('/channels/:channelId', { params: { channelId: channel.id } });
 				return;
 			}
+		}
+		fetchUserPending = false;
+		if (isDefinitiveUserError(err)) {
+			deleteCachedUserDetailed(username, normalizedHost);
+			user.value = null;
+			error.value = err;
+			return;
 		}
 		if (user.value == null) {
 			error.value = err;
 		}
 	});
 }
+
+onActivated(() => {
+	if (refetchUserOnActivate) {
+		refetchUserOnActivate = false;
+		fetchUser();
+	}
+});
+
+onDeactivated(() => {
+	if (fetchUserPending) {
+		fetchUserPending = false;
+		refetchUserOnActivate = true;
+	}
+	fetchUserToken++;
+});
+
+onBeforeUnmount(() => {
+	fetchUserPending = false;
+	refetchUserOnActivate = false;
+	fetchUserToken++;
+});
 
 watch(() => props.acct, fetchUser, {
 	immediate: true,
