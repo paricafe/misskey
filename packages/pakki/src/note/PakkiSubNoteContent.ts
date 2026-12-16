@@ -39,11 +39,9 @@ export function PakkiSubNoteContent({
 
 	const isLong = useMemo(() => shouldCollapsePakkiNote(note, []), [note]);
 	const [filesExpanded, setFilesExpanded] = useState(false);
-	const [hasOpenedFiles, setHasOpenedFiles] = useState(false);
 
 	useEffect(() => {
 		setFilesExpanded(false);
-		setHasOpenedFiles(false);
 	}, [note.id]);
 
 	const { collapsed, setCollapsed } = usePakkiHeightCollapse({
@@ -122,7 +120,6 @@ export function PakkiSubNoteContent({
 		'aria-expanded': filesExpanded ? 'true' : 'false',
 		onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 			ev.stopPropagation();
-			setHasOpenedFiles(true);
 			setFilesExpanded((prev) => !prev);
 		},
 	},
@@ -148,7 +145,7 @@ export function PakkiSubNoteContent({
 		inert: !filesExpanded ? true : undefined,
 	},
 	h('div', { className: styles.filesCollapseInner },
-		(filesExpanded || hasOpenedFiles) && h(PakkiMediaList, {
+		h(PakkiMediaList, {
 			mediaList: note.files,
 			user: note.user,
 			className: styles.filesMediaList,

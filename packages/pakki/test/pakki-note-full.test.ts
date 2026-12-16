@@ -698,6 +698,64 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 		expect(el.querySelector('[data-pakki-react-state="idle"]')).not.toBeNull();
 	});
 
+	it('animates the reaction pill row and footer merge atomically once an async reaction settles', async () => {
+		let resolveToggle!: () => void;
+		const onToggleReaction = vi.fn(() => new Promise<void>((resolve) => {
+			resolveToggle = resolve;
+		}));
+		const bridge = makeBridge();
+		const snap = makeSnapshot({ animation: true });
+		bridge.getSnapshot = () => snap;
+		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'async-atomic-react' }) }), {
+			bridge,
+			noteCtx: { currentUser: makeUser({ id: 'me' }), onToggleReaction },
+		}));
+		const bar = el.querySelector('footer')!;
+		const viewer = el.querySelector<HTMLElement>('[data-pakki-reactions]')!;
+		const react = bar.querySelector<HTMLButtonElement>('[data-pakki-react-button]')!;
+		const pick = bar.querySelector<HTMLButtonElement>('[data-pakki-reaction-picker-button]')!;
+		const calls: { target: HTMLElement; frames: Keyframe[]; onfinish: (() => void) | null; cancel: () => void }[] = [];
+		const spy = vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames) {
+			const result = { target: this, frames: frames as Keyframe[], onfinish: null, cancel: vi.fn() };
+			calls.push(result);
+			return result as unknown as Animation;
+		});
+		setPakkiMotionEnabledGetter(() => true);
+		try {
+			Object.defineProperty(bar, 'offsetWidth', { value: 300 });
+			Object.defineProperty(viewer, 'offsetHeight', {
+				get: () => (viewer.querySelectorAll('button').length > 0 ? 32 : 0),
+			});
+			for (const b of bar.querySelectorAll('button')) {
+				b.getBoundingClientRect = () => {
+					const buttons = [...bar.querySelectorAll('button')];
+					const width = 300 / buttons.length;
+					return new DOMRect(width * buttons.indexOf(b), 0, width, 34);
+				};
+			}
+
+			act(() => { react.click(); });
+			expect(onToggleReaction).toHaveBeenCalledOnce();
+			expect(viewer.querySelectorAll('button')).toHaveLength(0);
+			expect(pick.isConnected).toBe(true);
+			expect(calls).toHaveLength(0);
+
+			await act(async () => {
+				resolveToggle();
+			});
+
+			expect(viewer.querySelectorAll('button')).toHaveLength(1);
+			expect(pick.isConnected).toBe(false);
+			expect(bar.querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(2);
+			const viewerAnim = calls.find(c => c.target === viewer);
+			expect(viewerAnim?.frames[0]).toMatchObject({ height: '0px' });
+			expect(viewerAnim?.frames[1]).toMatchObject({ height: '32px' });
+		} finally {
+			spy.mockRestore();
+			setPakkiMotionEnabledGetter(() => false);
+		}
+	});
+
 	it('keeps one reaction action for like-only notes and never animates an existing selection on mount', () => {
 		for (const note of [makeNote({ reactionAcceptance: 'likeOnly' }), makeNote({ myReaction: '👍', reactions: { '👍': 1 } })]) {
 			const el = mount(withProviders(createElement(PakkiNote, { note, mock: true })));

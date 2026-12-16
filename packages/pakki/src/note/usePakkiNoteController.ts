@@ -159,20 +159,9 @@ export function usePakkiNoteController({
 	const [muted, setMuted] = useState<Array<string | readonly string[]> | 'sensitiveMute' | false>(() => computeSoftMute(baseAppearNote));
 
 	const [reactionNote, setReactionNote] = useState(baseAppearNote);
-	const [pendingReaction, setPendingReaction] = useState<string | null | undefined>(undefined);
 	const reactionInFlightRef = useRef(false);
-	const committedMyReaction = reactionNote.myReaction;
-	const displayedReactionNote = useMemo(() => {
-		if (pendingReaction === undefined) return reactionNote;
-		if (pendingReaction === null) {
-			return committedMyReaction != null
-				? updateNoteReaction(reactionNote, { reaction: committedMyReaction, own: true, remove: true })
-				: reactionNote;
-		}
-		return updateNoteReaction(reactionNote, { reaction: pendingReaction, own: true, remove: false });
-	}, [committedMyReaction, pendingReaction, reactionNote]);
-	const { myReaction, reactions, reactionEmojis } = displayedReactionNote;
-	const reactionCount = useMemo(() => reactionTotal(displayedReactionNote), [displayedReactionNote]);
+	const { myReaction, reactions, reactionEmojis } = reactionNote;
+	const reactionCount = useMemo(() => reactionTotal(reactionNote), [reactionNote]);
 	const changeReaction = useCallback((change: PakkiReactionChange) => {
 		const update = (current: Misskey.entities.Note) => updateNoteReaction(current, change);
 		const cached = mock ? null : patchPakkiNote(baseAppearNote.id, update);
@@ -196,7 +185,6 @@ export function usePakkiNoteController({
 		setTranslation(null);
 		setTranslating(false);
 		setCapturedPatch(null);
-		setPendingReaction(undefined);
 		reactionInFlightRef.current = false;
 		setStandaloneRootLine(prev => prev.connected ? { connected: false, scale: 0 } : prev);
 	}, [baseAppearNote.id]);
@@ -417,15 +405,15 @@ export function usePakkiNoteController({
 
 	const applyLocalReactionSet = useCallback((reaction: string) => {
 		changeReaction({ reaction, own: true, remove: false });
-		if (committedMyReaction != null) onRemoveReaction?.(committedMyReaction);
+		if (myReaction != null) onRemoveReaction?.(myReaction);
 		onReaction?.(reaction);
-	}, [changeReaction, committedMyReaction, onReaction, onRemoveReaction]);
+	}, [changeReaction, myReaction, onReaction, onRemoveReaction]);
 
-	const applyLocalReactionUndo = useCallback((reaction = committedMyReaction) => {
+	const applyLocalReactionUndo = useCallback((reaction = myReaction) => {
 		if (reaction == null) return;
 		changeReaction({ reaction, own: true, remove: true });
 		onRemoveReaction?.(reaction);
-	}, [changeReaction, committedMyReaction, onRemoveReaction]);
+	}, [changeReaction, myReaction, onRemoveReaction]);
 
 	const handleViewerReactionToggled = useCallback((emoji: string, delta: number) => {
 		if (delta < 0) applyLocalReactionUndo(emoji);
@@ -530,7 +518,7 @@ export function usePakkiNoteController({
 		if (!mock && noteCtx?.onRequireLogin && !(await noteCtx.onRequireLogin(appearNote.id))) {
 			return;
 		}
-		if (!mock && !committedMyReaction && noteCtx?.confirmOnReact) {
+		if (!mock && !myReaction && noteCtx?.confirmOnReact) {
 			const { canceled } = await pakkiConfirm({
 				type: 'question',
 				text: pakkiI18n.tsx.reactAreYouSure({ emoji: emoji.replace('@.', '') }),
@@ -550,15 +538,14 @@ export function usePakkiNoteController({
 			return;
 		}
 		reactionInFlightRef.current = true;
-		setPendingReaction(emoji);
 		let deletedOld = false;
 		try {
 			if (noteCtx?.onToggleReaction) {
-				await noteCtx.onToggleReaction(appearNote.id, emoji, committedMyReaction);
+				await noteCtx.onToggleReaction(appearNote.id, emoji, myReaction);
 				applyLocalReactionSet(emoji);
 				return;
 			}
-			if (committedMyReaction != null && !sameReactionKey(committedMyReaction, emoji)) {
+			if (myReaction != null && !sameReactionKey(myReaction, emoji)) {
 				await pakkiApi('notes/reactions/delete', { noteId: appearNote.id });
 				deletedOld = true;
 			}
@@ -574,9 +561,8 @@ export function usePakkiNoteController({
 			});
 		} finally {
 			reactionInFlightRef.current = false;
-			setPendingReaction(undefined);
 		}
-	}, [appearNote.id, appearNote.reactionAcceptance, applyLocalReactionSet, applyLocalReactionUndo, committedMyReaction, disableReactionsViewer, isPakkiUi, mock, noteCtx]);
+	}, [appearNote.id, appearNote.reactionAcceptance, applyLocalReactionSet, applyLocalReactionUndo, disableReactionsViewer, isPakkiUi, mock, myReaction, noteCtx]);
 
 	const getEmojiReactionAction = useCallback((emoji: string) => {
 		if (sameReactionKey(myReaction, emoji) || noteCtx?.canReactEmoji?.(emoji) === false) return;
@@ -585,17 +571,16 @@ export function usePakkiNoteController({
 	}, [myReaction, noteCtx, submitReaction]);
 
 	const undoReaction = useCallback(async () => {
-		if (committedMyReaction == null) return;
+		if (myReaction == null) return;
 		if (mock) {
 			applyLocalReactionUndo();
 			return;
 		}
 		if (reactionInFlightRef.current) return;
 		reactionInFlightRef.current = true;
-		setPendingReaction(null);
 		try {
 			if (noteCtx?.onToggleReaction) {
-				await noteCtx.onToggleReaction(appearNote.id, committedMyReaction, committedMyReaction);
+				await noteCtx.onToggleReaction(appearNote.id, myReaction, myReaction);
 				applyLocalReactionUndo();
 				return;
 			}
@@ -608,9 +593,8 @@ export function usePakkiNoteController({
 			});
 		} finally {
 			reactionInFlightRef.current = false;
-			setPendingReaction(undefined);
 		}
-	}, [appearNote.id, applyLocalReactionUndo, committedMyReaction, mock, noteCtx]);
+	}, [appearNote.id, applyLocalReactionUndo, mock, myReaction, noteCtx]);
 
 	const openReactionPicker = useCallback((anchorOverrideEl?: HTMLElement | null) => {
 		if (appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) {
@@ -1099,7 +1083,6 @@ export function usePakkiNoteController({
 		muted,
 		setMuted,
 		myReaction,
-		committedMyReaction,
 		reactions,
 		reactionEmojis,
 		repliesCount,

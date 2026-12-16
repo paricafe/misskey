@@ -9,7 +9,7 @@ import { pakkiApi } from '../core/api-client.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { h } from '../shell/h.js';
 import { PakkiDialog, PakkiWaitingDialog } from './PakkiDialog.js';
-import { renderLazyPakkiOverlay } from './lazy-overlay.js';
+import { PakkiMediaLightbox } from './PakkiMediaLightbox.js';
 import { PakkiContextMenu, PakkiPopupMenu } from './PakkiPopupMenu.js';
 import { PakkiToast } from './PakkiToast.js';
 import { trackPakkiPopupActions } from './popup-anchor.js';
@@ -368,35 +368,23 @@ export function pakkiOpenLightbox(
 		onClosed?: () => void;
 	},
 ): void {
-	mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
-		'media-lightbox',
-		() => import('./PakkiMediaLightbox.js').then((m) => m.PakkiMediaLightbox),
-		{
-			...options,
-			contents,
-			onConfirmSensitiveReveal: options?.confirmSensitiveReveal
-				? async () => {
-					const res = await pakkiConfirm({
-						type: 'warning',
-						text: pakkiI18n.ts.sensitiveMediaRevealConfirm,
-					});
-					return !res.canceled;
-				}
-				: undefined,
-			onClosed: () => {
-				dispose();
-				options?.onClosed?.();
-			},
-		},
-		(err) => {
+	mountPakkiOverlay((dispose) => h(PakkiMediaLightbox, {
+		...options,
+		contents,
+		onConfirmSensitiveReveal: options?.confirmSensitiveReveal
+			? async () => {
+				const res = await pakkiConfirm({
+					type: 'warning',
+					text: pakkiI18n.ts.sensitiveMediaRevealConfirm,
+				});
+				return !res.canceled;
+			}
+			: undefined,
+		onClosed: () => {
 			dispose();
 			options?.onClosed?.();
-			void pakkiAlert({
-				type: 'error',
-				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
-			});
 		},
-	));
+	}));
 }
 
 export type PakkiApiDialogCustomErrors = Record<string, { title?: string; text: string }>;
