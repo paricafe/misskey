@@ -402,7 +402,46 @@ export function useNote(
 		});
 	}
 
+	let reactionPending = false;
+
+	function resolveReactionEmojiMeta(reaction: string): { name: string; url: string } | undefined {
+		const trimmed = reaction.startsWith(':') && reaction.endsWith(':') ? reaction.slice(1, -1) : null;
+		if (!trimmed) return undefined;
+		const normalized = trimmed.endsWith('@.') ? trimmed : (trimmed.includes('@') ? trimmed : `${trimmed}@.`);
+		const bare = normalized.endsWith('@.') ? normalized.slice(0, -2) : normalized;
+		const url = $appearNote.reactionEmojis[normalized]
+			?? $appearNote.reactionEmojis[bare]
+			?? appearNote.emojis?.[normalized]
+			?? appearNote.emojis?.[bare];
+		return url ? { name: normalized, url } : undefined;
+	}
+
+	function submitCreateReaction(reaction: string): void {
+		if (reactionPending || !$i) return;
+		const userId = $i.id;
+		const previousReaction = $appearNote.myReaction;
+		const previousEmoji = previousReaction ? resolveReactionEmojiMeta(previousReaction) : undefined;
+		const nextEmoji = resolveReactionEmojiMeta(reaction);
+		reactionPending = true;
+		if (previousReaction) {
+			noteEvents.emit(`unreacted:${appearNote.id}`, { userId, reaction: previousReaction });
+		}
+		noteEvents.emit(`reacted:${appearNote.id}`, { userId, reaction, emoji: nextEmoji });
+		misskeyApi('notes/reactions/create', {
+			noteId: appearNote.id,
+			reaction,
+		}).catch(() => {
+			noteEvents.emit(`unreacted:${appearNote.id}`, { userId, reaction });
+			if (previousReaction) {
+				noteEvents.emit(`reacted:${appearNote.id}`, { userId, reaction: previousReaction, emoji: previousEmoji });
+			}
+		}).finally(() => {
+			reactionPending = false;
+		});
+	}
+
 	async function react(arg?: ((reaction: string) => void) | string): Promise<void> {
+		if (reactionPending) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();
@@ -418,12 +457,7 @@ export function useNote(
 			}
 			sound.playMisskeySfx('reaction');
 			if (props.mock) return;
-			misskeyApi('notes/reactions/create', {
-				noteId: appearNote.id,
-				reaction: emoji,
-			}).then(() => {
-				noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: emoji });
-			}).catch(() => {});
+			submitCreateReaction(emoji);
 			const rippleTarget = els.likeButton ?? els.reactButton;
 			if (rippleTarget != null && rippleTarget.value != null && prefer.s.animation) {
 				const rect = rippleTarget.value.getBoundingClientRect();
@@ -440,12 +474,7 @@ export function useNote(
 		if (appearNote.reactionAcceptance === 'likeOnly' || prefer.s.disableReactionsViewer) {
 			sound.playMisskeySfx('reaction');
 			if (props.mock) return;
-			misskeyApi('notes/reactions/create', {
-				noteId: appearNote.id,
-				reaction: '❤️',
-			}).then(() => {
-				noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: '❤️' });
-			});
+			submitCreateReaction('❤️');
 			if (els.reactButton != null && els.reactButton.value != null && prefer.s.animation) {
 				const rect = els.reactButton.value.getBoundingClientRect();
 				const { dispose } = os.popup(MkRippleEffect, {
@@ -470,12 +499,7 @@ export function useNote(
 					if (typeof arg === 'function') arg(reaction);
 					return;
 				}
-				misskeyApi('notes/reactions/create', {
-					noteId: appearNote.id,
-					reaction: reaction,
-				}).then(() => {
-					noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: reaction });
-				});
+				submitCreateReaction(reaction);
 				if (appearNote.text && appearNote.text.length > 100 && (Date.now() - new Date(appearNote.createdAt).getTime() < 1000 * 3)) {
 					claimAchievement('reactWithoutRead');
 				}
@@ -484,28 +508,26 @@ export function useNote(
 	}
 
 	async function reactViaMfmEmoji(reaction: string) {
-		if (props.mock) return;
+		if (props.mock || reactionPending) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();
 		sound.playMisskeySfx('reaction');
-		misskeyApi('notes/reactions/create', {
-			noteId: appearNote.id,
-			reaction: reaction,
-		}).then(() => {
-			noteEvents.emit(`reacted:${appearNote.id}`, {
-				userId: $i!.id,
-				reaction: reaction,
-			});
-		});
+		submitCreateReaction(reaction);
 	}
 
 	function undoReact(): void {
 		const oldReaction = $appearNote.myReaction;
-		if (!oldReaction) return;
+		if (!oldReaction || reactionPending || !$i) return;
 		if (props.mock) return;
-		misskeyApi('notes/reactions/delete', { noteId: appearNote.id }).then(() => {
-			noteEvents.emit(`unreacted:${appearNote.id}`, { userId: $i!.id, reaction: oldReaction });
+		const userId = $i.id;
+		const oldEmoji = resolveReactionEmojiMeta(oldReaction);
+		reactionPending = true;
+		noteEvents.emit(`unreacted:${appearNote.id}`, { userId, reaction: oldReaction });
+		misskeyApi('notes/reactions/delete', { noteId: appearNote.id }).catch(() => {
+			noteEvents.emit(`reacted:${appearNote.id}`, { userId, reaction: oldReaction, emoji: oldEmoji });
+		}).finally(() => {
+			reactionPending = false;
 		});
 	}
 

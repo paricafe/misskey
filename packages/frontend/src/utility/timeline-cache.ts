@@ -858,6 +858,7 @@ export class TimelineCachePool {
 		activeEntry.isActive.value = this.viewActive;
 		activeEntry.lastUsedAt = now;
 		activeEntry.disconnectedWhileInactive = false;
+		activeEntry.flushPendingPrepends();
 		activeEntry.syncTransport();
 
 		if (!activeEntry.initialized.value || activeEntry.paginator.error.value) {
@@ -906,6 +907,26 @@ export class TimelineCachePool {
 		if (entry) {
 			entry.scrollTop = Math.max(0, top);
 		}
+	}
+
+	public findNoteById(noteId: string): Misskey.entities.Note | null {
+		if (!noteId) return null;
+		const orderedEntries: TimelineCacheEntry[] = [];
+		if (this.activeSrc) {
+			const active = this.entries.get(this.activeSrc);
+			if (active) orderedEntries.push(active);
+		}
+		for (const entry of this.entries.values()) {
+			if (entry.src !== this.activeSrc) orderedEntries.push(entry);
+		}
+		for (const entry of orderedEntries) {
+			for (const item of entry.paginator.items.value) {
+				if (item.id === noteId) return item;
+				if (item.renote?.id === noteId) return item.renote;
+				if (item.reply?.id === noteId) return item.reply;
+			}
+		}
+		return null;
 	}
 
 	public disposeAll(): void {

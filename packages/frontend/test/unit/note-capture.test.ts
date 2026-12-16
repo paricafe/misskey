@@ -4,11 +4,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, defineComponent, h, isReactive, nextTick, provide, ref, shallowRef } from 'vue';
+import { computed, createApp, defineComponent, h, isReactive, nextTick, provide, ref, shallowRef } from 'vue';
 import type * as Misskey from 'misskey-js';
 import { applyNoteCaptureDiff, noteEvents, useNoteCapture } from '@/composables/use-note-capture.js';
 import { useNote } from '@/composables/use-note.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
 import { DI } from '@/di.js';
 
 const mocks = vi.hoisted(() => {
@@ -65,6 +66,11 @@ vi.mock('@/utility/misskey-api.js', () => ({
 
 vi.mock('@/plugin.js', () => ({
 	getPluginHandlers: () => [],
+}));
+
+vi.mock('@/utility/sound.js', () => ({
+	playMisskeySfx: vi.fn(),
+	playMisskeySfxFile: vi.fn(),
 }));
 
 const mountedApps: ReturnType<typeof createApp>[] = [];
@@ -466,4 +472,86 @@ test('keeps note capture alive and syncs edited text when a cached note is repla
 
 	app.unmount();
 	mountedApps.splice(mountedApps.indexOf(app), 1);
+});
+
+test('unsubscribes and resubscribes retained note capture on panelVisible changes even after row unmounts', async () => {
+	mocks.realtimeMode = true;
+	const note = editableNote('retained-panel-switch');
+	const notes = shallowRef([note]);
+	const rowMounted = ref(true);
+	const panelVisible = ref(true);
+	const row = defineComponent({
+		setup() {
+			useNote({ note, mock: false });
+			return () => h('div');
+		},
+	});
+	const app = createApp(defineComponent({
+		setup() {
+			provide(DI.noteViewStateCache, useNoteViewStateCache(notes));
+			provide(DI.timelinePanelVisible, computed(() => panelVisible.value));
+			return () => rowMounted.value ? h(row) : null;
+		},
+	}));
+	app.mount(document.createElement('div'));
+	mountedApps.push(app);
+
+	expect(mocks.connection.send).toHaveBeenCalledWith('sr', { id: note.id });
+	mocks.connection.send.mockClear();
+
+	rowMounted.value = false;
+	await nextTick();
+	expect(mocks.connection.send).not.toHaveBeenCalled();
+
+	panelVisible.value = false;
+	await nextTick();
+	expect(mocks.connection.send).toHaveBeenCalledWith('un', { id: note.id });
+	mocks.connection.send.mockClear();
+
+	panelVisible.value = true;
+	await nextTick();
+	expect(mocks.connection.send).toHaveBeenCalledWith('sr', { id: note.id });
+});
+
+test('optimistically updates reaction count on react/toggleReact and rolls back on API failure', async () => {
+	const note = editableNote('optimistic-react');
+	let view!: ReturnType<typeof useNote>;
+	const app = createApp(defineComponent({
+		setup() {
+			view = useNote({ note, mock: false });
+			return () => h('div');
+		},
+	}));
+	app.mount(document.createElement('div'));
+	mountedApps.push(app);
+
+	let resolveCreate!: () => void;
+	vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise<never>((resolve) => {
+		resolveCreate = () => resolve(undefined as never);
+	}));
+
+	await view.react('❤️');
+	expect(view.$appearNote.myReaction).toBe('❤');
+	expect(view.$appearNote.reactionCount).toBe(1);
+
+	resolveCreate();
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(view.$appearNote.myReaction).toBe('❤');
+	expect(view.$appearNote.reactionCount).toBe(1);
+
+	let rejectDelete!: (err: Error) => void;
+	vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise<never>((_resolve, reject) => {
+		rejectDelete = reject;
+	}));
+
+	view.toggleReact();
+	expect(view.$appearNote.myReaction).toBeNull();
+	expect(view.$appearNote.reactionCount).toBe(0);
+
+	rejectDelete(new Error('network failure'));
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(view.$appearNote.myReaction).toBe('❤');
+	expect(view.$appearNote.reactionCount).toBe(1);
 });

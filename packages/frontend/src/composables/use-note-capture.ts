@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { inject, onUnmounted, reactive, watch } from 'vue';
+import { effectScope, inject, onUnmounted, reactive, watch } from 'vue';
+import type { EffectScope, Reactive } from 'vue';
 import * as Misskey from 'misskey-js';
 import { EventEmitter } from 'eventemitter3';
 import { createVisibilityAwareInterval } from '@@/js/interval.js';
-import type { Reactive } from 'vue';
 import type { NoteUpdatedEvent } from 'misskey-js/streaming.types.js';
 import { useStream } from '@/stream.js';
 import { $i } from '@/i.js';
@@ -304,6 +304,10 @@ export function useNoteCapture(props: {
 }): NoteCapture {
 	const { note, parentNote, mock } = props;
 	let unsubscribeCapture: (() => void) | null = null;
+	let manuallySubscribed = false;
+	let panelWatchScope: EffectScope | null = null;
+	const targetCreatedAtMs = new Date((parentNote ?? note).createdAt).getTime();
+	const isWithinAutoCaptureWindow = () => Boolean(props.forceCapture) || (Date.now() - targetCreatedAtMs <= 1000 * 60 * 5);
 
 	const initialReactions: Misskey.entities.Note['reactions'] = {};
 	for (const name in note.reactions) {
@@ -417,7 +421,7 @@ export function useNoteCapture(props: {
 		note.files = ctx.files;
 	}
 
-	function subscribe() {
+	function subscribeInternal() {
 		if (mock || unsubscribeCapture != null) {
 			return;
 		}
@@ -434,7 +438,14 @@ export function useNoteCapture(props: {
 		}
 	}
 
+	function subscribe() {
+		manuallySubscribed = true;
+		subscribeInternal();
+	}
+
 	function dispose(): void {
+		panelWatchScope?.stop();
+		panelWatchScope = null;
 		unsubscribeCapture?.();
 		unsubscribeCapture = null;
 		noteEvents.off(`reacted:${note.id}`, onReacted);
@@ -448,38 +459,36 @@ export function useNoteCapture(props: {
 
 	if (!props.retain) onUnmounted(dispose);
 
-	if (!props.forceCapture) {
-		if (parentNote == null) {
-			if ((Date.now() - new Date(note.createdAt).getTime()) > 1000 * 60 * 5) {
-				return {
-					$note,
-					subscribe,
-					dispose,
-				};
-			}
-		} else {
-			if ((Date.now() - new Date(parentNote.createdAt).getTime()) > 1000 * 60 * 5) {
-				return {
-					$note,
-					subscribe,
-					dispose,
-				};
-			}
-		}
+	if (!isWithinAutoCaptureWindow()) {
+		return {
+			$note,
+			subscribe,
+			dispose,
+		};
 	}
 
 	const panelVisible = inject(DI.timelinePanelVisible, null);
 	if (panelVisible != null) {
-		watch(panelVisible, (visible) => {
-			if (visible) {
-				subscribe();
-			} else if (unsubscribeCapture != null) {
-				unsubscribeCapture();
-				unsubscribeCapture = null;
-			}
-		}, { immediate: true });
+		const setupPanelWatch = () => {
+			watch(panelVisible, (visible) => {
+				if (visible) {
+					if (manuallySubscribed || isWithinAutoCaptureWindow()) {
+						subscribeInternal();
+					}
+				} else if (unsubscribeCapture != null) {
+					unsubscribeCapture();
+					unsubscribeCapture = null;
+				}
+			}, { immediate: true });
+		};
+		if (props.retain) {
+			panelWatchScope = effectScope(true);
+			panelWatchScope.run(setupPanelWatch);
+		} else {
+			setupPanelWatch();
+		}
 	} else {
-		subscribe();
+		subscribeInternal();
 	}
 
 	return {

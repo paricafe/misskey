@@ -284,7 +284,7 @@ export const PREF_DEF = definePreferences({
 		default: true,
 	},
 	numberOfPageCache: {
-		default: 3,
+		default: 6,
 	},
 	pollingInterval: {
 		default: 2,

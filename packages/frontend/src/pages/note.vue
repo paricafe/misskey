@@ -63,6 +63,7 @@ import { getAppearNote } from '@/utility/get-appear-note.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
 import { $i } from '@/i.js';
 import { Paginator } from '@/utility/paginator.js';
+import { timelineCachePool } from '@/utility/timeline-cache.js';
 
 const CTX_NOTE = !$i && assertServerContext(serverContext, 'note') ? serverContext.note : null;
 
@@ -86,6 +87,7 @@ const error = ref();
 const prevUserPaginator = markRaw(new Paginator('users/notes', {
 	limit: 10,
 	initialId: props.noteId,
+	useShallowRef: true,
 	computedParams: computed(() => note.value ? ({
 		userId: note.value.userId,
 	}) : undefined),
@@ -95,6 +97,7 @@ const nextUserPaginator = markRaw(new Paginator('users/notes', {
 	limit: 10,
 	initialId: props.noteId,
 	initialDirection: 'newer',
+	useShallowRef: true,
 	computedParams: computed(() => note.value ? ({
 		userId: note.value.userId,
 	}) : undefined),
@@ -103,6 +106,7 @@ const nextUserPaginator = markRaw(new Paginator('users/notes', {
 const prevChannelPaginator = markRaw(new Paginator('channels/timeline', {
 	limit: 10,
 	initialId: props.noteId,
+	useShallowRef: true,
 	computedParams: computed(() => note.value && note.value.channelId != null ? ({
 		channelId: note.value.channelId,
 	}) : undefined),
@@ -112,45 +116,60 @@ const nextChannelPaginator = markRaw(new Paginator('channels/timeline', {
 	limit: 10,
 	initialId: props.noteId,
 	initialDirection: 'newer',
+	useShallowRef: true,
 	computedParams: computed(() => note.value && note.value.channelId != null ? ({
 		channelId: note.value.channelId,
 	}) : undefined),
 }));
 
+let fetchNoteToken = 0;
+
 function fetchNote() {
+	const token = ++fetchNoteToken;
+	const targetId = props.noteId;
 	showPrev.value = false;
 	showNext.value = false;
-	note.value = null;
+	clips.value = undefined;
+	error.value = undefined;
 
-	if (CTX_NOTE && CTX_NOTE.id === props.noteId) {
+	if (CTX_NOTE && CTX_NOTE.id === targetId) {
 		note.value = CTX_NOTE;
 		return;
 	}
 
+	const cached = timelineCachePool.findNoteById(targetId);
+	note.value = cached;
+
 	misskeyApi('notes/show', {
-		noteId: props.noteId,
+		noteId: targetId,
 	}).then(res => {
+		if (token !== fetchNoteToken) return;
 		note.value = res;
 		const appearNote = getAppearNote(res) ?? res;
 		if ((appearNote.clippedCount ?? 0) > 0 || new Date(appearNote.createdAt).getTime() < new Date('2023-10-01').getTime()) {
 			misskeyApi('notes/clips', {
 				noteId: appearNote.id,
 			}).then((_clips) => {
-				clips.value = _clips;
+				if (token === fetchNoteToken) {
+					clips.value = _clips;
+				}
 			});
 		}
 	}).catch(err => {
+		if (token !== fetchNoteToken) return;
 		if (['fbcc002d-37d9-4944-a6b0-d9e29f2d33ab', '145f88d2-b03d-4087-8143-a78928883c4b'].includes(err.id)) {
 			pleaseLogin({
 				path: '/',
 				message: err.id === 'fbcc002d-37d9-4944-a6b0-d9e29f2d33ab' ? i18n.ts.thisContentsAreMarkedAsSigninRequiredByAuthor : i18n.ts.signinOrContinueOnRemote,
 				openOnRemote: {
 					type: 'lookup',
-					url: `https://${host}/notes/${props.noteId}`,
+					url: `https://${host}/notes/${targetId}`,
 				},
 			});
 		}
-		error.value = err;
+		if (note.value == null) {
+			error.value = err;
+		}
 	});
 }
 

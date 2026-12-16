@@ -4,13 +4,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<Suspense :timeout="0">
-	<component :is="currentPageComponent" :key="key" v-bind="currentPagePropsObj"/>
+<KeepAlive :max="4">
+	<Suspense :timeout="120">
+		<component :is="currentPageComponent" :key="key" v-bind="currentPagePropsObj"/>
 
-	<template #fallback>
-		<MkLoading/>
-	</template>
-</Suspense>
+		<template #fallback>
+			<MkLoading/>
+		</template>
+	</Suspense>
+</KeepAlive>
 </template>
 
 <script lang="ts" setup>
@@ -24,11 +26,13 @@ const props = defineProps<{
 	router?: Router;
 }>();
 
-const router = props.router ?? inject(DI.router);
+const _router = props.router ?? inject(DI.router);
 
-if (router == null) {
+if (_router == null) {
 	throw new Error('no router provided');
 }
+
+const router = _router;
 
 const currentDepth = inject(DI.routerCurrentDepth, 0);
 provide(DI.routerCurrentDepth, currentDepth + 1);
@@ -45,17 +49,26 @@ function resolveNested(current: PathResolvedResult, d = 0): PathResolvedResult |
 	}
 }
 
+function resolveNestedCacheKey(resolved: PathResolvedResult): string {
+	if (resolved.child != null) {
+		const entries = Array.from(resolved.props.entries());
+		if (entries.length === 0) return resolved.route.path;
+		return `${resolved.route.path}?${entries.map(([k, v]) => `${k}=${String(v)}`).join('&')}`;
+	}
+	return router.getCurrentFullPath();
+}
+
 const current = resolveNested(router.current)!;
 const currentPageComponent = shallowRef('component' in current.route ? current.route.component : MkLoadingPage);
 const currentPageProps = shallowRef(current.props);
 const currentPagePropsObj = computed(() => Object.fromEntries(currentPageProps.value));
-const key = ref(router.getCurrentFullPath());
+const key = ref(resolveNestedCacheKey(current));
 
 router.useListener('change', ({ resolved }) => {
 	const current = resolveNested(resolved);
 	if (current == null || 'redirect' in current.route) return;
 	currentPageComponent.value = current.route.component;
 	currentPageProps.value = current.props;
-	key.value = router.getCurrentFullPath();
+	key.value = resolveNestedCacheKey(current);
 });
 </script>

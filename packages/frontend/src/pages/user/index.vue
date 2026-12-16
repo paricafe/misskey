@@ -35,6 +35,7 @@ import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
+import { getCachedUserDetailed, setCachedUserDetailed } from '@/cache.js';
 
 const XHome = defineAsyncComponent(() => import('./home.vue'));
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
@@ -64,31 +65,43 @@ const tab = ref(props.page);
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
 const error = ref<any>(null);
 
+let fetchUserToken = 0;
+
 function fetchUser(): void {
+	const token = ++fetchUserToken;
 	const { username, host } = Misskey.acct.parse(props.acct);
 	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
+	const normalizedHost = isLocal ? null : host;
 
-	if (CTX_USER && CTX_USER.username === username && CTX_USER.host === host) {
+	if (CTX_USER && CTX_USER.username === username && CTX_USER.host === normalizedHost) {
 		user.value = CTX_USER;
 		return;
 	}
 
-	user.value = null;
+	const selfMatch = isLocal && $i && $i.username.toLowerCase() === username.toLowerCase() ? $i : null;
+	const cached = getCachedUserDetailed(username, normalizedHost) ?? selfMatch;
+	user.value = cached;
 	error.value = null;
 	misskeyApi('users/show', {
 		username,
-		host,
+		host: normalizedHost,
 	}).then(u => {
+		setCachedUserDetailed(u);
+		if (token !== fetchUserToken) return;
 		user.value = u;
 	}).catch(async err => {
+		if (token !== fetchUserToken) return;
 		if (isLocal && username.toLowerCase().startsWith('ch_')) {
 			const channel = await misskeyApi('channels/show', { handle: username }).catch(() => null);
+			if (token !== fetchUserToken) return;
 			if (channel != null) {
 				router.replace('/channels/:channelId', { params: { channelId: channel.id } });
 				return;
 			}
 		}
-		error.value = err;
+		if (user.value == null) {
+			error.value = err;
+		}
 	});
 }
 
@@ -100,7 +113,10 @@ async function refreshUser(): Promise<void> {
 	if (props.acct == null) return;
 
 	const { username, host } = Misskey.acct.parse(props.acct);
-	user.value = await misskeyApi('users/show', { username, host });
+	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
+	const refreshed = await misskeyApi('users/show', { username, host: isLocal ? null : host });
+	setCachedUserDetailed(refreshed);
+	user.value = refreshed;
 }
 
 const headerActions = computed(() => []);

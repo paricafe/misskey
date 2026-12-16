@@ -33,13 +33,30 @@ const props = defineProps<{
 }>();
 
 const rootEl = useTemplateRef('root');
-const rootElMutationObserver = new MutationObserver(() => {
-	checkChildren();
-});
+let rootElMutationObserver: MutationObserver | null = null;
+let isMarkerActive = false;
 const injectedSearchMarkerId = inject(DI.inAppSearchMarkerId, null);
 const searchMarkerId = computed(() => injectedSearchMarkerId?.value ?? window.location.hash.slice(1));
 const highlighted = ref(props.markerId === searchMarkerId.value);
-const isParentOfTarget = computed(() => props.children?.includes(searchMarkerId.value));
+const isParentOfTarget = computed(() => Boolean(searchMarkerId.value && props.children?.includes(searchMarkerId.value)));
+
+function syncMutationObserver() {
+	const shouldObserve = isMarkerActive && isParentOfTarget.value && rootEl.value != null;
+	if (shouldObserve) {
+		if (rootElMutationObserver == null) {
+			rootElMutationObserver = new MutationObserver(() => {
+				checkChildren();
+			});
+		}
+		rootElMutationObserver.disconnect();
+		rootElMutationObserver.observe(rootEl.value!, {
+			childList: true,
+			subtree: true,
+		});
+	} else if (rootElMutationObserver != null) {
+		rootElMutationObserver.disconnect();
+	}
+}
 
 function checkChildren() {
 	if (isParentOfTarget.value) {
@@ -52,12 +69,15 @@ watch([
 	searchMarkerId,
 	() => props.children,
 ], () => {
+	highlighted.value = props.markerId === searchMarkerId.value;
 	if (props.children != null && props.children.length > 0) {
 		checkChildren();
 	}
+	syncMutationObserver();
 }, { flush: 'post' });
 
 function init() {
+	isMarkerActive = true;
 	checkChildren();
 
 	if (highlighted.value) {
@@ -67,16 +87,12 @@ function init() {
 		});
 	}
 
-	if (rootEl.value != null) {
-		rootElMutationObserver.observe(rootEl.value, {
-			childList: true,
-			subtree: true,
-		});
-	}
+	syncMutationObserver();
 }
 
 function dispose() {
-	rootElMutationObserver.disconnect();
+	isMarkerActive = false;
+	rootElMutationObserver?.disconnect();
 }
 
 onMounted(init);

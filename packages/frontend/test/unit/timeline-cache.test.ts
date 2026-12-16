@@ -610,4 +610,20 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 		requests[3].resolve([]);
 		await retry;
 	});
+
+	test('findNoteById resolves direct, renoted, and replied notes prioritizing the active tab', async () => {
+		const targetReply = { ...makeNote(77), text: 'reply target' } as Note;
+		const targetRenote = { ...makeNote(88), text: 'renote target' } as Note;
+		const wrapperNote = { ...makeNote(100), reply: targetReply, renote: targetRenote } as Note;
+
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([wrapperNote]);
+		await flushMicrotasks();
+
+		expect(pool.findNoteById('00100')).toBe(wrapperNote);
+		expect(pool.findNoteById('00088')).toBe(targetRenote);
+		expect(pool.findNoteById('00077')).toBe(targetReply);
+		expect(pool.findNoteById('99999')).toBeNull();
+	});
 });

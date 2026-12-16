@@ -81,11 +81,24 @@ const canToggle = computed(() => {
 	return $i != null && emoji != null;
 });
 
+let reactionPending = false;
+
+function resolveOptimisticEmoji(reaction: string): { name: string; url: string } | undefined {
+	const name = getEmojiNameFromReaction(reaction);
+	const local = customEmojisMap.get(name);
+	if (local) return local;
+	const existingUrl = props.reactionEmojis[name];
+	return existingUrl ? { name, url: existingUrl } : undefined;
+}
+
 async function toggleReaction() {
-	if (!canToggle.value) return;
+	if (!canToggle.value || reactionPending) return;
 	if ($i == null) return;
 
 	const me = $i;
+	const targetReaction = props.reaction;
+	const targetEmoji = resolveOptimisticEmoji(targetReaction);
+	const canEmitTarget = targetEmoji != null || getUnicodeEmojiOrNull(targetReaction) != null;
 
 	const oldReaction = props.myReaction;
 	if (oldReaction) {
@@ -94,7 +107,7 @@ async function toggleReaction() {
 			type: 'warning',
 			text: isSameReaction ? i18n.ts.cancelReactionConfirm : i18n.ts.changeReactionConfirm,
 		});
-		if (confirm.canceled) return;
+		if (confirm.canceled || reactionPending) return;
 
 		if (!isSameReaction) {
 			sound.playMisskeySfx('reaction');
@@ -102,67 +115,95 @@ async function toggleReaction() {
 		}
 
 		if (mock) {
-			emit('reactionToggled', props.reaction, (props.count - 1));
+			emit('reactionToggled', targetReaction, (props.count - 1));
 			return;
 		}
 
-		misskeyApi('notes/reactions/delete', {
-			noteId: props.noteId,
-		}).then(() => {
-			noteEvents.emit(`unreacted:${props.noteId}`, {
+		const oldEmoji = resolveOptimisticEmoji(oldReaction);
+		reactionPending = true;
+		noteEvents.emit(`unreacted:${props.noteId}`, {
+			userId: me.id,
+			reaction: oldReaction,
+		});
+		if (!isSameReaction && canEmitTarget) {
+			noteEvents.emit(`reacted:${props.noteId}`, {
 				userId: me.id,
-				reaction: oldReaction,
+				reaction: targetReaction,
+				emoji: targetEmoji,
 			});
+		}
+
+		let deletedOld = false;
+		try {
+			await misskeyApi('notes/reactions/delete', {
+				noteId: props.noteId,
+			});
+			deletedOld = true;
 			if (!isSameReaction) {
-				misskeyApi('notes/reactions/create', {
+				await misskeyApi('notes/reactions/create', {
 					noteId: props.noteId,
-					reaction: props.reaction,
-				}).then(() => {
-					const emoji = customEmojisMap.get(emojiName.value);
-					if (emoji == null && getUnicodeEmojiOrNull(props.reaction) == null) {
-						return;
-					}
-					noteEvents.emit(`reacted:${props.noteId}`, {
-						userId: me.id,
-						reaction: props.reaction,
-						emoji: emoji,
-					});
+					reaction: targetReaction,
 				});
 			}
-		});
+		} catch {
+			if (!isSameReaction && canEmitTarget) {
+				noteEvents.emit(`unreacted:${props.noteId}`, {
+					userId: me.id,
+					reaction: targetReaction,
+				});
+			}
+			if (!deletedOld) {
+				noteEvents.emit(`reacted:${props.noteId}`, {
+					userId: me.id,
+					reaction: oldReaction,
+					emoji: oldEmoji,
+				});
+			}
+		} finally {
+			reactionPending = false;
+		}
 	} else {
 		if (prefer.s.confirmOnReact) {
 			const confirm = await os.confirm({
 				type: 'question',
-				text: i18n.tsx.reactAreYouSure({ emoji: props.reaction.replace('@.', '') }),
+				text: i18n.tsx.reactAreYouSure({ emoji: targetReaction.replace('@.', '') }),
 			});
 
-			if (confirm.canceled) return;
+			if (confirm.canceled || reactionPending) return;
 		}
 
 		sound.playMisskeySfx('reaction');
 		haptic();
 
 		if (mock) {
-			emit('reactionToggled', props.reaction, (props.count + 1));
+			emit('reactionToggled', targetReaction, (props.count + 1));
 			return;
 		}
 
-		misskeyApi('notes/reactions/create', {
-			noteId: props.noteId,
-			reaction: props.reaction,
-		}).then(() => {
-			const emoji = customEmojisMap.get(emojiName.value);
-			if (emoji == null && getUnicodeEmojiOrNull(props.reaction) == null) {
-				return;
-			}
-
+		reactionPending = true;
+		if (canEmitTarget) {
 			noteEvents.emit(`reacted:${props.noteId}`, {
 				userId: me.id,
-				reaction: props.reaction,
-				emoji: emoji,
+				reaction: targetReaction,
+				emoji: targetEmoji,
 			});
-		});
+		}
+
+		try {
+			await misskeyApi('notes/reactions/create', {
+				noteId: props.noteId,
+				reaction: targetReaction,
+			});
+		} catch {
+			if (canEmitTarget) {
+				noteEvents.emit(`unreacted:${props.noteId}`, {
+					userId: me.id,
+					reaction: targetReaction,
+				});
+			}
+		} finally {
+			reactionPending = false;
+		}
 	}
 }
 
