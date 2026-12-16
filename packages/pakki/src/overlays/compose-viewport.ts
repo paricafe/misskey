@@ -64,7 +64,12 @@ function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
 	};
 }
 
-export function followComposeViewport(surface: HTMLElement, button: HTMLElement | null, animated: boolean): () => void {
+export function followComposeViewport(
+	surface: HTMLElement,
+	button: HTMLElement | null,
+	animated: boolean,
+	isFrozen?: () => boolean,
+): () => void {
 	const viewport = window.visualViewport;
 	const root = surface.closest<HTMLElement>('[data-pakki-modal-type]');
 	const app = window.document.getElementById('misskey_app');
@@ -87,6 +92,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 
 	const measure = () => {
 		frame = undefined;
+		if (isFrozen?.()) return;
 		const now = window.performance.now();
 		const watching = now < watchUntil;
 		if (watching) frame = window.requestAnimationFrame(measure);
@@ -174,9 +180,11 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		surface.style.setProperty('--pakki-compose-edge', `${edge}px`);
 	};
 	const schedule = () => {
+		if (isFrozen?.()) return;
 		if (frame == null) frame = window.requestAnimationFrame(measure);
 	};
 	const onEdit = (event: Event) => {
+		if (isFrozen?.()) return;
 		const field = findEditableField(event.target, surface);
 		if (!field) return;
 		// Start before the delayed resize/scroll events, including taps on an already focused editor.

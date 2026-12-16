@@ -151,12 +151,18 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const isShown = manualShowing != null ? manualShowing : internalShowing;
 
 	const [rendered, setRendered] = useState(isShown);
-	const enteredRef = useRef(!animated);
-	const prevShownRef = useRef(false);
-	if (isShown && !prevShownRef.current) {
-		enteredRef.current = !animated;
+	const [entered, setEntered] = useState(!animated);
+	const [animatingOpen, setAnimatingOpen] = useState(animated && isShown);
+	const [prevShown, setPrevShown] = useState(isShown);
+	if (isShown !== prevShown) {
+		setPrevShown(isShown);
+		if (isShown) {
+			setEntered(!animated);
+			setAnimatingOpen(animated);
+		}
 	}
-	prevShownRef.current = isShown;
+	const isShownRef = useRef(isShown);
+	isShownRef.current = isShown;
 	const [useSendAnimation, setUseSendAnimation] = useState(false);
 	const fromOrigin = modalType === 'dialog' && dialogOrigin != null && animated
 		&& (dialogOrigin.tagName !== 'BUTTON' || dialogOrigin.isConnected);
@@ -187,6 +193,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const contentElRef = useRef<HTMLDivElement | null>(null);
+	const pendingOriginFocusRef = useRef(false);
 	const panelVisible = useAnchoredPanel(contentElRef, liveAnchor, rendered && isShown, anchored, modalType === 'drawer', originRect, popupSurface);
 	const contentClickingRef = useRef(false);
 	const releaseTrapRef = useRef<(() => void) | null>(null);
@@ -225,21 +232,31 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	useImperativeHandle(ref, () => ({ close }), [close]);
 
 	useLayoutEffect(() => {
-		if (!fromButton || !rendered || sending) return;
+		if (!fromButton || !rendered) return;
 		dialogOrigin.classList.add(styles.originInUse);
-		return () => dialogOrigin.classList.remove(styles.originInUse);
-	}, [dialogOrigin, fromButton, rendered, sending]);
+		return () => {
+			dialogOrigin.classList.remove(styles.originInUse);
+			if (!pendingOriginFocusRef.current) return;
+			pendingOriginFocusRef.current = false;
+			const activeEl = window.document.activeElement;
+			const userMovedFocus = activeEl != null && activeEl !== window.document.body && activeEl !== window.document.documentElement;
+			if (!userMovedFocus && dialogOrigin.isConnected && !dialogOrigin.closest('[inert]')) {
+				dialogOrigin.focus({ preventScroll: true });
+			}
+		};
+	}, [dialogOrigin, fromButton, rendered]);
 
 	useLayoutEffect(() => {
-		if (modalType !== 'dialog' || !rendered || !isShown) return;
+		if (modalType !== 'dialog' || !rendered) return;
 		const surface = contentElRef.current?.firstElementChild;
 		if (!(surface instanceof HTMLElement)) return;
-		if (docked) return followComposeViewport(surface, dialogOrigin, animated);
+		const isFrozen = () => !isShownRef.current;
+		if (docked) return followComposeViewport(surface, dialogOrigin, animated, isFrozen);
 		if ((resolvedIsSmartphone || resolvedIsTouch) && surface.matches('[data-pakki-compose-dialog], [data-pakki-post-form]')) {
-			return followComposeViewport(surface, null, animated);
+			return followComposeViewport(surface, null, animated, isFrozen);
 		}
 		return undefined;
-	}, [animated, dialogOrigin, docked, isShown, modalType, rendered, resolvedIsSmartphone, resolvedIsTouch]);
+	}, [animated, dialogOrigin, docked, modalType, rendered, resolvedIsSmartphone, resolvedIsTouch]);
 
 	useLayoutEffect(() => {
 		if (!fromOrigin || !rendered || sending) return;
@@ -371,32 +388,32 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		wasShownRef.current = true;
 		onOpeningRef.current?.();
 
-		const rootEl = rootElRef.current;
 		if (!animated) {
-			enteredRef.current = true;
-			rootEl?.classList.remove(styles.modalMeasuring, styles.modalHidden, styles.modalAnimating);
+			setEntered(true);
+			setAnimatingOpen(false);
 			onOpenedRef.current?.();
 			return undefined;
 		}
 
-		enteredRef.current = false;
-		rootEl?.classList.add(styles.modalAnimating, styles.modalHidden);
-		if (fromOrigin) {
-			rootEl?.classList.add(styles.modalMeasuring);
-		}
+		setEntered(false);
+		setAnimatingOpen(true);
+		let openTimer: number | null = null;
 		const cancelEnter = schedulePakkiEnterFrame(() => {
-			enteredRef.current = true;
-			rootElRef.current?.classList.remove(styles.modalMeasuring, styles.modalHidden);
+			setEntered(true);
+			openTimer = window.setTimeout(() => {
+				openTimer = null;
+				setAnimatingOpen(false);
+				onOpenedRef.current?.();
+			}, durationMs);
 		});
-		const openTimer = window.setTimeout(() => {
-			rootElRef.current?.classList.remove(styles.modalAnimating);
-			onOpenedRef.current?.();
-		}, durationMs);
 		return () => {
 			cancelEnter();
-			window.clearTimeout(openTimer);
+			if (openTimer != null) {
+				window.clearTimeout(openTimer);
+				openTimer = null;
+			}
 		};
-	}, [animated, durationMs, fromOrigin, isShown, rendered]);
+	}, [animated, durationMs, isShown, rendered]);
 
 	useEffect(() => {
 		if (isShown || !wasShownRef.current || (anchored && panelVisible)) {
@@ -437,11 +454,13 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	useEffect(() => {
 		if (!rendered || !isShown) return;
 
+		const focusTarget = returnFocusTo ?? anchorElement ?? undefined;
+		pendingOriginFocusRef.current = false;
 		if (rootElRef.current) {
 			releaseTrapRef.current?.();
 			releaseTrapRef.current = acquirePakkiFocusTrap(rootElRef.current, {
 				onBack: () => onEscRef.current?.(),
-				returnFocusTo: returnFocusTo ?? anchorElement ?? undefined,
+				returnFocusTo: focusTarget,
 				escInInputs,
 				isolate: !hasInteractionWithOtherFocusTrappedEls,
 				coveredBy: portal && (docked || (modalType === 'dialog' && rootElRef.current.querySelector('[aria-modal="true"], [data-pakki-compose-dialog]')))
@@ -459,12 +478,15 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		}
 
 		return () => {
+			if (fromButton && focusTarget === dialogOrigin && dialogOrigin.classList.contains(styles.originInUse)) {
+				pendingOriginFocusRef.current = true;
+			}
 			releaseTrapRef.current?.();
 			releaseTrapRef.current = null;
 			releaseScrollRef.current?.();
 			releaseScrollRef.current = null;
 		};
-	}, [anchorElement, docked, escInInputs, hasInteractionWithOtherFocusTrappedEls, isShown, lockScroll, mobilePopup, modalType, portal, rendered, returnFocusTo]);
+	}, [anchorElement, dialogOrigin, docked, escInInputs, fromButton, hasInteractionWithOtherFocusTrappedEls, isShown, lockScroll, mobilePopup, modalType, portal, rendered, returnFocusTo]);
 
 	const handleContentMouseDown = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (ev.target === contentElRef.current) {
@@ -532,9 +554,9 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				fromOrigin && !fromButton && styles.modalFromOrigin,
 				fromButton && styles.modalFromButton,
 				docked && styles.modalDocked,
-				fromOrigin && isShown && !enteredRef.current && styles.modalMeasuring,
-				animated && (!enteredRef.current || !isShown) && styles.modalAnimating,
-				!sending && ((!enteredRef.current && !anchored) || !isShown) && styles.modalHidden,
+				fromOrigin && isShown && !entered && styles.modalMeasuring,
+				animated && (animatingOpen || !isShown) && styles.modalAnimating,
+				!sending && ((!entered && !anchored) || !isShown) && styles.modalHidden,
 				sending && styles.modalSending,
 			),
 			style: rootStyle,

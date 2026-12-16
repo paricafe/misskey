@@ -208,7 +208,7 @@
 	> .modalContent > :first-child::before {
 		transform: none;
 		opacity: 1;
-		transition: opacity 140ms ease-out 180ms;
+		transition: opacity 160ms ease-out 80ms;
 	}
 
 	[data-pakki-button-face] {
@@ -227,7 +227,7 @@
 			opacity: 1;
 			transform: translate3d(0, 0, 0) scale(1, 1);
 			backface-visibility: hidden;
-			transition: transform var(--button-motion), opacity 70ms ease-out;
+			transition: transform var(--button-motion), opacity 55ms ease-out;
 		}
 
 		&::after {
@@ -242,7 +242,7 @@
 			opacity: 0;
 			transform: translate3d(0, 0, 0) scale(1, 1);
 			backface-visibility: hidden;
-			transition: transform var(--button-motion), opacity 80ms ease-out 15ms;
+			transition: transform var(--button-motion), opacity 90ms ease-out;
 		}
 
 		> span {
@@ -407,7 +407,7 @@
 		}
 	}
 
-	@media (hover: none) and (pointer: coarse) {
+	@media (hover: none) and (pointer: coarse) and (max-width: 767px) {
 		@include compositorButtonMorph;
 	}
 

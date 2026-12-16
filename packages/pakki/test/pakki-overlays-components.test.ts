@@ -171,9 +171,140 @@ describe('Batch 1.2 overlay React components', () => {
 		rect.mockReturnValue(new DOMRect(16, 424, 204, 44));
 		act(() => { modal.current?.close({ useSendAnimation: sent }); });
 		expect(dialog.classList.contains(modalStyles.modalSending)).toBe(sent);
-		expect(button.classList.contains(modalStyles.originInUse)).toBe(!sent);
+		expect(button.classList.contains(modalStyles.originInUse)).toBe(true);
 		if (!sent) expect(surface.style.getPropertyValue('--pakki-button-offset')).toBe('-522px 278px');
 		act(() => { vi.advanceTimersByTime(sent ? 240 : 300); });
+		expect(onClosed).toHaveBeenCalledOnce();
+		expect(button.classList.contains(modalStyles.originInUse)).toBe(false);
+		expect(window.document.activeElement).toBe(button);
+	});
+
+	it('re-applies modalHidden and modalAnimating on close for regular dialogs, keeps modalAnimating across mid-open rerenders, and starts openTimer after enter frame', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const onOpened = vi.fn();
+		const onClosed = vi.fn();
+		const modal = createRef<PakkiModalHandle>();
+
+		const renderModal = (label: string) => createElement(PakkiModal, {
+			ref: modal,
+			preferType: 'dialog',
+			onOpened,
+			onClosed,
+		}, createElement('div', null, label));
+
+		const host = mount(renderModal('initial'));
+		const dialog = window.document.querySelector('[data-pakki-modal-type="dialog"]')!;
+
+		// Before double-rAF enter frame completes, modal is hidden & animating
+		expect(dialog.classList.contains(modalStyles.modalHidden)).toBe(true);
+		expect(dialog.classList.contains(modalStyles.modalAnimating)).toBe(true);
+
+		// Advance past 2 rAF frames (~32ms) so enter starts
+		act(() => { vi.advanceTimersByTime(40); });
+		expect(dialog.classList.contains(modalStyles.modalHidden)).toBe(false);
+		expect(dialog.classList.contains(modalStyles.modalAnimating)).toBe(true);
+		expect(onOpened).not.toHaveBeenCalled();
+
+		// Rerendering mid-open must NOT strip modalAnimating before durationMs completes
+		act(() => {
+			roots[roots.length - 1].render(renderModal('rerendered'));
+		});
+		expect(dialog.classList.contains(modalStyles.modalAnimating)).toBe(true);
+
+		// Wait remaining open duration
+		act(() => { vi.advanceTimersByTime(260); });
+		expect(onOpened).toHaveBeenCalledOnce();
+		expect(dialog.classList.contains(modalStyles.modalAnimating)).toBe(false);
+		expect(dialog.classList.contains(modalStyles.modalHidden)).toBe(false);
+
+		// Closing must actually add modalHidden & modalAnimating to the DOM
+		act(() => { modal.current?.close(); });
+		expect(dialog.classList.contains(modalStyles.modalHidden)).toBe(true);
+		expect(dialog.classList.contains(modalStyles.modalAnimating)).toBe(true);
+		expect(host).toBeTruthy();
+
+		act(() => { vi.advanceTimersByTime(240); });
+		expect(onClosed).toHaveBeenCalledOnce();
+	});
+
+	it('keeps compose viewport positioning frozen instead of stripping it on frame 0 of close', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const viewport = Object.assign(new window.EventTarget(), { height: 500, offsetTop: 24 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerHeight', 844);
+		const button = window.document.createElement('button');
+		button.dataset.pakkiMobileFab = 'true';
+		window.document.body.appendChild(button);
+		vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(324, 716, 52, 52));
+		const modal = createRef<PakkiModalHandle>();
+		const onClosed = vi.fn();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: button, onClosed,
+		}, createElement('div', {
+			ref: (el: HTMLDivElement | null) => {
+				if (el) vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(14, 300, 362, 180));
+			},
+		}, createElement('textarea'))));
+		const surface = window.document.querySelector('textarea')!.parentElement!;
+		const modalRoot = surface.closest<HTMLElement>('[data-pakki-modal-type]')!;
+		expect(modalRoot.style.getPropertyValue('--pakki-compose-top')).toBe('24px');
+		expect(surface.style.getPropertyValue('--pakki-compose-height')).toBe('500px');
+
+		act(() => { vi.advanceTimersByTime(400); });
+		act(() => { modal.current?.close(); });
+		// Frame 0 of exit must preserve viewport vars rather than jumping back to default
+		expect(modalRoot.style.getPropertyValue('--pakki-compose-top')).toBe('24px');
+		expect(surface.style.getPropertyValue('--pakki-compose-height')).toBe('500px');
+
+		// Viewport resize while closing must stay frozen until exit finishes
+		viewport.height = 844;
+		viewport.offsetTop = 0;
+		viewport.dispatchEvent(new window.Event('resize'));
+		act(() => { vi.advanceTimersByTime(32); });
+		expect(modalRoot.style.getPropertyValue('--pakki-compose-top')).toBe('24px');
+
+		act(() => { vi.advanceTimersByTime(300); });
+		expect(onClosed).toHaveBeenCalledOnce();
+	});
+
+	it('recomputes close morph geometry after surface resizes while open and restores focus once originInUse is removed', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const button = window.document.createElement('button');
+		window.document.body.appendChild(button);
+		vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 444, 204, 44));
+		// Simulate real browser behavior where visibility: hidden (.originInUse) ignores .focus()
+		const nativeFocus = button.focus.bind(button);
+		vi.spyOn(button, 'focus').mockImplementation((options?: FocusOptions) => {
+			if (button.classList.contains(modalStyles.originInUse)) return;
+			nativeFocus(options);
+		});
+
+		let surfaceRect = new DOMRect(330, 58, 620, 220);
+		const modal = createRef<PakkiModalHandle>();
+		const onClosed = vi.fn();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: button, returnFocusTo: button, onClosed,
+		}, createElement('div', {
+			ref: (el: HTMLDivElement | null) => {
+				if (el) vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() => surfaceRect);
+			},
+		}, createElement('textarea'))));
+
+		const surface = window.document.querySelector('textarea')!.parentElement!;
+		expect(surface.style.getPropertyValue('--pakki-button-inset')).toBe('88px 208px');
+		act(() => { vi.advanceTimersByTime(400); });
+
+		// Surface grows (e.g. poll added) while modal is open
+		surfaceRect = new DOMRect(330, 58, 620, 420);
+		act(() => { modal.current?.close(); });
+		expect(surface.style.getPropertyValue('--pakki-button-inset')).toBe('188px 208px');
+		expect(surface.style.getPropertyValue('--pakki-button-sy')).toBe(String(44 / 420));
+
+		// Focus must not be lost even though originInUse blocked focus at frame 0 of close
+		act(() => { vi.advanceTimersByTime(300); });
 		expect(onClosed).toHaveBeenCalledOnce();
 		expect(button.classList.contains(modalStyles.originInUse)).toBe(false);
 		expect(window.document.activeElement).toBe(button);
