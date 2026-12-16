@@ -1,0 +1,49 @@
+packages/pakki/src/pages/core-routes.ts
+  08e1bb81a68d1883 48,60,76-77
+packages/pakki/src/core/entity-store.ts
+  08e1bb81a68d1883 33,306-309,311
+packages/pakki/test/pakki-page-timeline.test.ts
+  08e1bb81a68d1883 14,324-357,646-733
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  08e1bb81a68d1883 6,9-12,24,359-361,532,552,590,600,637-657,662,669,671-673,682,684,687-689,691-695,698,842-843
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "69c23d243599486e6a7c0dbbb18b05239621209d",
+  "prompts": {
+    "08e1bb81a68d1883": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f49-2bba-7143-8fe4-0617e413cd4c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 351,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/overlays/compose-viewport.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "accepted_lines": 61
+        },
+        "packages/pakki/src/pages/core-routes.ts": {
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "accepted_lines": 12
+        },
+        "packages/pakki/test/pakki-overlays-components.test.ts": {
+          "accepted_lines": 20
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "accepted_lines": 251
+        }
+      }
+    }
+  }
+}
