@@ -1,0 +1,53 @@
+packages/frontend/src/components/MkPoll.vue
+  08e1bb81a68d1883 82-84,86
+packages/frontend/src/composables/use-note-capture.ts
+  08e1bb81a68d1883 323-342,347,367-368,381-396,525-526,552
+packages/frontend/src/composables/use-note.ts
+  08e1bb81a68d1883 289-293
+packages/frontend/test/unit/note-capture.test.ts
+  08e1bb81a68d1883 8,15,124,482-539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e163976e565f96f98359a61e2668d40e41d78a02",
+  "prompts": {
+    "08e1bb81a68d1883": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f49-2bba-7143-8fe4-0617e413cd4c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 130,
+      "total_deletions": 47,
+      "accepted_lines": 115,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/composables/use-note.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/frontend/.tsconfig-source-_i201_v5.json": {
+          "additions": 1
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 43,
+          "deletions": 29,
+          "accepted_lines": 43
+        },
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "additions": 77,
+          "deletions": 14,
+          "accepted_lines": 63
+        },
+        "packages/frontend/src/components/MkPoll.vue": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        }
+      }
+    }
+  }
+}
