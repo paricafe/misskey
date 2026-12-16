@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onDeactivated, onMounted, onUnmounted, ref, shallowReactive, useCssModule, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onDeactivated, onMounted, onUnmounted, ref, shallowReactive, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { prefer } from '@/preferences.js';
@@ -76,7 +76,6 @@ defineSlots<{
 	slide?: (props: { tabKey: string; isActive: boolean; isRevealed: boolean; scrollEl: HTMLElement | null; restoringScroll: boolean }) => void;
 }>();
 
-const style = useCssModule();
 const viewportEl = useTemplateRef('viewportEl');
 const trackEl = useTemplateRef('trackEl');
 const slideEls = shallowReactive<Record<string, HTMLElement | null>>({});
@@ -392,7 +391,7 @@ function onSlideScroll(key: string, ev: Event): void {
 function hasHorizontalConflict(target: HTMLElement | null): boolean {
 	let el: HTMLElement | null = target;
 	while (el && el !== viewportEl.value) {
-		if (el.classList.contains(style.slide)) return false;
+		if (el.hasAttribute('data-timeline-slide')) return false;
 		if (el.hasAttribute('data-no-swipe')) return true;
 		const tag = el.tagName;
 		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;

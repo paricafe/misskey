@@ -34,6 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<template v-if="!t.hideTitle">
 					<div
 						v-if="!t.iconOnly || (!prefer.s.animation && t.key === tab)"
+						:ref="(el) => { if (t.key != null) tabTitleRefs[t.key] = (el as HTMLElement | null); }"
 						:class="$style.tabTitle"
 					>
 						{{ t.title }}
@@ -46,7 +47,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 						@leave="leave"
 						@leaveCancelled="onTransitionCancel"
 					>
-						<div v-show="t.key === tab || t.key === swipingFromKey || t.key === swipingToKey" :class="[$style.tabTitle, $style.animate]">{{ t.title }}</div>
+						<div
+							v-show="t.key === tab || t.key === swipingFromKey || t.key === swipingToKey"
+							:ref="(el) => { if (t.key != null) tabTitleRefs[t.key] = (el as HTMLElement | null); }"
+							:class="[$style.tabTitle, $style.animate]"
+						>{{ t.title }}</div>
 					</Transition>
 				</template>
 			</div>
@@ -72,7 +77,7 @@ export type Tab<K = string> = {
 </script>
 
 <script lang="ts" setup generic="const T extends Tab">
-import { inject, nextTick, onMounted, onUnmounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
+import { inject, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { prefer } from '@/preferences.js';
 import { genId } from '@/utility/id.js';
 import { DI } from '@/di.js';
@@ -94,9 +99,9 @@ const emit = defineEmits<{
 
 const tab = defineModel<T['key']>('tab');
 
-const style = useCssModule();
 const tabHighlightEl = useTemplateRef('tabHighlightEl');
 const tabRefs: Record<string, HTMLElement | null> = {};
+const tabTitleRefs: Record<string, HTMLElement | null> = {};
 let mousedownWasActive: boolean | null = null;
 const swipeHint = inject(DI.timelineSwipeHint, null);
 const activeTitleTransitions = ref(0);
@@ -137,9 +142,9 @@ function abortTitleTransition(el: HTMLElement | null): void {
 	}
 }
 
-function measureTabMetrics(tabEl: HTMLElement, key: string, currentRectWidth: number): { collapsed: number; expanded: number; title: TitleMetrics } {
+function measureTabMetrics(key: string, currentRectWidth: number): { collapsed: number; expanded: number; title: TitleMetrics } {
 	const tabDef = props.tabs.find(t => t.key === key);
-	const titleEl = tabEl.querySelector<HTMLElement>('.' + style.tabTitle);
+	const titleEl = tabTitleRefs[key] ?? null;
 	if (!tabDef?.iconOnly || tabDef.hideTitle || !titleEl) {
 		return {
 			collapsed: currentRectWidth,
@@ -235,8 +240,8 @@ function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number
 		const innerEl = fromEl?.parentElement;
 		if (!parent || !fromEl || !toEl || !innerEl) return;
 
-		abortTitleTransition(fromEl.querySelector<HTMLElement>('.' + style.tabTitle));
-		abortTitleTransition(toEl.querySelector<HTMLElement>('.' + style.tabTitle));
+		abortTitleTransition(tabTitleRefs[hint.fromKey] ?? null);
+		abortTitleTransition(tabTitleRefs[hint.toKey] ?? null);
 
 		const parentRect = parent.getBoundingClientRect();
 		const fromRect = fromEl.getBoundingClientRect();
@@ -247,10 +252,10 @@ function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number
 
 		const curFromLeft = fromRect.left - parentRect.left + scrollLeft;
 		const curToLeft = toRect.left - parentRect.left + scrollLeft;
-		const fromM = measureTabMetrics(fromEl, hint.fromKey, fromRect.width);
+		const fromM = measureTabMetrics(hint.fromKey, fromRect.width);
 		const toM = hint.fromKey === hint.toKey
 			? { collapsed: fromM.collapsed, expanded: fromM.expanded, title: { el: null, fullWidth: 0, padLeft: 0 } }
-			: measureTabMetrics(toEl, hint.toKey, toRect.width);
+			: measureTabMetrics(hint.toKey, toRect.width);
 
 		const dfCur = fromRect.width - fromM.collapsed;
 		const dtCur = hint.fromKey === hint.toKey ? 0 : (toRect.width - toM.collapsed);
@@ -468,7 +473,7 @@ onMounted(() => {
 	if (!cssAnchorSupported) {
 		watch([tab, () => props.tabs], () => {
 			nextTick(() => {
-				if (entering) return;
+				if (entering || cachedSwipePair) return;
 				renderTab();
 			});
 		}, { immediate: true });
