@@ -86,11 +86,17 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		viewportRef.current.height = height;
 		const next = layout.range(top, height, overscan);
 		const prev = rangeRef.current;
-		if (next.start === prev.start && next.end === prev.end &&
-			(!layoutChanged || (next.start === 0 && next.bottom === prev.bottom))) return;
+		if (next.start === prev.start && next.end === prev.end) {
+			if (!layoutChanged || (next.top === prev.top && next.bottom === prev.bottom)) {
+				if (layoutChanged && !reversed && next.start > 0 && rootRef.current && style?.minHeight == null) {
+					rootRef.current.style.minHeight = `${layout.totalHeight}px`;
+				}
+				return;
+			}
+		}
 		rangeRef.current = next;
 		setRange(next);
-	}, [layout, overscan]);
+	}, [layout, overscan, reversed, style?.minHeight]);
 
 	const readLiveViewport = useCallback(() => {
 		const root = rootRef.current;

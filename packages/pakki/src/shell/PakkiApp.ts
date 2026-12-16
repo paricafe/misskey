@@ -465,39 +465,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		let velocityX = 0;
 		let dragging = false;
 		let aborted = false;
+		let moveListenersAttached = false;
 		const guardHomeEdges = snapshot.isTimelineRoute && window.CSS?.supports?.('-webkit-touch-callout', 'none');
-
-		const resetEdgeDrag = () => {
-			touchId = null;
-			dragging = false;
-			aborted = false;
-			velocityX = 0;
-		};
-
-		const onTouchStart = (ev: TouchEvent) => {
-			if (ev.touches.length !== 1 || drawerDragXRef.current != null) return;
-			const touch = ev.touches[0];
-			if (!touch) return;
-			const edge = Math.min(touch.clientX, window.innerWidth - touch.clientX);
-			if (touch.clientX > PAKKI_LEFT_EDGE_SWIPE_PX && !(guardHomeEdges && edge <= 12)) return;
-			if (isEditableKeyboardTarget(ev.target)) return;
-			if (ev.target instanceof Element && ev.target.closest('[role="dialog"], [role="menu"], [aria-modal="true"], ._popup, ._modalBg, [data-pakki-mobile-dock="true"]')) {
-				return;
-			}
-			if (hasPakkiFocusTrap()) return;
-
-			// WebKit decides on history navigation before touchmove reaches the drawer.
-			if (guardHomeEdges && edge <= 12 && ev.cancelable) ev.preventDefault();
-			if (touch.clientX > PAKKI_LEFT_EDGE_SWIPE_PX) return;
-			touchId = touch.identifier;
-			startX = touch.clientX;
-			startY = touch.clientY;
-			lastX = touch.clientX;
-			lastTime = Date.now();
-			velocityX = 0;
-			dragging = false;
-			aborted = false;
-		};
 
 		const onTouchMove = (ev: TouchEvent) => {
 			if (touchId == null || aborted) return;
@@ -509,6 +478,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				if (Math.max(Math.abs(dx), Math.abs(dy)) <= PAKKI_SWIPE_LOCK_PX) return;
 				if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 1.1 || isPakkiDrawerOpen() || hasPakkiFocusTrap()) {
 					aborted = true;
+					resetEdgeDrag();
 					return;
 				}
 				dragging = true;
@@ -549,15 +519,59 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		const onTouchEnd = (ev: TouchEvent) => onTouchFinish(ev, false);
 		const onTouchCancel = (ev: TouchEvent) => onTouchFinish(ev, true);
 
-		stage.addEventListener('touchstart', onTouchStart, { passive: !guardHomeEdges });
-		stage.addEventListener('touchmove', onTouchMove, { passive: false });
-		stage.addEventListener('touchend', onTouchEnd, { passive: true });
-		stage.addEventListener('touchcancel', onTouchCancel, { passive: true });
-		return () => {
-			stage.removeEventListener('touchstart', onTouchStart);
+		const attachEdgeMoveListeners = () => {
+			if (moveListenersAttached) return;
+			moveListenersAttached = true;
+			stage.addEventListener('touchmove', onTouchMove, { passive: false });
+			stage.addEventListener('touchend', onTouchEnd, { passive: true });
+			stage.addEventListener('touchcancel', onTouchCancel, { passive: true });
+		};
+
+		const detachEdgeMoveListeners = () => {
+			if (!moveListenersAttached) return;
+			moveListenersAttached = false;
 			stage.removeEventListener('touchmove', onTouchMove);
 			stage.removeEventListener('touchend', onTouchEnd);
 			stage.removeEventListener('touchcancel', onTouchCancel);
+		};
+
+		const resetEdgeDrag = () => {
+			touchId = null;
+			dragging = false;
+			aborted = false;
+			velocityX = 0;
+			detachEdgeMoveListeners();
+		};
+
+		const onTouchStart = (ev: TouchEvent) => {
+			if (ev.touches.length !== 1 || drawerDragXRef.current != null) return;
+			const touch = ev.touches[0];
+			if (!touch) return;
+			const edge = Math.min(touch.clientX, window.innerWidth - touch.clientX);
+			if (touch.clientX > PAKKI_LEFT_EDGE_SWIPE_PX && !(guardHomeEdges && edge <= 12)) return;
+			if (isEditableKeyboardTarget(ev.target)) return;
+			if (ev.target instanceof Element && ev.target.closest('[role="dialog"], [role="menu"], [aria-modal="true"], ._popup, ._modalBg, [data-pakki-mobile-dock="true"]')) {
+				return;
+			}
+			if (hasPakkiFocusTrap()) return;
+
+			// WebKit decides on history navigation before touchmove reaches the drawer.
+			if (guardHomeEdges && edge <= 12 && ev.cancelable) ev.preventDefault();
+			if (touch.clientX > PAKKI_LEFT_EDGE_SWIPE_PX) return;
+			touchId = touch.identifier;
+			startX = touch.clientX;
+			startY = touch.clientY;
+			lastX = touch.clientX;
+			lastTime = Date.now();
+			velocityX = 0;
+			dragging = false;
+			aborted = false;
+			attachEdgeMoveListeners();
+		};
+
+		stage.addEventListener('touchstart', onTouchStart, { passive: !guardHomeEdges });
+		return () => {
+			stage.removeEventListener('touchstart', onTouchStart);
 			if (dragging) {
 				finishStageDrag();
 			}

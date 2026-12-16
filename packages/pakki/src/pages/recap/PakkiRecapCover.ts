@@ -220,7 +220,10 @@ export function PakkiRecapCover({ active, onReady }: PakkiRecapCoverProps): Reac
 
 	const user = snapshot?.user;
 
-	return h('div', { ref: wrapRef, className: 'pari-recap-cover-wrap pari-recap-cover-wrap--pakki' },
+	return h('div', {
+		ref: wrapRef,
+		className: `pari-recap-cover-wrap pari-recap-cover-wrap--pakki${!active ? ' pari-recap-cover-wrap--inactive' : ''}`,
+	},
 		h('section', {
 			className: 'pari-recap-cover-card',
 			'aria-label': pakkiI18n.tsx._recap.tabTitle({ year: RECAP_YEAR }),

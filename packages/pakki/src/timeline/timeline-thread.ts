@@ -274,8 +274,53 @@ function collectThreadTreeIds(node: PakkiThreadNode, out = new Set<string>()): S
 	return out;
 }
 
+function areThreadNodesEqual(a: PakkiThreadNode, b: PakkiThreadNode): boolean {
+	if (
+		a.note !== b.note
+		|| a.isPageReply !== b.isPageReply
+		|| a.hasCollapsedGapAbove !== b.hasCollapsedGapAbove
+		|| a.gapFetchNoteId !== b.gapFetchNoteId
+		|| a.gapUpperBoundId !== b.gapUpperBoundId
+		|| a.children.length !== b.children.length
+	) {
+		return false;
+	}
+	for (let i = 0; i < a.children.length; i++) {
+		if (!areThreadNodesEqual(a.children[i]!, b.children[i]!)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function stabilizeTimelineEntries<T extends Misskey.entities.Note>(
+	nextEntries: PakkiTimelineEntry<T>[],
+	prevEntries?: readonly PakkiTimelineEntry<T>[],
+): PakkiTimelineEntry<T>[] {
+	if (!prevEntries || prevEntries.length === 0 || nextEntries.length === 0) {
+		return nextEntries;
+	}
+	const prevById = new Map<string, PakkiTimelineEntry<T>>();
+	for (const prev of prevEntries) {
+		prevById.set(prev.id, prev);
+	}
+	for (let i = 0; i < nextEntries.length; i++) {
+		const cur = nextEntries[i]!;
+		const prev = prevById.get(cur.id);
+		if (!prev) continue;
+		if (cur.threadTree && prev.threadTree && areThreadNodesEqual(prev.threadTree, cur.threadTree)) {
+			cur.threadTree = prev.threadTree;
+		}
+		if (prev.note === cur.note && prev.threadTree === cur.threadTree) {
+			nextEntries[i] = prev;
+		}
+	}
+	return nextEntries;
+}
+
 export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 	notes: readonly T[],
+	prevEntries?: readonly PakkiTimelineEntry<T>[],
 ): PakkiTimelineEntry<T>[] {
 	if (notes.length === 0) return [];
 	if (notes.length === 1) {
@@ -294,10 +339,10 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 					noteById,
 					parentIdById,
 				);
-				return [{ id: single.id, note: single, threadTree: trees[0] ?? null }];
+				return stabilizeTimelineEntries([{ id: single.id, note: single, threadTree: trees[0] ?? null }], prevEntries);
 			}
 		}
-		return [{ id: single.id, note: single, threadTree: null }];
+		return stabilizeTimelineEntries([{ id: single.id, note: single, threadTree: null }], prevEntries);
 	}
 
 	const noteById = new Map<string, Misskey.entities.Note>();
@@ -448,5 +493,5 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 		entries.push({ id: note.id, note, threadTree: null });
 	}
 
-	return entries;
+	return stabilizeTimelineEntries(entries, prevEntries);
 }

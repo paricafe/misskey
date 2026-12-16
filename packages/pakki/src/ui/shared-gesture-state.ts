@@ -150,16 +150,23 @@ export function PakkiTooltipPortal({
 		}
 		let rafId: number | null = null;
 		const updatePos = () => {
+			rafId = null;
 			const rect = anchorEl.getBoundingClientRect();
-			setPos({
-				left: Math.round(rect.left + rect.width / 2),
-				top: Math.max(8, Math.round(rect.top - 8)),
-			});
+			const left = Math.round(rect.left + rect.width / 2);
+			const top = Math.max(8, Math.round(rect.top - 8));
+			setPos((prev) => (prev && prev.left === left && prev.top === top ? prev : { left, top }));
+		};
+		const scheduleUpdate = () => {
+			if (rafId != null) return;
 			rafId = window.requestAnimationFrame(updatePos);
 		};
 		updatePos();
+		window.addEventListener('scroll', scheduleUpdate, { capture: true, passive: true });
+		window.addEventListener('resize', scheduleUpdate, { passive: true });
 		return () => {
 			if (rafId != null) window.cancelAnimationFrame(rafId);
+			window.removeEventListener('scroll', scheduleUpdate, true);
+			window.removeEventListener('resize', scheduleUpdate);
 		};
 	}, [anchorEl, showing, text]);
 

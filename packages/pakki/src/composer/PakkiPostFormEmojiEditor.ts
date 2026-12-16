@@ -131,6 +131,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	const [isComposing, setIsComposing] = useState(false);
 	const isComposingRef = useRef(false);
 	const currentTextRef = useRef(value);
+	const domSyncedStateRef = useRef<{ text: string; reconcile: unknown } | null>(null);
 	const failedEmojiUrlsRef = useRef<Set<string>>(new Set());
 	const lastSelectionStartRef = useRef(0);
 	const lastSelectionEndRef = useRef(0);
@@ -239,6 +240,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		if (failedEmojiUrlsRef.current.has(url)) return;
 		failedEmojiUrlsRef.current.add(url);
 		tokensRef.current = null;
+		domSyncedStateRef.current = null;
 		if (!isComposingRef.current) {
 			reconcileDomRef.current(isEditorFocused());
 		}
@@ -273,6 +275,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 			}
 		}
 		if (selection && (changed || overrideSelection)) applyDomSelection(selection.start, selection.end);
+		domSyncedStateRef.current = { text, reconcile: reconcileDom };
 	}, [applyDomSelection, getCurrentSelection, handleEmojiImageError, hasRenderableEmoji, resolveEmojiUrl]);
 
 	reconcileDomRef.current = reconcileDom;
@@ -449,6 +452,12 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 			if (!applyingHistoryRef.current && prevVal !== value) {
 				historyRef.current.push({ text: value, start: clamped.start, end: clamped.end });
 			}
+		} else if (
+			!hasPending
+			&& domSyncedStateRef.current?.text === value
+			&& domSyncedStateRef.current.reconcile === reconcileDom
+		) {
+			return;
 		}
 		reconcileDom(focused, targetSelection);
 	}, [getCurrentSelection, isEditorFocused, reconcileDom, value]);
@@ -465,6 +474,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	useEffect(() => {
 		failedEmojiUrlsRef.current.clear();
 		tokensRef.current = null;
+		domSyncedStateRef.current = null;
 		reconcileDom(isEditorFocused());
 	}, [emojiRuntime.customEmojis, disableAnimatedImages, isEditorFocused, reconcileDom]);
 

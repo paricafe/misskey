@@ -98,7 +98,7 @@ export function PakkiEmojiPickerSection({
 	};
 	const toggleProps = {
 		type: 'button' as const,
-		className: cx('_button', '_acrylic', styles.sectionHeader),
+		className: cx('_button', styles.sectionHeader),
 		'aria-expanded': shown,
 		onClick: () => setShown((prev) => !prev),
 	};

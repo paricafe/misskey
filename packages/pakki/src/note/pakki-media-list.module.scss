@@ -201,9 +201,7 @@
 .overlayMenu {
 	display: block;
 	position: absolute;
-	background-color: rgba(0, 0, 0, 0.3);
-	-webkit-backdrop-filter: var(--MI-blur, blur(15px));
-	backdrop-filter: var(--MI-blur, blur(15px));
+	background-color: rgba(0, 0, 0, 0.56);
 	color: #fff;
 	font-size: 0.8em;
 	width: 28px;

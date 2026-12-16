@@ -832,6 +832,27 @@ export function usePakkiNoteController({
 			releaseSelectSuppress = null;
 		};
 
+		let scrollCancelBound = false;
+
+		const onScrollCancel = () => {
+			if (activePointerId != null) {
+				clearTimers();
+				clearContextBlocker();
+			}
+		};
+
+		const bindScrollCancel = () => {
+			if (scrollCancelBound) return;
+			scrollCancelBound = true;
+			window.addEventListener('scroll', onScrollCancel, { capture: true, passive: true });
+		};
+
+		const unbindScrollCancel = () => {
+			if (!scrollCancelBound) return;
+			scrollCancelBound = false;
+			window.removeEventListener('scroll', onScrollCancel, true);
+		};
+
 		const clearTimers = () => {
 			if (hintTimer != null) {
 				window.clearTimeout(hintTimer);
@@ -842,6 +863,7 @@ export function usePakkiNoteController({
 				triggerTimer = null;
 			}
 			activePointerId = null;
+			unbindScrollCancel();
 			releaseSuppression();
 			delete targetEl.dataset.pakkiPressHolding;
 		};
@@ -874,6 +896,7 @@ export function usePakkiNoteController({
 			clearTimers();
 			beginPendingSuppression();
 			activePointerId = ev.pointerId;
+			bindScrollCancel();
 			startX = ev.clientX;
 			startY = ev.clientY;
 			hintTimer = window.setTimeout(() => {
@@ -886,6 +909,7 @@ export function usePakkiNoteController({
 				triggerTimer = null;
 				hintTimer = null;
 				activePointerId = null;
+				unbindScrollCancel();
 				releaseSuppression();
 				clearPakkiWindowSelection();
 				delete targetEl.dataset.pakkiPressHolding;
@@ -923,13 +947,6 @@ export function usePakkiNoteController({
 			clearContextBlocker();
 		};
 
-		const onScrollCancel = () => {
-			if (activePointerId != null) {
-				clearTimers();
-				clearContextBlocker();
-			}
-		};
-
 		const onContextMenuTarget = (ev: MouseEvent) => {
 			if (blockTouchContextMenu) {
 				ev.preventDefault();
@@ -950,7 +967,6 @@ export function usePakkiNoteController({
 		targetEl.addEventListener('pointerup', onPointerEnd, { passive: true });
 		targetEl.addEventListener('pointercancel', onPointerEnd, { passive: true });
 		targetEl.addEventListener('contextmenu', onContextMenuTarget);
-		window.addEventListener('scroll', onScrollCancel, { capture: true, passive: true });
 
 		return () => {
 			clearTimers();
@@ -964,7 +980,6 @@ export function usePakkiNoteController({
 			targetEl.removeEventListener('pointerup', onPointerEnd);
 			targetEl.removeEventListener('pointercancel', onPointerEnd);
 			targetEl.removeEventListener('contextmenu', onContextMenuTarget);
-			window.removeEventListener('scroll', onScrollCancel, true);
 		};
 	}, [bridge, embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer]);
 

@@ -75,10 +75,9 @@ function hasSomethingToDoWithXSwipe(target: EventTarget | null, rootEl: HTMLElem
 		if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) {
 			return true;
 		}
+		const mayOverflowX = el.scrollWidth > el.clientWidth + 1;
 		const computed = window.getComputedStyle(el);
-		const scrollable = computed.overflowX === 'scroll' || computed.overflowX === 'auto';
-		// Clipped text, sticky filters and absolutely positioned cards do not consume horizontal drags.
-		if (scrollable && el.scrollWidth > el.clientWidth + 1) return true;
+		if (mayOverflowX && (computed.overflowX === 'scroll' || computed.overflowX === 'auto')) return true;
 		if (computed.touchAction === 'pan-x') {
 			return true;
 		}

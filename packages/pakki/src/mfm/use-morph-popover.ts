@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
+import { useOptionalPakkiBridge } from '../core/host-context.js';
 import {
 	PAKKI_SPRINGS,
 	clamp,
@@ -89,7 +89,6 @@ function isUsableRect(rect: PakkiAnchorRect | null): rect is PakkiAnchorRect {
 
 export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const bridge = useOptionalPakkiBridge();
-	const animation = usePakkiSnapshotField('animation');
 	const mfmCtx = usePakkiMfmContext();
 
 	const minWidthOpt = options.minWidth ?? 210;
@@ -98,7 +97,10 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const padding = options.viewportPadding ?? 8;
 	const openSpring = options.openSpring ?? PAKKI_SPRINGS.morphOpen;
 	const closeSpring = options.closeSpring ?? PAKKI_SPRINGS.morphClose;
-	const animated = (animation ?? true) && shouldAnimatePakki();
+	const isAnimated = useCallback(
+		() => (bridge?.getSnapshot().animation ?? true) && shouldAnimatePakki(),
+		[bridge],
+	);
 
 	const [isOpen, setIsOpen] = useState(false);
 	const [phase, setPhase] = useState<MorphPhase>('closed');
@@ -109,9 +111,6 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const phaseRef = useRef(phase);
 	isOpenRef.current = isOpen;
 	phaseRef.current = phase;
-
-	const animatedRef = useRef(animated);
-	animatedRef.current = animated;
 
 	const optionsRef = useRef(options);
 	optionsRef.current = options;
@@ -196,6 +195,9 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	}, []);
 
 	const finishClose = useCallback(() => {
+		if (!isOpenRef.current && phaseRef.current === 'closed' && !activeMotionRef.current && !detachRef.current) {
+			return;
+		}
 		const popover = optionsRef.current.popoverEl.current;
 		runGenRef.current++;
 		cancelMotion();
@@ -265,7 +267,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 
 		const tracker = anchorTrackerRef.current ?? createScrollAnchorTracker(optionsRef.current.anchorEl.current);
 		const collapseStartAnchor = tracker.sampleRect();
-		if (!animatedRef.current || !openBaseRef.current || !isUsableRect(collapseStartAnchor) || liveStateRef.current.progress <= 0) {
+		if (!isAnimated() || !openBaseRef.current || !isUsableRect(collapseStartAnchor) || liveStateRef.current.progress <= 0) {
 			finishClose();
 			return;
 		}
@@ -337,7 +339,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				}
 			},
 		});
-	}, [cancelMotion, closeSpring, detachListeners, finishClose, padding, writeBoxFrame]);
+	}, [cancelMotion, closeSpring, detachListeners, finishClose, isAnimated, padding, writeBoxFrame]);
 
 	collapseRef.current = collapse;
 
@@ -460,7 +462,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		});
 		optionsRef.current.onAfterMeasure?.({ anchorBox: liveStart, targetBox: measured });
 
-		if (!animatedRef.current) {
+		if (!isAnimated()) {
 			phaseRef.current = 'open';
 			setPhase('open');
 			writeBoxFrame(measured, liveStart, measured, 1, 1, 'open');
@@ -516,7 +518,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				writeBoxFrame(targetBox, curAnchor, targetBox, 1, 1, 'open');
 			},
 		});
-	}, [attachListeners, cancelMotion, computeLiveBox, finishClose, isOpen, measureTargetBox, openSpring, phase, writeBoxFrame]);
+	}, [attachListeners, cancelMotion, computeLiveBox, finishClose, isAnimated, isOpen, measureTargetBox, openSpring, phase, writeBoxFrame]);
 
 	useEffect(() => () => {
 		finishClose();

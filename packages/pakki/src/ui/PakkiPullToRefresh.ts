@@ -116,8 +116,27 @@ export function PakkiPullToRefresh({
 		let pullAnchorY = 0;
 		let windowListenersAttached = false;
 		let activeMode: 'touch' | 'mouse' | null = null;
+		let nestedScrollables: HTMLElement[] = [];
+
+		const collectNestedScrollables = (target: EventTarget | null, boundary: HTMLElement | null): HTMLElement[] | null => {
+			if (!(target instanceof Element)) return [];
+			const list: HTMLElement[] = [];
+			let cur: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+			while (cur && cur !== boundary && cur !== window.document.body && cur !== window.document.documentElement) {
+				if (cur.scrollHeight > cur.clientHeight + 1) {
+					const overflowY = window.getComputedStyle(cur).overflowY;
+					if (overflowY === 'auto' || overflowY === 'scroll') {
+						if (cur.scrollTop > 0) return null;
+						list.push(cur);
+					}
+				}
+				cur = cur.parentElement;
+			}
+			return list;
+		};
 
 		const cleanupWindowListeners = () => {
+			nestedScrollables = [];
 			if (!windowListenersAttached) return;
 			windowListenersAttached = false;
 			if (activeMode === 'touch') {
@@ -195,17 +214,23 @@ export function PakkiPullToRefresh({
 
 		function onTouchMove(ev: globalThis.TouchEvent) {
 			if (ptrPhase === 'idle') return;
-			if (ev.touches.length !== 1 || getPakkiHorizontalSwipeActive() || isPtrBlockedByOverlay(ev.target)) {
+			if (ev.touches.length !== 1 || getPakkiHorizontalSwipeActive()) {
 				updatePullDistance(0);
 				updatePulledEnough(false);
 				resetPull();
 				return;
 			}
 
-			const touches = Array.from(ev.touches);
-			const touch = activeTouchId != null
-				? (touches.find((t) => t.identifier === activeTouchId) ?? touches[0])
-				: touches[0];
+			let touch: Touch | undefined = ev.touches[0];
+			if (activeTouchId != null) {
+				for (let i = 0; i < ev.touches.length; i++) {
+					const candidate = ev.touches[i];
+					if (candidate && candidate.identifier === activeTouchId) {
+						touch = candidate;
+						break;
+					}
+				}
+			}
 			if (!touch) return;
 
 			const pt = readPtrTouchPoint(touch);
@@ -228,12 +253,11 @@ export function PakkiPullToRefresh({
 			const scrollTop = scroller ? scroller.scrollTop : window.scrollY;
 
 			if (ptrPhase === 'watching') {
-				if (hasScrolledNestedContainer(ev.target, scroller)) return;
-				if (scrollTop <= 1 && stepDy > 0) {
-					ptrPhase = 'ready';
-					pullAnchorY = pt.y;
-					if (ev.cancelable) ev.preventDefault();
-				}
+				if (scrollTop > 1 || stepDy <= 0) return;
+				if (nestedScrollables.some((el) => el.scrollTop > 0) || isPtrBlockedByOverlay(ev.target)) return;
+				ptrPhase = 'ready';
+				pullAnchorY = pt.y;
+				if (ev.cancelable) ev.preventDefault();
 				return;
 			}
 
@@ -290,7 +314,8 @@ export function PakkiPullToRefresh({
 			if (getPakkiHorizontalSwipeActive() || isPtrBlockedByOverlay(ev.target)) return;
 			const scroller = getPakkiScrollContainer(root);
 			scrollElRef.current = scroller;
-			if (hasScrolledNestedContainer(ev.target, scroller)) return;
+			const resolvedNested = collectNestedScrollables(ev.target, scroller);
+			if (resolvedNested === null) return;
 
 			const touch = ev.touches[0]!;
 			const pt = readPtrTouchPoint(touch);
@@ -298,6 +323,7 @@ export function PakkiPullToRefresh({
 
 			cancelTween();
 			cleanupWindowListeners();
+			nestedScrollables = resolvedNested;
 			ptrPhase = curScrollTop <= 1 ? 'ready' : 'watching';
 			activeTouchId = touch.identifier ?? null;
 			startX = pt.x;

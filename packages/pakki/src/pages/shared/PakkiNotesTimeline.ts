@@ -91,12 +91,20 @@ export function PakkiNotesTimeline({
 
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
+	const prevEntriesRef = useRef<PakkiTimelineEntry<Misskey.entities.Note>[]>([]);
 
-	const entries = useMemo<PakkiTimelineEntry<Misskey.entities.Note>[]>(() => (
-		shouldGroupThreads
-			? buildTimelineThreadEntries(paginator.items)
-			: paginator.items.map((note) => ({ id: note.id, note, threadTree: null }))
-	), [paginator.items, shouldGroupThreads]);
+	const entries = useMemo<PakkiTimelineEntry<Misskey.entities.Note>[]>(() => {
+		if (suspended) {
+			if (paginator.items.length === 0) return [];
+			if (prevEntriesRef.current.length > 0) return prevEntriesRef.current;
+			return paginator.items.map((note) => ({ id: note.id, note, threadTree: null }));
+		}
+		const computed = shouldGroupThreads
+			? buildTimelineThreadEntries(paginator.items, prevEntriesRef.current)
+			: paginator.items.map((note) => ({ id: note.id, note, threadTree: null }));
+		prevEntriesRef.current = computed;
+		return computed;
+	}, [paginator.items, shouldGroupThreads, suspended]);
 
 	const { rootRef: timelineRef, captureRemoval } = usePakkiTimelineMotion(entries,
 		isPakkiUi && !!snapshot?.animation && !suspended && !paginator.fetching && !paginator.error,
