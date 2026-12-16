@@ -21,7 +21,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:key="t.key"
 			:ref="(el) => setSlideRef(t.key, el)"
 			:data-timeline-slide="t.key"
-			:class="$style.slide"
+			:inert="!isSlideVisible(t.key) || undefined"
+			:class="[$style.slide, { [$style.slideOffscreen]: !isSlideVisible(t.key) }]"
 			@scroll.passive="onSlideScroll(t.key, $event)"
 		>
 			<div :class="$style.slideInner">
@@ -151,11 +152,13 @@ watch(hasPixelTrack, (enabled) => {
 	}
 }, { flush: 'post' });
 
+function isSlideVisible(key: string): boolean {
+	return key === tab.value || revealedKey.value === key || transitionKeepKey.value === key;
+}
+
 function shouldMountSlide(index: number, key: string): boolean {
-	if (Math.abs(index - settledIndex.value) <= 1) return true;
-	if (key === tab.value) return true;
-	if (revealedKey.value === key) return true;
-	if (transitionKeepKey.value === key) return true;
+	if (isSlideVisible(key)) return true;
+	if (props.enabled && Math.abs(index - settledIndex.value) <= 1) return true;
 	return false;
 }
 
@@ -395,15 +398,20 @@ function hasHorizontalConflict(target: HTMLElement | null): boolean {
 	while (el && el !== viewportEl.value) {
 		if (el.classList.contains(style.slide)) return false;
 		if (el.hasAttribute('data-no-swipe')) return true;
-		if (['INPUT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable) return true;
+		const tag = el.tagName;
+		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+		if (el.style.touchAction === 'pan-x') return true;
 
-		const computedStyle = window.getComputedStyle(el);
-		if (computedStyle.touchAction === 'pan-x') return true;
-		if (
-			(computedStyle.overflowX === 'auto' || computedStyle.overflowX === 'scroll')
-			&& el.scrollWidth > el.clientWidth + 1
-		) {
-			return true;
+		const hasHorizontalOverflow = el.scrollWidth > el.clientWidth + 1;
+		if (hasHorizontalOverflow || el.style.touchAction !== '') {
+			const computedStyle = window.getComputedStyle(el);
+			if (computedStyle.touchAction === 'pan-x') return true;
+			if (
+				hasHorizontalOverflow
+				&& (computedStyle.overflowX === 'auto' || computedStyle.overflowX === 'scroll')
+			) {
+				return true;
+			}
 		}
 		el = el.parentElement;
 	}
@@ -654,14 +662,35 @@ function scrollActiveToTop(behavior: ScrollBehavior = 'smooth'): void {
 	}
 }
 
+let touchMoveBoundEl: HTMLElement | null = null;
+
+function syncTouchMoveListener(): void {
+	const shouldBind = props.enabled && props.tabs.length > 1 && viewportEl.value != null;
+	const targetEl = shouldBind ? viewportEl.value : null;
+	if (touchMoveBoundEl === targetEl) return;
+	if (touchMoveBoundEl != null) {
+		touchMoveBoundEl.removeEventListener('touchmove', onTouchMove);
+		touchMoveBoundEl = null;
+	}
+	if (targetEl != null) {
+		targetEl.addEventListener('touchmove', onTouchMove, { passive: false });
+		touchMoveBoundEl = targetEl;
+	}
+}
+
+watch(() => [props.enabled, props.tabs.length] as const, () => {
+	syncTouchMoveListener();
+	if (!props.enabled && (isDragging || caughtMidSpring)) {
+		finishCancelledDrag();
+	}
+});
+
 onMounted(() => {
 	syncViewportSize();
-	if (viewportEl.value) {
-		viewportEl.value.addEventListener('touchmove', onTouchMove, { passive: false });
-		if (typeof ResizeObserver !== 'undefined') {
-			resizeObserver = new ResizeObserver(syncViewportSize);
-			resizeObserver.observe(viewportEl.value);
-		}
+	syncTouchMoveListener();
+	if (viewportEl.value && typeof ResizeObserver !== 'undefined') {
+		resizeObserver = new ResizeObserver(syncViewportSize);
+		resizeObserver.observe(viewportEl.value);
 	}
 });
 
@@ -680,7 +709,10 @@ onDeactivated(() => {
 });
 
 onUnmounted(() => {
-	viewportEl.value?.removeEventListener('touchmove', onTouchMove);
+	if (touchMoveBoundEl != null) {
+		touchMoveBoundEl.removeEventListener('touchmove', onTouchMove);
+		touchMoveBoundEl = null;
+	}
 	resizeObserver?.disconnect();
 	resizeObserver = null;
 	isDragging = false;
@@ -728,6 +760,11 @@ defineExpose({
 	overflow-y: scroll;
 	overscroll-behavior: contain;
 	background: var(--MI_THEME-bg);
+}
+
+.slideOffscreen {
+	visibility: hidden;
+	pointer-events: none;
 }
 
 .slideInner {

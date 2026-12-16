@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div ref="rootEl" :class="isPulling ? $style.isPulling : null">
+<div ref="rootEl">
 	<div v-if="isPulling" :class="$style.frame" :style="`--frame-min-height: ${Math.round(pullDistance / (PULL_BRAKE_BASE + (pullDistance / PULL_BRAKE_FACTOR)))}px;`">
 		<div :class="$style.frameContent">
 			<MkLoading v-if="isRefreshing" :class="$style.loader" :em="true"/>
@@ -41,6 +41,7 @@ const isRefreshing = ref(false);
 const pullDistance = ref(0);
 
 let startScreenY: number | null = null;
+let releaseRafId: number | null = null;
 
 const rootEl = useTemplateRef('rootEl');
 let scrollEl: HTMLElement | null = null;
@@ -77,6 +78,13 @@ function unlockDownScroll() {
 	scrollEl.style.overscrollBehavior = 'auto contain';
 }
 
+function cancelReleaseRaf(): void {
+	if (releaseRafId != null) {
+		window.cancelAnimationFrame(releaseRafId);
+		releaseRafId = null;
+	}
+}
+
 function moveStartByMouse(event: MouseEvent) {
 	if (event.button !== 1) return;
 	if (isRefreshing.value) return;
@@ -91,7 +99,7 @@ function moveStartByMouse(event: MouseEvent) {
 
 	event.preventDefault();
 
-	isPulling.value = true;
+	cancelReleaseRaf();
 	startScreenY = getScreenY(event);
 	pullDistance.value = 0;
 
@@ -113,7 +121,7 @@ function moveStartByTouch(event: TouchEvent) {
 
 	lockDownScroll();
 
-	isPulling.value = true;
+	cancelReleaseRaf();
 	startScreenY = getScreenY(event);
 	pullDistance.value = 0;
 
@@ -125,26 +133,31 @@ function moveStartByTouch(event: TouchEvent) {
 }
 
 function moveBySystem(to: number): Promise<void> {
+	cancelReleaseRaf();
 	return new Promise(r => {
 		const startHeight = pullDistance.value;
 		const overHeight = pullDistance.value - to;
 		if (overHeight < 1) {
+			pullDistance.value = to;
 			r();
 			return;
 		}
-		const startTime = Date.now();
-		let intervalId = window.setInterval(() => {
-			const time = Date.now() - startTime;
-			if (time > RELEASE_TRANSITION_DURATION) {
+		const startTime = performance.now();
+		const step = (now: number) => {
+			const time = now - startTime;
+			if (time >= RELEASE_TRANSITION_DURATION) {
+				releaseRafId = null;
 				pullDistance.value = to;
-				window.clearInterval(intervalId);
 				r();
 				return;
 			}
 			const nextHeight = startHeight - (overHeight / RELEASE_TRANSITION_DURATION) * time;
-			if (pullDistance.value < nextHeight) return;
-			pullDistance.value = nextHeight;
-		}, 1);
+			if (pullDistance.value >= nextHeight) {
+				pullDistance.value = nextHeight;
+			}
+			releaseRafId = window.requestAnimationFrame(step);
+		};
+		releaseRafId = window.requestAnimationFrame(step);
 	});
 }
 
@@ -199,7 +212,12 @@ function moving(event: MouseEvent | TouchEvent) {
 	const moveScreenY = getScreenY(event);
 
 	const moveHeight = moveScreenY - startScreenY!;
-	pullDistance.value = Math.min(Math.max(moveHeight, 0), MAX_PULL_DISTANCE);
+	const clamped = Math.min(Math.max(moveHeight, 0), MAX_PULL_DISTANCE);
+	if (clamped > 0 && !isPulling.value) {
+		isPulling.value = true;
+	}
+	if (!isPulling.value) return;
+	pullDistance.value = clamped;
 
 	isPulledEnough.value = pullDistance.value >= FIRE_THRESHOLD;
 
@@ -223,6 +241,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+	cancelReleaseRaf();
 	unlockDownScroll();
 	if (rootEl.value) rootEl.value.removeEventListener('mousedown', moveStartByMouse);
 	if (rootEl.value) rootEl.value.removeEventListener('touchstart', moveStartByTouch);
@@ -231,10 +250,6 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" module>
-.isPulling {
-	will-change: contents;
-}
-
 .frame {
 	position: relative;
 	overflow: clip;

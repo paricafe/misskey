@@ -120,6 +120,7 @@ const searchPaginator = shallowRef();
 const searchKey = ref('');
 const featuredPaginator = markRaw(new Paginator('notes/featured', {
 	limit: 10,
+	useShallowRef: true,
 	computedParams: computed(() => ({
 		channelId: props.channelId,
 	})),
@@ -230,6 +231,7 @@ async function search() {
 
 	searchPaginator.value = markRaw(new Paginator('notes/search', {
 		limit: 10,
+		useShallowRef: true,
 		params: {
 			query: query,
 			channelId: channel.value.id,

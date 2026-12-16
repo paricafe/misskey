@@ -44,6 +44,7 @@ import { useInterval } from '@@/js/use-interval.js';
 import type { UnifiedChatHistoryEntry } from '@/utility/unified-chat.js';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
+import { store } from '@/store.js';
 import { fetchUnifiedChatHistory } from '@/utility/unified-chat.js';
 
 const $i = ensureSignin();
@@ -76,11 +77,13 @@ onDeactivated(() => {
 	isActivated = false;
 });
 
+const CHAT_HISTORY_POLL_MS = store.s.realtimeMode ? 1000 * 30 : 1000 * 10;
+
 useInterval(() => {
 	if (isActivated) {
 		fetchHistory();
 	}
-}, 1000 * 10, {
+}, CHAT_HISTORY_POLL_MS, {
 	immediate: false,
 	afterMounted: true,
 });

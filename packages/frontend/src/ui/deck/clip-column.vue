@@ -44,6 +44,7 @@ provide('currentClip', clip);
 const paginator = markRaw(new Paginator('clips/notes', {
 	limit: 10,
 	canSearch: true,
+	useShallowRef: true,
 	computedParams: computed(() => props.column.clipId ? { clipId: props.column.clipId } : null),
 }));
 

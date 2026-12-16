@@ -6,6 +6,92 @@
 import { ref, watch, onBeforeUnmount } from 'vue';
 import type { Ref } from 'vue';
 
+type DelegatedTooltipEntry = {
+	onMouseover: () => void;
+	onMouseleave: () => void;
+	onTouchstart: () => void;
+	onTouchend: () => void;
+	onClick: () => void;
+};
+
+const tooltipRegistry = new WeakMap<HTMLElement, DelegatedTooltipEntry>();
+let delegationInstalled = false;
+let activeHoveredEl: HTMLElement | null = null;
+let activeTouchedEl: HTMLElement | null = null;
+
+function resolveRegisteredElement(target: EventTarget | null): HTMLElement | null {
+	let cur = target instanceof Element ? target : null;
+	while (cur) {
+		if (cur instanceof HTMLElement && tooltipRegistry.has(cur)) {
+			return cur;
+		}
+		cur = cur.parentElement;
+	}
+	return null;
+}
+
+function ensureGlobalTooltipDelegation(): void {
+	if (delegationInstalled || typeof window === 'undefined') return;
+	delegationInstalled = true;
+	const doc = window.document;
+
+	doc.addEventListener('mouseover', (ev) => {
+		const nextEl = resolveRegisteredElement(ev.target);
+		if (nextEl === activeHoveredEl) return;
+		if (activeHoveredEl != null) {
+			tooltipRegistry.get(activeHoveredEl)?.onMouseleave();
+		}
+		activeHoveredEl = nextEl;
+		if (nextEl != null) {
+			tooltipRegistry.get(nextEl)?.onMouseover();
+		}
+	}, { passive: true });
+
+	doc.addEventListener('mouseout', (ev) => {
+		if (activeHoveredEl == null) return;
+		const related = ev.relatedTarget;
+		if (related instanceof Node && activeHoveredEl.contains(related)) return;
+		const nextEl = resolveRegisteredElement(related);
+		if (nextEl === activeHoveredEl) return;
+		tooltipRegistry.get(activeHoveredEl)?.onMouseleave();
+		activeHoveredEl = nextEl;
+		if (nextEl != null) {
+			tooltipRegistry.get(nextEl)?.onMouseover();
+		}
+	}, { passive: true });
+
+	doc.addEventListener('touchstart', (ev) => {
+		const nextEl = resolveRegisteredElement(ev.target);
+		if (activeTouchedEl != null && activeTouchedEl !== nextEl) {
+			tooltipRegistry.get(activeTouchedEl)?.onTouchend();
+		}
+		activeTouchedEl = nextEl;
+		if (nextEl != null) {
+			tooltipRegistry.get(nextEl)?.onTouchstart();
+		}
+	}, { passive: true });
+
+	doc.addEventListener('touchend', () => {
+		if (activeTouchedEl == null) return;
+		tooltipRegistry.get(activeTouchedEl)?.onTouchend();
+		activeTouchedEl = null;
+	}, { passive: true });
+
+	doc.addEventListener('touchcancel', () => {
+		if (activeTouchedEl == null) return;
+		tooltipRegistry.get(activeTouchedEl)?.onTouchend();
+		activeTouchedEl = null;
+	}, { passive: true });
+
+	doc.addEventListener('click', (ev) => {
+		const hit = resolveRegisteredElement(ev.target) ?? activeHoveredEl;
+		if (hit != null) {
+			tooltipRegistry.get(hit)?.onClick();
+			if (activeHoveredEl === hit) activeHoveredEl = null;
+		}
+	}, { passive: true });
+}
+
 export function useTooltip(
 	elRef: Ref<HTMLElement | { $el: HTMLElement } | null | undefined>,
 	onShow: (showing: Ref<boolean>) => void,
@@ -90,20 +176,25 @@ export function useTooltip(
 		close();
 	};
 
-	const addListeners = (el: HTMLElement) => {
-		el.addEventListener('mouseover', onMouseover, { passive: true });
-		el.addEventListener('mouseleave', onMouseleave, { passive: true });
-		el.addEventListener('touchstart', onTouchstart, { passive: true });
-		el.addEventListener('touchend', onTouchend, { passive: true });
-		el.addEventListener('click', close, { passive: true });
+	const entry: DelegatedTooltipEntry = {
+		onMouseover,
+		onMouseleave,
+		onTouchstart,
+		onTouchend,
+		onClick: close,
 	};
 
-	const removeListeners = (el: HTMLElement) => {
-		el.removeEventListener('mouseover', onMouseover);
-		el.removeEventListener('mouseleave', onMouseleave);
-		el.removeEventListener('touchstart', onTouchstart);
-		el.removeEventListener('touchend', onTouchend);
-		el.removeEventListener('click', close);
+	const registerElement = (el: HTMLElement) => {
+		ensureGlobalTooltipDelegation();
+		tooltipRegistry.set(el, entry);
+	};
+
+	const unregisterElement = (el: HTMLElement) => {
+		if (tooltipRegistry.get(el) === entry) {
+			tooltipRegistry.delete(el);
+		}
+		if (activeHoveredEl === el) activeHoveredEl = null;
+		if (activeTouchedEl === el) activeTouchedEl = null;
 	};
 
 	let boundEl: HTMLElement | null = null;
@@ -111,11 +202,11 @@ export function useTooltip(
 	watch(() => elRef.value == null ? null : elRef.value instanceof Element ? elRef.value : elRef.value.$el, (el) => {
 		if (el === boundEl) return;
 		if (boundEl != null) {
-			removeListeners(boundEl);
+			unregisterElement(boundEl);
 			onMouseleave();
 		}
 		boundEl = el;
-		if (boundEl != null) addListeners(boundEl);
+		if (boundEl != null) registerElement(boundEl);
 	}, {
 		immediate: true,
 		flush: 'post',
@@ -126,7 +217,7 @@ export function useTooltip(
 		window.clearTimeout(timeoutId);
 		close();
 		if (boundEl != null) {
-			removeListeners(boundEl);
+			unregisterElement(boundEl);
 			boundEl = null;
 		}
 	});

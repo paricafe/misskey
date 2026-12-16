@@ -354,6 +354,7 @@ const reactionTabType = ref<string | null>(null);
 
 const renotesPaginator = markRaw(new Paginator('notes/renotes', {
 	limit: 10,
+	useShallowRef: true,
 	params: {
 		noteId: appearNote.id,
 	},
@@ -361,6 +362,7 @@ const renotesPaginator = markRaw(new Paginator('notes/renotes', {
 
 const reactionsPaginator = markRaw(new Paginator('notes/reactions', {
 	limit: 10,
+	useShallowRef: true,
 	computedParams: computed(() => ({
 		noteId: appearNote.id,
 		type: reactionTabType.value,

@@ -60,6 +60,7 @@ const favorited = ref(false);
 const paginator = markRaw(new Paginator('clips/notes', {
 	limit: 10,
 	canSearch: true,
+	useShallowRef: true,
 	computedParams: computed(() => ({
 		clipId: props.clipId,
 	})),

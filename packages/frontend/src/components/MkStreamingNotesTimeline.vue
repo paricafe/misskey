@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkError v-else-if="paginator.error.value" @retry="props.cacheEntry ? props.cacheEntry.ensureInitialized() : paginator.init()"/>
 
-	<div v-else-if="paginator.items.value.length === 0" key="_empty_">
+	<div v-else-if="virtualItems.length === 0" key="_empty_">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
 	</div>
 
@@ -48,7 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</MkVirtualList>
 		<div
 			v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value"
-			:key="paginator.items.value.at(-1)?.id"
+			:key="virtualItems.at(-1)?.id"
 			v-appear="onReachBottom"
 			aria-hidden="true"
 			style="height: 1px"
@@ -215,11 +215,13 @@ const displayedItems = hasCacheEntry ? shallowRef<(Misskey.entities.Note & Missk
 if (displayedItems != null) {
 	let hasInitialSnapshot = displayedItems.value.length > 0;
 	watchEffect(() => {
-		const items = paginator.items.value;
 		const visible = isPanelVisible.value;
-		if (visible || (!hasInitialSnapshot && items.length > 0)) {
-			displayedItems.value = [...items];
-			hasInitialSnapshot = items.length > 0;
+		if (visible || !hasInitialSnapshot) {
+			const items = paginator.items.value;
+			if (visible || items.length > 0) {
+				displayedItems.value = [...items];
+				hasInitialSnapshot = items.length > 0;
+			}
 		}
 	});
 }
@@ -244,7 +246,7 @@ const SYNC_SHOW_DELAY_MS = 150;
 const SYNC_MIN_VISIBLE_MS = 250;
 const isSyncingOverlay = computed(() => (
 	(props.cacheEntry ? props.cacheEntry.isSyncing.value : (paginator.fetchingNewer.value || paginator.refreshing.value))
-	&& paginator.items.value.length > 0
+	&& virtualItems.value.length > 0
 ));
 const showSyncOverlay = ref(false);
 let syncDelayTimer: number | null = null;

@@ -797,4 +797,59 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			localEntry.dispose();
 		}
 	});
+
+	test('MkTimelineSwiper mounts only the active slide and omits non-passive touchmove when enabled=false', async () => {
+		const tabs = [
+			{ key: '__pari_event__' },
+			{ key: 'home' },
+			{ key: 'local' },
+		];
+		const activeTab = ref('home');
+		const enabled = ref(false);
+		const mountedSlides = new Set<string>();
+		const wrapper = document.createElement('div');
+		document.body.append(wrapper);
+
+		const addListenerSpy = vi.spyOn(HTMLElement.prototype, 'addEventListener');
+		const SlideProbe = defineComponent({
+			props: { tabKey: { type: String, required: true } },
+			setup(props) {
+				mountedSlides.add(props.tabKey);
+				return () => h('div', { 'data-probe': props.tabKey });
+			},
+		});
+
+		const app = createApp({
+			render: () => h(MkTimelineSwiper, {
+				tab: activeTab.value,
+				'onUpdate:tab': (val: string) => { activeTab.value = val; },
+				tabs,
+				enabled: enabled.value,
+			}, {
+				slide: ({ tabKey }: { tabKey: string }) => h(SlideProbe, { key: tabKey, tabKey }),
+			}),
+		});
+
+		app.mount(wrapper);
+		await flush();
+
+		try {
+			expect([...mountedSlides]).toEqual(['home']);
+			const nonPassiveTouchMoveCalls = addListenerSpy.mock.calls.filter(
+				([type, , opts]) => type === 'touchmove' && typeof opts === 'object' && opts != null && (opts as AddEventListenerOptions).passive === false,
+			);
+			expect(nonPassiveTouchMoveCalls).toHaveLength(0);
+
+			enabled.value = true;
+			await flush();
+			expect(mountedSlides.has('__pari_event__')).toBe(true);
+			expect(mountedSlides.has('local')).toBe(true);
+			const eventSlide = wrapper.querySelector<HTMLElement>('[data-timeline-slide="__pari_event__"]')!;
+			expect(eventSlide.hasAttribute('inert')).toBe(true);
+		} finally {
+			app.unmount();
+			addListenerSpy.mockRestore();
+			wrapper.remove();
+		}
+	});
 });

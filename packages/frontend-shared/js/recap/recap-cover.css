@@ -82,6 +82,10 @@
 	animation: pariRecapCoverSpin 28s linear infinite;
 }
 
+.pari-recap-cover-wrap--inactive .pari-recap-cover-ring {
+	animation-play-state: paused;
+}
+
 @keyframes pariRecapCoverSpin {
 	from { transform: rotate(0deg); }
 	to { transform: rotate(360deg); }

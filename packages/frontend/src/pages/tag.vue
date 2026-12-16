@@ -37,6 +37,7 @@ const props = defineProps<{
 
 const paginator = markRaw(new Paginator('notes/search-by-tag', {
 	limit: 10,
+	useShallowRef: true,
 	computedParams: computed(() => ({
 		tag: props.tag,
 	})),

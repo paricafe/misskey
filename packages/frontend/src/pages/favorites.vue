@@ -27,6 +27,7 @@ import { Paginator } from '@/utility/paginator.js';
 
 const paginator = markRaw(new Paginator('i/favorites', {
 	limit: 10,
+	useShallowRef: true,
 }));
 
 definePage(() => ({

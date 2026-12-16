@@ -14,13 +14,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:enterToClass="prefer.s.animation && props.transition?.enterToClass || undefined"
 		:leaveFromClass="prefer.s.animation && props.transition?.leaveFromClass || undefined"
 	>
+		<div
+			v-if="props.onlyAvgColor"
+			v-show="hide"
+			key="avg"
+			:class="$style.canvas"
+			:style="avgColorStyle"
+		></div>
 		<MkBlurhash
+			v-else
 			key="canvas"
 			:class="$style.canvas"
 			:blurhash="hash ?? null"
 			:height="props.height"
 			:width="props.width"
-			:onlyAvgColor="props.onlyAvgColor"
+			:onlyAvgColor="false"
 			:show="hide"
 		/>
 		<img
@@ -47,6 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, inject, useTemplateRef, watch, ref } from 'vue';
+import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { hasDecodedImage, markImageDecoded } from '@/utility/decoded-image-cache.js';
@@ -94,6 +103,11 @@ const effectiveSrc = computed(() => (
 const img = useTemplateRef('img');
 const loaded = ref(Boolean(effectiveSrc.value && hasDecodedImage(effectiveSrc.value)));
 const hide = computed(() => !loaded.value || props.forceBlurhash);
+const avgColorStyle = computed(() => {
+	if (!props.onlyAvgColor || !props.hash) return undefined;
+	const color = extractAvgColorFromBlurhash(props.hash);
+	return color ? { backgroundColor: color } : undefined;
+});
 
 function markLoaded(src: string) {
 	if (effectiveSrc.value !== src) return;

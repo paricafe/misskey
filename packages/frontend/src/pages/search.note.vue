@@ -135,6 +135,7 @@ import MkNotesTimeline from '@/components/MkNotesTimeline.vue';
 import MkRadios from '@/components/MkRadios.vue';
 import MkUserCardMini from '@/components/MkUserCardMini.vue';
 import { Paginator } from '@/utility/paginator.js';
+import type { IPaginator } from '@/utility/paginator.js';
 import type { MkRadiosOption } from '@/components/MkRadios.vue';
 
 const props = withDefaults(defineProps<{
@@ -152,7 +153,7 @@ const props = withDefaults(defineProps<{
 const router = useRouter();
 
 const key = ref(0);
-const paginator = shallowRef<Paginator<'notes/search'> | null>(null);
+const paginator = shallowRef<IPaginator<Misskey.entities.Note> | null>(null);
 
 const searchQuery = ref(toRef(props, 'query').value);
 const hostInput = ref(toRef(props, 'host').value);
@@ -353,6 +354,7 @@ async function search() {
 
 	paginator.value = markRaw(new Paginator('notes/search', {
 		limit: 10,
+		useShallowRef: true,
 		params: {
 			...searchParams.value,
 		},

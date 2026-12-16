@@ -26,6 +26,7 @@ defineProps<{
 
 const paginator = markRaw(new Paginator('notes/mentions', {
 	limit: 10,
+	useShallowRef: true,
 }));
 
 function reloadTimeline() {

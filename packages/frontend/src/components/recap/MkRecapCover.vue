@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div ref="wrapEl" class="pari-recap-cover-wrap pari-recap-cover-wrap--bleed">
+<div ref="wrapEl" :class="['pari-recap-cover-wrap', 'pari-recap-cover-wrap--bleed', { 'pari-recap-cover-wrap--inactive': !props.active }]">
 	<section class="pari-recap-cover-card" :aria-label="i18n.tsx._recap.tabTitle({ year: RECAP_YEAR })">
 		<div ref="logoBoxEl" class="pari-recap-cover-logo-box" aria-hidden="true">
 			<svg ref="ringSvgEl" class="pari-recap-cover-ring" viewBox="0 0 280 280">
@@ -121,12 +121,27 @@ function onCoverTouchMove(ev: TouchEvent): void {
 	}
 }
 
+let coverEventsBoundEl: HTMLDivElement | null = null;
+
+function syncCoverEventListeners(): void {
+	const targetEl = props.active ? (wrapEl.value ?? null) : null;
+	if (coverEventsBoundEl === targetEl) return;
+	if (coverEventsBoundEl != null) {
+		coverEventsBoundEl.removeEventListener('wheel', onCoverWheel);
+		coverEventsBoundEl.removeEventListener('touchstart', onCoverTouchStart);
+		coverEventsBoundEl.removeEventListener('touchmove', onCoverTouchMove);
+		coverEventsBoundEl = null;
+	}
+	if (targetEl != null) {
+		targetEl.addEventListener('wheel', onCoverWheel, { passive: false });
+		targetEl.addEventListener('touchstart', onCoverTouchStart, { passive: true });
+		targetEl.addEventListener('touchmove', onCoverTouchMove, { passive: false });
+		coverEventsBoundEl = targetEl;
+	}
+}
+
 onMounted(() => {
-	const el = wrapEl.value;
-	if (!el) return;
-	el.addEventListener('wheel', onCoverWheel, { passive: false });
-	el.addEventListener('touchstart', onCoverTouchStart, { passive: true });
-	el.addEventListener('touchmove', onCoverTouchMove, { passive: false });
+	syncCoverEventListeners();
 });
 
 async function fetchRecap(): Promise<RecapData | null> {
@@ -153,6 +168,7 @@ async function fetchRecap(): Promise<RecapData | null> {
 }
 
 watch(() => props.active, (isActive) => {
+	syncCoverEventListeners();
 	if (isActive && !recapData.value && !loading.value) {
 		void fetchRecap();
 	}
@@ -245,11 +261,11 @@ async function onEnterClick(): Promise<void> {
 }
 
 onUnmounted(() => {
-	const el = wrapEl.value;
-	if (el) {
-		el.removeEventListener('wheel', onCoverWheel);
-		el.removeEventListener('touchstart', onCoverTouchStart);
-		el.removeEventListener('touchmove', onCoverTouchMove);
+	if (coverEventsBoundEl != null) {
+		coverEventsBoundEl.removeEventListener('wheel', onCoverWheel);
+		coverEventsBoundEl.removeEventListener('touchstart', onCoverTouchStart);
+		coverEventsBoundEl.removeEventListener('touchmove', onCoverTouchMove);
+		coverEventsBoundEl = null;
 	}
 	closeFullscreen(false);
 });

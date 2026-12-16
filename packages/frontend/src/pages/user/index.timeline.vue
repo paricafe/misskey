@@ -39,6 +39,7 @@ const tab = ref<'featured' | 'notes' | 'all' | 'files'>('all');
 
 const featuredPaginator = markRaw(new Paginator('users/featured-notes', {
 	limit: 10,
+	useShallowRef: true,
 	params: {
 		userId: props.user.id,
 	},
@@ -46,6 +47,7 @@ const featuredPaginator = markRaw(new Paginator('users/featured-notes', {
 
 const notesPaginator = markRaw(new Paginator('users/notes', {
 	limit: 10,
+	useShallowRef: true,
 	computedParams: computed(() => ({
 		userId: props.user.id,
 		withRenotes: tab.value === 'all',

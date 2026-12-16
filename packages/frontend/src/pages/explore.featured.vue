@@ -28,11 +28,13 @@ import { Paginator } from '@/utility/paginator.js';
 
 const paginatorForNotes = markRaw(new Paginator('notes/featured', {
 	limit: 10,
+	useShallowRef: true,
 }));
 
 const paginatorForPolls = markRaw(new Paginator('notes/polls/recommendation', {
 	limit: 10,
 	offsetMode: true,
+	useShallowRef: true,
 	params: {
 		excludeChannels: true,
 	},

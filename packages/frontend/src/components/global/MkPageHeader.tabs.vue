@@ -96,10 +96,20 @@ const tabRefs: Record<string, HTMLElement | null> = {};
 let mousedownWasActive: boolean | null = null;
 const swipeHint = inject(DI.timelineSwipeHint, null);
 
+let cachedSwipePair: {
+	fromKey: string;
+	toKey: string;
+	fromLeft: number;
+	toLeft: number;
+	fromWidth: number;
+	toWidth: number;
+} | null = null;
+
 function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number } | null): void {
 	const hl = tabHighlightEl.value;
 	if (!hl) return;
 	if (!hint) {
+		cachedSwipePair = null;
 		hl.style.left = '';
 		hl.style.width = '';
 		hl.style.transition = '';
@@ -109,20 +119,29 @@ function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number
 		}
 		return;
 	}
-	const parent = hl.parentElement;
-	const fromEl = tabRefs[hint.fromKey];
-	const toEl = tabRefs[hint.toKey];
-	if (!parent || !fromEl || !toEl) return;
-	const parentRect = parent.getBoundingClientRect();
-	const fromRect = fromEl.getBoundingClientRect();
-	const toRect = toEl.getBoundingClientRect();
+	if (!cachedSwipePair || cachedSwipePair.fromKey !== hint.fromKey || cachedSwipePair.toKey !== hint.toKey) {
+		const parent = hl.parentElement;
+		const fromEl = tabRefs[hint.fromKey];
+		const toEl = tabRefs[hint.toKey];
+		if (!parent || !fromEl || !toEl) return;
+		const parentRect = parent.getBoundingClientRect();
+		const fromRect = fromEl.getBoundingClientRect();
+		const toRect = toEl.getBoundingClientRect();
+		const scrollLeft = parent.scrollLeft;
+		cachedSwipePair = {
+			fromKey: hint.fromKey,
+			toKey: hint.toKey,
+			fromLeft: fromRect.left - parentRect.left + scrollLeft,
+			toLeft: toRect.left - parentRect.left + scrollLeft,
+			fromWidth: fromRect.width,
+			toWidth: toRect.width,
+		};
+		hl.style.setProperty('position-anchor', 'none');
+		hl.style.transition = 'none';
+	}
 	const p = Math.max(0, Math.min(1, hint.progress));
-	const fromLeft = fromRect.left - parentRect.left + parent.scrollLeft;
-	const toLeft = toRect.left - parentRect.left + parent.scrollLeft;
-	const left = fromLeft + (toLeft - fromLeft) * p;
-	const width = fromRect.width + (toRect.width - fromRect.width) * p;
-	hl.style.setProperty('position-anchor', 'none');
-	hl.style.transition = 'none';
+	const left = cachedSwipePair.fromLeft + (cachedSwipePair.toLeft - cachedSwipePair.fromLeft) * p;
+	const width = cachedSwipePair.fromWidth + (cachedSwipePair.toWidth - cachedSwipePair.fromWidth) * p;
 	hl.style.left = `${left}px`;
 	hl.style.width = `${width}px`;
 }
