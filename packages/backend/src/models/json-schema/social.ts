@@ -50,6 +50,7 @@ export const packedChannelSchema = s.bareObj({
 	notesCount: s.num(),
 	isSensitive: s.bool(),
 	allowRenoteToExternal: s.bool(),
+	broadcastToPublicTimeline: s.bool(),
 	federationEnabled: s.bool(),
 	handle: s.strN(),
 	postPolicy: s.en(['open', 'followers', 'local_only']),

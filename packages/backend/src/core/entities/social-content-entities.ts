@@ -161,6 +161,7 @@ export class ChannelEntityService {
 			notesCount: channel.notesCount,
 			isSensitive: channel.isSensitive,
 			allowRenoteToExternal: channel.allowRenoteToExternal,
+			broadcastToPublicTimeline: channel.broadcastToPublicTimeline ?? false,
 			federationEnabled: channel.federationEnabled ?? false,
 			handle: channel.handle ?? null,
 			postPolicy: channel.postPolicy ?? 'followers',

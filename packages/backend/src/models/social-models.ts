@@ -154,6 +154,7 @@ export class MiChannel {
 	@int(0, { idx: true, comment: 'The count of users.' }) public usersCount: number;
 	@bool(false) public isSensitive: boolean;
 	@bool(true) public allowRenoteToExternal: boolean;
+	@bool(false, { idx: true, comment: 'Whether public notes in this channel are broadcast to local/hybrid/global timelines and author followers.' }) public broadcastToPublicTimeline: boolean;
 	@bool(false, { idx: true }) public federationEnabled: boolean;
 	@vcN(64, { comment: 'ActivityPub Group handle (ch_<slug>).' }) public handle: string | null;
 	@vcN(64, { comment: 'Lowercased ActivityPub Group handle.' }) public handleLower: string | null;

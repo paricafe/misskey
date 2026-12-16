@@ -2474,6 +2474,8 @@ _channel:
   federationAvatarDescription: "他サーバーでチャンネルアカウントとして表示されるアイコンです。未設定の場合はバナー画像が使用されます。"
   setAvatar: "アイコンを設定"
   removeAvatar: "アイコンを削除"
+  broadcastToPublicTimeline: "公開タイムラインにも配信する"
+  broadcastToPublicTimelineDescription: "オンにすると、チャンネル内の公開ノートがローカル・ソーシャル・グローバルタイムラインや投稿者のフォロワーにも表示されます。"
 
 _menuDisplay:
   sideFull: "横"

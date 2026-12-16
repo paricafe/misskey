@@ -2321,6 +2321,8 @@ _channel:
   federationAvatarDescription: "设置频道在外站显示为群组账号时的头像；未设置时默认使用频道横幅或站点图标。"
   setAvatar: "设置头像"
   removeAvatar: "移除头像"
+  broadcastToPublicTimeline: "公开推送到全站时间线"
+  broadcastToPublicTimelineDescription: "开启后，频道内的公开帖文也会推送到本地/综合/全局时间线，以及作者的关注者主页时间线（即使对方未关注本频道）。"
 _menuDisplay:
   sideFull: "横向"
   sideIcon: "横向（图标）"

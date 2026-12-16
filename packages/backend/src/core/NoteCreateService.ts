@@ -487,7 +487,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 		const isDirectMessage = isDirectMessageNote(note);
 		this.incNotesCountOfUser(user);
-		if (!isDirectMessage) this.pushToTl(note, user);
+		if (!isDirectMessage) this.pushToTl(note, user, data.channel);
 
 		const matchedAntennas = isDirectMessage
 			? Promise.resolve([])
@@ -704,7 +704,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private async pushToTl(note: MiNote, user: { id: MiUser['id']; host: MiUser['host'] }) {
+	private async pushToTl(note: MiNote, user: { id: MiUser['id']; host: MiUser['host'] }, channel?: MiChannel | null) {
 		if (!this.meta.enableFanoutTimeline) return;
 		const r = this.redisForTimelines.pipeline();
 		const hasFiles = note.fileIds.length > 0;
@@ -740,13 +740,38 @@ export class NoteCreateService implements OnApplicationShutdown {
 					pushPair(`homeTimeline:${f.followerId}`, `homeTimelineWithFiles:${f.followerId}`, this.meta.perUserHomeTimelineCacheMax);
 				}
 			} else {
-				const channelFollowings = await this.channelFollowingsRepository.createQueryBuilder('cf')
-					.innerJoin('user', 'u', 'u.id = cf."followerId"')
-					.select('cf."followerId"', 'followerId')
-					.where('cf."followeeId" = :channelId', { channelId: note.channelId })
-					.andWhere('u.host IS NULL')
-					.getRawMany<{ followerId: string }>();
-				for (const cf of channelFollowings) pushPair(`homeTimeline:${cf.followerId}`, `homeTimelineWithFiles:${cf.followerId}`, this.meta.perUserHomeTimelineCacheMax);
+				const broadcastPublic = Boolean(channel?.broadcastToPublicTimeline) && note.visibility === 'public';
+				const [channelFollowings, authorFollowings] = await Promise.all([
+					this.channelFollowingsRepository.createQueryBuilder('cf')
+						.innerJoin('user', 'u', 'u.id = cf."followerId"')
+						.select('cf."followerId"', 'followerId')
+						.where('cf."followeeId" = :channelId', { channelId: note.channelId })
+						.andWhere('u.host IS NULL')
+						.getRawMany<{ followerId: string }>(),
+					broadcastPublic
+						? this.followingsRepository.find({
+							where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
+							select: { followerId: true, withReplies: true },
+						})
+						: Promise.resolve([]),
+				]);
+				const targetHomeIds = new Set<string>(channelFollowings.map(cf => cf.followerId));
+				if (broadcastPublic) {
+					if (note.userHost == null) targetHomeIds.add(user.id);
+					for (const f of authorFollowings) {
+						if (isReply(note, f.followerId) && !f.withReplies) continue;
+						targetHomeIds.add(f.followerId);
+					}
+					if (note.userHost == null) {
+						if (isReply(note)) {
+							this.fanoutTimelineService.push('localTimelineWithReplies', note.id, 300, r);
+							if (note.replyUserHost == null) this.fanoutTimelineService.push(`localTimelineWithReplyTo:${note.replyUserId}`, note.id, 300 / 10, r);
+						} else {
+							pushPair('localTimeline', 'localTimelineWithFiles', 1000);
+						}
+					}
+				}
+				for (const uid of targetHomeIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
 			}
 		} else {
 			// eslint-disable-next-line prefer-const

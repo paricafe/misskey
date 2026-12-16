@@ -4674,6 +4674,7 @@ export type components = {
                 color: string;
                 isSensitive: boolean;
                 allowRenoteToExternal: boolean;
+                broadcastToPublicTimeline?: boolean;
                 federationEnabled?: boolean;
                 userId: string | null;
             } | null;
@@ -4736,6 +4737,7 @@ export type components = {
                 color: string;
                 isSensitive: boolean;
                 allowRenoteToExternal: boolean;
+                broadcastToPublicTimeline?: boolean;
                 federationEnabled?: boolean;
                 userId: string | null;
             } | null;
@@ -5216,6 +5218,7 @@ export type components = {
             notesCount: number;
             isSensitive: boolean;
             allowRenoteToExternal: boolean;
+            broadcastToPublicTimeline: boolean;
             federationEnabled: boolean;
             handle: string | null;
             /** @enum {string} */
@@ -15408,6 +15411,7 @@ export interface operations {
                     color?: string;
                     isSensitive?: boolean | null;
                     allowRenoteToExternal?: boolean | null;
+                    broadcastToPublicTimeline?: boolean | null;
                     federationEnabled?: boolean | null;
                     handle?: string | null;
                     /** @enum {string} */
@@ -16482,6 +16486,7 @@ export interface operations {
                     color?: string;
                     isSensitive?: boolean | null;
                     allowRenoteToExternal?: boolean | null;
+                    broadcastToPublicTimeline?: boolean | null;
                     federationEnabled?: boolean | null;
                     handle?: string | null;
                     /** @enum {string} */

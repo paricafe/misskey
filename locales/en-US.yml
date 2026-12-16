@@ -2321,6 +2321,8 @@ _channel:
   federationAvatarDescription: "Avatar shown for this channel's federated actor on remote servers. Falls back to the channel banner if unset."
   setAvatar: "Set avatar"
   removeAvatar: "Remove avatar"
+  broadcastToPublicTimeline: "Broadcast public notes to public timelines"
+  broadcastToPublicTimelineDescription: "When enabled, public notes in this channel also appear on local, social, and global timelines as well as in the author's followers' home timelines."
 _menuDisplay:
   sideFull: "Side"
   sideIcon: "Side (Icons)"

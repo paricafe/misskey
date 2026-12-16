@@ -174,7 +174,8 @@ function createFixture(overrides: {
 			actor: `https://pari.cafe/channels/${channel.id}`,
 			published: (publishedAt ?? new Date()).toISOString(),
 			object: note.uri || `https://pari.cafe/notes/${note.id}`,
-			cc: [`https://pari.cafe/channels/${channel.id}/followers`, ...(authorUri ? [authorUri] : [])],
+			to: [`https://pari.cafe/channels/${channel.id}/followers`],
+			cc: ['https://www.w3.org/ns/activitystreams#Public', ...(authorUri ? [authorUri] : [])],
 		})),
 		renderChannelUndo: vi.fn((object: any, channel: any) => ({
 			type: 'Undo',
@@ -223,6 +224,7 @@ function makeChannel(overrides: Partial<MiChannel> = {}): MiChannel {
 		usersCount: 2,
 		isSensitive: false,
 		allowRenoteToExternal: true,
+		broadcastToPublicTimeline: false,
 		federationEnabled: true,
 		handle: 'ch_coffee',
 		handleLower: 'ch_coffee',

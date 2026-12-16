@@ -9463,6 +9463,14 @@ export interface Locale extends ILocale {
          * アイコンを削除
          */
         "removeAvatar": string;
+        /**
+         * 公開タイムラインにも配信する
+         */
+        "broadcastToPublicTimeline": string;
+        /**
+         * オンにすると、チャンネル内の公開ノートがローカル・ソーシャル・グローバルタイムラインや投稿者のフォロワーにも表示されます。
+         */
+        "broadcastToPublicTimelineDescription": string;
     };
     "_menuDisplay": {
         /**

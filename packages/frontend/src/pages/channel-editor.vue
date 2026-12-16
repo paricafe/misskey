@@ -27,6 +27,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<template #label>{{ i18n.ts._channel.allowRenoteToExternal }}</template>
 			</MkSwitch>
 
+			<MkSwitch v-model="broadcastToPublicTimeline">
+				<template #label><i class="ti ti-broadcast" style="margin-right: 4px;"></i>{{ i18n.ts._channel.broadcastToPublicTimeline }}</template>
+				<template #caption>{{ i18n.ts._channel.broadcastToPublicTimelineDescription }}</template>
+			</MkSwitch>
+
 			<MkSwitch v-model="federationEnabled" :disabled="!allowRenoteToExternal || instance.federation === 'none'">
 				<template #label><i class="ti ti-world" style="margin-right: 4px;"></i>{{ i18n.ts._channel.federationEnabled }}</template>
 				<template #caption>{{ i18n.ts._channel.federationDescription }}</template>
@@ -170,6 +175,7 @@ const avatarId = ref<string | null>(null);
 const color = ref('#000');
 const isSensitive = ref(false);
 const allowRenoteToExternal = ref(true);
+const broadcastToPublicTimeline = ref(false);
 const federationEnabled = ref(false);
 const handleSlug = ref('');
 const postPolicy = ref<'open' | 'followers' | 'local_only'>('followers');
@@ -226,6 +232,7 @@ async function fetchChannel() {
 	pinnedNoteIds.value = result.pinnedNoteIds;
 	color.value = result.color;
 	allowRenoteToExternal.value = result.allowRenoteToExternal;
+	broadcastToPublicTimeline.value = result.broadcastToPublicTimeline;
 	federationEnabled.value = result.federationEnabled;
 	handleSlug.value = result.handle ? result.handle.replace(/^ch_/i, '') : '';
 	postPolicy.value = result.postPolicy;
@@ -302,6 +309,7 @@ function save() {
 		color: color.value,
 		isSensitive: isSensitive.value,
 		allowRenoteToExternal: allowRenoteToExternal.value,
+		broadcastToPublicTimeline: broadcastToPublicTimeline.value,
 		federationEnabled: federationEnabled.value,
 		handle: cleanedSlug ? cleanedSlug : null,
 		postPolicy: postPolicy.value,

@@ -58,6 +58,7 @@ export function PakkiChannelEditorPage({
 	const [color, setColor] = useState('#000000');
 	const [isSensitive, setIsSensitive] = useState(false);
 	const [allowRenoteToExternal, setAllowRenoteToExternal] = useState(true);
+	const [broadcastToPublicTimeline, setBroadcastToPublicTimeline] = useState(false);
 	const [federationEnabled, setFederationEnabled] = useState(false);
 	const [handleSlug, setHandleSlug] = useState('');
 	const [postPolicy, setPostPolicy] = useState<'open' | 'followers' | 'local_only'>('followers');
@@ -101,6 +102,7 @@ export function PakkiChannelEditorPage({
 				setColor(normalizeHexColor(res.color));
 				setIsSensitive(res.isSensitive);
 				setAllowRenoteToExternal(res.allowRenoteToExternal);
+				setBroadcastToPublicTimeline(Boolean(res.broadcastToPublicTimeline));
 				setFederationEnabled(Boolean(res.federationEnabled));
 				setHandleSlug(res.handle ? res.handle.replace(/^ch_/i, '') : '');
 				setPostPolicy(res.postPolicy ?? 'followers');
@@ -264,6 +266,7 @@ export function PakkiChannelEditorPage({
 			color: normalizeHexColor(color),
 			isSensitive,
 			allowRenoteToExternal,
+			broadcastToPublicTimeline,
 			federationEnabled,
 			handle: cleanedSlug ? cleanedSlug : null,
 			postPolicy,
@@ -283,7 +286,7 @@ export function PakkiChannelEditorPage({
 			bridge?.actions.invalidateCache?.('followedChannels');
 			bridge?.actions.navigate(`/channels/${created.id}`);
 		}
-	}, [allowRenoteToExternal, avatarId, bannerId, bridge, color, decodedId, description, federationEnabled, handleSlug, isSensitive, name, pinnedNoteIds, postPolicy]);
+	}, [allowRenoteToExternal, avatarId, bannerId, bridge, broadcastToPublicTimeline, color, decodedId, description, federationEnabled, handleSlug, isSensitive, name, pinnedNoteIds, postPolicy]);
 
 	const handleArchive = useCallback(async () => {
 		if (!decodedId) return;
@@ -345,6 +348,12 @@ export function PakkiChannelEditorPage({
 						setAllowRenoteToExternal(next);
 						if (!next) setFederationEnabled(false);
 					},
+				}),
+				h(PakkiSwitch, {
+					checked: broadcastToPublicTimeline,
+					label: h('span', null, h('i', { className: 'ti ti-broadcast', style: { marginRight: '4px' }, 'aria-hidden': true }), pakkiI18n.ts._channel.broadcastToPublicTimeline),
+					caption: pakkiI18n.ts._channel.broadcastToPublicTimelineDescription,
+					onChange: setBroadcastToPublicTimeline,
 				}),
 				h(PakkiSwitch, {
 					checked: federationEnabled,
