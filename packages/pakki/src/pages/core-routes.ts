@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useRef } from 'react';
 import { subscribePakkiTimelineCacheInvalidation } from '../core/entity-store.js';
 import { registerPakkiReactRoute } from '../core/route-registry.js';
 import { h } from '../shell/h.js';
@@ -17,7 +16,6 @@ import { lazyNamedExport } from './shared/lazy-route.js';
 import { decodePathSegment } from './shared/route-url.js';
 import { PakkiTimelinePage } from './timeline/PakkiTimelinePage.js';
 import { PakkiUserPage } from './user/PakkiUserPage.js';
-import type { PakkiReactRouteRenderContext } from '../core/route-registry.js';
 import type { PakkiBridgeActions, PakkiUserSummary } from '../core/types.js';
 import type { TimelineReturn } from './timeline/PakkiTimelinePage.js';
 
@@ -33,19 +31,6 @@ export type PakkiBatch3RouteOptions = {
 	onNavigate?: (path: string) => void;
 };
 
-// Keep just the last feed's data across note routes, never its DOM or live subscriptions.
-function TimelineOrNote({ context, noteId, initialTab, savedFeeds }: {
-	context: PakkiReactRouteRenderContext;
-	noteId?: string;
-	initialTab?: string;
-	savedFeeds: Map<string, TimelineReturn>;
-}) {
-	const feed = useRef<TimelineReturn | null>(null);
-	return noteId
-		? h(PakkiNotePage, { key: noteId, noteId, initialTab })
-		: h(PakkiTimelinePage, { routeContext: context, returnRef: feed, savedFeeds });
-}
-
 export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {}): () => void {
 	const isSignedIn = options.isSignedIn ?? (() => true);
 	const getChatAvailability = options.getChatAvailability ?? (() => 'available');
@@ -60,7 +45,7 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 			id: 'pakki-batch3-home-timeline',
 			sharedMotion: true,
 			match: (normalizedPath) => (isSignedIn() && normalizedPath === '/' ? {} : null),
-			render: (_params, context) => h(TimelineOrNote, { context, savedFeeds }),
+			render: (_params, context) => h(PakkiTimelinePage, { routeContext: context, savedFeeds }),
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-timeline',
@@ -72,7 +57,7 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 				}
 				return null;
 			},
-			render: (_params, context) => h(TimelineOrNote, { context, savedFeeds }),
+			render: (_params, context) => h(PakkiTimelinePage, { routeContext: context, savedFeeds }),
 		}),
 		registerPakkiReactRoute({
 			id: 'pakki-batch3-note',
@@ -88,11 +73,10 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 				}
 				return params;
 			},
-			render: (params, context) => h(TimelineOrNote, {
-				context,
+			render: (params) => h(PakkiNotePage, {
+				key: params.noteId,
 				noteId: params.noteId,
 				initialTab: params.initialTab,
-				savedFeeds,
 			}),
 		}),
 		registerPakkiReactRoute({

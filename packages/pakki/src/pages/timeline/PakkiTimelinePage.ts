@@ -3,10 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
-import { getPakkiNote, ingestPakkiNotes, visiblePakkiNote } from '../../core/entity-store.js';
+import {
+	getPakkiNote, getPakkiTimelineCacheVersion, ingestPakkiNotes,
+	subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
+} from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
@@ -18,7 +21,7 @@ import { historyKey } from '../../ui/pakki-profile-origin.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
-import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
+import { FIRST_FETCH_LIMIT, usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTimelineQueue, usePakkiTimelineRecovery } from '../shared/PakkiTimelineQueue.js';
 import { PakkiTimelineEventPane } from '../events/PakkiTimelineEventPane.js';
@@ -40,7 +43,6 @@ export type PakkiTimelinePageSrcInput = PakkiTimelineSrc | 'hybrid' | 'channel' 
 
 export type TimelineReturn = {
 	history: string;
-	reloadKey: string;
 	page: PakkiPaginatorSnapshot<Misskey.entities.Note>;
 	list: PakkiVirtualListSnapshot | null;
 	expandedThreads: Set<string>;
@@ -48,7 +50,6 @@ export type TimelineReturn = {
 
 export type PakkiTimelinePageProps = {
 	routeContext?: PakkiReactRouteRenderContext;
-	returnRef?: RefObject<TimelineReturn | null>;
 	savedFeeds?: Map<string, TimelineReturn>;
 	src?: PakkiTimelinePageSrcInput;
 	listId?: string;
@@ -355,6 +356,9 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const shownRoute = useOptionalPakkiShownRoute();
+	const cacheVersion = useSyncExternalStore(
+		subscribePakkiTimelineCacheInvalidation, getPakkiTimelineCacheVersion, getPakkiTimelineCacheVersion,
+	);
 
 	const signedIn = Boolean(snapshot?.user);
 	const currentUserId = snapshot?.user?.id ?? '';
@@ -525,7 +529,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const panels = h(PakkiTabDeck<PakkiTimelineSrc>, {
 		kind: 'timeline',
 		...swipeProps,
-		key: JSON.stringify([currentUserId, rawFilter]),
+		key: JSON.stringify([currentUserId, rawFilter, cacheVersion]),
 		selected: isEventTabActive ? TIMELINE_EVENT_TAB_KEY : feed.key,
 		tabs: explicitInput.hasOverride ? [] : headerTabs,
 		animation: snapshot?.animation ?? true,
@@ -545,7 +549,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 			if (paneFeed.key !== key) return null;
 			return h(TimelinePane, {
 				...state, feed: paneFeed,
-				returnRef: props.returnRef,
+				cacheVersion,
 				savedFeeds: props.savedFeeds,
 				setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
 			});
@@ -583,7 +587,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 
 type TimelinePaneProps = PakkiTabPaneState & {
 	feed: PakkiTimelineFeedResolution;
-	returnRef?: RefObject<TimelineReturn | null>;
+	cacheVersion: number;
 	savedFeeds?: Map<string, TimelineReturn>;
 	setFailedSourceKeys: Dispatch<SetStateAction<ReadonlySet<string>>>;
 	handleSelectTimelineSrc: (key: PakkiTimelineSrc) => void;
@@ -593,7 +597,7 @@ type TimelinePaneProps = PakkiTabPaneState & {
 const MAX_SAVED_TIMELINE_FEEDS = 12;
 
 function TimelinePane({
-	active, visible, onReady, feed, returnRef, savedFeeds, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
+	active, visible, onReady, feed, cacheVersion, savedFeeds, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
 }: TimelinePaneProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
@@ -630,32 +634,43 @@ function TimelinePane({
 		return visible;
 	}, []);
 
-	const candidateSaved = active
-		? ((returnRef?.current?.reloadKey === reloadKey ? returnRef.current : null) ?? savedFeeds?.get(reloadKey) ?? null)
-		: null;
-	const exactHistoryMatch = Boolean(candidateSaved && candidateSaved.history === historyKey());
-	const saved = candidateSaved;
-	const listSnapshot = useRef(exactHistoryMatch ? (saved?.list ?? null) : null);
-	const expandedThreads = useMemo(() => (exactHistoryMatch && saved ? saved.expandedThreads : new Set<string>()), [reloadKey]);
-	const returning = useRef(exactHistoryMatch);
-	const restoreNotes = (notes: Misskey.entities.Note[]) => notes
-		.map(item => getPakkiNote(item.id) ?? item)
-		.filter((item): item is Misskey.entities.Note => visiblePakkiNote(item) != null);
+	const [initial, setInitial] = useState(() => {
+		const saved = active ? savedFeeds?.get(reloadKey) : null;
+		if (!saved) return null;
+		const restore = (items: Misskey.entities.Note[]) => items.map(item => getPakkiNote(item.id) ?? item);
+		// Only restore the pagination cursor when returning to the same reading position.
+		if (saved.history !== historyKey()) {
+			return { preview: visiblePageItems(restore(saved.page.items.slice(0, FIRST_FETCH_LIMIT))) };
+		}
+		return {
+			list: saved.list,
+			expandedThreads: saved.expandedThreads,
+			resume: {
+				...saved.page,
+				items: restore(saved.page.items),
+				aheadQueueItems: restore(saved.page.aheadQueueItems),
+			},
+		};
+	});
+	const listSnapshot = useRef(initial?.list ?? null);
+	const expandedThreads = useMemo(() => initial?.expandedThreads ?? new Set<string>(), [reloadKey]);
+	const returning = useRef(Boolean(initial?.resume));
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: feed.endpoint,
 		params: feed.apiParams,
 		enabled: feed.enabled,
-		resume: saved ? {
-			...saved.page,
-			items: restoreNotes(saved.page.items),
-			aheadQueueItems: exactHistoryMatch ? restoreNotes(saved.page.aheadQueueItems) : [],
-		} : undefined,
+		resume: initial?.resume,
 		reloadKey,
 		fetcher: paginatorFetcher,
 		onItemsFetched: filterFetchedItems,
 	});
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
+	const preview = paginator.fetching ? initial?.preview : null;
+
+	useEffect(() => {
+		if (initial && !paginator.fetching) setInitial(null);
+	}, [initial, paginator.fetching]);
 
 	useLayoutEffect(() => {
 		if (!active) return;
@@ -664,30 +679,23 @@ function TimelinePane({
 	}, [active, paginator.reload, reloadActive]);
 
 	useLayoutEffect(() => {
-		if (!active || (!returnRef && !savedFeeds)) return;
+		if (!active || !savedFeeds) return;
 		const history = historyKey();
-		if (returnRef) returnRef.current = null;
+		savedFeeds.delete(reloadKey);
 		return () => {
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
-			if (fetching || error || !items.length) return;
-			const snapshotEntry: TimelineReturn = {
-				history, reloadKey, list: listSnapshot.current, expandedThreads,
+			if (cacheVersion !== getPakkiTimelineCacheVersion() || fetching || error || !items.length) return;
+			savedFeeds.set(reloadKey, {
+				history, list: listSnapshot.current, expandedThreads,
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
-			};
-			if (savedFeeds) {
-				savedFeeds.delete(reloadKey);
-				savedFeeds.set(reloadKey, snapshotEntry);
-				while (savedFeeds.size > MAX_SAVED_TIMELINE_FEEDS) {
-					const oldest = savedFeeds.keys().next().value;
-					if (oldest === undefined) break;
-					savedFeeds.delete(oldest);
-				}
-			}
-			if (returnRef && history !== historyKey()) {
-				returnRef.current = snapshotEntry;
+			});
+			while (savedFeeds.size > MAX_SAVED_TIMELINE_FEEDS) {
+				const oldest = savedFeeds.keys().next().value;
+				if (oldest === undefined) break;
+				savedFeeds.delete(oldest);
 			}
 		};
-	}, [active, expandedThreads, reloadKey, returnRef, savedFeeds]);
+	}, [active, cacheVersion, expandedThreads, reloadKey, savedFeeds]);
 
 	useEffect(() => {
 		if (paginator.fetching) return;
@@ -831,8 +839,8 @@ function TimelinePane({
 			h(PakkiNoteProvider, { value: timelineNoteCtx },
 				h(PakkiNotesTimeline, {
 					key: `${feed.key}|${feed.filter.withSensitive ? 1 : 0}`,
-					paginator,
-					listSnapshot: returnRef ? listSnapshot : undefined,
+					paginator: preview?.length ? { ...paginator, items: preview, fetching: false } : paginator,
+					listSnapshot: savedFeeds ? listSnapshot : undefined,
 					live: active,
 					postedId,
 					withControl: false,

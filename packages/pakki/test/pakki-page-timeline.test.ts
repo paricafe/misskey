@@ -11,7 +11,7 @@ import {
 	clearPakkiEntityStore, getPakkiNote, isPakkiNoteDeleted, markPakkiNoteDeleted,
 	subscribePakkiNote, subscribePakkiUser,
 } from '../src/core/entity-store.js';
-import { createPakkiApiRuntime } from '../src/runtime/api.js';
+import { createPakkiApiRuntime, pakkiApi } from '../src/runtime/api.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { matchPakkiReactRoute, parsePakkiRouteContext } from '../src/core/route-registry.js';
@@ -321,6 +321,40 @@ async function flushMicrotasks(): Promise<void> {
 	});
 }
 
+function mountTimelineRoutes(request: PakkiApiRuntime['request']) {
+	const channels = makeChannelRegistry();
+	setPakkiApiRuntime({
+		request, requestGet: vi.fn(),
+		connectChannel: channels.connectChannel, subscribeNote: () => () => {},
+	});
+	const disposeRoutes = registerPakkiBatch3Routes();
+	const { bridge, emitSnapshot } = makeTestBridge();
+	const host = window.document.createElement('div');
+	window.document.body.append(host);
+	const root = createRoot(host);
+	const { state } = window.history;
+	const url = window.location.href;
+	return {
+		host,
+		channels,
+		show: async (fullPath: string, pakkiKey: string) => {
+			await act(async () => {
+				window.history.replaceState({ pakkiKey }, '', fullPath);
+				emitSnapshot({ fullPath, isTimelineRoute: fullPath === '/' });
+				const match = matchPakkiReactRoute(fullPath);
+				if (!match) throw new Error('Unexpected route ' + fullPath);
+				root.render(withProviders(match.entry.render(match.params, match.context) as React.ReactElement, bridge));
+			});
+		},
+		dispose: () => {
+			act(() => root.unmount());
+			host.remove();
+			disposeRoutes();
+			window.history.replaceState(state, '', url);
+		},
+	};
+}
+
 describe('PakkiTimelinePage feed resolution & filters', () => {
 	it('resolves endpoints, channels, availability fallbacks, and mutual exclusion on local/social', () => {
 		const baseFilter = { withRenotes: true, withReplies: true, withSensitive: true, onlyFiles: false };
@@ -606,6 +640,97 @@ describe('PakkiTimelinePage component behavior', () => {
 			act(() => root.unmount());
 			waiting.resolve([]);
 			disposeRoutes();
+		}
+	});
+
+	it.each([0, 150])('previews a cached feed and replaces it in one request on a fresh home visit after %i new posts', async (count) => {
+		const old = makeNote({ id: '099', text: 'Previous text' });
+		const arrivals = Array.from({ length: count }, (_, i) => makeNote({ id: String(100 + i), text: 'New post ' + i }));
+		const fresh = Promise.withResolvers<Misskey.entities.Note[]>();
+		const pages: Record<string, unknown>[] = [];
+		const { host, show, dispose } = mountTimelineRoutes((async (ep: string, params: Record<string, unknown>) => {
+			if (ep !== 'notes/timeline') return [];
+			pages.push(params);
+			if (pages.length === 1) return [old, makeNote({ id: '098', text: 'Removed post' })];
+			if (params.sinceId) return arrivals.filter(note => note.id > String(params.sinceId)).slice(0, Number(params.limit));
+			return fresh.promise;
+		}) as PakkiApiRuntime['request']);
+		try {
+			await show('/', 'home');
+			await show('/my/notifications', 'notifications');
+			await show('/', 'new-home');
+			expect(host.textContent).toContain(old.text);
+			expect(host.querySelector('[data-pakki-infinite-sentinel]')).toBeNull();
+			expect(pages).toHaveLength(2);
+			expect(pages[1]).toEqual(pages[0]);
+			expect(pages[1]).not.toHaveProperty('sinceId');
+			await act(async () => fresh.resolve(count
+				? arrivals.slice(-15).reverse()
+				: [{ ...old, text: 'Edited text' }]));
+			expect(host.textContent).toContain(count ? 'New post 149' : 'Edited text');
+			expect(host.textContent).not.toContain(old.text);
+			expect(host.textContent).not.toContain('Removed post');
+			expect(pages).toHaveLength(2);
+		} finally {
+			dispose();
+		}
+	});
+
+	it('filters deleted posts from both the reading position and the pending queue before catching up', async () => {
+		const historyPages: Record<string, unknown>[] = [];
+		const { host, show, dispose, channels } = mountTimelineRoutes((async (ep: string, params: Record<string, unknown>) => {
+			if (ep !== 'notes/timeline') return [];
+			historyPages.push(params);
+			return params.sinceId ? [] : [makeNote({ id: 'n2', text: 'Old post' }), makeNote({ id: 'n1', text: 'Kept post' })];
+		}) as PakkiApiRuntime['request']);
+		try {
+			await show('/', 'home');
+			vi.spyOn(window, 'scrollY', 'get').mockReturnValue(200);
+			act(() => channels.latest()?.emit('note', makeNote({ id: 'n3', text: 'Queued post' })));
+			expect(host.querySelector('[data-pakki-timeline-queue]')).not.toBeNull();
+			await show('/my/notifications', 'notifications');
+			markPakkiNoteDeleted('n2');
+			markPakkiNoteDeleted('n3');
+			await show('/', 'home');
+			expect(host.textContent).toContain('Kept post');
+			expect(host.textContent).not.toContain('Old post');
+			expect(host.querySelector('[data-pakki-timeline-queue]')).toBeNull();
+			expect(historyPages[1]?.sinceId).toBe('n1');
+		} finally {
+			dispose();
+		}
+	});
+
+	it.each(['home', 'detail'])('discards mounted and saved feeds after a successful mute on %s', async (location) => {
+		const old = makeNote({ text: 'Muted account' });
+		const fresh = Promise.withResolvers<Misskey.entities.Note[]>();
+		const pages: Record<string, unknown>[] = [];
+		let muted = false;
+		const { host, show, dispose } = mountTimelineRoutes((async (ep: string, params: Record<string, unknown>) => {
+			if (ep === 'notes/show') return old;
+			if (ep !== 'notes/timeline') return [];
+			pages.push(params);
+			return muted ? fresh.promise : [old];
+		}) as PakkiApiRuntime['request']);
+		try {
+			await show('/', 'home');
+			expect(host.textContent).toContain(old.text);
+			if (location === 'detail') await show('/notes/n1', 'detail');
+			vi.spyOn(window, 'fetch').mockResolvedValueOnce(new Response(null, { status: 204 }));
+			muted = true;
+			await act(async () => { await pakkiApi('mute/create', { userId: old.userId }); });
+			if (location === 'home') {
+				expect(host.textContent).not.toContain(old.text);
+				await show('/my/notifications', 'notifications');
+			}
+			await show('/', location === 'detail' ? 'home' : 'new-home');
+			expect(host.textContent).not.toContain(old.text);
+			expect(pages.at(-1)).toEqual(pages[0]);
+			await act(async () => fresh.resolve([makeNote({ id: 'n2', userId: 'other', text: 'Visible post' })]));
+			expect(host.textContent).toContain('Visible post');
+			expect(host.textContent).not.toContain(old.text);
+		} finally {
+			dispose();
 		}
 	});
 

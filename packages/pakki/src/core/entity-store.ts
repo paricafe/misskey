@@ -30,6 +30,7 @@ const noteDeletedListeners = new Set<(noteId: string) => void>();
 const anyNoteEventListeners = new Set<(event: PakkiNoteUpdatedEvent) => void>();
 const noteEventListenersById = new Map<string, Set<(event: PakkiNoteUpdatedEvent) => void>>();
 const timelineCacheInvalidationListeners = new Set<() => void>();
+let timelineCacheVersion = 0;
 
 function hasShallowChanges(prev: Record<string, unknown>, incoming: Record<string, unknown>): boolean {
 	for (const key of Object.keys(incoming)) {
@@ -302,7 +303,12 @@ export function subscribePakkiTimelineCacheInvalidation(listener: () => void): (
 	};
 }
 
+export function getPakkiTimelineCacheVersion(): number {
+	return timelineCacheVersion;
+}
+
 export function invalidatePakkiTimelineCache(): void {
+	timelineCacheVersion++;
 	for (const fn of [...timelineCacheInvalidationListeners]) {
 		fn();
 	}
