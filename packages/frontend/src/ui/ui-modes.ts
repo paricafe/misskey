@@ -46,6 +46,10 @@ export function switchUiMode(target: UiMode): void {
 		miLocalStorage.setItem('ui', target);
 		if (target === 'pakki') {
 			miLocalStorage.removeItem('pakkiBetaNoticeSeen');
+			const docScheme = typeof window !== 'undefined' ? window.document.documentElement.dataset.colorScheme : undefined;
+			if (docScheme === 'dark' || docScheme === 'light') {
+				miLocalStorage.setItem('colorScheme', docScheme);
+			}
 		} else {
 			miLocalStorage.removeItem('pakkiBootTheme');
 		}

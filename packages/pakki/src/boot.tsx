@@ -106,22 +106,30 @@ async function ensurePakkiSerifFontLoaded(): Promise<void> {
 	if (!local?.length) await import('@/styles/pakki-cjk-font.css');
 }
 
-function removeSplash(): void {
-	const fadeOut = () => {
-		const splash = window.document.getElementById('splash');
-		if (!splash) return;
-		splash.style.opacity = '0';
-		splash.style.pointerEvents = 'none';
-		window.setTimeout(() => {
-			splash.remove();
-		}, 1000);
-	};
-	const cssReady = (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<void> }).__MISSKEY_BOOT_CSS_READY__;
-	if (cssReady && typeof cssReady.finally === 'function') {
-		void cssReady.finally(fadeOut);
-		return;
+async function waitForBootCssReady(): Promise<boolean> {
+	const cssReady = (window as Window & {
+		__MISSKEY_BOOT_CSS_READY__?: Promise<{ ok?: boolean } | void>;
+	}).__MISSKEY_BOOT_CSS_READY__;
+	if (!cssReady || typeof cssReady.then !== 'function') return true;
+	try {
+		const result = await cssReady;
+		if (result && typeof result === 'object' && result.ok === false) {
+			return false;
+		}
+	} catch {
+		return false;
 	}
-	fadeOut();
+	return true;
+}
+
+function removeSplash(): void {
+	const splash = window.document.getElementById('splash');
+	if (!splash) return;
+	splash.style.opacity = '0';
+	splash.style.pointerEvents = 'none';
+	window.setTimeout(() => {
+		splash.remove();
+	}, 1000);
 }
 
 function getOrCreateMountRoot(): HTMLElement {
@@ -450,6 +458,7 @@ async function bootPakki(): Promise<void> {
 	html.setAttribute('lang', resolveActiveLang());
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
+	if (!(await waitForBootCssReady())) return;
 
 	setPakkiApiRuntime(createPakkiApiRuntime());
 	setPakkiThreadConversationLookup(getCachedThreadConversation);

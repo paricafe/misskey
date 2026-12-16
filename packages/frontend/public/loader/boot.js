@@ -237,7 +237,12 @@
 		return null;
 	}
 
+	let buildMismatchRecoveryPromise = null;
+	let buildMismatchReloading = false;
+
 	async function tryRecoverFromBuildMismatch() {
+		if (buildMismatchReloading) return true;
+		if (buildMismatchRecoveryPromise) return buildMismatchRecoveryPromise;
 		if (!(isPakkiBoot ? pakkiEntry : CLIENT_ENTRY)) return false;
 		const key = 'misskey_boot_reload_at';
 		const now = Date.now();
@@ -249,53 +254,129 @@
 		} catch {
 			return false;
 		}
-		try {
-			const res = await fetch('/api/meta', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: '{"detail":false}',
-				credentials: 'omit',
-				cache: 'no-store',
-			});
-			if (!res.ok) return false;
-			const meta = await res.json();
-			if (typeof meta?.version === 'string' && meta.version !== VERSION) {
-				try {
-					sessionStorage.setItem(key, String(now));
-				} catch {
+		buildMismatchRecoveryPromise = (async () => {
+			let abortTimer = null;
+			const controller = typeof AbortController === 'function' ? new AbortController() : null;
+			try {
+				const metaPromise = fetch('/api/meta', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: '{"detail":false}',
+					credentials: 'omit',
+					cache: 'no-store',
+					...(controller ? { signal: controller.signal } : {}),
+				}).then((res) => (res && res.ok ? res.json() : null));
+				const meta = await Promise.race([
+					metaPromise,
+					new Promise((_, reject) => {
+						abortTimer = window.setTimeout(() => {
+							abortTimer = null;
+							controller?.abort();
+							reject(new Error('meta check timed out'));
+						}, 5000);
+					}),
+				]);
+				if (typeof meta?.version === 'string' && meta.version !== VERSION) {
+					buildMismatchReloading = true;
+					try {
+						sessionStorage.setItem(key, String(now));
+					} catch {
+					}
+					window.location.reload();
+					return true;
 				}
-				window.location.reload();
-				return true;
+			} catch {
+			} finally {
+				if (abortTimer != null) {
+					window.clearTimeout(abortTimer);
+					abortTimer = null;
+				}
 			}
-		} catch {
-		}
-		return false;
+			return false;
+		})().finally(() => {
+			if (!buildMismatchReloading) {
+				buildMismatchRecoveryPromise = null;
+			}
+		});
+		return buildMismatchRecoveryPromise;
 	}
 
 	function attachBootStylesheets() {
 		if (!document.head || bootCssUrls.length === 0) {
-			window.__MISSKEY_BOOT_CSS_READY__ = Promise.resolve();
+			window.__MISSKEY_BOOT_CSS_READY__ = Promise.resolve({ ok: true, timedOut: false, failedUrls: [] });
 			return;
 		}
-		const waiters = bootCssUrls.map((url) => new Promise((resolve) => {
-			const link = document.createElement('link');
-			link.rel = 'stylesheet';
-			link.href = url;
+		const customCssEl = document.head.querySelector('style[data-misskey-custom-css="true"]');
+		window.__MISSKEY_BOOT_CSS_READY__ = new Promise((resolve) => {
 			let settled = false;
-			const done = () => {
+			let errorHandling = false;
+			let loadedCount = 0;
+			const failedUrls = [];
+			const total = bootCssUrls.length;
+			let timeoutId = null;
+
+			const finish = (result) => {
 				if (settled) return;
 				settled = true;
-				resolve();
+				if (timeoutId != null) {
+					window.clearTimeout(timeoutId);
+					timeoutId = null;
+				}
+				resolve(result);
 			};
-			link.addEventListener('load', done, { once: true });
-			link.addEventListener('error', done, { once: true });
-			document.head.appendChild(link);
-			if (link.sheet) done();
-		}));
-		window.__MISSKEY_BOOT_CSS_READY__ = Promise.race([
-			Promise.all(waiters).then(() => undefined),
-			new Promise((resolve) => window.setTimeout(resolve, 4000)),
-		]);
+
+			const handleFailure = async (url) => {
+				failedUrls.push(url);
+				if (errorHandling) return;
+				errorHandling = true;
+				if (timeoutId != null) {
+					window.clearTimeout(timeoutId);
+					timeoutId = null;
+				}
+				console.error('[boot] Failed to load stylesheet:', url);
+				if (await tryRecoverFromBuildMismatch()) {
+					finish({ ok: false, timedOut: false, failedUrls: [...failedUrls], recovering: true });
+					return;
+				}
+				renderError('CSS_LOAD', failedUrls.join(', '));
+				finish({ ok: false, timedOut: false, failedUrls: [...failedUrls] });
+			};
+
+			timeoutId = window.setTimeout(() => {
+				timeoutId = null;
+				if (errorHandling || settled) return;
+				console.warn('[boot] Stylesheet loading timed out; proceeding with fallback mount');
+				finish({ ok: true, timedOut: true, failedUrls: [] });
+			}, 8000);
+
+			for (const url of bootCssUrls) {
+				const link = document.createElement('link');
+				link.rel = 'stylesheet';
+				link.href = url;
+				let linkSettled = false;
+				const onLoad = () => {
+					if (linkSettled) return;
+					linkSettled = true;
+					loadedCount += 1;
+					if (loadedCount >= total && !errorHandling) {
+						finish({ ok: true, timedOut: false, failedUrls: [] });
+					}
+				};
+				const onError = () => {
+					if (linkSettled) return;
+					linkSettled = true;
+					void handleFailure(url);
+				};
+				link.addEventListener('load', onLoad, { once: true });
+				link.addEventListener('error', onError, { once: true });
+				if (customCssEl && customCssEl.parentNode === document.head) {
+					document.head.insertBefore(link, customCssEl);
+				} else {
+					document.head.appendChild(link);
+				}
+				if (link.sheet) onLoad();
+			}
+		});
 	}
 
 	async function importAppScript() {
@@ -322,9 +403,16 @@
 		const storedDark = localStorage.getItem('darkMode');
 		const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 		const fallbackDark = storedScheme === 'dark'
-			|| storedDark === 'true'
-			|| (storedScheme !== 'light' && storedDark !== 'false' && prefersDark);
-		const validScheme = cachedPakki && (cachedPakki.colorScheme === 'dark' || cachedPakki.colorScheme === 'light');
+			? true
+			: storedScheme === 'light'
+				? false
+				: storedDark === 'true'
+					? true
+					: storedDark === 'false'
+						? false
+						: prefersDark;
+		const expectedScheme = fallbackDark ? 'dark' : 'light';
+		const validScheme = cachedPakki && cachedPakki.colorScheme === expectedScheme;
 		const validContrast = cachedPakki && (cachedPakki.contrast === 'high' || cachedPakki.contrast === 'medium' || cachedPakki.contrast === 'low');
 		// Older Pakki caches could contain a custom palette for the same scheme and contrast.
 		const builtinId = validScheme && validContrast
@@ -410,6 +498,7 @@
 		const customCss = localStorage.getItem('customCss');
 		if (customCss && customCss.length > 0) {
 			const style = document.createElement('style');
+			style.dataset.misskeyCustomCss = 'true';
 			style.innerHTML = customCss;
 			document.head.appendChild(style);
 		}

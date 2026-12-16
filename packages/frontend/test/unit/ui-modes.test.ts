@@ -117,6 +117,44 @@ describe('ui-modes', () => {
 		expect(uiModeSpies.unisonReload).toHaveBeenLastCalledWith('/', true);
 	});
 
+	test('uses cached pakkiBootTheme colors only when matching active color scheme and syncs colorScheme on switch', async () => {
+		const { showUiSwitchSplash, hideUiSwitchSplash } = await import('@@/js/ui-switch-splash.js');
+		const { switchUiMode } = await import('@/ui/ui-modes.js');
+		localStorage.setItem('colorScheme', 'dark');
+		localStorage.setItem('pakkiBootTheme', JSON.stringify({
+			id: 'pakki-dark-low',
+			colorScheme: 'dark',
+			contrast: 'low',
+			bg: '#18181c',
+			fg: '#d0d0d8',
+			accent: '#9a9aa8',
+			htmlThemeColor: '#18181c',
+		}));
+		try {
+			showUiSwitchSplash('pakki');
+			const splash = document.getElementById('splash');
+			const spinner = document.getElementById('splashSpinner');
+			expect(splash?.style.backgroundColor).toBe('#18181c');
+			expect(spinner?.style.color).toBe('#9a9aa8');
+
+			// Active document light mode overrides stale dark pakkiBootTheme and falls back to light neutral palette.
+			document.documentElement.dataset.colorScheme = 'light';
+			showUiSwitchSplash('pakki');
+			expect(document.getElementById('splash')?.style.backgroundColor).toBe('#f8f8fa');
+
+			// Switching from Classic dark mode to Pakki syncs document colorScheme into localStorage.
+			document.documentElement.dataset.colorScheme = 'dark';
+			uiModeSpies.setItem.mockClear();
+			switchUiMode('pakki');
+			expect(uiModeSpies.setItem).toHaveBeenCalledWith('colorScheme', 'dark');
+		} finally {
+			hideUiSwitchSplash();
+			delete document.documentElement.dataset.colorScheme;
+			localStorage.removeItem('pakkiBootTheme');
+			localStorage.removeItem('colorScheme');
+		}
+	});
+
 	test('includes switchUi submenu and ads entry in instance menu', () => {
 		const popupSpy = vi.spyOn(os, 'popupMenu').mockImplementation(() => ({ dispose: vi.fn() }) as never);
 		try {

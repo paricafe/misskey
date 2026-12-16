@@ -34,15 +34,43 @@ function resolveTargetColors(targetUi: SwitchTargetUi): { bg: string; accent: st
 		storedScheme = null;
 		storedDark = null;
 	}
+	const docScheme = window.document.documentElement.dataset.colorScheme;
 	const prefersDark = Boolean(
 		typeof window.matchMedia === 'function'
 		&& window.matchMedia('(prefers-color-scheme: dark)').matches,
 	);
-	const isDark = storedScheme === 'dark'
-		|| storedDark === 'true'
-		|| (storedScheme !== 'light' && storedDark !== 'false' && prefersDark);
+	const isDark = docScheme === 'dark'
+		? true
+		: docScheme === 'light'
+			? false
+			: storedScheme === 'dark'
+				? true
+				: storedScheme === 'light'
+					? false
+					: storedDark === 'true'
+						? true
+						: storedDark === 'false'
+							? false
+							: prefersDark;
+	const expectedScheme = isDark ? 'dark' : 'light';
 
 	if (targetUi === 'pakki') {
+		const cachedPakki = parseStoredObject('pakkiBootTheme');
+		const validScheme = cachedPakki?.colorScheme === expectedScheme;
+		const validContrast = cachedPakki?.contrast === 'high' || cachedPakki?.contrast === 'medium' || cachedPakki?.contrast === 'low';
+		const builtinId = validScheme && validContrast
+			? `pakki-${String(cachedPakki.colorScheme)}${cachedPakki.contrast === 'high' ? '' : `-${String(cachedPakki.contrast)}`}`
+			: null;
+		if (
+			builtinId
+			&& cachedPakki?.id === builtinId
+			&& typeof cachedPakki.bg === 'string' && cachedPakki.bg.length > 0
+			&& typeof cachedPakki.fg === 'string' && cachedPakki.fg.length > 0
+			&& typeof cachedPakki.accent === 'string' && cachedPakki.accent.length > 0
+			&& typeof cachedPakki.htmlThemeColor === 'string' && cachedPakki.htmlThemeColor.length > 0
+		) {
+			return { bg: cachedPakki.bg, accent: cachedPakki.accent };
+		}
 		return isDark
 			? { bg: '#0c0c0e', accent: '#d4d4dc' }
 			: { bg: '#f8f8fa', accent: '#2b2b33' };

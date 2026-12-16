@@ -11,12 +11,14 @@ import { $i } from '@/i.js';
 import { preloadInteractiveComponents } from '@/utility/interactive-components.js';
 
 export async function subBoot() {
-	const { isClientUpdated } = await common(async () => {
+	const { mounted } = await common(async () => {
 		if ($i && window.location.pathname.startsWith('/share')) {
 			await preloadInteractiveComponents().catch(() => {});
 		}
 		return createApp(UiMinimum);
 	});
+
+	if (!mounted) return;
 
 	emojiPicker.init();
 }

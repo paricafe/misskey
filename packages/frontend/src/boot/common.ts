@@ -104,8 +104,6 @@ export async function common(createVue: () => Promise<App<Element>>) {
 
 	const lastVersion = miLocalStorage.getItem('lastVersion');
 	if (lastVersion !== version) {
-		miLocalStorage.setItem('lastVersion', version);
-
 		try {
 			if (lastVersion != null && compareVersions(version, lastVersion) === 1) {
 				isClientUpdated = true;
@@ -322,6 +320,20 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		return root;
 	})();
 
+	const cssReadyOk = await waitForBootCssReady();
+	if (!cssReadyOk) {
+		return {
+			mounted: false,
+			isClientUpdated: false,
+			lastVersion,
+			app,
+		};
+	}
+
+	if (lastVersion !== version) {
+		miLocalStorage.setItem('lastVersion', version);
+	}
+
 	app.mount(rootEl);
 	isAppMounted = true;
 
@@ -366,28 +378,37 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	}
 
 	return {
+		mounted: true,
 		isClientUpdated,
 		lastVersion,
 		app,
 	};
 }
 
-function removeSplash() {
-	const fadeOut = () => {
-		const splash = window.document.getElementById('splash');
-		if (splash) {
-			splash.style.opacity = '0';
-			splash.style.pointerEvents = 'none';
-
-			window.setTimeout(() => {
-				splash.remove();
-			}, 1000);
+async function waitForBootCssReady(): Promise<boolean> {
+	const cssReady = (window as Window & {
+		__MISSKEY_BOOT_CSS_READY__?: Promise<{ ok?: boolean } | void>;
+	}).__MISSKEY_BOOT_CSS_READY__;
+	if (!cssReady || typeof cssReady.then !== 'function') return true;
+	try {
+		const result = await cssReady;
+		if (result && typeof result === 'object' && result.ok === false) {
+			return false;
 		}
-	};
-	const cssReady = (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<void> }).__MISSKEY_BOOT_CSS_READY__;
-	if (cssReady && typeof cssReady.finally === 'function') {
-		void cssReady.finally(fadeOut);
-		return;
+	} catch {
+		return false;
 	}
-	fadeOut();
+	return true;
+}
+
+function removeSplash() {
+	const splash = window.document.getElementById('splash');
+	if (splash) {
+		splash.style.opacity = '0';
+		splash.style.pointerEvents = 'none';
+
+		window.setTimeout(() => {
+			splash.remove();
+		}, 1000);
+	}
 }

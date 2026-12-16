@@ -57,7 +57,7 @@ function prefetchLikelyBootChunks() {
 export async function mainBoot() {
 	const prefetched = prefetchLikelyBootChunks();
 
-	const { isClientUpdated, lastVersion } = await common(async () => {
+	const { mounted, isClientUpdated, lastVersion } = await common(async () => {
 		let uiStyle = ui;
 		const searchParams = new URLSearchParams(window.location.search);
 
@@ -98,6 +98,8 @@ export async function mainBoot() {
 		await timelineReady;
 		return createApp(rootComponent);
 	});
+
+	if (!mounted) return;
 
 	reactionPicker.init();
 	emojiPicker.init();
