@@ -201,6 +201,7 @@ describe('Batch 1.2 overlay React components', () => {
 			},
 		}, createElement('textarea'))));
 		const surface = window.document.querySelector('textarea')!.parentElement!;
+		const modalRoot = surface.closest<HTMLElement>('[data-pakki-modal-type]')!;
 		const read = (name: string) => surface.style.getPropertyValue(`--pakki-${name}`);
 		expect(read('compose-rest')).toBe('768px');
 		expect(read('compose-edge')).toBe('768px');
@@ -221,7 +222,8 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(read('compose-edge')).toBe('516px');
 		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '180ms');
 		resize(504, mode === 'layout' ? 0 : 16);
-		expect(read('compose-top')).toBe(mode === 'layout' ? '0px' : '16px');
+		expect(modalRoot.style.getPropertyValue('--pakki-compose-top')).toBe(mode === 'layout' ? '0px' : '16px');
+		expect(read('compose-top')).toBe('0px');
 		expect(read('compose-dock')).toBe('492px');
 		expect(read('compose-edge')).toBe(mode === 'layout' ? '492px' : '508px');
 		expect(read('compose-limit')).toBe('480px');
@@ -230,6 +232,12 @@ describe('Batch 1.2 overlay React components', () => {
 		resize(500, mode === 'layout' ? 0 : 16);
 		expect(read('compose-dock')).toBe('488px');
 		expect(read('lift-time')).toBe('0ms');
+		surface.toggleAttribute('data-pakki-fullscreen', true);
+		resize(383, mode === 'layout' ? 0 : 42);
+		expect(modalRoot.style.getPropertyValue('--pakki-compose-top')).toBe(mode === 'layout' ? '0px' : '42px');
+		expect(read('compose-top')).toBe('0px');
+		expect(read('compose-height')).toBe('383px');
+		surface.toggleAttribute('data-pakki-fullscreen', false);
 		resize(844);
 		expect(read('compose-edge')).toBe('768px');
 		act(() => { vi.advanceTimersByTime(180); });
@@ -238,8 +246,7 @@ describe('Batch 1.2 overlay React components', () => {
 			const focus = vi.spyOn(editor, 'focus');
 			editor.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
 			expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-			const root = surface.closest('[data-pakki-modal-type]')!;
-			const bounds = vi.spyOn(root, 'getBoundingClientRect');
+			const bounds = vi.spyOn(modalRoot, 'getBoundingClientRect');
 			// The fixed root moves for several frames before the viewport events arrive.
 			for (const shift of [18, 53, 108, 0]) {
 				bounds.mockReturnValue(new DOMRect(0, -shift, 390, 844));
@@ -257,8 +264,7 @@ describe('Batch 1.2 overlay React components', () => {
 			// WebKit moves the fixed root before visualViewport reports the pan.
 			vi.stubGlobal('innerHeight', 383);
 			vi.stubGlobal('scrollY', 331);
-			const root = surface.closest('[data-pakki-modal-type]')!;
-			const bounds = vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -331, 390, 714));
+			const bounds = vi.spyOn(modalRoot, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -331, 390, 714));
 			viewport.height = 383;
 			window.dispatchEvent(new Event('scroll'));
 			act(() => { vi.advanceTimersToNextFrame(); });

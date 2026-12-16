@@ -122,7 +122,8 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		if (watching && !reset && top === pan && visibleHeight === lastVisibleHeight) return;
 		lastVisibleHeight = visibleHeight;
 		root?.style.setProperty('--pakki-compose-top', `${top}px`);
-		surface.style.setProperty('--pakki-compose-top', `${top}px`);
+		// A docked form's parent already follows the pan. Its fullscreen inset is relative to that parent.
+		surface.style.setProperty('--pakki-compose-top', button ? '0px' : `${top}px`);
 		surface.style.setProperty('--pakki-compose-height', `${visibleHeight}px`);
 		if (!button) {
 			pan = top;
