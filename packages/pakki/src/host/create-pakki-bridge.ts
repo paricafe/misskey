@@ -34,6 +34,10 @@ import {
 	pakkiPopupMenu,
 	pakkiSuccess,
 } from '@/overlays/PakkiOverlayHost.js';
+import {
+	runLazyPakkiOverlayExclusive,
+	withLazyPakkiLoadingFeedback,
+} from '@/overlays/lazy-overlay.js';
 import { claimAchievement } from '@/runtime/achievements.js';
 import { pakkiApi, pakkiApiGet, pakkiUploadFile } from '@/runtime/api.js';
 import { triggerConfetti } from '@/runtime/confetti.js';
@@ -113,6 +117,18 @@ import {
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
+}
+
+async function loadOverlayModule<T>(loader: () => Promise<T>): Promise<T | null> {
+	try {
+		return await withLazyPakkiLoadingFeedback(loader);
+	} catch (err) {
+		await pakkiAlert({
+			type: 'error',
+			text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+		});
+		return null;
+	}
 }
 
 function mapUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
@@ -619,15 +635,18 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			const currentMe = getAccount();
 			if (currentMe && accountHost === instanceHost && id === currentMe.id) return;
 			if (needsSignin) {
-				const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
-				await pakkiOpenSigninDialog({
-					autoSet: false,
-					initialUsername: username ?? '',
-					onDone: async (res) => {
-						const me = await fetchAccountWithToken(res.i);
-						await saveStoredAccountEntry(instanceHost, me, res.i);
-						await loginWithToken(res.i);
-					},
+				await runLazyPakkiOverlayExclusive('bridge:switchStoredAccountSignin', async () => {
+					const mod = await loadOverlayModule(() => import('@/overlays/PakkiAuthDialogs.js'));
+					if (!mod) return;
+					await mod.pakkiOpenSigninDialog({
+						autoSet: false,
+						initialUsername: username ?? '',
+						onDone: async (res) => {
+							const me = await fetchAccountWithToken(res.i);
+							await saveStoredAccountEntry(instanceHost, me, res.i);
+							await loginWithToken(res.i);
+						},
+					});
 				});
 				return;
 			}
@@ -666,14 +685,16 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		setPakkiContrast: (level) => {
 			commitPref('pakkiContrast', level);
 		},
-		openSignin: async () => {
-			const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
-			await pakkiOpenSigninDialog({ autoSet: true });
-		},
-		openSignup: async () => {
-			const { pakkiOpenSignupDialog } = await import('@/overlays/PakkiAuthDialogs.js');
-			await pakkiOpenSignupDialog({ autoSet: true });
-		},
+		openSignin: () => runLazyPakkiOverlayExclusive('bridge:openSignin', async () => {
+			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAuthDialogs.js'));
+			if (!mod) return;
+			await mod.pakkiOpenSigninDialog({ autoSet: true });
+		}),
+		openSignup: () => runLazyPakkiOverlayExclusive('bridge:openSignup', async () => {
+			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAuthDialogs.js'));
+			if (!mod) return;
+			await mod.pakkiOpenSignupDialog({ autoSet: true });
+		}),
 		loadTrends: async () => {
 			return await pakkiApiGet<PakkiTrendItem[]>('hashtags/trend');
 		},
@@ -727,14 +748,16 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		markChatMessagesReadLocally: () => {
 			patchAccount({ hasUnreadChatMessages: false });
 		},
-		openAbuseReport: async (user, initialComment) => {
-			const { pakkiOpenAbuseReportDialog } = await import('@/overlays/PakkiAbuseReportDialog.js');
-			await pakkiOpenAbuseReportDialog(user, initialComment);
-		},
-		openEmbedCode: async (entity, id) => {
-			const { pakkiOpenEmbedCodeDialog } = await import('@/overlays/PakkiEmbedCodeDialog.js');
-			await pakkiOpenEmbedCodeDialog(entity, id);
-		},
+		openAbuseReport: (user, initialComment) => runLazyPakkiOverlayExclusive('bridge:openAbuseReport', async () => {
+			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAbuseReportDialog.js'));
+			if (!mod) return;
+			await mod.pakkiOpenAbuseReportDialog(user, initialComment);
+		}),
+		openEmbedCode: (entity, id) => runLazyPakkiOverlayExclusive('bridge:openEmbedCode', async () => {
+			const mod = await loadOverlayModule(() => import('@/overlays/PakkiEmbedCodeDialog.js'));
+			if (!mod) return;
+			await mod.pakkiOpenEmbedCodeDialog(entity, id);
+		}),
 		openPleaseLogin: async (opts) => await openPleaseLogin(opts),
 		openPostWithHashtag: async (tag) => {
 			const prevHashtags = getStoreVal('postFormHashtags');
@@ -792,29 +815,32 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		},
 		refreshInstanceMeta: async (force) => await refreshInstanceIfStale(force),
 		loadAuthAccounts: async () => await loadAuthAccountEntries(),
-		addAccountWithSignin: async () => {
-			const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
-			const res = await pakkiOpenSigninDialog({ autoSet: false });
+		addAccountWithSignin: () => runLazyPakkiOverlayExclusive('bridge:addAccountWithSignin', async () => {
+			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAuthDialogs.js'));
+			if (!mod) return null;
+			const res = await mod.pakkiOpenSigninDialog({ autoSet: false });
 			if (!res) return null;
 			const me = await pakkiApi<Misskey.entities.MeDetailed>('i', {}, res.i);
 			await saveStoredAccountEntry(instanceHost, me, res.i);
 			return { id: res.id, token: res.i };
-		},
-		addAccountWithSignup: async () => {
-			const { pakkiOpenSignupDialog } = await import('@/overlays/PakkiAuthDialogs.js');
-			const res = await pakkiOpenSignupDialog({ autoSet: false });
+		}, null),
+		addAccountWithSignup: () => runLazyPakkiOverlayExclusive('bridge:addAccountWithSignup', async () => {
+			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAuthDialogs.js'));
+			if (!mod) return null;
+			const res = await mod.pakkiOpenSignupDialog({ autoSet: false });
 			if (!res) return null;
 			const me = await pakkiApi<Misskey.entities.MeDetailed>('i', {}, res.token);
 			await saveStoredAccountEntry(instanceHost, me, res.token);
 			return { id: res.id, token: res.token };
-		},
-		openSigninWithDone: async (onDone) => {
-			const { pakkiOpenSigninDialog } = await import('@/overlays/PakkiAuthDialogs.js');
-			await pakkiOpenSigninDialog({
+		}, null),
+		openSigninWithDone: (onDone) => runLazyPakkiOverlayExclusive('bridge:openSigninWithDone', async () => {
+			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAuthDialogs.js'));
+			if (!mod) return;
+			await mod.pakkiOpenSigninDialog({
 				autoSet: false,
 				onDone,
 			});
-		},
+		}),
 		createMcaptchaReceiver: async (opts) => {
 			const { default: Receiver } = await import('@mcaptcha/core-glue');
 			const receiver = new Receiver({
@@ -836,13 +862,11 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		displayUnicodeHost: (asciiHost) => toUnicode(asciiHost),
 		runPageViewInterruptors: (page) => runPageViewInterruptors(page),
 		openPageWindow: (path) => {
-			void import('@/overlays/PakkiPageWindowDialog.js').then(
-				(m) => m.pakkiOpenPageWindow(path),
-				(err: unknown) => void pakkiAlert({
-					type: 'error',
-					text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
-				}),
-			);
+			void runLazyPakkiOverlayExclusive(`bridge:openPageWindow:${path}`, async () => {
+				const mod = await loadOverlayModule(() => import('@/overlays/PakkiPageWindowDialog.js'));
+				if (!mod) return;
+				await mod.pakkiOpenPageWindow(path).closed;
+			});
 		},
 		createAiScriptPlaySession: (opts) => createAiScriptPlaySession(opts),
 		runScratchpadSession: (code, opts) => runScratchpadSession(code, opts),

@@ -5,7 +5,12 @@
 
 import { connectPakkiChannel, pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { renderLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
+import {
+	isLazyPakkiOverlayLoading,
+	loadLazyPakkiOverlay,
+	renderLazyPakkiOverlay,
+	resetLazyPakkiOverlaysForTest,
+} from '../overlays/lazy-overlay.js';
 import {
 	mountPakkiOverlay,
 	pakkiAlert,
@@ -44,14 +49,37 @@ function cleanupActiveFileInput(): void {
 	}
 }
 
+const loadDriveFileSelectDialog = () => import('./PakkiDriveFileSelectDialog.js').then((m) => m.PakkiDriveFileSelectDialog);
+const loadDriveFolderSelectDialog = () => import('./PakkiDriveFolderSelectDialog.js').then((m) => m.PakkiDriveFolderSelectDialog);
+const loadUploaderDialog = () => import('./PakkiUploaderDialog.js').then((m) => m.PakkiUploaderDialog);
+const loadUserSelectDialog = () => import('./PakkiUserSelectDialog.js').then((m) => m.PakkiUserSelectDialog);
+const loadFileCaptionEditWindow = () => import('./PakkiFileCaptionEditWindow.js').then((m) => m.PakkiFileCaptionEditWindow);
+
+const reportedFailedLoadPromises = new WeakSet<Promise<unknown>>();
+
+function reportDriveOverlayLoadError(loadPromise: Promise<unknown>, err: unknown): void {
+	if (reportedFailedLoadPromises.has(loadPromise)) return;
+	reportedFailedLoadPromises.add(loadPromise);
+	void pakkiAlert({
+		type: 'error',
+		text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+	});
+}
+
 export function chooseDriveFile(
 	options: PakkiChooseDriveFileOptions = {},
 ): Promise<Misskey.entities.DriveFile[]> {
-	return new Promise((resolve, reject) => {
+	const overlayId = 'drive-file-select-dialog';
+	if (isLazyPakkiOverlayLoading(overlayId)) {
+		return Promise.resolve([]);
+	}
+	const loadPromise = loadLazyPakkiOverlay(overlayId, loadDriveFileSelectDialog);
+	void loadPromise.catch(() => {});
+	return new Promise((resolve) => {
 		let settled = false;
 		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
-			'drive-file-select-dialog',
-			() => import('./PakkiDriveFileSelectDialog.js').then((m) => m.PakkiDriveFileSelectDialog),
+			overlayId,
+			() => loadPromise,
 			{
 				multiple: options.multiple ?? false,
 				excludeSensitive: options.excludeSensitive ?? false,
@@ -70,9 +98,10 @@ export function chooseDriveFile(
 				},
 			},
 			(err) => {
+				reportDriveOverlayLoadError(loadPromise, err);
 				if (!settled) {
 					settled = true;
-					reject(err);
+					resolve([]);
 				}
 				dispose();
 			},
@@ -83,11 +112,17 @@ export function chooseDriveFile(
 export function selectDriveFolder(
 	initialFolder: Misskey.entities.DriveFolder['id'] | null,
 ): Promise<PakkiSelectDriveFolderResult> {
-	return new Promise((resolve, reject) => {
+	const overlayId = 'drive-folder-select-dialog';
+	if (isLazyPakkiOverlayLoading(overlayId)) {
+		return Promise.resolve({ canceled: true, folders: undefined });
+	}
+	const loadPromise = loadLazyPakkiOverlay(overlayId, loadDriveFolderSelectDialog);
+	void loadPromise.catch(() => {});
+	return new Promise((resolve) => {
 		let settled = false;
 		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
-			'drive-folder-select-dialog',
-			() => import('./PakkiDriveFolderSelectDialog.js').then((m) => m.PakkiDriveFolderSelectDialog),
+			overlayId,
+			() => loadPromise,
 			{
 				initialFolder,
 				onDone: (folders) => {
@@ -107,9 +142,10 @@ export function selectDriveFolder(
 				},
 			},
 			(err) => {
+				reportDriveOverlayLoadError(loadPromise, err);
 				if (!settled) {
 					settled = true;
-					reject(err);
+					resolve({ canceled: true, folders: undefined });
 				}
 				dispose();
 			},
@@ -173,11 +209,14 @@ export function launchUploader(
 	if (files.length === 0) {
 		return Promise.resolve([]);
 	}
-	return new Promise((resolve, reject) => {
+	const overlayId = 'drive-uploader-dialog';
+	const loadPromise = loadLazyPakkiOverlay(overlayId, loadUploaderDialog);
+	void loadPromise.catch(() => {});
+	return new Promise((resolve) => {
 		let settled = false;
 		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
-			'drive-uploader-dialog',
-			() => import('./PakkiUploaderDialog.js').then((m) => m.PakkiUploaderDialog),
+			overlayId,
+			() => loadPromise,
 			{
 				files,
 				folderId: options.folderId,
@@ -204,9 +243,10 @@ export function launchUploader(
 				},
 			},
 			(err) => {
+				reportDriveOverlayLoadError(loadPromise, err);
 				if (!settled) {
 					settled = true;
-					reject(err);
+					resolve([]);
 				}
 				dispose();
 			},
@@ -366,11 +406,17 @@ export async function selectFile<M extends boolean>(
 export function selectUser(
 	opts: { includeSelf?: boolean; localOnly?: boolean } = {},
 ): Promise<Misskey.entities.UserDetailed | null> {
-	return new Promise((resolve, reject) => {
+	const overlayId = 'user-select-dialog';
+	if (isLazyPakkiOverlayLoading(overlayId)) {
+		return Promise.resolve(null);
+	}
+	const loadPromise = loadLazyPakkiOverlay(overlayId, loadUserSelectDialog);
+	void loadPromise.catch(() => {});
+	return new Promise((resolve) => {
 		let settled = false;
 		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
-			'user-select-dialog',
-			() => import('./PakkiUserSelectDialog.js').then((m) => m.PakkiUserSelectDialog),
+			overlayId,
+			() => loadPromise,
 			{
 				includeSelf: opts.includeSelf,
 				localOnly: opts.localOnly,
@@ -395,9 +441,10 @@ export function selectUser(
 				},
 			},
 			(err) => {
+				reportDriveOverlayLoadError(loadPromise, err);
 				if (!settled) {
 					settled = true;
-					reject(err);
+					resolve(null);
 				}
 				dispose();
 			},
@@ -408,11 +455,17 @@ export function selectUser(
 export function editFileCaption(
 	file: Misskey.entities.DriveFile,
 ): Promise<Misskey.entities.DriveFile | null> {
-	return new Promise((resolve, reject) => {
+	const overlayId = 'file-caption-edit-window';
+	if (isLazyPakkiOverlayLoading(overlayId)) {
+		return Promise.resolve(null);
+	}
+	const loadPromise = loadLazyPakkiOverlay(overlayId, loadFileCaptionEditWindow);
+	void loadPromise.catch(() => {});
+	return new Promise((resolve) => {
 		let settled = false;
 		mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
-			'file-caption-edit-window',
-			() => import('./PakkiFileCaptionEditWindow.js').then((m) => m.PakkiFileCaptionEditWindow),
+			overlayId,
+			() => loadPromise,
 			{
 				file,
 				defaultValue: file.comment ?? '',
@@ -437,9 +490,10 @@ export function editFileCaption(
 				},
 			},
 			(err) => {
+				reportDriveOverlayLoadError(loadPromise, err);
 				if (!settled) {
 					settled = true;
-					reject(err);
+					resolve(null);
 				}
 				dispose();
 			},
@@ -463,6 +517,7 @@ setDefaultPakkiDriveLaunchers(defaultPakkiDriveLaunchers);
 
 export function resetPakkiDriveLaunchersForTest(): void {
 	cleanupActiveFileInput();
+	resetLazyPakkiOverlaysForTest();
 	resetPakkiDriveRuntimeForTest();
 	resetPakkiDriveEventsForTest();
 	setDefaultPakkiDriveLaunchers(defaultPakkiDriveLaunchers);

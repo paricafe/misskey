@@ -28,6 +28,11 @@ type OverlayEntry = {
 let overlaySeq = 0;
 let activeOverlays: OverlayEntry[] = [];
 const listeners = new Set<(items: OverlayEntry[]) => void>();
+const clearTestListeners = new Set<() => void>();
+
+export function registerOverlayClearListenerForTest(listener: () => void): void {
+	clearTestListeners.add(listener);
+}
 
 function acquirePakkiWaitingInert(): () => void {
 	if (typeof window === 'undefined' || !window.document) {
@@ -76,6 +81,9 @@ export function mountPakkiOverlay(render: (dispose: () => void) => ReactNode): {
 
 export function clearPakkiOverlaysForTest(): void {
 	activeOverlays = [];
+	for (const fn of clearTestListeners) {
+		fn();
+	}
 	resetPakkiInertForTest();
 	if (typeof window !== 'undefined' && window.document) {
 		window.document.body?.removeAttribute('inert');

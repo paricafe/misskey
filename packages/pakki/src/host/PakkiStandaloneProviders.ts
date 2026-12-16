@@ -43,6 +43,10 @@ import {
 	pakkiOpenLightbox,
 	pakkiPopupMenu,
 } from '@/overlays/PakkiOverlayHost.js';
+import {
+	runLazyPakkiOverlayExclusive,
+	withLazyPakkiLoadingFeedback,
+} from '@/overlays/lazy-overlay.js';
 import { pakkiApiGet } from '@/runtime/api.js';
 import { muteEmoji, resolveEmojiMuteKey, unmuteEmoji } from '@/runtime/emoji-mute.js';
 import { emitGlobalEvent, subscribeGlobalEvent } from '@/runtime/global-events.js';
@@ -537,11 +541,22 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				unmuteEmoji(key);
 			},
 			onAddToEmojiPalette: addToEmojiPalette,
-			onEditEmoji: async (name: string) => {
-				const detailedEmoji = await pakkiApiGet<Misskey.entities.EmojiDetailed>('emoji', { name });
-				const { showPakkiEmojiEditDialog } = await import('@/pages/admin/content/PakkiEmojiEditDialog.js');
-				await showPakkiEmojiEditDialog(detailedEmoji);
-			},
+			onEditEmoji: (name: string) => runLazyPakkiOverlayExclusive('standalone:editEmoji', async () => {
+				try {
+					const [detailedEmoji, { showPakkiEmojiEditDialog }] = await withLazyPakkiLoadingFeedback(
+						() => Promise.all([
+							pakkiApiGet<Misskey.entities.EmojiDetailed>('emoji', { name }),
+							import('@/pages/admin/content/PakkiEmojiEditDialog.js'),
+						]),
+					);
+					await showPakkiEmojiEditDialog(detailedEmoji);
+				} catch (err) {
+					await pakkiAlert({
+						type: 'error',
+						text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+					});
+				}
+			}),
 			getProxiedImageUrl,
 			getStaticImageUrl,
 			fetchRemoteInstance: fetchRemoteInstanceCached,
@@ -554,13 +569,17 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 					return;
 				}
 				if (behavior === 'window') {
-					void import('@/overlays/PakkiPageWindowDialog.js').then(
-						(m) => m.pakkiOpenPageWindow(path),
-						(err: unknown) => void pakkiAlert({
-							type: 'error',
-							text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
-						}),
-					);
+					void runLazyPakkiOverlayExclusive(`bridge:openPageWindow:${path}`, async () => {
+						try {
+							const m = await withLazyPakkiLoadingFeedback(() => import('@/overlays/PakkiPageWindowDialog.js'));
+							await m.pakkiOpenPageWindow(path).closed;
+						} catch (err) {
+							await pakkiAlert({
+								type: 'error',
+								text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+							});
+						}
+					});
 					return;
 				}
 				navigateTo(path);

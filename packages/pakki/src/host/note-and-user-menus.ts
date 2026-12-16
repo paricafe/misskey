@@ -25,6 +25,10 @@ import {
 	pakkiWaiting,
 	showPakkiApiError,
 } from '@/overlays/PakkiOverlayHost.js';
+import {
+	runLazyPakkiOverlayExclusive,
+	withLazyPakkiLoadingFeedback,
+} from '@/overlays/lazy-overlay.js';
 import { PakkiRippleEffect } from '@/emoji/PakkiRippleEffect.js';
 import { claimAchievement } from '@/runtime/achievements.js';
 import { pakkiApi } from '@/runtime/api.js';
@@ -313,10 +317,14 @@ export function buildUserMenuItems(
 			type: 'parent',
 			children: [{
 				text: i18n.ts.noteOfThisUser,
-				action: () => void import('@/overlays/PakkiEmbedCodeDialog.js').then(
-					(m) => m.pakkiOpenEmbedCodeDialog('user-timeline', user.id),
-					reportDialogLoadError,
-				),
+				action: () => void runLazyPakkiOverlayExclusive('bridge:openEmbedCode', async () => {
+					try {
+						const m = await withLazyPakkiLoadingFeedback(() => import('@/overlays/PakkiEmbedCodeDialog.js'));
+						await m.pakkiOpenEmbedCodeDialog('user-timeline', user.id);
+					} catch (err) {
+						reportDialogLoadError(err);
+					}
+				}),
 			}],
 		});
 	}
@@ -525,10 +533,14 @@ export function buildUserMenuItems(
 		items.push({ type: 'divider' }, {
 			icon: 'ti ti-exclamation-circle',
 			text: i18n.ts.reportAbuse,
-			action: () => void import('@/overlays/PakkiAbuseReportDialog.js').then(
-				(m) => m.pakkiOpenAbuseReportDialog(user),
-				reportDialogLoadError,
-			),
+			action: () => void runLazyPakkiOverlayExclusive('bridge:openAbuseReport', async () => {
+				try {
+					const m = await withLazyPakkiLoadingFeedback(() => import('@/overlays/PakkiAbuseReportDialog.js'));
+					await m.pakkiOpenAbuseReportDialog(user);
+				} catch (err) {
+					reportDialogLoadError(err);
+				}
+			}),
 		});
 	}
 
@@ -634,10 +646,14 @@ export function buildNoteMenuItems(
 		items.push({
 			icon: 'ti ti-code',
 			text: i18n.ts.embed,
-			action: () => void import('@/overlays/PakkiEmbedCodeDialog.js').then(
-				(m) => m.pakkiOpenEmbedCodeDialog('notes', appearNote.id),
-				reportDialogLoadError,
-			),
+			action: () => void runLazyPakkiOverlayExclusive('bridge:openEmbedCode', async () => {
+				try {
+					const m = await withLazyPakkiLoadingFeedback(() => import('@/overlays/PakkiEmbedCodeDialog.js'));
+					await m.pakkiOpenEmbedCodeDialog('notes', appearNote.id);
+				} catch (err) {
+					reportDialogLoadError(err);
+				}
+			}),
 		});
 	}
 
@@ -732,10 +748,14 @@ export function buildNoteMenuItems(
 				icon: 'ti ti-exclamation-circle',
 				text: i18n.ts.reportAbuse,
 				danger: true,
-				action: () => void import('@/overlays/PakkiAbuseReportDialog.js').then(
-					(m) => m.pakkiOpenAbuseReportDialog(appearNote.user, `Note: ${instanceUrl}/notes/${appearNote.id}\n\n-----\n${appearNote.text ?? ''}\n-----`),
-					reportDialogLoadError,
-				),
+				action: () => void runLazyPakkiOverlayExclusive('bridge:openAbuseReport', async () => {
+					try {
+						const m = await withLazyPakkiLoadingFeedback(() => import('@/overlays/PakkiAbuseReportDialog.js'));
+						await m.pakkiOpenAbuseReportDialog(appearNote.user, `Note: ${instanceUrl}/notes/${appearNote.id}\n\n-----\n${appearNote.text ?? ''}\n-----`);
+					} catch (err) {
+						reportDialogLoadError(err);
+					}
+				}),
 			});
 		}
 

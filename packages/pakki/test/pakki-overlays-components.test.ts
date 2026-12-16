@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, createRef, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setPakkiI18n, setPakkiMotionEnabledGetter } from '../src/index.js';
-import { renderLazyPakkiOverlay } from '../src/overlays/lazy-overlay.js';
+import {
+	renderLazyPakkiOverlay,
+	runLazyPakkiOverlayExclusive,
+	withLazyPakkiLoadingFeedback,
+} from '../src/overlays/lazy-overlay.js';
 import { mountPakkiOverlay } from '../src/overlays/PakkiOverlayHost.js';
 import { acquirePakkiFocusTrap, subscribePakkiShortcuts } from '../src/overlays/overlay-stack.js';
 import { handleOverlayBack } from '../src/runtime/overlay-history.js';
@@ -1643,5 +1647,102 @@ describe('Batch 1.2 overlay React components', () => {
 		});
 		expect(onLoadError).toHaveBeenCalledTimes(1);
 		expect((onLoadError.mock.calls[0]?.[0] as Error).message).toBe('chunk failed');
+	});
+
+	it('drops concurrent exclusive lazy overlay actions with busyFallback, releases locks on error, and keeps delayed waiting feedback stable across host re-renders', async () => {
+		mount(createElement(PakkiOverlayHost));
+
+		// 1. Exclusive re-entrancy lock returns busyFallback without sharing caller 1's result or rejection.
+		let resolveRun!: (value: string) => void;
+		let rejectRun!: (reason: Error) => void;
+		let calls = 0;
+
+		const p1 = runLazyPakkiOverlayExclusive('test-exclusive-key', () => {
+			calls += 1;
+			return new Promise<string>((resolve, reject) => {
+				resolveRun = resolve;
+				rejectRun = reject;
+			});
+		}, 'busy');
+		const p2 = runLazyPakkiOverlayExclusive('test-exclusive-key', () => {
+			calls += 1;
+			return Promise.resolve('should-not-run');
+		}, 'busy');
+		expect(calls).toBe(1);
+		await expect(p2).resolves.toBe('busy');
+
+		rejectRun(new Error('load failed'));
+		await expect(p1).rejects.toThrow('load failed');
+
+		const p3 = runLazyPakkiOverlayExclusive('test-exclusive-key', () => {
+			calls += 1;
+			return new Promise<string>((resolve) => {
+				resolveRun = resolve;
+			});
+		}, 'busy');
+		expect(calls).toBe(2);
+		resolveRun('ok');
+		await expect(p3).resolves.toBe('ok');
+
+		// 2. Concurrent lazy overlay renders deduplicate loader and keep waiting dialog mounted even with inline loader arrows.
+		vi.useFakeTimers();
+		try {
+			let loaderCalls = 0;
+			let resolveComp!: (comp: React.ComponentType<{ label: string }>) => void;
+			const slowLoader = () => {
+				loaderCalls += 1;
+				return new Promise<React.ComponentType<{ label: string }>>((resolve) => {
+					resolveComp = resolve;
+				});
+			};
+
+			function SlowModal({ label }: { label: string }) {
+				return createElement('div', { 'data-testid': 'slow-lazy-modal' }, label);
+			}
+
+			let handleA!: { dispose: () => void };
+			let handleB!: { dispose: () => void };
+			act(() => {
+				handleA = mountPakkiOverlay(() => renderLazyPakkiOverlay('test-slow-dedup-overlay', () => slowLoader(), { label: 'A' }));
+				handleB = mountPakkiOverlay(() => renderLazyPakkiOverlay('test-slow-dedup-overlay', () => slowLoader(), { label: 'B' }));
+			});
+			expect(loaderCalls).toBe(1);
+
+			// Before 150ms delay, no waiting spinner dialog is shown.
+			act(() => {
+				vi.advanceTimersByTime(100);
+			});
+			expect(window.document.querySelector('[role="status"]')).toBeNull();
+
+			// After 150ms delay, waiting feedback mounts and MUST survive PakkiOverlayHost re-render with inline loader arrows.
+			act(() => {
+				vi.advanceTimersByTime(60);
+			});
+			const waitingEl = window.document.querySelector('[role="dialog"]');
+			expect(waitingEl).not.toBeNull();
+			act(() => {
+				vi.advanceTimersByTime(160);
+			});
+			expect(window.document.querySelector('[role="dialog"]')).toBe(waitingEl);
+
+			// Resolving mounts the real component and dismisses waiting feedback cleanly.
+			await act(async () => {
+				resolveComp(SlowModal);
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(window.document.querySelectorAll('[data-testid="slow-lazy-modal"]')).toHaveLength(2);
+
+			// withLazyPakkiLoadingFeedback clears timer on fast loads without mounting waiting dialog.
+			const fastRes = await withLazyPakkiLoadingFeedback(async () => 'fast');
+			expect(fastRes).toBe('fast');
+
+			act(() => {
+				handleA.dispose();
+				handleB.dispose();
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

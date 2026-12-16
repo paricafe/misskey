@@ -64,9 +64,33 @@ export function PakkiPageWindowDialog({
 	);
 }
 
-export function pakkiOpenPageWindow(initialPath: string): { dispose: () => void } {
-	return mountPakkiOverlay((dispose) => h(PakkiPageWindowDialog, {
+export function pakkiOpenPageWindow(
+	initialPath: string,
+	onClosed?: () => void,
+): { dispose: () => void; closed: Promise<void> } {
+	let resolveClosed!: () => void;
+	const closed = new Promise<void>((resolve) => {
+		resolveClosed = resolve;
+	});
+	let finished = false;
+	const finish = () => {
+		if (finished) return;
+		finished = true;
+		onClosed?.();
+		resolveClosed();
+	};
+	const handle = mountPakkiOverlay((dispose) => h(PakkiPageWindowDialog, {
 		initialPath,
-		onClosed: dispose,
+		onClosed: () => {
+			dispose();
+			finish();
+		},
 	}));
+	return {
+		dispose: () => {
+			handle.dispose();
+			finish();
+		},
+		closed,
+	};
 }
