@@ -4,7 +4,7 @@ packages/pakki/src/note/usePakkiNoteController.ts
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.2.8-ntes.10",
-  "base_commit_sha": "8c74e8b090ddb5a3a2fd861577d8c0438c8aa33a",
+  "base_commit_sha": "32227f468941705e39a9d210029b6144cc0a6d46",
   "prompts": {
     "08e1bb81a68d1883": {
       "agent_id": {
@@ -19,27 +19,27 @@ packages/pakki/src/note/usePakkiNoteController.ts
       "accepted_lines": 115,
       "overriden_lines": 0,
       "per_file_stats": {
-        "packages/frontend/src/components/MkPoll.vue": {
-          "additions": 4,
-          "deletions": 4,
-          "accepted_lines": 4
+        "packages/frontend/.tsconfig-source-_i201_v5.json": {
+          "additions": 1
         },
         "packages/frontend/src/composables/use-note.ts": {
           "additions": 5,
           "accepted_lines": 5
         },
-        "packages/frontend/test/unit/note-capture.test.ts": {
-          "additions": 77,
-          "deletions": 14,
-          "accepted_lines": 63
+        "packages/frontend/src/components/MkPoll.vue": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
         },
         "packages/frontend/src/composables/use-note-capture.ts": {
           "additions": 43,
           "deletions": 29,
           "accepted_lines": 43
         },
-        "packages/frontend/.tsconfig-source-_i201_v5.json": {
-          "additions": 1
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "additions": 77,
+          "deletions": 14,
+          "accepted_lines": 63
         }
       }
     },
@@ -62,11 +62,11 @@ packages/pakki/src/note/usePakkiNoteController.ts
         "packages/frontend/src/components/MkTabs.vue": {
           "accepted_lines": 265
         },
-        "packages/frontend/src/components/global/MkPageHeader.tabs.vue": {
-          "accepted_lines": 261
-        },
         "packages/frontend/test/unit/page-header-tabs-swipe.test.ts": {
           "accepted_lines": 331
+        },
+        "packages/frontend/src/components/global/MkPageHeader.tabs.vue": {
+          "accepted_lines": 261
         }
       }
     },
@@ -83,15 +83,15 @@ packages/pakki/src/note/usePakkiNoteController.ts
       "accepted_lines": 48,
       "overriden_lines": 0,
       "per_file_stats": {
-        "packages/pakki/src/note/PakkiNoteSub.ts": {
-          "additions": 4,
-          "deletions": 1,
-          "accepted_lines": 4
-        },
         "packages/pakki/src/note/note-context.ts": {
           "additions": 2,
           "deletions": 2,
           "accepted_lines": 2
+        },
+        "packages/pakki/src/note/PakkiNoteSub.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
         },
         "packages/pakki/test/pakki-note-full.test.ts": {
           "additions": 42,
