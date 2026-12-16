@@ -20,7 +20,7 @@ import { PakkiChannelList } from './PakkiChannelPreview.js';
 import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import type * as Misskey from 'misskey-js';
 
-export type PakkiChannelsTab = 'search' | 'featured' | 'favorites' | 'following' | 'owned';
+export type PakkiChannelsTab = 'search' | 'featured' | 'following' | 'owned';
 export type PakkiChannelSearchType = 'nameAndDescription' | 'nameOnly';
 
 export type PakkiChannelsPageProps = {
@@ -32,7 +32,8 @@ export type PakkiChannelsPageProps = {
 };
 
 function normalizeChannelsTab(raw?: string | null): PakkiChannelsTab {
-	if (raw === 'search' || raw === 'featured' || raw === 'favorites' || raw === 'following' || raw === 'owned') {
+	if (raw === 'favorites') return 'following';
+	if (raw === 'search' || raw === 'featured' || raw === 'following' || raw === 'owned') {
 		return raw;
 	}
 	return 'featured';
@@ -84,7 +85,6 @@ export function PakkiChannelsPage({
 	const headerTabs = useMemo<readonly PakkiTab<PakkiChannelsTab>[]>(() => [
 		{ key: 'search', title: pakkiI18n.ts.search, icon: 'ti ti-search' },
 		{ key: 'featured', title: pakkiI18n.ts._channel.featured, icon: 'ti ti-comet' },
-		{ key: 'favorites', title: pakkiI18n.ts.favorites, icon: 'ti ti-star' },
 		{ key: 'following', title: pakkiI18n.ts._channel.following, icon: 'ti ti-eye' },
 		{ key: 'owned', title: pakkiI18n.ts._channel.owned, icon: 'ti ti-edit' },
 	], []);
@@ -94,14 +94,6 @@ export function PakkiChannelsPage({
 		initialLimit: 10,
 		noPaging: true,
 		enabled: tab === 'featured',
-		params: {},
-	});
-
-	const favoritesPaginator = usePakkiPaginator<Misskey.entities.Channel>({
-		endpoint: 'channels/my-favorites',
-		initialLimit: 100,
-		noPaging: true,
-		enabled: tab === 'favorites',
 		params: {},
 	});
 
@@ -197,7 +189,6 @@ export function PakkiChannelsPage({
 		),
 	),
 	tab === 'featured' && h(PakkiChannelList, { paginator: featuredPaginator }),
-	tab === 'favorites' && h(PakkiChannelList, { paginator: favoritesPaginator }),
 	tab === 'following' && h(PakkiChannelList, { paginator: followingPaginator }),
 	tab === 'owned' && h('div', { className: '_gaps' },
 		canCreateChannel && h(PakkiButton, {

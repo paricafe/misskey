@@ -138,6 +138,7 @@ import MkSwitch from '@/components/MkSwitch.vue';
 import MkTextarea from '@/components/MkTextarea.vue';
 import MkDraggable from '@/components/MkDraggable.vue';
 import { useRouter } from '@/router.js';
+import { followedChannelsCache } from '@/cache.js';
 
 const router = useRouter();
 
@@ -285,6 +286,7 @@ function save() {
 		});
 	} else {
 		os.apiWithDialog('channels/create', params).then(created => {
+			followedChannelsCache.delete();
 			router.push('/channels/:channelId', {
 				params: {
 					channelId: created.id,

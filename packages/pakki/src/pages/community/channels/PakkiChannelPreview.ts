@@ -53,7 +53,7 @@ export function PakkiChannelPreview({
 
 	const hasUnread = Boolean(
 		channel.lastNotedAt
-		&& (channel.isFavorited || channel.isFollowing)
+		&& channel.isFollowing
 		&& (!lastReadedAt || Date.parse(channel.lastNotedAt) > lastReadedAt),
 	);
 

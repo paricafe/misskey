@@ -353,7 +353,7 @@ describe('Pakki Batch 5.2 community, channels & server pages', () => {
 
 	it('renders PakkiChannelsPage tabs, unread dot, gated create button, and search', async () => {
 		const chUnread = makeChannel({
-			id: 'ch-unread', name: 'UnreadCh', userId: 'me-1', isFavorited: true,
+			id: 'ch-unread', name: 'UnreadCh', userId: 'me-1', isFollowing: true,
 			lastNotedAt: '2026-03-01T10:00:00.000Z', description: 'A'.repeat(100),
 		});
 		const chRead = makeChannel({
@@ -390,7 +390,7 @@ describe('Pakki Batch 5.2 community, channels & server pages', () => {
 		expectApiCalled(request, 'channels/search', { query: 'music', type: 'nameOnly', limit: 10 });
 	});
 
-	it('auto-switches PakkiChannelPage to timeline when followed, updates lastReadedAt, favorites, unfavorites & posts', async () => {
+	it('auto-switches PakkiChannelPage to timeline when followed, updates lastReadedAt, toggles follow & posts', async () => {
 		vi.useFakeTimers();
 		const ch = makeChannel({
 			id: 'ch-live', name: 'LiveRoom', userId: 'me-1', isFollowing: true, isFavorited: false,
@@ -426,22 +426,15 @@ describe('Pakki Batch 5.2 community, channels & server pages', () => {
 			await vi.advanceTimersByTimeAsync(10);
 		});
 
-		await act(async () => {
-			(container.querySelector('button[aria-label="favorite"]') as HTMLButtonElement | null)?.click();
-			await vi.advanceTimersByTimeAsync(20);
-		});
-		expectApiCalled(request, 'channels/favorite', { channelId: 'ch-live' });
-		expect(actions.invalidateCache).toHaveBeenCalledWith('favoritedChannels');
+		expect(container.querySelector('button[aria-label="favorite"]')).toBeNull();
+		expect(container.querySelector('button[aria-label="unfavorite"]')).toBeNull();
 
 		await act(async () => {
-			(container.querySelector('button[aria-label="unfavorite"]') as HTMLButtonElement | null)?.click();
-			await vi.advanceTimersByTimeAsync(10);
-		});
-		await act(async () => {
-			(window.document.body.querySelector('[data-testid="modal-dialog-ok"]') as HTMLButtonElement | null)?.click();
+			(container.querySelector('[data-pakki-channel-follow="ch-live"]') as HTMLButtonElement | null)?.click();
 			await vi.advanceTimersByTimeAsync(20);
 		});
-		expectApiCalled(request, 'channels/unfavorite', { channelId: 'ch-live' });
+		expectApiCalled(request, 'channels/unfollow', { channelId: 'ch-live' });
+		expect(actions.invalidateCache).toHaveBeenCalledWith('followedChannels');
 
 		await act(async () => {
 			Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Search'))?.click();

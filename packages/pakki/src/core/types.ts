@@ -736,7 +736,7 @@ export type PakkiBridgeActions = {
 	theme?: PakkiThemeHostBridge;
 	games?: PakkiGamesHostBridge;
 	triggerHaptic?: (kind: PakkiHaptic) => void;
-	invalidateCache?: (name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'favoritedChannels' | 'roles') => void;
+	invalidateCache?: (name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'followedChannels' | 'roles') => void;
 	getServerContextClip?: (clipId: string) => Misskey.entities.Clip | null;
 	loginWithToken?: (token: string, redirect?: string) => Promise<void>;
 	refreshInstanceMeta?: (force?: boolean) => Promise<Misskey.entities.MetaDetailed>;

@@ -15,7 +15,6 @@ import { PakkiNote } from '../../../note/PakkiNote.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../../note/note-context.js';
 import {
 	pakkiApiWithDialog,
-	pakkiConfirm,
 	pakkiSelectDialog,
 	pakkiToast,
 } from '../../../overlays/PakkiOverlayHost.js';
@@ -86,7 +85,6 @@ export function PakkiChannelPage({
 	const [channel, setChannel] = useState<Misskey.entities.Channel | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState(false);
-	const [favorited, setFavorited] = useState(false);
 	const [searchQuery, setSearchQuery] = useState('');
 	const [committedSearch, setCommittedSearch] = useState<{ query: string; seq: number } | null>(null);
 	const explicitTabRef = useRef(initialTab != null);
@@ -108,12 +106,10 @@ export function PakkiChannelPage({
 		void pakkiApi<Misskey.entities.Channel>('channels/show', { channelId: decodedId })
 			.then((res) => {
 				if (cancelled) return;
-				const isFav = Boolean(res.isFavorited);
-				setFavorited(isFav);
-				if (!explicitTabRef.current && (isFav || res.isFollowing)) {
+				if (!explicitTabRef.current && res.isFollowing) {
 					setTab('timeline');
 				}
-				if ((isFav || res.isFollowing) && res.lastNotedAt) {
+				if (res.isFollowing && res.lastNotedAt) {
 					const lastReadedAt = readChannelLastReadedAt(res.id) ?? 0;
 					const lastNotedAt = Date.parse(res.lastNotedAt);
 					if (lastNotedAt > lastReadedAt) {
@@ -176,27 +172,6 @@ export function PakkiChannelPage({
 			channelId: channel?.id ?? decodedId,
 		}),
 	});
-
-	const handleFavorite = useCallback(async () => {
-		if (!channel) return;
-		await pakkiApiWithDialog('channels/favorite', { channelId: channel.id });
-		setFavorited(true);
-		setChannel((prev) => (prev ? { ...prev, isFavorited: true } : prev));
-		bridge?.actions.invalidateCache?.('favoritedChannels');
-	}, [bridge, channel]);
-
-	const handleUnfavorite = useCallback(async () => {
-		if (!channel) return;
-		const { canceled } = await pakkiConfirm({
-			type: 'warning',
-			text: pakkiI18n.ts.unfavoriteConfirm,
-		});
-		if (canceled) return;
-		await pakkiApiWithDialog('channels/unfavorite', { channelId: channel.id });
-		setFavorited(false);
-		setChannel((prev) => (prev ? { ...prev, isFavorited: false } : prev));
-		bridge?.actions.invalidateCache?.('favoritedChannels');
-	}, [bridge, channel]);
 
 	const handleMute = useCallback(async () => {
 		if (!channel) return;
@@ -363,28 +338,6 @@ export function PakkiChannelPage({
 						setChannel((prev) => (prev ? { ...prev, isFollowing: next } : prev));
 					},
 				}),
-				favorited
-					? h(PakkiButton, {
-						asLike: true,
-						rounded: true,
-						primary: true,
-						title: pakkiI18n.ts.unfavorite,
-						ariaLabel: pakkiI18n.ts.unfavorite,
-						className: styles.channelFavoriteFloating,
-						onClick: () => {
-							void handleUnfavorite();
-						},
-					}, h('i', { className: 'ti ti-star', 'aria-hidden': true }))
-					: h(PakkiButton, {
-						asLike: true,
-						rounded: true,
-						title: pakkiI18n.ts.favorite,
-						ariaLabel: pakkiI18n.ts.favorite,
-						className: cx(styles.channelFavoriteFloating, styles.channelFavoriteFloatingIdle),
-						onClick: () => {
-							void handleFavorite();
-						},
-					}, h('i', { className: 'ti ti-star', 'aria-hidden': true })),
 				h('div', {
 					className: styles.channelDetailBanner,
 					style: channel.bannerUrl ? { backgroundImage: `url("${channel.bannerUrl}")` } : undefined,

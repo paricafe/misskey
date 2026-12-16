@@ -38,7 +38,7 @@ import { getAccount, getInstance, patchAccount, switchUiMode } from '@/runtime/s
 import {
 	antennasCache,
 	clipsCache,
-	favoritedChannelsCache,
+	followedChannelsCache,
 	rolesCache,
 	togglePakkiPinnedSource,
 	userListsCache,
@@ -828,7 +828,7 @@ export function buildRenoteMenuItems(
 			icon: 'ti ti-repeat',
 			text: target.channel ? i18n.ts.renoteToOtherChannel : i18n.ts.renoteToChannel,
 			children: async () => {
-				const channels = await favoritedChannelsCache.fetch();
+				const channels = await followedChannelsCache.fetch();
 				return channels
 					.filter((c) => !target.channelId || c.id !== target.channelId)
 					.map((channel) => ({

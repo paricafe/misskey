@@ -9,8 +9,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div v-if="channel && tab === 'overview'" class="_gaps">
 			<div class="_panel" :class="$style.bannerContainer">
 				<XChannelFollowButton :channel="channel" :full="true" :class="$style.subscribe"/>
-				<MkButton v-if="favorited" v-tooltip="i18n.ts.unfavorite" asLike class="button" rounded primary :class="$style.favorite" @click="unfavorite()"><i class="ti ti-star"></i></MkButton>
-				<MkButton v-else v-tooltip="i18n.ts.favorite" asLike class="button" rounded :class="$style.favorite" @click="favorite()"><i class="ti ti-star"></i></MkButton>
 				<div :style="{ backgroundImage: channel.bannerUrl ? `url(${channel.bannerUrl})` : undefined }" :class="$style.banner">
 					<div :class="$style.bannerStatus">
 						<div><i class="ti ti-users ti-fw"></i><I18n :src="i18n.ts._channel.usersCount" tag="span" style="margin-left: 4px;"><template #n><b>{{ channel.usersCount }}</b></template></I18n></div>
@@ -94,7 +92,6 @@ import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import MkNotesTimeline from '@/components/MkNotesTimeline.vue';
-import { favoritedChannelsCache } from '@/cache.js';
 import MkButton from '@/components/MkButton.vue';
 import MkInput from '@/components/MkInput.vue';
 import { prefer } from '@/preferences.js';
@@ -117,7 +114,6 @@ const props = defineProps<{
 const tab = ref('overview');
 
 const channel = ref<Misskey.entities.Channel | null>(null);
-const favorited = ref(false);
 const searchQuery = ref('');
 const searchPaginator = shallowRef();
 const searchKey = ref('');
@@ -141,12 +137,11 @@ watch(() => props.channelId, async () => {
 		channelId: props.channelId,
 	});
 
-	favorited.value = _channel.isFavorited ?? false;
-	if (favorited.value || _channel.isFollowing) {
+	if (_channel.isFollowing) {
 		tab.value = 'timeline';
 	}
 
-	if ((favorited.value || _channel.isFollowing) && _channel.lastNotedAt) {
+	if (_channel.isFollowing && _channel.lastNotedAt) {
 		const lastReadedAt: number = miLocalStorage.getItemAsJson(`channelLastReadedAt:${_channel.id}`) ?? 0;
 		const lastNotedAt = Date.parse(_channel.lastNotedAt);
 
@@ -175,33 +170,6 @@ function copyFederatedAddress() {
 function openPostForm() {
 	os.post({
 		channel: channel.value,
-	});
-}
-
-function favorite() {
-	if (!channel.value) return;
-
-	os.apiWithDialog('channels/favorite', {
-		channelId: channel.value.id,
-	}).then(() => {
-		favorited.value = true;
-		favoritedChannelsCache.delete();
-	});
-}
-
-async function unfavorite() {
-	if (!channel.value) return;
-
-	const confirm = await os.confirm({
-		type: 'warning',
-		text: i18n.ts.unfavoriteConfirm,
-	});
-	if (confirm.canceled) return;
-	os.apiWithDialog('channels/unfavorite', {
-		channelId: channel.value.id,
-	}).then(() => {
-		favorited.value = false;
-		favoritedChannelsCache.delete();
 	});
 }
 
@@ -388,13 +356,6 @@ definePage(() => ({
 	z-index: 1;
 	top: 16px;
 	left: 16px;
-}
-
-.favorite {
-	position: absolute;
-	z-index: 1;
-	top: 16px;
-	right: 16px;
 }
 
 .banner {

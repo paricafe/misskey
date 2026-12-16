@@ -239,6 +239,7 @@ export function PakkiChannelEditorPage({
 
 		const created = await pakkiApiWithDialog<Misskey.entities.Channel>('channels/create', params);
 		if (created?.id) {
+			bridge?.actions.invalidateCache?.('followedChannels');
 			bridge?.actions.navigate(`/channels/${created.id}`);
 		}
 	}, [allowRenoteToExternal, bannerId, bridge, color, decodedId, description, federationEnabled, handleSlug, isSensitive, name, pinnedNoteIds, postPolicy]);

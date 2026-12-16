@@ -125,6 +125,7 @@ subscribeSession(() => {
 	session = account;
 	userListsCache.delete();
 	antennasCache.delete();
+	followedChannelsCache.delete();
 });
 
 export const clipsCache = new AsyncCache<Misskey.entities.Clip[]>(1000 * 60, async () => {
@@ -137,9 +138,9 @@ export const favoritedClipsCache = new AsyncCache<Misskey.entities.Clip[]>(1000 
 	return await pakkiApi<Misskey.entities.Clip[]>('clips/my-favorites');
 });
 
-export const favoritedChannelsCache = new AsyncCache<Misskey.entities.Channel[]>(1000 * 60, async () => {
+export const followedChannelsCache = new AsyncCache<Misskey.entities.Channel[]>(1000 * 60, async () => {
 	if (!getAccount()) return [];
-	return await pakkiApi<Misskey.entities.Channel[]>('channels/my-favorites');
+	return await pakkiApi<Misskey.entities.Channel[]>('channels/followed', { limit: 100 });
 });
 
 export const rolesCache = new AsyncCache<Misskey.entities.Role[]>(1000 * 60 * 5, async () => {
@@ -147,7 +148,7 @@ export const rolesCache = new AsyncCache<Misskey.entities.Role[]>(1000 * 60 * 5,
 });
 
 export function invalidateHostCache(
-	name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'favoritedChannels' | 'roles',
+	name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'followedChannels' | 'roles',
 ): void {
 	switch (name) {
 		case 'userLists':
@@ -162,8 +163,8 @@ export function invalidateHostCache(
 		case 'favoritedClips':
 			favoritedClipsCache.delete();
 			break;
-		case 'favoritedChannels':
-			favoritedChannelsCache.delete();
+		case 'followedChannels':
+			followedChannelsCache.delete();
 			break;
 		case 'roles':
 			rolesCache.delete();

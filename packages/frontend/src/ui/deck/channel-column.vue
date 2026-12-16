@@ -31,7 +31,7 @@ import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue'
 import MkPostForm from '@/components/MkPostForm.vue';
 import MkButton from '@/components/MkButton.vue';
 import * as os from '@/os.js';
-import { favoritedChannelsCache } from '@/cache.js';
+import { followedChannelsCache } from '@/cache.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
@@ -78,7 +78,7 @@ watch(soundSetting, v => {
 });
 
 async function setChannel() {
-	const channels = await favoritedChannelsCache.fetch();
+	const channels = await followedChannelsCache.fetch();
 	const { canceled, result: chosenChannelId } = await os.select({
 		title: i18n.ts.selectChannel,
 		items: channels.map(x => ({

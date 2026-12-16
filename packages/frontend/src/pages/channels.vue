@@ -35,13 +35,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</MkPagination>
 		</div>
-		<div v-else-if="tab === 'favorites'">
-			<MkPagination v-slot="{items}" :paginator="favoritesPaginator">
-				<div :class="$style.root">
-					<MkChannelPreview v-for="channel in items" :key="channel.id" :channel="channel"/>
-				</div>
-			</MkPagination>
-		</div>
 		<div v-else-if="tab === 'following'">
 			<MkPagination v-slot="{items}" :paginator="followingPaginator">
 				<div :class="$style.root">
@@ -100,10 +93,6 @@ const featuredPaginator = markRaw(new Paginator('channels/featured', {
 	limit: 10,
 	noPaging: true,
 }));
-const favoritesPaginator = markRaw(new Paginator('channels/my-favorites', {
-	limit: 100,
-	noPaging: true,
-}));
 const followingPaginator = markRaw(new Paginator('channels/followed', {
 	limit: 10,
 }));
@@ -144,10 +133,6 @@ const headerTabs = computed(() => [{
 	key: 'featured',
 	title: i18n.ts._channel.featured,
 	icon: 'ti ti-comet',
-}, {
-	key: 'favorites',
-	title: i18n.ts.favorites,
-	icon: 'ti ti-star',
 }, {
 	key: 'following',
 	title: i18n.ts._channel.following,

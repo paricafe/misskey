@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { pakkiApi } from '../../../core/api-client.js';
+import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
@@ -24,6 +25,7 @@ export function PakkiChannelFollowButton({
 	className,
 	onChange,
 }: PakkiChannelFollowButtonProps) {
+	const bridge = useOptionalPakkiBridge();
 	const [isFollowing, setIsFollowing] = useState(Boolean(channel.isFollowing));
 	const [wait, setWait] = useState(false);
 
@@ -38,10 +40,12 @@ export function PakkiChannelFollowButton({
 			if (isFollowing) {
 				await pakkiApi('channels/unfollow', { channelId: channel.id });
 				setIsFollowing(false);
+				bridge?.actions.invalidateCache?.('followedChannels');
 				onChange?.(false);
 			} else {
 				await pakkiApi('channels/follow', { channelId: channel.id });
 				setIsFollowing(true);
+				bridge?.actions.invalidateCache?.('followedChannels');
 				onChange?.(true);
 			}
 		} catch (err) {
@@ -49,7 +53,7 @@ export function PakkiChannelFollowButton({
 		} finally {
 			setWait(false);
 		}
-	}, [channel.id, isFollowing, onChange, wait]);
+	}, [bridge, channel.id, isFollowing, onChange, wait]);
 
 	return h('button', {
 		type: 'button',
