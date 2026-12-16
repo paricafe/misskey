@@ -329,11 +329,28 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		}
 	};
 
-	const updateOnlineBadge = () => {
+	const getLivePeerCount = (): number => {
 		let livePeers = 0;
 		for (const p of peers.values()) {
 			if (p.playing && p.rammedElapsed === 0) livePeers++;
 		}
+		return livePeers;
+	};
+
+	const syncTitleLiveNote = (livePeers: number) => {
+		const noteEl = mainCard.querySelector<HTMLElement>('[data-pd-title-live]');
+		if (!noteEl) return;
+		if (livePeers > 0) {
+			noteEl.hidden = false;
+			noteEl.innerHTML = `<span class="pari-dash-live-dot"></span><span>已有 ${livePeers} 人在地图中</span>`;
+		} else {
+			noteEl.hidden = true;
+			noteEl.textContent = '';
+		}
+	};
+
+	const updateOnlineBadge = () => {
+		const livePeers = getLivePeerCount();
 		const total = livePeers + (phase === 'playing' ? 1 : 0);
 		if (channel && (total > 0 || myPlayerId != null)) {
 			onlinePill.hidden = false;
@@ -349,6 +366,7 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 		} else {
 			onlinePill.hidden = true;
 		}
+		syncTitleLiveNote(livePeers);
 	};
 
 	const clearEdgeIndicators = () => {
@@ -596,7 +614,10 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 
 		if (phase === 'title') {
 			mainCard.innerHTML = `
-				<div class="pari-dash-badge">☕ Pari Cafe 实时联机 3D 小游戏</div>
+				<div class="pari-dash-badge-stack">
+					<div class="pari-dash-badge">☕ Pari Cafe 实时联机 3D 小游戏</div>
+					<div class="pari-dash-live-note" data-pd-title-live hidden></div>
+				</div>
 				<h1 class="pari-dash-title">Pari Dash</h1>
 				<div class="pari-dash-theme-chip">
 					<span class="pari-dash-theme-swatch" style="background:${currentTheme.swatch}"></span>
@@ -614,13 +635,14 @@ export function mountPariDashStage(mountEl: HTMLElement, options: PariDashMountO
 					</div>
 				</div>
 				<div class="pari-dash-actions">
-					<button type="button" class="pari-dash-btn-primary" data-pd-start>开始外送冲刺 ▶</button>
+					<button type="button" class="pari-dash-btn-primary" data-pd-start>开始 Dash!</button>
 					<div class="pari-dash-actions-row">
 						<button type="button" class="pari-dash-btn-secondary" data-pd-card-rank>🏆 周榜 / 总榜</button>
 						<button type="button" class="pari-dash-btn-secondary" data-pd-card-settings>⚙ 操作与音效</button>
 					</div>
 				</div>
 			`;
+			syncTitleLiveNote(getLivePeerCount());
 			mainCard.querySelector<HTMLButtonElement>('[data-pd-start]')?.addEventListener('click', () => startGame());
 			mainCard.querySelector<HTMLButtonElement>('[data-pd-card-rank]')?.addEventListener('click', () => { void openRanking('weekly'); });
 			mainCard.querySelector<HTMLButtonElement>('[data-pd-card-settings]')?.addEventListener('click', () => { settingsOverlay.hidden = false; });
