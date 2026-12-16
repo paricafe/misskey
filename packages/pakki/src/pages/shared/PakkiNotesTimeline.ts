@@ -6,7 +6,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as Misskey from 'misskey-js';
 import { isPakkiTimelineItemDeleted, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiThreadCard } from '../../note/PakkiThreadCard.js';
@@ -66,6 +66,8 @@ const TimelineRow = memo(({ note, threadTree, previousCreatedAt, noGap }: Pick<P
 	);
 });
 
+const EMPTY_TIMELINE_ENTRIES: PakkiTimelineEntry<Misskey.entities.Note>[] = [];
+
 export function PakkiNotesTimeline({
 	paginator,
 	listSnapshot,
@@ -84,22 +86,27 @@ export function PakkiNotesTimeline({
 	className,
 }: PakkiNotesTimelineProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
+	const uiMode = usePakkiSnapshotField('uiMode');
+	const snapshotPullToRefresh = usePakkiSnapshotField('enablePullToRefresh');
+	const snapshotInfiniteScroll = usePakkiSnapshotField('enableInfiniteScroll');
+	const snapshotAnimation = usePakkiSnapshotField('animation');
 
-	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
+	const isPakkiUi = uiMode ? uiMode === 'pakki' : true;
 	const shouldGroupThreads = groupThreads ?? isPakkiUi;
-	const pullToRefreshEnabled = pullToRefresh && (snapshot?.enablePullToRefresh ?? true);
-	const infiniteScrollEnabled = !suspended && !forceDisableInfiniteScroll && (snapshot?.enableInfiniteScroll ?? true);
+	const pullToRefreshEnabled = pullToRefresh && (snapshotPullToRefresh ?? true);
+	const infiniteScrollEnabled = !suspended && !forceDisableInfiniteScroll && (snapshotInfiniteScroll ?? true);
 
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
-	const prevEntriesRef = useRef<PakkiTimelineEntry<Misskey.entities.Note>[]>([]);
+	const prevEntriesRef = useRef<PakkiTimelineEntry<Misskey.entities.Note>[]>(EMPTY_TIMELINE_ENTRIES);
 
 	const entries = useMemo<PakkiTimelineEntry<Misskey.entities.Note>[]>(() => {
 		if (suspended) {
-			if (paginator.items.length === 0) return [];
-			if (prevEntriesRef.current.length > 0) return prevEntriesRef.current;
-			return paginator.items.map((note) => ({ id: note.id, note, threadTree: null }));
+			if (paginator.items.length === 0) {
+				prevEntriesRef.current = EMPTY_TIMELINE_ENTRIES;
+				return EMPTY_TIMELINE_ENTRIES;
+			}
+			return prevEntriesRef.current;
 		}
 		const computed = shouldGroupThreads
 			? buildTimelineThreadEntries(paginator.items, prevEntriesRef.current)
@@ -109,7 +116,7 @@ export function PakkiNotesTimeline({
 	}, [paginator.items, shouldGroupThreads, suspended]);
 
 	const { rootRef: timelineRef, captureRemoval } = usePakkiTimelineMotion(entries,
-		isPakkiUi && !!snapshot?.animation && !suspended && !disableMotion && !paginator.fetching && !paginator.error,
+		isPakkiUi && !!snapshotAnimation && !suspended && !disableMotion && !paginator.fetching && !paginator.error,
 		paginator.order === 'newest', postedId);
 
 	useEffect(() => {

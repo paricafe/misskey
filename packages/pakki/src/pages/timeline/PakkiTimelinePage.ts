@@ -11,7 +11,7 @@ import {
 	ingestPakkiNotes, isPakkiChannelMuted, setPakkiChannelMuted,
 	subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
-import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
@@ -22,7 +22,7 @@ import { historyKey } from '../../ui/pakki-profile-origin.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
-import { FIRST_FETCH_LIMIT, usePakkiPaginator } from '../shared/use-pakki-paginator.js';
+import { FIRST_FETCH_LIMIT, MAX_ITEMS, usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTimelineQueue, usePakkiTimelineRecovery } from '../shared/PakkiTimelineQueue.js';
 import { PakkiTimelineEventPane } from '../events/PakkiTimelineEventPane.js';
@@ -356,18 +356,25 @@ function resolvePollingIntervalMs(level: number | undefined): number {
 export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const { className, style } = props ?? {};
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
 	const shownRoute = useOptionalPakkiShownRoute();
 	const cacheVersion = useSyncExternalStore(
 		subscribePakkiTimelineCacheInvalidation, getPakkiTimelineCacheVersion, getPakkiTimelineCacheVersion,
 	);
 
-	const signedIn = Boolean(snapshot?.user);
-	const currentUserId = snapshot?.user?.id ?? '';
-	const ltlAvailable = snapshot?.ltlAvailable ?? true;
-	const gtlAvailable = snapshot?.gtlAvailable ?? true;
-	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
-	const isManagedTimeline = Boolean(shownRoute ? shownRoute.isTimelineRoute : snapshot?.isTimelineRoute);
+	const signedIn = usePakkiSnapshotSelector((s) => Boolean(s?.user));
+	const currentUserId = usePakkiSnapshotSelector((s) => s?.user?.id ?? '');
+	const ltlAvailable = usePakkiSnapshotField('ltlAvailable') ?? true;
+	const gtlAvailable = usePakkiSnapshotField('gtlAvailable') ?? true;
+	const uiMode = usePakkiSnapshotField('uiMode');
+	const isPakkiUi = uiMode ? uiMode === 'pakki' : true;
+	const isManagedTimeline = usePakkiSnapshotSelector((s) => Boolean(shownRoute ? shownRoute.isTimelineRoute : s?.isTimelineRoute));
+	const snapshotTimelineFilter = usePakkiSnapshotField('timelineFilter');
+	const snapshotTimelineSrc = usePakkiSnapshotField('timelineSrc');
+	const activeEventTab = usePakkiSnapshotField('activeEventTab');
+	const snapshotTimelineTabs = usePakkiSnapshotField('timelineTabs');
+	const viewport = usePakkiSnapshotField('viewport');
+	const enableHorizontalSwipe = usePakkiSnapshotField('enableHorizontalSwipe') ?? true;
+	const animation = usePakkiSnapshotField('animation') ?? true;
 
 	const [guestSrc, setGuestSrc] = useState<PakkiTimelineSrc>(() => (
 		getFallbackPakkiTimelineFeedKey({ signedIn: false, ltlAvailable, gtlAvailable }) ?? 'local'
@@ -375,7 +382,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const [localFilter, setLocalFilter] = useState<PakkiTimelineFilter>(DEFAULT_FILTER);
 	const [failedSourceKeys, setFailedSourceKeys] = useState<ReadonlySet<string>>(() => new Set());
 	const [optionsAnchorEl, setOptionsAnchorEl] = useState<HTMLElement | null>(null);
-	const rawFilter = snapshot?.timelineFilter ?? localFilter;
+	const rawFilter = snapshotTimelineFilter ?? localFilter;
 	const prevRawFilterRef = useRef(rawFilter);
 	const [localSocialPreferred, setLocalSocialPreferred] = useState<'withReplies' | 'onlyFiles' | false>(() => (
 		rawFilter.withReplies ? 'withReplies' : rawFilter.onlyFiles ? 'onlyFiles' : false
@@ -392,7 +399,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	}, [rawFilter.onlyFiles, rawFilter.withReplies]);
 
 	const explicitInput = parseExplicitFeedInput(props ?? {});
-	const requestedRawSrc = explicitInput.rawSrc ?? (signedIn ? (snapshot?.timelineSrc ?? 'home') : guestSrc);
+	const requestedRawSrc = explicitInput.rawSrc ?? (signedIn ? (snapshotTimelineSrc ?? 'home') : guestSrc);
 	const prevRequestedSrcRef = useRef(requestedRawSrc);
 	useEffect(() => {
 		if (prevRequestedSrcRef.current !== requestedRawSrc) {
@@ -401,7 +408,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		}
 	}, [requestedRawSrc]);
 
-	const isEventTabActive = !explicitInput.hasOverride && requestedRawSrc === TIMELINE_EVENT_TAB_KEY && Boolean(snapshot?.activeEventTab?.enabled);
+	const isEventTabActive = !explicitInput.hasOverride && requestedRawSrc === TIMELINE_EVENT_TAB_KEY && Boolean(activeEventTab?.enabled);
 
 	const feed = useMemo(() => resolvePakkiTimelineFeed({
 		rawSrc: isEventTabActive ? 'home' : requestedRawSrc, signedIn, ltlAvailable, gtlAvailable, rawFilter, localSocialPreferred, failedSourceKeys,
@@ -410,8 +417,8 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 
 	useEffect(() => {
 		if (!signedIn || explicitInput.hasOverride || isEventTabActive || !feed.fallbackApplied || !feed.kind) return;
-		if (isBasicTimeline(feed.kind) && snapshot?.timelineSrc !== feed.kind) bridge?.actions.setTimelineSrc?.(feed.kind);
-	}, [bridge, explicitInput.hasOverride, feed.fallbackApplied, feed.kind, isEventTabActive, signedIn, snapshot?.timelineSrc]);
+		if (isBasicTimeline(feed.kind) && snapshotTimelineSrc !== feed.kind) bridge?.actions.setTimelineSrc?.(feed.kind);
+	}, [bridge, explicitInput.hasOverride, feed.fallbackApplied, feed.kind, isEventTabActive, signedIn, snapshotTimelineSrc]);
 
 	const pageTitle = pakkiI18n.ts.timeline;
 	usePakkiPageMetadata({ title: pageTitle, icon: feed.icon }, [pageTitle, feed.icon]);
@@ -455,8 +462,8 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const handleOverswipeEnd = useCallback((p: { deltaX: number; velocityX: number; canceled: boolean }) => dispatchDrawer('pakki:drawer-drag', { phase: 'end', ...p }), [dispatchDrawer]);
 
 	const headerTabs = useMemo<PakkiTab<PakkiTimelineSrc>[]>(() => {
-		if (snapshot?.timelineTabs?.length) {
-			return snapshot.timelineTabs.map((t) => ({
+		if (snapshotTimelineTabs?.length) {
+			return snapshotTimelineTabs.map((t) => ({
 				key: t.key,
 				title: t.label,
 				icon: t.icon,
@@ -468,7 +475,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		return ([['home', signedIn], ['local', ltlAvailable], ['global', gtlAvailable]] as const)
 			.filter(([, show]) => show)
 			.map(([key]) => ({ key, title: pakkiI18n.ts._timelines[key], icon: FEED_SPECS[key].icon, iconOnly: true }));
-	}, [gtlAvailable, ltlAvailable, signedIn, snapshot?.timelineTabs]);
+	}, [gtlAvailable, ltlAvailable, signedIn, snapshotTimelineTabs]);
 
 	const headerActions = useMemo<PakkiPageHeaderAction[]>(() => {
 		const opts: PakkiPageHeaderAction = {
@@ -476,7 +483,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 			text: pakkiI18n.ts.options,
 			handler: (ev: ReactMouseEvent<HTMLButtonElement>) => setOptionsAnchorEl(ev.currentTarget),
 		};
-		return snapshot?.viewport === 'mobile'
+		return viewport === 'mobile'
 			? [opts]
 			: [{
 				icon: 'ti ti-refresh',
@@ -487,7 +494,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 					}
 				},
 			}, opts];
-	}, [isEventTabActive, snapshot?.viewport]);
+	}, [isEventTabActive, viewport]);
 
 	const optionsMenuItems = useMemo<PakkiMenuItemInput[]>(() => [
 		{ type: 'switch', icon: 'ti ti-repeat', text: pakkiI18n.ts.showRenotes, checked: feed.filter.withRenotes, onChange: () => handleToggleFilter('withRenotes') },
@@ -520,7 +527,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const swipeProps = {
 		tabs: headerTabs,
 		tab: activeTabKey,
-		enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+		enableHorizontalSwipe,
 		allowOverswipeStart: true,
 		liveOverswipeStart: isPakkiUi,
 		onOverswipeStart: handleOverswipeStart,
@@ -534,13 +541,13 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		key: JSON.stringify([currentUserId, rawFilter]),
 		selected: isEventTabActive ? TIMELINE_EVENT_TAB_KEY : feed.key,
 		tabs: explicitInput.hasOverride ? [] : headerTabs,
-		animation: snapshot?.animation ?? true,
+		animation,
 		onTabChange: handleSelectTimelineSrc,
 		renderPane: (key, state) => {
 			if (key === TIMELINE_EVENT_TAB_KEY) {
-				if (!snapshot?.activeEventTab?.enabled) return null;
+				if (!activeEventTab?.enabled) return null;
 				return h(PakkiTimelineEventPane, {
-					eventTab: snapshot.activeEventTab,
+					eventTab: activeEventTab,
 					active: state.active,
 					onReady: () => state.onReady(TIMELINE_EVENT_TAB_KEY, true),
 				});
@@ -628,14 +635,15 @@ function TimelinePane({
 	active, visible, onReady, feed, cacheVersion, savedFeeds, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
 }: TimelinePaneProps) {
 	const bridge = useOptionalPakkiBridge();
-	const snapshot = useOptionalPakkiSnapshot();
 	const shownRoute = useOptionalPakkiShownRoute();
 	const parentNoteCtx = usePakkiNoteContext();
-	const signedIn = Boolean(snapshot?.user);
-	const currentUserId = snapshot?.user?.id ?? '';
-	const ltlAvailable = snapshot?.ltlAvailable ?? true;
-	const isManagedTimeline = Boolean(shownRoute ? shownRoute.isTimelineRoute : snapshot?.isTimelineRoute);
-	const realtimeMode = snapshot?.realtimeMode ?? true;
+	const signedIn = usePakkiSnapshotSelector((s) => Boolean(s?.user));
+	const currentUserId = usePakkiSnapshotSelector((s) => s?.user?.id ?? '');
+	const ltlAvailable = usePakkiSnapshotField('ltlAvailable') ?? true;
+	const isManagedTimeline = usePakkiSnapshotSelector((s) => Boolean(shownRoute ? shownRoute.isTimelineRoute : s?.isTimelineRoute));
+	const realtimeMode = usePakkiSnapshotField('realtimeMode') ?? true;
+	const snapshotAnimation = Boolean(usePakkiSnapshotField('animation'));
+	const pollingInterval = usePakkiSnapshotField('pollingInterval');
 	const apiParamsKey = useMemo(() => JSON.stringify(feed.apiParams), [feed.apiParams]);
 	const channelParamsKey = useMemo(() => JSON.stringify(feed.channelParams), [feed.channelParams]);
 	const reloadKey = `${feed.key}|${apiParamsKey}|${feed.filter.withSensitive ? 1 : 0}|${currentUserId}`;
@@ -690,12 +698,32 @@ function TimelinePane({
 	}, []);
 
 	const [initial, setInitial] = useState(() => {
-		const saved = active ? savedFeeds?.get(reloadKey) : null;
+		const saved = savedFeeds?.get(reloadKey) ?? null;
 		if (!saved || (saved.cacheVersion != null && saved.cacheVersion !== cacheVersion)) return null;
 		const restore = (items: Misskey.entities.Note[]) => items.map(item => getPakkiNote(item.id) ?? item);
 		// Only restore the pagination cursor when returning to the same reading position.
 		if (saved.history !== historyKey()) {
 			return { preview: visiblePageItems(restore(saved.page.items.slice(0, FIRST_FETCH_LIMIT))) };
+		}
+		if (!active) {
+			const seen = new Set<string>();
+			const merged: Misskey.entities.Note[] = [];
+			for (const note of restore([...saved.page.aheadQueueItems, ...saved.page.items])) {
+				if (seen.has(note.id)) continue;
+				seen.add(note.id);
+				merged.push(note);
+			}
+			const trimmed = merged.length > MAX_ITEMS;
+			return {
+				list: null,
+				expandedThreads: saved.expandedThreads,
+				resume: {
+					items: trimmed ? merged.slice(0, MAX_ITEMS) : merged,
+					aheadQueueItems: [],
+					canFetchOlder: saved.page.canFetchOlder || trimmed,
+					canFetchNewer: saved.page.canFetchNewer,
+				},
+			};
 		}
 		return {
 			list: saved.list,
@@ -709,7 +737,7 @@ function TimelinePane({
 	});
 	const listSnapshot = useRef(initial?.list ?? null);
 	const expandedThreads = useMemo(() => initial?.expandedThreads ?? new Set<string>(), [reloadKey]);
-	const returning = useRef(Boolean(initial?.resume));
+	const returning = useRef(Boolean(active && initial?.resume));
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: feed.endpoint,
 		params: feed.apiParams,
@@ -735,7 +763,7 @@ function TimelinePane({
 	}, [active, paginator.reload, reloadActive]);
 
 	useLayoutEffect(() => {
-		if (!active || !savedFeeds) return;
+		if (!savedFeeds) return;
 		const history = historyKey();
 		savedFeeds.delete(reloadKey);
 		return () => {
@@ -751,7 +779,7 @@ function TimelinePane({
 				savedFeeds.delete(oldest);
 			}
 		};
-	}, [active, expandedThreads, reloadKey, savedFeeds]);
+	}, [expandedThreads, reloadKey, savedFeeds]);
 
 	const isCacheStale = syncedCacheVersion < cacheVersion;
 
@@ -764,7 +792,7 @@ function TimelinePane({
 	const timelineContainerRef = useRef<HTMLDivElement | null>(null);
 	const [postedId, setPostedId] = useState<string>();
 	const { paused, atTop, recover, syncing, show } = usePakkiTimelineRecovery(
-		timelineContainerRef, paginatorRef, active && feed.enabled, realtimeMode, reloadKey, !!snapshot?.animation,
+		timelineContainerRef, paginatorRef, active && feed.enabled, realtimeMode, reloadKey, snapshotAnimation,
 	);
 
 	const catchUp = useCallback((keepPosition = false) => {
@@ -807,7 +835,7 @@ function TimelinePane({
 					toQueue: () => !liveRef.current.active || !atTop() || paused(),
 					trim: true,
 				});
-			}, resolvePollingIntervalMs(snapshot?.pollingInterval));
+			}, resolvePollingIntervalMs(pollingInterval));
 			return () => window.clearInterval(timerId);
 		}
 
@@ -836,7 +864,7 @@ function TimelinePane({
 			connection.off('note', onStreamNote);
 			connection.dispose();
 		};
-	}, [active, channelParamsKey, feed.channel, feed.enabled, realtimeMode, atTop, paused, snapshot?.pollingInterval]);
+	}, [active, channelParamsKey, feed.channel, feed.enabled, realtimeMode, atTop, paused, pollingInterval]);
 
 	const subscribeGlobalEvent = bridge?.actions.subscribeGlobalEvent;
 	useEffect(() => {

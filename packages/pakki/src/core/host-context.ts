@@ -62,6 +62,12 @@ export function usePakkiSnapshotField<K extends keyof PakkiSnapshot>(key: K): Pa
 	return useSyncExternalStore(bridge?.subscribe ?? noopSubscribe, read, read);
 }
 
+export function usePakkiSnapshotSelector<T>(selector: (snapshot: PakkiSnapshot | null) => T): T {
+	const bridge = useContext(PakkiHostContext);
+	const read = () => selector(bridge ? bridge.getSnapshot() : null);
+	return useSyncExternalStore(bridge?.subscribe ?? noopSubscribe, read, read);
+}
+
 export function usePakkiBridge(): PakkiBridge {
 	const bridge = useContext(PakkiHostContext);
 	if (!bridge) {

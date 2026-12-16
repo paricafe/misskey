@@ -1880,4 +1880,107 @@ describe('PakkiTimelinePage component behavior', () => {
 		await flushMicrotasks();
 		expect(container.textContent).toContain('Recovered local note');
 	});
+
+	it('avoids timeline rerenders on unrelated snapshot/unread updates and preserves warm panes in savedFeeds across route round-trips', async () => {
+		const channels = makeChannelRegistry();
+		let homeInitialCalls = 0;
+		let localInitialCalls = 0;
+		let localCatchUpReady = false;
+		const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
+			if (params.sinceId) {
+				if (ep === 'notes/local-timeline' && localCatchUpReady) {
+					return [makeNote({ id: 'l2', text: 'Fresh local post while away' })];
+				}
+				return [];
+			}
+			if (ep === 'notes/timeline') {
+				homeInitialCalls += 1;
+				return [makeNote({ id: 'h1', text: 'Home warm test note' })];
+			}
+			if (ep === 'notes/local-timeline') {
+				localInitialCalls += 1;
+				return [makeNote({ id: 'l1', text: 'Local warm test note' })];
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+
+		const bodySpy = vi.spyOn(notes, 'PakkiNoteBody');
+		const savedFeeds = new Map<string, any>();
+		const { bridge, emitSnapshot } = makeTestBridge({ timelineSrc: 'home' });
+
+		// Mount timeline page so home is active and local warms in the background.
+		const host = window.document.createElement('div');
+		window.document.body.appendChild(host);
+		containers.push(host);
+		const root = createRoot(host);
+		roots.push(root);
+		act(() => {
+			root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+		});
+		await flushMicrotasks();
+		expect(homeInitialCalls).toBe(1);
+		expect(localInitialCalls).toBe(1);
+		expect(host.textContent).toContain('Home warm test note');
+
+		// Emit unrelated snapshot updates (unread notification count, chat unread, darkMode, fullPath):
+		// PakkiTimelinePage, TimelinePane, and PakkiNotesTimeline must NOT re-render the note list.
+		const rendersBefore = bodySpy.mock.calls.length;
+		const prevUser = bridge.getSnapshot().user!;
+		act(() => {
+			emitSnapshot({
+				user: { ...prevUser, hasUnreadNotification: true, unreadNotificationsCount: 5, hasUnreadChatMessages: true },
+				darkMode: true,
+				fullPath: '/?unrelated=1',
+			});
+		});
+		await flushMicrotasks();
+		expect(bodySpy.mock.calls.length).toBe(rendersBefore);
+
+		// Simulate navigating away (unmounting PakkiTimelinePage) and returning to the same history entry:
+		// BOTH active 'home' and background warm 'local' must be saved and restored without refetching initial pages.
+		act(() => {
+			root.render(null);
+		});
+		await flushMicrotasks();
+		expect(savedFeeds.size).toBeGreaterThanOrEqual(2);
+
+		// Simulate scrolled warm pane snapshot with stale viewport.top and queued note before returning:
+		for (const [key, entry] of savedFeeds.entries()) {
+			if (key.startsWith('local|')) {
+				savedFeeds.set(key, {
+					...entry,
+					list: { viewport: { top: 1500, height: 600 }, heights: new Map([['l1', 120]]) },
+					page: {
+						...entry.page,
+						aheadQueueItems: [makeNote({ id: 'l1-queued', text: 'Previously queued local post' })],
+					},
+				});
+			}
+		}
+		localCatchUpReady = true;
+
+		act(() => {
+			root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+		});
+		await flushMicrotasks();
+		expect(homeInitialCalls).toBe(1);
+		expect(localInitialCalls).toBe(1);
+		expect(host.textContent).toContain('Home warm test note');
+
+		// Switching to restored warm 'local' pane shows cached + merged queued posts + new catch-up post
+		// directly at top without an initial refetch or stuck queue pill.
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(localInitialCalls).toBe(1);
+		expect(host.querySelector('[data-pakki-timeline-queue]')).toBeNull();
+		expect(host.textContent).toContain('Local warm test note');
+		expect(host.textContent).toContain('Previously queued local post');
+		expect(host.textContent).toContain('Fresh local post while away');
+	});
 });
