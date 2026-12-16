@@ -66,7 +66,7 @@ function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
 
 export function followComposeViewport(surface: HTMLElement, button: HTMLElement | null, animated: boolean): () => void {
 	const viewport = window.visualViewport;
-	const root = surface.closest('[data-pakki-modal-type]');
+	const root = surface.closest<HTMLElement>('[data-pakki-modal-type]');
 	const app = window.document.getElementById('misskey_app');
 	const backdrop = app && !app.contains(surface) ? app : null;
 	let width = window.innerWidth;
@@ -78,9 +78,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 	let limit = -1;
 	let liftUntil = 0;
 	let frame: number | undefined;
-	let watchUntil = findEditableField(surface.ownerDocument.activeElement, surface)
-		? window.performance.now() + KEYBOARD_MOTION_MS
-		: 0;
+	let watchUntil = 0;
 	let hadKeyboard = false;
 	let keyboardVisible = false;
 	let lastOffset = 0;
@@ -93,9 +91,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		const watching = now < watchUntil;
 		if (watching) frame = window.requestAnimationFrame(measure);
 		const layoutHeight = window.innerHeight;
-		// On refocus WebKit may move the fixed root before offsetTop updates,
-		// while both innerHeight and visualViewport.height already exclude the keyboard.
-		const shift = root && (watching || window.scrollY > 0) ? -root.getBoundingClientRect().top : 0;
+		const shift = root ? -root.getBoundingClientRect().top : 0;
 		const top = Math.max(0, viewport?.offsetTop ?? 0, shift);
 		const visibleHeight = Math.min(layoutHeight, viewport?.height ?? layoutHeight);
 		const reset = window.innerWidth !== width || layoutHeight > height;
@@ -125,6 +121,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		}
 		if (watching && !reset && top === pan && visibleHeight === lastVisibleHeight) return;
 		lastVisibleHeight = visibleHeight;
+		root?.style.setProperty('--pakki-compose-top', `${top}px`);
 		surface.style.setProperty('--pakki-compose-top', `${top}px`);
 		surface.style.setProperty('--pakki-compose-height', `${visibleHeight}px`);
 		if (!button) {
@@ -215,6 +212,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		if (frame != null) window.cancelAnimationFrame(frame);
 		backdrop?.style.removeProperty('--pakki-backdrop-offset');
 		backdrop?.style.removeProperty('--pakki-backdrop-height');
+		root?.style.removeProperty('--pakki-compose-top');
 		surface.style.removeProperty('--pakki-compose-top');
 		surface.style.removeProperty('--pakki-compose-height');
 		if (!button) {

@@ -189,77 +189,120 @@
 
 	> :first-child:not([data-pakki-fullscreen]) {
 		margin: 0 auto;
-		transform: translate3d(0, var(--pakki-compose-top, 0px), 0);
-		translate: 0 calc(var(--pakki-compose-dock, var(--pakki-compose-rest, 100dvh)) - 100%);
-		transition: translate var(--pakki-lift-time, 0ms) var(--pakki-ease-out);
+		translate: none;
+		transform: translate3d(0, calc(var(--pakki-compose-dock, var(--pakki-compose-rest, 100dvh)) - 100%), 0);
+		transition: transform var(--pakki-lift-time, 0ms) var(--pakki-ease-out);
 	}
 }
 
+.modalRoot.modalDocked:not(.modalSending) > .modalContent {
+	transform: translate3d(0, var(--pakki-compose-top, 0px), 0);
+	transition: none;
+}
+
+.modalRoot.modalDocked.modalSending > .modalContent {
+	transform: translate3d(0, calc(var(--pakki-compose-top, 0px) - 48px), 0);
+}
+
 @mixin compositorButtonMorph {
+	> .modalContent > :first-child::before {
+		transform: none;
+		opacity: 1;
+		transition: opacity 140ms ease-out 180ms;
+	}
+
 	[data-pakki-button-face] {
 		--pakki-popup-filter: none;
 		clip-path: none;
 		background: transparent;
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
-		transition: translate var(--button-motion);
+		transform: none;
+		transition: none;
 
 		&::before {
 			background: var(--MI_THEME-popup);
 			border-radius: var(--pakki-radius-lg);
 			corner-shape: var(--pakki-corner);
 			opacity: 1;
-			scale: none;
-			transition: scale var(--button-motion), opacity 75ms ease-out;
+			transform: translate3d(0, 0, 0) scale(1, 1);
+			backface-visibility: hidden;
+			transition: transform var(--button-motion), opacity 70ms ease-out;
 		}
 
 		&::after {
 			content: '';
 			position: absolute;
 			inset: 0;
-			margin: auto;
-			width: var(--pakki-button-width, 100%);
-			height: var(--pakki-button-height, 100%);
-			border-radius: var(--pakki-button-radius, var(--pakki-radius-lg));
+			border-radius:
+				calc(var(--pakki-button-radius, var(--pakki-radius-lg)) / var(--pakki-button-sx, 1))
+				/ calc(var(--pakki-button-radius, var(--pakki-radius-lg)) / var(--pakki-button-sy, 1));
 			corner-shape: var(--pakki-corner);
 			background: var(--pakki-button-color);
 			opacity: 0;
-			scale: var(--pakki-button-inv-scale, none);
-			transition: scale var(--button-motion), opacity 85ms ease-out 25ms;
+			transform: translate3d(0, 0, 0) scale(1, 1);
+			backface-visibility: hidden;
+			transition: transform var(--button-motion), opacity 80ms ease-out 15ms;
 		}
 
 		> span {
 			z-index: 1;
-			transition: opacity 95ms ease-out;
+			transform: translate3d(0, 0, 0);
+			backface-visibility: hidden;
+			transition: transform var(--button-motion), opacity 90ms ease-out;
 		}
 	}
 
 	[data-pakki-button-face] + * {
 		clip-path: none;
-		scale: none;
-		transition: translate var(--button-motion), scale var(--button-motion), opacity 160ms ease-out 90ms;
+		transform: none;
+		transition: transform var(--button-motion), opacity 160ms ease-out 90ms;
+	}
+
+	&.modalAnimating {
+		> .modalContent > :first-child:not([data-pakki-fullscreen]) {
+			will-change: transform;
+		}
+
+		[data-pakki-button-face]::before,
+		[data-pakki-button-face]::after,
+		[data-pakki-button-face] > span,
+		[data-pakki-button-face] + * {
+			will-change: transform, opacity;
+		}
 	}
 
 	&.modalHidden {
+		> .modalContent > :first-child::before {
+			transform: none;
+			opacity: 0;
+			transition: opacity 80ms ease-out;
+		}
+
+		[data-pakki-button-face] {
+			transform: none;
+		}
+
 		[data-pakki-button-face]::before {
 			opacity: 0;
-			scale: var(--pakki-button-scale);
-			transition: scale var(--button-motion), opacity 75ms ease-in 215ms;
+			transform: var(--pakki-button-transform, none);
+			transition: transform var(--button-motion), opacity 75ms ease-in 215ms;
 		}
 
 		[data-pakki-button-face]::after {
 			opacity: 1;
-			scale: none;
-			transition: scale var(--button-motion), opacity 100ms ease-in 135ms;
+			transform: var(--pakki-button-transform, none);
+			transition: transform var(--button-motion), opacity 95ms ease-in 140ms;
 		}
 
 		[data-pakki-button-face] > span {
-			transition: opacity 110ms ease-out 155ms;
+			transform: var(--pakki-button-translate, none);
+			transition: transform var(--button-motion), opacity 110ms ease-out 155ms;
 		}
 
 		[data-pakki-button-face] + * {
-			scale: var(--pakki-button-form-scale, 1);
-			transition: translate var(--button-motion), scale var(--button-motion), opacity 100ms ease-out;
+			transform: var(--pakki-button-form-transform, none);
+			transition: transform var(--button-motion), opacity 100ms ease-out;
 		}
 	}
 }
@@ -285,12 +328,12 @@
 		box-shadow: var(--pakki-shadow-floating);
 		border-radius: var(--pakki-radius-lg);
 		corner-shape: var(--pakki-corner);
-		transition: translate var(--button-motion), scale var(--button-motion), opacity 160ms ease-out;
+		transition: transform var(--button-motion), opacity 160ms ease-out;
 	}
 
 	[data-pakki-button-face], [data-pakki-button-face] + * {
 		clip-path: inset(var(--face-inset) round calc(var(--face-radius) * var(--pakki-clip-radius-ratio, 1)));
-		transition: translate var(--button-motion), clip-path var(--button-motion), opacity 160ms ease-out 100ms;
+		transition: transform var(--button-motion), clip-path var(--button-motion), opacity 160ms ease-out 100ms;
 	}
 
 	[data-pakki-button-face] {
@@ -329,23 +372,23 @@
 		--button-motion: var(--pakki-button-duration) cubic-bezier(.36, .03, .18, 1);
 
 		&.modalDocked > .modalContent > :first-child {
-			translate: 0 calc(var(--pakki-compose-rest, 100dvh) - 100%);
+			translate: none;
+			transform: translate3d(0, calc(var(--pakki-compose-rest, 100dvh) - 100%), 0);
 		}
 
 		&.modalDocked:not(.modalMeasuring) > .modalContent > :first-child {
-			transition: translate var(--button-motion);
+			transition: transform var(--button-motion);
 		}
 
 		> .modalContent > :first-child::before {
-			translate: var(--pakki-button-offset);
-			scale: var(--pakki-button-scale);
+			transform: var(--pakki-button-transform, none);
 			opacity: 0;
 		}
 
 		[data-pakki-button-face], [data-pakki-button-face] + * {
 			--face-inset: var(--pakki-button-inset);
 			--face-radius: var(--pakki-button-radius);
-			translate: var(--pakki-button-offset);
+			transform: var(--pakki-button-translate, none);
 		}
 
 		[data-pakki-button-face]::before {
@@ -360,7 +403,7 @@
 
 		[data-pakki-button-face] + * {
 			opacity: 0;
-			transition: translate var(--button-motion), clip-path var(--button-motion), opacity 110ms ease-out;
+			transition: transform var(--button-motion), clip-path var(--button-motion), opacity 110ms ease-out;
 		}
 	}
 

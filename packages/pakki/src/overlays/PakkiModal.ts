@@ -151,7 +151,12 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const isShown = manualShowing != null ? manualShowing : internalShowing;
 
 	const [rendered, setRendered] = useState(isShown);
-	const [entered, setEntered] = useState(!animated);
+	const enteredRef = useRef(!animated);
+	const prevShownRef = useRef(false);
+	if (isShown && !prevShownRef.current) {
+		enteredRef.current = !animated;
+	}
+	prevShownRef.current = isShown;
 	const [useSendAnimation, setUseSendAnimation] = useState(false);
 	const fromOrigin = modalType === 'dialog' && dialogOrigin != null && animated
 		&& (dialogOrigin.tagName !== 'BUTTON' || dialogOrigin.isConnected);
@@ -249,15 +254,19 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			const buttonStyle = window.getComputedStyle(dialogOrigin);
 			const insetX = (target.width - source.width) / 2;
 			const insetY = (target.height - source.height) / 2;
+			const offsetX = dx - insetX;
+			const offsetY = docked ? insetY : dy - insetY;
 			const sx = source.width / target.width;
 			const sy = source.height / target.height;
+			const formScale = Math.min(1, sx, sy);
 			surface.style.setProperty('--pakki-button-inset', `${insetY}px ${insetX}px`);
-			surface.style.setProperty('--pakki-button-offset', `${dx - insetX}px ${docked ? insetY : dy - insetY}px`);
+			surface.style.setProperty('--pakki-button-offset', `${offsetX}px ${offsetY}px`);
 			surface.style.setProperty('--pakki-button-scale', `${sx} ${sy}`);
-			surface.style.setProperty('--pakki-button-width', `${source.width}px`);
-			surface.style.setProperty('--pakki-button-height', `${source.height}px`);
-			surface.style.setProperty('--pakki-button-inv-scale', `${target.width / source.width} ${target.height / source.height}`);
-			surface.style.setProperty('--pakki-button-form-scale', `${Math.min(1, sx, sy)}`);
+			surface.style.setProperty('--pakki-button-sx', `${sx}`);
+			surface.style.setProperty('--pakki-button-sy', `${sy}`);
+			surface.style.setProperty('--pakki-button-translate', `translate3d(${offsetX}px, ${offsetY}px, 0)`);
+			surface.style.setProperty('--pakki-button-transform', `translate3d(${offsetX}px, ${offsetY}px, 0) scale(${sx}, ${sy})`);
+			surface.style.setProperty('--pakki-button-form-transform', `translate3d(${offsetX}px, ${offsetY}px, 0) scale(${formScale})`);
 			surface.style.setProperty('--pakki-button-radius', buttonStyle.borderTopLeftRadius);
 			surface.style.setProperty('--pakki-button-color', buttonStyle.backgroundColor);
 			surface.style.setProperty('--pakki-button-font', buttonStyle.fontSize);
@@ -349,33 +358,45 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	}, [anchorElement, isShown, restoreAnchorPointerEvents]);
 
 	useEffect(() => {
-		if (!isShown) {
-			return;
+		if (isShown && !rendered) {
+			setRendered(true);
 		}
-		setRendered(true);
+	}, [isShown, rendered]);
+
+	useEffect(() => {
+		if (!isShown || !rendered) {
+			return undefined;
+		}
 		closeFiredRef.current = false;
 		wasShownRef.current = true;
 		onOpeningRef.current?.();
 
+		const rootEl = rootElRef.current;
 		if (!animated) {
-			setEntered(true);
-		} else {
-			setEntered(false);
-			const cancelEnter = schedulePakkiEnterFrame(() => {
-				setEntered(true);
-			});
-			const openTimer = window.setTimeout(() => {
-				onOpenedRef.current?.();
-			}, durationMs);
-			return () => {
-				cancelEnter();
-				window.clearTimeout(openTimer);
-			};
+			enteredRef.current = true;
+			rootEl?.classList.remove(styles.modalMeasuring, styles.modalHidden, styles.modalAnimating);
+			onOpenedRef.current?.();
+			return undefined;
 		}
 
-		onOpenedRef.current?.();
-		return undefined;
-	}, [animated, durationMs, isShown]);
+		enteredRef.current = false;
+		rootEl?.classList.add(styles.modalAnimating, styles.modalHidden);
+		if (fromOrigin) {
+			rootEl?.classList.add(styles.modalMeasuring);
+		}
+		const cancelEnter = schedulePakkiEnterFrame(() => {
+			enteredRef.current = true;
+			rootElRef.current?.classList.remove(styles.modalMeasuring, styles.modalHidden);
+		});
+		const openTimer = window.setTimeout(() => {
+			rootElRef.current?.classList.remove(styles.modalAnimating);
+			onOpenedRef.current?.();
+		}, durationMs);
+		return () => {
+			cancelEnter();
+			window.clearTimeout(openTimer);
+		};
+	}, [animated, durationMs, fromOrigin, isShown, rendered]);
 
 	useEffect(() => {
 		if (isShown || !wasShownRef.current || (anchored && panelVisible)) {
@@ -511,8 +532,9 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				fromOrigin && !fromButton && styles.modalFromOrigin,
 				fromButton && styles.modalFromButton,
 				docked && styles.modalDocked,
-				fromOrigin && isShown && !entered && styles.modalMeasuring,
-				!sending && ((!entered && !anchored) || !isShown) && styles.modalHidden,
+				fromOrigin && isShown && !enteredRef.current && styles.modalMeasuring,
+				animated && (!enteredRef.current || !isShown) && styles.modalAnimating,
+				!sending && ((!enteredRef.current && !anchored) || !isShown) && styles.modalHidden,
 				sending && styles.modalSending,
 			),
 			style: rootStyle,
