@@ -21,8 +21,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:key="t.key"
 			:ref="(el) => setSlideRef(t.key, el)"
 			:data-timeline-slide="t.key"
-			:inert="!isSlideVisible(t.key) || undefined"
-			:class="[$style.slide, { [$style.slideOffscreen]: !isSlideVisible(t.key) }]"
+			:inert="!isSlideVisible(index, t.key) || undefined"
+			:class="[$style.slide, { [$style.slideOffscreen]: !isSlideVisible(index, t.key) }]"
 			@scroll.passive="onSlideScroll(t.key, $event)"
 		>
 			<div :class="$style.slideInner">
@@ -99,6 +99,8 @@ const activeIndex = computed(() => {
 });
 
 const settledIndex = ref(activeIndex.value);
+const visibleWindowLow = ref(activeIndex.value);
+const visibleWindowHigh = ref(activeIndex.value);
 const revealedKey = ref<string | null>(null);
 const transitionKeepKey = ref<string | null>(null);
 const restoringKeys = shallowReactive<Record<string, boolean>>({});
@@ -151,12 +153,23 @@ watch(hasPixelTrack, (enabled) => {
 	}
 }, { flush: 'post' });
 
-function isSlideVisible(key: string): boolean {
-	return key === tab.value || revealedKey.value === key || transitionKeepKey.value === key;
+function updateVisibleTrackWindow(x: number, width: number): void {
+	if (width <= 0 || props.tabs.length === 0) return;
+	const floatIndex = Math.max(0, Math.min(props.tabs.length - 1, -x / width));
+	const low = Math.max(0, Math.min(props.tabs.length - 1, Math.floor(floatIndex)));
+	const high = Math.max(0, Math.min(props.tabs.length - 1, Math.ceil(floatIndex)));
+	if (visibleWindowLow.value !== low) visibleWindowLow.value = low;
+	if (visibleWindowHigh.value !== high) visibleWindowHigh.value = high;
+}
+
+function isSlideVisible(index: number, key: string): boolean {
+	if (key === tab.value || revealedKey.value === key || transitionKeepKey.value === key) return true;
+	if (isTrackAnimating.value && index >= visibleWindowLow.value && index <= visibleWindowHigh.value) return true;
+	return false;
 }
 
 function shouldMountSlide(index: number, key: string): boolean {
-	if (isSlideVisible(key)) return true;
+	if (isSlideVisible(index, key)) return true;
 	if (props.enabled && Math.abs(index - settledIndex.value) <= 1) return true;
 	return false;
 }
@@ -192,6 +205,8 @@ function settleNow(): void {
 		setTrackDom(trackX, false);
 	}
 	settledIndex.value = activeIndex.value;
+	visibleWindowLow.value = activeIndex.value;
+	visibleWindowHigh.value = activeIndex.value;
 	revealedKey.value = null;
 	transitionKeepKey.value = null;
 	lastTrackedIndex = activeIndex.value;
@@ -200,18 +215,21 @@ function settleNow(): void {
 
 function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHeaderHint: boolean): void {
 	stopSpring();
+	const clampedTargetIndex = props.tabs.length > 0
+		? Math.max(0, Math.min(props.tabs.length - 1, targetIndex))
+		: 0;
 	const width = containerWidth || viewportEl.value?.clientWidth || window.innerWidth || 0;
 	if (width <= 0 || !prefer.r.animation.value) {
 		if (width > 0) {
 			hasPixelTrack.value = true;
-			trackX = -targetIndex * width;
+			trackX = -clampedTargetIndex * width;
 		}
 		settleNow();
 		return;
 	}
 
 	hasPixelTrack.value = true;
-	const targetX = -targetIndex * width;
+	const targetX = -clampedTargetIndex * width;
 	emitHintForSpring = syncHeaderHint;
 
 	if (Math.abs(targetX - trackX) < 0.5 && Math.abs(initialVelocityPxPerSec) < 12) {
@@ -221,6 +239,7 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 	}
 
 	isTrackAnimating.value = true;
+	updateVisibleTrackWindow(trackX, width);
 	const myToken = ++springToken;
 	const x0 = trackX - targetX;
 	const v0 = initialVelocityPxPerSec;
@@ -240,6 +259,7 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 		trackX = targetX + disp;
 
 		setTrackDom(trackX, true);
+		updateVisibleTrackWindow(trackX, width);
 		if (emitHintForSpring) {
 			emitHintFromTrackX(trackX, width);
 		}
@@ -344,6 +364,13 @@ watch(
 		lastTrackedIndex = newIdx;
 		if (newIdx === prevIdx) return;
 
+		if (isDragging || caughtMidSpring || startX != null) {
+			isDragging = false;
+			caughtMidSpring = false;
+			isHorizontalSwipeSwiping.value = false;
+			resetTouchTracking();
+		}
+
 		const width = containerWidth || viewportEl.value?.clientWidth || 0;
 		const dist = Math.abs(newIdx - prevIdx);
 		const oldKey = props.tabs[prevIdx]?.key ?? null;
@@ -358,7 +385,12 @@ watch(
 			return;
 		}
 
+		const wasPixelTrack = hasPixelTrack.value;
 		hasPixelTrack.value = true;
+		if (!wasPixelTrack) {
+			trackX = -prevIdx * width;
+			setTrackDom(trackX, true);
+		}
 		if (dist === 1) {
 			transitionKeepKey.value = oldKey;
 			revealedKey.value = newKey;
@@ -368,10 +400,11 @@ watch(
 			settledIndex.value = newIdx;
 			transitionKeepKey.value = null;
 			revealedKey.value = newKey;
-			const dir = Math.sign(prevIdx - newIdx);
+			const dir = Math.sign(newIdx - prevIdx);
 			const offset = dir * Math.min(width * MULTI_TAB_GLIDE_RATIO, MULTI_TAB_GLIDE_MAX_PX);
 			isTrackAnimating.value = true;
 			setTrackDom(-newIdx * width + offset, true);
+			updateVisibleTrackWindow(-newIdx * width + offset, width);
 			runSpring(newIdx, 0, false);
 		}
 	},
@@ -398,15 +431,14 @@ function hasHorizontalConflict(target: HTMLElement | null): boolean {
 		if (el.style.touchAction === 'pan-x') return true;
 
 		const hasHorizontalOverflow = el.scrollWidth > el.clientWidth + 1;
-		if (hasHorizontalOverflow || el.style.touchAction !== '') {
-			const computedStyle = window.getComputedStyle(el);
-			if (computedStyle.touchAction === 'pan-x') return true;
-			if (
-				hasHorizontalOverflow
-				&& (computedStyle.overflowX === 'auto' || computedStyle.overflowX === 'scroll')
-			) {
-				return true;
-			}
+		const computedStyle = window.getComputedStyle(el);
+		const touchAction = computedStyle.touchAction;
+		if (touchAction === 'pan-x' || (touchAction.includes('pan-x') && !touchAction.includes('pan-y'))) return true;
+		if (
+			hasHorizontalOverflow
+			&& (computedStyle.overflowX === 'auto' || computedStyle.overflowX === 'scroll')
+		) {
+			return true;
 		}
 		el = el.parentElement;
 	}
@@ -549,6 +581,7 @@ function onTouchMove(ev: TouchEvent): void {
 	const nextX = clampDragTrackX(dragStartTrackX + dxFromLock, dragAnchorIndex, width);
 
 	setTrackDom(nextX, true);
+	updateVisibleTrackWindow(nextX, width);
 	updateRevealedDuringDrag(nextX, dragAnchorIndex, width);
 	emitHintFromTrackX(nextX, width);
 	pushVelocitySample(touch.clientX, performance.now());
@@ -563,7 +596,7 @@ function finishCancelledDrag(): void {
 	resetTouchTracking();
 	if (needsSnap) {
 		runSpring(activeIndex.value, 0, true);
-	} else {
+	} else if (springFrame == null) {
 		isTrackAnimating.value = false;
 		if (hasPixelTrack.value) {
 			setTrackDom(trackX, false);
@@ -582,7 +615,7 @@ function onTouchEnd(ev: TouchEvent): void {
 		resetTouchTracking();
 		if ((wasDragging || wasCaught) && ev.touches.length === 0) {
 			runSpring(activeIndex.value, 0, true);
-		} else if (ev.touches.length === 0) {
+		} else if (ev.touches.length === 0 && springFrame == null) {
 			isTrackAnimating.value = false;
 			if (hasPixelTrack.value) {
 				setTrackDom(trackX, false);
@@ -591,11 +624,17 @@ function onTouchEnd(ev: TouchEvent): void {
 		return;
 	}
 
+	if (props.tabs.length === 0) {
+		resetTouchTracking();
+		settleNow();
+		return;
+	}
+
 	const width = containerWidth || viewportEl.value?.clientWidth || window.innerWidth || 1;
 	const endTouch = ev.changedTouches[0];
 	const endX = endTouch ? endTouch.clientX : (samples.at(-1)?.x ?? lockOriginX);
 	const vx = computeReleaseVelocity(endX, performance.now());
-	const anchorIdx = dragAnchorIndex;
+	const anchorIdx = Math.max(0, Math.min(props.tabs.length - 1, dragAnchorIndex));
 	const restingX = -anchorIdx * width;
 	const draggedFromRest = trackX - restingX;
 
@@ -618,6 +657,7 @@ function onTouchEnd(ev: TouchEvent): void {
 		targetIdx = anchorIdx - 1;
 	}
 
+	targetIdx = Math.max(0, Math.min(props.tabs.length - 1, targetIdx));
 	resetTouchTracking();
 
 	const targetKey = props.tabs[targetIdx]?.key;
@@ -627,7 +667,7 @@ function onTouchEnd(ev: TouchEvent): void {
 		internalTabChange = true;
 		tab.value = targetKey;
 	}
-	runSpring(targetIdx, vx, true);
+	runSpring(targetKey ? targetIdx : activeIndex.value, vx, true);
 }
 
 function onTouchCancel(): void {
@@ -637,11 +677,31 @@ function onTouchCancel(): void {
 function syncViewportSize(): void {
 	const width = viewportEl.value?.clientWidth || 0;
 	if (width <= 0) return;
-	const changed = width !== containerWidth;
+	const prevWidth = containerWidth;
+	const changed = width !== prevWidth;
 	containerWidth = width;
 	hasPixelTrack.value = true;
-	if (changed && !isDragging) {
+	if (!changed) return;
+	if (isDragging) {
+		const maxIdx = Math.max(0, props.tabs.length - 1);
+		dragAnchorIndex = Math.max(0, Math.min(maxIdx, dragAnchorIndex));
+		if (prevWidth > 0) {
+			const scale = width / prevWidth;
+			trackX = clampDragTrackX(trackX * scale, dragAnchorIndex, width);
+		} else {
+			trackX = -dragAnchorIndex * width;
+		}
+		dragStartTrackX = trackX;
+		lockOriginX = samples.at(-1)?.x ?? lockOriginX;
+		setTrackDom(trackX, true);
+		updateVisibleTrackWindow(trackX, width);
+		updateRevealedDuringDrag(trackX, dragAnchorIndex, width);
+		emitHintFromTrackX(trackX, width);
+	} else {
+		caughtMidSpring = false;
 		trackX = -activeIndex.value * width;
+		dragStartTrackX = trackX;
+		dragAnchorIndex = activeIndex.value;
 		settleNow();
 	}
 }
@@ -673,10 +733,27 @@ function syncTouchMoveListener(): void {
 	}
 }
 
-watch(() => [props.enabled, props.tabs.length] as const, () => {
+watch(() => [props.enabled, props.tabs.map(t => t.key).join('\0')] as const, ([enabled, keys], [, prevKeys]) => {
 	syncTouchMoveListener();
-	if (!props.enabled && (isDragging || caughtMidSpring)) {
+	let didClamp = false;
+	if (keys !== prevKeys) {
+		const width = containerWidth || viewportEl.value?.clientWidth || 0;
+		if (width > 0 && hasPixelTrack.value) {
+			const minTrackX = props.tabs.length > 0 ? -(props.tabs.length - 1) * width : 0;
+			const clampedTrackX = Math.max(minTrackX, Math.min(0, trackX));
+			if (clampedTrackX !== trackX) {
+				trackX = clampedTrackX;
+				setTrackDom(trackX, isTrackAnimating.value);
+				didClamp = true;
+			}
+		}
+	}
+	if ((!enabled || keys !== prevKeys) && (isDragging || caughtMidSpring || startX != null)) {
 		finishCancelledDrag();
+		return;
+	}
+	if (didClamp && springFrame != null) {
+		runSpring(activeIndex.value, 0, emitHintForSpring);
 	}
 });
 

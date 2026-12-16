@@ -328,4 +328,559 @@ describe('timeline tab underline swipe continuity', () => {
 			host.remove();
 		}
 	});
+
+	test('MkTimelineSwiper keeps viewport-intersecting slides visible during rapid A -> B -> C switch and blocks CSS-class pan-x controls', async () => {
+		const tabs = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
+		const activeTab = ref('a');
+		const host = document.createElement('div');
+		document.body.append(host);
+
+		const app = createApp({
+			setup() {
+				return () => h(MkTimelineSwiper, {
+					tabs,
+					tab: activeTab.value,
+					enabled: true,
+					'onUpdate:tab': (val: string) => { activeTab.value = val; },
+				}, {
+					slide: ({ tabKey }: { tabKey: string }) => h('div', { 'data-slide-content': tabKey },
+						tabKey === 'a' ? h('div', { class: 'css-pan-x-control' }) : undefined,
+					),
+				});
+			},
+		});
+		app.mount(host);
+		await nextTick();
+
+		try {
+			const viewport = host.firstElementChild as HTMLElement;
+			Object.defineProperty(viewport, 'clientWidth', { configurable: true, get: () => 400 });
+
+			// Start spring a -> b, advance a couple frames so trackX is mid-way between a and b, then jump to c.
+			activeTab.value = 'b';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(32);
+			await nextTick();
+			const slideA = viewport.querySelector<HTMLElement>('[data-timeline-slide="a"]')!;
+			const slideB = viewport.querySelector<HTMLElement>('[data-timeline-slide="b"]')!;
+			expect(slideA.hasAttribute('inert')).toBe(false);
+			expect(slideB.hasAttribute('inert')).toBe(false);
+
+			// Jump to c mid-spring: settle finishes cleanly without leaving stale inert slides.
+			activeTab.value = 'c';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="c"]')!.hasAttribute('inert')).toBe(false);
+
+			// Switch back to a and verify a CSS-class touch-action: pan-x child without overflow blocks swiping.
+			activeTab.value = 'a';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+			const panXChild = viewport.querySelector<HTMLElement>('.css-pan-x-control')!;
+			const origGcs = window.getComputedStyle;
+			vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+				const st = origGcs.call(window, el, pseudo);
+				if (el === panXChild) {
+					return new Proxy(st, {
+						get(target, prop, receiver) {
+							if (prop === 'touchAction') return 'pan-x';
+							const val = Reflect.get(target, prop, receiver);
+							return typeof val === 'function' ? val.bind(target) : val;
+						},
+					});
+				}
+				return st;
+			});
+
+			const makeTouchEvent = (type: string, clientX: number, targetEl: HTMLElement) => {
+				const ev = new Event(type, { bubbles: true, cancelable: true }) as unknown as TouchEvent;
+				Object.defineProperty(ev, 'touches', { value: [{ clientX, clientY: 100 }] });
+				Object.defineProperty(ev, 'changedTouches', { value: [{ clientX, clientY: 100 }] });
+				Object.defineProperty(ev, 'target', { value: targetEl });
+				return ev;
+			};
+			panXChild.dispatchEvent(makeTouchEvent('touchstart', 200, panXChild));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 120, panXChild));
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="b"]')!.hasAttribute('inert')).toBe(true);
+		} finally {
+			app.unmount();
+			host.remove();
+		}
+	});
+
+	test('MkPageHeader.tabs collapses unrelated active iconOnly title during cross-pair B -> C swipe and restores on cancel', async () => {
+		const tabs: Tab[] = [
+			{ key: 'home', title: '主页', icon: 'ti ti-home', iconOnly: true },
+			{ key: 'local', title: '本地', icon: 'ti ti-planet', iconOnly: true },
+			{ key: 'list1', title: '特别关注', icon: 'ti ti-star', iconOnly: true },
+		];
+		const activeTab = ref('home');
+		const swipeHint = shallowRef<TimelineSwipeHint | null>(null);
+		const host = document.createElement('div');
+		document.body.append(host);
+
+		const app = createApp({
+			setup() {
+				provide(DI.timelineSwipeHint, swipeHint);
+				return () => h(MkPageHeaderTabs, {
+					tabs,
+					tab: activeTab.value,
+					'onUpdate:tab': (val: string) => { activeTab.value = val; },
+				});
+			},
+		});
+		app.directive('tooltip', {});
+		app.mount(host);
+		await nextTick();
+
+		try {
+			const layout = installTabLayoutMock(host, 390, { home: 30, local: 30, list1: 56 });
+			const hl = Array.from(host.querySelectorAll<HTMLElement>('div')).at(-1)!;
+			const homeTitle = layout.buttons[0]!.querySelector<HTMLElement>('div > div')!;
+
+			// Swipe crosses directly into local -> list1 while activeTab is still 'home'.
+			swipeHint.value = { fromKey: 'local', toKey: 'list1', progress: 0 };
+			expect(homeTitle.style.display).toBe('none');
+			// Expected left of local when ONLY local is expanded:
+			// baseInnerW = 38*3 = 114, with local expanded = 144, startFrom = (390 - 144)/2 = 123, relFrom = 38 => 161.
+			expect(Number.parseFloat(hl.style.left)).toBeCloseTo(161, 3);
+			expect(Number.parseFloat(hl.style.width)).toBeCloseTo(68, 3);
+
+			swipeHint.value = { fromKey: 'local', toKey: 'list1', progress: 1 };
+			// With ONLY list1 expanded: innerW = 114 + 56 = 170, startTo = (390 - 170)/2 = 110, relTo = 76 => 186.
+			expect(Number.parseFloat(hl.style.left)).toBeCloseTo(186, 3);
+			expect(Number.parseFloat(hl.style.width)).toBeCloseTo(94, 3);
+
+			// Canceling swipe restores active 'home' title cleanly.
+			swipeHint.value = null;
+			await nextTick();
+			await nextTick();
+			expect(homeTitle.style.display).toBe('');
+		} finally {
+			app.unmount();
+			host.remove();
+		}
+	});
+
+	test('MkTabs invalidates cached title width on font size change and scrolls overflowing active tab into view', async () => {
+		const tabs = [
+			{ key: 't1', title: 'First', icon: 'ti ti-home', iconOnly: true },
+			{ key: 't2', title: 'Second', icon: 'ti ti-planet', iconOnly: true },
+			{ key: 't3', title: 'Third', icon: 'ti ti-star', iconOnly: true },
+		];
+		const activeTab = ref('t1');
+		const swipeHint = shallowRef<TimelineSwipeHint | null>(null);
+		const host = document.createElement('div');
+		document.body.append(host);
+
+		const app = createApp({
+			setup() {
+				provide(DI.timelineSwipeHint, swipeHint);
+				return () => h(MkTabs, {
+					tabs,
+					tab: activeTab.value,
+					'onUpdate:tab': (val: string | undefined) => { if (val) activeTab.value = val; },
+				});
+			},
+		});
+		app.directive('tooltip', {});
+		app.mount(host);
+		await nextTick();
+
+		try {
+			const tabsRoot = host.firstElementChild as HTMLElement;
+			const buttons = Array.from(tabsRoot.querySelectorAll<HTMLButtonElement>('button'));
+			const scrollToSpy = vi.fn();
+			Object.defineProperty(tabsRoot, 'clientWidth', { configurable: true, get: () => 200 });
+			Object.defineProperty(tabsRoot, 'scrollWidth', { configurable: true, get: () => 450 });
+			Object.defineProperty(tabsRoot, 'scrollLeft', { configurable: true, value: 0, writable: true });
+			tabsRoot.scrollTo = scrollToSpy as unknown as typeof tabsRoot.scrollTo;
+			Object.defineProperty(buttons[2]!, 'offsetLeft', { configurable: true, get: () => 300 });
+			Object.defineProperty(buttons[2]!, 'offsetWidth', { configurable: true, get: () => 90 });
+
+			activeTab.value = 't3';
+			await nextTick();
+			await nextTick();
+			expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ left: 214 }));
+
+			// Verify font-size change invalidates cached title width during subsequent swipe measurement.
+			let mockFontSize = '14px';
+			let mockTitleWidth = 40;
+			const origGcs = window.getComputedStyle;
+			vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+				const st = origGcs.call(window, el, pseudo);
+				return new Proxy(st, {
+					get(target, prop, receiver) {
+						if (prop === 'fontSize') return mockFontSize;
+						const val = Reflect.get(target, prop, receiver);
+						return typeof val === 'function' ? val.bind(target) : val;
+					},
+				});
+			});
+			const t2Title = buttons[1]!.querySelector<HTMLElement>('div > div')!;
+			vi.spyOn(buttons[0]!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 38, 40));
+			vi.spyOn(buttons[1]!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(38, 0, 38, 40));
+			vi.spyOn(t2Title, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, t2Title.style.display === 'none' ? 0 : mockTitleWidth, 20));
+			const hl = Array.from(tabsRoot.querySelectorAll<HTMLElement>('div')).at(-1)!;
+
+			swipeHint.value = { fromKey: 't1', toKey: 't2', progress: 1 };
+			expect(Number.parseFloat(hl.style.width)).toBeCloseTo(78, 3);
+			swipeHint.value = null;
+			await nextTick();
+
+			mockFontSize = '12px';
+			mockTitleWidth = 32;
+			swipeHint.value = { fromKey: 't1', toKey: 't2', progress: 1 };
+			expect(Number.parseFloat(hl.style.width)).toBeCloseTo(70, 3);
+		} finally {
+			app.unmount();
+			host.remove();
+		}
+	});
+
+	test('MkTimelineSwiper rescales track/visibility on resize during drag and cancels cleanly when dragged tab is removed', async () => {
+		const resizeCallbacks: ResizeObserverCallback[] = [];
+		const OrigRO = globalThis.ResizeObserver;
+		class FakeResizeObserver {
+			cb: ResizeObserverCallback;
+			constructor(cb: ResizeObserverCallback) {
+				this.cb = cb;
+				resizeCallbacks.push(cb);
+			}
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+
+		const tabs = ref([{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'd' }]);
+		const activeTab = ref('b');
+		const host = document.createElement('div');
+		document.body.append(host);
+
+		const app = createApp({
+			setup() {
+				return () => h(MkTimelineSwiper, {
+					tabs: tabs.value,
+					tab: activeTab.value,
+					enabled: true,
+					'onUpdate:tab': (val: string) => { activeTab.value = val; },
+				}, {
+					slide: ({ tabKey }: { tabKey: string }) => h('div', { 'data-slide-content': tabKey }),
+				});
+			},
+		});
+		app.mount(host);
+		await nextTick();
+
+		try {
+			const viewport = host.firstElementChild as HTMLElement;
+			const track = viewport.firstElementChild as HTMLElement;
+			let viewportWidth = 400;
+			Object.defineProperty(viewport, 'clientWidth', { configurable: true, get: () => viewportWidth });
+			for (const cb of resizeCallbacks) cb([], {} as ResizeObserver);
+			await nextTick();
+
+			const makeTouchEvent = (type: string, clientX: number, touchesCount = 1) => {
+				const ev = new Event(type, { bubbles: true, cancelable: true }) as unknown as TouchEvent;
+				Object.defineProperty(ev, 'touches', { value: touchesCount > 0 ? [{ clientX, clientY: 100 }] : [] });
+				Object.defineProperty(ev, 'changedTouches', { value: [{ clientX, clientY: 100 }] });
+				return ev;
+			};
+
+			// Drag horizontally from b toward c (400px -> trackX around -450px).
+			viewport.dispatchEvent(makeTouchEvent('touchstart', 200));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 180));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 130));
+			await nextTick();
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="b"]')!.hasAttribute('inert')).toBe(false);
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="c"]')!.hasAttribute('inert')).toBe(false);
+
+			// Shrink viewport mid-drag from 400px to 200px: track scales to ~-225px, keeping b/c visible with no out-of-range blank.
+			viewportWidth = 200;
+			for (const cb of resizeCallbacks) cb([], {} as ResizeObserver);
+			await nextTick();
+			expect(track.style.transform).toContain('translate3d(-225px, 0, 0)');
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="b"]')!.hasAttribute('inert')).toBe(false);
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="c"]')!.hasAttribute('inert')).toBe(false);
+			viewport.dispatchEvent(makeTouchEvent('touchend', 130, 0));
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+
+			// Now start dragging on tab 'c', remove 'c' and 'd' while dragging, and verify track settles cleanly onto valid 'b'.
+			activeTab.value = 'c';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+
+			viewport.dispatchEvent(makeTouchEvent('touchstart', 150));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 130));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 120));
+			await nextTick();
+
+			tabs.value = [{ key: 'a' }, { key: 'b' }];
+			activeTab.value = 'b';
+			await nextTick();
+			// Next animation frame must stay clamped at -200px (old spring closure must not fling back past -200px).
+			await vi.advanceTimersByTimeAsync(16);
+			await nextTick();
+			expect(track.style.transform).toBe('translateX(-200px)');
+			viewport.dispatchEvent(makeTouchEvent('touchend', 120, 0));
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+
+			expect(track.style.transform).toBe('translateX(-200px)');
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="b"]')!.hasAttribute('inert')).toBe(false);
+
+			// Resize between touchstart and horizontal direction lock must keep dragStartTrackX synced (no whole-page jump).
+			tabs.value = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
+			activeTab.value = 'b';
+			viewportWidth = 400;
+			for (const cb of resizeCallbacks) cb([], {} as ResizeObserver);
+			await nextTick();
+			viewport.dispatchEvent(makeTouchEvent('touchstart', 200));
+			viewportWidth = 200;
+			for (const cb of resizeCallbacks) cb([], {} as ResizeObserver);
+			await nextTick();
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 190));
+			await nextTick();
+			expect(track.style.transform).toBe('translate3d(-200px, 0, 0)');
+			viewport.dispatchEvent(makeTouchEvent('touchend', 190, 0));
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+
+			// Removing adjacent target tab ('c') while dragging from 'b' toward 'c' immediately clamps trackX without transient blank frame.
+			viewport.dispatchEvent(makeTouchEvent('touchstart', 180));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 160));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 80));
+			await nextTick();
+			tabs.value = [{ key: 'a' }, { key: 'b' }];
+			await nextTick();
+			expect(track.style.transform).toBe('translateX(-200px)');
+
+			// Residual touchend after an external activeIndex switch must not turn off isTrackAnimating while spring runs.
+			tabs.value = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
+			activeTab.value = 'b';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+			viewport.dispatchEvent(makeTouchEvent('touchstart', 100));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 120));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 180));
+			await nextTick();
+			activeTab.value = 'c';
+			await nextTick();
+			viewport.dispatchEvent(makeTouchEvent('touchend', 180, 0));
+			await nextTick();
+			expect(viewport.querySelector<HTMLElement>('[data-timeline-slide="a"]')!.hasAttribute('inert')).toBe(false);
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+			expect(track.style.transform).toBe('translateX(-400px)');
+
+			// Edge rubber-band drag on the first tab must spring back smoothly instead of snapping to 0 immediately.
+			activeTab.value = 'a';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+			viewport.dispatchEvent(makeTouchEvent('touchstart', 50));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 70));
+			viewport.dispatchEvent(makeTouchEvent('touchmove', 170));
+			await nextTick();
+			viewport.dispatchEvent(makeTouchEvent('touchend', 170, 0));
+			await vi.advanceTimersByTimeAsync(16);
+			await nextTick();
+			expect(track.style.transform).toMatch(/^translate3d\((?!0px)/);
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+			expect(track.style.transform).toBe('');
+
+			// Multi-tab jump a -> c glides inward from inside valid track bounds (not past -400px into blank space).
+			activeTab.value = 'c';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(16);
+			await nextTick();
+			const glideMatch = /translate3d\(([-\d.]+)px/.exec(track.style.transform);
+			expect(glideMatch).not.toBeNull();
+			const glideX = Number.parseFloat(glideMatch![1]!);
+			expect(glideX).toBeGreaterThan(-400);
+			expect(glideX).toBeLessThan(0);
+			await vi.advanceTimersByTimeAsync(700);
+			await nextTick();
+			expect(track.style.transform).toBe('translateX(-400px)');
+		} finally {
+			app.unmount();
+			host.remove();
+			vi.stubGlobal('ResizeObserver', OrigRO);
+		}
+	});
+
+	test('MkPageHeader.tabs does not expand third iconOnly title when tab jumps to C mid A->B swipe', async () => {
+		const tabs: Tab[] = [
+			{ key: 'a', title: 'Tab A', icon: 'ti ti-home', iconOnly: true },
+			{ key: 'b', title: 'Tab B', icon: 'ti ti-planet', iconOnly: true },
+			{ key: 'c', title: 'Tab C', icon: 'ti ti-star', iconOnly: true },
+		];
+		const activeTab = ref('a');
+		const swipeHint = shallowRef<TimelineSwipeHint | null>(null);
+		const host = document.createElement('div');
+		document.body.append(host);
+
+		const app = createApp({
+			setup() {
+				provide(DI.timelineSwipeHint, swipeHint);
+				return () => h(MkPageHeaderTabs, {
+					tabs,
+					tab: activeTab.value,
+					'onUpdate:tab': (val: string) => { activeTab.value = val; },
+				});
+			},
+		});
+		app.directive('tooltip', {});
+		app.mount(host);
+		await nextTick();
+
+		try {
+			const layout = installTabLayoutMock(host, 390, { a: 40, b: 40, c: 40 });
+			const cTitle = layout.buttons[2]!.querySelector<HTMLElement>('div > div')!;
+
+			swipeHint.value = { fromKey: 'a', toKey: 'b', progress: 0.45 };
+			await nextTick();
+			expect(cTitle.style.display).toBe('none');
+
+			// Active tab jumps to 'c' while swipeHint is still interpolating ('a', 'b').
+			activeTab.value = 'c';
+			swipeHint.value = { fromKey: 'a', toKey: 'b', progress: 0.6 };
+			await nextTick();
+			expect(cTitle.style.display).toBe('none');
+
+			// Finishing swipe reveals active 'c' cleanly.
+			swipeHint.value = null;
+			await nextTick();
+			await nextTick();
+			expect(cTitle.style.display).toBe('');
+		} finally {
+			app.unmount();
+			host.remove();
+		}
+	});
+
+	test('MkTabs handles RTL overflow reveal, re-reveals after title expand transition, and ignores zero-width cache pollution', async () => {
+		const tabs = [
+			{ key: 't1', title: 'First', icon: 'ti ti-home', iconOnly: true },
+			{ key: 't2', title: 'Second', icon: 'ti ti-planet', iconOnly: true },
+			{ key: 't3', title: 'Third Long', icon: 'ti ti-star', iconOnly: true },
+		];
+		const activeTab = ref('t1');
+		const swipeHint = shallowRef<TimelineSwipeHint | null>(null);
+		const host = document.createElement('div');
+		document.body.append(host);
+
+		const app = createApp({
+			setup() {
+				provide(DI.timelineSwipeHint, swipeHint);
+				return () => h(MkTabs, {
+					tabs,
+					tab: activeTab.value,
+					'onUpdate:tab': (val: string | undefined) => { if (val) activeTab.value = val; },
+				});
+			},
+		});
+		app.directive('tooltip', {});
+		app.mount(host);
+		await nextTick();
+
+		try {
+			const tabsRoot = host.firstElementChild as HTMLElement;
+			const buttons = Array.from(tabsRoot.querySelectorAll<HTMLButtonElement>('button'));
+			const t2Title = buttons[1]!.querySelector<HTMLElement>('div > div')!;
+			const t3Title = buttons[2]!.querySelector<HTMLElement>('div > div')!;
+
+			// 1. Zero-width measurement (hidden KeepAlive container) must not pollute knownTitleWidths cache.
+			let hidden = true;
+			vi.spyOn(buttons[0]!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, hidden ? 0 : 38, 40));
+			vi.spyOn(buttons[1]!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(38, 0, hidden ? 0 : 38, 40));
+			vi.spyOn(t2Title, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, hidden || t2Title.style.display === 'none' ? 0 : 44, 20));
+			const hl = Array.from(tabsRoot.querySelectorAll<HTMLElement>('div')).at(-1)!;
+
+			swipeHint.value = { fromKey: 't1', toKey: 't2', progress: 1 };
+			swipeHint.value = null;
+			await nextTick();
+
+			hidden = false;
+			swipeHint.value = { fromKey: 't1', toKey: 't2', progress: 1 };
+			expect(Number.parseFloat(hl.style.width)).toBeCloseTo(82, 3);
+			swipeHint.value = null;
+			await nextTick();
+
+			// 2. RTL scrolling uses negative scrollLeft range [-maxScroll, 0].
+			let dir = 'rtl';
+			const origGcs = window.getComputedStyle;
+			vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+				const st = origGcs.call(window, el, pseudo);
+				if (el === tabsRoot) {
+					return new Proxy(st, {
+						get(target, prop, receiver) {
+							if (prop === 'direction') return dir;
+							const val = Reflect.get(target, prop, receiver);
+							return typeof val === 'function' ? val.bind(target) : val;
+						},
+					});
+				}
+				return st;
+			});
+			const scrollToSpy = vi.fn();
+			Object.defineProperty(tabsRoot, 'clientWidth', { configurable: true, get: () => 200 });
+			Object.defineProperty(tabsRoot, 'scrollWidth', { configurable: true, get: () => 450 });
+			Object.defineProperty(tabsRoot, 'scrollLeft', { configurable: true, value: 0, writable: true });
+			tabsRoot.scrollTo = scrollToSpy as unknown as typeof tabsRoot.scrollTo;
+			vi.spyOn(tabsRoot, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 200, 40));
+			vi.spyOn(buttons[1]!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(-120, 0, 80, 40));
+
+			activeTab.value = 't2';
+			await nextTick();
+			await nextTick();
+			expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ left: -144 }));
+
+			// 3. LTR: iconOnly tab fits before title expansion, then overflows after expansion completes -> re-revealed at transition end.
+			dir = 'ltr';
+			scrollToSpy.mockClear();
+			let t3Expanded = false;
+			vi.spyOn(t3Title, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 70, 20));
+			vi.spyOn(buttons[2]!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(130, 0, t3Expanded ? 110 : 38, 40));
+
+			activeTab.value = 't3';
+			await nextTick();
+			await nextTick();
+			// Before expansion: right = 130 + 38 = 168, 168 + 24 = 192 <= 200 => no scroll yet.
+			expect(scrollToSpy).not.toHaveBeenCalled();
+
+			// Title expansion finishes after 180ms fallback timer: right = 130 + 110 = 240, 240 + 24 = 264 > 200 => scrolls to +64.
+			t3Expanded = true;
+			await vi.advanceTimersByTimeAsync(200);
+			await nextTick();
+			expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ left: 64 }));
+
+			// 4. Interrupting an in-flight enter transition with leave must NOT overwrite knownTitleWidths with mid-animation width.
+			vi.spyOn(buttons[1]!, 'getBoundingClientRect').mockImplementation(() => new DOMRect(38, 0, 38, 40));
+			let t2ReportedWidth = 44;
+			vi.spyOn(t2Title, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, t2Title.style.display === 'none' ? 0 : t2ReportedWidth, 20));
+			activeTab.value = 't2';
+			await nextTick();
+			// Mid-animation width is smaller (16px) while enter transition is still pending.
+			t2ReportedWidth = 16;
+			activeTab.value = 't1';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(200);
+			await nextTick();
+			// Natural full width is still 44px; swipe measurement must still read 44px (38 + 44 = 82), not 16px.
+			t2ReportedWidth = 44;
+			swipeHint.value = { fromKey: 't1', toKey: 't2', progress: 1 };
+			expect(Number.parseFloat(hl.style.width)).toBeCloseTo(82, 3);
+		} finally {
+			app.unmount();
+			host.remove();
+		}
+	});
 });
