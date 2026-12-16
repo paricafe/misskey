@@ -1,0 +1,219 @@
+packages/frontend/src/types/post-form.ts
+  9e2db51a0b13fa42 17
+packages/pakki/src/composer/use-pakki-post-form-state.ts
+  6491c93a2292a161 123-131,134,159-176,179-182,184
+  9e2db51a0b13fa42 516-518,524-525,530-533,535,538
+packages/backend/src/core/ReactionService.ts
+  9e2db51a0b13fa42 184-186
+packages/backend/src/server/api/endpoints/channels.ts
+  9e2db51a0b13fa42 402,459
+packages/backend/src/core/ChannelFederationService.ts
+  9e2db51a0b13fa42 54,385-388,418-421
+  6491c93a2292a161 359-365,447-450
+packages/backend/src/server/api/endpoints/notes-search.ts
+  9e2db51a0b13fa42 71-75
+packages/frontend/src/components/MkPostForm.vue
+  9e2db51a0b13fa42 28,35,560,702,708-709,713-717,729
+  6491c93a2292a161 262-266,767,1553-1566,1703-1714
+packages/pakki/src/core/types.ts
+  9e2db51a0b13fa42 276
+packages/backend/src/server/api/endpoints/notes-timelines.ts
+  9e2db51a0b13fa42 114,159,161,167,201,232,327,370
+  6491c93a2292a161 107-112,154-156
+packages/backend/src/core/NoteCreateService.ts
+  9e2db51a0b13fa42 40-44,273-278,288-293,295,306,309,321-322,334-336,628-630,658-659,661,756-774,776,778-783,787
+  6491c93a2292a161 532-541,544
+packages/frontend/src/components/MkVisibilityPicker.vue
+  9e2db51a0b13fa42 12,26,33,57-58
+packages/pakki/src/composer/post-form-menus.ts
+  9e2db51a0b13fa42 72-73,85-86,91,98
+packages/backend/src/server/api/endpoints/notes-core.ts
+  9e2db51a0b13fa42 9-12,95-101
+packages/backend/src/core/ChannelFederationService.test.ts
+  6491c93a2292a161 536-537,542,545-549
+  9e2db51a0b13fa42 452-460,464,469,472-473,488,505,519-520,522-523,525-530,532,535
+packages/backend/src/server/api/stream/channels/timeline-channels.ts
+  9e2db51a0b13fa42 117,119,156,158,162,194,228
+packages/backend/src/core/NoteUpdateService.ts
+  9e2db51a0b13fa42 141-145,385-386,391
+  6491c93a2292a161 14,110,161,202-204,207-208,214-216,323-345,387-389
+packages/backend/migration/1797100000000-QuietChannelNotesToHome.js
+  6491c93a2292a161 11
+  9e2db51a0b13fa42 1-10,12-17
+packages/pakki/src/composer/post-form-submit.ts
+  6491c93a2292a161 440-444
+  9e2db51a0b13fa42 445-448,450-453
+packages/pakki/src/composer/PakkiVisibilityPicker.ts
+  9e2db51a0b13fa42 67,94,162,170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "da755f33c5d832d15b3c087c1bab30770309e76f",
+  "prompts": {
+    "6491c93a2292a161": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fcc-4e13-7920-9b6a-8bd455f70abc",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 160,
+      "total_deletions": 26,
+      "accepted_lines": 159,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/NoteUpdateService.ts": {
+          "additions": 42,
+          "deletions": 6,
+          "accepted_lines": 41
+        },
+        "packages/pakki/src/composer/use-pakki-post-form-state.ts": {
+          "additions": 33,
+          "deletions": 13,
+          "accepted_lines": 33
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 32,
+          "deletions": 3,
+          "accepted_lines": 32
+        },
+        "packages/pakki/src/composer/post-form-submit.ts": {
+          "additions": 5,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/core/NoteCreateService.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/backend/migration/1797100000000-QuietChannelNotesToHome.js": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/notes-timelines.ts": {
+          "additions": 9,
+          "deletions": 1,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/core/ChannelFederationService.test.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/core/ChannelFederationService.ts": {
+          "additions": 13,
+          "deletions": 1,
+          "accepted_lines": 13
+        }
+      }
+    },
+    "9e2db51a0b13fa42": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb9-e610-7410-959f-779300172904",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 207,
+      "total_deletions": 189,
+      "accepted_lines": 203,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "additions": 11,
+          "deletions": 1,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/NoteUpdateService.ts": {
+          "additions": 9,
+          "deletions": 25,
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/core/types.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkVisibilityPicker.vue": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/api/endpoints/notes-timelines.ts": {
+          "additions": 8,
+          "deletions": 13,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/core/ChannelFederationService.test.ts": {
+          "additions": 27,
+          "deletions": 16,
+          "accepted_lines": 27
+        },
+        "packages/backend/src/core/ReactionService.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/composer/PakkiVisibilityPicker.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/composer/post-form-menus.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/NoteCreateService.ts": {
+          "additions": 59,
+          "deletions": 63,
+          "accepted_lines": 59
+        },
+        "packages/backend/src/server/api/endpoints/channels.ts": {
+          "additions": 2,
+          "deletions": 17,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/notes-search.ts": {
+          "additions": 5,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/composer/post-form-submit.ts": {
+          "additions": 10,
+          "deletions": 6,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/types/post-form.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/composer/use-pakki-post-form-state.ts": {
+          "additions": 11,
+          "deletions": 7,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/ChannelFederationService.ts": {
+          "additions": 10,
+          "deletions": 10,
+          "accepted_lines": 9
+        },
+        "packages/backend/migration/1797100000000-QuietChannelNotesToHome.js": {
+          "additions": 16,
+          "accepted_lines": 16
+        },
+        "packages/backend/src/server/api/stream/channels/timeline-channels.ts": {
+          "additions": 7,
+          "deletions": 11,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 12,
+          "deletions": 10,
+          "accepted_lines": 12
+        }
+      }
+    }
+  }
+}
