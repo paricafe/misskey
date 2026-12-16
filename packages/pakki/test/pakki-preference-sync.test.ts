@@ -12,7 +12,10 @@ import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { cloudBackup, commitPref, getPakkiPreferencesProfile, getPref, getPrefMeta, reloadPreferencesFromStorage, resetAnyPref, restoreCloudBackup, setAccountOverride } from '@/runtime/preferences.js';
 import { setAccount } from '@/runtime/session.js';
 
-vi.mock('@/overlays/PakkiOverlayHost.js', () => ({ pakkiToast: vi.fn() }));
+vi.mock('@/overlays/PakkiOverlayHost.js', () => ({
+	pakkiToast: vi.fn(),
+	registerOverlayClearListenerForTest: vi.fn(),
+}));
 
 const scope = ['client', 'preferences', 'sync'];
 const key = 'mutingEmojis';

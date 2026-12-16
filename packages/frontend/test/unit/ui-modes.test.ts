@@ -72,9 +72,9 @@ describe('ui-modes', () => {
 
 	test('ignores re-entrant switchUiMode calls while async history rewind is pending', async () => {
 		const { registerUiSwitchHistoryRewind, switchUiMode } = await import('@/ui/ui-modes.js');
-		let releaseRewind: (() => void) | null = null;
+		const rewindRef: { release: (() => void) | null } = { release: null };
 		const rewindSpy = vi.fn((onReady: () => void) => {
-			releaseRewind = onReady;
+			rewindRef.release = onReady;
 		});
 		registerUiSwitchHistoryRewind(rewindSpy);
 		try {
@@ -84,7 +84,7 @@ describe('ui-modes', () => {
 			expect(document.getElementById('splash')?.getAttribute('data-ui-switch-splash')).toBe('true');
 			expect(uiModeSpies.unisonReload).not.toHaveBeenCalled();
 
-			releaseRewind?.();
+			rewindRef.release?.();
 			expect(uiModeSpies.unisonReload).toHaveBeenCalledTimes(1);
 			expect(uiModeSpies.unisonReload).toHaveBeenCalledWith('/', true);
 

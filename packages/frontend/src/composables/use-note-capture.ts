@@ -146,7 +146,7 @@ function getRecentCaptureSnapshot(noteId: string): CaptureSnapshotPatch | null {
 	if (active && active.size > 0) {
 		for (const item of active) {
 			if (item.hasPatch) {
-				merged = merged ? { ...merged, ...item.patch } : { ...item.patch };
+				merged = merged != null ? Object.assign({}, merged, item.patch) : { ...item.patch };
 			}
 		}
 	}
