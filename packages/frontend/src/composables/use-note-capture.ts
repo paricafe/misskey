@@ -21,11 +21,7 @@ const LOCAL_REACTION_RE = /^:(\w+):$/;
 const FE0F_RE = /\ufe0f/g;
 
 function normalizeReactionName(name: string): string {
-	return name.replace(LOCAL_REACTION_RE, ':$1@.:');
-}
-
-function normalizeLiveReaction(name: string): string {
-	const normalized = normalizeReactionName(name);
+	const normalized = name.replace(LOCAL_REACTION_RE, ':$1@.:');
 	return normalized.includes('\u200d') ? normalized : normalized.replace(FE0F_RE, '');
 }
 
@@ -47,6 +43,44 @@ export const noteEvents = new EventEmitter<{
 		files?: Misskey.entities.DriveFile[];
 	}) => void;
 }>();
+
+const pendingReactions = new Set<string>();
+
+export function isReactionPending(noteId: string): boolean {
+	return pendingReactions.has(noteId);
+}
+
+export async function submitNoteReaction(
+	noteId: string,
+	previous: Misskey.entities.Note['myReaction'],
+	reaction: string | null,
+	emoji?: { name: string; url: string },
+): Promise<void> {
+	if (!$i || pendingReactions.has(noteId)) return;
+	if (previous == null && reaction == null) return;
+	if (previous != null && reaction != null && normalizeReactionName(previous) === normalizeReactionName(reaction)) return;
+
+	const userId = $i.id;
+	pendingReactions.add(noteId);
+	try {
+		if (reaction != null) {
+			noteEvents.emit(`reacted:${noteId}`, { userId, reaction, emoji });
+			await misskeyApi('notes/reactions/create', { noteId, reaction });
+		} else if (previous != null) {
+			noteEvents.emit(`unreacted:${noteId}`, { userId, reaction: previous });
+			await misskeyApi('notes/reactions/delete', { noteId });
+		}
+	} catch (err) {
+		if (previous != null) {
+			noteEvents.emit(`reacted:${noteId}`, { userId, reaction: previous });
+		} else if (reaction != null) {
+			noteEvents.emit(`unreacted:${noteId}`, { userId, reaction });
+		}
+		console.error('Failed to update reaction', err);
+	} finally {
+		pendingReactions.delete(noteId);
+	}
+}
 
 globalEvents.on('noteDeleted', (noteId) => {
 	noteEvents.emit(`deleted:${noteId}`);
@@ -323,7 +357,7 @@ export function useNoteCapture(props: {
 		reactionEmojis: note.reactionEmojis,
 		repliesCount: note.repliesCount,
 		renoteCount: note.renoteCount,
-		myReaction: note.myReaction,
+		myReaction: note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction),
 		pollChoices: note.poll?.choices ?? [],
 	});
 
@@ -339,39 +373,45 @@ export function useNoteCapture(props: {
 	let latestPollVotedKey: string | null = null;
 
 	function onReacted(ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }): void {
-		const normalizedName = normalizeLiveReaction(ctx.reaction);
-		if (reactionUserMap.has(ctx.userId) && reactionUserMap.get(ctx.userId) === normalizedName) return;
-		reactionUserMap.set(ctx.userId, normalizedName);
-
+		const normalizedName = normalizeReactionName(ctx.reaction);
 		if (ctx.emoji && !(ctx.emoji.name in $note.reactionEmojis)) {
 			$note.reactionEmojis[ctx.emoji.name] = ctx.emoji.url;
+		}
+
+		if (ctx.userId === $i?.id) {
+			if ($note.myReaction != null) {
+				if ($note.myReaction === normalizedName) return;
+				onUnreacted({ userId: ctx.userId, reaction: $note.myReaction });
+			}
+			$note.myReaction = normalizedName;
+		} else {
+			if (reactionUserMap.get(ctx.userId) === normalizedName) return;
+			reactionUserMap.set(ctx.userId, normalizedName);
 		}
 
 		const currentCount = $note.reactions[normalizedName] || 0;
 
 		$note.reactions[normalizedName] = currentCount + 1;
 		$note.reactionCount += 1;
-
-		if ($i && (ctx.userId === $i.id)) {
-			$note.myReaction = normalizedName;
-		}
 	}
 
 	function onUnreacted(ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }): void {
-		const normalizedName = normalizeLiveReaction(ctx.reaction);
+		const normalizedName = normalizeReactionName(ctx.reaction);
 
-		if (reactionUserMap.has(ctx.userId) && reactionUserMap.get(ctx.userId) === noReaction) return;
-		reactionUserMap.set(ctx.userId, noReaction);
+		if (ctx.userId === $i?.id) {
+			// A replacement echoes the removal of the old reaction after we already switched.
+			if ($note.myReaction !== normalizedName) return;
+			$note.myReaction = null;
+		} else {
+			if (reactionUserMap.get(ctx.userId) === noReaction) return;
+			reactionUserMap.set(ctx.userId, noReaction);
+		}
 
 		const currentCount = $note.reactions[normalizedName] || 0;
 
 		$note.reactions[normalizedName] = Math.max(0, currentCount - 1);
 		$note.reactionCount = Math.max(0, $note.reactionCount - 1);
 		if ($note.reactions[normalizedName] === 0) delete $note.reactions[normalizedName];
-
-		if ($i && (ctx.userId === $i.id)) {
-			$note.myReaction = null;
-		}
 	}
 
 	function onPollVoted(ctx: { userId: Misskey.entities.User['id']; choice: number; }): void {

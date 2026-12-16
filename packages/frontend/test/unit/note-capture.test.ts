@@ -11,6 +11,8 @@ import { useNote } from '@/composables/use-note.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { DI } from '@/di.js';
+import MkReaction from '@/components/MkReactionsViewer.reaction.vue';
+import * as os from '@/os.js';
 
 const mocks = vi.hoisted(() => {
 	const listeners = new Map<string, Set<(data?: unknown) => void>>();
@@ -513,17 +515,79 @@ test('unsubscribes and resubscribes retained note capture on panelVisible change
 	expect(mocks.connection.send).toHaveBeenCalledWith('sr', { id: note.id });
 });
 
-test('optimistically updates reaction count on react/toggleReact and rolls back on API failure', async () => {
-	const note = editableNote('optimistic-react');
+function mountInteractiveNote(note: Misskey.entities.Note, pill?: string) {
 	let view!: ReturnType<typeof useNote>;
+	const container = document.createElement('div');
 	const app = createApp(defineComponent({
 		setup() {
 			view = useNote({ note, mock: false });
-			return () => h('div');
+			return () => pill ? h(MkReaction, {
+				noteId: note.id,
+				reaction: pill,
+				count: view.$appearNote.reactions[pill],
+				reactionEmojis: view.$appearNote.reactionEmojis,
+				myReaction: view.$appearNote.myReaction,
+				isInitial: true,
+			}) : h('div');
 		},
 	}));
-	app.mount(document.createElement('div'));
+	app.directive('ripple', {});
+	app.component('MkEmoji', () => h('span'));
+	app.component('MkCustomEmoji', () => h('span'));
+	app.mount(container);
 	mountedApps.push(app);
+	return { view, container };
+}
+
+test.each(['picker', 'pill'])('switches reactions once from the %s even when the stream echoes both updates', async (entry) => {
+	mocks.realtimeMode = true;
+	const note = editableNote('switch', { myReaction: '👍', reactions: { '👍': 3, '😆': 2 }, reactionCount: 5 });
+	const { view, container } = mountInteractiveNote(note, entry === 'pill' ? '😆' : undefined);
+	const other = mountInteractiveNote(note).view;
+	const api = vi.mocked(misskeyApi).mockClear();
+	let complete!: () => void;
+	api.mockImplementationOnce(() => new Promise<never>(resolve => {
+		complete = () => resolve(undefined as never);
+	}));
+
+	if (entry === 'pill') {
+		const confirm = vi.spyOn(os, 'confirm').mockResolvedValueOnce({ canceled: false });
+		container.querySelector('button')!.click();
+		await nextTick();
+		confirm.mockRestore();
+	} else {
+		await view.react('😆');
+	}
+	expect(view.$appearNote.reactions).toEqual({ '👍': 2, '😆': 3 });
+	await other.react('🎉');
+	complete();
+	await nextTick();
+	expect(api).toHaveBeenCalledExactlyOnceWith('notes/reactions/create', { noteId: note.id, reaction: '😆' });
+	mocks.connection.emit('noteUpdated', { id: note.id, type: 'unreacted', body: { userId: 'viewer', reaction: '👍' } });
+	mocks.connection.emit('noteUpdated', { id: note.id, type: 'reacted', body: { userId: 'viewer', reaction: '😆' } });
+	for (const capture of [view.$appearNote, other.$appearNote]) {
+		expect(capture.reactions).toEqual({ '👍': 2, '😆': 3 });
+		expect(capture.myReaction).toBe('😆');
+		expect(capture.reactionCount).toBe(5);
+	}
+});
+
+test('restores only the viewer reaction when a replacement fails', async () => {
+	const note = editableNote('failed-switch', { myReaction: ':old:', reactions: { ':old:': 1 }, reactionCount: 1 });
+	const { view } = mountInteractiveNote(note);
+	vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network failure'));
+	const request = view.react('😆');
+	await nextTick();
+	noteEvents.emit('reacted:failed-switch', { userId: 'other', reaction: '😆' });
+	await request;
+	await nextTick();
+	expect(view.$appearNote.myReaction).toBe(':old@.:');
+	expect(view.$appearNote.reactions).toEqual({ ':old@.:': 1, '😆': 1 });
+	expect(view.$appearNote.reactionCount).toBe(2);
+});
+
+test('optimistically updates reaction count on react/toggleReact and rolls back on API failure', async () => {
+	const { view } = mountInteractiveNote(editableNote('optimistic-react'));
 
 	let resolveCreate!: () => void;
 	vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise<never>((resolve) => {

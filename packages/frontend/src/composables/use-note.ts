@@ -19,7 +19,7 @@ import * as os from '@/os.js';
 import { reactionPicker } from '@/utility/reaction-picker.js';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
 import { getNoteClipMenu, getNoteMenu, getRenoteMenu, getAbuseNoteMenu, getCopyNoteLinkMenu } from '@/utility/get-note-menu.js';
-import { noteEvents, useNoteCapture } from '@/composables/use-note-capture.js';
+import { isReactionPending, noteEvents, submitNoteReaction, useNoteCapture } from '@/composables/use-note-capture.js';
 import { deepClone } from '@/utility/clone.js';
 import { useTooltip } from '@/composables/use-tooltip.js';
 import { claimAchievement } from '@/utility/achievements.js';
@@ -402,8 +402,6 @@ export function useNote(
 		});
 	}
 
-	let reactionPending = false;
-
 	function resolveReactionEmojiMeta(reaction: string): { name: string; url: string } | undefined {
 		const trimmed = reaction.startsWith(':') && reaction.endsWith(':') ? reaction.slice(1, -1) : null;
 		if (!trimmed) return undefined;
@@ -417,31 +415,11 @@ export function useNote(
 	}
 
 	function submitCreateReaction(reaction: string): void {
-		if (reactionPending || !$i) return;
-		const userId = $i.id;
-		const previousReaction = $appearNote.myReaction;
-		const previousEmoji = previousReaction ? resolveReactionEmojiMeta(previousReaction) : undefined;
-		const nextEmoji = resolveReactionEmojiMeta(reaction);
-		reactionPending = true;
-		if (previousReaction) {
-			noteEvents.emit(`unreacted:${appearNote.id}`, { userId, reaction: previousReaction });
-		}
-		noteEvents.emit(`reacted:${appearNote.id}`, { userId, reaction, emoji: nextEmoji });
-		misskeyApi('notes/reactions/create', {
-			noteId: appearNote.id,
-			reaction,
-		}).catch(() => {
-			noteEvents.emit(`unreacted:${appearNote.id}`, { userId, reaction });
-			if (previousReaction) {
-				noteEvents.emit(`reacted:${appearNote.id}`, { userId, reaction: previousReaction, emoji: previousEmoji });
-			}
-		}).finally(() => {
-			reactionPending = false;
-		});
+		void submitNoteReaction(appearNote.id, $appearNote.myReaction, reaction, resolveReactionEmojiMeta(reaction));
 	}
 
 	async function react(arg?: ((reaction: string) => void) | string): Promise<void> {
-		if (reactionPending) return;
+		if (isReactionPending(appearNote.id)) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();
@@ -508,7 +486,7 @@ export function useNote(
 	}
 
 	async function reactViaMfmEmoji(reaction: string) {
-		if (props.mock || reactionPending) return;
+		if (props.mock || isReactionPending(appearNote.id)) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();
@@ -517,18 +495,8 @@ export function useNote(
 	}
 
 	function undoReact(): void {
-		const oldReaction = $appearNote.myReaction;
-		if (!oldReaction || reactionPending || !$i) return;
 		if (props.mock) return;
-		const userId = $i.id;
-		const oldEmoji = resolveReactionEmojiMeta(oldReaction);
-		reactionPending = true;
-		noteEvents.emit(`unreacted:${appearNote.id}`, { userId, reaction: oldReaction });
-		misskeyApi('notes/reactions/delete', { noteId: appearNote.id }).catch(() => {
-			noteEvents.emit(`reacted:${appearNote.id}`, { userId, reaction: oldReaction, emoji: oldEmoji });
-		}).finally(() => {
-			reactionPending = false;
-		});
+		void submitNoteReaction(appearNote.id, $appearNote.myReaction, null);
 	}
 
 	function toggleReact(customMockCallback?: (reaction: string) => void) {

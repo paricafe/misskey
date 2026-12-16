@@ -40,7 +40,7 @@ import * as sound from '@/utility/sound.js';
 import { customEmojisMap } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
-import { noteEvents } from '@/composables/use-note-capture.js';
+import { isReactionPending, submitNoteReaction } from '@/composables/use-note-capture.js';
 import { mute as muteEmoji, unmute as unmuteEmoji, checkMuted as isEmojiMuted } from '@/utility/emoji-mute.js';
 import { addToEmojiPalette } from '@/utility/emoji-palette.js';
 import { haptic } from '@/utility/haptic.js';
@@ -81,8 +81,6 @@ const canToggle = computed(() => {
 	return $i != null && emoji != null;
 });
 
-let reactionPending = false;
-
 function resolveOptimisticEmoji(reaction: string): { name: string; url: string } | undefined {
 	const name = getEmojiNameFromReaction(reaction);
 	const local = customEmojisMap.get(name);
@@ -92,119 +90,37 @@ function resolveOptimisticEmoji(reaction: string): { name: string; url: string }
 }
 
 async function toggleReaction() {
-	if (!canToggle.value || reactionPending) return;
-	if ($i == null) return;
+	if (!canToggle.value || isReactionPending(props.noteId)) return;
 
-	const me = $i;
 	const targetReaction = props.reaction;
-	const targetEmoji = resolveOptimisticEmoji(targetReaction);
-	const canEmitTarget = targetEmoji != null || getUnicodeEmojiOrNull(targetReaction) != null;
-
 	const oldReaction = props.myReaction;
+	const undo = isReacted.value;
 	if (oldReaction) {
-		const isSameReaction = isReacted.value;
 		const confirm = await os.confirm({
 			type: 'warning',
-			text: isSameReaction ? i18n.ts.cancelReactionConfirm : i18n.ts.changeReactionConfirm,
+			text: undo ? i18n.ts.cancelReactionConfirm : i18n.ts.changeReactionConfirm,
 		});
-		if (confirm.canceled || reactionPending) return;
-
-		if (!isSameReaction) {
-			sound.playMisskeySfx('reaction');
-			haptic();
-		}
-
-		if (mock) {
-			emit('reactionToggled', targetReaction, (props.count - 1));
-			return;
-		}
-
-		const oldEmoji = resolveOptimisticEmoji(oldReaction);
-		reactionPending = true;
-		noteEvents.emit(`unreacted:${props.noteId}`, {
-			userId: me.id,
-			reaction: oldReaction,
+		if (confirm.canceled) return;
+	} else if (prefer.s.confirmOnReact) {
+		const confirm = await os.confirm({
+			type: 'question',
+			text: i18n.tsx.reactAreYouSure({ emoji: targetReaction.replace('@.', '') }),
 		});
-		if (!isSameReaction && canEmitTarget) {
-			noteEvents.emit(`reacted:${props.noteId}`, {
-				userId: me.id,
-				reaction: targetReaction,
-				emoji: targetEmoji,
-			});
-		}
+		if (confirm.canceled) return;
+	}
 
-		let deletedOld = false;
-		try {
-			await misskeyApi('notes/reactions/delete', {
-				noteId: props.noteId,
-			});
-			deletedOld = true;
-			if (!isSameReaction) {
-				await misskeyApi('notes/reactions/create', {
-					noteId: props.noteId,
-					reaction: targetReaction,
-				});
-			}
-		} catch {
-			if (!isSameReaction && canEmitTarget) {
-				noteEvents.emit(`unreacted:${props.noteId}`, {
-					userId: me.id,
-					reaction: targetReaction,
-				});
-			}
-			if (!deletedOld) {
-				noteEvents.emit(`reacted:${props.noteId}`, {
-					userId: me.id,
-					reaction: oldReaction,
-					emoji: oldEmoji,
-				});
-			}
-		} finally {
-			reactionPending = false;
-		}
-	} else {
-		if (prefer.s.confirmOnReact) {
-			const confirm = await os.confirm({
-				type: 'question',
-				text: i18n.tsx.reactAreYouSure({ emoji: targetReaction.replace('@.', '') }),
-			});
-
-			if (confirm.canceled || reactionPending) return;
-		}
-
+	if (isReactionPending(props.noteId) || props.myReaction !== oldReaction) return;
+	if (!undo) {
 		sound.playMisskeySfx('reaction');
 		haptic();
-
-		if (mock) {
-			emit('reactionToggled', targetReaction, (props.count + 1));
-			return;
-		}
-
-		reactionPending = true;
-		if (canEmitTarget) {
-			noteEvents.emit(`reacted:${props.noteId}`, {
-				userId: me.id,
-				reaction: targetReaction,
-				emoji: targetEmoji,
-			});
-		}
-
-		try {
-			await misskeyApi('notes/reactions/create', {
-				noteId: props.noteId,
-				reaction: targetReaction,
-			});
-		} catch {
-			if (canEmitTarget) {
-				noteEvents.emit(`unreacted:${props.noteId}`, {
-					userId: me.id,
-					reaction: targetReaction,
-				});
-			}
-		} finally {
-			reactionPending = false;
-		}
 	}
+
+	if (mock) {
+		emit('reactionToggled', targetReaction, props.count + (oldReaction ? -1 : 1));
+		return;
+	}
+
+	await submitNoteReaction(props.noteId, oldReaction, undo ? null : targetReaction, undo ? undefined : resolveOptimisticEmoji(targetReaction));
 }
 
 async function menu(ev: PointerEvent) {
