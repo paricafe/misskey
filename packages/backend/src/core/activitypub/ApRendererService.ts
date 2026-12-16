@@ -603,16 +603,21 @@ export class ApRendererService {
 		channel: Pick<MiChannel, 'id'>,
 		note: Pick<MiNote, 'id' | 'uri' | 'userId'>,
 		authorUri?: string,
+		publishedAt?: Date,
 	): IAnnounce {
 		const actor = this.genChannelUri(channel.id);
 		const objectUri = note.uri || `${this.config.url}/notes/${note.id}`;
 		const cc = [`${actor}/followers`];
 		if (authorUri && !cc.includes(authorUri)) cc.push(authorUri);
+		const noteDate = this.idService.parse(note.id).date;
+		const effectivePublished = publishedAt && publishedAt.getTime() > noteDate.getTime()
+			? publishedAt
+			: noteDate;
 		return {
 			id: `${actor}/announces/${note.id}`,
 			type: 'Announce',
 			actor,
-			published: this.idService.parse(note.id).date.toISOString(),
+			published: effectivePublished.toISOString(),
 			to: [AS_PUBLIC],
 			cc,
 			object: objectUri,

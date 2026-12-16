@@ -111,6 +111,8 @@ export const channelsEndpoints = {
 			...(keypair ?? {}),
 		} as MiChannel);
 
+		await ctx.channelFollowingService.follow(me, channel).catch(() => {});
+
 		return await ctx.channelEntityService.pack(channel, me);
 	}),
 	'channels/favorite': defineEndpoint({
@@ -318,10 +320,15 @@ export const channelsEndpoints = {
 				query.andWhere(new Brackets(qb => {
 					qb
 						.where('channel.name ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` })
-						.orWhere('channel.description ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` });
+						.orWhere('channel.description ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` })
+						.orWhere('channel.handle ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` });
 				}));
 			} else {
-				query.andWhere('channel.name ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` });
+				query.andWhere(new Brackets(qb => {
+					qb
+						.where('channel.name ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` })
+						.orWhere('channel.handle ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` });
+				}));
 			}
 		}
 
@@ -338,10 +345,13 @@ export const channelsEndpoints = {
 		errors: {
 			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', '6f6c314b-7486-4897-8966-c04a66a02923'),
 		},
-	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
-		const channel = await ctx.channelsRepository.findOneBy({
-			id: ps.channelId,
-		});
+	}, p.obj({ channelId: p.id(), handle: p.str({ minLength: 1, maxLength: 64 }) }, []), async (ps, me, ctx, ext) => {
+		const handleLower = ps.handle ? ps.handle.trim().replace(/^@/, '').toLowerCase() : null;
+		const channel = ps.channelId
+			? await ctx.channelsRepository.findOneBy({ id: ps.channelId })
+			: handleLower
+				? await ctx.channelsRepository.findOneBy({ handleLower, federationEnabled: true })
+				: null;
 
 		if (channel == null) {
 			throw new ApiError(ext.errors.noSuchChannel);

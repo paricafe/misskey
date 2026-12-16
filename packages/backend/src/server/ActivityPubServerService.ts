@@ -467,7 +467,20 @@ export class ActivityPubServerService {
 			if (this.meta.federation === 'none') { reply.code(403); return; }
 			const acct = Acct.parse(request.params.acct);
 			if (this.utilityService.isSelfHost(acct.host)) acct.host = null;
-			return await this.userInfo(request, reply, await this.usersRepository.findOneBy({ usernameLower: acct.username.toLowerCase(), host: acct.host ?? IsNull(), isSuspended: false }));
+			const handleLower = acct.username.toLowerCase();
+			const user = await this.usersRepository.findOneBy({ usernameLower: handleLower, host: acct.host ?? IsNull(), isSuspended: false });
+			if (user != null) {
+				return await this.userInfo(request, reply, user);
+			}
+			if (acct.host == null && this.channelsRepository && this.channelFederationService?.isGloballyEnabled()) {
+				const channel = await this.channelsRepository.findOneBy({ handleLower, federationEnabled: true, isArchived: false });
+				if (channel != null && channel.handle && this.channelFederationService.isChannelFederatable(channel)) {
+					const ready = await this.channelFederationService.ensureChannelKeypair(channel);
+					return this.replyAp(request, reply, await this.apRendererService.renderGroup(ready), 180);
+				}
+			}
+			reply.code(404);
+			return;
 		});
 
 		fastify.get<{ Params: { emoji: string } }>('/emojis/:emoji', async (request, reply) => {

@@ -363,13 +363,22 @@ export class ClientServerService {
 
 		fastify.get<{ Params: { user: string; sub?: string } }>('/@:user/:sub?', async (request, reply) => {
 			const { username, host } = Acct.parse(request.params.user);
-			const user = await this.usersRepository.findOneBy({ usernameLower: username.toLowerCase(), host: host ?? IsNull(), isSuspended: false });
+			const normalizedHost = host && host.toLowerCase() === this.config.host.toLowerCase() ? null : host;
+			const handleLower = username.toLowerCase();
+			const user = await this.usersRepository.findOneBy({ usernameLower: handleLower, host: normalizedHost ?? IsNull(), isSuspended: false });
 			vary(reply.raw, 'Accept');
 			if (user != null && (this.meta.ugcVisibilityForVisitor === 'all' || (this.meta.ugcVisibilityForVisitor === 'local' && user.host == null))) {
 				return await renderProfiled(reply, user.id, async (common, profile) => {
 					const _user = await this.userEntityService.pack(user, null, { schema: 'UserDetailed', userProfile: profile });
 					return UserPage({ user: _user, profile, sub: request.params.sub, ...common, clientCtxJson: htmlSafeJsonStringify({ user: _user }) });
 				});
+			}
+			if (user == null && normalizedHost == null && handleLower.startsWith('ch_')) {
+				const channel = await this.channelsRepository.findOneBy({ handleLower, federationEnabled: true });
+				if (channel != null) {
+					reply.redirect(`/channels/${channel.id}`);
+					return;
+				}
 			}
 			return await renderBase(reply);
 		});

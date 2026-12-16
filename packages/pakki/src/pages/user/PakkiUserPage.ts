@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
+import { host as localHost } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -198,13 +199,24 @@ export function usePakkiUserLoader(acct: string) {
 			setErrorKind(null);
 		} catch (err) {
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
+			const isLocal = parsedAcct.host == null || parsedAcct.host.toLowerCase() === localHost.toLowerCase();
+			if (hydrated == null && isMissingUserError(err) && isLocal && parsedAcct.username.toLowerCase().startsWith('ch_')) {
+				const channel = await pakkiApi<Misskey.entities.Channel>('channels/show', {
+					handle: parsedAcct.username,
+				}).catch(() => null);
+				if (!mountedRef.current || gen !== requestGenRef.current) return;
+				if (channel != null && bridge?.actions.navigate) {
+					bridge.actions.navigate(`/channels/${channel.id}`);
+					return;
+				}
+			}
 			setLoading(false);
 			if (hydrated != null) {
 				return;
 			}
 			setErrorKind(isMissingUserError(err) ? 'notFound' : 'error');
 		}
-	}, [getServerContextUser, parsedAcct.host, parsedAcct.username]);
+	}, [bridge, getServerContextUser, parsedAcct.host, parsedAcct.username]);
 
 	useEffect(() => {
 		void fetchUser();

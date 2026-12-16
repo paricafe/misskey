@@ -28,7 +28,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { defineAsyncComponent, computed, watch, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { acct as getAcct } from '@@/js/user.js';
+import { host as localHost } from '@@/js/config.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { useRouter } from '@/router.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
@@ -56,6 +58,7 @@ const props = withDefaults(defineProps<{
 	page: 'home',
 });
 
+const router = useRouter();
 const tab = ref(props.page);
 
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
@@ -63,6 +66,7 @@ const error = ref<any>(null);
 
 function fetchUser(): void {
 	const { username, host } = Misskey.acct.parse(props.acct);
+	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
 
 	if (CTX_USER && CTX_USER.username === username && CTX_USER.host === host) {
 		user.value = CTX_USER;
@@ -70,12 +74,20 @@ function fetchUser(): void {
 	}
 
 	user.value = null;
+	error.value = null;
 	misskeyApi('users/show', {
 		username,
 		host,
 	}).then(u => {
 		user.value = u;
-	}).catch(err => {
+	}).catch(async err => {
+		if (isLocal && username.toLowerCase().startsWith('ch_')) {
+			const channel = await misskeyApi('channels/show', { handle: username }).catch(() => null);
+			if (channel != null) {
+				router.replace('/channels/:channelId', { params: { channelId: channel.id } });
+				return;
+			}
+		}
 		error.value = err;
 	});
 }

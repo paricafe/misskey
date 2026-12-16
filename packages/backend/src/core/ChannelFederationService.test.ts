@@ -19,6 +19,7 @@ function createFixture(overrides: {
 	channelFollowings?: Array<{ followerId: string; followeeId: string }>;
 	blocks?: Array<{ id: string; channelId: string; userId: string | null; host: string | null }>;
 	remoteFollowerRows?: Array<{ inbox: string | null; sharedInbox: string | null }>;
+	authorRemoteSharedRows?: Array<{ sharedInbox: string | null }>;
 	usersExists?: boolean;
 	usedUsernamesExists?: boolean;
 } = {}) {
@@ -142,6 +143,17 @@ function createFixture(overrides: {
 	const notesRepository = {
 		update: vi.fn(async () => ({ affected: 1 })),
 	};
+	const followingsRepository = {
+		createQueryBuilder: vi.fn(() => {
+			const qb: any = {
+				select: () => qb,
+				where: () => qb,
+				andWhere: () => qb,
+				getRawMany: vi.fn(async () => overrides.authorRemoteSharedRows ?? []),
+			};
+			return qb;
+		}),
+	};
 
 	const queueService = {
 		deliver: vi.fn(async (user: any, content: any, to: any, isSharedInbox: boolean) => {
@@ -156,10 +168,11 @@ function createFixture(overrides: {
 		addContext: vi.fn((x: any) => ({ '@context': 'https://www.w3.org/ns/activitystreams', ...x })),
 		renderChannelAccept: vi.fn((object: any, channel: any) => ({ type: 'Accept', actor: `https://pari.cafe/channels/${channel.id}`, object })),
 		renderChannelReject: vi.fn((object: any, channel: any) => ({ type: 'Reject', actor: `https://pari.cafe/channels/${channel.id}`, object })),
-		renderChannelAnnounce: vi.fn((channel: any, note: any, authorUri?: string) => ({
+		renderChannelAnnounce: vi.fn((channel: any, note: any, authorUri?: string, publishedAt?: Date) => ({
 			id: `https://pari.cafe/channels/${channel.id}/announces/${note.id}`,
 			type: 'Announce',
 			actor: `https://pari.cafe/channels/${channel.id}`,
+			published: (publishedAt ?? new Date()).toISOString(),
 			object: note.uri || `https://pari.cafe/notes/${note.id}`,
 			cc: [`https://pari.cafe/channels/${channel.id}/followers`, ...(authorUri ? [authorUri] : [])],
 		})),
@@ -187,9 +200,10 @@ function createFixture(overrides: {
 		queueService as any,
 		apRendererService as any,
 		{ getLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() }) } as any,
+		followingsRepository as any,
 	);
 
-	return { service, channels, followings, blocks, delivered, queueService, notesRepository };
+	return { service, channels, followings, blocks, delivered, queueService, notesRepository, apRendererService };
 }
 
 function makeChannel(overrides: Partial<MiChannel> = {}): MiChannel {
@@ -271,6 +285,7 @@ describe('ChannelFederationService', () => {
 		});
 
 		const acceptRes = await service.handleRemoteFollow(alice, channel.id, {
+			'@context': 'https://www.w3.org/ns/activitystreams',
 			id: 'https://mastodon.social/follows/1',
 			type: 'Follow',
 			actor: alice.uri,
@@ -280,6 +295,12 @@ describe('ChannelFederationService', () => {
 		expect(followings).toHaveLength(1);
 		expect(delivered[0].user).toEqual({ id: 'ch1', actorType: 'channel' });
 		expect(delivered[0].content.type).toBe('Accept');
+		expect(delivered[0].content.object).toEqual({
+			id: 'https://mastodon.social/follows/1',
+			type: 'Follow',
+			actor: alice.uri,
+			object: 'https://pari.cafe/channels/ch1',
+		});
 
 		const rejectRes = await service.handleRemoteFollow(spammer, channel.id, {
 			id: 'https://spam.example/follows/2',
@@ -336,12 +357,16 @@ describe('ChannelFederationService', () => {
 
 	it('deduplicates Announce broadcasts and skips pure renotes & localOnly notes', async () => {
 		const channel = makeChannel();
-		const { service, delivered } = createFixture({
+		const { service, delivered, apRendererService } = createFixture({
 			channels: [channel],
 			remoteFollowerRows: [
 				{ inbox: 'https://a.example/users/1/inbox', sharedInbox: 'https://a.example/inbox' },
 				{ inbox: 'https://a.example/users/2/inbox', sharedInbox: 'https://a.example/inbox' },
 				{ inbox: 'https://b.example/users/3/inbox', sharedInbox: null },
+			],
+			authorRemoteSharedRows: [
+				{ sharedInbox: 'https://a.example/inbox' },
+				{ sharedInbox: 'https://c.example/inbox' },
 			],
 		});
 
@@ -360,14 +385,16 @@ describe('ChannelFederationService', () => {
 			hasPoll: false,
 		} as unknown as MiNote;
 
-		await service.announceNoteToFollowers(channel, normalNote);
-		await service.announceNoteToFollowers(channel, normalNote); // duplicate call must be ignored by Redis NX
+		await service.announceNoteToFollowers(channel, normalNote, { id: 'owner1', host: null, uri: null, inbox: null, sharedInbox: null });
+		await service.announceNoteToFollowers(channel, normalNote, { id: 'owner1', host: null, uri: null, inbox: null, sharedInbox: null }); // duplicate call must be ignored by Redis NX
 		expect(delivered).toHaveLength(1);
 		expect(delivered[0].user).toEqual({ id: 'ch1', actorType: 'channel' });
 		expect(delivered[0].content.type).toBe('Announce');
+		expect(apRendererService.renderChannelAnnounce.mock.calls[0][3]).toBeInstanceOf(Date);
 		expect(Array.from((delivered[0].to as Map<string, boolean>).entries())).toEqual([
 			['https://a.example/inbox', true],
 			['https://b.example/users/3/inbox', false],
+			['https://c.example/inbox', true],
 		]);
 
 		// Pure renote is skipped

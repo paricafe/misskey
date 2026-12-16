@@ -16195,7 +16195,8 @@ export interface operations {
             content: {
                 'application/json': {
                     /** Format: misskey:id */
-                    channelId: string;
+                    channelId?: string;
+                    handle?: string;
                 };
             };
         };

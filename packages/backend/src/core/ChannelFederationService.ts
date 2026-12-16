@@ -4,7 +4,7 @@
  */
 
 import * as crypto from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { IsNull, Not, type FindOptionsWhere } from 'typeorm';
 import type * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
@@ -13,6 +13,7 @@ import type {
 	ChannelBlocksRepository,
 	ChannelFollowingsRepository,
 	ChannelsRepository,
+	FollowingsRepository,
 	MiChannel,
 	MiChannelBlock,
 	MiMeta,
@@ -75,6 +76,7 @@ export class ChannelFederationService {
 		private queueService: QueueService,
 		private apRendererService: ApRendererService,
 		loggerService: LoggerService,
+		@Optional() @Inject(DI.followingsRepository) private followingsRepository?: FollowingsRepository,
 	) {
 		this.logger = loggerService.getLogger('channel-federation');
 	}
@@ -177,16 +179,27 @@ export class ChannelFederationService {
 		return await this.channelBlocksRepository.exists({ where });
 	}
 
+	private buildNormalizedFollow(actor: MiRemoteUser, channelId: MiChannel['id'], activity: IFollow): IFollow {
+		return {
+			...(activity.id ? { id: activity.id } : {}),
+			type: 'Follow',
+			actor: actor.uri,
+			object: this.genChannelUri(channelId),
+		};
+	}
+
 	@bindThis
 	public async handleRemoteFollow(actor: MiRemoteUser, channelId: MiChannel['id'], activity: IFollow): Promise<string> {
 		const channel = await this.channelsRepository.findOneBy({ id: channelId });
 		if (channel == null) return 'skip: channel not found';
 
+		const normalizedFollow = this.buildNormalizedFollow(actor, channelId, activity);
 		const rejectFollow = async (reason: string): Promise<string> => {
 			if (channel.privateKeyPem && actor.inbox) {
-				const content = this.apRendererService.addContext(this.apRendererService.renderChannelReject(activity, channel));
+				const content = this.apRendererService.addContext(this.apRendererService.renderChannelReject(normalizedFollow, channel));
 				await this.queueService.deliver({ id: channel.id, actorType: 'channel' }, content, actor.inbox, false);
 			}
+			this.logger.info(`Rejected remote follow for channel ${channel.id} from ${actor.uri}: ${reason}`);
 			return reason;
 		};
 
@@ -209,9 +222,10 @@ export class ChannelFederationService {
 		}
 
 		if (actor.inbox) {
-			const content = this.apRendererService.addContext(this.apRendererService.renderChannelAccept(activity, readyChannel));
+			const content = this.apRendererService.addContext(this.apRendererService.renderChannelAccept(normalizedFollow, readyChannel));
 			await this.queueService.deliver({ id: readyChannel.id, actorType: 'channel' }, content, actor.inbox, false);
 		}
+		this.logger.info(`Accepted remote follow for channel ${readyChannel.id} (@${readyChannel.handle}) from ${actor.uri}`);
 		return 'ok: channel followed';
 	}
 
@@ -221,7 +235,9 @@ export class ChannelFederationService {
 			followerId: actor.id,
 			followeeId: channelId,
 		});
-		return res.affected && res.affected > 0 ? 'ok: channel unfollowed' : 'skip: not following channel';
+		const removed = Boolean(res.affected && res.affected > 0);
+		this.logger.info(`Remote undo follow for channel ${channelId} from ${actor.uri}: ${removed ? 'unfollowed' : 'not following'}`);
+		return removed ? 'ok: channel unfollowed' : 'skip: not following channel';
 	}
 
 	@bindThis
@@ -270,7 +286,7 @@ export class ChannelFederationService {
 	@bindThis
 	public async collectRemoteFollowerInboxes(
 		channelId: MiChannel['id'],
-		excludeDirectInbox?: string | null,
+		author?: Pick<MiUser, 'id' | 'host'>,
 	): Promise<Map<string, boolean>> {
 		const rows = await this.channelFollowingsRepository.createQueryBuilder('cf')
 			.innerJoin('user', 'u', 'u.id = cf."followerId"')
@@ -285,8 +301,23 @@ export class ChannelFederationService {
 		for (const row of rows) {
 			if (row.sharedInbox) {
 				inboxes.set(row.sharedInbox, true);
-			} else if (row.inbox && row.inbox !== excludeDirectInbox && !inboxes.has(row.inbox)) {
+			} else if (row.inbox && !inboxes.has(row.inbox)) {
 				inboxes.set(row.inbox, false);
+			}
+		}
+
+		if (author && author.host == null && this.followingsRepository) {
+			const authorSharedRows = await this.followingsRepository.createQueryBuilder('f')
+				.select('DISTINCT f."followerSharedInbox"', 'sharedInbox')
+				.where('f."followeeId" = :authorId', { authorId: author.id })
+				.andWhere('f."followerHost" IS NOT NULL')
+				.andWhere('f."isFollowerHibernated" = FALSE')
+				.andWhere('f."followerSharedInbox" IS NOT NULL')
+				.getRawMany<{ sharedInbox: string | null }>();
+			for (const row of authorSharedRows) {
+				if (row.sharedInbox && !inboxes.has(row.sharedInbox)) {
+					inboxes.set(row.sharedInbox, true);
+				}
 			}
 		}
 		return inboxes;
@@ -311,16 +342,19 @@ export class ChannelFederationService {
 		if (acquired !== 'OK') return;
 
 		const readyChannel = await this.ensureChannelKeypair(channel);
-		const excludeDirectInbox = author?.host != null && !author.sharedInbox ? author.inbox : null;
-		const inboxes = await this.collectRemoteFollowerInboxes(readyChannel.id, excludeDirectInbox);
-		if (inboxes.size === 0) return;
+		const inboxes = await this.collectRemoteFollowerInboxes(readyChannel.id, author);
+		if (inboxes.size === 0) {
+			this.logger.debug(`Skipped channel Announce for note ${note.id} in channel ${readyChannel.id}: no remote target inboxes`);
+			return;
+		}
 
 		const authorUri = author?.host != null
 			? author.uri ?? undefined
 			: `${this.config.url}/users/${note.userId}`;
 		const announce = this.apRendererService.addContext(
-			this.apRendererService.renderChannelAnnounce(readyChannel, note, authorUri),
+			this.apRendererService.renderChannelAnnounce(readyChannel, note, authorUri, new Date()),
 		);
+		this.logger.info(`Announcing note ${note.id} for channel ${readyChannel.id} (@${readyChannel.handle}) to ${inboxes.size} inbox(es)`);
 		await this.queueService.deliverMany({ id: readyChannel.id, actorType: 'channel' }, announce, inboxes);
 	}
 
