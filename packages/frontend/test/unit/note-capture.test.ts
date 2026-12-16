@@ -4,10 +4,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { computed, createApp, defineComponent, h, isReactive, nextTick, provide, ref, shallowRef } from 'vue';
+import { computed, createApp, defineComponent, h, isReactive, nextTick, provide, reactive, ref, shallowRef } from 'vue';
 import { cleanup, render } from '@testing-library/vue';
 import type * as Misskey from 'misskey-js';
-import { applyNoteCaptureDiff, noteEvents, useNoteCapture } from '@/composables/use-note-capture.js';
+import { applyNoteCaptureDiff, mergeLiveNoteCapture, noteEvents, useNoteCapture } from '@/composables/use-note-capture.js';
 import { useNote } from '@/composables/use-note.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -599,7 +599,7 @@ function mountInteractiveNote(note: Misskey.entities.Note, pill?: string) {
 	app.component('MkCustomEmoji', () => h('span'));
 	app.mount(container);
 	mountedApps.push(app);
-	return { view, container };
+	return { view, container, app };
 }
 
 test.each(['picker', 'pill'])('switches reactions once from the %s even when the stream echoes both updates', async (entry) => {
@@ -707,4 +707,180 @@ test('normalizes hyphen, plus, and unicode local custom emoji reactions without 
 		expect(view.$appearNote.reactions).toEqual({ [canonical]: 1 });
 		expect(view.$appearNote.reactionCount).toBe(1);
 	}
+});
+
+test('applyNoteCaptureDiff isolates reactions per capture instance, normalizes keys, and respects preserveReactions', () => {
+	const first = mountCapture({ note: makeNote() });
+	const second = mountCapture({ note: makeNote() });
+	const sharedDiff = {
+		reactions: { ':blob-heart:': 1, '❤️': 2 },
+		reactionEmojis: { 'blob-heart': 'https://example.test/blob-heart.png' },
+		repliesCount: 4,
+		renoteCount: 5,
+	};
+
+	applyNoteCaptureDiff(first.state, sharedDiff);
+	applyNoteCaptureDiff(second.state, sharedDiff);
+
+	expect(first.state.reactions).toEqual({ ':blob-heart@.:': 1, '❤': 2 });
+	expect(first.state.reactionCount).toBe(3);
+	expect(first.state.reactions).not.toBe(second.state.reactions);
+	expect(first.state.reactionEmojis).not.toBe(second.state.reactionEmojis);
+
+	noteEvents.emit(`reacted:${first.note.id}`, { userId: 'other-user', reaction: ':blob-heart:' });
+	expect(first.state.reactions[':blob-heart@.:']).toBe(2);
+	expect(second.state.reactions[':blob-heart@.:']).toBe(2);
+	expect(first.state.reactionCount).toBe(4);
+	expect(second.state.reactionCount).toBe(4);
+
+	applyNoteCaptureDiff(first.state, {
+		reactions: { ':blob-heart@.:': 1 },
+		reactionEmojis: { extra: 'https://example.test/extra.png' },
+		repliesCount: 9,
+		renoteCount: 10,
+	}, { preserveReactions: true });
+	expect(first.state.reactions[':blob-heart@.:']).toBe(2);
+	expect(first.state.reactionCount).toBe(4);
+	expect(first.state.repliesCount).toBe(9);
+	expect(first.state.renoteCount).toBe(10);
+	expect(first.state.reactionEmojis).toMatchObject({
+		'blob-heart': 'https://example.test/blob-heart.png',
+		extra: 'https://example.test/extra.png',
+	});
+});
+
+test('ignores pollVoted events when pollChoices is empty without throwing or poisoning dedupe key', () => {
+	const note = { ...makeNote(), id: 'reply-poll-summary', poll: null };
+	const { capture, state } = mountCapture({ note });
+
+	expect(() => {
+		noteEvents.emit('pollVoted:reply-poll-summary', { userId: 'voter-1', choice: 0 });
+	}).not.toThrow();
+	expect(state.pollChoices).toEqual([]);
+
+	capture.refresh({
+		...note,
+		poll: {
+			multiple: false,
+			expiresAt: null,
+			choices: [{ text: 'Yes', votes: 1, isVoted: false }],
+		},
+	});
+	noteEvents.emit('pollVoted:reply-poll-summary', { userId: 'voter-1', choice: 0 });
+	expect(state.pollChoices[0].votes).toBe(2);
+});
+
+test('mergeLiveNoteCapture overlays active and recently mutated reactions onto cached notes', async () => {
+	const cachedNote = editableNote('live-merge-note');
+	const { view, app } = mountInteractiveNote(cachedNote);
+	vi.mocked(misskeyApi).mockResolvedValueOnce(undefined as never);
+
+	await view.react('👍');
+	const mergedWhileMounted = mergeLiveNoteCapture(cachedNote);
+	expect(mergedWhileMounted.myReaction).toBe('👍');
+	expect(mergedWhileMounted.reactions).toEqual({ '👍': 1 });
+	expect(mergedWhileMounted.reactionCount).toBe(1);
+
+	app.unmount();
+	const mergedAfterUnmount = mergeLiveNoteCapture(cachedNote);
+	expect(mergedAfterUnmount.myReaction).toBe('👍');
+	expect(mergedAfterUnmount.reactions).toEqual({ '👍': 1 });
+	expect(mergedAfterUnmount.reactionCount).toBe(1);
+});
+
+test('detail refresh broadcasts to mounted timeline captures and preserves consistent counts, reactions, and polls', async () => {
+	const timelineNote = editableNote('version-order-note', {
+		reactions: { '👍': 1 },
+		reactionCount: 1,
+		myReaction: null,
+		poll: { multiple: false, expiresAt: null, choices: [{ text: 'A', votes: 0, isVoted: false }] },
+	});
+	const { view: timelineView } = mountInteractiveNote(timelineNote);
+
+	const { rerender } = mountCachedDetail(timelineNote);
+	await rerender({
+		note: {
+			...timelineNote,
+			reactions: { '👍': 4, '🎉': 2 },
+			reactionCount: 6,
+			myReaction: '🎉',
+			poll: { multiple: false, expiresAt: null, choices: [{ text: 'A', votes: 5, isVoted: true }] },
+		},
+	});
+	cleanup();
+
+	// Mounted timeline capture must already reflect the refreshed snapshot
+	expect(timelineView.$appearNote.myReaction).toBe('🎉');
+	expect(timelineView.$appearNote.reactionCount).toBe(6);
+	expect(timelineView.$appearNote.pollChoices[0]).toEqual({ text: 'A', votes: 5, isVoted: true });
+
+	// Later other-user events increment on top of the synced baseline rather than reverting it
+	noteEvents.emit(`repliesCountChanged:${timelineNote.id}`, { delta: 1 });
+	noteEvents.emit(`reacted:${timelineNote.id}`, { userId: 'another-user', reaction: '👍' });
+	noteEvents.emit(`pollVoted:${timelineNote.id}`, { userId: 'another-voter', choice: 0 });
+
+	const merged = mergeLiveNoteCapture(timelineNote);
+	expect(merged.myReaction).toBe('🎉');
+	expect(merged.reactions).toEqual({ '👍': 5, '🎉': 2 });
+	expect(merged.reactionCount).toBe(7);
+	expect(merged.poll?.choices[0]).toEqual({ text: 'A', votes: 6, isVoted: true });
+	expect(merged.repliesCount).toBe(3);
+
+	// Refreshing with server-omitted myReaction (undefined) clears a cached myReaction to null
+	const clearedCache = editableNote('cleared-my-reaction', {
+		reactions: { '👍': 1 },
+		reactionCount: 1,
+		myReaction: '👍',
+	});
+	const { rerender: rerenderCleared } = mountCachedDetail(clearedCache);
+	await rerenderCleared({
+		note: {
+			...clearedCache,
+			reactions: {},
+			reactionCount: 0,
+			myReaction: undefined,
+		},
+	});
+	cleanup();
+	const mergedCleared = mergeLiveNoteCapture(clearedCache);
+	expect(mergedCleared.reactions).toEqual({});
+	expect(mergedCleared.reactionCount).toBe(0);
+	expect(mergedCleared.myReaction).toBeNull();
+});
+
+test('useNote detail refresh syncs visibility, reactive canRenote, renote, reply, channel, and isHidden', async () => {
+	const partialQuote = editableNote('quote-summary', {
+		visibility: 'followers',
+		userId: 'other-author',
+		renoteId: 'quoted-1',
+		renote: undefined,
+		replyId: 'parent-1',
+		reply: undefined,
+		channelId: 'ch-1',
+		channel: undefined,
+		isHidden: false,
+	});
+	const { view, rerender } = mountCachedDetail(partialQuote);
+	expect(view.appearNote.renote).toBeUndefined();
+	expect(view.canRenote.value).toBe(false);
+
+	const fullNote = editableNote('quote-summary', {
+		visibility: 'public',
+		userId: 'other-author',
+		renoteId: 'quoted-1',
+		renote: editableNote('quoted-1', { text: 'quoted body' }),
+		replyId: 'parent-1',
+		reply: editableNote('parent-1', { text: 'parent body' }),
+		channelId: 'ch-1',
+		channel: { id: 'ch-1', name: 'General', color: '#86b300', isSensitive: false, allowRenoteToExternal: true, userId: 'author' },
+		isHidden: true,
+	});
+	await rerender({ note: fullNote });
+
+	expect(view.appearNote.renote?.id).toBe('quoted-1');
+	expect(view.appearNote.reply?.id).toBe('parent-1');
+	expect(view.appearNote.channel?.id).toBe('ch-1');
+	expect(view.appearNote.isHidden).toBe(true);
+	expect(view.appearNote.visibility).toBe('public');
+	expect(view.canRenote.value).toBe(true);
 });

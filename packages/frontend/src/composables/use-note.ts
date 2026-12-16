@@ -264,8 +264,8 @@ export function useNote(
 	const urls = computed(() => parsed.value ? extractUrlFromMfm(parsed.value).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null);
 	const isLong = computed(() => shouldCollapsed(appearNote, urls.value ?? []));
 	const collapsed = ref(savedState?.collapsed ?? (appearNote.cw == null && isLong.value));
-	const showTicker = (prefer.s.instanceTicker === 'always') || (prefer.s.instanceTicker === 'remote' && appearNote.user.instance);
-	const canRenote = ['public', 'home'].includes(appearNote.visibility) || (appearNote.visibility === 'followers' && appearNote.userId === $i?.id);
+	const showTicker = computed(() => Boolean((prefer.s.instanceTicker === 'always') || (prefer.s.instanceTicker === 'remote' && appearNote.user.instance)));
+	const canRenote = computed(() => ['public', 'home'].includes(appearNote.visibility) || (appearNote.visibility === 'followers' && appearNote.userId === $i?.id));
 	const canTranslate = computed(() => $i != null && $i.policies.canUseTranslator && instance.translatorAvailable);
 	const renoteCollapsed = ref(
 		savedState?.renoteCollapsed ?? (prefer.s.collapseEverything || (prefer.s.alwaysCollapseRenotes && isRenote) || (prefer.s.collapseRenotes && isRenote && (
@@ -289,7 +289,23 @@ export function useNote(
 		// The detail page replaces its timeline preview with the full notes/show response.
 		if (options.forceNoteCapture) {
 			appearNote.poll = nextAppear.poll;
+			appearNote.renote = nextAppear.renote;
+			appearNote.renoteId = nextAppear.renoteId;
+			appearNote.reply = nextAppear.reply;
+			appearNote.replyId = nextAppear.replyId;
+			appearNote.user = nextAppear.user;
+			appearNote.channel = nextAppear.channel;
+			appearNote.channelId = nextAppear.channelId;
+			appearNote.isHidden = nextAppear.isHidden;
+			appearNote.visibility = nextAppear.visibility;
+			appearNote.visibleUserIds = nextAppear.visibleUserIds;
+			appearNote.localOnly = nextAppear.localOnly;
+			appearNote.reactionAcceptance = nextAppear.reactionAcceptance;
+			appearNote.clippedCount = nextAppear.clippedCount;
+			appearNote.uri = nextAppear.uri;
+			appearNote.url = nextAppear.url;
 			capture.refresh(nextAppear);
+			reapplyContentGuards();
 		}
 	});
 
@@ -359,8 +375,9 @@ export function useNote(
 			});
 		}
 
-		if (appearNote.reactionAcceptance === 'likeOnly' && els.reactButton != null) {
+		if ((appearNote.reactionAcceptance === 'likeOnly' || options.forceNoteCapture) && els.reactButton != null) {
 			useTooltip(els.reactButton, async (showing) => {
+				if (appearNote.reactionAcceptance !== 'likeOnly') return;
 				const reactions = await misskeyApi('notes/reactions', {
 					noteId: appearNote.id,
 					limit: 10,

@@ -8,6 +8,7 @@ import type { ComputedRef, Ref, ShallowRef, WatchStopHandle } from 'vue';
 import type * as Misskey from 'misskey-js';
 import type { BasicTimelineType } from '@/timelines.js';
 import { isBasicTimeline } from '@/timelines.js';
+import { mergeLiveNoteCapture } from '@/composables/use-note-capture.js';
 import type { IPaginator, MisskeyEntity } from '@/utility/paginator.js';
 import { Paginator } from '@/utility/paginator.js';
 import { useStream } from '@/stream.js';
@@ -919,14 +920,23 @@ export class TimelineCachePool {
 		for (const entry of this.entries.values()) {
 			if (entry.src !== this.activeSrc) orderedEntries.push(entry);
 		}
+		let replyMatch: Misskey.entities.Note | null = null;
 		for (const entry of orderedEntries) {
 			for (const item of entry.paginator.items.value) {
-				if (item.id === noteId) return item;
-				if (item.renote?.id === noteId) return item.renote;
-				if (item.reply?.id === noteId) return item.reply;
+				if (item.id === noteId) return mergeLiveNoteCapture(item);
+				if (item.renote?.id === noteId) return mergeLiveNoteCapture(item.renote);
+				if (
+					replyMatch == null
+					&& item.reply?.id === noteId
+					&& (item.reply.renoteId == null || item.reply.renote !== undefined)
+					&& (item.reply.replyId == null || item.reply.reply !== undefined)
+					&& !((item.reply as { hasPoll?: boolean }).hasPoll && item.reply.poll == null)
+				) {
+					replyMatch = item.reply;
+				}
 			}
 		}
-		return null;
+		return replyMatch ? mergeLiveNoteCapture(replyMatch) : null;
 	}
 
 	public disposeAll(): void {
