@@ -1,12 +1,12 @@
+packages/frontend/src/composables/use-note-capture.ts
+  08e1bb81a68d1883 62,80,97,422-434,436-440,492-506,520,535,540,542-549
 packages/frontend/src/composables/use-note.ts
   08e1bb81a68d1883 304-305
-packages/frontend/src/composables/use-note-capture.ts
-  08e1bb81a68d1883 96,471,499-506,531-533,535,565-566
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.2.8-ntes.10",
-  "base_commit_sha": "f2eda27351e77a349ce56a7024c10a2e75912d00",
+  "base_commit_sha": "8c8178942e3d3d429de47b2b171652bcd481873b",
   "prompts": {
     "08e1bb81a68d1883": {
       "agent_id": {
@@ -21,27 +21,27 @@ packages/frontend/src/composables/use-note-capture.ts
       "accepted_lines": 115,
       "overriden_lines": 0,
       "per_file_stats": {
-        "packages/frontend/src/composables/use-note.ts": {
-          "additions": 5,
-          "accepted_lines": 5
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "additions": 77,
+          "deletions": 14,
+          "accepted_lines": 63
         },
         "packages/frontend/src/components/MkPoll.vue": {
           "additions": 4,
           "deletions": 4,
           "accepted_lines": 4
         },
+        "packages/frontend/.tsconfig-source-_i201_v5.json": {
+          "additions": 1
+        },
         "packages/frontend/src/composables/use-note-capture.ts": {
           "additions": 43,
           "deletions": 29,
           "accepted_lines": 43
         },
-        "packages/frontend/test/unit/note-capture.test.ts": {
-          "additions": 77,
-          "deletions": 14,
-          "accepted_lines": 63
-        },
-        "packages/frontend/.tsconfig-source-_i201_v5.json": {
-          "additions": 1
+        "packages/frontend/src/composables/use-note.ts": {
+          "additions": 5,
+          "accepted_lines": 5
         }
       }
     },
@@ -58,11 +58,11 @@ packages/frontend/src/composables/use-note-capture.ts
       "accepted_lines": 19,
       "overriden_lines": 0,
       "per_file_stats": {
-        "packages/misskey-reversi/src/game.ts": {
-          "accepted_lines": 17
-        },
         "packages/backend/src/core/ReversiService.ts": {
           "accepted_lines": 2
+        },
+        "packages/misskey-reversi/src/game.ts": {
+          "accepted_lines": 17
         }
       }
     }
