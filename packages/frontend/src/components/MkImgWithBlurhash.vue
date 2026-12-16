@@ -39,13 +39,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			draggable="false"
 			tabindex="-1"
 			style="-webkit-user-drag: none;"
+			@load="onImgLoad"
 		/>
 	</TransitionGroup>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, nextTick, useTemplateRef, watch, ref } from 'vue';
+import { computed, inject, useTemplateRef, watch, ref } from 'vue';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { hasDecodedImage, markImageDecoded } from '@/utility/decoded-image-cache.js';
@@ -94,27 +95,42 @@ const img = useTemplateRef('img');
 const loaded = ref(Boolean(effectiveSrc.value && hasDecodedImage(effectiveSrc.value)));
 const hide = computed(() => !loaded.value || props.forceBlurhash);
 
+function markLoaded(src: string) {
+	if (effectiveSrc.value !== src) return;
+	markImageDecoded(src);
+	loaded.value = true;
+}
+
+function onImgLoad() {
+	const src = effectiveSrc.value;
+	if (src != null && src !== '' && img.value?.complete && img.value.naturalWidth > 0) {
+		markLoaded(src);
+	}
+}
+
 function waitForDecode() {
 	const src = effectiveSrc.value;
 	if (src != null && src !== '') {
 		if (hasDecodedImage(src) || (img.value?.complete && img.value.naturalWidth > 0)) {
-			markImageDecoded(src);
-			loaded.value = true;
+			markLoaded(src);
 			return;
 		}
 		loaded.value = false;
-		nextTick()
-			.then(() => (img.value && img.value.getAttribute('src') ? img.value.decode() : undefined))
-			.then(() => {
-				if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
-					markImageDecoded(src);
-					loaded.value = true;
-				}
-			}, error => {
-				if (effectiveSrc.value === src) {
+		const el = img.value;
+		if (!el || !el.getAttribute('src')) return;
+		el.decode().then(() => {
+			if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
+				markLoaded(src);
+			}
+		}, error => {
+			if (effectiveSrc.value === src) {
+				if (img.value?.complete && img.value.naturalWidth > 0) {
+					markLoaded(src);
+				} else {
 					console.log('Error occurred during decoding image', img.value, error);
 				}
-			});
+			}
+		});
 	} else {
 		loaded.value = false;
 	}
@@ -124,6 +140,7 @@ watch(effectiveSrc, () => {
 	waitForDecode();
 }, {
 	immediate: true,
+	flush: 'post',
 });
 </script>
 
