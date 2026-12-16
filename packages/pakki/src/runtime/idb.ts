@@ -16,8 +16,10 @@ let reloadListenerBound = false;
 let cachedIdbFactory: IDBFactory | null = null;
 let cachedDb: IDBDatabase | null = null;
 let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+let dbOpenGeneration = 0;
 
 function resetCachedKeyvalDb(closeExisting = true): void {
+	dbOpenGeneration += 1;
 	const db = cachedDb;
 	cachedDb = null;
 	cachedDbPromise = null;
@@ -142,6 +144,7 @@ function getKeyvalDb(): Promise<IDBDatabase | null> {
 	}
 	resetCachedKeyvalDb();
 	const factory = window.indexedDB;
+	const generation = ++dbOpenGeneration;
 	cachedIdbFactory = factory;
 	const pending = new Promise<IDBDatabase | null>((resolve) => {
 		try {
@@ -152,44 +155,56 @@ function getKeyvalDb(): Promise<IDBDatabase | null> {
 				}
 			};
 			req.onsuccess = () => {
+				let db: IDBDatabase | null = null;
 				try {
-					const db = req.result;
-					if (!db.objectStoreNames.contains(IDB_STORE)) {
-						db.close();
-						if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
+					const openedDb = req.result;
+					db = openedDb;
+					if (generation !== dbOpenGeneration) {
+						try { openedDb.close(); } catch {}
 						resolve(null);
 						return;
 					}
-					cachedDb = db;
-					db.onversionchange = () => {
-						if (cachedDb === db) resetCachedKeyvalDb(true);
+					if (!openedDb.objectStoreNames.contains(IDB_STORE)) {
+						try { openedDb.close(); } catch {}
+						resetCachedKeyvalDb(false);
+						resolve(null);
+						return;
+					}
+					cachedDb = openedDb;
+					openedDb.onversionchange = () => {
+						if (cachedDb === openedDb) resetCachedKeyvalDb(true);
 						else {
-							try { db.close(); } catch {}
+							try { openedDb.close(); } catch {}
 						}
 					};
-					db.onclose = () => {
-						if (cachedDb === db) resetCachedKeyvalDb(false);
+					openedDb.onclose = () => {
+						if (cachedDb === openedDb) resetCachedKeyvalDb(false);
 					};
-					resolve(db);
+					resolve(openedDb);
 				} catch {
-					if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
+					if (db) {
+						try { db.close(); } catch {}
+					}
+					if (generation === dbOpenGeneration) resetCachedKeyvalDb(false);
 					resolve(null);
 				}
 			};
 			req.onerror = () => {
-				if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
+				if (generation === dbOpenGeneration) resetCachedKeyvalDb(false);
 				resolve(null);
 			};
 			req.onblocked = () => {
-				if (cachedDbPromise === pending) resetCachedKeyvalDb(false);
+				if (generation === dbOpenGeneration) resetCachedKeyvalDb(false);
 				resolve(null);
 			};
 		} catch {
-			resetCachedKeyvalDb(false);
+			if (generation === dbOpenGeneration) resetCachedKeyvalDb(false);
 			resolve(null);
 		}
 	});
-	cachedDbPromise = pending;
+	if (generation === dbOpenGeneration) {
+		cachedDbPromise = pending;
+	}
 	return pending;
 }
 
@@ -202,7 +217,7 @@ async function openKeyvalStore(mode: IDBTransactionMode): Promise<OpenedKeyval |
 			return { store: tx.objectStore(IDB_STORE), tx };
 		} catch {
 			if (cachedDb === db) {
-				resetCachedKeyvalDb(false);
+				resetCachedKeyvalDb(true);
 			}
 		}
 	}
