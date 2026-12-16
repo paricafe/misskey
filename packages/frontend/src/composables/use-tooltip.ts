@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { ref, watch, onBeforeUnmount } from 'vue';
+import { ref, watch, onBeforeUnmount, onDeactivated } from 'vue';
 import type { Ref } from 'vue';
 
 type DelegatedTooltipEntry = {
@@ -84,12 +84,26 @@ function ensureGlobalTooltipDelegation(): void {
 	}, { passive: true });
 
 	doc.addEventListener('click', (ev) => {
-		const hit = resolveRegisteredElement(ev.target) ?? activeHoveredEl;
-		if (hit != null) {
-			tooltipRegistry.get(hit)?.onClick();
-			if (activeHoveredEl === hit) activeHoveredEl = null;
+		const targetEl = resolveRegisteredElement(ev.target);
+		if (targetEl != null) {
+			tooltipRegistry.get(targetEl)?.onClick();
+			if (activeHoveredEl === targetEl) {
+				if (!targetEl.isConnected) {
+					activeHoveredEl = null;
+				} else {
+					window.setTimeout(() => {
+						if (activeHoveredEl === targetEl && !targetEl.isConnected) {
+							activeHoveredEl = null;
+						}
+					}, 0);
+				}
+			}
 		}
-	}, { passive: true });
+		if (activeHoveredEl != null && activeHoveredEl !== targetEl) {
+			tooltipRegistry.get(activeHoveredEl)?.onClick();
+			activeHoveredEl = null;
+		}
+	}, { capture: true, passive: true });
 }
 
 export function useTooltip(
@@ -101,13 +115,21 @@ export function useTooltip(
 
 	let shouldIgnoreMouseover = false;
 
-	let timeoutId: number;
+	let timeoutId: number | undefined;
 
 	let changeShowingState: (() => void) | null;
 
 	let autoHidingTimer: number | null = null;
 
+	const clearPendingOpen = () => {
+		if (timeoutId != null) {
+			window.clearTimeout(timeoutId);
+			timeoutId = undefined;
+		}
+	};
+
 	const open = () => {
+		timeoutId = undefined;
 		close();
 		if (!isHovering) return;
 		if (elRef.value == null) return;
@@ -123,6 +145,7 @@ export function useTooltip(
 		autoHidingTimer = window.setInterval(() => {
 			const current = elRef.value == null ? null : (elRef.value instanceof Element ? elRef.value : elRef.value.$el);
 			if (current == null || !current.isConnected) {
+				if (boundEl != null && activeHoveredEl === boundEl) activeHoveredEl = null;
 				if (!isHovering) {
 					if (autoHidingTimer != null) {
 						window.clearInterval(autoHidingTimer);
@@ -131,7 +154,7 @@ export function useTooltip(
 					return;
 				}
 				isHovering = false;
-				window.clearTimeout(timeoutId);
+				clearPendingOpen();
 				close();
 			}
 		}, 1000);
@@ -152,13 +175,14 @@ export function useTooltip(
 		if (isHovering) return;
 		if (shouldIgnoreMouseover) return;
 		isHovering = true;
+		clearPendingOpen();
 		timeoutId = window.setTimeout(open, delay);
 	};
 
 	const onMouseleave = () => {
 		if (!isHovering) return;
 		isHovering = false;
-		window.clearTimeout(timeoutId);
+		clearPendingOpen();
 		close();
 	};
 
@@ -166,13 +190,20 @@ export function useTooltip(
 		shouldIgnoreMouseover = true;
 		if (isHovering) return;
 		isHovering = true;
+		clearPendingOpen();
 		timeoutId = window.setTimeout(open, delay);
 	};
 
 	const onTouchend = () => {
 		if (!isHovering) return;
 		isHovering = false;
-		window.clearTimeout(timeoutId);
+		clearPendingOpen();
+		close();
+	};
+
+	const onClick = () => {
+		isHovering = false;
+		clearPendingOpen();
 		close();
 	};
 
@@ -181,7 +212,7 @@ export function useTooltip(
 		onMouseleave,
 		onTouchstart,
 		onTouchend,
-		onClick: close,
+		onClick,
 	};
 
 	const registerElement = (el: HTMLElement) => {
@@ -212,9 +243,19 @@ export function useTooltip(
 		flush: 'post',
 	});
 
+	onDeactivated(() => {
+		isHovering = false;
+		clearPendingOpen();
+		close();
+		if (boundEl != null) {
+			if (activeHoveredEl === boundEl) activeHoveredEl = null;
+			if (activeTouchedEl === boundEl) activeTouchedEl = null;
+		}
+	});
+
 	onBeforeUnmount(() => {
 		isHovering = false;
-		window.clearTimeout(timeoutId);
+		clearPendingOpen();
 		close();
 		if (boundEl != null) {
 			unregisterElement(boundEl);
