@@ -86,16 +86,18 @@ describe('pakki zero-Vue host and bridge', () => {
 		expect(dispose).toHaveBeenCalledTimes(1);
 	});
 
-	it('switchUiMode normalizes pakki-standalone and clears Pakki state when switching back to Vue', () => {
+	it('switchUiMode normalizes pakki-standalone, clears Pakki state, and resets history to root', () => {
+		const replaceLocSpy = vi.fn();
 		const reloadSpy = vi.fn();
 		const originalLocation = window.location;
 		Object.defineProperty(window, 'location', {
 			configurable: true,
 			value: {
-				href: 'http://localhost/?ui=pakki-standalone&foo=1',
-				pathname: '/',
+				href: 'http://localhost/settings/appearance?ui=pakki-standalone&foo=1',
+				pathname: '/settings/appearance',
 				search: '?ui=pakki-standalone&foo=1',
 				hash: '',
+				replace: replaceLocSpy,
 				reload: reloadSpy,
 			},
 		});
@@ -105,13 +107,15 @@ describe('pakki zero-Vue host and bridge', () => {
 			pakkiStorage.setItem('pakkiBootTheme', '{"bg":"#000"}');
 			switchUiMode('pakki-standalone');
 			expect(pakkiStorage.getItem('ui')).toBe('pakki');
-			expect(replaceSpy).toHaveBeenCalledWith(window.history.state, '', '/?foo=1');
-			expect(reloadSpy).toHaveBeenCalledTimes(1);
+			expect(replaceSpy).toHaveBeenCalledWith(null, '', '/');
+			expect(replaceLocSpy).toHaveBeenCalledWith('/');
+			expect(reloadSpy).not.toHaveBeenCalled();
 
 			switchUiMode('default');
 			expect(pakkiStorage.getItem('ui')).toBe('default');
 			expect(pakkiStorage.getItem('pakkiBootTheme')).toBeNull();
-			expect(reloadSpy).toHaveBeenCalledTimes(2);
+			expect(replaceLocSpy).toHaveBeenCalledTimes(2);
+			expect(replaceLocSpy).toHaveBeenLastCalledWith('/');
 		} finally {
 			Object.defineProperty(window, 'location', {
 				configurable: true,

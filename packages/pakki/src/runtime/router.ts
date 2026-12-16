@@ -9,7 +9,7 @@ import type { PakkiNavigationMode } from '@/runtime/types.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
 import { subscribePakkiWheel } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
-import { getAccount, getInstance } from '@/runtime/session.js';
+import { getAccount, getInstance, registerUiSwitchHistoryRewind } from '@/runtime/session.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
 
 const routeListeners = new Set<() => void>();
@@ -32,6 +32,7 @@ let currentHistoryIdx = typeof window !== 'undefined'
 		: 0)
 	: 0;
 let pendingPeerUnwind: { target: string; depth: number; queuedPushes: string[]; timer: number } | null = null;
+let uiSwitchUnwinding = false;
 let discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
 
 function readWindowFullPath(): string {
@@ -245,6 +246,7 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 }
 
 function syncFromWindow(restoreScroll: boolean): void {
+	if (uiSwitchUnwinding) return;
 	if (pendingPeerUnwind) {
 		finalizePeerUnwind();
 		return;
@@ -303,6 +305,44 @@ export function initRouter(): () => void {
 		window.addEventListener('popstate', () => syncFromWindow(true));
 		if (isStaleOverlayEntry()) syncFromWindow(false);
 	}
+	registerUiSwitchHistoryRewind((onReady) => {
+		clearPendingPeerUnwind();
+		setHistoryUnwinding(true);
+		const st = window.history.state as { pakkiOverlay?: unknown; pariRecapOpen?: unknown } | null;
+		const overlaySteps = (st?.pakkiOverlay != null ? 1 : 0) + (st?.pariRecapOpen === true ? 1 : 0);
+		const maxBack = Math.max(0, window.history.length - 1);
+		const unwindSteps = Math.min(Math.max(0, currentHistoryIdx) + overlaySteps, maxBack);
+		if (unwindSteps <= 0) {
+			currentHistoryIdx = 0;
+			try {
+				window.history.replaceState(null, '', '/');
+			} catch {
+			}
+			setHistoryUnwinding(false);
+			onReady();
+			return;
+		}
+		uiSwitchUnwinding = true;
+		let finished = false;
+		let timer = 0;
+		const finalize = () => {
+			if (finished) return;
+			finished = true;
+			window.clearTimeout(timer);
+			window.removeEventListener('popstate', finalize);
+			uiSwitchUnwinding = false;
+			currentHistoryIdx = 0;
+			try {
+				window.history.replaceState(null, '', '/');
+			} catch {
+			}
+			setHistoryUnwinding(false);
+			onReady();
+		};
+		window.addEventListener('popstate', finalize);
+		timer = window.setTimeout(finalize, 250);
+		window.history.go(-unwindSteps);
+	});
 	updateDocumentTitle();
 	return () => {};
 }

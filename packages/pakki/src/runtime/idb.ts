@@ -75,7 +75,11 @@ export function bindReloadBroadcastChannel(): void {
 				? sanitizeSameOriginPath(ev.data)
 				: null;
 			if (safePath) {
-				window.location.href = safePath;
+				if (typeof window.location.replace === 'function') {
+					window.location.replace(safePath);
+				} else {
+					window.location.href = safePath;
+				}
 			} else {
 				window.location.reload();
 			}

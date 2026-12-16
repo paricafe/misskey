@@ -13,25 +13,36 @@ import { unisonReload } from '@/utility/unison-reload.js';
 export type { UiMode };
 export { UI_MODES, getCurrentUiMode };
 
+type HistoryRewindHook = (onReady: () => void) => void;
+
+let historyRewindHook: HistoryRewindHook | null = null;
+
+export function registerUiSwitchHistoryRewind(hook: HistoryRewindHook | null): void {
+	historyRewindHook = hook;
+}
+
+function defaultResetHistoryForUiSwitch(onReady: () => void): void {
+	if (typeof window !== 'undefined') {
+		try {
+			window.history.replaceState(null, '', '/');
+		} catch {
+		}
+	}
+	onReady();
+}
+
 export function switchUiMode(target: UiMode): void {
+	miLocalStorage.removeItem('ui_temp');
 	miLocalStorage.setItem('ui', target);
 	if (target === 'pakki') {
 		miLocalStorage.removeItem('pakkiBetaNoticeSeen');
 	} else {
 		miLocalStorage.removeItem('pakkiBootTheme');
 	}
-	if (typeof window !== 'undefined') {
-		try {
-			const url = new URL(window.location.href);
-			if (url.searchParams.has('ui') || url.searchParams.has('pakki')) {
-				url.searchParams.delete('ui');
-				url.searchParams.delete('pakki');
-				window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-			}
-		} catch {
-		}
-	}
-	unisonReload();
+	const runReset = historyRewindHook ?? defaultResetHistoryForUiSwitch;
+	runReset(() => {
+		unisonReload('/', true);
+	});
 }
 
 export function createSwitchUiMenuItems(rawUi: string | null | undefined = null): MenuItem[] {

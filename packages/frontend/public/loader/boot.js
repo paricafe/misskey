@@ -92,26 +92,49 @@
 		isSafeMode = true;
 	}
 
-	const hasAccount = localStorage.getItem('account') != null;
-	const paramUi = searchParams.get('ui');
-	const paramPakki = searchParams.get('pakki');
-	const rawStoredUi = localStorage.getItem('ui');
-	const storedUi = rawStoredUi === 'pakki-standalone' ? 'pakki' : rawStoredUi;
-	if (rawStoredUi === 'pakki-standalone') {
-		localStorage.setItem('ui', 'pakki');
-	}
-	const normalizedParamUi = paramUi === 'pakki-standalone' ? 'pakki' : paramUi;
-	const activeUi = (normalizedParamUi === 'default' || normalizedParamUi === 'deck' || normalizedParamUi === 'pakki')
-		? normalizedParamUi
-		: ((hasAccount || storedUi === 'pakki') ? storedUi : null);
-	const explicitLegacyUi = paramUi === 'default' || paramUi === 'deck' || paramUi === 'universal' || searchParams.has('zen');
 	const pakkiEntry = (typeof PAKKI_ENTRY !== 'undefined' && typeof PAKKI_ENTRY === 'string' && PAKKI_ENTRY.length > 0) ? PAKKI_ENTRY : null;
 	const pakkiPreloads = (typeof PAKKI_PRELOADS !== 'undefined' && Array.isArray(PAKKI_PRELOADS)) ? PAKKI_PRELOADS : [];
 	const pakkiCss = (typeof PAKKI_CSS !== 'undefined' && Array.isArray(PAKKI_CSS)) ? PAKKI_CSS : [];
 	const clientCss = (typeof CLIENT_CSS !== 'undefined' && Array.isArray(CLIENT_CSS)) ? CLIENT_CSS : [];
 	const pakkiAvailable = pakkiEntry != null || !CLIENT_ENTRY;
-	const isPakkiRequested = activeUi === 'pakki' || paramPakki === 'standalone';
-	const isPakkiBoot = !isSafeMode && !explicitLegacyUi && pakkiAvailable && isPakkiRequested;
+
+	function resolveBootUiState() {
+		const sp = new URLSearchParams(window.location.search);
+		const safeMode = localStorage.getItem('isSafeMode') === 'true'
+			|| (sp.has('safemode') && sp.get('safemode') === 'true');
+		const hasAcct = localStorage.getItem('account') != null;
+		const pUi = sp.get('ui');
+		const pPakki = sp.get('pakki');
+		const rawUi = localStorage.getItem('ui');
+		const sUi = rawUi === 'pakki-standalone' ? 'pakki' : rawUi;
+		const normParamUi = pUi === 'pakki-standalone' ? 'pakki' : pUi;
+		const actUi = (normParamUi === 'default' || normParamUi === 'deck' || normParamUi === 'pakki')
+			? normParamUi
+			: ((hasAcct || sUi === 'pakki') ? sUi : null);
+		const expLegacy = pUi === 'default' || pUi === 'deck' || pUi === 'universal' || sp.has('zen');
+		const pakkiReq = actUi === 'pakki' || pPakki === 'standalone';
+		const pakkiBoot = !safeMode && !expLegacy && pakkiAvailable && pakkiReq;
+		return { activeUi: actUi || 'default', isPakkiBoot: pakkiBoot };
+	}
+
+	const rawStoredUi = localStorage.getItem('ui');
+	if (rawStoredUi === 'pakki-standalone') {
+		localStorage.setItem('ui', 'pakki');
+	}
+	const initialBootUi = resolveBootUiState();
+	const isPakkiBoot = initialBootUi.isPakkiBoot;
+
+	window.addEventListener('pageshow', (ev) => {
+		if (!ev.persisted) return;
+		const currentBootUi = resolveBootUiState();
+		if (currentBootUi.isPakkiBoot !== initialBootUi.isPakkiBoot || currentBootUi.activeUi !== initialBootUi.activeUi) {
+			try {
+				window.history.replaceState(null, '', '/');
+			} catch {
+			}
+			window.location.replace('/');
+		}
+	});
 
 	let appEntryUrl;
 	if (isPakkiBoot) {

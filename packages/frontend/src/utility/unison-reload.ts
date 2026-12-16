@@ -7,10 +7,14 @@ import { TypedBroadcastChannel as BroadcastChannel } from '@/utility/typed-broad
 
 export const reloadChannel = new BroadcastChannel<string | null>('reload');
 
-export function unisonReload(path?: string) {
+export function unisonReload(path?: string, replace = false) {
 	if (path !== undefined) {
 		reloadChannel.postMessage(path);
-		window.location.href = path;
+		if (replace && typeof window.location.replace === 'function') {
+			window.location.replace(path);
+		} else {
+			window.location.href = path;
+		}
 	} else {
 		reloadChannel.postMessage(null);
 		window.location.reload();

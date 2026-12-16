@@ -135,7 +135,7 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	}
 
 	reloadChannel.addEventListener('message', path => {
-		if (path.data !== null) window.location.href = path.data;
+		if (path.data !== null) window.location.replace(path.data);
 		else window.location.reload();
 	});
 

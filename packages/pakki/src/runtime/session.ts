@@ -224,6 +224,31 @@ export function restoreDesktopUiTempIfNeeded(): boolean {
 	return false;
 }
 
+type UiSwitchHistoryRewindHook = (onReady: () => void) => void;
+
+let uiSwitchHistoryRewindHook: UiSwitchHistoryRewindHook | null = null;
+
+export function registerUiSwitchHistoryRewind(hook: UiSwitchHistoryRewindHook | null): void {
+	uiSwitchHistoryRewindHook = hook;
+}
+
+function defaultResetHistoryForUiSwitch(onReady: () => void): void {
+	try {
+		window.history.replaceState(null, '', '/');
+	} catch {
+	}
+	onReady();
+}
+
+function navigateRootForUiSwitch(): void {
+	postReloadSignal('/');
+	if (typeof window.location.replace === 'function') {
+		window.location.replace('/');
+	} else {
+		window.location.reload();
+	}
+}
+
 export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
 	if (typeof window === 'undefined') return;
 	const normalized = normalizeUiMode(target);
@@ -232,19 +257,15 @@ export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
 	if (normalized === 'default' || normalized === 'deck') {
 		pakkiStorage.removeItem('pakkiBootTheme');
 	}
-	const url = new URL(window.location.href);
-	if (url.searchParams.has('ui') || url.searchParams.has('pakki')) {
-		url.searchParams.delete('ui');
-		url.searchParams.delete('pakki');
-		window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-	}
+	const runReset = uiSwitchHistoryRewindHook ?? defaultResetHistoryForUiSwitch;
+	const finish = () => {
+		runReset(navigateRootForUiSwitch);
+	};
 	if (hasPendingLegacyDeviceSync()) {
-		void flushLegacyDeviceSync().finally(() => {
-			window.location.reload();
-		});
+		void flushLegacyDeviceSync().finally(finish);
 		return;
 	}
-	window.location.reload();
+	finish();
 }
 
 export async function refreshInstanceIfStale(force = false): Promise<Misskey.entities.MetaDetailed> {

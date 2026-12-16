@@ -10,6 +10,7 @@ import { Nirax } from '@/lib/nirax.js';
 import { ROUTE_DEF } from '@/router.definition.js';
 import { analytics } from '@/analytics.js';
 import { DI } from '@/di.js';
+import { registerUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
 
 export type Router = Nirax<typeof ROUTE_DEF>;
 
@@ -19,16 +20,75 @@ export function createRouter(fullPath: string): Router {
 
 export const mainRouter = createRouter(window.location.pathname + window.location.search + window.location.hash);
 
+let sessionNavIdx = 0;
+let unwindingForUiSwitch = false;
+
+{
+	const existing = window.history.state as Record<string, unknown> | null;
+	const hasStalePakki = Boolean(
+		existing && ('pakkiOverlay' in existing || 'pakkiKey' in existing || 'pakkiNavIdx' in existing || 'pakkiCompose' in existing),
+	);
+	if (hasStalePakki || typeof existing?.misskeyNavIdx !== 'number') {
+		const nextState: Record<string, unknown> = { misskeyNavIdx: 0 };
+		if (existing && typeof existing.misskey === 'string') {
+			nextState.misskey = existing.misskey;
+		}
+		try {
+			window.history.replaceState(nextState, '', window.location.pathname + window.location.search + window.location.hash);
+		} catch {
+		}
+	} else {
+		sessionNavIdx = Math.max(0, existing.misskeyNavIdx);
+	}
+}
+
+registerUiSwitchHistoryRewind((onReady) => {
+	const maxBack = Math.max(0, window.history.length - 1);
+	const steps = Math.min(Math.max(0, sessionNavIdx), maxBack);
+	if (steps <= 0) {
+		try {
+			window.history.replaceState(null, '', '/');
+		} catch {
+		}
+		onReady();
+		return;
+	}
+	unwindingForUiSwitch = true;
+	let finished = false;
+	let timer = 0;
+	const finalize = () => {
+		if (finished) return;
+		finished = true;
+		window.clearTimeout(timer);
+		window.removeEventListener('popstate', finalize);
+		sessionNavIdx = 0;
+		try {
+			window.history.replaceState(null, '', '/');
+		} catch {
+		}
+		onReady();
+	};
+	window.addEventListener('popstate', finalize);
+	timer = window.setTimeout(finalize, 250);
+	window.history.go(-steps);
+});
+
 window.addEventListener('popstate', (event) => {
+	if (unwindingForUiSwitch) return;
+	const st = event.state as { misskeyNavIdx?: unknown } | null;
+	sessionNavIdx = typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx)
+		? Math.max(0, st.misskeyNavIdx)
+		: 0;
 	mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
 });
 
 mainRouter.addListener('push', ctx => {
-	window.history.pushState({ }, '', ctx.fullPath);
+	sessionNavIdx += 1;
+	window.history.pushState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
 });
 
 mainRouter.addListener('replace', ctx => {
-	window.history.replaceState({ }, '', ctx.fullPath);
+	window.history.replaceState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
 });
 
 mainRouter.addListener('forceReplace', ctx => {
