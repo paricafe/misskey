@@ -30,6 +30,8 @@ afterEach(() => {
 	uiModeSpies.setItem.mockReset();
 	uiModeSpies.removeItem.mockReset();
 	uiModeSpies.unisonReload.mockReset();
+	document.getElementById('splash')?.remove();
+	document.getElementById('ui-switch-splash-style')?.remove();
 	vi.restoreAllMocks();
 });
 
@@ -54,6 +56,7 @@ describe('ui-modes', () => {
 		const replaceStateSpy = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
 
 		switchUiMode('pakki');
+		expect(document.getElementById('splash')?.getAttribute('data-ui-switch-splash')).toBe('true');
 		expect(uiModeSpies.removeItem).toHaveBeenCalledWith('ui_temp');
 		expect(uiModeSpies.removeItem).toHaveBeenCalledWith('pakkiBetaNoticeSeen');
 		expect(uiModeSpies.setItem).toHaveBeenCalledWith('ui', 'pakki');
@@ -64,6 +67,53 @@ describe('ui-modes', () => {
 		expect(uiModeSpies.setItem).toHaveBeenCalledWith('ui', 'default');
 		expect(uiModeSpies.removeItem).toHaveBeenCalledWith('pakkiBootTheme');
 		expect(uiModeSpies.unisonReload).toHaveBeenCalledTimes(2);
+		expect(uiModeSpies.unisonReload).toHaveBeenLastCalledWith('/', true);
+	});
+
+	test('ignores re-entrant switchUiMode calls while async history rewind is pending', async () => {
+		const { registerUiSwitchHistoryRewind, switchUiMode } = await import('@/ui/ui-modes.js');
+		let releaseRewind: (() => void) | null = null;
+		const rewindSpy = vi.fn((onReady: () => void) => {
+			releaseRewind = onReady;
+		});
+		registerUiSwitchHistoryRewind(rewindSpy);
+		try {
+			switchUiMode('pakki');
+			switchUiMode('default');
+			expect(rewindSpy).toHaveBeenCalledTimes(1);
+			expect(document.getElementById('splash')?.getAttribute('data-ui-switch-splash')).toBe('true');
+			expect(uiModeSpies.unisonReload).not.toHaveBeenCalled();
+
+			releaseRewind?.();
+			expect(uiModeSpies.unisonReload).toHaveBeenCalledTimes(1);
+			expect(uiModeSpies.unisonReload).toHaveBeenCalledWith('/', true);
+
+			// BFCache cycle (pagehide -> pageshow with persisted=true) cleans up the switch splash overlay.
+			window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+			expect(document.getElementById('splash')).not.toBeNull();
+			window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+			expect(document.getElementById('splash')).toBeNull();
+		} finally {
+			registerUiSwitchHistoryRewind(null);
+		}
+	});
+
+	test('cleans up switch splash and lock when storage or reload throws', async () => {
+		const { switchUiMode } = await import('@/ui/ui-modes.js');
+		uiModeSpies.setItem.mockImplementationOnce(() => {
+			throw new Error('storage full');
+		});
+		expect(() => switchUiMode('pakki')).toThrow('storage full');
+		expect(document.getElementById('splash')).toBeNull();
+
+		uiModeSpies.unisonReload.mockImplementationOnce(() => {
+			throw new Error('nav aborted');
+		});
+		expect(() => switchUiMode('pakki')).toThrow('nav aborted');
+		expect(document.getElementById('splash')).toBeNull();
+
+		// Lock is released so a subsequent retry succeeds.
+		switchUiMode('default');
 		expect(uiModeSpies.unisonReload).toHaveBeenLastCalledWith('/', true);
 	});
 

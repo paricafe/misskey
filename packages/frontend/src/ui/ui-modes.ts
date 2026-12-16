@@ -6,6 +6,7 @@
 import type { MenuItem } from '@/types/menu.js';
 import type { UiMode } from './ui-mode-detect.js';
 import { getCurrentUiMode, UI_MODES } from './ui-mode-detect.js';
+import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import { i18n } from '@/i18n.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { unisonReload } from '@/utility/unison-reload.js';
@@ -16,6 +17,7 @@ export { UI_MODES, getCurrentUiMode };
 type HistoryRewindHook = (onReady: () => void) => void;
 
 let historyRewindHook: HistoryRewindHook | null = null;
+let uiSwitchInFlight = false;
 
 export function registerUiSwitchHistoryRewind(hook: HistoryRewindHook | null): void {
 	historyRewindHook = hook;
@@ -31,18 +33,39 @@ function defaultResetHistoryForUiSwitch(onReady: () => void): void {
 	onReady();
 }
 
+function abortUiSwitch(): void {
+	uiSwitchInFlight = false;
+	hideUiSwitchSplash();
+}
+
 export function switchUiMode(target: UiMode): void {
-	miLocalStorage.removeItem('ui_temp');
-	miLocalStorage.setItem('ui', target);
-	if (target === 'pakki') {
-		miLocalStorage.removeItem('pakkiBetaNoticeSeen');
-	} else {
-		miLocalStorage.removeItem('pakkiBootTheme');
+	if (uiSwitchInFlight) return;
+	uiSwitchInFlight = true;
+	try {
+		miLocalStorage.removeItem('ui_temp');
+		miLocalStorage.setItem('ui', target);
+		if (target === 'pakki') {
+			miLocalStorage.removeItem('pakkiBetaNoticeSeen');
+		} else {
+			miLocalStorage.removeItem('pakkiBootTheme');
+		}
+		showUiSwitchSplash(target, () => {
+			uiSwitchInFlight = false;
+		});
+		const runReset = historyRewindHook ?? defaultResetHistoryForUiSwitch;
+		runReset(() => {
+			uiSwitchInFlight = false;
+			try {
+				unisonReload('/', true);
+			} catch (err) {
+				hideUiSwitchSplash();
+				throw err;
+			}
+		});
+	} catch (err) {
+		abortUiSwitch();
+		throw err;
 	}
-	const runReset = historyRewindHook ?? defaultResetHistoryForUiSwitch;
-	runReset(() => {
-		unisonReload('/', true);
-	});
 }
 
 export function createSwitchUiMenuItems(rawUi: string | null | undefined = null): MenuItem[] {

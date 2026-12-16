@@ -137,6 +137,8 @@
 	});
 
 	let appEntryUrl;
+	/** @type { string[] } */
+	const bootCssUrls = [];
 	if (isPakkiBoot) {
 		appEntryUrl = pakkiEntry ? `/pakki_vite/${pakkiEntry}` : '/pakki_vite/src/boot.tsx';
 		const pakkiLocaleUrl = (typeof VERSION === 'string' && VERSION.length > 0)
@@ -151,10 +153,13 @@
 		if (document.head) {
 			for (const cssHref of pakkiCss) {
 				if (typeof cssHref !== 'string' || cssHref.length === 0) continue;
-				const link = document.createElement('link');
-				link.rel = 'stylesheet';
-				link.href = `/pakki_vite/${cssHref}`;
-				document.head.appendChild(link);
+				const url = `/pakki_vite/${cssHref}`;
+				bootCssUrls.push(url);
+				const preload = document.createElement('link');
+				preload.rel = 'preload';
+				preload.as = 'style';
+				preload.href = url;
+				document.head.appendChild(preload);
 			}
 			if (pakkiEntry == null) {
 				const viteClient = document.createElement('script');
@@ -182,10 +187,13 @@
 		if (document.head) {
 			for (const cssHref of clientCss) {
 				if (typeof cssHref !== 'string' || cssHref.length === 0) continue;
-				const link = document.createElement('link');
-				link.rel = 'stylesheet';
-				link.href = `/vite/${cssHref}`;
-				document.head.appendChild(link);
+				const url = `/vite/${cssHref}`;
+				bootCssUrls.push(url);
+				const preload = document.createElement('link');
+				preload.rel = 'preload';
+				preload.as = 'style';
+				preload.href = url;
+				document.head.appendChild(preload);
 			}
 			if (!CLIENT_ENTRY) {
 				const viteClient = document.createElement('script');
@@ -264,7 +272,34 @@
 		return false;
 	}
 
+	function attachBootStylesheets() {
+		if (!document.head || bootCssUrls.length === 0) {
+			window.__MISSKEY_BOOT_CSS_READY__ = Promise.resolve();
+			return;
+		}
+		const waiters = bootCssUrls.map((url) => new Promise((resolve) => {
+			const link = document.createElement('link');
+			link.rel = 'stylesheet';
+			link.href = url;
+			let settled = false;
+			const done = () => {
+				if (settled) return;
+				settled = true;
+				resolve();
+			};
+			link.addEventListener('load', done, { once: true });
+			link.addEventListener('error', done, { once: true });
+			document.head.appendChild(link);
+			if (link.sheet) done();
+		}));
+		window.__MISSKEY_BOOT_CSS_READY__ = Promise.race([
+			Promise.all(waiters).then(() => undefined),
+			new Promise((resolve) => window.setTimeout(resolve, 4000)),
+		]);
+	}
+
 	async function importAppScript() {
+		attachBootStylesheets();
 		await import(appEntryUrl)
 			.catch(async e => {
 				console.error(e);
@@ -319,11 +354,13 @@
 			}
 		}
 	} else {
+		let hasBgThemeVar = false;
 		if (!isSafeMode) {
 			const theme = parseStorageJson('theme');
 			if (theme) {
 				for (const [k, v] of Object.entries(theme)) {
 					if (v == null) continue;
+					if (k === 'bg' && String(v).length > 0) hasBgThemeVar = true;
 					document.documentElement.style.setProperty(`--MI_THEME-${k}`, v.toString());
 
 					if (k === 'htmlThemeColor') {
@@ -341,6 +378,16 @@
 		const colorScheme = localStorage.getItem('colorScheme');
 		if (colorScheme) {
 			document.documentElement.style.setProperty('color-scheme', colorScheme);
+		}
+		if (!hasBgThemeVar) {
+			const storedDark = localStorage.getItem('darkMode');
+			const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+			const fallbackDark = colorScheme === 'dark'
+				|| storedDark === 'true'
+				|| (colorScheme !== 'light' && storedDark !== 'false' && prefersDark);
+			document.documentElement.style.setProperty('--MI_THEME-bg', fallbackDark ? '#1a1a1d' : '#fafafa');
+			document.documentElement.style.setProperty('--MI_THEME-fg', fallbackDark ? '#dadada' : '#5f5f5f');
+			document.documentElement.style.setProperty('--MI_THEME-accent', '#86b300');
 		}
 	}
 

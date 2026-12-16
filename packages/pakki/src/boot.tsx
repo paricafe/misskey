@@ -50,7 +50,7 @@ import {
 } from '@/runtime/api.js';
 import { subscribeGlobalEvent } from '@/runtime/global-events.js';
 import { i18n, initI18n, resolveActiveLang } from '@/runtime/i18n.js';
-import { bindReloadBroadcastChannel } from '@/runtime/idb.js';
+import { bindReloadBroadcastChannel, closeCachedKeyvalDb } from '@/runtime/idb.js';
 import {
 	checkRestoreBackupSuggestion,
 	cloudBackup,
@@ -107,13 +107,21 @@ async function ensurePakkiSerifFontLoaded(): Promise<void> {
 }
 
 function removeSplash(): void {
-	const splash = window.document.getElementById('splash');
-	if (!splash) return;
-	splash.style.opacity = '0';
-	splash.style.pointerEvents = 'none';
-	window.setTimeout(() => {
-		splash.remove();
-	}, 1000);
+	const fadeOut = () => {
+		const splash = window.document.getElementById('splash');
+		if (!splash) return;
+		splash.style.opacity = '0';
+		splash.style.pointerEvents = 'none';
+		window.setTimeout(() => {
+			splash.remove();
+		}, 1000);
+	};
+	const cssReady = (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<void> }).__MISSKEY_BOOT_CSS_READY__;
+	if (cssReady && typeof cssReady.finally === 'function') {
+		void cssReady.finally(fadeOut);
+		return;
+	}
+	fadeOut();
 }
 
 function getOrCreateMountRoot(): HTMLElement {
@@ -545,6 +553,7 @@ async function bootPakki(): Promise<void> {
 		stopNavSync();
 		stopTimelineSync();
 		disposeStream();
+		closeCachedKeyvalDb();
 		bridge.dispose();
 		reactRoot.unmount();
 		setPakkiApiRuntime(null);

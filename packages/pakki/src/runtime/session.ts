@@ -7,9 +7,10 @@ import { compareVersions, validate } from 'compare-versions';
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, version } from '@@/js/config.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
+import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiStoredAccount, UiMode } from '@/runtime/types.js';
-import { idbGet, idbSet, isSigningOut, markSigningOut, postReloadSignal } from '@/runtime/idb.js';
+import { closeCachedKeyvalDb, idbGet, idbSet, isSigningOut, markSigningOut, postReloadSignal } from '@/runtime/idb.js';
 import { flushLegacyDeviceSync, hasPendingLegacyDeviceSync } from '@/runtime/legacy-device-sync.js';
 import { commitPref, getPref, hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage, switchLayoutAccount } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
@@ -240,6 +241,7 @@ export function restoreDesktopUiTempIfNeeded(): boolean {
 type UiSwitchHistoryRewindHook = (onReady: () => void) => void;
 
 let uiSwitchHistoryRewindHook: UiSwitchHistoryRewindHook | null = null;
+let uiSwitchInFlight = false;
 
 export function registerUiSwitchHistoryRewind(hook: UiSwitchHistoryRewindHook | null): void {
 	uiSwitchHistoryRewindHook = hook;
@@ -253,32 +255,58 @@ function defaultResetHistoryForUiSwitch(onReady: () => void): void {
 	onReady();
 }
 
+function abortUiSwitch(): void {
+	uiSwitchInFlight = false;
+	hideUiSwitchSplash();
+}
+
 function navigateRootForUiSwitch(): void {
+	uiSwitchInFlight = false;
+	closeCachedKeyvalDb();
 	postReloadSignal('/');
-	if (typeof window.location.replace === 'function') {
-		window.location.replace('/');
-	} else {
-		window.location.reload();
+	try {
+		if (typeof window.location.replace === 'function') {
+			window.location.replace('/');
+		} else {
+			window.location.reload();
+		}
+	} catch (err) {
+		hideUiSwitchSplash();
+		throw err;
 	}
 }
 
 export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
-	if (typeof window === 'undefined') return;
-	const normalized = normalizeUiMode(target);
-	pakkiStorage.removeItem('ui_temp');
-	pakkiStorage.setItem('ui', normalized);
-	if (normalized === 'default' || normalized === 'deck') {
-		pakkiStorage.removeItem('pakkiBootTheme');
-	}
-	const runReset = uiSwitchHistoryRewindHook ?? defaultResetHistoryForUiSwitch;
+	if (typeof window === 'undefined' || uiSwitchInFlight) return;
+	uiSwitchInFlight = true;
 	const finish = () => {
-		runReset(navigateRootForUiSwitch);
+		const runReset = uiSwitchHistoryRewindHook ?? defaultResetHistoryForUiSwitch;
+		try {
+			runReset(navigateRootForUiSwitch);
+		} catch (err) {
+			abortUiSwitch();
+			throw err;
+		}
 	};
-	if (hasPendingLegacyDeviceSync()) {
-		void flushLegacyDeviceSync().finally(finish);
-		return;
+	try {
+		const normalized = normalizeUiMode(target);
+		pakkiStorage.removeItem('ui_temp');
+		pakkiStorage.setItem('ui', normalized);
+		if (normalized === 'default' || normalized === 'deck') {
+			pakkiStorage.removeItem('pakkiBootTheme');
+		}
+		showUiSwitchSplash(normalized, () => {
+			uiSwitchInFlight = false;
+		});
+		if (hasPendingLegacyDeviceSync()) {
+			void flushLegacyDeviceSync().finally(finish);
+			return;
+		}
+		finish();
+	} catch (err) {
+		abortUiSwitch();
+		throw err;
 	}
-	finish();
 }
 
 export async function refreshInstanceIfStale(force = false): Promise<Misskey.entities.MetaDetailed> {

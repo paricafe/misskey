@@ -373,13 +373,21 @@ export async function common(createVue: () => Promise<App<Element>>) {
 }
 
 function removeSplash() {
-	const splash = window.document.getElementById('splash');
-	if (splash) {
-		splash.style.opacity = '0';
-		splash.style.pointerEvents = 'none';
+	const fadeOut = () => {
+		const splash = window.document.getElementById('splash');
+		if (splash) {
+			splash.style.opacity = '0';
+			splash.style.pointerEvents = 'none';
 
-		window.setTimeout(() => {
-			splash.remove();
-		}, 1000);
+			window.setTimeout(() => {
+				splash.remove();
+			}, 1000);
+		}
+	};
+	const cssReady = (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<void> }).__MISSKEY_BOOT_CSS_READY__;
+	if (cssReady && typeof cssReady.finally === 'function') {
+		void cssReady.finally(fadeOut);
+		return;
 	}
+	fadeOut();
 }

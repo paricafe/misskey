@@ -30,6 +30,10 @@ function resetCachedKeyvalDb(closeExisting = true): void {
 	}
 }
 
+export function closeCachedKeyvalDb(): void {
+	resetCachedKeyvalDb(true);
+}
+
 export function markSigningOut(): void {
 	signingOutFlag = true;
 }
