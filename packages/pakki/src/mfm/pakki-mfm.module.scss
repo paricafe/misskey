@@ -19,6 +19,14 @@
 	word-break: break-all;
 }
 
+:global(body[data-ui='pakki']) .labeledLink,
+.labeledLink {
+	color: var(--pakki-external-link);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.17em;
+}
+
 .urlRoot:global(._pakkiExternalLink) > :is(.urlSchema, .urlPathname, .urlQuery) {
 	color: inherit;
 }

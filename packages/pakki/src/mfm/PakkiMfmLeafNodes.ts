@@ -181,6 +181,7 @@ export function PakkiLink({
 
 	return h('a', {
 		...anchor,
+		className: cx(anchor.className, styles.labeledLink),
 		rel: rel ?? 'nofollow noopener',
 		title: url,
 		onMouseEnter: mfmCtx?.onUrlPreviewEnter

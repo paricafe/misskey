@@ -193,14 +193,20 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 		const onClick = vi.fn();
 		const container = mount(createElement(PakkiMfmProvider, { value: { localUrl: 'https://local.test', onNavigate } },
 			createElement('div', { onClick }, createElement(PakkiMfm, {
-				text: 'https://local.test/notes/1 https://remote.example/post [More](https://remote.example/next#part)',
+				text: 'https://local.test/notes/1 [Local](https://local.test/notes/2) https://remote.example/post [More](https://remote.example/next#part)',
 			})),
 			createElement(PakkiOverlayHost),
 		));
-		const [local, bare, labeled] = container.querySelectorAll<HTMLAnchorElement>('a');
+		const [local, localLabeled, bare, labeled] = container.querySelectorAll<HTMLAnchorElement>('a');
 		expect(local.querySelector('.ti-external-link')).toBeNull();
+		expect(localLabeled.querySelector('.ti-external-link')).toBeNull();
+		expect(localLabeled.className).toContain('labeledLink');
+		expect(labeled.className).toContain('labeledLink');
+		expect(labeled.className).toContain('_pakkiExternalLink');
 		act(() => local.click());
 		expect(onNavigate).toHaveBeenCalledWith('/notes/1', undefined);
+		act(() => localLabeled.click());
+		expect(onNavigate).toHaveBeenCalledWith('/notes/2', undefined);
 		const nativeClick = vi.fn((ev: MouseEvent) => {
 			expect(ev.defaultPrevented).toBe(false);
 			ev.preventDefault();
@@ -223,7 +229,7 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 			expect(window.document.querySelector('iframe')).toBeNull();
 			act(() => clearPakkiOverlaysForTest());
 		}
-		expect(onNavigate).toHaveBeenCalledTimes(1);
+		expect(onNavigate).toHaveBeenCalledTimes(2);
 		expect(onClick).not.toHaveBeenCalled();
 	});
 
