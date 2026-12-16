@@ -1159,4 +1159,27 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		});
 		expect(clearIntervalSpy).toHaveBeenCalledWith(createdIntervalId);
 	});
+
+	it('renders opaque sticky section header backgrounds matching section depth without backdrop-filter overlap', () => {
+		setPakkiEmojiPickerRuntime({
+			customEmojis: [
+				makeEmoji({ name: 'alpha', category: 'Group/Sub' }),
+				makeEmoji({ name: 'beta', category: 'Group' }),
+			],
+		});
+		const host = mount(createElement(PakkiEmojiPicker, { showPinned: false }));
+
+		const topButton = Array.from(host.querySelectorAll<HTMLButtonElement>('section > button[aria-expanded]'))
+			.find((btn) => btn.textContent?.includes('Group'));
+		expect(topButton).toBeDefined();
+		expect(topButton!.style.backgroundColor).toBe('var(--MI_THEME-panel)');
+
+		act(() => {
+			topButton!.click();
+		});
+		const childButton = Array.from(host.querySelectorAll<HTMLButtonElement>('section > button[aria-expanded]'))
+			.find((btn) => btn.textContent?.includes('Sub'));
+		expect(childButton).toBeDefined();
+		expect(childButton!.style.backgroundColor).toBe('var(--MI_THEME-bg)');
+	});
 });

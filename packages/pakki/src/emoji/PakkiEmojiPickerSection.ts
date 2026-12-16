@@ -92,13 +92,15 @@ export function PakkiEmojiPickerSection({
 		);
 	};
 
+	const sectionBg = depth % 2 === 0 ? 'var(--MI_THEME-panel)' : 'var(--MI_THEME-bg)';
 	const sectionStyle = {
 		borderBottom: '0.5px solid var(--MI_THEME-divider)',
-		backgroundColor: depth % 2 === 0 ? 'var(--MI_THEME-panel)' : 'var(--MI_THEME-bg)',
+		backgroundColor: sectionBg,
 	};
 	const toggleProps = {
 		type: 'button' as const,
 		className: cx('_button', styles.sectionHeader),
+		style: { backgroundColor: sectionBg },
 		'aria-expanded': shown,
 		onClick: () => setShown((prev) => !prev),
 	};

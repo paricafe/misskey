@@ -309,6 +309,10 @@
 				font-size: 12px;
 				cursor: pointer;
 
+				&:not(:global(._acrylic)) {
+					background: var(--MI_THEME-panel);
+				}
+
 				@media (hover: hover) and (pointer: fine) {
 					&:hover {
 						color: var(--MI_THEME-accent);
