@@ -114,11 +114,9 @@ export class HomeTimelineChannel extends NoteStreamChannel {
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
 		if (this.missingRequiredFiles(note)) return;
-		const isDirectScopedChannelNote = note.channelId != null && (note.visibility === 'followers' || note.visibility === 'specified');
-		const isBroadcastPublicChannelNote = note.channelId != null && note.visibility === 'public' && note.channel?.broadcastToPublicTimeline === true;
-		const allowed = note.channelId && !isDirectScopedChannelNote
+		const allowed = note.channelId != null
 			? (this.followingChannels.has(note.channelId)
-				|| (isBroadcastPublicChannelNote && (this.user!.id === note.userId || Object.hasOwn(this.following, note.userId))))
+				|| (note.visibility === 'public' && (this.user!.id === note.userId || Object.hasOwn(this.following, note.userId))))
 			: (this.user!.id === note.userId
 				|| Object.hasOwn(this.following, note.userId)
 				|| (note.visibility === 'specified' && (note.visibleUserIds ?? []).includes(this.user!.id)));
@@ -155,15 +153,13 @@ export class HybridTimelineChannel extends NoteStreamChannel {
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
 		if (this.missingRequiredFiles(note)) return;
-		const isDirectScopedChannelNote = note.channelId != null && (note.visibility === 'followers' || note.visibility === 'specified');
-		const isBroadcastPublicChannelNote = note.channelId != null && note.visibility === 'public' && note.channel?.broadcastToPublicTimeline === true;
-		const allowed = note.channelId && !isDirectScopedChannelNote
+		const allowed = note.channelId != null
 			? (this.followingChannels.has(note.channelId)
-				|| (isBroadcastPublicChannelNote && (this.user!.id === note.userId || Object.hasOwn(this.following, note.userId) || note.user.host == null)))
+				|| (note.visibility === 'public' && (this.user!.id === note.userId || Object.hasOwn(this.following, note.userId) || note.user.host == null)))
 			: (this.user!.id === note.userId
 				|| Object.hasOwn(this.following, note.userId)
 				|| (note.visibility === 'specified' && (note.visibleUserIds ?? []).includes(this.user!.id))
-				|| (note.channelId == null && note.user.host == null && note.visibility === 'public'));
+				|| (note.user.host == null && note.visibility === 'public'));
 		if (!allowed) return;
 		if (this.isFollowingStreamAllowed(note, this.withReplies, this.withRenotes)) await this.deliverNote(note);
 	}
@@ -195,7 +191,7 @@ export class LocalTimelineChannel extends NoteStreamChannel {
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		if (this.missingRequiredFiles(note) || note.user.host !== null || note.visibility !== 'public' || (note.channelId != null && note.channel?.broadcastToPublicTimeline !== true)) return;
+		if (this.missingRequiredFiles(note) || note.user.host !== null || note.visibility !== 'public') return;
 		if (this.isBlockedBySignin(note)) return;
 		if (note.reply && !this.withReplies && note.reply.userId !== this.user?.id && note.userId !== this.user?.id && note.reply.userId !== note.userId) return;
 		if (this.isPureRenote(note) && !this.withRenotes) return;
@@ -229,7 +225,7 @@ export class GlobalTimelineChannel extends NoteStreamChannel {
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		if (this.missingRequiredFiles(note) || note.visibility !== 'public' || (note.channelId != null && note.channel?.broadcastToPublicTimeline !== true)) return;
+		if (this.missingRequiredFiles(note) || note.visibility !== 'public') return;
 		if (this.isBlockedBySignin(note) || (this.isPureRenote(note) && !this.withRenotes) || this.isNoteMutedOrBlocked(note)) return;
 		await this.deliverNote(note);
 	}

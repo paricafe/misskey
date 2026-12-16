@@ -178,12 +178,6 @@ export class ApNoteService {
 
 		const noteAudience = await this.apAudienceService.parseAudience(actor, note.to, note.cc, resolver);
 		const visibleUsers = noteAudience.visibleUsers;
-		const targetsLocalChannel = this.channelFederationService
-			? [...getApIds(note.audience), ...getApIds(note.to), ...getApIds(note.cc)].some(u => this.channelFederationService!.parseLocalChannelIdFromUri(u) != null)
-			: false;
-		const visibility = noteAudience.visibility === 'specified' && visibleUsers.length === 0 && typeof value === 'string' && !targetsLocalChannel
-			? 'public'
-			: noteAudience.visibility;
 
 		const files = await this.resolveAttachments(actor, note);
 
@@ -237,8 +231,16 @@ export class ApNoteService {
 		}
 
 		const apEmojis = await this.extractEmojiNames(note.tag, actor.host);
+		const targetsLocalChannel = this.channelFederationService
+			? (reply?.channelId != null
+				|| [...getApIds(note.audience), ...getApIds(note.to), ...getApIds(note.cc)].some(u => this.channelFederationService!.parseLocalChannelIdFromUri(u) != null)
+				|| toArray(note.tag ?? []).some(tag => tag?.type === 'Mention' && typeof tag.href === 'string' && this.channelFederationService!.parseLocalChannelIdFromUri(tag.href) != null))
+			: false;
+		const visibility = noteAudience.visibility === 'specified' && visibleUsers.length === 0 && typeof value === 'string' && !targetsLocalChannel
+			? 'public'
+			: noteAudience.visibility;
 		const inboundChannel = this.channelFederationService
-			? await this.channelFederationService.resolveTargetChannelForInboundNote(actor, note, reply, visibility)
+			? await this.channelFederationService.resolveTargetChannelForInboundNote(actor, note, reply, noteAudience.visibility)
 			: null;
 
 		try {

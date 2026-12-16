@@ -2056,5 +2056,86 @@ describe('Pakki Composer suite', () => {
 				channelId: undefined,
 			}));
 		});
+
+		it('detaches targetChannel and preserves private visibility when replying to a legacy specified channel note', async () => {
+			vi.useFakeTimers();
+			try {
+			const baseImpl = apiMock.getMockImplementation()!;
+			apiMock.mockImplementation(async (endpoint, params, signal) => {
+				if (endpoint === 'notes/create') return { createdNote: { id: 'reply-spec-1' } };
+				if (endpoint === 'users/show') return [];
+				return await baseImpl(endpoint, params, signal);
+			});
+
+			const legacyChannel = {
+				id: 'ch-quiet',
+				name: 'Quiet Cafe',
+				color: '#86b300',
+				isSensitive: false,
+				allowRenoteToExternal: true,
+				broadcastToPublicTimeline: false,
+				federationEnabled: true,
+				userId: 'u1',
+			};
+			const legacySpecifiedNote = {
+				id: 'note-spec-1',
+				createdAt: '2025-01-01T00:00:00.000Z',
+				userId: 'u2',
+				user: createMockUser({ id: 'u2', username: 'bob', name: 'Bob' }),
+				text: 'Legacy specified channel note',
+				cw: null,
+				visibility: 'specified',
+				visibleUserIds: ['u1', 'u2'],
+				localOnly: false,
+				reactionAcceptance: null,
+				renoteCount: 0,
+				repliesCount: 0,
+				reactions: {},
+				reactionEmojis: {},
+				fileIds: [],
+				files: [],
+				replyId: null,
+				renoteId: null,
+				channelId: legacyChannel.id,
+				channel: legacyChannel,
+			} as unknown as Misskey.entities.Note;
+
+			await act(async () => {
+				root.render(h(
+					PakkiPostFormProvider,
+					{
+						value: {
+							currentUser: createMockUser({ id: 'u1', username: 'alice', name: 'Alice' }),
+							localHost: 'pari.cafe',
+							maxNoteTextLength: 3000,
+						},
+					},
+					h(PakkiPostForm, {
+						reply: legacySpecifiedNote,
+						channel: legacyChannel,
+					}),
+				));
+			});
+			await flushTimers();
+
+			const textarea = hostContainer.querySelector('textarea') as HTMLTextAreaElement;
+			await act(async () => {
+				setNativeInputValue(textarea, '@bob Private reply');
+			});
+			await act(async () => {
+				clickElement(hostContainer.querySelector('[data-testid="post-form-submit"]')!);
+			});
+			await flushTimers();
+
+			const createCall = apiMock.mock.calls.find(([ep]) => ep === 'notes/create');
+			expect(createCall?.[1]).toEqual(expect.objectContaining({
+				replyId: 'note-spec-1',
+				visibility: 'specified',
+				channelId: undefined,
+			}));
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 });

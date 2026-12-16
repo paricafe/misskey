@@ -12,6 +12,7 @@ import { RoleService } from '@/core/RoleService.js';
 import { IdService } from '@/core/IdService.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID } from '@/core/ChannelFederationService.js';
 import { isRenote, isQuote } from '@/misc/is-renote.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { QueueService } from '@/core/QueueService.js';
@@ -64,7 +65,11 @@ export class NoteDraftService {
 		if (!draft.isActuallyScheduled && data.isActuallyScheduled && await this.noteDraftsRepository.countBy({ userId: me.id, isActuallyScheduled: true }) >= policies.scheduledNoteLimit) {
 			throw new IdentifiableError('bacdf856-5c51-4159-b88a-804fa5103be5', 'Too many scheduled notes');
 		}
-		await this.validate(me, data);
+		const merged: Partial<NoteDraftOptions> = { ...draft };
+		for (const [key, value] of Object.entries(data)) {
+			if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
+		}
+		await this.validate(me, merged);
 		const updatedDraft = await this.noteDraftsRepository.createQueryBuilder().update()
 			.set({ ...data, scheduleRevision: () => '"scheduleRevision" + 1' })
 			.where('id = :id AND "userId" = :userId', { id: draftId, userId: me.id })
@@ -120,7 +125,7 @@ export class NoteDraftService {
 			if (renote == null) throw new IdentifiableError('64929870-2540-4d11-af41-3b484d78c956', 'No such renote');
 			if (isRenote(renote) && !isQuote(renote)) throw new IdentifiableError('76cc5583-5a14-4ad3-8717-0298507e32db', 'Cannot renote');
 			await this.assertNotBlocked(renote.userId, me.id);
-			if ((renote.visibility === 'followers' && renote.userId !== me.id) || renote.visibility === 'specified') {
+			if ((renote.visibility === 'followers' && (renote.userId !== me.id || data.channelId != null)) || renote.visibility === 'specified') {
 				throw new IdentifiableError('81eb8188-aea1-4e35-9a8f-3334a3be9855', 'Cannot Renote Due to Visibility');
 			}
 			if (renote.channelId && renote.channelId !== data.channelId) {
@@ -136,11 +141,19 @@ export class NoteDraftService {
 			if (isRenote(reply) && !isQuote(reply)) throw new IdentifiableError('e6c10b57-2c09-4da3-bd4d-eda05d51d140', 'Cannot reply To Pure Renote');
 			if (!await this.noteEntityService.isVisibleForMe(reply, me.id)) throw new IdentifiableError('593c323c-6b6a-4501-a25c-2f36bd2a93d6', 'Cannot reply To Invisible Note');
 			if (reply.visibility === 'specified' && data.visibility !== 'specified') throw new IdentifiableError('215dbc76-336c-4d2a-9605-95766ba7dab0', 'Cannot reply To Specified Note With Extended Visibility');
+			if (data.channelId != null && (reply.visibility === 'followers' || reply.visibility === 'specified')) {
+				throw new IdentifiableError(CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID, 'Channel notes only support public or home visibility');
+			}
 			await this.assertNotBlocked(reply.userId, me.id);
 		}
 
-		if (data.channelId != null && await this.channelsRepository.findOneBy({ id: data.channelId, isArchived: false }) == null) {
-			throw new IdentifiableError('6815399a-6f13-4069-b60d-ed5156249d12', 'No such channel');
+		if (data.channelId != null) {
+			if (data.visibility != null && data.visibility !== 'public' && data.visibility !== 'home') {
+				throw new IdentifiableError(CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID, 'Channel notes only support public or home visibility');
+			}
+			if (await this.channelsRepository.findOneBy({ id: data.channelId, isArchived: false }) == null) {
+				throw new IdentifiableError('6815399a-6f13-4069-b60d-ed5156249d12', 'No such channel');
+			}
 		}
 	}
 

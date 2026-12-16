@@ -51,6 +51,7 @@ export const CHANNEL_HANDLE_TAKEN_ERROR_ID = 'f1e02b49-415d-4f88-a76f-98e57c6f2d
 export const CHANNEL_FEDERATION_REQUIRES_EXTERNAL_RENOTE_ERROR_ID = 'f1e02b49-415d-4f88-a76f-98e57c6f2d03';
 export const CHANNEL_FEDERATION_DISABLED_BY_SERVER_ERROR_ID = 'f1e02b49-415d-4f88-a76f-98e57c6f2d04';
 export const CHANNEL_FEDERATION_BLOCKED_ERROR_ID = 'f1e02b49-415d-4f88-a76f-98e57c6f2d05';
+export const CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID = 'f1e02b49-415d-4f88-a76f-98e57c6f2d08';
 
 export function normalizeChannelHandle(raw: string): { handle: string; handleLower: string } | null {
 	const trimmed = raw.trim();
@@ -355,6 +356,14 @@ export class ChannelFederationService {
 	}
 
 	@bindThis
+	public async collectFederatedChannelInboxes(channelId: MiChannel['id']): Promise<Map<string, boolean>> {
+		if (!this.isGloballyEnabled()) return new Map();
+		const channel = await this.channelsRepository.findOne({ where: { id: channelId }, select: { id: true, federationEnabled: true } });
+		if (channel == null || !channel.federationEnabled) return new Map();
+		return this.collectRemoteFollowerInboxes(channel.id);
+	}
+
+	@bindThis
 	public async announceNoteToFollowers(
 		channel: MiChannel,
 		note: MiNote,
@@ -373,7 +382,10 @@ export class ChannelFederationService {
 		if (acquired !== 'OK') return;
 
 		const readyChannel = await this.ensureChannelKeypair(channel);
-		const inboxes = await this.collectRemoteFollowerInboxes(readyChannel.id, author);
+		const inboxes = await this.collectRemoteFollowerInboxes(
+			readyChannel.id,
+			note.visibility === 'public' ? author : undefined,
+		);
 		if (inboxes.size === 0) {
 			this.logger.debug(`Skipped channel Announce for note ${note.id} in channel ${readyChannel.id}: no remote target inboxes`);
 			return;
@@ -403,7 +415,10 @@ export class ChannelFederationService {
 		await this.redisClient.del(`pari:ap:ch:ann:${channel.id}:${note.id}`).catch(() => {});
 
 		const effectiveAuthor = author ?? { id: note.userId, host: note.userHost ?? null };
-		const inboxes = await this.collectRemoteFollowerInboxes(channel.id, effectiveAuthor);
+		const inboxes = await this.collectRemoteFollowerInboxes(
+			channel.id,
+			note.visibility === 'public' ? effectiveAuthor : undefined,
+		);
 		if (inboxes.size === 0) return;
 
 		const authorUri = effectiveAuthor.host != null
@@ -429,13 +444,10 @@ export class ChannelFederationService {
 	@bindThis
 	public async removeNoteFromChannel(channel: MiChannel, note: MiNote): Promise<void> {
 		if (note.channelId !== channel.id) return;
-		const notePatch: Partial<MiNote> = { channelId: null };
-		if (note.visibility === 'specified') {
-			notePatch.visibleUserIds = [];
-		} else if (note.visibility === 'public' && !channel.broadcastToPublicTimeline) {
-			notePatch.visibility = 'home';
-		}
-
+		const notePatch: Partial<MiNote> = {
+			channelId: null,
+			...(note.visibility === 'specified' ? { visibleUserIds: [] } : {}),
+		};
 		const res = await this.notesRepository.update({ id: note.id, channelId: channel.id }, notePatch);
 		if (res.affected === 1) {
 			if (note.visibility === 'public' || note.visibility === 'home') {

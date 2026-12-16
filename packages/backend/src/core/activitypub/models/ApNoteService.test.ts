@@ -568,4 +568,48 @@ describe('ActivityPub poll vote dispatch', () => {
 		await expect(service.createNote(vote, actor as never, resolver as never)).resolves.toBeNull();
 		expect(pollVoteService.vote).toHaveBeenCalledExactlyOnceWith('poll', [1], actor);
 	});
+
+	test('does not upgrade a URI-fetched zero-recipient specified note to public when it targets a local channel via Mention tag or reply', async () => {
+		const actor = { id: 'remote-author', host: 'remote.example', uri: 'https://remote.example/users/alice', isSuspended: false };
+		const remoteNote = {
+			id: 'https://remote.example/notes/private-reply',
+			type: 'Note',
+			attributedTo: actor.uri,
+			content: '<p>secret</p>',
+			to: ['https://remote.example/users/ghost'],
+			tag: [{ type: 'Mention', href: 'https://local.example/channels/ch1', name: '@ch_test@local.example' }],
+		};
+		const noteCreateService = {
+			checkProhibitedWordsContain: () => false,
+			create: vi.fn().mockResolvedValue({ id: 'created-note' }),
+		};
+		const channelFederationService = {
+			parseLocalChannelIdFromUri: vi.fn((uri: string) => (uri === 'https://local.example/channels/ch1' ? 'ch1' : null)),
+			resolveTargetChannelForInboundNote: vi.fn().mockResolvedValue(null),
+		};
+		const service = Object.create(ApNoteService.prototype) as ApNoteService;
+		Object.assign(service, {
+			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+			apMentionService: { extractApMentionObjects: () => [], extractApMentions: vi.fn().mockResolvedValue([]) },
+			apQuestionService: { extractPollFromQuestion: vi.fn().mockResolvedValue(undefined) },
+			apMfmService: { htmlToMfm: vi.fn().mockReturnValue('secret') },
+			apPersonService: { resolvePerson: vi.fn().mockResolvedValue(actor) },
+			apAudienceService: { parseAudience: vi.fn().mockResolvedValue({ visibility: 'specified', visibleUsers: [] }) },
+			noteCreateService,
+			channelFederationService,
+		});
+		Object.defineProperty(service, 'validateNote', { value: () => null });
+		Object.defineProperty(service, 'resolveAttachments', { value: vi.fn().mockResolvedValue([]) });
+		Object.defineProperty(service, 'extractEmojiNames', { value: vi.fn().mockResolvedValue([]) });
+		const resolver = { resolve: vi.fn().mockResolvedValue(remoteNote) };
+
+		await service.createNote(remoteNote.id, actor as never, resolver as never);
+
+		expect(channelFederationService.resolveTargetChannelForInboundNote).toHaveBeenCalledWith(actor, remoteNote, null, 'specified');
+		expect(noteCreateService.create).toHaveBeenCalledWith(
+			actor,
+			expect.objectContaining({ visibility: 'specified', channel: null }),
+			false,
+		);
+	});
 });

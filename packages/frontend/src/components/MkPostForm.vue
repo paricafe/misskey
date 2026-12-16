@@ -25,14 +25,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span :class="$style.headerRightButtonText">{{ targetChannel.name }}</span>
 				</span>
 			</template>
-			<button ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" :disabled="updateMode" @click="setVisibility">
+			<button ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" :disabled="updateMode || (targetChannel != null && !targetChannel.broadcastToPublicTimeline)" @click="setVisibility">
 				<span v-if="visibility === 'public'"><i class="ti ti-world"></i></span>
 				<span v-if="visibility === 'home'"><i class="ti ti-home"></i></span>
 				<span v-if="visibility === 'followers'"><i class="ti ti-lock"></i></span>
 				<span v-if="visibility === 'specified'"><i class="ti ti-mail"></i></span>
 				<span :class="$style.headerRightButtonText">{{ i18n.ts._visibility[visibility] }}</span>
 			</button>
-			<button v-if="visibility !== 'specified'" v-tooltip="i18n.ts._visibility.disableFederation" class="_button" :class="[$style.headerRightItem, { [$style.danger]: localOnly }]" :disabled="updateMode || (targetChannel != null && !targetChannel.federationEnabled && (visibility === 'public' || visibility === 'home'))" @click="toggleLocalOnly">
+			<button v-if="visibility !== 'specified'" v-tooltip="i18n.ts._visibility.disableFederation" class="_button" :class="[$style.headerRightItem, { [$style.danger]: localOnly }]" :disabled="updateMode || (targetChannel != null && !targetChannel.federationEnabled)" @click="toggleLocalOnly">
 				<span v-if="!localOnly"><i class="ti ti-rocket"></i></span>
 				<span v-else><i class="ti ti-rocket-off"></i></span>
 			</button>
@@ -259,7 +259,11 @@ const textAreaReadOnly = ref(false);
 const justEndedComposition = ref(false);
 const renoteTargetNote: ShallowRef<PostFormProps['renote'] | null> = shallowRef(props.renote);
 const replyTargetNote: ShallowRef<PostFormProps['reply'] | null> = shallowRef(props.reply);
-const targetChannel = shallowRef(props.channel);
+const targetChannel = shallowRef(
+	props.reply && (props.reply.visibility === 'followers' || props.reply.visibility === 'specified')
+		? null
+		: props.channel,
+);
 
 const serverDraftId = ref<string | null>(null);
 const postFormActions = computed(() => getPluginHandlers('post_form_action'));
@@ -553,15 +557,9 @@ if ($i.isSilenced && visibility.value === 'public') {
 }
 
 if (targetChannel.value) {
-	visibility.value = $i.isSilenced ? 'home' : 'public';
+	visibility.value = (targetChannel.value.broadcastToPublicTimeline && !$i.isSilenced) ? 'public' : 'home';
 	localOnly.value = !targetChannel.value.federationEnabled;
 }
-
-watch(visibility, (next) => {
-	if (targetChannel.value && !targetChannel.value.federationEnabled) {
-		localOnly.value = next === 'public' || next === 'home';
-	}
-});
 
 if (replyTargetNote.value && ['home', 'followers', 'specified'].includes(replyTargetNote.value.visibility)) {
 	if (replyTargetNote.value.visibility === 'home' && visibility.value === 'followers') {
@@ -701,14 +699,22 @@ function updateFileName(file: Misskey.entities.DriveFile, name: Misskey.entities
 
 function setVisibility() {
 	if (props.updateMode) return;
+	if (targetChannel.value && !targetChannel.value.broadcastToPublicTimeline) return;
 
 	const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkVisibilityPicker.vue')), {
 		currentVisibility: visibility.value,
 		isSilenced: $i.isSilenced,
 		anchorElement: visibilityButton.value,
+		disablePublic: targetChannel.value != null && !targetChannel.value.broadcastToPublicTimeline,
+		channelOnly: targetChannel.value != null,
 		...(replyTargetNote.value ? { isReplyVisibilitySpecified: replyTargetNote.value.visibility === 'specified' } : {}),
 	}, {
 		changeVisibility: v => {
+			if (targetChannel.value) {
+				if (v !== 'public' && v !== 'home') return;
+				visibility.value = targetChannel.value.broadcastToPublicTimeline ? v : 'home';
+				return;
+			}
 			visibility.value = v;
 			if (prefer.s.rememberNoteVisibility) {
 				store.set('visibility', visibility.value);
@@ -720,7 +726,7 @@ function setVisibility() {
 
 async function toggleLocalOnly() {
 	if (props.updateMode) return;
-	if (targetChannel.value && !targetChannel.value.federationEnabled && (visibility.value === 'public' || visibility.value === 'home')) {
+	if (targetChannel.value && !targetChannel.value.federationEnabled) {
 		localOnly.value = true;
 		return;
 	}
@@ -758,7 +764,7 @@ async function toggleLocalOnly() {
 	}
 
 	localOnly.value = !localOnly.value;
-	if (prefer.s.rememberNoteVisibility) {
+	if (prefer.s.rememberNoteVisibility && targetChannel.value == null) {
 		store.set('localOnly', localOnly.value);
 	}
 }
@@ -1544,7 +1550,20 @@ async function openAccountMenu(ev: PointerEvent) {
 				replyTargetNote.value = draft.reply;
 				reactionAcceptance.value = draft.reactionAcceptance;
 				scheduledAt.value = draft.scheduledAt ?? null;
-				if (draft.channel) targetChannel.value = draft.channel as unknown as Misskey.entities.Channel;
+				const nextChannel = draft.channel ? (draft.channel as unknown as Misskey.entities.Channel) : null;
+				if (nextChannel && (draft.visibility === 'followers' || draft.visibility === 'specified')) {
+					targetChannel.value = null;
+				} else {
+					targetChannel.value = nextChannel;
+					if (nextChannel) {
+						if (!nextChannel.broadcastToPublicTimeline && visibility.value === 'public') {
+							visibility.value = 'home';
+						}
+						if (!nextChannel.federationEnabled) {
+							localOnly.value = true;
+						}
+					}
+				}
 
 				serverDraftId.value = draft.id;
 			},
@@ -1681,6 +1700,18 @@ onMounted(() => {
 				cw.value = draft.data.cw;
 				visibility.value = draft.data.visibility;
 				localOnly.value = draft.data.localOnly;
+				if (targetChannel.value) {
+					if (visibility.value === 'followers' || visibility.value === 'specified') {
+						targetChannel.value = null;
+					} else {
+						if (!targetChannel.value.broadcastToPublicTimeline && visibility.value === 'public') {
+							visibility.value = 'home';
+						}
+						if (!targetChannel.value.federationEnabled) {
+							localOnly.value = true;
+						}
+					}
+				}
 				files.value = (draft.data.files || []).filter(draftFile => draftFile);
 				if (draft.data.poll) {
 					poll.value = draft.data.poll;

@@ -399,6 +399,7 @@ export const channelsEndpoints = {
 		}, me: MiLocalUser | null) {
 			const query = ctx.queryService.makePaginationQuery(ctx.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId)
 				.andWhere('note.channelId = :channelId', { channelId: ps.channelId })
+				.andWhere('note.visibility IN (\'public\', \'home\')')
 				.innerJoinAndSelect('note.user', 'user')
 				.leftJoinAndSelect('note.reply', 'reply')
 				.leftJoinAndSelect('note.renote', 'renote')
@@ -445,10 +446,6 @@ export const channelsEndpoints = {
 					return await ctx.noteEntityService.packMany(await getFromDb({ untilId, sinceId, limit: ps.limit, channelId: channel.id }, me), me);
 				}
 
-				const followingMap = me
-					? await ctx.cacheService.userFollowingsCache.fetch(me.id)
-					: null;
-
 				return await ctx.fanoutTimelineEndpointService.timeline({
 					untilId,
 					sinceId,
@@ -459,19 +456,7 @@ export const channelsEndpoints = {
 					redisTimelines: [`channelTimeline:${channel.id}`],
 					excludePureRenotes: false,
 					ignoreAuthorChannelFromMute: true,
-					noteFilter: (note) => {
-						if (note.channelId !== channel.id) return false;
-						if (note.visibility === 'public' || note.visibility === 'home') return true;
-						if (me == null) return false;
-						if (note.userId === me.id) return true;
-						if (note.visibility === 'followers') {
-							return (followingMap != null && Object.hasOwn(followingMap, note.userId))
-								|| note.replyUserId === me.id
-								|| note.mentions.includes(me.id);
-						}
-						if (note.visibility === 'specified') return note.visibleUserIds.includes(me.id);
-						return false;
-					},
+					noteFilter: (note) => note.channelId === channel.id && (note.visibility === 'public' || note.visibility === 'home'),
 					dbFallback: async (untilId, sinceId, limit) => {
 						return await getFromDb({ untilId, sinceId, limit, channelId: channel.id }, me);
 					},

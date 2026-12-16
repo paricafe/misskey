@@ -299,8 +299,17 @@ export class ApRendererService {
 		const channelAudience = (note.visibility === 'public' || note.visibility === 'home') && federatedChannel?.federationEnabled && !federatedChannel.isArchived
 			? this.genChannelUri(federatedChannel.id)
 			: undefined;
-		if (channelAudience && !to.includes(channelAudience) && !cc.includes(channelAudience)) {
-			cc.push(channelAudience);
+		if (channelAudience) {
+			if (note.visibility === 'home') {
+				const followersUri = `${attributedTo}/followers`;
+				for (const list of [to, cc]) {
+					const idx = list.indexOf(followersUri);
+					if (idx !== -1) list.splice(idx, 1);
+				}
+				if (!to.includes(channelAudience)) to.push(channelAudience);
+			} else if (!to.includes(channelAudience) && !cc.includes(channelAudience)) {
+				cc.push(channelAudience);
+			}
 		}
 
 		const text = note.text ?? '';

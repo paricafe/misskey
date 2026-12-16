@@ -66,6 +66,7 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 			choices: noteId === 'note-id' ? ['old A', 'old B'] : ['quoted A', 'quoted B'],
 			votes: noteId === 'note-id' ? [3, 2] : [4, 1],
 		})),
+		update: vi.fn().mockResolvedValue({ affected: 1 }),
 	};
 	const pollVotesRepository = {
 		findBy: vi.fn(async ({ noteId }: { noteId: string }) => noteId === 'note-id'
@@ -134,6 +135,7 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 	const deliverManager = {
 		addDirectRecipe: vi.fn(),
 		addFollowersRecipe: vi.fn(),
+		addInboxes: vi.fn(),
 		execute: vi.fn().mockResolvedValue(undefined),
 	};
 	const apDeliverManagerService = {
@@ -146,6 +148,12 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 	};
 	const remoteUserResolveService = {
 		resolveUser: vi.fn().mockRejectedValue(new Error('user not found')),
+	};
+	const channelsRepository = {
+		findOne: vi.fn().mockResolvedValue({ id: 'ch-quiet', broadcastToPublicTimeline: false }),
+	};
+	const channelFederationService = {
+		collectFederatedChannelInboxes: vi.fn().mockResolvedValue(new Map([['https://remote.example/inbox', true]])),
 	};
 	const service = new NoteUpdateService(
 		{} as never,
@@ -178,6 +186,9 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 			isKeyWordIncluded: UtilityService.prototype.isKeyWordIncluded,
 			concatNoteContentsForKeyWordCheck: UtilityService.prototype.concatNoteContentsForKeyWordCheck,
 		} as never,
+		undefined,
+		channelsRepository as never,
+		channelFederationService as never,
 	);
 	return {
 		service,
@@ -188,6 +199,8 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 		noteEntityService,
 		customEmojiService,
 		globalEventService,
+		channelsRepository,
+		channelFederationService,
 		searchService,
 		lockedNotesRepository,
 		userEntityService,
@@ -933,5 +946,70 @@ describe(NoteUpdateService, () => {
 		})).rejects.toMatchObject({ id: NOTE_FILE_NOT_FOUND_ERROR_ID });
 		expect(concurrent.notesRepository.update).not.toHaveBeenCalled();
 		expect(concurrent.transactionalDriveFilesRepository.update).not.toHaveBeenCalled();
+	});
+
+	test('clamps remote AP visibility updates in quiet channels to home and blocks private channel visibilities', async () => {
+		const remoteUser = { id: 'remote-author', uri: 'https://remote.example/users/alice', host: 'remote.example', isBot: false };
+		const quietChannelNote = {
+			...note,
+			userId: remoteUser.id,
+			userHost: remoteUser.host,
+			channelId: 'ch-quiet',
+			visibility: 'home' as const,
+			visibleUserIds: [],
+		} as MiNote;
+
+		const pubAttempt = createService(quietChannelNote);
+		const updatedPub = await pubAttempt.service.update(remoteUser, quietChannelNote, {
+			text: 'Remote edit carrying AS_PUBLIC',
+			cw: null,
+			apMentions: [],
+			visibility: 'public',
+			visibleUserIds: [],
+			updatedAt: new Date('2025-02-01T00:00:00.000Z'),
+		});
+		expect(updatedPub.visibility).toBe('home');
+		expect(pubAttempt.notesRepository.update).toHaveBeenCalledWith(
+			{ id: quietChannelNote.id },
+			expect.objectContaining({ visibility: 'home', visibleUserIds: [] }),
+		);
+
+		const specAttempt = createService(quietChannelNote);
+		const updatedSpec = await specAttempt.service.update(remoteUser, quietChannelNote, {
+			text: 'Remote edit attempting specified',
+			cw: null,
+			apMentions: [],
+			visibility: 'specified',
+			visibleUserIds: ['victim-user'],
+			updatedAt: new Date('2025-02-02T00:00:00.000Z'),
+		});
+		expect(updatedSpec.visibility).toBe('home');
+		expect(specAttempt.notesRepository.update).toHaveBeenCalledWith(
+			{ id: quietChannelNote.id },
+			expect.objectContaining({ visibility: 'home', visibleUserIds: [] }),
+		);
+	});
+
+	test('delivers local channel home note edits to federated channel followers without author followers or relays', async () => {
+		const channelHomeNote = {
+			...note,
+			channelId: 'ch-quiet',
+			visibility: 'home' as const,
+			localOnly: false,
+		} as MiNote;
+		const fixture = createService(channelHomeNote);
+		fixture.userEntityService.isLocalUser.mockReturnValue(true);
+
+		await fixture.service.update(user, channelHomeNote, {
+			text: 'Edited quiet channel post',
+			cw: null,
+			updatedAt: new Date('2025-02-01T00:00:00.000Z'),
+		});
+		await new Promise(resolve => setTimeout(resolve, 0));
+
+		expect(fixture.deliverManager.addFollowersRecipe).not.toHaveBeenCalled();
+		expect(fixture.relayService.deliverToRelays).not.toHaveBeenCalled();
+		expect(fixture.channelFederationService.collectFederatedChannelInboxes).toHaveBeenCalledWith('ch-quiet');
+		expect(fixture.deliverManager.addInboxes).toHaveBeenCalledWith(new Map([['https://remote.example/inbox', true]]));
 	});
 });

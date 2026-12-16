@@ -120,9 +120,18 @@ export function usePakkiPostFormState(
 	const postFormActions = runtime.postFormActions ?? [];
 	const mfmFunctions = runtime.mfmFunctions ?? MFM_TAGS;
 
+	const initialEffectiveChannel = useMemo(() => {
+		const candidate = replyProp && (replyProp.visibility === 'followers' || replyProp.visibility === 'specified')
+			? null
+			: channelProp;
+		if (candidate && quickDraft && (quickDraft.visibility === 'followers' || quickDraft.visibility === 'specified')) {
+			return null;
+		}
+		return candidate;
+	}, []);
 	const [replyTargetNote, setReplyTargetNote] = useState<Misskey.entities.Note | null>(replyProp);
 	const [renoteTargetNote, setRenoteTargetNote] = useState<Misskey.entities.Note | null>(renoteProp);
-	const [targetChannel, setTargetChannel] = useState(channelProp);
+	const [targetChannel, setTargetChannel] = useState(initialEffectiveChannel);
 	const [postAccount, setPostAccount] = useState<PakkiPostFormAccount | null>(quickDraft?.postAccount ?? null);
 
 	const initialTextComputed = useMemo(
@@ -147,21 +156,32 @@ export function usePakkiPostFormState(
 		}
 	}, [initialCw, initialNote, quickDraft, replyProp, runtime.keepCw]);
 
-	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(() => quickDraft?.visibility ?? resolveInitialPostFormVisibility({
-		initialNote,
-		channelProp,
-		specified,
-		initialVisibility,
-		rememberNoteVisibility,
-		runtime,
-		currentUser,
-		replyProp,
-	}));
+	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(() => {
+		if (quickDraft) {
+			if (initialEffectiveChannel && !initialEffectiveChannel.broadcastToPublicTimeline && quickDraft.visibility === 'public') {
+				return 'home';
+			}
+			return quickDraft.visibility;
+		}
+		return resolveInitialPostFormVisibility({
+			initialNote,
+			channelProp: initialEffectiveChannel,
+			specified,
+			initialVisibility,
+			rememberNoteVisibility,
+			runtime,
+			currentUser,
+			replyProp,
+		});
+	});
 
 	const [localOnly, setLocalOnly] = useState<boolean>(() => {
-		if (quickDraft) return quickDraft.localOnly;
+		if (quickDraft) {
+			if (initialEffectiveChannel && !initialEffectiveChannel.federationEnabled) return true;
+			return quickDraft.localOnly;
+		}
 		if (initialNote) return initialNote.localOnly ?? false;
-		if (channelProp) return !channelProp.federationEnabled;
+		if (initialEffectiveChannel) return !initialEffectiveChannel.federationEnabled;
 		return initialLocalOnly
 			?? (rememberNoteVisibility ? pakkiStorage.getJson<boolean>('postForm:localOnly') : undefined)
 			?? runtime.defaultLocalOnly
@@ -493,25 +513,29 @@ export function usePakkiPostFormState(
 
 	const openVisibilityMenu = useCallback(() => {
 		if (updateMode) return;
-		const disableLocalOnly = Boolean(
-			targetChannel && !targetChannel.federationEnabled && (visibility === 'public' || visibility === 'home'),
-		);
+		const disablePublic = Boolean(targetChannel && !targetChannel.broadcastToPublicTimeline);
+		const channelOnly = Boolean(targetChannel);
+		const disableLocalOnly = Boolean(targetChannel && !targetChannel.federationEnabled);
 		openPostFormVisibilityMenu({
 			visibility,
 			isSilenced: Boolean(currentUser?.isSilenced),
 			isReplyVisibilitySpecified: replyTargetNote?.visibility === 'specified',
 			localOnly,
+			disablePublic,
+			channelOnly,
 			disableLocalOnly,
 			rememberNoteVisibility,
 			anchorElement: visibilityButtonRef.current,
 			onChangeVisibility: (next) => {
-				setVisibility(next);
-				if (targetChannel && !targetChannel.federationEnabled) {
-					setLocalOnly(next === 'public' || next === 'home');
+				if (targetChannel) {
+					if (next !== 'public' && next !== 'home') return;
+					setVisibility(targetChannel.broadcastToPublicTimeline ? next : 'home');
+					return;
 				}
+				setVisibility(next);
 			},
 			onChangeLocalOnly: (next) => {
-				if (targetChannel && !targetChannel.federationEnabled && (visibility === 'public' || visibility === 'home')) {
+				if (targetChannel && !targetChannel.federationEnabled) {
 					setLocalOnly(true);
 					return;
 				}

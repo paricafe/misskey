@@ -37,7 +37,11 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { ChatService } from '@/core/ChatService.js';
-import { CHANNEL_FEDERATION_BLOCKED_ERROR_ID, ChannelFederationService } from '@/core/ChannelFederationService.js';
+import {
+	CHANNEL_FEDERATION_BLOCKED_ERROR_ID,
+	CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID,
+	ChannelFederationService,
+} from '@/core/ChannelFederationService.js';
 import { getDirectMessageConversationKey, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { ApDeliverManagerService } from '@/core/activitypub/ApDeliverManagerService.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
@@ -266,7 +270,12 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 	@bindThis
 	public async create(user: AuthorUser, data: Option, silent = false): Promise<MiNote> {
-		if (!data.skipReplyChannelInheritance && data.reply && ((data.channel && data.reply.channelId !== data.channel.id) || (data.channel == null && data.reply.channelId))) {
+		if (
+			!data.skipReplyChannelInheritance
+			&& data.reply
+			&& (data.reply.visibility === 'public' || data.reply.visibility === 'home')
+			&& ((data.channel && data.reply.channelId !== data.channel.id) || (data.channel == null && data.reply.channelId))
+		) {
 			data.channel = data.reply.channelId ? await this.channelsRepository.findOneBy({ id: data.reply.channelId }) : null;
 		}
 		data.createdAt ??= new Date();
@@ -276,8 +285,14 @@ export class NoteCreateService implements OnApplicationShutdown {
 			if (user.host == null && this.channelFederationService && await this.channelFederationService.isBlocked(data.channel.id, user)) {
 				throw new IdentifiableError(CHANNEL_FEDERATION_BLOCKED_ERROR_ID, 'You are blocked from posting in this channel');
 			}
+			if (data.visibility !== 'public' && data.visibility !== 'home') {
+				throw new IdentifiableError(CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID, 'Only public and home visibility are allowed in channels');
+			}
+			if (!data.channel.broadcastToPublicTimeline && data.visibility === 'public') {
+				data.visibility = 'home';
+			}
 			const canFederateChannel = this.channelFederationService?.isChannelFederatable(data.channel) ?? false;
-			if (!canFederateChannel && user.host == null && (data.visibility === 'public' || data.visibility === 'home')) {
+			if (!canFederateChannel && user.host == null) {
 				data.localOnly = true;
 			}
 		}
@@ -286,15 +301,12 @@ export class NoteCreateService implements OnApplicationShutdown {
 		const getUserRoles = async () => (userRoles ??= await this.roleService.getUserRoles(user.id));
 
 		if (data.visibility === 'public') {
-			const isPublicScopeChannel = data.channel == null
-				|| Boolean(data.channel.broadcastToPublicTimeline)
-				|| (this.channelFederationService?.isChannelFederatable(data.channel) ?? false);
 			const sensitiveWords = this.meta.sensitiveWords;
 			const target = data.cw ?? data.text ?? '';
-			if (isPublicScopeChannel && sensitiveWords.length > 0 && this.utilityService.isKeyWordIncluded([target, ...extractUrlsForKeyWordCheck(target)].join('\n'), sensitiveWords)) {
+			if (sensitiveWords.length > 0 && this.utilityService.isKeyWordIncluded([target, ...extractUrlsForKeyWordCheck(target)].join('\n'), sensitiveWords)) {
 				data.visibility = 'home';
 			} else if (this.roleService.getUserPolicyFromRoles(await getUserRoles(), 'canPublicNote') === false) {
-				data.visibility = 'followers';
+				data.visibility = data.channel != null ? 'home' : 'followers';
 			}
 		}
 
@@ -306,8 +318,8 @@ export class NoteCreateService implements OnApplicationShutdown {
 		}
 
 		if (data.renote) {
-			if (data.renote.visibility === 'specified' || (data.renote.visibility === 'followers' && data.renote.userId !== user.id)) {
-				throw new Error('Renote target is not public or home');
+			if (data.renote.visibility === 'specified' || (data.renote.visibility === 'followers' && (data.renote.userId !== user.id || data.channel != null))) {
+				throw new IdentifiableError('90b9d6f0-893a-4fef-b0f1-e9a33989f71a', 'Renote target is not public or home');
 			}
 			if (data.renote.visibility === 'home' && data.visibility === 'public') data.visibility = 'home';
 			else if (data.renote.visibility === 'followers' && (data.visibility === 'public' || data.visibility === 'home')) data.visibility = 'followers';
@@ -319,6 +331,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 		}
 
 		if (data.reply) {
+			if (data.channel != null && (data.reply.visibility === 'followers' || data.reply.visibility === 'specified')) {
+				throw new IdentifiableError(CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID, 'Only public and home visibility are allowed in channels');
+			}
 			if (data.reply.visibility === 'home' && data.visibility === 'public') data.visibility = 'home';
 			else if (data.reply.visibility === 'followers' && (data.visibility === 'public' || data.visibility === 'home')) data.visibility = 'followers';
 			else if (data.reply.visibility === 'specified' && data.visibility !== 'specified') data.visibility = 'specified';
@@ -514,8 +529,19 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (data.reply == null && !silent) {
 			this.followingsRepository.findBy({ followeeId: user.id, notify: 'normal' }).then(async followings => {
 				if (note.visibility === 'specified') return;
+				let channelFollowerIds: Set<string> | null = null;
+				if (note.channelId != null && note.visibility !== 'public') {
+					const followerIds = followings.map(f => f.followerId);
+					if (followerIds.length === 0) return;
+					const rows = await this.channelFollowingsRepository.find({
+						where: { followeeId: note.channelId, followerId: In(followerIds) },
+						select: { followerId: true },
+					});
+					channelFollowerIds = new Set(rows.map(r => r.followerId));
+				}
 				const isPureRenote = this.isRenote(data) && !this.isQuote(data);
 				for (const f of followings) {
+					if (channelFollowerIds != null && !channelFollowerIds.has(f.followerId)) continue;
 					if (isPureRenote && (await this.cacheService.renoteMutingsCache.fetch(f.followerId)).has(user.id)) continue;
 					this.notificationService.createNotification(f.followerId, 'note', { noteId: note.id }, user.id);
 				}
@@ -599,7 +625,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (res.affected !== 1) return false;
 		if (Math.random() < 0.3 && (Date.now() - this.idService.parse(renote.id).date.getTime()) < 1000 * 60 * 60 * 24 * 3) {
 			if (renote.channelId != null) {
-				if (renote.visibility === 'public' && renote.replyId == null) this.featuredService.updateInChannelNotesRanking(renote.channelId, renote.id, 5);
+				if ((renote.visibility === 'public' || renote.visibility === 'home') && renote.replyId == null) {
+					this.featuredService.updateInChannelNotesRanking(renote.channelId, renote.id, 5);
+				}
 			} else if (renote.visibility === 'public' && renote.userHost == null && renote.replyId == null) {
 				this.featuredService.updateGlobalNotesRanking(renote.id, 5);
 				this.featuredService.updatePerUserNotesRanking(renote.userId, renote.id, 5);
@@ -627,8 +655,10 @@ export class NoteCreateService implements OnApplicationShutdown {
 				if (u && this.userEntityService.isRemoteUser(u)) dm.addDirectRecipe(u);
 			}
 		}
-		if (['public', 'home', 'followers'].includes(note.visibility)) dm.addFollowersRecipe();
-		if (note.visibility === 'public' && (note.channelId == null || data.channel?.broadcastToPublicTimeline === true)) {
+		if (['public', 'home', 'followers'].includes(note.visibility) && (note.channelId == null || note.visibility === 'public')) {
+			dm.addFollowersRecipe();
+		}
+		if (note.visibility === 'public') {
 			this.relayService.deliverToRelays(user, noteActivity).catch(err => this.logPostCreatedError(note, 'relay', err));
 		}
 		await dm.execute();
@@ -723,61 +753,38 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (note.channelId) {
 			this.fanoutTimelineService.push(`channelTimeline:${note.channelId}`, note.id, this.config.perChannelMaxNoteCacheCount, r);
 			this.fanoutTimelineService.push(`userTimelineWithChannel:${user.id}`, note.id, userTlMax, r);
-			if (note.visibility === 'specified') {
-				const targetIds = new Set<string>();
-				if (note.userHost == null) targetIds.add(user.id);
-				if (note.visibleUserIds.length > 0) {
-					const localRecipients = await this.usersRepository.find({
-						where: { id: In(note.visibleUserIds), host: IsNull() },
-						select: { id: true },
-					});
-					for (const u of localRecipients) targetIds.add(u.id);
-				}
-				for (const uid of targetIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
-			} else if (note.visibility === 'followers') {
-				const followings = await this.followingsRepository.find({
-					where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
-					select: { followerId: true, withReplies: true },
-				});
-				if (note.userHost == null) pushPair(`homeTimeline:${user.id}`, `homeTimelineWithFiles:${user.id}`, this.meta.perUserHomeTimelineCacheMax);
-				for (const f of followings) {
+			const broadcastPublic = note.visibility === 'public';
+			const [channelFollowings, authorFollowings] = await Promise.all([
+				this.channelFollowingsRepository.createQueryBuilder('cf')
+					.innerJoin('user', 'u', 'u.id = cf."followerId"')
+					.select('cf."followerId"', 'followerId')
+					.where('cf."followeeId" = :channelId', { channelId: note.channelId })
+					.andWhere('u.host IS NULL')
+					.getRawMany<{ followerId: string }>(),
+				broadcastPublic
+					? this.followingsRepository.find({
+						where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
+						select: { followerId: true, withReplies: true },
+					})
+					: Promise.resolve([]),
+			]);
+			const targetHomeIds = new Set<string>(channelFollowings.map(cf => cf.followerId));
+			if (broadcastPublic) {
+				if (note.userHost == null) targetHomeIds.add(user.id);
+				for (const f of authorFollowings) {
 					if (isReply(note, f.followerId) && !f.withReplies) continue;
-					pushPair(`homeTimeline:${f.followerId}`, `homeTimelineWithFiles:${f.followerId}`, this.meta.perUserHomeTimelineCacheMax);
+					targetHomeIds.add(f.followerId);
 				}
-			} else {
-				const broadcastPublic = Boolean(channel?.broadcastToPublicTimeline) && note.visibility === 'public';
-				const [channelFollowings, authorFollowings] = await Promise.all([
-					this.channelFollowingsRepository.createQueryBuilder('cf')
-						.innerJoin('user', 'u', 'u.id = cf."followerId"')
-						.select('cf."followerId"', 'followerId')
-						.where('cf."followeeId" = :channelId', { channelId: note.channelId })
-						.andWhere('u.host IS NULL')
-						.getRawMany<{ followerId: string }>(),
-					broadcastPublic
-						? this.followingsRepository.find({
-							where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
-							select: { followerId: true, withReplies: true },
-						})
-						: Promise.resolve([]),
-				]);
-				const targetHomeIds = new Set<string>(channelFollowings.map(cf => cf.followerId));
-				if (broadcastPublic) {
-					if (note.userHost == null) targetHomeIds.add(user.id);
-					for (const f of authorFollowings) {
-						if (isReply(note, f.followerId) && !f.withReplies) continue;
-						targetHomeIds.add(f.followerId);
-					}
-					if (note.userHost == null) {
-						if (isReply(note)) {
-							this.fanoutTimelineService.push('localTimelineWithReplies', note.id, 300, r);
-							if (note.replyUserHost == null) this.fanoutTimelineService.push(`localTimelineWithReplyTo:${note.replyUserId}`, note.id, 300 / 10, r);
-						} else {
-							pushPair('localTimeline', 'localTimelineWithFiles', 1000);
-						}
+				if (note.userHost == null) {
+					if (isReply(note)) {
+						this.fanoutTimelineService.push('localTimelineWithReplies', note.id, 300, r);
+						if (note.replyUserHost == null) this.fanoutTimelineService.push(`localTimelineWithReplyTo:${note.replyUserId}`, note.id, 300 / 10, r);
+					} else {
+						pushPair('localTimeline', 'localTimelineWithFiles', 1000);
 					}
 				}
-				for (const uid of targetHomeIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
 			}
+			for (const uid of targetHomeIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
 		} else {
 			// eslint-disable-next-line prefer-const
 			let [followings, memberships] = await Promise.all([

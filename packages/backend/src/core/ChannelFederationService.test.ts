@@ -449,19 +449,28 @@ describe('ChannelFederationService', () => {
 			['https://c.example/inbox', true],
 		]);
 
+		// Home note in quiet channel announces ONLY to channel remote followers (not author's non-channel followers)
+		const homeNote = { ...normalNote, id: 'n_home', visibility: 'home' } as unknown as MiNote;
+		await service.announceNoteToFollowers(channel, homeNote, { id: 'owner1', host: null, uri: null, inbox: null, sharedInbox: null });
+		expect(delivered).toHaveLength(2);
+		expect(Array.from((delivered[1].to as Map<string, boolean>).entries())).toEqual([
+			['https://a.example/inbox', true],
+			['https://b.example/users/3/inbox', false],
+		]);
+
 		// Pure renote is skipped
 		const pureRenote = { ...normalNote, id: 'n2', text: null, renoteId: 'n0' } as unknown as MiNote;
 		await service.announceNoteToFollowers(channel, pureRenote);
-		expect(delivered).toHaveLength(1);
+		expect(delivered).toHaveLength(2);
 
 		// localOnly note is skipped
 		const localNote = { ...normalNote, id: 'n3', localOnly: true } as unknown as MiNote;
 		await service.announceNoteToFollowers(channel, localNote);
-		expect(delivered).toHaveLength(1);
+		expect(delivered).toHaveLength(2);
 	});
 
-	it('removes note from channel safely without DM capture/public promotion and cleans Redis, pins, featured, and Undo(Announce)', async () => {
-		const channel = makeChannel({ broadcastToPublicTimeline: false, pinnedNoteIds: ['n_pub', 'n_keep'] });
+	it('removes note from channel cleanly and evicts Redis, pins, featured, and Undo(Announce)', async () => {
+		const channel = makeChannel({ broadcastToPublicTimeline: true, pinnedNoteIds: ['n_pub', 'n_keep'] });
 		const {
 			service,
 			delivered,
@@ -476,7 +485,7 @@ describe('ChannelFederationService', () => {
 			authorRemoteSharedRows: [{ sharedInbox: 'https://author-follower.example/inbox' }],
 		});
 
-		// 1. Non-broadcast public local note -> downgraded to home, evicted from caches & pins, Undo sent to both channel & author follower inboxes
+		// 1. Public channel note -> strips channelId only, evicts caches & pins, Undo sent to channel + author follower inboxes
 		const pubNote = {
 			id: 'n_pub',
 			channelId: 'ch1',
@@ -493,7 +502,7 @@ describe('ChannelFederationService', () => {
 			hasPoll: false,
 		} as unknown as MiNote;
 		await service.removeNoteFromChannel(channel, pubNote);
-		expect(notesRepository.update).toHaveBeenCalledWith({ id: 'n_pub', channelId: 'ch1' }, { channelId: null, visibility: 'home' });
+		expect(notesRepository.update).toHaveBeenCalledWith({ id: 'n_pub', channelId: 'ch1' }, { channelId: null });
 		expect(channelsRepository.update).toHaveBeenCalledWith({ id: 'ch1' }, { pinnedNoteIds: ['n_keep'] });
 		expect(fanoutTimelineService.remove).toHaveBeenCalledWith('channelTimeline:ch1', 'n_pub');
 		expect(fanoutTimelineService.remove).toHaveBeenCalledWith('userTimelineWithChannel:u1', 'n_pub');
@@ -507,21 +516,37 @@ describe('ChannelFederationService', () => {
 			'https://author-follower.example/inbox',
 		]);
 
-		// 2. Specified channel note -> clears visibleUserIds so it never turns into 1v1 Chat DM, and NEVER broadcasts Undo(Announce)
+		// 2. Home channel note -> strips channelId and sends Undo(Announce) ONLY to channel remote followers
+		const homeNote = {
+			...pubNote,
+			id: 'n_home',
+			visibility: 'home',
+		} as unknown as MiNote;
+		await service.removeNoteFromChannel(channel, homeNote);
+		expect(notesRepository.update).toHaveBeenCalledWith({ id: 'n_home', channelId: 'ch1' }, { channelId: null });
+		expect(delivered).toHaveLength(2);
+		expect(Array.from((delivered[1].to as Map<string, boolean>).keys())).toEqual([
+			'https://a.example/inbox',
+		]);
+
+		// 3. localOnly note -> NEVER broadcasts Undo(Announce)
+		const localNote = { ...pubNote, id: 'n_local', localOnly: true } as unknown as MiNote;
+		await service.removeNoteFromChannel(channel, localNote);
+		expect(delivered).toHaveLength(2);
+
+		// 4. Legacy specified channel note -> clears visibleUserIds to avoid turning it into a 1-on-1 DM
 		const specNote = {
 			...pubNote,
 			id: 'n_spec',
 			visibility: 'specified',
-			visibleUserIds: ['u2'],
+			visibleUserIds: ['u_other'],
 		} as unknown as MiNote;
 		await service.removeNoteFromChannel(channel, specNote);
-		expect(notesRepository.update).toHaveBeenCalledWith({ id: 'n_spec', channelId: 'ch1' }, { channelId: null, visibleUserIds: [] });
-		expect(delivered).toHaveLength(1);
-
-		// 3. localOnly / followers note -> NEVER broadcasts Undo(Announce)
-		const localNote = { ...pubNote, id: 'n_local', localOnly: true } as unknown as MiNote;
-		await service.removeNoteFromChannel(channel, localNote);
-		expect(delivered).toHaveLength(1);
+		expect(notesRepository.update).toHaveBeenCalledWith(
+			{ id: 'n_spec', channelId: 'ch1' },
+			{ channelId: null, visibleUserIds: [] },
+		);
+		expect(delivered).toHaveLength(2);
 	});
 
 	it('invalidates cache and publishes unfollowChannel when blocking a local user', async () => {

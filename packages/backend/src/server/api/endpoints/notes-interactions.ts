@@ -7,6 +7,7 @@ import ms from 'ms';
 import { Brackets, In } from 'typeorm';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID } from '@/core/ChannelFederationService.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
@@ -28,6 +29,12 @@ const baseDraftErrors = (errors: Record<string, ApiErrorSpec>) => ({
 	'4de0363a-3046-481b-9b0f-feff3e211025': errors.containsTooManyMentions,
 	'94a89a43-3591-400a-9c17-dd166e71fdfa': errors.scheduledAtRequired,
 	'b34d0c1b-996f-4e34-a428-c636d98df457': errors.scheduledAtMustBeInFuture,
+	[CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID]: {
+		message: 'Channel notes only support public or home visibility.',
+		code: 'INVALID_CHANNEL_VISIBILITY',
+		id: CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID,
+		httpStatusCode: 400,
+	},
 });
 
 async function runDraftOp<T>(op: Promise<T>, map: Record<string, ApiErrorSpec>): Promise<T> {

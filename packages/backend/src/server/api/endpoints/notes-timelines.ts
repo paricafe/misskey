@@ -104,10 +104,14 @@ function homeTimelineNoteFilter(
 		} else if (note.visibility === 'specified') {
 			if (note.userId !== me.id && !note.visibleUserIds.includes(me.id)) return false;
 		}
-		if (note.channelId == null) return true;
-		if (note.visibility === 'followers' || note.visibility === 'specified') return true;
+		if (note.channelId == null) {
+			return note.userId === me.id
+				|| Object.hasOwn(followings, note.userId)
+				|| (includeLocalPublic && note.visibility === 'public' && note.userHost == null)
+				|| (note.visibility === 'specified' && note.visibleUserIds.includes(me.id));
+		}
 		if (followingChannels.has(note.channelId)) return true;
-		if (note.visibility === 'public' && note.channel?.broadcastToPublicTimeline === true) {
+		if (note.visibility === 'public') {
 			return includeLocalPublic || note.userId === me.id || Object.hasOwn(followings, note.userId);
 		}
 		return false;
@@ -147,19 +151,20 @@ async function queryHomeTimelineDb(ctx: BackendContext, ps: HomeTimelineDbParams
 				qb.where('note.userId = :meId', { meId: me.id });
 			}
 			qb.orWhere('(note.visibility = \'public\') AND (note.userHost IS NULL)');
-			qb.orWhere('(note.visibility = \'specified\' AND :meId = ANY(note.visibleUserIds) AND note.channelId IS NOT NULL)', { meId: me.id });
+			if (followingChannelIds.length > 0) {
+				qb.orWhere('note.channelId IN (:...followingChannelIds)', { followingChannelIds });
+			}
 		}));
 		if (followingChannelIds.length > 0) {
-			query.andWhere('(note.channelId IN (:...followingChannelIds) OR note.channelId IS NULL OR note.visibility IN (\'followers\', \'specified\') OR (note.visibility = \'public\' AND channel.broadcastToPublicTimeline = TRUE))', { followingChannelIds });
+			query.andWhere('(note.channelId IS NULL OR note.channelId IN (:...followingChannelIds) OR note.visibility = \'public\')', { followingChannelIds });
 		} else {
-			query.andWhere('(note.channelId IS NULL OR note.visibility IN (\'followers\', \'specified\') OR (note.visibility = \'public\' AND channel.broadcastToPublicTimeline = TRUE))');
+			query.andWhere('(note.channelId IS NULL OR note.visibility = \'public\')');
 		}
 		applyTimelineFilters(query, me, { mutedChannelIds: mutingChannelIds });
 	} else {
 		const meOrFolloweeIds = [me.id, ...followeeIds];
 		query.andWhere(new Brackets(qb => {
-			qb.where('(note.userId IN (:...meOrFolloweeIds) AND (note.channelId IS NULL OR note.visibility IN (\'followers\', \'specified\') OR (note.visibility = \'public\' AND channel.broadcastToPublicTimeline = TRUE)))', { meOrFolloweeIds });
-			qb.orWhere('(note.visibility = \'specified\' AND :meId = ANY(note.visibleUserIds) AND note.channelId IS NOT NULL)', { meId: me.id });
+			qb.where('(note.userId IN (:...meOrFolloweeIds) AND (note.channelId IS NULL OR note.visibility = \'public\'))', { meOrFolloweeIds });
 			if (followingChannelIds.length > 0) {
 				qb.orWhere('note.channelId IN (:...followingChannelIds)', { followingChannelIds });
 			}
@@ -193,8 +198,7 @@ export const notesTimelinesEndpoints = {
 	}, []), async (ps, me, ctx) => {
 		const query = createTimelineQuery(ctx, ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 			.andWhere('note.visibility = \'public\'')
-			.andWhere('note.localOnly = FALSE')
-			.andWhere('(note.channelId IS NULL OR channel.broadcastToPublicTimeline = TRUE)');
+			.andWhere('note.localOnly = FALSE');
 
 		if (ps.local) query.andWhere('note.userHost IS NULL');
 		if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
@@ -225,8 +229,7 @@ export const notesTimelinesEndpoints = {
 			])
 			: [[], undefined];
 		const query = createTimelineQuery(ctx, ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
-			.andWhere('note.visibility = \'public\'')
-			.andWhere('(note.channelId IS NULL OR channel.broadcastToPublicTimeline = TRUE)');
+			.andWhere('note.visibility = \'public\'');
 
 		ctx.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
 		if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
@@ -321,7 +324,7 @@ export const notesTimelinesEndpoints = {
 				: [[], undefined];
 
 			const query = createTimelineQuery(ctx, ps.sinceId, ps.untilId)
-				.andWhere('(note.visibility = \'public\') AND (note.userHost IS NULL) AND (note.channelId IS NULL OR channel.broadcastToPublicTimeline = TRUE)');
+				.andWhere('(note.visibility = \'public\') AND (note.userHost IS NULL)');
 
 			ctx.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext?.followingUserIds });
 			ctx.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
@@ -364,7 +367,7 @@ export const notesTimelinesEndpoints = {
 								: ['localTimeline'],
 					alwaysIncludeMyNotes: true,
 					excludePureRenotes: !ps.withRenotes,
-					noteFilter: (note) => note.channelId == null || note.channel?.broadcastToPublicTimeline === true,
+					noteFilter: (note) => note.visibility === 'public',
 					dbFallback: (uId, sId, limit) => getFromDb({ untilId: uId, sinceId: sId, limit, withFiles: ps.withFiles, withReplies: ps.withReplies }, me),
 				});
 

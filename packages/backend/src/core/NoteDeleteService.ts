@@ -155,8 +155,19 @@ export class NoteDeleteService {
 
 	@bindThis
 	private async deliverToConcerned(user: { id: MiLocalUser['id']; host: null }, note: MiNote, content: any) {
-		this.apDeliverManagerService.deliverToFollowers(user, content);
-		this.relayService.deliverToRelays(user, content);
-		this.apDeliverManagerService.deliverToUsers(user, content, [...await this.getMentionedRemoteUsers(note), ...await this.getRenotedOrRepliedRemoteUsers(note)]);
+		const dm = this.apDeliverManagerService.createDeliverManager(user, content);
+		if (note.channelId == null || note.visibility === 'public') {
+			dm.addFollowersRecipe();
+		}
+		if (note.channelId != null && (note.visibility === 'public' || note.visibility === 'home') && this.channelFederationService) {
+			dm.addInboxes(await this.channelFederationService.collectFederatedChannelInboxes(note.channelId));
+		}
+		for (const u of [...await this.getMentionedRemoteUsers(note), ...await this.getRenotedOrRepliedRemoteUsers(note)]) {
+			dm.addDirectRecipe(u);
+		}
+		if (note.visibility === 'public') {
+			this.relayService.deliverToRelays(user, content);
+		}
+		await dm.execute();
 	}
 }

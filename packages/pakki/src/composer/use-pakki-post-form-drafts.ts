@@ -37,6 +37,26 @@ export type PakkiPostFormDraftSetters = {
 	setServerDraftId: (id: string | null) => void;
 };
 
+function normalizeRestoredChannelState(
+	channel: NonNullable<PakkiPostFormProps['channel']> | null,
+	visibility: PakkiNoteVisibility,
+	localOnly: boolean,
+): {
+	channel: NonNullable<PakkiPostFormProps['channel']> | null;
+	visibility: PakkiNoteVisibility;
+	localOnly: boolean;
+} {
+	if (channel == null) return { channel: null, visibility, localOnly };
+	if (visibility === 'followers' || visibility === 'specified') {
+		return { channel: null, visibility, localOnly };
+	}
+	return {
+		channel,
+		visibility: !channel.broadcastToPublicTimeline && visibility === 'public' ? 'home' : visibility,
+		localOnly: !channel.federationEnabled ? true : localOnly,
+	};
+}
+
 export function usePakkiPostFormDrafts(params: {
 	skipLocalDraft: boolean;
 	draftKey: string;
@@ -107,8 +127,16 @@ export function usePakkiPostFormDrafts(params: {
 				setters.setText(draft.data.text);
 				setters.setUseCw(draft.data.useCw);
 				setters.setCw(draft.data.cw);
-				setters.setVisibility(draft.data.visibility);
-				setters.setLocalOnly(draft.data.localOnly);
+				const normalized = normalizeRestoredChannelState(
+					latestStateRef.current.targetChannel,
+					draft.data.visibility,
+					draft.data.localOnly,
+				);
+				if (normalized.channel !== latestStateRef.current.targetChannel) {
+					setters.setTargetChannel(normalized.channel);
+				}
+				setters.setVisibility(normalized.visibility);
+				setters.setLocalOnly(normalized.localOnly);
 				setters.setFiles((draft.data.files || []).filter(Boolean));
 				if (draft.data.poll) setters.setPoll(draft.data.poll);
 				if (draft.data.visibleUserIds?.length) {
@@ -156,8 +184,16 @@ export function usePakkiPostFormDrafts(params: {
 		setters.setText(draft.text ?? '');
 		setters.setUseCw(draft.cw != null);
 		setters.setCw(draft.cw ?? null);
-		setters.setVisibility(draft.visibility);
-		setters.setLocalOnly(draft.localOnly ?? false);
+		const restoredChannel = draft.channel
+			? (draft.channel as unknown as NonNullable<PakkiPostFormProps['channel']>)
+			: null;
+		const normalized = normalizeRestoredChannelState(
+			restoredChannel,
+			draft.visibility,
+			draft.localOnly ?? false,
+		);
+		setters.setVisibility(normalized.visibility);
+		setters.setLocalOnly(normalized.localOnly);
 		setters.setFiles(draft.files ?? []);
 		setters.setHashtags(draft.hashtag ?? '');
 		setters.setWithHashtags(Boolean(draft.hashtag));
@@ -182,11 +218,7 @@ export function usePakkiPostFormDrafts(params: {
 		setters.setReplyTargetNote(draft.reply ?? null);
 		setters.setReactionAcceptance(draft.reactionAcceptance ?? null);
 		setters.setScheduledAt(draft.scheduledAt ?? null);
-		setters.setTargetChannel(
-			draft.channel
-				? (draft.channel as unknown as NonNullable<PakkiPostFormProps['channel']>)
-				: null,
-		);
+		setters.setTargetChannel(normalized.channel);
 		setters.setServerDraftId(draft.id);
 	}, [setters]);
 

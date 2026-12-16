@@ -14,6 +14,7 @@ export interface PostFormProps {
 		color: string;
 		isSensitive: boolean;
 		allowRenoteToExternal: boolean;
+		broadcastToPublicTimeline?: boolean;
 		federationEnabled?: boolean;
 		userId: string | null;
 	} | null;

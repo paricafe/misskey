@@ -11,6 +11,7 @@ import type { MiUser, MiLocalUser, MiRemoteUser } from '@/models/User.js';
 import { MiNote } from '@/models/Note.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
 import type { ChannelsRepository, InstancesRepository, NotesRepository, PollsRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
+import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { RelayService } from '@/core/RelayService.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { DI } from '@/di-symbols.js';
@@ -106,6 +107,7 @@ export class NoteUpdateService {
 		private utilityService: UtilityService,
 		@Optional() private roleService?: RoleService,
 		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
+		@Optional() private channelFederationService?: ChannelFederationService,
 	) {}
 
 	async update(
@@ -136,18 +138,11 @@ export class NoteUpdateService {
 			throw new IdentifiableError(NOTE_PROHIBITED_WORDS_ERROR_ID, 'Note contains prohibited words');
 		}
 		const sensitiveWordsTarget = cw ?? text ?? '';
-		if (user.host == null && note.visibility === 'public' && meta.sensitiveWords.length > 0) {
-			let shouldCheckSensitive = note.channelId == null;
-			if (!shouldCheckSensitive && note.channelId && this.channelsRepository) {
-				const ch = await this.channelsRepository.findOne({
-					where: { id: note.channelId },
-					select: { broadcastToPublicTimeline: true, federationEnabled: true, isArchived: true, allowRenoteToExternal: true },
-				});
-				shouldCheckSensitive = Boolean(ch?.broadcastToPublicTimeline || (ch?.federationEnabled && !ch.isArchived && ch.allowRenoteToExternal));
-			}
-			if (shouldCheckSensitive && this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords)) {
-				throw new IdentifiableError(NOTE_SENSITIVE_WORDS_ERROR_ID, 'Public note contains sensitive words');
-			}
+		if (
+			user.host == null && note.visibility === 'public' && meta.sensitiveWords.length > 0 &&
+			this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords)
+		) {
+			throw new IdentifiableError(NOTE_SENSITIVE_WORDS_ERROR_ID, 'Public note contains sensitive words');
 		}
 
 		let tags = data.apHashtags;
@@ -163,8 +158,7 @@ export class NoteUpdateService {
 		const pollChoices = note.hasPoll && data.apMentions == null
 			? (await this.pollsRepository.findOneByOrFail({ noteId: note.id })).choices
 			: [];
-		const nextVisibility = data.visibility ?? note.visibility;
-		const nextVisibleUserIds = data.visibleUserIds ?? note.visibleUserIds;
+		const { visibility: nextVisibility, visibleUserIds: nextVisibleUserIds } = await this.resolveUpdatedAudience(note, data);
 		const mentionTokens = [text, cw, ...pollChoices].flatMap(v => v ? mfm.parse(v) : []);
 		let mentionedUsers = data.apMentions ?? await resolveNoteMentions(user.host, mentionTokens, this.remoteUserResolveService.resolveUser);
 		const audienceIds = [...new Set([...(nextVisibleUserIds ?? []), ...(note.replyUserId && note.replyUserId !== user.id ? [note.replyUserId] : [])])];
@@ -205,15 +199,21 @@ export class NoteUpdateService {
 				}
 			}
 
+			const resolvedAudience = data.visibility !== undefined || data.visibleUserIds !== undefined
+				? await this.resolveUpdatedAudience(lockedNote, data)
+				: null;
 			const patch = {
 				updatedAt, fileIds, history: [...history], cw, text, tags, emojis, mentions, mentionedRemoteUsers,
-				...(data.visibility !== undefined ? { visibility: nextVisibility } : {}),
-				...(data.visibleUserIds !== undefined ? { visibleUserIds: nextVisibleUserIds } : {}),
+				...(data.visibility !== undefined && resolvedAudience != null ? { visibility: resolvedAudience.visibility } : {}),
+				...(data.visibleUserIds !== undefined && resolvedAudience != null ? { visibleUserIds: resolvedAudience.visibleUserIds } : {}),
 			};
 			await repo.update({ id: lockedNote.id }, {
 				...patch,
 				...(data.files !== undefined ? { attachedFileTypes } : {}),
 			});
+			if (lockedNote.hasPoll && resolvedAudience != null && resolvedAudience.visibility !== lockedNote.visibility) {
+				await this.pollsRepository.update?.({ noteId: lockedNote.id }, { noteVisibility: resolvedAudience.visibility }).catch(() => {});
+			}
 			return { updatedNote: { ...lockedNote, ...patch, attachedFileTypes }, changed: true };
 		});
 
@@ -320,6 +320,31 @@ export class NoteUpdateService {
 		return snapshot;
 	}
 
+	private async resolveUpdatedAudience(
+		note: Pick<MiNote, 'channelId' | 'visibility' | 'visibleUserIds'>,
+		data: Pick<Option, 'visibility' | 'visibleUserIds'>,
+	): Promise<{ visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] }> {
+		let visibility = data.visibility ?? note.visibility;
+		let visibleUserIds = data.visibleUserIds ?? note.visibleUserIds;
+		if (note.channelId == null) return { visibility, visibleUserIds };
+
+		if (data.visibility !== undefined) {
+			if (visibility !== 'public' && visibility !== 'home') {
+				visibility = note.visibility === 'public' || note.visibility === 'home' ? note.visibility : 'home';
+			}
+			if (visibility === 'public') {
+				const channel = this.channelsRepository
+					? await this.channelsRepository.findOne({ where: { id: note.channelId }, select: { id: true, broadcastToPublicTimeline: true } })
+					: null;
+				if (!channel?.broadcastToPublicTimeline) visibility = 'home';
+			}
+		}
+		if (visibility !== 'specified') {
+			visibleUserIds = [];
+		}
+		return { visibility, visibleUserIds };
+	}
+
 	private addRemoteRecipients(dm: ReturnType<ApDeliverManagerService['createDeliverManager']>, users: MiUser[]) {
 		for (const u of users) {
 			if (this.userEntityService.isRemoteUser(u)) dm.addDirectRecipe(u as MiRemoteUser);
@@ -357,18 +382,13 @@ export class NoteUpdateService {
 			await this.addRemoteReplyAndRenote(dm, note);
 		}
 
-		if (['public', 'home', 'followers'].includes(note.visibility)) dm.addFollowersRecipe();
-		if (note.visibility === 'public') {
-			let shouldDeliverToRelays = note.channelId == null;
-			if (!shouldDeliverToRelays && note.channelId && this.channelsRepository) {
-				const ch = await this.channelsRepository.findOne({
-					where: { id: note.channelId },
-					select: { broadcastToPublicTimeline: true },
-				});
-				shouldDeliverToRelays = Boolean(ch?.broadcastToPublicTimeline);
-			}
-			if (shouldDeliverToRelays) this.relayService.deliverToRelays(user, noteActivity);
+		if (['public', 'home', 'followers'].includes(note.visibility) && (note.channelId == null || note.visibility === 'public')) {
+			dm.addFollowersRecipe();
 		}
+		if (note.channelId != null && (note.visibility === 'public' || note.visibility === 'home') && this.channelFederationService) {
+			dm.addInboxes(await this.channelFederationService.collectFederatedChannelInboxes(note.channelId));
+		}
+		if (note.visibility === 'public') this.relayService.deliverToRelays(user, noteActivity);
 		trackPromise(dm.execute());
 	}
 }

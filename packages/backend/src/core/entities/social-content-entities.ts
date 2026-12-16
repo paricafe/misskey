@@ -435,6 +435,7 @@ export class NoteDraftEntityService implements OnModuleInit {
 				isSensitive: channel.isSensitive,
 				allowRenoteToExternal: channel.allowRenoteToExternal,
 				federationEnabled: channel.federationEnabled ?? false,
+				broadcastToPublicTimeline: channel.broadcastToPublicTimeline ?? false,
 				userId: channel.userId,
 			} : undefined,
 			poll: noteDraft.hasPoll ? {

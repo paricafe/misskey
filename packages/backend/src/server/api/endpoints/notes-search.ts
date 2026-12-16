@@ -60,7 +60,6 @@ export const notesSearchEndpoints = {
 
 				const query = ctx.notesRepository.createQueryBuilder('note')
 					.where('note.id IN (:...noteIds)', { noteIds: noteIds })
-					.andWhere('note.visibility = \'public\'')
 					.innerJoinAndSelect('note.user', 'user')
 					.leftJoinAndSelect('note.reply', 'reply')
 					.leftJoinAndSelect('note.renote', 'renote')
@@ -69,7 +68,11 @@ export const notesSearchEndpoints = {
 					.leftJoinAndSelect('note.channel', 'channel');
 
 				if (ps.channelId) {
-					query.andWhere('note.channelId = :channelId', { channelId: ps.channelId });
+					query
+						.andWhere('note.channelId = :channelId', { channelId: ps.channelId })
+						.andWhere('note.visibility IN (\'public\', \'home\')');
+				} else {
+					query.andWhere('note.visibility = \'public\'');
 				}
 
 				ctx.queryService.generateBlockedHostQueryForNote(query);

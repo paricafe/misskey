@@ -69,6 +69,8 @@ export function openPostFormVisibilityMenu(params: {
 	isSilenced: boolean;
 	isReplyVisibilitySpecified: boolean;
 	localOnly: boolean;
+	disablePublic?: boolean;
+	channelOnly?: boolean;
 	disableLocalOnly?: boolean;
 	rememberNoteVisibility: boolean;
 	anchorElement: HTMLElement | null;
@@ -80,18 +82,20 @@ export function openPostFormVisibilityMenu(params: {
 		isSilenced: params.isSilenced,
 		isReplyVisibilitySpecified: params.isReplyVisibilitySpecified,
 		localOnly: params.localOnly,
+		disablePublic: params.disablePublic,
+		channelOnly: params.channelOnly,
 		disableLocalOnly: params.disableLocalOnly,
 		anchorElement: params.anchorElement,
 		onChangeVisibility: (next) => {
 			params.onChangeVisibility(next);
-			if (params.rememberNoteVisibility) {
+			if (params.rememberNoteVisibility && !params.channelOnly) {
 				pakkiStorage.setJson('postForm:visibility', next);
 			}
 		},
 		onChangeLocalOnly: (next) => {
 			if (params.disableLocalOnly) return;
 			params.onChangeLocalOnly(next);
-			if (params.rememberNoteVisibility) {
+			if (params.rememberNoteVisibility && !params.channelOnly) {
 				pakkiStorage.setJson('postForm:localOnly', next);
 			}
 		},

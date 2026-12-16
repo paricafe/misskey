@@ -64,6 +64,7 @@ export type PakkiVisibilityPickerProps = {
 	disablePublic?: boolean;
 	hidePublic?: boolean;
 	channelLocked?: boolean;
+	channelOnly?: boolean;
 	disableLocalOnly?: boolean;
 	anchorElement?: HTMLElement | null;
 	inline?: boolean;
@@ -90,6 +91,7 @@ export function PakkiVisibilityPicker({
 	disablePublic = false,
 	hidePublic = false,
 	channelLocked = false,
+	channelOnly = false,
 	disableLocalOnly = false,
 	anchorElement = null,
 	inline = false,
@@ -157,7 +159,7 @@ export function PakkiVisibilityPicker({
 			icon: 'ti ti-lock',
 			title: pakkiI18n.ts._visibility.followers,
 			description: pakkiI18n.ts._visibility.followersDescription,
-			disabled: isReplyVisibilitySpecified || channelLocked,
+			disabled: isReplyVisibilitySpecified || channelLocked || channelOnly,
 			index: 3,
 		},
 		{
@@ -165,7 +167,7 @@ export function PakkiVisibilityPicker({
 			icon: 'ti ti-mail',
 			title: pakkiI18n.ts._visibility.specified,
 			description: pakkiI18n.ts._visibility.specifiedDescription,
-			disabled: channelLocked,
+			disabled: channelLocked || channelOnly,
 			index: 4,
 		},
 	);

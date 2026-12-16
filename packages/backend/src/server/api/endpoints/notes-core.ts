@@ -6,7 +6,10 @@
 import ms from 'ms';
 import { Brackets } from 'typeorm';
 import { MAX_NOTE_FILES, MAX_NOTE_TEXT_LENGTH } from '@/const.js';
-import { CHANNEL_FEDERATION_BLOCKED_ERROR_ID } from '@/core/ChannelFederationService.js';
+import {
+	CHANNEL_FEDERATION_BLOCKED_ERROR_ID,
+	CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID,
+} from '@/core/ChannelFederationService.js';
 import { NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
@@ -89,6 +92,13 @@ export const notesCoreEndpoints = {
 			'b0df6025-f2e8-44b4-a26a-17ad99104612': ext.errors.youHaveBeenBlocked, '0c11c11e-0c8d-48e7-822c-76ccef660068': ext.errors.cannotCreateAlreadyExpiredPoll,
 			'bfa3905b-25f5-4894-b430-da331a490e4b': ext.errors.noSuchChannel,
 			[CHANNEL_FEDERATION_BLOCKED_ERROR_ID]: ext.errors.youHaveBeenBlocked,
+			[CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID]: {
+				message: 'Only public and home visibility are allowed in channels.',
+				code: 'INVALID_CHANNEL_VISIBILITY',
+				id: CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID,
+				kind: 'client',
+				httpStatusCode: 400,
+			},
 		};
 		try {
 			const note = await ctx.noteCreateService.fetchAndCreate(me, {

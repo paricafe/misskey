@@ -15,7 +15,8 @@ import { ThinUser } from '@/queue/types.js';
 
 interface IFollowersRecipe { type: 'Followers'; }
 interface IDirectRecipe { type: 'Direct'; to: MiRemoteUser; }
-type IRecipe = IFollowersRecipe | IDirectRecipe;
+interface IInboxesRecipe { type: 'Inboxes'; inboxes: Map<string, boolean>; }
+type IRecipe = IFollowersRecipe | IDirectRecipe | IInboxesRecipe;
 
 class DeliverManager {
 	private actor: ThinUser;
@@ -46,6 +47,11 @@ class DeliverManager {
 	}
 
 	@bindThis
+	public addInboxes(inboxes: Map<string, boolean>): void {
+		if (inboxes.size > 0) this.addRecipe({ type: 'Inboxes', inboxes });
+	}
+
+	@bindThis
 	public addRecipe(recipe: IRecipe): void {
 		this.recipes.push(recipe);
 	}
@@ -65,6 +71,15 @@ class DeliverManager {
 			for (const following of followers) {
 				if (following.inbox === null) throw new Error('inbox is null');
 				inboxes.set(following.inbox, following.isSharedInbox);
+			}
+		}
+
+		for (const recipe of this.recipes) {
+			if (recipe.type !== 'Inboxes') continue;
+			for (const [inboxUrl, isShared] of recipe.inboxes) {
+				if (!inboxes.has(inboxUrl) || isShared) {
+					inboxes.set(inboxUrl, isShared);
+				}
 			}
 		}
 

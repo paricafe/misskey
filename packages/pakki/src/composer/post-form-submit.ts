@@ -437,13 +437,20 @@ export function resolveInitialPostFormVisibility(params: {
 		replyProp,
 	} = params;
 	if (initialNote) return initialNote.visibility;
+	const effectiveChannel = replyProp && (replyProp.visibility === 'followers' || replyProp.visibility === 'specified')
+		? null
+		: channelProp;
+	if (effectiveChannel) {
+		if (!effectiveChannel.broadcastToPublicTimeline || currentUser?.isSilenced || replyProp?.visibility === 'home') {
+			return 'home';
+		}
+		return 'public';
+	}
 	if (specified) return 'specified';
-	let vis: PakkiNoteVisibility = channelProp
-		? 'public'
-		: (initialVisibility
-			?? (rememberNoteVisibility ? pakkiStorage.getJson<PakkiNoteVisibility>('postForm:visibility') : undefined)
-			?? runtime.defaultVisibility
-			?? 'public');
+	let vis: PakkiNoteVisibility = initialVisibility
+		?? (rememberNoteVisibility ? pakkiStorage.getJson<PakkiNoteVisibility>('postForm:visibility') : undefined)
+		?? runtime.defaultVisibility
+		?? 'public';
 	if (currentUser?.isSilenced && vis === 'public') {
 		vis = 'home';
 	}
