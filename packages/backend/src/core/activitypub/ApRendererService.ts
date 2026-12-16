@@ -612,7 +612,8 @@ export class ApRendererService {
 	): IAnnounce {
 		const actor = this.genChannelUri(channel.id);
 		const objectUri = note.uri || `${this.config.url}/notes/${note.id}`;
-		const cc = [`${actor}/followers`];
+		const to = [`${actor}/followers`];
+		const cc = [AS_PUBLIC];
 		if (authorUri && !cc.includes(authorUri)) cc.push(authorUri);
 		const noteDate = this.idService.parse(note.id).date;
 		const effectivePublished = publishedAt && publishedAt.getTime() > noteDate.getTime()
@@ -623,7 +624,7 @@ export class ApRendererService {
 			type: 'Announce',
 			actor,
 			published: effectivePublished.toISOString(),
-			to: [AS_PUBLIC],
+			to,
 			cc,
 			object: objectUri,
 		};
