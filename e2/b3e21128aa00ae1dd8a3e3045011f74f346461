@@ -1,0 +1,33 @@
+packages/pakki/src/overlays/compose-viewport.ts
+  08e1bb81a68d1883 125-126
+packages/pakki/test/pakki-overlays-components.test.ts
+  08e1bb81a68d1883 204,225-226,235-240,249,267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e2b3e21128aa00ae1dd8a3e3045011f74f346461",
+  "prompts": {
+    "08e1bb81a68d1883": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f49-2bba-7143-8fe4-0617e413cd4c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 23,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/test/pakki-overlays-components.test.ts": {
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/overlays/compose-viewport.ts": {
+          "accepted_lines": 3
+        }
+      }
+    }
+  }
+}
