@@ -285,10 +285,13 @@ export class NoteCreateService implements OnApplicationShutdown {
 		let userRoles: Awaited<ReturnType<RoleService['getUserRoles']>> | null = null;
 		const getUserRoles = async () => (userRoles ??= await this.roleService.getUserRoles(user.id));
 
-		if (data.visibility === 'public' && data.channel == null) {
+		if (data.visibility === 'public') {
+			const isPublicScopeChannel = data.channel == null
+				|| Boolean(data.channel.broadcastToPublicTimeline)
+				|| (this.channelFederationService?.isChannelFederatable(data.channel) ?? false);
 			const sensitiveWords = this.meta.sensitiveWords;
 			const target = data.cw ?? data.text ?? '';
-			if (sensitiveWords.length > 0 && this.utilityService.isKeyWordIncluded([target, ...extractUrlsForKeyWordCheck(target)].join('\n'), sensitiveWords)) {
+			if (isPublicScopeChannel && sensitiveWords.length > 0 && this.utilityService.isKeyWordIncluded([target, ...extractUrlsForKeyWordCheck(target)].join('\n'), sensitiveWords)) {
 				data.visibility = 'home';
 			} else if (this.roleService.getUserPolicyFromRoles(await getUserRoles(), 'canPublicNote') === false) {
 				data.visibility = 'followers';
@@ -308,7 +311,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 			}
 			if (data.renote.visibility === 'home' && data.visibility === 'public') data.visibility = 'home';
 			else if (data.renote.visibility === 'followers' && (data.visibility === 'public' || data.visibility === 'home')) data.visibility = 'followers';
-			if (data.renote.localOnly && data.channel == null) data.localOnly = true;
+			if (data.renote.localOnly) data.localOnly = true;
 		}
 
 		if (this.isRenote(data) && !this.isQuote(data) && data.renote.userHost === null && data.renote.userId !== user.id) {
@@ -319,7 +322,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 			if (data.reply.visibility === 'home' && data.visibility === 'public') data.visibility = 'home';
 			else if (data.reply.visibility === 'followers' && (data.visibility === 'public' || data.visibility === 'home')) data.visibility = 'followers';
 			else if (data.reply.visibility === 'specified' && data.visibility !== 'specified') data.visibility = 'specified';
-			if (data.reply.localOnly && data.channel == null) data.localOnly = true;
+			if (data.reply.localOnly) data.localOnly = true;
 		}
 
 		const trimmed = data.text ? data.text.slice(0, DB_MAX_NOTE_TEXT_LENGTH).trim() : '';
@@ -572,7 +575,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 			if (!isDirectMessage) nm.notify();
 		}
 
-		if (data.channel) {
+		if (data.channel && (note.visibility === 'public' || note.visibility === 'home')) {
 			const channelId = data.channel.id;
 			this.channelsRepository.createQueryBuilder().update()
 				.set({ notesCount: () => '"notesCount" + 1', lastNotedAt: new Date() })
@@ -596,7 +599,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (res.affected !== 1) return false;
 		if (Math.random() < 0.3 && (Date.now() - this.idService.parse(renote.id).date.getTime()) < 1000 * 60 * 60 * 24 * 3) {
 			if (renote.channelId != null) {
-				if (renote.replyId == null) this.featuredService.updateInChannelNotesRanking(renote.channelId, renote.id, 5);
+				if (renote.visibility === 'public' && renote.replyId == null) this.featuredService.updateInChannelNotesRanking(renote.channelId, renote.id, 5);
 			} else if (renote.visibility === 'public' && renote.userHost == null && renote.replyId == null) {
 				this.featuredService.updateGlobalNotesRanking(renote.id, 5);
 				this.featuredService.updatePerUserNotesRanking(renote.userId, renote.id, 5);
@@ -625,7 +628,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 			}
 		}
 		if (['public', 'home', 'followers'].includes(note.visibility)) dm.addFollowersRecipe();
-		if (note.visibility === 'public') this.relayService.deliverToRelays(user, noteActivity).catch(err => this.logPostCreatedError(note, 'relay', err));
+		if (note.visibility === 'public' && (note.channelId == null || data.channel?.broadcastToPublicTimeline === true)) {
+			this.relayService.deliverToRelays(user, noteActivity).catch(err => this.logPostCreatedError(note, 'relay', err));
+		}
 		await dm.execute();
 	}
 

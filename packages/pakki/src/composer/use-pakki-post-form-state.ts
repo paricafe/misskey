@@ -493,11 +493,15 @@ export function usePakkiPostFormState(
 
 	const openVisibilityMenu = useCallback(() => {
 		if (updateMode) return;
+		const disableLocalOnly = Boolean(
+			targetChannel && !targetChannel.federationEnabled && (visibility === 'public' || visibility === 'home'),
+		);
 		openPostFormVisibilityMenu({
 			visibility,
 			isSilenced: Boolean(currentUser?.isSilenced),
 			isReplyVisibilitySpecified: replyTargetNote?.visibility === 'specified',
 			localOnly,
+			disableLocalOnly,
 			rememberNoteVisibility,
 			anchorElement: visibilityButtonRef.current,
 			onChangeVisibility: (next) => {

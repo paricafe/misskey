@@ -26,7 +26,7 @@ import { UtilityService } from '@/core/UtilityService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { QueueService } from '@/core/QueueService.js';
-import type { UsersRepository, NotesRepository, FollowingsRepository, FollowRequestsRepository } from '@/models/_.js';
+import type { ChannelsRepository, UsersRepository, NotesRepository, FollowingsRepository, FollowRequestsRepository } from '@/models/_.js';
 import { bindThis } from '@/decorators.js';
 import type { MiRemoteUser } from '@/models/User.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -83,6 +83,7 @@ export class ApInboxService {
 		private apQuestionService: ApQuestionService,
 		private queueService: QueueService,
 		private globalEventService: GlobalEventService,
+		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 		@Optional() private channelFederationService?: ChannelFederationService,
 	) {
 		this.logger = this.apLoggerService.logger;
@@ -338,7 +339,16 @@ export class ApInboxService {
 
 		const unlock = await acquireApObjectLock(this.redisClient, uri);
 		try {
-			if (await this.apNoteService.fetchNote(note)) return 'skip: note exists';
+			const existing = await this.apNoteService.fetchNote(note);
+			if (existing) {
+				if (!silent && existing.channelId && !existing.localOnly && this.channelsRepository && this.channelFederationService) {
+					const ch = await this.channelsRepository.findOneBy({ id: existing.channelId });
+					if (ch && this.channelFederationService.isChannelFederatable(ch)) {
+						void this.channelFederationService.announceNoteToFollowers(ch, existing, actor).catch(() => {});
+					}
+				}
+				return 'skip: note exists';
+			}
 			await this.apNoteService.createNote(note, actor, resolver, silent);
 			return 'ok';
 		} catch (err) {

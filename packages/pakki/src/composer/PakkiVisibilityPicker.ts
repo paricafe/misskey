@@ -64,6 +64,7 @@ export type PakkiVisibilityPickerProps = {
 	disablePublic?: boolean;
 	hidePublic?: boolean;
 	channelLocked?: boolean;
+	disableLocalOnly?: boolean;
 	anchorElement?: HTMLElement | null;
 	inline?: boolean;
 	onChangeVisibility: (v: PakkiNoteVisibility) => void;
@@ -89,6 +90,7 @@ export function PakkiVisibilityPicker({
 	disablePublic = false,
 	hidePublic = false,
 	channelLocked = false,
+	disableLocalOnly = false,
 	anchorElement = null,
 	inline = false,
 	onChangeVisibility,
@@ -118,15 +120,17 @@ export function PakkiVisibilityPicker({
 		}
 	}, [inline, onChangeVisibility]);
 
+	const isLocalOnlyDisabled = channelLocked || disableLocalOnly;
+
 	const handleToggleLocalOnly = useCallback(async (next: boolean) => {
-		if (channelLocked || selected === 'specified') return;
+		if (isLocalOnlyDisabled || selected === 'specified') return;
 		if (next) {
 			const confirmed = await confirmEnableLocalOnly();
 			if (!confirmed) return;
 		}
 		setLocalOnlyState(next);
 		onChangeLocalOnly?.(next);
-	}, [channelLocked, onChangeLocalOnly, selected]);
+	}, [isLocalOnlyDisabled, onChangeLocalOnly, selected]);
 
 	const options: VisibilityOption[] = [];
 	if (!hidePublic) {
@@ -195,7 +199,7 @@ export function PakkiVisibilityPicker({
 	shouldShowLocalOnly && selected !== 'specified' && h('div', { className: styles.localOnlyRow },
 		h(PakkiSwitch, {
 			checked: localOnlyState,
-			disabled: channelLocked,
+			disabled: isLocalOnlyDisabled,
 			label: pakkiI18n.ts._visibility.disableFederation,
 			ariaLabel: pakkiI18n.ts._visibility.disableFederation,
 			onChange: (next) => void handleToggleLocalOnly(next),

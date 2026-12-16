@@ -36,6 +36,10 @@ function createFixture(overrides: {
 			redisKeys.add(key);
 			return 'OK';
 		}),
+		del: vi.fn(async (key: string) => {
+			redisKeys.delete(key);
+			return 1;
+		}),
 	};
 
 	const channelsRepository = {
@@ -136,12 +140,29 @@ function createFixture(overrides: {
 
 	const usersRepository = {
 		exists: vi.fn(async () => overrides.usersExists ?? false),
+		findOne: vi.fn(async () => null),
 	};
 	const usedUsernamesRepository = {
 		exists: vi.fn(async () => overrides.usedUsernamesExists ?? false),
+		insert: vi.fn(async () => ({})),
 	};
 	const notesRepository = {
 		update: vi.fn(async () => ({ affected: 1 })),
+	};
+	const pollsRepository = {
+		update: vi.fn(async () => ({ affected: 1 })),
+	};
+	const fanoutTimelineService = {
+		remove: vi.fn(async () => 1),
+	};
+	const featuredService = {
+		removeInChannelNoteFromRanking: vi.fn(async () => undefined),
+	};
+	const channelFollowingService = {
+		userFollowingChannelsCache: { delete: vi.fn(async () => undefined) },
+	};
+	const globalEventService = {
+		publishInternalEvent: vi.fn(),
 	};
 	const followingsRepository = {
 		createQueryBuilder: vi.fn(() => {
@@ -202,9 +223,30 @@ function createFixture(overrides: {
 		apRendererService as any,
 		{ getLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() }) } as any,
 		followingsRepository as any,
+		pollsRepository as any,
+		fanoutTimelineService as any,
+		featuredService as any,
+		channelFollowingService as any,
+		globalEventService as any,
 	);
 
-	return { service, channels, followings, blocks, delivered, queueService, notesRepository, apRendererService };
+	return {
+		service,
+		channels,
+		followings,
+		blocks,
+		delivered,
+		queueService,
+		notesRepository,
+		channelsRepository,
+		apRendererService,
+		fanoutTimelineService,
+		featuredService,
+		channelFollowingService,
+		globalEventService,
+		usedUsernamesRepository,
+		redisClient,
+	};
 }
 
 function makeChannel(overrides: Partial<MiChannel> = {}): MiChannel {
@@ -357,6 +399,12 @@ describe('ChannelFederationService', () => {
 			blocks: [{ id: 'b1', channelId: 'ch1', userId: alice.id, host: null }],
 		});
 		expect(await f5.service.resolveTargetChannelForInboundNote(alice, notePayload, null)).toBeNull();
+
+		// private inbound notes (specified / followers) must never attach to channel even when replying to channel thread
+		const parentChannelNote = { id: 'p1', channelId: 'ch1' } as unknown as MiNote;
+		expect(await f3.service.resolveTargetChannelForInboundNote(alice, notePayload, parentChannelNote, 'specified')).toBeNull();
+		expect(await f3.service.resolveTargetChannelForInboundNote(alice, notePayload, parentChannelNote, 'followers')).toBeNull();
+		expect((await f3.service.resolveTargetChannelForInboundNote(alice, notePayload, parentChannelNote, 'public'))?.id).toBe('ch1');
 	});
 
 	it('deduplicates Announce broadcasts and skips pure renotes & localOnly notes', async () => {
@@ -412,18 +460,79 @@ describe('ChannelFederationService', () => {
 		expect(delivered).toHaveLength(1);
 	});
 
-	it('removes note from channel and broadcasts Undo(Announce)', async () => {
-		const channel = makeChannel();
-		const { service, delivered, notesRepository } = createFixture({
+	it('removes note from channel safely without DM capture/public promotion and cleans Redis, pins, featured, and Undo(Announce)', async () => {
+		const channel = makeChannel({ broadcastToPublicTimeline: false, pinnedNoteIds: ['n_pub', 'n_keep'] });
+		const {
+			service,
+			delivered,
+			notesRepository,
+			channelsRepository,
+			fanoutTimelineService,
+			featuredService,
+			redisClient,
+		} = createFixture({
 			channels: [channel],
 			remoteFollowerRows: [{ inbox: 'https://a.example/users/1/inbox', sharedInbox: 'https://a.example/inbox' }],
+			authorRemoteSharedRows: [{ sharedInbox: 'https://author-follower.example/inbox' }],
 		});
-		const note = { id: 'n1', channelId: 'ch1', userId: 'u1', uri: 'https://remote.example/notes/1' } as unknown as MiNote;
 
-		await service.removeNoteFromChannel(channel, note);
-		expect(notesRepository.update).toHaveBeenCalledWith({ id: 'n1', channelId: 'ch1' }, { channelId: null });
+		// 1. Non-broadcast public local note -> downgraded to home, evicted from caches & pins, Undo sent to both channel & author follower inboxes
+		const pubNote = {
+			id: 'n_pub',
+			channelId: 'ch1',
+			userId: 'u1',
+			userHost: null,
+			uri: null,
+			visibility: 'public',
+			localOnly: false,
+			renoteId: null,
+			text: 'hi',
+			cw: null,
+			replyId: null,
+			fileIds: [],
+			hasPoll: false,
+		} as unknown as MiNote;
+		await service.removeNoteFromChannel(channel, pubNote);
+		expect(notesRepository.update).toHaveBeenCalledWith({ id: 'n_pub', channelId: 'ch1' }, { channelId: null, visibility: 'home' });
+		expect(channelsRepository.update).toHaveBeenCalledWith({ id: 'ch1' }, { pinnedNoteIds: ['n_keep'] });
+		expect(fanoutTimelineService.remove).toHaveBeenCalledWith('channelTimeline:ch1', 'n_pub');
+		expect(fanoutTimelineService.remove).toHaveBeenCalledWith('userTimelineWithChannel:u1', 'n_pub');
+		expect(featuredService.removeInChannelNoteFromRanking).toHaveBeenCalledWith('ch1', 'n_pub');
+		expect(redisClient.del).toHaveBeenCalledWith('pari:ap:ch:ann:ch1:n_pub');
 		expect(delivered).toHaveLength(1);
 		expect(delivered[0].content.type).toBe('Undo');
 		expect(delivered[0].content.object.type).toBe('Announce');
+		expect(Array.from((delivered[0].to as Map<string, boolean>).keys())).toEqual([
+			'https://a.example/inbox',
+			'https://author-follower.example/inbox',
+		]);
+
+		// 2. Specified channel note -> clears visibleUserIds so it never turns into 1v1 Chat DM, and NEVER broadcasts Undo(Announce)
+		const specNote = {
+			...pubNote,
+			id: 'n_spec',
+			visibility: 'specified',
+			visibleUserIds: ['u2'],
+		} as unknown as MiNote;
+		await service.removeNoteFromChannel(channel, specNote);
+		expect(notesRepository.update).toHaveBeenCalledWith({ id: 'n_spec', channelId: 'ch1' }, { channelId: null, visibleUserIds: [] });
+		expect(delivered).toHaveLength(1);
+
+		// 3. localOnly / followers note -> NEVER broadcasts Undo(Announce)
+		const localNote = { ...pubNote, id: 'n_local', localOnly: true } as unknown as MiNote;
+		await service.removeNoteFromChannel(channel, localNote);
+		expect(delivered).toHaveLength(1);
+	});
+
+	it('invalidates cache and publishes unfollowChannel when blocking a local user', async () => {
+		const channel = makeChannel();
+		const { service, channelFollowingService, globalEventService } = createFixture({
+			channels: [channel],
+			channelFollowings: [{ followerId: 'u_local', followeeId: 'ch1' }],
+		});
+
+		await service.addBlock(channel, { userId: 'u_local' });
+		expect(channelFollowingService.userFollowingChannelsCache.delete).toHaveBeenCalledWith('u_local');
+		expect(globalEventService.publishInternalEvent).toHaveBeenCalledWith('unfollowChannel', { userId: 'u_local', channelId: 'ch1' });
 	});
 });

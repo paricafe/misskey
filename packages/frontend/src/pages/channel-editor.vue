@@ -320,6 +320,8 @@ function save() {
 			...params,
 			channelId: props.channelId,
 			pinnedNoteIds: pinnedNoteIds.value,
+		}).then(() => {
+			followedChannelsCache.delete();
 		});
 	} else {
 		os.apiWithDialog('channels/create', params).then(created => {
@@ -347,6 +349,8 @@ async function archive() {
 		channelId: props.channelId,
 		isArchived: true,
 	}).then(() => {
+		federationEnabled.value = false;
+		followedChannelsCache.delete();
 		os.success();
 	});
 }

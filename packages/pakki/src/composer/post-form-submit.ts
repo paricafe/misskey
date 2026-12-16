@@ -437,12 +437,13 @@ export function resolveInitialPostFormVisibility(params: {
 		replyProp,
 	} = params;
 	if (initialNote) return initialNote.visibility;
-	if (channelProp) return 'public';
 	if (specified) return 'specified';
-	let vis: PakkiNoteVisibility = initialVisibility
-		?? (rememberNoteVisibility ? pakkiStorage.getJson<PakkiNoteVisibility>('postForm:visibility') : undefined)
-		?? runtime.defaultVisibility
-		?? 'public';
+	let vis: PakkiNoteVisibility = channelProp
+		? 'public'
+		: (initialVisibility
+			?? (rememberNoteVisibility ? pakkiStorage.getJson<PakkiNoteVisibility>('postForm:visibility') : undefined)
+			?? runtime.defaultVisibility
+			?? 'public');
 	if (currentUser?.isSilenced && vis === 'public') {
 		vis = 'home';
 	}

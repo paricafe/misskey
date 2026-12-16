@@ -10,7 +10,7 @@ import * as mfm from 'mfm-js';
 import type { MiUser, MiLocalUser, MiRemoteUser } from '@/models/User.js';
 import { MiNote } from '@/models/Note.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
-import type { InstancesRepository, NotesRepository, PollsRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
+import type { ChannelsRepository, InstancesRepository, NotesRepository, PollsRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
 import { RelayService } from '@/core/RelayService.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { DI } from '@/di-symbols.js';
@@ -105,6 +105,7 @@ export class NoteUpdateService {
 		private idService: IdService,
 		private utilityService: UtilityService,
 		@Optional() private roleService?: RoleService,
+		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 	) {}
 
 	async update(
@@ -135,11 +136,18 @@ export class NoteUpdateService {
 			throw new IdentifiableError(NOTE_PROHIBITED_WORDS_ERROR_ID, 'Note contains prohibited words');
 		}
 		const sensitiveWordsTarget = cw ?? text ?? '';
-		if (
-			user.host == null && note.visibility === 'public' && note.channelId == null && meta.sensitiveWords.length > 0 &&
-			this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords)
-		) {
-			throw new IdentifiableError(NOTE_SENSITIVE_WORDS_ERROR_ID, 'Public note contains sensitive words');
+		if (user.host == null && note.visibility === 'public' && meta.sensitiveWords.length > 0) {
+			let shouldCheckSensitive = note.channelId == null;
+			if (!shouldCheckSensitive && note.channelId && this.channelsRepository) {
+				const ch = await this.channelsRepository.findOne({
+					where: { id: note.channelId },
+					select: { broadcastToPublicTimeline: true, federationEnabled: true, isArchived: true, allowRenoteToExternal: true },
+				});
+				shouldCheckSensitive = Boolean(ch?.broadcastToPublicTimeline || (ch?.federationEnabled && !ch.isArchived && ch.allowRenoteToExternal));
+			}
+			if (shouldCheckSensitive && this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords)) {
+				throw new IdentifiableError(NOTE_SENSITIVE_WORDS_ERROR_ID, 'Public note contains sensitive words');
+			}
 		}
 
 		let tags = data.apHashtags;
@@ -350,7 +358,17 @@ export class NoteUpdateService {
 		}
 
 		if (['public', 'home', 'followers'].includes(note.visibility)) dm.addFollowersRecipe();
-		if (note.visibility === 'public') this.relayService.deliverToRelays(user, noteActivity);
+		if (note.visibility === 'public') {
+			let shouldDeliverToRelays = note.channelId == null;
+			if (!shouldDeliverToRelays && note.channelId && this.channelsRepository) {
+				const ch = await this.channelsRepository.findOne({
+					where: { id: note.channelId },
+					select: { broadcastToPublicTimeline: true },
+				});
+				shouldDeliverToRelays = Boolean(ch?.broadcastToPublicTimeline);
+			}
+			if (shouldDeliverToRelays) this.relayService.deliverToRelays(user, noteActivity);
+		}
 		trackPromise(dm.execute());
 	}
 }

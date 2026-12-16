@@ -28,6 +28,7 @@ describe('ChannelEntityService pinned notes', () => {
 		notes.find.mockResolvedValue([lastNote, firstNote]);
 
 		noteEntities = mock<NoteEntityService>();
+		noteEntities.isVisibleForMe.mockResolvedValue(true);
 		type PackedNote = Awaited<ReturnType<NoteEntityService['packMany']>>[number];
 		noteEntities.packMany.mockImplementation(async entries => entries.map(note => mock<PackedNote>({ id: note.id })));
 

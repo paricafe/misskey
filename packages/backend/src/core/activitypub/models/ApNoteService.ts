@@ -26,7 +26,7 @@ import { UtilityService } from '@/core/UtilityService.js';
 import { bindThis } from '@/decorators.js';
 import { checkHttps } from '@/misc/check-https.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
-import { getOneApId, getApId, getOneApHrefNullable, validPost, isEmoji, getApType } from '../type.js';
+import { getOneApId, getApId, getApIds, getOneApHrefNullable, validPost, isEmoji, getApType } from '../type.js';
 import { ApLoggerService } from '../ApLoggerService.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { ApMfmService } from '../ApMfmService.js';
@@ -178,7 +178,10 @@ export class ApNoteService {
 
 		const noteAudience = await this.apAudienceService.parseAudience(actor, note.to, note.cc, resolver);
 		const visibleUsers = noteAudience.visibleUsers;
-		const visibility = noteAudience.visibility === 'specified' && visibleUsers.length === 0 && typeof value === 'string'
+		const targetsLocalChannel = this.channelFederationService
+			? [...getApIds(note.audience), ...getApIds(note.to), ...getApIds(note.cc)].some(u => this.channelFederationService!.parseLocalChannelIdFromUri(u) != null)
+			: false;
+		const visibility = noteAudience.visibility === 'specified' && visibleUsers.length === 0 && typeof value === 'string' && !targetsLocalChannel
 			? 'public'
 			: noteAudience.visibility;
 
@@ -235,7 +238,7 @@ export class ApNoteService {
 
 		const apEmojis = await this.extractEmojiNames(note.tag, actor.host);
 		const inboundChannel = this.channelFederationService
-			? await this.channelFederationService.resolveTargetChannelForInboundNote(actor, note, reply)
+			? await this.channelFederationService.resolveTargetChannelForInboundNote(actor, note, reply, visibility)
 			: null;
 
 		try {

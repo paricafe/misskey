@@ -247,6 +247,7 @@ export class ActivityPubServerService {
 	private async getUserNotesFromDb(ps: { untilId: string | null; sinceId: string | null; limit: number; userId: MiUser['id'] }) {
 		return await this.queryService.makePaginationQuery(this.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId)
 			.andWhere('note.userId = :userId', { userId: ps.userId })
+			.andWhere('note.channelId IS NULL')
 			.andWhere(new Brackets(qb => qb.where("note.visibility = 'public'").orWhere("note.visibility = 'home'")))
 			.andWhere('note.localOnly = FALSE')
 			.limit(ps.limit)
@@ -334,9 +335,16 @@ export class ActivityPubServerService {
 		}
 
 		const partOf = `${this.config.url}/channels/${channel.id}/outbox`;
+		const nonPureRenoteSql = '(note.renoteId IS NULL OR note.text IS NOT NULL OR note.fileIds != \'{}\' OR note.hasPoll = TRUE)';
+		const totalItems = await this.notesRepository.createQueryBuilder('note')
+			.where('note.channelId = :channelId', { channelId: channel.id })
+			.andWhere(new Brackets(qb => qb.where("note.visibility = 'public'").orWhere("note.visibility = 'home'")))
+			.andWhere('note.localOnly = FALSE')
+			.andWhere(nonPureRenoteSql)
+			.getCount();
 		if (page !== 'true') {
 			return this.replyAp(request, reply, this.apRendererService.renderOrderedCollection(
-				partOf, channel.notesCount, `${partOf}?page=true`, `${partOf}?page=true&since_id=000000000000000000000000`,
+				partOf, totalItems, `${partOf}?page=true`, `${partOf}?page=true&since_id=000000000000000000000000`,
 			), 180);
 		}
 
@@ -345,6 +353,7 @@ export class ActivityPubServerService {
 			.andWhere('note.channelId = :channelId', { channelId: channel.id })
 			.andWhere(new Brackets(qb => qb.where("note.visibility = 'public'").orWhere("note.visibility = 'home'")))
 			.andWhere('note.localOnly = FALSE')
+			.andWhere(nonPureRenoteSql)
 			.limit(limit)
 			.getMany();
 		if (sinceId) notes.reverse();
@@ -352,7 +361,7 @@ export class ActivityPubServerService {
 		const activities = notes.map(note => this.apRendererService.renderChannelAnnounce(channel, note));
 		return this.replyAp(request, reply, this.apRendererService.renderOrderedCollectionPage(
 			`${partOf}?${url.query({ page: 'true', since_id: sinceId, until_id: untilId })}`,
-			channel.notesCount, activities, partOf,
+			totalItems, activities, partOf,
 			notes.length ? `${partOf}?${url.query({ page: 'true', since_id: notes[0].id })}` : undefined,
 			notes.length ? `${partOf}?${url.query({ page: 'true', until_id: notes.at(-1)!.id })}` : undefined,
 		));

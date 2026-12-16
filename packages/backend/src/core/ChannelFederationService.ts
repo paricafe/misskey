@@ -20,6 +20,7 @@ import type {
 	MiNote,
 	MiUser,
 	NotesRepository,
+	PollsRepository,
 	UsedUsernamesRepository,
 	UsersRepository,
 } from '@/models/_.js';
@@ -28,6 +29,10 @@ import { IdService } from '@/core/IdService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { QueueService } from '@/core/QueueService.js';
 import { LoggerService } from '@/core/LoggerService.js';
+import { FanoutTimelineService } from '@/core/FanoutTimelineService.js';
+import { FeaturedService } from '@/core/FeaturedService.js';
+import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
+import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { getApId, getApIds, type IFollow, type IObject, type IPost } from '@/core/activitypub/type.js';
 import { bindThis } from '@/decorators.js';
@@ -77,6 +82,11 @@ export class ChannelFederationService {
 		private apRendererService: ApRendererService,
 		loggerService: LoggerService,
 		@Optional() @Inject(DI.followingsRepository) private followingsRepository?: FollowingsRepository,
+		@Optional() @Inject(DI.pollsRepository) private pollsRepository?: PollsRepository,
+		@Optional() private fanoutTimelineService?: FanoutTimelineService,
+		@Optional() private featuredService?: FeaturedService,
+		@Optional() private channelFollowingService?: ChannelFollowingService,
+		@Optional() private globalEventService?: GlobalEventService,
 	) {
 		this.logger = loggerService.getLogger('channel-federation');
 	}
@@ -154,6 +164,18 @@ export class ChannelFederationService {
 	}
 
 	@bindThis
+	public async reserveUsedHandle(handleLower: string): Promise<void> {
+		try {
+			await this.usedUsernamesRepository.insert({
+				createdAt: new Date(),
+				username: handleLower.toLowerCase(),
+			});
+		} catch (err) {
+			if (!isDuplicateKeyValueError(err)) throw err;
+		}
+	}
+
+	@bindThis
 	public generateKeypair(): { publicKeyPem: string; privateKeyPem: string } {
 		const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
 			modulusLength: 2048,
@@ -167,7 +189,14 @@ export class ChannelFederationService {
 	public async ensureChannelKeypair(channel: MiChannel): Promise<MiChannel> {
 		if (channel.publicKeyPem && channel.privateKeyPem) return channel;
 		const { publicKeyPem, privateKeyPem } = this.generateKeypair();
-		await this.channelsRepository.update({ id: channel.id }, { publicKeyPem, privateKeyPem });
+		const res = await this.channelsRepository.update(
+			{ id: channel.id, privateKeyPem: IsNull() },
+			{ publicKeyPem, privateKeyPem },
+		);
+		if (res.affected === 0) {
+			const existing = await this.channelsRepository.findOneBy({ id: channel.id });
+			if (existing?.publicKeyPem && existing.privateKeyPem) return existing;
+		}
 		return { ...channel, publicKeyPem, privateKeyPem };
 	}
 
@@ -245,8 +274,10 @@ export class ChannelFederationService {
 		actor: MiRemoteUser,
 		note: IPost,
 		reply: MiNote | null,
+		visibility?: MiNote['visibility'],
 	): Promise<MiChannel | null> {
 		if (!this.isGloballyEnabled()) return null;
+		if (visibility != null && visibility !== 'public' && visibility !== 'home') return null;
 
 		const candidateIds = new Set<string>();
 		for (const uri of [...getApIds(note.audience), ...getApIds(note.to), ...getApIds(note.cc)]) {
@@ -359,12 +390,26 @@ export class ChannelFederationService {
 	}
 
 	@bindThis
-	public async undoAnnounceNote(channel: MiChannel, note: Pick<MiNote, 'id' | 'uri' | 'userId'>): Promise<void> {
+	public async undoAnnounceNote(
+		channel: MiChannel,
+		note: Pick<MiNote, 'id' | 'uri' | 'userId'> & Partial<Pick<MiNote, 'userHost' | 'visibility' | 'localOnly' | 'renoteId' | 'text' | 'cw' | 'replyId' | 'fileIds' | 'hasPoll'>>,
+		author?: Pick<MiUser, 'id' | 'uri' | 'host'>,
+	): Promise<void> {
 		if (!this.isGloballyEnabled() || !channel.federationEnabled || !channel.privateKeyPem) return;
-		const inboxes = await this.collectRemoteFollowerInboxes(channel.id);
+		const noteLike = note as MiNote;
+		if (note.localOnly || (note.visibility != null && !['public', 'home'].includes(note.visibility))) return;
+		if (isRenote(noteLike) && !isQuote(noteLike)) return;
+
+		await this.redisClient.del(`pari:ap:ch:ann:${channel.id}:${note.id}`).catch(() => {});
+
+		const effectiveAuthor = author ?? { id: note.userId, host: note.userHost ?? null };
+		const inboxes = await this.collectRemoteFollowerInboxes(channel.id, effectiveAuthor);
 		if (inboxes.size === 0) return;
 
-		const announce = this.apRendererService.renderChannelAnnounce(channel, note);
+		const authorUri = effectiveAuthor.host != null
+			? author?.uri ?? undefined
+			: `${this.config.url}/users/${note.userId}`;
+		const announce = this.apRendererService.renderChannelAnnounce(channel, note, authorUri);
 		const undo = this.apRendererService.addContext(this.apRendererService.renderChannelUndo(announce, channel));
 		await this.queueService.deliverMany({ id: channel.id, actorType: 'channel' }, undo, inboxes);
 	}
@@ -384,14 +429,38 @@ export class ChannelFederationService {
 	@bindThis
 	public async removeNoteFromChannel(channel: MiChannel, note: MiNote): Promise<void> {
 		if (note.channelId !== channel.id) return;
-		const res = await this.notesRepository.update({ id: note.id, channelId: channel.id }, { channelId: null });
+		const notePatch: Partial<MiNote> = { channelId: null };
+		if (note.visibility === 'specified') {
+			notePatch.visibleUserIds = [];
+		} else if (note.visibility === 'public' && !channel.broadcastToPublicTimeline) {
+			notePatch.visibility = 'home';
+		}
+
+		const res = await this.notesRepository.update({ id: note.id, channelId: channel.id }, notePatch);
 		if (res.affected === 1) {
-			await this.channelsRepository.createQueryBuilder()
-				.update()
-				.set({ notesCount: () => 'GREATEST("notesCount" - 1, 0)' })
-				.where('id = :id', { id: channel.id })
-				.execute();
-			await this.undoAnnounceNote(channel, note).catch(err => {
+			if (note.visibility === 'public' || note.visibility === 'home') {
+				await this.channelsRepository.createQueryBuilder()
+					.update()
+					.set({ notesCount: () => 'GREATEST("notesCount" - 1, 0)' })
+					.where('id = :id', { id: channel.id })
+					.execute();
+			}
+			if (Array.isArray(channel.pinnedNoteIds) && channel.pinnedNoteIds.includes(note.id)) {
+				const nextPinned = channel.pinnedNoteIds.filter(id => id !== note.id);
+				await this.channelsRepository.update({ id: channel.id }, { pinnedNoteIds: nextPinned });
+			}
+			if (note.hasPoll && this.pollsRepository) {
+				await this.pollsRepository.update({ noteId: note.id, channelId: channel.id }, { channelId: null }).catch(() => {});
+			}
+			await Promise.all([
+				this.fanoutTimelineService?.remove(`channelTimeline:${channel.id}`, note.id).catch(() => {}),
+				this.fanoutTimelineService?.remove(`userTimelineWithChannel:${note.userId}`, note.id).catch(() => {}),
+				this.featuredService?.removeInChannelNoteFromRanking(channel.id, note.id).catch(() => {}),
+			]);
+			const author = note.userHost != null
+				? (await this.usersRepository.findOne({ where: { id: note.userId }, select: { id: true, uri: true, host: true } })) ?? undefined
+				: { id: note.userId, uri: null, host: null };
+			await this.undoAnnounceNote(channel, note, author).catch(err => {
 				this.logger.warn(`Failed to undo channel Announce for note ${note.id}: ${err}`);
 			});
 		}
@@ -426,6 +495,8 @@ export class ChannelFederationService {
 		// Remove blocked user / host followers from channel_following so they stop receiving broadcasts.
 		if (userId) {
 			await this.channelFollowingsRepository.delete({ followeeId: channel.id, followerId: userId });
+			await this.channelFollowingService?.userFollowingChannelsCache.delete(userId).catch(() => {});
+			this.globalEventService?.publishInternalEvent('unfollowChannel', { userId, channelId: channel.id });
 		} else if (host) {
 			await this.channelFollowingsRepository.createQueryBuilder()
 				.delete()

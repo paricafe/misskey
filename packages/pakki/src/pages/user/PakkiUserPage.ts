@@ -206,7 +206,7 @@ export function usePakkiUserLoader(acct: string) {
 				}).catch(() => null);
 				if (!mountedRef.current || gen !== requestGenRef.current) return;
 				if (channel != null && bridge?.actions.navigate) {
-					bridge.actions.navigate(`/channels/${channel.id}`);
+					bridge.actions.navigate(`/channels/${channel.id}`, { mode: 'replace' });
 					return;
 				}
 			}

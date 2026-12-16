@@ -172,6 +172,7 @@ export const channelsEndpoints = {
 		errors: {
 			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', 'c0031718-d573-4e85-928e-10039f1fbb68'),
 			alreadyFollowing: err('ALREADY_FOLLOWING', 'You are already following that channel.', '7db31665-651e-40c1-8e6e-28e9ad829a2d'),
+			blocked: err('BLOCKED_BY_CHANNEL', 'You are blocked from following this channel.', 'c6c8e0b2-0f45-4c8d-b56d-401c78c8b105'),
 		},
 	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
 		const channel = await ctx.channelsRepository.findOneBy({
@@ -180,6 +181,10 @@ export const channelsEndpoints = {
 
 		if (channel == null) {
 			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		if (await ctx.channelFederationService.isBlocked(channel.id, me)) {
+			throw new ApiError(ext.errors.blocked);
 		}
 
 		try {
@@ -455,10 +460,15 @@ export const channelsEndpoints = {
 					excludePureRenotes: false,
 					ignoreAuthorChannelFromMute: true,
 					noteFilter: (note) => {
+						if (note.channelId !== channel.id) return false;
 						if (note.visibility === 'public' || note.visibility === 'home') return true;
 						if (me == null) return false;
 						if (note.userId === me.id) return true;
-						if (note.visibility === 'followers') return followingMap != null && Object.hasOwn(followingMap, note.userId);
+						if (note.visibility === 'followers') {
+							return (followingMap != null && Object.hasOwn(followingMap, note.userId))
+								|| note.replyUserId === me.id
+								|| note.mentions.includes(me.id);
+						}
 						if (note.visibility === 'specified') return note.visibleUserIds.includes(me.id);
 						return false;
 					},
@@ -555,7 +565,7 @@ export const channelsEndpoints = {
 		}
 
 		let banner = undefined;
-		if (ps.bannerId != null) {
+		if (ps.bannerId != null && ps.bannerId !== channel.bannerId) {
 			banner = await ctx.driveFilesRepository.findOneBy({
 				id: ps.bannerId,
 				userId: me.id,
@@ -569,7 +579,7 @@ export const channelsEndpoints = {
 		}
 
 		let avatar = undefined;
-		if (ps.avatarId != null) {
+		if (ps.avatarId != null && ps.avatarId !== channel.avatarId) {
 			avatar = await ctx.driveFilesRepository.findOneBy({
 				id: ps.avatarId,
 				userId: me.id,
@@ -582,9 +592,10 @@ export const channelsEndpoints = {
 			avatar = null;
 		}
 
-		const nextIsArchived = typeof ps.isArchived === 'boolean' ? ps.isArchived : channel.isArchived;
-		const nextAllowRenoteToExternal = typeof ps.allowRenoteToExternal === 'boolean' ? ps.allowRenoteToExternal : channel.allowRenoteToExternal;
-		let nextFederationEnabled = typeof ps.federationEnabled === 'boolean' ? ps.federationEnabled : channel.federationEnabled;
+		const nextIsArchived = typeof ps.isArchived === 'boolean' ? ps.isArchived : channel.isArchived === true;
+		const nextAllowRenoteToExternal = typeof ps.allowRenoteToExternal === 'boolean' ? ps.allowRenoteToExternal : channel.allowRenoteToExternal !== false;
+		const currentFederationEnabled = channel.federationEnabled === true;
+		let nextFederationEnabled = typeof ps.federationEnabled === 'boolean' ? ps.federationEnabled : currentFederationEnabled;
 		if (nextIsArchived || !nextAllowRenoteToExternal) {
 			if (ps.federationEnabled === true) {
 				throw new ApiError(nextIsArchived ? ext.errors.archivedChannel : ext.errors.requiresExternalRenote);
@@ -638,16 +649,19 @@ export const channelsEndpoints = {
 			...(typeof ps.isSensitive === 'boolean' ? { isSensitive: ps.isSensitive } : {}),
 			...(typeof ps.allowRenoteToExternal === 'boolean' ? { allowRenoteToExternal: ps.allowRenoteToExternal } : {}),
 			...(typeof ps.broadcastToPublicTimeline === 'boolean' ? { broadcastToPublicTimeline: ps.broadcastToPublicTimeline } : {}),
-			...(nextFederationEnabled !== channel.federationEnabled ? { federationEnabled: nextFederationEnabled } : {}),
+			...(nextFederationEnabled !== currentFederationEnabled ? { federationEnabled: nextFederationEnabled } : {}),
 			...(ps.postPolicy !== undefined ? { postPolicy: ps.postPolicy } : {}),
 			...handlePatch,
 			...keypairPatch,
 		});
 
 		const updated = await ctx.channelsRepository.findOneByOrFail({ id: channel.id });
+		if (channel.federationEnabled && channel.handleLower && updated != null && updated.handleLower !== channel.handleLower) {
+			await ctx.channelFederationService?.reserveUsedHandle(channel.handleLower);
+		}
 		const metadataChanged = ps.name !== undefined || ps.description !== undefined || banner !== undefined || avatar !== undefined || ps.postPolicy !== undefined || ps.handle !== undefined;
-		if (updated.federationEnabled && metadataChanged) {
-			void ctx.channelFederationService.broadcastChannelUpdate(updated).catch(() => {});
+		if (updated?.federationEnabled && metadataChanged) {
+			void ctx.channelFederationService?.broadcastChannelUpdate(updated).catch(() => {});
 		}
 
 		return await ctx.channelEntityService.pack(updated, me);

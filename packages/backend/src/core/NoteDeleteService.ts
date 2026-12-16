@@ -79,9 +79,9 @@ export class NoteDeleteService {
 					: this.apRendererService.renderDelete(this.apRendererService.renderTombstone(`${this.config.url}/notes/${note.id}`), user));
 				void this.deliverToConcerned(user, note, content);
 			}
-			if (note.channelId && !note.localOnly && this.channelsRepository && this.channelFederationService) {
+			if (note.channelId && !note.localOnly && ['public', 'home'].includes(note.visibility) && (!isRenote(note) || isQuote(note)) && this.channelsRepository && this.channelFederationService) {
 				void this.channelsRepository.findOneBy({ id: note.channelId }).then(async channel => {
-					if (channel?.federationEnabled) await this.channelFederationService!.undoAnnounceNote(channel, note);
+					if (channel?.federationEnabled) await this.channelFederationService!.undoAnnounceNote(channel, note, user);
 				}).catch(() => {});
 			}
 			this.notesChart.update(note, false);

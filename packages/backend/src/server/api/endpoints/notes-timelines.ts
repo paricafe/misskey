@@ -86,6 +86,34 @@ function followerReplyFilter(followings: Record<string, unknown>, me: MiLocalUse
 	};
 }
 
+function homeTimelineNoteFilter(
+	followings: Record<string, unknown>,
+	followingChannels: Set<string>,
+	me: MiLocalUser,
+	includeLocalPublic: boolean,
+) {
+	const checkFollowerReply = followerReplyFilter(followings, me);
+	return (note: MiNote) => {
+		if (!checkFollowerReply(note)) return false;
+		if (note.visibility === 'followers') {
+			const canViewFollowers = note.userId === me.id
+				|| Object.hasOwn(followings, note.userId)
+				|| note.replyUserId === me.id
+				|| note.mentions.includes(me.id);
+			if (!canViewFollowers) return false;
+		} else if (note.visibility === 'specified') {
+			if (note.userId !== me.id && !note.visibleUserIds.includes(me.id)) return false;
+		}
+		if (note.channelId == null) return true;
+		if (note.visibility === 'followers' || note.visibility === 'specified') return true;
+		if (followingChannels.has(note.channelId)) return true;
+		if (note.visibility === 'public' && note.channel?.broadcastToPublicTimeline === true) {
+			return includeLocalPublic || note.userId === me.id || Object.hasOwn(followings, note.userId);
+		}
+		return false;
+	};
+}
+
 type HomeTimelineDbParams = {
 	untilId: string | null;
 	sinceId: string | null;
@@ -165,7 +193,8 @@ export const notesTimelinesEndpoints = {
 	}, []), async (ps, me, ctx) => {
 		const query = createTimelineQuery(ctx, ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 			.andWhere('note.visibility = \'public\'')
-			.andWhere('note.localOnly = FALSE');
+			.andWhere('note.localOnly = FALSE')
+			.andWhere('(note.channelId IS NULL OR channel.broadcastToPublicTimeline = TRUE)');
 
 		if (ps.local) query.andWhere('note.userHost IS NULL');
 		if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
@@ -252,7 +281,6 @@ export const notesTimelinesEndpoints = {
 					? [`homeTimeline:${me.id}`, 'localTimeline', 'localTimelineWithReplies']
 					: [`homeTimeline:${me.id}`, 'localTimeline', `localTimelineWithReplyTo:${me.id}`];
 
-			const checkFollowerReply = followerReplyFilter(followings, me);
 			const redisTimeline = await ctx.fanoutTimelineEndpointService.timeline({
 				untilId,
 				sinceId,
@@ -263,13 +291,7 @@ export const notesTimelinesEndpoints = {
 				useDbFallback: ctx.serverSettings.enableFanoutTimelineDbFallback,
 				alwaysIncludeMyNotes: true,
 				excludePureRenotes: !ps.withRenotes,
-				noteFilter: (note) => checkFollowerReply(note) && (
-					note.channelId == null
-					|| note.visibility === 'followers'
-					|| note.visibility === 'specified'
-					|| (note.visibility === 'public' && note.channel?.broadcastToPublicTimeline === true)
-					|| followingChannels.has(note.channelId)
-				),
+				noteFilter: homeTimelineNoteFilter(followings, followingChannels, me, true),
 				dbFallback: (uId, sId, limit) => queryHomeTimelineDb(ctx, { ...ps, untilId: uId, sinceId: sId, limit, withRenotes: true }, me, true),
 			});
 
@@ -375,7 +397,10 @@ export const notesTimelinesEndpoints = {
 				return await ctx.noteEntityService.packMany(timeline, me);
 			}
 
-			const [followings] = await Promise.all([ctx.cacheService.userFollowingsCache.fetch(me.id)]);
+			const [followings, followingChannels] = await Promise.all([
+				ctx.cacheService.userFollowingsCache.fetch(me.id),
+				ctx.channelFollowingService.userFollowingChannelsCache.fetch(me.id),
+			]);
 			const timeline = ctx.fanoutTimelineEndpointService.timeline({
 				untilId,
 				sinceId,
@@ -386,7 +411,7 @@ export const notesTimelinesEndpoints = {
 				redisTimelines: ps.withFiles ? [`homeTimelineWithFiles:${me.id}`] : [`homeTimeline:${me.id}`],
 				alwaysIncludeMyNotes: true,
 				excludePureRenotes: !ps.withRenotes,
-				noteFilter: followerReplyFilter(followings, me),
+				noteFilter: homeTimelineNoteFilter(followings, followingChannels, me, false),
 				dbFallback: (uId, sId, limit) => queryHomeTimelineDb(ctx, { ...ps, untilId: uId, sinceId: sId, limit }, me, false),
 			});
 

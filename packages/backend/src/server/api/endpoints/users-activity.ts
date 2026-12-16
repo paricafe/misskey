@@ -388,7 +388,7 @@ export const usersActivityEndpoints = {
 					noteFilter: note => {
 						if (note.channel?.isSensitive && !isSelf) return false;
 						if (note.visibility === 'specified' && (!me || (me.id !== note.userId && !note.visibleUserIds.some(v => v === me.id)))) return false;
-						if (note.visibility === 'followers' && !isFollowing && !isSelf) return false;
+						if (note.visibility === 'followers' && !isFollowing && !isSelf && (!me || (note.replyUserId !== me.id && !note.mentions.includes(me.id)))) return false;
 
 						return true;
 					},

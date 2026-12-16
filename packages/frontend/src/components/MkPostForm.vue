@@ -553,7 +553,7 @@ if ($i.isSilenced && visibility.value === 'public') {
 }
 
 if (targetChannel.value) {
-	visibility.value = 'public';
+	visibility.value = $i.isSilenced ? 'home' : 'public';
 	localOnly.value = !targetChannel.value.federationEnabled;
 }
 
@@ -720,8 +720,7 @@ function setVisibility() {
 
 async function toggleLocalOnly() {
 	if (props.updateMode) return;
-	if (targetChannel.value) {
-		visibility.value = 'public';
+	if (targetChannel.value && !targetChannel.value.federationEnabled && (visibility.value === 'public' || visibility.value === 'home')) {
 		localOnly.value = true;
 		return;
 	}

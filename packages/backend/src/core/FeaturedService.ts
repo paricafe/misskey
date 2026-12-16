@@ -113,6 +113,11 @@ export class FeaturedService {
 	}
 
 	@bindThis
+	public removeInChannelNoteFromRanking(channelId: MiNote['channelId'], noteId: MiNote['id']): Promise<void> {
+		return this.removeFromRanking(`featuredInChannelNotesRanking:${channelId}`, GLOBAL_NOTES_RANKING_WINDOW, noteId);
+	}
+
+	@bindThis
 	public removeHashtagsFromRanking(hashtag: string): Promise<void> {
 		return this.removeFromRanking('featuredHashtagsRanking', HASHTAG_RANKING_WINDOW, hashtag);
 	}

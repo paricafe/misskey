@@ -47,6 +47,7 @@ export const notesDmEndpoints = {
 		function applyDirectMessageFilter(query: ReturnType<NotesRepository['createQueryBuilder']>, me: Pick<MiUser, 'id'>) {
 			return query
 				.andWhere('note.visibility = \'specified\'')
+				.andWhere('note.channelId IS NULL')
 				.andWhere(new Brackets(qb => {
 					qb
 						.where('note.userId = :meId')
@@ -82,6 +83,7 @@ export const notesDmEndpoints = {
 
 			query
 				.andWhere('note.visibility = \'specified\'')
+				.andWhere('note.channelId IS NULL')
 				.andWhere('note.visibleUserIds <@ :pairIds', { pairIds: [me.id, other.id] })
 				.andWhere(new Brackets(qb => {
 					qb
@@ -136,6 +138,7 @@ export const notesDmEndpoints = {
 
 			query
 				.andWhere('note.visibility = \'specified\'')
+				.andWhere('note.channelId IS NULL')
 				.andWhere(new Brackets(qb => {
 					qb
 						.where('note.userId = :meId', { meId: me.id })

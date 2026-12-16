@@ -278,6 +278,7 @@ export function PakkiChannelEditorPage({
 				channelId: decodedId,
 				pinnedNoteIds,
 			});
+			bridge?.actions.invalidateCache?.('followedChannels');
 			return;
 		}
 
@@ -300,8 +301,10 @@ export function PakkiChannelEditorPage({
 			channelId: decodedId,
 			isArchived: true,
 		});
+		setFederationEnabled(false);
+		bridge?.actions.invalidateCache?.('followedChannels');
 		await pakkiSuccess();
-	}, [decodedId, name]);
+	}, [bridge, decodedId, name]);
 
 	return h(PakkiPageWithHeader, {
 		metadata,
