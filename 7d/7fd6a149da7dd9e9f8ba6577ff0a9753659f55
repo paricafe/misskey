@@ -1,0 +1,80 @@
+packages/frontend/src/composables/use-note.ts
+  08e1bb81a68d1883 22,418,422,489,499
+packages/frontend/test/unit/note-capture.test.ts
+  08e1bb81a68d1883 14-15,518,520,524-531,534-537,539-590
+packages/frontend/src/components/MkReactionsViewer.reaction.vue
+  08e1bb81a68d1883 43,93,97,101,103-107,109-110,112-113,116,118-120,122-123
+packages/frontend/src/composables/use-note-capture.ts
+  08e1bb81a68d1883 24,47-84,360,376,381-391,399,401-408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "7d7fd6a149da7dd9e9f8ba6577ff0a9753659f55",
+  "prompts": {
+    "08e1bb81a68d1883": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f49-2bba-7143-8fe4-0617e413cd4c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 366,
+      "total_deletions": 248,
+      "accepted_lines": 359,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/composables/use-note.ts": {
+          "additions": 5,
+          "deletions": 37,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/overlays/compose-viewport.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/core-routes.ts": {
+          "additions": 4,
+          "deletions": 20,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 55,
+          "deletions": 47,
+          "accepted_lines": 53
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "additions": 127,
+          "deletions": 2,
+          "accepted_lines": 126
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 66,
+          "deletions": 26,
+          "accepted_lines": 62
+        },
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "additions": 68,
+          "deletions": 4,
+          "accepted_lines": 68
+        },
+        "packages/frontend/src/components/MkReactionsViewer.reaction.vue": {
+          "additions": 19,
+          "deletions": 103,
+          "accepted_lines": 19
+        },
+        "packages/pakki/test/pakki-overlays-components.test.ts": {
+          "additions": 14,
+          "deletions": 8,
+          "accepted_lines": 14
+        }
+      }
+    }
+  }
+}
