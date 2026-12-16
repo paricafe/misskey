@@ -2470,6 +2470,10 @@ _channel:
   federationBlockEmpty: "ブロック中のユーザー・サーバーはありません"
   federationRemoveNote: "チャンネルからノートを外す"
   federationRemoveNoteButton: "ノートを外す"
+  federationAvatar: "連合用アイコン"
+  federationAvatarDescription: "他サーバーでチャンネルアカウントとして表示されるアイコンです。未設定の場合はバナー画像が使用されます。"
+  setAvatar: "アイコンを設定"
+  removeAvatar: "アイコンを削除"
 
 _menuDisplay:
   sideFull: "横"

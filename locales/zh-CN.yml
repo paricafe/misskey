@@ -2317,6 +2317,10 @@ _channel:
   federationBlockEmpty: "当前没有已封禁的用户或实例"
   federationRemoveNote: "将帖子移出本频道"
   federationRemoveNoteButton: "移出帖子"
+  federationAvatar: "跨站转发头像"
+  federationAvatarDescription: "设置频道在外站显示为群组账号时的头像；未设置时默认使用频道横幅或站点图标。"
+  setAvatar: "设置头像"
+  removeAvatar: "移除头像"
 _menuDisplay:
   sideFull: "横向"
   sideIcon: "横向（图标）"

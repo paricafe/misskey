@@ -214,6 +214,8 @@ function makeChannel(overrides: Partial<MiChannel> = {}): MiChannel {
 		description: 'Pour-over chat',
 		bannerId: null,
 		banner: null,
+		avatarId: null,
+		avatar: null,
 		pinnedNoteIds: [],
 		color: '#86b300',
 		isArchived: false,

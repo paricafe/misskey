@@ -2317,6 +2317,10 @@ _channel:
   federationBlockEmpty: "No blocked users or servers"
   federationRemoveNote: "Remove a note from this channel"
   federationRemoveNoteButton: "Remove note"
+  federationAvatar: "Federation avatar"
+  federationAvatarDescription: "Avatar shown for this channel's federated actor on remote servers. Falls back to the channel banner if unset."
+  setAvatar: "Set avatar"
+  removeAvatar: "Remove avatar"
 _menuDisplay:
   sideFull: "Side"
   sideIcon: "Side (Icons)"

@@ -19,10 +19,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.bannerFade"></div>
 				</div>
 				<div v-if="channel.federationEnabled && channel.federatedAddress" :class="$style.federationBar">
+					<img v-if="channel.avatarUrl" :src="channel.avatarUrl" :class="$style.federationAvatar"/>
 					<span :class="$style.federationBadge">
 						<i class="ti ti-world"></i> {{ i18n.ts._channel.federatedBadge }}
 					</span>
-					<code :class="$style.federationAddress">{{ channel.federatedAddress }}</code>
+					<code :class="$style.federationAddress" style="cursor: pointer;" @click="copyFederatedAddress()">{{ channel.federatedAddress }}</code>
 					<MkButton small rounded @click="copyFederatedAddress()">
 						<i class="ti ti-copy"></i> {{ i18n.ts.copy }}
 					</MkButton>
@@ -397,6 +398,14 @@ definePage(() => ({
 	gap: 8px;
 	padding: 12px 16px;
 	border-bottom: solid 0.5px var(--MI_THEME-divider);
+}
+
+.federationAvatar {
+	width: 24px;
+	height: 24px;
+	border-radius: 999px;
+	object-fit: cover;
+	flex-shrink: 0;
 }
 
 .federationBadge {

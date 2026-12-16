@@ -41,6 +41,8 @@ export const packedChannelSchema = s.bareObj({
 	userId: s.idN(),
 	bannerUrl: s.urlN(),
 	bannerId: s.idN(),
+	avatarUrl: s.urlN(),
+	avatarId: s.idN(),
 	pinnedNoteIds: s.arr({ type: 'string', format: 'id' }),
 	color: s.str(),
 	isArchived: s.bool(),

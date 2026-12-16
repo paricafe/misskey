@@ -34,6 +34,8 @@ export function channel(id = 'somechannelid', name = 'Some Channel', bannerUrl: 
 		userId: null,
 		bannerUrl,
 		bannerId: null,
+		avatarUrl: null,
+		avatarId: null,
 		pinnedNoteIds: [],
 		color: '#000',
 		isArchived: false,

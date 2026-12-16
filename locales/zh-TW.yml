@@ -2317,6 +2317,10 @@ _channel:
   federationBlockEmpty: "目前沒有已封鎖的使用者或伺服器"
   federationRemoveNote: "將貼文移出本頻道"
   federationRemoveNoteButton: "移出貼文"
+  federationAvatar: "跨站轉發頭像"
+  federationAvatarDescription: "設定頻道在外站顯示為群組帳號時的頭像；未設定時預設使用頻道橫幅或站點圖示。"
+  setAvatar: "設定頭像"
+  removeAvatar: "移除頭像"
 _menuDisplay:
   sideFull: "橫向"
   sideIcon: "橫向（圖示）"

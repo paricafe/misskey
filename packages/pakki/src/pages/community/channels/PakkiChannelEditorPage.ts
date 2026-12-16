@@ -53,6 +53,8 @@ export function PakkiChannelEditorPage({
 	const [description, setDescription] = useState<string>('');
 	const [bannerId, setBannerId] = useState<string | null>(null);
 	const [bannerUrl, setBannerUrl] = useState<string | null>(null);
+	const [avatarId, setAvatarId] = useState<string | null>(null);
+	const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 	const [color, setColor] = useState('#000000');
 	const [isSensitive, setIsSensitive] = useState(false);
 	const [allowRenoteToExternal, setAllowRenoteToExternal] = useState(true);
@@ -94,6 +96,8 @@ export function PakkiChannelEditorPage({
 				setDescription(res.description ?? '');
 				setBannerId(res.bannerId);
 				setBannerUrl(res.bannerUrl);
+				setAvatarId(res.avatarId ?? null);
+				setAvatarUrl(res.avatarUrl ?? null);
 				setColor(normalizeHexColor(res.color));
 				setIsSensitive(res.isSensitive);
 				setAllowRenoteToExternal(res.allowRenoteToExternal);
@@ -138,6 +142,24 @@ export function PakkiChannelEditorPage({
 		};
 	}, [bannerId]);
 
+	useEffect(() => {
+		if (!avatarId) {
+			setAvatarUrl(null);
+			return;
+		}
+		let cancelled = false;
+		void pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: avatarId })
+			.then((file) => {
+				if (!cancelled && file?.url) {
+					setAvatarUrl(file.url);
+				}
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [avatarId]);
+
 	const handleSetBanner = useCallback(async (ev: ReactMouseEvent<HTMLElement>) => {
 		const file = await selectFile({
 			anchorElement: ev.currentTarget,
@@ -154,6 +176,24 @@ export function PakkiChannelEditorPage({
 	const handleRemoveBanner = useCallback(() => {
 		setBannerId(null);
 		setBannerUrl(null);
+	}, []);
+
+	const handleSetAvatar = useCallback(async (ev: ReactMouseEvent<HTMLElement>) => {
+		const file = await selectFile({
+			anchorElement: ev.currentTarget,
+			multiple: false,
+		});
+		if (file?.id) {
+			setAvatarId(file.id);
+			if (file.url) {
+				setAvatarUrl(file.url);
+			}
+		}
+	}, []);
+
+	const handleRemoveAvatar = useCallback(() => {
+		setAvatarId(null);
+		setAvatarUrl(null);
 	}, []);
 
 	const handleAddPinnedNote = useCallback(async () => {
@@ -220,6 +260,7 @@ export function PakkiChannelEditorPage({
 			name,
 			description: description.length > 0 ? description : null,
 			bannerId,
+			avatarId,
 			color: normalizeHexColor(color),
 			isSensitive,
 			allowRenoteToExternal,
@@ -242,7 +283,7 @@ export function PakkiChannelEditorPage({
 			bridge?.actions.invalidateCache?.('followedChannels');
 			bridge?.actions.navigate(`/channels/${created.id}`);
 		}
-	}, [allowRenoteToExternal, bannerId, bridge, color, decodedId, description, federationEnabled, handleSlug, isSensitive, name, pinnedNoteIds, postPolicy]);
+	}, [allowRenoteToExternal, avatarId, bannerId, bridge, color, decodedId, description, federationEnabled, handleSlug, isSensitive, name, pinnedNoteIds, postPolicy]);
 
 	const handleArchive = useCallback(async () => {
 		if (!decodedId) return;
@@ -329,6 +370,24 @@ export function PakkiChannelEditorPage({
 					label: pakkiI18n.ts._channel.federationPostPolicy,
 					onChange: setPostPolicy,
 				}),
+				(federationEnabled || handleSlug.length > 0) && h('div', { className: styles.editorAvatarRow },
+					h('div', { className: styles.editorAvatarLabel }, pakkiI18n.ts._channel.federationAvatar),
+					h('div', { className: styles.editorAvatarCaption }, pakkiI18n.ts._channel.federationAvatarDescription),
+					h('div', { className: styles.editorAvatarControls },
+						avatarUrl && h('img', { src: avatarUrl, alt: '', className: styles.editorAvatarPreview }),
+						avatarId == null
+							? h(PakkiButton, {
+								disabled: !federationEnabled,
+								onClick: (ev) => {
+									void handleSetAvatar(ev);
+								},
+							}, h('i', { className: 'ti ti-plus', 'aria-hidden': true }), ' ', pakkiI18n.ts._channel.setAvatar)
+							: h(PakkiButton, {
+								disabled: !federationEnabled,
+								onClick: handleRemoveAvatar,
+							}, h('i', { className: 'ti ti-trash', 'aria-hidden': true }), ' ', pakkiI18n.ts._channel.removeAvatar),
+					),
+				),
 				h('div', null,
 					bannerId == null
 						? h(PakkiButton, {

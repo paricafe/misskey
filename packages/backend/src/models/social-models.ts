@@ -145,6 +145,8 @@ export class MiChannel {
 	@vcN(2048, { comment: 'The description of the Channel.' }) public description: string | null;
 	@colIdN({ comment: 'The ID of banner Channel.' }) public bannerId: MiDriveFile['id'] | null;
 	@fkMany(() => MiDriveFile, { onDelete: 'SET NULL' }) public banner: MiDriveFile | null;
+	@colIdN({ comment: 'The ID of avatar DriveFile for federated Channel actor.' }) public avatarId: MiDriveFile['id'] | null;
+	@fkMany(() => MiDriveFile, { onDelete: 'SET NULL' }) public avatar: MiDriveFile | null;
 	@vcArr(128) public pinnedNoteIds: string[];
 	@vc(16, { default: '#86b300' }) public color: string;
 	@bool(false, { idx: true }) public isArchived: boolean;

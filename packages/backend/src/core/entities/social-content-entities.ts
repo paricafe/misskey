@@ -115,7 +115,10 @@ export class ChannelEntityService {
 	): Promise<Packed<'Channel'>> {
 		const channel = await loadEntity(this.channelsRepository, src);
 		const bannerFile = channel.bannerId
-			? opts?.bannerFiles?.get(channel.bannerId) ?? await this.driveFilesRepository.findOneByOrFail({ id: channel.bannerId })
+			? opts?.bannerFiles?.get(channel.bannerId) ?? await this.driveFilesRepository.findOneBy({ id: channel.bannerId })
+			: null;
+		const avatarFile = channel.avatarId
+			? opts?.bannerFiles?.get(channel.avatarId) ?? await this.driveFilesRepository.findOneBy({ id: channel.avatarId })
 			: null;
 
 		let isFollowing = false;
@@ -149,6 +152,8 @@ export class ChannelEntityService {
 			userId: channel.userId,
 			bannerUrl: bannerFile ? this.driveFileEntityService.getPublicUrl(bannerFile) : null,
 			bannerId: channel.bannerId,
+			avatarUrl: avatarFile ? this.driveFileEntityService.getPublicUrl(avatarFile, 'avatar') : null,
+			avatarId: channel.avatarId ?? null,
 			pinnedNoteIds,
 			color: channel.color,
 			isArchived: channel.isArchived,
@@ -176,11 +181,11 @@ export class ChannelEntityService {
 		const channels = (await resolveEntitiesById(this.channelsRepository, src)).sort((a, b) => a.id.localeCompare(b.id));
 		if (channels.length === 0) return [];
 		const channelIds = channels.map(it => it.id);
-		const bannerIds = channels.map(it => it.bannerId).filter((id): id is string => id != null);
+		const fileIds = [...new Set(channels.flatMap(it => [it.bannerId, it.avatarId]).filter((id): id is string => id != null))];
 		const pinnedIds = detailed ? [...new Set(channels.flatMap(getPinnedNoteIds))] : [];
 
 		const [bannerFiles, followings, favorites, muting, pinnedNotes] = await Promise.all([
-			bannerIds.length > 0 ? this.driveFilesRepository.findBy({ id: In(bannerIds) }).then(xs => indexBy(xs, x => x.id)) : new Map<string, MiDriveFile>(),
+			fileIds.length > 0 ? this.driveFilesRepository.findBy({ id: In(fileIds) }).then(xs => indexBy(xs, x => x.id)) : new Map<string, MiDriveFile>(),
 			me ? this.channelFollowingsRepository.findBy({ followerId: me.id, followeeId: In(channelIds) }).then(xs => new Set(xs.map(x => x.followeeId))) : new Set<string>(),
 			me ? this.channelFavoritesRepository.findBy({ userId: me.id, channelId: In(channelIds) }).then(xs => new Set(xs.map(x => x.channelId))) : new Set<string>(),
 			me ? this.channelMutingRepository.findBy({ userId: me.id, channelId: In(channelIds) }).then(xs => new Set(xs.map(x => x.channelId))) : new Set<string>(),

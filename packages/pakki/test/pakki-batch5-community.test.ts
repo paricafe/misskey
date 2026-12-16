@@ -92,7 +92,7 @@ function makeChannel(overrides: Partial<Misskey.entities.Channel> = {}): Misskey
 	return {
 		id: 'ch-1', createdAt: '2026-01-01T00:00:00.000Z', lastNotedAt: '2026-02-01T12:00:00.000Z',
 		name: 'General', description: 'Welcome to general channel', userId: 'u1', bannerUrl: null,
-		bannerId: null, pinnedNoteIds: [], pinnedNotes: [], color: '#000', isArchived: false,
+		bannerId: null, avatarUrl: null, avatarId: null, pinnedNoteIds: [], pinnedNotes: [], color: '#000', isArchived: false,
 		usersCount: 12, notesCount: 34, isSensitive: false, allowRenoteToExternal: true,
 		federationEnabled: false, handle: null, postPolicy: 'followers', federatedAddress: null,
 		isFollowing: false, isFavorited: false, isMuting: false,

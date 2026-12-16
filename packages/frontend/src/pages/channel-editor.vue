@@ -43,6 +43,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkSelect v-model="postPolicy" :items="postPolicyItems" :disabled="!federationEnabled">
 					<template #label>{{ i18n.ts._channel.federationPostPolicy }}</template>
 				</MkSelect>
+
+				<div :class="$style.avatarRow">
+					<div :class="$style.avatarLabel">{{ i18n.ts._channel.federationAvatar }}</div>
+					<div :class="$style.avatarCaption">{{ i18n.ts._channel.federationAvatarDescription }}</div>
+					<div :class="$style.avatarControls">
+						<img v-if="avatarUrl" :src="avatarUrl" :class="$style.avatarPreview"/>
+						<MkButton v-if="avatarId == null" :disabled="!federationEnabled" @click="setAvatarImage">
+							<i class="ti ti-plus"></i> {{ i18n.ts._channel.setAvatar }}
+						</MkButton>
+						<MkButton v-else :disabled="!federationEnabled" @click="removeAvatarImage()">
+							<i class="ti ti-trash"></i> {{ i18n.ts._channel.removeAvatar }}
+						</MkButton>
+					</div>
+				</div>
 			</template>
 
 			<div>
@@ -151,6 +165,8 @@ const name = ref<string>('');
 const description = ref<string | null>(null);
 const bannerUrl = ref<string | null>(null);
 const bannerId = ref<string | null>(null);
+const avatarUrl = ref<string | null>(null);
+const avatarId = ref<string | null>(null);
 const color = ref('#000');
 const isSensitive = ref(false);
 const allowRenoteToExternal = ref(true);
@@ -183,6 +199,16 @@ watch(() => bannerId.value, async () => {
 	}
 });
 
+watch(() => avatarId.value, async () => {
+	if (avatarId.value == null) {
+		avatarUrl.value = null;
+	} else {
+		avatarUrl.value = (await misskeyApi('drive/files/show', {
+			fileId: avatarId.value,
+		})).url;
+	}
+});
+
 async function fetchChannel() {
 	if (props.channelId == null) return;
 
@@ -194,6 +220,8 @@ async function fetchChannel() {
 	description.value = result.description;
 	bannerId.value = result.bannerId;
 	bannerUrl.value = result.bannerUrl;
+	avatarId.value = result.avatarId;
+	avatarUrl.value = result.avatarUrl;
 	isSensitive.value = result.isSensitive;
 	pinnedNoteIds.value = result.pinnedNoteIds;
 	color.value = result.color;
@@ -270,6 +298,7 @@ function save() {
 		name: name.value,
 		description: description.value,
 		bannerId: bannerId.value,
+		avatarId: avatarId.value,
 		color: color.value,
 		isSensitive: isSensitive.value,
 		allowRenoteToExternal: allowRenoteToExternal.value,
@@ -325,6 +354,19 @@ function setBannerImage(evt: PointerEvent) {
 
 function removeBannerImage() {
 	bannerId.value = null;
+}
+
+function setAvatarImage(evt: PointerEvent) {
+	selectFile({
+		anchorElement: evt.currentTarget ?? evt.target,
+		multiple: false,
+	}).then(file => {
+		avatarId.value = file.id;
+	});
+}
+
+function removeAvatarImage() {
+	avatarId.value = null;
 }
 
 const headerActions = computed(() => []);
@@ -386,5 +428,35 @@ definePage(() => ({
 	width: 28px;
 	height: 28px;
 	color: var(--MI_THEME-error);
+}
+
+.avatarRow {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.avatarLabel {
+	font-size: 0.85em;
+	font-weight: 600;
+}
+
+.avatarCaption {
+	font-size: 0.8em;
+	opacity: 0.7;
+}
+
+.avatarControls {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.avatarPreview {
+	width: 56px;
+	height: 56px;
+	border-radius: 999px;
+	object-fit: cover;
+	border: solid 1px var(--MI_THEME-divider);
 }
 </style>

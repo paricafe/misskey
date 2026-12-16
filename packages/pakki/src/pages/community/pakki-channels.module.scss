@@ -390,3 +390,41 @@
 	height: 28px;
 	color: var(--MI_THEME-error);
 }
+
+.editorAvatarRow {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.editorAvatarLabel {
+	font-size: 0.85em;
+	font-weight: 600;
+}
+
+.editorAvatarCaption {
+	font-size: 0.8em;
+	opacity: 0.7;
+}
+
+.editorAvatarControls {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.editorAvatarPreview {
+	width: 56px;
+	height: 56px;
+	border-radius: 999px;
+	object-fit: cover;
+	border: solid 1px var(--MI_THEME-divider);
+}
+
+.federationAvatar {
+	width: 24px;
+	height: 24px;
+	border-radius: 999px;
+	object-fit: cover;
+	flex-shrink: 0;
+}

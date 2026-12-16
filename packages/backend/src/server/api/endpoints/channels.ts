@@ -41,6 +41,7 @@ export const channelsEndpoints = {
 		name: p.str({ minLength: 1, maxLength: 128 }),
 		description: p.strN({ maxLength: 2048 }),
 		bannerId: p.idN(),
+		avatarId: p.idN(),
 		color: p.str({ minLength: 1, maxLength: 16 }),
 		isSensitive: p.boolN(),
 		allowRenoteToExternal: p.boolN(),
@@ -56,6 +57,18 @@ export const channelsEndpoints = {
 			});
 
 			if (banner == null) {
+				throw new ApiError(ext.errors.noSuchFile);
+			}
+		}
+
+		let avatar = null;
+		if (ps.avatarId != null) {
+			avatar = await ctx.driveFilesRepository.findOneBy({
+				id: ps.avatarId,
+				userId: me.id,
+			});
+
+			if (avatar == null) {
 				throw new ApiError(ext.errors.noSuchFile);
 			}
 		}
@@ -101,6 +114,7 @@ export const channelsEndpoints = {
 			name: ps.name,
 			description: ps.description ?? null,
 			bannerId: banner ? banner.id : null,
+			avatarId: avatar ? avatar.id : null,
 			isSensitive: ps.isSensitive ?? false,
 			...(ps.color !== undefined ? { color: ps.color } : {}),
 			allowRenoteToExternal,
@@ -514,6 +528,7 @@ export const channelsEndpoints = {
 		name: p.str({ minLength: 1, maxLength: 128 }),
 		description: p.strN({ maxLength: 2048 }),
 		bannerId: p.idN(),
+		avatarId: p.idN(),
 		isArchived: p.boolN(),
 		pinnedNoteIds: p.arr(p.id(), { maxItems: MAX_CHANNEL_PINNED_NOTES, uniqueItems: true }),
 		color: p.str({ minLength: 1, maxLength: 16 }),
@@ -548,6 +563,20 @@ export const channelsEndpoints = {
 			}
 		} else if (ps.bannerId === null) {
 			banner = null;
+		}
+
+		let avatar = undefined;
+		if (ps.avatarId != null) {
+			avatar = await ctx.driveFilesRepository.findOneBy({
+				id: ps.avatarId,
+				userId: me.id,
+			});
+
+			if (avatar == null) {
+				throw new ApiError(ext.errors.noSuchFile);
+			}
+		} else if (ps.avatarId === null) {
+			avatar = null;
 		}
 
 		const nextIsArchived = typeof ps.isArchived === 'boolean' ? ps.isArchived : channel.isArchived;
@@ -602,6 +631,7 @@ export const channelsEndpoints = {
 			...(ps.color !== undefined ? { color: ps.color } : {}),
 			...(typeof ps.isArchived === 'boolean' ? { isArchived: ps.isArchived } : {}),
 			...(banner !== undefined ? { bannerId: banner ? banner.id : null } : {}),
+			...(avatar !== undefined ? { avatarId: avatar ? avatar.id : null } : {}),
 			...(typeof ps.isSensitive === 'boolean' ? { isSensitive: ps.isSensitive } : {}),
 			...(typeof ps.allowRenoteToExternal === 'boolean' ? { allowRenoteToExternal: ps.allowRenoteToExternal } : {}),
 			...(nextFederationEnabled !== channel.federationEnabled ? { federationEnabled: nextFederationEnabled } : {}),
@@ -611,7 +641,7 @@ export const channelsEndpoints = {
 		});
 
 		const updated = await ctx.channelsRepository.findOneByOrFail({ id: channel.id });
-		const metadataChanged = ps.name !== undefined || ps.description !== undefined || banner !== undefined || ps.postPolicy !== undefined || ps.handle !== undefined;
+		const metadataChanged = ps.name !== undefined || ps.description !== undefined || banner !== undefined || avatar !== undefined || ps.postPolicy !== undefined || ps.handle !== undefined;
 		if (updated.federationEnabled && metadataChanged) {
 			void ctx.channelFederationService.broadcastChannelUpdate(updated).catch(() => {});
 		}

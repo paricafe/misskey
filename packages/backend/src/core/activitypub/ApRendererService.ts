@@ -557,12 +557,17 @@ export class ApRendererService {
 	@bindThis
 	public async renderGroup(channel: MiChannel) {
 		const id = this.genChannelUri(channel.id);
-		const banner = channel.bannerId ? await this.driveFilesRepository.findOneBy({ id: channel.bannerId }) : null;
-		const icon = banner
-			? this.renderImage(banner)
-			: this.meta.iconUrl
-				? this.simpleImage(this.meta.iconUrl)
-				: null;
+		const [avatar, banner] = await Promise.all([
+			channel.avatarId ? this.driveFilesRepository.findOneBy({ id: channel.avatarId }) : null,
+			channel.bannerId ? this.driveFilesRepository.findOneBy({ id: channel.bannerId }) : null,
+		]);
+		const icon = avatar
+			? this.renderImage(avatar)
+			: banner
+				? this.renderImage(banner)
+				: this.meta.iconUrl
+					? this.simpleImage(this.meta.iconUrl)
+					: null;
 		const image = banner ? this.renderImage(banner) : null;
 
 		return {

@@ -9447,6 +9447,22 @@ export interface Locale extends ILocale {
          * ノートを外す
          */
         "federationRemoveNoteButton": string;
+        /**
+         * 連合用アイコン
+         */
+        "federationAvatar": string;
+        /**
+         * 他サーバーでチャンネルアカウントとして表示されるアイコンです。未設定の場合はバナー画像が使用されます。
+         */
+        "federationAvatarDescription": string;
+        /**
+         * アイコンを設定
+         */
+        "setAvatar": string;
+        /**
+         * アイコンを削除
+         */
+        "removeAvatar": string;
     };
     "_menuDisplay": {
         /**

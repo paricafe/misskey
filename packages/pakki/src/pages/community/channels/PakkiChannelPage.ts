@@ -360,12 +360,17 @@ export function PakkiChannelPage({
 				h('div', { className: styles.channelDetailFade }),
 				),
 				channel.federationEnabled && channel.federatedAddress && h('div', { className: styles.federationBar },
+					channel.avatarUrl && h('img', { src: channel.avatarUrl, alt: '', className: styles.federationAvatar }),
 					h('span', { className: styles.federationBadge },
 						h('i', { className: 'ti ti-world', 'aria-hidden': true }),
 						' ',
 						pakkiI18n.ts._channel.federatedBadge,
 					),
-					h('code', { className: styles.federationAddress }, channel.federatedAddress),
+					h('code', {
+						className: styles.federationAddress,
+						style: { cursor: 'pointer' },
+						onClick: handleCopyFederatedAddress,
+					}, channel.federatedAddress),
 					h(PakkiButton, {
 						small: true,
 						rounded: true,
