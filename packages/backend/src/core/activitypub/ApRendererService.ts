@@ -292,7 +292,7 @@ export class ApRendererService {
 			note.hasPoll ? this.pollsRepository.findOneBy({ noteId: note.id }) : null,
 			this.getEmojis(note.emojis),
 			note.channelId && this.channelsRepository
-				? this.channelsRepository.findOne({ where: { id: note.channelId }, select: { id: true, federationEnabled: true, handle: true, isArchived: true } })
+				? this.channelsRepository.findOne({ where: { id: note.channelId }, select: { id: true, name: true, federationEnabled: true, handle: true, isArchived: true } })
 				: null,
 		]);
 
@@ -304,7 +304,23 @@ export class ApRendererService {
 		}
 
 		const text = note.text ?? '';
-		const extraHtml = quote != null ? `<br><br><span class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></span>` : null;
+		const quoteHtml = quote != null ? `<span class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></span>` : null;
+		const alreadyMentionsChannel = federatedChannel?.handle
+			? new RegExp(`@${federatedChannel.handle}(?:@${this.config.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})?(?![a-zA-Z0-9_])`, 'i').test(text)
+			: false;
+		const channelFooterHtml = channelAudience && federatedChannel?.handle && !alreadyMentionsChannel
+			? `<span class="channel-inline">📺${escapeHtml(federatedChannel.name)} <a href="${escapeHtml(channelAudience)}" class="u-url mention">@<span>${escapeHtml(federatedChannel.handle)}@${escapeHtml(this.config.host)}</span></a></span>`
+			: null;
+		const channelFooterMfm = channelAudience && federatedChannel?.handle && !alreadyMentionsChannel
+			? `📺${federatedChannel.name} @${federatedChannel.handle}@${this.config.host}`
+			: null;
+		const extraHtmlParts = [quoteHtml, channelFooterHtml].filter((x): x is string => x != null);
+		const extraHtml = extraHtmlParts.length > 0
+			? `${text.length > 0 ? '<br><br>' : ''}${extraHtmlParts.join('<br><br>')}`
+			: null;
+		const outboundText = channelFooterMfm
+			? (text.length > 0 ? `${text}\n\n${channelFooterMfm}` : channelFooterMfm)
+			: text;
 		const summary = note.cw === '' ? String.fromCharCode(0x200B) : note.cw;
 		const { content, noMisskeyContent } = this.apMfmService.getNoteHtml(note, extraHtml);
 
@@ -339,8 +355,8 @@ export class ApRendererService {
 			summary: summary ?? undefined,
 			content: content ?? undefined,
 			...(noMisskeyContent ? {} : {
-				_misskey_content: text,
-				source: { content: text, mediaType: 'text/x.misskeymarkdown' },
+				_misskey_content: outboundText,
+				source: { content: outboundText, mediaType: 'text/x.misskeymarkdown' },
 			}),
 			_misskey_quote: quote,
 			quoteUrl: quote,
