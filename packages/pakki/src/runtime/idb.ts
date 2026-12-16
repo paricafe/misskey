@@ -13,6 +13,9 @@ const RELOAD_CHANNEL_NAME = 'native:reload';
 let signingOutFlag = false;
 let reloadChannel: BroadcastChannel | null = null;
 let reloadListenerBound = false;
+let crossTabReloadInFlight = false;
+type CrossTabHistoryRewindHook = (onReady: () => void, isCancelled?: () => boolean) => void;
+let crossTabHistoryRewindHook: CrossTabHistoryRewindHook | null = null;
 let cachedIdbFactory: IDBFactory | null = null;
 let cachedDb: IDBDatabase | null = null;
 let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
@@ -47,6 +50,7 @@ export function isSigningOut(): boolean {
 export function resetSigningOutForTests(): void {
 	signingOutFlag = false;
 	reloadListenerBound = false;
+	crossTabReloadInFlight = false;
 	resetCachedKeyvalDb();
 	if (reloadChannel) {
 		try {
@@ -78,6 +82,27 @@ export function postReloadSignal(path: string | null): void {
 	}
 }
 
+export function registerCrossTabHistoryRewind(hook: CrossTabHistoryRewindHook | null): void {
+	crossTabHistoryRewindHook = hook;
+}
+
+function defaultCrossTabResetHistory(onReady: () => void): void {
+	try {
+		window.history.replaceState(null, '', '/');
+	} catch {
+	}
+	onReady();
+}
+
+function navigateToSafePath(safePath: string): void {
+	closeCachedKeyvalDb();
+	if (typeof window.location.replace === 'function') {
+		window.location.replace(safePath);
+	} else {
+		window.location.href = safePath;
+	}
+}
+
 export function bindReloadBroadcastChannel(): void {
 	if (reloadListenerBound) return;
 	const ch = getReloadChannel();
@@ -97,13 +122,23 @@ export function bindReloadBroadcastChannel(): void {
 			const safePath = ev.data !== null && typeof ev.data === 'string' && ev.data.length > 0
 				? sanitizeSameOriginPath(ev.data)
 				: null;
-			if (safePath) {
-				if (typeof window.location.replace === 'function') {
-					window.location.replace(safePath);
-				} else {
-					window.location.href = safePath;
+			if (safePath === '/') {
+				if (crossTabReloadInFlight) return;
+				crossTabReloadInFlight = true;
+				const runReset = crossTabHistoryRewindHook ?? defaultCrossTabResetHistory;
+				try {
+					runReset(() => {
+						crossTabReloadInFlight = false;
+						navigateToSafePath(safePath);
+					});
+				} catch {
+					crossTabReloadInFlight = false;
+					navigateToSafePath(safePath);
 				}
+			} else if (safePath) {
+				navigateToSafePath(safePath);
 			} else {
+				closeCachedKeyvalDb();
 				window.location.reload();
 			}
 		});

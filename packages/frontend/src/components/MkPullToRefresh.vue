@@ -42,8 +42,13 @@ const pullDistance = ref(0);
 
 let startScreenY: number | null = null;
 let releaseRafId: number | null = null;
+let resolveReleaseRaf: ((completed: boolean) => void) | null = null;
+let isUnmounted = false;
+let mouseDragActive = false;
+let touchDragActive = false;
 
 const rootEl = useTemplateRef('rootEl');
+let attachedRootEl: HTMLElement | null = null;
 let scrollEl: HTMLElement | null = null;
 
 const props = withDefaults(defineProps<{
@@ -83,13 +88,54 @@ function cancelReleaseRaf(): void {
 		window.cancelAnimationFrame(releaseRafId);
 		releaseRafId = null;
 	}
+	if (resolveReleaseRaf != null) {
+		const resolve = resolveReleaseRaf;
+		resolveReleaseRaf = null;
+		resolve(false);
+	}
+}
+
+function handleMouseEnd(): void {
+	stopMouseDrag();
+	onPullRelease();
+}
+
+function stopMouseDrag(): void {
+	if (!mouseDragActive) return;
+	mouseDragActive = false;
+	window.removeEventListener('mousemove', moving);
+	window.removeEventListener('mouseup', handleMouseEnd);
+}
+
+function handleTouchEnd(): void {
+	stopTouchDrag();
+	onPullRelease();
+}
+
+function handleTouchCancel(): void {
+	stopTouchDrag();
+	startScreenY = null;
+	isPulledEnough.value = false;
+	void closeContent().then((completed) => {
+		if (completed) {
+			isPulling.value = false;
+		}
+	});
+}
+
+function stopTouchDrag(): void {
+	if (!touchDragActive) return;
+	touchDragActive = false;
+	window.removeEventListener('touchmove', moving);
+	window.removeEventListener('touchend', handleTouchEnd);
+	window.removeEventListener('touchcancel', handleTouchCancel);
 }
 
 function moveStartByMouse(event: MouseEvent) {
 	if (event.button !== 1) return;
-	if (isRefreshing.value) return;
+	if (isRefreshing.value || scrollEl == null) return;
 
-	const scrollPos = scrollEl!.scrollTop;
+	const scrollPos = scrollEl.scrollTop;
 	if (scrollPos !== 0) {
 		unlockDownScroll();
 		return;
@@ -99,21 +145,20 @@ function moveStartByMouse(event: MouseEvent) {
 
 	event.preventDefault();
 
+	stopMouseDrag();
 	cancelReleaseRaf();
 	startScreenY = getScreenY(event);
 	pullDistance.value = 0;
 
+	mouseDragActive = true;
 	window.addEventListener('mousemove', moving, { passive: true });
-	window.addEventListener('mouseup', () => {
-		window.removeEventListener('mousemove', moving);
-		onPullRelease();
-	}, { passive: true, once: true });
+	window.addEventListener('mouseup', handleMouseEnd, { passive: true });
 }
 
 function moveStartByTouch(event: TouchEvent) {
-	if (isRefreshing.value) return;
+	if (isRefreshing.value || scrollEl == null) return;
 
-	const scrollPos = scrollEl!.scrollTop;
+	const scrollPos = scrollEl.scrollTop;
 	if (scrollPos !== 0) {
 		unlockDownScroll();
 		return;
@@ -121,34 +166,36 @@ function moveStartByTouch(event: TouchEvent) {
 
 	lockDownScroll();
 
+	stopTouchDrag();
 	cancelReleaseRaf();
 	startScreenY = getScreenY(event);
 	pullDistance.value = 0;
 
+	touchDragActive = true;
 	window.addEventListener('touchmove', moving, { passive: true });
-	window.addEventListener('touchend', () => {
-		window.removeEventListener('touchmove', moving);
-		onPullRelease();
-	}, { passive: true, once: true });
+	window.addEventListener('touchend', handleTouchEnd, { passive: true });
+	window.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 }
 
-function moveBySystem(to: number): Promise<void> {
+function moveBySystem(to: number): Promise<boolean> {
 	cancelReleaseRaf();
 	return new Promise(r => {
 		const startHeight = pullDistance.value;
 		const overHeight = pullDistance.value - to;
 		if (overHeight < 1) {
 			pullDistance.value = to;
-			r();
+			r(true);
 			return;
 		}
+		resolveReleaseRaf = r;
 		const startTime = performance.now();
 		const step = (now: number) => {
 			const time = now - startTime;
 			if (time >= RELEASE_TRANSITION_DURATION) {
 				releaseRafId = null;
+				resolveReleaseRaf = null;
 				pullDistance.value = to;
-				r();
+				r(true);
 				return;
 			}
 			const nextHeight = startHeight - (overHeight / RELEASE_TRANSITION_DURATION) * time;
@@ -161,16 +208,18 @@ function moveBySystem(to: number): Promise<void> {
 	});
 }
 
-async function fixOverContent() {
+async function fixOverContent(): Promise<boolean> {
 	if (pullDistance.value > FIRE_THRESHOLD) {
-		await moveBySystem(FIRE_THRESHOLD);
+		return await moveBySystem(FIRE_THRESHOLD);
 	}
+	return true;
 }
 
-async function closeContent() {
+async function closeContent(): Promise<boolean> {
 	if (pullDistance.value > 0) {
-		await moveBySystem(0);
+		return await moveBySystem(0);
 	}
+	return true;
 }
 
 function onPullRelease() {
@@ -178,19 +227,32 @@ function onPullRelease() {
 	if (isPulledEnough.value) {
 		isPulledEnough.value = false;
 		isRefreshing.value = true;
-		fixOverContent().then(() => {
+		void fixOverContent().then((completed) => {
+			if (!completed || isUnmounted) return;
 			emit('refresh');
-			props.refresher().then(() => {
-				refreshFinished();
-			});
+			return Promise.resolve().then(() => props.refresher());
+		}).catch((err) => {
+			console.error(err);
+		}).finally(() => {
+			if (isUnmounted) {
+				isPulling.value = false;
+				isRefreshing.value = false;
+				return;
+			}
+			refreshFinished();
 		});
 	} else {
-		closeContent().then(() => isPulling.value = false);
+		void closeContent().then((completed) => {
+			if (completed) {
+				isPulling.value = false;
+			}
+		});
 	}
 }
 
 function toggleScrollLockOnTouchEnd() {
-	const scrollPos = scrollEl!.scrollTop;
+	if (scrollEl == null) return;
+	const scrollPos = scrollEl.scrollTop;
 	if (scrollPos === 0) {
 		lockDownScroll();
 	} else {
@@ -200,6 +262,8 @@ function toggleScrollLockOnTouchEnd() {
 
 function moving(event: MouseEvent | TouchEvent) {
 	if ((scrollEl?.scrollTop ?? 0) > SCROLL_STOP + pullDistance.value || isHorizontalSwipeSwiping.value) {
+		stopMouseDrag();
+		stopTouchDrag();
 		pullDistance.value = 0;
 		isPulledEnough.value = false;
 		onPullRelease();
@@ -225,27 +289,37 @@ function moving(event: MouseEvent | TouchEvent) {
 }
 
 function refreshFinished() {
-	closeContent().then(() => {
+	void closeContent().finally(() => {
 		isPulling.value = false;
 		isRefreshing.value = false;
 	});
 }
 
 onMounted(() => {
+	isUnmounted = false;
 	if (rootEl.value == null) return;
-	scrollEl = getScrollContainer(rootEl.value);
+	attachedRootEl = rootEl.value;
+	scrollEl = getScrollContainer(attachedRootEl);
 	lockDownScroll();
-	rootEl.value.addEventListener('mousedown', moveStartByMouse, { passive: false });
-	rootEl.value.addEventListener('touchstart', moveStartByTouch, { passive: true });
-	rootEl.value.addEventListener('touchend', toggleScrollLockOnTouchEnd, { passive: true });
+	attachedRootEl.addEventListener('mousedown', moveStartByMouse, { passive: false });
+	attachedRootEl.addEventListener('touchstart', moveStartByTouch, { passive: true });
+	attachedRootEl.addEventListener('touchend', toggleScrollLockOnTouchEnd, { passive: true });
+	attachedRootEl.addEventListener('touchcancel', toggleScrollLockOnTouchEnd, { passive: true });
 });
 
 onUnmounted(() => {
+	isUnmounted = true;
+	stopMouseDrag();
+	stopTouchDrag();
 	cancelReleaseRaf();
 	unlockDownScroll();
-	if (rootEl.value) rootEl.value.removeEventListener('mousedown', moveStartByMouse);
-	if (rootEl.value) rootEl.value.removeEventListener('touchstart', moveStartByTouch);
-	if (rootEl.value) rootEl.value.removeEventListener('touchend', toggleScrollLockOnTouchEnd);
+	if (attachedRootEl) {
+		attachedRootEl.removeEventListener('mousedown', moveStartByMouse);
+		attachedRootEl.removeEventListener('touchstart', moveStartByTouch);
+		attachedRootEl.removeEventListener('touchend', toggleScrollLockOnTouchEnd);
+		attachedRootEl.removeEventListener('touchcancel', toggleScrollLockOnTouchEnd);
+		attachedRootEl = null;
+	}
 });
 </script>
 

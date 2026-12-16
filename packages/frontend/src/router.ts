@@ -42,7 +42,14 @@ let unwindingForUiSwitch = false;
 	}
 }
 
-registerUiSwitchHistoryRewind((onReady) => {
+const pendingUiSwitchRewinds: Array<{ onReady: () => void; isCancelled?: () => boolean }> = [];
+
+registerUiSwitchHistoryRewind((onReady, isCancelled) => {
+	if (isCancelled?.()) return;
+	if (unwindingForUiSwitch) {
+		pendingUiSwitchRewinds.push({ onReady, isCancelled });
+		return;
+	}
 	const maxBack = Math.max(0, window.history.length - 1);
 	const steps = Math.min(Math.max(0, sessionNavIdx), maxBack);
 	if (steps <= 0) {
@@ -54,6 +61,7 @@ registerUiSwitchHistoryRewind((onReady) => {
 		return;
 	}
 	unwindingForUiSwitch = true;
+	pendingUiSwitchRewinds.push({ onReady, isCancelled });
 	const targetIdx = Math.max(0, sessionNavIdx - steps);
 	let finished = false;
 	let timer = 0;
@@ -63,12 +71,23 @@ registerUiSwitchHistoryRewind((onReady) => {
 		window.clearTimeout(timer);
 		window.removeEventListener('popstate', onPopstate);
 		unwindingForUiSwitch = false;
+		const active = pendingUiSwitchRewinds.splice(0).filter((item) => !item.isCancelled?.());
+		if (active.length === 0) {
+			const st = window.history.state as { misskeyNavIdx?: unknown } | null;
+			sessionNavIdx = typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx)
+				? Math.max(0, st.misskeyNavIdx)
+				: 0;
+			mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
+			return;
+		}
 		sessionNavIdx = 0;
 		try {
 			window.history.replaceState(null, '', '/');
 		} catch {
 		}
-		onReady();
+		for (const item of active) {
+			item.onReady();
+		}
 	};
 	const onPopstate = (event: PopStateEvent) => {
 		const st = event.state as { misskeyNavIdx?: unknown } | null;

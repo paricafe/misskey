@@ -18,7 +18,7 @@ import { invalidatePakkiTimelineCache, subscribePakkiTimelineCacheInvalidation }
 import { pakkiApi } from '@/runtime/api.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { onPageExit } from '@/runtime/page-exit.js';
-import { getAccount, setAccount, switchUiMode } from '@/runtime/session.js';
+import { getAccount, registerUiSwitchHistoryRewind, setAccount, switchUiMode } from '@/runtime/session.js';
 import type { AccountWithToken } from '@/runtime/session.js';
 import { PakkiStandaloneProviders } from '@/host/PakkiStandaloneProviders.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
@@ -126,6 +126,47 @@ describe('pakki zero-Vue host and bridge', () => {
 				configurable: true,
 				value: originalLocation,
 			});
+		}
+	});
+
+	it('switchUiMode cancels late rewind navigation after splash timeout expires', () => {
+		vi.useFakeTimers();
+		const replaceLocSpy = vi.fn();
+		const originalLocation = window.location;
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			value: {
+				href: 'http://localhost/settings',
+				pathname: '/settings',
+				search: '',
+				hash: '',
+				replace: replaceLocSpy,
+				reload: vi.fn(),
+			},
+		});
+		const callbacks: Array<() => void> = [];
+		registerUiSwitchHistoryRewind((onReady) => {
+			callbacks.push(onReady);
+		});
+		try {
+			switchUiMode('default');
+			expect(callbacks).toHaveLength(1);
+
+			vi.advanceTimersByTime(10_100);
+			expect(window.document.getElementById('splash')).toBeNull();
+
+			// Late rewind completion must not redirect after timeout cancelled the switch.
+			callbacks[0]?.();
+			expect(replaceLocSpy).not.toHaveBeenCalled();
+		} finally {
+			registerUiSwitchHistoryRewind(null);
+			window.document.getElementById('splash')?.remove();
+			window.document.getElementById('ui-switch-splash-style')?.remove();
+			Object.defineProperty(window, 'location', {
+				configurable: true,
+				value: originalLocation,
+			});
+			vi.useRealTimers();
 		}
 	});
 

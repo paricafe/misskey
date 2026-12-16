@@ -21,6 +21,7 @@ import { store } from '@/store.js';
 import { fetchInstance, instance } from '@/instance.js';
 import { updateDeviceKind } from '@/utility/device-kind.js';
 import { reloadChannel } from '@/utility/unison-reload.js';
+import { runUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
 import { suggestReload } from '@/utility/reload-suggest.js';
 import { getUrlWithoutLoginId } from '@/utility/login-id.js';
 import { getAccountFromId } from '@/utility/get-account-from-id.js';
@@ -132,9 +133,25 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		window.history.replaceState(null, '', window.location.href.replace('#pswp', ''));
 	}
 
+	let crossTabReloadInFlight = false;
 	reloadChannel.addEventListener('message', path => {
-		if (path.data !== null) window.location.replace(path.data);
-		else window.location.reload();
+		if (path.data === '/') {
+			if (crossTabReloadInFlight) return;
+			crossTabReloadInFlight = true;
+			try {
+				runUiSwitchHistoryRewind(() => {
+					crossTabReloadInFlight = false;
+					window.location.replace('/');
+				});
+			} catch {
+				crossTabReloadInFlight = false;
+				window.location.replace('/');
+			}
+		} else if (path.data !== null) {
+			window.location.replace(path.data);
+		} else {
+			window.location.reload();
+		}
 	});
 
 	const html = window.document.documentElement;

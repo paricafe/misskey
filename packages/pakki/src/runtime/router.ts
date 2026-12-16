@@ -338,7 +338,13 @@ export function initRouter(): () => void {
 		window.addEventListener('popstate', () => syncFromWindow(true));
 		if (isStaleOverlayEntry()) syncFromWindow(false);
 	}
-	registerUiSwitchHistoryRewind((onReady) => {
+	const pendingUiSwitchRewinds: Array<{ onReady: () => void; isCancelled?: () => boolean }> = [];
+	registerUiSwitchHistoryRewind((onReady, isCancelled) => {
+		if (isCancelled?.()) return;
+		if (uiSwitchUnwinding) {
+			pendingUiSwitchRewinds.push({ onReady, isCancelled });
+			return;
+		}
 		clearPendingPeerUnwind();
 		setHistoryUnwinding(true);
 		const st = window.history.state as { pakkiOverlay?: unknown; pariRecapOpen?: unknown } | null;
@@ -356,6 +362,7 @@ export function initRouter(): () => void {
 			return;
 		}
 		uiSwitchUnwinding = true;
+		pendingUiSwitchRewinds.push({ onReady, isCancelled });
 		const targetIdx = Math.max(0, currentHistoryIdx - Math.max(0, unwindSteps - overlaySteps));
 		let finished = false;
 		let timer = 0;
@@ -365,13 +372,20 @@ export function initRouter(): () => void {
 			window.clearTimeout(timer);
 			window.removeEventListener('popstate', onPopstate);
 			uiSwitchUnwinding = false;
+			setHistoryUnwinding(false);
+			const active = pendingUiSwitchRewinds.splice(0).filter((item) => !item.isCancelled?.());
+			if (active.length === 0) {
+				syncFromWindow(false);
+				return;
+			}
 			currentHistoryIdx = 0;
 			try {
 				window.history.replaceState(null, '', '/');
 			} catch {
 			}
-			setHistoryUnwinding(false);
-			onReady();
+			for (const item of active) {
+				item.onReady();
+			}
 		};
 		const onPopstate = (event: PopStateEvent) => {
 			const nextState = event.state as { pakkiNavIdx?: unknown; pakkiOverlay?: unknown; pariRecapOpen?: unknown } | null;

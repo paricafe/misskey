@@ -98,6 +98,30 @@ describe('ui-modes', () => {
 		}
 	});
 
+	test('cancels late rewind navigation after splash timeout expires', async () => {
+		vi.useFakeTimers();
+		const { registerUiSwitchHistoryRewind, switchUiMode } = await import('@/ui/ui-modes.js');
+		const rewindCallbacks: Array<() => void> = [];
+		registerUiSwitchHistoryRewind((onReady) => {
+			rewindCallbacks.push(onReady);
+		});
+		try {
+			switchUiMode('pakki');
+			expect(rewindCallbacks).toHaveLength(1);
+
+			// Advance past 10s splash safety timeout.
+			vi.advanceTimersByTime(10_100);
+			expect(document.getElementById('splash')).toBeNull();
+
+			// Late rewind completion from the timed-out attempt must NOT trigger navigation.
+			rewindCallbacks[0]?.();
+			expect(uiModeSpies.unisonReload).not.toHaveBeenCalled();
+		} finally {
+			registerUiSwitchHistoryRewind(null);
+			vi.useRealTimers();
+		}
+	});
+
 	test('cleans up switch splash and lock when storage or reload throws', async () => {
 		const { switchUiMode } = await import('@/ui/ui-modes.js');
 		uiModeSpies.setItem.mockImplementationOnce(() => {

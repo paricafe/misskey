@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { host } from '@@/js/config.js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
@@ -64,7 +64,16 @@ export function PakkiChannelEditorPage({
 	const [postPolicy, setPostPolicy] = useState<'open' | 'followers' | 'local_only'>('followers');
 	const [pinnedNoteIds, setPinnedNoteIds] = useState<string[]>([]);
 	const [blocks, setBlocks] = useState<Misskey.entities.ChannelsBlocksListResponse>([]);
+	const [blocksError, setBlocksError] = useState(false);
 	const [newBlockHost, setNewBlockHost] = useState('');
+	const bannerSelectTokenRef = useRef(0);
+	const avatarSelectTokenRef = useRef(0);
+	const bannerFetchTokenRef = useRef(0);
+	const avatarFetchTokenRef = useRef(0);
+	const blocksVersionRef = useRef(0);
+	const blocksLoadedRef = useRef(false);
+	const currentChannelIdRef = useRef<string | undefined>(decodedId);
+	currentChannelIdRef.current = decodedId;
 
 	const postPolicyItems = useMemo(() => [
 		{ value: 'followers' as const, label: pakkiI18n.ts._channel.federationPostPolicyFollowers },
@@ -78,14 +87,103 @@ export function PakkiChannelEditorPage({
 	}), [decodedId]);
 	usePakkiPageMetadata(metadata, [decodedId]);
 
+	const syncBannerPreview = useCallback((nextId: string | null, knownUrl?: string | null) => {
+		const token = ++bannerFetchTokenRef.current;
+		setBannerId(nextId);
+		if (!nextId) {
+			setBannerUrl(null);
+			return;
+		}
+		if (knownUrl) {
+			setBannerUrl(knownUrl);
+			return;
+		}
+		setBannerUrl(null);
+		void pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: nextId })
+			.then((file) => {
+				if (bannerFetchTokenRef.current !== token) return;
+				if (file?.url) setBannerUrl(file.url);
+			})
+			.catch(() => {});
+	}, []);
+
+	const syncAvatarPreview = useCallback((nextId: string | null, knownUrl?: string | null) => {
+		const token = ++avatarFetchTokenRef.current;
+		setAvatarId(nextId);
+		if (!nextId) {
+			setAvatarUrl(null);
+			return;
+		}
+		if (knownUrl) {
+			setAvatarUrl(knownUrl);
+			return;
+		}
+		setAvatarUrl(null);
+		void pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: nextId })
+			.then((file) => {
+				if (avatarFetchTokenRef.current !== token) return;
+				if (file?.url) setAvatarUrl(file.url);
+			})
+			.catch(() => {});
+	}, []);
+
+	const loadBlocks = useCallback((targetChannelId: string) => {
+		const version = ++blocksVersionRef.current;
+		setBlocksError(false);
+		void pakkiApi<Misskey.entities.ChannelsBlocksListResponse>('channels/blocks/list', { channelId: targetChannelId })
+			.then((list) => {
+				if (blocksVersionRef.current !== version || currentChannelIdRef.current !== targetChannelId) return;
+				blocksLoadedRef.current = true;
+				if (Array.isArray(list)) setBlocks(list);
+				setBlocksError(false);
+			})
+			.catch(() => {
+				if (blocksVersionRef.current !== version || currentChannelIdRef.current !== targetChannelId) return;
+				setBlocksError(true);
+			});
+	}, []);
+
 	useEffect(() => {
+		let cancelled = false;
+		const cleanup = () => {
+			cancelled = true;
+			bannerSelectTokenRef.current += 1;
+			avatarSelectTokenRef.current += 1;
+			bannerFetchTokenRef.current += 1;
+			avatarFetchTokenRef.current += 1;
+			blocksVersionRef.current += 1;
+		};
+
+		bannerSelectTokenRef.current += 1;
+		avatarSelectTokenRef.current += 1;
+		bannerFetchTokenRef.current += 1;
+		avatarFetchTokenRef.current += 1;
+		blocksVersionRef.current += 1;
+		blocksLoadedRef.current = false;
+		setBlocks([]);
+		setBlocksError(false);
+		setNewBlockHost('');
+
 		if (!decodedId) {
+			setName('');
+			setDescription('');
+			setBannerId(null);
+			setBannerUrl(null);
+			setAvatarId(null);
+			setAvatarUrl(null);
+			setColor('#000000');
+			setIsSensitive(false);
+			setAllowRenoteToExternal(true);
+			setBroadcastToPublicTimeline(false);
+			setFederationEnabled(false);
+			setHandleSlug('');
+			setPostPolicy('followers');
+			setPinnedNoteIds([]);
 			setLoading(false);
 			setLoadError(false);
 			setChannelLoaded(true);
-			return;
+			return cleanup;
 		}
-		let cancelled = false;
 		setLoading(true);
 		setLoadError(false);
 		setChannelLoaded(false);
@@ -95,10 +193,8 @@ export function PakkiChannelEditorPage({
 				if (cancelled) return;
 				setName(res.name);
 				setDescription(res.description ?? '');
-				setBannerId(res.bannerId);
-				setBannerUrl(res.bannerUrl);
-				setAvatarId(res.avatarId ?? null);
-				setAvatarUrl(res.avatarUrl ?? null);
+				syncBannerPreview(res.bannerId, res.bannerUrl);
+				syncAvatarPreview(res.avatarId ?? null, res.avatarUrl ?? null);
 				setColor(normalizeHexColor(res.color));
 				setIsSensitive(res.isSensitive);
 				setAllowRenoteToExternal(res.allowRenoteToExternal);
@@ -109,11 +205,7 @@ export function PakkiChannelEditorPage({
 				setPinnedNoteIds(res.pinnedNoteIds ?? []);
 				setChannelLoaded(true);
 				setLoading(false);
-				void pakkiApi<Misskey.entities.ChannelsBlocksListResponse>('channels/blocks/list', { channelId: decodedId })
-					.then((list) => {
-						if (!cancelled && Array.isArray(list)) setBlocks(list);
-					})
-					.catch(() => {});
+				loadBlocks(decodedId);
 			})
 			.catch(() => {
 				if (cancelled) return;
@@ -121,82 +213,50 @@ export function PakkiChannelEditorPage({
 				setLoading(false);
 			});
 
-		return () => {
-			cancelled = true;
-		};
-	}, [decodedId]);
-
-	useEffect(() => {
-		if (!bannerId) {
-			setBannerUrl(null);
-			return;
-		}
-		let cancelled = false;
-		void pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: bannerId })
-			.then((file) => {
-				if (!cancelled && file?.url) {
-					setBannerUrl(file.url);
-				}
-			})
-			.catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [bannerId]);
-
-	useEffect(() => {
-		if (!avatarId) {
-			setAvatarUrl(null);
-			return;
-		}
-		let cancelled = false;
-		void pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: avatarId })
-			.then((file) => {
-				if (!cancelled && file?.url) {
-					setAvatarUrl(file.url);
-				}
-			})
-			.catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [avatarId]);
+		return cleanup;
+	}, [decodedId, loadBlocks, syncAvatarPreview, syncBannerPreview]);
 
 	const handleSetBanner = useCallback(async (ev: ReactMouseEvent<HTMLElement>) => {
-		const file = await selectFile({
-			anchorElement: ev.currentTarget,
-			multiple: false,
-		});
-		if (file?.id) {
-			setBannerId(file.id);
-			if (file.url) {
-				setBannerUrl(file.url);
+		const token = ++bannerSelectTokenRef.current;
+		try {
+			const file = await selectFile({
+				anchorElement: ev.currentTarget,
+				multiple: false,
+			});
+			if (bannerSelectTokenRef.current !== token) return;
+			if (file?.id) {
+				syncBannerPreview(file.id, file.url);
 			}
+		} catch {
+			// Error feedback handled by launcher.
 		}
-	}, []);
+	}, [syncBannerPreview]);
 
 	const handleRemoveBanner = useCallback(() => {
-		setBannerId(null);
-		setBannerUrl(null);
-	}, []);
+		bannerSelectTokenRef.current += 1;
+		syncBannerPreview(null);
+	}, [syncBannerPreview]);
 
 	const handleSetAvatar = useCallback(async (ev: ReactMouseEvent<HTMLElement>) => {
-		const file = await selectFile({
-			anchorElement: ev.currentTarget,
-			multiple: false,
-		});
-		if (file?.id) {
-			setAvatarId(file.id);
-			if (file.url) {
-				setAvatarUrl(file.url);
+		const token = ++avatarSelectTokenRef.current;
+		try {
+			const file = await selectFile({
+				anchorElement: ev.currentTarget,
+				multiple: false,
+			});
+			if (avatarSelectTokenRef.current !== token) return;
+			if (file?.id) {
+				syncAvatarPreview(file.id, file.url);
 			}
+		} catch {
+			// Error feedback handled by launcher.
 		}
-	}, []);
+	}, [syncAvatarPreview]);
 
 	const handleRemoveAvatar = useCallback(() => {
-		setAvatarId(null);
-		setAvatarUrl(null);
-	}, []);
+		avatarSelectTokenRef.current += 1;
+		syncAvatarPreview(null);
+	}, [syncAvatarPreview]);
 
 	const handleAddPinnedNote = useCallback(async () => {
 		const { canceled, result: value } = await pakkiInputText({
@@ -219,26 +279,46 @@ export function PakkiChannelEditorPage({
 
 	const handleAddHostBlock = useCallback(async () => {
 		if (!decodedId) return;
+		const targetChannelId = decodedId;
 		const targetHost = newBlockHost.trim();
 		if (!targetHost) return;
-		const created = await pakkiApiWithDialog<Misskey.entities.ChannelsBlocksCreateResponse>('channels/blocks/create', {
-			channelId: decodedId,
-			host: targetHost,
-		});
-		if (created?.id) {
-			setBlocks((prev) => [created, ...prev.filter((b) => b.id !== created.id)]);
-			setNewBlockHost('');
+		try {
+			const created = await pakkiApiWithDialog<Misskey.entities.ChannelsBlocksCreateResponse>('channels/blocks/create', {
+				channelId: targetChannelId,
+				host: targetHost,
+			});
+			if (currentChannelIdRef.current !== targetChannelId) return;
+			if (created?.id) {
+				blocksVersionRef.current += 1;
+				setBlocks((prev) => [created, ...prev.filter((b) => b.id !== created.id)]);
+				setNewBlockHost('');
+				if (!blocksLoadedRef.current) {
+					loadBlocks(targetChannelId);
+				}
+			}
+		} catch {
+			// Error dialog already shown by pakkiApiWithDialog.
 		}
-	}, [decodedId, newBlockHost]);
+	}, [decodedId, loadBlocks, newBlockHost]);
 
 	const handleRemoveBlock = useCallback(async (blockId: string) => {
 		if (!decodedId) return;
-		await pakkiApiWithDialog('channels/blocks/delete', {
-			channelId: decodedId,
-			blockId,
-		});
-		setBlocks((prev) => prev.filter((b) => b.id !== blockId));
-	}, [decodedId]);
+		const targetChannelId = decodedId;
+		try {
+			await pakkiApiWithDialog('channels/blocks/delete', {
+				channelId: targetChannelId,
+				blockId,
+			});
+			if (currentChannelIdRef.current !== targetChannelId) return;
+			blocksVersionRef.current += 1;
+			setBlocks((prev) => prev.filter((b) => b.id !== blockId));
+			if (!blocksLoadedRef.current) {
+				loadBlocks(targetChannelId);
+			}
+		} catch {
+			// Error dialog already shown by pakkiApiWithDialog.
+		}
+	}, [decodedId, loadBlocks]);
 
 	const handleRemoveNoteFromChannel = useCallback(async () => {
 		if (!decodedId) return;
@@ -474,24 +554,32 @@ export function PakkiChannelEditorPage({
 							},
 						}, h('i', { className: 'ti ti-plus', 'aria-hidden': true }), ' ', pakkiI18n.ts._channel.federationBlockAddHost),
 					),
-					blocks.length === 0
-						? h('div', { className: styles.blockEmptyText }, pakkiI18n.ts._channel.federationBlockEmpty)
-						: h('div', { className: '_gaps_s' },
-							blocks.map((b) => h('div', { key: b.id, className: styles.blockItem },
-								h('span', null,
-									h('i', { className: b.host ? 'ti ti-server' : 'ti ti-user-off', style: { marginRight: '6px' }, 'aria-hidden': true }),
-									b.host ?? (b.user ? `@${b.user.username}${b.user.host ? `@${b.user.host}` : ''}` : b.userId),
-								),
-								h('button', {
-									type: 'button',
-									className: cx('_button', styles.blockRemoveBtn),
-									'aria-label': pakkiI18n.ts.remove,
-									onClick: () => {
-										void handleRemoveBlock(b.id);
-									},
-								}, h('i', { className: 'ti ti-x', 'aria-hidden': true })),
-							)),
-						),
+					blocksError
+						? h(PakkiResult, { type: 'error' },
+							h(PakkiButton, {
+								onClick: () => {
+									if (decodedId) loadBlocks(decodedId);
+								},
+							}, pakkiI18n.ts.retry),
+						)
+						: blocks.length === 0
+							? h('div', { className: styles.blockEmptyText }, pakkiI18n.ts._channel.federationBlockEmpty)
+							: h('div', { className: '_gaps_s' },
+								blocks.map((b) => h('div', { key: b.id, className: styles.blockItem },
+									h('span', null,
+										h('i', { className: b.host ? 'ti ti-server' : 'ti ti-user-off', style: { marginRight: '6px' }, 'aria-hidden': true }),
+										b.host ?? (b.user ? `@${b.user.username}${b.user.host ? `@${b.user.host}` : ''}` : b.userId),
+									),
+									h('button', {
+										type: 'button',
+										className: cx('_button', styles.blockRemoveBtn),
+										'aria-label': pakkiI18n.ts.remove,
+										onClick: () => {
+											void handleRemoveBlock(b.id);
+										},
+									}, h('i', { className: 'ti ti-x', 'aria-hidden': true })),
+								)),
+							),
 					h('div', null,
 						h(PakkiButton, {
 							danger: true,

@@ -489,6 +489,54 @@ describe('Pakki Batch 5.2 community, channels & server pages', () => {
 		expectApiCalled(request, 'channels/update', { channelId: 'ch-edit', isArchived: true });
 	});
 
+	it('reuses banner/avatar URLs from channels/show without extra drive/files/show calls and surfaces/guards blocks list', async () => {
+		let failBlocks = true;
+		const { request } = setupApiMock((ep) => {
+			if (ep === 'channels/show') {
+				return makeChannel({
+					id: 'ch-media',
+					name: 'MediaChannel',
+					bannerId: 'f-banner',
+					bannerUrl: 'https://example.com/banner.png',
+					avatarId: 'f-avatar',
+					avatarUrl: 'https://example.com/avatar.png',
+				});
+			}
+			if (ep === 'channels/blocks/list') {
+				if (failBlocks) throw new Error('blocks failed');
+				return [{ id: 'blk-1', host: 'bad.example', createdAt: '2026-01-01T00:00:00.000Z' }];
+			}
+			return {};
+		});
+
+		mountWithProviders(createElement(PakkiChannelEditorPage, { channelId: 'ch-media' }));
+		await act(flushPromises);
+
+		// Must NOT fire redundant drive/files/show when channels/show already returned bannerUrl & avatarUrl.
+		expect(request.mock.calls.filter(([ep]) => ep === 'drive/files/show')).toHaveLength(0);
+
+		// Expand blocks folder to verify error state + retry.
+		const blocksToggle = Array.from(container.querySelectorAll('button')).find((b) =>
+			b.textContent?.includes('federationBlocks'),
+		);
+		expect(blocksToggle).not.toBeNull();
+		await act(async () => {
+			blocksToggle?.click();
+			await flushPromises();
+		});
+		expect(container.querySelector('[data-pakki-result="error"]')).not.toBeNull();
+
+		failBlocks = false;
+		const retryBtn = Array.from(container.querySelectorAll('[data-pakki-result="error"] button'))[0] as HTMLButtonElement | undefined;
+		expect(retryBtn).toBeDefined();
+		await act(async () => {
+			retryBtn?.click();
+			await flushPromises();
+		});
+		expect(container.querySelector('[data-pakki-result="error"]')).toBeNull();
+		expect(container.textContent).toContain('bad.example');
+	});
+
 	it('handles PakkiRolePage visibility/errors and PakkiUserTagPage decoding', async () => {
 		const { request } = setupApiMock((ep, params) => {
 			if (ep === 'roles/show' && params?.roleId === 'missing') {

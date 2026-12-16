@@ -66,8 +66,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 			<div>
 				<MkButton v-if="bannerId == null" @click="setBannerImage"><i class="ti ti-plus"></i> {{ i18n.ts._channel.setBanner }}</MkButton>
-				<div v-else-if="bannerUrl">
-					<img :src="bannerUrl" style="width: 100%;"/>
+				<div v-else>
+					<img v-if="bannerUrl" :src="bannerUrl" style="width: 100%;"/>
 					<MkButton @click="removeBannerImage()"><i class="ti ti-trash"></i> {{ i18n.ts._channel.removeBanner }}</MkButton>
 				</div>
 			</div>
@@ -108,7 +108,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</MkButton>
 					</div>
 
-					<div v-if="blocks.length === 0" style="opacity: 0.7; font-size: 0.9em;">
+					<MkError v-if="blocksError" @retry="fetchBlocks()"/>
+					<div v-else-if="blocks.length === 0" style="opacity: 0.7; font-size: 0.9em;">
 						{{ i18n.ts._channel.federationBlockEmpty }}
 					</div>
 					<div v-else class="_gaps_s">
@@ -139,7 +140,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { host } from '@@/js/config.js';
 import MkButton from '@/components/MkButton.vue';
@@ -181,7 +182,16 @@ const handleSlug = ref('');
 const postPolicy = ref<'open' | 'followers' | 'local_only'>('followers');
 const pinnedNoteIds = ref<Misskey.entities.Note['id'][]>([]);
 const blocks = ref<Misskey.entities.ChannelsBlocksListResponse>([]);
+const blocksError = ref<any>(null);
 const newBlockHost = ref('');
+
+let channelFetchToken = 0;
+let bannerSelectToken = 0;
+let avatarSelectToken = 0;
+let bannerFetchToken = 0;
+let avatarFetchToken = 0;
+let blocksVersion = 0;
+let blocksLoaded = false;
 
 const postPolicyItems = computed(() => [
 	{ value: 'followers' as const, label: i18n.ts._channel.federationPostPolicyFollowers },
@@ -195,56 +205,138 @@ watch(allowRenoteToExternal, (val) => {
 	}
 });
 
-watch(() => bannerId.value, async () => {
-	if (bannerId.value == null) {
+function syncBannerPreview(nextId: string | null, knownUrl?: string | null): void {
+	const token = ++bannerFetchToken;
+	bannerId.value = nextId;
+	if (nextId == null) {
 		bannerUrl.value = null;
-	} else {
-		bannerUrl.value = (await misskeyApi('drive/files/show', {
-			fileId: bannerId.value,
-		})).url;
+		return;
 	}
-});
-
-watch(() => avatarId.value, async () => {
-	if (avatarId.value == null) {
-		avatarUrl.value = null;
-	} else {
-		avatarUrl.value = (await misskeyApi('drive/files/show', {
-			fileId: avatarId.value,
-		})).url;
+	if (knownUrl) {
+		bannerUrl.value = knownUrl;
+		return;
 	}
-});
-
-async function fetchChannel() {
-	if (props.channelId == null) return;
-
-	const result = await misskeyApi('channels/show', {
-		channelId: props.channelId,
+	bannerUrl.value = null;
+	void misskeyApi('drive/files/show', {
+		fileId: nextId,
+	}).then((file) => {
+		if (token !== bannerFetchToken) return;
+		bannerUrl.value = file.url;
+	}).catch((err) => {
+		if (token !== bannerFetchToken) return;
+		console.error(err);
 	});
-
-	name.value = result.name;
-	description.value = result.description;
-	bannerId.value = result.bannerId;
-	bannerUrl.value = result.bannerUrl;
-	avatarId.value = result.avatarId;
-	avatarUrl.value = result.avatarUrl;
-	isSensitive.value = result.isSensitive;
-	pinnedNoteIds.value = result.pinnedNoteIds;
-	color.value = result.color;
-	allowRenoteToExternal.value = result.allowRenoteToExternal;
-	broadcastToPublicTimeline.value = result.broadcastToPublicTimeline;
-	federationEnabled.value = result.federationEnabled;
-	handleSlug.value = result.handle ? result.handle.replace(/^ch_/i, '') : '';
-	postPolicy.value = result.postPolicy;
-
-	channel.value = result;
-
-	misskeyApi('channels/blocks/list', { channelId: props.channelId }).then(res => {
-		blocks.value = res;
-	}).catch(() => {});
 }
 
-fetchChannel();
+function syncAvatarPreview(nextId: string | null, knownUrl?: string | null): void {
+	const token = ++avatarFetchToken;
+	avatarId.value = nextId;
+	if (nextId == null) {
+		avatarUrl.value = null;
+		return;
+	}
+	if (knownUrl) {
+		avatarUrl.value = knownUrl;
+		return;
+	}
+	avatarUrl.value = null;
+	void misskeyApi('drive/files/show', {
+		fileId: nextId,
+	}).then((file) => {
+		if (token !== avatarFetchToken) return;
+		avatarUrl.value = file.url;
+	}).catch((err) => {
+		if (token !== avatarFetchToken) return;
+		console.error(err);
+	});
+}
+
+function fetchBlocks(): void {
+	if (props.channelId == null) return;
+	const targetChannelId = props.channelId;
+	const version = ++blocksVersion;
+	blocksError.value = null;
+	void misskeyApi('channels/blocks/list', { channelId: targetChannelId }).then(res => {
+		if (version !== blocksVersion || targetChannelId !== props.channelId) return;
+		blocksLoaded = true;
+		blocksError.value = null;
+		blocks.value = res;
+	}).catch((err) => {
+		if (version !== blocksVersion || targetChannelId !== props.channelId) return;
+		blocksError.value = err;
+	});
+}
+
+async function fetchChannel() {
+	const token = ++channelFetchToken;
+	bannerSelectToken++;
+	avatarSelectToken++;
+	bannerFetchToken++;
+	avatarFetchToken++;
+	blocksVersion++;
+	blocksLoaded = false;
+	channel.value = null;
+	blocks.value = [];
+	blocksError.value = null;
+	newBlockHost.value = '';
+
+	if (props.channelId == null) {
+		name.value = '';
+		description.value = null;
+		syncBannerPreview(null);
+		syncAvatarPreview(null);
+		color.value = '#000';
+		isSensitive.value = false;
+		allowRenoteToExternal.value = true;
+		broadcastToPublicTimeline.value = false;
+		federationEnabled.value = false;
+		handleSlug.value = '';
+		postPolicy.value = 'followers';
+		pinnedNoteIds.value = [];
+		return;
+	}
+
+	const targetChannelId = props.channelId;
+	try {
+		const result = await misskeyApi('channels/show', {
+			channelId: targetChannelId,
+		});
+		if (token !== channelFetchToken || targetChannelId !== props.channelId) return;
+
+		name.value = result.name;
+		description.value = result.description;
+		syncBannerPreview(result.bannerId, result.bannerUrl);
+		syncAvatarPreview(result.avatarId, result.avatarUrl);
+		isSensitive.value = result.isSensitive;
+		pinnedNoteIds.value = result.pinnedNoteIds;
+		color.value = result.color;
+		allowRenoteToExternal.value = result.allowRenoteToExternal;
+		broadcastToPublicTimeline.value = result.broadcastToPublicTimeline;
+		federationEnabled.value = result.federationEnabled;
+		handleSlug.value = result.handle ? result.handle.replace(/^ch_/i, '') : '';
+		postPolicy.value = result.postPolicy;
+
+		channel.value = result;
+
+		fetchBlocks();
+	} catch (err) {
+		if (token !== channelFetchToken) return;
+		console.error(err);
+	}
+}
+
+watch(() => props.channelId, () => {
+	void fetchChannel();
+}, { immediate: true });
+
+onBeforeUnmount(() => {
+	channelFetchToken++;
+	bannerSelectToken++;
+	avatarSelectToken++;
+	bannerFetchToken++;
+	avatarFetchToken++;
+	blocksVersion++;
+});
 
 async function addPinnedNote() {
 	const { canceled, result: value } = await os.inputText({
@@ -264,23 +356,43 @@ function removePinnedNote(id: string) {
 
 async function addHostBlock() {
 	if (props.channelId == null) return;
+	const targetChannelId = props.channelId;
 	const targetHost = newBlockHost.value.trim();
 	if (!targetHost) return;
-	const created = await os.apiWithDialog('channels/blocks/create', {
-		channelId: props.channelId,
-		host: targetHost,
-	});
-	blocks.value = [created, ...blocks.value.filter(b => b.id !== created.id)];
-	newBlockHost.value = '';
+	try {
+		const created = await os.apiWithDialog('channels/blocks/create', {
+			channelId: targetChannelId,
+			host: targetHost,
+		});
+		if (targetChannelId !== props.channelId) return;
+		blocksVersion++;
+		blocks.value = [created, ...blocks.value.filter(b => b.id !== created.id)];
+		newBlockHost.value = '';
+		if (!blocksLoaded) {
+			fetchBlocks();
+		}
+	} catch {
+		// Error dialog already shown by os.apiWithDialog.
+	}
 }
 
 async function removeBlock(blockId: string) {
 	if (props.channelId == null) return;
-	await os.apiWithDialog('channels/blocks/delete', {
-		channelId: props.channelId,
-		blockId,
-	});
-	blocks.value = blocks.value.filter(b => b.id !== blockId);
+	const targetChannelId = props.channelId;
+	try {
+		await os.apiWithDialog('channels/blocks/delete', {
+			channelId: targetChannelId,
+			blockId,
+		});
+		if (targetChannelId !== props.channelId) return;
+		blocksVersion++;
+		blocks.value = blocks.value.filter(b => b.id !== blockId);
+		if (!blocksLoaded) {
+			fetchBlocks();
+		}
+	} catch {
+		// Error dialog already shown by os.apiWithDialog.
+	}
 }
 
 async function removeNoteFromChannel() {
@@ -356,29 +468,41 @@ async function archive() {
 }
 
 function setBannerImage(evt: PointerEvent) {
+	const token = ++bannerSelectToken;
 	selectFile({
 		anchorElement: evt.currentTarget ?? evt.target,
 		multiple: false,
 	}).then(file => {
-		bannerId.value = file.id;
+		if (token !== bannerSelectToken || !file) return;
+		syncBannerPreview(file.id, file.url);
+	}).catch((err) => {
+		if (token !== bannerSelectToken) return;
+		console.error(err);
 	});
 }
 
 function removeBannerImage() {
-	bannerId.value = null;
+	bannerSelectToken++;
+	syncBannerPreview(null);
 }
 
 function setAvatarImage(evt: PointerEvent) {
+	const token = ++avatarSelectToken;
 	selectFile({
 		anchorElement: evt.currentTarget ?? evt.target,
 		multiple: false,
 	}).then(file => {
-		avatarId.value = file.id;
+		if (token !== avatarSelectToken || !file) return;
+		syncAvatarPreview(file.id, file.url);
+	}).catch((err) => {
+		if (token !== avatarSelectToken) return;
+		console.error(err);
 	});
 }
 
 function removeAvatarImage() {
-	avatarId.value = null;
+	avatarSelectToken++;
+	syncAvatarPreview(null);
 }
 
 const headerActions = computed(() => []);

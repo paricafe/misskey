@@ -10,7 +10,15 @@ import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored
 import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiStoredAccount, UiMode } from '@/runtime/types.js';
-import { closeCachedKeyvalDb, idbGet, idbSet, isSigningOut, markSigningOut, postReloadSignal } from '@/runtime/idb.js';
+import {
+	closeCachedKeyvalDb,
+	idbGet,
+	idbSet,
+	isSigningOut,
+	markSigningOut,
+	postReloadSignal,
+	registerCrossTabHistoryRewind,
+} from '@/runtime/idb.js';
 import { flushLegacyDeviceSync, hasPendingLegacyDeviceSync } from '@/runtime/legacy-device-sync.js';
 import { commitPref, getPref, hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage, switchLayoutAccount } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
@@ -238,16 +246,19 @@ export function restoreDesktopUiTempIfNeeded(): boolean {
 	return false;
 }
 
-type UiSwitchHistoryRewindHook = (onReady: () => void) => void;
+type UiSwitchHistoryRewindHook = (onReady: () => void, isCancelled?: () => boolean) => void;
 
 let uiSwitchHistoryRewindHook: UiSwitchHistoryRewindHook | null = null;
 let uiSwitchInFlight = false;
+let uiSwitchGeneration = 0;
 
 export function registerUiSwitchHistoryRewind(hook: UiSwitchHistoryRewindHook | null): void {
 	uiSwitchHistoryRewindHook = hook;
+	registerCrossTabHistoryRewind(hook);
 }
 
-function defaultResetHistoryForUiSwitch(onReady: () => void): void {
+function defaultResetHistoryForUiSwitch(onReady: () => void, isCancelled?: () => boolean): void {
+	if (isCancelled?.()) return;
 	try {
 		window.history.replaceState(null, '', '/');
 	} catch {
@@ -256,6 +267,7 @@ function defaultResetHistoryForUiSwitch(onReady: () => void): void {
 }
 
 function abortUiSwitch(): void {
+	uiSwitchGeneration += 1;
 	uiSwitchInFlight = false;
 	hideUiSwitchSplash();
 }
@@ -278,13 +290,21 @@ function navigateRootForUiSwitch(): void {
 
 export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
 	if (typeof window === 'undefined' || uiSwitchInFlight) return;
+	const generation = ++uiSwitchGeneration;
 	uiSwitchInFlight = true;
+	const isCancelled = () => generation !== uiSwitchGeneration || !uiSwitchInFlight;
 	const finish = () => {
+		if (isCancelled()) return;
 		const runReset = uiSwitchHistoryRewindHook ?? defaultResetHistoryForUiSwitch;
 		try {
-			runReset(navigateRootForUiSwitch);
+			runReset(() => {
+				if (isCancelled()) return;
+				navigateRootForUiSwitch();
+			}, isCancelled);
 		} catch (err) {
-			abortUiSwitch();
+			if (generation === uiSwitchGeneration) {
+				abortUiSwitch();
+			}
 			throw err;
 		}
 	};
@@ -296,7 +316,10 @@ export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
 			pakkiStorage.removeItem('pakkiBootTheme');
 		}
 		showUiSwitchSplash(normalized, () => {
-			uiSwitchInFlight = false;
+			if (generation === uiSwitchGeneration) {
+				uiSwitchGeneration += 1;
+				uiSwitchInFlight = false;
+			}
 		});
 		if (hasPendingLegacyDeviceSync()) {
 			void flushLegacyDeviceSync().finally(finish);

@@ -14,16 +14,23 @@ import { unisonReload } from '@/utility/unison-reload.js';
 export type { UiMode };
 export { UI_MODES, getCurrentUiMode };
 
-type HistoryRewindHook = (onReady: () => void) => void;
+type HistoryRewindHook = (onReady: () => void, isCancelled?: () => boolean) => void;
 
 let historyRewindHook: HistoryRewindHook | null = null;
 let uiSwitchInFlight = false;
+let uiSwitchGeneration = 0;
 
 export function registerUiSwitchHistoryRewind(hook: HistoryRewindHook | null): void {
 	historyRewindHook = hook;
 }
 
-function defaultResetHistoryForUiSwitch(onReady: () => void): void {
+export function runUiSwitchHistoryRewind(onReady: () => void, isCancelled?: () => boolean): void {
+	const runReset = historyRewindHook ?? defaultResetHistoryForUiSwitch;
+	runReset(onReady, isCancelled);
+}
+
+function defaultResetHistoryForUiSwitch(onReady: () => void, isCancelled?: () => boolean): void {
+	if (isCancelled?.()) return;
 	if (typeof window !== 'undefined') {
 		try {
 			window.history.replaceState(null, '', '/');
@@ -34,13 +41,16 @@ function defaultResetHistoryForUiSwitch(onReady: () => void): void {
 }
 
 function abortUiSwitch(): void {
+	uiSwitchGeneration += 1;
 	uiSwitchInFlight = false;
 	hideUiSwitchSplash();
 }
 
 export function switchUiMode(target: UiMode): void {
 	if (uiSwitchInFlight) return;
+	const generation = ++uiSwitchGeneration;
 	uiSwitchInFlight = true;
+	const isCancelled = () => generation !== uiSwitchGeneration || !uiSwitchInFlight;
 	try {
 		miLocalStorage.removeItem('ui_temp');
 		miLocalStorage.setItem('ui', target);
@@ -54,10 +64,14 @@ export function switchUiMode(target: UiMode): void {
 			miLocalStorage.removeItem('pakkiBootTheme');
 		}
 		showUiSwitchSplash(target, () => {
-			uiSwitchInFlight = false;
+			if (generation === uiSwitchGeneration) {
+				uiSwitchGeneration += 1;
+				uiSwitchInFlight = false;
+			}
 		});
 		const runReset = historyRewindHook ?? defaultResetHistoryForUiSwitch;
 		runReset(() => {
+			if (isCancelled()) return;
 			uiSwitchInFlight = false;
 			try {
 				unisonReload('/', true);
@@ -65,7 +79,7 @@ export function switchUiMode(target: UiMode): void {
 				hideUiSwitchSplash();
 				throw err;
 			}
-		});
+		}, isCancelled);
 	} catch (err) {
 		abortUiSwitch();
 		throw err;
