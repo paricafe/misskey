@@ -79,11 +79,11 @@ if (props.readOnly || isVoted.value || closed.value) {
 }
 cachedResults?.set(props.noteId, showResult);
 
-if (!closed.value) {
-	const closedWatchStop = watch(closed, (isNowClosed) => {
-		if (isNowClosed) {
+if (!closed.value && !isVoted.value) {
+	const stop = watch([closed, isVoted], ([isClosed, hasVoted]) => {
+		if (isClosed || hasVoted) {
 			showResult.value = true;
-			closedWatchStop();
+			stop();
 		}
 	});
 }

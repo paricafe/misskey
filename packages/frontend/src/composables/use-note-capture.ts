@@ -320,10 +320,31 @@ export function applyNoteCaptureDiff($note: ReactiveNoteData, data: NoteCaptureD
 	$note.renoteCount = data.renoteCount;
 }
 
+function snapshotNoteData(note: Misskey.entities.Note): ReactiveNoteData {
+	const reactions: Misskey.entities.Note['reactions'] = {};
+	for (const name in note.reactions) {
+		if (!Object.prototype.hasOwnProperty.call(note.reactions, name)) continue;
+		const normalizedName = normalizeReactionName(name);
+		const count = note.reactions[name];
+		reactions[normalizedName] = (reactions[normalizedName] ?? 0) + count;
+	}
+
+	return {
+		reactions,
+		reactionCount: note.reactionCount,
+		reactionEmojis: note.reactionEmojis,
+		repliesCount: note.repliesCount,
+		renoteCount: note.renoteCount,
+		myReaction: note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction),
+		pollChoices: note.poll?.choices ?? [],
+	};
+}
+
 const noReaction = Symbol();
 
 export type NoteCapture = {
 	$note: Reactive<ReactiveNoteData>;
+	refresh: (snapshot: Misskey.entities.Note) => void;
 	subscribe: () => void;
 	dispose: () => void;
 };
@@ -343,23 +364,8 @@ export function useNoteCapture(props: {
 	const targetCreatedAtMs = new Date((parentNote ?? note).createdAt).getTime();
 	const isWithinAutoCaptureWindow = () => Boolean(props.forceCapture) || (Date.now() - targetCreatedAtMs <= 1000 * 60 * 5);
 
-	const initialReactions: Misskey.entities.Note['reactions'] = {};
-	for (const name in note.reactions) {
-		if (!Object.prototype.hasOwnProperty.call(note.reactions, name)) continue;
-		const normalizedName = normalizeReactionName(name);
-		const count = note.reactions[name];
-		initialReactions[normalizedName] = (initialReactions[normalizedName] ?? 0) + count;
-	}
-
-	const $note = reactive<ReactiveNoteData>({
-		reactions: initialReactions,
-		reactionCount: note.reactionCount,
-		reactionEmojis: note.reactionEmojis,
-		repliesCount: note.repliesCount,
-		renoteCount: note.renoteCount,
-		myReaction: note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction),
-		pollChoices: note.poll?.choices ?? [],
-	});
+	const $note = reactive(snapshotNoteData(note));
+	let lastSnapshotReaction = $note.myReaction;
 
 	noteEvents.on(`reacted:${note.id}`, onReacted);
 	noteEvents.on(`unreacted:${note.id}`, onUnreacted);
@@ -371,6 +377,23 @@ export function useNoteCapture(props: {
 
 	const reactionUserMap = new Map<Misskey.entities.User['id'], string | typeof noReaction>();
 	let latestPollVotedKey: string | null = null;
+
+	function refresh(snapshot: Misskey.entities.Note): void {
+		const mine = $note.myReaction;
+		const changedWhileLoading = (mine ?? null) !== (lastSnapshotReaction ?? null);
+		const data = snapshotNoteData(snapshot);
+		if (changedWhileLoading) data.reactionEmojis = { ...$note.reactionEmojis, ...data.reactionEmojis };
+		Object.assign($note, data);
+		reactionUserMap.clear();
+		latestPollVotedKey = null;
+
+		// Replay only the viewer's change on top of the server counts, including an undo.
+		if (changedWhileLoading && $i) {
+			if (mine != null) onReacted({ userId: $i.id, reaction: mine });
+			else if ($note.myReaction != null) onUnreacted({ userId: $i.id, reaction: $note.myReaction });
+		}
+		lastSnapshotReaction = $note.myReaction;
+	}
 
 	function onReacted(ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }): void {
 		const normalizedName = normalizeReactionName(ctx.reaction);
@@ -499,13 +522,8 @@ export function useNoteCapture(props: {
 
 	if (!props.retain) onUnmounted(dispose);
 
-	if (!isWithinAutoCaptureWindow()) {
-		return {
-			$note,
-			subscribe,
-			dispose,
-		};
-	}
+	const capture = { $note, refresh, subscribe, dispose };
+	if (!isWithinAutoCaptureWindow()) return capture;
 
 	const panelVisible = inject(DI.timelinePanelVisible, null);
 	if (panelVisible != null) {
@@ -531,9 +549,5 @@ export function useNoteCapture(props: {
 		subscribeInternal();
 	}
 
-	return {
-		$note,
-		subscribe,
-		dispose,
-	};
+	return capture;
 }

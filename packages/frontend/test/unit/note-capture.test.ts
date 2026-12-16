@@ -5,12 +5,14 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { computed, createApp, defineComponent, h, isReactive, nextTick, provide, ref, shallowRef } from 'vue';
+import { cleanup, render } from '@testing-library/vue';
 import type * as Misskey from 'misskey-js';
 import { applyNoteCaptureDiff, noteEvents, useNoteCapture } from '@/composables/use-note-capture.js';
 import { useNote } from '@/composables/use-note.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { DI } from '@/di.js';
+import MkPoll from '@/components/MkPoll.vue';
 import MkReaction from '@/components/MkReactionsViewer.reaction.vue';
 import * as os from '@/os.js';
 
@@ -119,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	cleanup();
 	for (const app of mountedApps.splice(0)) app.unmount();
 });
 
@@ -474,6 +477,66 @@ test('keeps note capture alive and syncs edited text when a cached note is repla
 
 	app.unmount();
 	mountedApps.splice(mountedApps.indexOf(app), 1);
+});
+
+function mountCachedDetail(cached: Misskey.entities.Note) {
+	mocks.realtimeMode = true;
+	let view!: ReturnType<typeof useNote>;
+	const detail = defineComponent({
+		props: { note: { type: Object as () => Misskey.entities.Note, required: true } },
+		setup(props) {
+			view = useNote(props, {}, { forceNoteCapture: true, onChildrenChanged: vi.fn() });
+			return () => view.appearNote.poll ? h(MkPoll, {
+				noteId: view.appearNote.id,
+				multiple: view.appearNote.poll.multiple,
+				expiresAt: view.appearNote.poll.expiresAt,
+				choices: view.$appearNote.pollChoices,
+			}) : h('div');
+		},
+	});
+	const { container, rerender } = render(detail, { props: { note: cached }, global: { stubs: { Mfm: true } } });
+	return { view, container, rerender };
+}
+
+test('refreshes cached detail counts, viewer reaction and poll results without replacing the live capture', async () => {
+	const cached = editableNote('cached-detail', {
+		reactions: { '👍': 1 }, reactionCount: 1, myReaction: '👍',
+		poll: { multiple: false, expiresAt: null, choices: [{ text: 'Yes', votes: 0, isVoted: false }] },
+	});
+	const { view, container, rerender } = mountCachedDetail(cached);
+	const result = container.querySelector<HTMLElement>('li > div')!;
+	expect(result.style.transform).toBe('scaleX(0)');
+	const fresh = {
+		...cached, text: 'fresh', repliesCount: 8, renoteCount: 9,
+		reactions: { ':cat:': 4 }, reactionCount: 4, myReaction: ':cat:',
+		reactionEmojis: { 'cat@.': 'https://example.test/cat.png' },
+		poll: { multiple: false, expiresAt: null, choices: [{ text: 'Yes', votes: 3, isVoted: true }] },
+	};
+	await rerender({ note: fresh });
+	expect(view.appearNote.text).toBe('fresh');
+	expect(view.$appearNote).toEqual({
+		repliesCount: 8, renoteCount: 9, reactions: { ':cat@.:': 4 }, reactionCount: 4,
+		myReaction: ':cat@.:', reactionEmojis: fresh.reactionEmojis, pollChoices: fresh.poll.choices,
+	});
+	expect(result.style.transform).toBe('scaleX(1)');
+	expect(mocks.connection.send).toHaveBeenCalledExactlyOnceWith('sr', { id: cached.id });
+	mocks.connection.emit('noteUpdated', { id: cached.id, type: 'reacted', body: { userId: 'other', reaction: ':cat:' } });
+	expect(view.$appearNote.reactions).toEqual({ ':cat@.:': 5 });
+});
+
+test('keeps an in-flight reaction on top of the refreshed detail counts', async () => {
+	const cached = editableNote('detail-react', { myReaction: '👍', reactions: { '👍': 1 }, reactionCount: 1 });
+	const { view, rerender } = mountCachedDetail(cached);
+	const pending = Promise.withResolvers<never>();
+	vi.mocked(misskeyApi).mockReturnValueOnce(pending.promise);
+	await view.react('😆');
+	await rerender({ note: { ...cached, reactions: { '👍': 2, '😆': 2 }, reactionCount: 4, repliesCount: 10 } });
+	pending.resolve(undefined as never);
+	await nextTick();
+	expect(view.$appearNote.myReaction).toBe('😆');
+	expect(view.$appearNote.reactions).toEqual({ '👍': 1, '😆': 3 });
+	expect(view.$appearNote.reactionCount).toBe(4);
+	expect(view.$appearNote.repliesCount).toBe(10);
 });
 
 test('unsubscribes and resubscribes retained note capture on panelVisible changes even after row unmounts', async () => {

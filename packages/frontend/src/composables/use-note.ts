@@ -286,6 +286,11 @@ export function useNote(
 		appearNote.emojis = nextAppear.emojis;
 		appearNote.mentions = nextAppear.mentions;
 		appearNote.tags = nextAppear.tags;
+		// The detail page replaces its timeline preview with the full notes/show response.
+		if (options.forceNoteCapture) {
+			appearNote.poll = nextAppear.poll;
+			capture.refresh(nextAppear);
+		}
 	});
 
 	watch(() => [appearNote.text, appearNote.cw, appearNote.updatedAt, appearNote.fileIds?.join('\0') ?? '', appearNote.files?.some(f => f.isSensitive) ?? false], () => {
