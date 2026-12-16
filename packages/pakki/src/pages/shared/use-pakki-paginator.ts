@@ -52,6 +52,7 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	reloadKey?: string;
 	fetcher?: PakkiPaginatorFetcher<T>;
 	onItemsFetched?: (items: T[]) => T[] | void;
+	onInit?: (phase: 'start' | 'success') => void;
 };
 
 export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = { id: string; createdAt?: string }> = PakkiPaginatorSnapshot<T> & {
@@ -342,6 +343,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		requestControllerRef.current?.abort();
 		const controller = new AbortController();
 		requestControllerRef.current = controller;
+		configRef.current.onInit?.('start');
 
 		setItemsSync([]);
 		setQueueSync([]);
@@ -385,6 +387,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		setError(false);
 		setFetchingSync(false);
+		configRef.current.onInit?.('success');
 	}, [
 		firstPage,
 		processFetchedItems,

@@ -8,7 +8,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import {
-	clearPakkiEntityStore, getPakkiNote, isPakkiNoteDeleted, markPakkiNoteDeleted, setPakkiChannelMuted,
+	clearPakkiEntityStore, getPakkiNote, invalidatePakkiTimelineCache, isPakkiNoteDeleted, markPakkiNoteDeleted, setPakkiChannelMuted,
 	subscribePakkiNote, subscribePakkiUser,
 } from '../src/core/entity-store.js';
 import { createPakkiApiRuntime, pakkiApi } from '../src/runtime/api.js';
@@ -1756,5 +1756,128 @@ describe('PakkiTimelinePage component behavior', () => {
 		});
 		expect(channelShows).toEqual(['ch-muted', 'ch-raced', 'ch-open']);
 		expect(container.textContent).toContain('Open channel reply 2');
+	});
+
+	it('silently refreshes timelines in place on cache invalidation without unmounting PakkiTabDeck or polluting savedFeeds', async () => {
+		const channels = makeChannelRegistry();
+		let homeCalls = 0;
+		let localCalls = 0;
+		const deferredHomeRefresh = Promise.withResolvers<Misskey.entities.Note[]>();
+		const requestMock = vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (params?.sinceId) return [];
+			if (endpoint === 'notes/timeline') {
+				homeCalls += 1;
+				if (homeCalls === 1) {
+					return [
+						makeNote({ id: 'h-muted', text: 'Soon muted home note' }),
+						makeNote({ id: 'h-keep', text: 'Kept home note' }),
+					];
+				}
+				return deferredHomeRefresh.promise;
+			}
+			if (endpoint === 'notes/local-timeline') {
+				localCalls += 1;
+				return localCalls === 1
+					? [makeNote({ id: 'l-old', text: 'Old local note' })]
+					: [makeNote({ id: 'l-fresh', text: 'Fresh local note' })];
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request: requestMock as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+
+		const savedFeeds = new Map<string, any>();
+		const { bridge, emitSnapshot } = makeTestBridge({ timelineSrc: 'home' });
+		const container = mount(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+		await flushMicrotasks();
+
+		const deckBefore = container.querySelector<HTMLElement>('[data-pakki-timeline-deck]')!;
+		expect(container.textContent).toContain('Soon muted home note');
+
+		// Warm up local tab, then return to home so local stays mounted as a background warm pane.
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(localCalls).toBe(1);
+		act(() => emitSnapshot({ timelineSrc: 'home' }));
+		await flushMicrotasks();
+
+		// Trigger timeline cache invalidation: deck stays mounted (no full subtree remount),
+		// muted/stale notes are hidden immediately, and background warm pane ('local') does not refetch yet.
+		act(() => {
+			invalidatePakkiTimelineCache();
+		});
+		await flushMicrotasks();
+		expect(container.querySelector<HTMLElement>('[data-pakki-timeline-deck]')).toBe(deckBefore);
+		expect(homeCalls).toBe(2);
+		expect(localCalls).toBe(1);
+		expect(container.textContent).not.toContain('Soon muted home note');
+
+		// Even after home finishes refreshing while staying on home, background warm pane ('local') stays mounted
+		// and does NOT prematurely refetch until activated.
+		act(() => {
+			deferredHomeRefresh.resolve([makeNote({ id: 'h-keep', text: 'Kept home note' })]);
+		});
+		await flushMicrotasks();
+		expect(container.querySelector<HTMLElement>('[data-pakki-timeline-deck]')).toBe(deckBefore);
+		expect(container.textContent).toContain('Kept home note');
+		expect(container.textContent).not.toContain('Soon muted home note');
+		expect(localCalls).toBe(1);
+
+		// Activating the warm 'local' pane triggers its deferred refresh and swaps in fresh items.
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(localCalls).toBe(2);
+		expect(container.textContent).toContain('Fresh local note');
+		expect(container.textContent).not.toContain('Old local note');
+
+		// While another refresh is still in flight on home, switching away must NOT save stale pre-invalidation items into savedFeeds.
+		act(() => emitSnapshot({ timelineSrc: 'home' }));
+		await flushMicrotasks();
+		const inflightHome = Promise.withResolvers<Misskey.entities.Note[]>();
+		requestMock.mockImplementationOnce(async () => inflightHome.promise);
+		act(() => {
+			invalidatePakkiTimelineCache();
+		});
+		await flushMicrotasks();
+		savedFeeds.clear();
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(savedFeeds.size).toBe(0);
+		act(() => {
+			inflightHome.resolve([makeNote({ id: 'h-keep-2', text: 'Kept home note 2' })]);
+		});
+		await flushMicrotasks();
+
+		// If a post-invalidation refresh fails, switching away and back automatically retries and recovers.
+		let failNextLocal = true;
+		requestMock.mockImplementation(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (params?.sinceId) return [];
+			if (endpoint === 'notes/local-timeline') {
+				localCalls += 1;
+				if (failNextLocal) {
+					failNextLocal = false;
+					throw new Error('temporary network error');
+				}
+				return [makeNote({ id: 'l-recovered', text: 'Recovered local note' })];
+			}
+			return [makeNote({ id: 'h-keep-2', text: 'Kept home note 2' })];
+		});
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		act(() => {
+			invalidatePakkiTimelineCache();
+		});
+		await flushMicrotasks();
+		expect(container.querySelector('[data-pakki-timeline-queue]')).toBeNull();
+		// Switch away to home and back to local -> triggers automatic retry on re-activation.
+		act(() => emitSnapshot({ timelineSrc: 'home' }));
+		await flushMicrotasks();
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(container.textContent).toContain('Recovered local note');
 	});
 });

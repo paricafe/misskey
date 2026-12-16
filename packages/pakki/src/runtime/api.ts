@@ -72,8 +72,24 @@ const TIMELINE_VISIBILITY_MUTATION_ENDPOINTS = new Set([
 	'channels/unfollow',
 	'channels/mute/create',
 	'channels/mute/delete',
-	'i/update',
 ]);
+
+const I_UPDATE_TIMELINE_VISIBILITY_FIELDS = [
+	'mutedWords',
+	'hardMutedWords',
+	'mutedInstances',
+	'injectFeaturedNote',
+	'makeNotesFollowersOnlyBefore',
+	'makeNotesHiddenBefore',
+] as const;
+
+export function shouldInvalidatePakkiTimelineCache(endpoint: string, params: Record<string, unknown>): boolean {
+	if (TIMELINE_VISIBILITY_MUTATION_ENDPOINTS.has(endpoint)) return true;
+	if (endpoint === 'i/update') {
+		return I_UPDATE_TIMELINE_VISIBILITY_FIELDS.some((field) => params[field] !== undefined);
+	}
+	return false;
+}
 
 export { isMisskeyNoteEntity } from '@/core/entity-store.js';
 
@@ -127,7 +143,7 @@ export async function pakkiApi<T = any>(
 	});
 
 	if (res.status === 204) {
-		if (TIMELINE_VISIBILITY_MUTATION_ENDPOINTS.has(endpoint)) {
+		if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
 			invalidatePakkiTimelineCache();
 		}
 		return undefined as T;
@@ -148,7 +164,7 @@ export async function pakkiApi<T = any>(
 	}
 
 	autoIngestValue(data);
-	if (TIMELINE_VISIBILITY_MUTATION_ENDPOINTS.has(endpoint)) {
+	if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
 		invalidatePakkiTimelineCache();
 	}
 

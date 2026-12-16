@@ -44,6 +44,7 @@ export type PakkiTimelinePageSrcInput = PakkiTimelineSrc | 'hybrid' | 'channel' 
 
 export type TimelineReturn = {
 	history: string;
+	cacheVersion?: number;
 	page: PakkiPaginatorSnapshot<Misskey.entities.Note>;
 	list: PakkiVirtualListSnapshot | null;
 	expandedThreads: Set<string>;
@@ -530,7 +531,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const panels = h(PakkiTabDeck<PakkiTimelineSrc>, {
 		kind: 'timeline',
 		...swipeProps,
-		key: JSON.stringify([currentUserId, rawFilter, cacheVersion]),
+		key: JSON.stringify([currentUserId, rawFilter]),
 		selected: isEventTabActive ? TIMELINE_EVENT_TAB_KEY : feed.key,
 		tabs: explicitInput.hasOverride ? [] : headerTabs,
 		animation: snapshot?.animation ?? true,
@@ -641,6 +642,32 @@ function TimelinePane({
 
 	const liveRef = useRef({ feed, currentUserId, bridge, signedIn, active });
 	liveRef.current = { feed, currentUserId, bridge, signedIn, active };
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => { mountedRef.current = false; };
+	}, []);
+	const [syncedCacheVersion, setSyncedCacheVersion] = useState(cacheVersion);
+	const syncedCacheVersionRef = useRef(syncedCacheVersion);
+	syncedCacheVersionRef.current = syncedCacheVersion;
+	const pendingInitVersionRef = useRef(cacheVersion);
+	const requestedCacheVersionRef = useRef(cacheVersion);
+	const prevReloadKeyRef = useRef(reloadKey);
+	if (prevReloadKeyRef.current !== reloadKey) {
+		prevReloadKeyRef.current = reloadKey;
+		requestedCacheVersionRef.current = cacheVersion;
+	}
+
+	const handlePaginatorInit = useCallback((phase: 'start' | 'success') => {
+		if (phase === 'start') {
+			pendingInitVersionRef.current = getPakkiTimelineCacheVersion();
+			return;
+		}
+		if (!mountedRef.current) return;
+		const nextVersion = pendingInitVersionRef.current;
+		syncedCacheVersionRef.current = Math.max(syncedCacheVersionRef.current, nextVersion);
+		setSyncedCacheVersion((prev) => Math.max(prev, nextVersion));
+	}, []);
 
 	const paginatorFetcher = useCallback(async (endpoint: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Misskey.entities.Note[]> => {
 		try {
@@ -664,7 +691,7 @@ function TimelinePane({
 
 	const [initial, setInitial] = useState(() => {
 		const saved = active ? savedFeeds?.get(reloadKey) : null;
-		if (!saved) return null;
+		if (!saved || (saved.cacheVersion != null && saved.cacheVersion !== cacheVersion)) return null;
 		const restore = (items: Misskey.entities.Note[]) => items.map(item => getPakkiNote(item.id) ?? item);
 		// Only restore the pagination cursor when returning to the same reading position.
 		if (saved.history !== historyKey()) {
@@ -691,6 +718,7 @@ function TimelinePane({
 		reloadKey,
 		fetcher: paginatorFetcher,
 		onItemsFetched: filterFetchedItems,
+		onInit: handlePaginatorInit,
 	});
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
@@ -712,9 +740,9 @@ function TimelinePane({
 		savedFeeds.delete(reloadKey);
 		return () => {
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
-			if (cacheVersion !== getPakkiTimelineCacheVersion() || fetching || error || !items.length) return;
+			if (syncedCacheVersionRef.current !== getPakkiTimelineCacheVersion() || fetching || error || !items.length) return;
 			savedFeeds.set(reloadKey, {
-				history, list: listSnapshot.current, expandedThreads,
+				history, cacheVersion: syncedCacheVersionRef.current, list: listSnapshot.current, expandedThreads,
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
 			});
 			while (savedFeeds.size > MAX_SAVED_TIMELINE_FEEDS) {
@@ -723,7 +751,9 @@ function TimelinePane({
 				savedFeeds.delete(oldest);
 			}
 		};
-	}, [active, cacheVersion, expandedThreads, reloadKey, savedFeeds]);
+	}, [active, expandedThreads, reloadKey, savedFeeds]);
+
+	const isCacheStale = syncedCacheVersion < cacheVersion;
 
 	useEffect(() => {
 		if (paginator.fetching) return;
@@ -752,9 +782,22 @@ function TimelinePane({
 
 	useEffect(() => {
 		if (!active || !feed.enabled) return;
+		if (syncedCacheVersionRef.current < getPakkiTimelineCacheVersion()) {
+			returning.current = false;
+			return;
+		}
 		catchUp(returning.current);
 		returning.current = false;
 	}, [active, catchUp, feed.enabled]);
+
+	useEffect(() => {
+		if (!active || !feed.enabled) return;
+		if (syncedCacheVersionRef.current >= cacheVersion) return;
+		if (requestedCacheVersionRef.current >= cacheVersion && paginatorRef.current.fetching) return;
+		requestedCacheVersionRef.current = cacheVersion;
+		setInitial(null);
+		void paginatorRef.current.reload();
+	}, [active, cacheVersion, feed.enabled, reloadKey]);
 
 	useEffect(() => {
 		if (!active || !feed.enabled) return undefined;
@@ -869,12 +912,14 @@ function TimelinePane({
 		inChannelId: feed.kind === 'channel' ? (feed.channelId ?? null) : null,
 	}), [expandedThreads, feed.channelId, feed.filter.withSensitive, feed.kind, parentNoteCtx]);
 
-	const showHomeEmptyActions = Boolean(signedIn && feed.kind === 'home' && !paginator.fetching && !paginator.error && paginator.items.length === 0);
+	const showingPreview = !isCacheStale && Boolean(preview?.length);
+	const displayedPaginator = isCacheStale && !paginator.error
+		? { ...paginator, items: [], aheadQueueItems: [], aheadQueueCount: 0, fetching: true }
+		: showingPreview && preview
+			? { ...paginator, items: preview, fetching: false }
+			: paginator;
 
-	const showingPreview = Boolean(preview?.length);
-	const displayedPaginator = showingPreview && preview
-		? { ...paginator, items: preview, fetching: false }
-		: paginator;
+	const showHomeEmptyActions = Boolean(signedIn && feed.kind === 'home' && !displayedPaginator.fetching && !displayedPaginator.error && displayedPaginator.items.length === 0);
 
 	return h('div', {
 		ref: timelineContainerRef,
@@ -884,8 +929,8 @@ function TimelinePane({
 	!feed.enabled
 		? h(PakkiResult, { type: 'empty', emptyIcon: 'notes', text: pakkiI18n.ts.noNotes })
 		: h('div', { className: styles.feedContainer },
-			visible && !paginator.fetching && !paginator.error && h(PakkiTimelineQueue, {
-				count: paginator.aheadQueueCount, syncing, show, managed: isManagedTimeline,
+			visible && !displayedPaginator.fetching && !displayedPaginator.error && h(PakkiTimelineQueue, {
+				count: displayedPaginator.aheadQueueCount, syncing, show, managed: isManagedTimeline,
 			}),
 			h(PakkiNoteProvider, { value: timelineNoteCtx },
 				h(PakkiNotesTimeline, {

@@ -138,8 +138,18 @@ describe('pakki zero-Vue host and bridge', () => {
 			expect(invalidated).toHaveBeenCalledTimes(1);
 			await pakkiApi('channels/mute/create', { channelId: 'ch-1' });
 			expect(invalidated).toHaveBeenCalledTimes(2);
-			invalidatePakkiTimelineCache();
+			// Unrelated profile/settings updates via i/update must NOT invalidate timeline cache.
+			await pakkiApi('i/update', { name: 'New Name', description: 'Bio', isCat: true });
+			expect(invalidated).toHaveBeenCalledTimes(2);
+			// Visibility-affecting i/update payloads DO invalidate timeline cache.
+			await pakkiApi('i/update', { mutedWords: [['spoiler']] });
 			expect(invalidated).toHaveBeenCalledTimes(3);
+			await pakkiApi('i/update', { mutedInstances: ['muted.example'] });
+			expect(invalidated).toHaveBeenCalledTimes(4);
+			await pakkiApi('i/update', { injectFeaturedNote: false });
+			expect(invalidated).toHaveBeenCalledTimes(5);
+			invalidatePakkiTimelineCache();
+			expect(invalidated).toHaveBeenCalledTimes(6);
 		} finally {
 			fetchSpy.mockRestore();
 			unsub();
