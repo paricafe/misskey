@@ -6,6 +6,7 @@
 import { useCallback, useMemo } from 'react';
 import { url as configUrl } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -414,7 +415,7 @@ export function PakkiChatMessageItem({
 			}),
 			h(PakkiReactionIcon, {
 				withTooltip: true,
-				reaction: record.reaction.replace(/^:(\w+):$/, ':$1@.:'),
+				reaction: normalizeLocalReaction(record.reaction),
 				emojiUrl: reactionEmojis?.[normalizedKey],
 				noStyle: true,
 				className: styles.reactionIcon,

@@ -41,7 +41,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkAvatar :user="record.user" :link="false" :class="$style.reactionAvatar"/>
 				<MkReactionIcon
 					:withTooltip="true"
-					:reaction="record.reaction.replace(/^:(\w+):$/, ':$1@.:')"
+					:reaction="normalizeLocalReaction(record.reaction)"
 					:noStyle="true"
 					:class="$style.reactionIcon"
 				/>
@@ -57,6 +57,7 @@ import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
 import { url } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import type { MenuItem } from '@/types/menu.js';
 import type { NormalizedChatMessage } from '@/utility/unified-chat.js';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';

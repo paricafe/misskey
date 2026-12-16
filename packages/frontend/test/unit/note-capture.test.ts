@@ -682,3 +682,29 @@ test('optimistically updates reaction count on react/toggleReact and rolls back 
 	expect(view.$appearNote.myReaction).toBe('❤');
 	expect(view.$appearNote.reactionCount).toBe(1);
 });
+
+test('normalizes hyphen, plus, and unicode local custom emoji reactions without duplicate pills', async () => {
+	for (const [raw, canonical] of [
+		[':blob-heart:', ':blob-heart@.:'],
+		[':c++:', ':c++@.:'],
+		[':草:', ':草@.:'],
+		[':草\ufe0f:', ':草\ufe0f@.:'],
+	] as const) {
+		const note = editableNote(`local-emoji-${raw}`);
+		const { view } = mountInteractiveNote(note);
+		vi.mocked(misskeyApi).mockResolvedValueOnce(undefined as never);
+
+		await view.react(raw);
+		expect(view.$appearNote.myReaction).toBe(canonical);
+		expect(view.$appearNote.reactions).toEqual({ [canonical]: 1 });
+		expect(view.$appearNote.reactionCount).toBe(1);
+
+		mocks.connection.emit('noteUpdated', {
+			id: note.id,
+			type: 'reacted',
+			body: { userId: 'viewer', reaction: canonical },
+		});
+		expect(view.$appearNote.reactions).toEqual({ [canonical]: 1 });
+		expect(view.$appearNote.reactionCount).toBe(1);
+	}
+});

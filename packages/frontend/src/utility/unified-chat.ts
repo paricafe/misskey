@@ -4,6 +4,7 @@
  */
 
 import type * as Misskey from 'misskey-js';
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { miLocalStorage } from '@/local-storage.js';
 
@@ -42,7 +43,8 @@ function escapeRegExp(value: string): string {
 
 function normalizeReactionKey(reaction: string | null | undefined): string {
 	if (!reaction) return '';
-	const normalized = reaction.replace(/^:(\w+):$/, ':$1@.:');
+	const normalized = normalizeLocalReaction(reaction);
+	if (normalized.startsWith(':')) return normalized;
 	return normalized.includes('\u200d') ? normalized : normalized.replace(/\ufe0f/g, '');
 }
 

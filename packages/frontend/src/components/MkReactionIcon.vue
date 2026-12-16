@@ -10,6 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { defineAsyncComponent, useTemplateRef } from 'vue';
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import { useTooltip } from '@/composables/use-tooltip.js';
 import * as os from '@/os.js';
 
@@ -27,7 +28,7 @@ if (props.withTooltip) {
 		if (elRef.value == null) return;
 		const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkReactionTooltip.vue')), {
 			showing,
-			reaction: props.reaction.replace(/^:(\w+):$/, ':$1@.:'),
+			reaction: normalizeLocalReaction(props.reaction),
 			anchorElement: elRef.value.$el,
 		}, {
 			closed: () => dispose(),

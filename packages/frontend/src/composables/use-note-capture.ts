@@ -8,6 +8,7 @@ import type { EffectScope, Reactive } from 'vue';
 import * as Misskey from 'misskey-js';
 import { EventEmitter } from 'eventemitter3';
 import { createVisibilityAwareInterval } from '@@/js/interval.js';
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import type { NoteUpdatedEvent } from 'misskey-js/streaming.types.js';
 import { useStream } from '@/stream.js';
 import { $i } from '@/i.js';
@@ -17,11 +18,11 @@ import { prefer } from '@/preferences.js';
 import { globalEvents } from '@/events.js';
 import { DI } from '@/di.js';
 
-const LOCAL_REACTION_RE = /^:(\w+):$/;
 const FE0F_RE = /\ufe0f/g;
 
 function normalizeReactionName(name: string): string {
-	const normalized = name.replace(LOCAL_REACTION_RE, ':$1@.:');
+	const normalized = normalizeLocalReaction(name);
+	if (normalized.startsWith(':')) return normalized;
 	return normalized.includes('\u200d') ? normalized : normalized.replace(FE0F_RE, '');
 }
 

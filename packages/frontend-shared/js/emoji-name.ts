@@ -5,6 +5,11 @@
 
 const colonsRegex = /:/g;
 const localHostMarkRegex = /@\./;
+const localReactionWithoutHostRegex = /^:([\p{Letter}\p{Number}\p{Mark}_+-]+):$/u;
+
+export function normalizeLocalReaction(reaction: string): string {
+	return reaction.replace(localReactionWithoutHostRegex, ':$1@.:');
+}
 
 export function getEmojiNameFromReaction(reaction: string): string {
 	return reaction.replace(colonsRegex, '').replace(localHostMarkRegex, '');

@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
+import { getEmojiNameFromReaction, normalizeLocalReaction } from '@@/js/emoji-name.js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { pakkiApi } from '../../core/api-client.js';
@@ -96,7 +96,7 @@ function getActualReactedUsersCount(notification: ReactionGroupedNotification): 
 }
 
 function normalizeReactionForIcon(reaction: string): string {
-	return reaction.replace(/^:(\w+):$/, ':$1@.:');
+	return normalizeLocalReaction(reaction);
 }
 
 function resolveReactionEmojiUrl(

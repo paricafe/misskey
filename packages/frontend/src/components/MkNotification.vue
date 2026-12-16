@@ -55,7 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkReactionIcon
 				v-else-if="notification.type === 'reaction'"
 				:withTooltip="true"
-				:reaction="notification.reaction.replace(/^:(\w+):$/, ':$1@.:')"
+				:reaction="normalizeLocalReaction(notification.reaction)"
 				:noStyle="true"
 				style="width: 100%; height: 100% !important; object-fit: contain;"
 			/>
@@ -158,7 +158,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.reactionsItemReaction">
 						<MkReactionIcon
 							:withTooltip="true"
-							:reaction="reaction.reaction.replace(/^:(\w+):$/, ':$1@.:')"
+							:reaction="normalizeLocalReaction(reaction.reaction)"
 							:noStyle="true"
 							style="width: 100%; height: 100% !important; object-fit: contain;"
 						/>
@@ -182,6 +182,7 @@ import MkReactionIcon from '@/components/MkReactionIcon.vue';
 import MkButton from '@/components/MkButton.vue';
 import { getNoteSummary } from '@/utility/get-note-summary.js';
 import { notePage } from '@@/js/note.js';
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import { userPage } from '@@/js/user.js';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';

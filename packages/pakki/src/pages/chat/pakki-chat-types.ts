@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { pakkiStorage } from '../../core/storage.js';
 import { selectUser } from '../../drive/drive-launchers.js';
@@ -108,7 +109,8 @@ function escapeRegExp(value: string): string {
 
 function normalizeReactionKey(reaction: string | null | undefined): string {
 	if (!reaction) return '';
-	const normalized = reaction.replace(/^:(\w+):$/, ':$1@.:');
+	const normalized = normalizeLocalReaction(reaction);
+	if (normalized.startsWith(':')) return normalized;
 	return normalized.includes('\u200d') ? normalized : normalized.replace(/\ufe0f/g, '');
 }
 
