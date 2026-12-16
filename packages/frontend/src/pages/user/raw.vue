@@ -32,14 +32,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 		<FormSection>
 			<template #label>Raw</template>
-			<MkObjectView tall :value="user"></MkObjectView>
+			<MkObjectView tall :value="sanitizedUser"></MkObjectView>
 		</FormSection>
 	</div>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, toRaw } from 'vue';
 import * as Misskey from 'misskey-js';
 import { acct } from '@@/js/user.js';
 import { i18n } from '@/i18n.js';
@@ -50,6 +50,14 @@ import MkObjectView from '@/components/MkObjectView.vue';
 const props = defineProps<{
 	user: Misskey.entities.UserDetailed & { isModerator?: boolean; };
 }>();
+
+const sanitizedUser = computed(() => {
+	const raw = toRaw(props.user) as Record<string, unknown>;
+	if (!Object.hasOwn(raw, 'token')) return props.user;
+	const copy = { ...raw };
+	delete copy.token;
+	return copy;
+});
 
 const moderator = computed(() => props.user.isModerator ?? false);
 const silenced = computed(() => props.user.isSilenced ?? false);

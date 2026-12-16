@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, computed, watch, ref } from 'vue';
+import { defineAsyncComponent, computed, watch, ref, toRaw } from 'vue';
 import * as Misskey from 'misskey-js';
 import { acct as getAcct } from '@@/js/user.js';
 import { host as localHost } from '@@/js/config.js';
@@ -67,6 +67,12 @@ const error = ref<any>(null);
 
 let fetchUserToken = 0;
 
+function stripAccountToken<T extends object>(value: T): Omit<T, 'token'> {
+	const copy = { ...toRaw(value) } as Record<string, unknown>;
+	delete copy.token;
+	return copy as Omit<T, 'token'>;
+}
+
 function fetchUser(): void {
 	const token = ++fetchUserToken;
 	const { username, host } = Misskey.acct.parse(props.acct);
@@ -78,7 +84,9 @@ function fetchUser(): void {
 		return;
 	}
 
-	const selfMatch = isLocal && $i && $i.username.toLowerCase() === username.toLowerCase() ? $i : null;
+	const selfMatch: Misskey.entities.UserDetailed | null = isLocal && $i && $i.username.toLowerCase() === username.toLowerCase()
+		? stripAccountToken($i)
+		: null;
 	const cached = getCachedUserDetailed(username, normalizedHost) ?? selfMatch;
 	user.value = cached;
 	error.value = null;
