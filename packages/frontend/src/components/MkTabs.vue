@@ -40,13 +40,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 					<Transition
 						v-else
-						mode="in-out"
+						:css="false"
 						@enter="enter"
-						@afterEnter="afterEnter"
+						@enterCancelled="onTransitionCancel"
 						@leave="leave"
-						@afterLeave="afterLeave"
+						@leaveCancelled="onTransitionCancel"
 					>
-						<div v-show="t.key === tab" :class="[$style.tabTitle, $style.animate]">{{ t.title }}</div>
+						<div v-show="t.key === tab || t.key === swipingFromKey || t.key === swipingToKey" :class="[$style.tabTitle, $style.animate]">{{ t.title }}</div>
 					</Transition>
 				</template>
 			</div>
@@ -54,7 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<div
 		ref="tabHighlightEl"
-		:class="[$style.tabHighlight, { [$style.animate]: prefer.s.animation, [$style.tabHighlightUpper]: tabHighlightUpper }]"
+		:class="[$style.tabHighlight, { [$style.animate]: prefer.s.animation && !(cssAnchorSupported && activeTitleTransitions > 0), [$style.tabHighlightUpper]: tabHighlightUpper }]"
 	></div>
 </div>
 </template>
@@ -72,7 +72,7 @@ export type Tab<K = string> = {
 </script>
 
 <script lang="ts" setup generic="const T extends Tab">
-import { inject, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
+import { inject, nextTick, onMounted, onUnmounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
 import { prefer } from '@/preferences.js';
 import { genId } from '@/utility/id.js';
 import { DI } from '@/di.js';
@@ -94,64 +94,226 @@ const emit = defineEmits<{
 
 const tab = defineModel<T['key']>('tab');
 
+const style = useCssModule();
 const tabHighlightEl = useTemplateRef('tabHighlightEl');
 const tabRefs: Record<string, HTMLElement | null> = {};
 let mousedownWasActive: boolean | null = null;
 const swipeHint = inject(DI.timelineSwipeHint, null);
+const activeTitleTransitions = ref(0);
+const swipingFromKey = ref<string | null>(null);
+const swipingToKey = ref<string | null>(null);
+const knownTitleWidths = new WeakMap<HTMLElement, { text: string; width: number }>();
+const skipNextTransitionEls = new WeakSet<HTMLElement>();
+const pendingTitleTransitions = new Map<HTMLElement, () => void>();
 
-let cachedSwipePair: {
+type TitleMetrics = {
+	el: HTMLElement | null;
+	fullWidth: number;
+	padLeft: number;
+};
+
+type SwipePairState = {
 	fromKey: string;
 	toKey: string;
 	fromLeft: number;
-	toLeft: number;
 	fromWidth: number;
+	toLeft: number;
 	toWidth: number;
-} | null = null;
+	fromTitle: TitleMetrics;
+	toTitle: TitleMetrics;
+};
+
+let cachedSwipePair: SwipePairState | null = null;
+
+function isTitleSwipeControlled(el: HTMLElement): boolean {
+	return cachedSwipePair != null && (cachedSwipePair.fromTitle.el === el || cachedSwipePair.toTitle.el === el);
+}
+
+function abortTitleTransition(el: HTMLElement | null): void {
+	if (!el) return;
+	const abort = pendingTitleTransitions.get(el);
+	if (abort) {
+		abort();
+	}
+}
+
+function measureTabMetrics(tabEl: HTMLElement, key: string, currentRectWidth: number): { collapsed: number; expanded: number; title: TitleMetrics } {
+	const tabDef = props.tabs.find(t => t.key === key);
+	const titleEl = tabEl.querySelector<HTMLElement>('.' + style.tabTitle);
+	if (!tabDef?.iconOnly || tabDef.hideTitle || !titleEl) {
+		return {
+			collapsed: currentRectWidth,
+			expanded: currentRectWidth,
+			title: { el: null, fullWidth: 0, padLeft: 0 },
+		};
+	}
+	const isHidden = titleEl.style.display === 'none';
+	const currentTitleWidth = isHidden ? 0 : titleEl.getBoundingClientRect().width;
+	const text = titleEl.textContent ?? '';
+	const cached = knownTitleWidths.get(titleEl);
+	let fullTitleWidth: number;
+	if (cached && cached.text === text) {
+		fullTitleWidth = cached.width;
+	} else {
+		const prevDisplay = titleEl.style.display;
+		const prevWidth = titleEl.style.width;
+		const prevPad = titleEl.style.paddingLeft;
+		titleEl.style.display = 'block';
+		titleEl.style.width = '';
+		titleEl.style.paddingLeft = '';
+		fullTitleWidth = titleEl.getBoundingClientRect().width;
+		titleEl.style.display = prevDisplay;
+		titleEl.style.width = prevWidth;
+		titleEl.style.paddingLeft = prevPad;
+		knownTitleWidths.set(titleEl, { text, width: fullTitleWidth });
+	}
+	const padLeft = titleEl.previousElementSibling ? 4 : 0;
+	const collapsed = Math.max(0, currentRectWidth - currentTitleWidth);
+	return {
+		collapsed,
+		expanded: collapsed + fullTitleWidth,
+		title: { el: titleEl, fullWidth: fullTitleWidth, padLeft },
+	};
+}
+
+function restoreTitleStyle(title: TitleMetrics, isActive: boolean): void {
+	const titleEl = title.el;
+	if (!titleEl) return;
+	skipNextTransitionEls.add(titleEl);
+	titleEl.style.display = isActive ? '' : 'none';
+	titleEl.style.width = '';
+	titleEl.style.paddingLeft = '';
+	titleEl.style.transition = '';
+}
+
+function cleanupSwipePairTitles(pair: SwipePairState): void {
+	const activeKey = tab.value;
+	const fromEl = pair.fromTitle.el;
+	const toEl = pair.toTitle.el;
+	restoreTitleStyle(pair.fromTitle, activeKey === pair.fromKey);
+	if (toEl !== fromEl) {
+		restoreTitleStyle(pair.toTitle, activeKey === pair.toKey);
+	}
+	void nextTick(() => {
+		if (fromEl) skipNextTransitionEls.delete(fromEl);
+		if (toEl) skipNextTransitionEls.delete(toEl);
+	});
+}
 
 function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number } | null): void {
 	const hl = tabHighlightEl.value;
 	if (!hl) return;
 	if (!hint) {
+		const prev = cachedSwipePair;
 		cachedSwipePair = null;
+		swipingFromKey.value = null;
+		swipingToKey.value = null;
+		if (prev) {
+			cleanupSwipePairTitles(prev);
+		}
 		hl.style.left = '';
 		hl.style.width = '';
 		hl.style.transition = '';
 		hl.style.removeProperty('position-anchor');
 		if (!cssAnchorSupported) {
-			nextTick(() => renderTab());
+			void nextTick(() => renderTab());
 		}
 		return;
 	}
+	const p = Math.max(0, Math.min(1, hint.progress));
 	if (!cachedSwipePair || cachedSwipePair.fromKey !== hint.fromKey || cachedSwipePair.toKey !== hint.toKey) {
+		const prev = cachedSwipePair;
+		cachedSwipePair = null;
+		if (prev) {
+			swipingFromKey.value = hint.fromKey;
+			swipingToKey.value = hint.toKey;
+			cleanupSwipePairTitles(prev);
+		}
 		const parent = hl.parentElement;
 		const fromEl = tabRefs[hint.fromKey];
 		const toEl = tabRefs[hint.toKey];
-		if (!parent || !fromEl || !toEl) return;
+		const innerEl = fromEl?.parentElement;
+		if (!parent || !fromEl || !toEl || !innerEl) return;
+
+		abortTitleTransition(fromEl.querySelector<HTMLElement>('.' + style.tabTitle));
+		abortTitleTransition(toEl.querySelector<HTMLElement>('.' + style.tabTitle));
+
 		const parentRect = parent.getBoundingClientRect();
 		const fromRect = fromEl.getBoundingClientRect();
 		const toRect = toEl.getBoundingClientRect();
+		const innerRect = innerEl.getBoundingClientRect();
 		const scrollLeft = parent.scrollLeft;
+		const parentClientWidth = parent.clientWidth;
+
+		const curFromLeft = fromRect.left - parentRect.left + scrollLeft;
+		const curToLeft = toRect.left - parentRect.left + scrollLeft;
+		const fromM = measureTabMetrics(fromEl, hint.fromKey, fromRect.width);
+		const toM = hint.fromKey === hint.toKey
+			? { collapsed: fromM.collapsed, expanded: fromM.expanded, title: { el: null, fullWidth: 0, padLeft: 0 } }
+			: measureTabMetrics(toEl, hint.toKey, toRect.width);
+
+		const dfCur = fromRect.width - fromM.collapsed;
+		const dtCur = hint.fromKey === hint.toKey ? 0 : (toRect.width - toM.collapsed);
+		const baseInnerW = innerRect.width - dfCur - dtCur;
+		const centerStart = (innerW: number) => props.centered ? Math.max(0, (parentClientWidth - innerW) / 2) : 0;
+		const curStart = centerStart(innerRect.width);
+		const fromBeforeTo = curFromLeft <= curToLeft;
+		const relFrom = curFromLeft - curStart - (fromBeforeTo ? 0 : dtCur);
+		const relTo = curToLeft - curStart - (fromBeforeTo ? dfCur : 0);
+
+		const dfFull = fromM.expanded - fromM.collapsed;
+		const dtFull = toM.expanded - toM.collapsed;
+		const startFrom = centerStart(baseInnerW + dfFull);
+		const startTo = centerStart(baseInnerW + dtFull);
+
 		cachedSwipePair = {
 			fromKey: hint.fromKey,
 			toKey: hint.toKey,
-			fromLeft: fromRect.left - parentRect.left + scrollLeft,
-			toLeft: toRect.left - parentRect.left + scrollLeft,
-			fromWidth: fromRect.width,
-			toWidth: toRect.width,
+			fromLeft: startFrom + relFrom,
+			fromWidth: fromM.expanded,
+			toLeft: hint.fromKey === hint.toKey ? (startFrom + relFrom) : (startTo + relTo),
+			toWidth: toM.expanded,
+			fromTitle: fromM.title,
+			toTitle: toM.title,
 		};
+		swipingFromKey.value = hint.fromKey;
+		swipingToKey.value = hint.toKey;
 		hl.style.setProperty('position-anchor', 'none');
 		hl.style.transition = 'none';
 	}
-	const p = Math.max(0, Math.min(1, hint.progress));
-	const left = cachedSwipePair.fromLeft + (cachedSwipePair.toLeft - cachedSwipePair.fromLeft) * p;
-	const width = cachedSwipePair.fromWidth + (cachedSwipePair.toWidth - cachedSwipePair.fromWidth) * p;
+
+	const pair = cachedSwipePair;
+	const fromRatio = pair.fromKey === pair.toKey ? 1 : (1 - p);
+	if (pair.fromTitle.el) {
+		pair.fromTitle.el.style.display = '';
+		pair.fromTitle.el.style.transition = 'none';
+		pair.fromTitle.el.style.width = `${pair.fromTitle.fullWidth * fromRatio}px`;
+		pair.fromTitle.el.style.paddingLeft = `${pair.fromTitle.padLeft * fromRatio}px`;
+	}
+	if (pair.toTitle.el) {
+		pair.toTitle.el.style.display = '';
+		pair.toTitle.el.style.transition = 'none';
+		pair.toTitle.el.style.width = `${pair.toTitle.fullWidth * p}px`;
+		pair.toTitle.el.style.paddingLeft = `${pair.toTitle.padLeft * p}px`;
+	}
+
+	const left = pair.fromLeft + (pair.toLeft - pair.fromLeft) * p;
+	const width = pair.fromWidth + (pair.toWidth - pair.fromWidth) * p;
 	hl.style.left = `${left}px`;
 	hl.style.width = `${width}px`;
 }
 
 if (swipeHint) {
 	watch(swipeHint, (hint) => {
-		applySwipeHint(hint);
+		if (hint) {
+			applySwipeHint(hint);
+		} else {
+			void nextTick(() => {
+				if (!swipeHint.value) {
+					applySwipeHint(null);
+				}
+			});
+		}
 	}, { flush: 'sync' });
 }
 
@@ -203,39 +365,103 @@ function renderTab() {
 
 let entering = false;
 
-async function enter(el: Element) {
-	if (!(el instanceof HTMLElement)) return;
+function enter(el: Element, done: () => void) {
+	if (!(el instanceof HTMLElement)) {
+		done();
+		return;
+	}
+	abortTitleTransition(el);
+	if (skipNextTransitionEls.delete(el) || isTitleSwipeControlled(el) || !prefer.s.animation) {
+		done();
+		return;
+	}
 	entering = true;
+	activeTitleTransitions.value++;
+	el.style.width = '';
+	el.style.paddingLeft = '';
 	const elementWidth = el.getBoundingClientRect().width;
+	knownTitleWidths.set(el, { text: el.textContent ?? '', width: elementWidth });
 	el.style.width = '0';
 	el.style.paddingLeft = '0';
 	el.offsetWidth;
 	el.style.width = `${elementWidth}px`;
 	el.style.paddingLeft = '';
-	nextTick(() => {
+	void nextTick(() => {
 		entering = false;
 	});
 
-	window.setTimeout(renderTab, 170);
+	let finished = false;
+	const finish = (clearStyles: boolean) => {
+		if (finished) return;
+		finished = true;
+		window.clearTimeout(timerId);
+		el.removeEventListener('transitionend', onEnd);
+		pendingTitleTransitions.delete(el);
+		activeTitleTransitions.value = Math.max(0, activeTitleTransitions.value - 1);
+		if (clearStyles) {
+			el.style.width = '';
+			el.style.paddingLeft = '';
+			renderTab();
+		}
+		done();
+	};
+	const onEnd = (ev: TransitionEvent) => {
+		if (ev.target === el && ev.propertyName === 'width') {
+			finish(true);
+		}
+	};
+	const timerId = window.setTimeout(() => finish(true), 180);
+	el.addEventListener('transitionend', onEnd);
+	pendingTitleTransitions.set(el, () => finish(false));
 }
 
-function afterEnter(el: Element) {
-	if (!(el instanceof HTMLElement)) return;
-}
-
-async function leave(el: Element) {
-	if (!(el instanceof HTMLElement)) return;
+function leave(el: Element, done: () => void) {
+	if (!(el instanceof HTMLElement)) {
+		done();
+		return;
+	}
+	abortTitleTransition(el);
+	if (skipNextTransitionEls.delete(el) || isTitleSwipeControlled(el) || !prefer.s.animation) {
+		done();
+		return;
+	}
 	const elementWidth = el.getBoundingClientRect().width;
+	if (elementWidth > 0) {
+		knownTitleWidths.set(el, { text: el.textContent ?? '', width: elementWidth });
+	}
 	el.style.width = `${elementWidth}px`;
 	el.style.paddingLeft = '';
 	el.offsetWidth;
 	el.style.width = '0';
 	el.style.paddingLeft = '0';
+
+	let finished = false;
+	const finish = (clearStyles: boolean) => {
+		if (finished) return;
+		finished = true;
+		window.clearTimeout(timerId);
+		el.removeEventListener('transitionend', onEnd);
+		pendingTitleTransitions.delete(el);
+		if (clearStyles) {
+			el.style.width = '';
+			el.style.paddingLeft = '';
+		}
+		done();
+	};
+	const onEnd = (ev: TransitionEvent) => {
+		if (ev.target === el && ev.propertyName === 'width') {
+			finish(true);
+		}
+	};
+	const timerId = window.setTimeout(() => finish(true), 180);
+	el.addEventListener('transitionend', onEnd);
+	pendingTitleTransitions.set(el, () => finish(false));
 }
 
-function afterLeave(el: Element) {
-	if (!(el instanceof HTMLElement)) return;
-	el.style.width = '';
+function onTransitionCancel(el: Element) {
+	if (el instanceof HTMLElement) {
+		abortTitleTransition(el);
+	}
 }
 
 onMounted(() => {
@@ -250,6 +476,9 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+	for (const abort of [...pendingTitleTransitions.values()]) {
+		abort();
+	}
 });
 </script>
 
@@ -321,6 +550,7 @@ onUnmounted(() => {
 }
 
 .tabTitle {
+	box-sizing: border-box;
 	overflow: hidden;
 
 	&.animate {

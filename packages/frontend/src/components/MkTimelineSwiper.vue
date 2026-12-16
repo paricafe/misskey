@@ -168,17 +168,9 @@ function emitHintFromTrackX(x: number, width: number): void {
 		return;
 	}
 	const floatIndex = Math.max(0, Math.min(props.tabs.length - 1, -x / width));
-	const low = Math.floor(floatIndex);
-	const high = Math.min(props.tabs.length - 1, low + 1);
-	const frac = floatIndex - low;
-	if (low === high || frac < 0.002 || frac > 0.998) {
-		const exactIdx = Math.round(floatIndex);
-		const key = props.tabs[exactIdx]?.key;
-		if (key) {
-			emit('swipeHint', { fromKey: key, toKey: key, progress: 0 });
-		}
-		return;
-	}
+	const low = Math.min(props.tabs.length - 2, Math.floor(floatIndex));
+	const high = low + 1;
+	const frac = Math.max(0, Math.min(1, floatIndex - low));
 	const fromKey = props.tabs[low]?.key;
 	const toKey = props.tabs[high]?.key;
 	if (fromKey && toKey) {
@@ -235,6 +227,10 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 	const v0 = initialVelocityPxPerSec;
 	const b = v0 + SPRING_OMEGA * x0;
 	const startTime = performance.now();
+
+	if (emitHintForSpring) {
+		emitHintFromTrackX(trackX, width);
+	}
 
 	const step = (now: number) => {
 		if (springToken !== myToken) return;
