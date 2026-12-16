@@ -1,12 +1,12 @@
 packages/pakki/src/drive/drive-launchers.ts
-  2f48f90103d3d9d9 56-64,68-74,97,100,111,113,116,120,208,210,408,440,443
+  2f48f90103d3d9d9 56-64,68,72-74,76,81-82,104,116,119-120,124-125,148,213,218-219,249,413,418-419,447,462,467-468,496
 packages/pakki/src/overlays/lazy-overlay.ts
   2f48f90103d3d9d9 104-121,156-157,159-170,172-175
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.2.8-ntes.10",
-  "base_commit_sha": "92c36f317955304219b6766a542afe0b4564c0f2",
+  "base_commit_sha": "5a7eedb76cba0a919e8fa76f925d2fbb5263be55",
   "prompts": {
     "08e1bb81a68d1883": {
       "agent_id": {
@@ -21,14 +21,6 @@ packages/pakki/src/overlays/lazy-overlay.ts
       "accepted_lines": 115,
       "overriden_lines": 0,
       "per_file_stats": {
-        "packages/frontend/.tsconfig-source-_i201_v5.json": {
-          "additions": 1
-        },
-        "packages/frontend/src/components/MkPoll.vue": {
-          "additions": 4,
-          "deletions": 4,
-          "accepted_lines": 4
-        },
         "packages/frontend/src/composables/use-note-capture.ts": {
           "additions": 43,
           "deletions": 29,
@@ -38,6 +30,14 @@ packages/pakki/src/overlays/lazy-overlay.ts
           "additions": 77,
           "deletions": 14,
           "accepted_lines": 63
+        },
+        "packages/frontend/src/components/MkPoll.vue": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/.tsconfig-source-_i201_v5.json": {
+          "additions": 1
         },
         "packages/frontend/src/composables/use-note.ts": {
           "additions": 5,
@@ -64,11 +64,11 @@ packages/pakki/src/overlays/lazy-overlay.ts
         "packages/frontend/test/unit/page-header-tabs-swipe.test.ts": {
           "accepted_lines": 331
         },
-        "packages/frontend/src/components/MkTimelineSwiper.vue": {
-          "accepted_lines": 7
-        },
         "packages/frontend/src/components/MkTabs.vue": {
           "accepted_lines": 265
+        },
+        "packages/frontend/src/components/MkTimelineSwiper.vue": {
+          "accepted_lines": 7
         }
       }
     },
@@ -85,27 +85,37 @@ packages/pakki/src/overlays/lazy-overlay.ts
       "accepted_lines": 1905,
       "overriden_lines": 0,
       "per_file_stats": {
-        "packages/frontend-embed/public/loader/boot.js": {
-          "additions": 83,
-          "deletions": 9,
-          "accepted_lines": 83
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 53,
+          "deletions": 5,
+          "accepted_lines": 53
         },
-        "packages/backend/src/server/api/AuthenticateService.ts": {
-          "additions": 2,
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 6,
           "deletions": 2,
-          "accepted_lines": 2
+          "accepted_lines": 6
         },
         "packages/frontend/public/loader/boot.js": {
           "additions": 82,
           "deletions": 15,
           "accepted_lines": 82
         },
-        "packages/backend/src/misc/cache.ts": {
-          "additions": 52,
-          "deletions": 10,
-          "accepted_lines": 39
+        "packages/backend/src/server/api/endpoints/i/update.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 1
         },
-        "packages/frontend/src/plugin.ts": {
+        "packages/sw/src/scripts/lang.ts": {
+          "additions": 15,
+          "deletions": 5,
+          "accepted_lines": 15
+        },
+        "packages/backend/src/server/web/views/base.tsx": {
+          "additions": 1,
+          "deletions": 3,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/local-storage.ts": {
           "additions": 2,
           "accepted_lines": 2
         },
@@ -114,207 +124,197 @@ packages/pakki/src/overlays/lazy-overlay.ts
           "deletions": 50,
           "accepted_lines": 108
         },
-        "packages/frontend/src/utility/clear-cache.ts": {
-          "additions": 24,
-          "accepted_lines": 24
-        },
-        "packages/frontend-embed/vite.config.ts": {
+        "packages/backend/src/server/web/views/base-embed.tsx": {
           "additions": 1,
-          "deletions": 1,
           "accepted_lines": 1
-        },
-        "packages/backend/src/core/entities/MetaEntityService.ts": {
-          "additions": 81,
-          "deletions": 27,
-          "accepted_lines": 81
-        },
-        "packages/backend/src/core/RoleService.ts": {
-          "additions": 6,
-          "deletions": 46,
-          "accepted_lines": 6
-        },
-        "packages/backend/src/server/api/ApiServerService.ts": {
-          "additions": 6,
-          "deletions": 2,
-          "accepted_lines": 6
         },
         "packages/backend/src/server/web/HtmlTemplateService.ts": {
           "additions": 96,
           "deletions": 50,
           "accepted_lines": 96
         },
-        "packages/backend/src/core/CacheService.ts": {
-          "additions": 35,
-          "deletions": 5,
-          "accepted_lines": 29
+        "packages/frontend-embed/public/loader/boot.js": {
+          "additions": 83,
+          "deletions": 9,
+          "accepted_lines": 83
         },
-        "packages/backend/src/server/api/endpoints/stats.ts": {
-          "additions": 1,
-          "deletions": 1,
-          "accepted_lines": 1
-        },
-        "packages/backend/src/core/UserMutingService.ts": {
-          "additions": 7,
-          "deletions": 3,
-          "accepted_lines": 5
-        },
-        "packages/frontend/test/unit/idb-proxy.test.ts": {
-          "additions": 62,
-          "accepted_lines": 60
-        },
-        "packages/backend/src/server/api/endpoints/admin/ad/delete.ts": {
-          "additions": 3,
-          "accepted_lines": 3
-        },
-        "packages/backend/src/server/web/views/base.tsx": {
-          "additions": 1,
-          "deletions": 3,
-          "accepted_lines": 1
-        },
-        "packages/backend/src/server/api/ApiCallService.ts": {
-          "additions": 29,
-          "deletions": 2,
-          "accepted_lines": 29
-        },
-        "packages/frontend/src/instance.ts": {
-          "additions": 53,
-          "deletions": 14,
-          "accepted_lines": 53
-        },
-        "packages/backend/src/core/entities/UserEntityService.ts": {
-          "additions": 32,
-          "deletions": 24,
-          "accepted_lines": 32
-        },
-        "packages/backend/src/core/entities/MetaEntityService.test.ts": {
-          "additions": 141,
-          "accepted_lines": 141
-        },
-        "packages/backend/src/core/CustomEmojiService.ts": {
-          "additions": 97,
-          "deletions": 23,
-          "accepted_lines": 95
-        },
-        "packages/frontend/src/boot/main-boot.ts": {
-          "additions": 9,
-          "deletions": 2,
-          "accepted_lines": 9
-        },
-        "packages/frontend/src/boot/common.ts": {
-          "additions": 53,
-          "deletions": 5,
-          "accepted_lines": 53
+        "packages/frontend/test/unit/clear-cache.test.ts": {
+          "additions": 79,
+          "accepted_lines": 79
         },
         "packages/backend/src/core/UserRenoteMutingService.ts": {
           "additions": 6,
           "deletions": 2,
           "accepted_lines": 5
         },
-        "packages/frontend/test/unit/instance.test.ts": {
-          "additions": 81,
-          "accepted_lines": 81
-        },
-        "packages/frontend/vite.config.ts": {
-          "additions": 1,
-          "deletions": 1,
-          "accepted_lines": 1
-        },
-        "packages/backend/src/server/api/endpoints/admin/ad/create.ts": {
-          "additions": 4,
-          "accepted_lines": 4
-        },
-        "packages/backend/src/server/api/ApiCallService.etag.test.ts": {
-          "additions": 90,
-          "accepted_lines": 90
-        },
-        "packages/backend/src/server/api/endpoints/emojis.ts": {
-          "additions": 11,
-          "deletions": 16,
-          "accepted_lines": 11
-        },
-        "packages/frontend/src/custom-emojis.ts": {
-          "additions": 4,
-          "deletions": 2,
-          "accepted_lines": 4
-        },
-        "packages/backend/src/core/CustomEmojiService.prefetch.test.ts": {
-          "additions": 3,
-          "deletions": 1,
-          "accepted_lines": 3
-        },
-        "packages/sw/src/scripts/lang.ts": {
-          "additions": 15,
-          "deletions": 5,
-          "accepted_lines": 15
-        },
         "packages/backend/src/core/UserFollowingService.ts": {
           "additions": 2,
           "deletions": 2
         },
-        "packages/backend/src/server/api/endpoints/i/update.ts": {
+        "packages/frontend/src/instance.ts": {
+          "additions": 53,
+          "deletions": 14,
+          "accepted_lines": 53
+        },
+        "packages/frontend/src/plugin.ts": {
           "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend-embed/vite.config.ts": {
+          "additions": 1,
           "deletions": 1,
           "accepted_lines": 1
         },
-        "packages/backend/src/core/CacheService.invalidation.test.ts": {
-          "additions": 87,
-          "accepted_lines": 73
-        },
-        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
-          "additions": 159,
-          "accepted_lines": 159
-        },
-        "packages/backend/src/core/CustomEmojiService.catalog.test.ts": {
-          "additions": 141,
-          "accepted_lines": 140
-        },
-        "packages/frontend/test/unit/clear-cache.test.ts": {
-          "additions": 79,
-          "accepted_lines": 79
+        "packages/backend/src/core/CacheService.ts": {
+          "additions": 35,
+          "deletions": 5,
+          "accepted_lines": 29
         },
         "packages/backend/src/server/api/endpoints/stats.test.ts": {
           "additions": 1,
           "deletions": 1,
           "accepted_lines": 1
         },
-        "packages/backend/src/misc/cache.test.ts": {
-          "additions": 67,
-          "accepted_lines": 66
+        "packages/backend/src/server/api/endpoints/admin/ad/delete.ts": {
+          "additions": 3,
+          "accepted_lines": 3
         },
-        "packages/backend/src/server/api/endpoints/admin/ad/update.ts": {
+        "packages/backend/src/server/api/endpoints/stats.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 32,
+          "deletions": 24,
+          "accepted_lines": 32
+        },
+        "packages/backend/src/server/api/endpoints/admin/ad/create.ts": {
           "additions": 4,
           "accepted_lines": 4
-        },
-        "packages/sw/src/scripts/create-notification.ts": {
-          "additions": 13,
-          "deletions": 4,
-          "accepted_lines": 13
         },
         "packages/sw/src/sw.ts": {
           "additions": 6,
           "deletions": 3,
           "accepted_lines": 6
         },
+        "packages/backend/src/server/api/endpoints/admin/ad/update.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/entities/MetaEntityService.ts": {
+          "additions": 81,
+          "deletions": 27,
+          "accepted_lines": 81
+        },
         "packages/backend/src/core/GlobalEventService.ts": {
           "additions": 4,
           "accepted_lines": 4
         },
-        "packages/backend/src/core/RoleService.cache.test.ts": {
-          "additions": 77,
-          "accepted_lines": 77
+        "packages/backend/src/core/CustomEmojiService.catalog.test.ts": {
+          "additions": 141,
+          "accepted_lines": 140
         },
-        "packages/frontend/src/local-storage.ts": {
-          "additions": 2,
-          "accepted_lines": 2
+        "packages/backend/src/core/entities/MetaEntityService.test.ts": {
+          "additions": 141,
+          "accepted_lines": 141
         },
         "packages/frontend/src/utility/idb-proxy.ts": {
           "additions": 34,
           "deletions": 15,
           "accepted_lines": 24
         },
-        "packages/backend/src/server/web/views/base-embed.tsx": {
+        "packages/frontend/test/unit/idb-proxy.test.ts": {
+          "additions": 62,
+          "accepted_lines": 60
+        },
+        "packages/backend/src/core/RoleService.ts": {
+          "additions": 6,
+          "deletions": 46,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/CustomEmojiService.prefetch.test.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/core/UserMutingService.ts": {
+          "additions": 7,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        },
+        "packages/frontend/test/unit/instance.test.ts": {
+          "additions": 81,
+          "accepted_lines": 81
+        },
+        "packages/backend/src/core/CacheService.invalidation.test.ts": {
+          "additions": 87,
+          "accepted_lines": 73
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/endpoints/emojis.ts": {
+          "additions": 11,
+          "deletions": 16,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/server/api/AuthenticateService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/CustomEmojiService.ts": {
+          "additions": 97,
+          "deletions": 23,
+          "accepted_lines": 95
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 159,
+          "accepted_lines": 159
+        },
+        "packages/backend/src/misc/cache.test.ts": {
+          "additions": 67,
+          "accepted_lines": 66
+        },
+        "packages/sw/src/scripts/create-notification.ts": {
+          "additions": 13,
+          "deletions": 4,
+          "accepted_lines": 13
+        },
+        "packages/backend/src/core/RoleService.cache.test.ts": {
+          "additions": 77,
+          "accepted_lines": 77
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 29,
+          "deletions": 2,
+          "accepted_lines": 29
+        },
+        "packages/frontend/vite.config.ts": {
           "additions": 1,
+          "deletions": 1,
           "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/ApiCallService.etag.test.ts": {
+          "additions": 90,
+          "accepted_lines": 90
+        },
+        "packages/frontend/src/utility/clear-cache.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/backend/src/misc/cache.ts": {
+          "additions": 52,
+          "deletions": 10,
+          "accepted_lines": 39
         }
       }
     }
