@@ -271,11 +271,11 @@
 	height: calc(var(--height) - 6px);
 	border-radius: 999px;
 	background: var(--MI_THEME-switchOffFg);
-	transform: translate3d(0, 0, 0);
+	transform: translateX(0);
 	transition: transform var(--pakki-dur-base) var(--pakki-ease-spring), background-color var(--pakki-dur-base) var(--pakki-ease-out);
 
 	&.switchKnobChecked {
-		transform: translate3d(calc(var(--height) * 0.6 - 2px), 0, 0);
+		transform: translateX(calc(var(--height) * 0.6 - 2px));
 		background: var(--MI_THEME-switchOnFg);
 	}
 }

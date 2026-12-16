@@ -158,10 +158,6 @@
 	font-weight: 700;
 }
 
-.pageStack[data-pakki-page="appearance"] {
-	container: pari / inline-size;
-}
-
 .readingHeading {
 	display: flex;
 	flex-wrap: wrap;
@@ -215,12 +211,6 @@
 .pariFontGrid,
 .pariOptionGrid {
 	display: grid;
-	contain: layout paint;
-
-	// Keep each set of cards on one backing layer during asynchronous touch scrolling.
-	@media (pointer: coarse) {
-		transform: translateZ(0);
-	}
 }
 
 .pariFontGrid {
@@ -228,7 +218,7 @@
 	gap: 10px;
 }
 
-@container pari (max-width: 31rem) {
+@container (max-width: 31rem) {
 	.pariFontGrid {
 		grid-template-columns: minmax(0, 1fr);
 	}
