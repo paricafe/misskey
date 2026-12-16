@@ -79,11 +79,11 @@ export function usePostFormFullscreen() {
 		setLayout(surface, false);
 		const card = surface.getBoundingClientRect();
 		const compact = rows.map(row => row.getBoundingClientRect());
+		const popup = surface.querySelector<HTMLElement>(':scope > ._popup') ?? surface;
+		const radius = window.getComputedStyle(popup).borderTopLeftRadius || '20px';
 		setLayout(surface, true);
 		const screen = surface.getBoundingClientRect();
 		const full = rows.map(row => row.getBoundingClientRect());
-		const popup = surface.querySelector<HTMLElement>(':scope > ._popup') ?? surface;
-		const radius = window.getComputedStyle(popup).borderTopLeftRadius || '20px';
 		const inset = [card.top - screen.top, screen.right - card.right, screen.bottom - card.bottom, card.left - screen.left]
 			.map(value => `${value}px`).join(' ');
 		const options: KeyframeAnimationOptions = {

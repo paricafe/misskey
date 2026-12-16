@@ -1454,6 +1454,54 @@ describe('Pakki Composer suite', () => {
 			expect(closed).not.toHaveBeenCalled();
 		});
 
+		it('reads card border radius before applying fullscreen layout during animated fullscreen transition', async () => {
+			setPakkiMotionEnabledGetter(() => true);
+			const animateCalls: Array<{ keyframes: Keyframe[] | PropertyIndexedKeyframes | null }> = [];
+			const origAnimate = HTMLElement.prototype.animate;
+			const origGetComputedStyle = window.getComputedStyle;
+			HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement, keyframes: Keyframe[] | PropertyIndexedKeyframes | null) {
+				if (this.hasAttribute('data-pakki-compose-dialog')) {
+					animateCalls.push({ keyframes });
+				}
+				return {
+					playbackRate: 1,
+					cancel: vi.fn(),
+					reverse: vi.fn(),
+					onfinish: null,
+				} as unknown as Animation;
+			}) as typeof HTMLElement.prototype.animate;
+			vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+				const style = origGetComputedStyle.call(window, el, pseudo);
+				if (el.classList.contains('_popup') && el.parentElement?.hasAttribute('data-pakki-compose-dialog')) {
+					const isFs = el.parentElement.hasAttribute('data-pakki-fullscreen');
+					return new Proxy(style, {
+						get(target, prop, receiver) {
+							if (prop === 'borderTopLeftRadius') return isFs ? '0px' : '18px';
+							const value = Reflect.get(target, prop, receiver);
+							return typeof value === 'function' ? value.bind(target) : value;
+						},
+					});
+				}
+				return style;
+			});
+
+			try {
+				await act(async () => {
+					root.render(h(PakkiPostFormDialog, { initialText: 'Radius test' }));
+				});
+				const dialog = window.document.querySelector<HTMLElement>('[data-pakki-compose-dialog]')!;
+				const toggle = dialog.querySelector<HTMLButtonElement>('[data-testid="post-form-fullscreen-toggle"]')!;
+				await act(async () => { clickElement(toggle); });
+
+				expect(animateCalls).toHaveLength(1);
+				const firstFrame = (animateCalls[0]!.keyframes as Keyframe[])[0];
+				expect(String(firstFrame?.clipPath)).toContain('round 18px');
+			} finally {
+				HTMLElement.prototype.animate = origAnimate;
+				setPakkiMotionEnabledGetter(() => false);
+			}
+		});
+
 		it('shares one attachment menu without a separate preview and preserves draft visibility', async () => {
 			vi.useFakeTimers();
 			await act(async () => {
