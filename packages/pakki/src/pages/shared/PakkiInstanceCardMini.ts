@@ -8,7 +8,7 @@ import { pakkiApiGet } from '../../core/api-client.js';
 import { usePakkiMfmContext } from '../../mfm/mfm-context.js';
 import { cx, h } from '../../shell/h.js';
 import styles from '../community/pakki-community.module.scss';
-import { PakkiMiniChart } from './PakkiCharts.js';
+import { PakkiMiniChart } from './PakkiMiniChart.js';
 import type * as Misskey from 'misskey-js';
 
 export function getPakkiInstanceStatusText(

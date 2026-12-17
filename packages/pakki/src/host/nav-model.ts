@@ -7,7 +7,7 @@ import { isEventTabVisibleForUser, resolveEventTabSvgPath, TIMELINE_EVENT_TAB_KE
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
 import type { PakkiNavItem, PakkiTimelineSrc, PakkiTimelineTab } from '@/runtime/types.js';
 import type { AccountWithToken } from '@/runtime/session.js';
-import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-types.js';
+import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-route.js';
 import { i18n } from '@/runtime/i18n.js';
 import { getPref } from '@/runtime/preferences.js';
 import { getAccount, getInstance } from '@/runtime/session.js';

@@ -6,7 +6,7 @@
 import { subscribePakkiTimelineCacheInvalidation } from '../core/entity-store.js';
 import { registerPakkiReactRoute } from '../core/route-registry.js';
 import { h } from '../shell/h.js';
-import { parsePakkiChatRoute } from './chat/pakki-chat-types.js';
+import { parsePakkiChatRoute } from './chat/pakki-chat-route.js';
 import { PakkiAnnouncementsPage } from './discovery/PakkiAnnouncementsPage.js';
 import { PakkiExplorePage } from './discovery/PakkiExplorePage.js';
 import { PakkiSearchPage } from './discovery/PakkiSearchPage.js';

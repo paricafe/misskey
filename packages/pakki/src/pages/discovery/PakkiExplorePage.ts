@@ -15,15 +15,15 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiSwiper } from '../../ui/PakkiSwiper.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
+import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { PakkiUserList } from '../shared/PakkiUserCard.js';
 import {
-	PakkiNotesTimeline,
-	PakkiResult,
-	PakkiUserList,
 	parsePakkiRouteContext,
 	stripQueryAndHash,
 	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../shared/index.js';
+} from '../shared/route-url.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import styles from './pakki-discovery.module.scss';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type * as Misskey from 'misskey-js';

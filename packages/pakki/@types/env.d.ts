@@ -6,6 +6,13 @@
 declare const _VERSION_: string;
 declare const _LANGS_: [string, string][];
 declare const _DEV_: boolean;
+declare const _PAKKI_EMERGENCY_LOCALE_: string;
+
+declare module 'virtual:pakki-fallback-locale' {
+	import type { Locale } from 'i18n';
+	const locale: Locale;
+	export default locale;
+}
 
 declare module '@pakki-icons' {}
 

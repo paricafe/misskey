@@ -17,6 +17,7 @@ import { cx, h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiPopupMenu } from './PakkiPopupMenu.js';
 import { PakkiMediaControls } from './PakkiLightboxControls.js';
+import { registerLazyPakkiOverlay } from './lazy-overlay.js';
 import {
 	clampPakkiLightboxPan,
 	computePakkiLightboxSourceTransform,
@@ -943,3 +944,5 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 	}
 	return node;
 });
+
+registerLazyPakkiOverlay('media-lightbox', PakkiMediaLightbox);

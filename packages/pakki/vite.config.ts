@@ -11,8 +11,32 @@ import { load as loadYaml } from 'js-yaml';
 import { Features } from 'lightningcss';
 import { defineConfig, type Alias, type Plugin, type UserConfig } from 'vite';
 
-// Keep the emergency locale in the entry bundle so recovery needs no additional network request.
 export const fallbackLocaleJson = JSON.stringify(JSON.stringify(locales['en-US']));
+
+export const emergencyLocaleJson = JSON.stringify(JSON.stringify({
+	login: locales['en-US'].login,
+	reload: locales['en-US'].reload,
+	somethingHappened: locales['en-US'].somethingHappened,
+	_ago: locales['en-US']._ago,
+	_bootErrors: locales['en-US']._bootErrors,
+	_pakki: locales['en-US']._pakki,
+}));
+
+const FALLBACK_LOCALE_VIRTUAL_ID = 'virtual:pakki-fallback-locale';
+const FALLBACK_LOCALE_RESOLVED_ID = '\0pakki-fallback-locale';
+
+export function pakkiFallbackLocalePlugin(): Plugin {
+	return {
+		name: 'pakki-fallback-locale',
+		resolveId(source) {
+			return source === FALLBACK_LOCALE_VIRTUAL_ID ? FALLBACK_LOCALE_RESOLVED_ID : null;
+		},
+		load(id) {
+			if (id !== FALLBACK_LOCALE_RESOLVED_ID) return null;
+			return `export default JSON.parse(${fallbackLocaleJson});`;
+		},
+	};
+}
 
 const __dirname = import.meta.dirname;
 
@@ -119,6 +143,7 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 		plugins: [
 			forbidVuePlugin(),
 			json5Plugin(),
+			pakkiFallbackLocalePlugin(),
 			pakkiLocalesDevPlugin(meta.version),
 		],
 		server: {
@@ -151,7 +176,7 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 			},
 		},
 		define: {
-			_PAKKI_FALLBACK_LOCALE_: fallbackLocaleJson,
+			_PAKKI_EMERGENCY_LOCALE_: emergencyLocaleJson,
 			_VERSION_: JSON.stringify(meta.version),
 			_LANGS_: JSON.stringify(Object.entries(locales).map(([k, v]) => [k, v._lang_])),
 			_DEV_: !isProduction,

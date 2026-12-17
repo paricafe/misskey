@@ -501,6 +501,32 @@ export function editFileCaption(
 	});
 }
 
+export function editDraftFileCaption(
+	defaultValue: string | null,
+	onDoneCaption: (caption: string) => void,
+): void {
+	const overlayId = 'file-caption-edit-window';
+	if (isLazyPakkiOverlayLoading(overlayId)) {
+		return;
+	}
+	const loadPromise = loadLazyPakkiOverlay(overlayId, loadFileCaptionEditWindow);
+	void loadPromise.catch(() => {});
+	mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+		overlayId,
+		() => loadPromise,
+		{
+			defaultValue,
+			saveToApi: false,
+			onDoneCaption,
+			onClosed: dispose,
+		},
+		(err) => {
+			reportDriveOverlayLoadError(loadPromise, err);
+			dispose();
+		},
+	));
+}
+
 export const defaultPakkiDriveLaunchers: PakkiDriveLaunchers = {
 	chooseDriveFile,
 	selectDriveFolder,

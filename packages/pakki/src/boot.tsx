@@ -20,12 +20,14 @@ import type { PakkiAnnouncementItem, PakkiNotificationToastItem } from '@/overla
 import { setPakkiApiRuntime } from '@/core/api-client.js';
 import { setPakkiThreadConversationLookup } from '@/core/runtime.js';
 import { PakkiMfm } from '@/mfm/PakkiMfm.js';
+import { warmupPakkiEmojiPickerDialog } from '@/emoji/emoji-picker-controller.js';
 import {
 	pakkiAlert,
 	pakkiConfirm,
 	pakkiSelectDialog,
 	pakkiSuccess,
 	pakkiToast,
+	warmupPakkiMediaLightbox,
 } from '@/overlays/PakkiOverlayHost.js';
 import {
 	PakkiAnnouncementDialog,
@@ -549,6 +551,8 @@ async function bootPakki(): Promise<void> {
 		}
 		initMainStreamBindings();
 		initializeSw();
+		warmupPakkiMediaLightbox();
+		warmupPakkiEmojiPickerDialog();
 	};
 	if (typeof window.requestIdleCallback === 'function') {
 		window.requestIdleCallback(runPostMount, { timeout: 1000 });

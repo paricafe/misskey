@@ -9,7 +9,13 @@ import { PakkiAutocompleteController } from '../../composer/autocomplete-control
 import { pakkiApi, pakkiUploadFile, subscribePakkiNote } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import { checkPakkiDragDataType, chooseDriveFile, chooseFileFromUrl, getPakkiDragData, isFileDragEvent, resolveDropEffectForDrag } from '../../drive/index.js';
+import { chooseDriveFile, chooseFileFromUrl } from '../../drive/drive-launchers.js';
+import {
+	checkPakkiDragDataType,
+	getPakkiDragData,
+	isFileDragEvent,
+	resolveDropEffectForDrag,
+} from '../../drive/PakkiDriveProvider.js';
 import { PakkiEmojiPicker } from '../../emoji/index.js';
 import { PakkiUserName } from '../../note/index.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../../overlays/index.js';

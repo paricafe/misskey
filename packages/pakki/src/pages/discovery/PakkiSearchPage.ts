@@ -9,7 +9,7 @@ import { acct } from '@@/js/user.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import { selectUser as openPakkiUserSelectDialog } from '../../drive/index.js';
+import { selectUser as openPakkiUserSelectDialog } from '../../drive/drive-launchers.js';
 import { pakkiAlert, pakkiConfirm, pakkiWaiting } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -18,16 +18,15 @@ import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiRadios } from '../../ui/PakkiRadios.js';
+import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
+import { PakkiUserCardMini, PakkiUserList } from '../shared/PakkiUserCard.js';
 import {
-	PakkiNotesTimeline,
-	PakkiUserCardMini,
-	PakkiUserList,
 	parsePakkiRouteContext,
 	stripQueryAndHash,
 	tryParseUrl,
 	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../shared/index.js';
+} from '../shared/route-url.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import styles from './pakki-discovery.module.scss';
 import type { PakkiRadiosOption } from '../../ui/PakkiRadios.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';

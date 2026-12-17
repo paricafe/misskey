@@ -10,21 +10,35 @@ import { setPakkiActiveLocaleResolver } from '@/core/locale-format.js';
 import { setPakkiI18n } from '@/core/runtime.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 
-declare const _PAKKI_FALLBACK_LOCALE_: string;
-
 const listeners = new Set<() => void>();
 let localeVersion = 0;
 
-function createFallbackLocaleProxy(): Locale {
-	const makeProxy = (): unknown => new Proxy({} as Record<string, unknown>, {
-		get(_target, prop) {
+function createFallbackLocaleProxy(seed?: Record<string, unknown>): Locale {
+	const makeProxy = (base: Record<string, unknown> = {}): unknown => new Proxy(base, {
+		get(target, prop) {
 			if (typeof prop === 'symbol') return undefined;
-			if (prop === 'toJSON') return () => ({});
+			if (prop === 'toJSON') return () => target;
+			if (Object.prototype.hasOwnProperty.call(target, prop)) {
+				const val = target[prop];
+				if (val && typeof val === 'object' && !Array.isArray(val)) {
+					return makeProxy(val as Record<string, unknown>);
+				}
+				return val;
+			}
 			if (prop.startsWith('_')) return makeProxy();
 			return prop;
 		},
 	});
-	return makeProxy() as Locale;
+	return makeProxy(seed) as Locale;
+}
+
+async function loadEmergencyFallbackLocale(): Promise<Locale> {
+	try {
+		const mod = await import('virtual:pakki-fallback-locale');
+		return mod.default;
+	} catch {
+		return createFallbackLocaleProxy(JSON.parse(_PAKKI_EMERGENCY_LOCALE_) as Record<string, unknown>);
+	}
 }
 
 export const i18n = new I18n<Locale>(createFallbackLocaleProxy(), _DEV_);
@@ -82,7 +96,7 @@ export async function initI18n(): Promise<Locale> {
 
 	const loaded = (await tryFetch(targetLang))
 		?? (targetLang !== 'en-US' ? await tryFetch('en-US') : null)
-		?? JSON.parse(_PAKKI_FALLBACK_LOCALE_) as Locale;
+		?? await loadEmergencyFallbackLocale();
 
 	setI18nLocale(loaded);
 	const bootErrors = loaded._bootErrors;

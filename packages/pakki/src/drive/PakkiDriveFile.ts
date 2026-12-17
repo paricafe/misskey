@@ -10,7 +10,6 @@ import { pakkiI18n } from '../core/runtime.js';
 import { PakkiDriveFileThumbnail } from '../note/PakkiDriveFileThumbnail.js';
 import { formatPakkiBytes, getPakkiMediaType, isPakkiPreviewableMime } from '../note/note-context.js';
 import {
-	mountPakkiOverlay,
 	pakkiAlert,
 	pakkiConfirm,
 	pakkiContextMenu,
@@ -24,7 +23,7 @@ import {
 	setPakkiDragData,
 	useResolvedPakkiDriveContext,
 } from './PakkiDriveProvider.js';
-import { PakkiFileCaptionEditWindow } from './PakkiFileCaptionEditWindow.js';
+import { editFileCaption } from './drive-launchers.js';
 import { getDefaultPakkiDriveLaunchers } from './drive-types.js';
 import styles from './pakki-drive.module.scss';
 import type { PakkiDriveContextValue } from './drive-types.js';
@@ -65,15 +64,7 @@ export function buildPakkiDriveFileMenu(
 
 	const describeFile = () => {
 		const launchers = getDefaultPakkiDriveLaunchers();
-		if (launchers) {
-			void launchers.editFileCaption(file);
-			return;
-		}
-		mountPakkiOverlay((dispose) => h(PakkiFileCaptionEditWindow, {
-			file,
-			defaultValue: file.comment ?? '',
-			onClosed: dispose,
-		}));
+		void (launchers ? launchers.editFileCaption(file) : editFileCaption(file));
 	};
 
 	const moveFile = async () => {

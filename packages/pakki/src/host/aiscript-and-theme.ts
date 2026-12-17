@@ -4,7 +4,6 @@
  */
 
 import { compareVersions } from 'compare-versions';
-import JSON5 from 'json5';
 import tinycolor from 'tinycolor2';
 import { apiUrl, isSafeMode, url as serverUrl } from '@@/js/config.js';
 import darkTheme from '@@/themes/_dark.json5';
@@ -26,6 +25,7 @@ import type {
 } from '@/runtime/types.js';
 import { pakkiAlert, pakkiInputText } from '@/overlays/PakkiOverlayHost.js';
 import { claimAchievement } from '@/runtime/achievements.js';
+import { parsePakkiJson5, stringifyPakkiJson5 } from '@/runtime/json5-bridge.js';
 import { setPreviewTheme } from '@/runtime/theme.js';
 
 function genClientId(): string {
@@ -355,8 +355,8 @@ export function createThemeHostBridge(): PakkiThemeHostBridge {
 		}),
 		getBaseThemeProps: (base) => deepCloneValue(base === 'dark' ? darkBaseProps : lightBaseProps),
 		colorsEqual: (a, b) => tinycolor(a).toRgbString() === tinycolor(b).toRgbString(),
-		stringifyThemeCode: (theme) => JSON5.stringify(theme, null, '\t'),
-		parseThemeCodeLoose: (code) => JSON5.parse(code) as PakkiThemeJson,
+		stringifyThemeCode: (theme) => stringifyPakkiJson5(theme, '\t'),
+		parseThemeCodeLoose: (code) => parsePakkiJson5(code) as PakkiThemeJson,
 		previewTheme: (theme) => setPreviewTheme(theme as PakkiThemeData),
 		clearPreview: () => setPreviewTheme(null),
 		parsePluginMeta: async (code) => {

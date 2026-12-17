@@ -3,10 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import JSON5 from 'json5';
 import * as mfm from 'mfm-js';
+import { registerPakkiJson5 } from '../../runtime/json5-bridge.js';
 import { safeURIDecode } from '../shared/route-url.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiSettingsHostBridge } from '../../core/settings-context.js';
+
+registerPakkiJson5(JSON5);
 
 export type PakkiApShowResponse =
 	| { type: 'User'; object: Misskey.entities.UserDetailedNotMe | Misskey.entities.UserDetailed }

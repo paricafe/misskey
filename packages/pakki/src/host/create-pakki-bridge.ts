@@ -23,7 +23,7 @@ import type {
 } from '@/runtime/types.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
 import { PakkiVisibilityPicker } from '@/composer/PakkiVisibilityPicker.js';
-import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-types.js';
+import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-route.js';
 import { chooseDriveFile, selectUser } from '@/drive/drive-launchers.js';
 import { pakkiEmojiPicker } from '@/emoji/emoji-picker-controller.js';
 import {

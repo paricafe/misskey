@@ -9,9 +9,9 @@ import { pakkiApi } from '../core/api-client.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { h } from '../shell/h.js';
 import { PakkiDialog, PakkiWaitingDialog } from './PakkiDialog.js';
-import { PakkiMediaLightbox } from './PakkiMediaLightbox.js';
 import { PakkiContextMenu, PakkiPopupMenu } from './PakkiPopupMenu.js';
 import { PakkiToast } from './PakkiToast.js';
+import { loadLazyPakkiOverlay, renderLazyPakkiOverlay } from './lazy-overlay.js';
 import { trackPakkiPopupActions } from './popup-anchor.js';
 import { acquirePakkiInert, resetPakkiInertForTest } from './overlay-stack.js';
 import type { PakkiSelectItem, PakkiSelectOptionValue } from '../ui/PakkiSelect.js';
@@ -28,10 +28,10 @@ type OverlayEntry = {
 let overlaySeq = 0;
 let activeOverlays: OverlayEntry[] = [];
 const listeners = new Set<(items: OverlayEntry[]) => void>();
-const clearTestListeners = new Set<() => void>();
+let clearTestListeners: Set<() => void> | undefined;
 
 export function registerOverlayClearListenerForTest(listener: () => void): void {
-	clearTestListeners.add(listener);
+	(clearTestListeners ??= new Set()).add(listener);
 }
 
 function acquirePakkiWaitingInert(): () => void {
@@ -81,7 +81,7 @@ export function mountPakkiOverlay(render: (dispose: () => void) => ReactNode): {
 
 export function clearPakkiOverlaysForTest(): void {
 	activeOverlays = [];
-	for (const fn of clearTestListeners) {
+	for (const fn of clearTestListeners ?? []) {
 		fn();
 	}
 	resetPakkiInertForTest();
@@ -369,6 +369,13 @@ export function pakkiToast(message: string, durationMs = 4000): void {
 	}));
 }
 
+const MEDIA_LIGHTBOX_OVERLAY_ID = 'media-lightbox';
+const loadMediaLightbox = () => import('./PakkiMediaLightbox.js').then((m) => m.PakkiMediaLightbox);
+
+export function warmupPakkiMediaLightbox(): void {
+	void loadLazyPakkiOverlay(MEDIA_LIGHTBOX_OVERLAY_ID, loadMediaLightbox).catch(() => {});
+}
+
 export function pakkiOpenLightbox(
 	contents: readonly PakkiLightboxContent[],
 	options?: Omit<PakkiMediaLightboxProps, 'contents' | 'onClosed' | 'onConfirmSensitiveReveal'> & {
@@ -376,23 +383,37 @@ export function pakkiOpenLightbox(
 		onClosed?: () => void;
 	},
 ): void {
-	mountPakkiOverlay((dispose) => h(PakkiMediaLightbox, {
-		...options,
-		contents,
-		onConfirmSensitiveReveal: options?.confirmSensitiveReveal
-			? async () => {
-				const res = await pakkiConfirm({
-					type: 'warning',
-					text: pakkiI18n.ts.sensitiveMediaRevealConfirm,
-				});
-				return !res.canceled;
-			}
-			: undefined,
-		onClosed: () => {
+	const loadPromise = loadLazyPakkiOverlay(MEDIA_LIGHTBOX_OVERLAY_ID, loadMediaLightbox);
+	void loadPromise.catch(() => {});
+	mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(
+		MEDIA_LIGHTBOX_OVERLAY_ID,
+		() => loadPromise,
+		{
+			...options,
+			contents,
+			onConfirmSensitiveReveal: options?.confirmSensitiveReveal
+				? async () => {
+					const res = await pakkiConfirm({
+						type: 'warning',
+						text: pakkiI18n.ts.sensitiveMediaRevealConfirm,
+					});
+					return !res.canceled;
+				}
+				: undefined,
+			onClosed: () => {
+				dispose();
+				options?.onClosed?.();
+			},
+		},
+		(err) => {
+			void pakkiAlert({
+				type: 'error',
+				text: formatUnknownError(err),
+			});
 			dispose();
 			options?.onClosed?.();
 		},
-	}));
+	));
 }
 
 export type PakkiApiDialogCustomErrors = Record<string, { title?: string; text: string }>;

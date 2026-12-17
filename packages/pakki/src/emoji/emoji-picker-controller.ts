@@ -3,14 +3,43 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
+import { pakkiI18n } from '../core/runtime.js';
+import { mountPakkiOverlay, pakkiAlert } from '../overlays/PakkiOverlayHost.js';
+import { loadLazyPakkiOverlay, renderLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import { h } from '../shell/h.js';
-import { PakkiEmojiPickerDialog } from './PakkiEmojiPickerDialog.js';
 import { PakkiReactionEffect } from './PakkiReactionEffect.js';
 import { PakkiRippleEffect } from './PakkiRippleEffect.js';
 import type { PakkiEmojiPickerDialogProps } from './PakkiEmojiPickerDialog.js';
 import type * as Misskey from 'misskey-js';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+
+const EMOJI_PICKER_OVERLAY_ID = 'emoji-picker-dialog';
+const loadEmojiPickerDialog = () => import('./PakkiEmojiPickerDialog.js').then((m) => m.PakkiEmojiPickerDialog);
+const reportedPickerLoadPromises = new WeakSet<Promise<unknown>>();
+
+export function warmupPakkiEmojiPickerDialog(): void {
+	void loadLazyPakkiOverlay(EMOJI_PICKER_OVERLAY_ID, loadEmojiPickerDialog).catch(() => {});
+}
+
+function renderLazyEmojiPickerDialog(props: PakkiEmojiPickerDialogProps): ReactElement {
+	const loadPromise = loadLazyPakkiOverlay(EMOJI_PICKER_OVERLAY_ID, loadEmojiPickerDialog);
+	void loadPromise.catch(() => {});
+	return renderLazyPakkiOverlay(
+		EMOJI_PICKER_OVERLAY_ID,
+		() => loadPromise,
+		props,
+		(err) => {
+			if (!reportedPickerLoadPromises.has(loadPromise)) {
+				reportedPickerLoadPromises.add(loadPromise);
+				void pakkiAlert({
+					type: 'error',
+					text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+				});
+			}
+			props.onClosed?.();
+		},
+	);
+}
 
 export type PakkiPickEmojiOptions = Omit<PakkiEmojiPickerDialogProps, 'anchorElement' | 'onDone' | 'onClosed'>;
 
@@ -74,7 +103,7 @@ export const pakkiEmojiPicker = {
 		onChosen?: (emoji: string) => void,
 		onClosed?: (superseded?: boolean) => void,
 	): void {
-		emojiPickerSession.open((handleClosed) => h(PakkiEmojiPickerDialog, {
+		emojiPickerSession.open((handleClosed) => renderLazyEmojiPickerDialog({
 			anchorElement,
 			asReactionPicker: false,
 			choseAndClose: false,
@@ -93,7 +122,7 @@ export const pakkiReactionPicker = {
 		onChosen?: (reaction: string) => void,
 		onClosed?: (superseded?: boolean) => void,
 	): void {
-		reactionPickerSession.open((handleClosed) => h(PakkiEmojiPickerDialog, {
+		reactionPickerSession.open((handleClosed) => renderLazyEmojiPickerDialog({
 			anchorElement,
 			asReactionPicker: true,
 			targetNote,
@@ -116,7 +145,7 @@ export function pakkiPickEmoji(
 	opts: PakkiPickEmojiOptions = {},
 ): Promise<string> {
 	return new Promise((resolve) => {
-		mountPakkiOverlay((dispose) => h(PakkiEmojiPickerDialog, {
+		mountPakkiOverlay((dispose) => renderLazyEmojiPickerDialog({
 			...opts,
 			anchorElement,
 			onDone: (emoji) => {

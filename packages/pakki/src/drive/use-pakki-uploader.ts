@@ -8,7 +8,6 @@ import { PakkiUploadAbortedError, pakkiUploadFileWithProgress } from '../core/ap
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiPreviewableMime, getPakkiMediaType } from '../note/note-context.js';
 import {
-	mountPakkiOverlay,
 	pakkiAlert,
 	pakkiInputText,
 	pakkiOpenLightbox,
@@ -19,7 +18,7 @@ import {
 	genPakkiDriveId,
 	useResolvedPakkiDriveContext,
 } from './PakkiDriveProvider.js';
-import { PakkiFileCaptionEditWindow } from './PakkiFileCaptionEditWindow.js';
+import { editDraftFileCaption } from './drive-launchers.js';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type {
 	PakkiUploadItem,
@@ -570,14 +569,9 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 				text: pakkiI18n.ts.describeFile,
 				icon: 'ti ti-text-caption',
 				action: () => {
-					mountPakkiOverlay((disposeOverlay) => h(PakkiFileCaptionEditWindow, {
-						defaultValue: current.caption ?? null,
-						saveToApi: false,
-						onDoneCaption: (caption) => {
-							setItemCaption(current, caption);
-						},
-						onClosed: disposeOverlay,
-					}));
+					editDraftFileCaption(current.caption ?? null, (caption) => {
+						setItemCaption(current, caption);
+					});
 				},
 			});
 

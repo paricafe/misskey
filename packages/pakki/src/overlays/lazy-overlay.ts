@@ -15,12 +15,18 @@ const loadedOverlays = new Map<string, ComponentType<any>>();
 const loadingOverlays = new Map<string, Promise<ComponentType<any>>>();
 const inFlightOverlayKeys = new Map<string, symbol>();
 
+let clearListenerRegistered = false;
+
+function ensureClearListenerRegistered(): void {
+	if (clearListenerRegistered) return;
+	clearListenerRegistered = true;
+	registerOverlayClearListenerForTest(resetLazyPakkiOverlaysForTest);
+}
+
 export function resetLazyPakkiOverlaysForTest(): void {
 	loadingOverlays.clear();
 	inFlightOverlayKeys.clear();
 }
-
-registerOverlayClearListenerForTest(resetLazyPakkiOverlaysForTest);
 
 export function registerLazyPakkiOverlay<P>(id: string, component: ComponentType<P>): void {
 	loadedOverlays.set(id, component);
@@ -44,6 +50,7 @@ export function runLazyPakkiOverlayExclusive<T>(
 	runner: () => Promise<T>,
 	busyFallback?: T,
 ): Promise<T> {
+	ensureClearListenerRegistered();
 	if (inFlightOverlayKeys.has(key)) {
 		return Promise.resolve(busyFallback as T);
 	}
@@ -97,6 +104,7 @@ export function loadLazyPakkiOverlay<P extends object>(
 	id: string,
 	loader: () => Promise<ComponentType<P>>,
 ): Promise<ComponentType<P>> {
+	ensureClearListenerRegistered();
 	const loaded = loadedOverlays.get(id) as ComponentType<P> | undefined;
 	if (loaded) return Promise.resolve(loaded);
 	const inflight = loadingOverlays.get(id) as Promise<ComponentType<P>> | undefined;

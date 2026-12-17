@@ -18,16 +18,12 @@ import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
 import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
-import {
-	PakkiDateSeparator,
-	PakkiLoadMoreSentinel,
-	PakkiNotesTimeline,
-	PakkiResult,
-	computeDateSeparatorPair,
-	parsePakkiRouteContext,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../shared/index.js';
+import { PakkiDateSeparator } from '../shared/PakkiDateSeparator.js';
+import { PakkiLoadMoreSentinel } from '../shared/PakkiLoadMoreSentinel.js';
+import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { parsePakkiRouteContext, usePakkiPageMetadata } from '../shared/route-url.js';
+import { computeDateSeparatorPair, usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { usePakkiTimelineMotion } from '../shared/use-pakki-timeline-motion.js';
 import { PakkiNotificationItem } from './PakkiNotificationItem.js';
 import styles from './pakki-notifications.module.scss';

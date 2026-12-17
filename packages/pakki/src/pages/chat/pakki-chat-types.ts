@@ -7,11 +7,31 @@ import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { pakkiStorage } from '../../core/storage.js';
 import { selectUser } from '../../drive/drive-launchers.js';
+import {
+	canAccessPakkiDirectMessages,
+	getDirectMessageOtherIds,
+	getDirectMessageParticipantIds,
+	makeDirectConversationPath,
+	parsePakkiChatRoute,
+	resolvePakkiChatAvailability,
+	serializeDirectParticipantsParam,
+} from './pakki-chat-route.js';
 import type { PakkiAttachedFile, PakkiBridge, PakkiUserLite, PakkiUserSummary } from '../../core/types.js';
+import type { PakkiChatAvailability, PakkiParsedChatRoute } from './pakki-chat-route.js';
 import type * as Misskey from 'misskey-js';
 
+export {
+	canAccessPakkiDirectMessages,
+	getDirectMessageOtherIds,
+	getDirectMessageParticipantIds,
+	makeDirectConversationPath,
+	parsePakkiChatRoute,
+	resolvePakkiChatAvailability,
+	serializeDirectParticipantsParam,
+};
+export type { PakkiChatAvailability, PakkiParsedChatRoute };
+
 export type PakkiChatTransport = 'chat' | 'federated';
-export type PakkiChatAvailability = 'available' | 'readonly' | 'unavailable';
 export type PakkiChatMode = 'user' | 'direct' | 'room' | 'messages';
 export type PakkiChatListTab = 'home' | 'invitations' | 'joiningRooms' | 'ownedRooms';
 export type PakkiChatRoomTab = 'chat' | 'search' | 'members' | 'info';
@@ -48,35 +68,12 @@ export type PakkiChatDraftEntry = {
 	data: { text: string; file: Misskey.entities.DriveFile | null };
 };
 
-export type PakkiParsedChatRoute =
-	| { kind: 'list' }
-	| { kind: 'room'; mode: 'user'; userId: string }
-	| { kind: 'room'; mode: 'direct'; participants: string }
-	| { kind: 'room'; mode: 'room'; roomId: string }
-	| { kind: 'room'; mode: 'messages'; messageId: string };
-
 function chatDraftsStorageKey(viewerId: string): string {
 	return `chatMessageDrafts:${viewerId}`;
 }
 
 function lastReadStorageKey(viewerId: string): string {
 	return `federatedDmLastRead:${viewerId}`;
-}
-
-export function resolvePakkiChatAvailability(
-	user: Pick<PakkiUserSummary, 'chatAvailable' | 'chatAvailability'> | null | undefined,
-): PakkiChatAvailability {
-	if (!user) return 'unavailable';
-	if (user.chatAvailability != null) return user.chatAvailability;
-	return user.chatAvailable ? 'available' : 'unavailable';
-}
-
-export function canAccessPakkiDirectMessages(
-	user: Pick<PakkiUserSummary, 'chatAvailable' | 'chatAvailability'> | null | undefined,
-	federation: 'all' | 'specified' | 'none' | undefined,
-): boolean {
-	if (!user) return false;
-	return resolvePakkiChatAvailability(user) !== 'unavailable' || federation !== 'none';
 }
 
 export function viewerToUserLite(
@@ -118,22 +115,6 @@ export function getDirectMessageTransport(user: Pick<Misskey.entities.UserLite, 
 	return user.host == null ? 'chat' : 'federated';
 }
 
-export function getDirectMessageParticipantIds(note: Pick<Misskey.entities.Note, 'userId' | 'visibleUserIds'>): string[] {
-	const seen = new Set<string>([note.userId]);
-	for (const id of note.visibleUserIds ?? []) seen.add(id);
-	return [...seen].sort();
-}
-
-export function getDirectMessageOtherIds(
-	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
-	myUserId: string,
-): string[] {
-	if (note.visibility !== 'specified') return [];
-	const participants = getDirectMessageParticipantIds(note);
-	if (participants.length < 2 || !participants.includes(myUserId)) return [];
-	return participants.filter((id) => id !== myUserId);
-}
-
 export function getDirectMessageConversationKey(
 	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
 	myUserId: string,
@@ -162,16 +143,6 @@ export function isDirectMessageNoteWithParticipants(
 	if (expected.length === 0) return false;
 	const actual = getDirectMessageOtherIds(note, myUserId);
 	return actual.length === expected.length && actual.every((id, index) => id === expected[index]);
-}
-
-export function serializeDirectParticipantsParam(peerIds: readonly string[]): string {
-	return [...new Set(peerIds.filter(Boolean))].sort().join(',');
-}
-
-export function makeDirectConversationPath(peerIds: readonly string[]): string {
-	const serialized = serializeDirectParticipantsParam(peerIds);
-	if (!serialized.includes(',') && serialized !== '') return `/chat/user/${serialized}`;
-	return `/chat/direct/${serialized}`;
 }
 
 export function parseDirectParticipantsParam(param: string | null | undefined, myUserId: string): string[] {
@@ -414,25 +385,6 @@ export function toChatErrorMessage(err: unknown, fallback: string): string {
 		if (typeof msg === 'string' && msg) return msg;
 	}
 	return fallback;
-}
-
-function safeDecodeSegment(raw: string): string {
-	try { return decodeURIComponent(raw); } catch { return raw; }
-}
-
-export function parsePakkiChatRoute(fullPath: string): PakkiParsedChatRoute | null {
-	const withoutQuery = fullPath.split('?')[0]?.split('#')[0] ?? '';
-	const normalized = withoutQuery.length > 1 && withoutQuery.endsWith('/') ? withoutQuery.slice(0, -1) : withoutQuery;
-	if (normalized === '/chat') return { kind: 'list' };
-	const userMatch = normalized.match(/^\/chat\/user\/([^/]+)$/);
-	if (userMatch?.[1]) return { kind: 'room', mode: 'user', userId: safeDecodeSegment(userMatch[1]) };
-	const directMatch = normalized.match(/^\/chat\/direct\/([^/]+)$/);
-	if (directMatch?.[1]) return { kind: 'room', mode: 'direct', participants: safeDecodeSegment(directMatch[1]) };
-	const roomMatch = normalized.match(/^\/chat\/room\/([^/]+)$/);
-	if (roomMatch?.[1]) return { kind: 'room', mode: 'room', roomId: safeDecodeSegment(roomMatch[1]) };
-	const msgMatch = normalized.match(/^\/chat\/messages\/([^/]+)$/);
-	if (msgMatch?.[1]) return { kind: 'room', mode: 'messages', messageId: safeDecodeSegment(msgMatch[1]) };
-	return null;
 }
 
 export function sortHistoryEntries(entries: readonly PakkiChatHistoryEntry[]): PakkiChatHistoryEntry[] {

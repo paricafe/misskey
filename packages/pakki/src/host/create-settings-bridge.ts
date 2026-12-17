@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import JSON5 from 'json5';
+import { parsePakkiJson5, stringifyPakkiJson5 } from '@/runtime/json5-bridge.js';
 import tinycolor from 'tinycolor2';
 import { host as instanceHost, hostname, instanceName as configInstanceName, isSafeMode, langs, port, url as configUrl } from '@@/js/config.js';
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
@@ -426,8 +426,8 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			},
 		},
 		json5: {
-			parse: (text) => JSON5.parse(text),
-			stringify: (value, space) => JSON5.stringify(value, null, space),
+			parse: (text) => parsePakkiJson5(text),
+			stringify: (value, space) => stringifyPakkiJson5(value, space),
 		},
 		qrScanner: {
 			create: async (videoEl, onDecode, opts) => {

@@ -10,7 +10,7 @@ import type { PakkiNoteUpdatedEvent, PakkiStoredUser } from '@/core/entity-store
 import {
 	PakkiUploadAbortedError,
 } from '@/core/api-client.js';
-import { getDirectMessageOtherIds, makeDirectConversationPath } from '@/pages/chat/pakki-chat-types.js';
+import { getDirectMessageOtherIds, makeDirectConversationPath } from '@/pages/chat/pakki-chat-route.js';
 import { pakkiConfirm } from '@/overlays/PakkiOverlayHost.js';
 import {
 	applyNoteUpdatedEvent,

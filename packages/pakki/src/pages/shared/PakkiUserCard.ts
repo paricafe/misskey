@@ -20,7 +20,7 @@ import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import { PakkiMiniChart } from './PakkiCharts.js';
+import { PakkiMiniChart } from './PakkiMiniChart.js';
 import { PakkiResult } from './PakkiResult.js';
 import styles from './pakki-pages-shared.module.scss';
 import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';

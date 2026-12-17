@@ -9,6 +9,7 @@ import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiNoteActionDrawer } from '../note/PakkiNoteActionDrawer.js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
+import { registerLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiEmojiPicker } from './PakkiEmojiPicker.js';
 import { usePakkiEmojiPickerRuntime } from './emoji-catalog.js';
@@ -171,3 +172,5 @@ export function PakkiEmojiPickerDialog({
 		}),
 	});
 }
+
+registerLazyPakkiOverlay('emoji-picker-dialog', PakkiEmojiPickerDialog);
