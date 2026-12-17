@@ -1502,7 +1502,7 @@ describe('Pakki Composer suite', () => {
 			}
 		});
 
-		it('defers editor autofocus on mobile FAB open so composer expands in place before keyboard avoidance, while keeping desktop autofocus', async () => {
+		it('autofocuses the editor synchronously on mobile FAB open so keyboard rises in sync with composer expansion', async () => {
 			const fab = window.document.createElement('button');
 			fab.setAttribute('data-pakki-mobile-fab', 'true');
 			window.document.body.appendChild(fab);
@@ -1511,23 +1511,7 @@ describe('Pakki Composer suite', () => {
 					root.render(h(PakkiPostFormDialog, { composeButton: fab }));
 				});
 				const mobileEditor = window.document.querySelector<HTMLElement>('[data-testid="post-form-text"]')!;
-				expect(window.document.activeElement).not.toBe(mobileEditor);
-
-				await act(async () => {
-					root.render(h('div'));
-				});
-
-				const desktopBtn = window.document.createElement('button');
-				window.document.body.appendChild(desktopBtn);
-				try {
-					await act(async () => {
-						root.render(h(PakkiPostFormDialog, { composeButton: desktopBtn }));
-					});
-					const desktopEditor = window.document.querySelector<HTMLElement>('[data-testid="post-form-text"]')!;
-					expect(window.document.activeElement).toBe(desktopEditor);
-				} finally {
-					desktopBtn.remove();
-				}
+				expect(window.document.activeElement).toBe(mobileEditor);
 			} finally {
 				fab.remove();
 			}

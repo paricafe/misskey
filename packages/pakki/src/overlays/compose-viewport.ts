@@ -211,10 +211,7 @@ export function followComposeViewport(
 	};
 
 	const touchWebKit = window.CSS?.supports?.('-webkit-touch-callout', 'none') && window.navigator.maxTouchPoints > 0;
-	// Intercept first tap on a bottom-docked composer as well so iOS WebKit does not violently pan the page before keyboard lift.
-	const unbindReopen = touchWebKit
-		? bindKeyboardReopen(surface, () => (Boolean(button) || hadKeyboard) && !keyboardVisible)
-		: undefined;
+	const unbindReopen = touchWebKit ? bindKeyboardReopen(surface, () => hadKeyboard && !keyboardVisible) : undefined;
 	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 	measure();
 	viewport?.addEventListener('resize', schedule);

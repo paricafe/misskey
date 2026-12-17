@@ -609,11 +609,9 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(readEdge()).toBe('446px');
 	});
 
-	it('launches mobile FAB composer in place on frame 0 with natural 360ms/260ms timing, single-pass initial read, and WebKit first-tap preventScroll', () => {
+	it('launches mobile FAB composer immediately on frame 0 with coordinated 300ms/260ms keyboard sync and single-pass initial read', () => {
 		vi.useFakeTimers();
 		setPakkiMotionEnabledGetter(() => true);
-		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
-		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
 		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
 		vi.stubGlobal('visualViewport', viewport);
 		vi.stubGlobal('innerHeight', 844);
@@ -628,37 +626,21 @@ describe('Batch 1.2 overlay React components', () => {
 		}, createElement('div', null, createElement('div', { contentEditable: true, tabIndex: 0 }))));
 
 		const dialog = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="dialog"]')!;
-		const field = dialog.querySelector<HTMLElement>('[contenteditable]')!;
-		const surface = field.parentElement!;
+		const surface = dialog.querySelector<HTMLElement>('[contenteditable]')!.parentElement!;
 		expect(dialog.classList.contains(modalStyles.modalMobileEnter)).toBe(true);
 		expect(dialog.classList.contains(modalStyles.modalHidden)).toBe(false);
-		expect(dialog.style.getPropertyValue('--pakki-button-duration')).toBe('360ms');
-		expect(surface.style.getPropertyValue('--pakki-compose-dock')).toBe('768px');
-		expect(surface.style.getPropertyValue('--pakki-lift-time')).toBe('0ms');
+		expect(dialog.style.getPropertyValue('--pakki-button-duration')).toBe('300ms');
 		expect(buttonRectSpy).toHaveBeenCalledTimes(1);
-
-		act(() => { vi.advanceTimersByTime(360); });
-		expect(onOpened).toHaveBeenCalledOnce();
-		expect(dialog.classList.contains(modalStyles.modalMobileEnter)).toBe(false);
-
-		// First tap on the docked unfocused editor uses focus({ preventScroll: true }) and lifts when keyboard opens.
-		const focusSpy = vi.spyOn(field, 'focus');
-		const dispatchTouch = (type: string) => {
-			const ev = new window.Event(type, { bubbles: true, cancelable: true });
-			const point = { clientX: 100, clientY: 640 };
-			Object.assign(ev, { touches: type === 'touchend' ? [] : [point], changedTouches: [point] });
-			field.dispatchEvent(ev);
-			return ev.defaultPrevented;
-		};
-		dispatchTouch('touchstart');
-		expect(dispatchTouch('touchend')).toBe(true);
-		expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
 
 		viewport.height = 490;
 		viewport.dispatchEvent(new Event('resize'));
 		act(() => { vi.advanceTimersByTime(20); });
 		expect(surface.style.getPropertyValue('--pakki-compose-dock')).toBe('478px');
 		expect(surface.style.getPropertyValue('--pakki-lift-time')).toBe('260ms');
+
+		act(() => { vi.advanceTimersByTime(280); });
+		expect(onOpened).toHaveBeenCalledOnce();
+		expect(dialog.classList.contains(modalStyles.modalMobileEnter)).toBe(false);
 	});
 
 	it.each([false, true])('keeps an unanchored reply visible when the keyboard pans the page (mobile=%s)', mobile => {

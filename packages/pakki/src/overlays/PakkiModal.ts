@@ -161,7 +161,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const anchored = animated && modalType !== 'dialog' && (anchorElement != null || originRect != null) && typeof Element.prototype.animate === 'function';
 	const durationMs = !animated ? 0
 		: anchored ? panelDuration(isShown, modalType === 'drawer')
-		: fromButton && !sending ? (isShown ? 360 : 300)
+		: fromButton && !sending ? (isShown ? (docked ? 300 : 360) : 300)
 		: getPakkiModalDurationMs(modalType, fromOrigin, sending);
 
 	const [rendered, setRendered] = useState(isShown);

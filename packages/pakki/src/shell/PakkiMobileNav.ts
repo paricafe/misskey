@@ -5,6 +5,7 @@
 
 import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { isPakkiTouchClick, supportsPakkiSwitchHaptics } from '../core/pakki-haptics.js';
 import { i18n } from '../core/runtime.js';
 import { usePakkiPref } from '../core/settings-context.js';
@@ -329,7 +330,9 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			'data-testid': 'open-post-form',
 			inert: inert ? true : undefined,
 			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-				void actions.openCompose({ composeButton: ev.currentTarget });
+				const composeButton = ev.currentTarget;
+				// WebKit needs the editor to focus inside the original tap.
+				flushSync(() => { void actions.openCompose({ composeButton }); });
 			},
 			onContextMenu: (ev: ReactMouseEvent<HTMLElement>) => {
 				ev.preventDefault();

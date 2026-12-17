@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useRef } from 'react';
-import { useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { isPakkiMobile } from '../core/viewport.js';
 import { isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
 import { cx, h } from '../shell/h.js';
@@ -38,17 +36,6 @@ export function PakkiPostFormDialog({
 	const closingInFlightRef = useRef(false);
 	const { quickCompose } = formProps;
 	const origin = quickCompose?.anchor ?? composeButton;
-	const snapshot = useOptionalPakkiSnapshot();
-	const isMobileCompose = Boolean(
-		composeButton?.hasAttribute('data-pakki-mobile-fab')
-		|| isPakkiMobile(snapshot?.viewport)
-		|| (typeof window !== 'undefined' && (
-			window.document.body?.dataset?.pakkiViewport === 'mobile'
-			|| window.matchMedia?.('(hover: none) and (pointer: coarse) and (max-width: 767px)')?.matches
-		)),
-	);
-	// Expand in place on mobile without launching the system keyboard upfront; keyboard avoidance triggers when tapping an input.
-	const resolvedAutofocus = formProps.autofocus ?? (quickCompose != null || !isMobileCompose);
 
 	const handlePosted = useCallback((note?: Parameters<NonNullable<PakkiPostFormProps['onPosted']>>[0]) => {
 		closingInFlightRef.current = true;
@@ -82,7 +69,7 @@ export function PakkiPostFormDialog({
 	const form = h(PakkiPostForm, {
 		...formProps,
 		ref: formRef,
-		autofocus: resolvedAutofocus,
+		autofocus: formProps.autofocus ?? true,
 		freezeAfterPosted: true,
 		className: cx('_popup', className),
 		fullscreen,
