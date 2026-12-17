@@ -10,11 +10,8 @@ import type { RefObject } from 'react';
 type Anchor = HTMLElement | RefObject<HTMLElement | null> | null;
 type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 
-export function panelDuration(open: boolean, drawer = false, compositorOnly = false) {
-	if (compositorOnly) {
-		return drawer ? (open ? 230 : 170) : (open ? 190 : 140);
-	}
-	return drawer ? (open ? 270 : 185) : (open ? 230 : 150);
+export function panelDuration(open: boolean, drawer = false) {
+	return drawer ? (open ? 330 : 220) : (open ? 280 : 180);
 }
 
 function isMobileCompositorPreferred(): boolean {
@@ -123,8 +120,8 @@ export function useAnchoredPanel(
 				const visible = source && source.width && source.height && source.bottom > 0 && source.top < window.innerHeight;
 				const compositorOnly = isMobileCompositorPreferred();
 				motion = panel.animate(panelFrames(visible ? source : fallback, target, open, compositorOnly), {
-					duration: panelDuration(open, drawer, compositorOnly),
-					easing: open ? (compositorOnly ? PAKKI_EASING.move : PAKKI_EASING.settle) : PAKKI_EASING.exit,
+					duration: panelDuration(open, drawer),
+					easing: open ? PAKKI_EASING.settle : PAKKI_EASING.exit,
 					fill: 'both',
 				});
 			}

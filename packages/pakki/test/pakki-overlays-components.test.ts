@@ -355,15 +355,15 @@ describe('Batch 1.2 overlay React components', () => {
 		resize(528);
 		expect(read('compose-dock')).toBe('516px');
 		expect(read('compose-edge')).toBe('516px');
-		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '200ms');
+		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '260ms');
 		resize(504, mode === 'layout' ? 0 : 16);
 		expect(modalRoot.style.getPropertyValue('--pakki-compose-top')).toBe(mode === 'layout' ? '0px' : '16px');
 		expect(read('compose-top')).toBe('0px');
 		expect(read('compose-dock')).toBe('492px');
 		expect(read('compose-edge')).toBe(mode === 'layout' ? '492px' : '508px');
 		expect(read('compose-limit')).toBe('480px');
-		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '184ms');
-		act(() => { vi.advanceTimersByTime(200); });
+		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '244ms');
+		act(() => { vi.advanceTimersByTime(260); });
 		resize(500, mode === 'layout' ? 0 : 16);
 		expect(read('compose-dock')).toBe('488px');
 		expect(read('lift-time')).toBe('0ms');
@@ -375,7 +375,7 @@ describe('Batch 1.2 overlay React components', () => {
 		surface.toggleAttribute('data-pakki-fullscreen', false);
 		resize(844);
 		expect(read('compose-edge')).toBe('768px');
-		act(() => { vi.advanceTimersByTime(200); });
+		act(() => { vi.advanceTimersByTime(260); });
 		if (mode !== 'layout') {
 			const editor = surface.querySelector('textarea')!;
 			const focus = vi.spyOn(editor, 'focus');
@@ -394,7 +394,7 @@ describe('Batch 1.2 overlay React components', () => {
 		}
 		resize(460);
 		expect(read('compose-edge')).toBe('448px');
-		act(() => { vi.advanceTimersByTime(200); });
+		act(() => { vi.advanceTimersByTime(260); });
 		if (mode !== 'layout') {
 			// WebKit moves the fixed root before visualViewport reports the pan.
 			vi.stubGlobal('innerHeight', 383);
@@ -609,9 +609,11 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(readEdge()).toBe('446px');
 	});
 
-	it('launches mobile FAB composer immediately on frame 0 with coordinated 220ms/200ms timing and single-pass initial layout read', () => {
+	it('launches mobile FAB composer in place on frame 0 with natural 360ms/260ms timing, single-pass initial read, and WebKit first-tap preventScroll', () => {
 		vi.useFakeTimers();
 		setPakkiMotionEnabledGetter(() => true);
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
 		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
 		vi.stubGlobal('visualViewport', viewport);
 		vi.stubGlobal('innerHeight', 844);
@@ -626,21 +628,37 @@ describe('Batch 1.2 overlay React components', () => {
 		}, createElement('div', null, createElement('div', { contentEditable: true, tabIndex: 0 }))));
 
 		const dialog = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="dialog"]')!;
-		const surface = dialog.querySelector<HTMLElement>('[contenteditable]')!.parentElement!;
+		const field = dialog.querySelector<HTMLElement>('[contenteditable]')!;
+		const surface = field.parentElement!;
 		expect(dialog.classList.contains(modalStyles.modalMobileEnter)).toBe(true);
 		expect(dialog.classList.contains(modalStyles.modalHidden)).toBe(false);
-		expect(dialog.style.getPropertyValue('--pakki-button-duration')).toBe('220ms');
-		// Initial layout read is shared between button morph and compose viewport without duplicate measurement.
+		expect(dialog.style.getPropertyValue('--pakki-button-duration')).toBe('360ms');
+		expect(surface.style.getPropertyValue('--pakki-compose-dock')).toBe('768px');
+		expect(surface.style.getPropertyValue('--pakki-lift-time')).toBe('0ms');
 		expect(buttonRectSpy).toHaveBeenCalledTimes(1);
+
+		act(() => { vi.advanceTimersByTime(360); });
+		expect(onOpened).toHaveBeenCalledOnce();
+		expect(dialog.classList.contains(modalStyles.modalMobileEnter)).toBe(false);
+
+		// First tap on the docked unfocused editor uses focus({ preventScroll: true }) and lifts when keyboard opens.
+		const focusSpy = vi.spyOn(field, 'focus');
+		const dispatchTouch = (type: string) => {
+			const ev = new window.Event(type, { bubbles: true, cancelable: true });
+			const point = { clientX: 100, clientY: 640 };
+			Object.assign(ev, { touches: type === 'touchend' ? [] : [point], changedTouches: [point] });
+			field.dispatchEvent(ev);
+			return ev.defaultPrevented;
+		};
+		dispatchTouch('touchstart');
+		expect(dispatchTouch('touchend')).toBe(true);
+		expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
 
 		viewport.height = 490;
 		viewport.dispatchEvent(new Event('resize'));
 		act(() => { vi.advanceTimersByTime(20); });
-		expect(surface.style.getPropertyValue('--pakki-lift-time')).toBe('200ms');
-
-		act(() => { vi.advanceTimersByTime(220); });
-		expect(onOpened).toHaveBeenCalledOnce();
-		expect(dialog.classList.contains(modalStyles.modalMobileEnter)).toBe(false);
+		expect(surface.style.getPropertyValue('--pakki-compose-dock')).toBe('478px');
+		expect(surface.style.getPropertyValue('--pakki-lift-time')).toBe('260ms');
 	});
 
 	it.each([false, true])('keeps an unanchored reply visible when the keyboard pans the page (mobile=%s)', mobile => {

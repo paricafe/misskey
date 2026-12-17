@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { PAKKI_EASING, shouldAnimatePakki } from '../core/pakki-motion.js';
 import type { PakkiTabDeckKind } from './PakkiTabDeck.js';
 
-export const TAB_SETTLE_MS = 280;
+export const TAB_SETTLE_MS = 360;
 export const TAB_SETTLE_MOTION = `${TAB_SETTLE_MS}ms ${PAKKI_EASING.move}`;
 
 export function revealTab(container: HTMLElement, button: HTMLElement, animate: boolean) {

@@ -4,7 +4,7 @@
  */
 
 const EDGE_GAP = 12;
-const LIFT_MS = 200;
+const LIFT_MS = 260;
 const KEYBOARD_MOTION_MS = 500;
 
 function findEditableField(target: EventTarget | null, boundary: HTMLElement): HTMLElement | null {
@@ -211,7 +211,10 @@ export function followComposeViewport(
 	};
 
 	const touchWebKit = window.CSS?.supports?.('-webkit-touch-callout', 'none') && window.navigator.maxTouchPoints > 0;
-	const unbindReopen = touchWebKit ? bindKeyboardReopen(surface, () => hadKeyboard && !keyboardVisible) : undefined;
+	// Intercept first tap on a bottom-docked composer as well so iOS WebKit does not violently pan the page before keyboard lift.
+	const unbindReopen = touchWebKit
+		? bindKeyboardReopen(surface, () => (Boolean(button) || hadKeyboard) && !keyboardVisible)
+		: undefined;
 	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 	measure();
 	viewport?.addEventListener('resize', schedule);

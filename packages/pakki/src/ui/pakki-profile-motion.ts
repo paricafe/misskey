@@ -224,7 +224,7 @@ export function usePakkiProfileArrival(acct: string, enabled: boolean, loadedId?
 		const card = pageRef.current?.querySelector<HTMLElement>('[data-pakki-user-profile-card]');
 		if (!card || !arrival || !shouldAnimatePakki()) return;
 		// Share the document clock across the preview and the fully loaded profile.
-		const duration = 330;
+		const duration = 420;
 		const now = Number(window.document.timeline?.currentTime ?? performance.now());
 		start.current ??= now;
 		const startedAt = start.current;

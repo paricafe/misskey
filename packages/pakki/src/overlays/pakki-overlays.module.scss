@@ -308,31 +308,31 @@
 		}
 
 		> .modalContent > :first-child::before {
-			animation: pakkiMobileModalShadowIn 120ms ease-out 45ms both;
+			animation: pakkiMobileModalShadowIn 160ms ease-out 80ms both;
 		}
 
 		[data-pakki-button-face]::before {
 			animation:
 				pakkiMobileButtonSurfaceIn var(--button-motion) both,
-				pakkiMobileModalShadowIn 45ms ease-out both;
+				pakkiMobileModalShadowIn 55ms ease-out both;
 		}
 
 		[data-pakki-button-face]::after {
 			animation:
 				pakkiMobileButtonSurfaceIn var(--button-motion) both,
-				pakkiMobileButtonColorOut 70ms ease-out both;
+				pakkiMobileButtonColorOut 90ms ease-out both;
 		}
 
 		[data-pakki-button-face] > span {
 			animation:
 				pakkiMobileButtonGlyphIn var(--button-motion) both,
-				pakkiMobileButtonColorOut 70ms ease-out both;
+				pakkiMobileButtonColorOut 90ms ease-out both;
 		}
 
 		[data-pakki-button-face] + * {
 			animation:
 				pakkiMobileButtonFormIn var(--button-motion) both,
-				pakkiMobileModalShadowIn 120ms ease-out 50ms both;
+				pakkiMobileModalShadowIn 160ms ease-out 90ms both;
 		}
 	}
 

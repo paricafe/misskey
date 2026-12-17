@@ -146,7 +146,7 @@ export function PakkiSwiper<K extends string = string>({
 		settleAnimation.current = el.animate([
 			{ transform: `translateX(${from}px)`, opacity: changed ? 0.65 : 1 },
 			{ transform: 'translateX(0px)', opacity: 1 },
-		], { duration: changed ? 230 : 180, easing: PAKKI_EASING.move });
+		], { duration: changed ? 280 : 220, easing: PAKKI_EASING.move });
 	}, [currentIdx, pullDistance]);
 
 	useEffect(() => () => {
