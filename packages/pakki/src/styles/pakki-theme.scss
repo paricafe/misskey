@@ -89,6 +89,7 @@ html[data-ui='pakki'] {
 		'Liberation Mono',
 		monospace;
 	--pakki-ease-out: cubic-bezier(.28, .10, .20, 1);
+	--pakki-ease-handoff: cubic-bezier(.42, 0, .20, 1);
 	--pakki-ease-spring: cubic-bezier(.27, .14, .22, 1.10);
 	--pakki-ease-press: cubic-bezier(.23, .12, .22, 1);
 	--pakki-ease-overshoot: cubic-bezier(.26, .15, .20, 1.16);

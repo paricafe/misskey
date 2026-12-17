@@ -148,7 +148,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 	const deck = row?.closest<HTMLElement>('[data-pakki-timeline-deck], [data-pakki-user-deck]');
 	const dx = from && !thread ? from.rect.left - to.rect.left : 0;
 	const dy = from ? from.rect.top - to.rect.top : 0;
-	const timing = { duration: from ? 340 : 170, easing: PAKKI_EASING.move };
+	const timing = { duration: from ? 380 : 190, easing: PAKKI_EASING.handoff };
 	const clipping = article.closest<HTMLElement>('[data-pakki-note-detailed], [data-pakki-thread-card]');
 	const swipers: HTMLElement[] = [];
 	for (let el = (deck ?? clipping ?? article).parentElement; el; el = el.parentElement) {
@@ -159,7 +159,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 	for (const swiper of swipers) swiper.dataset.pakkiNoteMoving = '';
 	// Translate the card inside the measured virtual row, then correct each part's local offset.
 	const animations = [surface.animate([
-		{ translate: `${dx}px ${dy}px`, opacity: !from ? 0.3 : row ? 1 : 0.78, zIndex: 2 },
+		{ translate: `${dx}px ${dy}px`, opacity: !from ? 0.3 : 1, zIndex: 2 },
 		{ translate: '0 0', opacity: 1, zIndex: 2 },
 	], timing)];
 	const moveParts = (node: HTMLElement, before: Boxes, after: Boxes) => {
@@ -173,7 +173,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 			const y = start.top - end.top - dy;
 			const scale = part === 'avatar' ? start.width / end.width : part === 'line' ? `1 ${start.height / end.height}` : 1;
 			animations.push(el.animate([
-				{ translate: `${x}px ${y}px`, scale, transformOrigin: 'left top', opacity: part === 'body' ? 0.68 : 1 },
+				{ translate: `${x}px ${y}px`, scale, transformOrigin: 'left top', opacity: part === 'body' ? 0.88 : 1 },
 				{ translate: '0 0', scale: 1, transformOrigin: 'left top', opacity: 1 },
 			], timing));
 		}

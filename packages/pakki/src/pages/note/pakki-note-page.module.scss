@@ -404,12 +404,28 @@
 	}
 }
 
+@keyframes pakkiNoteDetailChromeIn {
+	from {
+		opacity: 0;
+	}
+
+	to {
+		opacity: 1;
+	}
+}
+
 :global(body[data-ui='pakki']) {
 	.root[data-pakki-note-moving],
 	:global([data-pakki-thread-card][data-pakki-note-moving]) {
 		overflow: visible;
 		contain: layout style;
 		z-index: 2;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.root[data-pakki-note-moving] > :not([data-pakki-thread-stack]) {
+			animation: pakkiNoteDetailChromeIn 380ms var(--pakki-ease-handoff) both;
+		}
 	}
 
 	.pageNote,

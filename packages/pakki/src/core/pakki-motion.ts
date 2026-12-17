@@ -15,6 +15,7 @@ export type PakkiSpringConfig = {
 // Match the CSS motion tokens. Keep overshoot off clipped surfaces and measured heights.
 export const PAKKI_EASING = {
 	move: 'cubic-bezier(.28,.10,.20,1)',
+	handoff: 'cubic-bezier(.42,0,.20,1)',
 	settle: 'cubic-bezier(.27,.14,.22,1.10)',
 	exit: 'cubic-bezier(.34,.03,.31,1)',
 } as const;

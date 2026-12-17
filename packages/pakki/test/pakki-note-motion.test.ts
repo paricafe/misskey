@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { clearPakkiEntityStore, ingestPakkiNotes } from '../src/core/entity-store.js';
-import { onPakkiMotionInterrupt, setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { PAKKI_EASING, onPakkiMotionInterrupt, setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNote, PakkiNoteProvider, PakkiThreadCard } from '../src/note/index.js';
@@ -67,12 +67,17 @@ function setup(cached = true, post = note, conversation: entities.Note[] = [], t
 		requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
 	});
 	if (cached) ingestPakkiNotes([post]);
-	const moves: { el: HTMLElement; frames: Keyframe[]; animation: Animation }[] = [];
+	const moves: { el: HTMLElement; frames: Keyframe[]; options?: KeyframeAnimationOptions; animation: Animation }[] = [];
 	const raf: FrameRequestCallback[] = [];
 	vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => raf.push(cb));
-	vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames) {
+	vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames, options) {
 		const animation = Object.assign(new EventTarget(), { cancel: vi.fn() }) as unknown as Animation;
-		moves.push({ el: this, frames: frames as Keyframe[], animation });
+		moves.push({
+			el: this,
+			frames: frames as Keyframe[],
+			options: typeof options === 'object' ? options : undefined,
+			animation,
+		});
 		return animation;
 	});
 	let feedTop = 350;
@@ -202,6 +207,8 @@ describe('timeline note handoff', () => {
 		expect(navigate).toHaveBeenCalledWith('/notes/main');
 		expect(shell.querySelectorAll('[data-pakki-note-article]')).toHaveLength(1);
 		expect(moves[0].frames[0].translate).toBe('0px 250px');
+		expect(moves[0].frames[0].opacity).toBe(1);
+		expect(moves[0].options).toMatchObject({ duration: 380, easing: PAKKI_EASING.handoff });
 		expect(moves.find(m => m.el.dataset.pakkiProfilePart === 'avatar')?.frames[0].scale).toBeCloseTo(40 / 44);
 		expect(moves.find(m => m.el.hasAttribute('data-pakki-note-byline'))?.frames[0].translate).toBe('-2px 0px');
 		expect(moves.find(m => m.el.hasAttribute('data-pakki-note-body'))?.frames[0].translate).toBe('56px -20px');
@@ -216,6 +223,7 @@ describe('timeline note handoff', () => {
 		tick();
 		expect(moves[0].el.closest('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('original');
 		expect(moves[0].frames[0].translate).toBe('0px -160px');
+		expect(moves[0].options).toMatchObject({ duration: 380, easing: PAKKI_EASING.handoff });
 		expect(shell.scrollTop).toBe(240);
 		window.dispatchEvent(new Event('pointerdown'));
 		for (const move of moves) expect(move.animation.cancel).toHaveBeenCalledOnce();
