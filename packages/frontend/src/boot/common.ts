@@ -10,7 +10,6 @@ import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import defaultLightTheme from '@@/themes/l-light.json5';
 import defaultDarkTheme from '@@/themes/d-green-lime.json5';
 import { storeBootloaderErrors } from '@@/js/store-boot-errors';
-import { observeDeviceDarkMode, resolveInitialSyncedDarkMode } from '@@/js/device-dark-mode.js';
 import type { App } from 'vue';
 import widgets from '@/widgets/index.js';
 import directives from '@/directives/index.js';
@@ -188,46 +187,13 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		window.history.replaceState({ misskey: 'loginId' }, '', target);
 	}
 
-	let skipNextThemeAnimation = false;
-	let holdInitialDarkForIOSSettle = false;
 	if (prefer.s.syncDeviceDarkMode) {
-		const storedScheme = miLocalStorage.getItem('colorScheme');
-		const storedDarkHint = storedScheme === 'dark'
-			? true
-			: storedScheme === 'light'
-				? false
-				: html.dataset.colorScheme === 'dark'
-					? true
-					: html.dataset.colorScheme === 'light'
-						? false
-						: store.s.darkMode
-							? true
-							: null;
-		const initialSynced = resolveInitialSyncedDarkMode({
-			prefersDark: isDeviceDarkmode(),
-			storedDarkHint,
-		});
-		holdInitialDarkForIOSSettle = initialSynced.holdInitialDarkForIOSSettle;
-		if (store.s.darkMode !== initialSynced.darkMode) {
-			skipNextThemeAnimation = true;
-			store.set('darkMode', initialSynced.darkMode);
-		}
+		store.set('darkMode', isDeviceDarkmode());
 	}
 
-	const deviceDarkController = observeDeviceDarkMode({
-		holdInitialDarkForIOSSettle,
-		isEnabled: () => prefer.s.syncDeviceDarkMode,
-		getCurrentDarkMode: () => store.s.darkMode,
-		onApply: (nextDark, { animate }) => {
-			if (store.s.darkMode === nextDark) return;
-			skipNextThemeAnimation = !animate;
-			store.set('darkMode', nextDark);
-		},
-	});
-
-	watch(prefer.r.syncDeviceDarkMode, (enabled) => {
-		if (enabled) {
-			deviceDarkController.syncNow(true);
+	window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (mql) => {
+		if (prefer.s.syncDeviceDarkMode) {
+			store.set('darkMode', mql.matches);
 		}
 	});
 
@@ -243,7 +209,6 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		delete html.dataset.pakkiThemePreview;
 	}
 
-	let initialThemeApplied = false;
 	watch(store.r.darkMode, (darkMode) => {
 		const theme = (() => {
 			if (darkMode) {
@@ -253,16 +218,7 @@ export async function common(createVue: () => Promise<App<Element>>) {
 			}
 		})();
 
-		const suppressAnimate = skipNextThemeAnimation;
-		skipNextThemeAnimation = false;
-		if (!initialThemeApplied) {
-			initialThemeApplied = true;
-			themeManager.updateTheme(theme, { animate: false });
-			return;
-		}
-		themeManager.updateTheme(theme, {
-			animate: !suppressAnimate && window.document.getElementById('splash') == null,
-		});
+		themeManager.updateTheme(theme);
 	}, { immediate: true });
 
 	window.document.documentElement.dataset.colorScheme = store.s.darkMode ? 'dark' : 'light';

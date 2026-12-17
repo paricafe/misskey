@@ -5,7 +5,6 @@
 
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, isSafeMode, version } from '@@/js/config.js';
-import { resolveInitialSyncedDarkMode } from '@@/js/device-dark-mode.js';
 import { ACCOUNT_DEVICE_STATE_KEY } from '@@/js/stored-accounts.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiNoteVisibility } from '@/runtime/types.js';
@@ -42,39 +41,17 @@ export type {
 	PakkiTimelineState,
 };
 
-let initialDarkHeldForIOSSettle = false;
-
-export function consumeInitialDarkHeldForIOSSettle(): boolean {
-	const held = initialDarkHeldForIOSSettle;
-	initialDarkHeldForIOSSettle = false;
-	return held;
-}
-
 function readInitialDarkMode(syncDeviceDarkMode: boolean): boolean {
 	const storedScheme = pakkiStorage.getItem('colorScheme');
 	const storedDark = pakkiStorage.getItem('darkMode');
-	const storedDarkHint = storedScheme === 'dark'
-		? true
-		: storedScheme === 'light'
-			? false
-			: storedDark === 'true'
-				? true
-				: storedDark === 'false'
-					? false
-					: null;
 	const prefersDark = typeof window !== 'undefined'
 		&& typeof window.matchMedia === 'function'
 		&& window.matchMedia('(prefers-color-scheme: dark)').matches;
 	if (!syncDeviceDarkMode) {
-		initialDarkHeldForIOSSettle = false;
-		return storedDarkHint ?? prefersDark;
+		if (storedScheme === 'dark' || storedDark === 'true') return true;
+		if (storedScheme === 'light' || storedDark === 'false') return false;
 	}
-	const resolved = resolveInitialSyncedDarkMode({
-		prefersDark,
-		storedDarkHint,
-	});
-	initialDarkHeldForIOSSettle = resolved.holdInitialDarkForIOSSettle;
-	return resolved.darkMode;
+	return prefersDark;
 }
 
 function getCurrentAccountId(): string | null {

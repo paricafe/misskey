@@ -30,17 +30,10 @@ export async function revealPakkiTheme(origin: HTMLElement | undefined, apply: (
 		root.dataset.pakkiThemeSweep = 'true';
 	}
 	root.classList.add('_themeChanging_');
-	const onVisibilityChange = () => {
-		if (doc.hidden) {
-			active?.skipTransition();
-		}
-	};
-	doc.addEventListener('visibilitychange', onVisibilityChange);
 	try {
 		active = doc.startViewTransition(async () => { await apply(); });
 		await active.finished;
 	} finally {
-		doc.removeEventListener('visibilitychange', onVisibilityChange);
 		active = undefined;
 		root.classList.remove('_themeChanging_');
 		delete root.dataset.pakkiThemeSweep;

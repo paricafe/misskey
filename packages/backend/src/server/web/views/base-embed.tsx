@@ -34,7 +34,6 @@ export function BaseEmbed(props: PropsWithChildren<CommonProps<{
 			<html>
 				<head>
 					<meta charset="UTF-8" />
-					<meta name="color-scheme" content="light dark" />
 					<meta name="application-name" content="Misskey" />
 					<meta name="referer" content="origin" />
 					<meta name="theme-color" content={props.themeColor ?? '#ff82ab'} />

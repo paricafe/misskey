@@ -53,7 +53,7 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		super();
 	}
 
-	public updateTheme(newTheme: Theme, options?: { animate?: boolean }) {
+	public updateTheme(newTheme: Theme) {
 		if (newTheme.id === this.theme?.id && version === miLocalStorage.getItem('themeCachedVersion')) return;
 
 		const isInitialApply = this._theme == null;
@@ -66,7 +66,7 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		this._currentTheme = deepClone(this.theme);
 		this._currentCompiledTheme = { ...compiled };
 
-		this.applyTheme(options?.animate ?? !isInitialApply);
+		this.applyTheme(!isInitialApply);
 	}
 
 	public previewTheme(theme: Theme) {
@@ -107,18 +107,10 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		if (animate && prefer.s.animation !== false && window.document.startViewTransition != null && window.document.visibilityState === 'visible') {
 			window.document.documentElement.classList.add('_themeChanging_');
 			try {
-				const transition = window.document.startViewTransition(async () => {
+				window.document.startViewTransition(async () => {
 					this.updateAttributes();
 					await nextTick();
-				});
-				const onVisibilityChange = () => {
-					if (window.document.visibilityState === 'hidden') {
-						transition.skipTransition();
-					}
-				};
-				window.document.addEventListener('visibilitychange', onVisibilityChange);
-				transition.finished.finally(() => {
-					window.document.removeEventListener('visibilitychange', onVisibilityChange);
+				}).finished.then(() => {
 					window.document.documentElement.classList.remove('_themeChanging_');
 					this.emit('themeChanged');
 				});
@@ -186,13 +178,9 @@ export const themeManager = new ThemeManager();
 export const isPreviewMode = ref(false);
 
 themeManager.on('requestUpdateThemeCache', (theme, props) => {
-	const scheme = theme.base === 'dark' ? 'dark' : 'light';
-	const serialized = JSON.stringify(props);
-	miLocalStorage.setItem('theme', serialized);
-	miLocalStorage.setItem(scheme === 'dark' ? 'themes:bootDark' : 'themes:bootLight', serialized);
+	miLocalStorage.setItem('theme', JSON.stringify(props));
 	miLocalStorage.setItem('themeId', theme.id);
 	miLocalStorage.setItem('themeCachedVersion', version);
-	miLocalStorage.setItem('colorScheme', scheme);
 });
 
 themeManager.on('previewStateChanged', (preview) => {
@@ -227,8 +215,6 @@ export async function installTheme(code: string): Promise<void> {
 
 export function clearAppliedThemeCache() {
 	miLocalStorage.removeItem('theme');
-	miLocalStorage.removeItem('themes:bootDark');
-	miLocalStorage.removeItem('themes:bootLight');
 	miLocalStorage.removeItem('themeId');
 	miLocalStorage.removeItem('themeCachedVersion');
 }
