@@ -8,7 +8,7 @@ import { describe, expect, test, vi } from 'vitest';
 import type { MiAntenna } from '@/models/social-models.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
-import { AntennaService } from './AntennaService.js';
+import { AntennaService, stripMentionsForAntenna } from './AntennaService.js';
 
 function makeAntenna(overrides: Partial<MiAntenna> = {}): MiAntenna {
 	return {
@@ -151,5 +151,50 @@ describe('AntennaService', () => {
 
 		expect(hit.map(a => a.id)).toEqual(['a1', 'a2']);
 		expect(userFollowingsCache.fetch).toHaveBeenCalledTimes(2);
+	});
+
+	test('ignores local and cross-instance @mentions in text and cw when matching keywords and excludeKeywords', async () => {
+		const antennas = [
+			makeAntenna({ id: 'hit-username', keywords: [['rustacean']] }),
+			makeAntenna({ id: 'hit-domain', keywords: [['misskey']] }),
+			makeAntenna({ id: 'hit-cw-mention', keywords: [['spoiler_bot']] }),
+			makeAntenna({ id: 'glued-neighbors', keywords: [['回复今天']] }),
+			makeAntenna({ id: 'hit-body', keywords: [['天气']], excludeKeywords: [['misskey'], ['rustacean']] }),
+			makeAntenna({ id: 'hit-cw-body', keywords: [['剧透']] }),
+		];
+		const { service } = createService(antennas);
+		const note = makeNote({
+			text: '回复@rustacean@misskey.example.com 今天天气不错 @local_friend',
+			cw: '@spoiler_bot@remote.host.org 剧透预警',
+			replyId: 'parent-1',
+		});
+
+		const hit = await service.addNoteToAntennas(note, makeUser());
+
+		expect(hit.map(a => a.id)).toEqual(['hit-body', 'hit-cw-body']);
+		await expect(service.checkHitAntenna(antennas[0], note, makeUser())).resolves.toBe(false);
+		await expect(service.checkHitAntenna(antennas[1], note, makeUser())).resolves.toBe(false);
+		await expect(service.checkHitAntenna(antennas[4], note, makeUser())).resolves.toBe(true);
+	});
+
+	test('preserves emails, URLs, inline/fenced code, and <plain> blocks while stripping MFM mentions', async () => {
+		expect(stripMentionsForAntenna('contact@example.com first.last+1@sub.domain.org user_@mail.test'))
+			.toBe('contact@example.com first.last+1@sub.domain.org user_@mail.test');
+		expect(stripMentionsForAntenna('See https://misskey.io/@alice and `@Injectable()` cc @bob@xn--efvy67h.example.'))
+			.toBe('See https://misskey.io/@alice and `@Injectable()` cc \n.');
+		expect(stripMentionsForAntenna('```ts\n@Component()\nclass Demo {}\n```\n$[tada @carol@remote-site.net] <plain>@literal_acct</plain>'))
+			.toBe('```ts\n@Component()\nclass Demo {}\n```\n$[tada \n] <plain>@literal_acct</plain>');
+
+		const antennas = [
+			makeAntenna({ id: 'email', keywords: [['contact@example.com']] }),
+			makeAntenna({ id: 'code', keywords: [['@injectable()']] }),
+			makeAntenna({ id: 'mention', keywords: [['bob']] }),
+		];
+		const { service } = createService(antennas);
+		const hit = await service.addNoteToAntennas(makeNote({
+			text: 'Reach contact@example.com about `@Injectable()` (@bob@remote.example)',
+		}), makeUser());
+
+		expect(hit.map(a => a.id)).toEqual(['email', 'code']);
 	});
 });

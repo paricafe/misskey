@@ -37,6 +37,115 @@ type NoteAuthor = { id: MiUser['id']; username: string; host: string | null; isB
 
 const hydrateAntenna = (body: Serialized<MiAntenna>): MiAntenna => ({ ...body, lastUsedAt: new Date(body.lastUsedAt), user: null, userList: null });
 
+const MENTION_TOKEN_RE = /(`[^`\r\n]+`|<https?:\/\/[^\s>]+>|https?:\/\/[.,a-z0-9_/:%#@$&?!~=+-]+)|(?<![a-z0-9_])@[a-z0-9_]+(?:[.-]+[a-z0-9_]+)*(?:@[a-z0-9_]+(?:[.-]+[a-z0-9_]+)*)?/gi;
+
+function stripInlineMentions(segment: string): string {
+	if (!segment.includes('@')) return segment;
+	return segment.replace(MENTION_TOKEN_RE, (_full, preserved: string | undefined) => preserved ?? '\n');
+}
+
+// Replace MFM @user / @user@host mentions with line breaks so handles/domains never pollute antenna keywords or glue adjacent words.
+export function stripMentionsForAntenna(input: string): string {
+	if (!input.includes('@')) return input;
+	const hasFence = input.includes('```');
+	const hasPlain = /<plain>/i.test(input);
+	if (!hasFence && !hasPlain) return stripInlineMentions(input);
+
+	const lower = hasPlain ? input.toLowerCase() : '';
+	let out = '';
+	let cursor = 0;
+	let fenceSearchFrom = 0;
+	let canHaveFence = hasFence;
+	let canHavePlain = hasPlain;
+
+	while (cursor < input.length) {
+		let fenceStart = -1;
+		let fenceEnd = -1;
+		if (canHaveFence) {
+			let searchFrom = Math.max(cursor, fenceSearchFrom);
+			while (searchFrom < input.length) {
+				const idx = input.indexOf('```', searchFrom);
+				if (idx === -1) {
+					canHaveFence = false;
+					break;
+				}
+				const atLineStart = idx === 0 || input[idx - 1] === '\n' || input[idx - 1] === '\r';
+				const lineBreak = input.indexOf('\n', idx + 3);
+				if (!atLineStart) {
+					searchFrom = idx + 3;
+					fenceSearchFrom = searchFrom;
+					continue;
+				}
+				if (lineBreak === -1) {
+					canHaveFence = false;
+					break;
+				}
+				let closeSearch = lineBreak + 1;
+				let foundClose = -1;
+				while (closeSearch < input.length) {
+					const closeIdx = input.indexOf('```', closeSearch);
+					if (closeIdx === -1) {
+						canHaveFence = false;
+						break;
+					}
+					const closeAtLineStart = input[closeIdx - 1] === '\n' || input[closeIdx - 1] === '\r';
+					const afterClose = closeIdx + 3;
+					const closeAtLineEnd = afterClose === input.length || input[afterClose] === '\n' || input[afterClose] === '\r';
+					if (closeAtLineStart && closeAtLineEnd) {
+						foundClose = afterClose;
+						break;
+					}
+					closeSearch = closeIdx + 3;
+				}
+				if (foundClose !== -1) {
+					fenceStart = idx;
+					fenceEnd = foundClose;
+				} else {
+					canHaveFence = false;
+				}
+				break;
+			}
+		}
+
+		let plainStart = -1;
+		let plainEnd = -1;
+		if (canHavePlain) {
+			const idx = lower.indexOf('<plain>', cursor);
+			if (idx === -1) {
+				canHavePlain = false;
+			} else {
+				const closeIdx = lower.indexOf('</plain>', idx + 7);
+				if (closeIdx === -1) {
+					canHavePlain = false;
+				} else {
+					plainStart = idx;
+					plainEnd = closeIdx + 8;
+				}
+			}
+		}
+
+		let blockStart = -1;
+		let blockEnd = -1;
+		if (fenceStart !== -1 && (plainStart === -1 || fenceStart < plainStart)) {
+			blockStart = fenceStart;
+			blockEnd = fenceEnd;
+		} else if (plainStart !== -1) {
+			blockStart = plainStart;
+			blockEnd = plainEnd;
+		}
+
+		if (blockStart === -1) {
+			out += stripInlineMentions(input.slice(cursor));
+			break;
+		}
+		out += stripInlineMentions(input.slice(cursor, blockStart));
+		out += input.slice(blockStart, blockEnd);
+		cursor = blockEnd;
+	}
+
+	return out;
+}
+
 @Injectable()
 export class AntennaService implements OnApplicationShutdown {
 	private antennasFetched = false;
@@ -90,7 +199,8 @@ export class AntennaService implements OnApplicationShutdown {
 	}
 
 	private createMatchContext(note: MiNote | Packed<'Note'>): AntennaNoteMatchContext {
-		return { noteText: (note.text == null && note.cw == null) ? null : ((note.text ?? '') + '\n' + (note.cw ?? '')), noteTextLower: null };
+		if (note.text == null && note.cw == null) return { noteText: null, noteTextLower: null };
+		return { noteText: stripMentionsForAntenna((note.text ?? '') + '\n' + (note.cw ?? '')), noteTextLower: null };
 	}
 
 	private matchKeywords(groups: string[][], caseSensitive: boolean, ctx: AntennaNoteMatchContext): boolean {
