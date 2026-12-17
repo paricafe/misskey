@@ -10,6 +10,13 @@ const MAX_EMOJI_PATH_CACHE = 4096;
 const twemojiPathCache = new Map<string, string>();
 const fluentEmojiPathCache = new Map<string, string>();
 
+// Twemoji omits FE0F on eye-in-speech-bubble (1f441-200d-1f5e8.svg) while Fluent Emoji keeps it.
+const TWEMOJI_SLUG_OVERRIDES: Record<string, string> = {
+	'1f441-fe0f-200d-1f5e8-fe0f': '1f441-200d-1f5e8',
+	'1f441-fe0f-200d-1f5e8': '1f441-200d-1f5e8',
+	'1f441-200d-1f5e8-fe0f': '1f441-200d-1f5e8',
+};
+
 function charToCodeSlug(char: string): string {
 	let hasZwj = false;
 	for (let i = 0; i < char.length;) {
@@ -34,7 +41,8 @@ function charToCodeSlug(char: string): string {
 export function char2twemojiFilePath(char: string): string {
 	const cached = twemojiPathCache.get(char);
 	if (cached !== undefined) return cached;
-	const result = `${twemojiSvgBase}/${charToCodeSlug(char)}.svg`;
+	const slug = charToCodeSlug(char);
+	const result = `${twemojiSvgBase}/${TWEMOJI_SLUG_OVERRIDES[slug] ?? slug}.svg`;
 	if (twemojiPathCache.size >= MAX_EMOJI_PATH_CACHE) twemojiPathCache.clear();
 	twemojiPathCache.set(char, result);
 	return result;
