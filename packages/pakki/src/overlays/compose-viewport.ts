@@ -4,7 +4,7 @@
  */
 
 const EDGE_GAP = 12;
-const LIFT_MS = 280;
+const LIFT_MS = 200;
 const KEYBOARD_MOTION_MS = 500;
 
 function findEditableField(target: EventTarget | null, boundary: HTMLElement): HTMLElement | null {

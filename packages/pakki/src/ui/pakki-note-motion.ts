@@ -148,7 +148,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 	const deck = row?.closest<HTMLElement>('[data-pakki-timeline-deck], [data-pakki-user-deck]');
 	const dx = from && !thread ? from.rect.left - to.rect.left : 0;
 	const dy = from ? from.rect.top - to.rect.top : 0;
-	const timing = { duration: from ? 340 : 170, easing: PAKKI_EASING.move };
+	const timing = { duration: from ? 270 : 140, easing: PAKKI_EASING.move };
 	const clipping = article.closest<HTMLElement>('[data-pakki-note-detailed], [data-pakki-thread-card]');
 	const swipers: HTMLElement[] = [];
 	for (let el = (deck ?? clipping ?? article).parentElement; el; el = el.parentElement) {

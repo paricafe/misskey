@@ -37,7 +37,7 @@ const MAX_WARM_TIMELINE_PANES = 3;
 function releaseMotion(width: number, offset: number, direction: number, speed: number | undefined) {
 	const travel = Math.abs((speed == null ? 0 : direction * width) - offset);
 	const fraction = Math.min(1, travel / Math.max(1, width));
-	const duration = Math.round(190 + (TAB_SETTLE_MS - 190) * Math.sqrt(fraction));
+	const duration = Math.round(155 + (TAB_SETTLE_MS - 155) * Math.sqrt(fraction));
 	const slope = speed == null ? 1.8 : clamp(speed * duration / Math.max(1, travel), travel > width ? 1.2 : 0.7, 2.4);
 	return `${duration}ms cubic-bezier(.24, ${(.24 * slope).toFixed(3)}, .25, 1)`;
 }

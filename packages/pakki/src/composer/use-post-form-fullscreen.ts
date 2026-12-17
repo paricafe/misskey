@@ -92,7 +92,7 @@ export function usePostFormFullscreen() {
 		const inset = [card.top - screen.top, screen.right - card.right, screen.bottom - card.bottom, card.left - screen.left]
 			.map(value => `${value}px`).join(' ');
 		const options: KeyframeAnimationOptions = {
-			duration: preferCompositor ? (opening ? 300 : 250) : (opening ? 350 : 285),
+			duration: preferCompositor ? (opening ? 220 : 180) : (opening ? 290 : 235),
 			easing: opening ? PAKKI_EASING.move : PAKKI_EASING.exit,
 			direction: opening ? 'normal' : 'reverse',
 			fill: 'both',
