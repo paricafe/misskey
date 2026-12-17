@@ -8,12 +8,13 @@ import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiAlert, pakkiInputText } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
-import { PakkiButton, PakkiPageWithHeader } from '../../../ui/index.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
 import { extractAdminApiErrorMessage, renderAdminLoadFallback } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
-import type { PakkiPageHeaderAction } from '../../../ui/index.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import type * as Misskey from 'misskey-js';
 
 export function PakkiAdminRelaysPage() {

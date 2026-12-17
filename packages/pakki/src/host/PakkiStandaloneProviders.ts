@@ -12,7 +12,7 @@ import type { PakkiDriveContextValue } from '@/drive/drive-types.js';
 import type { PakkiEmojiPickerRuntime } from '@/emoji/emoji-catalog.js';
 import type { PakkiMfmContextValue, PakkiMfmNavigationBehavior } from '@/mfm/mfm-context.js';
 import type { PakkiNoteContextValue, PakkiUrlPreviewSummary } from '@/note/note-context.js';
-import type { PakkiLightboxContent } from '@/overlays/index.js';
+import type { PakkiLightboxContent } from '@/overlays/PakkiMediaLightbox.js';
 import type { PakkiPostFormRuntime } from '@/composer/composer-context.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
 import { PakkiPostFormProvider } from '@/composer/composer-context.js';

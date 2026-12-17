@@ -10,10 +10,10 @@ import { pakkiI18n } from '../../../core/runtime.js';
 import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
 import { PakkiTooltip } from '../../../overlays/PakkiTooltip.js';
 import { cx, h } from '../../../shell/h.js';
-import { PakkiLineChart } from '../../shared/index.js';
-import { genAdminLocalId } from '../shared/index.js';
+import { PakkiLineChart } from '../../shared/PakkiCharts.js';
+import { genAdminLocalId } from '../shared/admin-format.js';
 import styles from './pakki-admin-overview.module.scss';
-import type { PakkiLineChartPoint, PakkiLineChartSeries } from '../../shared/index.js';
+import type { PakkiLineChartPoint, PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 

@@ -8,14 +8,12 @@ import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiPostForm } from '../../composer/PakkiPostForm.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiInput,
-	PakkiSelect,
-	PakkiSwitch,
-	PakkiTextarea,
-} from '../../ui/index.js';
+import { PakkiButton } from '../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../ui/PakkiFolder.js';
+import { PakkiInput } from '../../ui/PakkiInput.js';
+import { PakkiSelect } from '../../ui/PakkiSelect.js';
+import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
+import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
 import styles from './pakki-as-ui.module.scss';
 import type { PakkiAsUiComponent, PakkiAsUiRoot } from '../../core/types.js';
 import type { CSSProperties, ReactNode } from 'react';

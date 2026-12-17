@@ -10,10 +10,10 @@ import { pakkiI18n } from '../../../core/runtime.js';
 import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import { PakkiResult } from '../../shared/index.js';
-import { PakkiFormFooter } from '../shared/index.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { PakkiFormFooter } from '../shared/PakkiFormFooter.js';
 import styles from './pakki-admin-config.module.scss';
-import type { PakkiFormFooterForm } from '../shared/index.js';
+import type { PakkiFormFooterForm } from '../shared/PakkiFormFooter.js';
 import type * as Misskey from 'misskey-js';
 import type { ReactNode } from 'react';
 

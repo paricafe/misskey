@@ -14,16 +14,14 @@ import { selectFile } from '../../../drive/drive-launchers.js';
 import { getDefaultPakkiDriveLaunchers } from '../../../drive/drive-types.js';
 import { pakkiAlert, pakkiApiWithDialog, pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiInfo,
-	PakkiRadios,
-	PakkiSwitch,
-} from '../../../ui/index.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiRadios } from '../../../ui/PakkiRadios.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import styles from './pakki-settings-integrations.module.scss';
-import type { PakkiRadiosOption } from '../../../ui/index.js';
+import type { PakkiRadiosOption } from '../../../ui/PakkiRadios.js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 type NoteImportType = 'Misskey' | 'Mastodon' | 'Twitter' | 'Instagram' | 'Facebook';

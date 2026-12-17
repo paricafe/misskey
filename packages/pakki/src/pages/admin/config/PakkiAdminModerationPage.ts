@@ -7,15 +7,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiApiWithDialog, pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiPageWithHeader,
-	PakkiSelect,
-	PakkiSwitch,
-	PakkiTextarea,
-} from '../../../ui/index.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import { PakkiSelect } from '../../../ui/PakkiSelect.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
 import { PakkiServerRulesSection } from './PakkiServerRulesSection.js';
 import {
@@ -24,7 +22,7 @@ import {
 	useRefreshInstanceMeta,
 } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
-import type { PakkiSelectItem } from '../../../ui/index.js';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import type * as Misskey from 'misskey-js';
 import type { ReactNode } from 'react';
 

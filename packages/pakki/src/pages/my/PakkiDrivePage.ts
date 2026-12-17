@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiDrive } from '../../drive/PakkiDrive.js';
 import { cx, h } from '../../shell/h.js';
-import { usePakkiPageMetadata } from '../shared/index.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-my.module.scss';
 import type * as Misskey from 'misskey-js';
 import type { CSSProperties } from 'react';

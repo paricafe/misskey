@@ -22,12 +22,10 @@ import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import {
-	PakkiNotesTimeline,
-	PakkiResult,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../shared/index.js';
+import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { openPakkiClipFormDialog } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
 import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';

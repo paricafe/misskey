@@ -12,7 +12,8 @@ import { PakkiFolder } from '../../ui/PakkiFolder.js';
 import { PakkiCodeEditor } from '../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { PakkiAsUi, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiAsUi } from '../shared/PakkiAsUi.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-creative.module.scss';
 import type {
 	PakkiAsUiRoot,

@@ -10,12 +10,9 @@ import { pakkiPopupMenu } from '../../overlays/PakkiOverlayHost.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import {
-	PakkiNotesTimeline,
-	decodePathSegment,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../shared/index.js';
+import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
+import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import styles from './pakki-discovery.module.scss';
 import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import type * as Misskey from 'misskey-js';

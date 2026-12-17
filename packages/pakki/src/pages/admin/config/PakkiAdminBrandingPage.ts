@@ -10,15 +10,14 @@ import { pakkiI18n } from '../../../core/runtime.js';
 import { useOptionalPakkiSettingsBridge } from '../../../core/settings-context.js';
 import { pakkiAlert, pakkiApiWithDialog } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiInput,
-	PakkiPageWithHeader,
-	PakkiRadios,
-	PakkiSwitch,
-	PakkiTextarea,
-} from '../../../ui/index.js';
-import { usePakkiInstanceMeta, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import { PakkiRadios } from '../../../ui/PakkiRadios.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
 import { parseJson5WithFallback } from '../../tools/tools-helpers.js';
 import {

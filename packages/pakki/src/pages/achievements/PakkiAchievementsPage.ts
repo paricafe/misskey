@@ -8,7 +8,8 @@ import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/hos
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiAchievements } from './PakkiAchievements.js';
 import styles from './pakki-achievements.module.scss';
 

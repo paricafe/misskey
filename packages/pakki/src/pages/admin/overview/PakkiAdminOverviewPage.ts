@@ -6,8 +6,8 @@
 import { useMemo } from 'react';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { h } from '../../../shell/h.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
-import { PakkiFoldableSection } from '../shared/index.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { PakkiFoldableSection } from '../shared/PakkiFoldableSection.js';
 import { PakkiQueueStatsStreamMonitor } from './overview-shared.js';
 import {
 	OverviewActiveUsers,

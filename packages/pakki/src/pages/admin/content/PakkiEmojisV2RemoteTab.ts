@@ -17,8 +17,10 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import { usePakkiInstanceMeta } from '../../shared/index.js';
-import { PakkiDataGrid, PakkiPagingButtons, PakkiSortOrderEditor } from '../shared/index.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
+import { PakkiDataGrid } from '../shared/PakkiDataGrid.js';
+import { PakkiPagingButtons } from '../shared/PakkiPagingButtons.js';
+import { PakkiSortOrderEditor } from '../shared/PakkiSortOrderEditor.js';
 import { showPakkiRemoteEmojiEditDialog } from './PakkiEmojiEditDialog.js';
 import {
 	GRID_SORT_ORDER_KEYS,
@@ -28,7 +30,7 @@ import {
 } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';
 import type { RequestLogItem } from './emojis-v2-helpers.js';
-import type { PakkiGridColumn } from '../shared/index.js';
+import type { PakkiGridColumn } from '../shared/PakkiDataGrid.js';
 import type * as Misskey from 'misskey-js';
 
 type RemoteGridItem = {

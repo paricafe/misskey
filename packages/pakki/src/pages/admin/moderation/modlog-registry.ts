@@ -6,7 +6,7 @@
 import { pakkiI18n } from '../../../core/runtime.js';
 import { Fragment, h } from '../../../shell/h.js';
 import { stringifyJson5WithFallback } from '../../tools/tools-helpers.js';
-import { PakkiCodeDiff } from '../shared/index.js';
+import { PakkiCodeDiff } from '../shared/PakkiCodeDiff.js';
 import { formatModUserAcct, handleSpaLinkClick } from './moderation-helpers.js';
 import styles from './pakki-admin-moderation.module.scss';
 import type { PakkiSettingsHostBridge } from '../../../core/settings-context.js';

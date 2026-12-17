@@ -12,7 +12,7 @@ import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
-import { pakkiLookupFile } from '../shared/index.js';
+import { pakkiLookupFile } from '../shared/PakkiAdminLookup.js';
 import { PakkiAdminFileList, useAdminNavigate } from './moderation-helpers.js';
 import styles from './pakki-admin-moderation.module.scss';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';

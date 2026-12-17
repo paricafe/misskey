@@ -18,22 +18,17 @@ import { selectDriveFolder } from '../../../drive/drive-launchers.js';
 import { getDefaultPakkiDriveLaunchers } from '../../../drive/drive-types.js';
 import { pakkiAlert, pakkiSuccess } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiFormLink,
-	PakkiFormSection,
-	PakkiFormSplit,
-	PakkiKeyValue,
-	PakkiLoading,
-	PakkiPreferenceContainer,
-	PakkiSelect,
-	PakkiSwitch,
-	formatPakkiFileBytes,
-} from '../../../ui/index.js';
-import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { formatPakkiFileBytes } from '../../../ui/PakkiDisplayPrimitives.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiFormLink, PakkiFormSection, PakkiFormSplit, PakkiKeyValue, PakkiPreferenceContainer } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiLoading } from '../../../ui/PakkiLoading.js';
+import { PakkiSelect } from '../../../ui/PakkiSelect.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import styles from './pakki-settings-integrations.module.scss';
-import type { PakkiSelectOption } from '../../../ui/index.js';
+import type { PakkiSelectOption } from '../../../ui/PakkiSelect.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 

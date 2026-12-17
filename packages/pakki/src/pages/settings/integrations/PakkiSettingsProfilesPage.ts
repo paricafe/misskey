@@ -11,14 +11,13 @@ import {
 } from '../../../core/settings-context.js';
 import { pakkiAlert, pakkiSuccess } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiFormSection,
-	PakkiLoading,
-	PakkiSwitch,
-} from '../../../ui/index.js';
-import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiFormSection } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiLoading } from '../../../ui/PakkiLoading.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import styles from './pakki-settings-integrations.module.scss';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 

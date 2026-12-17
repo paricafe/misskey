@@ -16,17 +16,13 @@ import {
 	pakkiInputText,
 	pakkiToast,
 } from '../../../overlays/PakkiOverlayHost.js';
-import {
-	PakkiButton,
-	PakkiDraggableList,
-	PakkiFormSection,
-	PakkiFormSlot,
-	PakkiInfo,
-	PakkiSelect,
-} from '../../../ui/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiDraggableList, PakkiFormSection, PakkiFormSlot } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
-import type { PakkiSelectItem } from '../../../ui/index.js';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 
 export type PakkiEmojiPalette = {
 	id: string;

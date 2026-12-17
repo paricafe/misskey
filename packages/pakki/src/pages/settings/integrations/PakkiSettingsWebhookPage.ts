@@ -10,14 +10,13 @@ import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { pakkiApiWithDialog, pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFormSection,
-	PakkiInput,
-	PakkiLoading,
-	PakkiSwitch,
-} from '../../../ui/index.js';
-import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFormSection } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiLoading } from '../../../ui/PakkiLoading.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import styles from './pakki-settings-integrations.module.scss';
 import type * as Misskey from 'misskey-js';
 

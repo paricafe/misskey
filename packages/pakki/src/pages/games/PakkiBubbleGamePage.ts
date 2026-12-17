@@ -19,7 +19,9 @@ import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiRange } from '../../ui/PakkiRange.js';
 import { PakkiSelect } from '../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
-import { PakkiResult, pakkiPlayPlusOneEffect, usePakkiPageMetadata } from '../shared/index.js';
+import { pakkiPlayPlusOneEffect } from '../shared/PakkiPlusOneEffect.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-games.module.scss';
 import type {
 	PakkiBubbleGameController,

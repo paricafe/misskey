@@ -17,13 +17,11 @@ import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
-import {
-	PakkiPaginationControl,
-	PakkiResult,
-	PakkiUserCardMini,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../../shared/index.js';
+import { PakkiPaginationControl } from '../../shared/PakkiPaginationControl.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { PakkiUserCardMini } from '../../shared/PakkiUserCard.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import styles from './pakki-settings-account.module.scss';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import type { PakkiPushNotificationStatus } from '../../../core/settings-context.js';

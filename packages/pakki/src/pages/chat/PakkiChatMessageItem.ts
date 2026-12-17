@@ -11,29 +11,19 @@ import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { isPakkiMobile } from '../../core/viewport.js';
-import { pakkiReactionPicker } from '../../emoji/index.js';
-import {
-	PakkiMfm,
-	PakkiMfmProvider,
-	PakkiTime,
-	parseMfmCached,
-	usePakkiMfmContext,
-} from '../../mfm/index.js';
-import {
-	PakkiMediaList,
-	PakkiReactionIcon,
-	PakkiUrlPreview,
-	PakkiUserName,
-	extractPakkiPreviewUrls,
-} from '../../note/index.js';
-import {
-	pakkiContextMenu,
-	pakkiPopupMenu,
-	pakkiToast,
-} from '../../overlays/index.js';
+import { pakkiReactionPicker } from '../../emoji/emoji-picker-controller.js';
+import { PakkiMfmProvider, parseMfmCached, usePakkiMfmContext } from '../../mfm/mfm-context.js';
+import { PakkiMfm } from '../../mfm/PakkiMfm.js';
+import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
+import { extractPakkiPreviewUrls } from '../../note/note-context.js';
+import { PakkiMediaList } from '../../note/PakkiMediaList.js';
+import { PakkiReactionIcon } from '../../note/PakkiReactionIcon.js';
+import { PakkiUrlPreview } from '../../note/PakkiUrlPreview.js';
+import { PakkiUserName } from '../../note/PakkiUserName.js';
+import { pakkiContextMenu, pakkiPopupMenu, pakkiToast } from '../../overlays/PakkiOverlayHost.js';
 import { rememberPakkiAnchor } from '../../overlays/popup-anchor.js';
 import { cx, h } from '../../shell/h.js';
-import { PakkiAvatar } from '../../ui/index.js';
+import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import {
 	resolvePakkiChatAvailability,
 	toChatErrorMessage,
@@ -41,7 +31,7 @@ import {
 } from './pakki-chat-types.js';
 import styles from './pakki-chat.module.scss';
 import type { PakkiUnifiedChatMessage } from './pakki-chat-types.js';
-import type { PakkiMenuItemInput } from '../../overlays/index.js';
+import type { PakkiMenuItemInput } from '../../overlays/pakki-menu-types.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 

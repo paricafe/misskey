@@ -12,15 +12,12 @@ import { cx, h } from '../../../shell/h.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { buildActivityHeatmap, buildRetentionChartData } from '../../community/about/chart-builders.js';
-import {
-	PakkiBarChart,
-	PakkiMatrixHeatmap,
-	PakkiResult,
-} from '../../shared/index.js';
-import { PakkiNumberDiff } from '../shared/index.js';
+import { PakkiBarChart, PakkiMatrixHeatmap } from '../../shared/PakkiCharts.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { PakkiNumberDiff } from '../shared/PakkiNumberDiff.js';
 import { buildDailyPoints } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
-import type { PakkiHeatmapCell, PakkiLineChartSeries } from '../../shared/index.js';
+import type { PakkiHeatmapCell, PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
 import type { PakkiHeatmapSrc } from '../../community/about/chart-builders.js';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import type * as Misskey from 'misskey-js';

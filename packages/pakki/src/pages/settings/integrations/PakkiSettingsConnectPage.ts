@@ -11,16 +11,12 @@ import { usePakkiAccountDetails } from '../../../core/settings-context.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { mountPakkiOverlay } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiFormLink,
-	PakkiFormSection,
-	PakkiFormSplit,
-	PakkiKeyValue,
-	PakkiLoading,
-} from '../../../ui/index.js';
-import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiFormLink, PakkiFormSection, PakkiFormSplit, PakkiKeyValue } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiLoading } from '../../../ui/PakkiLoading.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { PakkiTokenGenerateModal } from './PakkiTokenGenerateModal.js';
 import styles from './pakki-settings-integrations.module.scss';
 import type * as Misskey from 'misskey-js';

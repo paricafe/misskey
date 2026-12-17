@@ -17,7 +17,7 @@ import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiUserCardMini } from '../../shared/PakkiUserCard.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
-import { pakkiLookupUser } from '../shared/index.js';
+import { pakkiLookupUser } from '../shared/PakkiAdminLookup.js';
 import {
 	AdminPaginatedContent,
 	handleSpaLinkClick,

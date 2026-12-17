@@ -11,22 +11,18 @@ import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiAvatar } from '../../../ui/PakkiAvatar.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import {
-	PakkiBarChart,
-	PakkiDoughnutChart,
-	PakkiInstanceCardMini,
-	PakkiLineChart,
-	PakkiResult,
-	PakkiUserCardMini,
-} from '../../shared/index.js';
-import { PakkiNumberDiff } from '../shared/index.js';
+import { PakkiBarChart, PakkiDoughnutChart, PakkiLineChart } from '../../shared/PakkiCharts.js';
+import { PakkiInstanceCardMini } from '../../shared/PakkiInstanceCardMini.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { PakkiUserCardMini } from '../../shared/PakkiUserCard.js';
+import { PakkiNumberDiff } from '../shared/PakkiNumberDiff.js';
 import {
 	PakkiHoverTooltipLink,
 	buildDailyPoints,
 	handleAdminNavigationClick,
 } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
-import type { PakkiDoughnutSlice, PakkiLineChartSeries } from '../../shared/index.js';
+import type { PakkiDoughnutSlice, PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 

@@ -25,16 +25,11 @@ import {
 import { pakkiStorage } from '../../../core/storage.js';
 import { DEFAULT_PREFS } from '../../../runtime/pref-defaults.js';
 import { pakkiToast } from '../../../overlays/PakkiOverlayHost.js';
-import {
-	PakkiButton,
-	PakkiCodeEditor,
-	PakkiFormLink,
-	PakkiFormSection,
-	PakkiFormSlot,
-	PakkiInfo,
-	PakkiRange,
-	PakkiSwitch,
-} from '../../../ui/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiCodeEditor, PakkiFormLink, PakkiFormSection, PakkiFormSlot } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiRange } from '../../../ui/PakkiRange.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import { PakkiSettingsDisplayOptions, usePreferenceVisibility } from './PakkiSettingsPreferencesPage.js';
 import styles from './pakki-settings-general.module.scss';

@@ -12,12 +12,10 @@ import { useOptionalPakkiSettingsBridge } from '../../../core/settings-context.j
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
 import { pakkiAlert, pakkiToast } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiInfo,
-	PakkiInput,
-	PakkiSwitch,
-} from '../../../ui/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import styles from './pakki-settings-integrations.module.scss';
 import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 

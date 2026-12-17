@@ -9,16 +9,13 @@ import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { pakkiAlert, pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiFormSection,
-	PakkiKeyValue,
-	PakkiPageWithHeader,
-} from '../../../ui/index.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiFormSection, PakkiKeyValue } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
-import { showPakkiSystemWebhookEditorDialog } from '../shared/index.js';
+import { showPakkiSystemWebhookEditorDialog } from '../shared/PakkiSystemWebhookEditor.js';
 import { extractAdminApiErrorMessage, renderAdminLoadFallback } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
 import type * as Misskey from 'misskey-js';

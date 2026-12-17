@@ -13,7 +13,7 @@ import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import {
 	PakkiQueueStatsStreamMonitor,
 	handleAdminNavigationClick,

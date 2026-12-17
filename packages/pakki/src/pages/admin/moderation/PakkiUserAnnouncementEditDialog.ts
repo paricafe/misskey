@@ -19,7 +19,7 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiRadios } from '../../../ui/PakkiRadios.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
-import { formatDateTimeLocalInput, toEpochMsFromLocalInput } from '../shared/index.js';
+import { formatDateTimeLocalInput, toEpochMsFromLocalInput } from '../shared/admin-format.js';
 import styles from './pakki-admin-moderation.module.scss';
 import type { PakkiRadiosOption } from '../../../ui/PakkiRadios.js';
 import type { PakkiApiDialogCustomErrors } from '../../../overlays/PakkiOverlayHost.js';

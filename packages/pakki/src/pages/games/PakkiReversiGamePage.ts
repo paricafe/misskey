@@ -18,7 +18,8 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiRadios } from '../../ui/PakkiRadios.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
-import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-games.module.scss';
 import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import type {

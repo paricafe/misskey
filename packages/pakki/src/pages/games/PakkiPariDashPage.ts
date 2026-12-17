@@ -21,7 +21,7 @@ import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/hos
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { usePakkiPageMetadata } from '../shared/index.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 
 export function PakkiPariDashPage() {
 	const bridge = useOptionalPakkiBridge();

@@ -14,12 +14,10 @@ import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import {
-	PakkiResult,
-	PakkiStreamingNotesTimeline,
-	PakkiUserCardMini,
-	usePakkiPageMetadata,
-} from '../shared/index.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { PakkiStreamingNotesTimeline } from '../shared/PakkiStreamingNotesTimeline.js';
+import { PakkiUserCardMini } from '../shared/PakkiUserCard.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-my.module.scss';
 import type * as Misskey from 'misskey-js';
 import type { CSSProperties } from 'react';

@@ -9,53 +9,49 @@ import { h } from '../shell/h.js';
 import { lazyNamedExport } from './shared/lazy-route.js';
 import { decodePathSegment } from './shared/route-url.js';
 import { PakkiNotFoundPage } from './tools/PakkiNotFoundPage.js';
-import type { PakkiAdminEmojisTab, PakkiEmojisV2Tab } from './admin/content/index.js';
-import type { ApQueueDomain, JobQueueTabKey } from './admin/overview/index.js';
+import type { PakkiAdminEmojisTab } from './admin/content/PakkiAdminEmojisPage.js';
+import type { PakkiEmojisV2Tab } from './admin/content/PakkiAdminEmojisV2Page.js';
+import type { ApQueueDomain } from './admin/overview/overview-shared.js';
+import type { JobQueueTabKey } from './admin/overview/PakkiAdminJobQueuePage.js';
 import type { PakkiReactRouteRenderContext } from '../core/route-registry.js';
 import type { ReactNode } from 'react';
 
-const loadAdminShared = () => import('./admin/shared/index.js');
-const loadAdminOverview = () => import('./admin/overview/index.js');
-const loadAdminModeration = () => import('./admin/moderation/index.js');
-const loadAdminContent = () => import('./admin/content/index.js');
-const loadAdminConfig = () => import('./admin/config/index.js');
+const PakkiAdminShell = lazyNamedExport(() => import('./admin/shared/PakkiAdminShell.js'), 'PakkiAdminShell');
+const PakkiAdminDatabasePage = lazyNamedExport(() => import('./admin/overview/PakkiAdminDatabasePage.js'), 'PakkiAdminDatabasePage');
+const PakkiAdminFederationJobQueuePage = lazyNamedExport(() => import('./admin/overview/PakkiAdminFederationJobQueuePage.js'), 'PakkiAdminFederationJobQueuePage');
+const PakkiAdminFederationPage = lazyNamedExport(() => import('./admin/overview/PakkiAdminFederationPage.js'), 'PakkiAdminFederationPage');
+const PakkiAdminJobQueuePage = lazyNamedExport(() => import('./admin/overview/PakkiAdminJobQueuePage.js'), 'PakkiAdminJobQueuePage');
+const PakkiAdminOverviewPage = lazyNamedExport(() => import('./admin/overview/PakkiAdminOverviewPage.js'), 'PakkiAdminOverviewPage');
 
-const PakkiAdminShell = lazyNamedExport(loadAdminShared, 'PakkiAdminShell');
-const PakkiAdminDatabasePage = lazyNamedExport(loadAdminOverview, 'PakkiAdminDatabasePage');
-const PakkiAdminFederationJobQueuePage = lazyNamedExport(loadAdminOverview, 'PakkiAdminFederationJobQueuePage');
-const PakkiAdminFederationPage = lazyNamedExport(loadAdminOverview, 'PakkiAdminFederationPage');
-const PakkiAdminJobQueuePage = lazyNamedExport(loadAdminOverview, 'PakkiAdminJobQueuePage');
-const PakkiAdminOverviewPage = lazyNamedExport(loadAdminOverview, 'PakkiAdminOverviewPage');
+const PakkiAbuseNotificationRecipientPage = lazyNamedExport(() => import('./admin/moderation/PakkiAbuseNotificationRecipientPage.js'), 'PakkiAbuseNotificationRecipientPage');
+const PakkiAdminAbusesPage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminAbusesPage.js'), 'PakkiAdminAbusesPage');
+const PakkiAdminApprovalsPage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminApprovalsPage.js'), 'PakkiAdminApprovalsPage');
+const PakkiAdminFilePage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminFilePage.js'), 'PakkiAdminFilePage');
+const PakkiAdminFilesPage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminFilesPage.js'), 'PakkiAdminFilesPage');
+const PakkiAdminInvitesPage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminInvitesPage.js'), 'PakkiAdminInvitesPage');
+const PakkiAdminModLogPage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminModLogPage.js'), 'PakkiAdminModLogPage');
+const PakkiAdminUserPage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminUserPage.js'), 'PakkiAdminUserPage');
+const PakkiAdminUsersPage = lazyNamedExport(() => import('./admin/moderation/PakkiAdminUsersPage.js'), 'PakkiAdminUsersPage');
 
-const PakkiAbuseNotificationRecipientPage = lazyNamedExport(loadAdminModeration, 'PakkiAbuseNotificationRecipientPage');
-const PakkiAdminAbusesPage = lazyNamedExport(loadAdminModeration, 'PakkiAdminAbusesPage');
-const PakkiAdminApprovalsPage = lazyNamedExport(loadAdminModeration, 'PakkiAdminApprovalsPage');
-const PakkiAdminFilePage = lazyNamedExport(loadAdminModeration, 'PakkiAdminFilePage');
-const PakkiAdminFilesPage = lazyNamedExport(loadAdminModeration, 'PakkiAdminFilesPage');
-const PakkiAdminInvitesPage = lazyNamedExport(loadAdminModeration, 'PakkiAdminInvitesPage');
-const PakkiAdminModLogPage = lazyNamedExport(loadAdminModeration, 'PakkiAdminModLogPage');
-const PakkiAdminUserPage = lazyNamedExport(loadAdminModeration, 'PakkiAdminUserPage');
-const PakkiAdminUsersPage = lazyNamedExport(loadAdminModeration, 'PakkiAdminUsersPage');
+const PakkiAdminAdsPage = lazyNamedExport(() => import('./admin/content/PakkiAdminAdsPage.js'), 'PakkiAdminAdsPage');
+const PakkiAdminAnnouncementsPage = lazyNamedExport(() => import('./admin/content/PakkiAdminAnnouncementsPage.js'), 'PakkiAdminAnnouncementsPage');
+const PakkiAdminAvatarDecorationsPage = lazyNamedExport(() => import('./admin/content/PakkiAdminAvatarDecorationsPage.js'), 'PakkiAdminAvatarDecorationsPage');
+const PakkiAdminEmojisPage = lazyNamedExport(() => import('./admin/content/PakkiAdminEmojisPage.js'), 'PakkiAdminEmojisPage');
+const PakkiAdminEmojisV2Page = lazyNamedExport(() => import('./admin/content/PakkiAdminEmojisV2Page.js'), 'PakkiAdminEmojisV2Page');
+const PakkiAdminRoleDetailPage = lazyNamedExport(() => import('./admin/content/PakkiAdminRoleDetailPage.js'), 'PakkiAdminRoleDetailPage');
+const PakkiAdminRoleEditPage = lazyNamedExport(() => import('./admin/content/PakkiAdminRoleDetailPage.js'), 'PakkiAdminRoleEditPage');
+const PakkiAdminRolesPage = lazyNamedExport(() => import('./admin/content/PakkiAdminRolesPage.js'), 'PakkiAdminRolesPage');
 
-const PakkiAdminAdsPage = lazyNamedExport(loadAdminContent, 'PakkiAdminAdsPage');
-const PakkiAdminAnnouncementsPage = lazyNamedExport(loadAdminContent, 'PakkiAdminAnnouncementsPage');
-const PakkiAdminAvatarDecorationsPage = lazyNamedExport(loadAdminContent, 'PakkiAdminAvatarDecorationsPage');
-const PakkiAdminEmojisPage = lazyNamedExport(loadAdminContent, 'PakkiAdminEmojisPage');
-const PakkiAdminEmojisV2Page = lazyNamedExport(loadAdminContent, 'PakkiAdminEmojisV2Page');
-const PakkiAdminRoleDetailPage = lazyNamedExport(loadAdminContent, 'PakkiAdminRoleDetailPage');
-const PakkiAdminRoleEditPage = lazyNamedExport(loadAdminContent, 'PakkiAdminRoleEditPage');
-const PakkiAdminRolesPage = lazyNamedExport(loadAdminContent, 'PakkiAdminRolesPage');
-
-const PakkiAdminBrandingPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminBrandingPage');
-const PakkiAdminEmailSettingsPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminEmailSettingsPage');
-const PakkiAdminExternalServicesPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminExternalServicesPage');
-const PakkiAdminModerationPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminModerationPage');
-const PakkiAdminObjectStoragePage = lazyNamedExport(loadAdminConfig, 'PakkiAdminObjectStoragePage');
-const PakkiAdminPerformancePage = lazyNamedExport(loadAdminConfig, 'PakkiAdminPerformancePage');
-const PakkiAdminRelaysPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminRelaysPage');
-const PakkiAdminSecurityPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminSecurityPage');
-const PakkiAdminSettingsPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminSettingsPage');
-const PakkiAdminSystemWebhookPage = lazyNamedExport(loadAdminConfig, 'PakkiAdminSystemWebhookPage');
+const PakkiAdminBrandingPage = lazyNamedExport(() => import('./admin/config/PakkiAdminBrandingPage.js'), 'PakkiAdminBrandingPage');
+const PakkiAdminEmailSettingsPage = lazyNamedExport(() => import('./admin/config/PakkiAdminEmailSettingsPage.js'), 'PakkiAdminEmailSettingsPage');
+const PakkiAdminExternalServicesPage = lazyNamedExport(() => import('./admin/config/PakkiAdminExternalServicesPage.js'), 'PakkiAdminExternalServicesPage');
+const PakkiAdminModerationPage = lazyNamedExport(() => import('./admin/config/PakkiAdminModerationPage.js'), 'PakkiAdminModerationPage');
+const PakkiAdminObjectStoragePage = lazyNamedExport(() => import('./admin/config/PakkiAdminObjectStoragePage.js'), 'PakkiAdminObjectStoragePage');
+const PakkiAdminPerformancePage = lazyNamedExport(() => import('./admin/config/PakkiAdminPerformancePage.js'), 'PakkiAdminPerformancePage');
+const PakkiAdminRelaysPage = lazyNamedExport(() => import('./admin/config/PakkiAdminRelaysPage.js'), 'PakkiAdminRelaysPage');
+const PakkiAdminSecurityPage = lazyNamedExport(() => import('./admin/config/PakkiAdminSecurityPage.js'), 'PakkiAdminSecurityPage');
+const PakkiAdminSettingsPage = lazyNamedExport(() => import('./admin/config/PakkiAdminSettingsPage.js'), 'PakkiAdminSettingsPage');
+const PakkiAdminSystemWebhookPage = lazyNamedExport(() => import('./admin/config/PakkiAdminSystemWebhookPage.js'), 'PakkiAdminSystemWebhookPage');
 
 export type PakkiBatch5BRouteOptions = {
 	isSignedIn?: () => boolean;
@@ -104,6 +100,7 @@ function AdminRouteHost({
 		onNavigate: handleNavigate,
 	}, children);
 }
+
 
 const ADMIN_STATIC_CHILD_ROUTES: readonly AdminChildSpec[] = [
 	{

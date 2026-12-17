@@ -12,20 +12,20 @@ import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiMfm } from '../../../mfm/PakkiMfm.js';
 import { pakkiApiWithDialog, pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiFormSplit,
-	PakkiInfo,
-	PakkiInput,
-	PakkiPageWithHeader,
-	PakkiRadios,
-	PakkiSwitch,
-	PakkiTextarea,
-} from '../../../ui/index.js';
-import { usePakkiInstanceMeta, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiFormSplit } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import { PakkiRadios } from '../../../ui/PakkiRadios.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
-import { genAdminLocalId, usePakkiForm } from '../shared/index.js';
+import { genAdminLocalId } from '../shared/admin-format.js';
+import { usePakkiForm } from '../shared/usePakkiForm.js';
 import { showPakkiServerSetupWizardDialog } from './PakkiServerSetupWizardDialog.js';
 import {
 	AdminFormFooter,

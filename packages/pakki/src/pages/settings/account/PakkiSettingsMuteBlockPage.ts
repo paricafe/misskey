@@ -24,13 +24,11 @@ import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTabs } from '../../../ui/PakkiTabs.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
-import {
-	PakkiPaginationControl,
-	PakkiResult,
-	PakkiUserCardMini,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../../shared/index.js';
+import { PakkiPaginationControl } from '../../shared/PakkiPaginationControl.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { PakkiUserCardMini } from '../../shared/PakkiUserCard.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import styles from './pakki-settings-account.module.scss';
 import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import type * as Misskey from 'misskey-js';

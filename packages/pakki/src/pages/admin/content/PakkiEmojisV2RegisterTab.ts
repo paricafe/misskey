@@ -18,12 +18,9 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
-import {
-	PakkiDataGrid,
-	genAdminLocalId,
-	hasPakkiGridViolations,
-	pakkiSelectRoles,
-} from '../shared/index.js';
+import { genAdminLocalId } from '../shared/admin-format.js';
+import { hasPakkiGridViolations, PakkiDataGrid } from '../shared/PakkiDataGrid.js';
+import { pakkiSelectRoles } from '../shared/PakkiRoleSelectDialog.js';
 import {
 	PakkiEmojiLogsView,
 	copyGridRowsToClipboard,
@@ -31,7 +28,7 @@ import {
 	emptyStrToNull,
 } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';
-import type { PakkiGridColumn } from '../shared/index.js';
+import type { PakkiGridColumn } from '../shared/PakkiDataGrid.js';
 import type { RequestLogItem, RoleRefItem } from './emojis-v2-helpers.js';
 import type * as Misskey from 'misskey-js';
 

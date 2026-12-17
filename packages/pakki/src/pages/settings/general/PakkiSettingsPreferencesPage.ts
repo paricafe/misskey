@@ -20,21 +20,17 @@ import {
 	pakkiSuccess,
 	pakkiToast,
 } from '../../../overlays/PakkiOverlayHost.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiFormSection,
-	PakkiFormSlot,
-	PakkiInfo,
-	PakkiInput,
-	PakkiPreferenceContainer,
-	PakkiSelect,
-	PakkiSwitch,
-} from '../../../ui/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiFormSection, PakkiFormSlot, PakkiPreferenceContainer } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiSelect } from '../../../ui/PakkiSelect.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
 import type { PakkiEmojiStyle } from '../../../emoji/emoji-styles.js';
-import type { PakkiSelectItem } from '../../../ui/index.js';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import type { ReactElement, ReactNode } from 'react';
 
 type DataSaverState = {

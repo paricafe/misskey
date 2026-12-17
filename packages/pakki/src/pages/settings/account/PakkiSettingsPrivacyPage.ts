@@ -14,7 +14,8 @@ import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
-import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import {
 	FOLLOW_APPROVAL_MAX_SECONDS,
 	FOLLOW_APPROVAL_UNIT_SECONDS,

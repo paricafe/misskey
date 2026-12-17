@@ -16,12 +16,23 @@ import {
 	isFileDragEvent,
 	resolveDropEffectForDrag,
 } from '../../drive/PakkiDriveProvider.js';
-import { PakkiEmojiPicker } from '../../emoji/index.js';
-import { PakkiUserName } from '../../note/index.js';
-import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../../overlays/index.js';
+import { PakkiEmojiPicker } from '../../emoji/PakkiEmojiPicker.js';
+import { PakkiUserName } from '../../note/PakkiUserName.js';
+import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
-import { PakkiButton, PakkiInfo, PakkiInput, PakkiLoading, PakkiPageWithHeader, PakkiSwitch, PakkiTextarea, getPakkiScrollContainer } from '../../ui/index.js';
-import { PakkiDateSeparator, PakkiResult, PakkiUserCardMini, computeDateSeparatorPair, usePakkiPageMetadata, userPage } from '../shared/index.js';
+import { PakkiButton } from '../../ui/PakkiButton.js';
+import { PakkiInfo } from '../../ui/PakkiInfo.js';
+import { PakkiInput } from '../../ui/PakkiInput.js';
+import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
+import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
+import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
+import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
+import { PakkiDateSeparator } from '../shared/PakkiDateSeparator.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { PakkiUserCardMini } from '../shared/PakkiUserCard.js';
+import { usePakkiPageMetadata, userPage } from '../shared/route-url.js';
+import { computeDateSeparatorPair } from '../shared/use-pakki-paginator.js';
 import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
 import {
 	applyChatReactionUpdate, attachedFileToDriveFile, deleteChatDraft, fetchOlderChatMessagesPage,
@@ -34,8 +45,9 @@ import { useChatDraft } from './use-chat-draft.js';
 import styles from './pakki-chat.module.scss';
 import type { PakkiChatMessageItemProps } from './PakkiChatMessageItem.js';
 import type { PakkiChatRoomTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
-import type { PakkiPageHeaderAction, PakkiPageMetadata, PakkiTab } from '../../ui/index.js';
-import type { PakkiMenuItemInput } from '../../overlays/index.js';
+import type { PakkiPageHeaderAction, PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiMenuItemInput } from '../../overlays/pakki-menu-types.js';
 import type * as Misskey from 'misskey-js';
 import type { ChangeEvent as ReactChangeEvent, ClipboardEvent as ReactClipboardEvent, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 

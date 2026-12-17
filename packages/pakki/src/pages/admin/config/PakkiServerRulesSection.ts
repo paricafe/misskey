@@ -12,9 +12,9 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiDraggableList } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
-import { usePakkiInstanceMeta } from '../../shared/index.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
-import { genAdminLocalId } from '../shared/index.js';
+import { genAdminLocalId } from '../shared/admin-format.js';
 import { useRefreshInstanceMeta } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
 

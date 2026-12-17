@@ -7,21 +7,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import { PakkiAcct, PakkiTime } from '../../mfm/index.js';
-import { PakkiUserName } from '../../note/index.js';
-import { PakkiModalWindow, pakkiAlert, pakkiToast } from '../../overlays/index.js';
+import { PakkiAcct } from '../../mfm/PakkiAcct.js';
+import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
+import { PakkiUserName } from '../../note/PakkiUserName.js';
+import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
+import { pakkiAlert, pakkiToast } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
-import {
-	PakkiAvatar,
-	PakkiButton,
-	PakkiFolder,
-	PakkiInfo,
-	PakkiInput,
-	PakkiLoading,
-	PakkiPageWithHeader,
-	PakkiTextarea,
-} from '../../ui/index.js';
-import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
+import { PakkiButton } from '../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../ui/PakkiFolder.js';
+import { PakkiInfo } from '../../ui/PakkiInfo.js';
+import { PakkiInput } from '../../ui/PakkiInput.js';
+import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
+import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
 import {
 	buildUnifiedHistory,
@@ -42,7 +43,7 @@ import {
 } from './pakki-chat-types.js';
 import styles from './pakki-chat.module.scss';
 import type { PakkiChatHistoryEntry, PakkiChatListTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
-import type { PakkiTab } from '../../ui/index.js';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 

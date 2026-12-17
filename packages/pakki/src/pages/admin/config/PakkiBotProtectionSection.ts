@@ -8,19 +8,17 @@ import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiApiWithDialog } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFolder,
-	PakkiFormSlot,
-	PakkiInfo,
-	PakkiInput,
-	PakkiLoading,
-	PakkiRadios,
-} from '../../../ui/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiFormSlot } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiLoading } from '../../../ui/PakkiLoading.js';
+import { PakkiRadios } from '../../../ui/PakkiRadios.js';
 import { PakkiCaptcha } from '../../auth/PakkiCaptcha.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
-import { PakkiResult } from '../../shared/index.js';
-import { usePakkiForm } from '../shared/index.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiForm } from '../shared/usePakkiForm.js';
 import {
 	AdminFormFooter,
 	extractAdminApiErrorMessage,

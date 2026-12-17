@@ -8,41 +8,34 @@ import { h } from '../shell/h.js';
 import { lazyNamedExport } from './shared/lazy-route.js';
 import { decodePathSegment } from './shared/route-url.js';
 
-const loadAchievementsPages = () => import('./achievements/index.js');
-const loadCreativePages = () => import('./creative/index.js');
-const loadGalleryPages = () => import('./gallery/index.js');
-const loadGamesPages = () => import('./games/index.js');
-const loadPagesModule = () => import('./pages/index.js');
-const loadPlayPages = () => import('./play/index.js');
+const PakkiAchievementsPage = lazyNamedExport(() => import('./achievements/PakkiAchievementsPage.js'), 'PakkiAchievementsPage');
 
-const PakkiAchievementsPage = lazyNamedExport(loadAchievementsPages, 'PakkiAchievementsPage');
+const PakkiDebugPage = lazyNamedExport(() => import('./creative/PakkiDebugPage.js'), 'PakkiDebugPage');
+const PakkiInstallExtensionsPage = lazyNamedExport(() => import('./creative/PakkiInstallExtensionsPage.js'), 'PakkiInstallExtensionsPage');
+const PakkiInstallExtensionsRedirect = lazyNamedExport(() => import('./creative/PakkiInstallExtensionsPage.js'), 'PakkiInstallExtensionsRedirect');
+const PakkiPreviewPage = lazyNamedExport(() => import('./creative/PakkiPreviewPage.js'), 'PakkiPreviewPage');
+const PakkiRedirectTestPage = lazyNamedExport(() => import('./creative/PakkiRedirectTestPage.js'), 'PakkiRedirectTestPage');
+const PakkiScratchpadPage = lazyNamedExport(() => import('./creative/PakkiScratchpadPage.js'), 'PakkiScratchpadPage');
+const PakkiThemeEditorPage = lazyNamedExport(() => import('./creative/PakkiThemeEditorPage.js'), 'PakkiThemeEditorPage');
 
-const PakkiDebugPage = lazyNamedExport(loadCreativePages, 'PakkiDebugPage');
-const PakkiInstallExtensionsPage = lazyNamedExport(loadCreativePages, 'PakkiInstallExtensionsPage');
-const PakkiInstallExtensionsRedirect = lazyNamedExport(loadCreativePages, 'PakkiInstallExtensionsRedirect');
-const PakkiPreviewPage = lazyNamedExport(loadCreativePages, 'PakkiPreviewPage');
-const PakkiRedirectTestPage = lazyNamedExport(loadCreativePages, 'PakkiRedirectTestPage');
-const PakkiScratchpadPage = lazyNamedExport(loadCreativePages, 'PakkiScratchpadPage');
-const PakkiThemeEditorPage = lazyNamedExport(loadCreativePages, 'PakkiThemeEditorPage');
+const PakkiGalleryEditPage = lazyNamedExport(() => import('./gallery/PakkiGalleryEditPage.js'), 'PakkiGalleryEditPage');
+const PakkiGalleryIndexPage = lazyNamedExport(() => import('./gallery/PakkiGalleryIndexPage.js'), 'PakkiGalleryIndexPage');
+const PakkiGalleryPostPage = lazyNamedExport(() => import('./gallery/PakkiGalleryPostPage.js'), 'PakkiGalleryPostPage');
 
-const PakkiGalleryEditPage = lazyNamedExport(loadGalleryPages, 'PakkiGalleryEditPage');
-const PakkiGalleryIndexPage = lazyNamedExport(loadGalleryPages, 'PakkiGalleryIndexPage');
-const PakkiGalleryPostPage = lazyNamedExport(loadGalleryPages, 'PakkiGalleryPostPage');
+const PakkiBubbleGamePage = lazyNamedExport(() => import('./games/PakkiBubbleGamePage.js'), 'PakkiBubbleGamePage');
+const PakkiClickerPage = lazyNamedExport(() => import('./games/PakkiClickerPage.js'), 'PakkiClickerPage');
+const PakkiGamesIndexPage = lazyNamedExport(() => import('./games/PakkiGamesIndexPage.js'), 'PakkiGamesIndexPage');
+const PakkiPariDashPage = lazyNamedExport(() => import('./games/PakkiPariDashPage.js'), 'PakkiPariDashPage');
+const PakkiReversiGamePage = lazyNamedExport(() => import('./games/PakkiReversiGamePage.js'), 'PakkiReversiGamePage');
+const PakkiReversiIndexPage = lazyNamedExport(() => import('./games/PakkiReversiIndexPage.js'), 'PakkiReversiIndexPage');
 
-const PakkiBubbleGamePage = lazyNamedExport(loadGamesPages, 'PakkiBubbleGamePage');
-const PakkiClickerPage = lazyNamedExport(loadGamesPages, 'PakkiClickerPage');
-const PakkiGamesIndexPage = lazyNamedExport(loadGamesPages, 'PakkiGamesIndexPage');
-const PakkiPariDashPage = lazyNamedExport(loadGamesPages, 'PakkiPariDashPage');
-const PakkiReversiGamePage = lazyNamedExport(loadGamesPages, 'PakkiReversiGamePage');
-const PakkiReversiIndexPage = lazyNamedExport(loadGamesPages, 'PakkiReversiIndexPage');
+const PakkiPageEditorPage = lazyNamedExport(() => import('./pages/PakkiPageEditorPage.js'), 'PakkiPageEditorPage');
+const PakkiPageViewPage = lazyNamedExport(() => import('./pages/PakkiPageViewPage.js'), 'PakkiPageViewPage');
+const PakkiPagesIndexPage = lazyNamedExport(() => import('./pages/PakkiPagesIndexPage.js'), 'PakkiPagesIndexPage');
 
-const PakkiPageEditorPage = lazyNamedExport(loadPagesModule, 'PakkiPageEditorPage');
-const PakkiPageViewPage = lazyNamedExport(loadPagesModule, 'PakkiPageViewPage');
-const PakkiPagesIndexPage = lazyNamedExport(loadPagesModule, 'PakkiPagesIndexPage');
-
-const PakkiPlayEditPage = lazyNamedExport(loadPlayPages, 'PakkiPlayEditPage');
-const PakkiPlayIndexPage = lazyNamedExport(loadPlayPages, 'PakkiPlayIndexPage');
-const PakkiPlayViewPage = lazyNamedExport(loadPlayPages, 'PakkiPlayViewPage');
+const PakkiPlayEditPage = lazyNamedExport(() => import('./play/PakkiPlayEditPage.js'), 'PakkiPlayEditPage');
+const PakkiPlayIndexPage = lazyNamedExport(() => import('./play/PakkiPlayIndexPage.js'), 'PakkiPlayIndexPage');
+const PakkiPlayViewPage = lazyNamedExport(() => import('./play/PakkiPlayViewPage.js'), 'PakkiPlayViewPage');
 
 export type PakkiBatch6RouteOptions = {
 	isSignedIn?: () => boolean;

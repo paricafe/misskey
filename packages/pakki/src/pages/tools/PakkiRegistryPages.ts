@@ -30,7 +30,8 @@ import { PakkiInput } from '../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
-import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import {
 	buildRegistryKeysPath,
 	buildRegistryValuePath,

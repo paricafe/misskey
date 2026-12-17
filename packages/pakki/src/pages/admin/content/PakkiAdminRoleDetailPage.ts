@@ -22,13 +22,11 @@ import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import {
-	PakkiResult,
-	PakkiUserCardMini,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../../shared/index.js';
-import { genAdminLocalId } from '../shared/index.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { PakkiUserCardMini } from '../../shared/PakkiUserCard.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
+import { genAdminLocalId } from '../shared/admin-format.js';
 import { PakkiRoleEditor } from './PakkiRoleEditor.js';
 import styles from './pakki-admin-content.module.scss';
 import type { PakkiRoleEditableData, PakkiRolePolicyEntry } from './PakkiRoleEditor.js';

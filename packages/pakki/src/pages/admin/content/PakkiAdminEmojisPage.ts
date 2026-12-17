@@ -24,12 +24,10 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
-import {
-	PakkiResult,
-	usePakkiInstanceMeta,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../../shared/index.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
+import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { showPakkiEmojiEditDialog, showPakkiRemoteEmojiEditDialog } from './PakkiEmojiEditDialog.js';
 import { resolveProxiedEmojiUrl } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';

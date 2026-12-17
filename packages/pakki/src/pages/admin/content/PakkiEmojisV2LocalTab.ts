@@ -21,15 +21,11 @@ import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import {
-	PakkiDataGrid,
-	PakkiPagingButtons,
-	PakkiSortOrderEditor,
-	deepCloneJson,
-	deepEqualJson,
-	hasPakkiGridViolations,
-	pakkiSelectRoles,
-} from '../shared/index.js';
+import { deepCloneJson, deepEqualJson } from '../shared/admin-format.js';
+import { hasPakkiGridViolations, PakkiDataGrid } from '../shared/PakkiDataGrid.js';
+import { PakkiPagingButtons } from '../shared/PakkiPagingButtons.js';
+import { pakkiSelectRoles } from '../shared/PakkiRoleSelectDialog.js';
+import { PakkiSortOrderEditor } from '../shared/PakkiSortOrderEditor.js';
 import {
 	GRID_SORT_ORDER_KEYS,
 	copyGridRowsToClipboard,
@@ -39,7 +35,7 @@ import {
 	showPakkiEmojiLogsDialog,
 } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';
-import type { PakkiGridColumn } from '../shared/index.js';
+import type { PakkiGridColumn } from '../shared/PakkiDataGrid.js';
 import type { RequestLogItem, RoleRefItem } from './emojis-v2-helpers.js';
 import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 import type * as Misskey from 'misskey-js';

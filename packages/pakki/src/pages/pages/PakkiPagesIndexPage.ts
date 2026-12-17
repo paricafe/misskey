@@ -10,12 +10,14 @@ import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { PakkiPagePreviewCard } from './PakkiPagePreviewCard.js';
 import styles from './pakki-pages.module.scss';
 import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
-import type { PakkiPaginatorHandle } from '../shared/index.js';
+import type { PakkiPaginatorHandle } from '../shared/use-pakki-paginator.js';
 import type * as Misskey from 'misskey-js';
 
 type PageLikeRow = {

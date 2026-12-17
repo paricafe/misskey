@@ -12,7 +12,8 @@ import { cx, h } from '../../../shell/h.js';
 import { PakkiAvatar, formatPakkiAcct } from '../../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import styles from './pakki-settings-account.module.scss';
 import type { PakkiStoredAccountEntry } from '../../../core/settings-context.js';
 

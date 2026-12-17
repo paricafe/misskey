@@ -8,7 +8,7 @@ import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { usePakkiPageMetadata } from '../shared/index.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-games.module.scss';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 

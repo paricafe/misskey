@@ -11,7 +11,11 @@ import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { PakkiLoadMoreSentinel, PakkiPaginationControl, PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
+import { PakkiLoadMoreSentinel } from '../shared/PakkiLoadMoreSentinel.js';
+import { PakkiPaginationControl } from '../shared/PakkiPaginationControl.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import {
 	PakkiClipPreview,
 	openPakkiClipFormDialog,

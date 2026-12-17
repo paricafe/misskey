@@ -17,7 +17,7 @@ import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
-import { showPakkiSystemWebhookEditorDialog } from '../shared/index.js';
+import { showPakkiSystemWebhookEditorDialog } from '../shared/PakkiSystemWebhookEditor.js';
 import styles from './pakki-admin-moderation.module.scss';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';

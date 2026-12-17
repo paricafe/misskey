@@ -22,15 +22,15 @@ import {
 	pakkiApiWithDialog,
 } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiLoading,
-	PakkiSelect,
-	formatPakkiFileBytes,
-} from '../../../ui/index.js';
-import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { formatPakkiFileBytes } from '../../../ui/PakkiDisplayPrimitives.js';
+import { PakkiLoading } from '../../../ui/PakkiLoading.js';
+import { PakkiSelect } from '../../../ui/PakkiSelect.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import styles from './pakki-settings-integrations.module.scss';
-import type { PakkiSelectOption } from '../../../ui/index.js';
+import type { PakkiSelectOption } from '../../../ui/PakkiSelect.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 

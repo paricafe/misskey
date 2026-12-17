@@ -23,12 +23,12 @@ import { PakkiResult } from '../../shared/PakkiResult.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { stringifyJson5WithFallback } from '../../tools/tools-helpers.js';
-import { PakkiTimelineList } from '../shared/index.js';
+import { PakkiTimelineList } from '../shared/PakkiTimelineList.js';
 import { handleSpaLinkClick, useAdminNavigate } from './moderation-helpers.js';
 import { getModLogDescriptor } from './modlog-registry.js';
 import styles from './pakki-admin-moderation.module.scss';
 import type { ModLogColor, ModLogDescriptor, ModerationLogType } from './modlog-registry.js';
-import type { PakkiTimelineEvent } from '../shared/index.js';
+import type { PakkiTimelineEvent } from '../shared/PakkiTimelineList.js';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 

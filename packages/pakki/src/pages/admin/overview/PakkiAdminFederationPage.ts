@@ -12,13 +12,10 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import {
-	PakkiInstanceCardMini,
-	PakkiResult,
-	getPakkiInstanceStatusText,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../../shared/index.js';
+import { getPakkiInstanceStatusText, PakkiInstanceCardMini } from '../../shared/PakkiInstanceCardMini.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { PakkiHoverTooltipLink } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';

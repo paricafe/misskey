@@ -18,12 +18,10 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiFormSection, PakkiFormSlot } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import {
-	PakkiPaginationControl,
-	PakkiResult,
-	usePakkiPageMetadata,
-	usePakkiPaginator,
-} from '../../shared/index.js';
+import { PakkiPaginationControl } from '../../shared/PakkiPaginationControl.js';
+import { PakkiResult } from '../../shared/PakkiResult.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { PakkiSettings2fa } from './PakkiSettings2fa.js';
 import styles from './pakki-settings-account.module.scss';
 import type * as Misskey from 'misskey-js';

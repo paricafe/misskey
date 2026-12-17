@@ -17,16 +17,14 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiTabs } from '../../../ui/PakkiTabs.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
-import {
-	PakkiTimelineList,
-	formatPakkiKmg,
-} from '../shared/index.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { formatPakkiKmg } from '../shared/admin-format.js';
+import { PakkiTimelineList } from '../shared/PakkiTimelineList.js';
 import { PakkiAdminJobQueueJob } from './PakkiAdminJobQueueJob.js';
 import { PakkiQueueMetricsChart } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
 import type { PakkiAdminQueueJob } from './PakkiAdminJobQueueJob.js';
-import type { PakkiTimelineEvent } from '../shared/index.js';
+import type { PakkiTimelineEvent } from '../shared/PakkiTimelineList.js';
 import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 
 export type QueueType = typeof Misskey.queueTypes[number];

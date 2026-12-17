@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { usePakkiPageMetadata } from '../shared/index.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiPreviewContent } from './PakkiPreviewContent.js';
 import styles from './pakki-creative.module.scss';
 

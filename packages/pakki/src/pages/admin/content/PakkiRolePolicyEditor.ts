@@ -12,7 +12,7 @@ import { PakkiRange } from '../../../ui/PakkiRange.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
-import { usePakkiInstanceMeta } from '../../shared/index.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import {
 	ROLE_POLICY_DESCRIPTORS,
 	clampPolicyNumericValue,

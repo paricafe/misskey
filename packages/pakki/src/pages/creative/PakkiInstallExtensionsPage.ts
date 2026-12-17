@@ -15,7 +15,7 @@ import { PakkiFolder } from '../../ui/PakkiFolder.js';
 import { PakkiFormSplit, PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import { usePakkiPageMetadata } from '../shared/index.js';
+import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-creative.module.scss';
 
 type ParsedPluginExtension = {

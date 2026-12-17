@@ -25,12 +25,8 @@ import { PakkiRadios } from '../../../ui/PakkiRadios.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
-import {
-	formatDateTimeLocalInput,
-	genAdminLocalId,
-	toEpochMsFromLocalInput,
-} from '../shared/index.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { formatDateTimeLocalInput, genAdminLocalId, toEpochMsFromLocalInput } from '../shared/admin-format.js';
 import styles from './pakki-admin-content.module.scss';
 import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import type { PakkiApiDialogCustomErrors } from '../../../overlays/PakkiOverlayHost.js';

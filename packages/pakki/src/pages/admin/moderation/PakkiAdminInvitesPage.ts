@@ -20,7 +20,7 @@ import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
-import { toEpochMsFromLocalInput } from '../shared/index.js';
+import { toEpochMsFromLocalInput } from '../shared/admin-format.js';
 import { AdminPaginatedContent, useAdminNavigate } from './moderation-helpers.js';
 import styles from './pakki-admin-moderation.module.scss';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';

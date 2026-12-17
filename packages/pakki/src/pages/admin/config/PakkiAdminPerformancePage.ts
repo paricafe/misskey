@@ -7,15 +7,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiApiWithDialog } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
-import {
-	PakkiFolder,
-	PakkiInput,
-	PakkiPageWithHeader,
-	PakkiSwitch,
-} from '../../../ui/index.js';
-import { usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiFolder } from '../../../ui/PakkiFolder.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
-import { usePakkiForm } from '../shared/index.js';
+import { usePakkiForm } from '../shared/usePakkiForm.js';
 import {
 	AdminFormFooter,
 	AdminModifiedBadge,

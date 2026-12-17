@@ -24,7 +24,7 @@ import { PakkiKeyValue } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
-import { usePakkiInstanceMeta } from '../../shared/index.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { resolveProxiedEmojiUrl } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';
 import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';

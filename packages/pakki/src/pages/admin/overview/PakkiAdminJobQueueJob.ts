@@ -14,12 +14,10 @@ import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiCodeEditor, PakkiKeyValue } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiTabs } from '../../../ui/PakkiTabs.js';
 import { stringifyJson5WithFallback } from '../../tools/tools-helpers.js';
-import {
-	PakkiTimelineList,
-	formatPakkiDurationCompact,
-} from '../shared/index.js';
+import { formatPakkiDurationCompact } from '../shared/admin-format.js';
+import { PakkiTimelineList } from '../shared/PakkiTimelineList.js';
 import styles from './pakki-admin-overview.module.scss';
-import type { PakkiTimelineEvent } from '../shared/index.js';
+import type { PakkiTimelineEvent } from '../shared/PakkiTimelineList.js';
 import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import type * as Misskey from 'misskey-js';
 

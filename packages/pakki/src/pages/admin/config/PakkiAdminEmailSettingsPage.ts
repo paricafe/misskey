@@ -8,16 +8,14 @@ import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiApiWithDialog, pakkiInputText } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
-import {
-	PakkiButton,
-	PakkiFormSection,
-	PakkiFormSplit,
-	PakkiInfo,
-	PakkiInput,
-	PakkiPageWithHeader,
-	PakkiSwitch,
-} from '../../../ui/index.js';
-import { usePakkiInstanceMeta, usePakkiPageMetadata } from '../../shared/index.js';
+import { PakkiButton } from '../../../ui/PakkiButton.js';
+import { PakkiFormSection, PakkiFormSplit } from '../../../ui/PakkiFormPrimitives.js';
+import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
+import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { PakkiSearchMarker } from '../../settings/shell/PakkiSearchMarker.js';
 import {
 	normalizeNullableNumber,
