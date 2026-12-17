@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onDeactivated, onMounted, onUnmounted, ref, shallowReactive, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowReactive, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { prefer } from '@/preferences.js';
@@ -117,6 +117,7 @@ let caughtMidSpring = false;
 let springFrame: number | null = null;
 let springToken = 0;
 let internalTabChange = false;
+let isDeactivated = false;
 let lastTrackedIndex = activeIndex.value;
 let emitHintForSpring = true;
 
@@ -305,6 +306,7 @@ function restoreSlideScroll(key: string): void {
 			el.scrollTop = target;
 		}
 	};
+	apply();
 	void nextTick(() => {
 		if (restoreTokens.get(key) !== token) return;
 		apply();
@@ -411,7 +413,7 @@ watch(
 );
 
 function onSlideScroll(key: string, ev: Event): void {
-	if (Boolean(restoringKeys[key]) || !mountedKeys.has(key)) return;
+	if (isDeactivated || Boolean(restoringKeys[key]) || !mountedKeys.has(key)) return;
 	const el = ev.currentTarget as HTMLElement | null;
 	if (!el) return;
 	const saved = props.getSavedScrollTop?.(key) ?? 0;
@@ -758,6 +760,7 @@ watch(() => [props.enabled, props.tabs.map(t => t.key).join('\0')] as const, ([e
 });
 
 onMounted(() => {
+	isDeactivated = false;
 	syncViewportSize();
 	syncTouchMoveListener();
 	if (viewportEl.value && typeof ResizeObserver !== 'undefined') {
@@ -766,7 +769,18 @@ onMounted(() => {
 	}
 });
 
+onActivated(() => {
+	isDeactivated = false;
+	syncViewportSize();
+	for (const key of mountedKeys) {
+		if (slideEls[key]) {
+			restoreSlideScroll(key);
+		}
+	}
+});
+
 onDeactivated(() => {
+	isDeactivated = true;
 	isDragging = false;
 	caughtMidSpring = false;
 	isHorizontalSwipeSwiping.value = false;

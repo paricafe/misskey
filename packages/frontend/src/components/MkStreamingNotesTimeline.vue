@@ -62,7 +62,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, watch, watchEffect, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
+import { computed, inject, watch, watchEffect, onActivated, onDeactivated, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
@@ -301,6 +301,7 @@ let scrollStateFrame: number | null = null;
 let cachedRootOffsetTop = 0;
 let scrollToTopToken = 0;
 let cleanupScrollToTop: (() => void) | null = null;
+let isViewDeactivated = false;
 
 function onReachBottom() {
 	if (!props.active) return;
@@ -342,7 +343,7 @@ function isTop(): boolean {
 }
 
 function syncScrollTopState() {
-	if (props.restoringScroll || isScrollingToTop.value) return;
+	if (isViewDeactivated || props.restoringScroll || isScrollingToTop.value) return;
 	const topNow = isTop();
 	if (props.cacheEntry) {
 		props.cacheEntry.isAtTop.value = topNow;
@@ -763,6 +764,19 @@ function scrollToTopAndReleaseQueue(): void {
 function releaseQueue() {
 	scrollToTopAndReleaseQueue();
 }
+
+onActivated(() => {
+	isViewDeactivated = false;
+});
+
+onDeactivated(() => {
+	isViewDeactivated = true;
+	cancelScrollToTop(false);
+	if (scrollStateFrame != null) {
+		window.cancelAnimationFrame(scrollStateFrame);
+		scrollStateFrame = null;
+	}
+});
 
 onUnmounted(() => {
 	cancelScrollToTop(true);

@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, defineComponent, h, nextTick, ref, type Ref } from 'vue';
+import { createApp, defineComponent, h, KeepAlive, nextTick, ref, type Ref } from 'vue';
 import type * as Misskey from 'misskey-js';
 import { DI } from '@/di.js';
 import { prefer } from '@/preferences.js';
@@ -850,6 +850,109 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			app.unmount();
 			addListenerSpy.mockRestore();
 			wrapper.remove();
+		}
+	});
+
+	test('MkTimelineSwiper restores saved scrollTop and preserves queued notes on KeepAlive reactivation', async () => {
+		const tabs = [
+			{ key: 'home' },
+			{ key: 'local' },
+		];
+		const activeTab = ref('home');
+		const showTimeline = ref(true);
+		const savedScrolls: Record<string, number> = { home: 0, local: 0 };
+		const homeEntry = createTestCacheEntry([makeNote(1), makeNote(2), makeNote(3)]);
+		await homeEntry.ensureInitialized();
+		homeEntry.isActive.value = true;
+
+		const wrapper = document.createElement('div');
+		document.body.append(wrapper);
+
+		const TimelinePageProbe = defineComponent({
+			name: 'TimelinePageProbe',
+			setup() {
+				return () => h(MkTimelineSwiper, {
+					tab: activeTab.value,
+					'onUpdate:tab': (val: string) => { activeTab.value = val; },
+					tabs,
+					enabled: true,
+					getSavedScrollTop: (key: string) => savedScrolls[key] ?? 0,
+					onScrollChange: (key: string, top: number) => {
+						savedScrolls[key] = top;
+					},
+				}, {
+					slide: ({ tabKey, isActive, isRevealed, scrollEl, restoringScroll }: {
+						tabKey: string;
+						isActive: boolean;
+						isRevealed: boolean;
+						scrollEl: HTMLElement | null;
+						restoringScroll: boolean;
+					}) => tabKey === 'home'
+						? h(MkStreamingNotesTimeline, {
+							src: 'home',
+							cacheEntry: homeEntry,
+							active: isActive,
+							revealed: isRevealed,
+							scrollContainerEl: scrollEl,
+							restoringScroll,
+						})
+						: h('div', { 'data-slide-placeholder': tabKey }),
+				});
+			},
+		});
+
+		const NoteDetailProbe = defineComponent({
+			name: 'NoteDetailProbe',
+			setup: () => () => h('div', { 'data-note-detail': 'true' }),
+		});
+
+		const app = createApp({
+			render: () => h(KeepAlive, null, {
+				default: () => showTimeline.value
+					? h(TimelinePageProbe, { key: 'timeline' })
+					: h(NoteDetailProbe, { key: 'note-detail' }),
+			}),
+		});
+
+		app.mount(wrapper);
+		await flush();
+
+		try {
+			const homeSlide = wrapper.querySelector<HTMLElement>('[data-timeline-slide="home"]')!;
+			Object.defineProperty(homeSlide, 'clientHeight', { configurable: true, get: () => 600 });
+			Object.defineProperty(homeSlide, 'scrollHeight', { configurable: true, get: () => 4000 });
+
+			homeSlide.scrollTop = 1200;
+			homeSlide.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			expect(savedScrolls.home).toBe(1200);
+			expect(homeEntry.isAtTop.value).toBe(false);
+
+			homeEntry.paginator.enqueue(makeNote(4));
+			expect(homeEntry.paginator.queuedAheadItemsCount.value).toBe(1);
+
+			showTimeline.value = false;
+			await nextTick();
+			homeSlide.scrollTop = 0;
+			homeSlide.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			expect(savedScrolls.home).toBe(1200);
+
+			showTimeline.value = true;
+			await nextTick();
+			expect(homeSlide.scrollTop).toBe(1200);
+
+			await flush();
+			expect(homeSlide.scrollTop).toBe(1200);
+			expect(savedScrolls.home).toBe(1200);
+			expect(homeEntry.isAtTop.value).toBe(false);
+			expect(homeEntry.paginator.queuedAheadItemsCount.value).toBe(1);
+		} finally {
+			app.unmount();
+			wrapper.remove();
+			homeEntry.dispose();
 		}
 	});
 });
