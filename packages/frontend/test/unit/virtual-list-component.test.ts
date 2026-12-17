@@ -564,4 +564,29 @@ describe('MkVirtualList', () => {
 			app.unmount();
 		}
 	});
+
+	test('compensates scrollTop on KeepAlive reactivation when items above viewport resize or change while deactivated', async () => {
+		const { app, items, visible } = mountList(300, false);
+		try {
+			scrollContainer.scrollTop = 600;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			visible.value = false;
+			await flush();
+
+			heights.set('note-3', 140);
+			items.value = items.value.filter(item => item.id !== 'note-0');
+			await nextTick();
+
+			visible.value = true;
+			scrollContainer.scrollTop = 600;
+			await nextTick();
+			await nextTick();
+
+			expect(scrollContainer.scrollTop).toBe(540);
+		} finally {
+			app.unmount();
+		}
+	});
 });

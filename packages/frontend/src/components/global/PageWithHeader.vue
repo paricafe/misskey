@@ -66,7 +66,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue';
+import { computed, inject, onActivated, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue';
 import { scrollInContainer } from '@@/js/scroll.js';
 import type { PageHeaderProps } from './MkPageHeader.vue';
 import { useScrollPositionKeeper } from '@/composables/use-scroll-position-keeper.js';
@@ -119,8 +119,13 @@ if (props.independentScroll) {
 	provide(DI.currentStickyBottom, childStickyBottom);
 
 	const calcOverlayMetrics = () => {
-		const headerHeight = overlayHeaderEl.value?.offsetHeight ?? 0;
-		const footerHeight = overlayFooterEl.value?.offsetHeight ?? 0;
+		const headerEl = overlayHeaderEl.value;
+		const footerEl = overlayFooterEl.value;
+		if (headerEl && !headerEl.isConnected) return;
+		if (footerEl && !footerEl.isConnected) return;
+		if (!headerEl && !footerEl) return;
+		const headerHeight = headerEl?.offsetHeight ?? 0;
+		const footerHeight = footerEl?.offsetHeight ?? 0;
 		stickyTopPx.value = headerHeight;
 		stickyBottomPx.value = footerHeight;
 		childStickyTop.value = parentStickyTop.value + headerHeight;
@@ -136,6 +141,8 @@ if (props.independentScroll) {
 			if (overlayFooterEl.value) overlayResizeObserver.observe(overlayFooterEl.value);
 		}
 	});
+
+	onActivated(calcOverlayMetrics);
 
 	onUnmounted(() => {
 		overlayResizeObserver?.disconnect();

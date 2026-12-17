@@ -300,10 +300,15 @@ function restoreSlideScroll(key: string): void {
 	const token = (restoreTokens.get(key) ?? 0) + 1;
 	restoreTokens.set(key, token);
 	restoringKeys[key] = true;
+	let applied = false;
 	const apply = () => {
 		const el = slideEls[key];
-		if (el && el.scrollHeight > el.clientHeight && Math.abs(el.scrollTop - target) > 1) {
+		if (!el || el.scrollHeight <= el.clientHeight) return;
+		if (!applied || (target > 1 && el.scrollTop <= 1)) {
 			el.scrollTop = target;
+			if (Math.abs(el.scrollTop - target) <= 1) {
+				applied = true;
+			}
 		}
 	};
 	apply();
@@ -315,6 +320,10 @@ function restoreSlideScroll(key: string): void {
 			if (restoreTokens.get(key) !== token) return;
 			apply();
 			restoringKeys[key] = false;
+			const el = slideEls[key];
+			if (el && el.scrollHeight > el.clientHeight && Math.abs(el.scrollTop - target) > 1) {
+				emit('scrollChange', key, el.scrollTop);
+			}
 		});
 		restoreFrames.set(key, frameId);
 	});

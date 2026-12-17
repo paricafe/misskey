@@ -183,6 +183,8 @@ let frame: number | null = null;
 let scrollDirty = false;
 let active = false;
 let activated = false;
+let wasDeactivated = false;
+let pendingDeactivatedScrollDelta = 0;
 let lastViewportTop: number | null = null;
 let lastViewportTime = 0;
 let fastScrollResetTimer: number | null = null;
@@ -291,12 +293,18 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 			viewport.value = { ...viewport.value, top: top + deltaTop };
 		}
 		if (deltaFromBottom !== 0) {
-			nextTick(() => {
-				if (!active || isAnchoringSuppressed()) return;
-				if (scrollContainer) scrollContainer.scrollTop -= deltaFromBottom;
-				else window.scrollBy(0, -deltaFromBottom);
-				updateViewport();
-			});
+			if (!active) {
+				if (!isAnchoringSuppressed()) {
+					pendingDeactivatedScrollDelta -= deltaFromBottom;
+				}
+			} else {
+				nextTick(() => {
+					if (!active || isAnchoringSuppressed()) return;
+					if (scrollContainer) scrollContainer.scrollTop -= deltaFromBottom;
+					else window.scrollBy(0, -deltaFromBottom);
+					updateViewport();
+				});
+			}
 		}
 		return;
 	}
@@ -304,12 +312,18 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 	const delta = position == null ? 0 : position - top;
 	if (delta !== 0) {
 		viewport.value = { ...viewport.value, top: top + delta };
-		nextTick(() => {
-			if (!active || isAnchoringSuppressed()) return;
-			if (scrollContainer) scrollContainer.scrollTop += delta;
-			else window.scrollBy(0, delta);
-			updateViewport();
-		});
+		if (!active) {
+			if (!isAnchoringSuppressed()) {
+				pendingDeactivatedScrollDelta += delta;
+			}
+		} else {
+			nextTick(() => {
+				if (!active || isAnchoringSuppressed()) return;
+				if (scrollContainer) scrollContainer.scrollTop += delta;
+				else window.scrollBy(0, delta);
+				updateViewport();
+			});
+		}
 	}
 }
 
@@ -327,6 +341,9 @@ function animateElement(el: HTMLElement, keyframes: Keyframe[]) {
 }
 
 watch(() => props.items, (items, previous = []) => {
+	if (items.length === 0) {
+		pendingDeactivatedScrollDelta = 0;
+	}
 	const ids = new Array<string>(items.length);
 	let sameIds = items.length === previous.length && (items.length > 0 || listRevision.value > 0);
 	for (let i = 0; i < items.length; i++) {
@@ -414,8 +431,41 @@ function setItemElement(id: string, el: Element | ComponentPublicInstance | null
 
 function start() {
 	if (active || !rootEl.value) return;
+	const reactivating = wasDeactivated;
+	wasDeactivated = false;
 	active = true;
 	scrollContainer = getScrollContainer(rootEl.value.parentElement);
+	if (pendingDeactivatedScrollDelta !== 0) {
+		const delta = pendingDeactivatedScrollDelta;
+		pendingDeactivatedScrollDelta = 0;
+		if (!isAnchoringSuppressed()) {
+			if (scrollContainer) scrollContainer.scrollTop += delta;
+			else window.scrollBy(0, delta);
+		}
+	}
+	if (reactivating && elements.size > 0 && !props.reversed) {
+		const rootRect = rootEl.value.getBoundingClientRect();
+		if (rootRect.width > 0 || rootRect.height > 0) {
+			const top = viewport.value.top;
+			const anchor = !isAnchoringSuppressed() && top > 0 ? layout.anchor(top) : null;
+			let changed = false;
+			for (const [id, el] of elements) {
+				const rect = el.getBoundingClientRect();
+				if (rect.width === 0 && rect.height === 0) continue;
+				changed = layout.measure(id, rect.height) || changed;
+			}
+			if (changed) {
+				measureRevision.value++;
+				const position = anchor && layout.position(anchor);
+				const delta = position == null ? 0 : position - top;
+				if (delta !== 0) {
+					viewport.value = { ...viewport.value, top: top + delta };
+					if (scrollContainer) scrollContainer.scrollTop += delta;
+					else window.scrollBy(0, delta);
+				}
+			}
+		}
+	}
 	observer = new ResizeObserver(entries => {
 		if (!rootEl.value) return;
 		const rootRect = rootEl.value.getBoundingClientRect();
@@ -481,10 +531,13 @@ onActivated(() => {
 });
 onDeactivated(() => {
 	activated = false;
+	wasDeactivated = true;
 	stop();
 });
 onBeforeUnmount(() => {
 	activated = false;
+	wasDeactivated = false;
+	pendingDeactivatedScrollDelta = 0;
 	stop();
 });
 

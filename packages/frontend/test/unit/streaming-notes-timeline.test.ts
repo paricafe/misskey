@@ -944,9 +944,11 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			await nextTick();
 			expect(homeSlide.scrollTop).toBe(1200);
 
+			homeSlide.scrollTop = 1236;
+
 			await flush();
-			expect(homeSlide.scrollTop).toBe(1200);
-			expect(savedScrolls.home).toBe(1200);
+			expect(homeSlide.scrollTop).toBe(1236);
+			expect(savedScrolls.home).toBe(1236);
 			expect(homeEntry.isAtTop.value).toBe(false);
 			expect(homeEntry.paginator.queuedAheadItemsCount.value).toBe(1);
 		} finally {
