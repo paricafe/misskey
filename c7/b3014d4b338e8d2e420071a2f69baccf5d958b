@@ -1,0 +1,68 @@
+packages/pakki/src/ui/virtual-list-layout.ts
+  5635c5e55db14747 84,86-89
+packages/pakki/test/pakki-theme-motion.test.ts
+  5635c5e55db14747 14-15,176-192
+packages/pakki/src/ui/PakkiVirtualList.ts
+  5635c5e55db14747 53,84-89,92,280,284-288,290-308,310,400
+packages/pakki/src/runtime/preferences.ts
+  5635c5e55db14747 378-385
+packages/pakki/src/runtime/theme.ts
+  5635c5e55db14747 113
+packages/pakki/test/pakki-note-components.test.ts
+  5635c5e55db14747 1058-1069,1091,1095-1099,1125,1129,1148
+packages/pakki/src/note/PakkiBlurhash.ts
+  5635c5e55db14747 79-82,91-129,136-137,140,196,198-202
+packages/pakki/src/pages/settings/general/PakkiSettingsAppearancePages.ts
+  5635c5e55db14747 371,373-374
+packages/pakki/test/pakki-ui-containers.test.ts
+  5635c5e55db14747 712-715,868-896
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "c7b3014d4b338e8d2e420071a2f69baccf5d958b",
+  "prompts": {
+    "5635c5e55db14747": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281bd-8696-7d72-8296-91b22461b948",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 180,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/ui/PakkiVirtualList.ts": {
+          "accepted_lines": 35
+        },
+        "packages/pakki/src/note/PakkiBlurhash.ts": {
+          "accepted_lines": 52
+        },
+        "packages/pakki/src/pages/settings/general/PakkiSettingsAppearancePages.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/test/pakki-note-components.test.ts": {
+          "accepted_lines": 21
+        },
+        "packages/pakki/src/runtime/preferences.ts": {
+          "accepted_lines": 8
+        },
+        "packages/pakki/test/pakki-ui-containers.test.ts": {
+          "accepted_lines": 35
+        },
+        "packages/pakki/test/pakki-theme-motion.test.ts": {
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/runtime/theme.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/ui/virtual-list-layout.ts": {
+          "accepted_lines": 5
+        }
+      }
+    }
+  }
+}
