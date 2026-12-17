@@ -75,8 +75,15 @@ function stopActiveRestore(): void {
 	}
 }
 
+function clearShellScrollRestoring(el: HTMLElement | null = shellElement): void {
+	if (el) {
+		delete el.dataset.pakkiScrollRestoring;
+	}
+}
+
 function cancelPendingRestore(): void {
 	stopActiveRestore();
+	clearShellScrollRestoring();
 	pendingScrollTarget = null;
 	pendingScrollMode = null;
 }
@@ -91,6 +98,9 @@ export function bindShellScrollElement(el: HTMLElement | null, opts?: { deferRou
 			stopActiveRestore();
 		}
 		shellElement = resolved;
+		if (resolved && pendingScrollMode === 'restore' && pendingScrollTarget != null && pendingScrollTarget > 0) {
+			resolved.dataset.pakkiScrollRestoring = 'true';
+		}
 	}
 }
 
@@ -101,10 +111,11 @@ export function commitRouteScroll(shownFullPath: string): void {
 	const mode = pendingScrollMode;
 	pendingScrollMode = null;
 	if (mode === 'restore') {
-		scheduleScrollRestore(shellElement, target);
+		scheduleScrollRestore(shellElement, target, true);
 		return;
 	}
 	if (mode === 'reset' && target === 0) {
+		clearShellScrollRestoring(shellElement);
 		pendingScrollTarget = null;
 		shellElement.scrollTop = 0;
 	}
@@ -161,12 +172,22 @@ function finalizePeerUnwind(): void {
 	if (currentHistoryIdx) discardForward = false;
 }
 
-function scheduleScrollRestore(el: HTMLElement, y: number): void {
+function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): void {
 	if (y <= 0) {
+		clearShellScrollRestoring(el);
 		pendingScrollTarget = null;
 		el.scrollTop = 0;
+		window.dispatchEvent(new window.Event('pakki:scroll-restored'));
 		return;
 	}
+	if (committed && Math.max(0, el.scrollHeight - el.clientHeight) >= y - 2) {
+		clearShellScrollRestoring(el);
+		pendingScrollTarget = null;
+		el.scrollTop = y;
+		window.dispatchEvent(new window.Event('pakki:scroll-restored'));
+		return;
+	}
+	el.dataset.pakkiScrollRestoring = 'true';
 
 	let settled = false;
 	let rafId: number | null = null;
@@ -209,8 +230,10 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 		const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
 		if (maxScroll >= y - 2 || forceClamped) {
 			cleanup();
+			clearShellScrollRestoring(el);
 			pendingScrollTarget = null;
 			el.scrollTop = forceClamped && el.scrollHeight > 0 ? Math.min(y, maxScroll) : y;
+			window.dispatchEvent(new window.Event('pakki:scroll-restored'));
 		}
 	};
 
@@ -233,6 +256,7 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 	const onUserAbort = () => {
 		cleanup();
 		if (pendingScrollTarget === y) {
+			clearShellScrollRestoring(el);
 			pendingScrollTarget = null;
 		}
 	};
@@ -312,12 +336,15 @@ function syncFromWindow(restoreScroll: boolean): void {
 	}
 	pendingScrollTarget = targetY;
 	pendingScrollMode = restoreScroll && targetY != null ? 'restore' : null;
+	if (pendingScrollMode === 'restore' && shellElement && targetY != null && targetY > 0) {
+		shellElement.dataset.pakkiScrollRestoring = 'true';
+	}
 	updateDocumentTitle();
 	notifyRouteListeners();
 	const alreadyCommitted = nextPath === committedFullPath;
 	if (restoreScroll && shellElement && targetY != null && (!deferRouteScroll || alreadyCommitted)) {
 		pendingScrollMode = null;
-		scheduleScrollRestore(shellElement, targetY);
+		scheduleScrollRestore(shellElement, targetY, alreadyCommitted);
 	}
 }
 

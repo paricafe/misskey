@@ -429,11 +429,29 @@ export function subscribePakkiWheel(stop: WheelSubscriber): () => void {
 	return () => listeners.delete(stop);
 }
 
+function isBackNavigationTrigger(ev: Event): boolean {
+	if (ev.target instanceof Element && ev.target.closest('[data-pakki-back-btn]') != null) {
+		return true;
+	}
+	if (ev instanceof window.KeyboardEvent) {
+		if (ev.key === 'BrowserBack') return true;
+		if (ev.altKey && ev.key === 'ArrowLeft') return true;
+		if (ev.metaKey && (ev.key === 'ArrowLeft' || ev.key === '[')) return true;
+	}
+	return false;
+}
+
 export function onPakkiMotionInterrupt(stop: () => void, signal: AbortSignal): void {
 	if (signal.aborted) return;
 	signal.addEventListener('abort', subscribePakkiWheel(stop), { once: true });
+	const onEvent = (ev: Event) => {
+		if ((ev.type === 'pointerdown' || ev.type === 'touchstart' || ev.type === 'keydown') && isBackNavigationTrigger(ev)) {
+			return;
+		}
+		stop();
+	};
 	for (const type of ['pointerdown', 'touchstart', 'keydown', 'resize', 'pakki:before-history-restore']) {
-		window.addEventListener(type, stop, { capture: true, passive: true, signal });
+		window.addEventListener(type, onEvent, { capture: true, passive: true, signal });
 	}
 }
 

@@ -230,9 +230,10 @@ function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) 
 			? window.document.querySelector(`[data-pakki-timeline-pane="${CSS.escape(origin.pane)}"][data-current="true"]`)
 			: window.document;
 		const target = article.isConnected ? null : scope?.querySelector<HTMLElement>(origin.selector);
-		const shell = target?.closest('[data-pakki-shell]');
+		const shell = target?.closest<HTMLElement>('[data-pakki-shell]');
+		const restoring = shell?.dataset.pakkiScrollRestoring === 'true';
 		const top = shell?.clientHeight ? Math.min(origin.scrollTop, Math.max(0, shell.scrollHeight - shell.clientHeight)) : origin.scrollTop;
-		if (!target || target.closest('[inert], [aria-hidden="true"]') || Math.abs((shell?.scrollTop ?? 0) - top) > 2) {
+		if (!target || target.closest('[inert], [aria-hidden="true"]') || restoring || Math.abs((shell?.scrollTop ?? 0) - top) > 2) {
 			frame = window.requestAnimationFrame(land);
 			return;
 		}
@@ -257,6 +258,7 @@ function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) 
 	const observer = new MutationObserver(() => queueMicrotask(land));
 	const shell = article.closest('[data-pakki-shell]');
 	if (shell) observer.observe(shell, { childList: true, subtree: true });
+	window.addEventListener('pakki:scroll-restored', land, { signal: abort.signal });
 	onPakkiMotionInterrupt(stop, abort.signal);
 	frame = window.requestAnimationFrame(land);
 }
@@ -303,7 +305,8 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 		return () => abort.abort();
 	}, [conversationReady, discussion]);
 	// A conversation fetch can still insert older ancestors above a nested reply.
-	const nested = Boolean(note?.reply?.replyId && !origin?.discussion);
+	const nestedRef = useRef(false);
+	nestedRef.current = Boolean(note?.reply?.replyId && !origin?.discussion);
 	useLayoutEffect(() => {
 		if (origin && pending?.origin === origin) {
 			pending = null;
@@ -312,11 +315,15 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 		if (!origin || !enabled || !ready) return;
 		const article = page.current?.querySelector<HTMLElement>(`article[data-pakki-note-article="${CSS.escape(noteId)}"]`);
 		if (!article) return;
-		const onBack = () => returnToNote(article, origin, animation);
-		window.addEventListener('pakki:before-history-restore', onBack);
 		let disposed = false;
 		let cancel: (() => void) | undefined;
-		if (animation && origin.from && entering.current && !nested) queueMicrotask(() => {
+		// Capture live mid-flight geometry before onPakkiMotionInterrupt cancels the entry animation.
+		const onBack = () => {
+			returnToNote(article, origin, animation);
+			cancel?.();
+		};
+		window.addEventListener('pakki:before-history-restore', onBack, true);
+		if (animation && origin.from && entering.current && !nestedRef.current) queueMicrotask(() => {
 			if (disposed || !article.isConnected || performance.now() - origin.time >= 180) return;
 			entering.current = false;
 			cancel = moveNote(article, origin.from);
@@ -324,8 +331,8 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 		return () => {
 			disposed = true;
 			cancel?.();
-			window.removeEventListener('pakki:before-history-restore', onBack);
+			window.removeEventListener('pakki:before-history-restore', onBack, true);
 		};
-	}, [animation, enabled, nested, noteId, origin, ready]);
+	}, [animation, enabled, noteId, origin, ready]);
 	return page;
 }

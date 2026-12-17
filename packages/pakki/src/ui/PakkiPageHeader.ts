@@ -190,6 +190,7 @@ export function PakkiPageHeader<K extends string = string>({
 	showBack && h('button', {
 		type: 'button',
 		className: cx('_button', styles.pageHeaderBackBtn),
+		'data-pakki-back-btn': 'true',
 		'aria-label': pakkiI18n.ts.goBack,
 		title: pakkiI18n.ts.goBack,
 		onClick: handleBackClick,

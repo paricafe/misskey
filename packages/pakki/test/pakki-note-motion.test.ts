@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { clearPakkiEntityStore, ingestPakkiNotes } from '../src/core/entity-store.js';
+import { PakkiShownRouteProvider } from '../src/core/host-context.js';
 import { PAKKI_EASING, onPakkiMotionInterrupt, setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
@@ -100,7 +101,9 @@ function setup(cached = true, post = note, conversation: entities.Note[] = [], t
 		if (path !== '/notes/main') return;
 		window.history.replaceState({ pakkiKey: 'detail' }, '');
 		shell.scrollTop = 0;
-		render(h(PakkiNotePage, { noteId: note.id }));
+		render(h(PakkiShownRouteProvider, {
+			value: { fullPath: '/notes/main', isTimelineRoute: false },
+		}, h(PakkiNotePage, { noteId: note.id })));
 	});
 	const feed = (row: string) => h('div', { 'data-virtual-item': row }, tree ? h(PakkiThreadCard, { tree }) : h(PakkiNote, { note: post }));
 	shell.scrollTop = 240;
@@ -313,5 +316,83 @@ describe('timeline note handoff', () => {
 		await open();
 		expect(shell.querySelector('[data-pakki-note-article]')).not.toBeNull();
 		expect(moves).toHaveLength(0);
+	});
+
+	it('reverses smoothly from the live mid-flight visual position on quick back without snapping on back-button pointerdown', async () => {
+		const { open, back, tick, moves } = setup();
+		await open();
+		expect(moves.length).toBeGreaterThan(0);
+		const entryAnim = moves[0].animation;
+
+		// Simulate live mid-flight WAAPI geometry (y = 290 while active; snaps to resting y = 100 once cancelled).
+		let entryCancelled = false;
+		vi.spyOn(entryAnim, 'cancel').mockImplementation(() => {
+			entryCancelled = true;
+		});
+		const prevGetRect = vi.mocked(window.HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+		vi.mocked(window.HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+			const r = prevGetRect.call(this);
+			const article = this.closest('article, [data-pakki-profile-note]');
+			if (article && article.closest('[data-pakki-thread-stack]') && !entryCancelled) {
+				return new DOMRect(r.x, r.y + 190, r.width, r.height);
+			}
+			return r;
+		});
+
+		const backBtn = shell.querySelector<HTMLElement>('[data-pakki-back-btn]')!;
+		expect(backBtn).not.toBeNull();
+		backBtn.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+		expect(entryCancelled).toBe(false);
+
+		await back();
+		expect(entryCancelled).toBe(true);
+		shell.scrollTop = 240;
+		tick();
+		expect(moves.length).toBeGreaterThan(0);
+		// Live mid-flight top was 100 + 190 = 290; timeline resting top is 260 -> dy = +30px (not snapped -160px).
+		expect(moves[0].frames[0].translate).toBe('0px 30px');
+	});
+
+	it('waits while data-pakki-scroll-restoring is active and lands synchronously before paint on pakki:scroll-restored', async () => {
+		const { open, back, tick, moves } = setup();
+		await open();
+		moves[0].animation.dispatchEvent(new Event('finish'));
+
+		let currentScrollHeight = 400;
+		Object.defineProperty(shell, 'clientHeight', { get: () => 800, configurable: true });
+		Object.defineProperty(shell, 'scrollHeight', { get: () => currentScrollHeight, configurable: true });
+		shell.dataset.pakkiScrollRestoring = 'true';
+		shell.scrollTop = 0;
+
+		await back();
+		tick();
+		expect(moves).toHaveLength(0);
+
+		currentScrollHeight = 2000;
+		delete shell.dataset.pakkiScrollRestoring;
+		shell.scrollTop = 240;
+		act(() => {
+			window.dispatchEvent(new Event('pakki:scroll-restored'));
+		});
+		// Must launch synchronously on pakki:scroll-restored without waiting an extra animation frame.
+		expect(moves.length).toBeGreaterThan(0);
+		expect(moves[0].el.closest('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('original');
+	});
+
+	it('does not cancel an already-running entry handoff when notes/show hydrates nested reply.replyId', async () => {
+		const partialReply = { ...note, replyId: 'parent', reply: { ...note, id: 'parent' } };
+		const hydratedReply = {
+			...partialReply,
+			reply: { ...note, id: 'parent', replyId: 'grandparent' },
+		};
+		const { open, moves, response } = setup(true, partialReply);
+		await open();
+		expect(moves.length).toBeGreaterThan(0);
+		const entryAnim = moves[0].animation;
+
+		await act(async () => {
+			response.resolve(hydratedReply);
+		});
+		expect(entryAnim.cancel).not.toHaveBeenCalled();
 	});
 });
