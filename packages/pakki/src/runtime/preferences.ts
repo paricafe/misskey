@@ -375,6 +375,14 @@ function applyLegacyMirroredPref(key: string, value: unknown): void {
 		window.document.documentElement.classList.toggle('useSystemFont', value);
 	} else if (key === 'customCss' && typeof value === 'string') {
 		pakkiStorage.setItem('customCss', value);
+		if (deviceStore.customCss !== value) {
+			deviceStore = { ...deviceStore, customCss: value };
+			const set = storeListeners.get('customCss');
+			if (set) {
+				for (const fn of [...set]) fn();
+			}
+			for (const fn of [...anyStoreListeners]) fn();
+		}
 	}
 }
 

@@ -110,7 +110,7 @@ export function applyPakkiDocumentState(opts: {
 	}
 	html.style.setProperty('--MI-textAutospace', getPref('autoSpacing') ? 'normal' : 'no-autospace');
 	html.classList.toggle('useSystemFont', Boolean(getPref('useSystemFont')));
-	applyCustomCssStyle(getPref('customCss'));
+	applyCustomCssStyle(getStoreVal('customCss'));
 
 	const themeKey = previewTheme ?? `${darkMode}:${contrast}`;
 	if (lastAppliedThemeKey !== themeKey) {

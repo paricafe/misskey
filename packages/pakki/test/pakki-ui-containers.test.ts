@@ -709,6 +709,10 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		const win = layout.range(150, 200, 50);
 		expect(win.start).toBe(1);
 		expect(win.end).toBeGreaterThanOrEqual(4);
+
+		const directional = layout.range(200, 100, { before: 0, after: 200 });
+		expect(directional.start).toBe(2);
+		expect(directional.end).toBe(5);
 	});
 
 	it('windows long item arrays in DOM, keeps bottom spacer, and retains focused item', () => {
@@ -859,6 +863,37 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 				expect(list.querySelector(`[data-virtual-item="${top / 100 + 4}"]`)).not.toBeNull();
 			});
 		}
+	});
+
+	it('mounts only visible rows synchronously on large jumps and refills overscan on the next frame', async () => {
+		const scroller = mount(createElement('div', { style: { overflowY: 'auto' } },
+			createElement(PakkiVirtualList, {
+				items: Array.from({ length: 150 }, (_, i) => ({ id: String(i) })),
+				estimatedHeight: 100,
+				overscan: 600,
+				renderItem: item => item.id,
+			}),
+		)).firstElementChild as HTMLElement;
+		const list = scroller.querySelector<HTMLElement>('[data-virtual-list]')!;
+		Object.defineProperty(scroller, 'clientHeight', { value: 500 });
+		vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 390, 15000));
+
+		act(() => {
+			scroller.scrollTop = 9500;
+			scroller.dispatchEvent(new window.Event('scroll'));
+		});
+		const immediateCount = list.querySelectorAll('[data-virtual-item]').length;
+		expect(list.querySelector('[data-virtual-item="95"]')).not.toBeNull();
+		expect(list.querySelector('[data-virtual-item="99"]')).not.toBeNull();
+		expect(immediateCount).toBeLessThanOrEqual(7);
+
+		await act(async () => {
+			await new Promise(resolve => window.requestAnimationFrame(resolve));
+		});
+		const refilledCount = list.querySelectorAll('[data-virtual-item]').length;
+		expect(refilledCount).toBeGreaterThan(immediateCount);
+		expect(list.querySelector('[data-virtual-item="89"]')).not.toBeNull();
+		expect(list.querySelector('[data-virtual-item="105"]')).not.toBeNull();
 	});
 
 	it('does not undo a newer scroll while committing a virtual window change', async () => {

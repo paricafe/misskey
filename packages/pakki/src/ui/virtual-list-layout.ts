@@ -81,10 +81,12 @@ export class PakkiVirtualListLayout {
 	public range(
 		top: number,
 		viewportHeight: number,
-		overscan = 600,
+		overscan: number | { before: number; after: number } = 600,
 	): { start: number; end: number; top: number; bottom: number } {
-		const start = this.indexAt(Math.max(0, top - overscan));
-		const endPosition = top + viewportHeight + overscan;
+		const before = typeof overscan === 'number' ? overscan : overscan.before;
+		const after = typeof overscan === 'number' ? overscan : overscan.after;
+		const start = this.indexAt(Math.max(0, top - before));
+		const endPosition = top + viewportHeight + after;
 		const end = endPosition <= 0 ? 0 : Math.min(this.ids.length, this.indexAt(endPosition) + 1);
 		const safeStart = Math.min(start, end);
 		return {

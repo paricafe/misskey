@@ -76,6 +76,10 @@ export function PakkiImgWithBlurhash({
 	style,
 }: PakkiImgWithBlurhashProps) {
 	const imgRef = useRef<HTMLImageElement | null>(null);
+	const mountedRef = useRef(true);
+	const currentSrcRef = useRef(src);
+	const decodeTokenRef = useRef(0);
+	currentSrcRef.current = src;
 	const effectiveLoading = loading ?? (sensitive ? 'eager' : 'lazy');
 	const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 	const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -84,33 +88,56 @@ export function PakkiImgWithBlurhash({
 	const cachedReady = Boolean(!sensitive && src && evictedSrc !== src && hasPakkiDecodedImage(src));
 
 	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+			decodeTokenRef.current += 1;
+		};
+	}, []);
+
+	const revealImage = (targetSrc: string) => {
+		markPakkiImageDecoded(targetSrc);
+		setEvictedSrc(prev => (prev === targetSrc ? null : prev));
+		setLoadedSrc(targetSrc);
+	};
+
+	const decodeAndReveal = (img: HTMLImageElement | null, targetSrc: string, fromLoadEvent: boolean) => {
+		if (!img || typeof img.decode !== 'function') {
+			if (fromLoadEvent) revealImage(targetSrc);
+			return;
+		}
+		const token = ++decodeTokenRef.current;
+		void img.decode().then(
+			() => {
+				if (!mountedRef.current || currentSrcRef.current !== targetSrc || decodeTokenRef.current !== token) return;
+				revealImage(targetSrc);
+			},
+			() => {
+				if (!mountedRef.current || currentSrcRef.current !== targetSrc || decodeTokenRef.current !== token) return;
+				if (fromLoadEvent && img.complete && img.naturalWidth > 0) {
+					revealImage(targetSrc);
+				} else if (sensitive && img.complete && !img.naturalWidth) {
+					evictPakkiDecodedImage(targetSrc);
+					setEvictedSrc(targetSrc);
+					setFailedSrc(targetSrc);
+				}
+			},
+		);
+	};
+
+	useEffect(() => {
+		decodeTokenRef.current += 1;
 		setLoadedSrc(prev => (prev === src ? prev : null));
 		setFailedSrc(prev => (prev === src ? prev : null));
 		setEvictedSrc(prev => (prev === src ? prev : null));
 		if (!src || failed || cachedReady) return;
-		let cancelled = false;
 		const img = imgRef.current;
 		const shouldDecodeNow = Boolean(img && (effectiveLoading === 'eager' || (img.complete && img.naturalWidth > 0)));
-		if (img && shouldDecodeNow && typeof img.decode === 'function') {
-			void img.decode().then(
-				() => {
-					if (!cancelled) {
-						markPakkiImageDecoded(src);
-						setEvictedSrc(prev => (prev === src ? null : prev));
-						setLoadedSrc(src);
-					}
-				},
-				() => {
-					if (!cancelled && sensitive && img.complete && !img.naturalWidth) {
-						evictPakkiDecodedImage(src);
-						setEvictedSrc(src);
-						setFailedSrc(src);
-					}
-				},
-			);
+		if (img && shouldDecodeNow) {
+			decodeAndReveal(img, src, false);
 		}
 		return () => {
-			cancelled = true;
+			decodeTokenRef.current += 1;
 		};
 	}, [cachedReady, effectiveLoading, failed, sensitive, src]);
 
@@ -166,11 +193,13 @@ export function PakkiImgWithBlurhash({
 				WebkitUserDrag: 'none',
 				display: hide ? 'none' : undefined,
 			},
-		onLoad: () => {
+		onLoad: (ev) => {
 			if (!src) return;
-			markPakkiImageDecoded(src);
-			setEvictedSrc(prev => (prev === src ? null : prev));
-			setLoadedSrc(src);
+			if (sensitive) {
+				revealImage(src);
+				return;
+			}
+			decodeAndReveal(ev.currentTarget, src, true);
 		},
 		onError: () => {
 			if (src) {

@@ -11,8 +11,8 @@ import { PakkiHostProvider } from '@/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '@/core/pakki-motion.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
 import * as overlays from '@/overlays/PakkiOverlayHost.js';
-import { getPref, getStoreVal, setStoreVal, subscribeStoreKey } from '@/runtime/preferences.js';
-import { initThemeRuntime, togglePakkiDarkMode } from '@/runtime/theme.js';
+import { commitPref, getPref, getStoreVal, setStoreVal, subscribeStoreKey } from '@/runtime/preferences.js';
+import { applyPakkiDocumentState, initThemeRuntime, togglePakkiDarkMode } from '@/runtime/theme.js';
 import { PakkiGlobalChrome } from '@/shell/PakkiGlobalChrome.js';
 import { revealPakkiTheme } from '@/ui/pakki-theme-motion.js';
 
@@ -172,5 +172,23 @@ describe('Pakki theme changes', () => {
 		await expect(revealPakkiTheme(undefined, () => { throw new Error('apply'); })).rejects.toThrow('apply');
 		expect(html.classList.contains('_themeChanging_')).toBe(false);
 		expect(html.dataset.pakkiThemeSweep).toBeUndefined();
+	});
+
+	it('applies device customCss over stale preference customCss and stays synced on pref updates', () => {
+		try {
+			commitPref('customCss', 'html { tab-size: 12; }');
+			expect(getStoreVal('customCss')).toBe('html { tab-size: 12; }');
+			expect(doc.getElementById('pakki-custom-css')?.textContent).toBe('html { tab-size: 12; }');
+
+			setStoreVal('customCss', 'html { tab-size: 9; }');
+			applyPakkiDocumentState({ isTimelineRoute: true });
+			expect(doc.getElementById('pakki-custom-css')?.textContent).toBe('html { tab-size: 9; }');
+
+			commitPref('autoSpacing', !getPref('autoSpacing'));
+			expect(doc.getElementById('pakki-custom-css')?.textContent).toBe('html { tab-size: 9; }');
+		} finally {
+			commitPref('customCss', '');
+			setStoreVal('customCss', '');
+		}
 	});
 });

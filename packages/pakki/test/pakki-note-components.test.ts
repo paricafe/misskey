@@ -1055,7 +1055,18 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 	it('sets inline avgColor fallback on PakkiBlurhashCanvas, exposes loading/fetchPriority, and reuses decoded image cache across remounts', async () => {
 		const { clearPakkiDecodedImages, hasPakkiDecodedImage } = await import('../src/core/decoded-image-cache.js');
 		clearPakkiDecodedImages();
-		const decodeSpy = vi.spyOn(window.HTMLImageElement.prototype, 'decode').mockImplementation(() => new Promise(() => {}));
+		let pendingDecodes: Array<() => void> = [];
+		const decodeSpy = vi.spyOn(window.HTMLImageElement.prototype, 'decode').mockImplementation(() => new Promise<void>((resolve) => {
+			pendingDecodes.push(resolve);
+		}));
+		const flushDecodes = async () => {
+			await act(async () => {
+				const resolvers = pendingDecodes;
+				pendingDecodes = [];
+				for (const resolve of resolvers) resolve();
+				await Promise.resolve();
+			});
+		};
 		try {
 			const src = 'https://example.com/media-cache-test.webp';
 			const hash = 'LEHV6nWB2yk8pyo0adR*.7kCMdnj';
@@ -1077,10 +1088,15 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			expect(img1.style.opacity).toBe('0');
 			expect(decodeSpy).not.toHaveBeenCalled();
 
-			// Completing load marks URL decoded and reveals image.
+			// Completing load waits for img.decode() before removing Blurhash so no blank frame leaks.
 			await act(async () => {
 				img1.dispatchEvent(new window.Event('load'));
 			});
+			expect(decodeSpy).toHaveBeenCalledTimes(1);
+			expect(el1.querySelector('canvas')).not.toBeNull();
+			expect(img1.style.opacity).toBe('0');
+
+			await flushDecodes();
 			expect(hasPakkiDecodedImage(src)).toBe(true);
 			expect(el1.querySelector('canvas')).toBeNull();
 			expect(img1.style.opacity).toBe('');
@@ -1106,10 +1122,11 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			expect(hasPakkiDecodedImage(src)).toBe(false);
 			expect(el2.querySelector('canvas')).not.toBeNull();
 
-			// Flipping an unloaded cache-hit image from non-sensitive to sensitive must wait for real load.
+			// Flipping an unloaded cache-hit image from non-sensitive to sensitive must wait for real load + decode.
 			await act(async () => {
 				img2.dispatchEvent(new window.Event('load'));
 			});
+			await flushDecodes();
 			expect(hasPakkiDecodedImage(src)).toBe(true);
 			const flipHost = window.document.createElement('div');
 			window.document.body.appendChild(flipHost);
@@ -1128,6 +1145,7 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			await act(async () => {
 				flipImg.dispatchEvent(new window.Event('load'));
 			});
+			await flushDecodes();
 			expect(flipImg.style.display).not.toBe('none');
 
 			// Malformed blurhash falls back to valid #888 canvas backgroundColor.

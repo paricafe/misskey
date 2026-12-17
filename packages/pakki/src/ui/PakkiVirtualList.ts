@@ -50,7 +50,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	items,
 	snapshotRef,
 	estimatedHeight = 200,
-	overscan = 600,
+	overscan = 900,
 	gap = 0,
 	reversed = false,
 	suspended = false,
@@ -81,10 +81,15 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const rangeRef = useRef(range);
 
 	// The return snapshot shares the live viewport, even when no row enters or leaves the window.
-	const updateViewport = useCallback((top: number, height: number, layoutChanged = false) => {
+	const updateViewport = useCallback((
+		top: number,
+		height: number,
+		layoutChanged = false,
+		overscanOverride?: number | { before: number; after: number },
+	) => {
 		viewportRef.current.top = top;
 		viewportRef.current.height = height;
-		const next = layout.range(top, height, overscan);
+		const next = layout.range(top, height, overscanOverride ?? overscan);
 		const prev = rangeRef.current;
 		if (next.start === prev.start && next.end === prev.end) {
 			if (!layoutChanged || (next.top === prev.top && next.bottom === prev.bottom)) {
@@ -272,15 +277,37 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		const scrollTarget = scrollContainer ?? window;
 		const onScroll = () => {
 			// Scrollbar jumps can skip every overscanned row before the next paint.
+			const prevTop = viewportRef.current.top;
 			const live = readLiveViewport();
 			if (!live.hasRealLayout) return;
 			const { start, end } = rangeRef.current;
-			const missed = (start > 0 && live.top < layout.offset(start)) ||
-				(end < itemsRef.current.length && live.top + live.height > layout.offset(end));
+			const totalItems = itemsRef.current.length;
+			const startOffset = layout.offset(start);
+			const endOffset = layout.offset(end);
+			const missed = (start > 0 && live.top < startOffset) ||
+				(end < totalItems && live.top + live.height > endOffset);
 			if (missed) {
-				flushSync(() => updateViewport(live.top, live.height));
+				// Mount only the visible rows synchronously so large jumps stay within a single frame,
+				// then refill the overscan buffer on the next animation frame.
+				flushSync(() => updateViewport(live.top, live.height, false, 0));
+				if (overscan > 0) scheduleMeasure();
+				return;
+			}
+			const delta = live.top - prevTop;
+			const directionalOverscan = overscan > 0 && Math.abs(delta) > 1
+				? (delta > 0
+					? { before: Math.round(overscan * 0.5), after: Math.round(overscan * 1.5) }
+					: { before: Math.round(overscan * 1.5), after: Math.round(overscan * 0.5) })
+				: overscan;
+			const edgeMargin = overscan > 0 ? Math.min(300, Math.round(live.height * 0.5)) : 0;
+			const nearEdge = edgeMargin > 0 && (
+				(start > 0 && live.top - startOffset < edgeMargin) ||
+				(end < totalItems && endOffset - (live.top + live.height) < edgeMargin)
+			);
+			if (nearEdge) {
+				flushSync(() => updateViewport(live.top, live.height, false, directionalOverscan));
 			} else {
-				updateViewport(live.top, live.height);
+				updateViewport(live.top, live.height, false, directionalOverscan);
 			}
 		};
 		scrollTarget.addEventListener('scroll', onScroll, { passive: true });
@@ -370,7 +397,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				resizeObserverRef.current = null;
 			}
 		};
-	}, [applyLayoutWithAnchor, layout, measureViewport, readLiveViewport, suspended, updateViewport]);
+	}, [applyLayoutWithAnchor, layout, measureViewport, overscan, readLiveViewport, suspended, updateViewport]);
 
 	const handleRowFocusOut = useCallback((el: HTMLDivElement, ev: FocusEvent<HTMLDivElement>) => {
 		const related = ev.relatedTarget;

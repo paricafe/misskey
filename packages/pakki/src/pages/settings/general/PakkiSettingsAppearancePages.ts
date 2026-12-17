@@ -368,10 +368,10 @@ function ReadingOptions() {
 export function PakkiSettingsCustomCssPage() {
 	const bridge = useOptionalPakkiSettingsBridge();
 	const [storeCss, setStoreCss] = usePakkiStoreValue<string>('customCss', '');
-	const [prefCss, setPrefCss] = usePakkiPref<string>('customCss', '');
+	const [, setPrefCss] = usePakkiPref<string>('customCss', '');
 	const initialCss = useMemo(
-		() => pakkiStorage.getItem('customCss') ?? (storeCss || prefCss || ''),
-		[prefCss, storeCss],
+		() => pakkiStorage.getItem('customCss') ?? storeCss,
+		[storeCss],
 	);
 	const [draft, setDraft] = useState<string>(initialCss);
 
