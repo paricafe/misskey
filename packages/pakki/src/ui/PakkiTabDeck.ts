@@ -182,6 +182,7 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 		h('div', {
 			ref: root,
 			className: styles.deck,
+			'data-pakki-tab-deck': '',
 			[`data-pakki-${kind}-deck`]: shown,
 			'data-motion': animate,
 			'data-sliding': animate && (changing || neighbor != null),

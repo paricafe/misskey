@@ -680,12 +680,11 @@
 	grid-template-columns: 100%;
 	overflow: clip;
 
-	&:has([data-pakki-profile-entering]) {
+	&[data-pakki-profile-entering-ancestor] {
 		overflow: visible;
 	}
 
-	&:has(> [data-pakki-note-moving]),
-	[data-pakki-note-moving] &:has(> [data-pakki-user-notes-deck]) {
+	&[data-pakki-note-moving] {
 		overflow-y: visible;
 	}
 }

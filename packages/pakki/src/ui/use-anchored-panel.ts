@@ -14,14 +14,40 @@ export function panelDuration(open: boolean, drawer = false) {
 	return drawer ? (open ? 330 : 220) : (open ? 280 : 180);
 }
 
-// Clip around the nearest point inside the panel so text never stretches with the surface.
-export function panelFrames(source: Box | undefined, panel: Box, open: boolean): Keyframe[] {
+function isMobileCompositorPreferred(): boolean {
+	if (typeof window === 'undefined') return false;
+	if (window.document.body?.dataset?.pakkiViewport === 'mobile') return true;
+	return Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse) and (max-width: 767px)')?.matches);
+}
+
+// Clip around the nearest point inside the panel on desktop; use compositor-only transform+opacity on mobile WebKit.
+export function panelFrames(source: Box | undefined, panel: Box, open: boolean, compositorOnly = false): Keyframe[] {
 	const width = Math.min(source?.width || panel.width * 0.7, panel.width);
 	const height = Math.min(source?.height || 44, panel.height);
 	const x = source ? source.left - panel.left + (source.width - width) / 2 : (panel.width - width) / 2;
 	const y = source ? source.top - panel.top + (source.height - height) / 2 : 0;
 	const left = clamp(x, 0, panel.width - width);
 	const top = clamp(y, 0, panel.height - height);
+	if (compositorOnly) {
+		const anchorX = source ? clamp(source.left + source.width / 2 - panel.left, 0, panel.width) : panel.width / 2;
+		const anchorY = source ? clamp(source.top + source.height / 2 - panel.top, 0, panel.height) : 0;
+		const transformOrigin = `${anchorX}px ${anchorY}px`;
+		const shiftX = source ? clamp(source.left + source.width / 2 - (panel.left + anchorX), -48, 48) : 0;
+		const shiftY = source ? clamp(source.top + source.height / 2 - (panel.top + anchorY), -48, 48) : -8;
+		const closed: Keyframe = {
+			transformOrigin,
+			transform: `translate3d(${shiftX}px, ${shiftY}px, 0) scale(0.86)`,
+			opacity: 0,
+		};
+		const expanded: Keyframe = {
+			transformOrigin,
+			transform: 'translate3d(0, 0, 0) scale(1)',
+			opacity: 1,
+		};
+		return open
+			? [closed, { opacity: 1, offset: 0.45 }, expanded]
+			: [expanded, { opacity: 1, offset: 0.45 }, closed];
+	}
 	const inset = [
 		top / panel.height, 1 - (left + width) / panel.width,
 		1 - (top + height) / panel.height, left / panel.width,
@@ -92,7 +118,8 @@ export function useAnchoredPanel(
 				const icon = button?.querySelector(':scope > svg:only-child');
 				const source = button?.isConnected ? (icon ?? button).getBoundingClientRect() : undefined;
 				const visible = source && source.width && source.height && source.bottom > 0 && source.top < window.innerHeight;
-				motion = panel.animate(panelFrames(visible ? source : fallback, target, open), {
+				const compositorOnly = isMobileCompositorPreferred();
+				motion = panel.animate(panelFrames(visible ? source : fallback, target, open, compositorOnly), {
 					duration: panelDuration(open, drawer),
 					easing: open ? PAKKI_EASING.settle : PAKKI_EASING.exit,
 					fill: 'both',

@@ -204,6 +204,36 @@
 	transform: translate3d(0, calc(var(--pakki-compose-top, 0px) - 48px), 0);
 }
 
+@keyframes pakkiMobileModalBgIn {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes pakkiMobileModalShadowIn {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes pakkiMobileButtonColorOut {
+	from { opacity: 1; }
+	to { opacity: 0; }
+}
+
+@keyframes pakkiMobileButtonSurfaceIn {
+	from { transform: var(--pakki-button-transform, none); }
+	to { transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+
+@keyframes pakkiMobileButtonGlyphIn {
+	from { transform: var(--pakki-button-translate, none); }
+	to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes pakkiMobileButtonFormIn {
+	from { transform: var(--pakki-button-form-transform, none); }
+	to { transform: none; }
+}
+
 @mixin compositorButtonMorph {
 	> .modalContent > :first-child::before {
 		transform: none;
@@ -269,6 +299,40 @@
 		[data-pakki-button-face] > span,
 		[data-pakki-button-face] + * {
 			will-change: transform, opacity;
+		}
+	}
+
+	&.modalMobileEnter {
+		> .modalBg {
+			animation: pakkiMobileModalBgIn var(--pakki-button-duration) var(--pakki-ease-out) both;
+		}
+
+		> .modalContent > :first-child::before {
+			animation: pakkiMobileModalShadowIn 160ms ease-out 80ms both;
+		}
+
+		[data-pakki-button-face]::before {
+			animation:
+				pakkiMobileButtonSurfaceIn var(--button-motion) both,
+				pakkiMobileModalShadowIn 55ms ease-out both;
+		}
+
+		[data-pakki-button-face]::after {
+			animation:
+				pakkiMobileButtonSurfaceIn var(--button-motion) both,
+				pakkiMobileButtonColorOut 90ms ease-out both;
+		}
+
+		[data-pakki-button-face] > span {
+			animation:
+				pakkiMobileButtonGlyphIn var(--button-motion) both,
+				pakkiMobileButtonColorOut 90ms ease-out both;
+		}
+
+		[data-pakki-button-face] + * {
+			animation:
+				pakkiMobileButtonFormIn var(--button-motion) both,
+				pakkiMobileModalShadowIn 160ms ease-out 90ms both;
 		}
 	}
 
@@ -411,6 +475,7 @@
 		@include compositorButtonMorph;
 	}
 
+	&.modalDocked,
 	:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) & {
 		@include compositorButtonMorph;
 	}
@@ -454,6 +519,12 @@
 		transition:
 			transform var(--pakki-dur-panel) var(--pakki-ease-spring),
 			background-color var(--pakki-dur-panel) var(--pakki-ease-out);
+	}
+
+	:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) & > :first-child::before {
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		transition: transform var(--pakki-dur-panel) var(--pakki-ease-spring);
 	}
 
 	> :first-child > * {

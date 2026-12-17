@@ -11,7 +11,7 @@
 	overflow: clip;
 	isolation: isolate;
 
-	&:has([data-pakki-profile-entering]) {
+	&[data-pakki-profile-entering-ancestor] {
 		overflow: visible;
 	}
 

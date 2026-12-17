@@ -240,6 +240,20 @@ export function usePakkiProfileArrival(acct: string, enabled: boolean, loadedId?
 			animations.push(animation);
 		};
 		card.dataset.pakkiProfileEntering = '';
+		const enteringAncestors: HTMLElement[] = [];
+		for (let el = card.parentElement; el; el = el.parentElement) {
+			if (
+				el.hasAttribute('data-pakki-swiper')
+				|| el.hasAttribute('data-pakki-tab-deck')
+				|| el.hasAttribute('data-pakki-timeline-deck')
+				|| el.hasAttribute('data-pakki-user-deck')
+				|| el.hasAttribute('data-pakki-user-notes-deck')
+				|| el.hasAttribute('data-pakki-viewport')
+			) {
+				el.dataset.pakkiProfileEnteringAncestor = '';
+				enteringAncestors.push(el);
+			}
+		}
 		const targets = {
 			avatar: measurePart(card, 'avatar'),
 			name: measurePart(card, 'name'),
@@ -271,6 +285,7 @@ export function usePakkiProfileArrival(acct: string, enabled: boolean, loadedId?
 		}
 		const finish = () => {
 			delete card.dataset.pakkiProfileEntering;
+			for (const el of enteringAncestors) delete el.dataset.pakkiProfileEnteringAncestor;
 			for (const release of restore.splice(0)) release();
 		};
 		if (!animations.length) return finish();

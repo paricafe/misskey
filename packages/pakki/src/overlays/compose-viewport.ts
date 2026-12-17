@@ -4,7 +4,7 @@
  */
 
 const EDGE_GAP = 12;
-const LIFT_MS = 180;
+const LIFT_MS = 280;
 const KEYBOARD_MOTION_MS = 500;
 
 function findEditableField(target: EventTarget | null, boundary: HTMLElement): HTMLElement | null {
@@ -64,11 +64,17 @@ function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
 	};
 }
 
+export type ComposeViewportInitialMetrics = {
+	buttonRect?: DOMRect | null;
+	rootTop?: number | null;
+};
+
 export function followComposeViewport(
 	surface: HTMLElement,
 	button: HTMLElement | null,
 	animated: boolean,
 	isFrozen?: () => boolean,
+	initialMetrics?: ComposeViewportInitialMetrics | null,
 ): () => void {
 	const viewport = window.visualViewport;
 	const root = surface.closest<HTMLElement>('[data-pakki-modal-type]');
@@ -76,7 +82,8 @@ export function followComposeViewport(
 	const backdrop = app && !app.contains(surface) ? app : null;
 	let width = window.innerWidth;
 	let height = window.innerHeight;
-	let rest = button?.getBoundingClientRect().bottom ?? 0;
+	let rest = (initialMetrics?.buttonRect ?? button?.getBoundingClientRect())?.bottom ?? 0;
+	let initialRootTop = initialMetrics?.rootTop;
 	let dock: number | undefined;
 	let edge: number | undefined;
 	let pan = 0;
@@ -96,14 +103,21 @@ export function followComposeViewport(
 		const now = window.performance.now();
 		const watching = now < watchUntil;
 		if (watching) frame = window.requestAnimationFrame(measure);
+		const innerWidth = window.innerWidth;
 		const layoutHeight = window.innerHeight;
-		const shift = root ? -root.getBoundingClientRect().top : 0;
-		const top = Math.max(0, viewport?.offsetTop ?? 0, shift);
-		const visibleHeight = Math.min(layoutHeight, viewport?.height ?? layoutHeight);
-		const reset = window.innerWidth !== width || layoutHeight > height;
+		const vpHeight = viewport?.height;
+		const vpOffsetTop = viewport?.offsetTop;
+		const vpPageTop = viewport?.pageTop;
+		const scrollY = window.scrollY;
+		const rootTop = initialRootTop != null ? initialRootTop : (root ? root.getBoundingClientRect().top : 0);
+		initialRootTop = null;
+		const shift = root ? -rootTop : 0;
+		const top = Math.max(0, vpOffsetTop ?? 0, shift);
+		const visibleHeight = Math.min(layoutHeight, vpHeight ?? layoutHeight);
+		const reset = innerWidth !== width || layoutHeight > height;
 		if (reset) {
-			if (window.innerWidth !== width) hadKeyboard = false;
-			width = window.innerWidth;
+			if (innerWidth !== width) hadKeyboard = false;
+			width = innerWidth;
 			height = layoutHeight;
 		}
 		const wasKeyboard = keyboardVisible;
@@ -112,7 +126,7 @@ export function followComposeViewport(
 		if (keyboardVisible) hadKeyboard = true;
 		// WebKit can pan the whole document to expose a refocused editable. Offset only the inert app.
 		if (backdrop) {
-			const y = viewport?.scale && viewport.scale !== 1 ? 0 : Math.max(top, viewport?.pageTop ?? 0, window.scrollY);
+			const y = viewport?.scale && viewport.scale !== 1 ? 0 : Math.max(top, vpPageTop ?? 0, scrollY);
 			const pinnedHeight = y > 0 || layoutHeight < height ? height : 0;
 			if (lastOffset !== y) {
 				lastOffset = y;

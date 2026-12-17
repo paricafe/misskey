@@ -24,6 +24,7 @@ import { cx, h } from '../shell/h.js';
 import { panelDuration, useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { followPakkiPopupAnchor, getPakkiPopupOrigin, getPakkiPopupViewport } from './popup-anchor.js';
 import { followComposeViewport } from './compose-viewport.js';
+import type { ComposeViewportInitialMetrics } from './compose-viewport.js';
 import {
 	computePakkiAnchoredPosition,
 	computePakkiModalPopupPosition,
@@ -150,30 +151,32 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const [internalShowing, setInternalShowing] = useState(manualShowing == null);
 	const isShown = manualShowing != null ? manualShowing : internalShowing;
 
-	const [rendered, setRendered] = useState(isShown);
-	const [entered, setEntered] = useState(!animated);
-	const [animatingOpen, setAnimatingOpen] = useState(animated && isShown);
-	const [prevShown, setPrevShown] = useState(isShown);
-	if (isShown !== prevShown) {
-		setPrevShown(isShown);
-		if (isShown) {
-			setEntered(!animated);
-			setAnimatingOpen(animated);
-		}
-	}
-	const isShownRef = useRef(isShown);
-	isShownRef.current = isShown;
 	const [useSendAnimation, setUseSendAnimation] = useState(false);
 	const fromOrigin = modalType === 'dialog' && dialogOrigin != null && animated
 		&& (dialogOrigin.tagName !== 'BUTTON' || dialogOrigin.isConnected);
 	const fromButton = fromOrigin && dialogOrigin.tagName === 'BUTTON';
 	const docked = modalType === 'dialog' && dialogOrigin?.hasAttribute('data-pakki-mobile-fab') === true && dialogOrigin.isConnected;
+	const mobileComposeEnter = Boolean(docked && fromButton && animated);
 	const sending = animated && useSendAnimation && !isShown;
 	const anchored = animated && modalType !== 'dialog' && (anchorElement != null || originRect != null) && typeof Element.prototype.animate === 'function';
 	const durationMs = !animated ? 0
 		: anchored ? panelDuration(isShown, modalType === 'drawer')
-		: fromButton && !sending ? (isShown ? 360 : 300)
+		: fromButton && !sending ? (isShown ? (docked ? 300 : 360) : 300)
 		: getPakkiModalDurationMs(modalType, fromOrigin, sending);
+
+	const [rendered, setRendered] = useState(isShown);
+	const [entered, setEntered] = useState(!animated || mobileComposeEnter);
+	const [animatingOpen, setAnimatingOpen] = useState(animated && isShown);
+	const [prevShown, setPrevShown] = useState(isShown);
+	if (isShown !== prevShown) {
+		setPrevShown(isShown);
+		if (isShown) {
+			setEntered(!animated || mobileComposeEnter);
+			setAnimatingOpen(animated);
+		}
+	}
+	const isShownRef = useRef(isShown);
+	isShownRef.current = isShown;
 
 	const [zIndex] = useState(() => claimPakkiZIndex(zPriority));
 	const [popupStyle, setPopupStyle] = useState<{
@@ -200,6 +203,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const releaseScrollRef = useRef<(() => void) | null>(null);
 	const wasShownRef = useRef(false);
 	const closeFiredRef = useRef(false);
+	const initialComposeMetricsRef = useRef<ComposeViewportInitialMetrics | null>(null);
 
 	const onOpeningRef = useRef(onOpening);
 	onOpeningRef.current = onOpening;
@@ -231,44 +235,32 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 
 	useImperativeHandle(ref, () => ({ close }), [close]);
 
+	// Batch all initial layout reads before writing styles/classes to avoid forced synchronous reflows on open.
 	useLayoutEffect(() => {
-		if (!fromButton || !rendered) return;
-		dialogOrigin.classList.add(styles.originInUse);
-		return () => {
-			dialogOrigin.classList.remove(styles.originInUse);
-			if (!pendingOriginFocusRef.current) return;
-			pendingOriginFocusRef.current = false;
-			const activeEl = window.document.activeElement;
-			const userMovedFocus = activeEl != null && activeEl !== window.document.body && activeEl !== window.document.documentElement;
-			if (!userMovedFocus && dialogOrigin.isConnected && !dialogOrigin.closest('[inert]')) {
-				dialogOrigin.focus({ preventScroll: true });
+		if (!rendered || sending) return;
+		const surface = contentElRef.current?.firstElementChild;
+		const hasSurface = surface instanceof HTMLElement;
+		const shouldReadOrigin = fromOrigin && hasSurface;
+		const shouldReadRoot = isShown && modalType === 'dialog' && hasSurface && (
+			docked || ((resolvedIsSmartphone || resolvedIsTouch) && surface.matches('[data-pakki-compose-dialog], [data-pakki-post-form]'))
+		);
+
+		const source = shouldReadOrigin ? dialogOrigin.getBoundingClientRect() : null;
+		const target = shouldReadOrigin ? surface.getBoundingClientRect() : null;
+		const rootTop = shouldReadRoot && rootElRef.current ? rootElRef.current.getBoundingClientRect().top : null;
+		const buttonStyle = shouldReadOrigin && fromButton ? window.getComputedStyle(dialogOrigin) : null;
+
+		if (isShown) {
+			initialComposeMetricsRef.current = shouldReadRoot ? { buttonRect: source, rootTop } : null;
+			if (fromButton && dialogOrigin) {
+				dialogOrigin.classList.add(styles.originInUse);
 			}
-		};
-	}, [dialogOrigin, fromButton, rendered]);
-
-	useLayoutEffect(() => {
-		if (modalType !== 'dialog' || !rendered) return;
-		const surface = contentElRef.current?.firstElementChild;
-		if (!(surface instanceof HTMLElement)) return;
-		const isFrozen = () => !isShownRef.current;
-		if (docked) return followComposeViewport(surface, dialogOrigin, animated, isFrozen);
-		if ((resolvedIsSmartphone || resolvedIsTouch) && surface.matches('[data-pakki-compose-dialog], [data-pakki-post-form]')) {
-			return followComposeViewport(surface, null, animated, isFrozen);
 		}
-		return undefined;
-	}, [animated, dialogOrigin, docked, modalType, rendered, resolvedIsSmartphone, resolvedIsTouch]);
-
-	useLayoutEffect(() => {
-		if (!fromOrigin || !rendered || sending) return;
-		const surface = contentElRef.current?.firstElementChild;
-		if (!(surface instanceof HTMLElement)) return;
-		const source = dialogOrigin.getBoundingClientRect();
-		const target = surface.getBoundingClientRect();
+		if (!shouldReadOrigin || !source || !target) return;
 		if (source.width <= 0 || source.height <= 0 || target.width <= 0 || target.height <= 0) return;
 		const dx = source.left - target.left;
 		const dy = source.top - target.top;
-		if (fromButton) {
-			const buttonStyle = window.getComputedStyle(dialogOrigin);
+		if (fromButton && buttonStyle) {
 			const insetX = (target.width - source.width) / 2;
 			const insetY = (target.height - source.height) / 2;
 			const offsetX = dx - insetX;
@@ -292,7 +284,36 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		surface.style.setProperty('--pakki-origin-transform',
 			`translate3d(${dx}px, ${dy}px, 0) scale(${source.width / target.width}, ${source.height / target.height})`);
 		surface.style.setProperty('--pakki-origin-offset', `${dx + (source.width - target.width) / 2}px ${dy}px`);
-	}, [dialogOrigin, docked, fromButton, fromOrigin, isShown, rendered, sending]);
+	}, [dialogOrigin, docked, fromButton, fromOrigin, isShown, modalType, rendered, resolvedIsSmartphone, resolvedIsTouch, sending]);
+
+	useLayoutEffect(() => {
+		if (!fromButton || !rendered) return;
+		dialogOrigin.classList.add(styles.originInUse);
+		return () => {
+			dialogOrigin.classList.remove(styles.originInUse);
+			if (!pendingOriginFocusRef.current) return;
+			pendingOriginFocusRef.current = false;
+			const activeEl = window.document.activeElement;
+			const userMovedFocus = activeEl != null && activeEl !== window.document.body && activeEl !== window.document.documentElement;
+			if (!userMovedFocus && dialogOrigin.isConnected && !dialogOrigin.closest('[inert]')) {
+				dialogOrigin.focus({ preventScroll: true });
+			}
+		};
+	}, [dialogOrigin, fromButton, rendered]);
+
+	useLayoutEffect(() => {
+		if (modalType !== 'dialog' || !rendered) return;
+		const surface = contentElRef.current?.firstElementChild;
+		if (!(surface instanceof HTMLElement)) return;
+		const isFrozen = () => !isShownRef.current;
+		const metrics = initialComposeMetricsRef.current;
+		initialComposeMetricsRef.current = null;
+		if (docked) return followComposeViewport(surface, dialogOrigin, animated, isFrozen, metrics);
+		if ((resolvedIsSmartphone || resolvedIsTouch) && surface.matches('[data-pakki-compose-dialog], [data-pakki-post-form]')) {
+			return followComposeViewport(surface, null, animated, isFrozen, metrics);
+		}
+		return undefined;
+	}, [animated, dialogOrigin, docked, modalType, rendered, resolvedIsSmartphone, resolvedIsTouch]);
 
 	const anchorX = anchor.x;
 	const anchorY = anchor.y;
@@ -395,6 +416,19 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			return undefined;
 		}
 
+		// Mobile FAB composer launches compositor keyframes on frame 0 so iOS keyboard startup does not stall entry.
+		if (mobileComposeEnter) {
+			setEntered(true);
+			setAnimatingOpen(true);
+			const openTimer = window.setTimeout(() => {
+				setAnimatingOpen(false);
+				onOpenedRef.current?.();
+			}, durationMs);
+			return () => {
+				window.clearTimeout(openTimer);
+			};
+		}
+
 		setEntered(false);
 		setAnimatingOpen(true);
 		let openTimer: number | null = null;
@@ -413,7 +447,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				openTimer = null;
 			}
 		};
-	}, [animated, durationMs, isShown, rendered]);
+	}, [animated, durationMs, isShown, mobileComposeEnter, rendered]);
 
 	useEffect(() => {
 		if (isShown || !wasShownRef.current || (anchored && panelVisible)) {
@@ -554,6 +588,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				fromOrigin && !fromButton && styles.modalFromOrigin,
 				fromButton && styles.modalFromButton,
 				docked && styles.modalDocked,
+				mobileComposeEnter && animatingOpen && isShown && styles.modalMobileEnter,
 				fromOrigin && isShown && !entered && styles.modalMeasuring,
 				animated && (animatingOpen || !isShown) && styles.modalAnimating,
 				!sending && ((!entered && !anchored) || !isShown) && styles.modalHidden,

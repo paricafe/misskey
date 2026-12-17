@@ -380,6 +380,18 @@ a._link[target='_blank']:is([href^='https://'], [href^='http://'], [href^='//'])
 	backdrop-filter: var(--MI-modalBgFilter);
 }
 
+body[data-ui='pakki'][data-pakki-viewport='mobile'] ._modalBg {
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	body[data-ui='pakki'] ._modalBg {
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
 ._shadow {
 	box-shadow: 0px 4px 32px var(--MI_THEME-shadow) !important;
 }

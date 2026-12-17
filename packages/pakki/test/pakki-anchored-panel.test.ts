@@ -44,6 +44,16 @@ it('clips at the initiating button and reverses without distorting content', () 
 	expect(enter[0].transform).toBe('translate3d(0px, -60px, 0)');
 	expect(enter[0].clipPath).toBe('inset(0% 0% 90% 80% round 15px)');
 	expect(enter.at(-1)).toEqual(leave[0]);
+
+	const mobileEnter = panelFrames(anchor, panel, true, true);
+	const mobileLeave = panelFrames(anchor, panel, false, true);
+	expect(mobileEnter[0]).toEqual(mobileLeave.at(-1));
+	expect(mobileEnter.at(-1)).toEqual(mobileLeave[0]);
+	for (const frame of [...mobileEnter, ...mobileLeave]) {
+		expect(frame.clipPath).toBeUndefined();
+	}
+	expect(mobileEnter[0].opacity).toBe(0);
+	expect(mobileEnter.at(-1)?.transform).toBe('translate3d(0, 0, 0) scale(1)');
 });
 
 it.each(['popup', 'drawer'] as const)('keeps an interrupted %s mounted until its reverse actually finishes', async type => {

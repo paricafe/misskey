@@ -72,38 +72,60 @@ export function usePostFormFullscreen() {
 			return;
 		}
 
-		// Paint at full size in both directions. Only the mask and the three rows move.
-		const rows = [...surface.querySelectorAll<HTMLElement>(
-			`.${styles.headerLeft}, .${styles.headerRight}, .${styles.editorBody}, .${styles.footer}, .${styles.footerLeft} > *, .${styles.footerRight}`,
-		)];
+		const preferCompositor = window.document.body?.dataset?.pakkiViewport === 'mobile'
+			|| Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse) and (max-width: 767px)')?.matches);
+
+		// Paint at full size in both directions. On mobile use a single compositor transform to avoid full-screen clip-path repaints.
+		const rows = preferCompositor
+			? []
+			: [...surface.querySelectorAll<HTMLElement>(
+				`.${styles.headerLeft}, .${styles.headerRight}, .${styles.editorBody}, .${styles.footer}, .${styles.footerLeft} > *, .${styles.footerRight}`,
+			)];
 		setLayout(surface, false);
 		const card = surface.getBoundingClientRect();
 		const compact = rows.map(row => row.getBoundingClientRect());
-		const popup = surface.querySelector<HTMLElement>(':scope > ._popup') ?? surface;
-		const radius = window.getComputedStyle(popup).borderTopLeftRadius || '20px';
+		const popup = preferCompositor ? null : (surface.querySelector<HTMLElement>(':scope > ._popup') ?? surface);
+		const radius = popup ? (window.getComputedStyle(popup).borderTopLeftRadius || '20px') : '20px';
 		setLayout(surface, true);
 		const screen = surface.getBoundingClientRect();
 		const full = rows.map(row => row.getBoundingClientRect());
 		const inset = [card.top - screen.top, screen.right - card.right, screen.bottom - card.bottom, card.left - screen.left]
 			.map(value => `${value}px`).join(' ');
 		const options: KeyframeAnimationOptions = {
-			duration: opening ? 350 : 285,
+			duration: preferCompositor ? (opening ? 300 : 250) : (opening ? 350 : 285),
 			easing: opening ? PAKKI_EASING.move : PAKKI_EASING.exit,
 			direction: opening ? 'normal' : 'reverse',
 			fill: 'both',
 		};
-		const mask = surface.animate([
-			{ clipPath: `inset(${inset} round ${radius})` },
-			{ clipPath: 'inset(0px round 0px)' },
-		], options);
-		const footer = rows.findIndex(row => row.classList.contains(styles.footer));
-		const footerY = compact[footer].top - full[footer].top;
-		motion.current = [mask, ...rows.map((row, index) => {
-			const edge = row.classList.contains(styles.headerRight) || row.classList.contains(styles.footerRight) ? 'right' : 'left';
-			const x = index === footer ? 0 : compact[index][edge] - full[index][edge];
-			const y = compact[index].top - full[index].top - (index > footer ? footerY : 0);
-			return row.animate([{ transform: `translate3d(${x}px, ${y}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }], options);
-		})];
+		const mask = preferCompositor && screen.width > 0 && screen.height > 0
+			? surface.animate([
+				{
+					transformOrigin: 'top left',
+					transform: `translate3d(${card.left - screen.left}px, ${card.top - screen.top}px, 0) scale(${card.width / screen.width}, ${card.height / screen.height})`,
+					opacity: 0.88,
+				},
+				{
+					transformOrigin: 'top left',
+					transform: 'translate3d(0, 0, 0) scale(1, 1)',
+					opacity: 1,
+				},
+			], options)
+			: surface.animate([
+				{ clipPath: `inset(${inset} round ${radius})` },
+				{ clipPath: 'inset(0px round 0px)' },
+			], options);
+		if (preferCompositor) {
+			motion.current = [mask];
+		} else {
+			const footer = rows.findIndex(row => row.classList.contains(styles.footer));
+			const footerY = compact[footer].top - full[footer].top;
+			motion.current = [mask, ...rows.map((row, index) => {
+				const edge = row.classList.contains(styles.headerRight) || row.classList.contains(styles.footerRight) ? 'right' : 'left';
+				const x = index === footer ? 0 : compact[index][edge] - full[index][edge];
+				const y = compact[index].top - full[index].top - (index > footer ? footerY : 0);
+				return row.animate([{ transform: `translate3d(${x}px, ${y}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }], options);
+			})];
+		}
 		mask.onfinish = () => {
 			setLayout(surface, (mask.playbackRate > 0) === opening);
 			for (const animation of motion.current) animation.cancel();

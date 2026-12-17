@@ -12,6 +12,10 @@
 			--pakki-popup-tint: 76%;
 			--pakki-editor-tint: 83%;
 		}
+
+		body[data-ui='pakki'][data-pakki-viewport='mobile']:not([data-pakki-no-blur]) {
+			--pakki-popup-filter: blur(11px);
+		}
 	}
 }
 

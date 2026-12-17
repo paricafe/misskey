@@ -18,8 +18,8 @@
 	border-radius: 999px;
 	corner-shape: round;
 	background: color-mix(in srgb, var(--pakki-dock-glass, var(--pakki-glass)) 86%, transparent);
-	-webkit-backdrop-filter: saturate(165%) blur(15px);
-	backdrop-filter: saturate(165%) blur(15px);
+	-webkit-backdrop-filter: blur(10px);
+	backdrop-filter: blur(10px);
 	box-shadow: var(--pakki-shadow-floating-outer, var(--pakki-shadow-floating));
 	box-sizing: border-box;
 	touch-action: none;
@@ -332,7 +332,7 @@
 	margin-right: 4px;
 }
 
-:global([data-pakki-viewport]):has([data-pakki-profile-entering]) .sideDrawer[inert] [data-pakki-profile-self] {
+:global([data-pakki-viewport][data-pakki-profile-entering-ancestor]) .sideDrawer[inert] [data-pakki-profile-self] {
 	visibility: hidden;
 }
 

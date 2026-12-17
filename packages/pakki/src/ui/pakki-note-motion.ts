@@ -150,8 +150,13 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 	const dy = from ? from.rect.top - to.rect.top : 0;
 	const timing = { duration: from ? 340 : 170, easing: PAKKI_EASING.move };
 	const clipping = article.closest<HTMLElement>('[data-pakki-note-detailed], [data-pakki-thread-card]');
+	const swipers: HTMLElement[] = [];
+	for (let el = (deck ?? clipping ?? article).parentElement; el; el = el.parentElement) {
+		if (el.hasAttribute('data-pakki-swiper')) swipers.push(el);
+	}
 	if (clipping) clipping.dataset.pakkiNoteMoving = '';
 	if (deck) deck.dataset.pakkiNoteMoving = '';
+	for (const swiper of swipers) swiper.dataset.pakkiNoteMoving = '';
 	// Translate the card inside the measured virtual row, then correct each part's local offset.
 	const animations = [surface.animate([
 		{ translate: `${dx}px ${dy}px`, opacity: !from ? 0.3 : row ? 1 : 0.78, zIndex: 2 },
@@ -196,6 +201,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 		for (const animation of animations) animation.cancel();
 		if (clipping) delete clipping.dataset.pakkiNoteMoving;
 		if (deck) delete deck.dataset.pakkiNoteMoving;
+		for (const swiper of swipers) delete swiper.dataset.pakkiNoteMoving;
 	};
 	animations[0].addEventListener('finish', finish, { once: true });
 	animations[0].addEventListener('cancel', finish, { once: true });
