@@ -687,6 +687,7 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 			max-width: 350px;
 			min-width: 350px;
 			margin-left: var(--MI-margin);
+			overflow-anchor: none;
 		}
 	}
 }

@@ -92,11 +92,13 @@ defineExpose({
 	position: sticky;
 	top: var(--MI-stickyTop, 0);
 	z-index: 1;
+	overflow-anchor: none;
 }
 
 .footer {
 	position: sticky;
 	bottom: var(--MI-stickyBottom, 0);
 	z-index: 1;
+	overflow-anchor: none;
 }
 </style>

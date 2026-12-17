@@ -24,18 +24,30 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 
 			<div v-else key="_root_" class="_gaps">
-				<div v-if="direction === 'up' || direction === 'both'" v-show="upButtonVisible">
-					<MkButton v-if="!upButtonLoading" v-appear="shouldEnableInfiniteScroll && !upButtonOlderFetchFailed ? onUpButtonAppear : null" :class="$style.more" primary rounded @click="upButtonClick">
-						{{ i18n.ts.loadMore }}
+				<div v-if="direction === 'up' || direction === 'both'" v-show="upButtonVisible" :class="$style.moreWrap">
+					<div
+						v-if="!upButtonLoading"
+						v-appear="shouldEnableInfiniteScroll && !upButtonOlderFetchFailed ? onUpButtonAppear : null"
+						aria-hidden="true"
+						:class="$style.sentinel"
+					></div>
+					<MkButton :wait="upButtonLoading" :class="$style.more" primary rounded @click="upButtonClick">
+						<span :class="{ [$style.moreLabelHidden]: upButtonLoading }">{{ i18n.ts.loadMore }}</span>
+						<span v-if="upButtonLoading" :class="$style.moreSpinner"><MkLoading :em="true" :colored="false"/></span>
 					</MkButton>
-					<MkLoading v-else/>
 				</div>
 				<slot :items="getValue(paginator.items)" :fetching="paginator.fetching.value || paginator.fetchingOlder.value"></slot>
-				<div v-if="direction === 'down' || direction === 'both'" v-show="downButtonVisible">
-					<MkButton v-if="!downButtonLoading" v-appear="shouldEnableInfiniteScroll && !downButtonOlderFetchFailed ? onDownButtonAppear : null" :class="$style.more" primary rounded @click="downButtonClick">
-						{{ i18n.ts.loadMore }}
+				<div v-if="direction === 'down' || direction === 'both'" v-show="downButtonVisible" :class="$style.moreWrap">
+					<div
+						v-if="!downButtonLoading"
+						v-appear="shouldEnableInfiniteScroll && !downButtonOlderFetchFailed ? onDownButtonAppear : null"
+						aria-hidden="true"
+						:class="$style.sentinel"
+					></div>
+					<MkButton :wait="downButtonLoading" :class="$style.more" primary rounded @click="downButtonClick">
+						<span :class="{ [$style.moreLabelHidden]: downButtonLoading }">{{ i18n.ts.loadMore }}</span>
+						<span v-if="downButtonLoading" :class="$style.moreSpinner"><MkLoading :em="true" :colored="false"/></span>
 					</MkButton>
-					<MkLoading v-else/>
 				</div>
 			</div>
 		</Transition>
@@ -166,8 +178,32 @@ defineSlots<{
 	opacity: 0;
 }
 
+.moreWrap {
+	position: relative;
+	overflow-anchor: none;
+}
+
+.sentinel {
+	height: 0;
+	pointer-events: none;
+}
+
 .more {
+	position: relative;
 	margin-left: auto;
 	margin-right: auto;
+}
+
+.moreLabelHidden {
+	visibility: hidden;
+}
+
+.moreSpinner {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
 }
 </style>

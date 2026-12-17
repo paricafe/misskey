@@ -58,6 +58,10 @@ export class VirtualListLayout {
 		return this.indices.get(id) ?? -1;
 	}
 
+	public hasMeasured(id: string): boolean {
+		return this.heights.has(id);
+	}
+
 	public measure(id: string, height: number): boolean {
 		const index = this.indices.get(id);
 		if (index == null || !Number.isFinite(height) || height < 0 || this.heights.get(id) === height) return false;

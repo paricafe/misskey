@@ -589,4 +589,76 @@ describe('MkVirtualList', () => {
 			app.unmount();
 		}
 	});
+
+	test('does not jump scrollTop on initial ResizeObserver of bottom-appended older items, while still compensating later resizes', async () => {
+		const items = ref(Array.from({ length: 10 }, (_, i) => ({ id: `note-${i}` })));
+		const app = createApp({
+			render: () => h(MkVirtualList, { items: items.value, estimatedHeight: 100, overscan: 400 }, {
+				default: ({ item }: { item: { id: string } }) => h('button', item.id),
+			}),
+		});
+		app.mount(scrollContainer);
+		try {
+			await flush();
+			// Simulate two-column profile layout / momentum scroll where viewport.top (1150) exceeds initial 10-item height (1000).
+			scrollContainer.scrollTop = 1250;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			const olderBatch1 = Array.from({ length: 15 }, (_, i) => ({ id: `older-${i}` }));
+			for (const item of olderBatch1) heights.set(item.id, 340);
+			items.value = [...items.value, ...olderBatch1];
+			await nextTick();
+
+			// Advance one rAF (~16ms) and append a second batch before firing initial ResizeObserver for both batches.
+			await vi.advanceTimersByTimeAsync(16);
+			const olderBatch2 = Array.from({ length: 15 }, (_, i) => ({ id: `older-${i + 15}` }));
+			for (const item of olderBatch2) heights.set(item.id, 420);
+			items.value = [...items.value, ...olderBatch2];
+			await nextTick();
+
+			const observer = observers.at(-1)!;
+			for (const el of scrollContainer.querySelectorAll<HTMLElement>('[data-virtual-item^="older-"]')) {
+				observer.notify(el);
+			}
+			await flush();
+			expect(scrollContainer.scrollTop).toBe(1250);
+
+			// Subsequent dynamic resize of an already-measured item above viewport.top must still compensate scrollTop.
+			scrollContainer.scrollTop = 1600;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+			const older0 = scrollContainer.querySelector<HTMLElement>('[data-virtual-item="older-0"]')!;
+			expect(older0).toBeTruthy();
+			heights.set('older-0', 400);
+			observer.notify(older0);
+			await flush();
+			expect(scrollContainer.scrollTop).toBe(1660);
+		} finally {
+			app.unmount();
+		}
+	});
+
+	test('compensates scrollTop on initial ResizeObserver when scrolling back up into items previously virtualized in topSpacer', async () => {
+		const { app } = mountList(200);
+		try {
+			scrollContainer.scrollTop = 3000;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+			expect(renderedIds()).not.toContain('note-1');
+
+			heights.set('note-1', 180);
+			scrollContainer.scrollTop = 400;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await nextTick();
+
+			const row1 = scrollContainer.querySelector<HTMLElement>('[data-virtual-item="note-1"]')!;
+			expect(row1).toBeTruthy();
+			observers.at(-1)!.notify(row1);
+			await flush();
+			expect(scrollContainer.scrollTop).toBe(480);
+		} finally {
+			app.unmount();
+		}
+	});
 });

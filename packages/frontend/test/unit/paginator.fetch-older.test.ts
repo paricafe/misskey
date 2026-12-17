@@ -21,7 +21,8 @@ vi.mock('@/components/MkButton.vue', async () => {
 	const { defineComponent, h } = await import('vue');
 	return {
 		default: defineComponent({
-			setup: (_, { slots }) => () => h('button', slots.default?.()),
+			props: { wait: Boolean },
+			setup: (props, { slots }) => () => h('button', { disabled: props.wait }, slots.default?.()),
 		}),
 	};
 });
@@ -109,4 +110,35 @@ test.each([
 	await currentFetch;
 	expect(paginator[loading].value).toBe(false);
 	expect(paginator.items.value.map(item => item.id)).toEqual(direction === 'older' ? ['04', '03'] : ['05', '04']);
+});
+
+test('MkPagination keeps the load-more button mounted in-place while fetchingOlder is in flight', async () => {
+	const olderPage = Promise.withResolvers<MisskeyEntity[]>();
+	api.mockResolvedValueOnce(page('04')).mockReturnValueOnce(olderPage.promise);
+	const paginator = new Paginator('users/notes', { params: { userId: 'u1' } });
+	const appear = vi.fn<(_element: HTMLElement, binding: DirectiveBinding<(() => void) | null>) => void>();
+	const view = render(MkPagination, {
+		props: { paginator, direction: 'down' },
+		global: {
+			directives: { appear: { mounted: appear } },
+			stubs: { MkLoading: true, MkError: true, MkResult: true },
+		},
+	});
+
+	const buttonBefore = await view.findByRole('button');
+	expect((buttonBefore as HTMLButtonElement).disabled).toBe(false);
+	expect(appear).toHaveBeenCalledTimes(1);
+
+	appear.mock.lastCall?.[1].value?.();
+	await waitFor(() => expect(paginator.fetchingOlder.value).toBe(true));
+
+	const buttonDuring = view.getByRole('button') as HTMLButtonElement;
+	expect(buttonDuring).toBe(buttonBefore);
+	expect(buttonDuring.disabled).toBe(true);
+
+	olderPage.resolve(page('03'));
+	await waitFor(() => expect(paginator.fetchingOlder.value).toBe(false));
+	expect(view.getByRole('button')).toBe(buttonBefore);
+	expect((view.getByRole('button') as HTMLButtonElement).disabled).toBe(false);
+	expect(appear).toHaveBeenCalledTimes(2);
 });
