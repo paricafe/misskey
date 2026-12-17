@@ -64,6 +64,7 @@
 	--profile-padding: 12px;
 	position: relative;
 	overflow: clip;
+	overflow-anchor: none;
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	border: none;
 	border-radius: var(--pakki-radius-xl, var(--MI-radius, 20px));

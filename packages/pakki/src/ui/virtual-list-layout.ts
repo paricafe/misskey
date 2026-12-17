@@ -28,6 +28,10 @@ export class PakkiVirtualListLayout {
 		this.dirtyFrom = 0;
 	}
 
+	public hasMeasured(id: string): boolean {
+		return this.heights.has(id);
+	}
+
 	public measure(id: string, height: number): boolean {
 		const index = this.indices.get(id);
 		if (index == null || !Number.isFinite(height) || height < 0 || this.heights.get(id) === height) {

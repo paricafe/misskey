@@ -36,6 +36,7 @@
 	align-items: flex-start;
 	height: 0;
 	pointer-events: none;
+	overflow-anchor: none;
 
 	&.newWrapManaged {
 		top: calc(var(--pakki-topbar-height, 0px) + 12px);

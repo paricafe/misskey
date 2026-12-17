@@ -319,6 +319,7 @@
  * PakkiPageHeader (1:1 MkPageHeader under data-ui='pakki')
  * ============================================================ */
 .pageHeaderRoot {
+	overflow-anchor: none;
 	background: var(--pakki-glass);
 	border-bottom: none;
 	-webkit-backdrop-filter: saturate(180%) blur(20px);

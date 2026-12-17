@@ -10,6 +10,7 @@
 	top: 0;
 	z-index: 30;
 	padding: 10px 0 8px;
+	overflow-anchor: none;
 	border-bottom: none;
 
 	// Keep the header filter out of the backdrop chain of its menus.

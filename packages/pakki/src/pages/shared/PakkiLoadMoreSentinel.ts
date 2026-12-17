@@ -65,15 +65,31 @@ export function PakkiLoadMoreSentinel({
 	}, [observe, loadMore, throttled, paginator.items.length, lead]);
 
 	if (!canFetch) return null;
-	if (paginator.moreFetching) {
-		return h('div', { className: loadingClassName ?? className }, h(PakkiLoading, { mini }));
-	}
-	return h('div', { ref: sentinel, className, 'data-pakki-infinite-sentinel': 'true' },
-		h(PakkiButton, {
-			primary: true,
-			rounded: true,
-			className: buttonClassName,
-			onClick: () => { void loadMore(); },
-		}, paused ? pakkiI18n.ts.retry : pakkiI18n.ts.loadMore),
-	);
+	const waiting = Boolean(paginator.moreFetching);
+	return h('div', {
+		ref: sentinel,
+		className: waiting && loadingClassName ? loadingClassName : className,
+		'data-pakki-infinite-sentinel': waiting ? undefined : 'true',
+		style: { overflowAnchor: 'none' },
+	},
+	h(PakkiButton, {
+		primary: true,
+		rounded: true,
+		wait: waiting,
+		className: buttonClassName,
+		style: { position: 'relative' },
+		onClick: () => { void loadMore(); },
+	},
+	h('span', { style: waiting ? { visibility: 'hidden' } : undefined }, paused ? pakkiI18n.ts.retry : pakkiI18n.ts.loadMore),
+	waiting && h('span', {
+		style: {
+			position: 'absolute',
+			inset: 0,
+			display: 'flex',
+			alignItems: 'center',
+			justifyContent: 'center',
+			pointerEvents: 'none',
+		},
+	}, h(PakkiLoading, { em: true, colored: false, mini })),
+	));
 }

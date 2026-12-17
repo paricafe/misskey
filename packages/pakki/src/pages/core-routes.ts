@@ -18,6 +18,7 @@ import { PakkiTimelinePage } from './timeline/PakkiTimelinePage.js';
 import { PakkiUserPage } from './user/PakkiUserPage.js';
 import type { PakkiBridgeActions, PakkiUserSummary } from '../core/types.js';
 import type { TimelineReturn } from './timeline/PakkiTimelinePage.js';
+import type { PakkiUserProfileReturn } from './user/PakkiUserPage.js';
 
 const PakkiTagPage = lazyNamedExport(() => import('./discovery/PakkiTagPage.js'), 'PakkiTagPage');
 const PakkiUserFollowPage = lazyNamedExport(() => import('./user/PakkiUserFollowPage.js'), 'PakkiUserFollowPage');
@@ -199,6 +200,10 @@ export type PakkiBatch4RouteOptions = {
 export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {}): () => void {
 	const isSignedIn = options.isSignedIn ?? (() => true);
 	const { onNavigate } = options;
+	const savedProfiles = new Map<string, PakkiUserProfileReturn>();
+	const unsubscribeTimelineCache = subscribePakkiTimelineCacheInvalidation(() => {
+		savedProfiles.clear();
+	});
 
 	const disposers = [
 		registerPakkiReactRoute({
@@ -244,6 +249,7 @@ export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {})
 				key: params.acct,
 				acct: params.acct,
 				page: params.page,
+				savedProfiles,
 			}),
 		}),
 		registerPakkiReactRoute({
@@ -274,6 +280,8 @@ export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {})
 	];
 
 	return () => {
+		unsubscribeTimelineCache();
+		savedProfiles.clear();
 		for (const dispose of disposers) {
 			dispose();
 		}

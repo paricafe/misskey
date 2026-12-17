@@ -29,6 +29,7 @@ import {
 import { initRouter, subscribeRoute } from '../src/runtime/router.js';
 import { capturePakkiProfile } from '../src/ui/pakki-profile-motion.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiUserProfileReturn } from '../src/pages/user/index.js';
 import type { PakkiNoteContextValue } from '../src/note/index.js';
 import type { PakkiMfmContextValue } from '../src/mfm/index.js';
 import type {
@@ -1189,5 +1190,90 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 		await act(async () => { clickEl(errBox?.querySelector('button')); });
 		await flushAsync();
 		expect(elErr.querySelector('[data-pakki-result="empty"]')).not.toBeNull();
+	});
+
+	it('restores second-page profile notes synchronously on history back via savedProfiles without collapsing to loader', async () => {
+		const prevState = window.history.state;
+		try {
+			window.history.replaceState({ pakkiKey: '/@alice#1' }, '');
+			const alice = makeUserDetailed({ id: 'u-alice', username: 'alice', name: 'Alice' });
+			const page1Notes = Array.from({ length: 6 }, (_, i) => ({
+				id: `n-${String(30 - i).padStart(3, '0')}`,
+				createdAt: '2026-01-01T00:00:00.000Z',
+				userId: alice.id,
+				user: alice,
+				text: `Page1 post ${i}`,
+				visibility: 'public' as const,
+				reactionAcceptance: null,
+				reactionEmojis: {},
+				reactions: {},
+				renoteCount: 0,
+				reactionCount: 0,
+				repliesCount: 0,
+				files: [],
+				fileIds: [],
+			}));
+			const page2Note = {
+				...page1Notes[0]!,
+				id: 'n-005',
+				text: 'Second-page deep profile post',
+			};
+			let holdReturnRequests = false;
+			const pendingUserShow = Promise.withResolvers<Misskey.entities.UserDetailed>();
+			const pendingNotesFetch = Promise.withResolvers<Misskey.entities.Note[]>();
+
+			installRuntimeMock((endpoint, params) => {
+				if (endpoint === 'users/show') {
+					return holdReturnRequests ? pendingUserShow.promise : alice;
+				}
+				if (endpoint === 'users/notes') {
+					if (holdReturnRequests) return pendingNotesFetch.promise;
+					if ((params as { untilId?: string }).untilId) return [page2Note];
+					const lim = (params as { limit?: number }).limit ?? 10;
+					return Array.from({ length: lim }, (_, i) => ({
+						...page1Notes[0]!,
+						id: `n-${String(30 - i).padStart(3, '0')}`,
+						text: `Page1 post ${i}`,
+					}));
+				}
+				return [];
+			});
+
+			const savedProfiles = new Map<string, PakkiUserProfileReturn>();
+			const { bridge } = makeTestBridge({ fullPath: '/@alice', enableInfiniteScroll: false });
+			const host = mount(withProviders(createElement(PakkiUserPage, { acct: 'alice', savedProfiles }), { bridge }));
+			const root = roots.at(-1)!;
+			await flushAsync();
+			expect(host.textContent).toContain('Page1 post 0');
+
+			const loadMoreBtn = host.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel="true"] button');
+			expect(loadMoreBtn).not.toBeNull();
+			await act(async () => { clickEl(loadMoreBtn); });
+			await flushAsync();
+			expect(host.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('11');
+
+			// Navigate away to note detail: unmounts PakkiUserPage and snapshots into savedProfiles.
+			act(() => {
+				window.history.replaceState({ pakkiKey: '/notes/n-005#2' }, '');
+				root.render(createElement('div', null, 'detail'));
+			});
+			expect(savedProfiles.size).toBe(1);
+
+			// Return via history back while network requests are still pending: must restore all 11 items synchronously on Frame 0!
+			holdReturnRequests = true;
+			act(() => {
+				window.history.replaceState({ pakkiKey: '/@alice#1' }, '');
+				root.render(withProviders(createElement(PakkiUserPage, { acct: 'alice', savedProfiles }), { bridge }));
+			});
+			expect(host.querySelector('[data-pakki-user-profile-card="u-alice"]')).not.toBeNull();
+			expect(host.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('11');
+
+			await act(async () => {
+				pendingUserShow.resolve(alice);
+				pendingNotesFetch.resolve([]);
+			});
+		} finally {
+			window.history.replaceState(prevState, '');
+		}
 	});
 });

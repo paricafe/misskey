@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { host as localHost } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
-import { findPakkiUserByAcct, ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
+import { findPakkiUserByAcct, getPakkiTimelineCacheVersion, ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
@@ -17,6 +17,7 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { usePakkiProfileArrival } from '../../ui/pakki-profile-motion.js';
+import { historyKey } from '../../ui/pakki-profile-origin.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
@@ -31,7 +32,7 @@ import {
 } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
 import type { PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
-import type { PakkiUserNotesSubTab, PakkiUserPageViewer, PakkiUserTabKey } from './PakkiUserTabs.js';
+import type { PakkiUserNotesSubTab, PakkiUserPageViewer, PakkiUserSavedNoteFeed, PakkiUserSavedSession, PakkiUserTabKey } from './PakkiUserTabs.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import type { CSSProperties } from 'react';
@@ -106,13 +107,21 @@ export function isMissingUserError(err: unknown): boolean {
 	return false;
 }
 
-export function usePakkiUserLoader(acct: string) {
+export function usePakkiUserLoader(acct: string, restoredUser?: Misskey.entities.UserDetailed | null) {
 	const bridge = useOptionalPakkiBridge();
 	const parsedAcct = useMemo(() => parsePakkiUserAcct(acct), [acct]);
 	const getServerContextUser = bridge?.actions.getServerContextUser;
+	const preserveInitialRef = useRef(restoredUser != null);
 
 	const [initialContextUser] = useState<Misskey.entities.UserDetailed | null>(() => {
 		if (!parsedAcct.username) return null;
+		if (
+			restoredUser
+			&& restoredUser.username.toLowerCase() === parsedAcct.username.toLowerCase()
+			&& (restoredUser.host ?? null) === parsedAcct.host
+		) {
+			return restoredUser;
+		}
 		const ctxUser = getServerContextUser?.(parsedAcct.username, parsedAcct.host) ?? null;
 		if (
 			ctxUser
@@ -219,7 +228,9 @@ export function usePakkiUserLoader(acct: string) {
 	}, [bridge, getServerContextUser, parsedAcct.host, parsedAcct.username]);
 
 	useEffect(() => {
-		void fetchUser();
+		const preserve = preserveInitialRef.current;
+		preserveInitialRef.current = false;
+		void fetchUser(preserve ? { preserveExisting: true } : undefined);
 	}, [fetchUser]);
 
 	const setUser = useCallback((next: Misskey.entities.UserDetailed | null) => {
@@ -316,9 +327,21 @@ export function buildPakkiUserHeaderTabs({
 	return tabs;
 }
 
+export type PakkiUserProfileReturn = {
+	acctKey: string;
+	cacheVersion: number;
+	user: Misskey.entities.UserDetailed;
+	activeTab: PakkiUserTabKey;
+	subTabs: Partial<Record<PakkiUserTabKey, PakkiUserNotesSubTab>>;
+	notes: Map<string, PakkiUserSavedNoteFeed>;
+};
+
+const MAX_SAVED_USER_PROFILES = 10;
+
 export type PakkiUserPageProps = {
 	acct: string;
 	page?: string;
+	savedProfiles?: Map<string, PakkiUserProfileReturn>;
 	disableNotes?: boolean;
 	className?: string;
 	style?: CSSProperties;
@@ -334,6 +357,7 @@ export function PakkiUserPage(props: PakkiUserPageProps) {
 function PakkiUserPageInner({
 	acct,
 	page,
+	savedProfiles,
 	disableNotes = false,
 	className,
 	style,
@@ -341,6 +365,20 @@ function PakkiUserPageInner({
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
+
+	const acctKey = useMemo(() => {
+		const p = parsePakkiUserAcct(acct);
+		return `${p.username.toLowerCase()}@${(p.host ?? '').toLowerCase()}`;
+	}, [acct]);
+
+	const [savedReturn] = useState<PakkiUserProfileReturn | null>(() => {
+		if (!savedProfiles) return null;
+		const entry = savedProfiles.get(historyKey());
+		if (!entry || entry.acctKey !== acctKey || entry.cacheVersion !== getPakkiTimelineCacheVersion()) {
+			return null;
+		}
+		return entry;
+	});
 
 	const {
 		parsedAcct,
@@ -351,10 +389,46 @@ function PakkiUserPageInner({
 		errorKind,
 		retry,
 		refresh,
-	} = usePakkiUserLoader(acct);
+	} = usePakkiUserLoader(acct, savedReturn?.user);
 
 	const initialNotes = useMemo(() => new Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>(), [user?.id]);
-	const [activeTab, setActiveTab] = useState<PakkiUserTabKey>(() => resolvePakkiUserTab(page));
+	const savedSession = useMemo<PakkiUserSavedSession | undefined>(() => (
+		savedProfiles
+			? { subTabs: { ...savedReturn?.subTabs }, notes: new Map(savedReturn?.notes) }
+			: undefined
+	), [savedProfiles, savedReturn]);
+	const [activeTab, setActiveTab] = useState<PakkiUserTabKey>(() => (
+		page != null ? resolvePakkiUserTab(page) : (savedReturn?.activeTab ?? resolvePakkiUserTab(page))
+	));
+	const latestUserRef = useRef(user);
+	latestUserRef.current = user;
+	const latestTabRef = useRef(activeTab);
+	latestTabRef.current = activeTab;
+	const mountedCacheVersionRef = useRef(getPakkiTimelineCacheVersion());
+
+	useLayoutEffect(() => {
+		if (!savedProfiles || !savedSession) return;
+		const hKey = historyKey();
+		const mountedCacheVersion = mountedCacheVersionRef.current;
+		savedProfiles.delete(hKey);
+		return () => {
+			const currentUser = latestUserRef.current;
+			if (!currentUser || mountedCacheVersion !== getPakkiTimelineCacheVersion()) return;
+			savedProfiles.set(hKey, {
+				acctKey,
+				cacheVersion: mountedCacheVersion,
+				user: currentUser,
+				activeTab: latestTabRef.current,
+				subTabs: savedSession.subTabs,
+				notes: savedSession.notes,
+			});
+			while (savedProfiles.size > MAX_SAVED_USER_PROFILES) {
+				const oldest = savedProfiles.keys().next().value;
+				if (oldest === undefined) break;
+				savedProfiles.delete(oldest);
+			}
+		};
+	}, [acctKey, savedProfiles, savedSession]);
 	const lastSelfNavigatedPathRef = useRef<string | null>(null);
 	const prevSnapshotPathRef = useRef<string | undefined>(snapshot?.fullPath);
 
@@ -519,7 +593,7 @@ function PakkiUserPageInner({
 				enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
 				renderPane: (key, state) => {
 					const tab = resolvePakkiUserTab(key);
-					return h(PakkiUserPaneContext.Provider, { value: { ...state, tab, initialNotes } }, renderTab(user, tab));
+					return h(PakkiUserPaneContext.Provider, { value: { ...state, tab, initialNotes, savedSession } }, renderTab(user, tab));
 				},
 			});
 		}

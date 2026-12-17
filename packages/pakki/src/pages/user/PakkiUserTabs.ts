@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
-import { ingestPakkiNotes } from '../../core/entity-store.js';
+import { getPakkiNote, ingestPakkiNotes } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
@@ -31,6 +31,7 @@ import { acct as formatAcct } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import styles from './pakki-user.module.scss';
 import type { PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
+import type { PakkiVirtualListSnapshot } from '../../ui/PakkiVirtualList.js';
 import type { PakkiTabPaneState } from '../../ui/PakkiTabDeck.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiNoteContextValue } from '../../note/note-context.js';
@@ -40,9 +41,20 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, RefObject } from 're
 
 export type PakkiUserTabKey = 'overview' | 'notes' | 'reactions' | 'clips' | 'lists' | 'raw';
 
+export type PakkiUserSavedNoteFeed = {
+	page: PakkiPaginatorSnapshot<Misskey.entities.Note>;
+	list: PakkiVirtualListSnapshot | null;
+};
+
+export type PakkiUserSavedSession = {
+	subTabs: Partial<Record<PakkiUserTabKey, PakkiUserNotesSubTab>>;
+	notes: Map<string, PakkiUserSavedNoteFeed>;
+};
+
 export const PakkiUserPaneContext = createContext<(PakkiTabPaneState & {
 	tab: PakkiUserTabKey;
 	initialNotes: Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>;
+	savedSession?: PakkiUserSavedSession;
 }) | null>(null);
 
 export function usePakkiUserPane(ready: boolean) {
@@ -154,9 +166,18 @@ export type PakkiUserNotesTimelineProps = {
 
 export function PakkiUserNotesTimeline(props: PakkiUserNotesTimelineProps) {
 	const snapshot = useOptionalPakkiSnapshot();
-	const [subTab, setSubTab] = useState<PakkiUserNotesSubTab>('all');
+	const rawPane = useContext(PakkiUserPaneContext);
+	const [subTab, setSubTabState] = useState<PakkiUserNotesSubTab>(() => (
+		(rawPane?.tab ? rawPane.savedSession?.subTabs[rawPane.tab] : undefined) ?? 'all'
+	));
 	const [loaded, setLoaded] = useState(false);
 	const pane = usePakkiUserPane(loaded);
+	const setSubTab = useCallback((next: PakkiUserNotesSubTab) => {
+		if (rawPane?.savedSession && rawPane.tab) {
+			rawPane.savedSession.subTabs[rawPane.tab] = next;
+		}
+		setSubTabState(next);
+	}, [rawPane]);
 	const subTabs = useMemo<readonly PakkiTab<PakkiUserNotesSubTab>[]>(() => [
 		{ key: 'featured', title: pakkiI18n.ts.featured },
 		{ key: 'notes', title: pakkiI18n.ts.notes },
@@ -200,9 +221,22 @@ function PakkiUserNotesPane({
 }) {
 	const pane = useContext(PakkiUserPaneContext);
 	const initialNotes = pane?.initialNotes;
+	const savedSession = pane?.savedSession;
+	const paneNoteKey = `${pane?.tab ?? 'notes'}:${filter}`;
+	const [savedFeed] = useState(() => savedSession?.notes.get(paneNoteKey) ?? null);
+	const listSnapshot = useRef<PakkiVirtualListSnapshot | null>(savedFeed?.list ?? null);
+	const resumeSnapshot = useMemo(() => {
+		if (!savedFeed) return initialNotes?.get(filter);
+		const restore = (items: Misskey.entities.Note[]) => items.map((item) => getPakkiNote(item.id) ?? item);
+		return {
+			...savedFeed.page,
+			items: restore(savedFeed.page.items),
+			aheadQueueItems: restore(savedFeed.page.aheadQueueItems),
+		};
+	}, [filter, initialNotes, savedFeed]);
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: filter === 'featured' ? 'users/featured-notes' : 'users/notes',
-		resume: initialNotes?.get(filter),
+		resume: resumeSnapshot,
 		initialLimit: 10,
 		reloadKey: `${user.id}:${filter}`,
 		params: () => filter === 'featured' ? { userId: user.id } : {
@@ -213,6 +247,20 @@ function PakkiUserNotesPane({
 			withFiles: filter === 'files',
 		},
 	});
+	const paginatorRef = useRef(paginator);
+	paginatorRef.current = paginator;
+
+	useLayoutEffect(() => {
+		if (!savedSession) return;
+		return () => {
+			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
+			if (fetching || error || items.length === 0) return;
+			savedSession.notes.set(paneNoteKey, {
+				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
+				list: listSnapshot.current,
+			});
+		};
+	}, [paneNoteKey, savedSession]);
 
 	// Overview and Notes share the first response per filter, then paginate independently.
 	useLayoutEffect(() => {
@@ -234,6 +282,7 @@ function PakkiUserNotesPane({
 
 	return h(PakkiNotesTimeline, {
 		paginator,
+		listSnapshot: savedSession ? listSnapshot : undefined,
 		suspended: !visible || pane?.visible === false,
 		forceDisableInfiniteScroll: !active || pane?.active === false,
 		withControl,
