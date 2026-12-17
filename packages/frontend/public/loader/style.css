@@ -4,6 +4,21 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+:root {
+	color-scheme: light dark;
+	--MI_THEME-bg: #fafafa;
+	--MI_THEME-fg: #5f5f5f;
+	--MI_THEME-accent: #86b300;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--MI_THEME-bg: #0c1210;
+		--MI_THEME-fg: #dee7e4;
+		--MI_THEME-accent: #b4e900;
+	}
+}
+
 html {
 	background-color: var(--MI_THEME-bg);
 	color: var(--MI_THEME-fg);

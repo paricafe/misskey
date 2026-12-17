@@ -5,6 +5,7 @@
 
 import { afterEach, assert, beforeEach, describe, test, vi } from 'vitest';
 import type { Theme } from '@@/js/theme.js';
+import { isIOSWebKit, observeDeviceDarkMode, resolveInitialSyncedDarkMode } from '@@/js/device-dark-mode.js';
 import lightTheme from '@@/themes/_light.json5';
 import darkTheme from '@@/themes/_dark.json5';
 
@@ -201,5 +202,85 @@ describe('ThemeManager', () => {
 
 		themeManager.updateTheme(replacementTheme);
 		assert.strictEqual(startViewTransition.mock.calls.length, 1);
+
+		themeManager.updateTheme(primaryTheme, { animate: false });
+		assert.strictEqual(startViewTransition.mock.calls.length, 1);
+		assert.strictEqual(window.localStorage.getItem('colorScheme'), 'light');
+		assert.isNotNull(window.localStorage.getItem('themes:bootLight'));
+		assert.isNotNull(window.localStorage.getItem('themes:bootDark'));
+	});
+
+	test('holds cached dark scheme on iOS cold launch and ignores background multitasking light probes', () => {
+		vi.useFakeTimers();
+		try {
+			assert.strictEqual(isIOSWebKit({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X)' }), true);
+			assert.strictEqual(isIOSWebKit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 }), true);
+			assert.strictEqual(isIOSWebKit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 0 }), false);
+
+			const coldIOS = resolveInitialSyncedDarkMode({
+				prefersDark: false,
+				storedDarkHint: true,
+				isIOS: true,
+			});
+			assert.deepStrictEqual(coldIOS, {
+				darkMode: true,
+				holdInitialDarkForIOSSettle: true,
+			});
+
+			const media = Object.assign(new window.EventTarget(), { matches: false });
+			let currentDark = coldIOS.darkMode;
+			const applied: Array<{ darkMode: boolean; animate: boolean }> = [];
+			let isHidden = false;
+			Object.defineProperty(document, 'visibilityState', {
+				configurable: true,
+				get: () => isHidden ? 'hidden' : 'visible',
+			});
+			Object.defineProperty(document, 'hidden', {
+				configurable: true,
+				get: () => isHidden,
+			});
+
+			const controller = observeDeviceDarkMode({
+				mediaQuery: media as unknown as MediaQueryList,
+				holdInitialDarkForIOSSettle: coldIOS.holdInitialDarkForIOSSettle,
+				isEnabled: () => true,
+				getCurrentDarkMode: () => currentDark,
+				onApply: (darkMode, meta) => {
+					currentDark = darkMode;
+					applied.push({ darkMode, animate: meta.animate });
+				},
+			});
+
+			// iOS WebContent finishes delivering dark UITraitCollection shortly after launch: zero light flash
+			media.matches = true;
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: true }));
+			vi.advanceTimersByTime(600);
+			assert.strictEqual(currentDark, true);
+			assert.strictEqual(applied.length, 0);
+
+			// Background multitasking light snapshot probe while hidden -> ignored
+			isHidden = true;
+			document.dispatchEvent(new window.Event('visibilitychange'));
+			media.matches = false;
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: false }));
+			vi.advanceTimersByTime(300);
+			assert.strictEqual(currentDark, true);
+			assert.strictEqual(applied.length, 0);
+
+			// Returning from multitasking with transient false -> true trait bounce -> ignored
+			isHidden = false;
+			document.dispatchEvent(new window.Event('visibilitychange'));
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: false }));
+			vi.advanceTimersByTime(30);
+			media.matches = true;
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: true }));
+			vi.advanceTimersByTime(300);
+			assert.strictEqual(currentDark, true);
+			assert.strictEqual(applied.length, 0);
+
+			controller.dispose();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

@@ -14,6 +14,8 @@ function runBootLoader(opts: {
 	readyState: DocumentReadyState;
 	clientCss?: string[];
 	clientEntry?: string;
+	pakkiEntry?: string | null;
+	pakkiCss?: string[];
 	customCss?: string;
 	version?: string;
 }): void {
@@ -43,15 +45,21 @@ function runBootLoader(opts: {
 		opts.clientEntry ?? 'scripts/app.js',
 		[],
 		opts.clientCss ?? ['assets/app.css'],
-		null,
+		opts.pakkiEntry ?? null,
 		[],
-		[],
+		opts.pakkiCss ?? [],
 	);
 }
 
 afterEach(() => {
 	document.head.innerHTML = '';
 	document.body.innerHTML = '';
+	document.documentElement.className = '';
+	document.documentElement.removeAttribute('data-ui');
+	document.documentElement.removeAttribute('data-color-scheme');
+	document.documentElement.removeAttribute('data-pakki-contrast');
+	document.documentElement.removeAttribute('data-pakki-font');
+	document.documentElement.style.cssText = '';
 	localStorage.clear();
 	sessionStorage.clear();
 	delete (window as Window & { __MISSKEY_BOOT_CSS_READY__?: unknown }).__MISSKEY_BOOT_CSS_READY__;
@@ -198,5 +206,78 @@ describe('boot.js stylesheet ordering and error handling', () => {
 			if (happySettings) happySettings.handleDisabledFileLoadingAsSuccess = prevHandleAsSuccess;
 			vi.useRealTimers();
 		}
+	});
+
+	test('honors syncDeviceDarkMode over stale light localStorage caches and holds cached dark on iOS cold launch', () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+		let prefersDark = true;
+		vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+			matches: query === '(prefers-color-scheme: dark)' ? prefersDark : false,
+			media: query,
+			onchange: null,
+			addListener: () => {},
+			removeListener: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			dispatchEvent: () => false,
+		}));
+
+		// 1. Classic Vue boot: stale light theme in localStorage must NOT paint white when syncDeviceDarkMode is true and OS is dark
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		localStorage.setItem('colorScheme', 'light');
+		localStorage.setItem('theme', JSON.stringify({ bg: 'rgb(250, 250, 250)', fg: 'rgb(95, 95, 95)', htmlThemeColor: '#fafafa' }));
+		localStorage.setItem('preferences', JSON.stringify({
+			preferences: {
+				syncDeviceDarkMode: [[{}, true, {}]],
+			},
+		}));
+		runBootLoader({ readyState: 'loading', clientCss: [] });
+		expect(document.documentElement.dataset.colorScheme).toBe('dark');
+		expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('dark');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#0c1210');
+		expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#0c1210');
+
+		// 2. Pakki boot: stale light pakkiBootTheme with high contrast switches immediately to dark high-contrast palette
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		document.documentElement.style.cssText = '';
+		localStorage.clear();
+		localStorage.setItem('ui', 'pakki');
+		localStorage.setItem('colorScheme', 'light');
+		localStorage.setItem('darkMode', 'false');
+		localStorage.setItem('pakkiBootTheme', JSON.stringify({
+			id: 'pakki-light',
+			bg: '#ffffff',
+			fg: '#111113',
+			accent: '#111113',
+			htmlThemeColor: '#ffffff',
+			colorScheme: 'light',
+			contrast: 'high',
+			font: 'serif',
+		}));
+		localStorage.setItem('preferences:pakki', JSON.stringify({
+			preferences: {
+				syncDeviceDarkMode: [[{}, true, {}]],
+			},
+		}));
+		runBootLoader({ readyState: 'loading', pakkiEntry: 'scripts/pakki.js', pakkiCss: [] });
+		expect(document.documentElement.dataset.ui).toBe('pakki');
+		expect(document.documentElement.dataset.colorScheme).toBe('dark');
+		expect(document.documentElement.dataset.pakkiContrast).toBe('high');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#000000');
+		expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#000000');
+
+		// 3. iOS cold-launch trait-IPC gap: matchMedia initially reads false while last synced scheme was dark -> holds dark
+		prefersDark = false;
+		vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+			'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15',
+		);
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		document.documentElement.style.cssText = '';
+		localStorage.setItem('colorScheme', 'dark');
+		localStorage.setItem('darkMode', 'true');
+		localStorage.removeItem('pakkiBootTheme');
+		runBootLoader({ readyState: 'loading', pakkiEntry: 'scripts/pakki.js', pakkiCss: [] });
+		expect(document.documentElement.dataset.colorScheme).toBe('dark');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#0c0c0e');
 	});
 });

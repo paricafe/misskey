@@ -167,12 +167,14 @@ describe('HtmlTemplateService', () => {
 		const common = await service.getCommonData();
 
 		const baseHtml = String(await BasePage({ ...common }));
+		expect(baseHtml).toContain('<meta name="color-scheme" content="light dark"');
 		expect(baseHtml).toContain('const CLIENT_PRELOADS = ["scripts/a.js","scripts/b.js","scripts/i18n-transitive.js"];');
 		expect(baseHtml).toContain('const CLIENT_CSS = ["assets/entry.css","assets/a.css","assets/b.css"];');
 		expect(baseHtml).not.toContain('rel="prefetch"');
 		expect(baseHtml).not.toContain('/vite/');
 
 		const embedHtml = String(await BaseEmbed({ ...common }));
+		expect(embedHtml).toContain('<meta name="color-scheme" content="light dark"');
 		expect(embedHtml).toContain('const CLIENT_PRELOADS = ["scripts/e1.js","scripts/e2.js","scripts/e3.js"];');
 	});
 

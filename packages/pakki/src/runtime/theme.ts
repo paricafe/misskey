@@ -4,9 +4,10 @@
  */
 
 import { isSafeMode } from '@@/js/config.js';
+import { observeDeviceDarkMode } from '@@/js/device-dark-mode.js';
 import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/runtime/types.js';
 import { getPakkiBootThemeCache, getPakkiTheme } from '@/core/pakki-palette.js';
-import { commitPref, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
+import { commitPref, consumeInitialDarkHeldForIOSSettle, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { resolveViewportMode } from '@/core/viewport.js';
 import { compileTheme, toHexColorString } from '@/runtime/theme-compiler.js';
@@ -141,18 +142,30 @@ export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 		: null;
 	let followSystem = getPref('syncDeviceDarkMode');
 	let pendingMode: boolean | null = null;
-	const onSystemDarkChange = ({ matches }: MediaQueryList | MediaQueryListEvent) => {
-		if (!followSystem || pendingMode === matches) return;
-		pendingMode = null;
-		if (getStoreVal('darkMode') === matches) return;
-		pendingMode = matches;
-		void revealPakkiTheme(undefined, () => {
-			if (pendingMode !== matches) return;
+	const deviceDarkController = observeDeviceDarkMode({
+		mediaQuery: mql,
+		holdInitialDarkForIOSSettle: consumeInitialDarkHeldForIOSSettle(),
+		isEnabled: () => followSystem,
+		getCurrentDarkMode: () => getStoreVal('darkMode'),
+		onCancelPending: () => {
 			pendingMode = null;
-			setStoreVal('darkMode', matches);
-		});
-	};
-	mql?.addEventListener('change', onSystemDarkChange);
+		},
+		onApply: (matches, { animate }) => {
+			if (!followSystem || pendingMode === matches) return;
+			pendingMode = null;
+			if (getStoreVal('darkMode') === matches) return;
+			if (!animate) {
+				setStoreVal('darkMode', matches);
+				return;
+			}
+			pendingMode = matches;
+			void revealPakkiTheme(undefined, () => {
+				if (pendingMode !== matches) return;
+				pendingMode = null;
+				setStoreVal('darkMode', matches);
+			});
+		},
+	});
 
 	const reducedMotionMql = typeof window.matchMedia === 'function'
 		? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -168,7 +181,7 @@ export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 		if (followSystem !== next) {
 			followSystem = next;
 			pendingMode = null;
-			if (followSystem && mql) onSystemDarkChange(mql);
+			if (followSystem) deviceDarkController.syncNow(true);
 		}
 		applyPakkiDocumentState({ isTimelineRoute: getTimelineRoute() });
 	};
@@ -180,7 +193,7 @@ export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 
 	stopListeners = () => {
 		pendingMode = null;
-		mql?.removeEventListener('change', onSystemDarkChange);
+		deviceDarkController.dispose();
 		reducedMotionMql?.removeEventListener('change', onReducedMotionChange);
 		unsubDark();
 		unsubCss();
