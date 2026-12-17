@@ -1,0 +1,516 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+export const DEFAULT_API_TIMEOUT_MS = 20_000;
+export const SLOW_API_TIMEOUT_MS = 35_000;
+export const BACKGROUND_API_TIMEOUT_MS = 15_000;
+export const BOOT_CHECK_TIMEOUT_MS = 8_000;
+export const CHUNK_IMPORT_TIMEOUT_MS = 25_000;
+
+export class NetworkTimeoutError extends Error {
+	public readonly code = 'NETWORK_TIMEOUT';
+	public readonly isNetworkTimeout = true;
+	public readonly timeoutMs: number;
+
+	constructor(timeoutMs: number, label = 'Request') {
+		super(`${label} timed out after ${timeoutMs}ms`);
+		this.name = 'NetworkTimeoutError';
+		this.timeoutMs = timeoutMs;
+	}
+}
+
+export function isNetworkTimeoutError(error: unknown): error is NetworkTimeoutError {
+	return Boolean(
+		error
+		&& typeof error === 'object'
+		&& 'isNetworkTimeout' in error
+		&& error.isNetworkTimeout === true,
+	);
+}
+
+const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
+	'announcements': true,
+	'announcements/show': true,
+	'antennas/list': true,
+	'antennas/notes': true,
+	'antennas/show': true,
+	'channels/featured': true,
+	'channels/followed': true,
+	'channels/owned': true,
+	'channels/search': true,
+	'channels/show': true,
+	'channels/timeline': true,
+	'chat/history': true,
+	'chat/messages/room-timeline': true,
+	'chat/messages/show': true,
+	'chat/messages/user-timeline': true,
+	'chat/rooms/joining': true,
+	'chat/rooms/owned': true,
+	'chat/rooms/show': true,
+	'clips/list': true,
+	'clips/my-favorites': true,
+	'clips/notes': true,
+	'clips/show': true,
+	'drive': true,
+	'drive/files': true,
+	'drive/files/attached-notes': true,
+	'drive/files/check-existence': true,
+	'drive/files/find': true,
+	'drive/files/show': true,
+	'drive/folders': true,
+	'drive/folders/find': true,
+	'drive/folders/show': true,
+	'drive/stream': true,
+	'emoji': true,
+	'emojis': true,
+	'endpoints': true,
+	'federation/followers': true,
+	'federation/following': true,
+	'federation/instances': true,
+	'federation/show-instance': true,
+	'federation/stats': true,
+	'federation/users': true,
+	'flash/featured': true,
+	'flash/my': true,
+	'flash/my-likes': true,
+	'flash/show': true,
+	'gallery/featured': true,
+	'gallery/popular': true,
+	'gallery/posts': true,
+	'gallery/posts/show': true,
+	'hashtags/list': true,
+	'hashtags/search': true,
+	'hashtags/show': true,
+	'hashtags/trend': true,
+	'hashtags/users': true,
+	'i': true,
+	'i/authorized-apps': true,
+	'i/favorites': true,
+	'i/gallery/likes': true,
+	'i/notifications': true,
+	'i/notifications-grouped': true,
+	'i/page-likes': true,
+	'i/registry/get': true,
+	'i/registry/get-all': true,
+	'i/registry/get-detail': true,
+	'i/registry/keys': true,
+	'i/registry/keys-with-type': true,
+	'i/registry/scopes-with-domain': true,
+	'i/webhooks/list': true,
+	'meta': true,
+	'notes/children': true,
+	'notes/clips': true,
+	'notes/conversation': true,
+	'notes/featured': true,
+	'notes/global-timeline': true,
+	'notes/hybrid-timeline': true,
+	'notes/local-timeline': true,
+	'notes/mentions': true,
+	'notes/polls/recommendation': true,
+	'notes/reactions': true,
+	'notes/renotes': true,
+	'notes/replies': true,
+	'notes/search': true,
+	'notes/search-by-tag': true,
+	'notes/show': true,
+	'notes/timeline': true,
+	'notes/user-list-timeline': true,
+	'pages/featured': true,
+	'pages/show': true,
+	'ping': true,
+	'pinned-users': true,
+	'retention': true,
+	'reversi/games': true,
+	'reversi/invitations': true,
+	'reversi/show-game': true,
+	'roles/list': true,
+	'roles/notes': true,
+	'roles/show': true,
+	'roles/users': true,
+	'server-info': true,
+	'stats': true,
+	'users/achievements': true,
+	'users/clips': true,
+	'users/featured-notes': true,
+	'users/flashs': true,
+	'users/followers': true,
+	'users/following': true,
+	'users/gallery/posts': true,
+	'users/get-frequently-replied-users': true,
+	'users/lists/list': true,
+	'users/lists/show': true,
+	'users/notes': true,
+	'users/pages': true,
+	'users/reactions': true,
+	'users/recommendation': true,
+	'users/search': true,
+	'users/search-by-username-and-host': true,
+	'users/show': true,
+};
+
+const BACKGROUND_ENDPOINTS: Record<string, true> = {
+	'emojis': true,
+	'i/claim-achievement': true,
+	'i/registry/get-all': true,
+	'i/registry/keys': true,
+	'i/registry/keys-with-type': true,
+	'i/registry/scopes-with-domain': true,
+};
+
+export function isIdempotentMisskeyReadEndpoint(endpoint: string): boolean {
+	return Object.hasOwn(IDEMPOTENT_READ_ENDPOINTS, endpoint) || endpoint.startsWith('charts/');
+}
+
+export function isBackgroundMisskeyEndpoint(endpoint: string): boolean {
+	return Object.hasOwn(BACKGROUND_ENDPOINTS, endpoint);
+}
+
+export function resolveMisskeyApiTimeoutMs(endpoint: string): number {
+	if (
+		endpoint.startsWith('federation/')
+		|| endpoint.startsWith('notes/search')
+		|| endpoint.startsWith('users/search')
+		|| endpoint.startsWith('admin/')
+	) {
+		return SLOW_API_TIMEOUT_MS;
+	}
+	if (Object.hasOwn(BACKGROUND_ENDPOINTS, endpoint)) {
+		return BACKGROUND_API_TIMEOUT_MS;
+	}
+	return DEFAULT_API_TIMEOUT_MS;
+}
+
+export function isNavigatorOnline(): boolean {
+	if (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean') {
+		return true;
+	}
+	return navigator.onLine;
+}
+
+export function isTransientProxyStatus(status: number): boolean {
+	return (
+		status === 408
+		|| status === 425
+		|| status === 502
+		|| status === 503
+		|| status === 504
+		|| (status >= 520 && status <= 527)
+	);
+}
+
+function isFakeTimerActive(): boolean {
+	const timerFn: object = globalThis.setTimeout;
+	return (
+		('clock' in timerFn && timerFn.clock !== undefined)
+		|| ('_isMockFunction' in timerFn && timerFn._isMockFunction === true)
+	);
+}
+
+export function isTransientFetchFailure(error: unknown, externalSignal?: AbortSignal): boolean {
+	if (externalSignal?.aborted) return false;
+	if (!isNavigatorOnline()) return false;
+	if (isNetworkTimeoutError(error)) return true;
+	if (error instanceof TypeError) return true;
+	if (error && typeof error === 'object' && 'name' in error) {
+		const name = String(error.name);
+		if (name === 'AbortError') return false;
+		if (name === 'TypeError' || name === 'NetworkError') return true;
+	}
+	return false;
+}
+
+export type ExtendedRequestInit = RequestInit & {
+	priority?: 'high' | 'low' | 'auto';
+};
+
+export async function fetchWithTimeout(
+	input: RequestInfo | URL,
+	init: ExtendedRequestInit | undefined,
+	timeoutMs: number,
+	fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis),
+): Promise<Response> {
+	const externalSignal = init?.signal ?? undefined;
+	if (externalSignal?.aborted) {
+		throw externalSignal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+	}
+	if (!(timeoutMs > 0)) {
+		return await fetchImpl(input, init);
+	}
+
+	const controller = new AbortController();
+	let timedOut = false;
+	const onExternalAbort = () => {
+		controller.abort(externalSignal?.reason);
+	};
+	if (externalSignal) {
+		externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+	}
+	const timer = globalThis.setTimeout(() => {
+		timedOut = true;
+		controller.abort(new NetworkTimeoutError(timeoutMs));
+	}, timeoutMs);
+
+	try {
+		return await fetchImpl(input, {
+			...init,
+			signal: controller.signal,
+		});
+	} catch (err) {
+		if (timedOut && !externalSignal?.aborted) {
+			throw new NetworkTimeoutError(timeoutMs);
+		}
+		throw err;
+	} finally {
+		globalThis.clearTimeout(timer);
+		if (externalSignal) {
+			externalSignal.removeEventListener('abort', onExternalAbort);
+		}
+	}
+}
+
+export function computeRetryBackoffMs(
+	attempt: number,
+	baseDelayMs = 200,
+	maxDelayMs = 1_600,
+	random: () => number = Math.random,
+): number {
+	const exp = Math.min(maxDelayMs, baseDelayMs * (2 ** Math.max(0, attempt)));
+	const jitter = Math.floor(random() * Math.max(40, Math.floor(exp * 0.35)));
+	return Math.min(maxDelayMs, Math.floor(exp * 0.65) + jitter);
+}
+
+export function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted) {
+		return Promise.reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+	}
+	const { promise, resolve, reject } = Promise.withResolvers<void>();
+	const onAbort = () => {
+		globalThis.clearTimeout(timer);
+		reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+	};
+	const timer = globalThis.setTimeout(() => {
+		signal?.removeEventListener('abort', onAbort);
+		resolve();
+	}, ms);
+	signal?.addEventListener('abort', onAbort, { once: true });
+	return promise;
+}
+
+export type FetchWithRetryOptions = {
+	timeoutMs?: number;
+	retryable?: boolean;
+	maxRetries?: number;
+	baseDelayMs?: number;
+	allowUnderFakeTimers?: boolean;
+	fetchImpl?: typeof fetch;
+};
+
+export async function fetchWithRetry(
+	input: RequestInfo | URL,
+	init?: ExtendedRequestInit,
+	options: FetchWithRetryOptions = {},
+): Promise<Response> {
+	const {
+		timeoutMs = DEFAULT_API_TIMEOUT_MS,
+		retryable = false,
+		maxRetries = 2,
+		baseDelayMs = 200,
+		allowUnderFakeTimers = false,
+		fetchImpl = globalThis.fetch.bind(globalThis),
+	} = options;
+	const externalSignal = init?.signal ?? undefined;
+	const canRetry = retryable && maxRetries > 0 && (allowUnderFakeTimers || !isFakeTimerActive());
+
+	let attempt = 0;
+	for (;;) {
+		try {
+			const res = await fetchWithTimeout(input, init, timeoutMs, fetchImpl);
+			if (canRetry && attempt < maxRetries && isTransientProxyStatus(res.status) && !externalSignal?.aborted && isNavigatorOnline()) {
+				void res.body?.cancel().catch(() => undefined);
+				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
+				attempt += 1;
+				await sleepWithAbort(delay, externalSignal);
+				continue;
+			}
+			return res;
+		} catch (err) {
+			const allowedAttempts = isNetworkTimeoutError(err) ? maxRetries : Math.min(1, maxRetries);
+			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
+				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
+				attempt += 1;
+				await sleepWithAbort(delay, externalSignal);
+				continue;
+			}
+			throw err;
+		}
+	}
+}
+
+export type ParsedApiBody =
+	| { kind: 'empty' }
+	| { kind: 'json'; data: unknown }
+	| { kind: 'invalid-json'; snippet: string };
+
+export async function parseJsonResponseSafe(res: Response): Promise<ParsedApiBody> {
+	if (res.status === 204) {
+		return { kind: 'empty' };
+	}
+	if (typeof res.text !== 'function' && typeof res.json === 'function') {
+		try {
+			const data = await res.json();
+			return { kind: 'json', data };
+		} catch {
+			return { kind: 'invalid-json', snippet: '' };
+		}
+	}
+	let rawText = '';
+	try {
+		rawText = await res.text();
+	} catch {
+		return { kind: 'invalid-json', snippet: '' };
+	}
+	const trimmed = rawText.trim();
+	if (trimmed.length === 0) {
+		return res.ok ? { kind: 'empty' } : { kind: 'invalid-json', snippet: '' };
+	}
+	try {
+		return { kind: 'json', data: JSON.parse(trimmed) };
+	} catch {
+		return { kind: 'invalid-json', snippet: trimmed.slice(0, 120) };
+	}
+}
+
+export type NormalizedMisskeyError = {
+	id: string;
+	code: string;
+	message: string;
+	kind: 'client' | 'server';
+	info: Record<string, unknown>;
+	httpStatus: number;
+};
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function normalizeMisskeyErrorPayload(
+	status: number,
+	parsed: ParsedApiBody,
+): NormalizedMisskeyError {
+	if (parsed.kind === 'json' && isPlainRecord(parsed.data) && 'error' in parsed.data && isPlainRecord(parsed.data.error)) {
+		const errObj = parsed.data.error;
+		return {
+			...errObj,
+			id: typeof errObj.id === 'string' ? errObj.id : '00000000-0000-0000-0000-000000000000',
+			code: typeof errObj.code === 'string' ? errObj.code : `HTTP_${status}`,
+			message: typeof errObj.message === 'string' ? errObj.message : `HTTP ${status}`,
+			kind: errObj.kind === 'client' ? 'client' : (status >= 400 && status < 500 ? 'client' : 'server'),
+			info: isPlainRecord(errObj.info) ? errObj.info : { httpStatus: status },
+			httpStatus: status,
+		};
+	}
+
+	const isGateway = isTransientProxyStatus(status);
+	const fallbackMessage = parsed.kind === 'invalid-json' && status >= 200 && status < 300
+		? 'Unexpected non-JSON response from proxy or gateway'
+		: isGateway
+			? `Upstream gateway or proxy error (HTTP ${status})`
+			: `HTTP error ${status}`;
+
+	return {
+		id: '00000000-0000-0000-0000-000000000000',
+		code: isGateway ? 'PROXY_GATEWAY_ERROR' : (status >= 200 && status < 300 ? 'INVALID_PROXY_RESPONSE' : `HTTP_${status}`),
+		message: fallbackMessage,
+		kind: status >= 400 && status < 500 && !isGateway ? 'client' : 'server',
+		info: { httpStatus: status },
+		httpStatus: status,
+	};
+}
+
+export class InFlightRequestDeduplicator {
+	private readonly inflight = new Map<string, Promise<unknown>>();
+
+	public run<T>(key: string, factory: () => Promise<T>): Promise<T> {
+		const existing = this.inflight.get(key) as Promise<T> | undefined;
+		if (existing !== undefined) {
+			return existing;
+		}
+		const promise = factory().finally(() => {
+			if (this.inflight.get(key) === promise) {
+				this.inflight.delete(key);
+			}
+		});
+		this.inflight.set(key, promise);
+		return promise;
+	}
+
+	public get size(): number {
+		return this.inflight.size;
+	}
+
+	public clear(): void {
+		this.inflight.clear();
+	}
+}
+
+export function isChunkLoadError(error: unknown): boolean {
+	if (!error) return false;
+	if (isNetworkTimeoutError(error)) return true;
+	if (error instanceof TypeError) return true;
+	const message = error instanceof Error
+		? `${error.name}: ${error.message}`
+		: typeof error === 'object' && 'message' in error
+			? String(error.message)
+			: String(error);
+	return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS|Load failed|NetworkError|fetch/i.test(message);
+}
+
+export async function retryDynamicImport<T>(
+	loader: () => Promise<T>,
+	options: {
+		maxRetries?: number;
+		baseDelayMs?: number;
+		timeoutMs?: number;
+		allowUnderFakeTimers?: boolean;
+	} = {},
+): Promise<T> {
+	const {
+		maxRetries = 2,
+		baseDelayMs = 250,
+		timeoutMs = CHUNK_IMPORT_TIMEOUT_MS,
+		allowUnderFakeTimers = false,
+	} = options;
+	const fakeTimers = isFakeTimerActive();
+	const canRetry = maxRetries > 0 && (allowUnderFakeTimers || !fakeTimers);
+	const applyTimeout = timeoutMs > 0 && !fakeTimers;
+
+	const runOnce = (): Promise<T> => {
+		if (!applyTimeout) return loader();
+		const { promise: timeoutPromise, reject } = Promise.withResolvers<never>();
+		const timer = globalThis.setTimeout(() => {
+			reject(new NetworkTimeoutError(timeoutMs, 'Chunk load'));
+		}, timeoutMs);
+		return Promise.race([
+			loader(),
+			timeoutPromise,
+		]).finally(() => {
+			globalThis.clearTimeout(timer);
+		});
+	};
+
+	let attempt = 0;
+	for (;;) {
+		try {
+			return await runOnce();
+		} catch (err) {
+			if (!canRetry || attempt >= maxRetries || !isNavigatorOnline() || !isChunkLoadError(err)) {
+				throw err;
+			}
+			const delay = computeRetryBackoffMs(attempt, baseDelayMs, 1_500);
+			attempt += 1;
+			await sleepWithAbort(delay);
+		}
+	}
+}

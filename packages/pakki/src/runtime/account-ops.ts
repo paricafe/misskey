@@ -4,6 +4,7 @@
  */
 
 import { apiUrl, host } from '@@/js/config.js';
+import { fetchWithTimeout } from '@@/js/network.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
@@ -49,11 +50,16 @@ async function handleSwOrderMessage(data: {
 		const matched = stored.find((entry) => entry.id === data.loginId);
 		if (!matched?.token || isSigningOut()) return;
 		try {
-			const res = await window.fetch(`${apiUrl}/i`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ i: matched.token }),
-			});
+			const res = await fetchWithTimeout(
+				`${apiUrl}/i`,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ i: matched.token }),
+				},
+				15_000,
+				(input, init) => window.fetch(input, init),
+			);
 			if (!res.ok || isSigningOut()) return;
 			const me = (await res.json()) as Misskey.entities.MeDetailed;
 			setAccount({ ...me, token: matched.token });
@@ -112,11 +118,16 @@ export async function resolveBootLoginIdIfPresent(): Promise<boolean> {
 		const matched = stored.find((entry) => entry.id === loginId);
 		if (matched?.token) {
 			try {
-				const res = await window.fetch(`${apiUrl}/i`, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ i: matched.token }),
-				});
+				const res = await fetchWithTimeout(
+					`${apiUrl}/i`,
+					{
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ i: matched.token }),
+					},
+					15_000,
+					(input, init) => window.fetch(input, init),
+				);
 				if (res.ok && !isSigningOut()) {
 					const me = (await res.json()) as Misskey.entities.MeDetailed;
 					setAccount({ ...me, token: matched.token });
@@ -174,15 +185,20 @@ export async function signoutPakki(): Promise<void> {
 				const registration = await window.navigator.serviceWorker.ready;
 				const push = await registration.pushManager.getSubscription();
 				if (push) {
-					await window.fetch(`${apiUrl}/sw/unregister`, {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({
-							endpoint: push.endpoint,
-							auth: encodePushKey(push.getKey('auth')),
-							publickey: encodePushKey(push.getKey('p256dh')),
-						}),
-					});
+					await fetchWithTimeout(
+						`${apiUrl}/sw/unregister`,
+						{
+							method: 'POST',
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify({
+								endpoint: push.endpoint,
+								auth: encodePushKey(push.getKey('auth')),
+								publickey: encodePushKey(push.getKey('p256dh')),
+							}),
+						},
+						5_000,
+						(input, init) => window.fetch(input, init),
+					);
 				}
 			}
 			const registrations = await window.navigator.serviceWorker.getRegistrations();

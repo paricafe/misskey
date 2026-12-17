@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div ref="root" :class="['chromatic-ignore', $style.root, { [$style.cover]: cover }]" :title="title ?? ''">
 	<canvas v-show="hide" key="canvas" ref="canvas" :class="$style.canvas" :width="canvasWidth" :height="canvasHeight" :title="title ?? undefined" tabindex="-1"></canvas>
-	<img v-show="!hide" key="img" ref="img" :height="imgHeight ?? undefined" :width="imgWidth ?? undefined" :class="$style.img" :src="src ?? undefined" :title="title ?? undefined" :alt="alt ?? undefined" loading="eager" decoding="async" tabindex="-1"/>
+	<img key="img" ref="img" :height="imgHeight ?? undefined" :width="imgWidth ?? undefined" :class="$style.img" :src="src ?? undefined" :title="title ?? undefined" :alt="alt ?? undefined" loading="lazy" decoding="async" tabindex="-1" :style="imgStyle" @load="onImgLoad"/>
 </div>
 </template>
 
@@ -80,16 +80,43 @@ const imgWidth = ref(props.width);
 const imgHeight = ref(props.height);
 const bitmapTmp = ref<CanvasImageSource | undefined>();
 const hide = computed(() => !loaded.value || props.forceBlurhash);
+const imgStyle = computed(() => {
+	if (hide.value && !props.forceBlurhash) {
+		return {
+			position: 'absolute',
+			inset: '0',
+			opacity: '0',
+			pointerEvents: 'none',
+		} as const;
+	}
+	return {
+		display: hide.value ? 'none' : undefined,
+	} as const;
+});
+
+function onImgLoad() {
+	const el = img.value;
+	if (!el || !props.src) return;
+	if (typeof el.decode === 'function') {
+		el.decode().then(() => {
+			loaded.value = true;
+		}, () => {
+			if (el.complete && el.naturalWidth > 0) {
+				loaded.value = true;
+			}
+		});
+	} else {
+		loaded.value = true;
+	}
+}
 
 function waitForDecode() {
 	if (props.src != null && props.src !== '') {
-		nextTick()
-			.then(() => img.value?.decode())
-			.then(() => {
-				loaded.value = true;
-			}, error => {
-				console.log('Error occurred during decoding image', img.value, error);
-			});
+		if (img.value?.complete && img.value.naturalWidth > 0) {
+			onImgLoad();
+		} else {
+			loaded.value = false;
+		}
 	} else {
 		loaded.value = false;
 	}

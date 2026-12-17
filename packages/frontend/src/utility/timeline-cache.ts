@@ -246,7 +246,13 @@ export class TimelineCacheEntry {
 
 	public syncNewer(): Promise<void> {
 		if (this.disposed) return Promise.resolve();
-		if (!this.initialized.value || this.paginator.fetching.value || this.paginator.error.value) {
+		if (!this.initialized.value) {
+			if (this.paginator.error.value && !this.paginator.fetching.value) {
+				return this.ensureInitialized();
+			}
+			return Promise.resolve();
+		}
+		if (this.paginator.fetching.value || this.paginator.error.value) {
 			return Promise.resolve();
 		}
 		if (this.needsRefresh) return this.softRefresh();

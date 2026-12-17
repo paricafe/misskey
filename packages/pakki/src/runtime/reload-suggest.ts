@@ -4,6 +4,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 
 type ReloadReason = 'settings' | 'version';
 let reloadSuggested: ReloadReason | null = null;
@@ -41,14 +42,19 @@ export function watchModuleLoadFailures(version: string): () => void {
 		if (checking || reloadSuggested === 'version') return;
 		checking = true;
 		try {
-			const response = await window.fetch('/api/meta', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ detail: false }),
-				cache: 'no-store',
-				credentials: 'omit',
-				signal: controller.signal,
-			});
+			const response = await fetchWithTimeout(
+				'/api/meta',
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ detail: false }),
+					cache: 'no-store',
+					credentials: 'omit',
+					signal: controller.signal,
+				},
+				BOOT_CHECK_TIMEOUT_MS,
+				(input, init) => window.fetch(input, init),
+			);
 			if (!response.ok) return;
 			const meta = await response.json();
 			if (!controller.signal.aborted && typeof meta?.version === 'string' && meta.version.trim() && meta.version !== version) {

@@ -141,6 +141,7 @@ export function PakkiEmoji({
 		src: shouldMute ? '/client-assets/unknown.png'
 			: emojiStyle === 'fluent' || emojiStyle === 'fluentEmoji' ? char2fluentEmojiFilePath(emoji) : char2twemojiFilePath(emoji),
 		alt: emoji,
+		loading: 'lazy',
 		decoding: 'async',
 	});
 }
@@ -318,6 +319,7 @@ export function PakkiCustomEmoji({
 		src: resolvedUrl,
 		alt,
 		title: alt,
+		loading: 'lazy',
 		decoding: 'async',
 		draggable: false,
 		onError: () => setErrored(true),

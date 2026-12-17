@@ -103,6 +103,7 @@ import * as Misskey from 'misskey-js';
 import { url as local } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
 import { maybeMakeRelative } from '@@/js/url.js';
+import { fetchWithTimeout, isTransientProxyStatus } from '@@/js/network.js';
 import MkNoteSimple from './MkNoteSimple.vue';
 import type { SummalyResult } from '@misskey-dev/summaly';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -192,23 +193,30 @@ let fetchStarted = false;
 function startFetch() {
 	if (fetchStarted) return;
 	fetchStarted = true;
-	fetchUrlPreviewCached(cacheKey, () => window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`)
-		.then(res => {
-			if (!res.ok) {
-				if (_DEV_) {
-					console.warn(`[HTTP${res.status}] Failed to fetch url preview`);
-				}
-				return null;
+	fetchUrlPreviewCached(cacheKey, () => fetchWithTimeout(
+		`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`,
+		{ priority: 'low' },
+		12_000,
+		(input, init) => window.fetch(input, init),
+	).then(res => {
+		if (!res.ok) {
+			if (_DEV_) {
+				console.warn(`[HTTP${res.status}] Failed to fetch url preview`);
 			}
+			if (isTransientProxyStatus(res.status)) {
+				throw new Error(`Transient URL preview proxy status ${res.status}`);
+			}
+			return null;
+		}
 
-			return res.json();
-		})
+		return res.json();
+	}))
 		.catch(err => {
 			if (_DEV_) {
 				console.warn('Failed to fetch url preview', err);
 			}
 			return null;
-		}))
+		})
 		.then((info: SummalyResult | null) => {
 			if (!info || info.url == null) {
 				fetching.value = false;

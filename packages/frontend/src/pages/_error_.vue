@@ -7,11 +7,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 <MkLoading v-if="!loaded"/>
 <Transition :name="prefer.s.animation ? '_transition_zoom' : ''" appear>
 	<div v-show="loaded" :class="$style.root">
-		<img v-if="instance.serverErrorImageUrl" :src="instance.serverErrorImageUrl" draggable="false" :class="$style.img"/>
+		<img v-if="instance.serverErrorImageUrl" :src="instance.serverErrorImageUrl" loading="lazy" decoding="async" draggable="false" :class="$style.img"/>
 		<div class="_gaps">
 			<div><b><i class="ti ti-alert-triangle"></i> {{ i18n.ts.pageLoadError }}</b></div>
-			<div v-if="meta && (version === meta.version)">{{ i18n.ts.pageLoadErrorDescription }}</div>
-			<div v-else-if="serverIsDead">{{ i18n.ts.serverIsDead }}</div>
+			<template v-if="meta && (version === meta.version)">
+				<div>{{ i18n.ts.pageLoadErrorDescription }}</div>
+				<MkButton style="margin: 8px auto;" @click="reload">{{ i18n.ts.reload }}</MkButton>
+			</template>
+			<template v-else-if="serverIsDead">
+				<div>{{ i18n.ts.serverIsDead }}</div>
+				<MkButton style="margin: 8px auto;" @click="reload">{{ i18n.ts.reload }}</MkButton>
+			</template>
 			<template v-else>
 				<div>{{ i18n.ts.newVersionOfClientAvailable }}</div>
 				<div>{{ i18n.ts.youShouldUpgradeClient }}</div>

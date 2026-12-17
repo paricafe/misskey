@@ -32,30 +32,31 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:show="hide"
 		/>
 		<img
-			v-show="!hide"
 			key="img"
 			ref="img"
 			:height="props.height || undefined"
 			:width="props.width || undefined"
 			:class="$style.img"
-			:src="effectiveSrc ?? undefined"
+			:src="resolvedImgSrc ?? undefined"
 			:title="title ?? undefined"
 			:alt="alt ?? undefined"
 			:data-marker="marker ?? undefined"
-			loading="eager"
+			:loading="props.loading"
 			decoding="async"
 			draggable="false"
 			tabindex="-1"
-			style="-webkit-user-drag: none;"
+			:style="imgStyle"
 			@load="onImgLoad"
+			@error="onImgError"
 		/>
 	</TransitionGroup>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, useTemplateRef, watch, ref } from 'vue';
+import { computed, inject, onUnmounted, useTemplateRef, watch, ref } from 'vue';
 import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
+import { isNavigatorOnline } from '@@/js/network.js';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { hasDecodedImage, markImageDecoded } from '@/utility/decoded-image-cache.js';
@@ -80,6 +81,7 @@ const props = withDefaults(defineProps<{
 	cover?: boolean;
 	forceBlurhash?: boolean;
 	onlyAvgColor?: boolean;
+	loading?: 'lazy' | 'eager';
 	marker?: string;
 }>(), {
 	transition: null,
@@ -91,6 +93,7 @@ const props = withDefaults(defineProps<{
 	cover: true,
 	forceBlurhash: false,
 	onlyAvgColor: false,
+	loading: 'lazy',
 });
 
 const panelVisible = inject(DI.timelinePanelVisible, null);
@@ -102,12 +105,41 @@ const effectiveSrc = computed(() => (
 
 const img = useTemplateRef('img');
 const loaded = ref(Boolean(effectiveSrc.value && hasDecodedImage(effectiveSrc.value)));
+const retrySuppressSrc = ref(false);
+let retriedSrc: string | null = null;
+let retryTimer: number | null = null;
+
+const resolvedImgSrc = computed(() => (retrySuppressSrc.value ? null : effectiveSrc.value));
 const hide = computed(() => !loaded.value || props.forceBlurhash);
+const imgStyle = computed(() => {
+	// Keep non-zero layout box with opacity:0 while lazy-loading so browser intersection observer triggers.
+	if (hide.value && !props.forceBlurhash && props.loading === 'lazy') {
+		return {
+			'-webkit-user-drag': 'none',
+			position: 'absolute',
+			inset: '0',
+			opacity: '0',
+			pointerEvents: 'none',
+		} as const;
+	}
+	return {
+		'-webkit-user-drag': 'none',
+		display: hide.value ? 'none' : undefined,
+	} as const;
+});
+
 const avgColorStyle = computed(() => {
 	if (!props.onlyAvgColor || !props.hash) return undefined;
 	const color = extractAvgColorFromBlurhash(props.hash);
 	return color ? { backgroundColor: color } : undefined;
 });
+
+function clearRetryTimer() {
+	if (retryTimer != null) {
+		window.clearTimeout(retryTimer);
+		retryTimer = null;
+	}
+}
 
 function markLoaded(src: string) {
 	if (effectiveSrc.value !== src) return;
@@ -115,36 +147,60 @@ function markLoaded(src: string) {
 	loaded.value = true;
 }
 
+function decodeAndReveal(src: string, fromLoadEvent: boolean) {
+	const el = img.value;
+	if (!el || typeof el.decode !== 'function') {
+		if (fromLoadEvent) markLoaded(src);
+		return;
+	}
+	el.decode().then(() => {
+		if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
+			markLoaded(src);
+		}
+	}, () => {
+		if (effectiveSrc.value === src && fromLoadEvent && img.value?.complete && img.value.naturalWidth > 0) {
+			markLoaded(src);
+		}
+	});
+}
+
 function onImgLoad() {
 	const src = effectiveSrc.value;
 	if (src != null && src !== '' && img.value?.complete && img.value.naturalWidth > 0) {
-		markLoaded(src);
+		decodeAndReveal(src, true);
 	}
 }
 
-function waitForDecode() {
+function onImgError() {
 	const src = effectiveSrc.value;
+	if (!src || retriedSrc === src || !isNavigatorOnline()) return;
+	retriedSrc = src;
+	clearRetryTimer();
+	retrySuppressSrc.value = true;
+	retryTimer = window.setTimeout(() => {
+		retryTimer = null;
+		retrySuppressSrc.value = false;
+	}, 800);
+}
+
+function waitForDecode() {
+	clearRetryTimer();
+	retrySuppressSrc.value = false;
+	const src = effectiveSrc.value;
+	if (src !== retriedSrc) {
+		retriedSrc = null;
+	}
 	if (src != null && src !== '') {
 		if (hasDecodedImage(src) || (img.value?.complete && img.value.naturalWidth > 0)) {
 			markLoaded(src);
 			return;
 		}
 		loaded.value = false;
-		const el = img.value;
-		if (!el || !el.getAttribute('src')) return;
-		el.decode().then(() => {
-			if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
-				markLoaded(src);
-			}
-		}, error => {
-			if (effectiveSrc.value === src) {
-				if (img.value?.complete && img.value.naturalWidth > 0) {
-					markLoaded(src);
-				} else {
-					console.log('Error occurred during decoding image', img.value, error);
-				}
-			}
-		});
+		if (props.loading === 'eager') {
+			const el = img.value;
+			if (!el || !el.getAttribute('src')) return;
+			decodeAndReveal(src, false);
+		}
 	} else {
 		loaded.value = false;
 	}
@@ -155,6 +211,10 @@ watch(effectiveSrc, () => {
 }, {
 	immediate: true,
 	flush: 'post',
+});
+
+onUnmounted(() => {
+	clearRetryTimer();
 });
 </script>
 

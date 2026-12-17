@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:class="[$style.codeBlockFallbackRoot, {
 					[$style.outerStyle]: withOuterStyle,
 				}]"
-			><code :class="$style.codeBlockFallbackCode">Loading...</code></pre>
+			><code :class="$style.codeBlockFallbackCode">{{ code }}</code></pre>
 		</template>
 		<XCode
 			v-if="show && lang"
@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, ref } from 'vue';
+import { defineAsyncComponent, defineComponent, h, ref, useCssModule } from 'vue';
 import { i18n } from '@/i18n.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { prefer } from '@/preferences.js';
@@ -60,8 +60,26 @@ const props = withDefaults(defineProps<{
 });
 
 const show = ref(props.forceShow === true ? true : !prefer.s.dataSaver.code);
+const $style = useCssModule();
 
-const XCode = defineAsyncComponent(() => import('@/components/MkCode.core.vue'));
+const PlainCodeFallback = defineComponent({
+	name: 'MkCodePlainFallback',
+	setup() {
+		return () => h(
+			'pre',
+			{
+				class: ['_selectable', $style.codeBlockFallbackRoot, props.withOuterStyle && $style.outerStyle],
+			},
+			[h('code', { class: $style.codeBlockFallbackCode }, props.code)],
+		);
+	},
+});
+
+const XCode = defineAsyncComponent({
+	loader: () => import('@/components/MkCode.core.vue'),
+	errorComponent: PlainCodeFallback,
+	timeout: 8_000,
+});
 
 function copy() {
 	copyToClipboard(props.code);

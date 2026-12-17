@@ -3,14 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
 import { h } from '../../shell/h.js';
+import { lazyNamedExport } from '../shared/lazy-route.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import type { ReactNode } from 'react';
 
-const LazyPakkiRecapCover = lazy(() =>
-	import('../recap/PakkiRecapCover.js').then((mod) => ({ default: mod.PakkiRecapCover })),
+const LazyPakkiRecapCover = lazyNamedExport(
+	() => import('../recap/PakkiRecapCover.js'),
+	'PakkiRecapCover',
 );
 
 export type PakkiTimelineEventPaneProps = {

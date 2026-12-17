@@ -9,6 +9,7 @@ export const handleRequestRedirectToOmitSearch: onRequestHookHandler = (request,
 	const index = request.url.indexOf('?');
 	if (~index) {
 		reply.redirect(request.url.slice(0, index), 301);
+		return;
 	}
 	done();
 };

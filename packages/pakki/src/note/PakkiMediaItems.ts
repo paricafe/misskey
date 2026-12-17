@@ -186,6 +186,8 @@ export function PakkiMediaImage({
 			title: image.comment || image.name,
 			width: image.properties.width,
 			height: image.properties.height,
+			loading: 'lazy',
+			decoding: 'async',
 			className: styles.imageEl,
 			'data-marker': marker,
 		});
@@ -345,12 +347,17 @@ export function PakkiMediaVideo({
 				className: styles.videoEl,
 				src: video.thumbnailUrl,
 				alt: video.comment ?? undefined,
+				loading: 'lazy',
+				decoding: 'async',
 				'data-marker': marker,
 			})
 			: h('video', {
 				className: styles.videoEl,
+				width: video.properties.width || 640,
+				height: video.properties.height || 360,
 				preload: 'metadata',
 				'data-marker': marker,
+				...({ loading: 'lazy' } as Record<string, unknown>),
 			}, h('source', { src: video.url })),
 		h('div', { className: styles.playIconWrapper },
 			h('div', { className: styles.playIcon }, h('i', { className: 'ti ti-player-play' })),

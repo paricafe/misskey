@@ -145,9 +145,18 @@
 			? `/assets/locales/${lang}.${VERSION}.json`
 			: null;
 		if (pakkiLocaleUrl && typeof fetch === 'function') {
+			const localeController = typeof AbortController === 'function' ? new AbortController() : null;
+			const localeTimer = localeController
+				? window.setTimeout(() => localeController.abort(), 8000)
+				: null;
 			window.__PAKKI_LOCALE_PREFETCH__ = {
 				url: pakkiLocaleUrl,
-				promise: fetch(pakkiLocaleUrl, { credentials: 'same-origin' }).catch(() => null),
+				promise: fetch(pakkiLocaleUrl, {
+					credentials: 'same-origin',
+					...(localeController ? { signal: localeController.signal } : {}),
+				}).catch(() => null).finally(() => {
+					if (localeTimer != null) window.clearTimeout(localeTimer);
+				}),
 			};
 		}
 		if (document.head) {
@@ -385,6 +394,16 @@
 			.catch(async e => {
 				console.error(e);
 				if (await tryRecoverFromBuildMismatch()) return;
+				if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+					try {
+						await new Promise(resolve => window.setTimeout(resolve, 400));
+						const retrySep = appEntryUrl.includes('?') ? '&' : '?';
+						await import(`${appEntryUrl}${retrySep}retry=${Date.now()}`);
+						return;
+					} catch (retryErr) {
+						console.error(retryErr);
+					}
+				}
 				renderError('APP_IMPORT', e);
 			});
 	}

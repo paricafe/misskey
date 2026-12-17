@@ -61,7 +61,11 @@ async function fetchLanguage(to: string): Promise<void> {
 		});
 		if (bundles.length > 0) {
 			if (_DEV_) console.log(`Loading language: ${language}`);
-			await highlighter.loadLanguage(bundles[0].import);
+			try {
+				await highlighter.loadLanguage(bundles[0].import);
+			} catch {
+				resolvedLang = 'js';
+			}
 		} else {
 			resolvedLang = 'js';
 		}

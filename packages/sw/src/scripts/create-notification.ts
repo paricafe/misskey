@@ -4,6 +4,7 @@
  */
 
 import type { BadgeNames, PushNotificationDataMap } from '@/types.js';
+import { fetchWithTimeout } from '@@/js/network.js';
 import { char2fileName } from '@/scripts/twemoji-base.js';
 import { cli } from '@/scripts/operations.js';
 import { getAccountFromId } from '@/scripts/get-account-from-id.js';
@@ -144,7 +145,7 @@ async function composeNotification(data: PushNotificationDataMap[keyof PushNotif
 						badge = `/twemoji-badge/${char2fileName(reaction)}.png`;
 					}
 
-					if (await fetch(badge).then(res => res.status !== 200).catch(() => true)) {
+					if (await fetchWithTimeout(badge, undefined, 5_000).then(res => res.status !== 200).catch(() => true)) {
 						badge = iconUrl('plus');
 					}
 

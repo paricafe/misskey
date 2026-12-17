@@ -112,6 +112,8 @@ export default class Connection {
 		try { obj = JSON.parse(raw); } catch { return; }
 		const { type, body } = obj;
 		switch (type) {
+			case 'ping': this.wsConnection.send('pong'); break;
+			case 'h': if (obj.pong === true) this.wsConnection.send('pong'); break;
 			case 'readNotification': await this.onReadNotification(body); break;
 			case 'subNote': case 's': case 'sr': this.onSubscribeNote(body); break;
 			case 'unsubNote': case 'un': this.onUnsubscribeNote(body); break;

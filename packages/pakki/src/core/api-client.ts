@@ -4,6 +4,14 @@
  */
 
 import * as Misskey from 'misskey-js';
+import {
+	fetchWithRetry,
+	isBackgroundMisskeyEndpoint,
+	isIdempotentMisskeyReadEndpoint,
+	normalizeMisskeyErrorPayload,
+	parseJsonResponseSafe,
+	resolveMisskeyApiTimeoutMs,
+} from '@@/js/network.js';
 import { pakkiStorage } from './storage.js';
 import type { Channels, IStream } from 'misskey-js';
 
@@ -145,20 +153,29 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 				} else if (tokenOverride === null) {
 					delete body.i;
 				}
-				const res = await window.fetch(`${getOrigin()}/api/${endpoint}`, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify(body),
-					credentials: 'omit',
-					cache: 'no-cache',
-					signal,
-				});
+				const res = await fetchWithRetry(
+					`${getOrigin()}/api/${endpoint}`,
+					{
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify(body),
+						credentials: 'omit',
+						cache: 'no-cache',
+						signal,
+						...(isBackgroundMisskeyEndpoint(endpoint) ? { priority: 'low' } : {}),
+					},
+					{
+						timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+						retryable: isIdempotentMisskeyReadEndpoint(endpoint),
+						fetchImpl: (input, init) => window.fetch(input, init),
+					},
+				);
 				if (res.status === 204) return undefined as T;
-				const parsed = await res.json().catch(() => null) as { error?: unknown } | null;
-				if (!res.ok) {
-					throw parsed?.error ?? new Error(`API error ${res.status}`);
+				const parsed = await parseJsonResponseSafe(res);
+				if (!res.ok || parsed.kind === 'invalid-json') {
+					throw normalizeMisskeyErrorPayload(res.status, parsed);
 				}
-				return parsed as T;
+				return (parsed.kind === 'json' ? parsed.data : null) as T;
 			}
 			const client = resolveApiClient();
 			const invokeRequest = client.request as unknown as (
@@ -181,18 +198,27 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 				if (v != null) query.set(k, String(v));
 			}
 			const qs = query.toString();
-			const res = await window.fetch(`${getOrigin()}/api/${endpoint}${qs ? `?${qs}` : ''}`, {
-				method: 'GET',
-				credentials: 'omit',
-				cache: 'default',
-				signal,
-			});
+			const res = await fetchWithRetry(
+				`${getOrigin()}/api/${endpoint}${qs ? `?${qs}` : ''}`,
+				{
+					method: 'GET',
+					credentials: 'omit',
+					cache: 'default',
+					signal,
+					...(isBackgroundMisskeyEndpoint(endpoint) ? { priority: 'low' } : {}),
+				},
+				{
+					timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+					retryable: true,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
+			);
 			if (res.status === 204) return undefined as T;
-			const parsed = await res.json().catch(() => null) as { error?: unknown } | null;
-			if (!res.ok) {
-				throw parsed?.error ?? new Error(`API error ${res.status}`);
+			const parsed = await parseJsonResponseSafe(res);
+			if (!res.ok || parsed.kind === 'invalid-json') {
+				throw normalizeMisskeyErrorPayload(res.status, parsed);
 			}
-			return parsed as T;
+			return (parsed.kind === 'json' ? parsed.data : null) as T;
 		},
 
 		uploadFile: async (file: File, folderId?: string | null): Promise<Misskey.entities.DriveFile> => {

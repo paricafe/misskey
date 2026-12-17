@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	:src="url"
 	:alt="alt"
 	:title="alt"
+	loading="lazy"
 	decoding="async"
 	@error="errored = true"
 	@load="errored = false"
@@ -24,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, ref } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import { normalizeCustomEmojiName, isLocalCustomEmojiName, getCustomEmojiImagePath, isCustomEmojiImagePath } from '@@/js/emoji-name.js';
 import { customEmojisMap } from '@/custom-emojis.js';
 
@@ -72,6 +73,9 @@ const url = computed(() => {
 
 const alt = computed(() => `:${customEmojiName.value}:`);
 const errored = ref(url.value == null);
+watch(url, (v) => {
+	errored.value = v == null;
+});
 </script>
 
 <style lang="scss" module>

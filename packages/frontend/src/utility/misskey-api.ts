@@ -6,8 +6,25 @@
 import * as Misskey from 'misskey-js';
 import { ref } from 'vue';
 import { apiUrl } from '@@/js/config.js';
+import {
+	fetchWithRetry,
+	InFlightRequestDeduplicator,
+	isBackgroundMisskeyEndpoint,
+	isIdempotentMisskeyReadEndpoint,
+	normalizeMisskeyErrorPayload,
+	parseJsonResponseSafe,
+	resolveMisskeyApiTimeoutMs,
+} from '@@/js/network.js';
 import { $i } from '@/i.js';
+
 export const pendingApiRequestsCount = ref(0);
+
+const readDeduplicator = new InFlightRequestDeduplicator();
+
+export type MisskeyApiRequestOptions = {
+	priority?: 'high' | 'low' | 'auto';
+	silent?: boolean;
+};
 
 export function misskeyApi<
 	ResT = void,
@@ -19,43 +36,59 @@ export function misskeyApi<
 	data: P & { i?: string | null; } = {} as any,
 	token?: string | null | undefined,
 	signal?: AbortSignal,
+	options?: MisskeyApiRequestOptions,
 ): Promise<_ResT> {
 	if (endpoint.includes('://')) throw new Error('invalid endpoint');
-	pendingApiRequestsCount.value++;
 
-	const onFinally = () => {
-		pendingApiRequestsCount.value--;
+	const payload: Record<string, unknown> = { ...(data as Record<string, unknown>) };
+	if ($i) payload.i = $i.token;
+	if (token !== undefined) payload.i = token;
+
+	const bodyText = JSON.stringify(payload);
+	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
+	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const trackPending = options?.silent !== true && !isBackground;
+
+	const execute = async (): Promise<_ResT> => {
+		if (trackPending) pendingApiRequestsCount.value++;
+		try {
+			const res = await fetchWithRetry(
+				`${apiUrl}/${endpoint}`,
+				{
+					method: 'POST',
+					body: bodyText,
+					credentials: 'omit',
+					cache: 'no-cache',
+					headers: {
+						'Content-Type': 'application/json',
+					},
+					signal,
+					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
+				},
+				{
+					timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+					retryable: isReadOnly,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
+			);
+
+			const parsed = await parseJsonResponseSafe(res);
+			if (res.status === 204) {
+				return undefined as _ResT;
+			}
+			if (res.status === 200 && parsed.kind === 'json') {
+				return parsed.data as _ResT;
+			}
+			throw normalizeMisskeyErrorPayload(res.status, parsed);
+		} finally {
+			if (trackPending) pendingApiRequestsCount.value--;
+		}
 	};
 
-	const promise = new Promise<_ResT>((resolve, reject) => {
-		if ($i) data.i = $i.token;
-		if (token !== undefined) data.i = token;
-
-		window.fetch(`${apiUrl}/${endpoint}`, {
-			method: 'POST',
-			body: JSON.stringify(data),
-			credentials: 'omit',
-			cache: 'no-cache',
-			headers: {
-				'Content-Type': 'application/json',
-			},
-			signal,
-		}).then(async (res) => {
-			const body = res.status === 204 ? null : await res.json();
-
-			if (res.status === 200) {
-				resolve(body);
-			} else if (res.status === 204) {
-				resolve(undefined as _ResT);
-			} else {
-				reject(body.error);
-			}
-		}).catch(reject);
-	});
-
-	promise.then(onFinally, onFinally);
-
-	return promise;
+	if (isReadOnly && signal == null) {
+		return readDeduplicator.run(`POST:${endpoint}:${bodyText}`, execute);
+	}
+	return execute();
 }
 
 export function misskeyApiGet<
@@ -66,34 +99,46 @@ export function misskeyApiGet<
 >(
 	endpoint: E,
 	data: P = {} as any,
+	options?: MisskeyApiRequestOptions,
 ): Promise<_ResT> {
-	pendingApiRequestsCount.value++;
-
-	const onFinally = () => {
-		pendingApiRequestsCount.value--;
-	};
+	if (endpoint.includes('://')) throw new Error('invalid endpoint');
 
 	const query = new URLSearchParams(data as any);
+	const queryStr = query.toString();
+	const url = queryStr ? `${apiUrl}/${endpoint}?${queryStr}` : `${apiUrl}/${endpoint}`;
+	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const trackPending = options?.silent !== true && !isBackground;
 
-	const promise = new Promise<_ResT>((resolve, reject) => {
-		window.fetch(`${apiUrl}/${endpoint}?${query}`, {
-			method: 'GET',
-			credentials: 'omit',
-			cache: 'default',
-		}).then(async (res) => {
-			const body = res.status === 204 ? null : await res.json();
+	const execute = async (): Promise<_ResT> => {
+		if (trackPending) pendingApiRequestsCount.value++;
+		try {
+			const res = await fetchWithRetry(
+				url,
+				{
+					method: 'GET',
+					credentials: 'omit',
+					cache: 'default',
+					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
+				},
+				{
+					timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+					retryable: true,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
+			);
 
-			if (res.status === 200) {
-				resolve(body);
-			} else if (res.status === 204) {
-				resolve(undefined as _ResT);
-			} else {
-				reject(body.error);
+			const parsed = await parseJsonResponseSafe(res);
+			if (res.status === 204) {
+				return undefined as _ResT;
 			}
-		}).catch(reject);
-	});
+			if (res.status === 200 && parsed.kind === 'json') {
+				return parsed.data as _ResT;
+			}
+			throw normalizeMisskeyErrorPayload(res.status, parsed);
+		} finally {
+			if (trackPending) pendingApiRequestsCount.value--;
+		}
+	};
 
-	promise.then(onFinally, onFinally);
-
-	return promise;
+	return readDeduplicator.run(`GET:${url}`, execute);
 }

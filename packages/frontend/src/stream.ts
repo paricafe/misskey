@@ -9,8 +9,8 @@ import { $i } from '@/i.js';
 import { wsOrigin } from '@@/js/config.js';
 
 export const IDLE_PROBE_INTERVAL_MS = 25_000;
-export const IDLE_PROBE_TIMEOUT_MS = 5_000;
-export const RESUME_PROBE_TIMEOUT_MS = 4_000;
+export const IDLE_PROBE_TIMEOUT_MS = 8_000;
+export const RESUME_PROBE_TIMEOUT_MS = 6_000;
 export const RECOVERY_DEBOUNCE_MS = 250;
 export const MIN_RECONNECT_GAP_MS = 2_000;
 

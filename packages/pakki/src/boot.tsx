@@ -13,6 +13,7 @@ import '@/styles/pakki-surfaces.scss';
 import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isSafeMode } from '@@/js/config.js';
+import { retryDynamicImport } from '@@/js/network.js';
 import type { Root } from 'react-dom/client';
 import type * as Misskey from 'misskey-js';
 import type { PakkiBridge } from '@/core/types.js';
@@ -105,7 +106,14 @@ async function ensurePakkiSerifFontLoaded(): Promise<void> {
 		}
 		return [];
 	});
-	if (!local?.length) await import('@/styles/pakki-cjk-font.css');
+	if (!local?.length) {
+		try {
+			await retryDynamicImport(() => import('@/styles/pakki-cjk-font.css'));
+		} catch (err) {
+			serifFontRequested = false;
+			console.warn('Pakki CJK serif stylesheet failed to load', err);
+		}
+	}
 }
 
 async function waitForBootCssReady(): Promise<boolean> {

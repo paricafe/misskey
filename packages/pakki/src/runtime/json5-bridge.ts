@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { retryDynamicImport } from '@@/js/network.js';
+
 export type PakkiJson5Codec = {
 	parse: (text: string) => unknown;
 	stringify: (value: unknown, replacer?: null, space?: string | number) => string;
@@ -17,9 +19,12 @@ export function registerPakkiJson5(codec: PakkiJson5Codec): void {
 
 export function ensurePakkiJson5Loaded(): Promise<PakkiJson5Codec> {
 	if (loadedCodec) return Promise.resolve(loadedCodec);
-	loadPromise ??= import('json5').then((mod) => {
+	loadPromise ??= retryDynamicImport(() => import('json5')).then((mod) => {
 		loadedCodec = mod.default;
 		return mod.default;
+	}).catch((err) => {
+		loadPromise = null;
+		throw err;
 	});
 	return loadPromise;
 }
@@ -28,7 +33,7 @@ export function parsePakkiJson5(text: string): unknown {
 	if (loadedCodec) {
 		return loadedCodec.parse(text);
 	}
-	void ensurePakkiJson5Loaded();
+	void ensurePakkiJson5Loaded().catch(() => {});
 	return JSON.parse(text);
 }
 
@@ -36,6 +41,6 @@ export function stringifyPakkiJson5(value: unknown, space?: string | number): st
 	if (loadedCodec) {
 		return loadedCodec.stringify(value, null, space);
 	}
-	void ensurePakkiJson5Loaded();
+	void ensurePakkiJson5Loaded().catch(() => {});
 	return JSON.stringify(value, null, space) ?? 'null';
 }

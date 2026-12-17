@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { versatileLang } from '@@/js/intl-const.js';
+import { fetchWithTimeout, isTransientProxyStatus } from '@@/js/network.js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { handleExternalLinkClick } from '@/overlays/PakkiExternalLink.js';
 import { resolveExternalLink } from '@/runtime/external-link.js';
@@ -55,10 +56,45 @@ function resolveSafePlayerSrc(
 	}
 }
 
-const urlPreviewCache = new Map<string, PakkiUrlPreviewSummary | null>();
+const MAX_URL_PREVIEW_CACHE = 256;
+const URL_PREVIEW_TTL_MS = 5 * 60 * 1000;
+
+type UrlPreviewCacheEntry = {
+	value: PakkiUrlPreviewSummary | null;
+	expiresAt: number;
+};
+
+const urlPreviewCache = new Map<string, UrlPreviewCacheEntry>();
+const urlPreviewInFlight = new Map<string, Promise<{ summary: PakkiUrlPreviewSummary | null; cacheable: boolean }>>();
+
+function getCachedPakkiUrlPreview(key: string): { hit: true; value: PakkiUrlPreviewSummary | null } | { hit: false } {
+	if (!key) return { hit: false };
+	const entry = urlPreviewCache.get(key);
+	if (!entry) return { hit: false };
+	if (Date.now() > entry.expiresAt) {
+		urlPreviewCache.delete(key);
+		return { hit: false };
+	}
+	urlPreviewCache.delete(key);
+	urlPreviewCache.set(key, entry);
+	return { hit: true, value: entry.value };
+}
+
+function setCachedPakkiUrlPreview(key: string, value: PakkiUrlPreviewSummary | null): void {
+	if (!key) return;
+	if (urlPreviewCache.size >= MAX_URL_PREVIEW_CACHE && !urlPreviewCache.has(key)) {
+		const oldest = urlPreviewCache.keys().next().value;
+		if (oldest !== undefined) urlPreviewCache.delete(oldest);
+	}
+	urlPreviewCache.set(key, {
+		value,
+		expiresAt: Date.now() + URL_PREVIEW_TTL_MS,
+	});
+}
 
 export function clearPakkiUrlPreviewCacheForTest(): void {
 	urlPreviewCache.clear();
+	urlPreviewInFlight.clear();
 }
 
 export type PakkiUrlPreviewProps = {
@@ -130,13 +166,15 @@ function UrlPreviewContent({
 	const requestHost = requestUrl?.host ?? '';
 	const cacheKey = requestHref ? `${requestHref}|${noteCtx?.lang ?? versatileLang}` : '';
 	const hasInitial = initialSummary !== undefined;
-	const cachedHit = hasInitial ? initialSummary : (cacheKey ? urlPreviewCache.get(cacheKey) : undefined);
+	const initialCacheLookup = hasInitial ? null : getCachedPakkiUrlPreview(cacheKey);
+	const hasCachedEntry = initialCacheLookup != null && initialCacheLookup.hit;
+	const cachedHit = hasInitial ? initialSummary : (initialCacheLookup?.hit ? initialCacheLookup.value : undefined);
 
-	const [fetching, setFetching] = useState(() => Boolean(requestHref) && !hasInitial && !urlPreviewCache.has(cacheKey));
+	const [fetching, setFetching] = useState(() => Boolean(requestHref) && !hasInitial && !hasCachedEntry);
 	const [unknownUrl, setUnknownUrl] = useState(() => !requestHref || (
 		hasInitial
 			? (initialSummary == null || initialSummary.url == null)
-			: urlPreviewCache.has(cacheKey) && (cachedHit == null || cachedHit.url == null)
+			: hasCachedEntry && (cachedHit == null || cachedHit.url == null)
 	));
 	const [summary, setSummary] = useState<PakkiUrlPreviewSummary | null>(() => cachedHit ?? null);
 	const [activePlayerUrl, setActivePlayerUrl] = useState<string | null>(null);
@@ -163,43 +201,69 @@ function UrlPreviewContent({
 		}
 
 		let cancelled = false;
-		const hit = urlPreviewCache.get(cacheKey);
-		if (urlPreviewCache.has(cacheKey)) {
-			setSummary(hit ?? null);
+		const lookup = getCachedPakkiUrlPreview(cacheKey);
+		if (lookup.hit) {
+			setSummary(lookup.value);
 			setFetching(false);
-			setUnknownUrl(hit == null || hit.url == null);
+			setUnknownUrl(lookup.value == null || lookup.value.url == null);
 			return;
 		}
 
 		setFetching(true);
 		setUnknownUrl(false);
 
-		const loadPreview = async (): Promise<PakkiUrlPreviewSummary | null> => {
-			if (noteCtx?.fetchUrlPreview) {
-				return await noteCtx.fetchUrlPreview(requestHref, noteCtx.lang ?? versatileLang);
+		const hasCustomFetcher = Boolean(noteCtx?.fetchUrlPreview);
+		const runPreviewFetch = async (): Promise<{ summary: PakkiUrlPreviewSummary | null; cacheable: boolean }> => {
+			try {
+				if (noteCtx?.fetchUrlPreview) {
+					const customRes = await noteCtx.fetchUrlPreview(requestHref, noteCtx.lang ?? versatileLang);
+					return { summary: customRes, cacheable: true };
+				}
+				if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
+					return { summary: null, cacheable: false };
+				}
+				const res = await fetchWithTimeout(
+					`/url?url=${encodeURIComponent(requestHref)}&lang=${encodeURIComponent(noteCtx?.lang ?? versatileLang)}`,
+					{ priority: 'low' },
+					12_000,
+					(input, init) => window.fetch(input, init),
+				);
+				if (!res.ok) {
+					return { summary: null, cacheable: !isTransientProxyStatus(res.status) };
+				}
+				const parsed = (await res.json()) as PakkiUrlPreviewSummary | null;
+				return { summary: parsed, cacheable: true };
+			} catch {
+				return { summary: null, cacheable: false };
 			}
-			if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-				return null;
-			}
-			const res = await window.fetch(`/url?url=${encodeURIComponent(requestHref)}&lang=${encodeURIComponent(noteCtx?.lang ?? versatileLang)}`);
-			if (!res.ok) return null;
-			return (await res.json()) as PakkiUrlPreviewSummary | null;
 		};
 
-		void loadPreview()
-			.catch(() => null)
-			.then((info) => {
-				if (cancelled) return;
-				urlPreviewCache.set(cacheKey, info);
-				setFetching(false);
-				if (!info || info.url == null) {
-					setSummary(null);
-					setUnknownUrl(true);
-					return;
-				}
-				setSummary(info);
-				setUnknownUrl(false);
-			});
+		const pending = !hasCustomFetcher && cacheKey
+			? (urlPreviewInFlight.get(cacheKey) ?? (() => {
+				const p = runPreviewFetch().finally(() => {
+					if (urlPreviewInFlight.get(cacheKey) === p) {
+						urlPreviewInFlight.delete(cacheKey);
+					}
+				});
+				urlPreviewInFlight.set(cacheKey, p);
+				return p;
+			})())
+			: runPreviewFetch();
+
+		void pending.then(({ summary: info, cacheable }) => {
+			if (cacheable) {
+				setCachedPakkiUrlPreview(cacheKey, info);
+			}
+			if (cancelled) return;
+			setFetching(false);
+			if (!info || info.url == null) {
+				setSummary(null);
+				setUnknownUrl(true);
+				return;
+			}
+			setSummary(info);
+			setUnknownUrl(false);
+		});
 
 		return () => {
 			cancelled = true;
@@ -434,7 +498,7 @@ function UrlPreviewContent({
 						? h('p', { className: styles.text, title: description }, description.length > 85 ? `${description.slice(0, 85)}…` : description)
 						: null,
 			h('footer', { className: cx(styles.footer, external && styles.externalFooter) },
-				icon && h('img', { className: styles.siteIcon, src: icon, alt: '' }),
+				icon && h('img', { className: styles.siteIcon, src: icon, alt: '', loading: 'lazy', decoding: 'async' }),
 				external && h('span', { className: styles.domain, title: external.host },
 					h('bdi', { className: '_pakkiExternalLink', dir: 'ltr' }, external.host),
 					h('i', { className: 'ti ti-external-link', 'aria-hidden': true }),

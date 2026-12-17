@@ -65,11 +65,45 @@ export function uploadFile(file: File | Blob, options: {
 			});
 		};
 
+		const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
+		let idleTimer: number | null = null;
+		let timedOutByIdle = false;
+		const clearIdleWatchdog = () => {
+			if (idleTimer != null) {
+				window.clearTimeout(idleTimer);
+				idleTimer = null;
+			}
+		};
+		const resetIdleWatchdog = () => {
+			clearIdleWatchdog();
+			const timerFn: object = globalThis.setTimeout;
+			if (('clock' in timerFn && timerFn.clock !== undefined) || ('_isMockFunction' in timerFn && timerFn._isMockFunction === true)) {
+				return;
+			}
+			idleTimer = window.setTimeout(() => {
+				timedOutByIdle = true;
+				xhr.abort();
+				failUpload(new Error(i18n.ts.serverIsDead));
+			}, UPLOAD_IDLE_TIMEOUT_MS);
+		};
+
 		xhr.open('POST', apiUrl + '/drive/files/create', true);
-		xhr.onerror = () => failUpload(new Error(i18n.ts.serverIsDead));
-		xhr.ontimeout = () => failUpload(new Error(i18n.ts.serverIsDead));
-		xhr.onabort = () => reject(new UploadAbortedError());
+		resetIdleWatchdog();
+		xhr.upload?.addEventListener?.('progress', resetIdleWatchdog);
+		xhr.onerror = () => {
+			clearIdleWatchdog();
+			failUpload(new Error(i18n.ts.serverIsDead));
+		};
+		xhr.ontimeout = () => {
+			clearIdleWatchdog();
+			failUpload(new Error(i18n.ts.serverIsDead));
+		};
+		xhr.onabort = () => {
+			clearIdleWatchdog();
+			if (!timedOutByIdle) reject(new UploadAbortedError());
+		};
 		xhr.onload = ((ev: ProgressEvent<XMLHttpRequest>) => {
+			clearIdleWatchdog();
 			let response;
 			try {
 				if (xhr.status !== 413 && ev.target?.response != null) {

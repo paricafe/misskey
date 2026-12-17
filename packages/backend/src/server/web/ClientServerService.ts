@@ -232,8 +232,20 @@ export class ClientServerService {
 			registerViteProxy('/pakki_vite', 'PAKKI_VITE_PORT', '5175');
 		}
 
+		const versionedLocaleSuffix = `.${this.config.version}.json`;
 		for (const [prefix, root] of [['/static-assets/', this.staticAssets], ['/client-assets/', this.clientAssets], ['/assets/', this.assets]] as const) {
-			fastify.register(fastifyStatic, { root, prefix, maxAge: ms('7 days'), decorateReply: false });
+			fastify.register(fastifyStatic, {
+				root,
+				prefix,
+				cacheControl: false,
+				setHeaders: (reply, filePath) => {
+					const relPath = relative(root, filePath).replaceAll('\\', '/');
+					const isImmutableAsset = (prefix === '/static-assets/' && relPath.startsWith('fonts/GenRyuMin/chunks/') && relPath.endsWith('.woff2'))
+						|| (prefix === '/assets/' && relPath.startsWith('locales/') && relPath.endsWith(versionedLocaleSuffix));
+					reply.header('Cache-Control', isImmutableAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=604800');
+				},
+				decorateReply: false,
+			});
 		}
 		fastify.register((f, _o, done) => {
 			f.register(fastifyStatic, { root: this.tarball, prefix: '/tarball/', maxAge: ms('30 days'), immutable: true, decorateReply: false });
@@ -251,7 +263,7 @@ export class ClientServerService {
 			fastify.get<{ Params: { path: string } }>(route, async (request, reply) => {
 				if (!request.params.path.match(pattern)) { reply.code(404); return; }
 				reply.header('Content-Security-Policy', 'default-src \'none\'; style-src \'unsafe-inline\'');
-				return reply.sendFile(request.params.path, root, { maxAge: ms('30 days') });
+				return reply.sendFile(request.params.path, root, { maxAge: ms('30 days'), immutable: true });
 			});
 		}
 
@@ -260,7 +272,7 @@ export class ClientServerService {
 			if (!path.match(/^[0-9a-f-]+\.png$/)) { reply.code(404); return; }
 			const buffer = await this.renderTwemojiBadge(path);
 			reply.header('Content-Security-Policy', 'default-src \'none\'; style-src \'unsafe-inline\'');
-			reply.header('Cache-Control', 'max-age=2592000');
+			reply.header('Cache-Control', 'public, max-age=2592000');
 			reply.header('Content-Type', 'image/png');
 			return buffer;
 		});

@@ -4,11 +4,16 @@
  */
 
 import * as Misskey from 'misskey-js';
+import { fetchWithTimeout } from '@@/js/network.js';
+import { FETCH_TIMEOUT_MS } from '@/const.js';
 import type { SwMessage, SwMessageOrderType } from '@/types.js';
 import { getAccountFromId } from '@/scripts/get-account-from-id.js';
 import { getUrlWithLoginId } from '@/scripts/login-id.js';
 
-export const cli = new Misskey.api.APIClient({ origin, fetch: (...args): Promise<Response> => fetch(...args) });
+export const cli = new Misskey.api.APIClient({
+	origin,
+	fetch: (input, init): Promise<Response> => fetchWithTimeout(input, init, FETCH_TIMEOUT_MS),
+});
 
 export async function api<
 	E extends keyof Misskey.Endpoints,

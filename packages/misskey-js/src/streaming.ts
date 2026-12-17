@@ -86,7 +86,7 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 		const wsOrigin = origin.replace('http://', 'ws://').replace('https://', 'wss://');
 		const minReconnectionDelay = options.minReconnectionDelay ?? (600 + Math.floor(Math.random() * 600));
 		const maxReconnectionDelay = options.maxReconnectionDelay ?? 15_000;
-		const connectionTimeout = options.connectionTimeout ?? 6_000;
+		const connectionTimeout = options.connectionTimeout ?? 12_000;
 
 		const buildUrl = () => {
 			const query = urlQuery({

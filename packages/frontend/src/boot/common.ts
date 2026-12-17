@@ -6,6 +6,7 @@
 import { watch, version as vueVersion } from 'vue';
 import { compareVersions } from 'compare-versions';
 import { version, lang, isSafeMode } from '@@/js/config.js';
+import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import defaultLightTheme from '@@/themes/l-light.json5';
 import defaultDarkTheme from '@@/themes/d-green-lime.json5';
 import { storeBootloaderErrors } from '@@/js/store-boot-errors';
@@ -48,13 +49,18 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		if (preloadRecoveryPending) return;
 		preloadRecoveryPending = true;
 
-		void window.fetch('/api/meta', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: '{"detail":false}',
-			credentials: 'omit',
-			cache: 'no-store',
-		}).then(async (res) => {
+		void fetchWithTimeout(
+			'/api/meta',
+			{
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: '{"detail":false}',
+				credentials: 'omit',
+				cache: 'no-store',
+			},
+			BOOT_CHECK_TIMEOUT_MS,
+			(input, init) => window.fetch(input, init),
+		).then(async (res) => {
 			if (!res.ok) return false;
 			const meta = await res.json();
 			if (typeof meta?.version !== 'string' || meta.version === version) return false;

@@ -653,12 +653,13 @@ function PakkiLightboxSlide({
 					key: 'img',
 					src: content.url,
 					alt: content.comment ?? undefined,
+					decoding: 'async',
 					draggable: false,
 					className: cx(styles.slideContent, !origLoaded && styles.slideImagePending, pixelatedZoom && styles.slidePixelatedZoom),
 					onLoad: () => setOrigLoaded(true),
-					onError: sensitiveImage ? () => setImageFailed(true) : undefined,
+					onError: () => setImageFailed(true),
 				}),
-				activated && content.type === 'video' && [
+				activated && content.type === 'video' && !imageFailed && [
 					h('video', {
 						key: 'vid',
 						ref: videoElRef,
@@ -670,6 +671,7 @@ function PakkiLightboxSlide({
 						className: cx(styles.slideVideo, videoRatio != null && styles.slideVideoSized),
 						style: videoRatio != null ? { width: `min(100cqw, calc(100cqh * ${videoRatio}))`, aspectRatio: String(videoRatio) } : undefined,
 						onLoadedMetadata: () => setOrigLoaded(true),
+						onError: () => setImageFailed(true),
 						onPlay: () => setIsPlaying(true),
 						onPause: () => setIsPlaying(false),
 					}),
@@ -677,7 +679,7 @@ function PakkiLightboxSlide({
 						h('div', { className: styles.slidePlayIcon }, h('i', { className: 'ti ti-player-play' })),
 					),
 				],
-				activated && content.type === 'audio' && h('div', { key: 'aud', className: styles.slideAudioRoot },
+				activated && content.type === 'audio' && !imageFailed && h('div', { key: 'aud', className: styles.slideAudioRoot },
 					h('audio', {
 						ref: audioElRef,
 						src: content.url,
@@ -685,6 +687,7 @@ function PakkiLightboxSlide({
 						className: styles.slideAudio,
 						'data-gallery-click-action': 'media',
 						onLoadedMetadata: () => setOrigLoaded(true),
+						onError: () => setImageFailed(true),
 						onPlay: () => setIsPlaying(true),
 						onPause: () => setIsPlaying(false),
 					}),

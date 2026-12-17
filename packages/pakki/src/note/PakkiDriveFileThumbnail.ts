@@ -73,6 +73,8 @@ export function PakkiDriveFileThumbnail({
 			src: file.thumbnailUrl,
 			alt: file.name,
 			title: file.name,
+			loading: 'lazy',
+			decoding: 'async',
 			className: styles.thumbnail,
 			style: { objectFit: fit },
 		});

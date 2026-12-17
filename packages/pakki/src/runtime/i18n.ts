@@ -5,6 +5,7 @@
 
 import { lang, version } from '@@/js/config.js';
 import { I18n } from '@@/js/i18n.js';
+import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import type { Locale } from 'i18n';
 import { setPakkiActiveLocaleResolver } from '@/core/locale-format.js';
 import { setPakkiI18n } from '@/core/runtime.js';
@@ -82,9 +83,14 @@ export async function initI18n(): Promise<Locale> {
 		try {
 			const url = `/assets/locales/${code}.${version}.json`;
 			const prefetched = !_DEV_ ? consumePrefetchedLocale(url) : null;
-			const res = (prefetched ? await prefetched : null) ?? await window.fetch(url, {
-				cache: _DEV_ ? 'no-cache' : 'default',
-			});
+			const res = (prefetched ? await prefetched : null) ?? await fetchWithTimeout(
+				url,
+				{
+					cache: _DEV_ ? 'no-cache' : 'default',
+				},
+				BOOT_CHECK_TIMEOUT_MS,
+				(input, init) => window.fetch(input, init),
+			);
 			if (!res.ok) return null;
 			const locale = await res.json() as Locale;
 			if (typeof locale?._ago?.minutesAgo !== 'string' || typeof locale._pakki?.moveDownItem !== 'string' || typeof locale._pakki.betaNotice !== 'string') return null;

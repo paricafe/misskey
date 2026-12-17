@@ -48,7 +48,7 @@ export function BaseEmbed(props: PropsWithChildren<CommonProps<{
 					{props.frontendEmbedViteFiles == null ? <script type="module" src="/embed_vite/@vite/client"></script> : null}
 
 					{(props.frontendEmbedViteFiles?.css ?? []).map((href) => (
-						<link rel="stylesheet" href={`/embed_vite/${href}`} />
+						<link rel="preload" as="style" href={`/embed_vite/${href}`} />
 					))}
 
 					{props.titleSlot ?? <title safe>{props.title || 'Misskey'}</title>}
@@ -70,6 +70,10 @@ export function BaseEmbed(props: PropsWithChildren<CommonProps<{
 					{safeEmbedCtxJson != null ? <script type="application/json" id="misskey_embedCtx" data-generated-at={now}>{safeEmbedCtxJson}</script> : null}
 
 					{props.frontendEmbedBootloaderJs != null ? <script>{props.frontendEmbedBootloaderJs}</script> : <script src="/embed_vite/loader/boot.js"></script>}
+
+					{(props.frontendEmbedViteFiles?.css ?? []).map((href) => (
+						<link rel="stylesheet" href={`/embed_vite/${href}`} />
+					))}
 				</head>
 				<body>
 					<noscript>

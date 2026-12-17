@@ -441,14 +441,35 @@ if (hasCacheEntry) {
 
 	const visibility = useDocumentVisibility();
 	let isPausingUpdate = false;
+	let hiddenSinceAt = 0;
+
+	const catchUpStandaloneTimeline = () => {
+		if (paginator.fetching.value) return;
+		if (paginator.error.value && paginator.items.value.length === 0) {
+			void paginator.init();
+			return;
+		}
+		if (paginator.items.value.length === 0) return;
+		void paginator.fetchNewer({
+			catchUp: true,
+			toQueue: () => !isTop() || isPausingUpdate,
+			trim: true,
+		});
+	};
 
 	watch(visibility, () => {
 		if (visibility.value === 'hidden') {
 			isPausingUpdate = true;
+			hiddenSinceAt = Date.now();
 		} else {
+			const wasStaleHidden = hiddenSinceAt > 0 && Date.now() - hiddenSinceAt >= 30_000;
+			hiddenSinceAt = 0;
 			isPausingUpdate = false;
 			if (isTop() && paginator.queuedAheadItemsCount.value > 0) {
 				paginator.releaseQueue();
+			}
+			if (wasStaleHidden) {
+				catchUpStandaloneTimeline();
 			}
 		}
 	});
@@ -607,6 +628,20 @@ if (hasCacheEntry) {
 		}
 	};
 
+	let streamWasDisconnected = false;
+	const onStreamDisconnected = () => {
+		streamWasDisconnected = true;
+	};
+	const onStreamConnected = () => {
+		if (!streamWasDisconnected) return;
+		streamWasDisconnected = false;
+		catchUpStandaloneTimeline();
+	};
+	if (stream != null && typeof stream.on === 'function') {
+		stream.on('_disconnected_', onStreamDisconnected);
+		stream.on('_connected_', onStreamConnected);
+	}
+
 	const disconnectChannel = () => {
 		for (const key in connections) {
 			const conn = connections[key as keyof typeof connections];
@@ -616,7 +651,13 @@ if (hasCacheEntry) {
 			}
 		}
 	};
-	disconnectLegacyChannel = disconnectChannel;
+	disconnectLegacyChannel = () => {
+		disconnectChannel();
+		if (stream != null && typeof stream.off === 'function') {
+			stream.off('_disconnected_', onStreamDisconnected);
+			stream.off('_connected_', onStreamConnected);
+		}
+	};
 
 	if (store.s.realtimeMode) {
 		connectChannel();

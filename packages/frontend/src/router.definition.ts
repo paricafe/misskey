@@ -4,6 +4,7 @@
  */
 
 import { defineAsyncComponent } from 'vue';
+import { CHUNK_IMPORT_TIMEOUT_MS, isChunkLoadError, isNavigatorOnline } from '@@/js/network.js';
 import type { AsyncComponentLoader } from 'vue';
 import type { RouteDef } from '@/lib/nirax.js';
 import { $i, iAmModerator } from '@/i.js';
@@ -15,6 +16,14 @@ export const page = (loader: AsyncComponentLoader) => defineAsyncComponent({
 	loader: loader,
 	loadingComponent: MkLoading,
 	errorComponent: MkError,
+	timeout: CHUNK_IMPORT_TIMEOUT_MS,
+	onError(error, retry, fail, attempts) {
+		if (attempts <= 2 && isNavigatorOnline() && isChunkLoadError(error)) {
+			window.setTimeout(retry, attempts * 300);
+			return;
+		}
+		fail();
+	},
 });
 
 function chatPage(...args: Parameters<typeof page>) {

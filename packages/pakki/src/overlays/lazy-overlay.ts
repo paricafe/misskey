@@ -4,6 +4,7 @@
  */
 
 import { createElement, useEffect, useRef, useState } from 'react';
+import { retryDynamicImport } from '@@/js/network.js';
 import type { ComponentType, ReactElement } from 'react';
 import { pakkiWaiting, registerOverlayClearListenerForTest } from './PakkiOverlayHost.js';
 
@@ -111,7 +112,7 @@ export function loadLazyPakkiOverlay<P extends object>(
 	if (inflight) return inflight;
 	let promise: Promise<ComponentType<P>>;
 	try {
-		promise = Promise.resolve(loader());
+		promise = retryDynamicImport(() => Promise.resolve(loader()));
 	} catch (err) {
 		return Promise.reject(err);
 	}

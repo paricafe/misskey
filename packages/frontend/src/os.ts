@@ -5,7 +5,8 @@
 
 import { markRaw, ref, defineAsyncComponent, nextTick } from 'vue';
 import * as Misskey from 'misskey-js';
-import type { Component, MaybeRef } from 'vue';
+import { CHUNK_IMPORT_TIMEOUT_MS, isChunkLoadError, isNavigatorOnline, retryDynamicImport } from '@@/js/network.js';
+import type { AsyncComponentLoader, Component, MaybeRef } from 'vue';
 import type { ComponentEmit, ComponentProps as CP } from 'vue-component-type-helpers';
 import type { Form, GetFormResultType } from '@/utility/form.js';
 import type { MenuItem } from '@/types/menu.js';
@@ -44,9 +45,12 @@ export const apiWithDialog = (<E extends keyof Misskey.Endpoints>(
 ) => {
 	const promise = misskeyApi(endpoint, data, token);
 	promiseDialog(promise, null, async (err) => {
+		const errCode = typeof err?.code === 'string' ? err.code : '';
+		const errMsg = typeof err?.message === 'string' ? err.message : String(err ?? i18n.ts.somethingHappened);
+		const errId = typeof err?.id === 'string' ? err.id : '';
 		let title: string | undefined;
-		let text = err.message + '\n' + err.id;
-		if (err.code === 'INTERNAL_ERROR') {
+		let text = errId ? `${errMsg}\n${errId}` : errMsg;
+		if (errCode === 'INTERNAL_ERROR') {
 			title = i18n.ts.internalServerError;
 			text = i18n.ts.internalServerErrorDescription;
 			const date = new Date().toISOString();
@@ -64,27 +68,30 @@ export const apiWithDialog = (<E extends keyof Misskey.Endpoints>(
 				}],
 			});
 			if (result === 'copy') {
-				copyToClipboard(`Endpoint: ${endpoint}\nInfo: ${JSON.stringify(err.info)}\nDate: ${date}`);
+				copyToClipboard(`Endpoint: ${endpoint}\nInfo: ${JSON.stringify(err?.info)}\nDate: ${date}`);
 			}
 			return;
-		} else if (err.code === 'RATE_LIMIT_EXCEEDED') {
+		} else if (errCode === 'RATE_LIMIT_EXCEEDED') {
 			title = i18n.ts.cannotPerformTemporary;
 			text = i18n.ts.cannotPerformTemporaryDescription;
-		} else if (err.code === 'INVALID_PARAM') {
+		} else if (errCode === 'INVALID_PARAM') {
 			title = i18n.ts.invalidParamError;
 			text = i18n.ts.invalidParamErrorDescription;
-		} else if (err.code === 'ROLE_PERMISSION_DENIED') {
+		} else if (errCode === 'ROLE_PERMISSION_DENIED') {
 			title = i18n.ts.permissionDeniedError;
 			text = i18n.ts.permissionDeniedErrorDescription;
-		} else if (err.code.startsWith('TOO_MANY')) {
+		} else if (errCode.startsWith('TOO_MANY')) {
 			title = i18n.ts.youCannotCreateAnymore;
-			text = `${i18n.ts.error}: ${err.id}`;
-		} else if (err.message.startsWith('Unexpected token')) {
+			text = `${i18n.ts.error}: ${errId}`;
+		} else if (errCode === 'INVALID_PROXY_RESPONSE' || errMsg.startsWith('Unexpected token')) {
 			title = i18n.ts.gotInvalidResponseError;
 			text = i18n.ts.gotInvalidResponseErrorDescription;
-		} else if (customErrors && customErrors[err.id] != null) {
-			title = customErrors[err.id].title;
-			text = customErrors[err.id].text;
+		} else if (errCode === 'PROXY_GATEWAY_ERROR' || errCode === 'NETWORK_TIMEOUT') {
+			title = i18n.ts.somethingHappened;
+			text = errMsg;
+		} else if (customErrors && errId && customErrors[errId] != null) {
+			title = customErrors[errId].title;
+			text = customErrors[errId].text;
 		}
 		alert({
 			type: 'error',
@@ -216,7 +223,7 @@ export async function popupAsyncWithDialog<T extends Component>(
 	}, 100);
 
 	try {
-		component = await componentFetching;
+		component = await retryDynamicImport(() => componentFetching, { maxRetries: 0 });
 	} catch (err) {
 		window.clearTimeout(timer);
 		closeWaiting();
@@ -528,10 +535,33 @@ export function waiting(options: { text?: string } = {}) {
 	return done;
 }
 
+function defineResilientDialog<T extends Component>(loader: AsyncComponentLoader<T>, onFatalError?: () => void) {
+	return defineAsyncComponent({
+		loader,
+		timeout: CHUNK_IMPORT_TIMEOUT_MS,
+		onError(error, retry, fail, attempts) {
+			if (attempts <= 2 && isNavigatorOnline() && isChunkLoadError(error)) {
+				window.setTimeout(retry, attempts * 300);
+				return;
+			}
+			fail();
+			onFatalError?.();
+		},
+	});
+}
+
 export function form<F extends Form>(title: string, f: F): Promise<{ canceled: true, result?: undefined } | { canceled?: false, result: GetFormResultType<F> }> {
 	return new Promise(resolve => {
-		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkFormDialog.vue')), { title, form: f }, {
+		let settled = false;
+		const { dispose } = popup(defineResilientDialog(() => import('@/components/MkFormDialog.vue'), () => {
+			if (!settled) {
+				settled = true;
+				resolve({ canceled: true });
+			}
+			dispose();
+		}), { title, form: f }, {
 			done: result => {
+				settled = true;
 				resolve(result as { canceled?: false, result: GetFormResultType<F> });
 			},
 			closed: () => dispose(),
@@ -540,12 +570,20 @@ export function form<F extends Form>(title: string, f: F): Promise<{ canceled: t
 }
 
 export async function selectUser(opts: { includeSelf?: boolean; localOnly?: boolean; } = {}): Promise<Misskey.entities.UserLite> {
-	return new Promise(resolve => {
-		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkUserSelectDialog.vue')), {
+	return new Promise((resolve, reject) => {
+		let settled = false;
+		const { dispose } = popup(defineResilientDialog(() => import('@/components/MkUserSelectDialog.vue'), () => {
+			if (!settled) {
+				settled = true;
+				reject(new Error('Failed to load MkUserSelectDialog'));
+			}
+			dispose();
+		}), {
 			includeSelf: opts.includeSelf,
 			localOnly: opts.localOnly,
 		}, {
 			ok: user => {
+				settled = true;
 				resolve(user);
 			},
 			closed: () => dispose(),
@@ -558,11 +596,20 @@ export async function selectRole(params: ComponentProps<typeof MkRoleSelectDialo
 	{ canceled: false; result: Misskey.entities.Role[] }
 > {
 	return new Promise((resolve) => {
-		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkRoleSelectDialog.vue')), params, {
+		let settled = false;
+		const { dispose } = popup(defineResilientDialog(() => import('@/components/MkRoleSelectDialog.vue'), () => {
+			if (!settled) {
+				settled = true;
+				resolve({ canceled: true, result: undefined });
+			}
+			dispose();
+		}), params, {
 			done: roles => {
+				settled = true;
 				resolve({ canceled: false, result: roles });
 			},
 			close: () => {
+				settled = true;
 				resolve({ canceled: true, result: undefined });
 			},
 			closed: () => dispose(),
@@ -571,12 +618,20 @@ export async function selectRole(params: ComponentProps<typeof MkRoleSelectDialo
 }
 
 export async function pickEmoji(anchorElement: HTMLElement, opts: ComponentProps<typeof MkEmojiPickerDialog_TypeReferenceOnly>): Promise<string> {
-	return new Promise(resolve => {
-		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkEmojiPickerDialog.vue')), {
+	return new Promise((resolve, reject) => {
+		let settled = false;
+		const { dispose } = popup(defineResilientDialog(() => import('@/components/MkEmojiPickerDialog.vue'), () => {
+			if (!settled) {
+				settled = true;
+				reject(new Error('Failed to load MkEmojiPickerDialog'));
+			}
+			dispose();
+		}), {
 			anchorElement,
 			...opts,
 		}, {
 			done: emoji => {
+				settled = true;
 				resolve(emoji);
 			},
 			closed: () => dispose(),
@@ -587,12 +642,20 @@ export async function pickEmoji(anchorElement: HTMLElement, opts: ComponentProps
 export async function cropImageFile<F extends File | Blob>(imageFile: F, options: {
 	aspectRatio: number | null;
 }): Promise<F> {
-	return new Promise(resolve => {
-		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkCropperDialog.vue')), {
+	return new Promise((resolve, reject) => {
+		let settled = false;
+		const { dispose } = popup(defineResilientDialog(() => import('@/components/MkCropperDialog.vue'), () => {
+			if (!settled) {
+				settled = true;
+				reject(new Error('Failed to load MkCropperDialog'));
+			}
+			dispose();
+		}), {
 			imageFile: imageFile,
 			aspectRatio: options.aspectRatio,
 		}, {
 			ok: x => {
+				settled = true;
 				resolve(x as F);
 			},
 			closed: () => dispose(),

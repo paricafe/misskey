@@ -84,9 +84,7 @@ function setIframeIdHandler(event: MessageEvent) {
 
 window.addEventListener('message', setIframeIdHandler);
 
-try {
-	await fetchCustomEmojis();
-} catch (err) { }
+void fetchCustomEmojis().catch(() => {});
 
 const app = createApp(
 	defineAsyncComponent(() => import('@/ui.vue')),

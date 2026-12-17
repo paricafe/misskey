@@ -30,16 +30,45 @@
 	}
 
 	const supportedLangs = LANGS;
+	function resolveSupportedBrowserLang() {
+		const supportedByLower = new Map();
+		const supportedByPrimary = new Map();
+		for (const code of supportedLangs) {
+			if (typeof code !== 'string' || code.length === 0) continue;
+			const lower = code.toLowerCase();
+			supportedByLower.set(lower, code);
+			const primary = lower.split('-')[0];
+			if (!supportedByPrimary.has(primary)) {
+				supportedByPrimary.set(primary, code);
+			}
+		}
+		const candidates = typeof navigator !== 'undefined'
+			? (Array.isArray(navigator.languages) && navigator.languages.length > 0
+				? [...navigator.languages, navigator.language]
+				: [navigator.language])
+			: [];
+		for (const raw of candidates) {
+			if (typeof raw !== 'string') continue;
+			const normalized = raw.trim().replace(/_/g, '-').toLowerCase();
+			if (!normalized) continue;
+			const exact = supportedByLower.get(normalized);
+			if (exact) return exact;
+			const parts = normalized.split('-');
+			const primary = parts[0];
+			if (primary === 'zh') {
+				const isTraditional = parts.includes('hant') || parts.includes('tw') || parts.includes('hk') || parts.includes('mo');
+				const matchedZh = supportedByLower.get(isTraditional ? 'zh-tw' : 'zh-cn');
+				if (matchedZh) return matchedZh;
+			}
+			const primaryMatch = supportedByPrimary.get(primary);
+			if (primaryMatch) return primaryMatch;
+		}
+		return 'en-US';
+	}
 	/** @type { string } */
 	let lang = localStorage.getItem('lang');
 	if (lang == null || !supportedLangs.includes(lang)) {
-		if (supportedLangs.includes(navigator.language)) {
-			lang = navigator.language;
-		} else {
-			lang = supportedLangs.find(x => x.split('-')[0] === navigator.language);
-
-			if (lang == null) lang = 'en-US';
-		}
+		lang = resolveSupportedBrowserLang();
 	}
 
 	if (lang == null || lang.toString == null || lang.toString() === 'null') {
@@ -102,6 +131,8 @@
 		} catch {
 			return false;
 		}
+		const controller = typeof AbortController === 'function' ? new AbortController() : null;
+		const timer = controller ? window.setTimeout(() => controller.abort(), 5000) : null;
 		try {
 			const res = await fetch('/api/meta', {
 				method: 'POST',
@@ -109,6 +140,7 @@
 				body: '{"detail":false}',
 				credentials: 'omit',
 				cache: 'no-store',
+				...(controller ? { signal: controller.signal } : {}),
 			});
 			if (!res.ok) return false;
 			const meta = await res.json();
@@ -121,6 +153,8 @@
 				return true;
 			}
 		} catch {
+		} finally {
+			if (timer != null) window.clearTimeout(timer);
 		}
 		return false;
 	}
@@ -130,6 +164,16 @@
 			.catch(async e => {
 				console.error(e);
 				if (await tryRecoverFromBuildMismatch()) return;
+				if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+					try {
+						await new Promise(resolve => window.setTimeout(resolve, 400));
+						const retrySep = appEntryUrl.includes('?') ? '&' : '?';
+						await import(`${appEntryUrl}${retrySep}retry=${Date.now()}`);
+						return;
+					} catch (retryErr) {
+						console.error(retryErr);
+					}
+				}
 				renderError('APP_IMPORT');
 			});
 	}

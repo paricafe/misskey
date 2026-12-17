@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { retryDynamicImport } from '@@/js/network.js';
+
 let postForm: Promise<typeof import('@/components/MkPostFormDialog.vue')> | null = null;
 let emojiPicker: Promise<typeof import('@/components/MkEmojiPickerDialog.vue')> | null = null;
 let loadedPostForm: typeof import('@/components/MkPostFormDialog.vue')['default'] | undefined;
@@ -17,7 +19,7 @@ export function getEmojiPicker() {
 }
 
 export function loadPostForm() {
-	return postForm ??= import('@/components/MkPostFormDialog.vue').then(module => {
+	return postForm ??= retryDynamicImport(() => import('@/components/MkPostFormDialog.vue')).then(module => {
 		loadedPostForm = module.default;
 		return module;
 	}).catch(error => {
@@ -27,7 +29,7 @@ export function loadPostForm() {
 }
 
 export function loadEmojiPicker() {
-	return emojiPicker ??= import('@/components/MkEmojiPickerDialog.vue').then(module => {
+	return emojiPicker ??= retryDynamicImport(() => import('@/components/MkEmojiPickerDialog.vue')).then(module => {
 		loadedEmojiPicker = module.default;
 		return module;
 	}).catch(error => {

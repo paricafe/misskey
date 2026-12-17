@@ -10,6 +10,7 @@ export class Cache<T> {
 	public value = ref<T | undefined>();
 	private lifetime: number;
 	private fetcher: () => Promise<T>;
+	private inFlight: Promise<T> | null = null;
 
 	constructor(lifetime: Cache<never>['lifetime'], fetcher: () => Promise<T>) {
 		this.lifetime = lifetime;
@@ -40,9 +41,21 @@ export class Cache<T> {
 		if (cachedValue !== undefined) {
 			return cachedValue;
 		}
+		if (this.inFlight != null) {
+			return this.inFlight;
+		}
 
-		const value = await this.fetcher();
-		this.set(value);
-		return value;
+		const pending = this.fetcher()
+			.then((value) => {
+				this.set(value);
+				return value;
+			})
+			.finally(() => {
+				if (this.inFlight === pending) {
+					this.inFlight = null;
+				}
+			});
+		this.inFlight = pending;
+		return pending;
 	}
 }

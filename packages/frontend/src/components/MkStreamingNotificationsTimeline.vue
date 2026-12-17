@@ -200,6 +200,7 @@ function reload() {
 }
 
 let connection: Misskey.IChannelConnection<Misskey.Channels['main']> | null = null;
+let detachStreamRecovery: (() => void) | null = null;
 
 onMounted(() => {
 	paginator.init();
@@ -211,13 +212,58 @@ onMounted(() => {
 	}
 
 	if (store.s.realtimeMode) {
-		connection = useStream().useChannel('main');
+		const stream = useStream();
+		connection = stream.useChannel('main');
 		connection.on('notification', onNotification);
 		connection.on('notificationFlushed', reload);
+
+		let wasDisconnected = false;
+		let hiddenAt = 0;
+		const catchUpNotifications = () => {
+			if (paginator.fetching.value) return;
+			if (paginator.error.value && paginator.items.value.length === 0) {
+				void paginator.init();
+				return;
+			}
+			if (paginator.items.value.length === 0) return;
+			void paginator.fetchNewer({ catchUp: true, trim: true });
+		};
+		const onDisconnected = () => {
+			wasDisconnected = true;
+		};
+		const onConnected = () => {
+			if (!wasDisconnected) return;
+			wasDisconnected = false;
+			catchUpNotifications();
+		};
+		const onVisibilityChange = () => {
+			if (window.document.visibilityState === 'hidden') {
+				hiddenAt = Date.now();
+			} else if (hiddenAt > 0 && Date.now() - hiddenAt >= 30_000) {
+				hiddenAt = 0;
+				catchUpNotifications();
+			} else {
+				hiddenAt = 0;
+			}
+		};
+		if (typeof stream.on === 'function') {
+			stream.on('_disconnected_', onDisconnected);
+			stream.on('_connected_', onConnected);
+		}
+		window.document.addEventListener('visibilitychange', onVisibilityChange);
+		detachStreamRecovery = () => {
+			if (typeof stream.off === 'function') {
+				stream.off('_disconnected_', onDisconnected);
+				stream.off('_connected_', onConnected);
+			}
+			window.document.removeEventListener('visibilitychange', onVisibilityChange);
+		};
 	}
 });
 
 onUnmounted(() => {
+	detachStreamRecovery?.();
+	detachStreamRecovery = null;
 	if (connection) connection.dispose();
 	if (notificationFrame != null) {
 		window.cancelAnimationFrame(notificationFrame);

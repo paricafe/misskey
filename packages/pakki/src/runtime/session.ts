@@ -6,6 +6,7 @@
 import { compareVersions, validate } from 'compare-versions';
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, version } from '@@/js/config.js';
+import { BACKGROUND_API_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
 import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import type * as Misskey from 'misskey-js';
@@ -332,56 +333,86 @@ export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
 	}
 }
 
+let refreshInstanceInFlight: Promise<Misskey.entities.MetaDetailed> | null = null;
+let refreshAccountInFlight: Promise<AccountWithToken | null> | null = null;
+let refreshEmojisInFlight: Promise<Misskey.entities.EmojiSimple[]> | null = null;
+
 export async function refreshInstanceIfStale(force = false): Promise<Misskey.entities.MetaDetailed> {
 	const fetchedAt = Number.parseInt(pakkiStorage.getItem('instanceApiFetchedAt') ?? '0', 10) || 0;
 	if (!force && fetchedAt > 0 && Date.now() - fetchedAt < 1000 * 60 * 60 && currentInstance.version) {
 		return currentInstance;
 	}
-	try {
-		const res = await window.fetch(`${apiUrl}/meta`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ detail: true }),
-		});
-		if (res.ok) {
-			const meta = (await res.json()) as Misskey.entities.MetaDetailed;
-			setInstance(meta);
+	if (!force && refreshInstanceInFlight) return refreshInstanceInFlight;
+	const pending = (async () => {
+		try {
+			const res = await fetchWithTimeout(
+				`${apiUrl}/meta`,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ detail: true }),
+					priority: 'low',
+				},
+				BACKGROUND_API_TIMEOUT_MS,
+				(input, init) => window.fetch(input, init),
+			);
+			if (res.ok) {
+				const meta = (await res.json()) as Misskey.entities.MetaDetailed;
+				setInstance(meta);
+			}
+		} catch {
 		}
-	} catch {
-	}
-	return currentInstance;
+		return currentInstance;
+	})().finally(() => {
+		if (refreshInstanceInFlight === pending) refreshInstanceInFlight = null;
+	});
+	if (!force) refreshInstanceInFlight = pending;
+	return pending;
 }
 
 export async function refreshCurrentAccount(): Promise<AccountWithToken | null> {
 	if (isSigningOut() || !currentAccount?.token) return null;
+	if (refreshAccountInFlight) return refreshAccountInFlight;
 	const expectedId = currentAccount.id;
 	const expectedToken = currentAccount.token;
-	try {
-		const res = await window.fetch(`${apiUrl}/i`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ i: expectedToken }),
-		});
-		if (!res.ok) return currentAccount;
-		const fresh = (await res.json()) as Misskey.entities.MeDetailed;
-		const storedNow = readInitialAccount();
-		if (
-			isSigningOut()
-			|| !currentAccount
-			|| currentAccount.id !== expectedId
-			|| currentAccount.token !== expectedToken
-			|| !storedNow
-			|| storedNow.id !== expectedId
-			|| storedNow.token !== expectedToken
-		) {
-			return null;
+	const pending = (async () => {
+		try {
+			const res = await fetchWithTimeout(
+				`${apiUrl}/i`,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ i: expectedToken }),
+					priority: 'low',
+				},
+				BACKGROUND_API_TIMEOUT_MS,
+				(input, init) => window.fetch(input, init),
+			);
+			if (!res.ok) return currentAccount;
+			const fresh = (await res.json()) as Misskey.entities.MeDetailed;
+			const storedNow = readInitialAccount();
+			if (
+				isSigningOut()
+				|| !currentAccount
+				|| currentAccount.id !== expectedId
+				|| currentAccount.token !== expectedToken
+				|| !storedNow
+				|| storedNow.id !== expectedId
+				|| storedNow.token !== expectedToken
+			) {
+				return null;
+			}
+			const merged: AccountWithToken = { ...fresh, token: expectedToken };
+			setAccount(merged);
+			return merged;
+		} catch {
+			return isSigningOut() ? null : currentAccount;
 		}
-		const merged: AccountWithToken = { ...fresh, token: expectedToken };
-		setAccount(merged);
-		return merged;
-	} catch {
-		return isSigningOut() ? null : currentAccount;
-	}
+	})().finally(() => {
+		if (refreshAccountInFlight === pending) refreshAccountInFlight = null;
+	});
+	refreshAccountInFlight = pending;
+	return pending;
 }
 
 export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.entities.EmojiSimple[]> {
@@ -389,26 +420,44 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 	if (!force) {
 		const cached = pakkiStorage.getItemAsJson<Misskey.entities.EmojiSimple[]>('emojis');
 		const lastAt = Number.parseInt(pakkiStorage.getItem('lastEmojisFetchedAt') ?? '0', 10) || 0;
-		if (Array.isArray(cached) && cached.length > 0 && Date.now() - lastAt < 1000 * 60 * 60) {
-			applyCustomEmojisInMemory(cached);
-			return customEmojisList;
-		}
-	}
-	try {
-		const res = await window.fetch(`${apiUrl}/emojis`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({}),
-		});
-		if (res.ok) {
-			const data = (await res.json()) as { emojis?: Misskey.entities.EmojiSimple[] };
-			if (Array.isArray(data.emojis)) {
-				setCustomEmojis(data.emojis);
+		if (Array.isArray(cached) && cached.length > 0) {
+			// Hydrate stale cached emojis immediately so slow/failed revalidation never blanks custom emojis.
+			if (customEmojisList.length === 0) {
+				applyCustomEmojisInMemory(cached);
+			}
+			if (Date.now() - lastAt < 1000 * 60 * 60) {
+				return customEmojisList;
 			}
 		}
-	} catch {
 	}
-	return customEmojisList;
+	if (!force && refreshEmojisInFlight) return refreshEmojisInFlight;
+	const pending = (async () => {
+		try {
+			const res = await fetchWithTimeout(
+				`${apiUrl}/emojis`,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({}),
+					priority: 'low',
+				},
+				BACKGROUND_API_TIMEOUT_MS,
+				(input, init) => window.fetch(input, init),
+			);
+			if (res.ok) {
+				const data = (await res.json()) as { emojis?: Misskey.entities.EmojiSimple[] };
+				if (Array.isArray(data.emojis)) {
+					setCustomEmojis(data.emojis);
+				}
+			}
+		} catch {
+		}
+		return customEmojisList;
+	})().finally(() => {
+		if (refreshEmojisInFlight === pending) refreshEmojisInFlight = null;
+	});
+	if (!force) refreshEmojisInFlight = pending;
+	return pending;
 }
 
 export async function loadAuthAccountEntries(): Promise<StoredAuthEntry[]> {

@@ -6,6 +6,7 @@
 import { defineAsyncComponent, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { apiUrl, host } from '@@/js/config.js';
+import { fetchWithRetry, parseJsonResponseSafe } from '@@/js/network.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
 import { get, del } from '@/utility/idb-proxy.js';
 import type { MenuItem } from '@/types/menu.js';
@@ -85,9 +86,10 @@ export async function removeAccount(host: string, id: AccountWithToken['id']) {
 
 const isAccountDeleted = Symbol('isAccountDeleted');
 
-function fetchAccount(token: string, id?: string, forceShowDialog?: boolean): Promise<Misskey.entities.MeDetailed> {
-	return new Promise((done, fail) => {
-		window.fetch(`${apiUrl}/i`, {
+async function fetchAccount(token: string, id?: string, forceShowDialog?: boolean): Promise<Misskey.entities.MeDetailed> {
+	const response = await fetchWithRetry(
+		`${apiUrl}/i`,
+		{
 			method: 'POST',
 			body: JSON.stringify({
 				i: token,
@@ -95,14 +97,24 @@ function fetchAccount(token: string, id?: string, forceShowDialog?: boolean): Pr
 			headers: {
 				'Content-Type': 'application/json',
 			},
-		})
-			.then(res => new Promise<Misskey.entities.MeDetailed | { error: Record<string, any> }>((done2, fail2) => {
-				if (res.status >= 500 && res.status < 600) {
-					return fail2(res);
-				}
-				res.json().then(done2, fail2);
-			}))
-			.then(async res => {
+		},
+		{
+			timeoutMs: 15_000,
+			retryable: true,
+			maxRetries: 1,
+			fetchImpl: (input, init) => window.fetch(input, init),
+		},
+	);
+	if (response.status >= 500 && response.status < 600) {
+		throw response;
+	}
+	const parsed = await parseJsonResponseSafe(response);
+	if (parsed.kind !== 'json' || !parsed.data || typeof parsed.data !== 'object') {
+		throw response;
+	}
+	const res = parsed.data as Misskey.entities.MeDetailed | { error: Record<string, any> };
+	const { promise, resolve: done, reject: fail } = Promise.withResolvers<Misskey.entities.MeDetailed>();
+	await Promise.resolve(res).then(async res => {
 				if ('error' in res) {
 					if (res.error.id === 'a8c724b3-6e9c-4b46-b1a8-bc3ed6258370') {
 						if (forceShowDialog || $i && (token === $i.token || id === $i.id)) {
@@ -138,7 +150,7 @@ function fetchAccount(token: string, id?: string, forceShowDialog?: boolean): Pr
 				}
 			})
 			.catch(fail);
-	});
+	return promise;
 }
 
 export function replaceCurrentAccountData(accountData: Misskey.entities.MeDetailed) {
@@ -179,10 +191,13 @@ export function updateCurrentAccount(accountData: Partial<Misskey.entities.MeDet
 	miLocalStorage.setItem('account', JSON.stringify($i));
 }
 
+let refreshAccountInFlight: Promise<void> | null = null;
+
 export async function refreshCurrentAccount() {
 	if (!$i) return;
+	if (refreshAccountInFlight) return refreshAccountInFlight;
 	const me = $i;
-	return fetchAccount($i.token, $i.id).then(replaceCurrentAccountData).catch(async reason => {
+	const pending = fetchAccount($i.token, $i.id).then(replaceCurrentAccountData).catch(async reason => {
 		if (reason === isAccountDeleted) {
 			await removeAccount(host, me.id);
 			const nextToken = Object.entries(store.s.accountTokens).find(([key]) => key.startsWith(host + '/'))?.[1];
@@ -192,7 +207,13 @@ export async function refreshCurrentAccount() {
 				await signout();
 			}
 		}
+	}).finally(() => {
+		if (refreshAccountInFlight === pending) {
+			refreshAccountInFlight = null;
+		}
 	});
+	refreshAccountInFlight = pending;
+	return pending;
 }
 
 export async function login(token: AccountWithToken['token'], redirect?: string) {

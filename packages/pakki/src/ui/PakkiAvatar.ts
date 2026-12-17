@@ -133,6 +133,7 @@ export function PakkiAvatar({
 			className: styles.avatarInner,
 			src,
 			alt: '',
+			loading: 'lazy',
 			decoding: 'async',
 			draggable: false,
 		}),
@@ -158,6 +159,8 @@ export function PakkiAvatar({
 				className: cx(styles.avatarDecoration, dec.blink && styles.avatarDecorationBlink),
 				src: dec.url,
 				alt: '',
+				loading: 'lazy',
+				decoding: 'async',
 				draggable: false,
 				'data-pakki-avatar-decoration': 'true',
 				style: {

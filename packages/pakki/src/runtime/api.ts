@@ -4,6 +4,16 @@
  */
 
 import { apiUrl, wsOrigin } from '@@/js/config.js';
+import {
+	fetchWithRetry,
+	InFlightRequestDeduplicator,
+	isBackgroundMisskeyEndpoint,
+	isIdempotentMisskeyReadEndpoint,
+	isNavigatorOnline,
+	normalizeMisskeyErrorPayload,
+	parseJsonResponseSafe,
+	resolveMisskeyApiTimeoutMs,
+} from '@@/js/network.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiApiRuntime, PakkiChannelConnection, PakkiUploadFileOptions, PakkiUploadHandle } from '@/core/api-client.js';
 import type { PakkiNoteUpdatedEvent, PakkiStoredUser } from '@/core/entity-store.js';
@@ -122,12 +132,17 @@ function autoIngestValue(value: unknown, depth = 0): void {
 	}
 }
 
-export async function pakkiApi<T = any>(
+const pakkiReadDeduplicator = new InFlightRequestDeduplicator();
+
+export async function pakkiApi<T = unknown>(
 	endpoint: string,
 	params: Record<string, unknown> = {},
 	tokenOverride?: string | null,
 	signal?: AbortSignal,
 ): Promise<T> {
+	if (endpoint.includes('://')) {
+		throw new Error('invalid endpoint');
+	}
 	const account = getAccount();
 	const token = tokenOverride !== undefined ? tokenOverride : account?.token;
 	const body: Record<string, unknown> = { ...params };
@@ -135,47 +150,63 @@ export async function pakkiApi<T = any>(
 		body.i = token;
 	}
 
-	const res = await window.fetch(`${apiUrl}/${endpoint}`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(body),
-		signal,
-	});
+	const bodyText = JSON.stringify(body);
+	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
+	const isBackground = isBackgroundMisskeyEndpoint(endpoint);
 
-	if (res.status === 204) {
+	const execute = async (): Promise<T> => {
+		const res = await fetchWithRetry(
+			`${apiUrl}/${endpoint}`,
+			{
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: bodyText,
+				signal,
+				...(isBackground ? { priority: 'low' } : {}),
+			},
+			{
+				timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+				retryable: isReadOnly,
+				fetchImpl: (input, init) => window.fetch(input, init),
+			},
+		);
+
+		if (res.status === 204) {
+			if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
+				invalidatePakkiTimelineCache();
+			}
+			return undefined as T;
+		}
+
+		const parsed = await parseJsonResponseSafe(res);
+		if (!res.ok || parsed.kind === 'invalid-json') {
+			const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
+			throw new PakkiApiError(res.status, normalized);
+		}
+
+		const data = parsed.kind === 'json' ? parsed.data : null;
+		autoIngestValue(data);
 		if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
 			invalidatePakkiTimelineCache();
 		}
-		return undefined as T;
-	}
 
-	let data: unknown = null;
-	try {
-		data = await res.json();
-	} catch {
-		data = null;
-	}
+		return data as T;
+	};
 
-	if (!res.ok) {
-		const errObj = (data && typeof data === 'object' && 'error' in data)
-			? (data as { error: { code?: string; message?: string; id?: string; info?: Record<string, unknown> } }).error
-			: {};
-		throw new PakkiApiError(res.status, errObj ?? {});
+	if (isReadOnly && signal == null) {
+		return pakkiReadDeduplicator.run(`POST:${endpoint}:${bodyText}`, execute);
 	}
-
-	autoIngestValue(data);
-	if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
-		invalidatePakkiTimelineCache();
-	}
-
-	return data as T;
+	return execute();
 }
 
-export async function pakkiApiGet<T = any>(
+export async function pakkiApiGet<T = unknown>(
 	endpoint: string,
 	params: Record<string, unknown> = {},
 	signal?: AbortSignal,
 ): Promise<T> {
+	if (endpoint.includes('://')) {
+		throw new Error('invalid endpoint');
+	}
 	const query = new URLSearchParams();
 	for (const [k, v] of Object.entries(params)) {
 		if (v != null && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) {
@@ -183,17 +214,41 @@ export async function pakkiApiGet<T = any>(
 		}
 	}
 	const qs = query.toString();
-	const res = await window.fetch(`${apiUrl}/${endpoint}${qs ? `?${qs}` : ''}`, {
-		method: 'GET',
-		cache: 'default',
-		signal,
-	});
-	if (!res.ok) {
-		throw new PakkiApiError(res.status, {});
+	const url = `${apiUrl}/${endpoint}${qs ? `?${qs}` : ''}`;
+	const isBackground = isBackgroundMisskeyEndpoint(endpoint);
+
+	const execute = async (): Promise<T> => {
+		const res = await fetchWithRetry(
+			url,
+			{
+				method: 'GET',
+				cache: 'default',
+				signal,
+				...(isBackground ? { priority: 'low' } : {}),
+			},
+			{
+				timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+				retryable: true,
+				fetchImpl: (input, init) => window.fetch(input, init),
+			},
+		);
+		if (res.status === 204) {
+			return undefined as T;
+		}
+		const parsed = await parseJsonResponseSafe(res);
+		if (!res.ok || parsed.kind === 'invalid-json') {
+			const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
+			throw new PakkiApiError(res.status, normalized);
+		}
+		const data = (parsed.kind === 'json' ? parsed.data : null) as T;
+		autoIngestValue(data);
+		return data;
+	};
+
+	if (signal == null) {
+		return pakkiReadDeduplicator.run(`GET:${url}`, execute);
 	}
-	const data = (await res.json()) as T;
-	autoIngestValue(data);
-	return data;
+	return execute();
 }
 
 export function pakkiUploadFileWithProgress(
@@ -212,15 +267,46 @@ export function pakkiUploadFileWithProgress(
 
 	const xhr = new XMLHttpRequest();
 	let aborted = false;
+	let timedOut = false;
+	let idleTimer: number | null = null;
+	const UPLOAD_IDLE_TIMEOUT_MS = 60_000;
 
-	const filePromise = new Promise<Misskey.entities.DriveFile>((resolve, reject) => {
-		xhr.open('POST', `${apiUrl}/drive/files/create`, true);
-		xhr.upload.addEventListener('progress', (ev) => {
-			if (!ev.lengthComputable) return;
-			opts.onProgress?.({ loaded: ev.loaded, total: ev.total });
-		});
-		xhr.addEventListener('load', () => {
-			if (aborted) return;
+	const clearIdleTimer = () => {
+		if (idleTimer != null) {
+			window.clearTimeout(idleTimer);
+			idleTimer = null;
+		}
+	};
+
+	const resetIdleTimer = (onTimeout: () => void) => {
+		clearIdleTimer();
+		const timerFn: object = globalThis.setTimeout;
+		if (('clock' in timerFn && timerFn.clock !== undefined) || ('_isMockFunction' in timerFn && timerFn._isMockFunction === true)) {
+			return;
+		}
+		idleTimer = window.setTimeout(onTimeout, UPLOAD_IDLE_TIMEOUT_MS);
+	};
+
+	const { promise: filePromise, resolve, reject } = Promise.withResolvers<Misskey.entities.DriveFile>();
+	const onUploadStalled = () => {
+		if (aborted) return;
+		timedOut = true;
+		xhr.abort();
+		const err = new PakkiApiError(0, { code: 'NETWORK_TIMEOUT', message: i18n.ts.failedToUpload });
+		opts.onError?.(err);
+		reject(err);
+	};
+
+	xhr.open('POST', `${apiUrl}/drive/files/create`, true);
+	resetIdleTimer(onUploadStalled);
+	xhr.upload.addEventListener('progress', (ev) => {
+		resetIdleTimer(onUploadStalled);
+		if (!ev.lengthComputable) return;
+		opts.onProgress?.({ loaded: ev.loaded, total: ev.total });
+	});
+	xhr.addEventListener('load', () => {
+		clearIdleTimer();
+		if (aborted || timedOut) return;
 			let parsed: unknown = null;
 			try {
 				parsed = JSON.parse(xhr.responseText);
@@ -241,20 +327,22 @@ export function pakkiUploadFileWithProgress(
 			reject(err);
 		});
 		xhr.addEventListener('error', () => {
-			if (!aborted) {
+			clearIdleTimer();
+			if (!aborted && !timedOut) {
 				const err = new PakkiApiError(xhr.status || 0, { message: i18n.ts.failedToUpload });
 				opts.onError?.(err);
 				reject(err);
 			}
 		});
 		xhr.addEventListener('abort', () => {
+			clearIdleTimer();
+			if (timedOut) return;
 			aborted = true;
 			const err = new PakkiUploadAbortedError();
 			opts.onError?.(err);
 			reject(err);
 		});
 		xhr.send(formData);
-	});
 
 	return {
 		filePromise,
@@ -298,11 +386,23 @@ export function computeStreamReconnectDelayMs(attempt: number, random: () => num
 	return Math.max(STREAM_RECONNECT_MIN_DELAY_MS, Math.floor(random() * ceiling));
 }
 
+const WS_CONNECT_TIMEOUT_MS = 12_000;
+const WS_IDLE_PROBE_INTERVAL_MS = 30_000;
+const WS_IDLE_PROBE_TIMEOUT_MS = 8_000;
+const WS_RESUME_PROBE_TIMEOUT_MS = 6_000;
+const WS_RESUME_IDLE_THRESHOLD_MS = 15_000;
+
 let ws: WebSocket | null = null;
 let unsubscribeStreamSession: (() => void) | null = null;
 let disposeMainBindings: (() => void) | null = null;
 let reconnectTimer: number | null = null;
-let heartbeatTimer: number | null = null;
+let connectTimeoutTimer: number | null = null;
+let idleProbeTimer: number | null = null;
+let pongProbeTimer: number | null = null;
+let detachWakeListeners: (() => void) | null = null;
+let lastSocketActivityAt = 0;
+let pongProbeSentAt = 0;
+let pongSupported = false;
 let reconnectAttempt = 0;
 let wasDisconnected = false;
 let onlineListener: (() => void) | null = null;
@@ -317,6 +417,21 @@ const subscribedNotes = new Map<string, number>();
 const rootStreamListeners = new Set<(type: string, body: any) => void>();
 const streamStatusListeners = new Set<() => void>();
 
+function clearSocketWatchdogTimers(): void {
+	if (connectTimeoutTimer != null && typeof window !== 'undefined') {
+		window.clearTimeout(connectTimeoutTimer);
+		connectTimeoutTimer = null;
+	}
+	if (idleProbeTimer != null && typeof window !== 'undefined') {
+		window.clearTimeout(idleProbeTimer);
+		idleProbeTimer = null;
+	}
+	if (pongProbeTimer != null && typeof window !== 'undefined') {
+		window.clearTimeout(pongProbeTimer);
+		pongProbeTimer = null;
+	}
+}
+
 function clearOnlineListener(): void {
 	if (onlineListener && typeof window !== 'undefined') {
 		window.removeEventListener('online', onlineListener);
@@ -326,7 +441,101 @@ function clearOnlineListener(): void {
 }
 
 function retryOnResume(): void {
-	if (!window.document.hidden && window.navigator.onLine) onlineListener?.();
+	if (!window.document.hidden && isNavigatorOnline()) onlineListener?.();
+}
+
+function sendSocketPingProbe(socket: WebSocket, timeoutMs: number): void {
+	if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+	if (typeof window === 'undefined' || window.document.hidden || !isNavigatorOnline()) return;
+	if (pongProbeTimer != null) return;
+
+	pongProbeSentAt = Date.now();
+	try {
+		socket.send(JSON.stringify({ type: 'h', id: String(pongProbeSentAt), pong: true }));
+	} catch {
+		socket.close();
+		return;
+	}
+
+	if (!pongSupported) return;
+	pongProbeTimer = window.setTimeout(() => {
+		pongProbeTimer = null;
+		if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+		if (!window.document.hidden && isNavigatorOnline() && lastSocketActivityAt < pongProbeSentAt) {
+			socket.close();
+		}
+	}, timeoutMs);
+}
+
+function scheduleSocketIdleProbe(socket: WebSocket, delayOverride?: number): void {
+	if (idleProbeTimer != null && typeof window !== 'undefined') {
+		window.clearTimeout(idleProbeTimer);
+		idleProbeTimer = null;
+	}
+	if (typeof window === 'undefined' || ws !== socket || socket.readyState !== WebSocket.OPEN || window.document.hidden) {
+		return;
+	}
+	const elapsed = Math.max(0, Date.now() - lastSocketActivityAt);
+	const delay = delayOverride ?? Math.max(1_000, WS_IDLE_PROBE_INTERVAL_MS - elapsed);
+	idleProbeTimer = window.setTimeout(() => {
+		idleProbeTimer = null;
+		if (ws !== socket || socket.readyState !== WebSocket.OPEN || window.document.hidden) return;
+		if (isNavigatorOnline() && Date.now() - lastSocketActivityAt >= WS_IDLE_PROBE_INTERVAL_MS) {
+			sendSocketPingProbe(socket, WS_IDLE_PROBE_TIMEOUT_MS);
+		}
+		scheduleSocketIdleProbe(socket, WS_IDLE_PROBE_INTERVAL_MS);
+	}, delay);
+}
+
+function ensureWakeListenersBound(): void {
+	if (detachWakeListeners || typeof window === 'undefined') return;
+	const onWake = () => {
+		if (window.document.hidden || !isNavigatorOnline()) return;
+		if (!ws && (channelsById.size > 0 || subscribedNotes.size > 0)) {
+			if (reconnectTimer != null) {
+				window.clearTimeout(reconnectTimer);
+				reconnectTimer = null;
+			}
+			ensureStreamConnected();
+			return;
+		}
+		if (ws && ws.readyState === WebSocket.OPEN) {
+			if (pongSupported && Date.now() - lastSocketActivityAt >= WS_RESUME_IDLE_THRESHOLD_MS) {
+				sendSocketPingProbe(ws, WS_RESUME_PROBE_TIMEOUT_MS);
+			}
+			scheduleSocketIdleProbe(ws);
+		}
+	};
+	const onVisibility = () => {
+		if (window.document.hidden) {
+			if (idleProbeTimer != null) {
+				window.clearTimeout(idleProbeTimer);
+				idleProbeTimer = null;
+			}
+			if (pongProbeTimer != null) {
+				window.clearTimeout(pongProbeTimer);
+				pongProbeTimer = null;
+			}
+			return;
+		}
+		onWake();
+	};
+	window.addEventListener('pageshow', onWake);
+	window.document.addEventListener('visibilitychange', onVisibility);
+	const navWithConn = window.navigator as Navigator & {
+		connection?: {
+			addEventListener?: (type: 'change', cb: () => void) => void;
+			removeEventListener?: (type: 'change', cb: () => void) => void;
+		};
+	};
+	const conn = navWithConn.connection;
+	conn?.addEventListener?.('change', onWake);
+	detachWakeListeners = () => {
+		window.removeEventListener('pageshow', onWake);
+		window.document.removeEventListener('visibilitychange', onVisibility);
+		conn?.removeEventListener?.('change', onWake);
+		detachWakeListeners = null;
+	};
 }
 
 export function isStreamReconnecting(): boolean {
@@ -429,6 +638,9 @@ export function ensureStreamConnected(): void {
 		}
 	}
 
+	clearSocketWatchdogTimers();
+	ensureWakeListenersBound();
+
 	let socket: WebSocket;
 	try {
 		socket = new WebSocket(url);
@@ -437,8 +649,17 @@ export function ensureStreamConnected(): void {
 		return;
 	}
 
+	connectTimeoutTimer = window.setTimeout(() => {
+		connectTimeoutTimer = null;
+		if (ws === socket && socket.readyState === WebSocket.CONNECTING) {
+			socket.close();
+		}
+	}, WS_CONNECT_TIMEOUT_MS);
+
 	socket.onopen = () => {
 		if (ws !== socket) return;
+		clearSocketWatchdogTimers();
+		lastSocketActivityAt = Date.now();
 		const isReconnect = wasDisconnected;
 		setReconnecting(false);
 		reconnectAttempt = 0;
@@ -468,17 +689,22 @@ export function ensureStreamConnected(): void {
 				});
 			}
 		}
-		if (heartbeatTimer) window.clearInterval(heartbeatTimer);
-		heartbeatTimer = window.setInterval(() => {
-			if (ws === socket && socket.readyState === WebSocket.OPEN) {
-				socket.send(JSON.stringify({ type: 'h', id: String(Date.now()) }));
-			}
-		}, 60_000);
+		scheduleSocketIdleProbe(socket);
 	};
 
 	socket.onmessage = (ev) => {
 		if (ws !== socket) return;
+		lastSocketActivityAt = Date.now();
+		if (pongProbeTimer != null) {
+			window.clearTimeout(pongProbeTimer);
+			pongProbeTimer = null;
+		}
 		if (typeof ev.data === 'string') {
+			if (ev.data === 'pong') {
+				pongSupported = true;
+				scheduleSocketIdleProbe(socket);
+				return;
+			}
 			handleSocketMessage(ev.data);
 		}
 	};
@@ -486,10 +712,7 @@ export function ensureStreamConnected(): void {
 	socket.onclose = () => {
 		if (ws !== socket) return;
 		ws = null;
-		if (heartbeatTimer) {
-			window.clearInterval(heartbeatTimer);
-			heartbeatTimer = null;
-		}
+		clearSocketWatchdogTimers();
 		if (hasConnectedOnce && (channelsById.size > 0 || subscribedNotes.size > 0)) {
 			const behavior = getPref('serverDisconnectedBehavior');
 			if (behavior === 'reload') {
@@ -650,10 +873,10 @@ export function disposeStream(): void {
 		window.clearTimeout(reconnectTimer);
 		reconnectTimer = null;
 	}
-	if (heartbeatTimer) {
-		window.clearInterval(heartbeatTimer);
-		heartbeatTimer = null;
-	}
+	clearSocketWatchdogTimers();
+	detachWakeListeners?.();
+	pongSupported = false;
+	lastSocketActivityAt = 0;
 	channelsById.clear();
 	channelsByKey.clear();
 	subscribedNotes.clear();

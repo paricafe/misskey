@@ -1,0 +1,255 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { act, createElement, Suspense } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setPakkiI18n } from '@/core/runtime.js';
+import { clearPakkiUrlPreviewCacheForTest, PakkiUrlPreview } from '@/note/PakkiUrlPreview.js';
+import { lazyNamedExport } from '@/pages/shared/lazy-route.js';
+import { connectStreamChannel, disposeStream, pakkiApi } from '@/runtime/api.js';
+import { ensurePakkiJson5Loaded } from '@/runtime/json5-bridge.js';
+import { fetchCustomEmojisIfNeeded, getCustomEmojis } from '@/runtime/session.js';
+import { pakkiStorage } from '@/runtime/storage.js';
+import { PakkiErrorBoundary } from '@/shell/PakkiErrorBoundary.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('Pakki weak-network and unstable-proxy resilience', () => {
+	beforeEach(() => {
+		setPakkiI18n(createTestPakkiI18n());
+		clearPakkiUrlPreviewCacheForTest();
+	});
+
+	afterEach(() => {
+		disposeStream();
+		clearPakkiUrlPreviewCacheForTest();
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('retries idempotent pakkiApi reads on 502 HTML gateway errors, coalesces concurrent reads, and does not retry mutations', async () => {
+		let readAttempts = 0;
+		let writeAttempts = 0;
+
+		vi.spyOn(window, 'fetch').mockImplementation(async (input) => {
+			const url = String(input);
+			if (url.endsWith('/users/show')) {
+				readAttempts += 1;
+				if (readAttempts === 1) {
+					return new Response('<html>502 Bad Gateway</html>', { status: 502 });
+				}
+				return new Response(JSON.stringify({
+					id: 'u-1',
+					username: 'alice',
+					host: null,
+					avatarUrl: '/a.png',
+				}), { status: 200 });
+			}
+			if (url.endsWith('/notes/create')) {
+				writeAttempts += 1;
+				return new Response('<html>503 Service Unavailable</html>', { status: 503 });
+			}
+			throw new Error(`Unexpected URL ${url}`);
+		});
+
+		const [u1, u2] = await Promise.all([
+			pakkiApi<{ id: string; username: string }>('users/show', { username: 'alice' }),
+			pakkiApi<{ id: string; username: string }>('users/show', { username: 'alice' }),
+		]);
+
+		expect(u1.username).toBe('alice');
+		expect(u2.username).toBe('alice');
+		expect(readAttempts).toBe(2);
+
+		await expect(pakkiApi('notes/create', { text: 'no duplicate post' })).rejects.toMatchObject({
+			status: 503,
+			code: 'PROXY_GATEWAY_ERROR',
+		});
+		expect(writeAttempts).toBe(1);
+	});
+
+	it('recovers lazyNamedExport routes when clicking PakkiErrorBoundary Retry after an initial chunk outage', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const onlineSpy = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+
+		let shouldFail = true;
+		let loaderCalls = 0;
+		const LazyDemoRoute = lazyNamedExport(async () => {
+			loaderCalls += 1;
+			if (shouldFail) {
+				throw new TypeError('Failed to fetch dynamically imported module');
+			}
+			return {
+				DemoPage: () => createElement('div', { 'data-testid': 'recovered-route' }, 'Route Ready'),
+			};
+		}, 'DemoPage');
+
+		const host = window.document.body.appendChild(window.document.createElement('div'));
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(
+					createElement(PakkiErrorBoundary, { label: 'route' },
+						createElement(Suspense, { fallback: createElement('div', null, 'Loading...') },
+							createElement(LazyDemoRoute, {}),
+						),
+					),
+				);
+			});
+
+			expect(loaderCalls).toBe(1);
+			const retryBtn = host.querySelector('button');
+			expect(retryBtn).not.toBeNull();
+
+			// Connection recovers; clicking Retry must invoke loader() again rather than re-throwing cached React.lazy rejection.
+			onlineSpy.mockReturnValue(true);
+			shouldFail = false;
+			await act(async () => {
+				retryBtn!.click();
+			});
+
+			expect(loaderCalls).toBe(2);
+			expect(host.querySelector('[data-testid="recovered-route"]')?.textContent).toBe('Route Ready');
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+		}
+	});
+
+	it('does not permanently cache negative URL previews on transient 502 proxy errors', async () => {
+		let previewCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async () => {
+			previewCalls += 1;
+			if (previewCalls === 1) {
+				return new Response('Bad Gateway', { status: 502 });
+			}
+			return new Response(JSON.stringify({
+				url: 'https://example.org/post',
+				title: 'Recovered Preview Title',
+				description: 'Loaded after proxy recovery',
+				icon: null,
+				thumbnail: null,
+				sitename: 'example.org',
+				sensitive: false,
+				player: { url: null, width: null, height: null, allow: [] },
+			}), { status: 200 });
+		});
+
+		const host = window.document.body.appendChild(window.document.createElement('div'));
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(createElement(PakkiUrlPreview, { url: 'https://example.org/post' }));
+			});
+			expect(previewCalls).toBe(1);
+
+			// Remounting the same URL after transient 502 must re-fetch rather than serving a poisoned null cache entry.
+			await act(async () => {
+				root.render(createElement('div'));
+			});
+			await act(async () => {
+				root.render(createElement(PakkiUrlPreview, { url: 'https://example.org/post' }));
+			});
+			expect(previewCalls).toBe(2);
+			expect(host.textContent).toContain('Recovered Preview Title');
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+		}
+	});
+
+	it('hydrates stale cached custom emojis immediately when background revalidation fails', async () => {
+		const staleEmoji = {
+			name: 'blobcat',
+			category: 'cats',
+			url: 'https://example.org/blobcat.webp',
+			aliases: ['cat'],
+		};
+		const storage = new Map<string, string>([
+			['emojis', JSON.stringify([staleEmoji])],
+			['lastEmojisFetchedAt', String(Date.now() - 2 * 60 * 60 * 1000)],
+		]);
+		vi.spyOn(pakkiStorage, 'getItem').mockImplementation((k) => storage.get(k) ?? null);
+		vi.spyOn(pakkiStorage, 'getItemAsJson').mockImplementation((k) => {
+			const raw = storage.get(k);
+			return raw ? JSON.parse(raw) : null;
+		});
+		vi.spyOn(window, 'fetch').mockRejectedValue(new TypeError('Proxy connection reset'));
+
+		const emojis = await fetchCustomEmojisIfNeeded();
+		expect(emojis.some(e => e.name === 'blobcat')).toBe(true);
+		expect(getCustomEmojis().some(e => e.name === 'blobcat')).toBe(true);
+	});
+
+	it('recovers stalled WebSocket handshakes and dead zombie sockets via pong liveness watchdog', () => {
+		vi.useFakeTimers();
+
+		class WatchdogSocket {
+			public static readonly CONNECTING = 0;
+			public static readonly OPEN = 1;
+			public static readonly CLOSED = 3;
+			public static instances: WatchdogSocket[] = [];
+			public readyState = WatchdogSocket.CONNECTING;
+			public sent: string[] = [];
+			public onopen: (() => void) | null = null;
+			public onmessage: ((ev: { data: string }) => void) | null = null;
+			public onclose: (() => void) | null = null;
+			public onerror: (() => void) | null = null;
+
+			constructor(public readonly url: string) {
+				WatchdogSocket.instances.push(this);
+			}
+
+			public open(): void {
+				this.readyState = WatchdogSocket.OPEN;
+				this.onopen?.();
+			}
+
+			public send(data: string): void {
+				this.sent.push(data);
+			}
+
+			public close(): void {
+				if (this.readyState === WatchdogSocket.CLOSED) return;
+				this.readyState = WatchdogSocket.CLOSED;
+				this.onclose?.();
+			}
+		}
+
+		vi.stubGlobal('WebSocket', WatchdogSocket);
+
+		const disconnect = connectStreamChannel('homeTimeline', undefined, () => {});
+		expect(WatchdogSocket.instances).toHaveLength(1);
+
+		// 1. First socket hangs in CONNECTING for 12s -> closed by handshake watchdog and reconnected
+		vi.advanceTimersByTime(12_000);
+		expect(WatchdogSocket.instances[0]!.readyState).toBe(WatchdogSocket.CLOSED);
+		vi.advanceTimersByTime(2_000);
+		expect(WatchdogSocket.instances).toHaveLength(2);
+
+		// 2. Second socket opens, confirms pong support on first 30s idle probe, then goes zombie on next idle cycle
+		const second = WatchdogSocket.instances[1]!;
+		second.open();
+		vi.advanceTimersByTime(30_000);
+		expect(second.sent.some(msg => msg.includes('"type":"h"') && msg.includes('"pong":true'))).toBe(true);
+		second.onmessage?.({ data: 'pong' });
+
+		// Next 30s idle -> sends ping -> no pong within 8s -> socket closed & reconnect scheduled
+		vi.advanceTimersByTime(30_000);
+		expect(second.readyState).toBe(WatchdogSocket.OPEN);
+		vi.advanceTimersByTime(8_000);
+		expect(second.readyState).toBe(WatchdogSocket.CLOSED);
+
+		disconnect();
+	});
+
+	it('ensurePakkiJson5Loaded loads cleanly', async () => {
+		const codec = await ensurePakkiJson5Loaded();
+		expect(codec.parse('{ a: 1, }')).toEqual({ a: 1 });
+	});
+});
