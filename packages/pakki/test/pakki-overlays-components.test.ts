@@ -356,13 +356,14 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(read('compose-dock')).toBe('516px');
 		expect(read('compose-edge')).toBe('516px');
 		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '260ms');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
 		resize(504, mode === 'layout' ? 0 : 16);
 		expect(modalRoot.style.getPropertyValue('--pakki-compose-top')).toBe(mode === 'layout' ? '0px' : '16px');
 		expect(read('compose-top')).toBe('0px');
 		expect(read('compose-dock')).toBe('492px');
 		expect(read('compose-edge')).toBe(mode === 'layout' ? '492px' : '508px');
 		expect(read('compose-limit')).toBe('480px');
-		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '244ms');
+		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '260ms');
 		act(() => { vi.advanceTimersByTime(260); });
 		resize(500, mode === 'layout' ? 0 : 16);
 		expect(read('compose-dock')).toBe('488px');
@@ -641,6 +642,55 @@ describe('Batch 1.2 overlay React components', () => {
 		act(() => { vi.advanceTimersByTime(280); });
 		expect(onOpened).toHaveBeenCalledOnce();
 		expect(dialog.classList.contains(modalStyles.modalMobileEnter)).toBe(false);
+	});
+
+	it('preserves active lift-time across progressive multi-frame iOS keyboard rise and taller IME retargeting without extra root reflows', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerHeight', 844);
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		window.document.body.appendChild(app);
+		const button = window.document.createElement('button');
+		button.dataset.pakkiMobileFab = 'true';
+		window.document.body.appendChild(button);
+		vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(324, 716, 52, 52));
+
+		mount(createElement(PakkiModal, {
+			preferType: 'dialog', dialogOrigin: button,
+		}, createElement('div', {
+			ref: (el: HTMLDivElement | null) => {
+				if (el) vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(14, 569, 362, 199));
+			},
+		}, createElement('textarea'))));
+
+		const dialog = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="dialog"]')!;
+		const surface = dialog.querySelector('textarea')!.parentElement!;
+		const rootRectSpy = vi.spyOn(dialog, 'getBoundingClientRect');
+		const setPropSpy = vi.spyOn(surface.style, 'setProperty');
+
+		// Frame 1: progressive iOS keyboard sample crosses 100px threshold with small dock delta (40px <= 64px)
+		viewport.height = 740;
+		viewport.dispatchEvent(new Event('resize'));
+		act(() => { vi.advanceTimersToNextFrame(); });
+		expect(surface.style.getPropertyValue('--pakki-compose-dock')).toBe('728px');
+		expect(surface.style.getPropertyValue('--pakki-lift-time')).toBe('260ms');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+		expect(rootRectSpy).not.toHaveBeenCalled();
+
+		setPropSpy.mockClear();
+		// Frame 2 (+40ms): taller third-party IME + QuickType bar reports final height (430px)
+		act(() => { vi.advanceTimersByTime(40); });
+		viewport.height = 430;
+		viewport.dispatchEvent(new Event('resize'));
+		act(() => { vi.advanceTimersToNextFrame(); });
+		expect(surface.style.getPropertyValue('--pakki-compose-dock')).toBe('418px');
+		expect(surface.style.getPropertyValue('--pakki-lift-time')).toBe('260ms');
+		// Must not rewrite --pakki-lift-time mid-flight so CoreAnimation retargets smoothly
+		expect(setPropSpy.mock.calls.some(([prop]) => prop === '--pakki-lift-time')).toBe(false);
+		expect(rootRectSpy).not.toHaveBeenCalled();
 	});
 
 	it.each([false, true])('keeps an unanchored reply visible when the keyboard pans the page (mobile=%s)', mobile => {

@@ -37,7 +37,7 @@ export type PakkiPostFormDraftSetters = {
 	setServerDraftId: (id: string | null) => void;
 };
 
-function normalizeRestoredChannelState(
+export function normalizeRestoredChannelState(
 	channel: NonNullable<PakkiPostFormProps['channel']> | null,
 	visibility: PakkiNoteVisibility,
 	localOnly: boolean,
@@ -57,9 +57,19 @@ function normalizeRestoredChannelState(
 	};
 }
 
+export function readStoredPostFormDraftData(
+	skipLocalDraft: boolean,
+	draftKey: string,
+): PakkiStoredDrafts[string]['data'] | null {
+	if (skipLocalDraft) return null;
+	const drafts = pakkiStorage.getJson<PakkiStoredDrafts>('drafts');
+	return drafts?.[draftKey]?.data ?? null;
+}
+
 export function usePakkiPostFormDrafts(params: {
 	skipLocalDraft: boolean;
 	draftKey: string;
+	initialRestoredDraft?: PakkiStoredDrafts[string]['data'] | null;
 	latestStateRef: MutableRefObject<PakkiPostFormLiveState>;
 	watchedDeps: readonly unknown[];
 	setters: PakkiPostFormDraftSetters;
@@ -67,6 +77,7 @@ export function usePakkiPostFormDrafts(params: {
 	const {
 		skipLocalDraft,
 		draftKey,
+		initialRestoredDraft,
 		latestStateRef,
 		watchedDeps,
 		setters,
@@ -121,32 +132,39 @@ export function usePakkiPostFormDrafts(params: {
 
 	useEffect(() => {
 		if (!skipLocalDraft) {
-			const drafts = pakkiStorage.getJson<PakkiStoredDrafts>('drafts');
-			const draft = drafts?.[draftKey];
-			if (draft?.data) {
-				setters.setText(draft.data.text);
-				setters.setUseCw(draft.data.useCw);
-				setters.setCw(draft.data.cw);
-				const normalized = normalizeRestoredChannelState(
-					latestStateRef.current.targetChannel,
-					draft.data.visibility,
-					draft.data.localOnly,
-				);
-				if (normalized.channel !== latestStateRef.current.targetChannel) {
-					setters.setTargetChannel(normalized.channel);
-				}
-				setters.setVisibility(normalized.visibility);
-				setters.setLocalOnly(normalized.localOnly);
-				setters.setFiles((draft.data.files || []).filter(Boolean));
-				if (draft.data.poll) setters.setPoll(draft.data.poll);
-				if (draft.data.visibleUserIds?.length) {
+			if (initialRestoredDraft !== undefined) {
+				if (initialRestoredDraft?.visibleUserIds?.length) {
 					void pakkiApi<Misskey.entities.UserLite[]>('users/show', {
-						userIds: draft.data.visibleUserIds,
+						userIds: initialRestoredDraft.visibleUserIds,
 					}).then((users) => users.forEach(setters.pushVisibleUser)).catch(() => {});
 				}
-				setters.setQuoteId(draft.data.quoteId);
-				setters.setReactionAcceptance(draft.data.reactionAcceptance);
-				setters.setScheduledAt(draft.data.scheduledAt ?? null);
+			} else {
+				const draftData = readStoredPostFormDraftData(false, draftKey);
+				if (draftData) {
+					setters.setText(draftData.text);
+					setters.setUseCw(draftData.useCw);
+					setters.setCw(draftData.cw);
+					const normalized = normalizeRestoredChannelState(
+						latestStateRef.current.targetChannel,
+						draftData.visibility,
+						draftData.localOnly,
+					);
+					if (normalized.channel !== latestStateRef.current.targetChannel) {
+						setters.setTargetChannel(normalized.channel);
+					}
+					setters.setVisibility(normalized.visibility);
+					setters.setLocalOnly(normalized.localOnly);
+					setters.setFiles((draftData.files || []).filter(Boolean));
+					if (draftData.poll) setters.setPoll(draftData.poll);
+					if (draftData.visibleUserIds?.length) {
+						void pakkiApi<Misskey.entities.UserLite[]>('users/show', {
+							userIds: draftData.visibleUserIds,
+						}).then((users) => users.forEach(setters.pushVisibleUser)).catch(() => {});
+					}
+					setters.setQuoteId(draftData.quoteId);
+					setters.setReactionAcceptance(draftData.reactionAcceptance);
+					setters.setScheduledAt(draftData.scheduledAt ?? null);
+				}
 			}
 		}
 		canWatchDraftRef.current = true;

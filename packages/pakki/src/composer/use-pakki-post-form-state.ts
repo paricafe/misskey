@@ -55,7 +55,11 @@ import {
 	resolveInitialPostFormVisibleUsers,
 	showPostFormError,
 } from './post-form-submit.js';
-import { usePakkiPostFormDrafts } from './use-pakki-post-form-drafts.js';
+import {
+	normalizeRestoredChannelState,
+	readStoredPostFormDraftData,
+	usePakkiPostFormDrafts,
+} from './use-pakki-post-form-drafts.js';
 import { usePakkiPostFormEditorBindings } from './use-pakki-post-form-editor-bindings.js';
 import type {
 	PakkiPostFormAccount,
@@ -120,6 +124,7 @@ export function usePakkiPostFormState(
 	const postFormActions = runtime.postFormActions ?? [];
 	const mfmFunctions = runtime.mfmFunctions ?? MFM_TAGS;
 
+	const skipLocalDraft = !usesLocalPostDraft(props);
 	const initialEffectiveChannel = useMemo(() => {
 		const candidate = replyProp && (replyProp.visibility === 'followers' || replyProp.visibility === 'specified')
 			? null
@@ -129,19 +134,40 @@ export function usePakkiPostFormState(
 		}
 		return candidate;
 	}, []);
+	const initialRestoredDraft = useMemo(() => {
+		if (skipLocalDraft) return null;
+		const key = computePostFormDraftKey({
+			channelId: initialEffectiveChannel?.id,
+			renoteId: renoteProp?.id,
+			replyId: replyProp?.id,
+			userId: currentUser?.id,
+		});
+		return readStoredPostFormDraftData(false, key);
+	}, []);
+	const initialNormalizedDraftChannel = useMemo(() => (
+		initialRestoredDraft
+			? normalizeRestoredChannelState(initialEffectiveChannel, initialRestoredDraft.visibility, initialRestoredDraft.localOnly)
+			: null
+	), []);
+
 	const [replyTargetNote, setReplyTargetNote] = useState<Misskey.entities.Note | null>(replyProp);
 	const [renoteTargetNote, setRenoteTargetNote] = useState<Misskey.entities.Note | null>(renoteProp);
-	const [targetChannel, setTargetChannel] = useState(initialEffectiveChannel);
+	const [targetChannel, setTargetChannel] = useState(
+		initialNormalizedDraftChannel ? initialNormalizedDraftChannel.channel : initialEffectiveChannel,
+	);
 	const [postAccount, setPostAccount] = useState<PakkiPostFormAccount | null>(quickDraft?.postAccount ?? null);
 
 	const initialTextComputed = useMemo(
-		() => quickDraft?.text ?? initialNote?.text ?? computeInitialReplyText({ mention, initialText, reply: replyProp }, currentUser, localHost),
+		() => initialRestoredDraft?.text ?? quickDraft?.text ?? initialNote?.text ?? computeInitialReplyText({ mention, initialText, reply: replyProp }, currentUser, localHost),
 		[],
 	);
 
 	const [text, setText] = useState<string>(initialTextComputed);
-	const [cw, setCw] = useState<string | null>(quickDraft?.cw ?? initialNote?.cw ?? initialCw ?? null);
+	const [cw, setCw] = useState<string | null>(
+		initialRestoredDraft !== null ? initialRestoredDraft.cw : (quickDraft?.cw ?? initialNote?.cw ?? initialCw ?? null),
+	);
 	const [useCw, setUseCw] = useState<boolean>(() => {
+		if (initialRestoredDraft !== null) return initialRestoredDraft.useCw;
 		if (quickDraft) return quickDraft.useCw;
 		if (initialNote) return initialNote.cw != null;
 		if (initialCw) return true;
@@ -150,13 +176,16 @@ export function usePakkiPostFormState(
 	});
 
 	useEffect(() => {
-		if (!quickDraft && !initialNote && !initialCw && runtime.keepCw && replyProp?.cw) {
+		if (!initialRestoredDraft && !quickDraft && !initialNote && !initialCw && runtime.keepCw && replyProp?.cw) {
 			setUseCw(true);
 			setCw((prev) => prev ?? replyProp.cw ?? null);
 		}
-	}, [initialCw, initialNote, quickDraft, replyProp, runtime.keepCw]);
+	}, [initialCw, initialNote, initialRestoredDraft, quickDraft, replyProp, runtime.keepCw]);
 
 	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(() => {
+		if (initialNormalizedDraftChannel) {
+			return initialNormalizedDraftChannel.visibility;
+		}
 		if (quickDraft) {
 			if (initialEffectiveChannel && !initialEffectiveChannel.broadcastToPublicTimeline && quickDraft.visibility === 'public') {
 				return 'home';
@@ -176,6 +205,9 @@ export function usePakkiPostFormState(
 	});
 
 	const [localOnly, setLocalOnly] = useState<boolean>(() => {
+		if (initialNormalizedDraftChannel) {
+			return initialNormalizedDraftChannel.localOnly;
+		}
 		if (quickDraft) {
 			if (initialEffectiveChannel && !initialEffectiveChannel.federationEnabled) return true;
 			return quickDraft.localOnly;
@@ -188,7 +220,11 @@ export function usePakkiPostFormState(
 			?? false;
 	});
 
-	const [files, setFilesState] = useState<Misskey.entities.DriveFile[]>(() => quickDraft?.files ?? initialNote?.files ?? initialFiles ?? []);
+	const [files, setFilesState] = useState<Misskey.entities.DriveFile[]>(() => (
+		initialRestoredDraft
+			? (initialRestoredDraft.files || []).filter(Boolean)
+			: (quickDraft?.files ?? initialNote?.files ?? initialFiles ?? [])
+	));
 	const filesRef = useRef<Misskey.entities.DriveFile[]>(files);
 	filesRef.current = files;
 	const setFiles = useCallback((
@@ -198,7 +234,9 @@ export function usePakkiPostFormState(
 		filesRef.current = next;
 		setFilesState(next);
 	}, []);
-	const [poll, setPoll] = useState<PakkiPollEditorValue | null>(() => quickDraft?.poll ?? resolveInitialPostFormPoll(initialNote));
+	const [poll, setPoll] = useState<PakkiPollEditorValue | null>(() => (
+		initialRestoredDraft?.poll ?? quickDraft?.poll ?? resolveInitialPostFormPoll(initialNote)
+	));
 
 	const [visibleUsers, setVisibleUsers] = useState<Misskey.entities.UserLite[]>(() => quickDraft?.visibleUsers ?? resolveInitialPostFormVisibleUsers({
 		initialVisibleUsers,
@@ -208,10 +246,16 @@ export function usePakkiPostFormState(
 	}));
 
 	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(
-		quickDraft ? quickDraft.reactionAcceptance : initialNote?.reactionAcceptance ?? runtime.reactionAcceptance ?? null,
+		initialRestoredDraft
+			? initialRestoredDraft.reactionAcceptance
+			: (quickDraft ? quickDraft.reactionAcceptance : initialNote?.reactionAcceptance ?? runtime.reactionAcceptance ?? null),
 	);
-	const [scheduledAt, setScheduledAt] = useState<number | null>(quickDraft?.scheduledAt ?? null);
-	const [quoteId, setQuoteId] = useState<string | null>(quickDraft?.quoteId ?? (initialNote && renoteProp ? renoteProp.id : null));
+	const [scheduledAt, setScheduledAt] = useState<number | null>(
+		initialRestoredDraft ? (initialRestoredDraft.scheduledAt ?? null) : (quickDraft?.scheduledAt ?? null),
+	);
+	const [quoteId, setQuoteId] = useState<string | null>(
+		initialRestoredDraft ? initialRestoredDraft.quoteId : (quickDraft?.quoteId ?? (initialNote && renoteProp ? renoteProp.id : null)),
+	);
 	const [serverDraftId, setServerDraftId] = useState<string | null>(quickDraft?.serverDraftId ?? null);
 	const [withHashtags, setWithHashtags] = useState<boolean>(() => (
 		updateMode ? false : quickDraft?.withHashtags ?? pakkiStorage.getJson<boolean>('postFormWithHashtags') ?? false
@@ -380,8 +424,9 @@ export function usePakkiPostFormState(
 	}), [pushVisibleUser, setFiles]);
 
 	const { deleteDraft, saveServerDraft, restoreServerDraft } = usePakkiPostFormDrafts({
-		skipLocalDraft: !usesLocalPostDraft(props),
+		skipLocalDraft,
 		draftKey,
+		initialRestoredDraft,
 		latestStateRef,
 		watchedDeps: [
 			cw,

@@ -310,8 +310,12 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				updateViewport(live.top, live.height, false, directionalOverscan);
 			}
 		};
+		const onWindowResize = () => {
+			if (root.closest('[aria-hidden="true"], [inert]')) return;
+			scheduleMeasure();
+		};
 		scrollTarget.addEventListener('scroll', onScroll, { passive: true });
-		window.addEventListener('resize', scheduleMeasure, { passive: true });
+		window.addEventListener('resize', onWindowResize, { passive: true });
 
 		const ro = typeof window.ResizeObserver === 'function'
 			? new window.ResizeObserver((entries) => {
@@ -390,7 +394,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		return () => {
 			if (rafId != null) window.cancelAnimationFrame(rafId);
 			scrollTarget.removeEventListener('scroll', onScroll);
-			window.removeEventListener('resize', scheduleMeasure);
+			window.removeEventListener('resize', onWindowResize);
 			root.removeEventListener('virtual-list-focus', onVirtualListFocus);
 			ro?.disconnect();
 			if (resizeObserverRef.current === ro) {

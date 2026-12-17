@@ -5,6 +5,31 @@
 
 @use './pakki-glass' as glass;
 
+@property --pakki-backdrop-offset {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --pakki-compose-dock {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --pakki-compose-rest {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --pakki-compose-edge {
+	syntax: '*';
+	inherits: false;
+}
+
+@property --pakki-lift-time {
+	syntax: '*';
+	inherits: false;
+}
+
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, black, transparent)) {
 	@media not (prefers-reduced-transparency: reduce) {
 		body[data-ui='pakki']:not([data-pakki-no-blur]) {

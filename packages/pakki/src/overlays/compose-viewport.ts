@@ -93,6 +93,9 @@ export function followComposeViewport(
 	let watchUntil = 0;
 	let hadKeyboard = false;
 	let keyboardVisible = false;
+	let pendingKeyboardTransition = false;
+	let checkFixedRootShift = initialRootTop == null;
+	let activeLiftMs = -1;
 	let lastOffset = 0;
 	let lastHeight = 0;
 	let lastVisibleHeight = 0;
@@ -109,8 +112,18 @@ export function followComposeViewport(
 		const vpOffsetTop = viewport?.offsetTop;
 		const vpPageTop = viewport?.pageTop;
 		const scrollY = window.scrollY;
-		const rootTop = initialRootTop != null ? initialRootTop : (root ? root.getBoundingClientRect().top : 0);
+		const needRootRead = initialRootTop != null
+			|| watching
+			|| checkFixedRootShift
+			|| pan !== 0
+			|| scrollY !== 0
+			|| (vpOffsetTop ?? 0) !== 0
+			|| (vpPageTop ?? 0) !== 0;
+		const rootTop = initialRootTop != null
+			? initialRootTop
+			: (needRootRead && root ? root.getBoundingClientRect().top : 0);
 		initialRootTop = null;
+		checkFixedRootShift = false;
 		const shift = root ? -rootTop : 0;
 		const top = Math.max(0, vpOffsetTop ?? 0, shift);
 		const visibleHeight = Math.min(layoutHeight, vpHeight ?? layoutHeight);
@@ -123,11 +136,12 @@ export function followComposeViewport(
 		const wasKeyboard = keyboardVisible;
 		keyboardVisible = height - visibleHeight > 100;
 		const keyboardToggled = keyboardVisible !== wasKeyboard;
+		if (keyboardToggled) pendingKeyboardTransition = true;
 		if (keyboardVisible) hadKeyboard = true;
-		// WebKit can pan the whole document to expose a refocused editable. Offset only the inert app.
+		// WebKit can pan the whole document or shrink 100dvh when the keyboard opens. Pin and offset only the inert app.
 		if (backdrop) {
 			const y = viewport?.scale && viewport.scale !== 1 ? 0 : Math.max(top, vpPageTop ?? 0, scrollY);
-			const pinnedHeight = y > 0 || layoutHeight < height ? height : 0;
+			const pinnedHeight = keyboardVisible || y > 0 || layoutHeight < height ? height : 0;
 			if (lastOffset !== y) {
 				lastOffset = y;
 				if (y > 0) backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
@@ -175,19 +189,30 @@ export function followComposeViewport(
 			let liftMs = 0;
 			if (canSmooth) {
 				if (now < liftUntil) {
-					liftMs = Math.max(16, Math.round(liftUntil - now));
-				} else if (delta > 64 && (!panned || keyboardToggled)) {
+					liftMs = LIFT_MS;
+				} else if (
+					(delta > 64 && (!panned || keyboardToggled || pendingKeyboardTransition))
+					|| (pendingKeyboardTransition && delta > 4)
+				) {
 					liftMs = LIFT_MS;
 					liftUntil = now + LIFT_MS;
+					pendingKeyboardTransition = false;
 				}
 			} else {
 				liftUntil = 0;
+				pendingKeyboardTransition = false;
 			}
 			dock = nextDock;
-			surface.style.setProperty('--pakki-lift-time', `${liftMs}ms`);
+			if (liftMs !== activeLiftMs) {
+				activeLiftMs = liftMs;
+				surface.style.setProperty('--pakki-lift-time', `${liftMs}ms`);
+			}
 			surface.style.setProperty('--pakki-compose-dock', `${dock}px`);
 		} else if (now >= liftUntil && nextEdge !== edge) {
-			surface.style.setProperty('--pakki-lift-time', '0ms');
+			if (activeLiftMs !== 0) {
+				activeLiftMs = 0;
+				surface.style.setProperty('--pakki-lift-time', '0ms');
+			}
 		}
 		if (nextEdge === edge) return;
 		edge = nextEdge;
@@ -196,6 +221,10 @@ export function followComposeViewport(
 	const schedule = () => {
 		if (isFrozen?.()) return;
 		if (frame == null) frame = window.requestAnimationFrame(measure);
+	};
+	const scheduleScroll = () => {
+		checkFixedRootShift = true;
+		schedule();
 	};
 	const onEdit = (event: Event) => {
 		if (isFrozen?.()) return;
@@ -215,9 +244,9 @@ export function followComposeViewport(
 	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 	measure();
 	viewport?.addEventListener('resize', schedule);
-	viewport?.addEventListener('scroll', schedule);
+	viewport?.addEventListener('scroll', scheduleScroll);
 	window.addEventListener('resize', schedule);
-	window.addEventListener('scroll', schedule);
+	window.addEventListener('scroll', scheduleScroll);
 	surface.addEventListener('focusin', onEdit);
 	surface.addEventListener('focusout', onEdit);
 	surface.addEventListener('pointerdown', onEdit, true);
@@ -225,9 +254,9 @@ export function followComposeViewport(
 	return () => {
 		unbindReopen?.();
 		viewport?.removeEventListener('resize', schedule);
-		viewport?.removeEventListener('scroll', schedule);
+		viewport?.removeEventListener('scroll', scheduleScroll);
 		window.removeEventListener('resize', schedule);
-		window.removeEventListener('scroll', schedule);
+		window.removeEventListener('scroll', scheduleScroll);
 		surface.removeEventListener('focusin', onEdit);
 		surface.removeEventListener('focusout', onEdit);
 		surface.removeEventListener('pointerdown', onEdit, true);

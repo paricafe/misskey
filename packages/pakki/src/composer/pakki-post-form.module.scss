@@ -14,6 +14,7 @@
 	max-width: 620px;
 	min-width: 0;
 	margin: var(--top-gap) auto auto;
+	contain: layout style;
 	translate: 0 var(--pakki-compose-top, 0px);
 
 	> .root {

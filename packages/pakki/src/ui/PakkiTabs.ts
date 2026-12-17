@@ -83,8 +83,12 @@ export function PakkiTabs<K extends string = string>({
 			cleanups.push(() => observer.disconnect());
 		}
 		if (typeof window !== 'undefined') {
-			window.addEventListener('resize', measureIndicator);
-			cleanups.push(() => window.removeEventListener('resize', measureIndicator));
+			const onWindowResize = () => {
+				if (tabsInnerRef.current?.closest('[aria-hidden="true"], [inert]')) return;
+				measureIndicator();
+			};
+			window.addEventListener('resize', onWindowResize);
+			cleanups.push(() => window.removeEventListener('resize', onWindowResize));
 		}
 		return () => {
 			for (const cleanup of cleanups) cleanup();
