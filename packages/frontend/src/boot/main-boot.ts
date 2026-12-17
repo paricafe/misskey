@@ -30,7 +30,7 @@ import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
-import { preloadInteractiveComponents } from '@/utility/interactive-components.js';
+import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
 
 function prefetchLikelyBootChunks() {
 	const sp = new URLSearchParams(window.location.search);
@@ -62,6 +62,8 @@ function prefetchLikelyBootChunks() {
 export async function mainBoot() {
 	const prefetched = prefetchLikelyBootChunks();
 
+	let bootedUiStyle = prefetched.predictedUi;
+
 	const { mounted, isClientUpdated, lastVersion } = await common(async () => {
 		const searchParams = new URLSearchParams(window.location.search);
 		const uiStyle = resolveMainBootUiStyle({
@@ -71,6 +73,7 @@ export async function mainBoot() {
 			pathname: window.location.pathname,
 			useSimpleUiForNonRootPages: Boolean(prefer.s['deck.useSimpleUiForNonRootPages']),
 		});
+		bootedUiStyle = uiStyle;
 		const timelineReady = $i && uiStyle !== 'deck' && ['/', '/timeline'].includes(window.location.pathname)
 			? (prefetched.timelineChunkPromise ?? import('@/pages/timeline.vue').catch(() => {}))
 			: Promise.resolve();
@@ -108,13 +111,7 @@ export async function mainBoot() {
 	reactionPicker.init();
 	emojiPicker.init();
 
-	if ($i) {
-		const warmupInteractive = () => {
-			void preloadInteractiveComponents().catch(() => {});
-		};
-		if (window.requestIdleCallback) window.requestIdleCallback(warmupInteractive, { timeout: 2000 });
-		else window.setTimeout(warmupInteractive, 0);
-	}
+	startFrontendCoreWarmup({ uiStyle: bootedUiStyle });
 
 	if (isClientUpdated && $i) {
 		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkUpdated.vue')), {}, {

@@ -17,7 +17,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</button>
 
-	<button :class="$style.item" class="_button" @click="mainRouter.replace('/my/notifications')">
+	<button
+		:class="$style.item"
+		class="_button"
+		@pointerenter="prefetchNotifications"
+		@pointerdown="prefetchNotifications"
+		@click="mainRouter.replace('/my/notifications')"
+	>
 		<div :class="$style.itemInner">
 			<i :class="$style.itemIcon" class="ti ti-bell"></i>
 			<span v-if="$i?.hasUnreadNotification" :class="$style.itemIndicator" class="_blinkingIndicator">
@@ -32,7 +38,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</button>
 
-	<button :class="[$style.item, $style.post]" class="_button" data-testid="open-post-form" @click="os.post()">
+	<button
+		:class="[$style.item, $style.post]"
+		class="_button"
+		data-testid="open-post-form"
+		@pointerenter="prefetchPostForm"
+		@pointerdown="prefetchPostForm"
+		@click="os.post()"
+	>
 		<div :class="$style.itemInner">
 			<i :class="$style.itemIcon" class="ti ti-pencil"></i>
 		</div>
@@ -46,6 +59,8 @@ import { $i } from '@/i.js';
 import * as os from '@/os.js';
 import { mainRouter } from '@/router.js';
 import { navbarItemDef } from '@/navbar.js';
+import { loadPostForm } from '@/utility/interactive-components.js';
+import { prefetchResolvedRoute } from '@/utility/route-warmup.js';
 
 const drawerMenuShowing = defineModel<boolean>('drawerMenuShowing');
 const widgetsShowing = defineModel<boolean>('widgetsShowing');
@@ -59,6 +74,14 @@ const menuIndicated = computed(() => {
 	}
 	return false;
 });
+
+function prefetchNotifications() {
+	prefetchResolvedRoute(mainRouter.resolve('/my/notifications'));
+}
+
+function prefetchPostForm() {
+	void loadPostForm().catch(() => {});
+}
 
 const rootElHeight = ref(0);
 

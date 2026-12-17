@@ -7,6 +7,9 @@ import { retryDynamicImport } from '@@/js/network.js';
 
 let postForm: Promise<typeof import('@/components/MkPostFormDialog.vue')> | null = null;
 let emojiPicker: Promise<typeof import('@/components/MkEmojiPickerDialog.vue')> | null = null;
+let launchPad: Promise<typeof import('@/components/MkLaunchPad.vue')> | null = null;
+let driveFileSelectDialog: Promise<typeof import('@/components/MkDriveFileSelectDialog.vue')> | null = null;
+let uploaderDialog: Promise<typeof import('@/components/MkUploaderDialog.vue')> | null = null;
 let loadedPostForm: typeof import('@/components/MkPostFormDialog.vue')['default'] | undefined;
 let loadedEmojiPicker: typeof import('@/components/MkEmojiPickerDialog.vue')['default'] | undefined;
 
@@ -34,6 +37,27 @@ export function loadEmojiPicker() {
 		return module;
 	}).catch(error => {
 		emojiPicker = null;
+		throw error;
+	});
+}
+
+export function loadLaunchPad() {
+	return launchPad ??= retryDynamicImport(() => import('@/components/MkLaunchPad.vue')).catch(error => {
+		launchPad = null;
+		throw error;
+	});
+}
+
+export function loadDriveFileSelectDialog() {
+	return driveFileSelectDialog ??= retryDynamicImport(() => import('@/components/MkDriveFileSelectDialog.vue')).catch(error => {
+		driveFileSelectDialog = null;
+		throw error;
+	});
+}
+
+export function loadUploaderDialog() {
+	return uploaderDialog ??= retryDynamicImport(() => import('@/components/MkUploaderDialog.vue')).catch(error => {
+		uploaderDialog = null;
 		throw error;
 	});
 }

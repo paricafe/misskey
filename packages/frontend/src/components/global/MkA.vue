@@ -4,7 +4,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<a ref="el" :href="to" :class="active ? activeClass : null" @click="nav" @contextmenu.prevent.stop="onContextmenu">
+<a
+	ref="el"
+	:href="to"
+	:class="active ? activeClass : null"
+	@pointerenter="onPrefetch"
+	@pointerdown="onPrefetch"
+	@click="nav"
+	@contextmenu.prevent.stop="onContextmenu"
+>
 	<slot></slot>
 </a>
 </template>
@@ -18,6 +26,7 @@ import { computed, inject, useTemplateRef } from 'vue';
 import { url } from '@@/js/config.js';
 import * as os from '@/os.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+import { prefetchResolvedRoute } from '@/utility/route-warmup.js';
 import { i18n } from '@/i18n.js';
 import { useRouter } from '@/router.js';
 
@@ -85,6 +94,11 @@ function onContextmenu(ev: PointerEvent) {
 
 function openWindow() {
 	os.pageWindow(props.to);
+}
+
+function onPrefetch() {
+	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
+	prefetchResolvedRoute(router.resolve(props.to));
 }
 
 function nav(ev: PointerEvent) {

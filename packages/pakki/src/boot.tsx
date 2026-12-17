@@ -20,7 +20,16 @@ import type { PakkiBridge } from '@/core/types.js';
 import type { PakkiNotificationToastItem } from '@/overlays/PakkiToast.js';
 import type { PakkiAnnouncementItem } from '@/overlays/PakkiTopBanners.js';
 import { setPakkiApiRuntime } from '@/core/api-client.js';
+import {
+	disposePakkiWarmup,
+	enqueuePakkiRouteWarmup,
+	enqueuePakkiTaskWarmup,
+} from '@/core/pakki-warmup.js';
 import { setPakkiThreadConversationLookup } from '@/core/runtime.js';
+import {
+	warmupPakkiDriveFileSelectDialog,
+	warmupPakkiUploaderDialog,
+} from '@/drive/drive-launchers.js';
 import { PakkiMfm } from '@/mfm/PakkiMfm.js';
 import { warmupPakkiEmojiPickerDialog } from '@/emoji/emoji-picker-controller.js';
 import {
@@ -560,8 +569,31 @@ async function bootPakki(): Promise<void> {
 		}
 		initMainStreamBindings();
 		initializeSw();
-		warmupPakkiMediaLightbox();
-		warmupPakkiEmojiPickerDialog();
+
+		// P0: Core interactive dialogs & overlays (staggered idle queue)
+		enqueuePakkiTaskWarmup('overlay:media-lightbox', warmupPakkiMediaLightbox, 0);
+		enqueuePakkiTaskWarmup('overlay:emoji-picker', warmupPakkiEmojiPickerDialog, 0);
+		if (current?.token) {
+			enqueuePakkiTaskWarmup('overlay:drive-file-select', warmupPakkiDriveFileSelectDialog, 0);
+			enqueuePakkiTaskWarmup('overlay:uploader', warmupPakkiUploaderDialog, 0);
+		}
+
+		// P1: Bottom dock & high-frequency lazy core pages
+		const snap = bridge.getSnapshot();
+		if (snap.user?.chatAvailable) {
+			enqueuePakkiRouteWarmup('/chat', 1);
+			enqueuePakkiRouteWarmup('/chat/user/_warmup_', 1);
+		}
+		enqueuePakkiRouteWarmup('/tags/_warmup_', 1);
+		enqueuePakkiRouteWarmup('/@_warmup_/following', 1);
+
+		// P2: Active navigation rail items & settings
+		for (const item of snap.navPrimary) {
+			if (item.to) enqueuePakkiRouteWarmup(item.to, 2);
+		}
+		if (current?.token) {
+			enqueuePakkiRouteWarmup('/settings', 2);
+		}
 	};
 	if (typeof window.requestIdleCallback === 'function') {
 		window.requestIdleCallback(runPostMount, { timeout: 1000 });
@@ -570,6 +602,7 @@ async function bootPakki(): Promise<void> {
 	}
 
 	onPageExit(() => {
+		disposePakkiWarmup();
 		clearAutoBackupTimer();
 		unsubFontPref();
 		unsubAutoBackupPref();

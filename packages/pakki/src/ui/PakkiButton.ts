@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
+import { prefetchPakkiRoute } from '../core/pakki-warmup.js';
 import styles from './pakki-ui-form.module.scss';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 
@@ -210,6 +211,7 @@ export function PakkiButton({
 	}
 
 	if (type === 'routerLink') {
+		const prefetchTarget = !disabled && !wait && to ? () => prefetchPakkiRoute(to) : undefined;
 		return h('a', {
 			ref: (node: HTMLAnchorElement | null) => {
 				rootElRef.current = node;
@@ -222,6 +224,8 @@ export function PakkiButton({
 			title,
 			'aria-label': ariaLabel,
 			'data-testid': dataTestId,
+			onPointerEnter: prefetchTarget,
+			onPointerDown: prefetchTarget,
 			onMouseDown: handleMouseDown,
 			onClick: handleClick,
 		}, inner);

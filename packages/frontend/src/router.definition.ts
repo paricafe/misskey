@@ -11,20 +11,32 @@ import { $i, iAmModerator } from '@/i.js';
 import { instance } from '@/instance.js';
 import MkLoading from '@/pages/_loading_.vue';
 import MkError from '@/pages/_error_.vue';
+import { registerAsyncRouteComponentLoader } from '@/utility/route-warmup.js';
 
-export const page = (loader: AsyncComponentLoader) => defineAsyncComponent({
-	loader: loader,
-	loadingComponent: MkLoading,
-	errorComponent: MkError,
-	timeout: CHUNK_IMPORT_TIMEOUT_MS,
-	onError(error, retry, fail, attempts) {
-		if (attempts <= 2 && isNavigatorOnline() && isChunkLoadError(error)) {
-			window.setTimeout(retry, attempts * 300);
-			return;
-		}
-		fail();
-	},
-});
+export const page = (loader: AsyncComponentLoader) => {
+	let cachedPromise: Promise<unknown> | null = null;
+	const sharedLoader: AsyncComponentLoader = () => (
+		cachedPromise ??= Promise.resolve(loader()).catch((err) => {
+			cachedPromise = null;
+			throw err;
+		})
+	) as ReturnType<AsyncComponentLoader>;
+	const comp = defineAsyncComponent({
+		loader: sharedLoader,
+		loadingComponent: MkLoading,
+		errorComponent: MkError,
+		timeout: CHUNK_IMPORT_TIMEOUT_MS,
+		onError(error, retry, fail, attempts) {
+			if (attempts <= 2 && isNavigatorOnline() && isChunkLoadError(error)) {
+				window.setTimeout(retry, attempts * 300);
+				return;
+			}
+			fail();
+		},
+	});
+	registerAsyncRouteComponentLoader(comp as object, () => sharedLoader());
+	return comp;
+};
 
 function chatPage(...args: Parameters<typeof page>) {
 	return ($i?.policies.chatAvailability !== 'unavailable' || instance.federation !== 'none')

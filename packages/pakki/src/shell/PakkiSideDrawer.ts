@@ -5,6 +5,7 @@
 
 import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { memo, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { enqueuePakkiRouteWarmup, prefetchPakkiRoute } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import { runPakkiNavAction } from './layout-rules.js';
@@ -117,6 +118,15 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	const isDragging = navDrag.active != null;
 	const dragOverRemove = canEditDrawer && navDrag.dropTarget?.kind === 'drawerRemove';
 	const drawerNavItems = snapshot.viewport === 'mobile' ? snapshot.navMobileDrawer : snapshot.navSecondary;
+	useEffect(() => {
+		if (!isOpen) return;
+		for (const item of drawerNavItems) {
+			if (item.to) enqueuePakkiRouteWarmup(item.to, 2);
+		}
+		if (currentUser) {
+			enqueuePakkiRouteWarmup('/settings', 2);
+		}
+	}, [currentUser, drawerNavItems, isOpen]);
 	const drawerMotion = navDrag.motion.drawer;
 	const trailingShiftY = drawerMotion.trailingShift.offsetY;
 	const trailingDelayMs = drawerMotion.trailingShift.delayMs;
@@ -148,8 +158,12 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					transitionDelay: `${shiftDelayMs}ms`,
 				}
 				: undefined,
-			onPointerDown: canEditDrawer
-				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('drawer', item, ev)
+			onPointerEnter: item.to ? () => prefetchPakkiRoute(item.to!) : undefined,
+			onPointerDown: (canEditDrawer || item.to)
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (item.to) prefetchPakkiRoute(item.to);
+					if (canEditDrawer) navDrag.startPress('drawer', item, ev);
+				}
 				: undefined,
 			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
 				if (navDrag.shouldSuppressClick()) {
@@ -285,6 +299,8 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					h('button', {
 						type: 'button',
 						className: mobileStyles.accountRow,
+						onPointerEnter: () => prefetchPakkiRoute('/settings/accounts'),
+						onPointerDown: () => prefetchPakkiRoute('/settings/accounts'),
 						onClick: () => navigatePath('/settings/accounts'),
 					},
 					h('i', { className: 'ti ti-users' }),
@@ -297,6 +313,8 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				h('button', {
 					type: 'button',
 					className: mobileStyles.drawerStatBtn,
+					onPointerEnter: () => prefetchPakkiRoute(`/@${currentUser.username}/following`),
+					onPointerDown: () => prefetchPakkiRoute(`/@${currentUser.username}/following`),
 					onClick: () => navigatePath(`/@${currentUser.username}/following`),
 				},
 				h('span', { className: mobileStyles.drawerStatNum }, String(currentUser.followingCount)),
@@ -305,6 +323,8 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				h('button', {
 					type: 'button',
 					className: mobileStyles.drawerStatBtn,
+					onPointerEnter: () => prefetchPakkiRoute(`/@${currentUser.username}/followers`),
+					onPointerDown: () => prefetchPakkiRoute(`/@${currentUser.username}/followers`),
 					onClick: () => navigatePath(`/@${currentUser.username}/followers`),
 				},
 				h('span', { className: mobileStyles.drawerStatNum }, String(currentUser.followersCount)),

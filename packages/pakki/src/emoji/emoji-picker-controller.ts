@@ -17,8 +17,8 @@ const EMOJI_PICKER_OVERLAY_ID = 'emoji-picker-dialog';
 const loadEmojiPickerDialog = () => import('./PakkiEmojiPickerDialog.js').then((m) => m.PakkiEmojiPickerDialog);
 const reportedPickerLoadPromises = new WeakSet<Promise<unknown>>();
 
-export function warmupPakkiEmojiPickerDialog(): void {
-	void loadLazyPakkiOverlay(EMOJI_PICKER_OVERLAY_ID, loadEmojiPickerDialog).catch(() => {});
+export function warmupPakkiEmojiPickerDialog(): Promise<unknown> {
+	return loadLazyPakkiOverlay(EMOJI_PICKER_OVERLAY_ID, loadEmojiPickerDialog).catch(() => {});
 }
 
 function renderLazyEmojiPickerDialog(props: PakkiEmojiPickerDialogProps): ReactElement {

@@ -372,8 +372,8 @@ export function pakkiToast(message: string, durationMs = 4000): void {
 const MEDIA_LIGHTBOX_OVERLAY_ID = 'media-lightbox';
 const loadMediaLightbox = () => import('./PakkiMediaLightbox.js').then((m) => m.PakkiMediaLightbox);
 
-export function warmupPakkiMediaLightbox(): void {
-	void loadLazyPakkiOverlay(MEDIA_LIGHTBOX_OVERLAY_ID, loadMediaLightbox).catch(() => {});
+export function warmupPakkiMediaLightbox(): Promise<unknown> {
+	return loadLazyPakkiOverlay(MEDIA_LIGHTBOX_OVERLAY_ID, loadMediaLightbox).catch(() => {});
 }
 
 export function pakkiOpenLightbox(

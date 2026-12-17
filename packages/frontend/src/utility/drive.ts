@@ -16,6 +16,7 @@ import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
 import { globalEvents } from '@/events.js';
 import { getProxiedImageUrl } from '@/utility/media-proxy.js';
+import { loadDriveFileSelectDialog } from '@/utility/interactive-components.js';
 import { genId } from '@/utility/id.js';
 
 type UploadReturnType = {
@@ -233,7 +234,7 @@ export function chooseDriveFile(options: {
 } = {}): Promise<Misskey.entities.DriveFile[]> {
 	return new Promise((resolve, rej) => {
 		let dispose: () => void;
-		os.popupAsyncWithDialog(import('@/components/MkDriveFileSelectDialog.vue').then(x => x.default), {
+		os.popupAsyncWithDialog(loadDriveFileSelectDialog().then(x => x.default), {
 			multiple: options.multiple ?? false,
 			excludeSensitive: options.excludeSensitive ?? false,
 		}, {

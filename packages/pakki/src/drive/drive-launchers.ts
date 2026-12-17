@@ -55,6 +55,14 @@ const loadUploaderDialog = () => import('./PakkiUploaderDialog.js').then((m) => 
 const loadUserSelectDialog = () => import('./PakkiUserSelectDialog.js').then((m) => m.PakkiUserSelectDialog);
 const loadFileCaptionEditWindow = () => import('./PakkiFileCaptionEditWindow.js').then((m) => m.PakkiFileCaptionEditWindow);
 
+export function warmupPakkiDriveFileSelectDialog(): Promise<unknown> {
+	return loadDriveFileSelectDialog().catch(() => {});
+}
+
+export function warmupPakkiUploaderDialog(): Promise<unknown> {
+	return loadUploaderDialog().catch(() => {});
+}
+
 const reportedFailedLoadPromises = new WeakSet<Promise<unknown>>();
 
 function reportDriveOverlayLoadError(loadPromise: Promise<unknown>, err: unknown): void {

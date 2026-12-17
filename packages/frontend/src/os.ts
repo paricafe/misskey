@@ -21,7 +21,7 @@ import type MkEmojiPickerDialog_TypeReferenceOnly from '@/components/MkEmojiPick
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { prefer } from '@/preferences.js';
 import { i18n } from '@/i18n.js';
-import { getPostForm, loadPostForm } from '@/utility/interactive-components.js';
+import { getPostForm, loadPostForm, loadUploaderDialog } from '@/utility/interactive-components.js';
 import MkWaitingDialog from '@/components/MkWaitingDialog.vue';
 import MkPageWindow from '@/components/MkPageWindow.vue';
 import MkToast from '@/components/MkToast.vue';
@@ -786,7 +786,7 @@ export async function launchUploader(
 	return new Promise((res, rej) => {
 		if (files.length === 0) return rej();
 		let dispose: () => void;
-		popupAsyncWithDialog(import('@/components/MkUploaderDialog.vue').then(x => x.default), {
+		popupAsyncWithDialog(loadUploaderDialog().then(x => x.default), {
 			files: markRaw(files),
 			folderId: options?.folderId,
 			multiple: options?.multiple,

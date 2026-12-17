@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkA v-if="$i && ($i.isAdmin || $i.isModerator)" v-click-anime v-tooltip="i18n.ts.controlPanel" class="item" :activeClass="$style.active" to="/admin" :behavior="settingsWindowed ? 'window' : null">
 				<i :class="$style.itemIcon" class="ti ti-dashboard ti-fw"></i>
 			</MkA>
-			<button v-click-anime :class="$style.item" class="_button" @click="more">
+			<button v-click-anime :class="$style.item" class="_button" @pointerenter="prefetchLaunchPad" @pointerdown="prefetchLaunchPad" @click="more">
 				<i :class="$style.itemIcon" class="ti ti-dots ti-fw"></i>
 				<span v-if="otherNavItemIndicated" :class="$style.indicator" class="_blinkingIndicator"><i class="_indicatorCircle"></i></span>
 			</button>
@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button v-if="$i" v-click-anime :class="[$style.item, $style.account]" class="_button" @click="openAccountMenu">
 				<MkAvatar :user="$i" :class="$style.avatar"/><MkAcct :class="$style.acct" :user="$i"/>
 			</button>
-			<div :class="$style.post" @click="os.post()">
+			<div :class="$style.post" @pointerenter="prefetchPostForm" @pointerdown="prefetchPostForm" @click="os.post()">
 				<MkButton :class="$style.postButton" gradate rounded>
 					<i class="ti ti-pencil ti-fw"></i>
 				</MkButton>
@@ -58,6 +58,7 @@ import { prefer } from '@/preferences.js';
 import { getAccountMenu } from '@/accounts.js';
 import { $i } from '@/i.js';
 import { getHTMLElementOrNull } from '@/utility/get-dom-node-or-null.js';
+import { loadLaunchPad, loadPostForm } from '@/utility/interactive-components.js';
 
 const WINDOW_THRESHOLD = 1400;
 
@@ -79,12 +80,20 @@ async function more(ev: PointerEvent) {
 	const target = getHTMLElementOrNull(ev.currentTarget ?? ev.target);
 	if (!target) return;
 
-	const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkLaunchPad.vue').then(x => x.default), {
+	const { dispose } = await os.popupAsyncWithDialog(loadLaunchPad().then(x => x.default), {
 		anchorElement: target,
 		anchor: { x: 'center', y: 'bottom' },
 	}, {
 		closed: () => dispose(),
 	});
+}
+
+function prefetchLaunchPad() {
+	void loadLaunchPad().catch(() => {});
+}
+
+function prefetchPostForm() {
+	void loadPostForm().catch(() => {});
 }
 
 async function openAccountMenu(ev: PointerEvent) {

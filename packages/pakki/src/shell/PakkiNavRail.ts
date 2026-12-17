@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback } from 'react';
+import { prefetchPakkiRoute } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
@@ -141,8 +142,12 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			'aria-label': item.label,
 			'aria-current': active ? 'page' : undefined,
 			title: compact ? item.label : undefined,
-			onPointerDown: canReorder
-				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('primary', item, ev)
+			onPointerEnter: item.to ? () => prefetchPakkiRoute(item.to!) : undefined,
+			onPointerDown: (canReorder || item.to)
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					if (item.to) prefetchPakkiRoute(item.to);
+					if (canReorder) navDrag.startPress('primary', item, ev);
+				}
 				: undefined,
 			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
 				if (navDrag.shouldSuppressClick()) {

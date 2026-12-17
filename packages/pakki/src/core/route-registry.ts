@@ -17,6 +17,7 @@ export type PakkiReactRouteEntry = {
 	id: string;
 	match: (normalizedPath: string, fullPath: string) => Record<string, string> | null;
 	render: (params: Record<string, string>, context: PakkiReactRouteRenderContext) => ReactNode;
+	preload?: () => Promise<unknown>;
 	wide?: boolean;
 	chromeless?: boolean;
 	/** Consume shared element geometry before the next paint. */

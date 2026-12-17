@@ -7,6 +7,7 @@ import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isPakkiTouchClick, supportsPakkiSwitchHaptics } from '../core/pakki-haptics.js';
+import { prefetchPakkiRoute } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { usePakkiPref } from '../core/settings-context.js';
 import { isHorizontalFlick } from '../ui/shared-gesture-state.js';
@@ -225,6 +226,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		const trackLeft = rect.left + horizontalPad;
 		const maxSlot = tabs.length - 1;
 		const pressedIndex = clampSlot(Math.floor((ev.clientX - trackLeft) / slotWidth), maxSlot);
+		const pressedTab = tabs[pressedIndex];
+		if (pressedTab) {
+			prefetchPakkiRoute(pressedTab.route);
+		}
 		const startSlot = activeIndex >= 0 ? activeIndex : pressedIndex;
 
 		dragRef.current = {
@@ -383,6 +388,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				return h('label', {
 					key: tab.id,
 					className,
+					onPointerEnter: () => prefetchPakkiRoute(tab.route),
 					onClick: (ev) => {
 						if (ev.target instanceof HTMLInputElement || (!current && isPakkiTouchClick(ev.nativeEvent))) return;
 						ev.preventDefault();
@@ -413,6 +419,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				className,
 				'aria-label': tab.label,
 				'aria-current': current ? 'page' : undefined,
+				onPointerEnter: () => prefetchPakkiRoute(tab.route),
 				onClick: (ev) => {
 					if (haptics && !current && isPakkiTouchClick(ev.nativeEvent)) actions.triggerHaptic?.('confirm');
 					activateTab(tab);
