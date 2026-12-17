@@ -62,6 +62,7 @@ describe('account timeline layout sync', () => {
 			if (offline) throw new TypeError('Offline');
 			if (endpoint === 'users/lists/list') return Response.json([{ id: 'l1', name: 'Art', userIds: ['private'] }]);
 			if (endpoint === 'antennas/list') return Response.json([{ id: 'a1', name: 'Weather', keywords: [['private']] }]);
+			if (endpoint === 'channels/followed') return Response.json([{ id: 'c1', name: 'Music' }]);
 			if (endpoint === 'i/registry/get-all') return Response.json(original ? { tabs: original } : {});
 			if (endpoint === 'i/registry/set') {
 				writes.push(params);
@@ -262,5 +263,25 @@ describe('account timeline layout sync', () => {
 		expect(reads).toBe(1);
 		expect(keys()).toEqual(defaults);
 		expect(writes).toEqual([]);
+	});
+
+	it('hydrates, pins, reorders and syncs channel timeline tabs alongside lists and antennas', async () => {
+		await tick();
+		await bridge.actions.togglePinnedChannel?.('c1');
+		expect(bridge.getSnapshot().pinnedChannelIds).toEqual(['c1']);
+		expect(bridge.getSnapshot().timelineSrc).toBe('channel:c1');
+		bridge.actions.setTimelineTabOrder?.(['channel:c1', 'home', 'local', 'global']);
+		await tick(300);
+		expect(remote?.tabs).toEqual(['channel:c1', 'home', 'local', 'global']);
+		expect(bridge.getSnapshot().timelineTabs[0]).toMatchObject({
+			key: 'channel:c1',
+			label: 'Music',
+			icon: 'ti ti-device-tv',
+		});
+		remote = { version: 1, tabs: ['home', 'local', 'global'] };
+		push();
+		await tick();
+		expect(bridge.getSnapshot().pinnedChannelIds).toEqual([]);
+		expect(bridge.getSnapshot().timelineSrc).toBe('home');
 	});
 });

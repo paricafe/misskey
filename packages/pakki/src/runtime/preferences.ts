@@ -157,7 +157,11 @@ function readTimelineState(): PakkiTimelineState {
 		} else if (src.startsWith('list:')) {
 			userList = getPref('pinnedUserLists').find(list => `list:${list.id}` === src) ?? null;
 			if (!userList) src = 'home';
-		} else if (!getPref('pinnedAntennas').some(antenna => `antenna:${antenna.id}` === src)) {
+		} else if (src.startsWith('antenna:')) {
+			if (!getPref('pinnedAntennas').some(antenna => `antenna:${antenna.id}` === src)) src = 'home';
+		} else if (src.startsWith('channel:')) {
+			if (!getPref('pinnedChannels').some(channel => `channel:${channel.id}` === src)) src = 'home';
+		} else {
 			src = 'home';
 		}
 	}
@@ -279,12 +283,16 @@ function persistProfileUpdate(): void {
 	}
 }
 
-const navKeys = ['pakkiNavPrimaryIds', 'pakkiMobileDrawerIds'] as const;
+const navKeys = ['pakkiNavPrimaryIds', 'pakkiMobileDrawerIds', 'pakkiNavMoreIds'] as const;
 
-export type PakkiNavLayout = { primary: string[] | null; drawer: string[] | null };
+export type PakkiNavLayout = {
+	primary: string[] | null;
+	drawer: string[] | null;
+	more?: string[] | null;
+};
 
 function isNavPreference(key: string) {
-	return key === 'pakkiNavPrimaryIds' || key === 'pakkiMobileDrawerIds';
+	return key === 'pakkiNavPrimaryIds' || key === 'pakkiMobileDrawerIds' || key === 'pakkiNavMoreIds';
 }
 
 // Older versions shared these two preferences. Claim the device layout once, never for a guest.
@@ -349,7 +357,7 @@ export function getAnyPref<T = unknown>(key: string): T {
 	}
 	const records = cachedProfile.preferences[key];
 	const accountId = layoutAccountId;
-	if (key === 'pinnedUserLists' || key === 'pinnedAntennas' || isNavPreference(key)) {
+	if (key === 'pinnedUserLists' || key === 'pinnedAntennas' || key === 'pinnedChannels' || isNavPreference(key)) {
 		// Never use another account's first record as the seed for layout sync.
 		const own = layoutAccountId && Array.isArray(records) && records.find(([scope]) => scope?.server === host && scope?.account === layoutAccountId);
 		return own && Array.isArray(own[1]) ? own[1] as T : getDefaultAnyPref<T>(key);
@@ -388,7 +396,7 @@ function applyLegacyMirroredPref(key: string, value: unknown): void {
 
 function updatePrefRecords(key: string, value: unknown, accountId: string | null) {
 	const existing = cachedProfile.preferences[key] ?? [];
-	const isAccountDep = key === 'pinnedUserLists' || key === 'pinnedAntennas' || isNavPreference(key)
+	const isAccountDep = key === 'pinnedUserLists' || key === 'pinnedAntennas' || key === 'pinnedChannels' || isNavPreference(key)
 		|| key === 'uploadFolder' || key === 'watermarkPresets' || key === 'defaultWatermarkPresetId' || key === 'imageFramePresets';
 	const hasAccountOverride = Boolean(
 		accountId && existing.some(([s]) => s?.server === host && s?.account === accountId && (s?.device ?? null) === null),
@@ -419,7 +427,7 @@ export function refreshPreferencesBeforeWrite(): void {
 	if (latest?.preferences && latest.modifiedAt >= cachedProfile.modifiedAt) cachedProfile = latest;
 }
 
-export function commitPakkiNavLayout({ primary, drawer }: PakkiNavLayout): boolean {
+export function commitPakkiNavLayout({ primary, drawer, more = null }: PakkiNavLayout): boolean {
 	if (isSigningOut() || !layoutAccountId || layoutAccountId !== getCurrentAccountId()) return false;
 	refreshPreferencesBeforeWrite();
 	cachedProfile = {
@@ -430,6 +438,7 @@ export function commitPakkiNavLayout({ primary, drawer }: PakkiNavLayout): boole
 			...cachedProfile.preferences,
 			pakkiNavPrimaryIds: updatePrefRecords('pakkiNavPrimaryIds', primary, layoutAccountId),
 			pakkiMobileDrawerIds: updatePrefRecords('pakkiMobileDrawerIds', drawer, layoutAccountId),
+			pakkiNavMoreIds: updatePrefRecords('pakkiNavMoreIds', more, layoutAccountId),
 		},
 	};
 	persistProfileUpdate();
@@ -440,7 +449,7 @@ export function commitPakkiNavLayout({ primary, drawer }: PakkiNavLayout): boole
 export function commitAnyPref(key: string, value: unknown): void {
 	if (isSigningOut() || isPakkiLockedPrefKey(key)) return;
 	const accountId = getCurrentAccountId();
-	const isTimelinePin = key === 'pinnedUserLists' || key === 'pinnedAntennas';
+	const isTimelinePin = key === 'pinnedUserLists' || key === 'pinnedAntennas' || key === 'pinnedChannels';
 	if (accountId !== layoutAccountId || (!accountId && (isTimelinePin || isNavPreference(key)))) return;
 	refreshPreferencesBeforeWrite();
 	const nextRecords = updatePrefRecords(key, value, accountId);

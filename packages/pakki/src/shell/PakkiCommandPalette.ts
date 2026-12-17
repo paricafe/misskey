@@ -65,6 +65,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 
 	const baseItems = useMemo<PakkiCommandItem[]>(() => {
 		const navItems = [...snapshot.navPrimary, ...snapshot.navSecondary]
+			.flatMap((entry) => entry.children?.length ? [entry, ...entry.children] : [entry])
 			.flatMap((item): PakkiCommandItem[] => {
 				if (!item.to) return [];
 				const to = item.to;

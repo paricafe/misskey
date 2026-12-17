@@ -11,7 +11,7 @@ export type UiMode = 'default' | 'deck' | 'pakki';
 
 export type BasicTimelineType = 'home' | 'local' | 'social' | 'global';
 
-export type PakkiTimelineSrc = BasicTimelineType | 'event' | `list:${string}` | `antenna:${string}`;
+export type PakkiTimelineSrc = BasicTimelineType | 'event' | `list:${string}` | `antenna:${string}` | `channel:${string}`;
 
 export type PakkiViewportMode = 'desktop' | 'compact' | 'mobile';
 
@@ -58,6 +58,7 @@ export type PakkiNavItem = {
 	badge?: string;
 	exact?: boolean;
 	group?: PakkiNavGroup;
+	children?: readonly PakkiNavItem[];
 };
 
 export type PakkiCommandItem = {
@@ -135,6 +136,8 @@ export type PakkiSnapshot = {
 	pinnedListIds: string[];
 	pinnedAntennaIds: string[];
 	pinnedAntennas?: readonly PakkiTimelineSourceItem[];
+	pinnedChannelIds?: string[];
+	pinnedChannels?: readonly PakkiTimelineSourceItem[];
 	timelineFilter: PakkiTimelineFilter;
 	canFilterReplies: boolean;
 	defaultVisibility: PakkiNoteVisibility;
@@ -255,6 +258,7 @@ export type PakkiTimelineSourceItem = {
 export type PakkiTimelineSources = {
 	lists: PakkiTimelineSourceItem[];
 	antennas: PakkiTimelineSourceItem[];
+	channels?: PakkiTimelineSourceItem[];
 };
 
 export type PakkiStoredAccount = {
@@ -681,6 +685,7 @@ export type PakkiBridgeActions = {
 	loadTimelineSources: () => Promise<PakkiTimelineSources>;
 	togglePinnedList: (listId: string) => Promise<void>;
 	togglePinnedAntenna: (antennaId: string) => Promise<void>;
+	togglePinnedChannel?: (channelId: string) => Promise<void>;
 	openListsMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	openAntennasMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	loadStoredAccounts: () => Promise<PakkiStoredAccount[]>;
@@ -696,6 +701,7 @@ export type PakkiBridgeActions = {
 	addNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
 	removeNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
 	reorderDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
+	moveNavToMore?: (itemId: string, targetId?: string | null, position?: 'before' | 'after', fromPrimary?: boolean) => void;
 	setPageMetadata?: (metadata: PakkiPageMetadataInput | null) => void;
 	subscribeGlobalEvent?: <K extends keyof PakkiGlobalEventMap>(
 		event: K,

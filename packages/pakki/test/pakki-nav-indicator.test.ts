@@ -81,7 +81,7 @@ it('fades in place on detail pages and restores the selected slot without slidin
 	const indicator = renderDock('/search');
 	expect(renderDock('/notes/1')).toBe(indicator);
 	expect(indicator.style.opacity).toBe('0');
-	expect(indicator.style.transform).toBe('translate3d(300%, 0, 0)');
+	expect(indicator.style.transform).toBe('translate3d(200%, 0, 0)');
 	renderDock('/explore');
 	expect(indicator.style.opacity).toBe('1');
 	expect(indicator.style.transform).toBe('translate3d(100%, 0, 0)');
@@ -102,13 +102,13 @@ it.each(['pointercancel', 'blur', 'resize', 'inert', 'route'])('restores the com
 		pointer('pointermove', 299);
 		vi.advanceTimersToNextFrame();
 	});
-	expect(indicator.style.transform).toBe('translate3d(245.00%, 0, 0)');
+	expect(indicator.style.transform).toBe('translate3d(281.25%, 0, 0)');
 	expect(indicator.style.transitionProperty).toBe('opacity');
 	if (reason === 'inert') renderDock('/explore', true, true);
 	if (reason === 'route') renderDock('/search');
 	if (reason === 'blur' || reason === 'resize') act(() => { window.dispatchEvent(new window.Event(reason)); });
 	if (reason === 'pointercancel') act(() => { pointer('pointercancel', 299); });
 	expect(indicator.dataset.pakkiDockDragging).toBe('false');
-	expect(indicator.style.transform).toBe(reason === 'route' ? 'translate3d(300%, 0, 0)' : 'translate3d(100%, 0, 0)');
+	expect(indicator.style.transform).toBe(reason === 'route' ? 'translate3d(200%, 0, 0)' : 'translate3d(100%, 0, 0)');
 	expect(navigate).not.toHaveBeenCalled();
 });

@@ -9,7 +9,7 @@ import { commitPref, getPref } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { startPakkiLayoutSync } from './registry-sync.js';
 import type { LayoutSession } from './registry-sync.js';
-import { antennasCache, userListsCache } from './timeline-sources.js';
+import { antennasCache, channelsCache, userListsCache } from './timeline-sources.js';
 
 const SCOPE = ['client', 'pakki', 'timeline'];
 const KEY = 'tabs';
@@ -19,7 +19,7 @@ type Edit = { base: Tabs; next: Tabs };
 
 function isTabs(value: unknown): value is Tabs {
 	return Array.isArray(value) && value.includes('home') && new Set(value).size === value.length
-		&& value.every(key => typeof key === 'string' && /^(home|local|global|(?:list|antenna):[a-zA-Z0-9_-]+)$/.test(key));
+		&& value.every(key => typeof key === 'string' && /^(home|local|global|(?:list|antenna|channel):[a-zA-Z0-9_-]+)$/.test(key));
 }
 
 function same(a: Tabs, b: Tabs) {
@@ -31,7 +31,7 @@ function moved(a: Tabs, b: Tabs) {
 }
 
 function isPin(key: PakkiTimelineSrc) {
-	return key.startsWith('list:') || key.startsWith('antenna:');
+	return key.startsWith('list:') || key.startsWith('antenna:') || key.startsWith('channel:');
 }
 
 // Replay only the offline edits. Unrelated pins changed by another device keep their remote state.
@@ -51,7 +51,7 @@ function mergeEdits(remote: Tabs, { base, next }: Edit): Tabs {
 }
 
 async function resolvePins<T extends { id: string; name: string }>(
-	keys: Tabs, prefix: 'list:' | 'antenna:', current: T[], load: () => Promise<T[]>, refresh: boolean,
+	keys: Tabs, prefix: 'list:' | 'antenna:' | 'channel:', current: T[], load: () => Promise<T[]>, refresh: boolean,
 ) {
 	const ids = keys.filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length));
 	if (!ids.length) return [];
@@ -89,13 +89,18 @@ function syncAccount(bridge: PakkiBridge, { id, current, stale, schedule, save }
 		const edit = pending;
 		const remote = record?.tabs;
 		const desired = remote ? (edit ? mergeEdits(remote, edit) : remote) : (edit?.next ?? local);
-		const [lists, antennas] = await Promise.all([
+		const [lists, antennas, channels] = await Promise.all([
 			resolvePins(desired, 'list:', getPref('pinnedUserLists'), () => userListsCache.fetch(true), refreshSources),
 			resolvePins(desired, 'antenna:', getPref('pinnedAntennas'), () => antennasCache.fetch(true), refreshSources),
+			resolvePins(desired, 'channel:', getPref('pinnedChannels'), () => channelsCache.fetch(true), refreshSources),
 		]);
 		if (stale() || pending !== edit) return;
 		refreshSources = false;
-		const pins = new Set([...lists.map(item => 'list:' + item.id), ...antennas.map(item => 'antenna:' + item.id)]);
+		const pins = new Set([
+			...lists.map(item => 'list:' + item.id),
+			...antennas.map(item => 'antenna:' + item.id),
+			...channels.map(item => 'channel:' + item.id),
+		]);
 		const tabs = desired.filter(key => !isPin(key) || pins.has(key));
 		if (!isTabs(tabs)) throw new Error('Invalid timeline tab keys');
 		const seed = !remote && !same(tabs, BASIC.filter(key => tabs.includes(key)));
@@ -113,6 +118,7 @@ function syncAccount(bridge: PakkiBridge, { id, current, stale, schedule, save }
 			const selected = bridge.getSnapshot().timelineSrc;
 			if (!samePins(lists, getPref('pinnedUserLists'))) commitPref('pinnedUserLists', lists);
 			if (!samePins(antennas, getPref('pinnedAntennas'))) commitPref('pinnedAntennas', antennas);
+			if (!samePins(channels, getPref('pinnedChannels'))) commitPref('pinnedChannels', channels);
 			if (!same(read(), tabs)) bridge.actions.setTimelineTabOrder?.(tabs);
 			if (isPin(selected) && local.includes(selected) && !pins.has(selected)) bridge.actions.setTimelineSrc('home');
 			local = read();

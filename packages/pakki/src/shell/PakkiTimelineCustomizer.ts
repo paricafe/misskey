@@ -91,6 +91,16 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 			managePath: '/my/antennas',
 			onToggle: (id) => void actions.togglePinnedAntenna(id),
 		},
+		{
+			id: 'channels',
+			title: i18n.ts.channel,
+			icon: 'ti ti-device-tv',
+			items: sources?.channels ?? [],
+			pinnedIds: snapshot.pinnedChannelIds ?? [],
+			manageLabel: i18n.ts.channel,
+			managePath: '/channels',
+			onToggle: (id) => void actions.togglePinnedChannel?.(id),
+		},
 	];
 
 	return h('div', {

@@ -185,6 +185,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 		shownFullPath,
 		Boolean(snapshot.user),
 		Boolean(snapshot.user?.chatAvailable),
+		snapshot.user?.username,
 	);
 	const hideRightRail = snapshot.viewport !== 'desktop' || wideLayout;
 	const chromeless = Boolean(shownReactRoute?.entry.chromeless);
@@ -703,7 +704,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 			h(PakkiTopBar, {
 				snapshot,
 				visible: shownIsTimelineRoute,
-				showSearch: hideRightRail,
+				showSearch: hideRightRail && !isMobile,
 				actions: bridge.actions,
 				overlay,
 				onSetOverlay: setOverlay,

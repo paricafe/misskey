@@ -61,6 +61,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 					item.to,
 					Boolean(snapshot.user),
 					Boolean(snapshot.user?.chatAvailable),
+					snapshot.user?.username,
 				);
 				actions.navigate(item.to, { mode: isPeer ? 'peer' : 'push' });
 			}

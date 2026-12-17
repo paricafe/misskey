@@ -9,7 +9,7 @@ import type { entities } from 'misskey-js';
 import type { AccountWithToken } from '@/runtime/session.js';
 import type { PakkiTimelineSrc } from '@/runtime/types.js';
 import { openAntennasMenu, openListsMenu } from '@/host/note-and-user-menus.js';
-import { antennasCache, loadPakkiTimelineSources, togglePakkiPinnedSource, userListsCache } from '@/host/timeline-sources.js';
+import { antennasCache, channelsCache, invalidateHostCache, loadPakkiTimelineSources, togglePakkiPinnedSource, userListsCache } from '@/host/timeline-sources.js';
 import * as overlays from '@/overlays/PakkiOverlayHost.js';
 import { commitPref, getPref, getStoreVal, reloadPreferencesFromStorage, setStoreVal } from '@/runtime/preferences.js';
 import { setAccount } from '@/runtime/session.js';
@@ -19,9 +19,10 @@ const account = (id: string) => ({ id, token: id } as AccountWithToken);
 const list = { id: 'l', name: 'My list' } as entities.UserList;
 const extra = { id: 'other', name: 'Another device' } as entities.UserList;
 const antenna = { id: 'a', name: 'My antenna' } as entities.Antenna;
+const channel = { id: 'c', name: 'My channel' } as entities.Channel;
 const setTimelineSrc = (src: PakkiTimelineSrc) => setStoreVal('tl', { ...getStoreVal('tl'), src });
 const load = () => loadPakkiTimelineSources(setTimelineSrc);
-const toggle = (prefix: 'list' | 'antenna', targetId: string) => togglePakkiPinnedSource({ prefix, targetId, setTimelineSrc });
+const toggle = (prefix: 'list' | 'antenna' | 'channel', targetId: string) => togglePakkiPinnedSource({ prefix, targetId, setTimelineSrc });
 
 describe('Pakki timeline sources', () => {
 	beforeEach(() => {
@@ -38,30 +39,37 @@ describe('Pakki timeline sources', () => {
 
 	it('allows offline edits with the last directory and newer pins, without persisting the directory', async () => {
 		const unpinned = { id: 'unused', name: 'Only in memory' };
-		const request = vi.spyOn(window, 'fetch').mockImplementation(async url =>
-			Response.json(String(url).endsWith('antennas/list') ? [antenna] : [list, unpinned]));
+		const request = vi.spyOn(window, 'fetch').mockImplementation(async url => {
+			const target = String(url);
+			if (target.endsWith('antennas/list')) return Response.json([antenna]);
+			if (target.endsWith('channels/followed')) return Response.json([channel]);
+			return Response.json([list, unpinned]);
+		});
 		await load();
 		commitPref('pinnedUserLists', [extra]);
 		setTimelineSrc('list:other');
 		const diagnostic = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-		expect(await load()).toEqual({ lists: [list, unpinned, extra], antennas: [antenna] });
-		expect(diagnostic).toHaveBeenCalledTimes(2);
+		expect(await load()).toEqual({ lists: [list, unpinned, extra], antennas: [antenna], channels: [channel] });
+		expect(diagnostic).toHaveBeenCalledTimes(3);
 		expect(getStoreVal('tl').src).toBe('list:other');
 		await toggle('list', 'other');
 		expect(getStoreVal('tl').src).toBe('home');
 		await toggle('list', 'l');
 		await toggle('antenna', 'a');
+		await toggle('channel', 'c');
 		expect(getPref('pinnedUserLists')).toEqual([list]);
 		expect(getPref('pinnedAntennas')).toEqual([antenna]);
-		expect(getStoreVal('tl').src).toBe('antenna:a');
-		expect(request).toHaveBeenCalledTimes(2);
+		expect(getPref('pinnedChannels')).toEqual([channel]);
+		expect(getStoreVal('tl').src).toBe('channel:c');
+		expect(request).toHaveBeenCalledTimes(3);
 		expect(window.localStorage.getItem('preferences:pakki')).not.toContain(unpinned.name);
 	});
 
 	it('only reconciles the successful directory and retries unavailable sources on the next load', async () => {
 		commitPref('pinnedUserLists', [list]);
 		commitPref('pinnedAntennas', [antenna]);
+		commitPref('pinnedChannels', [channel]);
 		setTimelineSrc('list:l');
 		const renamed = { ...antenna, name: 'Renamed' };
 		const diagnostic = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -69,23 +77,26 @@ describe('Pakki timeline sources', () => {
 			if (String(url).endsWith('antennas/list')) return Response.json([renamed]);
 			throw new TypeError('Network offline');
 		});
-		expect(await load()).toEqual({ lists: [list], antennas: [renamed] });
+		expect(await load()).toEqual({ lists: [list], antennas: [renamed], channels: [channel] });
 		expect(getPref('pinnedAntennas')).toEqual([renamed]);
+		expect(getPref('pinnedChannels')).toEqual([channel]);
 		request.mockImplementation(async () => Response.json({}, { status: 503 }));
-		expect(await load()).toEqual({ lists: [list], antennas: [renamed] });
-		expect(diagnostic).toHaveBeenCalledTimes(3);
+		expect(await load()).toEqual({ lists: [list], antennas: [renamed], channels: [channel] });
+		expect(diagnostic).toHaveBeenCalledTimes(5);
 		expect(getPref('pinnedUserLists')).toEqual([list]);
 		expect(getStoreVal('tl').src).toBe('list:l');
 		request.mockImplementation(async () => Response.json([]));
-		expect(await load()).toEqual({ lists: [], antennas: [] });
+		expect(await load()).toEqual({ lists: [], antennas: [], channels: [] });
 		expect(getPref('pinnedUserLists')).toEqual([]);
 		expect(getPref('pinnedAntennas')).toEqual([]);
+		expect(getPref('pinnedChannels')).toEqual([]);
 		expect(getStoreVal('tl').src).toBe('home');
 	});
 
 	it('reports permission failures and malformed directories without offering stale items or removing pins', async () => {
 		commitPref('pinnedUserLists', [list]);
 		commitPref('pinnedAntennas', [antenna]);
+		commitPref('pinnedChannels', [channel]);
 		const toast = vi.spyOn(overlays, 'pakkiToast').mockImplementation(() => {});
 		const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const request = vi.spyOn(window, 'fetch').mockImplementation(async () => Response.json([extra]));
@@ -93,12 +104,13 @@ describe('Pakki timeline sources', () => {
 		request.mockImplementation(async url => String(url).endsWith('antennas/list')
 			? Response.json([{ name: 'Missing id' }])
 			: Response.json({}, { status: 403 }));
-		expect(await load()).toEqual({ lists: [], antennas: [] });
-		expect(toast).toHaveBeenCalledTimes(2);
-		expect(diagnostic).toHaveBeenCalledTimes(2);
+		expect(await load()).toEqual({ lists: [], antennas: [], channels: [] });
+		expect(toast).toHaveBeenCalledTimes(3);
+		expect(diagnostic).toHaveBeenCalledTimes(3);
 		await toggle('list', extra.id);
 		expect(getPref('pinnedUserLists')).toEqual([list]);
 		expect(getPref('pinnedAntennas')).toEqual([antenna]);
+		expect(getPref('pinnedChannels')).toEqual([channel]);
 	});
 
 	it('preserves both rapid additions after a shared fetch and toggles a known item synchronously', async () => {
@@ -128,7 +140,7 @@ describe('Pakki timeline sources', () => {
 		request.mockImplementation(async () => Response.json([extra]));
 		expect(await userListsCache.fetch()).toEqual([extra]);
 		response.resolve();
-		expect(await previous).toEqual({ lists: [], antennas: [] });
+		expect(await previous).toEqual({ lists: [], antennas: [], channels: [] });
 		await Promise.all([addition, popup]);
 		expect(menu).not.toHaveBeenCalled();
 		expect(getPref('pinnedUserLists')).toEqual([extra]);
@@ -155,8 +167,17 @@ describe('Pakki timeline sources', () => {
 		lists.onChange(true);
 		antennas.onChange(true);
 		expect(getStoreVal('tl').src).toBe('home');
-		expect(await load()).toEqual({ lists: [], antennas: [] });
+		expect(await load()).toEqual({ lists: [], antennas: [], channels: [] });
 		await expect(antennasCache.fetch(true)).rejects.toThrow('Offline');
+	});
+
+	it('invalidates the pinned channel directory cache when followedChannels is invalidated', async () => {
+		const request = vi.spyOn(window, 'fetch').mockImplementation(async () => Response.json([channel]));
+		expect(await channelsCache.fetch()).toEqual([channel]);
+		expect(request).toHaveBeenCalledOnce();
+		invalidateHostCache('followedChannels');
+		expect(await channelsCache.fetch()).toEqual([channel]);
+		expect(request).toHaveBeenCalledTimes(2);
 	});
 
 	it('does not commit into a different stored account or reuse a response after token replacement', async () => {

@@ -115,7 +115,7 @@ export function PakkiPageHeader<K extends string = string>({
 		!thin
 		&& isMobileViewport
 		&& !isRootPath
-		&& isPakkiPeerRoute(resolvedPath, isSignedIn, chatAvailable),
+		&& isPakkiPeerRoute(resolvedPath, isSignedIn, chatAvailable, snapshot?.user?.username),
 	);
 
 	const showBack = Boolean(

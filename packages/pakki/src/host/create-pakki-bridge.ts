@@ -203,6 +203,17 @@ function reuseObjectArray<T extends Record<string, unknown>, A extends readonly 
 	return allSame ? prev : (merged as unknown as A);
 }
 
+function reuseNavItems(prev: readonly MisskeyNavItemLike[] | undefined, next: PakkiSnapshot['navSecondary']): PakkiSnapshot['navSecondary'] {
+	const stabilized = next.map((item, idx) => {
+		if (!item.children) return item;
+		const prevBySlot = prev?.[idx]?.id === item.id ? prev[idx] : prev?.find((entry) => entry.id === item.id);
+		const reusedChildren = reuseObjectArray(prevBySlot?.children, item.children);
+		return reusedChildren === item.children ? item : { ...item, children: reusedChildren };
+	});
+	return reuseObjectArray(prev as PakkiSnapshot['navSecondary'] | undefined, stabilized);
+}
+
+type MisskeyNavItemLike = PakkiSnapshot['navSecondary'][number];
 export function createStandalonePakkiBridge(): PakkiBridge {
 	const listeners = new Set<() => void>();
 	let confirmingThemeChange = false;
@@ -245,6 +256,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			: getPref('defaultNoteLocalOnly');
 		const pinnedLists = getPref('pinnedUserLists');
 		const pinnedAntennas = getPref('pinnedAntennas');
+		const pinnedChannels = getPref('pinnedChannels');
 
 		const nextUser = reuseRecord(prevSnapshot?.user, account
 			? {
@@ -303,6 +315,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			pinnedListIds: reusePrimitiveArray(prevSnapshot?.pinnedListIds, account ? pinnedLists.map((list) => list.id) : []),
 			pinnedAntennaIds: reusePrimitiveArray(prevSnapshot?.pinnedAntennaIds, account ? pinnedAntennas.map((antenna) => listOrAntennaSummaryId(antenna)) : []),
 			pinnedAntennas: reuseObjectArray(prevSnapshot?.pinnedAntennas, account ? pinnedAntennas.map((antenna) => ({ id: antenna.id, name: antenna.name })) : []),
+			pinnedChannelIds: reusePrimitiveArray(prevSnapshot?.pinnedChannelIds, account ? pinnedChannels.map((channel) => channel.id) : []),
+			pinnedChannels: reuseObjectArray(prevSnapshot?.pinnedChannels, account ? pinnedChannels.map((channel) => ({ id: channel.id, name: channel.name })) : []),
 			timelineFilter: reuseRecord(prevSnapshot?.timelineFilter, {
 				withRenotes: tlFilter.withRenotes,
 				withReplies: tlFilter.withReplies,
@@ -322,8 +336,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			chatSendOnEnter: getPref('chat.sendOnEnter'),
 			chatShowSenderName: getPref('chat.showSenderName'),
 			navPrimary: reuseObjectArray(prevSnapshot?.navPrimary, nav.primary),
-			navSecondary: reuseObjectArray(prevSnapshot?.navSecondary, nav.secondary),
-			navMobileDrawer: reuseObjectArray(prevSnapshot?.navMobileDrawer, nav.mobileDrawer),
+			navSecondary: reuseNavItems(prevSnapshot?.navSecondary, nav.secondary),
+			navMobileDrawer: reuseNavItems(prevSnapshot?.navMobileDrawer, nav.mobileDrawer),
 			hasSecondaryUnread: nav.hasSecondaryUnread,
 			themePreviewMode: isThemePreviewMode(),
 			allowSignup: !inst.disableRegistration,
@@ -624,6 +638,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		loadTimelineSources: () => loadPakkiTimelineSources(actions.setTimelineSrc),
 		togglePinnedList: (targetId) => togglePakkiPinnedSource({ prefix: 'list', targetId, setTimelineSrc: actions.setTimelineSrc }),
 		togglePinnedAntenna: (targetId) => togglePakkiPinnedSource({ prefix: 'antenna', targetId, setTimelineSrc: actions.setTimelineSrc }),
+		togglePinnedChannel: (targetId) => togglePakkiPinnedSource({ prefix: 'channel', targetId, setTimelineSrc: actions.setTimelineSrc }),
 		openListsMenu: async (anchorEl) => {
 			await openListsMenu(resolveConnectedAnchor(anchorEl), actions.setTimelineSrc);
 		},
@@ -681,6 +696,9 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		},
 		reorderDrawerNav: (itemId, targetId, position) => {
 			movePakkiNavItem({ kind: 'drawer', itemId, targetId, position });
+		},
+		moveNavToMore: (itemId, targetId = null, position = 'after', fromPrimary = false) => {
+			movePakkiNavItem({ kind: 'more', itemId, targetId, position, ...(fromPrimary ? { fromPrimary: true } : {}) });
 		},
 		setPakkiContrast: (level) => {
 			commitPref('pakkiContrast', level);

@@ -13,8 +13,8 @@ import { getPref, commitPref, getStoreVal } from '@/runtime/preferences.js';
 import { getAccount, getInstance, subscribeSession } from '@/runtime/session.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 
-type PinnedSourceItem = Misskey.entities.UserList | Misskey.entities.Antenna;
-type SourcePrefix = 'list' | 'antenna';
+type PinnedSourceItem = Misskey.entities.UserList | Misskey.entities.Antenna | Misskey.entities.Channel;
+type SourcePrefix = 'list' | 'antenna' | 'channel';
 type SetTimelineSrc = (src: PakkiTimelineSrc) => void;
 
 function hasCurrentAccount() {
@@ -32,9 +32,10 @@ function createSourceCache<T extends PinnedSourceItem>(
 	endpoint: string,
 	pinned: () => T[],
 	commit: (items: T[]) => void,
+	params?: Record<string, unknown>,
 ) {
 	const createCache = () => new AsyncCache<T[]>(60_000, async () => {
-		const items = await pakkiApi<T[]>(endpoint);
+		const items = await pakkiApi<T[]>(endpoint, params);
 		if (!Array.isArray(items) || !items.every(item => typeof item?.id === 'string' && item.id && typeof item.name === 'string')
 			|| new Set(items.map(item => item.id)).size !== items.length) {
 			throw new SyntaxError(`Invalid ${endpoint} response`);
@@ -72,7 +73,12 @@ function createSourceCache<T extends PinnedSourceItem>(
 				if (current !== cache || !hasCurrentAccount()) return null;
 				if (!canUseOfflineSources(error)) {
 					console.error(`[pakki] Failed to load ${endpoint}`, error);
-					pakkiToast(`${prefix === 'list' ? i18n.ts.lists : i18n.ts.antennas} · ${i18n.ts.somethingHappened}`);
+					const sourceLabel = prefix === 'list'
+						? i18n.ts.lists
+						: prefix === 'antenna'
+							? i18n.ts.antennas
+							: i18n.ts.channel;
+					pakkiToast(`${sourceLabel} · ${i18n.ts.somethingHappened}`);
 					return null;
 				}
 				console.warn(`[pakki] Using offline sources for ${endpoint}`, error);
@@ -117,6 +123,9 @@ export const userListsCache = createSourceCache<Misskey.entities.UserList>(
 export const antennasCache = createSourceCache<Misskey.entities.Antenna>(
 	'antenna', 'antennas/list', () => getPref('pinnedAntennas'), items => commitPref('pinnedAntennas', items),
 );
+export const channelsCache = createSourceCache<Misskey.entities.Channel>(
+	'channel', 'channels/followed', () => getPref('pinnedChannels'), items => commitPref('pinnedChannels', items), { limit: 100 },
+);
 
 let session = getAccount();
 subscribeSession(() => {
@@ -125,6 +134,7 @@ subscribeSession(() => {
 	session = account;
 	userListsCache.delete();
 	antennasCache.delete();
+	channelsCache.delete();
 	followedChannelsCache.delete();
 });
 
@@ -165,6 +175,7 @@ export function invalidateHostCache(
 			break;
 		case 'followedChannels':
 			followedChannelsCache.delete();
+			channelsCache.delete();
 			break;
 		case 'roles':
 			rolesCache.delete();
@@ -204,14 +215,16 @@ function syncPinnedSources<T extends PinnedSourceItem>(
 
 export async function loadPakkiTimelineSources(setTimelineSrc: SetTimelineSrc): Promise<PakkiTimelineSources> {
 	const owner = session;
-	const [lists, antennas] = await Promise.all([
+	const [lists, antennas, channels] = await Promise.all([
 		userListsCache.load(setTimelineSrc),
 		antennasCache.load(setTimelineSrc),
+		channelsCache.load(setTimelineSrc),
 	]);
-	if (owner !== session || !hasCurrentAccount()) return { lists: [], antennas: [] };
+	if (owner !== session || !hasCurrentAccount()) return { lists: [], antennas: [], channels: [] };
 	return {
 		lists: lists?.map((list) => ({ id: list.id, name: list.name })) ?? [],
 		antennas: antennas?.map((antenna) => ({ id: antenna.id, name: antenna.name })) ?? [],
+		channels: channels?.map((channel) => ({ id: channel.id, name: channel.name })) ?? [],
 	};
 }
 
@@ -220,6 +233,10 @@ export function togglePakkiPinnedSource(opts: {
 	targetId: string;
 	setTimelineSrc: SetTimelineSrc;
 }): Promise<void> {
-	const source = opts.prefix === 'list' ? userListsCache : antennasCache;
+	const source = opts.prefix === 'list'
+		? userListsCache
+		: opts.prefix === 'antenna'
+			? antennasCache
+			: channelsCache;
 	return source.toggle(opts.targetId, opts.setTimelineSrc);
 }

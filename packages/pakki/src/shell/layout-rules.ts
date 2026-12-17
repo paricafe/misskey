@@ -83,17 +83,31 @@ export function isRouteActive(currentFullPath: string, targetPath: string, exact
 	return current === target || current.startsWith(`${target}/`);
 }
 
-export function getPakkiPeerRoutes(isSignedIn: boolean, chatAvailable: boolean): readonly string[] {
+export function getPakkiPeerRoutes(
+	isSignedIn: boolean,
+	chatAvailable: boolean,
+	selfUsername?: string | null,
+): readonly string[] {
 	if (!isSignedIn) {
-		return ['/', '/explore', '/announcements', '/search'];
+		return ['/', '/explore', '/search', '/announcements', '/about'];
 	}
-	return ['/', '/explore', '/my/notifications', chatAvailable ? '/chat' : '/search'];
+	if (chatAvailable) {
+		return ['/', '/explore', '/search', '/my/notifications', '/chat'];
+	}
+	return selfUsername
+		? ['/', '/explore', '/search', '/my/notifications', `/@${selfUsername}`]
+		: ['/', '/explore', '/search', '/my/notifications'];
 }
 
-export function isPakkiPeerRoute(fullPath: string, isSignedIn: boolean, chatAvailable: boolean): boolean {
+export function isPakkiPeerRoute(
+	fullPath: string,
+	isSignedIn: boolean,
+	chatAvailable: boolean,
+	selfUsername?: string | null,
+): boolean {
 	const rawPath = stripQueryAndHash(fullPath);
 	const normalizedPath = rawPath === '/timeline' ? '/' : rawPath;
-	return getPakkiPeerRoutes(isSignedIn, chatAvailable).includes(normalizedPath);
+	return getPakkiPeerRoutes(isSignedIn, chatAvailable, selfUsername).includes(normalizedPath);
 }
 
 function subsequenceScore(haystack: string, needle: string): number {

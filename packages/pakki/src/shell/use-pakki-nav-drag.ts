@@ -5,23 +5,27 @@
 
 import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { acquirePakkiSelectionSuppression } from '../core/pakki-motion.js';
 import {
+	PAKKI_NAV_MORE_ID,
 	computeListStride,
 	computeNavDragMotion,
 } from './nav-drag-motion.js';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { Dispatch, PointerEvent as ReactPointerEvent, SetStateAction } from 'react';
 import type { PakkiBridgeActions, PakkiNavItem } from '../core/types.js';
 import type {
 	DragSlotRectEntry,
 	PakkiNavActiveDrag,
 	PakkiNavDragMotion,
+	PakkiNavDragSource,
 	PakkiNavDropTarget,
 } from './nav-drag-motion.js';
 
 export {
 	PAKKI_NAV_CASCADE_MAX_MS,
 	PAKKI_NAV_CASCADE_STEP_MS,
+	PAKKI_NAV_MORE_ID,
 	computeListStride,
 	computeNavDragMotion,
 } from './nav-drag-motion.js';
@@ -29,6 +33,7 @@ export type {
 	DragSlotRectEntry,
 	PakkiNavActiveDrag,
 	PakkiNavDragMotion,
+	PakkiNavDragSource,
 	PakkiNavDropTarget,
 	PakkiNavItemShift,
 	PakkiNavListMotion,
@@ -36,6 +41,7 @@ export type {
 } from './nav-drag-motion.js';
 
 export const PAKKI_NAV_LONG_PRESS_MS = 280;
+export const PAKKI_NAV_MORE_HOVER_OPEN_MS = 420;
 export const PAKKI_NAV_CANCEL_MOVE_PX = 8;
 export const PAKKI_NAV_SLOT_HYSTERESIS_PX = 4;
 
@@ -44,8 +50,10 @@ export type PakkiNavDragController = {
 	dropTarget: PakkiNavDropTarget;
 	motion: PakkiNavDragMotion;
 	isSettling: boolean;
+	moreOpen?: boolean;
+	setMoreOpen?: Dispatch<SetStateAction<boolean>>;
 	setGhostRef?: (node: HTMLDivElement | null) => void;
-	startPress: (source: 'primary' | 'drawer', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => void;
+	startPress: (source: PakkiNavDragSource, item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => void;
 	shouldSuppressClick: () => boolean;
 };
 
@@ -63,7 +71,7 @@ type UsePakkiNavDragOptions = {
 type PendingPress = {
 	pointerId: number;
 	pointerType: string;
-	source: 'primary' | 'drawer';
+	source: PakkiNavDragSource;
 	item: PakkiNavItem;
 	startX: number;
 	startY: number;
@@ -77,8 +85,13 @@ type CachedDragRects = {
 	navListRect: DOMRect | null;
 	primaryItems: DragSlotRectEntry[];
 	drawerItems: DragSlotRectEntry[];
+	moreItems: DragSlotRectEntry[];
+	moreWrapperRect: DOMRect | null;
+	moreHeaderRect: DOMRect | null;
+	moreExpanded: boolean;
 	primaryStride: number;
 	drawerStride: number;
+	moreStride: number;
 };
 
 function pointInRect(x: number, y: number, rect: DOMRect): boolean {
@@ -102,31 +115,51 @@ function captureDragRects(): CachedDragRects {
 			.map((el) => ({ id: el.getAttribute('data-pakki-drawer-nav-id') ?? '', rect: el.getBoundingClientRect() }))
 			.filter((entry) => entry.id.length > 0)
 		: [];
+	const moreWrapperEl = drawerEl?.querySelector<HTMLElement>('[data-pakki-drawer-more="true"]') ?? null;
+	const moreHeaderEl = drawerEl?.querySelector<HTMLElement>('[data-pakki-drawer-more-header="true"]') ?? null;
+	const moreExpanded = moreWrapperEl?.getAttribute('data-pakki-drawer-more-open') === 'true';
+	const moreItems = drawerEl && moreExpanded
+		? Array.from(drawerEl.querySelectorAll<HTMLElement>('[data-pakki-more-nav-id]'))
+			.map((el) => ({ id: el.getAttribute('data-pakki-more-nav-id') ?? '', rect: el.getBoundingClientRect() }))
+			.filter((entry) => entry.id.length > 0)
+		: [];
+	const moreHeaderRect = moreHeaderEl ? moreHeaderEl.getBoundingClientRect() : null;
+	const drawerStride = computeListStride(drawerItems, moreHeaderRect?.height);
+	const moreStride = moreItems.length > 0 ? computeListStride(moreItems, moreHeaderRect?.height) : drawerStride;
 	return {
 		drawerRect: drawerEl ? drawerEl.getBoundingClientRect() : null,
 		navListRect: navListEl ? navListEl.getBoundingClientRect() : null,
 		primaryItems,
 		drawerItems,
+		moreItems,
+		moreWrapperRect: moreWrapperEl ? moreWrapperEl.getBoundingClientRect() : null,
+		moreHeaderRect,
+		moreExpanded,
 		primaryStride: computeListStride(primaryItems),
-		drawerStride: computeListStride(drawerItems),
+		drawerStride,
+		moreStride,
 	};
 }
 
 function isSameDropTarget(a: PakkiNavDropTarget, b: PakkiNavDropTarget): boolean {
 	if (a === b) return true;
 	if (!a || !b || a.kind !== b.kind) return false;
-	if (a.kind === 'drawerRemove') return true;
-	if ((a.kind === 'primary' && b.kind === 'primary') || (a.kind === 'drawer' && b.kind === 'drawer')) {
+	if (a.kind === 'drawerRemove' || a.kind === 'moreInto') return true;
+	if (
+		(a.kind === 'primary' && b.kind === 'primary')
+		|| (a.kind === 'drawer' && b.kind === 'drawer')
+		|| (a.kind === 'more' && b.kind === 'more')
+	) {
 		return a.id === b.id && a.position === b.position && a.slotIndex === b.slotIndex;
 	}
 	return false;
 }
 
-export function resolveGapFreeSlotTarget<Kind extends 'primary' | 'drawer'>(opts: {
+export function resolveGapFreeSlotTarget<Kind extends 'primary' | 'drawer' | 'more'>(opts: {
 	kind: Kind;
 	clientY: number;
 	items: readonly DragSlotRectEntry[];
-	dragSource: 'primary' | 'drawer';
+	dragSource: PakkiNavDragSource;
 	dragItemId: string;
 	prevSlotIndex: number | null;
 }): { kind: Kind; id: string; position: 'before' | 'after'; slotIndex: number } | null {
@@ -187,7 +220,8 @@ function resolveDropTarget(
 ): PakkiNavDropTarget {
 	const primaryRect = rects.navListRect;
 	if (
-		primaryRect
+		drag.item.id !== PAKKI_NAV_MORE_ID
+		&& primaryRect
 		&& primaryRect.width > 0
 		&& primaryRect.height > 0
 		&& clientX >= primaryRect.left - 8
@@ -207,7 +241,40 @@ function resolveDropTarget(
 	}
 
 	if (drawerOpen && rects.drawerRect && pointInRect(clientX, clientY, rects.drawerRect)) {
-		if (drag.source === 'drawer') {
+		const canMoveInDrawer = drag.source === 'drawer' || drag.source === 'more'
+			|| (drag.source === 'primary' && drag.item.id !== 'timeline');
+		if (!canMoveInDrawer) return null;
+
+		if (drag.item.id !== PAKKI_NAV_MORE_ID && rects.moreHeaderRect && rects.moreHeaderRect.height > 0) {
+			const headerRect = rects.moreHeaderRect;
+			if (!rects.moreExpanded) {
+				const hysteresis = prevTarget?.kind === 'moreInto' ? 3 : 0;
+				const intoTop = headerRect.top + headerRect.height * 0.24 - hysteresis;
+				const intoBottom = headerRect.bottom - headerRect.height * 0.24 + hysteresis;
+				if (clientY >= intoTop && clientY <= intoBottom) {
+					return { kind: 'moreInto' };
+				}
+			} else if (rects.moreWrapperRect) {
+				const intoTop = headerRect.top + headerRect.height * 0.28;
+				const intoBottom = rects.moreWrapperRect.bottom + 4;
+				if (clientY >= intoTop && clientY <= intoBottom) {
+					if (rects.moreItems.length === 0) {
+						return { kind: 'moreInto' };
+					}
+					const prevMoreSlot = prevTarget?.kind === 'more' ? prevTarget.slotIndex : null;
+					return resolveGapFreeSlotTarget({
+						kind: 'more',
+						clientY,
+						items: rects.moreItems,
+						dragSource: drag.source,
+						dragItemId: drag.item.id,
+						prevSlotIndex: prevMoreSlot,
+					});
+				}
+			}
+		}
+
+		if (rects.drawerItems.length > 0) {
 			const prevSlot = prevTarget?.kind === 'drawer' ? prevTarget.slotIndex : null;
 			return resolveGapFreeSlotTarget({
 				kind: 'drawer',
@@ -218,18 +285,7 @@ function resolveDropTarget(
 				prevSlotIndex: prevSlot,
 			});
 		}
-		if (drag.source === 'primary' && drag.item.id !== 'timeline') {
-			if (rects.drawerItems.length > 0) {
-				const prevSlot = prevTarget?.kind === 'drawer' ? prevTarget.slotIndex : null;
-				return resolveGapFreeSlotTarget({
-					kind: 'drawer',
-					clientY,
-					items: rects.drawerItems,
-					dragSource: drag.source,
-					dragItemId: drag.item.id,
-					prevSlotIndex: prevSlot,
-				});
-			}
+		if (drag.source === 'primary') {
 			return { kind: 'drawerRemove' };
 		}
 	}
@@ -250,18 +306,24 @@ export function usePakkiNavDrag({
 	const [active, setActive] = useState<PakkiNavActiveDrag | null>(null);
 	const [dropTarget, setDropTarget] = useState<PakkiNavDropTarget>(null);
 	const [isSettling, setIsSettling] = useState(false);
+	const [moreOpen, setMoreOpen] = useState(false);
 
 	const pendingRef = useRef<PendingPress | null>(null);
 	const activeRef = useRef<PakkiNavActiveDrag | null>(null);
 	const dropTargetRef = useRef<PakkiNavDropTarget>(null);
+	const moreOpenRef = useRef(moreOpen);
+	moreOpenRef.current = moreOpen;
 	const cachedRectsRef = useRef<CachedDragRects | null>(null);
 	const primaryStrideRef = useRef(44);
 	const drawerStrideRef = useRef(38);
+	const moreStrideRef = useRef(38);
 	const ghostElRef = useRef<HTMLDivElement | null>(null);
 	const ghostRafRef = useRef<number | null>(null);
 	const settleRaf1Ref = useRef<number | null>(null);
 	const settleRaf2Ref = useRef<number | null>(null);
 	const pressTimerRef = useRef<number | null>(null);
+	const moreHoverOpenTimerRef = useRef<number | null>(null);
+	const moreSettleMeasureTimerRef = useRef<number | null>(null);
 	const prevUserSelectRef = useRef<string | null>(null);
 	const releaseSelectSuppressRef = useRef<(() => void) | null>(null);
 	const drawerScrollLockRef = useRef<{ el: HTMLElement; prevOverflowY: string } | null>(null);
@@ -284,13 +346,17 @@ export function usePakkiNavDrag({
 	const prevMotionOffsetsRef = useRef<{
 		primary: Record<string, number>;
 		drawer: Record<string, number>;
+		more: Record<string, number>;
 		primaryTrailing: number;
 		drawerTrailing: number;
+		moreTrailing: number;
 	}>({
 		primary: {},
 		drawer: {},
+		more: {},
 		primaryTrailing: 0,
 		drawerTrailing: 0,
+		moreTrailing: 0,
 	});
 
 	const setGhostRef = useCallback((node: HTMLDivElement | null) => {
@@ -304,6 +370,14 @@ export function usePakkiNavDrag({
 		if (pressTimerRef.current != null) {
 			window.clearTimeout(pressTimerRef.current);
 			pressTimerRef.current = null;
+		}
+		if (moreHoverOpenTimerRef.current != null) {
+			window.clearTimeout(moreHoverOpenTimerRef.current);
+			moreHoverOpenTimerRef.current = null;
+		}
+		if (moreSettleMeasureTimerRef.current != null) {
+			window.clearTimeout(moreSettleMeasureTimerRef.current);
+			moreSettleMeasureTimerRef.current = null;
 		}
 		if (ghostRafRef.current != null) {
 			window.cancelAnimationFrame(ghostRafRef.current);
@@ -359,6 +433,7 @@ export function usePakkiNavDrag({
 		if (!commit || !currentTarget) return;
 		const { actions: currentActions, navPrimary: currentPrimary } = latestRef.current;
 		if (currentTarget.kind === 'primary') {
+			if (currentActive.item.id === PAKKI_NAV_MORE_ID) return;
 			if (currentActive.source === 'primary') {
 				if (currentTarget.id) {
 					if (currentTarget.id !== currentActive.item.id) {
@@ -377,10 +452,34 @@ export function usePakkiNavDrag({
 		}
 
 		if (currentTarget.kind === 'drawer') {
-			if (currentActive.source === 'drawer' && currentTarget.id !== currentActive.item.id) {
+			if ((currentActive.source === 'drawer' || currentActive.source === 'more') && currentTarget.id !== currentActive.item.id) {
 				currentActions.reorderDrawerNav(currentActive.item.id, currentTarget.id, currentTarget.position);
 			} else if (currentActive.source === 'primary' && currentActive.item.id !== 'timeline') {
 				currentActions.removeNavPrimaryItem(currentActive.item.id, currentTarget.id, currentTarget.position);
+			}
+			return;
+		}
+
+		if (currentTarget.kind === 'more') {
+			if (currentActive.item.id !== PAKKI_NAV_MORE_ID && currentActive.item.id !== 'timeline' && currentTarget.id !== currentActive.item.id) {
+				currentActions.moveNavToMore?.(
+					currentActive.item.id,
+					currentTarget.id,
+					currentTarget.position,
+					currentActive.source === 'primary',
+				);
+			}
+			return;
+		}
+
+		if (currentTarget.kind === 'moreInto') {
+			if (currentActive.item.id !== PAKKI_NAV_MORE_ID && currentActive.item.id !== 'timeline' && currentActive.source !== 'more') {
+				currentActions.moveNavToMore?.(
+					currentActive.item.id,
+					null,
+					'after',
+					currentActive.source === 'primary',
+				);
 			}
 			return;
 		}
@@ -401,7 +500,7 @@ export function usePakkiNavDrag({
 		prevUserSelectRef.current = window.document.body.style.userSelect;
 		window.document.body.style.userSelect = 'none';
 
-		if (currentPending.source === 'drawer') {
+		if (currentPending.source === 'drawer' || currentPending.source === 'more') {
 			const drawerEl = window.document.querySelector<HTMLElement>('[data-pakki-drawer="true"]');
 			if (drawerEl) {
 				drawerScrollLockRef.current = {
@@ -421,6 +520,13 @@ export function usePakkiNavDrag({
 			};
 		}
 
+		if (currentPending.source === 'drawer' && currentPending.item.id === PAKKI_NAV_MORE_ID && moreOpenRef.current) {
+			flushSync(() => {
+				moreOpenRef.current = false;
+				setMoreOpen(false);
+			});
+		}
+
 		const initialActive: PakkiNavActiveDrag = {
 			source: currentPending.source,
 			item: currentPending.item,
@@ -434,6 +540,7 @@ export function usePakkiNavDrag({
 		cachedRectsRef.current = rects;
 		primaryStrideRef.current = rects.primaryStride;
 		drawerStrideRef.current = rects.drawerStride;
+		moreStrideRef.current = rects.moreStride;
 		activeRef.current = initialActive;
 		setActive(initialActive);
 
@@ -450,7 +557,7 @@ export function usePakkiNavDrag({
 		if (currentPending.pointerType === 'touch') latestRef.current.actions.triggerHaptic?.('hold');
 	}, []);
 
-	const startPress = useCallback((source: 'primary' | 'drawer', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => {
+	const startPress = useCallback((source: PakkiNavDragSource, item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => {
 		if (!latestRef.current.enabled) return;
 		if (ev.pointerType === 'mouse' && ev.button !== 0) return;
 
@@ -512,6 +619,7 @@ export function usePakkiNavDrag({
 			cachedRectsRef.current = rects;
 			primaryStrideRef.current = rects.primaryStride;
 			drawerStrideRef.current = rects.drawerStride;
+			moreStrideRef.current = rects.moreStride;
 			const nextTarget = resolveDropTarget(
 				moveEv.clientX,
 				moveEv.clientY,
@@ -534,6 +642,7 @@ export function usePakkiNavDrag({
 			cachedRectsRef.current = nextRects;
 			primaryStrideRef.current = nextRects.primaryStride;
 			drawerStrideRef.current = nextRects.drawerStride;
+			moreStrideRef.current = nextRects.moreStride;
 			const nextTarget = resolveDropTarget(
 				cur.pointerX,
 				cur.pointerY,
@@ -601,8 +710,67 @@ export function usePakkiNavDrag({
 		return Boolean(activeRef.current);
 	}, []);
 
+	useEffect(() => {
+		if (moreHoverOpenTimerRef.current != null) {
+			window.clearTimeout(moreHoverOpenTimerRef.current);
+			moreHoverOpenTimerRef.current = null;
+		}
+		if (
+			!active
+			|| active.item.id === PAKKI_NAV_MORE_ID
+			|| moreOpen
+			|| dropTarget?.kind !== 'moreInto'
+		) {
+			return;
+		}
+		moreHoverOpenTimerRef.current = window.setTimeout(() => {
+			moreHoverOpenTimerRef.current = null;
+			if (!activeRef.current || moreOpenRef.current || dropTargetRef.current?.kind !== 'moreInto') return;
+			flushSync(() => {
+				moreOpenRef.current = true;
+				setMoreOpen(true);
+			});
+			const syncMeasuredRects = () => {
+				const cur = activeRef.current;
+				if (!cur) return;
+				const nextRects = captureDragRects();
+				cachedRectsRef.current = nextRects;
+				primaryStrideRef.current = nextRects.primaryStride;
+				drawerStrideRef.current = nextRects.drawerStride;
+				moreStrideRef.current = nextRects.moreStride;
+				const nextTarget = resolveDropTarget(
+					cur.pointerX,
+					cur.pointerY,
+					cur,
+					latestRef.current.drawerOpen,
+					nextRects,
+					dropTargetRef.current,
+				);
+				if (!isSameDropTarget(dropTargetRef.current, nextTarget)) {
+					dropTargetRef.current = nextTarget;
+					setDropTarget(nextTarget);
+				}
+			};
+			syncMeasuredRects();
+			moreSettleMeasureTimerRef.current = window.setTimeout(() => {
+				moreSettleMeasureTimerRef.current = null;
+				syncMeasuredRects();
+			}, 240);
+		}, PAKKI_NAV_MORE_HOVER_OPEN_MS);
+		return () => {
+			if (moreHoverOpenTimerRef.current != null) {
+				window.clearTimeout(moreHoverOpenTimerRef.current);
+				moreHoverOpenTimerRef.current = null;
+			}
+		};
+	}, [active, dropTarget, moreOpen]);
+
 	const primaryIds = useMemo(() => navPrimary.map((item) => item.id), [navPrimary]);
 	const drawerIds = useMemo(() => navDrawer.map((item) => item.id), [navDrawer]);
+	const moreIds = useMemo(() => {
+		const moreEntry = navDrawer.find((item) => item.id === PAKKI_NAV_MORE_ID);
+		return (moreEntry?.children ?? []).map((child) => child.id);
+	}, [navDrawer]);
 
 	const activeKey = active ? `${active.source}:${active.item.id}` : null;
 	const motion = useMemo(() => computeNavDragMotion({
@@ -610,14 +778,19 @@ export function usePakkiNavDrag({
 		dropTarget,
 		primaryIds,
 		drawerIds,
+		moreIds,
 		primaryStride: primaryStrideRef.current,
 		drawerStride: drawerStrideRef.current,
+		moreStride: moreStrideRef.current,
+		moreExpanded: moreOpen,
 		prevPrimaryOffsets: prevMotionOffsetsRef.current.primary,
 		prevDrawerOffsets: prevMotionOffsetsRef.current.drawer,
+		prevMoreOffsets: prevMotionOffsetsRef.current.more,
 		prevPrimaryTrailingOffset: prevMotionOffsetsRef.current.primaryTrailing,
 		prevDrawerTrailingOffset: prevMotionOffsetsRef.current.drawerTrailing,
+		prevMoreTrailingOffset: prevMotionOffsetsRef.current.moreTrailing,
 		animate,
-	}), [active, activeKey, animate, drawerIds, dropTarget, primaryIds]);
+	}), [active, activeKey, animate, drawerIds, dropTarget, moreIds, moreOpen, primaryIds]);
 
 	useLayoutEffect(() => {
 		const primary: Record<string, number> = {};
@@ -628,11 +801,19 @@ export function usePakkiNavDrag({
 		for (const id of Object.keys(motion.drawer.shifts)) {
 			drawer[id] = motion.drawer.shifts[id].offsetY;
 		}
+		const more: Record<string, number> = {};
+		if (motion.more) {
+			for (const id of Object.keys(motion.more.shifts)) {
+				more[id] = motion.more.shifts[id].offsetY;
+			}
+		}
 		prevMotionOffsetsRef.current = {
 			primary,
 			drawer,
+			more,
 			primaryTrailing: motion.primary.trailingShift.offsetY,
 			drawerTrailing: motion.drawer.trailingShift.offsetY,
+			moreTrailing: motion.more?.trailingShift.offsetY ?? 0,
 		};
 	}, [motion]);
 
@@ -659,8 +840,10 @@ export function usePakkiNavDrag({
 		dropTarget,
 		motion,
 		isSettling,
+		moreOpen,
+		setMoreOpen,
 		setGhostRef,
 		startPress,
 		shouldSuppressClick,
-	}), [active, dropTarget, isSettling, motion, setGhostRef, shouldSuppressClick, startPress]);
+	}), [active, dropTarget, isSettling, moreOpen, motion, setGhostRef, shouldSuppressClick, startPress]);
 }

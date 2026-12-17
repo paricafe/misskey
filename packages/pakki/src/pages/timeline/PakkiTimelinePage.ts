@@ -333,16 +333,17 @@ export function matchesPakkiNotePostedForFeed(
 const MISSING_SOURCE_ERROR_IDS = new Set([
 	'850926e0-fd3b-49b6-b69a-b28a5dbd82fe',
 	'8fb1fbd5-e476-4c37-9fb0-43d55b63a2ff',
+	'6f6c314b-7486-4897-8966-c04a66a02923',
 ]);
 
 function isMissingSourceError(err: unknown): boolean {
 	if (!err || typeof err !== 'object') return false;
 	const c = err as { code?: unknown; id?: unknown; statusCode?: unknown; message?: unknown };
-	if (c.code === 'NO_SUCH_ANTENNA' || c.code === 'NO_SUCH_LIST' || c.statusCode === 404) return true;
+	if (c.code === 'NO_SUCH_ANTENNA' || c.code === 'NO_SUCH_LIST' || c.code === 'NO_SUCH_CHANNEL' || c.statusCode === 404) return true;
 	if (typeof c.id === 'string' && MISSING_SOURCE_ERROR_IDS.has(c.id)) return true;
 	if (typeof c.message === 'string') {
 		const lower = c.message.toLowerCase();
-		return lower.includes('no such antenna') || lower.includes('no such list');
+		return lower.includes('no such antenna') || lower.includes('no such list') || lower.includes('no such channel');
 	}
 	return false;
 }
@@ -519,7 +520,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 
 	const activeTabKey = useMemo<PakkiTimelineSrc | undefined>(() => {
 		if (isEventTabActive) return TIMELINE_EVENT_TAB_KEY;
-		return isBasicTimeline(feed.key) || feed.key.startsWith('list:') || feed.key.startsWith('antenna:')
+		return isBasicTimeline(feed.key) || feed.key.startsWith('list:') || feed.key.startsWith('antenna:') || feed.key.startsWith('channel:')
 			? (feed.key as PakkiTimelineSrc)
 			: undefined;
 	}, [feed.key, isEventTabActive]);
@@ -681,8 +682,12 @@ function TimelinePane({
 		try {
 			return await pakkiApi<Misskey.entities.Note[]>(endpoint, params, signal);
 		} catch (err) {
-			if (liveRef.current.active && !signal?.aborted && (endpoint === 'antennas/notes' || endpoint === 'notes/user-list-timeline') && isMissingSourceError(err)) {
-				const missingKey = endpoint === 'antennas/notes' ? `antenna:${String(params.antennaId ?? '')}` : `list:${String(params.listId ?? '')}`;
+			if (liveRef.current.active && !signal?.aborted && (endpoint === 'antennas/notes' || endpoint === 'notes/user-list-timeline' || endpoint === 'channels/timeline') && isMissingSourceError(err)) {
+				const missingKey = endpoint === 'antennas/notes'
+					? `antenna:${String(params.antennaId ?? '')}`
+					: endpoint === 'channels/timeline'
+						? `channel:${String(params.channelId ?? '')}`
+						: `list:${String(params.listId ?? '')}`;
 				setFailedSourceKeys((prev) => (prev.has(missingKey) ? prev : new Set([...prev, missingKey])));
 				return [];
 			}

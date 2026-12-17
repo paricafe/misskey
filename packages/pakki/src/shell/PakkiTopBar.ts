@@ -7,7 +7,6 @@ import { acquirePakkiPopover } from '../overlays/overlay-stack.js';
 import { memo, useEffectEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
-import { rememberPakkiAnchor } from '../overlays/popup-anchor.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { revealTab, TAB_SETTLE_MOTION, trackTabPan } from '../ui/use-tab-indicator.js';
 import { cx, h } from './h.js';
@@ -181,35 +180,6 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		h('span', null, i18n.ts.fileAttachedOnly),
 	),
 	filter.onlyFiles && h('i', { className: 'ti ti-check' }),
-	),
-	snapshot.user && h('div', { className: styles.popoverDivider }),
-	snapshot.user && h('button', {
-		type: 'button',
-		role: 'menuitem',
-		className: styles.filterRow,
-		onClick: ev => {
-			void actions.openListsMenu(isMobile ? rememberPakkiAnchor(ev.currentTarget) : filterButtonRef.current);
-			onSetOverlay({ kind: 'none' });
-		},
-	},
-	h('span', { className: styles.filterRowLeft },
-		h('i', { className: 'ti ti-list' }),
-		h('span', null, i18n.ts.lists),
-	),
-	),
-	snapshot.user && h('button', {
-		type: 'button',
-		role: 'menuitem',
-		className: styles.filterRow,
-		onClick: ev => {
-			void actions.openAntennasMenu(isMobile ? rememberPakkiAnchor(ev.currentTarget) : filterButtonRef.current);
-			onSetOverlay({ kind: 'none' });
-		},
-	},
-	h('span', { className: styles.filterRowLeft },
-		h('i', { className: 'ti ti-antenna' }),
-		h('span', null, i18n.ts.antennas),
-	),
 	),
 	h('div', { className: styles.popoverDivider }),
 	h('button', {

@@ -75,7 +75,7 @@ function dragShape(speed: number) {
 }
 
 function flowDock(surface: HTMLElement, start: string, distance: number, released: boolean) {
-	const reach = .025 + .01 * Math.abs(distance);
+	const reach = Math.min(.055, .025 + .01 * Math.abs(distance));
 	return surface.animate([
 		{ transform: start, easing: released ? 'cubic-bezier(.2,0,.2,1)' : 'ease-out' },
 		...(released ? [] : [{
@@ -105,16 +105,28 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const nativeSwitch = haptics && supportsPakkiSwitchHaptics();
 
 	const activeFullPath = shownFullPath ?? snapshot.fullPath;
-	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
-	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
-	const thirdLabel = snapshot.user ? i18n.ts.notifications : i18n.ts.announcements;
-	const thirdDot = Boolean(snapshot.user && (snapshot.user.hasUnreadNotification || (snapshot.user.unreadNotificationsCount ?? 0) > 0));
+	const fourthRoute = snapshot.user ? '/my/notifications' : '/announcements';
+	const fourthIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
+	const fourthLabel = snapshot.user ? i18n.ts.notifications : i18n.ts.announcements;
+	const fourthDot = Boolean(snapshot.user && (snapshot.user.hasUnreadNotification || (snapshot.user.unreadNotificationsCount ?? 0) > 0));
 	const showFab = Boolean(snapshot.user && !shouldHideMobileFab(activeFullPath));
 
-	const fourthRoute = snapshot.user?.chatAvailable ? '/chat' : '/search';
-	const fourthIcon = snapshot.user?.chatAvailable ? 'ti ti-messages' : 'ti ti-search';
-	const fourthLabel = snapshot.user?.chatAvailable ? i18n.ts.directMessage_short : i18n.ts.search;
-	const fourthDot = Boolean(snapshot.user?.chatAvailable && snapshot.user.hasUnreadChatMessages);
+	const fifthRoute = !snapshot.user
+		? '/about'
+		: snapshot.user.chatAvailable
+			? '/chat'
+			: `/@${snapshot.user.username}`;
+	const fifthIcon = !snapshot.user
+		? 'ti ti-info-circle'
+		: snapshot.user.chatAvailable
+			? 'ti ti-messages'
+			: 'ti ti-user';
+	const fifthLabel = !snapshot.user
+		? i18n.ts.instanceInfo
+		: snapshot.user.chatAvailable
+			? i18n.ts.directMessage_short
+			: i18n.ts.profile;
+	const fifthDot = Boolean(snapshot.user?.chatAvailable && snapshot.user.hasUnreadChatMessages);
 
 	const tabs: MobileDockTab[] = [
 		{
@@ -132,11 +144,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			label: i18n.ts.explore,
 		},
 		{
-			id: 'third',
-			route: thirdRoute,
-			icon: thirdIcon,
-			label: thirdLabel,
-			dot: thirdDot,
+			id: 'search',
+			route: '/search',
+			icon: 'ti ti-search',
+			label: i18n.ts.search,
 		},
 		{
 			id: 'fourth',
@@ -145,10 +156,17 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			label: fourthLabel,
 			dot: fourthDot,
 		},
+		{
+			id: 'fifth',
+			route: fifthRoute,
+			icon: fifthIcon,
+			label: fifthLabel,
+			dot: fifthDot,
+		},
 	];
 
 	const activeIndex = tabs.findIndex((tab) => isRouteActive(activeFullPath, tab.route, tab.exact));
-	const layoutKey = `${thirdRoute}:${fourthRoute}`;
+	const layoutKey = `${fourthRoute}:${fifthRoute}`;
 	const previous = useRef({ activeIndex, isDockDragging, layoutKey });
 	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
 	const indicatorRef = usePakkiNavIndicator({
@@ -191,7 +209,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 
 	useLayoutEffect(() => {
 		cancelDockDrag();
-	}, [cancelDockDrag, inert, snapshot.fullPath, snapshot.viewport, thirdRoute, fourthRoute]);
+	}, [cancelDockDrag, inert, snapshot.fullPath, snapshot.viewport, fourthRoute, fifthRoute]);
 
 	useEffect(() => {
 		window.addEventListener('blur', cancelDockDrag);
@@ -348,6 +366,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		h('nav', {
 			ref: dockRef,
 			className: styles.mobileBottomBar,
+			style: { ['--pakki-dock-slots' as string]: String(tabs.length) },
 			'data-pakki-mobile-dock': 'true',
 			'aria-label': i18n.ts.menu,
 			inert: inert ? true : undefined,

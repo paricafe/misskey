@@ -10,7 +10,7 @@ import type { PakkiBridge } from '@/runtime/types.js';
 import type { AccountWithToken, InstanceMetaWithEmojis } from '@/runtime/session.js';
 import type { PakkiNavLayout } from '@/runtime/preferences.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
-import { DEFAULT_PAKKI_PRIMARY_NAV_IDS } from '@/host/nav-model.js';
+import { DEFAULT_PAKKI_MORE_NAV_IDS, DEFAULT_PAKKI_PRIMARY_NAV_IDS } from '@/host/nav-model.js';
 import { startPakkiNavSync } from '@/host/nav-sync.js';
 import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { commitPref, getPakkiPreferencesProfile, getPref, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
@@ -20,7 +20,16 @@ const scope = ['client', 'pakki', 'navigation'];
 const account = (id: string, chat = true, isAdmin = false) => ({
 	id, username: id, token: 'token-' + id, isAdmin, policies: { chatAvailability: chat ? 'available' : 'unavailable' },
 }) as AccountWithToken;
-const layout = (primary: string[] | null, drawer: string[] | null = null) => ({ version: 1, primary, drawer });
+const layout = (
+	primary: string[] | null,
+	drawer: string[] | null = null,
+	more?: string[] | null,
+) => ({
+	version: 1,
+	primary,
+	drawer,
+	...(more !== undefined ? { more } : {}),
+});
 const tick = (ms = 1) => vi.advanceTimersByTimeAsync(ms);
 
 describe('account sidebar layout sync', () => {
@@ -35,6 +44,8 @@ describe('account sidebar layout sync', () => {
 	const primary = () => bridge.getSnapshot().navPrimary.map(item => item.id);
 	const secondary = () => bridge.getSnapshot().navSecondary.map(item => item.id);
 	const drawer = () => bridge.getSnapshot().navMobileDrawer.map(item => item.id);
+	const moreSecondary = () => bridge.getSnapshot().navSecondary.find(item => item.id === 'more')?.children?.map(item => item.id) ?? [];
+	const moreDrawer = () => bridge.getSnapshot().navMobileDrawer.find(item => item.id === 'more')?.children?.map(item => item.id) ?? [];
 	const boot = () => {
 		bridge = createStandalonePakkiBridge();
 		stop = startPakkiNavSync();
@@ -118,7 +129,10 @@ describe('account sidebar layout sync', () => {
 		expect(secondary()).not.toContain('lists');
 		await tick(500);
 		expect(writes).toEqual([{
-			scope, key: 'layout', i: 'token-a', value: layout(primary(), getPref('pakkiMobileDrawerIds')),
+			scope,
+			key: 'layout',
+			i: 'token-a',
+			value: layout(primary(), getPref('pakkiMobileDrawerIds'), getPref('pakkiNavMoreIds')),
 		}]);
 		expect(getPref('pakkiContrast')).toBe('low');
 		expect(bridge.getSnapshot().timelineTabs.map(tab => tab.key)).toEqual(['home']);
@@ -191,11 +205,11 @@ describe('account sidebar layout sync', () => {
 	});
 
 	it('replays offline moves after restart without losing independent remote moves', async () => {
-		remote = layout(['timeline', 'settings', 'explore'], ['drive', 'lists', 'about']);
+		remote = layout(['timeline', 'settings', 'explore'], ['drive', 'lists', 'antennas']);
 		await tick();
 		offline = true;
 		bridge.actions.reorderNavPrimary('settings', 'timeline', 'before');
-		bridge.actions.removeNavPrimaryItem('explore', 'about', 'after');
+		bridge.actions.removeNavPrimaryItem('explore', 'antennas', 'after');
 		await tick(250);
 		stop();
 		bridge.dispose();
@@ -203,12 +217,12 @@ describe('account sidebar layout sync', () => {
 		boot();
 		await tick();
 		expect(primary()).toEqual(['settings', 'timeline']);
-		remote = layout(['timeline', 'settings', 'explore', 'clips'], ['lists', 'drive', 'about']);
+		remote = layout(['timeline', 'settings', 'explore', 'clips'], ['lists', 'drive', 'antennas']);
 		offline = false;
 		window.dispatchEvent(new Event('online'));
 		await tick();
 		expect(primary()).toEqual(['settings', 'timeline', 'clips']);
-		expect(secondary().slice(0, 4)).toEqual(['lists', 'drive', 'about', 'explore']);
+		expect(secondary().slice(0, 4)).toEqual(['lists', 'drive', 'antennas', 'explore']);
 		expect(writes).toHaveLength(1);
 		expect(window.localStorage.getItem('miux:pakki:navPending:a')).toBeNull();
 	});
@@ -269,5 +283,35 @@ describe('account sidebar layout sync', () => {
 		await tick(500);
 		expect(reads).toBe(before);
 		expect(writes).toEqual([]);
+	});
+
+	it('places clips, favorites, channels, games and about in the collapsible more folder by default and supports moving items in/out and reordering the folder', async () => {
+		await tick();
+		expect(moreSecondary()).toEqual([...DEFAULT_PAKKI_MORE_NAV_IDS]);
+		expect(moreDrawer()).toEqual([...DEFAULT_PAKKI_MORE_NAV_IDS]);
+		expect(secondary()).toContain('more');
+
+		bridge.actions.reorderDrawerNav('more', 'lists', 'before');
+		expect(secondary()[0]).toBe('more');
+
+		bridge.actions.moveNavToMore?.('drive', 'channels', 'before');
+		expect(moreSecondary()).toEqual(['clips', 'favorites', 'drive', 'channels', 'games', 'about']);
+		expect(secondary()).not.toContain('drive');
+
+		bridge.actions.reorderDrawerNav('channels', 'antennas', 'before');
+		expect(moreSecondary()).not.toContain('channels');
+		expect(secondary().indexOf('channels')).toBe(secondary().indexOf('antennas') - 1);
+
+		bridge.actions.addNavPrimaryItem('games', 'explore', 'after');
+		expect(primary().indexOf('games')).toBe(primary().indexOf('explore') + 1);
+		expect(moreSecondary()).not.toContain('games');
+
+		bridge.actions.moveNavToMore?.('settings', null, 'after', true);
+		expect(primary()).not.toContain('settings');
+		expect(moreSecondary().at(-1)).toBe('settings');
+
+		await tick(400);
+		expect(writes).toHaveLength(1);
+		expect(remote?.more).toEqual(['clips', 'favorites', 'drive', 'about', 'settings']);
 	});
 });

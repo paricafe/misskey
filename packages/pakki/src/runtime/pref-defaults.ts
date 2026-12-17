@@ -54,6 +54,7 @@ export type PakkiPrefMap = {
 	accounts: [host: string, user: { id: string; username: string }][];
 	pinnedUserLists: Misskey.entities.UserList[];
 	pinnedAntennas: Misskey.entities.Antenna[];
+	pinnedChannels: Misskey.entities.Channel[];
 	uploadFolder: string | null;
 	emojiPalettes: { id: string; name: string; emojis: string[] }[];
 	emojiPalette: string[];
@@ -70,6 +71,7 @@ export type PakkiPrefMap = {
 	rememberNoteVisibility: boolean;
 	pakkiNavPrimaryIds: string[] | null;
 	pakkiMobileDrawerIds: string[] | null;
+	pakkiNavMoreIds: string[] | null;
 	pakkiFont: PakkiFontPreset;
 	pakkiContrast: PakkiContrastLevel;
 	nsfw: 'respect' | 'force' | 'ignore';
@@ -218,6 +220,7 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	accounts: [],
 	pinnedUserLists: [],
 	pinnedAntennas: [],
+	pinnedChannels: [],
 	uploadFolder: null,
 	emojiPalettes: [],
 	emojiPalette: [],
@@ -234,6 +237,7 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	rememberNoteVisibility: false,
 	pakkiNavPrimaryIds: null,
 	pakkiMobileDrawerIds: null,
+	pakkiNavMoreIds: null,
 	pakkiFont: 'rcmd',
 	pakkiContrast: 'medium',
 	nsfw: 'respect',

@@ -46,6 +46,16 @@ export const DEFAULT_PAKKI_PRIMARY_NAV_IDS = [
 	'settings',
 ] as const;
 
+export const PAKKI_NAV_MORE_FOLDER_ID = 'more' as const;
+
+export const DEFAULT_PAKKI_MORE_NAV_IDS = [
+	'clips',
+	'favorites',
+	'channels',
+	'games',
+	'about',
+] as const;
+
 export function reorderPrimaryNav(
 	currentIds: readonly string[],
 	sourceId: string,
@@ -144,9 +154,9 @@ function checkUserChatAvailable(currentUser: AccountWithToken | null): boolean {
 
 export function getMobileDockNavIds(currentUser: AccountWithToken | null = getAccount()): Set<string> {
 	if (!currentUser) {
-		return new Set(['timeline', 'explore', 'announcements', 'search']);
+		return new Set(['timeline', 'explore', 'search', 'announcements', 'about']);
 	}
-	return new Set(['timeline', 'explore', 'notifications', checkUserChatAvailable(currentUser) ? 'chat' : 'search']);
+	return new Set(['timeline', 'explore', 'search', 'notifications', checkUserChatAvailable(currentUser) ? 'chat' : 'profile']);
 }
 
 function resolveOrderedNavList<T extends PakkiNavItem | PakkiTimelineTab>(
@@ -168,10 +178,30 @@ function resolveOrderedNavList<T extends PakkiNavItem | PakkiTimelineTab>(
 	return [...ordered, ...byId.values()];
 }
 
+function insertMoreFolderBeforeClearCache(items: readonly PakkiNavItem[], moreFolder: PakkiNavItem): PakkiNavItem[] {
+	const clearIdx = items.findIndex((item) => item.id === 'clearCache');
+	if (clearIdx < 0) return [...items, moreFolder];
+	const next = [...items];
+	next.splice(clearIdx, 0, moreFolder);
+	return next;
+}
+
+export function flattenPakkiNavItems(items: readonly PakkiNavItem[]): PakkiNavItem[] {
+	const out: PakkiNavItem[] = [];
+	for (const item of items) {
+		out.push(item);
+		if (item.children?.length) {
+			out.push(...item.children);
+		}
+	}
+	return out;
+}
+
 export function buildNavItems(
 	currentUser: AccountWithToken | null = getAccount(),
 	customPrimaryIds: readonly string[] | null | undefined = getPref('pakkiNavPrimaryIds'),
 	customDrawerIds: readonly string[] | null | undefined = getPref('pakkiMobileDrawerIds'),
+	customMoreIds: readonly string[] | null | undefined = getPref('pakkiNavMoreIds'),
 ): {
 	primary: PakkiNavItem[];
 	secondary: PakkiNavItem[];
@@ -185,15 +215,34 @@ export function buildNavItems(
 			{ id: 'search', label: i18n.ts.search, icon: 'ti ti-search', to: '/search' },
 			{ id: 'announcements', label: i18n.ts.announcements, icon: 'ti ti-speakerphone', to: '/announcements' },
 		];
-		const secondary: PakkiNavItem[] = [
-			{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
+		const visitorMoreItems: PakkiNavItem[] = [
+			{ id: 'channels', label: i18n.ts.channel, icon: 'ti ti-device-tv', to: '/channels', group: 'more' },
 			{ id: 'games', label: i18n.ts._pakki.games, icon: 'ti ti-device-gamepad-2', to: '/games', group: 'more' },
+			{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
 		];
 		const dockIds = getMobileDockNavIds(null);
+		const secondary: PakkiNavItem[] = [{
+			id: PAKKI_NAV_MORE_FOLDER_ID,
+			label: i18n.ts.more,
+			icon: 'ti ti-dots',
+			group: 'more',
+			children: visitorMoreItems,
+		}];
+		const mobileMoreItems = visitorMoreItems.filter((item) => !dockIds.has(item.id));
+		const mobileDrawer: PakkiNavItem[] = [
+			...primary.filter((item) => !dockIds.has(item.id)),
+			{
+				id: PAKKI_NAV_MORE_FOLDER_ID,
+				label: i18n.ts.more,
+				icon: 'ti ti-dots',
+				group: 'more',
+				children: mobileMoreItems,
+			},
+		];
 		return {
 			primary,
 			secondary,
-			mobileDrawer: [...primary, ...secondary].filter((item) => !dockIds.has(item.id)),
+			mobileDrawer,
 			hasSecondaryUnread: false,
 		};
 	}
@@ -223,8 +272,9 @@ export function buildNavItems(
 		{ id: 'profile', label: i18n.ts.profile, icon: 'ti ti-user', to: `/@${currentUser.username}` },
 		{ id: 'lists', label: i18n.ts.lists, icon: 'ti ti-list', to: '/my/lists', group: 'feeds' },
 		{ id: 'antennas', label: i18n.ts.antennas, icon: 'ti ti-antenna', to: '/my/antennas', group: 'feeds' },
-		{ id: 'clips', label: i18n.ts.clip, icon: 'ti ti-paperclip', to: '/my/clips', group: 'feeds' },
-		{ id: 'favorites', label: i18n.ts.favorites, icon: 'ti ti-star', to: '/my/favorites', group: 'feeds' },
+		{ id: 'clips', label: i18n.ts.clip, icon: 'ti ti-paperclip', to: '/my/clips', group: 'more' },
+		{ id: 'favorites', label: i18n.ts.favorites, icon: 'ti ti-star', to: '/my/favorites', group: 'more' },
+		{ id: 'channels', label: i18n.ts.channel, icon: 'ti ti-device-tv', to: '/channels', group: 'more' },
 		{ id: 'drive', label: i18n.ts.drive, icon: 'ti ti-cloud', to: '/my/drive', group: 'personal' },
 		{ id: 'settings', label: i18n.ts.settings, icon: 'ti ti-settings', to: '/settings', group: 'personal' },
 		...(isMod ? [{ id: 'admin', label: i18n.ts.controlPanel, icon: 'ti ti-dashboard', to: '/admin', group: 'personal' as const }] : []),
@@ -236,18 +286,18 @@ export function buildNavItems(
 			indicated: hasFollowReq,
 			group: 'personal',
 		},
-		{ id: 'search', label: i18n.ts.search, icon: 'ti ti-search', to: '/search', group: 'more' },
+		{ id: 'search', label: i18n.ts.search, icon: 'ti ti-search', to: '/search', group: 'personal' },
 		{
 			id: 'announcements',
 			label: i18n.ts.announcements,
 			icon: 'ti ti-speakerphone',
 			to: '/announcements',
 			indicated: hasAnnouncement,
-			group: 'more',
+			group: 'personal',
 		},
-		{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
 		{ id: 'games', label: i18n.ts._pakki.games, icon: 'ti ti-device-gamepad-2', to: '/games', group: 'more' },
-		{ id: 'clearCache', label: i18n.ts.clearCache, icon: 'ti ti-trash', actionId: 'clearCache', group: 'more' },
+		{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
+		{ id: 'clearCache', label: i18n.ts.clearCache, icon: 'ti ti-trash', actionId: 'clearCache', group: 'personal' },
 	];
 
 	const byId = new Map(catalog.map((item) => [item.id, item]));
@@ -255,7 +305,7 @@ export function buildNavItems(
 	const primaryIds: string[] = [];
 	const seen = new Set<string>();
 	for (const id of sourceIds) {
-		if (!seen.has(id) && byId.has(id)) {
+		if (id !== PAKKI_NAV_MORE_FOLDER_ID && !seen.has(id) && byId.has(id)) {
 			seen.add(id);
 			primaryIds.push(id);
 		}
@@ -265,11 +315,49 @@ export function buildNavItems(
 		seen.add('timeline');
 	}
 
+	const rawMoreIds = Array.isArray(customMoreIds) ? customMoreIds : DEFAULT_PAKKI_MORE_NAV_IDS;
+	const orderedMoreIds: string[] = [];
+	const seenMore = new Set<string>();
+	for (const id of rawMoreIds) {
+		if (id !== PAKKI_NAV_MORE_FOLDER_ID && id !== 'timeline' && !seenMore.has(id) && byId.has(id)) {
+			seenMore.add(id);
+			orderedMoreIds.push(id);
+		}
+	}
+
 	const primary = primaryIds.map((id) => byId.get(id)!);
-	const defaultSecondary = catalog.filter((item) => !seen.has(item.id));
+	const secondaryMoreChildren = orderedMoreIds
+		.filter((id) => !seen.has(id))
+		.map((id) => byId.get(id)!);
+	const secondaryMoreSet = new Set(secondaryMoreChildren.map((item) => item.id));
+	const secondaryMoreFolder: PakkiNavItem = {
+		id: PAKKI_NAV_MORE_FOLDER_ID,
+		label: i18n.ts.more,
+		icon: 'ti ti-dots',
+		indicated: secondaryMoreChildren.some((item) => Boolean(item.indicated)),
+		group: 'more',
+		children: secondaryMoreChildren,
+	};
+	const baseSecondary = catalog.filter((item) => !seen.has(item.id) && !secondaryMoreSet.has(item.id));
+	const defaultSecondary = insertMoreFolderBeforeClearCache(baseSecondary, secondaryMoreFolder);
 	const secondary = resolveOrderedNavList(defaultSecondary, customDrawerIds);
+
 	const dockIds = getMobileDockNavIds(currentUser);
-	const defaultMobileDrawer = [...primary, ...defaultSecondary].filter((item) => !dockIds.has(item.id));
+	const mobileMoreChildren = orderedMoreIds
+		.filter((id) => !dockIds.has(id))
+		.map((id) => byId.get(id)!);
+	const mobileMoreSet = new Set(mobileMoreChildren.map((item) => item.id));
+	const mobileMoreFolder: PakkiNavItem = {
+		id: PAKKI_NAV_MORE_FOLDER_ID,
+		label: i18n.ts.more,
+		icon: 'ti ti-dots',
+		indicated: mobileMoreChildren.some((item) => Boolean(item.indicated)),
+		group: 'more',
+		children: mobileMoreChildren,
+	};
+	const allNonPrimary = catalog.filter((item) => !seen.has(item.id));
+	const baseMobileDrawer = [...primary, ...allNonPrimary].filter((item) => !dockIds.has(item.id) && !mobileMoreSet.has(item.id));
+	const defaultMobileDrawer = insertMoreFolderBeforeClearCache(baseMobileDrawer, mobileMoreFolder);
 	const mobileDrawer = resolveOrderedNavList(defaultMobileDrawer, customDrawerIds);
 	const hasSecondaryUnread = secondary.some((item) => Boolean(item.indicated));
 
@@ -334,6 +422,12 @@ export function buildTimelineTabs(
 		icon: 'ti ti-antenna',
 	}));
 
-	const orderedTabs = resolveOrderedNavList([...basicTabs, ...pinnedListTabs, ...pinnedAntennaTabs], filteredCustomKeys);
+	const pinnedChannelTabs: PakkiTimelineTab[] = getPref('pinnedChannels').map((channel) => ({
+		key: `channel:${channel.id}` as PakkiTimelineSrc,
+		label: channel.name,
+		icon: 'ti ti-device-tv',
+	}));
+
+	const orderedTabs = resolveOrderedNavList([...basicTabs, ...pinnedListTabs, ...pinnedAntennaTabs, ...pinnedChannelTabs], filteredCustomKeys);
 	return [...eventPrefix, ...orderedTabs];
 }

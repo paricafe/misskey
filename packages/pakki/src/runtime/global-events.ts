@@ -7,10 +7,11 @@ import type * as Misskey from 'misskey-js';
 import type { PakkiGlobalEventMap } from '@/runtime/types.js';
 
 export type PakkiNavMove = {
-	kind: 'primary' | 'add' | 'remove' | 'drawer';
+	kind: 'primary' | 'add' | 'remove' | 'drawer' | 'more';
 	itemId: string;
 	targetId: string | null;
 	position: 'before' | 'after';
+	fromPrimary?: boolean;
 };
 
 export type HostGlobalEventMap = PakkiGlobalEventMap & {

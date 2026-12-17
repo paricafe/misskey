@@ -79,6 +79,7 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 		],
 		pinnedListIds: [],
 		pinnedAntennaIds: [],
+		pinnedChannelIds: [],
 		timelineFilter: {
 			withRenotes: true,
 			withReplies: true,
@@ -155,9 +156,11 @@ function createMockBridge(initial: PakkiSnapshot): {
 		loadTimelineSources: vi.fn().mockResolvedValue({
 			lists: [{ id: 'l1', name: 'Artists' }],
 			antennas: [{ id: 'a1', name: 'Rust News' }],
+			channels: [{ id: 'c1', name: 'Synthwave' }],
 		}),
 		togglePinnedList: vi.fn().mockResolvedValue(undefined),
 		togglePinnedAntenna: vi.fn().mockResolvedValue(undefined),
+		togglePinnedChannel: vi.fn().mockResolvedValue(undefined),
 		openListsMenu: vi.fn().mockResolvedValue(undefined),
 		openAntennasMenu: vi.fn().mockResolvedValue(undefined),
 		loadStoredAccounts: vi.fn().mockResolvedValue([
@@ -194,6 +197,7 @@ function createMockBridge(initial: PakkiSnapshot): {
 		addNavPrimaryItem: vi.fn(),
 		removeNavPrimaryItem: vi.fn(),
 		reorderDrawerNav: vi.fn(),
+		moveNavToMore: vi.fn(),
 	};
 
 	const bridge: PakkiBridge = {
@@ -415,7 +419,7 @@ describe('PakkiApp React 19 shell', () => {
 	});
 
 	test('keeps quick jump focus, selection and shortcuts inside the dialog', async () => {
-		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'compact' }));
 		const send = (key: string, options: KeyboardEventInit = {}) => act(() => {
 			window.document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...options }));
 		});
@@ -493,14 +497,21 @@ describe('PakkiApp React 19 shell', () => {
 		expect(container.querySelector('[role="tablist"]')).toBeNull();
 	});
 
-	test('keeps search in the timeline bar whenever the right rail is hidden', async () => {
-		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot());
+	test('keeps search in the timeline bar on compact and wide desktop while moving it to the mobile dock center', async () => {
+		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot());
 		const hasTopSearch = () => Boolean(container.querySelector('[data-pakki-topbar] .ti-search'));
 		expect(hasTopSearch()).toBe(false);
 		await act(async () => updateSnapshot({ pageNeedWideArea: true }));
 		expect(hasTopSearch()).toBe(true);
 		await act(async () => updateSnapshot({ pageNeedWideArea: false, viewport: 'compact' }));
 		expect(hasTopSearch()).toBe(true);
+		await act(async () => updateSnapshot({ viewport: 'mobile' }));
+		expect(hasTopSearch()).toBe(false);
+		const dockButtons = container.querySelectorAll<HTMLButtonElement>('[data-pakki-mobile-dock="true"] button');
+		expect(dockButtons).toHaveLength(5);
+		expect(dockButtons[2]?.getAttribute('aria-label')).toBe(i18n.ts.search);
+		await act(async () => { dockButtons[2]?.click(); });
+		expect(actions.navigate).toHaveBeenCalledWith('/search', { mode: 'peer' });
 		await act(async () => updateSnapshot({ viewport: 'desktop' }));
 		expect(hasTopSearch()).toBe(false);
 	});
@@ -538,7 +549,7 @@ describe('PakkiApp React 19 shell', () => {
 		expect(window.document.body.dataset.pakkiTimelineManaged).toBe('true');
 		expect(container.querySelector('[data-pakki-quick-composer-input="true"]')).toBeNull();
 		expect(container.querySelector('button[data-testid="open-post-form"]')).not.toBeNull();
-		expect(container.querySelectorAll('[data-pakki-mobile-dock="true"] button')).toHaveLength(4);
+		expect(container.querySelectorAll('[data-pakki-mobile-dock="true"] button')).toHaveLength(5);
 		expect(container.querySelector('[data-pakki-mobile-dock="true"] .ti-menu-2')).toBeNull();
 		expect(container.querySelector('[data-pakki-mobile-topbar="true"] button[data-pakki-drawer-trigger="true"]')).not.toBeNull();
 	});
@@ -557,20 +568,15 @@ describe('PakkiApp React 19 shell', () => {
 		expect(options?.quickCompose).toBeUndefined();
 	});
 
-	test.each(['desktop', 'compact', 'mobile'] as const)('keeps the right %s anchor when closing the filter to open a source menu', async viewport => {
-		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport, animation: false }));
+	test.each(['desktop', 'compact', 'mobile'] as const)('omits lists and antennas shortcuts from the %s timeline filter menu', async viewport => {
+		const { container } = await mountPakkiApp(makeSnapshot({ viewport, animation: false }));
 		const trigger = container.querySelector<HTMLButtonElement>('[data-pakki-timeline-filter-trigger]')!;
-		for (const [label, open] of [[i18n.ts.lists, actions.openListsMenu], [i18n.ts.antennas, actions.openAntennasMenu]] as const) {
-			await act(async () => { trigger.click(); });
-			const row = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-pakki-timeline-filter-menu] [role="menuitem"]'))
-				.find(button => button.textContent === label)!;
-			const rect = new DOMRect(90, 248, 260, 44);
-			vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(rect);
-			await act(async () => { row.querySelector('i')!.click(); });
-			expect(vi.mocked(open).mock.calls[0]?.[0]).toBe(viewport === 'mobile' ? row : trigger);
-			expect(row.isConnected).toBe(false);
-			if (viewport === 'mobile') expect(getPakkiPopupOrigin(row)).toEqual(rect);
-		}
+		await act(async () => { trigger.click(); });
+		const itemLabels = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-pakki-timeline-filter-menu] button'))
+			.map(button => button.textContent);
+		expect(itemLabels).not.toContain(i18n.ts.lists);
+		expect(itemLabels).not.toContain(i18n.ts.antennas);
+		expect(itemLabels).toContain(i18n.ts.reload);
 	});
 
 	test('dispatches navigation, timeline tabs, unified filter menu, and progressive composer submission without widgets or more menu', async () => {
@@ -605,15 +611,15 @@ describe('PakkiApp React 19 shell', () => {
 			renotesToggle?.click();
 		});
 		expect(actions.toggleTimelineFilter).toHaveBeenCalledWith('withRenotes');
-		const listsMenuItem = Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
-			.find((btn) => btn.textContent?.includes(i18n.ts.lists));
-		expect(listsMenuItem).not.toBeNull();
-		await act(async () => {
-			listsMenuItem?.click();
-		});
-		expect(actions.openListsMenu).toHaveBeenCalledOnce();
+		expect(Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+			.find((btn) => btn.textContent?.includes(i18n.ts.lists))).toBeUndefined();
+		expect(Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+			.find((btn) => btn.textContent?.includes(i18n.ts.antennas))).toBeUndefined();
 		expect(Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
 			.find((btn) => btn.textContent?.includes(i18n.ts.channel))).toBeUndefined();
+		await act(async () => {
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		});
 
 		const composerSection = container.querySelector('[data-pakki-composer-expanded]');
 		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('false');
@@ -1066,7 +1072,6 @@ describe('PakkiApp React 19 shell', () => {
 		expect(Array.from(header.querySelectorAll('button'))).toEqual([
 			header.querySelector('[data-pakki-drawer-trigger]'),
 			tabs[0], tabs[1], tabs[2], add,
-			header.querySelector(`[aria-label="${i18n.ts._pakki.quickJump}"]`),
 			header.querySelector('[data-pakki-timeline-filter-trigger]'),
 		]);
 		expect(header.querySelector('[role="tablist"]')?.contains(add)).toBe(false);
@@ -1093,7 +1098,8 @@ describe('PakkiApp React 19 shell', () => {
 			const search = bar.querySelector(`[aria-label="${i18n.ts._pakki.quickJump}"]`);
 			expect(wrap.nextElementSibling).toBe(bar.querySelector('[data-pakki-timeline-add]'));
 			expect(group.nextElementSibling).toBe(filter.parentElement);
-			if (viewport !== 'desktop') expect(search?.parentElement).toBe(filter.parentElement);
+			if (viewport === 'compact') expect(search?.parentElement).toBe(filter.parentElement);
+			else expect(search).toBeNull();
 		}
 		const desktopBrand = container.querySelector<HTMLButtonElement>('aside button[aria-label="Misskey"]')!;
 		expect(desktopBrand.textContent).toBe('Misskey');
@@ -1253,19 +1259,30 @@ describe('PakkiApp React 19 shell', () => {
 		});
 		expect(actions.togglePinnedAntenna).toHaveBeenCalledWith('a1');
 
+		const channelItem = Array.from(customizer?.querySelectorAll<HTMLButtonElement>('button[role="menuitemcheckbox"]') ?? [])
+			.find((btn) => btn.textContent?.includes('Synthwave'));
+		expect(channelItem?.getAttribute('aria-checked')).toBe('false');
+		await act(async () => {
+			channelItem?.click();
+		});
+		expect(actions.togglePinnedChannel).toHaveBeenCalledWith('c1');
+
 		await act(async () => {
 			updateSnapshot({
 				pinnedListIds: ['l1'],
 				pinnedAntennaIds: ['a1'],
+				pinnedChannelIds: ['c1'],
 				timelineTabs: [
 					...makeSnapshot().timelineTabs,
 					{ key: 'list:l1', label: 'Artists', icon: 'ti ti-list' },
 					{ key: 'antenna:a1', label: 'Rust News', icon: 'ti ti-antenna' },
+					{ key: 'channel:c1', label: 'Synthwave', icon: 'ti ti-device-tv' },
 				],
 			});
 		});
 		expect(container.querySelector('[role="tablist"]')?.textContent).toContain('Artists');
 		expect(container.querySelector('[role="tablist"]')?.textContent).toContain('Rust News');
+		expect(container.querySelector('[role="tablist"]')?.textContent).toContain('Synthwave');
 
 		await act(async () => {
 			updateSnapshot({ viewport: 'mobile' });
@@ -1728,7 +1745,7 @@ describe('pakki nav customization', () => {
 		await act(async () => { updateSnapshot({ fullPath: '/explore' }); });
 		await act(async () => { updateSnapshot({ fullPath: '/chat', animation: false }); });
 		expect(animate).toHaveBeenCalledTimes(2);
-		expect(indicator.style.transform).toBe('translate3d(300%, 0, 0)');
+		expect(indicator.style.transform).toBe('translate3d(400%, 0, 0)');
 		expect(indicator.style.transitionProperty).toBe('none');
 	});
 
@@ -1752,7 +1769,7 @@ describe('pakki nav customization', () => {
 		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
 		const dock = container.querySelector('[data-pakki-mobile-dock]')!;
 		const labels = dock.querySelectorAll('label');
-		expect(labels).toHaveLength(4);
+		expect(labels).toHaveLength(5);
 		const control = labels[1]!.control!;
 		expect(labels[0]!.control!.hasAttribute('switch')).toBe(false);
 		expect(control.matches('input[switch][role="button"][aria-pressed="false"]')).toBe(true);
@@ -1848,9 +1865,9 @@ describe('pakki nav customization', () => {
 
 		mockRect(dock!, 700, 756, 8, 382);
 		await act(async () => {
-			dispatchPointerEvent(dock!, 'pointerdown', { pointerType: 'touch', clientX: 145, clientY: 728 });
-			dispatchPointerEvent(dock!, 'pointermove', { pointerType: 'touch', clientX: 330, clientY: 728 });
-			dispatchPointerEvent(dock!, 'pointermove', { pointerType: 'touch', clientX: 332, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointerdown', { pointerType: 'touch', clientX: 118, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointermove', { pointerType: 'touch', clientX: 368, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointermove', { pointerType: 'touch', clientX: 372, clientY: 728 });
 			await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
 		});
 		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('true');
@@ -1860,7 +1877,7 @@ describe('pakki nav customization', () => {
 		expect(Number.parseFloat(dragged.slice(6))).toBeLessThanOrEqual(1.04);
 
 		await act(async () => {
-			dispatchPointerEvent(dock!, 'pointerup', { pointerType: 'touch', clientX: 332, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointerup', { pointerType: 'touch', clientX: 372, clientY: 728 });
 			updateSnapshot({ fullPath: '/chat' });
 		});
 		const release = animate.mock.lastCall![0] as Keyframe[];
@@ -1879,11 +1896,11 @@ describe('pakki nav customization', () => {
 		const animate = vi.spyOn(surface, 'animate');
 		mockRect(dock, 700, 756, 0, 408);
 		await act(async () => {
-			dispatchPointerEvent(dock, 'pointerdown', { pointerType: 'touch', clientX: 54 });
+			dispatchPointerEvent(dock, 'pointerdown', { pointerType: 'touch', clientX: 44 });
 			dispatchPointerEvent(dock, 'pointermove', { pointerType: 'touch', clientX: 204 });
 			await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
 		});
-		expect(indicator.style.transform).toBe('translate3d(150.00%, 0, 0)');
+		expect(indicator.style.transform).toBe('translate3d(200.00%, 0, 0)');
 		expect(surface.style.transformOrigin).toBe('50% 50%');
 		expect(surface.style.transform).toBe('scale(1)');
 		await act(async () => { dispatchPointerEvent(dock, 'pointercancel', { pointerType: 'touch' }); });
@@ -2110,11 +2127,15 @@ describe('pakki nav customization', () => {
 	test('separates peer tab navigation from hierarchical pushes and unwinds depth cleanly', async () => {
 		expect(isPakkiPeerRoute('/', true, true)).toBe(true);
 		expect(isPakkiPeerRoute('/explore', true, true)).toBe(true);
+		expect(isPakkiPeerRoute('/search', true, true)).toBe(true);
 		expect(isPakkiPeerRoute('/my/notifications', true, true)).toBe(true);
 		expect(isPakkiPeerRoute('/chat', true, true)).toBe(true);
+		expect(isPakkiPeerRoute('/@alice', true, false, 'alice')).toBe(true);
+		expect(isPakkiPeerRoute('/@bob', true, false, 'alice')).toBe(false);
 		expect(isPakkiPeerRoute('/announcements', true, true)).toBe(false);
 		expect(isPakkiPeerRoute('/settings', true, true)).toBe(false);
 		expect(isPakkiPeerRoute('/announcements', false, false)).toBe(true);
+		expect(isPakkiPeerRoute('/about', false, false)).toBe(true);
 
 		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'desktop' }));
 		const settingsNavBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-id="settings"]');
@@ -2716,6 +2737,165 @@ describe('pakki nav customization', () => {
 			for (const dispose of disposers) dispose();
 			bindShellScrollElement(null);
 			navigateTo('/', { mode: 'replace' });
+		}
+	});
+
+	test('keeps search centered across chatAvailable, non-chat signed-in, and visitor mobile docks', async () => {
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const labelsOf = () => Array.from(container.querySelectorAll<HTMLButtonElement>('[data-pakki-mobile-dock] button'))
+			.map((btn) => btn.getAttribute('aria-label'));
+
+		expect(labelsOf()).toEqual([
+			i18n.ts.timeline,
+			i18n.ts.explore,
+			i18n.ts.search,
+			i18n.ts.notifications,
+			i18n.ts.directMessage_short,
+		]);
+
+		await act(async () => {
+			updateSnapshot({
+				user: { ...makeSnapshot().user!, chatAvailable: false },
+			});
+		});
+		expect(labelsOf()).toEqual([
+			i18n.ts.timeline,
+			i18n.ts.explore,
+			i18n.ts.search,
+			i18n.ts.notifications,
+			i18n.ts.profile,
+		]);
+
+		await act(async () => {
+			updateSnapshot({ user: null });
+		});
+		expect(labelsOf()).toEqual([
+			i18n.ts.timeline,
+			i18n.ts.explore,
+			i18n.ts.search,
+			i18n.ts.announcements,
+			i18n.ts.instanceInfo,
+		]);
+	});
+
+	test('supports collapsible more folder in side drawer with long-press folder reorder and dragging items into and out of more', async () => {
+		vi.useFakeTimers();
+		try {
+			const moreFolder = {
+				id: 'more',
+				label: i18n.ts.more,
+				icon: 'ti ti-dots',
+				indicated: true,
+				children: [
+					{ id: 'clips', label: i18n.ts.clip, icon: 'ti ti-paperclip', to: '/my/clips' },
+					{ id: 'favorites', label: i18n.ts.favorites, icon: 'ti ti-star', to: '/my/favorites' },
+					{ id: 'channels', label: i18n.ts.channel, icon: 'ti ti-device-tv', to: '/channels' },
+					{ id: 'games', label: i18n.ts._pakki.games, icon: 'ti ti-device-gamepad-2', to: '/games' },
+					{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about' },
+				],
+			};
+			const { container, actions } = await mountPakkiApp(makeSnapshot({
+				viewport: 'desktop',
+				navSecondary: [
+					{ id: 'lists', label: i18n.ts.lists, icon: 'ti ti-list', to: '/my/lists' },
+					{ id: 'drive', label: i18n.ts.drive, icon: 'ti ti-cloud', to: '/my/drive' },
+					moreFolder,
+					{ id: 'clearCache', label: i18n.ts.clearCache, icon: 'ti ti-trash', actionId: 'clearCache' },
+				],
+			}));
+
+			const avatarTrigger = container.querySelector<HTMLButtonElement>('button[data-pakki-drawer-trigger="true"]')!;
+			await act(async () => { avatarTrigger.click(); });
+
+			const drawer = container.querySelector<HTMLElement>('[data-pakki-drawer="true"]')!;
+			const navList = container.querySelector<HTMLElement>('[data-pakki-nav-list="true"]')!;
+			const listsBtn = drawer.querySelector<HTMLElement>('[data-pakki-drawer-nav-id="lists"]')!;
+			const driveBtn = drawer.querySelector<HTMLElement>('[data-pakki-drawer-nav-id="drive"]')!;
+			const moreWrap = drawer.querySelector<HTMLElement>('[data-pakki-drawer-more="true"]')!;
+			const moreHeader = drawer.querySelector<HTMLElement>('[data-pakki-drawer-more-header="true"]')!;
+			const clearBtn = drawer.querySelector<HTMLElement>('[data-pakki-drawer-nav-id="clearCache"]')!;
+			const primaryButtons = Array.from(navList.querySelectorAll<HTMLElement>('[data-pakki-nav-id]'));
+			primaryButtons.forEach((btn, idx) => {
+				mockRect(btn, 46 + idx * 42, 84 + idx * 42, 324, 516);
+			});
+
+			expect(moreWrap.getAttribute('data-pakki-drawer-more-open')).toBe('false');
+			expect(moreHeader.getAttribute('aria-expanded')).toBe('false');
+
+			// 1. Drop an item directly onto collapsed "more" center zone -> moves into more
+			mockRect(drawer, 0, 640, 0, 300);
+			mockRect(navList, 40, 360, 320, 520);
+			mockRect(listsBtn, 120, 156, 12, 288);
+			mockRect(driveBtn, 158, 194, 12, 288);
+			mockRect(moreWrap, 196, 232, 12, 288);
+			mockRect(moreHeader, 196, 232, 12, 288);
+			mockRect(clearBtn, 234, 270, 12, 288);
+
+			dispatchPointerEvent(driveBtn, 'pointerdown', { pointerType: 'touch', clientX: 100, clientY: 176 });
+			act(() => vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 10));
+			act(() => {
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 100, clientY: 214 });
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 100, clientY: 214 });
+				vi.advanceTimersByTime(500);
+			});
+			expect(actions.moveNavToMore).toHaveBeenCalledWith('drive', null, 'after', false);
+
+			// 2. Click "more" header to expand -> children render, then drag "channels" out to top-level drawer before "lists"
+			await act(async () => {
+				dispatchPointerEvent(moreHeader, 'pointerdown', { pointerType: 'touch', clientX: 100, clientY: 214 });
+				dispatchPointerEvent(moreHeader, 'pointerup', { pointerType: 'touch', clientX: 100, clientY: 214 });
+				moreHeader.click();
+			});
+			expect(moreWrap.getAttribute('data-pakki-drawer-more-open')).toBe('true');
+			expect(moreHeader.getAttribute('aria-expanded')).toBe('true');
+
+			const clipsChild = drawer.querySelector<HTMLElement>('[data-pakki-more-nav-id="clips"]')!;
+			const favoritesChild = drawer.querySelector<HTMLElement>('[data-pakki-more-nav-id="favorites"]')!;
+			const channelsChild = drawer.querySelector<HTMLElement>('[data-pakki-more-nav-id="channels"]')!;
+			const gamesChild = drawer.querySelector<HTMLElement>('[data-pakki-more-nav-id="games"]')!;
+			const aboutChild = drawer.querySelector<HTMLElement>('[data-pakki-more-nav-id="about"]')!;
+
+			mockRect(moreWrap, 196, 426, 12, 288);
+			mockRect(clipsChild, 236, 272, 24, 284);
+			mockRect(favoritesChild, 274, 310, 24, 284);
+			mockRect(channelsChild, 312, 348, 24, 284);
+			mockRect(gamesChild, 350, 386, 24, 284);
+			mockRect(aboutChild, 388, 424, 24, 284);
+			mockRect(clearBtn, 428, 464, 12, 288);
+
+			dispatchPointerEvent(channelsChild, 'pointerdown', { pointerType: 'touch', clientX: 100, clientY: 330 });
+			act(() => vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 10));
+			act(() => {
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 100, clientY: 126 });
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 100, clientY: 126 });
+			});
+			expect(actions.reorderDrawerNav).toHaveBeenCalledWith('channels', 'lists', 'before');
+
+			// 3. Drag "games" out of expanded "more" directly onto desktop primary rail
+			dispatchPointerEvent(gamesChild, 'pointerdown', { pointerType: 'touch', clientX: 100, clientY: 368 });
+			act(() => vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 10));
+			act(() => {
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 400, clientY: 158 });
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 400, clientY: 158 });
+				vi.advanceTimersByTime(500);
+			});
+			expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('games', 'settings', 'before');
+
+			// 4. Long-press drag the "more" folder header itself -> auto-collapses and reorders before "lists"
+			vi.mocked(actions.reorderDrawerNav).mockClear();
+			dispatchPointerEvent(moreHeader, 'pointerdown', { pointerType: 'touch', clientX: 100, clientY: 214 });
+			act(() => {
+				mockRect(moreWrap, 196, 232, 12, 288);
+				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 10);
+			});
+			expect(moreWrap.getAttribute('data-pakki-drawer-more-open')).toBe('false');
+			act(() => {
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 100, clientY: 124 });
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 100, clientY: 124 });
+			});
+			expect(actions.reorderDrawerNav).toHaveBeenCalledWith('more', 'lists', 'before');
+		} finally {
+			vi.useRealTimers();
 		}
 	});
 });

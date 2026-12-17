@@ -13,6 +13,7 @@ import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import shellStyles from './pakki-shell.module.scss';
 import componentStyles from './pakki-components.module.scss';
 import mobileStyles from './pakki-mobile.module.scss';
+import { PAKKI_NAV_MORE_ID } from './nav-drag-motion.js';
 import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapshot, PakkiStoredAccount } from '../core/types.js';
@@ -57,7 +58,16 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	const currentUser = snapshot.user;
 	const drawerRef = useRef<HTMLElement | null>(null);
 	const [accountSwitcherOpen, setAccountSwitcherOpen] = useState(false);
+	const [localMoreOpen, setLocalMoreOpen] = useState(false);
 	const [storedAccounts, setStoredAccounts] = useState<PakkiStoredAccount[]>([]);
+	const moreOpen = navDrag.moreOpen ?? localMoreOpen;
+	const handleToggleMore = useCallback(() => {
+		if (navDrag.setMoreOpen) {
+			navDrag.setMoreOpen((prev) => !prev);
+		} else {
+			setLocalMoreOpen((prev) => !prev);
+		}
+	}, [navDrag]);
 
 	const handleBack = useEffectEvent(() => {
 		if (accountSwitcherOpen) setAccountSwitcherOpen(false);
@@ -122,31 +132,40 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		if (!isOpen) return;
 		for (const item of drawerNavItems) {
 			if (item.to) enqueuePakkiRouteWarmup(item.to, 2);
+			if (item.children) {
+				for (const child of item.children) {
+					if (child.to) enqueuePakkiRouteWarmup(child.to, 2);
+				}
+			}
 		}
 		if (currentUser) {
 			enqueuePakkiRouteWarmup('/settings', 2);
 		}
 	}, [currentUser, drawerNavItems, isOpen]);
 	const drawerMotion = navDrag.motion.drawer;
+	const moreMotion = navDrag.motion.more;
 	const trailingShiftY = drawerMotion.trailingShift.offsetY;
 	const trailingDelayMs = drawerMotion.trailingShift.delayMs;
 
-	const renderDrawerNavButton = (item: PakkiNavItem) => {
-		const shift = drawerMotion.shifts[item.id];
+	const renderDrawerNavButton = (item: PakkiNavItem, listSource: 'drawer' | 'more' = 'drawer') => {
+		const motionMap = listSource === 'more' ? moreMotion?.shifts : drawerMotion.shifts;
+		const shift = motionMap?.[item.id];
 		const isPlaceholder = Boolean(shift?.isPlaceholder);
 		const shiftY = shift?.offsetY ?? 0;
 		const shiftDelayMs = shift?.delayMs ?? 0;
+		const idAttr = listSource === 'more' ? 'data-pakki-more-nav-id' : 'data-pakki-drawer-nav-id';
 
 		return h('button', {
 			key: item.id,
 			type: 'button',
-			...(canEditDrawer ? { 'data-pakki-drawer-nav-id': item.id } : {}),
+			...(canEditDrawer ? { [idAttr]: item.id } : {}),
 			...(isDragging ? {
 				'data-pakki-nav-shift-y': String(shiftY),
 				'data-pakki-nav-shift-delay': String(shiftDelayMs),
 			} : {}),
 			className: cx(
 				mobileStyles.popoverItem,
+				listSource === 'more' && mobileStyles.moreFolderChildItem,
 				canEditDrawer && mobileStyles.popoverItemDraggable,
 				isPlaceholder && mobileStyles.popoverItemPlaceholder,
 				isDragging && !navDrag.isSettling && mobileStyles.popoverItemShiftActive,
@@ -162,7 +181,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 			onPointerDown: (canEditDrawer || item.to)
 				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
 					if (item.to) prefetchPakkiRoute(item.to);
-					if (canEditDrawer) navDrag.startPress('drawer', item, ev);
+					if (canEditDrawer) navDrag.startPress(listSource, item, ev);
 				}
 				: undefined,
 			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
@@ -176,6 +195,95 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		h('i', { className: item.icon }),
 		h('span', { className: shellStyles.navLabel }, item.label),
 		item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static', marginLeft: 'auto' } }),
+		);
+	};
+
+	const renderMoreFolder = (item: PakkiNavItem) => {
+		const shift = drawerMotion.shifts[item.id];
+		const isPlaceholder = Boolean(shift?.isPlaceholder);
+		const shiftY = shift?.offsetY ?? 0;
+		const shiftDelayMs = shift?.delayMs ?? 0;
+		const isMoreIntoTarget = canEditDrawer && navDrag.dropTarget?.kind === 'moreInto';
+		const moreChildren = item.children ?? [];
+		const moreTrailingY = moreMotion?.trailingShift.offsetY ?? 0;
+
+		return h('div', {
+			key: item.id,
+			'data-pakki-drawer-more': 'true',
+			'data-pakki-drawer-more-open': moreOpen ? 'true' : 'false',
+			...(canEditDrawer ? { 'data-pakki-drawer-nav-id': item.id } : {}),
+			...(isDragging ? {
+				'data-pakki-nav-shift-y': String(shiftY),
+				'data-pakki-nav-shift-delay': String(shiftDelayMs),
+			} : {}),
+			className: cx(
+				mobileStyles.moreFolderWrap,
+				isPlaceholder && mobileStyles.popoverItemPlaceholder,
+				isDragging && !navDrag.isSettling && mobileStyles.popoverItemShiftActive,
+				navDrag.isSettling && mobileStyles.popoverItemSettling,
+			),
+			style: isDragging
+				? {
+					transform: shiftY !== 0 ? `translate3d(0, ${shiftY}px, 0)` : 'translate3d(0, 0, 0)',
+					transitionDelay: `${shiftDelayMs}ms`,
+				}
+				: undefined,
+		},
+		h('button', {
+			type: 'button',
+			'data-pakki-drawer-more-header': 'true',
+			'aria-expanded': moreOpen,
+			className: cx(
+				mobileStyles.popoverItem,
+				canEditDrawer && mobileStyles.popoverItemDraggable,
+				isMoreIntoTarget && mobileStyles.moreFolderDropTarget,
+			),
+			onPointerDown: canEditDrawer
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
+					navDrag.startPress('drawer', item, ev);
+				}
+				: undefined,
+			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
+				if (navDrag.shouldSuppressClick()) {
+					ev.preventDefault();
+					return;
+				}
+				handleToggleMore();
+			},
+		},
+		h('i', { className: item.icon }),
+		h('span', { className: shellStyles.navLabel }, item.label),
+		!moreOpen && item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static' } }),
+		h('i', {
+			className: cx(
+				'ti ti-chevron-down',
+				mobileStyles.moreFolderChevron,
+				moreOpen && mobileStyles.moreFolderChevronOpen,
+			),
+		}),
+		),
+		h('div', {
+			className: cx(
+				mobileStyles.moreAccordion,
+				moreOpen && mobileStyles.moreAccordionOpen,
+			),
+			inert: !moreOpen ? true : undefined,
+		},
+		h('div', {
+			className: cx(
+				mobileStyles.moreAccordionInner,
+				isMoreIntoTarget && moreChildren.length === 0 && mobileStyles.moreFolderDropTarget,
+			),
+			'data-pakki-drawer-more-body': moreOpen ? 'true' : undefined,
+			style: isDragging && moreOpen && moreTrailingY > 0
+				? { paddingBottom: `${4 + moreTrailingY}px` }
+				: undefined,
+		},
+		moreChildren.length === 0
+			? h('div', { className: mobileStyles.moreEmptyHint }, i18n.ts.nothing)
+			: moreChildren.map((child) => renderDrawerNavButton(child, 'more')),
+		),
+		),
 		);
 	};
 
@@ -355,7 +463,11 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		className: mobileStyles.popoverSection,
 		'data-pakki-drawer-list': 'true',
 	},
-	drawerNavItems.map((item) => renderDrawerNavButton(item)),
+	drawerNavItems.map((item) => (
+		item.id === PAKKI_NAV_MORE_ID || item.children
+			? renderMoreFolder(item)
+			: renderDrawerNavButton(item, 'drawer')
+	)),
 	),
 
 	h('div', {
