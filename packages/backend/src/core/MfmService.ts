@@ -49,6 +49,11 @@ export class MfmService {
 		if (options.hasQuote) {
 			for (const n of doc.children[0].children) {
 				if (n.classList.contains('quote-inline') && n.querySelector('a') != null) {
+					for (let k = 0; k < 2; k++) {
+						const prev = n.previousElementSibling;
+						if (prev?.tagName === 'BR' && n.previousSibling === prev) prev.remove();
+						else break;
+					}
 					n.remove();
 					break;
 				}

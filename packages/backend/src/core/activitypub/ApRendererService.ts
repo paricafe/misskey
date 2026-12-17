@@ -292,11 +292,14 @@ export class ApRendererService {
 			note.hasPoll ? this.pollsRepository.findOneBy({ noteId: note.id }) : null,
 			this.getEmojis(note.emojis),
 			note.channelId && this.channelsRepository
-				? this.channelsRepository.findOne({ where: { id: note.channelId }, select: { id: true, name: true, federationEnabled: true, handle: true, isArchived: true } })
+				? this.channelsRepository.findOne({ where: { id: note.channelId }, select: { id: true, federationEnabled: true, handle: true, isArchived: true, allowRenoteToExternal: true } })
 				: null,
 		]);
 
-		const channelAudience = (note.visibility === 'public' || note.visibility === 'home') && federatedChannel?.federationEnabled && !federatedChannel.isArchived
+		const channelAudience = (note.visibility === 'public' || note.visibility === 'home')
+			&& federatedChannel?.federationEnabled
+			&& !federatedChannel.isArchived
+			&& (federatedChannel.allowRenoteToExternal ?? true)
 			? this.genChannelUri(federatedChannel.id)
 			: undefined;
 		if (channelAudience) {
@@ -315,13 +318,13 @@ export class ApRendererService {
 		const text = note.text ?? '';
 		const quoteHtml = quote != null ? `<span class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></span>` : null;
 		const alreadyMentionsChannel = federatedChannel?.handle
-			? new RegExp(`@${federatedChannel.handle}(?:@${this.config.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})?(?![a-zA-Z0-9_])`, 'i').test(text)
+			? new RegExp(`(?<![a-zA-Z0-9_])@${federatedChannel.handle}(?:@${this.config.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})?(?![a-zA-Z0-9_])`, 'i').test(text)
 			: false;
 		const channelFooterHtml = channelAudience && federatedChannel?.handle && !alreadyMentionsChannel
-			? `<span class="channel-inline">📺${escapeHtml(federatedChannel.name)} <a href="${escapeHtml(channelAudience)}" class="u-url mention">@<span>${escapeHtml(federatedChannel.handle)}@${escapeHtml(this.config.host)}</span></a></span>`
+			? `<span class="channel-inline">📺 <span class="h-card"><a href="${escapeHtml(channelAudience)}" class="u-url mention">@<span>${escapeHtml(federatedChannel.handle)}@${escapeHtml(this.config.host)}</span></a></span></span>`
 			: null;
 		const channelFooterMfm = channelAudience && federatedChannel?.handle && !alreadyMentionsChannel
-			? `📺${federatedChannel.name} @${federatedChannel.handle}@${this.config.host}`
+			? `📺 @${federatedChannel.handle}@${this.config.host}`
 			: null;
 		const extraHtmlParts = [quoteHtml, channelFooterHtml].filter((x): x is string => x != null);
 		const extraHtml = extraHtmlParts.length > 0
