@@ -77,24 +77,19 @@ export async function submitNoteReaction(
 
 	const userId = $i.id;
 	pendingReactions.add(noteId);
-	recordReactionMutation(noteId);
 	try {
 		if (reaction != null) {
-			noteEvents.emit(`reacted:${noteId}`, { userId, reaction, emoji });
 			await misskeyApi('notes/reactions/create', { noteId, reaction });
+			recordReactionMutation(noteId);
+			noteEvents.emit(`reacted:${noteId}`, { userId, reaction, emoji });
 		} else if (previous != null) {
-			noteEvents.emit(`unreacted:${noteId}`, { userId, reaction: previous });
 			await misskeyApi('notes/reactions/delete', { noteId });
+			recordReactionMutation(noteId);
+			noteEvents.emit(`unreacted:${noteId}`, { userId, reaction: previous });
 		}
 	} catch (err) {
-		if (previous != null) {
-			noteEvents.emit(`reacted:${noteId}`, { userId, reaction: previous });
-		} else if (reaction != null) {
-			noteEvents.emit(`unreacted:${noteId}`, { userId, reaction });
-		}
 		console.error('Failed to update reaction', err);
 	} finally {
-		recordReactionMutation(noteId);
 		pendingReactions.delete(noteId);
 	}
 }

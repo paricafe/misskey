@@ -81,7 +81,7 @@ const canToggle = computed(() => {
 	return $i != null && emoji != null;
 });
 
-function resolveOptimisticEmoji(reaction: string): { name: string; url: string } | undefined {
+function resolveReactionEmoji(reaction: string): { name: string; url: string } | undefined {
 	const name = getEmojiNameFromReaction(reaction);
 	const local = customEmojisMap.get(name);
 	if (local) return local;
@@ -120,7 +120,7 @@ async function toggleReaction() {
 		return;
 	}
 
-	await submitNoteReaction(props.noteId, oldReaction, undo ? null : targetReaction, undo ? undefined : resolveOptimisticEmoji(targetReaction));
+	await submitNoteReaction(props.noteId, oldReaction, undo ? null : targetReaction, undo ? undefined : resolveReactionEmoji(targetReaction));
 }
 
 async function menu(ev: PointerEvent) {

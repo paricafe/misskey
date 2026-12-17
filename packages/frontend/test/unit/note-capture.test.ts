@@ -619,13 +619,17 @@ test.each(['picker', 'pill'])('switches reactions once from the %s even when the
 		await nextTick();
 		confirm.mockRestore();
 	} else {
-		await view.react('😆');
+		void view.react('😆');
+		await nextTick();
 	}
-	expect(view.$appearNote.reactions).toEqual({ '👍': 2, '😆': 3 });
+	expect(view.$appearNote.myReaction).toBe('👍');
+	expect(view.$appearNote.reactions).toEqual({ '👍': 3, '😆': 2 });
 	await other.react('🎉');
 	complete();
+	await Promise.resolve();
 	await nextTick();
 	expect(api).toHaveBeenCalledExactlyOnceWith('notes/reactions/create', { noteId: note.id, reaction: '😆' });
+	expect(view.$appearNote.reactions).toEqual({ '👍': 2, '😆': 3 });
 	mocks.connection.emit('noteUpdated', { id: note.id, type: 'unreacted', body: { userId: 'viewer', reaction: '👍' } });
 	mocks.connection.emit('noteUpdated', { id: note.id, type: 'reacted', body: { userId: 'viewer', reaction: '😆' } });
 	for (const capture of [view.$appearNote, other.$appearNote]) {
@@ -635,12 +639,14 @@ test.each(['picker', 'pill'])('switches reactions once from the %s even when the
 	}
 });
 
-test('restores only the viewer reaction when a replacement fails', async () => {
+test('keeps the viewer reaction untouched when a replacement fails', async () => {
 	const note = editableNote('failed-switch', { myReaction: ':old:', reactions: { ':old:': 1 }, reactionCount: 1 });
 	const { view } = mountInteractiveNote(note);
 	vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network failure'));
 	const request = view.react('😆');
 	await nextTick();
+	expect(view.$appearNote.myReaction).toBe(':old@.:');
+	expect(view.$appearNote.reactions).toEqual({ ':old@.:': 1 });
 	noteEvents.emit('reacted:failed-switch', { userId: 'other', reaction: '😆' });
 	await request;
 	await nextTick();
@@ -649,8 +655,8 @@ test('restores only the viewer reaction when a replacement fails', async () => {
 	expect(view.$appearNote.reactionCount).toBe(2);
 });
 
-test('optimistically updates reaction count on react/toggleReact and rolls back on API failure', async () => {
-	const { view } = mountInteractiveNote(editableNote('optimistic-react'));
+test('updates reaction count only after API resolves on react/toggleReact and leaves state unchanged on API failure', async () => {
+	const { view } = mountInteractiveNote(editableNote('non-optimistic-react'));
 
 	let resolveCreate!: () => void;
 	vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise<never>((resolve) => {
@@ -658,8 +664,8 @@ test('optimistically updates reaction count on react/toggleReact and rolls back 
 	}));
 
 	await view.react('❤️');
-	expect(view.$appearNote.myReaction).toBe('❤');
-	expect(view.$appearNote.reactionCount).toBe(1);
+	expect(view.$appearNote.myReaction).toBeNull();
+	expect(view.$appearNote.reactionCount).toBe(0);
 
 	resolveCreate();
 	await Promise.resolve();
@@ -673,8 +679,8 @@ test('optimistically updates reaction count on react/toggleReact and rolls back 
 	}));
 
 	view.toggleReact();
-	expect(view.$appearNote.myReaction).toBeNull();
-	expect(view.$appearNote.reactionCount).toBe(0);
+	expect(view.$appearNote.myReaction).toBe('❤');
+	expect(view.$appearNote.reactionCount).toBe(1);
 
 	rejectDelete(new Error('network failure'));
 	await Promise.resolve();
