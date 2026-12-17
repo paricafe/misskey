@@ -4,16 +4,23 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, render } from '@testing-library/vue';
+import { nextTick } from 'vue';
 import {
 	fetchWithRetry,
 	isNetworkTimeoutError,
 	retryDynamicImport,
 } from '@@/js/network.js';
+import MkImgWithBlurhash from '@/components/MkImgWithBlurhash.vue';
+import MkDriveFileThumbnail from '@/components/MkDriveFileThumbnail.vue';
+import MkAvatar from '@/components/global/MkAvatar.vue';
 import { Cache } from '@/utility/cache.js';
 import { misskeyApi, misskeyApiGet, pendingApiRequestsCount } from '@/utility/misskey-api.js';
+import { preferState } from '../setup.unit.js';
 
 describe('Classic weak-network and unstable-proxy resilience', () => {
 	afterEach(() => {
+		cleanup();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
@@ -196,5 +203,112 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 			throw new TypeError('Failed to fetch dynamically imported module');
 		}, { baseDelayMs: 20 })).rejects.toThrow('Failed to fetch dynamically imported module');
 		expect(offlineAttempts).toBe(1);
+	});
+
+	test('MkImgWithBlurhash defaults to eager loading and reveals avatars and drive thumbnails immediately on load even if decode() stalls', async () => {
+		preferState.enableHighQualityImagePlaceholders = true;
+
+		const avatarView = render(MkAvatar, {
+			props: {
+				user: {
+					id: 'me-1',
+					username: 'alice',
+					host: null,
+					name: 'Alice',
+					avatarUrl: 'https://media.misskey.test/avatar.webp?url=me&avatar=1',
+					avatarBlurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj',
+					avatarDecorations: [],
+					isCat: false,
+					isBot: false,
+					emojis: {},
+					onlineStatus: 'online',
+					badgeRoles: [],
+				} as never,
+			},
+			global: {
+				directives: {
+					'user-preview': {},
+				},
+			},
+		});
+
+		const avatarImg = avatarView.container.querySelector('img') as HTMLImageElement;
+		expect(avatarImg.getAttribute('loading')).toBe('eager');
+		expect(avatarImg.style.display).not.toBe('none');
+		expect(avatarImg.style.opacity).toBe('0');
+		Object.defineProperty(avatarImg, 'complete', { configurable: true, get: () => true });
+		Object.defineProperty(avatarImg, 'naturalWidth', { configurable: true, get: () => 128 });
+		avatarImg.decode = () => new Promise<void>(() => {});
+
+		avatarImg.dispatchEvent(new Event('load'));
+		await nextTick();
+		expect(avatarImg.style.opacity).not.toBe('0');
+		avatarView.unmount();
+
+		const thumbView = render(MkDriveFileThumbnail, {
+			props: {
+				file: {
+					id: 'file-first',
+					createdAt: '2026-12-17T00:00:00.000Z',
+					name: 'first.webp',
+					type: 'image/webp',
+					md5: '00000000000000000000000000000000',
+					size: 12345,
+					isSensitive: false,
+					blurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj',
+					properties: { width: 640, height: 640 },
+					url: 'https://media.misskey.test/files/first.webp',
+					thumbnailUrl: 'https://media.misskey.test/files/thumbnail-first.webp',
+					comment: null,
+					folderId: null,
+					folder: null,
+					userId: 'me-1',
+					user: null,
+				} as never,
+				fit: 'cover',
+			},
+			global: {
+				directives: {
+					panel: {},
+				},
+				stubs: {
+					MkBlurhash: true,
+				},
+			},
+		});
+
+		const thumbImg = thumbView.container.querySelector('img') as HTMLImageElement;
+		expect(thumbImg.getAttribute('loading')).toBe('eager');
+		expect(thumbImg.style.opacity).toBe('0');
+		Object.defineProperty(thumbImg, 'complete', { configurable: true, get: () => true });
+		Object.defineProperty(thumbImg, 'naturalWidth', { configurable: true, get: () => 640 });
+		thumbImg.decode = () => new Promise<void>(() => {});
+
+		thumbImg.dispatchEvent(new Event('load'));
+		await nextTick();
+		expect(thumbImg.style.opacity).not.toBe('0');
+		thumbView.unmount();
+
+		const mediaView = render(MkImgWithBlurhash, {
+			props: {
+				src: 'https://media.misskey.test/image.webp?url=photo-warm',
+				onlyAvgColor: false,
+			},
+			global: {
+				stubs: {
+					MkBlurhash: true,
+				},
+			},
+		});
+		const mediaImg = mediaView.container.querySelector('img') as HTMLImageElement;
+		expect(mediaImg.getAttribute('loading')).toBe('eager');
+		Object.defineProperty(mediaImg, 'complete', { configurable: true, get: () => true });
+		Object.defineProperty(mediaImg, 'naturalWidth', { configurable: true, get: () => 800 });
+		mediaImg.decode = () => new Promise<void>(() => {});
+
+		mediaImg.dispatchEvent(new Event('load'));
+		await nextTick();
+		expect(mediaImg.style.opacity).not.toBe('0');
+		mediaView.unmount();
 	});
 });

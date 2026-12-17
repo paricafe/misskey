@@ -37,26 +37,24 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:height="props.height || undefined"
 			:width="props.width || undefined"
 			:class="$style.img"
-			:src="resolvedImgSrc ?? undefined"
+			:loading="props.loading"
+			decoding="async"
+			:src="effectiveSrc ?? undefined"
 			:title="title ?? undefined"
 			:alt="alt ?? undefined"
 			:data-marker="marker ?? undefined"
-			:loading="props.loading"
-			decoding="async"
 			draggable="false"
 			tabindex="-1"
 			:style="imgStyle"
 			@load="onImgLoad"
-			@error="onImgError"
 		/>
 	</TransitionGroup>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, onUnmounted, useTemplateRef, watch, ref } from 'vue';
+import { computed, inject, useTemplateRef, watch, ref } from 'vue';
 import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
-import { isNavigatorOnline } from '@@/js/network.js';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
 import { hasDecodedImage, markImageDecoded } from '@/utility/decoded-image-cache.js';
@@ -93,7 +91,7 @@ const props = withDefaults(defineProps<{
 	cover: true,
 	forceBlurhash: false,
 	onlyAvgColor: false,
-	loading: 'lazy',
+	loading: 'eager',
 });
 
 const panelVisible = inject(DI.timelinePanelVisible, null);
@@ -105,15 +103,9 @@ const effectiveSrc = computed(() => (
 
 const img = useTemplateRef('img');
 const loaded = ref(Boolean(effectiveSrc.value && hasDecodedImage(effectiveSrc.value)));
-const retrySuppressSrc = ref(false);
-let retriedSrc: string | null = null;
-let retryTimer: number | null = null;
-
-const resolvedImgSrc = computed(() => (retrySuppressSrc.value ? null : effectiveSrc.value));
 const hide = computed(() => !loaded.value || props.forceBlurhash);
 const imgStyle = computed(() => {
-	// Keep non-zero layout box with opacity:0 while lazy-loading so browser intersection observer triggers.
-	if (hide.value && !props.forceBlurhash && props.loading === 'lazy') {
+	if (hide.value && !props.forceBlurhash) {
 		return {
 			'-webkit-user-drag': 'none',
 			position: 'absolute',
@@ -134,62 +126,22 @@ const avgColorStyle = computed(() => {
 	return color ? { backgroundColor: color } : undefined;
 });
 
-function clearRetryTimer() {
-	if (retryTimer != null) {
-		window.clearTimeout(retryTimer);
-		retryTimer = null;
-	}
-}
-
 function markLoaded(src: string) {
 	if (effectiveSrc.value !== src) return;
 	markImageDecoded(src);
 	loaded.value = true;
 }
 
-function decodeAndReveal(src: string, fromLoadEvent: boolean) {
-	const el = img.value;
-	if (!el || typeof el.decode !== 'function') {
-		if (fromLoadEvent) markLoaded(src);
-		return;
-	}
-	el.decode().then(() => {
-		if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
-			markLoaded(src);
-		}
-	}, () => {
-		if (effectiveSrc.value === src && fromLoadEvent && img.value?.complete && img.value.naturalWidth > 0) {
-			markLoaded(src);
-		}
-	});
-}
-
-function onImgLoad() {
+function onImgLoad(ev: Event) {
 	const src = effectiveSrc.value;
-	if (src != null && src !== '' && img.value?.complete && img.value.naturalWidth > 0) {
-		decodeAndReveal(src, true);
+	const el = (ev.currentTarget as HTMLImageElement | null) ?? img.value;
+	if (src != null && src !== '' && (!el || el.complete)) {
+		markLoaded(src);
 	}
-}
-
-function onImgError() {
-	const src = effectiveSrc.value;
-	if (!src || retriedSrc === src || !isNavigatorOnline()) return;
-	retriedSrc = src;
-	clearRetryTimer();
-	retrySuppressSrc.value = true;
-	retryTimer = window.setTimeout(() => {
-		retryTimer = null;
-		retrySuppressSrc.value = false;
-	}, 800);
 }
 
 function waitForDecode() {
-	clearRetryTimer();
-	retrySuppressSrc.value = false;
 	const src = effectiveSrc.value;
-	if (src !== retriedSrc) {
-		retriedSrc = null;
-	}
 	if (src != null && src !== '') {
 		if (hasDecodedImage(src) || (img.value?.complete && img.value.naturalWidth > 0)) {
 			markLoaded(src);
@@ -198,8 +150,16 @@ function waitForDecode() {
 		loaded.value = false;
 		if (props.loading === 'eager') {
 			const el = img.value;
-			if (!el || !el.getAttribute('src')) return;
-			decodeAndReveal(src, false);
+			if (!el || !el.getAttribute('src') || typeof el.decode !== 'function') return;
+			el.decode().then(() => {
+				if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
+					markLoaded(src);
+				}
+			}, () => {
+				if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
+					markLoaded(src);
+				}
+			});
 		}
 	} else {
 		loaded.value = false;
@@ -211,10 +171,6 @@ watch(effectiveSrc, () => {
 }, {
 	immediate: true,
 	flush: 'post',
-});
-
-onUnmounted(() => {
-	clearRetryTimer();
 });
 </script>
 
