@@ -7,6 +7,7 @@ import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isPakkiTouchClick, supportsPakkiSwitchHaptics } from '../core/pakki-haptics.js';
+import { easeOutCubic, lerp, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { prefetchPakkiRoute } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { usePakkiPref } from '../core/settings-context.js';
@@ -48,9 +49,15 @@ type DockDragState = {
 	trackLeft: number;
 	slotWidth: number;
 	anchorAtFinger: boolean;
+	midFlightStart: boolean;
 	dragging: boolean;
-	slotPos: number;
-	lastTime: number;
+	targetSlot: number;
+	visualSlot: number;
+	catchupFromSlot: number;
+	catchupStartTime: number;
+	catchupDurationMs: number;
+	lastFrameTime: number;
+	lastMoveTime: number;
 	speed: number;
 };
 
@@ -249,6 +256,11 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			prefetchPakkiRoute(pressedTab.route);
 		}
 		const startSlot = activeIndex >= 0 ? activeIndex : pressedIndex;
+		const indRect = activeIndex >= 0 ? indicatorRef.current?.getBoundingClientRect() : null;
+		const liveVisualSlot = indRect && indRect.width > 0
+			? clampSlot((indRect.left - trackLeft) / slotWidth, maxSlot)
+			: startSlot;
+		const midFlightStart = Math.abs(liveVisualSlot - startSlot) > 0.1;
 
 		dragRef.current = {
 			pointerId: ev.pointerId,
@@ -259,51 +271,99 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			startSlot,
 			trackLeft,
 			slotWidth,
-			anchorAtFinger: activeIndex < 0 || pressedIndex !== activeIndex,
+			anchorAtFinger: activeIndex < 0 || pressedIndex !== activeIndex || midFlightStart,
+			midFlightStart,
 			dragging: false,
-			slotPos: startSlot,
-			lastTime: ev.timeStamp,
+			targetSlot: startSlot,
+			visualSlot: liveVisualSlot,
+			catchupFromSlot: liveVisualSlot,
+			catchupStartTime: 0,
+			catchupDurationMs: 0,
+			lastFrameTime: 0,
+			lastMoveTime: ev.timeStamp,
 			speed: 0,
 		};
-	}, [activeIndex, tabs.length]);
+	}, [activeIndex, indicatorRef, tabs.length]);
+
+	const renderIndicatorFrame = useCallback((maxSlot: number) => {
+		indicatorRafRef.current = null;
+		const cur = dragRef.current;
+		const indicatorEl = indicatorRef.current;
+		if (!cur || !indicatorEl) return;
+
+		const now = window.performance.now();
+		let catchingUp = false;
+		let nextVisual = cur.targetSlot;
+		if (cur.catchupDurationMs > 0) {
+			const elapsed = Math.max(0, now - cur.catchupStartTime);
+			if (elapsed < cur.catchupDurationMs) {
+				nextVisual = lerp(cur.catchupFromSlot, cur.targetSlot, easeOutCubic(elapsed / cur.catchupDurationMs));
+				catchingUp = true;
+			} else {
+				cur.catchupDurationMs = 0;
+			}
+		}
+
+		const frameDt = Math.max(8, now - (cur.lastFrameTime || now));
+		const visualSpeed = Math.min(1, Math.abs(nextVisual - cur.visualSlot) * 105 / frameDt);
+		const shapeSpeed = catchingUp ? Math.max(cur.speed, visualSpeed) : cur.speed;
+		cur.visualSlot = nextVisual;
+		cur.lastFrameTime = now;
+
+		indicatorEl.style.transform = `translate3d(${(nextVisual * 100).toFixed(2)}%, 0, 0)`;
+		const surface = surfaceRef.current;
+		if (surface) {
+			surface.style.transformOrigin = dockPivot(nextVisual, maxSlot);
+			if (snapshot.animation && shouldAnimatePakki()) {
+				surface.style.transform = dragShape(shapeSpeed);
+			}
+		}
+		if (catchingUp) {
+			indicatorRafRef.current = window.requestAnimationFrame(() => renderIndicatorFrame(maxSlot));
+		}
+	}, [indicatorRef, snapshot.animation]);
 
 	const handleDockPointerMove = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
 		const drag = dragRef.current;
 		if (!drag || drag.pointerId !== ev.pointerId) return;
 		const dx = ev.clientX - drag.startX;
 		const maxSlot = tabs.length - 1;
+		const nextSlot = slotAt(drag, ev.clientX, maxSlot);
 
 		if (!drag.dragging) {
 			if (Math.abs(dx) < 6) return;
 			drag.dragging = true;
+			const dist = Math.abs(nextSlot - drag.visualSlot);
+			const shouldCatchUp = snapshot.animation
+				&& shouldAnimatePakki()
+				&& activeIndex >= 0
+				&& drag.anchorAtFinger
+				&& dist > 0.05;
+			const now = window.performance.now();
+			drag.catchupFromSlot = drag.visualSlot;
+			drag.catchupStartTime = now;
+			drag.catchupDurationMs = shouldCatchUp
+				? Math.round(115 + Math.min(3, Math.max(0, dist - 1)) * 20)
+				: 0;
+			drag.lastFrameTime = now;
 			syncPointerCapture(dockRef.current, ev.pointerId, true);
 			setIsDockDragging(true);
 		}
 
-		const nextSlot = slotAt(drag, ev.clientX, maxSlot);
 		const rounded = Math.round(nextSlot);
-		if (rounded !== Math.round(drag.slotPos)) {
+		if (rounded !== Math.round(drag.targetSlot)) {
 			drag.crossedSlot = true;
 			if (haptics && ev.pointerType === 'touch') actions.triggerHaptic?.('step');
 		}
-		const elapsed = Math.max(8, ev.timeStamp - drag.lastTime);
-		drag.speed = .4 * drag.speed + .6 * Math.min(1, Math.abs(nextSlot - drag.slotPos) * 105 / elapsed);
-		drag.lastTime = ev.timeStamp;
-		drag.slotPos = nextSlot;
+		const elapsed = Math.max(8, ev.timeStamp - drag.lastMoveTime);
+		drag.speed = .4 * drag.speed + .6 * Math.min(1, Math.abs(nextSlot - drag.targetSlot) * 105 / elapsed);
+		drag.lastMoveTime = ev.timeStamp;
+		drag.targetSlot = nextSlot;
 		if (indicatorRafRef.current == null) {
-			indicatorRafRef.current = window.requestAnimationFrame(() => {
-				indicatorRafRef.current = null;
-				if (!dragRef.current || !indicatorRef.current) return;
-				indicatorRef.current.style.transform = `translate3d(${(dragRef.current.slotPos * 100).toFixed(2)}%, 0, 0)`;
-				const surface = surfaceRef.current;
-				if (surface) {
-					surface.style.transformOrigin = dockPivot(dragRef.current.slotPos, maxSlot);
-					if (snapshot.animation) surface.style.transform = dragShape(dragRef.current.speed);
-				}
-			});
+			indicatorRafRef.current = window.requestAnimationFrame(() => renderIndicatorFrame(maxSlot));
 		}
 		setDragHighlightIndex((prev) => (prev === rounded ? prev : rounded));
-	}, [actions, haptics, indicatorRef, snapshot.animation, tabs.length]);
+	}, [actions, activeIndex, haptics, renderIndicatorFrame, snapshot.animation, tabs.length]);
 
 	const finishDockDrag = useCallback((ev: ReactPointerEvent<HTMLElement>, canceled: boolean) => {
 		const drag = dragRef.current;
@@ -321,7 +381,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			}
 			const targetTab = tabs[targetIndex];
 			if (!canceled && targetTab && !isRouteActive(snapshot.fullPath, targetTab.route, targetTab.exact)) {
-				if (haptics && ev.pointerType === 'touch' && targetIndex !== Math.round(drag.slotPos)) actions.triggerHaptic?.('step');
+				if (haptics && ev.pointerType === 'touch' && targetIndex !== Math.round(drag.targetSlot)) actions.triggerHaptic?.('step');
 				actions.navigate(targetTab.route, { mode: 'peer' });
 			}
 			if (!canceled) consumeDismissPress(ev, ['touchend', 'click']);

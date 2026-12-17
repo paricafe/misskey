@@ -112,3 +112,62 @@ it.each(['pointercancel', 'blur', 'resize', 'inert', 'route'])('restores the com
 	expect(indicator.style.transform).toBe(reason === 'route' ? 'translate3d(200%, 0, 0)' : 'translate3d(100%, 0, 0)');
 	expect(navigate).not.toHaveBeenCalled();
 });
+
+it('glides quickly to a remote drag start instead of teleporting, then locks 1:1 onto finger movement', () => {
+	vi.useFakeTimers();
+	const indicator = renderDock('/');
+	const dock = indicator.parentElement!;
+	vi.spyOn(dock, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 408, 56));
+	const pointer = (type: string, clientX: number) => {
+		dock.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'touch', clientX }));
+	};
+	const readPct = () => Number.parseFloat(indicator.style.transform.replace('translate3d(', ''));
+
+	// Active slot is 0 (4..84); start dragging remotely on slot 3 (284 -> 294, target = 312.50%).
+	act(() => {
+		pointer('pointerdown', 284);
+		pointer('pointermove', 294);
+		vi.advanceTimersByTime(16);
+	});
+	const firstFramePct = readPct();
+	expect(firstFramePct).toBeGreaterThan(20);
+	expect(firstFramePct).toBeLessThan(200);
+
+	// Even with the finger held still, the self-driven rAF catch-up smoothly reaches the finger within ~175ms.
+	act(() => {
+		vi.advanceTimersByTime(80);
+	});
+	const midFramePct = readPct();
+	expect(midFramePct).toBeGreaterThan(firstFramePct);
+	expect(midFramePct).toBeLessThan(312.5);
+
+	act(() => {
+		vi.advanceTimersByTime(120);
+	});
+	expect(indicator.style.transform).toBe('translate3d(312.50%, 0, 0)');
+
+	// Once caught up, further movement tracks 1:1 on the very next frame with zero lag.
+	act(() => {
+		pointer('pointermove', 334);
+		vi.advanceTimersByTime(16);
+	});
+	expect(indicator.style.transform).toBe('translate3d(362.50%, 0, 0)');
+
+	act(() => {
+		pointer('pointerup', 334);
+	});
+	expect(navigate).toHaveBeenCalledWith('/about', { mode: 'peer' });
+
+	// Reduced motion (animation = false) skips catch-up and tracks immediately.
+	navigate.mockClear();
+	renderDock('/', false);
+	act(() => {
+		pointer('pointerdown', 284);
+		pointer('pointermove', 294);
+		vi.advanceTimersByTime(16);
+	});
+	expect(indicator.style.transform).toBe('translate3d(312.50%, 0, 0)');
+	act(() => {
+		pointer('pointercancel', 294);
+	});
+});
