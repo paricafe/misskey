@@ -245,13 +245,14 @@ export function computePostFormDraftKey(opts: {
 	replyId?: string | null;
 	userId?: string | null;
 }): string {
+	const account = opts.userId ?? 'anon';
 	let key = opts.channelId ? `channel:${opts.channelId}` : '';
 	if (opts.renoteId) {
-		key += `renote:${opts.renoteId}`;
+		key += `renote:${opts.renoteId}:${account}`;
 	} else if (opts.replyId) {
-		key += `reply:${opts.replyId}`;
+		key += `reply:${opts.replyId}:${account}`;
 	} else {
-		key += `note:${opts.userId ?? 'anon'}`;
+		key += `note:${account}`;
 	}
 	return key;
 }

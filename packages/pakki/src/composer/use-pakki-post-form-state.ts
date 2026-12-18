@@ -50,6 +50,7 @@ import {
 	handlePostFormDragOverEvent,
 	handlePostFormDropEvent,
 	handlePostFormPasteEvent,
+	mergeUploadedFiles,
 	resolveInitialPostFormPoll,
 	resolveInitialPostFormVisibility,
 	resolveInitialPostFormVisibleUsers,
@@ -361,7 +362,7 @@ export function usePakkiPostFormState(
 		maxCwTextLength,
 	});
 
-	const canSaveAsServerDraft = canPost && (textLength > 0 || files.length > 0 || poll != null);
+	const canSaveAsServerDraft = canPost && (textLength > 0 || files.length > 0 || uploader.items.length > 0 || poll != null);
 
 	const hasNotSpecifiedMentions = useMemo(() => checkHasNotSpecifiedMentions({
 		visibility,
@@ -605,7 +606,13 @@ export function usePakkiPostFormState(
 				submittingRef.current = true;
 				setPosting(true);
 				try {
-					await saveServerDraft();
+					const getLiveUploadItems = () => (uploader.getItems ? uploader.getItems() : uploader.items);
+					if (getLiveUploadItems().some((item) => item.uploaded == null)) {
+						await uploader.upload();
+						if (getLiveUploadItems().some((item) => item.uploaded == null)) return;
+					}
+					const files = mergeUploadedFiles(filesRef.current, getLiveUploadItems());
+					await saveServerDraft({ files });
 				} catch (err) {
 					await showPostFormError(err);
 				} finally {
@@ -626,6 +633,7 @@ export function usePakkiPostFormState(
 		saveServerDraft,
 		textLength,
 		updateMode,
+		uploader,
 	]);
 
 	const openAccountMenu = useCallback(async () => {

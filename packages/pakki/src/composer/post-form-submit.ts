@@ -49,7 +49,7 @@ function callPostFormApi<T>(
 		: pakkiApi<T>(endpoint, params);
 }
 
-function mergeUploadedFiles(
+export function mergeUploadedFiles(
 	stateFiles: readonly Misskey.entities.DriveFile[],
 	liveItems: readonly PakkiUploadItem[],
 ): Misskey.entities.DriveFile[] {
@@ -77,7 +77,7 @@ export async function savePostFormServerDraft(
 		cw: state.useCw ? state.cw || null : null,
 		visibility: state.visibility,
 		localOnly: state.localOnly,
-		hashtag: state.hashtags,
+		hashtag: state.withHashtags ? state.hashtags : '',
 		fileIds: state.files.map((f) => f.id),
 		poll: state.poll,
 		visibleUserIds: state.visibleUsers.map((u) => u.id),

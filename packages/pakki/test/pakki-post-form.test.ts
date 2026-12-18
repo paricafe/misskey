@@ -1417,6 +1417,102 @@ describe('Pakki Composer suite', () => {
 			expect(apiMock).toHaveBeenCalledWith('notes/create', expect.objectContaining({ text: 'unrelated' }), undefined);
 			expect(apiMock.mock.calls.some(([endpoint]) => endpoint === 'notes/drafts/delete')).toBe(false);
 		});
+
+		it('uploads pending local files before saving a server draft and omits disabled hashtags', async () => {
+			const uploaded = createMockDriveFile({ id: 'draft-uploaded-file', name: 'hello.txt' });
+			const uploadFile = vi.fn(async () => uploaded);
+			setPakkiApiRuntime({
+				request: ((endpoint, params, signal) => apiMock(endpoint, params, signal)) as PakkiApiRuntime['request'],
+				requestGet: ((endpoint, params, signal) => apiMock(endpoint, params, signal)) as PakkiApiRuntime['requestGet'],
+				connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+				subscribeNote: () => () => {},
+				uploadFile,
+			});
+
+			await act(async () => {
+				form.setText('');
+				form.uploader.addFiles([new window.File(['hello'], 'hello.txt', { type: 'text/plain' })]);
+				form.setWithHashtags(true);
+				form.setHashtags('oldtag');
+			});
+			await act(async () => {
+				form.setWithHashtags(false);
+			});
+			form.showOtherSettings();
+			expect(menus.openPostFormOtherSettingsMenu).toHaveBeenLastCalledWith(expect.objectContaining({ canSaveAsServerDraft: true }));
+			await act(async () => { await save(); });
+
+			expect(uploadFile).toHaveBeenCalledTimes(1);
+			expect(apiMock).toHaveBeenCalledWith('notes/drafts/create', expect.objectContaining({
+				fileIds: ['draft-uploaded-file'],
+				hashtag: '',
+			}), undefined);
+		});
+
+		it('isolates reply and renote drafts per account and preserves offline specified recipients', async () => {
+			vi.useFakeTimers();
+			try {
+				const target = {
+					id: 'thread-1',
+					user: createMockUser({ id: 'bob', username: 'bob', name: 'Bob' }),
+					userId: 'bob',
+					visibility: 'public',
+					createdAt: '2026-01-01T00:00:00Z',
+					text: 'Hello',
+					reactions: {},
+					reactionEmojis: {},
+					files: [],
+					fileIds: [],
+					tags: [],
+					emojis: {},
+				} as unknown as Misskey.entities.Note;
+
+				let latest!: ReturnType<typeof usePakkiPostFormState>;
+				function Holder(props: Parameters<typeof usePakkiPostFormState>[0]) {
+					latest = usePakkiPostFormState(props, null);
+					return null;
+				}
+
+				for (const kind of ['reply', 'renote'] as const) {
+					await act(async () => {
+						setPakkiPostFormRuntime({ currentUser: createMockUser({ id: 'alice', username: 'alice', name: 'Alice' }) });
+						root.render(h(Holder, { [kind]: target, autofocus: false }));
+					});
+					await act(async () => { latest.setText(`Alice ${kind}`); });
+					await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+					await act(async () => { root.render(null); });
+
+					await act(async () => {
+						setPakkiPostFormRuntime({ currentUser: createMockUser({ id: 'carol', username: 'carol', name: 'Carol' }) });
+						root.render(h(Holder, { [kind]: target, autofocus: false }));
+					});
+					expect(latest.text).not.toBe(`Alice ${kind}`);
+					await act(async () => { root.render(null); });
+				}
+
+				await act(async () => {
+					setPakkiPostFormRuntime({ currentUser: createMockUser({ id: 'alice', username: 'alice', name: 'Alice' }) });
+					root.render(h(Holder, {
+						initialVisibility: 'specified',
+						initialVisibleUsers: [createMockUser({ id: 'bob', username: 'bob', name: 'Bob' })],
+						autofocus: false,
+					}));
+				});
+				await act(async () => { latest.setText('Offline DM draft'); });
+				await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+				await act(async () => { root.render(null); });
+
+				apiMock.mockRejectedValueOnce(new TypeError('offline'));
+				await act(async () => { root.render(h(Holder, { autofocus: false })); });
+				await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+				await act(async () => { root.render(null); });
+
+				const drafts = pakkiStorage.getJson<Record<string, { data: { visibleUserIds?: string[] } }>>('drafts');
+				expect(drafts?.['note:alice']?.data.visibleUserIds).toEqual(['bob']);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 
 	describe('PakkiPostForm, PakkiPostFormDialog & pakkiPost', () => {

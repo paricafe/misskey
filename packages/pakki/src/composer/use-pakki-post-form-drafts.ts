@@ -85,6 +85,7 @@ export function usePakkiPostFormDrafts(params: {
 
 	const draftSaveTimerRef = useRef<number | null>(null);
 	const canWatchDraftRef = useRef(false);
+	const unresolvedVisibleUserIdsRef = useRef<string[]>([]);
 
 	const cancelScheduledDraftSave = useCallback(() => {
 		if (draftSaveTimerRef.current != null && typeof window !== 'undefined') {
@@ -96,6 +97,12 @@ export function usePakkiPostFormDrafts(params: {
 	const saveDraftNow = useCallback(() => {
 		if (skipLocalDraft) return;
 		const s = latestStateRef.current;
+		if (s.visibleUsers.length > 0 || s.visibility !== 'specified') {
+			unresolvedVisibleUserIdsRef.current = [];
+		}
+		const visibleUserIds = s.visibleUsers.length > 0
+			? s.visibleUsers.map((u) => u.id)
+			: (s.visibility === 'specified' ? unresolvedVisibleUserIdsRef.current : []);
 		const draftsData = pakkiStorage.getJson<PakkiStoredDrafts>('drafts') ?? {};
 		draftsData[s.draftKey] = {
 			updatedAt: new Date().toISOString(),
@@ -107,7 +114,7 @@ export function usePakkiPostFormDrafts(params: {
 				localOnly: s.localOnly,
 				files: s.files,
 				poll: s.poll,
-				...(s.visibleUsers.length > 0 ? { visibleUserIds: s.visibleUsers.map((u) => u.id) } : {}),
+				...(visibleUserIds.length > 0 ? { visibleUserIds } : {}),
 				quoteId: s.quoteId,
 				reactionAcceptance: s.reactionAcceptance,
 				scheduledAt: s.scheduledAt,
@@ -124,6 +131,7 @@ export function usePakkiPostFormDrafts(params: {
 
 	const deleteDraft = useCallback(() => {
 		cancelScheduledDraftSave();
+		unresolvedVisibleUserIdsRef.current = [];
 		if (skipLocalDraft) return;
 		const draftsData = pakkiStorage.getJson<PakkiStoredDrafts>('drafts') ?? {};
 		delete draftsData[latestStateRef.current.draftKey];
@@ -134,9 +142,13 @@ export function usePakkiPostFormDrafts(params: {
 		if (!skipLocalDraft) {
 			if (initialRestoredDraft !== undefined) {
 				if (initialRestoredDraft?.visibleUserIds?.length) {
+					unresolvedVisibleUserIdsRef.current = [...initialRestoredDraft.visibleUserIds];
 					void pakkiApi<Misskey.entities.UserLite[]>('users/show', {
 						userIds: initialRestoredDraft.visibleUserIds,
-					}).then((users) => users.forEach(setters.pushVisibleUser)).catch(() => {});
+					}).then((users) => {
+						unresolvedVisibleUserIdsRef.current = [];
+						users.forEach(setters.pushVisibleUser);
+					}).catch(() => {});
 				}
 			} else {
 				const draftData = readStoredPostFormDraftData(false, draftKey);
@@ -157,9 +169,13 @@ export function usePakkiPostFormDrafts(params: {
 					setters.setFiles((draftData.files || []).filter(Boolean));
 					if (draftData.poll) setters.setPoll(draftData.poll);
 					if (draftData.visibleUserIds?.length) {
+						unresolvedVisibleUserIdsRef.current = [...draftData.visibleUserIds];
 						void pakkiApi<Misskey.entities.UserLite[]>('users/show', {
 							userIds: draftData.visibleUserIds,
-						}).then((users) => users.forEach(setters.pushVisibleUser)).catch(() => {});
+						}).then((users) => {
+							unresolvedVisibleUserIdsRef.current = [];
+							users.forEach(setters.pushVisibleUser);
+						}).catch(() => {});
 					}
 					setters.setQuoteId(draftData.quoteId);
 					setters.setReactionAcceptance(draftData.reactionAcceptance);
@@ -191,12 +207,14 @@ export function usePakkiPostFormDrafts(params: {
 		};
 	}, [flushDraftSave]);
 
-	const saveServerDraft = useCallback(async (opts: { isActuallyScheduled?: boolean } = {}) => (
-		savePostFormServerDraft(latestStateRef.current, {
-			...opts,
+	const saveServerDraft = useCallback(async (opts: { isActuallyScheduled?: boolean; files?: Misskey.entities.DriveFile[] } = {}) => {
+		const { files, ...saveOpts } = opts;
+		const state = files ? { ...latestStateRef.current, files } : latestStateRef.current;
+		return savePostFormServerDraft(state, {
+			...saveOpts,
 			onCreatedId: (id) => setters.setServerDraftId(id),
-		})
-	), [latestStateRef, setters]);
+		});
+	}, [latestStateRef, setters]);
 
 	const restoreServerDraft = useCallback((draft: Misskey.entities.NoteDraft) => {
 		setters.setText(draft.text ?? '');
@@ -226,10 +244,14 @@ export function usePakkiPostFormDrafts(params: {
 			setters.setPoll(null);
 		}
 		setters.setVisibleUsers([]);
+		unresolvedVisibleUserIdsRef.current = draft.visibleUserIds?.length ? [...draft.visibleUserIds] : [];
 		if (draft.visibleUserIds?.length) {
 			void pakkiApi<Misskey.entities.UserLite[]>('users/show', {
 				userIds: draft.visibleUserIds,
-			}).then((users) => users.forEach(setters.pushVisibleUser)).catch(() => {});
+			}).then((users) => {
+				unresolvedVisibleUserIdsRef.current = [];
+				users.forEach(setters.pushVisibleUser);
+			}).catch(() => {});
 		}
 		setters.setQuoteId(draft.renoteId ?? null);
 		setters.setRenoteTargetNote(draft.renote ?? null);
