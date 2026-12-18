@@ -1,0 +1,30 @@
+packages/frontend/test/unit/persistent-intent-outbox.test.ts
+  28fae3d9b7a7f306 506-507,514,520-521,663,668-670
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e5867fee19b120ee07e5b3d606e76cf16deefb27",
+  "prompts": {
+    "28fae3d9b7a7f306": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28a15-536f-7701-91c1-a497800a573d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 9,
+      "total_deletions": 2,
+      "accepted_lines": 9,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/persistent-intent-outbox.test.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        }
+      }
+    }
+  }
+}
