@@ -252,4 +252,37 @@ describe('Streaming', () => {
 		server.close();
 	});
 
+	test('queues channel messages sent while reconnecting and flushes them after connect on reopen', async () => {
+		const server = new WS('wss://misskey.test/streaming');
+		const stream = new Stream('https://misskey.test', null, {
+			minReconnectionDelay: 20,
+			maxReconnectionDelay: 50,
+		});
+
+		try {
+			const socket = await server.connected;
+			const closed = new Promise<void>(resolve => {
+				stream.once('_disconnected_', () => resolve());
+			});
+			socket.close();
+			await closed;
+			expect(stream.state).toBe('reconnecting');
+
+			const queueStats = stream.useChannel('queueStats');
+			queueStats.send('requestLog', { id: 'req-1', length: 100 });
+
+			const first = JSON.parse(await server.nextMessage as string);
+			const second = JSON.parse(await server.nextMessage as string);
+			expect([first.type, second.type]).toEqual(['connect', 'ch']);
+			expect(first.body.channel).toBe('queueStats');
+			expect(second.body.id).toBe(first.body.id);
+			expect(second.body.type).toBe('requestLog');
+
+			queueStats.dispose();
+		} finally {
+			stream.close();
+			server.close();
+		}
+	});
+
 });
