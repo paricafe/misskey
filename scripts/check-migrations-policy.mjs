@@ -16,6 +16,109 @@ const MIGRATION_DIR_REL = 'packages/backend/migration';
 const MIGRATION_NAME_RE = /^(\d{13})-([a-zA-Z0-9-]+)\.js$/;
 
 /**
+ * Extract the brace-delimited body of `async <methodName>(...) { ... }` independent of indentation.
+ * @param {string} content
+ * @param {'up' | 'down'} methodName
+ * @returns {string | null}
+ */
+function extractAsyncMethodBody(content, methodName) {
+	const headerRe = new RegExp(`\\basync\\s+${methodName}\\s*\\(\\s*[a-zA-Z0-9_]+(?:\\s*:\\s*[^)]+)?\\)\\s*\\{`);
+	const match = headerRe.exec(content);
+	if (!match) return null;
+
+	const bodyStart = match.index + match[0].length;
+	let depth = 1;
+	/** @type {number[]} */
+	const templateExprBraceDepths = [];
+	/** @type {'code' | 'single' | 'double' | 'template' | 'line-comment' | 'block-comment'} */
+	let state = 'code';
+
+	for (let i = bodyStart; i < content.length; i++) {
+		const ch = content[i];
+		const next = content[i + 1];
+
+		if (state === 'line-comment') {
+			if (ch === '\n') state = 'code';
+			continue;
+		}
+		if (state === 'block-comment') {
+			if (ch === '*' && next === '/') {
+				state = 'code';
+				i++;
+			}
+			continue;
+		}
+		if (state === 'single') {
+			if (ch === '\\') { i++; continue; }
+			if (ch === '\'') state = 'code';
+			continue;
+		}
+		if (state === 'double') {
+			if (ch === '\\') { i++; continue; }
+			if (ch === '"') state = 'code';
+			continue;
+		}
+		if (state === 'template') {
+			if (ch === '\\') { i++; continue; }
+			if (ch === '`') { state = 'code'; continue; }
+			if (ch === '$' && next === '{') {
+				templateExprBraceDepths.push(depth);
+				depth++;
+				state = 'code';
+				i++;
+			}
+			continue;
+		}
+
+		if (ch === '/' && next === '/') { state = 'line-comment'; i++; continue; }
+		if (ch === '/' && next === '*') { state = 'block-comment'; i++; continue; }
+		if (ch === '\'') { state = 'single'; continue; }
+		if (ch === '"') { state = 'double'; continue; }
+		if (ch === '`') { state = 'template'; continue; }
+		if (ch === '{') { depth++; continue; }
+		if (ch === '}') {
+			depth--;
+			if (depth === 0) return content.slice(bodyStart, i);
+			if (templateExprBraceDepths.length > 0 && templateExprBraceDepths[templateExprBraceDepths.length - 1] === depth) {
+				templateExprBraceDepths.pop();
+				state = 'template';
+			}
+		}
+	}
+
+	return null;
+}
+
+/**
+ * Strip comments and whitespace outside string/template literals to verify a method body has statements.
+ * @param {string} body
+ * @returns {boolean}
+ */
+function hasNonEmptyStatements(body) {
+	/** @type {'code' | 'single' | 'double' | 'template' | 'line-comment' | 'block-comment'} */
+	let state = 'code';
+	for (let i = 0; i < body.length; i++) {
+		const ch = body[i];
+		const next = body[i + 1];
+		if (state === 'line-comment') {
+			if (ch === '\n') state = 'code';
+			continue;
+		}
+		if (state === 'block-comment') {
+			if (ch === '*' && next === '/') {
+				state = 'code';
+				i++;
+			}
+			continue;
+		}
+		if (ch === '/' && next === '/') { state = 'line-comment'; i++; continue; }
+		if (ch === '/' && next === '*') { state = 'block-comment'; i++; continue; }
+		if (!/\s/.test(ch)) return true;
+	}
+	return false;
+}
+
+/**
  * @param {string} fileName
  * @param {string} content
  * @returns {string[]}
@@ -47,13 +150,13 @@ export function inspectNewMigration(fileName, content) {
 		}
 	}
 
-	const upMatch = content.match(/async\s+up\s*\(\s*[a-zA-Z0-9_]+(?:\s*:\s*[^)]+)?\)\s*\{([\s\S]*?)\n\t\}/);
-	if (!upMatch || upMatch[1].trim() === '') {
+	const upBody = extractAsyncMethodBody(content, 'up');
+	if (upBody === null || !hasNonEmptyStatements(upBody)) {
 		errors.push(`${fileName}: missing non-empty \`async up(queryRunner)\` implementation`);
 	}
 
-	const downMatch = content.match(/async\s+down\s*\(\s*[a-zA-Z0-9_]+(?:\s*:\s*[^)]+)?\)\s*\{([\s\S]*?)\n\t\}/);
-	if (!downMatch || downMatch[1].trim() === '') {
+	const downBody = extractAsyncMethodBody(content, 'down');
+	if (downBody === null || !hasNonEmptyStatements(downBody)) {
 		errors.push(`${fileName}: missing non-empty \`async down(queryRunner)\` implementation`);
 	}
 

@@ -25,8 +25,9 @@ function enqueueFrontendRoute(fullPath: string, priority: ChunkWarmupPriority): 
 	enqueueResolvedRouteWarmup(fullPath, mainRouter.resolve(fullPath), priority);
 }
 
-export function startFrontendCoreWarmup(options: { uiStyle?: string } = {}): void {
-	const signedIn = $i != null;
+export function startFrontendCoreWarmup(options: { uiStyle?: string | null } = {}): void {
+	const currentAccount = $i;
+	const signedIn = currentAccount != null;
 	const isDeck = options.uiStyle === 'deck';
 
 	if (signedIn) {
@@ -46,7 +47,7 @@ export function startFrontendCoreWarmup(options: { uiStyle?: string } = {}): voi
 		enqueueFrontendRoute('/explore', 1);
 		enqueueFrontendRoute('/search', 1);
 	}
-	if (signedIn && ($i.policies.chatAvailability !== 'unavailable' || instance.federation !== 'none')) {
+	if (currentAccount != null && (currentAccount.policies.chatAvailability !== 'unavailable' || instance.federation !== 'none')) {
 		enqueueFrontendRoute('/chat', 1);
 		enqueueFrontendRoute('/chat/user/_warmup_', 1);
 	}

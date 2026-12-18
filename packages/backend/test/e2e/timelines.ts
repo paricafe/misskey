@@ -27,8 +27,12 @@ async function renote(noteId: string, user: UserToken): Promise<entities.Note> {
 	return await api('notes/create', { renoteId: noteId }, user).then(it => it.body.createdNote);
 }
 
-async function createChannel(name: string, user: UserToken): Promise<entities.ChannelsCreateResponse> {
-	return (await api('channels/create', { name }, user)).body;
+async function createChannel(
+	name: string,
+	user: UserToken,
+	options?: { broadcastToPublicTimeline?: boolean },
+): Promise<entities.ChannelsCreateResponse> {
+	return (await api('channels/create', { name, ...options }, user)).body;
 }
 
 async function followChannel(channelId: string, user: UserToken) {
@@ -1443,10 +1447,28 @@ describe('Timelines', () => {
 					assert.strictEqual(res.body.some((note: any) => note.id === bobNote.id), false);
 				});
 
-				test('[チャンネル外リノート] チャンネル未フォロー　＋　ユーザ未フォロー　＝　TLに流れる', async () => {
+				test('[チャンネル外リノート] デフォルト静默チャンネル（broadcastToPublicTimeline=false）はhome扱いとなりLTLに流れない', async () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 
 					const channel = await createChannel('channel', bob);
+
+					const aliceNote = await post(alice, { text: 'hi' });
+					const bobNote = await post(bob, { text: 'ok', channelId: channel.id });
+					const bobRenote = await renote(bobNote.id, bob);
+
+					await waitForPushToTl();
+
+					const res = await api('notes/local-timeline', { limit: 100 }, alice);
+
+					assert.strictEqual(bobNote.visibility, 'home');
+					assert.strictEqual(bobRenote.visibility, 'home');
+					assert.strictEqual(res.body.some((note: any) => note.id === bobRenote.id), false);
+				});
+
+				test('[チャンネル外リノート] チャンネル未フォロー　＋　ユーザ未フォロー　＝　TLに流れる', async () => {
+					const [alice, bob] = await Promise.all([signup(), signup()]);
+
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 
 					const aliceNote = await post(alice, { text: 'hi' });
 					const bobNote = await post(bob, { text: 'ok', channelId: channel.id });
@@ -1462,7 +1484,7 @@ describe('Timelines', () => {
 				test('[チャンネル外リノート] チャンネルフォロー　＋　ユーザ未フォロー　＝　TLに流れる', async () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 					await followChannel(channel.id, alice);
 
 					const aliceNote = await post(alice, { text: 'hi' });
@@ -1480,7 +1502,7 @@ describe('Timelines', () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 					await api('following/create', { userId: bob.id }, alice);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 
 					const aliceNote = await post(alice, { text: 'hi' });
 					const bobNote = await post(bob, { text: 'ok', channelId: channel.id });
@@ -1497,7 +1519,7 @@ describe('Timelines', () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 					await api('following/create', { userId: bob.id }, alice);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 					await followChannel(channel.id, alice);
 
 					const aliceNote = await post(alice, { text: 'hi' });
@@ -1514,7 +1536,7 @@ describe('Timelines', () => {
 				test('[チャンネル外リノート] チャンネル未フォロー　＋　ユーザ未フォロー　＋　チャンネルミュート　＝　TLに流れない', async () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 					await muteChannel(channel.id, alice);
 
 					const aliceNote = await post(alice, { text: 'hi' });
@@ -1930,10 +1952,28 @@ describe('Timelines', () => {
 					assert.strictEqual(res.body.some((note: any) => note.id === bobNote.id), false);
 				});
 
-				test('[チャンネル外リノート] チャンネル未フォロー　＋　ユーザ未フォロー　＝　TLに流れる', async () => {
+				test('[チャンネル外リノート] デフォルト静默チャンネル（broadcastToPublicTimeline=false）＋ ユーザ未フォロー ＝ Social TLに流れない', async () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 
 					const channel = await createChannel('channel', bob);
+
+					const aliceNote = await post(alice, { text: 'hi' });
+					const bobNote = await post(bob, { text: 'ok', channelId: channel.id });
+					const bobRenote = await renote(bobNote.id, bob);
+
+					await waitForPushToTl();
+
+					const res = await api('notes/hybrid-timeline', { limit: 100 }, alice);
+
+					assert.strictEqual(bobNote.visibility, 'home');
+					assert.strictEqual(bobRenote.visibility, 'home');
+					assert.strictEqual(res.body.some((note: any) => note.id === bobRenote.id), false);
+				});
+
+				test('[チャンネル外リノート] チャンネル未フォロー　＋　ユーザ未フォロー　＝　TLに流れる', async () => {
+					const [alice, bob] = await Promise.all([signup(), signup()]);
+
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 
 					const aliceNote = await post(alice, { text: 'hi' });
 					const bobNote = await post(bob, { text: 'ok', channelId: channel.id });
@@ -1949,7 +1989,7 @@ describe('Timelines', () => {
 				test('[チャンネル外リノート] チャンネルフォロー　＋　ユーザ未フォロー　＝　TLに流れる', async () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 					await followChannel(channel.id, alice);
 
 					const aliceNote = await post(alice, { text: 'hi' });
@@ -1967,7 +2007,7 @@ describe('Timelines', () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 					await api('following/create', { userId: bob.id }, alice);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 
 					const aliceNote = await post(alice, { text: 'hi' });
 					const bobNote = await post(bob, { text: 'ok', channelId: channel.id });
@@ -1984,7 +2024,7 @@ describe('Timelines', () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 					await api('following/create', { userId: bob.id }, alice);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 					await followChannel(channel.id, alice);
 
 					const aliceNote = await post(alice, { text: 'hi' });
@@ -2001,7 +2041,7 @@ describe('Timelines', () => {
 				test('[チャンネル外リノート] チャンネル未フォロー　＋　ユーザ未フォロー　＋　チャンネルミュート　＝　TLに流れない', async () => {
 					const [alice, bob] = await Promise.all([signup(), signup()]);
 
-					const channel = await createChannel('channel', bob);
+					const channel = await createChannel('channel', bob, { broadcastToPublicTimeline: true });
 					await muteChannel(channel.id, alice);
 
 					const aliceNote = await post(alice, { text: 'hi' });

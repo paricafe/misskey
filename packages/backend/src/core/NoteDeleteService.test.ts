@@ -25,7 +25,13 @@ describe('note deletion recipients after edits', () => {
 		const find = vi.fn(async ({ where }: { where: Array<{ id?: { value: string[] }; uri?: { value: string[] } }> }) =>
 			[alice, bob].filter(user => where.some(condition => condition.id?.value.includes(user.id) || condition.uri?.value.includes(user.uri))));
 		const resolveUser = vi.fn().mockResolvedValue(bob);
-		const deliverToUsers = vi.fn();
+		const deliverManager = {
+			addFollowersRecipe: vi.fn(),
+			addInboxes: vi.fn(),
+			addDirectRecipe: vi.fn(),
+			execute: vi.fn().mockResolvedValue(undefined),
+		};
+		const createDeliverManager = vi.fn().mockReturnValue(deliverManager);
 		const query = { leftJoinAndSelect: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(), andWhere: vi.fn().mockReturnThis(), getMany: vi.fn().mockResolvedValue([]) };
 		Object.assign(service, {
 			db: { transaction: async (callback: (manager: unknown) => Promise<unknown>) => callback(manager) },
@@ -35,12 +41,15 @@ describe('note deletion recipients after edits', () => {
 			userEntityService: { isLocalUser: () => true },
 			globalEventService: { publishNoteStream: vi.fn() },
 			apRendererService: { addContext: (value: unknown) => value, renderTombstone: vi.fn(), renderDelete: () => ({ type: 'Delete' }) },
-			apDeliverManagerService: { deliverToFollowers: vi.fn(), deliverToUsers },
+			apDeliverManagerService: { createDeliverManager },
 			relayService: { deliverToRelays: vi.fn() },
 			notesChart: { update: updateChart }, perUserNotesChart: { update: vi.fn() }, searchService: { unindexNote: vi.fn() },
 		});
 		await service.delete({ id: 'author', uri: null, host: null, isBot: false }, { ...current, mentions: [], mentionedRemoteUsers: '[]', history: null });
-		await vi.waitFor(() => expect(deliverToUsers).toHaveBeenCalledWith(expect.anything(), { type: 'Delete' }, [alice, bob]));
+		await vi.waitFor(() => expect(deliverManager.execute).toHaveBeenCalledOnce());
+		expect(createDeliverManager).toHaveBeenCalledWith(expect.anything(), { type: 'Delete' });
+		expect(deliverManager.addFollowersRecipe).toHaveBeenCalledOnce();
+		expect(deliverManager.addDirectRecipe.mock.calls.map(([target]) => target)).toEqual([alice, bob]);
 		expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ lock: { mode: 'pessimistic_write' }, select: expect.objectContaining({ history: true }) }));
 		expect(updateChart).toHaveBeenCalledWith(expect.objectContaining({ fileIds: ['attachment'] }), false);
 		if (historyKind === 'stored IDs') expect(resolveUser).not.toHaveBeenCalled();

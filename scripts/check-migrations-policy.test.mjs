@@ -42,4 +42,37 @@ export class Foo1796500000000 {
 	const errs = inspectNewMigration('1796500000000-foo.js', noDown);
 	assert.ok(errs.some((e) => e.includes('async down')));
 	assert.ok(errs.some((e) => e.includes('CREATE INDEX CONCURRENTLY')));
+
+	const spaceIndented = `
+export class SpaceIndented1796500000000 {
+    name = 'SpaceIndented1796500000000';
+
+    async up(queryRunner) {
+        if (true) {
+            await queryRunner.query(\`SELECT '{}' AS obj\`);
+        }
+    }
+
+    async down(queryRunner) {
+        await queryRunner.query('SELECT 1');
+    }
+}
+`;
+	assert.deepEqual(inspectNewMigration('1796500000000-space-indented.js', spaceIndented), []);
+
+	const commentOnlyDown = `
+export class CommentOnly1796500000000 {
+    name = 'CommentOnly1796500000000';
+    async up(queryRunner) {
+        await queryRunner.query('SELECT 1');
+    }
+    async down(queryRunner) {
+        // intentionally empty
+    }
+}
+`;
+	assert.ok(
+		inspectNewMigration('1796500000000-comment-only.js', commentOnlyDown)
+			.some((e) => e.includes('async down')),
+	);
 });
