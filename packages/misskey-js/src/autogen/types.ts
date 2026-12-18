@@ -223,6 +223,15 @@ export type paths = {
          */
         post: operations['admin___captcha___save'];
     };
+    '/admin/client-usage-stats': {
+        /**
+         * admin/client-usage-stats
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:admin:meta*
+         */
+        post: operations['admin___client-usage-stats'];
+    };
     '/admin/decline-user': {
         /**
          * admin/decline-user
@@ -7664,6 +7673,113 @@ export interface operations {
             204: {
                 headers: {
                     [name: string]: unknown;
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___client-usage-stats': {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        online: {
+                            ui: {
+                                total: number;
+                                pakki: number;
+                                classic: number;
+                                both: number;
+                            };
+                            platform: {
+                                total: number;
+                                web: number;
+                                pwa: number;
+                                app: number;
+                                multi: number;
+                                pakkiPwa: number;
+                            };
+                        };
+                        dau: {
+                            ui: {
+                                total: number;
+                                pakki: number;
+                                classic: number;
+                                both: number;
+                            };
+                            platform: {
+                                total: number;
+                                web: number;
+                                pwa: number;
+                                app: number;
+                                multi: number;
+                                pakkiPwa: number;
+                            };
+                        };
+                        wau: {
+                            ui: {
+                                total: number;
+                                pakki: number;
+                                classic: number;
+                                both: number;
+                            };
+                            platform: {
+                                total: number;
+                                web: number;
+                                pwa: number;
+                                app: number;
+                                multi: number;
+                                pakkiPwa: number;
+                            };
+                        };
+                    };
                 };
             };
             /** @description Client error */

@@ -4,6 +4,7 @@
  */
 
 import * as Misskey from 'misskey-js';
+import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import {
 	fetchWithRetry,
 	isBackgroundMisskeyEndpoint,
@@ -142,13 +143,21 @@ function ensureFallbackNoteBindings(stream: IStream): void {
 }
 
 function createNativeFallbackRuntime(): PakkiApiRuntime {
-	const resolveApiClient = (): Misskey.api.APIClient => (
-		new Misskey.api.APIClient({
+	const resolveApiClient = (): Misskey.api.APIClient => {
+		const token = readStoredToken();
+		return new Misskey.api.APIClient({
 			origin: getOrigin(),
-			credential: readStoredToken(),
-			fetch: (input, init) => window.fetch(input, init),
-		})
-	);
+			credential: token,
+			fetch: (input, init) => {
+				if (!token) return window.fetch(input, init);
+				const headers = new Headers(init?.headers);
+				if (!headers.has(PARI_CLIENT_HEADER)) {
+					headers.set(PARI_CLIENT_HEADER, resolvePariClientHeader('pakki'));
+				}
+				return window.fetch(input, { ...init, headers });
+			},
+		});
+	};
 
 	return {
 		request: async <T = unknown>(
@@ -175,6 +184,7 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 						method: 'POST',
 						headers: {
 							'Content-Type': 'application/json',
+							...(typeof body.i === 'string' && body.i.length > 0 ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('pakki') } : {}),
 							...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
 						},
 						body: JSON.stringify(body),

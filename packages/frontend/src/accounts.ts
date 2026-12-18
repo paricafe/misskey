@@ -6,6 +6,7 @@
 import { defineAsyncComponent, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { apiUrl, host } from '@@/js/config.js';
+import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import { fetchWithRetry, parseJsonResponseSafe } from '@@/js/network.js';
 import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
@@ -100,6 +101,7 @@ async function fetchAccount(token: string, id?: string, forceShowDialog?: boolea
 			}),
 			headers: {
 				'Content-Type': 'application/json',
+				...(token ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('classic') } : {}),
 			},
 		},
 		{

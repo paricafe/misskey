@@ -15098,6 +15098,58 @@ export interface Locale extends ILocale {
          * パス形式の URL を強制
          */
         "adminPathStyle": string;
+        /**
+         * クライアントと UI の分布
+         */
+        "adminClientDistribution": string;
+        /**
+         * Web / PWA の UI 版
+         */
+        "adminUiEdition": string;
+        /**
+         * 利用形態（Web / PWA / App）
+         */
+        "adminAccessPlatform": string;
+        /**
+         * クラシック Vue
+         */
+        "adminClassicVue": string;
+        /**
+         * Web
+         */
+        "adminPlatformWeb": string;
+        /**
+         * PWA
+         */
+        "adminPlatformPwa": string;
+        /**
+         * App
+         */
+        "adminPlatformApp": string;
+        /**
+         * 10m
+         */
+        "adminWindow10m": string;
+        /**
+         * 24h
+         */
+        "adminWindow24h": string;
+        /**
+         * 7d
+         */
+        "adminWindow7d": string;
+        /**
+         * 併用
+         */
+        "adminDualUiUsers": string;
+        /**
+         * PWA 内の Pakki
+         */
+        "adminPakkiInPwa": string;
+        /**
+         * Bot を除外 · App は Misskey / Mastodon クライアントを含む · ローカルユーザー単位で集計
+         */
+        "adminClientStatsFootnote": string;
     };
     "_eventTab": {
         /**

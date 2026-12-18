@@ -6,6 +6,7 @@
 import * as Misskey from 'misskey-js';
 import { ref } from 'vue';
 import { apiUrl } from '@@/js/config.js';
+import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import {
 	fetchWithRetry,
 	InFlightRequestDeduplicator,
@@ -64,6 +65,7 @@ export function misskeyApi<
 					cache: 'no-cache',
 					headers: {
 						'Content-Type': 'application/json',
+						...(typeof payload.i === 'string' && payload.i.length > 0 ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('classic') } : {}),
 						...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
 					},
 					signal,

@@ -17,6 +17,7 @@ import type { MiMeta, UserIpsRepository } from '@/models/_.js';
 import { createTemp } from '@/misc/create-temp.js';
 import { bindThis } from '@/decorators.js';
 import { RoleService } from '@/core/RoleService.js';
+import { ClientUsageStatsService } from '@/core/ClientUsageStatsService.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
 import type { Config } from '@/config.js';
 import { ApiError } from './error.js';
@@ -72,6 +73,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		private apiLoggerService: ApiLoggerService,
 		private telemetryService: TelemetryService,
 		@Optional() private apiIdempotencyService?: ApiIdempotencyService,
+		@Optional() private clientUsageStatsService?: ClientUsageStatsService,
 	) {
 		this.logger = this.apiLoggerService.logger;
 		this.userIpHistoriesClearIntervalId = setInterval(() => { this.userIpHistories.clear(); }, 1000 * 60 * 60).unref();
@@ -185,7 +187,10 @@ export class ApiCallService implements OnApplicationShutdown {
 				this.send(reply, res);
 			}).catch((err: ApiError) => this.#sendApiError(reply, err));
 
-			if (user) this.logIp(request, user);
+			if (user) {
+				this.logIp(request, user);
+				this.clientUsageStatsService?.recordRequest(user, app != null, request.headers['x-pari-client']);
+			}
 			return call;
 		}).catch(err => this.#sendAuthenticationError(reply, err)));
 	}

@@ -24,10 +24,39 @@ import type * as Misskey from 'misskey-js';
 
 const HEATMAP_WEEKS = 25;
 
+type ClientWindowKey = 'online' | 'dau' | 'wau';
+
+function splitPercentages(counts: readonly number[]): number[] {
+	const total = counts.reduce((sum, n) => sum + Math.max(0, n), 0);
+	if (total <= 0) {
+		return counts.map(() => 0);
+	}
+	const raw = counts.map((n) => (Math.max(0, n) / total) * 100);
+	const floored = raw.map((v) => Math.floor(v));
+	let remainder = 100 - floored.reduce((sum, v) => sum + v, 0);
+	const order = raw
+		.map((v, idx) => ({ idx, frac: v - floored[idx], count: counts[idx] }))
+		.filter((item) => item.count > 0)
+		.sort((a, b) => b.frac - a.frac);
+	for (let i = 0; i < order.length && remainder > 0; i++) {
+		floored[order[i].idx] += 1;
+		remainder -= 1;
+	}
+	return floored;
+}
+
+function isValidClientUsageStats(raw: unknown): raw is Misskey.entities.AdminClientUsageStatsResponse {
+	if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+	const candidate = raw as Partial<Misskey.entities.AdminClientUsageStatsResponse>;
+	return candidate.online?.ui != null && candidate.dau?.ui != null && candidate.wau?.ui != null;
+}
+
 export function OverviewStats() {
 	const snapshot = useOptionalPakkiSnapshot();
 	const [stats, setStats] = useState<Misskey.entities.StatsResponse | null>(null);
 	const [onlineUsersCount, setOnlineUsersCount] = useState(0);
+	const [clientStats, setClientStats] = useState<Misskey.entities.AdminClientUsageStatsResponse | null>(null);
+	const [clientWindow, setClientWindow] = useState<ClientWindowKey>('dau');
 	const [usersDiff, setUsersDiff] = useState<number | null>(null);
 	const [notesDiff, setNotesDiff] = useState<number | null>(null);
 	const [fetchedEmojisCount, setFetchedEmojisCount] = useState<number>(0);
@@ -41,13 +70,15 @@ export function OverviewStats() {
 
 		void (async () => {
 			try {
-				const [_stats, onlineRes] = await Promise.all([
+				const [_stats, onlineRes, _clientStats] = await Promise.all([
 					pakkiApi<Misskey.entities.StatsResponse>('stats', {}),
 					pakkiApiGet<{ count?: number }>('get-online-users-count'),
+					pakkiApi<Misskey.entities.AdminClientUsageStatsResponse>('admin/client-usage-stats', {}).catch(() => null),
 				]);
 				if (cancelled) return;
 				setStats(_stats);
 				setOnlineUsersCount(typeof onlineRes?.count === 'number' ? onlineRes.count : 0);
+				setClientStats(isValidClientUsageStats(_clientStats) ? _clientStats : null);
 				setFetching(false);
 
 				void pakkiApiGet<Misskey.entities.ChartsUsersResponse>('charts/users', { limit: 2, span: 'day' })
@@ -140,24 +171,127 @@ export function OverviewStats() {
 		},
 	];
 
-	return h('div', { className: styles.statsGrid, 'data-pakki-overview-stats': 'true' },
-		cards.map((card) => h('div', {
-			key: card.key,
-			className: cx('_panel', styles.statCard, card.cls),
-		},
-		h('div', { className: styles.statIcon },
-			h('i', { className: card.icon, 'aria-hidden': true }),
-		),
-		h('div', { className: styles.statBody },
-			h('div', { className: styles.statValue },
-				h('span', null, formatPakkiNumber(card.value)),
-				card.diff != null && h('span', { className: styles.statDiff },
-					h(PakkiNumberDiff, { value: card.diff, title: pakkiI18n.ts.dayOverDayChanges }),
-				),
+	const activeClientWindow = clientStats?.[clientWindow] ?? null;
+	const uiPcts = activeClientWindow
+		? splitPercentages([activeClientWindow.ui.pakki, activeClientWindow.ui.classic])
+		: [0, 0];
+	const platPcts = activeClientWindow
+		? splitPercentages([activeClientWindow.platform.web, activeClientWindow.platform.pwa, activeClientWindow.platform.app])
+		: [0, 0, 0];
+	const windowTabs: readonly { key: ClientWindowKey; label: string }[] = [
+		{ key: 'online', label: pakkiI18n.ts._pakki.adminWindow10m },
+		{ key: 'dau', label: pakkiI18n.ts._pakki.adminWindow24h },
+		{ key: 'wau', label: pakkiI18n.ts._pakki.adminWindow7d },
+	];
+
+	return h('div', { className: styles.statsContainer },
+		h('div', { className: styles.statsGrid, 'data-pakki-overview-stats': 'true' },
+			cards.map((card) => h('div', {
+				key: card.key,
+				className: cx('_panel', styles.statCard, card.cls),
+			},
+			h('div', { className: styles.statIcon },
+				h('i', { className: card.icon, 'aria-hidden': true }),
 			),
-			h('div', { className: styles.statLabel }, card.label),
+			h('div', { className: styles.statBody },
+				h('div', { className: styles.statValue },
+					h('span', null, formatPakkiNumber(card.value)),
+					card.diff != null && h('span', { className: styles.statDiff },
+						h(PakkiNumberDiff, { value: card.diff, title: pakkiI18n.ts.dayOverDayChanges }),
+					),
+				),
+				h('div', { className: styles.statLabel }, card.label),
+			),
+			)),
 		),
-		)),
+		activeClientWindow != null && h('div', {
+			className: cx('_panel', styles.clientCard),
+			'data-pakki-client-usage-stats': 'true',
+		},
+		h('div', { className: styles.clientHead },
+			h('div', { className: styles.clientTitle },
+				h('span', { className: styles.clientIcon },
+					h('i', { className: 'ti ti-layout-board-split', 'aria-hidden': true }),
+				),
+				h('span', null, pakkiI18n.ts._pakki.adminClientDistribution),
+			),
+			h('div', { className: styles.windowTabs, role: 'tablist' },
+				windowTabs.map((tab) => h('button', {
+					key: tab.key,
+					type: 'button',
+					role: 'tab',
+					'aria-selected': clientWindow === tab.key,
+					'data-client-window': tab.key,
+					className: cx('_button', styles.windowTab, clientWindow === tab.key && styles.windowTabActive),
+					onClick: () => setClientWindow(tab.key),
+				}, tab.label)),
+			),
+		),
+		h('div', { className: styles.dimBlock },
+			h('div', { className: styles.dimHeader },
+				h('span', { className: styles.dimLabel }, pakkiI18n.ts._pakki.adminUiEdition),
+				h('span', { className: styles.dimSub }, formatPakkiNumber(activeClientWindow.ui.total)),
+			),
+			h('div', { className: styles.ratioTrack },
+				h('div', { className: cx(styles.segBar, styles.barPakki), style: { width: `${uiPcts[0]}%` } }),
+				h('div', { className: cx(styles.segBar, styles.barClassic), style: { width: `${uiPcts[1]}%` } }),
+			),
+			h('div', { className: styles.legendRow },
+				h('div', { className: styles.legendItems },
+					h('span', { className: styles.legItem },
+						h('span', { className: cx(styles.dot, styles.barPakki) }),
+						h('span', { className: styles.legName }, pakkiI18n.ts.pakki),
+						h('span', { className: styles.legVal }, formatPakkiNumber(activeClientWindow.ui.pakki)),
+						h('span', { className: styles.legPct }, `(${uiPcts[0]}%)`),
+					),
+					h('span', { className: styles.legItem },
+						h('span', { className: cx(styles.dot, styles.barClassic) }),
+						h('span', { className: styles.legName }, pakkiI18n.ts._pakki.adminClassicVue),
+						h('span', { className: styles.legVal }, formatPakkiNumber(activeClientWindow.ui.classic)),
+						h('span', { className: styles.legPct }, `(${uiPcts[1]}%)`),
+					),
+				),
+				h('span', { className: styles.pillHint }, `${pakkiI18n.ts._pakki.adminDualUiUsers} ${activeClientWindow.ui.both}`),
+			),
+		),
+		h('div', { className: styles.dimBlock },
+			h('div', { className: styles.dimHeader },
+				h('span', { className: styles.dimLabel }, pakkiI18n.ts._pakki.adminAccessPlatform),
+				h('span', { className: styles.dimSub }, formatPakkiNumber(activeClientWindow.platform.total)),
+			),
+			h('div', { className: styles.ratioTrack },
+				h('div', { className: cx(styles.segBar, styles.barWeb), style: { width: `${platPcts[0]}%` } }),
+				h('div', { className: cx(styles.segBar, styles.barPwa), style: { width: `${platPcts[1]}%` } }),
+				h('div', { className: cx(styles.segBar, styles.barApp), style: { width: `${platPcts[2]}%` } }),
+			),
+			h('div', { className: styles.legendRow },
+				h('div', { className: styles.legendItems },
+					h('span', { className: styles.legItem },
+						h('span', { className: cx(styles.dot, styles.barWeb) }),
+						h('span', { className: styles.legName }, pakkiI18n.ts._pakki.adminPlatformWeb),
+						h('span', { className: styles.legVal }, formatPakkiNumber(activeClientWindow.platform.web)),
+						h('span', { className: styles.legPct }, `(${platPcts[0]}%)`),
+					),
+					h('span', { className: styles.legItem },
+						h('span', { className: cx(styles.dot, styles.barPwa) }),
+						h('span', { className: styles.legName }, pakkiI18n.ts._pakki.adminPlatformPwa),
+						h('span', { className: styles.legVal }, formatPakkiNumber(activeClientWindow.platform.pwa)),
+						h('span', { className: styles.legPct }, `(${platPcts[1]}%)`),
+					),
+					h('span', { className: styles.legItem },
+						h('span', { className: cx(styles.dot, styles.barApp) }),
+						h('span', { className: styles.legName }, pakkiI18n.ts._pakki.adminPlatformApp),
+						h('span', { className: styles.legVal }, formatPakkiNumber(activeClientWindow.platform.app)),
+						h('span', { className: styles.legPct }, `(${platPcts[2]}%)`),
+					),
+				),
+				h('span', { className: styles.pillHint }, `${pakkiI18n.ts._pakki.adminPakkiInPwa} ${activeClientWindow.platform.pakkiPwa}/${activeClientWindow.platform.pwa}`),
+			),
+		),
+		h('div', { className: styles.footnoteRow },
+			h('span', null, pakkiI18n.ts._pakki.adminClientStatsFootnote),
+		),
+		),
 	);
 }
 

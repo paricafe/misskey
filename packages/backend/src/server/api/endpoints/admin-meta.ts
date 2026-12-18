@@ -457,4 +457,62 @@ export const adminMetaEndpoints = {
 
 		ctx.moderationLogService.log(me, 'updateServerSettings', { before, after });
 	}),
+	'admin/client-usage-stats': defineEndpoint({
+		tags: ['admin', 'meta'],
+		requireCredential: true,
+		requireModerator: true,
+		kind: 'read:admin:meta',
+		res: s.obj({
+			online: s.obj({
+				ui: s.obj({
+					total: s.int(),
+					pakki: s.int(),
+					classic: s.int(),
+					both: s.int(),
+				}),
+				platform: s.obj({
+					total: s.int(),
+					web: s.int(),
+					pwa: s.int(),
+					app: s.int(),
+					multi: s.int(),
+					pakkiPwa: s.int(),
+				}),
+			}),
+			dau: s.obj({
+				ui: s.obj({
+					total: s.int(),
+					pakki: s.int(),
+					classic: s.int(),
+					both: s.int(),
+				}),
+				platform: s.obj({
+					total: s.int(),
+					web: s.int(),
+					pwa: s.int(),
+					app: s.int(),
+					multi: s.int(),
+					pakkiPwa: s.int(),
+				}),
+			}),
+			wau: s.obj({
+				ui: s.obj({
+					total: s.int(),
+					pakki: s.int(),
+					classic: s.int(),
+					both: s.int(),
+				}),
+				platform: s.obj({
+					total: s.int(),
+					web: s.int(),
+					pwa: s.int(),
+					app: s.int(),
+					multi: s.int(),
+					pakkiPwa: s.int(),
+				}),
+			}),
+		}),
+	}, p.obj({}, []), async (_ps, _me, ctx) => {
+		return await ctx.clientUsageStatsService.getStats();
+	}),
 };

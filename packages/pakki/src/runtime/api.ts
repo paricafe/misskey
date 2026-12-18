@@ -4,6 +4,7 @@
  */
 
 import { apiUrl, wsOrigin } from '@@/js/config.js';
+import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import {
 	fetchWithRetry,
 	InFlightRequestDeduplicator,
@@ -164,6 +165,7 @@ export async function pakkiApi<T = unknown>(
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
+					...(typeof body.i === 'string' && body.i.length > 0 ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('pakki') } : {}),
 					...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
 				},
 				body: bodyText,
