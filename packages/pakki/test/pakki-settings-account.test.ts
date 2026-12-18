@@ -738,6 +738,47 @@ describe('Pakki Batch 4.3 Settings Account Pages', () => {
 		expect(uploaded.name === rawFile.name).toBe(keepOriginalFilename);
 	});
 
+	it.each([true, false])('preserves cropper-generated extension (me.webp) when cropping with keepOriginalFilename=%s', async (keepOriginalFilename) => {
+		const clickSpy = vi.spyOn(window.HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+		const harness = createAccountTestHarness({
+			uploadFileHandler: (file) => ({ id: 'df-avatar-crop', name: file.name, url: 'https://example.com/a.webp' } as Misskey.entities.DriveFile),
+		});
+		harness.bridge.cropImageFile = vi.fn(async () => new window.File(['webp-bytes'], 'me.webp', { type: 'image/webp' }));
+		harness.bridge.prefs.commit('keepOriginalFilename', keepOriginalFilename);
+		harness.bridge.prefs.commit('defaultImageCompressionLevel', 0);
+
+		await renderWithSettings(createElement(PakkiSettingsProfilePage, { onNavigate: vi.fn() }), harness);
+
+		await clickElement(container.querySelector('[data-testid="profile-change-avatar"]')!);
+		const uploadMenuBtn = findButtonByText(window.document.body, pakkiI18n.ts.upload);
+		expect(uploadMenuBtn).toBeDefined();
+		await clickElement(uploadMenuBtn!);
+		expect(clickSpy).toHaveBeenCalled();
+
+		const fileInput = window.document.body.querySelector('input[data-pakki-file-input="true"]') as HTMLInputElement | null;
+		expect(fileInput).not.toBeNull();
+		const rawFile = new window.File(['raw'], 'me.png', { type: 'image/png' });
+		Object.defineProperty(fileInput!, 'files', { configurable: true, value: [rawFile] });
+		await act(async () => {
+			fileInput!.dispatchEvent(new window.Event('change', { bubbles: true }));
+			await flushMicrotasks();
+		});
+
+		const okBtn = window.document.body.querySelector('[data-testid="modal-dialog-ok"]')!;
+		await clickElement(okBtn);
+
+		expect(harness.uploadFileMock).toHaveBeenCalledTimes(1);
+		const uploaded = harness.uploadFileMock.mock.calls[0]?.[0] as File;
+		expect(uploaded.type).toBe('image/webp');
+		expect(uploaded.name.endsWith('.webp')).toBe(true);
+		if (keepOriginalFilename) {
+			expect(uploaded.name).toBe('me.webp');
+		} else {
+			expect(uploaded.name).not.toBe('me.webp');
+			expect(uploaded.name).not.toBe('me.png');
+		}
+	});
+
 	it('renders live avatar decoration preview, adjusts transforms, attaches, detaches, and detaches all', async () => {
 		const catalog = [
 			{

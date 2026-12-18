@@ -240,7 +240,8 @@ export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePag
 		if (!canceled) {
 			finalFile = await bridge.cropImageFile(file, { aspectRatio });
 		}
-		const rawUploadable = toUploadableFile(finalFile, file.name, finalFile.type || file.type);
+		const rawName = finalFile instanceof File && finalFile.name ? finalFile.name : file.name;
+		const rawUploadable = toUploadableFile(finalFile, rawName, finalFile.type || file.type);
 		const prepared = await preparePakkiDirectUploadFile(rawUploadable, {
 			keepOriginalFilename,
 			defaultImageCompressionLevel,
