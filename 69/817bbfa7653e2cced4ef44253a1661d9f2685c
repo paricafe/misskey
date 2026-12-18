@@ -1,0 +1,30 @@
+package.json
+  9e9d95605311606c 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "69817bbfa7653e2cced4ef44253a1661d9f2685c",
+  "prompts": {
+    "9e9d95605311606c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28963-4e8a-7c70-a958-35a29920e2b0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "package.json": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}
