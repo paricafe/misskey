@@ -21,6 +21,7 @@ import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
 import { PakkiSettingsProvider } from '@/core/settings-context.js';
 import { PakkiDriveProvider, emitPakkiDriveEvent } from '@/drive/PakkiDriveProvider.js';
 import { selectUser } from '@/drive/drive-launchers.js';
+import { preprocessPakkiUploadItem } from '@/drive/upload-preprocess.js';
 import {
 	PakkiEmojiPickerProvider,
 	checkPakkiReactionPermissions,
@@ -593,8 +594,10 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 
 	const driveValue = useMemo<PakkiDriveContextValue>(() => {
 		void driveVersion;
+		const currentAccount = getAccount();
+		const profileUrl = currentAccount?.id ? `${instanceUrl}/users/${currentAccount.id}` : instanceUrl;
 		return {
-			currentUser: getAccount(),
+			currentUser: currentAccount,
 			instance: getInstance(),
 			uploadFolder: getPref('uploadFolder'),
 			keepOriginalFilename: getPref('keepOriginalFilename'),
@@ -603,6 +606,13 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			watermarkPresets: getPref('watermarkPresets'),
 			defaultWatermarkPresetId: getPref('defaultWatermarkPresetId'),
 			imageFramePresets: getPref('imageFramePresets'),
+			preprocessFile: (item, signal, onProgress) => preprocessPakkiUploadItem(item, signal, onProgress, {
+				watermarkAvailable: Boolean(getAccount()?.policies?.watermarkAvailable),
+				renderContext: {
+					profileUrl,
+					renderQrCodeSvg: settingsHandle.bridge.renderQrCodeSvg,
+				},
+			}),
 			editImageFile: editUploaderImageFile,
 			onUploadFolderChanged: (folderId) => {
 				commitPref('uploadFolder', folderId);
@@ -648,7 +658,7 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				}
 			},
 		};
-	}, [driveVersion]);
+	}, [driveVersion, settingsHandle.bridge.renderQrCodeSvg]);
 
 	const noteValue = useMemo<PakkiNoteContextValue>(() => {
 		void noteVersion;
@@ -840,6 +850,7 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			devMode: getPref('devMode'),
 			keepOriginalFilename: getPref('keepOriginalFilename'),
 			uploadFolder: getPref('uploadFolder'),
+			driveContext: driveValue,
 			onSelectUser: async (opts) => await selectUser(opts),
 			onPosted: (note: Misskey.entities.Note) => {
 				incNotesCount();
@@ -849,7 +860,7 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				emitGlobalEvent('noteUpdated', note);
 			},
 		};
-	}, [composerVersion]);
+	}, [composerVersion, driveValue]);
 
 	return createElement(
 		PakkiSettingsProvider,

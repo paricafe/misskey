@@ -19,8 +19,13 @@ import {
 	useResolvedPakkiDriveContext,
 } from './PakkiDriveProvider.js';
 import { editDraftFileCaption } from './drive-launchers.js';
+import {
+	canPakkiRuntimePreprocessMedia,
+	preprocessPakkiUploadItem,
+} from './upload-preprocess.js';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type {
+	PakkiDriveContextValue,
 	PakkiUploadItem,
 	PakkiUploaderController,
 	PakkiUploaderFeatures,
@@ -95,7 +100,10 @@ function isPreprocessSupportedType(mime: string): boolean {
 }
 
 export type UsePakkiUploaderOptions = {
+	driveContext?: PakkiDriveContextValue | null;
 	folderId?: string | null;
+	keepOriginalFilename?: boolean;
+	defaultKeepOriginalFilename?: boolean;
 	multiple?: boolean;
 	features?: PakkiUploaderFeatures;
 	onItemUploaded?: (item: PakkiUploadItem) => void;
@@ -110,7 +118,17 @@ export type UsePakkiUploaderResult = PakkiUploaderController & {
 };
 
 export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakkiUploaderResult {
-	const ctx = useResolvedPakkiDriveContext();
+	const ambientCtx = useResolvedPakkiDriveContext();
+	const ctx = useMemo<PakkiDriveContextValue>(() => {
+		if (!options.driveContext) return ambientCtx;
+		const merged: PakkiDriveContextValue = { ...ambientCtx };
+		for (const [k, v] of Object.entries(options.driveContext) as Array<[keyof PakkiDriveContextValue, unknown]>) {
+			if (v !== undefined) {
+				(merged as Record<string, unknown>)[k] = v;
+			}
+		}
+		return merged;
+	}, [ambientCtx, options.driveContext]);
 	const ctxRef = useRef(ctx);
 	ctxRef.current = ctx;
 
@@ -124,6 +142,7 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 
 	const [items, setItems] = useState<PakkiUploadItem[]>([]);
 	const itemsRef = useRef<PakkiUploadItem[]>([]);
+	const preprocessPromisesRef = useRef(new Map<string, Promise<void>>());
 	const disposedRef = useRef(false);
 
 	const commitItems = useCallback((updater: (prev: PakkiUploadItem[]) => PakkiUploadItem[]) => {
@@ -146,7 +165,24 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 
 		initial.abortPreprocess?.();
 
-		const preprocessFn = ctxRef.current.preprocessFile;
+		const customPreprocessFn = ctxRef.current.preprocessFile;
+		const canUseBuiltinPreprocess = customPreprocessFn == null
+			&& canPakkiRuntimePreprocessMedia(initial.file.type)
+			&& (
+				initial.compressionLevel > 0
+				|| initial.watermarkLayers != null
+				|| initial.imageFrameParams != null
+			);
+		const preprocessFn = customPreprocessFn ?? (
+			canUseBuiltinPreprocess
+				? (target: PakkiUploadItem, sig: AbortSignal, reportProgress: (p: number) => void) => preprocessPakkiUploadItem(
+					target,
+					sig,
+					reportProgress,
+					{ watermarkAvailable: Boolean(ctxRef.current.currentUser?.policies?.watermarkAvailable) },
+				)
+				: undefined
+		);
 		const shouldRun = preprocessFn != null && (
 			isPreprocessSupportedType(initial.file.type)
 			|| initial.compressionLevel > 0
@@ -188,6 +224,7 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 			preprocessProgress: null,
 		});
 
+		const runPromise = (async () => {
 		try {
 			const latestSnapshot = itemsRef.current.find((x) => x.id === itemId);
 			if (!latestSnapshot) return;
@@ -236,17 +273,34 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 					: entry
 			));
 		}
+		})();
+
+		preprocessPromisesRef.current.set(itemId, runPromise);
+		try {
+			await runPromise;
+		} finally {
+			if (preprocessPromisesRef.current.get(itemId) === runPromise) {
+				preprocessPromisesRef.current.delete(itemId);
+			}
+		}
 	}, [updateItemById]);
 
 	const addFiles = useCallback((newFiles: readonly File[]) => {
 		if (newFiles.length === 0) return;
 		disposedRef.current = false;
 		const currentCtx = ctxRef.current;
-		const keepOriginal = currentCtx.keepOriginalFilename ?? true;
+		const currentOpts = optionsRef.current;
+		const keepOriginal = currentOpts.keepOriginalFilename
+			?? currentCtx.keepOriginalFilename
+			?? currentOpts.defaultKeepOriginalFilename
+			?? true;
 		const watermarkAvailable = Boolean(uploaderFeatures.watermark && currentCtx.currentUser?.policies?.watermarkAvailable);
 		const defaultWatermarkPreset = watermarkAvailable
 			? (currentCtx.watermarkPresets?.find((p) => p.id === currentCtx.defaultWatermarkPresetId) ?? null)
 			: null;
+		const forceSensitive = Boolean(
+			currentCtx.currentUser?.alwaysMarkNsfw || currentCtx.currentUser?.policies?.alwaysMarkNsfw,
+		);
 
 		const createdItems: PakkiUploadItem[] = [];
 		for (const file of newFiles) {
@@ -279,7 +333,7 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 				watermarkPreset: defaultWatermarkPreset,
 				watermarkLayers: defaultWatermarkPreset?.layers ?? null,
 				imageFrameParams: null,
-				isSensitive: false,
+				isSensitive: forceSensitive,
 				caption: null,
 				file,
 				objectUrl,
@@ -360,8 +414,12 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 	}, [preprocessItem, updateItemById]);
 
 	const uploadOne = useCallback(async (item: PakkiUploadItem): Promise<void> => {
+		const pendingPreprocess = preprocessPromisesRef.current.get(item.id);
+		if (pendingPreprocess) {
+			await pendingPreprocess;
+		}
 		const latest = itemsRef.current.find((x) => x.id === item.id);
-		if (!latest || latest.uploaded != null) return;
+		if (!latest || latest.uploaded != null || latest.aborted || disposedRef.current) return;
 
 		updateItemById(latest.id, {
 			uploadFailed: false,

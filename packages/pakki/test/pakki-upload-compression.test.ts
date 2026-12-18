@@ -1,0 +1,388 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { createElement } from 'react';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePakkiComposerUploader } from '../src/composer/composer-context.js';
+import { PakkiDriveProvider } from '../src/drive/PakkiDriveProvider.js';
+import {
+	getPakkiImageCompressionSettings,
+	isPakkiImageBlobAnimated,
+	preparePakkiDirectUploadFile,
+	preprocessPakkiUploadItem,
+	resetPakkiWebpEncodeSupportForTest,
+} from '../src/drive/upload-preprocess.js';
+import type * as Misskey from 'misskey-js';
+import type { PakkiDriveContextValue, PakkiUploadItem, PakkiUploaderController } from '../src/drive/drive-types.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function writeUint32BE(target: Uint8Array, offset: number, value: number): void {
+	const view = new DataView(target.buffer, target.byteOffset, target.byteLength);
+	view.setUint32(offset, value, false);
+}
+
+function buildPngChunk(type: string, dataLength: number): Uint8Array {
+	const buf = new Uint8Array(8 + dataLength + 4);
+	writeUint32BE(buf, 0, dataLength);
+	for (let i = 0; i < 4; i++) {
+		buf[4 + i] = type.charCodeAt(i);
+	}
+	return buf;
+}
+
+function concatBytes(...chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
+	const total = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+	const out = new Uint8Array(new ArrayBuffer(total));
+	let pos = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, pos);
+		pos += chunk.byteLength;
+	}
+	return out;
+}
+
+function buildStaticPngBytes(payloadSize = 64): Uint8Array<ArrayBuffer> {
+	const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	return concatBytes(
+		sig,
+		buildPngChunk('IHDR', 13),
+		buildPngChunk('IDAT', payloadSize),
+		buildPngChunk('IEND', 0),
+	);
+}
+
+function buildAnimatedApngBytes(): Uint8Array<ArrayBuffer> {
+	const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	return concatBytes(
+		sig,
+		buildPngChunk('IHDR', 13),
+		buildPngChunk('acTL', 8),
+		buildPngChunk('fcTL', 26),
+		buildPngChunk('IDAT', 32),
+		buildPngChunk('IEND', 0),
+	);
+}
+
+function buildWebpBytes(animated: boolean): Uint8Array<ArrayBuffer> {
+	const buf = new Uint8Array(new ArrayBuffer(40));
+	const ascii = 'RIFF\0\0\0\0WEBPVP8X';
+	for (let i = 0; i < ascii.length; i++) {
+		buf[i] = ascii.charCodeAt(i);
+	}
+	buf[20] = animated ? 0x02 : 0x00;
+	return buf;
+}
+
+function makeMockUploadItem(file: File, compressionLevel: 0 | 1 | 2 | 3 = 2): PakkiUploadItem {
+	return {
+		id: 'item-1',
+		name: file.name,
+		suffix: '',
+		progress: null,
+		thumbnail: null,
+		preprocessing: false,
+		preprocessProgress: null,
+		uploading: false,
+		uploaded: null,
+		uploadFailed: false,
+		aborted: false,
+		compressionLevel,
+		compressedSize: null,
+		preprocessedFile: null,
+		file,
+		objectUrl: '',
+		watermarkPreset: null,
+		watermarkLayers: null,
+		imageFrameParams: null,
+		isSensitive: false,
+		caption: null,
+	};
+}
+
+describe('Pakki client-side upload compression', () => {
+	const originalCreateImageBitmap = globalThis.createImageBitmap;
+	let drawnDimensions: Array<{ width: number; height: number; mimeType?: string; quality?: number }> = [];
+	let bitmapCloseSpy = vi.fn();
+
+	beforeEach(() => {
+		drawnDimensions = [];
+		bitmapCloseSpy = vi.fn();
+		resetPakkiWebpEncodeSupportForTest();
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		resetPakkiWebpEncodeSupportForTest();
+		if (originalCreateImageBitmap) {
+			globalThis.createImageBitmap = originalCreateImageBitmap;
+		} else {
+			Reflect.deleteProperty(globalThis, 'createImageBitmap');
+		}
+	});
+
+	function installCanvasAndBitmapMocks(opts: {
+		srcWidth?: number;
+		srcHeight?: number;
+		webpSupported?: boolean;
+		outputBytes?: string;
+	} = {}) {
+		const srcWidth = opts.srcWidth ?? 3200;
+		const srcHeight = opts.srcHeight ?? 2400;
+		const webpSupported = opts.webpSupported ?? true;
+		const outputBytes = opts.outputBytes ?? 'compressed-payload';
+
+		globalThis.createImageBitmap = vi.fn(async () => ({
+			width: srcWidth,
+			height: srcHeight,
+			close: bitmapCloseSpy,
+		} as unknown as ImageBitmap));
+
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => {
+			if (contextId !== '2d') return null;
+			return {
+				imageSmoothingEnabled: true,
+				imageSmoothingQuality: 'high',
+				clearRect: vi.fn(),
+				drawImage: vi.fn(),
+				fillRect: vi.fn(),
+				save: vi.fn(),
+				restore: vi.fn(),
+			} as unknown as CanvasRenderingContext2D;
+		});
+
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'toDataURL').mockImplementation((type?: string) => (
+			type === 'image/webp' && webpSupported
+				? 'data:image/webp;base64,UklGRg=='
+				: 'data:image/png;base64,iVBORw=='
+		));
+
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+			this: HTMLCanvasElement,
+			callback: BlobCallback,
+			type?: string,
+			quality?: number,
+		) {
+			const effectiveMime = type ?? 'image/png';
+			drawnDimensions.push({
+				width: this.width,
+				height: this.height,
+				mimeType: effectiveMime,
+				quality,
+			});
+			callback(new Blob([outputBytes], { type: effectiveMime }));
+		});
+	}
+
+	it('matches Misskey image compression bounding boxes for levels 0..3', () => {
+		expect(getPakkiImageCompressionSettings(0)).toBeNull();
+		expect(getPakkiImageCompressionSettings(1)).toEqual({ maxWidth: 2000, maxHeight: 2000 });
+		expect(getPakkiImageCompressionSettings(2)).toEqual({ maxWidth: 1500, maxHeight: 1500 });
+		expect(getPakkiImageCompressionSettings(3)).toEqual({ maxWidth: 1125, maxHeight: 1125 });
+	});
+
+	it('detects APNG and animated WebP without misclassifying static PNG/WebP', async () => {
+		const staticPng = new Blob([buildStaticPngBytes()], { type: 'image/png' });
+		const animatedApng = new Blob([buildAnimatedApngBytes()], { type: 'image/png' });
+		const staticWebp = new Blob([buildWebpBytes(false)], { type: 'image/webp' });
+		const animatedWebp = new Blob([buildWebpBytes(true)], { type: 'image/webp' });
+
+		expect(await isPakkiImageBlobAnimated(staticPng)).toBe(false);
+		expect(await isPakkiImageBlobAnimated(animatedApng)).toBe(true);
+		expect(await isPakkiImageBlobAnimated(staticWebp)).toBe(false);
+		expect(await isPakkiImageBlobAnimated(animatedWebp)).toBe(true);
+	});
+
+	it('downscales 3200x2400 photo to 1500x1125 WebP at default level 2 and closes ImageBitmap', async () => {
+		installCanvasAndBitmapMocks({ srcWidth: 3200, srcHeight: 2400, webpSupported: true });
+		const bigJpeg = new File([new Uint8Array(200_000)], 'camera.jpg', { type: 'image/jpeg' });
+		const item = makeMockUploadItem(bigJpeg, 2);
+
+		const res = await preprocessPakkiUploadItem(item, new AbortController().signal, () => {});
+		expect(res).not.toBeNull();
+		expect(res!.suffix).toBe('.webp');
+		expect(res!.blob.type).toBe('image/webp');
+		expect(res!.blob.size).toBeLessThan(bigJpeg.size);
+		expect(bitmapCloseSpy).toHaveBeenCalledTimes(1);
+
+		const finalExport = drawnDimensions[drawnDimensions.length - 1]!;
+		expect(finalExport).toEqual({
+			width: 1500,
+			height: 1125,
+			mimeType: 'image/webp',
+			quality: 0.85,
+		});
+	});
+
+	it('falls back to JPEG 0.8 when WebP canvas encoding is unsupported and skips tiny files that grow', async () => {
+		installCanvasAndBitmapMocks({
+			srcWidth: 2400,
+			srcHeight: 1200,
+			webpSupported: false,
+			outputBytes: '012345678901234567890123456789',
+		});
+
+		const largePng = new File([buildStaticPngBytes(4096)], 'screen.png', { type: 'image/png' });
+		const compressed = await preprocessPakkiUploadItem(
+			makeMockUploadItem(largePng, 3),
+			new AbortController().signal,
+			() => {},
+		);
+		expect(compressed).not.toBeNull();
+		expect(compressed!.suffix).toBe('.jpg');
+		expect(compressed!.blob.type).toBe('image/jpeg');
+		expect(drawnDimensions[drawnDimensions.length - 1]).toEqual({
+			width: 1125,
+			height: 562,
+			mimeType: 'image/jpeg',
+			quality: 0.8,
+		});
+
+		// Tiny 10-byte image where encoded output (30 bytes) is larger: keep original untouched
+		const tinyJpeg = new File(['0123456789'], 'tiny.jpg', { type: 'image/jpeg' });
+		const skipped = await preprocessPakkiUploadItem(
+			makeMockUploadItem(tinyJpeg, 2),
+			new AbortController().signal,
+			() => {},
+		);
+		expect(skipped).toBeNull();
+	});
+
+	it('skips canvas re-encoding for animated APNG and animated WebP', async () => {
+		installCanvasAndBitmapMocks();
+		const apngFile = new File([buildAnimatedApngBytes()], 'sticker.png', { type: 'image/png' });
+		const animWebpFile = new File([buildWebpBytes(true)], 'dance.webp', { type: 'image/webp' });
+
+		expect(await preprocessPakkiUploadItem(makeMockUploadItem(apngFile, 2), new AbortController().signal, () => {})).toBeNull();
+		expect(await preprocessPakkiUploadItem(makeMockUploadItem(animWebpFile, 2), new AbortController().signal, () => {})).toBeNull();
+		expect(globalThis.createImageBitmap).not.toHaveBeenCalled();
+	});
+
+	it('prepares direct quick-composer / chat uploads with compression, filename policy, and NSFW flag', async () => {
+		installCanvasAndBitmapMocks({ srcWidth: 3000, srcHeight: 2000, webpSupported: true });
+		const rawPhoto = new File([new Uint8Array(120_000)], 'vacation.png', { type: 'image/png' });
+
+		const prepared = await preparePakkiDirectUploadFile(rawPhoto, {
+			idSeed: 'gen99',
+			keepOriginalFilename: false,
+			defaultImageCompressionLevel: 2,
+			alwaysMarkNsfw: true,
+		});
+
+		expect(prepared.name).toBe('gen99.png.webp');
+		expect(prepared.isSensitive).toBe(true);
+		expect(prepared.blob.type).toBe('image/webp');
+		expect(prepared.compressedSize).toBe(prepared.blob.size);
+		expect(prepared.blob.size).toBeLessThan(rawPhoto.size);
+	});
+
+	it('compresses attachments in usePakkiComposerUploader (PakkiPostForm) and awaits preprocessing before upload', async () => {
+		installCanvasAndBitmapMocks({ srcWidth: 2800, srcHeight: 1400, webpSupported: true });
+
+		let uploadedBlob: Blob | File | null = null;
+		let uploadedName: string | undefined;
+		const mockCreatedFile = {
+			id: 'df-compressed-1',
+			name: 'shot.jpg.webp',
+			type: 'image/webp',
+			size: 18,
+			url: 'https://example.com/files/df-compressed-1',
+			thumbnailUrl: null,
+			blurhash: null,
+			isSensitive: false,
+			comment: null,
+			properties: { width: 1500, height: 750 },
+			createdAt: new Date().toISOString(),
+			folderId: null,
+			folder: null,
+			userId: 'u1',
+			user: null,
+			md5: '0000',
+		} as Misskey.entities.DriveFile;
+
+		const uploadFileSpy = vi.fn<NonNullable<PakkiDriveContextValue['uploadFile']>>((file, opts) => {
+			uploadedBlob = file;
+			uploadedName = opts?.name;
+			return {
+				filePromise: Promise.resolve(mockCreatedFile),
+				abort: () => {},
+			};
+		});
+
+		const completedFiles: Misskey.entities.DriveFile[] = [];
+		let controller!: PakkiUploaderController & { reset: () => void };
+
+		function Host() {
+			controller = usePakkiComposerUploader({
+				keepOriginalFilename: true,
+				onItemUploaded: (f) => completedFiles.push(f),
+			});
+			return null;
+		}
+
+		const container = window.document.createElement('div');
+		window.document.body.appendChild(container);
+		const root = createRoot(container);
+
+		try {
+			act(() => {
+				root.render(
+					createElement(
+						PakkiDriveProvider,
+						{
+							value: {
+								defaultImageCompressionLevel: 2,
+								uploadFile: uploadFileSpy,
+							},
+						},
+						createElement(Host),
+					),
+				);
+			});
+
+			const rawJpeg = new File([new Uint8Array(90_000)], 'shot.jpg', { type: 'image/jpeg' });
+
+			// 1. Add file, allow preprocessing to finish, and verify settled compressedSize + Compress menu
+			await act(async () => {
+				controller.addFiles([rawJpeg]);
+				for (let i = 0; i < 8; i++) {
+					await Promise.resolve();
+				}
+			});
+
+			expect(controller.items).toHaveLength(1);
+			expect(controller.items[0]!.preprocessing).toBe(false);
+			expect(controller.items[0]!.compressionLevel).toBe(2);
+			expect(controller.items[0]!.compressedSize).toBeLessThan(rawJpeg.size);
+			const menu = controller.getMenu?.(controller.items[0]!);
+			expect(menu?.some((entry) => entry && 'icon' in entry && entry.icon === 'ti ti-leaf')).toBe(true);
+
+			act(() => {
+				controller.removeItem(controller.items[0]!);
+			});
+
+			// 2. Add file and IMMEDIATELY call upload() while preprocessing is in-flight
+			const raceJpeg = new File([new Uint8Array(90_000)], 'shot.jpg', { type: 'image/jpeg' });
+			await act(async () => {
+				controller.addFiles([raceJpeg]);
+				await controller.upload();
+			});
+
+			expect(uploadFileSpy).toHaveBeenCalledTimes(1);
+			expect(uploadedName).toBe('shot.jpg.webp');
+			expect(uploadedBlob).not.toBeNull();
+			expect(uploadedBlob!.type).toBe('image/webp');
+			expect(uploadedBlob!.size).toBeLessThan(raceJpeg.size);
+			expect(completedFiles).toEqual([mockCreatedFile]);
+		} finally {
+			act(() => {
+				root.unmount();
+			});
+			container.remove();
+		}
+	});
+});

@@ -6,29 +6,20 @@
 import {
 	createContext,
 	createElement,
-	useCallback,
 	useContext,
-	useEffect,
 	useMemo,
-	useRef,
-	useState,
 	useSyncExternalStore,
 } from 'react';
 import * as mfm from 'mfm-js';
 import { host as configHost, url as configUrl } from '@@/js/config.js';
-import {
-	PakkiUploadAbortedError,
-	pakkiUploadFileWithProgress,
-} from '../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { usePakkiUploader } from '../drive/use-pakki-uploader.js';
 import { toAsciiHost } from './autocomplete.js';
 import type { PakkiNoteVisibility, PakkiPostFormAccount, PakkiPostFormOptions, PakkiReactionAcceptance } from '../core/types.js';
 import type {
 	PakkiDriveContextValue,
 	PakkiUploadItem,
 	PakkiUploaderController,
-	PakkiWatermarkPresetLike,
-	PakkiImageFramePresetLike,
 } from '../drive/drive-types.js';
 import type * as Misskey from 'misskey-js';
 import type { ReactNode } from 'react';
@@ -307,284 +298,24 @@ export function computeInitialReplyText(
 	return result;
 }
 
-const THUMBNAIL_SUPPORTED_TYPES = new Set([
-	'image/jpeg',
-	'image/png',
-	'image/webp',
-	'image/svg+xml',
-	'image/gif',
-]);
-
-function safeCreateObjectUrl(blob: Blob): string {
-	if (typeof window === 'undefined' || typeof window.URL?.createObjectURL !== 'function') {
-		return '';
-	}
-	try {
-		return window.URL.createObjectURL(blob);
-	} catch {
-		return '';
-	}
-}
-
-function safeRevokeObjectUrl(url: string | null | undefined): void {
-	if (!url || typeof window === 'undefined' || typeof window.URL?.revokeObjectURL !== 'function') {
-		return;
-	}
-	try {
-		window.URL.revokeObjectURL(url);
-	} catch {
-	}
-}
-
-let uploadSeq = 0;
-
 export function usePakkiComposerUploader(options: {
 	driveContext?: PakkiDriveContextValue | null;
 	folderId?: string | null;
 	keepOriginalFilename?: boolean;
 	onItemUploaded?: (file: Misskey.entities.DriveFile, item: PakkiUploadItem) => void;
 }): PakkiUploaderController & { reset: () => void } {
-	const [items, setItems] = useState<PakkiUploadItem[]>([]);
-	const itemsRef = useRef<PakkiUploadItem[]>(items);
-	itemsRef.current = items;
-
-	const onItemUploadedRef = useRef(options.onItemUploaded);
-	onItemUploadedRef.current = options.onItemUploaded;
-	const driveContextRef = useRef(options.driveContext);
-	driveContextRef.current = options.driveContext;
-	const folderIdRef = useRef(options.folderId);
-	folderIdRef.current = options.folderId;
-	const keepFilenameRef = useRef(options.keepOriginalFilename);
-	keepFilenameRef.current = options.keepOriginalFilename;
-
-	const patchItem = useCallback((id: string, updater: (item: PakkiUploadItem) => PakkiUploadItem) => {
-		const next = itemsRef.current.map((item) => (item.id === id ? updater(item) : item));
-		itemsRef.current = next;
-		setItems(next);
-	}, []);
-
-	const addFiles = useCallback((newFiles: readonly File[]) => {
-		const created: PakkiUploadItem[] = newFiles.map((file) => {
-			const id = `pakki-up-${++uploadSeq}`;
-			const filename = file.name || 'untitled';
-			const extParts = filename.split('.');
-			const ext = extParts.length > 1 ? `.${extParts.pop()}` : '';
-			const objectUrl = safeCreateObjectUrl(file);
-			const keepOriginal = keepFilenameRef.current ?? driveContextRef.current?.keepOriginalFilename ?? false;
-			return {
-				id,
-				name: keepOriginal ? filename : `${id}${ext}`,
-				suffix: '',
-				progress: null,
-				thumbnail: THUMBNAIL_SUPPORTED_TYPES.has(file.type) ? objectUrl : null,
-				preprocessing: false,
-				preprocessProgress: null,
-				uploading: false,
-				uploaded: null,
-				uploadFailed: false,
-				aborted: false,
-				compressionLevel: 0,
-				file,
-				objectUrl,
-				watermarkPreset: null,
-				watermarkLayers: null,
-				imageFrameParams: null,
-			};
-		});
-		const next = [...itemsRef.current, ...created];
-		itemsRef.current = next;
-		setItems(next);
-	}, []);
-
-	const removeItem = useCallback((target: PakkiUploadItem) => {
-		target.abortPreprocess?.();
-		target.abort?.();
-		safeRevokeObjectUrl(target.thumbnail);
-		safeRevokeObjectUrl(target.objectUrl);
-		const next = itemsRef.current.filter((item) => item.id !== target.id);
-		itemsRef.current = next;
-		setItems(next);
-	}, []);
-
-	const renameItem = useCallback((target: PakkiUploadItem, name: string) => {
-		patchItem(target.id, (item) => ({ ...item, name }));
-	}, [patchItem]);
-
-	const setItemSensitive = useCallback((target: PakkiUploadItem, isSensitive: boolean) => {
-		patchItem(target.id, (item) => ({ ...item, isSensitive }));
-	}, [patchItem]);
-
-	const setItemCaption = useCallback((target: PakkiUploadItem, caption: string | null) => {
-		patchItem(target.id, (item) => ({ ...item, caption }));
-	}, [patchItem]);
-
-	const setItemCompressionLevel = useCallback((target: PakkiUploadItem, compressionLevel: 0 | 1 | 2 | 3) => {
-		patchItem(target.id, (item) => ({ ...item, compressionLevel }));
-	}, [patchItem]);
-
-	const setItemWatermark = useCallback((
-		target: PakkiUploadItem,
-		watermarkLayers: unknown | null,
-		watermarkPreset?: PakkiWatermarkPresetLike | null,
-	) => {
-		patchItem(target.id, (item) => ({
-			...item,
-			watermarkLayers,
-			watermarkPreset: watermarkPreset ?? null,
-		}));
-	}, [patchItem]);
-
-	const setItemFrame = useCallback((target: PakkiUploadItem, imageFrameParams: PakkiImageFramePresetLike['params'] | null) => {
-		patchItem(target.id, (item) => ({ ...item, imageFrameParams }));
-	}, [patchItem]);
-
-	const uploadOne = useCallback(async (target: PakkiUploadItem): Promise<void> => {
-		const live = itemsRef.current.find((i) => i.id === target.id) ?? target;
-		if (live.uploaded != null || live.uploading) return;
-
-		const uploadFn = driveContextRef.current?.uploadFile ?? pakkiUploadFileWithProgress;
-		const fullName = live.name + (live.name.endsWith(live.suffix) ? '' : live.suffix);
-
-		patchItem(live.id, (item) => ({ ...item, uploadFailed: false, uploading: true }));
-
-		const { filePromise, abort } = uploadFn(live.preprocessedFile ?? live.file, {
-			name: fullName,
-			folderId: folderIdRef.current ?? driveContextRef.current?.uploadFolder ?? null,
-			isSensitive: live.isSensitive ?? false,
-			caption: live.caption ?? null,
-			onProgress: (progress) => {
-				patchItem(live.id, (item) => ({
-					...item,
-					progress: { max: progress.total, value: progress.loaded },
-				}));
-			},
-		});
-
-		patchItem(live.id, (item) => ({
-			...item,
-			abort: () => {
-				abort();
-				patchItem(live.id, (cur) => ({
-					...cur,
-					abort: null,
-					uploading: false,
-					uploadFailed: true,
-					aborted: true,
-				}));
-			},
-		}));
-
-		try {
-			const uploadedFile = await filePromise;
-			patchItem(live.id, (item) => ({
-				...item,
-				uploaded: uploadedFile,
-				uploading: false,
-				abort: null,
-			}));
-			driveContextRef.current?.onFileCreated?.(uploadedFile);
-			onItemUploadedRef.current?.(uploadedFile, live);
-		} catch (err) {
-			patchItem(live.id, (item) => ({
-				...item,
-				uploading: false,
-				uploadFailed: true,
-				progress: null,
-				abort: null,
-			}));
-			if (!(err instanceof PakkiUploadAbortedError)) {
-				throw err;
+	return usePakkiUploader({
+		driveContext: options.driveContext,
+		folderId: options.folderId,
+		keepOriginalFilename: options.keepOriginalFilename,
+		defaultKeepOriginalFilename: false,
+		multiple: true,
+		onItemUploaded: (item) => {
+			if (item.uploaded) {
+				options.onItemUploaded?.(item.uploaded, item);
 			}
-		}
-	}, [patchItem]);
-
-	const upload = useCallback(async (): Promise<void> => {
-		const pending = itemsRef.current.filter((item) => item.uploaded == null && !item.aborted);
-		for (const item of pending) {
-			const latest = itemsRef.current.find((i) => i.id === item.id);
-			if (!latest || latest.aborted || latest.uploaded != null) continue;
-			await uploadOne(latest);
-		}
-	}, [uploadOne]);
-
-	const abortAll = useCallback(() => {
-		for (const item of itemsRef.current) {
-			if (item.uploaded != null) continue;
-			item.abortPreprocess?.();
-			item.abort?.();
-		}
-		const next = itemsRef.current.map((item) => (
-			item.uploaded != null
-				? item
-				: { ...item, aborted: true, uploading: false, uploadFailed: true, abort: null }
-		));
-		itemsRef.current = next;
-		setItems(next);
-	}, []);
-
-	const reset = useCallback(() => {
-		for (const item of itemsRef.current) {
-			item.abortPreprocess?.();
-			item.abort?.();
-			safeRevokeObjectUrl(item.thumbnail);
-			safeRevokeObjectUrl(item.objectUrl);
-		}
-		itemsRef.current = [];
-		setItems([]);
-	}, []);
-
-	const dispose = useCallback(() => {
-		reset();
-	}, [reset]);
-
-	useEffect(() => () => {
-		for (const item of itemsRef.current) {
-			item.abortPreprocess?.();
-			item.abort?.();
-			safeRevokeObjectUrl(item.thumbnail);
-			safeRevokeObjectUrl(item.objectUrl);
-		}
-	}, []);
-
-	const getItems = useCallback(() => itemsRef.current, []);
-
-	return useMemo(() => ({
-		items,
-		hasUnuploadedFiles: items.some((i) => i.uploaded == null),
-		hasUploadingFiles: items.some((i) => i.uploading),
-		hasUploadFailedFiles: items.some((i) => i.uploadFailed),
-		allUploaded: items.every((i) => i.uploaded != null),
-		addFiles,
-		removeItem,
-		renameItem,
-		setItemSensitive,
-		setItemCaption,
-		setItemCompressionLevel,
-		setItemWatermark,
-		setItemFrame,
-		upload,
-		uploadOne,
-		abortAll,
-		dispose,
-		reset,
-		getItems,
-	}), [
-		abortAll,
-		addFiles,
-		dispose,
-		getItems,
-		items,
-		removeItem,
-		renameItem,
-		reset,
-		setItemCaption,
-		setItemCompressionLevel,
-		setItemFrame,
-		setItemSensitive,
-		setItemWatermark,
-		upload,
-		uploadOne,
-	]);
+		},
+	});
 }
 
 export { configHost, configUrl };

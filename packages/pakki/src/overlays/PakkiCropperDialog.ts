@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
+import { isPakkiWebpEncodeSupported } from '../drive/upload-preprocess.js';
 import { h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
@@ -166,8 +167,14 @@ export function PakkiCropperDialog({
 				const zoomedRate = croppedImage.getBoundingClientRect().width / Math.max(1, croppedImage.clientWidth);
 				const widthToRender = croppedSection.getBoundingClientRect().width / Math.max(0.01, zoomedRate);
 				const canvas = await croppedSection.$toCanvas({ width: Math.max(1, Math.round(widthToRender)) });
+				const cropMime = isPakkiWebpEncodeSupported() ? 'image/webp' : 'image/png';
+				const cropQuality = cropMime === 'image/webp' ? 0.92 : undefined;
 				const blob = await new Promise<Blob>((resolve, reject) => {
-					canvas.toBlob((out) => (out ? resolve(out) : reject(new Error('Failed to render cropped blob'))));
+					canvas.toBlob(
+						(out) => (out ? resolve(out) : reject(new Error('Failed to render cropped blob'))),
+						cropMime,
+						cropQuality,
+					);
 				});
 				result = imageFile instanceof File
 					? new File([blob], imageFile.name, { type: blob.type })

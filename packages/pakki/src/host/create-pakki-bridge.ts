@@ -24,7 +24,9 @@ import type {
 import { pakkiPost } from '@/composer/post-form-controller.js';
 import { PakkiVisibilityPicker } from '@/composer/PakkiVisibilityPicker.js';
 import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-route.js';
+import { genPakkiDriveId } from '@/drive/PakkiDriveProvider.js';
 import { chooseDriveFile, selectUser } from '@/drive/drive-launchers.js';
+import { preparePakkiDirectUploadFile } from '@/drive/upload-preprocess.js';
 import { pakkiEmojiPicker } from '@/emoji/emoji-picker-controller.js';
 import {
 	mountPakkiOverlay,
@@ -39,7 +41,7 @@ import {
 	withLazyPakkiLoadingFeedback,
 } from '@/overlays/lazy-overlay.js';
 import { claimAchievement } from '@/runtime/achievements.js';
-import { pakkiApi, pakkiApiGet, pakkiUploadFile } from '@/runtime/api.js';
+import { pakkiApi, pakkiApiGet, pakkiUploadFileWithProgress } from '@/runtime/api.js';
 import { triggerConfetti } from '@/runtime/confetti.js';
 import { emitGlobalEvent, subscribeGlobalEvent } from '@/runtime/global-events.js';
 import { i18n, subscribeI18n } from '@/runtime/i18n.js';
@@ -469,14 +471,40 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			}
 		},
 		uploadFiles: async (files) => {
-			if (!getAccount()) {
+			const account = getAccount();
+			if (!account) {
 				await pakkiAlert({ type: 'info', text: i18n.ts.signinRequired });
 				return [];
 			}
+			const inst = getInstance();
+			const instanceMax = inst.maxFileSize;
+			const userMax = account.policies?.maxFileSizeMb != null
+				? account.policies.maxFileSizeMb * 1024 * 1024
+				: undefined;
+			const maxFileSize = instanceMax != null && userMax != null
+				? Math.min(instanceMax, userMax)
+				: (instanceMax ?? userMax);
+
 			const uploaded: Misskey.entities.DriveFile[] = [];
 			for (const file of files) {
 				try {
-					const created = await pakkiUploadFile(file);
+					const prepared = await preparePakkiDirectUploadFile(file, {
+						idSeed: genPakkiDriveId(),
+						keepOriginalFilename: getPref('keepOriginalFilename'),
+						defaultImageCompressionLevel: getPref('defaultImageCompressionLevel'),
+						defaultVideoCompressionLevel: getPref('defaultVideoCompressionLevel'),
+						watermarkPresets: getPref('watermarkPresets'),
+						defaultWatermarkPresetId: getPref('defaultWatermarkPresetId'),
+						watermarkAvailable: Boolean(account.policies?.watermarkAvailable),
+						alwaysMarkNsfw: Boolean(account.alwaysMarkNsfw || account.policies?.alwaysMarkNsfw),
+					});
+					const created = await pakkiUploadFileWithProgress(prepared.blob, {
+						name: prepared.name,
+						folderId: getPref('uploadFolder'),
+						isSensitive: prepared.isSensitive,
+						maxFileSize,
+					}).filePromise;
+					emitGlobalEvent('driveFileCreated', created);
 					uploaded.push(created);
 				} catch (err) {
 					await pakkiAlert({

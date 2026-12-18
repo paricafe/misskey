@@ -9,10 +9,12 @@ import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
 	usePakkiAccountDetails,
+	usePakkiPref,
 	usePakkiSettingsBridge,
 	usePakkiStoreValue,
 } from '../../../core/settings-context.js';
 import { chooseDriveFile, chooseFileFromPc } from '../../../drive/drive-launchers.js';
+import { preparePakkiDirectUploadFile } from '../../../drive/upload-preprocess.js';
 import { PakkiMfm } from '../../../mfm/PakkiMfm.js';
 import {
 	pakkiApiWithDialog,
@@ -109,6 +111,8 @@ export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePag
 	const bridge = usePakkiSettingsBridge();
 	const hostBridge = useOptionalPakkiBridge();
 	const account = usePakkiAccountDetails();
+	const [keepOriginalFilename] = usePakkiPref<boolean>('keepOriginalFilename', true);
+	const [defaultImageCompressionLevel] = usePakkiPref<0 | 1 | 2 | 3>('defaultImageCompressionLevel', 2);
 
 	const fieldSeqRef = useRef(0);
 	const nextFieldId = useCallback(() => `field-${++fieldSeqRef.current}`, []);
@@ -236,10 +240,16 @@ export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePag
 		if (!canceled) {
 			finalFile = await bridge.cropImageFile(file, { aspectRatio });
 		}
-		const uploadable = toUploadableFile(finalFile, file.name, file.type);
+		const rawUploadable = toUploadableFile(finalFile, file.name, finalFile.type || file.type);
+		const prepared = await preparePakkiDirectUploadFile(rawUploadable, {
+			keepOriginalFilename,
+			defaultImageCompressionLevel,
+			applyDefaultWatermark: false,
+		});
+		const uploadable = toUploadableFile(prepared.blob, prepared.name, prepared.blob.type || rawUploadable.type);
 		const driveFile = await pakkiPromiseDialog(pakkiUploadFile(uploadable));
 		await onApplied(driveFile);
-	}, [bridge]);
+	}, [bridge, defaultImageCompressionLevel, keepOriginalFilename]);
 
 	const handleChangeAvatar = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
 		const menu: PakkiMenuItemInput[] = [

@@ -5,6 +5,7 @@
 
 import type * as Misskey from 'misskey-js';
 import type { PakkiUploadFileOptions, PakkiUploadHandle } from '../core/api-client.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 
 export type PakkiDriveSortKey = 'createdAt' | 'size' | 'name';
 export type PakkiDriveSortOrder = 'desc' | 'asc';
@@ -72,11 +73,14 @@ export type PakkiUploaderController = {
 	abortAll: () => void;
 	dispose: () => void;
 	getItems?: () => readonly PakkiUploadItem[];
+	getMenu?: (item: PakkiUploadItem) => PakkiMenuItemInput[];
 };
 
 export type PakkiDriveUserLike = {
 	id?: string;
+	alwaysMarkNsfw?: boolean;
 	policies?: {
+		alwaysMarkNsfw?: boolean;
 		watermarkAvailable?: boolean;
 		maxFileSizeMb?: number;
 		driveCapacityMb?: number;

@@ -285,6 +285,9 @@ export function PakkiPostFormAttaches({
 	}, [files, onChangeFiles]);
 
 	const buildUploadItemMenu = useCallback((item: PakkiUploadItem): PakkiMenuItemInput[] => {
+		if (uploader?.getMenu) {
+			return uploader.getMenu(item);
+		}
 		const menu: PakkiMenuItemInput[] = [];
 		const idle = !item.preprocessing && !item.uploading && !item.uploaded;
 

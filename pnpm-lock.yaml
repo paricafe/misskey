@@ -1663,6 +1663,9 @@ importers:
       etiket:
         specifier: 1.1.0
         version: 1.1.0
+      exifreader:
+        specifier: 4.56.0
+        version: 4.56.0
       frontend-shared:
         specifier: workspace:*
         version: link:../frontend-shared
@@ -1681,6 +1684,9 @@ importers:
       matter-js:
         specifier: 0.20.0
         version: 0.20.0
+      mediabunny:
+        specifier: 1.66.5
+        version: 1.66.5
       mfm-js:
         specifier: 0.28.0
         version: 0.28.0
