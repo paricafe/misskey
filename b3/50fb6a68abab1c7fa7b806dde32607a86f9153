@@ -1,0 +1,172 @@
+packages/backend/src/server/api/endpoints/admin-meta.ts
+  56ad698b17092abd 460-517
+packages/frontend/src/accounts.ts
+  56ad698b17092abd 9,104
+packages/backend/src/server/api/ApiCallService.ts
+  56ad698b17092abd 20,76,190-193
+packages/pakki/test/pakki-client-usage-stats.test.ts
+  56ad698b17092abd 1-167
+packages/frontend/src/utility/misskey-api.ts
+  56ad698b17092abd 9,68
+packages/misskey-js/etc/misskey-js.api.md
+  56ad698b17092abd 158-159,1685
+packages/frontend/test/unit/client-telemetry.test.ts
+  56ad698b17092abd 1-114
+locales/ja-JP.yml
+  56ad698b17092abd 4023-4035
+packages/i18n/src/autogen/locale.ts
+  56ad698b17092abd 15101-15152
+packages/pakki/src/pages/admin/overview/pakki-admin-overview.module.scss
+  56ad698b17092abd 34-40,48-232
+packages/pakki/src/core/api-client.ts
+  56ad698b17092abd 7,146-148,150-160,187
+packages/backend/src/core/ClientUsageStatsService.test.ts
+  56ad698b17092abd 1-241
+packages/misskey-js/src/autogen/types.ts
+  56ad698b17092abd 226-234,7690-7728,7731-7782
+packages/backend/src/core/ClientUsageStatsService.ts
+  56ad698b17092abd 1-327
+packages/backend/src/core/CoreModule.ts
+  56ad698b17092abd 83,131
+packages/pakki/src/runtime/api.ts
+  56ad698b17092abd 7,168
+packages/backend/src/server/api/endpoint-context.ts
+  56ad698b17092abd 26,206
+packages/misskey-js/src/autogen/apiClientJSDoc.ts
+  56ad698b17092abd 278-285
+packages/frontend-shared/js/client-telemetry.ts
+  56ad698b17092abd 1-46
+packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts
+  56ad698b17092abd 27-53,58-59,73,76,81,174-209,211-255,257-286,288,291-293
+packages/misskey-js/src/autogen/endpoint.ts
+  56ad698b17092abd 41,719
+packages/frontend/src/pages/admin/overview.stats.vue
+  56ad698b17092abd 10-19,22-29,32-38,41-47,50-56,60-105,107-112,114-145,155,164-189,195-196,199-216,218,221,225,240-245,324-508
+packages/i18n/src/custom-locales.ts
+  56ad698b17092abd 405-417,843-855,1280-1292
+packages/misskey-js/src/autogen/entities.ts
+  56ad698b17092abd 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "b350fb6a68abab1c7fa7b806dde32607a86f9153",
+  "prompts": {
+    "56ad698b17092abd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28960-8d51-7832-8d89-aeeb7a03a916",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1934,
+      "total_deletions": 60,
+      "accepted_lines": 1934,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/server/api/endpoints/admin-meta.ts": {
+          "additions": 58,
+          "accepted_lines": 58
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 116,
+          "accepted_lines": 116
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 39,
+          "accepted_lines": 39
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 52,
+          "accepted_lines": 52
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "locales/ja-JP.yml": {
+          "additions": 13,
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/accounts.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/CoreModule.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/ClientUsageStatsService.test.ts": {
+          "additions": 241,
+          "accepted_lines": 241
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoint-context.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "additions": 369,
+          "deletions": 38,
+          "accepted_lines": 369
+        },
+        "packages/frontend/test/unit/client-telemetry.test.ts": {
+          "additions": 114,
+          "accepted_lines": 114
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-client-usage-stats.test.ts": {
+          "additions": 167,
+          "accepted_lines": 167
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "additions": 148,
+          "deletions": 14,
+          "accepted_lines": 148
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-overview.module.scss": {
+          "additions": 194,
+          "accepted_lines": 194
+        },
+        "packages/pakki/src/core/api-client.ts": {
+          "additions": 16,
+          "deletions": 6,
+          "accepted_lines": 16
+        },
+        "packages/backend/src/core/ClientUsageStatsService.ts": {
+          "additions": 327,
+          "accepted_lines": 327
+        },
+        "packages/frontend-shared/js/client-telemetry.ts": {
+          "additions": 46,
+          "accepted_lines": 46
+        }
+      }
+    }
+  }
+}
