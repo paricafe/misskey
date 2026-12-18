@@ -37,11 +37,94 @@ type NoteAuthor = { id: MiUser['id']; username: string; host: string | null; isB
 
 const hydrateAntenna = (body: Serialized<MiAntenna>): MiAntenna => ({ ...body, lastUsedAt: new Date(body.lastUsedAt), user: null, userList: null });
 
-const MENTION_TOKEN_RE = /(`[^`\r\n]+`|<https?:\/\/[^\s>]+>|https?:\/\/[.,a-z0-9_/:%#@$&?!~=+-]+)|(?<![a-z0-9_])@[a-z0-9_]+(?:[.-]+[a-z0-9_]+)*(?:@[a-z0-9_]+(?:[.-]+[a-z0-9_]+)*)?/gi;
+const INLINE_TOKEN_START_RE = /`[^`\r\n]+`|<https?:\/\/[^\s>]+>|https?:\/\/|(?<![a-z0-9_])@[a-z0-9_]+(?:[.-]+[a-z0-9_]+)*(?:@[a-z0-9_]+(?:[.-]+[a-z0-9_]+)*)?/gi;
+const URL_CHAR_RE = /[.,a-z0-9_/:%#@$&?!~=+-]/i;
+const MAX_URL_BRACKET_DEPTH = 20;
+
+// Mirror mfm-js URL grammar (urlChar plus balanced (...) and [...] segments) in linear time.
+function scanBalancedUrlGroup(text: string, openIndex: number, depth: number): number {
+	if (depth >= MAX_URL_BRACKET_DEPTH) return -1;
+	const closeChar = text[openIndex] === '(' ? ')' : ']';
+	let pos = openIndex + 1;
+	while (pos < text.length) {
+		const ch = text[pos];
+		if (ch === closeChar) return pos + 1;
+		if (ch === '(' || ch === '[') {
+			const nestedEnd = scanBalancedUrlGroup(text, pos, depth + 1);
+			if (nestedEnd === -1) return -1;
+			pos = nestedEnd;
+			continue;
+		}
+		if (URL_CHAR_RE.test(ch)) {
+			pos += 1;
+			continue;
+		}
+		return -1;
+	}
+	return -1;
+}
+
+function matchMfmUrlEnd(text: string, contentStart: number): number {
+	let pos = contentStart;
+	while (pos < text.length) {
+		const ch = text[pos];
+		if (ch === '(' || ch === '[') {
+			const groupEnd = scanBalancedUrlGroup(text, pos, 0);
+			if (groupEnd === -1) break;
+			pos = groupEnd;
+			continue;
+		}
+		if (URL_CHAR_RE.test(ch)) {
+			pos += 1;
+			continue;
+		}
+		break;
+	}
+	while (pos > contentStart && (text[pos - 1] === '.' || text[pos - 1] === ',')) {
+		pos -= 1;
+	}
+	return pos;
+}
 
 function stripInlineMentions(segment: string): string {
 	if (!segment.includes('@')) return segment;
-	return segment.replace(MENTION_TOKEN_RE, (_full, preserved: string | undefined) => preserved ?? '\n');
+	let out = '';
+	let cursor = 0;
+	INLINE_TOKEN_START_RE.lastIndex = 0;
+
+	while (cursor < segment.length) {
+		const match = INLINE_TOKEN_START_RE.exec(segment);
+		if (!match) {
+			out += segment.slice(cursor);
+			break;
+		}
+		const token = match[0];
+		const start = match.index;
+		if (start > cursor) {
+			out += segment.slice(cursor, start);
+		}
+		if (token.startsWith('`') || token.startsWith('<')) {
+			out += token;
+			cursor = start + token.length;
+			continue;
+		}
+		if (token[0] === 'h' || token[0] === 'H') {
+			const urlEnd = matchMfmUrlEnd(segment, start + token.length);
+			if (urlEnd > start + token.length) {
+				out += segment.slice(start, urlEnd);
+				cursor = urlEnd;
+				INLINE_TOKEN_START_RE.lastIndex = urlEnd;
+			} else {
+				out += token;
+				cursor = start + token.length;
+			}
+			continue;
+		}
+		out += '\n';
+		cursor = start + token.length;
+	}
+
+	return out;
 }
 
 // Replace MFM @user / @user@host mentions with line breaks so handles/domains never pollute antenna keywords or glue adjacent words.

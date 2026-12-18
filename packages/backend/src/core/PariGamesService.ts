@@ -192,10 +192,12 @@ export class PariGamesService {
 		}
 
 		const { weekKey } = getIsoWeekWindow(now);
-		const [prevWeeklyBest, prevAllTimeBest] = await Promise.all([
-			this.getUserBestScore(me.id, params.gameId, weekKey),
-			this.getUserBestScore(me.id, params.gameId, null),
+		const [prevWeeklyBestRecord, prevAllTimeBestRecord] = await Promise.all([
+			this.getUserBestRecord(me.id, params.gameId, weekKey),
+			this.getUserBestRecord(me.id, params.gameId, null),
 		]);
+		const prevWeeklyBest = prevWeeklyBestRecord?.score ?? 0;
+		const prevAllTimeBest = prevAllTimeBestRecord?.score ?? 0;
 
 		let recordId: string | null = null;
 		if (params.score > 0) {
@@ -212,14 +214,24 @@ export class PariGamesService {
 			});
 		}
 
-		const weeklyBest = Math.max(prevWeeklyBest, params.score);
-		const allTimeBest = Math.max(prevAllTimeBest, params.score);
 		const isNewWeeklyBest = params.score > 0 && params.score > prevWeeklyBest;
 		const isNewAllTimeBest = params.score > 0 && params.score > prevAllTimeBest;
+		const weeklyBestRecord = isNewWeeklyBest
+			? { score: params.score, playedAt: now }
+			: prevWeeklyBestRecord;
+		const allTimeBestRecord = isNewAllTimeBest
+			? { score: params.score, playedAt: now }
+			: prevAllTimeBestRecord;
+		const weeklyBest = weeklyBestRecord?.score ?? 0;
+		const allTimeBest = allTimeBestRecord?.score ?? 0;
 
 		const [weeklyRank, allTimeRank] = await Promise.all([
-			weeklyBest > 0 ? this.getUserRank(params.gameId, weekKey, weeklyBest) : Promise.resolve(null),
-			allTimeBest > 0 ? this.getUserRank(params.gameId, null, allTimeBest) : Promise.resolve(null),
+			weeklyBestRecord && weeklyBestRecord.score > 0
+				? this.getUserRank(params.gameId, weekKey, me.id, weeklyBestRecord.score, weeklyBestRecord.playedAt)
+				: Promise.resolve(null),
+			allTimeBestRecord && allTimeBestRecord.score > 0
+				? this.getUserRank(params.gameId, null, me.id, allTimeBestRecord.score, allTimeBestRecord.playedAt)
+				: Promise.resolve(null),
 		]);
 
 		return {
@@ -262,7 +274,7 @@ export class PariGamesService {
 							AND u."isDeleted" = FALSE
 						ORDER BY r."userId", r.score DESC, r."playedAt" ASC
 					) best
-					ORDER BY best.score DESC, best."playedAt" ASC
+					ORDER BY best.score DESC, best."playedAt" ASC, best."userId" ASC
 					LIMIT $3`
 				: `SELECT best.id, best."userId", best.score, best."nearMisses", best."playedAt"
 					FROM (
@@ -274,7 +286,7 @@ export class PariGamesService {
 							AND u."isDeleted" = FALSE
 						ORDER BY r."userId", r.score DESC, r."playedAt" ASC
 					) best
-					ORDER BY best.score DESC, best."playedAt" ASC
+					ORDER BY best.score DESC, best."playedAt" ASC, best."userId" ASC
 					LIMIT $2`,
 			filterWeekKey ? [params.gameId, filterWeekKey, limit] : [params.gameId, limit],
 		) as { id: string; userId: string; score: number; nearMisses: number; playedAt: Date | string }[];
@@ -304,10 +316,10 @@ export class PariGamesService {
 
 		let mySummary: { bestScore: number; rank: number } | null = null;
 		if (me) {
-			const bestScore = await this.getUserBestScore(me.id, params.gameId, filterWeekKey);
-			if (bestScore > 0) {
-				const rank = await this.getUserRank(params.gameId, filterWeekKey, bestScore);
-				mySummary = { bestScore, rank };
+			const bestRecord = await this.getUserBestRecord(me.id, params.gameId, filterWeekKey);
+			if (bestRecord && bestRecord.score > 0) {
+				const rank = await this.getUserRank(params.gameId, filterWeekKey, me.id, bestRecord.score, bestRecord.playedAt);
+				mySummary = { bestScore: bestRecord.score, rank };
 			}
 		}
 
@@ -321,45 +333,67 @@ export class PariGamesService {
 		};
 	}
 
-	private async getUserBestScore(userId: string, gameId: PariGameId, weekKey: string | null): Promise<number> {
+	private async getUserBestRecord(
+		userId: string,
+		gameId: PariGameId,
+		weekKey: string | null,
+	): Promise<{ score: number; playedAt: Date } | null> {
 		const qb = this.pariGameRecordsRepository.createQueryBuilder('r')
-			.select('MAX(r.score)', 'max')
+			.select('r.score', 'score')
+			.addSelect('r.playedAt', 'playedAt')
 			.where('r.userId = :userId', { userId })
 			.andWhere('r.gameId = :gameId', { gameId });
 		if (weekKey) {
 			qb.andWhere('r.weekKey = :weekKey', { weekKey });
 		}
-		const row = await qb.getRawOne<{ max: string | number | null }>();
-		return row?.max != null ? Number(row.max) : 0;
+		const row = await qb
+			.orderBy('r.score', 'DESC')
+			.addOrderBy('r.playedAt', 'ASC')
+			.limit(1)
+			.getRawOne<{ score: string | number; playedAt: Date | string }>();
+		if (!row) return null;
+		const score = Number(row.score);
+		const playedAt = row.playedAt instanceof Date ? row.playedAt : new Date(row.playedAt);
+		return { score, playedAt };
 	}
 
-	private async getUserRank(gameId: PariGameId, weekKey: string | null, bestScore: number): Promise<number> {
+	private async getUserRank(
+		gameId: PariGameId,
+		weekKey: string | null,
+		userId: string,
+		bestScore: number,
+		bestPlayedAt: Date,
+	): Promise<number> {
 		const rows = await this.pariGameRecordsRepository.query(
 			weekKey
 				? `SELECT COUNT(*)::int AS ahead
 					FROM (
-						SELECT r."userId", MAX(r.score) AS best
+						SELECT DISTINCT ON (r."userId") r."userId", r.score, r."playedAt"
 						FROM "pari_game_record" r
 						INNER JOIN "user" u ON u.id = r."userId"
 						WHERE r."gameId" = $1
 							AND r."weekKey" = $2
 							AND u."isSuspended" = FALSE
 							AND u."isDeleted" = FALSE
-						GROUP BY r."userId"
-					) t
-					WHERE t.best > $3`
+						ORDER BY r."userId", r.score DESC, r."playedAt" ASC
+					) best
+					WHERE best.score > $3
+						OR (best.score = $3 AND (best."playedAt" < $4 OR (best."playedAt" = $4 AND best."userId" < $5)))`
 				: `SELECT COUNT(*)::int AS ahead
 					FROM (
-						SELECT r."userId", MAX(r.score) AS best
+						SELECT DISTINCT ON (r."userId") r."userId", r.score, r."playedAt"
 						FROM "pari_game_record" r
 						INNER JOIN "user" u ON u.id = r."userId"
 						WHERE r."gameId" = $1
 							AND u."isSuspended" = FALSE
 							AND u."isDeleted" = FALSE
-						GROUP BY r."userId"
-					) t
-					WHERE t.best > $2`,
-			weekKey ? [gameId, weekKey, bestScore] : [gameId, bestScore],
+						ORDER BY r."userId", r.score DESC, r."playedAt" ASC
+					) best
+					WHERE best.score > $2
+						OR (best.score = $2 AND (best."playedAt" < $3 OR (best."playedAt" = $3 AND best."userId" < $4)))`,
+			weekKey
+				? [gameId, weekKey, bestScore, bestPlayedAt, userId]
+				: [gameId, bestScore, bestPlayedAt, userId],
 		) as { ahead: number }[];
 		return (rows[0]?.ahead ?? 0) + 1;
 	}

@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { describe, expect, test } from 'vitest';
-import { getIsoWeekWindow, validatePariDashSubmission } from './PariGamesService.js';
+import { describe, expect, test, vi } from 'vitest';
+import { getIsoWeekWindow, PariGamesService, validatePariDashSubmission } from './PariGamesService.js';
 
 describe('getIsoWeekWindow (UTC+8 Monday 00:00 natural week)', () => {
 	test('switches week exactly at Monday 00:00 Asia/Shanghai', () => {
@@ -69,5 +69,57 @@ describe('validatePariDashSubmission', () => {
 			durationMs: 60_000,
 			elapsedMs: 10_000,
 		}).ok).toBe(false);
+	});
+});
+
+describe('PariGamesService tie-breaking rank consistency', () => {
+	test('uses the same (score DESC, playedAt ASC, userId ASC) rule for leaderboard rows and personal summary', async () => {
+		const t1 = new Date('2026-12-18T10:00:00.000Z');
+		const t2 = new Date('2026-12-18T10:05:00.000Z');
+		const bestRows = [
+			{ id: 'r1', userId: 'alice', score: 500, nearMisses: 2, playedAt: t1 },
+			{ id: 'r2', userId: 'bob', score: 500, nearMisses: 1, playedAt: t2 },
+		];
+		const query = vi.fn(async (sql: string, params: unknown[]) => {
+			if (sql.includes('COUNT(*)::int AS ahead')) {
+				const offset = sql.includes('weekKey') ? 2 : 1;
+				const score = params[offset] as number;
+				const playedAt = params[offset + 1] as Date;
+				const userId = params[offset + 2] as string;
+				const ahead = bestRows.filter((r) =>
+					r.score > score
+					|| (r.score === score && (r.playedAt.getTime() < playedAt.getTime()
+						|| (r.playedAt.getTime() === playedAt.getTime() && r.userId < userId))),
+				).length;
+				return [{ ahead }];
+			}
+			return bestRows;
+		});
+		const qb = {
+			select: vi.fn().mockReturnThis(),
+			addSelect: vi.fn().mockReturnThis(),
+			where: vi.fn().mockReturnThis(),
+			andWhere: vi.fn().mockReturnThis(),
+			orderBy: vi.fn().mockReturnThis(),
+			addOrderBy: vi.fn().mockReturnThis(),
+			limit: vi.fn().mockReturnThis(),
+			getRawOne: vi.fn().mockResolvedValue({ score: 500, playedAt: t2 }),
+		};
+		const service = new PariGamesService(
+			{} as never,
+			{ query, createQueryBuilder: vi.fn(() => qb) } as never,
+			{ findBy: vi.fn().mockResolvedValue([{ id: 'alice' }, { id: 'bob' }]) } as never,
+			{} as never,
+			{ packMany: vi.fn().mockResolvedValue([{ id: 'alice', username: 'alice' }, { id: 'bob', username: 'bob' }]) } as never,
+		);
+
+		for (const scope of ['weekly', 'all'] as const) {
+			const result = await service.getRanking({ id: 'bob' } as never, { gameId: 'pari-dash', scope, limit: 10 });
+			expect(result.entries.map((e) => [e.user.id, e.score, e.rank])).toEqual([
+				['alice', 500, 1],
+				['bob', 500, 2],
+			]);
+			expect(result.me).toEqual({ bestScore: 500, rank: 2 });
+		}
 	});
 });

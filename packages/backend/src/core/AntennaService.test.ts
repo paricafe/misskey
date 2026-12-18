@@ -197,4 +197,26 @@ describe('AntennaService', () => {
 
 		expect(hit.map(a => a.id)).toEqual(['email', 'code']);
 	});
+
+	test('preserves @segments inside URLs with balanced parentheses or brackets while stripping trailing mentions outside', async () => {
+		expect(stripMentionsForAntenna('https://example.org/(community)/@alice'))
+			.toBe('https://example.org/(community)/@alice');
+		expect(stripMentionsForAntenna('https://example.org/users?filter[account]=@alice'))
+			.toBe('https://example.org/users?filter[account]=@alice');
+		expect(stripMentionsForAntenna('(https://example.org)@bob'))
+			.toBe('(https://example.org)\n');
+
+		const includeAntenna = makeAntenna({ id: 'inc-alice', keywords: [['alice']] });
+		const excludeAntenna = makeAntenna({ id: 'exc-alice', keywords: [['example.org']], excludeKeywords: [['alice']] });
+		const { service } = createService([includeAntenna, excludeAntenna]);
+
+		for (const url of [
+			'https://example.org/(community)/@alice',
+			'https://example.org/users?filter[account]=@alice',
+		]) {
+			const note = makeNote({ text: url });
+			await expect(service.checkHitAntenna(includeAntenna, note, makeUser())).resolves.toBe(true);
+			await expect(service.checkHitAntenna(excludeAntenna, note, makeUser())).resolves.toBe(false);
+		}
+	});
 });
