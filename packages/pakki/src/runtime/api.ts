@@ -148,6 +148,9 @@ export async function pakkiApi<T = unknown>(
 		throw new Error('invalid endpoint');
 	}
 	const account = getAccount();
+	if (options?.expectedAccountId && account?.id !== options.expectedAccountId) {
+		throw new PakkiApiError(0, { code: 'ACCOUNT_CHANGED', message: 'Active account changed' });
+	}
 	const token = tokenOverride !== undefined ? tokenOverride : account?.token;
 	const body: Record<string, unknown> = { ...params };
 	if (token != null) {

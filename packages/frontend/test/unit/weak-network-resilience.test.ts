@@ -9,6 +9,7 @@ import { nextTick } from 'vue';
 import {
 	fetchWithRetry,
 	isNetworkTimeoutError,
+	parseJsonResponseSafe,
 	retryDynamicImport,
 } from '@@/js/network.js';
 import MkImgWithBlurhash from '@/components/MkImgWithBlurhash.vue';
@@ -166,6 +167,58 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 		);
 		await vi.advanceTimersByTimeAsync(2_100);
 		await rejectedAssertion;
+	});
+
+	test('keeps external abort and timeout active after response headers arrive while reading body', async () => {
+		const createSlowBodyResponse = (signal?: AbortSignal | null) => {
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					const encoder = new TextEncoder();
+					controller.enqueue(encoder.encode('{"value":'));
+					const finishTimer = setTimeout(() => {
+						try {
+							controller.enqueue(encoder.encode('1}'));
+							controller.close();
+						} catch {
+						}
+					}, 300);
+					signal?.addEventListener('abort', () => {
+						clearTimeout(finishTimer);
+						try {
+							controller.error(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+						} catch {
+						}
+					}, { once: true });
+				},
+			});
+			return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+		};
+
+		const abortController = new AbortController();
+		const resAbort = await fetchWithRetry('https://misskey.test/api/notes/show', {
+			method: 'POST',
+			signal: abortController.signal,
+		}, {
+			timeoutMs: 5_000,
+			fetchImpl: async (_input, init) => createSlowBodyResponse(init?.signal),
+		});
+		const abortReadPromise = parseJsonResponseSafe(resAbort);
+		abortController.abort();
+		await expect(abortReadPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+		const resTimeout = await fetchWithRetry('https://misskey.test/api/notes/show', {
+			method: 'POST',
+		}, {
+			timeoutMs: 60,
+			fetchImpl: async (_input, init) => createSlowBodyResponse(init?.signal),
+		});
+		let timeoutErr: unknown;
+		try {
+			await parseJsonResponseSafe(resTimeout);
+		} catch (err) {
+			timeoutErr = err;
+		}
+		expect(isNetworkTimeoutError(timeoutErr)).toBe(true);
 	});
 
 	test('Cache.fetch deduplicates concurrent cold-cache requests', async () => {

@@ -7,7 +7,7 @@ import { compareVersions, validate } from 'compare-versions';
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, version } from '@@/js/config.js';
 import { BACKGROUND_API_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
-import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
+import { clearNoteReactionOutboxForAccount, pauseNoteReactionOutboxInMemory } from '@@/js/note-reaction-outbox.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
 import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import type * as Misskey from 'misskey-js';
@@ -125,7 +125,11 @@ export function getInstance(): Misskey.entities.MetaDetailed {
 
 export function beginSignoutState(): void {
 	markSigningOut();
+	const prevAccountId = currentAccount?.id ?? null;
 	currentAccount = null;
+	if (prevAccountId) {
+		pauseNoteReactionOutboxInMemory(prevAccountId);
+	}
 	emitSessionChange();
 }
 
@@ -136,11 +140,15 @@ export function setAccount(next: AccountWithToken | null): void {
 	if (next && currentAccount && pakkiStorage.getItem('account') === serializedNext && JSON.stringify(currentAccount) === serializedNext) {
 		return;
 	}
+	const prevAccountId = currentAccount?.id ?? null;
 	currentAccount = next;
 	if (serializedNext !== null) {
 		pakkiStorage.setItem('account', serializedNext);
 	} else {
 		pakkiStorage.removeItem('account');
+	}
+	if (prevAccountId && prevAccountId !== next?.id) {
+		pauseNoteReactionOutboxInMemory(prevAccountId);
 	}
 	emitSessionChange();
 }

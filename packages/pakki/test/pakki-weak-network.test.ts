@@ -6,12 +6,19 @@
 import { act, createElement, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isNetworkTimeoutError } from '@@/js/network.js';
+import { setPakkiApiRuntime } from '@/core/api-client.js';
+import {
+	enqueuePakkiNoteReaction,
+	getPendingPakkiNoteReaction,
+	resetPakkiNoteReactionOutbox,
+} from '@/core/note-reactions.js';
 import { setPakkiI18n } from '@/core/runtime.js';
 import { clearPakkiUrlPreviewCacheForTest, PakkiUrlPreview } from '@/note/PakkiUrlPreview.js';
 import { lazyNamedExport } from '@/pages/shared/lazy-route.js';
-import { connectStreamChannel, disposeStream, pakkiApi } from '@/runtime/api.js';
+import { connectStreamChannel, createPakkiApiRuntime, disposeStream, pakkiApi } from '@/runtime/api.js';
 import { ensurePakkiJson5Loaded } from '@/runtime/json5-bridge.js';
-import { fetchCustomEmojisIfNeeded, getCustomEmojis } from '@/runtime/session.js';
+import { fetchCustomEmojisIfNeeded, getCustomEmojis, loginWithToken, setAccount } from '@/runtime/session.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { PakkiErrorBoundary } from '@/shell/PakkiErrorBoundary.js';
 import { createTestPakkiI18n } from './test-i18n.js';
@@ -251,5 +258,95 @@ describe('Pakki weak-network and unstable-proxy resilience', () => {
 	it('ensurePakkiJson5Loaded loads cleanly', async () => {
 		const codec = await ensurePakkiJson5Loaded();
 		expect(codec.parse('{ a: 1, }')).toEqual({ a: 1 });
+	});
+
+	it('never replays pending reactions from account A under account B after switching accounts', async () => {
+		vi.useFakeTimers();
+		setPakkiApiRuntime(createPakkiApiRuntime());
+		setAccount({ id: 'A', username: 'alice', token: 'token-A' } as never);
+
+		const sent: Array<{ token: string; noteId: string; reaction: string; keepalive: boolean }> = [];
+		vi.spyOn(window, 'fetch').mockImplementation(async (url, init) => {
+			const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+			if (String(url).endsWith('/i')) {
+				return new Response(JSON.stringify({ id: 'B', username: 'bob' }), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' },
+				});
+			}
+			if (String(url).endsWith('/notes/reactions/create')) {
+				sent.push({
+					token: String(body.i),
+					noteId: String(body.noteId),
+					reaction: String(body.reaction),
+					keepalive: Boolean(init?.keepalive),
+				});
+				return new Response('bad gateway', { status: 502 });
+			}
+			throw new Error(`Unexpected URL: ${String(url)}`);
+		});
+		const reloadSpy = vi.spyOn(window.location, 'reload').mockImplementation(() => {
+			window.dispatchEvent(new window.Event('pagehide'));
+		});
+
+		try {
+			enqueuePakkiNoteReaction({ accountId: 'A', noteId: 'note-switch', previousReaction: null, nextReaction: '👍' });
+			await vi.advanceTimersByTimeAsync(1);
+			expect(sent).toEqual([{ token: 'token-A', noteId: 'note-switch', reaction: '👍', keepalive: false }]);
+
+			await loginWithToken('token-B');
+			await vi.advanceTimersByTimeAsync(5_000);
+
+			expect(reloadSpy).toHaveBeenCalledOnce();
+			expect(sent).toEqual([{ token: 'token-A', noteId: 'note-switch', reaction: '👍', keepalive: false }]);
+			// Account A's pending reaction remains preserved in A's persisted outbox storage.
+			expect(getPendingPakkiNoteReaction('note-switch', 'A')?.desired).toBe('👍');
+		} finally {
+			resetPakkiNoteReactionOutbox('A');
+			resetPakkiNoteReactionOutbox('B');
+			setAccount(null);
+			setPakkiApiRuntime(null);
+		}
+	});
+
+	it('enforces abort and timeout while pakkiApi reads a slow response body', async () => {
+		const makeSlowResponse = (signal?: AbortSignal | null) => new Response(new ReadableStream<Uint8Array>({
+			start(controller) {
+				const encoder = new TextEncoder();
+				controller.enqueue(encoder.encode('{"value":'));
+				const timer = setTimeout(() => {
+					try {
+						controller.enqueue(encoder.encode('1}'));
+						controller.close();
+					} catch {
+					}
+				}, 300);
+				signal?.addEventListener('abort', () => {
+					clearTimeout(timer);
+					try {
+						controller.error(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+					} catch {
+					}
+				}, { once: true });
+			},
+		}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+		vi.spyOn(window, 'fetch').mockImplementation(async (_input, init) => makeSlowResponse(init?.signal));
+
+		const abortCtrl = new AbortController();
+		const abortedReq = pakkiApi('notes/show', { noteId: 'slow-abort' }, undefined, abortCtrl.signal);
+		const timedOutReq = pakkiApi('notes/show', { noteId: 'slow-timeout' }, undefined, undefined, { timeoutMs: 60 });
+
+		await new Promise((resolve) => setTimeout(resolve, 15));
+		abortCtrl.abort();
+
+		await expect(abortedReq).rejects.toMatchObject({ name: 'AbortError' });
+		let timeoutErr: unknown;
+		try {
+			await timedOutReq;
+		} catch (err) {
+			timeoutErr = err;
+		}
+		expect(isNetworkTimeoutError(timeoutErr)).toBe(true);
 	});
 });

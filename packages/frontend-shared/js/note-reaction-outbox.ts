@@ -5,7 +5,11 @@
 
 import { getEmojiNameFromReaction, normalizeLocalReaction } from './emoji-name.js';
 import { isNavigatorOnline, isNetworkTimeoutError, isTransientProxyStatus } from './network.js';
-import { clearPersistentOutboxStorage, createPersistentIntentOutbox } from './persistent-intent-outbox.js';
+import {
+	clearPersistentOutboxStorage,
+	createPersistentIntentOutbox,
+	pausePersistentOutboxInMemory,
+} from './persistent-intent-outbox.js';
 import type {
 	OutboxErrorDisposition,
 	OutboxExecuteContext,
@@ -103,6 +107,10 @@ export function clearNoteReactionOutboxForAccount(accountId: string | null | und
 	clearPersistentOutboxStorage(NOTE_REACTION_OUTBOX_NAMESPACE, accountId);
 }
 
+export function pauseNoteReactionOutboxInMemory(accountId?: string | null): void {
+	pausePersistentOutboxInMemory(NOTE_REACTION_OUTBOX_NAMESPACE, accountId);
+}
+
 function extractErrorFields(error: unknown): {
 	status: number;
 	code: string;
@@ -163,7 +171,7 @@ export function classifyNoteReactionError(
 		return { kind: 'rate-limit', retryAtMs: targetMs };
 	}
 
-	if (status === 0 || status === 409 || isTransientProxyStatus(status) || status >= 500 || code === 'IDEMPOTENCY_IN_PROGRESS' || code === 'INTERNAL_ERROR') {
+	if (status === 0 || status === 409 || isTransientProxyStatus(status) || status >= 500 || code === 'IDEMPOTENCY_IN_PROGRESS' || code === 'INTERNAL_ERROR' || code === 'ACCOUNT_CHANGED') {
 		return { kind: 'transient' };
 	}
 
@@ -283,6 +291,7 @@ function isValidReactionOutboxRecord(
 export function createNoteReactionOutbox(params: {
 	getAccountId?: () => string | null;
 	sendCreate: (args: {
+		accountId: string;
 		noteId: string;
 		reaction: string;
 		idempotencyKey: string;
@@ -290,6 +299,7 @@ export function createNoteReactionOutbox(params: {
 		keepalive: boolean;
 	}) => Promise<void>;
 	sendDelete: (args: {
+		accountId: string;
 		noteId: string;
 		idempotencyKey: string;
 		timeoutMs: number;
@@ -312,6 +322,7 @@ export function createNoteReactionOutbox(params: {
 	const execute = async (ctx: OutboxExecuteContext<string | null, NoteReactionOutboxMeta>): Promise<void> => {
 		if (ctx.desired !== null) {
 			await params.sendCreate({
+				accountId: ctx.accountId,
 				noteId: ctx.targetKey,
 				reaction: ctx.meta?.wireReaction ?? ctx.desired,
 				idempotencyKey: ctx.idempotencyKey,
@@ -321,6 +332,7 @@ export function createNoteReactionOutbox(params: {
 			return;
 		}
 		await params.sendDelete({
+			accountId: ctx.accountId,
 			noteId: ctx.targetKey,
 			idempotencyKey: ctx.idempotencyKey,
 			timeoutMs: ctx.timeoutMs,

@@ -356,4 +356,78 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 
 		liveOutbox.dispose();
 	});
+
+	test('stale completion in tab A does not delete or cancel a newer reaction retry from tab B', async () => {
+		const gateA = Promise.withResolvers<void>();
+		const calls: Array<{ tab: 'A' | 'B'; reaction: string }> = [];
+		let serverReaction: string | null = null;
+		let failBFirst = true;
+
+		const tabA = createNoteReactionOutbox({
+			sendCreate: async ({ reaction }) => {
+				calls.push({ tab: 'A', reaction });
+				await gateA.promise;
+				serverReaction = reaction;
+			},
+			sendDelete: async () => {},
+		});
+		const tabB = createNoteReactionOutbox({
+			sendCreate: async ({ reaction }) => {
+				calls.push({ tab: 'B', reaction });
+				if (failBFirst) {
+					failBFirst = false;
+					throw { httpStatus: 502, code: 'PROXY_GATEWAY_ERROR' };
+				}
+				serverReaction = reaction;
+			},
+			sendDelete: async () => {},
+		});
+
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+
+		tabA.enqueue({ targetKey: 'note-race', currentConfirmed: null, desired: '👍' });
+		await vi.advanceTimersByTimeAsync(1);
+		tabB.enqueue({ targetKey: 'note-race', currentConfirmed: null, desired: '🎉' });
+		await vi.advanceTimersByTimeAsync(1);
+
+		// Simulate cross-tab storage delivery of Tab B's newer intent to Tab A (while Tab A is still in flight)
+		window.dispatchEvent(new StorageEvent('storage', {
+			key: storageKey,
+			newValue: window.localStorage.getItem(storageKey),
+		}));
+
+		// Tab A's older 👍 request now succeeds
+		gateA.resolve();
+		await vi.advanceTimersByTimeAsync(1);
+
+		// Storage must still retain Tab B's 🎉 intent and Tab B must still be pending
+		const storedAfterA = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as Array<{ desired: string }>;
+		expect(storedAfterA).toHaveLength(1);
+		expect(storedAfterA[0]?.desired).toBe('🎉');
+		expect(tabB.isPending('note-race')).toBe(true);
+
+		// Deliver storage update to Tab B and advance timers for Tab B's backoff retry (~400ms) to converge
+		window.dispatchEvent(new StorageEvent('storage', {
+			key: storageKey,
+			newValue: window.localStorage.getItem(storageKey),
+		}));
+		await vi.advanceTimersByTimeAsync(1_000);
+
+		expect(serverReaction).toBe('🎉');
+		expect(tabB.isPending('note-race')).toBe(false);
+		expect(window.localStorage.getItem(storageKey)).toBeNull();
+
+		// Deliver Tab B's removal StorageEvent to Tab A so Tab A cancels its 4.5s fallback takeover
+		window.dispatchEvent(new StorageEvent('storage', {
+			key: storageKey,
+			newValue: null,
+		}));
+		await vi.advanceTimersByTimeAsync(5_000);
+
+		expect(tabA.isPending('note-race')).toBe(false);
+		expect(calls.map((c) => `${c.tab}:${c.reaction}`)).toEqual(['A:👍', 'B:🎉', 'B:🎉']);
+
+		tabA.dispose();
+		tabB.dispose();
+	});
 });

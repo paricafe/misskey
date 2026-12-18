@@ -261,6 +261,95 @@ export type ExtendedRequestInit = RequestInit & {
 	priority?: 'high' | 'low' | 'auto';
 };
 
+type ResponseAbortGuard = {
+	signal: AbortSignal;
+	externalSignal?: AbortSignal;
+	isTimedOut: () => boolean;
+	timeoutMs: number;
+	cleanup: () => void;
+};
+
+const responseAbortGuards = new WeakMap<Response, ResponseAbortGuard>();
+
+function isAbortLikeError(error: unknown): boolean {
+	if (isNetworkTimeoutError(error)) return true;
+	if (error && typeof error === 'object' && 'name' in error && String(error.name) === 'AbortError') {
+		return true;
+	}
+	return false;
+}
+
+function normalizeGuardAbortError(error: unknown, guard: ResponseAbortGuard): unknown {
+	if (guard.isTimedOut() && !guard.externalSignal?.aborted) {
+		return new NetworkTimeoutError(guard.timeoutMs);
+	}
+	if (guard.externalSignal?.aborted) {
+		return guard.externalSignal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+	}
+	return error;
+}
+
+function attachResponseAbortGuard(res: Response, guard: ResponseAbortGuard): Response {
+	if (res.status === 204 || res.status === 205 || res.status === 304) {
+		guard.cleanup();
+		return res;
+	}
+	responseAbortGuards.set(res, guard);
+
+	const wrapBodyMethod = (method: 'text' | 'json' | 'arrayBuffer' | 'blob' | 'bytes') => {
+		const record = res as unknown as Record<string, unknown>;
+		const original = record[method];
+		if (typeof original !== 'function') return;
+		const wrapped = async function (this: Response): Promise<unknown> {
+			if (guard.signal.aborted) {
+				guard.cleanup();
+				void this.body?.cancel().catch(() => undefined);
+				throw normalizeGuardAbortError(
+					guard.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'),
+					guard,
+				);
+			}
+			const { promise: abortPromise, reject: rejectOnAbort } = Promise.withResolvers<never>();
+			const onAbort = () => {
+				void this.body?.cancel().catch(() => undefined);
+				rejectOnAbort(normalizeGuardAbortError(
+					guard.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'),
+					guard,
+				));
+			};
+			guard.signal.addEventListener('abort', onAbort, { once: true });
+			const rawPromise = Promise.resolve((original as (this: Response) => unknown).call(this));
+			rawPromise.catch(() => {});
+			try {
+				return await Promise.race([rawPromise, abortPromise]);
+			} catch (err) {
+				if (guard.signal.aborted) {
+					throw normalizeGuardAbortError(err, guard);
+				}
+				throw err;
+			} finally {
+				guard.signal.removeEventListener('abort', onAbort);
+				guard.cleanup();
+			}
+		};
+		try {
+			Object.defineProperty(res, method, {
+				configurable: true,
+				writable: true,
+				value: wrapped,
+			});
+		} catch {
+		}
+	};
+
+	wrapBodyMethod('text');
+	wrapBodyMethod('json');
+	wrapBodyMethod('arrayBuffer');
+	wrapBodyMethod('blob');
+	wrapBodyMethod('bytes');
+	return res;
+}
+
 export async function fetchWithTimeout(
 	input: RequestInfo | URL,
 	init: ExtendedRequestInit | undefined,
@@ -277,7 +366,10 @@ export async function fetchWithTimeout(
 
 	const controller = new AbortController();
 	let timedOut = false;
+	let cleanedUp = false;
+
 	const onExternalAbort = () => {
+		cleanup();
 		controller.abort(externalSignal?.reason);
 	};
 	if (externalSignal) {
@@ -285,24 +377,37 @@ export async function fetchWithTimeout(
 	}
 	const timer = globalThis.setTimeout(() => {
 		timedOut = true;
+		cleanup();
 		controller.abort(new NetworkTimeoutError(timeoutMs));
 	}, timeoutMs);
 
-	try {
-		return await fetchImpl(input, {
-			...init,
-			signal: controller.signal,
-		});
-	} catch (err) {
-		if (timedOut && !externalSignal?.aborted) {
-			throw new NetworkTimeoutError(timeoutMs);
-		}
-		throw err;
-	} finally {
+	const cleanup = () => {
+		if (cleanedUp) return;
+		cleanedUp = true;
 		globalThis.clearTimeout(timer);
 		if (externalSignal) {
 			externalSignal.removeEventListener('abort', onExternalAbort);
 		}
+	};
+
+	try {
+		const res = await fetchImpl(input, {
+			...init,
+			signal: controller.signal,
+		});
+		return attachResponseAbortGuard(res, {
+			signal: controller.signal,
+			externalSignal,
+			isTimedOut: () => timedOut,
+			timeoutMs,
+			cleanup,
+		});
+	} catch (err) {
+		cleanup();
+		if (timedOut && !externalSignal?.aborted) {
+			throw new NetworkTimeoutError(timeoutMs);
+		}
+		throw err;
 	}
 }
 
@@ -364,6 +469,7 @@ export async function fetchWithRetry(
 		try {
 			const res = await fetchWithTimeout(input, init, timeoutMs, fetchImpl);
 			if (canRetry && attempt < maxRetries && isTransientProxyStatus(res.status) && !externalSignal?.aborted && isNavigatorOnline()) {
+				responseAbortGuards.get(res)?.cleanup();
 				void res.body?.cancel().catch(() => undefined);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
 				attempt += 1;
@@ -390,21 +496,29 @@ export type ParsedApiBody =
 	| { kind: 'invalid-json'; snippet: string };
 
 export async function parseJsonResponseSafe(res: Response): Promise<ParsedApiBody> {
+	const guard = responseAbortGuards.get(res);
 	if (res.status === 204) {
+		guard?.cleanup();
 		return { kind: 'empty' };
 	}
 	if (typeof res.text !== 'function' && typeof res.json === 'function') {
 		try {
 			const data = await res.json();
 			return { kind: 'json', data };
-		} catch {
+		} catch (err) {
+			if (guard?.signal.aborted || isAbortLikeError(err)) {
+				throw guard ? normalizeGuardAbortError(err, guard) : err;
+			}
 			return { kind: 'invalid-json', snippet: '' };
 		}
 	}
 	let rawText = '';
 	try {
 		rawText = await res.text();
-	} catch {
+	} catch (err) {
+		if (guard?.signal.aborted || isAbortLikeError(err)) {
+			throw guard ? normalizeGuardAbortError(err, guard) : err;
+		}
 		return { kind: 'invalid-json', snippet: '' };
 	}
 	const trimmed = rawText.trim();

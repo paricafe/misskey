@@ -54,6 +54,7 @@ export type PakkiApiRequestOptions = {
 	idempotencyKey?: string;
 	timeoutMs?: number;
 	keepalive?: boolean;
+	expectedAccountId?: string;
 };
 
 export type PakkiApiRuntime = {
@@ -90,6 +91,11 @@ export function onPakkiApiRuntimeReset(listener: () => void): () => void {
 function readStoredToken(): string | null {
 	const account = pakkiStorage.getJson<{ token?: unknown }>('account');
 	return typeof account?.token === 'string' && account.token.length > 0 ? account.token : null;
+}
+
+function readStoredAccountId(): string | null {
+	const account = pakkiStorage.getJson<{ id?: unknown }>('account');
+	return typeof account?.id === 'string' && account.id.length > 0 ? account.id : null;
 }
 
 function getOrigin(): string {
@@ -171,6 +177,12 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 				throw new Error('invalid endpoint');
 			}
 			if (signal || tokenOverride !== undefined || options !== undefined) {
+				if (options?.expectedAccountId && readStoredAccountId() !== options.expectedAccountId) {
+					const err = new Error('Active account changed') as Error & { code: string; httpStatus: number };
+					err.code = 'ACCOUNT_CHANGED';
+					err.httpStatus = 0;
+					throw err;
+				}
 				const token = tokenOverride !== undefined ? tokenOverride : readStoredToken();
 				const body: Record<string, unknown> = { ...params };
 				if (token != null && token !== '') {
