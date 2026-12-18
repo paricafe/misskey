@@ -246,7 +246,6 @@ export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {})
 				};
 			},
 			render: (params) => h(PakkiUserPage, {
-				key: params.acct,
 				acct: params.acct,
 				page: params.page,
 				savedProfiles,

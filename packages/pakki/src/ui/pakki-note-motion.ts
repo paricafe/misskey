@@ -229,7 +229,11 @@ function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) 
 		const scope = origin.pane
 			? window.document.querySelector(`[data-pakki-timeline-pane="${CSS.escape(origin.pane)}"][data-current="true"]`)
 			: window.document;
-		const target = article.isConnected ? null : scope?.querySelector<HTMLElement>(origin.selector);
+		const target = article.isConnected
+			? null
+			: (Array.from(scope?.querySelectorAll<HTMLElement>(origin.selector) ?? []).find(
+				(candidate) => !candidate.closest('[inert], [aria-hidden="true"]'),
+			) ?? null);
 		const shell = target?.closest<HTMLElement>('[data-pakki-shell]');
 		const restoring = shell?.dataset.pakkiScrollRestoring === 'true';
 		const top = shell?.clientHeight ? Math.min(origin.scrollTop, Math.max(0, shell.scrollHeight - shell.clientHeight)) : origin.scrollTop;

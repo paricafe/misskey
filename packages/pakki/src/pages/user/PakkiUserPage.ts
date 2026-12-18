@@ -10,6 +10,7 @@ import { pakkiApi } from '../../core/api-client.js';
 import { findPakkiUserByAcct, getPakkiTimelineCacheVersion, ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
+import { normalizeAsciiHost } from '../../mfm/instance-info.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
 import { cx, h } from '../../shell/h.js';
@@ -32,7 +33,15 @@ import {
 } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
 import type { PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
-import type { PakkiUserNotesSubTab, PakkiUserPageViewer, PakkiUserSavedNoteFeed, PakkiUserSavedSession, PakkiUserTabKey } from './PakkiUserTabs.js';
+import type {
+	PakkiUserNotesSubTab,
+	PakkiUserPageViewer,
+	PakkiUserSavedListsState,
+	PakkiUserSavedNoteFeed,
+	PakkiUserSavedReactionsFeed,
+	PakkiUserSavedSession,
+	PakkiUserTabKey,
+} from './PakkiUserTabs.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import type { CSSProperties } from 'react';
@@ -62,6 +71,34 @@ export function parsePakkiUserAcct(rawAcct: string): { username: string; host: s
 		username: parsed.username,
 		host: parsed.host ?? null,
 	};
+}
+
+export function normalizePakkiAcctHost(
+	rawHost: string | null | undefined,
+	currentLocalHost: string | null | undefined = localHost,
+): string | null {
+	if (!rawHost) return null;
+	const ascii = normalizeAsciiHost(rawHost);
+	if (!ascii) return null;
+	if (currentLocalHost && ascii === normalizeAsciiHost(currentLocalHost)) return null;
+	return ascii;
+}
+
+export function normalizePakkiUserAcctKey(
+	rawAcct: string,
+	currentLocalHost: string | null | undefined = localHost,
+): string {
+	const p = parsePakkiUserAcct(rawAcct);
+	return `${p.username.toLowerCase()}@${normalizePakkiAcctHost(p.host, currentLocalHost) ?? ''}`;
+}
+
+function isMatchingPakkiUserAcct(
+	candidate: Pick<Misskey.entities.UserLite, 'username' | 'host'>,
+	parsedAcct: { username: string; host: string | null },
+	currentLocalHost: string | null | undefined = localHost,
+): boolean {
+	if (candidate.username.toLowerCase() !== parsedAcct.username.toLowerCase()) return false;
+	return normalizePakkiAcctHost(candidate.host, currentLocalHost) === normalizePakkiAcctHost(parsedAcct.host, currentLocalHost);
 }
 
 export function resolvePakkiUserTab(rawPage?: string | null): PakkiUserTabKey {
@@ -107,30 +144,48 @@ export function isMissingUserError(err: unknown): boolean {
 	return false;
 }
 
-export function usePakkiUserLoader(acct: string, restoredUser?: Misskey.entities.UserDetailed | null) {
+export function usePakkiUserLoader(
+	acct: string,
+	restoredUser?: Misskey.entities.UserDetailed | null,
+	options?: {
+		localHost?: string | null;
+		onUserFetched?: (user: Misskey.entities.UserDetailed) => void;
+	},
+) {
 	const bridge = useOptionalPakkiBridge();
+	const snapshot = useOptionalPakkiSnapshot();
+	const effectiveLocalHost = options?.localHost ?? snapshot?.localHost ?? localHost;
+	const onUserFetchedRef = useRef(options?.onUserFetched);
+	onUserFetchedRef.current = options?.onUserFetched;
 	const parsedAcct = useMemo(() => parsePakkiUserAcct(acct), [acct]);
+	const normalizedHost = useMemo(
+		() => normalizePakkiAcctHost(parsedAcct.host, effectiveLocalHost),
+		[effectiveLocalHost, parsedAcct.host],
+	);
 	const getServerContextUser = bridge?.actions.getServerContextUser;
 	const preserveInitialRef = useRef(restoredUser != null);
 
-	const [initialContextUser] = useState<Misskey.entities.UserDetailed | null>(() => {
-		if (!parsedAcct.username) return null;
-		if (
-			restoredUser
-			&& restoredUser.username.toLowerCase() === parsedAcct.username.toLowerCase()
-			&& (restoredUser.host ?? null) === parsedAcct.host
-		) {
-			return restoredUser;
+	const resolveMatchingContextUser = useCallback((): Misskey.entities.UserDetailed | null => {
+		if (!getServerContextUser || !parsedAcct.username) return null;
+		const direct = getServerContextUser(parsedAcct.username, parsedAcct.host);
+		if (direct && isMatchingPakkiUserAcct(direct, parsedAcct, effectiveLocalHost)) {
+			return direct;
 		}
-		const ctxUser = getServerContextUser?.(parsedAcct.username, parsedAcct.host) ?? null;
-		if (
-			ctxUser
-			&& ctxUser.username.toLowerCase() === parsedAcct.username.toLowerCase()
-			&& (ctxUser.host ?? null) === parsedAcct.host
-		) {
-			return ctxUser;
+		if (normalizedHost !== parsedAcct.host) {
+			const normalized = getServerContextUser(parsedAcct.username, normalizedHost);
+			if (normalized && isMatchingPakkiUserAcct(normalized, parsedAcct, effectiveLocalHost)) {
+				return normalized;
+			}
 		}
 		return null;
+	}, [effectiveLocalHost, getServerContextUser, normalizedHost, parsedAcct]);
+
+	const [initialContextUser] = useState<Misskey.entities.UserDetailed | null>(() => {
+		if (!parsedAcct.username) return null;
+		if (restoredUser && isMatchingPakkiUserAcct(restoredUser, parsedAcct, effectiveLocalHost)) {
+			return restoredUser;
+		}
+		return resolveMatchingContextUser();
 	});
 
 	const [user, setUserState] = useState<Misskey.entities.UserDetailed | null>(initialContextUser);
@@ -170,14 +225,7 @@ export function usePakkiUserLoader(acct: string, restoredUser?: Misskey.entities
 
 		let hydrated = opts?.preserveExisting ? userRef.current : null;
 		if (!hydrated) {
-			const ctxUser = getServerContextUser?.(parsedAcct.username, parsedAcct.host) ?? null;
-			if (
-				ctxUser
-				&& ctxUser.username.toLowerCase() === parsedAcct.username.toLowerCase()
-				&& (ctxUser.host ?? null) === parsedAcct.host
-			) {
-				hydrated = ctxUser;
-			}
+			hydrated = resolveMatchingContextUser();
 		}
 
 		if (hydrated) {
@@ -196,7 +244,7 @@ export function usePakkiUserLoader(acct: string, restoredUser?: Misskey.entities
 		try {
 			const res = await pakkiApi<Misskey.entities.UserDetailed>('users/show', {
 				username: parsedAcct.username,
-				host: parsedAcct.host,
+				host: normalizedHost,
 			});
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
 			ingestPakkiUsers([res]);
@@ -206,9 +254,10 @@ export function usePakkiUserLoader(acct: string, restoredUser?: Misskey.entities
 			setUserState(res);
 			setLoading(false);
 			setErrorKind(null);
+			onUserFetchedRef.current?.(res);
 		} catch (err) {
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
-			const isLocal = parsedAcct.host == null || parsedAcct.host.toLowerCase() === localHost.toLowerCase();
+			const isLocal = normalizedHost == null;
 			if (hydrated == null && isMissingUserError(err) && isLocal && parsedAcct.username.toLowerCase().startsWith('ch_')) {
 				const channel = await pakkiApi<Misskey.entities.Channel>('channels/show', {
 					handle: parsedAcct.username,
@@ -225,7 +274,7 @@ export function usePakkiUserLoader(acct: string, restoredUser?: Misskey.entities
 			}
 			setErrorKind(isMissingUserError(err) ? 'notFound' : 'error');
 		}
-	}, [bridge, getServerContextUser, parsedAcct.host, parsedAcct.username]);
+	}, [bridge, normalizedHost, parsedAcct.username, resolveMatchingContextUser]);
 
 	useEffect(() => {
 		const preserve = preserveInitialRef.current;
@@ -334,9 +383,32 @@ export type PakkiUserProfileReturn = {
 	activeTab: PakkiUserTabKey;
 	subTabs: Partial<Record<PakkiUserTabKey, PakkiUserNotesSubTab>>;
 	notes: Map<string, PakkiUserSavedNoteFeed>;
+	reactions?: PakkiUserSavedReactionsFeed;
+	clips?: PakkiPaginatorSnapshot<Misskey.entities.Clip>;
+	lists?: PakkiUserSavedListsState;
 };
 
 const MAX_SAVED_USER_PROFILES = 10;
+
+function readHistoryNavIdx(): number | null {
+	if (typeof window === 'undefined') return null;
+	const idx = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
+	return typeof idx === 'number' && Number.isFinite(idx) ? idx : null;
+}
+
+function storeSavedUserProfile(
+	savedProfiles: Map<string, PakkiUserProfileReturn>,
+	key: string,
+	entry: PakkiUserProfileReturn,
+): void {
+	savedProfiles.delete(key);
+	savedProfiles.set(key, entry);
+	while (savedProfiles.size > MAX_SAVED_USER_PROFILES) {
+		const oldest = savedProfiles.keys().next().value;
+		if (oldest === undefined) break;
+		savedProfiles.delete(oldest);
+	}
+}
 
 export type PakkiUserPageProps = {
 	acct: string;
@@ -348,8 +420,11 @@ export type PakkiUserPageProps = {
 };
 
 export function PakkiUserPage(props: PakkiUserPageProps) {
+	const snapshot = useOptionalPakkiSnapshot();
+	const activeLocalHost = snapshot?.localHost ?? localHost;
+	const normalizedKey = normalizePakkiUserAcctKey(props.acct, activeLocalHost);
 	return h(PakkiUserPageInner, {
-		key: props.acct,
+		key: normalizedKey,
 		...props,
 	});
 }
@@ -365,11 +440,12 @@ function PakkiUserPageInner({
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
+	const activeLocalHost = snapshot?.localHost ?? localHost;
 
-	const acctKey = useMemo(() => {
-		const p = parsePakkiUserAcct(acct);
-		return `${p.username.toLowerCase()}@${(p.host ?? '').toLowerCase()}`;
-	}, [acct]);
+	const acctKey = useMemo(
+		() => normalizePakkiUserAcctKey(acct, activeLocalHost),
+		[acct, activeLocalHost],
+	);
 
 	const [savedReturn] = useState<PakkiUserProfileReturn | null>(() => {
 		if (!savedProfiles) return null;
@@ -380,66 +456,181 @@ function PakkiUserPageInner({
 		return entry;
 	});
 
+	const mountedCacheVersionRef = useRef(getPakkiTimelineCacheVersion());
+
 	const {
 		parsedAcct,
 		user,
-		setUser,
-		patchUser,
+		setUser: setLoaderUser,
+		patchUser: patchLoaderUser,
 		loading,
 		errorKind,
 		retry,
 		refresh,
-	} = usePakkiUserLoader(acct, savedReturn?.user);
+	} = usePakkiUserLoader(acct, savedReturn?.user, {
+		localHost: activeLocalHost,
+		onUserFetched: () => {
+			mountedCacheVersionRef.current = getPakkiTimelineCacheVersion();
+		},
+	});
+
+	const latestUserRef = useRef(user);
+	latestUserRef.current = user;
+
+	const setUser = useCallback((next: Misskey.entities.UserDetailed | null) => {
+		const prev = latestUserRef.current;
+		if (!(prev?.isLocked && next && prev.isFollowing !== next.isFollowing)) {
+			mountedCacheVersionRef.current = getPakkiTimelineCacheVersion();
+		}
+		setLoaderUser(next);
+	}, [setLoaderUser]);
+
+	const patchUser = useCallback((patch: Partial<Misskey.entities.UserDetailed>) => {
+		const prev = latestUserRef.current;
+		if (!(prev?.isLocked && patch.isFollowing !== undefined && prev.isFollowing !== patch.isFollowing)) {
+			mountedCacheVersionRef.current = getPakkiTimelineCacheVersion();
+		}
+		patchLoaderUser(patch);
+	}, [patchLoaderUser]);
 
 	const initialNotes = useMemo(() => new Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>(), [user?.id]);
 	const savedSession = useMemo<PakkiUserSavedSession | undefined>(() => (
 		savedProfiles
-			? { subTabs: { ...savedReturn?.subTabs }, notes: new Map(savedReturn?.notes) }
+			? {
+				subTabs: { ...savedReturn?.subTabs },
+				notes: new Map(savedReturn?.notes),
+				reactions: savedReturn?.reactions,
+				clips: savedReturn?.clips,
+				lists: savedReturn?.lists,
+				flushers: new Set(),
+			}
 			: undefined
 	), [savedProfiles, savedReturn]);
 	const [activeTab, setActiveTab] = useState<PakkiUserTabKey>(() => (
 		page != null ? resolvePakkiUserTab(page) : (savedReturn?.activeTab ?? resolvePakkiUserTab(page))
 	));
-	const latestUserRef = useRef(user);
-	latestUserRef.current = user;
 	const latestTabRef = useRef(activeTab);
 	latestTabRef.current = activeTab;
-	const mountedCacheVersionRef = useRef(getPakkiTimelineCacheVersion());
+	const activeHistoryKeyRef = useRef<string>(historyKey());
+	const activeNavIdxRef = useRef<number | null>(readHistoryNavIdx());
+	const prevCommittedTabRef = useRef<PakkiUserTabKey>(activeTab);
+
+	const isMatchingProfileRoutePath = useCallback((fullPath: string | undefined): boolean => {
+		if (!fullPath) return false;
+		const clean = stripQueryAndHash(fullPath);
+		if (!clean.startsWith('/@')) return false;
+		const segments = clean.slice(2).split('/').filter(Boolean);
+		if (!segments[0] || segments[1] === 'following' || segments[1] === 'followers' || segments[1] === 'pages') {
+			return false;
+		}
+		return normalizePakkiUserAcctKey(segments[0], activeLocalHost) === acctKey;
+	}, [acctKey, activeLocalHost]);
+
+	const syncActiveHistoryEntry = useCallback((tabForOutgoingSnapshot: PakkiUserTabKey) => {
+		if (!savedProfiles || !savedSession) return;
+		const nextHKey = historyKey();
+		const nextNavIdx = readHistoryNavIdx();
+		const prevHKey = activeHistoryKeyRef.current;
+		const prevNavIdx = activeNavIdxRef.current;
+		if (nextHKey === prevHKey) {
+			activeNavIdxRef.current = nextNavIdx;
+			return;
+		}
+		const pushedSubRoute = prevNavIdx != null && nextNavIdx != null && nextNavIdx > prevNavIdx;
+		if (pushedSubRoute) {
+			const currentUser = latestUserRef.current;
+			if (currentUser && mountedCacheVersionRef.current === getPakkiTimelineCacheVersion()) {
+				for (const flush of savedSession.flushers ?? []) flush();
+				storeSavedUserProfile(savedProfiles, prevHKey, {
+					acctKey,
+					cacheVersion: mountedCacheVersionRef.current,
+					user: currentUser,
+					activeTab: tabForOutgoingSnapshot,
+					subTabs: { ...savedSession.subTabs },
+					notes: new Map(savedSession.notes),
+					reactions: savedSession.reactions,
+					clips: savedSession.clips,
+					lists: savedSession.lists,
+				});
+			}
+		} else {
+			savedProfiles.delete(prevHKey);
+		}
+		activeHistoryKeyRef.current = nextHKey;
+		activeNavIdxRef.current = nextNavIdx;
+		savedProfiles.delete(nextHKey);
+	}, [acctKey, savedProfiles, savedSession]);
 
 	useLayoutEffect(() => {
 		if (!savedProfiles || !savedSession) return;
-		const hKey = historyKey();
-		const mountedCacheVersion = mountedCacheVersionRef.current;
-		savedProfiles.delete(hKey);
+		const initialHKey = historyKey();
+		activeHistoryKeyRef.current = initialHKey;
+		activeNavIdxRef.current = readHistoryNavIdx();
+		savedProfiles.delete(initialHKey);
+
+		const onHistoryKeyChange = () => {
+			const liveWindowPath = typeof window !== 'undefined'
+				? `${window.location.pathname}${window.location.search}${window.location.hash}`
+				: undefined;
+			if (isMatchingProfileRoutePath(liveWindowPath)) {
+				syncActiveHistoryEntry(latestTabRef.current);
+			}
+		};
+		if (typeof window !== 'undefined') {
+			window.addEventListener('pakki:history-key-change', onHistoryKeyChange);
+		}
 		return () => {
+			if (typeof window !== 'undefined') {
+				window.removeEventListener('pakki:history-key-change', onHistoryKeyChange);
+			}
 			const currentUser = latestUserRef.current;
-			if (!currentUser || mountedCacheVersion !== getPakkiTimelineCacheVersion()) return;
-			savedProfiles.set(hKey, {
+			const currentCacheVersion = getPakkiTimelineCacheVersion();
+			if (!currentUser || mountedCacheVersionRef.current !== currentCacheVersion) return;
+			for (const flush of savedSession.flushers ?? []) flush();
+			storeSavedUserProfile(savedProfiles, activeHistoryKeyRef.current, {
 				acctKey,
-				cacheVersion: mountedCacheVersion,
+				cacheVersion: mountedCacheVersionRef.current,
 				user: currentUser,
 				activeTab: latestTabRef.current,
 				subTabs: savedSession.subTabs,
 				notes: savedSession.notes,
+				reactions: savedSession.reactions,
+				clips: savedSession.clips,
+				lists: savedSession.lists,
 			});
-			while (savedProfiles.size > MAX_SAVED_USER_PROFILES) {
-				const oldest = savedProfiles.keys().next().value;
-				if (oldest === undefined) break;
-				savedProfiles.delete(oldest);
-			}
 		};
-	}, [acctKey, savedProfiles, savedSession]);
+	}, [acctKey, isMatchingProfileRoutePath, savedProfiles, savedSession, syncActiveHistoryEntry]);
+
+	useLayoutEffect(() => {
+		if (!savedProfiles || !savedSession) return;
+		const livePath = snapshot?.fullPath ?? (
+			typeof window !== 'undefined'
+				? `${window.location.pathname}${window.location.search}${window.location.hash}`
+				: undefined
+		);
+		if (isMatchingProfileRoutePath(livePath)) {
+			syncActiveHistoryEntry(prevCommittedTabRef.current);
+		}
+		prevCommittedTabRef.current = activeTab;
+	}, [activeTab, isMatchingProfileRoutePath, page, savedProfiles, savedSession, snapshot?.fullPath, syncActiveHistoryEntry]);
 	const lastSelfNavigatedPathRef = useRef<string | null>(null);
 	const prevSnapshotPathRef = useRef<string | undefined>(snapshot?.fullPath);
 
+	const prevPagePropRef = useRef(page);
 	useEffect(() => {
+		if (prevPagePropRef.current === page) return;
+		prevPagePropRef.current = page;
 		setActiveTab(resolvePakkiUserTab(page));
 	}, [page]);
 
 	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
+	const normalizedParsedHost = useMemo(
+		() => normalizePakkiAcctHost(parsedAcct.host, activeLocalHost),
+		[activeLocalHost, parsedAcct.host],
+	);
 	const canonicalAcct = user
 		? formatAcct(user)
-		: (parsedAcct.host ? `${parsedAcct.username}@${parsedAcct.host}` : parsedAcct.username);
+		: (normalizedParsedHost ? `${parsedAcct.username}@${normalizedParsedHost}` : parsedAcct.username);
 
 	useEffect(() => {
 		if (!page || !canonicalAcct) return;

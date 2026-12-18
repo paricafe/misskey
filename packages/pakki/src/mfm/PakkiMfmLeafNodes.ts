@@ -19,7 +19,7 @@ import { resolveExternalLink } from '@/runtime/external-link.js';
 import { usePakkiSnapshotField } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
-import { toUnicodeHost } from './instance-info.js';
+import { normalizeAsciiHost, toUnicodeHost } from './instance-info.js';
 import {
 	copyMfmText,
 	resolveMfmLocalHost,
@@ -218,7 +218,8 @@ export function PakkiMention({
 	const navigate = usePakkiMfmNavigate(mfmCtx);
 
 	const unicodeHost = toUnicodeHost(host);
-	const canonical = host === localHost ? `@${username}` : `@${username}@${unicodeHost}`;
+	const isLocalMention = normalizeAsciiHost(host) === normalizeAsciiHost(localHost);
+	const canonical = isLocalMention ? `@${username}` : `@${username}@${unicodeHost}`;
 	const to = `/${canonical}`;
 	const currentUser = mfmCtx?.currentUser;
 	const isMe = currentUser != null && (

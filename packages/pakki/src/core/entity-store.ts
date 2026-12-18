@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
+import { host as localHost } from '@@/js/config.js';
 import { applyOverlayNoteReaction } from '@@/js/note-reaction-outbox.js';
 import { clearPakkiDecodedImages } from './decoded-image-cache.js';
 import {
@@ -235,10 +236,35 @@ export function getPakkiUser(userId: string | null | undefined): PakkiStoredUser
 	return usersById.get(userId);
 }
 
+function normalizeStoredAcctHost(rawHost: string | null | undefined): string | undefined {
+	if (!rawHost) return undefined;
+	const trimmed = rawHost.trim();
+	if (!trimmed) return undefined;
+	let ascii: string;
+	try {
+		ascii = new URL(`https://${trimmed}`).host.toLowerCase();
+	} catch {
+		ascii = trimmed.toLowerCase();
+	}
+	if (!ascii) return undefined;
+	if (localHost) {
+		let localAscii: string;
+		try {
+			localAscii = new URL(`https://${localHost}`).host.toLowerCase();
+		} catch {
+			localAscii = localHost.toLowerCase();
+		}
+		if (ascii === localAscii) return undefined;
+	}
+	return ascii;
+}
+
 export function findPakkiUserByAcct(acct: string): PakkiStoredUser | undefined {
-	const [username, host] = acct.toLowerCase().split('@');
+	const [rawUsername = '', rawHost] = acct.split('@');
+	const username = rawUsername.toLowerCase();
+	const host = normalizeStoredAcctHost(rawHost);
 	for (const user of usersById.values()) {
-		if (user.username.toLowerCase() === username && user.host?.toLowerCase() === host) return user;
+		if (user.username.toLowerCase() === username && normalizeStoredAcctHost(user.host) === host) return user;
 	}
 	return undefined;
 }

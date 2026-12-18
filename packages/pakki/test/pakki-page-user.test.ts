@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { clearPakkiEntityStore, getPakkiNote } from '../src/core/entity-store.js';
+import { clearPakkiEntityStore, getPakkiNote, invalidatePakkiTimelineCache } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
@@ -1271,6 +1271,177 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 			await act(async () => {
 				pendingUserShow.resolve(alice);
 				pendingNotesFetch.resolve([]);
+			});
+		} finally {
+			window.history.replaceState(prevState, '');
+		}
+	});
+
+	it('restores other-user profiles synchronously on back after tab replaceState, reactions tab browse, IDN/mixed-case/localHost acct, and follow cache bump without showing PakkiLoading', async () => {
+		const prevState = window.history.state;
+		try {
+			// 1. Remote IDN / mixed-case user entered via Unicode @mention + tab replaceState + follow cache bump
+			const remoteBob = makeUserDetailed({
+				id: 'u-remote-bob',
+				username: 'bob',
+				host: 'xn--wgv71a119e.jp',
+				name: 'Remote Bob',
+				isFollowing: false,
+				isLocked: false,
+				publicReactions: true,
+			});
+			const bobNote = makeNote({
+				id: 'n-bob-1',
+				userId: remoteBob.id,
+				user: remoteBob,
+				text: 'Remote Bob note 1',
+			});
+			const bobReactedNote = makeNote({
+				id: 'n-bob-rx-1',
+				userId: remoteBob.id,
+				user: remoteBob,
+				text: 'Remote Bob reacted post',
+			});
+
+			let holdReturnRequests = false;
+			const heldUserShow = Promise.withResolvers<Misskey.entities.UserDetailed>();
+			const heldNotes = Promise.withResolvers<Misskey.entities.Note[]>();
+			const heldReactions = Promise.withResolvers<unknown[]>();
+
+			installRuntimeMock((endpoint) => {
+				if (endpoint === 'users/show') {
+					return holdReturnRequests ? heldUserShow.promise : remoteBob;
+				}
+				if (endpoint === 'users/notes') {
+					return holdReturnRequests ? heldNotes.promise : [bobNote];
+				}
+				if (endpoint === 'users/reactions') {
+					return holdReturnRequests ? heldReactions.promise : [{
+						id: 'rx-bob-1',
+						createdAt: '2026-04-01T12:00:00.000Z',
+						user: remoteBob,
+						type: '❤️',
+						note: bobReactedNote,
+					}];
+				}
+				if (endpoint === 'following/create') {
+					invalidatePakkiTimelineCache();
+					return { ...remoteBob, isFollowing: true };
+				}
+				return [];
+			});
+
+			const savedProfiles = new Map<string, PakkiUserProfileReturn>();
+			let currentPath = '/@Bob@日本語.jp';
+			const tb = makeTestBridge({ fullPath: currentPath, alwaysConfirmFollow: false, enableInfiniteScroll: false }, {
+				navigate: (nextPath, opts) => {
+					currentPath = nextPath;
+					const curIdx = (window.history.state as { pakkiNavIdx?: number } | null)?.pakkiNavIdx ?? 1;
+					if (opts?.mode === 'replace') {
+						window.history.replaceState({ pakkiKey: `${nextPath}#replaced`, pakkiNavIdx: curIdx }, '');
+						window.dispatchEvent(new window.Event('pakki:history-key-change'));
+					} else {
+						window.history.pushState({ pakkiKey: `${nextPath}#pushed`, pakkiNavIdx: curIdx + 1 }, '');
+					}
+					tb.emitSnapshot({ fullPath: nextPath });
+				},
+			});
+
+			window.history.replaceState({ pakkiKey: '/@Bob@日本語.jp#initial', pakkiNavIdx: 1 }, '');
+			const host = mount(withProviders(
+				createElement(PakkiUserPage, { acct: 'Bob@日本語.jp', savedProfiles }),
+				{ bridge: tb.bridge },
+			));
+			const root = roots.at(-1)!;
+			await flushAsync();
+			expect(host.textContent).toContain('Remote Bob note 1');
+
+			// Follow Bob on his profile (bumps timelineCacheVersion via following/create)
+			const followBtn = host.querySelector<HTMLButtonElement>('[data-pakki-follow-btn="true"]');
+			expect(followBtn).not.toBeNull();
+			await act(async () => { clickEl(followBtn); });
+			await flushAsync();
+
+			// Switch to Reactions tab (triggers navigate with mode: 'replace' -> mutates pakkiKey!)
+			const reactionsTabBtn = Array.from(host.querySelectorAll('button')).find((b) => b.querySelector('.ti-mood-happy'));
+			expect(reactionsTabBtn).not.toBeUndefined();
+			await act(async () => { clickEl(reactionsTabBtn); });
+			await flushAsync();
+			expect(host.querySelector('[data-pakki-user-reaction="rx-bob-1"]')).not.toBeNull();
+			const replacedHistoryKey = (window.history.state as { pakkiKey?: string }).pakkiKey!;
+			expect(replacedHistoryKey).toContain('#replaced');
+
+			// Click into a note detail page -> unmounts PakkiUserPage
+			act(() => {
+				window.history.replaceState({ pakkiKey: '/notes/n-bob-rx-1#detail', pakkiNavIdx: 2 }, '');
+				tb.emitSnapshot({ fullPath: '/notes/n-bob-rx-1' });
+				root.render(createElement('div', null, 'note-detail'));
+			});
+			expect(savedProfiles.has(replacedHistoryKey)).toBe(true);
+
+			// Press Back while all network endpoints are stalled: Frame 0 must render zero PakkiLoading spinners!
+			holdReturnRequests = true;
+			act(() => {
+				window.history.replaceState({ pakkiKey: replacedHistoryKey, pakkiNavIdx: 1 }, '');
+				tb.emitSnapshot({ fullPath: currentPath });
+				root.render(withProviders(
+					createElement(PakkiUserPage, { acct: 'Bob@日本語.jp', page: 'reactions', savedProfiles }),
+					{ bridge: tb.bridge },
+				));
+			});
+			expect(host.querySelector('[role="status"]')).toBeNull();
+			expect(host.querySelector('[data-pakki-user-reaction="rx-bob-1"]')).not.toBeNull();
+			expect(host.textContent).toContain('Remote Bob reacted post');
+
+			await act(async () => {
+				heldUserShow.resolve({ ...remoteBob, isFollowing: true });
+				heldNotes.resolve([bobNote]);
+				heldReactions.resolve([]);
+			});
+
+			// 2. Explicit localHost URL (/@charlie@example.com where users/show returns host: null)
+			holdReturnRequests = false;
+			const localCharlie = makeUserDetailed({ id: 'u-charlie', username: 'charlie', host: null, name: 'Local Charlie' });
+			const charlieNote = makeNote({ id: 'n-charlie-1', userId: localCharlie.id, user: localCharlie, text: 'Charlie local post' });
+			const heldCharlieShow = Promise.withResolvers<Misskey.entities.UserDetailed>();
+			const heldCharlieNotes = Promise.withResolvers<Misskey.entities.Note[]>();
+			installRuntimeMock((endpoint) => {
+				if (endpoint === 'users/show') return holdReturnRequests ? heldCharlieShow.promise : localCharlie;
+				if (endpoint === 'users/notes') return holdReturnRequests ? heldCharlieNotes.promise : [charlieNote];
+				return [];
+			});
+
+			window.history.replaceState({ pakkiKey: '/@charlie@example.com#10', pakkiNavIdx: 1 }, '');
+			const tbLocal = makeTestBridge({ fullPath: '/@charlie@example.com', localHost: 'example.com', enableInfiniteScroll: false });
+			act(() => {
+				root.render(withProviders(
+					createElement(PakkiUserPage, { acct: 'charlie@example.com', savedProfiles }),
+					{ bridge: tbLocal.bridge },
+				));
+			});
+			await flushAsync();
+			expect(host.textContent).toContain('Charlie local post');
+
+			act(() => {
+				window.history.replaceState({ pakkiKey: '/notes/n-charlie-1#11', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'charlie-note-detail'));
+			});
+
+			holdReturnRequests = true;
+			act(() => {
+				window.history.replaceState({ pakkiKey: '/@charlie@example.com#10', pakkiNavIdx: 1 }, '');
+				root.render(withProviders(
+					createElement(PakkiUserPage, { acct: 'charlie@example.com', savedProfiles }),
+					{ bridge: tbLocal.bridge },
+				));
+			});
+			expect(host.querySelector('[role="status"]')).toBeNull();
+			expect(host.querySelector('[data-pakki-user-profile-card="u-charlie"]')).not.toBeNull();
+			expect(host.textContent).toContain('Charlie local post');
+
+			await act(async () => {
+				heldCharlieShow.resolve(localCharlie);
+				heldCharlieNotes.resolve([charlieNote]);
 			});
 		} finally {
 			window.history.replaceState(prevState, '');

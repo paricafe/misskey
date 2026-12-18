@@ -170,6 +170,7 @@ function finalizePeerUnwind(): void {
 	}
 	currentHistoryIdx = depth + queuedPushes.length;
 	if (currentHistoryIdx) discardForward = false;
+	window.dispatchEvent(new window.Event('pakki:history-key-change'));
 }
 
 function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): void {
@@ -493,6 +494,7 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 			window.history.go(-unwindSteps);
 		} else {
 			window.history.replaceState({ pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: 0 }, '', normalized);
+			window.dispatchEvent(new window.Event('pakki:history-key-change'));
 		}
 	} else {
 		const nextIdx = mode === 'replace' ? currentHistoryIdx : currentHistoryIdx + 1;
@@ -503,6 +505,7 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 		const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
 		if (mode === 'replace' || window.history.state?.pakkiOverlay != null) {
 			window.history.replaceState(state, '', normalized);
+			window.dispatchEvent(new window.Event('pakki:history-key-change'));
 		} else {
 			window.history.pushState(state, '', normalized);
 		}

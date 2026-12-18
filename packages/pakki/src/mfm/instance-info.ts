@@ -14,6 +14,16 @@ const MAX_INSTANCE_CACHE = 100;
 const remoteInstanceCache = new Map<string, Misskey.entities.FederationInstance>();
 const remoteInstanceInflight = new Map<string, Promise<Misskey.entities.FederationInstance | null>>();
 
+export function normalizeAsciiHost(host: string): string {
+	const trimmed = host.trim();
+	if (!trimmed) return '';
+	try {
+		return new URL(`https://${trimmed}`).host.toLowerCase();
+	} catch {
+		return trimmed.toLowerCase();
+	}
+}
+
 export function toUnicodeHost(host: string): string {
 	try {
 		const parsed = parseUrlForDisplay(`https://${host}`);

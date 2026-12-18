@@ -46,9 +46,23 @@ export type PakkiUserSavedNoteFeed = {
 	list: PakkiVirtualListSnapshot | null;
 };
 
+export type PakkiUserSavedReactionsFeed = {
+	page: PakkiPaginatorSnapshot<Misskey.entities.NoteReactionWithNote>;
+	forbidden: boolean;
+};
+
+export type PakkiUserSavedListsState = {
+	items: Misskey.entities.UserList[];
+	remoteRestricted: boolean;
+};
+
 export type PakkiUserSavedSession = {
 	subTabs: Partial<Record<PakkiUserTabKey, PakkiUserNotesSubTab>>;
 	notes: Map<string, PakkiUserSavedNoteFeed>;
+	reactions?: PakkiUserSavedReactionsFeed;
+	clips?: PakkiPaginatorSnapshot<Misskey.entities.Clip>;
+	lists?: PakkiUserSavedListsState;
+	flushers?: Set<() => void>;
 };
 
 export const PakkiUserPaneContext = createContext<(PakkiTabPaneState & {
@@ -252,13 +266,18 @@ function PakkiUserNotesPane({
 
 	useLayoutEffect(() => {
 		if (!savedSession) return;
-		return () => {
+		const flush = () => {
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
-			if (fetching || error || items.length === 0) return;
+			if (fetching || error) return;
 			savedSession.notes.set(paneNoteKey, {
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
 				list: listSnapshot.current,
 			});
+		};
+		savedSession.flushers?.add(flush);
+		return () => {
+			savedSession.flushers?.delete(flush);
+			flush();
 		};
 	}, [paneNoteKey, savedSession]);
 
@@ -294,19 +313,42 @@ function PakkiUserNotesPane({
 function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
+	const rawPane = useContext(PakkiUserPaneContext);
+	const savedSession = rawPane?.savedSession;
+	const [savedReactions] = useState(() => savedSession?.reactions ?? null);
 	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
 	const canViewReactions = isPakkiUserReactionsVisibleForMe(user, viewer);
-	const [forbidden, setForbidden] = useState(false);
+	const [forbidden, setForbidden] = useState(() => savedReactions?.forbidden ?? false);
+	const forbiddenRef = useRef(forbidden);
+	forbiddenRef.current = forbidden;
+	const prevReactionAccessKeyRef = useRef(`${user.id}:${canViewReactions ? '1' : '0'}`);
 
 	useEffect(() => {
+		const nextKey = `${user.id}:${canViewReactions ? '1' : '0'}`;
+		if (prevReactionAccessKeyRef.current === nextKey) return;
+		prevReactionAccessKeyRef.current = nextKey;
 		setForbidden(false);
 	}, [user.id, canViewReactions]);
 
+	const resumeReactions = useMemo(() => {
+		if (!savedReactions || savedReactions.forbidden) return undefined;
+		const restore = (items: Misskey.entities.NoteReactionWithNote[]) => items.map((item) => {
+			const liveNote = getPakkiNote(item.note.id);
+			return liveNote && liveNote !== item.note ? { ...item, note: liveNote } : item;
+		});
+		return {
+			...savedReactions.page,
+			items: restore(savedReactions.page.items),
+			aheadQueueItems: restore(savedReactions.page.aheadQueueItems),
+		};
+	}, [savedReactions]);
+
 	const paginator = usePakkiPaginator<Misskey.entities.NoteReactionWithNote>({
 		endpoint: 'users/reactions',
+		resume: resumeReactions,
 		initialLimit: 20,
 		subsequentLimit: 20,
-		enabled: canViewReactions,
+		enabled: canViewReactions && !savedReactions?.forbidden,
 		reloadKey: user.id,
 		params: () => ({
 			userId: user.id,
@@ -333,6 +375,25 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 			return items;
 		},
 	});
+	const paginatorRef = useRef(paginator);
+	paginatorRef.current = paginator;
+
+	useLayoutEffect(() => {
+		if (!savedSession) return;
+		const flush = () => {
+			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
+			if (fetching || (error && !forbiddenRef.current)) return;
+			savedSession.reactions = {
+				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
+				forbidden: forbiddenRef.current,
+			};
+		};
+		savedSession.flushers?.add(flush);
+		return () => {
+			savedSession.flushers?.delete(flush);
+			flush();
+		};
+	}, [savedSession]);
 
 	const pane = usePakkiUserPane(!paginator.fetching || !canViewReactions || forbidden);
 	if (!canViewReactions || forbidden) {
@@ -347,7 +408,7 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 		'data-pakki-user-tab-panel': 'reactions',
 	},
 	paginator.fetching
-		? h(PakkiLoading)
+		? (pane?.visible === false ? null : h(PakkiLoading))
 		: paginator.error
 			? h(PakkiResult, { type: 'error' },
 				h(PakkiButton, {
@@ -386,9 +447,13 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 
 function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 	const bridge = useOptionalPakkiBridge();
+	const rawPane = useContext(PakkiUserPaneContext);
+	const savedSession = rawPane?.savedSession;
+	const [savedClips] = useState(() => savedSession?.clips);
 
 	const paginator = usePakkiPaginator<Misskey.entities.Clip>({
 		endpoint: 'users/clips',
+		resume: savedClips,
 		initialLimit: 20,
 		subsequentLimit: 20,
 		reloadKey: user.id,
@@ -396,6 +461,22 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 			userId: user.id,
 		}),
 	});
+	const paginatorRef = useRef(paginator);
+	paginatorRef.current = paginator;
+
+	useLayoutEffect(() => {
+		if (!savedSession) return;
+		const flush = () => {
+			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
+			if (fetching || error) return;
+			savedSession.clips = { items, aheadQueueItems, canFetchOlder, canFetchNewer };
+		};
+		savedSession.flushers?.add(flush);
+		return () => {
+			savedSession.flushers?.delete(flush);
+			flush();
+		};
+	}, [savedSession]);
 
 	const pane = usePakkiUserPane(!paginator.fetching);
 	const handleNavigate = useCallback((ev: ReactMouseEvent<HTMLAnchorElement>, path: string) => {
@@ -409,7 +490,7 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 		'data-pakki-user-tab-panel': 'clips',
 	},
 	paginator.fetching
-		? h(PakkiLoading)
+		? (pane?.visible === false ? null : h(PakkiLoading))
 		: paginator.error
 			? h(PakkiResult, { type: 'error' },
 				h(PakkiButton, {
@@ -451,15 +532,42 @@ function PakkiUserListsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
+	const rawPane = useContext(PakkiUserPaneContext);
+	const savedSession = rawPane?.savedSession;
+	const [savedLists] = useState(() => savedSession?.lists ?? null);
+	const resumedListsRef = useRef(savedLists != null);
 	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
 	const isOwnProfile = isViewerMatchingPakkiUser(user, viewer);
-	const [lists, setLists] = useState<Misskey.entities.UserList[]>([]);
-	const [loading, setLoading] = useState<boolean>(user.host == null);
+	const [lists, setLists] = useState<Misskey.entities.UserList[]>(() => savedLists?.items ?? []);
+	const [loading, setLoading] = useState<boolean>(() => savedLists == null && user.host == null);
 	const [error, setError] = useState(false);
-	const [remoteRestricted, setRemoteRestricted] = useState(false);
+	const [remoteRestricted, setRemoteRestricted] = useState(() => savedLists?.remoteRestricted ?? false);
 	const [reloadSeq, setReloadSeq] = useState(0);
+	const listsStateRef = useRef({ lists, loading, error, remoteRestricted });
+	listsStateRef.current = { lists, loading, error, remoteRestricted };
+
+	useLayoutEffect(() => {
+		if (!savedSession) return;
+		const flush = () => {
+			const cur = listsStateRef.current;
+			if (cur.loading || cur.error) return;
+			savedSession.lists = {
+				items: cur.lists,
+				remoteRestricted: cur.remoteRestricted,
+			};
+		};
+		savedSession.flushers?.add(flush);
+		return () => {
+			savedSession.flushers?.delete(flush);
+			flush();
+		};
+	}, [savedSession]);
 
 	useEffect(() => {
+		if (resumedListsRef.current) {
+			resumedListsRef.current = false;
+			return undefined;
+		}
 		if (user.host != null) {
 			setLists([]);
 			setLoading(false);
@@ -502,7 +610,7 @@ function PakkiUserListsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 		bridge?.actions.navigate(path);
 	}, [bridge]);
 
-	usePakkiUserPane(!loading);
+	const pane = usePakkiUserPane(!loading);
 	if (user.host != null || remoteRestricted) {
 		return h('div', {
 			className: cx('_spacer', styles.tabsSpacer),
@@ -515,7 +623,7 @@ function PakkiUserListsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 		'data-pakki-user-tab-panel': 'lists',
 	},
 	loading
-		? h(PakkiLoading)
+		? (pane?.visible === false ? null : h(PakkiLoading))
 		: error
 			? h(PakkiResult, { type: 'error' },
 				h(PakkiButton, {
