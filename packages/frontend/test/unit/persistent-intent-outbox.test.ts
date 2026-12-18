@@ -503,18 +503,22 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 			sendDelete: async () => {},
 		});
 
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+
 		// First reaction succeeds and writes to localStorage normally.
 		outbox.enqueue({ targetKey: 'note-quota-1', currentConfirmed: null, desired: '👍' });
 		await vi.advanceTimersByTimeAsync(1);
 		expect(outbox.isPending('note-quota-1')).toBe(false);
 
 		// Simulate localStorage hitting quota on subsequent setItem calls while remaining readable.
-		const quotaSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+		const quotaSpy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
 			throw new DOMException('Quota exceeded', 'QuotaExceededError');
 		});
 
 		outbox.enqueue({ targetKey: 'note-quota-2', currentConfirmed: null, desired: '🎉' });
 		await vi.advanceTimersByTimeAsync(1);
+		expect(quotaSpy).toHaveBeenCalled();
+		expect(window.localStorage.getItem(storageKey)).toBeNull();
 		expect(outbox.isPending('note-quota-2')).toBe(true);
 
 		quotaSpy.mockRestore();
@@ -656,11 +660,14 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 		tabA.enqueue({ targetKey: 'note-recover', currentConfirmed: null, desired: '👍' });
 		await vi.advanceTimersByTimeAsync(1);
 
-		const quotaSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+		const quotaSpy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
 			throw new DOMException('Quota exceeded', 'QuotaExceededError');
 		});
 		tabA.enqueue({ targetKey: 'note-recover', currentConfirmed: null, desired: '🎉' });
 		await vi.advanceTimersByTimeAsync(1);
+		expect(quotaSpy).toHaveBeenCalled();
+		const stalePersisted = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as Array<{ targetKey: string; desired: string }>;
+		expect(stalePersisted.find((r) => r.targetKey === 'note-recover')?.desired).toBe('👍');
 		quotaSpy.mockRestore();
 
 		// Subsequent retry while network is still down backfills 🎉 into recovered localStorage.
