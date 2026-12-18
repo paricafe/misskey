@@ -23,8 +23,8 @@ import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motio
 import { cx, h } from '../shell/h.js';
 import { panelDuration, useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { followPakkiPopupAnchor, getPakkiPopupOrigin, getPakkiPopupViewport } from './popup-anchor.js';
-import { followComposeViewport } from './compose-viewport.js';
-import type { ComposeViewportInitialMetrics } from './compose-viewport.js';
+import { acquirePakkiOverlayViewport, followComposeViewport } from './compose-viewport.js';
+import type { ComposeViewportInitialMetrics, PakkiOverlayViewportMetrics } from './compose-viewport.js';
 import {
 	computePakkiAnchoredPosition,
 	computePakkiModalPopupPosition,
@@ -204,6 +204,8 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	const wasShownRef = useRef(false);
 	const closeFiredRef = useRef(false);
 	const initialComposeMetricsRef = useRef<ComposeViewportInitialMetrics | null>(null);
+	const activeViewportPanTopRef = useRef(0);
+	const alignPopupRef = useRef<(() => void) | null>(null);
 
 	const onOpeningRef = useRef(onOpening);
 	onOpeningRef.current = onOpening;
@@ -302,25 +304,93 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	}, [dialogOrigin, fromButton, rendered]);
 
 	useLayoutEffect(() => {
-		if (modalType !== 'dialog' || !rendered) return;
+		if (!rendered) return;
+		const rootEl = rootElRef.current;
 		const surface = contentElRef.current?.firstElementChild;
-		if (!(surface instanceof HTMLElement)) return;
+		const hasSurface = surface instanceof HTMLElement;
 		const isFrozen = () => !isShownRef.current;
 		const metrics = initialComposeMetricsRef.current;
 		initialComposeMetricsRef.current = null;
-		if (docked) return followComposeViewport(surface, dialogOrigin, animated, isFrozen, metrics);
-		if ((resolvedIsSmartphone || resolvedIsTouch) && surface.matches('[data-pakki-compose-dialog], [data-pakki-post-form]')) {
-			return followComposeViewport(surface, null, animated, isFrozen, metrics);
+		if (modalType === 'dialog' && hasSurface) {
+			if (docked) return followComposeViewport(surface, dialogOrigin, animated, isFrozen, metrics);
+			if ((resolvedIsSmartphone || resolvedIsTouch) && surface.matches('[data-pakki-compose-dialog], [data-pakki-post-form]')) {
+				return followComposeViewport(surface, null, animated, isFrozen, metrics);
+			}
 		}
-		return undefined;
-	}, [animated, dialogOrigin, docked, modalType, rendered, resolvedIsSmartphone, resolvedIsTouch]);
+		if (!portal || !rootEl) return undefined;
+
+		let lastRootTop = 0;
+		const handleViewport = (vp: PakkiOverlayViewportMetrics) => {
+			if (!isShownRef.current) {
+				const closePanDelta = vp.top - activeViewportPanTopRef.current;
+				if (Math.abs(closePanDelta) > 0.5) {
+					rootEl.style.setProperty('--pakki-modal-close-pan', `0 ${closePanDelta}px`);
+				} else {
+					rootEl.style.removeProperty('--pakki-modal-close-pan');
+				}
+				return;
+			}
+
+			activeViewportPanTopRef.current = vp.top;
+			rootEl.style.removeProperty('--pakki-modal-close-pan');
+			const vpBottom = Math.max(0, vp.layoutHeight - (vp.top + vp.visibleHeight));
+			const hasKeyboardViewport = vp.keyboardVisible || vp.top > 0 || vpBottom > 0;
+
+			if (modalType === 'dialog') {
+				if (hasKeyboardViewport) {
+					rootEl.style.setProperty('--pakki-modal-vp-top', `${vp.top}px`);
+					rootEl.style.setProperty('--pakki-modal-vp-bottom', `${vpBottom}px`);
+				} else {
+					rootEl.style.removeProperty('--pakki-modal-vp-top');
+					rootEl.style.removeProperty('--pakki-modal-vp-bottom');
+				}
+				return;
+			}
+
+			if (modalType === 'drawer') {
+				if (hasKeyboardViewport) {
+					rootEl.style.setProperty('--pakki-modal-vp-bottom', `${vpBottom}px`);
+				} else {
+					rootEl.style.removeProperty('--pakki-modal-vp-bottom');
+				}
+				const nextMaxHeight = hasKeyboardViewport
+					? Math.min(vp.layoutHeight / 1.5, Math.max(180, vp.visibleHeight - 16))
+					: vp.layoutHeight / 1.5;
+				setPopupStyle((prev) => (prev.fixed && prev.maxHeight === nextMaxHeight
+					? prev
+					: { ...prev, fixed: true, maxHeight: nextMaxHeight }
+				));
+				return;
+			}
+
+			if (mobilePopup && vp.rootTop !== lastRootTop) {
+				lastRootTop = vp.rootTop;
+				alignPopupRef.current?.();
+			}
+		};
+
+		const release = acquirePakkiOverlayViewport(rootEl, { onViewport: handleViewport });
+		return () => {
+			release();
+			rootEl.style.removeProperty('--pakki-modal-vp-top');
+			rootEl.style.removeProperty('--pakki-modal-vp-bottom');
+			rootEl.style.removeProperty('--pakki-modal-close-pan');
+		};
+	}, [animated, dialogOrigin, docked, mobilePopup, modalType, portal, rendered, resolvedIsSmartphone, resolvedIsTouch]);
 
 	const anchorX = anchor.x;
 	const anchorY = anchor.y;
 
 	const alignPopup = useCallback(() => {
 		if (modalType === 'drawer') {
-			const nextMaxHeight = typeof window !== 'undefined' ? window.innerHeight / 1.5 : undefined;
+			const vp = typeof window !== 'undefined' ? window.visualViewport : null;
+			const layoutH = typeof window !== 'undefined' ? window.innerHeight : 0;
+			const visibleH = vp?.height ? Math.min(layoutH, vp.height) : layoutH;
+			const nextMaxHeight = typeof window !== 'undefined'
+				? (layoutH - visibleH > 100
+					? Math.min(layoutH / 1.5, Math.max(180, visibleH - 16))
+					: layoutH / 1.5)
+				: undefined;
 			setPopupStyle((prev) => (prev.fixed && prev.maxHeight === nextMaxHeight
 				? prev
 				: { ...prev, fixed: true, maxHeight: nextMaxHeight }
@@ -330,12 +400,18 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		const content = contentElRef.current;
 		if (modalType === 'dialog' || !content || typeof window === 'undefined') return;
 		if (mobilePopup) {
+			const fixedRoot = rootElRef.current;
+			const rootRect = fixedRoot?.isConnected ? fixedRoot.getBoundingClientRect() : null;
+			const rootLeft = rootRect?.left ?? 0;
+			const rootTop = rootRect?.top ?? 0;
 			const live = liveAnchor?.isConnected ? liveAnchor.getBoundingClientRect() : null;
-			const rect = live?.width && live.height ? live : originRect;
-			const viewport = getPakkiPopupViewport();
+			const rawRect = live?.width && live.height
+				? { left: live.left - rootLeft, top: live.top - rootTop, width: live.width, height: live.height }
+				: originRect;
+			const viewport = getPakkiPopupViewport(fixedRoot);
 			const pos = computePakkiAnchoredPosition({
 				minHeight: popupMinHeight,
-				anchorRect: rect ?? { left: viewport.left + viewport.width / 2, top: viewport.top + viewport.height / 2, width: 0, height: 0 },
+				anchorRect: rawRect ?? { left: viewport.left + viewport.width / 2, top: viewport.top + viewport.height / 2, width: 0, height: 0 },
 				viewport,
 				width: content.offsetWidth,
 				height: content.offsetHeight,
@@ -385,6 +461,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				}
 		));
 	}, [anchorElement, anchorX, anchorY, liveAnchor, mobilePopup, modalType, noOverlap, originRect, popupMinHeight]);
+	alignPopupRef.current = alignPopup;
 
 	useEffect(() => {
 		if (isShown && anchorElement) {

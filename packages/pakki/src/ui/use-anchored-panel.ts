@@ -117,7 +117,10 @@ export function useAnchoredPanel(
 				const button = origin.current;
 				const icon = button?.querySelector(':scope > svg:only-child');
 				const source = button?.isConnected ? (icon ?? button).getBoundingClientRect() : undefined;
-				const visible = source && source.width && source.height && source.bottom > 0 && source.top < window.innerHeight;
+				const vp = window.visualViewport;
+				const minViewportTop = Math.min(0, vp?.offsetTop ?? 0);
+				const maxViewportBottom = Math.max(window.innerHeight, (vp?.offsetTop ?? 0) + (vp?.height || window.innerHeight));
+				const visible = source && source.width && source.height && source.bottom > minViewportTop && source.top < maxViewportBottom;
 				const compositorOnly = isMobileCompositorPreferred();
 				motion = panel.animate(panelFrames(visible ? source : fallback, target, open, compositorOnly), {
 					duration: panelDuration(open, drawer),

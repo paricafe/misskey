@@ -11,6 +11,7 @@ import { h } from '../shell/h.js';
 import { PakkiDialog, PakkiWaitingDialog } from './PakkiDialog.js';
 import { PakkiContextMenu, PakkiPopupMenu } from './PakkiPopupMenu.js';
 import { PakkiToast } from './PakkiToast.js';
+import { resetPakkiOverlayViewportForTest } from './compose-viewport.js';
 import { loadLazyPakkiOverlay, renderLazyPakkiOverlay } from './lazy-overlay.js';
 import { trackPakkiPopupActions } from './popup-anchor.js';
 import { acquirePakkiInert, resetPakkiInertForTest } from './overlay-stack.js';
@@ -85,6 +86,7 @@ export function clearPakkiOverlaysForTest(): void {
 		fn();
 	}
 	resetPakkiInertForTest();
+	resetPakkiOverlayViewportForTest();
 	if (typeof window !== 'undefined' && window.document) {
 		window.document.body?.removeAttribute('inert');
 		window.document.getElementById('misskey_app')?.removeAttribute('inert');

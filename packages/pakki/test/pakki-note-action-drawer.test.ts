@@ -11,6 +11,7 @@ import { computeSpringDampingRatio, setPakkiMotionEnabledGetter } from '../src/c
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { resolveMorphPortalHost } from '../src/mfm/morph-popover-portal.js';
+import { clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
 import * as drawerUtils from '../src/note/pakki-note-drawer-utils.js';
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
@@ -74,8 +75,10 @@ describe('pakki note action drawer & gesture logic', () => {
 		while (containers.length > 0) {
 			containers.pop()?.remove();
 		}
+		clearPakkiOverlaysForTest();
 		window.getSelection?.()?.removeAllRanges();
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 		vi.useRealTimers();
 	});
 
@@ -997,5 +1000,136 @@ describe('pakki note action drawer & gesture logic', () => {
 			if (origUi !== undefined) window.document.body.dataset.ui = origUi;
 			else delete window.document.body.dataset.ui;
 		}
+	});
+
+	it('pins #misskey_app on keyboard search and smoothly animates the lifted note back to its live origin as the keyboard retracts', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+
+		const viewport = Object.assign(new window.EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerWidth', 390);
+		vi.stubGlobal('innerHeight', 844);
+
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		const originNote = window.document.createElement('article');
+		const triggerBtn = window.document.createElement('button');
+		originNote.appendChild(triggerBtn);
+		app.appendChild(originNote);
+		window.document.body.appendChild(app);
+		containers.push(app);
+
+		// Simulate real layout: #misskey_app translate (--pakki-backdrop-offset) shifts originNote's layout-viewport rect
+		// by +backdropOffset so its visual-viewport screen Y (rect.top - viewport.offsetTop) stays stationary at 310px.
+		const BASE_SCREEN_TOP = 310;
+		const readAppOffsetY = () => {
+			const raw = app.style.getPropertyValue('--pakki-backdrop-offset').trim();
+			if (!raw) return 0;
+			const parts = raw.split(/\s+/);
+			return Number.parseFloat(parts[1] ?? '0') || 0;
+		};
+		vi.spyOn(originNote, 'getBoundingClientRect').mockImplementation(() => {
+			const top = BASE_SCREEN_TOP + readAppOffsetY();
+			return new DOMRect(0, top, 390, 170);
+		});
+
+		const onClose = vi.fn();
+		let closeDrawer: (() => void) | null = null;
+		mount(createElement(PakkiNoteActionDrawer, {
+			originEl: originNote,
+			items: [],
+			panel: {
+				label: 'React',
+				trigger: triggerBtn,
+				animation: true,
+				onClosing: () => {},
+				render: (close) => {
+					closeDrawer = close;
+					return createElement('input', { type: 'search', placeholder: 'Search emoji' });
+				},
+			},
+			onClose,
+			renderPortal: true,
+		}));
+
+		// Let initial open spring settle
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+		const stageEl = window.document.body.querySelector<HTMLElement>('[data-pakki-drawer-stage="true"]')!;
+		const drawerRoot = window.document.body.querySelector<HTMLElement>('[data-pakki-note-action-drawer-root="true"]')!;
+		const searchInput = drawerRoot.querySelector<HTMLInputElement>('input[type="search"]')!;
+		expect(originNote.style.opacity).toBe('0');
+
+		const parseStageY = () => {
+			const m = /translate3d\([^,]+,\s*([-\d.]+)px/.exec(stageEl.style.transform);
+			return m ? Number.parseFloat(m[1]!) : Number.NaN;
+		};
+
+		// Focus search input and open virtual keyboard (visualViewport shrinks to 450px and pans offsetTop=56px)
+		act(() => {
+			searchInput.focus();
+			searchInput.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+			viewport.height = 450;
+			viewport.offsetTop = 56;
+			viewport.dispatchEvent(new window.Event('resize'));
+			viewport.dispatchEvent(new window.Event('scroll'));
+			vi.advanceTimersToNextFrame();
+		});
+
+		// Underlying #misskey_app is counter-offset by 56px and pinned to 844px so the page does not shift up on screen
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 56px');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+		expect(originNote.getBoundingClientRect().top - viewport.offsetTop).toBe(BASE_SCREEN_TOP);
+
+		// Advance through smooth keyboard lift spring
+		const liftedMidY = parseStageY();
+		act(() => {
+			vi.advanceTimersByTime(420);
+		});
+		const liftedSettledY = parseStageY();
+		expect(liftedSettledY).toBeLessThan(liftedMidY);
+		// Lifted card screen Y is well above the note's resting screen Y (310 - 14 collar = 296)
+		const liftedScreenY = liftedSettledY - viewport.offsetTop;
+		expect(liftedScreenY).toBeLessThan(BASE_SCREEN_TOP - 40);
+
+		// Dismiss drawer & keyboard simultaneously: keyboard retracts (offsetTop: 56 -> 28 -> 0) WHILE close spring runs
+		act(() => {
+			closeDrawer?.();
+		});
+		// Frame 0 of close must NOT jump away from liftedScreenY
+		expect(parseStageY() - viewport.offsetTop).toBeCloseTo(liftedScreenY, 1);
+
+		act(() => {
+			viewport.offsetTop = 28;
+			viewport.height = 640;
+			viewport.dispatchEvent(new window.Event('scroll'));
+			viewport.dispatchEvent(new window.Event('resize'));
+			vi.advanceTimersByTime(48);
+		});
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 28px');
+		const midCloseScreenY = parseStageY() - viewport.offsetTop;
+		// Card is actively animating back down toward BASE_SCREEN_TOP - collarTop (296), neither frozen nor snapped
+		expect(midCloseScreenY).toBeGreaterThan(liftedScreenY + 15);
+		expect(midCloseScreenY).toBeLessThan(BASE_SCREEN_TOP - 14 - 5);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(originNote.style.opacity).toBe('0');
+
+		// Keyboard finishes retracting to offsetTop=0 before spring finishes
+		act(() => {
+			viewport.offsetTop = 0;
+			viewport.height = 844;
+			viewport.dispatchEvent(new window.Event('scroll'));
+			viewport.dispatchEvent(new window.Event('resize'));
+			vi.advanceTimersByTime(320);
+		});
+
+		expect(onClose).toHaveBeenCalledOnce();
+		expect(originNote.style.opacity).toBe('');
+		// Final stage position landed directly on originNote (top 310 - collarTop 14 = 296) with zero jump
+		expect(parseStageY()).toBeCloseTo(BASE_SCREEN_TOP - 14, 1);
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
 	});
 });

@@ -6,10 +6,17 @@
 const EDGE_GAP = 12;
 const LIFT_MS = 260;
 const KEYBOARD_MOTION_MS = 500;
+const BACKDROP_SETTLE_MAX_MS = 900;
+
+const EDITABLE_FIELD_SELECTOR = [
+	'textarea',
+	'[contenteditable]',
+	'input:not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="image"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"])',
+].join(', ');
 
 function findEditableField(target: EventTarget | null, boundary: HTMLElement): HTMLElement | null {
 	if (!(target instanceof Element)) return null;
-	const field = target.closest<HTMLElement>('textarea, input:not([type]), input[type="text"], [contenteditable]');
+	const field = target.closest<HTMLElement>(EDITABLE_FIELD_SELECTOR);
 	if (!field || !boundary.contains(field) || field.matches(':disabled, [readonly], [contenteditable="false"]')) return null;
 	return field;
 }
@@ -64,6 +71,391 @@ function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
 	};
 }
 
+export type PakkiOverlayViewportMetrics = {
+	now: number;
+	watching: boolean;
+	innerWidth: number;
+	layoutHeight: number;
+	baseWidth: number;
+	baseHeight: number;
+	visibleWidth: number;
+	visibleHeight: number;
+	top: number;
+	left: number;
+	rootTop: number;
+	rootLeft: number;
+	reset: boolean;
+	keyboardVisible: boolean;
+	keyboardToggled: boolean;
+	hadKeyboard: boolean;
+};
+
+export type PakkiOverlayViewportOptions = {
+	initialRootTop?: number | null;
+	onViewport?: (metrics: PakkiOverlayViewportMetrics) => void;
+};
+
+type OverlayViewportLease = {
+	root: HTMLElement | null;
+	initialRootTop: number | null | undefined;
+	onViewport?: (metrics: PakkiOverlayViewportMetrics) => void;
+	unbindRoot?: () => void;
+};
+
+const activeViewportLeases = new Set<OverlayViewportLease>();
+let globalListenersBound = false;
+let boundVisualViewport: VisualViewport | null = null;
+let sharedFrame: number | undefined;
+let settleTimeout: number | undefined;
+let watchUntil = 0;
+let baseWidth = 0;
+let baseHeight = 0;
+let hadKeyboard = false;
+let keyboardVisible = false;
+let checkFixedRootShift = false;
+let lastTop = 0;
+let lastBackdropOffset = 0;
+let lastBackdropHeight = 0;
+let lastTrackedApp: HTMLElement | null = null;
+let settleProbeEl: HTMLDivElement | null = null;
+
+function resolveBackdropApp(): HTMLElement | null {
+	if (typeof window === 'undefined' || !window.document) return null;
+	const app = window.document.getElementById('misskey_app');
+	if (!app) return null;
+	for (const lease of activeViewportLeases) {
+		if (lease.root && app.contains(lease.root)) {
+			return null;
+		}
+	}
+	return app;
+}
+
+function clearBackdropProperties(app: HTMLElement | null): void {
+	if (app) {
+		app.style.removeProperty('--pakki-backdrop-offset');
+		app.style.removeProperty('--pakki-backdrop-height');
+	}
+	if (lastTrackedApp && lastTrackedApp !== app) {
+		lastTrackedApp.style.removeProperty('--pakki-backdrop-offset');
+		lastTrackedApp.style.removeProperty('--pakki-backdrop-height');
+	}
+	lastTrackedApp = null;
+	lastBackdropOffset = 0;
+	lastBackdropHeight = 0;
+}
+
+function removeSettleProbe(): void {
+	if (settleProbeEl) {
+		settleProbeEl.remove();
+		settleProbeEl = null;
+	}
+}
+
+function ensureSettleProbe(): HTMLElement | null {
+	if (typeof window === 'undefined' || !window.document?.body) return null;
+	if (!settleProbeEl || !settleProbeEl.isConnected) {
+		const el = window.document.createElement('div');
+		el.setAttribute('aria-hidden', 'true');
+		el.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;visibility:hidden;';
+		window.document.body.appendChild(el);
+		settleProbeEl = el;
+	}
+	return settleProbeEl;
+}
+
+function teardownGlobalViewportTracking(forceClearBackdrop: boolean): void {
+	if (sharedFrame != null && typeof window !== 'undefined') {
+		window.cancelAnimationFrame(sharedFrame);
+		sharedFrame = undefined;
+	}
+	if (settleTimeout != null && typeof window !== 'undefined') {
+		window.clearTimeout(settleTimeout);
+		settleTimeout = undefined;
+	}
+	if (globalListenersBound && typeof window !== 'undefined') {
+		boundVisualViewport?.removeEventListener('resize', scheduleSharedViewportMeasure);
+		boundVisualViewport?.removeEventListener('scroll', scheduleSharedViewportScroll);
+		window.removeEventListener('resize', scheduleSharedViewportMeasure);
+		window.removeEventListener('scroll', scheduleSharedViewportScroll);
+		globalListenersBound = false;
+		boundVisualViewport = null;
+	}
+	removeSettleProbe();
+	if (forceClearBackdrop) {
+		clearBackdropProperties(typeof window !== 'undefined' ? window.document?.getElementById('misskey_app') : null);
+	}
+	watchUntil = 0;
+	baseWidth = 0;
+	baseHeight = 0;
+	hadKeyboard = false;
+	keyboardVisible = false;
+	checkFixedRootShift = false;
+	lastTop = 0;
+}
+
+function pickReferenceRoot(): { root: HTMLElement | null; initialTop: number | null } {
+	let chosen: OverlayViewportLease | null = null;
+	for (const lease of activeViewportLeases) {
+		if (lease.root?.isConnected) {
+			chosen = lease;
+		}
+	}
+	if (chosen) {
+		const initialTop = chosen.initialRootTop ?? null;
+		chosen.initialRootTop = null;
+		return { root: chosen.root, initialTop };
+	}
+	if (activeViewportLeases.size === 0 && (lastBackdropOffset > 0 || lastBackdropHeight > 0)) {
+		return { root: ensureSettleProbe(), initialTop: null };
+	}
+	return { root: null, initialTop: null };
+}
+
+function measureSharedOverlayViewport(): void {
+	sharedFrame = undefined;
+	if (typeof window === 'undefined') return;
+	if (activeViewportLeases.size === 0 && lastBackdropOffset === 0 && lastBackdropHeight === 0) {
+		teardownGlobalViewportTracking(false);
+		return;
+	}
+
+	const viewport = window.visualViewport;
+	const now = window.performance.now();
+	const watching = now < watchUntil;
+	if (watching) {
+		sharedFrame = window.requestAnimationFrame(measureSharedOverlayViewport);
+	}
+
+	const innerWidth = window.innerWidth;
+	const layoutHeight = window.innerHeight;
+	const vpHeight = viewport?.height;
+	const vpWidth = viewport?.width;
+	const vpOffsetTop = viewport?.offsetTop;
+	const vpOffsetLeft = viewport?.offsetLeft;
+	const vpPageTop = viewport?.pageTop;
+	const scrollY = window.scrollY;
+
+	if (baseWidth === 0 || baseHeight === 0) {
+		baseWidth = innerWidth;
+		baseHeight = layoutHeight;
+	}
+
+	const { root: refRoot, initialTop } = pickReferenceRoot();
+	const needRootRead = initialTop != null
+		|| watching
+		|| checkFixedRootShift
+		|| lastTop !== 0
+		|| lastBackdropOffset !== 0
+		|| scrollY !== 0
+		|| (vpOffsetTop ?? 0) !== 0
+		|| (vpPageTop ?? 0) !== 0;
+
+	let rootTop = 0;
+	let rootLeft = 0;
+	if (initialTop != null) {
+		rootTop = initialTop;
+	} else if (needRootRead && refRoot) {
+		const rect = refRoot.getBoundingClientRect();
+		rootTop = rect.top;
+		rootLeft = rect.left;
+	}
+	checkFixedRootShift = false;
+
+	const shiftY = refRoot || initialTop != null ? -rootTop : 0;
+	const shiftX = refRoot ? -rootLeft : 0;
+	const top = Math.max(0, vpOffsetTop ?? 0, shiftY);
+	const left = Math.max(0, vpOffsetLeft ?? 0, shiftX);
+	lastTop = top;
+
+	const visibleHeight = Math.min(layoutHeight, vpHeight ?? layoutHeight);
+	const visibleWidth = Math.min(innerWidth, vpWidth ?? innerWidth);
+	const reset = innerWidth !== baseWidth || layoutHeight > baseHeight;
+	if (reset) {
+		if (innerWidth !== baseWidth) hadKeyboard = false;
+		baseWidth = innerWidth;
+		baseHeight = layoutHeight;
+	}
+
+	const wasKeyboard = keyboardVisible;
+	keyboardVisible = baseHeight - visibleHeight > 100;
+	const keyboardToggled = keyboardVisible !== wasKeyboard;
+	if (keyboardVisible) hadKeyboard = true;
+
+	// WebKit can pan the whole document or shrink 100dvh when the keyboard opens inside any portal overlay.
+	// Pin and counter-offset #misskey_app continuously—including while the overlay closes and the keyboard retracts.
+	const backdrop = resolveBackdropApp();
+	if (backdrop) {
+		if (lastTrackedApp && lastTrackedApp !== backdrop) {
+			lastTrackedApp.style.removeProperty('--pakki-backdrop-offset');
+			lastTrackedApp.style.removeProperty('--pakki-backdrop-height');
+		}
+		lastTrackedApp = backdrop;
+		const y = viewport?.scale && Math.abs(viewport.scale - 1) > 0.01 ? 0 : Math.max(top, vpPageTop ?? 0, scrollY);
+		const pinnedHeight = keyboardVisible || y > 0 || layoutHeight < baseHeight ? baseHeight : 0;
+		if (lastBackdropOffset !== y) {
+			lastBackdropOffset = y;
+			if (y > 0) backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
+			else backdrop.style.removeProperty('--pakki-backdrop-offset');
+		}
+		if (lastBackdropHeight !== pinnedHeight) {
+			lastBackdropHeight = pinnedHeight;
+			if (pinnedHeight) backdrop.style.setProperty('--pakki-backdrop-height', `${pinnedHeight}px`);
+			else backdrop.style.removeProperty('--pakki-backdrop-height');
+		}
+	} else if (lastTrackedApp) {
+		clearBackdropProperties(null);
+	}
+
+	const metrics: PakkiOverlayViewportMetrics = {
+		now,
+		watching,
+		innerWidth,
+		layoutHeight,
+		baseWidth,
+		baseHeight,
+		visibleWidth,
+		visibleHeight,
+		top,
+		left,
+		rootTop,
+		rootLeft,
+		reset,
+		keyboardVisible,
+		keyboardToggled,
+		hadKeyboard,
+	};
+
+	for (const lease of activeViewportLeases) {
+		lease.onViewport?.(metrics);
+	}
+
+	if (activeViewportLeases.size === 0) {
+		if (!backdrop?.isConnected || (lastBackdropOffset === 0 && lastBackdropHeight === 0)) {
+			teardownGlobalViewportTracking(true);
+		}
+	}
+}
+
+function scheduleSharedViewportMeasure(): void {
+	if (typeof window === 'undefined') return;
+	if (sharedFrame == null) {
+		sharedFrame = window.requestAnimationFrame(measureSharedOverlayViewport);
+	}
+}
+
+function scheduleSharedViewportScroll(): void {
+	checkFixedRootShift = true;
+	scheduleSharedViewportMeasure();
+}
+
+function ensureGlobalViewportListeners(): void {
+	if (globalListenersBound || typeof window === 'undefined') return;
+	globalListenersBound = true;
+	boundVisualViewport = window.visualViewport ?? null;
+	boundVisualViewport?.addEventListener('resize', scheduleSharedViewportMeasure);
+	boundVisualViewport?.addEventListener('scroll', scheduleSharedViewportScroll);
+	window.addEventListener('resize', scheduleSharedViewportMeasure);
+	window.addEventListener('scroll', scheduleSharedViewportScroll);
+}
+
+export function notifyPakkiOverlayInputTransition(): void {
+	if (typeof window === 'undefined') return;
+	watchUntil = Math.max(watchUntil, window.performance.now() + KEYBOARD_MOTION_MS);
+	checkFixedRootShift = true;
+	scheduleSharedViewportMeasure();
+}
+
+export function acquirePakkiOverlayViewport(
+	root: HTMLElement | null,
+	options?: PakkiOverlayViewportOptions,
+): () => void {
+	if (typeof window === 'undefined') return () => {};
+	if (settleTimeout != null) {
+		window.clearTimeout(settleTimeout);
+		settleTimeout = undefined;
+	}
+	removeSettleProbe();
+
+	const isFirstLease = activeViewportLeases.size === 0 && baseWidth === 0 && baseHeight === 0;
+	if (isFirstLease) {
+		baseWidth = window.innerWidth;
+		baseHeight = window.innerHeight;
+		checkFixedRootShift = options?.initialRootTop == null;
+	} else if (options?.initialRootTop == null) {
+		checkFixedRootShift = true;
+	}
+
+	const lease: OverlayViewportLease = {
+		root,
+		initialRootTop: options?.initialRootTop,
+		onViewport: options?.onViewport,
+	};
+
+	if (root) {
+		const onFieldActivity = (ev: Event) => {
+			const field = findEditableField(ev.target, root);
+			if (!field) return;
+			notifyPakkiOverlayInputTransition();
+		};
+		root.addEventListener('focusin', onFieldActivity);
+		root.addEventListener('focusout', onFieldActivity);
+		root.addEventListener('pointerdown', onFieldActivity, true);
+		root.addEventListener('mousedown', onFieldActivity);
+		lease.unbindRoot = () => {
+			root.removeEventListener('focusin', onFieldActivity);
+			root.removeEventListener('focusout', onFieldActivity);
+			root.removeEventListener('pointerdown', onFieldActivity, true);
+			root.removeEventListener('mousedown', onFieldActivity);
+		};
+	}
+
+	activeViewportLeases.add(lease);
+	ensureGlobalViewportListeners();
+	measureSharedOverlayViewport();
+
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		lease.unbindRoot?.();
+		lease.unbindRoot = undefined;
+		activeViewportLeases.delete(lease);
+
+		if (activeViewportLeases.size > 0) {
+			return;
+		}
+
+		// Re-sample once immediately; if a soft keyboard pan/height pin is still mid-retraction,
+		// keep tracking #misskey_app smoothly down to 0 instead of snapping the page mid-keyboard-close.
+		checkFixedRootShift = true;
+		measureSharedOverlayViewport();
+		if (lastBackdropOffset > 0 || lastBackdropHeight > 0) {
+			watchUntil = Math.max(watchUntil, window.performance.now() + KEYBOARD_MOTION_MS);
+			scheduleSharedViewportMeasure();
+			if (settleTimeout == null) {
+				settleTimeout = window.setTimeout(() => {
+					settleTimeout = undefined;
+					if (activeViewportLeases.size === 0) {
+						teardownGlobalViewportTracking(true);
+					}
+				}, BACKDROP_SETTLE_MAX_MS);
+			}
+		} else {
+			teardownGlobalViewportTracking(false);
+		}
+	};
+}
+
+export function resetPakkiOverlayViewportForTest(): void {
+	for (const lease of activeViewportLeases) {
+		lease.unbindRoot?.();
+		lease.unbindRoot = undefined;
+	}
+	activeViewportLeases.clear();
+	teardownGlobalViewportTracking(true);
+}
+
 export type ComposeViewportInitialMetrics = {
 	buttonRect?: DOMRect | null;
 	rootTop?: number | null;
@@ -76,83 +468,31 @@ export function followComposeViewport(
 	isFrozen?: () => boolean,
 	initialMetrics?: ComposeViewportInitialMetrics | null,
 ): () => void {
-	const viewport = window.visualViewport;
 	const root = surface.closest<HTMLElement>('[data-pakki-modal-type]');
-	const app = window.document.getElementById('misskey_app');
-	const backdrop = app && !app.contains(surface) ? app : null;
-	let width = window.innerWidth;
-	let height = window.innerHeight;
 	let rest = (initialMetrics?.buttonRect ?? button?.getBoundingClientRect())?.bottom ?? 0;
-	let initialRootTop = initialMetrics?.rootTop;
 	let dock: number | undefined;
 	let edge: number | undefined;
 	let pan = 0;
 	let limit = -1;
 	let liftUntil = 0;
-	let frame: number | undefined;
-	let watchUntil = 0;
-	let hadKeyboard = false;
-	let keyboardVisible = false;
+	let hadSurfaceKeyboard = false;
+	let surfaceKeyboardVisible = false;
 	let pendingKeyboardTransition = false;
-	let checkFixedRootShift = initialRootTop == null;
 	let activeLiftMs = -1;
-	let lastOffset = 0;
-	let lastHeight = 0;
 	let lastVisibleHeight = 0;
 
-	const measure = () => {
-		frame = undefined;
+	const applyComposeMetrics = (metrics: PakkiOverlayViewportMetrics) => {
 		if (isFrozen?.()) return;
-		const now = window.performance.now();
-		const watching = now < watchUntil;
-		if (watching) frame = window.requestAnimationFrame(measure);
-		const innerWidth = window.innerWidth;
-		const layoutHeight = window.innerHeight;
-		const vpHeight = viewport?.height;
-		const vpOffsetTop = viewport?.offsetTop;
-		const vpPageTop = viewport?.pageTop;
-		const scrollY = window.scrollY;
-		const needRootRead = initialRootTop != null
-			|| watching
-			|| checkFixedRootShift
-			|| pan !== 0
-			|| scrollY !== 0
-			|| (vpOffsetTop ?? 0) !== 0
-			|| (vpPageTop ?? 0) !== 0;
-		const rootTop = initialRootTop != null
-			? initialRootTop
-			: (needRootRead && root ? root.getBoundingClientRect().top : 0);
-		initialRootTop = null;
-		checkFixedRootShift = false;
-		const shift = root ? -rootTop : 0;
-		const top = Math.max(0, vpOffsetTop ?? 0, shift);
-		const visibleHeight = Math.min(layoutHeight, vpHeight ?? layoutHeight);
-		const reset = innerWidth !== width || layoutHeight > height;
-		if (reset) {
-			if (innerWidth !== width) hadKeyboard = false;
-			width = innerWidth;
-			height = layoutHeight;
+		const { now, watching, top, visibleHeight, reset } = metrics;
+		if (reset && metrics.innerWidth !== metrics.baseWidth) {
+			hadSurfaceKeyboard = false;
 		}
-		const wasKeyboard = keyboardVisible;
-		keyboardVisible = height - visibleHeight > 100;
-		const keyboardToggled = keyboardVisible !== wasKeyboard;
+		const wasKeyboard = surfaceKeyboardVisible;
+		surfaceKeyboardVisible = metrics.keyboardVisible;
+		const keyboardToggled = surfaceKeyboardVisible !== wasKeyboard;
 		if (keyboardToggled) pendingKeyboardTransition = true;
-		if (keyboardVisible) hadKeyboard = true;
-		// WebKit can pan the whole document or shrink 100dvh when the keyboard opens. Pin and offset only the inert app.
-		if (backdrop) {
-			const y = viewport?.scale && viewport.scale !== 1 ? 0 : Math.max(top, vpPageTop ?? 0, scrollY);
-			const pinnedHeight = keyboardVisible || y > 0 || layoutHeight < height ? height : 0;
-			if (lastOffset !== y) {
-				lastOffset = y;
-				if (y > 0) backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
-				else backdrop.style.removeProperty('--pakki-backdrop-offset');
-			}
-			if (lastHeight !== pinnedHeight) {
-				lastHeight = pinnedHeight;
-				if (pinnedHeight) backdrop.style.setProperty('--pakki-backdrop-height', `${pinnedHeight}px`);
-				else backdrop.style.removeProperty('--pakki-backdrop-height');
-			}
-		}
+		if (surfaceKeyboardVisible) hadSurfaceKeyboard = true;
+
 		if (watching && !reset && top === pan && visibleHeight === lastVisibleHeight) return;
 		lastVisibleHeight = visibleHeight;
 		root?.style.setProperty('--pakki-compose-top', `${top}px`);
@@ -218,52 +558,37 @@ export function followComposeViewport(
 		edge = nextEdge;
 		surface.style.setProperty('--pakki-compose-edge', `${edge}px`);
 	};
-	const schedule = () => {
-		if (isFrozen?.()) return;
-		if (frame == null) frame = window.requestAnimationFrame(measure);
-	};
-	const scheduleScroll = () => {
-		checkFixedRootShift = true;
-		schedule();
-	};
+
 	const onEdit = (event: Event) => {
 		if (isFrozen?.()) return;
 		const field = findEditableField(event.target, surface);
 		if (!field) return;
 		// Start before the delayed resize/scroll events, including taps on an already focused editor.
-		watchUntil = window.performance.now() + KEYBOARD_MOTION_MS;
-		schedule();
-		if (event.type === 'mousedown' && hadKeyboard && !keyboardVisible && !event.defaultPrevented
+		notifyPakkiOverlayInputTransition();
+		if (event.type === 'mousedown' && hadSurfaceKeyboard && !surfaceKeyboardVisible && !event.defaultPrevented
 			&& (event as MouseEvent).button === 0 && field !== window.document.activeElement) {
 			field.focus({ preventScroll: true });
 		}
 	};
 
 	const touchWebKit = window.CSS?.supports?.('-webkit-touch-callout', 'none') && window.navigator.maxTouchPoints > 0;
-	const unbindReopen = touchWebKit ? bindKeyboardReopen(surface, () => hadKeyboard && !keyboardVisible) : undefined;
+	const unbindReopen = touchWebKit ? bindKeyboardReopen(surface, () => hadSurfaceKeyboard && !surfaceKeyboardVisible) : undefined;
 	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
-	measure();
-	viewport?.addEventListener('resize', schedule);
-	viewport?.addEventListener('scroll', scheduleScroll);
-	window.addEventListener('resize', schedule);
-	window.addEventListener('scroll', scheduleScroll);
+	const releaseViewport = acquirePakkiOverlayViewport(root ?? surface, {
+		initialRootTop: initialMetrics?.rootTop,
+		onViewport: applyComposeMetrics,
+	});
 	surface.addEventListener('focusin', onEdit);
 	surface.addEventListener('focusout', onEdit);
 	surface.addEventListener('pointerdown', onEdit, true);
 	surface.addEventListener('mousedown', onEdit);
 	return () => {
 		unbindReopen?.();
-		viewport?.removeEventListener('resize', schedule);
-		viewport?.removeEventListener('scroll', scheduleScroll);
-		window.removeEventListener('resize', schedule);
-		window.removeEventListener('scroll', scheduleScroll);
 		surface.removeEventListener('focusin', onEdit);
 		surface.removeEventListener('focusout', onEdit);
 		surface.removeEventListener('pointerdown', onEdit, true);
 		surface.removeEventListener('mousedown', onEdit);
-		if (frame != null) window.cancelAnimationFrame(frame);
-		backdrop?.style.removeProperty('--pakki-backdrop-offset');
-		backdrop?.style.removeProperty('--pakki-backdrop-height');
+		releaseViewport();
 		root?.style.removeProperty('--pakki-compose-top');
 		surface.style.removeProperty('--pakki-compose-top');
 		surface.style.removeProperty('--pakki-compose-height');

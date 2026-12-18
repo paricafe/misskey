@@ -13,6 +13,7 @@
 	position: fixed;
 	inset: 0;
 	pointer-events: none;
+	translate: var(--pakki-modal-close-pan, none);
 
 	&.modalDrawer {
 		position: fixed;
@@ -24,7 +25,7 @@
 
 		> .modalContent {
 			position: fixed;
-			bottom: 0;
+			bottom: var(--pakki-modal-vp-bottom, 0px);
 			left: 0;
 			right: 0;
 			margin: auto;
@@ -35,8 +36,8 @@
 	&.modalDialog {
 		> .modalContent {
 			position: fixed;
-			top: 0;
-			bottom: 0;
+			top: var(--pakki-modal-vp-top, 0px);
+			bottom: var(--pakki-modal-vp-bottom, 0px);
 			left: 0;
 			right: 0;
 			margin: auto;

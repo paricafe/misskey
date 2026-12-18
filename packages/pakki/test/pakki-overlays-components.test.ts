@@ -1829,4 +1829,111 @@ describe('Batch 1.2 overlay React components', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('stabilizes #misskey_app across non-compose dialog/drawer/popup keyboard pans and tracks keyboard retraction smoothly through and after close', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const viewport = Object.assign(new window.EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerWidth', 390);
+		vi.stubGlobal('innerHeight', 844);
+
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		window.document.body.appendChild(app);
+		containers.push(app);
+
+		// 1. Non-compose dialog with type="search" input + stacked inner overlay
+		const outerModal = createRef<PakkiModalHandle>();
+		const innerModal = createRef<PakkiModalHandle>();
+		mount(createElement(PakkiModal, {
+			ref: outerModal,
+			preferType: 'dialog',
+			isSmartphone: true,
+			isTouchUsing: true,
+		}, createElement('div', { role: 'dialog', 'aria-modal': true },
+			createElement('input', { type: 'search', 'aria-label': 'Search' }))));
+
+		const searchInput = window.document.querySelector<HTMLInputElement>('input[type="search"]')!;
+		const outerRoot = searchInput.closest<HTMLElement>('[data-pakki-modal-type="dialog"]')!;
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
+
+		// Focusing input[type="search"] triggers early WebKit fixed-root shift watch before resize arrives
+		act(() => {
+			searchInput.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+		});
+		const rootBounds = vi.spyOn(outerRoot, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -36, 390, 844));
+		act(() => { vi.advanceTimersToNextFrame(); });
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 36px');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+		expect(outerRoot.style.getPropertyValue('--pakki-modal-vp-top')).toBe('36px');
+		rootBounds.mockRestore();
+
+		// VisualViewport settles with keyboard open (height=464, offsetTop=52)
+		act(() => {
+			viewport.height = 464;
+			viewport.offsetTop = 52;
+			viewport.dispatchEvent(new window.Event('resize'));
+			viewport.dispatchEvent(new window.Event('scroll'));
+			vi.advanceTimersToNextFrame();
+		});
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 52px');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+		expect(outerRoot.style.getPropertyValue('--pakki-modal-vp-top')).toBe('52px');
+		expect(outerRoot.style.getPropertyValue('--pakki-modal-vp-bottom')).toBe('328px');
+
+		// Stacked inner overlay closing must NOT strip #misskey_app stabilization while outer overlay remains open
+		mount(createElement(PakkiModal, {
+			ref: innerModal,
+			preferType: 'drawer',
+			isSmartphone: false,
+			zPriority: 'high',
+		}, createElement('div', null, 'Drawer body')));
+		const drawerRoot = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="drawer"]')!;
+		expect(drawerRoot.style.getPropertyValue('--pakki-modal-vp-bottom')).toBe('328px');
+		act(() => {
+			innerModal.current?.close();
+			vi.advanceTimersByTime(300);
+		});
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 52px');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+
+		// Closing outer dialog while keyboard retracts mid-exit and finishes settling after modal unmount
+		act(() => { outerModal.current?.close(); });
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 52px');
+
+		// Mid-close frame: visualViewport un-pans from 52 -> 22; #misskey_app tracks live without freezing,
+		// while closing modal compensates its own fixed coordinates so it does not drift down on screen
+		act(() => {
+			viewport.offsetTop = 22;
+			viewport.height = 640;
+			viewport.dispatchEvent(new window.Event('scroll'));
+			viewport.dispatchEvent(new window.Event('resize'));
+			vi.advanceTimersToNextFrame();
+		});
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 22px');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+		expect(outerRoot.style.getPropertyValue('--pakki-modal-close-pan')).toBe('0 -30px');
+
+		// Modal finishes unmounting at 200ms while keyboard still has 10px pan remaining
+		act(() => {
+			viewport.offsetTop = 10;
+			viewport.height = 760;
+			viewport.dispatchEvent(new window.Event('scroll'));
+			vi.advanceTimersByTime(210);
+		});
+		expect(outerRoot.isConnected).toBe(false);
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 10px');
+
+		// Keyboard finishes retracting to rest (offsetTop=0, height=844): backdrop vars clear cleanly with 0 snap
+		act(() => {
+			viewport.offsetTop = 0;
+			viewport.height = 844;
+			viewport.dispatchEvent(new window.Event('resize'));
+			viewport.dispatchEvent(new window.Event('scroll'));
+			vi.advanceTimersToNextFrame();
+		});
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
+	});
 });

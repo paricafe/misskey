@@ -46,21 +46,24 @@ export function getPakkiPopupOrigin(anchor: HTMLElement | null): PakkiRect | und
 	return undefined;
 }
 
-export function getPakkiPopupViewport(): PakkiRect {
+export function getPakkiPopupViewport(fixedRoot?: HTMLElement | null): PakkiRect {
 	const viewport = window.visualViewport;
+	const rootRect = fixedRoot?.isConnected ? fixedRoot.getBoundingClientRect() : null;
+	const shiftLeft = rootRect ? -rootRect.left : 0;
+	const shiftTop = rootRect ? -rootRect.top : 0;
 	const root = window.getComputedStyle(window.document.documentElement);
 	const inset = (side: string) => parseFloat(root.getPropertyValue(`--pakki-viewport-${side}`)) || 0;
-	const left = Math.max(0, viewport?.offsetLeft ?? 0);
-	const top = Math.max(0, viewport?.offsetTop ?? 0);
-	const right = Math.min(window.innerWidth, left + (viewport?.width || window.innerWidth));
-	const bottom = Math.min(window.innerHeight, top + (viewport?.height || window.innerHeight));
+	const left = Math.max(0, viewport?.offsetLeft ?? 0, shiftLeft);
+	const top = Math.max(0, viewport?.offsetTop ?? 0, shiftTop);
+	const right = Math.min(window.innerWidth + Math.max(0, shiftLeft), left + (viewport?.width || window.innerWidth));
+	const bottom = Math.min(window.innerHeight + Math.max(0, shiftTop), top + (viewport?.height || window.innerHeight));
 	const x = Math.max(left, inset('left'));
 	const y = Math.max(top, inset('top'));
 	return {
 		left: x,
 		top: y,
-		width: Math.max(0, Math.min(right, window.innerWidth - inset('right')) - x),
-		height: Math.max(0, Math.min(bottom, window.innerHeight - inset('bottom')) - y),
+		width: Math.max(0, Math.min(right, window.innerWidth + Math.max(0, shiftLeft) - inset('right')) - x),
+		height: Math.max(0, Math.min(bottom, window.innerHeight + Math.max(0, shiftTop) - inset('bottom')) - y),
 	};
 }
 
