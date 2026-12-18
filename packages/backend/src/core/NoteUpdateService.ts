@@ -328,9 +328,17 @@ export class NoteUpdateService {
 		let visibleUserIds = data.visibleUserIds ?? note.visibleUserIds;
 		if (note.channelId == null) return { visibility, visibleUserIds };
 
+		// Never widen legacy followers/specified channel notes to home/public or drop their recipients.
+		if (note.visibility !== 'public' && note.visibility !== 'home') {
+			return {
+				visibility: note.visibility,
+				visibleUserIds: note.visibility === 'specified' ? [...note.visibleUserIds] : [],
+			};
+		}
+
 		if (data.visibility !== undefined) {
 			if (visibility !== 'public' && visibility !== 'home') {
-				visibility = note.visibility === 'public' || note.visibility === 'home' ? note.visibility : 'home';
+				visibility = note.visibility;
 			}
 			if (visibility === 'public') {
 				const channel = this.channelsRepository

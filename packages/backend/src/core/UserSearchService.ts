@@ -89,9 +89,13 @@ export class UserSearchService {
 			else if (options.origin === 'remote') qb.andWhere(`${col} IS NOT NULL`);
 		};
 
+		const usePgroonga = this.config.fulltextSearch?.provider === 'sqlPgroonga';
+		const likePattern = usePgroonga ? null : `%${sqlLikeEscape(query)}%`;
+
 		const nameQuery = this.usersRepository.createQueryBuilder('user')
 			.where(new Brackets(qb => {
-				qb.where('user.name &@ :query', { query });
+				if (usePgroonga) qb.where('user.name &@ :query', { query });
+				else qb.where('user.name ILIKE :query', { query: likePattern });
 				if (isUsername) qb.orWhere('user.usernameLower LIKE :username', { username: `${sqlLikeEscape(query.replace('@', '').toLowerCase())}%` });
 				else if (this.userEntityService.validateLocalUsername(query)) qb.orWhere('user.usernameLower LIKE :username', { username: `%${sqlLikeEscape(query.toLowerCase())}%` });
 			}))
@@ -102,7 +106,9 @@ export class UserSearchService {
 
 		let users = await nameQuery.orderBy('user.updatedAt', 'DESC', 'NULLS LAST').limit(options.limit).offset(options.offset).getMany();
 		if (users.length < (options.limit ?? 30)) {
-			const profQuery = this.userProfilesRepository.createQueryBuilder('prof').select('prof.userId').where('prof.description &@ :query', { query });
+			const profQuery = this.userProfilesRepository.createQueryBuilder('prof').select('prof.userId');
+			if (usePgroonga) profQuery.where('prof.description &@ :query', { query });
+			else profQuery.where('prof.description ILIKE :query', { query: likePattern });
 			if (mutingQuery) profQuery.andWhere(`prof.userId NOT IN (${mutingQuery.getQuery()})`).setParameters(mutingQuery.getParameters());
 			applyOrigin(profQuery, 'prof.userHost');
 			const userQuery = this.usersRepository.createQueryBuilder('user')

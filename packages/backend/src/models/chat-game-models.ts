@@ -82,14 +82,16 @@ export class MiBubbleGameRecord {
 }
 
 @Entity('pari_game_record')
-@Index(['gameId', 'weekKey', 'score'])
-@Index(['gameId', 'score'])
-@Index(['gameId', 'userId', 'weekKey'])
+@Index('IDX_pari_game_record_gameId_weekKey_score', ['gameId', 'weekKey', 'score'])
+@Index('IDX_pari_game_record_gameId_score', ['gameId', 'score'])
+@Index('IDX_pari_game_record_gameId_userId_weekKey', ['gameId', 'userId', 'weekKey'])
 export class MiPariGameRecord {
 	@pkId() public id: string;
 	@vc(64) public gameId: string;
-	@colId({ idx: true }) public userId: MiUser['id'];
-	@fkMany(() => MiUser) public user: MiUser | null;
+	@Index('IDX_pari_game_record_userId')
+	@colId() public userId: MiUser['id'];
+	@fkMany(() => MiUser, { onDelete: 'CASCADE' }, { name: 'userId', referencedColumnName: 'id', foreignKeyConstraintName: 'FK_pari_game_record_userId' })
+	public user: MiUser | null;
 	@int() public score: number;
 	@int(0) public nearMisses: number;
 	@int(0) public durationMs: number;

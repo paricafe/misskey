@@ -1012,4 +1012,86 @@ describe(NoteUpdateService, () => {
 		expect(fixture.channelFederationService.collectFederatedChannelInboxes).toHaveBeenCalledWith('ch-quiet');
 		expect(fixture.deliverManager.addInboxes).toHaveBeenCalledWith(new Map([['https://remote.example/inbox', true]]));
 	});
+
+	test('preserves legacy specified and followers channel note audiences across remote edits and blocks widening', async () => {
+		const remoteUser = { id: 'remote-author', uri: 'https://remote.example/users/alice', host: 'remote.example', isBot: false };
+
+		const legacySpecified = {
+			...note,
+			userId: remoteUser.id,
+			userHost: remoteUser.host,
+			channelId: 'ch-broadcast',
+			visibility: 'specified' as const,
+			visibleUserIds: ['recipient-1', 'recipient-2'],
+		} as MiNote;
+		const specFixture = createService(legacySpecified);
+		specFixture.channelsRepository.findOne.mockResolvedValue({ id: 'ch-broadcast', broadcastToPublicTimeline: true });
+
+		const updatedSpecSame = await specFixture.service.update(remoteUser, legacySpecified, {
+			text: 'Edited legacy DM in channel',
+			cw: null,
+			apMentions: [],
+			visibility: 'specified',
+			visibleUserIds: ['recipient-1', 'recipient-2'],
+			updatedAt: new Date('2025-02-01T00:00:00.000Z'),
+		});
+		expect(updatedSpecSame.visibility).toBe('specified');
+		expect(updatedSpecSame.visibleUserIds).toEqual(['recipient-1', 'recipient-2']);
+		expect(specFixture.notesRepository.update).toHaveBeenCalledWith(
+			{ id: legacySpecified.id },
+			expect.objectContaining({ visibility: 'specified', visibleUserIds: ['recipient-1', 'recipient-2'] }),
+		);
+
+		const specWidenFixture = createService(legacySpecified);
+		specWidenFixture.channelsRepository.findOne.mockResolvedValue({ id: 'ch-broadcast', broadcastToPublicTimeline: true });
+		const updatedSpecWiden = await specWidenFixture.service.update(remoteUser, legacySpecified, {
+			text: 'Attempt to widen to public',
+			cw: null,
+			apMentions: [],
+			visibility: 'public',
+			visibleUserIds: [],
+			updatedAt: new Date('2025-02-02T00:00:00.000Z'),
+		});
+		expect(updatedSpecWiden.visibility).toBe('specified');
+		expect(updatedSpecWiden.visibleUserIds).toEqual(['recipient-1', 'recipient-2']);
+
+		const legacyFollowers = {
+			...note,
+			userId: remoteUser.id,
+			userHost: remoteUser.host,
+			channelId: 'ch-broadcast',
+			visibility: 'followers' as const,
+			visibleUserIds: [],
+		} as MiNote;
+		const followersFixture = createService(legacyFollowers);
+		followersFixture.channelsRepository.findOne.mockResolvedValue({ id: 'ch-broadcast', broadcastToPublicTimeline: true });
+
+		const updatedFollowersSame = await followersFixture.service.update(remoteUser, legacyFollowers, {
+			text: 'Edited legacy followers channel note',
+			cw: null,
+			apMentions: [],
+			visibility: 'followers',
+			visibleUserIds: [],
+			updatedAt: new Date('2025-02-03T00:00:00.000Z'),
+		});
+		expect(updatedFollowersSame.visibility).toBe('followers');
+		expect(updatedFollowersSame.visibleUserIds).toEqual([]);
+		expect(followersFixture.notesRepository.update).toHaveBeenCalledWith(
+			{ id: legacyFollowers.id },
+			expect.objectContaining({ visibility: 'followers', visibleUserIds: [] }),
+		);
+
+		const followersWidenFixture = createService(legacyFollowers);
+		followersWidenFixture.channelsRepository.findOne.mockResolvedValue({ id: 'ch-broadcast', broadcastToPublicTimeline: true });
+		const updatedFollowersWiden = await followersWidenFixture.service.update(remoteUser, legacyFollowers, {
+			text: 'Attempt to widen followers note to home',
+			cw: null,
+			apMentions: [],
+			visibility: 'home',
+			visibleUserIds: [],
+			updatedAt: new Date('2025-02-04T00:00:00.000Z'),
+		});
+		expect(updatedFollowersWiden.visibility).toBe('followers');
+		expect(updatedFollowersWiden.visibleUserIds).toEqual([]);
+	});
 });
