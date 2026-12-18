@@ -131,13 +131,30 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 	let entries = new Map<string, PersistedIntentRecord<TState, TMeta>>();
 	const inFlightKeys = new Set<string>();
 	const remoteAdoptedTargets = new Set<string>();
+	const persistedIntentKeys = new Set<string>();
 	const retryAttempts = new Map<string, number>();
 	const retryNotBefore = new Map<string, number>();
 	const timers = new Map<string, number>();
 	const targetGenerations = new Map<string, number>();
 	const sprintedIdempotencyKeys = new Set<string>();
-	let storageWriteSucceeded = false;
 	let disposed = false;
+
+	const makePersistedIntentKey = (accountId: string, targetKey: string, idempotencyKey: string): string =>
+		`${accountId}\0${targetKey}\0${idempotencyKey}`;
+
+	const clearPersistedIntentsForTarget = (accountId: string, targetKey: string): void => {
+		const prefix = `${accountId}\0${targetKey}\0`;
+		for (const key of persistedIntentKeys) {
+			if (key.startsWith(prefix)) persistedIntentKeys.delete(key);
+		}
+	};
+
+	const clearPersistedIntentsForAccount = (accountId: string): void => {
+		const prefix = `${accountId}\0`;
+		for (const key of persistedIntentKeys) {
+			if (key.startsWith(prefix)) persistedIntentKeys.delete(key);
+		}
+	};
 
 	const isActiveAccountMatch = (accountId: string): boolean => {
 		const active = options.getAccountId();
@@ -196,12 +213,13 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		updatedAt: number;
 	};
 
-	const persistEntries = (accountId: string, removed?: RemovedIntentRef): void => {
+	const persistEntries = (accountId: string, removed?: RemovedIntentRef, localWriteTargetKey?: string): void => {
 		if (typeof window === 'undefined') return;
 		const storageKey = makePersistentOutboxStorageKey(options.namespace, accountId);
 		try {
 			const now = Date.now();
 			const merged = new Map<string, PersistedIntentRecord<TState, TMeta>>(entries);
+			const adoptedFromStorage: Array<{ targetKey: string; record: PersistedIntentRecord<TState, TMeta> }> = [];
 			const rawExisting = window.localStorage.getItem(storageKey);
 			if (rawExisting) {
 				try {
@@ -221,8 +239,16 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 								if (merged.size < maxEntries) {
 									merged.set(item.targetKey, item);
 								}
-							} else if (!inFlightKeys.has(item.targetKey) && item.updatedAt > local.updatedAt) {
-								merged.set(item.targetKey, item);
+							} else if (item.idempotencyKey !== local.idempotencyKey) {
+								// Preserve newer cross-tab intents even if our older intent is still in flight;
+								// for the target explicitly being written by this tab, local wins on equal timestamp.
+								const storageIsNewer = item.targetKey === localWriteTargetKey
+									? item.updatedAt > local.updatedAt
+									: item.updatedAt >= local.updatedAt;
+								if (storageIsNewer) {
+									merged.set(item.targetKey, item);
+									adoptedFromStorage.push({ targetKey: item.targetKey, record: item });
+								}
 							}
 						}
 					}
@@ -231,11 +257,33 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			}
 			if (merged.size === 0) {
 				window.localStorage.removeItem(storageKey);
-				storageWriteSucceeded = true;
-				return;
+			} else {
+				window.localStorage.setItem(storageKey, JSON.stringify([...merged.values()]));
+				for (const [targetKey, rec] of merged.entries()) {
+					if (entries.get(targetKey)?.idempotencyKey === rec.idempotencyKey) {
+						persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, rec.idempotencyKey));
+					}
+				}
 			}
-			window.localStorage.setItem(storageKey, JSON.stringify([...merged.values()]));
-			storageWriteSucceeded = true;
+			for (const { targetKey, record } of adoptedFromStorage) {
+				const currentLocal = entries.get(targetKey);
+				if (currentLocal && currentLocal.idempotencyKey === record.idempotencyKey) continue;
+				if (currentLocal) {
+					sprintedIdempotencyKeys.delete(currentLocal.idempotencyKey);
+				}
+				clearTimer(targetKey);
+				bumpGeneration(targetKey);
+				clearPersistedIntentsForTarget(accountId, targetKey);
+				entries.set(targetKey, record);
+				remoteAdoptedTargets.add(targetKey);
+				persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, record.idempotencyKey));
+				retryAttempts.delete(targetKey);
+				retryNotBefore.delete(targetKey);
+				options.onRemoteUpdate?.({ accountId, targetKey, record });
+				if (!inFlightKeys.has(targetKey)) {
+					scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, now - record.updatedAt)));
+				}
+			}
 		} catch {
 			return;
 		}
@@ -317,9 +365,11 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		const accountId = explicitAccountId !== undefined ? explicitAccountId : options.getAccountId();
 		if (!accountId) {
 			if (loadedAccountId !== null) {
+				clearPersistedIntentsForAccount(loadedAccountId);
 				clearAllTimers();
 				entries.clear();
 				inFlightKeys.clear();
+				remoteAdoptedTargets.clear();
 				retryAttempts.clear();
 				retryNotBefore.clear();
 				sprintedIdempotencyKeys.clear();
@@ -328,13 +378,20 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			return null;
 		}
 		if (loadedAccountId !== accountId) {
+			if (loadedAccountId !== null) {
+				clearPersistedIntentsForAccount(loadedAccountId);
+			}
 			clearAllTimers();
 			inFlightKeys.clear();
+			remoteAdoptedTargets.clear();
 			retryAttempts.clear();
 			retryNotBefore.clear();
 			sprintedIdempotencyKeys.clear();
 			loadedAccountId = accountId;
 			entries = readEntriesFromStorage(accountId);
+			for (const [targetKey, rec] of entries.entries()) {
+				persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, rec.idempotencyKey));
+			}
 			if (!disposed && entries.size > 0 && isNavigatorOnline() && !isDocumentHidden()) {
 				for (const targetKey of entries.keys()) {
 					scheduleDispatch(accountId, targetKey, 0);
@@ -355,6 +412,8 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		retryNotBefore.delete(targetKey);
 		if (!prev) return;
 		sprintedIdempotencyKeys.delete(prev.idempotencyKey);
+		clearPersistedIntentsForTarget(accountId, targetKey);
+		remoteAdoptedTargets.delete(targetKey);
 		entries.delete(targetKey);
 		persistEntries(accountId, {
 			targetKey,
@@ -383,6 +442,10 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			const toRemove = victim ?? entries.keys().next().value;
 			if (toRemove === undefined) break;
 			clearTimer(toRemove);
+			if (loadedAccountId !== null) {
+				clearPersistedIntentsForTarget(loadedAccountId, toRemove);
+			}
+			remoteAdoptedTargets.delete(toRemove);
 			entries.delete(toRemove);
 			retryAttempts.delete(toRemove);
 			retryNotBefore.delete(toRemove);
@@ -489,8 +552,10 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 						if (!superseded) {
 							const remoteRec = findSupersedingRemoteRecord(accountId, targetKey, latestAfterErr);
 							if (remoteRec) {
+								clearPersistedIntentsForTarget(accountId, targetKey);
 								entries.set(targetKey, remoteRec);
 								remoteAdoptedTargets.add(targetKey);
+								persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, remoteRec.idempotencyKey));
 								options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
 								inFlightKeys.delete(targetKey);
 								scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, Date.now() - remoteRec.updatedAt)));
@@ -527,8 +592,10 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 					if (disposition.kind === 'terminal') {
 						const remoteRec = findSupersedingRemoteRecord(accountId, targetKey, latestAfterErr);
 						if (remoteRec) {
+							clearPersistedIntentsForTarget(accountId, targetKey);
 							entries.set(targetKey, remoteRec);
 							remoteAdoptedTargets.add(targetKey);
+							persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, remoteRec.idempotencyKey));
 							options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
 							inFlightKeys.delete(targetKey);
 							scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, Date.now() - remoteRec.updatedAt)));
@@ -539,31 +606,34 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 					}
 
 					// Guard against cross-tab writes or settlements that happened while this request was in flight
-					// even if a StorageEvent was delayed or coalesced.
-					if (storageWriteSucceeded) {
-						const snapshot = readEntriesFromStorageChecked(accountId);
-						if (snapshot.readable) {
-							const remoteRec = snapshot.entries.get(targetKey);
-							if (!remoteRec) {
-								clearTimer(targetKey);
-								sprintedIdempotencyKeys.delete(latestAfterErr.idempotencyKey);
-								entries.delete(targetKey);
-								remoteAdoptedTargets.delete(targetKey);
-								retryAttempts.delete(targetKey);
-								retryNotBefore.delete(targetKey);
-								options.onRemoteUpdate?.({ accountId, targetKey, record: null });
-								return;
-							}
-							if (remoteRec.idempotencyKey !== stepIdempKey && remoteRec.updatedAt >= latestAfterErr.updatedAt) {
-								entries.set(targetKey, remoteRec);
-								remoteAdoptedTargets.add(targetKey);
-								retryAttempts.delete(targetKey);
-								retryNotBefore.delete(targetKey);
-								options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
-								inFlightKeys.delete(targetKey);
-								scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, Date.now() - remoteRec.updatedAt)));
-								return;
-							}
+					// even if a StorageEvent was delayed or coalesced. Only treat absence from storage as a
+					// cross-tab settlement if this exact intent had actually been persisted earlier (never on QuotaExceededError).
+					const snapshot = readEntriesFromStorageChecked(accountId);
+					if (snapshot.readable) {
+						const remoteRec = snapshot.entries.get(targetKey);
+						const wasPersisted = persistedIntentKeys.has(makePersistedIntentKey(accountId, targetKey, stepIdempKey));
+						if (!remoteRec && wasPersisted) {
+							clearTimer(targetKey);
+							clearPersistedIntentsForTarget(accountId, targetKey);
+							sprintedIdempotencyKeys.delete(latestAfterErr.idempotencyKey);
+							entries.delete(targetKey);
+							remoteAdoptedTargets.delete(targetKey);
+							retryAttempts.delete(targetKey);
+							retryNotBefore.delete(targetKey);
+							options.onRemoteUpdate?.({ accountId, targetKey, record: null });
+							return;
+						}
+						if (remoteRec && remoteRec.idempotencyKey !== stepIdempKey && remoteRec.updatedAt >= latestAfterErr.updatedAt) {
+							clearPersistedIntentsForTarget(accountId, targetKey);
+							entries.set(targetKey, remoteRec);
+							remoteAdoptedTargets.add(targetKey);
+							persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, remoteRec.idempotencyKey));
+							retryAttempts.delete(targetKey);
+							retryNotBefore.delete(targetKey);
+							options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
+							inFlightKeys.delete(targetKey);
+							scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, Date.now() - remoteRec.updatedAt)));
+							return;
 						}
 					}
 
@@ -597,8 +667,10 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 				if (!superseded) {
 					const remoteRec = findSupersedingRemoteRecord(accountId, targetKey, latest);
 					if (remoteRec) {
+						clearPersistedIntentsForTarget(accountId, targetKey);
 						entries.set(targetKey, remoteRec);
 						remoteAdoptedTargets.add(targetKey);
+						persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, remoteRec.idempotencyKey));
 						options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
 						inFlightKeys.delete(targetKey);
 						scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, Date.now() - remoteRec.updatedAt)));
@@ -661,7 +733,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			};
 			entries.set(targetKey, record);
 			enforceLruBound();
-			persistEntries(accountId);
+			persistEntries(accountId, undefined, targetKey);
 			scheduleDispatch(accountId, targetKey, 0);
 			return;
 		}
@@ -675,6 +747,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		const sameDesired = options.isEqual(existing.desired, desired);
 		if (!sameDesired) {
 			sprintedIdempotencyKeys.delete(existing.idempotencyKey);
+			clearPersistedIntentsForTarget(accountId, targetKey);
 		}
 		const { meta: _prevMeta, ...existingWithoutMeta } = existing;
 		const updated: PersistedIntentRecord<TState, TMeta> = {
@@ -686,7 +759,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		};
 		entries.delete(targetKey);
 		entries.set(targetKey, updated);
-		persistEntries(accountId);
+		persistEntries(accountId, undefined, targetKey);
 		scheduleDispatch(accountId, targetKey, 0);
 	};
 
@@ -787,10 +860,13 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 
 		for (const [targetKey, localRec] of [...entries.entries()]) {
 			const remoteRec = remoteEntries.get(targetKey);
+			const wasPersisted = persistedIntentKeys.has(makePersistedIntentKey(accountId, targetKey, localRec.idempotencyKey));
 			if (inFlightKeys.has(targetKey)) {
 				if (!remoteRec) {
+					if (!wasPersisted) continue;
 					clearTimer(targetKey);
 					bumpGeneration(targetKey);
+					clearPersistedIntentsForTarget(accountId, targetKey);
 					sprintedIdempotencyKeys.delete(localRec.idempotencyKey);
 					entries.delete(targetKey);
 					remoteAdoptedTargets.delete(targetKey);
@@ -800,6 +876,8 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 				} else if (remoteRec.idempotencyKey !== localRec.idempotencyKey && remoteRec.updatedAt >= localRec.updatedAt) {
 					clearTimer(targetKey);
 					bumpGeneration(targetKey);
+					clearPersistedIntentsForTarget(accountId, targetKey);
+					persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, remoteRec.idempotencyKey));
 					sprintedIdempotencyKeys.delete(localRec.idempotencyKey);
 					entries.set(targetKey, remoteRec);
 					remoteAdoptedTargets.add(targetKey);
@@ -810,7 +888,9 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 				continue;
 			}
 			if (!remoteRec) {
+				if (!wasPersisted) continue;
 				clearTimer(targetKey);
+				clearPersistedIntentsForTarget(accountId, targetKey);
 				sprintedIdempotencyKeys.delete(localRec.idempotencyKey);
 				entries.delete(targetKey);
 				remoteAdoptedTargets.delete(targetKey);
@@ -819,6 +899,8 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 				options.onRemoteUpdate?.({ accountId, targetKey, record: null });
 			} else if (remoteRec.idempotencyKey !== localRec.idempotencyKey && remoteRec.updatedAt >= localRec.updatedAt) {
 				clearTimer(targetKey);
+				clearPersistedIntentsForTarget(accountId, targetKey);
+				persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, remoteRec.idempotencyKey));
 				entries.set(targetKey, remoteRec);
 				remoteAdoptedTargets.add(targetKey);
 				retryAttempts.delete(targetKey);
@@ -831,6 +913,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			if (!entries.has(targetKey)) {
 				entries.set(targetKey, remoteRec);
 				remoteAdoptedTargets.add(targetKey);
+				persistedIntentKeys.add(makePersistedIntentKey(accountId, targetKey, remoteRec.idempotencyKey));
 				options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
 				scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, now - remoteRec.updatedAt)));
 			}
@@ -839,6 +922,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 
 	const pauseInMemory = (accountId?: string | null): void => {
 		if (accountId == null || loadedAccountId === accountId) {
+			if (loadedAccountId !== null) clearPersistedIntentsForAccount(loadedAccountId);
 			clearAllTimers();
 			entries.clear();
 			inFlightKeys.clear();
@@ -852,6 +936,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 
 	const clearInMemoryForAccount = (accountId: string): void => {
 		if (loadedAccountId === accountId) {
+			clearPersistedIntentsForAccount(accountId);
 			clearAllTimers();
 			entries.clear();
 			inFlightKeys.clear();

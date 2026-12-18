@@ -488,4 +488,100 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 		tabA.dispose();
 		tabB.dispose();
 	});
+
+	test('keeps retrying a transient 502 reaction when localStorage throws QuotaExceededError after an earlier write succeeded', async () => {
+		let failSecondFirstAttempt = true;
+		const calls: Array<{ noteId: string; reaction: string }> = [];
+		const outbox = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, reaction }) => {
+				calls.push({ noteId, reaction });
+				if (noteId === 'note-quota-2' && failSecondFirstAttempt) {
+					failSecondFirstAttempt = false;
+					throw { httpStatus: 502, code: 'PROXY_GATEWAY_ERROR' };
+				}
+			},
+			sendDelete: async () => {},
+		});
+
+		// First reaction succeeds and writes to localStorage normally.
+		outbox.enqueue({ targetKey: 'note-quota-1', currentConfirmed: null, desired: '👍' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(outbox.isPending('note-quota-1')).toBe(false);
+
+		// Simulate localStorage hitting quota on subsequent setItem calls while remaining readable.
+		const quotaSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new DOMException('Quota exceeded', 'QuotaExceededError');
+		});
+
+		outbox.enqueue({ targetKey: 'note-quota-2', currentConfirmed: null, desired: '🎉' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(outbox.isPending('note-quota-2')).toBe(true);
+
+		quotaSpy.mockRestore();
+		await vi.advanceTimersByTimeAsync(2_000);
+
+		expect(outbox.isPending('note-quota-2')).toBe(false);
+		expect(calls).toEqual([
+			{ noteId: 'note-quota-1', reaction: '👍' },
+			{ noteId: 'note-quota-2', reaction: '🎉' },
+			{ noteId: 'note-quota-2', reaction: '🎉' },
+		]);
+
+		outbox.dispose();
+	});
+
+	test('operating on another note in tab A before StorageEvent arrives does not overwrite tab B newer reaction for an in-flight note', async () => {
+		const gateA1 = Promise.withResolvers<void>();
+		let failBFirst = true;
+		let serverNote1: string | null = null;
+		const calls: Array<{ tab: 'A' | 'B'; noteId: string; reaction: string }> = [];
+
+		const tabA = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, reaction }) => {
+				calls.push({ tab: 'A', noteId, reaction });
+				if (noteId === 'note-1') {
+					await gateA1.promise;
+					serverNote1 = reaction;
+				}
+			},
+			sendDelete: async () => {},
+		});
+		const tabB = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, reaction }) => {
+				calls.push({ tab: 'B', noteId, reaction });
+				if (noteId === 'note-1' && failBFirst) {
+					failBFirst = false;
+					throw { httpStatus: 502, code: 'PROXY_GATEWAY_ERROR' };
+				}
+				if (noteId === 'note-1') serverNote1 = reaction;
+			},
+			sendDelete: async () => {},
+		});
+
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+
+		tabA.enqueue({ targetKey: 'note-1', currentConfirmed: null, desired: '👍' });
+		await vi.advanceTimersByTimeAsync(1);
+
+		// Tab B writes 🎉 to note-1 and fails with 502, awaiting retry (no StorageEvent delivered to Tab A yet).
+		tabB.enqueue({ targetKey: 'note-1', currentConfirmed: null, desired: '🎉' });
+		await vi.advanceTimersByTimeAsync(1);
+
+		// Tab A reacts to note-2 before processing Tab B's StorageEvent; must NOT clobber note-1's 🎉 in localStorage.
+		tabA.enqueue({ targetKey: 'note-2', currentConfirmed: null, desired: '❤️' });
+		await vi.advanceTimersByTimeAsync(1);
+
+		const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as Array<{ targetKey: string; desired: string }>;
+		expect(stored.find((r) => r.targetKey === 'note-1')?.desired).toBe('🎉');
+
+		// Tab A's older 👍 finishes, then Tab B's 🎉 retry runs and converges.
+		gateA1.resolve();
+		await vi.advanceTimersByTimeAsync(1_500);
+
+		expect(serverNote1).toBe('🎉');
+		expect(tabB.isPending('note-1')).toBe(false);
+
+		tabA.dispose();
+		tabB.dispose();
+	});
 });
