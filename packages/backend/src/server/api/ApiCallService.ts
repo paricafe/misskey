@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as stream from 'node:stream/promises';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
 import { getIpHash } from '@/misc/get-ip-hash.js';
@@ -20,6 +20,7 @@ import { RoleService } from '@/core/RoleService.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
 import type { Config } from '@/config.js';
 import { ApiError } from './error.js';
+import { ApiIdempotencyService, computeIdempotencyDigest, parseIdempotencyKeyHeader } from './ApiIdempotencyService.js';
 import { RateLimiterService } from './RateLimiterService.js';
 import { ApiLoggerService } from './ApiLoggerService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
@@ -70,6 +71,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		private roleService: RoleService,
 		private apiLoggerService: ApiLoggerService,
 		private telemetryService: TelemetryService,
+		@Optional() private apiIdempotencyService?: ApiIdempotencyService,
 	) {
 		this.logger = this.apiLoggerService.logger;
 		this.userIpHistoriesClearIntervalId = setInterval(() => { this.userIpHistories.clear(); }, 1000 * 60 * 60).unref();
@@ -86,6 +88,9 @@ export class ApiCallService implements OnApplicationShutdown {
 			} else {
 				this.logger.warn(`rate limit information has unexpected type ${typeof err.info?.reset}`);
 			}
+		} else if (err.code === 'IDEMPOTENCY_IN_PROGRESS') {
+			reply.header('Retry-After', '1');
+			statusCode ??= 409;
 		} else if (err.kind === 'client') {
 			reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="invalid_request", error_description="${err.message}"`);
 			statusCode ??= 400;
@@ -300,6 +305,31 @@ export class ApiCallService implements OnApplicationShutdown {
 		}
 	}
 
+	private async enforceRateLimit(
+		ep: IEndpoint,
+		user: MiLocalUser | null | undefined,
+		request: FastifyRequest,
+	): Promise<void> {
+		if (!ep.meta.limit) return;
+		let limitActor: string | null = null;
+		if (user) {
+			limitActor = user.id;
+		} else if (this.config.enableIpRateLimit) {
+			if (process.env.NODE_ENV === 'production' && (request.ip === '::1' || request.ip === '127.0.0.1')) {
+				this.logger.warn('Recieved API request from localhost IP address for rate limiting in production environment. This is likely due to an improper trustProxy setting in the config file.');
+			}
+			limitActor = getIpHash(request.ip);
+		}
+		const limit = { ...ep.meta.limit, key: ep.meta.limit.key ?? ep.name } as IEndpointMeta['limit'] & { key: string };
+		const factor = user ? await this.roleService.getUserPolicy(user.id, 'rateLimitFactor') : 1;
+		if (limitActor != null && factor > 0) {
+			const rateLimit = await this.rateLimiterService.limit(limit, limitActor, factor);
+			if (rateLimit != null) {
+				throw new ApiError({ message: 'Rate limit exceeded. Please try again later.', code: 'RATE_LIMIT_EXCEEDED', id: 'd5826d14-3982-4d2e-8011-b9e9f02499ef', httpStatusCode: 429 }, rateLimit.info);
+			}
+		}
+	}
+
 	@bindThis
 	private async call(
 		ep: IEndpoint & { exec: any },
@@ -311,24 +341,16 @@ export class ApiCallService implements OnApplicationShutdown {
 	) {
 		if (ep.meta.secure && !(user != null && token == null)) throw new ApiError(accessDenied);
 
-		if (ep.meta.limit) {
-			let limitActor: string | null = null;
-			if (user) {
-				limitActor = user.id;
-			} else if (this.config.enableIpRateLimit) {
-				if (process.env.NODE_ENV === 'production' && (request.ip === '::1' || request.ip === '127.0.0.1')) {
-					this.logger.warn('Recieved API request from localhost IP address for rate limiting in production environment. This is likely due to an improper trustProxy setting in the config file.');
-				}
-				limitActor = getIpHash(request.ip);
-			}
-			const limit = { ...ep.meta.limit, key: ep.meta.limit.key ?? ep.name } as IEndpointMeta['limit'] & { key: string };
-			const factor = user ? await this.roleService.getUserPolicy(user.id, 'rateLimitFactor') : 1;
-			if (limitActor != null && factor > 0) {
-				const rateLimit = await this.rateLimiterService.limit(limit, limitActor, factor);
-				if (rateLimit != null) {
-					throw new ApiError({ message: 'Rate limit exceeded. Please try again later.', code: 'RATE_LIMIT_EXCEEDED', id: 'd5826d14-3982-4d2e-8011-b9e9f02499ef', httpStatusCode: 429 }, rateLimit.info);
-				}
-			}
+		const idempotencyCandidate = this.apiIdempotencyService != null
+			&& request.method === 'POST'
+			&& !ep.meta.requireFile
+			&& file == null
+			? parseIdempotencyKeyHeader(request.headers['idempotency-key'])
+			: null;
+		const useIdempotency = idempotencyCandidate != null && user != null;
+
+		if (!useIdempotency) {
+			await this.enforceRateLimit(ep, user, request);
 		}
 
 		if (user != null && token != null && ep.meta.allowWhenSuspended !== true) this.assertAccountActive(user);
@@ -377,6 +399,28 @@ export class ApiCallService implements OnApplicationShutdown {
 						throw new ApiError({ message: 'Invalid param.', code: 'INVALID_PARAM', id: '0b5f1631-7c1a-41a6-b399-cce335f34d85' }, { param: k, reason: `cannot cast to ${param.type}` });
 					}
 				}
+			}
+		}
+
+		if (useIdempotency && this.apiIdempotencyService && user && idempotencyCandidate) {
+			const digest = computeIdempotencyDigest(ep.name, data);
+			const existing = await this.apiIdempotencyService.findReplayOrWait(user.id, idempotencyCandidate, digest);
+			if (existing.hit) {
+				return existing.value;
+			}
+			await this.enforceRateLimit(ep, user, request);
+			const claim = await this.apiIdempotencyService.claimOrReplay(user.id, idempotencyCandidate, digest);
+			if (claim.kind === 'replay') {
+				return claim.value;
+			}
+			try {
+				const res = await ep.exec(data, user, token, file, request.ip, request.headers)
+					.catch((err: Error) => this.#onExecError(ep, data, err, user.id));
+				await this.apiIdempotencyService.complete(user.id, idempotencyCandidate, claim.flightRaw, digest, res);
+				return res;
+			} catch (err) {
+				await this.apiIdempotencyService.release(user.id, idempotencyCandidate, claim.flightRaw);
+				throw err;
 			}
 		}
 
