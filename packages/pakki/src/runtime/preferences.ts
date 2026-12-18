@@ -506,12 +506,13 @@ export function getPrefMeta(key: string): { isAccountOverrided: boolean; isSyncE
 }
 
 // A synced value belongs to this account. Never write it into another account's fallback.
-export function applySyncedPreference(key: string, accountId: string, value: unknown, updatedAt: number | null, pendingAt?: number): void {
+export function applySyncedPreference(key: string, accountId: string, value: unknown, updatedAt: number | null, pendingAt?: number, expectedPendingAt?: number): void {
 	if (isSigningOut() || accountId !== layoutAccountId || accountId !== getCurrentAccountId() || isPakkiLockedPrefKey(key)) return;
 	refreshPreferencesBeforeWrite();
 	const records = [...(cachedProfile.preferences[key] ?? [])];
 	const previous = accountRecord(key, accountId);
-	if (updatedAt != null && (previous?.[2]?.syncPendingAt ?? 0) > updatedAt) {
+	const prevPendingAt = previous?.[2]?.syncPendingAt ?? 0;
+	if (updatedAt != null && prevPendingAt > updatedAt && (expectedPendingAt == null || prevPendingAt !== expectedPendingAt)) {
 		emitGlobalEvent('preferenceSyncEdited');
 		return;
 	}

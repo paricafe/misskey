@@ -410,10 +410,10 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		&& Boolean(myUserId)
 		&& event.body.userId === myUserId
 	) {
+		recordPakkiConfirmedNoteReaction(event.id, event.type === 'reacted' ? event.body.reaction : null);
 		if (isPakkiNoteReactionPending(event.id, myUserId)) {
 			return;
 		}
-		recordPakkiConfirmedNoteReaction(event.id, event.type === 'reacted' ? event.body.reaction : null);
 	}
 	const scoped = noteEventListenersById.get(event.id);
 	if (scoped) {

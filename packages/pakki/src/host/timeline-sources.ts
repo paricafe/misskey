@@ -89,10 +89,21 @@ function createSourceCache<T extends PinnedSourceItem>(
 				return known;
 			}
 			if (current !== cache || !hasCurrentAccount()) return null;
-			syncPinnedSources(pinned(), items, commit);
-			const active = getStoreVal('tl').src;
-			if (active.startsWith(`${prefix}:`) && !items.some(item => `${prefix}:${item.id}` === active)) {
-				setTimelineSrc(getFallbackTimelineSrc());
+			const limit = typeof params?.limit === 'number' ? params.limit : null;
+			const truncated = limit != null && items.length >= limit;
+			if (!truncated) {
+				syncPinnedSources(pinned(), items, commit);
+				const active = getStoreVal('tl').src;
+				if (active.startsWith(`${prefix}:`) && !items.some(item => `${prefix}:${item.id}` === active)) {
+					setTimelineSrc(getFallbackTimelineSrc());
+				}
+			} else {
+				const byId = new Map(items.map(item => [item.id, item]));
+				const cur = pinned();
+				const next = cur.map(item => byId.get(item.id) ?? item);
+				if (next.some((item, idx) => item.name !== cur[idx]?.name)) {
+					commit(next);
+				}
 			}
 			return items;
 		},

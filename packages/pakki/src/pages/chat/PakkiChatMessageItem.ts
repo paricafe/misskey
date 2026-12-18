@@ -398,7 +398,7 @@ export function PakkiChatMessageItem({
 				'data-pakki-chat-reaction': record.reaction,
 				onClick: () => handleReactionChipClick(record),
 			},
-			reactionUser && h(PakkiAvatar, {
+			reactionUser && !reactionUser.id.startsWith('unknown-peer:') && h(PakkiAvatar, {
 				user: reactionUser,
 				link: false,
 				className: styles.reactionAvatar,

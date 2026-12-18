@@ -295,6 +295,8 @@ function ChatRoom({
 	canFetchMoreRef.current = canFetchMore;
 	const canFetchMoreChatRef = useRef(false);
 	const canFetchMoreDirectRef = useRef(false);
+	const chatCursorIdRef = useRef<string | null>(null);
+	const directCursorIdRef = useRef<string | null>(null);
 	const olderRequestRef = useRef<AbortController | null>(null);
 
 	const isFederated = user != null && getDirectMessageTransport(user) === 'federated';
@@ -396,6 +398,8 @@ function ChatRoom({
 		setUser(null); setDirectPeers([]); setRoom(null); setMessages([]);
 		canFetchMoreChatRef.current = false;
 		canFetchMoreDirectRef.current = false;
+		chatCursorIdRef.current = null;
+		directCursorIdRef.current = null;
 		setCanFetchMore(false); setFetchError(null); setHighlightedMessageId(null);
 		setShowIndicator(false); setInitializing(true); setInitialized(false); setTab('chat');
 
@@ -429,6 +433,8 @@ function ChatRoom({
 		setUser(res.user); setDirectPeers(res.directPeers); setRoom(res.room); setMessages(res.messages);
 		canFetchMoreChatRef.current = res.canFetchMoreChat ?? res.canFetchMore;
 		canFetchMoreDirectRef.current = res.canFetchMoreDirect ?? res.canFetchMore;
+		chatCursorIdRef.current = res.chatCursorId ?? null;
+		directCursorIdRef.current = res.directCursorId ?? null;
 		setCanFetchMore(res.canFetchMore); setHighlightedMessageId(res.highlightedMessageId);
 		captureDirectNotes(res.directNotesToSubscribe);
 		setInitialized(true); setInitializing(false);
@@ -480,18 +486,27 @@ function ChatRoom({
 		if (!viewerEntity || !oldest || !canFetchMoreRef.current || olderRequestRef.current) return;
 		const oldestChat = messagesRef.current.find((m) => m.transport === 'chat');
 		const oldestDirect = messagesRef.current.find((m) => m.transport === 'federated');
+		const chatUntilId = chatCursorIdRef.current ?? oldestChat?.id;
+		const directUntilId = directCursorIdRef.current ?? oldestDirect?.id;
+		const untilId = (room ? chatCursorIdRef.current : (chatCursorIdRef.current ?? directCursorIdRef.current)) ?? oldest.id;
 		const controller = new AbortController();
 		olderRequestRef.current = controller;
 		setMoreFetching(true);
 		try {
 			const page = await fetchOlderChatMessagesPage({
-				viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, untilId: oldest.id, limit: MORE_LIMIT,
-				chatUntilId: oldestChat?.id, directUntilId: oldestDirect?.id,
+				viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, untilId, limit: MORE_LIMIT,
+				chatUntilId, directUntilId,
 				canFetchMoreChat: canFetchMoreChatRef.current, canFetchMoreDirect: canFetchMoreDirectRef.current,
 			}, controller.signal);
 			if (controller.signal.aborted) return;
 			captureDirectNotes(page.directNotesToSubscribe);
-			if (page.older.length > 0) setMessages((prev) => mergeChatMessagesAscending([...page.older, ...prev]));
+			if (page.older.length > 0) {
+				const olderChats = mergeChatMessagesAscending(page.older.filter((m) => m.transport === 'chat'));
+				const olderDirects = mergeChatMessagesAscending(page.older.filter((m) => m.transport === 'federated'));
+				if (olderChats.length > 0) chatCursorIdRef.current = olderChats[0]!.id;
+				if (olderDirects.length > 0) directCursorIdRef.current = olderDirects[0]!.id;
+				setMessages((prev) => mergeChatMessagesAscending([...page.older, ...prev]));
+			}
 			canFetchMoreChatRef.current = page.canFetchMoreChat ?? page.canFetchMore;
 			canFetchMoreDirectRef.current = page.canFetchMoreDirect ?? page.canFetchMore;
 			setCanFetchMore(page.canFetchMore);

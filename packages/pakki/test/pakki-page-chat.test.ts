@@ -1592,4 +1592,71 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		await flushMicrotasks(8);
 		expect(roomEl.querySelector('[role="status"]')).toBeNull();
 	});
+
+	it('keeps continuous pagination cursor when opening an older anchored message link', async () => {
+		const peer = makeUserDetailed({ id: 'u-peer', username: 'peer', name: 'Peer' });
+		const me = makeUserLite({ id: 'me-1', username: 'viewer', name: 'Viewer' });
+		const timeline = Array.from({ length: 40 }, (_, i) => makeChatMessage({
+			id: String(40 - i).padStart(2, '0'),
+			createdAt: new Date(Date.UTC(2026, 3, 1, 8, 40 - i)).toISOString(),
+			fromUserId: peer.id,
+			fromUser: peer,
+			toUserId: me.id,
+			toUser: me,
+			text: `Message ${40 - i}`,
+		}));
+
+		const { request } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'chat/messages/show') return timeline.find(m => m.id === params?.messageId);
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'notes/direct-messages') return [];
+			if (endpoint === 'chat/messages/user-timeline') {
+				const untilId = typeof params?.untilId === 'string' ? params.untilId : undefined;
+				const limit = typeof params?.limit === 'number' ? params.limit : 20;
+				return timeline.filter(m => !untilId || m.id < untilId).slice(0, limit);
+			}
+			return [];
+		});
+
+		const { bridge } = makeTestBridge({ enableInfiniteScroll: false });
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { messageId: '05' }), bridge));
+		await flushMicrotasks(10);
+
+		expect(el.querySelector('[data-highlighted-message="true"]')?.getAttribute('data-pakki-chat-message')).toBe('05');
+		for (let i = 0; i < 3; i++) {
+			const btn = el.querySelector<HTMLButtonElement>('[data-testid="chat-load-more-btn"]');
+			if (!btn) break;
+			await act(async () => { btn.click(); });
+			await flushMicrotasks(10);
+		}
+
+		const loadedIds = [...el.querySelectorAll('[data-pakki-chat-message]')].map(node => node.getAttribute('data-pakki-chat-message'));
+		expect(loadedIds).toHaveLength(40);
+		expect(request).toHaveBeenCalledWith('chat/messages/user-timeline', expect.objectContaining({ untilId: '21' }), expect.anything());
+	});
+
+	it('sends notes/reactions/create when clicking a peer reaction on my group DM', async () => {
+		const me = makeUserLite({ id: 'me-1', username: 'viewer', name: 'Viewer' });
+		const bob = makeUserLite({ id: 'u-bob', username: 'bob', name: 'Bob' });
+		const eve = makeUserLite({ id: 'u-eve', username: 'eve', name: 'Eve' });
+		const { request } = makeApiRuntime(async () => undefined);
+		const note = makeDirectNote({
+			id: 'group-dm-react',
+			userId: me.id,
+			user: me,
+			visibleUserIds: [bob.id, eve.id],
+			reactions: { '👍': 1 },
+			myReaction: null,
+		});
+		const message = noteToUnifiedMessage(note, me, new Map([[bob.id, bob], [eve.id, eve]]));
+		expect(message.reactions[0].user.id).not.toBe(me.id);
+
+		const { bridge } = makeTestBridge();
+		const el = mount(withProviders(createElement(PakkiChatMessageItem, { message }), bridge));
+		const chip = el.querySelector<HTMLButtonElement>('[data-pakki-chat-reaction="👍"]')!;
+		await act(async () => { chip.click(); });
+		await flushMicrotasks(4);
+
+		expect(request).toHaveBeenCalledWith('notes/reactions/create', { noteId: 'group-dm-react', reaction: '👍' }, undefined);
+	});
 });

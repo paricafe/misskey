@@ -350,4 +350,39 @@ describe('Pakki account preference sync', () => {
 		expect(getPref('showReactionsCount')).toBe(false);
 		expect(writes).toHaveLength(0);
 	});
+
+	it('settles without reloading in a loop after resetting a default-matching preference or undoing an offline edit', async () => {
+		registry = {
+			'pakki:animatedMfm': { value: true, updatedAt: Date.now() - 60000 },
+			'pakki:keepCw': { value: true, updatedAt: Date.now() - 60000 },
+		};
+		stop();
+		reloadPreferencesFromStorage();
+		reads = 0;
+		writes = [];
+		stop = startPakkiPreferenceSync();
+		await tick(150);
+		expect(reads).toBe(1);
+
+		resetAnyPref('animatedMfm');
+		await tick(1000);
+		const readsAfterReset = reads;
+		await tick(1000);
+		expect(reads).toBe(readsAfterReset);
+
+		Object.defineProperty(window.navigator, 'onLine', { value: false, configurable: true });
+		commitPref('animatedMfm', false);
+		await tick(1000);
+		commitPref('animatedMfm', true);
+		Object.defineProperty(window.navigator, 'onLine', { value: true, configurable: true });
+		window.dispatchEvent(new Event('online'));
+		await tick(1000);
+		const readsAfterUndo = reads;
+		await tick(1000);
+		expect(reads).toBe(readsAfterUndo);
+
+		commitPref('keepCw', false);
+		await tick(500);
+		expect(registry['pakki:keepCw']).toMatchObject({ value: false });
+	});
 });

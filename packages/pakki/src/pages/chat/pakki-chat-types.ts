@@ -244,7 +244,18 @@ export function noteToUnifiedMessage(
 	const normalizedMyReaction = normalizeReactionKey(note.myReaction);
 	const reactions: PakkiChatReactionRecord[] = [];
 	let matchedMyReaction = false;
-	const fallbackReactionUser = isMe ? (singlePeer ?? note.user) : note.user;
+	const unknownPeerUser: Misskey.entities.UserLite = {
+		...note.user,
+		id: `unknown-peer:${note.id}`,
+		name: null,
+		username: '',
+		avatarUrl: '',
+		avatarBlurhash: null,
+		avatarDecorations: [],
+	};
+	const fallbackReactionUser = isSinglePeer
+		? (isMe ? (singlePeer ?? unknownPeerUser) : note.user)
+		: unknownPeerUser;
 	for (const [reaction, rawCount] of Object.entries(note.reactions ?? {})) {
 		if (rawCount <= 0) continue;
 		const normalizedKey = normalizeReactionKey(reaction);
@@ -544,6 +555,8 @@ export type PakkiChatConversationLoadResult =
 		canFetchMore: boolean;
 		canFetchMoreChat?: boolean;
 		canFetchMoreDirect?: boolean;
+		chatCursorId?: string | null;
+		directCursorId?: string | null;
 		highlightedMessageId: string | null;
 	};
 
@@ -610,6 +623,8 @@ export async function loadChatRoomConversation(opts: {
 		const canMoreChat = chatRes.status === 'fulfilled' && Array.isArray(chatRes.value) && chatRes.value.length === limit;
 		const canMoreDirect = directRes.status === 'fulfilled' && Array.isArray(directRes.value) && directRes.value.length === limit;
 		const canMore = canMoreChat || canMoreDirect;
+		const chatCursorId = chatList.length > 0 ? chatList[chatList.length - 1]!.id : null;
+		const directCursorId = directList.length > 0 ? directList[directList.length - 1]!.id : null;
 		return {
 			kind: 'loaded',
 			user: targetUser,
@@ -620,6 +635,8 @@ export async function loadChatRoomConversation(opts: {
 			canFetchMore: canMore,
 			canFetchMoreChat: canMoreChat,
 			canFetchMoreDirect: canMoreDirect,
+			chatCursorId,
+			directCursorId,
 			highlightedMessageId,
 		};
 	}
@@ -635,7 +652,8 @@ export async function loadChatRoomConversation(opts: {
 		const rawMsgs = Array.isArray(mRes.value) ? mRes.value : [];
 		const list = rawMsgs.map((x) => normalizeChatMessage(x, viewerEntity, null)).reverse();
 		const finalMsgs = anchorChatMessage ? mergeChatMessagesAscending([...list, normalizeChatMessage(anchorChatMessage, viewerEntity, null)]) : list;
-		return { kind: 'loaded', user: null, directPeers: [], room: rRes.value, messages: finalMsgs, directNotesToSubscribe: [], canFetchMore: rawMsgs.length === limit, highlightedMessageId };
+		const chatCursorId = list.length > 0 ? list[0]!.id : null;
+		return { kind: 'loaded', user: null, directPeers: [], room: rRes.value, messages: finalMsgs, directNotesToSubscribe: [], canFetchMore: rawMsgs.length === limit, chatCursorId, highlightedMessageId };
 	}
 
 	const soloMsgs = anchorChatMessage ? [normalizeChatMessage(anchorChatMessage, viewerEntity, null)] : [];

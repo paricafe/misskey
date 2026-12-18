@@ -192,4 +192,25 @@ describe('Pakki timeline sources', () => {
 		expect(getPref('pinnedUserLists')).toEqual([]);
 		expect(getStoreVal('tl').src).toBe('home');
 	});
+
+	it('preserves pinned channels and active timeline when followed channels are truncated at the page limit', async () => {
+		const follows = [{ id: 'c0001', name: 'First' } as entities.Channel];
+		vi.spyOn(window, 'fetch').mockImplementation(async (url, init) => {
+			if (!String(url).endsWith('/channels/followed')) return Response.json([]);
+			const { limit = 5, untilId } = JSON.parse(String(init?.body));
+			return Response.json(follows.filter(c => !untilId || c.id < untilId).slice(0, limit));
+		});
+		await load();
+		await toggle('channel', 'c0001');
+		expect(getPref('pinnedChannels').map(c => c.id)).toEqual(['c0001']);
+		expect(getStoreVal('tl').src).toBe('channel:c0001');
+
+		for (let i = 2; i <= 101; i++) {
+			follows.unshift({ id: `c${String(i).padStart(4, '0')}`, name: `Channel ${i}` } as entities.Channel);
+		}
+		await load();
+		reloadPreferencesFromStorage();
+		expect(getPref('pinnedChannels').map(c => c.id)).toEqual(['c0001']);
+		expect(getStoreVal('tl').src).toBe('channel:c0001');
+	});
 });

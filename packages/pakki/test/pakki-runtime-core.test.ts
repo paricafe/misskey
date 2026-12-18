@@ -9,6 +9,9 @@ import type { AccountWithToken } from '@/runtime/session.js';
 import { createPakkiProfileFromExisting, isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { getPakkiTheme } from '@/core/pakki-palette.js';
 import { compileTheme } from '@/runtime/theme-compiler.js';
+import { createNoteReactionOutbox, NOTE_REACTION_OUTBOX_NAMESPACE } from '@@/js/note-reaction-outbox.js';
+import { makePersistentOutboxStorageKey } from '@@/js/persistent-intent-outbox.js';
+import { isPakkiNoteReactionPending } from '@/core/note-reactions.js';
 import {
 	PAKKI_MAX_CACHED_NOTES,
 	PAKKI_MAX_DELETED_NOTE_IDS,
@@ -200,6 +203,50 @@ describe('pakki runtime foundations', () => {
 
 		unsubA();
 		unsubB();
+	});
+
+	it('retains a cross-tab confirmed reaction when WebSocket update arrives before StorageEvent clears outbox', async () => {
+		const me = 'viewer-ws-first';
+		const noteId = 'note-ws-first';
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, me);
+		window.localStorage.setItem('account', JSON.stringify({ id: me }));
+		ingestPakkiNotes([{
+			id: noteId,
+			userId: 'author',
+			visibility: 'public',
+			createdAt: '2026-01-01T00:00:00Z',
+			text: 'hello',
+			reactions: {},
+			reactionCount: 0,
+			myReaction: null,
+			repliesCount: 0,
+			renoteCount: 0,
+		} as never]);
+
+		const done = Promise.withResolvers<void>();
+		const sender = createNoteReactionOutbox({
+			sendCreate: () => done.promise,
+			sendDelete: async () => { throw new Error('unexpected delete'); },
+		});
+		try {
+			sender.enqueue({ targetKey: noteId, currentConfirmed: null, desired: '👍' });
+			window.dispatchEvent(new window.StorageEvent('storage', { key: storageKey, newValue: window.localStorage.getItem(storageKey) }));
+			expect(isPakkiNoteReactionPending(noteId, me)).toBe(true);
+			expect(getPakkiNote(noteId)?.myReaction).toBe('👍');
+
+			applyNoteUpdatedEvent({ id: noteId, type: 'reacted', body: { reaction: '👍', userId: me } }, me);
+			done.resolve();
+			await Promise.resolve();
+			await new Promise(resolve => setTimeout(resolve, 0));
+			expect(window.localStorage.getItem(storageKey)).toBeNull();
+			window.dispatchEvent(new window.StorageEvent('storage', { key: storageKey, newValue: null }));
+
+			expect(isPakkiNoteReactionPending(noteId, me)).toBe(false);
+			expect(getPakkiNote(noteId)?.myReaction).toBe('👍');
+			expect(getPakkiNote(noteId)?.reactionCount).toBe(1);
+		} finally {
+			sender.dispose();
+		}
 	});
 
 	it('skips redundant subscriber notifications when re-ingesting newly deserialized identical nested note/user JSON', () => {

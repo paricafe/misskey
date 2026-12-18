@@ -145,7 +145,10 @@ export function startPakkiPreferenceSync() {
 					if (latest?.[2].syncPendingAt === pendingAt && !interrupted.has(name)) applySyncedPreference(key, id, local[1], pendingAt);
 					else schedule();
 				} else if (pendingAt || local?.[2].syncUpdatedAt !== remote.updatedAt || !same(local[1], remote.value)) {
-					applySyncedPreference(key, id, remote.value, remote.updatedAt);
+					const matchingPendingAt = local && pendingAt && pendingAt > remote.updatedAt && same(local[1], remote.value)
+						? pendingAt
+						: undefined;
+					applySyncedPreference(key, id, remote.value, remote.updatedAt, undefined, matchingPendingAt);
 					failed.delete(key);
 				}
 			}
