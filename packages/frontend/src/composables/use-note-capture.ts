@@ -99,17 +99,23 @@ const noteReactionOutbox = createNoteReactionOutbox({
 	onSettled: ({ noteId, outcome, desired }) => {
 		if (outcome === 'converged') {
 			setConfirmedReactionBaseline(noteId, desired);
+			return;
+		}
+		if (outcome === 'terminal') {
+			reconcileOwnReactionToConfirmed(noteId);
 		}
 	},
 	onRemoteUpdate: ({ noteId, desired, hasEntry, meta }) => {
+		if (!hasEntry) {
+			reconcileOwnReactionToConfirmed(noteId);
+			return;
+		}
 		if (!$i) return;
 		recordReactionMutation(noteId);
-		if (hasEntry) {
-			if (desired !== null) {
-				noteEvents.emit(`reacted:${noteId}`, { userId: $i.id, reaction: desired, emoji: meta?.emoji });
-			} else {
-				noteEvents.emit(`unreacted:${noteId}`, { userId: $i.id, reaction: '', forceOwnClear: true });
-			}
+		if (desired !== null) {
+			noteEvents.emit(`reacted:${noteId}`, { userId: $i.id, reaction: desired, emoji: meta?.emoji });
+		} else {
+			noteEvents.emit(`unreacted:${noteId}`, { userId: $i.id, reaction: '', forceOwnClear: true });
 		}
 	},
 });
@@ -175,6 +181,32 @@ const liveCaptures = new Map<string, Set<LiveCaptureEntry>>();
 const RECENT_CAPTURE_SNAPSHOT_MAX = 64;
 const RECENT_CAPTURE_SNAPSHOT_TTL_MS = 1000 * 60;
 const recentCaptureSnapshots = new Map<string, { data: CaptureSnapshotPatch; updatedAt: number }>();
+
+function reconcileOwnReactionToConfirmed(noteId: string): void {
+	const confirmed = confirmedReactionsByNoteId.get(noteId) ?? null;
+	const existing = recentCaptureSnapshots.get(noteId);
+	if (existing) {
+		const {
+			reactions: _reactions,
+			reactionCount: _reactionCount,
+			reactionEmojis: _reactionEmojis,
+			myReaction: _myReaction,
+			...rest
+		} = existing.data;
+		if (Object.keys(rest).length === 0) {
+			recentCaptureSnapshots.delete(noteId);
+		} else {
+			recentCaptureSnapshots.set(noteId, { data: rest, updatedAt: existing.updatedAt });
+		}
+	}
+	if (!$i) return;
+	recordReactionMutation(noteId);
+	if (confirmed !== null) {
+		noteEvents.emit(`reacted:${noteId}`, { userId: $i.id, reaction: confirmed });
+	} else {
+		noteEvents.emit(`unreacted:${noteId}`, { userId: $i.id, reaction: '', forceOwnClear: true });
+	}
+}
 
 function cloneCapturePatch(patch: CaptureSnapshotPatch): CaptureSnapshotPatch {
 	return {

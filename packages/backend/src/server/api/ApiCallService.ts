@@ -408,12 +408,12 @@ export class ApiCallService implements OnApplicationShutdown {
 			if (existing.hit) {
 				return existing.value;
 			}
-			await this.enforceRateLimit(ep, user, request);
 			const claim = await this.apiIdempotencyService.claimOrReplay(user.id, idempotencyCandidate, digest);
 			if (claim.kind === 'replay') {
 				return claim.value;
 			}
 			try {
+				await this.enforceRateLimit(ep, user, request);
 				const res = await ep.exec(data, user, token, file, request.ip, request.headers)
 					.catch((err: Error) => this.#onExecError(ep, data, err, user.id));
 				await this.apiIdempotencyService.complete(user.id, idempotencyCandidate, claim.flightRaw, digest, res);

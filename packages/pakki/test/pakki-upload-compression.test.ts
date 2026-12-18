@@ -11,6 +11,7 @@ import { usePakkiComposerUploader } from '../src/composer/composer-context.js';
 import { PakkiDriveProvider } from '../src/drive/PakkiDriveProvider.js';
 import {
 	getPakkiImageCompressionSettings,
+	hasPakkiImagePrivacyMetadata,
 	isPakkiImageBlobAnimated,
 	preparePakkiDirectUploadFile,
 	preprocessPakkiUploadItem,
@@ -242,7 +243,7 @@ describe('Pakki client-side upload compression', () => {
 			quality: 0.8,
 		});
 
-		// Tiny 10-byte image where encoded output (30 bytes) is larger: keep original untouched
+		// Tiny 10-byte clean image without EXIF where encoded output (30 bytes) is larger: keep original untouched
 		const tinyJpeg = new File(['0123456789'], 'tiny.jpg', { type: 'image/jpeg' });
 		const skipped = await preprocessPakkiUploadItem(
 			makeMockUploadItem(tinyJpeg, 2),
@@ -250,6 +251,40 @@ describe('Pakki client-side upload compression', () => {
 			() => {},
 		);
 		expect(skipped).toBeNull();
+
+		// Clean static WebP without EXIF where re-encoded output (30 bytes) is larger must NOT be bloated
+		const cleanSmallWebp = new File([buildWebpBytes(false).slice(0, 22)], 'clean.webp', { type: 'image/webp' });
+		const skippedWebp = await preprocessPakkiUploadItem(
+			makeMockUploadItem(cleanSmallWebp, 2),
+			new AbortController().signal,
+			() => {},
+		);
+		expect(skippedWebp).toBeNull();
+
+		// JPEG containing APP1 Exif metadata MUST still be re-encoded to strip EXIF even if re-encoded size >= original
+		const jpegWithExif = new Uint8Array([
+			0xff, 0xd8, // SOI
+			0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // APP1 Exif
+			0xff, 0xd9, // EOI
+		]);
+		const exifFile = new File([jpegWithExif], 'gps.jpg', { type: 'image/jpeg' });
+		expect(await hasPakkiImagePrivacyMetadata(exifFile)).toBe(true);
+		const strippedExif = await preprocessPakkiUploadItem(
+			makeMockUploadItem(exifFile, 1),
+			new AbortController().signal,
+			() => {},
+		);
+		expect(strippedExif).not.toBeNull();
+
+		// iPadOS 13+ desktop-class UA (MacIntel + maxTouchPoints > 1) enforces 16.7MP WebKit canvas cap
+		vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		installCanvasAndBitmapMocks({ srcWidth: 6000, srcHeight: 4000, webpSupported: true });
+		const hugePhoto = new File([new Uint8Array(500_000)], 'ipad-24mp.jpg', { type: 'image/jpeg' });
+		await preprocessPakkiUploadItem(makeMockUploadItem(hugePhoto, 1), new AbortController().signal, () => {});
+		for (const d of drawnDimensions) {
+			expect(d.width * d.height).toBeLessThanOrEqual(16_777_216);
+		}
 	});
 
 	it('skips canvas re-encoding for animated APNG and animated WebP', async () => {

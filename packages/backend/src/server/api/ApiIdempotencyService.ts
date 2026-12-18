@@ -22,6 +22,13 @@ const CACHEABLE_PAYLOAD_MAX_BYTES = 64 * 1024;
 const DEFAULT_WAIT_TIMEOUT_MS = 1_200;
 const DEFAULT_POLL_INTERVAL_MS = 120;
 
+const COMPLETE_IF_EXACT_VALUE_LUA = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+	return redis.call("SET", KEYS[1], ARGV[2], "PX", tonumber(ARGV[3]))
+end
+return nil
+`;
+
 const RELEASE_IF_EXACT_VALUE_LUA = `
 if redis.call("GET", KEYS[1]) == ARGV[1] then
 	return redis.call("DEL", KEYS[1])
@@ -71,12 +78,14 @@ export function computeIdempotencyDigest(
 ): string {
 	const sanitized: Record<string, unknown> = {};
 	if (data && typeof data === 'object') {
-		for (const [k, v] of Object.entries(data)) {
-			if (k === 'i' || v === undefined) continue;
+		for (const k of Object.keys(data).sort()) {
+			if (k === 'i') continue;
+			const v = data[k];
+			if (v === undefined) continue;
 			sanitized[k] = canonicalizeValue(v);
 		}
 	}
-	const canonicalBody = JSON.stringify(canonicalizeValue(sanitized));
+	const canonicalBody = JSON.stringify(sanitized);
 	return createHash('sha256')
 		.update(endpointName)
 		.update('\0')
@@ -244,7 +253,7 @@ export class ApiIdempotencyService {
 				return;
 			}
 			const ttlMs = byteLength <= COMPACT_PAYLOAD_MAX_BYTES ? COMPACT_DONE_TTL_MS : LARGE_DONE_TTL_MS;
-			await this.redisClient.set(redisKey, serialized, 'PX', ttlMs);
+			await this.redisClient.eval(COMPLETE_IF_EXACT_VALUE_LUA, 1, redisKey, flightRaw, serialized, String(ttlMs));
 		} catch (err) {
 			this.logger.warn(`Failed to persist idempotency completion for ${redisKey}: ${err instanceof Error ? err.message : String(err)}`);
 		}

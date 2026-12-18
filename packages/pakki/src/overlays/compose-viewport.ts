@@ -104,7 +104,7 @@ function bindTouchWebKitFocusGuard(
 	const start = (ev: TouchEvent) => {
 		cancel();
 		if (ev.touches.length !== 1 || !(ev.target instanceof Element)) return;
-		if (ev.target.closest('[data-pakki-editor-mfm], [contenteditable="false"], a, button, select, summary')) return;
+		if (ev.target.closest('[data-pakki-editor-mfm], [contenteditable="false"], a, button, [role="button"], select, summary')) return;
 		const field = findEditableField(ev.target, surface);
 		if (!field) return;
 		const { clientX: x, clientY: y } = ev.touches[0];
@@ -133,11 +133,13 @@ function bindTouchWebKitFocusGuard(
 		const doc = field.ownerDocument;
 
 		if (isTextControl) {
-			ev.preventDefault();
 			notifyPakkiOverlayInputTransition(field, { anticipateKeyboard: true });
 			flushSharedViewportMeasure();
-			if (doc.activeElement === field) field.blur();
-			field.focus({ preventScroll: true });
+			if (field.value.length === 0) {
+				ev.preventDefault();
+				if (doc.activeElement === field) field.blur();
+				field.focus({ preventScroll: true });
+			}
 			return;
 		}
 
@@ -301,20 +303,17 @@ function clearBackdropProperties(app: HTMLElement | null): void {
 function findInlineScrollContainer(field: HTMLElement, app: HTMLElement): HTMLElement | null {
 	let cur: HTMLElement | null = field.parentElement;
 	while (cur && cur !== app && app.contains(cur)) {
-		if (
-			cur.dataset.pakkiShell === 'true'
-			|| cur.classList.contains('_pageScrollable')
-			|| cur.classList.contains('_pageContainer')
-		) {
+		if (cur.dataset.pakkiShell === 'true') {
 			return cur;
 		}
 		const overflowY = window.getComputedStyle?.(cur)?.overflowY;
-		if ((overflowY === 'auto' || overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 1) {
+		if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') && cur.scrollHeight > cur.clientHeight + 1) {
 			return cur;
 		}
 		cur = cur.parentElement;
 	}
-	return app.querySelector<HTMLElement>('[data-pakki-shell="true"]');
+	return app.querySelector<HTMLElement>('[data-pakki-shell="true"]')
+		?? app.querySelector<HTMLElement>('[data-pakki-chromeless="true"]');
 }
 
 function ensureInlineFieldAboveKeyboard(

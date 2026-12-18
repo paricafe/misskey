@@ -639,9 +639,11 @@
 		document.documentElement.dataset.colorScheme = expectedScheme;
 		document.documentElement.style.setProperty('color-scheme', expectedScheme);
 		if (!hasBgThemeVar) {
-			document.documentElement.style.setProperty('--MI_THEME-bg', targetDark ? '#1a1a1d' : '#fafafa');
+			const fallbackBg = targetDark ? '#1a1a1d' : '#fafafa';
+			document.documentElement.style.setProperty('--MI_THEME-bg', fallbackBg);
 			document.documentElement.style.setProperty('--MI_THEME-fg', targetDark ? '#dadada' : '#5f5f5f');
 			document.documentElement.style.setProperty('--MI_THEME-accent', '#86b300');
+			setMetaThemeColor(fallbackBg);
 		}
 	}
 

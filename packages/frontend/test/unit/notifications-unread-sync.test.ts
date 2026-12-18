@@ -288,4 +288,31 @@ describe('MkStreamingNotificationsTimeline unread indicator sync', () => {
 		expect(mocks.account.hasUnreadNotification).toBe(false);
 		expect(mocks.account.unreadNotificationsCount).toBe(0);
 	});
+
+	test('does not clear global unread state when excludeTypes filters out notification types', async () => {
+		const Host = defineComponent({
+			setup() {
+				return () => h(MkStreamingNotificationsTimeline, {
+					excludeTypes: ['follow', 'reaction'],
+				});
+			},
+		});
+
+		mountHost(Host);
+		await flushAsync();
+
+		expect(mocks.account.hasUnreadNotification).toBe(true);
+		expect(mocks.streamSend).not.toHaveBeenCalled();
+
+		emitMainChannel('notification', {
+			id: 'notif-filtered',
+			createdAt: '2026-12-18T08:15:00.000Z',
+			type: 'follow',
+			user: { id: 'u4', username: 'eve', host: null },
+		});
+		await flushAsync();
+
+		expect(mocks.account.hasUnreadNotification).toBe(true);
+		expect(mocks.streamSend).not.toHaveBeenCalled();
+	});
 });

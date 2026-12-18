@@ -79,8 +79,18 @@ export function clearPakkiReactionLocks(): void {
 
 const CONFIRMED_REACTION_MAX = 512;
 const confirmedReactionsByNoteId = new Map<string, string | null>();
+type PakkiReactionSyncListener = (noteId: string, desired: string | null, meta?: NoteReactionOutboxMeta) => void;
+
 let activeAccountIdOverride: string | null = null;
-let remoteReactionSyncHandler: ((noteId: string, desired: string | null, meta?: NoteReactionOutboxMeta) => void) | null = null;
+let remoteReactionSyncHandler: PakkiReactionSyncListener | null = null;
+const reactionSyncListeners = new Set<PakkiReactionSyncListener>();
+
+function notifyPakkiReactionSync(noteId: string, desired: string | null, meta?: NoteReactionOutboxMeta): void {
+	remoteReactionSyncHandler?.(noteId, desired, meta);
+	for (const listener of reactionSyncListeners) {
+		listener(noteId, desired, meta);
+	}
+}
 
 function resolvePakkiReactionAccountId(explicit?: string | null): string | null {
 	if (typeof explicit === 'string' && explicit.length > 0) {
@@ -91,9 +101,16 @@ function resolvePakkiReactionAccountId(explicit?: string | null): string | null 
 }
 
 export function setPakkiReactionRemoteSyncHandler(
-	handler: ((noteId: string, desired: string | null, meta?: NoteReactionOutboxMeta) => void) | null,
+	handler: PakkiReactionSyncListener | null,
 ): void {
 	remoteReactionSyncHandler = handler;
+}
+
+export function subscribePakkiReactionSync(listener: PakkiReactionSyncListener): () => void {
+	reactionSyncListeners.add(listener);
+	return () => {
+		reactionSyncListeners.delete(listener);
+	};
 }
 
 export function recordPakkiConfirmedNoteReaction(noteId: string, reaction: string | null | undefined): void {
@@ -127,12 +144,20 @@ const pakkiNoteReactionOutbox = createNoteReactionOutbox({
 	onSettled: ({ noteId, outcome, desired }) => {
 		if (outcome === 'converged') {
 			recordPakkiConfirmedNoteReaction(noteId, desired);
+			return;
+		}
+		if (outcome === 'terminal') {
+			const confirmed = confirmedReactionsByNoteId.get(noteId) ?? null;
+			notifyPakkiReactionSync(noteId, confirmed, undefined);
 		}
 	},
 	onRemoteUpdate: ({ noteId, desired, hasEntry, meta }) => {
 		if (hasEntry) {
-			remoteReactionSyncHandler?.(noteId, desired, meta);
+			notifyPakkiReactionSync(noteId, desired, meta);
+			return;
 		}
+		const confirmed = confirmedReactionsByNoteId.get(noteId) ?? null;
+		notifyPakkiReactionSync(noteId, confirmed, undefined);
 	},
 });
 

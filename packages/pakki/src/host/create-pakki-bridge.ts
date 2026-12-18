@@ -6,7 +6,7 @@
 import { createElement } from 'react';
 import { toUnicode } from 'punycode.js';
 import { AISCRIPT_VERSION } from '@syuilo/aiscript/constants.js';
-import { host as instanceHost, instanceName as configInstanceName, version as configVersion } from '@@/js/config.js';
+import { host as instanceHost, instanceName as configInstanceName, url as instanceUrl, version as configVersion } from '@@/js/config.js';
 import { isEventTabVisibleForUser, TIMELINE_EVENT_TAB_KEY } from '@@/js/events/event-tab.js';
 import type * as Misskey from 'misskey-js';
 import type {
@@ -27,6 +27,7 @@ import { canAccessPakkiDirectMessages } from '@/pages/chat/pakki-chat-route.js';
 import { genPakkiDriveId } from '@/drive/PakkiDriveProvider.js';
 import { chooseDriveFile, selectUser } from '@/drive/drive-launchers.js';
 import { preparePakkiDirectUploadFile } from '@/drive/upload-preprocess.js';
+import { renderPakkiQrCodeSvg } from '@/host/create-settings-bridge.js';
 import { pakkiEmojiPicker } from '@/emoji/emoji-picker-controller.js';
 import {
 	mountPakkiOverlay,
@@ -485,6 +486,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				? Math.min(instanceMax, userMax)
 				: (instanceMax ?? userMax);
 
+			const profileUrl = account.id ? `${instanceUrl}/users/${account.id}` : instanceUrl;
 			const uploaded: Misskey.entities.DriveFile[] = [];
 			for (const file of files) {
 				try {
@@ -497,6 +499,10 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 						defaultWatermarkPresetId: getPref('defaultWatermarkPresetId'),
 						watermarkAvailable: Boolean(account.policies?.watermarkAvailable),
 						alwaysMarkNsfw: Boolean(account.alwaysMarkNsfw || account.policies?.alwaysMarkNsfw),
+						renderContext: {
+							profileUrl,
+							renderQrCodeSvg: renderPakkiQrCodeSvg,
+						},
 					});
 					const created = await pakkiUploadFileWithProgress(prepared.blob, {
 						name: prepared.name,

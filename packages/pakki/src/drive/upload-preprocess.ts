@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isIOSWebKit } from '@@/js/device-dark-mode.js';
 import { retryDynamicImport } from '@@/js/network.js';
 import type { PakkiUploadItem, PakkiWatermarkPresetLike } from './drive-types.js';
 import type {
@@ -203,9 +204,80 @@ function canvasToBlob(
 	});
 }
 
-function isIosUserAgent(): boolean {
-	if (typeof navigator === 'undefined' || !navigator.userAgent) return false;
-	return /iPad|iPhone|iPod/.test(navigator.userAgent);
+export async function hasPakkiImagePrivacyMetadata(blob: Blob): Promise<boolean> {
+	if (blob.size < 12) return false;
+	try {
+		const bytes = new Uint8Array(await blob.arrayBuffer());
+
+		// JPEG: SOI (0xFF 0xD8) -> scan markers before SOS (0xDA) / EOI (0xD9) for APP1 (Exif/XMP), APP13 (IPTC), or COM
+		if (bytes.byteLength >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+			let offset = 2;
+			while (offset + 4 <= bytes.byteLength) {
+				if (bytes[offset] !== 0xff) break;
+				while (offset < bytes.byteLength && bytes[offset] === 0xff) {
+					offset += 1;
+				}
+				if (offset >= bytes.byteLength) break;
+				const marker = bytes[offset]!;
+				offset += 1;
+				if (marker === 0xd9 || marker === 0xda) break;
+				if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+				if (offset + 2 > bytes.byteLength) break;
+				const segLen = (bytes[offset]! << 8) | bytes[offset + 1]!;
+				if (segLen < 2) break;
+				if (marker === 0xe1 || marker === 0xed || marker === 0xfe) {
+					return true;
+				}
+				offset += segLen;
+			}
+			return false;
+		}
+
+		// WebP: RIFF <size> WEBP -> scan chunks for EXIF or 'XMP '
+		if (
+			bytes.byteLength >= 20
+			&& readAscii(bytes, 0, 4) === 'RIFF'
+			&& readAscii(bytes, 8, 4) === 'WEBP'
+		) {
+			const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+			let offset = 12;
+			while (offset + 8 <= bytes.byteLength) {
+				const chunkFourCc = readAscii(bytes, offset, 4);
+				const chunkSize = view.getUint32(offset + 4, true);
+				if (chunkFourCc === 'EXIF' || chunkFourCc === 'XMP ') {
+					return true;
+				}
+				const nextOffset = offset + 8 + chunkSize + (chunkSize & 1);
+				if (!Number.isFinite(nextOffset) || nextOffset <= offset) break;
+				offset = nextOffset;
+			}
+			return false;
+		}
+
+		// PNG: scan chunks for eXIf / tEXt / zTXt / iTXt
+		let isPng = bytes.byteLength >= PNG_SIGNATURE.length;
+		for (let i = 0; isPng && i < PNG_SIGNATURE.length; i++) {
+			if (bytes[i] !== PNG_SIGNATURE[i]) isPng = false;
+		}
+		if (isPng) {
+			const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+			let offset = 8;
+			while (offset + 8 <= bytes.byteLength) {
+				const chunkLen = view.getUint32(offset, false);
+				const chunkType = readAscii(bytes, offset + 4, 4);
+				if (chunkType === 'eXIf' || chunkType === 'tEXt' || chunkType === 'zTXt' || chunkType === 'iTXt') {
+					return true;
+				}
+				if (chunkType === 'IEND') break;
+				const nextOffset = offset + 8 + chunkLen + 4;
+				if (!Number.isFinite(nextOffset) || nextOffset <= offset) break;
+				offset = nextOffset;
+			}
+		}
+	} catch {
+		return false;
+	}
+	return false;
 }
 
 function releaseCanvas(canvas: HTMLCanvasElement): void {
@@ -232,8 +304,9 @@ export async function resizeAndCompressPakkiImageBlob(
 		const srcW = Math.max(1, bitmap.width);
 		const srcH = Math.max(1, bitmap.height);
 
+		const iosWebKit = isIOSWebKit();
 		let scale = Math.min(1, options.maxWidth / srcW, options.maxHeight / srcH);
-		if (isIosUserAgent() && (srcW * scale) * (srcH * scale) > MAX_IOS_CANVAS_PIXELS) {
+		if (iosWebKit && (srcW * scale) * (srcH * scale) > MAX_IOS_CANVAS_PIXELS) {
 			scale = Math.min(scale, Math.sqrt(MAX_IOS_CANVAS_PIXELS / (srcW * srcH)));
 		}
 
@@ -244,7 +317,7 @@ export async function resizeAndCompressPakkiImageBlob(
 		let curW = srcW;
 		let curH = srcH;
 
-		if (isIosUserAgent() && curW * curH > MAX_IOS_CANVAS_PIXELS) {
+		if (iosWebKit && curW * curH > MAX_IOS_CANVAS_PIXELS) {
 			const capScale = Math.sqrt(MAX_IOS_CANVAS_PIXELS / (curW * curH));
 			const cappedCanvas = window.document.createElement('canvas');
 			canvasesToRelease.push(cappedCanvas);
@@ -420,7 +493,7 @@ async function preprocessImageItem(
 					quality,
 					signal,
 				});
-				if (compressed.size < workingBlob.size || workingBlob.type === 'image/webp') {
+				if (compressed.size < workingBlob.size || await hasPakkiImagePrivacyMetadata(workingBlob)) {
 					return {
 						blob: compressed,
 						suffix: `.${MIME_EXTENSION_MAP[mimeType]}`,

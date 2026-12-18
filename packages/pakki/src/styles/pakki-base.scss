@@ -289,8 +289,6 @@ rt {
 
 ._pageScrollable {
 	height: 100%;
-	box-sizing: border-box;
-	padding-bottom: var(--pakki-keyboard-inset, 0px);
 	overflow: clip;
 	overflow-y: scroll;
 	overscroll-behavior: contain;
@@ -300,8 +298,6 @@ rt {
 
 ._pageScrollableReversed {
 	height: 100%;
-	box-sizing: border-box;
-	padding-bottom: var(--pakki-keyboard-inset, 0px);
 	overflow: clip;
 	overflow-y: scroll;
 	overscroll-behavior: contain;

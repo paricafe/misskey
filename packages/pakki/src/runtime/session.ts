@@ -7,6 +7,7 @@ import { compareVersions, validate } from 'compare-versions';
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, version } from '@@/js/config.js';
 import { BACKGROUND_API_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
+import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
 import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import type * as Misskey from 'misskey-js';
@@ -559,6 +560,7 @@ export async function removeStoredAccount(accountHost: string, id: string): Prom
 		await idbSet(ACCOUNT_DEVICE_STATE_KEY, { ...state, accountTokens, accountInfos });
 	}
 	if (accountHost === host) {
+		clearNoteReactionOutboxForAccount(id);
 		const legacyAccounts = await idbGet('accounts');
 		if (Array.isArray(legacyAccounts)) {
 			const filteredLegacy = legacyAccounts.filter(

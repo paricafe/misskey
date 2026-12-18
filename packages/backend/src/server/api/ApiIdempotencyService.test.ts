@@ -38,8 +38,26 @@ class FakeRedis {
 		return 'OK';
 	}
 
-	public async eval(_script: string, _numKeys: number, key: string, expectedValue: string): Promise<number> {
+	public async eval(
+		script: string,
+		_numKeys: number,
+		key: string,
+		expectedValue: string,
+		nextValue?: string,
+		ttlMsRaw?: string,
+	): Promise<number | 'OK' | null> {
 		const existing = this.store.get(key);
+		if (script.includes('"SET"')) {
+			if (!existing || existing.value !== expectedValue || nextValue === undefined) {
+				return null;
+			}
+			this.setCalls += 1;
+			this.store.set(key, {
+				value: nextValue,
+				ttlMs: ttlMsRaw !== undefined ? Number(ttlMsRaw) : 0,
+			});
+			return 'OK';
+		}
 		if (existing && existing.value === expectedValue) {
 			this.store.delete(key);
 			return 1;
@@ -111,7 +129,7 @@ describe('ApiCallService + ApiIdempotencyService Redis Idempotency-Key gateway',
 			idempotency,
 		);
 		services.push(service);
-		return { redis, limitMock, service };
+		return { redis, idempotency, limitMock, service };
 	}
 
 	test('resolves ApiIdempotencyService and ApiCallService cleanly through NestJS TestingModule DI container', async () => {
@@ -357,5 +375,65 @@ describe('ApiCallService + ApiIdempotencyService Redis Idempotency-Key gateway',
 		);
 		expect(f2.state.statusCode).toBe(204);
 		expect(flakyEp.exec).toHaveBeenCalledTimes(2);
+	});
+
+	test('coalesces simultaneous concurrent twins before minInterval rate limiting and guards complete() with flightRaw CAS', async () => {
+		let rateSlotsUsed = 0;
+		const { redis, idempotency, service } = setup({
+			waitTimeoutMs: 200,
+			pollIntervalMs: 10,
+			rateLimitFn: async () => {
+				rateSlotsUsed += 1;
+				if (rateSlotsUsed > 1) {
+					return { code: 'BRIEF_REQUEST_INTERVAL', info: { remaining: 0, resetMs: Date.now() + 3000, total: 1 } };
+				}
+				return null;
+			},
+		});
+
+		const execGate = Promise.withResolvers<void>();
+		const execStarted = Promise.withResolvers<void>();
+		const minIntervalEp = {
+			name: 'notes/reactions/delete',
+			meta: { requireCredential: true, limit: { minInterval: 3000, duration: 3600000, max: 60 } },
+			params: { type: 'object', properties: {}, required: [] },
+			exec: vi.fn().mockImplementation(async () => {
+				execStarted.resolve();
+				await execGate.promise;
+				return undefined;
+			}),
+		};
+
+		const twin1 = createReply();
+		const twin2 = createReply();
+		const p1 = service.handleRequest(
+			minIntervalEp as never,
+			{ method: 'POST', headers: { 'idempotency-key': 'k-min-interval-twins' }, body: { noteId: 'n1' }, query: {}, ip: '127.0.0.1' } as never,
+			twin1.reply as never,
+		);
+		const p2 = service.handleRequest(
+			minIntervalEp as never,
+			{ method: 'POST', headers: { 'idempotency-key': 'k-min-interval-twins' }, body: { noteId: 'n1' }, query: {}, ip: '127.0.0.1' } as never,
+			twin2.reply as never,
+		);
+		await execStarted.promise;
+		execGate.resolve();
+		await Promise.all([p1, p2]);
+
+		expect(twin1.state.statusCode).toBe(204);
+		expect(twin2.state.statusCode).toBe(204);
+		expect(rateSlotsUsed).toBe(1);
+		expect(minIntervalEp.exec).toHaveBeenCalledTimes(1);
+
+		// Late complete() with stale flightRaw must not overwrite a newer owner's flight/done entry
+		await redis.set('idemp:user-1:k-cas', JSON.stringify({ s: 'flight', d: 'new-digest', o: 'owner-2' }), 'PX', 30_000);
+		await idempotency.complete(
+			'user-1' as never,
+			'k-cas',
+			JSON.stringify({ s: 'flight', d: 'new-digest', o: 'stale-owner-1' }),
+			'new-digest',
+			{ stale: true },
+		);
+		expect(await redis.get('idemp:user-1:k-cas')).toBe(JSON.stringify({ s: 'flight', d: 'new-digest', o: 'owner-2' }));
 	});
 });

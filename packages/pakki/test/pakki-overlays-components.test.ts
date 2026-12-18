@@ -2033,13 +2033,25 @@ describe('Batch 1.2 overlay React components', () => {
 		vi.spyOn(topInput, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 120, 358, 40));
 		shell.appendChild(topInput);
 
+		// Nest lowerInput inside realistic [data-pakki-react-route] > ._pageContainer > ._pageScrollable (overflow: visible)
+		const reactRoute = window.document.createElement('div');
+		reactRoute.dataset.pakkiReactRoute = 'true';
+		const pageContainer = window.document.createElement('div');
+		pageContainer.className = '_pageContainer';
+		pageContainer.style.overflow = 'visible';
+		const pageScrollable = window.document.createElement('div');
+		pageScrollable.className = '_pageScrollable';
+		pageScrollable.style.overflow = 'visible';
 		const lowerInput = window.document.createElement('input');
 		lowerInput.type = 'text';
 		vi.spyOn(lowerInput, 'getBoundingClientRect').mockImplementation(() => {
 			const scrolled = shell.scrollTop - 100;
 			return new DOMRect(16, 660 - scrolled, 358, 40);
 		});
-		shell.appendChild(lowerInput);
+		pageScrollable.appendChild(lowerInput);
+		pageContainer.appendChild(pageScrollable);
+		reactRoute.appendChild(pageContainer);
+		shell.appendChild(reactRoute);
 		window.document.body.appendChild(app);
 
 		const stopGlobalGuard = installPakkiGlobalViewportGuard();
@@ -2103,6 +2115,11 @@ describe('Batch 1.2 overlay React components', () => {
 			expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
 			expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
 			expect(app.style.getPropertyValue('--pakki-keyboard-inset')).toBe('');
+
+			// Populated text input preserves native tap caret placement (no preventDefault on touchend) while still pre-pinning backdrop
+			lowerInput.value = 'existing text';
+			expect(dispatchTap(lowerInput, 675)).toBe(false);
+			expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
 		} finally {
 			stopGlobalGuard();
 		}

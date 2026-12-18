@@ -7,6 +7,7 @@ import { defineAsyncComponent, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { apiUrl, host } from '@@/js/config.js';
 import { fetchWithRetry, parseJsonResponseSafe } from '@@/js/network.js';
+import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
 import { get, del } from '@/utility/idb-proxy.js';
 import type { MenuItem } from '@/types/menu.js';
@@ -73,15 +74,18 @@ async function addAccount(host: string, user: Misskey.entities.MeDetailed, token
 	}
 }
 
-export async function removeAccount(host: string, id: AccountWithToken['id']) {
+export async function removeAccount(accountHost: string, id: AccountWithToken['id']) {
+	if (accountHost === host) {
+		clearNoteReactionOutboxForAccount(id);
+	}
 	const tokens = JSON.parse(JSON.stringify(store.s.accountTokens));
-	delete tokens[host + '/' + id];
+	delete tokens[accountHost + '/' + id];
 	await store.set('accountTokens', tokens);
 	const accountInfos = JSON.parse(JSON.stringify(store.s.accountInfos));
-	delete accountInfos[host + '/' + id];
+	delete accountInfos[accountHost + '/' + id];
 	await store.set('accountInfos', accountInfos);
 
-	prefer.commit('accounts', prefer.s.accounts.filter(x => x[0] !== host || x[1].id !== id));
+	prefer.commit('accounts', prefer.s.accounts.filter(x => x[0] !== accountHost || x[1].id !== id));
 }
 
 const isAccountDeleted = Symbol('isAccountDeleted');

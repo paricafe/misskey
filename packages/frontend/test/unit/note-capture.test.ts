@@ -13,6 +13,7 @@ import {
 	mergeLiveNoteCapture,
 	noteEvents,
 	resetNoteReactionOutboxForTest,
+	submitNoteReaction,
 	useNoteCapture,
 } from '@/composables/use-note-capture.js';
 import { useNote } from '@/composables/use-note.js';
@@ -673,7 +674,7 @@ test.each(['picker', 'pill'])('switches reactions optimistically at 0ms from the
 	}
 });
 
-test('keeps optimistic viewer reaction without visual rollback on transient or terminal error and dequeues terminal 4xx silently', async () => {
+test('keeps optimistic viewer reaction without visual rollback on transient error and reconciles UI on terminal 4xx rejection', async () => {
 	const note = editableNote('failed-switch', { myReaction: ':old:', reactions: { ':old:': 1 }, reactionCount: 1 });
 	const { view } = mountInteractiveNote(note);
 	vi.mocked(misskeyApi).mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -690,7 +691,7 @@ test('keeps optimistic viewer reaction without visual rollback on transient or t
 	expect(view.$appearNote.reactions).toEqual({ '😆': 2 });
 	expect(view.$appearNote.reactionCount).toBe(2);
 
-	// Deterministic terminal 4xx stops retrying and clears outbox without rolling back in-memory UI.
+	// Deterministic terminal 4xx stops retrying, clears outbox, and reconciles UI back to confirmed baseline.
 	const terminalNote = editableNote('terminal-blocked', { myReaction: null, reactions: {}, reactionCount: 0 });
 	const { view: terminalView } = mountInteractiveNote(terminalNote);
 	vi.mocked(misskeyApi).mockRejectedValueOnce({
@@ -701,8 +702,9 @@ test('keeps optimistic viewer reaction without visual rollback on transient or t
 	await terminalView.react('❤️');
 	await Promise.resolve();
 	await Promise.resolve();
-	expect(terminalView.$appearNote.myReaction).toBe('❤');
-	expect(terminalView.$appearNote.reactionCount).toBe(1);
+	await nextTick();
+	expect(terminalView.$appearNote.myReaction).toBeNull();
+	expect(terminalView.$appearNote.reactionCount).toBe(0);
 	expect(isReactionPending(terminalNote.id)).toBe(false);
 });
 
@@ -964,4 +966,39 @@ test('useNote detail refresh syncs visibility, reactive canRenote, renote, reply
 	expect(view.appearNote.isHidden).toBe(true);
 	expect(view.appearNote.visibility).toBe('public');
 	expect(view.canRenote.value).toBe(true);
+});
+
+test('reverts optimistic reaction and clears recentCaptureSnapshots when outbox drops a terminal 4xx error', async () => {
+	const rejectGate = Promise.withResolvers<never>();
+	vi.mocked(misskeyApi).mockImplementationOnce(() => rejectGate.promise);
+
+	const blockedNote = editableNote('blocked-reaction-note', {
+		reactions: {},
+		reactionCount: 0,
+		myReaction: null,
+	});
+	const { view } = mountCachedDetail(blockedNote);
+
+	await submitNoteReaction(blockedNote.id, null, '❤️');
+	await nextTick();
+	expect(view.$appearNote.myReaction).toBe('❤');
+	expect(view.$appearNote.reactionCount).toBe(1);
+
+	rejectGate.reject({
+		code: 'YOU_HAVE_BEEN_BLOCKED',
+		httpStatus: 400,
+		kind: 'client',
+	});
+	await Promise.resolve();
+	await Promise.resolve();
+	await nextTick();
+
+	expect(isReactionPending(blockedNote.id)).toBe(false);
+	expect(view.$appearNote.myReaction).toBeNull();
+	expect(view.$appearNote.reactionCount).toBe(0);
+	expect(view.$appearNote.reactions).toEqual({});
+
+	const remountMerged = mergeLiveNoteCapture(blockedNote);
+	expect(remountMerged.myReaction).toBeNull();
+	expect(remountMerged.reactionCount).toBe(0);
 });

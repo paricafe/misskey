@@ -100,6 +100,36 @@ const QR_BASE_OPTIONS: QRCodeOptions & QRCodeSVGOptions = {
 	},
 };
 
+export async function renderPakkiQrCodeSvg(text: string, options?: PakkiQrCodeOptions): Promise<string> {
+	const { qrcode } = await import('etiket/qr');
+	const inst = getInstance();
+	if (!options) {
+		return qrcode(text, { ...QR_BASE_OPTIONS, color: '#000', background: 'transparent' });
+	}
+	const baseColor = tinycolor(options.themeColor ?? inst.themeColor ?? '#86b300');
+	const hsl = baseColor.toHsl();
+	const resolvedColor = options.color ?? tinycolor(`hsl(${hsl.h}, 100, 18)`).toRgbString();
+	const resolvedBackground = options.background ?? tinycolor(`hsl(${hsl.h}, 100, 97)`).toRgbString();
+	const logoImageUrl = options.logo?.imageUrl
+		?? (options.logo?.useInstanceIcon
+			? (inst.iconUrl ? getStaticImageUrl(inst.iconUrl) : `${configUrl}/favicon.ico`)
+			: undefined);
+	return qrcode(text, {
+		...QR_BASE_OPTIONS,
+		size: options.size ?? QR_BASE_OPTIONS.size,
+		margin: options.margin ?? QR_BASE_OPTIONS.margin,
+		color: resolvedColor,
+		background: resolvedBackground,
+		...(logoImageUrl ? {
+			logo: {
+				imageUrl: logoImageUrl,
+				size: options.logo?.size ?? 0.25,
+				margin: options.logo?.margin ?? 16,
+			},
+		} : {}),
+	});
+}
+
 function encodePushKey(buffer: ArrayBuffer | null): string {
 	return window.btoa(String.fromCharCode(...(buffer != null ? new Uint8Array(buffer) : [])));
 }
@@ -385,35 +415,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				loadCropper: async () => (await import('cropperjs').then((m) => m.default ?? m)) as unknown as PakkiCropperCtor,
 			});
 		},
-		renderQrCodeSvg: async (text: string, options?: PakkiQrCodeOptions) => {
-			const { qrcode } = await import('etiket/qr');
-			const inst = getInstance();
-			if (!options) {
-				return qrcode(text, { ...QR_BASE_OPTIONS, color: '#000', background: 'transparent' });
-			}
-			const baseColor = tinycolor(options.themeColor ?? inst.themeColor ?? '#86b300');
-			const hsl = baseColor.toHsl();
-			const resolvedColor = options.color ?? tinycolor(`hsl(${hsl.h}, 100, 18)`).toRgbString();
-			const resolvedBackground = options.background ?? tinycolor(`hsl(${hsl.h}, 100, 97)`).toRgbString();
-			const logoImageUrl = options.logo?.imageUrl
-				?? (options.logo?.useInstanceIcon
-					? (inst.iconUrl ? getStaticImageUrl(inst.iconUrl) : `${configUrl}/favicon.ico`)
-					: undefined);
-			return qrcode(text, {
-				...QR_BASE_OPTIONS,
-				size: options.size ?? QR_BASE_OPTIONS.size,
-				margin: options.margin ?? QR_BASE_OPTIONS.margin,
-				color: resolvedColor,
-				background: resolvedBackground,
-				...(logoImageUrl ? {
-					logo: {
-						imageUrl: logoImageUrl,
-						size: options.logo?.size ?? 0.25,
-						margin: options.logo?.margin ?? 16,
-					},
-				} : {}),
-			});
-		},
+		renderQrCodeSvg: renderPakkiQrCodeSvg,
 		webauthn: {
 			isSupported: () => typeof window !== 'undefined' && typeof window.PublicKeyCredential === 'function',
 			startRegistration: async (optionsJSON) => {

@@ -613,7 +613,7 @@
 }
 
 .centerColumn:has([data-pakki-react-route] :global(._pageScrollableReversed)) {
-	--pakki-footer-offset: var(--pakki-keyboard-inset, 0px);
+	--pakki-footer-offset: 0px;
 	height: var(--pakki-frame-height);
 	overflow: clip;
 }

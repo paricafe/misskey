@@ -246,4 +246,114 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 		clearNoteReactionOutboxForAccount('acc-1');
 		outboxClassic.dispose();
 	});
+
+	test('clears stale custom-emoji meta on unreact, deduplicates visibility+pagehide keepalive sprint, and avoids multi-tab duplicate storm while preserving concurrent sibling writes', async () => {
+		const gateA = Promise.withResolvers<void>();
+		const callsA: Array<{ type: 'create' | 'delete'; noteId: string; keepalive: boolean }> = [];
+		const callsB: Array<{ type: 'create' | 'delete'; noteId: string; keepalive: boolean }> = [];
+		const remoteUpdatesB: Array<{ noteId: string; desired: string | null; hasEntry: boolean; meta: unknown }> = [];
+
+		const tabA = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, keepalive }) => {
+				callsA.push({ type: 'create', noteId, keepalive });
+				if (!keepalive) await gateA.promise;
+			},
+			sendDelete: async ({ noteId, keepalive }) => {
+				callsA.push({ type: 'delete', noteId, keepalive });
+			},
+		});
+		const tabB = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, keepalive }) => {
+				callsB.push({ type: 'create', noteId, keepalive });
+			},
+			sendDelete: async ({ noteId, keepalive }) => {
+				callsB.push({ type: 'delete', noteId, keepalive });
+			},
+			onRemoteUpdate: (ev) => {
+				remoteUpdatesB.push({ noteId: ev.noteId, desired: ev.desired, hasEntry: ev.hasEntry, meta: ev.meta });
+			},
+		});
+
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+
+		// 1. Tab A enqueues custom emoji reaction (in-flight), then Tab B concurrently enqueues another note before StorageEvent arrives
+		tabA.enqueue({
+			targetKey: 'note-1',
+			currentConfirmed: null,
+			desired: ':blob:',
+			meta: { emoji: { name: 'blob@.', url: 'https://cdn.example/blob.webp' } },
+		});
+		online = false;
+		tabB.enqueue({
+			targetKey: 'note-2',
+			currentConfirmed: null,
+			desired: '❤️',
+		});
+		online = true;
+
+		// Tab A now updates note-1 to null (unreact) while create is still in-flight:
+		// must clear stale custom-emoji meta AND preserve Tab B's concurrent note-2 record in localStorage
+		tabA.enqueue({
+			targetKey: 'note-1',
+			currentConfirmed: null,
+			desired: null,
+		});
+		expect(tabA.getPending('note-1')?.meta).toBeUndefined();
+		const storedAfterConcurrentWrites = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as Array<{ targetKey: string; meta?: unknown }>;
+		expect(storedAfterConcurrentWrites.map((r) => r.targetKey).sort()).toEqual(['note-1', 'note-2']);
+		expect(storedAfterConcurrentWrites.find((r) => r.targetKey === 'note-1')?.meta).toBeUndefined();
+
+		// 2. Delivering StorageEvent to visible Tab B updates Tab B's optimistic state immediately without firing an immediate duplicate HTTP dispatch
+		window.dispatchEvent(new StorageEvent('storage', {
+			key: storageKey,
+			newValue: window.localStorage.getItem(storageKey),
+		}));
+		expect(remoteUpdatesB).toContainEqual({ noteId: 'note-1', desired: null, hasEntry: true, meta: undefined });
+		expect(callsB).toHaveLength(0);
+
+		// Finish Tab A's note-1 flight -> converges cleanly
+		gateA.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(callsA.map((c) => `${c.type}:${c.noteId}`)).toEqual(['create:note-1', 'delete:note-1']);
+
+		// 3. Back-to-back visibilitychange(hidden) + pagehide during unload fires keepalive sprint ONLY ONCE per pending entry
+		hidden = true;
+		document.dispatchEvent(new Event('visibilitychange'));
+		window.dispatchEvent(new Event('pagehide'));
+		expect(callsB.filter((c) => c.keepalive && c.noteId === 'note-2')).toHaveLength(1);
+
+		tabA.dispose();
+		tabB.dispose();
+	});
+
+	test('clearNoteReactionOutboxForAccount wipes live in-memory outbox entries so sign-out pagehide never re-persists or dispatches', () => {
+		const calls: string[] = [];
+		online = false;
+		const liveOutbox = createNoteReactionOutbox({
+			sendCreate: async ({ noteId }) => {
+				calls.push(noteId);
+			},
+			sendDelete: async () => {},
+		});
+
+		liveOutbox.enqueue({
+			targetKey: 'note-signout',
+			currentConfirmed: null,
+			desired: '👍',
+		});
+		expect(liveOutbox.isPending('note-signout')).toBe(true);
+
+		// Sign-out sequence: clearNoteReactionOutboxForAccount -> localStorage.clear() -> pagehide on reload
+		online = true;
+		clearNoteReactionOutboxForAccount('acc-1');
+		window.localStorage.clear();
+		window.dispatchEvent(new Event('pagehide'));
+
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+		expect(window.localStorage.getItem(storageKey)).toBeNull();
+		expect(calls).toHaveLength(0);
+		expect(liveOutbox.isPending('note-signout')).toBe(false);
+
+		liveOutbox.dispose();
+	});
 });

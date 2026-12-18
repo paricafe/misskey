@@ -8,6 +8,7 @@ import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
+import { applyOverlayNoteReaction } from '@@/js/note-reaction-outbox.js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import {
@@ -26,6 +27,7 @@ import {
 	reactionTotal,
 	recordPakkiConfirmedNoteReaction,
 	releasePakkiReactionLock,
+	subscribePakkiReactionSync,
 	updateNoteReaction,
 } from '../core/note-reactions.js';
 import { isPakkiTouchClick, triggerPakkiHold } from '../core/pakki-haptics.js';
@@ -286,13 +288,26 @@ export function usePakkiNoteController({
 
 	useEffect(() => {
 		if (mock) return undefined;
-		return subscribePakkiEntityNote(baseAppearNote.id, () => {
+		const unsubEntity = subscribePakkiEntityNote(baseAppearNote.id, () => {
 			const latest = getPakkiNote(baseAppearNote.id);
 			if (latest) {
 				myReactionRef.current = latest.myReaction ?? null;
 				setReactionNote((prev) => (hasSameReactionFields(prev, latest) ? prev : latest));
 			}
 		});
+		const unsubSync = subscribePakkiReactionSync((noteId, desired, meta) => {
+			if (noteId !== baseAppearNote.id || getPakkiNote(baseAppearNote.id) != null) return;
+			setReactionNote((prev) => {
+				if (prev.id !== baseAppearNote.id) return prev;
+				const overlaid = applyOverlayNoteReaction(prev, desired, meta);
+				myReactionRef.current = overlaid.myReaction ?? null;
+				return hasSameReactionFields(prev, overlaid) ? prev : { ...prev, ...overlaid };
+			});
+		});
+		return () => {
+			unsubEntity();
+			unsubSync();
+		};
 	}, [baseAppearNote.id, mock]);
 
 	const onChildrenChangedRef = useRef(onChildrenChanged);

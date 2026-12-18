@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { inferColorIsDark } from './device-dark-mode.js';
+
 type SwitchTargetUi = 'default' | 'deck' | 'pakki';
 
 const SPLASH_STYLE_ID = 'ui-switch-splash-style';
@@ -76,7 +78,19 @@ function resolveTargetColors(targetUi: SwitchTargetUi): { bg: string; accent: st
 			: { bg: '#f8f8fa', accent: '#2b2b33' };
 	}
 
-	const theme = parseStoredObject(isDark ? 'themes:bootDark' : 'themes:bootLight') ?? parseStoredObject('theme');
+	let theme = parseStoredObject(isDark ? 'themes:bootDark' : 'themes:bootLight');
+	if (!theme) {
+		const legacyTheme = parseStoredObject('theme');
+		if (legacyTheme) {
+			const inferredDark = inferColorIsDark(legacyTheme.bg);
+			const matchesExpected = storedScheme
+				? storedScheme === expectedScheme
+				: (inferredDark === null || inferredDark === isDark);
+			if (matchesExpected) {
+				theme = legacyTheme;
+			}
+		}
+	}
 	const bg = typeof theme?.bg === 'string' && theme.bg.length > 0
 		? theme.bg
 		: (isDark ? '#1a1a1d' : '#fafafa');

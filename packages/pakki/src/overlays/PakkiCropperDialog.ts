@@ -68,18 +68,29 @@ async function fallbackCenterCrop(
 		const ctx = canvas.getContext('2d');
 		if (!ctx) return imageFile;
 		ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-		const blob = await new Promise<Blob | null>((resolve) => {
-			canvas.toBlob((res) => resolve(res), imageFile.type || 'image/png');
-		});
+		const cropMime = isPakkiWebpEncodeSupported() ? 'image/webp' : 'image/png';
+		const cropQuality = cropMime === 'image/webp' ? 0.92 : undefined;
+		const { promise: blobPromise, resolve: resolveBlob } = Promise.withResolvers<Blob | null>();
+		canvas.toBlob((res) => resolveBlob(res), cropMime, cropQuality);
+		const blob = await blobPromise;
 		if (!blob) return imageFile;
+		const resolvedType = blob.type || cropMime;
 		return imageFile instanceof File
-			? new File([blob], imageFile.name, { type: blob.type || imageFile.type })
+			? new File([blob], normalizeCroppedFilename(imageFile.name, resolvedType), { type: resolvedType })
 			: blob;
 	} catch {
 		return imageFile;
 	} finally {
 		URL.revokeObjectURL(url);
 	}
+}
+
+function normalizeCroppedFilename(name: string, mimeType: string): string {
+	const ext = mimeType === 'image/webp' ? '.webp' : mimeType === 'image/jpeg' ? '.jpg' : '.png';
+	const base = name || 'cropped';
+	if (base.toLowerCase().endsWith(ext)) return base;
+	const dotIdx = base.lastIndexOf('.');
+	return dotIdx > 0 ? `${base.slice(0, dotIdx)}${ext}` : `${base}${ext}`;
 }
 
 export type PakkiCropperDialogProps = {
@@ -176,8 +187,9 @@ export function PakkiCropperDialog({
 						cropQuality,
 					);
 				});
+				const resolvedType = blob.type || cropMime;
 				result = imageFile instanceof File
-					? new File([blob], imageFile.name, { type: blob.type })
+					? new File([blob], normalizeCroppedFilename(imageFile.name, resolvedType), { type: resolvedType })
 					: blob;
 			} else {
 				result = await fallbackCenterCrop(imageFile, aspectRatio);

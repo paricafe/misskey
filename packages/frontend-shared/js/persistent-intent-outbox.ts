@@ -82,13 +82,27 @@ export type PersistentIntentOutbox<TState, TMeta = undefined> = {
 const DEFAULT_MAX_ENTRIES = 200;
 const DEFAULT_ENTRY_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_KEEPALIVE_SPRINT = 4;
+const REMOTE_TAKEOVER_DELAY_MS = 4_500;
+
+type LiveOutboxHandle = {
+	namespace: string;
+	clearInMemoryForAccount: (accountId: string) => void;
+};
+
+const liveOutboxes = new Set<LiveOutboxHandle>();
 
 export function makePersistentOutboxStorageKey(namespace: string, accountId: string): `miux:${string}` {
 	return `miux:outbox:${namespace}:${accountId}`;
 }
 
 export function clearPersistentOutboxStorage(namespace: string, accountId: string | null | undefined): void {
-	if (!accountId || typeof window === 'undefined') return;
+	if (!accountId) return;
+	for (const live of liveOutboxes) {
+		if (live.namespace === namespace) {
+			live.clearInMemoryForAccount(accountId);
+		}
+	}
+	if (typeof window === 'undefined') return;
 	try {
 		window.localStorage.removeItem(makePersistentOutboxStorageKey(namespace, accountId));
 	} catch {
@@ -111,6 +125,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 	const retryNotBefore = new Map<string, number>();
 	const timers = new Map<string, number>();
 	const targetGenerations = new Map<string, number>();
+	const sprintedIdempotencyKeys = new Set<string>();
 	let disposed = false;
 
 	const isStoppedForAccount = (accountId: string): boolean => disposed || loadedAccountId !== accountId;
@@ -158,16 +173,39 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 
 	const validateRecord = options.isValidRecord ?? isDefaultValidRecord;
 
-	const persistEntries = (accountId: string): void => {
+	const persistEntries = (accountId: string, removedTargetKey?: string): void => {
 		if (typeof window === 'undefined') return;
 		const storageKey = makePersistentOutboxStorageKey(options.namespace, accountId);
 		try {
-			if (entries.size === 0) {
+			const now = Date.now();
+			const merged = new Map<string, PersistedIntentRecord<TState, TMeta>>(entries);
+			const rawExisting = window.localStorage.getItem(storageKey);
+			if (rawExisting) {
+				try {
+					const parsed = JSON.parse(rawExisting) as unknown;
+					if (Array.isArray(parsed)) {
+						for (const item of parsed) {
+							if (!validateRecord(item)) continue;
+							if (item.targetKey === removedTargetKey) continue;
+							if (now - item.updatedAt > entryTtlMs) continue;
+							const local = merged.get(item.targetKey);
+							if (!local) {
+								if (merged.size < maxEntries) {
+									merged.set(item.targetKey, item);
+								}
+							} else if (!inFlightKeys.has(item.targetKey) && item.updatedAt > local.updatedAt) {
+								merged.set(item.targetKey, item);
+							}
+						}
+					}
+				} catch {
+				}
+			}
+			if (merged.size === 0) {
 				window.localStorage.removeItem(storageKey);
 				return;
 			}
-			const list = [...entries.values()];
-			window.localStorage.setItem(storageKey, JSON.stringify(list));
+			window.localStorage.setItem(storageKey, JSON.stringify([...merged.values()]));
 		} catch {
 			return;
 		}
@@ -235,6 +273,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 				inFlightKeys.clear();
 				retryAttempts.clear();
 				retryNotBefore.clear();
+				sprintedIdempotencyKeys.clear();
 				loadedAccountId = null;
 			}
 			return null;
@@ -244,6 +283,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			inFlightKeys.clear();
 			retryAttempts.clear();
 			retryNotBefore.clear();
+			sprintedIdempotencyKeys.clear();
 			loadedAccountId = accountId;
 			entries = readEntriesFromStorage(accountId);
 			if (!disposed && entries.size > 0 && isNavigatorOnline() && !isDocumentHidden()) {
@@ -265,8 +305,9 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		retryAttempts.delete(targetKey);
 		retryNotBefore.delete(targetKey);
 		if (!prev) return;
+		sprintedIdempotencyKeys.delete(prev.idempotencyKey);
 		entries.delete(targetKey);
-		persistEntries(accountId);
+		persistEntries(accountId, targetKey);
 		if (outcome) {
 			options.onSettled?.({
 				accountId,
@@ -501,12 +542,16 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		}
 
 		const sameDesired = options.isEqual(existing.desired, desired);
+		if (!sameDesired) {
+			sprintedIdempotencyKeys.delete(existing.idempotencyKey);
+		}
+		const { meta: _prevMeta, ...existingWithoutMeta } = existing;
 		const updated: PersistedIntentRecord<TState, TMeta> = {
-			...existing,
+			...existingWithoutMeta,
 			desired,
 			...(meta !== undefined ? { meta } : {}),
 			idempotencyKey: sameDesired ? existing.idempotencyKey : generateIdempotencyKey(),
-			updatedAt: now,
+			updatedAt: Math.max(now, existing.updatedAt + 1),
 		};
 		entries.delete(targetKey);
 		entries.set(targetKey, updated);
@@ -538,11 +583,13 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		for (const [targetKey, rec] of entries.entries()) {
 			if (count >= maxKeepaliveSprint) break;
 			if (inFlightKeys.has(targetKey)) continue;
+			if (sprintedIdempotencyKeys.has(rec.idempotencyKey)) continue;
 			const notBefore = retryNotBefore.get(targetKey) ?? 0;
 			if (notBefore > now) continue;
+			sprintedIdempotencyKeys.add(rec.idempotencyKey);
 			count += 1;
 			if (!rec.maybeDispatched) {
-				entries.set(targetKey, { ...rec, maybeDispatched: true });
+				entries.set(targetKey, { ...rec, maybeDispatched: true, updatedAt: now });
 			}
 			void options.execute({
 				accountId,
@@ -571,10 +618,12 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			runUnloadKeepaliveSprint();
 			return;
 		}
+		sprintedIdempotencyKeys.clear();
 		flushAllImmediate();
 	};
 
 	const onPageShow = (): void => {
+		sprintedIdempotencyKeys.clear();
 		flushAllImmediate();
 	};
 
@@ -590,12 +639,14 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 
 		const accountId = loadedAccountId;
 		const remoteEntries = readEntriesFromStorage(accountId);
+		const now = Date.now();
 
 		for (const [targetKey, localRec] of [...entries.entries()]) {
 			if (inFlightKeys.has(targetKey)) continue;
 			const remoteRec = remoteEntries.get(targetKey);
 			if (!remoteRec) {
 				clearTimer(targetKey);
+				sprintedIdempotencyKeys.delete(localRec.idempotencyKey);
 				entries.delete(targetKey);
 				retryAttempts.delete(targetKey);
 				retryNotBefore.delete(targetKey);
@@ -606,17 +657,34 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 				retryAttempts.delete(targetKey);
 				retryNotBefore.delete(targetKey);
 				options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
-				scheduleDispatch(accountId, targetKey, 0);
+				scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, now - remoteRec.updatedAt)));
 			}
 		}
 		for (const [targetKey, remoteRec] of remoteEntries.entries()) {
 			if (!entries.has(targetKey)) {
 				entries.set(targetKey, remoteRec);
 				options.onRemoteUpdate?.({ accountId, targetKey, record: remoteRec });
-				scheduleDispatch(accountId, targetKey, 0);
+				scheduleDispatch(accountId, targetKey, Math.max(0, REMOTE_TAKEOVER_DELAY_MS - Math.max(0, now - remoteRec.updatedAt)));
 			}
 		}
 	};
+
+	const clearInMemoryForAccount = (accountId: string): void => {
+		if (loadedAccountId === accountId) {
+			clearAllTimers();
+			entries.clear();
+			inFlightKeys.clear();
+			retryAttempts.clear();
+			retryNotBefore.clear();
+			sprintedIdempotencyKeys.clear();
+		}
+	};
+
+	const liveHandle: LiveOutboxHandle = {
+		namespace: options.namespace,
+		clearInMemoryForAccount,
+	};
+	liveOutboxes.add(liveHandle);
 
 	if (typeof window !== 'undefined') {
 		window.addEventListener('online', onOnline);
@@ -657,13 +725,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		clearAccount: (accountId) => {
 			const targetAcc = accountId !== undefined ? accountId : (loadedAccountId ?? options.getAccountId());
 			if (!targetAcc) return;
-			if (loadedAccountId === targetAcc) {
-				clearAllTimers();
-				entries.clear();
-				inFlightKeys.clear();
-				retryAttempts.clear();
-				retryNotBefore.clear();
-			}
+			clearInMemoryForAccount(targetAcc);
 			clearPersistentOutboxStorage(options.namespace, targetAcc);
 		},
 		flushNow: () => {
@@ -671,6 +733,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		},
 		dispose: () => {
 			disposed = true;
+			liveOutboxes.delete(liveHandle);
 			clearAllTimers();
 			if (typeof window !== 'undefined') {
 				window.removeEventListener('online', onOnline);

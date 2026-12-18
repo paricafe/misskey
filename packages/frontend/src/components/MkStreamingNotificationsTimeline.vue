@@ -126,6 +126,7 @@ const POLLING_INTERVAL =
 	MIN_POLLING_INTERVAL;
 
 function acknowledgeVisibleNotifications(options?: { syncServer?: boolean }) {
+	if ((props.excludeTypes?.length ?? 0) > 0) return;
 	if (paginator.fetching.value || paginator.error.value) return;
 	if (!isTimelineActivelyVisible()) return;
 
@@ -235,15 +236,18 @@ function flushNotifications() {
 }
 
 function onNotification(notification: Misskey.entities.Notification) {
-	const isMuted = props.excludeTypes ? props.excludeTypes.includes(notification.type as typeof notificationTypes[number]) : false;
-	if (isTimelineActivelyVisible()) {
-		hasUnacknowledgedStreamNotification = false;
-		if (store.s.realtimeMode) {
-			useStream().send('readNotification');
+	const hasTypeFilter = (props.excludeTypes?.length ?? 0) > 0;
+	const isMuted = hasTypeFilter ? props.excludeTypes!.includes(notification.type as typeof notificationTypes[number]) : false;
+	if (!hasTypeFilter && !isMuted) {
+		if (isTimelineActivelyVisible()) {
+			hasUnacknowledgedStreamNotification = false;
+			if (store.s.realtimeMode) {
+				useStream().send('readNotification');
+			}
+			clearUnreadNotifications();
+		} else {
+			hasUnacknowledgedStreamNotification = true;
 		}
-		clearUnreadNotifications();
-	} else {
-		hasUnacknowledgedStreamNotification = true;
 	}
 
 	if (!isMuted) {

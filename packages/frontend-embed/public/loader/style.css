@@ -5,7 +5,8 @@
  */
 
 html {
-	background-color: var(--MI_THEME-bg);
+	color-scheme: light dark;
+	background-color: var(--MI_THEME-bg, transparent);
 	color: var(--MI_THEME-fg);
 }
 

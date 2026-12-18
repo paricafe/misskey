@@ -1713,6 +1713,20 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			});
 			expect(getPakkiNote('react-lock-1')?.myReaction).toBe('🎉');
 			expect(getPakkiNote('react-lock-1')?.reactionCount).toBe(5);
+
+			// Terminal 4xx rejection reconciles entityStore back to confirmed baseline instead of leaving stuck optimistic state
+			requestMock.mockRejectedValueOnce({
+				code: 'YOU_HAVE_BEEN_BLOCKED',
+				httpStatus: 400,
+				kind: 'client',
+			});
+			await act(async () => {
+				firstReactBtn.click();
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(getPakkiNote('react-lock-1')?.myReaction).toBe('🎉');
+			expect(getPakkiNote('react-lock-1')?.reactionCount).toBe(5);
 		} finally {
 			resetPakkiApiRuntime();
 		}
