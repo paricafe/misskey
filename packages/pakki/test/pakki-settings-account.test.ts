@@ -704,6 +704,40 @@ describe('Pakki Batch 4.3 Settings Account Pages', () => {
 		expect(harness.bridge.claimAchievement).toHaveBeenCalledWith('markedAsCat');
 	});
 
+	it.each([true, false])('honors keepOriginalFilename=%s when uploading avatar without cropping or compression', async (keepOriginalFilename) => {
+		const clickSpy = vi.spyOn(window.HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+		const harness = createAccountTestHarness({
+			uploadFileHandler: (file) => ({ id: 'df-avatar-keep', name: file.name, url: 'https://example.com/a.png' } as Misskey.entities.DriveFile),
+		});
+		harness.bridge.prefs.commit('keepOriginalFilename', keepOriginalFilename);
+		harness.bridge.prefs.commit('defaultImageCompressionLevel', 0);
+
+		await renderWithSettings(createElement(PakkiSettingsProfilePage, { onNavigate: vi.fn() }), harness);
+
+		await clickElement(container.querySelector('[data-testid="profile-change-avatar"]')!);
+		const uploadMenuBtn = findButtonByText(window.document.body, pakkiI18n.ts.upload);
+		expect(uploadMenuBtn).toBeDefined();
+		await clickElement(uploadMenuBtn!);
+		expect(clickSpy).toHaveBeenCalled();
+
+		const fileInput = window.document.body.querySelector('input[data-pakki-file-input="true"]') as HTMLInputElement | null;
+		expect(fileInput).not.toBeNull();
+		const rawFile = new window.File(['raw'], 'secret-avatar.png', { type: 'image/png' });
+		Object.defineProperty(fileInput!, 'files', { configurable: true, value: [rawFile] });
+		await act(async () => {
+			fileInput!.dispatchEvent(new window.Event('change', { bubbles: true }));
+			await flushMicrotasks();
+		});
+
+		const cancelBtn = window.document.body.querySelector('[data-testid="modal-dialog-cancel"]')!;
+		await clickElement(cancelBtn);
+
+		expect(harness.uploadFileMock).toHaveBeenCalledTimes(1);
+		const uploaded = harness.uploadFileMock.mock.calls[0]?.[0] as File;
+		expect(uploaded.name.endsWith('.png')).toBe(true);
+		expect(uploaded.name === rawFile.name).toBe(keepOriginalFilename);
+	});
+
 	it('renders live avatar decoration preview, adjusts transforms, attaches, detaches, and detaches all', async () => {
 		const catalog = [
 			{

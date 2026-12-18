@@ -102,9 +102,9 @@ function createFieldDrafts(
 	return list;
 }
 
-function toUploadableFile(blobOrFile: File | Blob, fallbackName: string, fallbackType: string): File {
-	if (blobOrFile instanceof File) return blobOrFile;
-	return new File([blobOrFile], fallbackName, { type: blobOrFile.type || fallbackType || 'image/png' });
+function toUploadableFile(blobOrFile: File | Blob, targetName: string, fallbackType: string): File {
+	if (blobOrFile instanceof File && blobOrFile.name === targetName) return blobOrFile;
+	return new File([blobOrFile], targetName, { type: blobOrFile.type || fallbackType || 'image/png' });
 }
 
 export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePageProps) {
