@@ -1306,3 +1306,56 @@ test('profile scope only authorizes GET /api/v1/accounts/verify_credentials', as
 	assert.equal((await f.request('GET', '/api/v1/accounts/alice', undefined, profileToken)).statusCode, 403);
 	assert.equal((await f.request('GET', '/api/v1/accounts/search?q=alice', undefined, profileToken)).statusCode, 403);
 });
+
+test('propagates sensitive flag to attached drive files before creating or updating statuses and enforces write:drive', async t => {
+	const files = new Map<string, Json>([
+		['file-sens-1', { id: 'file-sens-1', isSensitive: false }],
+		['file-sens-2', { id: 'file-sens-2', isSensitive: false }],
+	]);
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'drive/files/update') {
+			const entry = files.get(body.fileId);
+			if (!entry) return response({ error: { code: 'NO_SUCH_FILE', message: 'Missing' } }, 404);
+			if (typeof body.isSensitive === 'boolean') entry.isSensitive = body.isSensitive;
+			return response(entry);
+		}
+		return undefined;
+	} });
+
+	const writeStatusesOnly = await f.token(['write:statuses']);
+	const denied = await f.request('POST', '/api/v1/statuses', {
+		status: 'Needs drive write scope',
+		media_ids: ['file-sens-1'],
+		sensitive: true,
+	}, writeStatusesOnly);
+	assert.equal(denied.statusCode, 403, denied.body);
+	assert.equal(f.calls.some(call => call.endpoint === 'notes/create'), false);
+
+	const created = await f.request('POST', '/api/v1/statuses', {
+		status: 'Sensitive without spoiler text',
+		media_ids: ['file-sens-1'],
+		sensitive: true,
+	});
+	assert.equal(created.statusCode, 200, created.body);
+	const createEndpoints = f.calls.map(call => call.endpoint);
+	const updateIndex = createEndpoints.lastIndexOf('drive/files/update');
+	const createIndex = createEndpoints.lastIndexOf('notes/create');
+	assert.ok(updateIndex !== -1 && updateIndex < createIndex, `expected drive/files/update before notes/create, got ${JSON.stringify(createEndpoints)}`);
+	assert.deepEqual(f.calls[updateIndex].body, { fileId: 'file-sens-1', isSensitive: true });
+	assert.equal(files.get('file-sens-1')?.isSensitive, true);
+
+	const beforeEditCount = f.calls.length;
+	const edited = await f.request('PUT', `/api/v1/statuses/${created.json().id}`, {
+		status: 'Edited sensitive media',
+		media_ids: ['file-sens-2'],
+		sensitive: true,
+	});
+	assert.equal(edited.statusCode, 200, edited.body);
+	const editCalls = f.calls.slice(beforeEditCount);
+	const editEndpoints = editCalls.map(call => call.endpoint);
+	const editFileIdx = editEndpoints.indexOf('drive/files/update');
+	const editNoteIdx = editEndpoints.indexOf('notes/update');
+	assert.ok(editFileIdx !== -1 && editFileIdx < editNoteIdx, `expected drive/files/update before notes/update, got ${JSON.stringify(editEndpoints)}`);
+	assert.deepEqual(editCalls[editFileIdx].body, { fileId: 'file-sens-2', isSensitive: true });
+	assert.equal(files.get('file-sens-2')?.isSensitive, true);
+});

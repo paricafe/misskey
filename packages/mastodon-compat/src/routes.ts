@@ -596,6 +596,9 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			...(fileComments.length ? { fileComments } : {}),
 		};
 		if (note.renoteId && !body.text?.trim() && !(body.fileIds ?? note.files)?.length && !note.poll) body.text = (await quoteTarget(routes, c, note.renoteId)).url;
+		if (prepared.metadata.sensitive === true && targetFileIds.length > 0) {
+			await markAttachedFilesSensitive(c, targetFileIds);
+		}
 		await c.call('notes/update', body).catch(error => {
 			if (error instanceof NativeError && error.code === 'NO_SUCH_FILE') throw new HttpError(404, 'Record not found');
 			throw error;
@@ -943,6 +946,23 @@ async function quoteTarget(routes: Routes, context: RequestContext, id: string):
 	return status;
 }
 
+async function markAttachedFilesSensitive(c: RequestContext, fileIds: readonly string[]): Promise<void> {
+	if (fileIds.length === 0) return;
+	if (c.grant && !toNativePermissions(c.grant.scopes).includes('write:drive')) {
+		throw new HttpError(403, 'Marking attached media as sensitive requires the write:media scope');
+	}
+	for (const fileId of fileIds) {
+		try {
+			await c.call('drive/files/update', { fileId, isSensitive: true });
+		} catch (error) {
+			if (error instanceof NativeError && error.code === 'NO_SUCH_FILE') {
+				throw new HttpError(404, 'Record not found');
+			}
+			throw error;
+		}
+	}
+}
+
 async function createStatus(routes: Routes, c: RequestContext): Promise<Json> {
 	const { store } = routes.deps;
 	const storedDefaults = await store.get<Json>('account-source', c.userId, 'defaults');
@@ -1021,8 +1041,14 @@ async function createStatus(routes: Routes, c: RequestContext): Promise<Json> {
 	})() : undefined;
 	if (claimedReplay) return routes.status(await routes.note(c, claimedReplay), c);
 	let result: Json;
-	try { result = await c.call('notes/create', body); } catch (error) {
-		if (key && error instanceof NativeError && error.status >= 400 && error.status < 500 && ![408, 499].includes(error.status)) await store.delete('idempotency', c.userId, key);
+	try {
+		if (prepared.metadata.sensitive === true && Array.isArray(body.fileIds) && body.fileIds.length > 0) {
+			await markAttachedFilesSensitive(c, body.fileIds);
+		}
+		result = await c.call('notes/create', body);
+	} catch (error) {
+		const status = error instanceof NativeError ? error.status : error instanceof HttpError ? error.statusCode : 0;
+		if (key && status >= 400 && status < 500 && ![408, 499].includes(status)) await store.delete('idempotency', c.userId, key);
 		throw error;
 	}
 	const note = result.createdNote;
