@@ -5,8 +5,18 @@
 
 import { useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
+import { applyOverlayNoteReaction } from '@@/js/note-reaction-outbox.js';
 import { clearPakkiDecodedImages } from './decoded-image-cache.js';
-import { clearPakkiReactionLocks, updateNoteReaction } from './note-reactions.js';
+import {
+	clearPakkiReactionLocks,
+	dropPakkiNoteReactionOutboxTarget,
+	getPendingPakkiNoteReaction,
+	isPakkiNoteReactionPending,
+	recordPakkiConfirmedNoteReaction,
+	resetPakkiNoteReactionOutbox,
+	setPakkiReactionRemoteSyncHandler,
+	updateNoteReaction,
+} from './note-reactions.js';
 
 export const PAKKI_MAX_CACHED_NOTES = 2000;
 export const PAKKI_MAX_CACHED_USERS = 2000;
@@ -186,11 +196,16 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.reply && visible.reply) ingestSingleNote(note.reply, visible.reply);
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
 	const prev = notesById.get(note.id);
-	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, visible as unknown as Record<string, unknown>)) {
+	const pending = getPendingPakkiNoteReaction(note.id);
+	if (!pending) {
+		recordPakkiConfirmedNoteReaction(note.id, visible.myReaction ?? null);
+	}
+	const effectiveVisible = pending ? applyOverlayNoteReaction(visible, pending.desired, pending.meta) : visible;
+	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, effectiveVisible as unknown as Record<string, unknown>)) {
 		touchMapEntry(notesById, note.id, prev);
 		return;
 	}
-	const merged = prev ? { ...prev, ...visible } : { ...visible };
+	const merged = prev ? { ...prev, ...effectiveVisible } : { ...effectiveVisible };
 	touchMapEntry(notesById, note.id, merged);
 	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(note.id);
@@ -251,6 +266,7 @@ export function patchPakkiNote(
 }
 
 export function markPakkiNoteDeleted(noteId: string): void {
+	dropPakkiNoteReactionOutboxTarget(noteId);
 	deletedNoteIds.delete(noteId);
 	deletedNoteIds.add(noteId);
 	while (deletedNoteIds.size > PAKKI_MAX_DELETED_NOTE_IDS) {
@@ -363,6 +379,16 @@ export function invalidatePakkiTimelineCache(): void {
 }
 
 export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {
+	if (
+		(event.type === 'reacted' || event.type === 'unreacted')
+		&& Boolean(myUserId)
+		&& event.body.userId === myUserId
+	) {
+		if (isPakkiNoteReactionPending(event.id, myUserId)) {
+			return;
+		}
+		recordPakkiConfirmedNoteReaction(event.id, event.type === 'reacted' ? event.body.reaction : null);
+	}
 	const scoped = noteEventListenersById.get(event.id);
 	if (scoped) {
 		for (const fn of [...scoped]) fn(event);
@@ -419,5 +445,10 @@ export function clearPakkiEntityStore(): void {
 	deletedNoteIds.clear();
 	channelMutedById.clear();
 	clearPakkiReactionLocks();
+	resetPakkiNoteReactionOutbox();
 	clearPakkiDecodedImages();
 }
+
+setPakkiReactionRemoteSyncHandler((noteId, desired, meta) => {
+	patchPakkiNote(noteId, (current) => applyOverlayNoteReaction(current, desired, meta));
+});

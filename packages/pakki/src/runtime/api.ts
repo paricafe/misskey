@@ -15,7 +15,7 @@ import {
 	resolveMisskeyApiTimeoutMs,
 } from '@@/js/network.js';
 import type * as Misskey from 'misskey-js';
-import type { PakkiApiRuntime, PakkiChannelConnection, PakkiUploadFileOptions, PakkiUploadHandle } from '@/core/api-client.js';
+import type { PakkiApiRequestOptions, PakkiApiRuntime, PakkiChannelConnection, PakkiUploadFileOptions, PakkiUploadHandle } from '@/core/api-client.js';
 import type { PakkiNoteUpdatedEvent, PakkiStoredUser } from '@/core/entity-store.js';
 import {
 	PakkiUploadAbortedError,
@@ -134,11 +134,7 @@ function autoIngestValue(value: unknown, depth = 0): void {
 
 const pakkiReadDeduplicator = new InFlightRequestDeduplicator();
 
-export type PakkiApiRequestOptions = {
-	idempotencyKey?: string;
-	timeoutMs?: number;
-	keepalive?: boolean;
-};
+export type { PakkiApiRequestOptions } from '@/core/api-client.js';
 
 export async function pakkiApi<T = unknown>(
 	endpoint: string,
@@ -905,7 +901,7 @@ export function disposeStream(): void {
 
 export function createPakkiApiRuntime(): PakkiApiRuntime {
 	return {
-		request: (endpoint, params, signal, tokenOverride) => pakkiApi(endpoint, params, tokenOverride, signal),
+		request: (endpoint, params, signal, tokenOverride, options) => pakkiApi(endpoint, params, tokenOverride, signal, options),
 		requestGet: (endpoint, params, signal) => pakkiApiGet(endpoint, params, signal),
 		uploadFile: (file, folderId) => pakkiUploadFile(file, folderId),
 		uploadFileWithProgress: (file, options) => pakkiUploadFileWithProgress(file, options),

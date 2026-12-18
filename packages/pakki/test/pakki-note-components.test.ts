@@ -978,10 +978,10 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(containerEl.querySelector('img')).not.toBeNull();
 	});
 
-	it('replaces reactions atomically in a single create request and preserves existing reaction when create fails', async () => {
+	it('applies optimistic pill toggle at 0ms without error alerts on transient failure and replaces reactions atomically in one idempotent create request', async () => {
 		const requestMock = vi.fn(async (endpoint: string) => {
 			if (endpoint === 'notes/reactions/create') {
-				throw new Error('Reaction create failed');
+				throw new TypeError('Failed to fetch');
 			}
 			return {};
 		});
@@ -1000,11 +1000,11 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		try {
 			const onReactionToggled = vi.fn();
 			const noteCtx: PakkiNoteContextValue = {
-				currentUser: makeUser(),
+				currentUser: makeUser({ id: 'pill-user' }),
 				confirmWhenReacting: false,
 			};
 
-			// Case 1: create fails from empty myReaction -> onReactionToggled must NOT be called
+			// Case 1: transient failure keeps optimistic toggle (no rollback, no alert dialog) and persists outbox entry
 			const el1 = mount(createElement(PakkiNoteProvider, { value: noteCtx },
 				createElement(PakkiMfmProvider, { value: { emojiStyle: 'native' } as Partial<PakkiMfmContextValue> },
 					createElement(PakkiOverlayHost),
@@ -1022,10 +1022,13 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 				pill1.click();
 				await Promise.resolve();
 			});
-			expect(onReactionToggled).not.toHaveBeenCalled();
+			expect(onReactionToggled).toHaveBeenCalledWith('👍', 1);
+			expect(window.document.querySelector('[role="alertdialog"]')).toBeNull();
+			expect(window.localStorage.getItem('miux:outbox:note-reactions:pill-user')).toContain('n-fail-1');
 
-			// Case 2: switch reaction 👍 -> 🔥 uses atomic create (no delete request) so failure keeps 👍 intact
+			// Case 2: switch reaction 👍 -> 🔥 updates optimistically and sends atomic create (no delete request) with Idempotency-Key
 			requestMock.mockClear();
+			onReactionToggled.mockClear();
 			const el2 = mount(createElement(PakkiNoteProvider, { value: noteCtx },
 				createElement(PakkiMfmProvider, { value: { emojiStyle: 'native' } as Partial<PakkiMfmContextValue> },
 					createElement(PakkiOverlayHost),
@@ -1044,9 +1047,15 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 				await Promise.resolve();
 				await Promise.resolve();
 			});
+			expect(onReactionToggled).toHaveBeenCalledWith('🔥', 1);
 			expect(requestMock).toHaveBeenCalledTimes(1);
-			expect(requestMock).toHaveBeenCalledWith('notes/reactions/create', { noteId: 'n-fail-2', reaction: '🔥' }, undefined);
-			expect(onReactionToggled).not.toHaveBeenCalled();
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/reactions/create',
+				{ noteId: 'n-fail-2', reaction: '🔥' },
+				undefined,
+				undefined,
+				expect.objectContaining({ idempotencyKey: expect.any(String) }),
+			);
 		} finally {
 			resetPakkiApiRuntime();
 		}

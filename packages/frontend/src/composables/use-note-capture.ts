@@ -9,6 +9,12 @@ import * as Misskey from 'misskey-js';
 import { EventEmitter } from 'eventemitter3';
 import { createVisibilityAwareInterval } from '@@/js/interval.js';
 import { normalizeLocalReaction } from '@@/js/emoji-name.js';
+import {
+	applyOverlayNoteReaction,
+	areNoteReactionsEqual,
+	createNoteReactionOutbox,
+	readStoredCurrentAccountId,
+} from '@@/js/note-reaction-outbox.js';
 import type { NoteUpdatedEvent } from 'misskey-js/streaming.types.js';
 import { useStream } from '@/stream.js';
 import { $i } from '@/i.js';
@@ -28,7 +34,7 @@ function normalizeReactionName(name: string): string {
 
 export const noteEvents = new EventEmitter<{
 	[ev: `reacted:${string}`]: (ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }) => void;
-	[ev: `unreacted:${string}`]: (ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }) => void;
+	[ev: `unreacted:${string}`]: (ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; forceOwnClear?: boolean; }) => void;
 	[ev: `pollVoted:${string}`]: (ctx: { userId: Misskey.entities.User['id']; choice: number; }) => void;
 	[ev: `repliesCountChanged:${string}`]: (ctx: { delta: 1 | -1 }) => void;
 	[ev: `renoteCountChanged:${string}`]: (ctx: { delta: 1 | -1 }) => void;
@@ -46,10 +52,11 @@ export const noteEvents = new EventEmitter<{
 	[ev: `refreshed:${string}`]: (ctx: { source: Reactive<ReactiveNoteData>; data: ReactiveNoteData; hasPoll: boolean }) => void;
 }>();
 
-const pendingReactions = new Set<string>();
 const LAST_REACTION_MUTATION_MAX = 256;
+const CONFIRMED_REACTION_MAX = 512;
 let reactionMutationSeq = 0;
 const lastReactionMutationSeq = new Map<string, number>();
+const confirmedReactionsByNoteId = new Map<string, string | null>();
 
 function recordReactionMutation(noteId: string): void {
 	if (lastReactionMutationSeq.has(noteId)) {
@@ -61,8 +68,61 @@ function recordReactionMutation(noteId: string): void {
 	lastReactionMutationSeq.set(noteId, ++reactionMutationSeq);
 }
 
+function setConfirmedReactionBaseline(noteId: string, reaction: string | null): void {
+	if (confirmedReactionsByNoteId.has(noteId)) {
+		confirmedReactionsByNoteId.delete(noteId);
+	} else if (confirmedReactionsByNoteId.size >= CONFIRMED_REACTION_MAX) {
+		const oldest = confirmedReactionsByNoteId.keys().next().value;
+		if (oldest !== undefined) confirmedReactionsByNoteId.delete(oldest);
+	}
+	confirmedReactionsByNoteId.set(noteId, reaction);
+}
+
+const noteReactionOutbox = createNoteReactionOutbox({
+	getAccountId: () => $i?.id ?? readStoredCurrentAccountId(),
+	sendCreate: async ({ noteId, reaction, idempotencyKey, timeoutMs, keepalive }) => {
+		await misskeyApi('notes/reactions/create', { noteId, reaction }, undefined, undefined, {
+			idempotencyKey,
+			timeoutMs,
+			keepalive,
+			silent: true,
+		});
+	},
+	sendDelete: async ({ noteId, idempotencyKey, timeoutMs, keepalive }) => {
+		await misskeyApi('notes/reactions/delete', { noteId }, undefined, undefined, {
+			idempotencyKey,
+			timeoutMs,
+			keepalive,
+			silent: true,
+		});
+	},
+	onSettled: ({ noteId, outcome, desired }) => {
+		if (outcome === 'converged') {
+			setConfirmedReactionBaseline(noteId, desired);
+		}
+	},
+	onRemoteUpdate: ({ noteId, desired, hasEntry, meta }) => {
+		if (!$i) return;
+		recordReactionMutation(noteId);
+		if (hasEntry) {
+			if (desired !== null) {
+				noteEvents.emit(`reacted:${noteId}`, { userId: $i.id, reaction: desired, emoji: meta?.emoji });
+			} else {
+				noteEvents.emit(`unreacted:${noteId}`, { userId: $i.id, reaction: '', forceOwnClear: true });
+			}
+		}
+	},
+});
+
 export function isReactionPending(noteId: string): boolean {
-	return pendingReactions.has(noteId);
+	return noteReactionOutbox.isPending(noteId, $i?.id ?? undefined);
+}
+
+export function resetNoteReactionOutboxForTest(): void {
+	noteReactionOutbox.clearAccount($i?.id ?? readStoredCurrentAccountId());
+	confirmedReactionsByNoteId.clear();
+	recentCaptureSnapshots.clear();
+	lastReactionMutationSeq.clear();
 }
 
 export async function submitNoteReaction(
@@ -71,27 +131,37 @@ export async function submitNoteReaction(
 	reaction: string | null,
 	emoji?: { name: string; url: string },
 ): Promise<void> {
-	if (!$i || pendingReactions.has(noteId)) return;
-	if (previous == null && reaction == null) return;
-	if (previous != null && reaction != null && normalizeReactionName(previous) === normalizeReactionName(reaction)) return;
+	if (!$i) return;
+	const prevNormalized = previous == null ? null : normalizeReactionName(previous);
+	const nextNormalized = reaction == null ? null : normalizeReactionName(reaction);
+	if (areNoteReactionsEqual(prevNormalized, nextNormalized)) return;
+
+	const knownConfirmed = confirmedReactionsByNoteId.get(noteId);
+	const currentConfirmed = knownConfirmed !== undefined
+		? knownConfirmed
+		: prevNormalized;
+	if (knownConfirmed === undefined) {
+		setConfirmedReactionBaseline(noteId, prevNormalized);
+	}
 
 	const userId = $i.id;
-	pendingReactions.add(noteId);
-	try {
-		if (reaction != null) {
-			await misskeyApi('notes/reactions/create', { noteId, reaction });
-			recordReactionMutation(noteId);
-			noteEvents.emit(`reacted:${noteId}`, { userId, reaction, emoji });
-		} else if (previous != null) {
-			await misskeyApi('notes/reactions/delete', { noteId });
-			recordReactionMutation(noteId);
-			noteEvents.emit(`unreacted:${noteId}`, { userId, reaction: previous });
-		}
-	} catch (err) {
-		console.error('Failed to update reaction', err);
-	} finally {
-		pendingReactions.delete(noteId);
+	recordReactionMutation(noteId);
+	if (reaction != null) {
+		noteEvents.emit(`reacted:${noteId}`, { userId, reaction, emoji });
+	} else {
+		noteEvents.emit(`unreacted:${noteId}`, { userId, reaction: previous ?? '', forceOwnClear: true });
 	}
+
+	noteReactionOutbox.enqueue({
+		targetKey: noteId,
+		currentConfirmed,
+		desired: reaction,
+		meta: {
+			...(reaction != null ? { wireReaction: reaction } : {}),
+			...(emoji ? { emoji } : {}),
+		},
+		accountId: userId,
+	});
 }
 
 type CaptureSnapshotPatch = Partial<ReactiveNoteData>;
@@ -157,32 +227,42 @@ function getRecentCaptureSnapshot(noteId: string): CaptureSnapshotPatch | null {
 }
 
 export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entities.Note {
+	const accountId = $i?.id ?? undefined;
+	const pending = noteReactionOutbox.getPending(note.id, accountId);
+	if (!pending) {
+		setConfirmedReactionBaseline(note.id, note.myReaction == null ? null : normalizeReactionName(note.myReaction));
+	}
 	const live = getRecentCaptureSnapshot(note.id);
 	const mergedRenote = note.renote ? mergeLiveNoteCapture(note.renote) : note.renote;
+	let merged: Misskey.entities.Note;
 	if (live == null) {
-		return mergedRenote !== note.renote ? { ...note, renote: mergedRenote } : note;
+		merged = mergedRenote !== note.renote ? { ...note, renote: mergedRenote } : note;
+	} else {
+		merged = {
+			...note,
+			renote: mergedRenote,
+			...(live.reactions !== undefined ? { reactions: { ...live.reactions } } : {}),
+			...(live.reactionCount !== undefined ? { reactionCount: live.reactionCount } : {}),
+			...(live.reactionEmojis !== undefined ? { reactionEmojis: { ...live.reactionEmojis } } : {}),
+			...(live.myReaction !== undefined ? { myReaction: live.myReaction } : {}),
+			...(live.repliesCount !== undefined ? { repliesCount: live.repliesCount } : {}),
+			...(live.renoteCount !== undefined ? { renoteCount: live.renoteCount } : {}),
+			...(note.poll && live.pollChoices && live.pollChoices.length === note.poll.choices.length ? {
+				poll: {
+					...note.poll,
+					choices: live.pollChoices.map(choice => ({ ...choice })),
+				},
+			} : {}),
+		};
 	}
-	return {
-		...note,
-		renote: mergedRenote,
-		...(live.reactions !== undefined ? { reactions: { ...live.reactions } } : {}),
-		...(live.reactionCount !== undefined ? { reactionCount: live.reactionCount } : {}),
-		...(live.reactionEmojis !== undefined ? { reactionEmojis: { ...live.reactionEmojis } } : {}),
-		...(live.myReaction !== undefined ? { myReaction: live.myReaction } : {}),
-		...(live.repliesCount !== undefined ? { repliesCount: live.repliesCount } : {}),
-		...(live.renoteCount !== undefined ? { renoteCount: live.renoteCount } : {}),
-		...(note.poll && live.pollChoices && live.pollChoices.length === note.poll.choices.length ? {
-			poll: {
-				...note.poll,
-				choices: live.pollChoices.map(choice => ({ ...choice })),
-			},
-		} : {}),
-	};
+	return pending ? applyOverlayNoteReaction(merged, pending.desired, pending.meta) : merged;
 }
 
 globalEvents.on('noteDeleted', (noteId) => {
 	recentCaptureSnapshots.delete(noteId);
 	lastReactionMutationSeq.delete(noteId);
+	confirmedReactionsByNoteId.delete(noteId);
+	noteReactionOutbox.dropTarget(noteId, $i?.id ?? undefined);
 	noteEvents.emit(`deleted:${noteId}`);
 });
 
@@ -247,7 +327,7 @@ createVisibilityAwareInterval(() => {
 		noteIds: ids,
 	}).then((items) => {
 		for (const item of items) {
-			const preserveReactions = pendingReactions.has(item.id) || (lastReactionMutationSeq.get(item.id) ?? 0) > pollSeq;
+			const preserveReactions = noteReactionOutbox.isPending(item.id, $i?.id ?? undefined) || (lastReactionMutationSeq.get(item.id) ?? 0) > pollSeq;
 			fetchEvent.emit(item.id, {
 				diff: {
 					reactions: item.reactions,
@@ -287,6 +367,10 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 
 	switch (type) {
 		case 'reacted': {
+			if ($i && body.userId === $i.id) {
+				if (noteReactionOutbox.isPending(id, $i.id)) break;
+				setConfirmedReactionBaseline(id, normalizeReactionName(body.reaction));
+			}
 			noteEvents.emit(`reacted:${id}`, {
 				userId: body.userId,
 				reaction: body.reaction,
@@ -296,6 +380,10 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 		}
 
 		case 'unreacted': {
+			if ($i && body.userId === $i.id) {
+				if (noteReactionOutbox.isPending(id, $i.id)) break;
+				setConfirmedReactionBaseline(id, null);
+			}
 			noteEvents.emit(`unreacted:${id}`, {
 				userId: body.userId,
 				reaction: body.reaction,
@@ -438,7 +526,7 @@ export function applyNoteCaptureDiff(
 	$note.renoteCount = data.renoteCount;
 }
 
-function snapshotNoteData(note: Misskey.entities.Note): ReactiveNoteData {
+function snapshotNoteData(note: Misskey.entities.Note, applyOutboxOverlay = false): ReactiveNoteData {
 	const reactions: Misskey.entities.Note['reactions'] = {};
 	for (const name in note.reactions) {
 		if (!Object.prototype.hasOwnProperty.call(note.reactions, name)) continue;
@@ -447,15 +535,23 @@ function snapshotNoteData(note: Misskey.entities.Note): ReactiveNoteData {
 		reactions[normalizedName] = (reactions[normalizedName] ?? 0) + count;
 	}
 
-	return {
+	const rawMyReaction = note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction);
+	const base: ReactiveNoteData = {
 		reactions,
 		reactionCount: note.reactionCount,
-		reactionEmojis: note.reactionEmojis,
+		reactionEmojis: { ...note.reactionEmojis },
 		repliesCount: note.repliesCount,
 		renoteCount: note.renoteCount,
-		myReaction: note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction),
+		myReaction: rawMyReaction,
 		pollChoices: note.poll?.choices ?? [],
 	};
+	if (!applyOutboxOverlay) return base;
+	const pending = noteReactionOutbox.getPending(note.id, $i?.id ?? undefined);
+	if (!pending) {
+		setConfirmedReactionBaseline(note.id, rawMyReaction ?? null);
+		return base;
+	}
+	return applyOverlayNoteReaction(base, pending.desired, pending.meta);
 }
 
 const noReaction = Symbol();
@@ -482,8 +578,8 @@ export function useNoteCapture(props: {
 	const targetCreatedAtMs = new Date((parentNote ?? note).createdAt).getTime();
 	const isWithinAutoCaptureWindow = () => Boolean(props.forceCapture) || (Date.now() - targetCreatedAtMs <= 1000 * 60 * 5);
 
-	const $note = reactive(snapshotNoteData(note));
-	let lastSnapshotReaction = $note.myReaction;
+	const $note = reactive(snapshotNoteData(note, !mock));
+	let lastSnapshotReaction = note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction);
 	const liveEntry: LiveCaptureEntry = { patch: {}, hasPatch: false };
 	const syncRecentSnapshot = (patch: CaptureSnapshotPatch) => {
 		if (mock) return;
@@ -538,9 +634,10 @@ export function useNoteCapture(props: {
 	}
 
 	function refresh(snapshot: Misskey.entities.Note): void {
+		const rawSnapshotReaction = snapshot.myReaction == null ? snapshot.myReaction : normalizeReactionName(snapshot.myReaction);
 		const mine = $note.myReaction;
-		const changedWhileLoading = (mine ?? null) !== (lastSnapshotReaction ?? null);
-		const data = snapshotNoteData(snapshot);
+		const changedWhileLoading = !areNoteReactionsEqual(mine, lastSnapshotReaction);
+		const data = snapshotNoteData(snapshot, !mock);
 		if (changedWhileLoading) data.reactionEmojis = { ...$note.reactionEmojis, ...data.reactionEmojis };
 		Object.assign($note, data);
 		reactionUserMap.clear();
@@ -551,7 +648,7 @@ export function useNoteCapture(props: {
 			if (mine != null) onReacted({ userId: $i.id, reaction: mine });
 			else if ($note.myReaction != null) onUnreacted({ userId: $i.id, reaction: $note.myReaction });
 		}
-		lastSnapshotReaction = $note.myReaction;
+		lastSnapshotReaction = rawSnapshotReaction;
 		const hasPoll = snapshot.poll != null;
 		syncRecentSnapshot({
 			reactions: $note.reactions,
@@ -608,14 +705,18 @@ export function useNoteCapture(props: {
 		});
 	}
 
-	function onUnreacted(ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }): void {
-		const normalizedName = normalizeReactionName(ctx.reaction);
+	function onUnreacted(ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; forceOwnClear?: boolean; }): void {
+		let normalizedName = ctx.reaction ? normalizeReactionName(ctx.reaction) : '';
 
 		if (ctx.userId === $i?.id) {
+			if (ctx.forceOwnClear && $note.myReaction != null) {
+				normalizedName = $note.myReaction;
+			}
 			// A replacement echoes the removal of the old reaction after we already switched.
-			if ($note.myReaction !== normalizedName) return;
+			if (!normalizedName || $note.myReaction !== normalizedName) return;
 			$note.myReaction = null;
 		} else {
+			if (!normalizedName) return;
 			if (reactionUserMap.get(ctx.userId) === noReaction) return;
 			reactionUserMap.set(ctx.userId, noReaction);
 		}

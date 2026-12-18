@@ -19,7 +19,8 @@ import * as os from '@/os.js';
 import { reactionPicker } from '@/utility/reaction-picker.js';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
 import { getNoteClipMenu, getNoteMenu, getRenoteMenu, getAbuseNoteMenu, getCopyNoteLinkMenu } from '@/utility/get-note-menu.js';
-import { isReactionPending, noteEvents, submitNoteReaction, useNoteCapture } from '@/composables/use-note-capture.js';
+import { noteEvents, submitNoteReaction, useNoteCapture } from '@/composables/use-note-capture.js';
+import { customEmojisMap } from '@/custom-emojis.js';
 import { deepClone } from '@/utility/clone.js';
 import { useTooltip } from '@/composables/use-tooltip.js';
 import { claimAchievement } from '@/utility/achievements.js';
@@ -432,8 +433,9 @@ export function useNote(
 		const url = $appearNote.reactionEmojis[normalized]
 			?? $appearNote.reactionEmojis[bare]
 			?? appearNote.emojis?.[normalized]
-			?? appearNote.emojis?.[bare];
-		return url ? { name: normalized, url } : undefined;
+			?? appearNote.emojis?.[bare]
+			?? customEmojisMap.get(bare)?.url;
+		return url ? { name: bare, url } : undefined;
 	}
 
 	function submitCreateReaction(reaction: string): void {
@@ -441,7 +443,6 @@ export function useNote(
 	}
 
 	async function react(arg?: ((reaction: string) => void) | string): Promise<void> {
-		if (isReactionPending(appearNote.id)) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();
@@ -508,7 +509,7 @@ export function useNote(
 	}
 
 	async function reactViaMfmEmoji(reaction: string) {
-		if (props.mock || isReactionPending(appearNote.id)) return;
+		if (props.mock) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();

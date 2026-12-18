@@ -40,7 +40,7 @@ import * as sound from '@/utility/sound.js';
 import { customEmojisMap } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
 import { DI } from '@/di.js';
-import { isReactionPending, submitNoteReaction } from '@/composables/use-note-capture.js';
+import { submitNoteReaction } from '@/composables/use-note-capture.js';
 import { mute as muteEmoji, unmute as unmuteEmoji, checkMuted as isEmojiMuted } from '@/utility/emoji-mute.js';
 import { addToEmojiPalette } from '@/utility/emoji-palette.js';
 import { haptic } from '@/utility/haptic.js';
@@ -90,7 +90,7 @@ function resolveReactionEmoji(reaction: string): { name: string; url: string } |
 }
 
 async function toggleReaction() {
-	if (!canToggle.value || isReactionPending(props.noteId)) return;
+	if (!canToggle.value) return;
 
 	const targetReaction = props.reaction;
 	const oldReaction = props.myReaction;
@@ -109,7 +109,7 @@ async function toggleReaction() {
 		if (confirm.canceled) return;
 	}
 
-	if (isReactionPending(props.noteId) || props.myReaction !== oldReaction) return;
+	if (props.myReaction !== oldReaction) return;
 	if (!undo) {
 		sound.playMisskeySfx('reaction');
 		haptic();

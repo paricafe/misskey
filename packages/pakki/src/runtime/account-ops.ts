@@ -5,10 +5,12 @@
 
 import { apiUrl, host } from '@@/js/config.js';
 import { fetchWithTimeout } from '@@/js/network.js';
+import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
+import { resetPakkiNoteReactionOutbox } from '@/core/note-reactions.js';
 import { disposeStream, pakkiApi } from '@/runtime/api.js';
 import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/runtime/idb.js';
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
@@ -148,6 +150,9 @@ export async function resolveBootLoginIdIfPresent(): Promise<boolean> {
 
 export async function signoutPakki(): Promise<void> {
 	if (typeof window === 'undefined') return;
+	const signingOutAccountId = getAccount()?.id;
+	resetPakkiNoteReactionOutbox(signingOutAccountId);
+	clearNoteReactionOutboxForAccount(signingOutAccountId);
 	beginSignoutState();
 	disposeStream();
 

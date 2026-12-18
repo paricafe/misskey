@@ -4,6 +4,7 @@
  */
 
 import { apiUrl } from '@@/js/config.js';
+import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
 import { cloudBackup } from '@/preferences/utility.js';
 import { store } from '@/store.js';
 import { waiting } from '@/os.js';
@@ -31,6 +32,7 @@ export async function signout(showWaiting = true) {
 		}
 	}
 
+	clearNoteReactionOutboxForAccount($i.id);
 	localStorage.clear();
 
 	const idbAbortController = new AbortController();

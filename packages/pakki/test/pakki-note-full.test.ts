@@ -1554,11 +1554,15 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		}
 	});
 
-	it('replaces reactions atomically in one create call and shares per-noteId in-flight lock across pill and note controller', async () => {
-		const deferred = Promise.withResolvers<unknown>();
-		const requestMock = vi.fn(async (endpoint: string) => {
-			if (endpoint === 'notes/reactions/create') {
-				return deferred.promise;
+	it('updates reactions optimistically at 0ms, coalesces rapid in-flight switch/undo intents via persistent outbox, and isolates across store resets', async () => {
+		const createFireDeferred = Promise.withResolvers<unknown>();
+		const deleteDeferred = Promise.withResolvers<unknown>();
+		const requestMock = vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (endpoint === 'notes/reactions/create' && params?.noteId === 'react-lock-1' && params?.reaction === '🔥') {
+				return createFireDeferred.promise;
+			}
+			if (endpoint === 'notes/reactions/delete' && params?.noteId === 'react-lock-1') {
+				return deleteDeferred.promise;
 			}
 			return {};
 		});
@@ -1606,50 +1610,87 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			const firstNote = noteArticles[0]!;
 			const secondNote = noteArticles[1]!;
 
-			// Click 🔥 pill on first note to switch 👍 -> 🔥: must send ONLY notes/reactions/create (no delete).
+			// Click 🔥 pill on first note to switch 👍 -> 🔥: updates optimistically at 0ms and sends ONLY notes/reactions/create with Idempotency-Key.
 			const firePill = Array.from(firstNote.querySelectorAll<HTMLButtonElement>('[class*="viewerRoot"] button._button'))
 				.find((b) => b.querySelector('img[alt="🔥"]') || b.textContent?.includes('🔥'))!;
 			act(() => { firePill.click(); });
+			expect(getPakkiNote('react-lock-1')?.myReaction).toBe('🔥');
+			expect(getPakkiNote('react-lock-1')?.reactions).toEqual({ '🔥': 3 });
 			expect(requestMock).toHaveBeenCalledTimes(1);
-			expect(requestMock).toHaveBeenLastCalledWith('notes/reactions/create', { noteId: 'react-lock-1', reaction: '🔥' }, undefined);
+			expect(requestMock).toHaveBeenLastCalledWith(
+				'notes/reactions/create',
+				{ noteId: 'react-lock-1', reaction: '🔥' },
+				undefined,
+				undefined,
+				expect.objectContaining({ idempotencyKey: expect.any(String), keepalive: false }),
+			);
 
-			// While first note's pill request is in flight, clicking first note's own react/undo button
-			// (which invokes usePakkiNoteController.undoReaction) must be blocked by the shared per-noteId lock.
+			// While first note's create('🔥') is still in flight, clicking first note's react/undo button
+			// optimistically clears myReaction to null at 0ms and queues delete behind the in-flight create.
 			const firstReactBtn = firstNote.querySelector<HTMLButtonElement>('[data-pakki-react-button]')!;
 			act(() => { firstReactBtn.click(); });
+			expect(getPakkiNote('react-lock-1')?.myReaction).toBeNull();
+			expect(getPakkiNote('react-lock-1')?.reactions).toEqual({ '🔥': 2 });
 			expect(requestMock).toHaveBeenCalledTimes(1);
 
-			// Meanwhile a different note ('react-lock-2') is NOT blocked by 'react-lock-1'.
+			// Stale server re-ingest while outbox entry is pending must preserve optimistic desired=null on frame 0.
+			act(() => {
+				ingestPakkiNotes([makeNote({
+					id: 'react-lock-1',
+					reactions: { '👍': 1, '🔥': 2 },
+					myReaction: '👍',
+					reactionCount: 3,
+				})]);
+			});
+			expect(getPakkiNote('react-lock-1')?.myReaction).toBeNull();
+
+			// Meanwhile a different note ('react-lock-2') dispatches independently in parallel.
 			const secondPill = secondNote.querySelector<HTMLButtonElement>('[class*="viewerRoot"] button._button')!;
 			act(() => { secondPill.click(); });
+			expect(getPakkiNote('react-lock-2')?.myReaction).toBe('👍');
 			expect(requestMock).toHaveBeenCalledTimes(2);
-			expect(requestMock).toHaveBeenLastCalledWith('notes/reactions/create', { noteId: 'react-lock-2', reaction: '👍' }, undefined);
+			expect(requestMock).toHaveBeenLastCalledWith(
+				'notes/reactions/create',
+				{ noteId: 'react-lock-2', reaction: '👍' },
+				undefined,
+				undefined,
+				expect.objectContaining({ idempotencyKey: expect.any(String) }),
+			);
 
-			// Resolve in-flight requests: lock releases and subsequent reaction switch on first note works in 1 create call.
+			// Resolve in-flight create('🔥'): outbox automatically chains notes/reactions/delete for the coalesced undo intent.
 			await act(async () => {
-				deferred.resolve({});
-				await Promise.resolve();
-			});
-			expect(getPakkiNote('react-lock-1')?.myReaction).toBe('🔥');
-
-			// Undo reaction via controller button after lock release -> sends delete, then picker creates 🎉.
-			requestMock.mockResolvedValueOnce({});
-			await act(async () => {
-				firstReactBtn.click();
+				createFireDeferred.resolve({});
 				await Promise.resolve();
 			});
 			expect(requestMock).toHaveBeenCalledTimes(3);
-			expect(requestMock).toHaveBeenLastCalledWith('notes/reactions/delete', { noteId: 'react-lock-1' }, undefined);
+			expect(requestMock).toHaveBeenLastCalledWith(
+				'notes/reactions/delete',
+				{ noteId: 'react-lock-1' },
+				undefined,
+				undefined,
+				expect.objectContaining({ idempotencyKey: expect.any(String) }),
+			);
+
+			await act(async () => {
+				deleteDeferred.resolve({});
+				await Promise.resolve();
+			});
 			expect(getPakkiNote('react-lock-1')?.myReaction).toBeNull();
 
-			requestMock.mockResolvedValueOnce({});
+			// Subsequent picker reaction creates 🎉 optimistically in 1 create call.
 			const firstPickerBtn = firstNote.querySelector<HTMLButtonElement>('[data-pakki-reaction-picker-button]')!;
 			await act(async () => {
 				firstPickerBtn.click();
 				await Promise.resolve();
 			});
 			expect(requestMock).toHaveBeenCalledTimes(4);
-			expect(requestMock).toHaveBeenLastCalledWith('notes/reactions/create', { noteId: 'react-lock-1', reaction: '🎉' }, undefined);
+			expect(requestMock).toHaveBeenLastCalledWith(
+				'notes/reactions/create',
+				{ noteId: 'react-lock-1', reaction: '🎉' },
+				undefined,
+				undefined,
+				expect.objectContaining({ idempotencyKey: expect.any(String) }),
+			);
 			expect(getPakkiNote('react-lock-1')?.myReaction).toBe('🎉');
 
 			// Late response from a request started before session/entity-store reset must NOT overwrite new session's note state.
@@ -1657,14 +1698,15 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			requestMock.mockImplementationOnce(async () => staleDeferred.promise);
 			act(() => { firstReactBtn.click(); });
 			expect(requestMock).toHaveBeenCalledTimes(5);
-			expect(requestMock).toHaveBeenLastCalledWith('notes/reactions/delete', { noteId: 'react-lock-1' }, undefined);
-			clearPakkiEntityStore();
-			ingestPakkiNotes([makeNote({
-				id: 'react-lock-1',
-				reactions: { '🎉': 5 },
-				myReaction: '🎉',
-				reactionCount: 5,
-			})]);
+			act(() => {
+				clearPakkiEntityStore();
+				ingestPakkiNotes([makeNote({
+					id: 'react-lock-1',
+					reactions: { '🎉': 5 },
+					myReaction: '🎉',
+					reactionCount: 5,
+				})]);
+			});
 			await act(async () => {
 				staleDeferred.resolve({});
 				await Promise.resolve();

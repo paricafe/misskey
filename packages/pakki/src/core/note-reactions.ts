@@ -3,10 +3,21 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { normalizeLocalReaction } from '@@/js/emoji-name.js';
+import {
+	applyOverlayNoteReaction,
+	areNoteReactionsEqual,
+	canonicalizeNoteReaction,
+	createNoteReactionOutbox,
+	readStoredCurrentAccountId,
+} from '@@/js/note-reaction-outbox.js';
+import { onPakkiApiRuntimeReset, pakkiApi } from './api-client.js';
+import type { NoteReactionOutboxMeta } from '@@/js/note-reaction-outbox.js';
+import type { PersistedIntentRecord } from '@@/js/persistent-intent-outbox.js';
 import type { entities } from 'misskey-js';
 
 export function normalizeReactionKey(raw: string): string {
-	return raw.replace(/^:([^:@]+):$/, ':$1@.:');
+	return normalizeLocalReaction(raw);
 }
 
 export function reactionComparisonKey(raw: string): string {
@@ -64,6 +75,140 @@ export function releasePakkiReactionLock(noteId: string, token: number): void {
 
 export function clearPakkiReactionLocks(): void {
 	inFlightReactionLocks.clear();
+}
+
+const CONFIRMED_REACTION_MAX = 512;
+const confirmedReactionsByNoteId = new Map<string, string | null>();
+let activeAccountIdOverride: string | null = null;
+let remoteReactionSyncHandler: ((noteId: string, desired: string | null, meta?: NoteReactionOutboxMeta) => void) | null = null;
+
+function resolvePakkiReactionAccountId(explicit?: string | null): string | null {
+	if (typeof explicit === 'string' && explicit.length > 0) {
+		activeAccountIdOverride = explicit;
+		return explicit;
+	}
+	return readStoredCurrentAccountId() ?? activeAccountIdOverride;
+}
+
+export function setPakkiReactionRemoteSyncHandler(
+	handler: ((noteId: string, desired: string | null, meta?: NoteReactionOutboxMeta) => void) | null,
+): void {
+	remoteReactionSyncHandler = handler;
+}
+
+export function recordPakkiConfirmedNoteReaction(noteId: string, reaction: string | null | undefined): void {
+	if (!noteId) return;
+	const normalized = canonicalizeNoteReaction(reaction);
+	if (confirmedReactionsByNoteId.has(noteId)) {
+		confirmedReactionsByNoteId.delete(noteId);
+	} else if (confirmedReactionsByNoteId.size >= CONFIRMED_REACTION_MAX) {
+		const oldest = confirmedReactionsByNoteId.keys().next().value;
+		if (oldest !== undefined) confirmedReactionsByNoteId.delete(oldest);
+	}
+	confirmedReactionsByNoteId.set(noteId, normalized);
+}
+
+const pakkiNoteReactionOutbox = createNoteReactionOutbox({
+	getAccountId: () => resolvePakkiReactionAccountId(),
+	sendCreate: async ({ noteId, reaction, idempotencyKey, timeoutMs, keepalive }) => {
+		await pakkiApi('notes/reactions/create', { noteId, reaction }, undefined, undefined, {
+			idempotencyKey,
+			timeoutMs,
+			keepalive,
+		});
+	},
+	sendDelete: async ({ noteId, idempotencyKey, timeoutMs, keepalive }) => {
+		await pakkiApi('notes/reactions/delete', { noteId }, undefined, undefined, {
+			idempotencyKey,
+			timeoutMs,
+			keepalive,
+		});
+	},
+	onSettled: ({ noteId, outcome, desired }) => {
+		if (outcome === 'converged') {
+			recordPakkiConfirmedNoteReaction(noteId, desired);
+		}
+	},
+	onRemoteUpdate: ({ noteId, desired, hasEntry, meta }) => {
+		if (hasEntry) {
+			remoteReactionSyncHandler?.(noteId, desired, meta);
+		}
+	},
+});
+
+export function getPendingPakkiNoteReaction(
+	noteId: string,
+	accountId?: string | null,
+): PersistedIntentRecord<string | null, NoteReactionOutboxMeta> | undefined {
+	if (!noteId) return undefined;
+	return pakkiNoteReactionOutbox.getPending(noteId, resolvePakkiReactionAccountId(accountId));
+}
+
+export function isPakkiNoteReactionPending(noteId: string, accountId?: string | null): boolean {
+	if (!noteId) return false;
+	return pakkiNoteReactionOutbox.isPending(noteId, resolvePakkiReactionAccountId(accountId));
+}
+
+export function overlayPendingPakkiNoteReaction(
+	note: entities.Note,
+	accountId?: string | null,
+): entities.Note {
+	const pending = getPendingPakkiNoteReaction(note.id, accountId);
+	return pending ? applyOverlayNoteReaction(note, pending.desired, pending.meta) : note;
+}
+
+export function dropPakkiNoteReactionOutboxTarget(noteId: string, accountId?: string | null): void {
+	if (!noteId) return;
+	confirmedReactionsByNoteId.delete(noteId);
+	pakkiNoteReactionOutbox.dropTarget(noteId, resolvePakkiReactionAccountId(accountId));
+}
+
+export function resetPakkiNoteReactionOutbox(accountId?: string | null): void {
+	const resolved = resolvePakkiReactionAccountId(accountId);
+	if (resolved) {
+		pakkiNoteReactionOutbox.clearAccount(resolved);
+	}
+	activeAccountIdOverride = null;
+	confirmedReactionsByNoteId.clear();
+}
+
+onPakkiApiRuntimeReset(() => {
+	resetPakkiNoteReactionOutbox();
+});
+
+export function enqueuePakkiNoteReaction(params: {
+	noteId: string;
+	previousReaction: string | null | undefined;
+	nextReaction: string | null;
+	emoji?: { name: string; url: string };
+	accountId?: string | null;
+}): void {
+	if (!params.noteId) return;
+	const accountId = resolvePakkiReactionAccountId(params.accountId);
+	if (!accountId) return;
+
+	const prevCanonical = canonicalizeNoteReaction(params.previousReaction);
+	const nextCanonical = canonicalizeNoteReaction(params.nextReaction);
+	if (areNoteReactionsEqual(prevCanonical, nextCanonical)) return;
+
+	const knownConfirmed = confirmedReactionsByNoteId.get(params.noteId);
+	const currentConfirmed = knownConfirmed !== undefined
+		? knownConfirmed
+		: prevCanonical;
+	if (knownConfirmed === undefined) {
+		recordPakkiConfirmedNoteReaction(params.noteId, prevCanonical);
+	}
+
+	pakkiNoteReactionOutbox.enqueue({
+		targetKey: params.noteId,
+		currentConfirmed,
+		desired: params.nextReaction,
+		meta: {
+			...(params.nextReaction != null ? { wireReaction: params.nextReaction } : {}),
+			...(params.emoji ? { emoji: params.emoji } : {}),
+		},
+		accountId,
+	});
 }
 
 export function reactionTotal(note: entities.Note): number {

@@ -7,7 +7,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { computed, createApp, defineComponent, h, isReactive, nextTick, provide, reactive, ref, shallowRef } from 'vue';
 import { cleanup, render } from '@testing-library/vue';
 import type * as Misskey from 'misskey-js';
-import { applyNoteCaptureDiff, mergeLiveNoteCapture, noteEvents, useNoteCapture } from '@/composables/use-note-capture.js';
+import {
+	applyNoteCaptureDiff,
+	isReactionPending,
+	mergeLiveNoteCapture,
+	noteEvents,
+	resetNoteReactionOutboxForTest,
+	useNoteCapture,
+} from '@/composables/use-note-capture.js';
 import { useNote } from '@/composables/use-note.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -123,6 +130,7 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup();
 	for (const app of mountedApps.splice(0)) app.unmount();
+	resetNoteReactionOutboxForTest();
 });
 
 describe('useNoteCapture counts', () => {
@@ -602,7 +610,7 @@ function mountInteractiveNote(note: Misskey.entities.Note, pill?: string) {
 	return { view, container, app };
 }
 
-test.each(['picker', 'pill'])('switches reactions once from the %s even when the stream echoes both updates', async (entry) => {
+test.each(['picker', 'pill'])('switches reactions optimistically at 0ms from the %s, shields stale self echoes while pending, and deduplicates trailing echoes', async (entry) => {
 	mocks.realtimeMode = true;
 	const note = editableNote('switch', { myReaction: '👍', reactions: { '👍': 3, '😆': 2 }, reactionCount: 5 });
 	const { view, container } = mountInteractiveNote(note, entry === 'pill' ? '😆' : undefined);
@@ -616,20 +624,46 @@ test.each(['picker', 'pill'])('switches reactions once from the %s even when the
 	if (entry === 'pill') {
 		const confirm = vi.spyOn(os, 'confirm').mockResolvedValueOnce({ canceled: false });
 		container.querySelector('button')!.click();
+		await Promise.resolve();
 		await nextTick();
 		confirm.mockRestore();
 	} else {
 		void view.react('😆');
+		await Promise.resolve();
 		await nextTick();
 	}
-	expect(view.$appearNote.myReaction).toBe('👍');
-	expect(view.$appearNote.reactions).toEqual({ '👍': 3, '😆': 2 });
-	await other.react('🎉');
+
+	expect(isReactionPending(note.id)).toBe(true);
+	for (const capture of [view.$appearNote, other.$appearNote]) {
+		expect(capture.myReaction).toBe('😆');
+		expect(capture.reactions).toEqual({ '👍': 2, '😆': 3 });
+		expect(capture.reactionCount).toBe(5);
+	}
+
+	// Stale self echo while outbox request is still pending must be shielded.
+	mocks.connection.emit('noteUpdated', { id: note.id, type: 'reacted', body: { userId: 'viewer', reaction: '👍' } });
+	expect(view.$appearNote.myReaction).toBe('😆');
+	expect(view.$appearNote.reactions).toEqual({ '👍': 2, '😆': 3 });
+
 	complete();
 	await Promise.resolve();
+	await Promise.resolve();
 	await nextTick();
-	expect(api).toHaveBeenCalledExactlyOnceWith('notes/reactions/create', { noteId: note.id, reaction: '😆' });
-	expect(view.$appearNote.reactions).toEqual({ '👍': 2, '😆': 3 });
+	expect(isReactionPending(note.id)).toBe(false);
+	expect(api).toHaveBeenCalledExactlyOnceWith(
+		'notes/reactions/create',
+		{ noteId: note.id, reaction: '😆' },
+		undefined,
+		undefined,
+		expect.objectContaining({
+			idempotencyKey: expect.any(String),
+			timeoutMs: expect.any(Number),
+			keepalive: false,
+			silent: true,
+		}),
+	);
+
+	// Trailing self echoes after HTTP convergence must not double-count.
 	mocks.connection.emit('noteUpdated', { id: note.id, type: 'unreacted', body: { userId: 'viewer', reaction: '👍' } });
 	mocks.connection.emit('noteUpdated', { id: note.id, type: 'reacted', body: { userId: 'viewer', reaction: '😆' } });
 	for (const capture of [view.$appearNote, other.$appearNote]) {
@@ -639,54 +673,95 @@ test.each(['picker', 'pill'])('switches reactions once from the %s even when the
 	}
 });
 
-test('keeps the viewer reaction untouched when a replacement fails', async () => {
+test('keeps optimistic viewer reaction without visual rollback on transient or terminal error and dequeues terminal 4xx silently', async () => {
 	const note = editableNote('failed-switch', { myReaction: ':old:', reactions: { ':old:': 1 }, reactionCount: 1 });
 	const { view } = mountInteractiveNote(note);
-	vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network failure'));
-	const request = view.react('😆');
+	vi.mocked(misskeyApi).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+	await view.react('😆');
 	await nextTick();
-	expect(view.$appearNote.myReaction).toBe(':old@.:');
-	expect(view.$appearNote.reactions).toEqual({ ':old@.:': 1 });
+	expect(view.$appearNote.myReaction).toBe('😆');
+	expect(view.$appearNote.reactions).toEqual({ '😆': 1 });
+	expect(isReactionPending(note.id)).toBe(true);
+
 	noteEvents.emit('reacted:failed-switch', { userId: 'other', reaction: '😆' });
-	await request;
 	await nextTick();
-	expect(view.$appearNote.myReaction).toBe(':old@.:');
-	expect(view.$appearNote.reactions).toEqual({ ':old@.:': 1, '😆': 1 });
+	expect(view.$appearNote.myReaction).toBe('😆');
+	expect(view.$appearNote.reactions).toEqual({ '😆': 2 });
 	expect(view.$appearNote.reactionCount).toBe(2);
+
+	// Deterministic terminal 4xx stops retrying and clears outbox without rolling back in-memory UI.
+	const terminalNote = editableNote('terminal-blocked', { myReaction: null, reactions: {}, reactionCount: 0 });
+	const { view: terminalView } = mountInteractiveNote(terminalNote);
+	vi.mocked(misskeyApi).mockRejectedValueOnce({
+		code: 'YOU_HAVE_BEEN_BLOCKED',
+		id: 'e70412a4-7197-4726-8e74-f3e0deb92aa7',
+		httpStatus: 400,
+	});
+	await terminalView.react('❤️');
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(terminalView.$appearNote.myReaction).toBe('❤');
+	expect(terminalView.$appearNote.reactionCount).toBe(1);
+	expect(isReactionPending(terminalNote.id)).toBe(false);
 });
 
-test('updates reaction count only after API resolves on react/toggleReact and leaves state unchanged on API failure', async () => {
-	const { view } = mountInteractiveNote(editableNote('non-optimistic-react'));
+test('coalesces rapid in-flight reaction switches and hydrates pending localStorage outbox on remount', async () => {
+	const baseNote = editableNote('optimistic-coalesce');
+	const { view } = mountInteractiveNote(baseNote);
+	const api = vi.mocked(misskeyApi).mockClear();
 
-	let resolveCreate!: () => void;
-	vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise<never>((resolve) => {
-		resolveCreate = () => resolve(undefined as never);
-	}));
+	let resolveHeart!: () => void;
+	let resolveUndo!: () => void;
+	api
+		.mockImplementationOnce(() => new Promise<never>((resolve) => {
+			resolveHeart = () => resolve(undefined as never);
+		}))
+		.mockImplementationOnce(() => new Promise<never>((resolve) => {
+			resolveUndo = () => resolve(undefined as never);
+		}));
 
 	await view.react('❤️');
-	expect(view.$appearNote.myReaction).toBeNull();
-	expect(view.$appearNote.reactionCount).toBe(0);
-
-	resolveCreate();
-	await Promise.resolve();
-	await Promise.resolve();
 	expect(view.$appearNote.myReaction).toBe('❤');
 	expect(view.$appearNote.reactionCount).toBe(1);
+	expect(api).toHaveBeenCalledTimes(1);
 
-	let rejectDelete!: (err: Error) => void;
-	vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise<never>((_resolve, reject) => {
-		rejectDelete = reject;
-	}));
+	// Rapid switch to 🎉 then immediate undo while create('❤️') is still in flight:
+	// intermediate 🎉 is coalesced out and final intent is delete (null).
+	await view.react('🎉');
+	expect(view.$appearNote.myReaction).toBe('🎉');
+	expect(view.$appearNote.reactions).toEqual({ '🎉': 1 });
 
 	view.toggleReact();
-	expect(view.$appearNote.myReaction).toBe('❤');
-	expect(view.$appearNote.reactionCount).toBe(1);
+	expect(view.$appearNote.myReaction).toBeNull();
+	expect(view.$appearNote.reactionCount).toBe(0);
+	expect(api).toHaveBeenCalledTimes(1);
 
-	rejectDelete(new Error('network failure'));
-	await Promise.resolve();
-	await Promise.resolve();
-	expect(view.$appearNote.myReaction).toBe('❤');
-	expect(view.$appearNote.reactionCount).toBe(1);
+	// Simulating a stale server note hydrated before outbox drains must overlay desired=null on frame 0.
+	const staleServerNote = editableNote('optimistic-coalesce', {
+		myReaction: '❤️',
+		reactions: { '❤️': 1 },
+		reactionCount: 1,
+	});
+	expect(mergeLiveNoteCapture(staleServerNote).myReaction).toBeNull();
+	expect(mergeLiveNoteCapture(staleServerNote).reactions).toEqual({});
+
+	resolveHeart();
+	for (let i = 0; i < 5; i++) await Promise.resolve();
+	expect(api).toHaveBeenCalledTimes(2);
+	expect(api).toHaveBeenLastCalledWith(
+		'notes/reactions/delete',
+		{ noteId: baseNote.id },
+		undefined,
+		undefined,
+		expect.objectContaining({ idempotencyKey: expect.any(String), silent: true }),
+	);
+
+	resolveUndo();
+	for (let i = 0; i < 5; i++) await Promise.resolve();
+	expect(isReactionPending(baseNote.id)).toBe(false);
+	expect(view.$appearNote.myReaction).toBeNull();
+	expect(view.$appearNote.reactionCount).toBe(0);
 });
 
 test('normalizes hyphen, plus, and unicode local custom emoji reactions without duplicate pills', async () => {

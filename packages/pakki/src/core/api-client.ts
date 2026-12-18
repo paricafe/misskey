@@ -49,12 +49,19 @@ export class PakkiUploadAbortedError extends Error {
 	}
 }
 
+export type PakkiApiRequestOptions = {
+	idempotencyKey?: string;
+	timeoutMs?: number;
+	keepalive?: boolean;
+};
+
 export type PakkiApiRuntime = {
 	request: <T = unknown>(
 		endpoint: string,
 		params?: Record<string, unknown>,
 		signal?: AbortSignal,
 		tokenOverride?: string | null,
+		options?: PakkiApiRequestOptions,
 	) => Promise<T>;
 	requestGet: <T = unknown>(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 	uploadFile?: (file: File, folderId?: string | null) => Promise<Misskey.entities.DriveFile>;
@@ -70,6 +77,14 @@ let fallbackStream: IStream | null = null;
 let fallbackToken: string | null = null;
 let fallbackNoteSubs = new Map<string, Set<(type: string, body: unknown) => void>>();
 let fallbackNoteListenerBound = false;
+const runtimeResetListeners = new Set<() => void>();
+
+export function onPakkiApiRuntimeReset(listener: () => void): () => void {
+	runtimeResetListeners.add(listener);
+	return () => {
+		runtimeResetListeners.delete(listener);
+	};
+}
 
 function readStoredToken(): string | null {
 	const account = pakkiStorage.getJson<{ token?: unknown }>('account');
@@ -141,11 +156,12 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 			params: Record<string, unknown> = {},
 			signal?: AbortSignal,
 			tokenOverride?: string | null,
+			options?: PakkiApiRequestOptions,
 		): Promise<T> => {
 			if (endpoint.includes('://')) {
 				throw new Error('invalid endpoint');
 			}
-			if (signal || tokenOverride !== undefined) {
+			if (signal || tokenOverride !== undefined || options !== undefined) {
 				const token = tokenOverride !== undefined ? tokenOverride : readStoredToken();
 				const body: Record<string, unknown> = { ...params };
 				if (token != null && token !== '') {
@@ -157,15 +173,19 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 					`${getOrigin()}/api/${endpoint}`,
 					{
 						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
+						headers: {
+							'Content-Type': 'application/json',
+							...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+						},
 						body: JSON.stringify(body),
 						credentials: 'omit',
 						cache: 'no-cache',
 						signal,
+						...(options?.keepalive ? { keepalive: true } : {}),
 						...(isBackgroundMisskeyEndpoint(endpoint) ? { priority: 'low' } : {}),
 					},
 					{
-						timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+						timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
 						retryable: isIdempotentMisskeyReadEndpoint(endpoint),
 						fetchImpl: (input, init) => window.fetch(input, init),
 					},
@@ -320,6 +340,9 @@ export function resetPakkiApiRuntime(): void {
 	customRuntime = null;
 	fallbackRuntime = null;
 	disposeFallbackStream();
+	for (const fn of [...runtimeResetListeners]) {
+		fn();
+	}
 }
 
 export function pakkiApi<T = unknown>(
@@ -327,8 +350,12 @@ export function pakkiApi<T = unknown>(
 	params?: Record<string, unknown>,
 	signal?: AbortSignal,
 	tokenOverride?: string | null,
+	options?: PakkiApiRequestOptions,
 ): Promise<T> {
 	const runtime = getPakkiApiRuntime();
+	if (options !== undefined) {
+		return runtime.request<T>(endpoint, params, signal, tokenOverride, options);
+	}
 	return tokenOverride !== undefined
 		? runtime.request<T>(endpoint, params, signal, tokenOverride)
 		: runtime.request<T>(endpoint, params, signal);

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { normalizeLocalReaction } from './emoji-name.js';
+import { getEmojiNameFromReaction, normalizeLocalReaction } from './emoji-name.js';
 import { isNavigatorOnline, isNetworkTimeoutError, isTransientProxyStatus } from './network.js';
 import { clearPersistentOutboxStorage, createPersistentIntentOutbox } from './persistent-intent-outbox.js';
 import type {
@@ -55,6 +55,7 @@ const TERMINAL_REACTION_ERROR_IDS = new Set([
 ]);
 
 export type NoteReactionOutboxMeta = {
+	wireReaction?: string;
 	emoji?: {
 		name: string;
 		url: string;
@@ -209,8 +210,15 @@ export function applyOverlayNoteReaction<T extends NoteReactionSnapshotFields>(
 	const canonicalDesired = canonicalizeNoteReaction(desiredReaction);
 	const currentMine = canonicalizeNoteReaction(note.myReaction);
 	let nextEmojis = note.reactionEmojis;
-	if (meta?.emoji?.name && meta.emoji.url && nextEmojis?.[meta.emoji.name] !== meta.emoji.url) {
-		nextEmojis = { ...(nextEmojis ?? {}), [meta.emoji.name]: meta.emoji.url };
+	if (meta?.emoji?.name && meta.emoji.url) {
+		const bareName = getEmojiNameFromReaction(meta.emoji.name);
+		if (!nextEmojis || nextEmojis[bareName] !== meta.emoji.url || nextEmojis[meta.emoji.name] !== meta.emoji.url) {
+			nextEmojis = {
+				...(nextEmojis ?? {}),
+				[bareName]: meta.emoji.url,
+				...(meta.emoji.name !== bareName ? { [meta.emoji.name]: meta.emoji.url } : {}),
+			};
+		}
 	}
 
 	if (areNoteReactionsEqual(currentMine, canonicalDesired)) {
@@ -305,7 +313,7 @@ export function createNoteReactionOutbox(params: {
 		if (ctx.desired !== null) {
 			await params.sendCreate({
 				noteId: ctx.targetKey,
-				reaction: ctx.desired,
+				reaction: ctx.meta?.wireReaction ?? ctx.desired,
 				idempotencyKey: ctx.idempotencyKey,
 				timeoutMs: ctx.timeoutMs,
 				keepalive: ctx.keepalive,
@@ -349,14 +357,21 @@ export function createNoteReactionOutbox(params: {
 	return {
 		...inner,
 		enqueue: (args) => {
-			const normalizedMeta = args.meta?.emoji?.name && args.meta.emoji.url
+			const wireReaction = args.desired != null && args.desired.length > 0
+				? (args.meta?.wireReaction ?? args.desired)
+				: undefined;
+			const normalizedEmoji = args.meta?.emoji?.name && args.meta.emoji.url
 				? {
-					emoji: {
-						name: args.meta.emoji.name.includes('@') ? args.meta.emoji.name : `${args.meta.emoji.name.replace(/:/g, '')}@.`,
-						url: args.meta.emoji.url,
-					},
+					name: args.meta.emoji.name.includes('@') ? args.meta.emoji.name : `${args.meta.emoji.name.replace(/:/g, '')}@.`,
+					url: args.meta.emoji.url,
 				}
-				: args.meta;
+				: undefined;
+			const normalizedMeta = wireReaction !== undefined || normalizedEmoji !== undefined
+				? {
+					...(wireReaction !== undefined ? { wireReaction } : {}),
+					...(normalizedEmoji !== undefined ? { emoji: normalizedEmoji } : {}),
+				}
+				: undefined;
 			inner.enqueue({
 				...args,
 				currentConfirmed: canonicalizeNoteReaction(args.currentConfirmed),

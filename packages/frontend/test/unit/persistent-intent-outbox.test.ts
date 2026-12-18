@@ -228,14 +228,17 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 		expect(overlaidOnce.myReaction).toBe(':party@.:');
 		expect(overlaidOnce.reactions).toEqual({ '👍': 1, ':party@.:': 1 });
 		expect(overlaidOnce.reactionCount).toBe(2);
-		expect(overlaidOnce.reactionEmojis).toEqual({ 'party@.': 'https://cdn.example/party.webp' });
+		expect(overlaidOnce.reactionEmojis).toEqual({
+			party: 'https://cdn.example/party.webp',
+			'party@.': 'https://cdn.example/party.webp',
+		});
 
 		// Overlaying onto a note that already reflects server convergence is a pure no-op (never +2)
 		const overlaidTwice = applyOverlayNoteReaction(overlaidOnce, pending?.desired ?? null, pending?.meta);
 		expect(overlaidTwice.reactions).toEqual({ '👍': 1, ':party@.:': 1 });
 		expect(overlaidTwice.reactionCount).toBe(2);
 
-		expect(delivered).toEqual([{ noteId: 'note-restart', reaction: ':party@.:', key: savedKey }]);
+		expect(delivered).toEqual([{ noteId: 'note-restart', reaction: ':party:', key: savedKey }]);
 		releaseDelivery();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(outboxClassic.isPending('note-restart')).toBe(false);
