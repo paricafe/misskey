@@ -527,19 +527,6 @@
 		}
 	}
 
-	const bootNav = typeof navigator !== 'undefined' ? navigator : null;
-	const isIOSBoot = Boolean(
-		bootNav && (
-			/iP(?:hone|ad|od)/.test(bootNav.userAgent || '')
-			|| (bootNav.platform === 'MacIntel' && (bootNav.maxTouchPoints || 0) > 1)
-		),
-	);
-	const isIOSStandaloneBoot = Boolean(
-		bootNav && (
-			bootNav.standalone === true
-			|| (isIOSBoot && window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-		),
-	);
 	const bootAccount = parseStorageJson('account');
 	const bootAccountId = bootAccount && typeof bootAccount.id === 'string' ? bootAccount.id : null;
 	const bootPrefProfile = isPakkiBoot
@@ -560,7 +547,7 @@
 					: null;
 	const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 	const targetDark = syncDeviceDarkMode
-		? (prefersDark || (isIOSStandaloneBoot && storedDarkHint === true))
+		? prefersDark
 		: (storedDarkHint !== null ? storedDarkHint : prefersDark);
 	const expectedScheme = targetDark ? 'dark' : 'light';
 
@@ -594,12 +581,13 @@
 			? cachedPakki
 			: { ...fallbackPalette, colorScheme: expectedScheme, contrast: resolvedContrast };
 
+		const prefFont = resolveStoredPrefValue(bootPrefProfile, 'pakkiFont', bootAccountId, 'rcmd');
 		document.documentElement.dataset.ui = 'pakki';
 		document.documentElement.dataset.colorScheme = bootPalette.colorScheme;
 		document.documentElement.dataset.pakkiContrast = bootPalette.contrast;
 		document.documentElement.dataset.pakkiFont = cachedPakki && (cachedPakki.font === 'serif' || cachedPakki.font === 'sans' || cachedPakki.font === 'system')
 			? cachedPakki.font
-			: 'rcmd';
+			: (prefFont === 'serif' || prefFont === 'sans' || prefFont === 'system' ? prefFont : 'rcmd');
 		document.documentElement.style.setProperty('color-scheme', bootPalette.colorScheme);
 		document.documentElement.style.setProperty('--MI_THEME-bg', String(bootPalette.bg));
 		document.documentElement.style.setProperty('--MI_THEME-fg', String(bootPalette.fg));

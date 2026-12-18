@@ -15,7 +15,7 @@ const probes = vi.hoisted(() => ({
 vi.mock('@/widgets/index.js', () => ({ default: vi.fn() }));
 vi.mock('@/directives/index.js', () => ({ default: vi.fn() }));
 vi.mock('@/components/index.js', () => ({ default: vi.fn() }));
-vi.mock('@/theme.js', () => ({ themeManager: { updateTheme: vi.fn() } }));
+vi.mock('@/theme.js', () => ({ themeManager: { updateTheme: vi.fn(), cacheBootTheme: vi.fn() } }));
 vi.mock('@/accounts.js', () => ({ refreshCurrentAccount: vi.fn(), login: vi.fn(), initializeAccountStorage: vi.fn() }));
 vi.mock('@/store.js', async () => {
 	const { ref } = await import('vue');

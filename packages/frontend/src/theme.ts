@@ -87,6 +87,15 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		this.applyTheme();
 	}
 
+	public cacheBootTheme(theme: Theme) {
+		const scheme = theme.base === 'dark' ? 'dark' : 'light';
+		const storageKey = scheme === 'dark' ? 'themes:bootDark' : 'themes:bootLight';
+		const compiled = theme.id === this._theme?.id && this._compiledTheme != null
+			? this._compiledTheme
+			: this.compile(theme);
+		miLocalStorage.setItem(storageKey, JSON.stringify(compiled));
+	}
+
 	private compile(theme: Theme) {
 		if (theme.base != null) {
 			const base = theme.base === darkTheme.id ? darkTheme : theme.base === lightTheme.id ? lightTheme : null;

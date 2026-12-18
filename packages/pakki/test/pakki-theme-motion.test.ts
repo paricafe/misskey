@@ -192,11 +192,11 @@ describe('Pakki theme changes', () => {
 		}
 	});
 
-	it('suppresses iOS standalone PWA multitasking light bounces across 900ms spring resume animations', () => {
+	it('suppresses iOS standalone PWA multitasking light bounces and syncs genuine background OS switches fast without focus gating', () => {
 		vi.useFakeTimers();
 		stop();
 		Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
-		const focusSpy = vi.spyOn(doc, 'hasFocus').mockReturnValue(true);
+		const focusSpy = vi.spyOn(doc, 'hasFocus').mockReturnValue(false);
 		let isHidden = false;
 		const hiddenSpy = vi.spyOn(doc, 'hidden', 'get').mockImplementation(() => isHidden);
 		const visSpy = vi.spyOn(doc, 'visibilityState', 'get').mockImplementation(() => isHidden ? 'hidden' : 'visible');
@@ -208,9 +208,9 @@ describe('Pakki theme changes', () => {
 			expect(html.dataset.colorScheme).toBe('dark');
 			expect(window.localStorage.getItem('colorScheme')).toBe('dark');
 
-			// Swipe out without window.blur while visibilityState is still 'visible', then enter background
+			// 1. Swipe out without window.blur while visibilityState is still 'visible', then enter background within 180ms -> discarded
 			systemMode(false);
-			vi.advanceTimersByTime(400);
+			vi.advanceTimersByTime(180);
 			isHidden = true;
 			doc.dispatchEvent(new window.Event('visibilitychange'));
 			vi.advanceTimersByTime(3000);
@@ -218,18 +218,39 @@ describe('Pakki theme changes', () => {
 			expect(html.dataset.colorScheme).toBe('dark');
 			expect(window.localStorage.getItem('colorScheme')).toBe('dark');
 
-			// Resume to foreground with matchMedia lagging at false for 900ms before restoring true
+			// 2. Resume to foreground with matchMedia lagging at false for 400ms across iOS spring zoom before restoring true -> zero flash
 			isHidden = false;
 			doc.dispatchEvent(new window.Event('visibilitychange'));
-			window.dispatchEvent(new window.Event('focus'));
-			vi.advanceTimersByTime(900);
+			vi.advanceTimersByTime(400);
 			expect(getStoreVal('darkMode')).toBe(true);
 			expect(html.dataset.colorScheme).toBe('dark');
 			systemMode(true);
-			vi.advanceTimersByTime(2000);
+			vi.advanceTimersByTime(1000);
 			expect(getStoreVal('darkMode')).toBe(true);
 			expect(html.dataset.colorScheme).toBe('dark');
 			expect(window.localStorage.getItem('colorScheme')).toBe('dark');
+			expect(start).not.toHaveBeenCalled();
+
+			// 3. Genuine OS switch Dark -> Light while backgrounded, then warm resume with hasFocus() === false -> settles in ~500ms without ViewTransition
+			isHidden = true;
+			doc.dispatchEvent(new window.Event('visibilitychange'));
+			media.matches = false;
+			isHidden = false;
+			doc.dispatchEvent(new window.Event('visibilitychange'));
+			vi.advanceTimersByTime(520);
+			expect(getStoreVal('darkMode')).toBe(false);
+			expect(html.dataset.colorScheme).toBe('light');
+			expect(start).not.toHaveBeenCalled();
+
+			// 4. Genuine OS switch Light -> Dark while backgrounded, then warm resume -> snaps in ~100ms without ViewTransition
+			isHidden = true;
+			doc.dispatchEvent(new window.Event('visibilitychange'));
+			media.matches = true;
+			isHidden = false;
+			doc.dispatchEvent(new window.Event('visibilitychange'));
+			vi.advanceTimersByTime(110);
+			expect(getStoreVal('darkMode')).toBe(true);
+			expect(html.dataset.colorScheme).toBe('dark');
 			expect(start).not.toHaveBeenCalled();
 		} finally {
 			Reflect.deleteProperty(window.navigator as Navigator & { standalone?: boolean }, 'standalone');

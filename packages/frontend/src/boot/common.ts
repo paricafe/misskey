@@ -10,7 +10,7 @@ import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import defaultLightTheme from '@@/themes/l-light.json5';
 import defaultDarkTheme from '@@/themes/d-green-lime.json5';
 import { storeBootloaderErrors } from '@@/js/store-boot-errors';
-import { observeDeviceDarkMode, resolveInitialSyncedDarkMode } from '@@/js/device-dark-mode.js';
+import { observeDeviceDarkMode } from '@@/js/device-dark-mode.js';
 import type { App } from 'vue';
 import widgets from '@/widgets/index.js';
 import directives from '@/directives/index.js';
@@ -189,36 +189,15 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	}
 
 	let skipNextThemeAnimation = false;
-	let holdInitialDarkForPWASettle = false;
 	if (prefer.s.syncDeviceDarkMode) {
-		const storedScheme = miLocalStorage.getItem('colorScheme');
-		const storedDark = miLocalStorage.getItem('darkMode');
-		const storedDarkHint = storedScheme === 'dark'
-			? true
-			: storedScheme === 'light'
-				? false
-				: storedDark === 'true'
-					? true
-					: storedDark === 'false'
-						? false
-						: html.dataset.colorScheme === 'dark'
-							? true
-							: store.s.darkMode
-								? true
-								: null;
-		const initialSynced = resolveInitialSyncedDarkMode({
-			prefersDark: isDeviceDarkmode(),
-			storedDarkHint,
-		});
-		holdInitialDarkForPWASettle = initialSynced.holdInitialDarkForPWASettle;
-		if (store.s.darkMode !== initialSynced.darkMode) {
+		const liveDark = isDeviceDarkmode();
+		if (store.s.darkMode !== liveDark) {
 			skipNextThemeAnimation = true;
-			store.set('darkMode', initialSynced.darkMode);
+			store.set('darkMode', liveDark);
 		}
 	}
 
 	const deviceDarkController = observeDeviceDarkMode({
-		holdInitialDarkForPWASettle,
 		isEnabled: () => prefer.s.syncDeviceDarkMode,
 		getCurrentDarkMode: () => store.s.darkMode,
 		onApply: (nextDark, { animate }) => {
@@ -269,17 +248,28 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	}, { immediate: true });
 
 	window.document.documentElement.dataset.colorScheme = store.s.darkMode ? 'dark' : 'light';
+	themeManager.cacheBootTheme(
+		store.s.darkMode
+			? (isSafeMode ? defaultLightTheme : (prefer.s.lightTheme ?? defaultLightTheme))
+			: (isSafeMode ? defaultDarkTheme : (prefer.s.darkTheme ?? defaultDarkTheme)),
+	);
 
 	if (!isSafeMode) {
 		watch(prefer.r.darkTheme, (theme) => {
+			const resolved = theme ?? defaultDarkTheme;
 			if (store.s.darkMode) {
-				themeManager.updateTheme(theme ?? defaultDarkTheme);
+				themeManager.updateTheme(resolved);
+			} else {
+				themeManager.cacheBootTheme(resolved);
 			}
 		});
 
 		watch(prefer.r.lightTheme, (theme) => {
+			const resolved = theme ?? defaultLightTheme;
 			if (!store.s.darkMode) {
-				themeManager.updateTheme(theme ?? defaultLightTheme);
+				themeManager.updateTheme(resolved);
+			} else {
+				themeManager.cacheBootTheme(resolved);
 			}
 		});
 	}

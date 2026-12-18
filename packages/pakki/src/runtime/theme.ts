@@ -7,7 +7,7 @@ import { isSafeMode } from '@@/js/config.js';
 import { observeDeviceDarkMode } from '@@/js/device-dark-mode.js';
 import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/runtime/types.js';
 import { getPakkiBootThemeCache, getPakkiTheme } from '@/core/pakki-palette.js';
-import { commitPref, consumeInitialDarkHeldForPWASettle, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
+import { commitPref, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { resolveViewportMode } from '@/core/viewport.js';
 import { compileTheme, toHexColorString } from '@/runtime/theme-compiler.js';
@@ -144,7 +144,6 @@ export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 	let pendingMode: boolean | null = null;
 	const deviceDarkController = observeDeviceDarkMode({
 		mediaQuery: mql,
-		holdInitialDarkForPWASettle: consumeInitialDarkHeldForPWASettle(),
 		isEnabled: () => followSystem,
 		getCurrentDarkMode: () => getStoreVal('darkMode'),
 		onCancelPending: () => {

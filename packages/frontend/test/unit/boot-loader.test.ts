@@ -209,7 +209,7 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		}
 	});
 
-	test('uses instance custom defaultDarkTheme without built-in green flash and holds dark on iOS standalone PWA cold launch', () => {
+	test('renders exact target scheme on frame 0 of cold launch even right after OS dark/light change without built-in green flash', () => {
 		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
 		let prefersDark = true;
 		vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
@@ -248,7 +248,7 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		expect(document.documentElement.style.getPropertyValue('--MI_THEME-fg')).toBe('#dadada');
 		expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#151318');
 
-		// 2. iOS standalone PWA cold launch (navigator.standalone === true): holds cached dark even when matchMedia starts false
+		// 2. First iOS standalone PWA cold launch right after OS switches Dark -> Light: directly paints Light on frame 0 (Pakki & Classic pre-cached bootLight)
 		prefersDark = false;
 		Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
 		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
@@ -257,19 +257,47 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		localStorage.setItem('ui', 'pakki');
 		localStorage.setItem('colorScheme', 'dark');
 		localStorage.setItem('darkMode', 'true');
-		runBootLoader({ readyState: 'loading', pakkiEntry: 'scripts/pakki.js', pakkiCss: [] });
-		expect(document.documentElement.dataset.colorScheme).toBe('dark');
-		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#0c0c0e');
-
-		// 3. Normal iOS Safari tab (navigator.standalone === false) in daytime: follows prefersDark === false normally
-		Object.defineProperty(window.navigator, 'standalone', { value: false, configurable: true });
-		vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
-			'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15',
-		);
-		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
-		document.documentElement.style.cssText = '';
+		localStorage.setItem('pakkiBootTheme', JSON.stringify({
+			id: 'pakki-dark-low',
+			colorScheme: 'dark',
+			contrast: 'low',
+			font: 'serif',
+			bg: '#16161a',
+			fg: '#c2c2cc',
+			accent: '#b8b8c4',
+			htmlThemeColor: '#16161a',
+		}));
 		runBootLoader({ readyState: 'loading', pakkiEntry: 'scripts/pakki.js', pakkiCss: [] });
 		expect(document.documentElement.dataset.colorScheme).toBe('light');
-		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#f8f8fa');
+		expect(document.documentElement.dataset.pakkiContrast).toBe('low');
+		expect(document.documentElement.dataset.pakkiFont).toBe('serif');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#f0f0f4');
+
+		// 3. Classic Vue first cold launch after OS Dark -> Light uses pre-compiled themes:bootLight immediately on frame 0
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		document.documentElement.style.cssText = '';
+		localStorage.clear();
+		localStorage.setItem('colorScheme', 'dark');
+		localStorage.setItem('darkMode', 'true');
+		localStorage.setItem('themes:bootDark', JSON.stringify({ bg: '#151318', fg: '#f2edf7', accent: '#ff70a6', htmlThemeColor: '#151318' }));
+		localStorage.setItem('themes:bootLight', JSON.stringify({ bg: '#fdf7fb', fg: '#2b2230', accent: '#d94882', htmlThemeColor: '#fdf7fb' }));
+		runBootLoader({ readyState: 'loading', clientCss: [] });
+		expect(document.documentElement.dataset.colorScheme).toBe('light');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#fdf7fb');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe('#d94882');
+		expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#fdf7fb');
+
+		// 4. Manual dark mode (syncDeviceDarkMode === false) keeps stored dark even when OS prefers light
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		document.documentElement.style.cssText = '';
+		localStorage.setItem('preferences', JSON.stringify({
+			preferences: {
+				syncDeviceDarkMode: [[null, false]],
+			},
+		}));
+		runBootLoader({ readyState: 'loading', clientCss: [] });
+		expect(document.documentElement.dataset.colorScheme).toBe('dark');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#151318');
+		Reflect.deleteProperty(window.navigator as Navigator & { standalone?: boolean }, 'standalone');
 	});
 });

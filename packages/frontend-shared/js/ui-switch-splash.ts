@@ -76,7 +76,7 @@ function resolveTargetColors(targetUi: SwitchTargetUi): { bg: string; accent: st
 			: { bg: '#f8f8fa', accent: '#2b2b33' };
 	}
 
-	const theme = parseStoredObject('theme');
+	const theme = parseStoredObject(isDark ? 'themes:bootDark' : 'themes:bootLight') ?? parseStoredObject('theme');
 	const bg = typeof theme?.bg === 'string' && theme.bg.length > 0
 		? theme.bg
 		: (isDark ? '#1a1a1d' : '#fafafa');
