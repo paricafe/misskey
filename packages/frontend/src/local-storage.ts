@@ -19,6 +19,7 @@ export type Keys = (
 	'lang' |
 	'drafts' |
 	'hashtags' |
+	'darkMode' |
 	'colorScheme' |
 	'useSystemFont' |
 	'defaultFontFace' |

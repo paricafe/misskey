@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, isSafeMode, version } from '@@/js/config.js';
+import { resolveInitialSyncedDarkMode } from '@@/js/device-dark-mode.js';
 import { ACCOUNT_DEVICE_STATE_KEY } from '@@/js/stored-accounts.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiNoteVisibility } from '@/runtime/types.js';
@@ -41,17 +42,39 @@ export type {
 	PakkiTimelineState,
 };
 
+let initialDarkHeldForPWASettle = false;
+
+export function consumeInitialDarkHeldForPWASettle(): boolean {
+	const held = initialDarkHeldForPWASettle;
+	initialDarkHeldForPWASettle = false;
+	return held;
+}
+
 function readInitialDarkMode(syncDeviceDarkMode: boolean): boolean {
 	const storedScheme = pakkiStorage.getItem('colorScheme');
 	const storedDark = pakkiStorage.getItem('darkMode');
+	const storedDarkHint = storedScheme === 'dark'
+		? true
+		: storedScheme === 'light'
+			? false
+			: storedDark === 'true'
+				? true
+				: storedDark === 'false'
+					? false
+					: null;
 	const prefersDark = typeof window !== 'undefined'
 		&& typeof window.matchMedia === 'function'
 		&& window.matchMedia('(prefers-color-scheme: dark)').matches;
 	if (!syncDeviceDarkMode) {
-		if (storedScheme === 'dark' || storedDark === 'true') return true;
-		if (storedScheme === 'light' || storedDark === 'false') return false;
+		initialDarkHeldForPWASettle = false;
+		return storedDarkHint ?? prefersDark;
 	}
-	return prefersDark;
+	const resolved = resolveInitialSyncedDarkMode({
+		prefersDark,
+		storedDarkHint,
+	});
+	initialDarkHeldForPWASettle = resolved.holdInitialDarkForPWASettle;
+	return resolved.darkMode;
 }
 
 function getCurrentAccountId(): string | null {

@@ -5,6 +5,7 @@
 
 import { afterEach, assert, beforeEach, describe, test, vi } from 'vitest';
 import type { Theme } from '@@/js/theme.js';
+import { isIOSStandalonePWA, observeDeviceDarkMode, resolveInitialSyncedDarkMode } from '@@/js/device-dark-mode.js';
 import lightTheme from '@@/themes/_light.json5';
 import darkTheme from '@@/themes/_dark.json5';
 
@@ -201,5 +202,120 @@ describe('ThemeManager', () => {
 
 		themeManager.updateTheme(replacementTheme);
 		assert.strictEqual(startViewTransition.mock.calls.length, 1);
+
+		themeManager.updateTheme(primaryTheme, { animate: false });
+		assert.strictEqual(startViewTransition.mock.calls.length, 1);
+		assert.strictEqual(window.localStorage.getItem('colorScheme'), 'light');
+		assert.strictEqual(window.localStorage.getItem('darkMode'), 'false');
+		assert.isNotNull(window.localStorage.getItem('themes:bootLight'));
+		assert.isNotNull(window.localStorage.getItem('themes:bootDark'));
+	});
+
+	test('filters out iOS standalone PWA app-switcher and spring-resume light pulses even when visibilityState stays visible', () => {
+		vi.useFakeTimers();
+		const hasFocusSpy = vi.spyOn(document, 'hasFocus');
+		try {
+			assert.strictEqual(isIOSStandalonePWA({ userAgent: 'Mozilla/5.0 (iPhone)', standalone: true }), true);
+			assert.strictEqual(isIOSStandalonePWA({ userAgent: 'Mozilla/5.0 (iPhone)', standalone: false }), false);
+
+			const coldPWA = resolveInitialSyncedDarkMode({
+				prefersDark: false,
+				storedDarkHint: true,
+				isIOSStandalone: true,
+			});
+			assert.deepStrictEqual(coldPWA, {
+				darkMode: true,
+				holdInitialDarkForPWASettle: true,
+			});
+
+			const media = Object.assign(new window.EventTarget(), { matches: false });
+			let currentDark = coldPWA.darkMode;
+			const applied: Array<{ darkMode: boolean; animate: boolean }> = [];
+			let isHidden = false;
+			let focused = true;
+			hasFocusSpy.mockImplementation(() => focused);
+			Object.defineProperty(document, 'visibilityState', {
+				configurable: true,
+				get: () => isHidden ? 'hidden' : 'visible',
+			});
+			Object.defineProperty(document, 'hidden', {
+				configurable: true,
+				get: () => isHidden,
+			});
+
+			const controller = observeDeviceDarkMode({
+				mediaQuery: media as unknown as MediaQueryList,
+				isIOSStandalone: true,
+				holdInitialDarkForPWASettle: coldPWA.holdInitialDarkForPWASettle,
+				pwaStabilityMs: 1600,
+				isEnabled: () => true,
+				getCurrentDarkMode: () => currentDark,
+				onApply: (darkMode, meta) => {
+					currentDark = darkMode;
+					applied.push({ darkMode, animate: meta.animate });
+				},
+			});
+
+			// 1. Cold launch: matchMedia stays false for 700ms while SpringBoard zooms open, then flips to true -> zero flash
+			vi.advanceTimersByTime(700);
+			media.matches = true;
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: true }));
+			vi.advanceTimersByTime(2000);
+			assert.strictEqual(currentDark, true);
+			assert.strictEqual(applied.length, 0);
+
+			// 2. User swipes up into iOS App Switcher: visibilityState remains 'visible', no window.blur,
+			//    hasFocus() becomes false for 4s while Web.app snapshots .light -> completely ignored
+			focused = false;
+			media.matches = false;
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: false }));
+			vi.advanceTimersByTime(4000);
+			assert.strictEqual(currentDark, true);
+			assert.strictEqual(applied.length, 0);
+
+			// 3. Switching back from another app: visibilityState becomes 'visible' and focused,
+			//    but matchMedia lags as false for 950ms during iOS spring animation before restoring true -> zero flash
+			isHidden = true;
+			document.dispatchEvent(new window.Event('visibilitychange'));
+			vi.advanceTimersByTime(2000);
+			isHidden = false;
+			focused = true;
+			document.dispatchEvent(new window.Event('visibilitychange'));
+			window.dispatchEvent(new window.Event('focus'));
+			vi.advanceTimersByTime(950);
+			assert.strictEqual(currentDark, true);
+			assert.strictEqual(applied.length, 0);
+			media.matches = true;
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: true }));
+			vi.advanceTimersByTime(2000);
+			assert.strictEqual(currentDark, true);
+			assert.strictEqual(applied.length, 0);
+
+			// 4a. Genuine OS switch while continuously in active foreground (>4s after last resume) -> animates smoothly
+			media.matches = false;
+			media.dispatchEvent(Object.assign(new window.Event('change'), { matches: false }));
+			vi.advanceTimersByTime(1650);
+			assert.strictEqual(currentDark, false);
+			assert.deepStrictEqual(applied, [{ darkMode: false, animate: true }]);
+
+			// 4b. Genuine OS switch made in iOS Settings while hidden, then resuming -> syncs without ViewTransition flash
+			isHidden = true;
+			document.dispatchEvent(new window.Event('visibilitychange'));
+			media.matches = true;
+			isHidden = false;
+			document.dispatchEvent(new window.Event('visibilitychange'));
+			window.dispatchEvent(new window.Event('focus'));
+			vi.advanceTimersByTime(1650);
+			assert.strictEqual(currentDark, true);
+			assert.deepStrictEqual(applied, [
+				{ darkMode: false, animate: true },
+				{ darkMode: true, animate: false },
+			]);
+
+			controller.dispose();
+		} finally {
+			hasFocusSpy.mockRestore();
+			vi.useRealTimers();
+		}
 	});
 });

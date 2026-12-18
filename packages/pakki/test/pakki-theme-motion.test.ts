@@ -191,4 +191,52 @@ describe('Pakki theme changes', () => {
 			setStoreVal('customCss', '');
 		}
 	});
+
+	it('suppresses iOS standalone PWA multitasking light bounces across 900ms spring resume animations', () => {
+		vi.useFakeTimers();
+		stop();
+		Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
+		const focusSpy = vi.spyOn(doc, 'hasFocus').mockReturnValue(true);
+		let isHidden = false;
+		const hiddenSpy = vi.spyOn(doc, 'hidden', 'get').mockImplementation(() => isHidden);
+		const visSpy = vi.spyOn(doc, 'visibilityState', 'get').mockImplementation(() => isHidden ? 'hidden' : 'visible');
+		try {
+			media.matches = true;
+			setStoreVal('darkMode', true);
+			stop = initThemeRuntime(() => true);
+			start.mockClear();
+			expect(html.dataset.colorScheme).toBe('dark');
+			expect(window.localStorage.getItem('colorScheme')).toBe('dark');
+
+			// Swipe out without window.blur while visibilityState is still 'visible', then enter background
+			systemMode(false);
+			vi.advanceTimersByTime(400);
+			isHidden = true;
+			doc.dispatchEvent(new window.Event('visibilitychange'));
+			vi.advanceTimersByTime(3000);
+			expect(getStoreVal('darkMode')).toBe(true);
+			expect(html.dataset.colorScheme).toBe('dark');
+			expect(window.localStorage.getItem('colorScheme')).toBe('dark');
+
+			// Resume to foreground with matchMedia lagging at false for 900ms before restoring true
+			isHidden = false;
+			doc.dispatchEvent(new window.Event('visibilitychange'));
+			window.dispatchEvent(new window.Event('focus'));
+			vi.advanceTimersByTime(900);
+			expect(getStoreVal('darkMode')).toBe(true);
+			expect(html.dataset.colorScheme).toBe('dark');
+			systemMode(true);
+			vi.advanceTimersByTime(2000);
+			expect(getStoreVal('darkMode')).toBe(true);
+			expect(html.dataset.colorScheme).toBe('dark');
+			expect(window.localStorage.getItem('colorScheme')).toBe('dark');
+			expect(start).not.toHaveBeenCalled();
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { standalone?: boolean }, 'standalone');
+			focusSpy.mockRestore();
+			hiddenSpy.mockRestore();
+			visSpy.mockRestore();
+			vi.useRealTimers();
+		}
+	});
 });

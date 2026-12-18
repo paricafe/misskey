@@ -14,6 +14,8 @@ function runBootLoader(opts: {
 	readyState: DocumentReadyState;
 	clientCss?: string[];
 	clientEntry?: string;
+	pakkiEntry?: string | null;
+	pakkiCss?: string[];
 	customCss?: string;
 	version?: string;
 }): void {
@@ -43,15 +45,22 @@ function runBootLoader(opts: {
 		opts.clientEntry ?? 'scripts/app.js',
 		[],
 		opts.clientCss ?? ['assets/app.css'],
-		null,
+		opts.pakkiEntry ?? null,
 		[],
-		[],
+		opts.pakkiCss ?? [],
 	);
 }
 
 afterEach(() => {
 	document.head.innerHTML = '';
 	document.body.innerHTML = '';
+	document.documentElement.className = '';
+	document.documentElement.removeAttribute('data-ui');
+	document.documentElement.removeAttribute('data-color-scheme');
+	document.documentElement.removeAttribute('data-pakki-contrast');
+	document.documentElement.removeAttribute('data-pakki-font');
+	document.documentElement.style.cssText = '';
+	Reflect.deleteProperty(window.navigator as Navigator & { standalone?: boolean }, 'standalone');
 	localStorage.clear();
 	sessionStorage.clear();
 	delete (window as Window & { __MISSKEY_BOOT_CSS_READY__?: unknown }).__MISSKEY_BOOT_CSS_READY__;
@@ -198,5 +207,69 @@ describe('boot.js stylesheet ordering and error handling', () => {
 			if (happySettings) happySettings.handleDisabledFileLoadingAsSuccess = prevHandleAsSuccess;
 			vi.useRealTimers();
 		}
+	});
+
+	test('uses instance custom defaultDarkTheme without built-in green flash and holds dark on iOS standalone PWA cold launch', () => {
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+		let prefersDark = true;
+		vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+			matches: query === '(prefers-color-scheme: dark)' ? prefersDark : false,
+			media: query,
+			onchange: null,
+			addListener: () => {},
+			removeListener: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			dispatchEvent: () => false,
+		}));
+
+		// 1. Classic Vue with custom instance defaultDarkTheme and stale light cache: applies custom dark theme directly (never green #b4e900/#0c1210)
+		document.head.innerHTML = [
+			'<meta name="theme-color" content="#ff82ab">',
+			`<script type="application/json" id="misskey_meta">${JSON.stringify({
+				defaultDarkTheme: JSON.stringify({
+					id: 'pari-custom-dark',
+					base: 'dark',
+					props: {
+						$brand: '#ff70a6',
+						accent: '$brand',
+						bg: '#151318',
+						htmlThemeColor: '@bg',
+					},
+				}),
+			})}</script>`,
+		].join('');
+		localStorage.setItem('colorScheme', 'light');
+		localStorage.setItem('theme', JSON.stringify({ bg: 'rgb(250, 250, 250)', fg: 'rgb(95, 95, 95)', htmlThemeColor: '#fafafa' }));
+		runBootLoader({ readyState: 'loading', clientCss: [] });
+		expect(document.documentElement.dataset.colorScheme).toBe('dark');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#151318');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe('#ff70a6');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-fg')).toBe('#dadada');
+		expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#151318');
+
+		// 2. iOS standalone PWA cold launch (navigator.standalone === true): holds cached dark even when matchMedia starts false
+		prefersDark = false;
+		Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		document.documentElement.style.cssText = '';
+		localStorage.clear();
+		localStorage.setItem('ui', 'pakki');
+		localStorage.setItem('colorScheme', 'dark');
+		localStorage.setItem('darkMode', 'true');
+		runBootLoader({ readyState: 'loading', pakkiEntry: 'scripts/pakki.js', pakkiCss: [] });
+		expect(document.documentElement.dataset.colorScheme).toBe('dark');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#0c0c0e');
+
+		// 3. Normal iOS Safari tab (navigator.standalone === false) in daytime: follows prefersDark === false normally
+		Object.defineProperty(window.navigator, 'standalone', { value: false, configurable: true });
+		vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+			'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15',
+		);
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		document.documentElement.style.cssText = '';
+		runBootLoader({ readyState: 'loading', pakkiEntry: 'scripts/pakki.js', pakkiCss: [] });
+		expect(document.documentElement.dataset.colorScheme).toBe('light');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#f8f8fa');
 	});
 });

@@ -416,32 +416,183 @@
 		});
 	}
 
+	function isUnsetScopeField(value) {
+		return value === null || value === undefined;
+	}
+
+	function resolveStoredPrefValue(profile, key, accountId, fallback) {
+		const records = profile && profile.preferences && Array.isArray(profile.preferences[key])
+			? profile.preferences[key]
+			: null;
+		if (!records || records.length === 0) return fallback;
+		const currentHost = window.location.host;
+		if (accountId) {
+			const exact = records.find((rec) => Array.isArray(rec) && rec[0] && rec[0].server === currentHost && rec[0].account === accountId && isUnsetScopeField(rec[0].device));
+			if (exact) return exact[1];
+		}
+		const byServer = records.find((rec) => Array.isArray(rec) && rec[0] && rec[0].server === currentHost && isUnsetScopeField(rec[0].account) && isUnsetScopeField(rec[0].device));
+		if (byServer) return byServer[1];
+		const globalRec = records.find((rec) => Array.isArray(rec) && (!rec[0] || (isUnsetScopeField(rec[0].server) && isUnsetScopeField(rec[0].account) && isUnsetScopeField(rec[0].device))));
+		if (globalRec) return globalRec[1];
+		return fallback;
+	}
+
+	function inferColorIsDark(raw) {
+		if (typeof raw !== 'string') return null;
+		const s = raw.trim();
+		let r = Number.NaN;
+		let g = Number.NaN;
+		let b = Number.NaN;
+		const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(s);
+		if (hex) {
+			const h = hex[1];
+			if (h.length === 3) {
+				r = Number.parseInt(h[0] + h[0], 16);
+				g = Number.parseInt(h[1] + h[1], 16);
+				b = Number.parseInt(h[2] + h[2], 16);
+			} else {
+				r = Number.parseInt(h.slice(0, 2), 16);
+				g = Number.parseInt(h.slice(2, 4), 16);
+				b = Number.parseInt(h.slice(4, 6), 16);
+			}
+		} else {
+			const rgb = /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/i.exec(s);
+			if (rgb) {
+				r = Number.parseFloat(rgb[1]);
+				g = Number.parseFloat(rgb[2]);
+				b = Number.parseFloat(rgb[3]);
+			}
+		}
+		if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+		return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128;
+	}
+
+	function resolveDirectThemeProp(props, key) {
+		let cur = props && typeof props === 'object' ? props[key] : null;
+		for (let depth = 0; depth < 5 && typeof cur === 'string'; depth++) {
+			const trimmed = cur.trim();
+			if (!trimmed) return null;
+			if (trimmed.startsWith('@')) {
+				cur = props[trimmed.slice(1)];
+			} else if (trimmed.startsWith('$')) {
+				cur = props[trimmed];
+			} else if (trimmed.startsWith(':') || trimmed.startsWith('"')) {
+				return null;
+			} else {
+				return trimmed;
+			}
+		}
+		return null;
+	}
+
+	function resolveRawThemeForScheme(prefProfile, accountId, wantDark) {
+		const prefTheme = resolveStoredPrefValue(prefProfile, wantDark ? 'darkTheme' : 'lightTheme', accountId, null);
+		if (prefTheme && typeof prefTheme === 'object' && prefTheme.props && typeof prefTheme.props === 'object') {
+			return prefTheme;
+		}
+		let metaObj = null;
+		const metaEl = typeof document.getElementById === 'function' ? document.getElementById('misskey_meta') : null;
+		if (metaEl && metaEl.textContent) {
+			try {
+				const parsed = JSON.parse(metaEl.textContent);
+				if (parsed && typeof parsed === 'object') metaObj = parsed;
+			} catch {
+			}
+		}
+		if (!metaObj) {
+			metaObj = parseStorageJson('instance');
+		}
+		const rawDefault = metaObj && typeof metaObj[wantDark ? 'defaultDarkTheme' : 'defaultLightTheme'] === 'string'
+			? metaObj[wantDark ? 'defaultDarkTheme' : 'defaultLightTheme']
+			: null;
+		if (rawDefault) {
+			try {
+				const parsedTheme = JSON.parse(rawDefault);
+				if (parsedTheme && typeof parsedTheme === 'object' && parsedTheme.props && typeof parsedTheme.props === 'object') {
+					return parsedTheme;
+				}
+			} catch {
+			}
+		}
+		return null;
+	}
+
+	function setMetaThemeColor(color) {
+		if (!color || !document.head) return;
+		for (const tag of document.head.children) {
+			if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
+				tag.setAttribute('content', String(color));
+				break;
+			}
+		}
+	}
+
+	const bootNav = typeof navigator !== 'undefined' ? navigator : null;
+	const isIOSBoot = Boolean(
+		bootNav && (
+			/iP(?:hone|ad|od)/.test(bootNav.userAgent || '')
+			|| (bootNav.platform === 'MacIntel' && (bootNav.maxTouchPoints || 0) > 1)
+		),
+	);
+	const isIOSStandaloneBoot = Boolean(
+		bootNav && (
+			bootNav.standalone === true
+			|| (isIOSBoot && window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+		),
+	);
+	const bootAccount = parseStorageJson('account');
+	const bootAccountId = bootAccount && typeof bootAccount.id === 'string' ? bootAccount.id : null;
+	const bootPrefProfile = isPakkiBoot
+		? (parseStorageJson('preferences:pakki') || parseStorageJson('preferences'))
+		: parseStorageJson('preferences');
+	const rawSyncDeviceDarkMode = resolveStoredPrefValue(bootPrefProfile, 'syncDeviceDarkMode', bootAccountId, true);
+	const syncDeviceDarkMode = typeof rawSyncDeviceDarkMode === 'boolean' ? rawSyncDeviceDarkMode : true;
+	const storedScheme = localStorage.getItem('colorScheme');
+	const storedDark = localStorage.getItem('darkMode');
+	const storedDarkHint = storedScheme === 'dark'
+		? true
+		: storedScheme === 'light'
+			? false
+			: storedDark === 'true'
+				? true
+				: storedDark === 'false'
+					? false
+					: null;
+	const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+	const targetDark = syncDeviceDarkMode
+		? (prefersDark || (isIOSStandaloneBoot && storedDarkHint === true))
+		: (storedDarkHint !== null ? storedDarkHint : prefersDark);
+	const expectedScheme = targetDark ? 'dark' : 'light';
+
 	if (isPakkiBoot) {
 		const cachedPakki = parseStorageJson('pakkiBootTheme');
-		const storedScheme = localStorage.getItem('colorScheme');
-		const storedDark = localStorage.getItem('darkMode');
-		const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-		const fallbackDark = storedScheme === 'dark'
-			? true
-			: storedScheme === 'light'
-				? false
-				: storedDark === 'true'
-					? true
-					: storedDark === 'false'
-						? false
-						: prefersDark;
-		const expectedScheme = fallbackDark ? 'dark' : 'light';
+		const validCachedContrast = cachedPakki && (cachedPakki.contrast === 'high' || cachedPakki.contrast === 'medium' || cachedPakki.contrast === 'low')
+			? cachedPakki.contrast
+			: null;
+		const prefContrast = resolveStoredPrefValue(bootPrefProfile, 'pakkiContrast', bootAccountId, 'medium');
+		const resolvedContrast = validCachedContrast
+			|| (prefContrast === 'high' || prefContrast === 'medium' || prefContrast === 'low' ? prefContrast : 'medium');
 		const validScheme = cachedPakki && cachedPakki.colorScheme === expectedScheme;
-		const validContrast = cachedPakki && (cachedPakki.contrast === 'high' || cachedPakki.contrast === 'medium' || cachedPakki.contrast === 'low');
 		// Older Pakki caches could contain a custom palette for the same scheme and contrast.
-		const builtinId = validScheme && validContrast
+		const builtinId = validScheme && validCachedContrast
 			? 'pakki-' + cachedPakki.colorScheme + (cachedPakki.contrast === 'high' ? '' : '-' + cachedPakki.contrast)
 			: null;
+		const pakkiFallbackPalettes = {
+			dark: {
+				high: { bg: '#000000', fg: '#f4f4f6', accent: '#f4f4f6', htmlThemeColor: '#000000' },
+				medium: { bg: '#0c0c0e', fg: '#dcdce2', accent: '#d4d4dc', htmlThemeColor: '#0c0c0e' },
+				low: { bg: '#16161a', fg: '#c2c2cc', accent: '#b8b8c4', htmlThemeColor: '#16161a' },
+			},
+			light: {
+				high: { bg: '#ffffff', fg: '#111113', accent: '#111113', htmlThemeColor: '#ffffff' },
+				medium: { bg: '#f8f8fa', fg: '#26262c', accent: '#2b2b33', htmlThemeColor: '#f8f8fa' },
+				low: { bg: '#f0f0f4', fg: '#3b3b44', accent: '#454550', htmlThemeColor: '#f0f0f4' },
+			},
+		};
+		const fallbackPalette = pakkiFallbackPalettes[expectedScheme][resolvedContrast];
 		const bootPalette = (builtinId && cachedPakki.id === builtinId && cachedPakki.bg && cachedPakki.fg && cachedPakki.accent && cachedPakki.htmlThemeColor)
 			? cachedPakki
-			: (fallbackDark
-				? { bg: '#0c0c0e', fg: '#dcdce2', accent: '#d4d4dc', htmlThemeColor: '#0c0c0e', colorScheme: 'dark', contrast: 'medium' }
-				: { bg: '#f8f8fa', fg: '#26262c', accent: '#2b2b33', htmlThemeColor: '#f8f8fa', colorScheme: 'light', contrast: 'medium' });
+			: { ...fallbackPalette, colorScheme: expectedScheme, contrast: resolvedContrast };
 
 		document.documentElement.dataset.ui = 'pakki';
 		document.documentElement.dataset.colorScheme = bootPalette.colorScheme;
@@ -454,16 +605,23 @@
 		document.documentElement.style.setProperty('--MI_THEME-fg', String(bootPalette.fg));
 		document.documentElement.style.setProperty('--MI_THEME-accent', String(bootPalette.accent));
 		document.documentElement.style.setProperty('--MI_THEME-htmlThemeColor', String(bootPalette.htmlThemeColor));
-		for (const tag of document.head.children) {
-			if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
-				tag.setAttribute('content', String(bootPalette.htmlThemeColor));
-				break;
-			}
-		}
+		setMetaThemeColor(bootPalette.htmlThemeColor);
 	} else {
 		let hasBgThemeVar = false;
 		if (!isSafeMode) {
-			const theme = parseStorageJson('theme');
+			let theme = parseStorageJson(targetDark ? 'themes:bootDark' : 'themes:bootLight');
+			if (!theme) {
+				const legacyTheme = parseStorageJson('theme');
+				if (legacyTheme) {
+					const inferredDark = inferColorIsDark(legacyTheme.bg);
+					const matchesExpected = storedScheme
+						? storedScheme === expectedScheme
+						: (inferredDark === null || inferredDark === targetDark);
+					if (matchesExpected) {
+						theme = legacyTheme;
+					}
+				}
+			}
 			if (theme) {
 				for (const [k, v] of Object.entries(theme)) {
 					if (v == null) continue;
@@ -471,29 +629,30 @@
 					document.documentElement.style.setProperty(`--MI_THEME-${k}`, v.toString());
 
 					if (k === 'htmlThemeColor') {
-						for (const tag of document.head.children) {
-							if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
-								tag.setAttribute('content', v);
-								break;
-							}
-						}
+						setMetaThemeColor(v);
 					}
+				}
+			} else {
+				const rawInstanceOrUserTheme = resolveRawThemeForScheme(bootPrefProfile, bootAccountId, targetDark);
+				if (rawInstanceOrUserTheme) {
+					const rawBg = resolveDirectThemeProp(rawInstanceOrUserTheme.props, 'bg') || (targetDark ? '#000000' : '#ffffff');
+					const rawFg = resolveDirectThemeProp(rawInstanceOrUserTheme.props, 'fg') || (targetDark ? '#dadada' : '#5f5f5f');
+					const rawAccent = resolveDirectThemeProp(rawInstanceOrUserTheme.props, 'accent') || '#86b300';
+					const rawHtmlColor = resolveDirectThemeProp(rawInstanceOrUserTheme.props, 'htmlThemeColor') || rawBg;
+					hasBgThemeVar = true;
+					document.documentElement.style.setProperty('--MI_THEME-bg', rawBg);
+					document.documentElement.style.setProperty('--MI_THEME-fg', rawFg);
+					document.documentElement.style.setProperty('--MI_THEME-accent', rawAccent);
+					setMetaThemeColor(rawHtmlColor);
 				}
 			}
 		}
 
-		const colorScheme = localStorage.getItem('colorScheme');
-		if (colorScheme) {
-			document.documentElement.style.setProperty('color-scheme', colorScheme);
-		}
+		document.documentElement.dataset.colorScheme = expectedScheme;
+		document.documentElement.style.setProperty('color-scheme', expectedScheme);
 		if (!hasBgThemeVar) {
-			const storedDark = localStorage.getItem('darkMode');
-			const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-			const fallbackDark = colorScheme === 'dark'
-				|| storedDark === 'true'
-				|| (colorScheme !== 'light' && storedDark !== 'false' && prefersDark);
-			document.documentElement.style.setProperty('--MI_THEME-bg', fallbackDark ? '#1a1a1d' : '#fafafa');
-			document.documentElement.style.setProperty('--MI_THEME-fg', fallbackDark ? '#dadada' : '#5f5f5f');
+			document.documentElement.style.setProperty('--MI_THEME-bg', targetDark ? '#1a1a1d' : '#fafafa');
+			document.documentElement.style.setProperty('--MI_THEME-fg', targetDark ? '#dadada' : '#5f5f5f');
 			document.documentElement.style.setProperty('--MI_THEME-accent', '#86b300');
 		}
 	}
