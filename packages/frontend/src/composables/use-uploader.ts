@@ -299,6 +299,9 @@ export function useUploader(options: {
 						items.value.splice(items.value.indexOf(item), 1, {
 							...item,
 							file: markRaw(cropped),
+							preprocessedFile: null,
+							compressedSize: null,
+							suffix: '',
 							thumbnail: THUMBNAIL_SUPPORTED_TYPES.includes(cropped.type) ? newObjectUrl : null,
 							objectUrl: newObjectUrl,
 						});
@@ -322,6 +325,9 @@ export function useUploader(options: {
 								items.value.splice(items.value.indexOf(item), 1, {
 									...item,
 									file: markRaw(file),
+									preprocessedFile: null,
+									compressedSize: null,
+									suffix: '',
 									thumbnail: THUMBNAIL_SUPPORTED_TYPES.includes(file.type) ? newObjectUrl : null,
 									objectUrl: newObjectUrl,
 								});

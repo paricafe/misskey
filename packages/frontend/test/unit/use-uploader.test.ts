@@ -16,15 +16,17 @@ const mocks = vi.hoisted(() => ({
 	destroyWatermark: vi.fn(),
 	initializeConversion: vi.fn(),
 	disposeInput: vi.fn(),
+	cropImageFile: vi.fn(),
+	uploadFile: vi.fn(),
 }));
 
 vi.mock('@misskey-dev/browser-image-resizer', () => ({ readAndCompressImage: mocks.compressImage }));
 vi.mock('is-file-animated', () => ({ default: async () => false }));
 vi.mock('@/utility/isWebpSupported.js', () => ({ isWebpSupported: () => false }));
 vi.mock('@/i.js', () => ({ ensureSignin: () => mocks.user }));
-vi.mock('@/utility/drive.js', () => ({ uploadFile: vi.fn(), UploadAbortedError: class extends Error {} }));
+vi.mock('@/utility/drive.js', () => ({ uploadFile: mocks.uploadFile, UploadAbortedError: class extends Error {} }));
 vi.mock('@/utility/lightbox.js', () => ({ isPreviewable: () => false, getType: vi.fn() }));
-vi.mock('@/os.js', () => ({}));
+vi.mock('@/os.js', () => ({ cropImageFile: mocks.cropImageFile }));
 vi.mock('@/utility/watermark/WatermarkRenderer.js', () => ({
 	WatermarkRenderer: class {
 		render = mocks.renderWatermark;
@@ -231,5 +233,35 @@ describe('uploader preprocessing lifecycle', () => {
 		expect(item.compressedSize).toBe(5);
 		expect(item.suffix).toBe('.mp4');
 		expect(allocatedUrls.size).toBe(1);
+	});
+
+	test('clears stale preprocessed image on crop so aborting preprocessing uploads the cropped file', async () => {
+		const original = new File(['ORIGINAL'], 'photo.jpg', { type: 'image/jpeg' });
+		const cropped = new File(['CROPPED'], 'cropped.jpg', { type: 'image/jpeg' });
+		const decodingAfterCrop = deferred<ImageBitmap>();
+		vi.mocked(createImageBitmap).mockResolvedValueOnce(bitmap()).mockReturnValueOnce(decodingAfterCrop.promise);
+		mocks.cropImageFile.mockResolvedValueOnce(cropped);
+		mocks.uploadFile.mockReset().mockReturnValue({
+			filePromise: Promise.resolve({ id: 'uploaded-cropped' }),
+			abort: vi.fn(),
+		});
+
+		const uploader = mountUploader();
+		uploader.addFiles([original]);
+		const current = () => uploader.items.value[0];
+		await vi.waitFor(() => expect(current().preprocessing).toBe(false));
+		expect(current().preprocessedFile).toBe(original);
+
+		const editMenu = uploader.getMenu(current()).find(x => typeof x === 'object' && x !== null && 'icon' in x && x.icon === 'ti ti-photo-edit') as unknown as { children: { icon: string; action: () => Promise<void> }[] };
+		await editMenu.children.find(x => x.icon === 'ti ti-crop')!.action();
+		const stopEntry = uploader.getMenu(current()).find(x => typeof x === 'object' && x !== null && 'icon' in x && x.icon === 'ti ti-player-stop') as unknown as { action: () => void };
+		stopEntry.action();
+		decodingAfterCrop.resolve(bitmap());
+		await vi.waitFor(() => expect(current().preprocessing).toBe(false));
+
+		expect(current().file).toBe(cropped);
+		expect(current().preprocessedFile).toBeNull();
+		await uploader.upload();
+		expect(mocks.uploadFile).toHaveBeenCalledWith(cropped, expect.any(Object));
 	});
 });

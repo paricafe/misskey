@@ -383,6 +383,19 @@ export async function mainBoot() {
 				sound.playMisskeySfx('chatMessage');
 			});
 
+			main.on('mention', note => {
+				if (
+					$i != null
+					&& note.channelId == null
+					&& note.visibility === 'specified'
+					&& note.userId !== $i.id
+					&& (note.visibleUserIds ?? []).some(id => id !== note.userId)
+				) {
+					updateCurrentAccount({ hasUnreadChatMessages: true });
+					sound.playMisskeySfx('chatMessage');
+				}
+			});
+
 			main.on('readAllAnnouncements', () => {
 				updateCurrentAccount({ hasUnreadAnnouncement: false });
 			});

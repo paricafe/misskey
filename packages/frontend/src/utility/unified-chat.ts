@@ -237,7 +237,18 @@ export function noteToUnifiedMessage(
 	const normalizedMyReaction = normalizeReactionKey(note.myReaction);
 	const reactions: NormalizedChatReactionRecord[] = [];
 	let matchedMyReaction = false;
-	const fallbackReactionUser = isMe ? (singlePeer ?? note.user) : note.user;
+	const unknownPeerUser: Misskey.entities.UserLite = {
+		...note.user,
+		id: `unknown-peer:${note.id}`,
+		name: null,
+		username: '',
+		avatarUrl: '',
+		avatarBlurhash: null,
+		avatarDecorations: [],
+	};
+	const fallbackReactionUser = isSinglePeer
+		? (isMe ? (singlePeer ?? unknownPeerUser) : note.user)
+		: unknownPeerUser;
 	for (const [reaction, rawCount] of Object.entries(note.reactions ?? {})) {
 		if (rawCount <= 0) continue;
 		const normalizedKey = normalizeReactionKey(reaction);
