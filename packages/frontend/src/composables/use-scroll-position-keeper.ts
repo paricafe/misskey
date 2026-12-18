@@ -16,9 +16,17 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 	watch(scrollContainerRef, (el) => {
 		if (!el) return;
 
+		const recordScrollTop = () => {
+			if (!el || !ready || !el.isConnected) return;
+			savedScrollTop = el.scrollTop;
+		};
+
 		const captureAnchor = () => {
 			if (!el) return;
 			if (!ready) return;
+			if (el.isConnected) {
+				savedScrollTop = el.scrollTop;
+			}
 
 			if (el.scrollTop < 100) {
 				anchorId = null;
@@ -29,17 +37,23 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 			const viewPosition = scrollContainerRect.top + scrollContainerRect.height / 2;
 
 			const anchorEls = el.querySelectorAll<HTMLElement>('[data-scroll-anchor]');
+			let matched = false;
 			for (let i = anchorEls.length - 1; i > -1; i--) {
 				const anchorEl = anchorEls[i];
 				const anchorTop = anchorEl.getBoundingClientRect().top;
 				if (anchorTop <= viewPosition) {
 					anchorId = anchorEl.getAttribute('data-scroll-anchor');
 					anchorContainerLocalY = anchorTop - scrollContainerRect.top;
+					matched = true;
 					break;
 				}
 			}
+			if (!matched) {
+				anchorId = null;
+			}
 		};
 
+		el.addEventListener('scroll', recordScrollTop, { passive: true });
 		el.addEventListener('scroll', throttle(1000, captureAnchor), { passive: true });
 		el.addEventListener('pointerdown', captureAnchor, { passive: true });
 	}, {
@@ -47,19 +61,30 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 	});
 
 	const restore = () => {
-		if (!anchorId) return;
 		const scrollContainer = scrollContainerRef.value;
 		if (!scrollContainer) return;
-		const scrollAnchorEl = scrollContainer.querySelector<HTMLElement>(`[data-scroll-anchor="${CSS.escape(anchorId)}"]`);
-		if (!scrollAnchorEl) return;
-		const anchorRect = scrollAnchorEl.getBoundingClientRect();
-		const anchorContentY = scrollContainer.scrollTop + anchorRect.top - scrollContainer.getBoundingClientRect().top;
-		scrollContainer.scrollTop = anchorContentY - anchorContainerLocalY;
+		if (anchorId) {
+			const scrollAnchorEl = scrollContainer.querySelector<HTMLElement>(`[data-scroll-anchor="${CSS.escape(anchorId)}"]`);
+			if (scrollAnchorEl) {
+				const containerRect = scrollContainer.getBoundingClientRect();
+				const anchorRect = scrollAnchorEl.getBoundingClientRect();
+				if (containerRect.height > 0 || anchorRect.height > 0) {
+					const anchorContentY = scrollContainer.scrollTop + anchorRect.top - containerRect.top;
+					scrollContainer.scrollTop = anchorContentY - anchorContainerLocalY;
+					return;
+				}
+			}
+		}
+		if (savedScrollTop > 0) {
+			scrollContainer.scrollTop = savedScrollTop;
+		}
 	};
 
 	onDeactivated(() => {
 		const el = scrollContainerRef.value;
-		if (el) savedScrollTop = el.scrollTop;
+		if (el && el.isConnected) {
+			savedScrollTop = el.scrollTop;
+		}
 		ready = false;
 	});
 
@@ -69,12 +94,6 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 			restore();
 			window.setTimeout(() => {
 				restore();
-
-				const el = scrollContainerRef.value;
-				if (el && el.scrollTop === 0 && savedScrollTop > 0) {
-					el.scrollTop = savedScrollTop;
-				}
-
 				ready = true;
 			}, 100);
 		});

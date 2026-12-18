@@ -75,6 +75,8 @@ import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
 import MkPaginationControl from '@/components/MkPaginationControl.vue';
+import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
+import type { JsonLike } from '@/utility/deep-equal.js';
 import * as os from '@/os.js';
 
 const props = withDefaults(defineProps<MkPaginationOptions & {
@@ -115,7 +117,11 @@ if (props.autoLoad) {
 }
 
 if (props.paginator.computedParams) {
-	watch(props.paginator.computedParams, () => {
+	let lastParams = cloneJsonLike(props.paginator.computedParams.value as JsonLike);
+	watch(props.paginator.computedParams, (next) => {
+		const nextJson = next as JsonLike;
+		if (deepEqual(nextJson, lastParams)) return;
+		lastParams = cloneJsonLike(nextJson);
 		props.paginator.reload();
 	}, { immediate: false, deep: true });
 }

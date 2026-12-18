@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createApp, defineComponent, h, KeepAlive, nextTick, ref } from 'vue';
+import { computed, createApp, defineComponent, h, KeepAlive, nextTick, ref } from 'vue';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const streamMocks = vi.hoisted(() => ({
@@ -22,6 +22,23 @@ vi.mock('@/stream.js', () => ({
 	}),
 }));
 
+vi.mock('@/os.js', () => ({
+	contextMenu: vi.fn(),
+}));
+
+vi.mock('@/preferences.js', () => ({
+	prefer: {
+		s: {
+			numberOfPageCache: 5,
+			enablePullToRefresh: false,
+			animation: false,
+		},
+		r: {
+			enableInfiniteScroll: { value: true },
+		},
+	},
+}));
+
 vi.mock('@/pages/admin/overview.queue.chart.vue', () => ({
 	default: defineComponent({
 		name: 'OverviewQueueChartStub',
@@ -36,7 +53,11 @@ vi.mock('@/pages/admin/overview.queue.chart.vue', () => ({
 }));
 
 import NestedRouterView from '@/components/global/NestedRouterView.vue';
+import MkPagination from '@/components/MkPagination.vue';
 import OverviewQueue from '@/pages/admin/overview.queue.vue';
+import { useScrollPositionKeeper } from '@/composables/use-scroll-position-keeper.js';
+import { deepEqual } from '@/utility/deep-equal.js';
+import type { IPaginator } from '@/utility/paginator.js';
 import { DI } from '@/di.js';
 
 describe('Classic KeepAlive lifecycle fixes', () => {
@@ -278,6 +299,172 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			app.unmount();
 			expect(secondConn.dispose).toHaveBeenCalledTimes(1);
 		} finally {
+			container.remove();
+		}
+	});
+
+	test('MkPagination computedParams deepEqual guard skips spurious paginator reload when background users/show replaces user reference on KeepAlive reactivation', async () => {
+		expect(deepEqual({ a: undefined }, { b: undefined })).toBe(false);
+
+		const userRef = ref({ id: 'u-bob', username: 'bob', followersCount: 10 });
+		const tabRef = ref<'all' | 'notes'>('all');
+		const reloadSpy = vi.fn(async () => {});
+		const initSpy = vi.fn(async () => {});
+
+		const computedParams = computed(() => ({
+			userId: userRef.value.id,
+			withRenotes: tabRef.value === 'all',
+			withReplies: tabRef.value === 'all',
+		}));
+
+		const fakePaginator = {
+			items: ref([{ id: 'n-1', createdAt: '2026-01-01T00:00:00.000Z' }]),
+			queuedAheadItemsCount: ref(0),
+			fetching: ref(false),
+			fetchingOlder: ref(false),
+			fetchingNewer: ref(false),
+			refreshing: ref(false),
+			canFetchOlder: ref(false),
+			canFetchNewer: ref(false),
+			canSearch: false,
+			error: ref(false),
+			fetchOlderFailed: ref(false),
+			computedParams: computedParams as unknown as IPaginator['computedParams'],
+			initialId: null,
+			initialDate: null,
+			initialDirection: 'older',
+			noPaging: false,
+			searchQuery: ref(''),
+			order: ref('newest'),
+			init: initSpy,
+			reload: reloadSpy,
+			softReload: vi.fn(async () => {}),
+			fetchOlder: vi.fn(async () => {}),
+			fetchNewer: vi.fn(async () => {}),
+			trim: vi.fn(),
+			unshiftItems: vi.fn(),
+			pushItems: vi.fn(),
+			prepend: vi.fn(),
+			enqueue: vi.fn(),
+			releaseQueue: vi.fn(),
+			removeItem: vi.fn(),
+			updateItem: vi.fn(),
+		} as unknown as IPaginator;
+
+		const active = ref(true);
+		const Host = defineComponent({
+			setup() {
+				return () => h(KeepAlive, null, {
+					default: () => active.value
+						? h(MkPagination as any, {
+							key: '/@bob',
+							paginator: fakePaginator,
+							pullToRefresh: false,
+							forceDisableInfiniteScroll: true,
+						}, {
+							default: ({ items }: { items: Array<{ id: string }> }) => h('div', { 'data-items-count': String(items.length) }),
+						})
+						: h('div', { 'data-note-detail': 'true' }, 'Note'),
+				});
+			},
+		});
+
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp(Host);
+		app.directive('appear', {});
+		app.mount(container);
+
+		try {
+			await nextTick();
+			expect(initSpy).toHaveBeenCalledTimes(1);
+			expect(reloadSpy).not.toHaveBeenCalled();
+
+			// Navigate to Note Detail and back (KeepAlive deactivate -> activate)
+			active.value = false;
+			await nextTick();
+			active.value = true;
+			await nextTick();
+
+			// Background users/show refresh replaces userRef.value with a brand-new object reference for the same user
+			userRef.value = { id: 'u-bob', username: 'bob', followersCount: 11 };
+			await nextTick();
+			expect(reloadSpy).not.toHaveBeenCalled();
+
+			// Switching timeline filter genuinely changes computedParams values -> triggers reload exactly once
+			tabRef.value = 'notes';
+			await nextTick();
+			expect(reloadSpy).toHaveBeenCalledTimes(1);
+		} finally {
+			app.unmount();
+			container.remove();
+		}
+	});
+
+	test('useScrollPositionKeeper preserves scrollTop across KeepAlive detached scroll reset and profile-header mid-scroll without anchors above midpoint', async () => {
+		const active = ref(true);
+
+		const ScrollableProfileStub = defineComponent({
+			name: 'ScrollableProfileStub',
+			setup() {
+				const scrollerRef = ref<HTMLElement | null>(null);
+				useScrollPositionKeeper(scrollerRef);
+				return () => h('div', {
+					ref: scrollerRef,
+					'data-profile-scroller': 'true',
+					style: { overflowY: 'auto', height: '400px' },
+				}, [
+					h('div', { 'data-profile-header': 'true', style: { height: '700px' } }),
+					h('div', { 'data-scroll-anchor': 'note-1', style: { height: '200px' } }),
+				]);
+			},
+		});
+
+		const Host = defineComponent({
+			setup() {
+				return () => h(KeepAlive, null, {
+					default: () => active.value
+						? h(ScrollableProfileStub, { key: '/@bob' })
+						: h('div', { 'data-note-page': 'true' }),
+				});
+			},
+		});
+
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp(Host);
+		app.mount(container);
+
+		try {
+			await nextTick();
+			const scroller = container.querySelector<HTMLElement>('[data-profile-scroller="true"]')!;
+			const anchorEl = scroller.querySelector<HTMLElement>('[data-scroll-anchor="note-1"]')!;
+			expect(scroller).not.toBeNull();
+
+			scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+			anchorEl.getBoundingClientRect = () => new DOMRect(0, 700 - scroller.scrollTop, 400, 200);
+
+			// 1. Scroll deep enough to lock onto anchor note-1 (700 - 550 = 150 <= midpoint 200)
+			scroller.scrollTop = 550;
+			scroller.dispatchEvent(new Event('pointerdown'));
+
+			// 2. Scroll back up into profile header region (scrollTop = 320 >= 100, anchorTop = 380 > midpoint 200)
+			// Must clear stale anchorId and remember savedScrollTop = 320!
+			scroller.scrollTop = 320;
+			scroller.dispatchEvent(new Event('scroll'));
+			scroller.dispatchEvent(new Event('pointerdown'));
+
+			// 3. Navigate away: KeepAlive moves scroller to offscreen storageContainer; browsers reset detached scrollTop to 0
+			active.value = false;
+			scroller.scrollTop = 0;
+			await nextTick();
+
+			// 4. Return via Back: Frame 0 onActivated must immediately restore scrollTop = 320 (not 0 and not stale 550!)
+			active.value = true;
+			await nextTick();
+			expect(scroller.scrollTop).toBe(320);
+		} finally {
+			app.unmount();
 			container.remove();
 		}
 	});

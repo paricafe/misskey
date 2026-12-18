@@ -61,6 +61,8 @@ import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
+import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
+import type { JsonLike } from '@/utility/deep-equal.js';
 import { Paginator } from '@/utility/paginator.js';
 
 const props = defineProps<{
@@ -277,7 +279,11 @@ onMounted(() => {
 	paginator.init();
 
 	if (paginator.computedParams) {
-		watch(paginator.computedParams, () => {
+		let lastParams = cloneJsonLike(paginator.computedParams.value as JsonLike);
+		watch(paginator.computedParams, (next) => {
+			const nextJson = next as JsonLike;
+			if (deepEqual(nextJson, lastParams)) return;
+			lastParams = cloneJsonLike(nextJson);
 			paginator.reload();
 		}, { immediate: false, deep: true });
 	}

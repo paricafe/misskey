@@ -3,7 +3,26 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-type JsonLike = string | number | boolean | null | undefined | JsonLike[] | { [key: string]: JsonLike } | Map<string, JsonLike>;
+export type JsonLike = string | number | boolean | null | undefined | JsonLike[] | { [key: string]: JsonLike } | Map<string, JsonLike>;
+
+export function cloneJsonLike<T>(value: T): T {
+	if (value === null || typeof value !== 'object') return value;
+	if (Array.isArray(value)) {
+		return value.map((item) => cloneJsonLike(item)) as unknown as T;
+	}
+	if (value instanceof Map) {
+		const out = new Map<unknown, unknown>();
+		for (const [k, v] of value.entries()) {
+			out.set(k, cloneJsonLike(v));
+		}
+		return out as unknown as T;
+	}
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+		out[k] = cloneJsonLike(v);
+	}
+	return out as T;
+}
 
 export function deepEqual(a: JsonLike, b: JsonLike): boolean {
 	if (a === b) return true;
@@ -32,6 +51,7 @@ export function deepEqual(a: JsonLike, b: JsonLike): boolean {
 		if (aks.length !== bks.length) return false;
 		for (let i = 0; i < aks.length; i++) {
 			const k = aks[i];
+			if (!Object.hasOwn(b, k)) return false;
 			if (!deepEqual((a as { [key: string]: JsonLike })[k], (b as { [key: string]: JsonLike })[k])) return false;
 		}
 		return true;
