@@ -134,11 +134,18 @@ function autoIngestValue(value: unknown, depth = 0): void {
 
 const pakkiReadDeduplicator = new InFlightRequestDeduplicator();
 
+export type PakkiApiRequestOptions = {
+	idempotencyKey?: string;
+	timeoutMs?: number;
+	keepalive?: boolean;
+};
+
 export async function pakkiApi<T = unknown>(
 	endpoint: string,
 	params: Record<string, unknown> = {},
 	tokenOverride?: string | null,
 	signal?: AbortSignal,
+	options?: PakkiApiRequestOptions,
 ): Promise<T> {
 	if (endpoint.includes('://')) {
 		throw new Error('invalid endpoint');
@@ -159,13 +166,17 @@ export async function pakkiApi<T = unknown>(
 			`${apiUrl}/${endpoint}`,
 			{
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
+				headers: {
+					'Content-Type': 'application/json',
+					...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+				},
 				body: bodyText,
 				signal,
+				...(options?.keepalive ? { keepalive: true } : {}),
 				...(isBackground ? { priority: 'low' } : {}),
 			},
 			{
-				timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+				timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
 				retryable: isReadOnly,
 				fetchImpl: (input, init) => window.fetch(input, init),
 			},

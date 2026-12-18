@@ -1,0 +1,246 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { NetworkTimeoutError } from '@@/js/network.js';
+import {
+	applyOverlayNoteReaction,
+	clearNoteReactionOutboxForAccount,
+	createNoteReactionOutbox,
+	NOTE_REACTION_OUTBOX_NAMESPACE,
+} from '@@/js/note-reaction-outbox.js';
+import { makePersistentOutboxStorageKey } from '@@/js/persistent-intent-outbox.js';
+
+describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
+	let online = true;
+	let hidden = false;
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		window.localStorage.clear();
+		window.localStorage.setItem('account', JSON.stringify({ id: 'acc-1' }));
+		online = true;
+		hidden = false;
+		Object.defineProperty(window.navigator, 'onLine', {
+			configurable: true,
+			get: () => online,
+		});
+		Object.defineProperty(document, 'hidden', {
+			configurable: true,
+			get: () => hidden,
+		});
+		Object.defineProperty(document, 'visibilityState', {
+			configurable: true,
+			get: () => (hidden ? 'hidden' : 'visible'),
+		});
+	});
+
+	afterEach(() => {
+		window.localStorage.clear();
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	test('coalesces rapid reaction taps while in flight and skips superseded intermediate states', async () => {
+		const calls: Array<{ op: 'create' | 'delete'; noteId: string; reaction?: string; key: string }> = [];
+		let resolveFirst!: () => void;
+
+		const outbox = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, reaction, idempotencyKey }) => {
+				calls.push({ op: 'create', noteId, reaction, key: idempotencyKey });
+				if (calls.length === 1) {
+					await new Promise<void>((resolve) => {
+						resolveFirst = resolve;
+					});
+				}
+			},
+			sendDelete: async ({ noteId, idempotencyKey }) => {
+				calls.push({ op: 'delete', noteId, key: idempotencyKey });
+			},
+		});
+
+		// Tap 1: 👍 (starts immediately)
+		outbox.enqueue({ targetKey: 'note-1', currentConfirmed: null, desired: '👍' });
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.op).toBe('create');
+		expect(calls[0]?.reaction).toBe('👍');
+
+		// Tap 2: ❤️, Tap 3: null (undo) while Tap 1 is still in flight -> ❤️ is coalesced away
+		outbox.enqueue({ targetKey: 'note-1', currentConfirmed: null, desired: '❤️' });
+		outbox.enqueue({ targetKey: 'note-1', currentConfirmed: null, desired: null });
+		expect(outbox.getPending('note-1')?.desired).toBeNull();
+
+		resolveFirst();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(calls).toHaveLength(2);
+		expect(calls[1]?.op).toBe('delete');
+		expect(outbox.isPending('note-1')).toBe(false);
+		expect(window.localStorage.getItem(makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1'))).toBeNull();
+		outbox.dispose();
+	});
+
+	test('short-circuits pre-dispatch offline undo with zero requests, but sends delete after timed-out ambiguous dispatch', async () => {
+		online = false;
+		const calls: Array<{ op: 'create' | 'delete'; key: string }> = [];
+
+		const outbox = createNoteReactionOutbox({
+			sendCreate: async ({ idempotencyKey }) => {
+				calls.push({ op: 'create', key: idempotencyKey });
+				throw new NetworkTimeoutError(4500);
+			},
+			sendDelete: async ({ idempotencyKey }) => {
+				calls.push({ op: 'delete', key: idempotencyKey });
+				// Simulate server never received create -> returns NOT_REACTED
+				throw { code: 'NOT_REACTED', id: '92f4426d-4196-4125-aa5b-02943e2ec8fc', httpStatus: 400 };
+			},
+		});
+
+		// 1. Offline tap 👍 then undo before any bytes left browser -> 0 network requests on reconnect
+		outbox.enqueue({ targetKey: 'note-offline', currentConfirmed: null, desired: '👍' });
+		expect(outbox.isPending('note-offline')).toBe(true);
+		outbox.enqueue({ targetKey: 'note-offline', currentConfirmed: null, desired: null });
+		expect(outbox.isPending('note-offline')).toBe(false);
+
+		online = true;
+		window.dispatchEvent(new window.Event('online'));
+		await vi.advanceTimersByTimeAsync(100);
+		expect(calls).toHaveLength(0);
+
+		// 2. Online tap 👍 -> Attempt 1 times out (maybeDispatched = true) -> user undoes during backoff -> sends delete & converges on NOT_REACTED
+		outbox.enqueue({ targetKey: 'note-ambiguous', currentConfirmed: null, desired: '👍' });
+		await vi.advanceTimersByTimeAsync(10);
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.op).toBe('create');
+		expect(outbox.getPending('note-ambiguous')?.maybeDispatched).toBe(true);
+
+		outbox.enqueue({ targetKey: 'note-ambiguous', currentConfirmed: null, desired: null });
+		await vi.advanceTimersByTimeAsync(10);
+		expect(calls).toHaveLength(2);
+		expect(calls[1]?.op).toBe('delete');
+		expect(outbox.isPending('note-ambiguous')).toBe(false);
+
+		outbox.dispose();
+	});
+
+	test('waits out 429 rate-limit resetMs without dropping, retries 5xx with same Idempotency-Key, and silently dequeues terminal 4xx', async () => {
+		const createKeys: string[] = [];
+		let createAttempts = 0;
+		let deleteAttempts = 0;
+		const settled: Array<{ noteId: string; outcome: string }> = [];
+
+		const outbox = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, idempotencyKey }) => {
+				if (noteId === 'note-blocked') {
+					throw { code: 'YOU_HAVE_BEEN_BLOCKED', id: '20ef5475-9f38-4e4c-bd33-de6d979498ec', httpStatus: 400 };
+				}
+				createKeys.push(idempotencyKey);
+				createAttempts += 1;
+				if (createAttempts < 3) {
+					throw { code: 'PROXY_GATEWAY_ERROR', httpStatus: 502 };
+				}
+			},
+			sendDelete: async () => {
+				deleteAttempts += 1;
+				if (deleteAttempts === 1) {
+					throw {
+						code: 'RATE_LIMIT_EXCEEDED',
+						httpStatus: 429,
+						info: { resetMs: Date.now() + 2500 },
+					};
+				}
+			},
+			onSettled: ({ noteId, outcome }) => {
+				settled.push({ noteId, outcome });
+			},
+		});
+
+		// 1. 502 retries keep exact same Idempotency-Key until 204 success
+		outbox.enqueue({ targetKey: 'note-502', currentConfirmed: null, desired: ':blobcat:' });
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(createAttempts).toBe(3);
+		expect(new Set(createKeys).size).toBe(1);
+		expect(outbox.isPending('note-502')).toBe(false);
+
+		// 2. 429 rate-limit sleeps until resetMs then delivers automatically
+		outbox.enqueue({ targetKey: 'note-429', currentConfirmed: '❤️', desired: null });
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(deleteAttempts).toBe(1);
+		expect(outbox.isPending('note-429')).toBe(true);
+		await vi.advanceTimersByTimeAsync(2200);
+		expect(deleteAttempts).toBe(2);
+		expect(outbox.isPending('note-429')).toBe(false);
+
+		// 3. Terminal 4xx (blocked / deleted) silently dequeues immediately with 0 retries
+		outbox.enqueue({ targetKey: 'note-blocked', currentConfirmed: null, desired: '❤️' });
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(outbox.isPending('note-blocked')).toBe(false);
+		expect(settled).toContainEqual({ noteId: 'note-blocked', outcome: 'terminal' });
+
+		outbox.dispose();
+	});
+
+	test('persists across PWA restart / UI switch with identical Idempotency-Key and idempotent note overlay', async () => {
+		online = false;
+		const outboxPakki = createNoteReactionOutbox({
+			sendCreate: async () => {},
+			sendDelete: async () => {},
+		});
+
+		outboxPakki.enqueue({
+			targetKey: 'note-restart',
+			currentConfirmed: '👍',
+			desired: ':party:',
+			meta: { emoji: { name: 'party@.', url: 'https://cdn.example/party.webp' } },
+		});
+		const savedKey = outboxPakki.getPending('note-restart')?.idempotencyKey;
+		expect(savedKey).toBeTruthy();
+		outboxPakki.dispose();
+
+		// Simulate PWA restart or UI switch into Classic Vue while now online
+		const delivered: Array<{ noteId: string; reaction: string; key: string }> = [];
+		let releaseDelivery!: () => void;
+		online = true;
+		const outboxClassic = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, reaction, idempotencyKey }) => {
+				delivered.push({ noteId, reaction, key: idempotencyKey });
+				await new Promise<void>((resolve) => {
+					releaseDelivery = resolve;
+				});
+			},
+			sendDelete: async () => {},
+		});
+
+		// Pending record is immediately available on frame 0 for note overlay without double-counting
+		const pending = outboxClassic.getPending('note-restart');
+		expect(pending?.desired).toBe(':party@.:');
+		expect(pending?.idempotencyKey).toBe(savedKey);
+
+		const serverStaleNote = {
+			reactions: { '👍': 2 },
+			reactionCount: 2,
+			reactionEmojis: {},
+			myReaction: '👍' as string | null,
+		};
+		const overlaidOnce = applyOverlayNoteReaction(serverStaleNote, pending?.desired ?? null, pending?.meta);
+		expect(overlaidOnce.myReaction).toBe(':party@.:');
+		expect(overlaidOnce.reactions).toEqual({ '👍': 1, ':party@.:': 1 });
+		expect(overlaidOnce.reactionCount).toBe(2);
+		expect(overlaidOnce.reactionEmojis).toEqual({ 'party@.': 'https://cdn.example/party.webp' });
+
+		// Overlaying onto a note that already reflects server convergence is a pure no-op (never +2)
+		const overlaidTwice = applyOverlayNoteReaction(overlaidOnce, pending?.desired ?? null, pending?.meta);
+		expect(overlaidTwice.reactions).toEqual({ '👍': 1, ':party@.:': 1 });
+		expect(overlaidTwice.reactionCount).toBe(2);
+
+		expect(delivered).toEqual([{ noteId: 'note-restart', reaction: ':party@.:', key: savedKey }]);
+		releaseDelivery();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(outboxClassic.isPending('note-restart')).toBe(false);
+
+		clearNoteReactionOutboxForAccount('acc-1');
+		outboxClassic.dispose();
+	});
+});

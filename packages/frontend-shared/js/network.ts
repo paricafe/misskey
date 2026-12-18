@@ -9,6 +9,42 @@ export const BACKGROUND_API_TIMEOUT_MS = 15_000;
 export const BOOT_CHECK_TIMEOUT_MS = 8_000;
 export const CHUNK_IMPORT_TIMEOUT_MS = 25_000;
 
+const IDEMPOTENT_FAST_TIMEOUT_STEPS_MS = [4_500, 6_000, 8_000, 10_000] as const;
+const PERSISTENT_BACKOFF_STEPS_MS = [400, 1_200, 3_000, 8_000, 20_000, 60_000] as const;
+
+export function generateIdempotencyKey(): string {
+	if (typeof globalThis.crypto !== 'undefined') {
+		if (typeof globalThis.crypto.randomUUID === 'function') {
+			return globalThis.crypto.randomUUID();
+		}
+		if (typeof globalThis.crypto.getRandomValues === 'function') {
+			const bytes = new Uint8Array(16);
+			globalThis.crypto.getRandomValues(bytes);
+			let hex = '';
+			for (const b of bytes) {
+				hex += b.toString(16).padStart(2, '0');
+			}
+			return `mk-${hex}`;
+		}
+	}
+	return `mk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export function resolveIdempotentAttemptTimeoutMs(attempt: number): number {
+	const idx = Math.max(0, Math.min(IDEMPOTENT_FAST_TIMEOUT_STEPS_MS.length - 1, Math.trunc(attempt)));
+	return IDEMPOTENT_FAST_TIMEOUT_STEPS_MS[idx] ?? 10_000;
+}
+
+export function computePersistentBackoffMs(
+	attempt: number,
+	random: () => number = Math.random,
+): number {
+	const idx = Math.max(0, Math.min(PERSISTENT_BACKOFF_STEPS_MS.length - 1, Math.trunc(attempt)));
+	const base = PERSISTENT_BACKOFF_STEPS_MS[idx] ?? 60_000;
+	const factor = 0.8 + Math.min(1, Math.max(0, random())) * 0.4;
+	return Math.max(200, Math.round(base * factor));
+}
+
 export class NetworkTimeoutError extends Error {
 	public readonly code = 'NETWORK_TIMEOUT';
 	public readonly isNetworkTimeout = true;

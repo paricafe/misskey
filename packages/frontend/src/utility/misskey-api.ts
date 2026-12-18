@@ -24,6 +24,9 @@ const readDeduplicator = new InFlightRequestDeduplicator();
 export type MisskeyApiRequestOptions = {
 	priority?: 'high' | 'low' | 'auto';
 	silent?: boolean;
+	idempotencyKey?: string;
+	timeoutMs?: number;
+	keepalive?: boolean;
 };
 
 export function misskeyApi<
@@ -61,12 +64,14 @@ export function misskeyApi<
 					cache: 'no-cache',
 					headers: {
 						'Content-Type': 'application/json',
+						...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
 					},
 					signal,
+					...(options?.keepalive ? { keepalive: true } : {}),
 					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
 				},
 				{
-					timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+					timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
 					retryable: isReadOnly,
 					fetchImpl: (input, init) => window.fetch(input, init),
 				},
