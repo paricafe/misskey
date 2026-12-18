@@ -230,4 +230,78 @@ describe('Misskey notes archive import', () => {
 			replyId: 'imported-1',
 		});
 	});
+
+	test('preserves polls, quotes, quote children, and orphan replies while skipping pure renotes and blank notes', async () => {
+		const logger = { info: vi.fn(), succ: vi.fn(), warn: vi.fn(), error: vi.fn() };
+		const persistedNotes = new Map<string, { id: string; text: string | null; poll?: { choices: string[]; multiple: boolean; expiresAt: Date | null }; replyId: string | null }>();
+		const enqueuedJobs: Array<{ user: { id: string }; target: any; note: string | null }> = [];
+		let nextNoteId = 1;
+
+		const archive = [
+			{ id: 'normal', createdAt: '2026-01-01T00:00:00Z', text: 'control', visibility: 'public', files: [] },
+			{ id: 'poll-only', createdAt: '2026-01-02T00:00:00Z', text: null, visibility: 'public', files: [], poll: { choices: ['A', 'B'], multiple: false, expiresAt: null } },
+			{ id: 'quote', createdAt: '2026-01-03T00:00:00Z', text: 'my quote', renoteId: 'external', visibility: 'public', files: [] },
+			{ id: 'quote-child', createdAt: '2026-01-04T00:00:00Z', text: 'my follow-up', replyId: 'quote', visibility: 'public', files: [] },
+			{ id: 'orphan-reply', createdAt: '2026-01-05T00:00:00Z', text: 'my reply', replyId: 'external', visibility: 'public', files: [] },
+			{ id: 'pure-renote', createdAt: '2026-01-06T00:00:00Z', text: null, renoteId: 'external', visibility: 'public', files: [] },
+			{ id: 'renote-child', createdAt: '2026-01-07T00:00:00Z', text: 'after renote', replyId: 'pure-renote', visibility: 'public', files: [] },
+			{ id: 'blank', createdAt: '2026-01-08T00:00:00Z', text: null, visibility: 'public', files: [] },
+		];
+
+		const queueService = {
+			createImportKeyNotesToDbJob: vi.fn(async (user: { id: string }, targets: any[], parentNoteId: string | null) => {
+				for (const target of targets) {
+					enqueuedJobs.push({ user: { id: user.id }, target, note: parentNoteId });
+				}
+			}),
+		};
+		const notesRepository = {
+			findOneBy: vi.fn(async ({ id }: { id: string }) => persistedNotes.get(id) ?? null),
+		};
+		const noteCreateService = {
+			import: vi.fn(async (_user: any, payload: { reply: { id: string } | null; text: string | null; poll?: { choices: string[]; multiple: boolean; expiresAt: Date | null } }) => {
+				const created = {
+					id: `imported-${nextNoteId++}`,
+					text: payload.text,
+					poll: payload.poll,
+					replyId: payload.reply?.id ?? null,
+				};
+				persistedNotes.set(created.id, created);
+				return created;
+			}),
+		};
+
+		const service = new ImportNotesProcessorService(
+			{ import: { downloadTimeout: 5000, maxFileSize: 1024 * 1024 } } as never,
+			{ findOneBy: vi.fn().mockResolvedValue({ id: 'alice' }) } as never,
+			{ findOneBy: vi.fn().mockResolvedValue({ id: 'file', name: 'notes.json', url: 'https://files.example/notes.json' }) } as never,
+			{ findOneBy: vi.fn().mockResolvedValue({ id: 'imports' }) } as never,
+			notesRepository as never,
+			queueService as never,
+			noteCreateService as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{ downloadUrl: vi.fn(async (_url: string, path: string) => {
+				await fsp.writeFile(path, JSON.stringify(archive));
+				return { filename: 'notes.json' };
+			}) } as never,
+			{} as never,
+			{ logger: { createSubLogger: () => logger } } as never,
+		);
+
+		await service.process({ data: { user: { id: 'alice' }, fileId: 'file', type: 'Misskey' } } as never);
+		while (enqueuedJobs.length > 0) {
+			const nextJob = enqueuedJobs.shift()!;
+			await service.processKeyNotesToDb({ data: nextJob } as never);
+		}
+
+		const saved = [...persistedNotes.values()];
+		expect(saved.map(n => n.text)).toEqual(['control', null, 'my quote', 'my reply', 'my follow-up', 'after renote']);
+		const pollNote = saved.find(n => n.text === null);
+		expect(pollNote?.poll).toEqual({ choices: ['A', 'B'], multiple: false, expiresAt: null });
+		const quoteNote = saved.find(n => n.text === 'my quote');
+		const quoteChild = saved.find(n => n.text === 'my follow-up');
+		expect(quoteChild?.replyId).toBe(quoteNote?.id);
+	});
 });

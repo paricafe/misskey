@@ -46,6 +46,22 @@ const safeImportDate = (v: unknown): Date => {
 const isIterable = (obj: any) => obj != null && typeof obj[Symbol.iterator] === 'function';
 const decodeLatin1Utf8 = (str: string) => Buffer.from(Array.from({ length: str.length }, (_, i) => str.charCodeAt(i))).toString('utf8');
 
+function parseImportedPoll(rawPoll: any): { choices: string[]; multiple: boolean; expiresAt: Date | null } | undefined {
+	if (!rawPoll || typeof rawPoll !== 'object' || !Array.isArray(rawPoll.choices)) return undefined;
+	const choices = rawPoll.choices
+		.filter((c: unknown): c is string => typeof c === 'string')
+		.map((c: string) => c.trim())
+		.filter((c: string) => c.length > 0 && c.length <= 50)
+		.slice(0, 10);
+	if (choices.length < 2) return undefined;
+	let expiresAt: Date | null = null;
+	if (rawPoll.expiresAt != null) {
+		const parsed = new Date(rawPoll.expiresAt);
+		if (!Number.isNaN(parsed.getTime())) expiresAt = parsed;
+	}
+	return { choices, multiple: Boolean(rawPoll.multiple), expiresAt };
+}
+
 @Injectable()
 export class ImportNotesProcessorService {
 	private logger: Logger;
@@ -236,7 +252,7 @@ export class ImportNotesProcessorService {
 				const parsed = JSON.parse(await fsp.readFile(path, 'utf-8'));
 				const notes = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === 'object' && Array.isArray(parsed.notes) ? parsed.notes : null);
 				if (!notes) throw new Error('Malformed Misskey notes archive: expected an array or an object with a notes array');
-				const processed = this.recreateChain(['id'], ['replyId'], notes, false);
+				const processed = this.recreateChain(['id'], ['replyId'], notes, true);
 				this.assertImportSize(processed);
 				await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, processed, null);
 			} finally { cleanup(); }
@@ -248,20 +264,40 @@ export class ImportNotesProcessorService {
 	public async processKeyNotesToDb(job: Bull.Job<DbNoteWithParentImportToDbJobData>): Promise<void> {
 		const note = job.data.target;
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null || note.renoteId) return;
+		if (user == null) return;
 		const parentNote = job.data.note ? await this.notesRepository.findOneBy({ id: job.data.note }) : null;
 		const folder = await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: user.id });
 		if (folder == null) return;
 
+		const enqueueChildren = async (parentId: MiNote['id'] | null) => {
+			if (Array.isArray(note.childNotes) && note.childNotes.length > 0) {
+				await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, note.childNotes, parentId);
+			}
+		};
+
 		if (note.visibility === 'specified') {
 			this.logger.warn(`Skipping imported specified note ${note.id ?? ''}: recipient identities cannot be verified from archive`);
-			if (Array.isArray(note.childNotes) && note.childNotes.length > 0) await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, note.childNotes, null);
+			await enqueueChildren(null);
 			return;
 		}
 		let visibility: 'public' | 'home' | 'followers' = 'home';
 		if (note.visibility != null) {
-			if (!ALLOWED_VISIBILITIES.has(note.visibility)) { this.logger.warn(`Skipping imported note ${note.id ?? ''}: unsupported visibility ${String(note.visibility)}`); return; }
+			if (!ALLOWED_VISIBILITIES.has(note.visibility)) {
+				this.logger.warn(`Skipping imported note ${note.id ?? ''}: unsupported visibility ${String(note.visibility)}`);
+				await enqueueChildren(null);
+				return;
+			}
 			visibility = note.visibility;
+		}
+
+		const text = typeof note.text === 'string' && note.text.trim().length > 0 ? note.text : null;
+		const cw = typeof note.cw === 'string' && note.cw.length > 0 ? note.cw : null;
+		const poll = parseImportedPoll(note.poll);
+
+		// Skip pure renotes (no author content) while preserving child replies; keep quote notes' own content.
+		if (note.renoteId && text == null && cw == null && poll == null && (!Array.isArray(note.files) || note.files.length === 0)) {
+			await enqueueChildren(null);
+			return;
 		}
 
 		const files: MiDriveFile[] = [];
@@ -274,10 +310,17 @@ export class ImportNotesProcessorService {
 				if (uploaded) files.push(uploaded);
 			}
 		}
+
+		if (text == null && files.length === 0 && poll == null) {
+			this.logger.warn(`Skipping imported note ${note.id ?? ''}: no text, files, or poll content`);
+			await enqueueChildren(parentNote?.id ?? null);
+			return;
+		}
+
 		const created = await this.noteCreateService.import(user, {
-			createdAt: safeImportDate(note.createdAt), reply: parentNote, text: note.text, apMentions: [], visibility, localOnly: Boolean(note.localOnly), files, cw: note.cw,
+			createdAt: safeImportDate(note.createdAt), reply: parentNote, text, apMentions: [], visibility, localOnly: Boolean(note.localOnly), files, cw, poll,
 		});
-		if (note.childNotes) await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, note.childNotes, created.id);
+		await enqueueChildren(created.id);
 	}
 
 	@bindThis

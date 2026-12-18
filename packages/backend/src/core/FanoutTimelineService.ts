@@ -110,7 +110,26 @@ export class FanoutTimelineService {
 	}
 
 	@bindThis
+	public async upsert(tl: FanoutTimelineName, id: string, maxlen: number): Promise<void> {
+		const key = 'list:' + tl;
+		await this.redisForTimelines.lrem(key, 0, id);
+		const idTime = this.idService.parse(id).date.getTime();
+		if (idTime > Date.now() - 1000 * 60 * 3) {
+			const pipeline = this.redisForTimelines.pipeline();
+			pipeline.lpush(key, id);
+			if (Math.random() < 0.1) pipeline.ltrim(key, 0, maxlen - 1);
+			await pipeline.exec();
+			return;
+		}
+		const lastId = await this.redisForTimelines.lindex(key, -1);
+		if (lastId == null || idTime > this.idService.parse(lastId).date.getTime()) {
+			await this.redisForTimelines.lpush(key, id);
+			await this.redisForTimelines.ltrim(key, 0, maxlen - 1);
+		}
+	}
+
+	@bindThis
 	public remove(name: FanoutTimelineName, id: string) {
-		return this.redisForTimelines.lrem('list:' + name, 1, id);
+		return this.redisForTimelines.lrem('list:' + name, 0, id);
 	}
 }

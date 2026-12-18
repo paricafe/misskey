@@ -12,6 +12,8 @@ import { MiNote } from '@/models/Note.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
 import type { ChannelsRepository, InstancesRepository, NotesRepository, PollsRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
+import { FanoutTimelineService, type FanoutTimelineName } from '@/core/FanoutTimelineService.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { RelayService } from '@/core/RelayService.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { DI } from '@/di-symbols.js';
@@ -108,6 +110,7 @@ export class NoteUpdateService {
 		@Optional() private roleService?: RoleService,
 		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 		@Optional() private channelFederationService?: ChannelFederationService,
+		@Optional() private fanoutTimelineService?: FanoutTimelineService,
 	) {}
 
 	async update(
@@ -179,7 +182,7 @@ export class NoteUpdateService {
 			const lockedNote = await this.withHistory({ ...note, ...lockedRow }, repo);
 			this.assertNoteOwner(user, lockedNote);
 			if (isRenote(lockedNote) && !isQuote(lockedNote)) throw new IdentifiableError(NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, 'Cannot edit a pure renote');
-			if (this.isUpdateAlreadyApplied(lockedNote, updatedAt)) return { updatedNote: lockedNote, changed: false };
+			if (this.isUpdateAlreadyApplied(lockedNote, updatedAt)) return { updatedNote: lockedNote, changed: false, hadFiles: lockedNote.fileIds.length > 0 };
 
 			const fileIds = data.files === undefined ? [...lockedNote.fileIds] : data.files?.map(f => f.id) ?? [];
 			const attachedFileTypes = data.files === undefined ? [...(lockedNote.attachedFileTypes ?? [])] : data.files?.map(f => f.type) ?? [];
@@ -216,13 +219,39 @@ export class NoteUpdateService {
 			if (lockedNote.hasPoll && resolvedAudience != null && resolvedAudience.visibility !== lockedNote.visibility) {
 				await this.pollsRepository.update?.({ noteId: lockedNote.id }, { noteVisibility: resolvedAudience.visibility }).catch(() => {});
 			}
-			return { updatedNote: { ...lockedNote, ...patch, attachedFileTypes }, changed: true };
+			return { updatedNote: { ...lockedNote, ...patch, attachedFileTypes }, changed: true, hadFiles: lockedNote.fileIds.length > 0 };
 		});
 
 		if (!result.changed) return result.updatedNote;
 		const updatedNote = result.updatedNote;
 		if (updatedNote.text == null && updatedNote.cw == null) this.searchService.unindexNote?.(updatedNote);
 		else this.searchService.indexNote(updatedNote);
+
+		const hasFiles = updatedNote.fileIds.length > 0;
+		if (
+			meta.enableFanoutTimeline
+			&& this.fanoutTimelineService
+			&& result.hadFiles !== hasFiles
+			&& updatedNote.replyId == null
+			&& updatedNote.channelId == null
+			&& !isDirectMessageNote(updatedNote)
+		) {
+			const userTlMax = updatedNote.userHost == null ? meta.perLocalUserUserTimelineCacheMax : meta.perRemoteUserUserTimelineCacheMax;
+			const tls: Array<{ name: FanoutTimelineName; max: number }> = [
+				{ name: `userTimelineWithFiles:${user.id}`, max: Math.max(1, Math.floor(userTlMax / 2)) },
+			];
+			if (updatedNote.userHost == null) {
+				tls.push({ name: `homeTimelineWithFiles:${user.id}`, max: Math.max(1, Math.floor(meta.perUserHomeTimelineCacheMax / 2)) });
+				if (updatedNote.visibility === 'public') {
+					tls.push({ name: 'localTimelineWithFiles', max: 500 });
+				}
+			}
+			await Promise.all(tls.map(({ name, max }) => (
+				hasFiles
+					? this.fanoutTimelineService!.upsert(name, updatedNote.id, max)
+					: this.fanoutTimelineService!.remove(name, updatedNote.id)
+			))).catch(() => {});
+		}
 
 		if (!quiet) {
 			this.globalEventService.publishNoteStream(updatedNote, 'updated', await awaitAll({

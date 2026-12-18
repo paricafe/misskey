@@ -37,7 +37,13 @@ const oldFile = {
 	user: null,
 };
 
-function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: string[]; sensitiveWords?: string[] } = {}) {
+function createService(lockedNote: MiNote = note, meta: {
+	prohibitedWords?: string[];
+	sensitiveWords?: string[];
+	enableFanoutTimeline?: boolean;
+	perLocalUserUserTimelineCacheMax?: number;
+	perUserHomeTimelineCacheMax?: number;
+} = {}) {
 	const notesRepository = {
 		update: vi.fn().mockResolvedValue(undefined),
 		findOneBy: vi.fn().mockResolvedValue({
@@ -155,6 +161,10 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 	const channelFederationService = {
 		collectFederatedChannelInboxes: vi.fn().mockResolvedValue(new Map([['https://remote.example/inbox', true]])),
 	};
+	const fanoutTimelineService = {
+		upsert: vi.fn().mockResolvedValue(undefined),
+		remove: vi.fn().mockResolvedValue(undefined),
+	};
 	const service = new NoteUpdateService(
 		{} as never,
 		usersRepository as never,
@@ -189,6 +199,7 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 		undefined,
 		channelsRepository as never,
 		channelFederationService as never,
+		fanoutTimelineService as never,
 	);
 	return {
 		service,
@@ -201,6 +212,7 @@ function createService(lockedNote: MiNote = note, meta: { prohibitedWords?: stri
 		globalEventService,
 		channelsRepository,
 		channelFederationService,
+		fanoutTimelineService,
 		searchService,
 		lockedNotesRepository,
 		userEntityService,
@@ -1129,5 +1141,51 @@ describe(NoteUpdateService, () => {
 			{ id: legacyFollowers.id },
 			expect.objectContaining({ visibility: 'specified', visibleUserIds: ['bob'] }),
 		);
+	});
+
+	test('syncs WithFiles fanout timelines when top-level note edits add or remove files', async () => {
+		const metaOpts = {
+			enableFanoutTimeline: true,
+			perLocalUserUserTimelineCacheMax: 300,
+			perUserHomeTimelineCacheMax: 300,
+		};
+
+		const removeNote = { ...note, id: 'note-remove-files', fileIds: ['old-file'], replyId: null, channelId: null, visibility: 'public' } as MiNote;
+		const removeFixture = createService(removeNote, metaOpts);
+		removeFixture.userEntityService.isLocalUser.mockReturnValue(true);
+		await removeFixture.service.update(user, removeNote, {
+			text: 'Now text only',
+			cw: null,
+			files: [],
+			updatedAt: new Date('2025-02-01T00:00:00.000Z'),
+		}, true);
+		expect(removeFixture.fanoutTimelineService.remove).toHaveBeenCalledWith('userTimelineWithFiles:user-id', 'note-remove-files');
+		expect(removeFixture.fanoutTimelineService.remove).toHaveBeenCalledWith('homeTimelineWithFiles:user-id', 'note-remove-files');
+		expect(removeFixture.fanoutTimelineService.remove).toHaveBeenCalledWith('localTimelineWithFiles', 'note-remove-files');
+
+		const addNote = { ...note, id: 'note-add-files', fileIds: [], replyId: null, channelId: null, visibility: 'public' } as MiNote;
+		const addFixture = createService(addNote, metaOpts);
+		addFixture.userEntityService.isLocalUser.mockReturnValue(true);
+		await addFixture.service.update(user, addNote, {
+			text: 'Now with image',
+			cw: null,
+			files: [{ id: 'new-file', isSensitive: false } as never],
+			updatedAt: new Date('2025-02-02T00:00:00.000Z'),
+		}, true);
+		expect(addFixture.fanoutTimelineService.upsert).toHaveBeenCalledWith('userTimelineWithFiles:user-id', 'note-add-files', 150);
+		expect(addFixture.fanoutTimelineService.upsert).toHaveBeenCalledWith('homeTimelineWithFiles:user-id', 'note-add-files', 150);
+		expect(addFixture.fanoutTimelineService.upsert).toHaveBeenCalledWith('localTimelineWithFiles', 'note-add-files', 500);
+
+		const dmNote = { ...note, id: 'note-dm-files', fileIds: [], replyId: null, channelId: null, visibility: 'specified', visibleUserIds: ['bob'] } as MiNote;
+		const dmFixture = createService(dmNote, metaOpts);
+		dmFixture.userEntityService.isLocalUser.mockReturnValue(true);
+		await dmFixture.service.update(user, dmNote, {
+			text: 'DM with image',
+			cw: null,
+			files: [{ id: 'new-file', isSensitive: false } as never],
+			updatedAt: new Date('2025-02-03T00:00:00.000Z'),
+		}, true);
+		expect(dmFixture.fanoutTimelineService.upsert).not.toHaveBeenCalled();
+		expect(dmFixture.fanoutTimelineService.remove).not.toHaveBeenCalled();
 	});
 });
