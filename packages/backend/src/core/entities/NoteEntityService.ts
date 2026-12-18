@@ -277,6 +277,72 @@ export class NoteEntityService implements OnModuleInit {
 		return result;
 	}
 
+	private stripInternalHistoryFields(
+		rev: NonNullable<MiNote['history']>[number],
+	): NonNullable<Packed<'Note'>['history']>[number] {
+		const { visibility: _visibility, visibleUserIds: _visibleUserIds, ...publicRev } = rev;
+		return publicRev;
+	}
+
+	private async filterVisibleHistory(
+		rawHistory: MiNote['history'],
+		note: Pick<MiNote, 'userId' | 'replyUserId'>,
+		packed: Packed<'Note'>,
+		meId: MiUser['id'] | null,
+		skipHide: boolean,
+		myFollowings?: Record<string, unknown> | null,
+	): Promise<Packed<'Note'>['history']> {
+		if (rawHistory == null) return rawHistory;
+		if (skipHide || (meId != null && meId === note.userId)) {
+			return rawHistory.map(rev => this.stripInternalHistoryFields(rev));
+		}
+
+		let loadedFollowings: Record<string, unknown> | null | undefined = myFollowings;
+		const getFollowings = async (): Promise<Record<string, unknown>> => {
+			if (loadedFollowings != null) return loadedFollowings;
+			if (meId == null) return {};
+			loadedFollowings = await this.cacheService.userFollowingsCache.fetch(meId);
+			return loadedFollowings;
+		};
+
+		const followersOnlyByTime = shouldHideNoteByTime(packed.user.makeNotesFollowersOnlyBefore, packed.createdAt);
+		const visible: NonNullable<Packed<'Note'>['history']> = [];
+		for (const rev of rawHistory) {
+			let revVisibility = rev.visibility;
+			if ((revVisibility === 'public' || revVisibility === 'home') && followersOnlyByTime) {
+				revVisibility = 'followers';
+			}
+
+			let allowed = false;
+			if (revVisibility == null) {
+				// Legacy snapshots predating per-revision audience metadata:
+				// hide on specified notes (cannot prove prior recipient membership),
+				// require follower/reply/revision-mention proof on followers notes,
+				// and preserve visibility on public/home notes.
+				if (packed.visibility === 'public' || packed.visibility === 'home') {
+					allowed = true;
+				} else if (packed.visibility === 'followers' && meId != null) {
+					allowed = (note.replyUserId != null && meId === note.replyUserId)
+						|| (rev.mentions?.includes(meId) ?? false)
+						|| Object.hasOwn(await getFollowings(), note.userId);
+				}
+			} else if (revVisibility === 'public' || revVisibility === 'home') {
+				allowed = true;
+			} else if (revVisibility === 'specified') {
+				allowed = meId != null && (rev.visibleUserIds?.includes(meId) ?? false);
+			} else if (revVisibility === 'followers' && meId != null) {
+				allowed = (note.replyUserId != null && meId === note.replyUserId)
+					|| (rev.mentions?.includes(meId) ?? false)
+					|| Object.hasOwn(await getFollowings(), note.userId);
+			}
+
+			if (allowed) {
+				visible.push(this.stripInternalHistoryFields(rev));
+			}
+		}
+		return visible;
+	}
+
 	@bindThis
 	public async pack(
 		src: MiNote['id'] | MiNote,
@@ -336,11 +402,14 @@ export class NoteEntityService implements OnModuleInit {
 			detail, skipHide: opts.skipHide, withReactionAndUserPairCache: opts.withReactionAndUserPairCache, _hint_: opts._hint_,
 		});
 
+		const rawHistoryPromise = opts.withHistory
+			? this.notesRepository.findOne({ where: { id: note.id }, select: { id: true, history: true } }).then(r => r?.history ?? null)
+			: undefined;
+
 		const packed: Packed<'Note'> = await awaitAll({
 			id: note.id,
 			createdAt: isoIdDate(this.idService, note.id),
 			updatedAt: note.updatedAt?.toISOString(),
-			history: opts.withHistory ? this.notesRepository.findOne({ where: { id: note.id }, select: { id: true, history: true } }).then(r => r?.history ?? null) : undefined,
 			userId: note.userId,
 			user: packedUsers?.get(note.userId) ?? this.userEntityService.pack(note.user ?? note.userId, me),
 			text,
@@ -383,7 +452,20 @@ export class NoteEntityService implements OnModuleInit {
 		});
 
 		this.treatVisibility(packed);
-		if (!opts.skipHide && (await this.shouldHideNote(packed, meId, opts._hint_?.myFollowings))) this.hideNote(packed);
+		if (!opts.skipHide && (await this.shouldHideNote(packed, meId, opts._hint_?.myFollowings))) {
+			this.hideNote(packed);
+			return packed;
+		}
+		if (rawHistoryPromise !== undefined) {
+			packed.history = await this.filterVisibleHistory(
+				await rawHistoryPromise,
+				note,
+				packed,
+				meId,
+				opts.skipHide,
+				opts._hint_?.myFollowings,
+			);
+		}
 		return packed;
 	}
 

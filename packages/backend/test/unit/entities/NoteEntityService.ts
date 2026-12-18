@@ -55,7 +55,10 @@ function setup(polls: MiPoll[] = [], votes: MiPollVote[] = [], buffers?: Map<str
 	const notesRepository = {
 		findOneOrFail: vi.fn(),
 		find: vi.fn(),
-		findOne: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, history: [{ createdAt: '2026-01-01T00:00:00.000Z', text: 'old' }] })),
+		findOne: vi.fn(async ({ where }: { where: { id: string } }): Promise<{ id: string; history: MiNote['history'] }> => ({
+			id: where.id,
+			history: [{ createdAt: '2026-01-01T00:00:00.000Z', text: 'old' } as NonNullable<MiNote['history']>[number]],
+		})),
 	};
 	const noteReactionsRepository = {
 		findBy: vi.fn(async ({ noteId, userId }: { noteId: { value: string[] }; userId: string }) => reactions.filter(r => r.userId === userId && noteId.value.includes(r.noteId))),
@@ -66,13 +69,16 @@ function setup(polls: MiPoll[] = [], votes: MiPollVote[] = [], buffers?: Map<str
 		get: { value: vi.fn(async (id: string) => buffers!.get(id)!) },
 		getMany: { value: vi.fn(async () => buffers!) },
 	});
+	const userFollowingsCache = {
+		fetch: vi.fn(async (_userId: string): Promise<Record<string, unknown>> => ({})),
+	};
 	const services: Record<string, unknown> = {
 		UserEntityService: {
 			pack: vi.fn(async (id: string) => ({ id })),
 			packMany: vi.fn(async (ids: string[]) => ids.map(id => ({ id }))),
 		},
 		DriveFileEntityService: { packManyByIds: vi.fn(async () => []) },
-		CacheService: {},
+		CacheService: { userFollowingsCache },
 		CustomEmojiService: {
 			prefetchEmojis: vi.fn(async () => undefined),
 			populateEmojis: vi.fn(async () => ({})),
@@ -97,7 +103,7 @@ function setup(polls: MiPoll[] = [], votes: MiPollVote[] = [], buffers?: Map<str
 		{} as ChannelsRepository,
 	);
 	service.onModuleInit();
-	return { service, pollsRepository, pollVotesRepository, notesRepository, noteReactionsRepository };
+	return { service, pollsRepository, pollVotesRepository, notesRepository, noteReactionsRepository, userFollowingsCache };
 }
 
 const me = { id: 'viewer' };
@@ -265,5 +271,52 @@ describe('NoteEntityService edit history', () => {
 
 		expect(packed.isHidden).toBe(true);
 		expect(packed.history).toBeUndefined();
+	});
+
+	test('filters per-revision edit history by each revision audience and strips internal visibility fields', async () => {
+		const { service, notesRepository, userFollowingsCache } = setup();
+		userFollowingsCache.fetch.mockImplementation(async (userId: string) => (userId === 'alice' ? { author: true } : {}));
+		notesRepository.findOne.mockResolvedValue({
+			id: 'narrowed',
+			history: [
+				{ createdAt: '2026-01-01T00:00:00.000Z', text: 'old-for-followers', visibility: 'followers', mentions: [] },
+				{ createdAt: '2026-01-02T00:00:00.000Z', text: 'old-for-alice-only', visibility: 'specified', visibleUserIds: ['alice'] },
+				{ createdAt: '2026-01-03T00:00:00.000Z', text: 'old-legacy-unknown' },
+				{ createdAt: '2026-01-04T00:00:00.000Z', text: 'old-with-bob', visibility: 'specified', visibleUserIds: ['bob'] },
+				{ createdAt: '2026-01-05T00:00:00.000Z', text: 'old-public', visibility: 'public' },
+			] as unknown as MiNote['history'],
+		});
+
+		const specifiedForRecipients = note('narrowed', {
+			hasPoll: false,
+			userId: 'author',
+			text: 'hello',
+			visibility: 'specified',
+			visibleUserIds: ['alice', 'bob'],
+		});
+
+		const bobView = await service.pack(specifiedForRecipients, { id: 'bob' }, { withHistory: true });
+		expect(bobView.text).toBe('hello');
+		expect(bobView.history).toEqual([
+			{ createdAt: '2026-01-04T00:00:00.000Z', text: 'old-with-bob' },
+			{ createdAt: '2026-01-05T00:00:00.000Z', text: 'old-public' },
+		]);
+
+		const aliceView = await service.pack(specifiedForRecipients, { id: 'alice' }, { withHistory: true });
+		expect(aliceView.history?.map(rev => rev.text)).toEqual([
+			'old-for-followers',
+			'old-for-alice-only',
+			'old-public',
+		]);
+
+		const authorView = await service.pack(specifiedForRecipients, { id: 'author' }, { withHistory: true });
+		expect(authorView.history?.map(rev => rev.text)).toEqual([
+			'old-for-followers',
+			'old-for-alice-only',
+			'old-legacy-unknown',
+			'old-with-bob',
+			'old-public',
+		]);
+		expect(authorView.history?.every(rev => !('visibility' in rev) && !('visibleUserIds' in rev))).toBe(true);
 	});
 });

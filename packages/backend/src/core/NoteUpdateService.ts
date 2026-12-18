@@ -290,6 +290,8 @@ export class NoteUpdateService {
 			...(pollSnapshot.poll == null ? {} : { poll: pollSnapshot.poll }),
 			...(pollSnapshot.votersCount == null ? {} : { pollVotersCount: pollSnapshot.votersCount }),
 			renoteId: note.renoteId,
+			visibility: note.visibility,
+			...(note.visibility === 'specified' ? { visibleUserIds: [...note.visibleUserIds] } : {}),
 		};
 	}
 

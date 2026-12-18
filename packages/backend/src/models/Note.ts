@@ -30,6 +30,8 @@ export class MiNote {
 		poll?: Packed<'Note'>['poll'];
 		pollVotersCount?: number;
 		renoteId?: MiNote['id'] | null;
+		visibility?: typeof noteVisibilities[number];
+		visibleUserIds?: MiUser['id'][];
 	}[] | null;
 	@colIdN({ idx: true, comment: 'The ID of reply target.' }) public replyId: MiNote['id'] | null;
 	@fkMany(() => MiNote, { createForeignKeyConstraints: false }) public reply: MiNote | null;
