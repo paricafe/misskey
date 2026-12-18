@@ -580,7 +580,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		if (c.body.in_reply_to_id !== undefined && (c.body.in_reply_to_id === null || c.body.in_reply_to_id === '' ? null : string(c.body.in_reply_to_id)) !== (note.replyId ?? null)) throw new HttpError(422, 'This status property cannot be edited');
 		if (c.body.local_only !== undefined && boolean(c.body.local_only) !== (note.localOnly === true)) throw new HttpError(422, 'This status property cannot be edited');
 		validateQuoteApprovalPolicy(c.body.quote_approval_policy, note.visibility);
-		const targetFileIds = c.body.media_ids !== undefined ? (prepared.native.fileIds ?? []) : array(note.files).map((file: Json) => string(file.id));
+		const targetFileIds: string[] = c.body.media_ids !== undefined ? (prepared.native.fileIds ?? []) : array(note.files).map((file: Json) => string(file.id));
 		const fileComments: Array<{ fileId: string; comment: string | null }> = [];
 		for (const attr of prepared.mediaAttributes) {
 			if (!targetFileIds.includes(attr.id)) throw new HttpError(422, 'media_attributes must reference attached media');
@@ -596,10 +596,26 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			...(fileComments.length ? { fileComments } : {}),
 		};
 		if (note.renoteId && !body.text?.trim() && !(body.fileIds ?? note.files)?.length && !note.poll) body.text = (await quoteTarget(routes, c, note.renoteId)).url;
-		if (prepared.metadata.sensitive === true && targetFileIds.length > 0) {
-			await markAttachedFilesSensitive(c, targetFileIds);
+		const existingMeta = await store.get<Json>('status', c.userId, note.id);
+		const existingFilesById = new Map<string, Json>(array(note.files).map((file: Json) => [string(file.id), file]));
+		const wasSensitive = existingMeta?.sensitive === true || array(note.files).some((file: Json) => file.isSensitive === true);
+		const shouldMarkSensitive = prepared.metadata.sensitive === true
+			|| (c.body.sensitive === undefined && c.body.media_ids !== undefined && wasSensitive);
+		const shouldUnmarkSensitive = c.body.sensitive !== undefined && prepared.metadata.sensitive === false;
+		const targetSensitive = shouldMarkSensitive ? true : shouldUnmarkSensitive ? false : undefined;
+		const filesToSyncSensitive = targetSensitive === undefined
+			? []
+			: targetFileIds.filter(fileId => existingFilesById.get(fileId)?.isSensitive !== targetSensitive);
+		const rollbackToSensitive = targetSensitive === false
+			? filesToSyncSensitive.filter(fileId => existingFilesById.get(fileId)?.isSensitive === true)
+			: [];
+		if (targetSensitive !== undefined && filesToSyncSensitive.length > 0) {
+			await setAttachedFilesSensitive(c, filesToSyncSensitive, targetSensitive, rollbackToSensitive);
 		}
-		await c.call('notes/update', body).catch(error => {
+		await c.call('notes/update', body).catch(async error => {
+			if (rollbackToSensitive.length > 0) {
+				await Promise.allSettled(rollbackToSensitive.map(fileId => c.call('drive/files/update', { fileId, isSensitive: true })));
+			}
 			if (error instanceof NativeError && error.code === 'NO_SUCH_FILE') throw new HttpError(404, 'Record not found');
 			throw error;
 		});
@@ -946,15 +962,28 @@ async function quoteTarget(routes: Routes, context: RequestContext, id: string):
 	return status;
 }
 
-async function markAttachedFilesSensitive(c: RequestContext, fileIds: readonly string[]): Promise<void> {
+async function setAttachedFilesSensitive(
+	c: RequestContext,
+	fileIds: readonly string[],
+	isSensitive: boolean,
+	rollbackToSensitive: readonly string[] = [],
+): Promise<void> {
 	if (fileIds.length === 0) return;
 	if (c.grant && !toNativePermissions(c.grant.scopes).includes('write:drive')) {
-		throw new HttpError(403, 'Marking attached media as sensitive requires the write:media scope');
+		throw new HttpError(403, 'Updating attached media sensitivity requires the write:media scope');
 	}
+	const updated: string[] = [];
 	for (const fileId of fileIds) {
 		try {
-			await c.call('drive/files/update', { fileId, isSensitive: true });
+			await c.call('drive/files/update', { fileId, isSensitive });
+			updated.push(fileId);
 		} catch (error) {
+			if (!isSensitive && rollbackToSensitive.length > 0 && updated.length > 0) {
+				const toRestore = updated.filter(id => rollbackToSensitive.includes(id));
+				if (toRestore.length > 0) {
+					await Promise.allSettled(toRestore.map(id => c.call('drive/files/update', { fileId: id, isSensitive: true })));
+				}
+			}
 			if (error instanceof NativeError && error.code === 'NO_SUCH_FILE') {
 				throw new HttpError(404, 'Record not found');
 			}
@@ -1043,7 +1072,7 @@ async function createStatus(routes: Routes, c: RequestContext): Promise<Json> {
 	let result: Json;
 	try {
 		if (prepared.metadata.sensitive === true && Array.isArray(body.fileIds) && body.fileIds.length > 0) {
-			await markAttachedFilesSensitive(c, body.fileIds);
+			await setAttachedFilesSensitive(c, body.fileIds, true);
 		}
 		result = await c.call('notes/create', body);
 	} catch (error) {
