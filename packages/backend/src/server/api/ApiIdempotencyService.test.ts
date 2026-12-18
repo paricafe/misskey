@@ -3,10 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import 'reflect-metadata';
+import { Test } from '@nestjs/testing';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { DI } from '@/di-symbols.js';
+import { RoleService } from '@/core/RoleService.js';
+import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
 import { ApiCallService } from './ApiCallService.js';
+import { ApiLoggerService } from './ApiLoggerService.js';
+import { AuthenticateService } from './AuthenticateService.js';
 import { ApiError } from './error.js';
 import { ApiIdempotencyService } from './ApiIdempotencyService.js';
+import { RateLimiterService } from './RateLimiterService.js';
 
 class FakeRedis {
 	public readonly store = new Map<string, { value: string; ttlMs: number }>();
@@ -83,11 +91,10 @@ describe('ApiCallService + ApiIdempotencyService Redis Idempotency-Key gateway',
 		const idempotency = new ApiIdempotencyService(
 			redis as never,
 			{ logger } as never,
-			{
-				waitTimeoutMs: options?.waitTimeoutMs ?? 240,
-				pollIntervalMs: options?.pollIntervalMs ?? 20,
-			},
-		);
+		).configureTimingsForTest({
+			waitTimeoutMs: options?.waitTimeoutMs ?? 240,
+			pollIntervalMs: options?.pollIntervalMs ?? 20,
+		});
 		const limitMock = vi.fn(options?.rateLimitFn ?? (async () => null));
 		const user = options && 'user' in options
 			? options.user
@@ -106,6 +113,34 @@ describe('ApiCallService + ApiIdempotencyService Redis Idempotency-Key gateway',
 		services.push(service);
 		return { redis, limitMock, service };
 	}
+
+	test('resolves ApiIdempotencyService and ApiCallService cleanly through NestJS TestingModule DI container', async () => {
+		const logger = { warn: vi.fn(), write: vi.fn(), debug: vi.fn() };
+		const moduleRef = await Test.createTestingModule({
+			providers: [
+				ApiIdempotencyService,
+				ApiCallService,
+				{ provide: DI.redis, useValue: new FakeRedis() },
+				{ provide: DI.meta, useValue: { enableIpLogging: false, rootUserId: 'root' } },
+				{ provide: DI.config, useValue: { enableIpRateLimit: false } },
+				{ provide: DI.userIpsRepository, useValue: {} },
+				{ provide: ApiLoggerService, useValue: { logger } },
+				{ provide: AuthenticateService, useValue: { authenticate: vi.fn() } },
+				{ provide: RateLimiterService, useValue: { limit: vi.fn() } },
+				{ provide: RoleService, useValue: { getUserPolicy: vi.fn(), getUserRoles: vi.fn() } },
+				{ provide: TelemetryService, useValue: { startSpan: (_n: string, fn: () => unknown) => fn(), captureMessage: vi.fn() } },
+			],
+		}).compile();
+
+		try {
+			const idempotency = moduleRef.get(ApiIdempotencyService);
+			const apiCall = moduleRef.get(ApiCallService);
+			expect(idempotency).toBeInstanceOf(ApiIdempotencyService);
+			expect(apiCall).toBeInstanceOf(ApiCallService);
+		} finally {
+			await moduleRef.close();
+		}
+	});
 
 	test('touches zero Redis keys when Idempotency-Key header is absent and rejects malformed keys with 422', async () => {
 		const { redis, service } = setup();

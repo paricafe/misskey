@@ -121,17 +121,24 @@ function throwInProgressError(): never {
 @Injectable()
 export class ApiIdempotencyService {
 	private logger: Logger;
-	private readonly waitTimeoutMs: number;
-	private readonly pollIntervalMs: number;
+	private waitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS;
+	private pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
 
 	constructor(
 		@Inject(DI.redis) private redisClient: Redis.Redis,
 		apiLoggerService: ApiLoggerService,
-		options?: { waitTimeoutMs?: number; pollIntervalMs?: number },
 	) {
 		this.logger = apiLoggerService.logger;
-		this.waitTimeoutMs = options?.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
-		this.pollIntervalMs = options?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+	}
+
+	public configureTimingsForTest(options: { waitTimeoutMs?: number; pollIntervalMs?: number }): this {
+		if (options.waitTimeoutMs !== undefined) {
+			this.waitTimeoutMs = options.waitTimeoutMs;
+		}
+		if (options.pollIntervalMs !== undefined) {
+			this.pollIntervalMs = options.pollIntervalMs;
+		}
+		return this;
 	}
 
 	private makeRedisKey(userId: MiUser['id'], key: string): string {
