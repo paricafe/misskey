@@ -72,11 +72,12 @@ function setup(polls: MiPoll[] = [], votes: MiPollVote[] = [], buffers?: Map<str
 	const userFollowingsCache = {
 		fetch: vi.fn(async (_userId: string): Promise<Record<string, unknown>> => ({})),
 	};
+	const userEntityService = {
+		pack: vi.fn(async (id: string) => ({ id })),
+		packMany: vi.fn(async (ids: string[]) => ids.map(id => ({ id }))),
+	};
 	const services: Record<string, unknown> = {
-		UserEntityService: {
-			pack: vi.fn(async (id: string) => ({ id })),
-			packMany: vi.fn(async (ids: string[]) => ids.map(id => ({ id }))),
-		},
+		UserEntityService: userEntityService,
 		DriveFileEntityService: { packManyByIds: vi.fn(async () => []) },
 		CacheService: { userFollowingsCache },
 		CustomEmojiService: {
@@ -103,7 +104,7 @@ function setup(polls: MiPoll[] = [], votes: MiPollVote[] = [], buffers?: Map<str
 		{} as ChannelsRepository,
 	);
 	service.onModuleInit();
-	return { service, pollsRepository, pollVotesRepository, notesRepository, noteReactionsRepository, userFollowingsCache };
+	return { service, pollsRepository, pollVotesRepository, notesRepository, noteReactionsRepository, userFollowingsCache, userEntityService };
 }
 
 const me = { id: 'viewer' };
@@ -318,5 +319,32 @@ describe('NoteEntityService edit history', () => {
 			'old-public',
 		]);
 		expect(authorView.history?.every(rev => !('visibility' in rev) && !('visibleUserIds' in rev))).toBe(true);
+	});
+
+	test('does not query history for hidden notes and avoids unhandled rejections when history lookup fails', async () => {
+		const unhandled: unknown[] = [];
+		const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+		process.on('unhandledRejection', onUnhandled);
+		try {
+			const { service, notesRepository, userEntityService } = setup();
+			notesRepository.findOne.mockRejectedValueOnce(new Error('history query failed'));
+
+			const hidden = note('hidden-err', { hasPoll: false, visibility: 'specified', visibleUserIds: [] });
+			const packedHidden = await service.pack(hidden, me, { withHistory: true });
+			await new Promise(resolve => setTimeout(resolve, 20));
+			expect(packedHidden.isHidden).toBe(true);
+			expect(packedHidden.history).toBeUndefined();
+			expect(notesRepository.findOne).not.toHaveBeenCalled();
+
+			userEntityService.pack.mockImplementationOnce(async () => {
+				await new Promise(resolve => setTimeout(resolve, 20));
+				return { id: 'author' };
+			});
+			await expect(service.pack(note('visible-err', { hasPoll: false }), me, { withHistory: true })).rejects.toThrow('history query failed');
+			await new Promise(resolve => setTimeout(resolve, 20));
+			expect(unhandled).toEqual([]);
+		} finally {
+			process.off('unhandledRejection', onUnhandled);
+		}
 	});
 });

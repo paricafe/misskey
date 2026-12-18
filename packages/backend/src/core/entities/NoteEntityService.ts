@@ -402,10 +402,6 @@ export class NoteEntityService implements OnModuleInit {
 			detail, skipHide: opts.skipHide, withReactionAndUserPairCache: opts.withReactionAndUserPairCache, _hint_: opts._hint_,
 		});
 
-		const rawHistoryPromise = opts.withHistory
-			? this.notesRepository.findOne({ where: { id: note.id }, select: { id: true, history: true } }).then(r => r?.history ?? null)
-			: undefined;
-
 		const packed: Packed<'Note'> = await awaitAll({
 			id: note.id,
 			createdAt: isoIdDate(this.idService, note.id),
@@ -456,9 +452,10 @@ export class NoteEntityService implements OnModuleInit {
 			this.hideNote(packed);
 			return packed;
 		}
-		if (rawHistoryPromise !== undefined) {
+		if (opts.withHistory) {
+			const rawHistory = (await this.notesRepository.findOne({ where: { id: note.id }, select: { id: true, history: true } }))?.history ?? null;
 			packed.history = await this.filterVisibleHistory(
-				await rawHistoryPromise,
+				rawHistory,
 				note,
 				packed,
 				meId,
