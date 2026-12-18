@@ -5,14 +5,14 @@
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ACCOUNT_DEVICE_STATE_KEY, readStoredAccounts } from '@@/js/stored-accounts.js';
-import { initializeAccountStorage, removeAccount, login, switchAccount, refreshCurrentAccount } from '@/accounts.js';
+import { initializeAccountStorage, removeAccount, login, switchAccount, refreshCurrentAccount, clearUnreadNotifications } from '@/accounts.js';
 import { getAccountFromId } from '@/utility/get-account-from-id.js';
 
 const mocks = vi.hoisted(() => ({
 	db: new Map<string, unknown>(),
 	state: { accountHost: '', accountTokens: {} as Record<string, string>, accountInfos: {} as Record<string, unknown> },
 	accounts: [] as [string, { id: string; username: string }][],
-	currentAccount: null as { id: string; token: string } | null,
+	currentAccount: null as { id: string; token: string; hasUnreadNotification?: boolean; unreadNotificationsCount?: number } | null,
 	signout: vi.fn(),
 }));
 
@@ -160,4 +160,34 @@ test('merges missing legacy tokens for known accounts before deleting legacy key
 		'local.example/bob': 'bob-legacy',
 	});
 	expect(mocks.db.has('accounts')).toBe(false);
+});
+
+test('in-flight refreshCurrentAccount does not overwrite notifications cleared after refresh started', async () => {
+	mocks.currentAccount = {
+		id: 'alice',
+		token: 'alice-token',
+		hasUnreadNotification: false,
+		unreadNotificationsCount: 0,
+	};
+	const deferred = Promise.withResolvers<Response>();
+	vi.stubGlobal('fetch', vi.fn().mockReturnValue(deferred.promise));
+
+	const refreshPromise = refreshCurrentAccount();
+	clearUnreadNotifications();
+
+	deferred.resolve(new Response(JSON.stringify({
+		id: 'alice',
+		username: 'alice',
+		hasUnreadNotification: true,
+		unreadNotificationsCount: 3,
+	}), {
+		status: 200,
+		headers: { 'Content-Type': 'application/json' },
+	}));
+
+	await refreshPromise;
+	expect(mocks.currentAccount).toMatchObject({
+		hasUnreadNotification: false,
+		unreadNotificationsCount: 0,
+	});
 });

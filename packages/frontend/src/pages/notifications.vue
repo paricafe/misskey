@@ -25,6 +25,7 @@ import { notificationTypes } from 'misskey-js';
 import type { PageHeaderItem } from '@/types/page-header.js';
 import MkStreamingNotificationsTimeline from '@/components/MkStreamingNotificationsTimeline.vue';
 import MkNotesTimeline from '@/components/MkNotesTimeline.vue';
+import { clearUnreadNotifications } from '@/accounts.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
@@ -72,7 +73,9 @@ const headerActions = computed<PageHeaderItem[]>(() => ([tab.value === 'all' ? {
 	text: i18n.ts.markAllAsRead,
 	icon: 'ti ti-check',
 	handler: () => {
-		os.apiWithDialog('notifications/mark-all-as-read', {});
+		os.apiWithDialog('notifications/mark-all-as-read', {}).then(() => {
+			clearUnreadNotifications();
+		});
 	},
 } : undefined] as (PageHeaderItem | undefined)[]).filter(x => x !== undefined));
 

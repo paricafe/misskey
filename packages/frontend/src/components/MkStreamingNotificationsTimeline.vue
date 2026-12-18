@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
-	<div v-else-if="paginator.items.value.length === 0" key="_empty_">
+	<div v-else-if="paginator.items.value.length === 0" key="_empty_" ref="emptyEl">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotifications"/></slot>
 	</div>
 
@@ -41,7 +41,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onUnmounted, onMounted, computed, provide, useTemplateRef, markRaw, watch } from 'vue';
+import { onUnmounted, onMounted, onActivated, onDeactivated, nextTick, computed, provide, useTemplateRef, markRaw, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { notificationTypes } from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
@@ -51,6 +51,9 @@ import XNotification from '@/components/MkNotification.vue';
 import MkNote from '@/components/MkNote.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import { DI } from '@/di.js';
+import { $i } from '@/i.js';
+import { clearUnreadNotifications } from '@/accounts.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { useStream } from '@/stream.js';
 import { i18n } from '@/i18n.js';
@@ -65,6 +68,22 @@ const props = defineProps<{
 }>();
 
 const rootEl = useTemplateRef('rootEl');
+const emptyEl = useTemplateRef('emptyEl');
+let isDeactivated = false;
+let hasUnacknowledgedStreamNotification = false;
+
+function isTimelineActivelyVisible(): boolean {
+	if (isDeactivated || window.document.visibilityState !== 'visible') return false;
+	const el = rootEl.value ?? emptyEl.value;
+	if (!el || !el.isConnected) return false;
+	let cur: HTMLElement | null = el;
+	while (cur) {
+		const style = window.getComputedStyle(cur);
+		if (style.display === 'none' || style.visibility === 'hidden') return false;
+		cur = cur.parentElement;
+	}
+	return true;
+}
 
 const paginator = prefer.s.useGroupedNotifications ? markRaw(new Paginator('i/notifications-grouped', {
 	limit: 20,
@@ -106,8 +125,43 @@ const POLLING_INTERVAL =
 	prefer.s.pollingInterval === 3 ? MIN_POLLING_INTERVAL :
 	MIN_POLLING_INTERVAL;
 
+function acknowledgeVisibleNotifications(options?: { syncServer?: boolean }) {
+	if (paginator.fetching.value || paginator.error.value) return;
+	if (!isTimelineActivelyVisible()) return;
+
+	const hadUnread = Boolean(
+		hasUnacknowledgedStreamNotification
+		|| $i?.hasUnreadNotification
+		|| ($i?.unreadNotificationsCount ?? 0) > 0,
+	);
+	hasUnacknowledgedStreamNotification = false;
+
+	if (options?.syncServer && hadUnread) {
+		if (store.s.realtimeMode) {
+			useStream().send('readNotification');
+		} else {
+			void misskeyApi('notifications/mark-all-as-read', {}).catch(() => {});
+		}
+	}
+
+	clearUnreadNotifications();
+}
+
+watch([paginator.fetching, paginator.refreshing, paginator.fetchingNewer], ([fetching, refreshing, fetchingNewer]) => {
+	if (!fetching && !refreshing && !fetchingNewer && !paginator.error.value) {
+		acknowledgeVisibleNotifications({ syncServer: true });
+	}
+}, { flush: 'post' });
+
+watch(() => Boolean($i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?? 0) > 0), (hasUnread) => {
+	if (hasUnread) {
+		acknowledgeVisibleNotifications({ syncServer: true });
+	}
+}, { flush: 'post' });
+
 if (!store.s.realtimeMode) {
 	useInterval(async () => {
+		if (!isTimelineActivelyVisible()) return;
 		paginator.fetchNewer({
 			toQueue: false,
 		});
@@ -159,8 +213,9 @@ watch(visibility, () => {
 		if (isTop()) {
 			releaseQueue();
 		}
+		acknowledgeVisibleNotifications({ syncServer: true });
 	}
-});
+}, { flush: 'post' });
 
 let pendingNotifications: Misskey.entities.Notification[] = [];
 let notificationFrame: number | null = null;
@@ -181,10 +236,14 @@ function flushNotifications() {
 
 function onNotification(notification: Misskey.entities.Notification) {
 	const isMuted = props.excludeTypes ? props.excludeTypes.includes(notification.type as typeof notificationTypes[number]) : false;
-	if (isMuted || window.document.visibilityState === 'visible') {
+	if (isTimelineActivelyVisible()) {
+		hasUnacknowledgedStreamNotification = false;
 		if (store.s.realtimeMode) {
 			useStream().send('readNotification');
 		}
+		clearUnreadNotifications();
+	} else {
+		hasUnacknowledgedStreamNotification = true;
 	}
 
 	if (!isMuted) {
@@ -192,6 +251,12 @@ function onNotification(notification: Misskey.entities.Notification) {
 		if (notificationFrame == null) {
 			notificationFrame = window.requestAnimationFrame(flushNotifications);
 		}
+	}
+}
+
+function onWindowResize() {
+	if (hasUnacknowledgedStreamNotification || $i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?? 0) > 0) {
+		acknowledgeVisibleNotifications({ syncServer: true });
 	}
 }
 
@@ -203,6 +268,8 @@ let connection: Misskey.IChannelConnection<Misskey.Channels['main']> | null = nu
 let detachStreamRecovery: (() => void) | null = null;
 
 onMounted(() => {
+	isDeactivated = false;
+	window.addEventListener('resize', onWindowResize, { passive: true });
 	paginator.init();
 
 	if (paginator.computedParams) {
@@ -261,7 +328,34 @@ onMounted(() => {
 	}
 });
 
+onActivated(() => {
+	isDeactivated = false;
+	if (isTop() && paginator.queuedAheadItemsCount.value > 0) {
+		paginator.releaseQueue();
+	}
+	const needsSync = Boolean(
+		hasUnacknowledgedStreamNotification
+		|| $i?.hasUnreadNotification
+		|| ($i?.unreadNotificationsCount ?? 0) > 0,
+	);
+	if (needsSync && !paginator.fetching.value) {
+		if (paginator.items.value.length > 0) {
+			void paginator.fetchNewer({ catchUp: true, trim: true });
+		} else {
+			void paginator.init();
+		}
+	}
+	void nextTick(() => {
+		acknowledgeVisibleNotifications({ syncServer: true });
+	});
+});
+
+onDeactivated(() => {
+	isDeactivated = true;
+});
+
 onUnmounted(() => {
+	window.removeEventListener('resize', onWindowResize);
 	detachStreamRecovery?.();
 	detachStreamRecovery = null;
 	if (connection) connection.dispose();

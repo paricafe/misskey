@@ -174,7 +174,23 @@ export function replaceCurrentAccountData(accountData: Misskey.entities.MeDetail
 	miLocalStorage.setItem('account', JSON.stringify($i));
 }
 
+let notificationReadVersion = 0;
+let notificationUnreadVersion = 0;
+
+export function clearUnreadNotifications() {
+	notificationReadVersion += 1;
+	updateCurrentAccount({
+		hasUnreadNotification: false,
+		unreadNotificationsCount: 0,
+	});
+}
+
 export function updateCurrentAccount(accountData: Partial<Misskey.entities.MeDetailed>) {
+	if (accountData.hasUnreadNotification === true) {
+		notificationUnreadVersion += 1;
+	} else if (accountData.hasUnreadNotification === false) {
+		notificationReadVersion += 1;
+	}
 	if (!$i) return;
 	let changed = false;
 	for (const [key, value] of Object.entries(accountData)) {
@@ -197,7 +213,27 @@ export async function refreshCurrentAccount() {
 	if (!$i) return;
 	if (refreshAccountInFlight) return refreshAccountInFlight;
 	const me = $i;
-	const pending = fetchAccount($i.token, $i.id).then(replaceCurrentAccountData).catch(async reason => {
+	const readVersionAtStart = notificationReadVersion;
+	const unreadVersionAtStart = notificationUnreadVersion;
+	const pending = fetchAccount($i.token, $i.id).then((accountData) => {
+		if (notificationReadVersion !== readVersionAtStart && notificationUnreadVersion === unreadVersionAtStart) {
+			replaceCurrentAccountData({
+				...accountData,
+				hasUnreadNotification: false,
+				unreadNotificationsCount: 0,
+			});
+			return;
+		}
+		if (notificationUnreadVersion !== unreadVersionAtStart && $i?.hasUnreadNotification) {
+			replaceCurrentAccountData({
+				...accountData,
+				hasUnreadNotification: true,
+				unreadNotificationsCount: Math.max(accountData.unreadNotificationsCount, $i.unreadNotificationsCount),
+			});
+			return;
+		}
+		replaceCurrentAccountData(accountData);
+	}).catch(async reason => {
 		if (reason === isAccountDeleted) {
 			await removeAccount(host, me.id);
 			const nextToken = Object.entries(store.s.accountTokens).find(([key]) => key.startsWith(host + '/'))?.[1];
