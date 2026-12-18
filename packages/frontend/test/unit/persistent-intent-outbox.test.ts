@@ -430,4 +430,62 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 		tabA.dispose();
 		tabB.dispose();
 	});
+
+	test('late 502 from an older tab A request does not retry and overwrite a newer confirmed reaction from tab B', async () => {
+		const gateA = Promise.withResolvers<void>();
+		const calls: Array<{ tab: 'A' | 'B'; reaction: string }> = [];
+		let serverReaction: string | null = null;
+		let failAFirst = true;
+
+		const tabA = createNoteReactionOutbox({
+			sendCreate: async ({ reaction }) => {
+				calls.push({ tab: 'A', reaction });
+				if (failAFirst) {
+					failAFirst = false;
+					await gateA.promise;
+					throw { httpStatus: 502, code: 'PROXY_GATEWAY_ERROR' };
+				}
+				serverReaction = reaction;
+			},
+			sendDelete: async () => {},
+		});
+		const tabB = createNoteReactionOutbox({
+			sendCreate: async ({ reaction }) => {
+				calls.push({ tab: 'B', reaction });
+				serverReaction = reaction;
+			},
+			sendDelete: async () => {},
+		});
+
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+
+		// Tab A dispatches 👍 (hangs in flight before failing with 502)
+		tabA.enqueue({ targetKey: 'note-reverse', currentConfirmed: null, desired: '👍' });
+		await vi.advanceTimersByTimeAsync(1);
+
+		// Tab B updates to 🎉 and converges immediately, clearing storage
+		tabB.enqueue({ targetKey: 'note-reverse', currentConfirmed: null, desired: '🎉' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(serverReaction).toBe('🎉');
+		expect(window.localStorage.getItem(storageKey)).toBeNull();
+
+		// Deliver cross-tab removal event to Tab A while 👍 is still in flight
+		window.dispatchEvent(new StorageEvent('storage', {
+			key: storageKey,
+			newValue: null,
+		}));
+
+		// Tab A's older 👍 request now fails with 502; it must NOT schedule a retry
+		gateA.resolve();
+		await vi.advanceTimersByTimeAsync(10_000);
+
+		expect(serverReaction).toBe('🎉');
+		expect(tabA.isPending('note-reverse')).toBe(false);
+		expect(tabB.isPending('note-reverse')).toBe(false);
+		expect(window.localStorage.getItem(storageKey)).toBeNull();
+		expect(calls.map((c) => `${c.tab}:${c.reaction}`)).toEqual(['A:👍', 'B:🎉']);
+
+		tabA.dispose();
+		tabB.dispose();
+	});
 });
