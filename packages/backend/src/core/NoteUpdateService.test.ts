@@ -1093,5 +1093,41 @@ describe(NoteUpdateService, () => {
 		});
 		expect(updatedFollowersWiden.visibility).toBe('followers');
 		expect(updatedFollowersWiden.visibleUserIds).toEqual([]);
+
+		// Narrowing specified recipients removes dropped users while rejecting newly added outsiders.
+		const specNarrowFixture = createService(legacySpecified);
+		specNarrowFixture.channelsRepository.findOne.mockResolvedValue({ id: 'ch-broadcast', broadcastToPublicTimeline: true });
+		const updatedSpecNarrow = await specNarrowFixture.service.update(remoteUser, legacySpecified, {
+			text: 'Narrowed to recipient-1 only',
+			cw: null,
+			apMentions: [],
+			visibility: 'specified',
+			visibleUserIds: ['recipient-1', 'outsider-3'],
+			updatedAt: new Date('2025-02-05T00:00:00.000Z'),
+		});
+		expect(updatedSpecNarrow.visibility).toBe('specified');
+		expect(updatedSpecNarrow.visibleUserIds).toEqual(['recipient-1']);
+		expect(specNarrowFixture.notesRepository.update).toHaveBeenCalledWith(
+			{ id: legacySpecified.id },
+			expect.objectContaining({ visibility: 'specified', visibleUserIds: ['recipient-1'] }),
+		);
+
+		// Narrowing legacy followers channel note to specified removes original followers.
+		const followersNarrowFixture = createService(legacyFollowers);
+		followersNarrowFixture.channelsRepository.findOne.mockResolvedValue({ id: 'ch-broadcast', broadcastToPublicTimeline: true });
+		const updatedFollowersNarrow = await followersNarrowFixture.service.update(remoteUser, legacyFollowers, {
+			text: 'Narrowed to bob only',
+			cw: null,
+			apMentions: [],
+			visibility: 'specified',
+			visibleUserIds: ['bob'],
+			updatedAt: new Date('2025-02-06T00:00:00.000Z'),
+		});
+		expect(updatedFollowersNarrow.visibility).toBe('specified');
+		expect(updatedFollowersNarrow.visibleUserIds).toEqual(['bob']);
+		expect(followersNarrowFixture.notesRepository.update).toHaveBeenCalledWith(
+			{ id: legacyFollowers.id },
+			expect.objectContaining({ visibility: 'specified', visibleUserIds: ['bob'] }),
+		);
 	});
 });

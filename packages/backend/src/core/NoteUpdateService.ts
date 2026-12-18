@@ -204,8 +204,10 @@ export class NoteUpdateService {
 				: null;
 			const patch = {
 				updatedAt, fileIds, history: [...history], cw, text, tags, emojis, mentions, mentionedRemoteUsers,
-				...(data.visibility !== undefined && resolvedAudience != null ? { visibility: resolvedAudience.visibility } : {}),
-				...(data.visibleUserIds !== undefined && resolvedAudience != null ? { visibleUserIds: resolvedAudience.visibleUserIds } : {}),
+				...(resolvedAudience != null ? {
+					visibility: resolvedAudience.visibility,
+					visibleUserIds: resolvedAudience.visibleUserIds,
+				} : {}),
 			};
 			await repo.update({ id: lockedNote.id }, {
 				...patch,
@@ -328,11 +330,31 @@ export class NoteUpdateService {
 		let visibleUserIds = data.visibleUserIds ?? note.visibleUserIds;
 		if (note.channelId == null) return { visibility, visibleUserIds };
 
-		// Never widen legacy followers/specified channel notes to home/public or drop their recipients.
-		if (note.visibility !== 'public' && note.visibility !== 'home') {
+		// Never widen legacy followers/specified channel notes to home/public,
+		// while still honoring audience narrowing (removing recipients or followers -> specified).
+		if (note.visibility === 'specified') {
+			if ((data.visibility === undefined || data.visibility === 'specified') && data.visibleUserIds !== undefined) {
+				const allowed = new Set(note.visibleUserIds);
+				return {
+					visibility: 'specified',
+					visibleUserIds: [...new Set(data.visibleUserIds.filter(id => allowed.has(id)))],
+				};
+			}
 			return {
-				visibility: note.visibility,
-				visibleUserIds: note.visibility === 'specified' ? [...note.visibleUserIds] : [],
+				visibility: 'specified',
+				visibleUserIds: [...note.visibleUserIds],
+			};
+		}
+		if (note.visibility === 'followers') {
+			if (data.visibility === 'specified') {
+				return {
+					visibility: 'specified',
+					visibleUserIds: [...new Set(data.visibleUserIds ?? [])],
+				};
+			}
+			return {
+				visibility: 'followers',
+				visibleUserIds: [],
 			};
 		}
 
