@@ -584,4 +584,102 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 		tabA.dispose();
 		tabB.dispose();
 	});
+
+	test('operating on another note in tab A does not resurrect a note already settled by tab B before StorageEvent arrives', async () => {
+		const gateA1 = Promise.withResolvers<void>();
+		let serverNote1: string | null = null;
+		const calls: Array<{ tab: 'A' | 'B'; noteId: string; reaction: string }> = [];
+
+		const tabA = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, reaction }) => {
+				calls.push({ tab: 'A', noteId, reaction });
+				if (noteId === 'note-settled') {
+					await gateA1.promise;
+					throw { httpStatus: 502, code: 'PROXY_GATEWAY_ERROR' };
+				}
+			},
+			sendDelete: async () => {},
+		});
+		const tabB = createNoteReactionOutbox({
+			sendCreate: async ({ noteId, reaction }) => {
+				calls.push({ tab: 'B', noteId, reaction });
+				if (noteId === 'note-settled') serverNote1 = reaction;
+			},
+			sendDelete: async () => {},
+		});
+
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+
+		tabA.enqueue({ targetKey: 'note-settled', currentConfirmed: null, desired: '👍' });
+		await vi.advanceTimersByTimeAsync(1);
+
+		// Tab B writes 🎉 and settles it immediately, removing note-settled from localStorage.
+		tabB.enqueue({ targetKey: 'note-settled', currentConfirmed: null, desired: '🎉' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(serverNote1).toBe('🎉');
+		expect(window.localStorage.getItem(storageKey)).toBeNull();
+
+		// Tab A writes an unrelated note before processing Tab B's StorageEvent; must NOT resurrect 👍.
+		tabA.enqueue({ targetKey: 'note-other', currentConfirmed: null, desired: '🤔' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(window.localStorage.getItem(storageKey)).toBeNull();
+
+		// Tab A's stale 👍 returns 502 late; must NOT retry or overwrite 🎉.
+		gateA1.resolve();
+		await vi.advanceTimersByTimeAsync(2_000);
+
+		expect(serverNote1).toBe('🎉');
+		expect(tabA.isPending('note-settled')).toBe(false);
+		expect(calls).toEqual([
+			{ tab: 'A', noteId: 'note-settled', reaction: '👍' },
+			{ tab: 'B', noteId: 'note-settled', reaction: '🎉' },
+			{ tab: 'A', noteId: 'note-other', reaction: '🤔' },
+		]);
+
+		tabA.dispose();
+		tabB.dispose();
+	});
+
+	test('backfills localStorage on retry after QuotaExceededError recovers so an ungraceful restart keeps the latest reaction', async () => {
+		let networkRecovered = false;
+		let serverNote: string | null = null;
+		const storageKey = makePersistentOutboxStorageKey(NOTE_REACTION_OUTBOX_NAMESPACE, 'acc-1');
+
+		const tabA = createNoteReactionOutbox({
+			sendCreate: async ({ reaction }) => {
+				if (!networkRecovered) throw { httpStatus: 502, code: 'PROXY_GATEWAY_ERROR' };
+				serverNote = reaction;
+			},
+			sendDelete: async () => {},
+		});
+
+		tabA.enqueue({ targetKey: 'note-recover', currentConfirmed: null, desired: '👍' });
+		await vi.advanceTimersByTimeAsync(1);
+
+		const quotaSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new DOMException('Quota exceeded', 'QuotaExceededError');
+		});
+		tabA.enqueue({ targetKey: 'note-recover', currentConfirmed: null, desired: '🎉' });
+		await vi.advanceTimersByTimeAsync(1);
+		quotaSpy.mockRestore();
+
+		// Subsequent retry while network is still down backfills 🎉 into recovered localStorage.
+		await vi.advanceTimersByTimeAsync(2_000);
+		const persisted = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as Array<{ targetKey: string; desired: string }>;
+		expect(persisted.find((r) => r.targetKey === 'note-recover')?.desired).toBe('🎉');
+
+		// Simulate ungraceful restart (no pagehide) after network recovers.
+		tabA.dispose();
+		networkRecovered = true;
+		const tabB = createNoteReactionOutbox({
+			sendCreate: async ({ reaction }) => {
+				serverNote = reaction;
+			},
+			sendDelete: async () => {},
+		});
+		await vi.advanceTimersByTimeAsync(100);
+
+		expect(serverNote).toBe('🎉');
+		tabB.dispose();
+	});
 });
