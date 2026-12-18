@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import WS from 'vitest-websocket-mock';
-import Stream from '../src/streaming.js';
+import Stream, { Connection as ChannelConnection } from '../src/streaming.js';
 
 describe('Streaming', () => {
 	test('useChannel', async () => {
@@ -283,6 +283,49 @@ describe('Streaming', () => {
 			stream.close();
 			server.close();
 		}
+	});
+
+	test('queues messages sent on an existing shared channel inside an early synchronous _disconnected_ listener', async () => {
+		const server = new WS('wss://misskey.test/streaming');
+		const stream = new Stream('https://misskey.test', null, {
+			minReconnectionDelay: 20,
+			maxReconnectionDelay: 50,
+		});
+
+		try {
+			let queueStats: ReturnType<Stream['useChannel']> | null = null;
+			// Register _disconnected_ BEFORE creating the shared channel so this listener runs first.
+			stream.once('_disconnected_', () => {
+				queueStats?.send('requestLog', { id: 'sync-disc', length: 50 });
+			});
+
+			const socket = await server.connected;
+			queueStats = stream.useChannel('queueStats');
+			const initialConnect = JSON.parse(await server.nextMessage as string);
+			expect(initialConnect.type).toBe('connect');
+
+			socket.close();
+
+			const first = JSON.parse(await server.nextMessage as string);
+			const second = JSON.parse(await server.nextMessage as string);
+			expect([first.type, second.type]).toEqual(['connect', 'ch']);
+			expect(first.body.channel).toBe('queueStats');
+			expect(second.body.id).toBe(first.body.id);
+			expect(second.body.type).toBe('requestLog');
+
+			queueStats.dispose();
+		} finally {
+			stream.close();
+			server.close();
+		}
+	});
+
+	test('external subclasses of ChannelConnection remain assignable without implementing extra abstract members', () => {
+		class CustomConnection extends ChannelConnection {
+			public id = 'custom-1';
+			public dispose(): void {}
+		}
+		expect(CustomConnection).toBeDefined();
 	});
 
 });

@@ -132,7 +132,8 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 		let pool = this.sharedConnectionPoolsByChannel.get(channel);
 
 		if (pool == null) {
-			pool = new Pool(this, channel, this.genId());
+			const poolId = this.genId();
+			pool = new Pool(this, channel, poolId, () => this.flushSharedPoolMessages(poolId));
 			this.sharedConnectionPoolsByChannel.set(channel, pool);
 		}
 
@@ -162,11 +163,11 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 		this.sharedConnectionPoolsByChannel.delete(pool.channel);
 	}
 
-	public flushSharedChannelMessages(poolId: string): void {
+	private flushSharedPoolMessages(poolId: string): void {
 		const list = this.sharedConnectionsById.get(poolId);
 		if (!list) return;
 		for (const conn of [...list]) {
-			conn.flushPendingMessages();
+			flushChannelMessages(conn, this);
 		}
 	}
 
@@ -209,6 +210,7 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 	private onClose(): void {
 		if (this.state === 'connected') {
 			this.state = 'reconnecting';
+			for (const p of this.sharedConnectionPoolsByChannel.values()) p.markDisconnected();
 			for (const c of this.nonSharedConnectionsById.values()) c.markDisconnected();
 			this.emit('_disconnected_');
 		}
@@ -302,6 +304,39 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 }
 
 const MAX_PENDING_CHANNEL_MESSAGES = 100;
+const channelPendingMessages = new WeakMap<Connection<any>, Array<{ type: string; body: unknown }>>();
+const channelConnectedPredicates = new WeakMap<Connection<any>, () => boolean>();
+
+function enqueueChannelMessage(conn: Connection<any>, type: string, body: unknown): void {
+	let queue = channelPendingMessages.get(conn);
+	if (!queue) {
+		queue = [];
+		channelPendingMessages.set(conn, queue);
+	}
+	if (queue.length >= MAX_PENDING_CHANNEL_MESSAGES) {
+		queue.shift();
+	}
+	queue.push({ type, body });
+}
+
+function flushChannelMessages(conn: Connection<any>, stream: Stream): void {
+	const isConnected = channelConnectedPredicates.get(conn);
+	if (isConnected && !isConnected()) return;
+	const queue = channelPendingMessages.get(conn);
+	if (!queue || queue.length === 0) return;
+	const pending = queue.splice(0, queue.length);
+	for (const msg of pending) {
+		stream.send('ch', {
+			id: conn.id,
+			type: msg.type,
+			body: msg.body,
+		});
+	}
+}
+
+function clearChannelMessages(conn: Connection<any>): void {
+	channelPendingMessages.delete(conn);
+}
 
 class Pool {
 	public channel: string;
@@ -310,13 +345,13 @@ class Pool {
 	public users = 0;
 	private disposeTimerId: ReturnType<typeof setTimeout> | null = null;
 	private _isConnected = false;
+	private readonly onConnected: () => void;
 
 	public get isConnected(): boolean {
 		return this._isConnected;
 	}
 
-	constructor(stream: Stream, channel: string, id: string) {
-		this.onStreamDisconnected = this.onStreamDisconnected.bind(this);
+	constructor(stream: Stream, channel: string, id: string, onConnected: () => void) {
 		this.inc = this.inc.bind(this);
 		this.dec = this.dec.bind(this);
 		this.markDisconnected = this.markDisconnected.bind(this);
@@ -326,12 +361,7 @@ class Pool {
 		this.channel = channel;
 		this.stream = stream;
 		this.id = id;
-
-		this.stream.on('_disconnected_', this.onStreamDisconnected);
-	}
-
-	private onStreamDisconnected(): void {
-		this.markDisconnected();
+		this.onConnected = onConnected;
 	}
 
 	public markDisconnected(): void {
@@ -368,11 +398,10 @@ class Pool {
 			channel: this.channel,
 			id: this.id,
 		});
-		this.stream.flushSharedChannelMessages(this.id);
+		this.onConnected();
 	}
 
 	private disconnect(): void {
-		this.stream.off('_disconnected_', this.onStreamDisconnected);
 		if (this._isConnected && this.stream.state !== 'reconnecting') {
 			this.stream.send('disconnect', { id: this.id });
 		}
@@ -400,9 +429,6 @@ export abstract class Connection<Channel extends AnyOf<Channels> = AnyOf<Channel
 	public name?: string;
 	public inCount = 0;
 	public outCount = 0;
-	private pendingMessages: Array<{ type: string; body: unknown }> = [];
-
-	protected abstract get isChannelConnected(): boolean;
 
 	constructor(stream: Stream, channel: string, name?: string) {
 		super();
@@ -417,11 +443,9 @@ export abstract class Connection<Channel extends AnyOf<Channels> = AnyOf<Channel
 	}
 
 	public send<T extends keyof Channel['receives']>(type: T, body: Channel['receives'][T]): void {
-		if (!this.isChannelConnected) {
-			if (this.pendingMessages.length >= MAX_PENDING_CHANNEL_MESSAGES) {
-				this.pendingMessages.shift();
-			}
-			this.pendingMessages.push({ type: String(type), body });
+		const isConnected = channelConnectedPredicates.get(this);
+		if (isConnected && !isConnected()) {
+			enqueueChannelMessage(this, String(type), body);
 			this.outCount++;
 			return;
 		}
@@ -435,22 +459,6 @@ export abstract class Connection<Channel extends AnyOf<Channels> = AnyOf<Channel
 		this.outCount++;
 	}
 
-	public flushPendingMessages(): void {
-		if (!this.isChannelConnected || this.pendingMessages.length === 0) return;
-		const queued = this.pendingMessages.splice(0, this.pendingMessages.length);
-		for (const msg of queued) {
-			this.stream.send('ch', {
-				id: this.id,
-				type: msg.type,
-				body: msg.body,
-			});
-		}
-	}
-
-	protected clearPendingMessages(): void {
-		this.pendingMessages.length = 0;
-	}
-
 	public abstract dispose(): void;
 }
 
@@ -461,21 +469,18 @@ class SharedConnection<Channel extends AnyOf<Channels> = AnyOf<Channels>> extend
 		return this.pool.id;
 	}
 
-	protected get isChannelConnected(): boolean {
-		return this.pool.isConnected;
-	}
-
 	constructor(stream: Stream, channel: string, pool: Pool, name?: string) {
 		super(stream, channel, name);
 
 		this.dispose = this.dispose.bind(this);
 
 		this.pool = pool;
+		channelConnectedPredicates.set(this, () => this.pool.isConnected);
 		this.pool.inc();
 	}
 
 	public dispose(): void {
-		this.clearPendingMessages();
+		clearChannelMessages(this);
 		this.pool.dec();
 		this.removeAllListeners();
 		this.stream.removeSharedConnection(this as unknown as SharedConnection);
@@ -487,10 +492,6 @@ class NonSharedConnection<Channel extends AnyOf<Channels> = AnyOf<Channels>> ext
 	protected params: Channel['params'];
 	private _isConnected = false;
 
-	protected get isChannelConnected(): boolean {
-		return this._isConnected;
-	}
-
 	constructor(stream: Stream, channel: string, id: string, params: Channel['params']) {
 		super(stream, channel);
 
@@ -500,6 +501,7 @@ class NonSharedConnection<Channel extends AnyOf<Channels> = AnyOf<Channels>> ext
 
 		this.params = params;
 		this.id = id;
+		channelConnectedPredicates.set(this, () => this._isConnected);
 
 		this.connect();
 	}
@@ -516,11 +518,11 @@ class NonSharedConnection<Channel extends AnyOf<Channels> = AnyOf<Channels>> ext
 			id: this.id,
 			params: this.params,
 		});
-		this.flushPendingMessages();
+		flushChannelMessages(this, this.stream);
 	}
 
 	public dispose(): void {
-		this.clearPendingMessages();
+		clearChannelMessages(this);
 		this.removeAllListeners();
 		if (this._isConnected && this.stream.state !== 'reconnecting') {
 			this.stream.send('disconnect', { id: this.id });
