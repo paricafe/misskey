@@ -1360,14 +1360,19 @@ test('propagates sensitive flag to attached drive files before creating or updat
 	assert.equal(files.get('file-sens-2')?.isSensitive, true);
 });
 
-test('status edits preserve sensitivity on swapped media when sensitive is omitted, allow unmarking sensitive, and roll back on update failure', async t => {
+test('status edits preserve sensitivity on swapped media when sensitive is omitted, allow unmarking sensitive, and roll back existing and new media on failure', async t => {
 	const files = new Map<string, Json>([
-		['file-1', { id: 'file-1', type: 'image/png', url: 'https://social.test/file-1.png', isSensitive: false }],
-		['file-2', { id: 'file-2', type: 'image/png', url: 'https://social.test/file-2.png', isSensitive: false }],
-		['file-3', { id: 'file-3', type: 'image/png', url: 'https://social.test/file-3.png', isSensitive: false }],
+		['file-1', { id: 'file-1', userId: 'alice', type: 'image/png', url: 'https://social.test/file-1.png', isSensitive: false }],
+		['file-2', { id: 'file-2', userId: 'alice', type: 'image/png', url: 'https://social.test/file-2.png', isSensitive: false }],
+		['file-3', { id: 'file-3', userId: 'alice', type: 'image/png', url: 'https://social.test/file-3.png', isSensitive: false }],
+		['file-4', { id: 'file-4', userId: 'alice', type: 'image/png', url: 'https://social.test/file-4.png', isSensitive: true }],
 	]);
-	let failNextNoteUpdate = false;
+	let failNextNoteUpdateStatus = 0;
 	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'drive/files/show') {
+			const entry = files.get(body.fileId);
+			return entry ? response(entry) : response({ error: { code: 'NO_SUCH_FILE', message: 'Missing' } }, 404);
+		}
 		if (endpoint === 'drive/files/update') {
 			const entry = files.get(body.fileId);
 			if (!entry) return response({ error: { code: 'NO_SUCH_FILE', message: 'Missing' } }, 404);
@@ -1384,9 +1389,10 @@ test('status edits preserve sensitivity on swapped media when sensitive is omitt
 			return response({ createdNote: created });
 		}
 		if (endpoint === 'notes/update') {
-			if (failNextNoteUpdate) {
-				failNextNoteUpdate = false;
-				return response({ error: { code: 'FORBIDDEN', message: 'Rejected update' } }, 400);
+			if (failNextNoteUpdateStatus) {
+				const status = failNextNoteUpdateStatus;
+				failNextNoteUpdateStatus = 0;
+				return response({ error: { code: 'INVALID_PARAM', message: 'Rejected update' } }, status);
 			}
 			const existing = f.notes.find(item => item.id === body.noteId);
 			if (!existing) return response({ error: { code: 'NO_SUCH_NOTE', message: 'Missing' } }, 404);
@@ -1420,8 +1426,18 @@ test('status edits preserve sensitivity on swapped media when sensitive is omitt
 	assert.equal(swapped.json().sensitive, true);
 	assert.equal(files.get('file-2')?.isSensitive, true);
 
-	// P2 failure rollback: if notes/update fails after unmarking, file-2 is restored to sensitive.
-	failNextNoteUpdate = true;
+	// Failure rollback for newly attached sensitive file-4: 422 restores file-4 to sensitive.
+	failNextNoteUpdateStatus = 422;
+	const failedNewFileUnmark = await f.request('PUT', `/api/v1/statuses/${id}`, {
+		status: 'Attach sensitive file-4 with sensitive=false and fail',
+		media_ids: ['file-4'],
+		sensitive: false,
+	});
+	assert.equal(failedNewFileUnmark.statusCode, 422, failedNewFileUnmark.body);
+	assert.equal(files.get('file-4')?.isSensitive, true);
+
+	// Failure rollback for existing sensitive file-2: 400 restores file-2 to sensitive.
+	failNextNoteUpdateStatus = 400;
 	const failedUnmark = await f.request('PUT', `/api/v1/statuses/${id}`, {
 		status: 'Failing unmark',
 		sensitive: false,
@@ -1429,16 +1445,25 @@ test('status edits preserve sensitivity on swapped media when sensitive is omitt
 	assert.equal(failedUnmark.statusCode, 400, failedUnmark.body);
 	assert.equal(files.get('file-2')?.isSensitive, true);
 
-	// P2 scope check: write:statuses-only token cannot unmark sensitive media.
+	// Scope check: write:statuses-only cannot unmark sensitive media; write:accounts+write:statuses lacks read:drive for new media_ids.
 	const statusOnly = await f.token(['read:statuses', 'write:statuses']);
-	const deniedUnmark = await f.request('PUT', `/api/v1/statuses/${id}`, {
-		status: 'No drive scope',
+	const deniedExisting = await f.request('PUT', `/api/v1/statuses/${id}`, {
+		status: 'Missing write:media scope',
 		sensitive: false,
 	}, statusOnly);
-	assert.equal(deniedUnmark.statusCode, 403, deniedUnmark.body);
+	assert.equal(deniedExisting.statusCode, 403, deniedExisting.body);
 	assert.equal(files.get('file-2')?.isSensitive, true);
 
-	// P2: Explicitly unmarking sensitive clears DriveFile.isSensitive and returns sensitive=false.
+	const accountsAndStatus = await f.token(['write:accounts', 'write:statuses']);
+	const deniedNewFile = await f.request('PUT', `/api/v1/statuses/${id}`, {
+		status: 'Missing read:drive for new sensitive file',
+		media_ids: ['file-4'],
+		sensitive: false,
+	}, accountsAndStatus);
+	assert.equal(deniedNewFile.statusCode, 403, deniedNewFile.body);
+	assert.equal(files.get('file-4')?.isSensitive, true);
+
+	// Explicitly unmarking sensitive clears DriveFile.isSensitive and returns sensitive=false.
 	const unmarked = await f.request('PUT', `/api/v1/statuses/${id}`, {
 		status: 'No longer sensitive',
 		sensitive: false,

@@ -602,13 +602,16 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		const shouldMarkSensitive = prepared.metadata.sensitive === true
 			|| (c.body.sensitive === undefined && c.body.media_ids !== undefined && wasSensitive);
 		const shouldUnmarkSensitive = c.body.sensitive !== undefined && prepared.metadata.sensitive === false;
+		if (shouldUnmarkSensitive && note.channel?.isSensitive === true) {
+			throw new HttpError(422, 'Cannot remove sensitive flag on a status in a sensitive channel');
+		}
 		const targetSensitive = shouldMarkSensitive ? true : shouldUnmarkSensitive ? false : undefined;
-		const filesToSyncSensitive = targetSensitive === undefined
-			? []
-			: targetFileIds.filter(fileId => existingFilesById.get(fileId)?.isSensitive !== targetSensitive);
-		const rollbackToSensitive = targetSensitive === false
-			? filesToSyncSensitive.filter(fileId => existingFilesById.get(fileId)?.isSensitive === true)
-			: [];
+		const filesToSyncSensitive = targetSensitive === true
+			? targetFileIds.filter(fileId => existingFilesById.get(fileId)?.isSensitive !== true)
+			: targetSensitive === false
+				? await resolveSensitiveFilesToUnmark(c, targetFileIds, existingFilesById)
+				: [];
+		const rollbackToSensitive = targetSensitive === false ? filesToSyncSensitive : [];
 		if (targetSensitive !== undefined && filesToSyncSensitive.length > 0) {
 			await setAttachedFilesSensitive(c, filesToSyncSensitive, targetSensitive, rollbackToSensitive);
 		}
@@ -960,6 +963,44 @@ async function quoteTarget(routes: Routes, context: RequestContext, id: string):
 	if (status?.reblog) status = await read(status.reblog.id);
 	if (!status) throw new HttpError(404, 'Record not found');
 	return status;
+}
+
+async function resolveSensitiveFilesToUnmark(
+	c: RequestContext,
+	targetFileIds: readonly string[],
+	existingFilesById: ReadonlyMap<string, Json>,
+): Promise<string[]> {
+	const candidateIds = targetFileIds.filter(fileId => existingFilesById.get(fileId)?.isSensitive !== false);
+	if (candidateIds.length === 0) return [];
+	const permissions = c.grant ? toNativePermissions(c.grant.scopes) : null;
+	const needsRead = candidateIds.some(fileId => typeof existingFilesById.get(fileId)?.isSensitive !== 'boolean');
+	if (permissions && (!permissions.includes('write:drive') || (needsRead && !permissions.includes('read:drive')))) {
+		throw new HttpError(403, 'Updating attached media sensitivity requires the write:media scope');
+	}
+	const sensitiveFileIds: string[] = [];
+	for (const fileId of candidateIds) {
+		const existing = existingFilesById.get(fileId);
+		if (existing?.isSensitive === true) {
+			sensitiveFileIds.push(fileId);
+			continue;
+		}
+		const file = await c.call('drive/files/show', { fileId }).catch(error => {
+			if (error instanceof NativeError && ['NO_SUCH_FILE', 'ACCESS_DENIED'].includes(error.code)) {
+				throw new HttpError(404, 'Record not found');
+			}
+			throw error;
+		});
+		const ownerId = file?.userId ?? file?.user?.id;
+		if (ownerId !== undefined && ownerId !== c.userId) {
+			throw new HttpError(404, 'Record not found');
+		}
+		if (file?.isSensitive === false) continue;
+		if (file?.isSensitive !== true) {
+			throw new HttpError(422, 'Cannot confirm attached media sensitivity');
+		}
+		sensitiveFileIds.push(fileId);
+	}
+	return sensitiveFileIds;
 }
 
 async function setAttachedFilesSensitive(
