@@ -162,7 +162,7 @@ export const PakkiInput = forwardRef<PakkiInputHandle, PakkiInputProps<PakkiInpu
 
 	useEffect(() => {
 		if (autofocus && inputRef.current) {
-			inputRef.current.focus();
+			inputRef.current.focus({ preventScroll: true });
 		}
 	}, [autofocus]);
 
@@ -205,7 +205,7 @@ export const PakkiInput = forwardRef<PakkiInputHandle, PakkiInputProps<PakkiInpu
 	}, []);
 
 	const focusInput = useCallback(() => {
-		inputRef.current?.focus();
+		inputRef.current?.focus({ preventScroll: true });
 	}, []);
 
 	useImperativeHandle(ref, () => ({
@@ -274,6 +274,7 @@ export const PakkiInput = forwardRef<PakkiInputHandle, PakkiInputProps<PakkiInpu
 		onClick: focusInput,
 	}, label),
 	h('div', {
+		'data-pakki-input-wrap': 'true',
 		className: cx(
 			styles.fieldWrap,
 			small && styles.fieldHeightSm,

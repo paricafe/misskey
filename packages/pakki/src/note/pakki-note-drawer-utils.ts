@@ -73,6 +73,8 @@ export type PakkiNoteDrawerLayoutInput = {
 	viewportWidth: number;
 	viewportHeight: number;
 	viewportTop?: number;
+	baseViewportHeight?: number;
+	anchorCardTop?: number;
 	fillPanel?: boolean;
 	measuredDrawerHeight?: number;
 	pendingAsyncCount?: number;
@@ -348,6 +350,8 @@ export function computePakkiNoteDrawerLayout({
 	viewportWidth,
 	viewportHeight,
 	viewportTop = 0,
+	baseViewportHeight,
+	anchorCardTop,
 	fillPanel = false,
 	measuredDrawerHeight,
 	pendingAsyncCount,
@@ -361,14 +365,6 @@ export function computePakkiNoteDrawerLayout({
 	const safePadBottom = safeViewportW <= 480 ? 14 : 18;
 	const drawerGap = 0;
 	const collar = cardCollar ?? { top: 0, right: 0, bottom: 0, left: 0 };
-
-	const maxDrawerHeight = Math.max(140, Math.min(340, Math.round(safeViewportH * 0.44)));
-	const hasPendingAsync = pendingAsyncCount != null && pendingAsyncCount > 0;
-	const effectiveDrawerHeight = fillPanel ? maxDrawerHeight : hasPendingAsync
-		? Math.min(maxDrawerHeight, Math.max(measuredDrawerHeight ?? 0, 220 + pendingAsyncCount * 44))
-		: (measuredDrawerHeight != null && measuredDrawerHeight > 0
-			? Math.min(measuredDrawerHeight, maxDrawerHeight)
-			: Math.min(260, maxDrawerHeight));
 
 	const originLeft = originRect.left;
 	const originTop = originRect.top;
@@ -388,17 +384,65 @@ export function computePakkiNoteDrawerLayout({
 	const collarTop = collar.top;
 	const collarRight = Math.max(0, cardWidth - originWidth - collarLeft);
 	const collarBottom = collar.bottom;
-
 	const liftedHeight = originHeight + collar.top + collar.bottom;
-	const maxCardHeight = Math.max(fillPanel ? 24 : 110, safeViewportH - safePadTop - safePadBottom - effectiveDrawerHeight);
-	const cardDisplayHeight = Math.min(liftedHeight, maxCardHeight);
-	const cardClipped = liftedHeight > maxCardHeight + 1;
 
-	const maxCardTop = Math.max(
-		safePadTop,
-		safeViewportH - safePadBottom - effectiveDrawerHeight - cardDisplayHeight,
-	);
-	const cardTargetTop = viewportTop + clamp(originTop - collarTop - viewportTop, safePadTop, maxCardTop);
+	const keyboardSqueezed = fillPanel
+		&& baseViewportHeight != null
+		&& Number.isFinite(baseViewportHeight)
+		&& baseViewportHeight - safeViewportH > 80;
+
+	let maxDrawerHeight: number;
+	let effectiveDrawerHeight: number;
+	let cardDisplayHeight: number;
+	let cardClipped: boolean;
+	let cardTargetTop: number;
+
+	if (keyboardSqueezed) {
+		// When the soft keyboard compresses the viewport, keep the note card anchored in place first
+		// and squeeze the attached panel height down to fit above the keyboard; only lift/clip the
+		// note card if less than the compact panel minimum (140px) remains below the card.
+		const minSqueezedDrawerHeight = 140;
+		const fullViewportH = Math.max(safeViewportH, baseViewportHeight);
+		const idealPanelHeight = Math.max(minSqueezedDrawerHeight, Math.min(340, Math.round(fullViewportH * 0.44)));
+		const maxCardHeight = Math.max(24, safeViewportH - safePadTop - safePadBottom - minSqueezedDrawerHeight);
+		cardDisplayHeight = Math.min(liftedHeight, maxCardHeight);
+		cardClipped = liftedHeight > maxCardHeight + 1;
+
+		const rawDesiredCardTop = anchorCardTop != null && Number.isFinite(anchorCardTop)
+			? anchorCardTop
+			: (originTop - collarTop - viewportTop);
+		const maxCardTopWithMinPanel = Math.max(
+			safePadTop,
+			safeViewportH - safePadBottom - minSqueezedDrawerHeight - cardDisplayHeight,
+		);
+		const cardTopInViewport = clamp(rawDesiredCardTop, safePadTop, maxCardTopWithMinPanel);
+		cardTargetTop = viewportTop + cardTopInViewport;
+
+		const availableBelowCard = Math.max(
+			minSqueezedDrawerHeight,
+			safeViewportH - safePadBottom - (cardTopInViewport + cardDisplayHeight),
+		);
+		effectiveDrawerHeight = Math.min(idealPanelHeight, availableBelowCard);
+		maxDrawerHeight = effectiveDrawerHeight;
+	} else {
+		maxDrawerHeight = Math.max(140, Math.min(340, Math.round(safeViewportH * 0.44)));
+		const hasPendingAsync = pendingAsyncCount != null && pendingAsyncCount > 0;
+		effectiveDrawerHeight = fillPanel ? maxDrawerHeight : hasPendingAsync
+			? Math.min(maxDrawerHeight, Math.max(measuredDrawerHeight ?? 0, 220 + pendingAsyncCount * 44))
+			: (measuredDrawerHeight != null && measuredDrawerHeight > 0
+				? Math.min(measuredDrawerHeight, maxDrawerHeight)
+				: Math.min(260, maxDrawerHeight));
+
+		const maxCardHeight = Math.max(fillPanel ? 24 : 110, safeViewportH - safePadTop - safePadBottom - effectiveDrawerHeight);
+		cardDisplayHeight = Math.min(liftedHeight, maxCardHeight);
+		cardClipped = liftedHeight > maxCardHeight + 1;
+
+		const maxCardTop = Math.max(
+			safePadTop,
+			safeViewportH - safePadBottom - effectiveDrawerHeight - cardDisplayHeight,
+		);
+		cardTargetTop = viewportTop + clamp(originTop - collarTop - viewportTop, safePadTop, maxCardTop);
+	}
 	const cardDeltaX = cardLeft - cardInset - (originLeft - collarLeft);
 	const cardDeltaY = cardTargetTop - (originTop - collarTop);
 

@@ -12,6 +12,7 @@ import {
 	subscribePakkiReactRoutes,
 } from '../core/route-registry.js';
 import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
+import { installPakkiGlobalViewportGuard } from '../overlays/compose-viewport.js';
 import { subscribePakkiShortcuts, hasPakkiFocusTrap, isEditableKeyboardTarget } from '../overlays/overlay-stack.js';
 import { usePakkiLayoutMotion } from '../ui/use-pakki-layout-motion.js';
 import { capturePakkiProfile } from '../ui/pakki-profile-motion.js';
@@ -360,7 +361,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 			if (key === '/') {
 				ev.preventDefault();
 				if (!hideRightRail && searchInputElRef.current) {
-					searchInputElRef.current.focus();
+					searchInputElRef.current.focus({ preventScroll: true });
 				} else {
 					setOverlay({ kind: 'commandPalette' });
 				}
@@ -371,7 +372,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 				ev.stopPropagation();
 				const quickInput = window.document.querySelector<HTMLElement>('[data-pakki-quick-composer-input="true"]');
 				if (quickInput) {
-					quickInput.focus();
+					quickInput.focus({ preventScroll: true });
 				} else {
 					void bridge.actions.openCompose();
 				}
@@ -380,6 +381,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 
 		return subscribePakkiShortcuts(handleKeydown);
 	}, [bridge.actions, hideRightRail, overlay.kind, snapshot.user]);
+
+	useLayoutEffect(() => installPakkiGlobalViewportGuard(), []);
 
 	useLayoutEffect(() => {
 		window.document.body.dataset.pakkiViewport = snapshot.viewport;

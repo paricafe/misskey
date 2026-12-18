@@ -163,7 +163,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 
 	useEffect(() => {
 		if (autofocus && containerRef.current) {
-			containerRef.current.focus();
+			containerRef.current.focus({ preventScroll: true });
 		}
 	}, [autofocus]);
 
@@ -272,11 +272,11 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		if (ev.key === 'ArrowDown' || ev.key === 'j' || (ev.key === 'Tab' && !ev.shiftKey)) {
 			ev.preventDefault();
 			const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % buttons.length;
-			buttons[nextIdx]?.focus();
+			buttons[nextIdx]?.focus({ preventScroll: true });
 		} else if (ev.key === 'ArrowUp' || ev.key === 'k' || (ev.key === 'Tab' && ev.shiftKey)) {
 			ev.preventDefault();
 			const prevIdx = currentIdx <= 0 ? buttons.length - 1 : currentIdx - 1;
-			buttons[prevIdx]?.focus();
+			buttons[prevIdx]?.focus({ preventScroll: true });
 		}
 	});
 
@@ -415,7 +415,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 	return h('div', { className, style },
 		h('div', {
 			className: styles.fieldLabel,
-			onClick: () => containerRef.current?.focus(),
+			onClick: () => containerRef.current?.focus({ preventScroll: true }),
 		}, label),
 		h('div', {
 			ref: containerRef,

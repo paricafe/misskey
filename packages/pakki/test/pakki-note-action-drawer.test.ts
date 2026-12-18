@@ -12,6 +12,7 @@ import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { resolveMorphPortalHost } from '../src/mfm/morph-popover-portal.js';
 import { clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
+import { resetPakkiOverlayViewportForTest } from '../src/overlays/compose-viewport.js';
 import * as drawerUtils from '../src/note/pakki-note-drawer-utils.js';
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
@@ -76,6 +77,7 @@ describe('pakki note action drawer & gesture logic', () => {
 			containers.pop()?.remove();
 		}
 		clearPakkiOverlaysForTest();
+		resetPakkiOverlayViewportForTest();
 		window.getSelection?.()?.removeAllRanges();
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
@@ -1131,5 +1133,165 @@ describe('pakki note action drawer & gesture logic', () => {
 		expect(parseStageY()).toBeCloseTo(BASE_SCREEN_TOP - 14, 1);
 		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
 		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
+	});
+
+	it('squeezes the reaction panel height in place without shifting the note card when space remains above the soft keyboard', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		vi.stubGlobal('innerWidth', 390);
+		vi.stubGlobal('innerHeight', 844);
+		const viewport = Object.assign(new window.EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		window.document.body.appendChild(app);
+		containers.push(app);
+
+		const originNote = window.document.createElement('article');
+		originNote.textContent = 'Note in upper timeline';
+		app.appendChild(originNote);
+		// Note spans y=160..320; keyboard will rise to y=500 (leaving 500 - 14 - 320 = 166px >= 140px below note)
+		const NOTE_TOP = 160;
+		const NOTE_HEIGHT = 160;
+		vi.spyOn(originNote, 'getBoundingClientRect').mockImplementation(() => new DOMRect(12, NOTE_TOP, 366, NOTE_HEIGHT));
+
+		const trigger = window.document.createElement('button');
+		originNote.appendChild(trigger);
+
+		mount(createElement(PakkiNoteActionDrawer, {
+			originEl: originNote,
+			items: [],
+			panel: {
+				label: 'Add Reaction',
+				trigger,
+				animation: true,
+				onClosing: () => {},
+				render: () => createElement('input', { type: 'search', placeholder: 'Search emoji' }),
+			},
+			onClose: () => {},
+			renderPortal: true,
+		}));
+
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+
+		const stageEl = window.document.body.querySelector<HTMLElement>('[data-pakki-drawer-stage="true"]')!;
+		const panelEl = window.document.body.querySelector<HTMLElement>('[data-pakki-drawer-panel="true"]')!;
+		const parseStageY = () => {
+			const m = /translate3d\([^,]+,\s*([-\d.]+)px/.exec(stageEl.style.transform);
+			return m ? Number.parseFloat(m[1]!) : Number.NaN;
+		};
+
+		const restingStageY = parseStageY();
+		const restingPanelHeight = Number.parseFloat(panelEl.style.height);
+		expect(restingStageY).toBeCloseTo(NOTE_TOP - 14, 1);
+		expect(restingPanelHeight).toBe(340);
+
+		// Soft keyboard opens (844 -> 500) without panning
+		act(() => {
+			viewport.height = 500;
+			viewport.dispatchEvent(new window.Event('resize'));
+			vi.advanceTimersByTime(64);
+		});
+
+		// Note card never moves upward even mid-spring; panel height smoothly squeezes from 340 toward 152 (500 - 14 - (320 + 14 collarBottom))
+		expect(parseStageY()).toBeCloseTo(restingStageY, 1);
+		const midSqueezeHeight = Number.parseFloat(panelEl.style.height);
+		expect(midSqueezeHeight).toBeLessThan(restingPanelHeight - 20);
+		expect(midSqueezeHeight).toBeGreaterThan(152);
+
+		act(() => {
+			vi.advanceTimersByTime(400);
+		});
+		expect(parseStageY()).toBeCloseTo(restingStageY, 1);
+		const squeezedHeight = Number.parseFloat(panelEl.style.height);
+		expect(squeezedHeight).toBeGreaterThanOrEqual(140);
+		expect(squeezedHeight).toBeLessThanOrEqual(500 - 14 - (NOTE_TOP + NOTE_HEIGHT));
+
+		// Hiding keyboard expands the reaction panel back to 340px while keeping the note stationary
+		act(() => {
+			viewport.height = 844;
+			viewport.dispatchEvent(new window.Event('resize'));
+			vi.advanceTimersByTime(550);
+		});
+		expect(parseStageY()).toBeCloseTo(restingStageY, 1);
+		expect(Number.parseFloat(panelEl.style.height)).toBeCloseTo(340, 1);
+	});
+
+	it('begins squeezing the reaction panel immediately on iOS WebKit tap before the delayed visualViewport resize arrives', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
+		const viewport = Object.assign(new window.EventTarget(), {
+			width: 390,
+			height: 844,
+			offsetTop: 0,
+			offsetLeft: 0,
+			pageTop: 0,
+			scale: 1,
+		});
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerWidth', 390);
+		vi.stubGlobal('innerHeight', 844);
+
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		const originNote = window.document.createElement('article');
+		vi.spyOn(originNote, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 200, 366, 110));
+		const trigger = window.document.createElement('button');
+		originNote.appendChild(trigger);
+		app.appendChild(originNote);
+		window.document.body.appendChild(app);
+		containers.push(app);
+
+		mount(createElement(PakkiNoteActionDrawer, {
+			originEl: originNote,
+			items: [],
+			panel: {
+				label: 'Reaction',
+				trigger,
+				animation: true,
+				onClosing: () => {},
+				render: () => createElement('input', { type: 'search', placeholder: 'Search emoji' }),
+			},
+			onClose: () => {},
+			renderPortal: true,
+		}));
+
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+
+		const stageEl = window.document.body.querySelector<HTMLElement>('[data-pakki-drawer-stage="true"]')!;
+		const panelEl = window.document.body.querySelector<HTMLElement>('[data-pakki-drawer-panel="true"]')!;
+		const searchInput = panelEl.querySelector<HTMLInputElement>('input[type="search"]')!;
+		vi.spyOn(searchInput, 'getBoundingClientRect').mockReturnValue(new DOMRect(24, 340, 342, 38));
+
+		const parseStageY = () => {
+			const m = /translate3d\([^,]+,\s*([-\d.]+)px/.exec(stageEl.style.transform);
+			return m ? Number.parseFloat(m[1]!) : Number.NaN;
+		};
+		const restingStageY = parseStageY();
+
+		// User taps search input; iOS Safari has NOT fired visualViewport.resize yet (height is still 844!)
+		act(() => {
+			const startEv = new window.Event('touchstart', { bubbles: true, cancelable: true });
+			const pt = { clientX: 120, clientY: 356 };
+			Object.assign(startEv, { touches: [pt], changedTouches: [pt] });
+			searchInput.dispatchEvent(startEv);
+
+			const endEv = new window.Event('touchend', { bubbles: true, cancelable: true });
+			Object.assign(endEv, { touches: [], changedTouches: [pt] });
+			searchInput.dispatchEvent(endEv);
+			vi.advanceTimersByTime(48);
+		});
+
+		// Panel already started smoothly compressing BEFORE visualViewport.resize fired, while note & #misskey_app stay still
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+		expect(parseStageY()).toBeCloseTo(restingStageY, 1);
+		expect(Number.parseFloat(panelEl.style.height)).toBeLessThan(330);
 	});
 });

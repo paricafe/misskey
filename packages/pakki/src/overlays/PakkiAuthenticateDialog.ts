@@ -44,7 +44,7 @@ export function PakkiAuthenticateDialog({
 
 	useEffect(() => {
 		const input = formRef.current?.querySelector<HTMLInputElement>('input[type="password"]');
-		input?.focus();
+		input?.focus({ preventScroll: true });
 	}, []);
 
 	const handleCancel = useCallback(() => {

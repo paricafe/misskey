@@ -193,10 +193,14 @@ export function PakkiDataGrid<T extends Record<string, unknown>>({
 		const text = col.formatDisplay ? col.formatDisplay(rawVal, row) : String(rawVal ?? '');
 		if (editingCell?.rowIndex === rowIndex && editingCell.colKey === col.key && col.editable) {
 			return h('input', {
+				ref: (el: HTMLInputElement | null) => {
+					if (el && el.ownerDocument.activeElement !== el) {
+						el.focus({ preventScroll: true });
+					}
+				},
 				type: 'text',
 				className: styles.gridCellInput,
 				value: text,
-				autoFocus: true,
 				onChange: (ev: { currentTarget: HTMLInputElement }) => updateCell(rowIndex, col.key, ev.currentTarget.value),
 				onBlur: () => setEditingCell(null),
 				onKeyDown: (ev: ReactKeyboardEvent<HTMLInputElement>) => {

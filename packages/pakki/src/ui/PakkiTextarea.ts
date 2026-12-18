@@ -110,7 +110,7 @@ export const PakkiTextarea = forwardRef<PakkiTextareaHandle, PakkiTextareaProps>
 
 	useEffect(() => {
 		if (autofocus && inputRef.current) {
-			inputRef.current.focus();
+			inputRef.current.focus({ preventScroll: true });
 		}
 	}, [autofocus]);
 
@@ -128,7 +128,7 @@ export const PakkiTextarea = forwardRef<PakkiTextareaHandle, PakkiTextareaProps>
 	}, []);
 
 	const focusTextarea = useCallback(() => {
-		inputRef.current?.focus();
+		inputRef.current?.focus({ preventScroll: true });
 	}, []);
 
 	useImperativeHandle(ref, () => ({

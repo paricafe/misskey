@@ -6,7 +6,9 @@
 const EDGE_GAP = 12;
 const LIFT_MS = 260;
 const KEYBOARD_MOTION_MS = 500;
+const ANTICIPATED_KEYBOARD_MS = 420;
 const BACKDROP_SETTLE_MAX_MS = 900;
+const INLINE_SAFE_TOP_PX = 64;
 
 const EDITABLE_FIELD_SELECTOR = [
 	'textarea',
@@ -14,24 +16,102 @@ const EDITABLE_FIELD_SELECTOR = [
 	'input:not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="image"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"])',
 ].join(', ');
 
-function findEditableField(target: EventTarget | null, boundary: HTMLElement): HTMLElement | null {
-	if (!(target instanceof Element)) return null;
-	const field = target.closest<HTMLElement>(EDITABLE_FIELD_SELECTOR);
-	if (!field || !boundary.contains(field) || field.matches(':disabled, [readonly], [contenteditable="false"]')) return null;
-	return field;
+const NATIVE_PICKER_INPUT_TYPES: Record<string, true> = {
+	date: true,
+	time: true,
+	'datetime-local': true,
+	month: true,
+	week: true,
+};
+
+function isUsableEditableField(field: Element | null, boundary: ParentNode): field is HTMLElement {
+	if (!(field instanceof HTMLElement)) return false;
+	if (boundary instanceof HTMLElement && (boundary.inert || boundary.closest('[inert]'))) return false;
+	if (!boundary.contains(field) || field.closest('[inert]')) return false;
+	if (!field.matches(EDITABLE_FIELD_SELECTOR)) return false;
+	if (field.matches(':disabled, [readonly], [contenteditable="false"]')) return false;
+	if (field instanceof HTMLInputElement) {
+		const inputType = (field.getAttribute('type') || 'text').toLowerCase();
+		if (NATIVE_PICKER_INPUT_TYPES[inputType]) return false;
+	}
+	return true;
 }
 
-function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
-	// On iOS the default tap may pan the visual viewport before a scroll event reaches JS.
+function findEditableField(target: EventTarget | null, boundary: ParentNode): HTMLElement | null {
+	if (!(target instanceof Element)) return null;
+	const direct = target.closest<HTMLElement>(EDITABLE_FIELD_SELECTOR);
+	if (isUsableEditableField(direct, boundary)) {
+		return direct;
+	}
+	const label = target.closest('label');
+	if (label && isUsableEditableField(label.control, boundary)) {
+		return label.control;
+	}
+	const inputWrap = target.closest('[data-pakki-input-wrap="true"]');
+	if (inputWrap) {
+		const wrapped = inputWrap.querySelector(EDITABLE_FIELD_SELECTOR);
+		if (isUsableEditableField(wrapped, boundary)) {
+			return wrapped;
+		}
+	}
+	return null;
+}
+
+function shouldGuardOverlayFieldFocus(
+	field: HTMLElement,
+	isKeyboardOpen: boolean,
+	hasOpenedKeyboard: boolean,
+	clientX?: number,
+): boolean {
+	if (isKeyboardOpen) return false;
+	if (field instanceof HTMLInputElement) {
+		const inputType = (field.getAttribute('type') || 'text').toLowerCase();
+		if (NATIVE_PICKER_INPUT_TYPES[inputType]) return false;
+		if (inputType === 'search' && field.value.length > 0 && clientX != null) {
+			const rect = field.getBoundingClientRect();
+			if (rect.width > 0) {
+				const isRtl = window.getComputedStyle?.(field)?.direction === 'rtl';
+				const nearClearButton = isRtl ? clientX - rect.left <= 36 : rect.right - clientX <= 36;
+				if (nearClearButton) return false;
+			}
+		}
+		return true;
+	}
+	if (field instanceof HTMLTextAreaElement) {
+		return true;
+	}
+	if (hasOpenedKeyboard) {
+		return true;
+	}
+	const rect = field.getBoundingClientRect();
+	return rect.height > 0 && rect.bottom > window.innerHeight * 0.42;
+}
+
+function isTouchWebKitEnvironment(): boolean {
+	return typeof window !== 'undefined'
+		&& Boolean(window.CSS?.supports?.('-webkit-touch-callout', 'none'))
+		&& window.navigator.maxTouchPoints > 0;
+}
+
+function bindTouchWebKitFocusGuard(
+	surface: HTMLElement,
+	getKeyboardState: () => { keyboardVisible: boolean; hadKeyboard: boolean },
+) {
+	// On iOS WebKit, native tap-to-focus on an input in the lower viewport pans
+	// visualViewport on the UIKit compositor thread before any scroll/resize event reaches JS.
 	let tap: { field: HTMLElement; x: number; y: number; time: number } | null = null;
 	const cancel = () => { tap = null; };
 	const start = (ev: TouchEvent) => {
 		cancel();
-		if (ev.touches.length !== 1 || !canReopen() || !(ev.target instanceof Element)) return;
-		if (ev.target.closest('[data-pakki-editor-mfm], [contenteditable="false"], a, button')) return;
-		const field = ev.target.closest<HTMLElement>('[contenteditable="true"]');
-		if (!field || window.getSelection()?.isCollapsed === false) return;
+		if (ev.touches.length !== 1 || !(ev.target instanceof Element)) return;
+		if (ev.target.closest('[data-pakki-editor-mfm], [contenteditable="false"], a, button, select, summary')) return;
+		const field = findEditableField(ev.target, surface);
+		if (!field) return;
 		const { clientX: x, clientY: y } = ev.touches[0];
+		const state = getKeyboardState();
+		if (!shouldGuardOverlayFieldFocus(field, state.keyboardVisible, state.hadKeyboard, x)) return;
+		const isTextControl = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+		if (!isTextControl && window.getSelection()?.isCollapsed === false) return;
 		tap = { field, x, y, time: ev.timeStamp };
 	};
 	const move = (ev: TouchEvent) => {
@@ -42,22 +122,43 @@ function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
 	const end = (ev: TouchEvent) => {
 		const pending = tap;
 		cancel();
-		if (!pending || !ev.cancelable || ev.defaultPrevented || ev.touches.length || !canReopen()) return;
+		if (!pending || !ev.cancelable || ev.defaultPrevented || ev.touches.length) return;
 		const { field, x, y, time } = pending;
+		const state = getKeyboardState();
+		if (!shouldGuardOverlayFieldFocus(field, state.keyboardVisible, state.hadKeyboard, x)) return;
 		const touch = ev.changedTouches[0];
 		if (!touch || ev.timeStamp - time > 350 || Math.hypot(touch.clientX - x, touch.clientY - y) > 9) return;
-		if (!field.isConnected || window.getSelection()?.isCollapsed === false) return;
+		if (!field.isConnected) return;
+		const isTextControl = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
 		const doc = field.ownerDocument;
+
+		if (isTextControl) {
+			ev.preventDefault();
+			notifyPakkiOverlayInputTransition(field, { anticipateKeyboard: true });
+			flushSharedViewportMeasure();
+			if (doc.activeElement === field) field.blur();
+			field.focus({ preventScroll: true });
+			return;
+		}
+
+		if (window.getSelection()?.isCollapsed === false) return;
 		const caret = doc.caretPositionFromPoint?.(x, y);
-		const range = caret ? doc.createRange() : doc.caretRangeFromPoint?.(x, y);
-		if (caret && range) range.setStart(caret.offsetNode, caret.offset);
-		if (field.hasChildNodes() && (!range || !field.contains(range.startContainer))) return;
+		const range = caret ? doc.createRange() : undefined;
+		if (caret && range) {
+			range.setStart(caret.offsetNode, caret.offset);
+		}
+		const resolvedRange = range ?? (Reflect.get(doc, 'caretRangeFromPoint') as ((cx: number, cy: number) => Range | null) | undefined)?.call(doc, x, y) ?? null;
+		if (field.hasChildNodes() && (!resolvedRange || !field.contains(resolvedRange.startContainer))) return;
 
 		// Preserve the insertion point while replacing only the browser's tap-to-focus action.
 		ev.preventDefault();
+		notifyPakkiOverlayInputTransition(field, { anticipateKeyboard: true });
+		flushSharedViewportMeasure();
 		if (doc.activeElement === field) field.blur();
 		field.focus({ preventScroll: true });
-		if (range && field.contains(range.startContainer)) window.getSelection()?.collapse(range.startContainer, range.startOffset);
+		if (resolvedRange && field.contains(resolvedRange.startContainer)) {
+			window.getSelection()?.collapse(resolvedRange.startContainer, resolvedRange.startOffset);
+		}
 	};
 	surface.addEventListener('touchstart', start, { passive: true });
 	surface.addEventListener('touchmove', move, { passive: true });
@@ -71,6 +172,43 @@ function bindKeyboardReopen(surface: HTMLElement, canReopen: () => boolean) {
 	};
 }
 
+function bindEditableSurfaceGuard(surface: HTMLElement): () => void {
+	const onFieldActivity = (ev: Event) => {
+		if (ev.type === 'focusout') {
+			notifyPakkiOverlayInputTransition();
+			return;
+		}
+		const field = findEditableField(ev.target, surface);
+		if (!field) return;
+		notifyPakkiOverlayInputTransition(field);
+		if (
+			ev.type === 'mousedown'
+			&& !ev.defaultPrevented
+			&& (ev as MouseEvent).button === 0
+			&& field !== window.document.activeElement
+			&& shouldGuardOverlayFieldFocus(field, keyboardVisible, hadKeyboard, (ev as MouseEvent).clientX)
+		) {
+			field.focus({ preventScroll: true });
+		}
+	};
+	const unbindTouchGuard = isTouchWebKitEnvironment()
+		? bindTouchWebKitFocusGuard(surface, () => ({ keyboardVisible, hadKeyboard }))
+		: undefined;
+	surface.addEventListener('focusin', onFieldActivity);
+	surface.addEventListener('focusout', onFieldActivity);
+	surface.addEventListener('touchstart', onFieldActivity, { capture: true, passive: true });
+	surface.addEventListener('pointerdown', onFieldActivity, true);
+	surface.addEventListener('mousedown', onFieldActivity);
+	return () => {
+		unbindTouchGuard?.();
+		surface.removeEventListener('focusin', onFieldActivity);
+		surface.removeEventListener('focusout', onFieldActivity);
+		surface.removeEventListener('touchstart', onFieldActivity, true);
+		surface.removeEventListener('pointerdown', onFieldActivity, true);
+		surface.removeEventListener('mousedown', onFieldActivity);
+	};
+}
+
 export type PakkiOverlayViewportMetrics = {
 	now: number;
 	watching: boolean;
@@ -80,6 +218,7 @@ export type PakkiOverlayViewportMetrics = {
 	baseHeight: number;
 	visibleWidth: number;
 	visibleHeight: number;
+	anticipatedVisibleHeight: number;
 	top: number;
 	left: number;
 	rootTop: number;
@@ -103,11 +242,19 @@ type OverlayViewportLease = {
 };
 
 const activeViewportLeases = new Set<OverlayViewportLease>();
+let globalGuardCount = 0;
+let unbindGlobalSurfaceGuard: (() => void) | undefined;
 let globalListenersBound = false;
 let boundVisualViewport: VisualViewport | null = null;
 let sharedFrame: number | undefined;
 let settleTimeout: number | undefined;
 let watchUntil = 0;
+let prePinUntil = 0;
+let anticipatedKeyboardUntil = 0;
+let lastMeasuredKeyboardHeight = 0;
+let pendingEditableField: HTMLElement | null = null;
+let lastInlineScrolledField: HTMLElement | null = null;
+let lastInlineEffectiveVisible = 0;
 let baseWidth = 0;
 let baseHeight = 0;
 let hadKeyboard = false;
@@ -116,6 +263,7 @@ let checkFixedRootShift = false;
 let lastTop = 0;
 let lastBackdropOffset = 0;
 let lastBackdropHeight = 0;
+let lastKeyboardInset = 0;
 let lastTrackedApp: HTMLElement | null = null;
 let settleProbeEl: HTMLDivElement | null = null;
 
@@ -135,14 +283,72 @@ function clearBackdropProperties(app: HTMLElement | null): void {
 	if (app) {
 		app.style.removeProperty('--pakki-backdrop-offset');
 		app.style.removeProperty('--pakki-backdrop-height');
+		app.style.removeProperty('--pakki-keyboard-inset');
 	}
 	if (lastTrackedApp && lastTrackedApp !== app) {
 		lastTrackedApp.style.removeProperty('--pakki-backdrop-offset');
 		lastTrackedApp.style.removeProperty('--pakki-backdrop-height');
+		lastTrackedApp.style.removeProperty('--pakki-keyboard-inset');
 	}
 	lastTrackedApp = null;
 	lastBackdropOffset = 0;
 	lastBackdropHeight = 0;
+	lastKeyboardInset = 0;
+	lastInlineScrolledField = null;
+	lastInlineEffectiveVisible = 0;
+}
+
+function findInlineScrollContainer(field: HTMLElement, app: HTMLElement): HTMLElement | null {
+	let cur: HTMLElement | null = field.parentElement;
+	while (cur && cur !== app && app.contains(cur)) {
+		if (
+			cur.dataset.pakkiShell === 'true'
+			|| cur.classList.contains('_pageScrollable')
+			|| cur.classList.contains('_pageContainer')
+		) {
+			return cur;
+		}
+		const overflowY = window.getComputedStyle?.(cur)?.overflowY;
+		if ((overflowY === 'auto' || overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 1) {
+			return cur;
+		}
+		cur = cur.parentElement;
+	}
+	return app.querySelector<HTMLElement>('[data-pakki-shell="true"]');
+}
+
+function ensureInlineFieldAboveKeyboard(
+	field: HTMLElement,
+	app: HTMLElement,
+	effectiveVisibleHeight: number,
+): void {
+	if (!field.isConnected || effectiveVisibleHeight <= 0) return;
+	if (field.closest('[role="dialog"][aria-modal="true"], ._pageScrollableReversed')) return;
+	const appRect = app.getBoundingClientRect();
+	const fieldRect = field.getBoundingClientRect();
+	if (fieldRect.height <= 0) return;
+	const fieldTopInApp = fieldRect.top - appRect.top;
+	const fieldBottomInApp = fieldRect.bottom - appRect.top;
+	const safeBottom = effectiveVisibleHeight - 16;
+	if (fieldBottomInApp <= safeBottom) return;
+	const scroller = findInlineScrollContainer(field, app);
+	if (!scroller) return;
+	const maxWithoutClippingHeader = Math.max(0, fieldTopInApp - INLINE_SAFE_TOP_PX);
+	const delta = Math.min(fieldBottomInApp - safeBottom, maxWithoutClippingHeader);
+	if (delta > 1) {
+		scroller.scrollTop += Math.ceil(delta);
+	}
+}
+
+function resolveActiveInlineField(app: HTMLElement, now: number): HTMLElement | null {
+	const active = window.document?.activeElement;
+	if (isUsableEditableField(active, app)) {
+		return active;
+	}
+	if (now < anticipatedKeyboardUntil && pendingEditableField?.isConnected && isUsableEditableField(pendingEditableField, app)) {
+		return pendingEditableField;
+	}
+	return null;
 }
 
 function removeSettleProbe(): void {
@@ -174,10 +380,10 @@ function teardownGlobalViewportTracking(forceClearBackdrop: boolean): void {
 		settleTimeout = undefined;
 	}
 	if (globalListenersBound && typeof window !== 'undefined') {
-		boundVisualViewport?.removeEventListener('resize', scheduleSharedViewportMeasure);
-		boundVisualViewport?.removeEventListener('scroll', scheduleSharedViewportScroll);
-		window.removeEventListener('resize', scheduleSharedViewportMeasure);
-		window.removeEventListener('scroll', scheduleSharedViewportScroll);
+		boundVisualViewport?.removeEventListener('resize', flushSharedViewportMeasure);
+		boundVisualViewport?.removeEventListener('scroll', flushSharedViewportScroll);
+		window.removeEventListener('resize', flushSharedViewportMeasure);
+		window.removeEventListener('scroll', flushSharedViewportScroll);
 		globalListenersBound = false;
 		boundVisualViewport = null;
 	}
@@ -186,6 +392,9 @@ function teardownGlobalViewportTracking(forceClearBackdrop: boolean): void {
 		clearBackdropProperties(typeof window !== 'undefined' ? window.document?.getElementById('misskey_app') : null);
 	}
 	watchUntil = 0;
+	prePinUntil = 0;
+	anticipatedKeyboardUntil = 0;
+	pendingEditableField = null;
 	baseWidth = 0;
 	baseHeight = 0;
 	hadKeyboard = false;
@@ -194,7 +403,7 @@ function teardownGlobalViewportTracking(forceClearBackdrop: boolean): void {
 	lastTop = 0;
 }
 
-function pickReferenceRoot(): { root: HTMLElement | null; initialTop: number | null } {
+function pickReferenceRoot(needProbeFallback: boolean): { root: HTMLElement | null; initialTop: number | null } {
 	let chosen: OverlayViewportLease | null = null;
 	for (const lease of activeViewportLeases) {
 		if (lease.root?.isConnected) {
@@ -206,7 +415,7 @@ function pickReferenceRoot(): { root: HTMLElement | null; initialTop: number | n
 		chosen.initialRootTop = null;
 		return { root: chosen.root, initialTop };
 	}
-	if (activeViewportLeases.size === 0 && (lastBackdropOffset > 0 || lastBackdropHeight > 0)) {
+	if (needProbeFallback || lastBackdropOffset > 0 || lastBackdropHeight > 0 || lastKeyboardInset > 0) {
 		return { root: ensureSettleProbe(), initialTop: null };
 	}
 	return { root: null, initialTop: null };
@@ -215,7 +424,13 @@ function pickReferenceRoot(): { root: HTMLElement | null; initialTop: number | n
 function measureSharedOverlayViewport(): void {
 	sharedFrame = undefined;
 	if (typeof window === 'undefined') return;
-	if (activeViewportLeases.size === 0 && lastBackdropOffset === 0 && lastBackdropHeight === 0) {
+	if (
+		globalGuardCount === 0
+		&& activeViewportLeases.size === 0
+		&& lastBackdropOffset === 0
+		&& lastBackdropHeight === 0
+		&& lastKeyboardInset === 0
+	) {
 		teardownGlobalViewportTracking(false);
 		return;
 	}
@@ -241,15 +456,16 @@ function measureSharedOverlayViewport(): void {
 		baseHeight = layoutHeight;
 	}
 
-	const { root: refRoot, initialTop } = pickReferenceRoot();
-	const needRootRead = initialTop != null
-		|| watching
+	const hasViewportOffsetHint = watching
 		|| checkFixedRootShift
 		|| lastTop !== 0
 		|| lastBackdropOffset !== 0
 		|| scrollY !== 0
 		|| (vpOffsetTop ?? 0) !== 0
 		|| (vpPageTop ?? 0) !== 0;
+
+	const { root: refRoot, initialTop } = pickReferenceRoot(hasViewportOffsetHint);
+	const needRootRead = initialTop != null || hasViewportOffsetHint;
 
 	let rootTop = 0;
 	let rootLeft = 0;
@@ -259,6 +475,8 @@ function measureSharedOverlayViewport(): void {
 		const rect = refRoot.getBoundingClientRect();
 		rootTop = rect.top;
 		rootLeft = rect.left;
+	} else if (!hasViewportOffsetHint && activeViewportLeases.size === 0) {
+		removeSettleProbe();
 	}
 	checkFixedRootShift = false;
 
@@ -272,27 +490,49 @@ function measureSharedOverlayViewport(): void {
 	const visibleWidth = Math.min(innerWidth, vpWidth ?? innerWidth);
 	const reset = innerWidth !== baseWidth || layoutHeight > baseHeight;
 	if (reset) {
-		if (innerWidth !== baseWidth) hadKeyboard = false;
+		if (innerWidth !== baseWidth) {
+			hadKeyboard = false;
+			lastMeasuredKeyboardHeight = 0;
+		}
 		baseWidth = innerWidth;
 		baseHeight = layoutHeight;
+		prePinUntil = 0;
+		anticipatedKeyboardUntil = 0;
 	}
 
 	const wasKeyboard = keyboardVisible;
 	keyboardVisible = baseHeight - visibleHeight > 100;
 	const keyboardToggled = keyboardVisible !== wasKeyboard;
-	if (keyboardVisible) hadKeyboard = true;
+	if (keyboardVisible) {
+		hadKeyboard = true;
+		anticipatedKeyboardUntil = 0;
+		lastMeasuredKeyboardHeight = Math.max(120, Math.round(baseHeight - visibleHeight));
+	}
 
-	// WebKit can pan the whole document or shrink 100dvh when the keyboard opens inside any portal overlay.
-	// Pin and counter-offset #misskey_app continuously—including while the overlay closes and the keyboard retracts.
+	let anticipatedVisibleHeight = visibleHeight;
+	if (!keyboardVisible && now < anticipatedKeyboardUntil && baseHeight > 0) {
+		const estimatedKeyboard = lastMeasuredKeyboardHeight > 100
+			? lastMeasuredKeyboardHeight
+			: Math.round(Math.min(360, baseHeight * 0.42));
+		anticipatedVisibleHeight = Math.min(visibleHeight, Math.max(180, baseHeight - estimatedKeyboard));
+	}
+
+	// Pin and counter-offset #misskey_app globally whenever any soft keyboard opens—inside portals OR inline pages—
+	// so the global app frame never pans upward or collapses height.
 	const backdrop = resolveBackdropApp();
 	if (backdrop) {
 		if (lastTrackedApp && lastTrackedApp !== backdrop) {
-			lastTrackedApp.style.removeProperty('--pakki-backdrop-offset');
-			lastTrackedApp.style.removeProperty('--pakki-backdrop-height');
+			clearBackdropProperties(lastTrackedApp);
 		}
 		lastTrackedApp = backdrop;
-		const y = viewport?.scale && Math.abs(viewport.scale - 1) > 0.01 ? 0 : Math.max(top, vpPageTop ?? 0, scrollY);
-		const pinnedHeight = keyboardVisible || y > 0 || layoutHeight < baseHeight ? baseHeight : 0;
+		const pinchZoomed = Boolean(viewport?.scale && Math.abs(viewport.scale - 1) > 0.01);
+		const y = pinchZoomed ? 0 : Math.max(top, vpPageTop ?? 0, scrollY);
+		const effectiveVisible = Math.min(visibleHeight, anticipatedVisibleHeight);
+		const activeKeyboard = keyboardVisible || y > 0 || layoutHeight < baseHeight;
+		if (activeKeyboard) {
+			prePinUntil = 0;
+		}
+		const pinnedHeight = activeKeyboard || now < prePinUntil || now < anticipatedKeyboardUntil ? baseHeight : 0;
 		if (lastBackdropOffset !== y) {
 			lastBackdropOffset = y;
 			if (y > 0) backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
@@ -302,6 +542,28 @@ function measureSharedOverlayViewport(): void {
 			lastBackdropHeight = pinnedHeight;
 			if (pinnedHeight) backdrop.style.setProperty('--pakki-backdrop-height', `${pinnedHeight}px`);
 			else backdrop.style.removeProperty('--pakki-backdrop-height');
+		}
+
+		const inlineField = resolveActiveInlineField(backdrop, now);
+		const rawKeyboardInset = Math.max(0, Math.round(baseHeight - effectiveVisible));
+		const nextKeyboardInset = inlineField && rawKeyboardInset > 80 ? rawKeyboardInset : 0;
+		if (lastKeyboardInset !== nextKeyboardInset) {
+			lastKeyboardInset = nextKeyboardInset;
+			if (nextKeyboardInset > 0) backdrop.style.setProperty('--pakki-keyboard-inset', `${nextKeyboardInset}px`);
+			else backdrop.style.removeProperty('--pakki-keyboard-inset');
+		}
+		if (inlineField && nextKeyboardInset > 0) {
+			const shouldEnsureInlineVisible = keyboardToggled
+				|| inlineField !== lastInlineScrolledField
+				|| effectiveVisible < lastInlineEffectiveVisible - 4;
+			if (shouldEnsureInlineVisible) {
+				lastInlineScrolledField = inlineField;
+				lastInlineEffectiveVisible = effectiveVisible;
+				ensureInlineFieldAboveKeyboard(inlineField, backdrop, effectiveVisible);
+			}
+		} else {
+			lastInlineScrolledField = null;
+			lastInlineEffectiveVisible = 0;
 		}
 	} else if (lastTrackedApp) {
 		clearBackdropProperties(null);
@@ -316,6 +578,7 @@ function measureSharedOverlayViewport(): void {
 		baseHeight,
 		visibleWidth,
 		visibleHeight,
+		anticipatedVisibleHeight,
 		top,
 		left,
 		rootTop,
@@ -330,8 +593,8 @@ function measureSharedOverlayViewport(): void {
 		lease.onViewport?.(metrics);
 	}
 
-	if (activeViewportLeases.size === 0) {
-		if (!backdrop?.isConnected || (lastBackdropOffset === 0 && lastBackdropHeight === 0)) {
+	if (globalGuardCount === 0 && activeViewportLeases.size === 0) {
+		if (!backdrop?.isConnected || (lastBackdropOffset === 0 && lastBackdropHeight === 0 && lastKeyboardInset === 0)) {
 			teardownGlobalViewportTracking(true);
 		}
 	}
@@ -344,26 +607,91 @@ function scheduleSharedViewportMeasure(): void {
 	}
 }
 
-function scheduleSharedViewportScroll(): void {
+function flushSharedViewportMeasure(): void {
+	if (typeof window === 'undefined') return;
+	if (sharedFrame != null) {
+		window.cancelAnimationFrame(sharedFrame);
+		sharedFrame = undefined;
+	}
+	measureSharedOverlayViewport();
+}
+
+function flushSharedViewportScroll(): void {
 	checkFixedRootShift = true;
-	scheduleSharedViewportMeasure();
+	flushSharedViewportMeasure();
 }
 
 function ensureGlobalViewportListeners(): void {
 	if (globalListenersBound || typeof window === 'undefined') return;
 	globalListenersBound = true;
 	boundVisualViewport = window.visualViewport ?? null;
-	boundVisualViewport?.addEventListener('resize', scheduleSharedViewportMeasure);
-	boundVisualViewport?.addEventListener('scroll', scheduleSharedViewportScroll);
-	window.addEventListener('resize', scheduleSharedViewportMeasure);
-	window.addEventListener('scroll', scheduleSharedViewportScroll);
+	boundVisualViewport?.addEventListener('resize', flushSharedViewportMeasure);
+	boundVisualViewport?.addEventListener('scroll', flushSharedViewportScroll);
+	window.addEventListener('resize', flushSharedViewportMeasure);
+	window.addEventListener('scroll', flushSharedViewportScroll);
 }
 
-export function notifyPakkiOverlayInputTransition(): void {
+export function notifyPakkiOverlayInputTransition(
+	field?: HTMLElement | null,
+	options?: { anticipateKeyboard?: boolean },
+): void {
 	if (typeof window === 'undefined') return;
-	watchUntil = Math.max(watchUntil, window.performance.now() + KEYBOARD_MOTION_MS);
+	const now = window.performance.now();
+	const deadline = now + KEYBOARD_MOTION_MS;
+	watchUntil = Math.max(watchUntil, deadline);
+	if (field) {
+		pendingEditableField = field;
+	}
+	const shouldPrePin = Boolean(field) && (activeViewportLeases.size > 0 || window.navigator.maxTouchPoints > 0);
+	if (!keyboardVisible && shouldPrePin) {
+		prePinUntil = Math.max(prePinUntil, deadline);
+	}
+	if (!keyboardVisible && field && options?.anticipateKeyboard) {
+		anticipatedKeyboardUntil = Math.max(anticipatedKeyboardUntil, now + ANTICIPATED_KEYBOARD_MS);
+	}
 	checkFixedRootShift = true;
+	// Pre-pin #misskey_app height before Frame 0 of the mobile keyboard resize so layout-shrinking
+	// viewports never collapse #misskey_app for one frame before restoring it.
+	if (!keyboardVisible && shouldPrePin && baseHeight > 0) {
+		const backdrop = resolveBackdropApp();
+		if (backdrop && lastBackdropHeight !== baseHeight) {
+			lastTrackedApp = backdrop;
+			lastBackdropHeight = baseHeight;
+			backdrop.style.setProperty('--pakki-backdrop-height', `${baseHeight}px`);
+		}
+	}
 	scheduleSharedViewportMeasure();
+}
+
+export function installPakkiGlobalViewportGuard(): () => void {
+	if (typeof window === 'undefined' || !window.document) return () => {};
+	if (settleTimeout != null) {
+		window.clearTimeout(settleTimeout);
+		settleTimeout = undefined;
+	}
+	globalGuardCount += 1;
+	if (baseWidth === 0 && baseHeight === 0) {
+		baseWidth = window.innerWidth;
+		baseHeight = window.innerHeight;
+	}
+	if (!unbindGlobalSurfaceGuard && window.document.documentElement) {
+		unbindGlobalSurfaceGuard = bindEditableSurfaceGuard(window.document.documentElement);
+	}
+	ensureGlobalViewportListeners();
+	measureSharedOverlayViewport();
+
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		globalGuardCount = Math.max(0, globalGuardCount - 1);
+		if (globalGuardCount > 0) return;
+		unbindGlobalSurfaceGuard?.();
+		unbindGlobalSurfaceGuard = undefined;
+		if (activeViewportLeases.size === 0) {
+			teardownGlobalViewportTracking(true);
+		}
+	};
 }
 
 export function acquirePakkiOverlayViewport(
@@ -392,22 +720,8 @@ export function acquirePakkiOverlayViewport(
 		onViewport: options?.onViewport,
 	};
 
-	if (root) {
-		const onFieldActivity = (ev: Event) => {
-			const field = findEditableField(ev.target, root);
-			if (!field) return;
-			notifyPakkiOverlayInputTransition();
-		};
-		root.addEventListener('focusin', onFieldActivity);
-		root.addEventListener('focusout', onFieldActivity);
-		root.addEventListener('pointerdown', onFieldActivity, true);
-		root.addEventListener('mousedown', onFieldActivity);
-		lease.unbindRoot = () => {
-			root.removeEventListener('focusin', onFieldActivity);
-			root.removeEventListener('focusout', onFieldActivity);
-			root.removeEventListener('pointerdown', onFieldActivity, true);
-			root.removeEventListener('mousedown', onFieldActivity);
-		};
+	if (root && !unbindGlobalSurfaceGuard) {
+		lease.unbindRoot = bindEditableSurfaceGuard(root);
 	}
 
 	activeViewportLeases.add(lease);
@@ -422,21 +736,27 @@ export function acquirePakkiOverlayViewport(
 		lease.unbindRoot = undefined;
 		activeViewportLeases.delete(lease);
 
-		if (activeViewportLeases.size > 0) {
+		if (activeViewportLeases.size > 0 || globalGuardCount > 0) {
+			checkFixedRootShift = true;
+			measureSharedOverlayViewport();
 			return;
 		}
 
 		// Re-sample once immediately; if a soft keyboard pan/height pin is still mid-retraction,
 		// keep tracking #misskey_app smoothly down to 0 instead of snapping the page mid-keyboard-close.
+		if (!keyboardVisible) {
+			prePinUntil = 0;
+			anticipatedKeyboardUntil = 0;
+		}
 		checkFixedRootShift = true;
 		measureSharedOverlayViewport();
-		if (lastBackdropOffset > 0 || lastBackdropHeight > 0) {
+		if (lastBackdropOffset > 0 || lastBackdropHeight > 0 || lastKeyboardInset > 0) {
 			watchUntil = Math.max(watchUntil, window.performance.now() + KEYBOARD_MOTION_MS);
 			scheduleSharedViewportMeasure();
 			if (settleTimeout == null) {
 				settleTimeout = window.setTimeout(() => {
 					settleTimeout = undefined;
-					if (activeViewportLeases.size === 0) {
+					if (activeViewportLeases.size === 0 && globalGuardCount === 0) {
 						teardownGlobalViewportTracking(true);
 					}
 				}, BACKDROP_SETTLE_MAX_MS);
@@ -453,6 +773,10 @@ export function resetPakkiOverlayViewportForTest(): void {
 		lease.unbindRoot = undefined;
 	}
 	activeViewportLeases.clear();
+	unbindGlobalSurfaceGuard?.();
+	unbindGlobalSurfaceGuard = undefined;
+	globalGuardCount = 0;
+	lastMeasuredKeyboardHeight = 0;
 	teardownGlobalViewportTracking(true);
 }
 
@@ -475,7 +799,6 @@ export function followComposeViewport(
 	let pan = 0;
 	let limit = -1;
 	let liftUntil = 0;
-	let hadSurfaceKeyboard = false;
 	let surfaceKeyboardVisible = false;
 	let pendingKeyboardTransition = false;
 	let activeLiftMs = -1;
@@ -484,14 +807,10 @@ export function followComposeViewport(
 	const applyComposeMetrics = (metrics: PakkiOverlayViewportMetrics) => {
 		if (isFrozen?.()) return;
 		const { now, watching, top, visibleHeight, reset } = metrics;
-		if (reset && metrics.innerWidth !== metrics.baseWidth) {
-			hadSurfaceKeyboard = false;
-		}
 		const wasKeyboard = surfaceKeyboardVisible;
 		surfaceKeyboardVisible = metrics.keyboardVisible;
 		const keyboardToggled = surfaceKeyboardVisible !== wasKeyboard;
 		if (keyboardToggled) pendingKeyboardTransition = true;
-		if (surfaceKeyboardVisible) hadSurfaceKeyboard = true;
 
 		if (watching && !reset && top === pan && visibleHeight === lastVisibleHeight) return;
 		lastVisibleHeight = visibleHeight;
@@ -559,35 +878,12 @@ export function followComposeViewport(
 		surface.style.setProperty('--pakki-compose-edge', `${edge}px`);
 	};
 
-	const onEdit = (event: Event) => {
-		if (isFrozen?.()) return;
-		const field = findEditableField(event.target, surface);
-		if (!field) return;
-		// Start before the delayed resize/scroll events, including taps on an already focused editor.
-		notifyPakkiOverlayInputTransition();
-		if (event.type === 'mousedown' && hadSurfaceKeyboard && !surfaceKeyboardVisible && !event.defaultPrevented
-			&& (event as MouseEvent).button === 0 && field !== window.document.activeElement) {
-			field.focus({ preventScroll: true });
-		}
-	};
-
-	const touchWebKit = window.CSS?.supports?.('-webkit-touch-callout', 'none') && window.navigator.maxTouchPoints > 0;
-	const unbindReopen = touchWebKit ? bindKeyboardReopen(surface, () => hadSurfaceKeyboard && !surfaceKeyboardVisible) : undefined;
 	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 	const releaseViewport = acquirePakkiOverlayViewport(root ?? surface, {
 		initialRootTop: initialMetrics?.rootTop,
 		onViewport: applyComposeMetrics,
 	});
-	surface.addEventListener('focusin', onEdit);
-	surface.addEventListener('focusout', onEdit);
-	surface.addEventListener('pointerdown', onEdit, true);
-	surface.addEventListener('mousedown', onEdit);
 	return () => {
-		unbindReopen?.();
-		surface.removeEventListener('focusin', onEdit);
-		surface.removeEventListener('focusout', onEdit);
-		surface.removeEventListener('pointerdown', onEdit, true);
-		surface.removeEventListener('mousedown', onEdit);
 		releaseViewport();
 		root?.style.removeProperty('--pakki-compose-top');
 		surface.style.removeProperty('--pakki-compose-top');

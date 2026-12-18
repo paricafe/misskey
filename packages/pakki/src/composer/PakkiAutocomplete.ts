@@ -162,7 +162,7 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 		void picker().then((picked) => {
 			if (!picked) return;
 			complete('user', picked as Misskey.entities.User);
-			textarea.focus();
+			textarea.focus({ preventScroll: true });
 		});
 	}, [close, complete, selectUser, textarea]);
 
@@ -452,7 +452,7 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 		const handled = handleNavigationKey(ev);
 		if (!handled) {
 			ev.stopPropagation();
-			textarea.focus();
+			textarea.focus({ preventScroll: true });
 		}
 	}, [handleNavigationKey, textarea]);
 

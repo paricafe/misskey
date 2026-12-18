@@ -335,7 +335,7 @@ export function PakkiSettingsShell({
 		setIconSearchOpen(true);
 		window.requestAnimationFrame(() => {
 			const input = iconSearchPopoverRef.current?.querySelector<HTMLInputElement>('input');
-			input?.focus();
+			input?.focus({ preventScroll: true });
 		});
 	}, [closeIconSearch, iconSearchOpen, updateIconPopoverPosition]);
 

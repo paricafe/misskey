@@ -493,7 +493,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 
 	const focus = useCallback((options?: FocusOptions): void => {
 		if (disabled) return;
-		editorElRef.current?.focus(options);
+		editorElRef.current?.focus(options ?? { preventScroll: true });
 	}, [disabled]);
 
 	const setSelectionRange = useCallback((start: number, end: number): void => {
@@ -517,7 +517,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		const normalized = inserted.replace(/\r\n?/g, '\n');
 		const nextCaret = sel.start + normalized.length;
 		replaceTextRange(sel.start, sel.end, normalized, { dispatchInput: true });
-		editorElRef.current?.focus();
+		editorElRef.current?.focus({ preventScroll: true });
 		if (editorElRef.current && isEditorFocused()) {
 			reconcileDom(true, { start: nextCaret, end: nextCaret });
 		}

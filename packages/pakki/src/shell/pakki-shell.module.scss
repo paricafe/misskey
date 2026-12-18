@@ -35,6 +35,7 @@
 	flex-direction: column;
 	width: 100%;
 	min-height: var(--pakki-frame-height);
+	padding-bottom: var(--pakki-keyboard-inset, 0px);
 	box-sizing: border-box;
 }
 
@@ -592,7 +593,7 @@
 	--pakki-page-body-height: var(--pakki-page-height);
 	--pakki-footer-offset: var(--pakki-page-bottom-space);
 	--reading-width: 740px;
-	padding-bottom: var(--pakki-page-bottom-space);
+	padding-bottom: max(var(--pakki-page-bottom-space), var(--pakki-keyboard-inset, 0px));
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;
@@ -612,7 +613,7 @@
 }
 
 .centerColumn:has([data-pakki-react-route] :global(._pageScrollableReversed)) {
-	--pakki-footer-offset: 0px;
+	--pakki-footer-offset: var(--pakki-keyboard-inset, 0px);
 	height: var(--pakki-frame-height);
 	overflow: clip;
 }

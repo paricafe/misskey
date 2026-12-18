@@ -13,7 +13,11 @@
 	position: fixed;
 	inset: 0;
 	pointer-events: none;
-	translate: var(--pakki-modal-close-pan, none);
+
+	> .modalBg,
+	> .modalContent {
+		translate: var(--pakki-modal-close-pan, none);
+	}
 
 	&.modalDrawer {
 		position: fixed;

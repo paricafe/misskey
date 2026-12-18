@@ -207,7 +207,7 @@
 .palettePanel {
 	@include glass.popup;
 	width: min(560px, 100%);
-	max-height: min(70dvh, 520px);
+	max-height: min(70dvh, 520px, calc(100% - var(--pakki-keyboard-inset, 0px) - 24px));
 	display: flex;
 	flex-direction: column;
 	border: none;

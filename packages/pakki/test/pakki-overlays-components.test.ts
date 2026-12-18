@@ -16,7 +16,7 @@ import { mountPakkiOverlay } from '../src/overlays/PakkiOverlayHost.js';
 import { acquirePakkiFocusTrap, subscribePakkiShortcuts } from '../src/overlays/overlay-stack.js';
 import { handleOverlayBack } from '../src/runtime/overlay-history.js';
 import { rememberPakkiAnchor } from '../src/overlays/popup-anchor.js';
-import { followComposeViewport } from '../src/overlays/compose-viewport.js';
+import { followComposeViewport, installPakkiGlobalViewportGuard } from '../src/overlays/compose-viewport.js';
 import { schedulePakkiEnterFrame } from '../src/core/pakki-motion.js';
 import iconStyles from '../src/overlays/pakki-system-icon.module.scss';
 import modalStyles from '../src/overlays/pakki-overlays.module.scss';
@@ -1935,5 +1935,176 @@ describe('Batch 1.2 overlay React components', () => {
 		});
 		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
 		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
+	});
+
+	it('intercepts touch-WebKit first tap on overlay search inputs with preventScroll and pre-pins #misskey_app before keyboard frame 0', () => {
+		vi.useFakeTimers();
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
+		const viewport = Object.assign(new window.EventTarget(), { width: 390, height: 844, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerHeight', 844);
+
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		window.document.body.appendChild(app);
+
+		mount(createElement(PakkiModal, {
+			preferType: 'drawer',
+			isSmartphone: true,
+			isTouchUsing: true,
+		}, createElement('div', null,
+			createElement('input', { type: 'search', 'aria-label': 'Search emoji' }))));
+
+		const input = window.document.querySelector<HTMLInputElement>('input[type="search"]')!;
+		vi.spyOn(input, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 520, 358, 36));
+		const focusSpy = vi.spyOn(input, 'focus');
+
+		const dispatchTouch = (type: string, x: number, y = 538) => {
+			const ev = new window.Event(type, { bubbles: true, cancelable: true });
+			const point = { clientX: x, clientY: y };
+			Object.assign(ev, { touches: type === 'touchend' ? [] : [point], changedTouches: [point] });
+			input.dispatchEvent(ev);
+			return ev.defaultPrevented;
+		};
+
+		// touchstart immediately pre-pins --pakki-backdrop-height before Frame 0 of any keyboard resize
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
+		dispatchTouch('touchstart', 120);
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+
+		// touchend intercepts WebKit default tap-to-focus pan and focuses with preventScroll: true
+		expect(dispatchTouch('touchend', 120)).toBe(true);
+		expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+
+		// Synchronous visualViewport scroll flush commits --pakki-backdrop-offset immediately without waiting for rAF
+		act(() => {
+			viewport.offsetTop = 48;
+			viewport.height = 500;
+			viewport.dispatchEvent(new window.Event('scroll'));
+		});
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 48px');
+
+		// While keyboard is already open, tapping inside the search input is NOT intercepted (preserving native caret/clear)
+		focusSpy.mockClear();
+		dispatchTouch('touchstart', 140);
+		expect(dispatchTouch('touchend', 140)).toBe(false);
+		expect(focusSpy).not.toHaveBeenCalled();
+
+		// When keyboard closes and search has text, tapping near the trailing clear button is NOT intercepted
+		act(() => {
+			viewport.offsetTop = 0;
+			viewport.height = 844;
+			viewport.dispatchEvent(new window.Event('resize'));
+			viewport.dispatchEvent(new window.Event('scroll'));
+			vi.advanceTimersByTime(600);
+		});
+		input.value = 'cat';
+		dispatchTouch('touchstart', 360);
+		expect(dispatchTouch('touchend', 360)).toBe(false);
+	});
+
+	it('stabilizes #misskey_app globally for inline page inputs without any overlay open and scrolls only the internal shell', () => {
+		vi.useFakeTimers();
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
+		const viewport = Object.assign(new window.EventTarget(), {
+			width: 390,
+			height: 844,
+			offsetTop: 0,
+			offsetLeft: 0,
+			pageTop: 0,
+			scale: 1,
+		});
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerWidth', 390);
+		vi.stubGlobal('innerHeight', 844);
+
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		vi.spyOn(app, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 844));
+		const shell = window.document.createElement('div');
+		shell.dataset.pakkiShell = 'true';
+		shell.scrollTop = 100;
+		app.appendChild(shell);
+
+		const topInput = window.document.createElement('input');
+		topInput.type = 'text';
+		vi.spyOn(topInput, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 120, 358, 40));
+		shell.appendChild(topInput);
+
+		const lowerInput = window.document.createElement('input');
+		lowerInput.type = 'text';
+		vi.spyOn(lowerInput, 'getBoundingClientRect').mockImplementation(() => {
+			const scrolled = shell.scrollTop - 100;
+			return new DOMRect(16, 660 - scrolled, 358, 40);
+		});
+		shell.appendChild(lowerInput);
+		window.document.body.appendChild(app);
+
+		const stopGlobalGuard = installPakkiGlobalViewportGuard();
+		const dispatchTap = (target: HTMLElement, y: number) => {
+			const mkTouch = (type: string) => {
+				const ev = new window.Event(type, { bubbles: true, cancelable: true });
+				const pt = { clientX: 120, clientY: y };
+				Object.assign(ev, { touches: type === 'touchend' ? [] : [pt], changedTouches: [pt] });
+				target.dispatchEvent(ev);
+				return ev.defaultPrevented;
+			};
+			mkTouch('touchstart');
+			return mkTouch('touchend');
+		};
+
+		try {
+			// Upper inline input: #misskey_app height pre-pinned, preventScroll focus used, internal shell scrollTop untouched
+			const topFocusSpy = vi.spyOn(topInput, 'focus');
+			expect(dispatchTap(topInput, 140)).toBe(true);
+			expect(topFocusSpy).toHaveBeenCalledWith({ preventScroll: true });
+			expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+			expect(shell.scrollTop).toBe(100);
+
+			// Lower inline input: internal shell scrolls minimally so field sits above keyboard while #misskey_app stays pinned at (0, 0)
+			topInput.blur();
+			act(() => {
+				viewport.height = 844;
+				viewport.offsetTop = 0;
+				viewport.dispatchEvent(new window.Event('resize'));
+				vi.advanceTimersByTime(600);
+			});
+			const lowerFocusSpy = vi.spyOn(lowerInput, 'focus');
+			expect(dispatchTap(lowerInput, 675)).toBe(true);
+			expect(lowerFocusSpy).toHaveBeenCalledWith({ preventScroll: true });
+			expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+			expect(Number.parseFloat(app.style.getPropertyValue('--pakki-keyboard-inset'))).toBeGreaterThan(200);
+			expect(shell.scrollTop).toBeGreaterThan(250);
+
+			// Even if the browser attempts to pan visualViewport upward, #misskey_app is counter-translated synchronously
+			act(() => {
+				viewport.height = 508;
+				viewport.offsetTop = 36;
+				viewport.pageTop = 36;
+				viewport.dispatchEvent(new window.Event('scroll'));
+				viewport.dispatchEvent(new window.Event('resize'));
+			});
+			expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 36px');
+			expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
+			expect(app.style.getPropertyValue('--pakki-keyboard-inset')).toBe('336px');
+
+			// Keyboard dismisses -> all global properties clean up cleanly
+			lowerInput.blur();
+			act(() => {
+				viewport.height = 844;
+				viewport.offsetTop = 0;
+				viewport.pageTop = 0;
+				viewport.dispatchEvent(new window.Event('scroll'));
+				viewport.dispatchEvent(new window.Event('resize'));
+				vi.advanceTimersByTime(600);
+			});
+			expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
+			expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
+			expect(app.style.getPropertyValue('--pakki-keyboard-inset')).toBe('');
+		} finally {
+			stopGlobalGuard();
+		}
 	});
 });

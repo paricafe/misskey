@@ -81,7 +81,7 @@ export function PakkiButton({
 
 	useEffect(() => {
 		if (autofocus && rootElRef.current) {
-			rootElRef.current.focus();
+			rootElRef.current.focus({ preventScroll: true });
 		}
 	}, [autofocus]);
 

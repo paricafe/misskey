@@ -86,7 +86,7 @@ export function usePakkiPostFormEditorBindings(params: {
 	const focusTextEditor = useCallback((start?: number, end?: number, options?: FocusOptions) => {
 		const target = getTextTarget();
 		if (!target) return;
-		target.focus(options);
+		target.focus(options ?? { preventScroll: true });
 		if (start != null && end != null) {
 			target.setSelectionRange(start, end);
 		}

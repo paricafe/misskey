@@ -188,7 +188,7 @@ export class PakkiAutocompleteController {
 		this.currentMatch = null;
 		handle.dispose();
 		if (refocus) {
-			this.target.focus();
+			this.target.focus({ preventScroll: true });
 		}
 	}
 
@@ -207,7 +207,7 @@ export class PakkiAutocompleteController {
 			if (isNativeAutocompleteInput(this.target) && this.target.value !== applied.text) {
 				this.target.value = applied.text;
 			}
-			this.target.focus();
+			this.target.focus({ preventScroll: true });
 			this.target.setSelectionRange(applied.caret, applied.caret);
 		};
 		void Promise.resolve().then(restoreFocusAndCaret);

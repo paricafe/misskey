@@ -408,7 +408,7 @@ export function PakkiUserHomeTab({
 		setIsEditingMemo(true);
 		if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
 			window.requestAnimationFrame(() => {
-				memoTextareaRef.current?.focus();
+				memoTextareaRef.current?.focus({ preventScroll: true });
 			});
 		}
 	}, []);

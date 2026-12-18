@@ -597,7 +597,7 @@ function ChatRoom({
 		const start = el.selectionStart ?? text.length;
 		const end = el.selectionEnd ?? start;
 		setText((prev) => `${prev.slice(0, start)}${emoji}${prev.slice(end)}`);
-		window.requestAnimationFrame(() => { el.focus(); el.setSelectionRange(start + emoji.length, start + emoji.length); });
+		window.requestAnimationFrame(() => { el.focus({ preventScroll: true }); el.setSelectionRange(start + emoji.length, start + emoji.length); });
 	}, [setText, text.length]);
 
 	const togglePakkiEmojiPickerPopover = useCallback(() => setEmojiPopoverOpen((prev) => !prev), []);

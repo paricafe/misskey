@@ -7,7 +7,7 @@ import { consumeDismissPress } from '../ui/pakki-dismiss-press.js';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { runPakkiSpring, runPakkiSpringGroup, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { runPakkiSpringGroup, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { acquirePakkiOverlayViewport } from '../overlays/compose-viewport.js';
 import { acquirePakkiFocusTrap, acquirePakkiInert, claimPakkiZIndex, lockPakkiBodyScroll } from '../overlays/overlay-stack.js';
@@ -236,6 +236,9 @@ export function PakkiNoteActionDrawer({
 			liftedRadius: initialSetup.liftedRadius,
 			panelHeight: measuredPanelHeightRef.current,
 		});
+		if (panelTrigger && drawerPanelRef.current && measuredPanelHeightRef.current > 0) {
+			drawerPanelRef.current.style.height = `${measuredPanelHeightRef.current.toFixed(2)}px`;
+		}
 		const frame = repositionOffsetYRef.current !== 0
 			? { ...baseFrame, stageY: baseFrame.stageY + repositionOffsetYRef.current }
 			: baseFrame;
@@ -418,13 +421,21 @@ export function PakkiNoteActionDrawer({
 				releaseTrap();
 			};
 		}
-		const readViewportAlignedLayout = (originRect: DOMRect) => {
+		let baseViewportWidth = window.innerWidth;
+		let baseViewportHeight = Math.max(window.innerHeight, visualViewport?.height ?? 0);
+
+		const readViewportAlignedLayout = (
+			originRect: DOMRect,
+			activeBaseVpHeight?: number,
+			activeAnchorCardTop?: number,
+			overrideVpHeight?: number,
+		) => {
 			const rootRect = renderPortal && drawerRoot?.isConnected ? drawerRoot.getBoundingClientRect() : null;
 			const rootLeft = rootRect?.left ?? 0;
 			const rootTop = rootRect?.top ?? 0;
 			const vpLeft = panelTrigger ? Math.max(0, visualViewport?.offsetLeft ?? 0, -rootLeft) : Math.max(0, -rootLeft);
 			const vpTop = panelTrigger ? Math.max(0, visualViewport?.offsetTop ?? 0, -rootTop) : Math.max(0, -rootTop);
-			const vpHeight = visualViewport?.height || window.innerHeight;
+			const vpHeight = overrideVpHeight ?? (visualViewport?.height || window.innerHeight);
 			const computed = computePakkiNoteDrawerLayout({
 				originRect: {
 					left: originRect.left - rootLeft,
@@ -435,6 +446,8 @@ export function PakkiNoteActionDrawer({
 				viewportWidth: window.innerWidth,
 				viewportHeight: vpHeight,
 				viewportTop: vpTop,
+				baseViewportHeight: activeBaseVpHeight,
+				anchorCardTop: activeAnchorCardTop,
 				fillPanel: !!panelTrigger,
 				measuredDrawerHeight: panelHeight,
 				pendingAsyncCount: initialSetup.pendingAsyncCount,
@@ -446,8 +459,9 @@ export function PakkiNoteActionDrawer({
 		const latestRect = originEl.getBoundingClientRect();
 		let lastObservedHeight = isLiveCard && snapshotHost ? snapshotHost.offsetHeight : 0;
 		if (lastObservedHeight <= 0) lastObservedHeight = latestRect.height;
-		const initialMeasured = readViewportAlignedLayout(latestRect);
+		const initialMeasured = readViewportAlignedLayout(latestRect, baseViewportHeight, undefined);
 		const finalLayout = initialMeasured.computed;
+		let restingCardTopScreen = finalLayout.cardTargetTop - initialMeasured.vpTop;
 		layoutViewportOriginRef.current = {
 			left: initialMeasured.vpLeft,
 			top: initialMeasured.vpTop,
@@ -500,7 +514,7 @@ export function PakkiNoteActionDrawer({
 
 		animateTo(1);
 
-		const syncPanelViewportLayout = () => {
+		const syncPanelViewportLayout = (overrideVpHeight?: number) => {
 			if (closedRef.current) return;
 			if (closingRef.current) {
 				applyFrame();
@@ -511,13 +525,30 @@ export function PakkiNoteActionDrawer({
 				requestClose();
 				return;
 			}
+			const curVpHeight = overrideVpHeight ?? (visualViewport?.height || window.innerHeight);
+			if (window.innerWidth !== baseViewportWidth || curVpHeight > baseViewportHeight) {
+				baseViewportWidth = window.innerWidth;
+				baseViewportHeight = Math.max(window.innerHeight, curVpHeight);
+			}
+			const isCompressed = baseViewportHeight - curVpHeight > 80;
 			const prevLayout = layoutRef.current;
 			const prevVp = layoutViewportOriginRef.current;
 			const prevScreenTop = (prevLayout.cardTargetTop - prevVp.top) + repositionOffsetYRef.current;
-			const next = readViewportAlignedLayout(rect);
+			const prevPanelHeight = measuredPanelHeightRef.current;
+			const next = readViewportAlignedLayout(
+				rect,
+				baseViewportHeight,
+				isCompressed ? restingCardTopScreen : undefined,
+				curVpHeight,
+			);
 			const nextScreenTop = next.computed.cardTargetTop - next.vpTop;
+			if (!isCompressed) {
+				restingCardTopScreen = nextScreenTop;
+			}
 			const vpHeightDelta = Math.abs(next.vpHeight - prevVp.height);
 			const screenDeltaY = prevScreenTop - nextScreenTop;
+			const targetPanelHeight = next.computed.effectiveDrawerHeight;
+			const panelDeltaH = Math.abs(targetPanelHeight - prevPanelHeight);
 
 			layoutViewportOriginRef.current = {
 				left: next.vpLeft,
@@ -525,28 +556,47 @@ export function PakkiNoteActionDrawer({
 				height: next.vpHeight,
 			};
 			layoutRef.current = next.computed;
-			measuredPanelHeightRef.current = next.computed.effectiveDrawerHeight;
 
-			if (!immediate && shouldAnimatePakki() && cardProgressRef.current > 0.95 && vpHeightDelta > 64 && Math.abs(screenDeltaY) > 2) {
+			if (
+				!immediate
+				&& shouldAnimatePakki()
+				&& cardProgressRef.current > 0.95
+				&& vpHeightDelta > 64
+				&& (Math.abs(screenDeltaY) > 2 || panelDeltaH > 16)
+			) {
 				repositionMotionRef.current?.cancel();
 				repositionOffsetYRef.current = screenDeltaY;
-				repositionMotionRef.current = runPakkiSpring({
-					from: screenDeltaY,
-					to: 0,
-					config: PAKKI_NOTE_DRAWER_SPRINGS.cardLift,
-					onUpdate: (val) => {
-						repositionOffsetYRef.current = val;
+				measuredPanelHeightRef.current = prevPanelHeight;
+				repositionMotionRef.current = runPakkiSpringGroup({
+					tracks: [
+						{
+							from: screenDeltaY,
+							to: 0,
+							config: PAKKI_NOTE_DRAWER_SPRINGS.cardLift,
+							onUpdate: (val) => { repositionOffsetYRef.current = val; },
+						},
+						{
+							from: prevPanelHeight,
+							to: targetPanelHeight,
+							config: PAKKI_NOTE_DRAWER_SPRINGS.cardLift,
+							onUpdate: (val) => { measuredPanelHeightRef.current = val; },
+						},
+					],
+					onFrame: () => {
 						if (!closingRef.current && !closedRef.current) applyFrame();
 					},
 					onComplete: () => {
 						repositionOffsetYRef.current = 0;
+						measuredPanelHeightRef.current = targetPanelHeight;
 						repositionMotionRef.current = null;
+						if (!closingRef.current && !closedRef.current) applyFrame();
 					},
 				});
 			} else {
 				repositionMotionRef.current?.cancel();
 				repositionMotionRef.current = null;
 				repositionOffsetYRef.current = 0;
+				measuredPanelHeightRef.current = targetPanelHeight;
 			}
 
 			setLayout(next.computed);
@@ -559,40 +609,62 @@ export function PakkiNoteActionDrawer({
 				return;
 			}
 			if (!panelTrigger) return requestClose();
-			if (cardResizeRaf != null) return;
-			cardResizeRaf = window.requestAnimationFrame(() => {
-				cardResizeRaf = null;
-				syncPanelViewportLayout();
-			});
+			syncPanelViewportLayout();
 		};
 
 		let initializedOverlayViewport = false;
+		let lastInnerWidth = window.innerWidth;
+		let lastLayoutHeight = window.innerHeight;
+		let lastVisibleHeight = visualViewport?.height || window.innerHeight;
+		let lastVpTop = 0;
 		let lastOverlayRootTop = 0;
 		const releaseOverlayViewport = renderPortal && drawerRoot
 			? acquirePakkiOverlayViewport(drawerRoot, {
 				onViewport: (vp) => {
+					const effectiveVpHeight = Math.min(vp.visibleHeight, vp.anticipatedVisibleHeight);
 					if (!initializedOverlayViewport) {
 						initializedOverlayViewport = true;
+						lastInnerWidth = vp.innerWidth;
+						lastLayoutHeight = vp.layoutHeight;
+						lastVisibleHeight = effectiveVpHeight;
+						lastVpTop = vp.top;
 						lastOverlayRootTop = vp.rootTop;
 						return;
 					}
+					const windowSizeChanged = vp.innerWidth !== lastInnerWidth || vp.layoutHeight !== lastLayoutHeight;
+					const viewportChanged = windowSizeChanged
+						|| effectiveVpHeight !== lastVisibleHeight
+						|| vp.top !== lastVpTop
+						|| vp.rootTop !== lastOverlayRootTop;
+					lastInnerWidth = vp.innerWidth;
+					lastLayoutHeight = vp.layoutHeight;
+					lastVisibleHeight = effectiveVpHeight;
+					lastVpTop = vp.top;
+					lastOverlayRootTop = vp.rootTop;
 					if (closedRef.current) return;
 					if (closingRef.current) {
-						lastOverlayRootTop = vp.rootTop;
-						applyFrame();
+						if (viewportChanged) applyFrame();
 						return;
 					}
-					if (panelTrigger && vp.rootTop !== lastOverlayRootTop) {
-						lastOverlayRootTop = vp.rootTop;
-						syncPanelViewportLayout();
+					if (!originEl.isConnected) {
+						requestClose();
+						return;
 					}
+					if (!panelTrigger) {
+						if (windowSizeChanged) requestClose();
+						return;
+					}
+					if (!viewportChanged) return;
+					syncPanelViewportLayout(effectiveVpHeight);
 				},
 			})
 			: undefined;
 
-		window.addEventListener('resize', onWindowResize, { passive: true });
-		visualViewport?.addEventListener('resize', onWindowResize);
-		visualViewport?.addEventListener('scroll', onWindowResize);
+		if (!releaseOverlayViewport) {
+			window.addEventListener('resize', onWindowResize, { passive: true });
+			visualViewport?.addEventListener('resize', onWindowResize);
+			visualViewport?.addEventListener('scroll', onWindowResize);
+		}
 
 		return () => {
 			window.clearTimeout(suppressionTimer);
@@ -614,9 +686,11 @@ export function PakkiNoteActionDrawer({
 			repositionMotionRef.current = null;
 			motionRef.current?.cancel();
 			releaseSuppressionOnce();
-			window.removeEventListener('resize', onWindowResize);
-			visualViewport?.removeEventListener('resize', onWindowResize);
-			visualViewport?.removeEventListener('scroll', onWindowResize);
+			if (!releaseOverlayViewport) {
+				window.removeEventListener('resize', onWindowResize);
+				visualViewport?.removeEventListener('resize', onWindowResize);
+				visualViewport?.removeEventListener('scroll', onWindowResize);
+			}
 			releaseOverlayViewport?.();
 			restoreOrigin();
 		};

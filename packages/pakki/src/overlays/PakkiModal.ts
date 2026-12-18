@@ -319,7 +319,10 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		}
 		if (!portal || !rootEl) return undefined;
 
+		let initializedVp = false;
 		let lastRootTop = 0;
+		let lastVpTop = 0;
+		let lastVisibleHeight = 0;
 		const handleViewport = (vp: PakkiOverlayViewportMetrics) => {
 			if (!isShownRef.current) {
 				const closePanDelta = vp.top - activeViewportPanTopRef.current;
@@ -333,7 +336,8 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 
 			activeViewportPanTopRef.current = vp.top;
 			rootEl.style.removeProperty('--pakki-modal-close-pan');
-			const vpBottom = Math.max(0, vp.layoutHeight - (vp.top + vp.visibleHeight));
+			const effectiveVisibleHeight = Math.min(vp.visibleHeight, vp.anticipatedVisibleHeight);
+			const vpBottom = Math.max(0, vp.layoutHeight - (vp.top + effectiveVisibleHeight));
 			const hasKeyboardViewport = vp.keyboardVisible || vp.top > 0 || vpBottom > 0;
 
 			if (modalType === 'dialog') {
@@ -354,7 +358,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 					rootEl.style.removeProperty('--pakki-modal-vp-bottom');
 				}
 				const nextMaxHeight = hasKeyboardViewport
-					? Math.min(vp.layoutHeight / 1.5, Math.max(180, vp.visibleHeight - 16))
+					? Math.min(vp.layoutHeight / 1.5, Math.max(180, effectiveVisibleHeight - 16))
 					: vp.layoutHeight / 1.5;
 				setPopupStyle((prev) => (prev.fixed && prev.maxHeight === nextMaxHeight
 					? prev
@@ -363,8 +367,17 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				return;
 			}
 
-			if (mobilePopup && vp.rootTop !== lastRootTop) {
+			if (!initializedVp) {
+				initializedVp = true;
 				lastRootTop = vp.rootTop;
+				lastVpTop = vp.top;
+				lastVisibleHeight = effectiveVisibleHeight;
+				return;
+			}
+			if (vp.rootTop !== lastRootTop || vp.top !== lastVpTop || effectiveVisibleHeight !== lastVisibleHeight) {
+				lastRootTop = vp.rootTop;
+				lastVpTop = vp.top;
+				lastVisibleHeight = effectiveVisibleHeight;
 				alignPopupRef.current?.();
 			}
 		};
@@ -436,10 +449,10 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 				height: content.offsetHeight,
 			},
 			viewport: {
-				innerWidth: window.innerWidth,
-				innerHeight: window.innerHeight,
-				scrollX: window.scrollX,
-				scrollY: window.scrollY,
+				innerWidth: window.visualViewport?.width ? Math.min(window.innerWidth, window.visualViewport.width) : window.innerWidth,
+				innerHeight: window.visualViewport?.height ? Math.min(window.innerHeight, window.visualViewport.height) : window.innerHeight,
+				scrollX: window.scrollX + (window.visualViewport?.offsetLeft ?? 0),
+				scrollY: window.scrollY + (window.visualViewport?.offsetTop ?? 0),
 			},
 			anchor: { x: anchorX, y: anchorY },
 			fixed,
