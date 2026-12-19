@@ -9,17 +9,35 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
+import { onMounted, watch } from 'vue';
+import { markBootPhase } from '@@/js/telemetry/index.js';
 import type * as Misskey from 'misskey-js';
 import MkLoading from '@/components/global/MkLoading.vue';
 import { pluginsReady } from '@/plugin.js';
 import NoteBody from './MkNote.body.vue';
 
-defineProps<{
+const props = defineProps<{
 	note: Misskey.entities.Note;
 	pinned?: boolean;
 	mock?: boolean;
 	withHardMute?: boolean;
 }>();
+
+let mounted = false;
+const tryMarkFirstNote = () => {
+	if (mounted && pluginsReady.value && !props.mock) {
+		markBootPhase('first_note');
+	}
+};
+
+onMounted(() => {
+	mounted = true;
+	tryMarkFirstNote();
+});
+
+watch(pluginsReady, () => {
+	tryMarkFirstNote();
+}, { flush: 'post' });
 
 const emit = defineEmits<{
 	(ev: 'reaction', emoji: string): void;

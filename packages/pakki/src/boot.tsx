@@ -12,10 +12,15 @@ import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
 import { createElement, Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { isSafeMode } from '@@/js/config.js';
+import { apiUrl, isSafeMode } from '@@/js/config.js';
 import { retryDynamicImport } from '@@/js/network.js';
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
 import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
+import {
+	disposeExperienceTelemetry,
+	initExperienceTelemetry,
+	markBootPhase,
+} from '@@/js/telemetry/index.js';
 import type { Root } from 'react-dom/client';
 import type * as Misskey from 'misskey-js';
 import type { PakkiBridge } from '@/core/types.js';
@@ -83,11 +88,12 @@ import {
 } from '@/runtime/preferences.js';
 import { dismissReloadSuggestion, useReloadSuggested, watchModuleLoadFailures } from '@/runtime/reload-suggest.js';
 import { onPageExit } from '@/runtime/page-exit.js';
-import { bindShellScrollElement, commitRouteScroll, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
+import { bindShellScrollElement, commitRouteScroll, getCurrentFullPath, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
 import {
 	PAKKI_VERSION,
 	fetchCustomEmojisIfNeeded,
 	getAccount,
+	getInstance,
 	recordClientVersion,
 	refreshCurrentAccount,
 	refreshInstanceIfStale,
@@ -474,6 +480,7 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 }
 
 async function bootPakki(): Promise<void> {
+	markBootPhase('start');
 	initPwaInstallCapture();
 	if (await resolvePwaHandoffOnBoot({ currentVersion: PAKKI_VERSION })) return;
 	if (restoreDesktopUiTempIfNeeded()) return;
@@ -487,6 +494,7 @@ async function bootPakki(): Promise<void> {
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
 	if (!(await waitForBootCssReady())) return;
+	markBootPhase('css_ready');
 
 	setPakkiApiRuntime(createPakkiApiRuntime());
 	setPakkiThreadConversationLookup(getCachedThreadConversation);
@@ -562,12 +570,23 @@ async function bootPakki(): Promise<void> {
 	const mountEl = getOrCreateMountRoot();
 	const reactRoot: Root = createRoot(mountEl);
 	reactRoot.render(createElement(PakkiStandaloneRoot, { bridge }));
+	markBootPhase('app_mount');
 
 	window.onerror = null;
 	window.onunhandledrejection = null;
 	removeSplash();
+	markBootPhase('splash_dismiss');
 
 	const runPostMount = () => {
+		const inst = getInstance();
+		initExperienceTelemetry({
+			ui: 'pakki',
+			version: PAKKI_VERSION,
+			apiUrl,
+			sampleRate: (inst as { clientTelemetrySampleRate?: number } | null)?.clientTelemetrySampleRate ?? 1.0,
+			isDev: _DEV_,
+			getRoutePath: () => getCurrentFullPath(),
+		});
 		void refreshInstanceIfStale();
 		void fetchCustomEmojisIfNeeded();
 		const current = getAccount();
@@ -610,6 +629,7 @@ async function bootPakki(): Promise<void> {
 	}
 
 	onPageExit(() => {
+		disposeExperienceTelemetry();
 		disposePakkiWarmup();
 		clearAutoBackupTimer();
 		unsubFontPref();

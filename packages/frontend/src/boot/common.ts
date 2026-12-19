@@ -5,7 +5,13 @@
 
 import { watch, version as vueVersion } from 'vue';
 import { compareVersions } from 'compare-versions';
-import { version, lang, isSafeMode } from '@@/js/config.js';
+import { apiUrl, version, lang, isSafeMode } from '@@/js/config.js';
+import {
+	initExperienceTelemetry,
+	markBootPhase,
+	recordPreloadRecovery,
+	recordUiBoundaryCrash,
+} from '@@/js/telemetry/index.js';
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
 import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
 import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
@@ -40,6 +46,7 @@ import { launchPlugins } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
 
 export async function common(createVue: () => Promise<App<Element>>) {
+	markBootPhase('start');
 	console.info(`Misskey v${version}`);
 	initPwaInstallCapture();
 	if (await resolvePwaHandoffOnBoot({ currentVersion: version })) {
@@ -84,12 +91,14 @@ export async function common(createVue: () => Promise<App<Element>>) {
 					const last = Number.parseInt(sessionStorage.getItem(key) || '0', 10);
 					if (!Number.isFinite(last) || last <= 0 || now - last >= 60000) {
 						sessionStorage.setItem(key, String(now));
+						recordPreloadRecovery();
 						window.location.reload();
 						return true;
 					}
 				} catch {
 				}
 			} else {
+				recordPreloadRecovery();
 				suggestReload();
 				return true;
 			}
@@ -367,6 +376,16 @@ export async function common(createVue: () => Promise<App<Element>>) {
 
 	const app = await createVue();
 
+	const prevErrorHandler = app.config.errorHandler;
+	app.config.errorHandler = (err, vm, info) => {
+		recordUiBoundaryCrash(err);
+		if (prevErrorHandler) {
+			prevErrorHandler(err, vm, info);
+		} else {
+			console.error(err);
+		}
+	};
+
 	if (_DEV_) {
 		app.config.performance = true;
 	}
@@ -400,18 +419,21 @@ export async function common(createVue: () => Promise<App<Element>>) {
 			app,
 		};
 	}
+	markBootPhase('css_ready');
 
 	if (lastVersion !== version) {
 		miLocalStorage.setItem('lastVersion', version);
 	}
 
 	app.mount(rootEl);
+	markBootPhase('app_mount');
 	isAppMounted = true;
 
 	window.onerror = null;
 	window.onunhandledrejection = null;
 
 	removeSplash();
+	markBootPhase('splash_dismiss');
 
 	const initializeExtras = () => {
 		if ($i && $i.token) {
@@ -422,6 +444,14 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		}
 		void fetchCustomEmojisForBoot();
 		void initTelemetry(instance, app).catch(error => console.error('Failed to initialize telemetry:', error));
+		initExperienceTelemetry({
+			ui: 'classic',
+			version,
+			apiUrl,
+			sampleRate: (instance as { clientTelemetrySampleRate?: number }).clientTelemetrySampleRate ?? 1.0,
+			isDev: _DEV_,
+			getRoutePath: () => window.location.pathname,
+		});
 		void launchPlugins();
 	};
 	if (window.requestIdleCallback) window.requestIdleCallback(initializeExtras, { timeout: 1000 });

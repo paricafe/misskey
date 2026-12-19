@@ -171,6 +171,7 @@ export function PakkiMediaList({
 
 	return h('div', {
 		className: cx(styles.root, className),
+		'data-telemetry-region': 'media',
 		onClick,
 	},
 	nonPreviewable.map((media) => h(PakkiMediaBanner, { key: media.id, media })),

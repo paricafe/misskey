@@ -11,6 +11,7 @@ import { subscribePakkiWheel } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance, registerUiSwitchHistoryRewind } from '@/runtime/session.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
+import { recordNavSwitch, recordScrollRestore } from '@@/js/telemetry/index.js';
 
 const routeListeners = new Set<() => void>();
 const scrollCache = new Map<string, number>();
@@ -104,8 +105,17 @@ export function bindShellScrollElement(el: HTMLElement | null, opts?: { deferRou
 	}
 }
 
+let pendingNavStartAt: number | null = null;
+let pendingNavTargetPath: string | null = null;
+
 export function commitRouteScroll(shownFullPath: string): void {
 	committedFullPath = shownFullPath;
+	if (pendingNavStartAt !== null && shownFullPath === currentFullPath) {
+		const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - pendingNavStartAt);
+		recordNavSwitch(pendingNavTargetPath ?? shownFullPath, dur);
+		pendingNavStartAt = null;
+		pendingNavTargetPath = null;
+	}
 	if (shownFullPath !== currentFullPath || !shellElement || pendingScrollTarget == null) return;
 	const target = pendingScrollTarget;
 	const mode = pendingScrollMode;
@@ -189,6 +199,8 @@ function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): v
 		return;
 	}
 	el.dataset.pakkiScrollRestoring = 'true';
+	const restoreStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+	const restorePath = currentFullPath;
 
 	let settled = false;
 	let rafId: number | null = null;
@@ -234,6 +246,9 @@ function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): v
 			clearShellScrollRestoring(el);
 			pendingScrollTarget = null;
 			el.scrollTop = forceClamped && el.scrollHeight > 0 ? Math.min(y, maxScroll) : y;
+			recordScrollRestore(restorePath, {
+				durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - restoreStartedAt),
+			});
 			window.dispatchEvent(new window.Event('pakki:scroll-restored'));
 		}
 	};
@@ -256,6 +271,7 @@ function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): v
 
 	const onUserAbort = () => {
 		cleanup();
+		recordScrollRestore(restorePath, { aborted: true });
 		if (pendingScrollTarget === y) {
 			clearShellScrollRestoring(el);
 			pendingScrollTarget = null;
@@ -443,6 +459,8 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	const url = new URL(safeHref);
 	const pathname = url.pathname.replace(/\/+$/, '') || '/';
 	const normalized = `${url.pathname}${url.search}${url.hash}`;
+	pendingNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+	pendingNavTargetPath = normalized;
 	if (url.origin !== window.location.origin || pathname === '/oauth/authorize') {
 		window.location.assign(url.origin === window.location.origin ? `${pathname}${url.search}${url.hash}` : url.href);
 		return;

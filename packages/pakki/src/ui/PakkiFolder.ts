@@ -126,6 +126,7 @@ export function PakkiFolder({
 	return h('div', {
 		role: 'group',
 		'aria-expanded': opened,
+		'data-telemetry-region': 'foldable',
 		className: cx(styles.folderRoot, className),
 		style,
 	},

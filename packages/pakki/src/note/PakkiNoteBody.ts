@@ -159,6 +159,7 @@ export function PakkiNoteBody({
 		h('div', {
 			className: cx(!mock && ctrl.noteCtx?.noteClickToOpen && styles.noteClickToOpen),
 			'data-pakki-note-body': '',
+			'data-telemetry-region': 'timeline-item',
 			onClick: ctrl.handleNoteClickToOpen,
 		},
 		h('div', { style: { containerType: 'inline-size' } },

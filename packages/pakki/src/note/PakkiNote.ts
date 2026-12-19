@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { useEffect } from 'react';
+import { markBootPhase } from '@@/js/telemetry/index.js';
 import { h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiNoteBody } from './PakkiNoteBody.js';
@@ -29,6 +31,11 @@ export function PakkiNote({
 }: PakkiNoteProps) {
 	const noteCtx = usePakkiNoteContext();
 	const ready = pluginsReady ?? noteCtx?.pluginsReady ?? true;
+	useEffect(() => {
+		if (ready && !props.mock) {
+			markBootPhase('first_note');
+		}
+	}, [props.mock, ready]);
 	if (!ready) {
 		return h(PakkiLoading);
 	}

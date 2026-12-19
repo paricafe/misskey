@@ -3,6 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import {
+	recordApiDedupSaved,
+	recordApiTelemetry,
+	recordChunkTelemetry,
+} from './telemetry/index.js';
+
 export const DEFAULT_API_TIMEOUT_MS = 20_000;
 export const SLOW_API_TIMEOUT_MS = 35_000;
 export const BACKGROUND_API_TIMEOUT_MS = 15_000;
@@ -448,6 +454,18 @@ export type FetchWithRetryOptions = {
 	fetchImpl?: typeof fetch;
 };
 
+function extractApiEndpointFromInput(input: RequestInfo | URL): string | null {
+	const raw = typeof input === 'string'
+		? input
+		: (input instanceof URL ? input.href : (typeof Request !== 'undefined' && input instanceof Request ? input.url : ''));
+	if (!raw) return null;
+	const idx = raw.indexOf('/api/');
+	if (idx === -1) return null;
+	const ep = raw.slice(idx + 5).split('?', 1)[0];
+	if (!ep || ep === 'telemetry/ingest') return null;
+	return ep;
+}
+
 export async function fetchWithRetry(
 	input: RequestInfo | URL,
 	init?: ExtendedRequestInit,
@@ -463,6 +481,8 @@ export async function fetchWithRetry(
 	} = options;
 	const externalSignal = init?.signal ?? undefined;
 	const canRetry = retryable && maxRetries > 0 && (allowUnderFakeTimers || !isFakeTimerActive());
+	const telemetryEndpoint = extractApiEndpointFromInput(input);
+	const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
 	let attempt = 0;
 	for (;;) {
@@ -476,6 +496,15 @@ export async function fetchWithRetry(
 				await sleepWithAbort(delay, externalSignal);
 				continue;
 			}
+			if (telemetryEndpoint) {
+				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+				recordApiTelemetry({
+					endpoint: telemetryEndpoint,
+					durationMs: dur,
+					status: res.status,
+					retries: attempt,
+				});
+			}
 			return res;
 		} catch (err) {
 			const allowedAttempts = isNetworkTimeoutError(err) ? maxRetries : Math.min(1, maxRetries);
@@ -484,6 +513,18 @@ export async function fetchWithRetry(
 				attempt += 1;
 				await sleepWithAbort(delay, externalSignal);
 				continue;
+			}
+			if (telemetryEndpoint && !externalSignal?.aborted) {
+				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+				const timedOut = isNetworkTimeoutError(err);
+				recordApiTelemetry({
+					endpoint: telemetryEndpoint,
+					durationMs: dur,
+					retries: attempt,
+					timedOut,
+					networkError: !timedOut,
+					failed: true,
+				});
 			}
 			throw err;
 		}
@@ -585,6 +626,14 @@ export class InFlightRequestDeduplicator {
 	public run<T>(key: string, factory: () => Promise<T>): Promise<T> {
 		const existing = this.inflight.get(key) as Promise<T> | undefined;
 		if (existing !== undefined) {
+			if (key.startsWith('POST:')) {
+				const secondColon = key.indexOf(':', 5);
+				const ep = secondColon > 5 ? key.slice(5, secondColon) : key.slice(5);
+				if (ep) recordApiDedupSaved(ep);
+			} else if (key.startsWith('GET:')) {
+				const ep = extractApiEndpointFromInput(key.slice(4));
+				if (ep) recordApiDedupSaved(ep);
+			}
 			return existing;
 		}
 		const promise = factory().finally(() => {
@@ -650,12 +699,18 @@ export async function retryDynamicImport<T>(
 		});
 	};
 
+	const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 	let attempt = 0;
 	for (;;) {
 		try {
-			return await runOnce();
+			const mod = await runOnce();
+			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+			recordChunkTelemetry({ durationMs: dur, retries: attempt });
+			return mod;
 		} catch (err) {
 			if (!canRetry || attempt >= maxRetries || !isNavigatorOnline() || !isChunkLoadError(err)) {
+				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+				recordChunkTelemetry({ durationMs: dur, retries: attempt, failed: true });
 				throw err;
 			}
 			const delay = computeRetryBackoffMs(attempt, baseDelayMs, 1_500);

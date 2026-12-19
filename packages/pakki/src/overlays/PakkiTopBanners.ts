@@ -144,7 +144,7 @@ export function PakkiTopBanners({
 	);
 	if (!hasAny) return null;
 
-	return h('div', { className: styles.bannersWrap },
+	return h('div', { className: styles.bannersWrap, 'data-telemetry-region': 'banner' },
 		reloadSuggestion && h(PakkiReloadSuggestionBanner, reloadSuggestion),
 		preferenceRestore && h(PakkiPreferenceRestoreBanner, preferenceRestore),
 		themePreview && h(PakkiThemePreviewBanner, themePreview),

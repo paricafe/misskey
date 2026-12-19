@@ -7,11 +7,13 @@ import * as Misskey from 'misskey-js';
 import { ref } from 'vue';
 import { apiUrl } from '@@/js/config.js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { recordApiResponseParseFailure } from '@@/js/telemetry/index.js';
 import {
 	fetchWithRetry,
 	InFlightRequestDeduplicator,
 	isBackgroundMisskeyEndpoint,
 	isIdempotentMisskeyReadEndpoint,
+	isNetworkTimeoutError,
 	normalizeMisskeyErrorPayload,
 	parseJsonResponseSafe,
 	resolveMisskeyApiTimeoutMs,
@@ -79,12 +81,23 @@ export function misskeyApi<
 				},
 			);
 
-			const parsed = await parseJsonResponseSafe(res);
+			let parsed;
+			try {
+				parsed = await parseJsonResponseSafe(res);
+			} catch (err) {
+				if (!signal?.aborted) {
+					recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+				}
+				throw err;
+			}
 			if (res.status === 204) {
 				return undefined as _ResT;
 			}
 			if (res.status === 200 && parsed.kind === 'json') {
 				return parsed.data as _ResT;
+			}
+			if (parsed.kind === 'invalid-json') {
+				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
 			}
 			throw normalizeMisskeyErrorPayload(res.status, parsed);
 		} finally {
@@ -134,12 +147,21 @@ export function misskeyApiGet<
 				},
 			);
 
-			const parsed = await parseJsonResponseSafe(res);
+			let parsed;
+			try {
+				parsed = await parseJsonResponseSafe(res);
+			} catch (err) {
+				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+				throw err;
+			}
 			if (res.status === 204) {
 				return undefined as _ResT;
 			}
 			if (res.status === 200 && parsed.kind === 'json') {
 				return parsed.data as _ResT;
+			}
+			if (parsed.kind === 'invalid-json') {
+				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
 			}
 			throw normalizeMisskeyErrorPayload(res.status, parsed);
 		} finally {

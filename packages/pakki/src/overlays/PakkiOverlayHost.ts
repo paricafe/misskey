@@ -5,6 +5,7 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { markActionInteraction } from '@@/js/telemetry/index.js';
 import { pakkiApi } from '../core/api-client.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { h } from '../shell/h.js';
@@ -385,6 +386,7 @@ export function pakkiOpenLightbox(
 		onClosed?: () => void;
 	},
 ): void {
+	markActionInteraction('lightbox');
 	const loadPromise = loadLazyPakkiOverlay(MEDIA_LIGHTBOX_OVERLAY_ID, loadMediaLightbox);
 	void loadPromise.catch(() => {});
 	mountPakkiOverlay((dispose) => renderLazyPakkiOverlay(

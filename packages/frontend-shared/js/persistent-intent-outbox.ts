@@ -9,6 +9,11 @@ import {
 	isNavigatorOnline,
 	resolveIdempotentAttemptTimeoutMs,
 } from './network.js';
+import {
+	markActionInteraction,
+	recordOutboxTelemetry,
+} from './telemetry/index.js';
+import type { TelemetryOutboxKind } from './telemetry/index.js';
 
 export type PersistedIntentRecord<TState, TMeta = undefined> = {
 	targetKey: string;
@@ -142,6 +147,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 	const entryTtlMs = options.entryTtlMs ?? DEFAULT_ENTRY_TTL_MS;
 	const maxKeepaliveSprint = options.maxKeepaliveSprint ?? DEFAULT_MAX_KEEPALIVE_SPRINT;
 	const random = options.random ?? Math.random;
+	const telemetryKind: TelemetryOutboxKind = options.namespace.toLowerCase().includes('reaction') ? 'reaction' : 'intent';
 
 	let loadedAccountId: string | null = null;
 	let nextGen = 0;
@@ -578,6 +584,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 
 					if (disposition.kind === 'terminal') {
 						if (!reconcileTargetWithStorage(accountId, targetKey, latest.record, false)) {
+							recordOutboxTelemetry(telemetryKind, 'rollback');
 							removeSlot(accountId, targetKey, 'terminal');
 						}
 						return;
@@ -588,6 +595,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 					}
 
 					if (disposition.kind === 'rate-limit') {
+						recordOutboxTelemetry(telemetryKind, 'retry');
 						const jitterMs = Math.round(80 + random() * 220);
 						const wakeAt = Math.max(Date.now() + 400, disposition.retryAtMs + jitterMs);
 						latest.retryNotBefore = wakeAt;
@@ -597,6 +605,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 						return;
 					}
 
+					recordOutboxTelemetry(telemetryKind, 'retry');
 					latest.retryAttempt = attempt + 1;
 					const delay = computePersistentBackoffMs(attempt, random);
 					inFlightKeys.delete(targetKey);
@@ -608,6 +617,7 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 				const latest = slots.get(targetKey);
 				if (!latest) return;
 
+				recordOutboxTelemetry(telemetryKind, 'commit', Math.max(0, Date.now() - latest.record.updatedAt));
 				const superseded = latest.generation !== stepGen || !options.isEqual(latest.record.desired, stepDesired);
 				if (!completeStepConverged(accountId, targetKey, latest, superseded, stepDesired)) return;
 			}
@@ -624,6 +634,8 @@ export function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		accountId: explicitAccountId,
 	}) => {
 		if (disposed || !targetKey) return;
+		recordOutboxTelemetry(telemetryKind, 'enqueue');
+		if (telemetryKind === 'reaction') markActionInteraction('react');
 		const accountId = ensureAccountLoaded(explicitAccountId);
 		if (!accountId) return;
 

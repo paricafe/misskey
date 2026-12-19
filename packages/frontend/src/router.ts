@@ -9,6 +9,7 @@ import { $i } from '@/i.js';
 import { Nirax } from '@/lib/nirax.js';
 import { ROUTE_DEF } from '@/router.definition.js';
 import { analytics } from '@/analytics.js';
+import { recordNavSwitch } from '@@/js/telemetry/index.js';
 import { DI } from '@/di.js';
 import { registerUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
 
@@ -115,12 +116,16 @@ window.addEventListener('popstate', (event) => {
 	mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
 });
 
+let lastNavStartAt: number | null = null;
+
 mainRouter.addListener('push', ctx => {
+	lastNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 	sessionNavIdx += 1;
 	window.history.pushState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
 });
 
 mainRouter.addListener('replace', ctx => {
+	lastNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 	window.history.replaceState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
 });
 
@@ -134,6 +139,15 @@ mainRouter.addListener('forcePush', ctx => {
 
 mainRouter.addListener('change', ctx => {
 	if (_DEV_) console.log('mainRouter: change', ctx.fullPath);
+	if (lastNavStartAt !== null && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+		const startedAt = lastNavStartAt;
+		const path = ctx.fullPath;
+		lastNavStartAt = null;
+		window.requestAnimationFrame(() => {
+			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+			recordNavSwitch(path, dur);
+		});
+	}
 	analytics.page({
 		path: ctx.fullPath,
 		title: ctx.fullPath,

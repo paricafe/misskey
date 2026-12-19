@@ -7,6 +7,7 @@ import * as Misskey from 'misskey-js';
 import { markRaw } from 'vue';
 import { $i } from '@/i.js';
 import { wsOrigin } from '@@/js/config.js';
+import { recordStreamTelemetry } from '@@/js/telemetry/index.js';
 
 export const IDLE_PROBE_INTERVAL_MS = 25_000;
 export const IDLE_PROBE_TIMEOUT_MS = 8_000;
@@ -99,6 +100,9 @@ export function attachStreamLifecycle(
 	let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 	let lastForcedReconnectAt = -Infinity;
 	let probeSentAt = 0;
+	const createdAt = deps.now();
+	let everConnected = false;
+	let resumeStartedAt: number | null = null;
 
 	const clearIdleTimer = () => {
 		if (idleTimer != null) {
@@ -153,6 +157,7 @@ export function attachStreamLifecycle(
 				&& deps.isOnline()
 				&& target.lastActivityAt < probeSentAt
 			) {
+				recordStreamTelemetry({ type: 'probe_timeout_reconnect' });
 				safeReconnect();
 			}
 		}, timeoutMs);
@@ -194,6 +199,7 @@ export function attachStreamLifecycle(
 			return;
 		}
 		if (target.state === 'reconnecting' || target.state === 'initializing') {
+			resumeStartedAt = deps.now();
 			safeReconnect();
 			return;
 		}
@@ -219,6 +225,13 @@ export function attachStreamLifecycle(
 	const onConnected = () => {
 		if (disposed) return;
 		clearProbeTimer();
+		if (!everConnected) {
+			everConnected = true;
+			recordStreamTelemetry({ type: 'connect', durationMs: Math.max(0, deps.now() - createdAt) });
+		} else if (resumeStartedAt !== null) {
+			recordStreamTelemetry({ type: 'resume_recover', durationMs: Math.max(0, deps.now() - resumeStartedAt) });
+			resumeStartedAt = null;
+		}
 		if (!pongSupported && deps.getVisibilityState() === 'visible') {
 			target.ping();
 		}
@@ -228,10 +241,18 @@ export function attachStreamLifecycle(
 	const onDisconnected = () => {
 		clearProbeTimer();
 		clearIdleTimer();
+		if (everConnected && deps.getVisibilityState() === 'visible' && deps.isOnline()) {
+			recordStreamTelemetry({ type: 'fg_disconnect' });
+			resumeStartedAt = deps.now();
+		}
 	};
 
 	const onPong = () => {
 		if (disposed) return;
+		if (probeSentAt > 0) {
+			recordStreamTelemetry({ type: 'pong', rttMs: Math.max(0, deps.now() - probeSentAt) });
+			probeSentAt = 0;
+		}
 		pongSupported = true;
 		clearProbeTimer();
 		scheduleIdleCheck();

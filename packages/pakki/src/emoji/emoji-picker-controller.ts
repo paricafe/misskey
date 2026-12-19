@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { markActionInteraction } from '@@/js/telemetry/index.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { mountPakkiOverlay, pakkiAlert } from '../overlays/PakkiOverlayHost.js';
 import { loadLazyPakkiOverlay, renderLazyPakkiOverlay } from '../overlays/lazy-overlay.js';
@@ -22,6 +23,7 @@ export function warmupPakkiEmojiPickerDialog(): Promise<unknown> {
 }
 
 function renderLazyEmojiPickerDialog(props: PakkiEmojiPickerDialogProps): ReactElement {
+	markActionInteraction('emoji_picker');
 	const loadPromise = loadLazyPakkiOverlay(EMOJI_PICKER_OVERLAY_ID, loadEmojiPickerDialog);
 	void loadPromise.catch(() => {});
 	return renderLazyPakkiOverlay(

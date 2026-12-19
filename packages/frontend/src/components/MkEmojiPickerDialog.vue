@@ -37,10 +37,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import * as Misskey from 'misskey-js';
-import { useTemplateRef } from 'vue';
+import { onMounted, useTemplateRef } from 'vue';
+import { markActionInteraction } from '@@/js/telemetry/index.js';
 import MkModal from '@/components/MkModal.vue';
 import MkEmojiPicker from '@/components/MkEmojiPicker.vue';
 import { prefer } from '@/preferences.js';
+
+onMounted(() => {
+	markActionInteraction('emoji_picker');
+});
 
 const props = withDefaults(defineProps<{
 	manualShowing?: boolean | null;

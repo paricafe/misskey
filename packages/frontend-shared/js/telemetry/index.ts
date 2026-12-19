@@ -1,0 +1,456 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { resolvePariClientHeader } from '../client-telemetry.js';
+import type { PariUiEdition } from '../client-telemetry.js';
+import { TelemetryBuffer } from './buffer.js';
+import type { TelemetryContext, TelemetryIngestPayload } from './buffer.js';
+import {
+	startCrashAndMediaErrorCollector,
+	startScrollJankCollector,
+	startWebVitalsAndResourceCollectors,
+} from './collectors.js';
+import {
+	detectNetClass,
+	detectPlatform,
+	normalizeCrashErrorType,
+	normalizeEndpointGroup,
+	normalizeRouteGroup,
+} from './protocol.js';
+import type {
+	CounterMetricName,
+	HistogramMetricName,
+	TelemetryActionGroup,
+	TelemetryOutboxKind,
+	TelemetryRouteGroup,
+} from './protocol.js';
+
+export type BootPhase = 'start' | 'css_ready' | 'app_mount' | 'splash_dismiss' | 'first_note';
+
+export interface InitExperienceTelemetryOptions {
+	ui: PariUiEdition;
+	version: string;
+	apiUrl: string;
+	sampleRate?: number;
+	isDev?: boolean;
+	getRoutePath?: () => string;
+}
+
+const FLUSH_INTERVAL_MS = 60_000;
+const ACTION_CORRELATION_WINDOW_MS = 1_500;
+const PENDING_PWA_HANDOFF_KEY = 'pari:telemetry:pending_pwa_handoff';
+
+const buffer = new TelemetryBuffer();
+const bootMarks = new Map<BootPhase, number>();
+const emittedBootPhases = new Set<BootPhase>();
+
+let initialized = false;
+let enabled = false;
+let ingestEndpoint = '/api/telemetry/ingest';
+let currentUi: PariUiEdition = 'classic';
+let currentVersion = 'other';
+let devMode = false;
+let routePathProvider: () => string = () => (typeof window !== 'undefined' ? window.location.pathname : '/');
+let initialVisibilityVisible = typeof window === 'undefined' || typeof window.document === 'undefined'
+	? true
+	: window.document.visibilityState === 'visible';
+
+let activeAction: TelemetryActionGroup | null = null;
+let activeActionUntil = 0;
+
+let flushIntervalId: number | null = null;
+let collectorCleanups: Array<() => void> = [];
+
+function nowMs(): number {
+	return typeof performance !== 'undefined' && typeof performance.now === 'function'
+		? performance.now()
+		: Date.now();
+}
+
+function getCurrentRouteGroup(): TelemetryRouteGroup {
+	return normalizeRouteGroup(routePathProvider());
+}
+
+function buildContext(): TelemetryContext {
+	return {
+		client: resolvePariClientHeader(currentUi),
+		version: currentVersion,
+		platform: detectPlatform(),
+		netClass: detectNetClass(),
+	};
+}
+
+function isDebugSendEnabled(): boolean {
+	try {
+		return typeof localStorage !== 'undefined' && localStorage.getItem('pari:telemetry:debug') === '1';
+	} catch {
+		return false;
+	}
+}
+
+function sendPayload(payload: TelemetryIngestPayload): void {
+	if (devMode && !isDebugSendEnabled()) {
+		return;
+	}
+	const json = JSON.stringify(payload);
+	try {
+		if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+			const blob = new Blob([json], { type: 'text/plain;charset=UTF-8' });
+			if (navigator.sendBeacon(ingestEndpoint, blob)) {
+				return;
+			}
+		}
+	} catch {
+		// Fall through to keepalive fetch
+	}
+	try {
+		if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+			void window.fetch(ingestEndpoint, {
+				method: 'POST',
+				body: json,
+				headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+				credentials: 'omit',
+				keepalive: true,
+				priority: 'low',
+			} as RequestInit).catch(() => undefined);
+		}
+	} catch {
+		// Drop silently so telemetry never impacts UX
+	}
+}
+
+function flushBuffer(): void {
+	if (!enabled || buffer.isEmpty) return;
+	const payloads = buffer.drainPayloads(buildContext());
+	for (const payload of payloads) {
+		sendPayload(payload);
+	}
+}
+
+function scheduleIdleFlush(): void {
+	if (!enabled || buffer.isEmpty) return;
+	if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+		window.requestIdleCallback(() => flushBuffer(), { timeout: 5_000 });
+	} else {
+		flushBuffer();
+	}
+}
+
+function flushBootPhasesIfReady(): void {
+	if (!initialVisibilityVisible) return;
+	const route = getCurrentRouteGroup();
+
+	const map: Array<[BootPhase, HistogramMetricName]> = [
+		['css_ready', 'boot_css_ready_ms'],
+		['app_mount', 'boot_app_mount_ms'],
+		['splash_dismiss', 'boot_splash_dismiss_ms'],
+		['first_note', 'boot_first_note_ms'],
+	];
+
+	for (const [phase, metric] of map) {
+		const ts = bootMarks.get(phase);
+		if (ts === undefined || emittedBootPhases.has(phase)) continue;
+		emittedBootPhases.add(phase);
+		buffer.recordHistogram(metric, route, Math.max(0, ts));
+	}
+}
+
+function consumePendingPwaHandoff(shouldRecord: boolean): void {
+	try {
+		if (typeof window === 'undefined' || typeof window.sessionStorage === 'undefined') return;
+		const raw = window.sessionStorage.getItem(PENDING_PWA_HANDOFF_KEY);
+		if (!raw) return;
+		window.sessionStorage.removeItem(PENDING_PWA_HANDOFF_KEY);
+		if (!shouldRecord) return;
+		const parsed = JSON.parse(raw) as { ok?: unknown; durationMs?: unknown };
+		if (typeof parsed.ok !== 'boolean') return;
+		buffer.recordCounter(parsed.ok ? 'pwa_handoff_ok' : 'pwa_handoff_fail', 'global', 1);
+		if (typeof parsed.durationMs === 'number' && Number.isFinite(parsed.durationMs) && parsed.durationMs >= 0) {
+			buffer.recordHistogram('pwa_handoff_ms', 'global', parsed.durationMs);
+		}
+	} catch {
+		// Ignore storage access errors
+	}
+}
+
+export function markBootPhase(phase: BootPhase): void {
+	if (bootMarks.has(phase)) return;
+	const t = nowMs();
+	bootMarks.set(phase, t);
+	if (phase === 'start' && typeof window !== 'undefined' && typeof window.document !== 'undefined') {
+		initialVisibilityVisible = window.document.visibilityState === 'visible';
+	}
+	if (initialized && enabled) {
+		flushBootPhasesIfReady();
+	}
+}
+
+export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): () => void {
+	if (initialized) {
+		return disposeExperienceTelemetry;
+	}
+	initialized = true;
+	currentUi = opts.ui;
+	currentVersion = opts.version || 'other';
+	devMode = Boolean(opts.isDev);
+	ingestEndpoint = `${opts.apiUrl.replace(/\/+$/, '')}/telemetry/ingest`;
+	if (opts.getRoutePath) {
+		routePathProvider = opts.getRoutePath;
+	}
+
+	const rate = typeof opts.sampleRate === 'number' && Number.isFinite(opts.sampleRate)
+		? Math.min(1, Math.max(0, opts.sampleRate))
+		: 1.0;
+
+	enabled = rate >= 1.0 ? true : (rate > 0 && Math.random() < rate);
+	if (!enabled) {
+		buffer.clear();
+		consumePendingPwaHandoff(false);
+		return disposeExperienceTelemetry;
+	}
+
+	consumePendingPwaHandoff(true);
+	flushBootPhasesIfReady();
+
+	const cb = {
+		recordHistogram: (name: HistogramMetricName, scope: string, value: number) => {
+			if (enabled) buffer.recordHistogram(name, scope, value);
+		},
+		recordCounter: (name: CounterMetricName, scope: string, delta = 1) => {
+			if (enabled) buffer.recordCounter(name, scope, delta);
+		},
+		getRouteGroup: getCurrentRouteGroup,
+		getActiveAction: () => (nowMs() <= activeActionUntil ? activeAction : null),
+		isInitialVisible: () => initialVisibilityVisible,
+	};
+
+	collectorCleanups = [
+		startWebVitalsAndResourceCollectors(cb),
+		startScrollJankCollector(cb),
+		startCrashAndMediaErrorCollector(cb),
+	];
+
+	if (typeof window !== 'undefined') {
+		flushIntervalId = window.setInterval(scheduleIdleFlush, FLUSH_INTERVAL_MS);
+		const onVisChange = () => {
+			if (window.document?.visibilityState === 'hidden') flushBuffer();
+		};
+		const onPageHide = () => flushBuffer();
+		window.document?.addEventListener('visibilitychange', onVisChange);
+		window.addEventListener('pagehide', onPageHide);
+		collectorCleanups.push(() => {
+			window.document?.removeEventListener('visibilitychange', onVisChange);
+			window.removeEventListener('pagehide', onPageHide);
+		});
+	}
+
+	return disposeExperienceTelemetry;
+}
+
+export function disposeExperienceTelemetry(): void {
+	if (flushIntervalId !== null && typeof window !== 'undefined') {
+		window.clearInterval(flushIntervalId);
+		flushIntervalId = null;
+	}
+	for (const fn of collectorCleanups) {
+		try {
+			fn();
+		} catch {
+		}
+	}
+	collectorCleanups = [];
+	buffer.clear();
+	bootMarks.clear();
+	emittedBootPhases.clear();
+	initialized = false;
+	enabled = false;
+}
+
+export function recordTelemetryHistogram(name: HistogramMetricName, scope: string, value: number): void {
+	if (!enabled && initialized) return;
+	buffer.recordHistogram(name, scope, value);
+}
+
+export function recordTelemetryCounter(name: CounterMetricName, scope: string, delta = 1): void {
+	if (!enabled && initialized) return;
+	buffer.recordCounter(name, scope, delta);
+}
+
+export function markActionInteraction(action: TelemetryActionGroup): void {
+	activeAction = action;
+	activeActionUntil = nowMs() + ACTION_CORRELATION_WINDOW_MS;
+}
+
+export function recordApiTelemetry(params: {
+	endpoint: string;
+	durationMs: number;
+	status?: number;
+	retries?: number;
+	timedOut?: boolean;
+	networkError?: boolean;
+	invalidJson?: boolean;
+	failed?: boolean;
+}): void {
+	const ep = normalizeEndpointGroup(params.endpoint);
+	recordTelemetryCounter('api_total', ep, 1);
+	recordTelemetryHistogram('api_latency_ms', ep, params.durationMs);
+	if (params.retries && params.retries > 0) {
+		recordTelemetryCounter('api_retry', ep, params.retries);
+	}
+	if (params.timedOut) {
+		recordTelemetryCounter('api_timeout', ep, 1);
+	}
+	if (params.invalidJson) {
+		recordTelemetryCounter('api_invalid_json', ep, 1);
+	}
+	if (typeof params.status === 'number') {
+		if (params.status >= 500) recordTelemetryCounter('api_err_5xx', ep, 1);
+		else if (params.status >= 400) recordTelemetryCounter('api_err_4xx', ep, 1);
+	}
+	const isFailed = params.failed === true
+		|| Boolean(params.timedOut)
+		|| Boolean(params.networkError)
+		|| Boolean(params.invalidJson)
+		|| (typeof params.status === 'number' && params.status >= 500);
+	if (isFailed) {
+		recordTelemetryCounter('api_failed', ep, 1);
+	}
+}
+
+export function recordApiResponseParseFailure(
+	endpoint: string,
+	status: number,
+	reason: 'invalid_json' | 'timeout' | 'network',
+): void {
+	const ep = normalizeEndpointGroup(endpoint);
+	if (reason === 'invalid_json') {
+		recordTelemetryCounter('api_invalid_json', ep, 1);
+	} else if (reason === 'timeout') {
+		recordTelemetryCounter('api_timeout', ep, 1);
+	}
+	// Requests with HTTP >= 500 already recorded api_failed in fetchWithRetry.
+	if (status < 500) {
+		recordTelemetryCounter('api_failed', ep, 1);
+	}
+}
+
+export function recordApiDedupSaved(endpoint: string): void {
+	recordTelemetryCounter('api_dedup_saved', normalizeEndpointGroup(endpoint), 1);
+}
+
+export function recordChunkTelemetry(params: {
+	durationMs?: number;
+	retries?: number;
+	failed?: boolean;
+}): void {
+	if (typeof params.durationMs === 'number') {
+		recordTelemetryHistogram('chunk_load_ms', 'global', params.durationMs);
+	}
+	if (params.retries && params.retries > 0) {
+		recordTelemetryCounter('chunk_retry', 'global', params.retries);
+	}
+	if (params.failed) {
+		recordTelemetryCounter('chunk_fail', 'global', 1);
+	}
+}
+
+export function recordPreloadRecovery(): void {
+	recordTelemetryCounter('preload_recovery', 'global', 1);
+}
+
+export function recordNavSwitch(targetPath: string, durationMs: number, chunkMs?: number): void {
+	const route = normalizeRouteGroup(targetPath);
+	recordTelemetryHistogram('nav_switch_ms', route, durationMs);
+	if (typeof chunkMs === 'number' && chunkMs >= 0) {
+		recordTelemetryHistogram('nav_chunk_ms', route, chunkMs);
+	}
+}
+
+export function recordScrollRestore(targetPath: string, outcome: { durationMs?: number; aborted?: boolean }): void {
+	const route = normalizeRouteGroup(targetPath);
+	if (outcome.aborted) {
+		recordTelemetryCounter('scroll_restore_aborted', route, 1);
+	} else if (typeof outcome.durationMs === 'number') {
+		recordTelemetryHistogram('scroll_restore_ms', route, outcome.durationMs);
+	}
+}
+
+export function recordStreamTelemetry(event:
+	| { type: 'connect'; durationMs: number }
+	| { type: 'pong'; rttMs: number }
+	| { type: 'fg_disconnect' }
+	| { type: 'probe_timeout_reconnect' }
+	| { type: 'resume_recover'; durationMs: number },
+): void {
+	switch (event.type) {
+		case 'connect':
+			recordTelemetryHistogram('ws_connect_ms', 'global', event.durationMs);
+			break;
+		case 'pong':
+			recordTelemetryHistogram('ws_pong_rtt_ms', 'global', event.rttMs);
+			break;
+		case 'fg_disconnect':
+			recordTelemetryCounter('ws_fg_disconnect', 'global', 1);
+			break;
+		case 'probe_timeout_reconnect':
+			recordTelemetryCounter('ws_probe_timeout_reconnect', 'global', 1);
+			break;
+		case 'resume_recover':
+			recordTelemetryHistogram('ws_resume_recover_ms', 'global', event.durationMs);
+			break;
+	}
+}
+
+export function recordOutboxTelemetry(
+	kind: TelemetryOutboxKind,
+	event: 'enqueue' | 'retry' | 'rollback' | 'commit',
+	commitMs?: number,
+): void {
+	if (event === 'enqueue') recordTelemetryCounter('outbox_enqueue', kind, 1);
+	else if (event === 'retry') recordTelemetryCounter('outbox_retry', kind, 1);
+	else if (event === 'rollback') recordTelemetryCounter('outbox_rollback', kind, 1);
+	else if (event === 'commit' && typeof commitMs === 'number') {
+		recordTelemetryHistogram('outbox_commit_ms', kind, commitMs);
+	}
+}
+
+export function recordPwaHandoffTelemetry(
+	ok: boolean,
+	durationMs?: number,
+	opts?: { persistForReload?: boolean },
+): void {
+	if (opts?.persistForReload) {
+		try {
+			if (typeof window !== 'undefined' && typeof window.sessionStorage !== 'undefined') {
+				window.sessionStorage.setItem(PENDING_PWA_HANDOFF_KEY, JSON.stringify({
+					ok,
+					...(typeof durationMs === 'number' && Number.isFinite(durationMs) ? { durationMs: Math.max(0, Math.round(durationMs)) } : {}),
+				}));
+				return;
+			}
+		} catch {
+			// Fall back to in-memory buffer
+		}
+	}
+	recordTelemetryCounter(ok ? 'pwa_handoff_ok' : 'pwa_handoff_fail', 'global', 1);
+	if (typeof durationMs === 'number') {
+		recordTelemetryHistogram('pwa_handoff_ms', 'global', durationMs);
+	}
+}
+
+export function recordUiBoundaryCrash(err: unknown): void {
+	const route = getCurrentRouteGroup();
+	const errType = normalizeCrashErrorType(err, 'RenderBoundary');
+	recordTelemetryCounter('ui_crash', `${route}:${errType}`, 1);
+}
+
+export {
+	normalizeRouteGroup,
+	normalizeEndpointGroup,
+	detectPlatform,
+	detectNetClass,
+	TelemetryBuffer,
+};
+export type { TelemetryActionGroup, TelemetryOutboxKind, TelemetryRouteGroup };

@@ -4,6 +4,7 @@
  */
 
 import { Component } from 'react';
+import { recordUiBoundaryCrash } from '@@/js/telemetry/index.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
 import { h } from './h.js';
@@ -36,6 +37,7 @@ export class PakkiErrorBoundary extends Component<PakkiErrorBoundaryProps, Pakki
 	}
 
 	componentDidCatch(error: Error, info: ErrorInfo): void {
+		recordUiBoundaryCrash(error);
 		console.error(`[PakkiErrorBoundary${this.props.label ? `:${this.props.label}` : ''}]`, error, info.componentStack);
 	}
 

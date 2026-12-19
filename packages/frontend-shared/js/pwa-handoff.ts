@@ -4,6 +4,7 @@
  */
 
 import { fetchWithTimeout } from './network.js';
+import { recordPwaHandoffTelemetry } from './telemetry/index.js';
 import { isRunningAsInstalledPwa } from './pwa-install.js';
 
 export type PwaHandoffUi = 'default' | 'pakki';
@@ -121,6 +122,7 @@ export async function resolvePwaHandoffOnBoot(options: {
 
 	const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => window.fetch(input, init));
 	const replaceLocation = options.replaceLocation ?? ((target: string) => { window.location.replace(target); });
+	const handoffStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
 	try {
 		const consumeRes = await fetchWithTimeout(
@@ -135,13 +137,19 @@ export async function resolvePwaHandoffOnBoot(options: {
 			REQUEST_TIMEOUT_MS,
 			fetchImpl,
 		);
-		if (!consumeRes.ok) return false;
+		if (!consumeRes.ok) {
+			recordPwaHandoffTelemetry(false, Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - handoffStartedAt));
+			return false;
+		}
 		const consumed = await consumeRes.json() as {
 			token?: unknown;
 			ui?: unknown;
 			colorScheme?: unknown;
 		};
-		if (typeof consumed.token !== 'string' || consumed.token.length === 0) return false;
+		if (typeof consumed.token !== 'string' || consumed.token.length === 0) {
+			recordPwaHandoffTelemetry(false, Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - handoffStartedAt));
+			return false;
+		}
 
 		const meRes = await fetchWithTimeout(
 			'/api/i',
@@ -155,9 +163,15 @@ export async function resolvePwaHandoffOnBoot(options: {
 			REQUEST_TIMEOUT_MS,
 			fetchImpl,
 		);
-		if (!meRes.ok) return false;
+		if (!meRes.ok) {
+			recordPwaHandoffTelemetry(false, Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - handoffStartedAt));
+			return false;
+		}
 		const me = await meRes.json() as Record<string, unknown>;
-		if (typeof me.id !== 'string' || me.id.length === 0) return false;
+		if (typeof me.id !== 'string' || me.id.length === 0) {
+			recordPwaHandoffTelemetry(false, Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - handoffStartedAt));
+			return false;
+		}
 
 		window.localStorage.setItem('account', JSON.stringify({ ...me, token: consumed.token }));
 		if (consumed.ui === 'pakki' || consumed.ui === 'default') {
@@ -170,9 +184,15 @@ export async function resolvePwaHandoffOnBoot(options: {
 			window.localStorage.setItem('lastVersion', options.currentVersion);
 		}
 
+		recordPwaHandoffTelemetry(
+			true,
+			Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - handoffStartedAt),
+			{ persistForReload: true },
+		);
 		replaceLocation(cleanPath);
 		return true;
 	} catch {
+		recordPwaHandoffTelemetry(false, Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - handoffStartedAt));
 		return false;
 	}
 }

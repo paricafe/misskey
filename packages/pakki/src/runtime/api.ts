@@ -6,11 +6,16 @@
 import { apiUrl, wsOrigin } from '@@/js/config.js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import {
+	recordApiResponseParseFailure,
+	recordStreamTelemetry,
+} from '@@/js/telemetry/index.js';
+import {
 	fetchWithRetry,
 	InFlightRequestDeduplicator,
 	isBackgroundMisskeyEndpoint,
 	isIdempotentMisskeyReadEndpoint,
 	isNavigatorOnline,
+	isNetworkTimeoutError,
 	normalizeMisskeyErrorPayload,
 	parseJsonResponseSafe,
 	resolveMisskeyApiTimeoutMs,
@@ -190,8 +195,19 @@ export async function pakkiApi<T = unknown>(
 			return undefined as T;
 		}
 
-		const parsed = await parseJsonResponseSafe(res);
+		let parsed;
+		try {
+			parsed = await parseJsonResponseSafe(res);
+		} catch (err) {
+			if (!signal?.aborted) {
+				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+			}
+			throw err;
+		}
 		if (!res.ok || parsed.kind === 'invalid-json') {
+			if (parsed.kind === 'invalid-json') {
+				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
+			}
 			const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
 			throw new PakkiApiError(res.status, normalized);
 		}
@@ -247,8 +263,19 @@ export async function pakkiApiGet<T = unknown>(
 		if (res.status === 204) {
 			return undefined as T;
 		}
-		const parsed = await parseJsonResponseSafe(res);
+		let parsed;
+		try {
+			parsed = await parseJsonResponseSafe(res);
+		} catch (err) {
+			if (!signal?.aborted) {
+				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+			}
+			throw err;
+		}
 		if (!res.ok || parsed.kind === 'invalid-json') {
+			if (parsed.kind === 'invalid-json') {
+				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
+			}
 			const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
 			throw new PakkiApiError(res.status, normalized);
 		}
@@ -415,6 +442,8 @@ let detachWakeListeners: (() => void) | null = null;
 let lastSocketActivityAt = 0;
 let pongProbeSentAt = 0;
 let pongSupported = false;
+let wsConnectStartedAt = 0;
+let wsResumeStartedAt: number | null = null;
 let reconnectAttempt = 0;
 let wasDisconnected = false;
 let onlineListener: (() => void) | null = null;
@@ -474,6 +503,8 @@ function sendSocketPingProbe(socket: WebSocket, timeoutMs: number): void {
 		pongProbeTimer = null;
 		if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
 		if (!window.document.hidden && isNavigatorOnline() && lastSocketActivityAt < pongProbeSentAt) {
+			recordStreamTelemetry({ type: 'probe_timeout_reconnect' });
+			wsResumeStartedAt = Date.now();
 			socket.close();
 		}
 	}, timeoutMs);
@@ -654,6 +685,7 @@ export function ensureStreamConnected(): void {
 	ensureWakeListenersBound();
 
 	let socket: WebSocket;
+	wsConnectStartedAt = Date.now();
 	try {
 		socket = new WebSocket(url);
 		ws = socket;
@@ -675,7 +707,14 @@ export function ensureStreamConnected(): void {
 		const isReconnect = wasDisconnected;
 		setReconnecting(false);
 		reconnectAttempt = 0;
+		const firstConnect = !hasConnectedOnce;
 		hasConnectedOnce = true;
+		if (firstConnect && wsConnectStartedAt > 0) {
+			recordStreamTelemetry({ type: 'connect', durationMs: Math.max(0, Date.now() - wsConnectStartedAt) });
+		} else if (wsResumeStartedAt !== null) {
+			recordStreamTelemetry({ type: 'resume_recover', durationMs: Math.max(0, Date.now() - wsResumeStartedAt) });
+			wsResumeStartedAt = null;
+		}
 		setStreamDisconnected(false);
 		clearOnlineListener();
 		if (reconnectTimer != null) {
@@ -713,6 +752,10 @@ export function ensureStreamConnected(): void {
 		}
 		if (typeof ev.data === 'string') {
 			if (ev.data === 'pong') {
+				if (pongProbeSentAt > 0) {
+					recordStreamTelemetry({ type: 'pong', rttMs: Math.max(0, Date.now() - pongProbeSentAt) });
+					pongProbeSentAt = 0;
+				}
 				pongSupported = true;
 				scheduleSocketIdleProbe(socket);
 				return;
@@ -725,6 +768,10 @@ export function ensureStreamConnected(): void {
 		if (ws !== socket) return;
 		ws = null;
 		clearSocketWatchdogTimers();
+		if (hasConnectedOnce && typeof window !== 'undefined' && !window.document.hidden && isNavigatorOnline()) {
+			recordStreamTelemetry({ type: 'fg_disconnect' });
+			wsResumeStartedAt = Date.now();
+		}
 		if (hasConnectedOnce && (channelsById.size > 0 || subscribedNotes.size > 0)) {
 			const behavior = getPref('serverDisconnectedBehavior');
 			if (behavior === 'reload') {

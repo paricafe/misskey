@@ -24,6 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { getScrollContainer } from '@@/js/scroll.js';
+import { markActionInteraction } from '@@/js/telemetry/index.js';
 import { i18n } from '@/i18n.js';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { haptic } from '@/utility/haptic.js';
@@ -239,6 +240,7 @@ function onPullRelease() {
 		isRefreshing.value = true;
 		void fixOverContent().then((completed) => {
 			if (!completed || isUnmounted) return;
+			markActionInteraction('pull_refresh');
 			emit('refresh');
 			return Promise.resolve().then(() => props.refresher());
 		}).catch((err) => {
