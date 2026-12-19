@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import * as crypto from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { PWA_HANDOFF_TTL_SECONDS, PwaHandoffService, isValidPwaHandoffTicket } from './PwaHandoffService.js';
 
@@ -13,6 +14,7 @@ function createService(userRecord: Record<string, unknown> | null = {
 	isDeleted: false,
 	token: 'secret-session-token',
 }) {
+	let currentRecord = userRecord;
 	const store = new Map<string, string>();
 	const redisClient = {
 		set: vi.fn(async (key: string, value: string, _mode: string, _ttl: number) => {
@@ -26,22 +28,26 @@ function createService(userRecord: Record<string, unknown> | null = {
 		}),
 	};
 	const usersRepository = {
-		findOneBy: vi.fn(async () => userRecord),
+		findOneBy: vi.fn(async () => currentRecord),
 	};
 	const service = new PwaHandoffService(redisClient as never, usersRepository as never);
-	return { service, redisClient, usersRepository, store };
+	const setUserRecord = (next: Record<string, unknown> | null) => {
+		currentRecord = next;
+	};
+	return { service, redisClient, usersRepository, store, setUserRecord };
 }
 
 describe('PwaHandoffService', () => {
-	test('creates a 5-minute high-entropy ticket and consumes it atomically once', async () => {
+	test('creates a 5-minute high-entropy ticket bound to token digest and consumes it atomically once', async () => {
 		const { service, redisClient } = createService();
-		const created = await service.createTicket('u1', { ui: 'pakki', colorScheme: 'dark' });
+		const created = await service.createTicket('u1', 'secret-session-token', { ui: 'pakki', colorScheme: 'dark' });
+		const expectedHash = crypto.createHash('sha256').update('secret-session-token').digest('hex');
 
 		expect(created.expiresIn).toBe(PWA_HANDOFF_TTL_SECONDS);
 		expect(isValidPwaHandoffTicket(created.ticket)).toBe(true);
 		expect(redisClient.set).toHaveBeenCalledWith(
 			`pwaHandoff:${created.ticket}`,
-			JSON.stringify({ userId: 'u1', ui: 'pakki', colorScheme: 'dark' }),
+			JSON.stringify({ userId: 'u1', tokenHash: expectedHash, ui: 'pakki', colorScheme: 'dark' }),
 			'EX',
 			300,
 		);
@@ -56,6 +62,21 @@ describe('PwaHandoffService', () => {
 		expect(await service.consumeTicket(created.ticket)).toBeNull();
 	});
 
+	test('rejects an unexpired ticket after the account session token has been regenerated', async () => {
+		const { service, setUserRecord } = createService();
+		const { ticket } = await service.createTicket('u1', 'secret-session-token', { ui: 'pakki' });
+
+		setUserRecord({
+			id: 'u1',
+			host: null,
+			isSuspended: false,
+			isDeleted: false,
+			token: 'newly-regenerated-token',
+		});
+
+		expect(await service.consumeTicket(ticket)).toBeNull();
+	});
+
 	test('rejects malformed tickets without hitting Redis', async () => {
 		const { service, redisClient } = createService();
 		expect(await service.consumeTicket('short')).toBeNull();
@@ -64,14 +85,14 @@ describe('PwaHandoffService', () => {
 	});
 
 	test.each([
-		['suspended', { id: 'u1', host: null, isSuspended: true, isDeleted: false, token: 't' }],
-		['deleted', { id: 'u1', host: null, isSuspended: false, isDeleted: true, token: 't' }],
-		['remote', { id: 'u1', host: 'remote.example', isSuspended: false, isDeleted: false, token: 't' }],
+		['suspended', { id: 'u1', host: null, isSuspended: true, isDeleted: false, token: 'secret-session-token' }],
+		['deleted', { id: 'u1', host: null, isSuspended: false, isDeleted: true, token: 'secret-session-token' }],
+		['remote', { id: 'u1', host: 'remote.example', isSuspended: false, isDeleted: false, token: 'secret-session-token' }],
 		['missing token', { id: 'u1', host: null, isSuspended: false, isDeleted: false, token: null }],
 		['missing user', null],
 	])('refuses consumption for %s account', async (_label, userRecord) => {
 		const { service } = createService(userRecord);
-		const { ticket } = await service.createTicket('u1');
+		const { ticket } = await service.createTicket('u1', 'secret-session-token');
 		expect(await service.consumeTicket(ticket)).toBeNull();
 	});
 });

@@ -387,12 +387,15 @@ export const iCoreEndpoints = {
 			ticket: s.str(),
 			expiresIn: s.int(),
 		}),
-		errors: {},
+		errors: {
+			missingToken: err('MISSING_SESSION_TOKEN', 'Account session token is unavailable.', '0a24c7e4-6e8d-4c8d-9d2e-942c64b7f82a'),
+		},
 	}, p.obj({
 		ui: p.en(['default', 'pakki']),
 		colorScheme: p.en(['light', 'dark']),
-	}), async (ps, me, ctx) => {
-		return await ctx.pwaHandoffService.createTicket(me.id, {
+	}), async (ps, me, ctx, ext) => {
+		if (!me.token) throw new ApiError(ext.errors.missingToken);
+		return await ctx.pwaHandoffService.createTicket(me.id, me.token, {
 			ui: ps.ui ?? null,
 			colorScheme: ps.colorScheme ?? null,
 		});

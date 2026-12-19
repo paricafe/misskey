@@ -10,16 +10,37 @@ import {
 	resolvePwaHandoffOnBoot,
 } from '@@/js/pwa-handoff.js';
 import type { FetchFn } from '@@/js/pwa-handoff.js';
+import { resetPwaInstallCaptureForTests } from '@@/js/pwa-install.js';
 
 const VALID_TICKET = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
 
+function setStandaloneDisplayMode(standalone: boolean): void {
+	Object.defineProperty(window, 'matchMedia', {
+		configurable: true,
+		writable: true,
+		value: vi.fn((query: string) => ({
+			matches: standalone && query === '(display-mode: standalone)',
+			media: query,
+			onchange: null,
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			dispatchEvent: vi.fn(),
+		})),
+	});
+}
+
 describe('pwa-handoff client helpers', () => {
 	beforeEach(() => {
+		resetPwaInstallCaptureForTests();
 		window.localStorage.clear();
 		window.history.replaceState(null, '', '/');
+		setStandaloneDisplayMode(false);
 	});
 
 	afterEach(() => {
+		resetPwaInstallCaptureForTests();
 		vi.restoreAllMocks();
 	});
 
@@ -45,7 +66,8 @@ describe('pwa-handoff client helpers', () => {
 		}));
 	});
 
-	test('consumes handoff ticket on first launch, persists account/ui/version, and cleans URL', async () => {
+	test('consumes handoff ticket on first standalone PWA launch, persists account/ui/version, and cleans URL', async () => {
+		setStandaloneDisplayMode(true);
 		window.history.replaceState(null, '', `/?pwa_handoff=${VALID_TICKET}`);
 		const fetchImpl = vi.fn()
 			.mockResolvedValueOnce(new Response(JSON.stringify({
@@ -78,7 +100,26 @@ describe('pwa-handoff client helpers', () => {
 		expect(replaceLocation).toHaveBeenCalledWith('/');
 	});
 
+	test('refuses to consume handoff ticket in a regular browser tab and still strips the query parameter', async () => {
+		setStandaloneDisplayMode(false);
+		window.history.replaceState(null, '', `/?pwa_handoff=${VALID_TICKET}`);
+		const fetchImpl = vi.fn();
+		const replaceLocation = vi.fn();
+
+		const handled = await resolvePwaHandoffOnBoot({
+			fetchImpl: fetchImpl as unknown as FetchFn,
+			replaceLocation,
+		});
+
+		expect(handled).toBe(false);
+		expect(window.location.search).toBe('');
+		expect(window.localStorage.getItem('account')).toBeNull();
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(replaceLocation).not.toHaveBeenCalled();
+	});
+
 	test('skips network call when already signed in while still stripping query parameter', async () => {
+		setStandaloneDisplayMode(true);
 		window.localStorage.setItem('account', JSON.stringify({ id: 'u1', token: 'existing' }));
 		window.history.replaceState(null, '', `/?pwa_handoff=${VALID_TICKET}`);
 		const fetchImpl = vi.fn();

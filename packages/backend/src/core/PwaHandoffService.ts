@@ -18,6 +18,7 @@ export type PwaHandoffColorScheme = 'light' | 'dark';
 
 type StoredPwaHandoffPayload = {
 	userId: MiUser['id'];
+	tokenHash: string;
 	ui: PwaHandoffUi | null;
 	colorScheme: PwaHandoffColorScheme | null;
 };
@@ -29,6 +30,18 @@ export type ConsumedPwaHandoff = {
 };
 
 const handoffKey = (ticket: string) => `pwaHandoff:${ticket}`;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+function hashSessionToken(token: string): string {
+	return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function isTokenHashMatch(storedHex: string, currentToken: string): boolean {
+	if (!SHA256_HEX_RE.test(storedHex)) return false;
+	const expected = Buffer.from(storedHex, 'hex');
+	const actual = crypto.createHash('sha256').update(currentToken).digest();
+	return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
 
 export function isValidPwaHandoffTicket(value: unknown): value is string {
 	return typeof value === 'string' && PWA_HANDOFF_TICKET_RE.test(value);
@@ -44,11 +57,14 @@ export class PwaHandoffService {
 	@bindThis
 	public async createTicket(
 		userId: MiUser['id'],
+		sessionToken: string,
 		options: { ui?: PwaHandoffUi | null; colorScheme?: PwaHandoffColorScheme | null } = {},
 	): Promise<{ ticket: string; expiresIn: number }> {
+		if (!sessionToken) throw new Error('session token is required');
 		const ticket = crypto.randomBytes(32).toString('base64url');
 		const payload: StoredPwaHandoffPayload = {
 			userId,
+			tokenHash: hashSessionToken(sessionToken),
 			ui: options.ui === 'pakki' || options.ui === 'default' ? options.ui : null,
 			colorScheme: options.colorScheme === 'dark' || options.colorScheme === 'light' ? options.colorScheme : null,
 		};
@@ -68,10 +84,15 @@ export class PwaHandoffService {
 		} catch {
 			return null;
 		}
-		if (typeof parsed.userId !== 'string' || parsed.userId.length === 0) return null;
+		if (typeof parsed.userId !== 'string' || parsed.userId.length === 0 || typeof parsed.tokenHash !== 'string') {
+			return null;
+		}
 
 		const user = await this.usersRepository.findOneBy({ id: parsed.userId });
 		if (user == null || user.host !== null || user.isSuspended || user.isDeleted || !user.token) {
+			return null;
+		}
+		if (!isTokenHashMatch(parsed.tokenHash, user.token)) {
 			return null;
 		}
 

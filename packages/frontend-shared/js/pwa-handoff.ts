@@ -4,6 +4,7 @@
  */
 
 import { fetchWithTimeout } from './network.js';
+import { isRunningAsInstalledPwa } from './pwa-install.js';
 
 export type PwaHandoffUi = 'default' | 'pakki';
 export type PwaHandoffColorScheme = 'light' | 'dark';
@@ -108,6 +109,7 @@ export async function resolvePwaHandoffOnBoot(options: {
 	}
 
 	if (!TICKET_RE.test(ticket)) return false;
+	if (!isRunningAsInstalledPwa()) return false;
 
 	try {
 		if (window.localStorage.getItem('account') != null) {
