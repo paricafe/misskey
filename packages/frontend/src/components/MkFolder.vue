@@ -61,8 +61,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:leaveToClass="prefer.s.animation ? $style.transition_toggle_leaveTo : ''"
 				@enter="enter"
 				@afterEnter="afterEnter"
+				@enterCancelled="enterCancelled"
 				@leave="leave"
 				@afterLeave="afterLeave"
+				@leaveCancelled="leaveCancelled"
 			>
 				<KeepAlive>
 					<div v-show="opened">
@@ -97,6 +99,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { prefer } from '@/preferences.js';
+import { createFoldTransitionHandlers } from '@/utility/fold-transition.js';
 import { getBgColor } from '@/utility/get-bg-color.js';
 import { pageFolderTeleportCount, popup } from '@/os.js';
 import { themeManager } from '@/theme.js';
@@ -130,39 +133,10 @@ const bgSame = ref(false);
 const opened = ref(asPage ? false : props.defaultOpen);
 const openedAtLeastOnce = ref(opened.value);
 
-function enter(el: Element) {
-	if (CSS.supports('interpolate-size', 'allow-keywords')) return;
-	if (!(el instanceof HTMLElement)) return;
-
-	const elementHeight = el.getBoundingClientRect().height;
-	el.style.height = '0';
-	el.offsetHeight;
-	el.style.height = `${Math.min(elementHeight, props.maxHeight ?? Infinity)}px`;
-}
-
-function afterEnter(el: Element) {
-	if (CSS.supports('interpolate-size', 'allow-keywords')) return;
-	if (!(el instanceof HTMLElement)) return;
-
-	el.style.height = '';
-}
-
-function leave(el: Element) {
-	if (CSS.supports('interpolate-size', 'allow-keywords')) return;
-	if (!(el instanceof HTMLElement)) return;
-
-	const elementHeight = el.getBoundingClientRect().height;
-	el.style.height = `${elementHeight}px`;
-	el.offsetHeight;
-	el.style.height = '0';
-}
-
-function afterLeave(el: Element) {
-	if (CSS.supports('interpolate-size', 'allow-keywords')) return;
-	if (!(el instanceof HTMLElement)) return;
-
-	el.style.height = '';
-}
+const { enter, afterEnter, enterCancelled, leave, afterLeave, leaveCancelled } = createFoldTransitionHandlers({
+	getMaxHeight: () => props.maxHeight,
+	shouldSkip: () => CSS.supports('interpolate-size', 'allow-keywords'),
+});
 
 let pageId = pageFolderTeleportCount.value;
 pageFolderTeleportCount.value += 1000;
