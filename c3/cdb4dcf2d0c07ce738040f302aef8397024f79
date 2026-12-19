@@ -1,0 +1,78 @@
+packages/frontend/src/pages/admin/telemetry.vue
+  e6983d67e091145a 18,29,32,95-104,119,132,140-153,458-468,499-520,527-529,828-870
+locales/zh-CN.yml
+  e6983d67e091145a 3539-3540,3542-3544,3550,3559-3560,3567-3570,3581-3587
+packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts
+  e6983d67e091145a 25-35,64-66,279-282,284-288,291-296,318,324,333,342-361,693-701,718,722
+packages/pakki/test/pakki-client-usage-stats.test.ts
+  e6983d67e091145a 68-72,77-81,86-90,123-124
+locales/ja-JP.yml
+  e6983d67e091145a 4076-4077,4079-4081,4087,4096-4097,4104-4107,4118-4124
+packages/frontend/src/pages/admin/overview.stats.vue
+  e6983d67e091145a 144-178,184,287-289,292-306,537-576
+packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss
+  e6983d67e091145a 248-291
+packages/pakki/src/pages/admin/overview/pakki-admin-overview.module.scss
+  e6983d67e091145a 169-210
+packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts
+  e6983d67e091145a 186-200,311-343,348
+locales/en-US.yml
+  e6983d67e091145a 3539-3540,3542-3544,3559-3560,3567-3570,3581-3587
+packages/i18n/src/autogen/locale.ts
+  e6983d67e091145a 15304,15308,15316,15318,15320,15322,15324,15348,15384-15390,15415-15418,15420-15430,15471-15498
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "c3cdb4dcf2d0c07ce738040f302aef8397024f79",
+  "prompts": {
+    "e6983d67e091145a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f76-6459-7e72-9f93-09db67e51b47",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 547,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss": {
+          "accepted_lines": 44
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "accepted_lines": 49
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "accepted_lines": 68
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "accepted_lines": 60
+        },
+        "locales/en-US.yml": {
+          "accepted_lines": 18
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-overview.module.scss": {
+          "accepted_lines": 42
+        },
+        "locales/ja-JP.yml": {
+          "accepted_lines": 19
+        },
+        "packages/pakki/test/pakki-client-usage-stats.test.ts": {
+          "accepted_lines": 17
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "accepted_lines": 98
+        },
+        "locales/zh-CN.yml": {
+          "accepted_lines": 19
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "accepted_lines": 113
+        }
+      }
+    }
+  }
+}
