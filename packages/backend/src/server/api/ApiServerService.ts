@@ -12,6 +12,7 @@ import type { Config } from '@/config.js';
 import type { AccessTokensRepository, InstancesRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
+import { ClientTelemetryService } from '@/core/telemetry/ClientTelemetryService.js';
 import { bindThis } from '@/decorators.js';
 import endpoints from './endpoints.js';
 import { ApiCallService } from './ApiCallService.js';
@@ -44,6 +45,7 @@ export class ApiServerService {
 		private signupApiService: SignupApiService,
 		private signinApiService: SigninApiService,
 		private signinWithPasskeyApiService: SigninWithPasskeyApiService,
+		private clientTelemetryService: ClientTelemetryService,
 	) {}
 
 	@bindThis
@@ -58,9 +60,20 @@ export class ApiServerService {
 				parts: MULTIPART_MAX_FIELDS + 1,
 			},
 		});
-		fastify.addHook('onRequest', (_request, reply, next) => {
+		const requestStartTimes = new WeakMap<object, number>();
+		fastify.addHook('onRequest', (request, reply, next) => {
+			requestStartTimes.set(request, performance.now());
 			reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
 			next();
+		});
+		fastify.addHook('onSend', (request, reply, payload, doneSend) => {
+			const startedAt = requestStartTimes.get(request);
+			if (startedAt !== undefined) {
+				const dur = Math.max(0, Math.round((performance.now() - startedAt) * 10) / 10);
+				reply.header('Server-Timing', `app;dur=${dur}`);
+				reply.header('Timing-Allow-Origin', '*');
+			}
+			doneSend(null, payload);
 		});
 
 		const ctxProvider = this.moduleRef.get(BackendContextProvider, { strict: false }) as BackendContextProvider | undefined;
@@ -119,6 +132,29 @@ export class ApiServerService {
 				}
 			}
 			return { ok: false };
+		});
+
+		fastify.post('/telemetry/ingest', {
+			bodyLimit: 16 * 1024,
+		}, async (request, reply) => {
+			let body: unknown = request.body;
+			if (typeof body === 'string') {
+				try {
+					body = JSON.parse(body);
+				} catch {
+					reply.code(204).send();
+					return reply;
+				}
+			}
+			const origin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
+			const referer = typeof request.headers.referer === 'string' ? request.headers.referer : undefined;
+			await this.clientTelemetryService.ingest(body, {
+				ip: request.ip,
+				origin,
+				referer,
+			}).catch(() => undefined);
+			reply.code(204).send();
+			return reply;
 		});
 
 		fastify.route({

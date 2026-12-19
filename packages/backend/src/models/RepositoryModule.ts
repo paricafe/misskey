@@ -88,6 +88,8 @@ const REPO_ENTRIES: ReadonlyArray<readonly [symbol, EntityTarget<ObjectLiteral>]
 	[DI.bubbleGameRecordsRepository, M.MiBubbleGameRecord],
 	[DI.pariGameRecordsRepository, M.MiPariGameRecord],
 	[DI.reversiGamesRepository, M.MiReversiGame],
+	[DI.clientTelemetryHistogramHourlyRepository, M.MiClientTelemetryHistogramHourly],
+	[DI.clientTelemetryCounterHourlyRepository, M.MiClientTelemetryCounterHourly],
 ];
 
 const repoProviders: Provider[] = REPO_ENTRIES.map(([provide, entity]) => ({

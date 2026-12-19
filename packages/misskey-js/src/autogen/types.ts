@@ -887,6 +887,51 @@ export type paths = {
          */
         post: operations['admin___system-webhook___update'];
     };
+    '/admin/telemetry/breakdown': {
+        /**
+         * admin/telemetry/breakdown
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:admin:meta*
+         */
+        post: operations['admin___telemetry___breakdown'];
+    };
+    '/admin/telemetry/compare-versions': {
+        /**
+         * admin/telemetry/compare-versions
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:admin:meta*
+         */
+        post: operations['admin___telemetry___compare-versions'];
+    };
+    '/admin/telemetry/export': {
+        /**
+         * admin/telemetry/export
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:admin:meta*
+         */
+        post: operations['admin___telemetry___export'];
+    };
+    '/admin/telemetry/overview': {
+        /**
+         * admin/telemetry/overview
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:admin:meta*
+         */
+        post: operations['admin___telemetry___overview'];
+    };
+    '/admin/telemetry/summary': {
+        /**
+         * admin/telemetry/summary
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:admin:meta*
+         */
+        post: operations['admin___telemetry___summary'];
+    };
     '/admin/unset-mfa': {
         /**
          * admin/unset-mfa
@@ -5781,6 +5826,8 @@ export type components = {
             maxFileSize: number;
             /** @enum {string} */
             federation: 'all' | 'specified' | 'none';
+            /** @default 1 */
+            clientTelemetrySampleRate: number;
             activeEventTab: {
                 id: string;
                 enabled: boolean;
@@ -9977,6 +10024,8 @@ export interface operations {
                         enableStatsForFederatedInstances: boolean;
                         enableServerMachineStats: boolean;
                         enableIdenticonGeneration: boolean;
+                        clientTelemetrySampleRate: number;
+                        clientTelemetryRetentionDays: number;
                         activeEventTab: {
                             id: string;
                             enabled: boolean;
@@ -13105,6 +13154,1058 @@ export interface operations {
             };
         };
     };
+    admin___telemetry___breakdown: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @enum {string} */
+                    tab: 'performance' | 'interaction' | 'network';
+                    /**
+                     * @default 7d
+                     * @enum {string}
+                     */
+                    range?: '24h' | '7d' | '30d';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    platform?: 'all' | 'mobile-webkit' | 'mobile-chromium' | 'mobile-other' | 'desktop-chromium' | 'desktop-webkit' | 'desktop-gecko' | 'desktop-other';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    netClass?: 'all' | 'slow' | 'medium' | 'fast' | 'unknown';
+                    /** @default all */
+                    version?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        tab: 'performance' | 'interaction' | 'network';
+                        /** @enum {string} */
+                        range: '24h' | '7d' | '30d';
+                        from: string;
+                        to: string;
+                        performance?: {
+                            [key: string]: unknown;
+                        };
+                        interaction?: {
+                            [key: string]: unknown;
+                        };
+                        network?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___telemetry___compare-versions': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /**
+                     * @default 7d
+                     * @enum {string}
+                     */
+                    range?: '24h' | '7d' | '30d';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    platform?: 'all' | 'mobile-webkit' | 'mobile-chromium' | 'mobile-other' | 'desktop-chromium' | 'desktop-webkit' | 'desktop-gecko' | 'desktop-other';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    netClass?: 'all' | 'slow' | 'medium' | 'fast' | 'unknown';
+                    currentVersion?: string;
+                    previousVersion?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        range: '24h' | '7d' | '30d';
+                        from: string;
+                        to: string;
+                        versions: string[];
+                        currentVersion: string | null;
+                        previousVersion: string | null;
+                        items: {
+                            metric: string;
+                            label: string;
+                            /** @enum {string} */
+                            unit: 'ms' | 'x1000' | 'pct' | 'count';
+                            /** @enum {string} */
+                            stat: 'p75' | 'p95' | 'rate' | 'count';
+                            previous: number;
+                            current: number;
+                            deltaPct: number | null;
+                            previousSamples: number;
+                            currentSamples: number;
+                            lowConfidence: boolean;
+                            regressed: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    admin___telemetry___export: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /**
+                     * @default 7d
+                     * @enum {string}
+                     */
+                    range?: '24h' | '7d' | '30d';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    platform?: 'all' | 'mobile-webkit' | 'mobile-chromium' | 'mobile-other' | 'desktop-chromium' | 'desktop-webkit' | 'desktop-gecko' | 'desktop-other';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    netClass?: 'all' | 'slow' | 'medium' | 'fast' | 'unknown';
+                    /** @default all */
+                    version?: string;
+                    currentVersion?: string;
+                    previousVersion?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    admin___telemetry___overview: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /**
+                     * @default 7d
+                     * @enum {string}
+                     */
+                    range?: '24h' | '7d' | '30d';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    platform?: 'all' | 'mobile-webkit' | 'mobile-chromium' | 'mobile-other' | 'desktop-chromium' | 'desktop-webkit' | 'desktop-gecko' | 'desktop-other';
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    netClass?: 'all' | 'slow' | 'medium' | 'fast' | 'unknown';
+                    /** @default all */
+                    version?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        range: '24h' | '7d' | '30d';
+                        from: string;
+                        to: string;
+                        versions: string[];
+                        currentVersion: string | null;
+                        config: {
+                            sampleRate: number;
+                            retentionDays: number;
+                        };
+                        budgets: {
+                            boot_first_note_ms_p75: number;
+                            nav_switch_ms_p75: number;
+                            inp_ms_p75: number;
+                            cwv_lcp_ms_p75: number;
+                            cwv_cls_x1000_p75: number;
+                            api_latency_ms_p95: number;
+                            api_error_rate_pct: number;
+                            api_retry_rate_pct: number;
+                            chunk_fail_count_24h: number;
+                        };
+                        headline: {
+                            bootFirstNote: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            lcp: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            clsX1000: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            navSwitch: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            inp: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiLatency: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiServer: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiNetwork: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiTotal: number;
+                            apiErrorRatePct: number;
+                            apiRetryRatePct: number;
+                            apiTimeoutRatePct: number;
+                            apiDedupSavedRatePct: number;
+                            wsFgDisconnects: number;
+                            wsProbeReconnects: number;
+                            chunkFailCount: number;
+                            uiCrashCount: number;
+                            outboxRollbackCount: number;
+                        };
+                        byClient: {
+                            'pakki-web': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                            };
+                            'pakki-pwa': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                            };
+                            'classic-web': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                            };
+                            'classic-pwa': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    admin___telemetry___summary: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /**
+                     * @default 7d
+                     * @enum {string}
+                     */
+                    range?: '24h' | '7d' | '30d';
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        /** @enum {string} */
+                        range: '24h' | '7d' | '30d';
+                        sampleRate: number;
+                        currentVersion: string | null;
+                        previousVersion: string | null;
+                        headline: {
+                            bootFirstNote: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            lcp: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            clsX1000: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            navSwitch: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            inp: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiLatency: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiServer: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiNetwork: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            apiTotal: number;
+                            apiErrorRatePct: number;
+                            apiRetryRatePct: number;
+                            apiTimeoutRatePct: number;
+                            apiDedupSavedRatePct: number;
+                            wsFgDisconnects: number;
+                            wsProbeReconnects: number;
+                            chunkFailCount: number;
+                            uiCrashCount: number;
+                            outboxRollbackCount: number;
+                        };
+                        regressedCount: number;
+                        budgets: {
+                            boot_first_note_ms_p75: number;
+                            nav_switch_ms_p75: number;
+                            inp_ms_p75: number;
+                            cwv_lcp_ms_p75: number;
+                            cwv_cls_x1000_p75: number;
+                            api_latency_ms_p95: number;
+                            api_error_rate_pct: number;
+                            api_retry_rate_pct: number;
+                            chunk_fail_count_24h: number;
+                        };
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
     'admin___unset-mfa': {
         requestBody: {
             content: {
@@ -13529,6 +14630,8 @@ export interface operations {
                     enableStatsForFederatedInstances?: boolean;
                     enableServerMachineStats?: boolean;
                     enableIdenticonGeneration?: boolean;
+                    clientTelemetrySampleRate?: number;
+                    clientTelemetryRetentionDays?: number;
                     activeEventTab?: {
                         id: string;
                         enabled: boolean;

@@ -443,6 +443,36 @@ type AdminSystemWebhookUpdateRequest = operations['admin___system-webhook___upda
 type AdminSystemWebhookUpdateResponse = operations['admin___system-webhook___update']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type AdminTelemetryBreakdownRequest = operations['admin___telemetry___breakdown']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetryBreakdownResponse = operations['admin___telemetry___breakdown']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetryCompareVersionsRequest = operations['admin___telemetry___compare-versions']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetryCompareVersionsResponse = operations['admin___telemetry___compare-versions']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetryExportRequest = operations['admin___telemetry___export']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetryExportResponse = operations['admin___telemetry___export']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetryOverviewRequest = operations['admin___telemetry___overview']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetryOverviewResponse = operations['admin___telemetry___overview']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetrySummaryRequest = operations['admin___telemetry___summary']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type AdminTelemetrySummaryResponse = operations['admin___telemetry___summary']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type AdminUnsetMfaRequest = operations['admin___unset-mfa']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1779,6 +1809,16 @@ declare namespace entities {
         AdminSystemWebhookTestRequest,
         AdminSystemWebhookUpdateRequest,
         AdminSystemWebhookUpdateResponse,
+        AdminTelemetryBreakdownRequest,
+        AdminTelemetryBreakdownResponse,
+        AdminTelemetryCompareVersionsRequest,
+        AdminTelemetryCompareVersionsResponse,
+        AdminTelemetryExportRequest,
+        AdminTelemetryExportResponse,
+        AdminTelemetryOverviewRequest,
+        AdminTelemetryOverviewResponse,
+        AdminTelemetrySummaryRequest,
+        AdminTelemetrySummaryResponse,
         AdminUnsetMfaRequest,
         AdminUnsetUserAvatarRequest,
         AdminUnsetUserBannerRequest,

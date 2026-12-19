@@ -116,10 +116,11 @@ import { QueueModule } from './QueueModule.js';
 import { QueueService } from './QueueService.js';
 import { LoggerService } from './LoggerService.js';
 import { TelemetryService } from './telemetry/TelemetryService.js';
+import { ClientTelemetryService } from './telemetry/ClientTelemetryService.js';
 import { PwaHandoffService } from './PwaHandoffService.js';
 
 const ALIASED_SERVICES = {
-	LoggerService, TelemetryService, AbuseReportService, AbuseReportNotificationService, AccountMoveService, AccountUpdateService,
+	LoggerService, TelemetryService, ClientTelemetryService, AbuseReportService, AbuseReportNotificationService, AccountMoveService, AccountUpdateService,
 	SensitiveMediaDetectionService, AnnouncementService, AntennaService, AchievementService, AvatarDecorationService, CaptchaService,
 	CustomEmojiService, DeleteAccountService, DownloadService, DriveService, EmailService, FederatedInstanceService, FetchInstanceMetadataService,
 	GlobalEventService, HashtagService, HttpRequestService, IdService, ImageProcessingService, InternalStorageService, MetaService, MfmService,

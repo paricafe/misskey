@@ -1,0 +1,382 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import {
+	computeQuantileSummary,
+	LATENCY_BIN_BOUNDS,
+	validateAndNormalizeIngestPayload,
+} from './client-telemetry-schema.js';
+import {
+	buildAiExportBundle,
+	buildVersionDiff,
+	type CounterRowLike,
+	type HistogramRowLike,
+} from './client-telemetry-aggregator.js';
+import { ClientTelemetryService } from './ClientTelemetryService.js';
+
+describe('client-telemetry-schema', () => {
+	test('normalizes scopes, drops high-cardinality injection, and validates bounds', () => {
+		const allowedVersions = new Set(['2026.12.0-pari.53']);
+		const res = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx: {
+				client: 'pakki-pwa',
+				version: '2026.12.0-pari.53',
+				platform: 'mobile-webkit',
+				netClass: 'medium',
+			},
+			histograms: [
+				{
+					name: 'api_latency_ms',
+					scope: 'notes/timeline',
+					bins: { '100': 2, '300': 3 },
+					sum: 950,
+					max: 290,
+				},
+				{
+					name: 'api_latency_ms',
+					scope: 'chat/messages/room-timeline',
+					bins: { '200': 1 },
+					sum: 180,
+					max: 180,
+				},
+				{
+					name: 'nav_switch_ms',
+					scope: '/notes/9x8a7b6c?secret=1',
+					bins: { '100': 1 },
+					sum: 80,
+					max: 80,
+				},
+				{
+					name: 'unknown_metric',
+					scope: 'global',
+					bins: { '100': 1 },
+					sum: 50,
+					max: 50,
+				},
+			],
+			counters: [
+				{ name: 'ui_crash', scope: 'note:detail:TypeError', value: 2 },
+				{ name: 'ui_crash', scope: '/secret/path:CustomSecretError', value: 1 },
+				{ name: 'api_total', scope: 'notes/timeline', value: 5 },
+			],
+		}, allowedVersions);
+
+		expect(res).not.toBeNull();
+		expect(res!.ctx.version).toBe('2026.12.0-pari.53');
+		expect(res!.histograms).toHaveLength(3);
+		expect(res!.histograms[0].scope).toBe('notes/timeline');
+		expect(res!.histograms[1].scope).toBe('chat/*');
+		expect(res!.histograms[2].scope).toBe('other');
+		expect(res!.counters.map((c) => `${c.name}:${c.scope}`)).toEqual([
+			'ui_crash:note:detail:TypeError',
+			'ui_crash:other:Other',
+			'api_total:notes/timeline',
+		]);
+	});
+
+	test('maps unknown versions to other when allowedVersions is enforced', () => {
+		const res = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx: {
+				client: 'classic-web',
+				version: 'evil-version-9999',
+				platform: 'desktop-chromium',
+				netClass: 'fast',
+			},
+			counters: [{ name: 'chunk_fail', scope: 'global', value: 1 }],
+		}, new Set(['2026.12.0-pari.53']));
+
+		expect(res?.ctx.version).toBe('other');
+	});
+
+	test('estimates p50/p75/p95 accurately from fixed histogram bins', () => {
+		const bins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);
+		// 50 samples in (50..100], 30 in (100..200], 15 in (200..300], 5 in (500..800]
+		bins[1] = 50;
+		bins[2] = 30;
+		bins[3] = 15;
+		bins[5] = 5;
+		const summary = computeQuantileSummary('api_latency_ms', bins, 100, 15_000, 720);
+		expect(summary.count).toBe(100);
+		expect(summary.lowConfidence).toBe(false);
+		expect(summary.p50).toBe(100);
+		expect(summary.p75).toBeGreaterThanOrEqual(150);
+		expect(summary.p75).toBeLessThanOrEqual(200);
+		expect(summary.p95).toBe(300);
+		expect(summary.p99).toBeGreaterThanOrEqual(500);
+		expect(summary.p99).toBeLessThanOrEqual(720);
+	});
+});
+
+describe('client-telemetry-aggregator', () => {
+	test('detects version regressions and builds AI export bundle', () => {
+		const now = new Date('2026-12-19T12:00:00Z');
+		const fastBins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);
+		fastBins[2] = 40; // <= 200ms
+		const slowBins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);
+		slowBins[5] = 40; // <= 800ms
+
+		const histRows: HistogramRowLike[] = [
+			{
+				bucketHour: now,
+				client: 'pakki-pwa',
+				version: '2026.12.0-pari.52',
+				metric: 'boot_first_note_ms',
+				scope: 'timeline:home',
+				platform: 'mobile-webkit',
+				netClass: 'medium',
+				sampleCount: 40,
+				valueSum: 6400,
+				valueMax: 200,
+				bins: fastBins,
+			},
+			{
+				bucketHour: now,
+				client: 'pakki-pwa',
+				version: '2026.12.0-pari.53',
+				metric: 'boot_first_note_ms',
+				scope: 'timeline:home',
+				platform: 'mobile-webkit',
+				netClass: 'medium',
+				sampleCount: 40,
+				valueSum: 28000,
+				valueMax: 780,
+				bins: slowBins,
+			},
+		];
+
+		const cntRows: CounterRowLike[] = [
+			{
+				bucketHour: now,
+				client: 'pakki-pwa',
+				version: '2026.12.0-pari.53',
+				metric: 'ui_crash',
+				scope: 'note:detail:TypeError',
+				platform: 'mobile-webkit',
+				netClass: 'medium',
+				totalCount: 6,
+			},
+		];
+
+		const diff = buildVersionDiff(histRows, cntRows, '2026.12.0-pari.53', '2026.12.0-pari.52');
+		const bootDiff = diff.find((d) => d.metric === 'boot_first_note_ms');
+		expect(bootDiff?.regressed).toBe(true);
+		expect(bootDiff?.lowConfidence).toBe(false);
+
+		const bundle = buildAiExportBundle({
+			filters: { range: '7d', version: '2026.12.0-pari.53' },
+			from: new Date('2026-12-12T12:00:00Z'),
+			to: now,
+			currentVersion: '2026.12.0-pari.53',
+			previousVersion: '2026.12.0-pari.52',
+			histRows: histRows.filter((r) => r.version === '2026.12.0-pari.53'),
+			cntRows,
+			allVersionHistRows: histRows,
+			allVersionCntRows: cntRows,
+		});
+
+		expect(bundle.anomalies.some((a) => a.type === 'version_regression' && a.metric === 'boot_first_note_ms')).toBe(true);
+		expect(bundle.anomalies.some((a) => a.type === 'crash_spike' && a.scope === 'note:detail:TypeError')).toBe(true);
+	});
+
+	test('detects zero-baseline API error regression and uses mutually exclusive api_failed counter', () => {
+		const now = new Date('2026-12-19T12:00:00Z');
+		const cntRows: CounterRowLike[] = [
+			// Baseline version: 1000 requests, 0% failure
+			{
+				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.52',
+				metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 1000,
+			},
+			// Current version: 1000 requests, 100 failed (502 HTML emitted both err_5xx and invalid_json, but api_failed is 100)
+			{
+				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 1000,
+			},
+			{
+				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				metric: 'api_failed', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 100,
+			},
+			{
+				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				metric: 'api_err_5xx', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 100,
+			},
+			{
+				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				metric: 'api_invalid_json', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 100,
+			},
+		];
+
+		const diff = buildVersionDiff([], cntRows, '2026.12.0-pari.53', '2026.12.0-pari.52');
+		const errDiff = diff.find((d) => d.metric === 'api_error_rate');
+		expect(errDiff?.previous).toBe(0);
+		expect(errDiff?.current).toBe(10);
+		expect(errDiff?.regressed).toBe(true);
+	});
+});
+
+describe('ClientTelemetryService', () => {
+	test('enforces sampleRate=0 disable, origin check, rate limits, activeVersions LRU, and keyPrefix-safe flush', async () => {
+		const pipeOps: Array<{ op: string; args: unknown[] }> = [];
+		let rlCounter = 0;
+		const dirtySet = new Set<string>();
+		const keyPrefix = 'example.test:';
+		const kvStore = new Map<string, string>();
+		const makePipe = () => {
+			const ops: Array<{ op: string; args: unknown[] }> = [];
+			const p: any = {
+				incr: (...args: unknown[]) => { ops.push({ op: 'incr', args }); return p; },
+				incrby: (...args: unknown[]) => { ops.push({ op: 'incrby', args }); return p; },
+				hincrby: (...args: unknown[]) => { ops.push({ op: 'hincrby', args }); return p; },
+				expire: (...args: unknown[]) => { ops.push({ op: 'expire', args }); return p; },
+				sadd: (...args: unknown[]) => { ops.push({ op: 'sadd', args }); return p; },
+				eval: (...args: unknown[]) => { ops.push({ op: 'eval', args }); return p; },
+				exec: async () => {
+					pipeOps.push(...ops);
+					if (ops[0]?.op === 'incr') {
+						rlCounter += 1;
+						return [
+							[null, rlCounter],
+							[null, 1],
+							[null, rlCounter],
+							[null, 1],
+						];
+					}
+					for (const op of ops) {
+						if (op.op === 'incrby') {
+							const k = `${keyPrefix}${String(op.args[0])}`;
+							kvStore.set(k, String(Number(kvStore.get(k) ?? '0') + Number(op.args[1])));
+						} else if (op.op === 'sadd') {
+							// ioredis does NOT prefix set members
+							dirtySet.add(String(op.args[1]));
+						}
+					}
+					return ops.map(() => [null, 'OK']);
+				},
+			};
+			return p;
+		};
+
+		const evalCalls: unknown[][] = [];
+		const dbQuery = vi.fn(async () => []);
+		const meta = { clientTelemetrySampleRate: 1.0, clientTelemetryRetentionDays: 30 };
+		const service = new ClientTelemetryService(
+			{ url: 'https://example.test', version: '2026.12.0-pari.53' } as never,
+			{
+				pipeline: makePipe,
+				smembers: async (setKey: string) => (setKey.endsWith(':c') ? [...dirtySet] : []),
+				srem: async (_setKey: string, member: string) => { dirtySet.delete(member); return 1; },
+				eval: async (_script: string, numKeys: number, ...args: string[]) => {
+					evalCalls.push([numKeys, ...args]);
+					const prefixedKey = `${keyPrefix}${args[0]}`;
+					const memberArg = args[2];
+					const val = kvStore.get(prefixedKey) ?? null;
+					kvStore.delete(prefixedKey);
+					dirtySet.delete(memberArg);
+					return val;
+				},
+			} as never,
+			{ query: dbQuery } as never,
+			{} as never,
+			{} as never,
+			{ fetch: async () => meta } as never,
+			{ getLogger: () => ({ warn: vi.fn(), info: vi.fn() }) } as never,
+		);
+
+		const mismatch = await service.ingest({ schemaVersion: 1 }, { origin: 'https://evil.test' });
+		expect(mismatch).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		// Invalid payload must not pollute activeVersions
+		const invalid = await service.ingest({
+			schemaVersion: 1,
+			ctx: { client: 'pakki-web', version: '2026.12.0-pari.99', platform: 'desktop-chromium', netClass: 'fast' },
+			counters: [],
+		}, { ip: '127.0.0.1', origin: 'https://example.test' });
+		expect(invalid).toEqual({ accepted: false, reason: 'invalid_payload' });
+
+		const ok = await service.ingest({
+			schemaVersion: 1,
+			ctx: {
+				client: 'pakki-web',
+				version: '2026.12.0-pari.53',
+				platform: 'desktop-chromium',
+				netClass: 'fast',
+			},
+			counters: [{ name: 'api_total', scope: 'notes/timeline', value: 4 }],
+		}, { ip: '127.0.0.1', origin: 'https://example.test' });
+
+		expect(ok).toEqual({ accepted: true, histograms: 0, counters: 1 });
+		expect(dirtySet.size).toBe(1);
+
+		const flushed = await service.flushRedisToDb();
+		expect(flushed).toEqual({ histogramsFlushed: 0, countersFlushed: 1 });
+		expect(dirtySet.size).toBe(0);
+		// Verify ARGV[1] (args[2] after numKeys) equals the unprefixed key
+		expect(evalCalls[0]?.[3]).toBe(evalCalls[0]?.[1]);
+		expect(dbQuery).toHaveBeenCalledTimes(1);
+
+		meta.clientTelemetrySampleRate = 0;
+		const disabled = await service.ingest({ schemaVersion: 1 }, { origin: 'https://example.test' });
+		expect(disabled).toEqual({ accepted: false, reason: 'disabled' });
+	});
+
+	test('caps distinct persisted version dimensions per hour bucket at MAX_ACTIVE_VERSIONS', async () => {
+		const persistedVersions = new Set<string>();
+		const makePipe = () => {
+			const ops: Array<{ op: string; args: unknown[] }> = [];
+			const p: any = {
+				incr: (...args: unknown[]) => { ops.push({ op: 'incr', args }); return p; },
+				incrby: (...args: unknown[]) => { ops.push({ op: 'incrby', args }); return p; },
+				expire: (...args: unknown[]) => { ops.push({ op: 'expire', args }); return p; },
+				sadd: (...args: unknown[]) => { ops.push({ op: 'sadd', args }); return p; },
+				exec: async () => {
+					if (ops[0]?.op === 'incr') {
+						return [[null, 1], [null, 1], [null, 1], [null, 1]];
+					}
+					for (const op of ops) {
+						if (op.op === 'incrby') {
+							const parts = String(op.args[0]).split('|');
+							if (parts[3]) persistedVersions.add(parts[3]);
+						}
+					}
+					return ops.map(() => [null, 'OK']);
+				},
+			};
+			return p;
+		};
+
+		const service = new ClientTelemetryService(
+			{ url: 'https://example.test', version: '2026.12.0-pari.53' } as never,
+			{ pipeline: makePipe } as never,
+			{ query: vi.fn() } as never,
+			{} as never,
+			{} as never,
+			{ fetch: async () => ({ clientTelemetrySampleRate: 1.0, clientTelemetryRetentionDays: 30 }) } as never,
+			{ getLogger: () => ({ warn: vi.fn(), info: vi.fn() }) } as never,
+		);
+
+		const nowMs = Date.parse('2026-12-19T12:10:00Z');
+		// Send 10 distinct semver versions within the same hour
+		for (let i = 45; i < 55; i++) {
+			await service.ingest({
+				schemaVersion: 1,
+				ctx: {
+					client: 'pakki-web',
+					version: `2026.12.0-pari.${i}`,
+					platform: 'desktop-chromium',
+					netClass: 'fast',
+				},
+				counters: [{ name: 'api_total', scope: 'notes/timeline', value: 1 }],
+			}, { ip: `10.0.0.${i}`, origin: 'https://example.test', nowMs });
+		}
+
+		// At most 5 distinct named versions (pinned current + 4 others) plus 'other' fallback
+		const namedVersions = [...persistedVersions].filter((v) => v !== 'other');
+		expect(namedVersions.length).toBeLessThanOrEqual(5);
+		expect(namedVersions).toContain('2026.12.0-pari.53');
+		expect(persistedVersions.has('other')).toBe(true);
+	});
+});

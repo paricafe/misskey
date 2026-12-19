@@ -11,6 +11,7 @@ import { adminMetaEndpoints } from './endpoints/admin-meta.js';
 import { adminQueueEndpoints } from './endpoints/admin-queue.js';
 import { adminRolesEndpoints } from './endpoints/admin-roles.js';
 import { adminSystemEndpoints } from './endpoints/admin-system.js';
+import { adminTelemetryEndpoints } from './endpoints/admin-telemetry.js';
 import { adminUsersEndpoints } from './endpoints/admin-users.js';
 import { antennasEndpoints } from './endpoints/antennas.js';
 import { channelsEndpoints } from './endpoints/channels.js';
@@ -50,6 +51,7 @@ export const endpointRegistry: Record<string, EndpointDef<any, any>> = {
 	...adminQueueEndpoints,
 	...adminRolesEndpoints,
 	...adminSystemEndpoints,
+	...adminTelemetryEndpoints,
 	...adminUsersEndpoints,
 	...antennasEndpoints,
 	...channelsEndpoints,

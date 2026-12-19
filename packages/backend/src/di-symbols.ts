@@ -48,4 +48,6 @@ export const DI = {
 	chatRoomMembershipsRepository: s('chatRoomMembershipsRepository'), chatRoomInvitationsRepository: s('chatRoomInvitationsRepository'),
 	bubbleGameRecordsRepository: s('bubbleGameRecordsRepository'), pariGameRecordsRepository: s('pariGameRecordsRepository'), reversiGamesRepository: s('reversiGamesRepository'),
 	noteDraftsRepository: s('noteDraftsRepository'),
+	clientTelemetryHistogramHourlyRepository: s('clientTelemetryHistogramHourlyRepository'),
+	clientTelemetryCounterHourlyRepository: s('clientTelemetryCounterHourlyRepository'),
 };

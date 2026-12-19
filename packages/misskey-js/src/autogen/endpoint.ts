@@ -134,6 +134,16 @@ import type {
 	AdminSystemWebhookTestRequest,
 	AdminSystemWebhookUpdateRequest,
 	AdminSystemWebhookUpdateResponse,
+	AdminTelemetryBreakdownRequest,
+	AdminTelemetryBreakdownResponse,
+	AdminTelemetryCompareVersionsRequest,
+	AdminTelemetryCompareVersionsResponse,
+	AdminTelemetryExportRequest,
+	AdminTelemetryExportResponse,
+	AdminTelemetryOverviewRequest,
+	AdminTelemetryOverviewResponse,
+	AdminTelemetrySummaryRequest,
+	AdminTelemetrySummaryResponse,
 	AdminUnsetMfaRequest,
 	AdminUnsetUserAvatarRequest,
 	AdminUnsetUserBannerRequest,
@@ -793,6 +803,11 @@ export type Endpoints = {
 	'admin/system-webhook/show': { req: AdminSystemWebhookShowRequest; res: AdminSystemWebhookShowResponse };
 	'admin/system-webhook/test': { req: AdminSystemWebhookTestRequest; res: EmptyResponse };
 	'admin/system-webhook/update': { req: AdminSystemWebhookUpdateRequest; res: AdminSystemWebhookUpdateResponse };
+	'admin/telemetry/breakdown': { req: AdminTelemetryBreakdownRequest; res: AdminTelemetryBreakdownResponse };
+	'admin/telemetry/compare-versions': { req: AdminTelemetryCompareVersionsRequest; res: AdminTelemetryCompareVersionsResponse };
+	'admin/telemetry/export': { req: AdminTelemetryExportRequest; res: AdminTelemetryExportResponse };
+	'admin/telemetry/overview': { req: AdminTelemetryOverviewRequest; res: AdminTelemetryOverviewResponse };
+	'admin/telemetry/summary': { req: AdminTelemetrySummaryRequest; res: AdminTelemetrySummaryResponse };
 	'admin/unset-mfa': { req: AdminUnsetMfaRequest; res: EmptyResponse };
 	'admin/unset-user-avatar': { req: AdminUnsetUserAvatarRequest; res: EmptyResponse };
 	'admin/unset-user-banner': { req: AdminUnsetUserBannerRequest; res: EmptyResponse };

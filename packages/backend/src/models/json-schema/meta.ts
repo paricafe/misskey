@@ -75,6 +75,7 @@ export const packedMetaLiteSchema = s.obj({
 	noteSearchableScope: s.en(['local', 'global'], { default: 'local' }),
 	maxFileSize: s.num(),
 	federation: s.en(['all', 'specified', 'none']),
+	clientTelemetrySampleRate: s.num({ default: 1.0 }),
 	activeEventTab: {
 		type: 'object' as const,
 		optional: false,

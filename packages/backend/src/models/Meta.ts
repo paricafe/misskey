@@ -158,6 +158,8 @@ export class MiMeta {
 	@bool(false) public enableRemoteNotesCleaning: boolean;
 	@int(60) public remoteNotesCleaningMaxProcessingDurationInMinutes: number;
 	@int(90) public remoteNotesCleaningExpiryDaysForEachNotes: number;
+	@Column('double precision', { default: 1.0 }) public clientTelemetrySampleRate: number;
+	@int(30) public clientTelemetryRetentionDays: number;
 	@bool(false) public showRoleBadgesOfRemoteUsers: boolean;
 	@jsonb({}) public clientOptions: {
 		entrancePageStyle: 'classic' | 'simple';

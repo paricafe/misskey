@@ -54,6 +54,7 @@ const META_DIRECT_KEYS = [
 	'ugcVisibilityForVisitor', 'proxyRemoteFiles', 'signToActivityPubGet', 'allowExternalApRedirect',
 	'enableRemoteNotesCleaning', 'remoteNotesCleaningExpiryDaysForEachNotes',
 	'remoteNotesCleaningMaxProcessingDurationInMinutes', 'showRoleBadgesOfRemoteUsers',
+	'clientTelemetrySampleRate', 'clientTelemetryRetentionDays',
 ] as const satisfies ReadonlyArray<keyof MiMeta>;
 
 const UPDATE_DIRECT_KEYS = [
@@ -80,6 +81,7 @@ const UPDATE_DIRECT_KEYS = [
 	'deliverSuspendedSoftware', 'singleUserMode', 'ugcVisibilityForVisitor', 'proxyRemoteFiles', 'signToActivityPubGet',
 	'allowExternalApRedirect', 'enableRemoteNotesCleaning', 'remoteNotesCleaningExpiryDaysForEachNotes',
 	'remoteNotesCleaningMaxProcessingDurationInMinutes', 'showRoleBadgesOfRemoteUsers',
+	'clientTelemetrySampleRate', 'clientTelemetryRetentionDays',
 ] as const;
 
 const UPDATE_FILTER_ARRAY_KEYS = [
@@ -178,6 +180,8 @@ export const adminMetaEndpoints = {
 			enableStatsForFederatedInstances: s.bool(),
 			enableServerMachineStats: s.bool(),
 			enableIdenticonGeneration: s.bool(),
+			clientTelemetrySampleRate: s.num(),
+			clientTelemetryRetentionDays: s.num(),
 			activeEventTab: {
 				type: 'object' as const,
 				optional: false,
@@ -372,6 +376,8 @@ export const adminMetaEndpoints = {
 		enableStatsForFederatedInstances: p.bool(),
 		enableServerMachineStats: p.bool(),
 		enableIdenticonGeneration: p.bool(),
+		clientTelemetrySampleRate: p.num({ minimum: 0, maximum: 1 }),
+		clientTelemetryRetentionDays: p.int({ minimum: 1, maximum: 90 }),
 		activeEventTab: {
 			type: 'object' as const,
 			nullable: true,

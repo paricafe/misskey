@@ -35,6 +35,7 @@ import {
 	MiAnnouncementRead, MiEmoji, MiModerationLog, MiRegistrationTicket,
 } from './moderation-models.js';
 import {
+	MiClientTelemetryCounterHourly, MiClientTelemetryHistogramHourly,
 	MiInstance, MiMastodonCompatEntry, MiRegistryItem, MiRelay,
 	MiRetentionAggregation, MiSystemAccount, MiSystemWebhook, MiWebhook,
 } from './system-models.js';
@@ -88,6 +89,7 @@ export const ALL_MODELS = [
 	MiRetentionAggregation, MiRole, MiRoleAssignment, MiFlash, MiFlashLike, MiUserMemo,
 	MiChatMessage, MiChatRoom, MiChatRoomMembership, MiChatRoomInvitation, MiChatApproval,
 	MiBubbleGameRecord, MiPariGameRecord, MiReversiGame,
+	MiClientTelemetryHistogramHourly, MiClientTelemetryCounterHourly,
 ] as const;
 
 export {
@@ -101,6 +103,7 @@ export {
 	MiGalleryPost, MiHashtag, MiNoteFavorite, MiNoteReaction, MiNoteThreadMuting, MiPage, MiPageLike, MiPoll, MiPollVote, MiPromoNote, MiPromoRead,
 	MiBubbleGameRecord, MiChatApproval, MiChatMessage, MiChatRoom, MiChatRoomInvitation, MiChatRoomMembership, MiPariGameRecord, MiReversiGame,
 	MiAbuseReportNotificationRecipient, MiAbuseUserReport, MiAd, MiAnnouncement, MiAnnouncementRead, MiEmoji, MiModerationLog, MiRegistrationTicket,
+	MiClientTelemetryCounterHourly, MiClientTelemetryHistogramHourly,
 	MiInstance, MiMastodonCompatEntry, MiRegistryItem, MiRelay, MiRetentionAggregation, MiSystemAccount, MiSystemWebhook, MiWebhook,
 };
 
@@ -185,3 +188,5 @@ export type ChatApprovalsRepository = MiRepo<MiChatApproval>;
 export type BubbleGameRecordsRepository = MiRepo<MiBubbleGameRecord>;
 export type PariGameRecordsRepository = MiRepo<MiPariGameRecord>;
 export type ReversiGamesRepository = MiRepo<MiReversiGame>;
+export type ClientTelemetryHistogramHourlyRepository = MiRepo<MiClientTelemetryHistogramHourly>;
+export type ClientTelemetryCounterHourlyRepository = MiRepo<MiClientTelemetryCounterHourly>;

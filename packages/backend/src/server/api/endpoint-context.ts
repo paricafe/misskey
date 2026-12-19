@@ -24,6 +24,7 @@ import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { ActiveUsersChart, ApRequestChart, DriveChart, FederationChart, InstanceChart, NotesChart, PerUserDriveChart, PerUserFollowingChart, PerUserNotesChart, PerUserPvChart, PerUserReactionsChart, UsersChart } from '@/core/chart/charts.js';
 import { ChatService } from '@/core/ChatService.js';
 import { ClientUsageStatsService } from '@/core/ClientUsageStatsService.js';
+import { ClientTelemetryService } from '@/core/telemetry/ClientTelemetryService.js';
 import { ClipService } from '@/core/ClipService.js';
 import { CustomEmojiService } from '@/core/CustomEmojiService.js';
 import { DeleteAccountService } from '@/core/DeleteAccountService.js';
@@ -205,6 +206,7 @@ const CLASS_SERVICES = {
 	chatEntityService: ChatEntityService,
 	chatService: ChatService,
 	clientUsageStatsService: ClientUsageStatsService,
+	clientTelemetryService: ClientTelemetryService,
 	clipEntityService: ClipEntityService,
 	clipService: ClipService,
 	customEmojiService: CustomEmojiService,

@@ -39,6 +39,7 @@ async function startApplication(mode: 'server' | 'queue' | 'combined') {
 
 		if (!envOption.noDaemons && (queueService != null || process.env.NODE_ENV !== 'test')) {
 			app.get((await import('../core/chart/ChartManagementService.js')).ChartManagementService).start();
+			app.get((await import('../core/telemetry/ClientTelemetryService.js')).ClientTelemetryService).start();
 			if (serverService != null && process.env.NODE_ENV !== 'test') {
 				app.get((await import('../daemons/QueueStatsService.js')).QueueStatsService).start();
 				app.get((await import('../daemons/ServerStatsService.js')).ServerStatsService).start();

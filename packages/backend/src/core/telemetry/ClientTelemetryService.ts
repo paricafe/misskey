@@ -1,0 +1,816 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import * as crypto from 'node:crypto';
+import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import type * as Redis from 'ioredis';
+import type { DataSource } from 'typeorm';
+import type { Config } from '@/config.js';
+import { bindThis } from '@/decorators.js';
+import { DI } from '@/di-symbols.js';
+import { LoggerService } from '@/core/LoggerService.js';
+import { MetaService } from '@/core/MetaService.js';
+import type Logger from '@/logger.js';
+import type {
+	ClientTelemetryCounterHourlyRepository,
+	ClientTelemetryHistogramHourlyRepository,
+} from '@/models/_.js';
+import {
+	getBinBounds,
+	HISTOGRAM_METRIC_SPECS,
+	TELEMETRY_BUDGETS,
+	validateAndNormalizeIngestPayload,
+	type HistogramMetricName,
+	type TelemetryClient,
+	type TelemetryNetClass,
+	type TelemetryPlatform,
+} from './client-telemetry-schema.js';
+import {
+	buildAiExportBundle,
+	buildClientComparison,
+	buildHealthHeadline,
+	buildInteractionBreakdown,
+	buildNetworkBreakdown,
+	buildPerformanceBreakdown,
+	buildVersionDiff,
+	detectAnomalies,
+	extractOrderedVersions,
+	rangeKeyToMs,
+	type CounterRowLike,
+	type HistogramRowLike,
+	type TelemetryQueryFilters,
+	type TelemetryRangeKey,
+} from './client-telemetry-aggregator.js';
+
+const REDIS_PREFIX = 'pari:rum';
+const DIRTY_HIST_KEY = `${REDIS_PREFIX}:dirty:h`;
+const DIRTY_CNT_KEY = `${REDIS_PREFIX}:dirty:c`;
+const REDIS_BUCKET_TTL_SEC = 48 * 60 * 60;
+const FLUSH_INTERVAL_MS = 15 * 60 * 1000;
+const PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+const IP_RATE_LIMIT_PER_MIN = 12;
+const GLOBAL_RATE_LIMIT_PER_MIN = 5000;
+const MAX_ACTIVE_VERSIONS = 5;
+const MAX_EXPORT_BYTES = 512 * 1024;
+
+// Atomically read a histogram hash and delete it so concurrent workers never double-count on rollup.
+// Pass the unprefixed dirty-set member via ARGV[1] because ioredis prepends keyPrefix to KEYS[*] only.
+const LUA_TAKE_HIST = `
+local data = redis.call('HGETALL', KEYS[1])
+if #data > 0 then
+  redis.call('DEL', KEYS[1])
+end
+redis.call('SREM', KEYS[2], ARGV[1])
+return data
+`;
+
+const LUA_TAKE_CNT = `
+local val = redis.call('GET', KEYS[1])
+if val then
+  redis.call('DEL', KEYS[1])
+end
+redis.call('SREM', KEYS[2], ARGV[1])
+return val
+`;
+
+export type IngestResult =
+	| { accepted: true; histograms: number; counters: number }
+	| { accepted: false; reason: 'disabled' | 'origin_mismatch' | 'rate_limited' | 'global_limit' | 'invalid_payload' };
+
+interface ParsedRedisDimensionKey {
+	kind: 'h' | 'c';
+	hourEpoch: number;
+	client: string;
+	version: string;
+	metric: string;
+	scope: string;
+	platform: string;
+	netClass: string;
+}
+
+function toHourEpoch(ms: number): number {
+	return Math.floor(ms / 3_600_000) * 3_600_000;
+}
+
+function buildDimKey(
+	kind: 'h' | 'c',
+	hourEpoch: number,
+	client: string,
+	version: string,
+	metric: string,
+	scope: string,
+	platform: string,
+	netClass: string,
+): string {
+	// Use '|' separator so scopes containing ':' (e.g. timeline:home, note:detail:TypeError) remain unambiguous.
+	return `${REDIS_PREFIX}:${kind}|${hourEpoch}|${client}|${version}|${metric}|${scope}|${platform}|${netClass}`;
+}
+
+function parseDimKey(key: string): ParsedRedisDimensionKey | null {
+	const prefix = `${REDIS_PREFIX}:`;
+	if (!key.startsWith(prefix)) return null;
+	const parts = key.slice(prefix.length).split('|');
+	if (parts.length !== 8) return null;
+	const [kind, hourStr, client, version, metric, scope, platform, netClass] = parts;
+	if (kind !== 'h' && kind !== 'c') return null;
+	const hourEpoch = Number(hourStr);
+	if (!Number.isFinite(hourEpoch) || hourEpoch <= 0) return null;
+	return { kind, hourEpoch, client, version, metric, scope, platform, netClass };
+}
+
+function parseRedisHashReply(reply: unknown): Record<string, string> {
+	const out: Record<string, string> = {};
+	if (Array.isArray(reply)) {
+		for (let i = 0; i + 1 < reply.length; i += 2) {
+			out[String(reply[i])] = String(reply[i + 1]);
+		}
+	} else if (reply && typeof reply === 'object') {
+		for (const [k, v] of Object.entries(reply as Record<string, unknown>)) {
+			out[k] = String(v);
+		}
+	}
+	return out;
+}
+
+@Injectable()
+export class ClientTelemetryService implements OnApplicationShutdown {
+	private readonly logger: Logger;
+	private flushTimer: NodeJS.Timeout | null = null;
+	private pruneTimer: NodeJS.Timeout | null = null;
+	private flushing = false;
+	private dailySaltDay = '';
+	private dailySalt = crypto.randomBytes(32);
+	private readonly hourlyAcceptedVersions = new Map<number, Set<string>>();
+
+	constructor(
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.redis) private redis: Redis.Redis,
+		@Inject(DI.db) private db: DataSource,
+		@Inject(DI.clientTelemetryHistogramHourlyRepository)
+		private histRepo: ClientTelemetryHistogramHourlyRepository,
+		@Inject(DI.clientTelemetryCounterHourlyRepository)
+		private cntRepo: ClientTelemetryCounterHourlyRepository,
+		private metaService: MetaService,
+		loggerService: LoggerService,
+	) {
+		this.logger = loggerService.getLogger('clientTelemetry', 'cyan');
+	}
+
+	private getDailySalt(nowMs: number): Buffer {
+		const day = new Date(nowMs).toISOString().slice(0, 10);
+		if (day !== this.dailySaltDay) {
+			this.dailySaltDay = day;
+			this.dailySalt = crypto.randomBytes(32);
+		}
+		return this.dailySalt;
+	}
+
+	private hashIpAnonymous(ip: string, nowMs: number): string {
+		return crypto
+			.createHmac('sha256', this.getDailySalt(nowMs))
+			.update(ip)
+			.digest('base64url')
+			.slice(0, 22);
+	}
+
+	private isOriginAllowed(origin?: string, referer?: string): boolean {
+		const expectedOrigin = this.config.url;
+		if (!expectedOrigin) return true;
+		if (origin && origin.length > 0) {
+			return origin === expectedOrigin;
+		}
+		if (referer && referer.length > 0) {
+			try {
+				return new URL(referer).origin === expectedOrigin;
+			} catch {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private recordAndResolveVersion(candidateVersion: string, hourEpoch: number): string {
+		const pinnedCurrent = typeof this.config.version === 'string' && this.config.version.length > 0
+			? this.config.version
+			: null;
+		if (candidateVersion === 'other') return 'other';
+		if (candidateVersion === pinnedCurrent) return candidateVersion;
+		if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(candidateVersion)) {
+			return 'other';
+		}
+
+		// Cap distinct persisted version dimensions per hour bucket (pinnedCurrent + up to MAX_ACTIVE_VERSIONS - 1 others)
+		// so malformed/flooded versions cannot explode Redis/PG cardinality while still rotating cleanly every hour.
+		let accepted = this.hourlyAcceptedVersions.get(hourEpoch);
+		if (!accepted) {
+			// Retain only recent 2 hour windows in memory
+			for (const h of this.hourlyAcceptedVersions.keys()) {
+				if (h < hourEpoch - 3_600_000) this.hourlyAcceptedVersions.delete(h);
+			}
+			accepted = new Set<string>();
+			if (pinnedCurrent) accepted.add(pinnedCurrent);
+			this.hourlyAcceptedVersions.set(hourEpoch, accepted);
+		}
+		if (accepted.has(candidateVersion)) {
+			return candidateVersion;
+		}
+		if (accepted.size < MAX_ACTIVE_VERSIONS) {
+			accepted.add(candidateVersion);
+			return candidateVersion;
+		}
+		return 'other';
+	}
+
+	@bindThis
+	public async ingest(
+		rawBody: unknown,
+		opts: { ip?: string; origin?: string; referer?: string; nowMs?: number } = {},
+	): Promise<IngestResult> {
+		const nowMs = opts.nowMs ?? Date.now();
+		const meta = await this.metaService.fetch();
+		if ((meta.clientTelemetrySampleRate ?? 1.0) <= 0) {
+			return { accepted: false, reason: 'disabled' };
+		}
+
+		if (!this.isOriginAllowed(opts.origin, opts.referer)) {
+			return { accepted: false, reason: 'origin_mismatch' };
+		}
+
+		const minuteBucket = Math.floor(nowMs / 60_000);
+		try {
+			const globalKey = `${REDIS_PREFIX}:rl:global:${minuteBucket}`;
+			const ipHash = opts.ip ? this.hashIpAnonymous(opts.ip, nowMs) : null;
+			const ipKey = ipHash ? `${REDIS_PREFIX}:rl:ip:${minuteBucket}:${ipHash}` : null;
+
+			const rlPipe = this.redis.pipeline();
+			rlPipe.incr(globalKey);
+			rlPipe.expire(globalKey, 120);
+			if (ipKey) {
+				rlPipe.incr(ipKey);
+				rlPipe.expire(ipKey, 120);
+			}
+			const rlRes = await rlPipe.exec();
+			const globalCount = Number(rlRes?.[0]?.[1] ?? 0);
+			if (globalCount > GLOBAL_RATE_LIMIT_PER_MIN) {
+				return { accepted: false, reason: 'global_limit' };
+			}
+			if (ipKey) {
+				const ipCount = Number(rlRes?.[2]?.[1] ?? 0);
+				if (ipCount > IP_RATE_LIMIT_PER_MIN) {
+					return { accepted: false, reason: 'rate_limited' };
+				}
+			}
+		} catch (err) {
+			this.logger.warn(`Rate-limit check failed, dropping telemetry batch: ${String(err)}`);
+			return { accepted: false, reason: 'global_limit' };
+		}
+
+		const batch = validateAndNormalizeIngestPayload(rawBody);
+		if (!batch) {
+			return { accepted: false, reason: 'invalid_payload' };
+		}
+
+		const hourEpoch = toHourEpoch(nowMs);
+		batch.ctx.version = this.recordAndResolveVersion(batch.ctx.version, hourEpoch);
+		const pipe = this.redis.pipeline();
+
+		for (const h of batch.histograms) {
+			const key = buildDimKey(
+				'h',
+				hourEpoch,
+				batch.ctx.client,
+				batch.ctx.version,
+				h.name,
+				h.scope,
+				batch.ctx.platform,
+				batch.ctx.netClass,
+			);
+			pipe.hincrby(key, 'cnt', h.count);
+			pipe.hincrby(key, 'sum', h.sum);
+			for (let i = 0; i < h.bins.length; i++) {
+				if (h.bins[i] > 0) {
+					pipe.hincrby(key, `b${i}`, h.bins[i]);
+				}
+			}
+			if (h.max > 0) {
+				// Store max via Lua-free simple upper bound update on rollup or hset when higher;
+				// keep lightweight by storing max as a rolling estimate via eval only if needed,
+				// or compare inside Redis with a short Lua snippet.
+				pipe.eval(
+					`local cur = tonumber(redis.call('HGET', KEYS[1], 'max') or '0'); if tonumber(ARGV[1]) > cur then redis.call('HSET', KEYS[1], 'max', ARGV[1]) end`,
+					1,
+					key,
+					String(h.max),
+				);
+			}
+			pipe.expire(key, REDIS_BUCKET_TTL_SEC);
+			pipe.sadd(DIRTY_HIST_KEY, key);
+		}
+
+		for (const c of batch.counters) {
+			const key = buildDimKey(
+				'c',
+				hourEpoch,
+				batch.ctx.client,
+				batch.ctx.version,
+				c.name,
+				c.scope,
+				batch.ctx.platform,
+				batch.ctx.netClass,
+			);
+			pipe.incrby(key, c.value);
+			pipe.expire(key, REDIS_BUCKET_TTL_SEC);
+			pipe.sadd(DIRTY_CNT_KEY, key);
+		}
+
+		if (batch.histograms.length > 0) pipe.expire(DIRTY_HIST_KEY, REDIS_BUCKET_TTL_SEC);
+		if (batch.counters.length > 0) pipe.expire(DIRTY_CNT_KEY, REDIS_BUCKET_TTL_SEC);
+
+		await pipe.exec();
+
+		return {
+			accepted: true,
+			histograms: batch.histograms.length,
+			counters: batch.counters.length,
+		};
+	}
+
+	@bindThis
+	public async flushRedisToDb(): Promise<{ histogramsFlushed: number; countersFlushed: number }> {
+		if (this.flushing) return { histogramsFlushed: 0, countersFlushed: 0 };
+		this.flushing = true;
+		let histogramsFlushed = 0;
+		let countersFlushed = 0;
+
+		try {
+			const dirtyHistKeys = await this.redis.smembers(DIRTY_HIST_KEY);
+			for (const key of dirtyHistKeys) {
+				const parsed = parseDimKey(key);
+				if (!parsed || parsed.kind !== 'h' || !Object.hasOwn(HISTOGRAM_METRIC_SPECS, parsed.metric)) {
+					await this.redis.srem(DIRTY_HIST_KEY, key);
+					continue;
+				}
+				const reply = await this.redis.eval(LUA_TAKE_HIST, 2, key, DIRTY_HIST_KEY, key);
+				const hash = parseRedisHashReply(reply);
+				const count = Number(hash.cnt ?? 0);
+				if (!Number.isFinite(count) || count <= 0) continue;
+
+				const sum = Number(hash.sum ?? 0);
+				const max = Number(hash.max ?? 0);
+				const binLen = getBinBounds(HISTOGRAM_METRIC_SPECS[parsed.metric as HistogramMetricName].binKind).length;
+				const bins = new Array<number>(binLen).fill(0);
+				for (let i = 0; i < binLen; i++) {
+					const v = Number(hash[`b${i}`] ?? 0);
+					if (Number.isFinite(v) && v > 0) bins[i] = Math.trunc(v);
+				}
+
+				try {
+					await this.db.query(
+						`INSERT INTO "client_telemetry_histogram_hourly"
+							("bucketHour", "client", "version", "metric", "scope", "platform", "netClass", "sampleCount", "valueSum", "valueMax", "bins")
+						VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+						ON CONFLICT ("bucketHour", "client", "version", "metric", "scope", "platform", "netClass")
+						DO UPDATE SET
+							"sampleCount" = "client_telemetry_histogram_hourly"."sampleCount" + EXCLUDED."sampleCount",
+							"valueSum" = "client_telemetry_histogram_hourly"."valueSum" + EXCLUDED."valueSum",
+							"valueMax" = GREATEST("client_telemetry_histogram_hourly"."valueMax", EXCLUDED."valueMax"),
+							"bins" = (
+								SELECT ARRAY(
+									SELECT COALESCE("client_telemetry_histogram_hourly"."bins"[i], 0) + COALESCE(EXCLUDED."bins"[i], 0)
+									FROM generate_subscripts(EXCLUDED."bins", 1) AS s(i)
+									ORDER BY i
+								)
+							)`,
+						[
+							new Date(parsed.hourEpoch),
+							parsed.client,
+							parsed.version,
+							parsed.metric,
+							parsed.scope,
+							parsed.platform,
+							parsed.netClass,
+							Math.trunc(count),
+							Math.trunc(sum),
+							Math.trunc(max),
+							bins,
+						],
+					);
+					histogramsFlushed += 1;
+				} catch (err) {
+					this.logger.warn(`Failed to upsert histogram bucket ${key}, restoring to Redis: ${String(err)}`);
+					const restore = this.redis.pipeline();
+					restore.hincrby(key, 'cnt', Math.trunc(count));
+					restore.hincrby(key, 'sum', Math.trunc(sum));
+					for (let i = 0; i < bins.length; i++) {
+						if (bins[i] > 0) restore.hincrby(key, `b${i}`, bins[i]);
+					}
+					if (max > 0) {
+						restore.eval(
+							`local cur = tonumber(redis.call('HGET', KEYS[1], 'max') or '0'); if tonumber(ARGV[1]) > cur then redis.call('HSET', KEYS[1], 'max', ARGV[1]) end`,
+							1,
+							key,
+							String(Math.trunc(max)),
+						);
+					}
+					restore.expire(key, REDIS_BUCKET_TTL_SEC);
+					restore.sadd(DIRTY_HIST_KEY, key);
+					await restore.exec().catch(() => undefined);
+				}
+			}
+
+			const dirtyCntKeys = await this.redis.smembers(DIRTY_CNT_KEY);
+			for (const key of dirtyCntKeys) {
+				const parsed = parseDimKey(key);
+				if (!parsed || parsed.kind !== 'c') {
+					await this.redis.srem(DIRTY_CNT_KEY, key);
+					continue;
+				}
+				const rawVal = await this.redis.eval(LUA_TAKE_CNT, 2, key, DIRTY_CNT_KEY, key);
+				const count = Number(rawVal ?? 0);
+				if (!Number.isFinite(count) || count <= 0) continue;
+
+				try {
+					await this.db.query(
+						`INSERT INTO "client_telemetry_counter_hourly"
+							("bucketHour", "client", "version", "metric", "scope", "platform", "netClass", "totalCount")
+						VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+						ON CONFLICT ("bucketHour", "client", "version", "metric", "scope", "platform", "netClass")
+						DO UPDATE SET
+							"totalCount" = "client_telemetry_counter_hourly"."totalCount" + EXCLUDED."totalCount"`,
+						[
+							new Date(parsed.hourEpoch),
+							parsed.client,
+							parsed.version,
+							parsed.metric,
+							parsed.scope,
+							parsed.platform,
+							parsed.netClass,
+							Math.trunc(count),
+						],
+					);
+					countersFlushed += 1;
+				} catch (err) {
+					this.logger.warn(`Failed to upsert counter bucket ${key}, restoring to Redis: ${String(err)}`);
+					const restore = this.redis.pipeline();
+					restore.incrby(key, Math.trunc(count));
+					restore.expire(key, REDIS_BUCKET_TTL_SEC);
+					restore.sadd(DIRTY_CNT_KEY, key);
+					await restore.exec().catch(() => undefined);
+				}
+			}
+		} finally {
+			this.flushing = false;
+		}
+
+		return { histogramsFlushed, countersFlushed };
+	}
+
+	@bindThis
+	public async pruneExpired(): Promise<void> {
+		const meta = await this.metaService.fetch();
+		const retentionDays = Math.min(90, Math.max(1, meta.clientTelemetryRetentionDays ?? 30));
+		const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+		await Promise.all([
+			this.db.query(`DELETE FROM "client_telemetry_histogram_hourly" WHERE "bucketHour" < $1`, [cutoff]),
+			this.db.query(`DELETE FROM "client_telemetry_counter_hourly" WHERE "bucketHour" < $1`, [cutoff]),
+		]);
+	}
+
+	@bindThis
+	public start(): void {
+		if (this.flushTimer != null) return;
+		this.flushTimer = setInterval(() => {
+			void this.flushRedisToDb().catch((err) => this.logger.warn(`Rollup tick failed: ${String(err)}`));
+		}, FLUSH_INTERVAL_MS);
+		this.pruneTimer = setInterval(() => {
+			void this.pruneExpired().catch((err) => this.logger.warn(`Prune tick failed: ${String(err)}`));
+		}, PRUNE_INTERVAL_MS);
+	}
+
+	@bindThis
+	public async dispose(): Promise<void> {
+		if (this.flushTimer) {
+			clearInterval(this.flushTimer);
+			this.flushTimer = null;
+		}
+		if (this.pruneTimer) {
+			clearInterval(this.pruneTimer);
+			this.pruneTimer = null;
+		}
+		if (process.env.NODE_ENV !== 'test') {
+			await this.flushRedisToDb().catch((err) => this.logger.warn(`Shutdown rollup failed: ${String(err)}`));
+		}
+	}
+
+	@bindThis
+	public async onApplicationShutdown(_signal?: string): Promise<void> {
+		await this.dispose();
+	}
+
+	private matchesFilters(
+		row: { bucketHour: Date; client: string; version: string; platform: string; netClass: string },
+		fromMs: number,
+		filters: TelemetryQueryFilters,
+		ignoreVersion = false,
+	): boolean {
+		if (row.bucketHour.getTime() < fromMs) return false;
+		if (filters.client && filters.client !== 'all' && row.client !== filters.client) return false;
+		if (filters.platform && filters.platform !== 'all' && row.platform !== filters.platform) return false;
+		if (filters.netClass && filters.netClass !== 'all' && row.netClass !== filters.netClass) return false;
+		if (!ignoreVersion && filters.version && filters.version !== 'all' && row.version !== filters.version) return false;
+		return true;
+	}
+
+	private async loadCombinedRows(
+		filters: TelemetryQueryFilters,
+		opts: { ignoreVersion?: boolean } = {},
+	): Promise<{ from: Date; to: Date; histRows: HistogramRowLike[]; cntRows: CounterRowLike[] }> {
+		const to = new Date();
+		const fromMs = to.getTime() - rangeKeyToMs(filters.range);
+		const from = new Date(fromMs);
+
+		const histQb = this.histRepo.createQueryBuilder('h').where('h.bucketHour >= :from', { from });
+		const cntQb = this.cntRepo.createQueryBuilder('c').where('c.bucketHour >= :from', { from });
+
+		if (filters.client && filters.client !== 'all') {
+			histQb.andWhere('h.client = :client', { client: filters.client });
+			cntQb.andWhere('c.client = :client', { client: filters.client });
+		}
+		if (filters.platform && filters.platform !== 'all') {
+			histQb.andWhere('h.platform = :platform', { platform: filters.platform });
+			cntQb.andWhere('c.platform = :platform', { platform: filters.platform });
+		}
+		if (filters.netClass && filters.netClass !== 'all') {
+			histQb.andWhere('h.netClass = :netClass', { netClass: filters.netClass });
+			cntQb.andWhere('c.netClass = :netClass', { netClass: filters.netClass });
+		}
+		if (!opts.ignoreVersion && filters.version && filters.version !== 'all') {
+			histQb.andWhere('h.version = :version', { version: filters.version });
+			cntQb.andWhere('c.version = :version', { version: filters.version });
+		}
+
+		const [dbHist, dbCnt, dirtyHistKeys, dirtyCntKeys] = await Promise.all([
+			histQb.getMany(),
+			cntQb.getMany(),
+			this.redis.smembers(DIRTY_HIST_KEY).catch(() => [] as string[]),
+			this.redis.smembers(DIRTY_CNT_KEY).catch(() => [] as string[]),
+		]);
+
+		const histRows: HistogramRowLike[] = dbHist.map((r) => ({
+			bucketHour: r.bucketHour instanceof Date ? r.bucketHour : new Date(r.bucketHour),
+			client: r.client,
+			version: r.version,
+			metric: r.metric,
+			scope: r.scope,
+			platform: r.platform,
+			netClass: r.netClass,
+			sampleCount: Number(r.sampleCount),
+			valueSum: Number(r.valueSum),
+			valueMax: Number(r.valueMax),
+			bins: Array.isArray(r.bins) ? r.bins.map((v) => Number(v) || 0) : [],
+		}));
+
+		const cntRows: CounterRowLike[] = dbCnt.map((r) => ({
+			bucketHour: r.bucketHour instanceof Date ? r.bucketHour : new Date(r.bucketHour),
+			client: r.client,
+			version: r.version,
+			metric: r.metric,
+			scope: r.scope,
+			platform: r.platform,
+			netClass: r.netClass,
+			totalCount: Number(r.totalCount),
+		}));
+
+		// Merge unflushed real-time deltas from Redis
+		if (dirtyHistKeys.length > 0) {
+			const matching: ParsedRedisDimensionKey[] = [];
+			const matchingKeys: string[] = [];
+			for (const key of dirtyHistKeys) {
+				const parsed = parseDimKey(key);
+				if (!parsed || parsed.kind !== 'h' || !Object.hasOwn(HISTOGRAM_METRIC_SPECS, parsed.metric)) continue;
+				if (!this.matchesFilters({ ...parsed, bucketHour: new Date(parsed.hourEpoch) }, fromMs, filters, opts.ignoreVersion)) continue;
+				matching.push(parsed);
+				matchingKeys.push(key);
+			}
+			if (matchingKeys.length > 0) {
+				const pipe = this.redis.pipeline();
+				for (const key of matchingKeys) pipe.hgetall(key);
+				const replies = await pipe.exec().catch(() => null);
+				if (replies) {
+					for (let i = 0; i < matching.length; i++) {
+						const parsed = matching[i];
+						const hash = parseRedisHashReply(replies[i]?.[1]);
+						const count = Number(hash.cnt ?? 0);
+						if (!Number.isFinite(count) || count <= 0) continue;
+						const binLen = getBinBounds(HISTOGRAM_METRIC_SPECS[parsed.metric as HistogramMetricName].binKind).length;
+						const bins = new Array<number>(binLen).fill(0);
+						for (let b = 0; b < binLen; b++) {
+							const v = Number(hash[`b${b}`] ?? 0);
+							if (Number.isFinite(v) && v > 0) bins[b] = Math.trunc(v);
+						}
+						histRows.push({
+							bucketHour: new Date(parsed.hourEpoch),
+							client: parsed.client,
+							version: parsed.version,
+							metric: parsed.metric,
+							scope: parsed.scope,
+							platform: parsed.platform,
+							netClass: parsed.netClass,
+							sampleCount: Math.trunc(count),
+							valueSum: Math.trunc(Number(hash.sum ?? 0)),
+							valueMax: Math.trunc(Number(hash.max ?? 0)),
+							bins,
+						});
+					}
+				}
+			}
+		}
+
+		if (dirtyCntKeys.length > 0) {
+			const matching: ParsedRedisDimensionKey[] = [];
+			const matchingKeys: string[] = [];
+			for (const key of dirtyCntKeys) {
+				const parsed = parseDimKey(key);
+				if (!parsed || parsed.kind !== 'c') continue;
+				if (!this.matchesFilters({ ...parsed, bucketHour: new Date(parsed.hourEpoch) }, fromMs, filters, opts.ignoreVersion)) continue;
+				matching.push(parsed);
+				matchingKeys.push(key);
+			}
+			if (matchingKeys.length > 0) {
+				const pipe = this.redis.pipeline();
+				for (const key of matchingKeys) pipe.get(key);
+				const replies = await pipe.exec().catch(() => null);
+				if (replies) {
+					for (let i = 0; i < matching.length; i++) {
+						const parsed = matching[i];
+						const count = Number(replies[i]?.[1] ?? 0);
+						if (!Number.isFinite(count) || count <= 0) continue;
+						cntRows.push({
+							bucketHour: new Date(parsed.hourEpoch),
+							client: parsed.client,
+							version: parsed.version,
+							metric: parsed.metric,
+							scope: parsed.scope,
+							platform: parsed.platform,
+							netClass: parsed.netClass,
+							totalCount: Math.trunc(count),
+						});
+					}
+				}
+			}
+		}
+
+		return { from, to, histRows, cntRows };
+	}
+
+	@bindThis
+	public async getSummary(range: TelemetryRangeKey = '24h') {
+		const { histRows, cntRows } = await this.loadCombinedRows({ range }, { ignoreVersion: true });
+		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
+		const currentVersion = versions[0] ?? this.config.version ?? null;
+		const previousVersion = versions[1] ?? null;
+		const headline = buildHealthHeadline(histRows, cntRows);
+		const versionDiff = buildVersionDiff(histRows, cntRows, currentVersion, previousVersion);
+		const regressedCount = versionDiff.filter((d) => d.regressed).length;
+		const meta = await this.metaService.fetch();
+
+		return {
+			range,
+			sampleRate: meta.clientTelemetrySampleRate ?? 1.0,
+			currentVersion,
+			previousVersion,
+			headline,
+			regressedCount,
+			budgets: TELEMETRY_BUDGETS,
+		};
+	}
+
+	@bindThis
+	public async getOverview(filters: TelemetryQueryFilters) {
+		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters);
+		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
+		const headline = buildHealthHeadline(histRows, cntRows);
+		const byClient = buildClientComparison(histRows, cntRows);
+		const meta = await this.metaService.fetch();
+
+		return {
+			range: filters.range,
+			from: from.toISOString(),
+			to: to.toISOString(),
+			versions,
+			currentVersion: versions[0] ?? this.config.version ?? null,
+			config: {
+				sampleRate: meta.clientTelemetrySampleRate ?? 1.0,
+				retentionDays: meta.clientTelemetryRetentionDays ?? 30,
+			},
+			budgets: TELEMETRY_BUDGETS,
+			headline,
+			byClient,
+		};
+	}
+
+	@bindThis
+	public async compareVersions(
+		filters: Omit<TelemetryQueryFilters, 'version'> & {
+			currentVersion?: string;
+			previousVersion?: string;
+		},
+	) {
+		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters, { ignoreVersion: true });
+		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
+		const currentVersion = filters.currentVersion || versions[0] || this.config.version || null;
+		const previousVersion = filters.previousVersion || versions.find((v) => v !== currentVersion) || null;
+		const items = buildVersionDiff(histRows, cntRows, currentVersion, previousVersion);
+
+		return {
+			range: filters.range,
+			from: from.toISOString(),
+			to: to.toISOString(),
+			versions,
+			currentVersion,
+			previousVersion,
+			items,
+		};
+	}
+
+	@bindThis
+	public async getBreakdown(
+		tab: 'performance' | 'interaction' | 'network',
+		filters: TelemetryQueryFilters,
+	) {
+		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters);
+		const meta = {
+			tab,
+			range: filters.range,
+			from: from.toISOString(),
+			to: to.toISOString(),
+		};
+
+		if (tab === 'performance') {
+			return { ...meta, performance: buildPerformanceBreakdown(histRows, cntRows) };
+		}
+		if (tab === 'interaction') {
+			return { ...meta, interaction: buildInteractionBreakdown(histRows, cntRows) };
+		}
+		return { ...meta, network: buildNetworkBreakdown(histRows, cntRows) };
+	}
+
+	@bindThis
+	public async exportAiBundle(
+		filters: TelemetryQueryFilters & {
+			currentVersion?: string;
+			previousVersion?: string;
+		},
+	) {
+		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters, { ignoreVersion: true });
+		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
+		const currentVersion = filters.currentVersion
+			|| (filters.version && filters.version !== 'all' ? filters.version : null)
+			|| versions[0]
+			|| this.config.version
+			|| null;
+		const previousVersion = filters.previousVersion
+			|| versions.find((v) => v !== currentVersion)
+			|| null;
+
+		const filteredHist = filters.version && filters.version !== 'all'
+			? histRows.filter((r) => r.version === filters.version)
+			: histRows;
+		const filteredCnt = filters.version && filters.version !== 'all'
+			? cntRows.filter((r) => r.version === filters.version)
+			: cntRows;
+
+		const bundle = buildAiExportBundle({
+			filters,
+			from,
+			to,
+			currentVersion,
+			previousVersion,
+			histRows: filteredHist,
+			cntRows: filteredCnt,
+			allVersionHistRows: histRows,
+			allVersionCntRows: cntRows,
+		});
+
+		// Enforce hard 512 KB ceiling for LLM context safety
+		const serialized = JSON.stringify(bundle);
+		if (Buffer.byteLength(serialized, 'utf8') <= MAX_EXPORT_BYTES) {
+			return bundle;
+		}
+		return {
+			...bundle,
+			truncated: true,
+			breakdowns: {
+				...bundle.breakdowns,
+				routes: bundle.breakdowns.routes.slice(0, 12),
+				interactionByRoute: bundle.breakdowns.interactionByRoute.slice(0, 12),
+				apis: bundle.breakdowns.apis.slice(0, 15),
+				crashes: bundle.breakdowns.crashes.slice(0, 12),
+			},
+			environmentMatrix: bundle.environmentMatrix.slice(0, 12),
+		};
+	}
+}
