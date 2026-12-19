@@ -141,12 +141,47 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 				</div>
 
+				<div v-if="activeClientWindow.device != null" :class="$style.dimBlock">
+					<div :class="$style.dimHeader">
+						<span :class="$style.dimLabel">{{ i18n.ts._telemetry.deviceFormFactor }}</span>
+						<span :class="$style.dimSub"><MkNumber :value="activeClientWindow.device.total"/></span>
+					</div>
+					<div :class="$style.ratioTrack">
+						<div :class="[$style.segBar, $style.barPc]" :style="{ width: `${devicePercentages[0]}%` }"></div>
+						<div :class="[$style.segBar, $style.barMobile]" :style="{ width: `${devicePercentages[1]}%` }"></div>
+					</div>
+					<div :class="$style.legendRow">
+						<div :class="$style.legendItems">
+							<span :class="$style.legItem">
+								<span :class="[$style.dot, $style.barPc]"></span>
+								<span :class="$style.legName">{{ i18n.ts._telemetry.devicePc }}</span>
+								<span :class="$style.legVal"><MkNumber :value="activeClientWindow.device.pc"/></span>
+								<span :class="$style.legPct">({{ devicePercentages[0] }}%)</span>
+							</span>
+							<span :class="$style.legItem">
+								<span :class="[$style.dot, $style.barMobile]"></span>
+								<span :class="$style.legName">{{ i18n.ts._telemetry.deviceMobile }}</span>
+								<span :class="$style.legVal"><MkNumber :value="activeClientWindow.device.mobile"/></span>
+								<span :class="$style.legPct">({{ devicePercentages[1] }}%)</span>
+							</span>
+						</div>
+						<span :class="$style.pillHint">{{ i18n.ts._telemetry.dualDeviceUsers }} {{ activeClientWindow.device.both }}</span>
+					</div>
+				</div>
+
+				<div v-if="clientBreakdownCells.length > 0" :class="$style.clientMatrix">
+					<div v-for="cell in clientBreakdownCells" :key="cell.key" :class="$style.clientMatrixCell">
+						<span :class="$style.clientMatrixLabel">{{ cell.label }}</span>
+						<span :class="$style.clientMatrixVal"><MkNumber :value="cell.value"/></span>
+					</div>
+				</div>
+
 				<div :class="$style.footnoteRow">
 					<span>{{ i18n.ts._pakki.adminClientStatsFootnote }}</span>
 				</div>
 			</div>
 
-			<div v-if="telemetrySummary" :class="$style.telemetryCard">
+			<div v-if="telemetrySummary?.headline != null" :class="$style.telemetryCard">
 				<div :class="$style.telemetryHeader">
 					<div :class="$style.telemetryTitle">
 						<i class="ti ti-activity"></i>
@@ -247,6 +282,26 @@ const uiPercentages = computed(() => {
 const platformPercentages = computed(() => {
 	const win = activeClientWindow.value;
 	return win ? splitPercentages([win.platform.web, win.platform.pwa, win.platform.app]) : [0, 0, 0];
+});
+
+const devicePercentages = computed(() => {
+	const win = activeClientWindow.value;
+	return win?.device ? splitPercentages([win.device.pc, win.device.mobile]) : [0, 0];
+});
+
+const clientBreakdownCells = computed(() => {
+	const clients = activeClientWindow.value?.clients;
+	if (!clients) return [];
+	return [
+		{ key: 'pakkiWebPc', label: `${i18n.ts.pakki} ${i18n.ts._pakki.adminPlatformWeb} ${i18n.ts._telemetry.devicePc}`, value: clients.pakkiWebPc },
+		{ key: 'pakkiWebMobile', label: `${i18n.ts.pakki} ${i18n.ts._pakki.adminPlatformWeb} ${i18n.ts._telemetry.deviceMobile}`, value: clients.pakkiWebMobile },
+		{ key: 'pakkiPwaPc', label: `${i18n.ts.pakki} ${i18n.ts._pakki.adminPlatformPwa} ${i18n.ts._telemetry.devicePc}`, value: clients.pakkiPwaPc },
+		{ key: 'pakkiPwaMobile', label: `${i18n.ts.pakki} ${i18n.ts._pakki.adminPlatformPwa} ${i18n.ts._telemetry.deviceMobile}`, value: clients.pakkiPwaMobile },
+		{ key: 'classicWebPc', label: `Classic ${i18n.ts._pakki.adminPlatformWeb} ${i18n.ts._telemetry.devicePc}`, value: clients.classicWebPc },
+		{ key: 'classicWebMobile', label: `Classic ${i18n.ts._pakki.adminPlatformWeb} ${i18n.ts._telemetry.deviceMobile}`, value: clients.classicWebMobile },
+		{ key: 'classicPwaPc', label: `Classic ${i18n.ts._pakki.adminPlatformPwa} ${i18n.ts._telemetry.devicePc}`, value: clients.classicPwaPc },
+		{ key: 'classicPwaMobile', label: `Classic ${i18n.ts._pakki.adminPlatformPwa} ${i18n.ts._telemetry.deviceMobile}`, value: clients.classicPwaMobile },
+	];
 });
 
 onMounted(async () => {
@@ -477,6 +532,48 @@ onMounted(async () => {
 
 .barApp {
 	background: color-mix(in oklch, var(--MI_THEME-link) 52%, var(--MI_THEME-love));
+}
+
+.barPc {
+	background: var(--MI_THEME-accent);
+}
+
+.barMobile {
+	background: var(--MI_THEME-renote);
+}
+
+.clientMatrix {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+	gap: 6px;
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--MI_THEME-divider);
+}
+
+.clientMatrixCell {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 5px 8px;
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--MI_THEME-fg) 5%, transparent);
+	font-size: 0.78em;
+	font-variant-numeric: tabular-nums;
+}
+
+.clientMatrixLabel {
+	color: color-mix(in srgb, var(--MI_THEME-fg) 72%, transparent);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.clientMatrixVal {
+	font-weight: bold;
+	color: var(--MI_THEME-fgHighlighted);
+	flex-shrink: 0;
 }
 
 .legendRow {

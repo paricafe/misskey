@@ -166,6 +166,48 @@
 	background: color-mix(in oklch, var(--MI_THEME-link) 52%, var(--MI_THEME-love));
 }
 
+.barPc {
+	background: var(--MI_THEME-accent);
+}
+
+.barMobile {
+	background: var(--MI_THEME-renote);
+}
+
+.clientMatrix {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+	gap: 6px;
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--MI_THEME-divider);
+}
+
+.clientMatrixCell {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 5px 8px;
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--MI_THEME-fg) 5%, transparent);
+	font-size: 0.78em;
+	font-variant-numeric: tabular-nums;
+}
+
+.clientMatrixLabel {
+	color: color-mix(in srgb, var(--MI_THEME-fg) 72%, transparent);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.clientMatrixVal {
+	font-weight: 700;
+	color: var(--MI_THEME-fgHighlighted);
+	flex-shrink: 0;
+}
+
 .legendRow {
 	display: flex;
 	flex-wrap: wrap;

@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<option value="30d">{{ t.range30d }}</option>
 					</select>
 					<select v-model="client" :class="$style.select">
-						<option v-for="c in CLIENT_OPTIONS" :key="c" :value="c">{{ c === 'all' ? `${t.client}: ${t.all}` : c }}</option>
+						<option v-for="c in CLIENT_OPTIONS" :key="c" :value="c">{{ formatClientOption(c) }}</option>
 					</select>
 					<select v-model="platform" :class="$style.select">
 						<option v-for="p in PLATFORM_OPTIONS" :key="p" :value="p">{{ p === 'all' ? `${t.platform}: ${t.all}` : p }}</option>
@@ -26,10 +26,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 				<div :class="$style.actions">
 					<MkButton primary :disabled="exporting" @click="handleExportJson">
-						<i class="ti ti-download"></i> {{ t.exportAiBundle }}
+						<i class="ti ti-download"></i> {{ t.exportBundle }}
 					</MkButton>
 					<MkButton :disabled="exporting" @click="handleCopySummary">
-						<i class="ti ti-copy"></i> {{ t.copyAiSummary }}
+						<i class="ti ti-copy"></i> {{ t.copySummary }}
 					</MkButton>
 					<MkButton @click="showOps = !showOps">
 						<i class="ti ti-adjustments"></i> {{ t.opsSettings }}
@@ -92,6 +92,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<div :class="$style.metricValue">{{ overview.headline.uiCrashCount }}</div>
 							<div :class="$style.metricMeta">{{ t.chunkFails }}: {{ overview.headline.chunkFailCount }} · {{ t.outboxRollbacks }}: {{ overview.headline.outboxRollbackCount }}</div>
 						</div>
+						<div :class="$style.metricCard">
+							<div :class="$style.metricLabel">{{ t.jsHeap }} (P75)</div>
+							<div :class="$style.metricValue">{{ fmtMb(overview.headline.jsHeapMb, 'p75') }}</div>
+							<div :class="$style.metricMeta">P95: {{ fmtMb(overview.headline.jsHeapMb, 'p95') }} · {{ sampleText(overview.headline.jsHeapMb) }}</div>
+						</div>
+						<div :class="$style.metricCard">
+							<div :class="$style.metricLabel">{{ t.storageUsage }} (P75)</div>
+							<div :class="$style.metricValue">{{ fmtMb(overview.headline.storageUsageMb, 'p75') }}</div>
+							<div :class="$style.metricMeta">P95: {{ fmtMb(overview.headline.storageUsageMb, 'p95') }} · {{ sampleText(overview.headline.storageUsageMb) }}</div>
+						</div>
 					</div>
 
 					<div :class="$style.section">
@@ -106,6 +116,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 										<th>{{ t.inp }} P75</th>
 										<th>{{ t.apiLatency }} P95</th>
 										<th>{{ t.apiErrorRate }}</th>
+										<th>{{ t.jsHeap }} P75</th>
 										<th>{{ t.wsDisconnects }}</th>
 										<th>{{ t.uiCrashes }}</th>
 									</tr>
@@ -118,11 +129,28 @@ SPDX-License-Identifier: AGPL-3.0-only
 										<td>{{ fmtMs(overview.byClient[ck].inp, 'p75') }}</td>
 										<td>{{ fmtMs(overview.byClient[ck].apiLatency, 'p95') }}</td>
 										<td>{{ overview.byClient[ck].apiErrorRatePct }}% (n={{ overview.byClient[ck].apiTotal }})</td>
+										<td>{{ fmtMb(overview.byClient[ck].jsHeapMb, 'p75') }}</td>
 										<td>{{ overview.byClient[ck].wsFgDisconnects }}</td>
 										<td>{{ overview.byClient[ck].uiCrashCount }}</td>
 									</tr>
 								</tbody>
 							</table>
+						</div>
+					</div>
+
+					<div :class="$style.section">
+						<div :class="$style.sectionTitle">{{ t.hardwareProfile }}</div>
+						<div :class="$style.profileGrid">
+							<div v-for="group in profileGroups" :key="group.key" :class="$style.profileCard">
+								<div :class="$style.profileTitle">{{ group.title }}</div>
+								<div v-if="group.rows.length === 0" :class="$style.metricMeta">{{ t.noData }}</div>
+								<div v-else :class="$style.profileList">
+									<div v-for="item in group.rows" :key="item.key" :class="$style.profileRow">
+										<span :class="$style.profileKey">{{ item.key }}</span>
+										<span :class="$style.profileVal">{{ item.count }} ({{ group.total > 0 ? Math.round((item.count / group.total) * 100) : 0 }}%)</span>
+									</div>
+								</div>
+							</div>
 						</div>
 					</div>
 				</template>
@@ -427,8 +455,17 @@ type QuantileSummary = {
 	lowConfidence: boolean;
 };
 
-const CLIENT_KEYS = ['pakki-web', 'pakki-pwa', 'classic-web', 'classic-pwa'] as const;
-const CLIENT_OPTIONS = ['all', ...CLIENT_KEYS] as const;
+const CLIENT_KEYS = [
+	'pakki-web-pc',
+	'pakki-web-mobile',
+	'pakki-pwa-pc',
+	'pakki-pwa-mobile',
+	'classic-web-pc',
+	'classic-web-mobile',
+	'classic-pwa-pc',
+	'classic-pwa-mobile',
+] as const;
+const CLIENT_OPTIONS = ['all', 'all-pc', 'all-mobile', ...CLIENT_KEYS] as const;
 const PLATFORM_OPTIONS = [
 	'all', 'mobile-webkit', 'mobile-chromium', 'mobile-other',
 	'desktop-chromium', 'desktop-webkit', 'desktop-gecko', 'desktop-other',
@@ -459,10 +496,37 @@ const savingOps = ref(false);
 const perfData = computed(() => breakdown.value?.performance as any);
 const interData = computed(() => breakdown.value?.interaction as any);
 const netData = computed(() => breakdown.value?.network as any);
+const profileGroups = computed(() => {
+	const hp = overview.value?.hardwareProfile;
+	const makeGroup = (key: string, title: string, rows: Array<{ key: string; count: number }>) => ({
+		key,
+		title,
+		rows,
+		total: rows.reduce((sum, item) => sum + item.count, 0),
+	});
+	return [
+		makeGroup('os', t.osFamily, hp?.os ?? []),
+		makeGroup('browser', t.browserFamily, hp?.browser ?? []),
+		makeGroup('cpu', t.cpuCores, hp?.cpuTier ?? []),
+		makeGroup('mem', t.deviceMemory, hp?.memTier ?? []),
+	];
+});
+
+function formatClientOption(v: typeof CLIENT_OPTIONS[number]): string {
+	if (v === 'all') return `${t.client}: ${t.all}`;
+	if (v === 'all-pc') return `${t.client}: ${t.allPc}`;
+	if (v === 'all-mobile') return `${t.client}: ${t.allMobile}`;
+	return v;
+}
 
 function fmtMs(q?: QuantileSummary, field: 'p50' | 'p75' | 'p95' = 'p75'): string {
 	if (!q || q.count <= 0) return '—';
 	return `${q[field]}ms`;
+}
+
+function fmtMb(q?: QuantileSummary, field: 'p50' | 'p75' | 'p95' = 'p75'): string {
+	if (!q || q.count <= 0) return '—';
+	return `${q[field]} MB`;
 }
 
 function fmtCls(q?: QuantileSummary): string {
@@ -760,5 +824,49 @@ definePage(() => ({
 	padding: 20px;
 	text-align: center;
 	opacity: 0.7;
+}
+
+.profileGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	gap: 10px;
+}
+
+.profileCard {
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--MI_THEME-bg);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.profileTitle {
+	font-size: 12px;
+	font-weight: 700;
+	opacity: 0.85;
+}
+
+.profileList {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.profileRow {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.profileKey {
+	opacity: 0.8;
+}
+
+.profileVal {
+	font-weight: 600;
 }
 </style>

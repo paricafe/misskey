@@ -22,7 +22,17 @@ import type * as Misskey from 'misskey-js';
 type TelemetryTabKey = 'overview' | 'versions' | 'performance' | 'interaction' | 'network';
 type RangeKey = '24h' | '7d' | '30d';
 
-const CLIENT_OPTIONS = ['all', 'pakki-web', 'pakki-pwa', 'classic-web', 'classic-pwa'] as const;
+const CLIENT_KEYS = [
+	'pakki-web-pc',
+	'pakki-web-mobile',
+	'pakki-pwa-pc',
+	'pakki-pwa-mobile',
+	'classic-web-pc',
+	'classic-web-mobile',
+	'classic-pwa-pc',
+	'classic-pwa-mobile',
+] as const;
+const CLIENT_OPTIONS = ['all', 'all-pc', 'all-mobile', ...CLIENT_KEYS] as const;
 const PLATFORM_OPTIONS = [
 	'all',
 	'mobile-webkit',
@@ -49,6 +59,11 @@ type QuantileSummary = {
 function fmtMs(q?: QuantileSummary, field: 'p50' | 'p75' | 'p95' = 'p75'): string {
 	if (!q || q.count <= 0) return '—';
 	return `${q[field]}ms`;
+}
+
+function fmtMb(q?: QuantileSummary, field: 'p50' | 'p75' | 'p95' = 'p75'): string {
+	if (!q || q.count <= 0) return '—';
+	return `${q[field]} MB`;
 }
 
 function fmtCls(q?: QuantileSummary): string {
@@ -261,9 +276,24 @@ export function PakkiAdminTelemetryPage() {
 				meta: `${t.chunkFails}: ${hl.chunkFailCount} · ${t.outboxRollbacks}: ${hl.outboxRollbackCount}`,
 				warn: hl.uiCrashCount >= 5,
 			},
+			{
+				label: `${t.jsHeap} (P75)`,
+				value: fmtMb(hl.jsHeapMb, 'p75'),
+				meta: h('span', null, `P95: ${fmtMb(hl.jsHeapMb, 'p95')} · `, renderSampleBadge(hl.jsHeapMb)),
+			},
+			{
+				label: `${t.storageUsage} (P75)`,
+				value: fmtMb(hl.storageUsageMb, 'p75'),
+				meta: h('span', null, `P95: ${fmtMb(hl.storageUsageMb, 'p95')} · `, renderSampleBadge(hl.storageUsageMb)),
+			},
 		];
 
-		const clientKeys = ['pakki-web', 'pakki-pwa', 'classic-web', 'classic-pwa'] as const;
+		const profileGroups = [
+			{ key: 'os', title: t.osFamily, rows: overview.hardwareProfile?.os ?? [] },
+			{ key: 'browser', title: t.browserFamily, rows: overview.hardwareProfile?.browser ?? [] },
+			{ key: 'cpu', title: t.cpuCores, rows: overview.hardwareProfile?.cpuTier ?? [] },
+			{ key: 'mem', title: t.deviceMemory, rows: overview.hardwareProfile?.memTier ?? [] },
+		];
 
 		return h('div', { className: styles.root },
 			h('div', { className: styles.cardGrid },
@@ -285,12 +315,13 @@ export function PakkiAdminTelemetryPage() {
 								h('th', null, `${t.inp} P75`),
 								h('th', null, `${t.apiLatency} P95`),
 								h('th', null, t.apiErrorRate),
+								h('th', null, `${t.jsHeap} P75`),
 								h('th', null, t.wsDisconnects),
 								h('th', null, t.uiCrashes),
 							),
 						),
 						h('tbody', null,
-							clientKeys.map((ck) => {
+							CLIENT_KEYS.map((ck) => {
 								const row = overview.byClient[ck];
 								return h('tr', { key: ck },
 									h('td', null, ck),
@@ -299,12 +330,35 @@ export function PakkiAdminTelemetryPage() {
 									h('td', null, fmtMs(row.inp, 'p75')),
 									h('td', null, fmtMs(row.apiLatency, 'p95')),
 									h('td', null, `${row.apiErrorRatePct}% (n=${row.apiTotal})`),
+									h('td', null, fmtMb(row.jsHeapMb, 'p75')),
 									h('td', null, String(row.wsFgDisconnects)),
 									h('td', null, String(row.uiCrashCount)),
 								);
 							}),
 						),
 					),
+				),
+			),
+			h('div', { className: styles.section },
+				h('div', { className: styles.sectionTitle }, t.hardwareProfile),
+				h('div', { className: styles.profileGrid },
+					profileGroups.map((group) => {
+						const total = group.rows.reduce((sum, item) => sum + item.count, 0);
+						return h('div', { key: group.key, className: styles.profileCard },
+							h('div', { className: styles.profileTitle }, group.title),
+							group.rows.length === 0
+								? h('div', { className: styles.metricMeta }, t.noData)
+								: h('div', { className: styles.profileList },
+									group.rows.map((item) => {
+										const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
+										return h('div', { key: item.key, className: styles.profileRow },
+											h('span', { className: styles.profileKey }, item.key),
+											h('span', { className: styles.profileVal }, `${item.count} (${pct}%)`),
+										);
+									}),
+								),
+						);
+					}),
 				),
 			),
 		);
@@ -636,7 +690,15 @@ export function PakkiAdminTelemetryPage() {
 					className: styles.select,
 					value: client,
 					onChange: (e: Event) => setClient((e.target as HTMLSelectElement).value as typeof CLIENT_OPTIONS[number]),
-				}, CLIENT_OPTIONS.map((v) => h('option', { key: v, value: v }, v === 'all' ? `${t.client}: ${t.all}` : v))),
+				}, CLIENT_OPTIONS.map((v) => h('option', { key: v, value: v },
+					v === 'all'
+						? `${t.client}: ${t.all}`
+						: v === 'all-pc'
+							? `${t.client}: ${t.allPc}`
+							: v === 'all-mobile'
+								? `${t.client}: ${t.allMobile}`
+								: v,
+				))),
 				h('select', {
 					className: styles.select,
 					value: platform,
@@ -653,11 +715,11 @@ export function PakkiAdminTelemetryPage() {
 					primary: true,
 					disabled: exporting,
 					onClick: () => { void handleExportJson(); },
-				}, h('i', { className: 'ti ti-download' }), ' ', t.exportAiBundle),
+				}, h('i', { className: 'ti ti-download' }), ' ', t.exportBundle),
 				h(PakkiButton, {
 					disabled: exporting,
 					onClick: () => { void handleCopySummary(); },
-				}, h('i', { className: 'ti ti-copy' }), ' ', t.copyAiSummary),
+				}, h('i', { className: 'ti ti-copy' }), ' ', t.copySummary),
 				h(PakkiButton, {
 					onClick: () => setShowOps((v) => !v),
 				}, h('i', { className: 'ti ti-adjustments' }), ' ', t.opsSettings),

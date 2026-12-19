@@ -65,14 +65,29 @@ describe('Pakki OverviewStats client & UI distribution card', () => {
 					online: {
 						ui: { total: 10, pakki: 8, classic: 2, both: 1 },
 						platform: { total: 12, web: 6, pwa: 4, app: 2, multi: 1, pakkiPwa: 3 },
+						device: { total: 10, pc: 6, mobile: 4, both: 1 },
+						clients: {
+							pakkiWebPc: 3, pakkiWebMobile: 2, pakkiPwaPc: 1, pakkiPwaMobile: 2,
+							classicWebPc: 1, classicWebMobile: 0, classicPwaPc: 1, classicPwaMobile: 0,
+						},
 					},
 					dau: {
 						ui: { total: 100, pakki: 75, classic: 25, both: 6 },
 						platform: { total: 120, web: 60, pwa: 36, app: 24, multi: 10, pakkiPwa: 30 },
+						device: { total: 100, pc: 60, mobile: 40, both: 12 },
+						clients: {
+							pakkiWebPc: 30, pakkiWebMobile: 15, pakkiPwaPc: 10, pakkiPwaMobile: 20,
+							classicWebPc: 15, classicWebMobile: 4, classicPwaPc: 5, classicPwaMobile: 1,
+						},
 					},
 					wau: {
 						ui: { total: 200, pakki: 140, classic: 60, both: 20 },
 						platform: { total: 250, web: 125, pwa: 75, app: 50, multi: 35, pakkiPwa: 62 },
+						device: { total: 200, pc: 110, mobile: 90, both: 25 },
+						clients: {
+							pakkiWebPc: 50, pakkiWebMobile: 28, pakkiPwaPc: 22, pakkiPwaMobile: 40,
+							classicWebPc: 25, classicWebMobile: 22, classicPwaPc: 8, classicPwaMobile: 5,
+						},
 					},
 				} as T;
 			}
@@ -105,6 +120,8 @@ describe('Pakki OverviewStats client & UI distribution card', () => {
 		expect(card?.textContent).toContain('25');
 		expect(card?.textContent).toContain('(25%)');
 		expect(card?.textContent).toContain('30/36');
+		expect(card?.textContent).toContain('(60%)');
+		expect(card?.textContent).toContain('(40%)');
 
 		const onlineBtn = card?.querySelector('button[data-client-window="online"]') as HTMLButtonElement;
 		await act(async () => {

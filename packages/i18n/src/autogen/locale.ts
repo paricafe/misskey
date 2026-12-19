@@ -15301,11 +15301,11 @@ export interface Locale extends ILocale {
     };
     "_telemetry": {
         /**
-         * フロントエンド体験
+         * テレメトリ
          */
         "title": string;
         /**
-         * フロントエンド体験ヘルス
+         * テレメトリヘルス
          */
         "summaryTitle": string;
         /**
@@ -15313,15 +15313,15 @@ export interface Locale extends ILocale {
          */
         "openDashboard": string;
         /**
-         * AI診断データ出力
+         * 診断データを出力
          */
-        "exportAiBundle": string;
+        "exportBundle": string;
         /**
-         * AI要約をコピー
+         * 診断サマリーをコピー
          */
-        "copyAiSummary": string;
+        "copySummary": string;
         /**
-         * AI要約をコピーしました
+         * 診断サマリーをコピーしました
          */
         "copiedSummary": string;
         /**
@@ -15345,7 +15345,7 @@ export interface Locale extends ILocale {
          */
         "saved": string;
         /**
-         * 概要・4端末比較
+         * 概要・8端末比較
          */
         "tabOverview": string;
         /**
@@ -15381,6 +15381,14 @@ export interface Locale extends ILocale {
          */
         "all": string;
         /**
+         * すべての PC
+         */
+        "allPc": string;
+        /**
+         * すべてのスマホ・タブレット
+         */
+        "allMobile": string;
+        /**
          * クライアント
          */
         "client": string;
@@ -15404,6 +15412,22 @@ export interface Locale extends ILocale {
          * 比較バージョン
          */
         "previousVersion": string;
+        /**
+         * 端末形態 (Web/PWA)
+         */
+        "deviceFormFactor": string;
+        /**
+         * PC
+         */
+        "devicePc": string;
+        /**
+         * スマホ・タブレット
+         */
+        "deviceMobile": string;
+        /**
+         * PC＋モバイル併用
+         */
+        "dualDeviceUsers": string;
         /**
          * 初回ノート表示
          */
@@ -15444,6 +15468,34 @@ export interface Locale extends ILocale {
          * Outboxロールバック
          */
         "outboxRollbacks": string;
+        /**
+         * JS ヒープ使用量
+         */
+        "jsHeap": string;
+        /**
+         * ローカルストレージ使用量
+         */
+        "storageUsage": string;
+        /**
+         * 端末環境・ハードウェア分布
+         */
+        "hardwareProfile": string;
+        /**
+         * OS
+         */
+        "osFamily": string;
+        /**
+         * ブラウザ
+         */
+        "browserFamily": string;
+        /**
+         * CPU コア数
+         */
+        "cpuCores": string;
+        /**
+         * 端末メモリ
+         */
+        "deviceMemory": string;
         /**
          * サンプル不足
          */

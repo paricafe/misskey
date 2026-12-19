@@ -245,3 +245,47 @@
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 }
+
+.profileGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	gap: 10px;
+}
+
+.profileCard {
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--MI_THEME-bg);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.profileTitle {
+	font-size: 12px;
+	font-weight: 700;
+	opacity: 0.85;
+}
+
+.profileList {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.profileRow {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.profileKey {
+	opacity: 0.8;
+}
+
+.profileVal {
+	font-weight: 600;
+}

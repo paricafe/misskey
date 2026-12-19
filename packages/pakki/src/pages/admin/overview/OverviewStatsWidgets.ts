@@ -183,6 +183,21 @@ export function OverviewStats() {
 	const platPcts = activeClientWindow
 		? splitPercentages([activeClientWindow.platform.web, activeClientWindow.platform.pwa, activeClientWindow.platform.app])
 		: [0, 0, 0];
+	const devicePcts = activeClientWindow?.device
+		? splitPercentages([activeClientWindow.device.pc, activeClientWindow.device.mobile])
+		: [0, 0];
+	const clientBreakdownCells = activeClientWindow?.clients
+		? [
+			{ key: 'pakkiWebPc', label: `${pakkiI18n.ts.pakki} ${pakkiI18n.ts._pakki.adminPlatformWeb} ${pakkiI18n.ts._telemetry.devicePc}`, value: activeClientWindow.clients.pakkiWebPc },
+			{ key: 'pakkiWebMobile', label: `${pakkiI18n.ts.pakki} ${pakkiI18n.ts._pakki.adminPlatformWeb} ${pakkiI18n.ts._telemetry.deviceMobile}`, value: activeClientWindow.clients.pakkiWebMobile },
+			{ key: 'pakkiPwaPc', label: `${pakkiI18n.ts.pakki} ${pakkiI18n.ts._pakki.adminPlatformPwa} ${pakkiI18n.ts._telemetry.devicePc}`, value: activeClientWindow.clients.pakkiPwaPc },
+			{ key: 'pakkiPwaMobile', label: `${pakkiI18n.ts.pakki} ${pakkiI18n.ts._pakki.adminPlatformPwa} ${pakkiI18n.ts._telemetry.deviceMobile}`, value: activeClientWindow.clients.pakkiPwaMobile },
+			{ key: 'classicWebPc', label: `Classic ${pakkiI18n.ts._pakki.adminPlatformWeb} ${pakkiI18n.ts._telemetry.devicePc}`, value: activeClientWindow.clients.classicWebPc },
+			{ key: 'classicWebMobile', label: `Classic ${pakkiI18n.ts._pakki.adminPlatformWeb} ${pakkiI18n.ts._telemetry.deviceMobile}`, value: activeClientWindow.clients.classicWebMobile },
+			{ key: 'classicPwaPc', label: `Classic ${pakkiI18n.ts._pakki.adminPlatformPwa} ${pakkiI18n.ts._telemetry.devicePc}`, value: activeClientWindow.clients.classicPwaPc },
+			{ key: 'classicPwaMobile', label: `Classic ${pakkiI18n.ts._pakki.adminPlatformPwa} ${pakkiI18n.ts._telemetry.deviceMobile}`, value: activeClientWindow.clients.classicPwaMobile },
+		]
+		: [];
 	const windowTabs: readonly { key: ClientWindowKey; label: string }[] = [
 		{ key: 'online', label: pakkiI18n.ts._pakki.adminWindow10m },
 		{ key: 'dau', label: pakkiI18n.ts._pakki.adminWindow24h },
@@ -293,11 +308,44 @@ export function OverviewStats() {
 				h('span', { className: styles.pillHint }, `${pakkiI18n.ts._pakki.adminPakkiInPwa} ${activeClientWindow.platform.pakkiPwa}/${activeClientWindow.platform.pwa}`),
 			),
 		),
+		activeClientWindow.device != null && h('div', { className: styles.dimBlock },
+			h('div', { className: styles.dimHeader },
+				h('span', { className: styles.dimLabel }, pakkiI18n.ts._telemetry.deviceFormFactor),
+				h('span', { className: styles.dimSub }, formatPakkiNumber(activeClientWindow.device.total)),
+			),
+			h('div', { className: styles.ratioTrack },
+				h('div', { className: cx(styles.segBar, styles.barPc), style: { width: `${devicePcts[0]}%` } }),
+				h('div', { className: cx(styles.segBar, styles.barMobile), style: { width: `${devicePcts[1]}%` } }),
+			),
+			h('div', { className: styles.legendRow },
+				h('div', { className: styles.legendItems },
+					h('span', { className: styles.legItem },
+						h('span', { className: cx(styles.dot, styles.barPc) }),
+						h('span', { className: styles.legName }, pakkiI18n.ts._telemetry.devicePc),
+						h('span', { className: styles.legVal }, formatPakkiNumber(activeClientWindow.device.pc)),
+						h('span', { className: styles.legPct }, `(${devicePcts[0]}%)`),
+					),
+					h('span', { className: styles.legItem },
+						h('span', { className: cx(styles.dot, styles.barMobile) }),
+						h('span', { className: styles.legName }, pakkiI18n.ts._telemetry.deviceMobile),
+						h('span', { className: styles.legVal }, formatPakkiNumber(activeClientWindow.device.mobile)),
+						h('span', { className: styles.legPct }, `(${devicePcts[1]}%)`),
+					),
+				),
+				h('span', { className: styles.pillHint }, `${pakkiI18n.ts._telemetry.dualDeviceUsers} ${activeClientWindow.device.both}`),
+			),
+		),
+		clientBreakdownCells.length > 0 && h('div', { className: styles.clientMatrix },
+			clientBreakdownCells.map((cell) => h('div', { key: cell.key, className: styles.clientMatrixCell },
+				h('span', { className: styles.clientMatrixLabel }, cell.label),
+				h('span', { className: styles.clientMatrixVal }, formatPakkiNumber(cell.value)),
+			)),
+		),
 		h('div', { className: styles.footnoteRow },
 			h('span', null, pakkiI18n.ts._pakki.adminClientStatsFootnote),
 		),
 		),
-		telemetrySummary && h('div', { className: telemetryStyles.summaryCard },
+		telemetrySummary?.headline != null && h('div', { className: telemetryStyles.summaryCard },
 			h('div', { className: telemetryStyles.summaryHeader },
 				h('div', { className: telemetryStyles.summaryTitle },
 					h('i', { className: 'ti ti-activity' }),
