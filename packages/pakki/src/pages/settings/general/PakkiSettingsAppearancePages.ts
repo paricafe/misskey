@@ -69,7 +69,7 @@ function ThemeOptions() {
 		true,
 	);
 	const [darkMode, setDarkMode] = usePakkiStoreValue<boolean>('darkMode', false);
-	const [contrast] = usePakkiPref<PakkiContrastLevel>('pakkiContrast', 'medium');
+	const [contrast] = usePakkiPref<PakkiContrastLevel>('pakkiContrast', 'high');
 
 	const syncDeviceDarkMode =
 		storeSyncDeviceDarkMode !== undefined
@@ -233,10 +233,10 @@ function ReadingOptions() {
 	const [rawFontPreset, setFontPreset] = usePakkiPref<PakkiFontPreset | undefined>('pakkiFont', undefined);
 	const [rawContrastLevel, setContrastLevel] = usePakkiPref<PakkiContrastLevel | undefined>(
 		'pakkiContrast',
-		'medium',
+		'high',
 	);
 	const fontPreset = rawFontPreset ?? DEFAULT_PREFS.pakkiFont;
-	const contrastLevel = rawContrastLevel ?? 'medium';
+	const contrastLevel = rawContrastLevel ?? 'high';
 
 	const serif = 'New York + Noto Serif CJK';
 	const sans = 'Lexend + Noto Sans CJK';

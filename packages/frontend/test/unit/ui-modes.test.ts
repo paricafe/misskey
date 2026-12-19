@@ -160,10 +160,10 @@ describe('ui-modes', () => {
 			expect(splash?.style.backgroundColor).toBe('#18181c');
 			expect(spinner?.style.color).toBe('#9a9aa8');
 
-			// Active document light mode overrides stale dark pakkiBootTheme and falls back to light neutral palette.
+			// Active document light mode overrides stale dark pakkiBootTheme and falls back to light high-contrast palette.
 			document.documentElement.dataset.colorScheme = 'light';
 			showUiSwitchSplash('pakki');
-			expect(document.getElementById('splash')?.style.backgroundColor).toBe('#f8f8fa');
+			expect(document.getElementById('splash')?.style.backgroundColor).toBe('#ffffff');
 
 			// Switching from Classic dark mode to Pakki syncs document colorScheme into localStorage.
 			document.documentElement.dataset.colorScheme = 'dark';

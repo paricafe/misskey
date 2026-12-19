@@ -239,7 +239,7 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	pakkiMobileDrawerIds: null,
 	pakkiNavMoreIds: null,
 	pakkiFont: 'rcmd',
-	pakkiContrast: 'medium',
+	pakkiContrast: 'high',
 	nsfw: 'respect',
 	animation: true,
 	animatedMfm: true,

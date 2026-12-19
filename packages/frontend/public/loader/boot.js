@@ -556,9 +556,9 @@
 		const validCachedContrast = cachedPakki && (cachedPakki.contrast === 'high' || cachedPakki.contrast === 'medium' || cachedPakki.contrast === 'low')
 			? cachedPakki.contrast
 			: null;
-		const prefContrast = resolveStoredPrefValue(bootPrefProfile, 'pakkiContrast', bootAccountId, 'medium');
+		const prefContrast = resolveStoredPrefValue(bootPrefProfile, 'pakkiContrast', bootAccountId, 'high');
 		const resolvedContrast = validCachedContrast
-			|| (prefContrast === 'high' || prefContrast === 'medium' || prefContrast === 'low' ? prefContrast : 'medium');
+			|| (prefContrast === 'high' || prefContrast === 'medium' || prefContrast === 'low' ? prefContrast : 'high');
 		const validScheme = cachedPakki && cachedPakki.colorScheme === expectedScheme;
 		// Older Pakki caches could contain a custom palette for the same scheme and contrast.
 		const builtinId = validScheme && validCachedContrast

@@ -2087,22 +2087,22 @@ describe('pakki nav customization', () => {
 		expect(actions.navigate).toHaveBeenCalledWith('/search?q=pakki%20search');
 	});
 
-	test('defaults contrast to medium, provides hex boot caches, and switches contrast inside side drawer below theme toggle', async () => {
-		const lightMed = getPakkiBootThemeCache(false);
+	test('defaults contrast to high, provides hex boot caches, and switches contrast inside side drawer below theme toggle', async () => {
+		const lightHigh = getPakkiBootThemeCache(false);
 		const darkLow = getPakkiBootThemeCache(true, 'low');
-		expect(lightMed).toEqual({
-			id: 'pakki-light-medium',
-			bg: '#f8f8fa',
-			fg: '#26262c',
-			accent: '#2b2b33',
-			htmlThemeColor: '#f8f8fa',
+		expect(lightHigh).toEqual({
+			id: 'pakki-light',
+			bg: '#ffffff',
+			fg: '#111113',
+			accent: '#111113',
+			htmlThemeColor: '#ffffff',
 			colorScheme: 'light',
-			contrast: 'medium',
+			contrast: 'high',
 		});
 		expect(darkLow.htmlThemeColor).toBe('#16161a');
-		expect(getPakkiTheme(false).id).toBe('pakki-light-medium');
+		expect(getPakkiTheme(false).id).toBe('pakki-light');
 
-		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile', pakkiContrast: 'medium' }));
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile', pakkiContrast: 'high' }));
 		await act(async () => {
 			window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
 		});
@@ -2116,7 +2116,7 @@ describe('pakki nav customization', () => {
 		expect(Boolean((themeBtn!.compareDocumentPosition(contrastGroup!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
 
 		const lowBtn = contrastGroup?.querySelector<HTMLButtonElement>('[data-pakki-contrast-option="low"]');
-		expect(contrastGroup?.querySelector('[data-pakki-contrast-option="medium"]')?.getAttribute('aria-pressed')).toBe('true');
+		expect(contrastGroup?.querySelector('[data-pakki-contrast-option="high"]')?.getAttribute('aria-pressed')).toBe('true');
 		await act(async () => {
 			lowBtn?.click();
 		});

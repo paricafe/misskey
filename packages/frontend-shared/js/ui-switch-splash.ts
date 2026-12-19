@@ -74,8 +74,8 @@ function resolveTargetColors(targetUi: SwitchTargetUi): { bg: string; accent: st
 			return { bg: cachedPakki.bg, accent: cachedPakki.accent };
 		}
 		return isDark
-			? { bg: '#0c0c0e', accent: '#d4d4dc' }
-			: { bg: '#f8f8fa', accent: '#2b2b33' };
+			? { bg: '#000000', accent: '#f4f4f6' }
+			: { bg: '#ffffff', accent: '#111113' };
 	}
 
 	let theme = parseStoredObject(isDark ? 'themes:bootDark' : 'themes:bootLight');

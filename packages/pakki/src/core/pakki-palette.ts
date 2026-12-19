@@ -363,7 +363,7 @@ export type PakkiBootThemeCache = {
 
 export function getPakkiBootThemeCache(
 	darkMode: boolean,
-	contrast: PakkiContrastLevel = 'medium',
+	contrast: PakkiContrastLevel = 'high',
 ): PakkiBootThemeCache {
 	const theme = getPakkiTheme(darkMode, contrast);
 	return {
@@ -377,7 +377,7 @@ export function getPakkiBootThemeCache(
 	};
 }
 
-export function getPakkiTheme(darkMode: boolean, contrast: PakkiContrastLevel = 'medium'): Theme {
+export function getPakkiTheme(darkMode: boolean, contrast: PakkiContrastLevel = 'high'): Theme {
 	const base = darkMode ? PAKKI_DARK_THEME : PAKKI_LIGHT_THEME;
 	if (contrast === 'high') {
 		return base;

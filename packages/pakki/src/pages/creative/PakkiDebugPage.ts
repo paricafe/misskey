@@ -135,7 +135,7 @@ export function PakkiDebugPage() {
 					h('div', { className: styles.smallStack },
 						h(PakkiKeyValue, { keyLabel: 'Viewport', value: snapshot?.viewport ?? 'desktop' }),
 						h(PakkiKeyValue, { keyLabel: 'Theme', value: snapshot?.darkMode ? 'dark' : 'light' }),
-						h(PakkiKeyValue, { keyLabel: 'Contrast', value: snapshot?.pakkiContrast ?? 'medium' }),
+						h(PakkiKeyValue, { keyLabel: 'Contrast', value: snapshot?.pakkiContrast ?? 'high' }),
 						h(PakkiKeyValue, { keyLabel: 'AiScript', value: snapshot?.aiscriptVersion ?? 'unknown' }),
 						h('div', { className: styles.buttonsRow },
 							h(PakkiButton, {
