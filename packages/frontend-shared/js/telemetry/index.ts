@@ -40,6 +40,7 @@ export interface InitExperienceTelemetryOptions {
 	getRoutePath?: () => string;
 }
 
+const INITIAL_FLUSH_DELAY_MS = 8_000;
 const FLUSH_INTERVAL_MS = 60_000;
 const ACTION_CORRELATION_WINDOW_MS = 1_500;
 const PENDING_PWA_HANDOFF_KEY = 'pari:telemetry:pending_pwa_handoff';
@@ -62,7 +63,9 @@ let initialVisibilityVisible = typeof window === 'undefined' || typeof window.do
 let activeAction: TelemetryActionGroup | null = null;
 let activeActionUntil = 0;
 
+let initialFlushTimerId: number | null = null;
 let flushIntervalId: number | null = null;
+let collectorFlushers: Array<() => void> = [];
 let collectorCleanups: Array<() => void> = [];
 
 function nowMs(): number {
@@ -235,14 +238,21 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		isInitialVisible: () => initialVisibilityVisible,
 	};
 
+	const webVitalsCollector = startWebVitalsAndResourceCollectors(cb);
+	const scrollCollector = startScrollJankCollector(cb);
+	collectorFlushers = [webVitalsCollector.flush, scrollCollector.flush];
 	collectorCleanups = [
-		startWebVitalsAndResourceCollectors(cb),
-		startScrollJankCollector(cb),
+		webVitalsCollector.dispose,
+		scrollCollector.dispose,
 		startCrashAndMediaErrorCollector(cb),
 		startResourceFootprintCollector(cb),
 	];
 
 	if (typeof window !== 'undefined') {
+		initialFlushTimerId = window.setTimeout(() => {
+			initialFlushTimerId = null;
+			scheduleIdleFlush();
+		}, INITIAL_FLUSH_DELAY_MS);
 		flushIntervalId = window.setInterval(scheduleIdleFlush, FLUSH_INTERVAL_MS);
 		const onVisChange = () => {
 			if (window.document?.visibilityState === 'hidden') flushBuffer();
@@ -259,7 +269,21 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 	return disposeExperienceTelemetry;
 }
 
-export function disposeExperienceTelemetry(): void {
+export function disposeExperienceTelemetry(opts?: { flush?: boolean }): void {
+	if (opts?.flush && enabled) {
+		for (const fn of collectorFlushers) {
+			try {
+				fn();
+			} catch {
+				// Ignore collector flush errors
+			}
+		}
+		flushBuffer();
+	}
+	if (initialFlushTimerId !== null && typeof window !== 'undefined') {
+		window.clearTimeout(initialFlushTimerId);
+		initialFlushTimerId = null;
+	}
 	if (flushIntervalId !== null && typeof window !== 'undefined') {
 		window.clearInterval(flushIntervalId);
 		flushIntervalId = null;
@@ -268,8 +292,10 @@ export function disposeExperienceTelemetry(): void {
 		try {
 			fn();
 		} catch {
+			// Ignore collector cleanup errors
 		}
 	}
+	collectorFlushers = [];
 	collectorCleanups = [];
 	buffer.clear();
 	bootMarks.clear();

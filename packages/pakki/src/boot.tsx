@@ -629,7 +629,7 @@ async function bootPakki(): Promise<void> {
 	}
 
 	onPageExit(() => {
-		disposeExperienceTelemetry();
+		disposeExperienceTelemetry({ flush: true });
 		disposePakkiWarmup();
 		clearAutoBackupTimer();
 		unsubFontPref();

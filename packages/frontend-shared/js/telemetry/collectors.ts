@@ -114,9 +114,9 @@ export class InpTracker {
 	}
 }
 
-export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): () => void {
+export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): { flush: () => void; dispose: () => void } {
 	if (typeof window === 'undefined' || typeof PerformanceObserver === 'undefined') {
-		return () => {};
+		return { flush: () => {}, dispose: () => {} };
 	}
 
 	const cleanups: Array<() => void> = [];
@@ -361,43 +361,43 @@ export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): () 
 		}
 	});
 
-	const onVisibilityOrHide = () => {
-		if (window.document.visibilityState === 'hidden') {
-			finalizeLcp();
-			finalizeCls();
-			finalizeInp();
-			flushBlockingWindow();
-			flushCacheRatio();
-		}
-	};
-	const onPageHide = () => {
+	const flushPending = () => {
 		finalizeLcp();
 		finalizeCls();
 		finalizeInp();
 		flushBlockingWindow();
 		flushCacheRatio();
 	};
+	const onVisibilityOrHide = () => {
+		if (window.document.visibilityState === 'hidden') {
+			flushPending();
+		}
+	};
 	window.document.addEventListener('visibilitychange', onVisibilityOrHide);
-	window.addEventListener('pagehide', onPageHide);
+	window.addEventListener('pagehide', flushPending);
 	cleanups.push(() => {
 		window.document.removeEventListener('visibilitychange', onVisibilityOrHide);
-		window.removeEventListener('pagehide', onPageHide);
+		window.removeEventListener('pagehide', flushPending);
 	});
 
-	return () => {
-		for (const po of observers) {
-			try {
-				po.disconnect();
-			} catch {
+	return {
+		flush: flushPending,
+		dispose: () => {
+			for (const po of observers) {
+				try {
+					po.disconnect();
+				} catch {
+					// Ignore disconnect errors
+				}
 			}
-		}
-		for (const fn of cleanups) fn();
+			for (const fn of cleanups) fn();
+		},
 	};
 }
 
-export function startScrollJankCollector(cb: Pick<CollectorCallbacks, 'recordHistogram' | 'recordCounter' | 'getRouteGroup'>): () => void {
+export function startScrollJankCollector(cb: Pick<CollectorCallbacks, 'recordHistogram' | 'recordCounter' | 'getRouteGroup'>): { flush: () => void; dispose: () => void } {
 	if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') {
-		return () => {};
+		return { flush: () => {}, dispose: () => {} };
 	}
 
 	let rafId: number | null = null;
@@ -460,9 +460,12 @@ export function startScrollJankCollector(cb: Pick<CollectorCallbacks, 'recordHis
 	};
 
 	window.addEventListener('scroll', onScroll, { passive: true, capture: true });
-	return () => {
-		window.removeEventListener('scroll', onScroll, { capture: true });
-		finishScrollSession();
+	return {
+		flush: finishScrollSession,
+		dispose: () => {
+			window.removeEventListener('scroll', onScroll, { capture: true });
+			finishScrollSession();
+		},
 	};
 }
 

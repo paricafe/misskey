@@ -86,6 +86,8 @@ describe('frontend-shared experience telemetry', () => {
 		const fakeWindow = {
 			location: { pathname: '/notes/123', origin: 'https://example.test' },
 			document: fakeDocument,
+			setTimeout: globalThis.setTimeout.bind(globalThis),
+			clearTimeout: globalThis.clearTimeout.bind(globalThis),
 			setInterval: globalThis.setInterval.bind(globalThis),
 			clearInterval: globalThis.clearInterval.bind(globalThis),
 			addEventListener: (ev: string, fn: () => void) => {
@@ -173,6 +175,8 @@ describe('frontend-shared experience telemetry', () => {
 				setItem: (k: string, v: string) => { sessionData.set(k, v); },
 				removeItem: (k: string) => { sessionData.delete(k); },
 			},
+			setTimeout: globalThis.setTimeout.bind(globalThis),
+			clearTimeout: globalThis.clearTimeout.bind(globalThis),
 			setInterval: globalThis.setInterval.bind(globalThis),
 			clearInterval: globalThis.clearInterval.bind(globalThis),
 			addEventListener: (ev: string, fn: () => void) => {
@@ -260,5 +264,69 @@ describe('frontend-shared experience telemetry', () => {
 		}
 		const result = tracker.finalizeAndReset();
 		expect(result).toEqual({ duration: 400, route: 'timeline:home' });
+	});
+
+	test('flushes buffered Pakki telemetry when onPageExit disposes before telemetry pagehide listener runs', async () => {
+		const listeners = new Map<string, Set<() => void>>();
+		const sentBodies: string[] = [];
+		const sendBeacon = vi.fn((_url: string, data?: BodyInit | null) => {
+			if (data instanceof Blob) {
+				void data.text().then((txt) => sentBodies.push(txt));
+			}
+			return true;
+		});
+		const fakeDocument = {
+			visibilityState: 'visible',
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		};
+		const fakeWindow = {
+			location: { pathname: '/', origin: 'https://example.test' },
+			document: fakeDocument,
+			setTimeout: globalThis.setTimeout.bind(globalThis),
+			clearTimeout: globalThis.clearTimeout.bind(globalThis),
+			setInterval: globalThis.setInterval.bind(globalThis),
+			clearInterval: globalThis.clearInterval.bind(globalThis),
+			addEventListener: (ev: string, fn: () => void) => {
+				let set = listeners.get(ev);
+				if (!set) { set = new Set(); listeners.set(ev, set); }
+				set.add(fn);
+			},
+			removeEventListener: (ev: string, fn: () => void) => {
+				listeners.get(ev)?.delete(fn);
+			},
+			dispatchEvent: (ev: { type: string }) => {
+				for (const fn of [...(listeners.get(ev.type) ?? [])]) fn();
+				return true;
+			},
+		};
+		vi.stubGlobal('window', fakeWindow);
+		vi.stubGlobal('document', fakeDocument);
+		vi.stubGlobal('navigator', {
+			sendBeacon,
+			userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0',
+		});
+
+		// Simulate Pakki boot.tsx registering onPageExit BEFORE idle initExperienceTelemetry
+		fakeWindow.addEventListener('pagehide', () => {
+			disposeExperienceTelemetry({ flush: true });
+		});
+
+		initExperienceTelemetry({
+			ui: 'pakki',
+			version: '2026.12.0-pari.55',
+			apiUrl: 'https://example.test/api',
+			sampleRate: 1.0,
+			isDev: false,
+			getRoutePath: () => '/',
+		});
+		recordApiTelemetry({ endpoint: 'notes/timeline', durationMs: 120, status: 200 });
+
+		fakeWindow.dispatchEvent({ type: 'pagehide' });
+		await new Promise((r) => setTimeout(r, 10));
+		expect(sendBeacon).toHaveBeenCalledTimes(1);
+		const payload = JSON.parse(sentBodies[0]);
+		expect(payload.ctx.client).toBe('pakki-web-pc');
+		expect(payload.counters.some((c: any) => c.name === 'api_total' && c.scope === 'notes/timeline')).toBe(true);
 	});
 });
