@@ -114,10 +114,24 @@ export function PakkiCropperDialog({
 	const imgRef = useRef<HTMLImageElement | null>(null);
 	const cropperRef = useRef<PakkiCropperInstance | null>(null);
 	const settledRef = useRef(false);
+	const userInteractedRef = useRef(false);
+	const centerTimersRef = useRef<number[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [submitting, setSubmitting] = useState(false);
 
 	const imgUrl = useMemo(() => URL.createObjectURL(imageFile), [imageFile]);
+
+	const clearCenterTimers = useCallback(() => {
+		for (const id of centerTimersRef.current) {
+			window.clearTimeout(id);
+		}
+		centerTimersRef.current = [];
+	}, []);
+
+	const markUserInteracted = useCallback(() => {
+		userInteractedRef.current = true;
+		clearCenterTimers();
+	}, [clearCenterTimers]);
 
 	useEffect(() => () => {
 		URL.revokeObjectURL(imgUrl);
@@ -125,11 +139,14 @@ export function PakkiCropperDialog({
 
 	useEffect(() => {
 		let cancelled = false;
+		userInteractedRef.current = false;
+		clearCenterTimers();
 		const img = imgRef.current;
 		if (!img || !loadCropper) {
 			setLoading(false);
 			return undefined;
 		}
+		setLoading(true);
 		void loadCropper().then((Cropper) => {
 			if (cancelled || !Cropper || !imgRef.current) {
 				if (!cancelled) setLoading(false);
@@ -144,19 +161,24 @@ export function PakkiCropperDialog({
 				selection.outlined = true;
 			}
 			const centerSelection = () => {
+				if (cancelled || userInteractedRef.current) return;
 				cropperRef.current?.getCropperImage?.()?.$center?.('contain');
 				cropperRef.current?.getCropperSelection?.()?.$center?.();
 			};
-			window.setTimeout(centerSelection, 100);
-			window.setTimeout(centerSelection, 450);
+			centerSelection();
+			centerTimersRef.current = [
+				window.setTimeout(centerSelection, 100),
+				window.setTimeout(centerSelection, 450),
+			];
 			setLoading(false);
 		}).catch(() => {
 			if (!cancelled) setLoading(false);
 		});
 		return () => {
 			cancelled = true;
+			clearCenterTimers();
 		};
-	}, [aspectRatio, loadCropper]);
+	}, [aspectRatio, clearCenterTimers, loadCropper]);
 
 	const handleCancel = useCallback(() => {
 		if (!settledRef.current) {
@@ -167,7 +189,7 @@ export function PakkiCropperDialog({
 	}, [onCancel]);
 
 	const handleOk = useCallback(async () => {
-		if (submitting) return;
+		if (loading || submitting) return;
 		setSubmitting(true);
 		try {
 			let result: File | Blob;
@@ -200,14 +222,14 @@ export function PakkiCropperDialog({
 		} finally {
 			setSubmitting(false);
 		}
-	}, [aspectRatio, imageFile, onOk, submitting]);
+	}, [aspectRatio, imageFile, loading, onOk, submitting]);
 
 	return h(PakkiModalWindow, {
 		ref: modalRef,
 		width: 800,
 		height: 500,
 		withOkButton: true,
-		okButtonDisabled: submitting,
+		okButtonDisabled: loading || submitting,
 		header: pakkiI18n.ts.cropImage,
 		onClick: handleCancel,
 		onClose: handleCancel,
@@ -219,16 +241,27 @@ export function PakkiCropperDialog({
 	},
 	h('div', { className: styles.cropperStage, 'data-pakki-cropper-dialog': 'true' },
 		loading && h('div', { className: styles.previewLoadingMask }, h(PakkiLoading)),
-		h('div', { className: styles.cropperContainer },
+		h('div', {
+			className: styles.cropperContainer,
+			onPointerDownCapture: markUserInteracted,
+			onTouchStartCapture: markUserInteracted,
+			onWheelCapture: markUserInteracted,
+			onKeyDownCapture: markUserInteracted,
+		},
 			h('img', {
 				ref: imgRef,
 				src: imgUrl,
 				alt: '',
 				className: loadCropper ? styles.cropperSourceHidden : styles.cropperFallbackImg,
 				onLoad: () => {
-					setLoading(false);
-					cropperRef.current?.getCropperImage?.()?.$center?.('contain');
-					cropperRef.current?.getCropperSelection?.()?.$center?.();
+					if (!loadCropper) {
+						setLoading(false);
+						return;
+					}
+					if (!userInteractedRef.current) {
+						cropperRef.current?.getCropperImage?.()?.$center?.('contain');
+						cropperRef.current?.getCropperSelection?.()?.$center?.();
+					}
 				},
 			}),
 		),

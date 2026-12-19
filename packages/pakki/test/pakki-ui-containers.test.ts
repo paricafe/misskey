@@ -503,6 +503,87 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		expect(hasScrolledNestedContainer(nestedScroller, scrollHost)).toBe(false);
 	});
 
+	it('finishes retract animation on tap during release and resumes smoothly if pulled again', () => {
+		installContainerI18n();
+		setPakkiMotionEnabledGetter(() => true);
+
+		let now = 0;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => now);
+		const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+		let nextRafId = 1;
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			const id = nextRafId++;
+			rafQueue.push({ id, cb });
+			return id;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+			const idx = rafQueue.findIndex(entry => entry.id === id);
+			if (idx >= 0) rafQueue.splice(idx, 1);
+		});
+		const stepFrame = (timeMs: number) => {
+			now = timeMs;
+			const next = rafQueue.shift();
+			if (next) {
+				act(() => { next.cb(timeMs); });
+			}
+		};
+
+		const scrollHost = window.document.createElement('div');
+		scrollHost.style.overflowY = 'auto';
+		window.document.body.appendChild(scrollHost);
+		containers.push(scrollHost);
+
+		const child = window.document.createElement('div');
+		scrollHost.appendChild(child);
+		const root = createRoot(child);
+		act(() => {
+			root.render(createElement(PakkiPullToRefresh, { refresher: vi.fn(async () => {}) }, createElement('div', null, 'Feed')));
+		});
+		roots.push(root);
+
+		const ptrEl = child.firstElementChild as HTMLElement;
+		const touch = (type: string, y: number, target: EventTarget = window) => {
+			const ev = new window.Event(type, { bubbles: true, cancelable: true });
+			Object.defineProperty(ev, 'touches', { value: type === 'touchend' ? [] : [{ identifier: 1, clientY: y, screenY: y, clientX: 50, screenX: 50 }] });
+			act(() => { target.dispatchEvent(ev); });
+		};
+		const frameHeight = () => {
+			const raw = ptrEl.querySelector<HTMLElement>('[role="status"]')?.style.getPropertyValue('--frame-min-height') ?? '';
+			return Number.parseInt(raw, 10) || 0;
+		};
+
+		// 1. Pull below threshold (120px) and release -> mid-retract -> tap & release must NOT freeze bar.
+		touch('touchstart', 100, ptrEl);
+		touch('touchmove', 220);
+		expect(frameHeight()).toBeGreaterThan(0);
+		touch('touchend', 220);
+		stepFrame(80);
+		const midHeight = frameHeight();
+		expect(midHeight).toBeGreaterThan(0);
+
+		touch('touchstart', 150, ptrEl);
+		touch('touchend', 150);
+		expect(rafQueue.length).toBeGreaterThan(0);
+		stepFrame(260);
+		expect(ptrEl.querySelector('[role="status"]')).toBeNull();
+
+		// 2. Pull again, release, and re-pull mid-retract -> continues from midHeight without snapping to 0.
+		now = 300;
+		touch('touchstart', 100, ptrEl);
+		touch('touchmove', 220);
+		touch('touchend', 220);
+		stepFrame(380);
+		const heightBeforeRePull = frameHeight();
+		expect(heightBeforeRePull).toBeGreaterThan(0);
+
+		touch('touchstart', 100, ptrEl);
+		touch('touchmove', 130);
+		expect(frameHeight()).toBeGreaterThan(heightBeforeRePull);
+		touch('touchend', 130);
+		stepFrame(700);
+		expect(ptrEl.querySelector('[role="status"]')).toBeNull();
+	});
+
 	it('ramps into a 1:1 pan, samples one move stream and releases from the full gesture', () => {
 		const onSwipeProgress = vi.fn();
 		const onTabChange = vi.fn();

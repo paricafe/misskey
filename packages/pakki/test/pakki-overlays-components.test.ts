@@ -23,6 +23,7 @@ import modalStyles from '../src/overlays/pakki-overlays.module.scss';
 import {
 	PakkiAnnouncementDialog,
 	PakkiContextMenu,
+	PakkiCropperDialog,
 	PakkiDialog,
 	PakkiMediaLightbox,
 	PakkiMenu,
@@ -2123,5 +2124,75 @@ describe('Batch 1.2 overlay React components', () => {
 		} finally {
 			stopGlobalGuard();
 		}
+	});
+
+	it('keeps PakkiCropperDialog OK disabled while cropper loads across img onLoad and cancels delayed re-centering on user interaction', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:crop-test');
+		vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+		const imageCenter = vi.fn();
+		const selectionCenter = vi.fn();
+		const cropperDeferred = Promise.withResolvers<new (el: HTMLImageElement, opts?: Record<string, unknown>) => {
+			getCropperImage: () => { $center: typeof imageCenter; clientWidth: number; getBoundingClientRect: () => DOMRect };
+			getCropperSelection: () => { aspectRatio?: number; initialAspectRatio?: number; outlined?: boolean; $center: typeof selectionCenter; $toCanvas: () => Promise<HTMLCanvasElement>; getBoundingClientRect: () => DOMRect };
+		}>();
+		const onOk = vi.fn();
+
+		mount(createElement(PakkiCropperDialog, {
+			imageFile: new window.File(['img'], 'avatar.png', { type: 'image/png' }),
+			aspectRatio: 1,
+			loadCropper: () => cropperDeferred.promise,
+			onOk,
+		}));
+
+		const findOkButton = () => Array.from(window.document.querySelectorAll('button')).find(b => b.textContent?.includes('Done')) as HTMLButtonElement;
+		const img = window.document.querySelector<HTMLImageElement>('[data-pakki-cropper-dialog="true"] img')!;
+		expect(findOkButton().disabled).toBe(true);
+		expect(window.document.querySelector('[data-pakki-cropper-dialog="true"] .' + modalStyles.previewLoadingMask)).not.toBeNull();
+
+		// Local blob img onLoad before loadCropper resolves must NOT hide loading mask or enable OK.
+		act(() => {
+			img.dispatchEvent(new window.Event('load'));
+		});
+		expect(findOkButton().disabled).toBe(true);
+		expect(window.document.querySelector('[data-pakki-cropper-dialog="true"] .' + modalStyles.previewLoadingMask)).not.toBeNull();
+		act(() => {
+			findOkButton().click();
+		});
+		expect(onOk).not.toHaveBeenCalled();
+
+		// Resolving loadCropper initializes cropper, runs initial center, hides loading mask, and enables OK.
+		class MockCropper {
+			getCropperImage() {
+				return { $center: imageCenter, clientWidth: 100, getBoundingClientRect: () => new DOMRect(0, 0, 100, 100) };
+			}
+			getCropperSelection() {
+				return {
+					$center: selectionCenter,
+					$toCanvas: async () => window.document.createElement('canvas'),
+					getBoundingClientRect: () => new DOMRect(0, 0, 100, 100),
+				};
+			}
+		}
+		await act(async () => {
+			cropperDeferred.resolve(MockCropper);
+			await Promise.resolve();
+		});
+		expect(findOkButton().disabled).toBe(false);
+		expect(window.document.querySelector('[data-pakki-cropper-dialog="true"] .' + modalStyles.previewLoadingMask)).toBeNull();
+		expect(imageCenter).toHaveBeenCalledTimes(1);
+		expect(selectionCenter).toHaveBeenCalledTimes(1);
+
+		// User interacts with cropper container before 100ms -> 100ms and 450ms timers must NOT reset selection.
+		const container = window.document.querySelector<HTMLElement>('[data-pakki-cropper-dialog="true"] .' + modalStyles.cropperContainer)!;
+		act(() => {
+			container.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+		});
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+		expect(imageCenter).toHaveBeenCalledTimes(1);
+		expect(selectionCenter).toHaveBeenCalledTimes(1);
 	});
 });

@@ -175,7 +175,14 @@ export function PakkiPullToRefresh({
 			const wasPulling = ptrPhase === 'pulling';
 			ptrPhase = 'idle';
 			activeTouchId = null;
-			if (!wasPulling) return;
+			if (!wasPulling) {
+				if (!refreshingRef.current && pullDistanceRef.current > 0 && tweenRef.current == null) {
+					tweenPullDistance(0, () => {
+						setIsPulling(false);
+					});
+				}
+				return;
+			}
 
 			if (pulledEnoughRef.current) {
 				updatePulledEnough(false);
@@ -215,6 +222,12 @@ export function PakkiPullToRefresh({
 		function onTouchMove(ev: globalThis.TouchEvent) {
 			if (ptrPhase === 'idle') return;
 			if (ev.touches.length !== 1 || getPakkiHorizontalSwipeActive()) {
+				if (ptrPhase !== 'pulling') {
+					cleanupWindowListeners();
+					ptrPhase = 'idle';
+					activeTouchId = null;
+					return;
+				}
 				updatePullDistance(0);
 				updatePulledEnough(false);
 				resetPull();
@@ -273,6 +286,7 @@ export function PakkiPullToRefresh({
 				}
 				if (rawPull <= 0) return;
 				cancelTween();
+				pullAnchorY -= pullDistanceRef.current;
 				ptrPhase = 'pulling';
 				setIsPulling(true);
 			}
@@ -304,6 +318,12 @@ export function PakkiPullToRefresh({
 		}
 
 		function onTouchCancel() {
+			if (ptrPhase !== 'pulling') {
+				cleanupWindowListeners();
+				ptrPhase = 'idle';
+				activeTouchId = null;
+				return;
+			}
 			updatePullDistance(0);
 			updatePulledEnough(false);
 			resetPull();
@@ -321,7 +341,6 @@ export function PakkiPullToRefresh({
 			const pt = readPtrTouchPoint(touch);
 			const curScrollTop = scroller ? scroller.scrollTop : window.scrollY;
 
-			cancelTween();
 			cleanupWindowListeners();
 			nestedScrollables = resolvedNested;
 			ptrPhase = curScrollTop <= 1 ? 'ready' : 'watching';
@@ -347,9 +366,8 @@ export function PakkiPullToRefresh({
 			cancelTween();
 			cleanupWindowListeners();
 			ptrPhase = 'pulling';
-			startY = ev.screenY;
-			updatePullDistance(0);
-			updatePulledEnough(false);
+			startY = ev.screenY - pullDistanceRef.current;
+			updatePulledEnough(pullDistanceRef.current >= FIRE_THRESHOLD);
 			setIsPulling(true);
 			activeMode = 'mouse';
 			windowListenersAttached = true;
