@@ -1,0 +1,247 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.root {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.select {
+	appearance: none;
+	border: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+	border-radius: 8px;
+	padding: 6px 10px;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.cardGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 10px;
+}
+
+.metricCard {
+	padding: 12px 14px;
+	border-radius: 10px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.metricLabel {
+	font-size: 12px;
+	opacity: 0.75;
+}
+
+.metricValue {
+	font-size: 20px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.metricMeta {
+	font-size: 11px;
+	opacity: 0.7;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+.section {
+	padding: 14px;
+	border-radius: 10px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.sectionTitle {
+	font-size: 14px;
+	font-weight: 700;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.tableWrap {
+	width: 100%;
+	overflow-x: auto;
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+
+	th, td {
+		text-align: left;
+		padding: 7px 10px;
+		border-bottom: 1px solid var(--MI_THEME-divider);
+		white-space: nowrap;
+	}
+
+	th {
+		font-weight: 600;
+		opacity: 0.75;
+	}
+}
+
+.badgeWarn {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	background: color-mix(in srgb, var(--MI_THEME-error) 16%, transparent);
+	color: var(--MI_THEME-error);
+}
+
+.badgeMuted {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 11px;
+	background: var(--MI_THEME-bg);
+	opacity: 0.75;
+}
+
+.badgeOk {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	background: color-mix(in srgb, var(--MI_THEME-success) 16%, transparent);
+	color: var(--MI_THEME-success);
+}
+
+.opsPanel {
+	padding: 12px 14px;
+	border-radius: 10px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-accent);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.opsRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 12px;
+}
+
+.opsField {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 160px;
+
+	label {
+		font-size: 12px;
+		opacity: 0.8;
+	}
+
+	input {
+		border: 1px solid var(--MI_THEME-divider);
+		background: var(--MI_THEME-bg);
+		color: var(--MI_THEME-fg);
+		border-radius: 8px;
+		padding: 6px 10px;
+		font-size: 13px;
+	}
+}
+
+.empty {
+	padding: 20px;
+	text-align: center;
+	opacity: 0.7;
+	font-size: 13px;
+}
+
+.summaryCard {
+	padding: 12px 14px;
+	border-radius: 10px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.summaryHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.summaryTitle {
+	font-weight: 700;
+	font-size: 13.5px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.summaryGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+	gap: 8px;
+}
+
+.summaryCell {
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--MI_THEME-bg);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.summaryCellLabel {
+	font-size: 11px;
+	opacity: 0.72;
+}
+
+.summaryCellValue {
+	font-size: 15px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}

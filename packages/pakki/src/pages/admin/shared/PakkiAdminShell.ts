@@ -257,6 +257,7 @@ export function PakkiAdminShell({
 			title: pakkiI18n.ts.info,
 			items: [
 				{ id: 'database', icon: 'ti ti-database', text: pakkiI18n.ts.database, to: '/admin/database', active: isAdminNavActive('/admin/database', pathname) },
+				{ id: 'telemetry', icon: 'ti ti-activity', text: pakkiI18n.ts._telemetry.title, to: '/admin/telemetry', active: isAdminNavActive('/admin/telemetry', pathname) },
 			],
 		},
 	], [createInvite, disableReg, isPakkiUi, openAdminLookup, pathname]);

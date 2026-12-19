@@ -145,6 +145,40 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span>{{ i18n.ts._pakki.adminClientStatsFootnote }}</span>
 				</div>
 			</div>
+
+			<div v-if="telemetrySummary" :class="$style.telemetryCard">
+				<div :class="$style.telemetryHeader">
+					<div :class="$style.telemetryTitle">
+						<i class="ti ti-activity"></i>
+						<span>{{ i18n.ts._telemetry.summaryTitle }}</span>
+						<span v-if="telemetrySummary.regressedCount > 0" :class="$style.telemetryWarn">
+							{{ i18n.tsx._telemetry.regressedCount({ count: telemetrySummary.regressedCount }) }}
+						</span>
+						<span v-else :class="$style.telemetryOk">{{ i18n.ts._telemetry.healthy }}</span>
+					</div>
+					<MkA to="/admin/telemetry" class="_link" style="font-size: 12px;">
+						{{ i18n.ts._telemetry.openDashboard }} →
+					</MkA>
+				</div>
+				<div :class="$style.telemetryGrid">
+					<div :class="$style.telemetryCell">
+						<span :class="$style.telemetryCellLabel">{{ i18n.ts._telemetry.bootFirstNote }} P75</span>
+						<span :class="$style.telemetryCellVal">{{ telemetrySummary.headline.bootFirstNote.count > 0 ? `${telemetrySummary.headline.bootFirstNote.p75}ms` : '—' }}</span>
+					</div>
+					<div :class="$style.telemetryCell">
+						<span :class="$style.telemetryCellLabel">{{ i18n.ts._telemetry.inp }} P75</span>
+						<span :class="$style.telemetryCellVal">{{ telemetrySummary.headline.inp.count > 0 ? `${telemetrySummary.headline.inp.p75}ms` : '—' }}</span>
+					</div>
+					<div :class="$style.telemetryCell">
+						<span :class="$style.telemetryCellLabel">{{ i18n.ts._telemetry.apiLatency }} P95</span>
+						<span :class="$style.telemetryCellVal">{{ telemetrySummary.headline.apiLatency.count > 0 ? `${telemetrySummary.headline.apiLatency.p95}ms` : '—' }}</span>
+					</div>
+					<div :class="$style.telemetryCell">
+						<span :class="$style.telemetryCellLabel">{{ i18n.ts._telemetry.apiErrorRate }}</span>
+						<span :class="$style.telemetryCellVal">{{ telemetrySummary.headline.apiErrorRatePct }}%</span>
+					</div>
+				</div>
+			</div>
 		</div>
 		<MkError v-else/>
 	</Transition>
@@ -193,6 +227,7 @@ const usersComparedToThePrevDay = ref<number | null>(null);
 const notesComparedToThePrevDay = ref<number | null>(null);
 const onlineUsersCount = ref(0);
 const clientStats = ref<Misskey.entities.AdminClientUsageStatsResponse | null>(null);
+const telemetrySummary = ref<Misskey.entities.AdminTelemetrySummaryResponse | null>(null);
 const clientWindow = ref<ClientWindowKey>('dau');
 const fetching = ref(true);
 
@@ -215,14 +250,16 @@ const platformPercentages = computed(() => {
 });
 
 onMounted(async () => {
-	const [_stats, _onlineUsersCount, _clientStats] = await Promise.all([
+	const [_stats, _onlineUsersCount, _clientStats, _telemetrySummary] = await Promise.all([
 		misskeyApi('stats', {}),
 		misskeyApiGet('get-online-users-count').then(res => res.count),
 		misskeyApi('admin/client-usage-stats', {}).catch(() => null),
+		misskeyApi('admin/telemetry/summary', { range: '24h' }).catch(() => null),
 	]);
 	stats.value = _stats;
 	onlineUsersCount.value = _onlineUsersCount;
 	clientStats.value = isValidClientUsageStats(_clientStats) ? _clientStats : null;
+	telemetrySummary.value = _telemetrySummary;
 
 	misskeyApiGet('charts/users', { limit: 2, span: 'day' }).then(chart => {
 		usersComparedToThePrevDay.value = _stats.originalUsersCount - chart.local.total[1];
@@ -506,5 +543,74 @@ onMounted(async () => {
 	border-top: 1px dashed var(--MI_THEME-divider);
 	font-size: 0.78em;
 	color: color-mix(in srgb, var(--MI_THEME-fg) 60%, transparent);
+}
+
+.telemetryCard {
+	padding: 12px 14px;
+	border-radius: 10px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.telemetryHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.telemetryTitle {
+	font-weight: 700;
+	font-size: 0.92em;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.telemetryWarn {
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--MI_THEME-error);
+	background: color-mix(in srgb, var(--MI_THEME-error) 16%, transparent);
+}
+
+.telemetryOk {
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--MI_THEME-success);
+	background: color-mix(in srgb, var(--MI_THEME-success) 16%, transparent);
+}
+
+.telemetryGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+	gap: 8px;
+}
+
+.telemetryCell {
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--MI_THEME-bg);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.telemetryCellLabel {
+	font-size: 11px;
+	opacity: 0.72;
+}
+
+.telemetryCellVal {
+	font-size: 15px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
 }
 </style>

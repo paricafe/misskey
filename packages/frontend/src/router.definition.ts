@@ -486,6 +486,10 @@ export const ROUTE_DEF = [{
 		name: 'database',
 		component: page(() => import('@/pages/admin/database.vue')),
 	}, {
+		path: '/telemetry',
+		name: 'telemetry',
+		component: page(() => import('@/pages/admin/telemetry.vue')),
+	}, {
 		path: '/abuses',
 		name: 'abuses',
 		component: page(() => import('@/pages/admin/abuses.vue')),

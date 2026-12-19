@@ -182,6 +182,8 @@ function createAdminMeta(overrides: Partial<Misskey.entities.AdminMetaResponse> 
 		remoteNotesCleaningExpiryDaysForEachNotes: 30,
 		remoteNotesCleaningMaxProcessingDurationInMinutes: 60,
 		showRoleBadgesOfRemoteUsers: true,
+		clientTelemetrySampleRate: 1,
+		clientTelemetryRetentionDays: 30,
 		...overrides,
 	};
 }

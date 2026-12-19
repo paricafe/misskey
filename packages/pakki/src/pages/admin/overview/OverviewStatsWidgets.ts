@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { pakkiApi, pakkiApiGet } from '../../../core/api-client.js';
-import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
+import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
 import { cx, h } from '../../../shell/h.js';
@@ -17,6 +17,7 @@ import { PakkiResult } from '../../shared/PakkiResult.js';
 import { PakkiNumberDiff } from '../shared/PakkiNumberDiff.js';
 import { buildDailyPoints } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
+import telemetryStyles from './pakki-admin-telemetry.module.scss';
 import type { PakkiHeatmapCell, PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
 import type { PakkiHeatmapSrc } from '../../community/about/chart-builders.js';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
@@ -52,10 +53,12 @@ function isValidClientUsageStats(raw: unknown): raw is Misskey.entities.AdminCli
 }
 
 export function OverviewStats() {
+	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const [stats, setStats] = useState<Misskey.entities.StatsResponse | null>(null);
 	const [onlineUsersCount, setOnlineUsersCount] = useState(0);
 	const [clientStats, setClientStats] = useState<Misskey.entities.AdminClientUsageStatsResponse | null>(null);
+	const [telemetrySummary, setTelemetrySummary] = useState<Misskey.entities.AdminTelemetrySummaryResponse | null>(null);
 	const [clientWindow, setClientWindow] = useState<ClientWindowKey>('dau');
 	const [usersDiff, setUsersDiff] = useState<number | null>(null);
 	const [notesDiff, setNotesDiff] = useState<number | null>(null);
@@ -70,15 +73,17 @@ export function OverviewStats() {
 
 		void (async () => {
 			try {
-				const [_stats, onlineRes, _clientStats] = await Promise.all([
+				const [_stats, onlineRes, _clientStats, _telemetrySummary] = await Promise.all([
 					pakkiApi<Misskey.entities.StatsResponse>('stats', {}),
 					pakkiApiGet<{ count?: number }>('get-online-users-count'),
 					pakkiApi<Misskey.entities.AdminClientUsageStatsResponse>('admin/client-usage-stats', {}).catch(() => null),
+					pakkiApi<Misskey.entities.AdminTelemetrySummaryResponse>('admin/telemetry/summary', { range: '24h' }).catch(() => null),
 				]);
 				if (cancelled) return;
 				setStats(_stats);
 				setOnlineUsersCount(typeof onlineRes?.count === 'number' ? onlineRes.count : 0);
 				setClientStats(isValidClientUsageStats(_clientStats) ? _clientStats : null);
+				setTelemetrySummary(_telemetrySummary);
 				setFetching(false);
 
 				void pakkiApiGet<Misskey.entities.ChartsUsersResponse>('charts/users', { limit: 2, span: 'day' })
@@ -291,6 +296,46 @@ export function OverviewStats() {
 		h('div', { className: styles.footnoteRow },
 			h('span', null, pakkiI18n.ts._pakki.adminClientStatsFootnote),
 		),
+		),
+		telemetrySummary && h('div', { className: telemetryStyles.summaryCard },
+			h('div', { className: telemetryStyles.summaryHeader },
+				h('div', { className: telemetryStyles.summaryTitle },
+					h('i', { className: 'ti ti-activity' }),
+					h('span', null, pakkiI18n.ts._telemetry.summaryTitle),
+					telemetrySummary.regressedCount > 0
+						? h('span', { className: telemetryStyles.badgeWarn }, pakkiI18n.tsx._telemetry.regressedCount({ count: telemetrySummary.regressedCount }))
+						: h('span', { className: telemetryStyles.badgeOk }, pakkiI18n.ts._telemetry.healthy),
+				),
+				h('a', {
+					href: '/admin/telemetry',
+					className: '_link',
+					style: { fontSize: '12px' },
+					onClick: (ev: MouseEvent) => {
+						if (bridge?.actions?.navigate) {
+							ev.preventDefault();
+							bridge.actions.navigate('/admin/telemetry');
+						}
+					},
+				}, pakkiI18n.ts._telemetry.openDashboard, ' →'),
+			),
+			h('div', { className: telemetryStyles.summaryGrid },
+				h('div', { className: telemetryStyles.summaryCell },
+					h('span', { className: telemetryStyles.summaryCellLabel }, `${pakkiI18n.ts._telemetry.bootFirstNote} P75`),
+					h('span', { className: telemetryStyles.summaryCellValue }, telemetrySummary.headline.bootFirstNote.count > 0 ? `${telemetrySummary.headline.bootFirstNote.p75}ms` : '—'),
+				),
+				h('div', { className: telemetryStyles.summaryCell },
+					h('span', { className: telemetryStyles.summaryCellLabel }, `${pakkiI18n.ts._telemetry.inp} P75`),
+					h('span', { className: telemetryStyles.summaryCellValue }, telemetrySummary.headline.inp.count > 0 ? `${telemetrySummary.headline.inp.p75}ms` : '—'),
+				),
+				h('div', { className: telemetryStyles.summaryCell },
+					h('span', { className: telemetryStyles.summaryCellLabel }, `${pakkiI18n.ts._telemetry.apiLatency} P95`),
+					h('span', { className: telemetryStyles.summaryCellValue }, telemetrySummary.headline.apiLatency.count > 0 ? `${telemetrySummary.headline.apiLatency.p95}ms` : '—'),
+				),
+				h('div', { className: telemetryStyles.summaryCell },
+					h('span', { className: telemetryStyles.summaryCellLabel }, pakkiI18n.ts._telemetry.apiErrorRate),
+					h('span', { className: telemetryStyles.summaryCellValue }, `${telemetrySummary.headline.apiErrorRatePct}%`),
+				),
+			),
 		),
 	);
 }

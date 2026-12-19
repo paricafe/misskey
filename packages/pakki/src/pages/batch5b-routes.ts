@@ -18,6 +18,7 @@ import type { ReactNode } from 'react';
 
 const PakkiAdminShell = lazyNamedExport(() => import('./admin/shared/PakkiAdminShell.js'), 'PakkiAdminShell');
 const PakkiAdminDatabasePage = lazyNamedExport(() => import('./admin/overview/PakkiAdminDatabasePage.js'), 'PakkiAdminDatabasePage');
+const PakkiAdminTelemetryPage = lazyNamedExport(() => import('./admin/overview/PakkiAdminTelemetryPage.js'), 'PakkiAdminTelemetryPage');
 const PakkiAdminFederationJobQueuePage = lazyNamedExport(() => import('./admin/overview/PakkiAdminFederationJobQueuePage.js'), 'PakkiAdminFederationJobQueuePage');
 const PakkiAdminFederationPage = lazyNamedExport(() => import('./admin/overview/PakkiAdminFederationPage.js'), 'PakkiAdminFederationPage');
 const PakkiAdminJobQueuePage = lazyNamedExport(() => import('./admin/overview/PakkiAdminJobQueuePage.js'), 'PakkiAdminJobQueuePage');
@@ -182,6 +183,12 @@ const ADMIN_STATIC_CHILD_ROUTES: readonly AdminChildSpec[] = [
 		id: 'pakki-batch5b-admin-database',
 		path: '/admin/database',
 		render: () => h(PakkiAdminDatabasePage),
+	},
+	{
+		id: 'pakki-batch5b-admin-telemetry',
+		path: '/admin/telemetry',
+		needWideArea: true,
+		render: () => h(PakkiAdminTelemetryPage),
 	},
 	{
 		id: 'pakki-batch5b-admin-abuses',

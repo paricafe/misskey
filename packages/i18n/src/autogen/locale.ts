@@ -15299,4 +15299,218 @@ export interface Locale extends ILocale {
          */
         "installedSuccess": string;
     };
+    "_telemetry": {
+        /**
+         * フロントエンド体験
+         */
+        "title": string;
+        /**
+         * フロントエンド体験ヘルス
+         */
+        "summaryTitle": string;
+        /**
+         * 詳細を見る
+         */
+        "openDashboard": string;
+        /**
+         * AI診断データ出力
+         */
+        "exportAiBundle": string;
+        /**
+         * AI要約をコピー
+         */
+        "copyAiSummary": string;
+        /**
+         * AI要約をコピーしました
+         */
+        "copiedSummary": string;
+        /**
+         * 運用パラメータ
+         */
+        "opsSettings": string;
+        /**
+         * サンプリング率 (0–1)
+         */
+        "sampleRate": string;
+        /**
+         * 通常は 1.0 (全量)。過負荷時は一時的に下げるか 0 で停止できます。
+         */
+        "sampleRateHint": string;
+        /**
+         * 保持日数 (1–90日)
+         */
+        "retentionDays": string;
+        /**
+         * 設定を保存しました
+         */
+        "saved": string;
+        /**
+         * 概要・4端末比較
+         */
+        "tabOverview": string;
+        /**
+         * バージョン回帰
+         */
+        "tabVersions": string;
+        /**
+         * パフォーマンス・ルート
+         */
+        "tabPerformance": string;
+        /**
+         * 操作・描画
+         */
+        "tabInteraction": string;
+        /**
+         * ネットワーク・WS
+         */
+        "tabNetwork": string;
+        /**
+         * 24時間
+         */
+        "range24h": string;
+        /**
+         * 7日間
+         */
+        "range7d": string;
+        /**
+         * 30日間
+         */
+        "range30d": string;
+        /**
+         * すべて
+         */
+        "all": string;
+        /**
+         * クライアント
+         */
+        "client": string;
+        /**
+         * プラットフォーム
+         */
+        "platform": string;
+        /**
+         * 回線
+         */
+        "network": string;
+        /**
+         * バージョン
+         */
+        "version": string;
+        /**
+         * 最新バージョン
+         */
+        "currentVersion": string;
+        /**
+         * 比較バージョン
+         */
+        "previousVersion": string;
+        /**
+         * 初回ノート表示
+         */
+        "bootFirstNote": string;
+        /**
+         * 操作応答 (INP)
+         */
+        "inp": string;
+        /**
+         * API 遅延
+         */
+        "apiLatency": string;
+        /**
+         * API 失敗率
+         */
+        "apiErrorRate": string;
+        /**
+         * API リトライ率
+         */
+        "apiRetryRate": string;
+        /**
+         * 重複排除率
+         */
+        "apiDedupRate": string;
+        /**
+         * 前面WS切断
+         */
+        "wsDisconnects": string;
+        /**
+         * UIクラッシュ
+         */
+        "uiCrashes": string;
+        /**
+         * Chunk失敗
+         */
+        "chunkFails": string;
+        /**
+         * Outboxロールバック
+         */
+        "outboxRollbacks": string;
+        /**
+         * サンプル不足
+         */
+        "lowConfidence": string;
+        /**
+         * 悪化
+         */
+        "regressed": string;
+        /**
+         * 回帰検出: {count} 件
+         */
+        "regressedCount": ParameterizedString<"count">;
+        /**
+         * 良好
+         */
+        "healthy": string;
+        /**
+         * データがありません
+         */
+        "noData": string;
+        /**
+         * 起動フェーズ内訳
+         */
+        "bootStages": string;
+        /**
+         * ルート別パフォーマンス
+         */
+        "routePerformance": string;
+        /**
+         * CLS ずれ発生領域
+         */
+        "clsRegions": string;
+        /**
+         * 主要操作別 INP
+         */
+        "actionLatency": string;
+        /**
+         * ルート別スクロール・LoAF
+         */
+        "scrollAndLoaf": string;
+        /**
+         * Outbox 信頼性
+         */
+        "outboxReliability": string;
+        /**
+         * クラッシュ分類
+         */
+        "crashBreakdown": string;
+        /**
+         * API エンドポイント別
+         */
+        "apiBreakdown": string;
+        /**
+         * WebSocket 健全性
+         */
+        "wsHealth": string;
+        /**
+         * メディア読み込み・キャッシュ
+         */
+        "mediaHealth": string;
+        /**
+         * PWA 引き継ぎ
+         */
+        "pwaHandoff": string;
+        /**
+         * 更新
+         */
+        "refresh": string;
+    };
 }

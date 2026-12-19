@@ -10,4 +10,5 @@ export type { PakkiAdminFederationJobQueuePageProps } from './PakkiAdminFederati
 export { PakkiAdminJobQueuePage } from './PakkiAdminJobQueuePage.js';
 export type { PakkiAdminJobQueuePageProps, JobQueueTabKey, QueueType } from './PakkiAdminJobQueuePage.js';
 export { PakkiAdminDatabasePage } from './PakkiAdminDatabasePage.js';
+export { PakkiAdminTelemetryPage } from './PakkiAdminTelemetryPage.js';
 export type { ApQueueDomain } from './overview-shared.js';
