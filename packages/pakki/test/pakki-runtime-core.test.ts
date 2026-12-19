@@ -49,7 +49,6 @@ import {
 	getServerContextUser,
 	normalizeUiMode,
 	patchAccount,
-	consumePakkiBetaNotice,
 	recordClientVersion,
 	setAccount,
 	subscribeSession,
@@ -66,16 +65,6 @@ describe('pakki runtime foundations', () => {
 		disposeStream();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
-	});
-
-	it('shows the beta notice once until the original UI requests Pakki again', () => {
-		const storage = new Map<string, string>();
-		vi.spyOn(pakkiStorage, 'getItem').mockImplementation(key => storage.get(key) ?? null);
-		vi.spyOn(pakkiStorage, 'setItem').mockImplementation((key, value) => { storage.set(key, value); });
-		expect(consumePakkiBetaNotice()).toBe(true);
-		expect(consumePakkiBetaNotice()).toBe(false);
-		storage.delete('pakkiBetaNoticeSeen');
-		expect(consumePakkiBetaNotice()).toBe(true);
 	});
 
 	it.each([

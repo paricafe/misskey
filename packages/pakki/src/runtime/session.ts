@@ -693,12 +693,6 @@ export function getServerContextClip(clipId: string): Misskey.entities.Clip | nu
 	return ctx?.clip?.id === clipId ? ctx.clip : null;
 }
 
-export function consumePakkiBetaNotice(): boolean {
-	if (pakkiStorage.getItem('pakkiBetaNoticeSeen') === 'true') return false;
-	pakkiStorage.setItem('pakkiBetaNoticeSeen', 'true');
-	return true;
-}
-
 export function recordClientVersion(current: string): boolean {
 	// Older Pakki builds only cached the instance version.
 	const previous = pakkiStorage.getItem('lastVersion') ?? pakkiStorage.getItem('v');

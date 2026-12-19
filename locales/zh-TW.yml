@@ -3525,3 +3525,13 @@ _pariDash:
   subtitle: "駕駛咖啡師小貓車狂飆高架高速，貼身擦車衝刺全站週榜與總榜！"
   weekly: "週榜"
   allTime: "總榜"
+_pwaInstall:
+  installToHomeScreen: "安裝 Web App"
+  installGuideTitle: "如何安裝 Web App"
+  iosSafariGuide: "點擊螢幕底部（iPad 在頂部網址列）的「分享」按鈕，然後選擇「加入主畫面」並點擊「加入」。"
+  iosOtherGuide: "請在瀏覽器分享/選單中選擇「加入主畫面」，或複製連結後在 Safari 中開啟安裝。"
+  androidManualGuide: "請點擊瀏覽器右上角選單（⋮），選擇「安裝應用程式」或「加入主畫面」。"
+  inAppBrowserGuide: "目前在應用程式內建瀏覽器中，無法直接安裝。請點擊右上角選單選擇「在預設瀏覽器 / Safari 中開啟」後再安裝。"
+  copyUrl: "複製連結"
+  urlCopied: "已複製連結"
+  installedSuccess: "已加入到主畫面"

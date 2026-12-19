@@ -456,6 +456,10 @@ import type {
 	IPagesResponse,
 	IPinRequest,
 	IPinResponse,
+	IPwaHandoffConsumeRequest,
+	IPwaHandoffConsumeResponse,
+	IPwaHandoffCreateRequest,
+	IPwaHandoffCreateResponse,
 	IReadAnnouncementRequest,
 	IRecapAvailableResponse,
 	IRecapShowRequest,
@@ -997,6 +1001,8 @@ export type Endpoints = {
 	'i/page-likes': { req: IPageLikesRequest; res: IPageLikesResponse };
 	'i/pages': { req: IPagesRequest; res: IPagesResponse };
 	'i/pin': { req: IPinRequest; res: IPinResponse };
+	'i/pwa-handoff/consume': { req: IPwaHandoffConsumeRequest; res: IPwaHandoffConsumeResponse };
+	'i/pwa-handoff/create': { req: IPwaHandoffCreateRequest; res: IPwaHandoffCreateResponse };
 	'i/read-announcement': { req: IReadAnnouncementRequest; res: EmptyResponse };
 	'i/recap/available': { req: EmptyRequest; res: IRecapAvailableResponse };
 	'i/recap/show': { req: IRecapShowRequest; res: IRecapShowResponse };

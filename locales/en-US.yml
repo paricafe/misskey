@@ -3525,3 +3525,13 @@ _pariDash:
   subtitle: "Race down the highway in Pari Cafe's barista cat car. Dodge traffic and climb the weekly & all-time leaderboards!"
   weekly: "Weekly"
   allTime: "All-Time"
+_pwaInstall:
+  installToHomeScreen: "Install Web App"
+  installGuideTitle: "How to install Web App"
+  iosSafariGuide: "Tap the Share button at the bottom (or top on iPad), then select \"Add to Home Screen\"."
+  iosOtherGuide: "Use your browser's Share menu to select \"Add to Home Screen\", or copy the link and open it in Safari."
+  androidManualGuide: "Open the browser menu (⋮) and select \"Install app\" or \"Add to Home screen\"."
+  inAppBrowserGuide: "In-app browsers cannot install directly. Open this page in Safari or your system browser from the top-right menu."
+  copyUrl: "Copy link"
+  urlCopied: "Link copied"
+  installedSuccess: "Added to Home Screen"

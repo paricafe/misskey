@@ -1,0 +1,91 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.root {
+	margin: auto;
+	position: relative;
+	padding: 32px;
+	min-width: 300px;
+	max-width: 440px;
+	width: min(440px, calc(100vw - 32px));
+	box-sizing: border-box;
+	text-align: center;
+	background: var(--MI_THEME-panel);
+	border-radius: var(--MI-radius);
+}
+
+.title {
+	font-weight: bold;
+	font-size: 1.05em;
+}
+
+.version {
+	margin: 1em 0 16px;
+}
+
+.beta {
+	margin: 0 0 16px;
+	font-size: 0.9em;
+	opacity: 0.85;
+}
+
+.guide {
+	margin: 0 0 16px;
+	padding: 12px 14px;
+	border-radius: var(--MI-radius-sm, 8px);
+	background: var(--MI_THEME-X2);
+	text-align: left;
+	font-size: 0.9em;
+	line-height: 1.5;
+}
+
+.guideTitle {
+	font-weight: bold;
+	margin-bottom: 6px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.guideBody {
+	margin: 0;
+	opacity: 0.9;
+}
+
+.guideActions {
+	margin-top: 10px;
+}
+
+.actions {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.btnInner {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+}
+
+.installBtn {
+	width: 50%;
+	min-width: max-content;
+	max-width: 100%;
+	margin: 0 auto;
+	font-weight: bold;
+	color: var(--MI_THEME-fgOnAccent) !important;
+	background: linear-gradient(90deg, var(--MI_THEME-buttonGradateA), var(--MI_THEME-buttonGradateB)) !important;
+
+	&:not(:disabled):hover,
+	&:not(:disabled):active {
+		background: linear-gradient(
+			90deg,
+			hsl(from var(--MI_THEME-buttonGradateA) h s calc(l + 5)),
+			hsl(from var(--MI_THEME-buttonGradateB) h s calc(l + 5))
+		) !important;
+	}
+}

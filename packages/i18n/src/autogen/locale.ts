@@ -15261,4 +15261,42 @@ export interface Locale extends ILocale {
          */
         "allTime": string;
     };
+    "_pwaInstall": {
+        /**
+         * Web App をインストール
+         */
+        "installToHomeScreen": string;
+        /**
+         * Web App のインストール方法
+         */
+        "installGuideTitle": string;
+        /**
+         * 画面下部（iPadは上部）の共有ボタンをタップし、「ホーム画面に追加」を選択してください。
+         */
+        "iosSafariGuide": string;
+        /**
+         * ブラウザの共有メニューから「ホーム画面に追加」を選択するか、URLをコピーしてSafariで開いてください。
+         */
+        "iosOtherGuide": string;
+        /**
+         * ブラウザ右上のメニュー（⋮）を開き、「アプリをインストール」または「ホーム画面に追加」を選択してください。
+         */
+        "androidManualGuide": string;
+        /**
+         * アプリ内ブラウザからは直接インストールできません。右上のメニューからSafariや既定のブラウザで開いてください。
+         */
+        "inAppBrowserGuide": string;
+        /**
+         * URLをコピー
+         */
+        "copyUrl": string;
+        /**
+         * URLをコピーしました
+         */
+        "urlCopied": string;
+        /**
+         * ホーム画面に追加しました
+         */
+        "installedSuccess": string;
+    };
 }

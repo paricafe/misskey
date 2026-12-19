@@ -63,6 +63,7 @@ import { PageService } from '@/core/PageService.js';
 import { PariGamesService } from '@/core/PariGamesService.js';
 import { PollVoteService } from '@/core/PollVoteService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
+import { PwaHandoffService } from '@/core/PwaHandoffService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { QueueService } from '@/core/QueueService.js';
 import { ReactionService } from '@/core/ReactionService.js';
@@ -266,6 +267,7 @@ const CLASS_SERVICES = {
 	perUserReactionsChart: PerUserReactionsChart,
 	pollVoteService: PollVoteService,
 	pushNotificationService: PushNotificationService,
+	pwaHandoffService: PwaHandoffService,
 	queryService: QueryService,
 	queueService: QueueService,
 	reactionService: ReactionService,

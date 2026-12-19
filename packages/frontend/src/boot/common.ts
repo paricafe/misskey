@@ -6,6 +6,8 @@
 import { watch, version as vueVersion } from 'vue';
 import { compareVersions } from 'compare-versions';
 import { version, lang, isSafeMode } from '@@/js/config.js';
+import { initPwaInstallCapture } from '@@/js/pwa-install.js';
+import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
 import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import defaultLightTheme from '@@/themes/l-light.json5';
 import defaultDarkTheme from '@@/themes/d-green-lime.json5';
@@ -39,6 +41,15 @@ import { initTelemetry } from '@/telemetry.js';
 
 export async function common(createVue: () => Promise<App<Element>>) {
 	console.info(`Misskey v${version}`);
+	initPwaInstallCapture();
+	if (await resolvePwaHandoffOnBoot({ currentVersion: version })) {
+		return {
+			mounted: false,
+			isClientUpdated: false,
+			lastVersion: null,
+			app: null as unknown as App<Element>,
+		};
+	}
 
 	let isAppMounted = false;
 	let preloadRecoveryPending = false;

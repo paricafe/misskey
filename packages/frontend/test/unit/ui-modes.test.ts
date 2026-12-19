@@ -58,7 +58,6 @@ describe('ui-modes', () => {
 		switchUiMode('pakki');
 		expect(document.getElementById('splash')?.getAttribute('data-ui-switch-splash')).toBe('true');
 		expect(uiModeSpies.removeItem).toHaveBeenCalledWith('ui_temp');
-		expect(uiModeSpies.removeItem).toHaveBeenCalledWith('pakkiBetaNoticeSeen');
 		expect(uiModeSpies.setItem).toHaveBeenCalledWith('ui', 'pakki');
 		expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '/');
 		expect(uiModeSpies.unisonReload).toHaveBeenCalledWith('/', true);

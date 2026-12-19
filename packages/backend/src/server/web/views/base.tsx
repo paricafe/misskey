@@ -77,6 +77,7 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 						const PAKKI_PRELOADS = {JSON.stringify(props.pakkiViteFiles?.modulePreloads ?? [])};
 						const PAKKI_CSS = {JSON.stringify(props.pakkiViteFiles?.css ?? [])};
 						const LANGS = {JSON.stringify(props.langs)};
+						{'window.__mkDeferredInstallPrompt=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__mkDeferredInstallPrompt=e;});window.addEventListener("appinstalled",function(){window.__mkDeferredInstallPrompt=null;});'}
 					</script>
 
 					{safeMetaJson != null ? <script type="application/json" id="misskey_meta" data-generated-at={now}>{safeMetaJson}</script> : null}

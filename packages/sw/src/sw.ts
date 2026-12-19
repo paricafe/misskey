@@ -31,6 +31,7 @@ const NON_SPA_PATH_PREFIXES = [
 	'/fluent-emoji/',
 	'/flush',
 	'/identicon/',
+	'/install-pwa',
 	'/miauth/',
 	'/oauth/',
 	'/pakki_vite/',

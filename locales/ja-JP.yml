@@ -4062,3 +4062,13 @@ _pariDash:
   subtitle: "バリスタ猫カーで高速道路を爆走しよう！車線をすり抜けて週間・総合ランキングに挑戦。"
   weekly: "週間ランキング"
   allTime: "総合ランキング"
+_pwaInstall:
+  installToHomeScreen: "Web App をインストール"
+  installGuideTitle: "Web App のインストール方法"
+  iosSafariGuide: "画面下部（iPadは上部）の共有ボタンをタップし、「ホーム画面に追加」を選択してください。"
+  iosOtherGuide: "ブラウザの共有メニューから「ホーム画面に追加」を選択するか、URLをコピーしてSafariで開いてください。"
+  androidManualGuide: "ブラウザ右上のメニュー（⋮）を開き、「アプリをインストール」または「ホーム画面に追加」を選択してください。"
+  inAppBrowserGuide: "アプリ内ブラウザからは直接インストールできません。右上のメニューからSafariや既定のブラウザで開いてください。"
+  copyUrl: "URLをコピー"
+  urlCopied: "URLをコピーしました"
+  installedSuccess: "ホーム画面に追加しました"

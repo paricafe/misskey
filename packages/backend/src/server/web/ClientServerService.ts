@@ -43,6 +43,8 @@ import { ReversiGamePage } from './views/reversi-game.js';
 import { AnnouncementPage } from './views/announcement.js';
 import { BaseEmbed } from './views/base-embed.js';
 import { InfoCardPage } from './views/info-card.js';
+import { InstallPwaPage } from './views/install-pwa.js';
+import { isValidPwaHandoffTicket } from '@/core/PwaHandoffService.js';
 import { BiosPage } from './views/bios.js';
 import { CliPage } from './views/cli.js';
 import { FlushPage } from './views/flush.js';
@@ -108,20 +110,25 @@ export class ClientServerService {
 	}
 
 	@bindThis
-	private async manifestHandler(reply: FastifyReply) {
+	private async manifestHandler(reply: FastifyReply, rawHandoff?: unknown) {
+		const handoffTicket = isValidPwaHandoffTicket(rawHandoff) ? rawHandoff : null;
 		const manifest = {
 			// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
 			short_name: this.meta.shortName || this.meta.name || this.config.host,
 			// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
 			name: this.meta.name || this.config.host,
-			start_url: '/',
+			start_url: handoffTicket ? `/?pwa_handoff=${encodeURIComponent(handoffTicket)}` : '/',
 			display: 'standalone',
 			background_color: '#313a42',
 			// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
 			theme_color: this.meta.themeColor || '#86b300',
 			icons: [
 				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+				{ src: this.meta.app192IconUrl || '/static-assets/icons/192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
 				{ src: this.meta.app192IconUrl || '/static-assets/icons/192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+				{ src: this.meta.app512IconUrl || '/static-assets/icons/512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
 				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
 				{ src: this.meta.app512IconUrl || '/static-assets/icons/512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
 				{ src: '/static-assets/splash.png', sizes: '300x300', type: 'image/png', purpose: 'any' },
@@ -135,7 +142,13 @@ export class ClientServerService {
 			shortcuts: [{ name: 'Safemode', url: '/?safemode=true' }],
 			...JSON.parse(this.meta.manifestJsonOverride === '' ? '{}' : this.meta.manifestJsonOverride),
 		};
-		reply.header('Cache-Control', 'max-age=300');
+		if (handoffTicket) {
+			manifest.start_url = `/?pwa_handoff=${encodeURIComponent(handoffTicket)}`;
+			reply.header('Cache-Control', 'no-store, private');
+			reply.header('Referrer-Policy', 'no-referrer');
+		} else {
+			reply.header('Cache-Control', 'max-age=300');
+		}
 		return manifest;
 	}
 
@@ -281,12 +294,34 @@ export class ClientServerService {
 			reply.header('Cache-Control', 'no-cache');
 			return await reply.sendFile('/sw.js', this.swAssets, { cacheControl: false });
 		});
-		fastify.get('/manifest.json', async (_req, reply) => await this.manifestHandler(reply));
+		fastify.get<{ Querystring: { pwa_handoff?: string } }>('/manifest.json', async (req, reply) => await this.manifestHandler(reply, req.query?.pwa_handoff));
+
+		fastify.get<{ Querystring: { pwa_handoff?: string; theme?: string; lang?: string } }>('/install-pwa', (req, reply) => {
+			const ticket = isValidPwaHandoffTicket(req.query?.pwa_handoff) ? req.query.pwa_handoff : null;
+			const theme = req.query?.theme === 'dark' || req.query?.theme === 'light' ? req.query.theme : null;
+			const lang = typeof req.query?.lang === 'string' && req.query.lang.length <= 16 ? req.query.lang : (req.headers['accept-language']?.split(',')[0] ?? null);
+			reply.header('Cache-Control', 'no-store, private');
+			reply.header('Referrer-Policy', 'no-referrer');
+			reply.header('X-Robots-Tag', 'noindex, nofollow');
+			return HtmlTemplateService.replyHtml(reply, InstallPwaPage({
+				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+				instanceName: this.meta.name || this.config.host,
+				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+				icon: this.meta.iconUrl || '/favicon.ico',
+				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+				appleTouchIcon: this.meta.app192IconUrl || '/apple-touch-icon.png',
+				// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
+				themeColor: this.meta.themeColor || '#86b300',
+				ticket,
+				theme,
+				lang,
+			}));
+		});
 
 		fastify.get('/robots.txt', async (_req, reply) => {
 			const disallowed = [
 				'/settings', '/admin', '/custom-emojis-manager', '/avatar-decorations',
-				'/share', '/my', '/api', '/inbox', '/oauth', '/proxy', '/url',
+				'/share', '/my', '/api', '/inbox', '/oauth', '/proxy', '/url', '/install-pwa',
 				...(this.meta.ugcVisibilityForVisitor === 'none' ? ['/@', '/notes'] : []),
 			];
 			reply.header('Content-Type', 'text/plain; charset=utf-8');

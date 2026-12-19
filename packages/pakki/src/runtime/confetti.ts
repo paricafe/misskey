@@ -3,35 +3,54 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { claimPakkiZIndex } from '@/overlays/overlay-stack.js';
+import { getPref } from '@/runtime/preferences.js';
+
 let confettiInProgress = false;
+
+function randomInRange(min: number, max: number): number {
+	return Math.random() * (max - min) + min;
+}
 
 export function triggerConfetti(options: { duration?: number } = {}): void {
 	if (typeof window === 'undefined' || confettiInProgress) return;
-	const duration = options.duration ?? 3000;
+	if (!getPref('animation')) return;
+	if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		return;
+	}
+
+	const duration = options.duration ?? 4000;
 	confettiInProgress = true;
 
 	void import('canvas-confetti').then(({ default: confetti }) => {
-		const end = Date.now() + duration;
-		const frame = () => {
-			void confetti({
-				particleCount: 2,
-				angle: 60,
-				spread: 55,
-				origin: { x: 0 },
-			});
-			void confetti({
-				particleCount: 2,
-				angle: 120,
-				spread: 55,
-				origin: { x: 1 },
-			});
-			if (Date.now() < end) {
-				window.requestAnimationFrame(frame);
-			} else {
-				confettiInProgress = false;
-			}
+		const animationEnd = Date.now() + duration;
+		const defaults = {
+			startVelocity: 30,
+			spread: 360,
+			ticks: 60,
+			zIndex: claimPakkiZIndex('high'),
 		};
-		window.requestAnimationFrame(frame);
+
+		const interval = window.setInterval(() => {
+			const timeLeft = animationEnd - Date.now();
+			if (timeLeft <= 0) {
+				window.clearInterval(interval);
+				confettiInProgress = false;
+				return;
+			}
+
+			const particleCount = 50 * (timeLeft / duration);
+			void confetti({
+				...defaults,
+				particleCount,
+				origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 },
+			});
+			void confetti({
+				...defaults,
+				particleCount,
+				origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 },
+			});
+		}, 250);
 	}).catch((err: unknown) => {
 		confettiInProgress = false;
 		console.warn('[pakki] Failed to load confetti module:', err);

@@ -18,6 +18,7 @@ export * from './PakkiLightboxControls.js';
 export * from './PakkiMediaLightbox.js';
 export * from './PakkiToast.js';
 export * from './PakkiTopBanners.js';
+export * from './PakkiUpdatedDialog.js';
 export * from './PakkiOverlayHost.js';
 export * from './PakkiAuthDialogs.js';
 export * from './PakkiAuthenticateDialog.js';

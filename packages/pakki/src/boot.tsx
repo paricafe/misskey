@@ -10,10 +10,12 @@ import '@/styles/pakki-fonts.scss';
 import '@/styles/pakki-theme.scss';
 import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
-import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement, Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isSafeMode } from '@@/js/config.js';
 import { retryDynamicImport } from '@@/js/network.js';
+import { initPwaInstallCapture } from '@@/js/pwa-install.js';
+import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
 import type { Root } from 'react-dom/client';
 import type * as Misskey from 'misskey-js';
 import type { PakkiBridge } from '@/core/types.js';
@@ -33,17 +35,16 @@ import {
 import { PakkiMfm } from '@/mfm/PakkiMfm.js';
 import { warmupPakkiEmojiPickerDialog } from '@/emoji/emoji-picker-controller.js';
 import {
-	pakkiAlert,
 	pakkiConfirm,
 	pakkiSelectDialog,
 	pakkiSuccess,
-	pakkiToast,
 	warmupPakkiMediaLightbox,
 } from '@/overlays/PakkiOverlayHost.js';
 import {
 	PakkiAnnouncementDialog,
 	PakkiTopBanners,
 } from '@/overlays/PakkiTopBanners.js';
+import { PakkiUpdatedDialog } from '@/overlays/PakkiUpdatedDialog.js';
 import { registerPakkiBatch3Routes, registerPakkiBatch4Routes } from '@/pages/core-routes.js';
 import { registerPakkiBatch5Routes } from '@/pages/batch5-routes.js';
 import { registerPakkiBatch5BRoutes } from '@/pages/batch5b-routes.js';
@@ -85,7 +86,6 @@ import { onPageExit } from '@/runtime/page-exit.js';
 import { bindShellScrollElement, commitRouteScroll, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
 import {
 	PAKKI_VERSION,
-	consumePakkiBetaNotice,
 	fetchCustomEmojisIfNeeded,
 	getAccount,
 	recordClientVersion,
@@ -427,13 +427,11 @@ function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
 function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 	const selectableAll = usePref('makeEveryTextElementsSelectable');
 	const fontSize = usePref('fontSize');
+	const [showUpdatedDialog, setShowUpdatedDialog] = useState(false);
 
 	useEffect(() => {
-		if (consumePakkiBetaNotice()) {
-			void pakkiAlert({ type: 'info', text: i18n.ts._pakki.betaNotice });
-		}
 		if (recordClientVersion(PAKKI_VERSION) && getAccount()) {
-			pakkiToast(i18n.ts.misskeyUpdated, 3000);
+			setShowUpdatedDialog(true);
 		}
 		return watchModuleLoadFailures(PAKKI_VERSION);
 	}, []);
@@ -457,17 +455,27 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 	const renderBanners = useCallback(() => createElement(PakkiStandaloneBanners), []);
 	const renderGlobalChrome = useCallback(() => createElement(PakkiStandaloneChrome, { bridge }), [bridge]);
 
-	return createElement(PakkiApp, {
-		bridge,
-		onScrollContainerReady: handleScrollContainerReady,
-		onShownRouteCommit: commitRouteScroll,
-		renderRouteProviders,
-		renderBanners,
-		renderGlobalChrome,
-	});
+	return createElement(Fragment, null,
+		createElement(PakkiApp, {
+			bridge,
+			onScrollContainerReady: handleScrollContainerReady,
+			onShownRouteCommit: commitRouteScroll,
+			renderRouteProviders,
+			renderBanners,
+			renderGlobalChrome,
+		}),
+		showUpdatedDialog
+			? createElement(PakkiUpdatedDialog, {
+				version: PAKKI_VERSION,
+				onClosed: () => setShowUpdatedDialog(false),
+			})
+			: null,
+	);
 }
 
 async function bootPakki(): Promise<void> {
+	initPwaInstallCapture();
+	if (await resolvePwaHandoffOnBoot({ currentVersion: PAKKI_VERSION })) return;
 	if (restoreDesktopUiTempIfNeeded()) return;
 	bindReloadBroadcastChannel();
 	initLegacyDeviceLiveSync();

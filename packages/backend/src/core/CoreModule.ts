@@ -116,6 +116,7 @@ import { QueueModule } from './QueueModule.js';
 import { QueueService } from './QueueService.js';
 import { LoggerService } from './LoggerService.js';
 import { TelemetryService } from './telemetry/TelemetryService.js';
+import { PwaHandoffService } from './PwaHandoffService.js';
 
 const ALIASED_SERVICES = {
 	LoggerService, TelemetryService, AbuseReportService, AbuseReportNotificationService, AccountMoveService, AccountUpdateService,
@@ -123,7 +124,7 @@ const ALIASED_SERVICES = {
 	CustomEmojiService, DeleteAccountService, DownloadService, DriveService, EmailService, FederatedInstanceService, FetchInstanceMetadataService,
 	GlobalEventService, HashtagService, HttpRequestService, IdService, ImageProcessingService, InternalStorageService, MetaService, MfmService,
 	ModerationLogService, NoteCreateService, NoteUpdateService, NoteDeleteService, NotePiningService, NoteDraftService, NotificationService,
-	PollService, PollVoteService, SystemAccountService, PushNotificationService, QueryService, ReactionService, ReactionsBufferingService, RecapService,
+	PollService, PollVoteService, SystemAccountService, PushNotificationService, PwaHandoffService, QueryService, ReactionService, ReactionsBufferingService, RecapService,
 	RelayService, RoleService, S3Service, SignupService, WebAuthnService, UserBlockingService, CacheService, UserService, UserFollowingService,
 	UserKeypairService, UserListService, UserMutingService, UserRenoteMutingService, UserSearchService, UserSuspendService, UserAuthService,
 	VideoProcessingService, UserWebhookService, SystemWebhookService, WebhookTestService, UtilityService, FileInfoService, FlashService,

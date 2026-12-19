@@ -687,6 +687,7 @@ export type Channels = {
             notificationFlushed: () => void;
             unreadAntenna: (payload: Antenna) => void;
             newChatMessage: (payload: ChatMessage) => void;
+            readAllChatMessages: () => void;
             chatRoomInvitationReceived: (payload: ChatRoomInvitation) => void;
             readAllAnnouncements: () => void;
             myTokenRegenerated: () => void;
@@ -2098,6 +2099,10 @@ declare namespace entities {
         IPagesResponse,
         IPinRequest,
         IPinResponse,
+        IPwaHandoffConsumeRequest,
+        IPwaHandoffConsumeResponse,
+        IPwaHandoffCreateRequest,
+        IPwaHandoffCreateResponse,
         IReadAnnouncementRequest,
         IRecapAvailableResponse,
         IRecapShowRequest,
@@ -2849,6 +2854,18 @@ type IPinRequest = operations['i___pin']['requestBody']['content']['application/
 
 // @public (undocumented)
 type IPinResponse = operations['i___pin']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type IPwaHandoffConsumeRequest = operations['i___pwa-handoff___consume']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IPwaHandoffConsumeResponse = operations['i___pwa-handoff___consume']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type IPwaHandoffCreateRequest = operations['i___pwa-handoff___create']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IPwaHandoffCreateResponse = operations['i___pwa-handoff___create']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type IReadAnnouncementRequest = operations['i___read-announcement']['requestBody']['content']['application/json'];
@@ -3968,8 +3985,8 @@ type VerifyEmailRequest = operations['verify-email']['requestBody']['content']['
 // Warnings were encountered during analysis:
 //
 // src/streaming.ts:60:3 - (ae-forgotten-export) The symbol "ReconnectingWebSocket" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:238:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:253:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:239:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:254:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

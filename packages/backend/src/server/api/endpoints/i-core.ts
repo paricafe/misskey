@@ -378,4 +378,42 @@ export const iCoreEndpoints = {
 			},
 		};
 	}),
+	'i/pwa-handoff/create': defineEndpoint({
+		tags: ['account'],
+		requireCredential: true,
+		secure: true,
+		limit: { duration: ms('1min'), max: 5 },
+		res: s.obj({
+			ticket: s.str(),
+			expiresIn: s.int(),
+		}),
+		errors: {},
+	}, p.obj({
+		ui: p.en(['default', 'pakki']),
+		colorScheme: p.en(['light', 'dark']),
+	}), async (ps, me, ctx) => {
+		return await ctx.pwaHandoffService.createTicket(me.id, {
+			ui: ps.ui ?? null,
+			colorScheme: ps.colorScheme ?? null,
+		});
+	}),
+	'i/pwa-handoff/consume': defineEndpoint({
+		tags: ['account'],
+		requireCredential: false,
+		limit: { duration: ms('1min'), max: 5 },
+		res: s.obj({
+			token: s.str(),
+			ui: s.enN(['default', 'pakki']),
+			colorScheme: s.enN(['light', 'dark']),
+		}),
+		errors: {
+			invalidTicket: err('INVALID_TICKET', 'The PWA handoff ticket is invalid or expired.', 'f49c6e2c-8a59-4e92-a39d-9f4c4d8b7d11'),
+		},
+	}, p.obj({
+		ticket: p.str({ minLength: 32, maxLength: 64 }),
+	}, ['ticket']), async (ps, _me, ctx, ext) => {
+		const consumed = await ctx.pwaHandoffService.consumeTicket(ps.ticket);
+		if (consumed == null) throw new ApiError(ext.errors.invalidTicket);
+		return consumed;
+	}),
 };
