@@ -87,4 +87,91 @@ describe('MkPullToRefresh', () => {
 			scrollHost.remove();
 		}
 	});
+
+	test('does not snap pull height to zero when touched during retract animation and resumes smoothly if pulled again', async () => {
+		let now = 0;
+		vi.spyOn(performance, 'now').mockImplementation(() => now);
+		const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+		let nextRafId = 1;
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			const id = nextRafId++;
+			rafQueue.push({ id, cb });
+			return id;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+			const idx = rafQueue.findIndex(item => item.id === id);
+			if (idx >= 0) rafQueue.splice(idx, 1);
+		});
+		const stepFrame = async (timeMs: number) => {
+			now = timeMs;
+			const next = rafQueue.shift();
+			if (next) next.cb(timeMs);
+			await nextTick();
+		};
+
+		const scrollHost = document.createElement('div');
+		scrollHost.style.overflowY = 'auto';
+		scrollHost.scrollTop = 0;
+		document.body.appendChild(scrollHost);
+
+		const app = createApp({
+			render: () => h(MkPullToRefresh, { refresher: vi.fn(async () => {}) }, {
+				default: () => h('div', { 'data-content': 'true' }, 'Body'),
+			}),
+		});
+		app.mount(scrollHost);
+		await nextTick();
+
+		try {
+			const rootEl = scrollHost.firstElementChild as HTMLElement;
+			const frameHeight = () => {
+				const frame = rootEl.querySelector<HTMLElement>('[style*="--frame-min-height"]');
+				const match = frame?.getAttribute('style')?.match(/--frame-min-height:\s*(\d+)px/);
+				return match ? Number(match[1]) : 0;
+			};
+
+			// 1. Pull 120px and release -> mid-retract -> tap must not snap height to 0px and must finish retracting.
+			rootEl.dispatchEvent(makeTouchEvent('touchstart', 0));
+			window.dispatchEvent(makeTouchEvent('touchmove', 120));
+			await nextTick();
+			expect(frameHeight()).toBeGreaterThan(0);
+
+			window.dispatchEvent(new Event('touchend'));
+			await stepFrame(100);
+			const midHeight = frameHeight();
+			expect(midHeight).toBeGreaterThan(0);
+
+			rootEl.dispatchEvent(makeTouchEvent('touchstart', 50));
+			await nextTick();
+			expect(frameHeight()).toBe(midHeight);
+			window.dispatchEvent(new Event('touchend'));
+			await stepFrame(250);
+			await Promise.resolve();
+			await nextTick();
+			expect(frameHeight()).toBe(0);
+
+			// 2. Re-pulling down during retract continues smoothly from remaining distance.
+			now = 300;
+			rootEl.dispatchEvent(makeTouchEvent('touchstart', 0));
+			window.dispatchEvent(makeTouchEvent('touchmove', 120));
+			window.dispatchEvent(new Event('touchend'));
+			await stepFrame(400);
+			const heightBeforeRePull = frameHeight();
+			expect(heightBeforeRePull).toBeGreaterThan(0);
+
+			rootEl.dispatchEvent(makeTouchEvent('touchstart', 100));
+			window.dispatchEvent(makeTouchEvent('touchmove', 140));
+			await nextTick();
+			expect(frameHeight()).toBeGreaterThan(heightBeforeRePull);
+
+			window.dispatchEvent(new Event('touchend'));
+			await stepFrame(700);
+			await Promise.resolve();
+			await nextTick();
+			expect(frameHeight()).toBe(0);
+		} finally {
+			app.unmount();
+			scrollHost.remove();
+		}
+	});
 });

@@ -4,7 +4,7 @@
  */
 
 import { throttle } from 'throttle-debounce';
-import { nextTick, onActivated, onDeactivated, watch } from 'vue';
+import { nextTick, onActivated, onDeactivated, onScopeDispose, watch } from 'vue';
 import type { Ref } from 'vue';
 
 export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | null | undefined>): void {
@@ -12,18 +12,50 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 	let anchorContainerLocalY = 0;
 	let savedScrollTop = 0;
 	let ready = true;
+	let active = true;
+	let restoreGen = 0;
+	let restoreTimerId: number | null = null;
+	let lastRestoredScrollTop: number | null = null;
 
-	watch(scrollContainerRef, (el) => {
+	const cancelPendingRestore = (markReady: boolean) => {
+		restoreGen += 1;
+		if (restoreTimerId != null) {
+			window.clearTimeout(restoreTimerId);
+			restoreTimerId = null;
+		}
+		lastRestoredScrollTop = null;
+		if (markReady) {
+			ready = true;
+		}
+	};
+
+	watch(scrollContainerRef, (el, _prev, onCleanup) => {
 		if (!el) return;
 
 		const recordScrollTop = () => {
-			if (!el || !ready || !el.isConnected) return;
+			if (!el || !active || !el.isConnected) return;
+			if (!ready) {
+				if (lastRestoredScrollTop != null && Math.abs(el.scrollTop - lastRestoredScrollTop) <= 1) {
+					return;
+				}
+				cancelPendingRestore(true);
+			}
 			savedScrollTop = el.scrollTop;
 		};
 
+		const cancelRestoreOnUserInput = () => {
+			if (!active || ready) return;
+			cancelPendingRestore(true);
+			if (el.isConnected) {
+				savedScrollTop = el.scrollTop;
+			}
+		};
+
 		const captureAnchor = () => {
-			if (!el) return;
-			if (!ready) return;
+			if (!el || !active) return;
+			if (!ready) {
+				cancelPendingRestore(true);
+			}
 			if (el.isConnected) {
 				savedScrollTop = el.scrollTop;
 			}
@@ -53,9 +85,21 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 			}
 		};
 
+		const throttledCaptureAnchor = throttle(1000, captureAnchor);
 		el.addEventListener('scroll', recordScrollTop, { passive: true });
-		el.addEventListener('scroll', throttle(1000, captureAnchor), { passive: true });
+		el.addEventListener('scroll', throttledCaptureAnchor, { passive: true });
 		el.addEventListener('pointerdown', captureAnchor, { passive: true });
+		el.addEventListener('wheel', cancelRestoreOnUserInput, { passive: true });
+		el.addEventListener('touchstart', cancelRestoreOnUserInput, { passive: true });
+
+		onCleanup(() => {
+			throttledCaptureAnchor.cancel();
+			el.removeEventListener('scroll', recordScrollTop);
+			el.removeEventListener('scroll', throttledCaptureAnchor);
+			el.removeEventListener('pointerdown', captureAnchor);
+			el.removeEventListener('wheel', cancelRestoreOnUserInput);
+			el.removeEventListener('touchstart', cancelRestoreOnUserInput);
+		});
 	}, {
 		immediate: true,
 	});
@@ -71,12 +115,14 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 				if (containerRect.height > 0 || anchorRect.height > 0) {
 					const anchorContentY = scrollContainer.scrollTop + anchorRect.top - containerRect.top;
 					scrollContainer.scrollTop = anchorContentY - anchorContainerLocalY;
+					lastRestoredScrollTop = scrollContainer.scrollTop;
 					return;
 				}
 			}
 		}
 		if (savedScrollTop > 0) {
 			scrollContainer.scrollTop = savedScrollTop;
+			lastRestoredScrollTop = scrollContainer.scrollTop;
 		}
 	};
 
@@ -85,17 +131,36 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 		if (el && el.isConnected) {
 			savedScrollTop = el.scrollTop;
 		}
+		active = false;
 		ready = false;
+		cancelPendingRestore(false);
 	});
 
 	onActivated(() => {
+		active = true;
+		cancelPendingRestore(false);
+		if (!anchorId && savedScrollTop <= 0) {
+			ready = true;
+			return;
+		}
+		ready = false;
+		const gen = restoreGen;
 		restore();
 		nextTick(() => {
+			if (gen !== restoreGen || !active) return;
 			restore();
-			window.setTimeout(() => {
+			restoreTimerId = window.setTimeout(() => {
+				restoreTimerId = null;
+				if (gen !== restoreGen || !active) return;
 				restore();
+				lastRestoredScrollTop = null;
 				ready = true;
 			}, 100);
 		});
+	});
+
+	onScopeDispose(() => {
+		active = false;
+		cancelPendingRestore(false);
 	});
 }

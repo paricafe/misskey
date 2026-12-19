@@ -468,4 +468,79 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			container.remove();
 		}
 	});
+
+	test('useScrollPositionKeeper cancels delayed 100ms restore once user scrolls and clears pending timers on deactivate', async () => {
+		vi.useFakeTimers();
+		const active = ref(true);
+
+		const ScrollableStub = defineComponent({
+			name: 'ScrollableStub',
+			setup() {
+				const scrollerRef = ref<HTMLElement | null>(null);
+				useScrollPositionKeeper(scrollerRef);
+				return () => h('div', {
+					ref: scrollerRef,
+					'data-stub-scroller': 'true',
+					style: { overflowY: 'auto', height: '400px' },
+				}, [h('div', { style: { height: '2000px' } })]);
+			},
+		});
+
+		const Host = defineComponent({
+			setup() {
+				return () => h(KeepAlive, null, {
+					default: () => active.value
+						? h(ScrollableStub, { key: '/timeline' })
+						: h('div', { 'data-other-page': 'true' }),
+				});
+			},
+		});
+
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp(Host);
+		app.mount(container);
+
+		try {
+			await nextTick();
+			const scroller = container.querySelector<HTMLElement>('[data-stub-scroller="true"]')!;
+
+			// Scroll to 600px and navigate away.
+			scroller.scrollTop = 600;
+			scroller.dispatchEvent(new Event('scroll'));
+			active.value = false;
+			await nextTick();
+			scroller.scrollTop = 0;
+
+			// Return to cached page: immediately restores 600px.
+			active.value = true;
+			await nextTick();
+			expect(scroller.scrollTop).toBe(600);
+
+			// User immediately scrolls down to 720px before the 100ms restore fires.
+			scroller.scrollTop = 720;
+			scroller.dispatchEvent(new Event('scroll'));
+			vi.advanceTimersByTime(150);
+			expect(scroller.scrollTop).toBe(720);
+
+			// Navigating away and returning again restores the new 720px position.
+			active.value = false;
+			await nextTick();
+			scroller.scrollTop = 0;
+			active.value = true;
+			await nextTick();
+			expect(scroller.scrollTop).toBe(720);
+
+			// Rapidly leaving before 100ms cancels the stale timer cleanly.
+			active.value = false;
+			await nextTick();
+			scroller.scrollTop = 0;
+			vi.advanceTimersByTime(150);
+			expect(scroller.scrollTop).toBe(0);
+		} finally {
+			app.unmount();
+			container.remove();
+			vi.useRealTimers();
+		}
+	});
 });

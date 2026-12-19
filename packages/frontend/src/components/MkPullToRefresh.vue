@@ -46,6 +46,7 @@ let resolveReleaseRaf: ((completed: boolean) => void) | null = null;
 let isUnmounted = false;
 let mouseDragActive = false;
 let touchDragActive = false;
+let dragEngaged = false;
 
 const rootEl = useTemplateRef('rootEl');
 let attachedRootEl: HTMLElement | null = null;
@@ -97,6 +98,7 @@ function cancelReleaseRaf(): void {
 
 function handleMouseEnd(): void {
 	stopMouseDrag();
+	dragEngaged = false;
 	onPullRelease();
 }
 
@@ -109,12 +111,21 @@ function stopMouseDrag(): void {
 
 function handleTouchEnd(): void {
 	stopTouchDrag();
+	if (!dragEngaged && (releaseRafId != null || pullDistance.value === 0)) {
+		startScreenY = null;
+		return;
+	}
+	dragEngaged = false;
 	onPullRelease();
 }
 
 function handleTouchCancel(): void {
 	stopTouchDrag();
 	startScreenY = null;
+	if (!dragEngaged && (releaseRafId != null || pullDistance.value === 0)) {
+		return;
+	}
+	dragEngaged = false;
 	isPulledEnough.value = false;
 	void closeContent().then((completed) => {
 		if (completed) {
@@ -147,8 +158,8 @@ function moveStartByMouse(event: MouseEvent) {
 
 	stopMouseDrag();
 	cancelReleaseRaf();
-	startScreenY = getScreenY(event);
-	pullDistance.value = 0;
+	startScreenY = getScreenY(event) - pullDistance.value;
+	dragEngaged = true;
 
 	mouseDragActive = true;
 	window.addEventListener('mousemove', moving, { passive: true });
@@ -167,9 +178,8 @@ function moveStartByTouch(event: TouchEvent) {
 	lockDownScroll();
 
 	stopTouchDrag();
-	cancelReleaseRaf();
 	startScreenY = getScreenY(event);
-	pullDistance.value = 0;
+	dragEngaged = false;
 
 	touchDragActive = true;
 	window.addEventListener('touchmove', moving, { passive: true });
@@ -264,6 +274,11 @@ function moving(event: MouseEvent | TouchEvent) {
 	if ((scrollEl?.scrollTop ?? 0) > SCROLL_STOP + pullDistance.value || isHorizontalSwipeSwiping.value) {
 		stopMouseDrag();
 		stopTouchDrag();
+		if (!dragEngaged && (releaseRafId != null || pullDistance.value === 0)) {
+			startScreenY = null;
+			return;
+		}
+		dragEngaged = false;
 		pullDistance.value = 0;
 		isPulledEnough.value = false;
 		onPullRelease();
@@ -274,6 +289,14 @@ function moving(event: MouseEvent | TouchEvent) {
 		startScreenY = getScreenY(event);
 	}
 	const moveScreenY = getScreenY(event);
+
+	if (!dragEngaged) {
+		const rawDelta = moveScreenY - startScreenY;
+		if (rawDelta <= 0) return;
+		cancelReleaseRaf();
+		startScreenY -= pullDistance.value;
+		dragEngaged = true;
+	}
 
 	const moveHeight = moveScreenY - startScreenY!;
 	const clamped = Math.min(Math.max(moveHeight, 0), MAX_PULL_DISTANCE);
