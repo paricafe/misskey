@@ -1,0 +1,344 @@
+packages/misskey-js/src/autogen/types.ts
+  2c1735549742ecb1 890-934,5829-5830,10027-10028,13157-14159,14633-14634
+packages/backend/src/models/Meta.ts
+  2c1735549742ecb1 161-162
+packages/backend/src/core/telemetry/client-telemetry-aggregator.ts
+  2c1735549742ecb1 1-834
+packages/backend/src/di-symbols.ts
+  2c1735549742ecb1 51-52
+packages/backend/src/core/CoreModule.ts
+  2c1735549742ecb1 119,123
+packages/backend/src/core/telemetry/client-telemetry-schema.ts
+  2c1735549742ecb1 1-511
+packages/backend/src/server/api/endpoints/admin-telemetry.ts
+  2c1735549742ecb1 1-252
+packages/backend/src/models/_.ts
+  2c1735549742ecb1 38,92,106,191-192
+packages/misskey-js/src/autogen/endpoint.ts
+  2c1735549742ecb1 137-146,806-810
+packages/backend/src/server/api/endpoint-context.ts
+  2c1735549742ecb1 27,209
+packages/backend/src/core/telemetry/ClientTelemetryService.ts
+  2c1735549742ecb1 1-816
+packages/backend/src/server/api/ApiServerService.ts
+  2c1735549742ecb1 15,48,63-65,69-77,137-157
+packages/backend/src/models/json-schema/meta.ts
+  2c1735549742ecb1 78
+packages/backend/src/models/system-models.ts
+  2c1735549742ecb1 122-150
+packages/backend/migration/1797200000000-ClientExperienceTelemetry.js
+  2c1735549742ecb1 1-28
+packages/backend/src/boot/common.ts
+  2c1735549742ecb1 42
+packages/backend/src/server/api/endpoint-list.ts
+  2c1735549742ecb1 14,54
+packages/backend/src/core/entities/MetaEntityService.ts
+  2c1735549742ecb1 137
+packages/misskey-js/src/autogen/entities.ts
+  2c1735549742ecb1 140-149
+packages/backend/src/models/RepositoryModule.ts
+  2c1735549742ecb1 91-92
+packages/misskey-js/etc/misskey-js.api.md
+  2c1735549742ecb1 446-474,1812-1821
+packages/backend/src/core/telemetry/ClientTelemetryService.test.ts
+  2c1735549742ecb1 1-382
+packages/misskey-js/src/autogen/apiClientJSDoc.ts
+  2c1735549742ecb1 1088-1134
+packages/backend/src/server/api/endpoints/admin-meta.ts
+  2c1735549742ecb1 57,84,183-184,379-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d002e55a65038442652cb6a5c20f9c3135d8bd56",
+  "prompts": {
+    "2c1735549742ecb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eb3-bc05-7a32-80a9-d75ec96d0b5e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 7066,
+      "total_deletions": 113,
+      "accepted_lines": 6977,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/pages/admin/index.vue": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 40,
+          "accepted_lines": 40
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 57,
+          "deletions": 2,
+          "accepted_lines": 56
+        },
+        "packages/frontend/src/router.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/components/MkEmojiPickerDialog.vue": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 31,
+          "deletions": 1,
+          "accepted_lines": 31
+        },
+        "packages/backend/src/models/RepositoryModule.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/admin-telemetry.ts": {
+          "additions": 252,
+          "accepted_lines": 252
+        },
+        "packages/pakki/src/pages/admin/shared/PakkiAdminShell.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "additions": 874,
+          "deletions": 58,
+          "accepted_lines": 816
+        },
+        "locales/ja-JP.yml": {
+          "additions": 54,
+          "accepted_lines": 54
+        },
+        "packages/pakki/src/pages/admin/overview/index.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/admin-meta.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/server/api/endpoint-list.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "additions": 47,
+          "deletions": 2,
+          "accepted_lines": 47
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 214,
+          "accepted_lines": 214
+        },
+        "packages/pakki/src/note/PakkiNoteBody.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/models/Meta.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/overlays/PakkiTopBanners.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 22,
+          "deletions": 2,
+          "accepted_lines": 22
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 234,
+          "accepted_lines": 234
+        },
+        "packages/pakki/src/pages/batch5b-routes.ts": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/backend/migration/1797200000000-ClientExperienceTelemetry.js": {
+          "additions": 28,
+          "accepted_lines": 28
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 386,
+          "deletions": 4,
+          "accepted_lines": 382
+        },
+        "packages/frontend/src/components/MkNote.vue": {
+          "additions": 25,
+          "deletions": 7,
+          "accepted_lines": 20
+        },
+        "packages/backend/src/boot/common.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/shell/PakkiErrorBoundary.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/overlays/PakkiOverlayHost.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "additions": 768,
+          "deletions": 4,
+          "accepted_lines": 764
+        },
+        "packages/backend/src/models/_.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "additions": 15,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/stream.ts": {
+          "additions": 21,
+          "accepted_lines": 21
+        },
+        "packages/frontend/src/components/MkFoldableSection.vue": {
+          "additions": 8,
+          "deletions": 2,
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss": {
+          "additions": 247,
+          "accepted_lines": 247
+        },
+        "packages/frontend/src/components/MkPostFormDialog.vue": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-batch5b-config.test.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/models/json-schema/meta.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 838,
+          "deletions": 4,
+          "accepted_lines": 834
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 37,
+          "deletions": 1,
+          "accepted_lines": 37
+        },
+        "locales/zh-CN.yml": {
+          "additions": 54,
+          "accepted_lines": 54
+        },
+        "packages/frontend/src/router.definition.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "additions": 718,
+          "deletions": 4,
+          "accepted_lines": 714
+        },
+        "packages/pakki/src/note/PakkiMediaList.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/emoji/emoji-picker-controller.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkPullToRefresh.vue": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/router.ts": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
+        "packages/backend/src/di-symbols.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "additions": 107,
+          "deletions": 1,
+          "accepted_lines": 107
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 53,
+          "deletions": 6,
+          "accepted_lines": 49
+        },
+        "packages/pakki/src/ui/PakkiFolder.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/pwa-handoff.ts": {
+          "additions": 25,
+          "deletions": 5,
+          "accepted_lines": 24
+        },
+        "packages/backend/src/core/entities/MetaEntityService.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/persistent-intent-outbox.ts": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "packages/backend/src/server/api/endpoint-context.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 27,
+          "deletions": 5,
+          "accepted_lines": 24
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 1103,
+          "accepted_lines": 1103
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "additions": 10,
+          "accepted_lines": 10
+        },
+        "locales/en-US.yml": {
+          "additions": 54,
+          "accepted_lines": 54
+        },
+        "packages/backend/src/core/CoreModule.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "additions": 55,
+          "accepted_lines": 55
+        },
+        "packages/backend/src/models/system-models.ts": {
+          "additions": 29,
+          "accepted_lines": 29
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 511,
+          "accepted_lines": 511
+        },
+        "packages/pakki/src/note/PakkiNote.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 7
+        }
+      }
+    }
+  }
+}
