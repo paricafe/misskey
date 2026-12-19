@@ -1,0 +1,188 @@
+packages/frontend/test/unit/experience-telemetry.test.ts
+  2c1735549742ecb1 1-234
+packages/pakki/src/overlays/PakkiOverlayHost.ts
+  2c1735549742ecb1 8,389
+packages/pakki/src/runtime/api.ts
+  2c1735549742ecb1 9-11,18,198-206,208-210,266-273,276-278,445-446,506-507,688,710,712-717,755-758,771-774
+packages/frontend-shared/js/pwa-handoff.ts
+  2c1735549742ecb1 7,125,140-143,149-152,166-169,171-174,187-191,195
+packages/frontend-shared/js/network.ts
+  2c1735549742ecb1 6-11,457-467,484-485,499-507,517-528,629-636,702,706-709,712-713
+packages/pakki/src/emoji/emoji-picker-controller.ts
+  2c1735549742ecb1 6,26
+packages/pakki/src/overlays/PakkiTopBanners.ts
+  2c1735549742ecb1 147
+packages/pakki/src/runtime/router.ts
+  2c1735549742ecb1 14,108-110,113-118,202-203,249-251,274,462-463
+packages/frontend/src/components/MkNote.vue
+  2c1735549742ecb1 12-13,19,26-40
+packages/frontend/src/boot/common.ts
+  2c1735549742ecb1 8-14,49,94,101,379-388,422,429,436,447-454
+packages/frontend/src/utility/misskey-api.ts
+  2c1735549742ecb1 10,16,84-92,99-101,150-156,163-164
+packages/frontend/src/components/MkPullToRefresh.vue
+  2c1735549742ecb1 27,243
+packages/pakki/src/ui/PakkiFolder.ts
+  2c1735549742ecb1 129
+packages/frontend/src/components/MkEmojiPickerDialog.vue
+  2c1735549742ecb1 40-41,46-48
+packages/pakki/src/shell/PakkiErrorBoundary.ts
+  2c1735549742ecb1 7,40
+packages/frontend/src/components/MkPostFormDialog.vue
+  2c1735549742ecb1 29-30,35-37
+packages/pakki/src/note/PakkiNoteBody.ts
+  2c1735549742ecb1 162
+packages/frontend/src/stream.ts
+  2c1735549742ecb1 10,103-105,160,202,228-234,244-247,252-255
+packages/pakki/src/note/PakkiNote.ts
+  2c1735549742ecb1 6-7,34-38
+packages/pakki/src/note/PakkiMediaList.ts
+  2c1735549742ecb1 174
+packages/frontend/src/router.ts
+  2c1735549742ecb1 12,119-120,122,128,142-150
+packages/frontend/src/components/MkFoldableSection.vue
+  2c1735549742ecb1 7-8,36,58-61
+packages/pakki/src/boot.tsx
+  2c1735549742ecb1 15,19-23,91,96,483,497,573,578,581-589,632
+packages/frontend-shared/js/persistent-intent-outbox.ts
+  2c1735549742ecb1 12-16,150,587,598,608,620,637-638
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "dfd1ded0862ebaecfb295fc6bf63469dd5977ded",
+  "prompts": {
+    "2c1735549742ecb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eb3-bc05-7a32-80a9-d75ec96d0b5e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 2839,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/note/PakkiMediaList.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "accepted_lines": 107
+        },
+        "packages/pakki/src/ui/PakkiFolder.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/emoji/emoji-picker-controller.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/overlays/PakkiOverlayHost.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "accepted_lines": 47
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "accepted_lines": 214
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "accepted_lines": 234
+        },
+        "packages/pakki/src/overlays/PakkiTopBanners.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/router.ts": {
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "accepted_lines": 31
+        },
+        "packages/frontend/src/components/MkNote.vue": {
+          "accepted_lines": 20
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "accepted_lines": 764
+        },
+        "packages/frontend/src/router.definition.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkPostFormDialog.vue": {
+          "accepted_lines": 6
+        },
+        "packages/frontend-shared/js/persistent-intent-outbox.ts": {
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/components/MkFoldableSection.vue": {
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/boot.tsx": {
+          "accepted_lines": 22
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss": {
+          "accepted_lines": 247
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "accepted_lines": 714
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "accepted_lines": 49
+        },
+        "locales/en-US.yml": {
+          "accepted_lines": 54
+        },
+        "packages/pakki/src/pages/batch5b-routes.ts": {
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/components/MkPullToRefresh.vue": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/admin/shared/PakkiAdminShell.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/PakkiNote.ts": {
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/shell/PakkiErrorBoundary.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "accepted_lines": 56
+        },
+        "packages/frontend/src/stream.ts": {
+          "accepted_lines": 21
+        },
+        "packages/pakki/test/pakki-batch5b-config.test.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "accepted_lines": 24
+        },
+        "locales/zh-CN.yml": {
+          "accepted_lines": 54
+        },
+        "packages/frontend/src/router.ts": {
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/note/PakkiNoteBody.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/admin/index.vue": {
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/pages/admin/overview/index.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkEmojiPickerDialog.vue": {
+          "accepted_lines": 6
+        },
+        "locales/ja-JP.yml": {
+          "accepted_lines": 54
+        },
+        "packages/frontend-shared/js/pwa-handoff.ts": {
+          "accepted_lines": 24
+        }
+      }
+    }
+  }
+}
