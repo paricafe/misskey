@@ -159,6 +159,8 @@ import { signout } from '@/signout.js';
 import { hideAllTips as _hideAllTips, resetAllTips as _resetAllTips } from '@/tips.js';
 import { suggestReload } from '@/utility/reload-suggest.js';
 import { cloudBackup } from '@/preferences/utility.js';
+import { updateCurrentAccount } from '@/accounts.js';
+import { markAllFederatedDmRead } from '@/utility/unified-chat.js';
 
 const $i = ensureSignin();
 
@@ -210,8 +212,10 @@ function hideAllTips() {
 	os.success();
 }
 
-function readAllChatMessages() {
-	os.apiWithDialog('chat/read-all', {});
+async function readAllChatMessages() {
+	await os.apiWithDialog('chat/read-all', {});
+	markAllFederatedDmRead($i.id);
+	updateCurrentAccount({ hasUnreadChatMessages: false });
 }
 
 async function forceCloudBackup() {

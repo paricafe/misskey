@@ -52,11 +52,27 @@ function lastReadStorageKey(viewerId: string): `federatedDmLastRead:${string}` {
 	return `federatedDmLastRead:${viewerId}`;
 }
 
+function readAllStorageKey(viewerId: string): `federatedDmReadAllAt:${string}` {
+	return `federatedDmReadAllAt:${viewerId}`;
+}
+
 function readLastReadMap(viewerId: string): Record<string, number> {
 	const parsed: unknown = miLocalStorage.getItemAsJson(lastReadStorageKey(viewerId));
 	return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)
 		? parsed as Record<string, number>
 		: {};
+}
+
+function getFederatedDmReadAllAt(viewerId: string): number {
+	const raw = miLocalStorage.getItem(readAllStorageKey(viewerId));
+	const parsed = raw == null ? 0 : Number.parseInt(raw, 10);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+export function markAllFederatedDmRead(viewerId: string, at = Date.now()): void {
+	if (!viewerId || !Number.isFinite(at)) return;
+	const next = Math.max(getFederatedDmReadAllAt(viewerId), Math.trunc(at));
+	miLocalStorage.setItem(readAllStorageKey(viewerId), String(next));
 }
 
 export function markFederatedDmRead(viewerId: string, conversationKey: string, createdAt: string | number): void {
@@ -74,7 +90,8 @@ export function isFederatedDmRead(viewerId: string, conversationKey: string, cre
 	if (!viewerId) return false;
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return true;
-	return (readLastReadMap(viewerId)[conversationKey] ?? 0) >= ms;
+	const readAt = Math.max(getFederatedDmReadAllAt(viewerId), readLastReadMap(viewerId)[conversationKey] ?? 0);
+	return readAt >= ms;
 }
 
 export function getDirectMessageTransport(user: Pick<Misskey.entities.UserLite, 'host'>): ClassicChatTransport {
@@ -353,9 +370,9 @@ export async function fetchUnifiedChatHistory(
 	canLocalChat: boolean,
 ): Promise<UnifiedChatHistoryEntry[]> {
 	const [userMsgs, roomMsgs, directNotes] = await Promise.all([
-		canLocalChat ? misskeyApi('chat/history', { room: false }).catch(() => []) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
-		canLocalChat ? misskeyApi('chat/history', { room: true }).catch(() => []) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
-		misskeyApi('notes/direct-messages', { history: true, limit: 30 }).catch(() => [] as Misskey.entities.Note[]),
+		canLocalChat ? misskeyApi('chat/history', { room: false, limit: 50 }).catch(() => []) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
+		canLocalChat ? misskeyApi('chat/history', { room: true, limit: 50 }).catch(() => []) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
+		misskeyApi('notes/direct-messages', { history: true, limit: 50 }).catch(() => [] as Misskey.entities.Note[]),
 	]);
 
 	const safeNotes = Array.isArray(directNotes) ? directNotes : [];

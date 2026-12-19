@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import * as Redis from 'ioredis';
-import { Brackets, type ObjectLiteral, type SelectQueryBuilder } from 'typeorm';
+import { Brackets, In, type ObjectLiteral, type SelectQueryBuilder } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import Logger from '@/logger.js';
 import { runPostCommit } from '@/misc/post-commit.js';
@@ -18,7 +18,7 @@ import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { bindThis } from '@/decorators.js';
-import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiChatRoom, MiChatRoomMembership, MiDriveFile, MiNote, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
+import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiChatRoom, MiChatRoomMembership, MiDriveFile, MiNote, MiUser, MutingsRepository, NotesRepository, UsersRepository } from '@/models/_.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { RoleService } from '@/core/RoleService.js';
@@ -29,6 +29,8 @@ import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { CustomEmojiService } from '@/core/CustomEmojiService.js';
 import { emojiRegex } from '@/misc/emoji-regex.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
+import { CacheService } from '@/core/CacheService.js';
+import { getDirectMessageConversationKey, getSpecifiedOtherRecipientIds, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 
 export class ChatMessageAccessError extends Error {}
 
@@ -38,6 +40,7 @@ const MAX_REACTIONS_PER_MESSAGE = 100;
 const unreadKey = (userId: string) => `newChatMessagesExists:${userId}`;
 const pendingKey = (userId: string) => `pendingChatNotifications:${userId}`;
 const conversationPendingKey = (userId: string, member: string) => `pendingChatNotifications:${userId}:${member}`;
+const CANONICAL_PARTICIPANTS_SQL = 'ARRAY(SELECT DISTINCT pid::text FROM unnest(array_append("note"."visibleUserIds", "note"."userId")) AS pid ORDER BY pid::text)';
 const isCustomEmojiRegexp = /^:([\w+-]+)(?:@\.)?:$/;
 const CHAT_AVAILABILITY_MAP = {
 	available: { read: true, write: true },
@@ -86,6 +89,8 @@ export class ChatService {
 		private userFollowingService: UserFollowingService,
 		private customEmojiService: CustomEmojiService,
 		private moderationLogService: ModerationLogService,
+		@Optional() @Inject(DI.notesRepository) private notesRepository?: NotesRepository,
+		@Optional() private cacheService?: CacheService,
 	) {}
 
 	private apply1on1Where(qb: SelectQueryBuilder<MiChatMessage>, meId: MiUser['id'], otherId: MiUser['id']) {
@@ -131,10 +136,40 @@ export class ChatService {
 		});
 	}
 
+	private async removeUnreadMembers(
+		userId: MiUser['id'],
+		entries: { member: string; legacyKey?: string }[],
+		notifyWhenCleared = true,
+	): Promise<void> {
+		if (entries.length === 0) return;
+		const tx = this.redisClient.multi();
+		for (const entry of entries) {
+			const keysToDel = entry.legacyKey
+				? [entry.legacyKey, conversationPendingKey(userId, entry.member)]
+				: [conversationPendingKey(userId, entry.member)];
+			tx.del(...keysToDel);
+			tx.srem(unreadKey(userId), entry.member);
+		}
+		if (notifyWhenCleared) {
+			tx.scard(unreadKey(userId));
+		}
+		const results = await execChatBatch(tx);
+		if (!notifyWhenCleared) return;
+		let removedAny = false;
+		for (let i = 0; i < entries.length; i++) {
+			if (Number(results[i * 2 + 1]) > 0) {
+				removedAny = true;
+				break;
+			}
+		}
+		const remaining = Number(results[results.length - 1]);
+		if (removedAny && remaining === 0) {
+			this.globalEventService.publishMainStream(userId, 'readAllChatMessages');
+		}
+	}
+
 	private async clearUnreadMarker(userId: MiUser['id'], legacyKey: string, setMember: string) {
-		await execChatBatch(this.redisClient.multi()
-			.del(legacyKey, conversationPendingKey(userId, setMember))
-			.srem(unreadKey(userId), setMember));
+		await this.removeUnreadMembers(userId, [{ member: setMember, legacyKey }]);
 	}
 
 	private async getReadStateMap(type: 'room' | 'user', userId: MiUser['id'], ids: string[]): Promise<Record<string, boolean>> {
@@ -240,9 +275,45 @@ export class ChatService {
 
 	@bindThis public async readUserChatMessage(readerId: MiUser['id'], senderId: MiUser['id']): Promise<void> { await this.clearUnreadMarker(readerId, `newUserChatMessageExists:${readerId}:${senderId}`, `user:${senderId}`); }
 	@bindThis public async readRoomChatMessage(readerId: MiUser['id'], roomId: MiChatRoom['id']): Promise<void> { await this.clearUnreadMarker(readerId, `newRoomChatMessageExists:${readerId}:${roomId}`, `room:${roomId}`); }
-	@bindThis public async readAllChatMessages(readerId: MiUser['id']): Promise<void> { await this.redisClient.del(unreadKey(readerId), pendingKey(readerId)); }
+	@bindThis public async readAllChatMessages(readerId: MiUser['id']): Promise<void> {
+		await this.redisClient.del(unreadKey(readerId), pendingKey(readerId));
+		this.globalEventService.publishMainStream(readerId, 'readAllChatMessages');
+	}
 	@bindThis public async markDirectMessageUnread(recipientId: MiUser['id'], conversationKey: string, _noteId: MiNote['id']): Promise<void> { await this.redisClient.sadd(unreadKey(recipientId), conversationKey); }
 	@bindThis public async readDirectMessage(readerId: MiUser['id'], conversationKey: string): Promise<void> { await this.clearUnreadMarker(readerId, `newDirectMessageExists:${readerId}:${conversationKey}`, conversationKey); }
+
+	@bindThis
+	public async clearUserRelationshipUnread(userId: MiUser['id'], otherId: MiUser['id']): Promise<void> {
+		await this.removeUnreadMembers(userId, [
+			{ member: `user:${otherId}`, legacyKey: `newUserChatMessageExists:${userId}:${otherId}` },
+			{ member: `fed:${otherId}`, legacyKey: `newDirectMessageExists:${userId}:fed:${otherId}` },
+		]);
+	}
+
+	@bindThis
+	public async clearRoomInvitationUnread(userId: MiUser['id'], roomIds: MiChatRoom['id'][]): Promise<void> {
+		if (roomIds.length === 0) return;
+		await this.removeUnreadMembers(userId, roomIds.map(roomId => ({
+			member: `invite:${roomId}`,
+			legacyKey: `newChatRoomInvitationExists:${userId}:${roomId}`,
+		})));
+	}
+
+	@bindThis
+	public async reconcileDeletedDirectMessage(note: Pick<MiNote, 'id' | 'userId' | 'visibility' | 'visibleUserIds' | 'channelId'>): Promise<void> {
+		if (!this.notesRepository || !isDirectMessageNote(note)) return;
+		const recipientIds = getSpecifiedOtherRecipientIds(note);
+		for (const recipientId of recipientIds) {
+			const key = getDirectMessageConversationKey(note, recipientId);
+			if (!key) continue;
+			const isMarkedUnread = await this.redisClient.sismember(unreadKey(recipientId), key);
+			if (isMarkedUnread !== 1) continue;
+			const stillHasUnread = await this.hasValidDirectMessageForKey(recipientId, key);
+			if (!stillHasUnread) {
+				await this.clearUnreadMarker(recipientId, `newDirectMessageExists:${recipientId}:${key}`, key);
+			}
+		}
+	}
 
 	@bindThis public findMessageById(messageId: MiChatMessage['id']) { return this.chatMessagesRepository.findOneBy({ id: messageId }); }
 	@bindThis public findMyMessageById(userId: MiUser['id'], messageId: MiChatMessage['id']) { return this.chatMessagesRepository.findOneBy({ id: messageId, fromUserId: userId }); }
@@ -261,9 +332,29 @@ export class ChatService {
 				this.usersRepository.findOneByOrFail({ id: message.toUserId }),
 			]);
 			if (this.userEntityService.isLocalUser(fromUser)) this.globalEventService.publishChatUserStream(message.fromUserId, message.toUserId, 'deleted', message.id);
-			if (this.userEntityService.isLocalUser(toUser)) this.globalEventService.publishChatUserStream(message.toUserId, message.fromUserId, 'deleted', message.id);
+			if (this.userEntityService.isLocalUser(toUser)) {
+				this.globalEventService.publishChatUserStream(message.toUserId, message.fromUserId, 'deleted', message.id);
+				await runPostCommit(logger, `reconcile deleted 1on1 chat message ${message.id}`, async () => {
+					const remaining = await this.chatMessagesRepository.existsBy({
+						fromUserId: message.fromUserId,
+						toUserId: message.toUserId!,
+					});
+					if (!remaining) {
+						await this.readUserChatMessage(message.toUserId!, message.fromUserId);
+					}
+				});
+			}
 		} else if (message.toRoomId) {
 			this.globalEventService.publishChatRoomStream(message.toRoomId, 'deleted', message.id);
+			const roomId = message.toRoomId;
+			await runPostCommit(logger, `reconcile deleted room chat message ${message.id}`, async () => {
+				const remaining = await this.chatMessagesRepository.existsBy({ toRoomId: roomId });
+				if (remaining) return;
+				const room = await this.chatRoomsRepository.findOneBy({ id: roomId });
+				if (!room) return;
+				const members = await this.getRoomMembersWithOwner(room);
+				await Promise.all(members.map(m => this.readRoomChatMessage(m.userId, roomId)));
+			});
 		}
 	}
 
@@ -331,7 +422,210 @@ export class ChatService {
 
 	@bindThis public getUserReadStateMap(userId: MiUser['id'], otherIds: MiUser['id'][]) { return this.getReadStateMap('user', userId, otherIds); }
 	@bindThis public getRoomReadStateMap(userId: MiUser['id'], roomIds: MiChatRoom['id'][]) { return this.getReadStateMap('room', userId, roomIds); }
-	@bindThis public async hasUnreadMessages(userId: MiUser['id']) { return (await this.redisClient.scard(unreadKey(userId))) > 0; }
+
+	private async hasValidDirectMessageForKey(userId: MiUser['id'], key: string, excludedSenderIds: string[] = []): Promise<boolean> {
+		if (!this.notesRepository) return true;
+		if (key.startsWith('fed:')) {
+			const otherId = key.slice('fed:'.length);
+			if (!otherId || excludedSenderIds.includes(otherId)) return false;
+			const qb = this.notesRepository.createQueryBuilder('note')
+				.select('note.id')
+				.where('note.visibility = \'specified\'')
+				.andWhere('note.channelId IS NULL')
+				.andWhere('note.userId = :otherId', { otherId })
+				.andWhere(':meIdAsList <@ note.visibleUserIds', { meIdAsList: [userId] })
+				.andWhere('cardinality(array_remove(array_remove(note.visibleUserIds, note.userId), :meId)) = 0', { meId: userId });
+			this.queryService?.generateMutedNoteThreadQuery(qb, { id: userId });
+			return (await qb.limit(1).getOne()) != null;
+		}
+		if (key.startsWith('fedGroup:')) {
+			const participantIds = key.slice('fedGroup:'.length).split(',').filter(Boolean);
+			if (participantIds.length < 3 || !participantIds.includes(userId)) return false;
+			const qb = this.notesRepository.createQueryBuilder('note')
+				.select('note.id')
+				.where('note.visibility = \'specified\'')
+				.andWhere('note.channelId IS NULL')
+				.andWhere('note.userId != :meId', { meId: userId })
+				.andWhere(':meIdAsList <@ note.visibleUserIds', { meIdAsList: [userId] })
+				.andWhere(`${CANONICAL_PARTICIPANTS_SQL} = :canonicalIds`, { canonicalIds: participantIds });
+			if (excludedSenderIds.length > 0) {
+				qb.andWhere('note.userId NOT IN (:...excludedSenderIds)', { excludedSenderIds });
+			}
+			this.queryService?.generateMutedNoteThreadQuery(qb, { id: userId });
+			return (await qb.limit(1).getOne()) != null;
+		}
+		return false;
+	}
+
+	private async findStaleUnreadMembers(userId: MiUser['id'], members: string[]): Promise<string[]> {
+		const stale: string[] = [];
+		const userMembers: { member: string; otherId: string }[] = [];
+		const roomMembers: { member: string; roomId: string }[] = [];
+		const inviteMembers: { member: string; roomId: string }[] = [];
+		const fedMembers: { member: string; otherId: string }[] = [];
+		const fedGroupMembers: { member: string; participantIds: string[] }[] = [];
+
+		for (const member of members) {
+			if (member.startsWith('user:')) {
+				const otherId = member.slice('user:'.length);
+				if (otherId) userMembers.push({ member, otherId });
+				else stale.push(member);
+			} else if (member.startsWith('room:')) {
+				const roomId = member.slice('room:'.length);
+				if (roomId) roomMembers.push({ member, roomId });
+				else stale.push(member);
+			} else if (member.startsWith('invite:')) {
+				const roomId = member.slice('invite:'.length);
+				if (roomId) inviteMembers.push({ member, roomId });
+				else stale.push(member);
+			} else if (member.startsWith('fed:')) {
+				const otherId = member.slice('fed:'.length);
+				if (otherId) fedMembers.push({ member, otherId });
+				else stale.push(member);
+			} else if (member.startsWith('fedGroup:')) {
+				const participantIds = member.slice('fedGroup:'.length).split(',').filter(Boolean);
+				if (participantIds.length >= 3 && participantIds.includes(userId)) {
+					fedGroupMembers.push({ member, participantIds });
+				} else {
+					stale.push(member);
+				}
+			} else {
+				stale.push(member);
+			}
+		}
+
+		if (this.roleService && (userMembers.length > 0 || roomMembers.length > 0 || inviteMembers.length > 0)) {
+			const availability = await this.getChatAvailability(userId);
+			if (!availability.read) {
+				for (const item of userMembers) stale.push(item.member);
+				for (const item of roomMembers) stale.push(item.member);
+				for (const item of inviteMembers) stale.push(item.member);
+				userMembers.length = 0;
+				roomMembers.length = 0;
+				inviteMembers.length = 0;
+			}
+		}
+
+		let mutedIds = new Set<string>();
+		let blockingIds = new Set<string>();
+		if (this.cacheService && (userMembers.length > 0 || fedMembers.length > 0 || fedGroupMembers.length > 0)) {
+			const [muted, blocking] = await Promise.all([
+				this.cacheService.userMutingsCache.fetch(userId),
+				this.cacheService.userBlockingCache.fetch(userId),
+			]);
+			mutedIds = muted;
+			blockingIds = blocking;
+		}
+		const excludedSenderIds = [...new Set([...mutedIds, ...blockingIds])];
+
+		if (userMembers.length > 0 && typeof this.chatMessagesRepository?.createQueryBuilder === 'function') {
+			const activeCandidates: { member: string; otherId: string }[] = [];
+			for (const item of userMembers) {
+				if (mutedIds.has(item.otherId) || blockingIds.has(item.otherId)) {
+					stale.push(item.member);
+				} else {
+					activeCandidates.push(item);
+				}
+			}
+			if (activeCandidates.length > 0) {
+				const rows = await this.chatMessagesRepository.createQueryBuilder('message')
+					.select('DISTINCT message.fromUserId', 'fromUserId')
+					.where('message.toUserId = :userId', { userId })
+					.andWhere('message.toRoomId IS NULL')
+					.andWhere('message.fromUserId IN (:...fromUserIds)', { fromUserIds: activeCandidates.map(x => x.otherId) })
+					.getRawMany<{ fromUserId: string }>();
+				const validSenders = new Set(rows.map(r => r.fromUserId));
+				for (const item of activeCandidates) {
+					if (!validSenders.has(item.otherId)) stale.push(item.member);
+				}
+			}
+		}
+
+		if (roomMembers.length > 0
+			&& typeof this.chatRoomMembershipsRepository?.find === 'function'
+			&& typeof this.chatRoomsRepository?.find === 'function'
+			&& typeof this.chatMessagesRepository?.createQueryBuilder === 'function') {
+			const candidateRoomIds = roomMembers.map(x => x.roomId);
+			const [memberships, ownedRooms] = await Promise.all([
+				this.chatRoomMembershipsRepository.find({ select: { roomId: true }, where: { userId, roomId: In(candidateRoomIds) } }),
+				this.chatRoomsRepository.find({ select: { id: true }, where: { ownerId: userId, id: In(candidateRoomIds) } }),
+			]);
+			const accessibleRoomIds = [...new Set([...memberships.map(m => m.roomId), ...ownedRooms.map(r => r.id)])];
+			const activeRooms = new Set<string>();
+			if (accessibleRoomIds.length > 0) {
+				const rows = await this.chatMessagesRepository.createQueryBuilder('message')
+					.select('DISTINCT message.toRoomId', 'toRoomId')
+					.where('message.toRoomId IN (:...roomIds)', { roomIds: accessibleRoomIds })
+					.getRawMany<{ toRoomId: string }>();
+				for (const row of rows) {
+					if (row.toRoomId) activeRooms.add(row.toRoomId);
+				}
+			}
+			for (const item of roomMembers) {
+				if (!activeRooms.has(item.roomId)) stale.push(item.member);
+			}
+		}
+
+		if (inviteMembers.length > 0 && typeof this.chatRoomInvitationsRepository?.find === 'function') {
+			const invites = await this.chatRoomInvitationsRepository.find({
+				select: { roomId: true },
+				where: { userId, roomId: In(inviteMembers.map(x => x.roomId)), ignored: false },
+			});
+			const validInviteRooms = new Set(invites.map(i => i.roomId));
+			for (const item of inviteMembers) {
+				if (!validInviteRooms.has(item.roomId)) stale.push(item.member);
+			}
+		}
+
+		if (fedMembers.length > 0 && this.notesRepository) {
+			const activeFedCandidates: { member: string; otherId: string }[] = [];
+			for (const item of fedMembers) {
+				if (mutedIds.has(item.otherId) || blockingIds.has(item.otherId)) {
+					stale.push(item.member);
+				} else {
+					activeFedCandidates.push(item);
+				}
+			}
+			if (activeFedCandidates.length > 0) {
+				const qb = this.notesRepository.createQueryBuilder('note')
+					.select('DISTINCT note.userId', 'userId')
+					.where('note.visibility = \'specified\'')
+					.andWhere('note.channelId IS NULL')
+					.andWhere('note.userId IN (:...senderIds)', { senderIds: activeFedCandidates.map(x => x.otherId) })
+					.andWhere(':meIdAsList <@ note.visibleUserIds', { meIdAsList: [userId] })
+					.andWhere('cardinality(array_remove(array_remove(note.visibleUserIds, note.userId), :meId)) = 0', { meId: userId });
+				this.queryService?.generateMutedNoteThreadQuery(qb, { id: userId });
+				const rows = await qb.getRawMany<{ userId: string }>();
+				const validSenders = new Set(rows.map(r => r.userId));
+				for (const item of activeFedCandidates) {
+					if (!validSenders.has(item.otherId)) stale.push(item.member);
+				}
+			}
+		}
+
+		if (fedGroupMembers.length > 0 && this.notesRepository) {
+			for (const item of fedGroupMembers) {
+				const exists = await this.hasValidDirectMessageForKey(userId, item.member, excludedSenderIds);
+				if (!exists) stale.push(item.member);
+			}
+		}
+
+		return stale;
+	}
+
+	@bindThis
+	public async hasUnreadMessages(userId: MiUser['id']) {
+		if (typeof this.redisClient.smembers !== 'function') {
+			return (await this.redisClient.scard(unreadKey(userId))) > 0;
+		}
+		const members = await this.redisClient.smembers(unreadKey(userId));
+		if (members.length === 0) return false;
+		const stale = await this.findStaleUnreadMembers(userId, members);
+		if (stale.length > 0) {
+			await this.removeUnreadMembers(userId, stale.map(member => ({ member })), false);
+		}
+		return members.length > stale.length;
+	}
 
 	@bindThis
 	public async createRoom(owner: MiUser, params: Partial<{ name: string; description: string }>) {

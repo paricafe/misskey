@@ -26,6 +26,12 @@ import { isQuote, isRenote } from '@/misc/is-renote.js';
 import { shouldCountRenote } from '@/misc/should-count-renote.js';
 import { resolveNoteMentions } from '@/misc/resolve-note-mentions.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
+import { ChatService } from '@/core/ChatService.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { runPostCommit } from '@/misc/post-commit.js';
+import Logger from '@/logger.js';
+
+const logger = new Logger('note-delete');
 
 @Injectable()
 export class NoteDeleteService {
@@ -50,6 +56,7 @@ export class NoteDeleteService {
 		private remoteUserResolveService: RemoteUserResolveService,
 		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 		@Optional() private channelFederationService?: ChannelFederationService,
+		@Optional() private chatService?: ChatService,
 	) {}
 
 	async delete(user: Pick<MiUser, 'id' | 'uri' | 'host' | 'isBot'>, note: MiNote, quiet = false, deleter?: MiUser) {
@@ -95,6 +102,10 @@ export class NoteDeleteService {
 		}
 
 		this.searchService.unindexNote(note);
+		if (this.chatService && isDirectMessageNote(note)) {
+			await runPostCommit(logger, `reconcile deleted direct message ${note.id}`,
+				() => this.chatService!.reconcileDeletedDirectMessage(note));
+		}
 		if (deleter && note.userId !== deleter.id) {
 			const author = await this.usersRepository.findOneByOrFail({ id: note.userId });
 			this.moderationLogService.log(deleter, 'deleteNote', { noteId: note.id, noteUserId: note.userId, noteUserUsername: author.username, noteUserHost: author.host, note });

@@ -23,6 +23,7 @@ function createService() {
 			sadd(key: string, member: string) { commands.push(() => sadd(key, member)); return this; },
 			srem(key: string, member: string) { commands.push(() => Number(sets.get(key)?.delete(member) ?? false)); return this; },
 			sismember(key: string, member: string) { commands.push(() => isMember(key, member)); return this; },
+			scard(key: string) { commands.push(() => sets.get(key)?.size ?? 0); return this; },
 			expire(key: string, seconds: number) { commands.push(() => expire(key, seconds)); return this; },
 			del(...keys: string[]) { commands.push(() => keys.forEach(key => sets.delete(key))); return this; },
 			exec: vi.fn(async () => commands.map(run => [null, run()])),
@@ -31,6 +32,8 @@ function createService() {
 
 	const redisClient = {
 		sadd,
+		sismember: vi.fn(async (key: string, member: string) => isMember(key, member)),
+		smembers: vi.fn(async (key: string) => [...(sets.get(key) ?? [])]),
 		scard: (key: string) => sets.get(key)?.size ?? 0,
 		smismember: vi.fn(async (key: string, members: string[]) => members.map(member => isMember(key, member))),
 		del: vi.fn(async (...keys: string[]) => { for (const key of keys) sets.delete(key); }),
@@ -90,6 +93,8 @@ describe('ChatService unread state', () => {
 		await vi.advanceTimersByTimeAsync(1000);
 		if (scope === 'room') await service.readRoomChatMessage('alice', 'chat');
 		else await service.readAllChatMessages('alice');
+		expect(publishMainStream.mock.calls).toEqual([['alice', 'readAllChatMessages']]);
+		publishMainStream.mockClear();
 		await send();
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(publishMainStream.mock.calls).toEqual([['bob', 'newChatMessage', { id: 'm1' }]]);
@@ -108,6 +113,7 @@ describe('ChatService unread state', () => {
 		const { service, send, packMessageDetailed, publishMainStream, pushNotification } = createService();
 		await send();
 		await service.readRoomChatMessage('bob', 'chat');
+		publishMainStream.mockClear();
 		packMessageDetailed.mockImplementationOnce(async message => {
 			if (scope === 'room') await service.readRoomChatMessage('alice', 'chat');
 			else await service.readAllChatMessages('alice');
@@ -115,7 +121,7 @@ describe('ChatService unread state', () => {
 		});
 		await vi.advanceTimersByTimeAsync(3000);
 		expect(packMessageDetailed).toHaveBeenCalledOnce();
-		expect(publishMainStream).not.toHaveBeenCalled();
+		expect(publishMainStream.mock.calls).toEqual([['alice', 'readAllChatMessages']]);
 		expect(pushNotification).not.toHaveBeenCalled();
 	});
 
@@ -162,5 +168,145 @@ describe('ChatService unread state', () => {
 		await send();
 		await vi.advanceTimersByTimeAsync(3000);
 		expect(log).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', error }));
+	});
+
+	test('reconciles stale unread markers across local chat, rooms, invitations, and direct notes', async () => {
+		const { service, sets } = createService();
+		sets.set('newChatMessagesExists:alice', new Set([
+			'user:mutedUser',
+			'user:blockedUser',
+			'user:deletedUser',
+			'user:activeUser',
+			'room:deletedRoom',
+			'room:emptyRoom',
+			'room:activeRoom',
+			'invite:staleInvite',
+			'invite:activeInvite',
+			'fed:mutedUser',
+			'fed:deletedFedUser',
+			'fed:activeFedUser',
+			'fedGroup:alice,bob,carol',
+			'fedGroup:alice,dave,erin',
+			'legacy-corrupt-entry',
+		]));
+
+		const makeQueryBuilder = (rawRows: unknown[], oneResult: unknown = null) => {
+			const qb = {
+				select: vi.fn().mockReturnThis(),
+				where: vi.fn().mockReturnThis(),
+				andWhere: vi.fn().mockReturnThis(),
+				limit: vi.fn().mockReturnThis(),
+				getRawMany: vi.fn(async () => rawRows),
+				getOne: vi.fn(async () => oneResult),
+			};
+			return qb;
+		};
+
+		const chatMsgQbCalls: unknown[][] = [
+			[{ fromUserId: 'activeUser' }],
+			[{ toRoomId: 'activeRoom' }],
+		];
+		const noteQbQueue = [
+			makeQueryBuilder([{ userId: 'activeFedUser' }]),
+			makeQueryBuilder([], { id: 'dm-group-note' }),
+			makeQueryBuilder([], null),
+		];
+
+		Object.assign(service, {
+			roleService: { getUserPolicies: vi.fn(async () => ({ chatAvailability: 'available' })) },
+			cacheService: {
+				userMutingsCache: { fetch: vi.fn(async () => new Set(['mutedUser'])) },
+				userBlockingCache: { fetch: vi.fn(async () => new Set(['blockedUser'])) },
+			},
+			queryService: { generateMutedNoteThreadQuery: vi.fn() },
+			chatMessagesRepository: {
+				createQueryBuilder: vi.fn(() => makeQueryBuilder(chatMsgQbCalls.shift() ?? [])),
+			},
+			chatRoomMembershipsRepository: {
+				find: vi.fn(async () => [{ roomId: 'emptyRoom' }, { roomId: 'activeRoom' }]),
+			},
+			chatRoomsRepository: {
+				find: vi.fn(async () => []),
+			},
+			chatRoomInvitationsRepository: {
+				find: vi.fn(async () => [{ roomId: 'activeInvite' }]),
+			},
+			notesRepository: {
+				createQueryBuilder: vi.fn(() => noteQbQueue.shift() ?? makeQueryBuilder([])),
+			},
+		});
+
+		expect(await service.hasUnreadMessages('alice')).toBe(true);
+		expect([...(sets.get('newChatMessagesExists:alice') ?? [])].sort()).toEqual([
+			'fed:activeFedUser',
+			'fedGroup:alice,bob,carol',
+			'invite:activeInvite',
+			'room:activeRoom',
+			'user:activeUser',
+		]);
+	});
+
+	test('clears local chat unread markers when chatAvailability is unavailable while preserving valid federated DM unread', async () => {
+		const { service, sets } = createService();
+		sets.set('newChatMessagesExists:alice', new Set(['user:bob', 'room:r1', 'invite:r2', 'fed:remote']));
+		Object.assign(service, {
+			roleService: { getUserPolicies: vi.fn(async () => ({ chatAvailability: 'unavailable' })) },
+			cacheService: {
+				userMutingsCache: { fetch: vi.fn(async () => new Set<string>()) },
+				userBlockingCache: { fetch: vi.fn(async () => new Set<string>()) },
+			},
+			queryService: { generateMutedNoteThreadQuery: vi.fn() },
+			notesRepository: {
+				createQueryBuilder: vi.fn(() => ({
+					select: vi.fn().mockReturnThis(),
+					where: vi.fn().mockReturnThis(),
+					andWhere: vi.fn().mockReturnThis(),
+					getRawMany: vi.fn(async () => [{ userId: 'remote' }]),
+				})),
+			},
+		});
+
+		expect(await service.hasUnreadMessages('alice')).toBe(true);
+		expect([...(sets.get('newChatMessagesExists:alice') ?? [])]).toEqual(['fed:remote']);
+	});
+
+	test('clears relationship and invitation unread markers and notifies when last unread is cleared', async () => {
+		const { service, sets, publishMainStream } = createService();
+		sets.set('newChatMessagesExists:alice', new Set(['user:bob', 'fed:bob', 'invite:r1']));
+
+		await service.clearUserRelationshipUnread('alice', 'bob');
+		expect([...(sets.get('newChatMessagesExists:alice') ?? [])]).toEqual(['invite:r1']);
+		expect(publishMainStream).not.toHaveBeenCalled();
+
+		await service.clearRoomInvitationUnread('alice', ['r1']);
+		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
+		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllChatMessages');
+	});
+
+	test('reconciles deleted direct message unread when no remaining visible note exists in that conversation', async () => {
+		const { service, sets, publishMainStream } = createService();
+		sets.set('newChatMessagesExists:alice', new Set(['fed:bob']));
+		Object.assign(service, {
+			queryService: { generateMutedNoteThreadQuery: vi.fn() },
+			notesRepository: {
+				createQueryBuilder: vi.fn(() => ({
+					select: vi.fn().mockReturnThis(),
+					where: vi.fn().mockReturnThis(),
+					andWhere: vi.fn().mockReturnThis(),
+					limit: vi.fn().mockReturnThis(),
+					getOne: vi.fn(async () => null),
+				})),
+			},
+		});
+
+		await service.reconcileDeletedDirectMessage({
+			id: 'n1',
+			userId: 'bob',
+			visibility: 'specified',
+			visibleUserIds: ['alice'],
+			channelId: null,
+		});
+		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
+		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllChatMessages');
 	});
 });

@@ -28,6 +28,7 @@ import { makeHotkey } from '@/utility/hotkey.js';
 import { addCustomEmoji, removeCustomEmojis, updateCustomEmojis } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
+import { markAllFederatedDmRead } from '@/utility/unified-chat.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
@@ -381,6 +382,11 @@ export async function mainBoot() {
 			main.on('newChatMessage', () => {
 				updateCurrentAccount({ hasUnreadChatMessages: true });
 				sound.playMisskeySfx('chatMessage');
+			});
+
+			main.on('readAllChatMessages', () => {
+				if ($i) markAllFederatedDmRead($i.id);
+				updateCurrentAccount({ hasUnreadChatMessages: false });
 			});
 
 			main.on('mention', note => {

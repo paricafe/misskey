@@ -141,7 +141,6 @@ export const chatEndpoints = {
 		return await ctx.chatEntityService.packMessagesLiteFor1on1(messages);
 	}),
 	'chat/read-all': defineEndpoint({ tags: ['chat'], requireCredential: true, kind: 'write:chat', errors: {} }, p.obj({}), async (_ps, me, ctx) => {
-		await ctx.chatService.checkChatAvailability(me.id, 'read');
 		await ctx.chatService.readAllChatMessages(me.id);
 	}),
 	'chat/rooms/create': defineEndpoint({

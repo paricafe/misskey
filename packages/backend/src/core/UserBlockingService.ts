@@ -25,11 +25,13 @@ import { bindThis } from '@/decorators.js';
 import { CacheService } from '@/core/CacheService.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
 import { UserListService } from '@/core/UserListService.js';
+import type { ChatService } from '@/core/ChatService.js';
 
 @Injectable()
 export class UserBlockingService implements OnModuleInit {
 	private logger: Logger;
 	private userFollowingService: UserFollowingService;
+	private chatService?: ChatService;
 
 	constructor(
 		private moduleRef: ModuleRef,
@@ -49,6 +51,7 @@ export class UserBlockingService implements OnModuleInit {
 
 	onModuleInit() {
 		this.userFollowingService = this.moduleRef.get('UserFollowingService');
+		this.chatService = this.moduleRef.get('ChatService', { strict: false });
 	}
 
 	private async invalidateBlockingCache(blockerId: string, blockeeId: string, event: 'blockingCreated' | 'blockingDeleted') {
@@ -62,7 +65,7 @@ export class UserBlockingService implements OnModuleInit {
 
 	@bindThis
 	public async block(blocker: MiUser, blockee: MiUser, silent = false) {
-		const { insertedBlocking, cancelledRequests, removedFollowings, removedListIds } = await this.blockingsRepository.manager.transaction(async em => {
+		const { insertedBlocking, cancelledRequests, removedFollowings, removedListIds, removedInvitesForBlockee, removedInvitesForBlocker } = await this.blockingsRepository.manager.transaction(async em => {
 			await acquireUserPairLock(em, blocker.id, blockee.id);
 			const reqRepo = em.getRepository(MiFollowRequest);
 			const followingRepo = em.getRepository(MiFollowing);
@@ -102,13 +105,19 @@ export class UserBlockingService implements OnModuleInit {
 			}
 
 			const removedListIds = await this.userListService.removeMemberFromAllLists(em, blockee, blocker);
-			await this.removeRoomInvitations(em, blocker, blockee);
-			await this.removeRoomInvitations(em, blockee, blocker);
-			return { insertedBlocking: createdBlocking, cancelledRequests: cancelled, removedFollowings: removed, removedListIds };
+			const removedInvitesForBlockee = await this.removeRoomInvitations(em, blocker, blockee);
+			const removedInvitesForBlocker = await this.removeRoomInvitations(em, blockee, blocker);
+			return { insertedBlocking: createdBlocking, cancelledRequests: cancelled, removedFollowings: removed, removedListIds, removedInvitesForBlockee, removedInvitesForBlocker };
 		});
 
 		await Promise.all([
 			this.invalidateBlockingCache(blocker.id, blockee.id, 'blockingCreated'),
+			runPostCommit(this.logger, `clear chat unread ${blocker.id} -> ${blockee.id}`,
+				() => this.chatService?.clearUserRelationshipUnread(blocker.id, blockee.id) ?? Promise.resolve(), true),
+			...(removedInvitesForBlockee.length > 0 ? [runPostCommit(this.logger, `clear blocked room invitation unread for ${blockee.id}`,
+				() => this.chatService?.clearRoomInvitationUnread(blockee.id, removedInvitesForBlockee) ?? Promise.resolve(), true)] : []),
+			...(removedInvitesForBlocker.length > 0 ? [runPostCommit(this.logger, `clear blocked room invitation unread for ${blocker.id}`,
+				() => this.chatService?.clearRoomInvitationUnread(blocker.id, removedInvitesForBlocker) ?? Promise.resolve(), true)] : []),
 			...removedListIds.map(listId => runPostCommit(this.logger, `remove ${blocker.id} from list ${listId}`,
 				() => this.userListService.notifyMemberRemoved(listId, blocker.id), true)),
 			...cancelledRequests.map(item => runPostCommit(this.logger, `cancel request ${item.request.id}`,
@@ -156,10 +165,15 @@ export class UserBlockingService implements OnModuleInit {
 	}
 
 	@bindThis
-	private async removeRoomInvitations(em: EntityManager, roomOwner: MiUser, user: MiUser) {
+	private async removeRoomInvitations(em: EntityManager, roomOwner: MiUser, user: MiUser): Promise<MiChatRoom['id'][]> {
 		const rooms = await em.getRepository(MiChatRoom).find({ select: { id: true }, where: { ownerId: roomOwner.id } });
-		if (rooms.length === 0) return;
-		await em.getRepository(MiChatRoomInvitation).delete({ roomId: In(rooms.map(room => room.id)), userId: user.id });
+		if (rooms.length === 0) return [];
+		const invitationRepo = em.getRepository(MiChatRoomInvitation);
+		const roomIds = rooms.map(room => room.id);
+		const invitations = await invitationRepo.find({ select: { id: true, roomId: true }, where: { roomId: In(roomIds), userId: user.id } });
+		if (invitations.length === 0) return [];
+		await invitationRepo.delete({ id: In(invitations.map(inv => inv.id)) });
+		return invitations.map(inv => inv.roomId);
 	}
 
 	@bindThis

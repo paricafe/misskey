@@ -116,7 +116,8 @@ import { useRouter } from '@/router.js';
 import MkInfo from '@/components/MkInfo.vue';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { instance } from '@/instance.js';
-import { updateCurrentAccount } from '@/accounts.js';
+import { refreshCurrentAccount } from '@/accounts.js';
+import { store } from '@/store.js';
 import {
 	applyUnifiedReactionUpdate,
 	buildGroupEntryTitle,
@@ -152,6 +153,7 @@ const canFetchMore = ref(false);
 const canFetchMoreChat = ref(false);
 const canFetchMoreDirect = ref(false);
 const user = ref<Misskey.entities.UserDetailed | null>(null);
+const directParticipantIds = ref<string[]>([]);
 const directPeers = ref<Misskey.entities.UserLite[]>([]);
 const room = ref<Misskey.entities.ChatRoom | null>(null);
 const connection = ref<Misskey.IChannelConnection<Misskey.Channels['chatUser']> | Misskey.IChannelConnection<Misskey.Channels['chatRoom']> | null>(null);
@@ -161,8 +163,8 @@ const timelineEl = useTemplateRef('timelineEl');
 
 const canLocalChat = computed(() => $i.policies.chatAvailability !== 'unavailable');
 const isFederated = computed(() => user.value != null && getDirectMessageTransport(user.value) === 'federated');
-const isDirectGroup = computed(() => directPeers.value.length >= 2);
-const directPeerIds = computed(() => directPeers.value.map(u => u.id).sort());
+const isDirectGroup = computed(() => directParticipantIds.value.length >= 2);
+const directPeerIds = computed(() => directParticipantIds.value);
 const directPeersMap = computed(() => new Map<string, Misskey.entities.UserLite>(directPeers.value.map(u => [u.id, u])));
 const hasFederatedParticipant = computed(() => isFederated.value || directPeers.value.some(u => u.host != null));
 const showOtherUnavailableWarn = computed(() => (
@@ -246,10 +248,17 @@ function onMainMention(note: Misskey.entities.Note) {
 	markFederatedDmRead($i.id, readKey, unified.createdAt);
 
 	if (note.userId !== $i.id && !window.document.hidden && isActivated) {
-		updateCurrentAccount({ hasUnreadChatMessages: false });
 		void misskeyApi('notes/direct-messages', isDirectGroup.value
 			? { participantIds: directPeerIds.value, limit: 1 }
-			: { userId: user.value!.id, limit: 1 }).catch(() => {});
+			: { userId: user.value!.id, limit: 1 }).then(() => {
+			syncUnreadBadgeIfNonRealtime();
+		}).catch(() => {});
+	}
+}
+
+function syncUnreadBadgeIfNonRealtime() {
+	if (!store.s.realtimeMode && $i.hasUnreadChatMessages) {
+		void refreshCurrentAccount().catch(() => {});
 	}
 }
 
@@ -265,6 +274,7 @@ async function initialize() {
 	canFetchMoreChat.value = false;
 	canFetchMoreDirect.value = false;
 	user.value = null;
+	directParticipantIds.value = [];
 	directPeers.value = [];
 	room.value = null;
 	connection.value?.dispose();
@@ -276,29 +286,27 @@ async function initialize() {
 	const resolvedUserId = props.userId ?? (parsedParticipantIds.length === 1 ? parsedParticipantIds[0] : undefined);
 
 	if (parsedParticipantIds.length >= 2) {
-		const users = await misskeyApi('users/show', { userIds: parsedParticipantIds }).catch(err => {
-			fetchError.value = toFetchError(err);
-			return null;
-		});
-		if (users == null) {
-			initializing.value = false;
-			return;
-		}
-		const others = users.filter(u => u.id !== $i.id);
-		if (others.length === 0) {
-			fetchError.value = 'notFound';
-			initializing.value = false;
-			return;
-		}
-		const otherIds = others.map(u => u.id).sort();
-		const notes = await misskeyApi('notes/direct-messages', { participantIds: otherIds, limit: LIMIT }).catch(err => {
-			fetchError.value = toFetchError(err);
-			return null;
-		});
+		const [users, notes] = await Promise.all([
+			misskeyApi('users/show', { userIds: parsedParticipantIds }).catch(err => {
+				fetchError.value = toFetchError(err);
+				return null;
+			}),
+			misskeyApi('notes/direct-messages', { participantIds: parsedParticipantIds, limit: LIMIT }).catch(err => {
+				fetchError.value = toFetchError(err);
+				return null;
+			}),
+		]);
 		if (notes == null) {
 			initializing.value = false;
 			return;
 		}
+		const others = (users ?? []).filter(u => u.id !== $i.id);
+		if (others.length === 0 && notes.length === 0) {
+			fetchError.value = 'notFound';
+			initializing.value = false;
+			return;
+		}
+		directParticipantIds.value = parsedParticipantIds;
 		directPeers.value = others;
 		const peersMap = new Map<string, Misskey.entities.UserLite>(others.map(u => [u.id, u]));
 		const ordered = notes.map(n => noteToUnifiedMessage(n, $i, peersMap)).reverse();
@@ -306,9 +314,9 @@ async function initialize() {
 		canFetchMore.value = notes.length === LIMIT;
 		canFetchMoreDirect.value = notes.length === LIMIT;
 		if (ordered.length > 0) {
-			markFederatedDmRead($i.id, getReadStateKeyForOtherIds(otherIds), ordered[ordered.length - 1]!.createdAt);
+			markFederatedDmRead($i.id, getReadStateKeyForOtherIds(parsedParticipantIds), ordered[ordered.length - 1]!.createdAt);
 		}
-		updateCurrentAccount({ hasUnreadChatMessages: false });
+		syncUnreadBadgeIfNonRealtime();
 		subscribeMainMentions();
 	} else if (resolvedUserId) {
 		const targetUser = await misskeyApi('users/show', { userId: resolvedUserId }).catch(err => {
@@ -341,7 +349,7 @@ async function initialize() {
 			if (ordered.length > 0) {
 				markFederatedDmRead($i.id, targetUser.id, ordered[ordered.length - 1]!.createdAt);
 			}
-			updateCurrentAccount({ hasUnreadChatMessages: false });
+			syncUnreadBadgeIfNonRealtime();
 			subscribeMainMentions();
 		} else {
 			const [chatRes, directRes] = await Promise.allSettled([
@@ -373,7 +381,7 @@ async function initialize() {
 			canFetchMoreChat.value = chatRes.status === 'fulfilled' && chatRes.value.length === LIMIT;
 			canFetchMoreDirect.value = directRes.status === 'fulfilled' && directRes.value.length === LIMIT;
 			canFetchMore.value = canFetchMoreChat.value || canFetchMoreDirect.value;
-			updateCurrentAccount({ hasUnreadChatMessages: false });
+			syncUnreadBadgeIfNonRealtime();
 
 			if (canLocalChat.value) {
 				connection.value = useStream().useChannel('chatUser', {
@@ -432,6 +440,7 @@ async function initialize() {
 		if (messages.value.length === LIMIT) {
 			canFetchMore.value = true;
 		}
+		syncUnreadBadgeIfNonRealtime();
 
 		connection.value = useStream().useChannel('chatRoom', {
 			roomId: room.value.id,

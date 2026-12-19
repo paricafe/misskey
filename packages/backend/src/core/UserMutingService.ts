@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { In } from 'typeorm';
 import type { MutingsRepository, MiMuting } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
@@ -12,6 +12,11 @@ import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { CacheService } from '@/core/CacheService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
+import { ChatService } from '@/core/ChatService.js';
+import { runPostCommit } from '@/misc/post-commit.js';
+import Logger from '@/logger.js';
+
+const logger = new Logger('user-mute');
 
 @Injectable()
 export class UserMutingService {
@@ -20,6 +25,7 @@ export class UserMutingService {
 		private idService: IdService,
 		private cacheService: CacheService,
 		private globalEventService: GlobalEventService,
+		@Optional() private chatService?: ChatService,
 	) {}
 
 	@bindThis
@@ -27,6 +33,10 @@ export class UserMutingService {
 		await this.mutingsRepository.insert({ id: this.idService.gen(), expiresAt: expiresAt ?? null, muterId: user.id, muteeId: target.id });
 		await this.cacheService.userMutingsCache.delete(user.id).catch(() => {});
 		this.globalEventService.publishInternalEvent('mute', { muterId: user.id, muteeId: target.id });
+		if (this.chatService) {
+			await runPostCommit(logger, `clear chat unread on mute ${user.id} -> ${target.id}`,
+				() => this.chatService!.clearUserRelationshipUnread(user.id, target.id), true);
+		}
 	}
 
 	@bindThis

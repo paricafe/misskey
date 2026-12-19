@@ -34,13 +34,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkFoldableSection>
 		<template #header>{{ i18n.ts._chat.history }}</template>
 
-		<MkChatHistories/>
+		<MkChatHistories :key="props.refreshKey"/>
 	</MkFoldableSection>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import XMessage from './XMessage.vue';
 import type { NormalizedChatMessage } from '@/utility/unified-chat.js';
 import MkButton from '@/components/MkButton.vue';
@@ -49,13 +49,18 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { ensureSignin } from '@/i.js';
 import { useRouter } from '@/router.js';
 import * as os from '@/os.js';
-import { updateCurrentAccount } from '@/accounts.js';
 import { instance } from '@/instance.js';
 import MkInput from '@/components/MkInput.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkChatHistories from '@/components/MkChatHistories.vue';
 import { searchUnifiedChatMessages } from '@/utility/unified-chat.js';
+
+const props = withDefaults(defineProps<{
+	refreshKey?: number;
+}>(), {
+	refreshKey: 0,
+});
 
 const $i = ensureSignin();
 
@@ -127,10 +132,6 @@ async function search() {
 	});
 	searched.value = true;
 }
-
-onMounted(() => {
-	updateCurrentAccount({ hasUnreadChatMessages: false });
-});
 </script>
 
 <style lang="scss" module>

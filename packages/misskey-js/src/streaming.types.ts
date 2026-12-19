@@ -52,6 +52,7 @@ export type Channels = {
 			notificationFlushed: () => void;
 			unreadAntenna: (payload: Antenna) => void;
 			newChatMessage: (payload: ChatMessage) => void;
+			readAllChatMessages: () => void;
 			chatRoomInvitationReceived: (payload: ChatRoomInvitation) => void;
 			readAllAnnouncements: () => void;
 			myTokenRegenerated: () => void;

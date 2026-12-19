@@ -39,8 +39,16 @@ import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { useRouter } from '@/router.js';
+import { ensureSignin } from '@/i.js';
+import { store } from '@/store.js';
+import { refreshCurrentAccount } from '@/accounts.js';
 import MkFolder from '@/components/MkFolder.vue';
 
+const emit = defineEmits<{
+	(ev: 'updated', count: number): void;
+}>();
+
+const $i = ensureSignin();
 const router = useRouter();
 
 const fetching = ref(true);
@@ -52,6 +60,7 @@ async function fetchInvitations() {
 	const res = await misskeyApi('chat/rooms/invitations/inbox');
 
 	invitations.value = res;
+	emit('updated', res.length);
 
 	fetching.value = false;
 }
@@ -60,6 +69,12 @@ async function join(invitation: Misskey.entities.ChatRoomInvitation) {
 	await misskeyApi('chat/rooms/join', {
 		roomId: invitation.room.id,
 	});
+
+	invitations.value = invitations.value.filter(i => i.id !== invitation.id);
+	emit('updated', invitations.value.length);
+	if (!store.s.realtimeMode && $i.hasUnreadChatMessages) {
+		void refreshCurrentAccount().catch(() => {});
+	}
 
 	router.push('/chat/room/:roomId', {
 		params: {
@@ -74,6 +89,10 @@ async function ignore(invitation: Misskey.entities.ChatRoomInvitation) {
 	});
 
 	invitations.value = invitations.value.filter(i => i.id !== invitation.id);
+	emit('updated', invitations.value.length);
+	if (!store.s.realtimeMode && $i.hasUnreadChatMessages) {
+		void refreshCurrentAccount().catch(() => {});
+	}
 }
 
 onMounted(() => {
