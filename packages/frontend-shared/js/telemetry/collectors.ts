@@ -502,3 +502,36 @@ export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'r
 		window.removeEventListener('unhandledrejection', onUnhandledRejection);
 	};
 }
+
+export function startResourceFootprintCollector(
+	cb: Pick<CollectorCallbacks, 'recordHistogram'>,
+): () => void {
+	if (typeof window === 'undefined') return () => {};
+
+	const sampleHeap = () => {
+		if (window.document.visibilityState !== 'visible') return;
+		const perf = typeof performance !== 'undefined'
+			? (performance as Performance & { memory?: { usedJSHeapSize?: number } })
+			: undefined;
+		const usedBytes = perf?.memory?.usedJSHeapSize;
+		if (typeof usedBytes === 'number' && Number.isFinite(usedBytes) && usedBytes > 0) {
+			cb.recordHistogram('js_heap_mb', 'global', Math.round(usedBytes / (1024 * 1024)));
+		}
+	};
+
+	sampleHeap();
+	const heapTimer = window.setInterval(sampleHeap, 60_000);
+
+	// Sample origin IndexedDB/CacheStorage footprint once on startup (supported across Chrome/Safari/Firefox)
+	if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.estimate === 'function') {
+		void navigator.storage.estimate().then((est) => {
+			if (typeof est.usage === 'number' && Number.isFinite(est.usage) && est.usage >= 0) {
+				cb.recordHistogram('storage_usage_mb', 'global', Math.round(est.usage / (1024 * 1024)));
+			}
+		}).catch(() => undefined);
+	}
+
+	return () => {
+		window.clearInterval(heapTimer);
+	};
+}

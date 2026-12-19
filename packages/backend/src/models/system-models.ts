@@ -123,7 +123,7 @@ export class MiRegistryItem {
 @Index('IDX_client_telemetry_histogram_hourly_metric_bucketHour', ['metric', 'bucketHour'])
 export class MiClientTelemetryHistogramHourly {
 	@PrimaryColumn('timestamp with time zone', { primaryKeyConstraintName: 'PK_client_telemetry_histogram_hourly' }) public bucketHour: Date;
-	@PrimaryColumn('varchar', { length: 16, primaryKeyConstraintName: 'PK_client_telemetry_histogram_hourly' }) public client: string;
+	@PrimaryColumn('varchar', { length: 24, primaryKeyConstraintName: 'PK_client_telemetry_histogram_hourly' }) public client: string;
 	@PrimaryColumn('varchar', { length: 32, primaryKeyConstraintName: 'PK_client_telemetry_histogram_hourly' }) public version: string;
 	@PrimaryColumn('varchar', { length: 40, primaryKeyConstraintName: 'PK_client_telemetry_histogram_hourly' }) public metric: string;
 	@PrimaryColumn('varchar', { length: 48, primaryKeyConstraintName: 'PK_client_telemetry_histogram_hourly' }) public scope: string;
@@ -139,7 +139,7 @@ export class MiClientTelemetryHistogramHourly {
 @Index('IDX_client_telemetry_counter_hourly_metric_bucketHour', ['metric', 'bucketHour'])
 export class MiClientTelemetryCounterHourly {
 	@PrimaryColumn('timestamp with time zone', { primaryKeyConstraintName: 'PK_client_telemetry_counter_hourly' }) public bucketHour: Date;
-	@PrimaryColumn('varchar', { length: 16, primaryKeyConstraintName: 'PK_client_telemetry_counter_hourly' }) public client: string;
+	@PrimaryColumn('varchar', { length: 24, primaryKeyConstraintName: 'PK_client_telemetry_counter_hourly' }) public client: string;
 	@PrimaryColumn('varchar', { length: 32, primaryKeyConstraintName: 'PK_client_telemetry_counter_hourly' }) public version: string;
 	@PrimaryColumn('varchar', { length: 40, primaryKeyConstraintName: 'PK_client_telemetry_counter_hourly' }) public metric: string;
 	@PrimaryColumn('varchar', { length: 48, primaryKeyConstraintName: 'PK_client_telemetry_counter_hourly' }) public scope: string;

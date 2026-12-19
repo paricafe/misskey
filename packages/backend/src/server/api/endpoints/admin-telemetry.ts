@@ -12,7 +12,7 @@ import { p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 
 const rangeParam = p.en(['24h', '7d', '30d'] as const, { default: '7d' });
-const clientFilterParam = p.en(['all', ...TELEMETRY_CLIENTS] as const, { default: 'all' });
+const clientFilterParam = p.en(['all', 'all-pc', 'all-mobile', ...TELEMETRY_CLIENTS] as const, { default: 'all' });
 const platformFilterParam = p.en(['all', ...TELEMETRY_PLATFORMS] as const, { default: 'all' });
 const netClassFilterParam = p.en(['all', ...TELEMETRY_NET_CLASSES] as const, { default: 'all' });
 const versionFilterParam = p.str({ default: 'all', maxLength: 32 });
@@ -47,6 +47,20 @@ const headlineSchema = s.obj({
 	chunkFailCount: s.int(),
 	uiCrashCount: s.int(),
 	outboxRollbackCount: s.int(),
+	jsHeapMb: quantileSummarySchema,
+	storageUsageMb: quantileSummarySchema,
+});
+
+const profileBucketSchema = s.obj({
+	key: s.str(),
+	count: s.int(),
+});
+
+const hardwareProfileSchema = s.obj({
+	os: s.arr(profileBucketSchema),
+	browser: s.arr(profileBucketSchema),
+	cpuTier: s.arr(profileBucketSchema),
+	memTier: s.arr(profileBucketSchema),
 });
 
 const budgetsSchema = s.obj({
@@ -118,11 +132,16 @@ export const adminTelemetryEndpoints = {
 			budgets: budgetsSchema,
 			headline: headlineSchema,
 			byClient: s.obj({
-				'pakki-web': headlineSchema,
-				'pakki-pwa': headlineSchema,
-				'classic-web': headlineSchema,
-				'classic-pwa': headlineSchema,
+				'pakki-web-pc': headlineSchema,
+				'pakki-web-mobile': headlineSchema,
+				'pakki-pwa-pc': headlineSchema,
+				'pakki-pwa-mobile': headlineSchema,
+				'classic-web-pc': headlineSchema,
+				'classic-web-mobile': headlineSchema,
+				'classic-pwa-pc': headlineSchema,
+				'classic-pwa-mobile': headlineSchema,
 			}),
+			hardwareProfile: hardwareProfileSchema,
 		}),
 	}, {
 		type: 'object' as const,

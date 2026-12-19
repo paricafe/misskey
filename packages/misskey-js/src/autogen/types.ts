@@ -7812,6 +7812,22 @@ export interface operations {
                                 multi: number;
                                 pakkiPwa: number;
                             };
+                            device: {
+                                total: number;
+                                pc: number;
+                                mobile: number;
+                                both: number;
+                            };
+                            clients: {
+                                pakkiWebPc: number;
+                                pakkiWebMobile: number;
+                                pakkiPwaPc: number;
+                                pakkiPwaMobile: number;
+                                classicWebPc: number;
+                                classicWebMobile: number;
+                                classicPwaPc: number;
+                                classicPwaMobile: number;
+                            };
                         };
                         dau: {
                             ui: {
@@ -7828,6 +7844,22 @@ export interface operations {
                                 multi: number;
                                 pakkiPwa: number;
                             };
+                            device: {
+                                total: number;
+                                pc: number;
+                                mobile: number;
+                                both: number;
+                            };
+                            clients: {
+                                pakkiWebPc: number;
+                                pakkiWebMobile: number;
+                                pakkiPwaPc: number;
+                                pakkiPwaMobile: number;
+                                classicWebPc: number;
+                                classicWebMobile: number;
+                                classicPwaPc: number;
+                                classicPwaMobile: number;
+                            };
                         };
                         wau: {
                             ui: {
@@ -7843,6 +7875,22 @@ export interface operations {
                                 app: number;
                                 multi: number;
                                 pakkiPwa: number;
+                            };
+                            device: {
+                                total: number;
+                                pc: number;
+                                mobile: number;
+                                both: number;
+                            };
+                            clients: {
+                                pakkiWebPc: number;
+                                pakkiWebMobile: number;
+                                pakkiPwaPc: number;
+                                pakkiPwaMobile: number;
+                                classicWebPc: number;
+                                classicWebMobile: number;
+                                classicPwaPc: number;
+                                classicPwaMobile: number;
                             };
                         };
                     };
@@ -13169,7 +13217,7 @@ export interface operations {
                      * @default all
                      * @enum {string}
                      */
-                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    client?: 'all' | 'all-pc' | 'all-mobile' | 'pakki-web-pc' | 'pakki-web-mobile' | 'pakki-pwa-pc' | 'pakki-pwa-mobile' | 'classic-web-pc' | 'classic-web-mobile' | 'classic-pwa-pc' | 'classic-pwa-mobile';
                     /**
                      * @default all
                      * @enum {string}
@@ -13271,7 +13319,7 @@ export interface operations {
                      * @default all
                      * @enum {string}
                      */
-                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    client?: 'all' | 'all-pc' | 'all-mobile' | 'pakki-web-pc' | 'pakki-web-mobile' | 'pakki-pwa-pc' | 'pakki-pwa-mobile' | 'classic-web-pc' | 'classic-web-mobile' | 'classic-pwa-pc' | 'classic-pwa-mobile';
                     /**
                      * @default all
                      * @enum {string}
@@ -13380,7 +13428,7 @@ export interface operations {
                      * @default all
                      * @enum {string}
                      */
-                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    client?: 'all' | 'all-pc' | 'all-mobile' | 'pakki-web-pc' | 'pakki-web-mobile' | 'pakki-pwa-pc' | 'pakki-pwa-mobile' | 'classic-web-pc' | 'classic-web-mobile' | 'classic-pwa-pc' | 'classic-pwa-mobile';
                     /**
                      * @default all
                      * @enum {string}
@@ -13470,7 +13518,7 @@ export interface operations {
                      * @default all
                      * @enum {string}
                      */
-                    client?: 'all' | 'pakki-web' | 'pakki-pwa' | 'classic-web' | 'classic-pwa';
+                    client?: 'all' | 'all-pc' | 'all-mobile' | 'pakki-web-pc' | 'pakki-web-mobile' | 'pakki-pwa-pc' | 'pakki-pwa-mobile' | 'classic-web-pc' | 'classic-web-mobile' | 'classic-pwa-pc' | 'classic-pwa-mobile';
                     /**
                      * @default all
                      * @enum {string}
@@ -13606,9 +13654,29 @@ export interface operations {
                             chunkFailCount: number;
                             uiCrashCount: number;
                             outboxRollbackCount: number;
+                            jsHeapMb: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            storageUsageMb: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
                         };
                         byClient: {
-                            'pakki-web': {
+                            'pakki-web-pc': {
                                 bootFirstNote: {
                                     count: number;
                                     avg: number;
@@ -13699,8 +13767,28 @@ export interface operations {
                                 chunkFailCount: number;
                                 uiCrashCount: number;
                                 outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
                             };
-                            'pakki-pwa': {
+                            'pakki-web-mobile': {
                                 bootFirstNote: {
                                     count: number;
                                     avg: number;
@@ -13791,8 +13879,28 @@ export interface operations {
                                 chunkFailCount: number;
                                 uiCrashCount: number;
                                 outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
                             };
-                            'classic-web': {
+                            'pakki-pwa-pc': {
                                 bootFirstNote: {
                                     count: number;
                                     avg: number;
@@ -13883,8 +13991,28 @@ export interface operations {
                                 chunkFailCount: number;
                                 uiCrashCount: number;
                                 outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
                             };
-                            'classic-pwa': {
+                            'pakki-pwa-mobile': {
                                 bootFirstNote: {
                                     count: number;
                                     avg: number;
@@ -13975,7 +14103,493 @@ export interface operations {
                                 chunkFailCount: number;
                                 uiCrashCount: number;
                                 outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
                             };
+                            'classic-web-pc': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                            };
+                            'classic-web-mobile': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                            };
+                            'classic-pwa-pc': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                            };
+                            'classic-pwa-mobile': {
+                                bootFirstNote: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                lcp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                clsX1000: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                navSwitch: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                inp: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiLatency: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiServer: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiNetwork: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                apiTotal: number;
+                                apiErrorRatePct: number;
+                                apiRetryRatePct: number;
+                                apiTimeoutRatePct: number;
+                                apiDedupSavedRatePct: number;
+                                wsFgDisconnects: number;
+                                wsProbeReconnects: number;
+                                chunkFailCount: number;
+                                uiCrashCount: number;
+                                outboxRollbackCount: number;
+                                jsHeapMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                                storageUsageMb: {
+                                    count: number;
+                                    avg: number;
+                                    p50: number;
+                                    p75: number;
+                                    p95: number;
+                                    p99: number;
+                                    max: number;
+                                    lowConfidence: boolean;
+                                };
+                            };
+                        };
+                        hardwareProfile: {
+                            os: {
+                                key: string;
+                                count: number;
+                            }[];
+                            browser: {
+                                key: string;
+                                count: number;
+                            }[];
+                            cpuTier: {
+                                key: string;
+                                count: number;
+                            }[];
+                            memTier: {
+                                key: string;
+                                count: number;
+                            }[];
                         };
                     };
                 };
@@ -14143,6 +14757,26 @@ export interface operations {
                             chunkFailCount: number;
                             uiCrashCount: number;
                             outboxRollbackCount: number;
+                            jsHeapMb: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
+                            storageUsageMb: {
+                                count: number;
+                                avg: number;
+                                p50: number;
+                                p75: number;
+                                p95: number;
+                                p99: number;
+                                max: number;
+                                lowConfidence: boolean;
+                            };
                         };
                         regressedCount: number;
                         budgets: {

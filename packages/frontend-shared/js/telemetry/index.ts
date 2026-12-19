@@ -9,10 +9,12 @@ import { TelemetryBuffer } from './buffer.js';
 import type { TelemetryContext, TelemetryIngestPayload } from './buffer.js';
 import {
 	startCrashAndMediaErrorCollector,
+	startResourceFootprintCollector,
 	startScrollJankCollector,
 	startWebVitalsAndResourceCollectors,
 } from './collectors.js';
 import {
+	detectHardwareProfile,
 	detectNetClass,
 	detectPlatform,
 	normalizeCrashErrorType,
@@ -214,6 +216,13 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 	consumePendingPwaHandoff(true);
 	flushBootPhasesIfReady();
 
+	// Emit low-cardinality hardware & environment profile once per session
+	const hw = detectHardwareProfile();
+	buffer.recordCounter('env_os', hw.os, 1);
+	buffer.recordCounter('env_browser', hw.browser, 1);
+	buffer.recordCounter('env_cpu_tier', hw.cpuTier, 1);
+	buffer.recordCounter('env_mem_tier', hw.memTier, 1);
+
 	const cb = {
 		recordHistogram: (name: HistogramMetricName, scope: string, value: number) => {
 			if (enabled) buffer.recordHistogram(name, scope, value);
@@ -230,6 +239,7 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		startWebVitalsAndResourceCollectors(cb),
 		startScrollJankCollector(cb),
 		startCrashAndMediaErrorCollector(cb),
+		startResourceFootprintCollector(cb),
 	];
 
 	if (typeof window !== 'undefined') {

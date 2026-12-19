@@ -5,8 +5,34 @@
 
 export const TELEMETRY_SCHEMA_VERSION = 1 as const;
 
-export const TELEMETRY_CLIENTS = ['pakki-web', 'pakki-pwa', 'classic-web', 'classic-pwa'] as const;
+export const TELEMETRY_CLIENTS = [
+	'pakki-web-pc',
+	'pakki-web-mobile',
+	'pakki-pwa-pc',
+	'pakki-pwa-mobile',
+	'classic-web-pc',
+	'classic-web-mobile',
+	'classic-pwa-pc',
+	'classic-pwa-mobile',
+] as const;
 export type TelemetryClient = typeof TELEMETRY_CLIENTS[number];
+
+export const TELEMETRY_PC_CLIENTS = [
+	'pakki-web-pc',
+	'pakki-pwa-pc',
+	'classic-web-pc',
+	'classic-pwa-pc',
+] as const satisfies readonly TelemetryClient[];
+
+export const TELEMETRY_MOBILE_CLIENTS = [
+	'pakki-web-mobile',
+	'pakki-pwa-mobile',
+	'classic-web-mobile',
+	'classic-pwa-mobile',
+] as const satisfies readonly TelemetryClient[];
+
+export const TELEMETRY_LEGACY_CLIENTS = ['pakki-web', 'pakki-pwa', 'classic-web', 'classic-pwa'] as const;
+const LEGACY_CLIENT_SET = new Set<string>(TELEMETRY_LEGACY_CLIENTS);
 
 export const TELEMETRY_PLATFORMS = [
 	'mobile-webkit',
@@ -98,6 +124,11 @@ export type TelemetryMediaGroup = typeof TELEMETRY_MEDIA_GROUPS[number];
 export const TELEMETRY_OUTBOX_KINDS = ['reaction', 'intent'] as const;
 export type TelemetryOutboxKind = typeof TELEMETRY_OUTBOX_KINDS[number];
 
+export const TELEMETRY_OS_FAMILIES = ['ios', 'android', 'macos', 'windows', 'linux', 'other'] as const;
+export const TELEMETRY_BROWSER_FAMILIES = ['safari', 'chrome', 'edge', 'firefox', 'other'] as const;
+export const TELEMETRY_CPU_TIERS = ['<=4', '5-8', '>8', 'unknown'] as const;
+export const TELEMETRY_MEM_TIERS = ['<=2g', '4g', '>=8g', 'unknown'] as const;
+
 export const TELEMETRY_CRASH_ERROR_TYPES = [
 	'TypeError',
 	'ReferenceError',
@@ -113,9 +144,10 @@ export type TelemetryCrashErrorType = typeof TELEMETRY_CRASH_ERROR_TYPES[number]
 export const LATENCY_BIN_BOUNDS = [50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000, null] as const;
 export const INTERACTION_BIN_BOUNDS = [16, 33, 50, 100, 150, 200, 300, 500, 800, 1200, 2000, 3000, 5000, null] as const;
 export const RATIO_BIN_BOUNDS = [10, 25, 50, 100, 150, 250, 400, 600, 800, 1000, null] as const;
+export const MEMORY_BIN_BOUNDS = [16, 32, 64, 128, 256, 384, 512, 768, 1024, 1536, 2048, null] as const;
 
-export type HistogramBinKind = 'latency' | 'interaction' | 'ratio';
-export type ScopeKind = 'route' | 'endpoint' | 'action' | 'cls_region' | 'media' | 'outbox' | 'crash' | 'global';
+export type HistogramBinKind = 'latency' | 'interaction' | 'ratio' | 'memory';
+export type ScopeKind = 'route' | 'endpoint' | 'action' | 'cls_region' | 'media' | 'outbox' | 'crash' | 'env_os' | 'env_browser' | 'env_cpu' | 'env_mem' | 'global';
 
 export interface HistogramMetricSpec {
 	binKind: HistogramBinKind;
@@ -156,6 +188,8 @@ export const HISTOGRAM_METRIC_SPECS = {
 	http_cache_hit_ratio_x1000: { binKind: 'ratio', scopeKind: 'global', maxValue: 1_000 },
 	outbox_commit_ms: { binKind: 'latency', scopeKind: 'outbox', maxValue: 120_000 },
 	pwa_handoff_ms: { binKind: 'latency', scopeKind: 'global', maxValue: 60_000 },
+	js_heap_mb: { binKind: 'memory', scopeKind: 'global', maxValue: 16_384 },
+	storage_usage_mb: { binKind: 'memory', scopeKind: 'global', maxValue: 65_536 },
 } as const satisfies Record<string, HistogramMetricSpec>;
 
 export type HistogramMetricName = keyof typeof HISTOGRAM_METRIC_SPECS;
@@ -187,6 +221,10 @@ export const COUNTER_METRIC_SPECS = {
 	pwa_handoff_ok: { scopeKind: 'global', maxPerBatch: 20 },
 	pwa_handoff_fail: { scopeKind: 'global', maxPerBatch: 20 },
 	ui_crash: { scopeKind: 'crash', maxPerBatch: 100 },
+	env_os: { scopeKind: 'env_os', maxPerBatch: 10 },
+	env_browser: { scopeKind: 'env_browser', maxPerBatch: 10 },
+	env_cpu_tier: { scopeKind: 'env_cpu', maxPerBatch: 10 },
+	env_mem_tier: { scopeKind: 'env_mem', maxPerBatch: 10 },
 } as const satisfies Record<string, CounterMetricSpec>;
 
 export type CounterMetricName = keyof typeof COUNTER_METRIC_SPECS;
@@ -218,6 +256,21 @@ const CLS_REGION_SET = new Set<string>(TELEMETRY_CLS_REGIONS);
 const MEDIA_SET = new Set<string>(TELEMETRY_MEDIA_GROUPS);
 const OUTBOX_SET = new Set<string>(TELEMETRY_OUTBOX_KINDS);
 const CRASH_ERR_SET = new Set<string>(TELEMETRY_CRASH_ERROR_TYPES);
+const OS_SET = new Set<string>(TELEMETRY_OS_FAMILIES);
+const BROWSER_SET = new Set<string>(TELEMETRY_BROWSER_FAMILIES);
+const CPU_SET = new Set<string>(TELEMETRY_CPU_TIERS);
+const MEM_SET = new Set<string>(TELEMETRY_MEM_TIERS);
+
+export function normalizeTelemetryClient(client: string, platform?: string): TelemetryClient | null {
+	if (CLIENT_SET.has(client)) {
+		return client as TelemetryClient;
+	}
+	if (LEGACY_CLIENT_SET.has(client)) {
+		const suffix = typeof platform === 'string' && platform.startsWith('mobile-') ? 'mobile' : 'pc';
+		return `${client}-${suffix}` as TelemetryClient;
+	}
+	return null;
+}
 
 export function getBinBounds(binKind: HistogramBinKind): readonly (number | null)[] {
 	switch (binKind) {
@@ -227,6 +280,8 @@ export function getBinBounds(binKind: HistogramBinKind): readonly (number | null
 			return INTERACTION_BIN_BOUNDS;
 		case 'ratio':
 			return RATIO_BIN_BOUNDS;
+		case 'memory':
+			return MEMORY_BIN_BOUNDS;
 	}
 }
 
@@ -268,6 +323,14 @@ export function normalizeScope(scopeKind: ScopeKind, raw: unknown): string {
 			return MEDIA_SET.has(s) ? s : 'proxy';
 		case 'outbox':
 			return OUTBOX_SET.has(s) ? s : 'intent';
+		case 'env_os':
+			return OS_SET.has(s) ? s : 'other';
+		case 'env_browser':
+			return BROWSER_SET.has(s) ? s : 'other';
+		case 'env_cpu':
+			return CPU_SET.has(s) ? s : 'unknown';
+		case 'env_mem':
+			return MEM_SET.has(s) ? s : 'unknown';
 		case 'crash': {
 			const idx = s.lastIndexOf(':');
 			if (idx <= 0) return 'other:Other';
@@ -317,13 +380,16 @@ export function validateAndNormalizeIngestPayload(
 	const ctxRaw = body.ctx;
 	if (!ctxRaw || typeof ctxRaw !== 'object' || Array.isArray(ctxRaw)) return null;
 	const ctxObj = ctxRaw as Record<string, unknown>;
-	if (typeof ctxObj.client !== 'string' || !CLIENT_SET.has(ctxObj.client)) return null;
+	if (typeof ctxObj.client !== 'string') return null;
 
-	const client = ctxObj.client as TelemetryClient;
-	const version = normalizeVersion(ctxObj.version, allowedVersions);
 	const platform: TelemetryPlatform = (typeof ctxObj.platform === 'string' && PLATFORM_SET.has(ctxObj.platform))
 		? ctxObj.platform as TelemetryPlatform
 		: 'desktop-other';
+
+	const client = normalizeTelemetryClient(ctxObj.client, platform);
+	if (!client) return null;
+
+	const version = normalizeVersion(ctxObj.version, allowedVersions);
 	const netClass: TelemetryNetClass = (typeof ctxObj.netClass === 'string' && NET_CLASS_SET.has(ctxObj.netClass))
 		? ctxObj.netClass as TelemetryNetClass
 		: 'unknown';

@@ -36,6 +36,8 @@ type ExportBundleLike = {
 		uiCrashCount?: number;
 		chunkFailCount?: number;
 		outboxRollbackCount?: number;
+		jsHeapMb?: QuantileLike;
+		storageUsageMb?: QuantileLike;
 	};
 	versionDiff?: Array<{
 		label?: string;
@@ -52,6 +54,12 @@ type ExportBundleLike = {
 		interactions?: Array<{ action?: string; summary?: QuantileLike }>;
 		apis?: Array<{ endpoint?: string; total?: number; latency?: QuantileLike; serverMs?: QuantileLike; networkMs?: QuantileLike; failureRatePct?: number; retryRatePct?: number }>;
 		crashes?: Array<{ scope?: string; count?: number }>;
+		hardwareProfile?: {
+			os?: Array<{ key?: string; count?: number }>;
+			browser?: Array<{ key?: string; count?: number }>;
+			cpuTier?: Array<{ key?: string; count?: number }>;
+			memTier?: Array<{ key?: string; count?: number }>;
+		};
 	};
 };
 
@@ -80,7 +88,7 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 	const b = (rawBundle ?? {}) as ExportBundleLike;
 	const lines: string[] = [];
 	const rangeLabel = b['window']?.range ?? '7d';
-	lines.push(`# Frontend Experience Telemetry Bundle (${rangeLabel})`);
+	lines.push(`# Telemetry Diagnostic Bundle (${rangeLabel})`);
 	lines.push(`- Exported: ${b.exportedAt ?? new Date().toISOString()}`);
 	lines.push(`- Versions: current=${b.versions?.current ?? 'n/a'}, previous=${b.versions?.previous ?? 'n/a'}`);
 	lines.push(`- Filters: client=${b.filters?.client ?? 'all'}, platform=${b.filters?.platform ?? 'all'}, net=${b.filters?.netClass ?? 'all'}, version=${b.filters?.version ?? 'all'}`);
@@ -95,6 +103,9 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 		lines.push(`- API Latency: ${fmtQ(h.apiLatency)} (server ${fmtQ(h.apiServer)}, net ${fmtQ(h.apiNetwork)})`);
 		lines.push(`- API Total=${h.apiTotal ?? 0}, Fail=${h.apiErrorRatePct ?? 0}%, Retry=${h.apiRetryRatePct ?? 0}%`);
 		lines.push(`- Reliability: WS fgDrops=${h.wsFgDisconnects ?? 0}, ChunkFails=${h.chunkFailCount ?? 0}, OutboxRollbacks=${h.outboxRollbackCount ?? 0}, Crashes=${h.uiCrashCount ?? 0}`);
+		if (h.jsHeapMb?.count || h.storageUsageMb?.count) {
+			lines.push(`- Client Footprint: JS Heap ${fmtQ(h.jsHeapMb, 'MB')} | Storage ${fmtQ(h.storageUsageMb, 'MB')}`);
+		}
 		lines.push('');
 	}
 
@@ -149,6 +160,18 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 		for (const c of crashes.slice(0, 10)) {
 			lines.push(`- \`${c.scope}\`: ${c.count}`);
 		}
+		lines.push('');
+	}
+
+	const hw = b.breakdowns?.hardwareProfile;
+	if (hw) {
+		const fmtDist = (arr?: Array<{ key?: string; count?: number }>) =>
+			(arr ?? []).filter((x) => (x.count ?? 0) > 0).map((x) => `${x.key}=${x.count}`).join(', ') || 'n/a';
+		lines.push('## Client Environment & Hardware Profile');
+		lines.push(`- OS: ${fmtDist(hw.os)}`);
+		lines.push(`- Browser: ${fmtDist(hw.browser)}`);
+		lines.push(`- CPU Cores: ${fmtDist(hw.cpuTier)}`);
+		lines.push(`- Device Memory: ${fmtDist(hw.memTier)}`);
 		lines.push('');
 	}
 

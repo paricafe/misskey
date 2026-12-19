@@ -9,8 +9,11 @@ import {
 	HISTOGRAM_METRIC_SPECS,
 	LOW_CONFIDENCE_SAMPLE_THRESHOLD,
 	mergeBins,
+	normalizeTelemetryClient,
 	TELEMETRY_BUDGETS,
 	TELEMETRY_CLIENTS,
+	TELEMETRY_MOBILE_CLIENTS,
+	TELEMETRY_PC_CLIENTS,
 	type CounterMetricName,
 	type HistogramMetricName,
 	type QuantileSummary,
@@ -20,13 +23,21 @@ import {
 } from './client-telemetry-schema.js';
 
 export type TelemetryRangeKey = '24h' | '7d' | '30d';
+export type TelemetryClientFilter = TelemetryClient | 'all' | 'all-pc' | 'all-mobile';
 
 export interface TelemetryQueryFilters {
 	range: TelemetryRangeKey;
-	client?: TelemetryClient | 'all';
+	client?: TelemetryClientFilter;
 	platform?: TelemetryPlatform | 'all';
 	netClass?: TelemetryNetClass | 'all';
 	version?: string | 'all';
+}
+
+export function resolveClientFilterList(filter?: TelemetryClientFilter): readonly TelemetryClient[] | null {
+	if (!filter || filter === 'all') return null;
+	if (filter === 'all-pc') return TELEMETRY_PC_CLIENTS;
+	if (filter === 'all-mobile') return TELEMETRY_MOBILE_CLIENTS;
+	return [filter];
 }
 
 export interface HistogramRowLike {
@@ -178,6 +189,8 @@ export interface TelemetryHealthHeadline {
 	chunkFailCount: number;
 	uiCrashCount: number;
 	outboxRollbackCount: number;
+	jsHeapMb: QuantileSummary;
+	storageUsageMb: QuantileSummary;
 }
 
 export function buildHealthHeadline(
@@ -217,6 +230,8 @@ export function buildHealthHeadline(
 		chunkFailCount: sumCounterRows(cntRows, 'chunk_fail', predicate),
 		uiCrashCount: sumCounterRows(cntRows, 'ui_crash', predicate),
 		outboxRollbackCount: sumCounterRows(cntRows, 'outbox_rollback', predicate),
+		jsHeapMb: summarizeHistogramRows(histRows, 'js_heap_mb', predicate),
+		storageUsageMb: summarizeHistogramRows(histRows, 'storage_usage_mb', predicate),
 	};
 }
 
@@ -751,15 +766,35 @@ export function detectAnomalies(
 	return out.slice(0, 30);
 }
 
+export function buildHardwareProfile(cntRows: readonly CounterRowLike[]) {
+	const toList = (metric: CounterMetricName) =>
+		[...groupCounterByScope(cntRows, metric).entries()]
+			.map(([key, count]) => ({ key, count }))
+			.sort((a, b) => b.count - a.count);
+
+	return {
+		os: toList('env_os'),
+		browser: toList('env_browser'),
+		cpuTier: toList('env_cpu_tier'),
+		memTier: toList('env_mem_tier'),
+	};
+}
+
 export function buildClientComparison(
 	histRows: readonly HistogramRowLike[],
 	cntRows: readonly CounterRowLike[],
 ): Record<TelemetryClient, TelemetryHealthHeadline> {
+	const matchesClient = (target: TelemetryClient) => (r: { client: string; platform: string }) =>
+		(normalizeTelemetryClient(r.client, r.platform) ?? r.client) === target;
 	return {
-		'pakki-web': buildHealthHeadline(histRows, cntRows, (r) => r.client === 'pakki-web'),
-		'pakki-pwa': buildHealthHeadline(histRows, cntRows, (r) => r.client === 'pakki-pwa'),
-		'classic-web': buildHealthHeadline(histRows, cntRows, (r) => r.client === 'classic-web'),
-		'classic-pwa': buildHealthHeadline(histRows, cntRows, (r) => r.client === 'classic-pwa'),
+		'pakki-web-pc': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-web-pc')),
+		'pakki-web-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-web-mobile')),
+		'pakki-pwa-pc': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-pwa-pc')),
+		'pakki-pwa-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-pwa-mobile')),
+		'classic-web-pc': buildHealthHeadline(histRows, cntRows, matchesClient('classic-web-pc')),
+		'classic-web-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('classic-web-mobile')),
+		'classic-pwa-pc': buildHealthHeadline(histRows, cntRows, matchesClient('classic-pwa-pc')),
+		'classic-pwa-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('classic-pwa-mobile')),
 	};
 }
 
@@ -785,6 +820,7 @@ export function buildAiExportBundle(params: {
 	const performance = buildPerformanceBreakdown(params.histRows, params.cntRows);
 	const interaction = buildInteractionBreakdown(params.histRows, params.cntRows);
 	const network = buildNetworkBreakdown(params.histRows, params.cntRows);
+	const hardwareProfile = buildHardwareProfile(params.cntRows);
 	const environmentMatrix = buildEnvironmentMatrix(params.histRows, params.cntRows).slice(0, 30);
 	const anomalies = detectAnomalies(headline, versionDiff, network, interaction);
 
@@ -826,6 +862,7 @@ export function buildAiExportBundle(params: {
 			media: network.media,
 			httpCacheHitRatioX1000: network.httpCacheHitRatioX1000,
 			pwaHandoff: network.pwaHandoff,
+			hardwareProfile,
 		},
 		environmentMatrix,
 	};

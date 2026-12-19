@@ -468,8 +468,8 @@ export const adminMetaEndpoints = {
 		requireCredential: true,
 		requireModerator: true,
 		kind: 'read:admin:meta',
-		res: s.obj({
-			online: s.obj({
+		res: (() => {
+			const windowSchema = () => s.obj({
 				ui: s.obj({
 					total: s.int(),
 					pakki: s.int(),
@@ -484,40 +484,29 @@ export const adminMetaEndpoints = {
 					multi: s.int(),
 					pakkiPwa: s.int(),
 				}),
-			}),
-			dau: s.obj({
-				ui: s.obj({
+				device: s.obj({
 					total: s.int(),
-					pakki: s.int(),
-					classic: s.int(),
+					pc: s.int(),
+					mobile: s.int(),
 					both: s.int(),
 				}),
-				platform: s.obj({
-					total: s.int(),
-					web: s.int(),
-					pwa: s.int(),
-					app: s.int(),
-					multi: s.int(),
-					pakkiPwa: s.int(),
+				clients: s.obj({
+					pakkiWebPc: s.int(),
+					pakkiWebMobile: s.int(),
+					pakkiPwaPc: s.int(),
+					pakkiPwaMobile: s.int(),
+					classicWebPc: s.int(),
+					classicWebMobile: s.int(),
+					classicPwaPc: s.int(),
+					classicPwaMobile: s.int(),
 				}),
-			}),
-			wau: s.obj({
-				ui: s.obj({
-					total: s.int(),
-					pakki: s.int(),
-					classic: s.int(),
-					both: s.int(),
-				}),
-				platform: s.obj({
-					total: s.int(),
-					web: s.int(),
-					pwa: s.int(),
-					app: s.int(),
-					multi: s.int(),
-					pakkiPwa: s.int(),
-				}),
-			}),
-		}),
+			});
+			return s.obj({
+				online: windowSchema(),
+				dau: windowSchema(),
+				wau: windowSchema(),
+			});
+		})(),
 	}, p.obj({}, []), async (_ps, _me, ctx) => {
 		return await ctx.clientUsageStatsService.getStats();
 	}),

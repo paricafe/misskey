@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { detectClientDeviceFormFactor } from '../client-telemetry.js';
 import type { PariWebClientTag } from '../client-telemetry.js';
 
 export const TELEMETRY_SCHEMA_VERSION = 1 as const;
@@ -53,6 +54,10 @@ export type TelemetryClsRegion =
 
 export type TelemetryMediaGroup = 'drive' | 'proxy' | 'emoji';
 export type TelemetryOutboxKind = 'reaction' | 'intent';
+export type TelemetryOsFamily = 'ios' | 'android' | 'macos' | 'windows' | 'linux' | 'other';
+export type TelemetryBrowserFamily = 'safari' | 'chrome' | 'edge' | 'firefox' | 'other';
+export type TelemetryCpuTier = '<=4' | '5-8' | '>8' | 'unknown';
+export type TelemetryMemTier = '<=2g' | '4g' | '>=8g' | 'unknown';
 export type TelemetryCrashErrorType =
 	| 'TypeError'
 	| 'ReferenceError'
@@ -65,8 +70,9 @@ export type TelemetryCrashErrorType =
 export const LATENCY_BIN_BOUNDS = [50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000, null] as const;
 export const INTERACTION_BIN_BOUNDS = [16, 33, 50, 100, 150, 200, 300, 500, 800, 1200, 2000, 3000, 5000, null] as const;
 export const RATIO_BIN_BOUNDS = [10, 25, 50, 100, 150, 250, 400, 600, 800, 1000, null] as const;
+export const MEMORY_BIN_BOUNDS = [16, 32, 64, 128, 256, 384, 512, 768, 1024, 1536, 2048, null] as const;
 
-export type HistogramBinKind = 'latency' | 'interaction' | 'ratio';
+export type HistogramBinKind = 'latency' | 'interaction' | 'ratio' | 'memory';
 
 export const HISTOGRAM_BIN_KIND = {
 	boot_ttfb_ms: 'latency',
@@ -96,6 +102,8 @@ export const HISTOGRAM_BIN_KIND = {
 	http_cache_hit_ratio_x1000: 'ratio',
 	outbox_commit_ms: 'latency',
 	pwa_handoff_ms: 'latency',
+	js_heap_mb: 'memory',
+	storage_usage_mb: 'memory',
 } as const satisfies Record<string, HistogramBinKind>;
 
 export type HistogramMetricName = keyof typeof HISTOGRAM_BIN_KIND;
@@ -126,7 +134,11 @@ export type CounterMetricName =
 	| 'outbox_rollback'
 	| 'pwa_handoff_ok'
 	| 'pwa_handoff_fail'
-	| 'ui_crash';
+	| 'ui_crash'
+	| 'env_os'
+	| 'env_browser'
+	| 'env_cpu_tier'
+	| 'env_mem_tier';
 
 const EXACT_ENDPOINTS = new Set([
 	'notes/timeline',
@@ -161,6 +173,7 @@ export function getBoundsForMetric(name: HistogramMetricName): readonly (number 
 	const kind = HISTOGRAM_BIN_KIND[name];
 	if (kind === 'interaction') return INTERACTION_BIN_BOUNDS;
 	if (kind === 'ratio') return RATIO_BIN_BOUNDS;
+	if (kind === 'memory') return MEMORY_BIN_BOUNDS;
 	return LATENCY_BIN_BOUNDS;
 }
 
@@ -227,9 +240,8 @@ export function normalizeCrashErrorType(err: unknown, fallback: TelemetryCrashEr
 export function detectPlatform(): TelemetryPlatform {
 	if (typeof navigator === 'undefined') return 'desktop-other';
 	const ua = navigator.userAgent || '';
+	const isMobile = detectClientDeviceFormFactor() === 'mobile';
 	const isTouchMac = /Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1;
-	const isMobile = isTouchMac || /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
-		|| (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 900);
 
 	const isGecko = /Firefox\//i.test(ua) && !/Seamonkey\//i.test(ua);
 	const isChromium = /Chrome\/|Chromium\/|Edg\/|OPR\/|CriOS\//i.test(ua);
@@ -245,6 +257,52 @@ export function detectPlatform(): TelemetryPlatform {
 	if (isWebKit) return 'desktop-webkit';
 	if (isGecko) return 'desktop-gecko';
 	return 'desktop-other';
+}
+
+export function detectHardwareProfile(): {
+	os: TelemetryOsFamily;
+	browser: TelemetryBrowserFamily;
+	cpuTier: TelemetryCpuTier;
+	memTier: TelemetryMemTier;
+} {
+	if (typeof navigator === 'undefined') {
+		return { os: 'other', browser: 'other', cpuTier: 'unknown', memTier: 'unknown' };
+	}
+	const ua = navigator.userAgent || '';
+	const isTouchMac = /Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1;
+
+	let os: TelemetryOsFamily = 'other';
+	if (isTouchMac || /iPhone|iPad|iPod/i.test(ua)) os = 'ios';
+	else if (/Android/i.test(ua)) os = 'android';
+	else if (/Macintosh|Mac OS X/i.test(ua)) os = 'macos';
+	else if (/Windows/i.test(ua)) os = 'windows';
+	else if (/Linux/i.test(ua)) os = 'linux';
+
+	let browser: TelemetryBrowserFamily = 'other';
+	if (/Edg\/|EdgA\/|EdgiOS\//i.test(ua)) browser = 'edge';
+	else if (/Firefox\/|FxiOS\//i.test(ua)) browser = 'firefox';
+	else if (/Chrome\/|Chromium\/|CriOS\//i.test(ua)) browser = 'chrome';
+	else if (/Safari\//i.test(ua) || (os === 'ios' && /AppleWebKit\//i.test(ua))) browser = 'safari';
+
+	const cores = typeof navigator.hardwareConcurrency === 'number' && Number.isFinite(navigator.hardwareConcurrency)
+		? navigator.hardwareConcurrency
+		: 0;
+	let cpuTier: TelemetryCpuTier = 'unknown';
+	if (cores > 0) {
+		if (cores <= 4) cpuTier = '<=4';
+		else if (cores <= 8) cpuTier = '5-8';
+		else cpuTier = '>8';
+	}
+
+	const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+	let memTier: TelemetryMemTier = 'unknown';
+	if (typeof mem === 'number' && Number.isFinite(mem) && mem > 0) {
+		if (mem <= 2) memTier = '<=2g';
+		else if (mem <= 4) memTier = '4g';
+		else memTier = '>=8g';
+	}
+
+	return { os, browser, cpuTier, memTier };
 }
 
 type NetworkConnectionLike = {

@@ -12,6 +12,14 @@ import { LoggerService } from '@/core/LoggerService.js';
 import type Logger from '@/logger.js';
 
 export type ClientUsageBucket =
+	| 'pakki:web:pc'
+	| 'pakki:web:mobile'
+	| 'pakki:pwa:pc'
+	| 'pakki:pwa:mobile'
+	| 'classic:web:pc'
+	| 'classic:web:mobile'
+	| 'classic:pwa:pc'
+	| 'classic:pwa:mobile'
 	| 'pakki:web'
 	| 'pakki:pwa'
 	| 'classic:web'
@@ -34,9 +42,29 @@ export type ClientPlatformWindowStat = {
 	pakkiPwa: number;
 };
 
+export type ClientDeviceWindowStat = {
+	total: number;
+	pc: number;
+	mobile: number;
+	both: number;
+};
+
+export type ClientEightWayWindowStat = {
+	pakkiWebPc: number;
+	pakkiWebMobile: number;
+	pakkiPwaPc: number;
+	pakkiPwaMobile: number;
+	classicWebPc: number;
+	classicWebMobile: number;
+	classicPwaPc: number;
+	classicPwaMobile: number;
+};
+
 export type ClientUsageWindowStat = {
 	ui: ClientUiWindowStat;
 	platform: ClientPlatformWindowStat;
+	device: ClientDeviceWindowStat;
+	clients: ClientEightWayWindowStat;
 };
 
 export type ClientUsageStatsSnapshot = {
@@ -46,6 +74,14 @@ export type ClientUsageStatsSnapshot = {
 };
 
 const BUCKET_ORDER: readonly ClientUsageBucket[] = [
+	'pakki:web:pc',
+	'pakki:web:mobile',
+	'pakki:pwa:pc',
+	'pakki:pwa:mobile',
+	'classic:web:pc',
+	'classic:web:mobile',
+	'classic:pwa:pc',
+	'classic:pwa:mobile',
 	'pakki:web',
 	'pakki:pwa',
 	'classic:web',
@@ -54,6 +90,14 @@ const BUCKET_ORDER: readonly ClientUsageBucket[] = [
 ];
 
 const REDIS_KEYS: Record<ClientUsageBucket, string> = {
+	'pakki:web:pc': 'pari:clientStats:pakki:web:pc',
+	'pakki:web:mobile': 'pari:clientStats:pakki:web:mobile',
+	'pakki:pwa:pc': 'pari:clientStats:pakki:pwa:pc',
+	'pakki:pwa:mobile': 'pari:clientStats:pakki:pwa:mobile',
+	'classic:web:pc': 'pari:clientStats:classic:web:pc',
+	'classic:web:mobile': 'pari:clientStats:classic:web:mobile',
+	'classic:pwa:pc': 'pari:clientStats:classic:pwa:pc',
+	'classic:pwa:mobile': 'pari:clientStats:classic:pwa:mobile',
 	'pakki:web': 'pari:clientStats:pakki:web',
 	'pakki:pwa': 'pari:clientStats:pakki:pwa',
 	'classic:web': 'pari:clientStats:classic:web',
@@ -62,6 +106,15 @@ const REDIS_KEYS: Record<ClientUsageBucket, string> = {
 };
 
 const HEADER_TO_BUCKET: Record<string, ClientUsageBucket> = {
+	'pakki-web-pc': 'pakki:web:pc',
+	'pakki-web-mobile': 'pakki:web:mobile',
+	'pakki-pwa-pc': 'pakki:pwa:pc',
+	'pakki-pwa-mobile': 'pakki:pwa:mobile',
+	'classic-web-pc': 'classic:web:pc',
+	'classic-web-mobile': 'classic:web:mobile',
+	'classic-pwa-pc': 'classic:pwa:pc',
+	'classic-pwa-mobile': 'classic:pwa:mobile',
+	// Legacy 4-way headers kept for rolling-upgrade tabs
 	'pakki-web': 'pakki:web',
 	'pakki-pwa': 'pakki:pwa',
 	'classic-web': 'classic:web',
@@ -78,10 +131,18 @@ export const CLIENT_WINDOW_DAU_MS = 24 * 60 * 60 * 1000;
 export const CLIENT_WINDOW_WAU_MS = 7 * 24 * 60 * 60 * 1000;
 
 type UserBucketTimestamps = {
-	pakkiWeb: number;
-	pakkiPwa: number;
-	classicWeb: number;
-	classicPwa: number;
+	pakkiWebPc: number;
+	pakkiWebMobile: number;
+	pakkiPwaPc: number;
+	pakkiPwaMobile: number;
+	classicWebPc: number;
+	classicWebMobile: number;
+	classicPwaPc: number;
+	classicPwaMobile: number;
+	legacyPakkiWeb: number;
+	legacyPakkiPwa: number;
+	legacyClassicWeb: number;
+	legacyClassicPwa: number;
 	app: number;
 };
 
@@ -101,6 +162,22 @@ function createEmptyWindowStat(): ClientUsageWindowStat {
 			multi: 0,
 			pakkiPwa: 0,
 		},
+		device: {
+			total: 0,
+			pc: 0,
+			mobile: 0,
+			both: 0,
+		},
+		clients: {
+			pakkiWebPc: 0,
+			pakkiWebMobile: 0,
+			pakkiPwaPc: 0,
+			pakkiPwaMobile: 0,
+			classicWebPc: 0,
+			classicWebMobile: 0,
+			classicPwaPc: 0,
+			classicPwaMobile: 0,
+		},
 	};
 }
 
@@ -108,8 +185,13 @@ function accumulateWindow(records: Iterable<UserBucketTimestamps>, cutoffMs: num
 	const out = createEmptyWindowStat();
 
 	for (const rec of records) {
-		const pakkiAt = Math.max(rec.pakkiWeb, rec.pakkiPwa);
-		const classicAt = Math.max(rec.classicWeb, rec.classicPwa);
+		const pakkiWebAt = Math.max(rec.pakkiWebPc, rec.pakkiWebMobile, rec.legacyPakkiWeb);
+		const pakkiPwaAt = Math.max(rec.pakkiPwaPc, rec.pakkiPwaMobile, rec.legacyPakkiPwa);
+		const classicWebAt = Math.max(rec.classicWebPc, rec.classicWebMobile, rec.legacyClassicWeb);
+		const classicPwaAt = Math.max(rec.classicPwaPc, rec.classicPwaMobile, rec.legacyClassicPwa);
+
+		const pakkiAt = Math.max(pakkiWebAt, pakkiPwaAt);
+		const classicAt = Math.max(classicWebAt, classicPwaAt);
 		const hasPakki = pakkiAt >= cutoffMs;
 		const hasClassic = classicAt >= cutoffMs;
 
@@ -125,8 +207,8 @@ function accumulateWindow(records: Iterable<UserBucketTimestamps>, cutoffMs: num
 			}
 		}
 
-		const webAt = Math.max(rec.pakkiWeb, rec.classicWeb);
-		const pwaAt = Math.max(rec.pakkiPwa, rec.classicPwa);
+		const webAt = Math.max(pakkiWebAt, classicWebAt);
+		const pwaAt = Math.max(pakkiPwaAt, classicPwaAt);
 		const appAt = rec.app;
 
 		const hasWeb = webAt >= cutoffMs;
@@ -134,26 +216,66 @@ function accumulateWindow(records: Iterable<UserBucketTimestamps>, cutoffMs: num
 		const hasApp = appAt >= cutoffMs;
 		const activeKinds = (hasWeb ? 1 : 0) + (hasPwa ? 1 : 0) + (hasApp ? 1 : 0);
 
-		if (activeKinds === 0) continue;
+		if (activeKinds > 0) {
+			out.platform.total += 1;
+			if (activeKinds >= 2) {
+				out.platform.multi += 1;
+			}
 
-		out.platform.total += 1;
-		if (activeKinds >= 2) {
-			out.platform.multi += 1;
+			const activeWebAt = hasWeb ? webAt : -1;
+			const activePwaAt = hasPwa ? pwaAt : -1;
+			const activeAppAt = hasApp ? appAt : -1;
+
+			if (activePwaAt >= activeWebAt && activePwaAt >= activeAppAt) {
+				out.platform.pwa += 1;
+				if (pakkiPwaAt >= classicPwaAt && pakkiPwaAt >= cutoffMs) {
+					out.platform.pakkiPwa += 1;
+				}
+			} else if (activeWebAt >= activeAppAt) {
+				out.platform.web += 1;
+			} else {
+				out.platform.app += 1;
+			}
 		}
 
-		const activeWebAt = hasWeb ? webAt : -1;
-		const activePwaAt = hasPwa ? pwaAt : -1;
-		const activeAppAt = hasApp ? appAt : -1;
+		// Device form factor (PC vs mobile/tablet) & 8-way primary breakdown for web/PWA users with form-factor tags
+		const pcAt = Math.max(rec.pakkiWebPc, rec.pakkiPwaPc, rec.classicWebPc, rec.classicPwaPc);
+		const mobileAt = Math.max(rec.pakkiWebMobile, rec.pakkiPwaMobile, rec.classicWebMobile, rec.classicPwaMobile);
+		const hasPc = pcAt >= cutoffMs;
+		const hasMobile = mobileAt >= cutoffMs;
 
-		if (activePwaAt >= activeWebAt && activePwaAt >= activeAppAt) {
-			out.platform.pwa += 1;
-			if (rec.pakkiPwa >= rec.classicPwa && rec.pakkiPwa >= cutoffMs) {
-				out.platform.pakkiPwa += 1;
+		if (hasPc || hasMobile) {
+			out.device.total += 1;
+			if (hasPc && hasMobile) {
+				out.device.both += 1;
 			}
-		} else if (activeWebAt >= activeAppAt) {
-			out.platform.web += 1;
-		} else {
-			out.platform.app += 1;
+			if (mobileAt > pcAt) {
+				out.device.mobile += 1;
+			} else {
+				out.device.pc += 1;
+			}
+
+			const candidates: ReadonlyArray<[keyof ClientEightWayWindowStat, number]> = [
+				['pakkiPwaMobile', rec.pakkiPwaMobile],
+				['pakkiPwaPc', rec.pakkiPwaPc],
+				['pakkiWebMobile', rec.pakkiWebMobile],
+				['pakkiWebPc', rec.pakkiWebPc],
+				['classicPwaMobile', rec.classicPwaMobile],
+				['classicPwaPc', rec.classicPwaPc],
+				['classicWebMobile', rec.classicWebMobile],
+				['classicWebPc', rec.classicWebPc],
+			];
+			let bestKey: keyof ClientEightWayWindowStat | null = null;
+			let bestTs = -1;
+			for (const [k, ts] of candidates) {
+				if (ts >= cutoffMs && ts > bestTs) {
+					bestTs = ts;
+					bestKey = k;
+				}
+			}
+			if (bestKey) {
+				out.clients[bestKey] += 1;
+			}
 		}
 	}
 
@@ -288,27 +410,59 @@ export class ClientUsageStatsService {
 				let rec = byUser.get(userId);
 				if (!rec) {
 					rec = {
-						pakkiWeb: 0,
-						pakkiPwa: 0,
-						classicWeb: 0,
-						classicPwa: 0,
+						pakkiWebPc: 0,
+						pakkiWebMobile: 0,
+						pakkiPwaPc: 0,
+						pakkiPwaMobile: 0,
+						classicWebPc: 0,
+						classicWebMobile: 0,
+						classicPwaPc: 0,
+						classicPwaMobile: 0,
+						legacyPakkiWeb: 0,
+						legacyPakkiPwa: 0,
+						legacyClassicWeb: 0,
+						legacyClassicPwa: 0,
 						app: 0,
 					};
 					byUser.set(userId, rec);
 				}
 
 				switch (bucket) {
+					case 'pakki:web:pc':
+						if (score > rec.pakkiWebPc) rec.pakkiWebPc = score;
+						break;
+					case 'pakki:web:mobile':
+						if (score > rec.pakkiWebMobile) rec.pakkiWebMobile = score;
+						break;
+					case 'pakki:pwa:pc':
+						if (score > rec.pakkiPwaPc) rec.pakkiPwaPc = score;
+						break;
+					case 'pakki:pwa:mobile':
+						if (score > rec.pakkiPwaMobile) rec.pakkiPwaMobile = score;
+						break;
+					case 'classic:web:pc':
+						if (score > rec.classicWebPc) rec.classicWebPc = score;
+						break;
+					case 'classic:web:mobile':
+						if (score > rec.classicWebMobile) rec.classicWebMobile = score;
+						break;
+					case 'classic:pwa:pc':
+						if (score > rec.classicPwaPc) rec.classicPwaPc = score;
+						break;
+					case 'classic:pwa:mobile':
+						if (score > rec.classicPwaMobile) rec.classicPwaMobile = score;
+						break;
 					case 'pakki:web':
-						if (score > rec.pakkiWeb) rec.pakkiWeb = score;
+						if (score > rec.legacyPakkiWeb) rec.legacyPakkiWeb = score;
 						break;
 					case 'pakki:pwa':
-						if (score > rec.pakkiPwa) rec.pakkiPwa = score;
+						if (score > rec.legacyPakkiPwa) rec.legacyPakkiPwa = score;
 						break;
 					case 'classic:web':
-						if (score > rec.classicWeb) rec.classicWeb = score;
+						if (score > rec.legacyClassicWeb) rec.legacyClassicWeb = score;
 						break;
 					case 'classic:pwa':
-						if (score > rec.classicPwa) rec.classicPwa = score;
+						if (score > rec.legacyClassicPwa) rec.legacyClassicPwa = score;
 						break;
 					case 'app':
 						if (score > rec.app) rec.app = score;

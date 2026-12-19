@@ -18,6 +18,7 @@ import {
 	TelemetryBuffer,
 } from '@@/js/telemetry/index.js';
 import { InpTracker } from '@@/js/telemetry/collectors.js';
+import { detectHardwareProfile } from '@@/js/telemetry/protocol.js';
 
 describe('frontend-shared experience telemetry', () => {
 	afterEach(() => {
@@ -51,7 +52,7 @@ describe('frontend-shared experience telemetry', () => {
 		buf.recordCounter('api_total', 'notes/timeline', 3);
 
 		const payloads = buf.drainPayloads({
-			client: 'pakki-pwa',
+			client: 'pakki-pwa-mobile',
 			version: '2026.12.0-pari.53',
 			platform: 'mobile-webkit',
 			netClass: 'medium',
@@ -102,7 +103,19 @@ describe('frontend-shared experience telemetry', () => {
 		};
 		vi.stubGlobal('window', fakeWindow);
 		vi.stubGlobal('document', fakeDocument);
-		vi.stubGlobal('navigator', { sendBeacon, userAgent: 'Mozilla/5.0 Chrome/130.0.0.0' });
+		vi.stubGlobal('navigator', {
+			sendBeacon,
+			userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0',
+			hardwareConcurrency: 10,
+			deviceMemory: 8,
+		});
+
+		expect(detectHardwareProfile()).toEqual({
+			os: 'macos',
+			browser: 'chrome',
+			cpuTier: '>8',
+			memTier: '>=8g',
+		});
 
 		initExperienceTelemetry({
 			ui: 'pakki',
@@ -177,7 +190,19 @@ describe('frontend-shared experience telemetry', () => {
 		};
 		vi.stubGlobal('window', fakeWindow);
 		vi.stubGlobal('document', fakeDocument);
-		vi.stubGlobal('navigator', { sendBeacon, userAgent: 'Mozilla/5.0 Chrome/130.0.0.0' });
+		vi.stubGlobal('navigator', {
+			sendBeacon,
+			userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0',
+			hardwareConcurrency: 10,
+			deviceMemory: 8,
+		});
+
+		expect(detectHardwareProfile()).toEqual({
+			os: 'macos',
+			browser: 'chrome',
+			cpuTier: '>8',
+			memTier: '>=8g',
+		});
 
 		// Persist successful PWA handoff before reload
 		recordPwaHandoffTelemetry(true, 320, { persistForReload: true });
@@ -210,6 +235,11 @@ describe('frontend-shared experience telemetry', () => {
 		const getCnt = (name: string, scope: string) =>
 			payload.counters.find((c: any) => c.name === name && c.scope === scope)?.value ?? 0;
 
+		expect(payload.ctx.client).toBe('pakki-web-pc');
+		expect(getCnt('env_os', 'macos')).toBe(1);
+		expect(getCnt('env_browser', 'chrome')).toBe(1);
+		expect(getCnt('env_cpu_tier', '>8')).toBe(1);
+		expect(getCnt('env_mem_tier', '>=8g')).toBe(1);
 		expect(getCnt('pwa_handoff_ok', 'global')).toBe(1);
 		expect(getCnt('api_failed', 'notes/timeline')).toBe(1);
 		expect(getCnt('api_err_5xx', 'notes/timeline')).toBe(1);

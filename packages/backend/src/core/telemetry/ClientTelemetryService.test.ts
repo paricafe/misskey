@@ -7,11 +7,15 @@ import { describe, expect, test, vi } from 'vitest';
 import {
 	computeQuantileSummary,
 	LATENCY_BIN_BOUNDS,
+	MEMORY_BIN_BOUNDS,
 	validateAndNormalizeIngestPayload,
 } from './client-telemetry-schema.js';
 import {
 	buildAiExportBundle,
+	buildClientComparison,
+	buildHardwareProfile,
 	buildVersionDiff,
+	resolveClientFilterList,
 	type CounterRowLike,
 	type HistogramRowLike,
 } from './client-telemetry-aggregator.js';
@@ -66,6 +70,8 @@ describe('client-telemetry-schema', () => {
 		}, allowedVersions);
 
 		expect(res).not.toBeNull();
+		// Legacy 4-way 'pakki-pwa' + 'mobile-webkit' maps losslessly to 'pakki-pwa-mobile'
+		expect(res!.ctx.client).toBe('pakki-pwa-mobile');
 		expect(res!.ctx.version).toBe('2026.12.0-pari.53');
 		expect(res!.histograms).toHaveLength(3);
 		expect(res!.histograms[0].scope).toBe('notes/timeline');
@@ -91,6 +97,42 @@ describe('client-telemetry-schema', () => {
 		}, new Set(['2026.12.0-pari.53']));
 
 		expect(res?.ctx.version).toBe('other');
+		expect(res?.ctx.client).toBe('classic-web-pc');
+	});
+
+	test('accepts 8-way client tags, resource footprint histograms, and low-cardinality hardware profile counters', () => {
+		const res = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx: {
+				client: 'pakki-web-pc',
+				version: '2026.12.0-pari.54',
+				platform: 'desktop-chromium',
+				netClass: 'fast',
+			},
+			histograms: [
+				{ name: 'js_heap_mb', scope: 'global', bins: { '128': 1, '256': 1 }, sum: 290, max: 180 },
+				{ name: 'storage_usage_mb', scope: 'global', bins: { '64': 1 }, sum: 42, max: 42 },
+			],
+			counters: [
+				{ name: 'env_os', scope: 'macos', value: 1 },
+				{ name: 'env_os', scope: 'evil-os', value: 1 },
+				{ name: 'env_browser', scope: 'chrome', value: 1 },
+				{ name: 'env_cpu_tier', scope: '>8', value: 1 },
+				{ name: 'env_mem_tier', scope: '>=8g', value: 1 },
+			],
+		}, new Set(['2026.12.0-pari.54']));
+
+		expect(res).not.toBeNull();
+		expect(res!.ctx.client).toBe('pakki-web-pc');
+		expect(res!.histograms.map((h) => h.name)).toEqual(['js_heap_mb', 'storage_usage_mb']);
+		expect(res!.histograms[0].bins).toHaveLength(MEMORY_BIN_BOUNDS.length);
+		expect(res!.counters.map((c) => `${c.name}:${c.scope}`)).toEqual([
+			'env_os:macos',
+			'env_os:other',
+			'env_browser:chrome',
+			'env_cpu_tier:>8',
+			'env_mem_tier:>=8g',
+		]);
 	});
 
 	test('estimates p50/p75/p95 accurately from fixed histogram bins', () => {
@@ -123,7 +165,7 @@ describe('client-telemetry-aggregator', () => {
 		const histRows: HistogramRowLike[] = [
 			{
 				bucketHour: now,
-				client: 'pakki-pwa',
+				client: 'pakki-pwa-mobile',
 				version: '2026.12.0-pari.52',
 				metric: 'boot_first_note_ms',
 				scope: 'timeline:home',
@@ -136,7 +178,7 @@ describe('client-telemetry-aggregator', () => {
 			},
 			{
 				bucketHour: now,
-				client: 'pakki-pwa',
+				client: 'pakki-pwa-mobile',
 				version: '2026.12.0-pari.53',
 				metric: 'boot_first_note_ms',
 				scope: 'timeline:home',
@@ -152,13 +194,23 @@ describe('client-telemetry-aggregator', () => {
 		const cntRows: CounterRowLike[] = [
 			{
 				bucketHour: now,
-				client: 'pakki-pwa',
+				client: 'pakki-pwa-mobile',
 				version: '2026.12.0-pari.53',
 				metric: 'ui_crash',
 				scope: 'note:detail:TypeError',
 				platform: 'mobile-webkit',
 				netClass: 'medium',
 				totalCount: 6,
+			},
+			{
+				bucketHour: now,
+				client: 'pakki-pwa-mobile',
+				version: '2026.12.0-pari.53',
+				metric: 'env_os',
+				scope: 'ios',
+				platform: 'mobile-webkit',
+				netClass: 'medium',
+				totalCount: 12,
 			},
 		];
 
@@ -181,6 +233,11 @@ describe('client-telemetry-aggregator', () => {
 
 		expect(bundle.anomalies.some((a) => a.type === 'version_regression' && a.metric === 'boot_first_note_ms')).toBe(true);
 		expect(bundle.anomalies.some((a) => a.type === 'crash_spike' && a.scope === 'note:detail:TypeError')).toBe(true);
+		expect(bundle.breakdowns.hardwareProfile.os).toEqual([{ key: 'ios', count: 12 }]);
+		expect(buildHardwareProfile(cntRows).os).toEqual([{ key: 'ios', count: 12 }]);
+		expect(resolveClientFilterList('all-pc')).toEqual(['pakki-web-pc', 'pakki-pwa-pc', 'classic-web-pc', 'classic-pwa-pc']);
+		expect(resolveClientFilterList('all-mobile')).toEqual(['pakki-web-mobile', 'pakki-pwa-mobile', 'classic-web-mobile', 'classic-pwa-mobile']);
+		expect(resolveClientFilterList('pakki-pwa-mobile')).toEqual(['pakki-pwa-mobile']);
 	});
 
 	test('detects zero-baseline API error regression and uses mutually exclusive api_failed counter', () => {
@@ -215,6 +272,18 @@ describe('client-telemetry-aggregator', () => {
 		expect(errDiff?.previous).toBe(0);
 		expect(errDiff?.current).toBe(10);
 		expect(errDiff?.regressed).toBe(true);
+
+		// Legacy 4-way rows fold losslessly into 8-way buildClientComparison using platform
+		const byClient = buildClientComparison([], [
+			...cntRows,
+			{
+				bucketHour: now, client: 'pakki-pwa', version: '2026.12.0-pari.52',
+				metric: 'api_total', scope: 'notes/timeline', platform: 'mobile-webkit', netClass: 'medium', totalCount: 50,
+			},
+		]);
+		expect(byClient['pakki-web-pc'].apiTotal).toBe(2000);
+		expect(byClient['pakki-pwa-mobile'].apiTotal).toBe(50);
+		expect(byClient['pakki-pwa-pc'].apiTotal).toBe(0);
 	});
 });
 
@@ -378,5 +447,52 @@ describe('ClientTelemetryService', () => {
 		expect(namedVersions.length).toBeLessThanOrEqual(5);
 		expect(namedVersions).toContain('2026.12.0-pari.53');
 		expect(persistedVersions.has('other')).toBe(true);
+	});
+
+	test('getOverview SQL client filters include legacy 4-way DB rows and normalize them into 8-way buckets', async () => {
+		const whereCalls: Array<{ sql: string; params?: Record<string, unknown> }> = [];
+		const makeRepo = (rows: unknown[]) => ({
+			createQueryBuilder: () => {
+				const qb: any = {
+					where: () => qb,
+					andWhere: (sql: string, params?: Record<string, unknown>) => {
+						whereCalls.push({ sql, params });
+						return qb;
+					},
+					getMany: async () => rows,
+				};
+				return qb;
+			},
+		});
+
+		const now = new Date();
+		const service = new ClientTelemetryService(
+			{ url: 'https://example.test', version: '2026.12.0-pari.55' } as never,
+			{ smembers: async () => [] } as never,
+			{ query: vi.fn() } as never,
+			makeRepo([]) as never,
+			makeRepo([
+				{
+					bucketHour: now,
+					client: 'pakki-pwa',
+					version: '2026.12.0-pari.54',
+					metric: 'api_total',
+					scope: 'notes/timeline',
+					platform: 'mobile-webkit',
+					netClass: 'medium',
+					totalCount: 25,
+				},
+			]) as never,
+			{ fetch: async () => ({ clientTelemetrySampleRate: 1.0, clientTelemetryRetentionDays: 30 }) } as never,
+			{ getLogger: () => ({ warn: vi.fn(), info: vi.fn() }) } as never,
+		);
+
+		const overviewMobile = await service.getOverview({ range: '7d', client: 'all-mobile' });
+		expect(overviewMobile.byClient['pakki-pwa-mobile'].apiTotal).toBe(25);
+		expect(whereCalls.some((c) => c.sql.includes("platform LIKE 'mobile-%'") && Array.isArray(c.params?.legacyClients))).toBe(true);
+
+		whereCalls.length = 0;
+		await service.getOverview({ range: '7d', client: 'classic-web-pc' });
+		expect(whereCalls.some((c) => c.sql.includes("platform NOT LIKE 'mobile-%'") && c.params?.legacyClient === 'classic-web')).toBe(true);
 	});
 });
