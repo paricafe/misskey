@@ -1,0 +1,26 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "a0b1b7537910b0e456492c7b4f50ebe765744b5c",
+  "prompts": {
+    "8d64a7fe21946c81": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da4-8e77-7942-8cd9-49bf2bdbe8e4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 704,
+      "total_deletions": 0,
+      "accepted_lines": 0,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/test/review-cdca-local.test.ts": {
+          "additions": 704
+        }
+      }
+    }
+  }
+}
