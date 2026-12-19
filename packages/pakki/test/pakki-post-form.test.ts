@@ -888,6 +888,114 @@ describe('Pakki Composer suite', () => {
 			controller.detach();
 			textarea.remove();
 		});
+
+		it('does not swap highlighted user or hashtag to a different candidate when async search results arrive', async () => {
+			vi.useFakeTimers();
+			window.sessionStorage.clear();
+			const textarea = window.document.createElement('textarea');
+			hostContainer.appendChild(textarea);
+
+			const alice = createMockUser({ id: 'u-alice', username: 'alice', name: 'Alice' }) as unknown as Misskey.entities.User;
+			const bob = createMockUser({ id: 'u-bob', username: 'bob', name: 'Bob' }) as unknown as Misskey.entities.User;
+			const userSearch = Promise.withResolvers<Misskey.entities.User[]>();
+			const onDone = vi.fn();
+			const onClose = vi.fn();
+
+			await act(async () => {
+				root.render(h(PakkiAutocomplete, {
+					type: 'user',
+					q: null,
+					textarea,
+					x: 10,
+					y: 20,
+					recentUsers: [alice],
+					searchUsers: () => userSearch.promise,
+					close: onClose,
+					onDone,
+				}));
+			});
+
+			// User types @b -> debounce + search in flight while Alice is still displayed.
+			await act(async () => {
+				root.render(h(PakkiAutocomplete, {
+					type: 'user',
+					q: 'b',
+					textarea,
+					x: 10,
+					y: 20,
+					recentUsers: [alice],
+					searchUsers: () => userSearch.promise,
+					close: onClose,
+					onDone,
+				}));
+			});
+			await flushTimers(160);
+
+			// User presses ArrowDown to highlight Alice before search returns.
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+			});
+			expect(hostContainer.querySelector('[data-selected="true"]')?.textContent).toContain('@alice');
+
+			// Async search returns [Bob] (Alice no longer present) -> highlight must clear, Enter must NOT insert Bob.
+			await act(async () => {
+				userSearch.resolve([bob]);
+				await Promise.resolve();
+			});
+			expect(hostContainer.querySelector('[data-selected="true"]')).toBeNull();
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+			});
+			expect(onDone).not.toHaveBeenCalled();
+			expect(onClose).toHaveBeenCalledTimes(1);
+
+			// Hashtag case: when selected item remains in new results at a different index, highlight follows it.
+			pakkiStorage.setJson('hashtags', ['mint']);
+			const tagSearch = Promise.withResolvers<string[]>();
+			onDone.mockClear();
+			onClose.mockClear();
+			await act(async () => {
+				root.render(h(PakkiAutocomplete, {
+					type: 'hashtag',
+					q: '',
+					textarea,
+					x: 10,
+					y: 20,
+					searchHashtags: () => tagSearch.promise,
+					close: onClose,
+					onDone,
+				}));
+			});
+			await act(async () => {
+				root.render(h(PakkiAutocomplete, {
+					type: 'hashtag',
+					q: 'm',
+					textarea,
+					x: 10,
+					y: 20,
+					searchHashtags: () => tagSearch.promise,
+					close: onClose,
+					onDone,
+				}));
+			});
+			await flushTimers(160);
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+			});
+			expect(hostContainer.querySelector('[data-selected="true"]')?.textContent).toBe('mint');
+
+			await act(async () => {
+				tagSearch.resolve(['misskey', 'mint']);
+				await Promise.resolve();
+			});
+			expect(hostContainer.querySelector('[data-selected="true"]')?.textContent).toBe('mint');
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+			});
+			expect(onDone).toHaveBeenCalledWith({ type: 'hashtag', value: 'mint' });
+
+			textarea.remove();
+		});
 	});
 
 	describe('PakkiPostFormEmojiEditor', () => {

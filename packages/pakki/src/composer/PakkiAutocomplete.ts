@@ -125,6 +125,12 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 	const [mfmTags, setMfmTags] = useState<string[]>([]);
 	const [mfmParams, setMfmParams] = useState<string[]>([]);
 	const [selectedIndex, setSelectedIndex] = useState(-1);
+	const usersRef = useRef(users);
+	usersRef.current = users;
+	const hashtagsRef = useRef(hashtags);
+	hashtagsRef.current = hashtags;
+	const selectedIndexRef = useRef(selectedIndex);
+	selectedIndexRef.current = selectedIndex;
 
 	const requestSeqRef = useRef(0);
 	const remoteTimerRef = useRef<number | null>(null);
@@ -168,6 +174,7 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 
 	useEffect(() => {
 		clearRemoteTimer();
+		selectedIndexRef.current = -1;
 		setSelectedIndex(-1);
 
 		if (type === 'user') {
@@ -197,7 +204,18 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 				void req.then((searchedUsers) => {
 					writeSessionCache(cacheKey, searchedUsers);
 					if (seq !== requestSeqRef.current) return;
+					const prevIdx = selectedIndexRef.current;
+					let nextIdx = -1;
+					if (prevIdx === usersRef.current.length) {
+						nextIdx = searchedUsers.length;
+					} else if (prevIdx >= 0 && prevIdx < usersRef.current.length) {
+						const selectedId = usersRef.current[prevIdx]?.id;
+						nextIdx = selectedId != null ? searchedUsers.findIndex((u) => u.id === selectedId) : -1;
+					}
+					usersRef.current = searchedUsers;
+					selectedIndexRef.current = nextIdx;
 					setUsers(searchedUsers);
+					setSelectedIndex(nextIdx);
 				}).catch(() => {});
 			}, REMOTE_SEARCH_DEBOUNCE_MS);
 			return clearRemoteTimer;
@@ -227,7 +245,13 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 				void req.then((searched) => {
 					writeSessionCache(cacheKey, searched);
 					if (seq !== requestSeqRef.current) return;
+					const prevIdx = selectedIndexRef.current;
+					const selectedTag = prevIdx >= 0 && prevIdx < hashtagsRef.current.length ? hashtagsRef.current[prevIdx] : undefined;
+					const nextIdx = selectedTag != null ? searched.indexOf(selectedTag) : -1;
+					hashtagsRef.current = searched;
+					selectedIndexRef.current = nextIdx;
 					setHashtags(searched);
+					setSelectedIndex(nextIdx);
 				}).catch(() => {});
 			}, REMOTE_SEARCH_DEBOUNCE_MS);
 			return clearRemoteTimer;
@@ -323,8 +347,6 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 		return 0;
 	}, [emojis.length, hashtags.length, mfmParams.length, mfmTags.length, type, users.length]);
 
-	const selectedIndexRef = useRef(selectedIndex);
-	selectedIndexRef.current = selectedIndex;
 	const itemsCountRef = useRef(itemsCount);
 	itemsCountRef.current = itemsCount;
 

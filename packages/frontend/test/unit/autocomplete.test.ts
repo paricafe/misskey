@@ -145,4 +145,66 @@ describe('MkAutocomplete component', () => {
 		expect(result.container.textContent).toContain('misskey');
 		expect(result.container.textContent).toContain('misskey_dev');
 	});
+
+	test('clears highlight when async hashtag results replace the selected candidate and follows it if still present', async () => {
+		const { miLocalStorage } = await import('@/local-storage.js');
+		miLocalStorage.setItem('hashtags', JSON.stringify(['mint']));
+		const firstSearch = Promise.withResolvers<string[]>();
+		const secondSearch = Promise.withResolvers<string[]>();
+		apiMock
+			.mockReturnValueOnce(firstSearch.promise)
+			.mockReturnValueOnce(secondSearch.promise);
+
+		const { default: MkAutocomplete } = await import('@/components/MkAutocomplete.vue');
+		const textarea = document.createElement('textarea');
+		document.body.appendChild(textarea);
+		const close = vi.fn();
+		const onDone = vi.fn();
+		const result = render(MkAutocomplete, {
+			props: { type: 'hashtag', q: '', textarea, close, x: 0, y: 0, onDone },
+			global: { stubs: { MkCustomEmoji: true, MkEmoji: true, MkUserName: true } },
+		});
+		try {
+			await nextTick();
+			await nextTick();
+
+			// Type 'm' -> starts debounced search while '#mint' is still displayed.
+			await result.rerender({ type: 'hashtag', q: 'm', textarea, close, x: 0, y: 0, onDone });
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(150);
+
+			// Press ArrowDown to select 'mint' before async response lands.
+			textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+			expect(result.container.querySelector('[data-selected="true"]')?.textContent).toBe('mint');
+
+			// Async search returns ['misskey'] (mint gone) -> highlight clears, focus returns to textarea, Enter does NOT insert misskey.
+			firstSearch.resolve(['misskey']);
+			await firstSearch.promise;
+			await nextTick();
+			await nextTick();
+			expect(result.container.querySelector('[data-selected="true"]')).toBeNull();
+			expect(document.activeElement).toBe(textarea);
+
+			textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+			expect(onDone).not.toHaveBeenCalled();
+			expect(close).toHaveBeenCalledTimes(1);
+
+			// Re-test when selected item stays in new results at a shifted index -> highlight follows 'misskey'.
+			await result.rerender({ type: 'hashtag', q: 'mi', textarea, close, x: 0, y: 0, onDone });
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(150);
+			textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+			expect(result.container.querySelector('[data-selected="true"]')?.textContent).toBe('misskey');
+
+			secondSearch.resolve(['minerva', 'misskey']);
+			await secondSearch.promise;
+			await nextTick();
+			await nextTick();
+			expect(result.container.querySelector('[data-selected="true"]')?.textContent).toBe('misskey');
+			(document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+			expect(onDone).toHaveBeenCalledWith({ type: 'hashtag', value: 'misskey' });
+		} finally {
+			textarea.remove();
+		}
+	});
 });

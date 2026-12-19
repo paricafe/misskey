@@ -6,17 +6,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div ref="rootEl" :class="$style.root" class="_popup _shadow" :style="{ zIndex }" @contextmenu.prevent="() => {}">
 	<ol v-if="type === 'user'" ref="suggests" :class="$style.list">
-		<li v-for="user in users" tabindex="-1" :class="$style.item" @click="complete(type, user)" @keydown="onKeydown">
+		<li v-for="user in users" :key="user.id" tabindex="-1" :class="$style.item" @click="complete(type, user)" @keydown="onKeydown">
 			<img :class="$style.avatar" :src="user.avatarUrl"/>
 			<span :class="$style.userName">
 				<MkUserName :key="user.id" :user="user"/>
 			</span>
 			<span>@{{ acct(user) }}</span>
 		</li>
-		<li tabindex="-1" :class="$style.item" @click="chooseUser()" @keydown="onKeydown">{{ i18n.ts.selectUser }}</li>
+		<li key="__select_user__" tabindex="-1" :class="$style.item" @click="chooseUser()" @keydown="onKeydown">{{ i18n.ts.selectUser }}</li>
 	</ol>
 	<ol v-else-if="type === 'hashtag' && hashtags.length > 0" ref="suggests" :class="$style.list">
-		<li v-for="hashtag in hashtags" tabindex="-1" :class="$style.item" @click="complete(type, hashtag)" @keydown="onKeydown">
+		<li v-for="hashtag in hashtags" :key="hashtag" tabindex="-1" :class="$style.item" @click="complete(type, hashtag)" @keydown="onKeydown">
 			<span class="name">{{ hashtag }}</span>
 		</li>
 	</ol>
@@ -30,12 +30,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</li>
 	</ol>
 	<ol v-else-if="type === 'mfmTag' && mfmTags.length > 0" ref="suggests" :class="$style.list">
-		<li v-for="tag in mfmTags" tabindex="-1" :class="$style.item" @click="complete(type, tag)" @keydown="onKeydown">
+		<li v-for="tag in mfmTags" :key="tag" tabindex="-1" :class="$style.item" @click="complete(type, tag)" @keydown="onKeydown">
 			<span>{{ tag }}</span>
 		</li>
 	</ol>
 	<ol v-else-if="type === 'mfmParam' && mfmParams.length > 0" ref="suggests" :class="$style.list">
-		<li v-for="param in mfmParams" tabindex="-1" :class="$style.item" @click="completeMfmParam(param)" @keydown="onKeydown">
+		<li v-for="param in mfmParams" :key="param" tabindex="-1" :class="$style.item" @click="completeMfmParam(param)" @keydown="onKeydown">
 			<span>{{ param }}</span>
 		</li>
 	</ol>
@@ -240,6 +240,18 @@ function setPosition() {
 	}
 }
 
+function reconcileSelectionAfterAsyncUpdate(nextIndex: number) {
+	const hadPopupFocus = Boolean(rootEl.value && elementContains(rootEl.value, window.document.activeElement));
+	select.value = nextIndex;
+	nextTick(() => {
+		items.value = suggests.value?.children ?? [];
+		applySelect();
+		if (select.value === -1 && hadPopupFocus) {
+			props.textarea.focus();
+		}
+	});
+}
+
 function exec() {
 	cancelPendingRemoteSearch();
 	select.value = -1;
@@ -276,8 +288,17 @@ function exec() {
 				}).then(searchedUsers => {
 					sessionStorage.setItem(cacheKey, JSON.stringify(searchedUsers));
 					if (seq !== requestSeq) return;
+					const prevIdx = select.value;
+					let nextIdx = -1;
+					if (prevIdx === users.value.length) {
+						nextIdx = searchedUsers.length;
+					} else if (prevIdx >= 0 && prevIdx < users.value.length) {
+						const selectedId = users.value[prevIdx]?.id;
+						nextIdx = selectedId != null ? searchedUsers.findIndex(u => u.id === selectedId) : -1;
+					}
 					users.value = searchedUsers;
 					fetching.value = false;
+					reconcileSelectionAfterAsyncUpdate(nextIdx);
 				}).catch(() => {
 					if (seq !== requestSeq) return;
 					fetching.value = false;
@@ -307,8 +328,12 @@ function exec() {
 					}).then(searchedHashtags => {
 						sessionStorage.setItem(cacheKey, JSON.stringify(searchedHashtags));
 						if (seq !== requestSeq) return;
+						const prevIdx = select.value;
+						const selectedTag = prevIdx >= 0 && prevIdx < hashtags.value.length ? hashtags.value[prevIdx] : undefined;
+						const nextIdx = selectedTag != null ? searchedHashtags.indexOf(selectedTag) : -1;
 						hashtags.value = searchedHashtags;
 						fetching.value = false;
+						reconcileSelectionAfterAsyncUpdate(nextIdx);
 					}).catch(() => {
 						if (seq !== requestSeq) return;
 						fetching.value = false;
@@ -354,9 +379,9 @@ function onKeydown(event: KeyboardEvent) {
 
 	switch (event.key) {
 		case 'Enter':
-			if (select.value !== -1) {
+			if (select.value !== -1 && items.value[select.value]) {
 				cancel();
-				(items.value[select.value] as any).click();
+				(items.value[select.value] as HTMLElement).click();
 			} else {
 				props.close();
 			}
@@ -417,9 +442,9 @@ function applySelect() {
 		el.removeAttribute('data-selected');
 	}
 
-	if (select.value !== -1) {
+	if (select.value !== -1 && items.value[select.value]) {
 		items.value[select.value].setAttribute('data-selected', 'true');
-		(items.value[select.value] as any).focus();
+		(items.value[select.value] as HTMLElement).focus();
 	}
 }
 
