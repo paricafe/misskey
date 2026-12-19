@@ -395,4 +395,40 @@ describe('timeline note handoff', () => {
 		});
 		expect(entryAnim.cancel).not.toHaveBeenCalled();
 	});
+
+	it.each(['none', 'wheel', 'scroll'] as const)('compensates scrollTop when opening a nested reply from a regular note card until user scrolls (interrupt = %s)', async (interrupt) => {
+		const first = { ...note, id: 'first', text: 'Earlier ancestor' };
+		const parent = { ...note, id: 'parent', text: 'Direct parent', replyId: first.id };
+		const nestedReply = { ...note, replyId: parent.id, reply: parent };
+		const { open } = setup(true, nestedReply, []);
+		const conversationResponse = Promise.withResolvers<entities.Note[]>();
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint: string) => {
+				if (endpoint === 'notes/show') return nestedReply;
+				if (endpoint === 'notes/conversation') return conversationResponse.promise;
+				return [];
+			}) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
+		});
+
+		await open();
+		const article = shell.querySelector<HTMLElement>('[data-pakki-note-article]')!;
+		expect(article).not.toBeNull();
+		expect(shell.scrollTop).toBe(0);
+
+		if (interrupt === 'wheel') {
+			window.dispatchEvent(new Event('wheel'));
+		} else if (interrupt === 'scroll') {
+			shell.scrollTop = 40;
+			shell.dispatchEvent(new Event('scroll'));
+		}
+
+		Object.defineProperty(article, 'offsetTop', { value: article.offsetTop + 360, configurable: true });
+		await act(async () => {
+			conversationResponse.resolve([parent, first]);
+			await Promise.resolve();
+		});
+
+		expect(shell.scrollTop).toBe(interrupt === 'none' ? 360 : interrupt === 'scroll' ? 40 : 0);
+	});
 });

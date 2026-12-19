@@ -22,11 +22,13 @@ export type PakkiTimelineEventPaneProps = {
 };
 
 export function PakkiTimelineEventPane({ eventTab, active, onReady }: PakkiTimelineEventPaneProps): ReactNode {
-	useEffect(() => {
-		onReady?.();
-	}, [onReady]);
+	const isRecap = eventTab.id.startsWith('recap-');
 
-	if (eventTab.id.startsWith('recap-')) {
+	useEffect(() => {
+		if (!isRecap) onReady?.();
+	}, [isRecap, onReady]);
+
+	if (isRecap) {
 		return h(Suspense, { fallback: null },
 			h(LazyPakkiRecapCover, { eventTab, active, onReady }),
 		);

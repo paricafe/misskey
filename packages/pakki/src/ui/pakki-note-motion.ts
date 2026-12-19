@@ -8,6 +8,7 @@ import { getPakkiNote, isPakkiNoteDeleted } from '../core/entity-store.js';
 import { PAKKI_EASING, onPakkiMotionInterrupt, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { measurePopoverSafeArea } from '../mfm/morph-popover-portal.js';
 import { historyKey } from './pakki-profile-origin.js';
+import { getPakkiScrollContainer } from './shared-gesture-state.js';
 import type { entities } from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
@@ -278,11 +279,12 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 	const entering = useRef(origin != null && origin === pending?.origin);
 	const ready = note != null;
 	const anchor = useRef<{ offset: number; scrollTop: number } | null>(null);
-	const discussion = enabled && ready && origin?.discussion;
+	const discussion = enabled && ready && Boolean(origin?.discussion);
+	const shouldAnchor = enabled && ready && (Boolean(origin?.discussion) || Boolean(note.replyId) || Boolean(note.renote?.replyId));
 	useLayoutEffect(() => {
-		if (!discussion) return;
+		if (!shouldAnchor) return;
 		const article = page.current?.querySelector<HTMLElement>('[data-pakki-note-article]');
-		const shell = article?.closest<HTMLElement>('[data-pakki-shell]');
+		const shell = article?.closest<HTMLElement>('[data-pakki-shell]') ?? getPakkiScrollContainer(article ?? null);
 		if (!article || !shell) return;
 		if (conversationReady) {
 			// offsetTop ignores the card's animated translation while the server fills a missing ancestor.
@@ -293,11 +295,13 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 			}
 			return;
 		}
-		if (!entering.current) return;
-		const rect = article.getBoundingClientRect();
-		const area = measurePopoverSafeArea(article);
-		if (rect.bottom > area.bottom && rect.top > area.top) {
-			shell.scrollTop += Math.min(rect.top - area.top, rect.bottom - area.bottom);
+		if (origin != null && !entering.current) return;
+		if (discussion) {
+			const rect = article.getBoundingClientRect();
+			const area = measurePopoverSafeArea(article);
+			if (rect.bottom > area.bottom && rect.top > area.top) {
+				shell.scrollTop += Math.min(rect.top - area.top, rect.bottom - area.bottom);
+			}
 		}
 		anchor.current = { offset: article.offsetTop, scrollTop: shell.scrollTop };
 		const abort = new AbortController();
@@ -305,9 +309,13 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 			anchor.current = null;
 			abort.abort();
 		};
+		const onScroll = () => {
+			if (anchor.current && shell.scrollTop !== anchor.current.scrollTop) stop();
+		};
+		shell.addEventListener('scroll', onScroll, { passive: true, signal: abort.signal });
 		onPakkiMotionInterrupt(stop, abort.signal);
 		return () => abort.abort();
-	}, [conversationReady, discussion]);
+	}, [conversationReady, discussion, origin, shouldAnchor]);
 	// A conversation fetch can still insert older ancestors above a nested reply.
 	const nestedRef = useRef(false);
 	nestedRef.current = Boolean(note?.reply?.replyId && !origin?.discussion);
