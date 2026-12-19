@@ -296,25 +296,33 @@ export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, e
 			return;
 		}
 		if (origin != null && !entering.current) return;
-		if (discussion) {
-			const rect = article.getBoundingClientRect();
-			const area = measurePopoverSafeArea(article);
-			if (rect.bottom > area.bottom && rect.top > area.top) {
-				shell.scrollTop += Math.min(rect.top - area.top, rect.bottom - area.bottom);
-			}
-		}
-		anchor.current = { offset: article.offsetTop, scrollTop: shell.scrollTop };
+		let disposed = false;
 		const abort = new AbortController();
 		const stop = () => {
 			anchor.current = null;
 			abort.abort();
 		};
-		const onScroll = () => {
-			if (anchor.current && shell.scrollTop !== anchor.current.scrollTop) stop();
+		// Wait for parent PakkiApp's useLayoutEffect (commitRouteScroll) to reset scrollTop before anchoring.
+		queueMicrotask(() => {
+			if (disposed || !article.isConnected || !shell.isConnected) return;
+			if (discussion) {
+				const rect = article.getBoundingClientRect();
+				const area = measurePopoverSafeArea(article);
+				if (rect.bottom > area.bottom && rect.top > area.top) {
+					shell.scrollTop += Math.min(rect.top - area.top, rect.bottom - area.bottom);
+				}
+			}
+			anchor.current = { offset: article.offsetTop, scrollTop: shell.scrollTop };
+			const onScroll = () => {
+				if (anchor.current && shell.scrollTop !== anchor.current.scrollTop) stop();
+			};
+			shell.addEventListener('scroll', onScroll, { passive: true, signal: abort.signal });
+			onPakkiMotionInterrupt(stop, abort.signal);
+		});
+		return () => {
+			disposed = true;
+			abort.abort();
 		};
-		shell.addEventListener('scroll', onScroll, { passive: true, signal: abort.signal });
-		onPakkiMotionInterrupt(stop, abort.signal);
-		return () => abort.abort();
 	}, [conversationReady, discussion, origin, shouldAnchor]);
 	// A conversation fetch can still insert older ancestors above a nested reply.
 	const nestedRef = useRef(false);

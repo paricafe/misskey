@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { act, createElement as h } from 'react';
+import { act, createElement as h, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
@@ -430,5 +430,56 @@ describe('timeline note handoff', () => {
 		});
 
 		expect(shell.scrollTop).toBe(interrupt === 'none' ? 360 : interrupt === 'scroll' ? 40 : 0);
+	});
+
+	it('anchors after parent route commit resets scrollTop from a scrolled timeline', async () => {
+		const first = { ...note, id: 'first', text: 'Earlier ancestor' };
+		const parent = { ...note, id: 'parent', text: 'Direct parent', replyId: first.id };
+		const nestedReply = { ...note, replyId: parent.id, reply: parent };
+		const conversationResponse = Promise.withResolvers<entities.Note[]>();
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint: string) => {
+				if (endpoint === 'notes/show') return nestedReply;
+				if (endpoint === 'notes/conversation') return conversationResponse.promise;
+				return [];
+			}) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
+		});
+		ingestPakkiNotes([nestedReply]);
+
+		let setRoute!: (path: string) => void;
+		function RouterHost() {
+			const [path, setPath] = useState('/timeline');
+			setRoute = setPath;
+			useLayoutEffect(() => {
+				if (path === '/notes/main') {
+					shell.scrollTop = 0;
+					shell.dispatchEvent(new Event('scroll'));
+				}
+			}, [path]);
+			const content = path === '/notes/main'
+				? h(PakkiShownRouteProvider, { value: { fullPath: '/notes/main', isTimelineRoute: false } }, h(PakkiNotePage, { noteId: nestedReply.id }))
+				: h('div', { 'data-virtual-item': 'original' }, h(PakkiNote, { note: nestedReply }));
+			return h(PakkiMfmProvider, { value: { localHost: 'example.com', localUrl: 'https://example.com' } },
+				h(PakkiNoteProvider, { value: { localHost: 'example.com', noteClickToOpen: true, onNavigate: (next) => { window.history.replaceState({ pakkiKey: 'detail' }, ''); setRoute(next); } } }, content),
+			);
+		}
+
+		shell.scrollTop = 240;
+		act(() => { root.render(h(RouterHost)); });
+		await act(async () => {
+			shell.querySelector('[data-pakki-note-body]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		});
+
+		const article = shell.querySelector<HTMLElement>('[data-pakki-note-article]')!;
+		expect(article).not.toBeNull();
+		expect(shell.scrollTop).toBe(0);
+
+		Object.defineProperty(article, 'offsetTop', { value: article.offsetTop + 360, configurable: true });
+		await act(async () => {
+			conversationResponse.resolve([parent, first]);
+			await Promise.resolve();
+		});
+		expect(shell.scrollTop).toBe(360);
 	});
 });

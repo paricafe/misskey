@@ -52,8 +52,10 @@ describe('PakkiTimelineEventPane readiness', () => {
 			}));
 		});
 
-		// While lazy recap module is still pending, outer pane must NOT signal ready (so PakkiTabDeck keeps previous tab visible).
-		expect(host.childElementCount).toBe(0);
+		// While lazy recap module is still pending, outer pane renders a sized loading placeholder (for swipe reveal)
+		// and does NOT signal ready (so PakkiTabDeck keeps previous tab visible on tab click).
+		expect(host.querySelector('[data-pakki-event-loading="true"]')).not.toBeNull();
+		expect(host.childElementCount).toBeGreaterThan(0);
 		expect(recapReady).not.toHaveBeenCalled();
 
 		// Once lazy module resolves and cover mounts, cover notifies onReady.

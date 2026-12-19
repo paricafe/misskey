@@ -6,6 +6,7 @@
 import { Suspense, useEffect } from 'react';
 import type { ActiveEventTabConfig } from '@@/js/events/event-tab.js';
 import { h } from '../../shell/h.js';
+import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { lazyNamedExport } from '../shared/lazy-route.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import type { ReactNode } from 'react';
@@ -29,8 +30,20 @@ export function PakkiTimelineEventPane({ eventTab, active, onReady }: PakkiTimel
 	}, [isRecap, onReady]);
 
 	if (isRecap) {
-		return h(Suspense, { fallback: null },
-			h(LazyPakkiRecapCover, { eventTab, active, onReady }),
+		return h(Suspense, {
+			fallback: h('div', {
+				className: '_spacer',
+				'data-pakki-event-loading': 'true',
+				style: {
+					['--MI_SPACER-w' as string]: '640px',
+					minHeight: '60dvh',
+					display: 'flex',
+					alignItems: 'center',
+					justifyContent: 'center',
+				},
+			}, h(PakkiLoading)),
+		},
+		h(LazyPakkiRecapCover, { eventTab, active, onReady }),
 		);
 	}
 
