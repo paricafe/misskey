@@ -1,0 +1,198 @@
+packages/backend/src/core/ClientUsageStatsService.ts
+  e6983d67e091145a 15-22,45-62,66-67,77-84,93-100,109-117,134-145,165-180,188-194,210-211,219-223,225-227,229-238,241-256,258-277,413-424,431-454,456,459,462,465
+packages/backend/src/core/telemetry/ClientTelemetryService.test.ts
+  e6983d67e091145a 10,15-16,18,73-74,100,103-135,168,181,197,205-213,236-240,275-286,451-496
+packages/frontend-shared/js/telemetry/protocol.ts
+  e6983d67e091145a 6,57-60,73,75,105-106,137-141,176,243,262-305
+packages/backend/src/core/telemetry/client-telemetry-schema.ts
+  e6983d67e091145a 8-17,20-35,127-131,147,149-150,191-192,224-227,259-262,264-273,283-284,326-333,383,388-392
+packages/frontend-shared/js/telemetry/collectors.ts
+  e6983d67e091145a 505-537
+packages/backend/src/models/system-models.ts
+  e6983d67e091145a 126,142
+packages/misskey-js/src/autogen/types.ts
+  e6983d67e091145a 7815-7830,7847-7851,7853-7862,7879-7893,13220,13322,13431,13521,13657-13676,13679,13770-13789,13791,13882-13901,13903,13994-14013,14015,14106-14125,14127-14743,14760-14779
+packages/backend/src/server/api/endpoints/admin-telemetry.ts
+  e6983d67e091145a 15,50-51,54-63,135-142,144
+packages/backend/src/core/telemetry/ClientTelemetryService.ts
+  e6983d67e091145a 23,25,35,44,393,449,524-526,533-562,574-575,598,612,650,687,731,747
+packages/backend/src/core/ClientUsageStatsService.test.ts
+  e6983d67e091145a 99,101-113,138,140,142,145,148,163,169-171,173,175,177-178,181,185,192-201,206-207,213-214,220-221
+packages/backend/migration/1797300000000-ExpandClientTelemetryClientColumn.js
+  e6983d67e091145a 1-100
+packages/frontend-shared/js/telemetry/index.ts
+  e6983d67e091145a 12,17,219-225,242
+packages/backend/src/server/api/endpoints/admin-meta.ts
+  e6983d67e091145a 471-472,487,489-490,493-501,503-509
+packages/frontend-shared/js/client-telemetry.ts
+  e6983d67e091145a 9-18,20-26,31-33,35,37,41-43,47-51,69-94,97-100
+packages/frontend/test/unit/client-telemetry.test.ts
+  e6983d67e091145a 9,85-88,91-124,139,141,143
+packages/backend/src/core/telemetry/client-telemetry-aggregator.ts
+  e6983d67e091145a 12,15-16,26,30,36-42,192-193,233-234,769-780,787-788,790-797,823,865
+packages/frontend-shared/js/telemetry/export-format.ts
+  e6983d67e091145a 39-40,57-62,91,106-108,166-174
+packages/frontend/test/unit/experience-telemetry.test.ts
+  e6983d67e091145a 21,55,106-118,193-205,238-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "915eb793ee15e8376d93041621dc2d2fe50f81af",
+  "prompts": {
+    "e6983d67e091145a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f76-6459-7e72-9f93-09db67e51b47",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2297,
+      "total_deletions": 364,
+      "accepted_lines": 2268,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/pages/admin/overview/pakki-admin-overview.module.scss": {
+          "additions": 42,
+          "accepted_lines": 42
+        },
+        "packages/backend/migration/1797300000000-ExpandClientTelemetryClientColumn.js": {
+          "additions": 100,
+          "accepted_lines": 100
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 83,
+          "deletions": 17,
+          "accepted_lines": 72
+        },
+        "locales/ja-JP.yml": {
+          "additions": 19,
+          "deletions": 6,
+          "accepted_lines": 19
+        },
+        "packages/backend/src/server/api/endpoints/admin-telemetry.ts": {
+          "additions": 24,
+          "deletions": 5,
+          "accepted_lines": 24
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "additions": 33,
+          "accepted_lines": 33
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 33,
+          "deletions": 3,
+          "accepted_lines": 33
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 50,
+          "deletions": 13,
+          "accepted_lines": 42
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 794,
+          "deletions": 160,
+          "accepted_lines": 794
+        },
+        "packages/frontend-shared/js/client-telemetry.ts": {
+          "additions": 62,
+          "deletions": 7,
+          "accepted_lines": 62
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss": {
+          "additions": 44,
+          "accepted_lines": 44
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 10,
+          "accepted_lines": 10
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "additions": 57,
+          "deletions": 21,
+          "accepted_lines": 47
+        },
+        "packages/backend/src/server/api/endpoints/admin-meta.ts": {
+          "additions": 21,
+          "deletions": 32,
+          "accepted_lines": 21
+        },
+        "packages/backend/src/core/ClientUsageStatsService.test.ts": {
+          "additions": 46,
+          "deletions": 19,
+          "accepted_lines": 46
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 119,
+          "deletions": 3,
+          "accepted_lines": 119
+        },
+        "packages/backend/src/core/ClientUsageStatsService.ts": {
+          "additions": 186,
+          "deletions": 32,
+          "accepted_lines": 186
+        },
+        "locales/zh-CN.yml": {
+          "additions": 19,
+          "deletions": 6,
+          "accepted_lines": 19
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "additions": 49,
+          "deletions": 1,
+          "accepted_lines": 49
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "additions": 68,
+          "deletions": 6,
+          "accepted_lines": 68
+        },
+        "packages/frontend/test/unit/client-telemetry.test.ts": {
+          "additions": 44,
+          "deletions": 7,
+          "accepted_lines": 44
+        },
+        "locales/en-US.yml": {
+          "additions": 18,
+          "deletions": 5,
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "additions": 113,
+          "deletions": 5,
+          "accepted_lines": 113
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 60,
+          "deletions": 8,
+          "accepted_lines": 60
+        },
+        "packages/frontend-shared/js/telemetry/export-format.ts": {
+          "additions": 24,
+          "deletions": 1,
+          "accepted_lines": 24
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "additions": 98,
+          "deletions": 1,
+          "accepted_lines": 98
+        },
+        "packages/pakki/test/pakki-client-usage-stats.test.ts": {
+          "additions": 17,
+          "accepted_lines": 17
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 62,
+          "deletions": 4,
+          "accepted_lines": 62
+        },
+        "packages/backend/src/models/system-models.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        }
+      }
+    }
+  }
+}
