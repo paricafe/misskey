@@ -47,7 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		{{ i18n.ts.deletedNote }}
 	</div>
 	<template v-else>
-		<article :class="$style.note" @contextmenu.stop="onContextmenu">
+		<article ref="noteEl" :class="$style.note" @contextmenu.stop="onContextmenu">
 			<header :class="$style.noteHeader">
 				<MkAvatar :class="$style.noteHeaderAvatar" :user="appearNote.user" indicator link preview/>
 				<div :class="$style.noteHeaderBody">
@@ -250,8 +250,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, provide, ref, useTemplateRef, markRaw, computed, onMounted, onUnmounted, watch } from 'vue';
+import { inject, nextTick, provide, ref, useTemplateRef, markRaw, computed, onMounted, onUnmounted, watch } from 'vue';
 import * as Misskey from 'misskey-js';
+import { getScrollContainer } from '@@/js/scroll.js';
 import { useNote } from '@/composables/use-note.js';
 import { createRepliesRefreshScheduler } from '@/composables/use-replies-refresh.js';
 import type { NoteChildrenChange } from '@/composables/use-replies-refresh.js';
@@ -289,6 +290,7 @@ const props = withDefaults(defineProps<{
 const inChannel = inject(DI.inChannel, null);
 
 const rootEl = useTemplateRef('rootEl');
+const noteEl = useTemplateRef('noteEl');
 const menuButton = useTemplateRef('menuButton');
 const renoteButton = useTemplateRef('renoteButton');
 const renoteTime = useTemplateRef('renoteTime');
@@ -408,24 +410,74 @@ watch(tab, (value) => {
 	if (value === 'replies') repliesRefreshScheduler.activate();
 });
 
-onUnmounted(() => repliesRefreshScheduler.dispose());
+let isUnmounted = false;
+
+onUnmounted(() => {
+	isUnmounted = true;
+	repliesRefreshScheduler.dispose();
+});
 
 const conversation = ref<Misskey.entities.Note[]>([]);
 const conversationLoaded = ref(false);
+let conversationRequestToken = 0;
 
-function loadConversation() {
+async function loadConversation(): Promise<void> {
 	conversationLoaded.value = true;
-	if (appearNote.replyId == null) return;
-	misskeyApi('notes/conversation', {
-		noteId: appearNote.replyId,
-	}).then(res => {
-		conversation.value = res.reverse();
-	});
+	if (appearNote.replyId == null || appearNote.reply?.replyId == null) return;
+	const token = ++conversationRequestToken;
+	let res: Misskey.entities.Note[];
+	try {
+		res = await misskeyApi('notes/conversation', {
+			noteId: appearNote.replyId,
+		});
+	} catch {
+		if (!isUnmounted && token === conversationRequestToken) {
+			conversationLoaded.value = false;
+		}
+		return;
+	}
+	if (isUnmounted || token !== conversationRequestToken) return;
+	const ordered = [...res].reverse();
+	if (ordered.length === 0) {
+		conversation.value = ordered;
+		return;
+	}
+
+	const anchor = noteEl.value;
+	const canMeasure = anchor != null && anchor.isConnected;
+	const container = canMeasure ? getScrollContainer(anchor) : null;
+	const containerRect = container?.getBoundingClientRect() ?? null;
+	const beforeRect = canMeasure ? anchor.getBoundingClientRect() : null;
+	const viewportBottom = containerRect != null ? containerRect.bottom : window.innerHeight;
+	const shouldCompensate = beforeRect != null
+		&& (beforeRect.height > 0 || beforeRect.width > 0)
+		&& (containerRect == null || containerRect.height > 0)
+		&& beforeRect.top < viewportBottom;
+
+	conversation.value = ordered;
+	if (!shouldCompensate || !anchor || !beforeRect) return;
+
+	await nextTick();
+	if (isUnmounted || token !== conversationRequestToken || !anchor.isConnected) return;
+
+	const afterRect = anchor.getBoundingClientRect();
+	if (afterRect.height === 0 && afterRect.width === 0) return;
+
+	const delta = afterRect.top - beforeRect.top;
+	if (delta <= 0.5) return;
+
+	if (container) {
+		container.scrollTop += delta;
+	} else if (typeof window.scrollBy === 'function') {
+		window.scrollBy({ top: delta, behavior: 'instant' });
+	} else {
+		window.document.documentElement.scrollTop += delta;
+	}
 }
 
 onMounted(() => {
-	loadReplies();
-	loadConversation();
+	void loadReplies();
+	void loadConversation();
 });
 
 const keymap = {
