@@ -15,6 +15,7 @@ import {
 	buildClientComparison,
 	buildHardwareProfile,
 	buildVersionDiff,
+	extractOrderedVersions,
 	resolveClientFilterList,
 	type CounterRowLike,
 	type HistogramRowLike,
@@ -301,6 +302,14 @@ describe('client-telemetry-aggregator', () => {
 		expect(byClient['pakki-web-pc'].apiTotal).toBe(2000);
 		expect(byClient['pakki-pwa-mobile'].apiTotal).toBe(50);
 		expect(byClient['pakki-pwa-pc'].apiTotal).toBe(0);
+
+		// Version ordering prefers semver descending so a stale old tab reporting in the latest hour does not hijack baseline
+		const ordered = extractOrderedVersions([], [
+			{ bucketHour: new Date('2026-12-20T08:00:00Z'), client: 'classic-web-pc', version: '2026.12.0-pari.54', metric: 'api_total', scope: 'i', platform: 'desktop-chromium', netClass: 'fast', totalCount: 1 },
+			{ bucketHour: new Date('2026-12-20T07:00:00Z'), client: 'classic-web-pc', version: '2026.12.0-pari.56', metric: 'api_total', scope: 'i', platform: 'desktop-chromium', netClass: 'fast', totalCount: 100 },
+			{ bucketHour: new Date('2026-12-20T08:00:00Z'), client: 'classic-web-pc', version: '2026.12.0-pari.57', metric: 'api_total', scope: 'i', platform: 'desktop-chromium', netClass: 'fast', totalCount: 50 },
+		], '2026.12.0-pari.57');
+		expect(ordered).toEqual(['2026.12.0-pari.57', '2026.12.0-pari.56', '2026.12.0-pari.54']);
 	});
 });
 

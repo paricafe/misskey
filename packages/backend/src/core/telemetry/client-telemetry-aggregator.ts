@@ -163,8 +163,9 @@ export function extractOrderedVersions(
 		.sort((a, b) => {
 			if (currentVersion && a[0] === currentVersion && b[0] !== currentVersion) return -1;
 			if (currentVersion && b[0] === currentVersion && a[0] !== currentVersion) return 1;
-			if (b[1] !== a[1]) return b[1] - a[1];
-			return b[0].localeCompare(a[0], undefined, { numeric: true });
+			const verCmp = b[0].localeCompare(a[0], undefined, { numeric: true });
+			if (verCmp !== 0) return verCmp;
+			return b[1] - a[1];
 		})
 		.map(([v]) => v);
 	return sorted;

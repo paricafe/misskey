@@ -757,8 +757,17 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	) {
 		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters, { ignoreVersion: true });
 		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
-		const currentVersion = filters.currentVersion || versions[0] || this.config.version || null;
-		const previousVersion = filters.previousVersion || versions.find((v) => v !== currentVersion) || null;
+		const currentVersion = (filters.currentVersion && (versions.length === 0 || versions.includes(filters.currentVersion))
+			? filters.currentVersion
+			: null)
+			|| versions[0]
+			|| this.config.version
+			|| null;
+		const previousVersion = (filters.previousVersion && versions.includes(filters.previousVersion) && filters.previousVersion !== currentVersion
+			? filters.previousVersion
+			: null)
+			|| versions.find((v) => v !== currentVersion)
+			|| null;
 		const items = buildVersionDiff(histRows, cntRows, currentVersion, previousVersion);
 
 		return {
@@ -803,12 +812,16 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	) {
 		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters, { ignoreVersion: true });
 		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
-		const currentVersion = filters.currentVersion
+		const currentVersion = (filters.currentVersion && (versions.length === 0 || versions.includes(filters.currentVersion))
+			? filters.currentVersion
+			: null)
 			|| (filters.version && filters.version !== 'all' ? filters.version : null)
 			|| versions[0]
 			|| this.config.version
 			|| null;
-		const previousVersion = filters.previousVersion
+		const previousVersion = (filters.previousVersion && versions.includes(filters.previousVersion) && filters.previousVersion !== currentVersion
+			? filters.previousVersion
+			: null)
 			|| versions.find((v) => v !== currentVersion)
 			|| null;
 

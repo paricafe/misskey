@@ -44,6 +44,28 @@ const PLATFORM_OPTIONS = [
 	'desktop-other',
 ] as const;
 const NET_OPTIONS = ['all', 'slow', 'medium', 'fast', 'unknown'] as const;
+const BASELINE_VERSION_STORAGE_KEY = 'pari:telemetry:baselineVersion';
+
+function loadSavedBaselineVersion(): string {
+	try {
+		return typeof window !== 'undefined' ? (window.localStorage.getItem(BASELINE_VERSION_STORAGE_KEY) ?? '') : '';
+	} catch {
+		return '';
+	}
+}
+
+function saveBaselineVersion(version: string): void {
+	try {
+		if (typeof window === 'undefined') return;
+		if (version) {
+			window.localStorage.setItem(BASELINE_VERSION_STORAGE_KEY, version);
+		} else {
+			window.localStorage.removeItem(BASELINE_VERSION_STORAGE_KEY);
+		}
+	} catch {
+		// Ignore storage access errors
+	}
+}
 
 type QuantileSummary = {
 	count: number;
@@ -96,7 +118,7 @@ export function PakkiAdminTelemetryPage() {
 	const [overview, setOverview] = useState<Misskey.entities.AdminTelemetryOverviewResponse | null>(null);
 	const [versionDiff, setVersionDiff] = useState<Misskey.entities.AdminTelemetryCompareVersionsResponse | null>(null);
 	const [selectedCurrentVer, setSelectedCurrentVer] = useState('');
-	const [selectedPrevVer, setSelectedPrevVer] = useState('');
+	const [selectedPrevVer, setSelectedPrevVer] = useState<string>(() => loadSavedBaselineVersion());
 	const [breakdown, setBreakdown] = useState<Misskey.entities.AdminTelemetryBreakdownResponse | null>(null);
 
 	const [loading, setLoading] = useState(true);
@@ -366,20 +388,33 @@ export function PakkiAdminTelemetryPage() {
 
 	const renderVersionsTab = () => {
 		if (!versionDiff) return h('div', { className: styles.empty }, t.noData);
+		const effectiveCurrent = selectedCurrentVer || versionDiff.currentVersion || '';
+		const autoPrevVer = versionDiff.versions.find((v) => v !== effectiveCurrent) ?? '';
+		const autoPrevLabel = autoPrevVer ? `${pakkiI18n.ts.auto} (${autoPrevVer})` : pakkiI18n.ts.auto;
+		const effectivePrevSelect = selectedPrevVer && versionDiff.versions.includes(selectedPrevVer) && selectedPrevVer !== effectiveCurrent
+			? selectedPrevVer
+			: '';
 		return h('div', { className: styles.section },
 			h('div', { className: styles.filters },
 				h('span', { className: styles.metricLabel }, t.currentVersion),
 				h('select', {
 					className: styles.select,
-					value: selectedCurrentVer || versionDiff.currentVersion || '',
+					value: effectiveCurrent,
 					onChange: (e: Event) => setSelectedCurrentVer((e.target as HTMLSelectElement).value),
 				}, versionDiff.versions.map((v) => h('option', { key: v, value: v }, v))),
 				h('span', { className: styles.metricLabel }, t.previousVersion),
 				h('select', {
 					className: styles.select,
-					value: selectedPrevVer || versionDiff.previousVersion || '',
-					onChange: (e: Event) => setSelectedPrevVer((e.target as HTMLSelectElement).value),
-				}, versionDiff.versions.map((v) => h('option', { key: v, value: v }, v))),
+					value: effectivePrevSelect,
+					onChange: (e: Event) => {
+						const next = (e.target as HTMLSelectElement).value;
+						saveBaselineVersion(next);
+						setSelectedPrevVer(next);
+					},
+				},
+				h('option', { value: '' }, autoPrevLabel),
+				versionDiff.versions.map((v) => h('option', { key: v, value: v }, v)),
+				),
 			),
 			versionDiff.items.length === 0
 				? h('div', { className: styles.empty }, t.noData)

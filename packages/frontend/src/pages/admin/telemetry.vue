@@ -165,7 +165,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<option v-for="v in versionDiff.versions" :key="v" :value="v">{{ v }}</option>
 						</select>
 						<span :class="$style.metricLabel">{{ t.previousVersion }}</span>
-						<select :value="selectedPrevVer || versionDiff.previousVersion || ''" :class="$style.select" @change="selectedPrevVer = ($event.target as HTMLSelectElement).value">
+						<select :value="effectivePrevSelect" :class="$style.select" @change="onSelectPrevVersion(($event.target as HTMLSelectElement).value)">
+							<option value="">{{ autoPrevLabel }}</option>
 							<option v-for="v in versionDiff.versions" :key="v" :value="v">{{ v }}</option>
 						</select>
 					</div>
@@ -471,6 +472,28 @@ const PLATFORM_OPTIONS = [
 	'desktop-chromium', 'desktop-webkit', 'desktop-gecko', 'desktop-other',
 ] as const;
 const NET_OPTIONS = ['all', 'slow', 'medium', 'fast', 'unknown'] as const;
+const BASELINE_VERSION_STORAGE_KEY = 'pari:telemetry:baselineVersion';
+
+function loadSavedBaselineVersion(): string {
+	try {
+		return typeof window !== 'undefined' ? (window.localStorage.getItem(BASELINE_VERSION_STORAGE_KEY) ?? '') : '';
+	} catch {
+		return '';
+	}
+}
+
+function saveBaselineVersion(version: string): void {
+	try {
+		if (typeof window === 'undefined') return;
+		if (version) {
+			window.localStorage.setItem(BASELINE_VERSION_STORAGE_KEY, version);
+		} else {
+			window.localStorage.removeItem(BASELINE_VERSION_STORAGE_KEY);
+		}
+	} catch {
+		// Ignore storage access errors
+	}
+}
 
 const t = i18n.ts._telemetry;
 
@@ -483,8 +506,30 @@ const netClass = ref<typeof NET_OPTIONS[number]>('all');
 const overview = ref<Misskey.entities.AdminTelemetryOverviewResponse | null>(null);
 const versionDiff = ref<Misskey.entities.AdminTelemetryCompareVersionsResponse | null>(null);
 const selectedCurrentVer = ref('');
-const selectedPrevVer = ref('');
+const selectedPrevVer = ref(loadSavedBaselineVersion());
 const breakdown = ref<Misskey.entities.AdminTelemetryBreakdownResponse | null>(null);
+
+const effectivePrevSelect = computed(() => {
+	const vd = versionDiff.value;
+	if (!vd) return '';
+	const effectiveCurrent = selectedCurrentVer.value || vd.currentVersion || '';
+	return selectedPrevVer.value && vd.versions.includes(selectedPrevVer.value) && selectedPrevVer.value !== effectiveCurrent
+		? selectedPrevVer.value
+		: '';
+});
+
+const autoPrevLabel = computed(() => {
+	const vd = versionDiff.value;
+	if (!vd) return i18n.ts.auto;
+	const effectiveCurrent = selectedCurrentVer.value || vd.currentVersion || '';
+	const autoVer = vd.versions.find((v) => v !== effectiveCurrent) ?? '';
+	return autoVer ? `${i18n.ts.auto} (${autoVer})` : i18n.ts.auto;
+});
+
+function onSelectPrevVersion(next: string) {
+	saveBaselineVersion(next);
+	selectedPrevVer.value = next;
+}
 
 const loading = ref(true);
 const exporting = ref(false);
