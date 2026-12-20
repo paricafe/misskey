@@ -428,8 +428,9 @@ export function computeStreamReconnectDelayMs(attempt: number, random: () => num
 const WS_CONNECT_TIMEOUT_MS = 12_000;
 const WS_IDLE_PROBE_INTERVAL_MS = 30_000;
 const WS_IDLE_PROBE_TIMEOUT_MS = 8_000;
-const WS_RESUME_PROBE_TIMEOUT_MS = 6_000;
-const WS_RESUME_IDLE_THRESHOLD_MS = 15_000;
+const WS_RESUME_PROBE_TIMEOUT_MS = 3_000;
+const WS_RESUME_IDLE_THRESHOLD_MS = 5_000;
+const WS_RESUME_DISCONNECT_GRACE_MS = 2_500;
 
 let ws: WebSocket | null = null;
 let unsubscribeStreamSession: (() => void) | null = null;
@@ -444,6 +445,7 @@ let pongProbeSentAt = 0;
 let pongSupported = false;
 let wsConnectStartedAt = 0;
 let wsResumeStartedAt: number | null = null;
+let wsLastVisibleAt = -Infinity;
 let reconnectAttempt = 0;
 let wasDisconnected = false;
 let onlineListener: (() => void) | null = null;
@@ -534,11 +536,13 @@ function ensureWakeListenersBound(): void {
 	if (detachWakeListeners || typeof window === 'undefined') return;
 	const onWake = () => {
 		if (window.document.hidden || !isNavigatorOnline()) return;
+		wsLastVisibleAt = Date.now();
 		if (!ws && (channelsById.size > 0 || subscribedNotes.size > 0)) {
 			if (reconnectTimer != null) {
 				window.clearTimeout(reconnectTimer);
 				reconnectTimer = null;
 			}
+			wsResumeStartedAt = Date.now();
 			ensureStreamConnected();
 			return;
 		}
@@ -559,6 +563,7 @@ function ensureWakeListenersBound(): void {
 				window.clearTimeout(pongProbeTimer);
 				pongProbeTimer = null;
 			}
+			wsResumeStartedAt = null;
 			return;
 		}
 		onWake();
@@ -740,6 +745,9 @@ export function ensureStreamConnected(): void {
 				});
 			}
 		}
+		if (!pongSupported && typeof window !== 'undefined' && !window.document.hidden) {
+			sendSocketPingProbe(socket, WS_IDLE_PROBE_TIMEOUT_MS);
+		}
 		scheduleSocketIdleProbe(socket);
 	};
 
@@ -769,8 +777,11 @@ export function ensureStreamConnected(): void {
 		ws = null;
 		clearSocketWatchdogTimers();
 		if (hasConnectedOnce && typeof window !== 'undefined' && !window.document.hidden && isNavigatorOnline()) {
-			recordStreamTelemetry({ type: 'fg_disconnect' });
-			wsResumeStartedAt = Date.now();
+			const now = Date.now();
+			if (now - wsLastVisibleAt >= WS_RESUME_DISCONNECT_GRACE_MS) {
+				recordStreamTelemetry({ type: 'fg_disconnect' });
+			}
+			wsResumeStartedAt = now;
 		}
 		if (hasConnectedOnce && (channelsById.size > 0 || subscribedNotes.size > 0)) {
 			const behavior = getPref('serverDisconnectedBehavior');

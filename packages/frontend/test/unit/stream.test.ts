@@ -10,9 +10,11 @@ import {
 	IDLE_PROBE_TIMEOUT_MS,
 	MIN_RECONNECT_GAP_MS,
 	RECOVERY_DEBOUNCE_MS,
+	RESUME_DISCONNECT_GRACE_MS,
 	RESUME_PROBE_TIMEOUT_MS,
 	type StreamLifecycleTarget,
 } from '@/stream.js';
+import * as telemetry from '@@/js/telemetry/index.js';
 
 class FakeStreamTarget implements StreamLifecycleTarget {
 	public state: 'initializing' | 'reconnecting' | 'connected' = 'initializing';
@@ -247,5 +249,45 @@ describe('attachStreamLifecycle watchdog & network recovery', () => {
 		triggerVisibility('visible');
 		vi.advanceTimersByTime(RECOVERY_DEBOUNCE_MS + RESUME_PROBE_TIMEOUT_MS);
 		expect(target.reconnectCount).toBe(0);
+	});
+
+	test('does not misclassify post-wake mobile disconnects as fg_disconnect and excludes background time from resume_recover', () => {
+		const spy = vi.spyOn(telemetry, 'recordStreamTelemetry');
+		try {
+			target.emitEvent('_connected_');
+			target.emitEvent('_pong_');
+			spy.mockClear();
+
+			// Genuine foreground disconnect records fg_disconnect
+			target.emitEvent('_disconnected_');
+			expect(spy).toHaveBeenCalledWith({ type: 'fg_disconnect' });
+			spy.mockClear();
+
+			// User backgrounds phone for 60s before reconnect completes -> background time must NOT pollute resume_recover
+			triggerVisibility('hidden');
+			vi.advanceTimersByTime(60_000);
+			triggerVisibility('visible');
+			vi.advanceTimersByTime(100);
+			target.emitEvent('_connected_');
+			expect(spy).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'resume_recover' }));
+			spy.mockClear();
+
+			// Returning from background and immediately receiving OS stale-socket close within grace window is not fg_disconnect
+			triggerVisibility('hidden');
+			vi.advanceTimersByTime(30_000);
+			triggerVisibility('visible');
+			vi.advanceTimersByTime(500);
+			target.emitEvent('_disconnected_');
+			expect(spy).not.toHaveBeenCalledWith({ type: 'fg_disconnect' });
+
+			// After grace window expires, reconnect completes and reports accurate short recovery duration
+			vi.advanceTimersByTime(400);
+			target.emitEvent('_connected_');
+			expect(spy).toHaveBeenCalledWith({ type: 'resume_recover', durationMs: 400 });
+			expect(RESUME_DISCONNECT_GRACE_MS).toBeGreaterThan(500);
+			expect(RESUME_PROBE_TIMEOUT_MS).toBe(3_000);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 });

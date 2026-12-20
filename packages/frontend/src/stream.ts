@@ -11,7 +11,8 @@ import { recordStreamTelemetry } from '@@/js/telemetry/index.js';
 
 export const IDLE_PROBE_INTERVAL_MS = 25_000;
 export const IDLE_PROBE_TIMEOUT_MS = 8_000;
-export const RESUME_PROBE_TIMEOUT_MS = 6_000;
+export const RESUME_PROBE_TIMEOUT_MS = 3_000;
+export const RESUME_DISCONNECT_GRACE_MS = 2_500;
 export const RECOVERY_DEBOUNCE_MS = 250;
 export const MIN_RECONNECT_GAP_MS = 2_000;
 
@@ -103,6 +104,7 @@ export function attachStreamLifecycle(
 	const createdAt = deps.now();
 	let everConnected = false;
 	let resumeStartedAt: number | null = null;
+	let lastVisibleAt = -Infinity;
 
 	const clearIdleTimer = () => {
 		if (idleTimer != null) {
@@ -158,6 +160,7 @@ export function attachStreamLifecycle(
 				&& target.lastActivityAt < probeSentAt
 			) {
 				recordStreamTelemetry({ type: 'probe_timeout_reconnect' });
+				resumeStartedAt = deps.now();
 				safeReconnect();
 			}
 		}, timeoutMs);
@@ -242,8 +245,12 @@ export function attachStreamLifecycle(
 		clearProbeTimer();
 		clearIdleTimer();
 		if (everConnected && deps.getVisibilityState() === 'visible' && deps.isOnline()) {
-			recordStreamTelemetry({ type: 'fg_disconnect' });
-			resumeStartedAt = deps.now();
+			const now = deps.now();
+			// Stale sockets closed by mobile OS right after waking from background are not genuine foreground drops.
+			if (now - lastVisibleAt >= RESUME_DISCONNECT_GRACE_MS) {
+				recordStreamTelemetry({ type: 'fg_disconnect' });
+			}
+			resumeStartedAt = now;
 		}
 	};
 
@@ -261,13 +268,16 @@ export function attachStreamLifecycle(
 	const onVisibilityChange = () => {
 		if (deps.getVisibilityState() === 'hidden') {
 			clearTimers();
+			resumeStartedAt = null;
 			return;
 		}
+		lastVisibleAt = deps.now();
 		scheduleRecovery();
 	};
 
 	const onNetworkWake = () => {
 		if (deps.getVisibilityState() === 'visible') {
+			lastVisibleAt = deps.now();
 			scheduleRecovery();
 		}
 	};
