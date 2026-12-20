@@ -896,6 +896,15 @@ export type paths = {
          */
         post: operations['admin___telemetry___breakdown'];
     };
+    '/admin/telemetry/clear-server-errors': {
+        /**
+         * admin/telemetry/clear-server-errors
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:admin:meta*
+         */
+        post: operations['admin___telemetry___clear-server-errors'];
+    };
     '/admin/telemetry/compare-versions': {
         /**
          * admin/telemetry/compare-versions
@@ -13207,7 +13216,7 @@ export interface operations {
             content: {
                 'application/json': {
                     /** @enum {string} */
-                    tab: 'performance' | 'interaction' | 'network';
+                    tab: 'performance' | 'interaction' | 'network' | 'server-errors';
                     /**
                      * @default 7d
                      * @enum {string}
@@ -13242,7 +13251,7 @@ export interface operations {
                 content: {
                     'application/json': {
                         /** @enum {string} */
-                        tab: 'performance' | 'interaction' | 'network';
+                        tab: 'performance' | 'interaction' | 'network' | 'server-errors';
                         /** @enum {string} */
                         range: '24h' | '7d' | '30d';
                         from: string;
@@ -13256,6 +13265,69 @@ export interface operations {
                         network?: {
                             [key: string]: unknown;
                         };
+                        serverErrors?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___telemetry___clear-server-errors': {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        cleared: number;
                     };
                 };
             };

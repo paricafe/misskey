@@ -60,6 +60,24 @@ type ExportBundleLike = {
 			cpuTier?: Array<{ key?: string; count?: number }>;
 			memTier?: Array<{ key?: string; count?: number }>;
 		};
+		serverErrors?: {
+			totalCount?: number;
+			fatalCount?: number;
+			uniqueFingerprints?: number;
+			retentionDays?: number;
+			byLogger?: Array<{ logger?: string; count?: number; unique?: number }>;
+			items?: Array<{
+				fingerprint?: string;
+				level?: string;
+				logger?: string;
+				errorType?: string;
+				sampleMessage?: string;
+				stack?: string;
+				count?: number;
+				lastSeen?: string;
+				lastVersion?: string;
+			}>;
+		};
 	};
 };
 
@@ -172,6 +190,18 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 		lines.push(`- Browser: ${fmtDist(hw.browser)}`);
 		lines.push(`- CPU Cores: ${fmtDist(hw.cpuTier)}`);
 		lines.push(`- Device Memory: ${fmtDist(hw.memTier)}`);
+		lines.push('');
+	}
+
+	const srvErr = b.breakdowns?.serverErrors;
+	if (srvErr && (srvErr.totalCount ?? 0) > 0) {
+		lines.push(`## Server Container Errors (total=${srvErr.totalCount ?? 0}, fatal=${srvErr.fatalCount ?? 0}, unique=${srvErr.uniqueFingerprints ?? 0}, retention=${srvErr.retentionDays ?? 7}d)`);
+		const byLogger = (srvErr.byLogger ?? []).slice(0, 8).map((x) => `${x.logger}=${x.count}`).join(', ');
+		if (byLogger) lines.push(`- By Logger: ${byLogger}`);
+		for (const item of (srvErr.items ?? []).slice(0, 15)) {
+			const topLine = item.stack ? item.stack.split('\n')[0] : '';
+			lines.push(`- [${item.level ?? 'error'}] \`${item.logger ?? 'root'}\` ${item.errorType ?? 'Error'} x${item.count ?? 0} (${item.lastVersion ?? 'unknown'}): ${item.sampleMessage ?? ''}${topLine ? ` | ${topLine}` : ''}`);
+		}
 		lines.push('');
 	}
 

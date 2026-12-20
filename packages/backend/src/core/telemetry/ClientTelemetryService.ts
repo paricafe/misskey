@@ -4,7 +4,7 @@
  */
 
 import * as crypto from 'node:crypto';
-import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestjs/common';
 import type * as Redis from 'ioredis';
 import type { DataSource } from 'typeorm';
 import type { Config } from '@/config.js';
@@ -47,6 +47,7 @@ import {
 	type TelemetryQueryFilters,
 	type TelemetryRangeKey,
 } from './client-telemetry-aggregator.js';
+import { ServerErrorTelemetryService } from './ServerErrorTelemetryService.js';
 
 const REDIS_PREFIX = 'pari:rum';
 const DIRTY_HIST_KEY = `${REDIS_PREFIX}:dirty:h`;
@@ -159,6 +160,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 		private cntRepo: ClientTelemetryCounterHourlyRepository,
 		private metaService: MetaService,
 		loggerService: LoggerService,
+		@Optional() private serverErrorTelemetryService?: ServerErrorTelemetryService,
 	) {
 		this.logger = loggerService.getLogger('clientTelemetry', 'cyan');
 	}
@@ -783,9 +785,24 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 
 	@bindThis
 	public async getBreakdown(
-		tab: 'performance' | 'interaction' | 'network',
+		tab: 'performance' | 'interaction' | 'network' | 'server-errors',
 		filters: TelemetryQueryFilters,
 	) {
+		if (tab === 'server-errors') {
+			const to = new Date();
+			const from = new Date(to.getTime() - rangeKeyToMs(filters.range));
+			const serverErrors = this.serverErrorTelemetryService
+				? await this.serverErrorTelemetryService.getSummary(filters.range)
+				: { totalCount: 0, fatalCount: 0, uniqueFingerprints: 0, retentionDays: 7, byLogger: [], items: [] };
+			return {
+				tab,
+				range: filters.range,
+				from: from.toISOString(),
+				to: to.toISOString(),
+				serverErrors,
+			};
+		}
+
 		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters);
 		const meta = {
 			tab,
@@ -804,13 +821,26 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	}
 
 	@bindThis
+	public async clearServerErrors(): Promise<{ cleared: number }> {
+		const cleared = this.serverErrorTelemetryService
+			? await this.serverErrorTelemetryService.clearAll()
+			: 0;
+		return { cleared };
+	}
+
+	@bindThis
 	public async exportAiBundle(
 		filters: TelemetryQueryFilters & {
 			currentVersion?: string;
 			previousVersion?: string;
 		},
 	) {
-		const { from, to, histRows, cntRows } = await this.loadCombinedRows(filters, { ignoreVersion: true });
+		const [{ from, to, histRows, cntRows }, serverErrors] = await Promise.all([
+			this.loadCombinedRows(filters, { ignoreVersion: true }),
+			this.serverErrorTelemetryService
+				? this.serverErrorTelemetryService.getSummary(filters.range).catch(() => undefined)
+				: Promise.resolve(undefined),
+		]);
 		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
 		const currentVersion = (filters.currentVersion && (versions.length === 0 || versions.includes(filters.currentVersion))
 			? filters.currentVersion
@@ -842,6 +872,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			cntRows: filteredCnt,
 			allVersionHistRows: histRows,
 			allVersionCntRows: cntRows,
+			serverErrors,
 		});
 
 		// Enforce hard 512 KB ceiling for LLM context safety

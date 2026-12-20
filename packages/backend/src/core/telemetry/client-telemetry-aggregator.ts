@@ -21,6 +21,7 @@ import {
 	type TelemetryNetClass,
 	type TelemetryPlatform,
 } from './client-telemetry-schema.js';
+import type { ServerErrorSummary } from './ServerErrorTelemetryService.js';
 
 export type TelemetryRangeKey = '24h' | '7d' | '30d';
 export type TelemetryClientFilter = TelemetryClient | 'all' | 'all-pc' | 'all-mobile';
@@ -831,6 +832,7 @@ export function buildAiExportBundle(params: {
 	cntRows: readonly CounterRowLike[];
 	allVersionHistRows?: readonly HistogramRowLike[];
 	allVersionCntRows?: readonly CounterRowLike[];
+	serverErrors?: ServerErrorSummary;
 }) {
 	const headline = buildHealthHeadline(params.histRows, params.cntRows);
 	const overviewByClient = buildClientComparison(params.histRows, params.cntRows);
@@ -846,6 +848,22 @@ export function buildAiExportBundle(params: {
 	const hardwareProfile = buildHardwareProfile(params.cntRows);
 	const environmentMatrix = buildEnvironmentMatrix(params.histRows, params.cntRows).slice(0, 30);
 	const anomalies = detectAnomalies(headline, versionDiff, network, interaction);
+	if (params.serverErrors) {
+		for (const item of params.serverErrors.items.slice(0, 5)) {
+			if (item.level === 'fatal' || item.count >= 10) {
+				anomalies.push({
+					severity: item.level === 'fatal' || item.count >= 50 ? 'high' : 'medium',
+					type: 'crash_spike',
+					metric: 'server_error',
+					scope: `${item.logger}:${item.errorType}`,
+					detail: `[${item.level}] ${item.logger} ${item.errorType}: ${item.sampleMessage} (${item.count}x)`,
+					currentValue: item.count,
+					referenceValue: 0,
+					sampleCount: item.count,
+				});
+			}
+		}
+	}
 
 	return {
 		schemaVersion: 1,
@@ -866,7 +884,7 @@ export function buildAiExportBundle(params: {
 			previous: params.previousVersion,
 		},
 		budgets: TELEMETRY_BUDGETS,
-		anomalies,
+		anomalies: anomalies.slice(0, 35),
 		headline,
 		overviewByClient,
 		versionDiff,
@@ -886,6 +904,12 @@ export function buildAiExportBundle(params: {
 			httpCacheHitRatioX1000: network.httpCacheHitRatioX1000,
 			pwaHandoff: network.pwaHandoff,
 			hardwareProfile,
+			...(params.serverErrors ? {
+				serverErrors: {
+					...params.serverErrors,
+					items: params.serverErrors.items.slice(0, 20),
+				},
+			} : {}),
 		},
 		environmentMatrix,
 	};

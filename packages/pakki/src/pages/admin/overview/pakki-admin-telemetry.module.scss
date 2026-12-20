@@ -35,13 +35,6 @@
 	cursor: pointer;
 }
 
-.actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-}
-
 .cardGrid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -288,4 +281,53 @@
 
 .profileVal {
 	font-weight: 600;
+}
+
+.serverErrList {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.serverErrItem {
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--MI_THEME-bg);
+	border: 1px solid var(--MI_THEME-divider);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.serverErrHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 10px;
+	font-size: 12.5px;
+}
+
+.serverErrMeta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.serverErrMsg {
+	font-size: 12.5px;
+	word-break: break-word;
+}
+
+.serverErrStack {
+	margin: 4px 0 0;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: var(--MI_THEME-panel);
+	font-size: 11px;
+	line-height: 1.45;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
 }

@@ -34,6 +34,9 @@ async function startApplication(mode: 'server' | 'queue' | 'combined') {
 		const app = await NestFactory.createApplicationContext(module, { logger: new NestLogger() });
 		const serverService = mode !== 'queue' ? app.get((await import('../server/ServerService.js')).ServerService) : undefined;
 		const queueService = mode !== 'server' ? app.get((await import('../queue/QueueProcessorService.js')).QueueProcessorService) : undefined;
+		if (process.env.NODE_ENV !== 'test') {
+			app.get((await import('../core/telemetry/ServerErrorTelemetryService.js')).ServerErrorTelemetryService).start();
+		}
 		await serverService?.launch();
 		queueService?.start();
 

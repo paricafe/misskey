@@ -10,16 +10,17 @@ import {
 } from '@@/js/telemetry/export-format.js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
-import { pakkiAlert, pakkiSuccess } from '../../../overlays/PakkiOverlayHost.js';
+import { pakkiAlert, pakkiConfirm, pakkiSuccess } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import styles from './pakki-admin-telemetry.module.scss';
 import type * as Misskey from 'misskey-js';
 
-type TelemetryTabKey = 'overview' | 'versions' | 'performance' | 'interaction' | 'network';
+type TelemetryTabKey = 'overview' | 'versions' | 'performance' | 'interaction' | 'network' | 'server-errors';
 type RangeKey = '24h' | '7d' | '30d';
 
 const CLIENT_KEYS = [
@@ -127,6 +128,7 @@ export function PakkiAdminTelemetryPage() {
 	const [opsSampleRate, setOpsSampleRate] = useState('1');
 	const [opsRetentionDays, setOpsRetentionDays] = useState('30');
 	const [savingOps, setSavingOps] = useState(false);
+	const [clearingServerErrors, setClearingServerErrors] = useState(false);
 
 	const metadata = useMemo(() => ({
 		title: t.title,
@@ -251,12 +253,60 @@ export function PakkiAdminTelemetryPage() {
 		}
 	}, [fetchActiveTab, opsRetentionDays, opsSampleRate, t.retentionDays, t.sampleRate]);
 
+	const handleClearServerErrors = useCallback(async () => {
+		if (clearingServerErrors) return;
+		const { canceled } = await pakkiConfirm({
+			type: 'warning',
+			text: t.clearServerErrors,
+		});
+		if (canceled) return;
+		setClearingServerErrors(true);
+		try {
+			await pakkiApi('admin/telemetry/clear-server-errors', {});
+			pakkiSuccess();
+			void fetchActiveTab();
+		} catch (err) {
+			await pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
+		} finally {
+			setClearingServerErrors(false);
+		}
+	}, [clearingServerErrors, fetchActiveTab, t.clearServerErrors]);
+
+	const headerActions = useMemo<readonly PakkiPageHeaderAction[]>(() => [
+		{
+			icon: 'ti ti-download',
+			text: t.exportBundle,
+			highlighted: true,
+			handler: () => { void handleExportJson(); },
+		},
+		{
+			icon: 'ti ti-copy',
+			text: t.copySummary,
+			handler: () => { void handleCopySummary(); },
+		},
+		{
+			icon: 'ti ti-adjustments',
+			text: t.opsSettings,
+			highlighted: showOps,
+			handler: () => setShowOps((v) => !v),
+		},
+		{
+			icon: 'ti ti-refresh',
+			text: t.refresh,
+			handler: () => { void fetchActiveTab(); },
+		},
+	], [fetchActiveTab, handleCopySummary, handleExportJson, showOps, t.copySummary, t.exportBundle, t.opsSettings, t.refresh]);
+
 	const headerTabs = useMemo(() => [
 		{ key: 'overview', title: t.tabOverview, icon: 'ti ti-dashboard' },
 		{ key: 'versions', title: t.tabVersions, icon: 'ti ti-git-compare' },
 		{ key: 'performance', title: t.tabPerformance, icon: 'ti ti-gauge' },
 		{ key: 'interaction', title: t.tabInteraction, icon: 'ti ti-pointer' },
 		{ key: 'network', title: t.tabNetwork, icon: 'ti ti-network' },
+		{ key: 'server-errors', title: t.tabServerErrors, icon: 'ti ti-bug' },
 	], [t]);
 
 	const renderOverviewTab = () => {
@@ -702,11 +752,98 @@ export function PakkiAdminTelemetryPage() {
 		);
 	};
 
+	const renderServerErrorsTab = () => {
+		const srv = breakdown?.serverErrors as {
+			totalCount?: number;
+			fatalCount?: number;
+			uniqueFingerprints?: number;
+			byLogger?: Array<{ logger: string; count: number; unique: number }>;
+			items?: Array<{
+				fingerprint: string;
+				level: 'error' | 'fatal';
+				logger: string;
+				errorType: string;
+				sampleMessage: string;
+				stack: string;
+				count: number;
+				lastSeen: string;
+				lastVersion: string;
+			}>;
+		} | undefined;
+		if (!srv) return h('div', { className: styles.empty }, t.noData);
+		const items = srv.items ?? [];
+		const byLogger = srv.byLogger ?? [];
+
+		return h('div', { className: styles.root },
+			h('div', { className: styles.cardGrid },
+				h('div', { className: styles.metricCard },
+					h('div', { className: styles.metricLabel }, t.serverErrorsTotal),
+					h('div', { className: styles.metricValue }, String(srv.totalCount ?? 0)),
+				),
+				h('div', { className: styles.metricCard },
+					h('div', { className: styles.metricLabel }, t.serverErrorsFatal),
+					h('div', { className: styles.metricValue },
+						String(srv.fatalCount ?? 0),
+						(srv.fatalCount ?? 0) > 0 ? h('span', { className: styles.badgeWarn, style: { marginLeft: '6px' } }, '!') : null,
+					),
+				),
+				h('div', { className: styles.metricCard },
+					h('div', { className: styles.metricLabel }, t.serverErrorsUnique),
+					h('div', { className: styles.metricValue }, String(srv.uniqueFingerprints ?? 0)),
+				),
+			),
+			byLogger.length > 0 && h('div', { className: styles.section },
+				h('div', { className: styles.sectionTitle }, t.serverErrorsByLogger),
+				h('div', { className: styles.profileGrid },
+					byLogger.slice(0, 12).map((row) => h('div', { key: row.logger, className: styles.profileCard },
+						h('div', { className: styles.profileRow },
+							h('span', { className: styles.profileKey }, row.logger),
+							h('span', { className: styles.profileVal }, `${row.count} (${row.unique})`),
+						),
+					)),
+				),
+			),
+			h('div', { className: styles.section },
+				h('div', { className: styles.sectionTitle },
+					h('span', null, t.serverErrorsTitle),
+					h(PakkiButton, {
+						disabled: clearingServerErrors || items.length === 0,
+						onClick: () => { void handleClearServerErrors(); },
+					}, h('i', { className: 'ti ti-trash' }), ' ', t.clearServerErrors),
+				),
+				h('div', { className: styles.metricLabel }, t.serverErrorsHint),
+				items.length === 0
+					? h('div', { className: styles.empty }, t.noServerErrors)
+					: h('div', { className: styles.serverErrList },
+						items.map((item) => h('div', { key: item.fingerprint, className: styles.serverErrItem },
+							h('div', { className: styles.serverErrHead },
+								h('div', { className: styles.serverErrMeta },
+									h('span', { className: item.level === 'fatal' ? styles.badgeWarn : styles.badgeMuted }, item.level.toUpperCase()),
+									h('strong', null, item.logger),
+									h('span', null, item.errorType),
+									h('span', { className: styles.badgeMuted }, `v${item.lastVersion}`),
+								),
+								h('div', { className: styles.serverErrMeta },
+									h('strong', null, `x${item.count}`),
+									h('span', { className: styles.metricLabel }, item.lastSeen.replace('T', ' ').slice(0, 19)),
+								),
+							),
+							h('div', { className: styles.serverErrMsg }, item.sampleMessage),
+							item.stack && h('details', null,
+								h('summary', { className: styles.metricLabel, style: { cursor: 'pointer' } }, 'Stack trace'),
+								h('pre', { className: styles.serverErrStack }, item.stack),
+							),
+						)),
+					),
+			),
+		);
+	};
+
 	return h(PakkiPageWithHeader, {
 		metadata,
 		tabs: headerTabs,
 		tab,
-		actions: [],
+		actions: headerActions,
 		onTabChange: (next) => setTab(next as TelemetryTabKey),
 	},
 	h('div', { className: styles.root, 'data-pakki-admin-telemetry': 'true' },
@@ -721,7 +858,7 @@ export function PakkiAdminTelemetryPage() {
 				h('option', { value: '7d' }, t.range7d),
 				h('option', { value: '30d' }, t.range30d),
 				),
-				h('select', {
+				tab !== 'server-errors' && h('select', {
 					className: styles.select,
 					value: client,
 					onChange: (e: Event) => setClient((e.target as HTMLSelectElement).value as typeof CLIENT_OPTIONS[number]),
@@ -734,33 +871,16 @@ export function PakkiAdminTelemetryPage() {
 								? `${t.client}: ${t.allMobile}`
 								: v,
 				))),
-				h('select', {
+				tab !== 'server-errors' && h('select', {
 					className: styles.select,
 					value: platform,
 					onChange: (e: Event) => setPlatform((e.target as HTMLSelectElement).value as typeof PLATFORM_OPTIONS[number]),
 				}, PLATFORM_OPTIONS.map((v) => h('option', { key: v, value: v }, v === 'all' ? `${t.platform}: ${t.all}` : v))),
-				h('select', {
+				tab !== 'server-errors' && h('select', {
 					className: styles.select,
 					value: netClass,
 					onChange: (e: Event) => setNetClass((e.target as HTMLSelectElement).value as typeof NET_OPTIONS[number]),
 				}, NET_OPTIONS.map((v) => h('option', { key: v, value: v }, v === 'all' ? `${t.network}: ${t.all}` : v))),
-			),
-			h('div', { className: styles.actions },
-				h(PakkiButton, {
-					primary: true,
-					disabled: exporting,
-					onClick: () => { void handleExportJson(); },
-				}, h('i', { className: 'ti ti-download' }), ' ', t.exportBundle),
-				h(PakkiButton, {
-					disabled: exporting,
-					onClick: () => { void handleCopySummary(); },
-				}, h('i', { className: 'ti ti-copy' }), ' ', t.copySummary),
-				h(PakkiButton, {
-					onClick: () => setShowOps((v) => !v),
-				}, h('i', { className: 'ti ti-adjustments' }), ' ', t.opsSettings),
-				h(PakkiButton, {
-					onClick: () => { void fetchActiveTab(); },
-				}, h('i', { className: 'ti ti-refresh' })),
 			),
 		),
 		showOps && h('div', { className: styles.opsPanel },
@@ -806,6 +926,8 @@ export function PakkiAdminTelemetryPage() {
 						? renderPerformanceTab()
 						: tab === 'interaction'
 							? renderInteractionTab()
-							: renderNetworkTab(),
+							: tab === 'network'
+								? renderNetworkTab()
+								: renderServerErrorsTab(),
 	));
 }

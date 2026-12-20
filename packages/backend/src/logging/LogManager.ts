@@ -107,6 +107,8 @@ export class LogManager {
 	private configuredLevel?: LogLevelSetting;
 	private configuredDomains: readonly (readonly [string, LogLevelSetting])[] = [];
 	private accessConfiguration: ResolvedAccessLogConfiguration = disabledAccess();
+	private readonly recordListeners = new Set<(record: LogRecord) => void>();
+	private recordListenerDepth = 0;
 	private shutdownPromise?: Promise<void>;
 
 	constructor(backend: LogBackend, dependencies: Partial<LogManagerDependencies> = {}, options: LogManagerOptions = {}) {
@@ -120,6 +122,13 @@ export class LogManager {
 	public setNormalizationProfile(profile: LogNormalizationProfile): void { this.normalizationProfile = profile; }
 	public setTraceContextProvider(provider?: LogTraceContextProvider): void { this.traceContextProvider = provider; }
 	public getActiveTraceContext(): LogTraceContext | undefined { return this.traceContextProvider?.(); }
+
+	public addRecordListener(listener: (record: LogRecord) => void): () => void {
+		this.recordListeners.add(listener);
+		return () => {
+			this.recordListeners.delete(listener);
+		};
+	}
 
 	public configure(configuration?: LogManagerConfiguration): readonly string[] {
 		const resolved = resolveConfiguration(configuration, this.dependencies.getNodeEnv());
@@ -163,6 +172,20 @@ export class LogManager {
 			...(normAttrs ? { attributes: normAttrs } : {}), ...(normErr ? { error: normErr } : {}),
 		} as LogRecord;
 		this.backend.write(record);
+		if (this.recordListeners.size > 0 && this.recordListenerDepth === 0) {
+			this.recordListenerDepth += 1;
+			try {
+				for (const listener of this.recordListeners) {
+					try {
+						listener(record);
+					} catch {
+						// Never let an observer break or recursively trigger logging
+					}
+				}
+			} finally {
+				this.recordListenerDepth -= 1;
+			}
+		}
 	}
 
 	public shouldWriteAccess(statusCode: number): boolean {

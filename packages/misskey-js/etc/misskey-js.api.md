@@ -449,6 +449,9 @@ type AdminTelemetryBreakdownRequest = operations['admin___telemetry___breakdown'
 type AdminTelemetryBreakdownResponse = operations['admin___telemetry___breakdown']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type AdminTelemetryClearServerErrorsResponse = operations['admin___telemetry___clear-server-errors']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type AdminTelemetryCompareVersionsRequest = operations['admin___telemetry___compare-versions']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1811,6 +1814,7 @@ declare namespace entities {
         AdminSystemWebhookUpdateResponse,
         AdminTelemetryBreakdownRequest,
         AdminTelemetryBreakdownResponse,
+        AdminTelemetryClearServerErrorsResponse,
         AdminTelemetryCompareVersionsRequest,
         AdminTelemetryCompareVersionsResponse,
         AdminTelemetryExportRequest,

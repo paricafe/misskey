@@ -7,7 +7,7 @@ import { LogManager, type LogManagerConfiguration } from './LogManager.js';
 import { BootstrapConsoleBackend } from './BootstrapConsoleBackend.js';
 import { JsonConsoleBackend } from './JsonConsoleBackend.js';
 import { PrettyConsoleBackend } from './PrettyConsoleBackend.js';
-import type { LogTraceContextProvider, LogFormat } from './types.js';
+import type { LogTraceContextProvider, LogFormat, LogRecord } from './types.js';
 import type { LogBackend } from './LogBackend.js';
 
 export const logManager = new LogManager(new BootstrapConsoleBackend());
@@ -25,5 +25,6 @@ export function configureLogging(configuration?: LogManagerConfiguration & { rea
 	for (const message of warnings) logManager.write({ level: 'warn', message, context: [{ name: 'logging' }] });
 }
 
+export const addLogRecordListener = (listener: (record: LogRecord) => void): (() => void) => logManager.addRecordListener(listener);
 export const setLogTraceContextProvider = (provider?: LogTraceContextProvider): void => logManager.setTraceContextProvider(provider);
 export const shutdownLogging = (): Promise<void> => logManager.shutdown();

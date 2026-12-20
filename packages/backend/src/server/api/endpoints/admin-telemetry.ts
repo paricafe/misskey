@@ -205,18 +205,19 @@ export const adminTelemetryEndpoints = {
 		requireAdmin: true,
 		kind: 'read:admin:meta',
 		res: s.obj({
-			tab: s.en(['performance', 'interaction', 'network'] as const),
+			tab: s.en(['performance', 'interaction', 'network', 'server-errors'] as const),
 			range: s.en(['24h', '7d', '30d'] as const),
 			from: s.str(),
 			to: s.str(),
 			performance: { type: 'object' as const, optional: true, nullable: false, additionalProperties: true },
 			interaction: { type: 'object' as const, optional: true, nullable: false, additionalProperties: true },
 			network: { type: 'object' as const, optional: true, nullable: false, additionalProperties: true },
+			serverErrors: { type: 'object' as const, optional: true, nullable: false, additionalProperties: true },
 		}),
 	}, {
 		type: 'object' as const,
 		properties: {
-			tab: p.en(['performance', 'interaction', 'network'] as const),
+			tab: p.en(['performance', 'interaction', 'network', 'server-errors'] as const),
 			range: rangeParam,
 			client: clientFilterParam,
 			platform: platformFilterParam,
@@ -232,6 +233,22 @@ export const adminTelemetryEndpoints = {
 			netClass: ps.netClass,
 			version: ps.version,
 		});
+	}),
+
+	'admin/telemetry/clear-server-errors': defineEndpoint({
+		tags: ['admin', 'meta'],
+		requireCredential: true,
+		requireAdmin: true,
+		kind: 'write:admin:meta',
+		res: s.obj({
+			cleared: s.int(),
+		}),
+	}, {
+		type: 'object' as const,
+		properties: {},
+		required: [] as const,
+	}, async (_ps, _me, ctx) => {
+		return await ctx.clientTelemetryService.clearServerErrors();
 	}),
 
 	'admin/telemetry/export': defineEndpoint({

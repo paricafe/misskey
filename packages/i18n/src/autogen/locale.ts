@@ -15561,6 +15561,42 @@ export interface Locale extends ILocale {
          */
         "pwaHandoff": string;
         /**
+         * サーバーエラー
+         */
+        "tabServerErrors": string;
+        /**
+         * バックエンドエラーログ集約
+         */
+        "serverErrorsTitle": string;
+        /**
+         * error / fatal ログを自動集約します（秘匿情報マスク済み、7日間・上位 200 フィンガープリント保持、診断バンドル出力に含まれます）。
+         */
+        "serverErrorsHint": string;
+        /**
+         * 履歴をクリア
+         */
+        "clearServerErrors": string;
+        /**
+         * 総エラー数
+         */
+        "serverErrorsTotal": string;
+        /**
+         * Fatal エラー
+         */
+        "serverErrorsFatal": string;
+        /**
+         * ユニーク件数
+         */
+        "serverErrorsUnique": string;
+        /**
+         * モジュール別分布
+         */
+        "serverErrorsByLogger": string;
+        /**
+         * この期間にサーバーエラーはありません
+         */
+        "noServerErrors": string;
+        /**
          * 更新
          */
         "refresh": string;

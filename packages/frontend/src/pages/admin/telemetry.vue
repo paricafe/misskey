@@ -14,29 +14,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<option value="7d">{{ t.range7d }}</option>
 						<option value="30d">{{ t.range30d }}</option>
 					</select>
-					<select v-model="client" :class="$style.select">
-						<option v-for="c in CLIENT_OPTIONS" :key="c" :value="c">{{ formatClientOption(c) }}</option>
-					</select>
-					<select v-model="platform" :class="$style.select">
-						<option v-for="p in PLATFORM_OPTIONS" :key="p" :value="p">{{ p === 'all' ? `${t.platform}: ${t.all}` : p }}</option>
-					</select>
-					<select v-model="netClass" :class="$style.select">
-						<option v-for="n in NET_OPTIONS" :key="n" :value="n">{{ n === 'all' ? `${t.network}: ${t.all}` : n }}</option>
-					</select>
-				</div>
-				<div :class="$style.actions">
-					<MkButton primary :disabled="exporting" @click="handleExportJson">
-						<i class="ti ti-download"></i> {{ t.exportBundle }}
-					</MkButton>
-					<MkButton :disabled="exporting" @click="handleCopySummary">
-						<i class="ti ti-copy"></i> {{ t.copySummary }}
-					</MkButton>
-					<MkButton @click="showOps = !showOps">
-						<i class="ti ti-adjustments"></i> {{ t.opsSettings }}
-					</MkButton>
-					<MkButton @click="fetchActiveTab">
-						<i class="ti ti-refresh"></i>
-					</MkButton>
+					<template v-if="tab !== 'server-errors'">
+						<select v-model="client" :class="$style.select">
+							<option v-for="c in CLIENT_OPTIONS" :key="c" :value="c">{{ formatClientOption(c) }}</option>
+						</select>
+						<select v-model="platform" :class="$style.select">
+							<option v-for="p in PLATFORM_OPTIONS" :key="p" :value="p">{{ p === 'all' ? `${t.platform}: ${t.all}` : p }}</option>
+						</select>
+						<select v-model="netClass" :class="$style.select">
+							<option v-for="n in NET_OPTIONS" :key="n" :value="n">{{ n === 'all' ? `${t.network}: ${t.all}` : n }}</option>
+						</select>
+					</template>
 				</div>
 			</div>
 
@@ -423,6 +411,71 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 				</template>
 			</template>
+
+			<template v-else-if="tab === 'server-errors'">
+				<div v-if="!srvErrData" :class="$style.empty">{{ t.noData }}</div>
+				<template v-else>
+					<div :class="$style.cardGrid">
+						<div :class="$style.metricCard">
+							<div :class="$style.metricLabel">{{ t.serverErrorsTotal }}</div>
+							<div :class="$style.metricValue">{{ srvErrData.totalCount ?? 0 }}</div>
+						</div>
+						<div :class="$style.metricCard">
+							<div :class="$style.metricLabel">{{ t.serverErrorsFatal }}</div>
+							<div :class="$style.metricValue">
+								{{ srvErrData.fatalCount ?? 0 }}
+								<span v-if="(srvErrData.fatalCount ?? 0) > 0" :class="$style.badgeWarn" style="margin-left: 6px;">!</span>
+							</div>
+						</div>
+						<div :class="$style.metricCard">
+							<div :class="$style.metricLabel">{{ t.serverErrorsUnique }}</div>
+							<div :class="$style.metricValue">{{ srvErrData.uniqueFingerprints ?? 0 }}</div>
+						</div>
+					</div>
+					<div v-if="(srvErrData.byLogger ?? []).length > 0" :class="$style.section">
+						<div :class="$style.sectionTitle">{{ t.serverErrorsByLogger }}</div>
+						<div :class="$style.profileGrid">
+							<div v-for="row in (srvErrData.byLogger ?? []).slice(0, 12)" :key="row.logger" :class="$style.profileCard">
+								<div :class="$style.profileRow">
+									<span :class="$style.profileKey">{{ row.logger }}</span>
+									<span :class="$style.profileVal">{{ row.count }} ({{ row.unique }})</span>
+								</div>
+							</div>
+						</div>
+					</div>
+					<div :class="$style.section">
+						<div :class="$style.sectionTitle" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+							<span>{{ t.serverErrorsTitle }}</span>
+							<MkButton :disabled="clearingServerErrors || (srvErrData.items ?? []).length === 0" @click="handleClearServerErrors">
+								<i class="ti ti-trash"></i> {{ t.clearServerErrors }}
+							</MkButton>
+						</div>
+						<div :class="$style.metricLabel">{{ t.serverErrorsHint }}</div>
+						<div v-if="(srvErrData.items ?? []).length === 0" :class="$style.empty">{{ t.noServerErrors }}</div>
+						<div v-else :class="$style.serverErrList">
+							<div v-for="item in srvErrData.items" :key="item.fingerprint" :class="$style.serverErrItem">
+								<div :class="$style.serverErrHead">
+									<div :class="$style.serverErrMeta">
+										<span :class="item.level === 'fatal' ? $style.badgeWarn : $style.badgeMuted">{{ item.level.toUpperCase() }}</span>
+										<strong>{{ item.logger }}</strong>
+										<span>{{ item.errorType }}</span>
+										<span :class="$style.badgeMuted">v{{ item.lastVersion }}</span>
+									</div>
+									<div :class="$style.serverErrMeta">
+										<strong>x{{ item.count }}</strong>
+										<span :class="$style.metricLabel">{{ item.lastSeen.replace('T', ' ').slice(0, 19) }}</span>
+									</div>
+								</div>
+								<div :class="$style.serverErrMsg">{{ item.sampleMessage }}</div>
+								<details v-if="item.stack">
+									<summary :class="$style.metricLabel" style="cursor: pointer;">Stack trace</summary>
+									<pre :class="$style.serverErrStack">{{ item.stack }}</pre>
+								</details>
+							</div>
+						</div>
+					</div>
+				</template>
+			</template>
 		</div>
 	</div>
 </PageWithHeader>
@@ -443,7 +496,7 @@ import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
 
-type TelemetryTabKey = 'overview' | 'versions' | 'performance' | 'interaction' | 'network';
+type TelemetryTabKey = 'overview' | 'versions' | 'performance' | 'interaction' | 'network' | 'server-errors';
 type RangeKey = '24h' | '7d' | '30d';
 type QuantileSummary = {
 	count: number;
@@ -537,10 +590,12 @@ const showOps = ref(false);
 const opsSampleRate = ref('1');
 const opsRetentionDays = ref('30');
 const savingOps = ref(false);
+const clearingServerErrors = ref(false);
 
 const perfData = computed(() => breakdown.value?.performance as any);
 const interData = computed(() => breakdown.value?.interaction as any);
 const netData = computed(() => breakdown.value?.network as any);
+const srvErrData = computed(() => breakdown.value?.serverErrors as any);
 const profileGroups = computed(() => {
 	const hp = overview.value?.hardwareProfile;
 	const makeGroup = (key: string, title: string, rows: Array<{ key: string; count: number }>) => ({
@@ -691,6 +746,25 @@ async function handleSaveOps() {
 	}
 }
 
+async function handleClearServerErrors() {
+	if (clearingServerErrors.value) return;
+	const { canceled } = await os.confirm({
+		type: 'warning',
+		text: t.clearServerErrors,
+	});
+	if (canceled) return;
+	clearingServerErrors.value = true;
+	try {
+		await misskeyApi('admin/telemetry/clear-server-errors', {});
+		os.success();
+		await fetchActiveTab();
+	} catch (err) {
+		os.alert({ type: 'error', text: err instanceof Error ? err.message : i18n.ts.somethingHappened });
+	} finally {
+		clearingServerErrors.value = false;
+	}
+}
+
 watch([tab, range, client, platform, netClass, selectedCurrentVer, selectedPrevVer], () => {
 	void fetchActiveTab();
 });
@@ -699,13 +773,37 @@ onMounted(() => {
 	void fetchActiveTab();
 });
 
-const headerActions = computed(() => []);
+const headerActions = computed(() => [
+	{
+		icon: 'ti ti-download',
+		text: t.exportBundle,
+		highlighted: true,
+		handler: () => { void handleExportJson(); },
+	},
+	{
+		icon: 'ti ti-copy',
+		text: t.copySummary,
+		handler: () => { void handleCopySummary(); },
+	},
+	{
+		icon: 'ti ti-adjustments',
+		text: t.opsSettings,
+		highlighted: showOps.value,
+		handler: () => { showOps.value = !showOps.value; },
+	},
+	{
+		icon: 'ti ti-refresh',
+		text: t.refresh,
+		handler: () => { void fetchActiveTab(); },
+	},
+]);
 const headerTabs = computed(() => [
 	{ key: 'overview', title: t.tabOverview, icon: 'ti ti-dashboard' },
 	{ key: 'versions', title: t.tabVersions, icon: 'ti ti-git-compare' },
 	{ key: 'performance', title: t.tabPerformance, icon: 'ti ti-gauge' },
 	{ key: 'interaction', title: t.tabInteraction, icon: 'ti ti-pointer' },
 	{ key: 'network', title: t.tabNetwork, icon: 'ti ti-network' },
+	{ key: 'server-errors', title: t.tabServerErrors, icon: 'ti ti-bug' },
 ]);
 
 definePage(() => ({
@@ -729,7 +827,7 @@ definePage(() => ({
 	gap: 10px;
 }
 
-.filters, .actions {
+.filters {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -913,5 +1011,54 @@ definePage(() => ({
 
 .profileVal {
 	font-weight: 600;
+}
+
+.serverErrList {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.serverErrItem {
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--MI_THEME-bg);
+	border: 1px solid var(--MI_THEME-divider);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.serverErrHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 10px;
+	font-size: 12.5px;
+}
+
+.serverErrMeta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.serverErrMsg {
+	font-size: 12.5px;
+	word-break: break-word;
+}
+
+.serverErrStack {
+	margin: 4px 0 0;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: var(--MI_THEME-panel);
+	font-size: 11px;
+	line-height: 1.45;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
 }
 </style>
