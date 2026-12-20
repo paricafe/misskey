@@ -1,0 +1,165 @@
+packages/backend/src/core/telemetry/ServerErrorTelemetryService.ts
+  a2b4ccc998cbc062 1-567
+packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss
+  a2b4ccc998cbc062 285-333
+packages/backend/src/logging/LogManager.ts
+  a2b4ccc998cbc062 110-111,126-132,175-188
+packages/misskey-js/src/autogen/apiClientJSDoc.ts
+  a2b4ccc998cbc062 1099-1106
+packages/backend/src/core/telemetry/ClientTelemetryService.ts
+  a2b4ccc998cbc062 7,50,163,788,791-805,823-828,838-843,875
+packages/misskey-js/src/autogen/endpoint.ts
+  a2b4ccc998cbc062 139,808
+packages/backend/src/boot/common.ts
+  a2b4ccc998cbc062 37-39
+locales/en-US.yml
+  a2b4ccc998cbc062 3604-3612
+packages/misskey-js/etc/misskey-js.api.md
+  a2b4ccc998cbc062 452-453,1817
+packages/backend/src/core/CoreModule.ts
+  a2b4ccc998cbc062 120,124
+packages/backend/src/logging/logging-runtime.ts
+  a2b4ccc998cbc062 10,28
+packages/backend/src/server/api/endpoints/admin-telemetry.ts
+  a2b4ccc998cbc062 208,215,220,238-251
+packages/i18n/src/autogen/locale.ts
+  a2b4ccc998cbc062 15564-15598
+locales/ja-JP.yml
+  a2b4ccc998cbc062 4141-4149
+packages/misskey-js/src/autogen/types.ts
+  a2b4ccc998cbc062 899-907,13219,13254,13268,13271-13330
+packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts
+  a2b4ccc998cbc062 13,23,131,256-277,309,755-787,789-812,814-837,929-931
+packages/misskey-js/src/autogen/entities.ts
+  a2b4ccc998cbc062 142
+packages/backend/src/core/telemetry/ServerErrorTelemetryService.test.ts
+  a2b4ccc998cbc062 1-629
+packages/frontend-shared/js/telemetry/export-format.ts
+  a2b4ccc998cbc062 63-80,196-204
+packages/frontend/src/pages/admin/telemetry.vue
+  a2b4ccc998cbc062 414-478,499,593,598,749-764,806,1015-1062
+locales/zh-CN.yml
+  a2b4ccc998cbc062 3604-3612
+packages/backend/src/core/telemetry/client-telemetry-aggregator.ts
+  a2b4ccc998cbc062 24,835,851-866,887,907-912
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "ad1c3a7fe0a3b8112ecb17dcee06e9fda1b16456",
+  "prompts": {
+    "a2b4ccc998cbc062": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292c8-d020-70b1-95eb-fb4ce14be1d4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1867,
+      "total_deletions": 90,
+      "accepted_lines": 1791,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend-shared/js/telemetry/export-format.ts": {
+          "additions": 30,
+          "accepted_lines": 30
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/telemetry/ServerErrorTelemetryService.test.ts": {
+          "additions": 646,
+          "deletions": 17,
+          "accepted_lines": 629
+        },
+        "packages/pakki/src/pages/admin/overview/pakki-admin-telemetry.module.scss": {
+          "additions": 49,
+          "accepted_lines": 49
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 74,
+          "deletions": 2,
+          "accepted_lines": 74
+        },
+        "locales/en-US.yml": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "additions": 137,
+          "deletions": 1,
+          "accepted_lines": 137
+        },
+        "packages/backend/src/core/CoreModule.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 25,
+          "deletions": 1,
+          "accepted_lines": 25
+        },
+        "packages/backend/src/logging/logging-runtime.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "additions": 34,
+          "deletions": 3,
+          "accepted_lines": 34
+        },
+        "packages/backend/src/boot/common.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "additions": 116,
+          "deletions": 3,
+          "accepted_lines": 116
+        },
+        "packages/backend/src/core/telemetry/ServerErrorTelemetryService.ts": {
+          "additions": 626,
+          "deletions": 59,
+          "accepted_lines": 567
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 36,
+          "accepted_lines": 36
+        },
+        "packages/backend/src/server/api/endpoints/admin-telemetry.ts": {
+          "additions": 19,
+          "deletions": 2,
+          "accepted_lines": 19
+        },
+        "packages/backend/src/logging/LogManager.ts": {
+          "additions": 23,
+          "accepted_lines": 23
+        },
+        "locales/zh-CN.yml": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "locales/ja-JP.yml": {
+          "additions": 9,
+          "accepted_lines": 9
+        }
+      }
+    }
+  }
+}
