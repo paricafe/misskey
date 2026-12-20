@@ -17,8 +17,8 @@ import {
 	recordPwaHandoffTelemetry,
 	TelemetryBuffer,
 } from '@@/js/telemetry/index.js';
-import { InpTracker } from '@@/js/telemetry/collectors.js';
-import { detectHardwareProfile } from '@@/js/telemetry/protocol.js';
+import { InpTracker, startCrashAndMediaErrorCollector } from '@@/js/telemetry/collectors.js';
+import { classifyMediaUrl, detectHardwareProfile } from '@@/js/telemetry/protocol.js';
 
 describe('frontend-shared experience telemetry', () => {
 	afterEach(() => {
@@ -328,5 +328,43 @@ describe('frontend-shared experience telemetry', () => {
 		const payload = JSON.parse(sentBodies[0]);
 		expect(payload.ctx.client).toBe('pakki-web-pc');
 		expect(payload.counters.some((c: any) => c.name === 'api_total' && c.scope === 'notes/timeline')).toBe(true);
+	});
+
+	test('classifies external CDN drive media only for media elements and filters benign ResizeObserver/Script error noise', () => {
+		expect(classifyMediaUrl('https://cdn.pari.example/media/abc.webp', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBe('drive');
+		expect(classifyMediaUrl('https://cdn.pari.example/scripts/app.js', { isMediaElement: false, pageOrigin: 'https://pari.cafe' })).toBeNull();
+		expect(classifyMediaUrl('https://pari.cafe/proxy/image.webp?url=https://remote.example/a.png', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBe('proxy');
+		expect(classifyMediaUrl('https://cdn.pari.example/emoji/cat.webp', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBe('emoji');
+		expect(classifyMediaUrl('blob:https://pari.cafe/123', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBeNull();
+
+		const listeners = new Map<string, Set<(ev: any) => void>>();
+		const fakeWindow = {
+			addEventListener: (ev: string, fn: (e: any) => void) => {
+				let set = listeners.get(ev);
+				if (!set) { set = new Set(); listeners.set(ev, set); }
+				set.add(fn);
+			},
+			removeEventListener: (ev: string, fn: (e: any) => void) => {
+				listeners.get(ev)?.delete(fn);
+			},
+		};
+		vi.stubGlobal('window', fakeWindow);
+
+		const recorded: Array<[string, string]> = [];
+		const dispose = startCrashAndMediaErrorCollector({
+			recordCounter: (name, scope) => { recorded.push([name, scope]); },
+			getRouteGroup: () => 'timeline:home',
+		});
+
+		const emitError = (ev: any) => {
+			for (const fn of listeners.get('error') ?? []) fn(ev);
+		};
+		emitError({ target: fakeWindow, message: 'ResizeObserver loop completed with undelivered notifications.', error: null });
+		emitError({ target: fakeWindow, message: 'ResizeObserver loop limit exceeded', error: null });
+		emitError({ target: fakeWindow, message: 'Script error.', error: null });
+		emitError({ target: fakeWindow, message: 'Cannot read properties of undefined', error: new TypeError('boom') });
+		dispose();
+
+		expect(recorded).toEqual([['ui_crash', 'timeline:home:TypeError']]);
 	});
 });

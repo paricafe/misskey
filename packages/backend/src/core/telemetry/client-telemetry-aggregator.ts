@@ -332,19 +332,41 @@ export function buildVersionDiff(
 		});
 	}
 
-	items.push({
-		metric: 'ui_crash',
-		label: 'UI Crashes',
-		unit: 'count',
-		stat: 'count',
-		previous: prev.uiCrashCount,
-		current: curr.uiCrashCount,
-		deltaPct: computeDeltaPct(prev.uiCrashCount, curr.uiCrashCount),
-		previousSamples: prev.uiCrashCount,
-		currentSamples: curr.uiCrashCount,
-		lowConfidence: false,
-		regressed: curr.uiCrashCount >= 5 && (prev.uiCrashCount === 0 || curr.uiCrashCount >= prev.uiCrashCount * 1.5),
-	});
+	// Normalize crash comparison by API request volume when available so uneven release durations don't cause false spikes
+	if (prev.apiTotal >= LOW_CONFIDENCE_SAMPLE_THRESHOLD && curr.apiTotal >= LOW_CONFIDENCE_SAMPLE_THRESHOLD) {
+		const prevRate = roundPct(prev.uiCrashCount, prev.apiTotal);
+		const currRate = roundPct(curr.uiCrashCount, curr.apiTotal);
+		const deltaPct = computeDeltaPct(prevRate, currRate);
+		const zeroBaselineRegressed = prevRate === 0 && curr.uiCrashCount >= 5 && currRate >= 0.5;
+		const relativeRegressed = curr.uiCrashCount >= 5 && currRate >= 0.5 && deltaPct !== null && deltaPct >= 50;
+		items.push({
+			metric: 'ui_crash',
+			label: 'UI Crash Rate (/100 API)',
+			unit: 'pct',
+			stat: 'rate',
+			previous: prevRate,
+			current: currRate,
+			deltaPct,
+			previousSamples: prev.apiTotal,
+			currentSamples: curr.apiTotal,
+			lowConfidence: false,
+			regressed: zeroBaselineRegressed || relativeRegressed,
+		});
+	} else {
+		items.push({
+			metric: 'ui_crash',
+			label: 'UI Crashes',
+			unit: 'count',
+			stat: 'count',
+			previous: prev.uiCrashCount,
+			current: curr.uiCrashCount,
+			deltaPct: computeDeltaPct(prev.uiCrashCount, curr.uiCrashCount),
+			previousSamples: prev.uiCrashCount,
+			currentSamples: curr.uiCrashCount,
+			lowConfidence: prev.apiTotal < LOW_CONFIDENCE_SAMPLE_THRESHOLD || curr.apiTotal < LOW_CONFIDENCE_SAMPLE_THRESHOLD,
+			regressed: curr.uiCrashCount >= 5 && (prev.uiCrashCount === 0 || curr.uiCrashCount >= prev.uiCrashCount * 1.5),
+		});
+	}
 
 	return items;
 }

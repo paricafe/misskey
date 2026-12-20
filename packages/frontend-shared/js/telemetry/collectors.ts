@@ -343,7 +343,11 @@ export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): { f
 			}
 
 			// Media load duration
-			const mediaGroup = classifyMediaUrl(entry.name);
+			const isMediaElement = entry.initiatorType === 'img'
+				|| entry.initiatorType === 'image'
+				|| entry.initiatorType === 'video'
+				|| entry.initiatorType === 'audio';
+			const mediaGroup = classifyMediaUrl(entry.name, { isMediaElement });
 			if (mediaGroup && entry.duration > 0) {
 				cb.recordHistogram('media_load_ms', mediaGroup, entry.duration);
 				continue;
@@ -469,6 +473,8 @@ export function startScrollJankCollector(cb: Pick<CollectorCallbacks, 'recordHis
 	};
 }
 
+const IGNORED_WINDOW_ERROR_RE = /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i;
+
 export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'recordCounter' | 'getRouteGroup'>): () => void {
 	if (typeof window === 'undefined') return () => {};
 
@@ -478,7 +484,7 @@ export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'r
 			const tag = target.tagName;
 			if (tag === 'IMG' || tag === 'VIDEO' || tag === 'AUDIO') {
 				const src = (target as HTMLImageElement).currentSrc || target.getAttribute('src') || '';
-				const group = classifyMediaUrl(src);
+				const group = classifyMediaUrl(src, { isMediaElement: true });
 				if (group) {
 					cb.recordCounter('media_fail', group, 1);
 				}
@@ -486,6 +492,9 @@ export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'r
 			return;
 		}
 		const errEvent = event as ErrorEvent;
+		const msg = typeof errEvent.message === 'string' ? errEvent.message.trim() : '';
+		if (IGNORED_WINDOW_ERROR_RE.test(msg)) return;
+		if (msg === 'Script error.' && !errEvent.error) return;
 		const route = cb.getRouteGroup();
 		const errType = normalizeCrashErrorType(errEvent.error ?? { message: errEvent.message }, 'Other');
 		cb.recordCounter('ui_crash', `${route}:${errType}`, 1);

@@ -555,6 +555,18 @@ export function computeQuantileSummary(
 			lowConfidence: true,
 		};
 	}
+	if (sum === 0 && max === 0) {
+		return {
+			count,
+			avg: 0,
+			p50: 0,
+			p75: 0,
+			p95: 0,
+			p99: 0,
+			max: 0,
+			lowConfidence: count < LOW_CONFIDENCE_SAMPLE_THRESHOLD,
+		};
+	}
 	return {
 		count,
 		avg: Math.round(sum / count),

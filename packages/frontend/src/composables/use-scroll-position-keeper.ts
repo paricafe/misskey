@@ -5,6 +5,7 @@
 
 import { throttle } from 'throttle-debounce';
 import { nextTick, onActivated, onDeactivated, onScopeDispose, watch } from 'vue';
+import { recordScrollRestore } from '@@/js/telemetry/index.js';
 import type { Ref } from 'vue';
 
 export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | null | undefined>): void {
@@ -46,6 +47,7 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 		const cancelRestoreOnUserInput = () => {
 			if (!active || ready) return;
 			cancelPendingRestore(true);
+			recordScrollRestore(typeof window !== 'undefined' ? window.location.pathname : '/', { aborted: true });
 			if (el.isConnected) {
 				savedScrollTop = el.scrollTop;
 			}
@@ -145,6 +147,8 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 		}
 		ready = false;
 		const gen = restoreGen;
+		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+		const restorePath = typeof window !== 'undefined' ? window.location.pathname : '/';
 		restore();
 		nextTick(() => {
 			if (gen !== restoreGen || !active) return;
@@ -155,6 +159,9 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 				restore();
 				lastRestoredScrollTop = null;
 				ready = true;
+				recordScrollRestore(restorePath, {
+					durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+				});
 			}, 100);
 		});
 	});

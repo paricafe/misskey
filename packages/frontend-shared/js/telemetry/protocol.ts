@@ -329,13 +329,21 @@ export function detectNetClass(): TelemetryNetClass {
 	return 'unknown';
 }
 
-export function classifyMediaUrl(urlStr: string): TelemetryMediaGroup | null {
+export function classifyMediaUrl(
+	urlStr: string,
+	opts?: { isMediaElement?: boolean; pageOrigin?: string },
+): TelemetryMediaGroup | null {
 	try {
-		const url = new URL(urlStr, typeof window !== 'undefined' ? window.location.origin : 'https://localhost');
+		if (!urlStr || urlStr.startsWith('data:') || urlStr.startsWith('blob:')) return null;
+		const pageOrigin = opts?.pageOrigin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://localhost');
+		const url = new URL(urlStr, pageOrigin);
+		if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
 		const p = url.pathname;
 		if (p.startsWith('/proxy/') || p.includes('/proxy/')) return 'proxy';
 		if (p.includes('/emoji') || p.includes('/twemoji') || p.includes('/fluent-emoji')) return 'emoji';
 		if (p.startsWith('/files/') || p.includes('/drive/')) return 'drive';
+		// External object-storage / CDN drive media loaded directly via <img>/<video>/<audio>
+		if (opts?.isMediaElement && url.origin !== pageOrigin) return 'drive';
 		return null;
 	} catch {
 		return null;

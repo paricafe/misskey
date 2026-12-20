@@ -116,16 +116,12 @@ window.addEventListener('popstate', (event) => {
 	mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
 });
 
-let lastNavStartAt: number | null = null;
-
 mainRouter.addListener('push', ctx => {
-	lastNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 	sessionNavIdx += 1;
 	window.history.pushState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
 });
 
 mainRouter.addListener('replace', ctx => {
-	lastNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 	window.history.replaceState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
 });
 
@@ -139,10 +135,10 @@ mainRouter.addListener('forcePush', ctx => {
 
 mainRouter.addListener('change', ctx => {
 	if (_DEV_) console.log('mainRouter: change', ctx.fullPath);
-	if (lastNavStartAt !== null && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-		const startedAt = lastNavStartAt;
+	// nirax emits 'change' before 'push'/'replace'; start timing on 'change' and stop after next paint frame.
+	if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 		const path = ctx.fullPath;
-		lastNavStartAt = null;
 		window.requestAnimationFrame(() => {
 			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
 			recordNavSwitch(path, dur);

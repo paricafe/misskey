@@ -151,6 +151,11 @@ describe('client-telemetry-schema', () => {
 		expect(summary.p95).toBe(300);
 		expect(summary.p99).toBeGreaterThanOrEqual(500);
 		expect(summary.p99).toBeLessThanOrEqual(720);
+
+		const zeroBins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);
+		zeroBins[0] = 10;
+		const zeroSummary = computeQuantileSummary('cwv_cls_x1000', zeroBins, 10, 0, 0);
+		expect(zeroSummary).toMatchObject({ count: 10, avg: 0, p50: 0, p75: 0, p95: 0, p99: 0, max: 0, lowConfidence: true });
 	});
 });
 
@@ -272,6 +277,18 @@ describe('client-telemetry-aggregator', () => {
 		expect(errDiff?.previous).toBe(0);
 		expect(errDiff?.current).toBe(10);
 		expect(errDiff?.regressed).toBe(true);
+
+		// Crash diff normalized by API volume avoids false regression when current version has much higher traffic
+		const crashDiff = buildVersionDiff([], [
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.0-pari.55', metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 500 },
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.0-pari.55', metric: 'ui_crash', scope: 'timeline:home:TypeError', platform: 'desktop-chromium', netClass: 'fast', totalCount: 10 },
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.0-pari.56', metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 5000 },
+			{ bucketHour: now, client: 'classic-web-pc', version: '2026.12.0-pari.56', metric: 'ui_crash', scope: 'timeline:home:TypeError', platform: 'desktop-chromium', netClass: 'fast', totalCount: 50 },
+		], '2026.12.0-pari.56', '2026.12.0-pari.55').find((d) => d.metric === 'ui_crash');
+		expect(crashDiff?.unit).toBe('pct');
+		expect(crashDiff?.previous).toBe(2);
+		expect(crashDiff?.current).toBe(1);
+		expect(crashDiff?.regressed).toBe(false);
 
 		// Legacy 4-way rows fold losslessly into 8-way buildClientComparison using platform
 		const byClient = buildClientComparison([], [
