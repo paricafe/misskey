@@ -10,6 +10,7 @@ import type { I18n } from '@@/js/i18n.js';
 import type { Locale } from 'i18n';
 import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network.js';
 import { createEmptyNotification, createNotification } from '@/scripts/create-notification.js';
+import { getDirectMessageChatPath, isDirectMessageNote } from '@/scripts/direct-message.js';
 import { swLang } from '@/scripts/lang.js';
 import * as swos from '@/scripts/operations.js';
 import { getAccounts } from '@/scripts/get-account-from-id.js';
@@ -331,16 +332,31 @@ globalThis.addEventListener('push', ev => {
 	ev.waitUntil(globalThis.clients.matchAll({
 		includeUncontrolled: true,
 		type: 'window',
-	}).then(async () => {
+	}).then(async (clients) => {
 		const data: PushNotificationDataMap[keyof PushNotificationDataMap] = ev.data?.json();
 
 		switch (data.type) {
 			case 'notification':
 			case 'unreadAntennaNote':
-			case 'newChatMessage':
+			case 'newChatMessage': {
 				if (Date.now() - data.dateTime > 1000 * 60 * 60 * 24) break;
+				if (data.type === 'notification' && 'note' in data.body && isDirectMessageNote(data.body.note)) {
+					const dmChatPath = getDirectMessageChatPath(data.body.note, data.userId);
+					if (dmChatPath && clients.some(c => {
+						if (c.visibilityState !== 'visible') return false;
+						try {
+							const pathname = new URL(c.url).pathname.replace(/\/+$/, '') || '/';
+							return pathname === dmChatPath;
+						} catch {
+							return false;
+						}
+					})) {
+						break;
+					}
+				}
 
 				return createNotification(data);
+			}
 			case 'readAllNotifications':
 				await globalThis.registration.getNotifications()
 					.then(notifications => notifications.forEach(n => n.tag !== 'read_notification' && n.close()));
@@ -373,7 +389,12 @@ globalThis.addEventListener('notificationclick', (ev: ServiceWorkerGlobalScopeEv
 						if ('user' in data.body) client = await swos.openUser(Misskey.acct.toString(data.body.user), loginId);
 						break;
 					case 'reply':
-						if ('note' in data.body) client = await swos.openPost({ reply: data.body.note }, loginId);
+						if ('note' in data.body) {
+							const dmChatPath = getDirectMessageChatPath(data.body.note, loginId);
+							client = dmChatPath
+								? await swos.openClient('push', dmChatPath, loginId)
+								: await swos.openPost({ reply: data.body.note }, loginId);
+						}
 						break;
 					case 'renote':
 						if ('note' in data.body) await swos.api('notes/create', loginId, { renoteId: data.body.note.id });
@@ -400,12 +421,19 @@ globalThis.addEventListener('notificationclick', (ev: ServiceWorkerGlobalScopeEv
 							case 'receiveFollowRequest':
 								client = await swos.openClient('push', '/my/follow-requests', loginId);
 								break;
-							case 'reaction':
-								client = await swos.openNote(data.body.note.id, loginId);
+							case 'reaction': {
+								const dmChatPath = getDirectMessageChatPath(data.body.note, loginId);
+								client = dmChatPath
+									? await swos.openClient('push', dmChatPath, loginId)
+									: await swos.openNote(data.body.note.id, loginId);
 								break;
+							}
 							default:
 								if ('note' in data.body) {
-									client = await swos.openNote(data.body.note.id, loginId);
+									const dmChatPath = getDirectMessageChatPath(data.body.note, loginId);
+									client = dmChatPath
+										? await swos.openClient('push', dmChatPath, loginId)
+										: await swos.openNote(data.body.note.id, loginId);
 								} else if ('user' in data.body) {
 									client = await swos.openUser(Misskey.acct.toString(data.body.user), loginId);
 								}

@@ -114,10 +114,10 @@ export function getDirectMessageParticipantIds(note: Pick<Misskey.entities.Note,
 }
 
 export function getDirectMessageOtherIds(
-	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
+	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'> & { channelId?: string | null },
 	myUserId: string,
 ): string[] {
-	if (note.visibility !== 'specified') return [];
+	if (note.channelId != null || note.visibility !== 'specified') return [];
 	const participants = getDirectMessageParticipantIds(note);
 	if (participants.length < 2 || !participants.includes(myUserId)) return [];
 	return participants.filter((id) => id !== myUserId);

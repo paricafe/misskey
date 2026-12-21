@@ -607,7 +607,7 @@ if (hasCacheEntry) {
 		} else if (props.src === 'mentions' || props.src === 'directs') {
 			connections.main = stream.useChannel('main');
 			connections.main.on('mention', note => {
-				const isDirect = note.visibility === 'specified' && note.visibleUserIds?.some(id => id !== note.userId);
+				const isDirect = isDirectMessageNote(note);
 				if (props.src === 'mentions') {
 					if (!isDirect) prepend(note);
 				} else if (isDirect && $i && note.userId !== $i.id && note.visibleUserIds?.includes($i.id)) {

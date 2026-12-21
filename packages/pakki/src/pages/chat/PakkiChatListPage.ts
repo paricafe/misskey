@@ -30,6 +30,7 @@ import {
 	formatCanonicalMention,
 	getDirectMessageOtherIds,
 	makeDirectConversationPath,
+	markAllFederatedDmRead,
 	markFederatedDmRead,
 	resolveDirectNotePeers,
 	resolvePakkiChatAvailability,
@@ -516,13 +517,21 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 				setHistory((prev) => sortHistoryEntries([nextEntry, ...prev.filter((item) => item.key !== nextEntry.key)]));
 			});
 		};
+		const markNativeEntriesRead = () => {
+			if (readRequest.current) return;
+			setHistory((prev) => prev.map((entry) => (entry.isRead || entry.message.transport === 'federated' ? entry : { ...entry, isRead: true })));
+		};
+		const markFederatedEntriesRead = () => {
+			if (readRequest.current) return;
+			markAllFederatedDmRead(viewerId);
+			setHistory((prev) => prev.map((entry) => (entry.isRead || entry.message.transport !== 'federated' ? entry : { ...entry, isRead: true })));
+		};
 		const onMeUpdated = (raw: unknown) => {
 			if (!raw || typeof raw !== 'object') return;
 			const updated = raw as { hasUnreadChatMessages?: boolean; hasUnreadDirectMessages?: boolean };
 			if (updated.hasUnreadChatMessages === true || updated.hasUnreadDirectMessages === true) incoming();
-			if (updated.hasUnreadChatMessages === false && !readRequest.current) {
-				setHistory((prev) => prev.map((entry) => (entry.isRead || entry.message.transport === 'federated' ? entry : { ...entry, isRead: true })));
-			}
+			if (updated.hasUnreadChatMessages === false) markNativeEntriesRead();
+			if (updated.hasUnreadDirectMessages === false) markFederatedEntriesRead();
 		};
 		try {
 			conn = connectPakkiChannel('main');
@@ -530,6 +539,8 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			conn.on('unreadChatMessages', incoming);
 			conn.on('chatRoomInvitationReceived', onInvitationReceived);
 			conn.on('mention', onMention);
+			conn.on('readAllChatMessages', markNativeEntriesRead);
+			conn.on('readAllDirectMessages', markFederatedEntriesRead);
 			conn.on('meUpdated', onMeUpdated);
 		} catch {
 		}
@@ -538,6 +549,8 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			conn?.off('unreadChatMessages', incoming);
 			conn?.off('chatRoomInvitationReceived', onInvitationReceived);
 			conn?.off('mention', onMention);
+			conn?.off('readAllChatMessages', markNativeEntriesRead);
+			conn?.off('readAllDirectMessages', markFederatedEntriesRead);
 			conn?.off('meUpdated', onMeUpdated);
 			conn?.dispose();
 		};
@@ -565,7 +578,8 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 	}, [bridge, navigate, snapshot?.federation, viewer]);
 
 	const markAllRead = async () => {
-		if (!viewerId || !canLocalChat || historyLoading || readRequest.current) return;
+		if (!viewerId || historyLoading || readRequest.current) return;
+		const clickedAt = Date.now();
 		const request = { hasIncoming: false };
 		readRequest.current = request;
 		setReadError(null);
@@ -581,7 +595,10 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			}
 			// Live messages replace their history entry, even when the conversation key is unchanged.
 			setHistory(prev => prev.map(entry => unread.has(entry) ? { ...entry, isRead: true } : entry));
-			if (!request.hasIncoming) bridge.actions.markChatMessagesReadLocally?.();
+			if (!request.hasIncoming) {
+				markAllFederatedDmRead(viewerId, clickedAt);
+				bridge.actions.markChatMessagesReadLocally?.('all');
+			}
 			pakkiToast(pakkiI18n.ts.done);
 		} catch (err) {
 			if (readRequest.current === request) setReadError(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened));
@@ -663,7 +680,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 						rounded: true, dataTestId: 'chat-create-room-btn',
 						onClick: () => setCreateRoomOpen(true),
 					}, h('i', { className: 'ti ti-messages' }), ' ', pakkiI18n.ts.createNew),
-					canLocalChat && hasUnreadInList && h(PakkiButton, {
+					hasUnreadInList && h(PakkiButton, {
 						rounded: true, disabled: historyLoading, wait: markingRead, dataTestId: 'chat-mark-all-read-btn',
 						onClick: () => { void markAllRead(); },
 					}, h('i', { className: 'ti ti-checks' }), ' ', pakkiI18n.ts.markAllAsRead),

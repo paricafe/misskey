@@ -438,7 +438,14 @@ function ChatRoom({
 		setCanFetchMore(res.canFetchMore); setHighlightedMessageId(res.highlightedMessageId);
 		captureDirectNotes(res.directNotesToSubscribe);
 		setInitialized(true); setInitializing(false);
-		bridge?.actions.markChatMessagesReadLocally?.();
+		const readScope = res.directPeers.length > 0 || (res.user != null && getDirectMessageTransport(res.user) === 'federated') || !canLocalChat
+			? 'direct'
+			: res.room != null
+				? 'chat'
+				: res.messages.some((m) => m.transport === 'federated')
+					? 'all'
+					: 'chat';
+		bridge?.actions.markChatMessagesReadLocally?.(readScope);
 		if (viewerHasUnreadChatMessagesRef.current) void bridge?.actions.refreshCurrentAccount?.();
 	}, [
 		bridge, canLocalChat, captureDirectNotes, releaseConversation, isRoutePolicyGated, navigate,

@@ -157,9 +157,10 @@ export const notesSearchEndpoints = {
 				renote: p.boolN({ default: null }),
 				withFiles: p.bool({ default: false, description: 'Only show notes that have attached files.' }),
 				poll: p.boolN({ default: null }),
+				excludeDirectMessages: p.bool({ default: false }),
 			}),
 		],
-	}, async (ps, me, ctx) => {
+	}, async (ps, me, ctx, ext) => {
 		const query = ctx.queryService.makePaginationQuery(ctx.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 			.innerJoinAndSelect('note.user', 'user')
 			.leftJoinAndSelect('note.reply', 'reply')
@@ -168,6 +169,7 @@ export const notesSearchEndpoints = {
 			.leftJoinAndSelect('renote.user', 'renoteUser');
 
 		ctx.queryService.generateVisibilityQuery(query, me);
+		if (ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token)) excludeDirectMessages(query);
 		if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
 		ctx.queryService.generateBaseNoteFilteringQuery(query, me);
 

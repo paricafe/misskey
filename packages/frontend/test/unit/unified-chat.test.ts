@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import { noteToUnifiedMessage } from '@/utility/unified-chat.js';
+import { getDirectMessageOtherIds, noteToUnifiedMessage } from '@/utility/unified-chat.js';
 
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: vi.fn() }));
 
@@ -49,5 +49,20 @@ describe('noteToUnifiedMessage', () => {
 		expect(thumbsUp[0].user.id).not.toBe('me');
 		expect(party.some(r => r.user.id === 'me')).toBe(true);
 		expect(party.some(r => r.user.id !== 'me')).toBe(true);
+	});
+
+	test('getDirectMessageOtherIds excludes channel-scoped specified notes', () => {
+		expect(getDirectMessageOtherIds({
+			visibility: 'specified',
+			userId: 'bob',
+			visibleUserIds: ['me'],
+			channelId: 'ch-1',
+		}, 'me')).toEqual([]);
+		expect(getDirectMessageOtherIds({
+			visibility: 'specified',
+			userId: 'bob',
+			visibleUserIds: ['me'],
+			channelId: null,
+		}, 'me')).toEqual(['bob']);
 	});
 });

@@ -798,8 +798,14 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				hasUnreadAnnouncement: nextUnread.length > 0,
 			});
 		},
-		markChatMessagesReadLocally: () => {
-			patchAccount({ hasUnreadChatMessages: false, hasUnreadDirectMessages: false });
+		markChatMessagesReadLocally: (scope = 'all') => {
+			if (scope === 'chat') {
+				patchAccount({ hasUnreadChatMessages: false });
+			} else if (scope === 'direct') {
+				patchAccount({ hasUnreadDirectMessages: false });
+			} else {
+				patchAccount({ hasUnreadChatMessages: false, hasUnreadDirectMessages: false });
+			}
 		},
 		openAbuseReport: (user, initialComment) => runLazyPakkiOverlayExclusive('bridge:openAbuseReport', async () => {
 			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAbuseReportDialog.js'));

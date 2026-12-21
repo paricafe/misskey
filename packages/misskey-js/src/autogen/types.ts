@@ -34636,6 +34636,8 @@ export interface operations {
                     withFiles?: boolean;
                     /** @default null */
                     poll?: boolean | null;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */

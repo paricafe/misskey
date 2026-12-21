@@ -205,10 +205,16 @@ function makeStandaloneChurnBridge(
 		setPageMetadata: vi.fn(() => {
 			emitSnapshotChurn();
 		}),
-		markChatMessagesReadLocally: vi.fn(() => {
+		markChatMessagesReadLocally: vi.fn((scope: 'chat' | 'direct' | 'all' = 'all') => {
 			emitSnapshotChurn((prev) => ({
 				...prev,
-				user: prev.user ? { ...prev.user, hasUnreadChatMessages: false } : null,
+				user: prev.user
+					? {
+						...prev.user,
+						...(scope !== 'direct' ? { hasUnreadChatMessages: false } : {}),
+						...(scope !== 'chat' ? { hasUnreadDirectMessages: false } : {}),
+					}
+					: null,
 			}));
 		}),
 		refreshCurrentAccount: vi.fn(async () => {}),
@@ -515,11 +521,12 @@ describe('PakkiChatListPage', () => {
 		});
 		const directNote = makeDirectNote({ id: 'note-latest', createdAt: '2026-03-15T11:00:00.000Z', text: '@viewer Federated newest' });
 
+		let readAllParams: Record<string, unknown> | undefined;
 		const { channels } = makeApiRuntime(async (endpoint, params) => {
 			if (endpoint === 'chat/rooms/invitations/inbox') return [];
 			if (endpoint === 'chat/history') return params?.room ? [roomMsg] : [userMsg];
 			if (endpoint === 'notes/direct-messages') return [directNote];
-			if (endpoint === 'chat/read-all') return {};
+			if (endpoint === 'chat/read-all') { readAllParams = params; return {}; }
 			return [];
 		});
 		const { bridge, actions } = makeTestBridge();
@@ -555,9 +562,48 @@ describe('PakkiChatListPage', () => {
 		expect(markReadBtn).not.toBeNull();
 		await act(async () => { markReadBtn?.click(); });
 		await flushMicrotasks();
-		expect(actions.markChatMessagesReadLocally).toHaveBeenCalledTimes(1);
+		expect(readAllParams).toEqual({ includeDirectMessages: true });
+		expect(actions.markChatMessagesReadLocally).toHaveBeenCalledWith('all');
 		expect(el.querySelector('[data-unread="true"]')).toBeNull();
 		expect(isFederatedDmRead('me-1', directNote.userId, directNote.createdAt)).toBe(true);
+	});
+
+	it('syncs federated read state on readAllDirectMessages and allows mark-all-read when local chat is unavailable', async () => {
+		const directNote = makeDirectNote({ createdAt: '2026-03-15T11:00:00.000Z' });
+		let readAllParams: Record<string, unknown> | undefined;
+		const { channels } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'notes/direct-messages') return [directNote];
+			if (endpoint === 'chat/read-all') { readAllParams = params; return {}; }
+			return [];
+		});
+		const { bridge, actions } = makeStandaloneChurnBridge({
+			user: {
+				...makeSnapshot().user!,
+				chatAvailable: true,
+				chatAvailability: 'unavailable',
+				hasUnreadChatMessages: false,
+				hasUnreadDirectMessages: true,
+			},
+		});
+		const el = mount(withProviders(createElement(PakkiChatListPage), bridge));
+		await flushMicrotasks();
+
+		const markReadBtn = el.querySelector<HTMLButtonElement>('[data-testid="chat-mark-all-read-btn"]');
+		expect(markReadBtn).not.toBeNull();
+		expect(el.querySelector('[data-unread="true"]')).not.toBeNull();
+
+		const mainChannel = channels.find((c) => c.channel === 'main');
+		await act(async () => {
+			mainChannel?.emit('readAllDirectMessages', undefined);
+		});
+		expect(el.querySelector('[data-unread="true"]')).toBeNull();
+		expect(isFederatedDmRead('me-1', directNote.userId, directNote.createdAt)).toBe(true);
+
+		// Still clickable when viewer has unread direct badge and local chat is disabled
+		await act(async () => { markReadBtn?.click(); });
+		await flushMicrotasks();
+		expect(readAllParams).toEqual({ includeDirectMessages: true });
+		expect(actions.markChatMessagesReadLocally).toHaveBeenCalledWith('all');
 	});
 
 	it('keeps the badge and messages unread on failure and lets the viewer retry once', async () => {

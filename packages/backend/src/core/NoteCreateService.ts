@@ -109,6 +109,10 @@ class NotificationManager {
 		this.directConversationKeys.set(notifiee, conversationKey);
 	}
 
+	public hasDirectConversationKey(notifiee: string): boolean {
+		return this.directConversationKeys.has(notifiee);
+	}
+
 	public push(notifiee: string, reason: NotificationType) {
 		if (this.notifier.id === notifiee) return;
 		const exist = this.queue.get(notifiee);
@@ -584,6 +588,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 				const muted = await this.isMutedByRecipient(data.reply.userId, data.reply.threadId ?? data.reply.id, note)
 					.catch(err => (this.logPostCreatedError(note, 'replyNotification', err), true));
 				if (!muted) {
+					if (isDirectMessage) await this.markDirectRecipientUnread(data.reply.userId, note, nm);
 					nm.push(data.reply.userId, 'reply');
 					const packed = await this.noteEntityService.pack(note, { id: data.reply.userId }, { detail: true });
 					if (!packed.isHidden) {
@@ -597,7 +602,10 @@ export class NoteCreateService implements OnApplicationShutdown {
 				const type = this.isQuote(data) ? 'quote' : 'renote';
 				const muted = await this.isMutedByRecipient(data.renote.userId, data.renote.threadId ?? data.renote.id, note)
 					.catch(err => (this.logPostCreatedError(note, 'renoteNotification', err), null));
-				if (muted === false) nm.push(data.renote.userId, type);
+				if (muted === false) {
+					if (isDirectMessage) await this.markDirectRecipientUnread(data.renote.userId, note, nm);
+					nm.push(data.renote.userId, type);
+				}
 				if (muted !== null && user.id !== data.renote.userId) {
 					const packed = await this.noteEntityService.pack(note, { id: data.renote.userId }, { detail: true });
 					if (!packed.isHidden) {
@@ -698,18 +706,20 @@ export class NoteCreateService implements OnApplicationShutdown {
 				this.globalEventService.publishMainStream(u.id, 'mention', detailPacked);
 				this.webhookService.enqueueUserWebhook(u.id, 'mention', { note: detailPacked });
 
-				if (isDirectMessage && u.id !== note.userId) {
-					const key = getDirectMessageConversationKey(note, u.id);
-					if (key) {
-						await this.chatService?.markDirectMessageUnread(u.id, key, note.id);
-						nm.markDirectConversationKey(u.id, key);
-					}
-				}
+				if (isDirectMessage) await this.markDirectRecipientUnread(u.id, note, nm);
 				nm.push(u.id, 'mention');
 			} catch (error) {
 				this.logPostCreatedError(note, 'mentionNotification', error);
 			}
 		}
+	}
+
+	private async markDirectRecipientUnread(recipientId: MiUser['id'], note: MiNote, nm: NotificationManager): Promise<void> {
+		if (recipientId === note.userId || !(note.visibleUserIds ?? []).includes(recipientId) || nm.hasDirectConversationKey(recipientId)) return;
+		const key = getDirectMessageConversationKey(note, recipientId);
+		if (!key) return;
+		await this.chatService?.markDirectMessageUnread(recipientId, key, note.id);
+		nm.markDirectConversationKey(recipientId, key);
 	}
 
 	@bindThis

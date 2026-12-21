@@ -39,6 +39,7 @@ export function PakkiTagPage({ tag }: PakkiTagPageProps) {
 		reloadKey: decodedTag,
 		params: () => ({
 			tag: decodedTag,
+			excludeDirectMessages: true,
 		}),
 	});
 

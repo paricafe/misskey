@@ -27,6 +27,7 @@ import {
 	PakkiUploadAbortedError,
 } from '@/core/api-client.js';
 import { getDirectMessageOtherIds, isDirectMessageNote, makeDirectConversationPath } from '@/pages/chat/pakki-chat-route.js';
+import { markAllFederatedDmRead } from '@/pages/chat/pakki-chat-types.js';
 import { pakkiConfirm } from '@/overlays/PakkiOverlayHost.js';
 import {
 	applyNoteUpdatedEvent,
@@ -1073,13 +1074,15 @@ export function initMainStreamBindings(): () => void {
 		} else if (type === 'readAllChatMessages') {
 			patchAccount({ hasUnreadChatMessages: false });
 		} else if (type === 'readAllDirectMessages') {
+			const me = getAccount();
+			if (me) markAllFederatedDmRead(me.id);
 			patchAccount({ hasUnreadDirectMessages: false });
 		} else if (type === 'mention' && body) {
 			const me = getAccount();
 			const note = body as Misskey.entities.Note;
-			if (me && note.userId !== me.id) {
+			if (me && note.userId !== me.id && isDirectMessageNote(note)) {
 				const otherIds = getDirectMessageOtherIds(note, me.id);
-				const currentPath = getCurrentFullPath().split('?')[0];
+				const currentPath = getCurrentFullPath().split('?')[0].replace(/\/+$/, '') || '/';
 				if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {
 					patchAccount({ hasUnreadDirectMessages: true });
 					playMisskeySfx('chatMessage');

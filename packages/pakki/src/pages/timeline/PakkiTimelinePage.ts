@@ -266,13 +266,13 @@ export function resolvePakkiTimelineFeed(opts: {
 }
 
 export function isPakkiTimelineHiddenDirectMessage(
-	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
+	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'> & { channelId?: string | null },
 	feedKind: PakkiTimelineResolvedFeedKind | null,
 	myUserId: string,
 	signedIn = myUserId !== '',
 ): boolean {
 	if (!feedKind || !HIDE_DM_KINDS.has(feedKind)) return false;
-	if (note.visibility !== 'specified') return false;
+	if (note.channelId != null || note.visibility !== 'specified') return false;
 	if (!signedIn) return true;
 	const participants = new Set<string>([note.userId, ...(note.visibleUserIds ?? [])]);
 	if (!myUserId) {

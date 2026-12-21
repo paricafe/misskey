@@ -76,6 +76,10 @@ function lastReadStorageKey(viewerId: string): string {
 	return `federatedDmLastRead:${viewerId}`;
 }
 
+function readAllStorageKey(viewerId: string): string {
+	return `federatedDmReadAllAt:${viewerId}`;
+}
+
 export function viewerToUserLite(
 	user: Pick<PakkiUserSummary, 'id' | 'name' | 'username' | 'avatarUrl'>,
 ): Misskey.entities.UserLite {
@@ -324,6 +328,18 @@ function readLastReadMap(viewerId: string): Record<string, number> {
 	return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, number> : {};
 }
 
+function getFederatedDmReadAllAt(viewerId: string): number {
+	const raw = pakkiStorage.getItem(readAllStorageKey(viewerId));
+	const parsed = raw == null ? 0 : Number.parseInt(raw, 10);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+export function markAllFederatedDmRead(viewerId: string, at = Date.now()): void {
+	if (!viewerId || !Number.isFinite(at)) return;
+	const next = Math.max(getFederatedDmReadAllAt(viewerId), Math.trunc(at));
+	pakkiStorage.setItem(readAllStorageKey(viewerId), String(next));
+}
+
 export function markFederatedDmRead(viewerId: string, conversationKey: string, createdAt: string | number): void {
 	if (!viewerId) return;
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
@@ -339,7 +355,8 @@ export function isFederatedDmRead(viewerId: string, conversationKey: string, cre
 	if (!viewerId) return false;
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return true;
-	return (readLastReadMap(viewerId)[conversationKey] ?? 0) >= ms;
+	const readAt = Math.max(getFederatedDmReadAllAt(viewerId), readLastReadMap(viewerId)[conversationKey] ?? 0);
+	return readAt >= ms;
 }
 
 export function mergeChatMessagesAscending(list: readonly PakkiUnifiedChatMessage[]): PakkiUnifiedChatMessage[] {
@@ -746,7 +763,7 @@ export function subscribeChatRoomRealtime(opts: {
 		const msg = raw as Misskey.entities.ChatMessageLite;
 		onMessage(normalizeChatMessage(msg, viewerEntity, user), false);
 		if (msg.fromUserId !== viewerEntity.id && !window.document.hidden) {
-			bridge?.actions.markChatMessagesReadLocally?.();
+			bridge?.actions.markChatMessagesReadLocally?.('chat');
 			const ack = room ? pakkiApi('chat/messages/room-timeline', { roomId: room.id, limit: 1 }) : (user && canLocalChat ? pakkiApi('chat/messages/user-timeline', { userId: user.id, limit: 1 }) : null);
 			void ack?.then(() => bridge?.actions.refreshCurrentAccount?.()).catch(() => {});
 		}
@@ -783,7 +800,7 @@ export function subscribeChatRoomRealtime(opts: {
 				onMessage(unified, true);
 				markFederatedDmRead(viewerEntity.id, isDirectGroup ? getReadStateKeyForOtherIds(directPeerIds) : user!.id, unified.createdAt);
 				if (note.userId !== viewerEntity.id && !window.document.hidden) {
-					bridge?.actions.markChatMessagesReadLocally?.();
+					bridge?.actions.markChatMessagesReadLocally?.('direct');
 					void pakkiApi('notes/direct-messages', isDirectGroup ? { participantIds: directPeerIds, limit: 1 } : { userId: user!.id, limit: 1 }).then(() => bridge?.actions.refreshCurrentAccount?.()).catch(() => {});
 				}
 			};

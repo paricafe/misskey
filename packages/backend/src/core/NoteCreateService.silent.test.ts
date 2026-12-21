@@ -339,4 +339,55 @@ describe('direct message timeline and notification isolation', () => {
 		expect(markDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'fedGroup:local-alice,local-bob,remote-carol', 'group-note');
 		expect(markDirectMessageUnread).toHaveBeenCalledTimes(1);
 	});
+
+	test('marks direct conversation unread and tags reply notification with directConversationKey even without explicit @mention', async () => {
+		const {
+			service,
+			createNotification,
+			markDirectMessageUnread,
+		} = createService();
+
+		const parent = {
+			id: 'dm-parent',
+			userId: 'local-alice',
+			userHost: null,
+			visibility: 'specified',
+			visibleUserIds: ['remote-carol'],
+			threadId: null,
+		} as MiNote;
+
+		const reply = {
+			id: 'dm-reply',
+			userId: 'remote-carol',
+			userHost: 'remote.example',
+			visibility: 'specified',
+			visibleUserIds: ['local-alice'],
+			replyId: 'dm-parent',
+			replyUserId: 'local-alice',
+			threadId: 'dm-parent',
+		} as MiNote;
+
+		await service['postNoteCreated'](
+			reply,
+			{ id: 'remote-carol', username: 'carol', host: 'remote.example', isBot: false },
+			{
+				text: 'reply without mention',
+				visibility: 'specified',
+				visibleUsers: [{ id: 'local-alice', host: null }] as never,
+				reply: parent,
+			},
+			false,
+			[],
+			[],
+		);
+
+		expect(markDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'fed:remote-carol', 'dm-reply');
+		expect(createNotification).toHaveBeenCalledWith(
+			'local-alice',
+			'reply',
+			{ noteId: 'dm-reply' },
+			'remote-carol',
+			{ isDirectMessage: true, directConversationKey: 'fed:remote-carol' },
+		);
+	});
 });

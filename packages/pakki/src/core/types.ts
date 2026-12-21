@@ -715,7 +715,7 @@ export type PakkiBridgeActions = {
 	playSfx?: (sfx: 'note' | 'noteMy' | 'chatMessage' | 'reaction') => void;
 	refreshCurrentAccount?: () => Promise<void>;
 	markAnnouncementReadLocally?: (announcementId: string) => void;
-	markChatMessagesReadLocally?: () => void;
+	markChatMessagesReadLocally?: (scope?: 'chat' | 'direct' | 'all') => void;
 	openAbuseReport?: (user: Misskey.entities.UserLite, initialComment?: string) => Promise<void>;
 	openEmbedCode?: (entity: 'notes' | 'tags' | 'user-timeline' | 'clips', id: string) => Promise<void>;
 	openPleaseLogin?: (opts?: {

@@ -451,8 +451,10 @@ describe('PakkiTimelinePage feed resolution & filters', () => {
 
 	it('hides DM specified notes while preserving self-memo specified notes and enforces stream filters', () => {
 		const dmNote = makeNote({ id: 'dm-1', userId: 'u2', visibility: 'specified', visibleUserIds: ['me-1'] });
+		const channelSpecified = makeNote({ id: 'ch-spec-1', userId: 'u2', visibility: 'specified', visibleUserIds: ['me-1'], channelId: 'ch1' });
 		const selfMemo = makeNote({ id: 'memo-1', userId: 'me-1', visibility: 'specified', visibleUserIds: [] });
 		expect(isPakkiTimelineHiddenDirectMessage(dmNote, 'home', 'me-1', true)).toBe(true);
+		expect(isPakkiTimelineHiddenDirectMessage(channelSpecified, 'home', 'me-1', true)).toBe(false);
 		expect(isPakkiTimelineHiddenDirectMessage(selfMemo, 'home', 'me-1', true)).toBe(false);
 		expect(isPakkiTimelineHiddenDirectMessage(selfMemo, 'local', '', false)).toBe(true);
 

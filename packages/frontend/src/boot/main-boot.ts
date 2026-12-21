@@ -28,7 +28,7 @@ import { makeHotkey } from '@/utility/hotkey.js';
 import { addCustomEmoji, removeCustomEmojis, updateCustomEmojis } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
-import { isDirectMessageNote, markAllFederatedDmRead } from '@/utility/unified-chat.js';
+import { getDirectMessageOtherIds, isDirectMessageNote, makeDirectConversationPath, markAllFederatedDmRead } from '@/utility/unified-chat.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
@@ -396,8 +396,12 @@ export async function mainBoot() {
 
 			main.on('mention', note => {
 				if ($i != null && note.userId !== $i.id && isDirectMessageNote(note)) {
-					updateCurrentAccount({ hasUnreadDirectMessages: true });
-					sound.playMisskeySfx('chatMessage');
+					const otherIds = getDirectMessageOtherIds(note, $i.id);
+					const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+					if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {
+						updateCurrentAccount({ hasUnreadDirectMessages: true });
+						sound.playMisskeySfx('chatMessage');
+					}
 				}
 			});
 

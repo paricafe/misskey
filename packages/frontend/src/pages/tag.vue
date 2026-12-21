@@ -40,6 +40,7 @@ const paginator = markRaw(new Paginator('notes/search-by-tag', {
 	useShallowRef: true,
 	computedParams: computed(() => ({
 		tag: props.tag,
+		excludeDirectMessages: true,
 	})),
 }));
 
