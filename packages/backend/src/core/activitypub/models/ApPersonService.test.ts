@@ -6,7 +6,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { MiUser } from '@/models/User.js';
 import { MiUserNotePining } from '@/models/user-models.js';
-import { ApPersonService } from './ApPersonService.js';
+import { ApPersonService, sanitizeCodePointBound, sanitizeRemoteTags } from './ApPersonService.js';
 
 function createService(noteIds = ['first', 'second']) {
 	const user = { id: 'remote-user', uri: 'https://remote.example/users/alice', featured: 'https://remote.example/featured' };
@@ -94,5 +94,29 @@ describe('remote featured notes', () => {
 		expect(manager.insert).toHaveBeenCalledTimes(1);
 		expect(committed).not.toHaveBeenCalled();
 		expect(rolledBack).toHaveBeenCalledWith(error);
+	});
+});
+
+describe('remote actor field length bounds', () => {
+	test('caps ZWJ emoji names and locations to PostgreSQL code-point limits', () => {
+		// Each family emoji is 1 grapheme cluster but 7 Unicode code points
+		const zwjHeavyName = '👨‍👩‍👧‍👦'.repeat(40);
+		const bounded = sanitizeCodePointBound(zwjHeavyName, 128);
+		expect(bounded).not.toBeNull();
+		expect([...bounded!].length).toBeLessThanOrEqual(128);
+
+		const longLocation = 'A'.repeat(200);
+		expect([...sanitizeCodePointBound(longLocation, 128)!].length).toBe(128);
+		expect(sanitizeCodePointBound({ street: 'obj' }, 128)).toBeNull();
+	});
+
+	test('bounds remote actor hashtags to 128 code points', () => {
+		const tags = sanitizeRemoteTags([
+			{ type: 'Hashtag', name: `#${'x'.repeat(200)}` },
+			{ type: 'Hashtag', name: '#ok' },
+		]);
+		expect(tags).toHaveLength(2);
+		expect([...tags[0]].length).toBe(128);
+		expect(tags[1]).toBe('ok');
 	});
 });

@@ -17,6 +17,20 @@ import { bindThis } from '@/decorators.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { acquireDistributedLock, DistributedLockNotAcquiredError, type DistributedLock } from '@/misc/distributed-lock.js';
 import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
+import { sliceCodePoints } from '@/misc/slice-code-points.js';
+
+export function sanitizeInstanceString(value: unknown, maxCodePoints: number): string | null {
+	if (typeof value !== 'string') return null;
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? sliceCodePoints(trimmed, maxCodePoints) : null;
+}
+
+export function sanitizeInstanceUrl(value: unknown, maxCodePoints = 256): string | null {
+	if (typeof value !== 'string') return null;
+	const trimmed = value.trim();
+	if (!/^https?:\/\//i.test(trimmed)) return null;
+	return [...trimmed].length <= maxCodePoints ? trimmed : null;
+}
 
 type NodeInfo = {
 	openRegistrations?: unknown;
@@ -77,17 +91,22 @@ export class FetchInstanceMetadataService {
 
 			const updates: Record<string, any> = { infoUpdatedAt: new Date() };
 			if (info) {
-				updates.softwareName = typeof info.software?.name === 'string' ? info.software.name.toLowerCase() : '?';
-				updates.softwareVersion = info.software?.version;
-				updates.openRegistrations = info.openRegistrations;
-				updates.maintainerName = info.metadata?.maintainer?.name ?? null;
-				updates.maintainerEmail = info.metadata?.maintainer?.email ?? null;
+				updates.softwareName = sanitizeInstanceString(info.software?.name, 64)?.toLowerCase() ?? '?';
+				updates.softwareVersion = sanitizeInstanceString(info.software?.version, 64);
+				updates.openRegistrations = typeof info.openRegistrations === 'boolean' ? info.openRegistrations : null;
+				updates.maintainerName = sanitizeInstanceString(info.metadata?.maintainer?.name, 128);
+				updates.maintainerEmail = sanitizeInstanceString(info.metadata?.maintainer?.email, 256);
 			}
-			if (name) updates.name = name;
-			if (description) updates.description = description;
-			if (icon ?? favicon) updates.iconUrl = (icon && !icon.includes('data:image/png;base64')) ? icon : favicon;
-			if (favicon) updates.faviconUrl = favicon;
-			if (themeColor) updates.themeColor = themeColor;
+			const safeName = sanitizeInstanceString(name, 256);
+			if (safeName) updates.name = safeName;
+			const safeDescription = sanitizeInstanceString(description, 4096);
+			if (safeDescription) updates.description = safeDescription;
+			const safeIcon = sanitizeInstanceUrl(icon, 256);
+			const safeFavicon = sanitizeInstanceUrl(favicon, 256);
+			if (safeIcon ?? safeFavicon) updates.iconUrl = safeIcon ?? safeFavicon;
+			if (safeFavicon) updates.faviconUrl = safeFavicon;
+			const safeThemeColor = sanitizeInstanceString(themeColor, 64);
+			if (safeThemeColor) updates.themeColor = safeThemeColor;
 
 			await lock?.assertOwned();
 			await this.federatedInstanceService.update(instance.id, updates);

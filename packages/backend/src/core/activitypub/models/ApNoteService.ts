@@ -372,7 +372,8 @@ export class ApNoteService {
 
 		const emojiTags = toArray(tags).filter(isEmoji).filter(tag => {
 			const url = toSingle(tag.icon)?.url;
-			return typeof url === 'string' && checkHttps(url);
+			const name = tag.name.replaceAll(':', '');
+			return typeof url === 'string' && checkHttps(url) && name.length > 0 && [...name].length <= 128;
 		});
 
 		const existingEmojis = await this.emojisRepository.findBy({

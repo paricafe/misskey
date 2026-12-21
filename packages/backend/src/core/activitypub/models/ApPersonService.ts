@@ -49,9 +49,25 @@ import type { ApImageService } from './ApImageService.js';
 import type { IActor, ICollection, IObject, IOrderedCollection } from '../type.js';
 
 const nameLength = 128;
+const tagLength = 128;
+const locationLength = 128;
+const followedMessageLength = 256;
 const summaryLength = 2048;
 const MAX_REMOTE_PROFILE_FIELDS = 16;
 const MAX_REMOTE_PROFILE_FIELD_VALUE_HTML_LENGTH = 8192;
+
+export function sanitizeCodePointBound(value: unknown, maxCodePoints: number): string | null {
+	if (typeof value !== 'string') return null;
+	const truncated = truncate(value, maxCodePoints);
+	return truncated != null ? sliceCodePoints(truncated, maxCodePoints) : null;
+}
+
+export function sanitizeRemoteTags(rawTag: IObject | IObject[] | null | undefined): string[] {
+	return extractApHashtags(rawTag)
+		.splice(0, 32)
+		.map((t) => sliceCodePoints(normalizeTag(t), tagLength))
+		.filter((t) => t.length > 0);
+}
 
 type Field = Record<'name' | 'value', string>;
 
@@ -245,7 +261,7 @@ export class ApPersonService implements OnModuleInit {
 
 		this.logger.info(`Creating the Person: ${person.id}`);
 		const fields = this.analyzeAttachments(person.attachment ?? []);
-		const tags = extractApHashtags(person.tag).splice(0, 32).map(normalizeTag);
+		const tags = sanitizeRemoteTags(person.tag);
 		const isBot = getApType(object) === 'Service' || getApType(object) === 'Application';
 		const [[followingVisibility, followersVisibility], emojis] = await Promise.all([
 			this.resolveCollectionVisibilities(person, resolver, 'private'),
@@ -265,7 +281,7 @@ export class ApPersonService implements OnModuleInit {
 					avatarId: null,
 					bannerId: null,
 					lastFetchedAt: new Date(),
-					name: truncate(person.name, nameLength),
+					name: sanitizeCodePointBound(person.name, nameLength),
 					isLocked: person.manuallyApprovesFollowers,
 					movedToUri: person.movedTo,
 					movedAt: person.movedTo ? new Date() : null,
@@ -292,13 +308,13 @@ export class ApPersonService implements OnModuleInit {
 				await em.save(new MiUserProfile({
 					userId: user.id,
 					description: this.parseDescription(person),
-					followedMessage: person._misskey_followedMessage != null ? truncate(person._misskey_followedMessage, 256) : null,
+					followedMessage: sanitizeCodePointBound(person._misskey_followedMessage, followedMessageLength),
 					url,
 					fields,
 					followingVisibility,
 					followersVisibility,
 					birthday: person['vcard:bday']?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? null,
-					location: person['vcard:Address'] ?? null,
+					location: sanitizeCodePointBound(person['vcard:Address'], locationLength),
 					userHost: host,
 				}));
 
@@ -380,7 +396,7 @@ export class ApPersonService implements OnModuleInit {
 		]);
 
 		const fields = this.analyzeAttachments(person.attachment ?? []);
-		const tags = extractApHashtags(person.tag).splice(0, 32).map(normalizeTag);
+		const tags = sanitizeRemoteTags(person.tag);
 		const sharedInbox = person.sharedInbox ?? person.endpoints?.sharedInbox ?? null;
 
 		const updates = {
@@ -390,7 +406,7 @@ export class ApPersonService implements OnModuleInit {
 			followersUri: person.followers ? getApId(person.followers) : undefined,
 			featured: person.featured ? getApId(person.featured) : undefined,
 			emojis: emojis.map(e => e.name),
-			name: truncate(person.name, nameLength),
+			name: sanitizeCodePointBound(person.name, nameLength),
 			tags,
 			approved: true,
 			isBot: getApType(object) === 'Service' || getApType(object) === 'Application',
@@ -419,11 +435,11 @@ export class ApPersonService implements OnModuleInit {
 			url,
 			fields,
 			description: this.parseDescription(person),
-			followedMessage: person._misskey_followedMessage != null ? truncate(person._misskey_followedMessage, 256) : null,
+			followedMessage: sanitizeCodePointBound(person._misskey_followedMessage, followedMessageLength),
 			followingVisibility,
 			followersVisibility,
 			birthday: person['vcard:bday']?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? null,
-			location: person['vcard:Address'] ?? null,
+			location: sanitizeCodePointBound(person['vcard:Address'], locationLength),
 		});
 
 		this.globalEventService.publishInternalEvent('remoteUserUpdated', { id: exist.id });
