@@ -14,6 +14,7 @@ import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
+import { PakkiInstanceIcon } from '../../ui/PakkiInstanceIcon.js';
 import { PakkiLineChart } from '../shared/PakkiCharts.js';
 import { PakkiStreamingNotesTimeline } from '../shared/PakkiStreamingNotesTimeline.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
@@ -149,9 +150,8 @@ export function PakkiWelcomePage() {
 	const visitorCard = h('section', { className: styles.welcomeCard, 'data-testid': 'welcome-visitor-card' },
 		h('div', { className: styles.welcomeBrandHeader },
 			h('div', { className: styles.welcomeBrandIdentity },
-				h('img', {
-					src: iconUrl || '/favicon.ico',
-					alt: '',
+				h(PakkiInstanceIcon, {
+					src: iconUrl,
 					className: styles.welcomeIcon,
 				}),
 				h('h1', { className: styles.welcomeTitle }, instanceName),

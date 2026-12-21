@@ -20,6 +20,7 @@ import { pakkiAlert, pakkiPopupMenu } from '../../../overlays/PakkiOverlayHost.j
 import { cx, h } from '../../../shell/h.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
+import { PakkiInstanceIcon } from '../../../ui/PakkiInstanceIcon.js';
 import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import {
 	matchesSearchText,
@@ -447,9 +448,8 @@ export function PakkiAdminShell({
 			style: navStyle,
 		},
 		h('div', { className: cx(shellStyles.profileCard, iconOnly && shellStyles.profileCardCompact) },
-			h('img', {
+			h(PakkiInstanceIcon, {
 				src: instanceIcon,
-				alt: '',
 				style: {
 					width: iconOnly ? 32 : 42,
 					height: iconOnly ? 32 : 42,

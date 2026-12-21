@@ -1,0 +1,52 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.root {
+	position: relative;
+	display: inline-block;
+	aspect-ratio: 1;
+	overflow: visible;
+	box-sizing: border-box;
+}
+
+.img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	border-radius: inherit;
+	corner-shape: inherit;
+}
+
+.hat {
+	position: absolute;
+	left: calc(50% + 22%);
+	top: calc(50% - 30%);
+	width: 70%;
+	height: auto;
+	aspect-ratio: 88 / 72;
+	transform-origin: 39% 73%;
+	transform: translate(-39%, -73%) rotate(32deg);
+	pointer-events: none;
+	overflow: visible;
+	filter: drop-shadow(0 1.5px 3px rgba(0, 0, 0, 0.28));
+	transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.root:hover .hat {
+		transform: translate(-39%, -73%) rotate(38deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.hat {
+		transition: none;
+	}
+
+	.root:hover .hat {
+		transform: translate(-39%, -73%) rotate(32deg);
+	}
+}

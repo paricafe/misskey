@@ -18,6 +18,7 @@ import {
 	PakkiKeyValue,
 } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
+import { PakkiInstanceIcon } from '../../../ui/PakkiInstanceIcon.js';
 import { PakkiLink } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
@@ -64,9 +65,8 @@ export function PakkiAboutOverviewTab() {
 			style: meta?.bannerUrl ? { backgroundImage: `url("${meta.bannerUrl}")` } : undefined,
 		},
 		h('div', { style: { overflow: 'clip' } },
-			h('img', {
-				src: meta?.iconUrl || snapshot?.instanceIconUrl || '/favicon.ico',
-				alt: '',
+			h(PakkiInstanceIcon, {
+				src: meta?.iconUrl || snapshot?.instanceIconUrl,
 				className: styles.aboutBannerIcon,
 			}),
 			h('div', { className: styles.aboutBannerName },

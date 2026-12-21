@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div :class="$style.root">
 	<div :class="$style.title">
-		<img :src="instance.iconUrl || '/favicon.ico'" alt="" :class="$style.instanceIcon"/>
+		<MkInstanceIcon :src="instance.iconUrl" :class="$style.instanceIcon"/>
 		<span :class="$style.instanceTitle">{{ instance.name ?? host }}</span>
 	</div>
 	<div :class="$style.controls">
@@ -23,6 +23,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { host } from '@@/js/config.js';
 import { ref } from 'vue';
 import { instance } from '@/instance.js';
+import MkInstanceIcon from '@/components/MkInstanceIcon.vue';
 import { prefer } from '@/preferences.js';
 
 const canBack = ref(true);
@@ -62,6 +63,7 @@ function goBack() {
 .instanceIcon {
 	display: inline-block;
 	width: 20px;
+	height: 20px;
 	aspect-ratio: 1;
 	border-radius: 5px;
 	margin-right: 8px;

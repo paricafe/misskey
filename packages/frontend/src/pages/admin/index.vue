@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div class="_spacer" style="--MI_SPACER-w: 700px; --MI_SPACER-min: 16px;">
 			<div class="lxpfedzu _gaps">
 				<div class="banner">
-					<img :src="instance.iconUrl || '/favicon.ico'" alt="" class="icon"/>
+					<MkInstanceIcon :src="instance.iconUrl" class="icon"/>
 				</div>
 
 				<div class="_gaps_s">
@@ -38,6 +38,7 @@ import type { PageMetadata } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import MkSuperMenu from '@/components/MkSuperMenu.vue';
 import MkInfo from '@/components/MkInfo.vue';
+import MkInstanceIcon from '@/components/MkInstanceIcon.vue';
 import { instance } from '@/instance.js';
 import { lookup } from '@/utility/lookup.js';
 import * as os from '@/os.js';
@@ -414,6 +415,7 @@ definePage(() => INFO.value);
 				> .icon {
 					display: block;
 					margin: auto;
+					width: 42px;
 					height: 42px;
 					border-radius: 8px;
 				}

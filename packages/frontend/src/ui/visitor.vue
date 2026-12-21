@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<div :class="$style.main">
 		<div v-if="narrow && !isRoot" :class="$style.header">
-			<img :src="instance.iconUrl || '/favicon.ico'" alt="" :class="$style.headerIcon"/>
+			<MkInstanceIcon :src="instance.iconUrl" :class="$style.headerIcon"/>
 			<MkA to="/" :class="$style.headerTitle">{{ instanceName }}</MkA>
 			<div :class="$style.headerActions">
 				<MkButton rounded @click="switchToPakki">{{ i18n.ts.pakki }}</MkButton>
@@ -41,6 +41,7 @@ import { i18n } from '@/i18n.js';
 import { mainRouter } from '@/router.js';
 import { DI } from '@/di.js';
 import MkButton from '@/components/MkButton.vue';
+import MkInstanceIcon from '@/components/MkInstanceIcon.vue';
 import * as os from '@/os.js';
 import { switchUiMode } from '@/ui/ui-modes.js';
 
@@ -126,6 +127,8 @@ onBeforeUnmount(() => {
 
 .headerIcon {
 	width: 48px;
+	height: 48px;
+	flex-shrink: 0;
 	vertical-align: bottom;
 	border-radius: 8px;
 }

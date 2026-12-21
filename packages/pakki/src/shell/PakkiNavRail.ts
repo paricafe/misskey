@@ -7,6 +7,7 @@ import { memo, useCallback } from 'react';
 import { prefetchPakkiRoute } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
+import { PakkiInstanceIcon } from '../ui/PakkiInstanceIcon.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
 import styles from './pakki-shell.module.scss';
 import { usePakkiNavIndicator } from './use-pakki-nav-indicator.js';
@@ -88,9 +89,8 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			title: snapshot.instanceName,
 			onClick: (ev) => actions.openInstanceMenu(ev.currentTarget),
 		},
-		h('img', {
+		h(PakkiInstanceIcon, {
 			src: snapshot.instanceIconUrl,
-			alt: '',
 			className: styles.brandIcon,
 		}),
 		!compact && h('span', { className: styles.brandName }, snapshot.instanceName),
