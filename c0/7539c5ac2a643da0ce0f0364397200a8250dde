@@ -1,0 +1,79 @@
+packages/pakki/src/pages/chat/pakki-chat-types.ts
+  ef77ae61e1482f17 83-103,352-378,387-438,442-443,445-510,517-521,528-536,539-544,546-551,565-570,1013-1017
+packages/pakki/src/runtime/api.ts
+  ef77ae61e1482f17 30,1078-1081,1089
+packages/sw/src/scripts/create-notification.ts
+  ef77ae61e1482f17 13,49,56
+packages/pakki/test/pakki-page-chat.test.ts
+  ef77ae61e1482f17 40-46,616-642,663,665-668,670-687,689-698
+packages/sw/src/sw.ts
+  ef77ae61e1482f17 13,344-346
+packages/pakki/src/pages/chat/PakkiChatListPage.ts
+  ef77ae61e1482f17 28,33-35,38,514-519,534-540,597,605,608,613,620
+packages/sw/src/scripts/direct-message.ts
+  ef77ae61e1482f17 31-62
+packages/frontend/test/unit/sw-direct-message.test.ts
+  ef77ae61e1482f17 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "c07539c5ac2a643da0ce0f0364397200a8250dde",
+  "prompts": {
+    "ef77ae61e1482f17": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29823-056e-7040-b289-cbe989db2500",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 438,
+      "total_deletions": 57,
+      "accepted_lines": 398,
+      "overriden_lines": 10,
+      "per_file_stats": {
+        "packages/pakki/test/pakki-page-chat.test.ts": {
+          "additions": 75,
+          "deletions": 3,
+          "accepted_lines": 69,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/pages/chat/pakki-chat-types.ts": {
+          "additions": 245,
+          "deletions": 29,
+          "accepted_lines": 211,
+          "overriden_lines": 7
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 4,
+          "deletions": 12,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/pages/chat/PakkiChatListPage.ts": {
+          "additions": 23,
+          "deletions": 8,
+          "accepted_lines": 23
+        },
+        "packages/sw/src/scripts/direct-message.ts": {
+          "additions": 32,
+          "accepted_lines": 32
+        },
+        "packages/frontend/test/unit/sw-direct-message.test.ts": {
+          "additions": 50,
+          "accepted_lines": 50
+        },
+        "packages/sw/src/scripts/create-notification.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        }
+      }
+    }
+  }
+}
