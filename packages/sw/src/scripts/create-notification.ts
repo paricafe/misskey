@@ -10,7 +10,7 @@ import { cli } from '@/scripts/operations.js';
 import { getAccountFromId } from '@/scripts/get-account-from-id.js';
 import { swLang } from '@/scripts/lang.js';
 import { getUserName } from '@/scripts/get-user-name.js';
-import { getDirectMessageChatPath, isDirectMessageNote } from '@/scripts/direct-message.js';
+import { getDirectMessageChatPath, getDirectMessageNotificationTag, isDirectMessageNote } from '@/scripts/direct-message.js';
 
 const closeNotificationsByTags = async (tags: string[]): Promise<void> => {
 	for (const n of (await Promise.all(tags.map(tag => globalThis.registration.getNotifications({ tag })))).flat()) {
@@ -46,13 +46,14 @@ async function composeNotification(data: PushNotificationDataMap[keyof PushNotif
 		case 'notification': {
 			const isDirectNote = 'note' in data.body && isDirectMessageNote(data.body.note);
 			const dmChatPath = isDirectNote && 'note' in data.body ? getDirectMessageChatPath(data.body.note, data.userId) : null;
+			const dmTag = getDirectMessageNotificationTag(data.userId, dmChatPath);
 			const composeDirectMessageNotification = (user: { name?: string | null; username: string; avatarUrl?: string | null }): [string, NotificationOptions] => [
 				getUserName(user),
 				{
 					body: i18n.ts.directMessage,
 					icon: user.avatarUrl ?? undefined,
 					badge: iconUrl('messages'),
-					...(dmChatPath ? { tag: `chat:direct:${dmChatPath}`, renotify: true } : {}),
+					...(dmTag ? { tag: dmTag, renotify: true } : {}),
 					data,
 				},
 			];

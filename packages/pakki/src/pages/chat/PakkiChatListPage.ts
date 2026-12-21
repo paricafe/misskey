@@ -25,13 +25,17 @@ import { PakkiResult } from '../shared/PakkiResult.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
 import {
+	beginFederatedDmReadAll,
 	buildUnifiedHistory,
 	fetchChatListHomeData,
 	formatCanonicalMention,
 	getDirectMessageOtherIds,
+	getReadStateKeyForOtherIds,
+	handleReadAllDirectMessagesEvent,
+	isFederatedDmRead,
 	makeDirectConversationPath,
-	markAllFederatedDmRead,
 	markFederatedDmRead,
+	markFederatedDmUnread,
 	resolveDirectNotePeers,
 	resolvePakkiChatAvailability,
 	resolvePickedChatUser,
@@ -507,8 +511,12 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			const currentViewerEntity = viewerEntityRef.current;
 			if (!raw || typeof raw !== 'object' || !currentViewerEntity) return;
 			const note = raw as Misskey.entities.Note;
-			if (getDirectMessageOtherIds(note, currentViewerEntity.id).length === 0) return;
-			if (note.userId !== currentViewerEntity.id) incoming();
+			const otherIds = getDirectMessageOtherIds(note, currentViewerEntity.id);
+			if (otherIds.length === 0) return;
+			if (note.userId !== currentViewerEntity.id) {
+				incoming();
+				markFederatedDmUnread(currentViewerEntity.id, getReadStateKeyForOtherIds(otherIds), note.createdAt);
+			}
 			void resolveDirectNotePeers([note], currentViewerEntity.id).then((peerMap) => {
 				if (viewerEntityRef.current?.id !== currentViewerEntity.id) return;
 				const built = buildUnifiedHistory([], [], [note], currentViewerEntity, peerMap);
@@ -523,8 +531,13 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 		};
 		const markFederatedEntriesRead = () => {
 			if (readRequest.current) return;
-			markAllFederatedDmRead(viewerId);
-			setHistory((prev) => prev.map((entry) => (entry.isRead || entry.message.transport !== 'federated' ? entry : { ...entry, isRead: true })));
+			const shouldClearAll = handleReadAllDirectMessagesEvent(viewerId);
+			setHistory((prev) => prev.map((entry) => {
+				if (entry.isRead || entry.message.transport !== 'federated') return entry;
+				if (shouldClearAll) return { ...entry, isRead: true };
+				const readKey = entry.key.replace(/^user:/, '');
+				return isFederatedDmRead(viewerId, readKey, entry.message.createdAt) ? { ...entry, isRead: true } : entry;
+			}));
 		};
 		const onMeUpdated = (raw: unknown) => {
 			if (!raw || typeof raw !== 'object') return;
@@ -581,6 +594,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 		if (!viewerId || historyLoading || readRequest.current) return;
 		const clickedAt = Date.now();
 		const request = { hasIncoming: false };
+		const readAllTracker = beginFederatedDmReadAll(viewerId, clickedAt);
 		readRequest.current = request;
 		setReadError(null);
 		setMarkingRead(true);
@@ -588,21 +602,22 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 		try {
 			await pakkiApi('chat/read-all', { includeDirectMessages: true });
 			if (readRequest.current !== request || bridge?.getSnapshot().user?.id !== viewerId) return;
+			const { hasIncoming: trackerIncoming } = readAllTracker.finish(true);
 			for (const entry of unread) {
 				if (entry.message.transport === 'federated') {
-					markFederatedDmRead(viewerId, entry.key.replace(/^user:/, ''), entry.message.createdAt);
+					markFederatedDmRead(viewerId, entry.key.replace(/^user:/, ''), entry.message.createdAt, { maxUnreadAt: clickedAt });
 				}
 			}
 			// Live messages replace their history entry, even when the conversation key is unchanged.
 			setHistory(prev => prev.map(entry => unread.has(entry) ? { ...entry, isRead: true } : entry));
-			if (!request.hasIncoming) {
-				markAllFederatedDmRead(viewerId, clickedAt);
+			if (!request.hasIncoming && !trackerIncoming) {
 				bridge.actions.markChatMessagesReadLocally?.('all');
 			}
 			pakkiToast(pakkiI18n.ts.done);
 		} catch (err) {
 			if (readRequest.current === request) setReadError(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened));
 		} finally {
+			readAllTracker.finish(false);
 			if (readRequest.current === request) {
 				readRequest.current = null;
 				setMarkingRead(false);

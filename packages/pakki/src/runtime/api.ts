@@ -27,7 +27,7 @@ import {
 	PakkiUploadAbortedError,
 } from '@/core/api-client.js';
 import { getDirectMessageOtherIds, isDirectMessageNote, makeDirectConversationPath } from '@/pages/chat/pakki-chat-route.js';
-import { markAllFederatedDmRead } from '@/pages/chat/pakki-chat-types.js';
+import { getReadStateKeyForOtherIds, handleReadAllDirectMessagesEvent, markFederatedDmUnread } from '@/pages/chat/pakki-chat-types.js';
 import { pakkiConfirm } from '@/overlays/PakkiOverlayHost.js';
 import {
 	applyNoteUpdatedEvent,
@@ -1075,8 +1075,10 @@ export function initMainStreamBindings(): () => void {
 			patchAccount({ hasUnreadChatMessages: false });
 		} else if (type === 'readAllDirectMessages') {
 			const me = getAccount();
-			if (me) markAllFederatedDmRead(me.id);
-			patchAccount({ hasUnreadDirectMessages: false });
+			const shouldClearBadge = me ? handleReadAllDirectMessagesEvent(me.id) : true;
+			if (shouldClearBadge) {
+				patchAccount({ hasUnreadDirectMessages: false });
+			}
 		} else if (type === 'mention' && body) {
 			const me = getAccount();
 			const note = body as Misskey.entities.Note;
@@ -1084,6 +1086,7 @@ export function initMainStreamBindings(): () => void {
 				const otherIds = getDirectMessageOtherIds(note, me.id);
 				const currentPath = getCurrentFullPath().split('?')[0].replace(/\/+$/, '') || '/';
 				if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {
+					markFederatedDmUnread(me.id, getReadStateKeyForOtherIds(otherIds), note.createdAt);
 					patchAccount({ hasUnreadDirectMessages: true });
 					playMisskeySfx('chatMessage');
 				}

@@ -10,7 +10,7 @@ import type { I18n } from '@@/js/i18n.js';
 import type { Locale } from 'i18n';
 import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network.js';
 import { createEmptyNotification, createNotification } from '@/scripts/create-notification.js';
-import { getDirectMessageChatPath, isDirectMessageNote } from '@/scripts/direct-message.js';
+import { getDirectMessageChatPath, isDirectMessageNote, shouldSuppressDirectMessagePush } from '@/scripts/direct-message.js';
 import { swLang } from '@/scripts/lang.js';
 import * as swos from '@/scripts/operations.js';
 import { getAccounts } from '@/scripts/get-account-from-id.js';
@@ -341,17 +341,9 @@ globalThis.addEventListener('push', ev => {
 			case 'newChatMessage': {
 				if (Date.now() - data.dateTime > 1000 * 60 * 60 * 24) break;
 				if (data.type === 'notification' && 'note' in data.body && isDirectMessageNote(data.body.note)) {
-					const dmChatPath = getDirectMessageChatPath(data.body.note, data.userId);
-					if (dmChatPath && clients.some(c => {
-						if (c.visibilityState !== 'visible') return false;
-						try {
-							const pathname = new URL(c.url).pathname.replace(/\/+$/, '') || '/';
-							return pathname === dmChatPath;
-						} catch {
-							return false;
-						}
-					})) {
-						break;
+					const accounts = await getAccounts().catch(() => []);
+					if (shouldSuppressDirectMessagePush(data.body.note, data.userId, clients, accounts.map(a => a.id))) {
+						return;
 					}
 				}
 

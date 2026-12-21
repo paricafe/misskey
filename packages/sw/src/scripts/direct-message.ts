@@ -28,3 +28,35 @@ export function getDirectMessageChatPath(
 	if (otherIds.length === 0) return null;
 	return otherIds.length === 1 ? `/chat/user/${otherIds[0]}` : `/chat/direct/${otherIds.join(',')}`;
 }
+
+export function getDirectMessageNotificationTag(
+	recipientUserId: string | null | undefined,
+	dmChatPath: string | null | undefined,
+): string | undefined {
+	if (!recipientUserId || !dmChatPath) return undefined;
+	return `chat:direct:${recipientUserId}:${dmChatPath}`;
+}
+
+export function shouldSuppressDirectMessagePush(
+	note: DirectMessageNoteLike | null | undefined,
+	recipientUserId: string | null | undefined,
+	clients: readonly { visibilityState?: string; url: string }[],
+	storedAccountIds: readonly string[],
+): boolean {
+	if (!recipientUserId) return false;
+	const uniqueAccounts = new Set(storedAccountIds.filter(Boolean));
+	if (uniqueAccounts.size !== 1 || !uniqueAccounts.has(recipientUserId)) return false;
+
+	const dmChatPath = getDirectMessageChatPath(note, recipientUserId);
+	if (!dmChatPath) return false;
+
+	return clients.some(c => {
+		if (c.visibilityState !== 'visible') return false;
+		try {
+			const pathname = new URL(c.url).pathname.replace(/\/+$/, '') || '/';
+			return pathname === dmChatPath;
+		} catch {
+			return false;
+		}
+	});
+}

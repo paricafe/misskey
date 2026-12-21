@@ -37,6 +37,13 @@ import {
 	stripLeadingDirectMentions,
 	writeChatDraft,
 } from '../src/pages/chat/index.js';
+import {
+	beginFederatedDmReadAll,
+	handleReadAllDirectMessagesEvent,
+	markAllFederatedDmRead,
+	markFederatedDmUnread,
+	subscribeChatRoomRealtime,
+} from '../src/pages/chat/pakki-chat-types.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiBridge, PakkiBridgeActions, PakkiGlobalEventMap, PakkiSnapshot } from '../src/core/types.js';
 import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
@@ -604,6 +611,91 @@ describe('PakkiChatListPage', () => {
 		await flushMicrotasks();
 		expect(readAllParams).toEqual({ includeDirectMessages: true });
 		expect(actions.markChatMessagesReadLocally).toHaveBeenCalledWith('all');
+	});
+
+	it('preserves unread state for delayed federated DMs and DMs arriving mid-mark-all-read even with global readAllDirectMessages echo', () => {
+		const viewerId = 'me-delayed';
+		// 1. Delayed federated DM: createdAt 900 arrives at 1200 after read-all at 1000
+		markAllFederatedDmRead(viewerId, 1000);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 900)).toBe(true);
+		markFederatedDmUnread(viewerId, 'remote-1', 900, 1200);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 800)).toBe(true);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 900)).toBe(false);
+		markFederatedDmRead(viewerId, 'remote-1', 900);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 900)).toBe(true);
+
+		// 2. Mid-flight mark-all-read race (HTTP 204 returns before WebSocket readAllDirectMessages echo across tabs)
+		const tracker = beginFederatedDmReadAll(viewerId, 2000);
+		markFederatedDmUnread(viewerId, 'remote-2', 1950, 2010);
+		const finished = tracker.finish(true, 2020);
+		expect(finished.hasIncoming).toBe(true);
+		// Tab A listeners + Tab B listener (same shared storage) all receive the delayed echo within dispatch window
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2030)).toBe(false);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2030)).toBe(false);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2040)).toBe(false);
+		expect(isFederatedDmRead(viewerId, 'remote-2', 1950)).toBe(false);
+		expect(isFederatedDmRead(viewerId, 'remote-old', 1950)).toBe(true);
+
+		// 3. Subsequent independent cross-device readAllDirectMessages clears everything cleanly
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2500)).toBe(true);
+		expect(isFederatedDmRead(viewerId, 'remote-2', 1950)).toBe(true);
+
+		// 3b. Cross-tab interleaved echo ordering: Tab A echo -> HTTP finish -> Tab B echo (and reverse)
+		const interleavedA = beginFederatedDmReadAll(viewerId, 2600);
+		markFederatedDmUnread(viewerId, 'remote-2b', 2550, 2610);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2620)).toBe(false);
+		expect(interleavedA.finish(true, 2630).hasIncoming).toBe(true);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2640)).toBe(false);
+		expect(isFederatedDmRead(viewerId, 'remote-2b', 2550)).toBe(false);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2900)).toBe(true);
+		expect(isFederatedDmRead(viewerId, 'remote-2b', 2550)).toBe(true);
+
+		// 3c. Both tabs receive echo before HTTP finishes, then later cross-device event still clears
+		const interleavedB = beginFederatedDmReadAll(viewerId, 2910);
+		markFederatedDmUnread(viewerId, 'remote-2c', 2850, 2920);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2930)).toBe(false);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2940)).toBe(false);
+		expect(interleavedB.finish(true, 2950).hasIncoming).toBe(true);
+		expect(isFederatedDmRead(viewerId, 'remote-2c', 2850)).toBe(false);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 3200)).toBe(true);
+		expect(isFederatedDmRead(viewerId, 'remote-2c', 2850)).toBe(true);
+
+		// 4. Hidden chat room window does not clear unread override on incoming delayed peer DM
+		markAllFederatedDmRead(viewerId, 3300);
+		const delayedNote = makeDirectNote({
+			id: 'delayed-room-note',
+			userId: 'remote-3',
+			visibleUserIds: [viewerId],
+			createdAt: new Date(3250).toISOString(),
+		});
+		const { channels } = makeApiRuntime(async () => []);
+		const hiddenSpy = vi.spyOn(window.document, 'hidden', 'get').mockReturnValue(true);
+		const unsubscribe = subscribeChatRoomRealtime({
+			viewerEntity: { id: viewerId, username: 'me', host: null } as Misskey.entities.UserLite,
+			canLocalChat: true,
+			isDirectGroup: false,
+			isFederated: true,
+			directPeerIds: [],
+			directPeersMap: new Map(),
+			user: { id: 'remote-3', username: 'r3', host: 'remote.example' } as Misskey.entities.UserDetailed,
+			room: null,
+			bridge: null,
+			onMessage: vi.fn(),
+			onDeleted: vi.fn(),
+			onReaction: vi.fn(),
+		});
+		try {
+			markFederatedDmUnread(viewerId, 'remote-3', delayedNote.createdAt, 3400);
+			channels.find((c) => c.channel === 'main')?.emit('mention', delayedNote);
+			expect(isFederatedDmRead(viewerId, 'remote-3', delayedNote.createdAt)).toBe(false);
+
+			hiddenSpy.mockReturnValue(false);
+			channels.find((c) => c.channel === 'main')?.emit('mention', delayedNote);
+			expect(isFederatedDmRead(viewerId, 'remote-3', delayedNote.createdAt)).toBe(true);
+		} finally {
+			unsubscribe();
+			hiddenSpy.mockRestore();
+		}
 	});
 
 	it('keeps the badge and messages unread on failure and lets the viewer retry once', async () => {
