@@ -11,6 +11,7 @@ import type { Locale } from 'i18n';
 import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network.js';
 import { createEmptyNotification, createNotification } from '@/scripts/create-notification.js';
 import { getDirectMessageChatPath, isDirectMessageNote, isDirectMessagePushNotificationData, shouldCloseNotificationOnReadAll, shouldSuppressDirectMessagePush } from '@/scripts/direct-message.js';
+import { isCleanRootNavigation, isEligibleForAppShellFallback } from '@/scripts/navigation-shell.js';
 import { swLang } from '@/scripts/lang.js';
 import * as swos from '@/scripts/operations.js';
 import { getAccounts } from '@/scripts/get-account-from-id.js';
@@ -19,66 +20,12 @@ const APP_SHELL_CACHE_KEY = '/__mk_app_shell__';
 const OFFLINE_LOCALE_DEADLINE_MS = 1_500;
 const NAVIGATION_RETRY_DELAY_MS = 350;
 
-const NON_SPA_PATH_PREFIXES = [
-	'/api/',
-	'/assets/',
-	'/auth/',
-	'/bios',
-	'/cli',
-	'/client-assets/',
-	'/embed/',
-	'/embed_vite/',
-	'/files/',
-	'/fluent-emoji/',
-	'/flush',
-	'/identicon/',
-	'/install-pwa',
-	'/miauth/',
-	'/oauth/',
-	'/pakki_vite/',
-	'/proxy/',
-	'/static-assets/',
-	'/tarball/',
-	'/twemoji/',
-	'/twemoji-badge/',
-	'/url',
-	'/vite/',
-	'/.well-known/',
-];
-
 function escapeHtmlText(raw: string): string {
 	return raw
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
 		.replaceAll('>', '&gt;')
 		.replaceAll('"', '&quot;');
-}
-
-function isEligibleForAppShellFallback(url: URL): boolean {
-	if (url.origin !== globalThis.location.origin) return false;
-	const { pathname, searchParams } = url;
-	if (
-		pathname === '/sw.js'
-		|| pathname === '/manifest.json'
-		|| pathname === '/robots.txt'
-		|| pathname === '/opensearch.xml'
-		|| pathname.endsWith('.rss')
-		|| pathname.endsWith('.atom')
-		|| pathname.endsWith('.json')
-	) {
-		return false;
-	}
-	if (searchParams.has('safemode') || searchParams.has('loginId')) {
-		return false;
-	}
-	return !NON_SPA_PATH_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(prefix));
-}
-
-function isCleanRootNavigation(url: URL): boolean {
-	return url.origin === globalThis.location.origin
-		&& url.pathname === '/'
-		&& !url.searchParams.has('safemode')
-		&& !url.searchParams.has('loginId');
 }
 
 function isImmutableStaticAsset(url: URL): boolean {

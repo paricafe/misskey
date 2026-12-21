@@ -37,7 +37,7 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 				<head>
 					<meta charset="UTF-8" />
 					<meta name="application-name" content="Misskey" />
-					<meta name="referer" content="origin" />
+					<meta name="referrer" content={props.referrerPolicy ?? 'origin'} />
 					<meta name="theme-color" content={props.themeColor ?? '#ff82ab'} />
 					<meta name="theme-color-orig" content={props.themeColor ?? '#ff82ab'} />
 					<meta property="og:site_name" content={props.instanceName || 'Misskey'} />

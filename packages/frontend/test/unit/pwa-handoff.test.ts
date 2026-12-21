@@ -11,6 +11,10 @@ import {
 } from '@@/js/pwa-handoff.js';
 import type { FetchFn } from '@@/js/pwa-handoff.js';
 import { resetPwaInstallCaptureForTests } from '@@/js/pwa-install.js';
+import {
+	isCleanRootNavigation,
+	isEligibleForAppShellFallback,
+} from '../../../sw/src/scripts/navigation-shell.js';
 
 const VALID_TICKET = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
 
@@ -134,5 +138,15 @@ describe('pwa-handoff client helpers', () => {
 		expect(window.location.search).toBe('');
 		expect(fetchImpl).not.toHaveBeenCalled();
 		expect(replaceLocation).not.toHaveBeenCalled();
+	});
+
+	test('excludes pwa_handoff navigations from SW clean app-shell capture and cached fallback', () => {
+		const origin = 'https://pari.cafe';
+		expect(isCleanRootNavigation(new URL('https://pari.cafe/'), origin)).toBe(true);
+		expect(isEligibleForAppShellFallback(new URL('https://pari.cafe/'), origin)).toBe(true);
+
+		const handoffUrl = new URL(`https://pari.cafe/?pwa_handoff=${VALID_TICKET}`);
+		expect(isCleanRootNavigation(handoffUrl, origin)).toBe(false);
+		expect(isEligibleForAppShellFallback(handoffUrl, origin)).toBe(false);
 	});
 });

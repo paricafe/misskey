@@ -339,17 +339,41 @@ export class ClientServerService {
 			);
 		});
 
+		const hasPwaHandoffParam = (request: FastifyReply['request'] | undefined): boolean => {
+			if (!request) return false;
+			if (request.query != null && typeof request.query === 'object' && Object.hasOwn(request.query, 'pwa_handoff')) {
+				return true;
+			}
+			if (typeof request.url === 'string' && request.url.includes('pwa_handoff')) {
+				try {
+					return new URL(request.url, 'http://localhost').searchParams.has('pwa_handoff');
+				} catch {
+					return false;
+				}
+			}
+			return false;
+		};
+
 		const renderPage = async (
 			reply: FastifyReply,
 			render: (common: Awaited<ReturnType<HtmlTemplateService['getCommonData']>>) => string | Promise<string>,
 			opts?: { cacheControl?: string; preventAiLearning?: boolean },
 		) => {
-			reply.header('Cache-Control', opts?.cacheControl ?? 'public, no-cache');
+			const isPwaHandoff = hasPwaHandoffParam(reply.request);
+			reply.header('Cache-Control', isPwaHandoff ? 'no-store, private' : (opts?.cacheControl ?? 'public, no-cache'));
+			if (isPwaHandoff) {
+				reply.header('Referrer-Policy', 'no-referrer');
+				reply.header('X-Robots-Tag', 'noindex, nofollow');
+			}
 			if (opts?.preventAiLearning) {
 				reply.header('X-Robots-Tag', 'noimageai');
 				reply.header('X-Robots-Tag', 'noai');
 			}
-			return await HtmlTemplateService.replyHtml(reply, render(await this.htmlTemplateService.getCommonData()));
+			const common = await this.htmlTemplateService.getCommonData();
+			return await HtmlTemplateService.replyHtml(
+				reply,
+				render(isPwaHandoff ? { ...common, referrerPolicy: 'no-referrer' } : common),
+			);
 		};
 
 		const renderBase = (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) =>

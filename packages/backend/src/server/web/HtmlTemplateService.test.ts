@@ -6,7 +6,9 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import Fastify from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ClientServerService } from './ClientServerService.js';
 import { HtmlTemplateService } from './HtmlTemplateService.js';
 import { BasePage } from './views/base.js';
 import { BaseEmbed } from './views/base-embed.js';
@@ -202,5 +204,91 @@ describe('HtmlTemplateService', () => {
 		expect(baseHtml).toContain('const PAKKI_ENTRY = "scripts/pakki-entry.js";');
 		expect(baseHtml).toContain('const PAKKI_PRELOADS = ["scripts/pakki-chunk.js"];');
 		expect(baseHtml).toContain('const PAKKI_CSS = ["assets/pakki.css"];');
+	});
+
+	test('emits standard referrer meta tag and isolates pwa_handoff root navigations with no-referrer and no-store', async () => {
+		const { rootDir } = await createFixture();
+		await Promise.all([
+			fs.mkdir(path.join(rootDir, 'packages/backend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'packages/frontend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_frontend_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_sw_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/tarball'), { recursive: true }),
+		]);
+
+		const config = {
+			rootDir,
+			version: '2026.12.0',
+			url: 'https://example.com',
+			host: 'example.com',
+			frontendManifestExists: true,
+			frontendEmbedManifestExists: true,
+			pakkiManifestExists: true,
+		};
+		const meta = {
+			name: 'Test',
+			federation: 'all',
+			manifestJsonOverride: '',
+			ugcVisibilityForVisitor: 'all',
+		};
+		const templateService = new HtmlTemplateService(
+			config as never,
+			meta as never,
+			{ packDetailed: vi.fn().mockResolvedValue({ version: '2026.12.0' }) } as never,
+		);
+		const common = await templateService.getCommonData();
+
+		const embedHtml = String(await BaseEmbed({ ...common }));
+		expect(embedHtml).toContain('<meta name="referrer" content="origin"/>');
+		expect(embedHtml).not.toContain('name="referer"');
+
+		const clientServer = new ClientServerService(
+			config as never,
+			meta as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			templateService,
+			{ logger: { info: vi.fn(), error: vi.fn() } } as never,
+		);
+
+		const fastify = Fastify();
+		await fastify.register(clientServer.createServer);
+		try {
+			const normalRes = await fastify.inject({ method: 'GET', url: '/' });
+			expect(normalRes.statusCode).toBe(200);
+			expect(normalRes.headers['cache-control']).toBe('public, no-cache');
+			expect(normalRes.headers['referrer-policy']).toBeUndefined();
+			expect(normalRes.body).toContain('<meta name="referrer" content="origin"/>');
+			expect(normalRes.body).not.toContain('name="referer"');
+
+			const ticket = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
+			const handoffRes = await fastify.inject({ method: 'GET', url: `/?pwa_handoff=${ticket}` });
+			expect(handoffRes.statusCode).toBe(200);
+			expect(handoffRes.headers['cache-control']).toBe('no-store, private');
+			expect(handoffRes.headers['referrer-policy']).toBe('no-referrer');
+			expect(handoffRes.body).toContain('<meta name="referrer" content="no-referrer"/>');
+			expect(handoffRes.body).not.toContain('content="origin"');
+		} finally {
+			await fastify.close();
+		}
 	});
 });
