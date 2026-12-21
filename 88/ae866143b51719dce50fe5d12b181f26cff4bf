@@ -1,0 +1,137 @@
+packages/backend/src/server/web/views/base-embed.tsx
+  c3a40ec3b5b86cc6 38
+packages/backend/src/server/web/views/base.tsx
+  c3a40ec3b5b86cc6 40
+packages/frontend/test/unit/pwa-handoff.test.ts
+  c3a40ec3b5b86cc6 14-17,142-150
+packages/backend/src/server/web/ClientServerService.ts
+  c3a40ec3b5b86cc6 342-356,362-367,372-376
+packages/sw/src/sw.ts
+  c3a40ec3b5b86cc6 14
+packages/sw/src/scripts/navigation-shell.ts
+  c3a40ec3b5b86cc6 1-59
+packages/backend/src/server/web/views/_.ts
+  c3a40ec3b5b86cc6 52
+packages/backend/src/server/web/HtmlTemplateService.test.ts
+  c3a40ec3b5b86cc6 9,11,208-292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "88ae866143b51719dce50fe5d12b181f26cff4bf",
+  "prompts": {
+    "c3a40ec3b5b86cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29959-f345-7cc3-a557-70eb7830981a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 831,
+      "total_deletions": 109,
+      "accepted_lines": 819,
+      "overriden_lines": 1,
+      "per_file_stats": {
+        "packages/pakki/src/composer/post-form-submit.ts": {
+          "additions": 23,
+          "deletions": 1,
+          "accepted_lines": 23
+        },
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 26,
+          "deletions": 2,
+          "accepted_lines": 26
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 18,
+          "deletions": 1,
+          "accepted_lines": 18
+        },
+        "packages/frontend/test/unit/post-form-edit.test.ts": {
+          "additions": 48,
+          "deletions": 1,
+          "accepted_lines": 48
+        },
+        "packages/frontend/test/unit/pwa-handoff.test.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "packages/pakki/test/pakki-batch5-auth.test.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/pages/chat/room.form.vue": {
+          "additions": 39,
+          "deletions": 11,
+          "accepted_lines": 37
+        },
+        "packages/pakki/test/pakki-post-form.test.ts": {
+          "additions": 50,
+          "accepted_lines": 50
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 96,
+          "deletions": 5,
+          "accepted_lines": 91
+        },
+        "packages/pakki/src/pages/chat/PakkiChatRoomPage.ts": {
+          "additions": 9,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 1,
+          "deletions": 54,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/web/views/base.tsx": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/chat/pakki-chat-types.ts": {
+          "additions": 51,
+          "deletions": 25,
+          "accepted_lines": 48
+        },
+        "packages/frontend/test/unit/unified-chat.test.ts": {
+          "additions": 135,
+          "accepted_lines": 134,
+          "overriden_lines": 1
+        },
+        "packages/backend/src/server/web/views/_.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/web/views/base-embed.tsx": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 88,
+          "accepted_lines": 88
+        },
+        "packages/pakki/src/composer/use-pakki-post-form-state.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/pakki/test/pakki-page-chat.test.ts": {
+          "additions": 136,
+          "deletions": 5,
+          "accepted_lines": 136
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 59,
+          "accepted_lines": 59
+        }
+      }
+    }
+  }
+}
