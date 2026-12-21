@@ -235,22 +235,28 @@ export const customEmojisReady: Promise<void> = Promise.resolve()
 
 export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple) {
 	recordEmojiMutation({ type: 'add', emoji });
+	cachedEmojisEtag = null;
 	customEmojis.value = applyEmojiMutation(customEmojis.value, { type: 'add', emoji });
-	set('emojis', customEmojis.value);
+	void set('emojis', customEmojis.value);
+	void del('emojisEtag').catch(() => {});
 }
 
 export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
 	const mutation: EmojiMutation = { type: 'update', emojis };
 	recordEmojiMutation(mutation);
+	cachedEmojisEtag = null;
 	customEmojis.value = applyEmojiMutation(customEmojis.value, mutation);
-	set('emojis', customEmojis.value);
+	void set('emojis', customEmojis.value);
+	void del('emojisEtag').catch(() => {});
 }
 
 export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
 	const mutation: EmojiMutation = { type: 'remove', emojis };
 	recordEmojiMutation(mutation);
+	cachedEmojisEtag = null;
 	customEmojis.value = applyEmojiMutation(customEmojis.value, mutation);
-	set('emojis', customEmojis.value);
+	void set('emojis', customEmojis.value);
+	void del('emojisEtag').catch(() => {});
 }
 
 export async function fetchCustomEmojis(force = false) {
@@ -301,12 +307,21 @@ export async function fetchCustomEmojis(force = false) {
 	for (const mutation of mutations) {
 		nextEmojis = applyEmojiMutation(nextEmojis, mutation);
 	}
+	if (mutations.length > 0) {
+		nextEtag = null;
+	}
 
 	hasAuthoritativeCatalog = true;
 	cachedEmojisEtag = nextEtag ?? null;
 	customEmojis.value = nextEmojis;
+	try {
+		await set('emojis', nextEmojis);
+	} catch (err) {
+		cachedEmojisEtag = null;
+		await del('emojisEtag').catch(() => {});
+		throw err;
+	}
 	await Promise.all([
-		set('emojis', nextEmojis),
 		set('lastEmojisFetchedAt', now),
 		nextEtag ? set('emojisEtag', nextEtag) : del('emojisEtag').catch(() => {}),
 	]);

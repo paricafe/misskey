@@ -268,18 +268,23 @@ export function setCustomEmojis(
 	// Persist to IndexedDB (shared with Classic) and evict legacy localStorage copy to stay clear of the 5MB quota.
 	pakkiStorage.removeItem('emojis');
 	pakkiStorage.removeItem('lastEmojisFetchedAt');
-	void idbSet('emojis', emojis).catch(() => {});
 	if (updateValidatedAt) {
 		lastEmojisValidatedAt = now;
-		void idbSet('lastEmojisFetchedAt', now).catch(() => {});
 	}
-	if (etag !== undefined) {
-		if (etag) {
-			void idbSet('emojisEtag', etag).catch(() => {});
-		} else {
-			void idbDel('emojisEtag').catch(() => {});
+	void idbSet('emojis', emojis).then(() => {
+		if (updateValidatedAt) {
+			void idbSet('lastEmojisFetchedAt', now).catch(() => {});
 		}
-	}
+		if (etag !== undefined) {
+			if (etag) {
+				void idbSet('emojisEtag', etag).catch(() => {});
+			} else {
+				void idbDel('emojisEtag').catch(() => {});
+			}
+		}
+	}).catch(() => {
+		void idbDel('emojisEtag').catch(() => {});
+	});
 	applyCustomEmojisInMemory(emojis);
 }
 
@@ -291,7 +296,7 @@ export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple): void {
 		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
 		return;
 	}
-	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), undefined, { updateValidatedAt: false });
+	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), null, { updateValidatedAt: false });
 }
 
 export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
@@ -302,7 +307,7 @@ export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void
 		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
 		return;
 	}
-	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), undefined, { updateValidatedAt: false });
+	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), null, { updateValidatedAt: false });
 }
 
 export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
@@ -313,7 +318,7 @@ export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void
 		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
 		return;
 	}
-	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), undefined, { updateValidatedAt: false });
+	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), null, { updateValidatedAt: false });
 }
 
 export function getCustomEmojis(): Misskey.entities.EmojiSimple[] {
@@ -565,7 +570,9 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 						emojisHydrated = true;
 						applyCustomEmojisInMemory(hydrated);
 						if (pendingEarly.length > 0) {
+							cachedEtag = null;
 							void idbSet('emojis', hydrated).catch(() => {});
+							void idbDel('emojisEtag').catch(() => {});
 						}
 					}
 					if (lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
@@ -610,7 +617,7 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 					for (const m of mutations) {
 						nextEmojis = applyPakkiEmojiMutation(nextEmojis, m);
 					}
-					setCustomEmojis(nextEmojis, nextEtag ?? null, { updateValidatedAt: true });
+					setCustomEmojis(nextEmojis, mutations.length > 0 ? null : (nextEtag ?? null), { updateValidatedAt: true });
 				}
 			}
 		} catch {

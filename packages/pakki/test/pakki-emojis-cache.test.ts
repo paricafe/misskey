@@ -168,4 +168,34 @@ describe('Pakki custom emojis caching', () => {
 		if (origImpl) vi.mocked(idbMod.idbGet).mockImplementation(origImpl);
 		fetchSpy.mockRestore();
 	});
+
+	test('invalidates ETag on realtime mutation and when writing the catalog to IDB fails', async () => {
+		idbStore.set('emojis', [makeEmoji('v1')]);
+		idbStore.set('emojisEtag', 'W/"etag-v1"');
+		idbStore.set('lastEmojisFetchedAt', Date.now() - 1000 * 60 * 60 * 7);
+
+		const idbMod = await import('@/runtime/idb.js');
+		const origSet = vi.mocked(idbMod.idbSet).getMockImplementation();
+		vi.mocked(idbMod.idbSet).mockImplementation(async (key: IDBValidKey, val: unknown) => {
+			if (key === 'emojis') throw new Error('QuotaExceededError');
+			idbStore.set(String(key), val);
+		});
+
+		const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers({ etag: 'W/"etag-v2"' }),
+			json: async () => ({ emojis: [makeEmoji('v2')] }),
+		} as unknown as Response);
+
+		const { addCustomEmoji, fetchCustomEmojisIfNeeded } = await import('../src/runtime/session.js');
+		await fetchCustomEmojisIfNeeded();
+		await vi.waitFor(() => expect(idbStore.has('emojisEtag')).toBe(false));
+
+		if (origSet) vi.mocked(idbMod.idbSet).mockImplementation(origSet);
+		idbStore.set('emojisEtag', 'W/"etag-v2"');
+		addCustomEmoji(makeEmoji('mutated'));
+		await vi.waitFor(() => expect(idbStore.has('emojisEtag')).toBe(false));
+		fetchSpy.mockRestore();
+	});
 });
