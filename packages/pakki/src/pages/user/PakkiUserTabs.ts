@@ -259,6 +259,7 @@ function PakkiUserNotesPane({
 			withReplies: filter === 'all',
 			withChannelNotes: filter === 'all',
 			withFiles: filter === 'files',
+			excludeDirectMessages: true,
 		},
 	});
 	const paginatorRef = useRef(paginator);

@@ -133,7 +133,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		: snapshot.user.chatAvailable
 			? i18n.ts.directMessage_short
 			: i18n.ts.profile;
-	const fifthDot = Boolean(snapshot.user?.chatAvailable && snapshot.user.hasUnreadChatMessages);
+	const fifthDot = Boolean(snapshot.user?.chatAvailable && (snapshot.user.hasUnreadChatMessages || snapshot.user.hasUnreadDirectMessages));
 
 	const tabs: MobileDockTab[] = [
 		{

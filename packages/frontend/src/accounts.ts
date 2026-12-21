@@ -152,23 +152,42 @@ async function fetchAccount(token: string, id?: string, forceShowDialog?: boolea
 
 					fail(isAccountDeleted);
 				} else {
-					done(res);
+					done(normalizeAccountNotificationUnread(res));
 				}
 			})
 			.catch(fail);
 	return promise;
 }
 
+function normalizeAccountNotificationUnread<T extends Partial<Misskey.entities.MeDetailed>>(accountData: T): T {
+	if (typeof accountData.unreadNonDirectNotificationsCount === 'number') {
+		const count = Math.max(0, accountData.unreadNonDirectNotificationsCount);
+		return {
+			...accountData,
+			unreadNotificationsCount: count,
+			hasUnreadNotification: count > 0,
+		};
+	}
+	if (typeof accountData.unreadNotificationsCount === 'number') {
+		return {
+			...accountData,
+			unreadNonDirectNotificationsCount: Math.max(0, accountData.unreadNotificationsCount),
+		};
+	}
+	return accountData;
+}
+
 export function replaceCurrentAccountData(accountData: Misskey.entities.MeDetailed) {
 	if (!$i) return;
+	const normalized = normalizeAccountNotificationUnread(accountData);
 	const token = $i.token;
 	for (const key of Object.keys($i)) {
-		if (key !== 'token' && !Object.prototype.hasOwnProperty.call(accountData, key)) {
+		if (key !== 'token' && !Object.prototype.hasOwnProperty.call(normalized, key)) {
 			delete $i[key as keyof typeof $i];
 		}
 	}
-	for (const [key, value] of Object.entries(accountData)) {
-		const typedKey = key as keyof typeof accountData;
+	for (const [key, value] of Object.entries(normalized)) {
+		const typedKey = key as keyof typeof normalized;
 		if (($i[typedKey] as unknown) !== value) {
 			($i[typedKey] as any) = value;
 		}
@@ -192,15 +211,16 @@ export function clearUnreadNotifications() {
 }
 
 export function updateCurrentAccount(accountData: Partial<Misskey.entities.MeDetailed>) {
-	if (accountData.hasUnreadNotification === true) {
+	const normalized = normalizeAccountNotificationUnread(accountData);
+	if (normalized.hasUnreadNotification === true) {
 		notificationUnreadVersion += 1;
-	} else if (accountData.hasUnreadNotification === false) {
+	} else if (normalized.hasUnreadNotification === false) {
 		notificationReadVersion += 1;
 	}
 	if (!$i) return;
 	let changed = false;
-	for (const [key, value] of Object.entries(accountData)) {
-		const typedKey = key as keyof typeof accountData;
+	for (const [key, value] of Object.entries(normalized)) {
+		const typedKey = key as keyof typeof normalized;
 		if (($i[typedKey] as unknown) !== value) {
 			($i[typedKey] as any) = value;
 			changed = true;
@@ -227,14 +247,17 @@ export async function refreshCurrentAccount() {
 				...accountData,
 				hasUnreadNotification: false,
 				unreadNotificationsCount: 0,
+				unreadNonDirectNotificationsCount: 0,
 			});
 			return;
 		}
 		if (notificationUnreadVersion !== unreadVersionAtStart && $i?.hasUnreadNotification) {
+			const nextCount = Math.max(accountData.unreadNotificationsCount, $i.unreadNotificationsCount);
 			replaceCurrentAccountData({
 				...accountData,
 				hasUnreadNotification: true,
-				unreadNotificationsCount: Math.max(accountData.unreadNotificationsCount, $i.unreadNotificationsCount),
+				unreadNotificationsCount: nextCount,
+				unreadNonDirectNotificationsCount: nextCount,
 			});
 			return;
 		}

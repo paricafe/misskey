@@ -292,7 +292,10 @@ describe(UserEntityService, () => {
 			IdService: { parse: vi.fn().mockReturnValue({ date: new Date('2026-01-01T00:00:00Z') }) },
 			NoteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
 			AnnouncementService: { getUnreadAnnouncements: vi.fn().mockResolvedValue([]) },
-			ChatService: { hasUnreadMessages: vi.fn().mockResolvedValue(false) },
+			ChatService: {
+				hasUnreadMessages: vi.fn().mockResolvedValue(false),
+				hasUnreadDirectMessages: vi.fn().mockResolvedValue(false),
+			},
 			AvatarDecorationService: { getAll: vi.fn().mockResolvedValue([]) },
 		};
 		const redis = { get: vi.fn().mockResolvedValue(null), xlen: vi.fn().mockResolvedValue(0) };
@@ -350,6 +353,50 @@ describe(UserEntityService, () => {
 		expect(packed.hasPendingReceivedFollowRequest).toBe(true);
 		expect(packed.pendingReceivedFollowRequestsCount).toBe(4);
 		expect(followRequests.countBy).toHaveBeenCalledExactlyOnceWith({ followeeId: user.id });
+	});
+
+	test('getNotificationsInfo separates total unread count from non-direct unread count', async () => {
+		const streamEntries: [string, string[]][] = [
+			['300-0', ['data', JSON.stringify({ id: 'n3', type: 'mention', noteId: 'dm-1', isDirectMessage: true })]],
+			['200-0', ['data', JSON.stringify({ id: 'n2', type: 'reaction', noteId: 'pub-1' })]],
+			['100-0', ['data', JSON.stringify({ id: 'n1', type: 'follow' })]],
+		];
+		const redis = {
+			get: vi.fn().mockResolvedValue('100-0'),
+			xrevrange: vi.fn().mockResolvedValue(streamEntries),
+		};
+		const service = new UserEntityService(
+			{ get: () => ({}) } as never,
+			{ url: 'https://example.com', host: 'example.com' } as never,
+			{} as never,
+			redis as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+		);
+
+		const info = await service.getNotificationsInfo('alice');
+		expect(info).toEqual({
+			hasUnread: true,
+			unreadCount: 2,
+			unreadNonDirectCount: 1,
+		});
+
+		redis.get.mockResolvedValueOnce('200-0');
+		redis.xrevrange.mockResolvedValueOnce([streamEntries[0], streamEntries[1]]);
+		const dmOnly = await service.getNotificationsInfo('alice');
+		expect(dmOnly).toEqual({
+			hasUnread: true,
+			unreadCount: 1,
+			unreadNonDirectCount: 0,
+		});
 	});
 
 	test('caps read user emojis at MAX_USER_EMOJIS (128) in pack and packMany', async () => {

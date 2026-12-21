@@ -103,6 +103,7 @@ export type PakkiUserSummary = {
 	hasUnreadNotification: boolean;
 	unreadNotificationsCount: number;
 	hasUnreadChatMessages: boolean;
+	hasUnreadDirectMessages?: boolean;
 	hasUnreadAnnouncement?: boolean;
 	noteEachClipsLimit?: number;
 	pinnedPageId?: string | null;

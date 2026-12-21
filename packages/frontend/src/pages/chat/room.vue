@@ -257,7 +257,7 @@ function onMainMention(note: Misskey.entities.Note) {
 }
 
 function syncUnreadBadgeIfNonRealtime() {
-	if (!store.s.realtimeMode && $i.hasUnreadChatMessages) {
+	if (!store.s.realtimeMode && ($i.hasUnreadChatMessages || Boolean($i.hasUnreadDirectMessages))) {
 		void refreshCurrentAccount().catch(() => {});
 	}
 }

@@ -64,13 +64,14 @@ function createService() {
 describe('ChatService unread state', () => {
 	afterEach(() => { vi.useRealTimers(); });
 
-	test('uses the account set for both history types and clears all notification kinds without touching another account', async () => {
-		const { service, redisClient, sets } = createService();
+	test('separates chat unread from direct message unread and clears each without touching another account', async () => {
+		const { service, redisClient, sets, publishMainStream } = createService();
 		sets.set('newChatMessagesExists:alice', new Set(['user:bob', 'room:chat', 'invite:other']));
 		sets.set('newChatMessagesExists:bob', new Set(['user:alice']));
 		await service.markDirectMessageUnread('alice', 'fed:bob', 'n1');
 		await service.markDirectMessageUnread('alice', 'fedGroup:alice,bob,carol', 'n2');
-		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(5);
+		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(3);
+		expect(sets.get('newDirectMessagesExists:alice')?.size).toBe(2);
 		expect(await service.getUserReadStateMap('alice', [])).toEqual({});
 		expect(redisClient.smismember).not.toHaveBeenCalled();
 		expect(await service.getUserReadStateMap('alice', ['bob', 'chat'])).toEqual({ bob: false, chat: true });
@@ -80,7 +81,17 @@ describe('ChatService unread state', () => {
 		expect(await service.getUserReadStateMap('alice', ['bob'])).toEqual({ bob: true });
 		expect(await service.getRoomReadStateMap('alice', ['chat'])).toEqual({ chat: true });
 		expect(await service.hasUnreadMessages('alice')).toBe(false);
+		expect(await service.hasUnreadDirectMessages('alice')).toBe(true);
 		expect(await service.hasUnreadMessages('bob')).toBe(true);
+		expect(publishMainStream.mock.calls).toEqual([['alice', 'readAllChatMessages']]);
+
+		publishMainStream.mockClear();
+		await service.readAllChatMessages('alice', true);
+		expect(await service.hasUnreadDirectMessages('alice')).toBe(false);
+		expect(publishMainStream.mock.calls).toEqual([
+			['alice', 'readAllChatMessages'],
+			['alice', 'readAllDirectMessages'],
+		]);
 	});
 
 	test.each(['room', 'all'])('does not revive a delayed notification after reading %s and receiving another message', async scope => {
@@ -170,7 +181,7 @@ describe('ChatService unread state', () => {
 		expect(log).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', error }));
 	});
 
-	test('reconciles stale unread markers across local chat, rooms, invitations, and direct notes', async () => {
+	test('reconciles stale unread markers separately for chat and direct messages (migrating legacy fed entries out of chat)', async () => {
 		const { service, sets } = createService();
 		sets.set('newChatMessagesExists:alice', new Set([
 			'user:mutedUser',
@@ -182,6 +193,11 @@ describe('ChatService unread state', () => {
 			'room:activeRoom',
 			'invite:staleInvite',
 			'invite:activeInvite',
+			'fed:legacyActiveFed',
+			'fed:legacyStaleFed',
+			'legacy-corrupt-entry',
+		]));
+		sets.set('newDirectMessagesExists:alice', new Set([
 			'fed:mutedUser',
 			'fed:deletedFedUser',
 			'fed:activeFedUser',
@@ -207,7 +223,7 @@ describe('ChatService unread state', () => {
 			[{ toRoomId: 'activeRoom' }],
 		];
 		const noteQbQueue = [
-			makeQueryBuilder([{ userId: 'activeFedUser' }]),
+			makeQueryBuilder([{ userId: 'activeFedUser' }, { userId: 'legacyActiveFed' }]),
 			makeQueryBuilder([], { id: 'dm-group-note' }),
 			makeQueryBuilder([], null),
 		];
@@ -238,17 +254,60 @@ describe('ChatService unread state', () => {
 
 		expect(await service.hasUnreadMessages('alice')).toBe(true);
 		expect([...(sets.get('newChatMessagesExists:alice') ?? [])].sort()).toEqual([
-			'fed:activeFedUser',
-			'fedGroup:alice,bob,carol',
 			'invite:activeInvite',
 			'room:activeRoom',
 			'user:activeUser',
 		]);
+		expect(await service.hasUnreadDirectMessages('alice')).toBe(true);
+		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])].sort()).toEqual([
+			'fed:activeFedUser',
+			'fed:legacyActiveFed',
+			'fedGroup:alice,bob,carol',
+		]);
 	});
 
-	test('clears local chat unread markers when chatAvailability is unavailable while preserving valid federated DM unread', async () => {
+	test('migrates legacy-only direct message unread entries idempotently and supports reading directly after upgrade', async () => {
+		const { service, sets, publishMainStream } = createService();
+		sets.set('newChatMessagesExists:alice', new Set(['fed:bob', 'fedGroup:alice,bob,carol']));
+
+		const [hasChat, hasDirect] = await Promise.all([
+			service.hasUnreadMessages('alice'),
+			service.hasUnreadDirectMessages('alice'),
+		]);
+		expect(hasChat).toBe(false);
+		expect(hasDirect).toBe(true);
+		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
+		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])].sort()).toEqual([
+			'fed:bob',
+			'fedGroup:alice,bob,carol',
+		]);
+
+		// Reading a legacy-only unread marker directly before any hasUnread check also migrates and emits readAllDirectMessages
+		sets.clear();
+		sets.set('newChatMessagesExists:alice', new Set(['fed:bob']));
+		publishMainStream.mockClear();
+		await service.readDirectMessage('alice', 'fed:bob');
+		expect(sets.get('newChatMessagesExists:alice')?.size ?? 0).toBe(0);
+		expect(sets.get('newDirectMessagesExists:alice')?.size ?? 0).toBe(0);
+		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllDirectMessages');
+
+		// Calling readAllChatMessages(false) as the very first action after upgrade migrates legacy DM entries instead of deleting them
+		sets.clear();
+		sets.set('newChatMessagesExists:alice', new Set(['user:carol', 'fed:bob', 'fedGroup:alice,bob,carol']));
+		publishMainStream.mockClear();
+		await service.readAllChatMessages('alice', false);
+		expect(sets.get('newChatMessagesExists:alice')?.size ?? 0).toBe(0);
+		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])].sort()).toEqual([
+			'fed:bob',
+			'fedGroup:alice,bob,carol',
+		]);
+		expect(publishMainStream.mock.calls).toEqual([['alice', 'readAllChatMessages']]);
+	});
+
+	test('clears local chat unread markers when chatAvailability is unavailable while preserving valid federated DM unread separately', async () => {
 		const { service, sets } = createService();
-		sets.set('newChatMessagesExists:alice', new Set(['user:bob', 'room:r1', 'invite:r2', 'fed:remote']));
+		sets.set('newChatMessagesExists:alice', new Set(['user:bob', 'room:r1', 'invite:r2']));
+		sets.set('newDirectMessagesExists:alice', new Set(['fed:remote']));
 		Object.assign(service, {
 			roleService: { getUserPolicies: vi.fn(async () => ({ chatAvailability: 'unavailable' })) },
 			cacheService: {
@@ -266,17 +325,22 @@ describe('ChatService unread state', () => {
 			},
 		});
 
-		expect(await service.hasUnreadMessages('alice')).toBe(true);
-		expect([...(sets.get('newChatMessagesExists:alice') ?? [])]).toEqual(['fed:remote']);
+		expect(await service.hasUnreadMessages('alice')).toBe(false);
+		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
+		expect(await service.hasUnreadDirectMessages('alice')).toBe(true);
+		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])]).toEqual(['fed:remote']);
 	});
 
-	test('clears relationship and invitation unread markers and notifies when last unread is cleared', async () => {
+	test('clears relationship and invitation unread markers and notifies when each bucket is cleared', async () => {
 		const { service, sets, publishMainStream } = createService();
-		sets.set('newChatMessagesExists:alice', new Set(['user:bob', 'fed:bob', 'invite:r1']));
+		sets.set('newChatMessagesExists:alice', new Set(['user:bob', 'invite:r1']));
+		sets.set('newDirectMessagesExists:alice', new Set(['fed:bob']));
 
 		await service.clearUserRelationshipUnread('alice', 'bob');
 		expect([...(sets.get('newChatMessagesExists:alice') ?? [])]).toEqual(['invite:r1']);
-		expect(publishMainStream).not.toHaveBeenCalled();
+		expect(sets.get('newDirectMessagesExists:alice')?.size).toBe(0);
+		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllDirectMessages');
+		expect(publishMainStream).not.toHaveBeenCalledWith('alice', 'readAllChatMessages');
 
 		await service.clearRoomInvitationUnread('alice', ['r1']);
 		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
@@ -285,7 +349,7 @@ describe('ChatService unread state', () => {
 
 	test('reconciles deleted direct message unread when no remaining visible note exists in that conversation', async () => {
 		const { service, sets, publishMainStream } = createService();
-		sets.set('newChatMessagesExists:alice', new Set(['fed:bob']));
+		sets.set('newDirectMessagesExists:alice', new Set(['fed:bob']));
 		Object.assign(service, {
 			queryService: { generateMutedNoteThreadQuery: vi.fn() },
 			notesRepository: {
@@ -306,7 +370,7 @@ describe('ChatService unread state', () => {
 			visibleUserIds: ['alice'],
 			channelId: null,
 		});
-		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
-		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllChatMessages');
+		expect(sets.get('newDirectMessagesExists:alice')?.size).toBe(0);
+		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllDirectMessages');
 	});
 });

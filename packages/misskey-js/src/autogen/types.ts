@@ -4390,10 +4390,12 @@ export type components = {
             hasUnreadAntenna: boolean;
             hasUnreadChannel: boolean;
             hasUnreadChatMessages: boolean;
+            hasUnreadDirectMessages?: boolean;
             hasUnreadNotification: boolean;
             hasPendingReceivedFollowRequest: boolean;
             pendingReceivedFollowRequestsCount: number;
             unreadNotificationsCount: number;
+            unreadNonDirectNotificationsCount?: number;
             mutedWords: string[][];
             hardMutedWords: string[][];
             mutedInstances: string[];
@@ -15987,6 +15989,8 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     antennaId: string;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -20283,6 +20287,14 @@ export interface operations {
         };
     };
     'chat___read-all': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** @default false */
+                    includeDirectMessages?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description OK (without any results) */
             204: {
@@ -29414,6 +29426,8 @@ export interface operations {
                     markAsRead?: boolean;
                     includeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
                     excludeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -29499,6 +29513,8 @@ export interface operations {
                     markAsRead?: boolean;
                     includeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
                     excludeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -33777,6 +33793,8 @@ export interface operations {
                     withRenotes?: boolean;
                     /** @default false */
                     withReplies?: boolean;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -33932,6 +33950,8 @@ export interface operations {
                     /** @default false */
                     following?: boolean;
                     visibility?: string;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -34522,6 +34542,8 @@ export interface operations {
                      * @default null
                      */
                     channelId?: string | null;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -35047,6 +35069,8 @@ export interface operations {
                     withFiles?: boolean;
                     /** @default true */
                     withRenotes?: boolean;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -35370,6 +35394,8 @@ export interface operations {
                      * @default false
                      */
                     withFiles?: boolean;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -40078,6 +40104,8 @@ export interface operations {
                     allowPartial?: boolean;
                     /** @default false */
                     withFiles?: boolean;
+                    /** @default false */
+                    excludeDirectMessages?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */

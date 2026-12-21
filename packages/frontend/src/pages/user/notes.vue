@@ -58,6 +58,7 @@ const notesPaginator = markRaw(new Paginator('users/notes', {
 		withReplies: tab.value === 'all',
 		withChannelNotes: tab.value === 'all',
 		withFiles: tab.value === 'files',
+		excludeDirectMessages: true,
 	})),
 }));
 </script>

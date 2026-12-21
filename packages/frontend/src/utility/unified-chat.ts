@@ -98,6 +98,15 @@ export function getDirectMessageTransport(user: Pick<Misskey.entities.UserLite, 
 	return user.host == null ? 'chat' : 'federated';
 }
 
+export function isDirectMessageNote(
+	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds' | 'channelId'> | null | undefined,
+): boolean {
+	return note != null
+		&& note.channelId == null
+		&& note.visibility === 'specified'
+		&& (note.visibleUserIds ?? []).some((id) => id !== note.userId);
+}
+
 export function getDirectMessageParticipantIds(note: Pick<Misskey.entities.Note, 'userId' | 'visibleUserIds'>): string[] {
 	const seen = new Set<string>([note.userId]);
 	for (const id of note.visibleUserIds ?? []) seen.add(id);

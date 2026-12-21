@@ -22,6 +22,11 @@ import { UserListService } from '@/core/UserListService.js';
 import type { FilterUnionByProperty } from '@/types.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
 
+export type CreateNotificationOptions = {
+	isDirectMessage?: boolean;
+	directConversationKey?: string | null;
+};
+
 @Injectable()
 export class NotificationService implements OnApplicationShutdown {
 	#shutdownController = new AbortController();
@@ -55,8 +60,9 @@ export class NotificationService implements OnApplicationShutdown {
 		type: T,
 		data: Omit<FilterUnionByProperty<MiNotification, 'type', T>, 'type' | 'id' | 'createdAt' | 'notifierId'>,
 		notifierId?: MiUser['id'] | null,
+		options?: CreateNotificationOptions,
 	) {
-		trackPromise(this.#createNotificationInternal(notifieeId, type, data, notifierId));
+		trackPromise(this.#createNotificationInternal(notifieeId, type, data, notifierId, options));
 	}
 
 	private async matchesReceiveFilter(
@@ -82,21 +88,25 @@ export class NotificationService implements OnApplicationShutdown {
 		type: T,
 		data: Omit<FilterUnionByProperty<MiNotification, 'type', T>, 'type' | 'id' | 'createdAt' | 'notifierId'>,
 		notifierId?: MiUser['id'] | null,
+		options?: CreateNotificationOptions,
 	): Promise<MiNotification | null> {
 		const profile = await this.cacheService.userProfileCache.fetch(notifieeId);
 		const recieveConfig = (profile.notificationRecieveConfig as MiUserProfile['notificationRecieveConfig'] | undefined)?.[type];
 		if (recieveConfig?.type === 'never') return null;
 		if (notifierId && !(await this.matchesReceiveFilter(notifieeId, notifierId, recieveConfig))) return null;
 
+		const isDirectMessage = options?.isDirectMessage === true;
+		const directConversationKey = isDirectMessage ? (options?.directConversationKey ?? null) : null;
 		const createdAt = new Date();
 		let notification: FilterUnionByProperty<MiNotification, 'type', T>;
 		let redisId: string;
 		for (;;) {
 			notification = { id: this.idService.gen(), createdAt, type, ...(notifierId ? { notifierId } : {}), ...data } as unknown as FilterUnionByProperty<MiNotification, 'type', T>;
+			const storedPayload = isDirectMessage ? { ...notification, isDirectMessage: true } : notification;
 			try {
 				redisId = (await this.redisClient.xadd(
 					`notificationTimeline:${notifieeId}`, 'MAXLEN', '~', this.config.perUserNotificationsMaxCount.toString(),
-					this.toXListId(notification.id), 'data', JSON.stringify(notification)))!;
+					this.toXListId(notification.id), 'data', JSON.stringify(storedPayload)))!;
 				break;
 			} catch (e) { if (!(e instanceof ReplyError)) throw e; }
 		}
@@ -108,8 +118,30 @@ export class NotificationService implements OnApplicationShutdown {
 		setTimeout(notification.type === 'test' ? 0 : 2000, 'unread notification', { signal: this.#shutdownController.signal }).then(async () => {
 			const latestRead = await this.redisClient.get(`latestReadNotification:${notifieeId}`);
 			if (latestRead && latestRead >= redisId) return;
+			if (directConversationKey && typeof this.redisClient.sismember === 'function') {
+				const stillUnread = await this.redisClient.sismember(`newDirectMessagesExists:${notifieeId}`, directConversationKey);
+				if (stillUnread !== 1) return;
+			}
 			this.globalEventService.publishMainStream(notifieeId, 'unreadNotification', packed);
-			this.pushNotificationService.pushNotification(notifieeId, 'notification', packed);
+			const pushPayload = isDirectMessage && 'note' in packed && packed.note
+				? {
+					...packed,
+					note: {
+						...packed.note,
+						text: null,
+						cw: null,
+						files: [],
+						fileIds: [],
+						poll: null,
+						replyId: null,
+						reply: null,
+						renoteId: null,
+						renote: null,
+						threadRoot: undefined,
+					},
+				}
+				: packed;
+			this.pushNotificationService.pushNotification(notifieeId, 'notification', pushPayload);
 		}, () => {});
 		return notification;
 	}

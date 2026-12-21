@@ -72,6 +72,7 @@ import type { SoundStore } from '@/preferences/def.js';
 import type { IPaginator, MisskeyEntity } from '@/utility/paginator.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
 import { useStream } from '@/stream.js';
+import { isDirectMessageNote } from '@/utility/unified-chat.js';
 import * as sound from '@/utility/sound.js';
 import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
@@ -136,6 +137,7 @@ if (props.cacheEntry != null) {
 	paginator = markRaw(new Paginator('antennas/notes', {
 		computedParams: computed(() => ({
 			antennaId: props.antenna!,
+			excludeDirectMessages: true,
 		})),
 		useShallowRef: true,
 	}));
@@ -144,6 +146,7 @@ if (props.cacheEntry != null) {
 		computedParams: computed(() => ({
 			withRenotes: props.withRenotes,
 			withFiles: props.onlyFiles ? true : undefined,
+			excludeDirectMessages: true,
 		})),
 		useShallowRef: true,
 	}));
@@ -162,6 +165,7 @@ if (props.cacheEntry != null) {
 			withRenotes: props.withRenotes,
 			withReplies: props.withReplies,
 			withFiles: props.onlyFiles ? true : undefined,
+			excludeDirectMessages: true,
 		})),
 		useShallowRef: true,
 	}));
@@ -175,6 +179,9 @@ if (props.cacheEntry != null) {
 	}));
 } else if (props.src === 'mentions') {
 	paginator = markRaw(new Paginator('notes/mentions', {
+		params: {
+			excludeDirectMessages: true,
+		},
 		useShallowRef: true,
 	}));
 } else if (props.src === 'directs') {
@@ -190,6 +197,7 @@ if (props.cacheEntry != null) {
 			withRenotes: props.withRenotes,
 			withFiles: props.onlyFiles ? true : undefined,
 			listId: props.list!,
+			excludeDirectMessages: true,
 		})),
 		useShallowRef: true,
 	}));
@@ -535,6 +543,7 @@ if (hasCacheEntry) {
 	};
 
 	const prepend = (note: Misskey.entities.Note & MisskeyEntity) => {
+		if (props.src !== 'directs' && isDirectMessageNote(note)) return;
 		adInsertionCounter++;
 
 		if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {

@@ -49,9 +49,9 @@ async function fetchPendingInvitationsCount() {
 }
 
 async function readAllChatMessages() {
-	await os.apiWithDialog('chat/read-all', {});
+	await os.apiWithDialog('chat/read-all', { includeDirectMessages: true });
 	markAllFederatedDmRead($i.id);
-	updateCurrentAccount({ hasUnreadChatMessages: false });
+	updateCurrentAccount({ hasUnreadChatMessages: false, hasUnreadDirectMessages: false });
 	historyRefreshKey.value += 1;
 }
 

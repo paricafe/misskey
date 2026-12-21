@@ -6,7 +6,7 @@
 import { Brackets, IsNull } from 'typeorm';
 import { FanoutTimelineName } from '@/core/FanoutTimelineService.js';
 import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
-import { excludeDirectMessages } from '@/misc/is-direct-message-note.js';
+import { canTokenReadDirectMessages, excludeDirectMessages } from '@/misc/is-direct-message-note.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
 import { maximum } from '@/misc/prelude/array.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
@@ -255,6 +255,7 @@ export const usersActivityEndpoints = {
 		withChannelNotes: p.bool({ default: false }),
 		allowPartial: p.bool({ default: false }),
 		withFiles: p.bool({ default: false }),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, ['userId']), (ctx, errors) => {
 		async function getFromDb(ps: {
 			untilId: string | null,
@@ -264,6 +265,7 @@ export const usersActivityEndpoints = {
 			withChannelNotes: boolean,
 			withFiles: boolean,
 			withRenotes: boolean,
+			excludeDirectMessages: boolean,
 		}, me: MiLocalUser | null) {
 			const [mutingChannelIds, filterContext] = me
 				? await Promise.all([
@@ -310,7 +312,7 @@ export const usersActivityEndpoints = {
 			}
 
 			ctx.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext?.followingUserIds });
-			excludeDirectMessages(query);
+			if (ps.excludeDirectMessages) excludeDirectMessages(query);
 			if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
 			ctx.queryService.generateBaseNoteFilteringQuery(query, me, {
 				excludeAuthor: true,
@@ -336,10 +338,11 @@ export const usersActivityEndpoints = {
 		}
 
 		return {
-			exec: async (ps, me) => {
+			exec: async (ps, me, ext) => {
 				const untilId = ps.untilId ?? (ps.untilDate ? ctx.idService.gen(ps.untilDate!) : null);
 				const sinceId = ps.sinceId ?? (ps.sinceDate ? ctx.idService.gen(ps.sinceDate!) : null);
 				const isSelf = me && (me.id === ps.userId);
+				const shouldExcludeDirectMessages = ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token);
 
 				if (ps.withReplies && ps.withFiles) throw new ApiError(errors.bothWithRepliesAndWithFiles);
 
@@ -359,6 +362,7 @@ export const usersActivityEndpoints = {
 						withChannelNotes: ps.withChannelNotes,
 						withFiles: ps.withFiles,
 						withRenotes: ps.withRenotes,
+						excludeDirectMessages: shouldExcludeDirectMessages,
 					}, me);
 
 					return await ctx.noteEntityService.packMany(timeline, me);
@@ -385,6 +389,7 @@ export const usersActivityEndpoints = {
 					excludeReplies: ps.withChannelNotes && !ps.withReplies,
 					excludeNoFiles: ps.withChannelNotes && ps.withFiles,
 					excludePureRenotes: !ps.withRenotes,
+					excludeDirectMessages: shouldExcludeDirectMessages,
 					noteFilter: note => {
 						if (note.channel?.isSensitive && !isSelf) return false;
 						if (note.visibility === 'specified' && (!me || (me.id !== note.userId && !note.visibleUserIds.some(v => v === me.id)))) return false;
@@ -400,6 +405,7 @@ export const usersActivityEndpoints = {
 						withChannelNotes: ps.withChannelNotes,
 						withFiles: ps.withFiles,
 						withRenotes: ps.withRenotes,
+						excludeDirectMessages: shouldExcludeDirectMessages,
 					}, me),
 				});
 

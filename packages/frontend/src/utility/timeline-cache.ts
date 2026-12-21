@@ -12,6 +12,7 @@ import { mergeLiveNoteCapture } from '@/composables/use-note-capture.js';
 import type { IPaginator, MisskeyEntity } from '@/utility/paginator.js';
 import { Paginator } from '@/utility/paginator.js';
 import { useStream } from '@/stream.js';
+import { isDirectMessageNote } from '@/utility/unified-chat.js';
 import { globalEvents } from '@/events.js';
 import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
@@ -111,6 +112,7 @@ function defaultCreatePaginator(
 			computedParams: computed(() => ({
 				withRenotes: filterRef.value.withRenotes,
 				withFiles: filterRef.value.onlyFiles ? true : undefined,
+				excludeDirectMessages: true,
 			})),
 			useShallowRef: true,
 		}));
@@ -131,6 +133,7 @@ function defaultCreatePaginator(
 				withRenotes: filterRef.value.withRenotes,
 				withReplies: filterRef.value.withReplies,
 				withFiles: filterRef.value.onlyFiles ? true : undefined,
+				excludeDirectMessages: true,
 			})),
 			useShallowRef: true,
 		}));
@@ -150,6 +153,7 @@ function defaultCreatePaginator(
 			withRenotes: filterRef.value.withRenotes,
 			withFiles: filterRef.value.onlyFiles ? true : undefined,
 			listId,
+			excludeDirectMessages: true,
 		})),
 		useShallowRef: true,
 	}));
@@ -435,6 +439,7 @@ export class TimelineCacheEntry {
 		if (this.disposed || this.channelConn != null) return;
 		const stream = this.deps.getStream();
 		const onNote = (note: Misskey.entities.Note) => {
+			if (isDirectMessageNote(note)) return;
 			this.enqueueIncomingNote(note as Misskey.entities.Note & MisskeyEntity);
 		};
 

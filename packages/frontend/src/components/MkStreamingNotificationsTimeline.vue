@@ -56,6 +56,7 @@ import { clearUnreadNotifications } from '@/accounts.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { useStream } from '@/stream.js';
+import { isDirectMessageNote } from '@/utility/unified-chat.js';
 import { i18n } from '@/i18n.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
 import { prefer } from '@/preferences.js';
@@ -91,12 +92,14 @@ const paginator = prefer.s.useGroupedNotifications ? markRaw(new Paginator('i/no
 	limit: 20,
 	computedParams: computed(() => ({
 		excludeTypes: props.excludeTypes ?? undefined,
+		excludeDirectMessages: true,
 	})),
 	useShallowRef: true,
 })) : markRaw(new Paginator('i/notifications', {
 	limit: 20,
 	computedParams: computed(() => ({
 		excludeTypes: props.excludeTypes ?? undefined,
+		excludeDirectMessages: true,
 	})),
 	useShallowRef: true,
 }));
@@ -238,6 +241,7 @@ function flushNotifications() {
 }
 
 function onNotification(notification: Misskey.entities.Notification) {
+	if ('note' in notification && isDirectMessageNote(notification.note)) return;
 	const hasTypeFilter = (props.excludeTypes?.length ?? 0) > 0;
 	const isMuted = hasTypeFilter ? props.excludeTypes!.includes(notification.type as typeof notificationTypes[number]) : false;
 	if (!hasTypeFilter && !isMuted) {

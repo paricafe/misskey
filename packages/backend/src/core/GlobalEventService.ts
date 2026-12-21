@@ -49,6 +49,7 @@ export interface MainEventTypes {
 	unreadAntenna: MiAntenna;
 	newChatMessage: Packed<'ChatMessage'>;
 	readAllChatMessages: undefined;
+	readAllDirectMessages: undefined;
 	chatRoomInvitationReceived: Packed<'ChatRoomInvitation'>;
 	readAllAnnouncements: undefined;
 	myTokenRegenerated: undefined;

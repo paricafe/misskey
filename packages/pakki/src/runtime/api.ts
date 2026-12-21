@@ -26,7 +26,7 @@ import type { PakkiNoteUpdatedEvent, PakkiStoredUser } from '@/core/entity-store
 import {
 	PakkiUploadAbortedError,
 } from '@/core/api-client.js';
-import { getDirectMessageOtherIds, makeDirectConversationPath } from '@/pages/chat/pakki-chat-route.js';
+import { getDirectMessageOtherIds, isDirectMessageNote, makeDirectConversationPath } from '@/pages/chat/pakki-chat-route.js';
 import { pakkiConfirm } from '@/overlays/PakkiOverlayHost.js';
 import {
 	applyNoteUpdatedEvent,
@@ -1055,16 +1055,25 @@ export function initMainStreamBindings(): () => void {
 		} else if (type === 'readAllNotifications') {
 			patchAccount({ hasUnreadNotification: false, unreadNotificationsCount: 0 });
 		} else if (type === 'unreadNotification') {
-			const prev = getAccount()?.unreadNotificationsCount ?? 0;
-			patchAccount({ hasUnreadNotification: true, unreadNotificationsCount: prev + 1 });
+			const notif = body as Misskey.entities.Notification | null;
+			const notifNote = notif && 'note' in notif ? notif.note : null;
+			if (!isDirectMessageNote(notifNote)) {
+				const prev = getAccount()?.unreadNotificationsCount ?? 0;
+				patchAccount({ hasUnreadNotification: true, unreadNotificationsCount: prev + 1 });
+			}
 		} else if (type === 'notification' && body) {
-			emitGlobalEvent('clientNotification', body as Misskey.entities.Notification);
-			playMisskeySfx('notification');
+			const notif = body as Misskey.entities.Notification;
+			if (!('note' in notif && isDirectMessageNote(notif.note))) {
+				emitGlobalEvent('clientNotification', notif);
+				playMisskeySfx('notification');
+			}
 		} else if (type === 'newChatMessage' || type === 'chatRoomInvitationReceived' || type === 'unreadChatMessages') {
 			patchAccount({ hasUnreadChatMessages: true });
 			playMisskeySfx('chatMessage');
 		} else if (type === 'readAllChatMessages') {
 			patchAccount({ hasUnreadChatMessages: false });
+		} else if (type === 'readAllDirectMessages') {
+			patchAccount({ hasUnreadDirectMessages: false });
 		} else if (type === 'mention' && body) {
 			const me = getAccount();
 			const note = body as Misskey.entities.Note;
@@ -1072,7 +1081,7 @@ export function initMainStreamBindings(): () => void {
 				const otherIds = getDirectMessageOtherIds(note, me.id);
 				const currentPath = getCurrentFullPath().split('?')[0];
 				if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {
-					patchAccount({ hasUnreadChatMessages: true });
+					patchAccount({ hasUnreadDirectMessages: true });
 					playMisskeySfx('chatMessage');
 				}
 			}

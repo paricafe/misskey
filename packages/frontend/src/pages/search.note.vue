@@ -357,6 +357,7 @@ async function search() {
 		useShallowRef: true,
 		params: {
 			...searchParams.value,
+			excludeDirectMessages: true,
 		},
 	}));
 

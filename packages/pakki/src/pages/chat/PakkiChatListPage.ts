@@ -517,9 +517,10 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			});
 		};
 		const onMeUpdated = (raw: unknown) => {
-			if (!raw || typeof raw !== 'object' || !('hasUnreadChatMessages' in raw)) return;
-			if (raw.hasUnreadChatMessages === true) incoming();
-			if (raw.hasUnreadChatMessages === false && !readRequest.current) {
+			if (!raw || typeof raw !== 'object') return;
+			const updated = raw as { hasUnreadChatMessages?: boolean; hasUnreadDirectMessages?: boolean };
+			if (updated.hasUnreadChatMessages === true || updated.hasUnreadDirectMessages === true) incoming();
+			if (updated.hasUnreadChatMessages === false && !readRequest.current) {
 				setHistory((prev) => prev.map((entry) => (entry.isRead || entry.message.transport === 'federated' ? entry : { ...entry, isRead: true })));
 			}
 		};
@@ -571,7 +572,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 		setMarkingRead(true);
 		const unread = new Set(history.filter(entry => !entry.isRead && !entry.isMe));
 		try {
-			await pakkiApi('chat/read-all', {});
+			await pakkiApi('chat/read-all', { includeDirectMessages: true });
 			if (readRequest.current !== request || bridge?.getSnapshot().user?.id !== viewerId) return;
 			for (const entry of unread) {
 				if (entry.message.transport === 'federated') {
@@ -637,7 +638,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 		);
 	}
 
-	const hasUnreadInList = history.some((item) => !item.isMe && !item.isRead) || Boolean(viewer.hasUnreadChatMessages);
+	const hasUnreadInList = history.some((item) => !item.isMe && !item.isRead) || Boolean(viewer.hasUnreadChatMessages || viewer.hasUnreadDirectMessages);
 
 	return h('div', { className: '_pageContainer' },
 		h(PakkiPageWithHeader, {

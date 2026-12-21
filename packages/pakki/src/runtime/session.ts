@@ -50,9 +50,29 @@ function parseJsonObject<T>(raw: string | null): T | null {
 	return null;
 }
 
+function normalizeAccountNotificationUnread<T extends Partial<AccountWithToken>>(account: T): T {
+	if (typeof account.unreadNonDirectNotificationsCount === 'number') {
+		const count = Math.max(0, account.unreadNonDirectNotificationsCount);
+		return {
+			...account,
+			unreadNotificationsCount: count,
+			hasUnreadNotification: count > 0,
+		};
+	}
+	if (typeof account.unreadNotificationsCount === 'number') {
+		return {
+			...account,
+			unreadNonDirectNotificationsCount: Math.max(0, account.unreadNotificationsCount),
+		};
+	}
+	return account;
+}
+
 function readInitialAccount(): AccountWithToken | null {
 	const acc = parseJsonObject<AccountWithToken>(pakkiStorage.getItem('account'));
-	return acc && typeof acc.id === 'string' && typeof acc.token === 'string' ? acc : null;
+	return acc && typeof acc.id === 'string' && typeof acc.token === 'string'
+		? normalizeAccountNotificationUnread(acc)
+		: null;
 }
 
 function readInitialInstance(): Misskey.entities.MetaDetailed {
@@ -136,19 +156,20 @@ export function beginSignoutState(): void {
 
 export function setAccount(next: AccountWithToken | null): void {
 	if (isSigningOut()) return;
-	if (next === null && currentAccount === null) return;
-	const serializedNext = next ? JSON.stringify(next) : null;
-	if (next && currentAccount && pakkiStorage.getItem('account') === serializedNext && JSON.stringify(currentAccount) === serializedNext) {
+	const normalized = next ? normalizeAccountNotificationUnread(next) : null;
+	if (normalized === null && currentAccount === null) return;
+	const serializedNext = normalized ? JSON.stringify(normalized) : null;
+	if (normalized && currentAccount && pakkiStorage.getItem('account') === serializedNext && JSON.stringify(currentAccount) === serializedNext) {
 		return;
 	}
 	const prevAccountId = currentAccount?.id ?? null;
-	currentAccount = next;
+	currentAccount = normalized;
 	if (serializedNext !== null) {
 		pakkiStorage.setItem('account', serializedNext);
 	} else {
 		pakkiStorage.removeItem('account');
 	}
-	if (prevAccountId && prevAccountId !== next?.id) {
+	if (prevAccountId && prevAccountId !== normalized?.id) {
 		pauseNoteReactionOutboxInMemory(prevAccountId);
 	}
 	emitSessionChange();
@@ -156,11 +177,12 @@ export function setAccount(next: AccountWithToken | null): void {
 
 export function patchAccount(partial: Partial<AccountWithToken>): void {
 	if (isSigningOut() || !currentAccount) return;
-	const entries = Object.entries(partial) as [keyof AccountWithToken, AccountWithToken[keyof AccountWithToken]][];
+	const normalized = normalizeAccountNotificationUnread(partial);
+	const entries = Object.entries(normalized) as [keyof AccountWithToken, AccountWithToken[keyof AccountWithToken]][];
 	if (!entries.some(([key, value]) => !Object.is(currentAccount![key], value))) {
 		return;
 	}
-	currentAccount = { ...currentAccount, ...partial };
+	currentAccount = { ...currentAccount, ...normalized };
 	pakkiStorage.setItemAsJson('account', currentAccount);
 	emitSessionChange();
 }

@@ -218,7 +218,7 @@ function createHarness() {
 		NoteEntityService: { packMany: async () => [] },
 		PageEntityService: { pack: async () => null },
 		AnnouncementService: { getUnreadAnnouncements: async () => [] },
-		ChatService: { hasUnreadMessages: async () => false },
+		ChatService: { hasUnreadMessages: async () => false, hasUnreadDirectMessages: async () => false },
 		UtilityService: {},
 		IdService: { parse: () => ({ date: new Date('2025-01-01T00:00:00Z') }) },
 	};

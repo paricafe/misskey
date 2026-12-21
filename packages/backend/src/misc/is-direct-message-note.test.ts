@@ -6,6 +6,7 @@
 import { DataSource } from 'typeorm';
 import { describe, expect, test } from 'vitest';
 import {
+	canTokenReadDirectMessages,
 	excludeDirectMessages,
 	getDirectMessageConversationKey,
 	getDirectMessageParticipantIds,
@@ -96,5 +97,13 @@ describe('is-direct-message-note', () => {
 		expect(sql).toContain("note.visibility != 'specified'");
 		expect(sql).toContain('note.channelId IS NOT NULL');
 		expect(sql).toContain('cardinality(array_remove(note.visibleUserIds, note.userId)) = 0');
+	});
+
+	test('restricts direct message access for app tokens without read:account permission', () => {
+		expect(canTokenReadDirectMessages(null)).toBe(true);
+		expect(canTokenReadDirectMessages(undefined)).toBe(true);
+		expect(canTokenReadDirectMessages({ permission: ['read:account'] })).toBe(true);
+		expect(canTokenReadDirectMessages({ permission: ['write:notes', 'read:drive'] })).toBe(false);
+		expect(canTokenReadDirectMessages({ permission: [] })).toBe(false);
 	});
 });

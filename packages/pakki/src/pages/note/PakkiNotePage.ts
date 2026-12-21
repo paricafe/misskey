@@ -363,7 +363,7 @@ function PakkiNotePageInner({
 		endpoint: 'users/notes',
 		initialLimit: 10,
 		initialId: noteId,
-		params: () => (note ? { userId: note.userId } : {}),
+		params: () => (note ? { userId: note.userId, excludeDirectMessages: true } : {}),
 		reloadKey: `${noteId}:${note?.userId ?? ''}`,
 		enabled: !mock && showPrev === 'user' && note != null,
 	});
@@ -373,7 +373,7 @@ function PakkiNotePageInner({
 		initialLimit: 10,
 		initialId: noteId,
 		initialDirection: 'newer',
-		params: () => (note ? { userId: note.userId } : {}),
+		params: () => (note ? { userId: note.userId, excludeDirectMessages: true } : {}),
 		reloadKey: `${noteId}:${note?.userId ?? ''}`,
 		enabled: !mock && showNext === 'user' && note != null,
 	});

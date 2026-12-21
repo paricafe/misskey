@@ -132,7 +132,7 @@ export const navbarItemDef = reactive<{
 		icon: 'ti ti-messages',
 		to: '/chat',
 		show: computed(() => $i != null && ($i.policies.chatAvailability !== 'unavailable' || instance.federation !== 'none')),
-		indicated: computed(() => $i != null && $i.hasUnreadChatMessages),
+		indicated: computed(() => $i != null && ($i.hasUnreadChatMessages || Boolean($i.hasUnreadDirectMessages))),
 	},
 	achievements: {
 		title: i18n.ts.achievements,

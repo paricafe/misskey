@@ -26,6 +26,9 @@ defineProps<{
 
 const paginator = markRaw(new Paginator('notes/mentions', {
 	limit: 10,
+	params: {
+		excludeDirectMessages: true,
+	},
 	useShallowRef: true,
 }));
 

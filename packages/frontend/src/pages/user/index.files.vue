@@ -45,6 +45,7 @@ onMounted(() => {
 		userId: props.user.id,
 		withFiles: true,
 		limit: 10,
+		excludeDirectMessages: true,
 	}).then(_notes => {
 		notes.value = _notes;
 		fetching.value = false;

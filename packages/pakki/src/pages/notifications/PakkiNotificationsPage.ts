@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi, sendPakkiStream } from '../../core/api-client.js';
 import { ingestPakkiNotes, visiblePageItems } from '../../core/entity-store.js';
+import { isDirectMessageNote } from '../chat/pakki-chat-route.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
@@ -136,8 +137,8 @@ export function PakkiStreamingNotificationsTimeline({
 		endpoint,
 		initialLimit: NOTIFICATION_PAGE_LIMIT,
 		params: () => (excludeTypesRef.current && excludeTypesRef.current.length > 0
-			? { excludeTypes: excludeTypesRef.current }
-			: {}),
+			? { excludeTypes: excludeTypesRef.current, excludeDirectMessages: true }
+			: { excludeDirectMessages: true }),
 		reloadKey: `${userIdKey}:${excludeKey}`,
 		onItemsFetched: (items) => {
 			const notes: Misskey.entities.Note[] = [];
@@ -228,6 +229,7 @@ export function PakkiStreamingNotificationsTimeline({
 		const onNotification = (payload: unknown) => {
 			if (!payload || typeof payload !== 'object') return;
 			const notification = payload as Misskey.entities.Notification;
+			if ('note' in notification && isDirectMessageNote(notification.note)) return;
 			if ('note' in notification && notification.note) {
 				ingestPakkiNotes([notification.note]);
 			}
@@ -369,7 +371,7 @@ export function PakkiStreamingNotificationsTimeline({
 }
 
 function PakkiNotificationsNotesTab({ direct }: { direct: boolean }) {
-	const params = useMemo(() => direct ? { receivedOnly: true } : {}, [direct]);
+	const params = useMemo(() => direct ? { receivedOnly: true } : { excludeDirectMessages: true }, [direct]);
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: direct ? 'notes/direct-messages' : 'notes/mentions',
 		initialLimit: 10,

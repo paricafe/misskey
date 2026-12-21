@@ -174,6 +174,7 @@ export function PakkiChannelPage({
 		params: () => ({
 			query: committedSearch?.query ?? '',
 			channelId: channel?.id ?? decodedId,
+			excludeDirectMessages: true,
 		}),
 	});
 

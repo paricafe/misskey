@@ -203,9 +203,15 @@ export class ReactionService {
 			userId: user.id,
 		});
 
-		if (note.userHost === null && !isDirectMessageNote(note)) {
+		if (note.userHost === null) {
 			const isThreadMuted = await this.noteThreadMutingsRepository.exists({ where: { userId: note.userId, threadId: note.threadId ?? note.id } });
-			if (!isThreadMuted) this.notificationService.createNotification(note.userId, 'reaction', { noteId: note.id, reaction }, user.id);
+			if (!isThreadMuted) {
+				if (isDirectMessageNote(note)) {
+					this.notificationService.createNotification(note.userId, 'reaction', { noteId: note.id, reaction }, user.id, { isDirectMessage: true });
+				} else {
+					this.notificationService.createNotification(note.userId, 'reaction', { noteId: note.id, reaction }, user.id);
+				}
+			}
 		}
 
 		if (this.userEntityService.isLocalUser(user) && !note.localOnly) {

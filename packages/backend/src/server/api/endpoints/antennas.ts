@@ -134,7 +134,7 @@ export const antennasEndpoints = {
 			noSuchAntenna: err('NO_SUCH_ANTENNA', 'No such antenna.', '850926e0-fd3b-49b6-b69a-b28a5dbd82fe'),
 		},
 		res: s.arr(s.ref('Note')),
-	}, p.paged({ antennaId: p.id() }, ['antennaId']), async (ps, me, ctx, ext) => {
+	}, p.paged({ antennaId: p.id(), excludeDirectMessages: p.bool({ default: false }) }, ['antennaId']), async (ps, me, ctx, ext) => {
 		const untilId = ps.untilId ?? (ps.untilDate ? ctx.idService.gen(ps.untilDate!) : null);
 		const sinceId = ps.sinceId ?? (ps.sinceDate ? ctx.idService.gen(ps.sinceDate!) : null);
 
@@ -157,45 +157,50 @@ export const antennasEndpoints = {
 			ctx.globalEventService.publishInternalEvent('antennaUpdated', antenna);
 		}
 
-		let noteIds = await ctx.fanoutTimelineService.get(`antennaTimeline:${antenna.id}`, untilId, sinceId);
-		noteIds = noteIds.slice(0, ps.limit);
-		if (noteIds.length === 0) {
+		const allNoteIds = await ctx.fanoutTimelineService.get(`antennaTimeline:${antenna.id}`, untilId, sinceId);
+		if (allNoteIds.length === 0) {
 			return [];
 		}
-
-		const query = ctx.notesRepository.createQueryBuilder('note')
-			.where('note.id IN (:...noteIds)', { noteIds: noteIds })
-			.innerJoinAndSelect('note.user', 'user')
-			.leftJoinAndSelect('note.reply', 'reply')
-			.leftJoinAndSelect('note.renote', 'renote')
-			.leftJoinAndSelect('reply.user', 'replyUser')
-			.leftJoinAndSelect('renote.user', 'renoteUser');
 
 		const mutingChannelIds = await ctx.channelMutingService
 			.list({ requestUserId: me.id }, { idOnly: true })
 			.then(x => x.map(x => x.id));
-		if (mutingChannelIds.length > 0) {
-			query.andWhere(new Brackets(qb => {
-				qb.orWhere('note.channelId IS NULL');
-				qb.orWhere('note.channelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
-			}));
-			query.andWhere(new Brackets(qb => {
-				qb.orWhere('note.renoteChannelId IS NULL');
-				qb.orWhere('note.renoteChannelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
-			}));
+
+		const ascending = sinceId != null && untilId == null;
+		const batchSize = Math.max(ps.limit, 32);
+		const collected = [];
+
+		for (let offset = 0; offset < allNoteIds.length && collected.length < ps.limit; offset += batchSize) {
+			const batchIds = allNoteIds.slice(offset, offset + batchSize);
+			const query = ctx.notesRepository.createQueryBuilder('note')
+				.where('note.id IN (:...noteIds)', { noteIds: batchIds })
+				.innerJoinAndSelect('note.user', 'user')
+				.leftJoinAndSelect('note.reply', 'reply')
+				.leftJoinAndSelect('note.renote', 'renote')
+				.leftJoinAndSelect('reply.user', 'replyUser')
+				.leftJoinAndSelect('renote.user', 'renoteUser');
+
+			if (mutingChannelIds.length > 0) {
+				query.andWhere(new Brackets(qb => {
+					qb.orWhere('note.channelId IS NULL');
+					qb.orWhere('note.channelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
+				}));
+				query.andWhere(new Brackets(qb => {
+					qb.orWhere('note.renoteChannelId IS NULL');
+					qb.orWhere('note.renoteChannelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
+				}));
+			}
+
+			ctx.queryService.generateVisibilityQuery(query, me);
+			if (ps.excludeDirectMessages) excludeDirectMessages(query);
+			ctx.queryService.generateBaseNoteFilteringQuery(query, me);
+
+			const batchNotes = await query.getMany();
+			batchNotes.sort((a, b) => ascending ? (a.id < b.id ? -1 : 1) : (a.id > b.id ? -1 : 1));
+			collected.push(...batchNotes);
 		}
 
-		ctx.queryService.generateVisibilityQuery(query, me);
-		excludeDirectMessages(query);
-		ctx.queryService.generateBaseNoteFilteringQuery(query, me);
-
-		const notes = await query.getMany();
-		if (sinceId != null && untilId == null) {
-			notes.sort((a, b) => a.id < b.id ? -1 : 1);
-		} else {
-			notes.sort((a, b) => a.id > b.id ? -1 : 1);
-		}
-
+		const notes = collected.slice(0, ps.limit);
 		return await ctx.noteEntityService.packMany(notes, me);
 	}),
 	'antennas/remove-note': defineEndpoint({

@@ -5,7 +5,7 @@
 
 import { URLSearchParams } from 'node:url';
 import { Brackets } from 'typeorm';
-import { excludeDirectMessages } from '@/misc/is-direct-message-note.js';
+import { canTokenReadDirectMessages, excludeDirectMessages } from '@/misc/is-direct-message-note.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import { safeForSql } from '@/misc/safe-for-sql.js';
@@ -100,6 +100,7 @@ export const notesSearchEndpoints = {
 	}, p.paged({
 		following: p.bool({ default: false }),
 		visibility: p.str(),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, []), async (ps, me, ctx) => {
 		const followingQuery = ctx.followingsRepository.createQueryBuilder('following')
 			.select('following.followeeId')
@@ -119,7 +120,7 @@ export const notesSearchEndpoints = {
 			.leftJoinAndSelect('renote.user', 'renoteUser');
 
 		ctx.queryService.generateVisibilityQuery(query, me);
-		excludeDirectMessages(query);
+		if (ps.excludeDirectMessages) excludeDirectMessages(query);
 		ctx.queryService.generateBaseNoteFilteringQuery(query, me);
 		ctx.queryService.generateMutedNoteThreadQuery(query, me);
 
@@ -249,6 +250,7 @@ export const notesSearchEndpoints = {
 		host: p.str({ description: 'The local host is represented with `.`.' }),
 		userId: p.idN({ default: null }),
 		channelId: p.idN({ default: null }),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, ['query']), async (ps, me, ctx, ext) => {
 		const untilId = ps.untilId ?? (ps.untilDate ? ctx.idService.gen(ps.untilDate!) : undefined);
 		const sinceId = ps.sinceId ?? (ps.sinceDate ? ctx.idService.gen(ps.sinceDate!) : undefined);
@@ -264,6 +266,7 @@ export const notesSearchEndpoints = {
 			host: ps.host,
 			rangeStartAt: ps.rangeStartAt,
 			rangeEndAt: ps.rangeEndAt,
+			excludeDirectMessages: ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token),
 		}, {
 			untilId: untilId,
 			sinceId: sinceId,

@@ -369,7 +369,7 @@ describe('PakkiTimelinePage feed resolution & filters', () => {
 		});
 		expect(home.endpoint).toBe('notes/timeline');
 		expect(home.channel).toBe('homeTimeline');
-		expect(home.apiParams).toEqual({ withRenotes: true });
+		expect(home.apiParams).toEqual({ withRenotes: true, excludeDirectMessages: true });
 
 		const localMutual = resolvePakkiTimelineFeed({
 			rawSrc: 'local',
@@ -424,7 +424,7 @@ describe('PakkiTimelinePage feed resolution & filters', () => {
 		});
 		expect(listFeed.endpoint).toBe('notes/user-list-timeline');
 		expect(listFeed.channel).toBe('userList');
-		expect(listFeed.apiParams).toEqual({ listId: 'l1', withRenotes: false, withFiles: true });
+		expect(listFeed.apiParams).toEqual({ listId: 'l1', withRenotes: false, withFiles: true, excludeDirectMessages: true });
 		expect(listFeed.channelParams).toEqual({ listId: 'l1', withRenotes: false, withFiles: true });
 
 		const antennaMissing = resolvePakkiTimelineFeed({

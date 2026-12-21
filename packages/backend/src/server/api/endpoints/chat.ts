@@ -140,8 +140,10 @@ export const chatEndpoints = {
 		await ctx.chatService.readUserChatMessage(me.id, other.id);
 		return await ctx.chatEntityService.packMessagesLiteFor1on1(messages);
 	}),
-	'chat/read-all': defineEndpoint({ tags: ['chat'], requireCredential: true, kind: 'write:chat', errors: {} }, p.obj({}), async (_ps, me, ctx) => {
-		await ctx.chatService.readAllChatMessages(me.id);
+	'chat/read-all': defineEndpoint({ tags: ['chat'], requireCredential: true, kind: 'write:chat', errors: {} }, p.obj({
+		includeDirectMessages: p.bool({ default: false }),
+	}), async (ps, me, ctx) => {
+		await ctx.chatService.readAllChatMessages(me.id, ps.includeDirectMessages);
 	}),
 	'chat/rooms/create': defineEndpoint({
 		tags: ['chat'], requireCredential: true, prohibitMoved: true, kind: 'write:chat', limit: { duration: ms('1day'), max: 10 },

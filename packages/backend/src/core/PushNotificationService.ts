@@ -10,6 +10,7 @@ import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { getNoteSummary } from '@/misc/get-note-summary.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import type { MiMeta, MiSwSubscription, SwSubscriptionsRepository } from '@/models/_.js';
 import { bindThis } from '@/decorators.js';
 import { RedisKVCache } from '@/misc/cache.js';
@@ -22,17 +23,20 @@ type PushNotificationsTypes = {
 	newChatMessage: Packed<'ChatMessage'>;
 };
 
-function truncateBody<T extends keyof PushNotificationsTypes>(type: T, body: PushNotificationsTypes[T]): PushNotificationsTypes[T] {
+export function truncateBody<T extends keyof PushNotificationsTypes>(type: T, body: PushNotificationsTypes[T]): PushNotificationsTypes[T] {
 	if (typeof body !== 'object') return body;
 	return {
 		...body,
 		...(('note' in body && body.note) ? {
 			note: {
 				...body.note,
-				text: getNoteSummary(('type' in body && body.type === 'renote') ? body.note.renote as Packed<'Note'> : body.note),
+				text: isDirectMessageNote(body.note)
+					? ''
+					: getNoteSummary(('type' in body && body.type === 'renote' && body.note.renote) ? body.note.renote : body.note),
 				cw: undefined,
 				reply: undefined,
 				renote: undefined,
+				threadRoot: undefined,
 				user: type === 'notification' ? undefined as any : body.note.user,
 			},
 		} : {}),

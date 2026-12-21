@@ -39,6 +39,15 @@ export function getDirectMessageParticipantIds(
 	return [...seen].sort();
 }
 
+export function isDirectMessageNote(
+	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds' | 'channelId'> | null | undefined,
+): boolean {
+	return note != null
+		&& note.channelId == null
+		&& note.visibility === 'specified'
+		&& (note.visibleUserIds ?? []).some((id) => id !== note.userId);
+}
+
 export function getDirectMessageOtherIds(
 	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
 	myUserId: string,

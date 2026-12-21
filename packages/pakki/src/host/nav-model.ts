@@ -267,7 +267,7 @@ export function buildNavItems(
 			label: i18n.ts.directMessage_short,
 			icon: 'ti ti-messages',
 			to: '/chat',
-			indicated: Boolean(currentUser.hasUnreadChatMessages),
+			indicated: Boolean(currentUser.hasUnreadChatMessages || currentUser.hasUnreadDirectMessages),
 		}] : []),
 		{ id: 'profile', label: i18n.ts.profile, icon: 'ti ti-user', to: `/@${currentUser.username}` },
 		{ id: 'lists', label: i18n.ts.lists, icon: 'ti ti-list', to: '/my/lists', group: 'feeds' },

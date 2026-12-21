@@ -64,7 +64,6 @@ export class NotificationEntityService implements OnModuleInit {
 				: await this.noteEntityService.pack(notification.noteId, { id: meId }, { detail: true }))
 			: undefined;
 		if (needsNote && !noteIfNeed) return null;
-		if (hint == null && noteIfNeed && isDirectMessageNote(noteIfNeed)) return null;
 
 		const needsUser = 'notifierId' in notification;
 		const userIfNeed = needsUser
@@ -112,7 +111,11 @@ export class NotificationEntityService implements OnModuleInit {
 		});
 	}
 
-	async #packManyInternal<T extends MiNotification | MiGroupedNotification>(notifications: T[], meId: MiUser['id']): Promise<T[]> {
+	async #packManyInternal<T extends MiNotification | MiGroupedNotification>(
+		notifications: T[],
+		meId: MiUser['id'],
+		options?: { excludeDirectMessages?: boolean },
+	): Promise<T[]> {
 		if (notifications.length === 0) return [];
 		const filtered = await this.#filterValidNotifier(notifications, meId);
 		let validNotifications = filtered.notifications;
@@ -130,7 +133,8 @@ export class NotificationEntityService implements OnModuleInit {
 				? this.followRequestsRepository.find({ where: { followeeId: meId, followerId: In(requesterIds) }, select: { followerId: true } })
 				: Promise.resolve([]),
 		]);
-		const packedNotes = indexBy(await this.noteEntityService.packMany(notes.filter(n => !isDirectMessageNote(n)), { id: meId }, { detail: true }), p => p.id);
+		const visibleNotes = options?.excludeDirectMessages ? notes.filter(n => !isDirectMessageNote(n)) : notes;
+		const packedNotes = indexBy(await this.noteEntityService.packMany(visibleNotes, { id: meId }, { detail: true }), p => p.id);
 		validNotifications = validNotifications.filter(x => !('noteId' in x) || packedNotes.has(x.noteId));
 		if (followRequestNotifications.length > 0) {
 			const activeRequesterIds = new Set(activeReqs.map(r => r.followerId));
@@ -165,8 +169,8 @@ export class NotificationEntityService implements OnModuleInit {
 		return this.#packInternal(src, meId, options, hint);
 	}
 
-	@bindThis public packMany(notifications: MiNotification[], meId: MiUser['id']): Promise<MiNotification[]> { return this.#packManyInternal(notifications, meId); }
-	@bindThis public packGroupedMany(notifications: MiGroupedNotification[], meId: MiUser['id']): Promise<MiGroupedNotification[]> { return this.#packManyInternal(notifications, meId); }
+	@bindThis public packMany(notifications: MiNotification[], meId: MiUser['id'], options?: { excludeDirectMessages?: boolean }): Promise<MiNotification[]> { return this.#packManyInternal(notifications, meId, options); }
+	@bindThis public packGroupedMany(notifications: MiGroupedNotification[], meId: MiUser['id'], options?: { excludeDirectMessages?: boolean }): Promise<MiGroupedNotification[]> { return this.#packManyInternal(notifications, meId, options); }
 
 	#validateNotifier<T extends MiNotification | MiGroupedNotification>(
 		notification: T,

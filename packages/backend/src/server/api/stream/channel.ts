@@ -23,6 +23,7 @@ export default abstract class Channel {
 	public static readonly kind: string | null;
 
 	protected get user() { return this.connection.user; }
+	protected get token() { return this.connection.token; }
 	protected get userProfile() { return this.connection.userProfile; }
 	protected get following() { return this.connection.following; }
 	protected get userIdsWhoMeMuting() { return this.connection.userIdsWhoMeMuting; }

@@ -14,6 +14,7 @@ import { RoleService } from '@/core/RoleService.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { isQuotePacked, isRenotePacked } from '@/misc/is-renote.js';
+import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isInstanceMuted } from '@/misc/is-instance-muted.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
@@ -435,6 +436,7 @@ export class HashtagChannel extends NoteStreamChannel {
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
+		if (!canTokenReadDirectMessages(this.token) && isDirectMessageNote(note)) return;
 		const noteTags = note.tags ? note.tags.map((t: string) => t.toLowerCase()) : [];
 		if (!this.q.some(tags => tags.every(tag => noteTags.includes(tag)))) return;
 		if (this.isNoteVisibleForMe(note) && !this.isBlockedBySignin(note) && !this.isNoteMutedOrBlocked(note)) await this.deliverNote(note);

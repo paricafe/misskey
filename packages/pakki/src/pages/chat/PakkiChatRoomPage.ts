@@ -250,7 +250,7 @@ function ChatRoom({
 	const viewerName = viewer?.name ?? null;
 	const viewerUsername = viewer?.username ?? '';
 	const viewerAvatarUrl = viewer?.avatarUrl ?? '';
-	const viewerHasUnreadChatMessages = Boolean(viewer?.hasUnreadChatMessages);
+	const viewerHasUnreadChatMessages = Boolean(viewer?.hasUnreadChatMessages || viewer?.hasUnreadDirectMessages);
 	const viewerEntity = useMemo(() => (
 		viewerId != null
 			? viewerToUserLite({

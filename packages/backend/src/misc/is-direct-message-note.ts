@@ -30,6 +30,10 @@ export function getDirectMessageConversationKey(note: NoteVisibility, viewerId: 
 export const isDirectMessageNote = (note: NoteVisibility): boolean =>
 	note.channelId == null && note.visibility === 'specified' && getSpecifiedOtherRecipientIds(note).length >= 1;
 
+export function canTokenReadDirectMessages(token?: { permission?: readonly string[] } | null): boolean {
+	return token == null || (token.permission?.includes('read:account') ?? false);
+}
+
 export function excludeDirectMessages(query: SelectQueryBuilder<any>, alias = 'note'): void {
 	query.andWhere(new Brackets(qb => {
 		qb.where(`${alias}.visibility != 'specified'`)

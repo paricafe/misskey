@@ -330,7 +330,7 @@ test('since_id returns the newest newer page, min_id returns the nearest newer p
 	for (let id = 1; id <= 120; id++) f.notes.push(note(String(id).padStart(3, '0')));
 	const newest = await f.request('GET', '/api/v1/timelines/home?since_id=050&limit=3');
 	assert.deepEqual(newest.json().map((item: Json) => item.id), ['120', '119', '118']);
-	assert.deepEqual(f.calls.find(call => call.endpoint === 'notes/timeline')?.body, { limit: 3, withFiles: false });
+	assert.deepEqual(f.calls.find(call => call.endpoint === 'notes/timeline')?.body, { limit: 3, withFiles: false, excludeDirectMessages: true });
 	assert.deepEqual((await f.request('GET', '/api/v1/timelines/home?min_id=050&limit=3')).json().map((item: Json) => item.id), ['053', '052', '051']);
 	assert.deepEqual((await f.request('GET', '/api/v1/timelines/home?max_id=070&since_id=050&limit=3')).json().map((item: Json) => item.id), ['069', '068', '067']);
 	for (let id = 1; id <= 6; id++) f.followers.push({ id: `r${id}`, follower: user(`account${7 - id}`) });

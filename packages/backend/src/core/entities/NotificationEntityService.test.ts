@@ -107,7 +107,7 @@ describe('NotificationEntityService followeeId filtering and notifier reuse', ()
 		expect(userEntityService.packMany).toHaveBeenCalledTimes(1);
 	});
 
-	test('filters direct message notifications (1v1 and group) in packMany while keeping ordinary notifications', async () => {
+	test('keeps direct message notifications by default in packMany and filters them when excludeDirectMessages is true', async () => {
 		const users = [
 			{ id: 'requester', isSuspended: false, host: null },
 			{ id: 'liker', isSuspended: false, host: null },
@@ -151,7 +151,10 @@ describe('NotificationEntityService followeeId filtering and notifier reuse', ()
 			{ id: 'n-group', createdAt: '2026-01-01T00:00:03.000Z', type: 'mention', notifierId: 'remote-carol', noteId: 'note-group' },
 		];
 
-		const packed = await service.packMany(notifications, 'user-a');
-		expect(packed.map(x => x.id)).toEqual(['n-public']);
+		const packedAll = await service.packMany(notifications, 'user-a');
+		expect(packedAll.map(x => x.id)).toEqual(['n-public', 'n-remote-dm', 'n-local-dm', 'n-group']);
+
+		const packedFiltered = await service.packMany(notifications, 'user-a', { excludeDirectMessages: true });
+		expect(packedFiltered.map(x => x.id)).toEqual(['n-public']);
 	});
 });

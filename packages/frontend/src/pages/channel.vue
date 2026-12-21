@@ -329,6 +329,7 @@ async function search() {
 		params: {
 			query: query,
 			channelId: channel.value.id,
+			excludeDirectMessages: true,
 		},
 	}));
 

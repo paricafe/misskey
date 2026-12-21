@@ -90,6 +90,7 @@ const prevUserPaginator = markRaw(new Paginator('users/notes', {
 	useShallowRef: true,
 	computedParams: computed(() => note.value ? ({
 		userId: note.value.userId,
+		excludeDirectMessages: true,
 	}) : undefined),
 }));
 
@@ -100,6 +101,7 @@ const nextUserPaginator = markRaw(new Paginator('users/notes', {
 	useShallowRef: true,
 	computedParams: computed(() => note.value ? ({
 		userId: note.value.userId,
+		excludeDirectMessages: true,
 	}) : undefined),
 }));
 

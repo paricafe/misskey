@@ -226,12 +226,31 @@ export class UserEntityService implements OnModuleInit {
 	@bindThis public async getHasUnreadAntenna(_userId: MiUser['id']): Promise<boolean> { return false; }
 
 	@bindThis
-	public async getNotificationsInfo(userId: MiUser['id']): Promise<{ hasUnread: boolean; unreadCount: number }> {
+	public async getNotificationsInfo(userId: MiUser['id']): Promise<{ hasUnread: boolean; unreadCount: number; unreadNonDirectCount: number }> {
+		const key = `notificationTimeline:${userId}`;
 		const latestReadId = await this.redisClient.get(`latestReadNotification:${userId}`);
-		const unreadCount = !latestReadId
-			? await this.redisClient.xlen(`notificationTimeline:${userId}`)
-			: Math.max(0, (await this.redisClient.xrevrange(`notificationTimeline:${userId}`, '+', latestReadId)).length - 1);
-		return { hasUnread: unreadCount > 0, unreadCount };
+		if (typeof this.redisClient.xrevrange !== 'function') {
+			const unreadCount = await this.redisClient.xlen(key);
+			return { hasUnread: unreadCount > 0, unreadCount, unreadNonDirectCount: unreadCount };
+		}
+		const rawEntries = !latestReadId
+			? await this.redisClient.xrevrange(key, '+', '-')
+			: (await this.redisClient.xrevrange(key, '+', latestReadId)).filter(([id]) => id !== latestReadId);
+		const unreadCount = rawEntries.length;
+		let unreadNonDirectCount = 0;
+		for (const [, fields] of rawEntries) {
+			const dataIdx = Array.isArray(fields) ? fields.indexOf('data') : -1;
+			const raw = dataIdx >= 0 ? fields[dataIdx + 1] : fields?.[1];
+			let isDirect = false;
+			if (typeof raw === 'string' && raw.includes('"isDirectMessage"')) {
+				try {
+					isDirect = (JSON.parse(raw) as { isDirectMessage?: unknown })?.isDirectMessage === true;
+				} catch {
+				}
+			}
+			if (!isDirect) unreadNonDirectCount++;
+		}
+		return { hasUnread: unreadCount > 0, unreadCount, unreadNonDirectCount };
 	}
 
 	@bindThis public getPendingReceivedFollowRequestsCount(userId: MiUser['id']): Promise<number> { return this.followRequestsRepository.countBy({ followeeId: userId }); }
@@ -326,7 +345,7 @@ export class UserEntityService implements OnModuleInit {
 		let memo: string | null = (isDetailed && meId && opts.userMemos) ? (opts.userMemos.get(user.id) ?? null) : null;
 		let pins: MiUserNotePining[] = (isDetailed && opts.pinNotes) ? (opts.pinNotes.get(user.id) ?? []) : [];
 		let unreadAnnouncements: Array<{ createdAt: string; [key: string]: any }> | null = null;
-		let notificationsInfo: { hasUnread: boolean; unreadCount: number } | null = null;
+		let notificationsInfo: { hasUnread: boolean; unreadCount: number; unreadNonDirectCount: number } | null = null;
 		const pendingReqCountPromise = isMe && isDetailed ? this.getPendingReceivedFollowRequestsCount(user.id) : null;
 
 		const needMod = iAmModerator === undefined;
@@ -469,6 +488,7 @@ export class UserEntityService implements OnModuleInit {
 				hasUnreadSpecifiedNotes: false,
 				hasUnreadMentions: false,
 				hasUnreadChatMessages: this.chatService.hasUnreadMessages(user.id),
+				hasUnreadDirectMessages: this.chatService.hasUnreadDirectMessages(user.id),
 				hasUnreadAnnouncement: unreadAnnouncements!.length > 0,
 				unreadAnnouncements,
 				hasUnreadAntenna: this.getHasUnreadAntenna(user.id),
@@ -477,6 +497,7 @@ export class UserEntityService implements OnModuleInit {
 				hasPendingReceivedFollowRequest: pendingReqCountPromise!.then(count => count > 0),
 				pendingReceivedFollowRequestsCount: pendingReqCountPromise!,
 				unreadNotificationsCount: notificationsInfo?.unreadCount,
+				unreadNonDirectNotificationsCount: notificationsInfo?.unreadNonDirectCount,
 				mutedWords: profile!.mutedWords,
 				hardMutedWords: profile!.hardMutedWords,
 				mutedInstances: profile!.mutedInstances,

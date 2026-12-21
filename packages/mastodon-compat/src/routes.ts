@@ -377,7 +377,8 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	add('GET', '/api/v1/accounts/:id/statuses', 'read:statuses', async c => {
 		const onlyMedia = boolean(c.query.only_media), excludeReplies = boolean(c.query.exclude_replies), excludeReblogs = boolean(c.query.exclude_reblogs);
 		const tagged = c.query.tagged ? string(c.query.tagged).replace(/^#/u, '').normalize('NFKC').toLowerCase() : '';
-		const matches = (item: Json) => (!excludeReplies || !item.replyId)
+		const matches = (item: Json) => !isDirectMessageNote(item)
+			&& (!excludeReplies || !item.replyId)
 			&& (!excludeReblogs || !item.renoteId || item.text || item.cw || array(item.files).length || item.poll)
 			&& (!onlyMedia || array(item.files).length)
 			&& (!tagged || array(item.tags).some((value: unknown) => typeof value === 'string' && value.normalize('NFKC').toLowerCase() === tagged));
@@ -387,7 +388,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		}
 		const needsScan = (onlyMedia && !excludeReplies) || Boolean(tagged);
 		if (!needsScan) {
-			const notes = await routes.readPage(c, 'users/notes', { userId: c.params.id, withReplies: !excludeReplies, withRenotes: !excludeReblogs, withFiles: onlyMedia && excludeReplies });
+			const notes = await routes.readPage(c, 'users/notes', { userId: c.params.id, withReplies: !excludeReplies, withRenotes: !excludeReblogs, withFiles: onlyMedia && excludeReplies, excludeDirectMessages: true });
 			return routes.page(c, notes, await routes.statuses(notes.filter(matches), c));
 		}
 		const targetLimit = integer(c.query.limit, 20, 1, 80);
@@ -404,6 +405,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 				withReplies: !excludeReplies,
 				withRenotes: !excludeReblogs,
 				withFiles: onlyMedia && excludeReplies,
+				excludeDirectMessages: true,
 			});
 			if (!rows.length) break;
 			const ordered = pageRows(rows, { ...cursorQuery, limit: batchSize }, item => string(item.id), batchSize, 80);
@@ -474,8 +476,8 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		const policies = await store.list<ListPolicy>('list-policy', c.userId);
 		const exclusiveListIds = policies.filter(entry => entry.value?.exclusive === true).map(entry => entry.key);
 		if (!exclusiveListIds.length) {
-			const notes = await routes.readPage(c, 'notes/timeline', { withFiles: onlyMedia });
-			const filtered = notes.filter(note => (!remote || note.user?.host) && (!onlyMedia || array(note.files).length));
+			const notes = await routes.readPage(c, 'notes/timeline', { withFiles: onlyMedia, excludeDirectMessages: true });
+			const filtered = notes.filter(note => !isDirectMessageNote(note) && (!remote || note.user?.host) && (!onlyMedia || array(note.files).length));
 			return routes.page(c, notes, await routes.statuses(filtered, c));
 		}
 		const excludedUserIds = new Set<string>();
@@ -497,15 +499,15 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		}));
 		const matches = (note: Json) => {
 			const authorId = typeof note.userId === 'string' ? note.userId : typeof note.user?.id === 'string' ? note.user.id : '';
-			return !excludedUserIds.has(authorId) && (!remote || Boolean(note.user?.host)) && (!onlyMedia || array(note.files).length > 0);
+			return !isDirectMessageNote(note) && !excludedUserIds.has(authorId) && (!remote || Boolean(note.user?.host)) && (!onlyMedia || array(note.files).length > 0);
 		};
-		const { scanned, matched } = await routes.scanTimelinePages(c, 'notes/timeline', { withFiles: onlyMedia }, matches);
+		const { scanned, matched } = await routes.scanTimelinePages(c, 'notes/timeline', { withFiles: onlyMedia, excludeDirectMessages: true }, matches);
 		return routes.page(c, scanned, await routes.statuses(matched, c));
 	});
 	add('GET', '/api/v1/timelines/list/:id', 'read:lists', async c => {
 		const onlyMedia = boolean(c.query.only_media);
-		const notes = await routes.readPage(c, 'notes/user-list-timeline', { listId: c.params.id, withFiles: onlyMedia });
-		const filtered = notes.filter(note => (!boolean(c.query.remote) || note.user?.host) && (!onlyMedia || array(note.files).length));
+		const notes = await routes.readPage(c, 'notes/user-list-timeline', { listId: c.params.id, withFiles: onlyMedia, excludeDirectMessages: true });
+		const filtered = notes.filter(note => !isDirectMessageNote(note) && (!boolean(c.query.remote) || note.user?.host) && (!onlyMedia || array(note.files).length));
 		return routes.page(c, notes, await routes.statuses(filtered, c));
 	});
 	add('GET', '/api/v1/timelines/public', 'read:statuses', async c => {

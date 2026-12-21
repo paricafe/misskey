@@ -167,7 +167,7 @@ describe('ReactionService conditional writes', () => {
 		expect(addDirectRecipe).toHaveBeenCalledTimes(2);
 	});
 
-	test('skips reaction notification for 1-on-1 federated direct messages while delivering federated Like', async () => {
+	test('creates reaction notification for 1-on-1 federated direct messages while delivering federated Like', async () => {
 		const { service, notification, renderer, manager } = createService();
 		const usersRepository = {
 			findBy: vi.fn().mockResolvedValue([{ id: 'remote-carol', host: 'remote.example' }]),
@@ -195,7 +195,7 @@ describe('ReactionService conditional writes', () => {
 			'❤️',
 		);
 
-		expect(notification.createNotification).not.toHaveBeenCalled();
+		expect(notification.createNotification).toHaveBeenCalledWith('local-alice', 'reaction', { noteId: 'note', reaction: '❤' }, 'remote-carol', { isDirectMessage: true });
 		expect(renderer.renderLike).not.toHaveBeenCalled();
 		expect(manager.execute).not.toHaveBeenCalled();
 
@@ -229,7 +229,7 @@ describe('ReactionService conditional writes', () => {
 		expect(localMgr.execute).toHaveBeenCalledOnce();
 	});
 
-	test('skips reaction notification for local multi-user DMs and never sends followers Undo on specified notes', async () => {
+	test('creates standard reaction notification for specified DMs and never sends followers Undo on specified notes', async () => {
 		const { service, repository, notification, renderer, manager } = createService();
 		const usersRepository = {
 			findBy: vi.fn().mockResolvedValue([{ id: 'remote-carol', host: 'remote.example' }]),
@@ -258,7 +258,7 @@ describe('ReactionService conditional writes', () => {
 			} as never,
 			'❤️',
 		);
-		expect(notification.createNotification).not.toHaveBeenCalled();
+		expect(notification.createNotification).toHaveBeenCalledWith('local-alice', 'reaction', { noteId: 'note', reaction: '❤' }, 'local-bob', { isDirectMessage: true });
 
 		await service.delete(
 			{ id: 'local-alice', host: null, isBot: false },

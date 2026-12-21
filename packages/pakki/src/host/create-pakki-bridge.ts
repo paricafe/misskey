@@ -284,6 +284,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				hasUnreadNotification: Boolean(account.hasUnreadNotification),
 				unreadNotificationsCount: account.unreadNotificationsCount,
 				hasUnreadChatMessages: Boolean(account.hasUnreadChatMessages),
+				hasUnreadDirectMessages: Boolean(account.hasUnreadDirectMessages),
 				hasUnreadAnnouncement: Boolean(account.hasUnreadAnnouncement),
 				noteEachClipsLimit: account.policies?.noteEachClipsLimit ?? 0,
 				pinnedPageId: account.pinnedPageId ?? null,
@@ -798,7 +799,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			});
 		},
 		markChatMessagesReadLocally: () => {
-			patchAccount({ hasUnreadChatMessages: false });
+			patchAccount({ hasUnreadChatMessages: false, hasUnreadDirectMessages: false });
 		},
 		openAbuseReport: (user, initialComment) => runLazyPakkiOverlayExclusive('bridge:openAbuseReport', async () => {
 			const mod = await loadOverlayModule(() => import('@/overlays/PakkiAbuseReportDialog.js'));

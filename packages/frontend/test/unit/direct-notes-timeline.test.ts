@@ -59,6 +59,7 @@ describe('direct notes and mentions', () => {
 			const [endpoint, params] = vi.mocked(misskeyApi).mock.calls[0];
 			expect(endpoint).toBe(src === 'directs' ? 'notes/direct-messages' : 'notes/mentions');
 			if (src === 'directs') expect(params).toMatchObject({ receivedOnly: true });
+			else expect(params).toMatchObject({ excludeDirectMessages: true });
 		} finally {
 			app.unmount();
 		}

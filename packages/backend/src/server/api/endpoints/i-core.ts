@@ -6,6 +6,8 @@
 import * as mfm from 'mfm-js';
 import ms from 'ms';
 import RE2 from 're2';
+import { In } from 'typeorm';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { RolePolicies } from '@/core/RoleService.js';
 import * as Acct from '@/misc/acct.js';
 import { extractCustomEmojisFromMfm, extractCustomEmojisFromProfileFields } from '@/misc/extract-custom-emojis-from-mfm.js';
@@ -16,7 +18,7 @@ import { normalizeTag } from '@/misc/normalize-tag.js';
 import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { notificationRecieveConfig } from '@/models/json-schema/user.js';
-import { MiGroupedNotification } from '@/models/Notification.js';
+import type { MiGroupedNotification, MiNotification } from '@/models/Notification.js';
 import { birthdaySchema, descriptionSchema, fieldNameSchema, fieldValueSchema, followedMessageSchema, locationSchema, MiRemoteUser, nameSchema, type MiLocalUser, type MiUser } from '@/models/User.js';
 import { ACHIEVEMENT_TYPES } from '@/models/UserProfile.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
@@ -31,18 +33,61 @@ const FOLLOW_APPROVAL_MAX_SECONDS = 30 * 24 * 60 * 60;
 
 async function fetchNotificationsPage<T extends typeof groupedNotificationTypes[number] | typeof notificationTypes[number]>(
 	ctx: BackendContext,
-	ps: { sinceId?: string | null; untilId?: string | null; sinceDate?: number | null; untilDate?: number | null; limit: number; markAsRead: boolean; includeTypes?: string[]; excludeTypes?: string[] },
+	ps: { sinceId?: string | null; untilId?: string | null; sinceDate?: number | null; untilDate?: number | null; limit: number; markAsRead: boolean; includeTypes?: string[]; excludeTypes?: string[]; excludeDirectMessages?: boolean },
 	me: MiLocalUser,
 ) {
 	if (ps.includeTypes?.length === 0 || notificationTypes.every(type => ps.excludeTypes?.includes(type))) return null;
 	const { sinceId, untilId } = pageBounds(ps, ctx);
 	const filterKnown = (list?: string[]) => list?.filter(t => !obsoleteNotificationTypes.includes(t as any)) as T[] | undefined;
-	const notifications = await ctx.notificationService.getNotifications(me.id, {
-		sinceId: sinceId ?? undefined, untilId: untilId ?? undefined, limit: ps.limit,
-		includeTypes: filterKnown(ps.includeTypes), excludeTypes: filterKnown(ps.excludeTypes),
-	});
-	if (ps.markAsRead && notifications.length > 0) ctx.notificationService.readAllNotification(me.id);
-	return notifications;
+	const includeTypes = filterKnown(ps.includeTypes);
+	const excludeTypes = filterKnown(ps.excludeTypes);
+
+	if (!ps.excludeDirectMessages) {
+		const notifications = await ctx.notificationService.getNotifications(me.id, {
+			sinceId: sinceId ?? undefined, untilId: untilId ?? undefined, limit: ps.limit,
+			includeTypes, excludeTypes,
+		});
+		if (ps.markAsRead && notifications.length > 0) ctx.notificationService.readAllNotification(me.id);
+		return notifications;
+	}
+
+	const ascending = Boolean(sinceId && !untilId);
+	let cursorSince = sinceId ?? undefined;
+	let cursorUntil = untilId ?? undefined;
+	const batchSize = Math.max(ps.limit, 64);
+	const collected: MiNotification[] = [];
+	const maxScans = 10;
+
+	for (let scan = 0; scan < maxScans && collected.length < ps.limit; scan++) {
+		const batch = await ctx.notificationService.getNotifications(me.id, {
+			sinceId: cursorSince, untilId: cursorUntil, limit: batchSize,
+			includeTypes, excludeTypes,
+		});
+		if (batch.length === 0) break;
+
+		const noteIds = [...new Set(batch.map(n => ('noteId' in n ? n.noteId : null)).filter((id): id is string => id != null))];
+		let dmNoteIds = new Set<string>();
+		if (noteIds.length > 0) {
+			const notes = await ctx.notesRepository.find({
+				where: { id: In(noteIds) },
+				select: { id: true, userId: true, visibility: true, visibleUserIds: true, channelId: true },
+			});
+			dmNoteIds = new Set(notes.filter(isDirectMessageNote).map(n => n.id));
+		}
+
+		for (const n of batch) {
+			if ('noteId' in n && n.noteId != null && dmNoteIds.has(n.noteId)) continue;
+			collected.push(n);
+			if (collected.length >= ps.limit) break;
+		}
+		if (batch.length < batchSize) break;
+		const lastId = batch[batch.length - 1].id;
+		if (ascending) cursorSince = lastId;
+		else cursorUntil = lastId;
+	}
+
+	if (ps.markAsRead && collected.length > 0) ctx.notificationService.readAllNotification(me.id);
+	return collected;
 }
 
 export const iCoreEndpoints = {
@@ -104,9 +149,14 @@ export const iCoreEndpoints = {
 		markAsRead: p.bool({ default: true }),
 		includeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
 		excludeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, []), async (ps, me, ctx) => {
 		const notifications = await fetchNotificationsPage<typeof groupedNotificationTypes[number]>(ctx, ps, me);
-		if (!notifications || notifications.length === 0) return [];
+		if (!notifications) return [];
+		if (notifications.length === 0) {
+			if (ps.markAsRead) ctx.notificationService.readAllNotification(me.id);
+			return [];
+		}
 		let grouped = [notifications[0]] as MiGroupedNotification[];
 		for (let i = 1; i < notifications.length; i++) {
 			const n = notifications[i], prev = notifications[i - 1];
@@ -132,7 +182,7 @@ export const iCoreEndpoints = {
 			grouped.push(n);
 		}
 		grouped = grouped.slice(0, ps.limit);
-		return await ctx.notificationEntityService.packGroupedMany(grouped, me.id);
+		return await ctx.notificationEntityService.packGroupedMany(grouped, me.id, { excludeDirectMessages: ps.excludeDirectMessages });
 	}),
 	'i/notifications': defineEndpoint({
 		tags: ['account', 'notifications'], requireCredential: true, limit: { duration: 30000, max: 30 },
@@ -141,11 +191,12 @@ export const iCoreEndpoints = {
 		markAsRead: p.bool({ default: true }),
 		includeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
 		excludeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, []), async (ps, me, ctx) => {
 		const notifications = await fetchNotificationsPage<typeof notificationTypes[number]>(ctx, ps, me);
 		if (!notifications) return [];
 		if (ps.markAsRead && notifications.length === 0) ctx.notificationService.readAllNotification(me.id);
-		return await ctx.notificationEntityService.packMany(notifications, me.id);
+		return await ctx.notificationEntityService.packMany(notifications, me.id, { excludeDirectMessages: ps.excludeDirectMessages });
 	}),
 	'i/pin': defineEndpoint({
 		tags: ['account', 'notes'], requireCredential: true, prohibitMoved: true, kind: 'write:account',

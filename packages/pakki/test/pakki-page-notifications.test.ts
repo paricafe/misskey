@@ -374,8 +374,8 @@ describe('PakkiNotificationsPage', () => {
 		);
 		expect(tabButtons.map((b) => b.textContent?.trim())).toEqual(['All', 'Mentions', 'Direct notes']);
 
-		// Initial load used i/notifications-grouped with limit 20
-		expect(request).toHaveBeenCalledWith('i/notifications-grouped', { limit: 20 }, expect.anything());
+		// Initial load used i/notifications-grouped with limit 20 and excludeDirectMessages
+		expect(request).toHaveBeenCalledWith('i/notifications-grouped', { limit: 20, excludeDirectMessages: true }, expect.anything());
 
 		// Header actions visible on 'all' tab
 		const filterBtn = container.querySelector('button[aria-label="Filter"]') as HTMLButtonElement | null;
@@ -450,7 +450,7 @@ describe('PakkiNotificationsPage', () => {
 
 		expect(container.querySelector('button[aria-label="Filter"]')).toBeNull();
 		expect(container.querySelector('button[aria-label="Mark all as read"]')).toBeNull();
-		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10 }, expect.anything());
+		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10, excludeDirectMessages: true }, expect.anything());
 		expect(container.querySelector('img[src="/avatar/@viewer@example.com"]')).not.toBeNull();
 		expect(container.textContent).toContain('hi');
 
@@ -480,7 +480,7 @@ describe('PakkiNotificationsPage', () => {
 		mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
 		await flushMicrotasks();
 
-		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10 }, expect.anything());
+		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10, excludeDirectMessages: true }, expect.anything());
 
 		const { bridge: bridge2 } = makeTestBridge({
 			fullPath: '/my/notifications',

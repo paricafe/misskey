@@ -395,7 +395,7 @@ function SearchNotePanel({
 		initialLimit: 10,
 		enabled: committed != null,
 		reloadKey: committed ? `note-search-${committed.runId}` : 'idle',
-		params: committed ? committed.params : {},
+		params: committed ? { ...committed.params, excludeDirectMessages: true } : {},
 	});
 
 	const handleSelectUser = useCallback(async () => {

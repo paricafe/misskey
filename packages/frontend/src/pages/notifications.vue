@@ -37,6 +37,9 @@ const excludeTypes = computed(() => includeTypes.value ? notificationTypes.filte
 
 const mentionsPaginator = markRaw(new Paginator('notes/mentions', {
 	limit: 10,
+	params: {
+		excludeDirectMessages: true,
+	},
 }));
 
 const directNotesPaginator = markRaw(new Paginator('notes/direct-messages', {

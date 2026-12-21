@@ -1,0 +1,405 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { EventEmitter } from 'node:events';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+vi.mock('node:timers/promises', () => ({
+	setTimeout: vi.fn(async () => undefined),
+}));
+
+import { iCoreEndpoints } from '@/server/api/endpoints/i-core.js';
+import { antennasEndpoints } from '@/server/api/endpoints/antennas.js';
+import { notesSearchEndpoints } from '@/server/api/endpoints/notes-search.js';
+import { usersActivityEndpoints } from '@/server/api/endpoints/users-activity.js';
+import { HashtagChannel } from '@/server/api/stream/channels/timeline-channels.js';
+import { PostScheduledNoteProcessorService } from '@/queue/processors/PostScheduledNoteProcessorService.js';
+import { NotificationService } from './NotificationService.js';
+import { truncateBody } from './PushNotificationService.js';
+
+describe('DM notification, push, pagination, and token scope isolation', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	test('tags DM notifications in Redis, cancels push when DM is read within 2s, and redacts push body when unread', async () => {
+		const xaddCalls: unknown[][] = [];
+		const sismember = vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+		const redisClient = {
+			xadd: vi.fn(async (...args: unknown[]) => {
+				xaddCalls.push(args);
+				return `${1000 + xaddCalls.length}-0`;
+			}),
+			get: vi.fn().mockResolvedValue(null),
+			sismember,
+		};
+		const publishMainStream = vi.fn();
+		const pushNotification = vi.fn();
+		const packed = {
+			id: 'notif-1',
+			type: 'mention',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			userId: 'bob',
+			note: {
+				id: 'dm-1',
+				userId: 'bob',
+				visibility: 'specified',
+				visibleUserIds: ['alice'],
+				channelId: null,
+				text: 'top secret dm body',
+				cw: 'secret cw',
+				replyId: 'dm-parent',
+				reply: {
+					id: 'dm-parent',
+					userId: 'alice',
+					visibility: 'specified',
+					visibleUserIds: ['bob'],
+					channelId: null,
+					text: 'private-parent',
+					cw: null,
+				},
+				renoteId: 'dm-quote',
+				renote: {
+					id: 'dm-quote',
+					userId: 'alice',
+					visibility: 'specified',
+					visibleUserIds: ['bob'],
+					channelId: null,
+					text: 'private-quote',
+					cw: null,
+				},
+				threadRoot: {
+					id: 'dm-root',
+					userId: 'alice',
+					visibility: 'specified',
+					visibleUserIds: ['bob'],
+					channelId: null,
+					text: 'private-root',
+					cw: 'private-root-cw',
+					files: [{ id: 'f0', name: 'private-root-file' }],
+				},
+				files: [{ id: 'f1' }],
+				fileIds: ['f1'],
+				poll: { choices: [{ text: 'yes' }] },
+			},
+		};
+		const service = new NotificationService(
+			{ perUserNotificationsMaxCount: 100 } as never,
+			redisClient as never,
+			{ pack: vi.fn().mockResolvedValue(packed) } as never,
+			{
+				gen: vi.fn().mockReturnValue('notif-1'),
+				parseFull: vi.fn().mockReturnValue({ date: 1000, additional: 0n }),
+			} as never,
+			{ publishMainStream } as never,
+			{ pushNotification } as never,
+			{
+				userProfileCache: { fetch: vi.fn().mockResolvedValue({ notificationRecieveConfig: {} }) },
+				userMutingsCache: { fetch: vi.fn().mockResolvedValue(new Set()) },
+			} as never,
+			{} as never,
+		);
+
+		// 1. DM read before 2s timer fires -> cancels unreadNotification and WebPush
+		service.createNotification('alice', 'mention', { noteId: 'dm-1' }, 'bob', {
+			isDirectMessage: true,
+			directConversationKey: 'fed:bob',
+		});
+		await new Promise(resolve => setTimeout(resolve, 0));
+
+		const stored = JSON.parse(String(xaddCalls[0][6]));
+		expect(stored.isDirectMessage).toBe(true);
+		expect(sismember).toHaveBeenCalledWith('newDirectMessagesExists:alice', 'fed:bob');
+		expect(publishMainStream).not.toHaveBeenCalledWith('alice', 'unreadNotification', expect.anything());
+		expect(pushNotification).not.toHaveBeenCalled();
+
+		// 2. DM still unread when 2s timer fires -> emits full unreadNotification but redacts push body text/cw
+		publishMainStream.mockClear();
+		pushNotification.mockClear();
+		service.createNotification('alice', 'mention', { noteId: 'dm-1' }, 'bob', {
+			isDirectMessage: true,
+			directConversationKey: 'fed:bob',
+		});
+		await new Promise(resolve => setTimeout(resolve, 0));
+
+		expect(publishMainStream).toHaveBeenCalledWith('alice', 'unreadNotification', packed);
+		expect(pushNotification).toHaveBeenCalledWith(
+			'alice',
+			'notification',
+			expect.objectContaining({
+				note: expect.objectContaining({
+					id: 'dm-1',
+					text: null,
+					cw: null,
+					reply: null,
+					replyId: null,
+					renote: null,
+					renoteId: null,
+				}),
+			}),
+		);
+		const finalPushBody = truncateBody('notification', pushNotification.mock.calls[0][2]);
+		expect(finalPushBody.note?.text).toBe('');
+		expect(JSON.stringify(finalPushBody)).not.toContain('private-parent');
+		expect(JSON.stringify(finalPushBody)).not.toContain('private-quote');
+		expect(JSON.stringify(finalPushBody)).not.toContain('private-root');
+		expect(JSON.stringify(finalPushBody)).not.toContain('top secret dm body');
+
+		// Renote notification on DM note also redacts cleanly via truncateBody without dereferencing null renote
+		const dmRenotePush = truncateBody('notification', {
+			...packed,
+			type: 'renote',
+			note: { ...packed.note, renote: null },
+		} as never);
+		expect((dmRenotePush as { note?: { text?: string } }).note?.text).toBe('');
+	});
+
+	test('PostScheduledNoteProcessorService tags scheduledNotePosted as isDirectMessage for scheduled DMs', async () => {
+		const createNotification = vi.fn();
+		const processor = new PostScheduledNoteProcessorService(
+			{
+				findOne: vi.fn().mockResolvedValue({
+					id: 'draft1',
+					userId: 'alice',
+					user: { id: 'alice', isSuspended: false, isDeleted: false, movedToUri: null },
+					scheduledAt: new Date(Date.now() - 1000),
+					isActuallyScheduled: true,
+					scheduleRevision: 1,
+					text: '@bob hello',
+					fileIds: [],
+					hasPoll: false,
+					replyId: null,
+					renoteId: null,
+					cw: null,
+					localOnly: false,
+					reactionAcceptance: null,
+					visibility: 'specified',
+					visibleUserIds: ['bob'],
+					channelId: null,
+				}),
+			} as never,
+			{
+				fetchAndCreate: vi.fn().mockResolvedValue({
+					id: 'dmPosted1',
+					userId: 'alice',
+					visibility: 'specified',
+					visibleUserIds: ['bob'],
+					channelId: null,
+				}),
+			} as never,
+			{ createNotification } as never,
+			{ logger: { createSubLogger: vi.fn() } } as never,
+			{} as never,
+		);
+
+		await processor.process({ data: { noteDraftId: 'draft1', scheduleRevision: 1 } } as never);
+		expect(createNotification).toHaveBeenCalledWith(
+			'alice',
+			'scheduledNotePosted',
+			{ noteId: 'dmPosted1' },
+			undefined,
+			{ isDirectMessage: true },
+		);
+	});
+
+	test('i/notifications-grouped marks notifications as read even when all entries are filtered out as DMs', async () => {
+		const readAllNotification = vi.fn();
+		const ep = iCoreEndpoints['i/notifications-grouped'].create({
+			notificationService: {
+				getNotifications: vi.fn().mockResolvedValue([
+					{ id: 'n1', type: 'mention', noteId: 'dm-1' },
+				]),
+				readAllNotification,
+			},
+			notesRepository: {
+				find: vi.fn().mockResolvedValue([
+					{ id: 'dm-1', userId: 'bob', visibility: 'specified', visibleUserIds: ['alice'], channelId: null },
+				]),
+			},
+			notificationEntityService: { packGroupedMany: vi.fn() },
+			idService: { gen: vi.fn() },
+		} as never);
+
+		const res = await ep.exec(
+			{ limit: 20, markAsRead: true, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		);
+		expect(res).toEqual([]);
+		expect(readAllNotification).toHaveBeenCalledExactlyOnceWith('alice');
+	});
+
+	test('antennas/notes fetches subsequent batches when initial candidates are filtered out by excludeDirectMessages', async () => {
+		const dmIds = Array.from({ length: 40 }, (_, i) => `dm${String(40 - i).padStart(2, '0')}`);
+		const allIds = [...dmIds, 'pub01'];
+		const dbNotesById = new Map<string, { id: string; visibility: string; userId: string; visibleUserIds: string[]; channelId: null }>([
+			...dmIds.map(id => [id, { id, visibility: 'specified', userId: 'bob', visibleUserIds: ['alice'], channelId: null }] as const),
+			['pub01', { id: 'pub01', visibility: 'public', userId: 'bob', visibleUserIds: [], channelId: null }],
+		]);
+
+		let currentBatchIds: string[] = [];
+		let excludeApplied = false;
+		const batchQueryCount = vi.fn();
+		const qb = {
+			where: vi.fn((_sql: string, params?: { noteIds?: string[] }) => {
+				if (params?.noteIds) currentBatchIds = params.noteIds;
+				return qb;
+			}),
+			andWhere: vi.fn(() => {
+				excludeApplied = true;
+				return qb;
+			}),
+			innerJoinAndSelect: vi.fn().mockReturnThis(),
+			leftJoinAndSelect: vi.fn().mockReturnThis(),
+			getMany: vi.fn(async () => {
+				batchQueryCount(currentBatchIds.length);
+				return currentBatchIds
+					.map(id => dbNotesById.get(id)!)
+					.filter(n => !excludeApplied || n.visibility !== 'specified');
+			}),
+		};
+		const ep = antennasEndpoints['antennas/notes'].create({
+			antennasRepository: {
+				findOneBy: vi.fn().mockResolvedValue({ id: 'ant1', userId: 'alice', isActive: true }),
+				update: vi.fn().mockResolvedValue(undefined),
+			},
+			globalEventService: { publishInternalEvent: vi.fn() },
+			fanoutTimelineService: {
+				get: vi.fn().mockResolvedValue(allIds),
+			},
+			channelMutingService: {
+				list: vi.fn().mockResolvedValue([]),
+			},
+			notesRepository: {
+				createQueryBuilder: vi.fn(() => {
+					excludeApplied = false;
+					return qb;
+				}),
+			},
+			queryService: {
+				generateVisibilityQuery: vi.fn(),
+				generateBaseNoteFilteringQuery: vi.fn(),
+			},
+			noteEntityService: {
+				packMany: vi.fn(async (notes: unknown[]) => notes),
+			},
+		} as never);
+
+		const res = await ep.exec(
+			{ antennaId: 'ant1', limit: 2, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		);
+		expect(batchQueryCount).toHaveBeenCalledTimes(2);
+		expect(res.map((n: { id: string }) => n.id)).toEqual(['pub01']);
+	});
+
+	test('enforces excludeDirectMessages on notes/search, users/notes, and HashtagChannel for tokens without read:account', async () => {
+		// 1. notes/search
+		const searchNote = vi.fn().mockResolvedValue([]);
+		const searchEp = notesSearchEndpoints['notes/search'].create({
+			roleService: { getUserPolicies: vi.fn().mockResolvedValue({ canSearchNotes: true }) },
+			searchService: { searchNote },
+			noteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
+		} as never);
+
+		await searchEp.exec(
+			{ query: 'secret', limit: 10, excludeDirectMessages: false },
+			{ id: 'alice' } as never,
+			{ permission: ['write:notes'] } as never,
+		);
+		expect(searchNote).toHaveBeenLastCalledWith(
+			'secret',
+			{ id: 'alice' },
+			expect.objectContaining({ excludeDirectMessages: true }),
+			expect.anything(),
+		);
+
+		await searchEp.exec(
+			{ query: 'secret', limit: 10, excludeDirectMessages: false },
+			{ id: 'alice' } as never,
+			{ permission: ['read:account'] } as never,
+		);
+		expect(searchNote).toHaveBeenLastCalledWith(
+			'secret',
+			{ id: 'alice' },
+			expect.objectContaining({ excludeDirectMessages: false }),
+			expect.anything(),
+		);
+
+		// 2. users/notes
+		const timeline = vi.fn().mockResolvedValue([]);
+		const usersNotesEp = usersActivityEndpoints['users/notes'].create({
+			serverSettings: { enableFanoutTimeline: true },
+			cacheService: {
+				userBlockedCache: { fetch: vi.fn().mockResolvedValue(new Set()) },
+				userFollowingsCache: { fetch: vi.fn().mockResolvedValue({}) },
+			},
+			fanoutTimelineEndpointService: { timeline },
+		} as never);
+
+		await usersNotesEp.exec(
+			{ userId: 'alice', limit: 10, excludeDirectMessages: false },
+			{ id: 'alice' } as never,
+			{ permission: ['read:drive'] } as never,
+		);
+		expect(timeline).toHaveBeenLastCalledWith(expect.objectContaining({ excludeDirectMessages: true }));
+
+		await usersNotesEp.exec(
+			{ userId: 'alice', limit: 10, excludeDirectMessages: false },
+			{ id: 'alice' } as never,
+			null,
+		);
+		expect(timeline).toHaveBeenLastCalledWith(expect.objectContaining({ excludeDirectMessages: false }));
+
+		// 3. HashtagChannel
+		const runHashtagWithToken = async (token?: { permission: string[] }) => {
+			const subscriber = new EventEmitter();
+			const sendMessageToWs = vi.fn();
+			const channel = new HashtagChannel(
+				{
+					id: 'ch-1',
+					connection: {
+						user: { id: 'alice' },
+						token,
+						subscriber,
+						userMutedInstances: new Set(),
+						userIdsWhoMeMuting: new Set(),
+						userIdsWhoBlockingMe: new Set(),
+						userIdsWhoMeMutingRenotes: new Set(),
+						mutingChannels: new Set(),
+						following: {},
+						sendMessageToWs,
+					},
+				} as never,
+				{
+					withMyRenoteReaction: vi.fn(async (n: unknown) => n),
+				} as never,
+				{
+					filter: vi.fn(async (n: unknown) => n),
+				} as never,
+			);
+			await channel.init({ q: [['secret']] });
+			subscriber.emit('notesStream', {
+				id: 'dm-1',
+				userId: 'bob',
+				visibility: 'specified',
+				visibleUserIds: ['alice'],
+				channelId: null,
+				tags: ['secret'],
+				user: { id: 'bob', host: null },
+			});
+			await new Promise(resolve => setTimeout(resolve, 0));
+			return sendMessageToWs;
+		};
+
+		const restrictedWs = await runHashtagWithToken({ permission: ['write:notes'] });
+		expect(restrictedWs).not.toHaveBeenCalled();
+
+		const permittedWs = await runHashtagWithToken({ permission: ['read:account'] });
+		expect(permittedWs).toHaveBeenCalledOnce();
+	});
+});

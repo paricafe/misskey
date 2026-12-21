@@ -13,7 +13,6 @@ import { MiDriveFile } from '@/models/DriveFile.js';
 import type { ChannelsRepository, InstancesRepository, NotesRepository, PollsRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { FanoutTimelineService, type FanoutTimelineName } from '@/core/FanoutTimelineService.js';
-import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { RelayService } from '@/core/RelayService.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { DI } from '@/di-symbols.js';
@@ -234,7 +233,6 @@ export class NoteUpdateService {
 			&& result.hadFiles !== hasFiles
 			&& updatedNote.replyId == null
 			&& updatedNote.channelId == null
-			&& !isDirectMessageNote(updatedNote)
 		) {
 			const userTlMax = updatedNote.userHost == null ? meta.perLocalUserUserTimelineCacheMax : meta.perRemoteUserUserTimelineCacheMax;
 			const tls: Array<{ name: FanoutTimelineName; max: number }> = [

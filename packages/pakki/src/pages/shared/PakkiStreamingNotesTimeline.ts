@@ -12,6 +12,7 @@ import { h } from '../../shell/h.js';
 import { PakkiTimelineQueue, usePakkiTimelineRecovery } from './PakkiTimelineQueue.js';
 import { PakkiNotesTimeline } from './PakkiNotesTimeline.js';
 import { usePakkiPaginator } from './use-pakki-paginator.js';
+import { isDirectMessageNote } from '../chat/pakki-chat-route.js';
 import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import type * as Misskey from 'misskey-js';
 
@@ -57,11 +58,11 @@ function resolveStreamDescriptor(props: PakkiStreamingNotesTimelineProps): Strea
 	const extra = props.paginationFilter ?? {};
 	switch (props.src) {
 		case 'home':
-			return { endpoint: 'notes/timeline', channel: 'homeTimeline', params: { ...extra }, channelParams: {}, enabled: true };
+			return { endpoint: 'notes/timeline', channel: 'homeTimeline', params: { ...extra, excludeDirectMessages: true }, channelParams: {}, enabled: true };
 		case 'local':
 			return { endpoint: 'notes/local-timeline', channel: 'localTimeline', params: { ...extra }, channelParams: {}, enabled: true };
 		case 'social':
-			return { endpoint: 'notes/hybrid-timeline', channel: 'hybridTimeline', params: { ...extra }, channelParams: {}, enabled: true };
+			return { endpoint: 'notes/hybrid-timeline', channel: 'hybridTimeline', params: { ...extra, excludeDirectMessages: true }, channelParams: {}, enabled: true };
 		case 'global':
 			return { endpoint: 'notes/global-timeline', channel: 'globalTimeline', params: { ...extra }, channelParams: {}, enabled: true };
 		case 'list': {
@@ -69,7 +70,7 @@ function resolveStreamDescriptor(props: PakkiStreamingNotesTimelineProps): Strea
 			return {
 				endpoint: 'notes/user-list-timeline',
 				channel: 'userList',
-				params: { listId, ...extra },
+				params: { listId, ...extra, excludeDirectMessages: true },
 				channelParams: { listId },
 				enabled: listId.length > 0,
 			};
@@ -79,7 +80,7 @@ function resolveStreamDescriptor(props: PakkiStreamingNotesTimelineProps): Strea
 			return {
 				endpoint: 'antennas/notes',
 				channel: 'antenna',
-				params: { antennaId, ...extra },
+				params: { antennaId, ...extra, excludeDirectMessages: true },
 				channelParams: { antennaId },
 				enabled: antennaId.length > 0,
 			};
@@ -181,7 +182,7 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 		const onNote = (rawNote: unknown) => {
 			if (!rawNote || typeof rawNote !== 'object') return;
 			const note = visiblePakkiNote(rawNote as Misskey.entities.Note);
-			if (!note) return;
+			if (!note || isDirectMessageNote(note)) return;
 			ingestPakkiNotes([note]);
 			if (atTop() && !paused() && paginatorRef.current.aheadQueueCount === 0) {
 				paginatorRef.current.prepend(note);

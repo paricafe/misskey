@@ -12,6 +12,7 @@ import { bindThis } from '@/decorators.js';
 import { NoteCreateService, ScheduledNoteNotReadyError } from '@/core/NoteCreateService.js';
 import { NoteDraftService } from '@/core/NoteDraftService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
 import type * as Bull from 'bullmq';
 import type { PostScheduledNoteJobData } from '../types.js';
@@ -69,6 +70,7 @@ export class PostScheduledNoteProcessorService {
 		}
 
 		let noteId: string;
+		let isDirectMessage = false;
 		try {
 			const note = await this.noteCreateService.fetchAndCreate(draft.user, {
 				scheduledDraft: { id: draft.id, revision },
@@ -91,6 +93,7 @@ export class PostScheduledNoteProcessorService {
 			});
 
 			noteId = note.id;
+			isDirectMessage = isDirectMessageNote(note);
 		} catch (error) {
 			if (error instanceof ScheduledNoteNotReadyError) return;
 			if (!(error instanceof IdentifiableError)) throw error;
@@ -107,6 +110,12 @@ export class PostScheduledNoteProcessorService {
 			return;
 		}
 
-		await this.notificationService.createNotification(draft.userId, 'scheduledNotePosted', { noteId });
+		await this.notificationService.createNotification(
+			draft.userId,
+			'scheduledNotePosted',
+			{ noteId },
+			undefined,
+			isDirectMessage ? { isDirectMessage: true } : undefined,
+		);
 	}
 }

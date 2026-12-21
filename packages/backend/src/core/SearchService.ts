@@ -35,6 +35,7 @@ export type SearchOpts = {
 	host?: string | null;
 	rangeStartAt?: number | null;
 	rangeEndAt?: number | null;
+	excludeDirectMessages?: boolean;
 };
 
 export type SearchPagination = { untilId?: MiNote['id']; sinceId?: MiNote['id']; limit: number };
@@ -166,7 +167,7 @@ export class SearchService {
 
 		this.joinNoteRelations(query);
 		this.queryService.generateVisibilityQuery(query, me);
-		excludeDirectMessages(query);
+		if (opts.excludeDirectMessages) excludeDirectMessages(query);
 		if (me == null) this.queryService.generateUgcVisibilityQueryForVisitor(query);
 		this.queryService.generateBaseNoteFilteringQuery(query, me);
 

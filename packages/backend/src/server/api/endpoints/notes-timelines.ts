@@ -128,6 +128,7 @@ type HomeTimelineDbParams = {
 	withFiles: boolean;
 	withReplies?: boolean;
 	withRenotes?: boolean;
+	excludeDirectMessages?: boolean;
 };
 
 async function queryHomeTimelineDb(ctx: BackendContext, ps: HomeTimelineDbParams, me: MiLocalUser, includeLocalPublic: boolean) {
@@ -173,7 +174,7 @@ async function queryHomeTimelineDb(ctx: BackendContext, ps: HomeTimelineDbParams
 	}
 
 	ctx.queryService.generateVisibilityQuery(query, me, { followingUserIds: followeeIds });
-	excludeDirectMessages(query);
+	if (ps.excludeDirectMessages) excludeDirectMessages(query);
 	ctx.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
 	ctx.queryService.generateMutedUserRenotesQueryForNotes(query, me, { renoteMutedUserIds: filterContext.renoteMutedUserIds });
 	applyTimelineFilters(query, me, {
@@ -259,6 +260,7 @@ export const notesTimelinesEndpoints = {
 		withFiles: p.bool({ default: false }),
 		withRenotes: p.bool({ default: true }),
 		withReplies: p.bool({ default: false }),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, []), (ctx, errors) => ({
 		exec: async (ps, me) => {
 			const { untilId, sinceId } = resolveCursorIds(ctx, ps);
@@ -294,6 +296,7 @@ export const notesTimelinesEndpoints = {
 				useDbFallback: ctx.serverSettings.enableFanoutTimelineDbFallback,
 				alwaysIncludeMyNotes: true,
 				excludePureRenotes: !ps.withRenotes,
+				excludeDirectMessages: ps.excludeDirectMessages,
 				noteFilter: homeTimelineNoteFilter(followings, followingChannels, me, true),
 				dbFallback: (uId, sId, limit) => queryHomeTimelineDb(ctx, { ...ps, untilId: uId, sinceId: sId, limit, withRenotes: true }, me, true),
 			});
@@ -390,6 +393,7 @@ export const notesTimelinesEndpoints = {
 		includeLocalRenotes: p.bool({ default: true }),
 		withFiles: p.bool({ default: false }),
 		withRenotes: p.bool({ default: true }),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, []), (ctx) => ({
 		exec: async (ps, me) => {
 			const { untilId, sinceId } = resolveCursorIds(ctx, ps);
@@ -414,6 +418,7 @@ export const notesTimelinesEndpoints = {
 				redisTimelines: ps.withFiles ? [`homeTimelineWithFiles:${me.id}`] : [`homeTimeline:${me.id}`],
 				alwaysIncludeMyNotes: true,
 				excludePureRenotes: !ps.withRenotes,
+				excludeDirectMessages: ps.excludeDirectMessages,
 				noteFilter: homeTimelineNoteFilter(followings, followingChannels, me, false),
 				dbFallback: (uId, sId, limit) => queryHomeTimelineDb(ctx, { ...ps, untilId: uId, sinceId: sId, limit }, me, false),
 			});
@@ -436,6 +441,7 @@ export const notesTimelinesEndpoints = {
 		includeLocalRenotes: p.bool({ default: true }),
 		withRenotes: p.bool({ default: true }),
 		withFiles: p.bool({ default: false, description: 'Only show notes that have attached files.' }),
+		excludeDirectMessages: p.bool({ default: false }),
 	}, ['listId']), (ctx, errors) => {
 		async function getFromDb(list: MiUserList, ps: HomeTimelineDbParams, me: MiLocalUser) {
 			const [mutedChannelIds, filterContext] = await Promise.all([
@@ -450,7 +456,7 @@ export const notesTimelinesEndpoints = {
 				.andWhere('(note.replyId IS NULL OR (note.replyId IS NOT NULL AND note.replyUserId = note.userId) OR (note.replyId IS NOT NULL AND note.replyUserId = :meId) OR (note.replyId IS NOT NULL AND userListMemberships.withReplies = true))', { meId: me.id });
 
 			ctx.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext.followingUserIds });
-			excludeDirectMessages(query);
+			if (ps.excludeDirectMessages) excludeDirectMessages(query);
 			ctx.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
 			ctx.queryService.generateMutedUserRenotesQueryForNotes(query, me, { renoteMutedUserIds: filterContext.renoteMutedUserIds });
 			applyTimelineFilters(query, me, {
@@ -487,6 +493,7 @@ export const notesTimelinesEndpoints = {
 					redisTimelines: ps.withFiles ? [`userListTimelineWithFiles:${list.id}`] : [`userListTimeline:${list.id}`],
 					alwaysIncludeMyNotes: true,
 					excludePureRenotes: !ps.withRenotes,
+					excludeDirectMessages: ps.excludeDirectMessages,
 					dbFallback: (uId, sId, limit) => getFromDb(list, { ...ps, untilId: uId, sinceId: sId, limit }, me),
 				});
 

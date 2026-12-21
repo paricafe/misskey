@@ -96,12 +96,18 @@ type Option = {
 
 class NotificationManager {
 	private queue = new Map<string, { target: string; reason: NotificationType }>();
+	private directConversationKeys = new Map<string, string>();
 
 	constructor(
 		private notificationService: NotificationService,
 		private notifier: { id: MiUser['id'] },
 		private note: MiNote,
+		private isDirectMessage = isDirectMessageNote(note),
 	) {}
+
+	public markDirectConversationKey(notifiee: string, conversationKey: string) {
+		this.directConversationKeys.set(notifiee, conversationKey);
+	}
 
 	public push(notifiee: string, reason: NotificationType) {
 		if (this.notifier.id === notifiee) return;
@@ -121,7 +127,14 @@ class NotificationManager {
 		for (const x of this.queue.values()) {
 			if (visibleUserIds !== null && !visibleUserIds.has(x.target)) continue;
 			const data = x.reason === 'renote' ? { noteId: this.note.id, targetNoteId: this.note.renoteId! } : { noteId: this.note.id };
-			this.notificationService.createNotification(x.target, x.reason, data, this.notifier.id);
+			if (this.isDirectMessage) {
+				this.notificationService.createNotification(x.target, x.reason, data, this.notifier.id, {
+					isDirectMessage: true,
+					directConversationKey: this.directConversationKeys.get(x.target) ?? null,
+				});
+			} else {
+				this.notificationService.createNotification(x.target, x.reason, data, this.notifier.id);
+			}
 		}
 	}
 }
@@ -505,11 +518,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 		const isDirectMessage = isDirectMessageNote(note);
 		this.incNotesCountOfUser(user);
-		if (!isDirectMessage) this.pushToTl(note, user, data.channel);
+		this.pushToTl(note, user, data.channel);
 
-		const matchedAntennas = isDirectMessage
-			? Promise.resolve([])
-			: this.antennaService.addNoteToAntennas({ ...note, channel: data.channel ?? null }, user);
+		const matchedAntennas = this.antennaService.addNoteToAntennas({ ...note, channel: data.channel ?? null }, user);
 
 		const childTargets = new Map<MiNote['id'], MiNote>();
 		if (data.reply) {
@@ -559,10 +570,8 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (!silent) {
 			if (this.userEntityService.isLocalUser(user)) this.activeUsersChart.write(user);
 			const noteObj = await this.noteEntityService.pack(note, null, { skipHide: true, withReactionAndUserPairCache: true });
-			if (!isDirectMessage) {
-				this.globalEventService.publishNotesStream(noteObj);
-				this.roleService.addNoteToRoleTimeline(noteObj);
-			}
+			this.globalEventService.publishNotesStream(noteObj);
+			this.roleService.addNoteToRoleTimeline(noteObj);
 			matchedAntennas.then(antennas => {
 				for (const antenna of antennas) this.globalEventService.publishAntennaStream(antenna.id, 'note', noteObj);
 			});
@@ -575,7 +584,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 				const muted = await this.isMutedByRecipient(data.reply.userId, data.reply.threadId ?? data.reply.id, note)
 					.catch(err => (this.logPostCreatedError(note, 'replyNotification', err), true));
 				if (!muted) {
-					if (!isDirectMessage) nm.push(data.reply.userId, 'reply');
+					nm.push(data.reply.userId, 'reply');
 					const packed = await this.noteEntityService.pack(note, { id: data.reply.userId }, { detail: true });
 					if (!packed.isHidden) {
 						this.globalEventService.publishMainStream(data.reply.userId, 'reply', packed);
@@ -588,7 +597,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 				const type = this.isQuote(data) ? 'quote' : 'renote';
 				const muted = await this.isMutedByRecipient(data.renote.userId, data.renote.threadId ?? data.renote.id, note)
 					.catch(err => (this.logPostCreatedError(note, 'renoteNotification', err), null));
-				if (muted === false && !isDirectMessage) nm.push(data.renote.userId, type);
+				if (muted === false) nm.push(data.renote.userId, type);
 				if (muted !== null && user.id !== data.renote.userId) {
 					const packed = await this.noteEntityService.pack(note, { id: data.renote.userId }, { detail: true });
 					if (!packed.isHidden) {
@@ -598,7 +607,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 				}
 			}
 
-			if (!isDirectMessage) nm.notify();
+			nm.notify();
 		}
 
 		if (data.channel && (note.visibility === 'public' || note.visibility === 'home')) {
@@ -689,14 +698,14 @@ export class NoteCreateService implements OnApplicationShutdown {
 				this.globalEventService.publishMainStream(u.id, 'mention', detailPacked);
 				this.webhookService.enqueueUserWebhook(u.id, 'mention', { note: detailPacked });
 
-				if (isDirectMessage) {
-					if (u.id !== note.userId) {
-						const key = getDirectMessageConversationKey(note, u.id);
-						if (key) await this.chatService?.markDirectMessageUnread(u.id, key, note.id);
+				if (isDirectMessage && u.id !== note.userId) {
+					const key = getDirectMessageConversationKey(note, u.id);
+					if (key) {
+						await this.chatService?.markDirectMessageUnread(u.id, key, note.id);
+						nm.markDirectConversationKey(u.id, key);
 					}
-				} else {
-					nm.push(u.id, 'mention');
 				}
+				nm.push(u.id, 'mention');
 			} catch (error) {
 				this.logPostCreatedError(note, 'mentionNotification', error);
 			}

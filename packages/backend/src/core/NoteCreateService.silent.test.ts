@@ -240,7 +240,7 @@ describe('direct message timeline and notification isolation', () => {
 		};
 	}
 
-	test('excludes 1-on-1 federated DMs from timelines and notifications while marking chat unread', async () => {
+	test('preserves standard specified timeline/notification behavior for 1-on-1 federated DMs while marking direct message unread', async () => {
 		const {
 			service,
 			pushToTl,
@@ -269,16 +269,22 @@ describe('direct message timeline and notification isolation', () => {
 			[{ id: 'local-alice', username: 'alice', host: null, uri: null }],
 		);
 
-		expect(pushToTl).not.toHaveBeenCalled();
-		expect(addNoteToAntennas).not.toHaveBeenCalled();
-		expect(publishNotesStream).not.toHaveBeenCalled();
-		expect(addNoteToRoleTimeline).not.toHaveBeenCalled();
-		expect(createNotification).not.toHaveBeenCalled();
+		expect(pushToTl).toHaveBeenCalledOnce();
+		expect(addNoteToAntennas).toHaveBeenCalledOnce();
+		expect(publishNotesStream).toHaveBeenCalledOnce();
+		expect(addNoteToRoleTimeline).toHaveBeenCalledOnce();
+		expect(createNotification).toHaveBeenCalledWith(
+			'local-alice',
+			'mention',
+			{ noteId: 'dm-note' },
+			'remote-carol',
+			{ isDirectMessage: true, directConversationKey: 'fed:remote-carol' },
+		);
 		expect(publishMainStream).toHaveBeenCalledWith('local-alice', 'mention', expect.objectContaining({ id: 'dm-note' }));
 		expect(markDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'fed:remote-carol', 'dm-note');
 	});
 
-	test('isolates local and mixed multi-user specified DMs from timelines/notifications and skips uninvited mentions', async () => {
+	test('preserves standard specified notifications for invited multi-user DM recipients while skipping uninvited mentions', async () => {
 		const {
 			service,
 			pushToTl,
@@ -317,10 +323,17 @@ describe('direct message timeline and notification isolation', () => {
 			],
 		);
 
-		expect(pushToTl).not.toHaveBeenCalled();
-		expect(addNoteToAntennas).not.toHaveBeenCalled();
-		expect(publishNotesStream).not.toHaveBeenCalled();
-		expect(createNotification).not.toHaveBeenCalled();
+		expect(pushToTl).toHaveBeenCalledOnce();
+		expect(addNoteToAntennas).toHaveBeenCalledOnce();
+		expect(publishNotesStream).toHaveBeenCalledOnce();
+		expect(createNotification).toHaveBeenCalledWith(
+			'local-alice',
+			'mention',
+			{ noteId: 'group-note' },
+			'local-bob',
+			{ isDirectMessage: true, directConversationKey: 'fedGroup:local-alice,local-bob,remote-carol' },
+		);
+		expect(createNotification).not.toHaveBeenCalledWith('local-outsider', expect.anything(), expect.anything(), expect.anything());
 		expect(publishMainStream).toHaveBeenCalledWith('local-alice', 'mention', expect.objectContaining({ id: 'dm-note' }));
 		expect(publishMainStream).not.toHaveBeenCalledWith('local-outsider', 'mention', expect.anything());
 		expect(markDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'fedGroup:local-alice,local-bob,remote-carol', 'group-note');

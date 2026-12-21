@@ -190,13 +190,16 @@ function buildFeedDescriptor(
 			...(filter.onlyFiles ? { withFiles: true } : {}),
 		} : {}),
 	};
+	const apiParams: Record<string, unknown> = (kind === 'home' || kind === 'social' || kind === 'list' || kind === 'antenna')
+		? { ...params, excludeDirectMessages: true }
+		: params;
 	return {
 		enabled: true,
 		key: idValue ? `${kind}:${idValue}` : kind,
 		kind,
 		endpoint: spec.endpoint,
 		channel: spec.channel,
-		apiParams: params,
+		apiParams,
 		channelParams: { ...params },
 		...(spec.idField ? { [spec.idField]: idValue } : {}),
 		icon: spec.icon,
