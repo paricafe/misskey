@@ -1,0 +1,88 @@
+packages/pakki/src/composer/use-pakki-post-form-state.ts
+  c3a40ec3b5b86cc6 17-18,488-507,509,577
+packages/frontend-shared/js/network.ts
+  c3a40ec3b5b86cc6 39-129
+packages/pakki/src/composer/post-form-submit.ts
+  c3a40ec3b5b86cc6 7,9-10,49,51-53,121,142,266-269,277-283,324-326
+packages/pakki/test/pakki-post-form.test.ts
+  c3a40ec3b5b86cc6 2407-2456
+packages/pakki/src/pages/chat/PakkiChatRoomPage.ts
+  c3a40ec3b5b86cc6 8-9,289-293,645
+packages/pakki/test/pakki-page-chat.test.ts
+  c3a40ec3b5b86cc6 1167-1173,1348,1405,1415,1478,1884-1939,1941-2008
+packages/frontend/test/unit/unified-chat.test.ts
+  c3a40ec3b5b86cc6 115-249
+packages/frontend/test/unit/post-form-edit.test.ts
+  c3a40ec3b5b86cc6 21,185-230
+packages/frontend/test/unit/post-form-emoji-editor.test.ts
+  c3a40ec3b5b86cc6 289-290,318
+packages/frontend/src/pages/chat/room.form.vue
+  c3a40ec3b5b86cc6 52,62,94-97,229-230,237-245,249-251,261,265-268,271-273,283,287-290,293-295,310
+packages/pakki/test/pakki-batch5-auth.test.ts
+  c3a40ec3b5b86cc6 795-801
+packages/frontend/src/components/MkPostForm.vue
+  c3a40ec3b5b86cc6 197,200,894,1087,1309-1315,1317,1401-1403,1528-1530
+packages/pakki/src/pages/chat/pakki-chat-types.ts
+  c3a40ec3b5b86cc6 7,9,939,941-985
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "65c905ceb812e6f11858397604833f12136a38ec",
+  "prompts": {
+    "c3a40ec3b5b86cc6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29959-f345-7cc3-a557-70eb7830981a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 629,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/composer/post-form-submit.ts": {
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/pages/chat/PakkiChatRoomPage.ts": {
+          "accepted_lines": 8
+        },
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "accepted_lines": 4
+        },
+        "packages/pakki/test/pakki-post-form.test.ts": {
+          "accepted_lines": 50
+        },
+        "packages/pakki/src/pages/chat/pakki-chat-types.ts": {
+          "accepted_lines": 48
+        },
+        "packages/pakki/src/composer/use-pakki-post-form-state.ts": {
+          "accepted_lines": 24
+        },
+        "packages/frontend/test/unit/post-form-edit.test.ts": {
+          "accepted_lines": 48
+        },
+        "packages/pakki/test/pakki-page-chat.test.ts": {
+          "accepted_lines": 136
+        },
+        "packages/pakki/test/pakki-batch5-auth.test.ts": {
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/pages/chat/room.form.vue": {
+          "accepted_lines": 37
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "accepted_lines": 91
+        },
+        "packages/frontend/test/unit/unified-chat.test.ts": {
+          "accepted_lines": 135
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "accepted_lines": 18
+        }
+      }
+    }
+  }
+}
