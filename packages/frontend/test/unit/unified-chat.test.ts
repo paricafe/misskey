@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import { getDirectMessageOtherIds, noteToUnifiedMessage } from '@/utility/unified-chat.js';
+import { getDirectMessageOtherIds, markAllFederatedDmRead, markFederatedDmRead, noteToUnifiedMessage } from '@/utility/unified-chat.js';
 
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: vi.fn() }));
 
@@ -64,5 +64,19 @@ describe('noteToUnifiedMessage', () => {
 			visibleUserIds: ['me'],
 			channelId: null,
 		}, 'me')).toEqual(['bob']);
+	});
+
+	test('markFederatedDmRead and markAllFederatedDmRead clear shared Pakki federatedDmUnreadOverrides entries', () => {
+		window.localStorage.setItem('federatedDmUnreadOverrides:me-sync', JSON.stringify({
+			bob: { receivedAt: 2000, createdAt: 1500 },
+			eve: { receivedAt: 4000, createdAt: 3500 },
+		}));
+		markFederatedDmRead('me-sync', 'bob', 1500);
+		expect(JSON.parse(window.localStorage.getItem('federatedDmUnreadOverrides:me-sync') ?? '{}')).toEqual({
+			eve: { receivedAt: 4000, createdAt: 3500 },
+		});
+
+		markAllFederatedDmRead('me-sync', 5000);
+		expect(window.localStorage.getItem('federatedDmUnreadOverrides:me-sync')).toBeNull();
 	});
 });

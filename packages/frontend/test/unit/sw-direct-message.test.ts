@@ -7,6 +7,8 @@ import { describe, expect, test } from 'vitest';
 import {
 	getDirectMessageChatPath,
 	getDirectMessageNotificationTag,
+	isDirectMessagePushNotificationData,
+	shouldCloseNotificationOnReadAll,
 	shouldSuppressDirectMessagePush,
 } from '../../../sw/src/scripts/direct-message.js';
 
@@ -46,5 +48,23 @@ describe('SW direct-message push suppression and multi-account tag isolation', (
 		// Stored account mismatch or empty -> do not suppress
 		expect(shouldSuppressDirectMessagePush(note, 'acctB', visiblePeerWindow, ['acctA'])).toBe(false);
 		expect(shouldSuppressDirectMessagePush(note, 'acctB', visiblePeerWindow, [])).toBe(false);
+	});
+
+	test('isolates DM notifications and other accounts on click/close and readAllNotifications', () => {
+		const dmData = { type: 'notification', userId: 'acctB', body: { type: 'mention', note } };
+		const normalData = { type: 'notification', userId: 'acctB', body: { type: 'mention', note: { ...note, visibility: 'public' } } };
+		const otherAcctNormalData = { type: 'notification', userId: 'acctA', body: { type: 'follow' } };
+		const chatData = { type: 'newChatMessage', userId: 'acctB', body: { id: 'c1' } };
+
+		expect(isDirectMessagePushNotificationData(dmData)).toBe(true);
+		expect(isDirectMessagePushNotificationData(normalData)).toBe(false);
+		expect(isDirectMessagePushNotificationData(chatData)).toBe(false);
+
+		expect(shouldCloseNotificationOnReadAll({ tag: 'read_notification', data: {} }, 'acctB')).toBe(false);
+		expect(shouldCloseNotificationOnReadAll({ tag: 'chat:direct:acctB:/chat/user/peerX', data: dmData }, 'acctB')).toBe(false);
+		expect(shouldCloseNotificationOnReadAll({ tag: undefined, data: dmData }, 'acctB')).toBe(false);
+		expect(shouldCloseNotificationOnReadAll({ tag: 'chat:user:peerX', data: chatData }, 'acctB')).toBe(false);
+		expect(shouldCloseNotificationOnReadAll({ tag: undefined, data: otherAcctNormalData }, 'acctB')).toBe(false);
+		expect(shouldCloseNotificationOnReadAll({ tag: undefined, data: normalData }, 'acctB')).toBe(true);
 	});
 });

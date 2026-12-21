@@ -544,7 +544,6 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			const updated = raw as { hasUnreadChatMessages?: boolean; hasUnreadDirectMessages?: boolean };
 			if (updated.hasUnreadChatMessages === true || updated.hasUnreadDirectMessages === true) incoming();
 			if (updated.hasUnreadChatMessages === false) markNativeEntriesRead();
-			if (updated.hasUnreadDirectMessages === false) markFederatedEntriesRead();
 		};
 		try {
 			conn = connectPakkiChannel('main');

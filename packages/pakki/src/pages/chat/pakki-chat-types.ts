@@ -970,14 +970,45 @@ export function subscribeChatRoomRealtime(opts: {
 }): () => void {
 	const { viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, bridge, onMessage, onDeleted, onReaction } = opts;
 	const disposers: Array<() => void> = [];
+	let pendingNativeReadAck = false;
+	let pendingDirectRead: { readKey: string; createdAt: string } | null = null;
+
+	const ackNativeRead = () => {
+		bridge?.actions.markChatMessagesReadLocally?.('chat');
+		const ack = room ? pakkiApi('chat/messages/room-timeline', { roomId: room.id, limit: 1 }) : (user && canLocalChat ? pakkiApi('chat/messages/user-timeline', { userId: user.id, limit: 1 }) : null);
+		void ack?.then(() => bridge?.actions.refreshCurrentAccount?.()).catch(() => {});
+	};
+	const ackDirectRead = (readKey: string, createdAt: string) => {
+		markFederatedDmRead(viewerEntity.id, readKey, createdAt);
+		bridge?.actions.markChatMessagesReadLocally?.('direct');
+		void pakkiApi('notes/direct-messages', isDirectGroup ? { participantIds: directPeerIds, limit: 1 } : { userId: user!.id, limit: 1 }).then(() => bridge?.actions.refreshCurrentAccount?.()).catch(() => {});
+	};
+
+	const onVisibilityChange = () => {
+		if (window.document.hidden) return;
+		if (pendingNativeReadAck) {
+			pendingNativeReadAck = false;
+			ackNativeRead();
+		}
+		if (pendingDirectRead) {
+			const pending = pendingDirectRead;
+			pendingDirectRead = null;
+			ackDirectRead(pending.readKey, pending.createdAt);
+		}
+	};
+	window.document.addEventListener('visibilitychange', onVisibilityChange);
+	disposers.push(() => window.document.removeEventListener('visibilitychange', onVisibilityChange));
+
 	const onChannelMessage = (raw: unknown) => {
 		if (!raw || typeof raw !== 'object') return;
 		const msg = raw as Misskey.entities.ChatMessageLite;
 		onMessage(normalizeChatMessage(msg, viewerEntity, user), false);
-		if (msg.fromUserId !== viewerEntity.id && !window.document.hidden) {
-			bridge?.actions.markChatMessagesReadLocally?.('chat');
-			const ack = room ? pakkiApi('chat/messages/room-timeline', { roomId: room.id, limit: 1 }) : (user && canLocalChat ? pakkiApi('chat/messages/user-timeline', { userId: user.id, limit: 1 }) : null);
-			void ack?.then(() => bridge?.actions.refreshCurrentAccount?.()).catch(() => {});
+		if (msg.fromUserId !== viewerEntity.id) {
+			if (window.document.hidden) {
+				pendingNativeReadAck = true;
+			} else {
+				ackNativeRead();
+			}
 		}
 	};
 	const onChannelDeleted = (raw: unknown) => {
@@ -1013,10 +1044,14 @@ export function subscribeChatRoomRealtime(opts: {
 				const readKey = isDirectGroup ? getReadStateKeyForOtherIds(directPeerIds) : user!.id;
 				if (note.userId === viewerEntity.id) {
 					markFederatedDmRead(viewerEntity.id, readKey, unified.createdAt);
-				} else if (!window.document.hidden) {
-					markFederatedDmRead(viewerEntity.id, readKey, unified.createdAt);
-					bridge?.actions.markChatMessagesReadLocally?.('direct');
-					void pakkiApi('notes/direct-messages', isDirectGroup ? { participantIds: directPeerIds, limit: 1 } : { userId: user!.id, limit: 1 }).then(() => bridge?.actions.refreshCurrentAccount?.()).catch(() => {});
+				} else if (window.document.hidden) {
+					const prevMs = pendingDirectRead ? Date.parse(pendingDirectRead.createdAt) : -Infinity;
+					const nextMs = Date.parse(unified.createdAt);
+					if (!pendingDirectRead || !Number.isFinite(prevMs) || (Number.isFinite(nextMs) && nextMs >= prevMs)) {
+						pendingDirectRead = { readKey, createdAt: unified.createdAt };
+					}
+				} else {
+					ackDirectRead(readKey, unified.createdAt);
 				}
 			};
 			mainConn.on('mention', onMention);

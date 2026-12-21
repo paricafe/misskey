@@ -56,11 +56,30 @@ function readAllStorageKey(viewerId: string): `federatedDmReadAllAt:${string}` {
 	return `federatedDmReadAllAt:${viewerId}`;
 }
 
+function unreadOverridesStorageKey(viewerId: string): `federatedDmUnreadOverrides:${string}` {
+	return `federatedDmUnreadOverrides:${viewerId}`;
+}
+
 function readLastReadMap(viewerId: string): Record<string, number> {
 	const parsed: unknown = miLocalStorage.getItemAsJson(lastReadStorageKey(viewerId));
 	return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)
 		? parsed as Record<string, number>
 		: {};
+}
+
+function readUnreadOverridesMap(viewerId: string): Record<string, { receivedAt?: number; createdAt?: number }> {
+	const parsed: unknown = miLocalStorage.getItemAsJson(unreadOverridesStorageKey(viewerId));
+	return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)
+		? parsed as Record<string, { receivedAt?: number; createdAt?: number }>
+		: {};
+}
+
+function writeUnreadOverridesMap(viewerId: string, map: Record<string, { receivedAt?: number; createdAt?: number }>): void {
+	if (Object.keys(map).length === 0) {
+		miLocalStorage.removeItem(unreadOverridesStorageKey(viewerId));
+	} else {
+		miLocalStorage.setItemAsJson(unreadOverridesStorageKey(viewerId), map);
+	}
 }
 
 function getFederatedDmReadAllAt(viewerId: string): number {
@@ -73,10 +92,24 @@ export function markAllFederatedDmRead(viewerId: string, at = Date.now()): void 
 	if (!viewerId || !Number.isFinite(at)) return;
 	const next = Math.max(getFederatedDmReadAllAt(viewerId), Math.trunc(at));
 	miLocalStorage.setItem(readAllStorageKey(viewerId), String(next));
+	const overrides = readUnreadOverridesMap(viewerId);
+	let changed = false;
+	for (const [key, entry] of Object.entries(overrides)) {
+		if (typeof entry?.receivedAt !== 'number' || !Number.isFinite(entry.receivedAt) || entry.receivedAt <= next) {
+			delete overrides[key];
+			changed = true;
+		}
+	}
+	if (changed) writeUnreadOverridesMap(viewerId, overrides);
 }
 
 export function markFederatedDmRead(viewerId: string, conversationKey: string, createdAt: string | number): void {
 	if (!viewerId) return;
+	const overrides = readUnreadOverridesMap(viewerId);
+	if (Object.hasOwn(overrides, conversationKey)) {
+		delete overrides[conversationKey];
+		writeUnreadOverridesMap(viewerId, overrides);
+	}
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return;
 	const map = readLastReadMap(viewerId);

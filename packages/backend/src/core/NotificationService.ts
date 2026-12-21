@@ -116,11 +116,12 @@ export class NotificationService implements OnApplicationShutdown {
 		this.globalEventService.publishMainStream(notifieeId, 'notification', packed);
 
 		setTimeout(notification.type === 'test' ? 0 : 2000, 'unread notification', { signal: this.#shutdownController.signal }).then(async () => {
-			const latestRead = await this.redisClient.get(`latestReadNotification:${notifieeId}`);
-			if (latestRead && latestRead >= redisId) return;
 			if (directConversationKey && typeof this.redisClient.sismember === 'function') {
 				const stillUnread = await this.redisClient.sismember(`newDirectMessagesExists:${notifieeId}`, directConversationKey);
 				if (stillUnread !== 1) return;
+			} else {
+				const latestRead = await this.redisClient.get(`latestReadNotification:${notifieeId}`);
+				if (latestRead && latestRead >= redisId) return;
 			}
 			this.globalEventService.publishMainStream(notifieeId, 'unreadNotification', packed);
 			const pushPayload = isDirectMessage && 'note' in packed && packed.note

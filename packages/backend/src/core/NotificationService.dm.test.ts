@@ -116,9 +116,10 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		expect(publishMainStream).not.toHaveBeenCalledWith('alice', 'unreadNotification', expect.anything());
 		expect(pushNotification).not.toHaveBeenCalled();
 
-		// 2. DM still unread when 2s timer fires -> emits full unreadNotification but redacts push body text/cw
+		// 2. DM still unread when 2s timer fires (even if normal notifications were read) -> emits full unreadNotification and redacts push body
 		publishMainStream.mockClear();
 		pushNotification.mockClear();
+		redisClient.get.mockResolvedValue('9999999999-0');
 		service.createNotification('alice', 'mention', { noteId: 'dm-1' }, 'bob', {
 			isDirectMessage: true,
 			directConversationKey: 'fed:bob',
@@ -401,5 +402,61 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 
 		const permittedWs = await runHashtagWithToken({ permission: ['read:account'] });
 		expect(permittedWs).toHaveBeenCalledOnce();
+
+		// 4. i/notifications and i/notifications-grouped enforce excludeDirectMessages without read:account
+		const dmNotif = { id: 'n-dm', type: 'mention', noteId: 'dm-1' };
+		const pubNotif = { id: 'n-pub', type: 'mention', noteId: 'pub-1' };
+		const makeNotifCtx = () => {
+			const packMany = vi.fn(async (list: unknown[]) => list);
+			const packGroupedMany = vi.fn(async (list: unknown[]) => list);
+			return {
+				packMany,
+				packGroupedMany,
+				ctx: {
+					notificationService: {
+						getNotifications: vi.fn().mockResolvedValue([dmNotif, pubNotif]),
+						readAllNotification: vi.fn(),
+					},
+					notesRepository: {
+						find: vi.fn().mockResolvedValue([
+							{ id: 'dm-1', userId: 'bob', visibility: 'specified', visibleUserIds: ['alice'], channelId: null },
+							{ id: 'pub-1', userId: 'bob', visibility: 'public', visibleUserIds: [], channelId: null },
+						]),
+					},
+					notificationEntityService: { packMany, packGroupedMany },
+					idService: { gen: vi.fn() },
+				} as never,
+			};
+		};
+
+		const notifRestricted = makeNotifCtx();
+		const notifEp = iCoreEndpoints['i/notifications'].create(notifRestricted.ctx);
+		const restrictedNotifs = await notifEp.exec(
+			{ limit: 20, markAsRead: false, excludeDirectMessages: false },
+			{ id: 'alice' } as never,
+			{ permission: ['read:notifications'] } as never,
+		);
+		expect(restrictedNotifs).toEqual([pubNotif]);
+		expect(notifRestricted.packMany).toHaveBeenCalledWith([pubNotif], 'alice', { excludeDirectMessages: true });
+
+		const notifAllowed = makeNotifCtx();
+		const notifAllowedEp = iCoreEndpoints['i/notifications'].create(notifAllowed.ctx);
+		const allowedNotifs = await notifAllowedEp.exec(
+			{ limit: 20, markAsRead: false, excludeDirectMessages: false },
+			{ id: 'alice' } as never,
+			{ permission: ['read:notifications', 'read:account'] } as never,
+		);
+		expect(allowedNotifs).toEqual([dmNotif, pubNotif]);
+		expect(notifAllowed.packMany).toHaveBeenCalledWith([dmNotif, pubNotif], 'alice', { excludeDirectMessages: false });
+
+		const groupedRestricted = makeNotifCtx();
+		const groupedEp = iCoreEndpoints['i/notifications-grouped'].create(groupedRestricted.ctx);
+		const restrictedGrouped = await groupedEp.exec(
+			{ limit: 20, markAsRead: false, excludeDirectMessages: false },
+			{ id: 'alice' } as never,
+			{ permission: ['read:notifications'] } as never,
+		);
+		expect(restrictedGrouped).toEqual([pubNotif]);
+		expect(groupedRestricted.packGroupedMany).toHaveBeenCalledWith([pubNotif], 'alice', { excludeDirectMessages: true });
 	});
 });

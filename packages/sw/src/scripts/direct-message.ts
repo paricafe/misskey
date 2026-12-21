@@ -37,6 +37,26 @@ export function getDirectMessageNotificationTag(
 	return `chat:direct:${recipientUserId}:${dmChatPath}`;
 }
 
+export function isDirectMessagePushNotificationData(
+	data: { type?: string; body?: unknown } | null | undefined,
+): boolean {
+	if (data?.type !== 'notification' || data.body == null || typeof data.body !== 'object' || !('note' in data.body)) {
+		return false;
+	}
+	return isDirectMessageNote((data.body as { note?: DirectMessageNoteLike | null }).note);
+}
+
+export function shouldCloseNotificationOnReadAll(
+	notification: { tag?: string; data?: { type?: string; userId?: string; body?: unknown } | null },
+	targetUserId: string | null | undefined,
+): boolean {
+	if (notification.tag === 'read_notification') return false;
+	if (notification.tag?.startsWith('chat:direct:') || isDirectMessagePushNotificationData(notification.data)) return false;
+	if (notification.data?.type === 'newChatMessage') return false;
+	if (targetUserId && notification.data?.userId && notification.data.userId !== targetUserId) return false;
+	return true;
+}
+
 export function shouldSuppressDirectMessagePush(
 	note: DirectMessageNoteLike | null | undefined,
 	recipientUserId: string | null | undefined,

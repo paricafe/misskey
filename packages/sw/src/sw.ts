@@ -10,7 +10,7 @@ import type { I18n } from '@@/js/i18n.js';
 import type { Locale } from 'i18n';
 import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network.js';
 import { createEmptyNotification, createNotification } from '@/scripts/create-notification.js';
-import { getDirectMessageChatPath, isDirectMessageNote, shouldSuppressDirectMessagePush } from '@/scripts/direct-message.js';
+import { getDirectMessageChatPath, isDirectMessageNote, isDirectMessagePushNotificationData, shouldCloseNotificationOnReadAll, shouldSuppressDirectMessagePush } from '@/scripts/direct-message.js';
 import { swLang } from '@/scripts/lang.js';
 import * as swos from '@/scripts/operations.js';
 import { getAccounts } from '@/scripts/get-account-from-id.js';
@@ -351,7 +351,9 @@ globalThis.addEventListener('push', ev => {
 			}
 			case 'readAllNotifications':
 				await globalThis.registration.getNotifications()
-					.then(notifications => notifications.forEach(n => n.tag !== 'read_notification' && n.close()));
+					.then(notifications => notifications.forEach(n => {
+						if (shouldCloseNotificationOnReadAll(n, data.userId)) n.close();
+					}));
 				break;
 		}
 
@@ -459,7 +461,7 @@ globalThis.addEventListener('notificationclick', (ev: ServiceWorkerGlobalScopeEv
 		if (client) {
 			client.focus();
 		}
-		if (data.type === 'notification') {
+		if (data.type === 'notification' && !isDirectMessagePushNotificationData(data)) {
 			await swos.sendMarkAllAsRead(loginId);
 		}
 
@@ -471,7 +473,7 @@ globalThis.addEventListener('notificationclose', (ev: ServiceWorkerGlobalScopeEv
 	const data: PushNotificationDataMap[keyof PushNotificationDataMap] = ev.notification.data;
 
 	ev.waitUntil((async (): Promise<void> => {
-		if (data.type === 'notification') {
+		if (data?.type === 'notification' && !isDirectMessagePushNotificationData(data)) {
 			await swos.sendMarkAllAsRead(data.userId);
 		}
 		return;

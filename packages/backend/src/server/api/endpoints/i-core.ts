@@ -7,7 +7,7 @@ import * as mfm from 'mfm-js';
 import ms from 'ms';
 import RE2 from 're2';
 import { In } from 'typeorm';
-import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { RolePolicies } from '@/core/RoleService.js';
 import * as Acct from '@/misc/acct.js';
 import { extractCustomEmojisFromMfm, extractCustomEmojisFromProfileFields } from '@/misc/extract-custom-emojis-from-mfm.js';
@@ -150,8 +150,9 @@ export const iCoreEndpoints = {
 		includeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
 		excludeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
 		excludeDirectMessages: p.bool({ default: false }),
-	}, []), async (ps, me, ctx) => {
-		const notifications = await fetchNotificationsPage<typeof groupedNotificationTypes[number]>(ctx, ps, me);
+	}, []), async (ps, me, ctx, ext) => {
+		const shouldExcludeDirectMessages = ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token);
+		const notifications = await fetchNotificationsPage<typeof groupedNotificationTypes[number]>(ctx, { ...ps, excludeDirectMessages: shouldExcludeDirectMessages }, me);
 		if (!notifications) return [];
 		if (notifications.length === 0) {
 			if (ps.markAsRead) ctx.notificationService.readAllNotification(me.id);
@@ -182,7 +183,7 @@ export const iCoreEndpoints = {
 			grouped.push(n);
 		}
 		grouped = grouped.slice(0, ps.limit);
-		return await ctx.notificationEntityService.packGroupedMany(grouped, me.id, { excludeDirectMessages: ps.excludeDirectMessages });
+		return await ctx.notificationEntityService.packGroupedMany(grouped, me.id, { excludeDirectMessages: shouldExcludeDirectMessages });
 	}),
 	'i/notifications': defineEndpoint({
 		tags: ['account', 'notifications'], requireCredential: true, limit: { duration: 30000, max: 30 },
@@ -192,11 +193,12 @@ export const iCoreEndpoints = {
 		includeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
 		excludeTypes: p.arr(p.en([...notificationTypes, ...obsoleteNotificationTypes])),
 		excludeDirectMessages: p.bool({ default: false }),
-	}, []), async (ps, me, ctx) => {
-		const notifications = await fetchNotificationsPage<typeof notificationTypes[number]>(ctx, ps, me);
+	}, []), async (ps, me, ctx, ext) => {
+		const shouldExcludeDirectMessages = ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token);
+		const notifications = await fetchNotificationsPage<typeof notificationTypes[number]>(ctx, { ...ps, excludeDirectMessages: shouldExcludeDirectMessages }, me);
 		if (!notifications) return [];
 		if (ps.markAsRead && notifications.length === 0) ctx.notificationService.readAllNotification(me.id);
-		return await ctx.notificationEntityService.packMany(notifications, me.id, { excludeDirectMessages: ps.excludeDirectMessages });
+		return await ctx.notificationEntityService.packMany(notifications, me.id, { excludeDirectMessages: shouldExcludeDirectMessages });
 	}),
 	'i/pin': defineEndpoint({
 		tags: ['account', 'notes'], requireCredential: true, prohibitMoved: true, kind: 'write:account',

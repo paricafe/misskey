@@ -600,6 +600,13 @@ describe('PakkiChatListPage', () => {
 		expect(el.querySelector('[data-unread="true"]')).not.toBeNull();
 
 		const mainChannel = channels.find((c) => c.channel === 'main');
+		// Unrelated meUpdated with hasUnreadDirectMessages:false must not wipe local federated DM unread state
+		await act(async () => {
+			mainChannel?.emit('meUpdated', { hasUnreadDirectMessages: false });
+		});
+		expect(el.querySelector('[data-unread="true"]')).not.toBeNull();
+		expect(isFederatedDmRead('me-1', directNote.userId, directNote.createdAt)).toBe(false);
+
 		await act(async () => {
 			mainChannel?.emit('readAllDirectMessages', undefined);
 		});
@@ -660,7 +667,8 @@ describe('PakkiChatListPage', () => {
 		expect(handleReadAllDirectMessagesEvent(viewerId, 3200)).toBe(true);
 		expect(isFederatedDmRead(viewerId, 'remote-2c', 2850)).toBe(true);
 
-		// 4. Hidden chat room window does not clear unread override on incoming delayed peer DM
+		// 4. Hidden chat room window does not clear unread override on incoming delayed peer DM,
+		//    and acknowledges it once the tab returns to foreground via visibilitychange
 		markAllFederatedDmRead(viewerId, 3300);
 		const delayedNote = makeDirectNote({
 			id: 'delayed-room-note',
@@ -668,7 +676,7 @@ describe('PakkiChatListPage', () => {
 			visibleUserIds: [viewerId],
 			createdAt: new Date(3250).toISOString(),
 		});
-		const { channels } = makeApiRuntime(async () => []);
+		const { channels, request } = makeApiRuntime(async () => []);
 		const hiddenSpy = vi.spyOn(window.document, 'hidden', 'get').mockReturnValue(true);
 		const unsubscribe = subscribeChatRoomRealtime({
 			viewerEntity: { id: viewerId, username: 'me', host: null } as Misskey.entities.UserLite,
@@ -688,10 +696,12 @@ describe('PakkiChatListPage', () => {
 			markFederatedDmUnread(viewerId, 'remote-3', delayedNote.createdAt, 3400);
 			channels.find((c) => c.channel === 'main')?.emit('mention', delayedNote);
 			expect(isFederatedDmRead(viewerId, 'remote-3', delayedNote.createdAt)).toBe(false);
+			expect(request).not.toHaveBeenCalledWith('notes/direct-messages', { userId: 'remote-3', limit: 1 }, undefined);
 
 			hiddenSpy.mockReturnValue(false);
-			channels.find((c) => c.channel === 'main')?.emit('mention', delayedNote);
+			window.document.dispatchEvent(new window.Event('visibilitychange'));
 			expect(isFederatedDmRead(viewerId, 'remote-3', delayedNote.createdAt)).toBe(true);
+			expect(request).toHaveBeenCalledWith('notes/direct-messages', { userId: 'remote-3', limit: 1 }, undefined);
 		} finally {
 			unsubscribe();
 			hiddenSpy.mockRestore();
