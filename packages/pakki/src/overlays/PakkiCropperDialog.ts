@@ -70,9 +70,9 @@ async function fallbackCenterCrop(
 		ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 		const cropMime = isPakkiWebpEncodeSupported() ? 'image/webp' : 'image/png';
 		const cropQuality = cropMime === 'image/webp' ? 0.92 : undefined;
-		const { promise: blobPromise, resolve: resolveBlob } = Promise.withResolvers<Blob | null>();
-		canvas.toBlob((res) => resolveBlob(res), cropMime, cropQuality);
-		const blob = await blobPromise;
+		const blob = await new Promise<Blob | null>((resolveBlob) => {
+			canvas.toBlob((res) => resolveBlob(res), cropMime, cropQuality);
+		});
 		if (!blob) return imageFile;
 		const resolvedType = blob.type || cropMime;
 		return imageFile instanceof File

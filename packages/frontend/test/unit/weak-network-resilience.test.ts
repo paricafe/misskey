@@ -364,4 +364,36 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 		expect(mediaImg.style.opacity).not.toBe('0');
 		mediaView.unmount();
 	});
+
+	test('timeline reads, backoff retries, and dynamic imports succeed without Promise.withResolvers', async () => {
+		const promiseCtor = Promise as unknown as { withResolvers?: unknown };
+		const originalWithResolvers = promiseCtor.withResolvers;
+		promiseCtor.withResolvers = undefined;
+
+		try {
+			let calls = 0;
+			vi.spyOn(window, 'fetch').mockImplementation(async () => {
+				calls += 1;
+				if (calls === 1) {
+					return new Response('502 Bad Gateway', { status: 502, headers: { 'Content-Type': 'text/plain' } });
+				}
+				return new Response(JSON.stringify([{ id: 'legacy-browser-note' }]), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' },
+				});
+			});
+
+			const notes = await misskeyApi('notes/timeline', { limit: 5 });
+			expect(notes).toEqual([{ id: 'legacy-browser-note' }]);
+			expect(calls).toBe(2);
+
+			const chunk = await retryDynamicImport(async () => ({ loaded: true }), {
+				timeoutMs: 1_000,
+				baseDelayMs: 1,
+			});
+			expect(chunk).toEqual({ loaded: true });
+		} finally {
+			promiseCtor.withResolvers = originalWithResolvers;
+		}
+	});
 });

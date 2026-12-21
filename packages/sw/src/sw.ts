@@ -123,9 +123,9 @@ async function fetchTimed(request: RequestInfo | URL, timeoutMs: number): Promis
 }
 
 function delayMs(ms: number): Promise<void> {
-	const { promise, resolve } = Promise.withResolvers<void>();
-	globalThis.setTimeout(resolve, ms);
-	return promise;
+	return new Promise<void>((resolve) => {
+		globalThis.setTimeout(resolve, ms);
+	});
 }
 
 async function maybeStoreCleanAppShell(url: URL, response: Response): Promise<void> {

@@ -327,26 +327,26 @@ export function pakkiUploadFileWithProgress(
 		idleTimer = window.setTimeout(onTimeout, UPLOAD_IDLE_TIMEOUT_MS);
 	};
 
-	const { promise: filePromise, resolve, reject } = Promise.withResolvers<Misskey.entities.DriveFile>();
-	const onUploadStalled = () => {
-		if (aborted) return;
-		timedOut = true;
-		xhr.abort();
-		const err = new PakkiApiError(0, { code: 'NETWORK_TIMEOUT', message: i18n.ts.failedToUpload });
-		opts.onError?.(err);
-		reject(err);
-	};
+	const filePromise = new Promise<Misskey.entities.DriveFile>((resolve, reject) => {
+		const onUploadStalled = () => {
+			if (aborted) return;
+			timedOut = true;
+			xhr.abort();
+			const err = new PakkiApiError(0, { code: 'NETWORK_TIMEOUT', message: i18n.ts.failedToUpload });
+			opts.onError?.(err);
+			reject(err);
+		};
 
-	xhr.open('POST', `${apiUrl}/drive/files/create`, true);
-	resetIdleTimer(onUploadStalled);
-	xhr.upload.addEventListener('progress', (ev) => {
+		xhr.open('POST', `${apiUrl}/drive/files/create`, true);
 		resetIdleTimer(onUploadStalled);
-		if (!ev.lengthComputable) return;
-		opts.onProgress?.({ loaded: ev.loaded, total: ev.total });
-	});
-	xhr.addEventListener('load', () => {
-		clearIdleTimer();
-		if (aborted || timedOut) return;
+		xhr.upload.addEventListener('progress', (ev) => {
+			resetIdleTimer(onUploadStalled);
+			if (!ev.lengthComputable) return;
+			opts.onProgress?.({ loaded: ev.loaded, total: ev.total });
+		});
+		xhr.addEventListener('load', () => {
+			clearIdleTimer();
+			if (aborted || timedOut) return;
 			let parsed: unknown = null;
 			try {
 				parsed = JSON.parse(xhr.responseText);
@@ -383,6 +383,7 @@ export function pakkiUploadFileWithProgress(
 			reject(err);
 		});
 		xhr.send(formData);
+	});
 
 	return {
 		filePromise,

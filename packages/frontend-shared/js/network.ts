@@ -315,15 +315,17 @@ function attachResponseAbortGuard(res: Response, guard: ResponseAbortGuard): Res
 					guard,
 				);
 			}
-			const { promise: abortPromise, reject: rejectOnAbort } = Promise.withResolvers<never>();
-			const onAbort = () => {
-				void this.body?.cancel().catch(() => undefined);
-				rejectOnAbort(normalizeGuardAbortError(
-					guard.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'),
-					guard,
-				));
-			};
-			guard.signal.addEventListener('abort', onAbort, { once: true });
+			let onAbort: (() => void) | null = null;
+			const abortPromise = new Promise<never>((_resolve, rejectOnAbort) => {
+				onAbort = () => {
+					void this.body?.cancel().catch(() => undefined);
+					rejectOnAbort(normalizeGuardAbortError(
+						guard.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'),
+						guard,
+					));
+				};
+				guard.signal.addEventListener('abort', onAbort, { once: true });
+			});
 			const rawPromise = Promise.resolve((original as (this: Response) => unknown).call(this));
 			rawPromise.catch(() => {});
 			try {
@@ -334,7 +336,9 @@ function attachResponseAbortGuard(res: Response, guard: ResponseAbortGuard): Res
 				}
 				throw err;
 			} finally {
-				guard.signal.removeEventListener('abort', onAbort);
+				if (onAbort) {
+					guard.signal.removeEventListener('abort', onAbort);
+				}
 				guard.cleanup();
 			}
 		};
@@ -432,17 +436,17 @@ export function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> 
 	if (signal?.aborted) {
 		return Promise.reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
 	}
-	const { promise, resolve, reject } = Promise.withResolvers<void>();
-	const onAbort = () => {
-		globalThis.clearTimeout(timer);
-		reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
-	};
-	const timer = globalThis.setTimeout(() => {
-		signal?.removeEventListener('abort', onAbort);
-		resolve();
-	}, ms);
-	signal?.addEventListener('abort', onAbort, { once: true });
-	return promise;
+	return new Promise<void>((resolve, reject) => {
+		const onAbort = () => {
+			globalThis.clearTimeout(timer);
+			reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+		};
+		const timer = globalThis.setTimeout(() => {
+			signal?.removeEventListener('abort', onAbort);
+			resolve();
+		}, ms);
+		signal?.addEventListener('abort', onAbort, { once: true });
+	});
 }
 
 export type FetchWithRetryOptions = {
@@ -687,15 +691,25 @@ export async function retryDynamicImport<T>(
 
 	const runOnce = (): Promise<T> => {
 		if (!applyTimeout) return loader();
-		const { promise: timeoutPromise, reject } = Promise.withResolvers<never>();
-		const timer = globalThis.setTimeout(() => {
-			reject(new NetworkTimeoutError(timeoutMs, 'Chunk load'));
-		}, timeoutMs);
-		return Promise.race([
-			loader(),
-			timeoutPromise,
-		]).finally(() => {
-			globalThis.clearTimeout(timer);
+		return new Promise<T>((resolve, reject) => {
+			const timer = globalThis.setTimeout(() => {
+				reject(new NetworkTimeoutError(timeoutMs, 'Chunk load'));
+			}, timeoutMs);
+			try {
+				loader().then(
+					(value) => {
+						globalThis.clearTimeout(timer);
+						resolve(value);
+					},
+					(err) => {
+						globalThis.clearTimeout(timer);
+						reject(err);
+					},
+				);
+			} catch (err) {
+				globalThis.clearTimeout(timer);
+				reject(err);
+			}
 		});
 	};
 
