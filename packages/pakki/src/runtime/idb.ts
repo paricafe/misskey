@@ -328,6 +328,42 @@ export async function idbSet(key: IDBValidKey, value: unknown): Promise<void> {
 	});
 }
 
+export async function idbDel(key: IDBValidKey): Promise<void> {
+	const fallbackKey = `${FALLBACK_PREFIX}${String(key)}`;
+	if (typeof window !== 'undefined') {
+		try {
+			window.localStorage.removeItem(fallbackKey);
+		} catch {
+		}
+	}
+	const opened = await openKeyvalStore('readwrite');
+	if (!opened) return;
+	const { store, tx } = opened;
+	const hasTxEvents = typeof tx.addEventListener === 'function';
+	return new Promise((resolve) => {
+		let settled = false;
+		const finish = () => {
+			if (settled) return;
+			settled = true;
+			resolve();
+		};
+		if (hasTxEvents) {
+			tx.addEventListener('complete', finish, { once: true });
+			tx.addEventListener('abort', finish, { once: true });
+			tx.addEventListener('error', finish, { once: true });
+		}
+		try {
+			const req = store.delete(key);
+			req.onsuccess = () => {
+				if (!hasTxEvents) finish();
+			};
+			req.onerror = finish;
+		} catch {
+			finish();
+		}
+	});
+}
+
 export async function idbClearKeyval(): Promise<void> {
 	if (typeof window !== 'undefined') {
 		try {

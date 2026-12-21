@@ -14,6 +14,7 @@ import type * as Misskey from 'misskey-js';
 import type { PakkiStoredAccount, UiMode } from '@/runtime/types.js';
 import {
 	closeCachedKeyvalDb,
+	idbDel,
 	idbGet,
 	idbSet,
 	isSigningOut,
@@ -195,29 +196,102 @@ function applyCustomEmojisInMemory(emojis: Misskey.entities.EmojiSimple[]): void
 	emitSessionChange();
 }
 
-export function setCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
+const CUSTOM_EMOJIS_REFRESH_INTERVAL_MS = 1000 * 60 * 60 * 6;
+
+type PakkiEmojiMutation =
+	| { type: 'add'; emoji: Misskey.entities.EmojiSimple }
+	| { type: 'update'; emojis: Misskey.entities.EmojiSimple[] }
+	| { type: 'remove'; emojis: Misskey.entities.EmojiSimple[] };
+
+const activeEmojiFetchMutations = new Set<PakkiEmojiMutation[]>();
+const preHydrationEmojiMutations: PakkiEmojiMutation[] = [];
+let emojisHydrated = customEmojisList.length > 0;
+let lastEmojisValidatedAt = 0;
+let emojiFetchGeneration = 0;
+
+function applyPakkiEmojiMutation(list: Misskey.entities.EmojiSimple[], mutation: PakkiEmojiMutation): Misskey.entities.EmojiSimple[] {
+	switch (mutation.type) {
+		case 'add':
+			return [mutation.emoji, ...list.filter((e) => e.name !== mutation.emoji.name)];
+		case 'update': {
+			const byName = new Map(mutation.emojis.map((e) => [e.name, e]));
+			return list.map((e) => byName.get(e.name) ?? e);
+		}
+		case 'remove': {
+			const removed = new Set(mutation.emojis.map((e) => e.name));
+			return list.filter((e) => !removed.has(e.name));
+		}
+	}
+}
+
+function recordPakkiEmojiMutation(mutation: PakkiEmojiMutation): void {
+	if (!emojisHydrated) {
+		preHydrationEmojiMutations.push(mutation);
+	}
+	for (const queue of activeEmojiFetchMutations) {
+		queue.push(mutation);
+	}
+}
+
+export function setCustomEmojis(
+	emojis: Misskey.entities.EmojiSimple[],
+	etag?: string | null,
+	opts?: { updateValidatedAt?: boolean },
+): void {
 	if (isSigningOut()) return;
-	pakkiStorage.setItemAsJson('emojis', emojis);
-	pakkiStorage.setItem('lastEmojisFetchedAt', String(Date.now()));
+	const updateValidatedAt = opts?.updateValidatedAt !== false;
+	const now = Date.now();
+	emojisHydrated = true;
+	preHydrationEmojiMutations.length = 0;
+	// Persist to IndexedDB (shared with Classic) and evict legacy localStorage copy to stay clear of the 5MB quota.
+	pakkiStorage.removeItem('emojis');
+	pakkiStorage.removeItem('lastEmojisFetchedAt');
+	void idbSet('emojis', emojis).catch(() => {});
+	if (updateValidatedAt) {
+		lastEmojisValidatedAt = now;
+		void idbSet('lastEmojisFetchedAt', now).catch(() => {});
+	}
+	if (etag !== undefined) {
+		if (etag) {
+			void idbSet('emojisEtag', etag).catch(() => {});
+		} else {
+			void idbDel('emojisEtag').catch(() => {});
+		}
+	}
 	applyCustomEmojisInMemory(emojis);
 }
 
 export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple): void {
 	if (isSigningOut()) return;
-	const filtered = customEmojisList.filter((e) => e.name !== emoji.name);
-	setCustomEmojis([emoji, ...filtered]);
+	const mutation: PakkiEmojiMutation = { type: 'add', emoji };
+	recordPakkiEmojiMutation(mutation);
+	if (!emojisHydrated) {
+		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
+		return;
+	}
+	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), undefined, { updateValidatedAt: false });
 }
 
 export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
 	if (isSigningOut() || emojis.length === 0) return;
-	const byName = new Map(emojis.map((e) => [e.name, e]));
-	setCustomEmojis(customEmojisList.map((e) => byName.get(e.name) ?? e));
+	const mutation: PakkiEmojiMutation = { type: 'update', emojis };
+	recordPakkiEmojiMutation(mutation);
+	if (!emojisHydrated) {
+		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
+		return;
+	}
+	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), undefined, { updateValidatedAt: false });
 }
 
 export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
 	if (isSigningOut() || emojis.length === 0) return;
-	const removed = new Set(emojis.map((e) => e.name));
-	setCustomEmojis(customEmojisList.filter((e) => !removed.has(e.name)));
+	const mutation: PakkiEmojiMutation = { type: 'remove', emojis };
+	recordPakkiEmojiMutation(mutation);
+	if (!emojisHydrated) {
+		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
+		return;
+	}
+	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), undefined, { updateValidatedAt: false });
 }
 
 export function getCustomEmojis(): Misskey.entities.EmojiSimple[] {
@@ -425,47 +499,107 @@ export async function refreshCurrentAccount(): Promise<AccountWithToken | null> 
 }
 
 export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.entities.EmojiSimple[]> {
-	if (!force && customEmojisList.length > 0) return customEmojisList;
-	if (!force) {
-		const cached = pakkiStorage.getItemAsJson<Misskey.entities.EmojiSimple[]>('emojis');
-		const lastAt = Number.parseInt(pakkiStorage.getItem('lastEmojisFetchedAt') ?? '0', 10) || 0;
-		if (Array.isArray(cached) && cached.length > 0) {
-			// Hydrate stale cached emojis immediately so slow/failed revalidation never blanks custom emojis.
-			if (customEmojisList.length === 0) {
-				applyCustomEmojisInMemory(cached);
-			}
-			if (Date.now() - lastAt < 1000 * 60 * 60) {
-				return customEmojisList;
-			}
-		}
+	if (!force && emojisHydrated && customEmojisList.length > 0 && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+		return customEmojisList;
 	}
 	if (!force && refreshEmojisInFlight) return refreshEmojisInFlight;
+
+	const gen = ++emojiFetchGeneration;
+	const mutations: PakkiEmojiMutation[] = [];
+	activeEmojiFetchMutations.add(mutations);
+
 	const pending = (async () => {
 		try {
+			let cachedEtag: string | null = null;
+			if (!force) {
+				const [idbEmojis, idbLastAt, idbEtag] = await Promise.all([
+					idbGet('emojis').catch(() => undefined),
+					idbGet('lastEmojisFetchedAt').catch(() => undefined),
+					idbGet('emojisEtag').catch(() => undefined),
+				]);
+				let cached: Misskey.entities.EmojiSimple[] | null = Array.isArray(idbEmojis) ? idbEmojis : null;
+				let lastAt = typeof idbLastAt === 'number' ? idbLastAt : 0;
+				if (!cached || cached.length === 0) {
+					const legacy = pakkiStorage.getItemAsJson<Misskey.entities.EmojiSimple[]>('emojis');
+					if (Array.isArray(legacy) && legacy.length > 0) {
+						cached = legacy;
+						lastAt = Number.parseInt(pakkiStorage.getItem('lastEmojisFetchedAt') ?? '0', 10) || 0;
+						pakkiStorage.removeItem('emojis');
+						pakkiStorage.removeItem('lastEmojisFetchedAt');
+						void idbSet('emojis', legacy).catch(() => {});
+						if (lastAt > 0) void idbSet('lastEmojisFetchedAt', lastAt).catch(() => {});
+					}
+				}
+				if (typeof idbEtag === 'string' && idbEtag.trim().length > 0) {
+					cachedEtag = idbEtag.trim();
+				}
+				if (cached && cached.length > 0) {
+					if (lastAt > lastEmojisValidatedAt) lastEmojisValidatedAt = lastAt;
+					// Hydrate full cached catalog (replaying any pre-hydration realtime mutations) before marking hydrated.
+					if (!emojisHydrated) {
+						let hydrated = cached;
+						const pendingEarly = preHydrationEmojiMutations.splice(0);
+						for (const m of pendingEarly) hydrated = applyPakkiEmojiMutation(hydrated, m);
+						emojisHydrated = true;
+						applyCustomEmojisInMemory(hydrated);
+						if (pendingEarly.length > 0) {
+							void idbSet('emojis', hydrated).catch(() => {});
+						}
+					}
+					if (lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+						return customEmojisList;
+					}
+				} else if (!emojisHydrated) {
+					emojisHydrated = true;
+					preHydrationEmojiMutations.length = 0;
+				}
+			}
+
+			const hasCached = customEmojisList.length > 0;
+			const sendEtag = !force && hasCached ? cachedEtag : null;
 			const res = await fetchWithTimeout(
 				`${apiUrl}/emojis`,
 				{
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({}),
+					method: 'GET',
+					credentials: 'omit',
+					cache: force ? 'reload' : sendEtag ? 'no-cache' : 'default',
+					...(sendEtag ? { headers: { 'If-None-Match': sendEtag } } : {}),
 					priority: 'low',
 				},
 				BACKGROUND_API_TIMEOUT_MS,
 				(input, init) => window.fetch(input, init),
 			);
+			if (gen !== emojiFetchGeneration) return customEmojisList;
+			const nextEtag = res.headers?.get?.('etag') ?? sendEtag;
+			if (res.status === 304 && hasCached) {
+				const now = Date.now();
+				lastEmojisValidatedAt = now;
+				void idbSet('lastEmojisFetchedAt', now).catch(() => {});
+				if (nextEtag && nextEtag !== cachedEtag) {
+					void idbSet('emojisEtag', nextEtag).catch(() => {});
+				}
+				return customEmojisList;
+			}
 			if (res.ok) {
 				const data = (await res.json()) as { emojis?: Misskey.entities.EmojiSimple[] };
+				if (gen !== emojiFetchGeneration) return customEmojisList;
 				if (Array.isArray(data.emojis)) {
-					setCustomEmojis(data.emojis);
+					let nextEmojis = data.emojis;
+					for (const m of mutations) {
+						nextEmojis = applyPakkiEmojiMutation(nextEmojis, m);
+					}
+					setCustomEmojis(nextEmojis, nextEtag ?? null, { updateValidatedAt: true });
 				}
 			}
 		} catch {
+		} finally {
+			activeEmojiFetchMutations.delete(mutations);
 		}
 		return customEmojisList;
 	})().finally(() => {
 		if (refreshEmojisInFlight === pending) refreshEmojisInFlight = null;
 	});
-	if (!force) refreshEmojisInFlight = pending;
+	refreshEmojisInFlight = pending;
 	return pending;
 }
 
@@ -645,6 +779,11 @@ export async function clearClientCache(): Promise<void> {
 	pakkiStorage.removeItem('lastEmojisFetchedAt');
 	pakkiStorage.removeItem('instance');
 	pakkiStorage.removeItem('instanceApiFetchedAt');
+	await Promise.all([
+		idbDel('emojis').catch(() => {}),
+		idbDel('lastEmojisFetchedAt').catch(() => {}),
+		idbDel('emojisEtag').catch(() => {}),
+	]);
 	if (typeof window !== 'undefined' && 'caches' in window) {
 		try {
 			const keys = await window.caches.keys();

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApiGet } from '../../../core/api-client.js';
+import { fetchCustomEmojisIfNeeded, getCustomEmojis } from '../../../runtime/session.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
@@ -105,11 +106,26 @@ export function PakkiAboutEmojisTab() {
 	const [query, setQuery] = useState('');
 
 	const loadEmojis = useCallback(async () => {
+		const cached = getCustomEmojis();
+		if (cached.length > 0) {
+			setEmojis(cached);
+			setLoading(false);
+			setError(false);
+			void fetchCustomEmojisIfNeeded().then((latest) => {
+				if (latest.length > 0) setEmojis(latest);
+			});
+			return;
+		}
 		setLoading(true);
 		setError(false);
 		try {
-			const res = await pakkiApiGet<{ emojis: Misskey.entities.EmojiSimple[] }>('emojis', {});
-			setEmojis(Array.isArray(res?.emojis) ? res.emojis : []);
+			const list = await fetchCustomEmojisIfNeeded();
+			if (list.length > 0) {
+				setEmojis(list);
+			} else {
+				const res = await pakkiApiGet<{ emojis: Misskey.entities.EmojiSimple[] }>('emojis', {});
+				setEmojis(Array.isArray(res?.emojis) ? res.emojis : []);
+			}
 		} catch {
 			setError(true);
 		} finally {

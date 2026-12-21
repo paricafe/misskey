@@ -171,3 +171,73 @@ export function misskeyApiGet<
 
 	return readDeduplicator.run(`GET:${url}`, execute);
 }
+
+export type ConditionalGetResult<T> =
+	| { notModified: true; etag: string | null }
+	| { notModified: false; data: T; etag: string | null };
+
+export function misskeyApiGetConditional<
+	ResT = void,
+	E extends keyof Misskey.Endpoints = keyof Misskey.Endpoints,
+	P extends Misskey.Endpoints[E]['req'] = Misskey.Endpoints[E]['req'],
+	_ResT = ResT extends void ? Misskey.api.SwitchCaseResponseType<E, P> : ResT,
+>(
+	endpoint: E,
+	data: P = {} as any,
+	etag: string | null | undefined = null,
+	options?: MisskeyApiRequestOptions,
+): Promise<ConditionalGetResult<_ResT>> {
+	if (endpoint.includes('://')) throw new Error('invalid endpoint');
+
+	const query = new URLSearchParams(data as any);
+	const queryStr = query.toString();
+	const url = queryStr ? `${apiUrl}/${endpoint}?${queryStr}` : `${apiUrl}/${endpoint}`;
+	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const trackPending = options?.silent !== true && !isBackground;
+	const cleanEtag = typeof etag === 'string' && etag.trim().length > 0 ? etag.trim() : null;
+
+	const execute = async (): Promise<ConditionalGetResult<_ResT>> => {
+		if (trackPending) pendingApiRequestsCount.value++;
+		try {
+			const res = await fetchWithRetry(
+				url,
+				{
+					method: 'GET',
+					credentials: 'omit',
+					cache: cleanEtag ? 'no-cache' : 'default',
+					...(cleanEtag ? { headers: { 'If-None-Match': cleanEtag } } : {}),
+					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
+				},
+				{
+					timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
+					retryable: true,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
+			);
+
+			const nextEtag = res.headers.get('etag') ?? cleanEtag;
+			if (res.status === 304) {
+				return { notModified: true, etag: nextEtag };
+			}
+
+			let parsed;
+			try {
+				parsed = await parseJsonResponseSafe(res);
+			} catch (err) {
+				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+				throw err;
+			}
+			if (res.status === 200 && parsed.kind === 'json') {
+				return { notModified: false, data: parsed.data as _ResT, etag: nextEtag };
+			}
+			if (parsed.kind === 'invalid-json') {
+				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
+			}
+			throw normalizeMisskeyErrorPayload(res.status, parsed);
+		} finally {
+			if (trackPending) pendingApiRequestsCount.value--;
+		}
+	};
+
+	return readDeduplicator.run(`GET_COND:${url}:${cleanEtag ?? ''}`, execute);
+}

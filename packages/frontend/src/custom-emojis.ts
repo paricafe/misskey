@@ -6,8 +6,10 @@
 import { shallowRef, shallowReactive, computed, markRaw, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import type { CustomEmojiFolderTree } from '@@/js/emojilist.js';
-import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
-import { get, set } from '@/utility/idb-proxy.js';
+import { misskeyApi, misskeyApiGetConditional } from '@/utility/misskey-api.js';
+import { del, get, set } from '@/utility/idb-proxy.js';
+
+const CUSTOM_EMOJIS_REFRESH_INTERVAL_MS = 1000 * 60 * 60 * 6;
 
 export const customEmojis = shallowRef<Misskey.entities.EmojiSimple[]>([]);
 export const customEmojiCategories = computed<[ ...string[], null ]>(() => {
@@ -164,6 +166,7 @@ const activeFetchMutations = new Set<EmojiMutation[]>();
 const preHydrationMutations: EmojiMutation[] = [];
 let hydrated = false;
 let hasAuthoritativeCatalog = false;
+let cachedEmojisEtag: string | null = null;
 
 function applyEmojiMutation(list: Misskey.entities.EmojiSimple[], mutation: EmojiMutation): Misskey.entities.EmojiSimple[] {
 	switch (mutation.type) {
@@ -203,9 +206,12 @@ function recordEmojiMutation(mutation: EmojiMutation) {
 }
 
 export const customEmojisReady: Promise<void> = Promise.resolve()
-	.then(() => get('emojis'))
-	.then(storageCache => {
+	.then(() => Promise.all([get('emojis'), get('emojisEtag')]))
+	.then(([storageCache, storedEtag]) => {
 		hydrated = true;
+		if (typeof storedEtag === 'string' && storedEtag.trim().length > 0 && cachedEmojisEtag == null) {
+			cachedEmojisEtag = storedEtag.trim();
+		}
 		if (hasAuthoritativeCatalog) {
 			preHydrationMutations.length = 0;
 			return;
@@ -252,29 +258,57 @@ export async function fetchCustomEmojis(force = false) {
 	const mutations: EmojiMutation[] = [];
 	activeFetchMutations.add(mutations);
 
-	let res;
+	let nextEmojis: Misskey.entities.EmojiSimple[] | null = null;
+	let nextEtag: string | null | undefined;
 	try {
 		if (force) {
-			res = await misskeyApi('emojis', {});
+			const res = await misskeyApi('emojis', {});
+			nextEmojis = res.emojis;
+			nextEtag = null;
 		} else {
+			if (!hydrated) await customEmojisReady;
 			const lastFetchedAt = await get('lastEmojisFetchedAt');
-			if (lastFetchedAt && (now - lastFetchedAt) < 1000 * 60 * 60) return;
-			res = await misskeyApiGet('emojis', {});
+			const hasCachedCatalog = customEmojis.value.length > 0;
+			if (hasCachedCatalog && typeof lastFetchedAt === 'number' && (now - lastFetchedAt) < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+				return;
+			}
+			const sendEtag = hasCachedCatalog ? cachedEmojisEtag : null;
+			const res = await misskeyApiGetConditional('emojis', {}, sendEtag);
+			if (res.notModified && hasCachedCatalog) {
+				hasAuthoritativeCatalog = true;
+				if (res.etag) cachedEmojisEtag = res.etag;
+				await Promise.all([
+					set('lastEmojisFetchedAt', now),
+					...(res.etag && res.etag !== sendEtag ? [set('emojisEtag', res.etag)] : []),
+				]);
+				return;
+			}
+			if (res.notModified) {
+				const fullRes = await misskeyApiGetConditional('emojis', {}, null);
+				if (fullRes.notModified) return;
+				nextEmojis = fullRes.data.emojis;
+				nextEtag = fullRes.etag;
+			} else {
+				nextEmojis = res.data.emojis;
+				nextEtag = res.etag;
+			}
 		}
 	} finally {
 		activeFetchMutations.delete(mutations);
 	}
 
-	let nextEmojis = res.emojis;
+	if (!nextEmojis) return;
 	for (const mutation of mutations) {
 		nextEmojis = applyEmojiMutation(nextEmojis, mutation);
 	}
 
 	hasAuthoritativeCatalog = true;
+	cachedEmojisEtag = nextEtag ?? null;
 	customEmojis.value = nextEmojis;
 	await Promise.all([
 		set('emojis', nextEmojis),
 		set('lastEmojisFetchedAt', now),
+		nextEtag ? set('emojisEtag', nextEtag) : del('emojisEtag').catch(() => {}),
 	]);
 }
 

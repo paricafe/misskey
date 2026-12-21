@@ -10,15 +10,27 @@ import type * as Misskey from 'misskey-js';
 const mocks = vi.hoisted(() => ({
 	cache: undefined as unknown,
 	lastFetchedAt: 0,
+	etag: undefined as string | undefined,
 	fetch: vi.fn(),
+	fetchConditional: vi.fn(),
 	set: vi.fn(),
+	del: vi.fn(),
 }));
 
 vi.mock('@/utility/idb-proxy.js', () => ({
-	get: async (key: string) => key === 'emojis' ? mocks.cache : mocks.lastFetchedAt,
+	get: async (key: string) => {
+		if (key === 'emojis') return mocks.cache;
+		if (key === 'emojisEtag') return mocks.etag;
+		return mocks.lastFetchedAt;
+	},
 	set: mocks.set,
+	del: mocks.del,
 }));
-vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: mocks.fetch, misskeyApiGet: mocks.fetch }));
+vi.mock('@/utility/misskey-api.js', () => ({
+	misskeyApi: mocks.fetch,
+	misskeyApiGet: mocks.fetch,
+	misskeyApiGetConditional: mocks.fetchConditional,
+}));
 
 function emoji(url: string): Misskey.entities.EmojiSimple {
 	return { name: 'test', aliases: [], category: null, url };
@@ -28,8 +40,15 @@ beforeEach(() => {
 	vi.resetModules();
 	mocks.cache = undefined;
 	mocks.lastFetchedAt = 0;
+	mocks.etag = undefined;
 	mocks.fetch.mockReset();
+	mocks.fetchConditional.mockReset();
+	mocks.fetchConditional.mockImplementation((...args: unknown[]) =>
+		Promise.resolve(mocks.fetch(...args)).then((data) => ({ notModified: false, data, etag: 'W/"etag-1"' })),
+	);
 	mocks.set.mockReset();
+	mocks.del.mockReset();
+	mocks.del.mockResolvedValue(undefined);
 });
 
 describe('custom emoji bootstrap', () => {
@@ -46,6 +65,7 @@ describe('custom emoji bootstrap', () => {
 
 		response.resolve({ emojis: [emoji('https://example.com/new.png')] });
 		await response.promise;
+		await nextTick();
 		await nextTick();
 		expect(url.value).toBe('https://example.com/new.png');
 		expect(customEmojis.value).toEqual([emoji('https://example.com/new.png')]);
@@ -90,6 +110,7 @@ describe('custom emoji bootstrap', () => {
 		expect(customEmojisMap.has('test')).toBe(false);
 		response.resolve({ emojis: [emoji('https://example.com/new.png')] });
 		await response.promise;
+		await nextTick();
 		await nextTick();
 		expect(customEmojis.value).toEqual([emoji('https://example.com/new.png')]);
 		expect(customEmojisMap.get('test')?.url).toBe('https://example.com/new.png');
@@ -157,5 +178,22 @@ describe('custom emoji bootstrap', () => {
 		addCustomEmoji(b);
 		await customEmojisReady;
 		expect(customEmojis.value.map(x => x.name)).toEqual(['added-early', 'cached']);
+	});
+
+	test('skips JSON/IDB rewrite and renews timestamp when conditional GET returns 304 Not Modified', async () => {
+		const cached = [emoji('https://example.com/cached.png')];
+		mocks.cache = cached;
+		mocks.lastFetchedAt = Date.now() - 1000 * 60 * 60 * 7;
+		mocks.etag = 'W/"same-etag"';
+		mocks.fetchConditional.mockResolvedValueOnce({ notModified: true, etag: 'W/"same-etag"' });
+
+		const { customEmojis, customEmojisReady, fetchCustomEmojis } = await import('@/custom-emojis.js');
+		await customEmojisReady;
+		await fetchCustomEmojis();
+
+		expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, 'W/"same-etag"');
+		expect(customEmojis.value).toEqual(cached);
+		expect(mocks.set).toHaveBeenCalledWith('lastEmojisFetchedAt', expect.any(Number));
+		expect(mocks.set).not.toHaveBeenCalledWith('emojis', expect.anything());
 	});
 });

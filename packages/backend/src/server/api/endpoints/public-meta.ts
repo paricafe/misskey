@@ -49,7 +49,7 @@ export const publicMetaEndpoints = {
 		tags: ['meta'], requireCredential: false, allowGet: true, cacheSec: 3600, res: s.ref('EmojiDetailed'),
 	}, p.obj({ name: p.str() }, ['name']), async (ps, _me, ctx) => ctx.emojiEntityService.packDetailed(await ctx.emojisRepository.findOneOrFail({ where: { name: ps.name, host: IsNull() } }))),
 	'emojis': defineEndpointWith({
-		tags: ['meta'], requireCredential: false, allowGet: true, cacheSec: 3600, res: s.obj({ emojis: s.arr(s.ref('EmojiSimple')) }),
+		tags: ['meta'], requireCredential: false, allowGet: true, cacheSec: 21600, res: s.obj({ emojis: s.arr(s.ref('EmojiSimple')) }),
 	}, p.obj({}, []), ctx => ({
 		exec: async () => ({ emojis: (await ctx.customEmojiService.getPublicLocalEmojisSnapshot()).emojis }),
 		getEtag: async () => (await ctx.customEmojiService.getPublicLocalEmojisSnapshot()).etag,

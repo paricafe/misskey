@@ -40,6 +40,7 @@ export async function clearCache() {
 	await Promise.all([
 		del('emojis').catch(() => {}),
 		del('lastEmojisFetchedAt').catch(() => {}),
+		del('emojisEtag').catch(() => {}),
 		clearSwCache().catch(() => {}),
 	]);
 	await misskeyApiGet('clear-browser-cache', {}).catch(() => {
