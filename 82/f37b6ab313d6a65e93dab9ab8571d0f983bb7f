@@ -1,0 +1,449 @@
+packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts
+  b07b1d295c83be96 10,140-141,232,374
+packages/backend/src/core/ReactionService.ts
+  b07b1d295c83be96 206,208-214
+packages/frontend/src/ui/_common_/statusbar-user-list.vue
+  b07b1d295c83be96 58
+packages/misskey-js/etc/misskey-js.api.md
+  b07b1d295c83be96 727,1292-1293,1952,4041-4042
+packages/frontend/src/pages/channel.vue
+  b07b1d295c83be96 332
+packages/misskey-js/src/streaming.types.ts
+  b07b1d295c83be96 56
+packages/pakki/src/pages/shared/PakkiStreamingNotesTimeline.ts
+  b07b1d295c83be96 15,61,65,73,83,185
+packages/frontend/src/utility/timeline-cache.ts
+  b07b1d295c83be96 15,115,136,156,442
+packages/backend/src/server/api/endpoints/users-activity.ts
+  b07b1d295c83be96 9,258,268,315,341,345,365,392,408
+packages/mastodon-compat/test/routes.test.ts
+  b07b1d295c83be96 333
+packages/misskey-js/src/autogen/endpoint.ts
+  b07b1d295c83be96 267,888
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  b07b1d295c83be96 193-195,202
+packages/frontend/src/pages/user/files.vue
+  b07b1d295c83be96 34
+packages/frontend/src/pages/user/index.files.vue
+  b07b1d295c83be96 48
+packages/pakki/src/runtime/api.ts
+  b07b1d295c83be96 29,1058-1063,1065-1069,1075-1076,1084
+packages/backend/src/server/api/endpoints/notes-timelines.ts
+  b07b1d295c83be96 131,177,263,299,396,421,444,459,496
+packages/backend/src/server/api/endpoints/i-core.ts
+  b07b1d295c83be96 9-10,21,36,42-90,152,155-159,185,194,199
+packages/frontend/src/pages/chat/home.vue
+  b07b1d295c83be96 52,54
+packages/pakki/src/host/create-pakki-bridge.ts
+  b07b1d295c83be96 287,802
+packages/pakki/src/pages/chat/pakki-chat-route.ts
+  b07b1d295c83be96 42-50
+packages/backend/src/core/GlobalEventService.ts
+  b07b1d295c83be96 52
+packages/backend/src/server/api/endpoints/antennas.ts
+  b07b1d295c83be96 137,160-161,169-192,194-196,198-200,203
+packages/backend/src/core/ChatService.test.ts
+  b07b1d295c83be96 67-68,73-74,84,86-94,184,196-200,226,261-266,269-304,307,309-310,328-331,334,336-337,341-343,352,373-374
+packages/backend/src/core/entities/NotificationEntityService.test.ts
+  b07b1d295c83be96 110,154-158
+packages/frontend/src/pages/notifications.vue
+  b07b1d295c83be96 40-42
+packages/pakki/src/shell/PakkiMobileNav.ts
+  b07b1d295c83be96 136
+packages/backend/src/core/NoteCreateService.silent.test.ts
+  b07b1d295c83be96 243,272-282,287,326-336
+packages/backend/src/core/entities/NotificationEntityService.ts
+  b07b1d295c83be96 114-118,136-137,172-173
+packages/frontend/src/ui/deck/mentions-column.vue
+  b07b1d295c83be96 29-31
+packages/frontend/src/ui/_common_/common.vue
+  b07b1d295c83be96 117,140
+packages/pakki/src/pages/chat/PakkiChatRoomPage.ts
+  b07b1d295c83be96 253
+packages/backend/src/core/SearchService.ts
+  b07b1d295c83be96 38,170
+packages/backend/src/core/entities/UserEntityService.ts
+  b07b1d295c83be96 229-230,232-253,348,491,500
+packages/frontend/src/components/MkStreamingNotesTimeline.vue
+  b07b1d295c83be96 75,140,149,168,182-184,200,546
+packages/backend/src/server/api/endpoints/notes-search.ts
+  b07b1d295c83be96 8,103,123,253,269
+packages/frontend/test/unit/direct-notes-timeline.test.ts
+  b07b1d295c83be96 62
+packages/mastodon-compat/src/routes.ts
+  b07b1d295c83be96 380-381,391,408,479-480,502,504,509-510
+packages/pakki/src/core/types.ts
+  b07b1d295c83be96 106
+packages/frontend/src/pages/user/notes.vue
+  b07b1d295c83be96 61
+packages/frontend/src/pages/search.note.vue
+  b07b1d295c83be96 360
+packages/misskey-js/src/autogen/types.ts
+  b07b1d295c83be96 4393,4398,15992-15993,20290-20297,29429-29430,29516-29517,33796-33797,33953-33954,34545-34546,35072-35073,35397-35398,40107-40108
+packages/pakki/test/pakki-page-timeline.test.ts
+  b07b1d295c83be96 372,427
+packages/frontend/src/utility/unified-chat.ts
+  b07b1d295c83be96 101-109
+packages/backend/src/server/api/endpoints/chat.ts
+  b07b1d295c83be96 143-146
+packages/pakki/src/host/nav-model.ts
+  b07b1d295c83be96 270
+packages/backend/src/core/FanoutTimelineEndpointService.ts
+  b07b1d295c83be96 45,198,224-229,239
+packages/frontend/src/pages/chat/room.vue
+  b07b1d295c83be96 260
+packages/pakki/src/pages/community/channels/PakkiChannelPage.ts
+  b07b1d295c83be96 177
+packages/pakki/test/pakki-page-notifications.test.ts
+  b07b1d295c83be96 377-378,453,483
+packages/pakki/src/pages/user/PakkiUserTabs.ts
+  b07b1d295c83be96 262
+packages/backend/src/core/ChatService.ts
+  b07b1d295c83be96 41,144-145,149-150,152-161,164,168,171,282-302,307-318,338-339,343,490,528,596-617,619-629,631,669-695,703-709,713-726
+packages/frontend/src/pages/note.vue
+  b07b1d295c83be96 93,104
+packages/frontend/src/pages/user/index.timeline.vue
+  b07b1d295c83be96 57
+packages/frontend/src/boot/main-boot.ts
+  b07b1d295c83be96 31,374-375,392-394,398-399
+packages/misskey-js/src/autogen/entities.ts
+  b07b1d295c83be96 270
+packages/backend/src/core/NoteCreateService.ts
+  b07b1d295c83be96 99,105,108-111,130-137,521,523,573-574,587,600,610,701-705,708
+packages/pakki/src/pages/discovery/PakkiSearchPage.ts
+  b07b1d295c83be96 398
+packages/pakki/src/pages/note/PakkiNotePage.ts
+  b07b1d295c83be96 366,376
+packages/frontend/src/pages/settings/other.vue
+  b07b1d295c83be96 216,218
+packages/frontend/src/components/MkStreamingNotificationsTimeline.vue
+  b07b1d295c83be96 59,95,102,244
+packages/backend/src/core/ReactionService.test.ts
+  b07b1d295c83be96 170,198,232,261
+packages/backend/src/models/json-schema/user.ts
+  b07b1d295c83be96 148,153
+packages/frontend/src/navbar.ts
+  b07b1d295c83be96 135
+packages/pakki/src/pages/chat/PakkiChatListPage.ts
+  b07b1d295c83be96 520-523,575,641
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "82f37b6ab313d6a65e93dab9ab8571d0f983bb7f",
+  "prompts": {
+    "b07b1d295c83be96": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297ef-39e7-7503-9050-151711cf981d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 655,
+      "total_deletions": 241,
+      "accepted_lines": 641,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/pages/user/notes.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/core/entities/NotificationEntityService.ts": {
+          "additions": 9,
+          "deletions": 5,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/pages/discovery/PakkiSearchPage.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/chat.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/ui/deck/mentions-column.vue": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/core/NoteCreateService.silent.test.ts": {
+          "additions": 26,
+          "deletions": 13,
+          "accepted_lines": 24
+        },
+        "packages/mastodon-compat/src/routes.ts": {
+          "additions": 10,
+          "deletions": 8,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/pages/note/PakkiNotePage.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/FanoutTimelineEndpointService.ts": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/pages/chat/home.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/host/create-pakki-bridge.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/i-core.ts": {
+          "additions": 62,
+          "deletions": 11,
+          "accepted_lines": 62
+        },
+        "packages/pakki/src/core/types.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/models/json-schema/user.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/settings/other.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/chat/PakkiChatRoomPage.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/user/files.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/pages/chat/PakkiChatListPage.ts": {
+          "additions": 6,
+          "deletions": 5,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/community/channels/PakkiChannelPage.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/notes-timelines.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/core/NoteCreateService.ts": {
+          "additions": 29,
+          "deletions": 20,
+          "accepted_lines": 28
+        },
+        "packages/frontend/src/ui/_common_/statusbar-user-list.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/note.vue": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/ChatService.ts": {
+          "additions": 144,
+          "deletions": 43,
+          "accepted_lines": 142
+        },
+        "packages/frontend/src/utility/unified-chat.ts": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "packages/misskey-js/src/streaming.types.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/shell/PakkiMobileNav.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/notes-search.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/user/PakkiUserTabs.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 27,
+          "deletions": 6,
+          "accepted_lines": 27
+        },
+        "packages/backend/src/core/entities/NotificationEntityService.test.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/SearchService.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/ui/_common_/common.vue": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/NoteUpdateService.ts": {
+          "deletions": 2
+        },
+        "packages/backend/src/core/ChatService.test.ts": {
+          "additions": 83,
+          "deletions": 19,
+          "accepted_lines": 81
+        },
+        "packages/backend/src/server/api/endpoints/antennas.ts": {
+          "additions": 36,
+          "deletions": 31,
+          "accepted_lines": 35
+        },
+        "packages/frontend/src/navbar.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 7,
+          "deletions": 2,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/server/api/endpoints/users-activity.ts": {
+          "additions": 12,
+          "deletions": 6,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/pages/chat/pakki-chat-route.ts": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 10,
+          "deletions": 11,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/pages/channel.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/ReactionService.test.ts": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 4
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/mastodon-compat/test/routes.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 28,
+          "accepted_lines": 28
+        },
+        "packages/pakki/src/host/nav-model.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/shared/PakkiStreamingNotesTimeline.ts": {
+          "additions": 6,
+          "deletions": 5,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/pages/search.note.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/user/index.timeline.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/notifications.vue": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/core/ReactionService.ts": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/pages/chat/room.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 15,
+          "deletions": 6,
+          "accepted_lines": 15
+        },
+        "packages/frontend/test/unit/direct-notes-timeline.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/user/index.files.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        }
+      }
+    }
+  }
+}
