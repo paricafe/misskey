@@ -293,6 +293,7 @@ describe(UserEntityService, () => {
 			NoteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
 			AnnouncementService: { getUnreadAnnouncements: vi.fn().mockResolvedValue([]) },
 			ChatService: {
+				getUnreadFlags: vi.fn().mockResolvedValue({ hasUnreadChatMessages: true, hasUnreadDirectMessages: false }),
 				hasUnreadMessages: vi.fn().mockResolvedValue(false),
 				hasUnreadDirectMessages: vi.fn().mockResolvedValue(false),
 			},
@@ -353,12 +354,18 @@ describe(UserEntityService, () => {
 		expect(packed.hasPendingReceivedFollowRequest).toBe(true);
 		expect(packed.pendingReceivedFollowRequestsCount).toBe(4);
 		expect(followRequests.countBy).toHaveBeenCalledExactlyOnceWith({ followeeId: user.id });
+		expect(packed.hasUnreadChatMessages).toBe(true);
+		expect(packed.hasUnreadDirectMessages).toBe(false);
+		const chatMock = services.ChatService as { getUnreadFlags: ReturnType<typeof vi.fn>; hasUnreadMessages: ReturnType<typeof vi.fn>; hasUnreadDirectMessages: ReturnType<typeof vi.fn> };
+		expect(chatMock.getUnreadFlags).toHaveBeenCalledExactlyOnceWith(user.id);
+		expect(chatMock.hasUnreadMessages).not.toHaveBeenCalled();
+		expect(chatMock.hasUnreadDirectMessages).not.toHaveBeenCalled();
 	});
 
 	test('getNotificationsInfo separates total unread count from non-direct unread count', async () => {
 		const streamEntries: [string, string[]][] = [
 			['300-0', ['data', JSON.stringify({ id: 'n3', type: 'mention', noteId: 'dm-1', isDirectMessage: true })]],
-			['200-0', ['data', JSON.stringify({ id: 'n2', type: 'reaction', noteId: 'pub-1' })]],
+			['200-0', ['data', JSON.stringify({ id: 'n2', type: 'reaction', noteId: 'pub-1', isDirectMessage: false })]],
 			['100-0', ['data', JSON.stringify({ id: 'n1', type: 'follow' })]],
 		];
 		const redis = {

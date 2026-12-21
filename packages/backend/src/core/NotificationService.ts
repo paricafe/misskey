@@ -102,7 +102,9 @@ export class NotificationService implements OnApplicationShutdown {
 		let redisId: string;
 		for (;;) {
 			notification = { id: this.idService.gen(), createdAt, type, ...(notifierId ? { notifierId } : {}), ...data } as unknown as FilterUnionByProperty<MiNotification, 'type', T>;
-			const storedPayload = isDirectMessage ? { ...notification, isDirectMessage: true } : notification;
+			const storedPayload = isDirectMessage
+				? { ...notification, isDirectMessage: true }
+				: ('noteId' in notification ? { ...notification, isDirectMessage: false } : notification);
 			try {
 				redisId = (await this.redisClient.xadd(
 					`notificationTimeline:${notifieeId}`, 'MAXLEN', '~', this.config.perUserNotificationsMaxCount.toString(),

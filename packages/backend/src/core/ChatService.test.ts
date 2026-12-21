@@ -373,4 +373,19 @@ describe('ChatService unread state', () => {
 		expect(sets.get('newDirectMessagesExists:alice')?.size).toBe(0);
 		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllDirectMessages');
 	});
+
+	test('getUnreadFlags reads each unread Redis set once and migrates legacy direct entries without extra smembers calls', async () => {
+		const { service, sets, redisClient } = createService();
+		sets.set('newChatMessagesExists:alice', new Set(['room:chat', 'fed:bob']));
+		sets.set('newDirectMessagesExists:alice', new Set());
+
+		const flags = await service.getUnreadFlags('alice');
+		expect(flags).toEqual({
+			hasUnreadChatMessages: true,
+			hasUnreadDirectMessages: true,
+		});
+		expect(redisClient.smembers).toHaveBeenCalledTimes(2);
+		expect([...(sets.get('newChatMessagesExists:alice') ?? [])]).toEqual(['room:chat']);
+		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])]).toEqual(['fed:bob']);
+	});
 });

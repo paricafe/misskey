@@ -54,33 +54,41 @@ async function fetchNotificationsPage<T extends typeof groupedNotificationTypes[
 	const ascending = Boolean(sinceId && !untilId);
 	let cursorSince = sinceId ?? undefined;
 	let cursorUntil = untilId ?? undefined;
-	const batchSize = Math.max(ps.limit, 64);
+	const fallbackBatchSize = Math.max(ps.limit, 64);
 	const collected: MiNotification[] = [];
 	const maxScans = 10;
 
 	for (let scan = 0; scan < maxScans && collected.length < ps.limit; scan++) {
+		const currentLimit = scan === 0 ? ps.limit : fallbackBatchSize;
 		const batch = await ctx.notificationService.getNotifications(me.id, {
-			sinceId: cursorSince, untilId: cursorUntil, limit: batchSize,
+			sinceId: cursorSince, untilId: cursorUntil, limit: currentLimit,
 			includeTypes, excludeTypes,
 		});
 		if (batch.length === 0) break;
 
-		const noteIds = [...new Set(batch.map(n => ('noteId' in n ? n.noteId : null)).filter((id): id is string => id != null))];
+		const untaggedNoteIds = [...new Set(
+			batch
+				.filter(n => (n as { isDirectMessage?: boolean }).isDirectMessage === undefined)
+				.map(n => ('noteId' in n ? n.noteId : null))
+				.filter((id): id is string => id != null),
+		)];
 		let dmNoteIds = new Set<string>();
-		if (noteIds.length > 0) {
+		if (untaggedNoteIds.length > 0) {
 			const notes = await ctx.notesRepository.find({
-				where: { id: In(noteIds) },
+				where: { id: In(untaggedNoteIds) },
 				select: { id: true, userId: true, visibility: true, visibleUserIds: true, channelId: true },
 			});
 			dmNoteIds = new Set(notes.filter(isDirectMessageNote).map(n => n.id));
 		}
 
 		for (const n of batch) {
-			if ('noteId' in n && n.noteId != null && dmNoteIds.has(n.noteId)) continue;
+			const taggedDm = (n as { isDirectMessage?: boolean }).isDirectMessage;
+			if (taggedDm === true) continue;
+			if (taggedDm === undefined && 'noteId' in n && n.noteId != null && dmNoteIds.has(n.noteId)) continue;
 			collected.push(n);
 			if (collected.length >= ps.limit) break;
 		}
-		if (batch.length < batchSize) break;
+		if (batch.length < currentLimit) break;
 		const lastId = batch[batch.length - 1].id;
 		if (ascending) cursorSince = lastId;
 		else cursorUntil = lastId;

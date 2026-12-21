@@ -242,7 +242,7 @@ export class UserEntityService implements OnModuleInit {
 			const dataIdx = Array.isArray(fields) ? fields.indexOf('data') : -1;
 			const raw = dataIdx >= 0 ? fields[dataIdx + 1] : fields?.[1];
 			let isDirect = false;
-			if (typeof raw === 'string' && raw.includes('"isDirectMessage"')) {
+			if (typeof raw === 'string' && raw.includes('"isDirectMessage"') && !raw.includes('"isDirectMessage":false')) {
 				try {
 					isDirect = (JSON.parse(raw) as { isDirectMessage?: unknown })?.isDirectMessage === true;
 				} catch {
@@ -371,6 +371,9 @@ export class UserEntityService implements OnModuleInit {
 		const followingCount = profile && canSeeCount(profile.followingVisibility) ? user.followingCount : null;
 		const followersCount = profile && canSeeCount(profile.followersVisibility) ? user.followersCount : null;
 		const userPoliciesPromise = isDetailed ? this.roleService.getUserPolicies(user.id, user) : undefined;
+		const unreadChatFlagsPromise = isDetailed && isMe && typeof this.chatService.getUnreadFlags === 'function'
+			? this.chatService.getUnreadFlags(user.id)
+			: null;
 
 		const avatarDecorations = user.host == null
 			? this.getLocalUserDecorations(user)
@@ -487,8 +490,8 @@ export class UserEntityService implements OnModuleInit {
 				hideOnlineStatus: user.hideOnlineStatus,
 				hasUnreadSpecifiedNotes: false,
 				hasUnreadMentions: false,
-				hasUnreadChatMessages: this.chatService.hasUnreadMessages(user.id),
-				hasUnreadDirectMessages: this.chatService.hasUnreadDirectMessages(user.id),
+				hasUnreadChatMessages: unreadChatFlagsPromise ? unreadChatFlagsPromise.then(r => r.hasUnreadChatMessages) : this.chatService.hasUnreadMessages(user.id),
+				hasUnreadDirectMessages: unreadChatFlagsPromise ? unreadChatFlagsPromise.then(r => r.hasUnreadDirectMessages) : this.chatService.hasUnreadDirectMessages(user.id),
 				hasUnreadAnnouncement: unreadAnnouncements!.length > 0,
 				unreadAnnouncements,
 				hasUnreadAntenna: this.getHasUnreadAntenna(user.id),

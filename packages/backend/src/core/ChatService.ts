@@ -693,6 +693,24 @@ export class ChatService {
 		await execChatBatch(tx);
 	}
 
+	private async hasActiveChatUnreadFromMembers(userId: MiUser['id'], chatMembers: string[]): Promise<boolean> {
+		if (chatMembers.length === 0) return false;
+		const stale = await this.findStaleChatUnreadMembers(userId, chatMembers);
+		if (stale.length > 0) {
+			await this.removeUnreadMembers(userId, stale.map(member => ({ member })), false);
+		}
+		return chatMembers.length > stale.length;
+	}
+
+	private async hasActiveDirectUnreadFromMembers(userId: MiUser['id'], directMembers: string[]): Promise<boolean> {
+		if (directMembers.length === 0) return false;
+		const stale = await this.findStaleDirectUnreadMembers(userId, directMembers);
+		if (stale.length > 0) {
+			await this.removeUnreadMembers(userId, stale.map(member => ({ member })), false, directUnreadKey(userId), 'readAllDirectMessages');
+		}
+		return directMembers.length > stale.length;
+	}
+
 	@bindThis
 	public async hasUnreadMessages(userId: MiUser['id']) {
 		if (typeof this.redisClient.smembers !== 'function') {
@@ -705,12 +723,7 @@ export class ChatService {
 			await this.migrateLegacyDirectUnreadMembers(userId, members);
 		}
 		const chatMembers = hasLegacyDirect ? members.filter(m => !this.isLegacyDirectUnreadMember(m)) : members;
-		if (chatMembers.length === 0) return false;
-		const stale = await this.findStaleChatUnreadMembers(userId, chatMembers);
-		if (stale.length > 0) {
-			await this.removeUnreadMembers(userId, stale.map(member => ({ member })), false);
-		}
-		return chatMembers.length > stale.length;
+		return await this.hasActiveChatUnreadFromMembers(userId, chatMembers);
 	}
 
 	@bindThis
@@ -720,12 +733,41 @@ export class ChatService {
 		}
 		await this.migrateLegacyDirectUnreadMembers(userId);
 		const members = await this.redisClient.smembers(directUnreadKey(userId));
-		if (members.length === 0) return false;
-		const stale = await this.findStaleDirectUnreadMembers(userId, members);
-		if (stale.length > 0) {
-			await this.removeUnreadMembers(userId, stale.map(member => ({ member })), false, directUnreadKey(userId), 'readAllDirectMessages');
+		return await this.hasActiveDirectUnreadFromMembers(userId, members);
+	}
+
+	@bindThis
+	public async getUnreadFlags(userId: MiUser['id']): Promise<{ hasUnreadChatMessages: boolean; hasUnreadDirectMessages: boolean }> {
+		if (typeof this.redisClient.smembers !== 'function') {
+			const [chatCount, directCount] = await Promise.all([
+				this.redisClient.scard(unreadKey(userId)),
+				this.redisClient.scard(directUnreadKey(userId)),
+			]);
+			return {
+				hasUnreadChatMessages: chatCount > 0,
+				hasUnreadDirectMessages: directCount > 0,
+			};
 		}
-		return members.length > stale.length;
+		const [rawChatMembers, rawDirectMembers] = await Promise.all([
+			this.redisClient.smembers(unreadKey(userId)),
+			this.redisClient.smembers(directUnreadKey(userId)),
+		]);
+		const hasLegacyDirect = rawChatMembers.some(m => this.isLegacyDirectUnreadMember(m));
+		let chatMembers = rawChatMembers;
+		let directMembers = rawDirectMembers;
+		if (hasLegacyDirect) {
+			await this.migrateLegacyDirectUnreadMembers(userId, rawChatMembers);
+			chatMembers = rawChatMembers.filter(m => !this.isLegacyDirectUnreadMember(m));
+			const migratedDirect = rawChatMembers.filter(m => this.isValidDirectUnreadMember(userId, m));
+			if (migratedDirect.length > 0) {
+				directMembers = [...new Set([...rawDirectMembers, ...migratedDirect])];
+			}
+		}
+		const [hasUnreadChatMessages, hasUnreadDirectMessages] = await Promise.all([
+			this.hasActiveChatUnreadFromMembers(userId, chatMembers),
+			this.hasActiveDirectUnreadFromMembers(userId, directMembers),
+		]);
+		return { hasUnreadChatMessages, hasUnreadDirectMessages };
 	}
 
 	@bindThis

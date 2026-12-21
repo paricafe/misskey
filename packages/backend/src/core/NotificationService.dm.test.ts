@@ -156,6 +156,12 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 			note: { ...packed.note, renote: null },
 		} as never);
 		expect((dmRenotePush as { note?: { text?: string } }).note?.text).toBe('');
+
+		service.createNotification('alice', 'mention', { noteId: 'pub-1' }, 'bob');
+		service.createNotification('alice', 'follow', {}, 'bob');
+		await new Promise(resolve => setTimeout(resolve, 0));
+		expect(JSON.parse(String(xaddCalls[2][6])).isDirectMessage).toBe(false);
+		expect(JSON.parse(String(xaddCalls[3][6])).isDirectMessage).toBeUndefined();
 	});
 
 	test('PostScheduledNoteProcessorService tags scheduledNotePosted as isDirectMessage for scheduled DMs', async () => {
@@ -458,5 +464,56 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		);
 		expect(restrictedGrouped).toEqual([pubNotif]);
 		expect(groupedRestricted.packGroupedMany).toHaveBeenCalledWith([pubNotif], 'alice', { excludeDirectMessages: true });
+	});
+
+	test('skips pre-pack notesRepository query for explicitly tagged notifications while still checking untagged legacy notifications and expanding scan batch on page 2', async () => {
+		const getNotifications = vi.fn()
+			.mockResolvedValueOnce([
+				{ id: 'n-pub-1', type: 'mention', noteId: 'pub-1', isDirectMessage: false },
+				{ id: 'n-dm-1', type: 'mention', noteId: 'dm-1', isDirectMessage: true },
+			])
+			.mockResolvedValueOnce([
+				{ id: 'n-legacy-dm', type: 'mention', noteId: 'legacy-dm' },
+				{ id: 'n-pub-2', type: 'reaction', noteId: 'pub-2', isDirectMessage: false },
+			]);
+		const notesFind = vi.fn().mockResolvedValue([
+			{ id: 'legacy-dm', userId: 'bob', visibility: 'specified', visibleUserIds: ['alice'], channelId: null },
+		]);
+		const packGroupedMany = vi.fn(async (list: unknown[]) => list);
+		const ep = iCoreEndpoints['i/notifications-grouped'].create({
+			notificationService: {
+				getNotifications,
+				readAllNotification: vi.fn(),
+			},
+			notesRepository: { find: notesFind },
+			notificationEntityService: { packGroupedMany },
+			idService: { gen: vi.fn() },
+		} as never);
+
+		const res = await ep.exec(
+			{ limit: 2, markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		);
+
+		expect(getNotifications).toHaveBeenNthCalledWith(1, 'alice', expect.objectContaining({ limit: 2 }));
+		expect(getNotifications).toHaveBeenNthCalledWith(2, 'alice', expect.objectContaining({ untilId: 'n-dm-1', limit: 64 }));
+		expect(notesFind).toHaveBeenCalledTimes(1);
+		expect(res.map((x: { id: string }) => x.id)).toEqual(['n-pub-1', 'n-pub-2']);
+
+		notesFind.mockClear();
+		getNotifications.mockReset().mockResolvedValueOnce([
+			{ id: 'n-fast-1', type: 'mention', noteId: 'pub-1', isDirectMessage: false },
+			{ id: 'n-fast-2', type: 'reaction', noteId: 'pub-2', isDirectMessage: false },
+		]);
+		const fastRes = await ep.exec(
+			{ limit: 2, markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		);
+		expect(getNotifications).toHaveBeenCalledTimes(1);
+		expect(getNotifications).toHaveBeenCalledWith('alice', expect.objectContaining({ limit: 2 }));
+		expect(notesFind).not.toHaveBeenCalled();
+		expect(fastRes.map((x: { id: string }) => x.id)).toEqual(['n-fast-1', 'n-fast-2']);
 	});
 });
