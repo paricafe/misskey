@@ -37,7 +37,16 @@ export class PakkiErrorBoundary extends Component<PakkiErrorBoundaryProps, Pakki
 	}
 
 	componentDidCatch(error: Error, info: ErrorInfo): void {
-		recordUiBoundaryCrash(error);
+		const stackComp = info.componentStack
+			?.split('\n')
+			.map((l) => l.trim())
+			.find((l) => l.startsWith('at '))
+			?.replace(/^at\s+/, '')
+			.split(/\s+/)[0];
+		const hint = this.props.label && stackComp
+			? `${this.props.label}:${stackComp}`
+			: (stackComp || this.props.label);
+		recordUiBoundaryCrash(error, hint);
 		console.error(`[PakkiErrorBoundary${this.props.label ? `:${this.props.label}` : ''}]`, error, info.componentStack);
 	}
 

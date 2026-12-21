@@ -251,6 +251,22 @@ export const adminTelemetryEndpoints = {
 		return await ctx.clientTelemetryService.clearServerErrors();
 	}),
 
+	'admin/telemetry/clear-frontend-errors': defineEndpoint({
+		tags: ['admin', 'meta'],
+		requireCredential: true,
+		requireAdmin: true,
+		kind: 'write:admin:meta',
+		res: s.obj({
+			cleared: s.int(),
+		}),
+	}, {
+		type: 'object' as const,
+		properties: {},
+		required: [] as const,
+	}, async (_ps, _me, ctx) => {
+		return await ctx.clientTelemetryService.clearFrontendErrors();
+	}),
+
 	'admin/telemetry/export': defineEndpoint({
 		tags: ['admin', 'meta'],
 		requireCredential: true,

@@ -136,6 +136,7 @@ import type {
 	AdminSystemWebhookUpdateResponse,
 	AdminTelemetryBreakdownRequest,
 	AdminTelemetryBreakdownResponse,
+	AdminTelemetryClearFrontendErrorsResponse,
 	AdminTelemetryClearServerErrorsResponse,
 	AdminTelemetryCompareVersionsRequest,
 	AdminTelemetryCompareVersionsResponse,
@@ -805,6 +806,7 @@ export type Endpoints = {
 	'admin/system-webhook/test': { req: AdminSystemWebhookTestRequest; res: EmptyResponse };
 	'admin/system-webhook/update': { req: AdminSystemWebhookUpdateRequest; res: AdminSystemWebhookUpdateResponse };
 	'admin/telemetry/breakdown': { req: AdminTelemetryBreakdownRequest; res: AdminTelemetryBreakdownResponse };
+	'admin/telemetry/clear-frontend-errors': { req: EmptyRequest; res: AdminTelemetryClearFrontendErrorsResponse };
 	'admin/telemetry/clear-server-errors': { req: EmptyRequest; res: AdminTelemetryClearServerErrorsResponse };
 	'admin/telemetry/compare-versions': { req: AdminTelemetryCompareVersionsRequest; res: AdminTelemetryCompareVersionsResponse };
 	'admin/telemetry/export': { req: AdminTelemetryExportRequest; res: AdminTelemetryExportResponse };

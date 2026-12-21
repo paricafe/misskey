@@ -896,6 +896,15 @@ export type paths = {
          */
         post: operations['admin___telemetry___breakdown'];
     };
+    '/admin/telemetry/clear-frontend-errors': {
+        /**
+         * admin/telemetry/clear-frontend-errors
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *write:admin:meta*
+         */
+        post: operations['admin___telemetry___clear-frontend-errors'];
+    };
     '/admin/telemetry/clear-server-errors': {
         /**
          * admin/telemetry/clear-server-errors
@@ -13268,6 +13277,66 @@ export interface operations {
                         serverErrors?: {
                             [key: string]: unknown;
                         };
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'admin___telemetry___clear-frontend-errors': {
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        cleared: number;
                     };
                 };
             };

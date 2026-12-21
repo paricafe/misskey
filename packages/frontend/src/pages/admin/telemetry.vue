@@ -332,6 +332,39 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</table>
 						</div>
 					</div>
+					<div :class="$style.section">
+						<div :class="$style.sectionTitle" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+							<span>{{ t.crashFingerprintsTitle }} ({{ interData.crashFingerprints?.uniqueFingerprints ?? 0 }})</span>
+							<MkButton :disabled="clearingFrontendErrors || (interData.crashFingerprints?.items ?? []).length === 0" @click="handleClearFrontendErrors">
+								<i class="ti ti-trash"></i> {{ t.clearFrontendErrors }}
+							</MkButton>
+						</div>
+						<div :class="$style.metricLabel">{{ t.crashFingerprintsHint }}</div>
+						<div v-if="(interData.crashFingerprints?.items ?? []).length === 0" :class="$style.empty">{{ t.noCrashFingerprints }}</div>
+						<div v-else :class="$style.serverErrList">
+							<div v-for="item in interData.crashFingerprints.items" :key="item.fingerprint" :class="$style.serverErrItem">
+								<div :class="$style.serverErrHead">
+									<div :class="$style.serverErrMeta">
+										<span :class="$style.badgeMuted">{{ item.client }}</span>
+										<span :class="$style.badgeMuted">{{ item.platform }}</span>
+										<strong>{{ item.route }}</strong>
+										<span>{{ item.errorType }}</span>
+										<span :class="$style.badgeMuted">v{{ item.lastVersion }}</span>
+									</div>
+									<div :class="$style.serverErrMeta">
+										<strong>x{{ item.count }}</strong>
+										<span :class="$style.metricLabel">{{ item.lastSeen.replace('T', ' ').slice(0, 19) }}</span>
+									</div>
+								</div>
+								<div :class="$style.serverErrMsg">{{ item.sampleMessage }}</div>
+								<div v-if="item.topFrame" :class="$style.metricLabel">{{ item.topFrame }}</div>
+								<details v-if="item.stack">
+									<summary :class="$style.metricLabel" style="cursor: pointer;">Stack trace</summary>
+									<pre :class="$style.serverErrStack">{{ item.stack }}</pre>
+								</details>
+							</div>
+						</div>
+					</div>
 				</template>
 			</template>
 
@@ -591,6 +624,7 @@ const opsSampleRate = ref('1');
 const opsRetentionDays = ref('30');
 const savingOps = ref(false);
 const clearingServerErrors = ref(false);
+const clearingFrontendErrors = ref(false);
 
 const perfData = computed(() => breakdown.value?.performance as any);
 const interData = computed(() => breakdown.value?.interaction as any);
@@ -762,6 +796,25 @@ async function handleClearServerErrors() {
 		os.alert({ type: 'error', text: err instanceof Error ? err.message : i18n.ts.somethingHappened });
 	} finally {
 		clearingServerErrors.value = false;
+	}
+}
+
+async function handleClearFrontendErrors() {
+	if (clearingFrontendErrors.value) return;
+	const { canceled } = await os.confirm({
+		type: 'warning',
+		text: t.clearFrontendErrors,
+	});
+	if (canceled) return;
+	clearingFrontendErrors.value = true;
+	try {
+		await misskeyApi('admin/telemetry/clear-frontend-errors', {});
+		os.success();
+		await fetchActiveTab();
+	} catch (err) {
+		os.alert({ type: 'error', text: err instanceof Error ? err.message : i18n.ts.somethingHappened });
+	} finally {
+		clearingFrontendErrors.value = false;
 	}
 }
 

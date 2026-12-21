@@ -231,6 +231,8 @@ export type CounterMetricName = keyof typeof COUNTER_METRIC_SPECS;
 
 export const MAX_HISTOGRAMS_PER_BATCH = 32;
 export const MAX_COUNTERS_PER_BATCH = 32;
+export const MAX_CRASH_SAMPLES_PER_BATCH = 5;
+export const MAX_CRASH_SAMPLE_COUNT = 50;
 export const MAX_SAMPLES_PER_HISTOGRAM_BATCH = 2000;
 export const LOW_CONFIDENCE_SAMPLE_THRESHOLD = 30;
 
@@ -358,6 +360,15 @@ export interface NormalizedCounterEntry {
 	value: number;
 }
 
+export interface NormalizedCrashSample {
+	route: TelemetryRouteGroup;
+	errorType: TelemetryCrashErrorType;
+	message: string;
+	topFrame: string;
+	stack: string;
+	count: number;
+}
+
 export interface NormalizedTelemetryBatch {
 	ctx: {
 		client: TelemetryClient;
@@ -367,6 +378,7 @@ export interface NormalizedTelemetryBatch {
 	};
 	histograms: NormalizedHistogramEntry[];
 	counters: NormalizedCounterEntry[];
+	crashSamples: NormalizedCrashSample[];
 }
 
 export function validateAndNormalizeIngestPayload(
@@ -481,12 +493,36 @@ export function validateAndNormalizeIngestPayload(
 		}
 	}
 
-	if (histograms.length === 0 && counters.length === 0) return null;
+	const crashSamples: NormalizedCrashSample[] = [];
+	if (Array.isArray(body.crashSamples)) {
+		const limit = Math.min(body.crashSamples.length, MAX_CRASH_SAMPLES_PER_BATCH);
+		for (let i = 0; i < limit; i++) {
+			const item = body.crashSamples[i];
+			if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+			const rec = item as Record<string, unknown>;
+			const route: TelemetryRouteGroup = typeof rec.route === 'string' && ROUTE_SET.has(rec.route.trim())
+				? rec.route.trim() as TelemetryRouteGroup
+				: 'other';
+			const errorType: TelemetryCrashErrorType = typeof rec.errorType === 'string' && CRASH_ERR_SET.has(rec.errorType.trim())
+				? rec.errorType.trim() as TelemetryCrashErrorType
+				: 'Other';
+			const message = typeof rec.message === 'string' ? rec.message.trim().slice(0, 160) : '';
+			if (!message) continue;
+			const topFrame = typeof rec.topFrame === 'string' ? rec.topFrame.trim().slice(0, 120) : '';
+			const stack = typeof rec.stack === 'string' ? rec.stack.trim().slice(0, 480) : '';
+			const rawCount = typeof rec.count === 'number' && Number.isFinite(rec.count) ? Math.trunc(rec.count) : 1;
+			const count = Math.max(1, Math.min(MAX_CRASH_SAMPLE_COUNT, rawCount));
+			crashSamples.push({ route, errorType, message, topFrame, stack, count });
+		}
+	}
+
+	if (histograms.length === 0 && counters.length === 0 && crashSamples.length === 0) return null;
 
 	return {
 		ctx: { client, version, platform, netClass },
 		histograms,
 		counters,
+		crashSamples,
 	};
 }
 

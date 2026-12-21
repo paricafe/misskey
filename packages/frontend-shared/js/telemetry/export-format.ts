@@ -54,6 +54,25 @@ type ExportBundleLike = {
 		interactions?: Array<{ action?: string; summary?: QuantileLike }>;
 		apis?: Array<{ endpoint?: string; total?: number; latency?: QuantileLike; serverMs?: QuantileLike; networkMs?: QuantileLike; failureRatePct?: number; retryRatePct?: number }>;
 		crashes?: Array<{ scope?: string; count?: number }>;
+		crashFingerprints?: {
+			totalCount?: number;
+			uniqueFingerprints?: number;
+			retentionDays?: number;
+			items?: Array<{
+				fingerprint?: string;
+				clientFamily?: string;
+				client?: string;
+				platform?: string;
+				route?: string;
+				errorType?: string;
+				sampleMessage?: string;
+				topFrame?: string;
+				stack?: string;
+				count?: number;
+				lastSeen?: string;
+				lastVersion?: string;
+			}>;
+		};
 		hardwareProfile?: {
 			os?: Array<{ key?: string; count?: number }>;
 			browser?: Array<{ key?: string; count?: number }>;
@@ -190,6 +209,15 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 		lines.push(`- Browser: ${fmtDist(hw.browser)}`);
 		lines.push(`- CPU Cores: ${fmtDist(hw.cpuTier)}`);
 		lines.push(`- Device Memory: ${fmtDist(hw.memTier)}`);
+		lines.push('');
+	}
+
+	const feErr = b.breakdowns?.crashFingerprints;
+	if (feErr && (feErr.totalCount ?? 0) > 0) {
+		lines.push(`## Frontend Crash Fingerprints (total=${feErr.totalCount ?? 0}, unique=${feErr.uniqueFingerprints ?? 0}, retention=${feErr.retentionDays ?? 7}d)`);
+		for (const item of (feErr.items ?? []).slice(0, 15)) {
+			lines.push(`- [${item.clientFamily ?? 'ui'}/${item.client ?? 'unknown'}/${item.platform ?? 'unknown'}] \`${item.route ?? 'other'}\` ${item.errorType ?? 'Other'} x${item.count ?? 0} (${item.lastVersion ?? 'unknown'}): ${item.sampleMessage ?? ''}${item.topFrame ? ` | ${item.topFrame}` : ''}`);
+		}
 		lines.push('');
 	}
 

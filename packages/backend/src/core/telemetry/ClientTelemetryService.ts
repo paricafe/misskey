@@ -48,6 +48,7 @@ import {
 	type TelemetryRangeKey,
 } from './client-telemetry-aggregator.js';
 import { ServerErrorTelemetryService } from './ServerErrorTelemetryService.js';
+import { FrontendErrorTelemetryService } from './FrontendErrorTelemetryService.js';
 
 const REDIS_PREFIX = 'pari:rum';
 const DIRTY_HIST_KEY = `${REDIS_PREFIX}:dirty:h`;
@@ -161,6 +162,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 		private metaService: MetaService,
 		loggerService: LoggerService,
 		@Optional() private serverErrorTelemetryService?: ServerErrorTelemetryService,
+		@Optional() private frontendErrorTelemetryService?: FrontendErrorTelemetryService,
 	) {
 		this.logger = loggerService.getLogger('clientTelemetry', 'cyan');
 	}
@@ -335,7 +337,12 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 		if (batch.histograms.length > 0) pipe.expire(DIRTY_HIST_KEY, REDIS_BUCKET_TTL_SEC);
 		if (batch.counters.length > 0) pipe.expire(DIRTY_CNT_KEY, REDIS_BUCKET_TTL_SEC);
 
-		await pipe.exec();
+		if (batch.histograms.length > 0 || batch.counters.length > 0) {
+			await pipe.exec();
+		}
+		if (batch.crashSamples.length > 0 && this.frontendErrorTelemetryService) {
+			await this.frontendErrorTelemetryService.ingestSamples(batch.ctx, batch.crashSamples).catch(() => undefined);
+		}
 
 		return {
 			accepted: true,
@@ -815,7 +822,16 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			return { ...meta, performance: buildPerformanceBreakdown(histRows, cntRows) };
 		}
 		if (tab === 'interaction') {
-			return { ...meta, interaction: buildInteractionBreakdown(histRows, cntRows) };
+			const crashFingerprints = this.frontendErrorTelemetryService
+				? await this.frontendErrorTelemetryService.getSummary(filters).catch(() => undefined)
+				: undefined;
+			return {
+				...meta,
+				interaction: {
+					...buildInteractionBreakdown(histRows, cntRows),
+					...(crashFingerprints ? { crashFingerprints } : {}),
+				},
+			};
 		}
 		return { ...meta, network: buildNetworkBreakdown(histRows, cntRows) };
 	}
@@ -829,16 +845,27 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	}
 
 	@bindThis
+	public async clearFrontendErrors(): Promise<{ cleared: number }> {
+		const cleared = this.frontendErrorTelemetryService
+			? await this.frontendErrorTelemetryService.clearAll()
+			: 0;
+		return { cleared };
+	}
+
+	@bindThis
 	public async exportAiBundle(
 		filters: TelemetryQueryFilters & {
 			currentVersion?: string;
 			previousVersion?: string;
 		},
 	) {
-		const [{ from, to, histRows, cntRows }, serverErrors] = await Promise.all([
+		const [{ from, to, histRows, cntRows }, serverErrors, crashFingerprints] = await Promise.all([
 			this.loadCombinedRows(filters, { ignoreVersion: true }),
 			this.serverErrorTelemetryService
 				? this.serverErrorTelemetryService.getSummary(filters.range).catch(() => undefined)
+				: Promise.resolve(undefined),
+			this.frontendErrorTelemetryService
+				? this.frontendErrorTelemetryService.getSummary(filters).catch(() => undefined)
 				: Promise.resolve(undefined),
 		]);
 		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
@@ -873,6 +900,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			allVersionHistRows: histRows,
 			allVersionCntRows: cntRows,
 			serverErrors,
+			crashFingerprints,
 		});
 
 		// Enforce hard 512 KB ceiling for LLM context safety
@@ -889,6 +917,18 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 				interactionByRoute: bundle.breakdowns.interactionByRoute.slice(0, 12),
 				apis: bundle.breakdowns.apis.slice(0, 15),
 				crashes: bundle.breakdowns.crashes.slice(0, 12),
+				...(bundle.breakdowns.crashFingerprints ? {
+					crashFingerprints: {
+						...bundle.breakdowns.crashFingerprints,
+						items: bundle.breakdowns.crashFingerprints.items.slice(0, 10),
+					},
+				} : {}),
+				...(bundle.breakdowns.serverErrors ? {
+					serverErrors: {
+						...bundle.breakdowns.serverErrors,
+						items: bundle.breakdowns.serverErrors.items.slice(0, 10),
+					},
+				} : {}),
 			},
 			environmentMatrix: bundle.environmentMatrix.slice(0, 12),
 		};

@@ -67,6 +67,15 @@ export type TelemetryCrashErrorType =
 	| 'UnhandledRejection'
 	| 'Other';
 
+export interface WireCrashSample {
+	route: TelemetryRouteGroup;
+	errorType: TelemetryCrashErrorType;
+	message: string;
+	topFrame: string;
+	stack?: string;
+	count: number;
+}
+
 export const LATENCY_BIN_BOUNDS = [50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000, null] as const;
 export const INTERACTION_BIN_BOUNDS = [16, 33, 50, 100, 150, 200, 300, 500, 800, 1200, 2000, 3000, 5000, null] as const;
 export const RATIO_BIN_BOUNDS = [10, 25, 50, 100, 150, 250, 400, 600, 800, 1000, null] as const;
@@ -235,6 +244,104 @@ export function normalizeCrashErrorType(err: unknown, fallback: TelemetryCrashEr
 	if (name === 'ReferenceError') return 'ReferenceError';
 	if (name === 'RangeError') return 'RangeError';
 	return fallback;
+}
+
+export function sanitizeFrontendErrorText(raw: string, maxLen = 160): string {
+	let s = raw
+		.replace(/(https?:\/\/[^\s"'<>?]+|\/[^\s"'<>?]*)\?[^\s"'<>)]+/gi, '$1?<redacted>')
+		.replace(/([a-z][a-z0-9+.-]*:\/\/)([^/\s@"'<>]*:[^/\s@"'<>]*)@/gi, '$1<redacted>@')
+		.replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+/=-]{4,}/gi, '$1 <redacted>')
+		.replace(/\b(authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Digest|Token)\s+)?[^\s,;'"}\]]+/gi, '$1=<redacted>')
+		.replace(/\b(cookie|set-cookie)\s*[:=]\s*[^\s;\r\n"'}\]]+(?:;\s*[^=\s;\r\n"'}\]]+=[^\s;\r\n"'}\]]+)*/gi, '$1=<redacted>')
+		.replace(/["']?(token|password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',;}{]+)/gi, '$1=<redacted>')
+		.replace(/"i"\s*:\s*"(?:\\.|[^"\\])*"/g, '"i":"<redacted>"')
+		.replace(/https?:\/\/[^/\s"'<>)]+(\/[^\s"'<>)]*)/gi, '$1')
+		.replace(/(^|[\s(/])@[A-Za-z0-9_.-]{1,}(?:@[A-Za-z0-9.-]+)?/g, '$1@<user>')
+		.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>')
+		.replace(/\s+/g, ' ')
+		.trim();
+	if (s.length > maxLen) {
+		s = `${s.slice(0, maxLen - 1)}…`;
+	}
+	return s;
+}
+
+function normalizeStackFrameLine(line: string): string {
+	return sanitizeFrontendErrorText(line.trim(), 140);
+}
+
+export function extractFrontendCrashDetail(
+	err: unknown,
+	opts?: {
+		fallbackMessage?: string;
+		filename?: string;
+		lineno?: number;
+		colno?: number;
+		componentHint?: string;
+	},
+): { message: string; topFrame: string; stack: string } {
+	let rawMsg = '';
+	let rawStack = '';
+
+	if (err instanceof Error) {
+		rawMsg = err.message || err.name || '';
+		rawStack = typeof err.stack === 'string' ? err.stack : '';
+	} else if (err && typeof err === 'object') {
+		const rec = err as Record<string, unknown>;
+		const code = typeof rec.code === 'string' ? rec.code : '';
+		const msg = typeof rec.message === 'string' ? rec.message : '';
+		const status = typeof rec.httpStatusCode === 'number'
+			? rec.httpStatusCode
+			: (typeof rec.status === 'number' ? rec.status : null);
+		if (code && msg) rawMsg = `${code}: ${msg}`;
+		else if (msg) rawMsg = msg;
+		else if (code) rawMsg = status ? `${code} (${status})` : code;
+		else if (status) rawMsg = `HTTP ${status}`;
+		if (typeof rec.stack === 'string') rawStack = rec.stack;
+	} else if (typeof err === 'string') {
+		rawMsg = err;
+	}
+
+	if (!rawMsg && opts?.fallbackMessage) {
+		rawMsg = opts.fallbackMessage;
+	}
+	const message = sanitizeFrontendErrorText(rawMsg || 'Unknown error', 160);
+
+	const stackLines: string[] = [];
+	if (rawStack) {
+		for (const rawLine of rawStack.split('\n')) {
+			const trimmed = rawLine.trim();
+			if (!trimmed) continue;
+			// Match Chrome/Edge (`at fn (url:line:col)`), Firefox/Safari (`fn@url:line:col`)
+			if (trimmed.startsWith('at ') || /@.*:\d+/.test(trimmed)) {
+				stackLines.push(normalizeStackFrameLine(trimmed));
+				if (stackLines.length >= 3) break;
+			}
+		}
+	}
+
+	let topFrame = stackLines[0] ?? '';
+	if (!topFrame && opts?.filename) {
+		const loc = typeof opts.lineno === 'number' && opts.lineno > 0
+			? `:${opts.lineno}${typeof opts.colno === 'number' && opts.colno > 0 ? `:${opts.colno}` : ''}`
+			: '';
+		topFrame = normalizeStackFrameLine(`${opts.filename}${loc}`);
+	}
+
+	const hint = opts?.componentHint ? sanitizeFrontendErrorText(opts.componentHint, 60) : '';
+	if (hint) {
+		topFrame = topFrame ? `[${hint}] ${topFrame}` : `[${hint}]`;
+		if (topFrame.length > 120) topFrame = `${topFrame.slice(0, 119)}…`;
+	} else if (topFrame.length > 120) {
+		topFrame = `${topFrame.slice(0, 119)}…`;
+	}
+
+	let stack = stackLines.join('\n');
+	if (stack.length > 480) {
+		stack = `${stack.slice(0, 479)}…`;
+	}
+
+	return { message, topFrame, stack };
 }
 
 export function detectPlatform(): TelemetryPlatform {

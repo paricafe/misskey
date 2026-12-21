@@ -15597,6 +15597,22 @@ export interface Locale extends ILocale {
          */
         "noServerErrors": string;
         /**
+         * フロントエンドクラッシュ詳細
+         */
+        "crashFingerprintsTitle": string;
+        /**
+         * クライアント・ルート・エラー種別・先頭フレーム単位で集約します（秘匿情報マスク済み、7日間・上位 150 件保持、診断バンドル出力に含まれます）。
+         */
+        "crashFingerprintsHint": string;
+        /**
+         * クラッシュ詳細をクリア
+         */
+        "clearFrontendErrors": string;
+        /**
+         * 現在の条件に該当するフロントエンドクラッシュ詳細はありません
+         */
+        "noCrashFingerprints": string;
+        /**
          * 更新
          */
         "refresh": string;

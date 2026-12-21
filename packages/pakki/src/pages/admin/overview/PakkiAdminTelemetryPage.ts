@@ -129,6 +129,7 @@ export function PakkiAdminTelemetryPage() {
 	const [opsRetentionDays, setOpsRetentionDays] = useState('30');
 	const [savingOps, setSavingOps] = useState(false);
 	const [clearingServerErrors, setClearingServerErrors] = useState(false);
+	const [clearingFrontendErrors, setClearingFrontendErrors] = useState(false);
 
 	const metadata = useMemo(() => ({
 		title: t.title,
@@ -274,6 +275,28 @@ export function PakkiAdminTelemetryPage() {
 			setClearingServerErrors(false);
 		}
 	}, [clearingServerErrors, fetchActiveTab, t.clearServerErrors]);
+
+	const handleClearFrontendErrors = useCallback(async () => {
+		if (clearingFrontendErrors) return;
+		const { canceled } = await pakkiConfirm({
+			type: 'warning',
+			text: t.clearFrontendErrors,
+		});
+		if (canceled) return;
+		setClearingFrontendErrors(true);
+		try {
+			await pakkiApi('admin/telemetry/clear-frontend-errors', {});
+			pakkiSuccess();
+			void fetchActiveTab();
+		} catch (err) {
+			await pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
+		} finally {
+			setClearingFrontendErrors(false);
+		}
+	}, [clearingFrontendErrors, fetchActiveTab, t.clearFrontendErrors]);
 
 	const headerActions = useMemo<readonly PakkiPageHeaderAction[]>(() => [
 		{
@@ -573,8 +596,28 @@ export function PakkiAdminTelemetryPage() {
 			byRoute?: Array<{ routeGroup: string; inp: QuantileSummary; scrollJankRatioX1000: QuantileSummary; scrollFramesDropped: number; loafOver100ms: number; loafOver250ms: number; jsHeavySharePct: number }>;
 			outbox?: Array<{ kind: string; enqueued: number; retries: number; rollbacks: number; rollbackRatePct: number; commitMs: QuantileSummary }>;
 			crashes?: Array<{ scope: string; routeGroup: string; errorType: string; count: number }>;
+			crashFingerprints?: {
+				totalCount: number;
+				uniqueFingerprints: number;
+				retentionDays: number;
+				items: Array<{
+					fingerprint: string;
+					clientFamily: string;
+					client: string;
+					platform: string;
+					route: string;
+					errorType: string;
+					sampleMessage: string;
+					topFrame: string;
+					stack: string;
+					count: number;
+					lastSeen: string;
+					lastVersion: string;
+				}>;
+			};
 		} | undefined;
 		if (!inter) return h('div', { className: styles.empty }, t.noData);
+		const fpItems = inter.crashFingerprints?.items ?? [];
 
 		return h('div', { className: styles.root },
 			h('div', { className: styles.section },
@@ -662,6 +705,41 @@ export function PakkiAdminTelemetryPage() {
 								)),
 							),
 						),
+					),
+			),
+			h('div', { className: styles.section },
+				h('div', { className: styles.sectionTitle },
+					h('span', null, `${t.crashFingerprintsTitle} (${inter.crashFingerprints?.uniqueFingerprints ?? 0})`),
+					h(PakkiButton, {
+						disabled: clearingFrontendErrors || fpItems.length === 0,
+						onClick: () => { void handleClearFrontendErrors(); },
+					}, h('i', { className: 'ti ti-trash' }), ' ', t.clearFrontendErrors),
+				),
+				h('div', { className: styles.metricLabel }, t.crashFingerprintsHint),
+				fpItems.length === 0
+					? h('div', { className: styles.empty }, t.noCrashFingerprints)
+					: h('div', { className: styles.serverErrList },
+						fpItems.map((item) => h('div', { key: item.fingerprint, className: styles.serverErrItem },
+							h('div', { className: styles.serverErrHead },
+								h('div', { className: styles.serverErrMeta },
+									h('span', { className: styles.badgeMuted }, item.client),
+									h('span', { className: styles.badgeMuted }, item.platform),
+									h('strong', null, item.route),
+									h('span', null, item.errorType),
+									h('span', { className: styles.badgeMuted }, `v${item.lastVersion}`),
+								),
+								h('div', { className: styles.serverErrMeta },
+									h('strong', null, `x${item.count}`),
+									h('span', { className: styles.metricLabel }, item.lastSeen.replace('T', ' ').slice(0, 19)),
+								),
+							),
+							h('div', { className: styles.serverErrMsg }, item.sampleMessage),
+							item.topFrame && h('div', { className: styles.metricLabel }, item.topFrame),
+							item.stack && h('details', null,
+								h('summary', { className: styles.metricLabel, style: { cursor: 'pointer' } }, 'Stack trace'),
+								h('pre', { className: styles.serverErrStack }, item.stack),
+							),
+						)),
 					),
 			),
 		);

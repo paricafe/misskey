@@ -378,7 +378,9 @@ export async function common(createVue: () => Promise<App<Element>>) {
 
 	const prevErrorHandler = app.config.errorHandler;
 	app.config.errorHandler = (err, vm, info) => {
-		recordUiBoundaryCrash(err);
+		const compName = vm?.$options?.__name || vm?.$options?.name || '';
+		const hint = compName && info ? `${compName}:${info}` : (compName || info || undefined);
+		recordUiBoundaryCrash(err, hint);
 		if (prevErrorHandler) {
 			prevErrorHandler(err, vm, info);
 		} else {

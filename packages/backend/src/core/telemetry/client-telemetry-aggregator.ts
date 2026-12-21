@@ -22,6 +22,7 @@ import {
 	type TelemetryPlatform,
 } from './client-telemetry-schema.js';
 import type { ServerErrorSummary } from './ServerErrorTelemetryService.js';
+import type { FrontendErrorSummary } from './FrontendErrorTelemetryService.js';
 
 export type TelemetryRangeKey = '24h' | '7d' | '30d';
 export type TelemetryClientFilter = TelemetryClient | 'all' | 'all-pc' | 'all-mobile';
@@ -833,6 +834,7 @@ export function buildAiExportBundle(params: {
 	allVersionHistRows?: readonly HistogramRowLike[];
 	allVersionCntRows?: readonly CounterRowLike[];
 	serverErrors?: ServerErrorSummary;
+	crashFingerprints?: FrontendErrorSummary;
 }) {
 	const headline = buildHealthHeadline(params.histRows, params.cntRows);
 	const overviewByClient = buildClientComparison(params.histRows, params.cntRows);
@@ -898,6 +900,12 @@ export function buildAiExportBundle(params: {
 			interactionByRoute: interaction.byRoute.slice(0, 30),
 			outbox: interaction.outbox,
 			crashes: interaction.crashes.slice(0, 30),
+			...(params.crashFingerprints ? {
+				crashFingerprints: {
+					...params.crashFingerprints,
+					items: params.crashFingerprints.items.slice(0, 20),
+				},
+			} : {}),
 			apis: network.apis.slice(0, 30),
 			websocket: network.websocket,
 			media: network.media,

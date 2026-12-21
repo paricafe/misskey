@@ -351,8 +351,10 @@ describe('frontend-shared experience telemetry', () => {
 		vi.stubGlobal('window', fakeWindow);
 
 		const recorded: Array<[string, string]> = [];
+		const crashSamples: Array<Record<string, unknown>> = [];
 		const dispose = startCrashAndMediaErrorCollector({
 			recordCounter: (name, scope) => { recorded.push([name, scope]); },
+			recordCrashSample: (sample) => { crashSamples.push(sample as unknown as Record<string, unknown>); },
 			getRouteGroup: () => 'timeline:home',
 		});
 
@@ -362,9 +364,46 @@ describe('frontend-shared experience telemetry', () => {
 		emitError({ target: fakeWindow, message: 'ResizeObserver loop completed with undelivered notifications.', error: null });
 		emitError({ target: fakeWindow, message: 'ResizeObserver loop limit exceeded', error: null });
 		emitError({ target: fakeWindow, message: 'Script error.', error: null });
-		emitError({ target: fakeWindow, message: 'Cannot read properties of undefined', error: new TypeError('boom') });
+		const realErr = new TypeError('{"token":"demo pass phrase","i":"demo456"} Authorization: Token demo789 Cookie: a=1; sid=demo000 /?i=demo999 @a url https://pari.cafe/@alice?i=secret');
+		realErr.stack = 'TypeError: Failed\n    at render (https://pari.cafe/assets/home-Ab12Cd34.js:1:4512)\n    at flush (https://pari.cafe/assets/vue-11223344.js:1:100)';
+		emitError({ target: fakeWindow, message: realErr.message, error: realErr });
 		dispose();
 
 		expect(recorded).toEqual([['ui_crash', 'timeline:home:TypeError']]);
+		expect(crashSamples).toHaveLength(1);
+		expect(String(crashSamples[0].message)).not.toContain('demo');
+		expect(String(crashSamples[0].message)).not.toContain('phrase');
+		expect(String(crashSamples[0].message)).not.toContain('secret');
+		expect(String(crashSamples[0].message)).not.toContain('@alice');
+		expect(String(crashSamples[0].topFrame)).toContain('/assets/home-Ab12Cd34.js:1:4512');
+		expect(String(crashSamples[0].topFrame)).not.toContain('https://pari.cafe');
+
+		// Verify crashSamples are isolated into separate payloads so full metric batches stay well under 16 KiB
+		const buf = new TelemetryBuffer();
+		for (let i = 0; i < 32; i++) {
+			buf.recordHistogram('api_latency_ms', `ep_${i}`, 250);
+			buf.recordCounter('api_total', `ep_${i}`, 5);
+		}
+		for (let i = 0; i < 5; i++) {
+			buf.recordCrashSample({
+				route: 'user:profile',
+				errorType: 'ReferenceError',
+				message: `${'错误'.repeat(70)}_${i}`,
+				topFrame: `/assets/home-Ab12Cd34.js:1:${i}`,
+				stack: `${'堆栈信息'.repeat(100)}_${i}`,
+			}, 1);
+		}
+		const drained = buf.drainPayloads({
+			client: 'classic-web-mobile',
+			version: '2026.12.0-pari.59',
+			platform: 'mobile-webkit',
+			netClass: 'medium',
+		});
+		expect(drained).toHaveLength(2);
+		expect(drained[0].crashSamples).toBeUndefined();
+		expect(drained[1].crashSamples).toHaveLength(5);
+		for (const p of drained) {
+			expect(new TextEncoder().encode(JSON.stringify(p)).byteLength).toBeLessThan(16 * 1024);
+		}
 	});
 });

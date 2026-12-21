@@ -38,12 +38,13 @@ function toHourEpoch(ms: number): number {
 
 export function redactSensitiveText(raw: string, maxLen = MAX_SAMPLE_MESSAGE_LEN): string {
 	let s = raw
-		.replace(/(https?:\/\/[^\s"'<>?]+)\?[^\s"'<>)]+/gi, '$1?<redacted>')
+		.replace(/(https?:\/\/[^\s"'<>?]+|\/[^\s"'<>?]*)\?[^\s"'<>)]+/gi, '$1?<redacted>')
 		.replace(/([a-z][a-z0-9+.-]*:\/\/)([^/\s@"'<>]*:[^/\s@"'<>]*)@/gi, '$1<redacted>@')
-		.replace(/\b(Bearer|Basic|Digest)\s+[A-Za-z0-9._~+/=-]{4,}/gi, '$1 <redacted>')
+		.replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+/=-]{4,}/gi, '$1 <redacted>')
 		.replace(/\b(authorization)\s*[:=]\s*(?:(?:Bearer|Basic|Digest|Token)\s+)?[^\s,;'"}\]]+/gi, '$1=<redacted>')
 		.replace(/\b(cookie|set-cookie)\s*[:=]\s*[^\s;\r\n"'}\]]+(?:;\s*[^=\s;\r\n"'}\]]+=[^\s;\r\n"'}\]]+)*/gi, '$1=<redacted>')
-		.replace(/\b(token|password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)\s*[:=]\s*["']?[^\s"',;}{]+["']?/gi, '$1=<redacted>')
+		.replace(/["']?(token|password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',;}{]+)/gi, '$1=<redacted>')
+		.replace(/"i"\s*:\s*"(?:\\.|[^"\\])*"/g, '"i":"<redacted>"')
 		.replace(/\/(?:Users|home|var|srv|opt|misskey)\/[^\s):]+?\/packages\//g, 'packages/')
 		.replace(/\s+/g, ' ')
 		.trim();
@@ -56,11 +57,12 @@ export function redactSensitiveText(raw: string, maxLen = MAX_SAMPLE_MESSAGE_LEN
 export function normalizeErrorTemplate(raw: string): string {
 	const redacted = redactSensitiveText(raw, 400);
 	const normalized = redacted
-		.replace(/https?:\/\/[^\s"'<>]+/gi, '<url>')
+		.replace(/https?:\/\/[^\s"'<>)]+/gi, '<url>')
 		.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>')
 		.replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '<ip>')
 		.replace(/\b[0-9a-f]{16,}\b/gi, '<hex>')
 		.replace(/\b[0-9a-z]{10}\b/g, (m) => (/[a-z]/.test(m) && /\d/.test(m) ? '<id>' : m))
+		.replace(/\b\d+(?:\.\d+)?(?:ms|us|ns|s|min|h|d|kb|mb|gb|tb|b)\b/gi, '<num>')
 		.replace(/\b\d+\b/g, '<num>')
 		.replace(/\s+/g, ' ')
 		.trim();
@@ -534,14 +536,19 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 		if (this.flushPromise) {
 			await this.flushPromise.catch(() => undefined);
 		}
-		const existing = await this.redis.zrange(INDEX_KEY, 0, -1).catch(() => [] as string[]);
+		const existing = await this.redis.zrange(INDEX_KEY, 0, -1);
 		const pipe = this.redis.pipeline();
 		pipe.del(INDEX_KEY);
 		for (const fp of existing) {
 			pipe.del(`${META_PREFIX}${fp}`);
 			pipe.del(`${HOUR_PREFIX}${fp}`);
 		}
-		await pipe.exec().catch(() => undefined);
+		const results = await pipe.exec();
+		if (results) {
+			for (const [err] of results) {
+				if (err) throw err;
+			}
+		}
 		return Math.max(existing.length, pendingCleared);
 	}
 

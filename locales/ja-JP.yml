@@ -4147,4 +4147,8 @@ _telemetry:
   serverErrorsUnique: "ユニーク件数"
   serverErrorsByLogger: "モジュール別分布"
   noServerErrors: "この期間にサーバーエラーはありません"
+  crashFingerprintsTitle: "フロントエンドクラッシュ詳細"
+  crashFingerprintsHint: "クライアント・ルート・エラー種別・先頭フレーム単位で集約します（秘匿情報マスク済み、7日間・上位 150 件保持、診断バンドル出力に含まれます）。"
+  clearFrontendErrors: "クラッシュ詳細をクリア"
+  noCrashFingerprints: "現在の条件に該当するフロントエンドクラッシュ詳細はありません"
   refresh: "更新"

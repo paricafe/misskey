@@ -1098,6 +1098,17 @@ declare module '../api.js' {
      *
      * **Credential required**: *Yes* / **Permission**: *write:admin:meta*
      */
+    request<E extends 'admin/telemetry/clear-frontend-errors', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * No description provided.
+     *
+     * **Credential required**: *Yes* / **Permission**: *write:admin:meta*
+     */
     request<E extends 'admin/telemetry/clear-server-errors', P extends Endpoints[E]['req']>(
       endpoint: E,
       params: P,

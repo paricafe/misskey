@@ -13,6 +13,7 @@ import type {
 	TelemetryClient,
 	TelemetryNetClass,
 	TelemetryPlatform,
+	WireCrashSample,
 } from './protocol.js';
 
 export interface TelemetryContext {
@@ -42,6 +43,7 @@ export interface TelemetryIngestPayload {
 	ctx: TelemetryContext;
 	histograms: WireHistogramEntry[];
 	counters: WireCounterEntry[];
+	crashSamples?: WireCrashSample[];
 }
 
 interface HistBucket {
@@ -55,10 +57,13 @@ interface HistBucket {
 
 const MAX_HIST_PER_BATCH = 32;
 const MAX_CNT_PER_BATCH = 32;
+const MAX_CRASH_SAMPLES_PER_BATCH = 5;
+const MAX_BUFFERED_CRASH_SAMPLES = 16;
 
 export class TelemetryBuffer {
 	private readonly histograms = new Map<string, HistBucket>();
 	private readonly counters = new Map<string, { name: CounterMetricName; scope: string; value: number }>();
+	private readonly crashSamples = new Map<string, WireCrashSample>();
 
 	public recordHistogram(name: HistogramMetricName, scope: string, rawValue: number): void {
 		if (!Number.isFinite(rawValue) || rawValue < 0) return;
@@ -107,13 +112,36 @@ export class TelemetryBuffer {
 		}
 	}
 
+	public recordCrashSample(sample: Omit<WireCrashSample, 'count'>, delta = 1): void {
+		if (!Number.isFinite(delta) || delta <= 0) return;
+		const n = Math.trunc(delta);
+		if (n <= 0) return;
+		const key = `${sample.route}|${sample.errorType}|${sample.message}|${sample.topFrame}`;
+		const existing = this.crashSamples.get(key);
+		if (existing) {
+			existing.count += n;
+			if (!existing.stack && sample.stack) existing.stack = sample.stack;
+			return;
+		}
+		if (this.crashSamples.size >= MAX_BUFFERED_CRASH_SAMPLES) return;
+		this.crashSamples.set(key, {
+			route: sample.route,
+			errorType: sample.errorType,
+			message: sample.message,
+			topFrame: sample.topFrame,
+			...(sample.stack ? { stack: sample.stack } : {}),
+			count: n,
+		});
+	}
+
 	public get isEmpty(): boolean {
-		return this.histograms.size === 0 && this.counters.size === 0;
+		return this.histograms.size === 0 && this.counters.size === 0 && this.crashSamples.size === 0;
 	}
 
 	public clear(): void {
 		this.histograms.clear();
 		this.counters.clear();
+		this.crashSamples.clear();
 	}
 
 	public drainPayloads(ctx: TelemetryContext): TelemetryIngestPayload[] {
@@ -148,21 +176,35 @@ export class TelemetryBuffer {
 			});
 		}
 
+		const crashList: WireCrashSample[] = [...this.crashSamples.values()];
+
 		this.histograms.clear();
 		this.counters.clear();
+		this.crashSamples.clear();
 
 		const payloads: TelemetryIngestPayload[] = [];
-		const batchCount = Math.max(
+		const metricBatchCount = Math.max(
 			Math.ceil(histList.length / MAX_HIST_PER_BATCH),
 			Math.ceil(cntList.length / MAX_CNT_PER_BATCH),
 		);
 
-		for (let i = 0; i < batchCount; i++) {
+		for (let i = 0; i < metricBatchCount; i++) {
 			payloads.push({
 				schemaVersion: TELEMETRY_SCHEMA_VERSION,
 				ctx,
 				histograms: histList.slice(i * MAX_HIST_PER_BATCH, (i + 1) * MAX_HIST_PER_BATCH),
 				counters: cntList.slice(i * MAX_CNT_PER_BATCH, (i + 1) * MAX_CNT_PER_BATCH),
+			});
+		}
+
+		// Send crashSamples in dedicated lightweight batches so verbose stacks can never push normal metric batches over the 16 KiB ingest limit.
+		for (let i = 0; i < crashList.length; i += MAX_CRASH_SAMPLES_PER_BATCH) {
+			payloads.push({
+				schemaVersion: TELEMETRY_SCHEMA_VERSION,
+				ctx,
+				histograms: [],
+				counters: [],
+				crashSamples: crashList.slice(i, i + MAX_CRASH_SAMPLES_PER_BATCH),
 			});
 		}
 

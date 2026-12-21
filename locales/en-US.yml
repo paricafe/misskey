@@ -3610,4 +3610,8 @@ _telemetry:
   serverErrorsUnique: "Unique fingerprints"
   serverErrorsByLogger: "By logger domain"
   noServerErrors: "No server errors recorded in this window"
+  crashFingerprintsTitle: "Frontend Crash Fingerprints"
+  crashFingerprintsHint: "Deduplicated by client, route, error type, and top frame (redacted, 7d retention, Top 150 fingerprints) and included in diagnostic bundle exports."
+  clearFrontendErrors: "Clear crash fingerprints"
+  noCrashFingerprints: "No frontend crash fingerprints recorded for these filters"
   refresh: "Refresh"

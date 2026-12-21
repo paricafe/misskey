@@ -3610,4 +3610,8 @@ _telemetry:
   serverErrorsUnique: "去重指纹数"
   serverErrorsByLogger: "按模块域分布"
   noServerErrors: "当前时间窗内无后端错误记录"
+  crashFingerprintsTitle: "前端崩溃指纹明细"
+  crashFingerprintsHint: "按客户端、路由、错误类型与顶层帧去重聚合（脱敏保留最近 7 天、Top 150 指纹），导出诊断包时一并包含。"
+  clearFrontendErrors: "清空崩溃指纹"
+  noCrashFingerprints: "当前筛选条件下无前端崩溃指纹记录"
   refresh: "刷新"

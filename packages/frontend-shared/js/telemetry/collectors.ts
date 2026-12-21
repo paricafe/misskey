@@ -5,6 +5,7 @@
 
 import {
 	classifyMediaUrl,
+	extractFrontendCrashDetail,
 	normalizeClsRegion,
 	normalizeCrashErrorType,
 	normalizeEndpointGroup,
@@ -14,11 +15,13 @@ import type {
 	HistogramMetricName,
 	TelemetryActionGroup,
 	TelemetryRouteGroup,
+	WireCrashSample,
 } from './protocol.js';
 
 export interface CollectorCallbacks {
 	recordHistogram: (name: HistogramMetricName, scope: string, value: number) => void;
 	recordCounter: (name: CounterMetricName, scope: string, delta?: number) => void;
+	recordCrashSample?: (sample: Omit<WireCrashSample, 'count'>) => void;
 	getRouteGroup: () => TelemetryRouteGroup;
 	getActiveAction: () => TelemetryActionGroup | null;
 	isInitialVisible: () => boolean;
@@ -475,7 +478,7 @@ export function startScrollJankCollector(cb: Pick<CollectorCallbacks, 'recordHis
 
 const IGNORED_WINDOW_ERROR_RE = /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i;
 
-export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'recordCounter' | 'getRouteGroup'>): () => void {
+export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'recordCounter' | 'recordCrashSample' | 'getRouteGroup'>): () => void {
 	if (typeof window === 'undefined') return () => {};
 
 	const onErrorCapture = (event: Event) => {
@@ -498,12 +501,39 @@ export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'r
 		const route = cb.getRouteGroup();
 		const errType = normalizeCrashErrorType(errEvent.error ?? { message: errEvent.message }, 'Other');
 		cb.recordCounter('ui_crash', `${route}:${errType}`, 1);
+		if (cb.recordCrashSample) {
+			const detail = extractFrontendCrashDetail(errEvent.error, {
+				fallbackMessage: msg,
+				filename: typeof errEvent.filename === 'string' ? errEvent.filename : undefined,
+				lineno: typeof errEvent.lineno === 'number' ? errEvent.lineno : undefined,
+				colno: typeof errEvent.colno === 'number' ? errEvent.colno : undefined,
+			});
+			cb.recordCrashSample({
+				route,
+				errorType: errType,
+				message: detail.message,
+				topFrame: detail.topFrame,
+				...(detail.stack ? { stack: detail.stack } : {}),
+			});
+		}
 	};
 
 	const onUnhandledRejection = (event: PromiseRejectionEvent) => {
 		const route = cb.getRouteGroup();
 		const errType = normalizeCrashErrorType(event.reason, 'UnhandledRejection');
 		cb.recordCounter('ui_crash', `${route}:${errType}`, 1);
+		if (cb.recordCrashSample) {
+			const detail = extractFrontendCrashDetail(event.reason, {
+				fallbackMessage: 'Unhandled promise rejection',
+			});
+			cb.recordCrashSample({
+				route,
+				errorType: errType,
+				message: detail.message,
+				topFrame: detail.topFrame,
+				...(detail.stack ? { stack: detail.stack } : {}),
+			});
+		}
 	};
 
 	window.addEventListener('error', onErrorCapture, true);

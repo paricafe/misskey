@@ -139,6 +139,7 @@ export type AdminSystemWebhookUpdateRequest = operations['admin___system-webhook
 export type AdminSystemWebhookUpdateResponse = operations['admin___system-webhook___update']['responses']['200']['content']['application/json'];
 export type AdminTelemetryBreakdownRequest = operations['admin___telemetry___breakdown']['requestBody']['content']['application/json'];
 export type AdminTelemetryBreakdownResponse = operations['admin___telemetry___breakdown']['responses']['200']['content']['application/json'];
+export type AdminTelemetryClearFrontendErrorsResponse = operations['admin___telemetry___clear-frontend-errors']['responses']['200']['content']['application/json'];
 export type AdminTelemetryClearServerErrorsResponse = operations['admin___telemetry___clear-server-errors']['responses']['200']['content']['application/json'];
 export type AdminTelemetryCompareVersionsRequest = operations['admin___telemetry___compare-versions']['requestBody']['content']['application/json'];
 export type AdminTelemetryCompareVersionsResponse = operations['admin___telemetry___compare-versions']['responses']['200']['content']['application/json'];

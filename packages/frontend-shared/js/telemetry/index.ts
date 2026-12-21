@@ -17,6 +17,7 @@ import {
 	detectHardwareProfile,
 	detectNetClass,
 	detectPlatform,
+	extractFrontendCrashDetail,
 	normalizeCrashErrorType,
 	normalizeEndpointGroup,
 	normalizeRouteGroup,
@@ -27,6 +28,7 @@ import type {
 	TelemetryActionGroup,
 	TelemetryOutboxKind,
 	TelemetryRouteGroup,
+	WireCrashSample,
 } from './protocol.js';
 
 export type BootPhase = 'start' | 'css_ready' | 'app_mount' | 'splash_dismiss' | 'first_note';
@@ -232,6 +234,9 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		},
 		recordCounter: (name: CounterMetricName, scope: string, delta = 1) => {
 			if (enabled) buffer.recordCounter(name, scope, delta);
+		},
+		recordCrashSample: (sample: Omit<WireCrashSample, 'count'>) => {
+			if (enabled) buffer.recordCrashSample(sample, 1);
 		},
 		getRouteGroup: getCurrentRouteGroup,
 		getActiveAction: () => (nowMs() <= activeActionUntil ? activeAction : null),
@@ -476,10 +481,23 @@ export function recordPwaHandoffTelemetry(
 	}
 }
 
-export function recordUiBoundaryCrash(err: unknown): void {
+export function recordUiBoundaryCrash(err: unknown, componentHint?: string): void {
 	const route = getCurrentRouteGroup();
 	const errType = normalizeCrashErrorType(err, 'RenderBoundary');
 	recordTelemetryCounter('ui_crash', `${route}:${errType}`, 1);
+	if (initialized && enabled) {
+		const detail = extractFrontendCrashDetail(err, {
+			fallbackMessage: 'Render boundary crash',
+			componentHint,
+		});
+		buffer.recordCrashSample({
+			route,
+			errorType: errType,
+			message: detail.message,
+			topFrame: detail.topFrame,
+			...(detail.stack ? { stack: detail.stack } : {}),
+		}, 1);
+	}
 }
 
 export {

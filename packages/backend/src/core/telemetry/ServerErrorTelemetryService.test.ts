@@ -292,6 +292,20 @@ describe('ServerErrorTelemetryService helpers', () => {
 		expect(fp1.template).toBe(fp2.template);
 		expect(normalizeErrorTemplate('id 9x8a7b6c5d and 42')).toBe('id <id> and <num>');
 		expect(fpDifferentLogger.fingerprint).not.toBe(fp1.fingerprint);
+
+		const inbox1 = buildServerErrorFingerprint({
+			loggerName: 'queue.inbox',
+			errorType: 'LogError',
+			message: 'failed(UnrecoverableError: skip: http-signature verification failed and no LD-Signature. keyId=https://relay.nya.one/actor#main-key) id=95152162 attempts=0/8 age=3ms to=undefined',
+		});
+		const inbox2 = buildServerErrorFingerprint({
+			loggerName: 'queue.inbox',
+			errorType: 'LogError',
+			message: 'failed(UnrecoverableError: skip: http-signature verification failed and no LD-Signature. keyId=https://relay.acg.mn/actor#main-key) id=95152221 attempts=0/8 age=46ms to=undefined',
+		});
+		expect(inbox1.fingerprint).toBe(inbox2.fingerprint);
+		expect(inbox1.template).toContain('keyId=<url>)');
+		expect(inbox1.template).toContain('age=<num>');
 	});
 
 	test('extractCompactStack prefers app frame over node_modules and caps at 5 frames', () => {
