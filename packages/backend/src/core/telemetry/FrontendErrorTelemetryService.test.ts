@@ -448,4 +448,50 @@ describe('FrontendErrorTelemetryService', () => {
 		const summary = await svc.getSummary({ range: '7d' }, baseMs + 20_000);
 		expect(summary.uniqueFingerprints).toBe(FRONTEND_ERROR_MAX_FINGERPRINTS);
 	});
+
+	test('hides mismatched sample stack when filtering same client by another platform or netClass', async () => {
+		const { redis } = createMemoryRedis();
+		const svc = new FrontendErrorTelemetryService(redis);
+		const t1 = Date.parse('2026-12-20T10:05:00.000Z');
+		const t2 = Date.parse('2026-12-20T10:15:00.000Z');
+
+		await svc.ingestSamples(
+			{ client: 'classic-web-pc', version: '2026.12.0-pari.59', platform: 'desktop-firefox', netClass: 'slow' },
+			[{
+				route: 'user:profile',
+				errorType: 'ReferenceError',
+				message: 'Cannot access X before initialization',
+				topFrame: '/assets/home-Aa11Bb22.js:1:100',
+				stack: 'at ffStack (/assets/home-Aa11Bb22.js:1:100)',
+				count: 2,
+			}],
+			t1,
+		);
+		await svc.ingestSamples(
+			{ client: 'classic-web-pc', version: '2026.12.0-pari.59', platform: 'desktop-chromium', netClass: 'fast' },
+			[{
+				route: 'user:profile',
+				errorType: 'ReferenceError',
+				message: 'Cannot access X before initialization',
+				topFrame: '/assets/home-Cc33Dd44.js:1:200',
+				stack: 'at chromeStack (/assets/home-Cc33Dd44.js:1:200)',
+				count: 1,
+			}],
+			t2,
+		);
+
+		const firefoxFiltered = await svc.getSummary({ range: '7d', platform: 'desktop-firefox' }, t2 + 1000);
+		expect(firefoxFiltered.items).toHaveLength(1);
+		expect(firefoxFiltered.items[0].count).toBe(2);
+		expect(firefoxFiltered.items[0].stack).toBe('');
+		expect(firefoxFiltered.items[0].topFrame).toBe('');
+
+		const slowFiltered = await svc.getSummary({ range: '7d', netClass: 'slow' }, t2 + 1000);
+		expect(slowFiltered.items).toHaveLength(1);
+		expect(slowFiltered.items[0].stack).toBe('');
+
+		const chromeFiltered = await svc.getSummary({ range: '7d', platform: 'desktop-chromium', netClass: 'fast' }, t2 + 1000);
+		expect(chromeFiltered.items).toHaveLength(1);
+		expect(chromeFiltered.items[0].stack).toContain('chromeStack');
+	});
 });

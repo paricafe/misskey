@@ -238,6 +238,7 @@ describe('ServerErrorTelemetryService helpers', () => {
 			'Auth failed Bearer eyJhbGciOiJIUzI1NiJ9.secret.sig',
 			'Authorization: Basic dXNlcjpwYXNz',
 			'Cookie: sid=secret1; token_b=secret2',
+			'{"cookie":"sid=jsoncookie1; auth=jsoncookie2","credential":"cred_val_99","authorization":"Bearer jsonauth"}',
 			'db=postgres://user:pgsecret@db.internal:5432/misskey',
 			'cache=redis://:redissecret@127.0.0.1:6379',
 			'token="abc123456"',
@@ -259,12 +260,23 @@ describe('ServerErrorTelemetryService helpers', () => {
 		expect(redacted).not.toContain('dXNlcjpwYXNz');
 		expect(redacted).not.toContain('secret1');
 		expect(redacted).not.toContain('secret2');
+		expect(redacted).not.toContain('jsoncookie1');
+		expect(redacted).not.toContain('jsoncookie2');
+		expect(redacted).not.toContain('cred_val_99');
+		expect(redacted).not.toContain('jsonauth');
 		expect(redacted).not.toContain('pgsecret');
 		expect(redacted).not.toContain('redissecret');
 		expect(redacted).not.toContain('abc123456');
 		expect(redacted).not.toContain('my-pass');
 		expect(redacted).not.toContain('supersecret');
 		expect(redacted).not.toContain('/Users/nanatsuki');
+
+		// Truncated unclosed quotes must still be redacted instead of leaking plaintext
+		const truncatedPwd = redactSensitiveText('Error near password="UNFINISHED SECRET VALUE');
+		expect(truncatedPwd).not.toContain('UNFINISHED');
+		expect(truncatedPwd).not.toContain('SECRET');
+		const truncatedMisskeyToken = redactSensitiveText('Payload {"i":"UNFINISHED_TOKEN_VALUE');
+		expect(truncatedMisskeyToken).not.toContain('UNFINISHED_TOKEN_VALUE');
 	});
 
 	test('normalizeErrorTemplate and buildServerErrorFingerprint group dynamic IDs into one fingerprint', () => {

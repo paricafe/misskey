@@ -364,19 +364,26 @@ describe('frontend-shared experience telemetry', () => {
 		emitError({ target: fakeWindow, message: 'ResizeObserver loop completed with undelivered notifications.', error: null });
 		emitError({ target: fakeWindow, message: 'ResizeObserver loop limit exceeded', error: null });
 		emitError({ target: fakeWindow, message: 'Script error.', error: null });
-		const realErr = new TypeError('{"token":"demo pass phrase","i":"demo456"} Authorization: Token demo789 Cookie: a=1; sid=demo000 /?i=demo999 @a url https://pari.cafe/@alice?i=secret');
+		const realErr = new TypeError('{"cookie":"sid=demoC1; auth=demoC2","credential":"demoCred","token":"demo pass phrase","i":"demo456"} Authorization: Token demo789 Cookie: a=1; sid=demo000 /?i=demo999 @a url https://pari.cafe/@alice?i=secret');
 		realErr.stack = 'TypeError: Failed\n    at render (https://pari.cafe/assets/home-Ab12Cd34.js:1:4512)\n    at flush (https://pari.cafe/assets/vue-11223344.js:1:100)';
 		emitError({ target: fakeWindow, message: realErr.message, error: realErr });
+		const truncErr = new Error('Crash password="UNCLOSED SECRET TOKEN');
+		emitError({ target: fakeWindow, message: truncErr.message, error: truncErr });
 		dispose();
 
-		expect(recorded).toEqual([['ui_crash', 'timeline:home:TypeError']]);
-		expect(crashSamples).toHaveLength(1);
+		expect(recorded).toEqual([
+			['ui_crash', 'timeline:home:TypeError'],
+			['ui_crash', 'timeline:home:Other'],
+		]);
+		expect(crashSamples).toHaveLength(2);
 		expect(String(crashSamples[0].message)).not.toContain('demo');
 		expect(String(crashSamples[0].message)).not.toContain('phrase');
 		expect(String(crashSamples[0].message)).not.toContain('secret');
 		expect(String(crashSamples[0].message)).not.toContain('@alice');
 		expect(String(crashSamples[0].topFrame)).toContain('/assets/home-Ab12Cd34.js:1:4512');
 		expect(String(crashSamples[0].topFrame)).not.toContain('https://pari.cafe');
+		expect(String(crashSamples[1].message)).not.toContain('UNCLOSED');
+		expect(String(crashSamples[1].message)).not.toContain('SECRET');
 
 		// Verify crashSamples are isolated into separate payloads so full metric batches stay well under 16 KiB
 		const buf = new TelemetryBuffer();

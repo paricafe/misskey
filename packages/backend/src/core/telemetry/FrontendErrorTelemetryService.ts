@@ -215,6 +215,8 @@ export class FrontendErrorTelemetryService {
 						f: fp.topFrame,
 						s: fp.stack,
 						v: safeVersion,
+						p: ctx.platform,
+						n: safeNetClass,
 						t: nowMs,
 					}),
 					lastSeen: String(nowMs),
@@ -365,14 +367,20 @@ export class FrontendErrorTelemetryService {
 					let stack = meta.stack || '';
 					let lastSeen = Math.max(Number(meta.lastSeen) || 0, score) || nowMs;
 					const filteringVersion = Boolean(filters.version && filters.version !== 'all');
+					const filteringPlatform = Boolean(filters.platform && filters.platform !== 'all');
+					const filteringNetClass = Boolean(filters.netClass && filters.netClass !== 'all');
 
 					const rawClientSample = meta[`sample:${matchedClient}`];
-					let sampleVersionMatched = !filteringVersion || meta.lastVersion === matchedVersion;
+					let sampleMatched = (!filteringVersion || meta.lastVersion === matchedVersion)
+						&& (!filteringPlatform || meta.platform === filters.platform)
+						&& !filteringNetClass;
 					if (rawClientSample) {
 						try {
-							const parsed = JSON.parse(rawClientSample) as { m?: string; f?: string; s?: string; v?: string; t?: number };
-							sampleVersionMatched = !filteringVersion || parsed.v === matchedVersion;
-							if (sampleVersionMatched) {
+							const parsed = JSON.parse(rawClientSample) as { m?: string; f?: string; s?: string; v?: string; p?: string; n?: string; t?: number };
+							sampleMatched = (!filteringVersion || parsed.v === matchedVersion)
+								&& (!filteringPlatform || parsed.p === filters.platform)
+								&& (!filteringNetClass || parsed.n === filters.netClass);
+							if (sampleMatched) {
 								if (typeof parsed.m === 'string') sampleMessage = parsed.m;
 								if (typeof parsed.f === 'string') topFrame = parsed.f;
 								if (typeof parsed.s === 'string') stack = parsed.s;
@@ -384,7 +392,7 @@ export class FrontendErrorTelemetryService {
 							// Keep top-level meta sample on malformed JSON
 						}
 					}
-					if (!sampleVersionMatched) {
+					if (!sampleMatched) {
 						sampleMessage = meta.template || sampleMessage;
 						topFrame = '';
 						stack = '';
