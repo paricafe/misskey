@@ -2404,5 +2404,55 @@ describe('Pakki Composer suite', () => {
 				vi.useRealTimers();
 			}
 		});
+
+		it('reuses Idempotency-Key when retrying an uncertain notes/create and rotates on edit or after success', async () => {
+			const keys: Array<string | undefined> = [];
+			let attempt = 0;
+			setPakkiApiRuntime({
+				request: (async (endpoint, params, signal, _tokenOverride, options) => {
+					if (endpoint === 'notes/create') {
+						keys.push(options?.idempotencyKey);
+						attempt += 1;
+						if (attempt === 1 || attempt === 3) {
+							throw new Error('Network timeout');
+						}
+						return { createdNote: createMockNote({ id: `c-${attempt}`, text: String(params?.text ?? '') }) };
+					}
+					return await apiMock(endpoint, params, signal);
+				}) as PakkiApiRuntime['request'],
+				requestGet: ((endpoint, params, signal) => apiMock(endpoint, params, signal)) as PakkiApiRuntime['requestGet'],
+				connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+				subscribeNote: () => () => {},
+			});
+
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: {} }, h(PakkiPostForm)));
+			});
+			const textarea = hostContainer.querySelector<HTMLTextAreaElement>('[data-testid="post-form-text"]')!;
+			const submitBtn = hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-submit"]')!;
+
+			await act(async () => { setNativeInputValue(textarea, 'flaky network post'); });
+			await act(async () => { clickElement(submitBtn); });
+			const errOk1 = window.document.querySelector<HTMLElement>('[data-testid="modal-dialog-ok"]');
+			if (errOk1) await act(async () => { clickElement(errOk1); });
+
+			await act(async () => { clickElement(submitBtn); });
+
+			await act(async () => { setNativeInputValue(textarea, 'flaky network post'); });
+			await act(async () => { clickElement(submitBtn); });
+			const errOk2 = window.document.querySelector<HTMLElement>('[data-testid="modal-dialog-ok"]');
+			if (errOk2) await act(async () => { clickElement(errOk2); });
+
+			await act(async () => { setNativeInputValue(textarea, 'flaky network post edited'); });
+			await act(async () => { clickElement(submitBtn); });
+
+			expect(keys).toHaveLength(4);
+			expect(keys[0]).toEqual(expect.any(String));
+			expect(keys[1]).toBe(keys[0]);
+			expect(keys[2]).toEqual(expect.any(String));
+			expect(keys[2]).not.toBe(keys[0]);
+			expect(keys[3]).toEqual(expect.any(String));
+			expect(keys[3]).not.toBe(keys[2]);
+		});
 	});
 });

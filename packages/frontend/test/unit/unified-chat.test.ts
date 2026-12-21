@@ -112,3 +112,138 @@ describe('noteToUnifiedMessage', () => {
 		expect(isFederatedDmRead(viewerId, 'remote-2', 1950)).toBe(true);
 	});
 });
+
+describe('Classic chat room.form idempotency', () => {
+	test('reuses Idempotency-Key across manual retries of a failed chat send and rotates on edit or after success', async () => {
+		vi.doMock('@/i.js', () => ({
+			$i: { id: 'me-chat', username: 'me', host: null, policies: { chatAvailability: 'available' } },
+			ensureSignin: () => ({ id: 'me-chat', username: 'me', host: null, policies: { chatAvailability: 'available' } }),
+		}));
+		vi.doMock('@/os.js', () => ({ alert: vi.fn(), launchUploader: vi.fn() }));
+		vi.doMock('@/preferences.js', () => ({ prefer: { s: { 'chat.sendOnEnter': true } } }));
+		vi.doMock('@/utility/autocomplete.js', () => ({ Autocomplete: class { detach() {} } }));
+		vi.doMock('@/utility/drive.js', () => ({ selectFile: vi.fn() }));
+		vi.doMock('@/utility/emoji-picker.js', () => ({ emojiPicker: { show: vi.fn() } }));
+
+		const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/vue');
+		const { misskeyApi } = await import('@/utility/misskey-api.js');
+		const { default: RoomForm } = await import('@/pages/chat/room.form.vue');
+
+		let attempt = 0;
+		vi.mocked(misskeyApi).mockReset();
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint) => {
+			if (endpoint !== 'chat/messages/create-to-user') return {} as never;
+			attempt += 1;
+			if (attempt === 1 || attempt === 3) {
+				throw new Error('Request timed out');
+			}
+			return { id: `msg-${attempt}` } as never;
+		});
+
+		try {
+			const peer = makeUser('peer-local');
+			const view = render(RoomForm, {
+				props: { user: peer },
+				global: { stubs: { MkLoading: true } },
+			});
+			const textarea = view.container.querySelector('textarea')!;
+			const sendBtn = view.container.querySelectorAll('footer button')[2] as HTMLButtonElement;
+
+			await fireEvent.update(textarea, 'weak net dm');
+			await fireEvent.click(sendBtn);
+			await waitFor(() => expect(sendBtn.disabled).toBe(false));
+
+			await fireEvent.click(sendBtn);
+			await waitFor(() => expect(textarea.value).toBe(''));
+
+			await fireEvent.update(textarea, 'weak net dm');
+			await fireEvent.click(sendBtn);
+			await waitFor(() => expect(sendBtn.disabled).toBe(false));
+
+			await fireEvent.update(textarea, 'weak net dm edited');
+			await fireEvent.click(sendBtn);
+			await waitFor(() => expect(textarea.value).toBe(''));
+
+			const calls = vi.mocked(misskeyApi).mock.calls.filter(([ep]) => ep === 'chat/messages/create-to-user');
+			expect(calls).toHaveLength(4);
+			const keys = calls.map((call) => (call[4] as { idempotencyKey?: string } | undefined)?.idempotencyKey);
+			expect(keys[0]).toEqual(expect.any(String));
+			expect(keys[1]).toBe(keys[0]);
+			expect(keys[2]).toEqual(expect.any(String));
+			expect(keys[2]).not.toBe(keys[0]);
+			expect(keys[3]).toEqual(expect.any(String));
+			expect(keys[3]).not.toBe(keys[2]);
+		} finally {
+			cleanup();
+		}
+	});
+
+	test('freezes original replyId and Idempotency-Key when retrying a federated DM after an incoming peer message updates latestDirectNoteId', async () => {
+		vi.doMock('@/i.js', () => ({
+			$i: { id: 'me-chat', username: 'me', host: null, policies: { chatAvailability: 'available' } },
+			ensureSignin: () => ({ id: 'me-chat', username: 'me', host: null, policies: { chatAvailability: 'available' } }),
+		}));
+		vi.doMock('@/os.js', () => ({ alert: vi.fn(), launchUploader: vi.fn() }));
+		vi.doMock('@/preferences.js', () => ({ prefer: { s: { 'chat.sendOnEnter': true } } }));
+		vi.doMock('@/utility/autocomplete.js', () => ({ Autocomplete: class { detach() {} } }));
+		vi.doMock('@/utility/drive.js', () => ({ selectFile: vi.fn() }));
+		vi.doMock('@/utility/emoji-picker.js', () => ({ emojiPicker: { show: vi.fn() } }));
+
+		const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/vue');
+		const { misskeyApi } = await import('@/utility/misskey-api.js');
+		const { default: RoomForm } = await import('@/pages/chat/room.form.vue');
+
+		const remotePeer = { ...(makeUser('peer-remote') as Record<string, unknown>), username: 'bob', host: 'remote.example' } as never;
+		let attempt = 0;
+		vi.mocked(misskeyApi).mockReset();
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+			if (endpoint !== 'notes/create') return {} as never;
+			attempt += 1;
+			if (attempt === 1) {
+				throw new Error('Request timed out');
+			}
+			return {
+				createdNote: {
+					id: 'dm-created-1',
+					userId: 'me-chat',
+					user: makeUser('me-chat'),
+					createdAt: '2026-03-15T12:00:00.000Z',
+					text: (data as { text?: string }).text ?? '',
+					visibility: 'specified',
+					visibleUserIds: ['peer-remote'],
+					reactions: {},
+					files: [],
+				},
+			} as never;
+		});
+
+		try {
+			const view = render(RoomForm, {
+				props: { user: remotePeer, latestDirectNoteId: 'peer-note-A' },
+				global: { stubs: { MkLoading: true } },
+			});
+			const textarea = view.container.querySelector('textarea')!;
+			const sendBtn = view.container.querySelectorAll('footer button')[2] as HTMLButtonElement;
+
+			await fireEvent.update(textarea, 'federated hello');
+			await fireEvent.click(sendBtn);
+			await waitFor(() => expect(sendBtn.disabled).toBe(false));
+
+			await view.rerender({ user: remotePeer, latestDirectNoteId: 'peer-note-B' });
+
+			await fireEvent.click(sendBtn);
+			await waitFor(() => expect(textarea.value).toBe(''));
+
+			const calls = vi.mocked(misskeyApi).mock.calls.filter(([ep]) => ep === 'notes/create');
+			expect(calls).toHaveLength(2);
+			expect((calls[0][1] as { replyId?: string }).replyId).toBe('peer-note-A');
+			expect((calls[1][1] as { replyId?: string }).replyId).toBe('peer-note-A');
+			const key1 = (calls[0][4] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+			const key2 = (calls[1][4] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+			expect(key1).toEqual(expect.any(String));
+			expect(key2).toBe(key1);
+		} finally {
+			cleanup();
+		}
+	});
+});

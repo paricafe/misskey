@@ -49,6 +49,7 @@ import { Autocomplete } from '@/utility/autocomplete.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { checkDragDataType, getDragData } from '@/drag-and-drop.js';
 import { ensureSignin } from '@/i.js';
+import { createSubmissionIdempotencyTracker, isIdempotencyKeyTerminalError } from '@@/js/network.js';
 import {
 	formatFederatedDirectMessageText,
 	formatGroupDirectMessageText,
@@ -58,6 +59,7 @@ import {
 } from '@/utility/unified-chat.js';
 
 const $i = ensureSignin();
+const submissionIdempotency = createSubmissionIdempotencyTracker();
 
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
@@ -89,7 +91,10 @@ function getDraftKey() {
 	return props.user ? 'user:' + props.user.id : 'room:' + props.room?.id;
 }
 
-watch([text, file], saveDraft);
+watch([text, file], () => {
+	submissionIdempotency.reset();
+	saveDraft();
+});
 
 async function onPaste(ev: ClipboardEvent) {
 	if (!ev.clipboardData) return;
@@ -221,19 +226,29 @@ function send() {
 	if (useFederatedDirect) {
 		const peers = isDirectGroup ? props.directPeers! : [props.user!];
 		const peersMap = new Map<string, Misskey.entities.UserLite>(peers.map(u => [u.id, u]));
-		misskeyApi('notes/create', {
-			visibility: 'specified',
+		const intentPayload = {
+			visibility: 'specified' as const,
 			visibleUserIds: peers.map(u => u.id),
-			replyId: props.latestDirectNoteId ?? undefined,
 			localOnly: peers.every(u => u.host == null),
 			text: isDirectGroup
 				? formatGroupDirectMessageText(text.value, peers)
 				: formatFederatedDirectMessageText(text.value, props.user!),
 			fileIds: file.value ? [file.value.id] : undefined,
-		}).then(({ createdNote }) => {
+		};
+		const { payload, idempotencyKey } = submissionIdempotency.resolveSubmission(
+			'notes/create',
+			{ ...intentPayload, replyId: props.latestDirectNoteId ?? undefined },
+			$i.id,
+			intentPayload,
+		);
+		misskeyApi('notes/create', payload, undefined, undefined, { idempotencyKey }).then(({ createdNote }) => {
+			submissionIdempotency.reset();
 			emit('sent', noteToUnifiedMessage(createdNote, $i, isDirectGroup ? peersMap : props.user!));
 			clear();
 		}).catch(err => {
+			if (isIdempotencyKeyTerminalError(err)) {
+				submissionIdempotency.reset();
+			}
 			console.error(err);
 			os.alert({
 				type: 'error',
@@ -243,13 +258,19 @@ function send() {
 			sending.value = false;
 		});
 	} else if (props.user) {
-		misskeyApi('chat/messages/create-to-user', {
+		const payload = {
 			toUserId: props.user.id,
 			text: text.value ? text.value : undefined,
 			fileId: file.value ? file.value.id : undefined,
-		}).then(() => {
+		};
+		const idempotencyKey = submissionIdempotency.resolveKey('chat/messages/create-to-user', payload, $i.id);
+		misskeyApi('chat/messages/create-to-user', payload, undefined, undefined, { idempotencyKey }).then(() => {
+			submissionIdempotency.reset();
 			clear();
 		}).catch(err => {
+			if (isIdempotencyKeyTerminalError(err)) {
+				submissionIdempotency.reset();
+			}
 			console.error(err);
 			os.alert({
 				type: 'error',
@@ -259,13 +280,19 @@ function send() {
 			sending.value = false;
 		});
 	} else if (props.room) {
-		misskeyApi('chat/messages/create-to-room', {
+		const payload = {
 			toRoomId: props.room.id,
 			text: text.value ? text.value : undefined,
 			fileId: file.value ? file.value.id : undefined,
-		}).then(() => {
+		};
+		const idempotencyKey = submissionIdempotency.resolveKey('chat/messages/create-to-room', payload, $i.id);
+		misskeyApi('chat/messages/create-to-room', payload, undefined, undefined, { idempotencyKey }).then(() => {
+			submissionIdempotency.reset();
 			clear();
 		}).catch(err => {
+			if (isIdempotencyKeyTerminalError(err)) {
+				submissionIdempotency.reset();
+			}
 			console.error(err);
 			os.alert({
 				type: 'error',
@@ -280,6 +307,7 @@ function send() {
 }
 
 function clear() {
+	submissionIdempotency.reset();
 	text.value = '';
 	file.value = null;
 	deleteDraft();

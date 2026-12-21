@@ -4,7 +4,10 @@
  */
 
 import * as mfm from 'mfm-js';
+import { createSubmissionIdempotencyTracker, isIdempotencyKeyTerminalError } from '@@/js/network.js';
 import { pakkiApi } from '../core/api-client.js';
+import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
+import type { PakkiApiRequestOptions } from '../core/api-client.js';
 import { getPakkiChannelMuted, setPakkiChannelMuted } from '../core/entity-store.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
@@ -43,7 +46,11 @@ function callPostFormApi<T>(
 	endpoint: string,
 	params: Record<string, unknown>,
 	tokenOverride?: string | null,
+	options?: PakkiApiRequestOptions,
 ): Promise<T> {
+	if (options !== undefined) {
+		return pakkiApi<T>(endpoint, params, undefined, tokenOverride, options);
+	}
 	return tokenOverride
 		? pakkiApi<T>(endpoint, params, undefined, tokenOverride)
 		: pakkiApi<T>(endpoint, params);
@@ -111,6 +118,7 @@ export async function executePostFormSubmit(params: {
 	clear: () => void;
 	deleteDraft: () => void;
 	onPosted?: (note?: Misskey.entities.Note) => void;
+	idempotencyTracker?: SubmissionIdempotencyTracker;
 }): Promise<void> {
 	const {
 		ev,
@@ -131,6 +139,7 @@ export async function executePostFormSubmit(params: {
 		clear,
 		deleteDraft,
 		onPosted,
+		idempotencyTracker,
 	} = params;
 
 	const s = getLatestState();
@@ -254,6 +263,10 @@ export async function executePostFormSubmit(params: {
 
 	setPosting(true);
 	try {
+		const scopeKey = latestAfterUpload.postAccount?.id ?? latestAfterUpload.postAccount?.token ?? runtime.currentUser?.id ?? '';
+		const idempotencyKey = !updateMode
+			? (idempotencyTracker ?? createSubmissionIdempotencyTracker()).resolveKey('notes/create', postData, scopeKey)
+			: undefined;
 		const res = updateMode
 			? await callPostFormApi<{ updatedNote: Misskey.entities.Note }>('notes/update', {
 				noteId: initialNote!.id,
@@ -261,7 +274,13 @@ export async function executePostFormSubmit(params: {
 				cw: postData.cw,
 				fileIds: (postData.fileIds as string[] | undefined) ?? [],
 			}, latestAfterUpload.postAccount?.token)
-			: await callPostFormApi<{ createdNote: Misskey.entities.Note }>('notes/create', postData, latestAfterUpload.postAccount?.token);
+			: await callPostFormApi<{ createdNote: Misskey.entities.Note }>(
+				'notes/create',
+				postData,
+				latestAfterUpload.postAccount?.token,
+				{ idempotencyKey },
+			);
+		idempotencyTracker?.reset();
 
 		if (freezeAfterPosted) {
 			setPosted(true);
@@ -302,6 +321,9 @@ export async function executePostFormSubmit(params: {
 		}
 		onPosted?.(resultingNote);
 	} catch (err) {
+		if (isIdempotencyKeyTerminalError(err)) {
+			idempotencyTracker?.reset();
+		}
 		setPosting(false);
 		await showPostFormError(err);
 	}

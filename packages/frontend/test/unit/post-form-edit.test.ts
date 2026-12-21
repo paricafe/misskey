@@ -18,7 +18,7 @@ import { serializeEditorDom } from '@/utility/post-form-emoji-editor.js';
 const { me } = vi.hoisted(() => ({ me: { id: 'author', username: 'author', host: null, avatarUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', policies: { scheduledNoteLimit: 10 }, isSilenced: false } }));
 vi.mock('@/i.js', () => ({ $i: me, ensureSignin: () => me, notesCount: 2, incNotesCount: vi.fn() }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: vi.fn() }));
-vi.mock('@/os.js', () => ({ popup: vi.fn(), popupMenu: vi.fn(), confirm: vi.fn() }));
+vi.mock('@/os.js', () => ({ popup: vi.fn(), popupMenu: vi.fn(), confirm: vi.fn(), alert: vi.fn() }));
 vi.mock('@/accounts.js', () => ({ getAccounts: vi.fn(), getAccountMenu: vi.fn() }));
 vi.mock('@/utility/autocomplete.js', () => ({ Autocomplete: class { detach() {} } }));
 vi.mock('@/utility/drive.js', () => ({ chooseDriveFile: vi.fn() }));
@@ -181,5 +181,52 @@ describe('post form editing', () => {
 			vi.useRealTimers();
 			window.localStorage.clear();
 		}
+	});
+
+	test('reuses Idempotency-Key across manual retries of an uncertain post and rotates on edit or after success', async () => {
+		let attempt = 0;
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint) => {
+			if (endpoint !== 'notes/create') return {} as never;
+			attempt += 1;
+			if (attempt === 1 || attempt === 3) {
+				throw Object.assign(new Error('Request timed out'), { id: 'timeout' });
+			}
+			return { createdNote: note({ id: `n-${attempt}`, text: 'posted' }) } as never;
+		});
+
+		const result = render(MkPostForm, {
+			props: { autofocus: false },
+			global: { stubs: { MkAcct: true }, directives: { clickAnime: {}, tooltip: {} } },
+		});
+		await nextTick();
+		const editor = result.getByTestId('post-form-text');
+		const submit = result.getByTestId('post-form-submit');
+
+		await setPostFormText(editor, 'subway post');
+		await fireEvent.click(submit);
+		await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+
+		await fireEvent.click(submit);
+		await waitFor(() => {
+			expect(misskeyApi).toHaveBeenCalledTimes(2);
+			expect(readPostFormText(editor)).toBe('');
+			expect(editor.getAttribute('contenteditable')).toBe('true');
+		});
+
+		await setPostFormText(editor, 'subway post');
+		await fireEvent.click(submit);
+		await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+
+		await setPostFormText(editor, 'subway post edited');
+		await fireEvent.click(submit);
+		await waitFor(() => expect(misskeyApi).toHaveBeenCalledTimes(4));
+
+		const keys = vi.mocked(misskeyApi).mock.calls.map((call) => (call[4] as { idempotencyKey?: string } | undefined)?.idempotencyKey);
+		expect(keys[0]).toEqual(expect.any(String));
+		expect(keys[1]).toBe(keys[0]);
+		expect(keys[2]).toEqual(expect.any(String));
+		expect(keys[2]).not.toBe(keys[0]);
+		expect(keys[3]).toEqual(expect.any(String));
+		expect(keys[3]).not.toBe(keys[2]);
 	});
 });

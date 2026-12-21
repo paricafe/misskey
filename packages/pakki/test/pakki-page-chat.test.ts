@@ -1164,7 +1164,13 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
 		await flushMicrotasks();
 		act(() => el.querySelector<HTMLButtonElement>('[data-testid="chat-send-button"]')!.click());
-		expect(request).toHaveBeenCalledWith('notes/create', expect.objectContaining({ visibleUserIds: [peer.id] }), undefined);
+		expect(request).toHaveBeenCalledWith(
+			'notes/create',
+			expect.objectContaining({ visibleUserIds: [peer.id] }),
+			undefined,
+			undefined,
+			{ idempotencyKey: expect.any(String) },
+		);
 		return { el, key, noteSubs, sent, switchViewer };
 	}
 
@@ -1339,7 +1345,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			toUserId: 'u-alice',
 			text: 'Hello from Enter',
 			fileId: 'file-drive-1',
-		}, undefined);
+		}, undefined, undefined, { idempotencyKey: expect.any(String) });
 		expect(el.textContent).toContain('Hello from Enter');
 		expect(readChatDraft('me-1', 'user:u-alice')).toBeNull();
 	});
@@ -1396,7 +1402,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 		});
 		await flushMicrotasks();
-		expect(request).not.toHaveBeenCalledWith('chat/messages/create-to-user', expect.anything(), undefined);
+		expect(request).not.toHaveBeenCalledWith('chat/messages/create-to-user', expect.anything(), undefined, undefined, expect.anything());
 
 		await act(async () => {
 			textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
@@ -1406,7 +1412,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			toUserId: 'u-alice',
 			text: 'Ctrl enter test',
 			fileId: 'uploaded-first.png',
-		}, undefined);
+		}, undefined, undefined, { idempotencyKey: expect.any(String) });
 	});
 
 	it('handles direct group mode, room mode with chatRoom stream & members/info tabs, and messages anchor highlight', async () => {
@@ -1469,7 +1475,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			replyId: 'group-note-1',
 			localOnly: false,
 			text: '@bob@remote.example @carol@other.example Group reply',
-		}), undefined);
+		}), undefined, undefined, { idempotencyKey: expect.any(String) });
 
 		// 2) Messages anchor mode loads room context & highlights target message
 		const msgEl = mount(withProviders(createElement(PakkiChatRoomPage, { messageId: 'cm-anchor' }), bridge));
@@ -1874,5 +1880,130 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		await flushMicrotasks(4);
 
 		expect(request).toHaveBeenCalledWith('notes/reactions/create', { noteId: 'group-dm-react', reaction: '👍' }, undefined);
+	});
+
+	it('reuses Idempotency-Key across manual retries of a failed chat send and rotates on edit or after success', async () => {
+		const peer = makeUserDetailed({ id: 'u-alice', username: 'alice', name: 'Alice' });
+		let attempt = 0;
+		const { request } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'chat/messages/user-timeline') return [];
+			if (endpoint === 'notes/direct-messages') return [];
+			if (endpoint === 'chat/messages/create-to-user') {
+				attempt += 1;
+				if (attempt === 1 || attempt === 3) {
+					throw new Error('Request timed out');
+				}
+				return makeChatMessage({
+					id: `cm-idemp-${attempt}`,
+					createdAt: '2026-03-15T12:00:00.000Z',
+					fromUserId: 'me-1',
+					fromUser: makeUserLite({ id: 'me-1', username: 'viewer', name: 'Viewer' }),
+					toUserId: peer.id,
+					text: String(params?.text ?? ''),
+				});
+			}
+			return [];
+		});
+
+		const { bridge } = makeTestBridge({ chatSendOnEnter: true });
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: 'u-alice' }), bridge));
+		await flushMicrotasks();
+
+		const textarea = el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
+		const sendBtn = el.querySelector<HTMLButtonElement>('[data-testid="chat-send-button"]')!;
+
+		typeText(textarea, 'hello tunnel');
+		await act(async () => { sendBtn.click(); });
+		await flushMicrotasks();
+
+		await act(async () => { sendBtn.click(); });
+		await flushMicrotasks();
+
+		typeText(textarea, 'hello tunnel');
+		await act(async () => { sendBtn.click(); });
+		await flushMicrotasks();
+
+		typeText(textarea, 'hello tunnel v2');
+		await act(async () => { sendBtn.click(); });
+		await flushMicrotasks();
+
+		const createCalls = vi.mocked(request).mock.calls.filter(([ep]) => ep === 'chat/messages/create-to-user');
+		expect(createCalls).toHaveLength(4);
+		const keys = createCalls.map((call) => call[4]?.idempotencyKey);
+		expect(keys[0]).toEqual(expect.any(String));
+		expect(keys[1]).toBe(keys[0]);
+		expect(keys[2]).toEqual(expect.any(String));
+		expect(keys[2]).not.toBe(keys[0]);
+		expect(keys[3]).toEqual(expect.any(String));
+		expect(keys[3]).not.toBe(keys[2]);
+	});
+
+	it('freezes original replyId and Idempotency-Key when retrying a federated DM after an incoming peer note updates latestDirectNoteId', async () => {
+		const remotePeer = makeUserDetailed({ id: 'u-remote', username: 'bob', name: 'Bob', host: 'remote.example' });
+		const noteA = makeDirectNote({
+			id: 'peer-note-A',
+			createdAt: '2026-03-15T10:00:00.000Z',
+			userId: remotePeer.id,
+			user: remotePeer,
+			visibleUserIds: ['me-1', remotePeer.id],
+			text: '@viewer initial',
+		});
+		let attempt = 0;
+		const { request, channels } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'users/show') return remotePeer;
+			if (endpoint === 'notes/direct-messages') return [noteA];
+			if (endpoint === 'notes/create') {
+				attempt += 1;
+				if (attempt === 1) {
+					throw new Error('Request timed out');
+				}
+				return {
+					createdNote: makeDirectNote({
+						id: 'dm-created-fed',
+						createdAt: '2026-03-15T10:02:00.000Z',
+						userId: 'me-1',
+						user: makeUserLite({ id: 'me-1', username: 'viewer', name: 'Viewer' }),
+						visibleUserIds: [remotePeer.id],
+						text: String(params?.text ?? ''),
+					}),
+				};
+			}
+			return [];
+		});
+
+		const { bridge } = makeTestBridge({ chatSendOnEnter: true });
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: remotePeer.id }), bridge));
+		await flushMicrotasks();
+
+		const textarea = el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
+		const sendBtn = el.querySelector<HTMLButtonElement>('[data-testid="chat-send-button"]')!;
+
+		typeText(textarea, 'federated retry');
+		await act(async () => { sendBtn.click(); });
+		await flushMicrotasks();
+
+		const mainChannel = channels.find((c) => c.channel === 'main');
+		await act(async () => {
+			mainChannel?.emit('mention', makeDirectNote({
+				id: 'peer-note-B',
+				createdAt: '2026-03-15T10:01:00.000Z',
+				userId: remotePeer.id,
+				user: remotePeer,
+				visibleUserIds: ['me-1', remotePeer.id],
+				text: '@viewer intervening message',
+			}));
+		});
+		await flushMicrotasks();
+
+		await act(async () => { sendBtn.click(); });
+		await flushMicrotasks();
+
+		const createCalls = vi.mocked(request).mock.calls.filter(([ep]) => ep === 'notes/create');
+		expect(createCalls).toHaveLength(2);
+		expect(createCalls[0][1]?.replyId).toBe('peer-note-A');
+		expect(createCalls[1][1]?.replyId).toBe('peer-note-A');
+		expect(createCalls[0][4]?.idempotencyKey).toEqual(expect.any(String));
+		expect(createCalls[1][4]?.idempotencyKey).toBe(createCalls[0][4]?.idempotencyKey);
 	});
 });

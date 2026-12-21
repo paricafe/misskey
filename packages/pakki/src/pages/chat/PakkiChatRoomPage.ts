@@ -5,6 +5,8 @@
 
 import { acquirePakkiPopover } from '../../overlays/overlay-stack.js';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createSubmissionIdempotencyTracker } from '@@/js/network.js';
+import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
 import { PakkiAutocompleteController } from '../../composer/autocomplete-controller.js';
 import { pakkiApi, pakkiUploadFile, subscribePakkiNote } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -284,6 +286,11 @@ function ChatRoom({
 
 	const signinPromptedRef = useRef(false);
 	const reqGenRef = useRef(0);
+	const submissionIdempotencyRef = useRef<SubmissionIdempotencyTracker | null>(null);
+	submissionIdempotencyRef.current ??= createSubmissionIdempotencyTracker();
+	useEffect(() => {
+		submissionIdempotencyRef.current?.reset();
+	}, [draftKey, file?.id, text, viewerId]);
 	const timelineElRef = useRef<HTMLDivElement | null>(null);
 	const textareaElRef = useRef<HTMLTextAreaElement | null>(null);
 	const fileInputElRef = useRef<HTMLInputElement | null>(null);
@@ -635,6 +642,7 @@ function ChatRoom({
 			const sent = await sendChatRoomMessage({
 				viewerEntity, chatAvailability, isDirectGroup, isFederated, directPeers, directPeersMap,
 				user, room, latestDirectNoteId, text, fileId: file?.id,
+				idempotencyTracker: submissionIdempotencyRef.current ?? undefined,
 			});
 			if (!sent) return;
 			if (reqGenRef.current !== gen) {

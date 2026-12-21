@@ -4,7 +4,9 @@
  */
 
 import { normalizeLocalReaction } from '@@/js/emoji-name.js';
+import { createSubmissionIdempotencyTracker, isIdempotencyKeyTerminalError } from '@@/js/network.js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
+import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
 import { pakkiStorage } from '../../core/storage.js';
 import { selectUser } from '../../drive/drive-launchers.js';
 import {
@@ -934,30 +936,54 @@ export async function sendChatRoomMessage(opts: {
 	viewerEntity: Misskey.entities.UserLite; chatAvailability: PakkiChatAvailability; isDirectGroup: boolean;
 	isFederated: boolean; directPeers: readonly Misskey.entities.UserLite[]; directPeersMap: ReadonlyMap<string, Misskey.entities.UserLite>;
 	user: Misskey.entities.UserDetailed | null; room: Misskey.entities.ChatRoom | null; latestDirectNoteId: string | null;
-	text: string; fileId?: string;
+	text: string; fileId?: string; idempotencyTracker?: SubmissionIdempotencyTracker;
 }): Promise<{ message: PakkiUnifiedChatMessage; shouldSubscribeNote: boolean } | null> {
-	const { viewerEntity, chatAvailability, isDirectGroup, isFederated, directPeers, directPeersMap, user, room, latestDirectNoteId, text, fileId } = opts;
-	if (isDirectGroup || (user && (isFederated || chatAvailability !== 'available'))) {
-		const peers = isDirectGroup ? directPeers : [user!];
-		const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
-			visibility: 'specified',
-			visibleUserIds: peers.map((u) => u.id),
-			replyId: latestDirectNoteId ?? undefined,
-			localOnly: peers.every((u) => u.host == null),
-			text: isDirectGroup ? formatGroupDirectMessageText(text, directPeers) : formatFederatedDirectMessageText(text, user!),
-			fileIds: fileId ? [fileId] : undefined,
-		});
-		return { message: noteToUnifiedMessage(res.createdNote, viewerEntity, isDirectGroup ? directPeersMap : user!), shouldSubscribeNote: true };
+	const {
+		viewerEntity, chatAvailability, isDirectGroup, isFederated, directPeers, directPeersMap,
+		user, room, latestDirectNoteId, text, fileId, idempotencyTracker,
+	} = opts;
+	const tracker = idempotencyTracker ?? createSubmissionIdempotencyTracker();
+	try {
+		if (isDirectGroup || (user && (isFederated || chatAvailability !== 'available'))) {
+			const peers = isDirectGroup ? directPeers : [user!];
+			const intentPayload = {
+				visibility: 'specified' as const,
+				visibleUserIds: peers.map((u) => u.id),
+				localOnly: peers.every((u) => u.host == null),
+				text: isDirectGroup ? formatGroupDirectMessageText(text, directPeers) : formatFederatedDirectMessageText(text, user!),
+				fileIds: fileId ? [fileId] : undefined,
+			};
+			const { payload, idempotencyKey } = tracker.resolveSubmission(
+				'notes/create',
+				{ ...intentPayload, replyId: latestDirectNoteId ?? undefined },
+				viewerEntity.id,
+				intentPayload,
+			);
+			const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', payload, undefined, undefined, { idempotencyKey });
+			idempotencyTracker?.reset();
+			return { message: noteToUnifiedMessage(res.createdNote, viewerEntity, isDirectGroup ? directPeersMap : user!), shouldSubscribeNote: true };
+		}
+		if (user) {
+			const payload = { toUserId: user.id, text: text || undefined, fileId };
+			const idempotencyKey = tracker.resolveKey('chat/messages/create-to-user', payload, viewerEntity.id);
+			const created = await pakkiApi<Misskey.entities.ChatMessageLite>('chat/messages/create-to-user', payload, undefined, undefined, { idempotencyKey });
+			idempotencyTracker?.reset();
+			return { message: normalizeChatMessage(created, viewerEntity, user), shouldSubscribeNote: false };
+		}
+		if (room) {
+			const payload = { toRoomId: room.id, text: text || undefined, fileId };
+			const idempotencyKey = tracker.resolveKey('chat/messages/create-to-room', payload, viewerEntity.id);
+			const created = await pakkiApi<Misskey.entities.ChatMessageLite>('chat/messages/create-to-room', payload, undefined, undefined, { idempotencyKey });
+			idempotencyTracker?.reset();
+			return { message: normalizeChatMessage(created, viewerEntity, null), shouldSubscribeNote: false };
+		}
+		return null;
+	} catch (err) {
+		if (isIdempotencyKeyTerminalError(err)) {
+			idempotencyTracker?.reset();
+		}
+		throw err;
 	}
-	if (user) {
-		const created = await pakkiApi<Misskey.entities.ChatMessageLite>('chat/messages/create-to-user', { toUserId: user.id, text: text || undefined, fileId });
-		return { message: normalizeChatMessage(created, viewerEntity, user), shouldSubscribeNote: false };
-	}
-	if (room) {
-		const created = await pakkiApi<Misskey.entities.ChatMessageLite>('chat/messages/create-to-room', { toRoomId: room.id, text: text || undefined, fileId });
-		return { message: normalizeChatMessage(created, viewerEntity, null), shouldSubscribeNote: false };
-	}
-	return null;
 }
 
 export function subscribeChatRoomRealtime(opts: {

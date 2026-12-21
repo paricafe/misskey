@@ -792,7 +792,13 @@ describe('Pakki Batch 5.3 Auth, Welcome, OAuth/MiAuth & Share', () => {
 		const submitBtn = container.querySelector('[data-pakki-post-form="true"] [data-testid="post-form-submit"]') as HTMLButtonElement;
 		await act(async () => submitBtn.click());
 		await flushMicrotasks();
-		expect(request).toHaveBeenCalledWith('notes/create', expect.objectContaining({ text, visibility: 'home', localOnly: true }), undefined);
+		expect(request).toHaveBeenCalledWith(
+			'notes/create',
+			expect.objectContaining({ text, visibility: 'home', localOnly: true }),
+			undefined,
+			undefined,
+			{ idempotencyKey: expect.any(String) },
+		);
 		expect(postMsgSpy).toHaveBeenCalledWith({ type: 'misskey:shareForm:shareCompleted', payload: undefined }, '*');
 		expect(container.querySelector('[data-testid="share-posted"]')).not.toBeNull();
 	});

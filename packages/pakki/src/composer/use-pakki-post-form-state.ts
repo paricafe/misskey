@@ -14,6 +14,8 @@ import {
 } from 'react';
 import * as Misskey from 'misskey-js';
 import { MFM_TAGS } from '@@/js/const.js';
+import { createSubmissionIdempotencyTracker } from '@@/js/network.js';
+import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
 import { pakkiApi } from '../core/api-client.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -483,7 +485,28 @@ export function usePakkiPostFormState(
 		hashtagsInputElRef,
 	});
 
+	const submissionIdempotencyRef = useRef<SubmissionIdempotencyTracker | null>(null);
+	submissionIdempotencyRef.current ??= createSubmissionIdempotencyTracker();
+	useEffect(() => {
+		submissionIdempotencyRef.current?.reset();
+	}, [
+		cw,
+		files,
+		hashtags,
+		localOnly,
+		poll,
+		postAccount?.id,
+		quoteId,
+		reactionAcceptance,
+		text,
+		useCw,
+		visibility,
+		visibleUsers,
+		withHashtags,
+	]);
+
 	const clear = useCallback(() => {
+		submissionIdempotencyRef.current?.reset();
 		setServerDraftId(null);
 		setText('');
 		setCw(null);
@@ -551,6 +574,7 @@ export function usePakkiPostFormState(
 				clear,
 				deleteDraft,
 				onPosted,
+				idempotencyTracker: submissionIdempotencyRef.current ?? undefined,
 			});
 		} finally {
 			submittingRef.current = false;

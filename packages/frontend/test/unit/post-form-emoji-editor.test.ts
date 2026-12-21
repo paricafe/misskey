@@ -286,6 +286,8 @@ describe('MkPostFormEmojiEditor and MkPostForm integration', () => {
 			'notes/create',
 			expect.objectContaining({ text: ':blobcat: :party_parrot: ' }),
 			undefined,
+			undefined,
+			{ idempotencyKey: expect.any(String) },
 		));
 	});
 
@@ -312,6 +314,8 @@ describe('MkPostFormEmojiEditor and MkPostForm integration', () => {
 			'notes/create',
 			expect.objectContaining({ text: 'hello :blobcat: and :unknown:' }),
 			undefined,
+			undefined,
+			{ idempotencyKey: expect.any(String) },
 		));
 	});
 

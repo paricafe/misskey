@@ -194,8 +194,10 @@ import { noteEvents } from '@/composables/use-note-capture.js';
 import { useUploader } from '@/composables/use-uploader.js';
 import { startTour } from '@/utility/tour.js';
 import { closeTip } from '@/tips.js';
+import { createSubmissionIdempotencyTracker, isIdempotencyKeyTerminalError } from '@@/js/network.js';
 
 const $i = ensureSignin();
+const submissionIdempotency = createSubmissionIdempotencyTracker();
 
 const props = withDefaults(defineProps<PostFormProps & {
 	fixed?: boolean;
@@ -889,6 +891,7 @@ function removeVisibleUser(id: string) {
 }
 
 function clear(options: { resetHashtags?: boolean } = {}) {
+	submissionIdempotency.reset();
 	text.value = '';
 	cw.value = null;
 	files.value = [];
@@ -1081,6 +1084,7 @@ function cancelScheduledDraftSave() {
 }
 
 function scheduleSaveDraft() {
+	submissionIdempotency.reset();
 	if (props.instant || props.mock || props.updateMode) return;
 	cancelScheduledDraftSave();
 	draftSaveTimer = window.setTimeout(() => {
@@ -1302,8 +1306,15 @@ async function post(ev?: PointerEvent) {
 			cw: postData.cw,
 			fileIds: postData.fileIds ?? [],
 		}, token)
-		: misskeyApi('notes/create', postData, token);
+		: misskeyApi(
+			'notes/create',
+			postData,
+			token,
+			undefined,
+			{ idempotencyKey: submissionIdempotency.resolveKey('notes/create', postData, postAccount.value?.id ?? $i.id) },
+		);
 	request.then((res) => {
+		submissionIdempotency.reset();
 		if (props.freezeAfterPosted) {
 			posted.value = true;
 		} else {
@@ -1387,6 +1398,9 @@ async function post(ev?: PointerEvent) {
 			}
 		});
 	}).catch(err => {
+		if (isIdempotencyKeyTerminalError(err)) {
+			submissionIdempotency.reset();
+		}
 		posting.value = false;
 		os.alert({
 			type: 'error',
@@ -1511,6 +1525,9 @@ function showActions(ev: PointerEvent) {
 }
 
 const postAccount = ref<Misskey.entities.UserDetailed | null>(null);
+watch([visibleUsers, hashtags, withHashtags, postAccount], () => {
+	submissionIdempotency.reset();
+}, { deep: true });
 
 async function openAccountMenu(ev: PointerEvent) {
 	if (props.mock) return;

@@ -36,6 +36,97 @@ export function generateIdempotencyKey(): string {
 	return `mk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+function canonicalizeSubmissionPayload(value: unknown): unknown {
+	if (value === null || typeof value !== 'object') {
+		return value;
+	}
+	if (Array.isArray(value)) {
+		return value.map((item) => (item === undefined ? null : canonicalizeSubmissionPayload(item)));
+	}
+	const obj = value as Record<string, unknown>;
+	const sorted: Record<string, unknown> = {};
+	for (const k of Object.keys(obj).sort()) {
+		const v = obj[k];
+		if (v !== undefined) {
+			sorted[k] = canonicalizeSubmissionPayload(v);
+		}
+	}
+	return sorted;
+}
+
+export function buildSubmissionIdempotencyFingerprint(
+	endpoint: string,
+	payload: Record<string, unknown>,
+	scopeKey = '',
+): string {
+	const sanitized: Record<string, unknown> = {};
+	for (const k of Object.keys(payload).sort()) {
+		if (k === 'i') continue;
+		const v = payload[k];
+		if (v !== undefined) {
+			sanitized[k] = canonicalizeSubmissionPayload(v);
+		}
+	}
+	return `${scopeKey}\0${endpoint}\0${JSON.stringify(sanitized)}`;
+}
+
+export function isIdempotencyKeyTerminalError(error: unknown): boolean {
+	if (!error || typeof error !== 'object' || !('code' in error)) return false;
+	const code = (error as { code?: unknown }).code;
+	return code === 'IDEMPOTENCY_KEY_CONFLICT' || code === 'INVALID_IDEMPOTENCY_KEY';
+}
+
+export type ResolvedIdempotentSubmission<TPayload extends Record<string, unknown>> = {
+	idempotencyKey: string;
+	payload: TPayload;
+};
+
+export type SubmissionIdempotencyTracker = {
+	resolveKey: (endpoint: string, payload: Record<string, unknown>, scopeKey?: string) => string;
+	resolveSubmission: <TPayload extends Record<string, unknown>>(
+		endpoint: string,
+		payload: TPayload,
+		scopeKey?: string,
+		intentPayload?: Record<string, unknown>,
+	) => ResolvedIdempotentSubmission<TPayload>;
+	reset: () => void;
+};
+
+export function createSubmissionIdempotencyTracker(
+	keyFactory: () => string = generateIdempotencyKey,
+): SubmissionIdempotencyTracker {
+	let active: { fingerprint: string; key: string; payload: Record<string, unknown> } | null = null;
+	return {
+		resolveKey(endpoint: string, payload: Record<string, unknown>, scopeKey = ''): string {
+			return this.resolveSubmission(endpoint, payload, scopeKey).idempotencyKey;
+		},
+		resolveSubmission<TPayload extends Record<string, unknown>>(
+			endpoint: string,
+			payload: TPayload,
+			scopeKey = '',
+			intentPayload?: Record<string, unknown>,
+		): ResolvedIdempotentSubmission<TPayload> {
+			const fingerprint = buildSubmissionIdempotencyFingerprint(endpoint, intentPayload ?? payload, scopeKey);
+			if (active && active.fingerprint === fingerprint) {
+				return {
+					idempotencyKey: active.key,
+					payload: active.payload as TPayload,
+				};
+			}
+			const key = keyFactory();
+			const frozenPayload = { ...payload };
+			active = { fingerprint, key, payload: frozenPayload };
+			return {
+				idempotencyKey: key,
+				payload: frozenPayload,
+			};
+		},
+		reset(): void {
+			active = null;
+		},
+	};
+}
+
 export function resolveIdempotentAttemptTimeoutMs(attempt: number): number {
 	const idx = Math.max(0, Math.min(IDEMPOTENT_FAST_TIMEOUT_STEPS_MS.length - 1, Math.trunc(attempt)));
 	return IDEMPOTENT_FAST_TIMEOUT_STEPS_MS[idx] ?? 10_000;
