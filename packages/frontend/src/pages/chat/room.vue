@@ -229,30 +229,61 @@ function appendUnifiedMessage(incoming: NormalizedChatMessage, playSfx: boolean)
 	}
 }
 
+let pendingNativeReadId: string | null = null;
+let pendingDirectRead: { readKey: string; createdAt: string } | null = null;
+
+function ackDirectRead(readKey: string, createdAt: string) {
+	markFederatedDmRead($i.id, readKey, createdAt);
+	void misskeyApi('notes/direct-messages', isDirectGroup.value
+		? { participantIds: directPeerIds.value, limit: 1 }
+		: { userId: user.value!.id, limit: 1 }).then(() => {
+		syncUnreadBadgeIfNonRealtime();
+	}).catch(() => {});
+}
+
+function flushPendingReadAcks() {
+	if (window.document.hidden || !isActivated) return;
+	if (pendingNativeReadId != null) {
+		const id = pendingNativeReadId;
+		pendingNativeReadId = null;
+		connection.value?.send('read', { id });
+	}
+	if (pendingDirectRead != null) {
+		const pending = pendingDirectRead;
+		pendingDirectRead = null;
+		ackDirectRead(pending.readKey, pending.createdAt);
+	}
+}
+
 function subscribeMainMentions() {
 	mainConnection.value?.dispose();
 	const mainConn = useStream().useChannel('main');
-	mainConn.on('mention', onMainMention);
+	mainConn.on('mention', onMainDirectNote);
+	mainConn.on('reply', onMainDirectNote);
+	mainConn.on('renote', onMainDirectNote);
 	mainConnection.value = mainConn;
 }
 
-function onMainMention(note: Misskey.entities.Note) {
+function onMainDirectNote(note: Misskey.entities.Note) {
 	const matchedGroup = isDirectGroup.value && isDirectMessageNoteWithParticipants(note, $i.id, directPeerIds.value);
 	const matchedUser = !isDirectGroup.value && user.value != null && isDirectMessageNoteWithPeer(note, $i.id, user.value.id);
 	if (!matchedGroup && !matchedUser) return;
+	if (messages.value.some(m => m.id === note.id)) return;
 
 	const unified = noteToUnifiedMessage(note, $i, isDirectGroup.value ? directPeersMap.value : user.value!);
 	appendUnifiedMessage(unified, note.userId !== $i.id);
 
 	const readKey = isDirectGroup.value ? getReadStateKeyForOtherIds(directPeerIds.value) : user.value!.id;
-	markFederatedDmRead($i.id, readKey, unified.createdAt);
-
-	if (note.userId !== $i.id && !window.document.hidden && isActivated) {
-		void misskeyApi('notes/direct-messages', isDirectGroup.value
-			? { participantIds: directPeerIds.value, limit: 1 }
-			: { userId: user.value!.id, limit: 1 }).then(() => {
-			syncUnreadBadgeIfNonRealtime();
-		}).catch(() => {});
+	if (note.userId === $i.id) {
+		markFederatedDmRead($i.id, readKey, unified.createdAt);
+	} else if (window.document.hidden || !isActivated) {
+		const prevMs = pendingDirectRead ? Date.parse(pendingDirectRead.createdAt) : -Infinity;
+		const nextMs = Date.parse(unified.createdAt);
+		if (!pendingDirectRead || !Number.isFinite(prevMs) || (Number.isFinite(nextMs) && nextMs >= prevMs)) {
+			pendingDirectRead = { readKey, createdAt: unified.createdAt };
+		}
+	} else {
+		ackDirectRead(readKey, unified.createdAt);
 	}
 }
 
@@ -277,6 +308,8 @@ async function initialize() {
 	directParticipantIds.value = [];
 	directPeers.value = [];
 	room.value = null;
+	pendingNativeReadId = null;
+	pendingDirectRead = null;
 	connection.value?.dispose();
 	connection.value = null;
 	mainConnection.value?.dispose();
@@ -451,8 +484,6 @@ async function initialize() {
 		connection.value.on('unreact', onUnreact);
 	}
 
-	window.document.addEventListener('visibilitychange', onVisibilitychange);
-
 	initialized.value = true;
 	initializing.value = false;
 }
@@ -461,6 +492,11 @@ let isActivated = true;
 
 onActivated(() => {
 	isActivated = true;
+	if (!initialized.value) {
+		initialize();
+	} else {
+		flushPendingReadAcks();
+	}
 });
 
 onDeactivated(() => {
@@ -539,10 +575,14 @@ function onMessageUnreacted(payload: { messageId: string; reaction: string }) {
 function onMessage(message: Misskey.entities.ChatMessageLite) {
 	appendUnifiedMessage(normalizeMessage(message), true);
 
-	if (message.fromUserId !== $i.id && !window.document.hidden && isActivated) {
-		connection.value?.send('read', {
-			id: message.id,
-		});
+	if (message.fromUserId !== $i.id) {
+		if (!window.document.hidden && isActivated) {
+			connection.value?.send('read', {
+				id: message.id,
+			});
+		} else {
+			pendingNativeReadId = message.id;
+		}
 	}
 }
 
@@ -587,17 +627,12 @@ function notifyNewMessage() {
 }
 
 function onVisibilitychange() {
-	if (window.document.hidden) return;
+	flushPendingReadAcks();
 }
 
 onMounted(() => {
+	window.document.addEventListener('visibilitychange', onVisibilitychange);
 	initialize();
-});
-
-onActivated(() => {
-	if (!initialized.value) {
-		initialize();
-	}
 });
 
 onBeforeUnmount(() => {

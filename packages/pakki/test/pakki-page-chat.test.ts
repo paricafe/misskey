@@ -708,6 +708,74 @@ describe('PakkiChatListPage', () => {
 		}
 	});
 
+	it('delivers non-mention DM reply/renote stream events and deduplicates mention+reply for the same note', async () => {
+		const replyOnlyNote = makeDirectNote({
+			id: 'dm-reply-only',
+			userId: 'remote-4',
+			visibleUserIds: ['me-1'],
+			text: 'reply without mention',
+			createdAt: '2026-04-02T00:00:00.000Z',
+		});
+		const quoteNote = makeDirectNote({
+			id: 'dm-quote-only',
+			userId: 'remote-4',
+			visibleUserIds: ['me-1'],
+			text: 'quoted dm',
+			createdAt: '2026-04-02T00:01:00.000Z',
+		});
+		const onMessage = vi.fn();
+		const { channels, request } = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'users/show') return [{ id: 'remote-4', username: 'r4', host: 'remote.example' }];
+			return [];
+		});
+
+		const unsubscribe = subscribeChatRoomRealtime({
+			viewerEntity: { id: 'me-1', username: 'me', host: null } as Misskey.entities.UserLite,
+			canLocalChat: true,
+			isDirectGroup: false,
+			isFederated: true,
+			directPeerIds: [],
+			directPeersMap: new Map(),
+			user: { id: 'remote-4', username: 'r4', host: 'remote.example' } as Misskey.entities.UserDetailed,
+			room: null,
+			bridge: null,
+			onMessage,
+			onDeleted: vi.fn(),
+			onReaction: vi.fn(),
+		});
+		try {
+			const mainChannel = channels.find((c) => c.channel === 'main');
+			// Emitting both mention and reply for the same DM note must process once
+			mainChannel?.emit('mention', replyOnlyNote);
+			mainChannel?.emit('reply', replyOnlyNote);
+			// Pure renote/quote without mention still delivers once
+			mainChannel?.emit('renote', quoteNote);
+			expect(onMessage).toHaveBeenCalledTimes(2);
+			expect(onMessage.mock.calls.map(([msg]) => msg.id)).toEqual(['dm-reply-only', 'dm-quote-only']);
+			const ackCalls = request.mock.calls.filter(([ep]) => ep === 'notes/direct-messages');
+			expect(ackCalls).toHaveLength(2);
+		} finally {
+			unsubscribe();
+		}
+
+		// PakkiChatListPage also receives reply-only DM notes and deduplicates mention+reply
+		const listRuntime = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'users/show') return [{ id: 'remote-4', username: 'r4', host: 'remote.example' }];
+			return [];
+		});
+		const { bridge } = makeStandaloneChurnBridge();
+		const el = mount(withProviders(createElement(PakkiChatListPage), bridge));
+		await flushMicrotasks();
+		const listMain = listRuntime.channels.find((c) => c.channel === 'main');
+		await act(async () => {
+			listMain?.emit('reply', replyOnlyNote);
+			listMain?.emit('mention', replyOnlyNote);
+			await flushMicrotasks();
+		});
+		expect(el.textContent).toContain('reply without mention');
+		expect(el.querySelectorAll('[data-unread="true"]')).toHaveLength(1);
+	});
+
 	it('keeps the badge and messages unread on failure and lets the viewer retry once', async () => {
 		const pending = Promise.withResolvers<void>();
 		const retry = Promise.withResolvers<void>();

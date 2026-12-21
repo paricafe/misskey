@@ -1033,12 +1033,19 @@ export function subscribeChatRoomRealtime(opts: {
 	if (isDirectGroup || user != null) {
 		try {
 			const mainConn = connectPakkiChannel('main');
-			const onMention = (raw: unknown) => {
+			const seenDirectNoteIds = new Set<string>();
+			const onDirectNote = (raw: unknown) => {
 				if (!raw || typeof raw !== 'object') return;
 				const note = raw as Misskey.entities.Note;
+				if (!note.id || seenDirectNoteIds.has(note.id)) return;
 				const matchedGroup = isDirectGroup && isDirectMessageNoteWithParticipants(note, viewerEntity.id, directPeerIds);
 				const matchedUser = !isDirectGroup && user != null && isDirectMessageNoteWithPeer(note, viewerEntity.id, user.id);
 				if (!matchedGroup && !matchedUser) return;
+				seenDirectNoteIds.add(note.id);
+				if (seenDirectNoteIds.size > 64) {
+					const oldest = seenDirectNoteIds.values().next().value;
+					if (oldest != null) seenDirectNoteIds.delete(oldest);
+				}
 				const unified = noteToUnifiedMessage(note, viewerEntity, isDirectGroup ? directPeersMap : user!);
 				onMessage(unified, true);
 				const readKey = isDirectGroup ? getReadStateKeyForOtherIds(directPeerIds) : user!.id;
@@ -1054,8 +1061,15 @@ export function subscribeChatRoomRealtime(opts: {
 					ackDirectRead(readKey, unified.createdAt);
 				}
 			};
-			mainConn.on('mention', onMention);
-			disposers.push(() => { mainConn.off('mention', onMention); mainConn.dispose(); });
+			mainConn.on('mention', onDirectNote);
+			mainConn.on('reply', onDirectNote);
+			mainConn.on('renote', onDirectNote);
+			disposers.push(() => {
+				mainConn.off('mention', onDirectNote);
+				mainConn.off('reply', onDirectNote);
+				mainConn.off('renote', onDirectNote);
+				mainConn.dispose();
+			});
 		} catch {}
 	}
 	return () => { for (const d of disposers) d(); };

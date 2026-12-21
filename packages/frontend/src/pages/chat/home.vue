@@ -27,7 +27,7 @@ import { definePage } from '@/page.js';
 import { ensureSignin } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { updateCurrentAccount } from '@/accounts.js';
-import { markAllFederatedDmRead } from '@/utility/unified-chat.js';
+import { beginFederatedDmReadAll } from '@/utility/unified-chat.js';
 import * as os from '@/os.js';
 import MkPolkadots from '@/components/MkPolkadots.vue';
 
@@ -48,11 +48,24 @@ async function fetchPendingInvitationsCount() {
 	}
 }
 
+const readingAll = ref(false);
+
 async function readAllChatMessages() {
-	await os.apiWithDialog('chat/read-all', { includeDirectMessages: true });
-	markAllFederatedDmRead($i.id);
-	updateCurrentAccount({ hasUnreadChatMessages: false, hasUnreadDirectMessages: false });
-	historyRefreshKey.value += 1;
+	if (readingAll.value) return;
+	readingAll.value = true;
+	const tracker = beginFederatedDmReadAll($i.id, Date.now());
+	try {
+		await os.apiWithDialog('chat/read-all', { includeDirectMessages: true });
+		const { hasIncoming } = tracker.finish(true);
+		updateCurrentAccount({
+			hasUnreadChatMessages: false,
+			...(hasIncoming ? {} : { hasUnreadDirectMessages: false }),
+		});
+		historyRefreshKey.value += 1;
+	} finally {
+		tracker.finish(false);
+		readingAll.value = false;
+	}
 }
 
 const headerActions = computed<PageHeaderItem[]>(() => [{

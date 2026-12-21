@@ -1045,6 +1045,7 @@ export function initMainStreamBindings(): () => void {
 	};
 	rootStreamListeners.add(onRootEvent);
 
+	const seenDirectNoteIds = new Set<string>();
 	const unsubMainChannel = connectStreamChannel('main', undefined, (type, body) => {
 		if (type === 'registryUpdated') {
 			if (typeof body?.key !== 'string' || !Object.hasOwn(body, 'value')) return;
@@ -1079,10 +1080,15 @@ export function initMainStreamBindings(): () => void {
 			if (shouldClearBadge) {
 				patchAccount({ hasUnreadDirectMessages: false });
 			}
-		} else if (type === 'mention' && body) {
+		} else if ((type === 'mention' || type === 'reply' || type === 'renote') && body) {
 			const me = getAccount();
 			const note = body as Misskey.entities.Note;
-			if (me && note.userId !== me.id && isDirectMessageNote(note)) {
+			if (me && note.userId !== me.id && isDirectMessageNote(note) && note.id && !seenDirectNoteIds.has(note.id)) {
+				seenDirectNoteIds.add(note.id);
+				if (seenDirectNoteIds.size > 64) {
+					const oldest = seenDirectNoteIds.values().next().value;
+					if (oldest != null) seenDirectNoteIds.delete(oldest);
+				}
 				const otherIds = getDirectMessageOtherIds(note, me.id);
 				const currentPath = getCurrentFullPath().split('?')[0].replace(/\/+$/, '') || '/';
 				if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {

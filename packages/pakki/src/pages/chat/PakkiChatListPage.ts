@@ -507,12 +507,19 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			incoming();
 			setInvitations((prev) => (prev.some((x) => x.id === inv.id) ? prev : [inv, ...prev]));
 		};
-		const onMention = (raw: unknown) => {
+		const seenDirectNoteIds = new Set<string>();
+		const onDirectNote = (raw: unknown) => {
 			const currentViewerEntity = viewerEntityRef.current;
 			if (!raw || typeof raw !== 'object' || !currentViewerEntity) return;
 			const note = raw as Misskey.entities.Note;
+			if (!note.id || seenDirectNoteIds.has(note.id)) return;
 			const otherIds = getDirectMessageOtherIds(note, currentViewerEntity.id);
 			if (otherIds.length === 0) return;
+			seenDirectNoteIds.add(note.id);
+			if (seenDirectNoteIds.size > 64) {
+				const oldest = seenDirectNoteIds.values().next().value;
+				if (oldest != null) seenDirectNoteIds.delete(oldest);
+			}
 			if (note.userId !== currentViewerEntity.id) {
 				incoming();
 				markFederatedDmUnread(currentViewerEntity.id, getReadStateKeyForOtherIds(otherIds), note.createdAt);
@@ -550,7 +557,9 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			conn.on('newChatMessage', upsertChatMessage);
 			conn.on('unreadChatMessages', incoming);
 			conn.on('chatRoomInvitationReceived', onInvitationReceived);
-			conn.on('mention', onMention);
+			conn.on('mention', onDirectNote);
+			conn.on('reply', onDirectNote);
+			conn.on('renote', onDirectNote);
 			conn.on('readAllChatMessages', markNativeEntriesRead);
 			conn.on('readAllDirectMessages', markFederatedEntriesRead);
 			conn.on('meUpdated', onMeUpdated);
@@ -560,7 +569,9 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			conn?.off('newChatMessage', upsertChatMessage);
 			conn?.off('unreadChatMessages', incoming);
 			conn?.off('chatRoomInvitationReceived', onInvitationReceived);
-			conn?.off('mention', onMention);
+			conn?.off('mention', onDirectNote);
+			conn?.off('reply', onDirectNote);
+			conn?.off('renote', onDirectNote);
 			conn?.off('readAllChatMessages', markNativeEntriesRead);
 			conn?.off('readAllDirectMessages', markFederatedEntriesRead);
 			conn?.off('meUpdated', onMeUpdated);

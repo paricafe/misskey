@@ -28,7 +28,14 @@ import { makeHotkey } from '@/utility/hotkey.js';
 import { addCustomEmoji, removeCustomEmojis, updateCustomEmojis } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
-import { getDirectMessageOtherIds, isDirectMessageNote, makeDirectConversationPath, markAllFederatedDmRead } from '@/utility/unified-chat.js';
+import {
+	getDirectMessageOtherIds,
+	getReadStateKeyForOtherIds,
+	handleReadAllDirectMessagesEvent,
+	isDirectMessageNote,
+	makeDirectConversationPath,
+	markFederatedDmUnread,
+} from '@/utility/unified-chat.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
@@ -390,20 +397,32 @@ export async function mainBoot() {
 			});
 
 			main.on('readAllDirectMessages', () => {
-				if ($i) markAllFederatedDmRead($i.id);
-				updateCurrentAccount({ hasUnreadDirectMessages: false });
-			});
-
-			main.on('mention', note => {
-				if ($i != null && note.userId !== $i.id && isDirectMessageNote(note)) {
-					const otherIds = getDirectMessageOtherIds(note, $i.id);
-					const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
-					if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {
-						updateCurrentAccount({ hasUnreadDirectMessages: true });
-						sound.playMisskeySfx('chatMessage');
-					}
+				const shouldClearBadge = $i ? handleReadAllDirectMessagesEvent($i.id) : true;
+				if (shouldClearBadge) {
+					updateCurrentAccount({ hasUnreadDirectMessages: false });
 				}
 			});
+
+			const seenDirectNoteIds = new Set<string>();
+			const onDirectMessageNote = (note: Misskey.entities.Note) => {
+				if ($i == null || note.userId === $i.id || !isDirectMessageNote(note)) return;
+				if (seenDirectNoteIds.has(note.id)) return;
+				seenDirectNoteIds.add(note.id);
+				if (seenDirectNoteIds.size > 64) {
+					const oldest = seenDirectNoteIds.values().next().value;
+					if (oldest != null) seenDirectNoteIds.delete(oldest);
+				}
+				const otherIds = getDirectMessageOtherIds(note, $i.id);
+				const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+				if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {
+					markFederatedDmUnread($i.id, getReadStateKeyForOtherIds(otherIds), note.createdAt);
+					updateCurrentAccount({ hasUnreadDirectMessages: true });
+					sound.playMisskeySfx('chatMessage');
+				}
+			};
+			main.on('mention', onDirectMessageNote);
+			main.on('reply', onDirectMessageNote);
+			main.on('renote', onDirectMessageNote);
 
 			main.on('readAllAnnouncements', () => {
 				updateCurrentAccount({ hasUnreadAnnouncement: false });

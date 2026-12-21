@@ -4,7 +4,16 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import { getDirectMessageOtherIds, markAllFederatedDmRead, markFederatedDmRead, noteToUnifiedMessage } from '@/utility/unified-chat.js';
+import {
+	beginFederatedDmReadAll,
+	getDirectMessageOtherIds,
+	handleReadAllDirectMessagesEvent,
+	isFederatedDmRead,
+	markAllFederatedDmRead,
+	markFederatedDmRead,
+	markFederatedDmUnread,
+	noteToUnifiedMessage,
+} from '@/utility/unified-chat.js';
 
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: vi.fn() }));
 
@@ -78,5 +87,28 @@ describe('noteToUnifiedMessage', () => {
 
 		markAllFederatedDmRead('me-sync', 5000);
 		expect(window.localStorage.getItem('federatedDmUnreadOverrides:me-sync')).toBeNull();
+	});
+
+	test('isFederatedDmRead honors delayed DM unread overrides and mid-flight read-all races', () => {
+		const viewerId = 'me-classic-delayed';
+		markAllFederatedDmRead(viewerId, 1000);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 900)).toBe(true);
+
+		markFederatedDmUnread(viewerId, 'remote-1', 900, 1200);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 800)).toBe(true);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 900)).toBe(false);
+
+		markFederatedDmRead(viewerId, 'remote-1', 900);
+		expect(isFederatedDmRead(viewerId, 'remote-1', 900)).toBe(true);
+
+		const tracker = beginFederatedDmReadAll(viewerId, 2000);
+		markFederatedDmUnread(viewerId, 'remote-2', 1950, 2010);
+		expect(tracker.finish(true, 2020).hasIncoming).toBe(true);
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2030)).toBe(false);
+		expect(isFederatedDmRead(viewerId, 'remote-2', 1950)).toBe(false);
+		expect(isFederatedDmRead(viewerId, 'remote-old', 1950)).toBe(true);
+
+		expect(handleReadAllDirectMessagesEvent(viewerId, 2500)).toBe(true);
+		expect(isFederatedDmRead(viewerId, 'remote-2', 1950)).toBe(true);
 	});
 });

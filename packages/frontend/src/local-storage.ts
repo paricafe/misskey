@@ -48,6 +48,8 @@ export type Keys = (
 	`channelLastReadedAt:${string}` |
 	`federatedDmLastRead:${string}` |
 	`federatedDmReadAllAt:${string}` |
+	`federatedDmUnreadOverrides:${string}` |
+	`federatedDmActiveReadAll:${string}` |
 	`idbfallback::${string}`
 );
 

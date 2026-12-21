@@ -60,21 +60,60 @@ function unreadOverridesStorageKey(viewerId: string): `federatedDmUnreadOverride
 	return `federatedDmUnreadOverrides:${viewerId}`;
 }
 
+function activeReadAllStorageKey(viewerId: string): `federatedDmActiveReadAll:${string}` {
+	return `federatedDmActiveReadAll:${viewerId}`;
+}
+
+type FederatedDmUnreadOverride = {
+	receivedAt: number;
+	createdAt: number;
+};
+
+type ActiveDirectReadAllState = {
+	id: string;
+	clickedAt: number;
+	hasIncoming: boolean;
+	completedAt: number | null;
+	echoConsumedAt: number | null;
+};
+
+const READ_ALL_IN_FLIGHT_TTL_MS = 30_000;
+const READ_ALL_ECHO_GRACE_MS = 5_000;
+const READ_ALL_SAME_DISPATCH_MS = 250;
+let activeReadAllSeq = 0;
+
+function readStorageJson(key: Parameters<typeof miLocalStorage.getItemAsJson>[0]): unknown {
+	try {
+		return miLocalStorage.getItemAsJson(key);
+	} catch {
+		return undefined;
+	}
+}
+
 function readLastReadMap(viewerId: string): Record<string, number> {
-	const parsed: unknown = miLocalStorage.getItemAsJson(lastReadStorageKey(viewerId));
+	const parsed = readStorageJson(lastReadStorageKey(viewerId));
 	return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)
 		? parsed as Record<string, number>
 		: {};
 }
 
-function readUnreadOverridesMap(viewerId: string): Record<string, { receivedAt?: number; createdAt?: number }> {
-	const parsed: unknown = miLocalStorage.getItemAsJson(unreadOverridesStorageKey(viewerId));
-	return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)
-		? parsed as Record<string, { receivedAt?: number; createdAt?: number }>
-		: {};
+function readUnreadOverridesMap(viewerId: string): Record<string, FederatedDmUnreadOverride> {
+	const parsed = readStorageJson(unreadOverridesStorageKey(viewerId));
+	if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+	const result: Record<string, FederatedDmUnreadOverride> = {};
+	for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+		if (value != null && typeof value === 'object' && !Array.isArray(value)) {
+			const entry = value as { receivedAt?: unknown; createdAt?: unknown };
+			if (typeof entry.receivedAt === 'number' && Number.isFinite(entry.receivedAt)
+				&& typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)) {
+				result[key] = { receivedAt: entry.receivedAt, createdAt: entry.createdAt };
+			}
+		}
+	}
+	return result;
 }
 
-function writeUnreadOverridesMap(viewerId: string, map: Record<string, { receivedAt?: number; createdAt?: number }>): void {
+function writeUnreadOverridesMap(viewerId: string, map: Record<string, FederatedDmUnreadOverride>): void {
 	if (Object.keys(map).length === 0) {
 		miLocalStorage.removeItem(unreadOverridesStorageKey(viewerId));
 	} else {
@@ -88,6 +127,143 @@ function getFederatedDmReadAllAt(viewerId: string): number {
 	return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+function readActiveDirectReadAllState(viewerId: string): ActiveDirectReadAllState | null {
+	const parsed = readStorageJson(activeReadAllStorageKey(viewerId));
+	if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+	const raw = parsed as Partial<ActiveDirectReadAllState>;
+	if (typeof raw.id !== 'string' || typeof raw.clickedAt !== 'number' || !Number.isFinite(raw.clickedAt)) return null;
+	return {
+		id: raw.id,
+		clickedAt: raw.clickedAt,
+		hasIncoming: raw.hasIncoming === true,
+		completedAt: typeof raw.completedAt === 'number' && Number.isFinite(raw.completedAt) ? raw.completedAt : null,
+		echoConsumedAt: typeof raw.echoConsumedAt === 'number' && Number.isFinite(raw.echoConsumedAt) ? raw.echoConsumedAt : null,
+	};
+}
+
+function writeActiveDirectReadAllState(viewerId: string, state: ActiveDirectReadAllState | null): void {
+	if (!state) {
+		miLocalStorage.removeItem(activeReadAllStorageKey(viewerId));
+	} else {
+		miLocalStorage.setItemAsJson(activeReadAllStorageKey(viewerId), state);
+	}
+}
+
+function getLiveDirectReadAllState(viewerId: string, now = Date.now()): ActiveDirectReadAllState | null {
+	const active = readActiveDirectReadAllState(viewerId);
+	if (!active) return null;
+	if (active.completedAt === null && now - active.clickedAt > READ_ALL_IN_FLIGHT_TTL_MS) {
+		writeActiveDirectReadAllState(viewerId, null);
+		return null;
+	}
+	if (active.echoConsumedAt !== null && now - active.echoConsumedAt > READ_ALL_SAME_DISPATCH_MS) {
+		writeActiveDirectReadAllState(viewerId, null);
+		return null;
+	}
+	if (active.completedAt !== null && now - active.completedAt > READ_ALL_ECHO_GRACE_MS) {
+		writeActiveDirectReadAllState(viewerId, null);
+		return null;
+	}
+	return active;
+}
+
+export function beginFederatedDmReadAll(
+	viewerId: string,
+	clickedAt = Date.now(),
+): { finish: (succeeded: boolean, finishedAt?: number) => { hasIncoming: boolean } } {
+	const id = `${Date.now()}:${++activeReadAllSeq}`;
+	const baseClickedAt = Number.isFinite(clickedAt) ? Math.trunc(clickedAt) : Date.now();
+	const initialState: ActiveDirectReadAllState = {
+		id,
+		clickedAt: baseClickedAt,
+		hasIncoming: false,
+		completedAt: null,
+		echoConsumedAt: null,
+	};
+	if (viewerId) {
+		writeActiveDirectReadAllState(viewerId, initialState);
+	}
+	let finished = false;
+	let lastHasIncoming = false;
+	return {
+		finish: (succeeded: boolean, finishedAt = Date.now()) => {
+			if (finished) return { hasIncoming: lastHasIncoming };
+			finished = true;
+			if (!viewerId) return { hasIncoming: false };
+			const current = readActiveDirectReadAllState(viewerId);
+			const isSame = current?.id === id;
+			const state = isSame ? current : initialState;
+			lastHasIncoming = state.hasIncoming;
+			if (succeeded) {
+				markAllFederatedDmRead(viewerId, state.clickedAt);
+				if (isSame) {
+					const finishedMs = Number.isFinite(finishedAt) ? Math.trunc(finishedAt) : Date.now();
+					const echoWindowExpired = state.echoConsumedAt !== null && finishedMs - state.echoConsumedAt > READ_ALL_SAME_DISPATCH_MS;
+					if (state.hasIncoming && !echoWindowExpired) {
+						writeActiveDirectReadAllState(viewerId, {
+							...state,
+							completedAt: finishedMs,
+						});
+					} else {
+						writeActiveDirectReadAllState(viewerId, null);
+					}
+				}
+			} else if (isSame) {
+				writeActiveDirectReadAllState(viewerId, null);
+			}
+			return { hasIncoming: lastHasIncoming };
+		},
+	};
+}
+
+export function markFederatedDmUnread(
+	viewerId: string,
+	conversationKey: string,
+	createdAt: string | number,
+	receivedAt = Date.now(),
+): void {
+	if (!viewerId || !conversationKey || !Number.isFinite(receivedAt)) return;
+	const createdMs = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
+	if (!Number.isFinite(createdMs)) return;
+	let effectiveMs = Math.trunc(receivedAt);
+	const active = getLiveDirectReadAllState(viewerId, effectiveMs);
+	if (active && active.completedAt === null) {
+		if (!active.hasIncoming) {
+			writeActiveDirectReadAllState(viewerId, { ...active, hasIncoming: true });
+		}
+		effectiveMs = Math.max(effectiveMs, active.clickedAt + 1);
+	}
+	const readAllAt = getFederatedDmReadAllAt(viewerId);
+	if (effectiveMs <= readAllAt) {
+		effectiveMs = readAllAt + 1;
+	}
+	const overrides = readUnreadOverridesMap(viewerId);
+	const prev = overrides[conversationKey];
+	const next: FederatedDmUnreadOverride = prev && prev.receivedAt > readAllAt
+		? { receivedAt: Math.max(prev.receivedAt, effectiveMs), createdAt: Math.min(prev.createdAt, createdMs) }
+		: { receivedAt: effectiveMs, createdAt: createdMs };
+	if (prev && prev.receivedAt === next.receivedAt && prev.createdAt === next.createdAt) return;
+	overrides[conversationKey] = next;
+	writeUnreadOverridesMap(viewerId, overrides);
+}
+
+export function handleReadAllDirectMessagesEvent(viewerId: string, at = Date.now()): boolean {
+	if (!viewerId) return true;
+	const active = getLiveDirectReadAllState(viewerId, at);
+	if (active) {
+		if (active.echoConsumedAt === null) {
+			writeActiveDirectReadAllState(viewerId, {
+				...active,
+				echoConsumedAt: Number.isFinite(at) ? Math.trunc(at) : Date.now(),
+			});
+		}
+		markAllFederatedDmRead(viewerId, active.clickedAt);
+		return !active.hasIncoming;
+	}
+	markAllFederatedDmRead(viewerId, at);
+	return true;
+}
+
 export function markAllFederatedDmRead(viewerId: string, at = Date.now()): void {
 	if (!viewerId || !Number.isFinite(at)) return;
 	const next = Math.max(getFederatedDmReadAllAt(viewerId), Math.trunc(at));
@@ -95,7 +271,7 @@ export function markAllFederatedDmRead(viewerId: string, at = Date.now()): void 
 	const overrides = readUnreadOverridesMap(viewerId);
 	let changed = false;
 	for (const [key, entry] of Object.entries(overrides)) {
-		if (typeof entry?.receivedAt !== 'number' || !Number.isFinite(entry.receivedAt) || entry.receivedAt <= next) {
+		if (!Number.isFinite(entry.receivedAt) || entry.receivedAt <= next) {
 			delete overrides[key];
 			changed = true;
 		}
@@ -103,10 +279,16 @@ export function markAllFederatedDmRead(viewerId: string, at = Date.now()): void 
 	if (changed) writeUnreadOverridesMap(viewerId, overrides);
 }
 
-export function markFederatedDmRead(viewerId: string, conversationKey: string, createdAt: string | number): void {
+export function markFederatedDmRead(
+	viewerId: string,
+	conversationKey: string,
+	createdAt: string | number,
+	opts?: { maxUnreadAt?: number },
+): void {
 	if (!viewerId) return;
 	const overrides = readUnreadOverridesMap(viewerId);
-	if (Object.hasOwn(overrides, conversationKey)) {
+	const existingOverride = overrides[conversationKey];
+	if (existingOverride !== undefined && (opts?.maxUnreadAt == null || existingOverride.receivedAt <= opts.maxUnreadAt)) {
 		delete overrides[conversationKey];
 		writeUnreadOverridesMap(viewerId, overrides);
 	}
@@ -123,7 +305,12 @@ export function isFederatedDmRead(viewerId: string, conversationKey: string, cre
 	if (!viewerId) return false;
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return true;
-	const readAt = Math.max(getFederatedDmReadAllAt(viewerId), readLastReadMap(viewerId)[conversationKey] ?? 0);
+	const readAllAt = getFederatedDmReadAllAt(viewerId);
+	const unreadOverride = readUnreadOverridesMap(viewerId)[conversationKey];
+	if (unreadOverride !== undefined && unreadOverride.receivedAt > readAllAt && ms >= unreadOverride.createdAt) {
+		return false;
+	}
+	const readAt = Math.max(readAllAt, readLastReadMap(viewerId)[conversationKey] ?? 0);
 	return readAt >= ms;
 }
 
