@@ -1,0 +1,332 @@
+packages/frontend/test/unit/custom-emojis.test.ts
+  686b8fc929cfc55d 13,15,17,21-25,27,29-32,43,45-48,50-51,114,182-197
+packages/frontend/src/custom-emojis.ts
+  686b8fc929cfc55d 9-10,12,169,209-210,212-214,261-262,265-267,269,271-294,300,306,311
+packages/backend/src/server/api/endpoints/public-meta.ts
+  686b8fc929cfc55d 52
+packages/pakki/src/runtime/session.ts
+  686b8fc929cfc55d 17,199-240,242-260,266-272,277-283,288-294,502-503,506-510,513-559,563-566,572-582,585,587-591,595-596,602,782-786
+packages/pakki/src/runtime/idb.ts
+  686b8fc929cfc55d 331-366
+packages/pakki/src/pages/community/about/PakkiAboutEmojisTab.ts
+  686b8fc929cfc55d 8,109-118,122-128
+packages/frontend/src/utility/clear-cache.ts
+  686b8fc929cfc55d 43
+packages/frontend/src/utility/misskey-api.ts
+  686b8fc929cfc55d 174-243
+packages/pakki/test/pakki-emojis-cache.test.ts
+  686b8fc929cfc55d 1-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "802b33553c536dfd35d1535c168d77068a792001",
+  "prompts": {
+    "686b8fc929cfc55d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297d7-e0ab-7bb0-a54a-61aab7626d57",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 2527,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/pages/user/notes.vue": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/pages/settings/other.vue": {
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/ChatService.ts": {
+          "accepted_lines": 104
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/pages/user/index.files.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/note.vue": {
+          "accepted_lines": 2
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/direct-notes-timeline.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "accepted_lines": 10
+        },
+        "packages/pakki/test/pakki-emojis-cache.test.ts": {
+          "accepted_lines": 171
+        },
+        "packages/backend/src/core/ReactionService.test.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/pages/chat/home.vue": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/discovery/PakkiSearchPage.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/FanoutTimelineEndpointService.ts": {
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/ui/deck/mentions-column.vue": {
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/ui/_common_/statusbar-user-list.vue": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/entities/NotificationEntityService.test.ts": {
+          "accepted_lines": 6
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "accepted_lines": 19
+        },
+        "packages/frontend/src/pages/search.note.vue": {
+          "accepted_lines": 1
+        },
+        "packages/mastodon-compat/src/routes.ts": {
+          "accepted_lines": 10
+        },
+        "packages/backend/src/server/api/endpoints/antennas.ts": {
+          "accepted_lines": 2
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "accepted_lines": 16
+        },
+        "packages/frontend/src/utility/unified-chat.ts": {
+          "accepted_lines": 9
+        },
+        "locales/zh-CN.yml": {
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/pages/channel.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/clear-cache.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "accepted_lines": 15
+        },
+        "packages/backend/src/core/ChatService.test.ts": {
+          "accepted_lines": 40
+        },
+        "packages/backend/src/core/ReactionService.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "accepted_lines": 4
+        },
+        "packages/backend/src/models/json-schema/user.ts": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "accepted_lines": 11
+        },
+        "locales/ja-JP.yml": {
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/telemetry/ServerErrorTelemetryService.ts": {
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/ui/_common_/common.vue": {
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/NoteCreateService.silent.test.ts": {
+          "accepted_lines": 12
+        },
+        "packages/pakki/src/pages/note/PakkiNotePage.ts": {
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/NoteCreateService.ts": {
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/shell/PakkiErrorBoundary.ts": {
+          "accepted_lines": 10
+        },
+        "packages/misskey-js/src/streaming.types.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/telemetry/FrontendErrorTelemetryService.test.ts": {
+          "accepted_lines": 433
+        },
+        "packages/backend/src/server/api/endpoints/i-core.ts": {
+          "accepted_lines": 57
+        },
+        "packages/frontend/src/pages/chat/room.vue": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/SearchService.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "accepted_lines": 70
+        },
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/chat.ts": {
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/pages/chat/PakkiChatListPage.ts": {
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/chat/pakki-chat-route.ts": {
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/core/types.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "accepted_lines": 40
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "accepted_lines": 78
+        },
+        "packages/backend/src/core/telemetry/ServerErrorTelemetryService.test.ts": {
+          "accepted_lines": 14
+        },
+        "packages/mastodon-compat/test/routes.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/pages/community/channels/PakkiChannelPage.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/endpoints/notes-timelines.ts": {
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/pages/notifications.vue": {
+          "accepted_lines": 3
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "accepted_lines": 43
+        },
+        "packages/pakki/src/pages/chat/PakkiChatRoomPage.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/custom-emojis.test.ts": {
+          "accepted_lines": 40
+        },
+        "packages/pakki/src/shell/PakkiMobileNav.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/user/index.timeline.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "accepted_lines": 43
+        },
+        "packages/pakki/src/pages/community/about/PakkiAboutEmojisTab.ts": {
+          "accepted_lines": 18
+        },
+        "packages/frontend-shared/js/telemetry/export-format.ts": {
+          "accepted_lines": 28
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "accepted_lines": 8
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/navbar.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/host/nav-model.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/entities/NotificationEntityService.ts": {
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "accepted_lines": 166
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "accepted_lines": 107
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "accepted_lines": 37
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/host/create-pakki-bridge.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/shared/PakkiStreamingNotesTimeline.ts": {
+          "accepted_lines": 6
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "accepted_lines": 31
+        },
+        "packages/backend/src/core/CoreModule.ts": {
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/admin-telemetry.ts": {
+          "accepted_lines": 16
+        },
+        "packages/pakki/src/runtime/idb.ts": {
+          "accepted_lines": 36
+        },
+        "packages/backend/src/server/api/endpoints/public-meta.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "accepted_lines": 53
+        },
+        "packages/frontend-shared/js/telemetry/buffer.ts": {
+          "accepted_lines": 45
+        },
+        "locales/en-US.yml": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/pages/user/files.vue": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/user/PakkiUserTabs.ts": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "accepted_lines": 96
+        },
+        "packages/backend/src/server/api/endpoints/notes-search.ts": {
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/endpoints/users-activity.ts": {
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/telemetry/FrontendErrorTelemetryService.ts": {
+          "accepted_lines": 431
+        }
+      }
+    }
+  }
+}
