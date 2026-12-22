@@ -1,0 +1,214 @@
+packages/frontend/src/styles-font/chillroundgothic_L.scss
+  c7f531015b4790b0 1-263
+packages/frontend/src/styles-font/chillroundgothic_N.scss
+  c7f531015b4790b0 1-260
+packages/frontend/public/loader/boot.js
+  c7f531015b4790b0 660-678
+packages/frontend/src/styles-font/genwanmin2.scss
+  c7f531015b4790b0 6-462
+packages/frontend/vite.config.ts
+  c7f531015b4790b0 79-85,161-167
+packages/frontend/src/utility/load-font.ts
+  c7f531015b4790b0 6-8,15-46,48-73,75-90
+packages/frontend/test/unit/font-settings.test.ts
+  c7f531015b4790b0 6-7,16-22,99-200
+packages/frontend/src/styles-font/chillroundgothic_R.scss
+  c7f531015b4790b0 1-263
+packages/backend/src/server/web/HtmlTemplateService.test.ts
+  c7f531015b4790b0 294-385
+packages/frontend/src/styles-font/clearsans.scss
+  c7f531015b4790b0 6-256,259
+packages/frontend/src/styles-font/fusion-pixel_10.scss
+  c7f531015b4790b0 1-112
+packages/frontend/src/styles-font/chillroundgothic_B.scss
+  c7f531015b4790b0 1-275
+scripts/slice-classic-fonts.mjs
+  c7f531015b4790b0 1-821
+packages/frontend/src/boot/common.ts
+  c7f531015b4790b0 428-431
+packages/frontend/src/styles-font/chongxiseal.scss
+  c7f531015b4790b0 6,9
+packages/frontend/src/styles-font/lxgw-marker-gothic.scss
+  c7f531015b4790b0 6-91
+packages/frontend/src/styles-font/yishanbeizhuan.scss
+  c7f531015b4790b0 6,9
+packages/frontend/src/styles-font/chillroundgothic_M.scss
+  c7f531015b4790b0 1-268
+packages/backend/src/server/web/ClientServerService.ts
+  c7f531015b4790b0 256-257
+packages/frontend/src/styles-font/chillroundgothic_EL.scss
+  c7f531015b4790b0 1-239
+packages/frontend/src/styles-font/_seal-fonts.scss
+  c7f531015b4790b0 1-376
+packages/frontend/src/utility/font-settings.ts
+  c7f531015b4790b0 7,59-60,63-66,70-71,90
+packages/frontend/src/styles-font/fusion-pixel_12.scss
+  c7f531015b4790b0 1-182
+packages/frontend/src/styles-font/maokentangyuan.scss
+  c7f531015b4790b0 6-177,181
+packages/frontend/src/styles-font/genryomin2.scss
+  c7f531015b4790b0 6-312,315
+packages/frontend/src/styles-font/fusion-pixel_8.scss
+  c7f531015b4790b0 1-128
+packages/frontend/src/styles-font/jinghualaosong.scss
+  c7f531015b4790b0 6-574
+packages/frontend/src/styles-font/lxgw-wenkai.scss
+  c7f531015b4790b0 6-441,445
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "089170745dc91d189462905b31a40297b475d8db",
+  "prompts": {
+    "c7f531015b4790b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29cc4-d28a-7c40-bea3-4eaf1b49d876",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 5824,
+      "total_deletions": 192,
+      "accepted_lines": 5805,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/styles-font/clearsans.scss": {
+          "additions": 252,
+          "deletions": 7,
+          "accepted_lines": 252
+        },
+        "packages/frontend/src/styles-font/chillroundgothic_R.scss": {
+          "additions": 263,
+          "accepted_lines": 263
+        },
+        "packages/frontend/src/styles-font/chillroundgothic_L.scss": {
+          "additions": 263,
+          "accepted_lines": 263
+        },
+        "packages/frontend/src/styles-font/jinghualaosong.scss": {
+          "additions": 569,
+          "deletions": 1,
+          "accepted_lines": 569
+        },
+        "packages/frontend/src/styles-font/chillroundgothic_B.scss": {
+          "additions": 275,
+          "accepted_lines": 275
+        },
+        "packages/frontend/vite.config.ts": {
+          "additions": 14,
+          "deletions": 7,
+          "accepted_lines": 14
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 23,
+          "deletions": 5,
+          "accepted_lines": 19
+        },
+        "packages/frontend/src/styles-font/genryomin2.scss": {
+          "additions": 308,
+          "deletions": 7,
+          "accepted_lines": 308
+        },
+        "packages/frontend/src/styles-font/fusion-pixel.scss": {
+          "deletions": 18
+        },
+        "packages/frontend/src/styles-font/_seal-fonts.scss": {
+          "additions": 376,
+          "accepted_lines": 376
+        },
+        "packages/frontend/test/unit/font-settings.test.ts": {
+          "additions": 112,
+          "deletions": 1,
+          "accepted_lines": 112
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/styles-font/chongxiseal.scss": {
+          "additions": 2,
+          "deletions": 15,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 92,
+          "accepted_lines": 92
+        },
+        "packages/frontend/src/styles-font/fusion-pixel_10.scss": {
+          "additions": 112,
+          "accepted_lines": 112
+        },
+        "packages/frontend/src/utility/font-settings.ts": {
+          "additions": 10,
+          "deletions": 7,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/styles-font/chillroundgothic_N.scss": {
+          "additions": 260,
+          "accepted_lines": 260
+        },
+        "packages/frontend/src/styles-font/genwanmin2.scss": {
+          "additions": 457,
+          "deletions": 1,
+          "accepted_lines": 457
+        },
+        "packages/frontend/src/styles-font/chillroundgothic.scss": {
+          "deletions": 56
+        },
+        "packages/frontend/src/styles-font/fusion-pixel_12.scss": {
+          "additions": 182,
+          "accepted_lines": 182
+        },
+        "scripts/slice-classic-fonts.mjs": {
+          "additions": 823,
+          "deletions": 2,
+          "accepted_lines": 821
+        },
+        "packages/frontend/src/utility/load-font.ts": {
+          "additions": 88,
+          "deletions": 19,
+          "accepted_lines": 78
+        },
+        "packages/frontend/src/styles-font/fusion-pixel_8.scss": {
+          "additions": 128,
+          "accepted_lines": 128
+        },
+        "packages/frontend/src/styles-font/chillroundgothic_EL.scss": {
+          "additions": 239,
+          "accepted_lines": 239
+        },
+        "packages/frontend/src/styles-font/chillroundgothic_M.scss": {
+          "additions": 268,
+          "accepted_lines": 268
+        },
+        "packages/frontend/src/styles-font/maokentangyuan.scss": {
+          "additions": 173,
+          "deletions": 16,
+          "accepted_lines": 173
+        },
+        "packages/frontend/src/styles-font/lxgw-wenkai.scss": {
+          "additions": 437,
+          "deletions": 4,
+          "accepted_lines": 437
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 8,
+          "deletions": 9,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/styles-font/yishanbeizhuan.scss": {
+          "additions": 2,
+          "deletions": 15,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/styles-font/lxgw-marker-gothic.scss": {
+          "additions": 86,
+          "deletions": 1,
+          "accepted_lines": 86
+        }
+      }
+    }
+  }
+}
