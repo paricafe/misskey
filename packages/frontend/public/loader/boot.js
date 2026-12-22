@@ -657,7 +657,25 @@
 		document.documentElement.classList.add('useSystemFont');
 	}
 
-	const defaultFontFace = localStorage.getItem('defaultFontFace');
+	const validChillVariants = new Set([
+		'chillroundgothic_EL',
+		'chillroundgothic_L',
+		'chillroundgothic_N',
+		'chillroundgothic_R',
+		'chillroundgothic_M',
+		'chillroundgothic_B',
+	]);
+	const validPixelVariants = new Set([
+		'fusion-pixel_8',
+		'fusion-pixel_10',
+		'fusion-pixel_12',
+	]);
+	const rawDefaultFontFace = localStorage.getItem('defaultFontFace');
+	const defaultFontFace = rawDefaultFontFace && (rawDefaultFontFace === 'chillroundgothic' || rawDefaultFontFace.startsWith('chillroundgothic_'))
+		? (validChillVariants.has(rawDefaultFontFace) ? rawDefaultFontFace : 'chillroundgothic_N')
+		: rawDefaultFontFace && (rawDefaultFontFace === 'fusion-pixel' || rawDefaultFontFace.startsWith('fusion-pixel_'))
+			? (validPixelVariants.has(rawDefaultFontFace) ? rawDefaultFontFace : 'fusion-pixel_12')
+			: rawDefaultFontFace;
 	if (defaultFontFace && defaultFontFace !== 'default' && !isPakkiBoot) {
 		document.documentElement.classList.add(`default-font-${defaultFontFace}`);
 	}

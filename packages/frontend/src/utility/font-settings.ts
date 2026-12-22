@@ -4,7 +4,7 @@
  */
 
 import { computed, ref, watch } from 'vue';
-import { loadFontStyle } from './load-font.js';
+import { loadFontStyle, normalizeFontFaceId } from './load-font.js';
 import type { Ref } from 'vue';
 import { miLocalStorage } from '@/local-storage.js';
 import { i18n } from '@/i18n.js';
@@ -56,16 +56,19 @@ function getFontOptionsList(val: string): { id: string, name: string, default?: 
 }
 
 function getFontId(name: string, option: string) {
-	if (getFontOptionsList(name).length === 0) {
+	const optionsList = getFontOptionsList(name);
+	if (optionsList.length === 0) {
 		return `${name}`;
-	} else {
-		return `${name}_${option}`;
 	}
+	const resolvedOption = optionsList.some((v) => v.id === option)
+		? option
+		: (optionsList.find((v) => v.default)?.id ?? optionsList[0].id);
+	return `${name}_${resolvedOption}`;
 }
 
 export function getDefaultFontSettings() {
-	const savedFontFace = miLocalStorage.getItem('defaultFontFace');
-	const def_arr = savedFontFace ? savedFontFace.split('_') : undefined;
+	const normalizedSaved = normalizeFontFaceId(miLocalStorage.getItem('defaultFontFace'));
+	const def_arr = normalizedSaved !== DEFAULT_FONT_ID ? normalizedSaved.split('_') : undefined;
 	const fontFace = ref(def_arr?.[0] || DEFAULT_FONT_ID);
 	const fontFaceType = ref(def_arr?.[1] ?? '');
 	const availableTypes = computed(() => getFontOptionsList(fontFace.value));
@@ -84,7 +87,7 @@ export function getDefaultFontSettings() {
 		miLocalStorage.setItem('defaultFontFace', newFontId);
 		window.document.documentElement.classList.add(`default-font-${newFontId}`);
 
-		await loadFontStyle(fontFace.value);
+		await loadFontStyle(newFontId);
 	}
 
 	watch(fontFace, (newVal) => {

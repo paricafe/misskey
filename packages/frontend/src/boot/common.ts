@@ -356,12 +356,6 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		window.document.documentElement.classList.add('forceSelectableAll');
 	}
 
-	const def_arr = miLocalStorage.getItem('defaultFontFace')?.split('_');
-	const fontId = def_arr?.[0];
-	if (fontId && fontId !== 'default') {
-		loadFontStyle(fontId);
-	}
-
 	fetchInstanceMetaPromise.then(async () => {
 		await initAnalytics(instance);
 
@@ -430,6 +424,11 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	app.mount(rootEl);
 	markBootPhase('app_mount');
 	isAppMounted = true;
+
+	const savedFontFace = miLocalStorage.getItem('defaultFontFace');
+	if (savedFontFace && savedFontFace !== 'default') {
+		void loadFontStyle(savedFontFace);
+	}
 
 	window.onerror = null;
 	window.onunhandledrejection = null;

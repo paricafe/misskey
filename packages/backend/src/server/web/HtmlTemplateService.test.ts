@@ -291,4 +291,96 @@ describe('HtmlTemplateService', () => {
 			await fastify.close();
 		}
 	});
+
+	test('serves content-hashed font chunks across all localized font families as 1-year immutable while keeping unhashed fonts short-lived', async () => {
+		const { rootDir } = await createFixture();
+		const chunkHash64 = 'a'.repeat(64);
+		const chunkHash32 = 'b'.repeat(32);
+		const wenkaiChunkDir = path.join(rootDir, 'packages/backend/assets/fonts/LXGWWenKai/chunks');
+		const jhlstChunkDir = path.join(rootDir, 'packages/backend/assets/fonts/KingHwaOldSong/chunks');
+		await fs.mkdir(wenkaiChunkDir, { recursive: true });
+		await fs.mkdir(jhlstChunkDir, { recursive: true });
+		await fs.mkdir(path.join(rootDir, 'packages/frontend/assets'), { recursive: true });
+		await fs.mkdir(path.join(rootDir, 'built/_frontend_dist_'), { recursive: true });
+		await fs.mkdir(path.join(rootDir, 'built/tarball'), { recursive: true });
+
+		await fs.writeFile(path.join(wenkaiChunkDir, `${chunkHash64}.woff2`), 'woff2-64');
+		await fs.writeFile(path.join(jhlstChunkDir, `${chunkHash32}.woff2`), 'woff2-32');
+		await fs.writeFile(path.join(rootDir, 'packages/backend/assets/fonts/Lexend-VariableFont_wght.woff2'), 'woff2-unhashed');
+
+		const config = {
+			rootDir,
+			version: '2026.12.0',
+			url: 'https://example.com',
+			host: 'example.com',
+			frontendManifestExists: true,
+			frontendEmbedManifestExists: true,
+			pakkiManifestExists: true,
+		};
+		const meta = {
+			name: 'Test',
+			federation: 'all',
+			manifestJsonOverride: '',
+			ugcVisibilityForVisitor: 'all',
+		};
+		const templateService = new HtmlTemplateService(
+			config as never,
+			meta as never,
+			{ packDetailed: vi.fn().mockResolvedValue({ version: '2026.12.0' }) } as never,
+		);
+		const clientServer = new ClientServerService(
+			config as never,
+			meta as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			templateService,
+			{ logger: { info: vi.fn(), error: vi.fn() } } as never,
+		);
+
+		const fastify = Fastify();
+		await fastify.register(clientServer.createServer);
+		try {
+			const wenkaiRes = await fastify.inject({
+				method: 'GET',
+				url: `/static-assets/fonts/LXGWWenKai/chunks/${chunkHash64}.woff2`,
+			});
+			expect(wenkaiRes.statusCode).toBe(200);
+			expect(wenkaiRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+			const jhlstRes = await fastify.inject({
+				method: 'GET',
+				url: `/static-assets/fonts/KingHwaOldSong/chunks/${chunkHash32}.woff2`,
+			});
+			expect(jhlstRes.statusCode).toBe(200);
+			expect(jhlstRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+			const unhashedRes = await fastify.inject({
+				method: 'GET',
+				url: '/static-assets/fonts/Lexend-VariableFont_wght.woff2',
+			});
+			expect(unhashedRes.statusCode).toBe(200);
+			expect(unhashedRes.headers['cache-control']).toBe('public, max-age=604800');
+		} finally {
+			await fastify.close();
+		}
+	});
 });

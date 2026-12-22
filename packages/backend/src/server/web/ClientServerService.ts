@@ -253,7 +253,8 @@ export class ClientServerService {
 				cacheControl: false,
 				setHeaders: (reply, filePath) => {
 					const relPath = relative(root, filePath).replaceAll('\\', '/');
-					const isImmutableAsset = (prefix === '/static-assets/' && relPath.startsWith('fonts/GenRyuMin/chunks/') && relPath.endsWith('.woff2'))
+					const isImmutableFontChunk = prefix === '/static-assets/' && /^fonts\/[^/]+\/chunks\/[0-9a-f]{32,64}\.woff2$/i.test(relPath);
+					const isImmutableAsset = isImmutableFontChunk
 						|| (prefix === '/assets/' && relPath.startsWith('locales/') && relPath.endsWith(versionedLocaleSuffix));
 					reply.header('Cache-Control', isImmutableAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=604800');
 				},

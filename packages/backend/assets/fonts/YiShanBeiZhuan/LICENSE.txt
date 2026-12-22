@@ -1,0 +1,7 @@
+YiShanBeiZhuanTi (峄山碑篆体) Version 1.00 (2022)
+Created by the Xianyang Polytechnic Institute "Yishan Stone Inscription Typeface Development" project team (咸阳职业技术学院《峄山石刻字库开发》项目团队，指导教师陈业欣等).
+
+License & Distribution Terms:
+- Publicly released by the authors as free for personal and commercial use, software/web embedding, and free redistribution without royalty fees.
+- Standalone sale of the font files for direct profit is prohibited.
+- The WOFF2 unicode-range files in chunks/ preserve the original glyph outlines unmodified for HTTP incremental web font delivery.

@@ -1,0 +1,10 @@
+Chong Xi Small Seal (崇羲篆體) Version 1.00
+Typeface © Academia Sinica 2022 (中央研究院「小學堂文字學資料庫」／王心怡、季旭昇教授團隊). All Rights Reserved.
+
+License: Creative Commons Attribution-NoDerivatives 3.0 Taiwan or later (CC-BY-ND-3.0-TW-or-later)
+https://creativecommons.org/licenses/by-nd/3.0/tw/
+
+Terms summary:
+- Free for personal, academic, and commercial reproduction, web delivery, and public transmission with attribution to the Academia Sinica Xiaoxuetang team.
+- Derivative typeface modifications and standalone commercial resale of modified font works are prohibited.
+- The WOFF2 unicode-range files in chunks/ preserve the original glyph outlines unmodified for HTTP incremental web font delivery.

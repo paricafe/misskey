@@ -76,6 +76,13 @@ const externalPackages = [
 				: id;
 		},
 	},
+	{
+		name: 'static-font-chunks',
+		match: /^\/static-assets\/fonts\/[^/]+\/chunks\/[^/]+\.woff2$/,
+		path(id: string): string {
+			return id;
+		},
+	},
 ];
 
 export const hash = (str: string, seed = 0): number => {
@@ -151,13 +158,13 @@ export function getConfig(): UserConfig {
 
 		resolve: {
 			extensions,
-			alias: {
-				'@/': __dirname + '/src/',
-				'@@/': __dirname + '/../frontend-shared/',
-				'/client-assets/': __dirname + '/assets/',
-				'/static-assets/': __dirname + '/../backend/assets/',
-				'/fluent-emoji/': '@misskey-dev/emoji-assets/fluent-emoji/',
-			},
+			alias: [
+				{ find: /^@\//, replacement: `${__dirname}/src/` },
+				{ find: /^@@\//, replacement: `${__dirname}/../frontend-shared/` },
+				{ find: /^\/client-assets\//, replacement: `${__dirname}/assets/` },
+				{ find: /^\/static-assets\/(?!fonts\/[^/]+\/chunks\/)/, replacement: `${__dirname}/../backend/assets/` },
+				{ find: /^\/fluent-emoji\//, replacement: '@misskey-dev/emoji-assets/fluent-emoji/' },
+			],
 		},
 
 		css: {
