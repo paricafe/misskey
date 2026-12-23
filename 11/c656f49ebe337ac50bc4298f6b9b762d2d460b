@@ -1,0 +1,36 @@
+.dockerignore
+  8a24d4a995287d89 2-3,7,9,12,16-17,20-22,27-35
+Dockerfile
+  8a24d4a995287d89 5,35-36,41-83,85,87,89-91,93-100,104-108,124-125,128,137-141,148,150-152,157-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "11c656f49ebe337ac50bc4298f6b9b762d2d460b",
+  "prompts": {
+    "8a24d4a995287d89": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a3ec-b595-7e81-a083-959425fe9d38",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 132,
+      "total_deletions": 34,
+      "accepted_lines": 132,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        ".dockerignore": {
+          "additions": 19,
+          "accepted_lines": 19
+        },
+        "Dockerfile": {
+          "additions": 113,
+          "deletions": 34,
+          "accepted_lines": 113
+        }
+      }
+    }
+  }
+}
