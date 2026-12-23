@@ -11,6 +11,12 @@ export interface DomScrollAnchor {
 	readonly visualOffset: number;
 }
 
+export interface VirtualSubAnchor {
+	readonly itemId: string;
+	readonly anchorId: string;
+	readonly withinItemOffset: number;
+}
+
 export interface AnchorCaptureOptions {
 	readonly container: HTMLElement | null;
 	readonly root: HTMLElement;
@@ -102,26 +108,33 @@ export function findDomAnchorElement(
 	root: HTMLElement,
 	id: string,
 	selector = DEFAULT_ANCHOR_SELECTOR,
+	preferredTop?: number,
 ): { el: HTMLElement; rect: DOMRect } | null {
 	const nodes = root.querySelectorAll<HTMLElement>(selector);
 	let chosen: { el: HTMLElement; rect: DOMRect } | null = null;
+	let bestDistance = Infinity;
 	for (const el of Array.from(nodes)) {
 		if (el.getAttribute('data-scroll-anchor') !== id) continue;
 		const rect = el.getBoundingClientRect();
 		if (rect.height <= 0) continue;
-		chosen = { el, rect };
+		if (preferredTop == null) {
+			chosen = { el, rect };
+			continue;
+		}
+		const distance = Math.abs(rect.top - preferredTop);
+		if (chosen == null || distance <= bestDistance + 0.5) {
+			chosen = { el, rect };
+			bestDistance = distance;
+		}
 	}
 	return chosen;
 }
 
-export function captureVisibleDomAnchor(opts: AnchorCaptureOptions): DomScrollAnchor | null {
-	const axis = opts.axis ?? 'normal';
-	const selector = opts.selector ?? DEFAULT_ANCHOR_SELECTOR;
-	const candidates = collectLeafCandidates(opts.root, selector);
-	if (candidates.length === 0) return null;
-
-	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
-
+function selectVisibleAnchorCandidate(
+	candidates: readonly MeasuredAnchorCandidate[],
+	bounds: ViewportBounds,
+	axis: ScrollAxis,
+): MeasuredAnchorCandidate | null {
 	if (axis === 'column-reverse') {
 		let bestNearEnd: MeasuredAnchorCandidate | null = null;
 		let bestStraddling: MeasuredAnchorCandidate | null = null;
@@ -135,12 +148,7 @@ export function captureVisibleDomAnchor(opts: AnchorCaptureOptions): DomScrollAn
 				bestStraddling = c;
 			}
 		}
-		const chosen = bestNearEnd ?? bestStraddling;
-		if (chosen == null) return null;
-		return {
-			id: chosen.id,
-			visualOffset: chosen.rect.top - bounds.start,
-		};
+		return bestNearEnd ?? bestStraddling;
 	}
 
 	let bestUnoccluded: MeasuredAnchorCandidate | null = null;
@@ -155,8 +163,17 @@ export function captureVisibleDomAnchor(opts: AnchorCaptureOptions): DomScrollAn
 			bestStraddling = c;
 		}
 	}
+	return bestUnoccluded ?? bestStraddling;
+}
 
-	const chosen = bestUnoccluded ?? bestStraddling;
+export function captureVisibleDomAnchor(opts: AnchorCaptureOptions): DomScrollAnchor | null {
+	const axis = opts.axis ?? 'normal';
+	const selector = opts.selector ?? DEFAULT_ANCHOR_SELECTOR;
+	const candidates = collectLeafCandidates(opts.root, selector);
+	if (candidates.length === 0) return null;
+
+	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	const chosen = selectVisibleAnchorCandidate(candidates, bounds, axis);
 	if (chosen == null) return null;
 	return {
 		id: chosen.id,
@@ -169,10 +186,70 @@ export function computeAnchorScrollDelta(
 	previous: DomScrollAnchor | null,
 ): number {
 	if (previous == null) return 0;
-	const found = findDomAnchorElement(opts.root, previous.id, opts.selector ?? DEFAULT_ANCHOR_SELECTOR);
-	if (found == null) return 0;
 	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	const expectedTop = bounds.start + previous.visualOffset;
+	const found = findDomAnchorElement(opts.root, previous.id, opts.selector ?? DEFAULT_ANCHOR_SELECTOR, expectedTop);
+	if (found == null) return 0;
 	const currentOffset = found.rect.top - bounds.start;
 	const delta = currentOffset - previous.visualOffset;
+	return Math.abs(delta) > 0.5 ? delta : 0;
+}
+
+function findVirtualItemElement(root: HTMLElement, itemId: string): HTMLElement | null {
+	const rows = root.querySelectorAll<HTMLElement>('[data-virtual-item]');
+	for (const row of Array.from(rows)) {
+		if (row.getAttribute('data-virtual-item') === itemId) {
+			return row;
+		}
+	}
+	return null;
+}
+
+export function captureVirtualSubAnchor(opts: AnchorCaptureOptions): VirtualSubAnchor | null {
+	const axis = opts.axis ?? 'normal';
+	const selector = opts.selector ?? DEFAULT_ANCHOR_SELECTOR;
+	const candidates = collectLeafCandidates(opts.root, selector);
+	if (candidates.length === 0) return null;
+
+	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	const chosen = selectVisibleAnchorCandidate(candidates, bounds, axis);
+	if (chosen == null) return null;
+
+	const itemEl = chosen.el.closest<HTMLElement>('[data-virtual-item]');
+	if (itemEl == null || itemEl === chosen.el || !opts.root.contains(itemEl)) {
+		return null;
+	}
+	const itemId = itemEl.getAttribute('data-virtual-item');
+	if (!itemId) return null;
+	const itemRect = itemEl.getBoundingClientRect();
+	if (itemRect.height <= 0) return null;
+
+	return {
+		itemId,
+		anchorId: chosen.id,
+		withinItemOffset: chosen.rect.top - itemRect.top,
+	};
+}
+
+export function computeVirtualSubAnchorDelta(
+	opts: AnchorCaptureOptions,
+	previous: VirtualSubAnchor | null,
+): number {
+	if (previous == null) return 0;
+	const itemEl = findVirtualItemElement(opts.root, previous.itemId);
+	if (itemEl == null) return 0;
+	const itemRect = itemEl.getBoundingClientRect();
+	if (itemRect.height <= 0) return 0;
+
+	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	if (itemRect.bottom <= bounds.start + 0.5 || itemRect.top >= bounds.end) {
+		return 0;
+	}
+
+	const expectedTop = itemRect.top + previous.withinItemOffset;
+	const found = findDomAnchorElement(itemEl, previous.anchorId, opts.selector ?? DEFAULT_ANCHOR_SELECTOR, expectedTop);
+	if (found == null) return 0;
+	const currentWithinOffset = found.rect.top - itemRect.top;
+	const delta = currentWithinOffset - previous.withinItemOffset;
 	return Math.abs(delta) > 0.5 ? delta : 0;
 }

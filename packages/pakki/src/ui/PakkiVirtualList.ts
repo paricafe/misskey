@@ -12,14 +12,14 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
-	captureVisibleDomAnchor,
-	computeAnchorScrollDelta,
+	captureVirtualSubAnchor,
+	computeVirtualSubAnchorDelta,
 } from '@@/js/dom-scroll-anchor.js';
 import { PakkiVirtualListLayout } from '@@/js/virtual-list-layout.js';
 import { Fragment, cx, h } from '../shell/h.js';
 import { getPakkiScrollContainer, getPakkiStickyBottom, getPakkiStickyTop } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
-import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
+import type { VirtualSubAnchor } from '@@/js/dom-scroll-anchor.js';
 import type { CSSProperties, FocusEvent, ReactNode, RefObject } from 'react';
 
 export type PakkiVirtualListItem = {
@@ -74,7 +74,8 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const [layout] = useState(() => saved?.layout ?? new PakkiVirtualListLayout(estimatedHeight + gap));
 	const lastIdsRef = useRef<readonly string[]>(saved?.ids ?? []);
 	const pendingScrollAdjustRef = useRef<{ delta: number; reversedMode: boolean } | null>(null);
-	const lastSubAnchorRef = useRef<DomScrollAnchor | null>(null);
+	const lastSubAnchorRef = useRef<VirtualSubAnchor | null>(null);
+	const preClampTopRef = useRef<number | null>(null);
 	const itemsRef = useRef(items);
 	itemsRef.current = items;
 
@@ -148,7 +149,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		}
 		const container = scrollContainerRef.current;
 		const stickyTop = getPakkiStickyTop(root, container);
-		lastSubAnchorRef.current = captureVisibleDomAnchor({
+		lastSubAnchorRef.current = captureVirtualSubAnchor({
 			container,
 			root,
 			stickyInsetStart: stickyTop,
@@ -187,17 +188,18 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			if (rootRect.width > 0 || rootRect.height > 0) {
 				const top = (container ? container.getBoundingClientRect().top + container.clientTop : 0) - rootRect.top;
 				const height = container?.clientHeight || window.innerHeight;
-				return { top, height, hasRealLayout: true };
+				return { top, height, rootHeight: rootRect.height, hasRealLayout: true };
 			}
 		}
 		if (container) {
 			const fallbackTop = reversed ? -container.scrollTop : container.scrollTop;
 			const fallbackHeight = container.clientHeight || viewportRef.current.height;
-			return { top: fallbackTop, height: fallbackHeight, hasRealLayout: false };
+			return { top: fallbackTop, height: fallbackHeight, rootHeight: 0, hasRealLayout: false };
 		}
 		return {
 			top: viewportRef.current.top,
 			height: viewportRef.current.height,
+			rootHeight: 0,
 			hasRealLayout: false,
 		};
 	}, [reversed]);
@@ -229,7 +231,10 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		mutateLayout: () => boolean,
 		syncScroll: boolean,
 		allowOriginAnchor = false,
+		fromResizeObserver = false,
 	) => {
+		const prevTop = Math.max(viewportRef.current.top, preClampTopRef.current ?? -Infinity);
+		preClampTopRef.current = null;
 		const live = readLiveViewport();
 		const root = rootRef.current;
 		const container = scrollContainerRef.current;
@@ -242,12 +247,24 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				? layout.anchor(clampedLiveTop)
 				: layout.readingAnchor(clampedLiveTop, stickyTop, live.height))
 			: null;
+		const preClampAnchor = !reversed && fromResizeObserver && prevTop > clampedLiveTop && prevTop > 0
+			? layout.readingAnchor(prevTop, stickyTop, live.height)
+			: null;
 
 		const changed = mutateLayout();
 		if (!changed) return;
 
 		const afterTotalHeight = layout.totalHeight;
-		const position = anchor ? layout.position(anchor) : null;
+		const heightDrop = beforeTotalHeight - afterTotalHeight;
+		const pinnedNearMax = container != null && container.scrollHeight > container.clientHeight
+			? container.scrollTop + container.clientHeight >= container.scrollHeight - 2
+			: afterTotalHeight <= clampedLiveTop + live.height + 2;
+		const usePreClampAnchor = preClampAnchor != null
+			&& heightDrop > 0
+			&& prevTop - clampedLiveTop <= heightDrop + 2
+			&& pinnedNearMax;
+		const effectiveAnchor = usePreClampAnchor ? preClampAnchor : anchor;
+		const position = effectiveAnchor ? layout.position(effectiveAnchor) : null;
 
 		let nextTop = live.top;
 		if (reversed) {
@@ -274,10 +291,16 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				}
 			}
 		} else if (position != null) {
-			const delta = position - clampedLiveTop;
+			let delta = position - clampedLiveTop;
+			if (delta < 0) {
+				const minDelta = container != null ? -container.scrollTop : -clampedLiveTop;
+				if (delta < minDelta) {
+					delta = minDelta;
+				}
+			}
 			if (Math.abs(delta) > 0.5) {
-				if (anchor != null) {
-					recordEstimatedItems(layout.indexOf(anchor.id));
+				if (effectiveAnchor != null) {
+					recordEstimatedItems(layout.indexOf(effectiveAnchor.id));
 				}
 				nextTop = live.top + delta;
 				if (syncScroll) {
@@ -303,6 +326,15 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		const prevIds = lastIdsRef.current;
 		const hadPrevItems = prevIds.length > 0;
 		const sameIds = prevIds.length === nextIds.length && prevIds.every((id, i) => id === nextIds[i]);
+		let isPureTailAppend = !sameIds && prevIds.length > 0 && nextIds.length > prevIds.length;
+		if (isPureTailAppend) {
+			for (let i = 0; i < prevIds.length; i++) {
+				if (nextIds[i] !== prevIds[i]) {
+					isPureTailAppend = false;
+					break;
+				}
+			}
+		}
 		const savedSubAnchor = lastSubAnchorRef.current;
 
 		if (!sameIds) {
@@ -310,6 +342,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				estimatedInScrollRef.current?.clear();
 				initialFlowUntilRef.current.clear();
 				lastSubAnchorRef.current = null;
+				preClampTopRef.current = null;
 			} else if ((estimatedInScrollRef.current?.size ?? 0) > nextIds.length || initialFlowUntilRef.current.size > nextIds.length) {
 				const activeSet = new Set(nextIds);
 				for (const id of estimatedInScrollRef.current!) {
@@ -328,19 +361,20 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			recordEstimatedItems(rangeRef.current.start);
 		}
 
-		if (!reversed && savedSubAnchor != null && rootRef.current != null && pendingScrollAdjustRef.current == null) {
+		if (!reversed && !isPureTailAppend && savedSubAnchor != null && rootRef.current != null && pendingScrollAdjustRef.current == null) {
 			const container = scrollContainerRef.current;
 			const stickyTop = getPakkiStickyTop(rootRef.current, container);
-			const subDelta = computeAnchorScrollDelta({
+			const subDelta = computeVirtualSubAnchorDelta({
 				container,
 				root: rootRef.current,
 				stickyInsetStart: stickyTop,
 			}, savedSubAnchor);
 			if (subDelta !== 0) {
-				for (const [rowId, rowEl] of itemElsRef.current) {
-					const r = rowEl.getBoundingClientRect();
+				const ownerEl = itemElsRef.current.get(savedSubAnchor.itemId);
+				if (ownerEl) {
+					const r = ownerEl.getBoundingClientRect();
 					if (r.width > 0 || r.height > 0) {
-						layout.measure(rowId, r.height);
+						layout.measure(savedSubAnchor.itemId, r.height);
 					}
 				}
 				applyScrollDeltaNow(subDelta, false);
@@ -411,6 +445,13 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			const prevTop = viewportRef.current.top;
 			const live = readLiveViewport();
 			if (!live.hasRealLayout) return;
+			if (!reversed && live.top < prevTop && live.rootHeight < layout.totalHeight - 1) {
+				if (preClampTopRef.current == null || prevTop > preClampTopRef.current) {
+					preClampTopRef.current = prevTop;
+				}
+			} else {
+				preClampTopRef.current = null;
+			}
 			const { start, end } = rangeRef.current;
 			const totalItems = itemsRef.current.length;
 			const startOffset = layout.offset(start);
@@ -484,7 +525,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 							if (layout.measure(item.id, item.height)) changed = true;
 						}
 						return changed || freshChanged;
-					}, true);
+					}, true, false, true);
 					refreshSubAnchor();
 				} else if (freshChanged) {
 					const live = readLiveViewport();

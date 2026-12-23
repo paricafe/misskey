@@ -62,7 +62,6 @@ const TimelineRow = memo(({ note, threadTree, previousCreatedAt, noGap }: Pick<P
 
 	return h('div', {
 		className: noGap ? styles.timelineSepGroupNoGap : styles.timelineSepGroup,
-		'data-scroll-anchor': note.id,
 	},
 	h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
 	card,

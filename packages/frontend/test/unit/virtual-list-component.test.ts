@@ -742,4 +742,115 @@ describe('MkVirtualList', () => {
 			host.remove();
 		}
 	});
+
+	test('does not double-subtract above-viewport row shrinkage after browser clamps scrollTop on sticky-header pages', async () => {
+		for (const fireClampScrollEvent of [false, true]) {
+			const host = document.createElement('div');
+			host.style.overflowY = 'auto';
+			host.dataset.stickyContainerHeaderHeight = '100';
+			const hostHeight = 500;
+			const rowHeights = new Map<string, number>([
+				['a', 560],
+				['b', 560],
+				['c', 140],
+			]);
+			const totalListHeight = () => (rowHeights.get('a') ?? 0) + (rowHeights.get('b') ?? 0) + (rowHeights.get('c') ?? 0);
+			Object.defineProperty(host, 'clientHeight', { configurable: true, get: () => hostHeight });
+			Object.defineProperty(host, 'scrollHeight', { configurable: true, get: () => totalListHeight() });
+			document.body.append(host);
+
+			const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+			const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+				if (this === host) {
+					return new DOMRect(0, 0, 360, hostHeight);
+				}
+				if (this.hasAttribute('data-virtual-list') && host.contains(this)) {
+					return new DOMRect(0, -host.scrollTop, 360, totalListHeight());
+				}
+				if (this.hasAttribute('data-virtual-item') && host.contains(this)) {
+					let top = -host.scrollTop;
+					for (const sibling of Array.from(this.parentElement!.children)) {
+						if (sibling === this) break;
+						const el = sibling as HTMLElement;
+						top += el.hasAttribute('data-virtual-item') ? rowHeights.get(el.dataset.virtualItem!) ?? 200 : parseFloat(el.style.height) || 0;
+					}
+					const hVal = rowHeights.get(this.dataset.virtualItem!) ?? 200;
+					return new DOMRect(0, top, 360, hVal);
+				}
+				return origGetRect.call(this);
+			});
+
+			const items = ref([{ id: 'a' }, { id: 'b' }]);
+			const app = createApp({
+				render: () => h(MkVirtualList, { items: items.value, estimatedHeight: 200, overscan: 600 }, {
+					default: ({ item }: { item: { id: string } }) => h('div', item.id),
+				}),
+			});
+			app.mount(host);
+			try {
+				await flush();
+				for (const id of ['a', 'b']) {
+					observers.at(-1)!.notify(host.querySelector<HTMLElement>(`[data-virtual-item="${id}"]`)!);
+				}
+				await flush();
+
+				host.scrollTop = 620;
+				host.dispatchEvent(new Event('scroll'));
+				await flush();
+
+				items.value = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+				await flush();
+				observers.at(-1)!.notify(host.querySelector<HTMLElement>('[data-virtual-item="c"]')!);
+				await flush();
+				expect(host.scrollTop).toBe(620);
+
+				rowHeights.set('a', 140);
+				host.scrollTop = 340;
+				if (fireClampScrollEvent) {
+					host.dispatchEvent(new Event('scroll'));
+				}
+				observers.at(-1)!.notify(host.querySelector<HTMLElement>('[data-virtual-item="a"]')!);
+				await flush();
+
+				expect(host.scrollTop).toBe(200);
+			} finally {
+				app.unmount();
+				rectSpy.mockRestore();
+				host.remove();
+			}
+		}
+	});
+
+	test('does not rewind deep scroll position on same-ID update when top row stays mounted via focus and scroll event has not fired', async () => {
+		const items = ref(Array.from({ length: 75 }, (_, i) => ({ id: `note-${i}` })));
+		const app = createApp({
+			render: () => h(MkVirtualList, { items: items.value, estimatedHeight: 200, overscan: 400 }, {
+				default: ({ item }: { item: { id: string } }) => h('div', { 'data-scroll-anchor': `sub-${item.id}` }, [
+					h('button', item.id),
+				]),
+			}),
+		});
+		for (let i = 0; i < 75; i++) {
+			heights.set(`note-${i}`, 200);
+		}
+		app.mount(scrollContainer);
+		try {
+			await flush();
+			scrollContainer.scrollTop = 128;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			const topButton = scrollContainer.querySelector<HTMLButtonElement>('[data-virtual-item="note-1"] button')!;
+			topButton.focus();
+			expect(document.activeElement).toBe(topButton);
+
+			scrollContainer.scrollTop = 14200;
+			items.value = items.value.map(item => ({ ...item }));
+			await flush();
+
+			expect(scrollContainer.scrollTop).toBe(14200);
+		} finally {
+			app.unmount();
+		}
+	});
 });

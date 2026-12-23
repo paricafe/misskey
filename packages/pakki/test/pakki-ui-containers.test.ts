@@ -1303,4 +1303,81 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 			window.ResizeObserver = OriginalResizeObserver;
 		}
 	});
+
+	it('does not jump to top when an undelivered scroll precedes tail append or when a removed bottom row shares a sub-anchor ID with a focused top row', () => {
+		const initialRows = Array.from({ length: 75 }, (_, i) => ({ id: `n${i}` }));
+		const renderList = (rows: typeof initialRows) => createElement('div', { style: { overflowY: 'auto', height: '600px' } },
+			createElement(PakkiVirtualList<typeof initialRows[number]>, {
+				items: rows,
+				estimatedHeight: 200,
+				gap: 12,
+				overscan: 400,
+				renderItem: (item) => item.id === 'n0'
+					? createElement('div', null,
+						createElement('div', { 'data-scroll-anchor': 'n71', 'data-top-preview': 'true' }, 'Parent preview'),
+						createElement('button', { type: 'button' }, 'Reply n0'),
+					)
+					: createElement('div', { 'data-scroll-anchor': item.id, 'data-leaf': item.id }, item.id),
+			}),
+		);
+
+		const container = mount(renderList(initialRows));
+		const scroller = container.firstElementChild as HTMLDivElement;
+		Object.defineProperty(scroller, 'clientHeight', { value: 600 });
+		Object.defineProperty(scroller, 'clientTop', { value: 0 });
+		vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 600));
+
+		const list = scroller.querySelector<HTMLElement>('[data-virtual-list]')!;
+		let activeRows = initialRows;
+		vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 390, activeRows.length * 212));
+
+		const bindRowRects = () => {
+			for (const rowEl of Array.from(list.querySelectorAll<HTMLElement>('[data-virtual-item]'))) {
+				const id = rowEl.dataset.virtualItem!;
+				const getTop = () => activeRows.findIndex((r) => r.id === id) * 212 - scroller.scrollTop;
+				rowEl.getBoundingClientRect = () => new DOMRect(0, getTop(), 390, 212);
+				for (const sub of Array.from(rowEl.querySelectorAll<HTMLElement>('[data-scroll-anchor]'))) {
+					sub.getBoundingClientRect = () => new DOMRect(0, getTop() + 12, 390, 180);
+				}
+			}
+		};
+		bindRowRects();
+
+		act(() => {
+			scroller.scrollTop = 8;
+			scroller.dispatchEvent(new window.Event('scroll'));
+		});
+		bindRowRects();
+
+		const topBtn = list.querySelector<HTMLButtonElement>('[data-virtual-item="n0"] button')!;
+		act(() => {
+			topBtn.focus();
+		});
+
+		scroller.scrollTop = 254;
+		const afterPureTail = [...initialRows, { id: 'n75' }, { id: 'n76' }];
+		activeRows = afterPureTail;
+		act(() => {
+			roots.at(-1)!.render(renderList(afterPureTail));
+		});
+		expect(scroller.scrollTop).toBe(254);
+
+		act(() => {
+			scroller.scrollTop = 15052;
+			scroller.dispatchEvent(new window.Event('scroll'));
+		});
+		bindRowRects();
+		expect(list.querySelector('[data-virtual-item="n0"]')).not.toBeNull();
+		expect(list.querySelector('[data-virtual-item="n71"]')).not.toBeNull();
+
+		const appendedWithoutN71 = [
+			...afterPureTail.filter((r) => r.id !== 'n71'),
+			...Array.from({ length: 10 }, (_, idx) => ({ id: `older-${idx}` })),
+		];
+		activeRows = appendedWithoutN71;
+		act(() => {
+			roots.at(-1)!.render(renderList(appendedWithoutN71));
+		});
+		expect(scroller.scrollTop).toBe(15052);
+	});
 });

@@ -1088,4 +1088,120 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			wrapper.remove();
 		}
 	});
+
+	test('standalone antenna timeline omits redundant inner row anchors and skips reload when computedParams value is unchanged', async () => {
+		vi.mocked(misskeyApi).mockClear();
+		vi.mocked(misskeyApi).mockResolvedValue([makeNote(10), makeNote(9)]);
+
+		const wrapper = document.createElement('div');
+		wrapper.style.overflowY = 'auto';
+		Object.defineProperty(wrapper, 'clientHeight', { value: 600 });
+		document.body.append(wrapper);
+
+		const antennaId = ref('ant-1');
+		const tick = ref(0);
+		const app = createApp({
+			render: () => {
+				void tick.value;
+				return h(MkStreamingNotesTimeline, {
+					src: 'antenna',
+					antenna: `${antennaId.value}`,
+					active: true,
+				});
+			},
+		});
+		app.directive('appear', {});
+		app.mount(wrapper);
+		await flush();
+
+		try {
+			expect(misskeyApi).toHaveBeenCalledTimes(1);
+			expect(wrapper.querySelector('[data-virtual-item][data-scroll-anchor="00010"]')).not.toBeNull();
+			expect(wrapper.querySelector('[data-virtual-item] [data-scroll-anchor]')).toBeNull();
+
+			tick.value++;
+			await flush();
+			expect(misskeyApi).toHaveBeenCalledTimes(1);
+		} finally {
+			app.unmount();
+			wrapper.remove();
+		}
+	});
+
+	test('MkTimelineSwiper clears pending 450ms settle timer on cancel or user wheel input instead of overwriting new scrollTop', async () => {
+		const wrapper = document.createElement('div');
+		document.body.append(wrapper);
+
+		const activeTab = ref('home');
+		const tabs = ref([{ key: 'home' }, { key: 'local' }, { key: 'global' }]);
+		let savedHomeTop = 60;
+		let homeScrollHeight = 400;
+
+		const app = createApp({
+			render: () => h(MkTimelineSwiper, {
+				tab: activeTab.value,
+				'onUpdate:tab': (v: string) => { activeTab.value = v; },
+				tabs: tabs.value,
+				enabled: true,
+				getSavedScrollTop: (k: string) => (k === 'home' ? savedHomeTop : 0),
+			}, {
+				slide: ({ tabKey }: { tabKey: string }) => h('div', { 'data-slide-body': tabKey }, tabKey),
+			}),
+		});
+		app.mount(wrapper);
+		try {
+			const homeSlide = wrapper.querySelector<HTMLElement>('[data-timeline-slide="home"]')!;
+			Object.defineProperty(homeSlide, 'clientHeight', { configurable: true, get: () => 500 });
+			Object.defineProperty(homeSlide, 'scrollHeight', { configurable: true, get: () => homeScrollHeight });
+
+			app.unmount();
+			const app2 = createApp({
+				render: () => h(MkTimelineSwiper, {
+					tab: activeTab.value,
+					'onUpdate:tab': (v: string) => { activeTab.value = v; },
+					tabs: tabs.value,
+					enabled: true,
+					getSavedScrollTop: (k: string) => (k === 'home' ? savedHomeTop : 0),
+				}, {
+					slide: ({ tabKey }: { tabKey: string }) => h('div', { 'data-slide-body': tabKey }, tabKey),
+				}),
+			});
+			app2.mount(wrapper);
+			try {
+				const slide = wrapper.querySelector<HTMLElement>('[data-timeline-slide="home"]')!;
+				Object.defineProperty(slide, 'clientHeight', { configurable: true, get: () => 500 });
+				Object.defineProperty(slide, 'scrollHeight', { configurable: true, get: () => homeScrollHeight });
+
+				activeTab.value = 'global';
+				await flush();
+				savedHomeTop = 4000;
+				homeScrollHeight = 6000;
+				activeTab.value = 'home';
+				await flush();
+				expect(slide.scrollTop).toBe(4000);
+
+				await vi.advanceTimersByTimeAsync(500);
+				await nextTick();
+				expect(slide.scrollTop).toBe(4000);
+
+				savedHomeTop = 80;
+				homeScrollHeight = 400;
+				activeTab.value = 'global';
+				await flush();
+				activeTab.value = 'home';
+				await flush();
+
+				homeScrollHeight = 6000;
+				slide.scrollTop = 3200;
+				slide.dispatchEvent(new Event('wheel'));
+				await vi.advanceTimersByTimeAsync(500);
+				await nextTick();
+				expect(slide.scrollTop).toBe(3200);
+			} finally {
+				app2.unmount();
+			}
+		} finally {
+			wrapper.remove();
+		}
+	});
 });

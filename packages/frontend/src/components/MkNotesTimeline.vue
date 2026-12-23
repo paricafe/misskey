@@ -9,28 +9,27 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<template #default>
 		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :gap="noGap ? 0 : 16" :class="[$style.root, { [$style.noGap]: noGap }]">
-				<div
-					v-if="rowSeparators[i]"
-					:data-scroll-anchor="note.id"
-					:class="{ '_gaps': !noGap }"
-				>
-					<div :class="[$style.date, { [$style.noGap]: noGap }]">
-						<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
-						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
-					</div>
-					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
-					<div v-if="note._shouldInsertAd_" :class="$style.ad">
-						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
-					</div>
+			<div
+				v-if="rowSeparators[i]"
+				:class="{ '_gaps': !noGap }"
+			>
+				<div :class="[$style.date, { [$style.noGap]: noGap }]">
+					<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
+					<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
+					<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
 				</div>
-				<div v-else-if="note._shouldInsertAd_" :class="{ '_gaps': !noGap }" :data-scroll-anchor="note.id">
-					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
-					<div :class="$style.ad">
-						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
-					</div>
+				<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+				<div v-if="note._shouldInsertAd_" :class="$style.ad">
+					<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 				</div>
-				<MkNote v-else :class="$style.note" :note="note" :withHardMute="true" :data-scroll-anchor="note.id"/>
+			</div>
+			<div v-else-if="note._shouldInsertAd_" :class="{ '_gaps': !noGap }">
+				<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+				<div :class="$style.ad">
+					<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
+				</div>
+			</div>
+			<MkNote v-else :class="$style.note" :note="note" :withHardMute="true"/>
 		</MkVirtualList>
 	</template>
 </MkPagination>

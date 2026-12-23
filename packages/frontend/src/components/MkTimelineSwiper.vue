@@ -106,6 +106,7 @@ const transitionKeepKey = ref<string | null>(null);
 const restoringKeys = shallowReactive<Record<string, boolean>>({});
 const restoreTokens = new Map<string, number>();
 const restoreFrames = new Map<string, number>();
+const restoreCleanups = new Map<string, () => void>();
 const mountedKeys = new Set<string>();
 
 let containerWidth = 0;
@@ -277,6 +278,11 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 }
 
 function cancelRestore(key: string): void {
+	const cleanup = restoreCleanups.get(key);
+	if (cleanup != null) {
+		restoreCleanups.delete(key);
+		cleanup();
+	}
 	const frameId = restoreFrames.get(key);
 	if (frameId != null) {
 		window.cancelAnimationFrame(frameId);
@@ -287,7 +293,7 @@ function cancelRestore(key: string): void {
 }
 
 function cancelAllRestores(): void {
-	for (const key of new Set([...restoreTokens.keys(), ...restoreFrames.keys(), ...Object.keys(restoringKeys)])) {
+	for (const key of new Set([...restoreTokens.keys(), ...restoreFrames.keys(), ...restoreCleanups.keys(), ...Object.keys(restoringKeys)])) {
 		cancelRestore(key);
 	}
 }
@@ -303,8 +309,23 @@ function restoreSlideScroll(key: string): void {
 	let applied = false;
 	let settleObserver: ResizeObserver | null = null;
 	let settleTimer: number | null = null;
+	let inputBoundEl: HTMLElement | null = null;
+
+	const onUserInterrupt = () => {
+		if (restoreTokens.get(key) !== token) return;
+		cancelRestore(key);
+	};
 
 	const stopSettleWatchers = () => {
+		if (restoreCleanups.get(key) === stopSettleWatchers) {
+			restoreCleanups.delete(key);
+		}
+		if (inputBoundEl != null) {
+			inputBoundEl.removeEventListener('wheel', onUserInterrupt);
+			inputBoundEl.removeEventListener('touchstart', onUserInterrupt);
+			inputBoundEl.removeEventListener('pointerdown', onUserInterrupt);
+			inputBoundEl = null;
+		}
 		if (settleObserver != null) {
 			settleObserver.disconnect();
 			settleObserver = null;
@@ -326,6 +347,7 @@ function restoreSlideScroll(key: string): void {
 	};
 
 	const apply = () => {
+		if (restoreTokens.get(key) !== token) return;
 		const el = slideEls[key];
 		if (!el || el.scrollHeight <= el.clientHeight) return;
 		const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
@@ -355,6 +377,11 @@ function restoreSlideScroll(key: string): void {
 				finishRestore();
 				return;
 			}
+			inputBoundEl = el;
+			el.addEventListener('wheel', onUserInterrupt, { passive: true });
+			el.addEventListener('touchstart', onUserInterrupt, { passive: true });
+			el.addEventListener('pointerdown', onUserInterrupt, { passive: true });
+			restoreCleanups.set(key, stopSettleWatchers);
 			settleObserver = new ResizeObserver(() => {
 				if (restoreTokens.get(key) !== token) {
 					stopSettleWatchers();
@@ -368,6 +395,10 @@ function restoreSlideScroll(key: string): void {
 			settleObserver.observe(inner);
 			settleTimer = window.setTimeout(() => {
 				settleTimer = null;
+				if (restoreTokens.get(key) !== token) {
+					stopSettleWatchers();
+					return;
+				}
 				apply();
 				finishRestore();
 			}, 450);

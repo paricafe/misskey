@@ -5,8 +5,10 @@
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+	captureVirtualSubAnchor,
 	captureVisibleDomAnchor,
 	computeAnchorScrollDelta,
+	computeVirtualSubAnchorDelta,
 	isPinnedAtAxisOrigin,
 } from '@@/js/dom-scroll-anchor.js';
 
@@ -161,5 +163,65 @@ describe('dom-scroll-anchor', () => {
 		container.scrollTop += delta;
 		expect(container.scrollTop).toBe(-880);
 		expect(computeAnchorScrollDelta(opts, anchor)).toBe(0);
+	});
+
+	test('scopes virtual sub-anchors to their owning virtual item and ignores user scroll or cross-row duplicate anchor IDs', () => {
+		const container = window.document.createElement('div');
+		Object.defineProperty(container, 'clientTop', { value: 0 });
+		Object.defineProperty(container, 'clientHeight', { value: 500 });
+		container.scrollTop = 8;
+		mockRect(container, () => ({ top: 0, height: 500 }));
+
+		const root = window.document.createElement('div');
+		container.appendChild(root);
+		window.document.body.appendChild(container);
+		cleanupNodes.push(container);
+
+		const topReplyRow = window.document.createElement('div');
+		topReplyRow.setAttribute('data-virtual-item', 'row-0');
+		topReplyRow.setAttribute('data-scroll-anchor', 'row-0');
+		const topParentPreview = window.document.createElement('div');
+		topParentPreview.setAttribute('data-scroll-anchor', 'shared-parent');
+		topReplyRow.appendChild(topParentPreview);
+
+		const bottomParentRow = window.document.createElement('div');
+		bottomParentRow.setAttribute('data-virtual-item', 'shared-parent');
+		bottomParentRow.setAttribute('data-scroll-anchor', 'shared-parent');
+		let bottomInternalShift = 0;
+		const bottomInnerAnchor = window.document.createElement('article');
+		bottomInnerAnchor.setAttribute('data-scroll-anchor', 'shared-parent');
+		bottomParentRow.appendChild(bottomInnerAnchor);
+
+		root.append(topReplyRow, bottomParentRow);
+
+		mockRect(topReplyRow, () => ({ top: 0 - container.scrollTop, height: 220 }));
+		mockRect(topParentPreview, () => ({ top: 16 - container.scrollTop, height: 80 }));
+		mockRect(bottomParentRow, () => ({ top: 15000 - container.scrollTop, height: 200 + bottomInternalShift }));
+		mockRect(bottomInnerAnchor, () => ({ top: 15040 + bottomInternalShift - container.scrollTop, height: 160 }));
+
+		const opts = { container, root, stickyInsetStart: 0 };
+		const topCaptured = captureVirtualSubAnchor(opts);
+		expect(topCaptured).toEqual({
+			itemId: 'row-0',
+			anchorId: 'shared-parent',
+			withinItemOffset: 16,
+		});
+
+		container.scrollTop = 14200;
+		expect(computeVirtualSubAnchorDelta(opts, topCaptured)).toBe(0);
+
+		container.scrollTop = 15020;
+		const bottomCaptured = captureVirtualSubAnchor(opts);
+		expect(bottomCaptured).toEqual({
+			itemId: 'shared-parent',
+			anchorId: 'shared-parent',
+			withinItemOffset: 40,
+		});
+
+		bottomInternalShift = 120;
+		expect(computeVirtualSubAnchorDelta(opts, bottomCaptured)).toBe(120);
+
+		bottomParentRow.remove();
+		expect(computeVirtualSubAnchorDelta(opts, bottomCaptured)).toBe(0);
 	});
 });

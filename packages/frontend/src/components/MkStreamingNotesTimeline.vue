@@ -30,21 +30,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</Transition>
 		</div>
 		<MkVirtualList ref="virtualListRef" v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation && props.active" :suppressAnchoring="isScrollingToTop" :class="$style.notes">
-				<div v-if="rowSeparators[i]" :data-scroll-anchor="note.id">
-					<div :class="$style.date">
-						<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
-						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
-					</div>
-					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+			<div v-if="rowSeparators[i]">
+				<div :class="$style.date">
+					<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
+					<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
+					<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
 				</div>
-				<div v-else-if="note._shouldInsertAd_" :data-scroll-anchor="note.id">
-					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
-					<div :class="$style.ad">
-						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
-					</div>
+				<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+			</div>
+			<div v-else-if="note._shouldInsertAd_">
+				<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+				<div :class="$style.ad">
+					<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 				</div>
-				<MkNote v-else :class="$style.note" :note="note" :withHardMute="true" :data-scroll-anchor="note.id"/>
+			</div>
+			<MkNote v-else :class="$style.note" :note="note" :withHardMute="true"/>
 		</MkVirtualList>
 		<div :class="$style.tail">
 			<div
@@ -70,8 +70,10 @@ import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import type { BasicTimelineType } from '@/timelines.js';
 import type { SoundStore } from '@/preferences/def.js';
+import type { JsonLike } from '@/utility/deep-equal.js';
 import type { IPaginator, MisskeyEntity } from '@/utility/paginator.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
+import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
 import { useStream } from '@/stream.js';
 import { isDirectMessageNote } from '@/utility/unified-chat.js';
 import * as sound from '@/utility/sound.js';
@@ -457,7 +459,11 @@ if (hasCacheEntry) {
 		paginator.init();
 
 		if (paginator.computedParams) {
-			watch(paginator.computedParams, () => {
+			let lastParams = cloneJsonLike(paginator.computedParams.value as JsonLike);
+			watch(paginator.computedParams, (next) => {
+				const nextJson = next as JsonLike;
+				if (deepEqual(nextJson, lastParams)) return;
+				lastParams = cloneJsonLike(nextJson);
 				paginator.reload();
 			}, { immediate: false, deep: true });
 		}

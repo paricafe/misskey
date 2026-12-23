@@ -27,10 +27,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup generic="T extends { id: string }">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
-import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
+import type { VirtualSubAnchor } from '@@/js/dom-scroll-anchor.js';
 import {
-	captureVisibleDomAnchor,
-	computeAnchorScrollDelta,
+	captureVirtualSubAnchor,
+	computeVirtualSubAnchorDelta,
 } from '@@/js/dom-scroll-anchor.js';
 import { getScrollContainer, getStickyTop } from '@@/js/scroll.js';
 import { VirtualListLayout } from '@@/js/virtual-list-layout.js';
@@ -186,7 +186,8 @@ const estimatedInScroll = new Set<string>();
 const initialFlowUntil = new Map<string, number>();
 let initialFlowFrame: number | null = null;
 let initialFlowTick = 0;
-let lastSubAnchor: DomScrollAnchor | null = null;
+let lastSubAnchor: VirtualSubAnchor | null = null;
+let preClampViewportTop: number | null = null;
 let scrollContainer: HTMLElement | null = null;
 let observer: ResizeObserver | null = null;
 let frame: number | null = null;
@@ -274,7 +275,7 @@ function refreshSubAnchor(): void {
 		return;
 	}
 	const stickyTop = getStickyTop(rootEl.value, scrollContainer);
-	lastSubAnchor = captureVisibleDomAnchor({
+	lastSubAnchor = captureVirtualSubAnchor({
 		container: scrollContainer,
 		root: rootEl.value,
 		stickyInsetStart: stickyTop,
@@ -290,6 +291,13 @@ function updateViewport(knownRootRect?: DOMRect) {
 	const nextTop = containerTop - top;
 	const nextHeight = scrollContainer?.clientHeight ?? window.innerHeight;
 	if (viewport.value.top !== nextTop || viewport.value.height !== nextHeight) {
+		if (!props.reversed && nextTop < viewport.value.top && rect.height < layout.totalHeight - 1) {
+			if (preClampViewportTop == null || viewport.value.top > preClampViewportTop) {
+				preClampViewportTop = viewport.value.top;
+			}
+		} else {
+			preClampViewportTop = null;
+		}
 		const now = performance.now();
 		if (lastViewportTop != null && nextTop !== lastViewportTop) {
 			const delta = nextTop - lastViewportTop;
@@ -352,8 +360,25 @@ function scheduleActiveScrollDelta(delta: number): void {
 	});
 }
 
-function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
+function isContainerPinnedNearMaxScroll(afterTotalHeight: number, liveTop: number, viewportHeight: number): boolean {
+	if (scrollContainer != null && scrollContainer.scrollHeight > scrollContainer.clientHeight) {
+		return scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 2;
+	}
+	return afterTotalHeight <= Math.max(0, liveTop) + viewportHeight + 2;
+}
+
+function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect, fromResizeObserver = false) {
+	const pendingOffset = props.reversed ? -pendingActiveScrollDelta : pendingActiveScrollDelta;
+	const prevTop = Math.max(
+		viewport.value.top + pendingOffset,
+		preClampViewportTop != null ? preClampViewportTop + pendingOffset : -Infinity,
+	);
+	preClampViewportTop = null;
+	if (scrollDirty) {
+		scrollDirty = false;
+	}
 	updateViewport(knownRootRect);
+	preClampViewportTop = null;
 	const suppress = isAnchoringSuppressed();
 	const top = viewport.value.top + (props.reversed ? -pendingActiveScrollDelta : pendingActiveScrollDelta);
 	const beforeTotalHeight = layout.totalHeight;
@@ -370,6 +395,9 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 		: (props.reversed
 			? (!pinnedAtReversedEdge ? layout.anchor(Math.max(0, top)) : null)
 			: (top > 0 ? layout.readingAnchor(top, stickyTop, viewport.value.height) : null));
+	const preClampAnchor = !suppress && !props.reversed && fromResizeObserver && prevTop > top && prevTop > 0
+		? layout.readingAnchor(prevTop, stickyTop, viewport.value.height)
+		: null;
 	if (change() === false) return;
 	measureRevision.value++;
 	if (suppress) return;
@@ -401,11 +429,24 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 		}
 		return;
 	}
-	const position = anchor && layout.position(anchor);
-	const delta = position == null ? 0 : position - top;
+	const afterTotalHeight = layout.totalHeight;
+	const heightDrop = beforeTotalHeight - afterTotalHeight;
+	const usePreClampAnchor = preClampAnchor != null
+		&& heightDrop > 0
+		&& prevTop - top <= heightDrop + 2
+		&& isContainerPinnedNearMaxScroll(afterTotalHeight, top, viewport.value.height);
+	const effectiveAnchor = usePreClampAnchor ? preClampAnchor : anchor;
+	const position = effectiveAnchor && layout.position(effectiveAnchor);
+	let delta = position == null ? 0 : position - top;
+	if (delta < 0) {
+		const minDelta = scrollContainer != null ? -scrollContainer.scrollTop : -Math.max(0, top);
+		if (delta < minDelta) {
+			delta = minDelta;
+		}
+	}
 	if (delta !== 0) {
-		if (anchor != null) {
-			recordEstimatedRange(layout.indexOf(anchor.id));
+		if (effectiveAnchor != null) {
+			recordEstimatedRange(layout.indexOf(effectiveAnchor.id));
 		}
 		viewport.value = { ...viewport.value, top: top + delta };
 		if (!active) {
@@ -442,6 +483,7 @@ watch(() => props.items, (items, previous = []) => {
 		estimatedInScroll.clear();
 		initialFlowUntil.clear();
 		lastSubAnchor = null;
+		preClampViewportTop = null;
 	}
 	const ids = new Array<string>(items.length);
 	let sameIds = items.length === previous.length && (items.length > 0 || listRevision.value > 0);
@@ -463,15 +505,16 @@ watch(() => props.items, (items, previous = []) => {
 			nextTick(() => {
 				if (!active || !rootEl.value || isAnchoringSuppressed()) return;
 				const stickyTop = getStickyTop(rootEl.value, scrollContainer);
-				const subDelta = computeAnchorScrollDelta({
+				const subDelta = computeVirtualSubAnchorDelta({
 					container: scrollContainer,
 					root: rootEl.value,
 					stickyInsetStart: stickyTop,
 				}, capturedSub);
 				if (subDelta !== 0) {
-					for (const [rowId, rowEl] of elements) {
-						const r = rowEl.getBoundingClientRect();
-						if (r.width > 0 || r.height > 0) layout.measure(rowId, r.height);
+					const ownerEl = elements.get(capturedSub.itemId);
+					if (ownerEl) {
+						const r = ownerEl.getBoundingClientRect();
+						if (r.width > 0 || r.height > 0) layout.measure(capturedSub.itemId, r.height);
 					}
 					measureRevision.value++;
 					applyContainerScrollDelta(subDelta);
@@ -529,15 +572,16 @@ watch(() => props.items, (items, previous = []) => {
 		nextTick(() => {
 			if (!active || !rootEl.value || isAnchoringSuppressed()) return;
 			const stickyTop = getStickyTop(rootEl.value, scrollContainer);
-			const subDelta = computeAnchorScrollDelta({
+			const subDelta = computeVirtualSubAnchorDelta({
 				container: scrollContainer,
 				root: rootEl.value,
 				stickyInsetStart: stickyTop,
 			}, savedSubAnchor);
 			if (subDelta !== 0) {
-				for (const [rowId, rowEl] of elements) {
-					const r = rowEl.getBoundingClientRect();
-					if (r.width > 0 || r.height > 0) layout.measure(rowId, r.height);
+				const ownerEl = elements.get(savedSubAnchor.itemId);
+				if (ownerEl) {
+					const r = ownerEl.getBoundingClientRect();
+					if (r.width > 0 || r.height > 0) layout.measure(savedSubAnchor.itemId, r.height);
 				}
 				measureRevision.value++;
 				applyContainerScrollDelta(subDelta);
@@ -685,7 +729,7 @@ function start() {
 					changed = layout.measure(m.id, m.height) || changed;
 				}
 				return changed || freshChanged;
-			}, rootRect);
+			}, rootRect, true);
 		} else if (freshChanged) {
 			updateViewport(rootRect);
 			measureRevision.value++;
@@ -706,6 +750,7 @@ function stop() {
 	active = false;
 	scrollDirty = false;
 	lastViewportTop = null;
+	preClampViewportTop = null;
 	if (fastScrollResetTimer != null) {
 		window.clearTimeout(fastScrollResetTimer);
 		fastScrollResetTimer = null;

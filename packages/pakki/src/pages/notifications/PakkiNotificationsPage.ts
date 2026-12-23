@@ -428,7 +428,6 @@ export function PakkiStreamingNotificationsTimeline({
 				const isNoteCard = ['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification;
 				const card = h('div', {
 					className: styles.item,
-					'data-scroll-anchor': sep ? undefined : notification.id,
 				},
 				isNoteCard
 					? h(PakkiNote, {
@@ -449,7 +448,6 @@ export function PakkiStreamingNotificationsTimeline({
 
 				return h('div', {
 					className: styles.sepGroup,
-					'data-scroll-anchor': notification.id,
 				},
 				h(PakkiDateSeparator, {
 					prevText: sep.prevText,

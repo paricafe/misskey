@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<div v-else ref="rootEl" :class="$style.root">
 		<MkVirtualList v-slot="{ item: notification, index: i }" :items="virtualItems" :estimatedHeight="120" :animate="prefer.s.animation" :class="$style.notifications">
-			<div :data-scroll-anchor="notification.id" :class="$style.item">
+			<div :class="$style.item">
 				<div v-if="rowSeparators[i]" :class="$style.date">
 					<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
 					<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
