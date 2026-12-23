@@ -1,0 +1,118 @@
+packages/backend/migration/1797400000000-OptimizeCoreAndAuxiliaryIndexes.js
+  c12c9b9abf15af24 1-236
+packages/backend/src/models/chat-game-models.ts
+  c12c9b9abf15af24 22
+packages/backend/src/models/Note.ts
+  c12c9b9abf15af24 15-18,40,42,44,74
+packages/backend/src/models/User.ts
+  c12c9b9abf15af24 37-38
+packages/backend/src/models/DriveFile.ts
+  c12c9b9abf15af24 38-40
+packages/backend/src/models/user-models.ts
+  c12c9b9abf15af24 79
+packages/backend/src/core/chart/core.ts
+  c12c9b9abf15af24 110,114,120,131,184,193,203,207,218,308,367,376
+packages/backend/src/models/social-models.ts
+  c12c9b9abf15af24 14,23
+packages/backend/migration/1797400000001-OptimizeChartUniqueIndexes.js
+  c12c9b9abf15af24 1-293
+packages/backend/src/models/index-migrations.test.ts
+  c12c9b9abf15af24 1-593
+packages/backend/src/models/UserProfile.ts
+  c12c9b9abf15af24 15-17,58
+packages/backend/src/core/chart/core.test.ts
+  c12c9b9abf15af24 1-188
+packages/backend/src/models/content-models.ts
+  c12c9b9abf15af24 44,47,58
+packages/backend/migration/1797400000002-OptimizeNotePartialCompositeIndexes.js
+  c12c9b9abf15af24 1-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "1a30be3008f9bcb7aa8e3e37554bfa394c8393c7",
+  "prompts": {
+    "c12c9b9abf15af24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a23a-170b-71f1-8a79-46f0c1a16388",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1517,
+      "total_deletions": 26,
+      "accepted_lines": 1517,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/models/chat-game-models.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/models/UserProfile.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/models/social-models.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/migration/1797400000002-OptimizeNotePartialCompositeIndexes.js": {
+          "additions": 171,
+          "accepted_lines": 171
+        },
+        "packages/backend/src/models/content-models.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/backend/migration/1797400000000-OptimizeCoreAndAuxiliaryIndexes.js": {
+          "additions": 236,
+          "accepted_lines": 236
+        },
+        "packages/backend/src/models/User.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/models/user-models.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/models/Note.ts": {
+          "additions": 8,
+          "deletions": 4,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/models/index-migrations.test.ts": {
+          "additions": 593,
+          "accepted_lines": 593
+        },
+        "packages/backend/src/models/system-models.ts": {
+          "deletions": 2
+        },
+        "packages/backend/src/core/chart/core.ts": {
+          "additions": 12,
+          "deletions": 10,
+          "accepted_lines": 12
+        },
+        "packages/backend/migration/1797400000001-OptimizeChartUniqueIndexes.js": {
+          "additions": 293,
+          "accepted_lines": 293
+        },
+        "packages/backend/src/models/DriveFile.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/core/chart/core.test.ts": {
+          "additions": 188,
+          "accepted_lines": 188
+        }
+      }
+    }
+  }
+}
