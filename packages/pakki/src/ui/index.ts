@@ -4,7 +4,7 @@
  */
 
 export * from './shared-gesture-state.js';
-export * from './virtual-list-layout.js';
+export * from '@@/js/virtual-list-layout.js';
 export * from './PakkiStickyContainer.js';
 export * from './PakkiButton.js';
 export * from './PakkiSwitch.js';

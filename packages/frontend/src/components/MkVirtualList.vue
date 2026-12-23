@@ -9,15 +9,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template v-for="{ item, index, gapBefore } in visibleItems" :key="item.id">
 		<div v-if="gapBefore > 0" aria-hidden="true" :style="{ height: `${gapBefore}px` }"></div>
 		<div
-		:ref="getItemRefCallback(item.id)"
-		:data-virtual-item="item.id"
-		:data-scroll-anchor="item.id"
-		:class="$style.item"
-		:style="{ paddingBottom: `${gap}px` }"
-		@focusin="focusedId = item.id"
-		@focusout="onFocusOut"
-	>
-		<slot :item="item" :index="index"></slot>
+			:ref="getItemRefCallback(item.id)"
+			:data-virtual-item="item.id"
+			:data-scroll-anchor="item.id"
+			:class="$style.item"
+			:style="{ paddingBottom: `${gap}px` }"
+			@focusin="focusedId = item.id"
+			@focusout="onFocusOut"
+		>
+			<slot :item="item" :index="index"></slot>
 		</div>
 	</template>
 	<div aria-hidden="true" :style="{ height: `${bottom}px` }"></div>
@@ -27,9 +27,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup generic="T extends { id: string }">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
-import { getScrollContainer } from '@@/js/scroll.js';
+import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
+import {
+	captureVisibleDomAnchor,
+	computeAnchorScrollDelta,
+} from '@@/js/dom-scroll-anchor.js';
+import { getScrollContainer, getStickyTop } from '@@/js/scroll.js';
+import { VirtualListLayout } from '@@/js/virtual-list-layout.js';
 import { focusOrScroll, isFocusable } from '@/utility/focus.js';
-import { VirtualListLayout } from '@/utility/virtual-list.js';
 
 const props = withDefaults(defineProps<{
 	items: T[];
@@ -177,13 +182,14 @@ async function onVirtualListFocus(event: Event) {
 const elements = new Map<string, HTMLElement>();
 const animations = new Map<HTMLElement, Animation>();
 const itemRefCallbacks = new Map<string, (el: Element | ComponentPublicInstance | null) => void>();
-const everInTopSpacer = new Set<string>();
-const freshFlowUntil = new Map<string, number>();
+const estimatedInScroll = new Set<string>();
+const initialFlowUntil = new Map<string, number>();
+let initialFlowFrame: number | null = null;
+let initialFlowTick = 0;
+let lastSubAnchor: DomScrollAnchor | null = null;
 let scrollContainer: HTMLElement | null = null;
 let observer: ResizeObserver | null = null;
 let frame: number | null = null;
-let freshFlowFrame: number | null = null;
-let freshFlowTick = 0;
 let scrollDirty = false;
 let active = false;
 let activated = false;
@@ -195,26 +201,6 @@ let lastViewportTop: number | null = null;
 let lastViewportTime = 0;
 let fastScrollResetTimer: number | null = null;
 let anchoringSuppressed = false;
-
-function cancelFreshFlowFrame(): void {
-	if (freshFlowFrame != null) {
-		window.cancelAnimationFrame(freshFlowFrame);
-		freshFlowFrame = null;
-	}
-}
-
-// Expire each item after 2 rAF ticks so Frame N's ResizeObserver (which runs after Frame N's rAF) still sees it.
-function scheduleFreshFlowStep(): void {
-	if (freshFlowFrame != null || freshFlowUntil.size === 0) return;
-	freshFlowFrame = window.requestAnimationFrame(() => {
-		freshFlowFrame = null;
-		freshFlowTick++;
-		for (const [id, expiry] of freshFlowUntil) {
-			if (expiry <= freshFlowTick) freshFlowUntil.delete(id);
-		}
-		if (freshFlowUntil.size > 0) scheduleFreshFlowStep();
-	});
-}
 
 function isAnchoringSuppressed(): boolean {
 	return props.suppressAnchoring || anchoringSuppressed;
@@ -229,6 +215,15 @@ function setAnchoringSuppressed(suppressed: boolean): void {
 	}
 }
 
+function snapshotHeights(): Map<string, number> {
+	return layout.snapshotHeights();
+}
+
+function restoreHeights(saved: Iterable<readonly [string, number]>): void {
+	layout.restoreHeights(saved);
+	measureRevision.value++;
+}
+
 function getItemRefCallback(id: string) {
 	let cb = itemRefCallbacks.get(id);
 	if (cb === undefined) {
@@ -236,6 +231,54 @@ function getItemRefCallback(id: string) {
 		itemRefCallbacks.set(id, cb);
 	}
 	return cb;
+}
+
+function recordEstimatedRange(limitIndex: number): void {
+	if (props.reversed || limitIndex <= 0) return;
+	const limit = Math.min(limitIndex, props.items.length);
+	for (let i = 0; i < limit; i++) {
+		const id = props.items[i]?.id;
+		if (id && !layout.hasMeasured(id)) {
+			estimatedInScroll.add(id);
+			initialFlowUntil.delete(id);
+		}
+	}
+}
+
+function cancelInitialFlowFrame(): void {
+	if (initialFlowFrame != null) {
+		window.cancelAnimationFrame(initialFlowFrame);
+		initialFlowFrame = null;
+	}
+}
+
+function scheduleInitialFlowStep(): void {
+	if (initialFlowFrame != null || initialFlowUntil.size === 0) return;
+	initialFlowFrame = window.requestAnimationFrame(() => {
+		initialFlowFrame = null;
+		initialFlowTick++;
+		for (const [id, expiry] of initialFlowUntil) {
+			if (expiry <= initialFlowTick) initialFlowUntil.delete(id);
+		}
+		if (initialFlowUntil.size > 0) scheduleInitialFlowStep();
+	});
+}
+
+function refreshSubAnchor(): void {
+	if (props.reversed || !active || !rootEl.value || isAnchoringSuppressed() || viewport.value.top <= 0) {
+		lastSubAnchor = null;
+		return;
+	}
+	if (rootEl.value.querySelector('[data-virtual-item] [data-scroll-anchor]') == null) {
+		lastSubAnchor = null;
+		return;
+	}
+	const stickyTop = getStickyTop(rootEl.value, scrollContainer);
+	lastSubAnchor = captureVisibleDomAnchor({
+		container: scrollContainer,
+		root: rootEl.value,
+		stickyInsetStart: stickyTop,
+	});
 }
 
 function updateViewport(knownRootRect?: DOMRect) {
@@ -267,6 +310,7 @@ function updateViewport(knownRootRect?: DOMRect) {
 		lastViewportTime = now;
 		viewport.value = { top: nextTop, height: nextHeight };
 	}
+	refreshSubAnchor();
 }
 
 function scheduleViewport() {
@@ -310,11 +354,14 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 			? -scrollContainer.scrollTop <= 0
 			: beforeTotalHeight - (top + viewport.value.height) <= 0
 	);
+	const stickyTop = !suppress && !props.reversed && rootEl.value
+		? getStickyTop(rootEl.value, scrollContainer)
+		: 0;
 	const anchor = suppress
 		? null
 		: (props.reversed
 			? (!pinnedAtReversedEdge ? layout.anchor(Math.max(0, top)) : null)
-			: (top > 0 ? layout.anchor(top) : null));
+			: (top > 0 ? layout.readingAnchor(top, stickyTop, viewport.value.height) : null));
 	if (change() === false) return;
 	measureRevision.value++;
 	if (suppress) return;
@@ -349,6 +396,9 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 	const position = anchor && layout.position(anchor);
 	const delta = position == null ? 0 : position - top;
 	if (delta !== 0) {
+		if (anchor != null) {
+			recordEstimatedRange(layout.indexOf(anchor.id));
+		}
 		viewport.value = { ...viewport.value, top: top + delta };
 		if (!active) {
 			if (!isAnchoringSuppressed()) {
@@ -374,19 +424,16 @@ function animateElement(el: HTMLElement, keyframes: Keyframe[]) {
 }
 
 watch(() => range.value.start, (start) => {
-	if (start <= 0) return;
-	const limit = Math.min(start, props.items.length);
-	for (let i = 0; i < limit; i++) {
-		everInTopSpacer.add(props.items[i].id);
-	}
+	recordEstimatedRange(start);
 }, { flush: 'sync' });
 
 watch(() => props.items, (items, previous = []) => {
 	if (items.length === 0) {
 		pendingDeactivatedScrollDelta = 0;
 		pendingActiveScrollDelta = 0;
-		everInTopSpacer.clear();
-		freshFlowUntil.clear();
+		estimatedInScroll.clear();
+		initialFlowUntil.clear();
+		lastSubAnchor = null;
 	}
 	const ids = new Array<string>(items.length);
 	let sameIds = items.length === previous.length && (items.length > 0 || listRevision.value > 0);
@@ -397,18 +444,43 @@ watch(() => props.items, (items, previous = []) => {
 			sameIds = false;
 		}
 	}
-	if (sameIds) return;
 
-	if (itemRefCallbacks.size > items.length || everInTopSpacer.size > items.length) {
+	if (sameIds) {
+		if (active && !props.reversed && !isAnchoringSuppressed() && lastSubAnchor != null && rootEl.value != null) {
+			const capturedSub = lastSubAnchor;
+			nextTick(() => {
+				if (!active || !rootEl.value || isAnchoringSuppressed()) return;
+				const stickyTop = getStickyTop(rootEl.value, scrollContainer);
+				const subDelta = computeAnchorScrollDelta({
+					container: scrollContainer,
+					root: rootEl.value,
+					stickyInsetStart: stickyTop,
+				}, capturedSub);
+				if (subDelta !== 0) {
+					for (const [rowId, rowEl] of elements) {
+						const r = rowEl.getBoundingClientRect();
+						if (r.width > 0 || r.height > 0) layout.measure(rowId, r.height);
+					}
+					measureRevision.value++;
+					if (scrollContainer) scrollContainer.scrollTop += subDelta;
+					else window.scrollBy(0, subDelta);
+					updateViewport();
+				}
+			});
+		}
+		return;
+	}
+
+	if (itemRefCallbacks.size > items.length || estimatedInScroll.size > items.length) {
 		const activeIds = new Set(ids);
 		for (const id of itemRefCallbacks.keys()) {
 			if (!activeIds.has(id)) itemRefCallbacks.delete(id);
 		}
-		for (const id of everInTopSpacer) {
-			if (!activeIds.has(id)) everInTopSpacer.delete(id);
+		for (const id of estimatedInScroll) {
+			if (!activeIds.has(id)) estimatedInScroll.delete(id);
 		}
-		for (const id of freshFlowUntil.keys()) {
-			if (!activeIds.has(id)) freshFlowUntil.delete(id);
+		for (const id of initialFlowUntil.keys()) {
+			if (!activeIds.has(id)) initialFlowUntil.delete(id);
 		}
 	}
 
@@ -422,10 +494,35 @@ watch(() => props.items, (items, previous = []) => {
 		}
 		cancelAnimations();
 	}
+	const savedSubAnchor = lastSubAnchor;
 	changeLayout(() => {
 		layout.update(ids);
 		listRevision.value++;
 	});
+	recordEstimatedRange(range.value.start);
+
+	if (active && !props.reversed && !isAnchoringSuppressed() && savedSubAnchor != null) {
+		nextTick(() => {
+			if (!active || !rootEl.value || isAnchoringSuppressed()) return;
+			const stickyTop = getStickyTop(rootEl.value, scrollContainer);
+			const subDelta = computeAnchorScrollDelta({
+				container: scrollContainer,
+				root: rootEl.value,
+				stickyInsetStart: stickyTop,
+			}, savedSubAnchor);
+			if (subDelta !== 0) {
+				for (const [rowId, rowEl] of elements) {
+					const r = rowEl.getBoundingClientRect();
+					if (r.width > 0 || r.height > 0) layout.measure(rowId, r.height);
+				}
+				measureRevision.value++;
+				if (scrollContainer) scrollContainer.scrollTop += subDelta;
+				else window.scrollBy(0, subDelta);
+				updateViewport();
+			}
+		});
+	}
+
 	if (!positions) return;
 	const prepended = new Set<string>();
 	for (let i = 0; i < prependCount; i++) {
@@ -472,15 +569,15 @@ function setItemElement(id: string, el: Element | ComponentPublicInstance | null
 	}
 	if (el instanceof HTMLElement) {
 		elements.set(id, el);
-		if (!props.reversed && !layout.hasMeasured(id) && !everInTopSpacer.has(id)) {
-			freshFlowUntil.set(id, freshFlowTick + 2);
-			if (active) scheduleFreshFlowStep();
+		if (!props.reversed && !layout.hasMeasured(id) && !estimatedInScroll.has(id)) {
+			initialFlowUntil.set(id, initialFlowTick + 2);
+			if (active) scheduleInitialFlowStep();
 		}
 		if (active) observer?.observe(el);
 	} else {
 		elements.delete(id);
 		itemRefCallbacks.delete(id);
-		freshFlowUntil.delete(id);
+		initialFlowUntil.delete(id);
 	}
 }
 
@@ -502,7 +599,10 @@ function start() {
 		const rootRect = rootEl.value.getBoundingClientRect();
 		if (rootRect.width > 0 || rootRect.height > 0) {
 			const top = viewport.value.top;
-			const anchor = !isAnchoringSuppressed() && top > 0 ? layout.anchor(top) : null;
+			const stickyTop = getStickyTop(rootEl.value, scrollContainer);
+			const anchor = !isAnchoringSuppressed() && top > 0
+				? layout.readingAnchor(top, stickyTop, viewport.value.height)
+				: null;
 			let changed = false;
 			for (const [id, el] of elements) {
 				const rect = el.getBoundingClientRect();
@@ -525,10 +625,15 @@ function start() {
 		if (!rootEl.value) return;
 		const rootRect = rootEl.value.getBoundingClientRect();
 		if (rootRect.width === 0 && rootRect.height === 0) return;
+		let containerResized = false;
 		let freshChanged = false;
 		const anchoredMeasures: { id: string; height: number }[] = [];
 		for (const entry of entries) {
 			const el = entry.target as HTMLElement;
+			if (el === rootEl.value || el === scrollContainer) {
+				containerResized = true;
+				continue;
+			}
 			const id = el.dataset.virtualItem;
 			if (!id) continue;
 			const borderBox = entry.borderBoxSize?.[0];
@@ -543,11 +648,11 @@ function start() {
 				height = rect.height;
 			}
 			if (width === 0 && height === 0) continue;
-			// Items mounted directly in DOM flow (never virtualized into topSpacer) already have
-			// their real height reflected in the live scroll position on initial measurement.
-			if (freshFlowUntil.delete(id) && !everInTopSpacer.has(id)) {
+			const creditedEstimate = estimatedInScroll.delete(id);
+			if (!props.reversed && initialFlowUntil.delete(id) && !creditedEstimate && !layout.hasMeasured(id)) {
 				freshChanged = layout.measure(id, height) || freshChanged;
 			} else {
+				initialFlowUntil.delete(id);
 				anchoredMeasures.push({ id, height });
 			}
 		}
@@ -563,10 +668,12 @@ function start() {
 		} else if (freshChanged) {
 			updateViewport(rootRect);
 			measureRevision.value++;
+		} else if (containerResized) {
+			updateViewport(rootRect);
 		}
 	});
 	for (const el of elements.values()) observer.observe(el);
-	if (freshFlowUntil.size > 0) scheduleFreshFlowStep();
+	if (initialFlowUntil.size > 0) scheduleInitialFlowStep();
 	observer.observe(rootEl.value);
 	if (scrollContainer) observer.observe(scrollContainer);
 	(scrollContainer ?? window).addEventListener('scroll', scheduleViewport, { passive: true });
@@ -590,8 +697,8 @@ function stop() {
 	window.removeEventListener('resize', scheduleViewport);
 	if (frame != null) window.cancelAnimationFrame(frame);
 	frame = null;
-	cancelFreshFlowFrame();
-	freshFlowUntil.clear();
+	cancelInitialFlowFrame();
+	initialFlowUntil.clear();
 	pendingActiveScrollDelta = 0;
 }
 
@@ -619,6 +726,8 @@ onBeforeUnmount(() => {
 
 defineExpose({
 	setAnchoringSuppressed,
+	snapshotHeights,
+	restoreHeights,
 });
 </script>
 

@@ -52,9 +52,7 @@ const calc = () => {
 };
 
 const observer = new ResizeObserver(() => {
-	window.setTimeout(() => {
-		calc();
-	}, 100);
+	calc();
 });
 
 onMounted(() => {

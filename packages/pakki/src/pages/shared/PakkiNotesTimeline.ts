@@ -25,6 +25,7 @@ import { PakkiResult } from './PakkiResult.js';
 import { computeDateSeparatorPair } from './use-pakki-paginator.js';
 import { usePakkiTimelineMotion } from './use-pakki-timeline-motion.js';
 import styles from './pakki-pages-shared.module.scss';
+import type { ScrollAxis } from '@@/js/dom-scroll-anchor.js';
 import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 import type { PakkiTimelineEntry } from '../../timeline/timeline-thread.js';
 import type { PakkiVirtualListProps } from '../../ui/PakkiVirtualList.js';
@@ -38,6 +39,7 @@ export type PakkiNotesTimelineProps = {
 	canSearch?: boolean;
 	pullToRefresh?: boolean;
 	direction?: 'down' | 'up';
+	scrollAxis?: ScrollAxis;
 	noGap?: boolean;
 	forceDisableInfiniteScroll?: boolean;
 	suspended?: boolean;
@@ -77,6 +79,7 @@ export function PakkiNotesTimeline({
 	canSearch = false,
 	pullToRefresh = true,
 	direction = 'down',
+	scrollAxis = 'normal',
 	noGap = false,
 	forceDisableInfiniteScroll = false,
 	suspended = false,
@@ -188,7 +191,8 @@ export function PakkiNotesTimeline({
 			items: entries,
 			snapshotRef: listSnapshot,
 			suspended,
-			reversed: direction === 'up',
+			reversed: scrollAxis === 'column-reverse',
+			anchorAtOrigin: direction === 'up',
 			gap: isPakkiUi && !noGap ? 12 : 0,
 			className: cx(styles.timelineRoot, noGap && styles.timelineRootNoGap),
 			renderItem: (entry, index) => h(TimelineRow, {

@@ -11,10 +11,15 @@ import {
 	useState,
 } from 'react';
 import { flushSync } from 'react-dom';
+import {
+	captureVisibleDomAnchor,
+	computeAnchorScrollDelta,
+} from '@@/js/dom-scroll-anchor.js';
+import { PakkiVirtualListLayout } from '@@/js/virtual-list-layout.js';
 import { Fragment, cx, h } from '../shell/h.js';
-import { PakkiVirtualListLayout } from './virtual-list-layout.js';
 import { getPakkiScrollContainer, getPakkiStickyBottom, getPakkiStickyTop } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
 import type { CSSProperties, FocusEvent, ReactNode, RefObject } from 'react';
 
 export type PakkiVirtualListItem = {
@@ -25,7 +30,7 @@ export type PakkiVirtualListSnapshot = {
 	layout: PakkiVirtualListLayout;
 	ids: readonly string[];
 	viewport: { top: number; height: number };
-	everInTopSpacer?: ReadonlySet<string>;
+	estimatedInScroll?: ReadonlySet<string>;
 };
 
 export type PakkiVirtualListProps<T extends PakkiVirtualListItem = PakkiVirtualListItem> = {
@@ -35,6 +40,7 @@ export type PakkiVirtualListProps<T extends PakkiVirtualListItem = PakkiVirtualL
 	overscan?: number;
 	gap?: number;
 	reversed?: boolean;
+	anchorAtOrigin?: boolean;
 	suspended?: boolean;
 	renderItem: (item: T, index: number) => ReactNode;
 	className?: string;
@@ -54,6 +60,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	overscan = 900,
 	gap = 0,
 	reversed = false,
+	anchorAtOrigin = false,
 	suspended = false,
 	renderItem,
 	className,
@@ -67,6 +74,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const [layout] = useState(() => saved?.layout ?? new PakkiVirtualListLayout(estimatedHeight + gap));
 	const lastIdsRef = useRef<readonly string[]>(saved?.ids ?? []);
 	const pendingScrollAdjustRef = useRef<{ delta: number; reversedMode: boolean } | null>(null);
+	const lastSubAnchorRef = useRef<DomScrollAnchor | null>(null);
 	const itemsRef = useRef(items);
 	itemsRef.current = items;
 
@@ -75,13 +83,12 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		top: saved?.viewport.top ?? 0,
 		height: saved?.viewport.height ?? (typeof window !== 'undefined' ? window.innerHeight : 900),
 	});
-	// Restore the measured reading window first. The scheduled measurement below fills in offscreen rows.
 	const resuming = useRef(Boolean(saved));
 	const [range, setRange] = useState(() => layout.range(viewportRef.current.top, viewportRef.current.height, saved ? 0 : overscan));
 	const rangeRef = useRef(range);
-	const everInTopSpacerRef = useRef<Set<string> | null>(null);
-	if (everInTopSpacerRef.current == null) {
-		const initialSet = new Set<string>(saved?.everInTopSpacer);
+	const estimatedInScrollRef = useRef<Set<string> | null>(null);
+	if (estimatedInScrollRef.current == null) {
+		const initialSet = new Set<string>(saved?.estimatedInScroll);
 		if (!reversed && range.start > 0) {
 			const limit = Math.min(range.start, items.length);
 			for (let i = 0; i < limit; i++) {
@@ -89,69 +96,88 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				if (id && !layout.hasMeasured(id)) initialSet.add(id);
 			}
 		}
-		everInTopSpacerRef.current = initialSet;
+		estimatedInScrollRef.current = initialSet;
 	}
-	const freshFlowUntilRef = useRef(new Map<string, number>());
-	const freshFlowTickRef = useRef(0);
-	const freshFlowRafRef = useRef<number | null>(null);
+	const initialFlowUntilRef = useRef(new Map<string, number>());
+	const initialFlowTickRef = useRef(0);
+	const initialFlowRafRef = useRef<number | null>(null);
 
-	const recordTopSpacerItems = useCallback((start: number) => {
-		if (reversed || start <= 0) return;
+	const cancelInitialFlowStep = useCallback(() => {
+		if (initialFlowRafRef.current != null && typeof window !== 'undefined') {
+			window.cancelAnimationFrame(initialFlowRafRef.current);
+			initialFlowRafRef.current = null;
+		}
+	}, []);
+
+	const scheduleInitialFlowStep = useCallback(() => {
+		if (initialFlowRafRef.current != null || initialFlowUntilRef.current.size === 0 || typeof window === 'undefined') return;
+		initialFlowRafRef.current = window.requestAnimationFrame(() => {
+			initialFlowRafRef.current = null;
+			initialFlowTickRef.current += 1;
+			const nowTick = initialFlowTickRef.current;
+			for (const [id, expiry] of initialFlowUntilRef.current) {
+				if (expiry <= nowTick) initialFlowUntilRef.current.delete(id);
+			}
+			if (initialFlowUntilRef.current.size > 0) scheduleInitialFlowStep();
+		});
+	}, []);
+
+	const recordEstimatedItems = useCallback((limitIndex: number) => {
+		if (reversed || limitIndex <= 0) return;
 		const cur = itemsRef.current;
-		const limit = Math.min(start, cur.length);
-		const set = everInTopSpacerRef.current!;
+		const limit = Math.min(limitIndex, cur.length);
+		const set = estimatedInScrollRef.current!;
 		for (let i = 0; i < limit; i++) {
 			const id = cur[i]?.id;
 			if (id && !layout.hasMeasured(id)) {
 				set.add(id);
+				initialFlowUntilRef.current.delete(id);
 			}
 		}
 	}, [layout, reversed]);
 
-	const cancelFreshFlowStep = useCallback(() => {
-		if (freshFlowRafRef.current != null && typeof window !== 'undefined') {
-			window.cancelAnimationFrame(freshFlowRafRef.current);
-			freshFlowRafRef.current = null;
+	const refreshSubAnchor = useCallback(() => {
+		const root = rootRef.current;
+		if (reversed || !root || viewportRef.current.top <= 0) {
+			lastSubAnchorRef.current = null;
+			return;
 		}
-	}, []);
-
-	// Expire each item after 2 rAF ticks so Frame N's ResizeObserver (after Frame N's rAF) still sees it.
-	const scheduleFreshFlowStep = useCallback(() => {
-		if (freshFlowRafRef.current != null || freshFlowUntilRef.current.size === 0 || typeof window === 'undefined') return;
-		freshFlowRafRef.current = window.requestAnimationFrame(() => {
-			freshFlowRafRef.current = null;
-			freshFlowTickRef.current += 1;
-			const nowTick = freshFlowTickRef.current;
-			for (const [id, expiry] of freshFlowUntilRef.current) {
-				if (expiry <= nowTick) freshFlowUntilRef.current.delete(id);
-			}
-			if (freshFlowUntilRef.current.size > 0) scheduleFreshFlowStep();
+		if (root.querySelector('[data-virtual-item] [data-scroll-anchor]') == null) {
+			lastSubAnchorRef.current = null;
+			return;
+		}
+		const container = scrollContainerRef.current;
+		const stickyTop = getPakkiStickyTop(root, container);
+		lastSubAnchorRef.current = captureVisibleDomAnchor({
+			container,
+			root,
+			stickyInsetStart: stickyTop,
 		});
-	}, []);
+	}, [reversed]);
 
-	// The return snapshot shares the live viewport, even when no row enters or leaves the window.
 	const updateViewport = useCallback((
 		top: number,
 		height: number,
 		layoutChanged = false,
 		overscanOverride?: number | { before: number; after: number },
-	) => {
+	): boolean => {
 		viewportRef.current.top = top;
 		viewportRef.current.height = height;
 		const next = layout.range(top, height, overscanOverride ?? overscan);
-		recordTopSpacerItems(next.start);
+		recordEstimatedItems(next.start);
 		const prev = rangeRef.current;
 		if (next.start === prev.start && next.end === prev.end) {
 			if (!layoutChanged || (next.top === prev.top && next.bottom === prev.bottom)) {
 				if (layoutChanged && !reversed && next.start > 0 && rootRef.current && style?.minHeight == null) {
 					rootRef.current.style.minHeight = `${layout.totalHeight}px`;
 				}
-				return;
+				return false;
 			}
 		}
 		rangeRef.current = next;
 		setRange(next);
-	}, [layout, overscan, recordTopSpacerItems, reversed, style?.minHeight]);
+		return true;
+	}, [layout, overscan, recordEstimatedItems, reversed, style?.minHeight]);
 
 	const readLiveViewport = useCallback(() => {
 		const root = rootRef.current;
@@ -178,35 +204,50 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 
 	const measureViewport = useCallback(() => {
 		const live = readLiveViewport();
-		if (live.hasRealLayout) updateViewport(live.top, live.height);
-	}, [readLiveViewport, updateViewport]);
+		if (live.hasRealLayout) {
+			updateViewport(live.top, live.height);
+			refreshSubAnchor();
+		}
+	}, [readLiveViewport, refreshSubAnchor, updateViewport]);
 
-	const applyLayoutWithAnchor = useCallback((mutateLayout: () => boolean, syncScroll: boolean) => {
+	const applyScrollDeltaNow = useCallback((delta: number, isReversedMode: boolean) => {
+		const container = scrollContainerRef.current;
+		if (isReversedMode) {
+			if (container) {
+				container.scrollTop -= delta;
+			} else {
+				window.scrollBy(0, -delta);
+			}
+		} else if (container) {
+			container.scrollTop += delta;
+		} else {
+			window.scrollBy(0, delta);
+		}
+	}, []);
+
+	const applyLayoutWithAnchor = useCallback((
+		mutateLayout: () => boolean,
+		syncScroll: boolean,
+		allowOriginAnchor = false,
+	) => {
 		const live = readLiveViewport();
+		const root = rootRef.current;
+		const container = scrollContainerRef.current;
 		const beforeTotalHeight = layout.totalHeight;
-		const preserveAnchor = reversed || live.top > 0;
-		const anchor = preserveAnchor ? layout.anchor(Math.max(0, live.top)) : null;
+		const stickyTop = !reversed && root ? getPakkiStickyTop(root, container) : 0;
+		const preserveAnchor = reversed || live.top > 0 || allowOriginAnchor;
+		const clampedLiveTop = Math.max(0, live.top);
+		const anchor = preserveAnchor
+			? (reversed
+				? layout.anchor(clampedLiveTop)
+				: layout.readingAnchor(clampedLiveTop, stickyTop, live.height))
+			: null;
 
 		const changed = mutateLayout();
 		if (!changed) return;
 
 		const afterTotalHeight = layout.totalHeight;
 		const position = anchor ? layout.position(anchor) : null;
-		const container = scrollContainerRef.current;
-
-		const adjustScrollNow = (delta: number, isReversedMode: boolean) => {
-			if (isReversedMode) {
-				if (container) {
-					container.scrollTop -= delta;
-				} else {
-					window.scrollBy(0, -delta);
-				}
-			} else if (container) {
-				container.scrollTop += delta;
-			} else {
-				window.scrollBy(0, delta);
-			}
-		};
 
 		let nextTop = live.top;
 		if (reversed) {
@@ -219,61 +260,95 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 					nextTop = Math.max(0, live.top + heightDelta);
 				}
 			} else if (position != null) {
-				const beforeBottom = beforeTotalHeight - Math.max(0, live.top);
+				const beforeBottom = beforeTotalHeight - clampedLiveTop;
 				const afterBottom = afterTotalHeight - position;
 				const delta = afterBottom - beforeBottom;
 				if (delta !== 0) {
 					nextTop = Math.max(0, live.top + delta);
 					if (syncScroll) {
 						pendingScrollAdjustRef.current = null;
-						adjustScrollNow(delta, true);
+						applyScrollDeltaNow(delta, true);
 					} else {
 						pendingScrollAdjustRef.current = { delta, reversedMode: true };
 					}
 				}
 			}
 		} else if (position != null) {
-			const delta = position - live.top;
+			const delta = position - clampedLiveTop;
 			if (Math.abs(delta) > 0.5) {
+				if (anchor != null) {
+					recordEstimatedItems(layout.indexOf(anchor.id));
+				}
 				nextTop = live.top + delta;
 				if (syncScroll) {
 					pendingScrollAdjustRef.current = null;
-					adjustScrollNow(delta, false);
+					applyScrollDeltaNow(delta, false);
 				} else {
 					pendingScrollAdjustRef.current = { delta, reversedMode: false };
 				}
 			}
 		}
-		updateViewport(nextTop, live.height, true);
-	}, [layout, readLiveViewport, reversed, updateViewport]);
+		const didSetRange = updateViewport(nextTop, live.height, true);
+		if (!syncScroll && !didSetRange && pendingScrollAdjustRef.current != null) {
+			const pending = pendingScrollAdjustRef.current;
+			pendingScrollAdjustRef.current = null;
+			applyScrollDeltaNow(pending.delta, pending.reversedMode);
+			measureViewport();
+		}
+	}, [applyScrollDeltaNow, layout, measureViewport, readLiveViewport, recordEstimatedItems, reversed, updateViewport]);
 
 	useLayoutEffect(() => {
 		if (suspended) return;
 		const nextIds = items.map((item) => item.id);
 		const prevIds = lastIdsRef.current;
+		const hadPrevItems = prevIds.length > 0;
 		const sameIds = prevIds.length === nextIds.length && prevIds.every((id, i) => id === nextIds[i]);
-		if (sameIds) return;
+		const savedSubAnchor = lastSubAnchorRef.current;
 
-		if (nextIds.length === 0) {
-			everInTopSpacerRef.current?.clear();
-			freshFlowUntilRef.current.clear();
-		} else if ((everInTopSpacerRef.current?.size ?? 0) > nextIds.length || freshFlowUntilRef.current.size > nextIds.length) {
-			const activeSet = new Set(nextIds);
-			for (const id of everInTopSpacerRef.current!) {
-				if (!activeSet.has(id)) everInTopSpacerRef.current!.delete(id);
+		if (!sameIds) {
+			if (nextIds.length === 0) {
+				estimatedInScrollRef.current?.clear();
+				initialFlowUntilRef.current.clear();
+				lastSubAnchorRef.current = null;
+			} else if ((estimatedInScrollRef.current?.size ?? 0) > nextIds.length || initialFlowUntilRef.current.size > nextIds.length) {
+				const activeSet = new Set(nextIds);
+				for (const id of estimatedInScrollRef.current!) {
+					if (!activeSet.has(id)) estimatedInScrollRef.current!.delete(id);
+				}
+				for (const id of initialFlowUntilRef.current.keys()) {
+					if (!activeSet.has(id)) initialFlowUntilRef.current.delete(id);
+				}
 			}
-			for (const id of freshFlowUntilRef.current.keys()) {
-				if (!activeSet.has(id)) freshFlowUntilRef.current.delete(id);
-			}
+
+			lastIdsRef.current = nextIds;
+			applyLayoutWithAnchor(() => {
+				layout.update(nextIds);
+				return true;
+			}, false, anchorAtOrigin && hadPrevItems);
+			recordEstimatedItems(rangeRef.current.start);
 		}
 
-		lastIdsRef.current = nextIds;
-		applyLayoutWithAnchor(() => {
-			layout.update(nextIds);
-			return true;
-		}, false);
-		recordTopSpacerItems(rangeRef.current.start);
-	}, [applyLayoutWithAnchor, items, layout, recordTopSpacerItems, suspended]);
+		if (!reversed && savedSubAnchor != null && rootRef.current != null && pendingScrollAdjustRef.current == null) {
+			const container = scrollContainerRef.current;
+			const stickyTop = getPakkiStickyTop(rootRef.current, container);
+			const subDelta = computeAnchorScrollDelta({
+				container,
+				root: rootRef.current,
+				stickyInsetStart: stickyTop,
+			}, savedSubAnchor);
+			if (subDelta !== 0) {
+				for (const [rowId, rowEl] of itemElsRef.current) {
+					const r = rowEl.getBoundingClientRect();
+					if (r.width > 0 || r.height > 0) {
+						layout.measure(rowId, r.height);
+					}
+				}
+				applyScrollDeltaNow(subDelta, false);
+				measureViewport();
+			}
+		}
+		refreshSubAnchor();
+	}, [anchorAtOrigin, applyLayoutWithAnchor, applyScrollDeltaNow, items, layout, measureViewport, recordEstimatedItems, refreshSubAnchor, reversed, suspended]);
 
 	useLayoutEffect(() => {
 		if (!snapshotRef) return;
@@ -281,7 +356,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			layout,
 			ids: lastIdsRef.current,
 			viewport: viewportRef.current,
-			everInTopSpacer: everInTopSpacerRef.current ?? undefined,
+			estimatedInScroll: estimatedInScrollRef.current ?? undefined,
 		};
 		return () => { snapshotRef.current = null; };
 	}, [layout, snapshotRef, range]);
@@ -289,8 +364,8 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	useLayoutEffect(() => {
 		if (suspended) {
 			pendingScrollAdjustRef.current = null;
-			cancelFreshFlowStep();
-			freshFlowUntilRef.current.clear();
+			cancelInitialFlowStep();
+			initialFlowUntilRef.current.clear();
 			if (overscan && !reversed && range.end > range.start) {
 				const { top, height } = viewportRef.current;
 				const windowRange = layout.range(top, height, 0);
@@ -305,21 +380,10 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		const pending = pendingScrollAdjustRef.current;
 		if (pending) {
 			pendingScrollAdjustRef.current = null;
-			const container = scrollContainerRef.current;
-			if (pending.reversedMode) {
-				if (container) {
-					container.scrollTop -= pending.delta;
-				} else {
-					window.scrollBy(0, -pending.delta);
-				}
-			} else if (container) {
-				container.scrollTop += pending.delta;
-			} else {
-				window.scrollBy(0, pending.delta);
-			}
+			applyScrollDeltaNow(pending.delta, pending.reversedMode);
 			measureViewport();
 		}
-	}, [cancelFreshFlowStep, layout, measureViewport, overscan, range, reversed, suspended]);
+	}, [applyScrollDeltaNow, cancelInitialFlowStep, items, layout, measureViewport, overscan, range, reversed, suspended]);
 
 	useEffect(() => {
 		const root = rootRef.current;
@@ -336,7 +400,6 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			});
 		};
 		if (resuming.current) {
-			// The router restores the shell after the new content is mounted.
 			resuming.current = false;
 			scheduleMeasure();
 		} else {
@@ -345,7 +408,6 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 
 		const scrollTarget = scrollContainer ?? window;
 		const onScroll = () => {
-			// Scrollbar jumps can skip every overscanned row before the next paint.
 			const prevTop = viewportRef.current.top;
 			const live = readLiveViewport();
 			if (!live.hasRealLayout) return;
@@ -356,9 +418,10 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			const missed = (start > 0 && live.top < startOffset) ||
 				(end < totalItems && live.top + live.height > endOffset);
 			if (missed) {
-				// Mount only the visible rows synchronously so large jumps stay within a single frame,
-				// then refill the overscan buffer on the next animation frame.
-				flushSync(() => updateViewport(live.top, live.height, false, 0));
+				flushSync(() => {
+					updateViewport(live.top, live.height, false, 0);
+				});
+				refreshSubAnchor();
 				if (overscan > 0) scheduleMeasure();
 				return;
 			}
@@ -374,10 +437,13 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				(end < totalItems && endOffset - (live.top + live.height) < edgeMargin)
 			);
 			if (nearEdge) {
-				flushSync(() => updateViewport(live.top, live.height, false, directionalOverscan));
+				flushSync(() => {
+					updateViewport(live.top, live.height, false, directionalOverscan);
+				});
 			} else {
 				updateViewport(live.top, live.height, false, directionalOverscan);
 			}
+			refreshSubAnchor();
 		};
 		const onWindowResize = () => {
 			if (root.closest('[aria-hidden="true"], [inert]')) return;
@@ -391,7 +457,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				let viewportNeedsMeasure = false;
 				let freshChanged = false;
 				const anchoredMeasures: Array<{ id: string; height: number }> = [];
-				const topSet = everInTopSpacerRef.current!;
+				const estSet = estimatedInScrollRef.current!;
 				for (const entry of entries) {
 					const target = entry.target as HTMLElement;
 					if (target === root || target === scrollContainer) {
@@ -403,11 +469,11 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 					const size = entry.borderBoxSize?.[0];
 					const rect = size ? { width: size.inlineSize, height: size.blockSize } : target.getBoundingClientRect();
 					if (rect.width === 0 && rect.height === 0) continue;
-					// Items mounted directly in DOM flow (never virtualized in topSpacer) already have
-					// their real height reflected in the live scroll position on initial measurement.
-					if (!reversed && freshFlowUntilRef.current.delete(id) && !topSet.has(id)) {
+					const creditedEstimate = estSet.delete(id);
+					if (!reversed && initialFlowUntilRef.current.delete(id) && !creditedEstimate && !layout.hasMeasured(id)) {
 						if (layout.measure(id, rect.height)) freshChanged = true;
 					} else {
+						initialFlowUntilRef.current.delete(id);
 						anchoredMeasures.push({ id, height: rect.height });
 					}
 				}
@@ -419,10 +485,12 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 						}
 						return changed || freshChanged;
 					}, true);
+					refreshSubAnchor();
 				} else if (freshChanged) {
 					const live = readLiveViewport();
 					if (live.hasRealLayout) {
 						updateViewport(live.top, live.height, true);
+						refreshSubAnchor();
 					}
 				}
 				if (viewportNeedsMeasure && !anchoredMeasures.length && !freshChanged) measureViewport();
@@ -436,8 +504,8 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			for (const el of itemElsRef.current.values()) {
 				ro.observe(el);
 			}
-			if (freshFlowUntilRef.current.size > 0) {
-				scheduleFreshFlowStep();
+			if (initialFlowUntilRef.current.size > 0) {
+				scheduleInitialFlowStep();
 			}
 		}
 
@@ -477,7 +545,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 
 		return () => {
 			if (rafId != null) window.cancelAnimationFrame(rafId);
-			cancelFreshFlowStep();
+			cancelInitialFlowStep();
 			scrollTarget.removeEventListener('scroll', onScroll);
 			window.removeEventListener('resize', onWindowResize);
 			root.removeEventListener('virtual-list-focus', onVirtualListFocus);
@@ -486,7 +554,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				resizeObserverRef.current = null;
 			}
 		};
-	}, [applyLayoutWithAnchor, cancelFreshFlowStep, layout, measureViewport, overscan, readLiveViewport, reversed, scheduleFreshFlowStep, suspended, updateViewport]);
+	}, [applyLayoutWithAnchor, cancelInitialFlowStep, layout, measureViewport, overscan, readLiveViewport, refreshSubAnchor, reversed, scheduleInitialFlowStep, suspended, updateViewport]);
 
 	const handleRowFocusOut = useCallback((el: HTMLDivElement, ev: FocusEvent<HTMLDivElement>) => {
 		const related = ev.relatedTarget;
@@ -499,27 +567,25 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		if (!el) return;
 		const id = el.dataset.virtualItem!;
 		itemElsRef.current.set(id, el);
-		if (!reversed && !layout.hasMeasured(id) && !everInTopSpacerRef.current!.has(id)) {
-			freshFlowUntilRef.current.set(id, freshFlowTickRef.current + 2);
-			scheduleFreshFlowStep();
+		if (!reversed && !layout.hasMeasured(id) && !estimatedInScrollRef.current!.has(id)) {
+			initialFlowUntilRef.current.set(id, initialFlowTickRef.current + 2);
+			scheduleInitialFlowStep();
 		}
 		resizeObserverRef.current?.observe(el);
 		return () => {
 			resizeObserverRef.current?.unobserve(el);
 			itemElsRef.current.delete(id);
-			freshFlowUntilRef.current.delete(id);
+			initialFlowUntilRef.current.delete(id);
 		};
-	}, [layout, reversed, scheduleFreshFlowStep]);
+	}, [layout, reversed, scheduleInitialFlowStep]);
 
 	if (suspended) return null;
 
 	const visibleRows: VisibleRow<T>[] = [];
-	// The measured window still belongs to the old IDs until the layout effect. Keep a short
-	// list mounted when a prepend shifts its last card past the previous end for one render.
 	const previous = lastIdsRef.current;
 	const added = items.length - previous.length;
 	const prepending = added > 0 && range.start === 0 && range.end === previous.length &&
-		previous.length > 0 && items[added].id === previous[0];
+		previous.length > 0 && items[added]?.id === previous[0];
 	const end = prepending
 		? Math.min(items.length, range.end + Math.ceil((viewportRef.current.height + overscan) / Math.max(1, estimatedHeight + gap)))
 		: range.end;
@@ -565,10 +631,8 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		'data-virtual-list': '',
 		'data-total-items': String(items.length),
 		className: cx(styles.virtualListRoot, className),
-		// Preserve the scroll extent while React removes the old rows and updates the spacers.
 		style: !reversed && range.start > 0 ? { minHeight: layout.totalHeight, ...style } : style,
 	},
-	// Removing a tall leading spacer even briefly clamps WebKit's scroll position.
 	(visibleRows[0]?.gapBefore ?? 0) > 0 && h('div', {
 		'aria-hidden': true,
 		className: styles.virtualListSpacer,

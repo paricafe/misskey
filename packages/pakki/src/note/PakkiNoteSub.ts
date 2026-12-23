@@ -175,6 +175,7 @@ export function PakkiNoteSub({
 		className: cx(styles.subMain, showThreadLine && styles.connected),
 		'data-pakki-profile-source': '',
 		'data-pakki-profile-note': note.id,
+		'data-scroll-anchor': note.id,
 		onClickCapture: mock || !isPakkiUi ? undefined : (ev: ReactMouseEvent<HTMLElement>) =>
 			capturePakkiNote(ev, note, Boolean(noteCtx?.noteClickToOpen)),
 	},

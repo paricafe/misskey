@@ -112,6 +112,7 @@ export function PakkiNoteBody({
 		ref: floating ? undefined : ctrl.articleElRef,
 		'data-pakki-reaction-origin': !floating && embeddedInThread ? 'true' : undefined,
 		'data-pakki-profile-note': ctrl.rawNote.id,
+		'data-scroll-anchor': !floating && embeddedInThread ? ctrl.rawNote.id : undefined,
 		onClickCapture: floating || mock || !ctrl.isPakkiUi ? undefined : (ev: ReactMouseEvent<HTMLElement>) =>
 			capturePakkiNote(ev, ctrl.appearNote.id, Boolean(ctrl.noteCtx?.noteClickToOpen)),
 		'data-pakki-drawer-live-root': floating && embeddedInThread ? 'true' : undefined,

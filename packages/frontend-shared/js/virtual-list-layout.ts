@@ -167,6 +167,27 @@ export class VirtualListLayout {
 		return { id: this.ids[index], offset: top - this.offset(index) };
 	}
 
+	public readingAnchor(
+		top: number,
+		stickyInsetStart = 0,
+		viewportHeight = 0,
+	): VirtualListAnchor | null {
+		if (this.ids.length === 0) return null;
+		const safeSticky = Math.max(0, stickyInsetStart);
+		const clampedTop = Math.max(0, top);
+		const readingTop = clampedTop + safeSticky;
+		const index = Math.min(this.ids.length - 1, this.indexAt(readingTop));
+		const rowStart = this.offset(index);
+		if (safeSticky > 0 && rowStart < readingTop && index + 1 < this.ids.length) {
+			const nextStart = this.offset(index + 1);
+			const viewportBottom = Math.max(readingTop, clampedTop + Math.max(0, viewportHeight));
+			if (nextStart < viewportBottom) {
+				return { id: this.ids[index + 1], offset: clampedTop - nextStart };
+			}
+		}
+		return { id: this.ids[index], offset: clampedTop - rowStart };
+	}
+
 	public position(anchor: VirtualListAnchor): number | null {
 		const index = this.indices.get(anchor.id);
 		return index == null ? null : this.offset(index) + anchor.offset;
