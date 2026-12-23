@@ -142,3 +142,45 @@ test('MkPagination keeps the load-more button mounted in-place while fetchingOld
 	expect((view.getByRole('button') as HTMLButtonElement).disabled).toBe(false);
 	expect(appear).toHaveBeenCalledTimes(2);
 });
+
+test('MkPagination pauses downward order=oldest fetchNewer on 429 or duplicate stalled cursor instead of infinite looping', async () => {
+	api.mockResolvedValueOnce(page('01'))
+		.mockRejectedValueOnce(rateLimitError)
+		.mockResolvedValueOnce(page('01'))
+		.mockResolvedValueOnce(page('02'));
+	const paginator = new Paginator('notes/search-by-tag', {
+		order: 'oldest',
+		initialDirection: 'newer',
+		params: { tag: 'test' },
+	});
+	const appear = vi.fn<(_element: HTMLElement, binding: DirectiveBinding<(() => void) | null>) => void>();
+	const view = render(MkPagination, {
+		props: { paginator, direction: 'down' },
+		global: {
+			directives: { appear: { mounted: appear } },
+			stubs: { MkLoading: true, MkError: true, MkResult: true },
+		},
+	});
+
+	await view.findByRole('button');
+	appear.mock.lastCall?.[1].value?.();
+	await waitFor(() => {
+		expect(paginator.fetchNewerFailed.value).toBe(true);
+		expect(appear.mock.lastCall?.[1].value).toBeNull();
+	});
+	expect(api).toHaveBeenCalledTimes(2);
+
+	await fireEvent.click(view.getByRole('button'));
+	await waitFor(() => {
+		expect(api).toHaveBeenCalledTimes(3);
+		expect(paginator.fetchingNewer.value).toBe(false);
+		expect(paginator.fetchNewerFailed.value).toBe(true);
+		expect(appear.mock.lastCall?.[1].value).toBeNull();
+	});
+
+	await fireEvent.click(view.getByRole('button'));
+	await waitFor(() => {
+		expect(paginator.fetchNewerFailed.value).toBe(false);
+		expect(paginator.items.value.map((x) => x.id)).toEqual(['01', '02']);
+	});
+});

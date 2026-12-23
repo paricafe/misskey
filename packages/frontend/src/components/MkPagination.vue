@@ -27,7 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div v-if="direction === 'up' || direction === 'both'" v-show="upButtonVisible" :class="$style.moreWrap">
 					<div
 						v-if="!upButtonLoading"
-						v-appear="shouldEnableInfiniteScroll && !upButtonOlderFetchFailed ? onUpButtonAppear : null"
+						v-appear="shouldEnableInfiniteScroll && !upButtonFetchFailed ? onUpButtonAppear : null"
 						aria-hidden="true"
 						:class="$style.sentinel"
 					></div>
@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div v-if="direction === 'down' || direction === 'both'" v-show="downButtonVisible" :class="$style.moreWrap">
 					<div
 						v-if="!downButtonLoading"
-						v-appear="shouldEnableInfiniteScroll && !downButtonOlderFetchFailed ? onDownButtonAppear : null"
+						v-appear="shouldEnableInfiniteScroll && !downButtonFetchFailed ? onDownButtonAppear : null"
 						aria-hidden="true"
 						:class="$style.sentinel"
 					></div>
@@ -132,10 +132,14 @@ const upButtonVisible = computed(() => {
 const upButtonLoading = computed(() => {
 	return props.paginator.order.value === 'oldest' ? props.paginator.fetchingOlder.value : props.paginator.fetchingNewer.value;
 });
-const upButtonOlderFetchFailed = computed(() => props.paginator.order.value === 'oldest' && props.paginator.fetchOlderFailed.value);
+const upButtonFetchFailed = computed(() => {
+	return props.paginator.order.value === 'oldest'
+		? props.paginator.fetchOlderFailed.value
+		: Boolean(props.paginator.fetchNewerFailed?.value);
+});
 
 function onUpButtonAppear() {
-	if (upButtonOlderFetchFailed.value) return;
+	if (upButtonFetchFailed.value) return;
 	upButtonClick();
 }
 
@@ -153,10 +157,14 @@ const downButtonVisible = computed(() => {
 const downButtonLoading = computed(() => {
 	return props.paginator.order.value === 'oldest' ? props.paginator.fetchingNewer.value : props.paginator.fetchingOlder.value;
 });
-const downButtonOlderFetchFailed = computed(() => props.paginator.order.value !== 'oldest' && props.paginator.fetchOlderFailed.value);
+const downButtonFetchFailed = computed(() => {
+	return props.paginator.order.value === 'oldest'
+		? Boolean(props.paginator.fetchNewerFailed?.value)
+		: props.paginator.fetchOlderFailed.value;
+});
 
 function onDownButtonAppear() {
-	if (downButtonOlderFetchFailed.value) return;
+	if (downButtonFetchFailed.value) return;
 	downButtonClick();
 }
 

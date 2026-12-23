@@ -12,7 +12,7 @@ import { host } from '@@/js/config.js';
 import { parseMfmCached } from '@@/js/mfm-renderer.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
-import { checkWordMute } from '@/utility/check-word-mute.js';
+import { checkNoteWordMute, checkWordMute } from '@/utility/check-word-mute.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import * as sound from '@/utility/sound.js';
 import * as os from '@/os.js';
@@ -106,24 +106,7 @@ export type NoteViewState = {
 	mediaHidden: Map<string, boolean>;
 };
 
-export function checkNoteWordMute(
-	noteToCheck: Misskey.entities.Note,
-	user: typeof $i,
-	mutedWords: Array<string | string[]> | null,
-): WordMuteResult {
-	if (mutedWords != null) {
-		const result = checkWordMute(noteToCheck, user, mutedWords);
-		if (Array.isArray(result)) return result;
-
-		const replyResult = noteToCheck.reply && checkWordMute(noteToCheck.reply, user, mutedWords);
-		if (Array.isArray(replyResult)) return replyResult;
-
-		const renoteResult = noteToCheck.renote && checkWordMute(noteToCheck.renote, user, mutedWords);
-		if (Array.isArray(renoteResult)) return renoteResult;
-	}
-
-	return false;
-}
+export { checkNoteWordMute };
 
 export function checkBuiltinSoftMute(
 	noteToCheck: Misskey.entities.Note,

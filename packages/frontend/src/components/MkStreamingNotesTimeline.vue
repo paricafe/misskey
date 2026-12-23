@@ -46,17 +46,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 				<MkNote v-else :class="$style.note" :note="note" :withHardMute="true" :data-scroll-anchor="note.id"/>
 		</MkVirtualList>
-		<div
-			v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value"
-			:key="virtualItems.at(-1)?.id"
-			v-appear="onReachBottom"
-			aria-hidden="true"
-			style="height: 1px"
-		></div>
-		<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
-			<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
-			<MkLoading v-else :inline="true"/>
-		</button>
+		<div :class="$style.tail">
+			<div
+				v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
+				v-appear="onReachBottom"
+				aria-hidden="true"
+				style="height: 1px"
+			></div>
+			<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
+				<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
+				<MkLoading v-else :inline="true"/>
+			</button>
+		</div>
 	</div>
 </component>
 </template>
@@ -85,6 +86,7 @@ import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
+import { checkNoteWordMute } from '@/utility/check-word-mute.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { Paginator } from '@/utility/paginator.js';
@@ -234,7 +236,19 @@ if (displayedItems != null) {
 	});
 }
 
-const virtualItems = computed(() => (displayedItems != null ? displayedItems.value : [...paginator.items.value]));
+function isHardMutedTimelineNote(note: Misskey.entities.Note): boolean {
+	if (!$i || ($i.hardMutedWords?.length ?? 0) === 0) return false;
+	const target = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
+	return Boolean(checkNoteWordMute(target, $i, $i.hardMutedWords));
+}
+
+const virtualItems = computed(() => {
+	const raw = displayedItems != null ? displayedItems.value : paginator.items.value;
+	if (!$i || ($i.hardMutedWords?.length ?? 0) === 0) {
+		return displayedItems != null ? raw : [...raw];
+	}
+	return raw.filter((note) => !isHardMutedTimelineNote(note));
+});
 const rowSeparators = computed(() => {
 	const items = virtualItems.value;
 	const list = new Array<ReturnType<typeof getSeparatorInfo>>(items.length);
@@ -936,6 +950,11 @@ defineExpose({
 	&:empty {
 		display: none;
 	}
+}
+
+.tail {
+	min-height: 54px;
+	overflow-anchor: none;
 }
 
 .more {

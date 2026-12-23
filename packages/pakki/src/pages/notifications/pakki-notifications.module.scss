@@ -314,8 +314,12 @@
 
 .moreWrap {
 	display: flex;
+	align-items: center;
 	justify-content: center;
+	min-height: 56px;
+	box-sizing: border-box;
 	padding: 12px 0;
+	overflow-anchor: none;
 }
 
 .moreButton {
@@ -328,6 +332,9 @@
 	align-items: center;
 	justify-content: center;
 	width: 100%;
+	min-height: 56px;
+	box-sizing: border-box;
 	padding: 8px 0;
 	background: transparent;
+	overflow-anchor: none;
 }

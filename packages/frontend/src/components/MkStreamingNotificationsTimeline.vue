@@ -25,17 +25,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
 			</div>
 		</MkVirtualList>
-		<div
-			v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value"
-			:key="paginator.items.value.at(-1)?.id"
-			v-appear="paginator.fetchOlder"
-			aria-hidden="true"
-			style="height: 1px"
-		></div>
-		<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
-			<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
-			<MkLoading v-else/>
-		</button>
+		<div :class="$style.tail">
+			<div
+				v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
+				v-appear="paginator.fetchOlder"
+				aria-hidden="true"
+				style="height: 1px"
+			></div>
+			<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
+				<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
+				<MkLoading v-else/>
+			</button>
+		</div>
 	</div>
 </component>
 </template>
@@ -169,7 +170,7 @@ if (!store.s.realtimeMode) {
 	useInterval(async () => {
 		if (!isTimelineActivelyVisible()) return;
 		paginator.fetchNewer({
-			toQueue: false,
+			toQueue: () => !isTop(),
 		});
 	}, POLLING_INTERVAL, {
 		immediate: false,
@@ -307,7 +308,11 @@ onMounted(() => {
 				return;
 			}
 			if (paginator.items.value.length === 0) return;
-			void paginator.fetchNewer({ catchUp: true, trim: true });
+			void paginator.fetchNewer({
+				catchUp: true,
+				toQueue: () => !isTop(),
+				trim: isTop(),
+			});
 		};
 		const onDisconnected = () => {
 			wasDisconnected = true;
@@ -354,7 +359,11 @@ onActivated(() => {
 	);
 	if (needsSync && !paginator.fetching.value) {
 		if (paginator.items.value.length > 0) {
-			void paginator.fetchNewer({ catchUp: true, trim: true });
+			void paginator.fetchNewer({
+				catchUp: true,
+				toQueue: () => !isTop(),
+				trim: isTop(),
+			});
 		} else {
 			void paginator.init();
 		}
@@ -411,6 +420,11 @@ defineExpose({
 	padding: 8px 8px;
 	margin: 0 auto;
 	border-bottom: solid 0.5px var(--MI_THEME-divider);
+}
+
+.tail {
+	min-height: 54px;
+	overflow-anchor: none;
 }
 
 .more {

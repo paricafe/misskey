@@ -859,6 +859,100 @@ describe('usePakkiPaginator & computeDateSeparatorPair', () => {
 		expect(filteredSetup.getHandle().items.map((x) => x.id)).toEqual(['keep']);
 	});
 
+	it('drops stale in-flight fetchOlder on releaseQueue trim, replaces non-overlapping keepItems pages, and advances raw cursor across filtered-empty pages within 2-page budget', async () => {
+		const initial50 = Array.from({ length: 50 }, (_, i) => ({ id: String(100 - i).padStart(4, '0') }));
+		const staleOlderDeferred = Promise.withResolvers<Array<{ id: string }>>();
+		const freshOlderPage = Array.from({ length: 10 }, (_, i) => ({ id: String(71 - i).padStart(4, '0') }));
+		const fetcher = vi.fn()
+			.mockReturnValueOnce(staleOlderDeferred.promise)
+			.mockResolvedValueOnce(freshOlderPage);
+
+		const { getHandle } = setupPaginator({
+			endpoint: 'notes/timeline',
+			params: {},
+			fetcher,
+			resume: {
+				items: initial50,
+				aheadQueueItems: [{ id: '0101' }],
+				canFetchOlder: true,
+				canFetchNewer: false,
+			},
+		});
+
+		let stalePromise!: Promise<void>;
+		act(() => {
+			stalePromise = getHandle().fetchOlder();
+		});
+		act(() => {
+			getHandle().releaseQueue(true);
+		});
+		expect(getHandle().items).toHaveLength(30);
+		expect(getHandle().items.at(-1)?.id).toBe('0072');
+
+		await act(async () => {
+			staleOlderDeferred.resolve(Array.from({ length: 10 }, (_, i) => ({ id: String(50 - i).padStart(4, '0') })));
+			await stalePromise;
+		});
+		expect(getHandle().items).toHaveLength(30);
+		expect(getHandle().items.at(-1)?.id).toBe('0072');
+
+		await act(async () => {
+			await getHandle().fetchOlder();
+		});
+		expect(fetcher).toHaveBeenNthCalledWith(2, 'notes/timeline', expect.objectContaining({ untilId: '0072' }), expect.any(AbortSignal));
+		expect(getHandle().items[29]?.id).toBe('0072');
+		expect(getHandle().items[30]?.id).toBe('0071');
+
+		const gapFetcher = vi.fn(async () => Array.from({ length: 10 }, (_, i) => ({ id: String(220 - i).padStart(4, '0') })));
+		const gapSetup = setupPaginator({
+			endpoint: 'users/notes',
+			initialLimit: 10,
+			params: { userId: 'u1' },
+			fetcher: gapFetcher,
+			resume: {
+				items: Array.from({ length: 10 }, (_, i) => ({ id: String(100 - i).padStart(4, '0') })),
+				aheadQueueItems: [],
+				canFetchOlder: true,
+				canFetchNewer: false,
+			},
+		});
+		await act(async () => {
+			await gapSetup.getHandle().reload({ keepItems: true });
+		});
+		expect(gapSetup.getHandle().items[0]?.id).toBe('0220');
+		expect(gapSetup.getHandle().items.at(-1)?.id).toBe('0211');
+
+		const filterCalls: Array<string | undefined> = [];
+		const filterFetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			filterCalls.push(params.untilId as string | undefined);
+			if (filterCalls.length === 1) return [{ id: '0090' }, { id: '0080' }];
+			if (filterCalls.length === 2) return [{ id: '0070' }, { id: '0060' }];
+			if (filterCalls.length === 3) return [{ id: '0050' }, { id: '0040' }];
+			return [{ id: '0030' }];
+		});
+		const filterSetup = setupPaginator({
+			endpoint: 'notes/timeline',
+			params: {},
+			fetcher: filterFetcher,
+			onItemsFetched: (list) => list.filter((x) => x.id === '0090' || x.id === '0030'),
+		});
+		await flushMicrotasks();
+		expect(filterSetup.getHandle().items.map((x) => x.id)).toEqual(['0090']);
+
+		await act(async () => {
+			await filterSetup.getHandle().fetchOlder();
+		});
+		expect(filterSetup.getHandle().autoFetchOlderPaused).toBe(true);
+		await act(async () => {
+			await filterSetup.getHandle().fetchOlder();
+		});
+		await act(async () => {
+			await filterSetup.getHandle().fetchOlder();
+		});
+		expect(filterCalls).toEqual([undefined, '0090', '0090', '0040']);
+		expect(filterSetup.getHandle().items.map((x) => x.id)).toEqual(['0090', '0030']);
+	});
+
 	it('compares subsequent fetchOlder/fetchNewer length against subsequentLimit rather than initialLimit', async () => {
 		const olderFetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => (
 			params.untilId ? makeItems(70, 5).reverse() : makeItems(100, 20).reverse()

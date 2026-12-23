@@ -10,7 +10,8 @@ import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-c
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiThreadCard } from '../../note/PakkiThreadCard.js';
-import { invalidatePakkiThreadConversationNote } from '../../note/pakki-note-actions.js';
+import { usePakkiNoteContext } from '../../note/note-context.js';
+import { checkPakkiNoteWordMute, invalidatePakkiThreadConversationNote } from '../../note/pakki-note-actions.js';
 import { Fragment, cx, h } from '../../shell/h.js';
 import { buildTimelineThreadEntries } from '../../timeline/timeline-thread.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -89,6 +90,7 @@ export function PakkiNotesTimeline({
 	className,
 }: PakkiNotesTimelineProps) {
 	const bridge = useOptionalPakkiBridge();
+	const noteCtx = usePakkiNoteContext();
 	const uiMode = usePakkiSnapshotField('uiMode');
 	const snapshotPullToRefresh = usePakkiSnapshotField('enablePullToRefresh');
 	const snapshotInfiniteScroll = usePakkiSnapshotField('enableInfiniteScroll');
@@ -111,12 +113,20 @@ export function PakkiNotesTimeline({
 			}
 			return prevEntriesRef.current;
 		}
+		const me = noteCtx?.currentUser;
+		const hardWords = noteCtx?.hardMutedWords;
+		const visibleItems = me && hardWords && hardWords.length > 0
+			? paginator.items.filter((note) => {
+				const appear = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
+				return !checkPakkiNoteWordMute(appear, me, hardWords);
+			})
+			: paginator.items;
 		const computed = shouldGroupThreads
-			? buildTimelineThreadEntries(paginator.items, prevEntriesRef.current)
-			: paginator.items.map((note) => ({ id: note.id, note, threadTree: null }));
+			? buildTimelineThreadEntries(visibleItems, prevEntriesRef.current)
+			: visibleItems.map((note) => ({ id: note.id, note, threadTree: null }));
 		prevEntriesRef.current = computed;
 		return computed;
-	}, [paginator.items, shouldGroupThreads, suspended]);
+	}, [noteCtx?.currentUser, noteCtx?.hardMutedWords, paginator.items, shouldGroupThreads, suspended]);
 
 	const { rootRef: timelineRef, captureRemoval } = usePakkiTimelineMotion(entries,
 		isPakkiUi && !!snapshotAnimation && !suspended && !disableMotion && !paginator.fetching && !paginator.error,

@@ -44,7 +44,9 @@ import type { IPaginator } from '@/utility/paginator.js';
 import MkNote from '@/components/MkNote.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import { DI } from '@/di.js';
+import { $i } from '@/i.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
+import { checkNoteWordMute } from '@/utility/check-word-mute.js';
 import MkPagination from '@/components/MkPagination.vue';
 import { i18n } from '@/i18n.js';
 import { useGlobalEvent } from '@/events.js';
@@ -61,7 +63,16 @@ const props = withDefaults(defineProps<MkPaginationOptions & {
 	forceDisableInfiniteScroll: false,
 });
 
-const virtualItems = computed(() => [...props.paginator.items.value]);
+const virtualItems = computed(() => {
+	const raw = props.paginator.items.value;
+	if (!$i || ($i.hardMutedWords?.length ?? 0) === 0) {
+		return [...raw];
+	}
+	return raw.filter((note) => {
+		const target = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
+		return !checkNoteWordMute(target, $i, $i.hardMutedWords);
+	});
+});
 const rowSeparators = computed(() => {
 	const items = virtualItems.value;
 	const list = new Array<ReturnType<typeof getSeparatorInfo>>(items.length);

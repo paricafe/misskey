@@ -288,4 +288,43 @@ describe('Paginator softReload and dispose', () => {
 		await initLoad;
 		expect(paginator.items.value).toEqual([]);
 	});
+
+	test('drops stale in-flight fetchOlder after releaseQueue trims tail to 30 so next page has zero gap', async () => {
+		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
+		await initialize(paginator, notes(51, 50).toReversed());
+
+		const staleOlder = paginator.fetchOlder();
+		const staleReq = requests.at(-1)!;
+		paginator.enqueue(notes(101)[0]);
+		paginator.releaseQueue();
+		expect(paginator.items.value).toHaveLength(30);
+		expect(paginator.items.value[0].id).toBe('0101');
+		expect(paginator.items.value.at(-1)!.id).toBe('0072');
+
+		staleReq.resolve(notes(21, 30).toReversed());
+		await staleOlder;
+		expect(paginator.items.value).toHaveLength(30);
+		expect(paginator.items.value.at(-1)!.id).toBe('0072');
+
+		const freshOlder = paginator.fetchOlder();
+		expect(vi.mocked(misskeyApi)).toHaveBeenLastCalledWith(
+			'notes/timeline',
+			expect.objectContaining({ untilId: '0072' }),
+			undefined,
+			expect.any(AbortSignal),
+		);
+		requests.at(-1)!.resolve(notes(42, 30).toReversed());
+		await freshOlder;
+		expect(paginator.items.value[29].id).toBe('0072');
+		expect(paginator.items.value[30].id).toBe('0071');
+	});
+
+	test('uses actual configured limit instead of FIRST_FETCH_LIMIT for canFetchDetection=limit', async () => {
+		const paginator = new Paginator('drive/files', {
+			limit: 30,
+			canFetchDetection: 'limit',
+		});
+		await initialize(paginator, notes(100, 20).toReversed() as unknown as Misskey.entities.DriveFile[]);
+		expect(paginator.canFetchOlder.value).toBe(false);
+	});
 });

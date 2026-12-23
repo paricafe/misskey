@@ -5,6 +5,7 @@
 
 import { ref, shallowRef, triggerRef } from 'vue';
 import * as Misskey from 'misskey-js';
+import { CursorWindowCore } from '@@/js/cursor-window.js';
 import type { ComputedRef, Ref, ShallowRef, UnwrapRef } from 'vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
 
@@ -75,6 +76,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	canSearch: boolean;
 	error: Ref<boolean>;
 	fetchOlderFailed: Ref<boolean>;
+	fetchNewerFailed?: Ref<boolean>;
 	computedParams: ComputedRef<Misskey.Endpoints[PaginatorCompatibleEndpointPaths]['req'] | null | undefined> | null;
 	initialId: MisskeyEntity['id'] | null;
 	initialDate: number | null;
@@ -118,6 +120,7 @@ export class Paginator<
 	public canSearch = false;
 	public error = ref(false);
 	public fetchOlderFailed = ref(false);
+	public fetchNewerFailed = ref(false);
 	private endpoint: Endpoint;
 	private limit: number;
 	private params: E['req'] | (() => E['req']);
@@ -138,6 +141,7 @@ export class Paginator<
 	private aheadIds = new Set<string>();
 	private useShallowRef: SRef;
 	private requestGeneration = 0;
+	private cursorCore = new CursorWindowCore();
 	private retrySinceId: string | undefined;
 	private requestController = new AbortController();
 	private fetchNewerPromise: Promise<void> | null = null;
@@ -217,11 +221,15 @@ export class Paginator<
 
 	private getOldestId(): string | null | undefined {
 		const source = this.items.value;
-		if (source.length === 0) return undefined;
+		const rawOldest = this.cursorCore.oldestFetchedCursor;
+		if (source.length === 0) return rawOldest ?? undefined;
 		let oldest = source[0].id;
 		for (let i = 1; i < source.length; i++) {
 			const id = source[i].id;
 			if (id < oldest) oldest = id;
+		}
+		if (rawOldest != null && rawOldest < oldest) {
+			return rawOldest;
 		}
 		return oldest;
 	}
@@ -245,17 +253,31 @@ export class Paginator<
 		};
 	}
 
-	private updateInitialCanFetch(length: number): void {
+	private updateInitialCanFetch(length: number, requestedLimit = this.limit ?? FIRST_FETCH_LIMIT): void {
 		if (this.canFetchDetection === 'limit') {
-			(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = length >= FIRST_FETCH_LIMIT;
+			(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = length >= requestedLimit && !this.noPaging;
 		} else if (this.canFetchDetection === 'safe' || this.canFetchDetection == null) {
 			(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = length > 0 && !this.noPaging;
 		}
 	}
 
+	private syncInitialRawCursors(apiRes: readonly T[]): void {
+		if (apiRes.length === 0) return;
+		let newest = apiRes[0].id;
+		let oldest = apiRes[0].id;
+		for (let i = 1; i < apiRes.length; i++) {
+			const id = apiRes[i].id;
+			if (id > newest) newest = id;
+			if (id < oldest) oldest = id;
+		}
+		this.cursorCore.syncHeadCursor(newest);
+		this.cursorCore.syncTailCursor(oldest);
+	}
+
 	public async init(): Promise<void> {
 		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
+		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
 		this.requestController = new AbortController();
 		this.items.value = [];
@@ -267,6 +289,7 @@ export class Paginator<
 		this.fetchNewerPromise = null;
 		this.fetchingOlder.value = false;
 		this.fetchOlderFailed.value = false;
+		this.fetchNewerFailed.value = false;
 		this.fetchingNewer.value = false;
 		this.refreshing.value = false;
 		this.canFetchOlder.value = false;
@@ -295,7 +318,8 @@ export class Paginator<
 		}
 
 		this.pushItems(apiRes);
-		this.updateInitialCanFetch(apiRes.length);
+		this.syncInitialRawCursors(apiRes);
+		this.updateInitialCanFetch(apiRes.length, this.limit ?? FIRST_FETCH_LIMIT);
 
 		this.error.value = false;
 		this.fetching.value = false;
@@ -312,6 +336,7 @@ export class Paginator<
 
 		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
+		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
 		this.requestController = new AbortController();
 		this.fetchNewerPromise = null;
@@ -349,16 +374,21 @@ export class Paginator<
 			this.itemIds.add(uniqueItems[i].id);
 		}
 		this.items.value = uniqueItems;
-		this.updateInitialCanFetch(apiRes.length);
+		this.syncInitialRawCursors(apiRes);
+		this.updateInitialCanFetch(apiRes.length, this.limit ?? FIRST_FETCH_LIMIT);
 
 		this.error.value = false;
 		this.fetchOlderFailed.value = false;
+		this.fetchNewerFailed.value = false;
 		this.refreshing.value = false;
 	}
 
 	public async fetchOlder(): Promise<void> {
 		if (!this.canFetchOlder.value || this.fetching.value || this.refreshing.value || this.fetchingOlder.value || this.items.value.length === 0) return;
 		const generation = this.requestGeneration;
+		const olderEpoch = this.cursorCore.beginRequest();
+		const requestedUntilId = this.offsetMode ? undefined : this.getOldestId();
+		const beforeCount = this.items.value.length;
 		this.fetchingOlder.value = true;
 
 		const data: E['req'] = {
@@ -367,9 +397,9 @@ export class Paginator<
 			...(this.searchQuery.value != null && this.searchQuery.value.trim() !== '' ? { [this.searchParamName]: this.searchQuery.value } : {}),
 			limit: SECOND_FETCH_LIMIT,
 			...(this.offsetMode ? {
-				offset: this.items.value.length,
+				offset: beforeCount,
 			} : {
-				untilId: this.getOldestId(),
+				untilId: requestedUntilId,
 			}),
 		};
 
@@ -377,7 +407,7 @@ export class Paginator<
 			return null;
 		})) as T[] | null;
 
-		if (generation !== this.requestGeneration) return;
+		if (generation !== this.requestGeneration || !this.cursorCore.isEpochCurrent(olderEpoch)) return;
 
 		this.fetchingOlder.value = false;
 
@@ -386,11 +416,11 @@ export class Paginator<
 			return;
 		}
 
-		this.fetchOlderFailed.value = false;
-
+		let rawOldest: string | null = null;
 		for (let i = 0; i < apiRes.length; i++) {
 			const item = apiRes[i];
 			if (i === 10) item._shouldInsertAd_ = true;
+			if (rawOldest == null || item.id < rawOldest) rawOldest = item.id;
 		}
 
 		if (this.order.value === 'oldest') {
@@ -399,18 +429,18 @@ export class Paginator<
 			this.pushItems(apiRes);
 		}
 
+		const advanced = this.offsetMode
+			? this.items.value.length > beforeCount
+			: (requestedUntilId == null ? apiRes.length > 0 : (rawOldest != null && rawOldest < requestedUntilId));
+		if (rawOldest != null && advanced) {
+			this.cursorCore.syncTailCursor(rawOldest);
+		}
+		this.fetchOlderFailed.value = apiRes.length > 0 && !advanced;
+
 		if (this.canFetchDetection === 'limit') {
-			if (apiRes.length < FIRST_FETCH_LIMIT) {
-				this.canFetchOlder.value = false;
-			} else {
-				this.canFetchOlder.value = true;
-			}
+			this.canFetchOlder.value = apiRes.length >= SECOND_FETCH_LIMIT && !this.noPaging;
 		} else if (this.canFetchDetection === 'safe' || this.canFetchDetection == null) {
-			if (apiRes.length === 0) {
-				this.canFetchOlder.value = false;
-			} else {
-				this.canFetchOlder.value = true;
-			}
+			this.canFetchOlder.value = apiRes.length > 0 && !this.noPaging;
 		}
 	}
 
@@ -446,6 +476,7 @@ export class Paginator<
 			if (generation !== this.requestGeneration) return;
 			if (batch == null) {
 				if (catchUp) this.retrySinceId = start ?? undefined;
+				else this.fetchNewerFailed.value = true;
 				return;
 			}
 			apiRes.push(...batch);
@@ -464,9 +495,13 @@ export class Paginator<
 		this.retrySinceId = undefined;
 
 		if (apiRes.length === 0) {
+			this.fetchNewerFailed.value = false;
 			this.canFetchNewer.value = false;
 			return;
 		}
+
+		const beforeLen = this.items.value.length;
+		const beforeQueueLen = this.aheadQueue.length;
 
 		if (typeof options.toQueue === 'function' ? options.toQueue() : options.toQueue) {
 			this.enqueueItems(apiRes.toReversed(), catchUp);
@@ -478,12 +513,20 @@ export class Paginator<
 			}
 		}
 
+		let rawNewest = apiRes[0].id;
+		for (let i = 1; i < apiRes.length; i++) {
+			if (apiRes[i].id > rawNewest) rawNewest = apiRes[i].id;
+		}
+		const progressed = this.items.value.length > beforeLen
+			|| this.aheadQueue.length > beforeQueueLen
+			|| (!this.offsetMode && start != null && rawNewest > start);
+		if (progressed) {
+			this.cursorCore.syncHeadCursor(rawNewest);
+		}
+		this.fetchNewerFailed.value = !catchUp && !progressed;
+
 		if (this.canFetchDetection === 'limit') {
-			if (apiRes.length < FIRST_FETCH_LIMIT) {
-				this.canFetchNewer.value = false;
-			} else {
-				this.canFetchNewer.value = true;
-			}
+			this.canFetchNewer.value = apiRes.length >= SECOND_FETCH_LIMIT && !this.noPaging;
 		}
 	}
 
@@ -498,6 +541,10 @@ export class Paginator<
 			this.itemIds.delete(this.items.value[i].id);
 		}
 		this.items.value = this.items.value.slice(0, MAX_ITEMS);
+		this.cursorCore.bumpEpoch();
+		this.cursorCore.syncTailCursor(this.items.value.at(-1)?.id ?? null);
+		this.fetchingOlder.value = false;
+		this.fetchOlderFailed.value = false;
 		if (this.useShallowRef && trigger) triggerRef(this.items);
 		return true;
 	}
@@ -600,6 +647,7 @@ export class Paginator<
 	public cancelPending(): void {
 		this.retrySinceId = undefined;
 		this.requestGeneration++;
+		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
 		this.fetchNewerPromise = null;
 		this.fetching.value = false;
