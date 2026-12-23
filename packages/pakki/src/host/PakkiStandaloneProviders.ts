@@ -166,6 +166,8 @@ const EMOJI_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 		'emojiPickerWidth',
 		'emojiPickerHeight',
 		'emojiPickerStyle',
+		'emojiPickerShowRandom',
+		'mutingEmojis',
 		'animation',
 		'experimental.enableHapticFeedback',
 	],
@@ -484,6 +486,8 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			emojiPickerWidth: getPref('emojiPickerWidth') as PakkiEmojiPickerRuntime['emojiPickerWidth'],
 			emojiPickerHeight: getPref('emojiPickerHeight') as PakkiEmojiPickerRuntime['emojiPickerHeight'],
 			emojiPickerStyle: getPref('emojiPickerStyle'),
+			emojiPickerShowRandom: getPref('emojiPickerShowRandom'),
+			mutingEmojis: getPref('mutingEmojis'),
 			animation: getPref('animation'),
 			enableHapticFeedback: getPref('experimental.enableHapticFeedback'),
 			currentUser: account

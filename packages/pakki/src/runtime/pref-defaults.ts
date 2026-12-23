@@ -64,6 +64,7 @@ export type PakkiPrefMap = {
 	emojiPickerHeight: number;
 	emojiPickerScale: number;
 	emojiPickerStyle: 'auto' | 'popup' | 'drawer';
+	emojiPickerShowRandom: boolean;
 	syncDeviceDarkMode: boolean;
 	defaultNoteVisibility: PakkiNoteVisibility;
 	defaultNoteLocalOnly: boolean;
@@ -230,6 +231,7 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	emojiPickerHeight: 4,
 	emojiPickerScale: 2,
 	emojiPickerStyle: 'auto',
+	emojiPickerShowRandom: true,
 	syncDeviceDarkMode: true,
 	defaultNoteVisibility: 'public',
 	defaultNoteLocalOnly: false,

@@ -443,6 +443,9 @@ const customLocales: Record<string, ILocale> = {
 			downloadPng: 'Download HD PNG',
 		},
 		editHistory: 'Edit history',
+		_emojiPalette: {
+			showRandomEmojis: 'Show random emojis',
+		},
 	},
 	'zh-CN': {
 		mute: '隐藏',
@@ -882,6 +885,9 @@ const customLocales: Record<string, ILocale> = {
 			downloadPng: '下载高清 PNG',
 		},
 		editHistory: '编辑历史',
+		_emojiPalette: {
+			showRandomEmojis: '显示随机表情',
+		},
 	},
 	'zh-TW': {
 		_mfm: {
@@ -1320,6 +1326,9 @@ const customLocales: Record<string, ILocale> = {
 			downloadPng: '下載高畫質 PNG',
 		},
 		editHistory: '編輯歷史',
+		_emojiPalette: {
+			showRandomEmojis: '顯示隨機表情符號',
+		},
 	},
 	'es-ES': {
 		sendPushNotificationReadMessageCaption: 'Esto puede aumentar el consumo de batería del dispositivo.',

@@ -13,7 +13,7 @@ import {
 	useState,
 } from 'react';
 import { DEFAULT_EMOJIS } from '@@/js/const.js';
-import { emojiCharByCategory, getEmojiName, unicodeEmojiCategories } from '@@/js/emojilist.js';
+import { emojiCharByCategory, emojilist, getEmojiName, unicodeEmojiCategories } from '@@/js/emojilist.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { isPakkiTouchClick, playPakkiHaptic } from '../core/pakki-haptics.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
@@ -24,7 +24,9 @@ import { cx, h } from '../shell/h.js';
 import { PakkiEmojiPickerSection } from './PakkiEmojiPickerSection.js';
 import {
 	buildPakkiCustomEmojiCatalog,
+	buildPakkiRandomEmojiPool,
 	checkPakkiReactionPermissions,
+	createPakkiRandomEmojiDeck,
 	getPakkiEmojiDef,
 	getPakkiEmojiKey,
 	readPersistedPakkiRecentlyUsedEmojis,
@@ -33,6 +35,7 @@ import {
 	searchPakkiEmojis,
 	usePakkiEmojiPickerRuntime,
 } from './emoji-catalog.js';
+import type { PakkiRandomEmojiEntry } from './emoji-catalog.js';
 import { pakkiPlayRippleEffect } from './emoji-picker-controller.js';
 import styles from './pakki-emoji-picker.module.scss';
 import type { PakkiViewportMode } from '../core/types.js';
@@ -69,6 +72,9 @@ export type PakkiEmojiPickerProps = {
 
 const EMPTY_EMOJI_LIST: string[] = [];
 const EMPTY_DISABLED_SET: ReadonlySet<string> = new Set();
+const INITIAL_RANDOM_BATCH = 20;
+const APPEND_RANDOM_BATCH = 16;
+const MAX_RANDOM_SESSION_ITEMS = 1200;
 
 function isMobileOrTouchEnvironment(viewport?: PakkiViewportMode): boolean {
 	if (viewport === 'mobile') return true;
@@ -113,6 +119,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 
 	const searchElRef = useRef<HTMLInputElement | null>(null);
 	const emojisElRef = useRef<HTMLDivElement | null>(null);
+	const randomTrackElRef = useRef<HTMLDivElement | null>(null);
+	const randomScrollRafRef = useRef<number | null>(null);
 	const configBtnRef = useRef<HTMLButtonElement | null>(null);
 	const settingsTipTimerRef = useRef<number | null>(null);
 
@@ -120,12 +128,15 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const [tab, setTab] = useState<'index' | 'custom' | 'unicode' | 'tags'>('index');
 	const [settingsTipRendered, setSettingsTipRendered] = useState(false);
 	const [settingsTipShowing, setSettingsTipShowing] = useState(false);
+	const [randomFadeLeft, setRandomFadeLeft] = useState(0);
+	const [randomCanScrollPrev, setRandomCanScrollPrev] = useState(false);
 
 	const q = inputValue.trim();
 
 	const size = runtime.emojiPickerScale ?? 2;
 	const width = runtime.emojiPickerWidth ?? 2;
 	const height = runtime.emojiPickerHeight ?? 4;
+	const showRandomSection = runtime.emojiPickerShowRandom ?? true;
 	const animationEnabled = (runtime.animation ?? snapshot?.animation ?? true) && shouldAnimatePakki();
 	const enableHapticFeedback = runtime.enableHapticFeedback ?? true;
 
@@ -150,6 +161,153 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const canReact = useCallback((emoji: Misskey.entities.EmojiSimple | UnicodeEmojiDef | string): boolean => {
 		return !targetNote || checkPakkiReactionPermissions(runtime.currentUser, targetNote, emoji);
 	}, [runtime.currentUser, targetNote]);
+
+	const [{ deck: randomDeck, usingCustomPool: randomUsingCustomPool, items: randomEmojis }, setRandomState] = useState(() => {
+		if (!showRandomSection) {
+			return {
+				deck: createPakkiRandomEmojiDeck([]),
+				usingCustomPool: false,
+				items: [] as PakkiRandomEmojiEntry[],
+			};
+		}
+		const pool = buildPakkiRandomEmojiPool({
+			customEmojis: runtime.customEmojis,
+			unicodeEmojis: emojilist,
+			mutingEmojis: runtime.mutingEmojis,
+			canReact: (emoji) => !targetNote || checkPakkiReactionPermissions(runtime.currentUser, targetNote, emoji),
+		});
+		const deck = createPakkiRandomEmojiDeck(pool);
+		return {
+			deck,
+			usingCustomPool: pool.length > 0 && !('char' in pool[0]!),
+			items: deck.draw(INITIAL_RANDOM_BATCH),
+		};
+	});
+
+	const resetRandomEmojis = useCallback(() => {
+		if (randomScrollRafRef.current != null && typeof window !== 'undefined') {
+			window.cancelAnimationFrame(randomScrollRafRef.current);
+			randomScrollRafRef.current = null;
+		}
+		setRandomFadeLeft(0);
+		setRandomCanScrollPrev(false);
+		if (randomTrackElRef.current) {
+			randomTrackElRef.current.scrollLeft = 0;
+		}
+		if (!showRandomSection) {
+			setRandomState({
+				deck: createPakkiRandomEmojiDeck([]),
+				usingCustomPool: false,
+				items: [],
+			});
+			return;
+		}
+		const pool = buildPakkiRandomEmojiPool({
+			customEmojis: runtime.customEmojis,
+			unicodeEmojis: emojilist,
+			mutingEmojis: runtime.mutingEmojis,
+			canReact,
+		});
+		const deck = createPakkiRandomEmojiDeck(pool);
+		setRandomState({
+			deck,
+			usingCustomPool: pool.length > 0 && !('char' in pool[0]!),
+			items: deck.draw(INITIAL_RANDOM_BATCH),
+		});
+	}, [canReact, runtime.customEmojis, runtime.mutingEmojis, showRandomSection]);
+
+	const appendRandomEmojis = useCallback((count = APPEND_RANDOM_BATCH) => {
+		if (!showRandomSection || randomEmojis.length >= MAX_RANDOM_SESSION_ITEMS) return;
+		const budget = Math.min(count, MAX_RANDOM_SESSION_ITEMS - randomEmojis.length);
+		const more = randomDeck.draw(budget);
+		if (more.length === 0) return;
+		setRandomState((prev) => ({
+			...prev,
+			items: [...prev.items, ...more],
+		}));
+	}, [randomDeck, randomEmojis.length, showRandomSection]);
+
+	const syncRandomTrackScrollState = useCallback(() => {
+		randomScrollRafRef.current = null;
+		const track = randomTrackElRef.current;
+		if (!track) return;
+		const sl = track.scrollLeft;
+		const cw = track.clientWidth;
+		const sw = track.scrollWidth;
+		setRandomFadeLeft(Math.round(Math.min(1, sl / 26) * 30));
+		setRandomCanScrollPrev(sl > 6);
+		if (cw > 0 && sw > 0 && sw - (sl + cw) < Math.max(180, cw * 0.75)) {
+			appendRandomEmojis();
+		}
+	}, [appendRandomEmojis]);
+
+	const handleRandomTrackScroll = useCallback(() => {
+		if (randomScrollRafRef.current != null || typeof window === 'undefined') return;
+		randomScrollRafRef.current = window.requestAnimationFrame(syncRandomTrackScrollState);
+	}, [syncRandomTrackScrollState]);
+
+	const handleRandomItemFocus = useCallback((idx: number) => {
+		if (idx >= randomEmojis.length - 4) {
+			appendRandomEmojis();
+		}
+	}, [appendRandomEmojis, randomEmojis.length]);
+
+	const scrollRandomTrack = useCallback((direction: -1 | 1) => {
+		const track = randomTrackElRef.current;
+		if (!track) return;
+		const step = Math.max(120, Math.round(track.clientWidth * 0.65));
+		if (direction > 0 && track.scrollWidth - (track.scrollLeft + track.clientWidth) < step + 180) {
+			appendRandomEmojis();
+		}
+		const smooth = animationEnabled && !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+		const delta = direction * step;
+		if (typeof track.scrollBy === 'function') {
+			track.scrollBy({ left: delta, behavior: smooth ? 'smooth' : 'auto' });
+		} else {
+			track.scrollLeft += delta;
+			syncRandomTrackScrollState();
+		}
+	}, [animationEnabled, appendRandomEmojis, syncRandomTrackScrollState]);
+
+	const resetKey = `${showRandomSection ? 1 : 0}:${targetNote?.id ?? ''}`;
+	const prevResetKeyRef = useRef(resetKey);
+	useEffect(() => {
+		if (prevResetKeyRef.current !== resetKey) {
+			prevResetKeyRef.current = resetKey;
+			resetRandomEmojis();
+		}
+	}, [resetKey, resetRandomEmojis]);
+
+	useEffect(() => {
+		if (showRandomSection && !randomUsingCustomPool && runtime.customEmojis.length > 0 && randomFadeLeft === 0) {
+			const pool = buildPakkiRandomEmojiPool({
+				customEmojis: runtime.customEmojis,
+				unicodeEmojis: emojilist,
+				mutingEmojis: runtime.mutingEmojis,
+				canReact,
+			});
+			if (pool.length > 0 && !('char' in pool[0]!)) {
+				resetRandomEmojis();
+			}
+		}
+	}, [canReact, randomFadeLeft, randomUsingCustomPool, resetRandomEmojis, runtime.customEmojis, runtime.mutingEmojis, showRandomSection]);
+
+	useEffect(() => {
+		const track = randomTrackElRef.current;
+		if (!track) return;
+		const onWheel = (ev: WheelEvent) => {
+			if (ev.ctrlKey || ev.metaKey) return;
+			if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+				ev.preventDefault();
+				track.scrollLeft += ev.deltaY;
+				handleRandomTrackScroll();
+			}
+		};
+		track.addEventListener('wheel', onWheel, { passive: false });
+		return () => {
+			track.removeEventListener('wheel', onWheel);
+		};
+	}, [handleRandomTrackScroll, randomEmojis.length, showRandomSection, tab]);
 
 	const disabledCustomEmojis = useMemo<ReadonlySet<string>>(() => {
 		if (!targetNote) return EMPTY_DISABLED_SET;
@@ -200,7 +358,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			emojisElRef.current.scrollTop = 0;
 		}
 		setInputValue('');
-	}, []);
+		resetRandomEmojis();
+	}, [resetRandomEmojis]);
 
 	useImperativeHandle(ref, () => ({
 		focus,
@@ -215,6 +374,10 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		if (settingsTipTimerRef.current != null && typeof window !== 'undefined') {
 			window.clearTimeout(settingsTipTimerRef.current);
 			settingsTipTimerRef.current = null;
+		}
+		if (randomScrollRafRef.current != null && typeof window !== 'undefined') {
+			window.cancelAnimationFrame(randomScrollRafRef.current);
+			randomScrollRafRef.current = null;
 		}
 	}, []);
 
@@ -455,6 +618,53 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 					text: pakkiI18n.ts.settings,
 					onClosed: () => setSettingsTipRendered(false),
 				}),
+			),
+		),
+		showRandomSection && !showDefaults && randomEmojis.length > 0 && h('section', {
+			className: cx(styles.section, styles.randomSection),
+			'aria-label': pakkiI18n.ts._emojiPalette.showRandomEmojis,
+		},
+			h('div', { className: styles.randomShell },
+				h('div', { className: styles.randomAnchor, 'aria-hidden': true },
+					h('i', { className: 'ti ti-dice-5' }),
+				),
+				h('div', { className: styles.randomTrackWrap },
+					h('button', {
+						type: 'button',
+						className: cx('_button', styles.randomStep, styles.prev, randomCanScrollPrev && styles.visible),
+						tabIndex: randomCanScrollPrev ? 0 : -1,
+						'aria-label': pakkiI18n.ts.goBack,
+						onClick: () => scrollRandomTrack(-1),
+					}, h('i', { className: 'ti ti-chevron-left' })),
+					h('div', {
+						ref: randomTrackElRef,
+						className: styles.randomTrack,
+						style: { '--fade-left': `${randomFadeLeft}px` } as CSSProperties,
+						onScroll: handleRandomTrackScroll,
+					},
+						randomEmojis.map((entry, idx) => {
+							const key = getPakkiEmojiKey(entry.emoji);
+							return h('button', {
+								key: entry.seq,
+								type: 'button',
+								className: cx('_button', styles.randomItem),
+								disabled: !canReact(entry.emoji),
+								'data-emoji': key,
+								'aria-label': getEmojiName(key),
+								onPointerEnter: computeButtonTitle,
+								onMouseEnter: computeButtonTitle,
+								onFocus: () => handleRandomItemFocus(idx),
+								onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => chosen(entry.emoji, ev),
+							}, renderEmojiGlyph(entry.emoji, true, true));
+						}),
+					),
+					h('button', {
+						type: 'button',
+						className: cx('_button', styles.randomStep, styles.next, styles.visible),
+						'aria-label': pakkiI18n.ts.more,
+						onClick: () => scrollRandomTrack(1),
+					}, h('i', { className: 'ti ti-chevron-right' })),
+				),
 			),
 		),
 		(!inNoteDrawer || (!showDefaults && recentlyUsedEmojisDef.length > 0)) && h('section', { className: styles.section },

@@ -1545,6 +1545,7 @@ _emojiPalette:
   enableSyncBetweenDevicesForPalettes: "パレットのデバイス間同期を有効にする"
   paletteForMain: "メインで使用するパレット"
   paletteForReaction: "リアクションで使用するパレット"
+  showRandomEmojis: "ランダムな絵文字を表示"
 
 _settings:
   driveBanner: "ドライブの管理と設定、使用量の確認、ファイルをアップロードする際の設定を行えます。"

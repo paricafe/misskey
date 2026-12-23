@@ -61,6 +61,13 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				hide: 'Hide',
 				show: 'Show more',
 			},
+			_emojiPalette: {
+				palettes: 'Palettes',
+				enableSyncBetweenDevicesForPalettes: 'Enable sync between devices for palettes',
+				paletteForMain: 'Main palette',
+				paletteForReaction: 'Reaction palette',
+				showRandomEmojis: 'Show random emojis',
+			},
 			_notification: {
 				_types: {
 					all: 'All',

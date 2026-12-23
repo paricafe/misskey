@@ -20,6 +20,7 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiDraggableList, PakkiFormSection, PakkiFormSlot } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
+import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
@@ -84,10 +85,15 @@ export function PakkiSettingsEmojiPalettePage() {
 		'emojiPickerStyle',
 		'auto',
 	);
+	const [rawShowRandom, setShowRandom] = usePakkiPref<boolean>(
+		'emojiPickerShowRandom',
+		true,
+	);
 	const pickerScale = rawPickerScale ?? 2;
 	const pickerWidth = rawPickerWidth ?? 2;
 	const pickerHeight = rawPickerHeight ?? 4;
 	const pickerStyle = rawPickerStyle ?? 'auto';
+	const showRandom = rawShowRandom ?? true;
 
 	const palettes = useMemo(() => {
 		const primary = normalizePalettes(rawPalettes);
@@ -328,6 +334,11 @@ export function PakkiSettingsEmojiPalettePage() {
 						value: pickerStyle,
 						items: styleItems,
 						onChange: setPickerStyle,
+					}),
+					h(PakkiSwitch, {
+						checked: showRandom,
+						onChange: setShowRandom,
+						label: pakkiI18n.ts._emojiPalette.showRandomEmojis,
 					}),
 					h(
 						PakkiFormSlot,

@@ -277,6 +277,9 @@ export const PREF_DEF = definePreferences({
 	emojiPickerStyle: {
 		default: 'auto' as 'auto' | 'popup' | 'drawer',
 	},
+	emojiPickerShowRandom: {
+		default: true,
+	},
 	squareAvatars: {
 		default: false,
 	},

@@ -1101,6 +1101,16 @@ describe('Pakki settings shell and general pages', () => {
 		await clickEl(previewBtn);
 		expect(previewEmojiPicker).toHaveBeenCalled();
 
+		const randomLabel = Array.from(container.querySelectorAll('span')).find(
+			(el) => el.textContent === pakkiI18n.ts._emojiPalette.showRandomEmojis,
+		);
+		expect(randomLabel).toBeDefined();
+		const randomSwitchRoot = randomLabel!.closest('div');
+		const randomCheckbox = randomSwitchRoot?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+		expect(randomCheckbox?.checked).toBe(true);
+		await clickEl(randomSwitchRoot?.querySelector('[data-testid="switch-toggle"]') ?? null);
+		expect(prefValues.emojiPickerShowRandom).toBe(false);
+
 		const addEmojiBtn = findButtonByText(container, pakkiI18n.ts.add);
 		await clickEl(addEmojiBtn);
 		const dialogInput = window.document.body.querySelector<HTMLInputElement>(

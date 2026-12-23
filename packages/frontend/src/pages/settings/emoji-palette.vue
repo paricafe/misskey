@@ -131,6 +131,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</MkPreferenceContainer>
 					</SearchMarker>
 
+					<SearchMarker :keywords="['emoji', 'picker', 'random']">
+						<MkPreferenceContainer k="emojiPickerShowRandom">
+							<MkSwitch v-model="emojiPickerShowRandom">
+								<template #label><SearchLabel>{{ i18n.ts._emojiPalette.showRandomEmojis }}</SearchLabel></template>
+							</MkSwitch>
+						</MkPreferenceContainer>
+					</SearchMarker>
+
 					<MkButton @click="previewPicker"><i class="ti ti-eye"></i> {{ i18n.ts.preview }}</MkButton>
 				</div>
 			</FormSection>
@@ -201,6 +209,7 @@ const emojiPickerHeightDef = [
 ] as MkRadiosOption<number>[];
 
 const emojiPickerStyle = prefer.model('emojiPickerStyle');
+const emojiPickerShowRandom = prefer.model('emojiPickerShowRandom');
 
 const palettesSyncEnabled = ref(prefer.isSyncEnabled('emojiPalettes'));
 

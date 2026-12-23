@@ -67,6 +67,56 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</section>
 
+			<section v-if="emojiPickerShowRandom && randomEmojis.length > 0" class="random-section" :aria-label="i18n.ts._emojiPalette.showRandomEmojis">
+				<div class="random-shell">
+					<div class="random-anchor" aria-hidden="true">
+						<i class="ti ti-dice-5"></i>
+					</div>
+					<div class="random-track-wrap">
+						<button
+							type="button"
+							class="_button random-step prev"
+							:class="{ visible: randomCanScrollPrev }"
+							:tabindex="randomCanScrollPrev ? 0 : -1"
+							:aria-label="i18n.ts.goBack"
+							@click="scrollRandomTrack(-1)"
+						>
+							<i class="ti ti-chevron-left"></i>
+						</button>
+						<div
+							ref="randomTrackEl"
+							class="random-track"
+							:style="{ '--fade-left': `${randomFadeLeft}px` }"
+							@scroll.passive="onRandomTrackScroll"
+							@wheel="onRandomTrackWheel"
+						>
+							<button
+								v-for="(entry, idx) in randomEmojis"
+								:key="entry.seq"
+								type="button"
+								class="_button random-item"
+								:disabled="!canReact(entry.emoji)"
+								:data-emoji="getKey(entry.emoji)"
+								@pointerenter="computeButtonTitle"
+								@focus="onRandomItemFocus(idx)"
+								@click="chosen(entry.emoji, $event)"
+							>
+								<MkCustomEmoji v-if="!('char' in entry.emoji)" class="emoji" :name="getKey(entry.emoji)" :normal="true"/>
+								<MkEmoji v-else class="emoji" :emoji="getKey(entry.emoji)" :normal="true"/>
+							</button>
+						</div>
+						<button
+							type="button"
+							class="_button random-step next visible"
+							:aria-label="i18n.ts.more"
+							@click="scrollRandomTrack(1)"
+						>
+							<i class="ti ti-chevron-right"></i>
+						</button>
+					</div>
+				</div>
+			</section>
+
 			<section>
 				<header class="_acrylic"><i class="ti ti-clock ti-fw"></i> {{ i18n.ts.recentUsed }}</header>
 				<div class="body">
@@ -143,6 +193,8 @@ import { checkReactionPermissions } from '@/utility/check-reaction-permissions.j
 import { prefer } from '@/preferences.js';
 import { useRouter } from '@/router.js';
 import { haptic } from '@/utility/haptic.js';
+import { buildRandomEmojiPool, createRandomEmojiDeck } from '@/utility/random-emoji-deck.js';
+import type { RandomEmojiEntry } from '@/utility/random-emoji-deck.js';
 
 const router = useRouter();
 
@@ -165,11 +217,14 @@ const emit = defineEmits<{
 
 const searchEl = useTemplateRef('searchEl');
 const emojisEl = useTemplateRef('emojisEl');
+const randomTrackEl = useTemplateRef('randomTrackEl');
 
 const {
 	emojiPickerScale,
 	emojiPickerWidth,
 	emojiPickerHeight,
+	emojiPickerShowRandom,
+	mutingEmojis,
 } = prefer.r;
 
 const recentlyUsedEmojis = store.r.recentlyUsedEmojis;
@@ -191,6 +246,16 @@ const searchResultUnicode = shallowRef<UnicodeEmojiDef[]>([]);
 const tab = ref<'index' | 'custom' | 'unicode' | 'tags'>('index');
 
 const EMPTY_EMOJI_LIST: string[] = [];
+const INITIAL_RANDOM_BATCH = 20;
+const APPEND_RANDOM_BATCH = 16;
+const MAX_RANDOM_SESSION_ITEMS = 1200;
+
+const randomDeck = createRandomEmojiDeck();
+const randomEmojis = shallowRef<RandomEmojiEntry[]>([]);
+const randomFadeLeft = ref(0);
+const randomCanScrollPrev = ref(false);
+let randomScrollRaf: number | null = null;
+let randomUsingCustomPool = false;
 
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
@@ -423,6 +488,10 @@ onUnmounted(() => {
 		window.clearTimeout(searchTimer);
 		searchTimer = undefined;
 	}
+	if (randomScrollRaf != null) {
+		window.cancelAnimationFrame(randomScrollRaf);
+		randomScrollRaf = null;
+	}
 });
 
 function canReact(emoji: Misskey.entities.EmojiSimple | UnicodeEmojiDef | string): boolean {
@@ -432,6 +501,113 @@ function canReact(emoji: Misskey.entities.EmojiSimple | UnicodeEmojiDef | string
 function canReactToEmoji(emoji: string): boolean {
 	return !props.targetNote || canReact(getDef(emoji));
 }
+
+function resetRandomEmojis() {
+	if (randomScrollRaf != null) {
+		window.cancelAnimationFrame(randomScrollRaf);
+		randomScrollRaf = null;
+	}
+	randomFadeLeft.value = 0;
+	randomCanScrollPrev.value = false;
+	if (randomTrackEl.value) {
+		randomTrackEl.value.scrollLeft = 0;
+	}
+	if (!emojiPickerShowRandom.value) {
+		randomDeck.reset([]);
+		randomEmojis.value = [];
+		randomUsingCustomPool = false;
+		return;
+	}
+	const pool = buildRandomEmojiPool({
+		customEmojis: customEmojis.value,
+		unicodeEmojis: emojilist,
+		mutingEmojis: mutingEmojis.value,
+		canReact,
+	});
+	randomUsingCustomPool = pool.length > 0 && !('char' in pool[0]);
+	randomDeck.reset(pool);
+	randomEmojis.value = randomDeck.draw(INITIAL_RANDOM_BATCH);
+}
+
+function appendRandomEmojis(count = APPEND_RANDOM_BATCH) {
+	if (!emojiPickerShowRandom.value || randomEmojis.value.length >= MAX_RANDOM_SESSION_ITEMS) return;
+	const budget = Math.min(count, MAX_RANDOM_SESSION_ITEMS - randomEmojis.value.length);
+	const more = randomDeck.draw(budget);
+	if (more.length > 0) {
+		randomEmojis.value = [...randomEmojis.value, ...more];
+	}
+}
+
+function syncRandomTrackScrollState() {
+	randomScrollRaf = null;
+	const track = randomTrackEl.value;
+	if (!track) return;
+	const sl = track.scrollLeft;
+	const cw = track.clientWidth;
+	const sw = track.scrollWidth;
+	randomFadeLeft.value = Math.round(Math.min(1, sl / 26) * 30);
+	randomCanScrollPrev.value = sl > 6;
+	if (cw > 0 && sw > 0 && sw - (sl + cw) < Math.max(180, cw * 0.75)) {
+		appendRandomEmojis();
+	}
+}
+
+function onRandomTrackScroll() {
+	if (randomScrollRaf != null) return;
+	randomScrollRaf = window.requestAnimationFrame(syncRandomTrackScrollState);
+}
+
+function onRandomTrackWheel(ev: WheelEvent) {
+	if (ev.ctrlKey || ev.metaKey) return;
+	const track = randomTrackEl.value;
+	if (!track) return;
+	if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+		ev.preventDefault();
+		track.scrollLeft += ev.deltaY;
+		onRandomTrackScroll();
+	}
+}
+
+function onRandomItemFocus(idx: number) {
+	if (idx >= randomEmojis.value.length - 4) {
+		appendRandomEmojis();
+	}
+}
+
+function scrollRandomTrack(direction: -1 | 1) {
+	const track = randomTrackEl.value;
+	if (!track) return;
+	const step = Math.max(120, Math.round(track.clientWidth * 0.65));
+	if (direction > 0 && track.scrollWidth - (track.scrollLeft + track.clientWidth) < step + 180) {
+		appendRandomEmojis();
+	}
+	const smooth = prefer.s.animation && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+	const delta = direction * step;
+	if (typeof track.scrollBy === 'function') {
+		track.scrollBy({ left: delta, behavior: smooth ? 'smooth' : 'auto' });
+	} else {
+		track.scrollLeft += delta;
+		syncRandomTrackScrollState();
+	}
+}
+
+watch([emojiPickerShowRandom, () => props.targetNote?.id], () => {
+	resetRandomEmojis();
+});
+
+watch(customEmojis, (next) => {
+	if (emojiPickerShowRandom.value && !randomUsingCustomPool && next.length > 0 && randomFadeLeft.value === 0) {
+		const pool = buildRandomEmojiPool({
+			customEmojis: next,
+			unicodeEmojis: emojilist,
+			mutingEmojis: mutingEmojis.value,
+			canReact,
+		});
+		if (pool.length > 0 && !('char' in pool[0])) {
+			resetRandomEmojis();
+		}
+	}
+});
 
 function focus() {
 	if (!['smartphone', 'tablet'].includes(deviceKind) && !isTouchUsing) {
@@ -444,6 +620,7 @@ function focus() {
 function reset() {
 	if (emojisEl.value) emojisEl.value.scrollTop = 0;
 	q.value = '';
+	resetRandomEmojis();
 }
 
 function getKey(emoji: string | Misskey.entities.EmojiSimple | UnicodeEmojiDef): string {
@@ -555,6 +732,7 @@ function settings() {
 }
 
 onMounted(() => {
+	resetRandomEmojis();
 	focus();
 });
 
@@ -629,6 +807,15 @@ defineExpose({
 
 	width: calc((var(--eachSize) * var(--columns)) + (#{$pad} * 2));
 	height: calc((var(--eachSize) * var(--rows)) + (#{$pad} * 2));
+
+	&.asDrawer,
+	&.asWindow {
+		> .emojis ::v-deep(section.random-section) > .random-shell > .random-track-wrap > .random-track > .random-item {
+			aspect-ratio: 1 / 1;
+			height: auto;
+			font-size: 30px;
+		}
+	}
 
 	&.asDrawer {
 		width: 100% !important;
@@ -845,6 +1032,141 @@ defineExpose({
 
 				&:empty {
 					display: none;
+				}
+			}
+
+			&.random-section {
+				padding: 2px $pad 6px $pad;
+
+				> .random-shell {
+					position: relative;
+					display: flex;
+					align-items: stretch;
+					border-radius: 10px;
+					background: color-mix(in srgb, var(--MI_THEME-fg) 4%, transparent);
+					border: solid 0.5px var(--MI_THEME-divider);
+					overflow: hidden;
+
+					> .random-anchor {
+						flex: 0 0 30px;
+						display: flex;
+						align-items: center;
+						justify-content: center;
+						color: color-mix(in srgb, var(--MI_THEME-fg) 56%, transparent);
+						border-right: solid 0.5px var(--MI_THEME-divider);
+						font-size: 15px;
+						pointer-events: none;
+					}
+
+					> .random-track-wrap {
+						position: relative;
+						flex: 1 1 auto;
+						min-width: 0;
+
+						> .random-track {
+							--fade-left: 0px;
+							--fade-right: 34px;
+							display: flex;
+							align-items: center;
+							overflow-x: auto;
+							overflow-y: hidden;
+							scrollbar-width: none;
+							overscroll-behavior-x: contain;
+							touch-action: pan-x;
+							-webkit-overflow-scrolling: touch;
+							padding: 2px 0;
+							scroll-padding-inline: 34px;
+							-webkit-mask-image: linear-gradient(
+								to right,
+								transparent 0px,
+								black var(--fade-left),
+								black calc(100% - var(--fade-right)),
+								transparent 100%
+							);
+							mask-image: linear-gradient(
+								to right,
+								transparent 0px,
+								black var(--fade-left),
+								black calc(100% - var(--fade-right)),
+								transparent 100%
+							);
+
+							&::-webkit-scrollbar {
+								display: none;
+							}
+
+							> .random-item {
+								position: relative;
+								flex: 0 0 calc(100% / (var(--columns) - 1.45));
+								height: var(--eachSize);
+								padding: 0 3px;
+								contain: layout paint style;
+								border-radius: 6px;
+								font-size: 24px;
+
+								&:hover {
+									background: color-mix(in srgb, var(--MI_THEME-fg) 6%, transparent);
+								}
+
+								&:active {
+									background: var(--MI_THEME-accent);
+								}
+
+								&:disabled {
+									cursor: not-allowed;
+									opacity: 0.4;
+								}
+
+								> .emoji {
+									height: 1.25em;
+									vertical-align: -0.25em;
+									pointer-events: none;
+									width: 100%;
+									object-fit: contain;
+								}
+							}
+						}
+
+						> .random-step {
+							position: absolute;
+							top: 50%;
+							transform: translateY(-50%);
+							width: 22px;
+							height: 28px;
+							border-radius: 6px;
+							border: solid 0.5px var(--MI_THEME-divider);
+							background: var(--MI_THEME-popup);
+							color: var(--MI_THEME-fg);
+							display: flex;
+							align-items: center;
+							justify-content: center;
+							font-size: 13px;
+							opacity: 0;
+							pointer-events: none;
+							transition: opacity 150ms ease, transform 120ms ease;
+							z-index: 2;
+							box-shadow: 0 2px 6px color-mix(in srgb, black 14%, transparent);
+
+							&.prev {
+								left: 4px;
+							}
+
+							&.next {
+								right: 4px;
+							}
+						}
+
+						@media (hover: hover) {
+							&:hover > .random-step.visible {
+								opacity: 0.92;
+								pointer-events: auto;
+							}
+
+							> .random-step:hover {
+								transform: translateY(-50%) scale(1.06);
+							}
+						}
+					}
 				}
 			}
 		}

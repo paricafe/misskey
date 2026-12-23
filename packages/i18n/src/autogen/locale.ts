@@ -6152,6 +6152,10 @@ export interface Locale extends ILocale {
          * リアクションで使用するパレット
          */
         "paletteForReaction": string;
+        /**
+         * ランダムな絵文字を表示
+         */
+        "showRandomEmojis": string;
     };
     "_settings": {
         /**
