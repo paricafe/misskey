@@ -128,6 +128,8 @@ export function PakkiStreamingNotificationsTimeline({
 	excludeTypesRef.current = excludeTypes;
 	const realtimeModeRef = useRef(realtimeMode);
 	realtimeModeRef.current = realtimeMode;
+	const snapshotRef = useRef(snapshot);
+	snapshotRef.current = snapshot;
 
 	const endpoint = useGrouped ? 'i/notifications-grouped' : 'i/notifications';
 	const excludeKey = excludeTypes && excludeTypes.length > 0 ? excludeTypes.join(',') : '';
@@ -169,6 +171,30 @@ export function PakkiStreamingNotificationsTimeline({
 		return container.scrollTop <= tlTop;
 	}, [rootElRef]);
 
+	const hasActiveCatchUpGap = useCallback((): boolean => (
+		paginatorRef.current.getHasCatchUpGap
+			? paginatorRef.current.getHasCatchUpGap()
+			: Boolean(paginatorRef.current.hasCatchUpGap)
+	), []);
+
+	const flushNotificationReadAck = useCallback((force: boolean): void => {
+		if (hasActiveCatchUpGap()) return;
+		if (typeof window === 'undefined' || window.document.visibilityState !== 'visible') return;
+		const hasFilter = (excludeTypesRef.current?.length ?? 0) > 0;
+		const hasUnreadSnapshot = Boolean(
+			snapshotRef.current?.user?.hasUnreadNotification
+			|| (snapshotRef.current?.user?.unreadNotificationsCount ?? 0) > 0,
+		);
+		const shouldSend = pendingReadAfterCatchUpRef.current || (!hasFilter && (force || hasUnreadSnapshot));
+		if (!shouldSend) return;
+		pendingReadAfterCatchUpRef.current = false;
+		if (realtimeModeRef.current) {
+			sendPakkiStream('readNotification');
+		} else if (!hasFilter) {
+			void pakkiApi('notifications/mark-all-as-read', {}).catch(() => {});
+		}
+	}, [hasActiveCatchUpGap]);
+
 	useEffect(() => {
 		if (!paginator.resumedFromHistory) {
 			didResumeCatchUpRef.current = false;
@@ -177,30 +203,28 @@ export function PakkiStreamingNotificationsTimeline({
 		if (didResumeCatchUpRef.current) return undefined;
 		didResumeCatchUpRef.current = true;
 		resumeCatchUpPendingRef.current = true;
+		const existingIds = new Set([
+			...paginatorRef.current.items.map((x) => x.id),
+			...paginatorRef.current.aheadQueueItems.map((x) => x.id),
+		]);
 		let cancelled = false;
 		void paginatorRef.current.fetchNewer({
 			catchUp: true,
+			requestParams: { markAsRead: false },
 			toQueue: () => !isTop(),
 		}).finally(() => {
 			resumeCatchUpPendingRef.current = false;
-			if (
-				!cancelled
-				&& pendingReadAfterCatchUpRef.current
-				&& !paginatorRef.current.hasCatchUpGap
-				&& realtimeModeRef.current
-				&& typeof window !== 'undefined'
-				&& window.document.visibilityState === 'visible'
-			) {
-				pendingReadAfterCatchUpRef.current = false;
-				sendPakkiStream('readNotification');
-			}
+			if (cancelled || hasActiveCatchUpGap()) return;
+			const cur = paginatorRef.current;
+			const fetchedNew = cur.items.some((x) => !existingIds.has(x.id))
+				|| cur.aheadQueueItems.some((x) => !existingIds.has(x.id));
+			flushNotificationReadAck(fetchedNew);
 		});
 		return () => {
 			cancelled = true;
 			resumeCatchUpPendingRef.current = false;
-			pendingReadAfterCatchUpRef.current = false;
 		};
-	}, [isTop, paginator.resumedFromHistory]);
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, isTop, paginator.resumedFromHistory]);
 
 	const releaseQueue = useCallback(() => {
 		paginatorRef.current.releaseQueue();
@@ -275,7 +299,7 @@ export function PakkiStreamingNotificationsTimeline({
 				: false;
 			if (isMuted || (typeof window !== 'undefined' && window.document.visibilityState === 'visible')) {
 				if (realtimeModeRef.current) {
-					if (resumeCatchUpPendingRef.current || paginatorRef.current.hasCatchUpGap) {
+					if (resumeCatchUpPendingRef.current || hasActiveCatchUpGap()) {
 						pendingReadAfterCatchUpRef.current = true;
 					} else {
 						sendPakkiStream('readNotification');
@@ -314,9 +338,26 @@ export function PakkiStreamingNotificationsTimeline({
 
 	const handlePullRefresh = useCallback(async () => {
 		const page = paginatorRef.current;
-		await page.reload({ keepItems: true });
+		if (hasActiveCatchUpGap()) {
+			const beforeIds = new Set([
+				...page.items.map((x) => x.id),
+				...page.aheadQueueItems.map((x) => x.id),
+			]);
+			await page.fetchNewer({
+				catchUp: true,
+				requestParams: { markAsRead: false },
+				toQueue: () => !isTop(),
+			});
+			if (!hasActiveCatchUpGap()) {
+				const fetchedNew = page.items.some((x) => !beforeIds.has(x.id))
+					|| page.aheadQueueItems.some((x) => !beforeIds.has(x.id));
+				flushNotificationReadAck(fetchedNew);
+			}
+		} else {
+			await page.reload({ keepItems: true });
+		}
 		if (isTop()) page.releaseQueue(false);
-	}, [isTop]);
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, isTop]);
 
 	const renderBody = () => {
 		if (paginator.fetching) {

@@ -13,12 +13,13 @@ import { recordNavSwitch } from '@@/js/telemetry/index.js';
 import { DI } from '@/di.js';
 import { registerUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
 import {
+	allocateClassicHistoryEntryId,
+	getClassicSessionHistoryEntryId,
 	getClassicSessionNavIdx,
 	notifyBeforeClassicHistoryStep,
 	onBeforeClassicHistoryStep,
-	pruneClassicHistoryFromNavIdx,
 	registerClassicMainHistoryRouter,
-	setClassicSessionNavIdx,
+	syncClassicSessionHistoryEntry,
 } from '@/utility/history-scroll-store.js';
 
 export type Router = Nirax<typeof ROUTE_DEF>;
@@ -41,7 +42,8 @@ export const onBeforeHistoryStep = onBeforeClassicHistoryStep;
 		existing && ('pakkiOverlay' in existing || 'pakkiKey' in existing || 'pakkiNavIdx' in existing || 'pakkiCompose' in existing),
 	);
 	if (hasStalePakki || typeof existing?.misskeyNavIdx !== 'number') {
-		const nextState: Record<string, unknown> = { misskeyNavIdx: 0 };
+		const entryId = syncClassicSessionHistoryEntry(0, 0);
+		const nextState: Record<string, unknown> = { misskeyNavIdx: 0, misskeyEntryId: entryId };
 		if (existing && typeof existing.misskey === 'string') {
 			nextState.misskey = existing.misskey;
 		}
@@ -50,7 +52,20 @@ export const onBeforeHistoryStep = onBeforeClassicHistoryStep;
 		} catch {
 		}
 	} else {
-		setClassicSessionNavIdx(existing.misskeyNavIdx);
+		const existingEntryId = typeof existing.misskeyEntryId === 'number' && Number.isFinite(existing.misskeyEntryId)
+			? existing.misskeyEntryId
+			: undefined;
+		const resolvedEntryId = syncClassicSessionHistoryEntry(existing.misskeyNavIdx, existingEntryId);
+		if (existingEntryId === undefined) {
+			try {
+				window.history.replaceState(
+					{ ...existing, misskeyEntryId: resolvedEntryId },
+					'',
+					window.location.pathname + window.location.search + window.location.hash,
+				);
+			} catch {
+			}
+		}
 	}
 }
 
@@ -86,14 +101,16 @@ registerUiSwitchHistoryRewind((onReady, isCancelled) => {
 		unwindingForUiSwitch = false;
 		const active = pendingUiSwitchRewinds.splice(0).filter((item) => !item.isCancelled?.());
 		if (active.length === 0) {
-			const st = window.history.state as { misskeyNavIdx?: unknown } | null;
-			setClassicSessionNavIdx(
-				typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx) ? st.misskeyNavIdx : 0,
-			);
+			const st = window.history.state as { misskeyNavIdx?: unknown; misskeyEntryId?: unknown } | null;
+			const navIdx = typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx) ? st.misskeyNavIdx : 0;
+			const entryId = typeof st?.misskeyEntryId === 'number' && Number.isFinite(st.misskeyEntryId)
+				? st.misskeyEntryId
+				: undefined;
+			syncClassicSessionHistoryEntry(navIdx, entryId);
 			mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
 			return;
 		}
-		setClassicSessionNavIdx(0);
+		syncClassicSessionHistoryEntry(0, 0);
 		try {
 			window.history.replaceState(null, '', '/');
 		} catch {
@@ -122,24 +139,28 @@ registerUiSwitchHistoryRewind((onReady, isCancelled) => {
 window.addEventListener('popstate', (event) => {
 	if (unwindingForUiSwitch) return;
 	notifyBeforeClassicHistoryStep();
-	const st = event.state as { misskeyNavIdx?: unknown } | null;
-	setClassicSessionNavIdx(
-		typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx) ? st.misskeyNavIdx : 0,
-	);
+	const st = event.state as { misskeyNavIdx?: unknown; misskeyEntryId?: unknown } | null;
+	const navIdx = typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx) ? st.misskeyNavIdx : 0;
+	const entryId = typeof st?.misskeyEntryId === 'number' && Number.isFinite(st.misskeyEntryId)
+		? st.misskeyEntryId
+		: undefined;
+	syncClassicSessionHistoryEntry(navIdx, entryId);
 	mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
 });
 
 mainRouter.addListener('push', ctx => {
 	notifyBeforeClassicHistoryStep();
 	const nextIdx = getClassicSessionNavIdx() + 1;
-	pruneClassicHistoryFromNavIdx(nextIdx);
-	setClassicSessionNavIdx(nextIdx);
-	window.history.pushState({ misskeyNavIdx: nextIdx }, '', ctx.fullPath);
+	const nextEntryId = allocateClassicHistoryEntryId(nextIdx);
+	window.history.pushState({ misskeyNavIdx: nextIdx, misskeyEntryId: nextEntryId }, '', ctx.fullPath);
 });
 
 mainRouter.addListener('replace', ctx => {
 	notifyBeforeClassicHistoryStep();
-	window.history.replaceState({ misskeyNavIdx: getClassicSessionNavIdx() }, '', ctx.fullPath);
+	window.history.replaceState({
+		misskeyNavIdx: getClassicSessionNavIdx(),
+		misskeyEntryId: getClassicSessionHistoryEntryId(),
+	}, '', ctx.fullPath);
 });
 
 mainRouter.addListener('forceReplace', ctx => {

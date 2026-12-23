@@ -43,6 +43,9 @@ const beforeHistoryStepListeners = new Set<() => void>();
 
 let registeredMainRouter: { getCurrentFullPath(): string } | null = null;
 let classicSessionNavIdx = 0;
+let classicSessionEntryId = 0;
+let nextClassicEntryIdCounter = 1;
+const entryIdByNavIdx = new Map<number, number>([[0, 0]]);
 
 export function registerClassicMainHistoryRouter(router: { getCurrentFullPath(): string }): void {
 	registeredMainRouter = router;
@@ -56,8 +59,42 @@ export function getClassicSessionNavIdx(): number {
 	return classicSessionNavIdx;
 }
 
+export function getClassicSessionHistoryEntryId(): number {
+	return classicSessionEntryId;
+}
+
+export function syncClassicSessionHistoryEntry(navIdx: number, explicitEntryId?: number): number {
+	const normalizedIdx = Math.max(0, navIdx);
+	classicSessionNavIdx = normalizedIdx;
+	if (typeof explicitEntryId === 'number' && Number.isFinite(explicitEntryId) && explicitEntryId >= 0) {
+		classicSessionEntryId = explicitEntryId;
+		entryIdByNavIdx.set(normalizedIdx, explicitEntryId);
+		if (explicitEntryId >= nextClassicEntryIdCounter) {
+			nextClassicEntryIdCounter = explicitEntryId + 1;
+		}
+		return classicSessionEntryId;
+	}
+	let mapped = entryIdByNavIdx.get(normalizedIdx);
+	if (mapped === undefined) {
+		mapped = nextClassicEntryIdCounter++;
+		entryIdByNavIdx.set(normalizedIdx, mapped);
+	}
+	classicSessionEntryId = mapped;
+	return classicSessionEntryId;
+}
+
+export function allocateClassicHistoryEntryId(navIdx: number): number {
+	const normalizedIdx = Math.max(0, navIdx);
+	pruneClassicHistoryFromNavIdx(normalizedIdx);
+	const minted = nextClassicEntryIdCounter++;
+	classicSessionNavIdx = normalizedIdx;
+	classicSessionEntryId = minted;
+	entryIdByNavIdx.set(normalizedIdx, minted);
+	return minted;
+}
+
 export function setClassicSessionNavIdx(idx: number): void {
-	classicSessionNavIdx = Math.max(0, idx);
+	syncClassicSessionHistoryEntry(idx);
 }
 
 export function onBeforeClassicHistoryStep(listener: () => void): () => void {
@@ -85,15 +122,22 @@ function parseNavIdxPrefix(key: string): number | null {
 }
 
 export function pruneClassicHistoryFromNavIdx(minNavIdx: number): void {
+	const prunedEntryIds = new Set<number>();
+	for (const [navIdx, entryId] of [...entryIdByNavIdx.entries()]) {
+		if (navIdx >= minNavIdx) {
+			entryIdByNavIdx.delete(navIdx);
+			prunedEntryIds.add(entryId);
+		}
+	}
 	for (const key of [...store.keys()]) {
-		const idx = parseNavIdxPrefix(key);
-		if (idx != null && idx >= minNavIdx) {
+		const prefix = parseNavIdxPrefix(key);
+		if (prefix != null && (prunedEntryIds.has(prefix) || (!Array.from(entryIdByNavIdx.values()).includes(prefix) && prefix >= minNavIdx))) {
 			store.delete(key);
 		}
 	}
 	for (const key of [...windowStore.keys()]) {
-		const idx = parseNavIdxPrefix(key);
-		if (idx != null && idx >= minNavIdx) {
+		const prefix = parseNavIdxPrefix(key);
+		if (prefix != null && (prunedEntryIds.has(prefix) || (!Array.from(entryIdByNavIdx.values()).includes(prefix) && prefix >= minNavIdx))) {
 			windowStore.delete(key);
 		}
 	}
@@ -171,4 +215,9 @@ export function setClassicHistoryPaginatorWindow(
 export function clearClassicHistoryScrollForTest(): void {
 	store.clear();
 	windowStore.clear();
+	const base = nextClassicEntryIdCounter++;
+	classicSessionNavIdx = 0;
+	classicSessionEntryId = base;
+	entryIdByNavIdx.clear();
+	entryIdByNavIdx.set(0, base);
 }

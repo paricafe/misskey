@@ -82,7 +82,7 @@ import {
 	buildClassicHistoryScrollKey,
 	clearClassicHistoryPaginatorWindowSlot,
 	consumeClassicHistoryPaginatorWindow,
-	getClassicSessionNavIdx,
+	getClassicSessionHistoryEntryId,
 	isClassicMainHistoryRouter,
 	onBeforeClassicHistoryStep,
 	setClassicHistoryPaginatorWindow,
@@ -123,7 +123,7 @@ function getValue(v: IPaginator['items']) {
 const injectedRouter = inject(DI.router, null);
 const boundToMainHistory = isClassicMainHistoryRouter(injectedRouter);
 let instanceHistoryKey: string | null = boundToMainHistory
-	? buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath())
+	? buildClassicHistoryScrollKey(getClassicSessionHistoryEntryId(), injectedRouter.getCurrentFullPath())
 	: null;
 let isHistoryActive = true;
 
@@ -163,7 +163,7 @@ if (props.autoLoad) {
 onActivated(() => {
 	isHistoryActive = true;
 	if (boundToMainHistory) {
-		const nextKey = buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath());
+		const nextKey = buildClassicHistoryScrollKey(getClassicSessionHistoryEntryId(), injectedRouter.getCurrentFullPath());
 		const slotKey = props.paginator.getHistorySlotKey?.();
 		if (nextKey !== instanceHistoryKey) {
 			instanceHistoryKey = nextKey;

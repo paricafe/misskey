@@ -33,6 +33,7 @@ export type PakkiPaginatorFetchNewerOptions = {
 	trim?: boolean;
 	catchUp?: boolean;
 	fromVisible?: boolean;
+	requestParams?: Record<string, unknown>;
 };
 
 export type PakkiPaginatorSnapshot<T> = {
@@ -44,6 +45,7 @@ export type PakkiPaginatorSnapshot<T> = {
 	initialDate?: number | null;
 	searchQuery?: string | null;
 	rawOldestCursor?: string | null;
+	retrySinceId?: string | null;
 };
 
 type StoredPaginatorHistoryEntry = {
@@ -167,6 +169,7 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	autoFetchNewerPaused?: boolean;
 	resumedFromHistory?: boolean;
 	hasCatchUpGap?: boolean;
+	getHasCatchUpGap?: () => boolean;
 	error: boolean;
 	order: 'newest' | 'oldest';
 	initialDate: number | null;
@@ -200,6 +203,25 @@ function getNewItems<T extends { id: string }>(
 
 function newestFirst(a: { id: string }, b: { id: string }): number {
 	return a.id > b.id ? -1 : a.id < b.id ? 1 : 0;
+}
+
+function countRawFetchedItems(batch: readonly unknown[]): number {
+	let count = 0;
+	for (const item of batch) {
+		if (item && typeof item === 'object' && 'type' in item) {
+			const rec = item as { type?: unknown; reactions?: unknown; users?: unknown };
+			if (rec.type === 'reaction:grouped') {
+				count += Math.max(2, Array.isArray(rec.reactions) ? rec.reactions.length : 2);
+				continue;
+			}
+			if (rec.type === 'renote:grouped') {
+				count += Math.max(2, Array.isArray(rec.users) ? rec.users.length : 2);
+				continue;
+			}
+		}
+		count += 1;
+	}
+	return count;
 }
 
 export function computeDateSeparatorPair(
@@ -245,7 +267,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const resumed = useRef(Boolean(resume));
 	const hasRunOrConsumedInitRef = useRef(Boolean(resume));
 	const [resumedFromHistory, setResumedFromHistory] = useState<boolean>(Boolean(autoInitialResume));
-	const [hasCatchUpGap, setHasCatchUpGap] = useState(false);
+	const [hasCatchUpGap, setHasCatchUpGapState] = useState<boolean>(() => Boolean(resume?.retrySinceId != null));
+	const hasCatchUpGapRef = useRef<boolean>(Boolean(resume?.retrySinceId != null));
+	const setHasCatchUpGapSync = useCallback((next: boolean) => {
+		hasCatchUpGapRef.current = next;
+		setHasCatchUpGapState(next);
+	}, []);
+	const getHasCatchUpGap = useCallback(() => hasCatchUpGapRef.current, []);
 	const [items, setItems] = useState<T[]>(() => visiblePageItems(resume?.items ?? []));
 	const [aheadQueueItems, setAheadQueueItems] = useState<T[]>(() => visiblePageItems(resume?.aheadQueueItems ?? []));
 	const [fetching, setFetching] = useState<boolean>(enabled && !resume);
@@ -306,7 +334,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const rawOldestCursorRef = useRef<string | null>(resume?.rawOldestCursor ?? null);
 	const requestControllerRef = useRef<AbortController | null>(null);
 	const fetchNewerPromiseRef = useRef<Promise<void> | null>(null);
-	const retryCursor = useRef<{ sinceId?: string } | null>(null);
+	const retryCursor = useRef<{ sinceId?: string } | null>(
+		resume?.retrySinceId != null ? { sinceId: resume.retrySinceId } : null,
+	);
 	const sortQueueOnRelease = useRef(false);
 
 	const setItemsSync = useCallback((next: T[]) => {
@@ -493,7 +523,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setItemsSync([]);
 		setQueueSync([]);
 		setResumedFromHistory(false);
-		setHasCatchUpGap(false);
+		setHasCatchUpGapSync(false);
 		fetchNewerPromiseRef.current = null;
 		queueDuringRecovery.current = false;
 		retryCursor.current = null;
@@ -553,6 +583,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setFetchingNewerSync,
 		setFetchingOlderSync,
 		setFetchingSync,
+		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
 	]);
@@ -577,6 +608,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					if (id < rawOldest) rawOldest = id;
 				}
 				rawOldestCursorRef.current = rawOldest;
+				retryCursor.current = null;
+				setHasCatchUpGapSync(false);
 				const processed = processFetchedItems(page.ordered);
 				setFetchingOlderSync(false);
 				autoFetchOlderPausedRef.current = false;
@@ -607,6 +640,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
 		setFetchingOlderSync,
+		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
 		unshiftItems,
@@ -710,6 +744,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			for (let page = 1; ; page++) {
 				const batch = await runFetch({
 					...params,
+					...(options.requestParams ?? {}),
 					limit: page > 1 && sinceId == null ? Math.max(limit, MAX_ITEMS) : limit,
 					...(cfg.offsetMode ? { offset } : { sinceId }),
 				}, controller.signal, catchUp);
@@ -717,14 +752,14 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				if (batch == null) {
 					if (catchUp) {
 						retryCursor.current = { sinceId: start };
-						setHasCatchUpGap(true);
+						setHasCatchUpGapSync(true);
 					} else {
 						setAutoFetchNewerPaused(true);
 					}
 					return;
 				}
 				apiRes.push(...batch);
-				if (!catchUp || sinceId == null || batch.length < limit) break;
+				if (!catchUp || sinceId == null || countRawFetchedItems(batch) < limit) break;
 				// Only HTTP results can advance this cursor. Live notes may already be ahead of the gap.
 				const next = batch.reduce((id, item) => item.id > id ? item.id : id, sinceId);
 				if (next === sinceId) break;
@@ -733,7 +768,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			}
 			if (catchUp) {
 				retryCursor.current = null;
-				setHasCatchUpGap(false);
+				setHasCatchUpGapSync(false);
 			}
 			if (apiRes.length === 0) {
 				setAutoFetchNewerPaused(false);
@@ -779,6 +814,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		runFetch,
 		setCanFetchNewerSync,
 		setFetchingNewerSync,
+		setHasCatchUpGapSync,
 		unshiftItems,
 	]);
 
@@ -860,6 +896,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			initialDate: initialDateRef.current,
 			searchQuery: searchQueryRef.current,
 			rawOldestCursor: rawOldestCursorRef.current,
+			retrySinceId: retryCursor.current?.sinceId ?? null,
 		});
 	}, [historyCacheEnabled]);
 
@@ -906,6 +943,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					setCanFetchOlderSync(cached.canFetchOlder);
 					setCanFetchNewerSync(cached.canFetchNewer);
 					rawOldestCursorRef.current = cached.rawOldestCursor ?? null;
+					retryCursor.current = cached.retrySinceId != null ? { sinceId: cached.retrySinceId } : null;
+					setHasCatchUpGapSync(cached.retrySinceId != null);
 					let mutatedReactiveDep = false;
 					if (cached.order != null && cached.order !== orderRef.current) {
 						orderRef.current = cached.order;
@@ -947,6 +986,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
 		setFetchingSync,
+		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
 	]);
@@ -967,6 +1007,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		autoFetchNewerPaused,
 		resumedFromHistory,
 		hasCatchUpGap,
+		getHasCatchUpGap,
 		error,
 		canFetchOlder,
 		canFetchNewer,

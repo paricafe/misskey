@@ -1032,6 +1032,84 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			await nextTick();
 			await nextTick();
 			expect(searchInitCount).toBe(4);
+
+			clearClassicHistoryScrollForTest();
+			window.history.replaceState({ misskeyNavIdx: 0, misskeyEntryId: 0 }, '', '/');
+
+			mainRouter.pushByPath('/@alice');
+			const state1 = window.history.state as { misskeyNavIdx: number; misskeyEntryId: number };
+			activePath = '/@alice';
+			activeRouteRef.value = '/@alice';
+			await nextTick();
+			await nextTick();
+			expect(scroller().scrollTop).toBe(0);
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('10');
+			profilePaginatorRef!.pushItems(Array.from({ length: 10 }, (_, i) => ({
+				id: `p-origin1-${i}`,
+				createdAt: '2026-01-01T00:00:00.000Z',
+			})) as any);
+			await nextTick();
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('20');
+			scroller().scrollTop = 0;
+			scroller().dispatchEvent(new Event('scroll'));
+
+			mainRouter.pushByPath('/notes/n1');
+			const state2 = window.history.state as { misskeyNavIdx: number; misskeyEntryId: number };
+			activePath = '/notes/n1';
+			activeRouteRef.value = '/notes/n1';
+			await nextTick();
+
+			mainRouter.pushByPath('/@alice');
+			const state3First = window.history.state as { misskeyNavIdx: number; misskeyEntryId: number };
+			activePath = '/@alice';
+			activeRouteRef.value = '/@alice';
+			await nextTick();
+			await nextTick();
+			expect(scroller().scrollTop).toBe(0);
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('10');
+			profilePaginatorRef!.pushItems(Array.from({ length: 20 }, (_, i) => ({
+				id: `p-repush-old-${i}`,
+				createdAt: '2026-01-01T00:00:00.000Z',
+			})) as any);
+			await nextTick();
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('30');
+			scroller().scrollTop = 1240;
+			scroller().dispatchEvent(new Event('scroll'));
+
+			window.history.replaceState(state2, '', '/notes/n1');
+			window.dispatchEvent(new PopStateEvent('popstate', { state: state2 }));
+			activePath = '/notes/n1';
+			activeRouteRef.value = '/notes/n1';
+			await nextTick();
+
+			mainRouter.pushByPath('/@alice');
+			const state3Second = window.history.state as { misskeyNavIdx: number; misskeyEntryId: number };
+			expect(state3Second.misskeyNavIdx).toBe(state3First.misskeyNavIdx);
+			expect(state3Second.misskeyEntryId).not.toBe(state3First.misskeyEntryId);
+			activePath = '/@alice';
+			activeRouteRef.value = '/@alice';
+			await nextTick();
+			await nextTick();
+			expect(scroller().scrollTop).toBe(0);
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('10');
+
+			scroller().scrollTop = 980;
+			scroller().dispatchEvent(new Event('scroll'));
+
+			window.history.replaceState(state2, '', '/notes/n1');
+			window.dispatchEvent(new PopStateEvent('popstate', { state: state2 }));
+			activePath = '/notes/n1';
+			activeRouteRef.value = '/notes/n1';
+			await nextTick();
+
+			window.history.replaceState(state1, '', '/@alice');
+			window.dispatchEvent(new PopStateEvent('popstate', { state: state1 }));
+			activePath = '/@alice';
+			activeRouteRef.value = '/@alice';
+			await nextTick();
+			await nextTick();
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('20');
+			expect(scroller().scrollTop).toBe(0);
 		} finally {
 			getPathSpy.mockRestore();
 			replaceSpy.mockRestore();

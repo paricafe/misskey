@@ -1171,4 +1171,143 @@ describe('PakkiNotificationItem', () => {
 			window.history.replaceState(prevState, '');
 		}
 	});
+
+	it('holds read state across failed catch-up, persists retrySinceId across revisit, and pages past grouped short batches', async () => {
+		const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const prevState = window.history.state;
+		clearPakkiPaginatorHistoryCache();
+
+		let failCatchUp = false;
+		const { request, sendStream, channels } = makeApiRuntime(async (_ep, params) => {
+			if (params?.sinceId === 'n-100') {
+				if (failCatchUp) {
+					throw new Error('network down');
+				}
+				const groupedFirstPage: Misskey.entities.Notification[] = [];
+				for (let i = 101; i <= 128; i++) {
+					groupedFirstPage.push({
+						id: `n-${i}`,
+						createdAt: '2026-03-16T12:01:00.000Z',
+						type: 'test',
+					});
+				}
+				groupedFirstPage.push({
+					id: 'n-130',
+					createdAt: '2026-03-16T12:02:00.000Z',
+					type: 'reaction:grouped',
+					note: makeNote({ id: 'note-grp' }),
+					reactions: [
+						{ user: makeUserLite({ id: 'u-r1', username: 'r1' }), reaction: '👍' },
+						{ user: makeUserLite({ id: 'u-r2', username: 'r2' }), reaction: '❤️' },
+					],
+				});
+				return groupedFirstPage;
+			}
+			if (params?.sinceId === 'n-130') {
+				return [{
+					id: 'n-131',
+					createdAt: '2026-03-16T12:03:00.000Z',
+					type: 'test',
+				}];
+			}
+			return [{
+				id: 'n-100',
+				createdAt: '2026-03-16T12:00:00.000Z',
+				type: 'test',
+			}];
+		});
+
+		const notifHistoryKey = '/my/notifications#hist-notif-gap';
+		window.history.replaceState({ pakkiKey: notifHistoryKey, pakkiNavIdx: 1 }, '');
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+
+		try {
+			const container = mount(withProviders(
+				createElement(PakkiStreamingNotificationsTimeline),
+				{ bridge },
+			));
+			const root = roots.at(-1)!;
+			await flushMicrotasks();
+			expect(container.querySelector('[data-pakki-notification="n-100"]')).not.toBeNull();
+
+			act(() => {
+				window.dispatchEvent(new window.Event('pakki:before-history-save'));
+				window.history.replaceState({ pakkiKey: '/notes/n-1#2', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'away-1'));
+			});
+
+			failCatchUp = true;
+			sendStream.mockClear();
+			act(() => {
+				window.history.replaceState({ pakkiKey: notifHistoryKey, pakkiNavIdx: 1 }, '');
+				root.render(withProviders(
+					createElement(PakkiStreamingNotificationsTimeline),
+					{ bridge },
+				));
+			});
+
+			act(() => {
+				channels.at(-1)!.emit('notification', {
+					id: 'n-202',
+					createdAt: '2026-03-16T12:04:00.000Z',
+					type: 'test',
+				} satisfies Misskey.entities.Notification);
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-100', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(sendStream).not.toHaveBeenCalledWith('readNotification', undefined);
+
+			act(() => {
+				channels.at(-1)!.emit('notification', {
+					id: 'n-203',
+					createdAt: '2026-03-16T12:05:00.000Z',
+					type: 'test',
+				} satisfies Misskey.entities.Notification);
+			});
+			expect(sendStream).not.toHaveBeenCalledWith('readNotification', undefined);
+
+			act(() => {
+				window.dispatchEvent(new window.Event('pakki:before-history-save'));
+				window.history.replaceState({ pakkiKey: '/notes/n-2#2', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'away-2'));
+			});
+
+			failCatchUp = false;
+			request.mockClear();
+			act(() => {
+				window.history.replaceState({ pakkiKey: notifHistoryKey, pakkiNavIdx: 1 }, '');
+				root.render(withProviders(
+					createElement(PakkiStreamingNotificationsTimeline),
+					{ bridge },
+				));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-100', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-130', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(container.querySelector('[data-pakki-notification="n-131"]')).not.toBeNull();
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		} finally {
+			warnSpy.mockRestore();
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevState, '');
+		}
+	});
 });
