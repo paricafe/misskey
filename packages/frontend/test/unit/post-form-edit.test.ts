@@ -10,6 +10,7 @@ import type * as Misskey from 'misskey-js';
 import MkPostForm from '@/components/MkPostForm.vue';
 import MkNoteEditHistoryDialog from '@/components/MkNoteEditHistoryDialog.vue';
 import { noteEvents } from '@/composables/use-note-capture.js';
+import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { incNotesCount } from '@/i.js';
 import { claimAchievement } from '@/utility/achievements.js';
@@ -41,7 +42,20 @@ vi.mock('@/composables/use-uploader.js', async () => {
 });
 vi.mock('@/components/MkNotePreview.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('@/components/MkNoteSimple.vue', () => ({ default: { template: '<div />' } }));
-vi.mock('@/components/MkPollEditor.vue', () => ({ default: { template: '<div />' } }));
+vi.mock('@/components/MkPollEditor.vue', () => ({
+	default: {
+		props: ['modelValue'],
+		emits: ['update:modelValue', 'destroyed'],
+		template: `
+			<div v-if="modelValue" data-testid="mock-poll-editor">
+				<button
+					data-testid="mock-poll-edit-choices"
+					@click="$emit('update:modelValue', { ...modelValue, choices: ['Revised A', 'Revised B', 'Revised C'], multiple: true })"
+				>Edit poll</button>
+			</div>
+		`,
+	},
+}));
 vi.mock('@/components/MkUploaderItems.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('@/components/MkPostFormAttaches.vue', () => ({
 	default: {
@@ -350,5 +364,44 @@ describe('post form editing', () => {
 		expect(items[1]?.textContent).not.toContain('Original revision');
 		await fireEvent.click(dialog.getByTestId('history-cw-toggle'));
 		expect(items[1]?.textContent).toContain('Original revision');
+	});
+
+	test('renders MkPollEditor for existing poll notes in edit mode, confirms vote reset when votes exist, and sends poll to notes/update', async () => {
+		vi.mocked(os.confirm).mockResolvedValue({ canceled: false } as never);
+		const pollNote = note({
+			id: 'poll-edit-1',
+			text: 'Poll body',
+			localOnly: true,
+			poll: {
+				multiple: false,
+				expiresAt: '2027-06-01T10:30:45.123Z',
+				choices: [
+					{ text: 'Old A', votes: 3, isVoted: true },
+					{ text: 'Old B', votes: 1, isVoted: false },
+				],
+			},
+		});
+		const result = await form(pollNote);
+		expect(result.queryByTestId('mock-poll-editor')).not.toBeNull();
+		expect(result.container.querySelector('.ti-chart-arrows')?.closest('button')?.disabled).toBe(true);
+
+		await fireEvent.click(result.getByTestId('mock-poll-edit-choices'));
+		await fireEvent.click(result.getByTestId('post-form-submit'));
+
+		await waitFor(() => expect(os.confirm).toHaveBeenCalledWith({
+			type: 'warning',
+			text: i18n.ts.editPollResetVotesConfirmWarn,
+		}));
+		await waitFor(() => expect(misskeyApi).toHaveBeenCalledWith('notes/update', {
+			noteId: 'poll-edit-1',
+			text: 'Poll body',
+			cw: null,
+			fileIds: [],
+			poll: {
+				choices: ['Revised A', 'Revised B', 'Revised C'],
+				multiple: true,
+				expiresAt: new Date('2027-06-01T10:30:45.123Z').getTime(),
+			},
+		}, undefined));
 	});
 });

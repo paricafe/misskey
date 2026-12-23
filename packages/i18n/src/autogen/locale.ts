@@ -4949,6 +4949,10 @@ export interface Locale extends ILocale {
      */
     "narrowVisibilityConfirmWarn": string;
     /**
+     * アンケートの選択肢または複数選択の設定を変更すると、これまでの投票はすべてリセットされます（変更前の集計結果は編集履歴に記録されます）。続行しますか？
+     */
+    "editPollResetVotesConfirmWarn": string;
+    /**
      * 通知の受信設定
      */
     "notificationRecieveConfig": string;

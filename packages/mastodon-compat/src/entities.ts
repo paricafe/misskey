@@ -3,10 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createHash } from 'node:crypto';
 import { parse as parseMfm } from 'mfm-js';
 import type { MfmNode } from 'mfm-js';
 import { SHORTCODE_SCAN_RE } from './emoji-cache.js';
 import type { AccountOptions, Json, StatusOptions } from './types.js';
+
+export function pollStructureDigest(poll: Json): string {
+	const choices = Array.isArray(poll.choices) ? poll.choices.filter(object).map(choice => text(choice.text)) : [];
+	return createHash('sha256').update(JSON.stringify([poll.multiple === true, choices])).digest('hex').slice(0, 12);
+}
 
 const epoch = new Date(0).toISOString();
 
@@ -223,7 +229,7 @@ export class EntityConverter {
 		const expiresAt = date(poll.expiresAt);
 		const isLocal = object(note.user) ? this.validHost(note.user.host) == null : true;
 		return {
-			id: id(note.id),
+			id: date(note.updatedAt) != null ? `${id(note.id)}~${pollStructureDigest(poll)}` : id(note.id),
 			expires_at: expiresAt,
 			expired: expiresAt != null && new Date(expiresAt).getTime() <= Date.now(),
 			multiple: poll.multiple === true,

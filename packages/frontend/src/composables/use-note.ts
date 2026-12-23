@@ -164,19 +164,33 @@ export function useNote(
 	const isRenote = Misskey.note.isPureRenote(rawNote);
 	const appearNote = getAppearNote(rawNote) ?? rawNote;
 	let syncedEditedFromProps = false;
+	let syncedPollFromProps = false;
 	if (savedState) {
 		const nextAppear = getAppearNote(props.note) ?? props.note;
 		const fileIdsChanged = !sameStringArray(nextAppear.fileIds, appearNote.fileIds);
+		const pollChanged = Boolean(nextAppear.poll) !== Boolean(appearNote.poll)
+			|| (nextAppear.poll != null && appearNote.poll != null && (
+				nextAppear.poll.multiple !== appearNote.poll.multiple
+				|| (nextAppear.poll.expiresAt ?? null) !== (appearNote.poll.expiresAt ?? null)
+				|| nextAppear.poll.choices.length !== appearNote.poll.choices.length
+				|| nextAppear.poll.choices.some((c, idx) => {
+					const prev = appearNote.poll!.choices[idx];
+					return !prev || prev.text !== c.text || prev.votes !== c.votes || prev.isVoted !== c.isVoted;
+				})
+			));
 		const contentChanged = nextAppear.id === appearNote.id && (
 			nextAppear.updatedAt !== appearNote.updatedAt
+			|| nextAppear.visibility !== appearNote.visibility
 			|| nextAppear.text !== appearNote.text
 			|| nextAppear.cw !== appearNote.cw
 			|| fileIdsChanged
+			|| pollChanged
 		);
 		const isNewerOrEqual = nextAppear.updatedAt != null && (
 			appearNote.updatedAt == null || nextAppear.updatedAt >= appearNote.updatedAt
 		);
 		if (contentChanged && (isNewerOrEqual || (appearNote.updatedAt == null && nextAppear.updatedAt == null))) {
+			appearNote.visibility = nextAppear.visibility;
 			appearNote.text = nextAppear.text;
 			appearNote.cw = nextAppear.cw;
 			appearNote.updatedAt = nextAppear.updatedAt;
@@ -185,6 +199,10 @@ export function useNote(
 			appearNote.emojis = nextAppear.emojis;
 			appearNote.mentions = nextAppear.mentions;
 			appearNote.tags = nextAppear.tags;
+			if (nextAppear.poll !== undefined) {
+				appearNote.poll = nextAppear.poll;
+				syncedPollFromProps = true;
+			}
 			syncedEditedFromProps = true;
 		}
 	}
@@ -198,6 +216,9 @@ export function useNote(
 		retain: viewStateCache != null,
 	});
 	const { $note: $appearNote, subscribe: subscribeManuallyToNoteCapture } = capture;
+	if (syncedPollFromProps && appearNote.poll) {
+		$appearNote.pollChoices = appearNote.poll.choices.map(choice => ({ ...choice }));
+	}
 
 	const showContent = ref(savedState?.showContent ?? false);
 	const isDeleted = ref(false);
@@ -262,14 +283,25 @@ export function useNote(
 		if (nextNote.id !== rawNote.id) return;
 		const nextAppear = getAppearNote(nextNote) ?? nextNote;
 		if (nextAppear.id !== appearNote.id) return;
-		appearNote.text = nextAppear.text;
-		appearNote.cw = nextAppear.cw;
-		appearNote.updatedAt = nextAppear.updatedAt;
-		appearNote.files = nextAppear.files;
-		appearNote.fileIds = nextAppear.fileIds;
-		appearNote.emojis = nextAppear.emojis;
-		appearNote.mentions = nextAppear.mentions;
-		appearNote.tags = nextAppear.tags;
+		const isOlderThanCurrent = appearNote.updatedAt != null
+			&& (nextAppear.updatedAt == null || nextAppear.updatedAt < appearNote.updatedAt);
+		if (!isOlderThanCurrent) {
+			appearNote.visibility = nextAppear.visibility;
+			appearNote.text = nextAppear.text;
+			appearNote.cw = nextAppear.cw;
+			appearNote.updatedAt = nextAppear.updatedAt;
+			appearNote.files = nextAppear.files;
+			appearNote.fileIds = nextAppear.fileIds;
+			appearNote.emojis = nextAppear.emojis;
+			appearNote.mentions = nextAppear.mentions;
+			appearNote.tags = nextAppear.tags;
+			if (!options.forceNoteCapture && nextAppear.poll !== undefined) {
+				appearNote.poll = nextAppear.poll;
+				if (nextAppear.poll) {
+					$appearNote.pollChoices = nextAppear.poll.choices.map(choice => ({ ...choice }));
+				}
+			}
+		}
 		// The detail page replaces its timeline preview with the full notes/show response.
 		if (options.forceNoteCapture) {
 			appearNote.poll = nextAppear.poll;

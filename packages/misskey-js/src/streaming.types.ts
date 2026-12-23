@@ -406,6 +406,8 @@ export type NoteUpdatedEvent = { id: Note['id'] } & ({
 		emojis?: Record<string, string>;
 		fileIds?: string[];
 		files?: DriveFile[];
+		poll?: Note['poll'];
+		pollVotesReset?: boolean;
 	};
 } | {
 	type: 'repliesCountChanged';

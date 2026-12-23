@@ -10,7 +10,7 @@ import {
 	CHANNEL_FEDERATION_BLOCKED_ERROR_ID,
 	CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID,
 } from '@/core/ChannelFederationService.js';
-import { canNarrowLocalNoteVisibility, NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID, NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_RESTRICTED_BY_ROLE_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
+import { canNarrowLocalNoteVisibility, NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID, NOTE_CANNOT_EDIT_POLL_ERROR_ID, NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_POLL_ALREADY_EXPIRED_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_RESTRICTED_BY_ROLE_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
@@ -218,6 +218,8 @@ export const notesCoreEndpoints = {
 			noContent: { message: 'A note must have text, files, or a poll.', code: 'NO_CONTENT', id: '0bee35b5-4dfa-4a0b-a9b7-34d69c4938e1', kind: 'client', httpStatusCode: 400 },
 			cannotEditRenote: { message: 'Cannot edit a pure renote.', code: 'CANNOT_EDIT_RENOTE', id: 'a1b94f1c-4d23-4b88-9c10-2c3f6a7d8e11', kind: 'client', httpStatusCode: 400 },
 			cannotChangeVisibility: { message: 'Note visibility can only be narrowed.', code: 'CANNOT_CHANGE_VISIBILITY', id: 'e7a14c29-9b3d-4f6a-8c5e-1d2f3a4b5c6d', kind: 'client', httpStatusCode: 400 },
+			cannotEditPoll: { message: 'Cannot add or remove a poll when editing a note.', code: 'CANNOT_EDIT_POLL', id: 'f2c63d84-7a1e-4b9c-8e3f-5a1b9c2d4e6f', kind: 'client', httpStatusCode: 400 },
+			cannotCreateAlreadyExpiredPoll: err('CANNOT_CREATE_ALREADY_EXPIRED_POLL', 'Poll is already expired.', '9b4e7c12-6d3a-4f8b-a2e5-7c1d9f3a8b46'),
 			tooManyMentions: { message: 'Too many mentions.', code: 'TOO_MANY_MENTIONS', id: 'b7e34a90-2e12-4a61-8f5d-9b0c1d2e3f44', kind: 'client', httpStatusCode: 400 },
 		},
 	}, p.obj({
@@ -225,6 +227,17 @@ export const notesCoreEndpoints = {
 		fileIds: p.arr(p.id(), { uniqueItems: true, minItems: 0, maxItems: MAX_NOTE_FILES }), mediaIds: p.arr(p.id(), { uniqueItems: true, minItems: 0, maxItems: MAX_NOTE_FILES }),
 		cw: p.strN({ minLength: 1, maxLength: 100 }),
 		visibility: p.en(['public', 'home', 'followers']),
+		poll: {
+			type: 'object',
+			nullable: true,
+			properties: {
+				choices: p.arr(p.str({ minLength: 1, maxLength: 50, pattern: '[^\\s]+' }), { uniqueItems: true, minItems: 2, maxItems: 10 }),
+				multiple: p.bool(),
+				expiresAt: p.intN(),
+				expiredAfter: p.intN({ minimum: 1 }),
+			},
+			required: ['choices'],
+		},
 		fileComments: p.arr(p.obj({ fileId: p.id(), comment: p.strN({ maxLength: 512 }) }, ['fileId', 'comment']), { minItems: 0, maxItems: MAX_NOTE_FILES }),
 		fileSensitives: p.arr(p.obj({ fileId: p.id(), isSensitive: p.bool() }, ['fileId', 'isSensitive']), { minItems: 0, maxItems: MAX_NOTE_FILES }),
 	}, ['noteId', 'text', 'cw']), async (ps, me, ctx, ext) => {
@@ -233,6 +246,45 @@ export const notesCoreEndpoints = {
 		if (isRenote(note) && !isQuote(note)) throw new ApiError(ext.errors.cannotEditRenote);
 		if (ps.visibility !== undefined && !canNarrowLocalNoteVisibility(note.visibility, ps.visibility, note.channelId)) {
 			throw new ApiError(ext.errors.cannotChangeVisibility);
+		}
+		if (ps.poll !== undefined && ((ps.poll === null && note.hasPoll) || (ps.poll !== null && !note.hasPoll))) {
+			throw new ApiError(ext.errors.cannotEditPoll);
+		}
+		let resolvedPoll: { choices: string[]; multiple: boolean; expiresAt: Date | null } | undefined;
+		let pollChanged = false;
+		const now = new Date();
+		if (ps.poll != null) {
+			if (
+				ps.poll.choices.length < 2
+				|| ps.poll.choices.length > 10
+				|| ps.poll.choices.some(choice => choice.trim().length === 0 || choice.length > 50)
+				|| new Set(ps.poll.choices).size !== ps.poll.choices.length
+			) {
+				throw new ApiError(ext.errors.cannotEditPoll);
+			}
+			const existingPoll = await ctx.pollsRepository.findOneBy({ noteId: note.id });
+			if (existingPoll == null) throw new ApiError(ext.errors.cannotEditPoll);
+			const nextMultiple = ps.poll.multiple ?? existingPoll.multiple;
+			const nextExpiresAt = ps.poll.expiredAfter != null
+				? new Date(now.getTime() + ps.poll.expiredAfter)
+				: ps.poll.expiresAt != null
+					? new Date(ps.poll.expiresAt)
+					: null;
+			const choicesChanged = existingPoll.choices.length !== ps.poll.choices.length
+				|| existingPoll.choices.some((choice, idx) => choice !== ps.poll!.choices[idx]);
+			const multipleChanged = existingPoll.multiple !== nextMultiple;
+			const expiresAtChanged = (existingPoll.expiresAt?.getTime() ?? null) !== (nextExpiresAt?.getTime() ?? null);
+			pollChanged = choicesChanged || multipleChanged || expiresAtChanged;
+			if (pollChanged) {
+				if (nextExpiresAt != null && nextExpiresAt.getTime() <= now.getTime()) {
+					throw new ApiError(ext.errors.cannotCreateAlreadyExpiredPoll);
+				}
+				resolvedPoll = {
+					choices: ps.poll.choices,
+					multiple: nextMultiple,
+					expiresAt: nextExpiresAt,
+				};
+			}
 		}
 		let files: MiDriveFile[] | undefined;
 		const fileIds = ps.fileIds ?? ps.mediaIds ?? null;
@@ -275,12 +327,13 @@ export const notesCoreEndpoints = {
 			}
 		}
 		const visibilityChanged = ps.visibility !== undefined && ps.visibility !== note.visibility;
-		if (note.text === normalizedText && note.cw === normalizedCw && note.fileIds.length === finalFileIds.length && note.fileIds.every((id, idx) => id === finalFileIds[idx]) && changedFileComments.length === 0 && changedFileSensitives.length === 0 && !visibilityChanged) {
+		if (note.text === normalizedText && note.cw === normalizedCw && note.fileIds.length === finalFileIds.length && note.fileIds.every((id, idx) => id === finalFileIds[idx]) && changedFileComments.length === 0 && changedFileSensitives.length === 0 && !visibilityChanged && !pollChanged) {
 			return { updatedNote: await ctx.noteEntityService.pack(note, me) };
 		}
 		const updatedNote = await catchIds(ctx.noteUpdateService.update(await ctx.usersRepository.findOneByOrFail({ id: note.userId }), note, {
-			text: normalizedText, cw: normalizedCw, updatedAt: new Date(), files,
+			text: normalizedText, cw: normalizedCw, updatedAt: now, files,
 			...(visibilityChanged ? { visibility: ps.visibility } : {}),
+			...(resolvedPoll != null ? { poll: resolvedPoll } : {}),
 			...(changedFileComments.length > 0 ? { fileComments: changedFileComments } : {}),
 			...(changedFileSensitives.length > 0 ? { fileSensitives: changedFileSensitives } : {}),
 		}, false, me), {
@@ -290,6 +343,8 @@ export const notesCoreEndpoints = {
 			[NOTE_TOO_MANY_MENTIONS_ERROR_ID]: ext.errors.tooManyMentions, [NOTE_FILE_NOT_FOUND_ERROR_ID]: ext.errors.noSuchFile,
 			[NOTE_RESTRICTED_BY_ROLE_ERROR_ID]: ext.errors.restrictedByRole,
 			[NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID]: ext.errors.cannotChangeVisibility,
+			[NOTE_CANNOT_EDIT_POLL_ERROR_ID]: ext.errors.cannotEditPoll,
+			[NOTE_POLL_ALREADY_EXPIRED_ERROR_ID]: ext.errors.cannotCreateAlreadyExpiredPoll,
 		});
 		return { updatedNote: await ctx.noteEntityService.pack(updatedNote, me) };
 	}),

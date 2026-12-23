@@ -78,6 +78,8 @@ export interface NoteEventTypes {
 		emojis?: Record<string, string>;
 		fileIds?: string[];
 		files?: Packed<'DriveFile'>[];
+		poll?: Packed<'Note'>['poll'];
+		pollVotesReset?: boolean;
 	};
 	reacted: { reaction: string; emoji?: { name: string; url: string } | null; userId: MiUser['id'] };
 	unreacted: { reaction: string; userId: MiUser['id'] };

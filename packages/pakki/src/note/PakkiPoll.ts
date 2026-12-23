@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
@@ -60,11 +60,16 @@ export function PakkiPoll({
 	const isVoted = !multiple && localChoices.some((c) => c.isVoted);
 
 	const [showResult, setShowResult] = useState(() => Boolean(readOnly || isVoted || closed));
+	const wasLockedRef = useRef(Boolean(isVoted || closed));
 
 	useEffect(() => {
-		if (readOnly || isVoted || closed) {
+		const isLocked = Boolean(isVoted || closed);
+		if (readOnly || isLocked) {
 			setShowResult(true);
+		} else if (wasLockedRef.current) {
+			setShowResult(false);
 		}
+		wasLockedRef.current = isLocked;
 	}, [closed, isVoted, readOnly]);
 
 	const timerLabel = useMemo(() => {
@@ -81,21 +86,41 @@ export function PakkiPoll({
 		return pakkiI18n.tsx._poll.remainingSeconds(vars);
 	}, [remaining]);
 
+	const latestStateRef = useRef({ readOnly, closed, isVoted, localChoices });
+	latestStateRef.current = { readOnly, closed, isVoted, localChoices };
+
 	const handleVote = useCallback(async (id: number) => {
 		if (readOnly || closed || isVoted) return;
 		const choice = localChoices[id];
 		if (!choice) return;
+		const selectedText = choice.text;
 
 		if (noteCtx?.currentUser === null && noteCtx.onRequireLogin) {
 			const ok = await noteCtx.onRequireLogin(noteId);
 			if (!ok) return;
 		}
+		if (
+			latestStateRef.current.readOnly
+			|| latestStateRef.current.closed
+			|| latestStateRef.current.isVoted
+			|| latestStateRef.current.localChoices[id]?.text !== selectedText
+		) {
+			return;
+		}
 
 		const { canceled } = await pakkiConfirm({
 			type: 'question',
-			text: pakkiI18n.tsx.voteConfirm({ choice: choice.text }),
+			text: pakkiI18n.tsx.voteConfirm({ choice: selectedText }),
 		});
 		if (canceled) return;
+		if (
+			latestStateRef.current.readOnly
+			|| latestStateRef.current.closed
+			|| latestStateRef.current.isVoted
+			|| latestStateRef.current.localChoices[id]?.text !== selectedText
+		) {
+			return;
+		}
 
 		if (onVote) {
 			await onVote(id);
@@ -105,6 +130,7 @@ export function PakkiPoll({
 			await pakkiApi('notes/polls/vote', {
 				noteId,
 				choice: id,
+				choiceText: selectedText,
 			});
 		}
 

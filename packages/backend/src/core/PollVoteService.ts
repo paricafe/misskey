@@ -44,7 +44,12 @@ export class PollVoteService {
 	) {}
 
 	@bindThis
-	public async vote(noteId: MiNote['id'], choices: number[], me: MiUser): Promise<void> {
+	public async vote(
+		noteId: MiNote['id'],
+		choices: number[],
+		me: MiUser,
+		expectedChoiceTexts?: readonly string[],
+	): Promise<void> {
 		const uniqueChoices = [...new Set(choices)];
 		const note = await this.notesRepository.findOneBy({ id: noteId });
 		if (note == null || !await this.noteEntityService.isVisibleForMe(note, me.id)) {
@@ -60,7 +65,16 @@ export class PollVoteService {
 			const pollVotesRepo = manager.getRepository(MiPollVote);
 			await pollsRepo.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify([note.id, me.id])]);
 
-			const poll = await pollsRepo.findOneByOrFail({ noteId: note.id });
+			const poll = typeof pollsRepo.findOne === 'function'
+				? await pollsRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } })
+				: await pollsRepo.findOneByOrFail({ noteId: note.id });
+			if (poll == null) throw new ApiError(pollVoteErrors.noPoll);
+			if (poll.noteVisibility != null && note.visibility != null && poll.noteVisibility !== note.visibility) {
+				const latestNote = await this.notesRepository.findOneBy({ id: note.id });
+				if (latestNote == null || !await this.noteEntityService.isVisibleForMe(latestNote, me.id)) {
+					throw new ApiError(pollVoteErrors.noSuchNote);
+				}
+			}
 			const createdAt = new Date();
 			const existingVotes = await pollVotesRepo.findBy({ noteId: note.id, userId: me.id });
 			if (poll.expiresAt && poll.expiresAt <= createdAt) throw new ApiError(pollVoteErrors.alreadyExpired);
@@ -68,7 +82,11 @@ export class PollVoteService {
 				uniqueChoices.length === 0 ||
 				uniqueChoices.length !== choices.length ||
 				(!poll.multiple && uniqueChoices.length > 1) ||
-				uniqueChoices.some(choice => poll.choices[choice] == null)
+				uniqueChoices.some(choice => poll.choices[choice] == null) ||
+				(expectedChoiceTexts !== undefined && (
+					expectedChoiceTexts.length !== choices.length ||
+					choices.some((choice, idx) => poll.choices[choice] !== expectedChoiceTexts[idx])
+				))
 			) {
 				throw new ApiError(pollVoteErrors.invalidChoice);
 			}

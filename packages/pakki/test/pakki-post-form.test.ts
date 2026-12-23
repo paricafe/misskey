@@ -2609,6 +2609,63 @@ describe('Pakki Composer suite', () => {
 				noteId: 'pakki-narrow-1',
 				visibility: 'followers',
 			}));
+
+			const pollEditable = createMockNote({
+				id: 'pakki-poll-edit-1',
+				text: 'Pakki poll note',
+				visibility: 'public',
+				localOnly: true,
+				poll: {
+					multiple: false,
+					expiresAt: '2027-06-01T10:30:45.123Z',
+					choices: [
+						{ text: 'Choice 1', votes: 2, isVoted: false },
+						{ text: 'Choice 2', votes: 1, isVoted: false },
+					],
+				},
+			});
+			apiMock.mockClear();
+			apiMock.mockImplementation(async (endpoint: string) => {
+				if (endpoint === 'notes/update') {
+					return { updatedNote: { ...pollEditable, updatedAt: '2026-04-04T00:00:00.000Z' } };
+				}
+				return {};
+			});
+			await act(async () => {
+				root.render(h(
+					PakkiPostFormProvider,
+					{ value: { currentUser: createMockUser(), renderEmojiInPostForm: false } },
+					h(PakkiPostForm, { key: 'poll-edit', initialNote: pollEditable, updateMode: true }),
+				));
+			});
+			const pollEditor = hostContainer.querySelector('[data-pakki-poll-editor="true"]');
+			expect(pollEditor).not.toBeNull();
+			const pollToggleBtn = hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-poll-toggle"]')!;
+			expect(pollToggleBtn.disabled).toBe(true);
+			const choiceInputs = Array.from(
+				hostContainer.querySelectorAll('[data-pakki-poll-editor="true"] input[type="text"]'),
+			) as HTMLInputElement[];
+			await act(async () => {
+				setNativeInputValue(choiceInputs[0]!, 'Updated Choice 1');
+			});
+			await act(async () => {
+				clickElement(hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-submit"]')!);
+			});
+			const confirmResetBtn = window.document.querySelector('[data-testid="modal-dialog-ok"]')
+				?? findButtonByText(window.document.body, 'OK');
+			expect(confirmResetBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(confirmResetBtn!);
+			});
+			const pollUpdateCall = apiMock.mock.calls.find(([ep]) => ep === 'notes/update');
+			expect(pollUpdateCall?.[1]).toEqual(expect.objectContaining({
+				noteId: 'pakki-poll-edit-1',
+				poll: {
+					choices: ['Updated Choice 1', 'Choice 2'],
+					multiple: false,
+					expiresAt: new Date('2027-06-01T10:30:45.123Z').getTime(),
+				},
+			}));
 		});
 	});
 });

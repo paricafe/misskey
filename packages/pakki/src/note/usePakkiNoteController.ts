@@ -14,6 +14,7 @@ import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import {
 	getPakkiNote,
 	markPakkiNoteDeleted,
+	mergePakkiEditedNotePoll,
 	patchPakkiNote,
 	subscribePakkiNote as subscribePakkiEntityNote,
 } from '../core/entity-store.js';
@@ -83,7 +84,7 @@ export type UsePakkiNoteControllerParams = {
 };
 
 type CapturedNotePatch = Partial<
-	Pick<Misskey.entities.Note, 'cw' | 'text' | 'updatedAt' | 'visibility' | 'tags' | 'emojis' | 'fileIds' | 'files'>
+	Pick<Misskey.entities.Note, 'cw' | 'text' | 'updatedAt' | 'visibility' | 'tags' | 'emojis' | 'fileIds' | 'files' | 'poll'>
 >;
 
 function isSameShallowMap<T>(
@@ -117,12 +118,23 @@ function extractEditPatchIfNewer(
 			const prev = base.files?.[idx];
 			return !prev || prev.id !== f.id || prev.isSensitive !== f.isSensitive || (prev.comment ?? null) !== (f.comment ?? null) || prev.name !== f.name;
 		}));
+	const pollChanged = Boolean(candidate.poll) !== Boolean(base.poll)
+		|| (candidate.poll != null && base.poll != null && (
+			candidate.poll.multiple !== base.poll.multiple
+			|| (candidate.poll.expiresAt ?? null) !== (base.poll.expiresAt ?? null)
+			|| candidate.poll.choices.length !== base.poll.choices.length
+			|| candidate.poll.choices.some((c, idx) => {
+				const prev = base.poll!.choices[idx];
+				return !prev || prev.text !== c.text || prev.votes !== c.votes || prev.isVoted !== c.isVoted;
+			})
+		));
 	const changed = candidate.updatedAt !== base.updatedAt
 		|| candidate.visibility !== base.visibility
 		|| candidate.text !== base.text
 		|| candidate.cw !== base.cw
 		|| fileIdsChanged
-		|| filesMetaChanged;
+		|| filesMetaChanged
+		|| pollChanged;
 	if (!changed) return null;
 	return {
 		cw: candidate.cw ?? null,
@@ -133,6 +145,7 @@ function extractEditPatchIfNewer(
 		emojis: candidate.emojis,
 		fileIds: candidate.fileIds,
 		files: candidate.files,
+		...(candidate.poll !== undefined ? { poll: candidate.poll } : {}),
 	};
 }
 
@@ -347,12 +360,16 @@ export function usePakkiNoteController({
 				&& prev.cw === nextPatch.cw
 				&& (prev.fileIds?.join('\0') ?? '') === (nextPatch.fileIds?.join('\0') ?? '')
 				&& prev.files === nextPatch.files
+				&& prev.poll === nextPatch.poll
 			) {
 				return;
 			}
 			const prevCw = prev !== null ? prev.cw : baseAppearNoteRef.current.cw;
 			capturedPatchRef.current = nextPatch;
 			setCapturedPatch(nextPatch);
+			if (nextPatch.poll) {
+				setPollChoices(nextPatch.poll.choices);
+			}
 			if (nextPatch.cw != null && nextPatch.cw !== prevCw) {
 				setShowContent(false);
 			}
@@ -485,6 +502,22 @@ export function usePakkiNoteController({
 					}
 					const rawText = payload.text as string | null | undefined;
 					const rawVisibility = payload.visibility as Misskey.entities.Note['visibility'] | undefined;
+					const currentPoll = capturedPatchRef.current?.poll
+						?? getPakkiNote(targetNoteId)?.poll
+						?? baseAppearNoteRef.current.poll;
+					const mergedPoll = payload.poll != null
+						? mergePakkiEditedNotePoll(
+							currentPoll,
+							payload.poll as Misskey.entities.Note['poll'],
+							Boolean(payload.pollVotesReset),
+						)
+						: undefined;
+					if (payload.pollVotesReset) {
+						latestPollVotedKey = null;
+					}
+					if (mergedPoll) {
+						setPollChoices(mergedPoll.choices);
+					}
 					const patch: CapturedNotePatch = {
 						cw: (payload.cw as string | null | undefined) ?? null,
 						text: rawText === '' || rawText == null ? null : rawText,
@@ -494,6 +527,7 @@ export function usePakkiNoteController({
 						emojis: (payload.emojis as Record<string, string> | undefined) ?? undefined,
 						fileIds: Array.isArray(payload.fileIds) ? (payload.fileIds as string[]) : undefined,
 						files: Array.isArray(payload.files) ? (payload.files as Misskey.entities.DriveFile[]) : undefined,
+						...(mergedPoll !== undefined ? { poll: mergedPoll } : {}),
 					};
 					const prevCw = capturedPatchRef.current !== null ? capturedPatchRef.current.cw : baseAppearNoteRef.current.cw;
 					capturedPatchRef.current = patch;

@@ -6,16 +6,19 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { MiNote } from '@/models/Note.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
+import { MiPoll, MiPollVote } from '@/models/content-models.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import {
 	MAX_NOTE_HISTORY_BYTES,
 	MAX_NOTE_HISTORY_REVISIONS,
+	NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID,
+	NOTE_CANNOT_EDIT_POLL_ERROR_ID,
 	NOTE_FILE_NOT_FOUND_ERROR_ID,
 	NOTE_HISTORY_LIMIT_ERROR_ID,
 	NOTE_NO_CONTENT_ERROR_ID,
+	NOTE_POLL_ALREADY_EXPIRED_ERROR_ID,
 	NOTE_PROHIBITED_WORDS_ERROR_ID,
 	NOTE_SENSITIVE_WORDS_ERROR_ID,
-	NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID,
 	NoteUpdateService,
 } from './NoteUpdateService.js';
 
@@ -59,17 +62,11 @@ function createService(lockedNote: MiNote = note, meta: {
 	const transactionalDriveFilesRepository = {
 		update: vi.fn().mockResolvedValue({ affected: 1 }),
 	};
-	Object.assign(notesRepository, {
-		manager: {
-			transaction: vi.fn(async (callback: (manager: { getRepository: (entity?: unknown) => typeof lockedNotesRepository | typeof transactionalDriveFilesRepository }) => Promise<unknown>) =>
-				callback({ getRepository: (entity?: unknown) => entity === MiDriveFile ? transactionalDriveFilesRepository : lockedNotesRepository })),
-		},
-	});
 	const pollsRepository = {
 		findOneByOrFail: vi.fn(async ({ noteId }: { noteId: string }) => ({
 			noteId,
 			multiple: true,
-			expiresAt: null,
+			expiresAt: null as Date | null,
 			choices: noteId === 'note-id' ? ['old A', 'old B'] : ['quoted A', 'quoted B'],
 			votes: noteId === 'note-id' ? [3, 2] : [4, 1],
 		})),
@@ -79,12 +76,26 @@ function createService(lockedNote: MiNote = note, meta: {
 		findBy: vi.fn(async ({ noteId }: { noteId: string }) => noteId === 'note-id'
 			? [{ choice: 1 }]
 			: []),
+		delete: vi.fn().mockResolvedValue({ affected: 2 }),
 		createQueryBuilder: vi.fn(() => ({
 			select: vi.fn().mockReturnThis(),
 			where: vi.fn().mockReturnThis(),
 			getRawOne: vi.fn().mockResolvedValue({ count: '4' }),
 		})),
 	};
+	Object.assign(notesRepository, {
+		manager: {
+			transaction: vi.fn(async (callback: (manager: { getRepository: (entity?: unknown) => unknown }) => Promise<unknown>) =>
+				callback({
+					getRepository: (entity?: unknown) => {
+						if (entity === MiDriveFile) return transactionalDriveFilesRepository;
+						if (entity === MiPoll) return pollsRepository;
+						if (entity === MiPollVote) return pollVotesRepository;
+						return lockedNotesRepository;
+					},
+				})),
+		},
+	});
 	const noteEntityService = {
 		pack: vi.fn(async (value: { id: string }) => value.id === 'note-id'
 			? {
@@ -1386,7 +1397,36 @@ describe(NoteUpdateService, () => {
 		expect(fixture.fanoutTimelineService.remove).toHaveBeenCalledWith('userListTimeline:list-stranger', publicNote.id);
 		expect(fixture.fanoutTimelineService.remove).not.toHaveBeenCalledWith('userListTimeline:list-follower', publicNote.id);
 		expect(deleteSpy).toHaveBeenCalledOnce();
-		expect(fixture.relayService.deliverToRelays).toHaveBeenCalledOnce();
+		expect(fixture.relayService.deliverToRelays).not.toHaveBeenCalled();
+
+		const publicToHomeNote = {
+			...note,
+			id: 'note-public-to-home',
+			visibility: 'public' as const,
+			localOnly: false,
+			channelId: null,
+			replyId: null,
+		} as MiNote;
+		const homeFixture = createService(publicToHomeNote, { enableFanoutTimeline: true });
+		homeFixture.userEntityService.isLocalUser.mockReturnValue(true);
+		Object.assign(homeFixture.notesRepository, {
+			find: vi.fn().mockResolvedValue([
+				{ id: 'public-pure-renote', userId: 'stranger-1', renoteId: publicToHomeNote.id, fileIds: [], visibility: 'public', channelId: null },
+			]),
+		});
+		await homeFixture.service.update(user, publicToHomeNote, {
+			text: 'Unlisted to home',
+			cw: null,
+			visibility: 'home',
+			updatedAt: new Date('2025-02-05T12:00:00.000Z'),
+		});
+		await vi.waitFor(() => expect(homeFixture.deliverManager.execute).toHaveBeenCalled());
+		expect(homeFixture.relayService.deliverToRelays).toHaveBeenCalledOnce();
+		expect(homeFixture.notesRepository.update).toHaveBeenCalledWith(
+			expect.objectContaining({ id: expect.anything() }),
+			{ visibility: 'home' },
+		);
+		expect(homeFixture.fanoutTimelineService.remove).toHaveBeenCalledWith('localTimeline', 'public-pure-renote');
 
 		const followersNote = { ...publicNote, visibility: 'followers' as const } as MiNote;
 		const widenFixture = createService(followersNote);
@@ -1396,5 +1436,117 @@ describe(NoteUpdateService, () => {
 			visibility: 'home',
 			updatedAt: new Date('2025-02-06T00:00:00.000Z'),
 		})).rejects.toMatchObject({ id: NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID });
+	});
+
+	test('snapshots prior poll tallies before resetting votes on choice/multiple edits and preserves votes on deadline-only edits', async () => {
+		const pollNote = {
+			...note,
+			id: 'note-id',
+			hasPoll: true,
+		} as MiNote;
+		const resetFixture = createService(pollNote);
+		const futureDeadline = new Date(Date.now() + 3600 * 1000);
+
+		const resetResult = await resetFixture.service.update(user, pollNote, {
+			text: 'Poll options updated',
+			cw: null,
+			poll: {
+				choices: ['new A', 'new B', 'new C'],
+				multiple: false,
+				expiresAt: futureDeadline,
+			},
+			updatedAt: new Date('2025-02-07T00:00:00.000Z'),
+		});
+
+		expect(resetResult.history?.at(-1)).toMatchObject({
+			pollVotersCount: 4,
+			poll: {
+				multiple: true,
+				expiresAt: null,
+				choices: [
+					{ text: 'old A', votes: 3, isVoted: false },
+					{ text: 'old B', votes: 2, isVoted: false },
+				],
+			},
+		});
+		expect(resetFixture.pollVotesRepository.delete).toHaveBeenCalledWith({ noteId: 'note-id' });
+		expect(resetFixture.pollsRepository.update).toHaveBeenCalledWith(
+			{ noteId: 'note-id' },
+			{
+				choices: ['new A', 'new B', 'new C'],
+				multiple: false,
+				expiresAt: futureDeadline,
+				votes: [0, 0, 0],
+			},
+		);
+		expect(resetFixture.globalEventService.publishNoteStream).toHaveBeenCalledWith(
+			expect.anything(),
+			'updated',
+			expect.objectContaining({
+				pollVotesReset: true,
+				poll: {
+					multiple: false,
+					expiresAt: futureDeadline.toISOString(),
+					choices: [
+						{ text: 'new A', votes: 0, isVoted: false },
+						{ text: 'new B', votes: 0, isVoted: false },
+						{ text: 'new C', votes: 0, isVoted: false },
+					],
+				},
+			}),
+		);
+
+		const deadlineFixture = createService(pollNote);
+		await deadlineFixture.service.update(user, pollNote, {
+			text: 'Only deadline extended',
+			cw: null,
+			poll: {
+				choices: ['old A', 'old B'],
+				multiple: true,
+				expiresAt: futureDeadline,
+			},
+			updatedAt: new Date('2025-02-07T01:00:00.000Z'),
+		});
+		expect(deadlineFixture.pollVotesRepository.delete).not.toHaveBeenCalled();
+		expect(deadlineFixture.pollsRepository.update).toHaveBeenCalledWith(
+			{ noteId: 'note-id' },
+			{ expiresAt: futureDeadline },
+		);
+		expect(deadlineFixture.globalEventService.publishNoteStream).toHaveBeenCalledWith(
+			expect.anything(),
+			'updated',
+			expect.objectContaining({
+				pollVotesReset: false,
+				poll: {
+					multiple: true,
+					expiresAt: futureDeadline.toISOString(),
+					choices: [
+						{ text: 'old A', votes: 3, isVoted: false },
+						{ text: 'old B', votes: 2, isVoted: false },
+					],
+				},
+			}),
+		);
+
+		const nonPollNote = { ...note, id: 'plain-note', hasPoll: false } as MiNote;
+		const nonPollFixture = createService(nonPollNote);
+		await expect(nonPollFixture.service.update(user, nonPollNote, {
+			text: 'Cannot add poll',
+			cw: null,
+			poll: { choices: ['A', 'B'], multiple: false, expiresAt: null },
+			updatedAt: new Date('2025-02-07T02:00:00.000Z'),
+		})).rejects.toMatchObject({ id: NOTE_CANNOT_EDIT_POLL_ERROR_ID });
+
+		const expiredFixture = createService(pollNote);
+		await expect(expiredFixture.service.update(user, pollNote, {
+			text: 'Expired deadline',
+			cw: null,
+			poll: {
+				choices: ['new A', 'new B'],
+				multiple: true,
+				expiresAt: new Date(Date.now() - 1000),
+			},
+			updatedAt: new Date('2025-02-07T03:00:00.000Z'),
+		})).rejects.toMatchObject({ id: NOTE_POLL_ALREADY_EXPIRED_ERROR_ID });
 	});
 });

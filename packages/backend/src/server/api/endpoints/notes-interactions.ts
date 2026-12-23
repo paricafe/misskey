@@ -252,10 +252,19 @@ export const notesInteractionsEndpoints = {
 		},
 	}, {
 		type: 'object',
-		properties: { noteId: p.id(), choice: p.int(), choices: p.arr(p.int(), { minItems: 1, maxItems: 10, uniqueItems: true }) },
+		properties: {
+			noteId: p.id(),
+			choice: p.int(),
+			choices: p.arr(p.int(), { minItems: 1, maxItems: 10, uniqueItems: true }),
+			choiceText: p.str(),
+			choiceTexts: p.arr(p.str(), { minItems: 1, maxItems: 10 }),
+		},
 		required: ['noteId'],
 		oneOf: [p.obj({ choice: p.int() }, ['choice']), p.obj({ choices: p.arr(p.int(), { minItems: 1, maxItems: 10, uniqueItems: true }) }, ['choices'])],
-	}, async (ps, me, ctx) => { await ctx.pollVoteService.vote(ps.noteId, ps.choices ?? [ps.choice!], me); }),
+	}, async (ps, me, ctx) => {
+		const expectedChoiceTexts = ps.choiceTexts ?? (ps.choiceText !== undefined ? [ps.choiceText] : undefined);
+		await ctx.pollVoteService.vote(ps.noteId, ps.choices ?? [ps.choice!], me, expectedChoiceTexts);
+	}),
 	'notes/reactions': defineEndpoint({
 		tags: ['notes', 'reactions'], requireCredential: false, res: s.arr(s.ref('NoteReaction')),
 		errors: { noSuchNote: err('NO_SUCH_NOTE', 'No such note.', '263fff3d-d0e1-4af4-bea7-8408059b451a') },

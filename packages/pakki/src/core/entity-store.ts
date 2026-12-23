@@ -42,6 +42,8 @@ export type PakkiNoteUpdatedEvent =
 			emojis?: Record<string, string>;
 			fileIds?: string[];
 			files?: Misskey.entities.DriveFile[];
+			poll?: Misskey.entities.Note['poll'];
+			pollVotesReset?: boolean;
 		};
 	};
 
@@ -230,6 +232,7 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 			fileIds: prev.fileIds,
 			tags: prev.tags,
 			emojis: prev.emojis,
+			...(prev.poll !== undefined ? { poll: prev.poll } : {}),
 		}
 		: effectiveVisible;
 	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, incomingForMerge as unknown as Record<string, unknown>)) {
@@ -434,6 +437,27 @@ export function invalidatePakkiTimelineCache(): void {
 	}
 }
 
+export function mergePakkiEditedNotePoll(
+	prevPoll: Misskey.entities.Note['poll'] | undefined,
+	incomingPoll: Misskey.entities.Note['poll'] | undefined,
+	pollVotesReset?: boolean,
+): Misskey.entities.Note['poll'] | undefined {
+	if (incomingPoll === undefined) return prevPoll;
+	if (incomingPoll === null) return null;
+	const choicesMatch = !pollVotesReset
+		&& prevPoll != null
+		&& prevPoll.multiple === incomingPoll.multiple
+		&& prevPoll.choices.length === incomingPoll.choices.length
+		&& prevPoll.choices.every((c, idx) => c.text === incomingPoll.choices[idx]?.text);
+	return {
+		...incomingPoll,
+		choices: incomingPoll.choices.map((c, idx) => ({
+			...c,
+			isVoted: choicesMatch ? Boolean(c.isVoted || prevPoll!.choices[idx]?.isVoted) : Boolean(c.isVoted),
+		})),
+	};
+}
+
 export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {
 	if (
 		(event.type === 'reacted' || event.type === 'unreacted')
@@ -465,6 +489,9 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 					emojis: event.body.emojis,
 					fileIds: event.body.fileIds,
 					files: event.body.files,
+					...(event.body.poll != null ? {
+						poll: mergePakkiEditedNotePoll(current.poll, event.body.poll, event.body.pollVotesReset),
+					} : {}),
 				};
 			});
 		}

@@ -10,6 +10,7 @@ import * as mfm from 'mfm-js';
 import type { MiUser, MiLocalUser, MiRemoteUser } from '@/models/User.js';
 import { MiNote } from '@/models/Note.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
+import { MiPoll, MiPollVote } from '@/models/content-models.js';
 import type {
 	ChannelFollowingsRepository,
 	ChannelsRepository,
@@ -49,6 +50,7 @@ import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
 import { RoleService } from '@/core/RoleService.js';
 import { HashtagService } from '@/core/HashtagService.js';
 import { NoteDeleteService } from '@/core/NoteDeleteService.js';
+import { QueueService } from '@/core/QueueService.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { UtilityService } from '@/core/UtilityService.js';
@@ -71,6 +73,8 @@ export const NOTE_TOO_MANY_MENTIONS_ERROR_ID = 'b7e34a90-2e12-4a61-8f5d-9b0c1d2e
 export const NOTE_FILE_NOT_FOUND_ERROR_ID = 'c8d45b91-3f24-4c72-9a6e-1c0d2e3f4a55';
 export const NOTE_RESTRICTED_BY_ROLE_ERROR_ID = 'd4f7c1a8-3b9e-4e5a-8c2d-6f1a9b3e5c72';
 export const NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID = 'e7a14c29-9b3d-4f6a-8c5e-1d2f3a4b5c6d';
+export const NOTE_CANNOT_EDIT_POLL_ERROR_ID = 'f2c63d84-7a1e-4b9c-8e3f-5a1b9c2d4e6f';
+export const NOTE_POLL_ALREADY_EXPIRED_ERROR_ID = '0c11c11e-0c8d-48e7-822c-76ccef660068';
 
 const LOCAL_NARROW_RANK: Record<'public' | 'home' | 'followers', number> = {
 	public: 3,
@@ -102,6 +106,12 @@ type Option = {
 	apMentionRawCount?: number;
 	visibility?: MiNote['visibility'];
 	visibleUserIds?: MiNote['visibleUserIds'];
+	poll?: {
+		choices: string[];
+		multiple: boolean;
+		expiresAt: Date | null;
+		votes?: number[];
+	};
 };
 
 type PollSnapshot = { poll?: NonNullable<Packed<'Note'>['poll']>; votersCount?: number };
@@ -149,6 +159,7 @@ export class NoteUpdateService {
 		@Optional() @Inject(DI.userListMembershipsRepository) private userListMembershipsRepository?: UserListMembershipsRepository,
 		@Optional() @Inject(DI.channelFollowingsRepository) private channelFollowingsRepository?: ChannelFollowingsRepository,
 		@Optional() private noteDeleteService?: NoteDeleteService,
+		@Optional() private queueService?: QueueService,
 	) {}
 
 	async update(
@@ -171,16 +182,25 @@ export class NoteUpdateService {
 
 		this.assertNoteOwner(user, note);
 		if (isRenote(note) && !isQuote(note)) throw new IdentifiableError(NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, 'Cannot edit a pure renote');
+		if (data.poll != null && !note.hasPoll) throw new IdentifiableError(NOTE_CANNOT_EDIT_POLL_ERROR_ID, 'Cannot add a poll to a non-poll note.');
 		if (this.isUpdateAlreadyApplied(note, updatedAt)) return note;
 
 		const trimmedText = data.text?.trim();
 		const text = trimmedText && trimmedText.length > 0 ? trimmedText.slice(0, DB_MAX_NOTE_TEXT_LENGTH) : null;
 		const cw = data.cw != null && data.cw.length > 0 ? data.cw : null;
+		const pollChoicesForWords = data.poll?.choices ?? [];
 
 		const meta = await this.metaService.fetch();
 		if (meta.prohibitedWords.length > 0 && this.utilityService.isKeyWordIncluded(
 			this.utilityService.concatNoteContentsForKeyWordCheck({
-				cw, text, others: [...extractUrlsForKeyWordCheck(cw ?? ''), ...extractUrlsForKeyWordCheck(text ?? '')],
+				cw,
+				text,
+				pollChoices: pollChoicesForWords,
+				others: [
+					...extractUrlsForKeyWordCheck(cw ?? ''),
+					...extractUrlsForKeyWordCheck(text ?? ''),
+					...pollChoicesForWords.flatMap(choice => extractUrlsForKeyWordCheck(choice)),
+				],
 			}),
 			meta.prohibitedWords,
 		)) {
@@ -215,19 +235,21 @@ export class NoteUpdateService {
 			return candidate;
 		};
 
+		const pollChoices = data.poll?.choices ?? (
+			note.hasPoll && (!data.apHashtags || !data.apEmojis || data.apMentions == null)
+				? (await this.pollsRepository.findOneByOrFail({ noteId: note.id })).choices
+				: []
+		);
 		let tags = data.apHashtags;
 		let emojis = data.apEmojis;
 		if (!tags || !emojis) {
-			const combinedTokens = (text ? mfm.parse(text)! : []).concat(cw ? mfm.parse(cw)! : []);
+			const combinedTokens = [text, cw, ...pollChoices].flatMap(v => v ? mfm.parse(v) : []);
 			tags = data.apHashtags ?? extractHashtags(combinedTokens);
 			emojis = data.apEmojis ?? extractCustomEmojisFromMfm(combinedTokens);
 		}
 		if (this.utilityService.isMediaSilencedHost(meta.mediaSilencedHosts, user.host)) emojis = [];
 		tags = [...new Set(tags.filter(tag => Array.from(tag).length <= 128).map(normalizeTag))].slice(0, 32);
 
-		const pollChoices = note.hasPoll && data.apMentions == null
-			? (await this.pollsRepository.findOneByOrFail({ noteId: note.id })).choices
-			: [];
 		const { visibility: nextVisibility, visibleUserIds: nextVisibleUserIds } = clampRemotePublic(
 			await this.resolveUpdatedAudience(note, data),
 			note.channelId,
@@ -252,6 +274,7 @@ export class NoteUpdateService {
 			const lockedNote = await this.withHistory({ ...note, ...lockedRow }, repo);
 			this.assertNoteOwner(user, lockedNote);
 			if (isRenote(lockedNote) && !isQuote(lockedNote)) throw new IdentifiableError(NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, 'Cannot edit a pure renote');
+			if (data.poll != null && !lockedNote.hasPoll) throw new IdentifiableError(NOTE_CANNOT_EDIT_POLL_ERROR_ID, 'Cannot add a poll to a non-poll note.');
 			if (user.host == null && data.visibility !== undefined && !canNarrowLocalNoteVisibility(lockedNote.visibility, data.visibility, lockedNote.channelId)) {
 				throw new IdentifiableError(NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID, 'Note visibility can only be narrowed.');
 			}
@@ -262,6 +285,9 @@ export class NoteUpdateService {
 					hadFiles: lockedNote.fileIds.length > 0,
 					previousTags: lockedNote.tags,
 					previousVisibility: lockedNote.visibility,
+					updatedPoll: undefined as Packed<'Note'>['poll'] | undefined,
+					pollVotesReset: false,
+					pollExpiresAtChanged: false,
 				};
 			}
 
@@ -277,7 +303,37 @@ export class NoteUpdateService {
 				throw new IdentifiableError(NOTE_FILE_NOT_FOUND_ERROR_ID, 'Some files are not found.');
 			}
 
-			const { history } = await this.prepareUpdate(user, lockedNote);
+			const rawPollRepo = em.getRepository(MiPoll) as Partial<PollsRepository>;
+			const txPollsRepo = typeof rawPollRepo.findOneByOrFail === 'function' ? (rawPollRepo as PollsRepository) : this.pollsRepository;
+			const rawPollVotesRepo = em.getRepository(MiPollVote) as Partial<PollVotesRepository>;
+			const txPollVotesRepo = typeof rawPollVotesRepo.delete === 'function' ? (rawPollVotesRepo as PollVotesRepository) : this.pollVotesRepository;
+
+			let existingPoll: MiPoll | null = null;
+			let choicesChanged = false;
+			let multipleChanged = false;
+			let expiresAtChanged = false;
+			if (data.poll != null) {
+				existingPoll = typeof txPollsRepo.findOne === 'function'
+					? await txPollsRepo.findOne({ where: { noteId: lockedNote.id }, lock: { mode: 'pessimistic_write' } })
+					: await txPollsRepo.findOneByOrFail({ noteId: lockedNote.id });
+				if (existingPoll == null) {
+					throw new IdentifiableError(NOTE_CANNOT_EDIT_POLL_ERROR_ID, 'Cannot add a poll to a non-poll note.');
+				}
+				choicesChanged = existingPoll.choices.length !== data.poll.choices.length
+					|| existingPoll.choices.some((choice, idx) => choice !== data.poll!.choices[idx]);
+				multipleChanged = existingPoll.multiple !== data.poll.multiple;
+				expiresAtChanged = (existingPoll.expiresAt?.getTime() ?? null) !== (data.poll.expiresAt?.getTime() ?? null);
+				if (
+					user.host == null
+					&& (choicesChanged || multipleChanged || expiresAtChanged)
+					&& data.poll.expiresAt != null
+					&& data.poll.expiresAt.getTime() <= Date.now()
+				) {
+					throw new IdentifiableError(NOTE_POLL_ALREADY_EXPIRED_ERROR_ID, 'Poll expiration must be future time');
+				}
+			}
+
+			const { history } = await this.prepareUpdate(user, lockedNote, txPollsRepo, txPollVotesRepo);
 			if (data.fileComments?.length) {
 				const filesRepo = em.getRepository(MiDriveFile);
 				for (const entry of data.fileComments) {
@@ -314,8 +370,49 @@ export class NoteUpdateService {
 				...patch,
 				...(data.files !== undefined ? { attachedFileTypes } : {}),
 			});
-			if (lockedNote.hasPoll && resolvedAudience != null && resolvedAudience.visibility !== lockedNote.visibility) {
-				await this.pollsRepository.update?.({ noteId: lockedNote.id }, { noteVisibility: resolvedAudience.visibility }).catch(() => {});
+			let updatedPoll: Packed<'Note'>['poll'] | undefined;
+			let pollVotesReset = false;
+			if (lockedNote.hasPoll && data.poll != null && existingPoll != null) {
+				const resetVotes = choicesChanged || multipleChanged;
+				const nextVotes = resetVotes
+					? (user.host != null && data.poll.votes?.length === data.poll.choices.length
+						? [...data.poll.votes]
+						: Array<number>(data.poll.choices.length).fill(0))
+					: (user.host != null && data.poll.votes?.length === existingPoll.choices.length
+						? [...data.poll.votes]
+						: [...existingPoll.votes]);
+				const votesChanged = existingPoll.votes.length !== nextVotes.length
+					|| existingPoll.votes.some((v, idx) => v !== nextVotes[idx]);
+				const visibilityPatch = resolvedAudience != null && resolvedAudience.visibility !== lockedNote.visibility
+					? { noteVisibility: resolvedAudience.visibility }
+					: {};
+				if (resetVotes) {
+					await txPollVotesRepo.delete?.({ noteId: lockedNote.id });
+					pollVotesReset = true;
+				}
+				const pollChanged = choicesChanged || multipleChanged || expiresAtChanged || votesChanged;
+				if (pollChanged || Object.keys(visibilityPatch).length > 0) {
+					await txPollsRepo.update?.({ noteId: lockedNote.id }, {
+						...(choicesChanged ? { choices: data.poll.choices } : {}),
+						...(multipleChanged ? { multiple: data.poll.multiple } : {}),
+						...(expiresAtChanged ? { expiresAt: data.poll.expiresAt } : {}),
+						...(resetVotes || votesChanged ? { votes: nextVotes } : {}),
+						...visibilityPatch,
+					});
+				}
+				if (pollChanged) {
+					updatedPoll = {
+						multiple: data.poll.multiple,
+						expiresAt: data.poll.expiresAt?.toISOString() ?? null,
+						choices: data.poll.choices.map((choiceText, idx) => ({
+							text: choiceText,
+							votes: nextVotes[idx] ?? 0,
+							isVoted: false,
+						})),
+					};
+				}
+			} else if (lockedNote.hasPoll && resolvedAudience != null && resolvedAudience.visibility !== lockedNote.visibility) {
+				await txPollsRepo.update?.({ noteId: lockedNote.id }, { noteVisibility: resolvedAudience.visibility }).catch(() => {});
 			}
 			return {
 				updatedNote: { ...lockedNote, ...patch, attachedFileTypes },
@@ -323,6 +420,9 @@ export class NoteUpdateService {
 				hadFiles: lockedNote.fileIds.length > 0,
 				previousTags: lockedNote.tags,
 				previousVisibility: lockedNote.visibility,
+				updatedPoll,
+				pollVotesReset,
+				pollExpiresAtChanged: expiresAtChanged,
 			};
 		});
 
@@ -354,6 +454,22 @@ export class NoteUpdateService {
 		if (result.previousVisibility !== updatedNote.visibility) {
 			await this.cleanupUnauthorizedPureRenotes(updatedNote, result.previousVisibility).catch(() => {});
 		}
+		if (
+			result.pollExpiresAtChanged
+			&& data.poll?.expiresAt != null
+			&& this.queueService?.endedPollNotificationQueue
+		) {
+			const delay = Math.max(0, data.poll.expiresAt.getTime() - Date.now());
+			const week = 3600 * 24 * 7;
+			void this.queueService.endedPollNotificationQueue.add(updatedNote.id, {
+				noteId: updatedNote.id,
+				expiresAt: data.poll.expiresAt.getTime(),
+			}, {
+				delay,
+				removeOnComplete: { age: week, count: 30 },
+				removeOnFail: { age: week, count: 100 },
+			}).catch(() => {});
+		}
 
 		if (!quiet) {
 			const streamNote = {
@@ -377,6 +493,10 @@ export class NoteUpdateService {
 				visibility: updatedNote.visibility,
 				tags: updatedNote.tags.length > 0 ? updatedNote.tags : undefined,
 				emojis: updatedNote.userHost != null ? this.customEmojiService.populateEmojis(updatedNote.emojis, updatedNote.userHost) : undefined,
+				...(result.updatedPoll != null ? {
+					poll: result.updatedPoll,
+					pollVotesReset: result.pollVotesReset,
+				} : {}),
 			}));
 			if (this.userEntityService.isLocalUser(user) && !updatedNote.localOnly) {
 				const content = this.apRendererService.addContext(this.apRendererService.renderUpdateNote(await this.apRendererService.renderNote(updatedNote, false), updatedNote));
@@ -402,9 +522,14 @@ export class NoteUpdateService {
 		return { ...note, history: row?.history ?? null };
 	}
 
-	async prepareUpdate(user: { id: MiUser['id'] }, note: MiNote): Promise<NoteUpdatePreparation> {
+	async prepareUpdate(
+		user: { id: MiUser['id'] },
+		note: MiNote,
+		pollsRepository: Pick<PollsRepository, 'findOneByOrFail'> = this.pollsRepository,
+		pollVotesRepository: Pick<PollVotesRepository, 'createQueryBuilder'> = this.pollVotesRepository,
+	): Promise<NoteUpdatePreparation> {
 		this.assertNoteOwner(user, note);
-		const oldRevision = await this.snapshotRevision(user, note);
+		const oldRevision = await this.snapshotRevision(user, note, pollsRepository, pollVotesRepository);
 		const history = [...(note.history || []), oldRevision];
 		if (history.length > MAX_NOTE_HISTORY_REVISIONS || Buffer.byteLength(JSON.stringify(history), 'utf8') > MAX_NOTE_HISTORY_BYTES) {
 			throw new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.');
@@ -509,11 +634,11 @@ export class NoteUpdateService {
 		updatedNote: MiNote,
 		previousVisibility: MiNote['visibility'],
 	): Promise<void> {
-		if (!this.noteDeleteService || typeof this.notesRepository.find !== 'function') return;
-		if (
-			!(previousVisibility === 'public' || previousVisibility === 'home')
-			|| !(updatedNote.visibility === 'followers' || updatedNote.visibility === 'specified')
-		) {
+		if (typeof this.notesRepository.find !== 'function') return;
+		const demotedToHome = previousVisibility === 'public' && updatedNote.visibility === 'home';
+		const narrowedToPrivate = (previousVisibility === 'public' || previousVisibility === 'home')
+			&& (updatedNote.visibility === 'followers' || updatedNote.visibility === 'specified');
+		if (!demotedToHome && !narrowedToPrivate) {
 			return;
 		}
 		const renotes = await this.notesRepository.find({
@@ -525,14 +650,28 @@ export class NoteUpdateService {
 				hasPoll: false,
 			},
 		});
-		const unauthorized = renotes.filter(r => (
-			r.fileIds.length === 0
-			&& (
-				updatedNote.visibility === 'specified'
-				|| r.userId !== updatedNote.userId
-				|| r.visibility !== 'followers'
-				|| r.channelId != null
-			)
+		const pureRenotes = renotes.filter(r => r.fileIds.length === 0);
+		if (pureRenotes.length === 0) return;
+		if (demotedToHome) {
+			const publicPureRenotes = pureRenotes.filter(r => r.visibility === 'public');
+			if (publicPureRenotes.length === 0) return;
+			const publicIds = publicPureRenotes.map(r => r.id);
+			await this.notesRepository.update?.({ id: In(publicIds) }, { visibility: 'home' });
+			if (this.fanoutTimelineService) {
+				await Promise.all(publicIds.flatMap(id => [
+					this.fanoutTimelineService!.remove('localTimeline', id),
+					this.fanoutTimelineService!.remove('localTimelineWithFiles', id),
+					this.fanoutTimelineService!.remove('localTimelineWithReplies', id),
+				]));
+			}
+			return;
+		}
+		if (!this.noteDeleteService) return;
+		const unauthorized = pureRenotes.filter(r => (
+			updatedNote.visibility === 'specified'
+			|| r.userId !== updatedNote.userId
+			|| r.visibility !== 'followers'
+			|| r.channelId != null
 		));
 		if (unauthorized.length === 0) return;
 		const authorIds = [...new Set(unauthorized.map(r => r.userId))];
@@ -648,10 +787,15 @@ export class NoteUpdateService {
 		)));
 	}
 
-	private async snapshotRevision(user: { id: MiUser['id'] }, note: MiNote): Promise<NonNullable<MiNote['history']>[number]> {
+	private async snapshotRevision(
+		user: { id: MiUser['id'] },
+		note: MiNote,
+		pollsRepository: Pick<PollsRepository, 'findOneByOrFail'> = this.pollsRepository,
+		pollVotesRepository: Pick<PollVotesRepository, 'createQueryBuilder'> = this.pollVotesRepository,
+	): Promise<NonNullable<MiNote['history']>[number]> {
 		const [packed, pollSnapshot] = await Promise.all([
 			this.noteEntityService.pack(note, user, { detail: false, skipHide: true }),
-			this.snapshotPoll(note),
+			this.snapshotPoll(note, pollsRepository, pollVotesRepository),
 		]);
 		const files = (packed.files ?? []).map(f => ({ ...f, properties: { ...f.properties } }));
 		const emojiUrls = packed.emojis == null && note.userHost == null
@@ -679,9 +823,13 @@ export class NoteUpdateService {
 		}));
 	}
 
-	private async snapshotPoll(note: Pick<MiNote, 'id' | 'hasPoll'>): Promise<PollSnapshot> {
+	private async snapshotPoll(
+		note: Pick<MiNote, 'id' | 'hasPoll'>,
+		pollsRepository: Pick<PollsRepository, 'findOneByOrFail'> = this.pollsRepository,
+		pollVotesRepository: Pick<PollVotesRepository, 'createQueryBuilder'> = this.pollVotesRepository,
+	): Promise<PollSnapshot> {
 		if (!note.hasPoll) return {};
-		const poll = await this.pollsRepository.findOneByOrFail({ noteId: note.id });
+		const poll = await pollsRepository.findOneByOrFail({ noteId: note.id });
 		const snapshot: PollSnapshot = {
 			poll: {
 				multiple: poll.multiple,
@@ -690,7 +838,7 @@ export class NoteUpdateService {
 			},
 		};
 		if (poll.multiple) {
-			const row = await this.pollVotesRepository.createQueryBuilder('vote')
+			const row = await pollVotesRepository.createQueryBuilder('vote')
 				.select('COUNT(DISTINCT vote."userId")', 'count')
 				.where('vote."noteId" = :noteId', { noteId: note.id })
 				.getRawOne<{ count: number | string }>();
@@ -783,14 +931,12 @@ export class NoteUpdateService {
 		previousVisibility: MiNote['visibility'] = note.visibility,
 	) {
 		const dm = this.apDeliverManagerService.createDeliverManager(user, noteActivity);
-		const narrowedFromPublicOrHome = (previousVisibility === 'public' || previousVisibility === 'home')
-			&& note.visibility !== previousVisibility;
 
 		if (note.visibility === 'specified') {
 			if (note.visibleUserIds == null) throw new Error('invalid param');
 			const allowedIds = [...new Set([...note.visibleUserIds, ...(note.replyUserId != null && note.replyUserId !== user.id ? [note.replyUserId] : [])])];
 			if (allowedIds.length > 0) this.addRemoteRecipients(dm, await this.usersRepository.findBy({ id: In(allowedIds) }));
-		} else if (note.visibility === 'followers' && !narrowedFromPublicOrHome) {
+		} else if (note.visibility === 'followers') {
 			if (note.mentions.length > 0) this.addRemoteRecipients(dm, await this.usersRepository.findBy({ id: In([...new Set(note.mentions)]) }));
 			await this.addRemoteReply(dm, note);
 		} else {
@@ -804,13 +950,15 @@ export class NoteUpdateService {
 			await this.addRemoteReplyAndRenote(dm, note);
 		}
 
-		if (['public', 'home', 'followers'].includes(note.visibility) && (note.channelId == null || note.visibility === 'public' || previousVisibility === 'public')) {
+		if (['public', 'home', 'followers'].includes(note.visibility) && (note.channelId == null || note.visibility === 'public' || (previousVisibility === 'public' && note.visibility === 'home'))) {
 			dm.addFollowersRecipe();
 		}
 		if (note.channelId != null && (note.visibility === 'public' || note.visibility === 'home') && this.channelFederationService) {
 			dm.addInboxes(await this.channelFederationService.collectFederatedChannelInboxes(note.channelId));
 		}
-		if (note.visibility === 'public' || previousVisibility === 'public') this.relayService.deliverToRelays(user, noteActivity);
+		if (note.visibility === 'public' || (previousVisibility === 'public' && note.visibility === 'home')) {
+			this.relayService.deliverToRelays(user, noteActivity);
+		}
 		trackPromise(dm.execute());
 	}
 }

@@ -3,14 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type * as Bull from 'bullmq';
 import { type FindOptionsWhere, In, IsNull, LessThan, MoreThan, Not } from 'typeorm';
 import type { Config } from '@/config.js';
 import type Logger from '@/logger.js';
 import type {
 	AntennasRepository, DriveFilesRepository, MiDriveFile, MiMeta, MutingsRepository,
-	NotesRepository, PollVotesRepository, RetentionAggregationsRepository, RoleAssignmentsRepository, UserIpsRepository, UsersRepository,
+	NotesRepository, PollsRepository, PollVotesRepository, RetentionAggregationsRepository, RoleAssignmentsRepository, UserIpsRepository, UsersRepository,
 } from '@/models/_.js';
 import { AnnouncementService } from '@/core/AnnouncementService.js';
 import { CacheService } from '@/core/CacheService.js';
@@ -267,12 +267,21 @@ export class EndedPollNotificationProcessorService {
 		private cacheService: CacheService,
 		private notificationService: NotificationService,
 		queueLoggerService: QueueLoggerService,
+		@Optional() @Inject(DI.pollsRepository) private pollsRepository?: PollsRepository,
 	) { this.logger = queueLoggerService.logger.createSubLogger('ended-poll-notification'); }
 
 	@bindThis
 	public async process(job: Bull.Job<EndedPollNotificationJobData>): Promise<void> {
 		const note = await this.notesRepository.findOneBy({ id: job.data.noteId });
 		if (note == null || !note.hasPoll) return;
+		if (this.pollsRepository) {
+			const poll = await this.pollsRepository.findOneBy({ noteId: note.id });
+			if (poll == null || poll.expiresAt == null || poll.expiresAt.getTime() > Date.now() + 1000) return;
+			if (job.data.expiresAt != null && poll.expiresAt.getTime() !== job.data.expiresAt) return;
+			if (job.data.expiresAt == null && job.timestamp != null && job.opts?.delay != null) {
+				if (Math.abs(poll.expiresAt.getTime() - (job.timestamp + job.opts.delay)) > 5000) return;
+			}
+		}
 		const votes = await this.pollVotesRepository.createQueryBuilder('vote').select('vote.userId').where('vote.noteId = :noteId', { noteId: note.id }).innerJoinAndSelect('vote.user', 'user').andWhere('user.host IS NULL').getMany();
 		const isDirectMessage = isDirectMessageNote(note);
 		for (const userId of new Set([note.userId, ...votes.map(v => v.userId)])) {

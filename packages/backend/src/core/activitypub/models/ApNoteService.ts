@@ -28,7 +28,7 @@ import { UtilityService } from '@/core/UtilityService.js';
 import { bindThis } from '@/decorators.js';
 import { checkHttps } from '@/misc/check-https.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
-import { getOneApId, getApId, getApIds, getOneApHrefNullable, validPost, isEmoji, getApType } from '../type.js';
+import { getOneApId, getApId, getApIds, getOneApHrefNullable, validPost, isEmoji, isQuestion, getApType } from '../type.js';
 import { ApLoggerService } from '../ApLoggerService.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { ApMfmService } from '../ApMfmService.js';
@@ -368,6 +368,9 @@ export class ApNoteService {
 		const hasAudience = Object.hasOwn(note, 'to') || Object.hasOwn(note, 'cc');
 		const noteAudience = hasAudience ? await this.apAudienceService.parseAudience(actor, note.to, note.cc, resolver) : null;
 		const apMentions = await this.apMentionService.extractApMentions(note.tag, resolver);
+		const apPoll = originNote.hasPoll && isQuestion(note) && this.apQuestionService
+			? await this.apQuestionService.extractPollFromQuestion(note, resolver).catch(() => undefined)
+			: undefined;
 
 		await assertLockOwned();
 		await this.noteUpdateService.update(actor, originNote, {
@@ -380,6 +383,14 @@ export class ApNoteService {
 			apEmojis,
 			apMentions,
 			apMentionRawCount,
+			...(apPoll && apPoll.choices.length >= 2 ? {
+				poll: {
+					choices: apPoll.choices,
+					multiple: apPoll.multiple,
+					expiresAt: apPoll.expiresAt,
+					votes: apPoll.votes,
+				},
+			} : {}),
 			...(noteAudience != null ? {
 				visibility: noteAudience.visibility,
 				visibleUserIds: noteAudience.visibleUsers.map(u => u.id),

@@ -532,7 +532,6 @@ export class ApInboxService {
 			return 'ok: Person updated';
 		}
 		if (getApType(object) === 'Question') {
-			await this.apQuestionService.updateQuestion(object, actor, resolver).catch(err => console.error(err));
 			if (typeof object.updated === 'string') {
 				try {
 					await this.apNoteService.updateNote(object, resolver);
@@ -543,6 +542,7 @@ export class ApInboxService {
 					}
 				}
 			}
+			await this.apQuestionService.updateQuestion(object, actor, resolver).catch(err => console.error(err));
 			return 'ok: Question updated';
 		}
 		if (isPost(object)) {

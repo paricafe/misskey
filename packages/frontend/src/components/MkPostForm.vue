@@ -117,7 +117,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</MkTip>
 		<MkUploaderItems :items="uploader.items.value" @showMenu="(item, ev) => showPerUploadItemMenu(item, ev)" @showMenuViaContextmenu="(item, ev) => showPerUploadItemMenuViaContextmenu(item, ev)"/>
 	</div>
-	<MkPollEditor v-if="poll && !updateMode" v-model="poll" @destroyed="poll = null"/>
+	<MkPollEditor v-if="poll && (!updateMode || initialNote?.poll != null)" v-model="poll" @destroyed="!updateMode && (poll = null)"/>
 	<MkNotePreview v-if="showPreview" :class="$style.preview" :text="text" :files="files" :poll="poll ?? undefined" :useCw="useCw" :cw="cw" :user="postAccount ?? $i"/>
 	<div v-if="showingOptions" style="padding: 8px 16px;">
 	</div>
@@ -168,7 +168,7 @@ import MkPollEditor from '@/components/MkPollEditor.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import { erase, unique } from '@/utility/array.js';
 import { extractMentions } from '@/utility/extract-mentions.js';
-import { formatTimeString } from '@/utility/format-time-string.js';
+import { formatDateTimeString, formatTimeString } from '@/utility/format-time-string.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
 import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -447,13 +447,60 @@ const canChangeVisibility = computed((): boolean => {
 	return !(targetChannel.value != null && !targetChannel.value.broadcastToPublicTimeline);
 });
 
+function resolveEditedPollState(
+	currentPoll: PollEditorModelValue | null,
+	initialPoll: Misskey.entities.Note['poll'] | undefined,
+): {
+	changed: boolean;
+	resetVotes: boolean;
+	payload?: {
+		choices: string[];
+		multiple: boolean;
+		expiresAt: number | null;
+		expiredAfter?: number;
+	};
+} {
+	if (!currentPoll || !initialPoll) return { changed: false, resetVotes: false };
+	const initialChoices = initialPoll.choices.map(c => c.text);
+	const choicesChanged = initialChoices.length !== currentPoll.choices.length
+		|| initialChoices.some((c, idx) => c !== currentPoll.choices[idx]);
+	const multipleChanged = initialPoll.multiple !== currentPoll.multiple;
+	const initialRawExpiresAt = initialPoll.expiresAt ? new Date(initialPoll.expiresAt).getTime() : null;
+	let initialEditorExpiresAt: number | null = null;
+	if (initialRawExpiresAt != null && Number.isFinite(initialRawExpiresAt)) {
+		const d = new Date(initialRawExpiresAt);
+		initialEditorExpiresAt = new Date(`${formatDateTimeString(d, 'yyyy-MM-dd')} ${formatDateTimeString(d, 'HH:mm')}`).getTime();
+	}
+	const usingAfter = typeof currentPoll.expiredAfter === 'number' && Number.isFinite(currentPoll.expiredAfter);
+	const deadlineUnchanged = !usingAfter && (
+		currentPoll.expiresAt === initialRawExpiresAt
+		|| (initialRawExpiresAt != null && currentPoll.expiresAt === initialEditorExpiresAt)
+	);
+	const resetVotes = choicesChanged || multipleChanged;
+	const changed = resetVotes || !deadlineUnchanged;
+	if (!changed) return { changed: false, resetVotes: false };
+	const effectiveExpiresAt = usingAfter
+		? null
+		: (deadlineUnchanged ? initialRawExpiresAt : (currentPoll.expiresAt ?? null));
+	return {
+		changed: true,
+		resetVotes,
+		payload: {
+			choices: [...currentPoll.choices],
+			multiple: currentPoll.multiple,
+			expiresAt: effectiveExpiresAt,
+			...(usingAfter ? { expiredAfter: currentPoll.expiredAfter! } : {}),
+		},
+	};
+}
+
 const canPost = computed((): boolean => {
 	const hasBodyContent = props.updateMode
 		? (
 			(text.value + imeText.value).trim().length >= 1 ||
 			1 <= files.value.length ||
 			1 <= uploader.items.value.length ||
-			Boolean(props.initialNote?.hasPoll || poll.value != null)
+			Boolean(props.initialNote?.poll != null || poll.value != null)
 		)
 		: (
 			1 <= textLength.value ||
@@ -463,6 +510,16 @@ const canPost = computed((): boolean => {
 			renoteTargetNote.value != null ||
 			quoteId.value != null
 		);
+	const isPollValid = !poll.value || (
+		poll.value.choices.length >= 2 && (
+			!props.updateMode || (
+				poll.value.choices.length <= 10
+				&& poll.value.choices.every(c => c.trim().length > 0 && c.length <= 50)
+				&& new Set(poll.value.choices).size === poll.value.choices.length
+				&& (poll.value.expiredAfter == null || poll.value.expiredAfter >= 1)
+			)
+		)
+	);
 	return !props.mock && (!props.updateMode || props.initialNote != null) && !posting.value && !posted.value && !uploader.uploading.value && (uploader.items.value.length === 0 || uploader.readyForUpload.value) &&
 		hasBodyContent &&
 		(textLength.value <= maxTextLength.value) &&
@@ -474,7 +531,7 @@ const canPost = computed((): boolean => {
 				) : true
 		) &&
 		(files.value.length <= 16) &&
-		(!poll.value || poll.value.choices.length >= 2);
+		isPollValid;
 });
 
 const canSaveAsServerDraft = computed((): boolean => {
@@ -1257,6 +1314,18 @@ async function post(ev?: PointerEvent) {
 		if (canceled) return;
 	}
 
+	if (props.updateMode && props.initialNote?.poll) {
+		const editedPollCheck = resolveEditedPollState(poll.value, props.initialNote.poll);
+		const existingTotalVotes = props.initialNote.poll.choices.reduce((acc, c) => acc + (c.votes ?? 0), 0);
+		if (editedPollCheck.resetVotes && existingTotalVotes > 0) {
+			const { canceled } = await os.confirm({
+				type: 'warning',
+				text: i18n.ts.editPollResetVotesConfirmWarn,
+			});
+			if (canceled) return;
+		}
+	}
+
 	if (!props.updateMode && visibility.value === 'public' && (
 		(useCw.value && cw.value != null && cw.value.trim() !== '' && isAnnoying(cw.value)) ||
 		((!useCw.value || cw.value == null || cw.value.trim() === '') && text.value != null && text.value.trim() !== '' && isAnnoying(text.value))
@@ -1358,17 +1427,23 @@ async function post(ev?: PointerEvent) {
 	const updateFileSensitives = [...pendingFileSensitives.entries()]
 		.filter(([fileId]) => attachedIdSet.has(fileId))
 		.map(([fileId, isSensitive]) => ({ fileId, isSensitive }));
-	const visibilityNarrowed = props.updateMode
+	const narrowedVisibility: 'public' | 'home' | 'followers' | undefined = props.updateMode
 		&& props.initialNote != null
 		&& postData.visibility !== props.initialNote.visibility
-		&& (postData.visibility === 'public' || postData.visibility === 'home' || postData.visibility === 'followers');
+		&& (postData.visibility === 'public' || postData.visibility === 'home' || postData.visibility === 'followers')
+		? postData.visibility
+		: undefined;
+	const editedPoll = props.updateMode
+		? resolveEditedPollState(postData.poll, props.initialNote?.poll)
+		: { changed: false, resetVotes: false };
 	const request = props.updateMode
 		? misskeyApi('notes/update', {
 			noteId: props.initialNote!.id,
 			text: postData.text,
 			cw: postData.cw,
 			fileIds: postData.fileIds ?? [],
-			...(visibilityNarrowed ? { visibility: postData.visibility } : {}),
+			...(narrowedVisibility != null ? { visibility: narrowedVisibility } : {}),
+			...(editedPoll.changed && editedPoll.payload ? { poll: editedPoll.payload } : {}),
 			...(updateFileComments.length > 0 ? { fileComments: updateFileComments } : {}),
 			...(updateFileSensitives.length > 0 ? { fileSensitives: updateFileSensitives } : {}),
 		}, token)
@@ -1399,6 +1474,10 @@ async function post(ev?: PointerEvent) {
 					emojis: res.updatedNote.emojis,
 					fileIds: res.updatedNote.fileIds,
 					files: res.updatedNote.files,
+					...(res.updatedNote.poll != null ? {
+						poll: res.updatedNote.poll,
+						pollVotesReset: editedPoll.resetVotes,
+					} : {}),
 				});
 			}
 		} else {

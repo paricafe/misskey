@@ -253,10 +253,10 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 			devMode: state.runtime.devMode,
 			mock,
 		}),
-		state.poll && !updateMode && h(PakkiPollEditor, {
+		state.poll && (!updateMode || props.initialNote?.poll != null) && h(PakkiPollEditor, {
 			value: state.poll,
 			onChange: state.setPoll,
-			onDestroyed: () => state.setPoll(null),
+			onDestroyed: !updateMode ? () => state.setPoll(null) : undefined,
 		}),
 		h('input', {
 			ref: state.fileInputRef,

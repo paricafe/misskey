@@ -501,4 +501,12 @@ describe('federated poll voting', () => {
 		await expect(service.vote(note.id, [0], me as never)).rejects.toMatchObject({ code });
 		expect(persisted().votes).toHaveLength(0);
 	});
+
+	test('rejects stale choice submissions when expectedChoiceTexts no longer match the locked poll options', async () => {
+		const { service, note, me, persisted } = createService({ choices: ['blue', 'red'] });
+		await expect(service.vote(note.id, [0], me as never, ['red'])).rejects.toMatchObject({ code: 'INVALID_CHOICE' });
+		expect(persisted().votes).toHaveLength(0);
+		await service.vote(note.id, [0], me as never, ['blue']);
+		expect(persisted().votes.map(vote => vote.choice)).toEqual([0]);
+	});
 });

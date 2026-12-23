@@ -49,6 +49,8 @@ export const noteEvents = new EventEmitter<{
 		emojis?: Record<string, string>;
 		fileIds?: string[];
 		files?: Misskey.entities.DriveFile[];
+		poll?: Misskey.entities.Note['poll'];
+		pollVotesReset?: boolean;
 	}) => void;
 	[ev: `refreshed:${string}`]: (ctx: { source: Reactive<ReactiveNoteData>; data: ReactiveNoteData; hasPoll: boolean }) => void;
 }>();
@@ -180,7 +182,30 @@ type EditedNoteSnapshotPatch = {
 	emojis?: Record<string, string>;
 	fileIds?: string[];
 	files?: Misskey.entities.DriveFile[];
+	poll?: Misskey.entities.Note['poll'];
+	pollVotesReset?: boolean;
 };
+
+export function mergeEditedNotePoll(
+	prevPoll: Misskey.entities.Note['poll'] | undefined,
+	incomingPoll: Misskey.entities.Note['poll'] | undefined,
+	pollVotesReset?: boolean,
+): Misskey.entities.Note['poll'] | undefined {
+	if (incomingPoll === undefined) return prevPoll;
+	if (incomingPoll === null) return null;
+	const choicesMatch = !pollVotesReset
+		&& prevPoll != null
+		&& prevPoll.multiple === incomingPoll.multiple
+		&& prevPoll.choices.length === incomingPoll.choices.length
+		&& prevPoll.choices.every((c, idx) => c.text === incomingPoll.choices[idx]?.text);
+	return {
+		...incomingPoll,
+		choices: incomingPoll.choices.map((c, idx) => ({
+			...c,
+			isVoted: choicesMatch ? Boolean(c.isVoted || prevPoll!.choices[idx]?.isVoted) : Boolean(c.isVoted),
+		})),
+	};
+}
 
 type CaptureSnapshotPatch = Partial<ReactiveNoteData> & {
 	editedNote?: EditedNoteSnapshotPatch;
@@ -235,6 +260,12 @@ function cloneCapturePatch(patch: CaptureSnapshotPatch): CaptureSnapshotPatch {
 				...(patch.editedNote.emojis !== undefined ? { emojis: { ...patch.editedNote.emojis } } : {}),
 				...(patch.editedNote.fileIds !== undefined ? { fileIds: [...patch.editedNote.fileIds] } : {}),
 				...(patch.editedNote.files !== undefined ? { files: patch.editedNote.files.map(file => ({ ...file })) } : {}),
+				...(patch.editedNote.poll != null ? {
+					poll: {
+						...patch.editedNote.poll,
+						choices: patch.editedNote.poll.choices.map(choice => ({ ...choice })),
+					},
+				} : {}),
 			},
 		} : {}),
 	};
@@ -299,6 +330,18 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 		const shouldApplyEdited = live.editedNote != null && (
 			note.updatedAt == null || live.editedNote.updatedAt >= note.updatedAt
 		);
+		const editedPoll = shouldApplyEdited && live.editedNote?.poll != null
+			? mergeEditedNotePoll(note.poll, live.editedNote.poll, live.editedNote.pollVotesReset)
+			: note.poll;
+		const resolvedPoll = editedPoll
+			&& live.pollChoices
+			&& live.pollChoices.length === editedPoll.choices.length
+			&& live.pollChoices.every((choice, idx) => choice.text === editedPoll.choices[idx]?.text)
+			? {
+				...editedPoll,
+				choices: live.pollChoices.map(choice => ({ ...choice })),
+			}
+			: editedPoll;
 		merged = {
 			...note,
 			renote: mergedRenote,
@@ -319,12 +362,7 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 			...(live.myReaction !== undefined ? { myReaction: live.myReaction } : {}),
 			...(live.repliesCount !== undefined ? { repliesCount: live.repliesCount } : {}),
 			...(live.renoteCount !== undefined ? { renoteCount: live.renoteCount } : {}),
-			...(note.poll && live.pollChoices && live.pollChoices.length === note.poll.choices.length ? {
-				poll: {
-					...note.poll,
-					choices: live.pollChoices.map(choice => ({ ...choice })),
-				},
-			} : {}),
+			...(resolvedPoll !== note.poll ? { poll: resolvedPoll } : {}),
 		};
 	}
 	return pending ? applyOverlayNoteReaction(merged, pending.desired, pending.meta) : merged;
@@ -342,6 +380,7 @@ globalEvents.on('noteUpdated', (updatedNote) => {
 			emojis: updatedNote.emojis,
 			fileIds: updatedNote.fileIds,
 			files: updatedNote.files,
+			...(updatedNote.poll != null ? { poll: updatedNote.poll } : {}),
 		},
 	});
 });
@@ -505,6 +544,9 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 		case 'updated': {
 			const normalizedText = body.text === '' ? null : body.text;
 			patchRecentCaptureSnapshot(id, {
+				...(body.poll != null && body.pollVotesReset ? {
+					pollChoices: body.poll.choices.map(choice => ({ ...choice })),
+				} : {}),
 				editedNote: {
 					cw: body.cw,
 					text: normalizedText,
@@ -514,6 +556,10 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 					emojis: body.emojis,
 					fileIds: body.fileIds,
 					files: body.files,
+					...(body.poll != null ? {
+						poll: body.poll,
+						pollVotesReset: body.pollVotesReset,
+					} : {}),
 				},
 			});
 			noteEvents.emit(`updated:${id}`, {
@@ -525,6 +571,8 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 				emojis: body.emojis,
 				fileIds: body.fileIds,
 				files: body.files,
+				poll: body.poll,
+				pollVotesReset: body.pollVotesReset,
 			});
 			globalEvents.emit('noteStreamUpdated', {
 				id,
@@ -879,10 +927,13 @@ export function useNoteCapture(props: {
 		cw: string | null;
 		text: string;
 		updatedAt: string;
+		visibility?: Misskey.entities.Note['visibility'];
 		tags?: string[];
 		emojis?: Record<string, string>;
 		fileIds?: string[];
 		files?: Misskey.entities.DriveFile[];
+		poll?: Misskey.entities.Note['poll'];
+		pollVotesReset?: boolean;
 	}): void {
 		const normalizedText = ctx.text === '' ? null : ctx.text;
 		note.updatedAt = ctx.updatedAt;
@@ -893,7 +944,19 @@ export function useNoteCapture(props: {
 		note.emojis = ctx.emojis;
 		note.fileIds = ctx.fileIds;
 		note.files = ctx.files;
+		if (ctx.poll != null) {
+			const currentPoll = note.poll
+				? { ...note.poll, choices: $note.pollChoices }
+				: note.poll;
+			const nextPoll = mergeEditedNotePoll(currentPoll, ctx.poll, ctx.pollVotesReset);
+			note.poll = nextPoll;
+			if (nextPoll) {
+				if (ctx.pollVotesReset) latestPollVotedKey = null;
+				$note.pollChoices = nextPoll.choices.map(choice => ({ ...choice }));
+			}
+		}
 		syncRecentSnapshot({
+			...(note.poll != null && ctx.poll != null ? { pollChoices: $note.pollChoices } : {}),
 			editedNote: {
 				cw: ctx.cw,
 				text: normalizedText,
@@ -903,6 +966,10 @@ export function useNoteCapture(props: {
 				emojis: ctx.emojis,
 				fileIds: ctx.fileIds,
 				files: ctx.files,
+				...(note.poll != null && ctx.poll != null ? {
+					poll: note.poll,
+					pollVotesReset: ctx.pollVotesReset,
+				} : {}),
 			},
 		});
 	}

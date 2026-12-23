@@ -568,7 +568,10 @@ export class NoteCreateService implements OnApplicationShutdown {
 		if (data.poll?.expiresAt) {
 			const delay = data.poll.expiresAt.getTime() - Date.now();
 			const week = 3600 * 24 * 7;
-			this.queueService.endedPollNotificationQueue.add(note.id, { noteId: note.id }, {
+			this.queueService.endedPollNotificationQueue.add(note.id, {
+				noteId: note.id,
+				expiresAt: data.poll.expiresAt.getTime(),
+			}, {
 				delay, removeOnComplete: { age: week, count: 30 }, removeOnFail: { age: week, count: 100 },
 			});
 		}

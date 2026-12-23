@@ -12,6 +12,7 @@ import {
 	NoteUpdateService,
 } from '@/core/NoteUpdateService.js';
 import { ApNoteService } from './ApNoteService.js';
+import { ApQuestionService } from './ApQuestionService.js';
 
 function createService(originNoteOverrides: Record<string, unknown> = {}) {
 	const preparedUpdate = { noteId: 'origin-note', history: [] };
@@ -77,7 +78,7 @@ function createService(originNoteOverrides: Record<string, unknown> = {}) {
 		apMfmService,
 		apAudienceService,
 		apPersonService,
-		apResolverService: { createResolver: vi.fn().mockResolvedValue({}) },
+		apResolverService: { createResolver: vi.fn().mockResolvedValue({ resolve: vi.fn(async (v: unknown) => v) }) },
 		apMentionService,
 		apImageService,
 		noteUpdateService,
@@ -688,5 +689,117 @@ describe('ActivityPub poll vote dispatch', () => {
 			attachment: [{ type: 'Document', url: 'https://remote.example/files/nsfw.png' }],
 		} as never);
 		expect(omittedUpdate.update.mock.calls[0]?.[2].fileSensitives).toBeUndefined();
+	});
+
+	test('forwards remote Question poll choice/mode/deadline edits to NoteUpdateService and cleans up stale local votes in ApQuestionService', async () => {
+		const { service, noteUpdateService } = createService({ hasPoll: true });
+		const apQuestionService = Object.create(ApQuestionService.prototype) as ApQuestionService;
+		const pollsRepository = {
+			findOneBy: vi.fn().mockResolvedValue({
+				noteId: 'origin-note',
+				userId: 'remote-user',
+				choices: ['Old 1', 'Old 2'],
+				votes: [5, 2],
+				multiple: false,
+				expiresAt: null,
+			}),
+			update: vi.fn().mockResolvedValue(undefined),
+		};
+		const pollVotesRepository = {
+			delete: vi.fn().mockResolvedValue(undefined),
+		};
+		const editedQuestion = {
+			id: 'https://remote.example/notes/1',
+			type: 'Question',
+			attributedTo: 'https://remote.example/users/alice',
+			updated: '2025-02-02T00:00:00.000Z',
+			endTime: '2026-12-31T00:00:00.000Z',
+			content: '<p>Updated remote poll</p>',
+			anyOf: [
+				{ type: 'Note', name: 'New 1', replies: { type: 'Collection', totalItems: 0 } },
+				{ type: 'Note', name: 'New 2', replies: { type: 'Collection', totalItems: 0 } },
+				{ type: 'Note', name: 'New 3', replies: { type: 'Collection', totalItems: 0 } },
+			],
+		};
+		Object.assign(apQuestionService, {
+			notesRepository: { findOneBy: vi.fn().mockResolvedValue({ id: 'origin-note', uri: editedQuestion.id }) },
+			pollsRepository,
+			pollVotesRepository,
+			usersRepository: { findOneBy: vi.fn().mockResolvedValue({ id: 'remote-user', uri: editedQuestion.attributedTo }) },
+			apResolverService: { createResolver: vi.fn().mockResolvedValue({ resolve: vi.fn(async (v: unknown) => v) }) },
+			utilityService: { isUriLocal: () => false },
+			logger: { debug: vi.fn() },
+		});
+		Object.assign(service, { apQuestionService });
+
+		await service.updateNote(editedQuestion as never);
+		expect(noteUpdateService.update).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({
+				poll: {
+					choices: ['New 1', 'New 2', 'New 3'],
+					multiple: true,
+					expiresAt: new Date('2026-12-31T00:00:00.000Z'),
+					votes: [0, 0, 0],
+				},
+			}),
+			false,
+		);
+
+		const changed = await apQuestionService.updateQuestion(editedQuestion as never, { uri: editedQuestion.attributedTo } as never);
+		expect(changed).toBe(true);
+		expect(pollVotesRepository.delete).toHaveBeenCalledWith({ noteId: 'origin-note' });
+		expect(pollsRepository.update).toHaveBeenCalledWith(
+			{ noteId: 'origin-note' },
+			{
+				choices: ['New 1', 'New 2', 'New 3'],
+				multiple: true,
+				expiresAt: new Date('2026-12-31T00:00:00.000Z'),
+				votes: [0, 0, 0],
+			},
+		);
+
+		pollVotesRepository.delete.mockClear();
+		pollsRepository.update.mockClear();
+		Object.assign(apQuestionService, {
+			notesRepository: {
+				findOneBy: vi.fn().mockResolvedValue({
+					id: 'origin-note',
+					uri: editedQuestion.id,
+					updatedAt: new Date('2025-02-05T00:00:00.000Z'),
+				}),
+			},
+		});
+		const staleChanged = await apQuestionService.updateQuestion(editedQuestion as never, { uri: editedQuestion.attributedTo } as never);
+		expect(staleChanged).toBe(false);
+		expect(pollVotesRepository.delete).not.toHaveBeenCalled();
+		expect(pollsRepository.update).not.toHaveBeenCalled();
+
+		pollsRepository.findOneBy.mockResolvedValueOnce({
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['New 1', 'New 2', 'New 3'],
+			votes: [0, 0, 0],
+			multiple: true,
+			expiresAt: new Date('2027-01-15T00:00:00.000Z'),
+		});
+		const untimestampedTally = {
+			id: editedQuestion.id,
+			type: 'Question',
+			attributedTo: editedQuestion.attributedTo,
+			endTime: '2026-12-31T00:00:00.000Z',
+			anyOf: [
+				{ type: 'Note', name: 'New 1', replies: { type: 'Collection', totalItems: 4 } },
+				{ type: 'Note', name: 'New 2', replies: { type: 'Collection', totalItems: 1 } },
+				{ type: 'Note', name: 'New 3', replies: { type: 'Collection', totalItems: 0 } },
+			],
+		};
+		const tallyChanged = await apQuestionService.updateQuestion(untimestampedTally as never, { uri: editedQuestion.attributedTo } as never);
+		expect(tallyChanged).toBe(true);
+		expect(pollsRepository.update).toHaveBeenCalledWith(
+			{ noteId: 'origin-note' },
+			{ votes: [4, 1, 0] },
+		);
 	});
 });

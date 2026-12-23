@@ -51,11 +51,47 @@ async function fixture(t: TestContext, options: { store?: CompatStore; handler?:
 			return found ? response(found) : response({ error: { code: 'NO_SUCH_NOTE', message: 'Missing' } }, 404);
 		}
 		if (endpoint === 'notes/create') {
-			const created = note(String(++sequence), { ...(body.renoteId && body.text === undefined ? { text: null } : {}), ...body, ...(body.renoteId ? { renote: notes.find(item => item.id === body.renoteId) } : {}), files: (body.fileIds ?? []).map((id: string) => ({ id, type: 'image/png' })) });
+			const packedPoll = body.poll ? {
+				multiple: Boolean(body.poll.multiple),
+				expiresAt: body.poll.expiredAfter ? new Date(Date.now() + body.poll.expiredAfter).toISOString() : null,
+				choices: body.poll.choices.map((text: string) => ({ text, votes: 0, isVoted: false })),
+			} : undefined;
+			const created = note(String(++sequence), { ...(body.renoteId && body.text === undefined ? { text: null } : {}), ...body, ...(packedPoll ? { poll: packedPoll } : {}), ...(body.renoteId ? { renote: notes.find(item => item.id === body.renoteId) } : {}), files: (body.fileIds ?? []).map((id: string) => ({ id, type: 'image/png' })) });
 			notes.push(created);
 			return response({ createdNote: created });
 		}
-		if (endpoint === 'notes/update') { Object.assign(notes.find(item => item.id === body.noteId)!, body); return response({}); }
+		if (endpoint === 'notes/update') {
+			const target = notes.find(item => item.id === body.noteId)!;
+			const prevRevision = {
+				createdAt: target.updatedAt ?? target.createdAt,
+				text: target.text ?? null,
+				cw: target.cw ?? null,
+				...(target.poll ? {
+					poll: {
+						...target.poll,
+						choices: target.poll.choices.map((c: Json) => ({ ...c })),
+					},
+				} : {}),
+			};
+			const packedPoll = body.poll ? {
+				multiple: body.poll.multiple === undefined ? Boolean(target.poll?.multiple) : Boolean(body.poll.multiple),
+				expiresAt: body.poll.expiredAfter ? new Date(Date.now() + body.poll.expiredAfter).toISOString() : null,
+				choices: body.poll.choices.map((text: string) => ({ text, votes: 0, isVoted: false })),
+			} : undefined;
+			Object.assign(target, body, {
+				updatedAt: new Date().toISOString(),
+				history: [...(Array.isArray(target.history) ? target.history : []), prevRevision],
+			}, ...(packedPoll ? [{ poll: packedPoll }] : []));
+			return response({});
+		}
+		if (endpoint === 'notes/polls/vote') {
+			const target = notes.find(item => item.id === body.noteId)!;
+			for (const idx of body.choices ?? [body.choice]) {
+				target.poll.choices[idx].votes += 1;
+				target.poll.choices[idx].isVoted = true;
+			}
+			return response({});
+		}
 		if (endpoint === 'notes/unrenote') { for (let index = notes.length - 1; index >= 0; index--) if (notes[index].renoteId === body.noteId && notes[index].text == null && notes[index].cw == null && !notes[index].files?.length && !notes[index].poll && notes[index].replyId == null) notes.splice(index, 1); return response({}); }
 		if (endpoint === 'notes/thread-muting/create') { muted.add(body.noteId); return response({}); }
 		if (endpoint === 'notes/thread-muting/delete') { muted.delete(body.noteId); return response({}); }
@@ -1526,4 +1562,74 @@ test('status edits preserve sensitivity on swapped media when sensitive is omitt
 	assert.equal(nonSensitiveSwap.statusCode, 200, nonSensitiveSwap.body);
 	assert.equal(nonSensitiveSwap.json().sensitive, false);
 	assert.equal(f.calls.slice(beforeSwapCount).some(call => call.endpoint === 'drive/files/update'), false);
+});
+
+test('PUT /api/v1/statuses/:id supports editing existing polls while rejecting adding, removing, or combining polls with media', async t => {
+	const f = await fixture(t);
+	const plainCreated = await f.request('POST', '/api/v1/statuses', { status: 'Plain status' });
+	assert.equal(plainCreated.statusCode, 200, plainCreated.body);
+	const addPollAttempt = await f.request('PUT', `/api/v1/statuses/${plainCreated.json().id}`, {
+		status: 'Try to add poll',
+		poll: { options: ['One', 'Two'], expires_in: 3600 },
+	});
+	assert.equal(addPollAttempt.statusCode, 422, addPollAttempt.body);
+
+	const pollCreated = await f.request('POST', '/api/v1/statuses', {
+		status: 'Initial poll question',
+		poll: { options: ['Alpha', 'Beta'], expires_in: 3600, multiple: false },
+	});
+	assert.equal(pollCreated.statusCode, 200, pollCreated.body);
+	const pollStatusId = pollCreated.json().id;
+	const initialPollId = pollCreated.json().poll.id;
+	assert.equal(initialPollId, pollStatusId);
+
+	const removePollAttempt = await f.request('PUT', `/api/v1/statuses/${pollStatusId}`, {
+		status: 'Try to remove poll',
+		poll: null,
+	});
+	assert.equal(removePollAttempt.statusCode, 422, removePollAttempt.body);
+
+	const attachMediaToPollAttempt = await f.request('PUT', `/api/v1/statuses/${pollStatusId}`, {
+		status: 'Try media on poll',
+		media_ids: ['file-1'],
+	});
+	assert.equal(attachMediaToPollAttempt.statusCode, 422, attachMediaToPollAttempt.body);
+
+	const editedPoll = await f.request('PUT', `/api/v1/statuses/${pollStatusId}`, {
+		status: 'Revised poll question',
+		poll: { options: ['Gamma', 'Delta', 'Epsilon'], expires_in: 7200, multiple: true },
+	});
+	assert.equal(editedPoll.statusCode, 200, editedPoll.body);
+	assert.equal(editedPoll.json().poll.multiple, true);
+	assert.deepEqual(
+		editedPoll.json().poll.options.map((opt: Json) => opt.title),
+		['Gamma', 'Delta', 'Epsilon'],
+	);
+	const lastUpdateCall = f.calls.filter(call => call.endpoint === 'notes/update').at(-1);
+	assert.deepEqual(lastUpdateCall?.body.poll, {
+		choices: ['Gamma', 'Delta', 'Epsilon'],
+		multiple: true,
+		expiredAfter: 7200 * 1000,
+	});
+
+	const deadlineOnlyPollEdit = await f.request('PUT', `/api/v1/statuses/${pollStatusId}`, {
+		status: 'Revised poll question',
+		poll: { options: ['Gamma', 'Delta', 'Epsilon'], expires_in: 10800 },
+	});
+	assert.equal(deadlineOnlyPollEdit.statusCode, 200, deadlineOnlyPollEdit.body);
+	assert.equal(deadlineOnlyPollEdit.json().poll.multiple, true);
+	const omittedMultipleCall = f.calls.filter(call => call.endpoint === 'notes/update').at(-1);
+	assert.deepEqual(omittedMultipleCall?.body.poll, {
+		choices: ['Gamma', 'Delta', 'Epsilon'],
+		expiredAfter: 10800 * 1000,
+	});
+	assert.equal(deadlineOnlyPollEdit.json().poll.id, editedPoll.json().poll.id);
+	assert.notEqual(editedPoll.json().poll.id, initialPollId);
+
+	const staleVoteAttempt = await f.request('POST', `/api/v1/polls/${initialPollId}/votes`, { choices: ['0'] });
+	assert.equal(staleVoteAttempt.statusCode, 404, staleVoteAttempt.body);
+
+	const freshVote = await f.request('POST', `/api/v1/polls/${deadlineOnlyPollEdit.json().poll.id}/votes`, { choices: ['0', '2'] });
+	assert.equal(freshVote.statusCode, 200, freshVote.body);
+	assert.deepEqual(freshVote.json().own_votes, [0, 2]);
 });

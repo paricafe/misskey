@@ -79,14 +79,13 @@ if (props.readOnly || isVoted.value || closed.value) {
 }
 cachedResults?.set(props.noteId, showResult);
 
-if (!closed.value && !isVoted.value) {
-	const stop = watch([closed, isVoted], ([isClosed, hasVoted]) => {
-		if (isClosed || hasVoted) {
-			showResult.value = true;
-			stop();
-		}
-	});
-}
+watch([closed, isVoted], ([isClosed, hasVoted], [wasClosed, wasVoted]) => {
+	if (isClosed || hasVoted) {
+		showResult.value = true;
+	} else if ((wasClosed || wasVoted) && !props.readOnly) {
+		showResult.value = false;
+	}
+});
 
 const pleaseLoginContext = computed<OpenOnRemoteOptions>(() => ({
 	type: 'lookup',
@@ -95,19 +94,25 @@ const pleaseLoginContext = computed<OpenOnRemoteOptions>(() => ({
 
 const vote = async (id: number) => {
 	if (props.readOnly || closed.value || isVoted.value) return;
+	const targetChoice = props.choices[id];
+	if (!targetChoice) return;
+	const selectedText = targetChoice.text;
 
 	const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext.value });
 	if (!isLoggedIn) return;
+	if (props.readOnly || closed.value || isVoted.value || props.choices[id]?.text !== selectedText) return;
 
 	const { canceled } = await os.confirm({
 		type: 'question',
-		text: i18n.tsx.voteConfirm({ choice: props.choices[id].text }),
+		text: i18n.tsx.voteConfirm({ choice: selectedText }),
 	});
 	if (canceled) return;
+	if (props.readOnly || closed.value || isVoted.value || props.choices[id]?.text !== selectedText) return;
 
 	await misskeyApi('notes/polls/vote', {
 		noteId: props.noteId,
 		choice: id,
+		choiceText: selectedText,
 	});
 	if (!showResult.value) showResult.value = !props.multiple;
 };

@@ -34107,6 +34107,8 @@ export interface operations {
                     noteId: string;
                     choice?: number;
                     choices?: number[];
+                    choiceText?: string;
+                    choiceTexts?: string[];
                 } & ({
                     choice: number;
                 } | {
@@ -35382,6 +35384,12 @@ export interface operations {
                     cw: string | null;
                     /** @enum {string} */
                     visibility?: 'public' | 'home' | 'followers';
+                    poll?: {
+                        choices: string[];
+                        multiple?: boolean;
+                        expiresAt?: number | null;
+                        expiredAfter?: number | null;
+                    } | null;
                     fileComments?: {
                         /** Format: misskey:id */
                         fileId: string;

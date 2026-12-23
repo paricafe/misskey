@@ -161,8 +161,9 @@ describe(ApInboxService, () => {
 			updated: '2025-02-01T00:00:00.000Z',
 			content: '<p>Edited poll body</p>',
 		};
-		const apQuestionService = { updateQuestion: vi.fn().mockResolvedValue(true) };
-		const apNoteService = { updateNote: vi.fn().mockResolvedValue(undefined) };
+		const callOrder: string[] = [];
+		const apQuestionService = { updateQuestion: vi.fn(async () => { callOrder.push('updateQuestion'); return true; }) };
+		const apNoteService = { updateNote: vi.fn(async () => { callOrder.push('updateNote'); return undefined; }) };
 		const service = Object.create(ApInboxService.prototype) as ApInboxService;
 		Object.assign(service, {
 			apResolverService: {
@@ -183,8 +184,9 @@ describe(ApInboxService, () => {
 		);
 
 		expect(result).toBe('ok: Question updated');
-		expect(apQuestionService.updateQuestion).toHaveBeenCalledOnce();
 		expect(apNoteService.updateNote).toHaveBeenCalledWith(questionObject, expect.anything());
+		expect(apQuestionService.updateQuestion).toHaveBeenCalledOnce();
+		expect(callOrder).toEqual(['updateNote', 'updateQuestion']);
 	});
 
 	function createPostUpdate(object: Record<string, unknown>, updateNote: ReturnType<typeof vi.fn>, resolve = vi.fn().mockResolvedValue(object)) {

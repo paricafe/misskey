@@ -368,4 +368,91 @@ describe('api:notes/update', () => {
 			type: 'deleted',
 		}));
 	});
+
+	test('validates and forwards poll edits only on existing poll notes while allowing text edits on unchanged expired polls', async () => {
+		const nonPollNote = {
+			id: '9x00000010',
+			userId: '9x00000002',
+			channelId: null,
+			visibility: 'public',
+			text: 'plain note',
+			cw: null,
+			fileIds: [],
+			hasPoll: false,
+		};
+		const nonPollEndpoint = endpointRegistry['notes/update'].create({
+			getterService: { getNote: vi.fn().mockResolvedValue(nonPollNote) },
+		} as never);
+		await expect(nonPollEndpoint.exec({
+			noteId: nonPollNote.id,
+			text: 'plain note',
+			cw: null,
+			poll: { choices: ['A', 'B'] },
+		}, { id: nonPollNote.userId } as never, null)).rejects.toMatchObject({ code: 'CANNOT_EDIT_POLL' });
+
+		const pastDate = new Date('2024-01-01T00:00:00.000Z');
+		const pollNote = {
+			id: '9x00000011',
+			userId: '9x00000002',
+			channelId: null,
+			visibility: 'public',
+			text: 'poll note',
+			cw: null,
+			fileIds: [],
+			hasPoll: true,
+		};
+		const updateSvc = { update: vi.fn().mockResolvedValue(pollNote) };
+		const pollEndpoint = endpointRegistry['notes/update'].create({
+			usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue({ id: pollNote.userId }) },
+			getterService: { getNote: vi.fn().mockResolvedValue(pollNote) },
+			pollsRepository: {
+				findOneBy: vi.fn().mockResolvedValue({
+					noteId: pollNote.id,
+					choices: ['A', 'B'],
+					multiple: false,
+					expiresAt: pastDate,
+				}),
+			},
+			noteEntityService: { pack: vi.fn().mockResolvedValue({ id: pollNote.id }) },
+			noteUpdateService: updateSvc,
+		} as never);
+
+		await expect(pollEndpoint.exec({
+			noteId: pollNote.id,
+			text: 'poll note',
+			cw: null,
+			poll: null,
+		}, { id: pollNote.userId } as never, null)).rejects.toMatchObject({ code: 'CANNOT_EDIT_POLL' });
+
+		await expect(pollEndpoint.exec({
+			noteId: pollNote.id,
+			text: 'poll note',
+			cw: null,
+			poll: { choices: ['A', 'C'], multiple: false, expiresAt: pastDate.getTime() },
+		}, { id: pollNote.userId } as never, null)).rejects.toMatchObject({ code: 'CANNOT_CREATE_ALREADY_EXPIRED_POLL' });
+
+		await pollEndpoint.exec({
+			noteId: pollNote.id,
+			text: 'edited body on expired poll',
+			cw: null,
+			poll: { choices: ['A', 'B'], multiple: false, expiresAt: pastDate.getTime() },
+		}, { id: pollNote.userId } as never, null);
+		expect(updateSvc.update).toHaveBeenCalledOnce();
+		expect(updateSvc.update.mock.calls[0]?.[2].poll).toBeUndefined();
+
+		updateSvc.update.mockClear();
+		const futureMs = Date.now() + 3600_000;
+		await pollEndpoint.exec({
+			noteId: pollNote.id,
+			text: 'poll note',
+			cw: null,
+			poll: { choices: ['X', 'Y', 'Z'], multiple: true, expiresAt: futureMs },
+		}, { id: pollNote.userId } as never, null);
+		expect(updateSvc.update).toHaveBeenCalledOnce();
+		expect(updateSvc.update.mock.calls[0]?.[2].poll).toEqual({
+			choices: ['X', 'Y', 'Z'],
+			multiple: true,
+			expiresAt: new Date(futureMs),
+		});
+	});
 });

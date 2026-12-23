@@ -3,15 +3,17 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
-import type { UsersRepository, NotesRepository, PollsRepository } from '@/models/_.js';
+import type { UsersRepository, NotesRepository, PollsRepository, PollVotesRepository } from '@/models/_.js';
 import type { Config } from '@/config.js';
-import type { IPoll } from '@/models/content-models.js';
+import { MiNote } from '@/models/Note.js';
+import { MiPoll, MiPollVote } from '@/models/content-models.js';
 import type { MiRemoteUser } from '@/models/User.js';
 import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { getOneApId, isQuestion } from '../type.js';
+import { QueueService } from '@/core/QueueService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { ApLoggerService } from '../ApLoggerService.js';
 import { ApResolverService } from '../ApResolverService.js';
@@ -30,12 +32,14 @@ export class ApQuestionService {
 		private apResolverService: ApResolverService,
 		private apLoggerService: ApLoggerService,
 		private utilityService: UtilityService,
+		@Optional() @Inject(DI.pollVotesRepository) private pollVotesRepository?: PollVotesRepository,
+		@Optional() private queueService?: QueueService,
 	) {
 		this.logger = this.apLoggerService.logger;
 	}
 
 	@bindThis
-	public async extractPollFromQuestion(source: string | IObject, resolver?: Resolver): Promise<IPoll> {
+	public async extractPollFromQuestion(source: string | IObject, resolver?: Resolver): Promise<{ choices: string[]; votes: number[]; multiple: boolean; expiresAt: Date | null }> {
 		// eslint-disable-next-line no-param-reassign
 		resolver ??= await this.apResolverService.createResolver();
 		const question = await resolver.resolve(source);
@@ -44,10 +48,14 @@ export class ApQuestionService {
 		const multiple = question.oneOf === undefined;
 		if (multiple && question.anyOf === undefined) throw new Error('invalid question');
 
-		const expiresAt = question.endTime ? new Date(question.endTime) : question.closed ? new Date(question.closed) : null;
-		const items = question[multiple ? 'anyOf' : 'oneOf'];
-		const choices = items?.map(x => x.name).filter(x => x != null) ?? [];
-		const votes = items?.map(x => x.replies?.totalItems ?? x._misskey_votes ?? 0);
+		const rawExpires = question.endTime ? new Date(question.endTime) : question.closed ? new Date(question.closed) : null;
+		const expiresAt = rawExpires != null && !Number.isNaN(rawExpires.getTime()) ? rawExpires : null;
+		const validItems = (question[multiple ? 'anyOf' : 'oneOf'] ?? []).filter(x => typeof x?.name === 'string' && x.name.length > 0);
+		const choices = validItems.map(x => x.name!.slice(0, 256));
+		const votes = validItems.map(x => {
+			const count = x.replies?.totalItems ?? x._misskey_votes ?? 0;
+			return Number.isInteger(count) && count >= 0 ? count : 0;
+		});
 		return { choices, votes, multiple, expiresAt };
 	}
 
@@ -73,21 +81,99 @@ export class ApQuestionService {
 			throw new Error('Refusing to ingest update for poll by different user');
 		}
 
-		const apChoices = question.oneOf ?? question.anyOf;
+		const multiple = question.oneOf === undefined;
+		const apChoices = multiple ? question.anyOf : question.oneOf;
 		if (apChoices == null) throw new Error('invalid apChoices: ' + apChoices);
+		const validItems = apChoices.filter(x => typeof x?.name === 'string' && x.name.length > 0);
+		if (validItems.length === 0) throw new Error('invalid apChoices: empty');
+		const nextChoices = validItems.map(x => x.name!.slice(0, 256));
+		const rawExpires = question.endTime ? new Date(question.endTime) : question.closed ? new Date(question.closed) : null;
+		const nextExpiresAt = rawExpires != null && !Number.isNaN(rawExpires.getTime()) ? rawExpires : null;
+		const questionUpdated = typeof question.updated === 'string' ? new Date(question.updated) : null;
+		const hasValidQuestionUpdated = questionUpdated != null && !Number.isNaN(questionUpdated.getTime());
 
-		let changed = false;
-		for (const choice of poll.choices) {
-			const idx = poll.choices.indexOf(choice);
-			const newCount = apChoices.find(ap => ap.name === choice)?.replies?.totalItems;
-			if (newCount == null || !(Number.isInteger(newCount) && newCount >= 0)) throw new Error('invalid newCount: ' + newCount);
-			if (poll.votes[idx] !== newCount) {
-				changed = true;
-				poll.votes[idx] = newCount;
+		const evaluateAndBuildPatch = (targetNote: Pick<MiNote, 'id' | 'updatedAt'>, targetPoll: MiPoll) => {
+			if (hasValidQuestionUpdated && targetNote.updatedAt != null && questionUpdated.getTime() < targetNote.updatedAt.getTime()) {
+				return null;
 			}
+			const choicesChanged = targetPoll.choices.length !== nextChoices.length
+				|| targetPoll.choices.some((choice, idx) => choice !== nextChoices[idx]);
+			const multipleChanged = targetPoll.multiple !== multiple;
+			const isNewerThanCurrentEdit = targetNote.updatedAt == null
+				|| (hasValidQuestionUpdated && questionUpdated.getTime() > targetNote.updatedAt.getTime());
+			if ((choicesChanged || multipleChanged) && !isNewerThanCurrentEdit) {
+				return null;
+			}
+			const expiresAtChanged = isNewerThanCurrentEdit
+				&& (targetPoll.expiresAt?.getTime() ?? null) !== (nextExpiresAt?.getTime() ?? null);
+			const nextVotes = choicesChanged || multipleChanged
+				? validItems.map(item => {
+					const newCount = item.replies?.totalItems ?? item._misskey_votes ?? 0;
+					if (!(Number.isInteger(newCount) && newCount >= 0)) throw new Error('invalid newCount: ' + newCount);
+					return newCount;
+				})
+				: targetPoll.choices.map((choice, idx) => {
+					const matched = apChoices[idx]?.name === choice ? apChoices[idx] : apChoices.find(ap => ap.name === choice);
+					const newCount = matched?.replies?.totalItems;
+					if (newCount == null || !(Number.isInteger(newCount) && newCount >= 0)) throw new Error('invalid newCount: ' + newCount);
+					return newCount;
+				});
+			const votesChanged = targetPoll.votes.length !== nextVotes.length
+				|| targetPoll.votes.some((v, idx) => v !== nextVotes[idx]);
+			const changed = choicesChanged || multipleChanged || expiresAtChanged || votesChanged;
+			if (!changed) return null;
+			return {
+				resetVotes: choicesChanged || multipleChanged,
+				expiresAtChanged,
+				patch: {
+					...(choicesChanged ? { choices: nextChoices } : {}),
+					...(multipleChanged ? { multiple } : {}),
+					...(expiresAtChanged ? { expiresAt: nextExpiresAt } : {}),
+					...(choicesChanged || multipleChanged || votesChanged ? { votes: nextVotes } : {}),
+				},
+			};
+		};
+
+		let expiresAtUpdated = false;
+		if (typeof this.pollsRepository.manager?.transaction === 'function') {
+			const txOutcome = await this.pollsRepository.manager.transaction(async em => {
+				const noteRepo = em.getRepository(MiNote);
+				const pollRepo = em.getRepository(MiPoll);
+				const lockedPoll = await pollRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } });
+				const latestNote = await noteRepo.findOneBy({ id: note.id });
+				if (lockedPoll == null || latestNote == null) return null;
+				const evaluated = evaluateAndBuildPatch(latestNote, lockedPoll);
+				if (evaluated == null) return null;
+				if (evaluated.resetVotes) {
+					await em.getRepository(MiPollVote).delete({ noteId: note.id });
+				}
+				await pollRepo.update({ noteId: note.id }, evaluated.patch);
+				return evaluated;
+			});
+			if (txOutcome == null) return false;
+			expiresAtUpdated = txOutcome.expiresAtChanged;
+		} else {
+			const evaluated = evaluateAndBuildPatch(note, poll);
+			if (evaluated == null) return false;
+			if (evaluated.resetVotes) {
+				await this.pollVotesRepository?.delete?.({ noteId: note.id });
+			}
+			await this.pollsRepository.update({ noteId: note.id }, evaluated.patch);
+			expiresAtUpdated = evaluated.expiresAtChanged;
 		}
 
-		await this.pollsRepository.update({ noteId: note.id }, { votes: poll.votes });
-		return changed;
+		if (expiresAtUpdated && nextExpiresAt != null && this.queueService?.endedPollNotificationQueue) {
+			const delay = Math.max(0, nextExpiresAt.getTime() - Date.now());
+			const week = 3600 * 24 * 7;
+			void this.queueService.endedPollNotificationQueue.add(note.id, {
+				noteId: note.id,
+				expiresAt: nextExpiresAt.getTime(),
+			}, {
+				delay,
+				removeOnComplete: { age: week, count: 30 },
+				removeOnFail: { age: week, count: 100 },
+			}).catch(() => {});
+		}
+		return true;
 	}
 }

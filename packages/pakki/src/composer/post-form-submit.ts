@@ -42,6 +42,62 @@ export function formatPastedFileTimestamp(date: Date, num: number): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())} [${num}]`;
 }
 
+function formatPollEditorMinuteTimestamp(ms: number): number | null {
+	const pad = (n: number) => String(n).padStart(2, '0');
+	const date = new Date(ms);
+	const dateStr = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+	const timeStr = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+	const ts = new Date(`${dateStr}T${timeStr}`).getTime();
+	if (Number.isFinite(ts)) return ts;
+	const fallback = new Date(`${dateStr} ${timeStr}`).getTime();
+	return Number.isFinite(fallback) ? fallback : null;
+}
+
+export function resolveEditedPostFormPollState(
+	currentPoll: PakkiPollEditorValue | null | undefined,
+	initialPoll: Misskey.entities.Note['poll'] | undefined,
+): {
+	changed: boolean;
+	resetVotes: boolean;
+	payload?: {
+		choices: string[];
+		multiple: boolean;
+		expiresAt: number | null;
+		expiredAfter?: number;
+	};
+} {
+	if (!currentPoll || !initialPoll) return { changed: false, resetVotes: false };
+	const initialChoices = initialPoll.choices.map((c) => c.text);
+	const choicesChanged = initialChoices.length !== currentPoll.choices.length
+		|| initialChoices.some((c, idx) => c !== currentPoll.choices[idx]);
+	const multipleChanged = initialPoll.multiple !== currentPoll.multiple;
+	const initialRawExpiresAt = initialPoll.expiresAt ? new Date(initialPoll.expiresAt).getTime() : null;
+	const initialEditorExpiresAt = initialRawExpiresAt != null && Number.isFinite(initialRawExpiresAt)
+		? formatPollEditorMinuteTimestamp(initialRawExpiresAt)
+		: null;
+	const usingAfter = typeof currentPoll.expiredAfter === 'number' && Number.isFinite(currentPoll.expiredAfter);
+	const deadlineUnchanged = !usingAfter && (
+		currentPoll.expiresAt === initialRawExpiresAt
+		|| (initialRawExpiresAt != null && currentPoll.expiresAt === initialEditorExpiresAt)
+	);
+	const resetVotes = choicesChanged || multipleChanged;
+	const changed = resetVotes || !deadlineUnchanged;
+	if (!changed) return { changed: false, resetVotes: false };
+	const effectiveExpiresAt = usingAfter
+		? null
+		: (deadlineUnchanged ? initialRawExpiresAt : (currentPoll.expiresAt ?? null));
+	return {
+		changed: true,
+		resetVotes,
+		payload: {
+			choices: [...currentPoll.choices],
+			multiple: currentPoll.multiple,
+			expiresAt: effectiveExpiresAt,
+			...(usingAfter ? { expiredAfter: currentPoll.expiredAfter! } : {}),
+		},
+	};
+}
+
 function callPostFormApi<T>(
 	endpoint: string,
 	params: Record<string, unknown>,
@@ -196,6 +252,17 @@ export async function executePostFormSubmit(params: {
 		});
 		if (canceled) return;
 	}
+	if (updateMode && initialNote?.poll) {
+		const editedPollCheck = resolveEditedPostFormPollState(s.poll, initialNote.poll);
+		const existingTotalVotes = initialNote.poll.choices.reduce((acc, c) => acc + (c.votes ?? 0), 0);
+		if (editedPollCheck.resetVotes && existingTotalVotes > 0) {
+			const { canceled } = await pakkiConfirm({
+				type: 'warning',
+				text: pakkiI18n.ts.editPollResetVotesConfirmWarn,
+			});
+			if (canceled) return;
+		}
+	}
 	if (!updateMode && finalVisibility === 'public' && (
 		(s.useCw && s.cw != null && s.cw.trim() !== '' && isAnnoyingMfmText(s.cw))
 		|| ((!s.useCw || s.cw == null || s.cw.trim() === '') && s.text.trim() !== '' && isAnnoyingMfmText(s.text))
@@ -294,6 +361,9 @@ export async function executePostFormSubmit(params: {
 			&& initialNote != null
 			&& postData.visibility !== initialNote.visibility
 			&& (postData.visibility === 'public' || postData.visibility === 'home' || postData.visibility === 'followers');
+		const editedPoll = updateMode
+			? resolveEditedPostFormPollState(postData.poll as PakkiPollEditorValue | null | undefined, initialNote?.poll)
+			: { changed: false, resetVotes: false };
 		const res = updateMode
 			? await callPostFormApi<{ updatedNote: Misskey.entities.Note }>('notes/update', {
 				noteId: initialNote!.id,
@@ -301,6 +371,7 @@ export async function executePostFormSubmit(params: {
 				cw: postData.cw,
 				fileIds: updateFileIds,
 				...(visibilityNarrowed ? { visibility: postData.visibility } : {}),
+				...(editedPoll.changed && editedPoll.payload ? { poll: editedPoll.payload } : {}),
 				...(updateFileComments.length > 0 ? { fileComments: updateFileComments } : {}),
 				...(updateFileSensitives.length > 0 ? { fileSensitives: updateFileSensitives } : {}),
 			}, latestAfterUpload.postAccount?.token)
@@ -588,7 +659,7 @@ export function computePostFormCanPost(params: {
 			(params.text !== undefined ? params.text.trim().length >= 1 : params.textLength >= 1)
 			|| params.filesCount >= 1
 			|| params.uploadItemsCount >= 1
-			|| Boolean(params.initialNote?.hasPoll || params.poll != null)
+			|| Boolean(params.initialNote?.poll != null || params.poll != null)
 		)
 		: (
 			params.textLength >= 1
@@ -598,6 +669,16 @@ export function computePostFormCanPost(params: {
 			|| params.renoteTargetNote != null
 			|| params.quoteId != null
 		);
+	const isPollValid = !params.poll || (
+		params.poll.choices.length >= 2 && (
+			!params.updateMode || (
+				params.poll.choices.length <= 10
+				&& params.poll.choices.every((c) => c.trim().length > 0 && c.length <= 50)
+				&& new Set(params.poll.choices).size === params.poll.choices.length
+				&& (params.poll.expiredAfter == null || params.poll.expiredAfter >= 1)
+			)
+		)
+	);
 	return !params.mock
 		&& (!params.updateMode || params.initialNote != null)
 		&& !params.posting
@@ -607,7 +688,7 @@ export function computePostFormCanPost(params: {
 		&& params.textLength <= params.maxTextLength
 		&& (!params.useCw || (params.cw != null && params.cw.trim() !== '' && params.cwTextLength <= params.maxCwTextLength))
 		&& params.filesCount <= 16
-		&& (!params.poll || params.poll.choices.length >= 2);
+		&& isPollValid;
 }
 
 export function checkHasNotSpecifiedMentions(params: {

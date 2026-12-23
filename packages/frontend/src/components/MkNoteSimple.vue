@@ -30,7 +30,7 @@ import * as Misskey from 'misskey-js';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
 import MkSubNoteContent from '@/components/MkSubNoteContent.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
-import { mergeLiveNoteCapture, noteEvents } from '@/composables/use-note-capture.js';
+import { mergeEditedNotePoll, mergeLiveNoteCapture, noteEvents } from '@/composables/use-note-capture.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 
@@ -58,6 +58,8 @@ function bindNoteUpdated(target: Misskey.entities.Note | null) {
 		emojis?: Record<string, string>;
 		fileIds?: string[];
 		files?: Misskey.entities.DriveFile[];
+		poll?: Misskey.entities.Note['poll'];
+		pollVotesReset?: boolean;
 	}) => {
 		if (!liveNote.value || liveNote.value.id !== id) return;
 		if (ctx.cw != null && ctx.cw !== liveNote.value.cw) {
@@ -73,6 +75,7 @@ function bindNoteUpdated(target: Misskey.entities.Note | null) {
 			emojis: ctx.emojis,
 			fileIds: ctx.fileIds,
 			files: ctx.files,
+			...(ctx.poll != null ? { poll: mergeEditedNotePoll(liveNote.value.poll, ctx.poll, ctx.pollVotesReset) } : {}),
 		};
 	};
 	noteEvents.on(`updated:${id}`, onUpdated);

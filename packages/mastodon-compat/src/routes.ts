@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import * as mfm from 'mfm-js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
 import { LocalEmojiCache } from './emoji-cache.js';
-import { EntityConverter, isFavouriteReaction, mergeUser } from './entities.js';
+import { EntityConverter, isFavouriteReaction, mergeUser, pollStructureDigest } from './entities.js';
 import { NativeClient, NativeError } from './native-client.js';
 import { getAuthorization } from './oauth.js';
 import { allowsScope, assertScope, toNativePermissions } from './scopes.js';
@@ -634,8 +634,12 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		if (c.body.visibility !== undefined && visibility(c.body.visibility) !== note.visibility) throw new HttpError(422, 'This status property cannot be edited');
 		if (c.body.in_reply_to_id !== undefined && (c.body.in_reply_to_id === null || c.body.in_reply_to_id === '' ? null : string(c.body.in_reply_to_id)) !== (note.replyId ?? null)) throw new HttpError(422, 'This status property cannot be edited');
 		if (c.body.local_only !== undefined && boolean(c.body.local_only) !== (note.localOnly === true)) throw new HttpError(422, 'This status property cannot be edited');
+		if (prepared.native.poll && !note.poll) throw new HttpError(422, 'This status property cannot be edited');
 		validateQuoteApprovalPolicy(c.body.quote_approval_policy, note.visibility);
 		const targetFileIds: string[] = c.body.media_ids !== undefined ? (prepared.native.fileIds ?? []) : array(note.files).map((file: Json) => string(file.id));
+		if ((prepared.native.poll || (c.body.media_ids !== undefined && note.poll)) && targetFileIds.length > 0) {
+			throw new HttpError(422, 'A poll cannot be combined with media');
+		}
 		const fileComments: Array<{ fileId: string; comment: string | null }> = [];
 		for (const attr of prepared.mediaAttributes) {
 			if (!targetFileIds.includes(attr.id)) throw new HttpError(422, 'media_attributes must reference attached media');
@@ -648,6 +652,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			text: c.body.status === undefined ? note.text : prepared.native.text,
 			cw: c.body.spoiler_text === undefined ? note.cw : prepared.native.cw,
 			...(c.body.media_ids !== undefined ? { fileIds: prepared.native.fileIds ?? [] } : {}),
+			...(prepared.native.poll ? { poll: prepared.native.poll } : {}),
 			...(fileComments.length ? { fileComments } : {}),
 		};
 		if (note.renoteId && !body.text?.trim() && !(body.fileIds ?? note.files)?.length && !note.poll) body.text = (await quoteTarget(routes, c, note.renoteId)).url;
@@ -814,18 +819,23 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		};
 	});
 	add('GET', '/api/v1/polls/:id', 'read:statuses', async c => {
-		const note = await routes.note(c);
-		if (!note.poll) throw new HttpError(404, 'Record not found');
+		const note = await resolvePollNote(routes, c);
 		const localEmojis = await routes.localEmojis.forNotes([note], undefined, { ip: c.request.ip, userAgent: c.request.headers['user-agent'] });
 		return entities.poll(note, undefined, { localEmojis });
 	}, true);
 	add('POST', '/api/v1/polls/:id/votes', 'write:statuses', async c => {
-		const note = await routes.note(c); if (!note.poll) throw new HttpError(404, 'Record not found');
+		const note = await resolvePollNote(routes, c);
 		const choices = strings(c.body.choices).map(value => integer(value, -1, 0, note.poll.choices.length - 1));
 		if (!choices.length || new Set(choices).size !== choices.length || (!note.poll.multiple && choices.length !== 1)) throw new HttpError(422, 'Invalid poll choices');
 		const pending = choices.filter(choice => !note.poll.choices[choice].isVoted);
-		if (pending.length) await c.call('notes/polls/vote', { noteId: note.id, choices: pending });
-		const updated = await routes.note(c);
+		if (pending.length) {
+			await c.call('notes/polls/vote', {
+				noteId: note.id,
+				choices: pending,
+				choiceTexts: pending.map(choice => string(note.poll.choices[choice].text)),
+			});
+		}
+		const updated = await routes.note(c, string(note.id));
 		const localEmojis = await routes.localEmojis.forNotes([updated], undefined, { ip: c.request.ip, userAgent: c.request.headers['user-agent'] });
 		return entities.poll(updated, undefined, { localEmojis });
 	});
@@ -969,7 +979,7 @@ function prepareStatusInput(input: Json, defaults: Json = {}, editing = false): 
 		throw new HttpError(422, 'media_attributes is unavailable through this gateway');
 	}
 	const mediaAttributes = editing ? parseMediaAttributes(input.media_attributes) : [];
-	if (editing && input.poll !== undefined) throw new HttpError(422, 'This status property cannot be edited');
+	if (editing && input.poll === null) throw new HttpError(422, 'This status property cannot be edited');
 	const native: Json = { text: text(input.status, 'status'), cw: text(input.spoiler_text, 'spoiler_text') };
 	const quotedStatusId = text(input.quoted_status_id, 'quoted_status_id');
 	const quoteId = text(input.quote_id, 'quote_id');
@@ -1004,7 +1014,11 @@ function prepareStatusInput(input: Json, defaults: Json = {}, editing = false): 
 		if (choices.length < 2 || choices.length > 10 || choices.some(choice => typeof choice !== 'string' || !choice.trim() || choice.length > 50) || new Set(choices).size !== choices.length) throw new HttpError(422, 'Invalid poll options');
 		if (boolean(poll.hide_totals)) throw new HttpError(422, 'Hidden poll totals are unavailable through this gateway');
 		if (poll.expires_in == null) throw new HttpError(422, 'poll.expires_in is required');
-		native.poll = { choices, multiple: boolean(poll.multiple), expiredAfter: integer(poll.expires_in, 86400, 300, 2629746) * 1000 };
+		native.poll = {
+			choices,
+			...(!editing || poll.multiple !== undefined ? { multiple: boolean(poll.multiple) } : {}),
+			expiredAfter: integer(poll.expires_in, 86400, 300, 2629746) * 1000,
+		};
 		if (native.fileIds?.length) throw new HttpError(422, 'A poll cannot be combined with media');
 	}
 	if (!editing && !native.text && !native.fileIds?.length && !native.poll && !native.renoteId) throw new HttpError(422, 'A status needs text, media, a poll, or a quote');
@@ -1015,6 +1029,31 @@ function canonicalJson(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
 	if (value != null && typeof value === 'object') return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
 	return JSON.stringify(value) ?? 'null';
+}
+
+async function resolvePollNote(routes: Routes, c: RequestContext): Promise<Json> {
+	const rawId = string(c.params.id);
+	const sepIdx = rawId.indexOf('~');
+	const noteId = sepIdx === -1 ? rawId : rawId.slice(0, sepIdx);
+	const requestedDigest = sepIdx === -1 ? null : rawId.slice(sepIdx + 1);
+	if (!noteId || (requestedDigest !== null && !/^[0-9a-f]{12}$/u.test(requestedDigest))) {
+		throw new HttpError(404, 'Record not found');
+	}
+	const note = await routes.note(c, noteId);
+	if (!note.poll) throw new HttpError(404, 'Record not found');
+	const currentDigest = pollStructureDigest(note.poll);
+	if (requestedDigest !== null) {
+		if (requestedDigest !== currentDigest) throw new HttpError(404, 'Record not found');
+		return note;
+	}
+	if (note.updatedAt != null) {
+		const withHist = Array.isArray(note.history) ? note : await c.call<Json>('notes/show', { noteId, withHistory: true });
+		const firstRevision = Array.isArray(withHist.history) ? withHist.history[0] : null;
+		if (!firstRevision?.poll || pollStructureDigest(firstRevision.poll) !== currentDigest) {
+			throw new HttpError(404, 'Record not found');
+		}
+	}
+	return note;
 }
 
 async function quoteTarget(routes: Routes, context: RequestContext, id: string): Promise<Json> {
