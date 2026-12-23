@@ -34,7 +34,8 @@ export class MiUser {
 	@vcN(128) public avatarBlurhash: string | null;
 	@vcN(128) public bannerBlurhash: string | null;
 	@jsonb([]) public avatarDecorations: { id: string; angle?: number; flipH?: boolean; offsetX?: number; offsetY?: number }[];
-	@vcArr(128, { idx: true }) public tags: string[];
+	@Index('IDX_USER_TAGS', { synchronize: false })
+	@vcArr(128) public tags: string[];
 	@int(0) public score: number;
 	@bool(false, { comment: 'Whether the User is suspended.' }) public isSuspended: boolean;
 	@bool(false, { comment: 'Whether the User is locked.' }) public isLocked: boolean;
@@ -54,7 +55,6 @@ export class MiUser {
 	@vcN(512, { comment: 'The featured URL of the User. It will be null if the origin of the user is local.' }) public featured: string | null;
 	@vcN(512, { idx: true, comment: 'The URI of the User. It will be null if the origin of the user is local.' }) public uri: string | null;
 	@vcN(512, { comment: 'The URI of the user Follower Collection. It will be null if the origin of the user is local.' }) public followersUri: string | null;
-	@Index({ unique: true })
 	@Column('char', { length: 16, nullable: true, unique: true, comment: 'The native access token of the User. It will be null if the origin of the user is local.' })
 	public token: string | null;
 	@bool(false) public approved: boolean;

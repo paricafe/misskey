@@ -12,6 +12,10 @@ import { MiUser } from './User.js';
 import type { MiDriveFile } from './DriveFile.js';
 
 @Index(['userId', 'id'])
+@Index('IDX_note_channelId_id', ['channelId', 'id'], { where: '"channelId" IS NOT NULL' })
+@Index('IDX_note_replyId_id', ['replyId', 'id'], { where: '"replyId" IS NOT NULL' })
+@Index('IDX_note_renoteId_id', ['renoteId', 'id'], { where: '"renoteId" IS NOT NULL' })
+@Index('IDX_note_local_public_id', ['id'], { where: '"userHost" IS NULL AND "visibility" = \'public\'' })
 @Index('IDX_note_search_text', { synchronize: false })
 @Entity('note')
 export class MiNote {
@@ -33,11 +37,11 @@ export class MiNote {
 		visibility?: typeof noteVisibilities[number];
 		visibleUserIds?: MiUser['id'][];
 	}[] | null;
-	@colIdN({ idx: true, comment: 'The ID of reply target.' }) public replyId: MiNote['id'] | null;
+	@colIdN({ comment: 'The ID of reply target.' }) public replyId: MiNote['id'] | null;
 	@fkMany(() => MiNote, { createForeignKeyConstraints: false }) public reply: MiNote | null;
-	@colIdN({ idx: true, comment: 'The ID of renote target.' }) public renoteId: MiNote['id'] | null;
+	@colIdN({ comment: 'The ID of renote target.' }) public renoteId: MiNote['id'] | null;
 	@fkMany(() => MiNote, { createForeignKeyConstraints: false }) public renote: MiNote | null;
-	@vcN(256, { idx: true }) public threadId: string | null;
+	@vcN(256) public threadId: string | null;
 	@txtN() public text: string | null;
 	@vcN(256) public name: string | null;
 	@txtN() public cw: string | null;
@@ -67,7 +71,7 @@ export class MiNote {
 	@Index('IDX_NOTE_TAGS', { synchronize: false })
 	@vcArr(128) public tags: string[];
 	@bool(false) public hasPoll: boolean;
-	@colIdN({ idx: true, comment: 'The ID of source channel.' }) public channelId: MiChannel['id'] | null;
+	@colIdN({ comment: 'The ID of source channel.' }) public channelId: MiChannel['id'] | null;
 	@fkMany(() => MiChannel) public channel: MiChannel | null;
 	@vcN(128, { idx: true, comment: '[Denormalized]' }) public userHost: string | null;
 	@colIdN({ comment: '[Denormalized]' }) public replyUserId: MiUser['id'] | null;

@@ -76,7 +76,7 @@ export class MiUserMemo {
 @Index(['userId', 'noteId'], { unique: true })
 export class MiUserNotePining {
 	@pkId() public id: string;
-	@colId({ idx: true }) public userId: MiUser['id'];
+	@colId() public userId: MiUser['id'];
 	@fkMany(() => MiUser) public user: MiUser | null;
 	@colId({ idx: true }) public noteId: MiNote['id'];
 	@fkMany(() => MiNote) public note: MiNote | null;

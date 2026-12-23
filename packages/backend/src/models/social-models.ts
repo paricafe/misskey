@@ -11,6 +11,7 @@ import { MiUser } from './User.js';
 @Entity('following')
 @Index(['followerId', 'followeeId'], { unique: true })
 @Index(['followeeId', 'followerHost', 'isFollowerHibernated'])
+@Index('IDX_following_notify_followee', ['followeeId'], { where: '"notify" IS NOT NULL' })
 export class MiFollowing {
 	@pkId() public id: string;
 	@colId({ idx: true, comment: 'The followee user ID.' }) public followeeId: MiUser['id'];
@@ -19,7 +20,7 @@ export class MiFollowing {
 	@fkMany(() => MiUser) public follower: MiUser | null;
 	@bool(false) public isFollowerHibernated: boolean;
 	@bool(false) public withReplies: boolean;
-	@vcN(32, { idx: true }) public notify: 'normal' | null;
+	@vcN(32) public notify: 'normal' | null;
 	@vcN(512, { comment: 'id of Follow Activity.' }) public requestId: string | null;
 	@vcN(128, { idx: true, comment: '[Denormalized]' }) public followerHost: string | null;
 	@vcN(512, { comment: '[Denormalized]' }) public followerInbox: string | null;

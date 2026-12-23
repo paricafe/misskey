@@ -107,15 +107,17 @@ export default abstract class Chart<T extends Schema> {
 
 	public static schemaToEntity(name: string, schema: Schema, grouped = false): { hour: EntitySchema; day: EntitySchema; } {
 		const columns: Record<string, { type: string; array?: boolean; default?: any; }> = {};
+		let hasUniqueTemp = false;
 		for (const [k, v] of Object.entries(schema)) {
 			const type = v.range === 'big' ? 'bigint' : v.range === 'small' ? 'smallint' : 'integer';
 			if (v.uniqueIncrement) {
+				hasUniqueTemp = true;
 				columns[colKey(k, UNIQUE_TEMP_COLUMN_PREFIX)] = { type: 'varchar', array: true, default: '{}' };
 			}
 			columns[colKey(k)] = { type, default: 0 };
 		}
 
-		const uniqueCols = grouped ? ['date', 'group'] : ['date'];
+		const uniqueCols = grouped ? ['group', 'date'] : ['date'];
 		const snake = camelToSnake(name);
 		const createEntity = (span: Span) => new EntitySchema({
 			name: `${span === 'hour' ? 'ChartX' : 'ChartDayX'}${name}`,
@@ -126,7 +128,7 @@ export default abstract class Chart<T extends Schema> {
 				...(grouped ? { group: { type: 'varchar', length: 128 } } : {}),
 				...columns,
 			},
-			indices: [{ columns: uniqueCols, unique: true }],
+			indices: grouped && hasUniqueTemp ? [{ columns: ['date'] }] : [],
 			uniques: [{ columns: uniqueCols }],
 			relations: {},
 		});
@@ -179,7 +181,7 @@ export default abstract class Chart<T extends Schema> {
 	@bindThis
 	private getLatestLog(group: string | null, span: Span): Promise<RawRecord<T> | null> {
 		return this.repo(span).findOne({
-			where: group ? { group } : {},
+			where: group != null ? { group } : {},
 			order: { date: -1 },
 		}).then(x => x ?? null) as Promise<RawRecord<T> | null>;
 	}
@@ -188,7 +190,7 @@ export default abstract class Chart<T extends Schema> {
 	private async claimCurrentLog(group: string | null, span: Span): Promise<RawRecord<T>> {
 		const [y, m, d, h] = parseDate(new Date());
 		const date = toTimestamp(dateUTC(span === 'hour' ? [y, m, d, h] : [y, m, d]));
-		const where = { date, ...(group ? { group } : {}) };
+		const where = { date, ...(group != null ? { group } : {}) };
 		const repository = this.repo(span);
 
 		const existing = await repository.findOneBy(where) as RawRecord<T> | undefined;
@@ -198,11 +200,11 @@ export default abstract class Chart<T extends Schema> {
 		const data = latest != null
 			? this.getNewLog(this.convertRawRecord(latest))
 			: (() => {
-				this.logger.info(`${this.name + (group ? `:${group}` : '')}(${span}): Initial commit created`);
+				this.logger.info(`${this.name + (group != null ? `:${group}` : '')}(${span}): Initial commit created`);
 				return this.getNewLog(null);
 			})();
 
-		const unlock = await this.lock(group ? `${this.name}:${date}:${span}:${group}` : `${this.name}:${date}:${span}`);
+		const unlock = await this.lock(group != null ? `${this.name}:${date}:${span}:${group}` : `${this.name}:${date}:${span}`);
 		try {
 			const current = await repository.findOneBy(where) as RawRecord<T> | undefined;
 			if (current != null) return current;
@@ -213,7 +215,7 @@ export default abstract class Chart<T extends Schema> {
 			}
 
 			const log = await repository.insertOne({ ...where, ...columns }) as RawRecord<T>;
-			this.logger.info(`${this.name + (group ? `:${group}` : '')}(${span}): New commit created`);
+			this.logger.info(`${this.name + (group != null ? `:${group}` : '')}(${span}): New commit created`);
 			return log;
 		} finally {
 			await unlock();
@@ -303,7 +305,7 @@ export default abstract class Chart<T extends Schema> {
 				this.repositoryForHour.createQueryBuilder().update().set(queryForHour).where('id = :id', { id: logHour.id }).execute(),
 				this.repositoryForDay.createQueryBuilder().update().set(queryForDay).where('id = :id', { id: logDay.id }).execute(),
 			]);
-			this.logger.info(`${this.name + (logHour.group ? `:${logHour.group}` : '')}: Updated`);
+			this.logger.info(`${this.name + (logHour.group != null ? `:${logHour.group}` : '')}: Updated`);
 		};
 
 		const groups = Array.from(new Set(buffer.map(log => log.group)));
@@ -362,7 +364,7 @@ export default abstract class Chart<T extends Schema> {
 		const repository = this.repo(span);
 
 		let logs = await repository.find({
-			where: { date: Between(toTimestamp(gt), toTimestamp(lt)), ...(group ? { group } : {}) },
+			where: { date: Between(toTimestamp(gt), toTimestamp(lt)), ...(group != null ? { group } : {}) },
 			order: { date: -1 },
 		}) as RawRecord<T>[];
 
@@ -371,7 +373,7 @@ export default abstract class Chart<T extends Schema> {
 			if (recent) logs = [recent];
 		} else if (!isTimeSame(new Date(logs.at(-1)!.date * 1000), gt)) {
 			const outdated = await repository.findOne({
-				where: { date: LessThan(toTimestamp(gt)), ...(group ? { group } : {}) },
+				where: { date: LessThan(toTimestamp(gt)), ...(group != null ? { group } : {}) },
 				order: { date: -1 },
 			}) as RawRecord<T> | undefined;
 			if (outdated) logs.push(outdated);

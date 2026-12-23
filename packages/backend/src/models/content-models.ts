@@ -41,9 +41,10 @@ export class MiHashtag {
 
 @Entity('note_favorite')
 @Index(['userId', 'noteId'], { unique: true })
+@Index('IDX_note_favorite_userId_id', ['userId', 'id'])
 export class MiNoteFavorite {
 	@pkId() public id: string;
-	@colId({ idx: true }) public userId: MiUser['id'];
+	@colId() public userId: MiUser['id'];
 	@fkMany(() => MiUser) public user: MiUser | null;
 	@colId({ idx: true }) public noteId: MiNote['id'];
 	@fkMany(() => MiNote) public note: MiNote | null;
@@ -54,7 +55,7 @@ export class MiNoteFavorite {
 @Index('IDX_note_reaction_userId_id', ['userId', 'id'])
 export class MiNoteReaction {
 	@pkId() public id: string;
-	@colId({ idx: true }) public userId: MiUser['id'];
+	@colId() public userId: MiUser['id'];
 	@fkMany(() => MiUser) public user?: MiUser | null;
 	@colId({ idx: true }) public noteId: MiNote['id'];
 	@fkMany(() => MiNote) public note?: MiNote | null;

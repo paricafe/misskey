@@ -35,9 +35,9 @@ export class MiDriveFile {
 	@vcN(1024) public src: string | null;
 	@colIdN({ idx: true, comment: 'The parent folder ID. If null, it means the DriveFile is located in root.' }) public folderId: MiDriveFolder['id'] | null;
 	@fkMany(() => MiDriveFolder, { onDelete: 'SET NULL' }) public folder: MiDriveFolder | null;
-	@bool(false, { idx: true, comment: 'Whether the DriveFile is NSFW.' }) public isSensitive: boolean;
-	@bool(false, { idx: true, comment: 'Whether the DriveFile is NSFW. (predict)' }) public maybeSensitive: boolean;
-	@bool(false, { idx: true }) public maybePorn: boolean;
+	@bool(false, { comment: 'Whether the DriveFile is NSFW.' }) public isSensitive: boolean;
+	@bool(false, { comment: 'Whether the DriveFile is NSFW. (predict)' }) public maybeSensitive: boolean;
+	@bool(false) public maybePorn: boolean;
 	@bool(false, { idx: true, comment: 'Whether the DriveFile is direct link to remote server.' }) public isLink: boolean;
 	@jsonbN({ default: {} }) public requestHeaders: Record<string, string> | null;
 	@vcN(128) public requestIp: string | null;

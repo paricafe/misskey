@@ -19,6 +19,7 @@ export class MiChatRoom {
 }
 
 @Entity('chat_message')
+@Index('IDX_chat_message_fileId_id', ['fileId', 'id'], { where: '"fileId" IS NOT NULL' })
 export class MiChatMessage {
 	@pkId() public id: string;
 	@colId({ idx: true }) public fromUserId: MiUser['id'];

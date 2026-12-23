@@ -12,6 +12,9 @@ import type { MiUserList } from './social-models.js';
 
 @Entity('user_profile')
 @Index('IDX_fcb770976ff8240af5799e3ffc', { synchronize: false })
+@Index('IDX_USERPROFILE_BIRTHDAY_DATE', { synchronize: false })
+@Index('IDX_user_profile_email', ['email'], { where: '"email" IS NOT NULL' })
+@Index('IDX_user_profile_emailVerifyCode', ['emailVerifyCode'], { where: '"emailVerifyCode" IS NOT NULL' })
 export class MiUserProfile {
 	@pkId() public userId: MiUser['id'];
 	@fkOne(() => MiUser) public user: MiUser | null;
@@ -52,7 +55,7 @@ export class MiUserProfile {
 	@bool(true) public receiveAnnouncementEmail: boolean;
 	@colIdN() public pinnedPageId: MiPage['id'] | null;
 	@fkOne(() => MiPage, { onDelete: 'SET NULL' }) public pinnedPage: MiPage | null;
-	@bool(false, { idx: true, select: false }) public enableWordMute: boolean;
+	@bool(false, { select: false }) public enableWordMute: boolean;
 	@jsonb([]) public mutedWords: (string[] | string)[];
 	@jsonb([]) public hardMutedWords: (string[] | string)[];
 	@jsonb([], { comment: 'List of instances muted by the user.' }) public mutedInstances: string[];
