@@ -301,16 +301,42 @@ function restoreSlideScroll(key: string): void {
 	restoreTokens.set(key, token);
 	restoringKeys[key] = true;
 	let applied = false;
+	let settleObserver: ResizeObserver | null = null;
+	let settleTimer: number | null = null;
+
+	const stopSettleWatchers = () => {
+		if (settleObserver != null) {
+			settleObserver.disconnect();
+			settleObserver = null;
+		}
+		if (settleTimer != null) {
+			window.clearTimeout(settleTimer);
+			settleTimer = null;
+		}
+	};
+
+	const finishRestore = () => {
+		stopSettleWatchers();
+		if (restoreTokens.get(key) !== token) return;
+		restoringKeys[key] = false;
+		const el = slideEls[key];
+		if (applied && el && el.scrollHeight > el.clientHeight && Math.abs(el.scrollTop - target) > 1) {
+			emit('scrollChange', key, el.scrollTop);
+		}
+	};
+
 	const apply = () => {
 		const el = slideEls[key];
 		if (!el || el.scrollHeight <= el.clientHeight) return;
+		const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
 		if (!applied || (target > 1 && el.scrollTop <= 1)) {
 			el.scrollTop = target;
-			if (Math.abs(el.scrollTop - target) <= 1) {
+			if (maxScroll >= target - 1 && Math.abs(el.scrollTop - target) <= 1) {
 				applied = true;
 			}
 		}
 	};
+
 	apply();
 	void nextTick(() => {
 		if (restoreTokens.get(key) !== token) return;
@@ -319,11 +345,32 @@ function restoreSlideScroll(key: string): void {
 			restoreFrames.delete(key);
 			if (restoreTokens.get(key) !== token) return;
 			apply();
-			restoringKeys[key] = false;
-			const el = slideEls[key];
-			if (el && el.scrollHeight > el.clientHeight && Math.abs(el.scrollTop - target) > 1) {
-				emit('scrollChange', key, el.scrollTop);
+			if (applied) {
+				finishRestore();
+				return;
 			}
+			const el = slideEls[key];
+			const inner = el?.firstElementChild;
+			if (!el || !inner || typeof ResizeObserver === 'undefined') {
+				finishRestore();
+				return;
+			}
+			settleObserver = new ResizeObserver(() => {
+				if (restoreTokens.get(key) !== token) {
+					stopSettleWatchers();
+					return;
+				}
+				apply();
+				if (applied) {
+					finishRestore();
+				}
+			});
+			settleObserver.observe(inner);
+			settleTimer = window.setTimeout(() => {
+				settleTimer = null;
+				apply();
+				finishRestore();
+			}, 450);
 		});
 		restoreFrames.set(key, frameId);
 	});

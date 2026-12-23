@@ -150,7 +150,7 @@ if (props.independentScroll) {
 	});
 }
 
-useScrollPositionKeeper(rootEl);
+useScrollPositionKeeper(rootEl, { reversed: () => props.reversed });
 
 const router = useRouter();
 

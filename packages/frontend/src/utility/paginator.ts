@@ -7,6 +7,9 @@ import { ref, shallowRef, triggerRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { CursorWindowCore } from '@@/js/cursor-window.js';
 import type { ComputedRef, Ref, ShallowRef, UnwrapRef } from 'vue';
+import type { JsonLike } from '@/utility/deep-equal.js';
+import type { ClassicHistoryPaginatorSnapshot } from '@/utility/history-scroll-store.js';
+import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 
 const MAX_ITEMS = 30;
@@ -100,6 +103,9 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	updateItem(id: string, updater: (item: _T) => _T): void;
 	cancelPending?(): void;
 	dispose?(): void;
+	getHistorySlotKey?(): string;
+	exportHistorySnapshot?(): ClassicHistoryPaginatorSnapshot | null;
+	restoreHistorySnapshot?(snapshot: ClassicHistoryPaginatorSnapshot): boolean;
 }
 
 export class Paginator<
@@ -662,5 +668,65 @@ export class Paginator<
 
 	public dispose(): void {
 		this.cancelPending();
+	}
+
+	private getBaseParamsSnapshot(): JsonLike {
+		return cloneJsonLike({
+			...(typeof this.params === 'function' ? this.params() : this.params),
+			...(this.computedParams ? this.computedParams.value : {}),
+		} as JsonLike);
+	}
+
+	public getHistorySlotKey(): string {
+		return `${this.endpoint}:${JSON.stringify(this.getBaseParamsSnapshot())}`;
+	}
+
+	public exportHistorySnapshot(): ClassicHistoryPaginatorSnapshot<T> | null {
+		if (this.fetching.value || this.error.value || this.items.value.length === 0) {
+			return null;
+		}
+		const { epoch: _epoch, ...cursorBoundary } = this.cursorCore.snapshot();
+		return {
+			endpoint: this.endpoint,
+			queryState: {
+				baseParams: this.getBaseParamsSnapshot(),
+				order: this.order.value,
+				initialId: this.initialId,
+				initialDate: this.initialDate,
+				initialDirection: this.initialDirection,
+				searchQuery: this.searchQuery.value,
+			},
+			cursorBoundary,
+			items: [...this.items.value],
+			canFetchOlder: this.canFetchOlder.value,
+			canFetchNewer: this.canFetchNewer.value,
+		};
+	}
+
+	public restoreHistorySnapshot(snapshot: ClassicHistoryPaginatorSnapshot): boolean {
+		if (snapshot.endpoint !== this.endpoint) return false;
+		if (!deepEqual(snapshot.queryState.baseParams, this.getBaseParamsSnapshot())) return false;
+		if (snapshot.items.length === 0) return false;
+
+		this.cancelPending();
+		this.order.value = snapshot.queryState.order;
+		this.initialId = snapshot.queryState.initialId;
+		this.initialDate = snapshot.queryState.initialDate;
+		this.initialDirection = snapshot.queryState.initialDirection;
+		this.searchQuery.value = snapshot.queryState.searchQuery;
+
+		const restoredItems = [...(snapshot.items as readonly T[])];
+		this.itemIds = new Set(restoredItems.map(item => item.id));
+		this.items.value = restoredItems;
+		if (this.useShallowRef) triggerRef(this.items);
+
+		this.cursorCore.restore(snapshot.cursorBoundary);
+		this.canFetchOlder.value = snapshot.canFetchOlder;
+		this.canFetchNewer.value = snapshot.canFetchNewer;
+		this.fetchOlderFailed.value = false;
+		this.fetchNewerFailed.value = false;
+		this.error.value = false;
+		this.fetching.value = false;
+		return true;
 	}
 }

@@ -957,4 +957,64 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			homeEntry.dispose();
 		}
 	});
+
+	test('MkTimelineSwiper does not overwrite saved scrollTop with clamped short height before slide content settles', async () => {
+		const tabs = [{ key: 'home' }, { key: 'local' }, { key: 'social' }, { key: 'global' }];
+		const activeTab = ref('home');
+		const savedScrolls: Record<string, number> = { home: 0, local: 0, social: 0, global: 12000 };
+		let globalScrollHeight = 9000;
+
+		const wrapper = document.createElement('div');
+		document.body.append(wrapper);
+
+		const mockedSlides = new WeakSet<HTMLElement>();
+		const app = createApp({
+			render: () => h(MkTimelineSwiper, {
+				tab: activeTab.value,
+				'onUpdate:tab': (val: string) => { activeTab.value = val; },
+				tabs,
+				enabled: false,
+				getSavedScrollTop: (key: string) => savedScrolls[key] ?? 0,
+				onScrollChange: (key: string, top: number) => {
+					savedScrolls[key] = top;
+				},
+			}, {
+				slide: ({ tabKey, scrollEl }: { tabKey: string; scrollEl: HTMLElement | null }) => {
+					if (scrollEl && tabKey === 'global' && !mockedSlides.has(scrollEl)) {
+						mockedSlides.add(scrollEl);
+						let currentTop = 0;
+						Object.defineProperty(scrollEl, 'clientHeight', { configurable: true, get: () => 600 });
+						Object.defineProperty(scrollEl, 'scrollHeight', { configurable: true, get: () => globalScrollHeight });
+						Object.defineProperty(scrollEl, 'scrollTop', {
+							configurable: true,
+							get: () => currentTop,
+							set: (val: number) => {
+								currentTop = Math.max(0, Math.min(val, globalScrollHeight - 600));
+							},
+						});
+					}
+					return h('div', { 'data-slide': tabKey }, tabKey);
+				},
+			}),
+		});
+
+		app.mount(wrapper);
+		await flush();
+
+		try {
+			activeTab.value = 'global';
+			await flush();
+			expect(savedScrolls.global).toBe(12000);
+
+			const globalSlide = wrapper.querySelector<HTMLElement>('[data-timeline-slide="global"]')!;
+			globalScrollHeight = 14000;
+			observers.at(-1)?.notify(globalSlide.firstElementChild as Element);
+			await flush();
+			expect(globalSlide.scrollTop).toBe(12000);
+			expect(savedScrolls.global).toBe(12000);
+		} finally {
+			app.unmount();
+			wrapper.remove();
+		}
+	});
 });

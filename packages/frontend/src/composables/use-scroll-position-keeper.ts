@@ -4,25 +4,87 @@
  */
 
 import { throttle } from 'throttle-debounce';
-import { nextTick, onActivated, onDeactivated, onScopeDispose, watch } from 'vue';
+import { inject, nextTick, onActivated, onDeactivated, onMounted, onScopeDispose, toValue, watch } from 'vue';
+import {
+	captureVisibleDomAnchor,
+	computeAnchorScrollDelta,
+	findDomAnchorElement,
+	isPinnedAtAxisOrigin,
+} from '@@/js/dom-scroll-anchor.js';
 import { recordScrollRestore } from '@@/js/telemetry/index.js';
-import type { Ref } from 'vue';
+import type { MaybeRefOrGetter, Ref } from 'vue';
+import type { ScrollAxis } from '@@/js/dom-scroll-anchor.js';
+import { DI } from '@/di.js';
+import {
+	buildClassicHistoryScrollKey,
+	getClassicHistoryScroll,
+	getClassicSessionNavIdx,
+	isClassicMainHistoryRouter,
+	onBeforeClassicHistoryStep,
+	setClassicHistoryScroll,
+} from '@/utility/history-scroll-store.js';
 
-export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | null | undefined>): void {
-	let anchorId: string | null = null;
-	let anchorContainerLocalY = 0;
-	let savedScrollTop = 0;
-	let ready = true;
+export interface ScrollPositionKeeperOptions {
+	readonly reversed?: MaybeRefOrGetter<boolean>;
+}
+
+function resolveAxis(el: HTMLElement | null | undefined, opts?: ScrollPositionKeeperOptions): ScrollAxis {
+	if (Boolean(toValue(opts?.reversed)) || el?.classList.contains('_pageScrollableReversed')) {
+		return 'column-reverse';
+	}
+	return 'normal';
+}
+
+function hasNonOriginScroll(scrollTop: number, axis: ScrollAxis): boolean {
+	return axis === 'column-reverse' ? scrollTop < -1 : scrollTop > 0;
+}
+
+export function useScrollPositionKeeper(
+	scrollContainerRef: Ref<HTMLElement | null | undefined>,
+	options?: ScrollPositionKeeperOptions,
+): void {
+	const injectedRouter = inject(DI.router, null);
+	const boundToMainHistory = isClassicMainHistoryRouter(injectedRouter);
+	let instanceHistoryKey: string | null = boundToMainHistory
+		? buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath())
+		: null;
+
+	const initialPersisted = instanceHistoryKey != null ? getClassicHistoryScroll(instanceHistoryKey) : undefined;
+
+	let anchorId: string | null = initialPersisted?.anchorId ?? null;
+	let anchorContainerLocalY = initialPersisted?.anchorLocalY ?? 0;
+	let savedScrollTop = initialPersisted?.scrollTop ?? 0;
+	let savedAxis: ScrollAxis = initialPersisted?.axis ?? 'normal';
+	let ready = initialPersisted == null;
 	let active = true;
 	let restoreGen = 0;
 	let restoreTimerId: number | null = null;
+	let restoreResizeObserver: ResizeObserver | null = null;
 	let lastRestoredScrollTop: number | null = null;
+	let restoreTelemetryPending = false;
+
+	const syncToHistoryStore = () => {
+		if (instanceHistoryKey == null) return;
+		const el = scrollContainerRef.value;
+		setClassicHistoryScroll(instanceHistoryKey, {
+			anchorId,
+			anchorLocalY: anchorContainerLocalY,
+			scrollTop: savedScrollTop,
+			axis: savedAxis,
+			pinnedAtOrigin: el ? isPinnedAtAxisOrigin(el, savedAxis) : !hasNonOriginScroll(savedScrollTop, savedAxis),
+		});
+	};
 
 	const cancelPendingRestore = (markReady: boolean) => {
 		restoreGen += 1;
+		restoreTelemetryPending = false;
 		if (restoreTimerId != null) {
 			window.clearTimeout(restoreTimerId);
 			restoreTimerId = null;
+		}
+		if (restoreResizeObserver != null) {
+			restoreResizeObserver.disconnect();
+			restoreResizeObserver = null;
 		}
 		lastRestoredScrollTop = null;
 		if (markReady) {
@@ -30,75 +92,110 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 		}
 	};
 
+	const stopBeforeHistoryListener = boundToMainHistory
+		? onBeforeClassicHistoryStep(() => {
+			if (!active) return;
+			const el = scrollContainerRef.value;
+			if (el && el.isConnected) {
+				savedAxis = resolveAxis(el, options);
+				savedScrollTop = el.scrollTop;
+			}
+			syncToHistoryStore();
+		})
+		: null;
+
 	watch(scrollContainerRef, (el, _prev, onCleanup) => {
 		if (!el) return;
 
 		const recordScrollTop = () => {
-			if (!el || !active || !el.isConnected) return;
+			if (!active || !el.isConnected) return;
+			savedAxis = resolveAxis(el, options);
 			if (!ready) {
+				const virtualStamp = el.dataset.virtualAnchorAdjusted;
+				if (virtualStamp != null && Math.abs(el.scrollTop - Number(virtualStamp)) <= 1) {
+					delete el.dataset.virtualAnchorAdjusted;
+					savedScrollTop = el.scrollTop;
+					lastRestoredScrollTop = el.scrollTop;
+					syncToHistoryStore();
+					return;
+				}
 				if (lastRestoredScrollTop != null && Math.abs(el.scrollTop - lastRestoredScrollTop) <= 1) {
 					return;
 				}
 				cancelPendingRestore(true);
 			}
 			savedScrollTop = el.scrollTop;
+			syncToHistoryStore();
 		};
 
 		const cancelRestoreOnUserInput = () => {
 			if (!active || ready) return;
+			const shouldReportAbort = restoreTelemetryPending;
 			cancelPendingRestore(true);
-			recordScrollRestore(typeof window !== 'undefined' ? window.location.pathname : '/', { aborted: true });
+			if (shouldReportAbort) {
+				recordScrollRestore(typeof window !== 'undefined' ? window.location.pathname : '/', { aborted: true });
+			}
 			if (el.isConnected) {
+				savedAxis = resolveAxis(el, options);
 				savedScrollTop = el.scrollTop;
+				syncToHistoryStore();
 			}
 		};
 
 		const captureAnchor = () => {
-			if (!el || !active) return;
-			if (!ready) {
-				cancelPendingRestore(true);
-			}
+			if (!active) return;
+			savedAxis = resolveAxis(el, options);
 			if (el.isConnected) {
 				savedScrollTop = el.scrollTop;
 			}
 
-			if (el.scrollTop < 100) {
+			if (Math.abs(el.scrollTop) < 100) {
 				anchorId = null;
+				syncToHistoryStore();
 				return;
 			}
 
-			const scrollContainerRect = el.getBoundingClientRect();
-			const viewPosition = scrollContainerRect.top + scrollContainerRect.height / 2;
-
-			const anchorEls = el.querySelectorAll<HTMLElement>('[data-scroll-anchor]');
-			let matched = false;
-			for (let i = anchorEls.length - 1; i > -1; i--) {
-				const anchorEl = anchorEls[i];
-				const anchorTop = anchorEl.getBoundingClientRect().top;
-				if (anchorTop <= viewPosition) {
-					anchorId = anchorEl.getAttribute('data-scroll-anchor');
-					anchorContainerLocalY = anchorTop - scrollContainerRect.top;
-					matched = true;
-					break;
-				}
-			}
-			if (!matched) {
+			const containerHeight = el.clientHeight || el.getBoundingClientRect().height;
+			const halfHeight = containerHeight > 0 ? containerHeight / 2 : 0;
+			const captured = captureVisibleDomAnchor({
+				container: el,
+				root: el,
+				axis: savedAxis,
+				stickyInsetStart: savedAxis === 'column-reverse' ? halfHeight : 0,
+				stickyInsetEnd: savedAxis === 'normal' ? halfHeight : 0,
+			});
+			if (captured != null) {
+				anchorId = captured.id;
+				anchorContainerLocalY = captured.visualOffset;
+			} else {
 				anchorId = null;
 			}
+			syncToHistoryStore();
 		};
 
-		const throttledCaptureAnchor = throttle(1000, captureAnchor);
+		const onScrollCaptureAnchor = throttle(1000, () => {
+			if (!ready) return;
+			captureAnchor();
+		});
+
+		const onPointerDown = () => {
+			if (!ready) {
+				cancelPendingRestore(true);
+			}
+			captureAnchor();
+		};
+
 		el.addEventListener('scroll', recordScrollTop, { passive: true });
-		el.addEventListener('scroll', throttledCaptureAnchor, { passive: true });
-		el.addEventListener('pointerdown', captureAnchor, { passive: true });
+		el.addEventListener('scroll', onScrollCaptureAnchor, { passive: true });
+		el.addEventListener('pointerdown', onPointerDown, { passive: true });
 		el.addEventListener('wheel', cancelRestoreOnUserInput, { passive: true });
 		el.addEventListener('touchstart', cancelRestoreOnUserInput, { passive: true });
 
 		onCleanup(() => {
-			throttledCaptureAnchor.cancel();
+			onScrollCaptureAnchor.cancel();
 			el.removeEventListener('scroll', recordScrollTop);
-			el.removeEventListener('scroll', throttledCaptureAnchor);
-			el.removeEventListener('pointerdown', captureAnchor);
+			el.removeEventListener('scroll', onScrollCaptureAnchor);
+			el.removeEventListener('pointerdown', onPointerDown);
 			el.removeEventListener('wheel', cancelRestoreOnUserInput);
 			el.removeEventListener('touchstart', cancelRestoreOnUserInput);
 		});
@@ -109,29 +206,90 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 	const restore = () => {
 		const scrollContainer = scrollContainerRef.value;
 		if (!scrollContainer) return;
+		const axis = resolveAxis(scrollContainer, options);
 		if (anchorId) {
-			const scrollAnchorEl = scrollContainer.querySelector<HTMLElement>(`[data-scroll-anchor="${CSS.escape(anchorId)}"]`);
-			if (scrollAnchorEl) {
-				const containerRect = scrollContainer.getBoundingClientRect();
-				const anchorRect = scrollAnchorEl.getBoundingClientRect();
-				if (containerRect.height > 0 || anchorRect.height > 0) {
-					const anchorContentY = scrollContainer.scrollTop + anchorRect.top - containerRect.top;
-					scrollContainer.scrollTop = anchorContentY - anchorContainerLocalY;
-					lastRestoredScrollTop = scrollContainer.scrollTop;
-					return;
+			const containerRect = scrollContainer.getBoundingClientRect();
+			const hasContainerBox = scrollContainer.clientHeight > 0 || containerRect.width > 0 || containerRect.height > 0;
+			if (hasContainerBox && findDomAnchorElement(scrollContainer, anchorId) != null) {
+				const delta = computeAnchorScrollDelta(
+					{ container: scrollContainer, root: scrollContainer, axis },
+					{ id: anchorId, visualOffset: anchorContainerLocalY },
+				);
+				if (delta !== 0) {
+					scrollContainer.scrollTop += delta;
 				}
+				lastRestoredScrollTop = scrollContainer.scrollTop;
+				return;
 			}
 		}
-		if (savedScrollTop > 0) {
+		if (hasNonOriginScroll(savedScrollTop, axis)) {
 			scrollContainer.scrollTop = savedScrollTop;
 			lastRestoredScrollTop = scrollContainer.scrollTop;
 		}
 	};
 
+	const runRestoreSequence = () => {
+		cancelPendingRestore(false);
+		const el = scrollContainerRef.value;
+		const axis = resolveAxis(el, options);
+		if (!anchorId && !hasNonOriginScroll(savedScrollTop, axis)) {
+			ready = true;
+			return;
+		}
+		ready = false;
+		restoreTelemetryPending = true;
+		const gen = restoreGen;
+		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+		const restorePath = typeof window !== 'undefined' ? window.location.pathname : '/';
+		restore();
+		if (el?.firstElementChild && typeof ResizeObserver !== 'undefined') {
+			restoreResizeObserver = new ResizeObserver(() => {
+				if (gen !== restoreGen || !active) return;
+				restore();
+			});
+			restoreResizeObserver.observe(el.firstElementChild);
+		}
+		nextTick(() => {
+			if (gen !== restoreGen || !active) return;
+			restore();
+			if (restoreTelemetryPending) {
+				restoreTelemetryPending = false;
+				recordScrollRestore(restorePath, {
+					durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+				});
+			}
+		});
+		restoreTimerId = window.setTimeout(() => {
+			restoreTimerId = null;
+			if (restoreResizeObserver != null) {
+				restoreResizeObserver.disconnect();
+				restoreResizeObserver = null;
+			}
+			if (gen !== restoreGen || !active) return;
+			restore();
+			if (restoreTelemetryPending) {
+				restoreTelemetryPending = false;
+				recordScrollRestore(restorePath, {
+					durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+				});
+			}
+			lastRestoredScrollTop = null;
+			ready = true;
+		}, 100);
+	};
+
+	onMounted(() => {
+		if (initialPersisted != null) {
+			runRestoreSequence();
+		}
+	});
+
 	onDeactivated(() => {
 		const el = scrollContainerRef.value;
 		if (el && el.isConnected) {
+			savedAxis = resolveAxis(el, options);
 			savedScrollTop = el.scrollTop;
+			syncToHistoryStore();
 		}
 		active = false;
 		ready = false;
@@ -140,34 +298,15 @@ export function useScrollPositionKeeper(scrollContainerRef: Ref<HTMLElement | nu
 
 	onActivated(() => {
 		active = true;
-		cancelPendingRestore(false);
-		if (!anchorId && savedScrollTop <= 0) {
-			ready = true;
-			return;
+		if (boundToMainHistory) {
+			instanceHistoryKey = buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath());
 		}
-		ready = false;
-		const gen = restoreGen;
-		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-		const restorePath = typeof window !== 'undefined' ? window.location.pathname : '/';
-		restore();
-		nextTick(() => {
-			if (gen !== restoreGen || !active) return;
-			restore();
-			restoreTimerId = window.setTimeout(() => {
-				restoreTimerId = null;
-				if (gen !== restoreGen || !active) return;
-				restore();
-				lastRestoredScrollTop = null;
-				ready = true;
-				recordScrollRestore(restorePath, {
-					durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
-				});
-			}, 100);
-		});
+		runRestoreSequence();
 	});
 
 	onScopeDispose(() => {
 		active = false;
+		stopBeforeHistoryListener?.();
 		cancelPendingRestore(false);
 	});
 }

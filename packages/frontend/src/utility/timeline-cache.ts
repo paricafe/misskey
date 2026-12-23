@@ -185,6 +185,7 @@ export class TimelineCacheEntry {
 	public readonly isSyncing: ComputedRef<boolean>;
 	public readonly highTraffic: boolean;
 	public scrollTop = 0;
+	public measuredHeights = new Map<string, number>();
 	public lastSyncedAt = 0;
 	public lastUsedAt = 0;
 	public needsRefresh = false;

@@ -329,6 +329,15 @@ function scheduleViewport() {
 	}
 }
 
+function applyContainerScrollDelta(delta: number): void {
+	if (scrollContainer) {
+		scrollContainer.scrollTop += delta;
+		scrollContainer.dataset.virtualAnchorAdjusted = String(Math.round(scrollContainer.scrollTop));
+	} else {
+		window.scrollBy(0, delta);
+	}
+}
+
 function scheduleActiveScrollDelta(delta: number): void {
 	pendingActiveScrollDelta += delta;
 	if (pendingActiveScrollScheduled) return;
@@ -338,8 +347,7 @@ function scheduleActiveScrollDelta(delta: number): void {
 		const totalDelta = pendingActiveScrollDelta;
 		pendingActiveScrollDelta = 0;
 		if (totalDelta === 0 || !active || isAnchoringSuppressed()) return;
-		if (scrollContainer) scrollContainer.scrollTop += totalDelta;
-		else window.scrollBy(0, totalDelta);
+		applyContainerScrollDelta(totalDelta);
 		updateViewport();
 	});
 }
@@ -462,8 +470,7 @@ watch(() => props.items, (items, previous = []) => {
 						if (r.width > 0 || r.height > 0) layout.measure(rowId, r.height);
 					}
 					measureRevision.value++;
-					if (scrollContainer) scrollContainer.scrollTop += subDelta;
-					else window.scrollBy(0, subDelta);
+					applyContainerScrollDelta(subDelta);
 					updateViewport();
 				}
 			});
@@ -591,8 +598,7 @@ function start() {
 		const delta = pendingDeactivatedScrollDelta;
 		pendingDeactivatedScrollDelta = 0;
 		if (!isAnchoringSuppressed()) {
-			if (scrollContainer) scrollContainer.scrollTop += delta;
-			else window.scrollBy(0, delta);
+			applyContainerScrollDelta(delta);
 		}
 	}
 	if (reactivating && elements.size > 0 && !props.reversed) {
@@ -615,8 +621,7 @@ function start() {
 				const delta = position == null ? 0 : position - top;
 				if (delta !== 0) {
 					viewport.value = { ...viewport.value, top: top + delta };
-					if (scrollContainer) scrollContainer.scrollTop += delta;
-					else window.scrollBy(0, delta);
+					applyContainerScrollDelta(delta);
 				}
 			}
 		}

@@ -223,7 +223,7 @@ const emit = defineEmits<{
 const router = useRouter();
 
 const user = ref(props.user);
-const narrow = ref<null | boolean>(null);
+const narrow = ref<null | boolean>(typeof window !== 'undefined' ? window.innerWidth < 1000 : null);
 const rootEl = useTemplateRef('rootEl');
 const bannerEl = useTemplateRef('bannerEl');
 const memoTextareaEl = useTemplateRef('memoTextareaEl');

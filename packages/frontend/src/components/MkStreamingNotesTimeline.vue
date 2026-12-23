@@ -831,10 +831,22 @@ function releaseQueue() {
 
 onActivated(() => {
 	isViewDeactivated = false;
+	if (props.cacheEntry && virtualListRef.value && props.cacheEntry.measuredHeights.size > 0) {
+		virtualListRef.value.restoreHeights(props.cacheEntry.measuredHeights);
+	}
 });
+
+watch(virtualListRef, (list) => {
+	if (list && props.cacheEntry && props.cacheEntry.measuredHeights.size > 0) {
+		list.restoreHeights(props.cacheEntry.measuredHeights);
+	}
+}, { immediate: true });
 
 onDeactivated(() => {
 	isViewDeactivated = true;
+	if (props.cacheEntry && virtualListRef.value) {
+		props.cacheEntry.measuredHeights = virtualListRef.value.snapshotHeights();
+	}
 	cancelScrollToTop(false);
 	if (scrollStateFrame != null) {
 		window.cancelAnimationFrame(scrollStateFrame);
@@ -843,6 +855,9 @@ onDeactivated(() => {
 });
 
 onUnmounted(() => {
+	if (props.cacheEntry && virtualListRef.value) {
+		props.cacheEntry.measuredHeights = virtualListRef.value.snapshotHeights();
+	}
 	cancelScrollToTop(true);
 	clearSyncTimers();
 	if (scrollStateFrame != null) {

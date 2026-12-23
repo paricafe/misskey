@@ -67,7 +67,7 @@ export type MkPaginationOptions = {
 
 <script lang="ts" setup generic="T extends IPaginator">
 import { isLink } from '@@/js/is-link.js';
-import { onMounted, computed, watch, unref } from 'vue';
+import { onMounted, onActivated, onDeactivated, onBeforeUnmount, inject, computed, watch, unref } from 'vue';
 import type { UnwrapRef } from 'vue';
 import type { IPaginator } from '@/utility/paginator.js';
 import MkButton from '@/components/MkButton.vue';
@@ -77,6 +77,15 @@ import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
 import MkPaginationControl from '@/components/MkPaginationControl.vue';
 import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
 import type { JsonLike } from '@/utility/deep-equal.js';
+import { DI } from '@/di.js';
+import {
+	buildClassicHistoryScrollKey,
+	getClassicHistoryPaginatorWindow,
+	getClassicSessionNavIdx,
+	isClassicMainHistoryRouter,
+	onBeforeClassicHistoryStep,
+	setClassicHistoryPaginatorWindow,
+} from '@/utility/history-scroll-store.js';
 import * as os from '@/os.js';
 
 const props = withDefaults(defineProps<MkPaginationOptions & {
@@ -110,11 +119,64 @@ function getValue(v: IPaginator['items']) {
 	return unref(v) as UnwrapRef<T['items']>;
 }
 
+const injectedRouter = inject(DI.router, null);
+const boundToMainHistory = isClassicMainHistoryRouter(injectedRouter);
+let instanceHistoryKey: string | null = boundToMainHistory
+	? buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath())
+	: null;
+let isHistoryActive = true;
+
+function persistPaginatorHistoryWindow(): void {
+	if (instanceHistoryKey == null) return;
+	const slotKey = props.paginator.getHistorySlotKey?.();
+	const snap = props.paginator.exportHistorySnapshot?.();
+	if (slotKey && snap) {
+		setClassicHistoryPaginatorWindow(instanceHistoryKey, slotKey, snap);
+	}
+}
+
+function tryRestorePaginatorHistoryWindow(): boolean {
+	if (instanceHistoryKey == null) return false;
+	const slotKey = props.paginator.getHistorySlotKey?.();
+	if (!slotKey || !props.paginator.restoreHistorySnapshot) return false;
+	const saved = getClassicHistoryPaginatorWindow(instanceHistoryKey, slotKey);
+	if (!saved) return false;
+	return props.paginator.restoreHistorySnapshot(saved);
+}
+
+const stopBeforeHistoryStep = boundToMainHistory
+	? onBeforeClassicHistoryStep(() => {
+		if (!isHistoryActive) return;
+		persistPaginatorHistoryWindow();
+	})
+	: null;
+
 if (props.autoLoad) {
 	onMounted(() => {
-		props.paginator.init();
+		if (!tryRestorePaginatorHistoryWindow()) {
+			props.paginator.init();
+		}
 	});
 }
+
+onActivated(() => {
+	isHistoryActive = true;
+	if (boundToMainHistory) {
+		instanceHistoryKey = buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath());
+	}
+});
+
+onDeactivated(() => {
+	persistPaginatorHistoryWindow();
+	isHistoryActive = false;
+});
+
+onBeforeUnmount(() => {
+	if (isHistoryActive) {
+		persistPaginatorHistoryWindow();
+	}
+	stopBeforeHistoryStep?.();
+});
 
 if (props.paginator.computedParams) {
 	let lastParams = cloneJsonLike(props.paginator.computedParams.value as JsonLike);

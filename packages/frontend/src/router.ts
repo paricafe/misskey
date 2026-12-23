@@ -12,6 +12,13 @@ import { analytics } from '@/analytics.js';
 import { recordNavSwitch } from '@@/js/telemetry/index.js';
 import { DI } from '@/di.js';
 import { registerUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
+import {
+	getClassicSessionNavIdx,
+	notifyBeforeClassicHistoryStep,
+	onBeforeClassicHistoryStep,
+	registerClassicMainHistoryRouter,
+	setClassicSessionNavIdx,
+} from '@/utility/history-scroll-store.js';
 
 export type Router = Nirax<typeof ROUTE_DEF>;
 
@@ -20,9 +27,12 @@ export function createRouter(fullPath: string): Router {
 }
 
 export const mainRouter = createRouter(window.location.pathname + window.location.search + window.location.hash);
+registerClassicMainHistoryRouter(mainRouter);
 
-let sessionNavIdx = 0;
 let unwindingForUiSwitch = false;
+
+export const getSessionNavIdx = getClassicSessionNavIdx;
+export const onBeforeHistoryStep = onBeforeClassicHistoryStep;
 
 {
 	const existing = window.history.state as Record<string, unknown> | null;
@@ -39,7 +49,7 @@ let unwindingForUiSwitch = false;
 		} catch {
 		}
 	} else {
-		sessionNavIdx = Math.max(0, existing.misskeyNavIdx);
+		setClassicSessionNavIdx(existing.misskeyNavIdx);
 	}
 }
 
@@ -52,7 +62,8 @@ registerUiSwitchHistoryRewind((onReady, isCancelled) => {
 		return;
 	}
 	const maxBack = Math.max(0, window.history.length - 1);
-	const steps = Math.min(Math.max(0, sessionNavIdx), maxBack);
+	const currentNavIdx = getClassicSessionNavIdx();
+	const steps = Math.min(Math.max(0, currentNavIdx), maxBack);
 	if (steps <= 0) {
 		try {
 			window.history.replaceState(null, '', '/');
@@ -63,7 +74,7 @@ registerUiSwitchHistoryRewind((onReady, isCancelled) => {
 	}
 	unwindingForUiSwitch = true;
 	pendingUiSwitchRewinds.push({ onReady, isCancelled });
-	const targetIdx = Math.max(0, sessionNavIdx - steps);
+	const targetIdx = Math.max(0, currentNavIdx - steps);
 	let finished = false;
 	let timer = 0;
 	const finalize = () => {
@@ -75,13 +86,13 @@ registerUiSwitchHistoryRewind((onReady, isCancelled) => {
 		const active = pendingUiSwitchRewinds.splice(0).filter((item) => !item.isCancelled?.());
 		if (active.length === 0) {
 			const st = window.history.state as { misskeyNavIdx?: unknown } | null;
-			sessionNavIdx = typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx)
-				? Math.max(0, st.misskeyNavIdx)
-				: 0;
+			setClassicSessionNavIdx(
+				typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx) ? st.misskeyNavIdx : 0,
+			);
 			mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
 			return;
 		}
-		sessionNavIdx = 0;
+		setClassicSessionNavIdx(0);
 		try {
 			window.history.replaceState(null, '', '/');
 		} catch {
@@ -109,20 +120,24 @@ registerUiSwitchHistoryRewind((onReady, isCancelled) => {
 
 window.addEventListener('popstate', (event) => {
 	if (unwindingForUiSwitch) return;
+	notifyBeforeClassicHistoryStep();
 	const st = event.state as { misskeyNavIdx?: unknown } | null;
-	sessionNavIdx = typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx)
-		? Math.max(0, st.misskeyNavIdx)
-		: 0;
+	setClassicSessionNavIdx(
+		typeof st?.misskeyNavIdx === 'number' && Number.isFinite(st.misskeyNavIdx) ? st.misskeyNavIdx : 0,
+	);
 	mainRouter.replaceByPath(window.location.pathname + window.location.search + window.location.hash);
 });
 
 mainRouter.addListener('push', ctx => {
-	sessionNavIdx += 1;
-	window.history.pushState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
+	notifyBeforeClassicHistoryStep();
+	const nextIdx = getClassicSessionNavIdx() + 1;
+	setClassicSessionNavIdx(nextIdx);
+	window.history.pushState({ misskeyNavIdx: nextIdx }, '', ctx.fullPath);
 });
 
 mainRouter.addListener('replace', ctx => {
-	window.history.replaceState({ misskeyNavIdx: sessionNavIdx }, '', ctx.fullPath);
+	notifyBeforeClassicHistoryStep();
+	window.history.replaceState({ misskeyNavIdx: getClassicSessionNavIdx() }, '', ctx.fullPath);
 });
 
 mainRouter.addListener('forceReplace', ctx => {

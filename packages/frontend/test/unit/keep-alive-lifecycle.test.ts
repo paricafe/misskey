@@ -56,8 +56,15 @@ import NestedRouterView from '@/components/global/NestedRouterView.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import OverviewQueue from '@/pages/admin/overview.queue.vue';
 import { useScrollPositionKeeper } from '@/composables/use-scroll-position-keeper.js';
+import {
+	buildClassicHistoryScrollKey,
+	clearClassicHistoryScrollForTest,
+	getClassicHistoryScroll,
+	setClassicHistoryScroll,
+} from '@/utility/history-scroll-store.js';
 import { deepEqual } from '@/utility/deep-equal.js';
-import type { IPaginator } from '@/utility/paginator.js';
+import { Paginator, type IPaginator } from '@/utility/paginator.js';
+import { mainRouter } from '@/router.js';
 import { DI } from '@/di.js';
 
 describe('Classic KeepAlive lifecycle fixes', () => {
@@ -541,6 +548,221 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			app.unmount();
 			container.remove();
 			vi.useRealTimers();
+		}
+	});
+
+	test('useScrollPositionKeeper skips 0x0 hidden anchors, tolerates virtualAnchorAdjusted stamps, restores negative column-reverse scrollTop, and stores bounded LRU history entries', async () => {
+		vi.useFakeTimers();
+		clearClassicHistoryScrollForTest();
+
+		for (let i = 0; i < 125; i++) {
+			setClassicHistoryScroll(buildClassicHistoryScrollKey(i, `/p/${i}`), {
+				anchorId: null,
+				anchorLocalY: 0,
+				scrollTop: i * 10,
+				axis: 'normal',
+			});
+		}
+		expect(getClassicHistoryScroll(buildClassicHistoryScrollKey(0, '/p/0'))).toBeUndefined();
+		expect(getClassicHistoryScroll(buildClassicHistoryScrollKey(124, '/p/124'))?.scrollTop).toBe(1240);
+
+		const active = ref(true);
+		let headerExtra = 0;
+
+		const ProfileAndChatProbe = defineComponent({
+			props: { reversed: { type: Boolean, default: false } },
+			setup(props) {
+				const scrollerRef = ref<HTMLElement | null>(null);
+				useScrollPositionKeeper(scrollerRef, { reversed: () => props.reversed });
+				return () => h('div', {
+					ref: scrollerRef,
+					class: props.reversed ? '_pageScrollableReversed' : '_pageScrollable',
+					style: { overflowY: 'auto', height: '400px' },
+				}, [
+					h('div', { 'data-inner': 'true' }, [
+						h('div', { 'data-visible-note': 'true', 'data-scroll-anchor': 'note-vis' }),
+						h('div', { 'data-hidden-file': 'true', 'data-scroll-anchor': 'file-hidden' }),
+					]),
+				]);
+			},
+		});
+
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const reversedMode = ref(false);
+		const app = createApp({
+			render: () => h(KeepAlive, null, {
+				default: () => active.value
+					? h(ProfileAndChatProbe, { key: reversedMode.value ? 'chat' : 'profile', reversed: reversedMode.value })
+					: h('div', { 'data-detail': 'true' }),
+			}),
+		});
+		app.mount(container);
+
+		try {
+			await nextTick();
+			const scroller = container.querySelector<HTMLElement>('._pageScrollable')!;
+			const visNote = scroller.querySelector<HTMLElement>('[data-visible-note="true"]')!;
+			const hiddenFile = scroller.querySelector<HTMLElement>('[data-hidden-file="true"]')!;
+
+			scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+			visNote.getBoundingClientRect = () => new DOMRect(0, 420 + headerExtra - scroller.scrollTop, 400, 140);
+			hiddenFile.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+
+			scroller.scrollTop = 360;
+			scroller.dispatchEvent(new Event('pointerdown'));
+
+			active.value = false;
+			scroller.scrollTop = 0;
+			await nextTick();
+
+			active.value = true;
+			await nextTick();
+			expect(scroller.scrollTop).toBe(360);
+
+			scroller.dataset.virtualAnchorAdjusted = '390';
+			scroller.scrollTop = 390;
+			scroller.dispatchEvent(new Event('scroll'));
+
+			headerExtra = 85;
+			vi.advanceTimersByTime(110);
+			expect(scroller.scrollTop).toBe(445);
+
+			reversedMode.value = true;
+			await nextTick();
+			const chatScroller = container.querySelector<HTMLElement>('._pageScrollableReversed')!;
+			chatScroller.scrollTop = -640;
+			chatScroller.dispatchEvent(new Event('scroll'));
+
+			active.value = false;
+			chatScroller.scrollTop = 0;
+			await nextTick();
+
+			active.value = true;
+			await nextTick();
+			expect(chatScroller.scrollTop).toBe(-640);
+		} finally {
+			app.unmount();
+			container.remove();
+			clearClassicHistoryScrollForTest();
+			vi.useRealTimers();
+		}
+	});
+
+	test('KeepAlive :max eviction restores both Paginator window and scroll position keyed by misskeyNavIdx on Back', async () => {
+		clearClassicHistoryScrollForTest();
+		const activeKey = ref('/@alice');
+		const getPathSpy = vi.spyOn(mainRouter, 'getCurrentFullPath').mockImplementation(() => activeKey.value);
+		const replaceSpy = vi.spyOn(mainRouter, 'replace').mockImplementation(() => {});
+		let mountCount = 0;
+		let initNetworkCalls = 0;
+
+		const EvictablePage = defineComponent({
+			name: 'EvictablePage',
+			setup() {
+				mountCount += 1;
+				const scrollerRef = ref<HTMLElement | null>(null);
+				const paginator = new Paginator('users/notes', {
+					params: { userId: 'u-alice' },
+					limit: 10,
+				});
+				const origInit = paginator.init;
+				paginator.init = async () => {
+					initNetworkCalls += 1;
+					paginator.fetching.value = false;
+					paginator.pushItems(
+						Array.from({ length: 25 }, (_, idx) => ({
+							id: `n-${String(25 - idx).padStart(2, '0')}`,
+							createdAt: '2026-01-01T00:00:00.000Z',
+						})) as any,
+					);
+					paginator.canFetchOlder.value = true;
+					return Promise.resolve();
+				};
+				void origInit;
+				paginator.order.value = 'oldest';
+				useScrollPositionKeeper(scrollerRef);
+				return () => h('div', {
+					ref: scrollerRef,
+					'data-evictable-scroller': 'true',
+					style: { overflowY: 'auto', height: '400px' },
+				}, [
+					h(MkPagination as any, {
+						paginator,
+						pullToRefresh: false,
+						forceDisableInfiniteScroll: true,
+					}, {
+						default: ({ items }: { items: Array<{ id: string }> }) => h(
+							'div',
+							{ 'data-rendered-count': String(items.length) },
+							items.map(item => h('div', { key: item.id, 'data-scroll-anchor': item.id }, item.id)),
+						),
+					}),
+				]);
+			},
+		});
+
+		const DetailStubPage = defineComponent({
+			name: 'DetailStubPage',
+			props: { label: { type: String, required: true } },
+			render() {
+				return h('div', { 'data-detail-stub': this.label }, this.label);
+			},
+		});
+
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp({
+			setup() {
+				return () => h(KeepAlive, { max: 1 }, {
+					default: () => activeKey.value === '/@alice'
+						? h(EvictablePage, { key: '/@alice' })
+						: activeKey.value === '/notes/1'
+							? h(DetailStubPage, { key: '/notes/1', label: '1' })
+							: h(DetailStubPage, { key: '/notes/2', label: '2' }),
+				});
+			},
+		});
+		window.dispatchEvent(new PopStateEvent('popstate', { state: { misskeyNavIdx: 40 } }));
+		app.provide(DI.router, mainRouter);
+		app.directive('appear', {});
+		app.mount(container);
+
+		try {
+			await nextTick();
+			await nextTick();
+			expect(mountCount).toBe(1);
+			expect(initNetworkCalls).toBe(1);
+
+			const scroller1 = container.querySelector<HTMLElement>('[data-evictable-scroller="true"]')!;
+			scroller1.scrollTop = 540;
+			scroller1.dispatchEvent(new Event('scroll'));
+
+			window.dispatchEvent(new PopStateEvent('popstate', { state: { misskeyNavIdx: 41 } }));
+			activeKey.value = '/notes/1';
+			await nextTick();
+
+			window.dispatchEvent(new PopStateEvent('popstate', { state: { misskeyNavIdx: 42 } }));
+			activeKey.value = '/notes/2';
+			await nextTick();
+
+			window.dispatchEvent(new PopStateEvent('popstate', { state: { misskeyNavIdx: 40 } }));
+			activeKey.value = '/@alice';
+			await nextTick();
+			await nextTick();
+
+			expect(mountCount).toBe(2);
+			expect(initNetworkCalls).toBe(1);
+			const restoredList = container.querySelector<HTMLElement>('[data-rendered-count]')!;
+			expect(restoredList.getAttribute('data-rendered-count')).toBe('25');
+			const scroller2 = container.querySelector<HTMLElement>('[data-evictable-scroller="true"]')!;
+			expect(scroller2.scrollTop).toBe(540);
+		} finally {
+			getPathSpy.mockRestore();
+			replaceSpy.mockRestore();
+			app.unmount();
+			container.remove();
+			clearClassicHistoryScrollForTest();
 		}
 	});
 });
