@@ -16,6 +16,7 @@ import {
 	getClassicSessionNavIdx,
 	notifyBeforeClassicHistoryStep,
 	onBeforeClassicHistoryStep,
+	pruneClassicHistoryFromNavIdx,
 	registerClassicMainHistoryRouter,
 	setClassicSessionNavIdx,
 } from '@/utility/history-scroll-store.js';
@@ -131,6 +132,7 @@ window.addEventListener('popstate', (event) => {
 mainRouter.addListener('push', ctx => {
 	notifyBeforeClassicHistoryStep();
 	const nextIdx = getClassicSessionNavIdx() + 1;
+	pruneClassicHistoryFromNavIdx(nextIdx);
 	setClassicSessionNavIdx(nextIdx);
 	window.history.pushState({ misskeyNavIdx: nextIdx }, '', ctx.fullPath);
 });

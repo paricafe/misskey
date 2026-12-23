@@ -80,7 +80,8 @@ import type { JsonLike } from '@/utility/deep-equal.js';
 import { DI } from '@/di.js';
 import {
 	buildClassicHistoryScrollKey,
-	getClassicHistoryPaginatorWindow,
+	clearClassicHistoryPaginatorWindowSlot,
+	consumeClassicHistoryPaginatorWindow,
 	getClassicSessionNavIdx,
 	isClassicMainHistoryRouter,
 	onBeforeClassicHistoryStep,
@@ -139,7 +140,7 @@ function tryRestorePaginatorHistoryWindow(): boolean {
 	if (instanceHistoryKey == null) return false;
 	const slotKey = props.paginator.getHistorySlotKey?.();
 	if (!slotKey || !props.paginator.restoreHistorySnapshot) return false;
-	const saved = getClassicHistoryPaginatorWindow(instanceHistoryKey, slotKey);
+	const saved = consumeClassicHistoryPaginatorWindow(instanceHistoryKey, slotKey);
 	if (!saved) return false;
 	return props.paginator.restoreHistorySnapshot(saved);
 }
@@ -162,7 +163,20 @@ if (props.autoLoad) {
 onActivated(() => {
 	isHistoryActive = true;
 	if (boundToMainHistory) {
-		instanceHistoryKey = buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath());
+		const nextKey = buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath());
+		const slotKey = props.paginator.getHistorySlotKey?.();
+		if (nextKey !== instanceHistoryKey) {
+			instanceHistoryKey = nextKey;
+			if (!tryRestorePaginatorHistoryWindow() && props.autoLoad) {
+				if (props.paginator.resetForFreshHistoryEntry) {
+					void props.paginator.resetForFreshHistoryEntry();
+				} else {
+					void props.paginator.init();
+				}
+			}
+		} else if (slotKey) {
+			clearClassicHistoryPaginatorWindowSlot(instanceHistoryKey, slotKey);
+		}
 	}
 });
 
@@ -172,9 +186,6 @@ onDeactivated(() => {
 });
 
 onBeforeUnmount(() => {
-	if (isHistoryActive) {
-		persistPaginatorHistoryWindow();
-	}
 	stopBeforeHistoryStep?.();
 });
 

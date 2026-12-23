@@ -106,6 +106,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	getHistorySlotKey?(): string;
 	exportHistorySnapshot?(): ClassicHistoryPaginatorSnapshot | null;
 	restoreHistorySnapshot?(snapshot: ClassicHistoryPaginatorSnapshot): boolean;
+	resetForFreshHistoryEntry?(): Promise<void>;
 }
 
 export class Paginator<
@@ -135,6 +136,10 @@ export class Paginator<
 	public initialDate: number | null = null;
 
 	public initialDirection: 'newer' | 'older';
+	private readonly configuredOrder: 'newest' | 'oldest';
+	private readonly configuredInitialId: MisskeyEntity['id'] | null;
+	private readonly configuredInitialDate: number | null;
+	private readonly configuredInitialDirection: 'newer' | 'older';
 
 	private offsetMode: boolean;
 	public noPaging: boolean;
@@ -187,10 +192,14 @@ export class Paginator<
 		this.limit = props.limit ?? FIRST_FETCH_LIMIT;
 		this.params = props.params ?? {};
 		this.computedParams = props.computedParams ?? null;
-		this.order = ref(props.order ?? 'newest');
-		this.initialId = props.initialId ?? null;
-		this.initialDate = props.initialDate ?? null;
-		this.initialDirection = props.initialDirection ?? 'older';
+		this.configuredOrder = props.order ?? 'newest';
+		this.configuredInitialId = props.initialId ?? null;
+		this.configuredInitialDate = props.initialDate ?? null;
+		this.configuredInitialDirection = props.initialDirection ?? 'older';
+		this.order = ref(this.configuredOrder);
+		this.initialId = this.configuredInitialId;
+		this.initialDate = this.configuredInitialDate;
+		this.initialDirection = this.configuredInitialDirection;
 		this.canFetchDetection = props.canFetchDetection ?? null;
 		this.noPaging = props.noPaging ?? false;
 		this.offsetMode = props.offsetMode ?? false;
@@ -678,7 +687,16 @@ export class Paginator<
 	}
 
 	public getHistorySlotKey(): string {
-		return `${this.endpoint}:${JSON.stringify(this.getBaseParamsSnapshot())}`;
+		return `${this.endpoint}:${this.configuredInitialDirection}:${this.configuredInitialId ?? ''}:${JSON.stringify(this.getBaseParamsSnapshot())}`;
+	}
+
+	public resetForFreshHistoryEntry(): Promise<void> {
+		this.order.value = this.configuredOrder;
+		this.initialId = this.configuredInitialId;
+		this.initialDate = this.configuredInitialDate;
+		this.initialDirection = this.configuredInitialDirection;
+		this.searchQuery.value = '';
+		return this.init();
 	}
 
 	public exportHistorySnapshot(): ClassicHistoryPaginatorSnapshot<T> | null {
@@ -690,6 +708,8 @@ export class Paginator<
 			endpoint: this.endpoint,
 			queryState: {
 				baseParams: this.getBaseParamsSnapshot(),
+				configuredInitialId: this.configuredInitialId,
+				configuredInitialDirection: this.configuredInitialDirection,
 				order: this.order.value,
 				initialId: this.initialId,
 				initialDate: this.initialDate,
@@ -705,6 +725,8 @@ export class Paginator<
 
 	public restoreHistorySnapshot(snapshot: ClassicHistoryPaginatorSnapshot): boolean {
 		if (snapshot.endpoint !== this.endpoint) return false;
+		if (snapshot.queryState.configuredInitialDirection !== this.configuredInitialDirection) return false;
+		if (snapshot.queryState.configuredInitialId !== this.configuredInitialId) return false;
 		if (!deepEqual(snapshot.queryState.baseParams, this.getBaseParamsSnapshot())) return false;
 		if (snapshot.items.length === 0) return false;
 

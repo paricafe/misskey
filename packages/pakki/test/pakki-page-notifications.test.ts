@@ -1083,4 +1083,92 @@ describe('PakkiNotificationItem', () => {
 		expect(request).toHaveBeenCalledWith('following/requests/reject', { userId: 'u-req' }, undefined);
 		expect(rejectContainer.querySelectorAll('button')).toHaveLength(0);
 	});
+
+	it('catches up missed notifications on pakkiKey history resume and defers readNotification until catch-up finishes', async () => {
+		const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
+		const prevState = window.history.state;
+		clearPakkiPaginatorHistoryCache();
+
+		const catchUpGate = Promise.withResolvers<Misskey.entities.Notification[]>();
+		let holdCatchUp = false;
+		const { request, sendStream, channels } = makeApiRuntime(async (_ep, params) => {
+			if (params?.sinceId === 'n-100') {
+				if (holdCatchUp) return catchUpGate.promise;
+				return [{
+					id: 'n-101',
+					createdAt: '2026-03-16T12:01:00.000Z',
+					type: 'test',
+				}];
+			}
+			return [{
+				id: 'n-100',
+				createdAt: '2026-03-16T12:00:00.000Z',
+				type: 'test',
+			}];
+		});
+
+		const notifHistoryKey = '/my/notifications#hist-notif-1';
+		window.history.replaceState({ pakkiKey: notifHistoryKey, pakkiNavIdx: 1 }, '');
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+
+		try {
+			const container = mount(withProviders(
+				createElement(PakkiStreamingNotificationsTimeline),
+				{ bridge },
+			));
+			const root = roots.at(-1)!;
+			await flushMicrotasks();
+			expect(container.querySelector('[data-pakki-notification="n-100"]')).not.toBeNull();
+
+			act(() => {
+				window.dispatchEvent(new window.Event('pakki:before-history-save'));
+				window.history.replaceState({ pakkiKey: '/notes/n-detail#2', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'detail'));
+			});
+
+			holdCatchUp = true;
+			sendStream.mockClear();
+			act(() => {
+				window.history.replaceState({ pakkiKey: notifHistoryKey, pakkiNavIdx: 1 }, '');
+				root.render(withProviders(
+					createElement(PakkiStreamingNotificationsTimeline),
+					{ bridge },
+				));
+			});
+			await flushMicrotasks();
+
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-100' }),
+				expect.anything(),
+			);
+
+			act(() => {
+				channels.at(-1)!.emit('notification', {
+					id: 'n-102',
+					createdAt: '2026-03-16T12:02:00.000Z',
+					type: 'test',
+				} satisfies Misskey.entities.Notification);
+			});
+			expect(sendStream).not.toHaveBeenCalledWith('readNotification', undefined);
+
+			await act(async () => {
+				catchUpGate.resolve([{
+					id: 'n-101',
+					createdAt: '2026-03-16T12:01:00.000Z',
+					type: 'test',
+				}]);
+				await Promise.resolve();
+			});
+			await flushMicrotasks();
+
+			const renderedIds = Array.from(container.querySelectorAll<HTMLElement>('[data-pakki-notification]'))
+				.map((el) => el.getAttribute('data-pakki-notification'));
+			expect(renderedIds).toEqual(['n-102', 'n-101', 'n-100']);
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		} finally {
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevState, '');
+		}
+	});
 });

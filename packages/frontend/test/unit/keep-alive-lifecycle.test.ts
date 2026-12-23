@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { computed, createApp, defineComponent, h, KeepAlive, nextTick, ref } from 'vue';
+import { computed, createApp, defineComponent, h, KeepAlive, markRaw, nextTick, ref, shallowRef, watch } from 'vue';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const streamMocks = vi.hoisted(() => ({
@@ -60,7 +60,10 @@ import {
 	buildClassicHistoryScrollKey,
 	clearClassicHistoryScrollForTest,
 	getClassicHistoryScroll,
+	notifyBeforeClassicHistoryStep,
+	pruneClassicHistoryFromNavIdx,
 	setClassicHistoryScroll,
+	setClassicSessionNavIdx,
 } from '@/utility/history-scroll-store.js';
 import { deepEqual } from '@/utility/deep-equal.js';
 import { Paginator, type IPaginator } from '@/utility/paginator.js';
@@ -662,10 +665,10 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			setup() {
 				mountCount += 1;
 				const scrollerRef = ref<HTMLElement | null>(null);
-				const paginator = new Paginator('users/notes', {
+				const paginator = markRaw(new Paginator('users/notes', {
 					params: { userId: 'u-alice' },
 					limit: 10,
-				});
+				}));
 				const origInit = paginator.init;
 				paginator.init = async () => {
 					initNetworkCalls += 1;
@@ -757,6 +760,278 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			expect(restoredList.getAttribute('data-rendered-count')).toBe('25');
 			const scroller2 = container.querySelector<HTMLElement>('[data-evictable-scroller="true"]')!;
 			expect(scroller2.scrollTop).toBe(540);
+		} finally {
+			getPathSpy.mockRestore();
+			replaceSpy.mockRestore();
+			app.unmount();
+			container.remove();
+			clearClassicHistoryScrollForTest();
+		}
+	});
+
+	test('column-reverse chat with data-scroll-anchor restores exact negative scrollTop without half-screen offset', async () => {
+		clearClassicHistoryScrollForTest();
+		const active = ref(true);
+
+		const ReversedChatProbe = defineComponent({
+			setup() {
+				const scrollerRef = ref<HTMLElement | null>(null);
+				useScrollPositionKeeper(scrollerRef, { reversed: true });
+				return () => h('div', {
+					ref: scrollerRef,
+					class: '_pageScrollableReversed',
+					style: { overflowY: 'auto', height: '800px' },
+				}, [
+					h('div', { 'data-chat-inner': 'true' }, [
+						h('div', { 'data-scroll-anchor': 'msg-1' }, 'msg-1'),
+						h('div', { 'data-scroll-anchor': 'msg-2' }, 'msg-2'),
+					]),
+				]);
+			},
+		});
+
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp({
+			render: () => h(KeepAlive, null, {
+				default: () => active.value
+					? h(ReversedChatProbe, { key: '/chat/u1' })
+					: h('div', { key: '/other' }),
+			}),
+		});
+		app.mount(container);
+
+		try {
+			await nextTick();
+			const scroller = container.querySelector<HTMLElement>('._pageScrollableReversed')!;
+			const msg1 = scroller.querySelector<HTMLElement>('[data-scroll-anchor="msg-1"]')!;
+			const msg2 = scroller.querySelector<HTMLElement>('[data-scroll-anchor="msg-2"]')!;
+
+			scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 800);
+			msg1.getBoundingClientRect = () => new DOMRect(0, 800 - 1040 - scroller.scrollTop, 500, 120);
+			msg2.getBoundingClientRect = () => new DOMRect(0, 800 - 840 - scroller.scrollTop, 500, 120);
+
+			scroller.scrollTop = -640;
+			scroller.dispatchEvent(new Event('pointerdown'));
+			expect(msg2.getBoundingClientRect().top).toBe(600);
+
+			active.value = false;
+			scroller.scrollTop = 0;
+			await nextTick();
+
+			active.value = true;
+			await nextTick();
+			expect(scroller.scrollTop).toBe(-640);
+			expect(msg2.getBoundingClientRect().top).toBe(600);
+		} finally {
+			app.unmount();
+			container.remove();
+			clearClassicHistoryScrollForTest();
+		}
+	});
+
+	test('isolates bidirectional note-context paginator slot keys, allows active in-page re-search, and isolates KeepAlive same-path multi-visit entries', async () => {
+		clearClassicHistoryScrollForTest();
+
+		const olderCtx = new Paginator('users/notes', {
+			params: { userId: 'u-author' },
+			initialId: 'n-100',
+			initialDirection: 'older',
+		});
+		const newerCtx = new Paginator('users/notes', {
+			params: { userId: 'u-author' },
+			initialId: 'n-100',
+			initialDirection: 'newer',
+		});
+		expect(olderCtx.getHistorySlotKey()).not.toBe(newerCtx.getHistorySlotKey());
+		olderCtx.fetching.value = false;
+		olderCtx.pushItems([{ id: 'n-099', createdAt: '2026-01-01T00:00:00.000Z' } as any]);
+		const olderSnap = olderCtx.exportHistorySnapshot()!;
+		expect(newerCtx.restoreHistorySnapshot(olderSnap)).toBe(false);
+
+		let activePath = '/@alice';
+		const activeRouteRef = ref('/@alice');
+		const searchSeqRef = ref(0);
+		const searchTermRef = ref('coffee');
+		let searchInitCount = 0;
+		let profileInitCount = 0;
+		let profilePaginatorRef: Paginator<'users/notes'> | null = null;
+
+		const getPathSpy = vi.spyOn(mainRouter, 'getCurrentFullPath').mockImplementation(() => activePath);
+		const replaceSpy = vi.spyOn(mainRouter, 'replace').mockImplementation(() => {});
+
+		const ProfilePage = defineComponent({
+			name: 'ProfilePage',
+			setup() {
+				const scrollerRef = ref<HTMLElement | null>(null);
+				const paginator = markRaw(new Paginator('users/notes', {
+					params: { userId: 'u-alice' },
+					limit: 10,
+				}));
+				profilePaginatorRef = paginator;
+				paginator.init = async () => {
+					profileInitCount += 1;
+					paginator.fetching.value = false;
+					paginator.items.value = Array.from({ length: 10 }, (_, i) => ({
+						id: `p-${profileInitCount}-${i}`,
+						createdAt: '2026-01-01T00:00:00.000Z',
+					})) as any;
+					return Promise.resolve();
+				};
+				useScrollPositionKeeper(scrollerRef);
+				return () => h('div', {
+					ref: scrollerRef,
+					'data-profile-multi-scroller': 'true',
+					style: { overflowY: 'auto', height: '400px' },
+				}, [
+					h(MkPagination as any, {
+						paginator,
+						pullToRefresh: false,
+						forceDisableInfiniteScroll: true,
+					}, {
+						default: ({ items }: { items: Array<{ id: string }> }) => h('div', { 'data-profile-count': String(items.length) }),
+					}),
+				]);
+			},
+		});
+
+		const SearchPage = defineComponent({
+			name: 'SearchPage',
+			setup() {
+				const makePaginator = () => {
+					const p = markRaw(new Paginator('notes/search', {
+						params: { query: searchTermRef.value },
+						limit: 10,
+					}));
+					p.init = async () => {
+						searchInitCount += 1;
+						p.fetching.value = false;
+						p.pushItems([{ id: `hit-${searchInitCount}`, createdAt: '2026-01-01T00:00:00.000Z' } as any]);
+						return Promise.resolve();
+					};
+					return p;
+				};
+				const paginatorRef = shallowRef(makePaginator());
+				watch(searchSeqRef, () => {
+					paginatorRef.value = makePaginator();
+				});
+				return () => h('div', null, [
+					h(MkPagination as any, {
+						key: `${searchSeqRef.value}:${searchTermRef.value}`,
+						paginator: paginatorRef.value,
+						pullToRefresh: false,
+						forceDisableInfiniteScroll: true,
+					}, {
+						default: ({ items }: { items: Array<{ id: string }> }) => h('div', { 'data-search-count': String(items.length) }),
+					}),
+				]);
+			},
+		});
+
+		const NotePage = defineComponent({
+			name: 'NotePage',
+			render: () => h('div', { 'data-note-stub': 'true' }, 'note'),
+		});
+
+		setClassicSessionNavIdx(1);
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp({
+			setup() {
+				return () => h(KeepAlive, { max: 6 }, {
+					default: () => activeRouteRef.value === '/@alice'
+						? h(ProfilePage, { key: '/@alice' })
+						: activeRouteRef.value === '/search'
+							? h(SearchPage, { key: '/search' })
+							: h(NotePage, { key: '/notes/n1' }),
+				});
+			},
+		});
+		app.provide(DI.router, mainRouter);
+		app.directive('appear', {});
+		app.mount(container);
+
+		try {
+			await nextTick();
+			await nextTick();
+			const scroller = () => container.querySelector<HTMLElement>('[data-profile-multi-scroller="true"]')!;
+			profilePaginatorRef!.pushItems(Array.from({ length: 10 }, (_, i) => ({
+				id: `p-extra1-${i}`,
+				createdAt: '2026-01-01T00:00:00.000Z',
+			})) as any);
+			await nextTick();
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('20');
+			scroller().scrollTop = 640;
+			scroller().dispatchEvent(new Event('scroll'));
+
+			notifyBeforeClassicHistoryStep();
+			pruneClassicHistoryFromNavIdx(2);
+			setClassicSessionNavIdx(2);
+			activePath = '/notes/n1';
+			activeRouteRef.value = '/notes/n1';
+			await nextTick();
+
+			notifyBeforeClassicHistoryStep();
+			pruneClassicHistoryFromNavIdx(3);
+			setClassicSessionNavIdx(3);
+			activePath = '/@alice';
+			activeRouteRef.value = '/@alice';
+			await nextTick();
+			await nextTick();
+
+			expect(scroller().scrollTop).toBe(0);
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('10');
+
+			profilePaginatorRef!.pushItems(Array.from({ length: 20 }, (_, i) => ({
+				id: `p-extra3-${i}`,
+				createdAt: '2026-01-01T00:00:00.000Z',
+			})) as any);
+			await nextTick();
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('30');
+			scroller().scrollTop = 1240;
+			scroller().dispatchEvent(new Event('scroll'));
+
+			notifyBeforeClassicHistoryStep();
+			setClassicSessionNavIdx(2);
+			activePath = '/notes/n1';
+			activeRouteRef.value = '/notes/n1';
+			await nextTick();
+
+			notifyBeforeClassicHistoryStep();
+			setClassicSessionNavIdx(1);
+			activePath = '/@alice';
+			activeRouteRef.value = '/@alice';
+			await nextTick();
+			await nextTick();
+
+			expect(scroller().scrollTop).toBe(640);
+			expect(container.querySelector('[data-profile-count]')?.getAttribute('data-profile-count')).toBe('20');
+
+			notifyBeforeClassicHistoryStep();
+			pruneClassicHistoryFromNavIdx(2);
+			setClassicSessionNavIdx(2);
+			activePath = '/search';
+			activeRouteRef.value = '/search';
+			await nextTick();
+			await nextTick();
+			expect(searchInitCount).toBe(1);
+
+			searchSeqRef.value += 1;
+			await nextTick();
+			await nextTick();
+			expect(searchInitCount).toBe(2);
+
+			searchTermRef.value = 'tea';
+			searchSeqRef.value += 1;
+			await nextTick();
+			await nextTick();
+			expect(searchInitCount).toBe(3);
+
+			searchTermRef.value = 'coffee';
+			searchSeqRef.value += 1;
+			await nextTick();
+			await nextTick();
+			expect(searchInitCount).toBe(4);
 		} finally {
 			getPathSpy.mockRestore();
 			replaceSpy.mockRestore();

@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, defineComponent, h, KeepAlive, nextTick, ref, type Ref } from 'vue';
 import type * as Misskey from 'misskey-js';
+import { $i } from '@/i.js';
 import { DI } from '@/di.js';
 import { prefer } from '@/preferences.js';
 import { Paginator } from '@/utility/paginator.js';
@@ -1013,6 +1014,76 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			expect(globalSlide.scrollTop).toBe(12000);
 			expect(savedScrolls.global).toBe(12000);
 		} finally {
+			app.unmount();
+			wrapper.remove();
+		}
+	});
+
+	test('keeps Load More button accessible when all first-page notes are hard-muted and snapshots virtual heights on non-adjacent unmount', async () => {
+		const prevHardMute = ($i as unknown as { hardMutedWords?: Array<string | string[]> }).hardMutedWords;
+		($i as unknown as { hardMutedWords?: Array<string | string[]> }).hardMutedWords = [['forbidden']];
+
+		const mutedEntry = createTestCacheEntry(
+			Array.from({ length: 15 }, (_, idx) => ({
+				...makeNote(200 - idx),
+				text: `forbidden post ${idx}`,
+			})),
+		);
+		mutedEntry.paginator.canFetchOlder.value = true;
+
+		const wrapper = document.createElement('div');
+		document.body.append(wrapper);
+
+		const showTimeline = ref(true);
+		const heightEntry = createTestCacheEntry(
+			Array.from({ length: 20 }, (_, idx) => makeNote(500 - idx)),
+		);
+
+		const app = createApp({
+			render: () => h('div', null, [
+				h(MkStreamingNotesTimeline, {
+					src: 'home',
+					cacheEntry: mutedEntry,
+					active: true,
+				}),
+				showTimeline.value
+					? h(MkStreamingNotesTimeline, {
+						key: 'local-tl',
+						src: 'local',
+						cacheEntry: heightEntry,
+						active: true,
+					})
+					: null,
+			]),
+		});
+		app.directive('appear', {});
+		app.mount(wrapper);
+		await flush();
+
+		try {
+			const moreButtons = Array.from(wrapper.querySelectorAll<HTMLButtonElement>('button'))
+				.filter((btn) => !btn.querySelector('i.ti-circle-arrow-up'));
+			expect(moreButtons.length).toBeGreaterThanOrEqual(1);
+
+			const localNoteEl = wrapper.querySelector<HTMLElement>('[data-virtual-item="00500"]');
+			expect(localNoteEl).not.toBeNull();
+			const localListRoot = localNoteEl!.closest<HTMLElement>('[data-virtual-list]');
+			expect(localListRoot).not.toBeNull();
+			localListRoot!.getBoundingClientRect = () => new DOMRect(0, 0, 500, 2000);
+			localNoteEl!.getBoundingClientRect = () => new DOMRect(0, 0, 500, 312);
+			for (const obs of observers) {
+				if (obs.observed.has(localNoteEl!)) {
+					obs.notify(localNoteEl!);
+				}
+			}
+			await flush();
+
+			showTimeline.value = false;
+			await flush();
+
+			expect(heightEntry.measuredHeights.get('00500')).toBe(312);
+		} finally {
+			($i as unknown as { hardMutedWords?: Array<string | string[]> }).hardMutedWords = prevHardMute;
 			app.unmount();
 			wrapper.remove();
 		}

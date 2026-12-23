@@ -1986,4 +1986,126 @@ describe('PakkiUserCard, PakkiUserCardMini, PakkiFollowButton & PakkiUserList', 
 		expect(connectChannelMock).toHaveBeenCalledTimes(1);
 		expect(requestMock).toHaveBeenCalledTimes(1);
 	});
+
+	it('keeps Load more sentinel when all page-1 notes are hard-muted and isolates older/newer initialDirection history slots', async () => {
+		const { clearPakkiPaginatorHistoryCache, usePakkiPaginator } = await import('../src/pages/shared/use-pakki-paginator.js');
+		const prevState = window.history.state;
+		clearPakkiPaginatorHistoryCache();
+
+		const fetchOlder = vi.fn(async () => {});
+		const mutedNotes = Array.from({ length: 15 }, (_, idx) => makeNote({
+			id: `hm-${idx}`,
+			text: `blockedword item ${idx}`,
+		}));
+		const fakePaginator: PakkiPaginatorHandle<Misskey.entities.Note> = {
+			items: mutedNotes,
+			aheadQueueItems: [],
+			aheadQueueCount: 0,
+			fetching: false,
+			moreFetching: false,
+			error: false,
+			canFetchOlder: true,
+			canFetchNewer: false,
+			order: 'newest',
+			initialDate: null,
+			searchQuery: null,
+			init: vi.fn(async () => {}),
+			reload: vi.fn(async () => {}),
+			fetchOlder,
+			fetchNewer: vi.fn(async () => {}),
+			prepend: vi.fn(),
+			enqueue: vi.fn(),
+			releaseQueue: vi.fn(),
+			removeItem: vi.fn(),
+			removeWhere: vi.fn(),
+			updateItem: vi.fn(),
+			setOrder: vi.fn(),
+			setInitialDate: vi.fn(),
+			setSearchQuery: vi.fn(),
+		};
+
+		const { bridge } = makeTestBridge({ enableInfiniteScroll: false });
+		const mutedTimeline = mount(withProviders(
+			createElement(PakkiNotesTimeline, { paginator: fakePaginator }),
+			{
+				bridge,
+				noteCtx: {
+					localHost: 'example.com',
+					enableUrlPreview: false,
+					currentUser: { id: 'viewer-hm', username: 'viewer', host: null } as Misskey.entities.UserLite,
+					mutedWords: [],
+					hardMutedWords: [['blockedword']],
+				},
+			},
+		));
+		expect(mutedTimeline.querySelector('[data-pakki-result="empty"]')).toBeNull();
+		const loadMoreBtn = mutedTimeline.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel] button');
+		expect(loadMoreBtn).not.toBeNull();
+		act(() => {
+			loadMoreBtn?.click();
+		});
+		expect(fetchOlder).toHaveBeenCalledOnce();
+
+		const calls: Array<Record<string, unknown>> = [];
+
+		function DualDirectionContextProbe({ showNewer }: { showNewer: boolean }) {
+			const older = usePakkiPaginator<{ id: string }>({
+				endpoint: 'users/notes',
+				params: { userId: 'u-ctx' },
+				initialId: 'n-100',
+				initialDirection: 'older',
+				fetcher: async (_ep, p) => {
+					calls.push(p);
+					return [{ id: 'n-099' }];
+				},
+			});
+			const newer = usePakkiPaginator<{ id: string }>({
+				endpoint: 'users/notes',
+				params: { userId: 'u-ctx' },
+				initialId: 'n-100',
+				initialDirection: 'newer',
+				enabled: showNewer,
+				fetcher: async (_ep, p) => {
+					calls.push(p);
+					return [{ id: 'n-101' }];
+				},
+			});
+			return createElement('div', {
+				'data-older': older.items.map((x) => x.id).join(','),
+				'data-newer': newer.items.map((x) => x.id).join(','),
+			});
+		}
+
+		const noteDetailKey = '/notes/n-100#ctx-1';
+		window.history.replaceState({ pakkiKey: noteDetailKey, pakkiNavIdx: 1 }, '');
+
+		try {
+			const probeEl = mount(createElement(DualDirectionContextProbe, { showNewer: false }));
+			const root = roots.at(-1)!;
+			await flushMicrotasks();
+			expect(probeEl.firstElementChild?.getAttribute('data-older')).toBe('n-099');
+			expect(calls).toHaveLength(1);
+			expect(calls[0]?.untilId).toBe('n-100');
+
+			act(() => {
+				window.dispatchEvent(new window.Event('pakki:before-history-save'));
+				window.history.replaceState({ pakkiKey: '/@author#2', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'away'));
+			});
+
+			act(() => {
+				window.history.replaceState({ pakkiKey: noteDetailKey, pakkiNavIdx: 1 }, '');
+				root.render(createElement(DualDirectionContextProbe, { showNewer: true }));
+			});
+			await flushMicrotasks();
+
+			expect(probeEl.firstElementChild?.getAttribute('data-older')).toBe('n-099');
+			expect(probeEl.firstElementChild?.getAttribute('data-newer')).toBe('n-101');
+			expect(calls).toHaveLength(2);
+			expect(calls[1]?.sinceId).toBe('n-100');
+		} finally {
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevState, '');
+		}
+	});
 });

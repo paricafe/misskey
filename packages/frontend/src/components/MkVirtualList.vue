@@ -523,8 +523,7 @@ watch(() => props.items, (items, previous = []) => {
 					if (r.width > 0 || r.height > 0) layout.measure(rowId, r.height);
 				}
 				measureRevision.value++;
-				if (scrollContainer) scrollContainer.scrollTop += subDelta;
-				else window.scrollBy(0, subDelta);
+				applyContainerScrollDelta(subDelta);
 				updateViewport();
 			}
 		});

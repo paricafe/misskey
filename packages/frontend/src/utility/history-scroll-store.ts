@@ -17,6 +17,8 @@ export interface ClassicHistoryScrollEntry {
 
 export interface ClassicPaginatorQueryState {
 	readonly baseParams: JsonLike;
+	readonly configuredInitialId: string | null;
+	readonly configuredInitialDirection: 'newer' | 'older';
 	readonly order: 'newest' | 'oldest';
 	readonly initialId: string | null;
 	readonly initialDate: number | null;
@@ -75,6 +77,28 @@ export function buildClassicHistoryScrollKey(navIdx: number, routePath: string):
 	return `${navIdx}:${routePath}`;
 }
 
+function parseNavIdxPrefix(key: string): number | null {
+	const colon = key.indexOf(':');
+	if (colon <= 0) return null;
+	const parsed = Number(key.slice(0, colon));
+	return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function pruneClassicHistoryFromNavIdx(minNavIdx: number): void {
+	for (const key of [...store.keys()]) {
+		const idx = parseNavIdxPrefix(key);
+		if (idx != null && idx >= minNavIdx) {
+			store.delete(key);
+		}
+	}
+	for (const key of [...windowStore.keys()]) {
+		const idx = parseNavIdxPrefix(key);
+		if (idx != null && idx >= minNavIdx) {
+			windowStore.delete(key);
+		}
+	}
+}
+
 export function getClassicHistoryScroll(key: string): ClassicHistoryScrollEntry | undefined {
 	const found = store.get(key);
 	if (!found) return undefined;
@@ -95,15 +119,32 @@ export function setClassicHistoryScroll(key: string, entry: ClassicHistoryScroll
 	store.set(key, entry);
 }
 
-export function getClassicHistoryPaginatorWindow(
+export function consumeClassicHistoryPaginatorWindow(
 	historyKey: string,
 	slotKey: string,
 ): ClassicHistoryPaginatorSnapshot | undefined {
 	const slots = windowStore.get(historyKey);
 	if (!slots) return undefined;
+	const found = slots.get(slotKey);
+	if (!found) return undefined;
+	slots.delete(slotKey);
 	windowStore.delete(historyKey);
-	windowStore.set(historyKey, slots);
-	return slots.get(slotKey);
+	if (slots.size > 0) {
+		windowStore.set(historyKey, slots);
+	}
+	return found;
+}
+
+export function clearClassicHistoryPaginatorWindowSlot(
+	historyKey: string,
+	slotKey: string,
+): void {
+	const slots = windowStore.get(historyKey);
+	if (!slots) return;
+	slots.delete(slotKey);
+	if (slots.size === 0) {
+		windowStore.delete(historyKey);
+	}
 }
 
 export function setClassicHistoryPaginatorWindow(

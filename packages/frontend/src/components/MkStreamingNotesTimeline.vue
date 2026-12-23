@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkError v-else-if="paginator.error.value" @retry="props.cacheEntry ? props.cacheEntry.ensureInitialized() : paginator.init()"/>
 
-	<div v-else-if="virtualItems.length === 0" key="_empty_">
+	<div v-else-if="virtualItems.length === 0 && (backingItemCount === 0 || !paginator.canFetchOlder.value)" key="_empty_">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
 	</div>
 
@@ -63,7 +63,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, watch, watchEffect, onActivated, onDeactivated, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
+import { computed, inject, watch, watchEffect, onActivated, onDeactivated, onBeforeUnmount, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
@@ -241,6 +241,8 @@ function isHardMutedTimelineNote(note: Misskey.entities.Note): boolean {
 	const target = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
 	return Boolean(checkNoteWordMute(target, $i, $i.hardMutedWords));
 }
+
+const backingItemCount = computed(() => (displayedItems != null ? displayedItems.value.length : paginator.items.value.length));
 
 const virtualItems = computed(() => {
 	const raw = displayedItems != null ? displayedItems.value : paginator.items.value;
@@ -854,10 +856,13 @@ onDeactivated(() => {
 	}
 });
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
 	if (props.cacheEntry && virtualListRef.value) {
 		props.cacheEntry.measuredHeights = virtualListRef.value.snapshotHeights();
 	}
+});
+
+onUnmounted(() => {
 	cancelScrollToTop(true);
 	clearSyncTimers();
 	if (scrollStateFrame != null) {

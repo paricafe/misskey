@@ -54,13 +54,18 @@ type StoredPaginatorHistoryEntry = {
 
 const paginatorHistoryCache = new Map<string, StoredPaginatorHistoryEntry>();
 
-function buildPaginatorSlotKey(endpoint: string, rawParams: Record<string, unknown>): string {
+function buildPaginatorSlotKey(
+	endpoint: string,
+	rawParams: Record<string, unknown>,
+	initialDirection: 'older' | 'newer' = 'older',
+	initialId: string | null = null,
+): string {
 	const sortedKeys = Object.keys(rawParams).filter((k) => rawParams[k] !== undefined).sort();
 	const normalized: Record<string, unknown> = {};
 	for (const key of sortedKeys) {
 		normalized[key] = rawParams[key];
 	}
-	return `${endpoint}:${JSON.stringify(normalized)}`;
+	return `${endpoint}:${initialDirection}:${initialId ?? ''}:${JSON.stringify(normalized)}`;
 }
 
 function rehydrateHistoryItems<T extends { id: string; createdAt?: string }>(items: readonly T[]): T[] {
@@ -160,6 +165,8 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	fetchingOlder?: boolean;
 	autoFetchOlderPaused?: boolean;
 	autoFetchNewerPaused?: boolean;
+	resumedFromHistory?: boolean;
+	hasCatchUpGap?: boolean;
 	error: boolean;
 	order: 'newest' | 'oldest';
 	initialDate: number | null;
@@ -230,13 +237,15 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const resolved = typeof config.params === 'function' ? config.params() : config.params;
 		return readPaginatorHistorySnapshot<T>(
 			activeHistoryKeyRef.current,
-			buildPaginatorSlotKey(config.endpoint, resolved),
+			buildPaginatorSlotKey(config.endpoint, resolved, config.initialDirection ?? 'older', config.initialId ?? null),
 		);
 	});
 
 	const resume = enabled ? (config.resume ?? autoInitialResume) : undefined;
 	const resumed = useRef(Boolean(resume));
 	const hasRunOrConsumedInitRef = useRef(Boolean(resume));
+	const [resumedFromHistory, setResumedFromHistory] = useState<boolean>(Boolean(autoInitialResume));
+	const [hasCatchUpGap, setHasCatchUpGap] = useState(false);
 	const [items, setItems] = useState<T[]>(() => visiblePageItems(resume?.items ?? []));
 	const [aheadQueueItems, setAheadQueueItems] = useState<T[]>(() => visiblePageItems(resume?.aheadQueueItems ?? []));
 	const [fetching, setFetching] = useState<boolean>(enabled && !resume);
@@ -483,6 +492,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		setItemsSync([]);
 		setQueueSync([]);
+		setResumedFromHistory(false);
+		setHasCatchUpGap(false);
 		fetchNewerPromiseRef.current = null;
 		queueDuringRecovery.current = false;
 		retryCursor.current = null;
@@ -704,8 +715,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				}, controller.signal, catchUp);
 				if (generation !== requestGenerationRef.current) return;
 				if (batch == null) {
-					if (catchUp) retryCursor.current = { sinceId: start };
-					else setAutoFetchNewerPaused(true);
+					if (catchUp) {
+						retryCursor.current = { sinceId: start };
+						setHasCatchUpGap(true);
+					} else {
+						setAutoFetchNewerPaused(true);
+					}
 					return;
 				}
 				apiRes.push(...batch);
@@ -716,7 +731,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				// Once the queue is full, also fetch the latest window so older notes remain pageable.
 				sinceId = page * limit >= MAX_QUEUE_ITEMS ? undefined : next;
 			}
-			if (catchUp) retryCursor.current = null;
+			if (catchUp) {
+				retryCursor.current = null;
+				setHasCatchUpGap(false);
+			}
 			if (apiRes.length === 0) {
 				setAutoFetchNewerPaused(false);
 				setCanFetchNewerSync(false);
@@ -832,7 +850,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		if (fetchingRef.current || errorRef.current || itemsRef.current.length === 0) return;
 		const cfg = configRef.current;
 		const resolved = typeof cfg.params === 'function' ? cfg.params() : cfg.params;
-		const slotKey = buildPaginatorSlotKey(cfg.endpoint, resolved);
+		const slotKey = buildPaginatorSlotKey(cfg.endpoint, resolved, cfg.initialDirection ?? 'older', cfg.initialId ?? null);
 		writePaginatorHistorySnapshot<T>(targetHistoryKey, slotKey, {
 			items: itemsRef.current,
 			aheadQueueItems: aheadQueueRef.current,
@@ -878,26 +896,37 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			if (liveHKey != null && liveHKey === activeHistoryKeyRef.current) {
 				const cfg = configRef.current;
 				const resolved = typeof cfg.params === 'function' ? cfg.params() : cfg.params;
-				const cached = readPaginatorHistorySnapshot<T>(liveHKey, buildPaginatorSlotKey(cfg.endpoint, resolved));
+				const cached = readPaginatorHistorySnapshot<T>(
+					liveHKey,
+					buildPaginatorSlotKey(cfg.endpoint, resolved, cfg.initialDirection ?? 'older', cfg.initialId ?? null),
+				);
 				if (cached) {
 					setItemsSync(cached.items);
 					setQueueSync(cached.aheadQueueItems);
 					setCanFetchOlderSync(cached.canFetchOlder);
 					setCanFetchNewerSync(cached.canFetchNewer);
 					rawOldestCursorRef.current = cached.rawOldestCursor ?? null;
+					let mutatedReactiveDep = false;
 					if (cached.order != null && cached.order !== orderRef.current) {
 						orderRef.current = cached.order;
 						initialDirectionRef.current = cached.order === 'oldest' ? 'newer' : 'older';
 						setOrderState(cached.order);
+						mutatedReactiveDep = true;
 					}
 					if (cached.initialDate !== undefined && cached.initialDate !== initialDateRef.current) {
 						initialDateRef.current = cached.initialDate;
 						setInitialDateState(cached.initialDate);
+						mutatedReactiveDep = true;
 					}
 					if (cached.searchQuery !== undefined && cached.searchQuery !== searchQueryRef.current) {
 						searchQueryRef.current = cached.searchQuery;
 						setSearchQueryState(cached.searchQuery);
+						mutatedReactiveDep = true;
 					}
+					if (mutatedReactiveDep) {
+						resumed.current = true;
+					}
+					setResumedFromHistory(true);
 					setError(false);
 					setFetchingSync(false);
 					return;
@@ -936,6 +965,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		fetchingOlder,
 		autoFetchOlderPaused,
 		autoFetchNewerPaused,
+		resumedFromHistory,
+		hasCatchUpGap,
 		error,
 		canFetchOlder,
 		canFetchNewer,

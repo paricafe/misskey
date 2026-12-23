@@ -175,6 +175,17 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 	const { atTop, paused, recover, syncing, show } = usePakkiTimelineRecovery(
 		rootElRef, paginatorRef, descriptor.enabled, realtimeEnabled, channelKey + paramsKey, !!snapshot?.animation,
 	);
+	const didResumeRecoverRef = useRef(false);
+
+	useEffect(() => {
+		if (!paginator.resumedFromHistory) {
+			didResumeRecoverRef.current = false;
+			return;
+		}
+		if (didResumeRecoverRef.current) return;
+		didResumeRecoverRef.current = true;
+		recover();
+	}, [paginator.resumedFromHistory, recover]);
 
 	useEffect(() => {
 		if (!realtimeEnabled) return;

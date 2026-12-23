@@ -189,7 +189,10 @@ export function PakkiNotesTimeline({
 				}, pakkiI18n.ts.retry),
 			);
 		}
-		if (entries.length === 0) {
+		const isLoadingNewer = direction === 'up' ? paginator.order === 'newest' : paginator.order === 'oldest';
+		const canContinuePaging = paginator.items.length > 0
+			&& (isLoadingNewer ? paginator.canFetchNewer : paginator.canFetchOlder);
+		if (entries.length === 0 && !canContinuePaging) {
 			return h(PakkiResult, {
 				type: 'empty',
 				emptyIcon: 'notes',

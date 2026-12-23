@@ -157,6 +157,9 @@ export function PakkiStreamingNotificationsTimeline({
 		isPakkiUi && !!snapshot?.animation && !paginator.fetching && !paginator.error, true);
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
+	const resumeCatchUpPendingRef = useRef(false);
+	const pendingReadAfterCatchUpRef = useRef(false);
+	const didResumeCatchUpRef = useRef(false);
 
 	const isTop = useCallback((): boolean => {
 		const container = scrollContainerRef.current;
@@ -164,7 +167,40 @@ export function PakkiStreamingNotificationsTimeline({
 		if (container == null || rootEl == null) return true;
 		const tlTop = rootEl.offsetTop - container.offsetTop;
 		return container.scrollTop <= tlTop;
-	}, []);
+	}, [rootElRef]);
+
+	useEffect(() => {
+		if (!paginator.resumedFromHistory) {
+			didResumeCatchUpRef.current = false;
+			return undefined;
+		}
+		if (didResumeCatchUpRef.current) return undefined;
+		didResumeCatchUpRef.current = true;
+		resumeCatchUpPendingRef.current = true;
+		let cancelled = false;
+		void paginatorRef.current.fetchNewer({
+			catchUp: true,
+			toQueue: () => !isTop(),
+		}).finally(() => {
+			resumeCatchUpPendingRef.current = false;
+			if (
+				!cancelled
+				&& pendingReadAfterCatchUpRef.current
+				&& !paginatorRef.current.hasCatchUpGap
+				&& realtimeModeRef.current
+				&& typeof window !== 'undefined'
+				&& window.document.visibilityState === 'visible'
+			) {
+				pendingReadAfterCatchUpRef.current = false;
+				sendPakkiStream('readNotification');
+			}
+		});
+		return () => {
+			cancelled = true;
+			resumeCatchUpPendingRef.current = false;
+			pendingReadAfterCatchUpRef.current = false;
+		};
+	}, [isTop, paginator.resumedFromHistory]);
 
 	const releaseQueue = useCallback(() => {
 		paginatorRef.current.releaseQueue();
@@ -239,7 +275,11 @@ export function PakkiStreamingNotificationsTimeline({
 				: false;
 			if (isMuted || (typeof window !== 'undefined' && window.document.visibilityState === 'visible')) {
 				if (realtimeModeRef.current) {
-					sendPakkiStream('readNotification');
+					if (resumeCatchUpPendingRef.current || paginatorRef.current.hasCatchUpGap) {
+						pendingReadAfterCatchUpRef.current = true;
+					} else {
+						sendPakkiStream('readNotification');
+					}
 				}
 			}
 			if (!isMuted) {

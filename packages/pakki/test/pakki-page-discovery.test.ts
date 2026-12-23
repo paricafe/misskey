@@ -1164,5 +1164,89 @@ describe('Pakki Discovery Pages', () => {
 				window.history.replaceState(prevState, '');
 			}
 		});
+
+		it('preserves multi-page search snapshot on Back when non-default Oldest sort was active', async () => {
+			const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
+			const prevState = window.history.state;
+			clearPakkiPaginatorHistoryCache();
+
+			let searchCalls = 0;
+			installApiMock((endpoint, params) => {
+				if (endpoint === 'notes/search') {
+					searchCalls += 1;
+					if (params?.sinceId === '0') {
+						return Array.from({ length: 10 }, (_, idx) => makeNote({
+							id: `so-${String(idx + 1).padStart(2, '0')}`,
+							text: `Oldest search #${idx + 1}`,
+						}));
+					}
+					if (params?.sinceId === 'so-10') {
+						return Array.from({ length: 10 }, (_, idx) => makeNote({
+							id: `so-${String(idx + 11).padStart(2, '0')}`,
+							text: `Oldest search #${idx + 11}`,
+						}));
+					}
+					return Array.from({ length: 10 }, (_, idx) => makeNote({
+						id: `sn-${String(40 - idx).padStart(2, '0')}`,
+						text: `Newest search #${40 - idx}`,
+					}));
+				}
+				return [];
+			});
+
+			const searchHistoryKey = '/search?q=cat#hist-oldest';
+			window.history.replaceState({ pakkiKey: searchHistoryKey, pakkiNavIdx: 1 }, '');
+			const { bridge } = makeTestBridge({ fullPath: '/search?q=cat', enableInfiniteScroll: false });
+
+			try {
+				const container = mount(withProviders(createElement(PakkiSearchPage), bridge));
+				const root = roots.at(-1)!;
+				await flushMicrotasks();
+				expect(searchCalls).toBe(1);
+
+				const sortCombo = container.querySelector<HTMLElement>('[data-pakki-pagination-control] [role="combobox"]')!;
+				expect(sortCombo).not.toBeNull();
+				await act(async () => {
+					sortCombo.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+				});
+				await flushMicrotasks();
+
+				const oldestOpt = Array.from(window.document.querySelectorAll<HTMLElement>('[role="option"]'))
+					.find((el) => /oldest/i.test((el.textContent ?? '').trim()));
+				expect(oldestOpt).toBeDefined();
+				await act(async () => {
+					oldestOpt?.click();
+				});
+				await flushMicrotasks();
+				expect(searchCalls).toBe(2);
+
+				const moreBtn = container.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel] button')!;
+				await act(async () => {
+					moreBtn.click();
+				});
+				await flushMicrotasks();
+				expect(searchCalls).toBe(3);
+				expect(container.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('20');
+
+				act(() => {
+					window.dispatchEvent(new window.Event('pakki:before-history-save'));
+					window.history.replaceState({ pakkiKey: '/notes/so-15#detail', pakkiNavIdx: 2 }, '');
+					root.render(createElement('div', null, 'detail'));
+				});
+
+				act(() => {
+					window.history.replaceState({ pakkiKey: searchHistoryKey, pakkiNavIdx: 1 }, '');
+					root.render(withProviders(createElement(PakkiSearchPage), bridge));
+				});
+				await flushMicrotasks();
+
+				expect(searchCalls).toBe(3);
+				expect(container.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('20');
+				expect(container.querySelector('[data-pakki-pagination-control] [role="combobox"]')?.textContent).toMatch(/oldest/i);
+			} finally {
+				clearPakkiPaginatorHistoryCache();
+				window.history.replaceState(prevState, '');
+			}
+		});
 	});
 });

@@ -161,7 +161,7 @@ export function useScrollPositionKeeper(
 				container: el,
 				root: el,
 				axis: savedAxis,
-				stickyInsetStart: savedAxis === 'column-reverse' ? halfHeight : 0,
+				stickyInsetStart: 0,
 				stickyInsetEnd: savedAxis === 'normal' ? halfHeight : 0,
 			});
 			if (captured != null) {
@@ -299,7 +299,18 @@ export function useScrollPositionKeeper(
 	onActivated(() => {
 		active = true;
 		if (boundToMainHistory) {
-			instanceHistoryKey = buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath());
+			const nextKey = buildClassicHistoryScrollKey(getClassicSessionNavIdx(), injectedRouter.getCurrentFullPath());
+			if (nextKey !== instanceHistoryKey) {
+				instanceHistoryKey = nextKey;
+				const persisted = getClassicHistoryScroll(nextKey);
+				anchorId = persisted?.anchorId ?? null;
+				anchorContainerLocalY = persisted?.anchorLocalY ?? 0;
+				savedScrollTop = persisted?.scrollTop ?? 0;
+				savedAxis = persisted?.axis ?? resolveAxis(scrollContainerRef.value, options);
+				if (persisted == null && scrollContainerRef.value) {
+					scrollContainerRef.value.scrollTop = 0;
+				}
+			}
 		}
 		runRestoreSequence();
 	});
