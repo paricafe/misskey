@@ -36,8 +36,26 @@ export function getScrollPosition(el: HTMLElement | null): number {
 	return container == null ? window.scrollY : container.scrollTop;
 }
 
+function getElementContentTop(el: HTMLElement, container: HTMLElement | null): number {
+	if (container != null) {
+		if (el === container) return 0;
+		const containerRect = container.getBoundingClientRect();
+		const elRect = el.getBoundingClientRect();
+		if (containerRect.height > 0 || elRect.height > 0 || elRect.top !== containerRect.top) {
+			return Math.max(0, elRect.top - (containerRect.top + container.clientTop) + container.scrollTop);
+		}
+		return Math.max(0, el.offsetTop - container.offsetTop);
+	}
+	if (el.tagName === 'HTML' || el.tagName === 'BODY') return 0;
+	const elRect = el.getBoundingClientRect();
+	if (elRect.height > 0 || elRect.top !== 0) {
+		return Math.max(0, elRect.top + window.scrollY);
+	}
+	return Math.max(0, el.offsetTop);
+}
+
 export function onScrollTop(el: HTMLElement, cb: (topVisible: boolean) => unknown, tolerance = 1, once = false) {
-	const firstTopVisible = isHeadVisible(el);
+	const firstTopVisible = isHeadVisible(el, tolerance);
 	if (el.isConnected && firstTopVisible) {
 		cb(firstTopVisible);
 		if (once) return null;
@@ -74,7 +92,7 @@ export function onScrollBottom(el: HTMLElement, cb: () => unknown, tolerance = 1
 	const containerOrWindow = container ?? window;
 	const onScroll = () => {
 		if (!el.isConnected) return;
-		if (isTailVisible(el, 1, container)) {
+		if (isTailVisible(el, tolerance, container)) {
 			cb();
 			if (once) removeListener();
 		}
@@ -106,11 +124,12 @@ export function scrollToBottom(
 	options: ScrollToOptions = {},
 	container = getScrollContainer(el),
 ) {
+	const contentBottom = getElementContentTop(el, container) + el.scrollHeight;
 	if (container) {
-		container.scroll({ top: el.scrollHeight - container.clientHeight + getStickyTop(el, container) || 0, ...options });
+		container.scroll({ top: Math.max(0, contentBottom - container.clientHeight + getStickyTop(el, container)), ...options });
 	} else {
 		window.scroll({
-			top: (el.scrollHeight - window.innerHeight + getStickyTop(el, container) + (window.innerWidth <= 500 ? 96 : 0)) || 0,
+			top: Math.max(0, contentBottom - window.innerHeight + getStickyTop(el, container) + (window.innerWidth <= 500 ? 96 : 0)),
 			...options,
 		});
 	}
@@ -122,8 +141,9 @@ export function isHeadVisible(el: HTMLElement, tolerance = 1): boolean {
 }
 
 export function isTailVisible(el: HTMLElement, tolerance = 1, container = getScrollContainer(el)) {
-	if (container) return el.scrollHeight <= container.clientHeight + Math.abs(container.scrollTop) + tolerance;
-	return el.scrollHeight <= window.innerHeight + window.scrollY + tolerance;
+	const contentBottom = getElementContentTop(el, container) + el.scrollHeight;
+	if (container) return contentBottom <= container.clientHeight + Math.abs(container.scrollTop) + tolerance;
+	return contentBottom <= window.innerHeight + window.scrollY + tolerance;
 }
 
 export function getBodyScrollHeight() {

@@ -1,0 +1,165 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+	captureVisibleDomAnchor,
+	computeAnchorScrollDelta,
+	isPinnedAtAxisOrigin,
+} from '@@/js/dom-scroll-anchor.js';
+
+const cleanupNodes: HTMLElement[] = [];
+
+afterEach(() => {
+	while (cleanupNodes.length > 0) {
+		cleanupNodes.pop()?.remove();
+	}
+	vi.restoreAllMocks();
+});
+
+function mockRect(el: HTMLElement, getRect: () => { top: number; height: number; width?: number }) {
+	vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() => {
+		const { top, height, width = 360 } = getRect();
+		return {
+			x: 0,
+			y: top,
+			top,
+			bottom: top + height,
+			left: 0,
+			right: width,
+			width,
+			height,
+			toJSON: () => ({}),
+		} as DOMRect;
+	});
+}
+
+describe('dom-scroll-anchor', () => {
+	test('skips 0x0 hidden nodes and sticky-header-occluded tops to lock the first visible reading row', () => {
+		const container = window.document.createElement('div');
+		Object.defineProperty(container, 'clientTop', { value: 0 });
+		Object.defineProperty(container, 'clientHeight', { value: 600 });
+		container.scrollTop = 400;
+		mockRect(container, () => ({ top: 20, height: 600 }));
+
+		const root = window.document.createElement('div');
+		container.appendChild(root);
+		window.document.body.appendChild(container);
+		cleanupNodes.push(container);
+
+		const heights = new Map<string, number>([
+			['occluded', 140],
+			['reading', 180],
+			['hidden-tile', 0],
+		]);
+
+		const occluded = window.document.createElement('div');
+		occluded.setAttribute('data-scroll-anchor', 'occluded');
+		const reading = window.document.createElement('div');
+		reading.setAttribute('data-scroll-anchor', 'reading');
+		const hiddenTile = window.document.createElement('div');
+		hiddenTile.setAttribute('data-scroll-anchor', 'hidden-tile');
+		root.append(occluded, reading, hiddenTile);
+
+		mockRect(occluded, () => ({ top: 440 - container.scrollTop, height: heights.get('occluded')! }));
+		mockRect(reading, () => ({ top: 440 + heights.get('occluded')! - container.scrollTop, height: heights.get('reading')! }));
+		mockRect(hiddenTile, () => ({ top: 0, height: 0, width: 0 }));
+
+		const opts = { container, root, stickyInsetStart: 56 };
+		const captured = captureVisibleDomAnchor(opts);
+		expect(captured).toEqual({ id: 'reading', visualOffset: 104 });
+
+		heights.set('occluded', 250);
+		const delta = computeAnchorScrollDelta(opts, captured);
+		expect(delta).toBe(110);
+
+		container.scrollTop += delta;
+		expect(computeAnchorScrollDelta(opts, captured)).toBe(0);
+	});
+
+	test('prefers leaf sub-note anchors inside an outer thread card row when ancestors expand above', () => {
+		const container = window.document.createElement('div');
+		Object.defineProperty(container, 'clientTop', { value: 0 });
+		Object.defineProperty(container, 'clientHeight', { value: 500 });
+		container.scrollTop = 300;
+		mockRect(container, () => ({ top: 0, height: 500 }));
+
+		const root = window.document.createElement('div');
+		const outerThreadRow = window.document.createElement('div');
+		outerThreadRow.setAttribute('data-scroll-anchor', 'head-note');
+
+		const headSubNote = window.document.createElement('article');
+		headSubNote.setAttribute('data-scroll-anchor', 'head-note');
+		const replySubNote = window.document.createElement('article');
+		replySubNote.setAttribute('data-scroll-anchor', 'reply-3');
+
+		outerThreadRow.append(headSubNote, replySubNote);
+		root.appendChild(outerThreadRow);
+		container.appendChild(root);
+		window.document.body.appendChild(container);
+		cleanupNodes.push(container);
+
+		let insertedAncestorHeight = 0;
+		mockRect(outerThreadRow, () => ({
+			top: 100 - container.scrollTop,
+			height: 240 + insertedAncestorHeight + 200,
+		}));
+		mockRect(headSubNote, () => ({
+			top: 100 - container.scrollTop,
+			height: 240,
+		}));
+		mockRect(replySubNote, () => ({
+			top: 340 + insertedAncestorHeight - container.scrollTop,
+			height: 200,
+		}));
+
+		const opts = { container, root, stickyInsetStart: 0 };
+		const anchor = captureVisibleDomAnchor(opts);
+		expect(anchor).toEqual({ id: 'reply-3', visualOffset: 40 });
+
+		insertedAncestorHeight = 165;
+		const delta = computeAnchorScrollDelta(opts, anchor);
+		expect(delta).toBe(165);
+		container.scrollTop += delta;
+		expect(computeAnchorScrollDelta(opts, anchor)).toBe(0);
+	});
+
+	test('computes negative scrollTop compensation for column-reverse chat history when new message arrives', () => {
+		const container = window.document.createElement('div');
+		Object.defineProperty(container, 'clientTop', { value: 0 });
+		Object.defineProperty(container, 'clientHeight', { value: 500 });
+		container.scrollTop = -800;
+		mockRect(container, () => ({ top: 0, height: 500 }));
+
+		const root = window.document.createElement('div');
+		const historyMsg = window.document.createElement('div');
+		historyMsg.setAttribute('data-scroll-anchor', 'msg-old');
+		root.appendChild(historyMsg);
+		container.appendChild(root);
+		window.document.body.appendChild(container);
+		cleanupNodes.push(container);
+
+		expect(isPinnedAtAxisOrigin(container, 'column-reverse')).toBe(false);
+
+		let bottomAddedHeight = 0;
+		mockRect(historyMsg, () => {
+			const distanceAboveBottom = 1000 + bottomAddedHeight;
+			const contentBottomOnScreen = 500 - container.scrollTop;
+			const msgBottom = contentBottomOnScreen - distanceAboveBottom;
+			return { top: msgBottom - 60, height: 60 };
+		});
+
+		const opts = { container, root, axis: 'column-reverse' as const };
+		const anchor = captureVisibleDomAnchor(opts);
+		expect(anchor).toEqual({ id: 'msg-old', visualOffset: 240 });
+
+		bottomAddedHeight = 80;
+		const delta = computeAnchorScrollDelta(opts, anchor);
+		expect(delta).toBe(-80);
+		container.scrollTop += delta;
+		expect(container.scrollTop).toBe(-880);
+		expect(computeAnchorScrollDelta(opts, anchor)).toBe(0);
+	});
+});
