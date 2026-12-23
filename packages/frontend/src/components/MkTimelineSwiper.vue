@@ -900,7 +900,7 @@ defineExpose({
 	position: relative;
 	overflow-x: clip;
 	overflow-y: scroll;
-	overscroll-behavior: contain;
+	overscroll-behavior: contain none;
 	background: var(--MI_THEME-bg);
 }
 

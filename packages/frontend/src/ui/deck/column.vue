@@ -486,7 +486,7 @@ function onDrop(ev: DragEvent) {
 	height: calc(100% - var(--deckColumnHeaderHeight));
 	overflow-y: auto;
 	overflow-x: clip;
-	overscroll-behavior-y: contain;
+	overscroll-behavior-y: none;
 	box-sizing: border-box;
 	container-type: size;
 	background-color: var(--MI_THEME-bg);

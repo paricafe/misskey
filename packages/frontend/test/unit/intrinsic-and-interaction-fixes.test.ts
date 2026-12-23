@@ -4,9 +4,11 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createApp, h, nextTick, ref } from 'vue';
+import { createApp, h, nextTick, ref, withDirectives } from 'vue';
 import MkSwiper from '@/components/MkSwiper.vue';
 import MkMediaList from '@/components/MkMediaList.vue';
+import MkVirtualList from '@/components/MkVirtualList.vue';
+import { appearDirective } from '@/directives/appear.js';
 import { focusOrScroll } from '@/utility/focus.js';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { prefer } from '@/preferences.js';
@@ -166,5 +168,134 @@ describe('PR-6 intrinsic sizing and targeted interaction fixes', () => {
 		audioMount.app.unmount();
 
 		prefer.s.mediaListWithOneImageAppearance = prevAppearance;
+	});
+
+	test('appearDirective binds IntersectionObserver root to enclosing scroll container with 260px margin and detaches on null update', async () => {
+		const createdObservers: Array<{
+			options: IntersectionObserverInit | undefined;
+			observed: Set<Element>;
+			trigger: (target: Element, isIntersecting: boolean) => void;
+		}> = [];
+
+		class RecordingIntersectionObserver {
+			public observed = new Set<Element>();
+			constructor(
+				private cb: IntersectionObserverCallback,
+				public options?: IntersectionObserverInit,
+			) {
+				createdObservers.push({
+					options,
+					observed: this.observed,
+					trigger: (target: Element, isIntersecting: boolean) => {
+						this.cb([{ target, isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+					},
+				});
+			}
+			public observe(el: Element): void {
+				this.observed.add(el);
+			}
+			public unobserve(el: Element): void {
+				this.observed.delete(el);
+			}
+			public disconnect(): void {
+				this.observed.clear();
+			}
+		}
+
+		vi.stubGlobal('IntersectionObserver', RecordingIntersectionObserver);
+
+		const scrollHost = window.document.createElement('div');
+		scrollHost.style.overflowY = 'scroll';
+		window.document.body.appendChild(scrollHost);
+		mountedHosts.push(scrollHost);
+
+		const enabled = ref(true);
+		const onAppear = vi.fn();
+
+		const app = createApp({
+			render: () => withDirectives(
+				h('div', { 'data-sentinel': 'true' }),
+				[[appearDirective, enabled.value ? onAppear : null]],
+			),
+		});
+		app.mount(scrollHost);
+		await nextTick();
+
+		const sentinel = scrollHost.querySelector<HTMLElement>('[data-sentinel="true"]')!;
+		expect(createdObservers).toHaveLength(1);
+		expect(createdObservers[0]?.options?.root).toBe(scrollHost);
+		expect(createdObservers[0]?.options?.rootMargin).toBe('260px 0px');
+		expect(createdObservers[0]?.observed.has(sentinel)).toBe(true);
+
+		createdObservers[0]!.trigger(sentinel, true);
+		expect(onAppear).toHaveBeenCalledTimes(1);
+
+		enabled.value = false;
+		await nextTick();
+		expect(createdObservers[0]?.observed.has(sentinel)).toBe(false);
+
+		app.unmount();
+		vi.unstubAllGlobals();
+	});
+
+	test('MkVirtualList does not apply stale intra-frame sub-anchor scroll delta on pure tail append', async () => {
+		const rafQueue: FrameRequestCallback[] = [];
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			rafQueue.push(cb);
+			return rafQueue.length;
+		});
+
+		const scrollHost = window.document.createElement('div');
+		scrollHost.style.overflowY = 'scroll';
+		Object.defineProperty(scrollHost, 'clientHeight', { value: 400 });
+		Object.defineProperty(scrollHost, 'clientTop', { value: 0 });
+		window.document.body.appendChild(scrollHost);
+		mountedHosts.push(scrollHost);
+
+		let currentScrollTop = 200;
+		Object.defineProperty(scrollHost, 'scrollTop', {
+			configurable: true,
+			get: () => currentScrollTop,
+			set: (v: number) => {
+				currentScrollTop = v;
+			},
+		});
+		vi.spyOn(scrollHost, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 400));
+
+		const items = ref(Array.from({ length: 5 }, (_, idx) => ({ id: `row-${idx}` })));
+		const app = createApp({
+			render: () => h(MkVirtualList as any, { items: items.value, estimatedHeight: 200 }, {
+				default: ({ item }: { item: { id: string } }) => h('div', { 'data-scroll-anchor': `inner-${item.id}` }, item.id),
+			}),
+		});
+		app.mount(scrollHost);
+		await nextTick();
+
+		const listRoot = scrollHost.querySelector<HTMLElement>('[data-virtual-list]')!;
+		vi.spyOn(listRoot, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -currentScrollTop, 400, 2000));
+		for (const [idx, rowEl] of Array.from(listRoot.querySelectorAll<HTMLElement>('[data-virtual-item]')).entries()) {
+			vi.spyOn(rowEl, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, idx * 200 - currentScrollTop, 400, 200));
+			const inner = rowEl.querySelector<HTMLElement>('[data-scroll-anchor]');
+			if (inner) {
+				vi.spyOn(inner, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, idx * 200 - currentScrollTop, 400, 200));
+			}
+		}
+
+		currentScrollTop = 260;
+		scrollHost.dispatchEvent(new Event('scroll'));
+		currentScrollTop = 210;
+		scrollHost.dispatchEvent(new Event('scroll'));
+
+		items.value = [
+			...items.value,
+			{ id: 'row-5' },
+			{ id: 'row-6' },
+			{ id: 'row-7' },
+		];
+		await nextTick();
+		await nextTick();
+
+		expect(currentScrollTop).toBe(210);
+		app.unmount();
 	});
 });

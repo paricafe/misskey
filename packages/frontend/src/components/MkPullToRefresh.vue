@@ -76,13 +76,20 @@ function getScreenY(event: TouchEvent | MouseEvent | PointerEvent): number {
 function lockDownScroll() {
 	if (scrollEl == null) return;
 	scrollEl.style.touchAction = 'pan-x pan-down pinch-zoom';
-	scrollEl.style.overscrollBehavior = 'auto none';
+	scrollEl.style.overscrollBehavior = 'contain none';
 }
 
 function unlockDownScroll() {
 	if (scrollEl == null) return;
-	scrollEl.style.touchAction = 'auto';
-	scrollEl.style.overscrollBehavior = 'auto contain';
+	scrollEl.style.touchAction = '';
+	scrollEl.style.overscrollBehavior = 'contain none';
+}
+
+function clearScrollLockStyles() {
+	if (scrollEl == null) return;
+	scrollEl.style.touchAction = '';
+	scrollEl.style.overscrollBehavior = '';
+	scrollEl = null;
 }
 
 function cancelReleaseRaf(): void {
@@ -337,7 +344,7 @@ onUnmounted(() => {
 	stopMouseDrag();
 	stopTouchDrag();
 	cancelReleaseRaf();
-	unlockDownScroll();
+	clearScrollLockStyles();
 	if (attachedRootEl) {
 		attachedRootEl.removeEventListener('mousedown', moveStartByMouse);
 		attachedRootEl.removeEventListener('touchstart', moveStartByTouch);

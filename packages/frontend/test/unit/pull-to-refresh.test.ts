@@ -174,4 +174,35 @@ describe('MkPullToRefresh', () => {
 			scrollHost.remove();
 		}
 	});
+
+	test('keeps vertical overscroll disabled when scrolled away from top and clears inline styles on unmount', async () => {
+		const scrollHost = document.createElement('div');
+		scrollHost.style.overflowY = 'auto';
+		scrollHost.scrollTop = 0;
+		document.body.appendChild(scrollHost);
+
+		const app = createApp({
+			render: () => h(MkPullToRefresh, { refresher: vi.fn(async () => {}) }, {
+				default: () => h('div', { 'data-content': 'true' }, 'Body'),
+			}),
+		});
+		app.mount(scrollHost);
+		await nextTick();
+
+		try {
+			const rootEl = scrollHost.firstElementChild as HTMLElement;
+			expect(scrollHost.style.overscrollBehavior).toBe('contain none');
+
+			scrollHost.scrollTop = 480;
+			rootEl.dispatchEvent(makeTouchEvent('touchstart', 300));
+			rootEl.dispatchEvent(new Event('touchend'));
+			expect(scrollHost.style.overscrollBehavior).toBe('contain none');
+			expect(scrollHost.style.touchAction).toBe('');
+		} finally {
+			app.unmount();
+			expect(scrollHost.style.overscrollBehavior).toBe('');
+			expect(scrollHost.style.touchAction).toBe('');
+			scrollHost.remove();
+		}
+	});
 });

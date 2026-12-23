@@ -454,6 +454,10 @@ watch(() => props.items, (items, previous = []) => {
 	}
 
 	if (sameIds) {
+		if (active && scrollDirty) {
+			scrollDirty = false;
+			updateViewport();
+		}
 		if (active && !props.reversed && !isAnchoringSuppressed() && lastSubAnchor != null && rootEl.value != null) {
 			const capturedSub = lastSubAnchor;
 			nextTick(() => {
@@ -501,6 +505,19 @@ watch(() => props.items, (items, previous = []) => {
 		}
 		cancelAnimations();
 	}
+	if (active && scrollDirty) {
+		scrollDirty = false;
+		updateViewport();
+	}
+	let isPureTailAppend = previous.length > 0 && items.length > previous.length;
+	if (isPureTailAppend) {
+		for (let i = 0; i < previous.length; i++) {
+			if (items[i]?.id !== previous[i]?.id) {
+				isPureTailAppend = false;
+				break;
+			}
+		}
+	}
 	const savedSubAnchor = lastSubAnchor;
 	changeLayout(() => {
 		layout.update(ids);
@@ -508,7 +525,7 @@ watch(() => props.items, (items, previous = []) => {
 	});
 	recordEstimatedRange(range.value.start);
 
-	if (active && !props.reversed && !isAnchoringSuppressed() && savedSubAnchor != null) {
+	if (active && !props.reversed && !isPureTailAppend && !isAnchoringSuppressed() && savedSubAnchor != null) {
 		nextTick(() => {
 			if (!active || !rootEl.value || isAnchoringSuppressed()) return;
 			const stickyTop = getStickyTop(rootEl.value, scrollContainer);

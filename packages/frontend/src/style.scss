@@ -309,14 +309,14 @@ rt {
 	container-type: size;
 	contain: strict;
 	overflow: auto;
-	overscroll-behavior: contain;
+	overscroll-behavior: contain none;
 }
 
 ._pageScrollable {
 	height: 100%;
 	overflow: clip;
 	overflow-y: scroll;
-	overscroll-behavior: contain;
+	overscroll-behavior: contain none;
 
 	background: var(--MI_THEME-bg);
 }
@@ -325,7 +325,7 @@ rt {
 	height: 100%;
 	overflow: clip;
 	overflow-y: scroll;
-	overscroll-behavior: contain;
+	overscroll-behavior: contain none;
 	display: flex;
 	flex-direction: column-reverse;
 }
