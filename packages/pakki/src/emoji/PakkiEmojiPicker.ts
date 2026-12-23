@@ -72,9 +72,23 @@ export type PakkiEmojiPickerProps = {
 
 const EMPTY_EMOJI_LIST: string[] = [];
 const EMPTY_DISABLED_SET: ReadonlySet<string> = new Set();
-const INITIAL_RANDOM_BATCH = 20;
-const APPEND_RANDOM_BATCH = 16;
+const INITIAL_RANDOM_BATCH = 32;
+const APPEND_RANDOM_BATCH = 24;
+const MAX_RANDOM_APPEND_BATCH = 48;
+const RANDOM_VISIBLE_PRIORITY_COUNT = 8;
+const RANDOM_LOOKAHEAD_MIN_PX = 720;
+const RANDOM_LOOKAHEAD_VIEWPORTS = 2.75;
 const MAX_RANDOM_SESSION_ITEMS = 1200;
+
+function computeRandomLookaheadCount(sl: number, cw: number, sw: number, currentCount: number): number {
+	if (cw <= 0 || sw <= 0) return 0;
+	const lookaheadPx = Math.max(RANDOM_LOOKAHEAD_MIN_PX, cw * RANDOM_LOOKAHEAD_VIEWPORTS);
+	const remainingPx = sw - (sl + cw);
+	if (remainingPx >= lookaheadPx) return 0;
+	const estItemWidth = Math.max(32, sw / Math.max(1, currentCount));
+	const deficitItems = Math.ceil((lookaheadPx - remainingPx) / estItemWidth);
+	return Math.min(MAX_RANDOM_APPEND_BATCH, Math.max(APPEND_RANDOM_BATCH, deficitItems + 8));
+}
 
 function isMobileOrTouchEnvironment(viewport?: PakkiViewportMode): boolean {
 	if (viewport === 'mobile') return true;
@@ -236,10 +250,11 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		const sw = track.scrollWidth;
 		setRandomFadeLeft(Math.round(Math.min(1, sl / 26) * 30));
 		setRandomCanScrollPrev(sl > 6);
-		if (cw > 0 && sw > 0 && sw - (sl + cw) < Math.max(180, cw * 0.75)) {
-			appendRandomEmojis();
+		const needed = computeRandomLookaheadCount(sl, cw, sw, randomEmojis.length);
+		if (needed > 0) {
+			appendRandomEmojis(needed);
 		}
-	}, [appendRandomEmojis]);
+	}, [appendRandomEmojis, randomEmojis.length]);
 
 	const handleRandomTrackScroll = useCallback(() => {
 		if (randomScrollRafRef.current != null || typeof window === 'undefined') return;
@@ -247,7 +262,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	}, [syncRandomTrackScrollState]);
 
 	const handleRandomItemFocus = useCallback((idx: number) => {
-		if (idx >= randomEmojis.length - 4) {
+		if (idx >= randomEmojis.length - 12) {
 			appendRandomEmojis();
 		}
 	}, [appendRandomEmojis, randomEmojis.length]);
@@ -255,9 +270,13 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const scrollRandomTrack = useCallback((direction: -1 | 1) => {
 		const track = randomTrackElRef.current;
 		if (!track) return;
-		const step = Math.max(120, Math.round(track.clientWidth * 0.65));
-		if (direction > 0 && track.scrollWidth - (track.scrollLeft + track.clientWidth) < step + 180) {
-			appendRandomEmojis();
+		const cw = track.clientWidth;
+		const step = Math.max(120, Math.round(cw * 0.65));
+		if (direction > 0) {
+			const needed = computeRandomLookaheadCount(track.scrollLeft + step, cw, track.scrollWidth, randomEmojis.length);
+			if (needed > 0) {
+				appendRandomEmojis(needed);
+			}
 		}
 		const smooth = animationEnabled && !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 		const delta = direction * step;
@@ -488,6 +507,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		emoji: string | Misskey.entities.EmojiSimple | UnicodeEmojiDef,
 		normal: boolean,
 		fallbackToImage: boolean,
+		preloadOpts?: { eager?: boolean; fetchPriority?: 'high' | 'low' },
 	) => {
 		const key = getPakkiEmojiKey(emoji);
 		const isCustom = typeof emoji === 'string' ? emoji.includes(':') : !('char' in emoji);
@@ -497,6 +517,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 				name: key,
 				normal,
 				fallbackToImage,
+				eager: preloadOpts?.eager,
+				fetchPriority: preloadOpts?.fetchPriority,
 				url: resolveCustomEmojiUrl(emoji, customEmojiCatalog.customEmojisMap),
 			});
 		}
@@ -504,6 +526,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			className: styles.emoji,
 			emoji: key,
 			noStyle: false,
+			eager: preloadOpts?.eager,
+			fetchPriority: preloadOpts?.fetchPriority,
 		});
 	};
 
@@ -655,7 +679,10 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 								onMouseEnter: computeButtonTitle,
 								onFocus: () => handleRandomItemFocus(idx),
 								onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => chosen(entry.emoji, ev),
-							}, renderEmojiGlyph(entry.emoji, true, true));
+							}, renderEmojiGlyph(entry.emoji, true, true, {
+								eager: true,
+								fetchPriority: idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined,
+							}));
 						}),
 					),
 					h('button', {

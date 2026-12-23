@@ -35,6 +35,8 @@ export type PakkiEmojiProps = {
 	menuReaction?: boolean | GetEmojiReactionAction;
 	ignoreMuted?: boolean;
 	noStyle?: boolean;
+	eager?: boolean;
+	fetchPriority?: 'high' | 'low';
 	className?: string;
 	style?: CSSProperties;
 };
@@ -45,6 +47,8 @@ export function PakkiEmoji({
 	menuReaction = false,
 	ignoreMuted = false,
 	noStyle = false,
+	eager = false,
+	fetchPriority,
 	className,
 	style,
 }: PakkiEmojiProps) {
@@ -141,7 +145,8 @@ export function PakkiEmoji({
 		src: shouldMute ? '/client-assets/unknown.png'
 			: emojiStyle === 'fluent' || emojiStyle === 'fluentEmoji' ? char2fluentEmojiFilePath(emoji) : char2twemojiFilePath(emoji),
 		alt: emoji,
-		loading: 'lazy',
+		loading: eager ? 'eager' : 'lazy',
+		fetchPriority,
 		decoding: 'async',
 	});
 }
@@ -157,6 +162,8 @@ export type PakkiCustomEmojiProps = {
 	menuReaction?: boolean | GetEmojiReactionAction;
 	fallbackToImage?: boolean;
 	ignoreMuted?: boolean;
+	eager?: boolean;
+	fetchPriority?: 'high' | 'low';
 	className?: string;
 	style?: CSSProperties;
 };
@@ -172,6 +179,8 @@ export function PakkiCustomEmoji({
 	menuReaction = false,
 	fallbackToImage = false,
 	ignoreMuted = false,
+	eager = false,
+	fetchPriority,
 	className,
 	style,
 }: PakkiCustomEmojiProps) {
@@ -319,7 +328,8 @@ export function PakkiCustomEmoji({
 		src: resolvedUrl,
 		alt,
 		title: alt,
-		loading: 'lazy',
+		loading: eager ? 'eager' : 'lazy',
+		fetchPriority,
 		decoding: 'async',
 		draggable: false,
 		onError: () => setErrored(true),

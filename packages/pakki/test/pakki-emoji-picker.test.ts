@@ -1217,14 +1217,21 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		expect(track).not.toBeNull();
 
 		const initialButtons = Array.from(track.querySelectorAll<HTMLButtonElement>('button[data-emoji]'));
-		expect(initialButtons).toHaveLength(20);
+		expect(initialButtons).toHaveLength(32);
 		const initialKeys = initialButtons.map((b) => b.dataset.emoji);
 		expect(initialKeys).not.toContain(':nsfw_hidden:');
 		expect(initialKeys).not.toContain(':muted_hidden:');
 
+		const firstImg = initialButtons[0]!.querySelector('img')!;
+		const aheadImg = initialButtons[10]!.querySelector('img')!;
+		expect(firstImg.getAttribute('loading')).toBe('eager');
+		expect(firstImg.getAttribute('fetchpriority')).toBeNull();
+		expect(aheadImg.getAttribute('loading')).toBe('eager');
+		expect(aheadImg.getAttribute('fetchpriority')).toBe('low');
+
 		Object.defineProperty(track, 'clientWidth', { configurable: true, value: 240 });
-		Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 880 });
-		track.scrollLeft = 580;
+		Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 1440 });
+		track.scrollLeft = 600;
 
 		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
 			cb(16);
@@ -1236,8 +1243,8 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		});
 
 		const expandedButtons = Array.from(track.querySelectorAll<HTMLButtonElement>('button[data-emoji]'));
-		expect(expandedButtons).toHaveLength(36);
-		expect(expandedButtons.slice(0, 20).map((b) => b.dataset.emoji)).toEqual(initialKeys);
+		expect(expandedButtons).toHaveLength(56);
+		expect(expandedButtons.slice(0, 32).map((b) => b.dataset.emoji)).toEqual(initialKeys);
 		expect(track.style.getPropertyValue('--fade-left')).toBe('30px');
 
 		act(() => {
@@ -1250,7 +1257,7 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		});
 		expect(track.scrollLeft).toBe(0);
 		expect(track.style.getPropertyValue('--fade-left')).toBe('0px');
-		expect(track.querySelectorAll('button[data-emoji]')).toHaveLength(20);
+		expect(track.querySelectorAll('button[data-emoji]')).toHaveLength(32);
 
 		act(() => {
 			setPakkiEmojiPickerRuntime({ emojiPickerShowRandom: false });

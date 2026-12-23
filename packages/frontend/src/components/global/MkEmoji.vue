@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <img v-if="viewState.shouldMute" :class="$style.root" src="/client-assets/unknown.png" :alt="props.emoji" loading="lazy" decoding="async" @pointerenter="computeTitle" @click="onClick"/>
-<img v-else-if="!viewState.native" :class="$style.root" :src="viewState.url" :alt="props.emoji" loading="lazy" decoding="async" @pointerenter="computeTitle" @click="onClick"/>
+<img v-else-if="!viewState.native" v-bind="fetchPriorityAttr" :class="$style.root" :src="viewState.url" :alt="props.emoji" :loading="props.eager ? 'eager' : 'lazy'" decoding="async" @pointerenter="computeTitle" @click="onClick"/>
 <span v-else :alt="props.emoji" :role="props.menu ? 'button' : undefined" :tabindex="props.menu ? 0 : undefined" @pointerenter="computeTitle" @click="onClick" @keydown.enter="onClick">{{ viewState.nativeText }}</span>
 </template>
 
@@ -27,7 +27,13 @@ const props = defineProps<{
 	menu?: boolean;
 	menuReaction?: boolean;
 	ignoreMuted?: boolean;
+	eager?: boolean;
+	fetchPriority?: 'high' | 'low';
 }>();
+
+const fetchPriorityAttr = computed<Record<string, string> | undefined>(() => (
+	props.fetchPriority ? { fetchpriority: props.fetchPriority } : undefined
+));
 
 const react = inject(DI.mfmEmojiReactCallback, null);
 

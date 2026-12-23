@@ -101,8 +101,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 								@focus="onRandomItemFocus(idx)"
 								@click="chosen(entry.emoji, $event)"
 							>
-								<MkCustomEmoji v-if="!('char' in entry.emoji)" class="emoji" :name="getKey(entry.emoji)" :normal="true"/>
-								<MkEmoji v-else class="emoji" :emoji="getKey(entry.emoji)" :normal="true"/>
+								<MkCustomEmoji
+									v-if="!('char' in entry.emoji)"
+									class="emoji"
+									:name="getKey(entry.emoji)"
+									:normal="true"
+									:eager="true"
+									:fetchPriority="idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
+								/>
+								<MkEmoji
+									v-else
+									class="emoji"
+									:emoji="getKey(entry.emoji)"
+									:normal="true"
+									:eager="true"
+									:fetchPriority="idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
+								/>
 							</button>
 						</div>
 						<button
@@ -246,8 +260,12 @@ const searchResultUnicode = shallowRef<UnicodeEmojiDef[]>([]);
 const tab = ref<'index' | 'custom' | 'unicode' | 'tags'>('index');
 
 const EMPTY_EMOJI_LIST: string[] = [];
-const INITIAL_RANDOM_BATCH = 20;
-const APPEND_RANDOM_BATCH = 16;
+const INITIAL_RANDOM_BATCH = 32;
+const APPEND_RANDOM_BATCH = 24;
+const MAX_RANDOM_APPEND_BATCH = 48;
+const RANDOM_VISIBLE_PRIORITY_COUNT = 8;
+const RANDOM_LOOKAHEAD_MIN_PX = 720;
+const RANDOM_LOOKAHEAD_VIEWPORTS = 2.75;
 const MAX_RANDOM_SESSION_ITEMS = 1200;
 
 const randomDeck = createRandomEmojiDeck();
@@ -538,6 +556,16 @@ function appendRandomEmojis(count = APPEND_RANDOM_BATCH) {
 	}
 }
 
+function computeRandomLookaheadCount(sl: number, cw: number, sw: number, currentCount: number): number {
+	if (cw <= 0 || sw <= 0) return 0;
+	const lookaheadPx = Math.max(RANDOM_LOOKAHEAD_MIN_PX, cw * RANDOM_LOOKAHEAD_VIEWPORTS);
+	const remainingPx = sw - (sl + cw);
+	if (remainingPx >= lookaheadPx) return 0;
+	const estItemWidth = Math.max(32, sw / Math.max(1, currentCount));
+	const deficitItems = Math.ceil((lookaheadPx - remainingPx) / estItemWidth);
+	return Math.min(MAX_RANDOM_APPEND_BATCH, Math.max(APPEND_RANDOM_BATCH, deficitItems + 8));
+}
+
 function syncRandomTrackScrollState() {
 	randomScrollRaf = null;
 	const track = randomTrackEl.value;
@@ -547,8 +575,9 @@ function syncRandomTrackScrollState() {
 	const sw = track.scrollWidth;
 	randomFadeLeft.value = Math.round(Math.min(1, sl / 26) * 30);
 	randomCanScrollPrev.value = sl > 6;
-	if (cw > 0 && sw > 0 && sw - (sl + cw) < Math.max(180, cw * 0.75)) {
-		appendRandomEmojis();
+	const needed = computeRandomLookaheadCount(sl, cw, sw, randomEmojis.value.length);
+	if (needed > 0) {
+		appendRandomEmojis(needed);
 	}
 }
 
@@ -569,7 +598,7 @@ function onRandomTrackWheel(ev: WheelEvent) {
 }
 
 function onRandomItemFocus(idx: number) {
-	if (idx >= randomEmojis.value.length - 4) {
+	if (idx >= randomEmojis.value.length - 12) {
 		appendRandomEmojis();
 	}
 }
@@ -577,9 +606,13 @@ function onRandomItemFocus(idx: number) {
 function scrollRandomTrack(direction: -1 | 1) {
 	const track = randomTrackEl.value;
 	if (!track) return;
-	const step = Math.max(120, Math.round(track.clientWidth * 0.65));
-	if (direction > 0 && track.scrollWidth - (track.scrollLeft + track.clientWidth) < step + 180) {
-		appendRandomEmojis();
+	const cw = track.clientWidth;
+	const step = Math.max(120, Math.round(cw * 0.65));
+	if (direction > 0) {
+		const needed = computeRandomLookaheadCount(track.scrollLeft + step, cw, track.scrollWidth, randomEmojis.value.length);
+		if (needed > 0) {
+			appendRandomEmojis(needed);
+		}
 	}
 	const smooth = prefer.s.animation && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 	const delta = direction * step;
@@ -1100,7 +1133,7 @@ defineExpose({
 								flex: 0 0 calc(100% / (var(--columns) - 1.45));
 								height: var(--eachSize);
 								padding: 0 3px;
-								contain: layout paint style;
+								contain: layout style;
 								border-radius: 6px;
 								font-size: 24px;
 

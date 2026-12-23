@@ -28,11 +28,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 <span v-else-if="errored">:{{ resolved.name }}:</span>
 <img
 	v-else
+	v-bind="fetchPriorityAttr"
 	:class="[$style.root, { [$style.normal]: normal, [$style.noStyle]: noStyle }]"
 	:src="resolved.url"
 	:alt="resolved.alt"
 	:title="resolved.alt"
-	loading="lazy"
+	:loading="eager ? 'eager' : 'lazy'"
 	decoding="async"
 	draggable="false"
 	@error="errored = true"
@@ -68,7 +69,13 @@ const props = defineProps<{
 	menuReaction?: boolean;
 	fallbackToImage?: boolean;
 	ignoreMuted?: boolean;
+	eager?: boolean;
+	fetchPriority?: 'high' | 'low';
 }>();
+
+const fetchPriorityAttr = computed<Record<string, string> | undefined>(() => (
+	props.fetchPriority ? { fetchpriority: props.fetchPriority } : undefined
+));
 
 const react = inject(DI.mfmEmojiReactCallback, null);
 
