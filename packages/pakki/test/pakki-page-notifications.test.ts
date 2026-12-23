@@ -1127,6 +1127,7 @@ describe('PakkiNotificationItem', () => {
 			});
 
 			holdCatchUp = true;
+			request.mockClear();
 			sendStream.mockClear();
 			act(() => {
 				window.history.replaceState({ pakkiKey: notifHistoryKey, pakkiNavIdx: 1 }, '');
@@ -1139,9 +1140,29 @@ describe('PakkiNotificationItem', () => {
 
 			expect(request).toHaveBeenCalledWith(
 				'i/notifications-grouped',
-				expect.objectContaining({ sinceId: 'n-100' }),
+				expect.objectContaining({ sinceId: 'n-100', markAsRead: false }),
 				expect.anything(),
 			);
+
+			const ptrEl = container.firstElementChild as HTMLElement;
+			const startEv = new window.Event('touchstart', { bubbles: true });
+			Object.defineProperty(startEv, 'touches', { value: [{ screenX: 0, screenY: 100 }] });
+			act(() => {
+				ptrEl.dispatchEvent(startEv);
+			});
+			const moveEv = new window.Event('touchmove', { bubbles: true, cancelable: true });
+			Object.defineProperty(moveEv, 'touches', { value: [{ screenX: 0, screenY: 320 }] });
+			act(() => {
+				window.dispatchEvent(moveEv);
+			});
+			await act(async () => {
+				window.dispatchEvent(new window.Event('touchend', { bubbles: true }));
+				await Promise.resolve();
+			});
+
+			for (const [, callParams] of request.mock.calls) {
+				expect(callParams).toEqual(expect.objectContaining({ markAsRead: false }));
+			}
 
 			act(() => {
 				channels.at(-1)!.emit('notification', {
@@ -1184,6 +1205,7 @@ describe('PakkiNotificationItem', () => {
 				if (failCatchUp) {
 					throw new Error('network down');
 				}
+				await new Promise((resolve) => window.setTimeout(resolve, 25));
 				const groupedFirstPage: Misskey.entities.Notification[] = [];
 				for (let i = 101; i <= 128; i++) {
 					groupedFirstPage.push({
@@ -1205,9 +1227,17 @@ describe('PakkiNotificationItem', () => {
 				return groupedFirstPage;
 			}
 			if (params?.sinceId === 'n-130') {
+				await new Promise((resolve) => window.setTimeout(resolve, 20));
 				return [{
 					id: 'n-131',
 					createdAt: '2026-03-16T12:03:00.000Z',
+					type: 'test',
+				}];
+			}
+			if (params?.untilId === 'n-100') {
+				return [{
+					id: 'n-099',
+					createdAt: '2026-03-16T11:59:00.000Z',
 					type: 'test',
 				}];
 			}
@@ -1220,7 +1250,7 @@ describe('PakkiNotificationItem', () => {
 
 		const notifHistoryKey = '/my/notifications#hist-notif-gap';
 		window.history.replaceState({ pakkiKey: notifHistoryKey, pakkiNavIdx: 1 }, '');
-		const { bridge } = makeTestBridge({ realtimeMode: true });
+		const { bridge } = makeTestBridge({ realtimeMode: true, enableInfiniteScroll: false });
 
 		try {
 			const container = mount(withProviders(
@@ -1273,6 +1303,20 @@ describe('PakkiNotificationItem', () => {
 			});
 			expect(sendStream).not.toHaveBeenCalledWith('readNotification', undefined);
 
+			const loadMoreBtn = container.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel] button');
+			expect(loadMoreBtn).not.toBeNull();
+			await act(async () => {
+				loadMoreBtn!.click();
+				await Promise.resolve();
+			});
+			await flushMicrotasks();
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ untilId: 'n-100', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(sendStream).not.toHaveBeenCalledWith('readNotification', undefined);
+
 			act(() => {
 				window.dispatchEvent(new window.Event('pakki:before-history-save'));
 				window.history.replaceState({ pakkiKey: '/notes/n-2#2', pakkiNavIdx: 2 }, '');
@@ -1288,10 +1332,14 @@ describe('PakkiNotificationItem', () => {
 					{ bridge },
 				));
 			});
-			await flushMicrotasks();
-			await flushMicrotasks();
+			await act(async () => {
+				await new Promise((resolve) => window.setTimeout(resolve, 80));
+			});
 			await flushMicrotasks();
 
+			for (const [, callParams] of request.mock.calls) {
+				expect(callParams).toEqual(expect.objectContaining({ markAsRead: false }));
+			}
 			expect(request).toHaveBeenCalledWith(
 				'i/notifications-grouped',
 				expect.objectContaining({ sinceId: 'n-100', markAsRead: false }),

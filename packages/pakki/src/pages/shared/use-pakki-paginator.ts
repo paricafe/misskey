@@ -156,6 +156,7 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	historyCache?: boolean;
 	reloadKey?: string;
 	fetcher?: PakkiPaginatorFetcher<T>;
+	getTransientRequestParams?: (kind: 'init' | 'reload' | 'older' | 'newer') => Record<string, unknown> | undefined;
 	onItemsFetched?: (items: T[]) => T[] | void;
 	onInit?: (phase: 'start' | 'success') => void;
 };
@@ -170,6 +171,8 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	resumedFromHistory?: boolean;
 	hasCatchUpGap?: boolean;
 	getHasCatchUpGap?: () => boolean;
+	getItems?: () => readonly T[];
+	getAheadQueueItems?: () => readonly T[];
 	error: boolean;
 	order: 'newest' | 'oldest';
 	initialDate: number | null;
@@ -274,6 +277,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setHasCatchUpGapState(next);
 	}, []);
 	const getHasCatchUpGap = useCallback(() => hasCatchUpGapRef.current, []);
+	const getItems = useCallback((): readonly T[] => itemsRef.current, []);
+	const getAheadQueueItems = useCallback((): readonly T[] => aheadQueueRef.current, []);
 	const [items, setItems] = useState<T[]>(() => visiblePageItems(resume?.items ?? []));
 	const [aheadQueueItems, setAheadQueueItems] = useState<T[]>(() => visiblePageItems(resume?.aheadQueueItems ?? []));
 	const [fetching, setFetching] = useState<boolean>(enabled && !resume);
@@ -475,12 +480,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setQueueSync(combined.slice(0, MAX_QUEUE_ITEMS));
 	}, [setQueueSync]);
 
-	const firstPage = useCallback(async (signal: AbortSignal) => {
+	const firstPage = useCallback(async (signal: AbortSignal, kind: 'init' | 'reload' = 'init') => {
 		const cfg = configRef.current;
 		const limit = cfg.initialLimit ?? FIRST_FETCH_LIMIT;
 		const direction = initialDirectionRef.current;
 		const initialId = cfg.initialId ?? null;
 		const date = initialDateRef.current;
+		const transientParams = cfg.getTransientRequestParams?.(kind) ?? {};
 
 		const directionParams: Record<string, unknown> = (initialId == null && date == null && direction === 'newer')
 			? { sinceId: '0' }
@@ -498,6 +504,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		const requestParams: Record<string, unknown> = {
 			...buildBaseParams(),
+			...transientParams,
 			limit,
 			...(cfg.allowPartial ? { allowPartial: true } : {}),
 			...directionParams,
@@ -593,7 +600,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		if (fetchingRef.current) return;
 		const generation = requestGenerationRef.current;
 		const controller = requestControllerRef.current ??= new AbortController();
-		const page = await firstPage(controller.signal);
+		const page = await firstPage(controller.signal, 'reload');
 		if (!page || generation !== requestGenerationRef.current) return;
 
 		const cfg = configRef.current;
@@ -661,8 +668,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const limit = cfg.subsequentLimit ?? SECOND_FETCH_LIMIT;
 		const untilId = cfg.offsetMode ? undefined : getOldestId();
 		const offset = itemsRef.current.length;
+		const transientParams = cfg.getTransientRequestParams?.('older') ?? {};
 		const requestParams: Record<string, unknown> = {
 			...buildBaseParams(),
+			...transientParams,
 			limit,
 			...(cfg.offsetMode ? { offset } : { untilId }),
 		};
@@ -742,8 +751,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			const apiRes: T[] = [];
 			let sinceId = start;
 			for (let page = 1; ; page++) {
+				const transientParams = cfg.getTransientRequestParams?.('newer') ?? {};
 				const batch = await runFetch({
 					...params,
+					...transientParams,
 					...(options.requestParams ?? {}),
 					limit: page > 1 && sinceId == null ? Math.max(limit, MAX_ITEMS) : limit,
 					...(cfg.offsetMode ? { offset } : { sinceId }),
@@ -1008,6 +1019,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		resumedFromHistory,
 		hasCatchUpGap,
 		getHasCatchUpGap,
+		getItems,
+		getAheadQueueItems,
 		error,
 		canFetchOlder,
 		canFetchNewer,
