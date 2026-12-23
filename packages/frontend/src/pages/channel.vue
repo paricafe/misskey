@@ -119,6 +119,7 @@ const channel = ref<Misskey.entities.Channel | null>(null);
 const error = ref<any>(null);
 const searchQuery = ref('');
 const searchPaginator = shallowRef();
+let searchSeq = 0;
 const searchKey = ref('');
 const featuredPaginator = markRaw(new Paginator('notes/featured', {
 	limit: 10,
@@ -333,7 +334,7 @@ async function search() {
 		},
 	}));
 
-	searchKey.value = query;
+	searchKey.value = `${++searchSeq}:${query}`;
 }
 
 const headerActions = computed(() => {

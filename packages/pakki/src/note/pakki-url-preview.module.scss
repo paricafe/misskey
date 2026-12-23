@@ -64,6 +64,8 @@
 
 	&.compact {
 		> .body {
+			min-height: 88px;
+
 			> .header .title,
 			> .text,
 			> .footer {

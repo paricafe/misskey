@@ -78,20 +78,30 @@ export const focusParent = (input: MaybeHTMLElement | null | undefined, self = f
 
 export const focusOrScroll = (element: HTMLElement, scroll: boolean) => {
 	if (scroll) {
-		const scrollContainer = getScrollContainer(element) ?? window.document.documentElement;
-		const scrollContainerTop = getScrollPosition(scrollContainer);
-		const stickyTop = getStickyTop(element, scrollContainer);
-		const stickyBottom = getStickyBottom(element, scrollContainer);
-		const top = element.getBoundingClientRect().top;
-		const bottom = element.getBoundingClientRect().bottom;
+		const containerEl = getScrollContainer(element);
+		const stickyBoundary = containerEl ?? window.document.documentElement;
+		const currentScrollTop = containerEl != null ? containerEl.scrollTop : window.scrollY;
+		const containerTop = containerEl != null
+			? containerEl.getBoundingClientRect().top + containerEl.clientTop
+			: 0;
+		const containerHeight = containerEl != null
+			? (containerEl.clientHeight || containerEl.getBoundingClientRect().height)
+			: window.innerHeight;
+		const stickyTop = getStickyTop(element, stickyBoundary);
+		const stickyBottom = getStickyBottom(element, stickyBoundary);
+		const rect = element.getBoundingClientRect();
+		const topBound = containerTop + stickyTop;
+		const bottomBound = containerTop + containerHeight - stickyBottom;
 
-		let scrollTo = scrollContainerTop;
-		if (top < stickyTop) {
-			scrollTo += top - stickyTop;
-		} else if (bottom > window.innerHeight - stickyBottom) {
-			scrollTo += bottom - window.innerHeight + stickyBottom;
+		let scrollTo = currentScrollTop;
+		if (rect.top < topBound) {
+			scrollTo += rect.top - topBound;
+		} else if (rect.bottom > bottomBound) {
+			scrollTo += rect.bottom - bottomBound;
 		}
-		scrollContainer.scrollTo({ top: scrollTo, behavior: 'instant' });
+		if (scrollTo !== currentScrollTop) {
+			(containerEl ?? window).scrollTo({ top: scrollTo, behavior: 'instant' });
+		}
 	}
 
 	if (window.document.activeElement !== element) {

@@ -569,7 +569,9 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 
 		if (mobilePopup && liveAnchor?.isConnected) ro?.observe(liveAnchor);
 		const stopFollowing = mobilePopup ? followPakkiPopupAnchor(liveAnchor, alignPopup) : null;
+		window.addEventListener('resize', alignPopup, { passive: true });
 		return () => {
+			window.removeEventListener('resize', alignPopup);
 			ro?.disconnect();
 			stopFollowing?.();
 		};

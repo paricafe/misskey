@@ -317,6 +317,10 @@ onMounted(() => {
 			content.value.style.left = '';
 			content.value.style.top = '';
 		}
+		window.addEventListener('resize', align, { passive: true });
+		onCleanup(() => {
+			window.removeEventListener('resize', align);
+		});
 		nextTick(align);
 	}, { immediate: true });
 

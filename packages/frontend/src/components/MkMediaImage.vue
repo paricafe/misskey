@@ -40,6 +40,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<img
 			v-else-if="allowNonBlurhashImg"
 			:src="url"
+			:width="image.properties.width || undefined"
+			:height="image.properties.height || undefined"
 			:alt="image.comment || image.name"
 			:title="image.comment || image.name"
 			:class="$style.image"

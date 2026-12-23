@@ -375,6 +375,8 @@ onUnmounted(() => {
 
 	&.compact {
 		> .body {
+			min-height: 88px;
+
 			> .header .title, .text, .footer {
 				overflow: hidden;
 				white-space: nowrap;
@@ -477,6 +479,7 @@ onUnmounted(() => {
 			> .body {
 				left: 56px;
 				width: calc(100% - 56px);
+				min-height: 56px;
 				padding: 4px;
 
 				> .header {

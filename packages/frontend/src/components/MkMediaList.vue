@@ -9,6 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div v-if="count > 0" :class="$style.container">
 		<div
 			ref="gallery"
+			:style="singleMediaStyle"
 			:class="[
 				$style.medias,
 				...(prefer.s.showMediaListByGridInWideArea ? [$style.gridInWideArea] : []),
@@ -53,7 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, markRaw, onMounted, onUnmounted, useTemplateRef } from 'vue';
+import { computed, markRaw, onUnmounted, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import type { Content } from '@/components/MkLightbox.item.vue';
 import type { MediaComponentExposes } from '@/types/media-component.js';
@@ -93,41 +94,28 @@ const mediaComponents = new Map<string, MediaComponentExposes | null>();
 const count = computed(() => medias.value.previewable.length);
 const markerId = genId();
 
-async function calcAspectRatio() {
-	if (!gallery.value) return;
-
-	const img = props.mediaList[0];
-
-	if (props.mediaList.length !== 1 || !(img.properties.width && img.properties.height)) {
-		gallery.value.style.aspectRatio = '';
-		return;
+const singleMediaStyle = computed(() => {
+	if (medias.value.previewable.length !== 1) return undefined;
+	const item = medias.value.previewable[0];
+	if (!item || (!item.type.startsWith('image') && !item.type.startsWith('video'))) {
+		return undefined;
 	}
-
-	const ratioMax = (ratio: number) => {
-		if (img.properties.width == null || img.properties.height == null) return '';
-		return `${Math.max(ratio, img.properties.width / img.properties.height).toString()} / 1`;
-	};
+	const w = item.properties.width;
+	const h = item.properties.height;
+	const hasDimensions = typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0;
+	const rawRatio = hasDimensions ? (w / h) : (16 / 9);
+	const ratioMax = (floorRatio: number) => `${Math.max(floorRatio, rawRatio)} / 1`;
 
 	switch (prefer.s.mediaListWithOneImageAppearance) {
 		case '16_9':
-			gallery.value.style.aspectRatio = ratioMax(16 / 9);
-			break;
+			return { aspectRatio: ratioMax(16 / 9) };
 		case '1_1':
-			gallery.value.style.aspectRatio = ratioMax(1 / 1);
-			break;
+			return { aspectRatio: ratioMax(1) };
 		case '2_3':
-			gallery.value.style.aspectRatio = ratioMax(2 / 3);
-			break;
+			return { aspectRatio: ratioMax(2 / 3) };
 		default:
-			gallery.value.style.aspectRatio = '';
-			break;
+			return { aspectRatio: hasDimensions ? `${w} / ${h}` : '16 / 9' };
 	}
-}
-
-onMounted(() => {
-	calcAspectRatio();
-
-	if (gallery.value == null) return;
 });
 
 onUnmounted(() => {

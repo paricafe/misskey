@@ -74,7 +74,7 @@ function onContextmenu(ev: PointerEvent) {
 
 function onHeaderClick() {
 	if (!rootEl.value) return;
-	const scrollEl = rootEl.value.querySelector<HTMLElement>('._pageScrollable,._pageScrollableReversed');
+	const scrollEl = rootEl.value.querySelector<HTMLElement>('._pageScrollable,._pageScrollableReversed,[data-timeline-slide]:not([inert])');
 	if (scrollEl) {
 		scrollEl.scrollTo({
 			top: 0,

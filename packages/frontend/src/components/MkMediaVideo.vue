@@ -26,6 +26,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			v-if="video.thumbnailUrl && mediaAllowed"
 			:class="$style.video"
 			:src="video.thumbnailUrl"
+			:width="video.properties.width || undefined"
+			:height="video.properties.height || undefined"
 			:alt="video.comment ?? undefined"
 			loading="lazy"
 			decoding="async"
@@ -33,6 +35,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<video
 			v-else-if="mediaAllowed"
 			:class="$style.video"
+			:width="video.properties.width || undefined"
+			:height="video.properties.height || undefined"
 			:alt="video.comment"
 			preload="metadata"
 		>
