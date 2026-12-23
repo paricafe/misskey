@@ -304,5 +304,68 @@ describe('api:notes/update', () => {
 			},
 		});
 		expect(sendMessageToWs).not.toHaveBeenCalled();
+
+		const publicNote = {
+			id: '9x00000088',
+			userId: '9x00000002',
+			channelId: null,
+			visibility: 'public',
+			text: 'same text',
+			cw: null,
+			fileIds: [],
+		};
+		const narrowUpdateSvc = { update: vi.fn().mockResolvedValue({ ...publicNote, visibility: 'followers' }) };
+		const narrowEndpoint = endpointRegistry['notes/update'].create({
+			usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue({ id: publicNote.userId }) },
+			getterService: { getNote: vi.fn().mockResolvedValue(publicNote) },
+			noteEntityService: { pack: vi.fn().mockResolvedValue({ id: publicNote.id, visibility: 'followers' }) },
+			noteUpdateService: narrowUpdateSvc,
+		} as never);
+
+		await narrowEndpoint.exec({
+			noteId: publicNote.id,
+			text: 'same text',
+			cw: null,
+			visibility: 'followers',
+		}, { id: publicNote.userId } as never, null);
+		expect(narrowUpdateSvc.update).toHaveBeenCalledOnce();
+		expect(narrowUpdateSvc.update.mock.calls[0]?.[2].visibility).toBe('followers');
+
+		const followersOnlyNote = { ...publicNote, visibility: 'followers' };
+		const widenEndpoint = endpointRegistry['notes/update'].create({
+			getterService: { getNote: vi.fn().mockResolvedValue(followersOnlyNote) },
+		} as never);
+		await expect(widenEndpoint.exec({
+			noteId: followersOnlyNote.id,
+			text: 'same text',
+			cw: null,
+			visibility: 'home',
+		}, { id: followersOnlyNote.userId } as never, null)).rejects.toMatchObject({ code: 'CANNOT_CHANGE_VISIBILITY' });
+
+		const nonFollowerWs = vi.fn();
+		const nonFollowerConn = Object.assign(Object.create(Connection.prototype), {
+			user: { id: '9x00000099' },
+			token: null,
+			meta: { ugcVisibilityForVisitor: 'all' },
+			following: {},
+		});
+		Object.defineProperty(nonFollowerConn, 'sendMessageToWs', { value: nonFollowerWs });
+		await nonFollowerConn.onNoteStreamMessage({
+			type: 'updated',
+			body: {
+				id: publicNote.id,
+				userId: publicNote.userId,
+				previousVisibility: 'public',
+				visibility: 'followers',
+				visibleUserIds: [],
+				mentions: [],
+				replyUserId: null,
+				body: { cw: null, text: 'now private to followers', updatedAt: '2025-02-05T00:00:00.000Z', visibility: 'followers' },
+			},
+		});
+		expect(nonFollowerWs).toHaveBeenCalledWith('noteUpdated', expect.objectContaining({
+			id: publicNote.id,
+			type: 'deleted',
+		}));
 	});
 });

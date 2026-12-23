@@ -66,6 +66,7 @@ export type PakkiVisibilityPickerProps = {
 	channelLocked?: boolean;
 	channelOnly?: boolean;
 	disableLocalOnly?: boolean;
+	allowedVisibilities?: readonly PakkiNoteVisibility[];
 	anchorElement?: HTMLElement | null;
 	inline?: boolean;
 	onChangeVisibility: (v: PakkiNoteVisibility) => void;
@@ -93,6 +94,7 @@ export function PakkiVisibilityPicker({
 	channelLocked = false,
 	channelOnly = false,
 	disableLocalOnly = false,
+	allowedVisibilities,
 	anchorElement = null,
 	inline = false,
 	onChangeVisibility,
@@ -134,6 +136,7 @@ export function PakkiVisibilityPicker({
 		onChangeLocalOnly?.(next);
 	}, [isLocalOnlyDisabled, onChangeLocalOnly, selected]);
 
+	const isAllowed = (candidate: PakkiNoteVisibility) => allowedVisibilities == null || allowedVisibilities.includes(candidate);
 	const options: VisibilityOption[] = [];
 	if (!hidePublic) {
 		options.push({
@@ -141,7 +144,7 @@ export function PakkiVisibilityPicker({
 			icon: 'ti ti-world',
 			title: pakkiI18n.ts._visibility.public,
 			description: pakkiI18n.ts._visibility.publicDescription,
-			disabled: isSilenced || isReplyVisibilitySpecified || disablePublic || channelLocked,
+			disabled: isSilenced || isReplyVisibilitySpecified || disablePublic || channelLocked || !isAllowed('public'),
 			index: 1,
 		});
 	}
@@ -151,7 +154,7 @@ export function PakkiVisibilityPicker({
 			icon: 'ti ti-home',
 			title: pakkiI18n.ts._visibility.home,
 			description: pakkiI18n.ts._visibility.homeDescription,
-			disabled: isReplyVisibilitySpecified || channelLocked,
+			disabled: isReplyVisibilitySpecified || channelLocked || !isAllowed('home'),
 			index: 2,
 		},
 		{
@@ -159,7 +162,7 @@ export function PakkiVisibilityPicker({
 			icon: 'ti ti-lock',
 			title: pakkiI18n.ts._visibility.followers,
 			description: pakkiI18n.ts._visibility.followersDescription,
-			disabled: isReplyVisibilitySpecified || channelLocked || channelOnly,
+			disabled: isReplyVisibilitySpecified || channelLocked || channelOnly || !isAllowed('followers'),
 			index: 3,
 		},
 		{
@@ -167,7 +170,7 @@ export function PakkiVisibilityPicker({
 			icon: 'ti ti-mail',
 			title: pakkiI18n.ts._visibility.specified,
 			description: pakkiI18n.ts._visibility.specifiedDescription,
-			disabled: channelLocked || channelOnly,
+			disabled: channelLocked || channelOnly || !isAllowed('specified'),
 			index: 4,
 		},
 	);

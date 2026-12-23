@@ -48,6 +48,7 @@ import { resolveNoteMentions } from '@/misc/resolve-note-mentions.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
 import { RoleService } from '@/core/RoleService.js';
 import { HashtagService } from '@/core/HashtagService.js';
+import { NoteDeleteService } from '@/core/NoteDeleteService.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { UtilityService } from '@/core/UtilityService.js';
@@ -69,6 +70,24 @@ export const NOTE_CANNOT_EDIT_RENOTE_ERROR_ID = 'a1b94f1c-4d23-4b88-9c10-2c3f6a7
 export const NOTE_TOO_MANY_MENTIONS_ERROR_ID = 'b7e34a90-2e12-4a61-8f5d-9b0c1d2e3f44';
 export const NOTE_FILE_NOT_FOUND_ERROR_ID = 'c8d45b91-3f24-4c72-9a6e-1c0d2e3f4a55';
 export const NOTE_RESTRICTED_BY_ROLE_ERROR_ID = 'd4f7c1a8-3b9e-4e5a-8c2d-6f1a9b3e5c72';
+export const NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID = 'e7a14c29-9b3d-4f6a-8c5e-1d2f3a4b5c6d';
+
+const LOCAL_NARROW_RANK: Record<'public' | 'home' | 'followers', number> = {
+	public: 3,
+	home: 2,
+	followers: 1,
+};
+
+export function canNarrowLocalNoteVisibility(
+	current: MiNote['visibility'],
+	next: MiNote['visibility'],
+	channelId: MiNote['channelId'] | undefined,
+): boolean {
+	if (next === current) return true;
+	if (current === 'specified' || next === 'specified') return false;
+	if (channelId != null) return current === 'public' && next === 'home';
+	return LOCAL_NARROW_RANK[next] < LOCAL_NARROW_RANK[current];
+}
 
 type Option = {
 	updatedAt?: Date | null;
@@ -129,6 +148,7 @@ export class NoteUpdateService {
 		@Optional() @Inject(DI.followingsRepository) private followingsRepository?: FollowingsRepository,
 		@Optional() @Inject(DI.userListMembershipsRepository) private userListMembershipsRepository?: UserListMembershipsRepository,
 		@Optional() @Inject(DI.channelFollowingsRepository) private channelFollowingsRepository?: ChannelFollowingsRepository,
+		@Optional() private noteDeleteService?: NoteDeleteService,
 	) {}
 
 	async update(
@@ -166,10 +186,14 @@ export class NoteUpdateService {
 		)) {
 			throw new IdentifiableError(NOTE_PROHIBITED_WORDS_ERROR_ID, 'Note contains prohibited words');
 		}
+		if (user.host == null && data.visibility !== undefined && !canNarrowLocalNoteVisibility(note.visibility, data.visibility, note.channelId)) {
+			throw new IdentifiableError(NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID, 'Note visibility can only be narrowed.');
+		}
+		const targetVisibilityForWords = data.visibility ?? note.visibility;
 		const sensitiveWordsTarget = cw ?? text ?? '';
 		const hasSensitiveWords = meta.sensitiveWords.length > 0 &&
 			this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords);
-		if (user.host == null && note.visibility === 'public' && hasSensitiveWords) {
+		if (user.host == null && targetVisibilityForWords === 'public' && hasSensitiveWords) {
 			throw new IdentifiableError(NOTE_SENSITIVE_WORDS_ERROR_ID, 'Public note contains sensitive words');
 		}
 		const remoteSilenced = user.host != null && Array.isArray(meta.silencedHosts) && this.utilityService.isSilencedHost(meta.silencedHosts, user.host);
@@ -228,6 +252,9 @@ export class NoteUpdateService {
 			const lockedNote = await this.withHistory({ ...note, ...lockedRow }, repo);
 			this.assertNoteOwner(user, lockedNote);
 			if (isRenote(lockedNote) && !isQuote(lockedNote)) throw new IdentifiableError(NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, 'Cannot edit a pure renote');
+			if (user.host == null && data.visibility !== undefined && !canNarrowLocalNoteVisibility(lockedNote.visibility, data.visibility, lockedNote.channelId)) {
+				throw new IdentifiableError(NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID, 'Note visibility can only be narrowed.');
+			}
 			if (this.isUpdateAlreadyApplied(lockedNote, updatedAt)) {
 				return {
 					updatedNote: lockedNote,
@@ -316,18 +343,23 @@ export class NoteUpdateService {
 		}
 
 		const hasFiles = updatedNote.fileIds.length > 0;
-		if (
-			meta.enableFanoutTimeline
-			&& this.fanoutTimelineService
-			&& result.hadFiles !== hasFiles
-		) {
-			await this.syncWithFilesFanoutTimelines(user, updatedNote, hasFiles, meta).catch(() => {});
+		if (meta.enableFanoutTimeline && this.fanoutTimelineService) {
+			if (result.previousVisibility !== updatedNote.visibility) {
+				await this.pruneNarrowedFanoutTimelines(user, updatedNote, result.previousVisibility).catch(() => {});
+			}
+			if (result.hadFiles !== hasFiles) {
+				await this.syncWithFilesFanoutTimelines(user, updatedNote, hasFiles, meta).catch(() => {});
+			}
+		}
+		if (result.previousVisibility !== updatedNote.visibility) {
+			await this.cleanupUnauthorizedPureRenotes(updatedNote, result.previousVisibility).catch(() => {});
 		}
 
 		if (!quiet) {
 			const streamNote = {
 				...updatedNote,
 				createdAt: this.idService.parse(updatedNote.id).date.toISOString(),
+				previousVisibility: result.previousVisibility,
 				user: updatedNote.user ?? (
 					user.requireSigninToViewContents !== undefined
 					|| user.makeNotesFollowersOnlyBefore !== undefined
@@ -342,12 +374,13 @@ export class NoteUpdateService {
 				cw: updatedNote.cw,
 				text: updatedNote.text ?? '',
 				updatedAt: updatedNote.updatedAt!.toISOString(),
+				visibility: updatedNote.visibility,
 				tags: updatedNote.tags.length > 0 ? updatedNote.tags : undefined,
 				emojis: updatedNote.userHost != null ? this.customEmojiService.populateEmojis(updatedNote.emojis, updatedNote.userHost) : undefined,
 			}));
 			if (this.userEntityService.isLocalUser(user) && !updatedNote.localOnly) {
 				const content = this.apRendererService.addContext(this.apRendererService.renderUpdateNote(await this.apRendererService.renderNote(updatedNote, false), updatedNote));
-				trackPromise(this.deliverToConcerned(user, updatedNote, content).catch(() => {}));
+				trackPromise(this.deliverToConcerned(user, updatedNote, content, result.previousVisibility).catch(() => {}));
 			}
 		}
 		return updatedNote;
@@ -381,6 +414,136 @@ export class NoteUpdateService {
 
 	private assertNoteOwner(user: { id: MiUser['id'] }, note: Pick<MiNote, 'userId'>): void {
 		if (user.id !== note.userId) throw new Error('note author does not match the cached note owner');
+	}
+
+	private async pruneNarrowedFanoutTimelines(
+		user: { id: MiUser['id'] },
+		updatedNote: MiNote,
+		previousVisibility: MiNote['visibility'],
+	): Promise<void> {
+		if (!this.fanoutTimelineService) return;
+		const toRemove = new Set<FanoutTimelineName>();
+		if (previousVisibility === 'public' && updatedNote.visibility !== 'public') {
+			toRemove.add('localTimeline');
+			toRemove.add('localTimelineWithFiles');
+			toRemove.add('localTimelineWithReplies');
+			if (updatedNote.replyUserId != null && updatedNote.replyUserHost == null) {
+				toRemove.add(`localTimelineWithReplyTo:${updatedNote.replyUserId}`);
+			}
+			if (updatedNote.channelId != null) {
+				const [channelFollowings, authorFollowings] = await Promise.all([
+					this.channelFollowingsRepository
+						? this.channelFollowingsRepository.createQueryBuilder('cf')
+							.innerJoin('user', 'u', 'u.id = cf."followerId"')
+							.select('cf."followerId"', 'followerId')
+							.where('cf."followeeId" = :channelId', { channelId: updatedNote.channelId })
+							.andWhere('u.host IS NULL')
+							.getRawMany<{ followerId: string }>()
+						: Promise.resolve([]),
+					this.followingsRepository
+						? this.followingsRepository.find({
+							where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
+							select: { followerId: true },
+						})
+						: Promise.resolve([]),
+				]);
+				const channelFollowerIds = new Set(channelFollowings.map(cf => cf.followerId));
+				const candidateHomeIds = [
+					...(updatedNote.userHost == null ? [user.id] : []),
+					...authorFollowings.map(f => f.followerId),
+				];
+				for (const uid of candidateHomeIds) {
+					if (!channelFollowerIds.has(uid)) {
+						toRemove.add(`homeTimeline:${uid}`);
+						toRemove.add(`homeTimelineWithFiles:${uid}`);
+					}
+				}
+			}
+		}
+
+		if (updatedNote.channelId == null && (updatedNote.visibility === 'followers' || updatedNote.visibility === 'specified')) {
+			const [followings, memberships] = await Promise.all([
+				this.followingsRepository
+					? this.followingsRepository.find({
+						where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
+						select: { followerId: true },
+					})
+					: Promise.resolve([]),
+				this.userListMembershipsRepository
+					? this.userListMembershipsRepository.find({
+						where: { userId: user.id },
+						select: { userListId: true, userListUserId: true },
+					})
+					: Promise.resolve([]),
+			]);
+			if (updatedNote.visibility === 'followers') {
+				const followerIds = new Set(followings.map(f => f.followerId));
+				for (const m of memberships) {
+					if (m.userListUserId !== user.id && !followerIds.has(m.userListUserId)) {
+						toRemove.add(`userListTimeline:${m.userListId}`);
+						toRemove.add(`userListTimelineWithFiles:${m.userListId}`);
+					}
+				}
+			} else {
+				const allowedRecipients = new Set([user.id, ...updatedNote.visibleUserIds]);
+				for (const f of followings) {
+					if (!allowedRecipients.has(f.followerId)) {
+						toRemove.add(`homeTimeline:${f.followerId}`);
+						toRemove.add(`homeTimelineWithFiles:${f.followerId}`);
+					}
+				}
+				for (const m of memberships) {
+					if (!allowedRecipients.has(m.userListUserId)) {
+						toRemove.add(`userListTimeline:${m.userListId}`);
+						toRemove.add(`userListTimelineWithFiles:${m.userListId}`);
+					}
+				}
+			}
+		}
+
+		if (toRemove.size === 0) return;
+		await Promise.all([...toRemove].map(tl => this.fanoutTimelineService!.remove(tl, updatedNote.id)));
+	}
+
+	private async cleanupUnauthorizedPureRenotes(
+		updatedNote: MiNote,
+		previousVisibility: MiNote['visibility'],
+	): Promise<void> {
+		if (!this.noteDeleteService || typeof this.notesRepository.find !== 'function') return;
+		if (
+			!(previousVisibility === 'public' || previousVisibility === 'home')
+			|| !(updatedNote.visibility === 'followers' || updatedNote.visibility === 'specified')
+		) {
+			return;
+		}
+		const renotes = await this.notesRepository.find({
+			where: {
+				renoteId: updatedNote.id,
+				replyId: IsNull(),
+				text: IsNull(),
+				cw: IsNull(),
+				hasPoll: false,
+			},
+		});
+		const unauthorized = renotes.filter(r => (
+			r.fileIds.length === 0
+			&& (
+				updatedNote.visibility === 'specified'
+				|| r.userId !== updatedNote.userId
+				|| r.visibility !== 'followers'
+				|| r.channelId != null
+			)
+		));
+		if (unauthorized.length === 0) return;
+		const authorIds = [...new Set(unauthorized.map(r => r.userId))];
+		const authors = await this.usersRepository.findBy({ id: In(authorIds) });
+		const authorById = new Map(authors.map(u => [u.id, u]));
+		for (const renote of unauthorized) {
+			const renoteAuthor = authorById.get(renote.userId);
+			if (renoteAuthor) {
+				await this.noteDeleteService.delete(renoteAuthor, renote).catch(() => {});
+			}
+		}
 	}
 
 	private async syncWithFilesFanoutTimelines(
@@ -613,14 +776,21 @@ export class NoteUpdateService {
 	}
 
 	@bindThis
-	private async deliverToConcerned(user: { id: MiLocalUser['id']; host: null }, note: MiNote, noteActivity: any) {
+	private async deliverToConcerned(
+		user: { id: MiLocalUser['id']; host: null },
+		note: MiNote,
+		noteActivity: any,
+		previousVisibility: MiNote['visibility'] = note.visibility,
+	) {
 		const dm = this.apDeliverManagerService.createDeliverManager(user, noteActivity);
+		const narrowedFromPublicOrHome = (previousVisibility === 'public' || previousVisibility === 'home')
+			&& note.visibility !== previousVisibility;
 
 		if (note.visibility === 'specified') {
 			if (note.visibleUserIds == null) throw new Error('invalid param');
 			const allowedIds = [...new Set([...note.visibleUserIds, ...(note.replyUserId != null && note.replyUserId !== user.id ? [note.replyUserId] : [])])];
 			if (allowedIds.length > 0) this.addRemoteRecipients(dm, await this.usersRepository.findBy({ id: In(allowedIds) }));
-		} else if (note.visibility === 'followers') {
+		} else if (note.visibility === 'followers' && !narrowedFromPublicOrHome) {
 			if (note.mentions.length > 0) this.addRemoteRecipients(dm, await this.usersRepository.findBy({ id: In([...new Set(note.mentions)]) }));
 			await this.addRemoteReply(dm, note);
 		} else {
@@ -634,13 +804,13 @@ export class NoteUpdateService {
 			await this.addRemoteReplyAndRenote(dm, note);
 		}
 
-		if (['public', 'home', 'followers'].includes(note.visibility) && (note.channelId == null || note.visibility === 'public')) {
+		if (['public', 'home', 'followers'].includes(note.visibility) && (note.channelId == null || note.visibility === 'public' || previousVisibility === 'public')) {
 			dm.addFollowersRecipe();
 		}
 		if (note.channelId != null && (note.visibility === 'public' || note.visibility === 'home') && this.channelFederationService) {
 			dm.addInboxes(await this.channelFederationService.collectFederatedChannelInboxes(note.channelId));
 		}
-		if (note.visibility === 'public') this.relayService.deliverToRelays(user, noteActivity);
+		if (note.visibility === 'public' || previousVisibility === 'public') this.relayService.deliverToRelays(user, noteActivity);
 		trackPromise(dm.execute());
 	}
 }

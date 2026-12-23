@@ -44,6 +44,7 @@ export const noteEvents = new EventEmitter<{
 		cw: string | null;
 		text: string;
 		updatedAt: string;
+		visibility?: Misskey.entities.Note['visibility'];
 		tags?: string[];
 		emojis?: Record<string, string>;
 		fileIds?: string[];
@@ -174,6 +175,7 @@ type EditedNoteSnapshotPatch = {
 	cw: string | null;
 	text: string | null;
 	updatedAt: string;
+	visibility?: Misskey.entities.Note['visibility'];
 	tags?: string[];
 	emojis?: Record<string, string>;
 	fileIds?: string[];
@@ -305,6 +307,7 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 				cw: live.editedNote.cw,
 				text: live.editedNote.text,
 				updatedAt: live.editedNote.updatedAt,
+				...(live.editedNote.visibility !== undefined ? { visibility: live.editedNote.visibility } : {}),
 				...(live.editedNote.tags !== undefined ? { tags: [...live.editedNote.tags] } : {}),
 				...(live.editedNote.emojis !== undefined ? { emojis: { ...live.editedNote.emojis } } : {}),
 				...(live.editedNote.fileIds !== undefined ? { fileIds: [...live.editedNote.fileIds] } : {}),
@@ -334,6 +337,7 @@ globalEvents.on('noteUpdated', (updatedNote) => {
 			cw: updatedNote.cw ?? null,
 			text: updatedNote.text ?? null,
 			updatedAt: updatedNote.updatedAt,
+			visibility: updatedNote.visibility,
 			tags: updatedNote.tags,
 			emojis: updatedNote.emojis,
 			fileIds: updatedNote.fileIds,
@@ -505,6 +509,7 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 					cw: body.cw,
 					text: normalizedText,
 					updatedAt: body.updatedAt,
+					...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
 					tags: body.tags,
 					emojis: body.emojis,
 					fileIds: body.fileIds,
@@ -515,6 +520,7 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 				cw: body.cw,
 				text: body.text,
 				updatedAt: body.updatedAt,
+				visibility: body.visibility,
 				tags: body.tags,
 				emojis: body.emojis,
 				fileIds: body.fileIds,
@@ -523,6 +529,7 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 			globalEvents.emit('noteStreamUpdated', {
 				id,
 				hasFiles: (body.files?.length ?? 0) > 0 || (body.fileIds?.length ?? 0) > 0,
+				visibility: body.visibility,
 			});
 			break;
 		}
@@ -881,6 +888,7 @@ export function useNoteCapture(props: {
 		note.updatedAt = ctx.updatedAt;
 		note.cw = ctx.cw;
 		note.text = normalizedText;
+		if (ctx.visibility != null) note.visibility = ctx.visibility;
 		note.tags = ctx.tags;
 		note.emojis = ctx.emojis;
 		note.fileIds = ctx.fileIds;
@@ -890,6 +898,7 @@ export function useNoteCapture(props: {
 				cw: ctx.cw,
 				text: normalizedText,
 				updatedAt: ctx.updatedAt,
+				...(ctx.visibility != null ? { visibility: ctx.visibility } : {}),
 				tags: ctx.tags,
 				emojis: ctx.emojis,
 				fileIds: ctx.fileIds,

@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span :class="$style.headerRightButtonText">{{ targetChannel.name }}</span>
 				</span>
 			</template>
-			<button ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" :disabled="updateMode || (targetChannel != null && !targetChannel.broadcastToPublicTimeline)" @click="setVisibility">
+			<button ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" :disabled="!canChangeVisibility" @click="setVisibility">
 				<span v-if="visibility === 'public'"><i class="ti ti-world"></i></span>
 				<span v-if="visibility === 'home'"><i class="ti ti-home"></i></span>
 				<span v-if="visibility === 'followers'"><i class="ti ti-lock"></i></span>
@@ -430,6 +430,23 @@ const cwTextLength = computed((): number => {
 
 const maxCwTextLength = 100;
 
+const allowedEditVisibilities = computed((): ReadonlyArray<typeof Misskey.noteVisibilities[number]> | null => {
+	if (!props.updateMode || !props.initialNote) return null;
+	const base = props.initialNote.visibility;
+	if (base === 'specified' || base === 'followers') return [base];
+	if (targetChannel.value != null || props.initialNote.channelId != null) {
+		return base === 'public' ? ['public', 'home'] : [base];
+	}
+	return base === 'home' ? ['home', 'followers'] : ['public', 'home', 'followers'];
+});
+
+const canChangeVisibility = computed((): boolean => {
+	if (props.updateMode) {
+		return (allowedEditVisibilities.value?.length ?? 0) > 1;
+	}
+	return !(targetChannel.value != null && !targetChannel.value.broadcastToPublicTimeline);
+});
+
 const canPost = computed((): boolean => {
 	const hasBodyContent = props.updateMode
 		? (
@@ -724,25 +741,26 @@ function updateFileComment(file: Misskey.entities.DriveFile, comment: string | n
 }
 
 function setVisibility() {
-	if (props.updateMode) return;
-	if (targetChannel.value && !targetChannel.value.broadcastToPublicTimeline) return;
+	if (!canChangeVisibility.value) return;
 
 	const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkVisibilityPicker.vue')), {
 		currentVisibility: visibility.value,
 		isSilenced: $i.isSilenced,
 		anchorElement: visibilityButton.value,
 		disablePublic: targetChannel.value != null && !targetChannel.value.broadcastToPublicTimeline,
-		channelOnly: targetChannel.value != null,
+		channelOnly: targetChannel.value != null || Boolean(props.updateMode && props.initialNote?.channelId),
+		...(allowedEditVisibilities.value ? { allowedVisibilities: allowedEditVisibilities.value } : {}),
 		...(replyTargetNote.value ? { isReplyVisibilitySpecified: replyTargetNote.value.visibility === 'specified' } : {}),
 	}, {
 		changeVisibility: v => {
-			if (targetChannel.value) {
+			if (allowedEditVisibilities.value && !allowedEditVisibilities.value.includes(v)) return;
+			if (targetChannel.value || (props.updateMode && props.initialNote?.channelId)) {
 				if (v !== 'public' && v !== 'home') return;
-				visibility.value = targetChannel.value.broadcastToPublicTimeline ? v : 'home';
+				visibility.value = targetChannel.value && !targetChannel.value.broadcastToPublicTimeline ? 'home' : v;
 				return;
 			}
 			visibility.value = v;
-			if (prefer.s.rememberNoteVisibility) {
+			if (!props.updateMode && prefer.s.rememberNoteVisibility) {
 				store.set('visibility', visibility.value);
 			}
 		},
@@ -1231,6 +1249,14 @@ async function post(ev?: PointerEvent) {
 
 	if (props.mock) return;
 
+	if (props.updateMode && props.initialNote && visibility.value !== props.initialNote.visibility && !localOnly.value) {
+		const { canceled } = await os.confirm({
+			type: 'warning',
+			text: i18n.ts.narrowVisibilityConfirmWarn,
+		});
+		if (canceled) return;
+	}
+
 	if (!props.updateMode && visibility.value === 'public' && (
 		(useCw.value && cw.value != null && cw.value.trim() !== '' && isAnnoying(cw.value)) ||
 		((!useCw.value || cw.value == null || cw.value.trim() === '') && text.value != null && text.value.trim() !== '' && isAnnoying(text.value))
@@ -1332,12 +1358,17 @@ async function post(ev?: PointerEvent) {
 	const updateFileSensitives = [...pendingFileSensitives.entries()]
 		.filter(([fileId]) => attachedIdSet.has(fileId))
 		.map(([fileId, isSensitive]) => ({ fileId, isSensitive }));
+	const visibilityNarrowed = props.updateMode
+		&& props.initialNote != null
+		&& postData.visibility !== props.initialNote.visibility
+		&& (postData.visibility === 'public' || postData.visibility === 'home' || postData.visibility === 'followers');
 	const request = props.updateMode
 		? misskeyApi('notes/update', {
 			noteId: props.initialNote!.id,
 			text: postData.text,
 			cw: postData.cw,
 			fileIds: postData.fileIds ?? [],
+			...(visibilityNarrowed ? { visibility: postData.visibility } : {}),
 			...(updateFileComments.length > 0 ? { fileComments: updateFileComments } : {}),
 			...(updateFileSensitives.length > 0 ? { fileSensitives: updateFileSensitives } : {}),
 		}, token)
@@ -1363,6 +1394,7 @@ async function post(ev?: PointerEvent) {
 					cw: res.updatedNote.cw ?? null,
 					text: res.updatedNote.text ?? '',
 					updatedAt: res.updatedNote.updatedAt,
+					visibility: res.updatedNote.visibility,
 					tags: res.updatedNote.tags,
 					emojis: res.updatedNote.emojis,
 					fileIds: res.updatedNote.fileIds,

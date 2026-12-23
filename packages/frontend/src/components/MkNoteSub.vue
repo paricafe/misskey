@@ -85,6 +85,7 @@ function bindNoteUpdated(target: Misskey.entities.Note | null) {
 		cw: string | null;
 		text: string;
 		updatedAt: string;
+		visibility?: Misskey.entities.Note['visibility'];
 		tags?: string[];
 		emojis?: Record<string, string>;
 		fileIds?: string[];
@@ -99,6 +100,7 @@ function bindNoteUpdated(target: Misskey.entities.Note | null) {
 			cw: ctx.cw,
 			text: ctx.text === '' ? null : ctx.text,
 			updatedAt: ctx.updatedAt,
+			...(ctx.visibility != null ? { visibility: ctx.visibility } : {}),
 			tags: ctx.tags,
 			emojis: ctx.emojis,
 			fileIds: ctx.fileIds,

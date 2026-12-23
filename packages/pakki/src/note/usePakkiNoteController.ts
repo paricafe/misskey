@@ -83,7 +83,7 @@ export type UsePakkiNoteControllerParams = {
 };
 
 type CapturedNotePatch = Partial<
-	Pick<Misskey.entities.Note, 'cw' | 'text' | 'updatedAt' | 'tags' | 'emojis' | 'fileIds' | 'files'>
+	Pick<Misskey.entities.Note, 'cw' | 'text' | 'updatedAt' | 'visibility' | 'tags' | 'emojis' | 'fileIds' | 'files'>
 >;
 
 function isSameShallowMap<T>(
@@ -118,6 +118,7 @@ function extractEditPatchIfNewer(
 			return !prev || prev.id !== f.id || prev.isSensitive !== f.isSensitive || (prev.comment ?? null) !== (f.comment ?? null) || prev.name !== f.name;
 		}));
 	const changed = candidate.updatedAt !== base.updatedAt
+		|| candidate.visibility !== base.visibility
 		|| candidate.text !== base.text
 		|| candidate.cw !== base.cw
 		|| fileIdsChanged
@@ -127,6 +128,7 @@ function extractEditPatchIfNewer(
 		cw: candidate.cw ?? null,
 		text: candidate.text ?? null,
 		updatedAt: candidate.updatedAt,
+		visibility: candidate.visibility,
 		tags: candidate.tags,
 		emojis: candidate.emojis,
 		fileIds: candidate.fileIds,
@@ -340,6 +342,7 @@ export function usePakkiNoteController({
 			if (
 				prev
 				&& prev.updatedAt === nextPatch.updatedAt
+				&& prev.visibility === nextPatch.visibility
 				&& prev.text === nextPatch.text
 				&& prev.cw === nextPatch.cw
 				&& (prev.fileIds?.join('\0') ?? '') === (nextPatch.fileIds?.join('\0') ?? '')
@@ -481,10 +484,12 @@ export function usePakkiNoteController({
 						break;
 					}
 					const rawText = payload.text as string | null | undefined;
+					const rawVisibility = payload.visibility as Misskey.entities.Note['visibility'] | undefined;
 					const patch: CapturedNotePatch = {
 						cw: (payload.cw as string | null | undefined) ?? null,
 						text: rawText === '' || rawText == null ? null : rawText,
 						updatedAt: incomingUpdatedAt,
+						...(rawVisibility != null ? { visibility: rawVisibility } : {}),
 						tags: Array.isArray(payload.tags) ? (payload.tags as string[]) : undefined,
 						emojis: (payload.emojis as Record<string, string> | undefined) ?? undefined,
 						fileIds: Array.isArray(payload.fileIds) ? (payload.fileIds as string[]) : undefined,

@@ -222,12 +222,12 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 	useEffect(() => subscribeNoteEvents((event) => {
 		if (event.type !== 'updated') return;
 		const onlyFiles = Boolean(stableFilterRef.current?.withFiles || stableFilterRef.current?.onlyFiles);
-		if (!onlyFiles) return;
+		const isPublicOnly = src === 'local' || src === 'global';
 		const hasFiles = (event.body.files?.length ?? 0) > 0 || (event.body.fileIds?.length ?? 0) > 0;
-		if (!hasFiles) {
+		if ((onlyFiles && !hasFiles) || (isPublicOnly && event.body.visibility != null && event.body.visibility !== 'public')) {
 			paginatorRef.current.removeItem(event.id);
 		}
-	}), []);
+	}), [src]);
 
 	useEffect(() => {
 		if (!bridge?.actions.subscribeGlobalEvent) return;
@@ -237,8 +237,9 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 				if (!updated) return;
 				ingestPakkiNotes([updated]);
 				const onlyFiles = Boolean(stableFilterRef.current?.withFiles || stableFilterRef.current?.onlyFiles);
+				const isPublicOnly = src === 'local' || src === 'global';
 				const hasFiles = (updated.files?.length ?? 0) > 0 || (updated.fileIds?.length ?? 0) > 0;
-				if (onlyFiles && !hasFiles) {
+				if ((onlyFiles && !hasFiles) || (isPublicOnly && updated.visibility != null && updated.visibility !== 'public')) {
 					paginatorRef.current.removeItem(updated.id);
 				} else {
 					paginatorRef.current.updateItem(updated.id, () => updated);

@@ -558,7 +558,7 @@ export class TimelineCachePool {
 	private unwatchRealtime: WatchStopHandle | null = null;
 	private onVisibilityBound: (() => void) | null = null;
 	private onNoteUpdatedBound: ((note: Misskey.entities.Note) => void) | null = null;
-	private onNoteStreamUpdatedBound: ((payload: { id: string; hasFiles: boolean }) => void) | null = null;
+	private onNoteStreamUpdatedBound: ((payload: { id: string; hasFiles: boolean; visibility?: Misskey.entities.Note['visibility'] }) => void) | null = null;
 	private onNoteDeletedBound: ((noteId: string) => void) | null = null;
 	private onNotePostedBound: (() => void) | null = null;
 	private onStreamDisconnectedBound: (() => void) | null = null;
@@ -581,20 +581,20 @@ export class TimelineCachePool {
 		if (this.hooksInitialized) return;
 		this.hooksInitialized = true;
 
+		const isPublicOnlySrc = (src: TimelineCacheSrc) => src === 'local' || src === 'global';
 		this.onNoteUpdatedBound = (note) => {
 			const hasFiles = (note.files?.length ?? 0) > 0 || (note.fileIds?.length ?? 0) > 0;
 			for (const entry of this.entries.values()) {
-				if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
+				if ((this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) || (isPublicOnlySrc(entry.src) && note.visibility != null && note.visibility !== 'public')) {
 					entry.paginator.removeItem(note.id);
 				} else {
 					entry.paginator.updateItem(note.id, () => note);
 				}
 			}
 		};
-		this.onNoteStreamUpdatedBound = ({ id, hasFiles }) => {
-			if (hasFiles) return;
+		this.onNoteStreamUpdatedBound = ({ id, hasFiles, visibility }) => {
 			for (const entry of this.entries.values()) {
-				if (this.resolveFilterFor(entry.src).onlyFiles) {
+				if ((this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) || (isPublicOnlySrc(entry.src) && visibility != null && visibility !== 'public')) {
 					entry.paginator.removeItem(id);
 				}
 			}

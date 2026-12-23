@@ -35380,6 +35380,8 @@ export interface operations {
                     fileIds?: string[];
                     mediaIds?: string[];
                     cw: string | null;
+                    /** @enum {string} */
+                    visibility?: 'public' | 'home' | 'followers';
                     fileComments?: {
                         /** Format: misskey:id */
                         fileId: string;

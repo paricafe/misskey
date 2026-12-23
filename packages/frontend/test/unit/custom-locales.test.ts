@@ -147,13 +147,14 @@ const customPaths = [
 	'_pakki.toggleTheme',
 	'_pakki.wideView',
 	'editHistory',
+	'narrowVisibilityConfirmWarn',
 	'_emojiPalette.showRandomEmojis',
 	...leafEntries(japanese._mfm as ILocale, '_mfm.').map(([path]) => path),
 ];
 
 describe('Pari custom locales', () => {
-	test('retains the 168 custom source fields, including unused and historical keys', () => {
-		expect(customPaths).toHaveLength(168);
+	test('retains the 169 custom source fields, including unused and historical keys', () => {
+		expect(customPaths).toHaveLength(169);
 		expect(new Set(customPaths).size).toBe(customPaths.length);
 		for (const path of customPaths) {
 			expect(japaneseLeaves.get(path)?.trim(), path).toBeTruthy();

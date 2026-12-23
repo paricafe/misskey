@@ -77,6 +77,7 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		activeUser: state.activeUser,
 		targetChannel: state.targetChannel,
 		visibility: state.visibility,
+		canChangeVisibility: state.canChangeVisibility,
 		localOnly: state.localOnly,
 		submitText,
 		submitIcon,

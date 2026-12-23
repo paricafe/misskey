@@ -189,6 +189,13 @@ export async function executePostFormSubmit(params: {
 	}
 
 	let finalVisibility = s.visibility;
+	if (updateMode && initialNote && finalVisibility !== initialNote.visibility && !s.localOnly) {
+		const { canceled } = await pakkiConfirm({
+			type: 'warning',
+			text: pakkiI18n.ts.narrowVisibilityConfirmWarn,
+		});
+		if (canceled) return;
+	}
 	if (!updateMode && finalVisibility === 'public' && (
 		(s.useCw && s.cw != null && s.cw.trim() !== '' && isAnnoyingMfmText(s.cw))
 		|| ((!s.useCw || s.cw == null || s.cw.trim() === '') && s.text.trim() !== '' && isAnnoyingMfmText(s.text))
@@ -283,12 +290,17 @@ export async function executePostFormSubmit(params: {
 				.filter(([fileId]) => updateFileIdSet.has(fileId))
 				.map(([fileId, isSensitive]) => ({ fileId, isSensitive }))
 			: [];
+		const visibilityNarrowed = updateMode
+			&& initialNote != null
+			&& postData.visibility !== initialNote.visibility
+			&& (postData.visibility === 'public' || postData.visibility === 'home' || postData.visibility === 'followers');
 		const res = updateMode
 			? await callPostFormApi<{ updatedNote: Misskey.entities.Note }>('notes/update', {
 				noteId: initialNote!.id,
 				text: postData.text,
 				cw: postData.cw,
 				fileIds: updateFileIds,
+				...(visibilityNarrowed ? { visibility: postData.visibility } : {}),
 				...(updateFileComments.length > 0 ? { fileComments: updateFileComments } : {}),
 				...(updateFileSensitives.length > 0 ? { fileSensitives: updateFileSensitives } : {}),
 			}, latestAfterUpload.postAccount?.token)

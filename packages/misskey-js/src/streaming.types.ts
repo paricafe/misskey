@@ -401,6 +401,7 @@ export type NoteUpdatedEvent = { id: Note['id'] } & ({
 		cw: string | null;
 		text: string;
 		updatedAt: string;
+		visibility?: Note['visibility'];
 		tags?: string[];
 		emojis?: Record<string, string>;
 		fileIds?: string[];

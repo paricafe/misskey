@@ -15,6 +15,7 @@ import {
 	NOTE_NO_CONTENT_ERROR_ID,
 	NOTE_PROHIBITED_WORDS_ERROR_ID,
 	NOTE_SENSITIVE_WORDS_ERROR_ID,
+	NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID,
 	NoteUpdateService,
 } from './NoteUpdateService.js';
 
@@ -1338,5 +1339,62 @@ describe(NoteUpdateService, () => {
 		});
 		expect(narrowedFixture.searchService.unindexNote).toHaveBeenCalledOnce();
 		expect(narrowedFixture.searchService.indexNote).not.toHaveBeenCalled();
+	});
+
+	test('allows local unidirectional visibility narrowing, prunes fanout and unauthorized pure renotes, and rejects widening', async () => {
+		const publicNote = {
+			...note,
+			id: 'note-local-narrow',
+			visibility: 'public' as const,
+			localOnly: false,
+			channelId: null,
+			replyId: null,
+		} as MiNote;
+		const fixture = createService(publicNote, { enableFanoutTimeline: true });
+		fixture.userEntityService.isLocalUser.mockReturnValue(true);
+		const deleteSpy = vi.fn().mockResolvedValue(undefined);
+		Object.assign(fixture.notesRepository, {
+			find: vi.fn().mockResolvedValue([
+				{ id: 'pure-renote-1', userId: 'stranger-1', renoteId: publicNote.id, fileIds: [], visibility: 'public', channelId: null },
+			]),
+		});
+		fixture.usersRepository.findBy.mockResolvedValue([{ id: 'stranger-1', host: null }] as never);
+		Object.assign(fixture.service, {
+			noteDeleteService: { delete: deleteSpy },
+			followingsRepository: {
+				find: vi.fn().mockResolvedValue([{ followerId: 'follower-1' }]),
+			},
+			userListMembershipsRepository: {
+				find: vi.fn().mockResolvedValue([
+					{ userListId: 'list-follower', userListUserId: 'follower-1' },
+					{ userListId: 'list-stranger', userListUserId: 'stranger-1' },
+				]),
+			},
+		});
+
+		const narrowed = await fixture.service.update(user, publicNote, {
+			text: 'Narrowed to followers',
+			cw: null,
+			visibility: 'followers',
+			updatedAt: new Date('2025-02-05T00:00:00.000Z'),
+		});
+		await vi.waitFor(() => expect(fixture.deliverManager.execute).toHaveBeenCalled());
+
+		expect(narrowed.visibility).toBe('followers');
+		expect(fixture.fanoutTimelineService.remove).toHaveBeenCalledWith('localTimeline', publicNote.id);
+		expect(fixture.fanoutTimelineService.remove).toHaveBeenCalledWith('localTimelineWithFiles', publicNote.id);
+		expect(fixture.fanoutTimelineService.remove).toHaveBeenCalledWith('userListTimeline:list-stranger', publicNote.id);
+		expect(fixture.fanoutTimelineService.remove).not.toHaveBeenCalledWith('userListTimeline:list-follower', publicNote.id);
+		expect(deleteSpy).toHaveBeenCalledOnce();
+		expect(fixture.relayService.deliverToRelays).toHaveBeenCalledOnce();
+
+		const followersNote = { ...publicNote, visibility: 'followers' as const } as MiNote;
+		const widenFixture = createService(followersNote);
+		await expect(widenFixture.service.update(user, followersNote, {
+			text: 'Try to widen',
+			cw: null,
+			visibility: 'home',
+			updatedAt: new Date('2025-02-06T00:00:00.000Z'),
+		})).rejects.toMatchObject({ id: NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID });
 	});
 });

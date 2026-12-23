@@ -524,17 +524,19 @@ if (hasCacheEntry) {
 		});
 	}
 
+	const isPublicOnlyTimeline = () => props.src === 'local' || props.src === 'global';
+
 	useGlobalEvent('noteUpdated', (note) => {
 		const hasFiles = (note.files?.length ?? 0) > 0 || (note.fileIds?.length ?? 0) > 0;
-		if (props.onlyFiles && !hasFiles) {
+		if ((props.onlyFiles && !hasFiles) || (isPublicOnlyTimeline() && note.visibility != null && note.visibility !== 'public')) {
 			paginator.removeItem(note.id);
 		} else {
 			paginator.updateItem(note.id, () => note);
 		}
 	});
 
-	useGlobalEvent('noteStreamUpdated', ({ id, hasFiles }) => {
-		if (props.onlyFiles && !hasFiles) {
+	useGlobalEvent('noteStreamUpdated', ({ id, hasFiles, visibility }) => {
+		if ((props.onlyFiles && !hasFiles) || (isPublicOnlyTimeline() && visibility != null && visibility !== 'public')) {
 			paginator.removeItem(id);
 		}
 	});

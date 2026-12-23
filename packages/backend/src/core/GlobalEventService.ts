@@ -69,7 +69,16 @@ export interface DriveEventTypes {
 export interface NoteEventTypes {
 	pollVoted: { choice: number; userId: MiUser['id'] };
 	deleted: { deletedAt: Date };
-	updated: { cw: string | null; text: string; updatedAt: string; tags?: string[]; emojis?: Record<string, string>; fileIds?: string[]; files?: Packed<'DriveFile'>[] };
+	updated: {
+		cw: string | null;
+		text: string;
+		updatedAt: string;
+		visibility?: MiNote['visibility'];
+		tags?: string[];
+		emojis?: Record<string, string>;
+		fileIds?: string[];
+		files?: Packed<'DriveFile'>[];
+	};
 	reacted: { reaction: string; emoji?: { name: string; url: string } | null; userId: MiUser['id'] };
 	unreacted: { reaction: string; userId: MiUser['id'] };
 	repliesCountChanged: { delta: 1 | -1 };
@@ -89,6 +98,7 @@ type NoteStreamEventTypes = {
 			makeNotesFollowersOnlyBefore?: number | null;
 			makeNotesHiddenBefore?: number | null;
 		};
+		previousVisibility?: MiNote['visibility'];
 		visibility: MiNote['visibility'];
 		visibleUserIds: MiNote['visibleUserIds'];
 		mentions: MiNote['mentions'];
@@ -223,7 +233,7 @@ export class GlobalEventService {
 	@bindThis public publishDriveStream<K extends keyof DriveEventTypes>(userId: MiUser['id'], type: K, value?: DriveEventTypes[K]): void { void this.publish(`driveStream:${userId}`, type, value); }
 	@bindThis
 	public publishNoteStream<K extends keyof NoteEventTypes>(
-		note: MiNote & { createdAt?: string },
+		note: MiNote & { createdAt?: string; previousVisibility?: MiNote['visibility'] },
 		type: K,
 		value?: NoteEventTypes[K],
 	): void {
@@ -233,6 +243,7 @@ export class GlobalEventService {
 			userHost: note.userHost ?? null,
 			channelId: note.channelId ?? null,
 			...(note.createdAt != null ? { createdAt: note.createdAt } : {}),
+			...(note.previousVisibility != null ? { previousVisibility: note.previousVisibility } : {}),
 			...(note.user != null ? {
 				authorPolicy: {
 					requireSigninToViewContents: note.user.requireSigninToViewContents,

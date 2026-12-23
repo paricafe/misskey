@@ -37,6 +37,7 @@ export type PakkiNoteUpdatedEvent =
 			cw: string | null;
 			text: string;
 			updatedAt: string;
+			visibility?: Misskey.entities.Note['visibility'];
 			tags?: string[];
 			emojis?: Record<string, string>;
 			fileIds?: string[];
@@ -222,6 +223,7 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 		? {
 			...effectiveVisible,
 			updatedAt: prev.updatedAt,
+			visibility: prev.visibility,
 			text: prev.text,
 			cw: prev.cw,
 			files: prev.files,
@@ -458,6 +460,7 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 					cw: event.body.cw ?? null,
 					text: event.body.text === '' ? null : event.body.text,
 					updatedAt: event.body.updatedAt,
+					...(event.body.visibility != null ? { visibility: event.body.visibility } : {}),
 					tags: event.body.tags,
 					emojis: event.body.emojis,
 					fileIds: event.body.fileIds,

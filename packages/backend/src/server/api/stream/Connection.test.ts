@@ -60,6 +60,56 @@ describe('streaming connection authorization', () => {
 		}
 	});
 
+	test('emits a deleted retraction frame when a viewable note narrows out of viewer visibility without leaking already-hidden notes', async () => {
+		const { connection, socket } = await setup(null, true);
+		try {
+			socket.emit('message', Buffer.from(JSON.stringify({ type: 'subNote', body: { id: 'note' } })));
+			await setImmediate();
+
+			connection.subscriber.emit('noteStream:note', {
+				type: 'updated',
+				body: {
+					id: 'note',
+					userId: 'author',
+					visibility: 'followers',
+					previousVisibility: 'followers',
+					visibleUserIds: [],
+					mentions: [],
+					replyUserId: null,
+					body: { updatedAt: '2026-04-20T00:00:00.000Z', text: 'secret', cw: null, visibility: 'followers' },
+				},
+			});
+			await setImmediate();
+			expect(socket.send).not.toHaveBeenCalled();
+
+			connection.subscriber.emit('noteStream:note', {
+				type: 'updated',
+				body: {
+					id: 'note',
+					userId: 'author',
+					visibility: 'followers',
+					previousVisibility: 'public',
+					visibleUserIds: [],
+					mentions: [],
+					replyUserId: null,
+					body: { updatedAt: '2026-04-20T00:01:00.000Z', text: 'secret', cw: null, visibility: 'followers' },
+				},
+			});
+			await setImmediate();
+			expect(socket.send).toHaveBeenCalledOnce();
+			const payload = JSON.parse(socket.send.mock.calls[0][0] as string);
+			expect(payload).toMatchObject({
+				type: 'noteUpdated',
+				body: {
+					id: 'note',
+					type: 'deleted',
+				},
+			});
+		} finally {
+			connection.dispose();
+		}
+	});
+
 	test('handles notification storage failure without an unhandled rejection', async () => {
 		const { connection, socket, readAllNotification } = await setup(null);
 		try {

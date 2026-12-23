@@ -10,7 +10,7 @@ import {
 	CHANNEL_FEDERATION_BLOCKED_ERROR_ID,
 	CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID,
 } from '@/core/ChannelFederationService.js';
-import { NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_RESTRICTED_BY_ROLE_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
+import { canNarrowLocalNoteVisibility, NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID, NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_RESTRICTED_BY_ROLE_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
@@ -217,18 +217,23 @@ export const notesCoreEndpoints = {
 			containsSensitiveWords: err('CONTAINS_SENSITIVE_WORDS', 'Cannot add sensitive words to a public note.', 'c4e7a2b9-1f5d-4a3c-8e6b-2d9f7a1c5e38'),
 			noContent: { message: 'A note must have text, files, or a poll.', code: 'NO_CONTENT', id: '0bee35b5-4dfa-4a0b-a9b7-34d69c4938e1', kind: 'client', httpStatusCode: 400 },
 			cannotEditRenote: { message: 'Cannot edit a pure renote.', code: 'CANNOT_EDIT_RENOTE', id: 'a1b94f1c-4d23-4b88-9c10-2c3f6a7d8e11', kind: 'client', httpStatusCode: 400 },
+			cannotChangeVisibility: { message: 'Note visibility can only be narrowed.', code: 'CANNOT_CHANGE_VISIBILITY', id: 'e7a14c29-9b3d-4f6a-8c5e-1d2f3a4b5c6d', kind: 'client', httpStatusCode: 400 },
 			tooManyMentions: { message: 'Too many mentions.', code: 'TOO_MANY_MENTIONS', id: 'b7e34a90-2e12-4a61-8f5d-9b0c1d2e3f44', kind: 'client', httpStatusCode: 400 },
 		},
 	}, p.obj({
 		noteId: p.id(), text: p.strN({ minLength: 1, maxLength: MAX_NOTE_TEXT_LENGTH }),
 		fileIds: p.arr(p.id(), { uniqueItems: true, minItems: 0, maxItems: MAX_NOTE_FILES }), mediaIds: p.arr(p.id(), { uniqueItems: true, minItems: 0, maxItems: MAX_NOTE_FILES }),
 		cw: p.strN({ minLength: 1, maxLength: 100 }),
+		visibility: p.en(['public', 'home', 'followers']),
 		fileComments: p.arr(p.obj({ fileId: p.id(), comment: p.strN({ maxLength: 512 }) }, ['fileId', 'comment']), { minItems: 0, maxItems: MAX_NOTE_FILES }),
 		fileSensitives: p.arr(p.obj({ fileId: p.id(), isSensitive: p.bool() }, ['fileId', 'isSensitive']), { minItems: 0, maxItems: MAX_NOTE_FILES }),
 	}, ['noteId', 'text', 'cw']), async (ps, me, ctx, ext) => {
 		const note = await getNoteOr(ctx, ps.noteId, ext.errors.noSuchNote);
 		if (note.userId !== me.id) throw new ApiError(ext.errors.noSuchNote);
 		if (isRenote(note) && !isQuote(note)) throw new ApiError(ext.errors.cannotEditRenote);
+		if (ps.visibility !== undefined && !canNarrowLocalNoteVisibility(note.visibility, ps.visibility, note.channelId)) {
+			throw new ApiError(ext.errors.cannotChangeVisibility);
+		}
 		let files: MiDriveFile[] | undefined;
 		const fileIds = ps.fileIds ?? ps.mediaIds ?? null;
 		if (fileIds != null) {
@@ -269,11 +274,13 @@ export const notesCoreEndpoints = {
 				}
 			}
 		}
-		if (note.text === normalizedText && note.cw === normalizedCw && note.fileIds.length === finalFileIds.length && note.fileIds.every((id, idx) => id === finalFileIds[idx]) && changedFileComments.length === 0 && changedFileSensitives.length === 0) {
+		const visibilityChanged = ps.visibility !== undefined && ps.visibility !== note.visibility;
+		if (note.text === normalizedText && note.cw === normalizedCw && note.fileIds.length === finalFileIds.length && note.fileIds.every((id, idx) => id === finalFileIds[idx]) && changedFileComments.length === 0 && changedFileSensitives.length === 0 && !visibilityChanged) {
 			return { updatedNote: await ctx.noteEntityService.pack(note, me) };
 		}
 		const updatedNote = await catchIds(ctx.noteUpdateService.update(await ctx.usersRepository.findOneByOrFail({ id: note.userId }), note, {
 			text: normalizedText, cw: normalizedCw, updatedAt: new Date(), files,
+			...(visibilityChanged ? { visibility: ps.visibility } : {}),
 			...(changedFileComments.length > 0 ? { fileComments: changedFileComments } : {}),
 			...(changedFileSensitives.length > 0 ? { fileSensitives: changedFileSensitives } : {}),
 		}, false, me), {
@@ -282,6 +289,7 @@ export const notesCoreEndpoints = {
 			[NOTE_NO_CONTENT_ERROR_ID]: ext.errors.noContent, [NOTE_CANNOT_EDIT_RENOTE_ERROR_ID]: ext.errors.cannotEditRenote,
 			[NOTE_TOO_MANY_MENTIONS_ERROR_ID]: ext.errors.tooManyMentions, [NOTE_FILE_NOT_FOUND_ERROR_ID]: ext.errors.noSuchFile,
 			[NOTE_RESTRICTED_BY_ROLE_ERROR_ID]: ext.errors.restrictedByRole,
+			[NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID]: ext.errors.cannotChangeVisibility,
 		});
 		return { updatedNote: await ctx.noteEntityService.pack(updatedNote, me) };
 	}),

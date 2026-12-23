@@ -4945,6 +4945,10 @@ export interface Locale extends ILocale {
      */
     "editHistory": string;
     /**
+     * 公開範囲を狭めると元に戻せません。すでに連合先サーバーへ配信されたコピーには反映されない場合があります（完全に撤回するにはノートを削除してください）。続行しますか？
+     */
+    "narrowVisibilityConfirmWarn": string;
+    /**
      * 通知の受信設定
      */
     "notificationRecieveConfig": string;

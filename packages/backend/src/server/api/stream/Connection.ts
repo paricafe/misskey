@@ -14,7 +14,7 @@ import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import type { GlobalEvents, StreamEventEmitter } from '@/core/GlobalEventService.js';
-import type { MiFollowing, MiMeta, MiUserProfile } from '@/models/_.js';
+import type { MiFollowing, MiMeta, MiNote, MiUserProfile } from '@/models/_.js';
 import { CacheService } from '@/core/CacheService.js';
 import { bindThis } from '@/decorators.js';
 import { NotificationService } from '@/core/NotificationService.js';
@@ -164,31 +164,49 @@ export default class Connection {
 		}
 	}
 
-	@bindThis
-	private async onNoteStreamMessage(data: GlobalEvents['note']['payload']) {
-		if (!canTokenReadDirectMessages(this.token) && isDirectMessageNote(data.body)) return;
+	private canViewNoteStreamVisibility(
+		rawVisibility: MiNote['visibility'],
+		body: GlobalEvents['note']['payload']['body'],
+	): boolean {
+		if (!canTokenReadDirectMessages(this.token) && isDirectMessageNote({ ...body, visibility: rawVisibility })) return false;
 		if (this.user == null) {
-			if (this.meta.ugcVisibilityForVisitor === 'none') return;
-			if (this.meta.ugcVisibilityForVisitor === 'local' && data.body.userHost != null) return;
+			if (this.meta.ugcVisibilityForVisitor === 'none') return false;
+			if (this.meta.ugcVisibilityForVisitor === 'local' && body.userHost != null) return false;
 		}
-		if (data.body.userId !== this.user?.id) {
-			if (this.user == null && data.body.authorPolicy?.requireSigninToViewContents) return;
-			if (data.body.createdAt && shouldHideNoteByTime(data.body.authorPolicy?.makeNotesHiddenBefore, data.body.createdAt)) return;
-			let effectiveVisibility = data.body.visibility;
+		if (body.userId !== this.user?.id) {
+			if (this.user == null && body.authorPolicy?.requireSigninToViewContents) return false;
+			if (body.createdAt && shouldHideNoteByTime(body.authorPolicy?.makeNotesHiddenBefore, body.createdAt)) return false;
+			let effectiveVisibility = rawVisibility;
 			if (
 				(effectiveVisibility === 'public' || effectiveVisibility === 'home')
-				&& data.body.createdAt
-				&& shouldHideNoteByTime(data.body.authorPolicy?.makeNotesFollowersOnlyBefore, data.body.createdAt)
+				&& body.createdAt
+				&& shouldHideNoteByTime(body.authorPolicy?.makeNotesFollowersOnlyBefore, body.createdAt)
 			) {
 				effectiveVisibility = 'followers';
 			}
-			if (effectiveVisibility === 'specified' && (this.user == null || !data.body.visibleUserIds.includes(this.user.id))) return;
+			if (effectiveVisibility === 'specified' && (this.user == null || !body.visibleUserIds.includes(this.user.id))) return false;
 			if (effectiveVisibility === 'followers') {
-				if (this.user == null) return;
-				if (!Object.hasOwn(this.following, data.body.userId)
-					&& data.body.replyUserId !== this.user.id
-					&& !data.body.mentions?.includes(this.user.id)) return;
+				if (this.user == null) return false;
+				if (!Object.hasOwn(this.following, body.userId)
+					&& body.replyUserId !== this.user.id
+					&& !body.mentions?.includes(this.user.id)) return false;
 			}
+		}
+		return true;
+	}
+
+	@bindThis
+	private async onNoteStreamMessage(data: GlobalEvents['note']['payload']) {
+		if (!this.canViewNoteStreamVisibility(data.body.visibility, data.body)) {
+			if (
+				data.type === 'updated'
+				&& data.body.previousVisibility != null
+				&& data.body.previousVisibility !== data.body.visibility
+				&& this.canViewNoteStreamVisibility(data.body.previousVisibility, data.body)
+			) {
+				this.sendMessageToWs('noteUpdated', { id: data.body.id, type: 'deleted', body: { deletedAt: new Date().toISOString() } });
+			}
+			return;
 		}
 		this.sendMessageToWs('noteUpdated', { id: data.body.id, type: data.type, body: data.body.body });
 	}

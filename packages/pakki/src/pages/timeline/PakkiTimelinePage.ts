@@ -917,16 +917,18 @@ function TimelinePane({
 				const note = visiblePakkiNote(payload);
 				if (!note) return;
 				ingestPakkiNotes([note]);
-				if (liveRef.current.feed.filter.onlyFiles && !noteHasAttachedFiles(note)) {
+				const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
+				if ((liveRef.current.feed.filter.onlyFiles && !noteHasAttachedFiles(note)) || (isPublicOnly && note.visibility != null && note.visibility !== 'public')) {
 					paginatorRef.current.removeItem(note.id);
 				} else {
 					paginatorRef.current.updateItem(note.id, () => note);
 				}
 			}),
 			subscribeNoteEvents((event) => {
-				if (event.type !== 'updated' || !liveRef.current.feed.filter.onlyFiles) return;
+				if (event.type !== 'updated') return;
+				const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
 				const hasFiles = (event.body.files?.length ?? 0) > 0 || (event.body.fileIds?.length ?? 0) > 0;
-				if (!hasFiles) {
+				if ((liveRef.current.feed.filter.onlyFiles && !hasFiles) || (isPublicOnly && event.body.visibility != null && event.body.visibility !== 'public')) {
 					paginatorRef.current.removeItem(event.id);
 				}
 			}),

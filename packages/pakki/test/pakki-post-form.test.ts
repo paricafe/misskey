@@ -2572,6 +2572,43 @@ describe('Pakki Composer suite', () => {
 			expect(cwBtn).not.toBeNull();
 			await act(async () => { clickElement(cwBtn!); });
 			expect(historyItems[1]?.textContent).toContain('Pakki earlier revision');
+
+			const homeEditable = createMockNote({
+				id: 'pakki-narrow-1',
+				text: 'Home post to narrow',
+				visibility: 'home',
+				localOnly: true,
+			});
+			apiMock.mockClear();
+			apiMock.mockImplementation(async (endpoint: string) => {
+				if (endpoint === 'notes/update') {
+					return { updatedNote: { ...homeEditable, visibility: 'followers', updatedAt: '2026-04-03T00:00:00.000Z' } };
+				}
+				return {};
+			});
+			await act(async () => {
+				root.render(h(
+					PakkiPostFormProvider,
+					{ value: { currentUser: createMockUser(), renderEmojiInPostForm: false } },
+					h(PakkiPostForm, { initialNote: homeEditable, updateMode: true }),
+				));
+			});
+			const visBtn = hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-visibility"]')!;
+			expect(visBtn.disabled).toBe(false);
+			await act(async () => { clickElement(visBtn); });
+			const publicOption = window.document.body.querySelector<HTMLButtonElement>('[data-visibility="public"]')!;
+			const followersOption = window.document.body.querySelector<HTMLButtonElement>('[data-visibility="followers"]')!;
+			const specifiedOption = window.document.body.querySelector<HTMLButtonElement>('[data-visibility="specified"]')!;
+			expect(publicOption.disabled).toBe(true);
+			expect(specifiedOption.disabled).toBe(true);
+			expect(followersOption.disabled).toBe(false);
+			await act(async () => { clickElement(followersOption); });
+			await act(async () => { clickElement(hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-submit"]')!); });
+			const narrowCall = apiMock.mock.calls.find(([ep]) => ep === 'notes/update');
+			expect(narrowCall?.[1]).toEqual(expect.objectContaining({
+				noteId: 'pakki-narrow-1',
+				visibility: 'followers',
+			}));
 		});
 	});
 });

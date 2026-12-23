@@ -21,6 +21,7 @@ export type PakkiPostFormHeaderProps = {
 	activeUser: PakkiPostFormUser | null;
 	targetChannel: PakkiPostFormChannel | null;
 	visibility: PakkiNoteVisibility;
+	canChangeVisibility?: boolean;
 	localOnly: boolean;
 	submitText: string;
 	submitIcon: string;
@@ -46,6 +47,7 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 		activeUser,
 		targetChannel,
 		visibility,
+		canChangeVisibility = !updateMode,
 		localOnly,
 		submitText,
 		submitIcon,
@@ -100,7 +102,7 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 				className: cx('_button', styles.headerRightItem, styles.visibility, local && styles.local),
 				title: visibilityLabel,
 				'aria-label': visibilityLabel,
-				disabled: updateMode,
+				disabled: !canChangeVisibility,
 				'data-testid': 'post-form-visibility',
 				onClick: onOpenVisibilityMenu,
 			},

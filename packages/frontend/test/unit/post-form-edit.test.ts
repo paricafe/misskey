@@ -99,10 +99,17 @@ describe('post form editing', () => {
 	});
 	afterEach(cleanup);
 
-	test('locks visibility and federation in edit mode while creation keeps them available', async () => {
-		const edited = await form(note());
-		for (const icon of ['ti-world', 'ti-rocket']) expect(edited.container.querySelector(`.${icon}`)?.closest('button')?.disabled).toBe(true);
-		edited.unmount();
+	test('allows unidirectional visibility narrowing in edit mode while locking followers-only visibility and federation', async () => {
+		const editedPublic = await form(note({ visibility: 'public' }));
+		expect(editedPublic.container.querySelector('.ti-world')?.closest('button')?.disabled).toBe(false);
+		expect(editedPublic.container.querySelector('.ti-rocket')?.closest('button')?.disabled).toBe(true);
+		editedPublic.unmount();
+
+		const editedFollowers = await form(note({ visibility: 'followers' }));
+		expect(editedFollowers.container.querySelector('.ti-lock')?.closest('button')?.disabled).toBe(true);
+		expect(editedFollowers.container.querySelector('.ti-rocket')?.closest('button')?.disabled).toBe(true);
+		editedFollowers.unmount();
+
 		const created = await form(note(), false);
 		for (const icon of ['ti-world', 'ti-rocket']) expect(created.container.querySelector(`.${icon}`)?.closest('button')?.disabled).toBe(false);
 	});

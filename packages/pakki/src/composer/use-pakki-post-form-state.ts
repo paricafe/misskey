@@ -600,30 +600,48 @@ export function usePakkiPostFormState(
 		}
 	}, [clear, deleteDraft, freezeAfterPosted, initialNote, mock, onPosted, runtime, updateMode, uploader, useAnimation]);
 
+	const allowedEditVisibilities = useMemo<readonly PakkiNoteVisibility[] | null>(() => {
+		if (!updateMode || !initialNote) return null;
+		const base = initialNote.visibility;
+		if (base === 'specified' || base === 'followers') return [base];
+		if (targetChannel != null || initialNote.channelId != null) {
+			return base === 'public' ? ['public', 'home'] : [base];
+		}
+		return base === 'home' ? ['home', 'followers'] : ['public', 'home', 'followers'];
+	}, [initialNote, targetChannel, updateMode]);
+
+	const canChangeVisibility = updateMode
+		? (allowedEditVisibilities?.length ?? 0) > 1
+		: !(targetChannel != null && !targetChannel.broadcastToPublicTimeline);
+
 	const openVisibilityMenu = useCallback(() => {
-		if (updateMode) return;
+		if (!canChangeVisibility) return;
 		const disablePublic = Boolean(targetChannel && !targetChannel.broadcastToPublicTimeline);
-		const channelOnly = Boolean(targetChannel);
-		const disableLocalOnly = Boolean(targetChannel && !targetChannel.federationEnabled);
+		const channelOnly = Boolean(targetChannel || (updateMode && initialNote?.channelId));
+		const disableLocalOnly = updateMode || Boolean(targetChannel && !targetChannel.federationEnabled);
 		openPostFormVisibilityMenu({
 			visibility,
 			isSilenced: Boolean(currentUser?.isSilenced),
 			isReplyVisibilitySpecified: replyTargetNote?.visibility === 'specified',
 			localOnly,
+			showLocalOnly: updateMode ? false : undefined,
 			disablePublic,
 			channelOnly,
 			disableLocalOnly,
-			rememberNoteVisibility,
+			allowedVisibilities: allowedEditVisibilities ?? undefined,
+			rememberNoteVisibility: updateMode ? false : rememberNoteVisibility,
 			anchorElement: visibilityButtonRef.current,
 			onChangeVisibility: (next) => {
-				if (targetChannel) {
+				if (allowedEditVisibilities && !allowedEditVisibilities.includes(next)) return;
+				if (targetChannel || (updateMode && initialNote?.channelId)) {
 					if (next !== 'public' && next !== 'home') return;
-					setVisibility(targetChannel.broadcastToPublicTimeline ? next : 'home');
+					setVisibility(targetChannel && !targetChannel.broadcastToPublicTimeline ? 'home' : next);
 					return;
 				}
 				setVisibility(next);
 			},
 			onChangeLocalOnly: (next) => {
+				if (updateMode) return;
 				if (targetChannel && !targetChannel.federationEnabled) {
 					setLocalOnly(true);
 					return;
@@ -631,7 +649,7 @@ export function usePakkiPostFormState(
 				setLocalOnly(next);
 			},
 		});
-	}, [currentUser?.isSilenced, localOnly, rememberNoteVisibility, replyTargetNote?.visibility, targetChannel, updateMode, visibility]);
+	}, [allowedEditVisibilities, canChangeVisibility, currentUser?.isSilenced, initialNote?.channelId, localOnly, rememberNoteVisibility, replyTargetNote?.visibility, targetChannel, updateMode, visibility]);
 
 	const showOtherSettings = useCallback(() => {
 		openPostFormOtherSettingsMenu({
@@ -922,6 +940,7 @@ export function usePakkiPostFormState(
 		handleDragOver,
 		handleDrop,
 		activeUser,
+		canChangeVisibility,
 		showTextManageButton,
 		handleTextManageClick,
 		recordPendingFileComment,
