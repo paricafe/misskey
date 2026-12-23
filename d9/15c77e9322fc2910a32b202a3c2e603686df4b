@@ -1,0 +1,93 @@
+packages/backend/src/core/GlobalEventService.ts
+  4ca1bd304004dab6 81-82
+locales/ja-JP.yml
+  4ca1bd304004dab6 1237
+packages/misskey-js/src/streaming.types.ts
+  4ca1bd304004dab6 409-410
+packages/i18n/src/autogen/locale.ts
+  4ca1bd304004dab6 4952-4954
+packages/frontend/test/unit/custom-locales.test.ts
+  4ca1bd304004dab6 151,157-158
+packages/backend/src/core/activitypub/models/ApNoteService.test.ts
+  4ca1bd304004dab6 15,81,693-761
+  a4e08e9e98a8d7ff 762-803
+packages/pakki/test/pakki-post-form.test.ts
+  4ca1bd304004dab6 2612-2668
+packages/i18n/src/custom-locales.ts
+  4ca1bd304004dab6 447,891,1334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d915c77e9322fc2910a32b202a3c2e603686df4b",
+  "prompts": {
+    "4ca1bd304004dab6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a38a-123d-78e2-9aec-0c7a494815cd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 144,
+      "total_deletions": 3,
+      "accepted_lines": 144,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "locales/ja-JP.yml": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-post-form.test.ts": {
+          "additions": 57,
+          "accepted_lines": 57
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.test.ts": {
+          "additions": 72,
+          "deletions": 1,
+          "accepted_lines": 72
+        },
+        "packages/misskey-js/src/streaming.types.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/test/unit/custom-locales.test.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        }
+      }
+    },
+    "a4e08e9e98a8d7ff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a39d-0886-75f0-b96f-6ac2caf05630",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 42,
+      "total_deletions": 0,
+      "accepted_lines": 42,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/activitypub/models/ApNoteService.test.ts": {
+          "additions": 42,
+          "accepted_lines": 42
+        }
+      }
+    }
+  }
+}
