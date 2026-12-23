@@ -81,6 +81,14 @@ type NoteStreamEventTypes = {
 	[key in keyof NoteEventTypes]: {
 		id: MiNote['id'];
 		userId: MiNote['userId'];
+		userHost?: MiNote['userHost'];
+		channelId?: MiNote['channelId'];
+		createdAt?: string;
+		authorPolicy?: {
+			requireSigninToViewContents?: boolean;
+			makeNotesFollowersOnlyBefore?: number | null;
+			makeNotesHiddenBefore?: number | null;
+		};
 		visibility: MiNote['visibility'];
 		visibleUserIds: MiNote['visibleUserIds'];
 		mentions: MiNote['mentions'];
@@ -214,10 +222,24 @@ export class GlobalEventService {
 	@bindThis public publishMainStream<K extends keyof MainEventTypes>(userId: MiUser['id'], type: K, value?: MainEventTypes[K]): Promise<number> { return this.publish(`mainStream:${userId}`, type, value); }
 	@bindThis public publishDriveStream<K extends keyof DriveEventTypes>(userId: MiUser['id'], type: K, value?: DriveEventTypes[K]): void { void this.publish(`driveStream:${userId}`, type, value); }
 	@bindThis
-	public publishNoteStream<K extends keyof NoteEventTypes>(note: MiNote, type: K, value?: NoteEventTypes[K]): void {
+	public publishNoteStream<K extends keyof NoteEventTypes>(
+		note: MiNote & { createdAt?: string },
+		type: K,
+		value?: NoteEventTypes[K],
+	): void {
 		void this.publish(`noteStream:${note.id}`, type, {
 			id: note.id,
 			userId: note.userId,
+			userHost: note.userHost ?? null,
+			channelId: note.channelId ?? null,
+			...(note.createdAt != null ? { createdAt: note.createdAt } : {}),
+			...(note.user != null ? {
+				authorPolicy: {
+					requireSigninToViewContents: note.user.requireSigninToViewContents,
+					makeNotesFollowersOnlyBefore: note.user.makeNotesFollowersOnlyBefore,
+					makeNotesHiddenBefore: note.user.makeNotesHiddenBefore,
+				},
+			} : {}),
 			visibility: note.visibility,
 			visibleUserIds: note.visibleUserIds,
 			mentions: note.mentions,

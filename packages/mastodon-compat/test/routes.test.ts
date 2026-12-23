@@ -670,6 +670,47 @@ test('editing a media status accepts echoed and updated media_attributes with wr
 	assert.equal(changedVisibility.statusCode, 422, changedVisibility.body);
 });
 
+test('editing a status with sensitive=true rolls back newly marked drive sensitivity when notes/update fails', async t => {
+	const files = new Map<string, Json>([
+		['file-plain', { id: 'file-plain', userId: 'alice', type: 'image/png', url: 'https://social.test/file-plain.png', isSensitive: false }],
+	]);
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'drive/files/show') {
+			const file = files.get(String(body.fileId));
+			return file ? response(file) : response({ error: { code: 'NO_SUCH_FILE', message: 'Missing' } }, 404);
+		}
+		if (endpoint === 'drive/files/update') {
+			const file = files.get(String(body.fileId));
+			if (file && typeof body.isSensitive === 'boolean') file.isSensitive = body.isSensitive;
+			return response(file ?? {});
+		}
+		if (endpoint === 'notes/update') {
+			return response({ error: { code: 'CONTAINS_PROHIBITED_WORDS', message: 'Prohibited' } }, 400);
+		}
+		return undefined;
+	} });
+	f.notes.push(note('101', { files: [files.get('file-plain')!] }));
+
+	const failed = await f.request('PUT', '/api/v1/statuses/101', {
+		status: 'Forbidden edit',
+		media_ids: ['file-plain'],
+		sensitive: true,
+	});
+	assert.equal(failed.statusCode, 400, failed.body);
+	assert.equal(files.get('file-plain')!.isSensitive, false);
+
+	files.set('file-added', { id: 'file-added', userId: 'alice', type: 'image/png', url: 'https://social.test/file-added.png', isSensitive: false });
+	const accountsAndStatus = await f.token(['write:accounts', 'write:statuses']);
+	const missingRead = await f.request('PUT', '/api/v1/statuses/101', {
+		status: 'Cannot confirm newly attached file sensitivity without read:drive',
+		media_ids: ['file-plain', 'file-added'],
+		sensitive: true,
+	}, accountsAndStatus);
+	assert.equal(missingRead.statusCode, 403, missingRead.body);
+	assert.equal(files.get('file-plain')!.isSensitive, false);
+	assert.equal(files.get('file-added')!.isSensitive, false);
+});
+
 test('directory maps order=new and order=active to descending native sort keys', async t => {
 	const sorts: string[] = [];
 	const f = await fixture(t, { handler: async (endpoint, body) => {
@@ -1313,6 +1354,10 @@ test('propagates sensitive flag to attached drive files before creating or updat
 		['file-sens-2', { id: 'file-sens-2', isSensitive: false }],
 	]);
 	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'drive/files/show') {
+			const entry = files.get(body.fileId);
+			return entry ? response(entry) : response({ error: { code: 'NO_SUCH_FILE', message: 'Missing' } }, 404);
+		}
 		if (endpoint === 'drive/files/update') {
 			const entry = files.get(body.fileId);
 			if (!entry) return response({ error: { code: 'NO_SUCH_FILE', message: 'Missing' } }, 404);

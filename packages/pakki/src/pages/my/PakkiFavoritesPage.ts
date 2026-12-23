@@ -63,6 +63,11 @@ export function PakkiFavoritesPage({
 		const unsubGlobal = bridge?.actions.subscribeGlobalEvent?.('noteDeleted', handleDeleted);
 		const unsubUpdated = bridge?.actions.subscribeGlobalEvent?.('noteUpdated', (updated) => {
 			ingestPakkiNotes([updated]);
+			for (const fav of paginatorRef.current.items) {
+				if (fav.note.id === updated.id) {
+					paginatorRef.current.updateItem(fav.id, (prev) => ({ ...prev, note: updated }));
+				}
+			}
 		});
 		const unsubStore = subscribePakkiNoteDeleted(handleDeleted);
 		return () => {

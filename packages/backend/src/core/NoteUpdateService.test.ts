@@ -123,7 +123,7 @@ function createService(lockedNote: MiNote = note, meta: {
 		},
 	};
 	const globalEventService = { publishNoteStream: vi.fn() };
-	const searchService = { indexNote: vi.fn() };
+	const searchService = { indexNote: vi.fn(), unindexNote: vi.fn() };
 	const driveFileEntityService = {
 		packManyByIds: vi.fn().mockResolvedValue([]),
 	};
@@ -165,6 +165,12 @@ function createService(lockedNote: MiNote = note, meta: {
 		upsert: vi.fn().mockResolvedValue(undefined),
 		remove: vi.fn().mockResolvedValue(undefined),
 	};
+	const hashtagService = {
+		updateHashtags: vi.fn().mockResolvedValue(undefined),
+	};
+	const roleService = {
+		getUserPolicies: vi.fn().mockResolvedValue({ canPublicNote: true, mentionLimit: 20 }),
+	};
 	const service = new NoteUpdateService(
 		{} as never,
 		usersRepository as never,
@@ -182,7 +188,7 @@ function createService(lockedNote: MiNote = note, meta: {
 		remoteUserResolveService as never,
 		apRendererService as never,
 		apDeliverManagerService as never,
-		{ fetch: vi.fn().mockResolvedValue({ mediaSilencedHosts: [], prohibitedWords: [], sensitiveWords: [], ...meta }) } as never,
+		{ fetch: vi.fn().mockResolvedValue({ mediaSilencedHosts: [], silencedHosts: [], prohibitedWords: [], sensitiveWords: [], ...meta }) } as never,
 		searchService as never,
 		{} as never,
 		{} as never,
@@ -193,16 +199,20 @@ function createService(lockedNote: MiNote = note, meta: {
 		} as never,
 		{
 			isMediaSilencedHost: vi.fn().mockReturnValue(false),
+			isSilencedHost: UtilityService.prototype.isSilencedHost,
 			isKeyWordIncluded: UtilityService.prototype.isKeyWordIncluded,
 			concatNoteContentsForKeyWordCheck: UtilityService.prototype.concatNoteContentsForKeyWordCheck,
 		} as never,
-		undefined,
+		roleService as never,
 		channelsRepository as never,
 		channelFederationService as never,
 		fanoutTimelineService as never,
+		hashtagService as never,
 	);
 	return {
 		service,
+		roleService,
+		hashtagService,
 		notesRepository,
 		transactionalDriveFilesRepository,
 		pollsRepository,
@@ -1176,6 +1186,24 @@ describe(NoteUpdateService, () => {
 		expect(addFixture.fanoutTimelineService.upsert).toHaveBeenCalledWith('homeTimelineWithFiles:user-id', 'note-add-files', 150);
 		expect(addFixture.fanoutTimelineService.upsert).toHaveBeenCalledWith('localTimelineWithFiles', 'note-add-files', 500);
 
+		const fanoutGraphFixture = createService(addNote, { ...metaOpts, perUserListTimelineCacheMax: 200 } as never);
+		Object.assign(fanoutGraphFixture.service, {
+			followingsRepository: {
+				find: vi.fn().mockResolvedValue([{ followerId: 'follower-1', withReplies: true }]),
+			},
+			userListMembershipsRepository: {
+				find: vi.fn().mockResolvedValue([{ userListId: 'list-1', userListUserId: 'follower-1', withReplies: true }]),
+			},
+		});
+		await fanoutGraphFixture.service.update(user, addNote, {
+			text: 'Now with image for followers and lists',
+			cw: null,
+			files: [{ id: 'new-file', isSensitive: false } as never],
+			updatedAt: new Date('2025-02-02T12:00:00.000Z'),
+		}, true);
+		expect(fanoutGraphFixture.fanoutTimelineService.upsert).toHaveBeenCalledWith('homeTimelineWithFiles:follower-1', 'note-add-files', 150);
+		expect(fanoutGraphFixture.fanoutTimelineService.upsert).toHaveBeenCalledWith('userListTimelineWithFiles:list-1', 'note-add-files', 100);
+
 		const dmNote = { ...note, id: 'note-dm-files', fileIds: [], replyId: null, channelId: null, visibility: 'specified', visibleUserIds: ['bob'] } as MiNote;
 		const dmFixture = createService(dmNote, metaOpts);
 		dmFixture.userEntityService.isLocalUser.mockReturnValue(true);
@@ -1187,5 +1215,128 @@ describe(NoteUpdateService, () => {
 		}, true);
 		expect(dmFixture.fanoutTimelineService.upsert).not.toHaveBeenCalled();
 		expect(dmFixture.fanoutTimelineService.remove).not.toHaveBeenCalled();
+	});
+
+	test('updates fileSensitives atomically after snapshotting previous revision and skips drive writes on history limit failure', async () => {
+		const targetNote = { ...note, fileIds: ['old-file'] } as MiNote;
+		const fixture = createService(targetNote);
+		fixture.noteEntityService.pack.mockResolvedValueOnce({
+			files: [{ ...oldFile, isSensitive: false }],
+			emojis: { party: 'https://cdn.example/party.webp' },
+			channel: { isSensitive: false },
+		});
+		await fixture.service.update(user, targetNote, {
+			text: 'Marked image sensitive',
+			cw: null,
+			fileSensitives: [{ fileId: 'old-file', isSensitive: true }],
+			updatedAt: new Date('2025-02-01T00:00:00.000Z'),
+		});
+		expect(fixture.notesRepository.update.mock.calls[0]?.[1].history[0].sensitive).toBe(false);
+		expect(fixture.notesRepository.update.mock.calls[0]?.[1].history[0].files[0].isSensitive).toBe(false);
+		expect(fixture.transactionalDriveFilesRepository.update).toHaveBeenCalledWith(
+			{ id: 'old-file', userId: 'user-id' },
+			{ isSensitive: true },
+		);
+
+		const fullHistory = Array.from({ length: MAX_NOTE_HISTORY_REVISIONS }, (_, i) => ({
+			createdAt: `2025-01-${String((i % 28) + 1).padStart(2, '0')}T00:00:00.000Z`,
+			text: `rev-${i}`,
+		}));
+		const fullFixture = createService({ ...targetNote, history: fullHistory } as MiNote);
+		await expect(fullFixture.service.update(user, { ...targetNote, history: fullHistory } as MiNote, {
+			text: 'Exceeds limit',
+			cw: null,
+			fileSensitives: [{ fileId: 'old-file', isSensitive: true }],
+			updatedAt: new Date('2025-02-02T00:00:00.000Z'),
+		})).rejects.toMatchObject({ id: NOTE_HISTORY_LIMIT_ERROR_ID });
+		expect(fullFixture.transactionalDriveFilesRepository.update).not.toHaveBeenCalled();
+	});
+
+	test('does not deliver followers-only quote edits directly to an unfollowed remote quoted author', async () => {
+		const followersQuote = {
+			...note,
+			visibility: 'followers' as const,
+			localOnly: false,
+			replyId: 'reply-target',
+			replyUserId: 'reply-author',
+			replyUserHost: 'remote.example',
+			renoteId: 'quoted-note',
+			renoteUserId: 'quoted-author',
+			renoteUserHost: 'other.example',
+			channelId: null,
+		} as MiNote;
+		const fixture = createService(followersQuote);
+		fixture.userEntityService.isLocalUser.mockReturnValue(true);
+		Object.assign(fixture.userEntityService, { isRemoteUser: vi.fn().mockReturnValue(true) });
+
+		await fixture.service.update(user, followersQuote, {
+			text: 'Followers-only commentary',
+			cw: null,
+			updatedAt: new Date('2025-02-01T00:00:00.000Z'),
+		});
+		await vi.waitFor(() => expect(fixture.deliverManager.execute).toHaveBeenCalled());
+
+		expect(fixture.deliverManager.addDirectRecipe).toHaveBeenCalledWith(expect.objectContaining({ id: 'reply-author' }));
+		expect(fixture.deliverManager.addDirectRecipe).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'quoted-author' }));
+		expect(fixture.deliverManager.addFollowersRecipe).toHaveBeenCalled();
+	});
+
+	test('clamps remote public edits against local silencedHosts/sensitiveWords, unindexes narrowed notes, and registers newly added hashtags', async () => {
+		const remoteUser = { id: 'remote-author', uri: 'https://silenced.example/users/bob', host: 'silenced.example', isBot: false };
+		const remoteNote = {
+			...note,
+			userId: remoteUser.id,
+			userHost: remoteUser.host,
+			channelId: null,
+			visibility: 'home' as const,
+			tags: ['existing'],
+		} as MiNote;
+		const silencedFixture = createService(remoteNote, { silencedHosts: ['silenced.example'] } as never);
+		const updatedRemote = await silencedFixture.service.update(remoteUser, remoteNote, {
+			text: 'Trying to widen #existing #BrandNew',
+			cw: null,
+			apMentions: [],
+			visibility: 'public',
+			updatedAt: new Date('2025-02-01T00:00:00.000Z'),
+		});
+		expect(updatedRemote.visibility).toBe('home');
+		expect(silencedFixture.hashtagService.updateHashtags).toHaveBeenCalledWith(remoteUser, ['brandnew']);
+
+		const roleAndSilencedFixture = createService({ ...remoteNote, visibility: 'followers' as const }, { silencedHosts: ['silenced.example'] } as never);
+		roleAndSilencedFixture.roleService.getUserPolicies.mockResolvedValue({ canPublicNote: false, mentionLimit: 20 });
+		const clampedRoleRemote = await roleAndSilencedFixture.service.update(remoteUser, { ...remoteNote, visibility: 'followers' as const }, {
+			text: 'Role restricted on silenced host',
+			cw: null,
+			apMentions: [],
+			visibility: 'public',
+			updatedAt: new Date('2025-02-01T06:00:00.000Z'),
+		});
+		expect(clampedRoleRemote.visibility).toBe('followers');
+
+		const undefUserNote = { ...note, user: undefined } as unknown as MiNote;
+		const streamFixture = createService(undefUserNote);
+		await streamFixture.service.update(
+			{ id: 'user-id', uri: null, host: null, isBot: false, requireSigninToViewContents: true },
+			undefUserNote,
+			{
+				text: 'Stream author policy preserved',
+				cw: null,
+				updatedAt: new Date('2025-02-01T12:00:00.000Z'),
+			},
+		);
+		expect(streamFixture.globalEventService.publishNoteStream.mock.calls[0]?.[0].user).toMatchObject({
+			requireSigninToViewContents: true,
+		});
+
+		const narrowedFixture = createService({ ...remoteNote, visibility: 'public' as const });
+		await narrowedFixture.service.update(remoteUser, { ...remoteNote, visibility: 'public' as const }, {
+			text: 'Now followers only',
+			cw: null,
+			apMentions: [],
+			visibility: 'followers',
+			updatedAt: new Date('2025-02-02T00:00:00.000Z'),
+		});
+		expect(narrowedFixture.searchService.unindexNote).toHaveBeenCalledOnce();
+		expect(narrowedFixture.searchService.indexNote).not.toHaveBeenCalled();
 	});
 });

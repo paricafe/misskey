@@ -525,7 +525,18 @@ if (hasCacheEntry) {
 	}
 
 	useGlobalEvent('noteUpdated', (note) => {
-		paginator.updateItem(note.id, () => note);
+		const hasFiles = (note.files?.length ?? 0) > 0 || (note.fileIds?.length ?? 0) > 0;
+		if (props.onlyFiles && !hasFiles) {
+			paginator.removeItem(note.id);
+		} else {
+			paginator.updateItem(note.id, () => note);
+		}
+	});
+
+	useGlobalEvent('noteStreamUpdated', ({ id, hasFiles }) => {
+		if (props.onlyFiles && !hasFiles) {
+			paginator.removeItem(id);
+		}
 	});
 
 	useGlobalEvent('noteDeleted', (noteId) => {

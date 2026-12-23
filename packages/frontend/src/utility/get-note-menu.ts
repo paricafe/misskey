@@ -237,6 +237,14 @@ export function getNoteMenu(props: {
 		os.post({ initialNote: appearNote, renote: appearNote.renote, reply: appearNote.reply, channel: appearNote.channel, updateMode: true });
 	}
 
+	function showEditHistory(): void {
+		void os.popupAsyncWithDialog(import('@/components/MkNoteEditHistoryDialog.vue').then(x => x.default), {
+			note: appearNote,
+		}, {
+			closed: () => {},
+		});
+	}
+
 	function toggleFavorite(favorite: boolean): void {
 		claimAchievement('noteFavorited1');
 		os.apiWithDialog(favorite ? 'notes/favorites/create' : 'notes/favorites/delete', {
@@ -388,7 +396,11 @@ export function getNoteMenu(props: {
 			icon: 'ti ti-info-circle',
 			text: i18n.ts.details,
 			action: openDetail,
-		}, {
+		}, ...(appearNote.updatedAt != null ? [{
+			icon: 'ti ti-history',
+			text: i18n.ts.editHistory,
+			action: showEditHistory,
+		}] : []), {
 			icon: 'ti ti-copy',
 			text: i18n.ts.copyContent,
 			action: copyContent,
@@ -531,7 +543,8 @@ export function getNoteMenu(props: {
 		if (appearNote.userId === $i.id || $i.isModerator || $i.isAdmin) {
 			menuItems.push({ type: 'divider' });
 
-			if ($i.policies.canEditNote && appearNote.userId === $i.id) {
+			const isEditableTarget = !Misskey.note.isPureRenote(appearNote);
+			if ($i.policies.canEditNote && appearNote.userId === $i.id && isEditableTarget) {
 				menuItems.push({
 					icon: 'ti ti-edit',
 					text: i18n.ts.edit,
@@ -539,7 +552,7 @@ export function getNoteMenu(props: {
 				});
 			}
 
-			if (appearNote.userId === $i.id) {
+			if (appearNote.userId === $i.id && isEditableTarget) {
 				menuItems.push({
 					icon: 'ti ti-edit',
 					text: i18n.ts.deleteAndEdit,
@@ -574,7 +587,11 @@ export function getNoteMenu(props: {
 			icon: 'ti ti-info-circle',
 			text: i18n.ts.details,
 			action: openDetail,
-		}, {
+		}, ...(appearNote.updatedAt != null ? [{
+			icon: 'ti ti-history',
+			text: i18n.ts.editHistory,
+			action: showEditHistory,
+		}] : []), {
 			icon: 'ti ti-copy',
 			text: i18n.ts.copyContent,
 			action: copyContent,

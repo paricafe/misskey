@@ -10,6 +10,7 @@ import { getDefaultPakkiDriveLaunchers } from '../drive/drive-types.js';
 import { PakkiDriveFileThumbnail } from '../note/PakkiDriveFileThumbnail.js';
 import { formatPakkiBytes, getPakkiMediaType, isPakkiPreviewableMime } from '../note/note-context.js';
 import {
+	mountPakkiOverlay,
 	pakkiConfirm,
 	pakkiContextMenu,
 	pakkiInputText,
@@ -36,6 +37,7 @@ import type {
 
 export type PakkiPostFormAttachesProps = {
 	files: Misskey.entities.DriveFile[];
+	deferPersistence?: boolean;
 	onChangeFiles?: (nextFiles: Misskey.entities.DriveFile[]) => void;
 	onDetach?: (fileId: string) => void;
 	onChangeSensitive?: (file: Misskey.entities.DriveFile, isSensitive: boolean) => void;
@@ -77,6 +79,7 @@ function getFileBadgeText(file: Misskey.entities.DriveFile): string | null {
 
 export function PakkiPostFormAttaches({
 	files,
+	deferPersistence = false,
 	onChangeFiles,
 	onDetach,
 	onChangeSensitive,
@@ -104,7 +107,6 @@ export function PakkiPostFormAttaches({
 
 	const detachAndDeleteMedia = useCallback(async (file: Misskey.entities.DriveFile) => {
 		if (mock) return;
-		detachMedia(file.id);
 
 		const { canceled } = await pakkiConfirm({
 			type: 'warning',
@@ -113,6 +115,7 @@ export function PakkiPostFormAttaches({
 		if (canceled) return;
 
 		await pakkiApi('drive/files/delete', { fileId: file.id });
+		detachMedia(file.id);
 		onFileDeleted?.(file);
 	}, [detachMedia, mock, onFileDeleted]);
 
@@ -122,6 +125,11 @@ export function PakkiPostFormAttaches({
 			onChangeSensitive?.(file, nextSensitive);
 			return;
 		}
+		if (deferPersistence) {
+			onChangeSensitive?.(file, nextSensitive);
+			onChangeFiles?.(files.map((item) => (item.id === file.id ? { ...item, isSensitive: nextSensitive } : item)));
+			return;
+		}
 		void pakkiApi('drive/files/update', {
 			fileId: file.id,
 			isSensitive: nextSensitive,
@@ -129,7 +137,7 @@ export function PakkiPostFormAttaches({
 			onChangeSensitive?.(file, nextSensitive);
 			onChangeFiles?.(files.map((item) => (item.id === file.id ? { ...item, isSensitive: nextSensitive } : item)));
 		});
-	}, [files, mock, onChangeFiles, onChangeSensitive]);
+	}, [deferPersistence, files, mock, onChangeFiles, onChangeSensitive]);
 
 	const renameFile = useCallback(async (file: Misskey.entities.DriveFile) => {
 		if (mock) return;
@@ -150,6 +158,52 @@ export function PakkiPostFormAttaches({
 
 	const describeFile = useCallback(async (file: Misskey.entities.DriveFile) => {
 		if (mock) return;
+		if (deferPersistence) {
+			try {
+				const mod = await import('../drive/PakkiFileCaptionEditWindow.js');
+				const edited = await new Promise<string | null | undefined>((resolve) => {
+					let resolved = false;
+					mountPakkiOverlay((dispose) => h(mod.PakkiFileCaptionEditWindow, {
+						file,
+						defaultValue: file.comment ?? '',
+						saveToApi: false,
+						onDoneCaption: (caption) => {
+							resolved = true;
+							resolve(caption.trim().length === 0 ? null : caption);
+						},
+						onCancel: () => {
+							if (!resolved) {
+								resolved = true;
+								resolve(undefined);
+							}
+						},
+						onClosed: () => {
+							dispose();
+							if (!resolved) {
+								resolved = true;
+								resolve(undefined);
+							}
+						},
+					}));
+				});
+				if (edited !== undefined) {
+					onChangeComment?.(file, edited);
+					onChangeFiles?.(files.map((item) => (item.id === file.id ? { ...item, comment: edited } : item)));
+				}
+				return;
+			} catch {
+			}
+			const { canceled, result } = await pakkiInputText({
+				title: pakkiI18n.ts.describeFile,
+				placeholder: pakkiI18n.ts.inputNewDescription,
+				default: file.comment ?? '',
+			});
+			if (canceled) return;
+			const comment = !result || result.trim().length === 0 ? null : result;
+			onChangeComment?.(file, comment);
+			onChangeFiles?.(files.map((item) => (item.id === file.id ? { ...item, comment } : item)));
+			return;
+		}
 		const launcher = getDefaultPakkiDriveLaunchers();
 		if (launcher?.editFileCaption) {
 			const updated = await launcher.editFileCaption(file);
@@ -173,7 +227,7 @@ export function PakkiPostFormAttaches({
 		});
 		onChangeComment?.(file, comment);
 		onChangeFiles?.(files.map((item) => (item.id === file.id ? { ...item, comment } : item)));
-	}, [files, mock, onChangeComment, onChangeFiles]);
+	}, [deferPersistence, files, mock, onChangeComment, onChangeFiles]);
 
 	const openPreview = useCallback((file: Misskey.entities.DriveFile) => {
 		const contents: PakkiLightboxContent[] = files

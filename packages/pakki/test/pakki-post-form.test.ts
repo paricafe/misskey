@@ -21,6 +21,7 @@ import {
 	resetPakkiEmojiPickersForTest,
 	setPakkiEmojiPickerRuntime,
 } from '../src/emoji/index.js';
+import { PakkiNoteEditHistoryDialog } from '../src/overlays/PakkiNoteEditHistoryDialog.js';
 import { PakkiOverlayHost, clearPakkiOverlaysForTest, resetPakkiZIndexesForTest } from '../src/overlays/index.js';
 import {
 	PakkiAutocomplete,
@@ -2453,6 +2454,124 @@ describe('Pakki Composer suite', () => {
 			expect(keys[2]).not.toBe(keys[0]);
 			expect(keys[3]).toEqual(expect.any(String));
 			expect(keys[3]).not.toBe(keys[2]);
+		});
+
+		it('hydrates specified recipients, defers attachment sensitivity edits to notes/update, and blocks empty quote edits', async () => {
+			const file = createMockDriveFile({ id: 'f-edit-1', isSensitive: false, comment: 'Before' });
+			const quoted = createMockNote({ id: 'q-target', text: 'Target' });
+			const editableQuote = createMockNote({
+				id: 'edit-quote-1',
+				text: 'Initial quote commentary',
+				visibility: 'specified',
+				visibleUserIds: ['u-rec-1'],
+				files: [file],
+				fileIds: [file.id],
+				renoteId: quoted.id,
+				renote: quoted,
+			});
+			apiMock.mockImplementation(async (endpoint: string) => {
+				if (endpoint === 'users/show') {
+					return [createMockUser({ id: 'u-rec-1', username: 'cara', name: 'Cara' })];
+				}
+				if (endpoint === 'notes/update') {
+					return { updatedNote: { ...editableQuote, updatedAt: '2026-04-01T00:00:00.000Z' } };
+				}
+				return {};
+			});
+
+			await act(async () => {
+				root.render(h(
+					PakkiPostFormProvider,
+					{ value: { currentUser: createMockUser(), renderEmojiInPostForm: false } },
+					h(PakkiPostForm, {
+						initialNote: editableQuote,
+						renote: quoted,
+						updateMode: true,
+					}),
+				));
+			});
+			await act(async () => { await Promise.resolve(); });
+
+			const recipients = hostContainer.querySelector('[data-pakki-recipients]');
+			expect(recipients?.textContent).toContain('cara');
+
+			const submitBtn = hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-submit"]')!;
+			expect(submitBtn.textContent).toContain(pakkiI18n.ts.save);
+
+			const fileThumb = hostContainer.querySelector<HTMLElement>('[role="button"]');
+			expect(fileThumb).not.toBeNull();
+			await act(async () => { clickElement(fileThumb!); });
+			const sensitiveMenuBtn = Array.from(window.document.body.querySelectorAll<HTMLButtonElement>('button'))
+				.find((btn) => btn.textContent?.includes(pakkiI18n.ts.markAsSensitive));
+			expect(sensitiveMenuBtn).toBeDefined();
+			await act(async () => { clickElement(sensitiveMenuBtn!); });
+
+			expect(apiMock.mock.calls.some(([ep]) => ep === 'drive/files/update')).toBe(false);
+			expect(editableQuote.files?.[0]?.isSensitive).toBe(false);
+
+			await act(async () => { clickElement(submitBtn); });
+			const updateCall = apiMock.mock.calls.find(([ep]) => ep === 'notes/update');
+			expect(updateCall?.[1]).toEqual(expect.objectContaining({
+				noteId: 'edit-quote-1',
+				fileIds: ['f-edit-1'],
+				fileSensitives: [{ fileId: 'f-edit-1', isSensitive: true }],
+			}));
+
+			const textOnlyQuote = createMockNote({
+				id: 'edit-quote-2',
+				text: 'Only text',
+				renoteId: quoted.id,
+				renote: quoted,
+			});
+			await act(async () => {
+				root.render(h(
+					PakkiPostFormProvider,
+					{ value: { currentUser: createMockUser(), renderEmojiInPostForm: false } },
+					h(PakkiPostForm, {
+						initialNote: textOnlyQuote,
+						renote: quoted,
+						updateMode: true,
+					}),
+				));
+			});
+			const textarea = hostContainer.querySelector<HTMLTextAreaElement>('[data-testid="post-form-text"]')!;
+			await act(async () => { setNativeInputValue(textarea, '   '); });
+			expect(hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-submit"]')!.disabled).toBe(true);
+
+			const historyNote = createMockNote({
+				id: 'pakki-hist-1',
+				text: 'Pakki current text',
+				updatedAt: '2026-04-02T00:00:00.000Z',
+				history: [
+					{
+						createdAt: '2026-04-01T00:00:00.000Z',
+						text: 'Pakki earlier revision',
+						cw: 'Earlier CW',
+					},
+				],
+			});
+			apiMock.mockImplementation(async (endpoint: string, params?: Record<string, unknown>) => {
+				if (endpoint === 'notes/show') {
+					expect(params).toEqual({ noteId: 'pakki-hist-1', withHistory: true });
+					return historyNote;
+				}
+				return {};
+			});
+
+			await act(async () => {
+				root.render(h(PakkiNoteEditHistoryDialog, { note: historyNote }));
+			});
+			await act(async () => { await Promise.resolve(); });
+
+			const historyItems = window.document.body.querySelectorAll('[data-testid="pakki-note-edit-history-item"]');
+			expect(historyItems).toHaveLength(2);
+			expect(historyItems[0]?.textContent).toContain('Pakki current text');
+			expect(historyItems[1]?.textContent).toContain('Earlier CW');
+			expect(historyItems[1]?.textContent).not.toContain('Pakki earlier revision');
+			const cwBtn = historyItems[1]?.querySelector<HTMLButtonElement>('button');
+			expect(cwBtn).not.toBeNull();
+			await act(async () => { clickElement(cwBtn!); });
+			expect(historyItems[1]?.textContent).toContain('Pakki earlier revision');
 		});
 	});
 });

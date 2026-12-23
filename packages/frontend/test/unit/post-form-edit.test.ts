@@ -8,6 +8,8 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/vue';
 import { nextTick } from 'vue';
 import type * as Misskey from 'misskey-js';
 import MkPostForm from '@/components/MkPostForm.vue';
+import MkNoteEditHistoryDialog from '@/components/MkNoteEditHistoryDialog.vue';
+import { noteEvents } from '@/composables/use-note-capture.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { incNotesCount } from '@/i.js';
 import { claimAchievement } from '@/utility/achievements.js';
@@ -16,7 +18,7 @@ import { miLocalStorage } from '@/local-storage.js';
 import { serializeEditorDom } from '@/utility/post-form-emoji-editor.js';
 
 const { me } = vi.hoisted(() => ({ me: { id: 'author', username: 'author', host: null, avatarUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', policies: { scheduledNoteLimit: 10 }, isSilenced: false } }));
-vi.mock('@/i.js', () => ({ $i: me, ensureSignin: () => me, notesCount: 2, incNotesCount: vi.fn() }));
+vi.mock('@/i.js', () => ({ $i: me, iAmModerator: false, iAmAdmin: false, ensureSignin: () => me, notesCount: 2, incNotesCount: vi.fn() }));
 vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: vi.fn() }));
 vi.mock('@/os.js', () => ({ popup: vi.fn(), popupMenu: vi.fn(), confirm: vi.fn(), alert: vi.fn() }));
 vi.mock('@/accounts.js', () => ({ getAccounts: vi.fn(), getAccountMenu: vi.fn() }));
@@ -41,7 +43,18 @@ vi.mock('@/components/MkNotePreview.vue', () => ({ default: { template: '<div />
 vi.mock('@/components/MkNoteSimple.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('@/components/MkPollEditor.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('@/components/MkUploaderItems.vue', () => ({ default: { template: '<div />' } }));
-vi.mock('@/components/MkPostFormAttaches.vue', () => ({ default: { props: ['modelValue'], template: '<button v-if="modelValue.length" data-testid="remove-file" @click="$emit(\'detach\', modelValue[0].id)">Remove</button>' } }));
+vi.mock('@/components/MkPostFormAttaches.vue', () => ({
+	default: {
+		props: ['modelValue', 'deferPersistence'],
+		template: `
+			<div v-if="modelValue.length">
+				<button data-testid="remove-file" @click="$emit('detach', modelValue[0].id)">Remove</button>
+				<button data-testid="toggle-sensitive" @click="$emit('changeSensitive', modelValue[0], !modelValue[0].isSensitive)">Sensitive</button>
+				<button data-testid="edit-caption" @click="$emit('changeComment', modelValue[0], 'Deferred alt')">Caption</button>
+			</div>
+		`,
+	},
+}));
 
 function note(extra: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
 	return { id: 'note', userId: me.id, user: me, text: 'Original text', cw: null, visibility: 'public', localOnly: false, files: [], ...extra } as Misskey.entities.Note;
@@ -228,5 +241,107 @@ describe('post form editing', () => {
 		expect(keys[2]).not.toBe(keys[0]);
 		expect(keys[3]).toEqual(expect.any(String));
 		expect(keys[3]).not.toBe(keys[2]);
+	});
+
+	test('clones initialNote files without mutating the source card on cancel and submits deferred fileSensitives and fileComments atomically', async () => {
+		const originalFiles = [{ id: 'file-1', name: 'pic.png', isSensitive: false, comment: 'Old alt' } as Misskey.entities.DriveFile];
+		const sourceNote = note({ files: originalFiles });
+
+		const cancelled = await form(sourceNote);
+		await fireEvent.click(cancelled.getByTestId('toggle-sensitive'));
+		await fireEvent.click(cancelled.getByTestId('edit-caption'));
+		cancelled.unmount();
+
+		expect(sourceNote.files).toHaveLength(1);
+		expect(sourceNote.files?.[0]?.isSensitive).toBe(false);
+		expect(sourceNote.files?.[0]?.comment).toBe('Old alt');
+		expect(misskeyApi).not.toHaveBeenCalledWith('drive/files/update', expect.anything(), expect.anything());
+
+		const saved = await form(sourceNote);
+		vi.mocked(noteEvents.emit).mockClear();
+		vi.mocked(misskeyApi).mockResolvedValueOnce({ updatedNote: { ...sourceNote, updatedAt: null } } as never);
+		await fireEvent.click(saved.getByTestId('toggle-sensitive'));
+		await fireEvent.click(saved.getByTestId('edit-caption'));
+		await fireEvent.click(saved.getByTestId('post-form-submit'));
+		await waitFor(() => expect(misskeyApi).toHaveBeenCalledWith('notes/update', {
+			noteId: 'note',
+			text: 'Original text',
+			cw: null,
+			fileIds: ['file-1'],
+			fileComments: [{ fileId: 'file-1', comment: 'Deferred alt' }],
+			fileSensitives: [{ fileId: 'file-1', isSensitive: true }],
+		}, undefined));
+		expect(noteEvents.emit).not.toHaveBeenCalled();
+	});
+
+	test('requires non-empty body when editing a text-only quote note and hides quote removal in edit mode', async () => {
+		const quoted = note({ id: 'quoted', text: 'Quoted target' });
+		const quoteNote = note({ text: 'My quote comment', renoteId: quoted.id, renote: quoted });
+		const result = render(MkPostForm, {
+			props: { initialNote: quoteNote, renote: quoted, updateMode: true, autofocus: false },
+			global: { stubs: { MkAcct: true }, directives: { clickAnime: {}, tooltip: {} } },
+		});
+		await waitFor(() => expect(readPostFormText(result.getByTestId('post-form-text'))).toBe('My quote comment'));
+
+		expect(result.container.querySelector('.ti-quote')?.parentElement?.querySelector('button')).toBeNull();
+		const submit = result.getByTestId('post-form-submit') as HTMLButtonElement;
+		expect(submit.textContent).toContain(i18n.ts.save);
+		expect(submit.disabled).toBe(false);
+
+		await setPostFormText(result.getByTestId('post-form-text'), '   ');
+		expect(submit.disabled).toBe(true);
+	});
+
+	test('fetches notes/show with withHistory=true and renders current and prior revisions in MkNoteEditHistoryDialog', async () => {
+		const edited = note({
+			id: 'note-hist-1',
+			text: 'Latest version',
+			updatedAt: '2026-04-02T00:00:00.000Z',
+			history: [
+				{
+					createdAt: '2026-04-01T00:00:00.000Z',
+					text: 'Original revision',
+					cw: 'Old CW',
+				},
+			],
+		});
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint, params) => {
+			if (endpoint === 'notes/show') {
+				expect(params).toEqual({ noteId: 'note-hist-1', withHistory: true });
+				return edited as never;
+			}
+			return {} as never;
+		});
+
+		const dialog = render(MkNoteEditHistoryDialog, {
+			props: { note: edited },
+			global: {
+				stubs: {
+					MkModalWindow: {
+						emits: ['click', 'close', 'closed', 'esc'],
+						methods: { close() {} },
+						template: '<div><slot name="header"/><slot/></div>',
+					},
+					MkMediaList: true,
+					MkLoading: true,
+					MkError: true,
+					MkCwButton: {
+						props: ['modelValue'],
+						template: '<button data-testid="history-cw-toggle" @click="$emit(\'update:modelValue\', !modelValue)">CW</button>',
+					},
+					MkTime: { props: ['time'], template: '<span>{{ time }}</span>' },
+					Mfm: { props: ['text'], template: '<span>{{ text }}</span>' },
+				},
+			},
+		});
+
+		await waitFor(() => expect(dialog.getAllByTestId('note-edit-history-item')).toHaveLength(2));
+		const items = dialog.getAllByTestId('note-edit-history-item');
+		expect(items[0]?.textContent).toContain('Latest version');
+		expect(items[0]?.textContent).toContain(i18n.ts.currentVersion);
+		expect(items[1]?.textContent).toContain('Old CW');
+		expect(items[1]?.textContent).not.toContain('Original revision');
+		await fireEvent.click(dialog.getByTestId('history-cw-toggle'));
+		expect(items[1]?.textContent).toContain('Original revision');
 	});
 });

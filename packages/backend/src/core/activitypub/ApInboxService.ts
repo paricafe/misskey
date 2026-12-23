@@ -533,6 +533,16 @@ export class ApInboxService {
 		}
 		if (getApType(object) === 'Question') {
 			await this.apQuestionService.updateQuestion(object, actor, resolver).catch(err => console.error(err));
+			if (typeof object.updated === 'string') {
+				try {
+					await this.apNoteService.updateNote(object, resolver);
+				} catch (err) {
+					if (!(err instanceof IdentifiableError && [NOTE_NOT_FOUND_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID].includes(err.id))
+						&& !(err instanceof StatusError && !err.isRetryable)) {
+						throw err;
+					}
+				}
+			}
 			return 'ok: Question updated';
 		}
 		if (isPost(object)) {

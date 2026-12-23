@@ -7,6 +7,8 @@ import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
 import { In } from 'typeorm';
 import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
+import { DB_MAX_IMAGE_COMMENT_LENGTH } from '@/const.js';
+import { truncate } from '@/misc/truncate.js';
 import type { PollsRepository, EmojisRepository, NotesRepository, MiMeta } from '@/models/_.js';
 import type { Config } from '@/config.js';
 import type { MiRemoteUser } from '@/models/User.js';
@@ -83,13 +85,44 @@ export class ApNoteService {
 		return null;
 	}
 
-	private async resolveAttachments(actor: MiRemoteUser, note: IPost): Promise<MiDriveFile[]> {
+	private async resolveAttachmentsWithMeta(actor: MiRemoteUser, note: IPost): Promise<{
+		files: MiDriveFile[];
+		fileComments: Array<{ fileId: MiDriveFile['id']; comment: string | null }>;
+		fileSensitives: Array<{ fileId: MiDriveFile['id']; isSensitive: boolean }>;
+	}> {
 		const files: MiDriveFile[] = [];
+		const commentByFileId = new Map<MiDriveFile['id'], string | null>();
+		const sensitiveByFileId = new Map<MiDriveFile['id'], boolean>();
 		for (const attach of toArray(note.attachment)) {
-			attach.sensitive ??= note.sensitive;
+			const explicitSensitive = typeof attach.sensitive === 'boolean'
+				? attach.sensitive
+				: typeof note.sensitive === 'boolean'
+					? note.sensitive
+					: undefined;
+			if (explicitSensitive !== undefined) {
+				attach.sensitive = explicitSensitive;
+			}
 			const file = await this.apImageService.resolveImage(actor, attach);
-			if (file) files.push(file);
+			if (!file) continue;
+			files.push(file);
+			const rawComment = truncate(attach.name ?? undefined, DB_MAX_IMAGE_COMMENT_LENGTH) ?? null;
+			const desiredComment = rawComment != null && rawComment !== file.name && rawComment.length > 0 ? rawComment : null;
+			if ((file.comment ?? null) !== desiredComment) {
+				commentByFileId.set(file.id, desiredComment);
+			}
+			if (explicitSensitive !== undefined && Boolean(file.isSensitive) !== explicitSensitive) {
+				sensitiveByFileId.set(file.id, explicitSensitive);
+			}
 		}
+		return {
+			files,
+			fileComments: [...commentByFileId.entries()].map(([fileId, comment]) => ({ fileId, comment })),
+			fileSensitives: [...sensitiveByFileId.entries()].map(([fileId, isSensitive]) => ({ fileId, isSensitive })),
+		};
+	}
+
+	private async resolveAttachments(actor: MiRemoteUser, note: IPost): Promise<MiDriveFile[]> {
+		const { files } = await this.resolveAttachmentsWithMeta(actor, note);
 		return files;
 	}
 
@@ -244,8 +277,14 @@ export class ApNoteService {
 			: null;
 
 		try {
+			const publishedAt = note.published ? new Date(note.published) : null;
+			const rawUpdatedAt = typeof note.updated === 'string' ? new Date(note.updated) : null;
+			const updatedAt = rawUpdatedAt && !Number.isNaN(rawUpdatedAt.getTime()) && (publishedAt == null || rawUpdatedAt.getTime() > publishedAt.getTime())
+				? rawUpdatedAt
+				: null;
 			return await this.noteCreateService.create(actor, {
-				createdAt: note.published ? new Date(note.published) : null,
+				createdAt: publishedAt,
+				updatedAt,
 				files,
 				reply,
 				renote: quote,
@@ -320,7 +359,8 @@ export class ApNoteService {
 		await this.noteUpdateService.assertMentionLimit(actor.id, apMentionRawCount);
 		await this.noteUpdateService.prepareUpdate(actor, originNote);
 
-		const files = Object.hasOwn(note, 'attachment') ? await this.resolveAttachments(actor, note) : undefined;
+		const resolvedAttachmentMeta = Object.hasOwn(note, 'attachment') ? await this.resolveAttachmentsWithMeta(actor, note) : undefined;
+		const files = resolvedAttachmentMeta?.files;
 		const apEmojis = await this.extractEmojiNames(note.tag, actor.host);
 
 		// eslint-disable-next-line no-param-reassign
@@ -332,6 +372,8 @@ export class ApNoteService {
 		await assertLockOwned();
 		await this.noteUpdateService.update(actor, originNote, {
 			files,
+			...(resolvedAttachmentMeta && resolvedAttachmentMeta.fileComments.length > 0 ? { fileComments: resolvedAttachmentMeta.fileComments } : {}),
+			...(resolvedAttachmentMeta && resolvedAttachmentMeta.fileSensitives.length > 0 ? { fileSensitives: resolvedAttachmentMeta.fileSensitives } : {}),
 			cw,
 			text,
 			apHashtags,

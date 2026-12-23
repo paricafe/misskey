@@ -131,7 +131,7 @@ export class SearchService {
 
 	@bindThis
 	public async unindexNote(note: MiNote): Promise<void> {
-		if (this.meilisearch && ['home', 'public'].includes(note.visibility)) {
+		if (this.meilisearch) {
 			await this.meilisearchNoteIndex?.deleteDocument(note.id);
 		}
 	}
@@ -286,6 +286,9 @@ export class SearchService {
 
 		const query = this.joinNoteRelations(this.notesRepository.createQueryBuilder('note'))
 			.where('note.id IN (:...noteIds)', { noteIds: res.hits.map(x => x.id) });
+		this.queryService.generateVisibilityQuery(query, me);
+		if (opts.excludeDirectMessages) excludeDirectMessages(query);
+		if (me == null) this.queryService.generateUgcVisibilityQueryForVisitor(query);
 		this.queryService.generateBlockedHostQueryForNote(query);
 		this.queryService.generateSuspendedUserQueryForNote(query);
 

@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { usePakkiNote } from '../core/entity-store.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, h } from '../shell/h.js';
@@ -23,12 +24,17 @@ export type PakkiNoteSimpleProps = {
 };
 
 export function PakkiNoteSimple({
-	note,
+	note: propNote,
 	mock = false,
 	className,
 }: PakkiNoteSimpleProps) {
 	const noteCtx = usePakkiNoteContext();
+	const note = usePakkiNote(mock ? null : propNote?.id, propNote ?? undefined) ?? (mock ? propNote : null);
 	const [showContent, setShowContent] = useState(false);
+
+	useEffect(() => {
+		setShowContent(false);
+	}, [note?.id, note?.cw]);
 
 	if (note == null) {
 		return h('div', { className: cx(styles.simpleDeleted, className) }, pakkiI18n.ts.deletedNote);

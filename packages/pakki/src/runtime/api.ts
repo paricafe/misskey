@@ -68,7 +68,7 @@ export class PakkiApiError extends Error {
 	}
 }
 
-const NESTED_NOTE_KEYS = ['createdNote', 'note', 'relatedNote'] as const;
+const NESTED_NOTE_KEYS = ['createdNote', 'updatedNote', 'note', 'relatedNote'] as const;
 
 const TIMELINE_VISIBILITY_MUTATION_ENDPOINTS = new Set([
 	'mute/create',

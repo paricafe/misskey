@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi } from '../core/api-client.js';
+import { usePakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
@@ -41,7 +42,7 @@ export type PakkiNoteSubProps = {
 };
 
 export function PakkiNoteSub({
-	note,
+	note: propNote,
 	detail = false,
 	depth = 1,
 	threadContinue = false,
@@ -60,6 +61,7 @@ export function PakkiNoteSub({
 	const bridge = useOptionalPakkiBridge();
 	const uiMode = usePakkiSnapshotField('uiMode');
 	const noteCtx = usePakkiNoteContext();
+	const note = usePakkiNote(mock ? null : propNote?.id, propNote ?? undefined) ?? (mock ? propNote : null);
 
 	const isPakkiUi = (uiMode ?? 'pakki') === 'pakki';
 

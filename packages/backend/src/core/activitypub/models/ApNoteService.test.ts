@@ -612,4 +612,81 @@ describe('ActivityPub poll vote dispatch', () => {
 			false,
 		);
 	});
+
+	test('preserves remote updatedAt on initial fetch and forwards deduplicated attachment caption/sensitive edits', async () => {
+		const actor = { id: 'remote-user', host: 'remote.example', uri: 'https://remote.example/users/alice', isSuspended: false };
+		const noteCreateService = {
+			checkProhibitedWordsContain: () => false,
+			create: vi.fn().mockResolvedValue({ id: 'created-edited-note' }),
+		};
+		const createSvc = Object.create(ApNoteService.prototype) as ApNoteService;
+		Object.assign(createSvc, {
+			logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+			apMentionService: { extractApMentionObjects: () => [], extractApMentions: vi.fn().mockResolvedValue([]) },
+			apQuestionService: { extractPollFromQuestion: vi.fn().mockResolvedValue(undefined) },
+			apMfmService: { htmlToMfm: vi.fn().mockReturnValue('already edited') },
+			apPersonService: { resolvePerson: vi.fn().mockResolvedValue(actor) },
+			apAudienceService: { parseAudience: vi.fn().mockResolvedValue({ visibility: 'public', visibleUsers: [] }) },
+			noteCreateService,
+		});
+		Object.defineProperty(createSvc, 'validateNote', { value: () => null });
+		Object.defineProperty(createSvc, 'resolveAttachments', { value: vi.fn().mockResolvedValue([]) });
+		Object.defineProperty(createSvc, 'extractEmojiNames', { value: vi.fn().mockResolvedValue([]) });
+		const resolver = {
+			resolve: vi.fn().mockResolvedValue({
+				id: 'https://remote.example/notes/edited-before-fetch',
+				type: 'Note',
+				attributedTo: actor.uri,
+				published: '2025-01-01T00:00:00.000Z',
+				updated: '2025-01-02T00:00:00.000Z',
+				content: '<p>already edited</p>',
+			}),
+		};
+		await createSvc.createNote('https://remote.example/notes/edited-before-fetch', actor as never, resolver as never);
+		expect(noteCreateService.create).toHaveBeenCalledWith(
+			actor,
+			expect.objectContaining({
+				createdAt: new Date('2025-01-01T00:00:00.000Z'),
+				updatedAt: new Date('2025-01-02T00:00:00.000Z'),
+			}),
+			false,
+		);
+
+		const { service, apImageService, noteUpdateService } = createService();
+		apImageService.resolveImage.mockResolvedValueOnce({
+			id: 'dedup-file',
+			name: 'photo.png',
+			comment: 'Old remote alt',
+			isSensitive: true,
+		});
+		await service.updateNote({
+			...update,
+			sensitive: false,
+			attachment: [{ type: 'Document', url: 'https://remote.example/files/photo.png', name: 'Updated remote alt', sensitive: false }],
+		} as never);
+		expect(noteUpdateService.update).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({
+				fileComments: [{ fileId: 'dedup-file', comment: 'Updated remote alt' }],
+				fileSensitives: [{ fileId: 'dedup-file', isSensitive: false }],
+			}),
+			false,
+		);
+
+		const { service: omittedSvc, apImageService: omittedImg, noteUpdateService: omittedUpdate } = createService();
+		omittedImg.resolveImage.mockResolvedValueOnce({
+			id: 'dedup-sensitive',
+			name: 'nsfw.png',
+			comment: null,
+			isSensitive: true,
+		});
+		const updateWithoutSensitive = { ...update } as Record<string, unknown>;
+		delete updateWithoutSensitive.sensitive;
+		await omittedSvc.updateNote({
+			...updateWithoutSensitive,
+			attachment: [{ type: 'Document', url: 'https://remote.example/files/nsfw.png' }],
+		} as never);
+		expect(omittedUpdate.update.mock.calls[0]?.[2].fileSensitives).toBeUndefined();
+	});
 });

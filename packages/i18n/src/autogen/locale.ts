@@ -4941,6 +4941,10 @@ export interface Locale extends ILocale {
      */
     "edited": string;
     /**
+     * 編集履歴
+     */
+    "editHistory": string;
+    /**
      * 通知の受信設定
      */
     "notificationRecieveConfig": string;

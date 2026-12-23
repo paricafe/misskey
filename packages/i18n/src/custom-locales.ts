@@ -442,6 +442,7 @@ const customLocales: Record<string, ILocale> = {
 			shareButton: 'Share to Timeline',
 			downloadPng: 'Download HD PNG',
 		},
+		editHistory: 'Edit history',
 	},
 	'zh-CN': {
 		mute: '隐藏',
@@ -880,6 +881,7 @@ const customLocales: Record<string, ILocale> = {
 			shareButton: '一键发帖分享',
 			downloadPng: '下载高清 PNG',
 		},
+		editHistory: '编辑历史',
 	},
 	'zh-TW': {
 		_mfm: {
@@ -1317,6 +1319,7 @@ const customLocales: Record<string, ILocale> = {
 			shareButton: '一鍵發文分享',
 			downloadPng: '下載高畫質 PNG',
 		},
+		editHistory: '編輯歷史',
 	},
 	'es-ES': {
 		sendPushNotificationReadMessageCaption: 'Esto puede aumentar el consumo de batería del dispositivo.',

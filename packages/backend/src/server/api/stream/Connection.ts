@@ -8,7 +8,9 @@ import promiseLimit from 'promise-limit';
 import { ContextIdFactory, ModuleRef, REQUEST } from '@nestjs/core';
 import { Inject, Injectable, Scope } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
+import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isJsonObject, type JsonObject, type JsonValue } from '@/misc/json-value.js';
+import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import type { GlobalEvents, StreamEventEmitter } from '@/core/GlobalEventService.js';
@@ -164,16 +166,30 @@ export default class Connection {
 
 	@bindThis
 	private async onNoteStreamMessage(data: GlobalEvents['note']['payload']) {
+		if (!canTokenReadDirectMessages(this.token) && isDirectMessageNote(data.body)) return;
+		if (this.user == null) {
+			if (this.meta.ugcVisibilityForVisitor === 'none') return;
+			if (this.meta.ugcVisibilityForVisitor === 'local' && data.body.userHost != null) return;
+		}
 		if (data.body.userId !== this.user?.id) {
-			if (data.body.visibility === 'specified' && (this.user == null || !data.body.visibleUserIds.includes(this.user.id))) return;
-			if (data.body.visibility === 'followers') {
+			if (this.user == null && data.body.authorPolicy?.requireSigninToViewContents) return;
+			if (data.body.createdAt && shouldHideNoteByTime(data.body.authorPolicy?.makeNotesHiddenBefore, data.body.createdAt)) return;
+			let effectiveVisibility = data.body.visibility;
+			if (
+				(effectiveVisibility === 'public' || effectiveVisibility === 'home')
+				&& data.body.createdAt
+				&& shouldHideNoteByTime(data.body.authorPolicy?.makeNotesFollowersOnlyBefore, data.body.createdAt)
+			) {
+				effectiveVisibility = 'followers';
+			}
+			if (effectiveVisibility === 'specified' && (this.user == null || !data.body.visibleUserIds.includes(this.user.id))) return;
+			if (effectiveVisibility === 'followers') {
 				if (this.user == null) return;
 				if (!Object.hasOwn(this.following, data.body.userId)
 					&& data.body.replyUserId !== this.user.id
 					&& !data.body.mentions?.includes(this.user.id)) return;
 			}
 		}
-		if (this.user == null && this.meta.ugcVisibilityForVisitor === 'none') return;
 		this.sendMessageToWs('noteUpdated', { id: data.body.id, type: data.type, body: data.body.body });
 	}
 

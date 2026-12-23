@@ -661,18 +661,23 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			throw new HttpError(422, 'Cannot remove sensitive flag on a status in a sensitive channel');
 		}
 		const targetSensitive = shouldMarkSensitive ? true : shouldUnmarkSensitive ? false : undefined;
-		const filesToSyncSensitive = targetSensitive === true
-			? targetFileIds.filter(fileId => existingFilesById.get(fileId)?.isSensitive !== true)
-			: targetSensitive === false
-				? await resolveSensitiveFilesToUnmark(c, targetFileIds, existingFilesById)
-				: [];
-		const rollbackToSensitive = targetSensitive === false ? filesToSyncSensitive : [];
+		const filesToSyncSensitive = targetSensitive !== undefined
+			? await resolveFilesToSyncSensitive(c, targetFileIds, existingFilesById, targetSensitive)
+			: [];
+		const rollbackPreviousSensitivity = new Map<string, boolean>();
+		if (targetSensitive !== undefined) {
+			for (const fileId of filesToSyncSensitive) {
+				rollbackPreviousSensitivity.set(fileId, !targetSensitive);
+			}
+		}
 		if (targetSensitive !== undefined && filesToSyncSensitive.length > 0) {
-			await setAttachedFilesSensitive(c, filesToSyncSensitive, targetSensitive, rollbackToSensitive);
+			await setAttachedFilesSensitive(c, filesToSyncSensitive, targetSensitive, rollbackPreviousSensitivity);
 		}
 		await c.call('notes/update', body).catch(async error => {
-			if (rollbackToSensitive.length > 0) {
-				await Promise.allSettled(rollbackToSensitive.map(fileId => c.call('drive/files/update', { fileId, isSensitive: true })));
+			if (rollbackPreviousSensitivity.size > 0) {
+				await Promise.allSettled(
+					[...rollbackPreviousSensitivity.entries()].map(([fileId, prev]) => c.call('drive/files/update', { fileId, isSensitive: prev })),
+				);
 			}
 			if (error instanceof NativeError && error.code === 'NO_SUCH_FILE') throw new HttpError(404, 'Record not found');
 			throw error;
@@ -1020,23 +1025,24 @@ async function quoteTarget(routes: Routes, context: RequestContext, id: string):
 	return status;
 }
 
-async function resolveSensitiveFilesToUnmark(
+async function resolveFilesToSyncSensitive(
 	c: RequestContext,
 	targetFileIds: readonly string[],
 	existingFilesById: ReadonlyMap<string, Json>,
+	desiredSensitive: boolean,
 ): Promise<string[]> {
-	const candidateIds = targetFileIds.filter(fileId => existingFilesById.get(fileId)?.isSensitive !== false);
+	const candidateIds = targetFileIds.filter(fileId => existingFilesById.get(fileId)?.isSensitive !== desiredSensitive);
 	if (candidateIds.length === 0) return [];
 	const permissions = c.grant ? toNativePermissions(c.grant.scopes) : null;
 	const needsRead = candidateIds.some(fileId => typeof existingFilesById.get(fileId)?.isSensitive !== 'boolean');
 	if (permissions && (!permissions.includes('write:drive') || (needsRead && !permissions.includes('read:drive')))) {
 		throw new HttpError(403, 'Updating attached media sensitivity requires the write:media scope');
 	}
-	const sensitiveFileIds: string[] = [];
+	const fileIdsToUpdate: string[] = [];
 	for (const fileId of candidateIds) {
 		const existing = existingFilesById.get(fileId);
-		if (existing?.isSensitive === true) {
-			sensitiveFileIds.push(fileId);
+		if (existing?.isSensitive === !desiredSensitive) {
+			fileIdsToUpdate.push(fileId);
 			continue;
 		}
 		const file = await c.call('drive/files/show', { fileId }).catch(error => {
@@ -1049,20 +1055,20 @@ async function resolveSensitiveFilesToUnmark(
 		if (ownerId !== undefined && ownerId !== c.userId) {
 			throw new HttpError(404, 'Record not found');
 		}
-		if (file?.isSensitive === false) continue;
-		if (file?.isSensitive !== true) {
+		if (file?.isSensitive === desiredSensitive) continue;
+		if (file?.isSensitive !== !desiredSensitive) {
 			throw new HttpError(422, 'Cannot confirm attached media sensitivity');
 		}
-		sensitiveFileIds.push(fileId);
+		fileIdsToUpdate.push(fileId);
 	}
-	return sensitiveFileIds;
+	return fileIdsToUpdate;
 }
 
 async function setAttachedFilesSensitive(
 	c: RequestContext,
 	fileIds: readonly string[],
 	isSensitive: boolean,
-	rollbackToSensitive: readonly string[] = [],
+	rollbackPreviousSensitivity: ReadonlyMap<string, boolean> = new Map(),
 ): Promise<void> {
 	if (fileIds.length === 0) return;
 	if (c.grant && !toNativePermissions(c.grant.scopes).includes('write:drive')) {
@@ -1074,10 +1080,10 @@ async function setAttachedFilesSensitive(
 			await c.call('drive/files/update', { fileId, isSensitive });
 			updated.push(fileId);
 		} catch (error) {
-			if (!isSensitive && rollbackToSensitive.length > 0 && updated.length > 0) {
-				const toRestore = updated.filter(id => rollbackToSensitive.includes(id));
+			if (rollbackPreviousSensitivity.size > 0 && updated.length > 0) {
+				const toRestore = updated.filter(id => rollbackPreviousSensitivity.has(id));
 				if (toRestore.length > 0) {
-					await Promise.allSettled(toRestore.map(id => c.call('drive/files/update', { fileId: id, isSensitive: true })));
+					await Promise.allSettled(toRestore.map(id => c.call('drive/files/update', { fileId: id, isSensitive: rollbackPreviousSensitivity.get(id)! })));
 				}
 			}
 			if (error instanceof NativeError && error.code === 'NO_SUCH_FILE') {

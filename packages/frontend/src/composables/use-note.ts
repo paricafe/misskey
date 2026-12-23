@@ -293,11 +293,17 @@ export function useNote(
 		}
 	});
 
-	watch(() => [appearNote.text, appearNote.cw, appearNote.updatedAt, appearNote.fileIds?.join('\0') ?? '', appearNote.files?.some(f => f.isSensitive) ?? false], () => {
-		translation.value = null;
-		translationVersion.value = null;
-		reapplyContentGuards();
-	});
+	watch(
+		() => [appearNote.text, appearNote.cw, appearNote.updatedAt, appearNote.fileIds?.join('\0') ?? '', appearNote.files?.some(f => f.isSensitive) ?? false] as const,
+		([, nextCw], [, prevCw]) => {
+			if (nextCw != null && nextCw !== prevCw) {
+				showContent.value = false;
+			}
+			translation.value = null;
+			translationVersion.value = null;
+			reapplyContentGuards();
+		},
+	);
 
 	if (viewStateCache) {
 		const save = () => viewStateCache.set(rawNote.id, {

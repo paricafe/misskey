@@ -5,6 +5,7 @@
 
 import { notePage } from '@@/js/note.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
+import { formatPakkiDateTime } from '../core/locale-format.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
 import { cx, h } from '../shell/h.js';
@@ -92,10 +93,24 @@ export function PakkiNoteHeader({
 		),
 		h('div', { className: styles.section },
 			h('div', { className: styles.info },
-				note.updatedAt && h('span', {
-					style: { marginRight: '0.5em' },
-					title: pakkiI18n.ts.edited,
-				}, h('i', { className: 'ti ti-pencil' })),
+				note.updatedAt && (
+					mock
+						? h('span', {
+							style: { marginRight: '0.5em' },
+							title: `${pakkiI18n.ts.edited} (${formatPakkiDateTime(note.updatedAt)})`,
+						}, h('i', { className: 'ti ti-pencil' }))
+						: h('button', {
+							type: 'button',
+							className: styles.editedButton,
+							title: `${pakkiI18n.ts.edited} (${formatPakkiDateTime(note.updatedAt)})`,
+							'aria-label': `${pakkiI18n.ts.edited} (${formatPakkiDateTime(note.updatedAt)})`,
+							'data-testid': 'pakki-note-edited-indicator',
+							onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+								ev.stopPropagation();
+								void import('../overlays/PakkiNoteEditHistoryDialog.js').then((m) => m.pakkiOpenNoteEditHistoryDialog(note));
+							},
+						}, h('i', { className: 'ti ti-pencil' }))
+				),
 				h(PakkiNoteTimestamp, {
 					key: note.id,
 					time: note.createdAt,

@@ -22,7 +22,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<div :class="$style.section">
 		<div :class="$style.info">
-			<span v-if="note.updatedAt" style="margin-right: 0.5em;" :title="i18n.ts.edited"><i class="ti ti-pencil"></i></span>
+			<span v-if="note.updatedAt && mock" style="margin-right: 0.5em;" :title="editedTooltip"><i class="ti ti-pencil"></i></span>
+			<button
+				v-else-if="note.updatedAt"
+				type="button"
+				class="_button"
+				:class="$style.editedButton"
+				:title="editedTooltip"
+				:aria-label="editedTooltip"
+				data-testid="note-edited-indicator"
+				@click.stop="openEditHistory"
+			><i class="ti ti-pencil"></i></button>
 			<div v-if="mock">
 				<MkTime :time="note.createdAt" colored/>
 			</div>
@@ -47,12 +57,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, ref } from 'vue';
+import { computed, defineAsyncComponent, inject, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { i18n } from '@/i18n.js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { prefer } from '@/preferences.js';
+import { dateString } from '@/filters/date.js';
+import * as os from '@/os.js';
 import MkInstanceTicker from '@/components/MkInstanceTicker.vue';
 import { DI } from '@/di.js';
 
@@ -68,6 +80,19 @@ const props = defineProps<{
 const showTicker = (prefer.s.instanceTicker === 'always') || (prefer.s.instanceTicker === 'remote' && props.note.user.instance);
 
 const mock = inject(DI.mock, false);
+
+const editedTooltip = computed(() => (
+	props.note.updatedAt ? `${i18n.ts.edited} (${dateString(props.note.updatedAt)})` : i18n.ts.edited
+));
+
+function openEditHistory() {
+	if (mock) return;
+	const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkNoteEditHistoryDialog.vue')), {
+		note: props.note,
+	}, {
+		closed: () => dispose(),
+	});
+}
 </script>
 
 <style lang="scss" module>
@@ -75,6 +100,17 @@ const mock = inject(DI.mock, false);
 	display: flex;
 	align-items: baseline;
 	white-space: nowrap;
+}
+
+.editedButton {
+	margin-right: 0.5em;
+	color: inherit;
+	opacity: 0.85;
+
+	&:hover {
+		opacity: 1;
+		color: var(--MI_THEME-accent);
+	}
 }
 
 .section {

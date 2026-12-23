@@ -4,22 +4,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div v-if="note == null" :class="$style.deleted">
+<div v-if="liveNote == null" :class="$style.deleted">
 	{{ i18n.ts.deletedNote }}
 </div>
 <div v-else-if="!muted" :class="[$style.root, { [$style.children]: depth > 1 }]">
 	<div :class="$style.main">
-		<div v-if="note.channel" :class="$style.colorBar" :style="{ background: note.channel.color }"></div>
-		<MkAvatar :class="$style.avatar" :user="note.user" link preview/>
+		<div v-if="liveNote.channel" :class="$style.colorBar" :style="{ background: liveNote.channel.color }"></div>
+		<MkAvatar :class="$style.avatar" :user="liveNote.user" link preview/>
 		<div :class="$style.body">
-			<MkNoteHeader :class="$style.header" :note="note" :mini="true"/>
+			<MkNoteHeader :class="$style.header" :note="liveNote" :mini="true"/>
 			<div>
-				<p v-if="note.cw != null" :class="$style.cw">
-					<Mfm v-if="note.cw != ''" style="margin-right: 8px;" :text="note.cw" :author="note.user" :nyaize="'respect'" class="_textAutoSpacing"/>
-					<MkCwButton v-model="showContent" :text="note.text" :files="note.files" :poll="note.poll"/>
+				<p v-if="liveNote.cw != null" :class="$style.cw">
+					<Mfm v-if="liveNote.cw != ''" style="margin-right: 8px;" :text="liveNote.cw" :author="liveNote.user" :nyaize="'respect'" :emojiUrls="liveNote.emojis" class="_textAutoSpacing"/>
+					<MkCwButton v-model="showContent" :text="liveNote.text" :files="liveNote.files" :poll="liveNote.poll"/>
 				</p>
-				<div v-if="note.cw == null || showContent">
-					<MkSubNoteContent :class="$style.text" :note="note"/>
+				<div v-if="liveNote.cw == null || showContent">
+					<MkSubNoteContent :class="$style.text" :note="liveNote"/>
 				</div>
 			</div>
 		</div>
@@ -28,14 +28,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkNoteSub v-for="reply in replies" :key="reply.id" :note="reply" :class="$style.reply" :detail="true" :depth="depth + 1"/>
 	</template>
 	<div v-else :class="$style.more">
-		<MkA class="_link" :to="notePage(note)">{{ i18n.ts.continueThread }} <i class="ti ti-chevrons-right"></i></MkA>
+		<MkA class="_link" :to="notePage(liveNote)">{{ i18n.ts.continueThread }} <i class="ti ti-chevrons-right"></i></MkA>
 	</div>
 </div>
 <div v-else :class="$style.muted" @click="muted = false">
 	<I18n :src="i18n.ts.userSaysSomething" tag="small">
 		<template #name>
-			<MkA v-user-preview="note.userId" :to="userPage(note.user)">
-				<MkUserName :user="note.user"/>
+			<MkA v-user-preview="liveNote.userId" :to="userPage(liveNote.user)">
+				<MkUserName :user="liveNote.user"/>
 			</MkA>
 		</template>
 	</I18n>
@@ -43,11 +43,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
 import MkSubNoteContent from '@/components/MkSubNoteContent.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
+import { mergeLiveNoteCapture, noteEvents } from '@/composables/use-note-capture.js';
 import { notePage } from '@@/js/note.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
@@ -64,10 +65,60 @@ const props = withDefaults(defineProps<{
 	depth: 1,
 });
 
-const muted = ref(props.note && $i ? checkWordMute(props.note, $i, $i.mutedWords) : false);
+const liveNote = shallowRef<Misskey.entities.Note | null>(props.note ? mergeLiveNoteCapture(props.note) : null);
+const muted = ref(liveNote.value && $i ? checkWordMute(liveNote.value, $i, $i.mutedWords) : false);
 
 const showContent = ref(false);
 const replies = ref<Misskey.entities.Note[]>([]);
+
+let detachNoteUpdated: (() => void) | null = null;
+
+function bindNoteUpdated(target: Misskey.entities.Note | null) {
+	detachNoteUpdated?.();
+	detachNoteUpdated = null;
+	const hydrated = target ? mergeLiveNoteCapture(target) : null;
+	liveNote.value = hydrated;
+	muted.value = hydrated && $i ? checkWordMute(hydrated, $i, $i.mutedWords) : false;
+	if (!hydrated) return;
+	const id = hydrated.id;
+	const onUpdated = (ctx: {
+		cw: string | null;
+		text: string;
+		updatedAt: string;
+		tags?: string[];
+		emojis?: Record<string, string>;
+		fileIds?: string[];
+		files?: Misskey.entities.DriveFile[];
+	}) => {
+		if (!liveNote.value || liveNote.value.id !== id) return;
+		if (ctx.cw != null && ctx.cw !== liveNote.value.cw) {
+			showContent.value = false;
+		}
+		const next: Misskey.entities.Note = {
+			...liveNote.value,
+			cw: ctx.cw,
+			text: ctx.text === '' ? null : ctx.text,
+			updatedAt: ctx.updatedAt,
+			tags: ctx.tags,
+			emojis: ctx.emojis,
+			fileIds: ctx.fileIds,
+			files: ctx.files,
+		};
+		liveNote.value = next;
+		muted.value = $i ? checkWordMute(next, $i, $i.mutedWords) : false;
+	};
+	noteEvents.on(`updated:${id}`, onUpdated);
+	detachNoteUpdated = () => noteEvents.off(`updated:${id}`, onUpdated);
+}
+
+watch(() => props.note, (next) => {
+	bindNoteUpdated(next);
+}, { immediate: true });
+
+onBeforeUnmount(() => {
+	detachNoteUpdated?.();
+	detachNoteUpdated = null;
+});
 
 if (props.detail && props.note) {
 	misskeyApi('notes/children', {

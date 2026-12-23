@@ -7,6 +7,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { endpointRegistry } from '@/server/api/endpoint-list.js';
+import Connection from '@/server/api/stream/Connection.js';
 
 const { meta } = endpointRegistry['notes/update'];
 
@@ -186,5 +187,122 @@ describe('api:notes/update', () => {
 			cw: null,
 			fileComments: [{ fileId: '9x00000010', comment: 'new alt' }],
 		}, { id: note.userId } as never, null)).rejects.toMatchObject({ code: 'NO_SUCH_FILE' });
+	});
+
+	test('forwards changed fileSensitives alone and enforces read:account token scope on DM notes/show and stream updates', async () => {
+		const note = {
+			id: '9x00000001',
+			userId: '9x00000002',
+			text: 'old',
+			cw: null,
+			fileIds: ['9x00000010'],
+		};
+		const driveQuery = {
+			where: vi.fn().mockReturnThis(),
+			getMany: vi.fn().mockResolvedValue([{ id: '9x00000010', userId: '9x00000002', comment: null, isSensitive: false }]),
+		};
+		const noteUpdateService = { update: vi.fn().mockResolvedValue(note) };
+		const roleService = { getUserPolicies: vi.fn().mockResolvedValue({ alwaysMarkNsfw: false }) };
+		const updateEndpoint = endpointRegistry['notes/update'].create({
+			usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue({ id: note.userId }) },
+			driveFilesRepository: { createQueryBuilder: vi.fn().mockReturnValue(driveQuery) },
+			getterService: { getNote: vi.fn().mockResolvedValue(note) },
+			noteEntityService: { pack: vi.fn().mockResolvedValue({ id: note.id }) },
+			roleService,
+			noteUpdateService,
+		} as never);
+
+		await expect(updateEndpoint.exec({
+			noteId: note.id,
+			text: 'old',
+			cw: null,
+			fileSensitives: [{ fileId: '9x00000010', isSensitive: true }],
+		}, { id: note.userId } as never, { permission: ['write:notes'] } as never)).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+
+		await updateEndpoint.exec({
+			noteId: note.id,
+			text: 'old',
+			cw: null,
+			fileSensitives: [{ fileId: '9x00000010', isSensitive: true }],
+		}, { id: note.userId } as never, null);
+		expect(noteUpdateService.update).toHaveBeenCalledOnce();
+		expect(noteUpdateService.update.mock.calls[0]?.[2].fileSensitives).toEqual([{ fileId: '9x00000010', isSensitive: true }]);
+
+		driveQuery.getMany.mockResolvedValueOnce([{ id: '9x00000010', userId: '9x00000002', comment: null, isSensitive: true }]);
+		roleService.getUserPolicies.mockResolvedValueOnce({ alwaysMarkNsfw: true });
+		await expect(updateEndpoint.exec({
+			noteId: note.id,
+			text: 'old',
+			cw: null,
+			fileSensitives: [{ fileId: '9x00000010', isSensitive: false }],
+		}, { id: note.userId } as never, null)).rejects.toMatchObject({ code: 'RESTRICTED_BY_ROLE' });
+
+		const dmNote = {
+			id: '9x00000055',
+			userId: '9x00000002',
+			userHost: null,
+			channelId: null,
+			visibility: 'specified',
+			visibleUserIds: ['9x00000003'],
+			user: { requireSigninToViewContents: false },
+		};
+		const showEndpoint = endpointRegistry['notes/show'].create({
+			getterService: { getNoteWithRelations: vi.fn().mockResolvedValue(dmNote) },
+			noteEntityService: { pack: vi.fn().mockResolvedValue({ id: dmNote.id }) },
+			serverSettings: { ugcVisibilityForVisitor: 'all' },
+		} as never);
+
+		await expect(showEndpoint.exec(
+			{ noteId: dmNote.id, withHistory: true },
+			{ id: dmNote.userId } as never,
+			{ permission: ['write:notes'] } as never,
+		)).rejects.toMatchObject({ code: 'NO_SUCH_NOTE' });
+
+		const sendMessageToWs = vi.fn();
+		const scopedConn = Object.assign(Object.create(Connection.prototype), {
+			user: { id: dmNote.userId },
+			token: { permission: ['write:notes'] },
+			meta: { ugcVisibilityForVisitor: 'all' },
+			following: {},
+		});
+		Object.defineProperty(scopedConn, 'sendMessageToWs', { value: sendMessageToWs });
+		await scopedConn.onNoteStreamMessage({
+			type: 'updated',
+			body: {
+				id: dmNote.id,
+				userId: dmNote.userId,
+				channelId: null,
+				visibility: 'specified',
+				visibleUserIds: ['9x00000003'],
+				mentions: [],
+				replyUserId: null,
+				body: { cw: null, text: 'secret', updatedAt: '2025-02-01T00:00:00.000Z' },
+			},
+		});
+		expect(sendMessageToWs).not.toHaveBeenCalled();
+
+		const visitorConn = Object.assign(Object.create(Connection.prototype), {
+			user: undefined,
+			token: undefined,
+			meta: { ugcVisibilityForVisitor: 'local' },
+			following: {},
+		});
+		Object.defineProperty(visitorConn, 'sendMessageToWs', { value: sendMessageToWs });
+		await visitorConn.onNoteStreamMessage({
+			type: 'updated',
+			body: {
+				id: '9x00000077',
+				userId: '9x00000009',
+				userHost: null,
+				createdAt: '2025-01-01T00:00:00.000Z',
+				authorPolicy: { requireSigninToViewContents: true },
+				visibility: 'public',
+				visibleUserIds: [],
+				mentions: [],
+				replyUserId: null,
+				body: { cw: null, text: 'signin only', updatedAt: '2025-02-01T00:00:00.000Z' },
+			},
+		});
+		expect(sendMessageToWs).not.toHaveBeenCalled();
 	});
 });

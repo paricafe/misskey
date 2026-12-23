@@ -170,7 +170,19 @@ export async function submitNoteReaction(
 	});
 }
 
-type CaptureSnapshotPatch = Partial<ReactiveNoteData>;
+type EditedNoteSnapshotPatch = {
+	cw: string | null;
+	text: string | null;
+	updatedAt: string;
+	tags?: string[];
+	emojis?: Record<string, string>;
+	fileIds?: string[];
+	files?: Misskey.entities.DriveFile[];
+};
+
+type CaptureSnapshotPatch = Partial<ReactiveNoteData> & {
+	editedNote?: EditedNoteSnapshotPatch;
+};
 
 type LiveCaptureEntry = {
 	patch: CaptureSnapshotPatch;
@@ -214,6 +226,15 @@ function cloneCapturePatch(patch: CaptureSnapshotPatch): CaptureSnapshotPatch {
 		...(patch.reactions !== undefined ? { reactions: { ...patch.reactions } } : {}),
 		...(patch.reactionEmojis !== undefined ? { reactionEmojis: { ...patch.reactionEmojis } } : {}),
 		...(patch.pollChoices !== undefined ? { pollChoices: patch.pollChoices.map(choice => ({ ...choice })) } : {}),
+		...(patch.editedNote !== undefined ? {
+			editedNote: {
+				...patch.editedNote,
+				...(patch.editedNote.tags !== undefined ? { tags: [...patch.editedNote.tags] } : {}),
+				...(patch.editedNote.emojis !== undefined ? { emojis: { ...patch.editedNote.emojis } } : {}),
+				...(patch.editedNote.fileIds !== undefined ? { fileIds: [...patch.editedNote.fileIds] } : {}),
+				...(patch.editedNote.files !== undefined ? { files: patch.editedNote.files.map(file => ({ ...file })) } : {}),
+			},
+		} : {}),
 	};
 }
 
@@ -266,13 +287,29 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 	}
 	const live = getRecentCaptureSnapshot(note.id);
 	const mergedRenote = note.renote ? mergeLiveNoteCapture(note.renote) : note.renote;
+	const mergedReply = note.reply ? mergeLiveNoteCapture(note.reply) : note.reply;
 	let merged: Misskey.entities.Note;
 	if (live == null) {
-		merged = mergedRenote !== note.renote ? { ...note, renote: mergedRenote } : note;
+		merged = (mergedRenote !== note.renote || mergedReply !== note.reply)
+			? { ...note, renote: mergedRenote, reply: mergedReply }
+			: note;
 	} else {
+		const shouldApplyEdited = live.editedNote != null && (
+			note.updatedAt == null || live.editedNote.updatedAt >= note.updatedAt
+		);
 		merged = {
 			...note,
 			renote: mergedRenote,
+			reply: mergedReply,
+			...(shouldApplyEdited && live.editedNote ? {
+				cw: live.editedNote.cw,
+				text: live.editedNote.text,
+				updatedAt: live.editedNote.updatedAt,
+				...(live.editedNote.tags !== undefined ? { tags: [...live.editedNote.tags] } : {}),
+				...(live.editedNote.emojis !== undefined ? { emojis: { ...live.editedNote.emojis } } : {}),
+				...(live.editedNote.fileIds !== undefined ? { fileIds: [...live.editedNote.fileIds] } : {}),
+				...(live.editedNote.files !== undefined ? { files: live.editedNote.files.map(file => ({ ...file })) } : {}),
+			} : {}),
 			...(live.reactions !== undefined ? { reactions: { ...live.reactions } } : {}),
 			...(live.reactionCount !== undefined ? { reactionCount: live.reactionCount } : {}),
 			...(live.reactionEmojis !== undefined ? { reactionEmojis: { ...live.reactionEmojis } } : {}),
@@ -289,6 +326,21 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 	}
 	return pending ? applyOverlayNoteReaction(merged, pending.desired, pending.meta) : merged;
 }
+
+globalEvents.on('noteUpdated', (updatedNote) => {
+	if (!updatedNote?.id || updatedNote.updatedAt == null) return;
+	patchRecentCaptureSnapshot(updatedNote.id, {
+		editedNote: {
+			cw: updatedNote.cw ?? null,
+			text: updatedNote.text ?? null,
+			updatedAt: updatedNote.updatedAt,
+			tags: updatedNote.tags,
+			emojis: updatedNote.emojis,
+			fileIds: updatedNote.fileIds,
+			files: updatedNote.files,
+		},
+	});
+});
 
 globalEvents.on('noteDeleted', (noteId) => {
 	recentCaptureSnapshots.delete(noteId);
@@ -447,6 +499,18 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 		}
 
 		case 'updated': {
+			const normalizedText = body.text === '' ? null : body.text;
+			patchRecentCaptureSnapshot(id, {
+				editedNote: {
+					cw: body.cw,
+					text: normalizedText,
+					updatedAt: body.updatedAt,
+					tags: body.tags,
+					emojis: body.emojis,
+					fileIds: body.fileIds,
+					files: body.files,
+				},
+			});
 			noteEvents.emit(`updated:${id}`, {
 				cw: body.cw,
 				text: body.text,
@@ -455,6 +519,10 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 				emojis: body.emojis,
 				fileIds: body.fileIds,
 				files: body.files,
+			});
+			globalEvents.emit('noteStreamUpdated', {
+				id,
+				hasFiles: (body.files?.length ?? 0) > 0 || (body.fileIds?.length ?? 0) > 0,
 			});
 			break;
 		}
@@ -809,13 +877,25 @@ export function useNoteCapture(props: {
 		fileIds?: string[];
 		files?: Misskey.entities.DriveFile[];
 	}): void {
+		const normalizedText = ctx.text === '' ? null : ctx.text;
 		note.updatedAt = ctx.updatedAt;
 		note.cw = ctx.cw;
-		note.text = ctx.text;
+		note.text = normalizedText;
 		note.tags = ctx.tags;
 		note.emojis = ctx.emojis;
 		note.fileIds = ctx.fileIds;
 		note.files = ctx.files;
+		syncRecentSnapshot({
+			editedNote: {
+				cw: ctx.cw,
+				text: normalizedText,
+				updatedAt: ctx.updatedAt,
+				tags: ctx.tags,
+				emojis: ctx.emojis,
+				fileIds: ctx.fileIds,
+				files: ctx.files,
+			},
+		});
 	}
 
 	function subscribeInternal() {

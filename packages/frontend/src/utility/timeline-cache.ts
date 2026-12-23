@@ -558,6 +558,7 @@ export class TimelineCachePool {
 	private unwatchRealtime: WatchStopHandle | null = null;
 	private onVisibilityBound: (() => void) | null = null;
 	private onNoteUpdatedBound: ((note: Misskey.entities.Note) => void) | null = null;
+	private onNoteStreamUpdatedBound: ((payload: { id: string; hasFiles: boolean }) => void) | null = null;
 	private onNoteDeletedBound: ((noteId: string) => void) | null = null;
 	private onNotePostedBound: (() => void) | null = null;
 	private onStreamDisconnectedBound: (() => void) | null = null;
@@ -581,8 +582,21 @@ export class TimelineCachePool {
 		this.hooksInitialized = true;
 
 		this.onNoteUpdatedBound = (note) => {
+			const hasFiles = (note.files?.length ?? 0) > 0 || (note.fileIds?.length ?? 0) > 0;
 			for (const entry of this.entries.values()) {
-				entry.paginator.updateItem(note.id, () => note);
+				if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
+					entry.paginator.removeItem(note.id);
+				} else {
+					entry.paginator.updateItem(note.id, () => note);
+				}
+			}
+		};
+		this.onNoteStreamUpdatedBound = ({ id, hasFiles }) => {
+			if (hasFiles) return;
+			for (const entry of this.entries.values()) {
+				if (this.resolveFilterFor(entry.src).onlyFiles) {
+					entry.paginator.removeItem(id);
+				}
 			}
 		};
 		this.onNoteDeletedBound = (noteId) => {
@@ -599,6 +613,7 @@ export class TimelineCachePool {
 			}
 		};
 		globalEvents.on('noteUpdated', this.onNoteUpdatedBound);
+		globalEvents.on('noteStreamUpdated', this.onNoteStreamUpdatedBound);
 		globalEvents.on('noteDeleted', this.onNoteDeletedBound);
 		globalEvents.on('notePosted', this.onNotePostedBound);
 
@@ -963,6 +978,7 @@ export class TimelineCachePool {
 
 		if (this.hooksInitialized) {
 			if (this.onNoteUpdatedBound) globalEvents.off('noteUpdated', this.onNoteUpdatedBound);
+			if (this.onNoteStreamUpdatedBound) globalEvents.off('noteStreamUpdated', this.onNoteStreamUpdatedBound);
 			if (this.onNoteDeletedBound) globalEvents.off('noteDeleted', this.onNoteDeletedBound);
 			if (this.onNotePostedBound) globalEvents.off('notePosted', this.onNotePostedBound);
 			if (this.unwatchRealtime) this.unwatchRealtime();

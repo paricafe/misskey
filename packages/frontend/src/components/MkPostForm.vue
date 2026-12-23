@@ -49,7 +49,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</header>
 	<MkNoteSimple v-if="replyTargetNote" :class="$style.targetNote" :note="replyTargetNote"/>
 	<MkNoteSimple v-if="renoteTargetNote" :class="$style.targetNote" :note="renoteTargetNote"/>
-	<div v-if="quoteId" :class="$style.withQuote"><i class="ti ti-quote"></i> {{ i18n.ts.quoteAttached }}<button @click="quoteId = null; renoteTargetNote = null;"><i class="ti ti-x"></i></button></div>
+	<div v-if="quoteId" :class="$style.withQuote"><i class="ti ti-quote"></i> {{ i18n.ts.quoteAttached }}<button v-if="!updateMode" @click="quoteId = null; renoteTargetNote = null;"><i class="ti ti-x"></i></button></div>
 	<div v-if="visibility === 'specified'" :class="$style.toSpecified">
 		<span style="margin-right: 8px;">{{ i18n.ts.recipient }}</span>
 		<div :class="$style.visibleUsers">
@@ -110,7 +110,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div v-if="maxTextLength - textLength < 100" :class="['_acrylic', $style.textCount, { [$style.textOver]: textLength > maxTextLength }]">{{ maxTextLength - textLength }}</div>
 	</div>
 	<input v-show="!updateMode && withHashtags" ref="hashtagsInputEl" v-model="hashtags" :class="$style.hashtags" :placeholder="i18n.ts.hashtags" list="hashtags">
-	<XPostFormAttaches v-model="files" @detach="detachFile" @changeSensitive="updateFileSensitive" @changeName="updateFileName"/>
+	<XPostFormAttaches v-model="files" :deferPersistence="updateMode" @detach="detachFile" @changeSensitive="updateFileSensitive" @changeName="updateFileName" @changeComment="updateFileComment"/>
 	<div v-if="uploader.items.value.length > 0" style="padding: 12px;">
 		<MkTip k="postFormUploader">
 			{{ i18n.ts._postForm.uploaderTip }}
@@ -235,7 +235,9 @@ const submitButtonEl = useTemplateRef('submitButtonEl');
 const posting = ref(false);
 const posted = ref(false);
 const text = ref(props.initialText ?? '');
-const files = ref(props.initialFiles ?? []);
+const files = ref((props.initialFiles ?? []).map(f => ({ ...f })));
+const pendingFileComments = new Map<string, string | null>();
+const pendingFileSensitives = new Map<string, boolean>();
 const poll = ref<PollEditorModelValue | null>(null);
 const useCw = ref<boolean>(!!props.initialCw);
 const showPreview = ref(store.s.showPreview);
@@ -399,6 +401,7 @@ const placeholder = computed((): string => {
 });
 
 const submitText = computed((): string => {
+	if (props.updateMode) return i18n.ts.save;
 	return scheduledAt.value != null
 		? i18n.ts.schedule
 		: renoteTargetNote.value
@@ -409,7 +412,8 @@ const submitText = computed((): string => {
 });
 
 const submitIcon = computed((): string => {
-	return posted.value ? 'ti ti-check' : scheduledAt.value != null ? 'ti ti-calendar-time' : replyTargetNote.value ? 'ti ti-arrow-back-up' : renoteTargetNote.value ? 'ti ti-quote' : 'ti ti-send';
+	if (posted.value || props.updateMode) return 'ti ti-check';
+	return scheduledAt.value != null ? 'ti ti-calendar-time' : replyTargetNote.value ? 'ti ti-arrow-back-up' : renoteTargetNote.value ? 'ti ti-quote' : 'ti ti-send';
 });
 
 const textLength = computed((): number => {
@@ -427,15 +431,23 @@ const cwTextLength = computed((): number => {
 const maxCwTextLength = 100;
 
 const canPost = computed((): boolean => {
-	return !props.mock && (!props.updateMode || props.initialNote != null) && !posting.value && !posted.value && !uploader.uploading.value && (uploader.items.value.length === 0 || uploader.readyForUpload.value) &&
-		(
+	const hasBodyContent = props.updateMode
+		? (
+			(text.value + imeText.value).trim().length >= 1 ||
+			1 <= files.value.length ||
+			1 <= uploader.items.value.length ||
+			Boolean(props.initialNote?.hasPoll || poll.value != null)
+		)
+		: (
 			1 <= textLength.value ||
 			1 <= files.value.length ||
 			1 <= uploader.items.value.length ||
 			poll.value != null ||
 			renoteTargetNote.value != null ||
 			quoteId.value != null
-		) &&
+		);
+	return !props.mock && (!props.updateMode || props.initialNote != null) && !posting.value && !posted.value && !uploader.uploading.value && (uploader.items.value.length === 0 || uploader.readyForUpload.value) &&
+		hasBodyContent &&
 		(textLength.value <= maxTextLength.value) &&
 		(
 			useCw.value ?
@@ -686,17 +698,29 @@ function chooseFileFromDrive(ev: PointerEvent) {
 
 function detachFile(id: Misskey.entities.DriveFile['id']) {
 	files.value = files.value.filter(x => x.id !== id);
+	pendingFileComments.delete(id);
+	pendingFileSensitives.delete(id);
 }
 
 function updateFileSensitive(file: Misskey.entities.DriveFile, isSensitive: boolean) {
 	if (props.mock) {
 		emit('fileChangeSensitive', file.id, isSensitive);
 	}
-	files.value[files.value.findIndex(x => x.id === file.id)].isSensitive = isSensitive;
+	if (props.updateMode) {
+		pendingFileSensitives.set(file.id, isSensitive);
+	}
+	files.value = files.value.map(x => (x.id === file.id ? { ...x, isSensitive } : x));
 }
 
 function updateFileName(file: Misskey.entities.DriveFile, name: Misskey.entities.DriveFile['name']) {
-	files.value[files.value.findIndex(x => x.id === file.id)].name = name;
+	files.value = files.value.map(x => (x.id === file.id ? { ...x, name } : x));
+}
+
+function updateFileComment(file: Misskey.entities.DriveFile, comment: string | null) {
+	if (props.updateMode) {
+		pendingFileComments.set(file.id, comment);
+	}
+	files.value = files.value.map(x => (x.id === file.id ? { ...x, comment } : x));
 }
 
 function setVisibility() {
@@ -892,6 +916,8 @@ function removeVisibleUser(id: string) {
 
 function clear(options: { resetHashtags?: boolean } = {}) {
 	submissionIdempotency.reset();
+	pendingFileComments.clear();
+	pendingFileSensitives.clear();
 	text.value = '';
 	cw.value = null;
 	files.value = [];
@@ -964,7 +990,7 @@ async function onPaste(ev: ClipboardEvent) {
 
 	const paste = ev.clipboardData.getData('text');
 
-	if (!renoteTargetNote.value && !quoteId.value && paste.startsWith(url + '/notes/')) {
+	if (!props.updateMode && !renoteTargetNote.value && !quoteId.value && paste.startsWith(url + '/notes/')) {
 		ev.preventDefault();
 
 		const { canceled } = await os.confirm({
@@ -1299,12 +1325,21 @@ async function post(ev?: PointerEvent) {
 	}
 
 	posting.value = true;
+	const attachedIdSet = new Set(postData.fileIds ?? []);
+	const updateFileComments = [...pendingFileComments.entries()]
+		.filter(([fileId]) => attachedIdSet.has(fileId))
+		.map(([fileId, comment]) => ({ fileId, comment }));
+	const updateFileSensitives = [...pendingFileSensitives.entries()]
+		.filter(([fileId]) => attachedIdSet.has(fileId))
+		.map(([fileId, isSensitive]) => ({ fileId, isSensitive }));
 	const request = props.updateMode
 		? misskeyApi('notes/update', {
 			noteId: props.initialNote!.id,
 			text: postData.text,
 			cw: postData.cw,
 			fileIds: postData.fileIds ?? [],
+			...(updateFileComments.length > 0 ? { fileComments: updateFileComments } : {}),
+			...(updateFileSensitives.length > 0 ? { fileSensitives: updateFileSensitives } : {}),
 		}, token)
 		: misskeyApi(
 			'notes/create',
@@ -1751,7 +1786,9 @@ onMounted(() => {
 			cw.value = init.cw ?? null;
 			visibility.value = init.visibility;
 			localOnly.value = init.localOnly ?? false;
-			files.value = init.files ?? [];
+			files.value = (init.files ?? []).map(f => ({ ...f }));
+			pendingFileComments.clear();
+			pendingFileSensitives.clear();
 			if (init.poll) {
 				poll.value = {
 					choices: init.poll.choices.map(x => x.text),

@@ -9,7 +9,7 @@ import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import {
 	getPakkiChannelMuted, getPakkiEntityStoreGeneration, getPakkiNote, getPakkiTimelineCacheVersion,
 	ingestPakkiNotes, isPakkiChannelMuted, setPakkiChannelMuted,
-	subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
+	subscribeNoteEvents, subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -917,7 +917,18 @@ function TimelinePane({
 				const note = visiblePakkiNote(payload);
 				if (!note) return;
 				ingestPakkiNotes([note]);
-				paginatorRef.current.updateItem(note.id, () => note);
+				if (liveRef.current.feed.filter.onlyFiles && !noteHasAttachedFiles(note)) {
+					paginatorRef.current.removeItem(note.id);
+				} else {
+					paginatorRef.current.updateItem(note.id, () => note);
+				}
+			}),
+			subscribeNoteEvents((event) => {
+				if (event.type !== 'updated' || !liveRef.current.feed.filter.onlyFiles) return;
+				const hasFiles = (event.body.files?.length ?? 0) > 0 || (event.body.fileIds?.length ?? 0) > 0;
+				if (!hasFiles) {
+					paginatorRef.current.removeItem(event.id);
+				}
 			}),
 			subscribeGlobalEvent('reloadTimeline', (reason) => {
 				if (!liveRef.current.active) return;

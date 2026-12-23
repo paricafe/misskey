@@ -29,7 +29,20 @@ export type PakkiNoteUpdatedEvent =
 	| { id: string; type: 'reacted'; body: { reaction: string; emoji?: { name: string; url: string } | null; userId: string } }
 	| { id: string; type: 'unreacted'; body: { reaction: string; userId: string } }
 	| { id: string; type: 'deleted'; body: { deletedAt?: string } }
-	| { id: string; type: 'pollVoted'; body: { choice: number; userId: string } };
+	| { id: string; type: 'pollVoted'; body: { choice: number; userId: string } }
+	| {
+		id: string;
+		type: 'updated';
+		body: {
+			cw: string | null;
+			text: string;
+			updatedAt: string;
+			tags?: string[];
+			emojis?: Record<string, string>;
+			fileIds?: string[];
+			files?: Misskey.entities.DriveFile[];
+		};
+	};
 
 const notesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
@@ -202,11 +215,26 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 		recordPakkiConfirmedNoteReaction(note.id, visible.myReaction ?? null);
 	}
 	const effectiveVisible = pending ? applyOverlayNoteReaction(visible, pending.desired, pending.meta) : visible;
-	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, effectiveVisible as unknown as Record<string, unknown>)) {
+	const preserveNewerEdit = prev != null
+		&& prev.updatedAt != null
+		&& (effectiveVisible.updatedAt == null || effectiveVisible.updatedAt < prev.updatedAt);
+	const incomingForMerge = preserveNewerEdit
+		? {
+			...effectiveVisible,
+			updatedAt: prev.updatedAt,
+			text: prev.text,
+			cw: prev.cw,
+			files: prev.files,
+			fileIds: prev.fileIds,
+			tags: prev.tags,
+			emojis: prev.emojis,
+		}
+		: effectiveVisible;
+	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, incomingForMerge as unknown as Record<string, unknown>)) {
 		touchMapEntry(notesById, note.id, prev);
 		return;
 	}
-	const merged = prev ? { ...prev, ...effectiveVisible } : { ...effectiveVisible };
+	const merged = prev ? { ...prev, ...incomingForMerge } : { ...incomingForMerge };
 	touchMapEntry(notesById, note.id, merged);
 	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(note.id);
@@ -415,6 +443,29 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 			return;
 		}
 	}
+	const prev = getPakkiNote(event.id);
+	if (event.type === 'updated') {
+		if (prev?.updatedAt != null && event.body.updatedAt < prev.updatedAt) {
+			return;
+		}
+		if (prev) {
+			patchPakkiNote(event.id, (current) => {
+				if (current.updatedAt != null && event.body.updatedAt < current.updatedAt) {
+					return current;
+				}
+				return {
+					...current,
+					cw: event.body.cw ?? null,
+					text: event.body.text === '' ? null : event.body.text,
+					updatedAt: event.body.updatedAt,
+					tags: event.body.tags,
+					emojis: event.body.emojis,
+					fileIds: event.body.fileIds,
+					files: event.body.files,
+				};
+			});
+		}
+	}
 	const scoped = noteEventListenersById.get(event.id);
 	if (scoped) {
 		for (const fn of [...scoped]) fn(event);
@@ -427,8 +478,7 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		return;
 	}
 
-	const prev = getPakkiNote(event.id);
-	if (!prev) return;
+	if (!prev || event.type === 'updated') return;
 
 	if (event.type === 'reacted' || event.type === 'unreacted') {
 		patchPakkiNote(event.id, (current) => updateNoteReaction(current, {

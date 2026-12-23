@@ -8,7 +8,7 @@ import { createSubmissionIdempotencyTracker, isIdempotencyKeyTerminalError } fro
 import { pakkiApi } from '../core/api-client.js';
 import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
 import type { PakkiApiRequestOptions } from '../core/api-client.js';
-import { getPakkiChannelMuted, setPakkiChannelMuted } from '../core/entity-store.js';
+import { getPakkiChannelMuted, ingestPakkiNotes, setPakkiChannelMuted } from '../core/entity-store.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { pakkiPlayRippleEffect } from '../emoji/emoji-picker-controller.js';
@@ -119,6 +119,8 @@ export async function executePostFormSubmit(params: {
 	deleteDraft: () => void;
 	onPosted?: (note?: Misskey.entities.Note) => void;
 	idempotencyTracker?: SubmissionIdempotencyTracker;
+	pendingFileComments?: ReadonlyMap<string, string | null>;
+	pendingFileSensitives?: ReadonlyMap<string, boolean>;
 }): Promise<void> {
 	const {
 		ev,
@@ -140,6 +142,8 @@ export async function executePostFormSubmit(params: {
 		deleteDraft,
 		onPosted,
 		idempotencyTracker,
+		pendingFileComments,
+		pendingFileSensitives,
 	} = params;
 
 	const s = getLatestState();
@@ -267,12 +271,26 @@ export async function executePostFormSubmit(params: {
 		const idempotencyKey = !updateMode
 			? (idempotencyTracker ?? createSubmissionIdempotencyTracker()).resolveKey('notes/create', postData, scopeKey)
 			: undefined;
+		const updateFileIds = (postData.fileIds as string[] | undefined) ?? [];
+		const updateFileIdSet = new Set(updateFileIds);
+		const updateFileComments = pendingFileComments
+			? [...pendingFileComments.entries()]
+				.filter(([fileId]) => updateFileIdSet.has(fileId))
+				.map(([fileId, comment]) => ({ fileId, comment }))
+			: [];
+		const updateFileSensitives = pendingFileSensitives
+			? [...pendingFileSensitives.entries()]
+				.filter(([fileId]) => updateFileIdSet.has(fileId))
+				.map(([fileId, isSensitive]) => ({ fileId, isSensitive }))
+			: [];
 		const res = updateMode
 			? await callPostFormApi<{ updatedNote: Misskey.entities.Note }>('notes/update', {
 				noteId: initialNote!.id,
 				text: postData.text,
 				cw: postData.cw,
-				fileIds: (postData.fileIds as string[] | undefined) ?? [],
+				fileIds: updateFileIds,
+				...(updateFileComments.length > 0 ? { fileComments: updateFileComments } : {}),
+				...(updateFileSensitives.length > 0 ? { fileSensitives: updateFileSensitives } : {}),
 			}, latestAfterUpload.postAccount?.token)
 			: await callPostFormApi<{ createdNote: Misskey.entities.Note }>(
 				'notes/create',
@@ -298,6 +316,7 @@ export async function executePostFormSubmit(params: {
 		}
 		const resultingNote = 'updatedNote' in res ? res.updatedNote : res.createdNote;
 		if ('updatedNote' in res) {
+			ingestPakkiNotes([res.updatedNote]);
 			runtime.onUpdated?.(res.updatedNote);
 		} else if ('createdNote' in res) {
 			runtime.onPosted?.(res.createdNote);
@@ -341,6 +360,7 @@ export async function handlePostFormPasteEvent(
 	ev: ReactClipboardEvent<HTMLElement>,
 	opts: {
 		mock: boolean;
+		updateMode?: boolean;
 		localUrl: string;
 		hasRenoteOrQuote: boolean;
 		uploader: PakkiUploaderController;
@@ -370,7 +390,7 @@ export async function handlePostFormPasteEvent(
 	}
 
 	const paste = ev.clipboardData.getData('text');
-	if (!opts.hasRenoteOrQuote && paste.startsWith(`${opts.localUrl}/notes/`)) {
+	if (!opts.updateMode && !opts.hasRenoteOrQuote && paste.startsWith(`${opts.localUrl}/notes/`)) {
 		ev.preventDefault();
 		const { canceled } = await pakkiConfirm({
 			type: 'info',
@@ -538,6 +558,7 @@ export function computePostFormCanPost(params: {
 	posting: boolean;
 	posted: boolean;
 	isUploadingOrPreprocessing: boolean;
+	text?: string;
 	textLength: number;
 	filesCount: number;
 	uploadItemsCount: number;
@@ -550,19 +571,27 @@ export function computePostFormCanPost(params: {
 	cwTextLength: number;
 	maxCwTextLength: number;
 }): boolean {
-	return !params.mock
-		&& (!params.updateMode || params.initialNote != null)
-		&& !params.posting
-		&& !params.posted
-		&& !params.isUploadingOrPreprocessing
-		&& (
+	const hasBodyContent = params.updateMode
+		? (
+			(params.text !== undefined ? params.text.trim().length >= 1 : params.textLength >= 1)
+			|| params.filesCount >= 1
+			|| params.uploadItemsCount >= 1
+			|| Boolean(params.initialNote?.hasPoll || params.poll != null)
+		)
+		: (
 			params.textLength >= 1
 			|| params.filesCount >= 1
 			|| params.uploadItemsCount >= 1
 			|| params.poll != null
 			|| params.renoteTargetNote != null
 			|| params.quoteId != null
-		)
+		);
+	return !params.mock
+		&& (!params.updateMode || params.initialNote != null)
+		&& !params.posting
+		&& !params.posted
+		&& !params.isUploadingOrPreprocessing
+		&& hasBodyContent
 		&& params.textLength <= params.maxTextLength
 		&& (!params.useCw || (params.cw != null && params.cw.trim() !== '' && params.cwTextLength <= params.maxCwTextLength))
 		&& params.filesCount <= 16

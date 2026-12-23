@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { connectPakkiChannel } from '../../core/api-client.js';
-import { ingestPakkiNotes, visiblePakkiNote } from '../../core/entity-store.js';
+import { ingestPakkiNotes, subscribeNoteEvents, visiblePakkiNote } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { h } from '../../shell/h.js';
@@ -219,6 +219,16 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 		};
 	}, [descriptor.enabled, realtimeEnabled, snapshot?.pollingInterval]);
 
+	useEffect(() => subscribeNoteEvents((event) => {
+		if (event.type !== 'updated') return;
+		const onlyFiles = Boolean(stableFilterRef.current?.withFiles || stableFilterRef.current?.onlyFiles);
+		if (!onlyFiles) return;
+		const hasFiles = (event.body.files?.length ?? 0) > 0 || (event.body.fileIds?.length ?? 0) > 0;
+		if (!hasFiles) {
+			paginatorRef.current.removeItem(event.id);
+		}
+	}), []);
+
 	useEffect(() => {
 		if (!bridge?.actions.subscribeGlobalEvent) return;
 		const unsubs = [
@@ -226,7 +236,13 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 				const updated = visiblePakkiNote(payload);
 				if (!updated) return;
 				ingestPakkiNotes([updated]);
-				paginatorRef.current.updateItem(updated.id, () => updated);
+				const onlyFiles = Boolean(stableFilterRef.current?.withFiles || stableFilterRef.current?.onlyFiles);
+				const hasFiles = (updated.files?.length ?? 0) > 0 || (updated.fileIds?.length ?? 0) > 0;
+				if (onlyFiles && !hasFiles) {
+					paginatorRef.current.removeItem(updated.id);
+				} else {
+					paginatorRef.current.updateItem(updated.id, () => updated);
+				}
 			}),
 			bridge.actions.subscribeGlobalEvent('noteRemovedFromAntenna', ({ antennaId, noteId }) => {
 				if (src !== 'antenna' || props.antennaId !== antennaId) return;

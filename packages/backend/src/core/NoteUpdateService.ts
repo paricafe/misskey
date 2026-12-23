@@ -5,14 +5,26 @@
  */
 
 import { Injectable, Inject, Optional } from '@nestjs/common';
-import { In } from 'typeorm';
+import { In, IsNull } from 'typeorm';
 import * as mfm from 'mfm-js';
 import type { MiUser, MiLocalUser, MiRemoteUser } from '@/models/User.js';
 import { MiNote } from '@/models/Note.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
-import type { ChannelsRepository, InstancesRepository, NotesRepository, PollsRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
+import type {
+	ChannelFollowingsRepository,
+	ChannelsRepository,
+	FollowingsRepository,
+	InstancesRepository,
+	NotesRepository,
+	PollsRepository,
+	PollVotesRepository,
+	UserListMembershipsRepository,
+	UsersRepository,
+} from '@/models/_.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { FanoutTimelineService, type FanoutTimelineName } from '@/core/FanoutTimelineService.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { isReply } from '@/misc/is-reply.js';
 import { RelayService } from '@/core/RelayService.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { DI } from '@/di-symbols.js';
@@ -35,6 +47,7 @@ import { trackPromise } from '@/misc/promise-tracker.js';
 import { resolveNoteMentions } from '@/misc/resolve-note-mentions.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
 import { RoleService } from '@/core/RoleService.js';
+import { HashtagService } from '@/core/HashtagService.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { UtilityService } from '@/core/UtilityService.js';
@@ -55,12 +68,14 @@ export const NOTE_NO_CONTENT_ERROR_ID = '238ea885-ef3d-489f-8a93-76b4709c3b5e';
 export const NOTE_CANNOT_EDIT_RENOTE_ERROR_ID = 'a1b94f1c-4d23-4b88-9c10-2c3f6a7d8e11';
 export const NOTE_TOO_MANY_MENTIONS_ERROR_ID = 'b7e34a90-2e12-4a61-8f5d-9b0c1d2e3f44';
 export const NOTE_FILE_NOT_FOUND_ERROR_ID = 'c8d45b91-3f24-4c72-9a6e-1c0d2e3f4a55';
+export const NOTE_RESTRICTED_BY_ROLE_ERROR_ID = 'd4f7c1a8-3b9e-4e5a-8c2d-6f1a9b3e5c72';
 
 type Option = {
 	updatedAt?: Date | null;
 	text: string | null;
 	files?: MiDriveFile[] | null;
 	fileComments?: ReadonlyArray<{ fileId: MiDriveFile['id']; comment: string | null }>;
+	fileSensitives?: ReadonlyArray<{ fileId: MiDriveFile['id']; isSensitive: boolean }>;
 	cw: string | null;
 	apHashtags?: string[] | null;
 	apEmojis?: string[] | null;
@@ -110,10 +125,22 @@ export class NoteUpdateService {
 		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 		@Optional() private channelFederationService?: ChannelFederationService,
 		@Optional() private fanoutTimelineService?: FanoutTimelineService,
+		@Optional() private hashtagService?: HashtagService,
+		@Optional() @Inject(DI.followingsRepository) private followingsRepository?: FollowingsRepository,
+		@Optional() @Inject(DI.userListMembershipsRepository) private userListMembershipsRepository?: UserListMembershipsRepository,
+		@Optional() @Inject(DI.channelFollowingsRepository) private channelFollowingsRepository?: ChannelFollowingsRepository,
 	) {}
 
 	async update(
-		user: { id: MiUser['id']; uri: MiUser['uri']; host: MiUser['host']; isBot: MiUser['isBot'] },
+		user: {
+			id: MiUser['id'];
+			uri: MiUser['uri'];
+			host: MiUser['host'];
+			isBot: MiUser['isBot'];
+			requireSigninToViewContents?: MiUser['requireSigninToViewContents'];
+			makeNotesFollowersOnlyBefore?: MiUser['makeNotesFollowersOnlyBefore'];
+			makeNotesHiddenBefore?: MiUser['makeNotesHiddenBefore'];
+		},
 		note: MiNote,
 		data: Option,
 		quiet = false,
@@ -140,12 +167,29 @@ export class NoteUpdateService {
 			throw new IdentifiableError(NOTE_PROHIBITED_WORDS_ERROR_ID, 'Note contains prohibited words');
 		}
 		const sensitiveWordsTarget = cw ?? text ?? '';
-		if (
-			user.host == null && note.visibility === 'public' && meta.sensitiveWords.length > 0 &&
-			this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords)
-		) {
+		const hasSensitiveWords = meta.sensitiveWords.length > 0 &&
+			this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords);
+		if (user.host == null && note.visibility === 'public' && hasSensitiveWords) {
 			throw new IdentifiableError(NOTE_SENSITIVE_WORDS_ERROR_ID, 'Public note contains sensitive words');
 		}
+		const remoteSilenced = user.host != null && Array.isArray(meta.silencedHosts) && this.utilityService.isSilencedHost(meta.silencedHosts, user.host);
+		const remoteMediaSilenced = user.host != null && Array.isArray(meta.mediaSilencedHosts) && this.utilityService.isMediaSilencedHost(meta.mediaSilencedHosts, user.host);
+		const userPolicies = this.roleService != null ? await this.roleService.getUserPolicies(user.id) : null;
+		const disallowPublicByRole = user.host != null && userPolicies?.canPublicNote === false;
+		const alwaysMarkNsfw = userPolicies?.alwaysMarkNsfw === true;
+		if (user.host == null && alwaysMarkNsfw && data.fileSensitives?.some(entry => !entry.isSensitive)) {
+			throw new IdentifiableError(NOTE_RESTRICTED_BY_ROLE_ERROR_ID, 'Cannot unmark sensitive flag due to role policy.');
+		}
+		const clampRemotePublic = (
+			candidate: { visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] },
+			channelId: MiNote['channelId'],
+		): { visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] } => {
+			if (user.host == null || candidate.visibility !== 'public') return candidate;
+			if (hasSensitiveWords) return { visibility: 'home', visibleUserIds: [] };
+			if (disallowPublicByRole) return { visibility: channelId != null ? 'home' : 'followers', visibleUserIds: [] };
+			if (remoteSilenced) return { visibility: 'home', visibleUserIds: [] };
+			return candidate;
+		};
 
 		let tags = data.apHashtags;
 		let emojis = data.apEmojis;
@@ -160,7 +204,10 @@ export class NoteUpdateService {
 		const pollChoices = note.hasPoll && data.apMentions == null
 			? (await this.pollsRepository.findOneByOrFail({ noteId: note.id })).choices
 			: [];
-		const { visibility: nextVisibility, visibleUserIds: nextVisibleUserIds } = await this.resolveUpdatedAudience(note, data);
+		const { visibility: nextVisibility, visibleUserIds: nextVisibleUserIds } = clampRemotePublic(
+			await this.resolveUpdatedAudience(note, data),
+			note.channelId,
+		);
 		const mentionTokens = [text, cw, ...pollChoices].flatMap(v => v ? mfm.parse(v) : []);
 		let mentionedUsers = data.apMentions ?? await resolveNoteMentions(user.host, mentionTokens, this.remoteUserResolveService.resolveUser);
 		const audienceIds = [...new Set([...(nextVisibleUserIds ?? []), ...(note.replyUserId && note.replyUserId !== user.id ? [note.replyUserId] : [])])];
@@ -181,7 +228,15 @@ export class NoteUpdateService {
 			const lockedNote = await this.withHistory({ ...note, ...lockedRow }, repo);
 			this.assertNoteOwner(user, lockedNote);
 			if (isRenote(lockedNote) && !isQuote(lockedNote)) throw new IdentifiableError(NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, 'Cannot edit a pure renote');
-			if (this.isUpdateAlreadyApplied(lockedNote, updatedAt)) return { updatedNote: lockedNote, changed: false, hadFiles: lockedNote.fileIds.length > 0 };
+			if (this.isUpdateAlreadyApplied(lockedNote, updatedAt)) {
+				return {
+					updatedNote: lockedNote,
+					changed: false,
+					hadFiles: lockedNote.fileIds.length > 0,
+					previousTags: lockedNote.tags,
+					previousVisibility: lockedNote.visibility,
+				};
+			}
 
 			const fileIds = data.files === undefined ? [...lockedNote.fileIds] : data.files?.map(f => f.id) ?? [];
 			const attachedFileTypes = data.files === undefined ? [...(lockedNote.attachedFileTypes ?? [])] : data.files?.map(f => f.type) ?? [];
@@ -189,6 +244,9 @@ export class NoteUpdateService {
 				throw new IdentifiableError(NOTE_NO_CONTENT_ERROR_ID, 'Note must have text, files, or a poll');
 			}
 			if (data.fileComments?.some(entry => !fileIds.includes(entry.fileId))) {
+				throw new IdentifiableError(NOTE_FILE_NOT_FOUND_ERROR_ID, 'Some files are not found.');
+			}
+			if (data.fileSensitives?.some(entry => !fileIds.includes(entry.fileId))) {
 				throw new IdentifiableError(NOTE_FILE_NOT_FOUND_ERROR_ID, 'Some files are not found.');
 			}
 
@@ -200,9 +258,23 @@ export class NoteUpdateService {
 					if (upd?.affected === 0) throw new IdentifiableError(NOTE_FILE_NOT_FOUND_ERROR_ID, 'Some files are not found.');
 				}
 			}
+			if (data.fileSensitives?.length) {
+				const filesRepo = em.getRepository(MiDriveFile);
+				for (const entry of data.fileSensitives) {
+					if (!entry.isSensitive && user.host != null) {
+						if (alwaysMarkNsfw || remoteMediaSilenced) continue;
+						const matchedFile = data.files?.find(f => f.id === entry.fileId);
+						if (matchedFile?.maybeSensitive && meta.setSensitiveFlagAutomatically) continue;
+					}
+					const upd = await filesRepo.update({ id: entry.fileId, userId: user.id }, { isSensitive: entry.isSensitive });
+					if (upd?.affected === 0) throw new IdentifiableError(NOTE_FILE_NOT_FOUND_ERROR_ID, 'Some files are not found.');
+				}
+			}
 
-			const resolvedAudience = data.visibility !== undefined || data.visibleUserIds !== undefined
-				? await this.resolveUpdatedAudience(lockedNote, data)
+			const resolvedAudience = data.visibility !== undefined || data.visibleUserIds !== undefined || (
+				user.host != null && lockedNote.visibility === 'public' && (hasSensitiveWords || remoteSilenced || disallowPublicByRole)
+			)
+				? clampRemotePublic(await this.resolveUpdatedAudience(lockedNote, data), lockedNote.channelId)
 				: null;
 			const patch = {
 				updatedAt, fileIds, history: [...history], cw, text, tags, emojis, mentions, mentionedRemoteUsers,
@@ -218,41 +290,53 @@ export class NoteUpdateService {
 			if (lockedNote.hasPoll && resolvedAudience != null && resolvedAudience.visibility !== lockedNote.visibility) {
 				await this.pollsRepository.update?.({ noteId: lockedNote.id }, { noteVisibility: resolvedAudience.visibility }).catch(() => {});
 			}
-			return { updatedNote: { ...lockedNote, ...patch, attachedFileTypes }, changed: true, hadFiles: lockedNote.fileIds.length > 0 };
+			return {
+				updatedNote: { ...lockedNote, ...patch, attachedFileTypes },
+				changed: true,
+				hadFiles: lockedNote.fileIds.length > 0,
+				previousTags: lockedNote.tags,
+				previousVisibility: lockedNote.visibility,
+			};
 		});
 
 		if (!result.changed) return result.updatedNote;
 		const updatedNote = result.updatedNote;
-		if (updatedNote.text == null && updatedNote.cw == null) this.searchService.unindexNote?.(updatedNote);
+		const isSearchIndexable = (updatedNote.text != null || updatedNote.cw != null) && ['home', 'public'].includes(updatedNote.visibility);
+		if (!isSearchIndexable) this.searchService.unindexNote?.(updatedNote);
 		else this.searchService.indexNote(updatedNote);
+
+		if (this.hashtagService && (updatedNote.visibility === 'public' || updatedNote.visibility === 'home')) {
+			const wasPublicOrHome = result.previousVisibility === 'public' || result.previousVisibility === 'home';
+			const addedTags = wasPublicOrHome
+				? updatedNote.tags.filter(tag => !result.previousTags.includes(tag))
+				: updatedNote.tags;
+			if (addedTags.length > 0) {
+				void this.hashtagService.updateHashtags(user, addedTags).catch(() => {});
+			}
+		}
 
 		const hasFiles = updatedNote.fileIds.length > 0;
 		if (
 			meta.enableFanoutTimeline
 			&& this.fanoutTimelineService
 			&& result.hadFiles !== hasFiles
-			&& updatedNote.replyId == null
-			&& updatedNote.channelId == null
 		) {
-			const userTlMax = updatedNote.userHost == null ? meta.perLocalUserUserTimelineCacheMax : meta.perRemoteUserUserTimelineCacheMax;
-			const tls: Array<{ name: FanoutTimelineName; max: number }> = [
-				{ name: `userTimelineWithFiles:${user.id}`, max: Math.max(1, Math.floor(userTlMax / 2)) },
-			];
-			if (updatedNote.userHost == null) {
-				tls.push({ name: `homeTimelineWithFiles:${user.id}`, max: Math.max(1, Math.floor(meta.perUserHomeTimelineCacheMax / 2)) });
-				if (updatedNote.visibility === 'public') {
-					tls.push({ name: 'localTimelineWithFiles', max: 500 });
-				}
-			}
-			await Promise.all(tls.map(({ name, max }) => (
-				hasFiles
-					? this.fanoutTimelineService!.upsert(name, updatedNote.id, max)
-					: this.fanoutTimelineService!.remove(name, updatedNote.id)
-			))).catch(() => {});
+			await this.syncWithFilesFanoutTimelines(user, updatedNote, hasFiles, meta).catch(() => {});
 		}
 
 		if (!quiet) {
-			this.globalEventService.publishNoteStream(updatedNote, 'updated', await awaitAll({
+			const streamNote = {
+				...updatedNote,
+				createdAt: this.idService.parse(updatedNote.id).date.toISOString(),
+				user: updatedNote.user ?? (
+					user.requireSigninToViewContents !== undefined
+					|| user.makeNotesFollowersOnlyBefore !== undefined
+					|| user.makeNotesHiddenBefore !== undefined
+						? (user as unknown as MiUser)
+						: null
+				),
+			};
+			this.globalEventService.publishNoteStream(streamNote, 'updated', await awaitAll({
 				fileIds: updatedNote.fileIds,
 				files: this.driveFileEntityService.packManyByIds(updatedNote.fileIds),
 				cw: updatedNote.cw,
@@ -297,6 +381,108 @@ export class NoteUpdateService {
 
 	private assertNoteOwner(user: { id: MiUser['id'] }, note: Pick<MiNote, 'userId'>): void {
 		if (user.id !== note.userId) throw new Error('note author does not match the cached note owner');
+	}
+
+	private async syncWithFilesFanoutTimelines(
+		user: { id: MiUser['id'] },
+		updatedNote: MiNote,
+		hasFiles: boolean,
+		meta: {
+			perLocalUserUserTimelineCacheMax: number;
+			perRemoteUserUserTimelineCacheMax: number;
+			perUserHomeTimelineCacheMax: number;
+			perUserListTimelineCacheMax?: number;
+		},
+	): Promise<void> {
+		if (!this.fanoutTimelineService) return;
+		const tls = new Map<FanoutTimelineName, number>();
+		const userTlBase = updatedNote.userHost == null ? meta.perLocalUserUserTimelineCacheMax : meta.perRemoteUserUserTimelineCacheMax;
+		const userTlMax = Math.max(1, Math.floor(userTlBase / 2));
+		const homeMax = Math.max(1, Math.floor(meta.perUserHomeTimelineCacheMax / 2));
+		const listMax = Math.max(1, Math.floor((meta.perUserListTimelineCacheMax ?? meta.perUserHomeTimelineCacheMax) / 2));
+
+		if (updatedNote.channelId != null) {
+			const broadcastPublic = updatedNote.visibility === 'public';
+			const [channelFollowings, authorFollowings] = await Promise.all([
+				this.channelFollowingsRepository
+					? this.channelFollowingsRepository.createQueryBuilder('cf')
+						.innerJoin('user', 'u', 'u.id = cf."followerId"')
+						.select('cf."followerId"', 'followerId')
+						.where('cf."followeeId" = :channelId', { channelId: updatedNote.channelId })
+						.andWhere('u.host IS NULL')
+						.getRawMany<{ followerId: string }>()
+					: Promise.resolve([]),
+				broadcastPublic && this.followingsRepository
+					? this.followingsRepository.find({
+						where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
+						select: { followerId: true, withReplies: true },
+					})
+					: Promise.resolve([]),
+			]);
+			const targetHomeIds = new Set<string>(channelFollowings.map(cf => cf.followerId));
+			if (broadcastPublic) {
+				if (updatedNote.userHost == null) {
+					targetHomeIds.add(user.id);
+					if (!isReply(updatedNote)) {
+						tls.set('localTimelineWithFiles', 500);
+					}
+				}
+				for (const f of authorFollowings) {
+					if (isReply(updatedNote, f.followerId) && !f.withReplies) continue;
+					targetHomeIds.add(f.followerId);
+				}
+			}
+			for (const uid of targetHomeIds) {
+				tls.set(`homeTimelineWithFiles:${uid}`, homeMax);
+			}
+		} else if (!isDirectMessageNote(updatedNote)) {
+			const [followings, rawMemberships] = await Promise.all([
+				this.followingsRepository
+					? this.followingsRepository.find({
+						where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false },
+						select: { followerId: true, withReplies: true },
+					})
+					: Promise.resolve([]),
+				this.userListMembershipsRepository
+					? this.userListMembershipsRepository.find({
+						where: { userId: user.id },
+						select: { userListId: true, userListUserId: true, withReplies: true },
+					})
+					: Promise.resolve([]),
+			]);
+			const memberships = updatedNote.visibility === 'followers'
+				? (() => {
+					const followerIds = new Set(followings.map(f => f.followerId));
+					return rawMemberships.filter(x => x.userListUserId === user.id || followerIds.has(x.userListUserId));
+				})()
+				: rawMemberships;
+			for (const f of followings) {
+				if (updatedNote.visibility === 'specified' && !updatedNote.visibleUserIds.includes(f.followerId)) continue;
+				if (isReply(updatedNote, f.followerId) && !f.withReplies) continue;
+				tls.set(`homeTimelineWithFiles:${f.followerId}`, homeMax);
+			}
+			for (const m of memberships) {
+				if (updatedNote.visibility === 'specified' && updatedNote.userId !== m.userListUserId && !updatedNote.visibleUserIds.includes(m.userListUserId)) continue;
+				if (isReply(updatedNote, m.userListUserId) && !m.withReplies) continue;
+				tls.set(`userListTimelineWithFiles:${m.userListId}`, listMax);
+			}
+			if (updatedNote.userHost == null && (updatedNote.visibility !== 'specified' || !updatedNote.visibleUserIds.includes(user.id))) {
+				tls.set(`homeTimelineWithFiles:${user.id}`, homeMax);
+			}
+			if (!isReply(updatedNote)) {
+				tls.set(`userTimelineWithFiles:${user.id}`, userTlMax);
+				if (updatedNote.visibility === 'public' && updatedNote.userHost == null) {
+					tls.set('localTimelineWithFiles', 500);
+				}
+			}
+		}
+
+		if (tls.size === 0) return;
+		await Promise.all([...tls.entries()].map(([name, max]) => (
+			hasFiles
+				? this.fanoutTimelineService!.upsert(name, updatedNote.id, max)
+				: this.fanoutTimelineService!.remove(name, updatedNote.id)
+		)));
 	}
 
 	private async snapshotRevision(user: { id: MiUser['id'] }, note: MiNote): Promise<NonNullable<MiNote['history']>[number]> {
@@ -410,6 +596,13 @@ export class NoteUpdateService {
 		}
 	}
 
+	private async addRemoteReply(dm: ReturnType<ApDeliverManagerService['createDeliverManager']>, note: MiNote) {
+		if (note.replyUserId != null && note.replyUserHost != null) {
+			const u = await this.usersRepository.findOneBy({ id: note.replyUserId });
+			if (u && this.userEntityService.isRemoteUser(u)) dm.addDirectRecipe(u);
+		}
+	}
+
 	private async addRemoteReplyAndRenote(dm: ReturnType<ApDeliverManagerService['createDeliverManager']>, note: MiNote) {
 		for (const [id, host] of [[note.replyUserId, note.replyUserHost], [note.renoteUserId, note.renoteUserHost]] as const) {
 			if (id != null && host != null) {
@@ -429,7 +622,7 @@ export class NoteUpdateService {
 			if (allowedIds.length > 0) this.addRemoteRecipients(dm, await this.usersRepository.findBy({ id: In(allowedIds) }));
 		} else if (note.visibility === 'followers') {
 			if (note.mentions.length > 0) this.addRemoteRecipients(dm, await this.usersRepository.findBy({ id: In([...new Set(note.mentions)]) }));
-			await this.addRemoteReplyAndRenote(dm, note);
+			await this.addRemoteReply(dm, note);
 		} else {
 			const legacyRevisions = (note.history ?? []).filter(rev => rev.mentions == null);
 			const tokens = legacyRevisions.flatMap(rev => [rev.text, rev.cw].flatMap(t => t ? mfm.parse(t) : []));

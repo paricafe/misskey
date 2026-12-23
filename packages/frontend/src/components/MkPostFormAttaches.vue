@@ -57,6 +57,7 @@ import { isPreviewable, getType } from '@/utility/lightbox.js';
 const props = defineProps<{
 	modelValue: Misskey.entities.DriveFile[];
 	detachMediaFn?: (id: string) => void;
+	deferPersistence?: boolean;
 }>();
 
 const mock = inject(DI.mock, false);
@@ -66,6 +67,7 @@ const emit = defineEmits<{
 	(ev: 'detach', id: string): void;
 	(ev: 'changeSensitive', file: Misskey.entities.DriveFile, isSensitive: boolean): void;
 	(ev: 'changeName', file: Misskey.entities.DriveFile, newName: string): void;
+	(ev: 'changeComment', file: Misskey.entities.DriveFile, comment: string | null): void;
 }>();
 
 let menuShowing = false;
@@ -83,8 +85,6 @@ function detachMedia(id: string) {
 async function detachAndDeleteMedia(file: Misskey.entities.DriveFile) {
 	if (mock) return;
 
-	detachMedia(file.id);
-
 	const { canceled } = await os.confirm({
 		type: 'warning',
 		text: i18n.tsx.driveFileDeleteConfirm({ name: file.name }),
@@ -95,20 +95,22 @@ async function detachAndDeleteMedia(file: Misskey.entities.DriveFile) {
 		fileId: file.id,
 	});
 
+	detachMedia(file.id);
 	globalEvents.emit('driveFilesDeleted', [file]);
 }
 
 function toggleSensitive(file: Misskey.entities.DriveFile) {
-	if (mock) {
-		emit('changeSensitive', file, !file.isSensitive);
+	const nextSensitive = !file.isSensitive;
+	if (mock || props.deferPersistence) {
+		emit('changeSensitive', file, nextSensitive);
 		return;
 	}
 
 	misskeyApi('drive/files/update', {
 		fileId: file.id,
-		isSensitive: !file.isSensitive,
+		isSensitive: nextSensitive,
 	}).then(() => {
-		emit('changeSensitive', file, !file.isSensitive);
+		emit('changeSensitive', file, nextSensitive);
 	});
 }
 
@@ -138,11 +140,16 @@ async function describe(file: Misskey.entities.DriveFile) {
 		file: file,
 	}, {
 		done: caption => {
-			let comment = caption.length === 0 ? null : caption;
+			const comment = caption.length === 0 ? null : caption;
+			if (props.deferPersistence) {
+				emit('changeComment', file, comment);
+				return;
+			}
 			misskeyApi('drive/files/update', {
 				fileId: file.id,
 				comment: comment,
 			}).then(() => {
+				emit('changeComment', file, comment);
 				file.comment = comment;
 			});
 		},

@@ -35385,6 +35385,11 @@ export interface operations {
                         fileId: string;
                         comment: string | null;
                     }[];
+                    fileSensitives?: {
+                        /** Format: misskey:id */
+                        fileId: string;
+                        isSensitive: boolean;
+                    }[];
                 };
             };
         };

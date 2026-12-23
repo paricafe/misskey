@@ -4,17 +4,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div v-if="note" :class="$style.root">
-	<MkAvatar :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="note.user" link preview/>
+<div v-if="liveNote" :class="$style.root">
+	<MkAvatar :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="liveNote.user" link preview/>
 	<div :class="$style.main">
-		<MkNoteHeader :class="$style.header" :note="note" :mini="true"/>
+		<MkNoteHeader :class="$style.header" :note="liveNote" :mini="true"/>
 		<div>
-			<p v-if="note.cw != null" :class="$style.cw">
-				<Mfm v-if="note.cw != ''" style="margin-right: 8px;" :text="note.cw" :isBlock="true" :author="note.user" :nyaize="'respect'" :emojiUrls="note.emojis" class="_textAutoSpacing" @click.stop/>
-				<MkCwButton v-model="showContent" :text="note.text" :files="note.files" :poll="note.poll" @click.stop/>
+			<p v-if="liveNote.cw != null" :class="$style.cw">
+				<Mfm v-if="liveNote.cw != ''" style="margin-right: 8px;" :text="liveNote.cw" :isBlock="true" :author="liveNote.user" :nyaize="'respect'" :emojiUrls="liveNote.emojis" class="_textAutoSpacing" @click.stop/>
+				<MkCwButton v-model="showContent" :text="liveNote.text" :files="liveNote.files" :poll="liveNote.poll" @click.stop/>
 			</p>
-			<div v-if="note.cw == null || showContent">
-				<MkSubNoteContent :class="$style.text" :note="note"/>
+			<div v-if="liveNote.cw == null || showContent">
+				<MkSubNoteContent :class="$style.text" :note="liveNote"/>
 			</div>
 		</div>
 	</div>
@@ -25,11 +25,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
 import MkSubNoteContent from '@/components/MkSubNoteContent.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
+import { mergeLiveNoteCapture, noteEvents } from '@/composables/use-note-capture.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 
@@ -38,7 +39,52 @@ const props = defineProps<{
 }>();
 
 const showContent = ref(false);
+const liveNote = shallowRef<Misskey.entities.Note | null>(props.note ? mergeLiveNoteCapture(props.note) : null);
 
+let detachNoteUpdated: (() => void) | null = null;
+
+function bindNoteUpdated(target: Misskey.entities.Note | null) {
+	detachNoteUpdated?.();
+	detachNoteUpdated = null;
+	liveNote.value = target ? mergeLiveNoteCapture(target) : null;
+	if (!target) return;
+	const id = target.id;
+	const onUpdated = (ctx: {
+		cw: string | null;
+		text: string;
+		updatedAt: string;
+		tags?: string[];
+		emojis?: Record<string, string>;
+		fileIds?: string[];
+		files?: Misskey.entities.DriveFile[];
+	}) => {
+		if (!liveNote.value || liveNote.value.id !== id) return;
+		if (ctx.cw != null && ctx.cw !== liveNote.value.cw) {
+			showContent.value = false;
+		}
+		liveNote.value = {
+			...liveNote.value,
+			cw: ctx.cw,
+			text: ctx.text === '' ? null : ctx.text,
+			updatedAt: ctx.updatedAt,
+			tags: ctx.tags,
+			emojis: ctx.emojis,
+			fileIds: ctx.fileIds,
+			files: ctx.files,
+		};
+	};
+	noteEvents.on(`updated:${id}`, onUpdated);
+	detachNoteUpdated = () => noteEvents.off(`updated:${id}`, onUpdated);
+}
+
+watch(() => props.note, (next) => {
+	bindNoteUpdated(next);
+}, { immediate: true });
+
+onBeforeUnmount(() => {
+	detachNoteUpdated?.();
+	detachNoteUpdated = null;
+});
 </script>
 
 <style lang="scss" module>

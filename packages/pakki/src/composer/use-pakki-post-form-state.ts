@@ -223,11 +223,14 @@ export function usePakkiPostFormState(
 			?? false;
 	});
 
-	const [files, setFilesState] = useState<Misskey.entities.DriveFile[]>(() => (
-		initialRestoredDraft
+	const [files, setFilesState] = useState<Misskey.entities.DriveFile[]>(() => {
+		const raw = initialRestoredDraft
 			? (initialRestoredDraft.files || []).filter(Boolean)
-			: (quickDraft?.files ?? initialNote?.files ?? initialFiles ?? [])
-	));
+			: (quickDraft?.files ?? initialNote?.files ?? initialFiles ?? []);
+		return raw.map((f) => ({ ...f }));
+	});
+	const pendingFileCommentsRef = useRef<Map<string, string | null>>(new Map());
+	const pendingFileSensitivesRef = useRef<Map<string, boolean>>(new Map());
 	const filesRef = useRef<Misskey.entities.DriveFile[]>(files);
 	filesRef.current = files;
 	const setFiles = useCallback((
@@ -328,7 +331,18 @@ export function usePakkiPostFormState(
 	}, []);
 
 	useEffect(() => {
-		if (visibility !== 'specified' || !replyTargetNote?.visibleUserIds?.length) return;
+		if (visibility !== 'specified' || !initialNote?.visibleUserIds?.length) return;
+		let cancelled = false;
+		void pakkiApi<Misskey.entities.UserLite[]>('users/show', { userIds: initialNote.visibleUserIds }).then((users) => {
+			if (!cancelled) users.forEach(pushVisibleUser);
+		}).catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [initialNote, pushVisibleUser, visibility]);
+
+	useEffect(() => {
+		if (visibility !== 'specified' || !replyTargetNote?.visibleUserIds?.length || initialNote) return;
 		const ids = replyTargetNote.visibleUserIds.filter((uid) => uid !== currentUser?.id && uid !== replyTargetNote.userId);
 		if (ids.length === 0) return;
 		let cancelled = false;
@@ -351,6 +365,7 @@ export function usePakkiPostFormState(
 		posting,
 		posted,
 		isUploadingOrPreprocessing,
+		text,
 		textLength,
 		filesCount: files.length,
 		uploadItemsCount: uploader.items.length,
@@ -507,6 +522,8 @@ export function usePakkiPostFormState(
 
 	const clear = useCallback(() => {
 		submissionIdempotencyRef.current?.reset();
+		pendingFileCommentsRef.current.clear();
+		pendingFileSensitivesRef.current.clear();
 		setServerDraftId(null);
 		setText('');
 		setCw(null);
@@ -575,6 +592,8 @@ export function usePakkiPostFormState(
 				deleteDraft,
 				onPosted,
 				idempotencyTracker: submissionIdempotencyRef.current ?? undefined,
+				pendingFileComments: pendingFileCommentsRef.current,
+				pendingFileSensitives: pendingFileSensitivesRef.current,
 			});
 		} finally {
 			submittingRef.current = false;
@@ -788,13 +807,27 @@ export function usePakkiPostFormState(
 	const handlePaste = useCallback(async (ev: ReactClipboardEvent<HTMLElement>) => {
 		await handlePostFormPasteEvent(ev, {
 			mock,
+			updateMode,
 			localUrl,
 			hasRenoteOrQuote: Boolean(renoteTargetNote || quoteId),
 			uploader,
 			insertIntoTextEditor,
 			setQuoteId,
 		});
-	}, [insertIntoTextEditor, localUrl, mock, quoteId, renoteTargetNote, uploader]);
+	}, [insertIntoTextEditor, localUrl, mock, quoteId, renoteTargetNote, updateMode, uploader]);
+
+	const recordPendingFileComment = useCallback((fileId: string, comment: string | null) => {
+		if (updateMode) pendingFileCommentsRef.current.set(fileId, comment);
+	}, [updateMode]);
+
+	const recordPendingFileSensitive = useCallback((fileId: string, isSensitive: boolean) => {
+		if (updateMode) pendingFileSensitivesRef.current.set(fileId, isSensitive);
+	}, [updateMode]);
+
+	const forgetPendingFileMeta = useCallback((fileId: string) => {
+		pendingFileCommentsRef.current.delete(fileId);
+		pendingFileSensitivesRef.current.delete(fileId);
+	}, []);
 
 	const handleDragOver = useCallback((ev: ReactDragEvent<HTMLDivElement>) => {
 		handlePostFormDragOverEvent(ev, setDragHover);
@@ -891,5 +924,8 @@ export function usePakkiPostFormState(
 		activeUser,
 		showTextManageButton,
 		handleTextManageClick,
+		recordPendingFileComment,
+		recordPendingFileSensitive,
+		forgetPendingFileMeta,
 	};
 }

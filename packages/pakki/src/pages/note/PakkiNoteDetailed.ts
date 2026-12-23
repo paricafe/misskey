@@ -15,6 +15,7 @@ import {
 	subscribePakkiNoteDeleted,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { formatPakkiDateTime } from '../../core/locale-format.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
@@ -667,7 +668,25 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 	),
 	h('footer', { className: styles.noteFooter },
 		h('div', { className: styles.noteFooterInfo },
-			ctrl.appearNote.updatedAt && h('span', { style: { marginRight: '0.5em' }, title: pakkiI18n.ts.edited }, h('i', { className: 'ti ti-pencil' })),
+			ctrl.appearNote.updatedAt && (
+				mock
+					? h('span', {
+						style: { marginRight: '0.5em' },
+						title: `${pakkiI18n.ts.edited} (${formatPakkiDateTime(ctrl.appearNote.updatedAt)})`,
+					}, h('i', { className: 'ti ti-pencil' }))
+					: h('button', {
+						type: 'button',
+						className: '_button',
+						style: { marginRight: '0.5em', color: 'inherit' },
+						title: `${pakkiI18n.ts.edited} (${formatPakkiDateTime(ctrl.appearNote.updatedAt)})`,
+						'aria-label': `${pakkiI18n.ts.edited} (${formatPakkiDateTime(ctrl.appearNote.updatedAt)})`,
+						'data-testid': 'pakki-note-detail-edited-indicator',
+						onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+							ev.stopPropagation();
+							void import('../../overlays/PakkiNoteEditHistoryDialog.js').then((m) => m.pakkiOpenNoteEditHistoryDialog(ctrl.appearNote));
+						},
+					}, h('i', { className: 'ti ti-pencil' }))
+			),
 			renderVisibilityIcon(visibility, true),
 			h('span', { style: { marginLeft: '0.3em' } }, pakkiI18n.ts._visibility[visibility]),
 		),

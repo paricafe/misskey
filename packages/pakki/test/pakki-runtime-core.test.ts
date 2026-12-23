@@ -22,6 +22,7 @@ import {
 	ingestPakkiNotes,
 	isPakkiNoteDeleted,
 	markPakkiNoteDeleted,
+	subscribeNoteEventsForId,
 	subscribePakkiNote,
 	subscribePakkiUser,
 } from '@/core/entity-store.js';
@@ -1298,5 +1299,64 @@ describe('Pakki router history scroll, peer unwind key stability, and paginator 
 			clearPakkiPaginatorHistoryCache();
 			navigateTo('/', { mode: 'replace' });
 		}
+	});
+
+	it('applies stream noteUpdated edits to entity-store and prevents older snapshots from reverting newer updatedAt edits', () => {
+		const baseNote = {
+			id: 'edit-sync-1',
+			userId: 'u1',
+			user: { id: 'u1', username: 'alice', host: null, avatarUrl: 'https://example.com/a.png' },
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: null,
+			text: 'Before edit',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			reactions: {},
+			reactionEmojis: {},
+			repliesCount: 0,
+			renoteCount: 0,
+		} as unknown as Misskey.entities.Note;
+		ingestPakkiNotes([baseNote]);
+
+		applyNoteUpdatedEvent({
+			id: 'edit-sync-1',
+			type: 'updated',
+			body: {
+				cw: 'Spoiler',
+				text: 'After stream edit',
+				updatedAt: '2026-01-02T00:00:00.000Z',
+				tags: ['updated'],
+			},
+		}, 'u1');
+
+		expect(getPakkiNote('edit-sync-1')).toMatchObject({
+			cw: 'Spoiler',
+			text: 'After stream edit',
+			updatedAt: '2026-01-02T00:00:00.000Z',
+			tags: ['updated'],
+		});
+
+		ingestPakkiNotes([baseNote]);
+		expect(getPakkiNote('edit-sync-1')).toMatchObject({
+			cw: 'Spoiler',
+			text: 'After stream edit',
+			updatedAt: '2026-01-02T00:00:00.000Z',
+		});
+
+		const listener = vi.fn();
+		const unsub = subscribeNoteEventsForId('edit-sync-1', listener);
+		applyNoteUpdatedEvent({
+			id: 'edit-sync-1',
+			type: 'updated',
+			body: {
+				cw: null,
+				text: 'Stale delayed stream frame',
+				updatedAt: '2026-01-01T12:00:00.000Z',
+			},
+		}, 'u1');
+		unsub();
+		expect(listener).not.toHaveBeenCalled();
+		expect(getPakkiNote('edit-sync-1')?.text).toBe('After stream edit');
 	});
 });

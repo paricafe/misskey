@@ -10,8 +10,9 @@ import {
 	CHANNEL_FEDERATION_BLOCKED_ERROR_ID,
 	CHANNEL_VISIBILITY_NOT_ALLOWED_ERROR_ID,
 } from '@/core/ChannelFederationService.js';
-import { NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
+import { NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_RESTRICTED_BY_ROLE_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
@@ -138,6 +139,7 @@ export const notesCoreEndpoints = {
 		},
 	}, p.obj({ noteId: p.id(), withHistory: p.bool({ default: false }) }, ['noteId']), async (ps, me, ctx, ext) => {
 		const note = await getNoteOr(ctx, ps.noteId, ext.errors.noSuchNote, true);
+		if (isDirectMessageNote(note) && !canTokenReadDirectMessages(ext.token)) throw new ApiError(ext.errors.noSuchNote);
 		if (me == null) {
 			if (note.user!.requireSigninToViewContents) throw new ApiError(ext.errors.contentRestrictedByUser);
 			if (ctx.serverSettings.ugcVisibilityForVisitor === 'none' || (ctx.serverSettings.ugcVisibilityForVisitor === 'local' && note.userHost != null)) throw new ApiError(ext.errors.contentRestrictedByServer);
@@ -208,6 +210,8 @@ export const notesCoreEndpoints = {
 		errors: {
 			noSuchNote: err('NO_SUCH_NOTE', 'No such note.', 'a6584e14-6e01-4ad3-b566-851e7bf0d474'),
 			noSuchFile: err('NO_SUCH_FILE', 'Some files are not found.', 'fe168dbf-8ce6-4451-8325-979f385d4142'),
+			accessDenied: { message: 'Access denied.', code: 'ACCESS_DENIED', id: '5c1f8a92-4e7b-4b3e-9a2d-7e8c1b4f6a30', kind: 'client', httpStatusCode: 403 },
+			restrictedByRole: { message: 'This feature is restricted by your role.', code: 'RESTRICTED_BY_ROLE', id: '3e9a2c71-8d4f-4a6b-b5c2-9f1e4d7a8b20', kind: 'client', httpStatusCode: 403 },
 			historyLimitExceeded: { message: 'Note edit history limit exceeded.', code: 'NOTE_HISTORY_LIMIT_EXCEEDED', id: '8a2c5b6f-8e2b-4f1d-a5d9-f2b96c5b0d34', kind: 'client', httpStatusCode: 422 },
 			containsProhibitedWords: err('CONTAINS_PROHIBITED_WORDS', 'Cannot update because it contains prohibited words.', 'b2f1c6a4-7d3e-4e8b-9c5a-1f6d2e8a4b70'),
 			containsSensitiveWords: err('CONTAINS_SENSITIVE_WORDS', 'Cannot add sensitive words to a public note.', 'c4e7a2b9-1f5d-4a3c-8e6b-2d9f7a1c5e38'),
@@ -218,7 +222,9 @@ export const notesCoreEndpoints = {
 	}, p.obj({
 		noteId: p.id(), text: p.strN({ minLength: 1, maxLength: MAX_NOTE_TEXT_LENGTH }),
 		fileIds: p.arr(p.id(), { uniqueItems: true, minItems: 0, maxItems: MAX_NOTE_FILES }), mediaIds: p.arr(p.id(), { uniqueItems: true, minItems: 0, maxItems: MAX_NOTE_FILES }),
-		cw: p.strN({ minLength: 1, maxLength: 100 }), fileComments: p.arr(p.obj({ fileId: p.id(), comment: p.strN({ maxLength: 512 }) }, ['fileId', 'comment']), { minItems: 0, maxItems: MAX_NOTE_FILES }),
+		cw: p.strN({ minLength: 1, maxLength: 100 }),
+		fileComments: p.arr(p.obj({ fileId: p.id(), comment: p.strN({ maxLength: 512 }) }, ['fileId', 'comment']), { minItems: 0, maxItems: MAX_NOTE_FILES }),
+		fileSensitives: p.arr(p.obj({ fileId: p.id(), isSensitive: p.bool() }, ['fileId', 'isSensitive']), { minItems: 0, maxItems: MAX_NOTE_FILES }),
 	}, ['noteId', 'text', 'cw']), async (ps, me, ctx, ext) => {
 		const note = await getNoteOr(ctx, ps.noteId, ext.errors.noSuchNote);
 		if (note.userId !== me.id) throw new ApiError(ext.errors.noSuchNote);
@@ -236,24 +242,46 @@ export const notesCoreEndpoints = {
 		if (normalizedText == null && finalFileIds.length === 0 && !note.hasPoll) throw new ApiError(ext.errors.noContent);
 
 		let changedFileComments: Array<{ fileId: MiDriveFile['id']; comment: string | null }> = [];
-		if (ps.fileComments != null && ps.fileComments.length > 0) {
-			const commentFileIds = ps.fileComments.map(e => e.fileId);
+		let changedFileSensitives: Array<{ fileId: MiDriveFile['id']; isSensitive: boolean }> = [];
+		const hasFileComments = ps.fileComments != null && ps.fileComments.length > 0;
+		const hasFileSensitives = ps.fileSensitives != null && ps.fileSensitives.length > 0;
+		if (hasFileComments || hasFileSensitives) {
+			const commentFileIds = ps.fileComments?.map(e => e.fileId) ?? [];
+			const sensitiveFileIds = ps.fileSensitives?.map(e => e.fileId) ?? [];
 			if (new Set(commentFileIds).size !== commentFileIds.length || commentFileIds.some(id => !finalFileIds.includes(id))) throw new ApiError(ext.errors.noSuchFile);
-			const targetFiles = files ?? await ctx.driveFilesRepository.createQueryBuilder('file').where('file.userId = :userId AND file.id IN (:...commentFileIds)', { userId: me.id, commentFileIds }).getMany();
+			if (new Set(sensitiveFileIds).size !== sensitiveFileIds.length || sensitiveFileIds.some(id => !finalFileIds.includes(id))) throw new ApiError(ext.errors.noSuchFile);
+			const metaFileIds = [...new Set([...commentFileIds, ...sensitiveFileIds])];
+			const targetFiles = files ?? await ctx.driveFilesRepository.createQueryBuilder('file').where('file.userId = :userId AND file.id IN (:...metaFileIds)', { userId: me.id, metaFileIds }).getMany();
 			const fileById = new Map(targetFiles.map(f => [f.id, f]));
-			if (commentFileIds.some(id => !fileById.has(id))) throw new ApiError(ext.errors.noSuchFile);
-			changedFileComments = ps.fileComments.map(e => ({ fileId: e.fileId, comment: e.comment != null && e.comment.length > 0 ? e.comment : null })).filter(e => (fileById.get(e.fileId)!.comment ?? null) !== e.comment);
+			if (metaFileIds.some(id => !fileById.has(id))) throw new ApiError(ext.errors.noSuchFile);
+			if (hasFileComments) {
+				changedFileComments = ps.fileComments!.map(e => ({ fileId: e.fileId, comment: e.comment != null && e.comment.length > 0 ? e.comment : null })).filter(e => (fileById.get(e.fileId)!.comment ?? null) !== e.comment);
+			}
+			if (hasFileSensitives) {
+				changedFileSensitives = ps.fileSensitives!.filter(e => Boolean(fileById.get(e.fileId)!.isSensitive) !== e.isSensitive);
+				if (changedFileSensitives.length > 0) {
+					if (ext.token != null && !ext.token.permission?.includes('write:drive')) {
+						throw new ApiError(ext.errors.accessDenied);
+					}
+					if (changedFileSensitives.some(e => !e.isSensitive) && (await ctx.roleService.getUserPolicies(me.id)).alwaysMarkNsfw) {
+						throw new ApiError(ext.errors.restrictedByRole);
+					}
+				}
+			}
 		}
-		if (note.text === normalizedText && note.cw === normalizedCw && note.fileIds.length === finalFileIds.length && note.fileIds.every((id, idx) => id === finalFileIds[idx]) && changedFileComments.length === 0) {
+		if (note.text === normalizedText && note.cw === normalizedCw && note.fileIds.length === finalFileIds.length && note.fileIds.every((id, idx) => id === finalFileIds[idx]) && changedFileComments.length === 0 && changedFileSensitives.length === 0) {
 			return { updatedNote: await ctx.noteEntityService.pack(note, me) };
 		}
 		const updatedNote = await catchIds(ctx.noteUpdateService.update(await ctx.usersRepository.findOneByOrFail({ id: note.userId }), note, {
-			text: normalizedText, cw: normalizedCw, updatedAt: new Date(), files, ...(changedFileComments.length > 0 ? { fileComments: changedFileComments } : {}),
+			text: normalizedText, cw: normalizedCw, updatedAt: new Date(), files,
+			...(changedFileComments.length > 0 ? { fileComments: changedFileComments } : {}),
+			...(changedFileSensitives.length > 0 ? { fileSensitives: changedFileSensitives } : {}),
 		}, false, me), {
 			[NOTE_HISTORY_LIMIT_ERROR_ID]: ext.errors.historyLimitExceeded, [NOTE_PROHIBITED_WORDS_ERROR_ID]: ext.errors.containsProhibitedWords,
 			[NOTE_SENSITIVE_WORDS_ERROR_ID]: ext.errors.containsSensitiveWords, [NOTE_NOT_FOUND_ERROR_ID]: ext.errors.noSuchNote,
 			[NOTE_NO_CONTENT_ERROR_ID]: ext.errors.noContent, [NOTE_CANNOT_EDIT_RENOTE_ERROR_ID]: ext.errors.cannotEditRenote,
 			[NOTE_TOO_MANY_MENTIONS_ERROR_ID]: ext.errors.tooManyMentions, [NOTE_FILE_NOT_FOUND_ERROR_ID]: ext.errors.noSuchFile,
+			[NOTE_RESTRICTED_BY_ROLE_ERROR_ID]: ext.errors.restrictedByRole,
 		});
 		return { updatedNote: await ctx.noteEntityService.pack(updatedNote, me) };
 	}),

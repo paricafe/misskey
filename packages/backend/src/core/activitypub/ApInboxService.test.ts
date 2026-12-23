@@ -153,6 +153,40 @@ describe(ApInboxService, () => {
 		expect(apQuestionService.updateQuestion).not.toHaveBeenCalled();
 	});
 
+	test('synchronizes both poll tallies and edited note content when a Question update carries an updated timestamp', async () => {
+		const questionObject = {
+			id: 'https://remote.example/notes/poll',
+			type: 'Question',
+			attributedTo: 'https://remote.example/users/alice',
+			updated: '2025-02-01T00:00:00.000Z',
+			content: '<p>Edited poll body</p>',
+		};
+		const apQuestionService = { updateQuestion: vi.fn().mockResolvedValue(true) };
+		const apNoteService = { updateNote: vi.fn().mockResolvedValue(undefined) };
+		const service = Object.create(ApInboxService.prototype) as ApInboxService;
+		Object.assign(service, {
+			apResolverService: {
+				createResolver: vi.fn().mockResolvedValue({
+					resolve: vi.fn().mockResolvedValue(questionObject),
+				}),
+			},
+			apQuestionService,
+			apNoteService,
+			logger: { debug: vi.fn(), error: vi.fn() },
+		});
+
+		const result = await (service as unknown as {
+			update: (actor: { uri: string }, activity: { actor: string; object: string }) => Promise<string>;
+		}).update(
+			{ uri: 'https://remote.example/users/alice' },
+			{ actor: 'https://remote.example/users/alice', object: questionObject.id },
+		);
+
+		expect(result).toBe('ok: Question updated');
+		expect(apQuestionService.updateQuestion).toHaveBeenCalledOnce();
+		expect(apNoteService.updateNote).toHaveBeenCalledWith(questionObject, expect.anything());
+	});
+
 	function createPostUpdate(object: Record<string, unknown>, updateNote: ReturnType<typeof vi.fn>, resolve = vi.fn().mockResolvedValue(object)) {
 		const service = Object.create(ApInboxService.prototype) as ApInboxService;
 		Object.assign(service, {

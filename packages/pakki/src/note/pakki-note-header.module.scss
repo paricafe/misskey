@@ -80,6 +80,23 @@
 	opacity: 1 !important;
 }
 
+.editedButton {
+	appearance: none;
+	background: none;
+	border: none;
+	padding: 0;
+	margin: 0 0.5em 0 0;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+	opacity: 0.85;
+
+	&:hover {
+		opacity: 1;
+		color: var(--MI_THEME-accent);
+	}
+}
+
 .info {
 	display: flex;
 	align-items: center;

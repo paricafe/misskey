@@ -137,7 +137,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 			<footer :class="$style.noteFooter">
 				<div :class="$style.noteFooterInfo">
-					<span v-if="appearNote.updatedAt" style="margin-right: 0.5em;" :title="i18n.ts.edited"><i class="ti ti-pencil"></i></span>
+					<button
+						v-if="appearNote.updatedAt"
+						type="button"
+						class="_button"
+						style="margin-right: 0.5em; color: inherit;"
+						:title="`${i18n.ts.edited} (${dateString(appearNote.updatedAt)})`"
+						:aria-label="`${i18n.ts.edited} (${dateString(appearNote.updatedAt)})`"
+						data-testid="note-detail-edited-indicator"
+						@click.stop="openEditHistory"
+					><i class="ti ti-pencil"></i></button>
 					<MkA :to="notePage(appearNote)">
 						<MkTime :time="appearNote.createdAt" mode="detail" colored/>
 					</MkA>
@@ -250,7 +259,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, nextTick, provide, ref, useTemplateRef, markRaw, computed, onMounted, onUnmounted, watch } from 'vue';
+import { inject, nextTick, provide, ref, useTemplateRef, markRaw, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import { useNote } from '@/composables/use-note.js';
@@ -258,6 +267,8 @@ import { createRepliesRefreshScheduler } from '@/composables/use-replies-refresh
 import type { NoteChildrenChange } from '@/composables/use-replies-refresh.js';
 import { prefer } from '@/preferences.js';
 import { i18n } from '@/i18n.js';
+import { dateString } from '@/filters/date.js';
+import * as os from '@/os.js';
 import { userPage } from '@@/js/user.js';
 import { notePage } from '@@/js/note.js';
 import { isEnabledUrlPreview } from '@/utility/url-preview.js';
@@ -502,6 +513,14 @@ const keymap = {
 		callback: () => blur(),
 	},
 } as const satisfies Keymap;
+
+function openEditHistory() {
+	const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkNoteEditHistoryDialog.vue')), {
+		note: appearNote,
+	}, {
+		closed: () => dispose(),
+	});
+}
 </script>
 
 <style lang="scss" module>

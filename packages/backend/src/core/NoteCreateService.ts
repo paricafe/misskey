@@ -72,6 +72,7 @@ type AuthorUser = { id: MiUser['id']; username: MiUser['username']; host: MiUser
 type Option = {
 	scheduledDraft?: { id: string; revision: number };
 	createdAt?: Date | null;
+	updatedAt?: Date | null;
 	name?: string | null;
 	text?: string | null;
 	reply?: MiNote | null;
@@ -412,6 +413,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		const visibility = parseVisibility(data.visibility);
 		const insert = new MiNote({
 			id: this.idService.gen(data.createdAt?.getTime()),
+			...(data.updatedAt != null ? { updatedAt: data.updatedAt } : {}),
 			fileIds: data.files ? data.files.map(f => f.id) : [],
 			replyId: data.reply?.id ?? null,
 			renoteId: data.renote?.id ?? null,
@@ -666,7 +668,10 @@ export class NoteCreateService implements OnApplicationShutdown {
 		for (const u of mentionedUsers) {
 			if (this.userEntityService.isRemoteUser(u)) dm.addDirectRecipe(u as MiRemoteUser);
 		}
-		for (const target of [data.reply, data.renote]) {
+		const directTargets = note.visibility === 'followers' || note.visibility === 'specified'
+			? [data.reply]
+			: [data.reply, data.renote];
+		for (const target of directTargets) {
 			if (target && target.userHost !== null) {
 				const u = await this.usersRepository.findOneBy({ id: target.userId });
 				if (u && this.userEntityService.isRemoteUser(u)) dm.addDirectRecipe(u);

@@ -9,7 +9,7 @@ import { host as instanceHost, url as instanceUrl } from '@@/js/config.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiMenuItemInput } from '@/overlays/pakki-menu-types.js';
 import type { PakkiNoteVisibility, PakkiTimelineSrc } from '@/runtime/types.js';
-import { markPakkiNoteDeleted } from '@/core/entity-store.js';
+import { getPakkiNote, markPakkiNoteDeleted } from '@/core/entity-store.js';
 import { copyPakkiClipboardText } from '@/core/runtime.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
 import { openExternalLinkMenu } from '@/overlays/PakkiExternalLink.js';
@@ -47,8 +47,15 @@ import {
 	userListsCache,
 } from '@/host/timeline-sources.js';
 
+function isPureRenoteNote(note: Misskey.entities.Note): boolean {
+	return (note.renoteId != null || note.renote != null)
+		&& note.text == null
+		&& (note.files?.length ?? 0) === 0
+		&& note.poll == null;
+}
+
 function getAppearNote(note: Misskey.entities.Note): Misskey.entities.Note {
-	return note.renote && note.text == null && (note.files?.length ?? 0) === 0 && note.poll == null
+	return note.renote && isPureRenoteNote(note)
 		? note.renote
 		: note;
 }
@@ -597,7 +604,12 @@ export function buildNoteMenuItems(
 ): PakkiMenuItemInput[] {
 	const account = getAccount();
 	const inst = getInstance();
-	const appearNote = getAppearNote(rawNote);
+	const rawAppear = getAppearNote(rawNote);
+	const cachedAppear = getPakkiNote(rawAppear.id);
+	const appearNote = cachedAppear && cachedAppear.updatedAt != null
+		&& (rawAppear.updatedAt == null || cachedAppear.updatedAt >= rawAppear.updatedAt)
+		? { ...rawAppear, ...cachedAppear }
+		: rawAppear;
 	const noteUrl = appearNote.url ?? appearNote.uri;
 	const isInBrowserTranslationAvailable = typeof window !== 'undefined' && 'LanguageDetector' in window && 'Translator' in window;
 	const items: PakkiMenuItemInput[] = [];
@@ -618,6 +630,20 @@ export function buildNoteMenuItems(
 		text: i18n.ts.details,
 		action: () => navigateTo(`/notes/${appearNote.id}`),
 	});
+	if (appearNote.updatedAt != null) {
+		items.push({
+			icon: 'ti ti-history',
+			text: i18n.ts.editHistory,
+			action: () => void runLazyPakkiOverlayExclusive('bridge:openNoteEditHistory', async () => {
+				try {
+					const m = await withLazyPakkiLoadingFeedback(() => import('@/overlays/PakkiNoteEditHistoryDialog.js'));
+					await m.pakkiOpenNoteEditHistoryDialog(appearNote);
+				} catch (err) {
+					reportDialogLoadError(err);
+				}
+			}),
+		});
+	}
 	const text = appearNote.text;
 	if (text) {
 		items.push({
@@ -761,17 +787,21 @@ export function buildNoteMenuItems(
 
 		if (appearNote.userId === account.id || account.isModerator || account.isAdmin) {
 			items.push({ type: 'divider' });
-			if (account.policies?.canEditNote && appearNote.userId === account.id) {
+			const isEditableTarget = !isPureRenoteNote(appearNote);
+			if (account.policies?.canEditNote && appearNote.userId === account.id && isEditableTarget) {
 				items.push({
 					icon: 'ti ti-edit',
 					text: i18n.ts.edit,
 					action: () => void pakkiPost({
 						initialNote: appearNote,
+						reply: appearNote.reply ?? undefined,
+						renote: appearNote.renote ?? undefined,
+						channel: appearNote.channel ?? undefined,
 						updateMode: true,
 					}),
 				});
 			}
-			if (appearNote.userId === account.id) {
+			if (appearNote.userId === account.id && isEditableTarget) {
 				items.push({
 					icon: 'ti ti-edit',
 					text: i18n.ts.deleteAndEdit,
@@ -787,6 +817,7 @@ export function buildNoteMenuItems(
 							initialFiles: appearNote.files,
 							reply: appearNote.reply ?? undefined,
 							renote: appearNote.renote ?? undefined,
+							channel: appearNote.channel ?? undefined,
 						});
 					},
 				});
