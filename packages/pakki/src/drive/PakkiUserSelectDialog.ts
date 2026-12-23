@@ -21,6 +21,7 @@ import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
 import type * as Misskey from 'misskey-js';
 
 const RECENTLY_USED_USERS_STORAGE_KEY = 'pakki:recentlyUsedUsers';
+const USER_SELECT_SEARCH_DEBOUNCE_MS = 150;
 
 export type PakkiUserSelectDialogProps = {
 	includeSelf?: boolean;
@@ -48,6 +49,19 @@ export function PakkiUserSelectDialog({
 	const dialogRef = useRef<PakkiModalWindowHandle | null>(null);
 	const settledRef = useRef(false);
 	const searchSeqRef = useRef(0);
+	const searchTimerRef = useRef<number | null>(null);
+
+	const clearSearchTimer = useCallback(() => {
+		if (searchTimerRef.current != null && typeof window !== 'undefined') {
+			window.clearTimeout(searchTimerRef.current);
+			searchTimerRef.current = null;
+		}
+	}, []);
+
+	useEffect(() => () => {
+		clearSearchTimer();
+		searchSeqRef.current += 1;
+	}, [clearSearchTimer]);
 
 	const [username, setUsername] = useState('');
 	const [host, setHost] = useState('');
@@ -99,6 +113,7 @@ export function PakkiUserSelectDialog({
 	}, [computedLocalOnly, currentUserId, includeSelf, recentUserIds]);
 
 	const runSearch = useCallback((nextUsername: string, nextHost: string) => {
+		clearSearchTimer();
 		const seq = ++searchSeqRef.current;
 		if (nextUsername === '' && nextHost === '') {
 			setSearching(false);
@@ -106,22 +121,26 @@ export function PakkiUserSelectDialog({
 			return;
 		}
 
+		if (typeof window === 'undefined') return;
 		setSearching(true);
-		void pakkiApi<Misskey.entities.UserDetailed[]>('users/search-by-username-and-host', {
-			username: nextUsername,
-			host: computedLocalOnly ? '.' : nextHost,
-			limit: 10,
-			detail: false,
-		}).then((foundUsers) => {
-			if (seq !== searchSeqRef.current) return;
-			setSearching(false);
-			setUsers(Array.isArray(foundUsers) ? filterUsers(foundUsers) : []);
-		}).catch(() => {
-			if (seq !== searchSeqRef.current) return;
-			setSearching(false);
-			setUsers([]);
-		});
-	}, [computedLocalOnly, filterUsers]);
+		searchTimerRef.current = window.setTimeout(() => {
+			searchTimerRef.current = null;
+			void pakkiApi<Misskey.entities.UserDetailed[]>('users/search-by-username-and-host', {
+				username: nextUsername,
+				host: computedLocalOnly ? '.' : nextHost,
+				limit: 10,
+				detail: false,
+			}).then((foundUsers) => {
+				if (seq !== searchSeqRef.current) return;
+				setSearching(false);
+				setUsers(Array.isArray(foundUsers) ? filterUsers(foundUsers) : []);
+			}).catch(() => {
+				if (seq !== searchSeqRef.current) return;
+				setSearching(false);
+				setUsers([]);
+			});
+		}, USER_SELECT_SEARCH_DEBOUNCE_MS);
+	}, [clearSearchTimer, computedLocalOnly, filterUsers]);
 
 	const handleUsernameChange = useCallback((next: string) => {
 		setUsername(next);

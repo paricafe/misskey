@@ -4,7 +4,7 @@
  */
 
 import ms from 'ms';
-import { Brackets } from 'typeorm';
+import { Brackets, In } from 'typeorm';
 import { MAX_NOTE_FILES, MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import {
 	CHANNEL_FEDERATION_BLOCKED_ERROR_ID,
@@ -160,6 +160,47 @@ export const notesCoreEndpoints = {
 				.andWhere('renote.hasPoll = FALSE').andWhere('renote.fileIds = \'{}\'').orderBy('renote.id', 'DESC').limit(1).getOne(),
 		]);
 		return { isFavorited: favorite !== 0, isMutedThread: threadMuting !== 0, myRenoteId: myRenote?.id ?? null };
+	}),
+	'notes/states': defineEndpoint({
+		tags: ['notes'], requireCredential: true, kind: 'read:account',
+		res: s.rec(s.obj({ isFavorited: s.bool(), isMutedThread: s.bool(), myRenoteId: s.strON({ format: 'misskey:id' }) })),
+	}, p.obj({ noteIds: p.arr(p.id(), { uniqueItems: true, minItems: 1, maxItems: 100 }) }, ['noteIds']), async (ps, me, ctx) => {
+		const notes = await ctx.notesRepository.find({
+			where: { id: In(ps.noteIds) },
+			select: { id: true, threadId: true },
+		});
+		if (notes.length === 0) return {};
+		const foundIds = notes.map(n => n.id);
+		const threadIds = [...new Set(notes.map(n => n.threadId ?? n.id))];
+		const [favorites, threadMutings, myRenotes] = await Promise.all([
+			ctx.noteFavoritesRepository.find({ where: { userId: me.id, noteId: In(foundIds) }, select: { noteId: true } }),
+			ctx.noteThreadMutingsRepository.find({ where: { userId: me.id, threadId: In(threadIds) }, select: { threadId: true } }),
+			ctx.notesRepository.createQueryBuilder('renote')
+				.select('DISTINCT ON (renote.renoteId) renote.renoteId', 'renoteId')
+				.addSelect('renote.id', 'id')
+				.where('renote.userId = :userId', { userId: me.id })
+				.andWhere('renote.renoteId IN (:...noteIds)', { noteIds: foundIds })
+				.andWhere('renote.replyId IS NULL')
+				.andWhere('renote.text IS NULL')
+				.andWhere('renote.cw IS NULL')
+				.andWhere('renote.hasPoll = FALSE')
+				.andWhere('renote.fileIds = \'{}\'')
+				.orderBy('renote.renoteId', 'ASC')
+				.addOrderBy('renote.id', 'DESC')
+				.getRawMany<{ renoteId: string; id: string }>(),
+		]);
+		const favSet = new Set(favorites.map(f => f.noteId));
+		const mutedSet = new Set(threadMutings.map(m => m.threadId));
+		const renoteMap = new Map(myRenotes.map(r => [r.renoteId, r.id]));
+		const result: Record<string, { isFavorited: boolean; isMutedThread: boolean; myRenoteId: string | null }> = {};
+		for (const note of notes) {
+			result[note.id] = {
+				isFavorited: favSet.has(note.id),
+				isMutedThread: mutedSet.has(note.threadId ?? note.id),
+				myRenoteId: renoteMap.get(note.id) ?? null,
+			};
+		}
+		return result;
 	}),
 	'notes/update': defineEndpoint({
 		tags: ['notes'], requireCredential: true, requiredRolePolicy: 'canEditNote', prohibitMoved: true, kind: 'write:notes',

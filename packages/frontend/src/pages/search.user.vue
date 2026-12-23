@@ -138,6 +138,7 @@ async function search() {
 		params: {
 			query: query,
 			origin: instance.federation === 'none' ? 'local' : searchOrigin.value,
+			cardOnly: true,
 		},
 	}));
 

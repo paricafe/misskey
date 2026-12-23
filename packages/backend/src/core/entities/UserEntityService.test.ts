@@ -425,4 +425,57 @@ describe(UserEntityService, () => {
 			manyEmojis.slice(0, 128).map(name => ({ name, host: 'example.com' })),
 		);
 	});
+
+	test('skipCardExtras skips pinned notes/pages and remote movedTo resolution while prefetching remote roles and preserving input order', async () => {
+		const { service, services, users, profiles, pins, notePacking } = createService();
+		const roleMock = services.RoleService as { prefetchUserAssigns?: ReturnType<typeof vi.fn> };
+		roleMock.prefetchUserAssigns = vi.fn().mockResolvedValue(undefined);
+		const apPerson = {
+			resolvePerson: vi.fn().mockRejectedValue(new Error('should not hit remote AP')),
+			fetchPerson: vi.fn().mockRejectedValue(new Error('should not fetch aliases')),
+		};
+		services.ApPersonService = apPerson;
+		services.PageEntityService = { pack: vi.fn().mockRejectedValue(new Error('should not pack pinned page')) };
+		services.FederatedInstanceService = {
+			prefetchHosts: vi.fn().mockResolvedValue(undefined),
+			federatedInstanceCache: { getFromMemory: () => null, fetch: vi.fn().mockResolvedValue(null) },
+		};
+		service.onModuleInit();
+
+		const remoteA = {
+			...user,
+			id: 'u-remote-a',
+			host: 'remote.example',
+			movedToUri: 'https://dead.example/users/moved',
+			alsoKnownAs: ['https://other.example/users/aka'],
+		} as unknown as MiUser;
+		const localB = { ...user, id: 'u-local-b', host: null } as unknown as MiUser;
+		users.findBy.mockResolvedValue([localB, remoteA]);
+		profiles.findBy.mockResolvedValue([
+			{ userId: remoteA.id, description: 'Remote bio', pinnedPageId: 'page-1', followingVisibility: 'public', followersVisibility: 'public', fields: [], verifiedLinks: [] },
+			{ userId: localB.id, description: 'Local bio', pinnedPageId: null, followingVisibility: 'public', followersVisibility: 'public', fields: [], verifiedLinks: [] },
+		]);
+
+		const packed = await service.packMany(['u-remote-a', 'u-local-b'], { id: 'me' }, {
+			schema: 'UserDetailed',
+			skipCardExtras: true,
+		});
+
+		expect(packed.map(u => u.id)).toEqual(['u-remote-a', 'u-local-b']);
+		expect(packed[0]).toMatchObject({
+			id: 'u-remote-a',
+			description: 'Remote bio',
+			movedTo: null,
+			alsoKnownAs: null,
+			pinnedNoteIds: [],
+			pinnedNotes: [],
+			pinnedPageId: null,
+			pinnedPage: null,
+		});
+		expect(roleMock.prefetchUserAssigns).toHaveBeenCalledWith(['u-remote-a', 'u-local-b']);
+		expect(pins.createQueryBuilder).not.toHaveBeenCalled();
+		expect(notePacking.packMany).not.toHaveBeenCalled();
+		expect(apPerson.resolvePerson).not.toHaveBeenCalled();
+		expect(apPerson.fetchPerson).not.toHaveBeenCalled();
+	});
 });

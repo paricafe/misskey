@@ -5,6 +5,7 @@
 
 import { URLSearchParams } from 'node:url';
 import { Brackets } from 'typeorm';
+import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 import { canTokenReadDirectMessages, excludeDirectMessages } from '@/misc/is-direct-message-note.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
@@ -168,10 +169,14 @@ export const notesSearchEndpoints = {
 			.leftJoinAndSelect('reply.user', 'replyUser')
 			.leftJoinAndSelect('renote.user', 'renoteUser');
 
-		ctx.queryService.generateVisibilityQuery(query, me);
+		const filterContext = me && ctx.cacheService?.userMutingsCache
+			? await fetchNoteFilterContext(ctx.cacheService, me.id, { includeFollowings: true, includeRenoteMutings: false })
+			: undefined;
+
+		ctx.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext?.followingUserIds });
 		if (ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token)) excludeDirectMessages(query);
 		if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
-		ctx.queryService.generateBaseNoteFilteringQuery(query, me);
+		ctx.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
 
 		try {
 			if ('tag' in ps) {

@@ -577,6 +577,8 @@ import type {
 	NotesShowPartialBulkResponse,
 	NotesStateRequest,
 	NotesStateResponse,
+	NotesStatesRequest,
+	NotesStatesResponse,
 	NotesThreadMutingCreateRequest,
 	NotesThreadMutingDeleteRequest,
 	NotesTimelineRequest,
@@ -1087,6 +1089,7 @@ export type Endpoints = {
 	'notes/show': { req: NotesShowRequest; res: NotesShowResponse };
 	'notes/show-partial-bulk': { req: NotesShowPartialBulkRequest; res: NotesShowPartialBulkResponse };
 	'notes/state': { req: NotesStateRequest; res: NotesStateResponse };
+	'notes/states': { req: NotesStatesRequest; res: NotesStatesResponse };
 	'notes/thread-muting/create': { req: NotesThreadMutingCreateRequest; res: EmptyResponse };
 	'notes/thread-muting/delete': { req: NotesThreadMutingDeleteRequest; res: EmptyResponse };
 	'notes/timeline': { req: NotesTimelineRequest; res: NotesTimelineResponse };

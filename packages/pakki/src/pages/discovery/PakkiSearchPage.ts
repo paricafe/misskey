@@ -595,7 +595,7 @@ function SearchUserPanel({
 		enabled: committed != null,
 		reloadKey: committed ? `user-search-${committed.runId}` : 'idle',
 		params: committed
-			? { query: committed.query, origin: federation === 'none' ? 'local' : committed.origin }
+			? { query: committed.query, origin: federation === 'none' ? 'local' : committed.origin, cardOnly: true }
 			: {},
 	});
 

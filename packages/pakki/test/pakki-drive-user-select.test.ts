@@ -1104,11 +1104,16 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 		expect(window.document.body.textContent).toContain('Carol');
 
 		const usernameInput = window.document.body.querySelector('input[name="username"]') as HTMLInputElement;
+		setInputValue(usernameInput, 'a');
+		setInputValue(usernameInput, 'al');
 		setInputValue(usernameInput, 'nobody');
+		await new Promise((r) => setTimeout(r, 170));
 		await flushMicrotasks();
+		expect(requestSpy.mock.calls.filter(([ep]) => ep === 'users/search-by-username-and-host')).toHaveLength(1);
 		expect(window.document.body.textContent).toContain('No users');
 
 		setInputValue(usernameInput, 'alice');
+		await new Promise((r) => setTimeout(r, 170));
 		await flushMicrotasks();
 		expect(requestSpy).toHaveBeenCalledWith('users/search-by-username-and-host', {
 			username: 'alice',
@@ -1171,6 +1176,7 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 		});
 		await flushMicrotasks();
 		setInputValue(window.document.body.querySelector('input[name="username"]') as HTMLInputElement, 'alice');
+		await new Promise((r) => setTimeout(r, 170));
 		await flushMicrotasks();
 		act(() => {
 			(window.document.body.querySelector('[data-user-id="u-imp"]') as HTMLButtonElement).click();
@@ -1366,6 +1372,7 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 		await flushMicrotasks();
 		expect(window.document.body.querySelector('input[name="host"]')).toBeNull();
 		setInputValue(window.document.body.querySelector('input[name="username"]') as HTMLInputElement, 'localguy');
+		await new Promise((r) => setTimeout(r, 170));
 		await flushMicrotasks();
 		expect(apiCalls.some((c) => c.endpoint === 'users/search-by-username-and-host' && c.params?.host === '.')).toBe(true);
 

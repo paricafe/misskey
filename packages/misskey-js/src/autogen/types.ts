@@ -3454,6 +3454,15 @@ export type paths = {
          */
         post: operations['notes___state'];
     };
+    '/notes/states': {
+        /**
+         * notes/states
+         * @description No description provided.
+         *
+         *     **Credential required**: *Yes* / **Permission**: *read:account*
+         */
+        post: operations['notes___states'];
+    };
     '/notes/thread-muting/create': {
         /**
          * notes/thread-muting/create
@@ -34920,6 +34929,78 @@ export interface operations {
             };
         };
     };
+    notes___states: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    noteIds: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        [key: string]: {
+                            isFavorited?: boolean;
+                            isMutedThread?: boolean;
+                            /** Format: misskey:id */
+                            myRenoteId?: string | null;
+                        };
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
     'notes___thread-muting___create': {
         requestBody: {
             content: {
@@ -40566,6 +40647,8 @@ export interface operations {
                     origin?: 'local' | 'remote' | 'combined';
                     /** @default true */
                     detail?: boolean;
+                    /** @default false */
+                    cardOnly?: boolean;
                 };
             };
         };

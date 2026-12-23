@@ -16,6 +16,7 @@ import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
 import { excludeDirectMessages } from '@/misc/is-direct-message-note.js';
 import { CacheService } from '@/core/CacheService.js';
+import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 import { QueryService } from '@/core/QueryService.js';
 import { IdService } from '@/core/IdService.js';
 import { LoggerService } from '@/core/LoggerService.js';
@@ -165,11 +166,15 @@ export class SearchService {
 			query.andWhere('LOWER(note_search_text(note.text, note.replyId)) LIKE :q', { q: `%${sqlLikeEscape(q.toLowerCase())}%` });
 		}
 
+		const filterContext = me && this.cacheService?.userMutingsCache
+			? await fetchNoteFilterContext(this.cacheService, me.id, { includeFollowings: true, includeRenoteMutings: false })
+			: undefined;
+
 		this.joinNoteRelations(query);
-		this.queryService.generateVisibilityQuery(query, me);
+		this.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext?.followingUserIds });
 		if (opts.excludeDirectMessages) excludeDirectMessages(query);
 		if (me == null) this.queryService.generateUgcVisibilityQueryForVisitor(query);
-		this.queryService.generateBaseNoteFilteringQuery(query, me);
+		this.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
 
 		return matches ? this.fetchPgroongaNotes(matches, query, opts, pagination) : query.limit(pagination.limit).getMany();
 	}
@@ -188,6 +193,7 @@ export class SearchService {
 		const ceiling = opts.rangeEndAt ?? Date.now();
 		let span = INITIAL_SEARCH_WINDOW_MS;
 		let batches = 0;
+		let probedRemaining = false;
 
 		try {
 			while (batches < MAX_PGROONGA_SEARCH_BATCHES) {
@@ -212,6 +218,33 @@ export class SearchService {
 					cursor = candidates[candidates.length - 1].id;
 				}
 				if (far == null) return notes;
+				if (!probedRemaining && batches < MAX_PGROONGA_SEARCH_BATCHES) {
+					probedRemaining = true;
+					batches++;
+					const probeLimit = batchSize + 1;
+					const probeMatches = matches.clone()
+						.andWhere(`note.id ${ascending ? '>' : '<'} :searchProbeCursor`, { searchProbeCursor: far })
+						.limit(probeLimit);
+					const probeCandidates = await this.notesRepository.manager.createQueryBuilder()
+						.addCommonTableExpression(probeMatches, 'matched_note', { materialized: true })
+						.select('matched_note.id', 'id')
+						.from('matched_note', 'matched_note')
+						.limit(probeLimit)
+						.getRawMany<{ id: MiNote['id'] }>();
+
+					if (probeCandidates.length <= batchSize) {
+						if (probeCandidates.length > 0) {
+							const sortedIds = probeCandidates
+								.map(n => n.id)
+								.sort((a, b) => (a > b ? 1 : a < b ? -1 : 0) * (ascending ? 1 : -1));
+							notes.push(...await query.clone()
+								.andWhere('note.id IN (:...searchResultIds)', { searchResultIds: sortedIds })
+								.limit(pagination.limit - notes.length)
+								.getMany());
+						}
+						return notes;
+					}
+				}
 				cursor = far;
 				edge = farTime;
 				span *= SEARCH_WINDOW_GROWTH;
@@ -240,15 +273,16 @@ export class SearchService {
 			if (this.meta.ugcVisibilityForVisitor === 'local') qs.push({ op: 'is null', k: 'userHost' });
 		}
 
-		const res = await this.meilisearchNoteIndex.search(q, {
-			sort: ['createdAt:desc'], matchingStrategy: 'all', attributesToRetrieve: ['id', 'createdAt'],
-			filter: compileQuery({ op: 'and', qs }), limit: pagination.limit,
-		});
+		const [res, [muting, blocking]] = await Promise.all([
+			this.meilisearchNoteIndex.search(q, {
+				sort: ['createdAt:desc'], matchingStrategy: 'all', attributesToRetrieve: ['id', 'createdAt'],
+				filter: compileQuery({ op: 'and', qs }), limit: pagination.limit,
+			}),
+			me
+				? Promise.all([this.cacheService.userMutingsCache.fetch(me.id), this.cacheService.userBlockedCache.fetch(me.id)])
+				: Promise.resolve([new Set<string>(), new Set<string>()] as const),
+		]);
 		if (res.hits.length === 0) return [];
-
-		const [muting, blocking] = me
-			? await Promise.all([this.cacheService.userMutingsCache.fetch(me.id), this.cacheService.userBlockedCache.fetch(me.id)])
-			: [new Set<string>(), new Set<string>()];
 
 		const query = this.joinNoteRelations(this.notesRepository.createQueryBuilder('note'))
 			.where('note.id IN (:...noteIds)', { noteIds: res.hits.map(x => x.id) });

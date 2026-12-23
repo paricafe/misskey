@@ -22,6 +22,7 @@ export class MiDriveFolder {
 }
 
 @Entity('hashtag')
+@Index('IDX_hashtag_name_pattern', { synchronize: false })
 export class MiHashtag {
 	@pkId() public id: string;
 	@vc(128, { idx: { unique: true } }) public name: string;

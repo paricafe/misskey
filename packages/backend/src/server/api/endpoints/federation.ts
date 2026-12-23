@@ -184,9 +184,14 @@ export const federationEndpoints = {
 		return ctx.hashtagEntityService.packMany(await query.limit(ps.limit).getMany());
 	}),
 	'hashtags/search': defineEndpoint({ tags: ['hashtags'], requireCredential: false, res: s.arr(s.str()) }, p.obj({ limit: p.int({ minimum: 1, maximum: 100, default: 10 }), query: p.str(), offset: p.int({ default: 0 }) }, ['query']), async (ps, _me, ctx) => {
-		const hashtags = await ctx.hashtagsRepository.createQueryBuilder('tag').where('tag.name like :q', { q: sqlLikeEscape(ps.query.toLowerCase()) + '%' })
-			.orderBy('tag.mentionedLocalUsersCount', 'DESC').groupBy('tag.id').limit(ps.limit).offset(ps.offset).getMany();
-		return hashtags.map(t => t.name);
+		const rows = await ctx.hashtagsRepository.createQueryBuilder('tag')
+			.select('tag.name', 'name')
+			.where('tag.name like :q', { q: sqlLikeEscape(ps.query.toLowerCase()) + '%' })
+			.orderBy('tag.mentionedLocalUsersCount', 'DESC')
+			.limit(ps.limit)
+			.offset(ps.offset)
+			.getRawMany<{ name: string }>();
+		return rows.map(t => t.name);
 	}),
 	'hashtags/show': defineEndpoint({
 		tags: ['hashtags'], requireCredential: false, res: s.ref('Hashtag'),

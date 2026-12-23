@@ -2260,6 +2260,8 @@ declare namespace entities {
         NotesShowPartialBulkResponse,
         NotesStateRequest,
         NotesStateResponse,
+        NotesStatesRequest,
+        NotesStatesResponse,
         NotesThreadMutingCreateRequest,
         NotesThreadMutingDeleteRequest,
         NotesTimelineRequest,
@@ -3327,6 +3329,12 @@ type NotesStateRequest = operations['notes___state']['requestBody']['content']['
 
 // @public (undocumented)
 type NotesStateResponse = operations['notes___state']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type NotesStatesRequest = operations['notes___states']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type NotesStatesResponse = operations['notes___states']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type NotesThreadMutingCreateRequest = operations['notes___thread-muting___create']['requestBody']['content']['application/json'];

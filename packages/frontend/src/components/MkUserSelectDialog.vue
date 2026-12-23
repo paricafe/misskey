@@ -61,7 +61,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref, computed, useTemplateRef } from 'vue';
+import { onBeforeUnmount, onMounted, ref, computed, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { host as currentHost, hostname } from '@@/js/config.js';
 import MkInput from '@/components/MkInput.vue';
@@ -95,27 +95,53 @@ const users = ref<Misskey.entities.UserLite[]>([]);
 const recentUsers = ref<Misskey.entities.UserDetailed[]>([]);
 const selected = ref<Misskey.entities.UserLite | null>(null);
 const dialogEl = useTemplateRef('dialogEl');
+const SEARCH_DEBOUNCE_MS = 150;
+let searchTimer: number | null = null;
+let searchSeq = 0;
+
+function clearSearchTimer() {
+	if (searchTimer != null) {
+		window.clearTimeout(searchTimer);
+		searchTimer = null;
+	}
+}
 
 function search() {
+	clearSearchTimer();
+	const seq = ++searchSeq;
 	if (username.value === '' && host.value === '') {
 		users.value = [];
 		return;
 	}
-	misskeyApi('users/search-by-username-and-host', {
-		username: username.value,
-		host: computedLocalOnly.value ? '.' : host.value,
-		limit: 10,
-		detail: false,
-	}).then(_users => {
-		users.value = _users.filter((u) => {
-			if (props.includeSelf) {
-				return true;
-			} else {
-				return u.id !== $i?.id;
-			}
+	const queryUsername = username.value;
+	const queryHost = computedLocalOnly.value ? '.' : host.value;
+	searchTimer = window.setTimeout(() => {
+		searchTimer = null;
+		misskeyApi('users/search-by-username-and-host', {
+			username: queryUsername,
+			host: queryHost,
+			limit: 10,
+			detail: false,
+		}).then(_users => {
+			if (seq !== searchSeq) return;
+			users.value = _users.filter((u) => {
+				if (props.includeSelf) {
+					return true;
+				} else {
+					return u.id !== $i?.id;
+				}
+			});
+		}).catch(() => {
+			if (seq !== searchSeq) return;
+			users.value = [];
 		});
-	});
+	}, SEARCH_DEBOUNCE_MS);
 }
+
+onBeforeUnmount(() => {
+	clearSearchTimer();
+	searchSeq++;
+});
 
 function ok() {
 	const user = selected.value;

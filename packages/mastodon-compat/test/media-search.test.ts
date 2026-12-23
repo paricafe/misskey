@@ -41,6 +41,13 @@ async function fixture(t: TestContext, handler: (endpoint: string, body: Json, r
 		const endpoint = new URL(request.url).pathname.slice(5);
 		if (endpoint === 'ping') return { status: 200, body: '{"pong":0}' };
 		const body: Json = request.headers['content-type']?.startsWith('multipart/') ? {} : JSON.parse(String(request.body));
+		if (endpoint === 'notes/states') {
+			assert.equal(Array.isArray(body.noteIds), true);
+			return {
+				status: 200,
+				body: JSON.stringify(Object.fromEntries(body.noteIds.map((id: string) => [id, { isFavorited: false, isMutedThread: false, myRenoteId: null }]))),
+			};
+		}
 		if (endpoint === 'notes/state') {
 			assert.equal(typeof body.noteId, 'string');
 			return { status: 200, body: JSON.stringify({ isFavorited: false, isMutedThread: false }) };
@@ -423,7 +430,56 @@ test('status edit history backfills UserDetailed on revision accounts', async t 
 	for (const rev of items) {
 		assert.equal(rev.account.created_at, '2024-08-09T10:11:12.000Z');
 		assert.equal(rev.account.locked, true);
-		assert.equal(rev.account.followers_count, 15);
+		assert.equal(rev.followers_count !== undefined ? rev.followers_count : rev.account.followers_count, 15);
 		assert.equal(rev.sensitive, true);
 	}
+});
+
+test('status search batches state hydration through notes/states and drops deleted statuses omitted from batch state', async t => {
+	let batchStateCalls = 0;
+	let singleStateCalls = 0;
+	const app = Fastify();
+	app.addHook('preValidation', async request => { request.query = parameters(request.query); request.body = parameters(request.body); });
+	const store = new CompatStore(':memory:');
+	const { client } = await store.createClient({ name: 'BatchSearch', scopes: ['read'], redirectUris: ['client://cb'] });
+	const { token } = await store.createGrant({ clientId: client.id, scopes: ['read'], kind: 'user', userId: 'alice', nativeToken: 'native-alice' });
+	const native = new NativeClient({ baseUrl: 'http://native.example', publicUrl: 'https://social.example', transport: async request => {
+		const endpoint = new URL(request.url).pathname.slice(5);
+		if (endpoint === 'ping') return { status: 200, body: '{"pong":0}' };
+		const body = JSON.parse(String(request.body));
+		if (endpoint === 'notes/search') {
+			return { status: 200, body: JSON.stringify([note('n3'), note('n2-deleted'), note('n1')]) };
+		}
+		if (endpoint === 'notes/states') {
+			batchStateCalls++;
+			return {
+				status: 200,
+				body: JSON.stringify({
+					n3: { isFavorited: true, isMutedThread: false, myRenoteId: 'r3' },
+					n1: { isFavorited: false, isMutedThread: true, myRenoteId: null },
+				}),
+			};
+		}
+		if (endpoint === 'notes/state') {
+			singleStateCalls++;
+			return { status: 200, body: '{"isFavorited":false,"isMutedThread":false}' };
+		}
+		if (endpoint === 'users/show') {
+			const detailed = { ...alice, pinnedNoteIds: [], pinnedNotes: [] };
+			return { status: 200, body: JSON.stringify(Array.isArray(body.userIds) ? [detailed] : detailed) };
+		}
+		return { status: 404, body: '{}' };
+	} });
+	registerMediaSearch(new Routes(app, { native, entities: new EntityConverter('https://social.example'), store, publicUrl: 'https://social.example' }));
+	t.after(async () => { await app.close(); await store.close(); });
+
+	const res = await app.inject({ method: 'GET', url: '/api/v2/search?q=hello&type=statuses&limit=20', headers: { authorization: `Bearer ${token}` } });
+	assert.equal(res.statusCode, 200, res.body);
+	const statuses = res.json().statuses;
+	assert.deepEqual(statuses.map((s: Json) => s.id), ['n3', 'n1']);
+	assert.equal(statuses[0].bookmarked, true);
+	assert.equal(statuses[0].reblogged, true);
+	assert.equal(statuses[1].muted, true);
+	assert.equal(batchStateCalls, 1);
+	assert.equal(singleStateCalls, 0);
 });

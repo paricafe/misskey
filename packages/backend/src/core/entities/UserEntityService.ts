@@ -325,6 +325,7 @@ export class UserEntityService implements OnModuleInit {
 		options?: {
 			schema?: S;
 			includeSecrets?: boolean;
+			skipCardExtras?: boolean;
 			userProfile?: MiUserProfile;
 			userRelations?: Map<MiUser['id'], UserRelation>;
 			userMemos?: Map<MiUser['id'], string | null>;
@@ -333,7 +334,7 @@ export class UserEntityService implements OnModuleInit {
 			_missingEmojiKeys?: ReadonlySet<string>;
 		},
 	): Promise<Packed<S>> {
-		const opts = { includeSecrets: false, ...options, schema: options?.schema ?? 'UserLite' };
+		const opts = { includeSecrets: false, skipCardExtras: false, ...options, schema: options?.schema ?? 'UserLite' };
 		const user = await loadEntity(this.usersRepository, src);
 		const isDetailed = opts.schema !== 'UserLite';
 		const meId = me ? me.id : null;
@@ -343,7 +344,7 @@ export class UserEntityService implements OnModuleInit {
 		let profile: MiUserProfile | null = isDetailed ? (opts.userProfile ?? null) : null;
 		let relation: UserRelation | null = (meId && !isMe && isDetailed && opts.userRelations) ? (opts.userRelations.get(user.id) ?? null) : null;
 		let memo: string | null = (isDetailed && meId && opts.userMemos) ? (opts.userMemos.get(user.id) ?? null) : null;
-		let pins: MiUserNotePining[] = (isDetailed && opts.pinNotes) ? (opts.pinNotes.get(user.id) ?? []) : [];
+		let pins: MiUserNotePining[] = (isDetailed && !opts.skipCardExtras && opts.pinNotes) ? (opts.pinNotes.get(user.id) ?? []) : [];
 		let unreadAnnouncements: Array<{ createdAt: string; [key: string]: any }> | null = null;
 		let notificationsInfo: { hasUnread: boolean; unreadCount: number; unreadNonDirectCount: number } | null = null;
 		const pendingReqCountPromise = isMe && isDetailed ? this.getPendingReceivedFollowRequestsCount(user.id) : null;
@@ -352,7 +353,7 @@ export class UserEntityService implements OnModuleInit {
 		const needProf = isDetailed && profile == null;
 		const needRel = meId != null && !isMe && isDetailed && opts.userRelations == null;
 		const needMemo = isDetailed && meId != null && opts.userMemos == null;
-		const needPins = isDetailed && opts.pinNotes == null;
+		const needPins = isDetailed && !opts.skipCardExtras && opts.pinNotes == null;
 		const needMeExtra = isMe && isDetailed;
 
 		if (needMod || needProf || needRel || needMemo || needPins || needMeExtra) {
@@ -424,8 +425,8 @@ export class UserEntityService implements OnModuleInit {
 			...(isDetailed ? {
 				url: profile!.url,
 				uri: user.uri,
-				movedTo: user.movedToUri ? this.apPersonService.resolvePerson(user.movedToUri).then(u => u.id).catch(() => null) : null,
-				alsoKnownAs: user.alsoKnownAs
+				movedTo: !opts.skipCardExtras && user.movedToUri ? this.apPersonService.resolvePerson(user.movedToUri).then(u => u.id).catch(() => null) : null,
+				alsoKnownAs: !opts.skipCardExtras && user.alsoKnownAs
 					? Promise.all(toArray(user.alsoKnownAs).map(uri => this.apPersonService.fetchPerson(uri).then(u => u?.id).catch(() => null))).then(xs => xs.length === 0 ? null : xs.filter(x => x != null))
 					: null,
 				createdAt: isoIdDate(this.idService, user.id),
@@ -445,10 +446,10 @@ export class UserEntityService implements OnModuleInit {
 				followersCount: followersCount ?? 0,
 				followingCount: followingCount ?? 0,
 				notesCount: user.notesCount,
-				pinnedNoteIds: pins.map(pin => pin.noteId),
-				pinnedNotes: pins.length > 0 ? this.noteEntityService.packMany(pins.map(pin => pin.note!), me, { detail: true }) : [],
-				pinnedPageId: profile!.pinnedPageId,
-				pinnedPage: profile!.pinnedPageId ? this.pageEntityService.pack(profile!.pinnedPageId, me) : null,
+				pinnedNoteIds: opts.skipCardExtras ? [] : pins.map(pin => pin.noteId),
+				pinnedNotes: !opts.skipCardExtras && pins.length > 0 ? this.noteEntityService.packMany(pins.map(pin => pin.note!), me, { detail: true }) : [],
+				pinnedPageId: opts.skipCardExtras ? null : profile!.pinnedPageId,
+				pinnedPage: !opts.skipCardExtras && profile!.pinnedPageId ? this.pageEntityService.pack(profile!.pinnedPageId, me) : null,
 				publicReactions: this.isLocalUser(user) ? profile!.publicReactions : false,
 				followersVisibility: profile!.followersVisibility,
 				followingVisibility: profile!.followingVisibility,
@@ -540,13 +541,22 @@ export class UserEntityService implements OnModuleInit {
 	public async packMany<S extends 'MeDetailed' | 'UserDetailedNotMe' | 'UserDetailed' | 'UserLite' = 'UserLite'>(
 		users: (MiUser['id'] | MiUser)[],
 		me?: { id: MiUser['id'] } | null,
-		options?: { schema?: S; includeSecrets?: boolean; _missingEmojiKeys?: ReadonlySet<string> },
+		options?: { schema?: S; includeSecrets?: boolean; skipCardExtras?: boolean; _missingEmojiKeys?: ReadonlySet<string> },
 	): Promise<Packed<S>[]> {
 		if (users.length === 0) return [];
 		const schema = (options?.schema ?? 'UserLite') as S;
+		const isDetailed = schema !== 'UserLite';
+		const skipCardExtras = options?.skipCardExtras ?? false;
 		const loadedById = new Map<MiUser['id'], MiUser>();
 		const missingIds = new Set<MiUser['id']>();
+		const orderedIds: MiUser['id'][] = [];
+		const seenIds = new Set<MiUser['id']>();
 		for (const u of users) {
+			const uid = typeof u === 'string' ? u : u.id;
+			if (!seenIds.has(uid)) {
+				seenIds.add(uid);
+				orderedIds.push(uid);
+			}
 			if (typeof u === 'string') {
 				if (!loadedById.has(u)) missingIds.add(u);
 			} else {
@@ -554,15 +564,19 @@ export class UserEntityService implements OnModuleInit {
 				missingIds.delete(u.id);
 			}
 		}
-		const resolvedUsers = [...loadedById.values()];
 		const [fetchedMissing, iAmModerator] = await Promise.all([
 			missingIds.size > 0 ? this.usersRepository.findBy({ id: In([...missingIds]) }) : Promise.resolve([]),
 			me ? this.roleService.isModerator(me as MiUser) : Promise.resolve(false),
 		]);
-		resolvedUsers.push(...fetchedMissing);
+		for (const u of fetchedMissing) loadedById.set(u.id, u);
+		const resolvedUsers: MiUser[] = [];
+		for (const uid of orderedIds) {
+			const resolved = loadedById.get(uid);
+			if (resolved != null) resolvedUsers.push(resolved);
+		}
 
 		const userIds = resolvedUsers.map(u => u.id);
-		const badgeUserIds: MiUser['id'][] = [];
+		const roleUserIds: MiUser['id'][] = [];
 		const remoteHosts = new Set<string>();
 		const remoteEmojis: { name: string; host: string }[] = [];
 		const shouldPrefetchEmojis = options?._missingEmojiKeys == null
@@ -570,7 +584,7 @@ export class UserEntityService implements OnModuleInit {
 			&& typeof this.customEmojiService?.prefetchEmojis === 'function';
 
 		for (const u of resolvedUsers) {
-			if (this.meta.showRoleBadgesOfRemoteUsers || u.host == null) badgeUserIds.push(u.id);
+			if (isDetailed || this.meta.showRoleBadgesOfRemoteUsers || u.host == null) roleUserIds.push(u.id);
 			if (u.host != null) remoteHosts.add(u.host);
 			if (shouldPrefetchEmojis) {
 				for (const e of u.emojis.slice(0, MAX_USER_EMOJIS)) {
@@ -581,15 +595,14 @@ export class UserEntityService implements OnModuleInit {
 		}
 
 		const meId = me ? me.id : null;
-		const isDetailed = schema !== 'UserLite';
 		const [, , prefetchedMissingEmojiKeys, profilesMap, userMemos, userRelations, pinNotes] = await Promise.all([
-			typeof this.roleService?.prefetchUserAssigns === 'function' && badgeUserIds.length > 0 ? this.roleService.prefetchUserAssigns(badgeUserIds) : undefined,
+			typeof this.roleService?.prefetchUserAssigns === 'function' && roleUserIds.length > 0 ? this.roleService.prefetchUserAssigns(roleUserIds) : undefined,
 			typeof this.federatedInstanceService?.prefetchHosts === 'function' && remoteHosts.size > 0 ? this.federatedInstanceService.prefetchHosts([...remoteHosts]) : undefined,
 			remoteEmojis.length > 0 ? this.customEmojiService.prefetchEmojis(remoteEmojis) : undefined,
 			isDetailed ? this.userProfilesRepository.findBy({ userId: In(userIds) }).then(ps => new Map(ps.map(p => [p.userId, p]))) : new Map<string, MiUserProfile>(),
 			isDetailed && meId && userIds.length > 0 ? this.userMemosRepository.findBy({ userId: meId, targetUserId: In(userIds) }).then(ms => new Map(ms.map(m => [m.targetUserId, m.memo]))) : new Map<string, string | null>(),
 			isDetailed && meId && userIds.length > 0 ? this.getRelations(meId, userIds) : new Map<string, UserRelation>(),
-			isDetailed && userIds.length > 0 ? this.userNotePiningsRepository.createQueryBuilder('pin').where('pin.userId IN (:...userIds)', { userIds }).innerJoinAndSelect('pin.note', 'note').getMany().then(rows => {
+			isDetailed && !skipCardExtras && userIds.length > 0 ? this.userNotePiningsRepository.createQueryBuilder('pin').where('pin.userId IN (:...userIds)', { userIds }).innerJoinAndSelect('pin.note', 'note').getMany().then(rows => {
 				const map = new Map<string, MiUserNotePining[]>();
 				for (const r of rows) {
 					const arr = map.get(r.userId);

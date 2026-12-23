@@ -356,8 +356,10 @@ export const channelsEndpoints = {
 		const channels = await query
 			.limit(ps.limit)
 			.getMany();
+		if (channels.length === 0) return [];
 
-		return await Promise.all(channels.map(x => ctx.channelEntityService.pack(x, me)));
+		const packedById = new Map((await ctx.channelEntityService.packMany(channels, me)).map(ch => [ch.id, ch]));
+		return channels.map(ch => packedById.get(ch.id)!);
 	}),
 	'channels/show': defineEndpoint({
 		tags: ['channels'],

@@ -901,7 +901,7 @@ export class ChatService {
 			.leftJoinAndSelect('message.toRoom', 'toRoom')
 			.leftJoinAndSelect('toRoom.owner', 'toRoomOwner')
 			.orderBy('message.id', 'DESC')
-			.take(limit)
+			.limit(limit)
 			.getMany();
 	}
 

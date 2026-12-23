@@ -164,6 +164,59 @@ export class Routes {
 		}
 		return resolved;
 	}
+	async prefetchNoteStates(context: RequestContext, notes: Json[]): Promise<void> {
+		const readAccount = !!context.grant && toNativePermissions(context.grant.scopes).includes('read:account');
+		if (!context.userId || !readAccount || !notes.length) return;
+		let cache = this.readCache.get(context);
+		if (!cache) { cache = new Map(); this.readCache.set(context, cache); }
+		const ids = new Set<string>();
+		const visit = (item: unknown) => {
+			if (!item || typeof item !== 'object') return;
+			const rec = item as Json;
+			if (typeof rec.id === 'string' && rec.id) {
+				if (ids.has(rec.id)) return;
+				ids.add(rec.id);
+			}
+			if (rec.renote) visit(rec.renote);
+		};
+		for (const note of notes) visit(note);
+		const missing: string[] = [];
+		for (const id of ids) {
+			if (!cache.has(`notes/state:${JSON.stringify({ noteId: id })}`)) missing.push(id);
+		}
+		if (!missing.length) return;
+		const chunks: string[][] = [];
+		for (let offset = 0; offset < missing.length; offset += 100) chunks.push(missing.slice(offset, offset + 100));
+		let nextChunk = 0;
+		let unsupported = false;
+		await Promise.all(Array.from({ length: Math.min(4, chunks.length) }, async () => {
+			for (let index = nextChunk++; !unsupported && index < chunks.length; index = nextChunk++) {
+				const chunk = chunks[index];
+				let states: Record<string, Json>;
+				try {
+					const raw = await context.call<Record<string, Json>>('notes/states', { noteIds: chunk });
+					if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+					states = raw;
+				} catch (error) {
+					if (error instanceof NativeError && (error.status === 404 || error.code === 'PERMISSION_DENIED')) {
+						unsupported = true;
+						return;
+					}
+					throw error;
+				}
+				for (const id of chunk) {
+					const key = `notes/state:${JSON.stringify({ noteId: id })}`;
+					if (Object.hasOwn(states, id) && states[id]) {
+						cache.set(key, Promise.resolve(states[id]));
+					} else {
+						const missingErr = Promise.reject(new NativeError(404, 'NO_SUCH_NOTE', 'No such note.'));
+						missingErr.catch(() => {});
+						cache.set(key, missingErr);
+					}
+				}
+			}
+		}));
+	}
 	page(context: RequestContext, source: Json[], results: Json[], cursor = (item: Json) => item.id): Json[] {
 		if (source.length) {
 			const sorted = [...source].sort((a, b) => compareIds(string(cursor(b)), string(cursor(a))));
@@ -358,7 +411,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			const resolved = await resolveSafe(() => c.call('ap/show', { uri: q }));
 			return resolved?.type === 'User' && (!following || resolved.object.isFollowing === true) ? [await routes.account(resolved.object, c)] : [];
 		}
-		let users = await c.call<Json[]>('users/search', { query: q, offset, limit, origin: 'combined', detail: true });
+		let users = await c.call<Json[]>('users/search', { query: q, offset, limit, origin: 'combined', detail: true, cardOnly: true });
 		if (resolve && offset === 0 && /^@?[^@\s]+@[^@\s]+$/u.test(q)) {
 			const [username, rawHost] = q.replace(/^@/u, '').split('@');
 			const host = rawHost && rawHost.toLowerCase() !== localHost ? rawHost : null;

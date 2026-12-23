@@ -241,7 +241,7 @@ async function search(routes: Routes, c: RequestContext, version: number): Promi
 	}
 	const tasks: Promise<void>[] = [];
 	if (!type || type === 'accounts') tasks.push((async () => {
-		let users = await c.call<Json[]>('users/search', { query, offset, limit, origin: 'combined', detail: true });
+		let users = await c.call<Json[]>('users/search', { query, offset, limit, origin: 'combined', detail: true, cardOnly: true });
 		if (resolve && /^@?[^@\s]+@[^@\s]+$/u.test(query) && offset === 0) {
 			const [username, host] = query.replace(/^@/u, '').split('@');
 			const user = await resolveOrEmpty(() => c.call('users/show', { username, host }));
@@ -266,6 +266,7 @@ async function search(routes: Routes, c: RequestContext, version: number): Promi
 				throw error;
 			});
 			if (!page.length) break;
+			await routes.prefetchNoteStates(c, page);
 			const visible = await routes.statuses(page, c);
 			for (const note of visible) { if (skipped < offset) skipped++; else if (!notes.some(item => item.id === note.id)) notes.push(note); }
 			const sortedIds = page.map(item => string(item.id)).sort(compareIds);

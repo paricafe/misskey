@@ -9,6 +9,8 @@ import { MiDriveFile } from './DriveFile.js';
 
 @Entity('user')
 @Index('IDX_065d4d8f3b5adb4a08841eae3c', { synchronize: false })
+@Index('IDX_user_usernameLower_pgroonga', { synchronize: false })
+@Index('IDX_user_usernameLower_pattern', { synchronize: false })
 @Index(['usernameLower', 'host'], { unique: true })
 export class MiUser {
 	@pkId() public id: string;

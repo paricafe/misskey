@@ -10,8 +10,9 @@ import type { MiUser } from '@/models/User.js';
 export async function fetchNoteFilterContext(
 	cacheService: CacheService,
 	meId: MiUser['id'],
-	opts?: { includeFollowings?: boolean },
+	opts?: { includeFollowings?: boolean; includeRenoteMutings?: boolean },
 ): Promise<NoteFilterContext> {
+	const includeRenoteMutings = opts?.includeRenoteMutings ?? true;
 	const [
 		mutedUserIds,
 		blockedByUserIds,
@@ -21,7 +22,7 @@ export async function fetchNoteFilterContext(
 	] = await Promise.all([
 		cacheService.userMutingsCache.fetch(meId),
 		cacheService.userBlockedCache.fetch(meId),
-		cacheService.renoteMutingsCache.fetch(meId),
+		includeRenoteMutings ? cacheService.renoteMutingsCache.fetch(meId) : Promise.resolve(undefined),
 		cacheService.userProfileCache.fetch(meId),
 		opts?.includeFollowings ? cacheService.userFollowingsCache.fetch(meId) : Promise.resolve(undefined),
 	]);
@@ -29,7 +30,7 @@ export async function fetchNoteFilterContext(
 	return {
 		mutedUserIds,
 		blockedByUserIds,
-		renoteMutedUserIds,
+		...(renoteMutedUserIds !== undefined ? { renoteMutedUserIds } : {}),
 		mutedInstances: profile.mutedInstances,
 		...(followings !== undefined ? { followingUserIds: Object.keys(followings) } : {}),
 	};

@@ -3,18 +3,20 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Brackets, type SelectQueryBuilder } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import { type FollowingsRepository, MiUser, type MutingsRepository, type UserProfilesRepository, type UsersRepository } from '@/models/_.js';
 import { bindThis } from '@/decorators.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import type { Config } from '@/config.js';
+import { CacheService } from '@/core/CacheService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { Packed } from '@/misc/json-schema.js';
 
 type SearchParams = { username?: string | null; host?: string | null; activeThreshold?: Date };
 const defaultActiveThreshold = () => new Date(Date.now() - 1000 * 60 * 60 * 24 * 30);
+const INLINE_MUTING_LIMIT = 500;
 
 @Injectable()
 export class UserSearchService {
@@ -25,6 +27,7 @@ export class UserSearchService {
 		@Inject(DI.followingsRepository) private followingsRepository: FollowingsRepository,
 		@Inject(DI.mutingsRepository) private mutingsRepository: MutingsRepository,
 		private userEntityService: UserEntityService,
+		@Optional() private cacheService?: CacheService,
 	) {}
 
 	@bindThis
@@ -80,43 +83,95 @@ export class UserSearchService {
 
 	@bindThis
 	public async search(query: string, meId: MiUser['id'] | null, options: Partial<{ limit: number; offset: number; origin: 'local' | 'remote' | 'combined' }> = {}) {
+		const limit = options.limit ?? 30;
+		const offset = options.offset ?? 0;
 		const activeThreshold = defaultActiveThreshold();
 		const isUsername = query.startsWith('@') && !query.includes(' ') && query.indexOf('@', 1) === -1;
-		const mutingQuery = meId == null ? null : this.mutingsRepository.createQueryBuilder('muting').select('muting.muteeId').where('muting.muterId = :muterId', { muterId: meId });
+		const mutedUserIds = meId != null && this.cacheService?.userMutingsCache
+			? await this.cacheService.userMutingsCache.fetch(meId)
+			: null;
+		const mutingQuery = meId != null && (mutedUserIds == null || mutedUserIds.size > INLINE_MUTING_LIMIT)
+			? this.mutingsRepository.createQueryBuilder('muting').select('muting.muteeId').where('muting.muterId = :muterId', { muterId: meId })
+			: null;
 
 		const applyOrigin = <T extends import('typeorm').ObjectLiteral>(qb: SelectQueryBuilder<T>, col: string) => {
 			if (options.origin === 'local') qb.andWhere(`${col} IS NULL`);
 			else if (options.origin === 'remote') qb.andWhere(`${col} IS NOT NULL`);
 		};
 
+		const applyMuting = <T extends import('typeorm').ObjectLiteral>(qb: SelectQueryBuilder<T>, col: string) => {
+			if (mutedUserIds != null && mutedUserIds.size <= INLINE_MUTING_LIMIT) {
+				if (mutedUserIds.size > 0) {
+					qb.andWhere(`${col} != ALL(:mutedUserIds::varchar[])`, { mutedUserIds: [...mutedUserIds] });
+				}
+				return;
+			}
+			if (mutingQuery) {
+				qb.andWhere(`${col} NOT IN (${mutingQuery.getQuery()})`).setParameters(mutingQuery.getParameters());
+			}
+		};
+
+		const applyOrder = (qb: SelectQueryBuilder<MiUser>) => {
+			qb.orderBy('user.updatedAt', 'DESC', 'NULLS LAST');
+			if (typeof qb.addOrderBy === 'function') qb.addOrderBy('user.id', 'DESC');
+			return qb;
+		};
+
 		const usePgroonga = this.config.fulltextSearch?.provider === 'sqlPgroonga';
 		const likePattern = usePgroonga ? null : `%${sqlLikeEscape(query)}%`;
+		const matchesLocalUsername = !isUsername && this.userEntityService.validateLocalUsername(query);
+		const usernamePattern = isUsername
+			? `${sqlLikeEscape(query.replace('@', '').toLowerCase())}%`
+			: matchesLocalUsername
+				? `%${sqlLikeEscape(query.toLowerCase())}%`
+				: null;
 
-		const nameQuery = this.usersRepository.createQueryBuilder('user')
-			.where(new Brackets(qb => {
-				if (usePgroonga) qb.where('user.name &@ :query', { query });
-				else qb.where('user.name ILIKE :query', { query: likePattern });
-				if (isUsername) qb.orWhere('user.usernameLower LIKE :username', { username: `${sqlLikeEscape(query.replace('@', '').toLowerCase())}%` });
-				else if (this.userEntityService.validateLocalUsername(query)) qb.orWhere('user.usernameLower LIKE :username', { username: `%${sqlLikeEscape(query.toLowerCase())}%` });
-			}))
-			.andWhere(new Brackets(qb => qb.where('user.updatedAt IS NULL').orWhere('user.updatedAt > :activeThreshold', { activeThreshold })))
-			.andWhere('user.isSuspended = FALSE');
-		if (mutingQuery) nameQuery.andWhere(`user.id NOT IN (${mutingQuery.getQuery()})`).setParameters(mutingQuery.getParameters());
-		applyOrigin(nameQuery, 'user.host');
+		const buildNameBaseQuery = (alias = 'user') => {
+			const qb = this.usersRepository.createQueryBuilder(alias)
+				.where(new Brackets(inner => {
+					if (usePgroonga) inner.where(`${alias}.name &@ :query`, { query });
+					else inner.where(`${alias}.name ILIKE :query`, { query: likePattern });
+					if (usernamePattern != null) inner.orWhere(`${alias}.usernameLower LIKE :username`, { username: usernamePattern });
+				}))
+				.andWhere(new Brackets(inner => inner.where(`${alias}.updatedAt IS NULL`).orWhere(`${alias}.updatedAt > :activeThreshold`, { activeThreshold })))
+				.andWhere(`${alias}.isSuspended = FALSE`);
+			applyMuting(qb, `${alias}.id`);
+			applyOrigin(qb, `${alias}.host`);
+			return qb;
+		};
 
-		let users = await nameQuery.orderBy('user.updatedAt', 'DESC', 'NULLS LAST').limit(options.limit).offset(options.offset).getMany();
-		if (users.length < (options.limit ?? 30)) {
+		const nameQuery = applyOrder(buildNameBaseQuery('user'));
+		let users = await nameQuery.limit(limit).offset(offset).getMany();
+		if (users.length < limit) {
+			const remaining = limit - users.length;
+			let descOffset = 0;
+			if (offset > 0 && users.length === 0) {
+				const nameTotal = await buildNameBaseQuery('name_count').getCount();
+				descOffset = Math.max(0, offset - nameTotal);
+			}
+
 			const profQuery = this.userProfilesRepository.createQueryBuilder('prof').select('prof.userId');
 			if (usePgroonga) profQuery.where('prof.description &@ :query', { query });
 			else profQuery.where('prof.description ILIKE :query', { query: likePattern });
-			if (mutingQuery) profQuery.andWhere(`prof.userId NOT IN (${mutingQuery.getQuery()})`).setParameters(mutingQuery.getParameters());
+			applyMuting(profQuery, 'prof.userId');
 			applyOrigin(profQuery, 'prof.userHost');
+
 			const userQuery = this.usersRepository.createQueryBuilder('user')
 				.where(`user.id IN (${profQuery.getQuery()})`)
 				.andWhere(new Brackets(qb => qb.where('user.updatedAt IS NULL').orWhere('user.updatedAt > :activeThreshold', { activeThreshold })))
 				.andWhere('user.isSuspended = FALSE')
 				.setParameters(profQuery.getParameters());
-			users = users.concat(await userQuery.orderBy('user.updatedAt', 'DESC', 'NULLS LAST').limit(options.limit).offset(options.offset).getMany());
+
+			if (offset === 0) {
+				if (users.length > 0) {
+					userQuery.andWhere('user.id NOT IN (:...matchedNameUserIds)', { matchedNameUserIds: users.map(u => u.id) });
+				}
+			} else {
+				const nameIdsSubquery = buildNameBaseQuery('name_match').select('name_match.id');
+				userQuery.andWhere(`user.id NOT IN (${nameIdsSubquery.getQuery()})`).setParameters(nameIdsSubquery.getParameters());
+			}
+
+			users = users.concat(await applyOrder(userQuery).limit(remaining).offset(descOffset).getMany());
 		}
 		return users;
 	}

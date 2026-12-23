@@ -346,6 +346,7 @@ export const usersQueryEndpoints = {
 		limit: p.int({ minimum: 1, maximum: 100, default: 10 }),
 		origin: p.en(['local', 'remote', 'combined'], { default: 'combined' }),
 		detail: p.bool({ default: true }),
+		cardOnly: p.bool({ default: false }),
 	}, ['query']), async (ps, me, ctx) => {
 		const users = await ctx.userSearchService.search(ps.query.trim(), me?.id ?? null, {
 			offset: ps.offset,
@@ -353,7 +354,10 @@ export const usersQueryEndpoints = {
 			origin: ps.origin,
 		});
 
-		return await ctx.userEntityService.packMany(users, me, { schema: ps.detail ? 'UserDetailed' : 'UserLite' });
+		return await ctx.userEntityService.packMany(users, me, {
+			schema: ps.detail ? 'UserDetailed' : 'UserLite',
+			skipCardExtras: ps.cardOnly,
+		});
 	}),
 	'users/show': defineEndpoint({
 		tags: ['users'],
