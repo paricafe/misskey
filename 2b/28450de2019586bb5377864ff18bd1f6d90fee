@@ -1,0 +1,409 @@
+packages/misskey-js/src/autogen/types.ts
+  0e3419cd0eccd48e 3457-3465,34932-34953,40650-40651
+packages/mastodon-compat/src/routes.ts
+  0e3419cd0eccd48e 167-219,414
+packages/backend/src/server/api/endpoints/notes-core.ts
+  0e3419cd0eccd48e 7,164-203
+packages/backend/src/core/SearchService.ts
+  0e3419cd0eccd48e 19,169-172,174,177,196,221-247,276-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "2b28450de2019586bb5377864ff18bd1f6d90fee",
+  "prompts": {
+    "0e3419cd0eccd48e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a2e8-b585-7f70-93d3-06fe835504e9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 223,
+      "total_deletions": 12,
+      "accepted_lines": 223,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/mastodon-compat/src/routes.ts": {
+          "additions": 54,
+          "deletions": 1,
+          "accepted_lines": 54
+        },
+        "packages/backend/src/core/SearchService.ts": {
+          "additions": 44,
+          "deletions": 10,
+          "accepted_lines": 44
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 83,
+          "accepted_lines": 83
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "additions": 42,
+          "deletions": 1,
+          "accepted_lines": 42
+        }
+      }
+    },
+    "25c456e3f775ae10": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a25e-d0ac-7e63-be99-e0fcdb012e75",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2120,
+      "total_deletions": 178,
+      "accepted_lines": 371,
+      "overriden_lines": 136,
+      "per_file_stats": {
+        "packages/pakki/src/composer/use-pakki-post-form-state.ts": {
+          "additions": 42,
+          "deletions": 6,
+          "accepted_lines": 2,
+          "overriden_lines": 4
+        },
+        "packages/frontend/test/unit/custom-locales.test.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "additions": 50,
+          "deletions": 3,
+          "overriden_lines": 3
+        },
+        "packages/pakki/test/pakki-post-form.test.ts": {
+          "additions": 114
+        },
+        "packages/backend/src/core/NoteUpdateService.ts": {
+          "additions": 105,
+          "deletions": 18,
+          "accepted_lines": 4,
+          "overriden_lines": 11
+        },
+        "packages/mastodon-compat/test/routes.test.ts": {
+          "additions": 26
+        },
+        "packages/backend/src/core/NoteCreateService.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "locales/ja-JP.yml": {
+          "additions": 1
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 3
+        },
+        "packages/pakki/src/composer/post-form-submit.ts": {
+          "additions": 39,
+          "deletions": 10,
+          "overriden_lines": 10
+        },
+        "packages/pakki/src/note/PakkiNoteSimple.ts": {
+          "additions": 8,
+          "deletions": 2,
+          "overriden_lines": 2
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 6,
+          "deletions": 1
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 57,
+          "deletions": 22,
+          "accepted_lines": 2,
+          "overriden_lines": 10
+        },
+        "packages/backend/src/core/NoteUpdateService.test.ts": {
+          "additions": 110,
+          "deletions": 3,
+          "overriden_lines": 3
+        },
+        "packages/backend/src/core/activitypub/ApInboxService.test.ts": {
+          "additions": 34
+        },
+        "packages/pakki/src/overlays/PakkiNoteEditHistoryDialog.ts": {
+          "additions": 222,
+          "accepted_lines": 142
+        },
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "additions": 23,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/composables/use-note.ts": {
+          "additions": 11,
+          "deletions": 5,
+          "accepted_lines": 3,
+          "overriden_lines": 2
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 5
+        },
+        "packages/pakki/test/pakki-runtime-core.test.ts": {
+          "additions": 44,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/composer/PakkiPostFormAttaches.ts": {
+          "additions": 57,
+          "deletions": 3,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/note/PakkiNoteSub.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/host/note-and-user-menus.ts": {
+          "additions": 36,
+          "deletions": 5,
+          "overriden_lines": 5
+        },
+        "packages/pakki/src/pages/note/PakkiNoteDetailed.ts": {
+          "additions": 20,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/components/MkNoteSimple.vue": {
+          "additions": 55,
+          "deletions": 9,
+          "overriden_lines": 9
+        },
+        "packages/frontend/src/components/MkNoteEditHistoryDialog.vue": {
+          "additions": 238,
+          "accepted_lines": 207
+        },
+        "packages/mastodon-compat/src/routes.ts": {
+          "additions": 23,
+          "deletions": 8,
+          "overriden_lines": 7
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "additions": 94,
+          "deletions": 9,
+          "accepted_lines": 3,
+          "overriden_lines": 8
+        },
+        "packages/frontend/src/components/MkNoteHeader.vue": {
+          "additions": 38,
+          "deletions": 2,
+          "overriden_lines": 2
+        },
+        "packages/frontend/test/unit/post-form-edit.test.ts": {
+          "additions": 103,
+          "deletions": 2,
+          "overriden_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/notes/update.test.ts": {
+          "additions": 100
+        },
+        "packages/frontend/src/components/MkNoteDetailed.body.vue": {
+          "additions": 21,
+          "deletions": 2,
+          "overriden_lines": 2
+        },
+        "packages/frontend/src/utility/get-note-menu.ts": {
+          "additions": 21,
+          "deletions": 4,
+          "overriden_lines": 4
+        },
+        "packages/frontend/src/components/MkPostFormAttaches.vue": {
+          "additions": 14,
+          "deletions": 7,
+          "overriden_lines": 5
+        },
+        "packages/pakki/src/note/pakki-note-header.module.scss": {
+          "additions": 17
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 4
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/components/MkNoteSub.vue": {
+          "additions": 65,
+          "deletions": 14,
+          "overriden_lines": 14
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 5,
+          "deletions": 1
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "additions": 25,
+          "deletions": 8,
+          "overriden_lines": 7
+        },
+        "packages/backend/src/core/SearchService.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.test.ts": {
+          "additions": 62
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 79,
+          "deletions": 3,
+          "overriden_lines": 3
+        },
+        "packages/backend/src/server/api/stream/Connection.ts": {
+          "additions": 19,
+          "deletions": 3,
+          "overriden_lines": 2
+        },
+        "packages/backend/src/core/activitypub/ApInboxService.ts": {
+          "additions": 10
+        },
+        "packages/pakki/src/pages/my/PakkiFavoritesPage.ts": {
+          "additions": 5
+        },
+        "packages/pakki/src/composer/PakkiPostForm.ts": {
+          "additions": 20,
+          "deletions": 10,
+          "accepted_lines": 7,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/pages/shared/PakkiStreamingNotesTimeline.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.ts": {
+          "additions": 40,
+          "deletions": 4,
+          "overriden_lines": 3
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 6,
+          "deletions": 1
+        },
+        "packages/pakki/src/note/PakkiNoteHeader.ts": {
+          "additions": 19,
+          "deletions": 4,
+          "overriden_lines": 4
+        }
+      }
+    },
+    "cf3749e483e73eb8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a2ae-b98e-7011-9a0c-414803db969f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 554,
+      "total_deletions": 217,
+      "accepted_lines": 176,
+      "overriden_lines": 30,
+      "per_file_stats": {
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 11,
+          "accepted_lines": 2,
+          "overriden_lines": 1
+        },
+        "packages/pakki/test/pakki-post-form.test.ts": {
+          "additions": 5
+        },
+        "packages/pakki/src/overlays/PakkiNoteEditHistoryDialog.ts": {
+          "additions": 101,
+          "deletions": 80,
+          "accepted_lines": 101
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.ts": {
+          "additions": 10,
+          "deletions": 4,
+          "overriden_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/notes/update.test.ts": {
+          "additions": 18
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "additions": 24,
+          "deletions": 21,
+          "accepted_lines": 3,
+          "overriden_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "additions": 12,
+          "deletions": 1,
+          "overriden_lines": 2
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/shared/PakkiStreamingNotesTimeline.ts": {
+          "additions": 11,
+          "deletions": 1,
+          "accepted_lines": 1,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 11,
+          "deletions": 9,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/components/MkNoteEditHistoryDialog.vue": {
+          "additions": 52,
+          "deletions": 31,
+          "accepted_lines": 52
+        },
+        "packages/mastodon-compat/src/routes.ts": {
+          "additions": 15,
+          "deletions": 24,
+          "accepted_lines": 1,
+          "overriden_lines": 14
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "overriden_lines": 1
+        },
+        "packages/frontend/test/unit/post-form-edit.test.ts": {
+          "additions": 16,
+          "deletions": 2
+        },
+        "packages/backend/src/core/NoteUpdateService.test.ts": {
+          "additions": 44,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 1,
+          "overriden_lines": 1
+        },
+        "packages/mastodon-compat/test/routes.test.ts": {
+          "additions": 22,
+          "deletions": 3
+        },
+        "packages/pakki/test/pakki-runtime-core.test.ts": {
+          "additions": 16
+        },
+        "packages/backend/src/core/NoteUpdateService.ts": {
+          "additions": 143,
+          "deletions": 37,
+          "overriden_lines": 6
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.test.ts": {
+          "additions": 15
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 6,
+          "accepted_lines": 2,
+          "overriden_lines": 1
+        }
+      }
+    }
+  }
+}
