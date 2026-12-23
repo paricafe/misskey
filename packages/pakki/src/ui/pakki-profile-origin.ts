@@ -6,6 +6,7 @@
 import { safeURIDecode } from '@@/js/url.js';
 import { findPakkiUserByAcct, getPakkiUser } from '../core/entity-store.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { getActivePakkiHistoryKey } from '../runtime/router.js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export const parts = ['avatar', 'name', 'acct'] as const;
@@ -33,7 +34,7 @@ type ReturnAnchor = {
 };
 
 export function historyKey(): string {
-	return (window.history.state as { pakkiKey?: string } | null)?.pakkiKey ?? window.location.href;
+	return getActivePakkiHistoryKey();
 }
 
 function attr(key: string, value: string): string {

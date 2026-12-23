@@ -751,6 +751,7 @@ function TimelinePane({
 		params: feed.apiParams,
 		enabled: feed.enabled,
 		resume: initial?.resume,
+		historyCache: false,
 		reloadKey,
 		fetcher: paginatorFetcher,
 		onItemsFetched: filterFetchedItems,
@@ -775,11 +776,11 @@ function TimelinePane({
 		const history = historyKey();
 		savedFeeds.delete(reloadKey);
 		return () => {
-			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
+			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery, fetching, error } = paginatorRef.current;
 			if (syncedCacheVersionRef.current !== getPakkiTimelineCacheVersion() || fetching || error || !items.length) return;
 			savedFeeds.set(reloadKey, {
 				history, cacheVersion: syncedCacheVersionRef.current, list: listSnapshot.current, expandedThreads,
-				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
+				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery },
 			});
 			while (savedFeeds.size > MAX_SAVED_TIMELINE_FEEDS) {
 				const oldest = savedFeeds.keys().next().value;

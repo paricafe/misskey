@@ -4,26 +4,43 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import {
+	captureVisibleDomAnchor,
+	computeAnchorScrollDelta,
+	findDomAnchorElement,
+	isPinnedAtAxisOrigin,
+} from '@@/js/dom-scroll-anchor.js';
+import { recordNavSwitch, recordScrollRestore } from '@@/js/telemetry/index.js';
 import { handleOverlayBack, isStaleOverlayEntry, setHistoryUnwinding } from './overlay-history.js';
+import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
 import type { PakkiNavigationMode } from '@/runtime/types.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
 import { subscribePakkiWheel } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance, registerUiSwitchHistoryRewind } from '@/runtime/session.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
-import { recordNavSwitch, recordScrollRestore } from '@@/js/telemetry/index.js';
+
+export interface PakkiHistoryScrollEntry {
+	readonly scrollTop: number;
+	readonly anchor: DomScrollAnchor | null;
+	readonly pinnedAtOrigin: boolean;
+}
 
 const routeListeners = new Set<() => void>();
-const scrollCache = new Map<string, number>();
+const scrollCache = new Map<string, PakkiHistoryScrollEntry>();
 const MAX_SCROLL_CACHE_ENTRIES = 200;
+const RESTORE_GROWTH_TIMEOUT_MS = 600;
+const ANCHOR_SETTLE_GUARD_MS = 400;
 
 const SCROLL_ABORT_EVENTS = ['touchstart', 'pointerdown'] as const;
 const SCROLL_ABORT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
+let pakkiHistoryKeySeq = 0;
 let shellElement: HTMLElement | null = null;
 let deferRouteScroll = false;
 let committedFullPath: string | null = null;
 let pendingScrollTarget: number | null = null;
+let pendingScrollAnchor: DomScrollAnchor | null = null;
 let pendingScrollMode: 'reset' | 'restore' | null = null;
 let activeRestoreCleanup: (() => void) | null = null;
 let popstateBound = false;
@@ -35,28 +52,72 @@ let currentHistoryIdx = typeof window !== 'undefined'
 		? ((window.history.state as { pakkiNavIdx: number }).pakkiNavIdx)
 		: 0)
 	: 0;
-let pendingPeerUnwind: { target: string; depth: number; queuedPushes: string[]; timer: number } | null = null;
+let pendingPeerUnwind: {
+	target: string;
+	targetKey: string;
+	depth: number;
+	queuedPushes: Array<{ path: string; key: string }>;
+	timer: number;
+} | null = null;
 let uiSwitchUnwinding = false;
 let discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
+
+function allocatePakkiHistoryKey(path: string): string {
+	pakkiHistoryKeySeq += 1;
+	return `${path}#${Date.now().toString(36)}-${pakkiHistoryKeySeq.toString(36)}`;
+}
 
 function readWindowFullPath(): string {
 	if (typeof window === 'undefined') return '/';
 	return `${window.location.pathname || '/'}${window.location.search}${window.location.hash}`;
 }
 
-function getHistoryKey(): string {
+export function getExplicitPakkiHistoryKey(): string | null {
+	if (pendingPeerUnwind) {
+		return pendingPeerUnwind.queuedPushes.at(-1)?.key ?? pendingPeerUnwind.targetKey;
+	}
+	if (typeof window === 'undefined') return null;
+	const st = window.history.state as { pakkiKey?: unknown } | null;
+	return typeof st?.pakkiKey === 'string' && st.pakkiKey.length > 0 ? st.pakkiKey : null;
+}
+
+export function getActivePakkiHistoryKey(): string {
+	const explicit = getExplicitPakkiHistoryKey();
+	if (explicit) return explicit;
 	if (typeof window === 'undefined') return '/';
-	const st = window.history.state as { pakkiKey?: string } | null;
-	if (st?.pakkiKey) return st.pakkiKey;
+	return window.location.href || `${window.location.pathname}${window.location.search}`;
+}
+
+function getScrollCacheHistoryKey(): string {
+	const explicit = getExplicitPakkiHistoryKey();
+	if (explicit) return explicit;
+	if (typeof window === 'undefined') return '/';
 	return `${window.location.pathname}${window.location.search}`;
 }
 
-function saveCurrentScroll(): void {
+let currentHistoryKey = getScrollCacheHistoryKey();
+
+export function clearPakkiRouterScrollCacheForTest(): void {
+	scrollCache.clear();
+}
+
+function saveCurrentScroll(targetKey = currentHistoryKey): void {
+	if (typeof window !== 'undefined') {
+		window.dispatchEvent(new window.Event('pakki:before-history-save'));
+	}
 	if (!shellElement) return;
 	if (deferRouteScroll && committedFullPath !== currentFullPath) return;
-	const key = getHistoryKey();
-	scrollCache.delete(key);
-	scrollCache.set(key, shellElement.scrollTop);
+	const scrollTop = shellElement.scrollTop;
+	const anchor = scrollTop > 40
+		? captureVisibleDomAnchor({ container: shellElement, root: shellElement, axis: 'normal' })
+		: null;
+	const entry: PakkiHistoryScrollEntry = {
+		scrollTop,
+		anchor,
+		pinnedAtOrigin: isPinnedAtAxisOrigin(shellElement, 'normal'),
+	};
+	scrollCache.delete(targetKey);
+	scrollCache.set(targetKey, entry);
 	while (scrollCache.size > MAX_SCROLL_CACHE_ENTRIES) {
 		const oldest = scrollCache.keys().next().value;
 		if (oldest === undefined) break;
@@ -86,6 +147,7 @@ function cancelPendingRestore(): void {
 	stopActiveRestore();
 	clearShellScrollRestoring();
 	pendingScrollTarget = null;
+	pendingScrollAnchor = null;
 	pendingScrollMode = null;
 }
 
@@ -118,22 +180,29 @@ export function commitRouteScroll(shownFullPath: string): void {
 	}
 	if (shownFullPath !== currentFullPath || !shellElement || pendingScrollTarget == null) return;
 	const target = pendingScrollTarget;
+	const anchor = pendingScrollAnchor;
 	const mode = pendingScrollMode;
 	pendingScrollMode = null;
 	if (mode === 'restore') {
-		scheduleScrollRestore(shellElement, target, true);
+		scheduleScrollRestore(shellElement, target, true, anchor);
 		return;
 	}
 	if (mode === 'reset' && target === 0) {
 		clearShellScrollRestoring(shellElement);
 		pendingScrollTarget = null;
+		pendingScrollAnchor = null;
 		shellElement.scrollTop = 0;
 	}
 }
 
 export function updateDocumentTitle(pageTitle?: string | null): void {
 	if (typeof window === 'undefined') return;
-	const instanceName = getInstance().name || getInstance().shortName || 'Misskey';
+	const meta = getInstance();
+	const instanceName = (meta.name != null && meta.name !== '')
+		? meta.name
+		: (meta.shortName != null && meta.shortName !== '')
+			? meta.shortName
+			: 'Misskey';
 	const pathname = currentFullPath.split('?')[0]?.split('#')[0] || '/';
 	const isHome = pathname === '/' || pathname === '/timeline';
 	if (!pageTitle || pageTitle === instanceName || isHome) {
@@ -170,37 +239,118 @@ function clearPendingPeerUnwind(): void {
 
 function finalizePeerUnwind(): void {
 	if (typeof window === 'undefined' || !pendingPeerUnwind) return;
-	const { target, depth, queuedPushes } = pendingPeerUnwind;
+	const { target, targetKey, depth, queuedPushes } = pendingPeerUnwind;
 	clearPendingPeerUnwind();
-	const now = Date.now();
-	window.history.replaceState({ pakkiKey: `${target}#${now}`, pakkiNavIdx: depth }, '', target);
-	for (let i = 0; i < queuedPushes.length; i += 1) {
-		const nextPath = queuedPushes[i];
-		window.history.pushState({ pakkiKey: `${nextPath}#${now + i + 1}`, pakkiNavIdx: depth + i + 1 }, '', nextPath);
+	window.history.replaceState({ pakkiKey: targetKey, pakkiNavIdx: depth }, '', target);
+	for (const [i, item] of queuedPushes.entries()) {
+		window.history.pushState({ pakkiKey: item.key, pakkiNavIdx: depth + i + 1 }, '', item.path);
 	}
 	currentHistoryIdx = depth + queuedPushes.length;
+	currentHistoryKey = queuedPushes.at(-1)?.key ?? targetKey;
 	if (currentHistoryIdx) discardForward = false;
 	window.dispatchEvent(new window.Event('pakki:history-key-change'));
 }
 
-function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): void {
-	if (y <= 0) {
+function applyAnchorAlignment(el: HTMLElement, anchor: DomScrollAnchor | null): void {
+	if (!anchor) return;
+	if (findDomAnchorElement(el, anchor.id) == null) return;
+	const delta = computeAnchorScrollDelta({ container: el, root: el, axis: 'normal' }, anchor);
+	if (delta !== 0) {
+		el.scrollTop += delta;
+	}
+}
+
+function startPostRestoreAnchorGuard(el: HTMLElement, anchor: DomScrollAnchor | null): void {
+	if (!anchor || typeof window === 'undefined' || typeof window.ResizeObserver !== 'function') return;
+	let active = true;
+	let timerId: number | null = null;
+	let ro: ResizeObserver | null = null;
+
+	const stopGuard = () => {
+		if (!active) return;
+		active = false;
+		if (timerId !== null) {
+			window.clearTimeout(timerId);
+			timerId = null;
+		}
+		ro?.disconnect();
+		ro = null;
+		unsubscribeWheel();
+		for (const evt of SCROLL_ABORT_EVENTS) {
+			window.removeEventListener(evt, stopGuard, true);
+		}
+		window.removeEventListener('keydown', onKey, true);
+		if (activeRestoreCleanup === stopGuard) {
+			activeRestoreCleanup = null;
+		}
+	};
+
+	const onKey = (ev: KeyboardEvent) => {
+		if (SCROLL_ABORT_KEYS.has(ev.key)) {
+			stopGuard();
+		}
+	};
+
+	activeRestoreCleanup = stopGuard;
+	const unsubscribeWheel = subscribePakkiWheel(stopGuard);
+	for (const evt of SCROLL_ABORT_EVENTS) {
+		window.addEventListener(evt, stopGuard, { capture: true, passive: true });
+	}
+	window.addEventListener('keydown', onKey, true);
+
+	ro = new window.ResizeObserver(() => {
+		if (!active || shellElement !== el) {
+			stopGuard();
+			return;
+		}
+		applyAnchorAlignment(el, anchor);
+	});
+	const guardNodes: Array<Element | null> = [
+		el.querySelector('[data-pakki-page-lead]'),
+		el.querySelector('[data-pakki-user-profile-card]'),
+		el.querySelector('[data-pakki-react-route]'),
+		el.firstElementChild,
+	];
+	const seen = new Set<Element>();
+	for (const node of guardNodes) {
+		if (node && !seen.has(node)) {
+			seen.add(node);
+			ro.observe(node);
+		}
+	}
+	timerId = window.setTimeout(stopGuard, ANCHOR_SETTLE_GUARD_MS);
+}
+
+function scheduleScrollRestore(
+	el: HTMLElement,
+	y: number,
+	committed = false,
+	anchor: DomScrollAnchor | null = null,
+): void {
+	if (y <= 0 && !anchor) {
 		clearShellScrollRestoring(el);
 		pendingScrollTarget = null;
+		pendingScrollAnchor = null;
 		el.scrollTop = 0;
 		window.dispatchEvent(new window.Event('pakki:scroll-restored'));
 		return;
 	}
+	const restoreStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+	const restorePath = currentFullPath;
 	if (committed && Math.max(0, el.scrollHeight - el.clientHeight) >= y - 2) {
 		clearShellScrollRestoring(el);
 		pendingScrollTarget = null;
+		pendingScrollAnchor = null;
 		el.scrollTop = y;
+		applyAnchorAlignment(el, anchor);
+		recordScrollRestore(restorePath, {
+			durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - restoreStartedAt),
+		});
 		window.dispatchEvent(new window.Event('pakki:scroll-restored'));
+		startPostRestoreAnchorGuard(el, anchor);
 		return;
 	}
 	el.dataset.pakkiScrollRestoring = 'true';
-	const restoreStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-	const restorePath = currentFullPath;
 
 	let settled = false;
 	let rafId: number | null = null;
@@ -241,15 +391,19 @@ function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): v
 			return;
 		}
 		const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-		if (maxScroll >= y - 2 || forceClamped) {
+		const anchorPresent = anchor != null && findDomAnchorElement(el, anchor.id) != null;
+		if (maxScroll >= y - 2 || anchorPresent || forceClamped) {
 			cleanup();
 			clearShellScrollRestoring(el);
 			pendingScrollTarget = null;
-			el.scrollTop = forceClamped && el.scrollHeight > 0 ? Math.min(y, maxScroll) : y;
+			pendingScrollAnchor = null;
+			el.scrollTop = forceClamped && !anchorPresent && el.scrollHeight > 0 ? Math.min(y, maxScroll) : y;
+			applyAnchorAlignment(el, anchor);
 			recordScrollRestore(restorePath, {
 				durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - restoreStartedAt),
 			});
 			window.dispatchEvent(new window.Event('pakki:scroll-restored'));
+			startPostRestoreAnchorGuard(el, anchor);
 		}
 	};
 
@@ -275,6 +429,7 @@ function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): v
 		if (pendingScrollTarget === y) {
 			clearShellScrollRestoring(el);
 			pendingScrollTarget = null;
+			pendingScrollAnchor = null;
 		}
 	};
 
@@ -313,7 +468,7 @@ function scheduleScrollRestore(el: HTMLElement, y: number, committed = false): v
 	timerId = window.setTimeout(() => {
 		timerId = null;
 		tryWrite(true);
-	}, 1500);
+	}, RESTORE_GROWTH_TIMEOUT_MS);
 }
 
 function syncFromWindow(restoreScroll: boolean): void {
@@ -322,7 +477,6 @@ function syncFromWindow(restoreScroll: boolean): void {
 		finalizePeerUnwind();
 		return;
 	}
-	// Forward or reload can revisit a dismissed layer without its mounted UI.
 	if (isStaleOverlayEntry()) {
 		window.history.back();
 		return;
@@ -330,28 +484,27 @@ function syncFromWindow(restoreScroll: boolean): void {
 	const nextPath = readWindowFullPath();
 	const state = window.history.state as { pakkiNavIdx?: unknown; pakkiKey?: string } | null;
 	const rawIdx = state?.pakkiNavIdx;
-	// Closing an overlay's history entry leaves the mounted page at its live scroll position.
 	if (rawIdx === currentHistoryIdx && nextPath === currentFullPath) return;
-	// replaceState cannot erase forward entries. Ignore abandoned Pakki pages until the next push prunes them.
 	if (discardForward && currentHistoryIdx === 0 && state?.pakkiKey && typeof rawIdx === 'number' && Number.isInteger(rawIdx) && rawIdx > 0) {
 		window.history.go(-rawIdx);
 		return;
 	}
-	// Capture the outgoing layout before the shell inserts the next page's header.
+	const outgoingHistoryKey = currentHistoryKey;
+	saveCurrentScroll(outgoingHistoryKey);
 	window.dispatchEvent(new window.Event('pakki:before-history-restore'));
 	cancelPendingRestore();
 	currentFullPath = nextPath;
 	currentHistoryIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
-	const targetY = restoreScroll ? (scrollCache.get(getHistoryKey()) ?? 0) : null;
-	discardForward = currentHistoryIdx === 0 && isTimelinePath(nextPath);
-	if (isTimelinePath(nextPath)) {
-		scrollCache.clear();
-		if (currentHistoryIdx > 0) {
-			navigateTo(nextPath, { mode: 'peer' });
-			return;
-		}
+	currentHistoryKey = getScrollCacheHistoryKey();
+	const savedEntry = restoreScroll ? (scrollCache.get(currentHistoryKey) ?? null) : null;
+	const targetY = restoreScroll ? (savedEntry?.scrollTop ?? 0) : null;
+	const targetAnchor = restoreScroll ? (savedEntry?.anchor ?? null) : null;
+	if (isTimelinePath(nextPath) && currentHistoryIdx > 0) {
+		navigateTo(nextPath, { mode: 'peer' });
+		return;
 	}
 	pendingScrollTarget = targetY;
+	pendingScrollAnchor = targetAnchor;
 	pendingScrollMode = restoreScroll && targetY != null ? 'restore' : null;
 	if (pendingScrollMode === 'restore' && shellElement && targetY != null && targetY > 0) {
 		shellElement.dataset.pakkiScrollRestoring = 'true';
@@ -361,26 +514,29 @@ function syncFromWindow(restoreScroll: boolean): void {
 	const alreadyCommitted = nextPath === committedFullPath;
 	if (restoreScroll && shellElement && targetY != null && (!deferRouteScroll || alreadyCommitted)) {
 		pendingScrollMode = null;
-		scheduleScrollRestore(shellElement, targetY, alreadyCommitted);
+		scheduleScrollRestore(shellElement, targetY, alreadyCommitted, targetAnchor);
 	}
 }
 
 export function initRouter(): () => void {
-	if (typeof window !== 'undefined' && !popstateBound) {
-		popstateBound = true;
+	if (typeof window !== 'undefined') {
 		currentFullPath = readWindowFullPath();
 		const existing = window.history.state as Record<string, unknown> | null;
-		if (typeof existing?.pakkiNavIdx !== 'number') {
-			window.history.replaceState(
-				{ ...(existing && typeof existing === 'object' ? existing : {}), pakkiKey: `${currentFullPath}#0`, pakkiNavIdx: 0 },
-				'',
-				currentFullPath,
-			);
-			currentHistoryIdx = 0;
+		if (!popstateBound) {
+			popstateBound = true;
+			if (typeof existing?.pakkiNavIdx !== 'number') {
+				window.history.replaceState(
+					{ ...(existing && typeof existing === 'object' ? existing : {}), pakkiKey: `${currentFullPath}#0`, pakkiNavIdx: 0 },
+					'',
+					currentFullPath,
+				);
+				currentHistoryIdx = 0;
+			}
+			discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
+			window.addEventListener('popstate', () => syncFromWindow(true));
+			if (isStaleOverlayEntry()) syncFromWindow(false);
 		}
-		discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
-		window.addEventListener('popstate', () => syncFromWindow(true));
-		if (isStaleOverlayEntry()) syncFromWindow(false);
+		currentHistoryKey = getScrollCacheHistoryKey();
 	}
 	const pendingUiSwitchRewinds: Array<{ onReady: () => void; isCancelled?: () => boolean }> = [];
 	registerUiSwitchHistoryRewind((onReady, isCancelled) => {
@@ -399,8 +555,10 @@ export function initRouter(): () => void {
 			currentHistoryIdx = 0;
 			try {
 				window.history.replaceState(null, '', '/');
-			} catch {
+			} catch (err) {
+				void err;
 			}
+			currentHistoryKey = getScrollCacheHistoryKey();
 			setHistoryUnwinding(false);
 			onReady();
 			return;
@@ -425,8 +583,10 @@ export function initRouter(): () => void {
 			currentHistoryIdx = 0;
 			try {
 				window.history.replaceState(null, '', '/');
-			} catch {
+			} catch (err) {
+				void err;
 			}
+			currentHistoryKey = getScrollCacheHistoryKey();
 			for (const item of active) {
 				item.onReady();
 			}
@@ -467,51 +627,67 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	}
 	const home = isTimelinePath(normalized);
 	const mode = home && (currentHistoryIdx > 0 || opts.mode !== 'replace') ? 'peer' : opts.mode ?? 'push';
-	if (mode === 'push' || mode === 'peer') saveCurrentScroll();
+	if (mode === 'push' || mode === 'peer') saveCurrentScroll(currentHistoryKey);
 	if (home) {
 		scrollCache.clear();
 		discardForward = true;
 	}
 	cancelPendingRestore();
+	const nextAllocatedKey = allocatePakkiHistoryKey(normalized);
 
 	if (pendingPeerUnwind) {
 		if (mode === 'peer') {
 			pendingPeerUnwind.target = normalized;
+			pendingPeerUnwind.targetKey = nextAllocatedKey;
 			pendingPeerUnwind.depth = 0;
 			pendingPeerUnwind.queuedPushes = [];
 			currentHistoryIdx = 0;
+			currentHistoryKey = nextAllocatedKey;
 			pendingScrollTarget = 0;
 			pendingScrollMode = 'reset';
 		} else if (mode === 'replace') {
 			if (pendingPeerUnwind.queuedPushes.length > 0) {
-				pendingPeerUnwind.queuedPushes[pendingPeerUnwind.queuedPushes.length - 1] = normalized;
+				pendingPeerUnwind.queuedPushes[pendingPeerUnwind.queuedPushes.length - 1] = {
+					path: normalized,
+					key: nextAllocatedKey,
+				};
 			} else {
 				pendingPeerUnwind.target = normalized;
+				pendingPeerUnwind.targetKey = nextAllocatedKey;
 			}
+			currentHistoryKey = nextAllocatedKey;
 			pendingScrollTarget = null;
 			pendingScrollMode = null;
+			window.dispatchEvent(new window.Event('pakki:history-key-change'));
 		} else {
-			pendingPeerUnwind.queuedPushes.push(normalized);
+			pendingPeerUnwind.queuedPushes.push({ path: normalized, key: nextAllocatedKey });
 			currentHistoryIdx = pendingPeerUnwind.depth + pendingPeerUnwind.queuedPushes.length;
+			currentHistoryKey = nextAllocatedKey;
 			pendingScrollTarget = 0;
 			pendingScrollMode = 'reset';
 		}
 		window.clearTimeout(pendingPeerUnwind.timer);
 		pendingPeerUnwind.timer = window.setTimeout(() => finalizePeerUnwind(), 220);
 	} else if (mode === 'peer' || (mode === 'replace' && window.history.state?.pakkiOverlay != null)) {
-		// Replacing a page must replace the underlying route, not leave it beneath the overlay entry.
 		const peer = mode === 'peer';
 		const unwindSteps = (peer ? currentHistoryIdx : 0) + (window.history.state?.pakkiOverlay != null ? 1 : 0);
 		if (peer) currentHistoryIdx = 0;
 		pendingScrollTarget = peer ? 0 : null;
 		pendingScrollMode = peer ? 'reset' : null;
+		currentHistoryKey = nextAllocatedKey;
 		if (unwindSteps > 0) {
 			const timer = window.setTimeout(() => finalizePeerUnwind(), 220);
-			pendingPeerUnwind = { target: normalized, depth: currentHistoryIdx, queuedPushes: [], timer };
+			pendingPeerUnwind = {
+				target: normalized,
+				targetKey: nextAllocatedKey,
+				depth: currentHistoryIdx,
+				queuedPushes: [],
+				timer,
+			};
 			setHistoryUnwinding(true);
 			window.history.go(-unwindSteps);
 		} else {
-			window.history.replaceState({ pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: 0 }, '', normalized);
+			window.history.replaceState({ pakkiKey: nextAllocatedKey, pakkiNavIdx: 0 }, '', normalized);
 			window.dispatchEvent(new window.Event('pakki:history-key-change'));
 		}
 	} else {
@@ -520,7 +696,8 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 		pendingScrollTarget = mode === 'replace' ? null : 0;
 		pendingScrollMode = mode === 'replace' ? null : 'reset';
 		if (nextIdx > 0) discardForward = false;
-		const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
+		const state = { pakkiKey: nextAllocatedKey, pakkiNavIdx: nextIdx };
+		currentHistoryKey = nextAllocatedKey;
 		if (mode === 'replace' || window.history.state?.pakkiOverlay != null) {
 			window.history.replaceState(state, '', normalized);
 			window.dispatchEvent(new window.Event('pakki:history-key-change'));
@@ -535,6 +712,7 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	const alreadyCommitted = normalized === committedFullPath;
 	if (mode !== 'replace' && shellElement && pendingScrollTarget === 0 && (!deferRouteScroll || alreadyCommitted)) {
 		pendingScrollTarget = null;
+		pendingScrollAnchor = null;
 		pendingScrollMode = null;
 		shellElement.scrollTop = 0;
 	}
@@ -545,9 +723,12 @@ export function goBack(): void {
 	if (pendingPeerUnwind) {
 		if (pendingPeerUnwind.queuedPushes.length > 0) {
 			pendingPeerUnwind.queuedPushes.pop();
-			const backPath = pendingPeerUnwind.queuedPushes.at(-1) ?? pendingPeerUnwind.target;
+			const lastQueued = pendingPeerUnwind.queuedPushes.at(-1);
+			const backPath = lastQueued?.path ?? pendingPeerUnwind.target;
 			currentHistoryIdx = pendingPeerUnwind.depth + pendingPeerUnwind.queuedPushes.length;
+			currentHistoryKey = lastQueued?.key ?? pendingPeerUnwind.targetKey;
 			pendingScrollTarget = null;
+			pendingScrollAnchor = null;
 			currentFullPath = backPath;
 			updateDocumentTitle();
 			notifyRouteListeners();

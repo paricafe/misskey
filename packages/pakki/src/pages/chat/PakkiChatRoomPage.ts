@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { acquirePakkiPopover } from '../../overlays/overlay-stack.js';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { captureVisibleDomAnchor, computeAnchorScrollDelta } from '@@/js/dom-scroll-anchor.js';
 import { createSubmissionIdempotencyTracker } from '@@/js/network.js';
-import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
+import { acquirePakkiPopover } from '../../overlays/overlay-stack.js';
 import { PakkiAutocompleteController } from '../../composer/autocomplete-controller.js';
 import { pakkiApi, pakkiUploadFile, subscribePakkiNote } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -45,6 +45,8 @@ import {
 } from './pakki-chat-types.js';
 import { useChatDraft } from './use-chat-draft.js';
 import styles from './pakki-chat.module.scss';
+import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
+import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
 import type { PakkiChatMessageItemProps } from './PakkiChatMessageItem.js';
 import type { PakkiChatRoomTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
 import type { PakkiPageHeaderAction, PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
@@ -67,7 +69,7 @@ const SCROLL_HEAD_THRESHOLD = 200;
 
 const ChatMessageRow = memo(({ previousCreatedAt, ...props }: PakkiChatMessageItemProps & { previousCreatedAt?: string }) => {
 	const sep = computeDateSeparatorPair(previousCreatedAt, props.message.createdAt);
-	return h('div', { className: styles.messageWrap },
+	return h('div', { className: styles.messageWrap, 'data-scroll-anchor': props.message.id },
 		sep && h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
 		h(PakkiChatMessageItem, props),
 	);
@@ -375,6 +377,8 @@ function ChatRoom({
 		}
 	}, [snapshot?.realtimeMode]);
 
+	const pendingChatAnchorRef = useRef<DomScrollAnchor | null>(null);
+
 	const scrollToBottomIfNearHead = useCallback(() => {
 		if (!timelineElRef.current) return;
 		const scrollContainer = getPakkiScrollContainer(timelineElRef.current);
@@ -382,6 +386,14 @@ function ChatRoom({
 	}, []);
 
 	const appendLiveMessage = useCallback((incoming: PakkiUnifiedChatMessage, playSound: boolean) => {
+		const scrollContainer = timelineElRef.current ? getPakkiScrollContainer(timelineElRef.current) : null;
+		if (scrollContainer && timelineElRef.current && -scrollContainer.scrollTop >= SCROLL_HEAD_THRESHOLD && !messagesRef.current.some((m) => m.id === incoming.id)) {
+			pendingChatAnchorRef.current = captureVisibleDomAnchor({
+				container: scrollContainer,
+				root: timelineElRef.current,
+				axis: 'column-reverse',
+			});
+		}
 		let alreadyPresent = false;
 		setMessages((prev) => {
 			if (prev.some((m) => m.id === incoming.id)) { alreadyPresent = true; return prev; }
@@ -389,10 +401,24 @@ function ChatRoom({
 		});
 		if (alreadyPresent) return;
 		if (playSound && viewerId && incoming.fromUserId !== viewerId) bridge?.actions.playSfx?.('chatMessage');
-		const scrollContainer = timelineElRef.current ? getPakkiScrollContainer(timelineElRef.current) : null;
 		if (!scrollContainer || -scrollContainer.scrollTop < SCROLL_HEAD_THRESHOLD) window.requestAnimationFrame(() => scrollToBottomIfNearHead());
 		else if (viewerId && incoming.fromUserId !== viewerId) setShowIndicator(true);
 	}, [bridge, scrollToBottomIfNearHead, viewerId]);
+
+	useLayoutEffect(() => {
+		const pendingAnchor = pendingChatAnchorRef.current;
+		if (!pendingAnchor || !timelineElRef.current) return;
+		pendingChatAnchorRef.current = null;
+		const scrollContainer = getPakkiScrollContainer(timelineElRef.current);
+		if (!scrollContainer) return;
+		const delta = computeAnchorScrollDelta(
+			{ container: scrollContainer, root: timelineElRef.current, axis: 'column-reverse' },
+			pendingAnchor,
+		);
+		if (delta !== 0) {
+			scrollContainer.scrollTop += delta;
+		}
+	}, [messages]);
 
 	const isRoutePolicyGated = (rawRoomId != null || rawMessageId != null) && !canLocalChat;
 

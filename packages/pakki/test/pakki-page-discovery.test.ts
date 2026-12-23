@@ -1067,4 +1067,102 @@ describe('Pakki Discovery Pages', () => {
 			expect(container.querySelector('[data-pakki-announcement-unread="true"]')).toBeNull();
 		});
 	});
+
+	describe('PakkiSearchPage pakkiKey multi-page history restoration', () => {
+		it('restores 4 paginated search pages synchronously on Back without re-fetching page 1', async () => {
+			const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
+			const prevState = window.history.state;
+			clearPakkiPaginatorHistoryCache();
+
+			const makeBatch = (pageIdx: number) => Array.from({ length: 10 }, (_, idx) => {
+				const num = 40 - (pageIdx * 10 + idx);
+				return makeNote({
+					id: `s-${String(num).padStart(2, '0')}`,
+					text: `Search hit #${num}`,
+				});
+			});
+
+			let searchCalls = 0;
+			installApiMock((endpoint, params) => {
+				if (endpoint === 'notes/search') {
+					searchCalls += 1;
+					if (!params?.untilId) return makeBatch(0);
+					if (params.untilId === 's-31') return makeBatch(1);
+					if (params.untilId === 's-21') return makeBatch(2);
+					if (params.untilId === 's-11') return makeBatch(3);
+				}
+				return [];
+			});
+
+			const searchHistoryKey = '/search?q=cat#hist-1';
+			window.history.replaceState({ pakkiKey: searchHistoryKey, pakkiNavIdx: 1 }, '');
+			const { bridge } = makeTestBridge({ fullPath: '/search?q=cat', enableInfiniteScroll: false });
+
+			try {
+				const renderSearch = () => createElement(
+					'div',
+					{ 'data-test-scroller': 'true', style: { overflowY: 'auto', height: '800px' } },
+					withProviders(createElement(PakkiSearchPage), bridge),
+				);
+				const container = mount(renderSearch());
+				const getScroller = () => container.querySelector<HTMLElement>('[data-test-scroller="true"]')!;
+				Object.defineProperty(getScroller(), 'clientHeight', { value: 800, configurable: true });
+				getScroller().getBoundingClientRect = () => new DOMRect(0, 0, 600, 800);
+				const root = roots.at(-1)!;
+				await flushMicrotasks();
+				expect(searchCalls).toBe(1);
+
+				for (let step = 0; step < 3; step += 1) {
+					const moreBtn = container.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel] button')
+						?? Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => /load more/i.test(b.textContent ?? ''));
+					expect(moreBtn).toBeDefined();
+					await act(async () => {
+						moreBtn?.click();
+					});
+					await flushMicrotasks();
+				}
+				expect(searchCalls).toBe(4);
+				const vlist1 = container.querySelector<HTMLElement>('[data-virtual-list]')!;
+				expect(vlist1.getAttribute('data-total-items')).toBe('40');
+				vlist1.getBoundingClientRect = () => new DOMRect(0, -getScroller().scrollTop, 600, 5600);
+
+				await act(async () => {
+					getScroller().scrollTop = 5000;
+					getScroller().dispatchEvent(new window.Event('scroll'));
+					await new Promise((r) => window.requestAnimationFrame(r));
+				});
+				expect(container.textContent).toContain('Search hit #1');
+
+				act(() => {
+					window.dispatchEvent(new window.Event('pakki:before-history-save'));
+					window.history.replaceState({ pakkiKey: '/notes/s-05#detail', pakkiNavIdx: 2 }, '');
+					root.render(createElement('div', null, 'detail'));
+				});
+
+				act(() => {
+					window.history.replaceState({ pakkiKey: searchHistoryKey, pakkiNavIdx: 1 }, '');
+					root.render(renderSearch());
+				});
+				Object.defineProperty(getScroller(), 'clientHeight', { value: 800, configurable: true });
+				getScroller().getBoundingClientRect = () => new DOMRect(0, 0, 600, 800);
+				await flushMicrotasks();
+
+				expect(searchCalls).toBe(4);
+				const vlist2 = container.querySelector<HTMLElement>('[data-virtual-list]')!;
+				expect(vlist2.getAttribute('data-total-items')).toBe('40');
+				expect(container.textContent).toContain('Search hit #40');
+				vlist2.getBoundingClientRect = () => new DOMRect(0, -getScroller().scrollTop, 600, 5600);
+
+				await act(async () => {
+					getScroller().scrollTop = 5000;
+					getScroller().dispatchEvent(new window.Event('scroll'));
+					await new Promise((r) => window.requestAnimationFrame(r));
+				});
+				expect(container.textContent).toContain('Search hit #1');
+			} finally {
+				clearPakkiPaginatorHistoryCache();
+				window.history.replaceState(prevState, '');
+			}
+		});
+	});
 });

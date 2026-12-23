@@ -1146,3 +1146,157 @@ describe('Pakki theme base merge, persistence, CSS var cleanup and contrast sele
 		expect(contrastScss).not.toMatch(/^\s*body\[data-ui='pakki'\]\[data-pakki-contrast='(?:medium|low)'\]:not\(\[data-color-scheme='dark'\]\)/m);
 	});
 });
+
+describe('Pakki router history scroll, peer unwind key stability, and paginator LRU window cap', () => {
+	it('preserves outgoing scroll on popstate for Browser Forward, keeps historyKey stable across peer unwind, and realigns post-restore header shifts', async () => {
+		const {
+			bindShellScrollElement,
+			clearPakkiRouterScrollCacheForTest,
+			commitRouteScroll,
+			getActivePakkiHistoryKey,
+			initRouter,
+			navigateTo,
+		} = await import('@/runtime/router.js');
+		const { historyKey } = await import('@/ui/pakki-profile-origin.js');
+
+		clearPakkiRouterScrollCacheForTest();
+		initRouter();
+		navigateTo('/search?q=cat', { mode: 'replace' });
+		const searchState = window.history.state;
+
+		const shell = window.document.createElement('div');
+		shell.dataset.pakkiShell = 'true';
+		const lead = window.document.createElement('div');
+		lead.setAttribute('data-pakki-page-lead', '');
+		const anchorNode = window.document.createElement('div');
+		anchorNode.setAttribute('data-scroll-anchor', 'note-anchor-1');
+		shell.append(lead, anchorNode);
+		window.document.body.appendChild(shell);
+
+		let currentScrollTop = 0;
+		let headerExtra = 0;
+		Object.defineProperty(shell, 'clientHeight', { get: () => 800, configurable: true });
+		Object.defineProperty(shell, 'scrollHeight', { get: () => 4000, configurable: true });
+		Object.defineProperty(shell, 'scrollTop', {
+			get: () => currentScrollTop,
+			set: (v: number) => { currentScrollTop = v; },
+			configurable: true,
+		});
+		shell.getBoundingClientRect = () => new DOMRect(0, 0, 600, 800);
+		anchorNode.getBoundingClientRect = () => new DOMRect(0, 1520 + headerExtra - currentScrollTop, 600, 140);
+
+		const roCallbacks: ResizeObserverCallback[] = [];
+		const OrigRO = window.ResizeObserver;
+		window.ResizeObserver = class MockGuardRO {
+			private cb: ResizeObserverCallback;
+			public constructor(cb: ResizeObserverCallback) {
+				this.cb = cb;
+				roCallbacks.push(cb);
+			}
+			public observe(): void {}
+			public unobserve(): void {}
+			public disconnect(): void {
+				const idx = roCallbacks.indexOf(this.cb);
+				if (idx >= 0) roCallbacks.splice(idx, 1);
+			}
+		} as unknown as typeof ResizeObserver;
+
+		const goSpy = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+
+		try {
+			bindShellScrollElement(shell, { deferRouteScroll: true });
+			commitRouteScroll('/search?q=cat');
+
+			currentScrollTop = 1400;
+			navigateTo('/notes/n-detail');
+			const detailState = window.history.state;
+			commitRouteScroll('/notes/n-detail');
+			expect(currentScrollTop).toBe(0);
+
+			currentScrollTop = 640;
+			window.history.replaceState(searchState, '', '/search?q=cat');
+			window.dispatchEvent(new window.PopStateEvent('popstate', { state: searchState }));
+			commitRouteScroll('/search?q=cat');
+			expect(currentScrollTop).toBe(1400);
+
+			headerExtra = 95;
+			for (const cb of [...roCallbacks]) {
+				cb([], {} as ResizeObserver);
+			}
+			expect(currentScrollTop).toBe(1495);
+
+			window.history.replaceState(detailState, '', '/notes/n-detail');
+			window.dispatchEvent(new window.PopStateEvent('popstate', { state: detailState }));
+			headerExtra = 0;
+			anchorNode.removeAttribute('data-scroll-anchor');
+			commitRouteScroll('/notes/n-detail');
+			expect(currentScrollTop).toBe(640);
+
+			navigateTo('/', { mode: 'peer' });
+			const keyDuringUnwind = historyKey();
+			expect(keyDuringUnwind).toBe(getActivePakkiHistoryKey());
+			expect(keyDuringUnwind.startsWith('/#')).toBe(true);
+
+			window.history.replaceState(searchState, '', '/');
+			window.dispatchEvent(new window.PopStateEvent('popstate', { state: searchState }));
+			expect(historyKey()).toBe(keyDuringUnwind);
+			expect((window.history.state as { pakkiKey?: string }).pakkiKey).toBe(keyDuringUnwind);
+		} finally {
+			goSpy.mockRestore();
+			window.ResizeObserver = OrigRO;
+			bindShellScrollElement(null);
+			shell.remove();
+			clearPakkiRouterScrollCacheForTest();
+			navigateTo('/', { mode: 'replace' });
+		}
+	});
+
+	it('caps usePakkiPaginator history window snapshots at LRU capacity 20 across 50 deep routes', async () => {
+		(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+		const { act, createElement } = await import('react');
+		const { createRoot } = await import('react-dom/client');
+		const {
+			PAKKI_MAX_PAGINATOR_HISTORY_ENTRIES,
+			clearPakkiPaginatorHistoryCache,
+			getPakkiPaginatorHistoryEntryCount,
+			usePakkiPaginator,
+		} = await import('@/pages/shared/use-pakki-paginator.js');
+		const { initRouter, navigateTo } = await import('@/runtime/router.js');
+
+		clearPakkiPaginatorHistoryCache();
+		initRouter();
+		const host = window.document.createElement('div');
+		window.document.body.appendChild(host);
+		const root = createRoot(host);
+
+		function RoutePaginatorProbe({ step }: { step: number }) {
+			const paginator = usePakkiPaginator<{ id: string }>({
+				endpoint: 'clips/notes',
+				params: { clipId: `clip-${step}` },
+				fetcher: async () => [{ id: `item-${step}-1` }, { id: `item-${step}-2` }],
+			});
+			return createElement('div', { 'data-count': String(paginator.items.length) });
+		}
+
+		try {
+			for (let i = 0; i < 50; i += 1) {
+				await act(async () => {
+					navigateTo(`/clips/clip-${i}`);
+					root.render(createElement(RoutePaginatorProbe, { key: i, step: i }));
+				});
+				await act(async () => {
+					await Promise.resolve();
+				});
+			}
+			await act(async () => {
+				root.unmount();
+			});
+			expect(PAKKI_MAX_PAGINATOR_HISTORY_ENTRIES).toBe(20);
+			expect(getPakkiPaginatorHistoryEntryCount()).toBe(20);
+		} finally {
+			host.remove();
+			clearPakkiPaginatorHistoryCache();
+			navigateTo('/', { mode: 'replace' });
+		}
+	});
+});

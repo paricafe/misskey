@@ -2006,4 +2006,102 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		expect(createCalls[0][4]?.idempotencyKey).toEqual(expect.any(String));
 		expect(createCalls[1][4]?.idempotencyKey).toBe(createCalls[0][4]?.idempotencyKey);
 	});
+
+	it('anchors historical reading position with negative column-reverse delta when a live message arrives while scrolled up', async () => {
+		const peer = makeUserDetailed({ id: 'u-hist', username: 'hist', name: 'Hist Peer' });
+		const initialMessages = Array.from({ length: 20 }, (_, idx) => makeChatMessage({
+			id: `hm-${String(20 - idx).padStart(2, '0')}`,
+			createdAt: new Date(Date.UTC(2026, 2, 15, 10, 20 - idx)).toISOString(),
+			fromUserId: peer.id,
+			fromUser: peer,
+			text: `History line ${20 - idx}`,
+		}));
+
+		const { channels } = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'chat/messages/user-timeline') return initialMessages;
+			return [];
+		});
+
+		const { bridge } = makeTestBridge();
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
+		await flushMicrotasks();
+
+		const reversedScroller = el.querySelector<HTMLElement>('._pageScrollableReversed')!;
+		expect(reversedScroller).not.toBeNull();
+		reversedScroller.style.overflowY = 'auto';
+
+		let currentScrollTop = -800;
+		Object.defineProperty(reversedScroller, 'clientHeight', { get: () => 600, configurable: true });
+		Object.defineProperty(reversedScroller, 'scrollHeight', { get: () => 2400, configurable: true });
+		Object.defineProperty(reversedScroller, 'scrollTop', {
+			get: () => currentScrollTop,
+			set: (v: number) => { currentScrollTop = v; },
+			configurable: true,
+		});
+		reversedScroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 600);
+
+		const bindRowGeometry = () => {
+			const rows = Array.from(el.querySelectorAll<HTMLElement>('[data-scroll-anchor]'));
+			const totalRows = rows.length;
+			rows.forEach((row, idx) => {
+				const distanceFromBottom = (totalRows - idx) * 96;
+				row.getBoundingClientRect = () => new DOMRect(
+					0,
+					600 - distanceFromBottom - currentScrollTop,
+					500,
+					96,
+				);
+			});
+		};
+		bindRowGeometry();
+
+		const targetHistoryRow = el.querySelector<HTMLElement>('[data-scroll-anchor="hm-08"]')!;
+		const beforeTop = targetHistoryRow.getBoundingClientRect().top;
+
+		const origAppend = window.HTMLElement.prototype.insertBefore;
+		const mo = new window.MutationObserver(() => bindRowGeometry());
+		mo.observe(el, { childList: true, subtree: true });
+		void origAppend;
+
+		try {
+			const chatChannel = channels.find((c) => c.channel === 'chatUser')!;
+			expect(chatChannel).toBeDefined();
+			let appendedCount = 20;
+			const origQsa = HTMLElement.prototype.querySelectorAll;
+			vi.spyOn(HTMLElement.prototype, 'querySelectorAll').mockImplementation(function (this: HTMLElement, selector: string) {
+				const list = origQsa.call(this, selector);
+				if (selector === '[data-scroll-anchor]' && list.length !== appendedCount) {
+					appendedCount = list.length;
+					Array.from(list).forEach((node, idx) => {
+						const htmlNode = node as HTMLElement;
+						const distanceFromBottom = (list.length - idx) * 96;
+						htmlNode.getBoundingClientRect = () => new DOMRect(
+							0,
+							600 - distanceFromBottom - currentScrollTop,
+							500,
+							96,
+						);
+					});
+				}
+				return list;
+			});
+
+			await act(async () => {
+				chatChannel.emit('message', makeChatMessage({
+					id: 'hm-21',
+					createdAt: '2026-03-15T11:00:00.000Z',
+					fromUserId: peer.id,
+					fromUser: peer,
+					text: 'New incoming message at bottom',
+				}));
+			});
+			await flushMicrotasks();
+
+			expect(currentScrollTop).toBe(-896);
+			expect(targetHistoryRow.getBoundingClientRect().top).toBe(beforeTop);
+		} finally {
+			mo.disconnect();
+		}
+	});
 });

@@ -251,6 +251,7 @@ function PakkiUserNotesPane({
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: filter === 'featured' ? 'users/featured-notes' : 'users/notes',
 		resume: resumeSnapshot,
+		historyCache: !savedSession,
 		initialLimit: 10,
 		reloadKey: `${user.id}:${filter}`,
 		params: () => filter === 'featured' ? { userId: user.id } : {
@@ -268,10 +269,10 @@ function PakkiUserNotesPane({
 	useLayoutEffect(() => {
 		if (!savedSession) return;
 		const flush = () => {
-			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
+			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery, fetching, error } = paginatorRef.current;
 			if (fetching || error) return;
 			savedSession.notes.set(paneNoteKey, {
-				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
+				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery },
 				list: listSnapshot.current,
 			});
 		};

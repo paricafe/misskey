@@ -1447,4 +1447,98 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 			window.history.replaceState(prevState, '');
 		}
 	});
+
+	it('preserves oldest sort order across profile note drill-down and continues loading newer-direction pages on Back', async () => {
+		const prevState = window.history.state;
+		const alice = makeUserDetailed({ id: 'u-alice-order', username: 'aliceorder', name: 'Alice Order' });
+		const oldestBatch1 = Array.from({ length: 10 }, (_, idx) => makeNote({
+			id: `n-ord-${String(idx + 1).padStart(2, '0')}`,
+			user: alice,
+			text: `Oldest post ${idx + 1}`,
+		}));
+		const oldestBatch2 = [makeNote({
+			id: 'n-ord-11',
+			user: alice,
+			text: 'Oldest post 11 after Back',
+		})];
+
+		const notesCalls: Array<Record<string, unknown>> = [];
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+				if (endpoint === 'users/show') return alice;
+				if (endpoint === 'users/notes') {
+					notesCalls.push(params ?? {});
+					if (params?.sinceId === 'n-ord-10') return oldestBatch2;
+					if (params?.sinceId === '0') return oldestBatch1;
+					return [...oldestBatch1].reverse();
+				}
+				return [];
+			}),
+		} as unknown as PakkiApiRuntime);
+
+		const savedProfiles = new Map<string, PakkiUserProfileReturn>();
+		const profileKey = '/@aliceorder/notes#ord-1';
+		const tb = makeTestBridge({ fullPath: '/@aliceorder/notes', enableInfiniteScroll: false });
+
+		try {
+			window.history.replaceState({ pakkiKey: profileKey, pakkiNavIdx: 1 }, '');
+			const host = mount(withProviders(
+				createElement(PakkiUserPage, { acct: 'aliceorder', page: 'notes', savedProfiles }),
+				{ bridge: tb.bridge },
+			));
+			const root = roots.at(-1)!;
+			await flushAsync();
+
+			const findActiveSortCombobox = () => Array.from(host.querySelectorAll<HTMLElement>('[data-pakki-pagination-control] [role="combobox"]'))
+				.find((el) => !el.closest('[inert]'));
+			const sortTrigger = findActiveSortCombobox();
+			expect(sortTrigger).toBeDefined();
+			await act(async () => {
+				sortTrigger?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+			});
+			await flushAsync();
+
+			const oldestOption = Array.from(window.document.querySelectorAll<HTMLElement>('[role="option"]'))
+				.find((b) => /oldest/i.test((b.textContent ?? '').trim()));
+			expect(oldestOption).toBeDefined();
+			await act(async () => { clickEl(oldestOption); });
+			await flushAsync();
+
+			expect(notesCalls.some((p) => p.sinceId === '0')).toBe(true);
+
+			act(() => {
+				window.history.replaceState({ pakkiKey: '/notes/n-ord-05#detail', pakkiNavIdx: 2 }, '');
+				tb.emitSnapshot({ fullPath: '/notes/n-ord-05' });
+				root.render(createElement('div', null, 'detail'));
+			});
+
+			const callsBeforeBack = notesCalls.length;
+			act(() => {
+				window.history.replaceState({ pakkiKey: profileKey, pakkiNavIdx: 1 }, '');
+				tb.emitSnapshot({ fullPath: '/@aliceorder/notes' });
+				root.render(withProviders(
+					createElement(PakkiUserPage, { acct: 'aliceorder', page: 'notes', savedProfiles }),
+					{ bridge: tb.bridge },
+				));
+			});
+			await flushAsync();
+
+			expect(notesCalls.length).toBe(callsBeforeBack);
+			expect(findActiveSortCombobox()?.textContent).toMatch(/oldest/i);
+
+			const loadMoreBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('[data-pakki-infinite-sentinel] button'))
+				.find((b) => !b.closest('[inert]'));
+			expect(loadMoreBtn).toBeDefined();
+			await act(async () => { clickEl(loadMoreBtn); });
+			await flushAsync();
+
+			expect(notesCalls.at(-1)?.sinceId).toBe('n-ord-10');
+			const activeVirtualList = Array.from(host.querySelectorAll<HTMLElement>('[data-virtual-list]'))
+				.find((el) => !el.closest('[inert]'));
+			expect(activeVirtualList?.getAttribute('data-total-items')).toBe('11');
+			expect(getPakkiNote('n-ord-11')?.text).toBe('Oldest post 11 after Back');
+		} finally {
+			window.history.replaceState(prevState, '');
+		}
+	});
 });
