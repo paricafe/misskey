@@ -4,7 +4,7 @@
  */
 
 import { lang, version } from '@@/js/config.js';
-import { tryColdBootSwAutoUpgrade, watchAndPromoteMatchingWaitingSw } from '@@/js/sw-update.js';
+import { watchAndPromoteMatchingWaitingSw } from '@@/js/sw-update.js';
 import { recordTelemetryCounter } from '@@/js/telemetry/index.js';
 import { suggestReload } from '@/utility/reload-suggest.js';
 
@@ -25,7 +25,6 @@ export async function initializeSw() {
 			}
 			if (data.type !== 'order' || data.order !== 'suggestReload') return;
 			if (typeof data.version !== 'string' || data.version !== version) {
-				if (typeof data.version === 'string' && tryColdBootSwAutoUpgrade(data.version)) return;
 				const target = typeof data.version === 'string' && data.version.length > 0 ? data.version : '__unknown__';
 				if (lastNotifiedSkewVersion === target) return;
 				lastNotifiedSkewVersion = target;

@@ -30,7 +30,7 @@ import { htmlToPlainText } from '@/misc/html-to-plain-text.js';
 import { FeedService } from './FeedService.js';
 import { UrlPreviewService } from './UrlPreviewService.js';
 import { ClientLoggerService } from './ClientLoggerService.js';
-import { HtmlTemplateService } from './HtmlTemplateService.js';
+import { HtmlTemplateService, matchesIfNoneMatch } from './HtmlTemplateService.js';
 import { BasePage } from './views/base.js';
 import { UserPage } from './views/user.js';
 import { NotePage } from './views/note.js';
@@ -377,14 +377,24 @@ export class ClientServerService {
 			);
 		};
 
-		const renderBase = (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) =>
-			renderPage(reply, common => BasePage({
+		const renderBase = async (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) => {
+			if (!hasPwaHandoffParam(reply.request) && Object.keys(data).length === 0) {
+				const shell = await this.htmlTemplateService.getCachedBaseShell();
+				reply.header('Cache-Control', 'public, no-cache');
+				reply.header('ETag', shell.etag);
+				if (matchesIfNoneMatch(reply.request?.headers['if-none-match'], shell.etag)) {
+					return await reply.code(304).send();
+				}
+				return await HtmlTemplateService.replyHtml(reply, shell.html);
+			}
+			return await renderPage(reply, common => BasePage({
 				img: this.meta.bannerUrl ?? undefined,
 				title: this.meta.name ?? 'Misskey',
 				desc: this.meta.description == null ? undefined : htmlToPlainText(this.meta.description),
 				...common,
 				...data,
 			}));
+		};
 
 		const renderProfiled = async (
 			reply: FastifyReply,
@@ -563,6 +573,17 @@ export class ClientServerService {
 		fastify.get('/embed/*', (_req, reply) => {
 			reply.removeHeader('X-Frame-Options');
 			return renderEmbed(reply);
+		});
+
+		fastify.get('/_boot_shell_', async (request, reply) => {
+			reply.header('Cache-Control', 'private, no-cache, must-revalidate');
+			reply.header('X-Robots-Tag', 'noindex');
+			const shell = await this.htmlTemplateService.getCachedBaseShell();
+			reply.header('ETag', shell.etag);
+			if (matchesIfNoneMatch(request.headers['if-none-match'], shell.etag)) {
+				return await reply.code(304).send();
+			}
+			return await HtmlTemplateService.replyHtml(reply, shell.html);
 		});
 
 		fastify.get('/_info_card_', (_req, reply) => {

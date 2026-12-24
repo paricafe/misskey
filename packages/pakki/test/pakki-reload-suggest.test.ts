@@ -17,7 +17,6 @@ describe('Pakki runtime module failures', () => {
 		stop = null;
 		dismissReloadSuggestion();
 		resetSwOrderListenerForTests();
-		delete (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: unknown }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__;
 		Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
 		vi.restoreAllMocks();
 	});
@@ -55,7 +54,7 @@ describe('Pakki runtime module failures', () => {
 		expect(getReloadSuggested()).toBeNull();
 	});
 
-	it('suppresses version banner when cold-boot SW auto-upgrade claims the reload', async () => {
+	it('surfaces version banner once per skew version received from SW', async () => {
 		const listeners: Array<(ev: MessageEvent) => void> = [];
 		Object.defineProperty(window.navigator, 'serviceWorker', {
 			value: {
@@ -64,17 +63,14 @@ describe('Pakki runtime module failures', () => {
 			},
 			configurable: true,
 		});
-		const trySpy = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
-		(window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: (v: unknown) => boolean }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__ = trySpy;
 
 		initSwOrderListener();
 		listeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.99.0' } } as MessageEvent);
-		await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-		expect(trySpy).toHaveBeenCalledWith('2026.99.0');
-		expect(getReloadSuggested()).toBeNull();
-
-		listeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.99.0' } } as MessageEvent);
 		await vi.waitFor(() => expect(getReloadSuggested()).toBe('version'));
+		dismissReloadSuggestion();
+		listeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.99.0' } } as MessageEvent);
+		await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+		expect(getReloadSuggested()).toBeNull();
 	});
 
 	it('activates waiting SW before reloading on controllerchange or timeout fallback', async () => {

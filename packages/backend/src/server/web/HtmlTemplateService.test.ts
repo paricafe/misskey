@@ -9,7 +9,7 @@ import * as path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ClientServerService } from './ClientServerService.js';
-import { HtmlTemplateService } from './HtmlTemplateService.js';
+import { HtmlTemplateService, matchesIfNoneMatch } from './HtmlTemplateService.js';
 import { BasePage } from './views/base.js';
 import { BaseEmbed } from './views/base-embed.js';
 
@@ -380,6 +380,180 @@ describe('HtmlTemplateService', () => {
 			expect(unhashedRes.statusCode).toBe(200);
 			expect(unhashedRes.headers['cache-control']).toBe('public, max-age=604800');
 		} finally {
+			await fastify.close();
+		}
+	});
+
+	test('serves cached /_boot_shell_ and / with strong/weak ETag 304 and invalidates on meta or internal events', async () => {
+		const { rootDir } = await createFixture();
+		await Promise.all([
+			fs.mkdir(path.join(rootDir, 'packages/backend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'packages/frontend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_frontend_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_sw_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/tarball'), { recursive: true }),
+		]);
+
+		const config = {
+			rootDir,
+			version: '2026.12.0',
+			url: 'https://example.com',
+			host: 'example.com',
+			frontendManifestExists: true,
+			frontendEmbedManifestExists: true,
+			pakkiManifestExists: true,
+		};
+		const meta: Record<string, unknown> = {
+			name: 'Test Alpha',
+			federation: 'all',
+			manifestJsonOverride: '',
+			ugcVisibilityForVisitor: 'all',
+		};
+		let adRev = 0;
+		const packDetailed = vi.fn().mockImplementation(async () => ({
+			version: '2026.12.0',
+			name: meta.name,
+			ads: adRev === 0 ? [] : [{ id: `ad-${adRev}` }],
+		}));
+		const listeners = new Map<string, (channel: string, raw: string) => void>();
+		const fakeRedisForSub = {
+			on: (event: string, cb: (channel: string, raw: string) => void) => {
+				listeners.set(event, cb);
+			},
+			off: (event: string) => {
+				listeners.delete(event);
+			},
+			subscribe: vi.fn(),
+			unsubscribe: vi.fn(),
+		};
+
+		const templateService = new HtmlTemplateService(
+			config as never,
+			meta as never,
+			{ packDetailed } as never,
+			fakeRedisForSub as never,
+		);
+		const clientServer = new ClientServerService(
+			config as never,
+			meta as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			templateService,
+			{ logger: { info: vi.fn(), error: vi.fn() } } as never,
+		);
+
+		const fastify = Fastify();
+		await fastify.register(clientServer.createServer);
+		try {
+			expect(matchesIfNoneMatch('"abc"', '"abc"')).toBe(true);
+			expect(matchesIfNoneMatch('W/"abc"', '"abc"')).toBe(true);
+			expect(matchesIfNoneMatch('"other", W/"abc"', '"abc"')).toBe(true);
+			expect(matchesIfNoneMatch('*', '"abc"')).toBe(true);
+			expect(matchesIfNoneMatch('"xyz"', '"abc"')).toBe(false);
+			expect(matchesIfNoneMatch(undefined, '"abc"')).toBe(false);
+
+			const firstShell = await fastify.inject({ method: 'GET', url: '/_boot_shell_' });
+			expect(firstShell.statusCode).toBe(200);
+			expect(firstShell.headers['cache-control']).toBe('private, no-cache, must-revalidate');
+			expect(firstShell.headers['x-robots-tag']).toBe('noindex');
+			const etag = firstShell.headers['etag'];
+			expect(typeof etag).toBe('string');
+			expect(packDetailed).toHaveBeenCalledTimes(1);
+
+			const secondShellStrong = await fastify.inject({
+				method: 'GET',
+				url: '/_boot_shell_',
+				headers: { 'if-none-match': etag },
+			});
+			expect(secondShellStrong.statusCode).toBe(304);
+			expect(secondShellStrong.body).toBe('');
+			expect(secondShellStrong.headers['etag']).toBe(etag);
+			expect(packDetailed).toHaveBeenCalledTimes(1);
+
+			const secondShellWeak = await fastify.inject({
+				method: 'GET',
+				url: '/_boot_shell_',
+				headers: { 'if-none-match': `W/${etag}` },
+			});
+			expect(secondShellWeak.statusCode).toBe(304);
+			expect(secondShellWeak.body).toBe('');
+			expect(packDetailed).toHaveBeenCalledTimes(1);
+
+			const root304 = await fastify.inject({
+				method: 'GET',
+				url: '/',
+				headers: { 'if-none-match': `W/${etag}` },
+			});
+			expect(root304.statusCode).toBe(304);
+			expect(root304.headers['cache-control']).toBe('public, no-cache');
+			expect(packDetailed).toHaveBeenCalledTimes(1);
+
+			const ticket = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
+			const handoffRes = await fastify.inject({
+				method: 'GET',
+				url: `/?pwa_handoff=${ticket}`,
+				headers: { 'if-none-match': etag },
+			});
+			expect(handoffRes.statusCode).toBe(200);
+			expect(handoffRes.headers['cache-control']).toBe('no-store, private');
+			expect(packDetailed).toHaveBeenCalledTimes(2);
+
+			meta.name = 'Test Beta';
+			const updatedShell = await fastify.inject({
+				method: 'GET',
+				url: '/_boot_shell_',
+				headers: { 'if-none-match': etag },
+			});
+			expect(updatedShell.statusCode).toBe(200);
+			expect(updatedShell.body).toContain('Test Beta');
+			const updatedEtag = updatedShell.headers['etag'];
+			expect(updatedEtag).not.toBe(etag);
+			expect(packDetailed).toHaveBeenCalledTimes(3);
+
+			adRev = 1;
+			templateService.invalidateBaseShellCache();
+			const afterAdInvalidation = await fastify.inject({
+				method: 'GET',
+				url: '/_boot_shell_',
+				headers: { 'if-none-match': updatedEtag },
+			});
+			expect(afterAdInvalidation.statusCode).toBe(200);
+			expect(afterAdInvalidation.body).toContain('ad-1');
+			expect(packDetailed).toHaveBeenCalledTimes(4);
+
+			adRev = 2;
+			const onMessage = listeners.get('message');
+			expect(onMessage).toBeTypeOf('function');
+			onMessage?.('misskey', JSON.stringify({ channel: 'internal', message: { type: 'adUpdated', body: {} } }));
+			const afterRedisAd = await fastify.inject({
+				method: 'GET',
+				url: '/_boot_shell_',
+				headers: { 'if-none-match': afterAdInvalidation.headers['etag'] },
+			});
+			expect(afterRedisAd.statusCode).toBe(200);
+			expect(afterRedisAd.body).toContain('ad-2');
+			expect(packDetailed).toHaveBeenCalledTimes(5);
+		} finally {
+			templateService.dispose();
 			await fastify.close();
 		}
 	});

@@ -11,7 +11,6 @@ import {
 	invalidateTimelineSnapshotSession,
 } from '@@/js/timeline-snapshot-cache.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
-import { tryColdBootSwAutoUpgrade } from '@@/js/sw-update.js';
 import { recordTelemetryCounter } from '@@/js/telemetry/index.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
@@ -65,7 +64,6 @@ async function handleSwOrderMessage(data: {
 	if (isSigningOut()) return;
 	if (data.order === 'suggestReload') {
 		if (typeof data.version !== 'string' || data.version !== PAKKI_VERSION) {
-			if (typeof data.version === 'string' && tryColdBootSwAutoUpgrade(data.version)) return;
 			const target = typeof data.version === 'string' && data.version.length > 0 ? data.version : '__unknown__';
 			if (lastNotifiedSkewVersion === target) return;
 			lastNotifiedSkewVersion = target;

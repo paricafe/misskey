@@ -2,6 +2,8 @@ import * as fs from 'fs/promises';
 import url from 'node:url';
 import path from 'node:path';
 import { execa } from 'execa';
+import { minify } from 'vite';
+import { transform as transformCss } from 'lightningcss';
 import locales from 'i18n';
 import { LocaleInliner } from '../frontend-builder/locale-inliner.js'
 import { createLogger } from '../frontend-builder/logger';
@@ -38,9 +40,36 @@ async function buildAllLocale() {
 	}
 }
 
+async function minifyBootloaderAssets() {
+	const loaderDir = path.join(outputDir, 'loader');
+	const bootJsPath = path.join(loaderDir, 'boot.js');
+	const bootCssPath = path.join(loaderDir, 'style.css');
+	const [rawBootJs, rawBootCss] = await Promise.all([
+		fs.readFile(bootJsPath, 'utf8'),
+		fs.readFile(bootCssPath, 'utf8'),
+	]);
+	const minifiedJs = await minify('boot.js', rawBootJs, {
+		compress: true,
+		mangle: true,
+	});
+	if (minifiedJs.errors.length > 0) {
+		throw new Error(`Failed to minify loader/boot.js: ${minifiedJs.errors.map(err => err.message).join('; ')}`);
+	}
+	const minifiedCss = transformCss({
+		filename: 'style.css',
+		code: Buffer.from(rawBootCss, 'utf8'),
+		minify: true,
+	});
+	await Promise.all([
+		fs.writeFile(bootJsPath, minifiedJs.code, 'utf8'),
+		fs.writeFile(bootCssPath, minifiedCss.code.toString('utf8'), 'utf8'),
+	]);
+}
+
 async function build() {
 	await fs.rm(outputDir, { recursive: true, force: true });
 	await viteBuild();
+	await minifyBootloaderAssets();
 	await buildAllLocale();
 }
 

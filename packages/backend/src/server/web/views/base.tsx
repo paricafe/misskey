@@ -24,7 +24,7 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 	metaSlot?: Children;
 	ogSlot?: Children;
 }>>) {
-	const now = Date.now();
+	const now = props.now ?? Date.now();
 
 	const safeMetaJson = props.metaJson;
 	const safeClientCtxJson = props.clientCtxJson;

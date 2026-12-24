@@ -15,7 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { apiUrl, isSafeMode } from '@@/js/config.js';
 import { retryDynamicImport } from '@@/js/network.js';
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
-import { activateWaitingSwBeforeReload, registerColdBootSwAutoUpgradeCleanup } from '@@/js/sw-update.js';
+import { activateWaitingSwBeforeReload } from '@@/js/sw-update.js';
 import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
 import {
 	disposeExperienceTelemetry,
@@ -538,7 +538,6 @@ async function bootPakki(): Promise<void> {
 			timelineSrc: resolvePakkiTimelineSrc(bootTl.src),
 			rawFilter: bootTl.filter,
 		});
-		registerColdBootSwAutoUpgradeCleanup(() => clearPakkiBootTimelinePrefetch());
 	}
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);

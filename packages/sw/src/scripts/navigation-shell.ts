@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+export const BOOT_SHELL_ENDPOINT_PATH = '/_boot_shell_';
+export const BOOT_SHELL_CACHE_NAME = 'mk-boot-shell-v1';
+export const BOOT_SHELL_CACHE_KEY = '/__mk_boot_shell_v1__';
+export const BOOT_SHELL_ETAG_HEADER = 'x-mk-shell-etag';
 export const APP_SHELL_CACHE_KEY_V2 = '/__mk_app_shell_v2__';
 export const LEGACY_APP_SHELL_CACHE_KEY = '/__mk_app_shell__';
 export const APP_SHELL_HANDOFF_CACHE_NAME = 'mk-app-shell-handoff-v1';
-export const APP_SHELL_HANDOFF_CACHE_KEY = '/__mk_app_shell_handoff_v1__';
-export const APP_SHELL_HANDOFF_STAGED_AT_HEADER = 'x-mk-shell-staged-at';
-export const APP_SHELL_HANDOFF_TTL_MS = 15_000;
 export const SW_BYPASS_SEARCH_PARAM = '__mk_sw_bypass';
 export const SW_SHELL_HIT_META_TAG = '<meta name="mk-sw-shell" content="hit">';
 const SW_SHELL_HIT_META_RE = /<meta\s+name="mk-sw-shell"\s+content="hit"\s*\/?>/i;
@@ -28,6 +29,7 @@ export function injectSwShellHitMarker(html: string): string {
 const VERSION_DECLARATION_RE = /\bconst\s+VERSION\s*=\s*(['"])([^'"]+)\1/;
 const CLIENT_ENTRY_RE = /\bconst\s+CLIENT_ENTRY\s*=\s*(['"])([^'"]+)\1/;
 const PAKKI_ENTRY_RE = /\bconst\s+PAKKI_ENTRY\s*=\s*(['"])([^'"]+)\1/;
+const CHANNEL_HANDLE_RE = /^\/@ch_/i;
 
 const PRESERVED_APP_SHELL_HEADERS = [
 	'content-security-policy',
@@ -41,13 +43,14 @@ const PRESERVED_APP_SHELL_HEADERS = [
 ] as const;
 
 export const NON_SPA_PATH_PREFIXES = [
+	'/_boot_shell_',
+	'/_info_card_',
+	'/_sw_boot_prefetch_',
 	'/api/',
 	'/api-doc',
 	'/assets/',
 	'/auth/',
 	'/avatar/',
-	'/bios',
-	'/cli',
 	'/client-assets/',
 	'/embed/',
 	'/embed_vite/',
@@ -66,6 +69,7 @@ export const NON_SPA_PATH_PREFIXES = [
 	'/twemoji/',
 	'/twemoji-badge/',
 	'/url',
+	'/users/',
 	'/vite/',
 	'/.well-known/',
 ];
@@ -86,6 +90,9 @@ export function isEligibleForAppShellFallback(url: URL, expectedOrigin = globalT
 		|| pathname === '/manifest.json'
 		|| pathname === '/robots.txt'
 		|| pathname === '/opensearch.xml'
+		|| pathname === '/bios'
+		|| pathname === '/cli'
+		|| pathname === '/users'
 		|| pathname.endsWith('.rss')
 		|| pathname.endsWith('.atom')
 		|| pathname.endsWith('.json')
@@ -109,17 +116,24 @@ export function isCleanRootNavigation(url: URL, expectedOrigin = globalThis.loca
 		&& url.search === '';
 }
 
-export function isEligibleForInstantAppShell(
-	request: Pick<Request, 'method' | 'url'>,
-	expectedOrigin = globalThis.location.origin,
+export function isSsrContextDeepLinkPath(pathname: string): boolean {
+	return pathname.startsWith('/notes/')
+		|| pathname.startsWith('/@')
+		|| pathname.startsWith('/clips/');
+}
+
+export function isChannelHandleRedirectCandidate(pathname: string): boolean {
+	return CHANNEL_HANDLE_RE.test(pathname);
+}
+
+export function shouldValidateViaBootShellEndpoint(
+	url: URL,
+	options: { hasSignedInAccount: boolean; expectedOrigin?: string },
 ): boolean {
-	if (request.method !== 'GET') return false;
-	try {
-		const url = new URL(request.url, expectedOrigin);
-		return isCleanRootNavigation(url, expectedOrigin);
-	} catch {
-		return false;
-	}
+	if (!isEligibleForAppShellFallback(url, options.expectedOrigin)) return false;
+	if (isChannelHandleRedirectCandidate(url.pathname)) return false;
+	if (isSsrContextDeepLinkPath(url.pathname)) return options.hasSignedInAccount;
+	return true;
 }
 
 export function extractHtmlShellVersion(html: string): string | null {
@@ -130,10 +144,11 @@ export function extractHtmlShellVersion(html: string): string | null {
 export function validateCandidateAppShell(params: {
 	response: Pick<Response, 'status' | 'redirected' | 'type' | 'url' | 'headers'>;
 	html: string;
-	expectedVersion: string;
+	expectedVersion?: string;
 	expectedOrigin?: string;
+	skipUrlCheck?: boolean;
 }): AppShellValidationResult {
-	const { response, html, expectedVersion } = params;
+	const { response, html, expectedVersion, skipUrlCheck } = params;
 	const expectedOrigin = params.expectedOrigin ?? globalThis.location.origin;
 	if (response.status !== 200) {
 		return { ok: false, reason: 'status' };
@@ -145,10 +160,10 @@ export function validateCandidateAppShell(params: {
 	if (!contentType.toLowerCase().includes('text/html')) {
 		return { ok: false, reason: 'content-type' };
 	}
-	if (response.url) {
+	if (!skipUrlCheck && response.url) {
 		try {
 			const responseUrl = new URL(response.url, expectedOrigin);
-			if (!isCleanRootNavigation(responseUrl, expectedOrigin)) {
+			if (!isCleanRootNavigation(responseUrl, expectedOrigin) && responseUrl.pathname !== BOOT_SHELL_ENDPOINT_PATH) {
 				return { ok: false, reason: 'url' };
 			}
 		} catch {
@@ -162,7 +177,7 @@ export function validateCandidateAppShell(params: {
 	if (!detectedVersion || (!CLIENT_ENTRY_RE.test(html) && !PAKKI_ENTRY_RE.test(html))) {
 		return { ok: false, reason: 'missing-entry', detectedVersion };
 	}
-	if (detectedVersion !== expectedVersion) {
+	if (expectedVersion !== undefined && detectedVersion !== expectedVersion) {
 		return { ok: false, reason: 'version-skew', detectedVersion };
 	}
 	return { ok: true, version: detectedVersion };
@@ -172,6 +187,19 @@ export function pickPreservedAppShellHeaders(source: Headers): Record<string, st
 	const headers: Record<string, string> = {};
 	for (const name of PRESERVED_APP_SHELL_HEADERS) {
 		const value = source.get(name);
+		if (value != null && value.length > 0) {
+			headers[name] = value;
+		}
+	}
+	headers['content-type'] = 'text/html; charset=utf-8';
+	headers['cache-control'] = 'no-store';
+	return headers;
+}
+
+export function mergePreservedAppShellHeaders(cachedHeaders: Headers, freshHeaders: Headers): Record<string, string> {
+	const headers = pickPreservedAppShellHeaders(cachedHeaders);
+	for (const name of PRESERVED_APP_SHELL_HEADERS) {
+		const value = freshHeaders.get(name);
 		if (value != null && value.length > 0) {
 			headers[name] = value;
 		}

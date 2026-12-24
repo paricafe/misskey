@@ -3,28 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-type SwAutoUpgradeWindow = Window & {
-	__MISSKEY_SW_AUTO_UPGRADING__?: boolean;
-	__MISSKEY_ON_SW_AUTO_UPGRADE__?: (cb: () => void) => void;
-	__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: (detectedVersion: unknown) => boolean;
-};
-
-export function tryColdBootSwAutoUpgrade(detectedVersion: unknown): boolean {
-	if (typeof window === 'undefined') return false;
-	const win = window as SwAutoUpgradeWindow;
-	if (win.__MISSKEY_SW_AUTO_UPGRADING__ === true) return true;
-	if (typeof win.__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__ === 'function') {
-		return Boolean(win.__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__(detectedVersion));
-	}
-	return false;
-}
-
-export function registerColdBootSwAutoUpgradeCleanup(cb: () => void): void {
-	if (typeof window === 'undefined') return;
-	const win = window as SwAutoUpgradeWindow;
-	win.__MISSKEY_ON_SW_AUTO_UPGRADE__?.(cb);
-}
-
 export function watchAndPromoteMatchingWaitingSw(
 	registration: ServiceWorkerRegistration | null | undefined,
 	currentVersion: string,
