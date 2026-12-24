@@ -1,0 +1,157 @@
+packages/frontend/src/utility/clear-cache.ts
+  81ecd8c2afa0e22a 14,45
+packages/frontend/src/signout.ts
+  81ecd8c2afa0e22a 8-11,44,62
+packages/frontend/src/utility/misskey-api.ts
+  81ecd8c2afa0e22a 8-12,98-100,104-106
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  81ecd8c2afa0e22a 10-11,15-29,773-776,781,790,803-805,807,811-841,843,860-881,883-896,965,981-985,998-999,1015-1062,1064,1066-1109,1112-1120,1134
+packages/pakki/src/runtime/account-ops.ts
+  81ecd8c2afa0e22a 9-12,160,182
+packages/frontend-shared/js/timeline-snapshot-cache.ts
+  81ecd8c2afa0e22a 1-141,147-1250,1253-1258,1260-1293,1298-1307,1313-1314
+packages/pakki/test/pakki-timeline-snapshot.test.ts
+  81ecd8c2afa0e22a 1-423
+packages/pakki/src/core/pakki-warmup.ts
+  81ecd8c2afa0e22a 210-213
+packages/frontend/src/utility/route-warmup.ts
+  81ecd8c2afa0e22a 218-221
+packages/frontend-shared/js/mfm-renderer.ts
+  81ecd8c2afa0e22a 111-170
+packages/frontend/src/accounts.ts
+  81ecd8c2afa0e22a 12-15,86,358
+packages/frontend/test/unit/timeline-snapshot-cache.test.ts
+  81ecd8c2afa0e22a 1-789,828
+packages/pakki/src/runtime/api.ts
+  81ecd8c2afa0e22a 74,77
+packages/frontend/src/utility/timeline-cache.ts
+  81ecd8c2afa0e22a 20-25,27-42,47,272,294-321,323-334,345-422,424-439,443,468,481-482,484-488,491-499,530,672-673,804,866-873,1173-1182,1262-1265
+packages/pakki/src/core/entity-store.ts
+  81ecd8c2afa0e22a 51,89,92-98,234-235,286-290,362,468-470,550-557,593
+packages/pakki/src/runtime/session.ts
+  81ecd8c2afa0e22a 11-15,17,106-108,158,176-178,765,846
+packages/frontend-shared/js/warmup-scheduler.ts
+  81ecd8c2afa0e22a 56,283,286,923,929-945,948-951,977-978
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  81ecd8c2afa0e22a 11-15,249-250,263,272-278,485-487,843-845,847-849,862,920-929,964,1268-1408,1410-1427,1430-1462,1468,1483-1488,1508-1514,1520,1528,1535,1673,1682,1685-1686
+packages/frontend/src/utility/paginator.ts
+  81ecd8c2afa0e22a 11-14,203,223-230,285-289,616-619,676,685,687-689,693-696,712,716,741,746,1023-1165,1173-1177,1181-1224,1239-1248,1250-1262,1268-1278,1280-1298,1305-1308,1384-1386
+packages/pakki/src/mfm/mfm-context.ts
+  81ecd8c2afa0e22a 181-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "7f6ec7b4c1ee013d9f6cce93faca3c7ef12533b2",
+  "prompts": {
+    "81ecd8c2afa0e22a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a760-b736-7f01-9a01-cddd8c512713",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 3855,
+      "total_deletions": 221,
+      "accepted_lines": 3705,
+      "overriden_lines": 6,
+      "per_file_stats": {
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 232,
+          "deletions": 29,
+          "accepted_lines": 208,
+          "overriden_lines": 2
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 11,
+          "deletions": 1,
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 2,
+          "deletions": 34,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 15,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 300,
+          "deletions": 32,
+          "accepted_lines": 292
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 246,
+          "deletions": 42,
+          "accepted_lines": 210,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 260,
+          "deletions": 11,
+          "accepted_lines": 251,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/signout.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend-shared/js/warmup-scheduler.ts": {
+          "additions": 27,
+          "accepted_lines": 27
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "additions": 29,
+          "accepted_lines": 29
+        },
+        "packages/frontend-shared/js/mfm-renderer.ts": {
+          "additions": 60,
+          "accepted_lines": 60
+        },
+        "packages/frontend/src/accounts.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/runtime/account-ops.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 798,
+          "deletions": 8,
+          "accepted_lines": 790
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 1361,
+          "deletions": 62,
+          "accepted_lines": 1297,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/mfm/mfm-context.ts": {
+          "additions": 62,
+          "accepted_lines": 62
+        },
+        "packages/frontend/src/utility/clear-cache.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/core/pakki-warmup.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/utility/route-warmup.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/test/pakki-timeline-snapshot.test.ts": {
+          "additions": 424,
+          "deletions": 1,
+          "accepted_lines": 423
+        }
+      }
+    }
+  }
+}
