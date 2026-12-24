@@ -52,6 +52,7 @@ export type PakkiEmojiPickerCurrentUser = {
 
 export type PakkiEmojiPickerRuntime = {
 	customEmojis: readonly Misskey.entities.EmojiSimple[];
+	ensureCustomEmojis?: () => Promise<readonly Misskey.entities.EmojiSimple[]> | void;
 	additionalUnicodeEmojiIndexes?: Record<string, Record<string, string[]>>;
 	pinnedEmojisForMain?: readonly string[];
 	pinnedEmojisForReaction?: readonly string[];

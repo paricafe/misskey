@@ -1030,7 +1030,6 @@ function TimelinePane({
 			|| hadResumeForKeyRef.current
 			|| paneStatusRef.current === 'settled'
 			|| paneStatusRef.current === 'resumed'
-			|| bgPrewarmInFlightRef.current
 			|| !canUseTimelineSnapshotStorage()
 			|| !isEligibleTimelineSnapshotFeed(feed.key, signedIn)
 		) {
@@ -1055,7 +1054,6 @@ function TimelinePane({
 					|| hadResumeForKeyRef.current
 					|| paneStatusRef.current === 'settled'
 					|| paneStatusRef.current === 'resumed'
-					|| bgPrewarmInFlightRef.current
 				) {
 					return;
 				}
@@ -1070,6 +1068,10 @@ function TimelinePane({
 						canFetchOlder: snapshot.canFetchOlder,
 						rawOldestCursor: snapshot.rawOldestCursor,
 					});
+					if (bgPrewarmInFlightRef.current) {
+						bgPrewarmInFlightRef.current = false;
+						cancelPakkiWarmup(bgPrewarmId);
+					}
 					snapshotCheckingRef.current = false;
 					confirmedScopeRef.current = null;
 					const curVer = getPakkiTimelineCacheVersion();

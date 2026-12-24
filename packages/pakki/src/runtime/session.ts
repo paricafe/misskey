@@ -594,8 +594,11 @@ export async function hydrateCachedCustomEmojis(): Promise<boolean> {
 	return hasAuthoritativeEmojiCatalog && customEmojisList.length > 0;
 }
 
-export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.entities.EmojiSimple[]> {
-	if (!force && emojisHydrated && hasAuthoritativeEmojiCatalog && customEmojisList.length > 0 && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+export async function fetchCustomEmojisIfNeeded(
+	force = false,
+	options?: { foreground?: boolean },
+): Promise<Misskey.entities.EmojiSimple[]> {
+	if (!force && emojisHydrated && hasAuthoritativeEmojiCatalog && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
 		return customEmojisList;
 	}
 	if (!force && refreshEmojisInFlight) return refreshEmojisInFlight;
@@ -609,7 +612,7 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 			let cachedEtag: string | null = null;
 			if (!force) {
 				cachedEtag = await hydrateCustomEmojisStorageOnly();
-				if (hasAuthoritativeEmojiCatalog && customEmojisList.length > 0 && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+				if (hasAuthoritativeEmojiCatalog && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
 					return customEmojisList;
 				}
 			}
@@ -623,7 +626,7 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 					credentials: 'omit',
 					cache: force ? 'reload' : sendEtag ? 'no-cache' : 'default',
 					...(sendEtag ? { headers: { 'If-None-Match': sendEtag } } : {}),
-					priority: 'low',
+					priority: options?.foreground ? 'auto' : 'low',
 				},
 				BACKGROUND_API_TIMEOUT_MS,
 				(input, init) => window.fetch(input, init),

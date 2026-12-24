@@ -321,6 +321,14 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		}
 	}, [resetKey, resetRandomEmojis]);
 
+	const requestedEmojiCatalogRef = useRef(false);
+	useEffect(() => {
+		if (runtime.customEmojis.length === 0 && !requestedEmojiCatalogRef.current) {
+			requestedEmojiCatalogRef.current = true;
+			void runtime.ensureCustomEmojis?.();
+		}
+	}, [runtime.customEmojis.length, runtime.ensureCustomEmojis]);
+
 	useEffect(() => {
 		if (showRandomSection && !randomUsingCustomPool && runtime.customEmojis.length > 0 && randomFadeLeft === 0) {
 			const pool = buildPakkiRandomEmojiPool({

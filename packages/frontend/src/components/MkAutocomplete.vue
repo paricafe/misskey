@@ -56,7 +56,7 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { store } from '@/store.js';
 import { i18n } from '@/i18n.js';
 import { miLocalStorage } from '@/local-storage.js';
-import { customEmojis } from '@/custom-emojis.js';
+import { customEmojis, ensureCustomEmojisCatalog } from '@/custom-emojis.js';
 import { searchEmoji, searchEmojiExact } from '@/utility/search-emoji.js';
 import { prefer } from '@/preferences.js';
 
@@ -199,6 +199,23 @@ const zIndex = os.claimZIndex('high');
 const REMOTE_SEARCH_DEBOUNCE_MS = 150;
 let remoteSearchTimer: number | null = null;
 let requestSeq = 0;
+let isMounted = false;
+let isUnmounted = false;
+
+watch(() => props.type, (currentType) => {
+	if (currentType === 'emoji' && customEmojis.value.length === 0) {
+		void ensureCustomEmojisCatalog().catch(() => {});
+	}
+}, { immediate: true });
+
+watch(emojiDb, () => {
+	if (!isMounted || isUnmounted || props.type !== 'emoji') return;
+	nextTick(() => {
+		if (!isUnmounted && props.type === 'emoji') {
+			exec();
+		}
+	});
+});
 
 function cancelPendingRemoteSearch() {
 	if (remoteSearchTimer != null) {
@@ -462,6 +479,7 @@ onUpdated(() => {
 });
 
 onMounted(() => {
+	isMounted = true;
 	setPosition();
 
 	props.textarea.addEventListener('keydown', onKeydown);
@@ -480,6 +498,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+	isUnmounted = true;
 	cancelPendingRemoteSearch();
 	props.textarea.removeEventListener('keydown', onKeydown);
 

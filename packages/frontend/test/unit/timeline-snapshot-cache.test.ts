@@ -871,4 +871,92 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(afterSyncFlush?.notes?.[0]?.id).toBe('n12');
 		expect(afterSyncFlush?.notes?.[0]?.text).toBe('flushed-sync');
 	});
+
+	test('setActive immediately hydrates 0-RTT snapshot and cancels in-flight background prewarm, and joins when no snapshot exists', async () => {
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const cancelPrewarmTask = vi.fn();
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+			cancelPrewarmTask,
+		});
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'local',
+			filterSig: '1|1|0',
+			notes: [makeNote('l10', { text: 'cached-local' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'l10',
+			mfmAsts: [],
+		});
+
+		const bgLocal = Promise.withResolvers<Misskey.entities.Note[]>();
+		const catchUpLocal = Promise.withResolvers<Misskey.entities.Note[]>();
+		const bgSocial = Promise.withResolvers<Misskey.entities.Note[]>();
+		let bgLocalAborted = false;
+		let localCalls = 0;
+		let socialCalls = 0;
+		vi.mocked(misskeyApi).mockImplementation((endpoint, _data, _token, signal, options) => {
+			if (endpoint === 'notes/local-timeline') {
+				localCalls += 1;
+				if (options?.priority === 'low') {
+					return new Promise((resolve, reject) => {
+						signal?.addEventListener('abort', () => {
+							bgLocalAborted = true;
+							reject(new DOMException('Aborted', 'AbortError'));
+						}, { once: true });
+						void bgLocal.promise.then(resolve);
+					}) as never;
+				}
+				return catchUpLocal.promise as never;
+			}
+			if (endpoint === 'notes/hybrid-timeline') {
+				socialCalls += 1;
+				return bgSocial.promise as never;
+			}
+			return Promise.resolve([]) as never;
+		});
+
+		pool.setViewActive(true);
+		const localEntry = pool.getEntry('local');
+		const localBgPromise = localEntry.ensureInitialized({ background: true });
+		await Promise.resolve();
+		expect(localCalls).toBe(1);
+
+		pool.setActive('local');
+		await vi.waitFor(() => {
+			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l10']);
+		});
+		expect(cancelPrewarmTask).toHaveBeenCalledWith('timeline:tab:local');
+		expect(bgLocalAborted).toBe(true);
+
+		catchUpLocal.resolve([makeNote('l11', { text: 'fresh-local' }), makeNote('l10', { text: 'cached-local' })]);
+		await vi.waitFor(() => {
+			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l11', 'l10']);
+		});
+		await localBgPromise;
+
+		const socialEntry = pool.getEntry('social');
+		const socialBgPromise = socialEntry.ensureInitialized({ background: true });
+		await Promise.resolve();
+		pool.setActive('social');
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(socialCalls).toBe(1);
+		bgSocial.resolve([makeNote('s10', { text: 'social-in-flight' })]);
+		await socialBgPromise;
+		await vi.waitFor(() => {
+			expect(socialEntry.paginator.items.value.map((n) => n.id)).toEqual(['s10']);
+		});
+		pool.disposeAll();
+	});
 });

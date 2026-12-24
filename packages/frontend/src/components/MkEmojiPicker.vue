@@ -201,7 +201,7 @@ import { isTouchUsing } from '@/utility/touch.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import { i18n } from '@/i18n.js';
 import { store } from '@/store.js';
-import { customEmojiFolderRoot, customEmojiNamesByCategory, customEmojis, customEmojisMap } from '@/custom-emojis.js';
+import { customEmojiFolderRoot, customEmojiNamesByCategory, customEmojis, customEmojisMap, ensureCustomEmojisCatalog } from '@/custom-emojis.js';
 import { $i } from '@/i.js';
 import { checkReactionPermissions } from '@/utility/check-reaction-permissions.js';
 import { prefer } from '@/preferences.js';
@@ -477,6 +477,9 @@ let searchTimer: number | undefined;
 let pendingSearchQuery: string | null = null;
 
 function executeSearch(queryText: string) {
+	if (searchTimer !== undefined) {
+		window.clearTimeout(searchTimer);
+	}
 	pendingSearchQuery = null;
 	searchTimer = undefined;
 	const newQ = queryText.replace(/:/g, '').toLowerCase();
@@ -659,6 +662,9 @@ watch([emojiPickerShowRandom, () => props.targetNote?.id], () => {
 });
 
 watch(customEmojis, (next) => {
+	if (pendingSearchQuery !== null || q.value !== '') {
+		executeSearch(pendingSearchQuery ?? q.value);
+	}
 	if (emojiPickerShowRandom.value && !randomUsingCustomPool && next.length > 0 && randomFadeLeft.value === 0) {
 		const pool = buildRandomEmojiPool({
 			customEmojis: next,
@@ -801,6 +807,9 @@ function settings() {
 }
 
 onMounted(() => {
+	if (customEmojis.value.length === 0) {
+		void ensureCustomEmojisCatalog().catch(() => {});
+	}
 	if (props.active) {
 		localSessionToken = ensureClassicPickerSessionOpen();
 		resetRandomEmojis();

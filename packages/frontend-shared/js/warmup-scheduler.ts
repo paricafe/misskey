@@ -97,6 +97,8 @@ type TaskRecord = {
 	allowOnSaveData: boolean;
 	interTaskDelayMs: number;
 	promotedToIntent: boolean;
+	directPress: boolean;
+	slotBucket: 'none' | 'press' | 'hover' | 'idle-network' | 'idle-cpu';
 	status: 'queued' | 'running';
 	order: number;
 	controller: AbortController;
@@ -299,7 +301,9 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 		}
 	};
 
-	let intentInFlight = 0;
+	let pressInFlight = 0;
+	let hoverInFlight = 0;
+	const getIntentInFlight = () => pressInFlight + hoverInFlight;
 	let idleNetworkInFlight = false;
 	let idleCpuRunning = false;
 	let idleNetworkCooldownUntil = 0;
@@ -344,7 +348,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 	};
 
 	const canRunIdleTask = (rec: TaskRecord): boolean => {
-		if (!isDocumentVisible() || !bootReady || intentInFlight > 0 || isUserActive()) {
+		if (!isDocumentVisible() || !bootReady || getIntentInFlight() > 0 || isUserActive()) {
 			return false;
 		}
 		if (hasRunnableIntentTask()) {
@@ -371,7 +375,8 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			if (
 				chosen === null
 				|| rec.priority < chosen.priority
-				|| (rec.priority === chosen.priority && rec.order < chosen.order)
+				|| (rec.priority === chosen.priority && rec.directPress !== chosen.directPress && rec.directPress)
+				|| (rec.priority === chosen.priority && rec.directPress === chosen.directPress && rec.order < chosen.order)
 			) {
 				chosen = rec;
 			}
@@ -442,30 +447,36 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			return rec.inFlight;
 		}
 		rec.status = 'running';
-		const countedAsIntent = runAsIntent;
-		const countedAsIdleNetwork = !runAsIntent && rec.resource === 'network';
-		const countedAsIdleCpu = !runAsIntent && rec.resource === 'cpu';
 		const signal = rec.controller.signal;
-
-		if (countedAsIntent) {
-			intentInFlight += 1;
-		} else if (countedAsIdleNetwork) {
+		if (runAsIntent && rec.directPress) {
+			rec.slotBucket = 'press';
+			pressInFlight += 1;
+		} else if (runAsIntent) {
+			rec.slotBucket = 'hover';
+			hoverInFlight += 1;
+		} else if (rec.resource === 'network') {
+			rec.slotBucket = 'idle-network';
 			idleNetworkInFlight = true;
-		} else if (countedAsIdleCpu) {
+		} else if (rec.resource === 'cpu') {
+			rec.slotBucket = 'idle-cpu';
 			idleCpuRunning = true;
 		}
 
 		const releaseSlot = () => {
 			if (rec.slotReleased) return;
 			rec.slotReleased = true;
-			if (countedAsIntent) {
-				intentInFlight = Math.max(0, intentInFlight - 1);
-			} else if (countedAsIdleNetwork) {
+			const bucket = rec.slotBucket;
+			rec.slotBucket = 'none';
+			if (bucket === 'press') {
+				pressInFlight = Math.max(0, pressInFlight - 1);
+			} else if (bucket === 'hover') {
+				hoverInFlight = Math.max(0, hoverInFlight - 1);
+			} else if (bucket === 'idle-network') {
 				idleNetworkInFlight = false;
 				if (rec.interTaskDelayMs > 0) {
 					idleNetworkCooldownUntil = Date.now() + rec.interTaskDelayMs;
 				}
-			} else if (countedAsIdleCpu) {
+			} else if (bucket === 'idle-cpu') {
 				idleCpuRunning = false;
 				if (rec.interTaskDelayMs > 0) {
 					idleCpuCooldownUntil = Date.now() + rec.interTaskDelayMs;
@@ -501,9 +512,19 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 
 	const drainIntent = () => {
 		if (disposed || !isDocumentVisible()) return;
-		while (intentInFlight < maxIntentConcurrency) {
+		while (pressInFlight < maxIntentConcurrency) {
 			const next = pickNextTask((rec) => (
 				rec.lane === 'intent'
+				&& rec.directPress
+				&& (rec.resource === 'cpu' || !isNavigatorOffline())
+			));
+			if (!next) break;
+			void startRecord(next, true);
+		}
+		while (getIntentInFlight() < maxIntentConcurrency) {
+			const next = pickNextTask((rec) => (
+				rec.lane === 'intent'
+				&& !rec.directPress
 				&& (rec.resource === 'cpu' || !isNavigatorOffline())
 			));
 			if (!next) break;
@@ -584,7 +605,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 	const scheduleAll = () => {
 		if (disposed) return;
 		drainIntent();
-		if (intentInFlight > 0 || hasRunnableIntentTask()) {
+		if (getIntentInFlight() > 0 || hasRunnableIntentTask()) {
 			clearIdleSchedules();
 			return;
 		}
@@ -634,7 +655,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 		hoverTimers.delete(id);
 	};
 
-	const upsertRecord = (spec: WarmupTaskSpec, promotedToIntent = false): TaskRecord | null => {
+	const upsertRecord = (spec: WarmupTaskSpec, promotedToIntent = false, directPress = false): TaskRecord | null => {
 		if (disposed || !spec.id) return null;
 		if (spec.mode === 'once' && completedOnceIds.has(spec.id)) return null;
 
@@ -655,8 +676,11 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 					existing.lane = 'intent';
 					existing.priority = 0;
 					existing.promotedToIntent = true;
+					if (directPress) existing.directPress = true;
 				} else if (existing.lane === lane && priority < existing.priority) {
 					existing.priority = priority;
+				} else if (directPress && existing.resource !== 'cpu') {
+					existing.directPress = true;
 				}
 				if (allowOnSaveData) existing.allowOnSaveData = true;
 			} else if (lane === 'intent' || promotedToIntent) {
@@ -677,6 +701,8 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			allowOnSaveData,
 			interTaskDelayMs,
 			promotedToIntent: promotedToIntent || lane === 'intent',
+			directPress: directPress && effectiveLane === 'intent',
+			slotBucket: 'none',
 			status: 'queued',
 			order: nextOrder++,
 			controller: new AbortController(),
@@ -732,7 +758,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 					finish(false);
 					return;
 				}
-				if (!isDocumentVisible() || isUserActive() || intentInFlight > 0) {
+				if (!isDocumentVisible() || isUserActive() || getIntentInFlight() > 0) {
 					timerId = window.setTimeout(trySchedule, 80);
 					return;
 				}
@@ -744,7 +770,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 							finish(false);
 							return;
 						}
-						if (!isDocumentVisible() || isUserActive() || intentInFlight > 0) {
+						if (!isDocumentVisible() || isUserActive() || getIntentInFlight() > 0) {
 							timerId = window.setTimeout(trySchedule, 80);
 							return;
 						}
@@ -758,7 +784,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 							finish(false);
 							return;
 						}
-						if (!isDocumentVisible() || isUserActive() || intentInFlight > 0) {
+						if (!isDocumentVisible() || isUserActive() || getIntentInFlight() > 0) {
 							timerId = window.setTimeout(trySchedule, 80);
 							return;
 						}
@@ -802,7 +828,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 				mode: 'repeatable',
 				resource: 'cpu',
 				run: async (signal) => {
-					const ownIntentWait = () => intentInFlight > 0;
+					const ownIntentWait = () => getIntentInFlight() > 0;
 					let index = 0;
 					while (index < spec.items.length) {
 						if (signal.aborted || disposed) return;
@@ -871,7 +897,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			}
 
 			ensureEnvironmentListeners();
-			const target = existing ?? (spec ? upsertRecord({ ...spec, id, lane: resource === 'cpu' ? 'idle' : 'intent', priority: resource === 'cpu' ? 1 : 0 }, true) : null);
+			const target = existing ?? (spec ? upsertRecord({ ...spec, id, lane: resource === 'cpu' ? 'idle' : 'intent', priority: resource === 'cpu' ? 1 : 0 }, true, resource !== 'cpu') : null);
 			if (!target) return Promise.resolve();
 
 			target.promotedToIntent = true;
@@ -888,7 +914,13 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 
 			target.lane = 'intent';
 			target.priority = 0;
+			target.directPress = true;
 			if (target.status === 'running' && target.inFlight) {
+				if (!target.slotReleased && target.slotBucket === 'hover') {
+					hoverInFlight = Math.max(0, hoverInFlight - 1);
+					pressInFlight += 1;
+					target.slotBucket = 'press';
+				}
 				return target.inFlight;
 			}
 			const waiter = resolveQueuedPromise(target);

@@ -5,6 +5,7 @@
 
 import { shallowRef, ref, watch } from 'vue';
 import { getEmojiPicker, loadEmojiPicker } from '@/utility/interactive-components.js';
+import { ensureCustomEmojisCatalog } from '@/custom-emojis.js';
 import { notifyClassicPickerClosed, notifyClassicPickerOpened } from '@/utility/emoji-warmup.js';
 import { popup } from '@/os.js';
 import { prefer } from '@/preferences.js';
@@ -29,6 +30,7 @@ class EmojiPicker {
 		onChosen?: (emoji: string) => void,
 		onClosed?: (superseded?: boolean) => void,
 	): void | Promise<void> {
+		void ensureCustomEmojisCatalog().catch(() => {});
 		const MkEmojiPickerDialog = getEmojiPicker();
 		if (!MkEmojiPickerDialog) {
 			const showId = ++this.pendingShowId;

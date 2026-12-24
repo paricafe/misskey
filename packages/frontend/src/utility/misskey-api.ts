@@ -56,7 +56,7 @@ export function misskeyApi<
 
 	const bodyText = JSON.stringify(payload);
 	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
-	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackPending = options?.silent !== true && !isBackground;
 
 	const execute = async (): Promise<_ResT> => {
@@ -136,7 +136,7 @@ export function misskeyApiGet<
 	const query = new URLSearchParams(data as any);
 	const queryStr = query.toString();
 	const url = queryStr ? `${apiUrl}/${endpoint}?${queryStr}` : `${apiUrl}/${endpoint}`;
-	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackPending = options?.silent !== true && !isBackground;
 
 	const execute = async (): Promise<_ResT> => {
@@ -202,7 +202,7 @@ export function misskeyApiGetConditional<
 	const query = new URLSearchParams(data as any);
 	const queryStr = query.toString();
 	const url = queryStr ? `${apiUrl}/${endpoint}?${queryStr}` : `${apiUrl}/${endpoint}`;
-	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackPending = options?.silent !== true && !isBackground;
 	const cleanEtag = typeof etag === 'string' && etag.trim().length > 0 ? etag.trim() : null;
 

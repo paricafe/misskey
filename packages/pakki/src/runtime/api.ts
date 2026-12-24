@@ -157,7 +157,7 @@ export async function pakkiApi<T = unknown>(
 
 	const bodyText = JSON.stringify(body);
 	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
-	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackForeground = options?.silent !== true && !isBackground;
 
 	const execute = async (): Promise<T> => {
@@ -252,7 +252,7 @@ export async function pakkiApiGet<T = unknown>(
 	}
 	const qs = query.toString();
 	const url = `${apiUrl}/${endpoint}${qs ? `?${qs}` : ''}`;
-	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackForeground = options?.silent !== true && !isBackground;
 
 	const execute = async (): Promise<T> => {
@@ -306,7 +306,7 @@ export async function pakkiApiGet<T = unknown>(
 	};
 
 	if (signal == null) {
-		return pakkiReadDeduplicator.run(`GET:${url}`, execute);
+		return pakkiReadDeduplicator.run(`GET:${url}:${trackForeground ? 'fg' : 'bg'}`, execute);
 	}
 	return execute();
 }

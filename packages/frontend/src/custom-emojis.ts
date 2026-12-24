@@ -166,7 +166,10 @@ const activeFetchMutations = new Set<EmojiMutation[]>();
 const preHydrationMutations: EmojiMutation[] = [];
 let hydrated = false;
 let hasAuthoritativeCatalog = false;
+let lastAuthoritativeFetchAt = 0;
 let cachedEmojisEtag: string | null = null;
+let inFlightCatalogFetch: Promise<void> | null = null;
+let cancelScheduledBootWarmup: (() => void) | null = null;
 
 function applyEmojiMutation(list: Misskey.entities.EmojiSimple[], mutation: EmojiMutation): Misskey.entities.EmojiSimple[] {
 	switch (mutation.type) {
@@ -267,7 +270,7 @@ export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
 	void del('emojisEtag').catch(() => {});
 }
 
-export async function fetchCustomEmojis(force = false) {
+async function performFetchCustomEmojis(force: boolean, foreground: boolean): Promise<void> {
 	const now = Date.now();
 	const mutations: EmojiMutation[] = [];
 	activeFetchMutations.add(mutations);
@@ -276,20 +279,31 @@ export async function fetchCustomEmojis(force = false) {
 	let nextEtag: string | null | undefined;
 	try {
 		if (force) {
-			const res = await misskeyApi('emojis', {});
+			const res = foreground
+				? await misskeyApi('emojis', {}, undefined, undefined, { priority: 'auto' })
+				: await misskeyApi('emojis', {});
 			nextEmojis = res.emojis;
 			nextEtag = null;
 		} else {
 			if (!hydrated) await customEmojisReady;
 			const lastFetchedAt = await get('lastEmojisFetchedAt');
 			const hasCachedCatalog = hasAuthoritativeCatalog && customEmojis.value.length > 0;
-			if (hasCachedCatalog && typeof lastFetchedAt === 'number' && (now - lastFetchedAt) < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+			if (
+				hasAuthoritativeCatalog
+				&& (
+					(customEmojis.value.length > 0 && typeof lastFetchedAt === 'number' && (now - lastFetchedAt) < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS)
+					|| (lastAuthoritativeFetchAt > 0 && (now - lastAuthoritativeFetchAt) < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS)
+				)
+			) {
 				return;
 			}
 			const sendEtag = hasCachedCatalog ? cachedEmojisEtag : null;
-			const res = await misskeyApiGetConditional('emojis', {}, sendEtag);
+			const res = foreground
+				? await misskeyApiGetConditional('emojis', {}, sendEtag, { priority: 'auto' })
+				: await misskeyApiGetConditional('emojis', {}, sendEtag);
 			if (res.notModified && hasCachedCatalog) {
 				hasAuthoritativeCatalog = true;
+				lastAuthoritativeFetchAt = now;
 				if (res.etag) cachedEmojisEtag = res.etag;
 				await Promise.all([
 					set('lastEmojisFetchedAt', now),
@@ -298,7 +312,9 @@ export async function fetchCustomEmojis(force = false) {
 				return;
 			}
 			if (res.notModified) {
-				const fullRes = await misskeyApiGetConditional('emojis', {}, null);
+				const fullRes = foreground
+					? await misskeyApiGetConditional('emojis', {}, null, { priority: 'auto' })
+					: await misskeyApiGetConditional('emojis', {}, null);
 				if (fullRes.notModified) return;
 				nextEmojis = fullRes.data.emojis;
 				nextEtag = fullRes.etag;
@@ -320,6 +336,7 @@ export async function fetchCustomEmojis(force = false) {
 	}
 
 	hasAuthoritativeCatalog = true;
+	lastAuthoritativeFetchAt = now;
 	cachedEmojisEtag = nextEtag ?? null;
 	customEmojis.value = nextEmojis;
 	try {
@@ -335,14 +352,40 @@ export async function fetchCustomEmojis(force = false) {
 	]);
 }
 
+export async function fetchCustomEmojis(force = false, options?: { foreground?: boolean }): Promise<void> {
+	if (force) {
+		return performFetchCustomEmojis(true, options?.foreground ?? true);
+	}
+	if (inFlightCatalogFetch != null) {
+		return inFlightCatalogFetch;
+	}
+	const run = performFetchCustomEmojis(false, Boolean(options?.foreground)).finally(() => {
+		if (inFlightCatalogFetch === run) {
+			inFlightCatalogFetch = null;
+		}
+	});
+	inFlightCatalogFetch = run;
+	return run;
+}
+
 export async function ensureCustomEmojisCatalog(): Promise<void> {
 	if (!hydrated) await customEmojisReady;
-	if (hasAuthoritativeCatalog && customEmojis.value.length > 0) return;
-	await fetchCustomEmojis();
+	if (
+		hasAuthoritativeCatalog
+		&& (customEmojis.value.length > 0 || (lastAuthoritativeFetchAt > 0 && (Date.now() - lastAuthoritativeFetchAt) < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS))
+	) {
+		return;
+	}
+	if (inFlightCatalogFetch == null && cancelScheduledBootWarmup != null) {
+		const cancel = cancelScheduledBootWarmup;
+		cancelScheduledBootWarmup = null;
+		cancel();
+	}
+	await fetchCustomEmojis(false, { foreground: true });
 }
 
 export async function fetchCustomEmojisForBoot(
-	scheduleWarmup?: (run: () => Promise<void>, options: { hasCachedCatalog: boolean }) => void,
+	scheduleWarmup?: (run: () => Promise<void>, options: { hasCachedCatalog: boolean }) => (() => void) | void,
 ): Promise<void> {
 	if (!hydrated) {
 		void customEmojisReady.then(() => fetchCustomEmojisForBoot(scheduleWarmup));
@@ -353,13 +396,20 @@ export async function fetchCustomEmojisForBoot(
 		void fetchCustomEmojis().catch(error => console.error('Failed to refresh emojis:', error));
 		return;
 	}
-	scheduleWarmup(async () => {
+	const cancel = scheduleWarmup(async () => {
+		cancelScheduledBootWarmup = null;
+		if (!hasCachedCatalog && hasAuthoritativeCatalog && customEmojis.value.length > 0) {
+			return;
+		}
 		try {
 			await fetchCustomEmojis();
 		} catch (error) {
 			console.error('Failed to refresh emojis:', error);
 		}
 	}, { hasCachedCatalog });
+	if (typeof cancel === 'function') {
+		cancelScheduledBootWarmup = cancel;
+	}
 }
 
 export function getCustomEmojiTags() {

@@ -107,10 +107,18 @@ describe('Pakki Unit 1B API, AsyncCache, and session safety', () => {
 
 	it('tracks non-background pakkiApiGet calls and isolates fg vs bg/deferIngest deduplication keys', async () => {
 		const emojisDeferred = createDeferred<Response>();
+		const fgEmojisDeferred = createDeferred<Response>();
 		const userDeferred = createDeferred<Response>();
-		const fetchSpy = vi.fn().mockImplementation((input: string | URL) => {
+		let emojiCalls = 0;
+		const fetchSpy = vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
 			const url = String(input);
-			if (url.includes('/emojis')) return emojisDeferred.promise;
+			if (url.includes('/emojis')) {
+				emojiCalls += 1;
+				if ((init as RequestInit & { priority?: string } | undefined)?.priority === 'auto') {
+					return fgEmojisDeferred.promise;
+				}
+				return emojisDeferred.promise;
+			}
 			if (url.includes('/users/show')) return userDeferred.promise;
 			return Promise.resolve(new Response(JSON.stringify([]), {
 				status: 200,
@@ -122,10 +130,18 @@ describe('Pakki Unit 1B API, AsyncCache, and session safety', () => {
 		const bgGet = pakkiApiGet('emojis');
 		expect(getPendingPakkiForegroundApiCount()).toBe(0);
 
-		const fgGet = pakkiApiGet('users/show', { username: 'alice' });
+		const fgEmojiGet = pakkiApiGet('emojis', {}, undefined, { priority: 'auto' });
 		expect(getPendingPakkiForegroundApiCount()).toBe(1);
+		expect(emojiCalls).toBe(2);
+
+		const fgGet = pakkiApiGet('users/show', { username: 'alice' });
+		expect(getPendingPakkiForegroundApiCount()).toBe(2);
 
 		emojisDeferred.resolve(new Response(JSON.stringify({ emojis: [] }), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+		fgEmojisDeferred.resolve(new Response(JSON.stringify({ emojis: [] }), {
 			status: 200,
 			headers: { 'Content-Type': 'application/json' },
 		}));
@@ -133,7 +149,7 @@ describe('Pakki Unit 1B API, AsyncCache, and session safety', () => {
 			status: 200,
 			headers: { 'Content-Type': 'application/json' },
 		}));
-		await Promise.all([bgGet, fgGet]);
+		await Promise.all([bgGet, fgEmojiGet, fgGet]);
 		expect(getPendingPakkiForegroundApiCount()).toBe(0);
 
 		fetchSpy.mockClear();

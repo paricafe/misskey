@@ -213,7 +213,7 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 						cache: 'no-cache',
 						signal,
 						...(options?.keepalive ? { keepalive: true } : {}),
-						...(isBackgroundMisskeyEndpoint(endpoint) || options?.priority === 'low'
+						...(options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint))
 							? { priority: 'low' }
 							: options?.priority
 								? { priority: options.priority }
@@ -254,7 +254,7 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 				if (v != null) query.set(k, String(v));
 			}
 			const qs = query.toString();
-			const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+			const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 			const res = await fetchWithRetry(
 				`${getOrigin()}/api/${endpoint}${qs ? `?${qs}` : ''}`,
 				{

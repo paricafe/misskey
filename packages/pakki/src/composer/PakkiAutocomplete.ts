@@ -134,6 +134,18 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 
 	const requestSeqRef = useRef(0);
 	const remoteTimerRef = useRef<number | null>(null);
+	const requestedEmojiCatalogRef = useRef(false);
+
+	useEffect(() => {
+		if (type !== 'emoji') {
+			requestedEmojiCatalogRef.current = false;
+			return;
+		}
+		if (emojiRuntime.customEmojis.length === 0 && !requestedEmojiCatalogRef.current) {
+			requestedEmojiCatalogRef.current = true;
+			void emojiRuntime.ensureCustomEmojis?.();
+		}
+	}, [emojiRuntime.customEmojis.length, emojiRuntime.ensureCustomEmojis, type]);
 
 	const clearRemoteTimer = useCallback(() => {
 		if (remoteTimerRef.current != null && typeof window !== 'undefined') {

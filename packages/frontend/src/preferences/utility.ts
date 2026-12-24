@@ -162,7 +162,7 @@ export async function cloudBackup(signal?: AbortSignal) {
 export async function listCloudBackups() {
 	const keys = await misskeyApi('i/registry/keys', {
 		scope: ['client', 'preferences', 'backups'],
-	});
+	}, undefined, undefined, { priority: 'auto' });
 
 	return keys.map(k => ({
 		name: k,

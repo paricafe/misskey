@@ -17,6 +17,7 @@ import type { PakkiPostFormRuntime } from '@/composer/composer-context.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
 import { PakkiPostFormProvider } from '@/composer/composer-context.js';
 import { copyPakkiClipboardText } from '@/core/runtime.js';
+import { cancelPakkiWarmup } from '@/core/pakki-warmup.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
 import { PakkiSettingsProvider } from '@/core/settings-context.js';
 import { PakkiDriveProvider, emitPakkiDriveEvent } from '@/drive/PakkiDriveProvider.js';
@@ -62,6 +63,7 @@ import {
 } from '@/runtime/preferences.js';
 import { navigateTo, subscribeRoute } from '@/runtime/router.js';
 import {
+	fetchCustomEmojisIfNeeded,
 	getAccount,
 	getCustomEmoji,
 	getCustomEmojis,
@@ -475,6 +477,10 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 
 		return {
 			customEmojis: getCustomEmojis(),
+			ensureCustomEmojis: () => {
+				cancelPakkiWarmup('boot:emojis-sync');
+				return fetchCustomEmojisIfNeeded(false, { foreground: true });
+			},
 			additionalUnicodeEmojiIndexes: getStoreVal('additionalUnicodeEmojiIndexes'),
 			pinnedEmojisForMain: pinnedMain,
 			pinnedEmojisForReaction: pinnedReaction,

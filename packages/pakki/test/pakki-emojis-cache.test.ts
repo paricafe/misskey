@@ -198,4 +198,39 @@ describe('Pakki custom emojis caching', () => {
 		await vi.waitFor(() => expect(idbStore.has('emojisEtag')).toBe(false));
 		fetchSpy.mockRestore();
 	});
+
+	test('uses auto priority for foreground catalog fetch instead of low background priority', async () => {
+		const fresh = [makeEmoji('fg')];
+		const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers({ etag: 'W/"etag-fg"' }),
+			json: async () => ({ emojis: fresh }),
+		} as unknown as Response);
+
+		const { fetchCustomEmojisIfNeeded } = await import('../src/runtime/session.js');
+		const list = await fetchCustomEmojisIfNeeded(false, { foreground: true });
+
+		expect(list).toEqual(fresh);
+		const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+		expect((init as RequestInit & { priority?: string }).priority).toBe('auto');
+		fetchSpy.mockRestore();
+	});
+
+	test('skips repeated foreground catalog fetches after an authoritative empty catalog response within TTL', async () => {
+		const fetchSpy = vi.spyOn(window, 'fetch').mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new Headers({ etag: 'W/"empty-fg"' }),
+			json: async () => ({ emojis: [] }),
+		} as unknown as Response);
+
+		const { fetchCustomEmojisIfNeeded } = await import('../src/runtime/session.js');
+		await fetchCustomEmojisIfNeeded(false, { foreground: true });
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+		await fetchCustomEmojisIfNeeded(false, { foreground: true });
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+		fetchSpy.mockRestore();
+	});
 });

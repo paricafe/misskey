@@ -273,4 +273,43 @@ describe('custom emoji bootstrap', () => {
 		await fetchCustomEmojis();
 		expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, null);
 	});
+
+	test('cancels queued boot warmup and deduplicates immediate foreground catalog fetch when opening emoji UI cold', async () => {
+		mocks.cache = [];
+		const cancelBoot = vi.fn();
+		const deferred = Promise.withResolvers<{ notModified: false; data: { emojis: Misskey.entities.EmojiSimple[] }; etag: string }>();
+		mocks.fetchConditional.mockReturnValueOnce(deferred.promise);
+		const scheduleWarmup = vi.fn((_run: () => Promise<void>, _options: { hasCachedCatalog: boolean }) => cancelBoot);
+
+		const { customEmojis, customEmojisReady, ensureCustomEmojisCatalog, fetchCustomEmojisForBoot } = await import('@/custom-emojis.js');
+		await customEmojisReady;
+		await fetchCustomEmojisForBoot(scheduleWarmup);
+		expect(scheduleWarmup).toHaveBeenCalledWith(expect.any(Function), { hasCachedCatalog: false });
+
+		const req1 = ensureCustomEmojisCatalog();
+		const req2 = ensureCustomEmojisCatalog();
+		await vi.waitFor(() => {
+			expect(mocks.fetchConditional).toHaveBeenCalledTimes(1);
+		});
+		expect(cancelBoot).toHaveBeenCalledOnce();
+		expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, null, { priority: 'auto' });
+
+		deferred.resolve({ notModified: false, data: { emojis: [emoji('https://example.com/fg.png')] }, etag: 'W/"fg-etag"' });
+		await Promise.all([req1, req2]);
+		expect(customEmojis.value).toEqual([emoji('https://example.com/fg.png')]);
+	});
+
+	test('skips repeated foreground catalog fetches after an authoritative empty catalog response within TTL', async () => {
+		mocks.cache = [];
+		mocks.fetchConditional.mockResolvedValueOnce({ notModified: false, data: { emojis: [] }, etag: 'W/"empty-etag"' });
+
+		const { customEmojis, customEmojisReady, ensureCustomEmojisCatalog } = await import('@/custom-emojis.js');
+		await customEmojisReady;
+		await ensureCustomEmojisCatalog();
+		expect(customEmojis.value).toEqual([]);
+		expect(mocks.fetchConditional).toHaveBeenCalledTimes(1);
+
+		await ensureCustomEmojisCatalog();
+		expect(mocks.fetchConditional).toHaveBeenCalledTimes(1);
+	});
 });

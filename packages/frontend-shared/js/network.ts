@@ -288,8 +288,6 @@ const BACKGROUND_ENDPOINTS: Record<string, true> = {
 	'i/claim-achievement': true,
 	'i/registry/get-all': true,
 	'i/registry/keys': true,
-	'i/registry/keys-with-type': true,
-	'i/registry/scopes-with-domain': true,
 };
 
 export function isIdempotentMisskeyReadEndpoint(endpoint: string): boolean {

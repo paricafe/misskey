@@ -610,4 +610,79 @@ describe('warmup-scheduler', () => {
 		expect(repeatCount).toBe(2);
 		scheduler.dispose();
 	});
+
+	it('starts direct prefetchOnPress immediately when hover tasks saturate maxIntentConcurrency and dequeues press ahead of hover', async () => {
+		const hover1 = createDeferred();
+		const hover2 = createDeferred();
+		const hover3 = createDeferred();
+		const press1 = createDeferred();
+		const press2 = createDeferred();
+		const press3 = createDeferred();
+		const started: string[] = [];
+		const scheduler = createWarmupScheduler({
+			initialDelayMs: 5000,
+			maxIntentConcurrency: 2,
+		});
+
+		scheduler.prefetchOnHover('hover-1', { mode: 'once', run: async () => { started.push('hover-1'); await hover1.promise; } }, 0);
+		scheduler.prefetchOnHover('hover-2', { mode: 'once', run: async () => { started.push('hover-2'); await hover2.promise; } }, 0);
+		scheduler.prefetchOnHover('hover-3', { mode: 'once', run: async () => { started.push('hover-3'); await hover3.promise; } }, 0);
+		await vi.advanceTimersByTimeAsync(0);
+		await Promise.resolve();
+		expect(started).toEqual(['hover-1', 'hover-2']);
+
+		const p1 = scheduler.prefetchOnPress('press-1', { mode: 'once', run: async () => { started.push('press-1'); await press1.promise; } });
+		const p2 = scheduler.prefetchOnPress('press-2', { mode: 'once', run: async () => { started.push('press-2'); await press2.promise; } });
+		const p3 = scheduler.prefetchOnPress('press-3', { mode: 'once', run: async () => { started.push('press-3'); await press3.promise; } });
+		await Promise.resolve();
+		expect(started).toEqual(['hover-1', 'hover-2', 'press-1', 'press-2']);
+
+		press1.resolve();
+		await p1;
+		await Promise.resolve();
+		expect(started).toEqual(['hover-1', 'hover-2', 'press-1', 'press-2', 'press-3']);
+
+		press2.resolve();
+		press3.resolve();
+		hover1.resolve();
+		hover2.resolve();
+		hover3.resolve();
+		await Promise.all([p2, p3]);
+		expect(scheduler.hasCompletedOnce('press-3')).toBe(true);
+		expect(scheduler.hasCompletedOnce('hover-3')).toBe(true);
+		scheduler.dispose();
+	});
+
+	it('migrates a running hover slot to press when promoted via prefetchOnPress to enforce maxIntentConcurrency', async () => {
+		const a = createDeferred();
+		const b = createDeferred();
+		const c = createDeferred();
+		const started: string[] = [];
+		const scheduler = createWarmupScheduler({
+			initialDelayMs: 5000,
+			maxIntentConcurrency: 2,
+		});
+
+		scheduler.prefetchOnHover('a', { mode: 'once', run: async () => { started.push('a'); await a.promise; } }, 0);
+		await vi.advanceTimersByTimeAsync(0);
+		await Promise.resolve();
+		expect(started).toEqual(['a']);
+
+		const pa = scheduler.prefetchOnPress('a');
+		const pb = scheduler.prefetchOnPress('b', { mode: 'once', run: async () => { started.push('b'); await b.promise; } });
+		const pc = scheduler.prefetchOnPress('c', { mode: 'once', run: async () => { started.push('c'); await c.promise; } });
+		await Promise.resolve();
+		expect(started).toEqual(['a', 'b']);
+
+		a.resolve();
+		await pa;
+		await Promise.resolve();
+		expect(started).toEqual(['a', 'b', 'c']);
+
+		b.resolve();
+		c.resolve();
+		await Promise.all([pb, pc]);
+		expect(scheduler.hasCompletedOnce('c')).toBe(true);
+		scheduler.dispose();
+	});
 });

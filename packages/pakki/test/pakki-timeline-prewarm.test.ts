@@ -13,6 +13,13 @@ import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot, PakkiTimelineSrc }
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { clearPakkiEntityStore } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
+import { host as configHost } from '@@/js/config.js';
+import {
+	TIMELINE_SNAPSHOT_STORE_NAME,
+	captureTimelineSnapshotScope,
+	closeTimelineSnapshotDbForTest,
+	writeTimelineSnapshot,
+} from '@@/js/timeline-snapshot-cache.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { armPakkiBootGate, disposePakkiWarmup } from '../src/core/pakki-warmup.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
@@ -362,5 +369,150 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 		expect(el.querySelector('[data-pakki-timeline-deck]')?.getAttribute('data-pakki-timeline-deck')).toBe('local');
 		expect(el.textContent).toContain('Local in-flight ready');
 		expect(calls.filter(c => c.endpoint === 'notes/local-timeline')).toHaveLength(1);
+	});
+
+	it('hydrates 0-RTT IDB snapshot immediately and cancels in-flight low-priority prewarm on tab switch', async () => {
+		const stores = new Map<string, Map<string, unknown>>();
+		const getStore = (n: string) => {
+			let s = stores.get(n);
+			if (!s) {
+				s = new Map();
+				stores.set(n, s);
+			}
+			return s;
+		};
+		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+		const makeReq = <T,>(run: () => T) => {
+			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+			queueMicrotask(() => {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: (s: string) => stores.has(s) },
+						createObjectStore: (s: string) => { getStore(s); return {}; },
+						close: () => {},
+						onversionchange: null,
+						transaction: (s: string) => {
+							const map = getStore(s);
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							let scheduled = false;
+							const done = () => {
+								if (scheduled) return;
+								scheduled = true;
+								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
+							};
+							tx.objectStore = () => ({
+								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
+								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
+								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
+								delete: (k: string) => { map.delete(k); done(); },
+								clear: () => { map.clear(); done(); },
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => {
+						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						(req.onsuccess as (() => void) | null)?.();
+					});
+					return req;
+				},
+				deleteDatabase: () => makeReq(() => undefined),
+			} as unknown as IDBFactory,
+		});
+		const prevAccount = window.localStorage.getItem('account');
+		window.localStorage.setItem('account', JSON.stringify({ id: 'me' }));
+
+		try {
+			const scope = captureTimelineSnapshotScope(configHost, 'me');
+			await writeTimelineSnapshot({
+				scope,
+				feedKey: 'local',
+				filterSig: '1|0|0',
+				notes: [makeNote('l-snap', 'Cached local snapshot')],
+				canFetchOlder: false,
+				rawOldestCursor: 'l-snap',
+				mfmAsts: [],
+			});
+
+			let bgSignalAborted = false;
+			const catchUpDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+			const calls: Array<{ endpoint: string; priority?: string }> = [];
+			const runtime: PakkiApiRuntime = {
+				request: vi.fn(async (endpoint, _params, signal, _token, options) => {
+					calls.push({ endpoint, priority: options?.priority });
+					if (endpoint === 'notes/timeline') return [makeNote('h1', 'Home note')] as never;
+					if (endpoint === 'notes/local-timeline' && options?.priority === 'low') {
+						return await new Promise<Misskey.entities.Note[]>((_resolve, reject) => {
+							signal?.addEventListener('abort', () => {
+								bgSignalAborted = true;
+								reject(new DOMException('Aborted', 'AbortError'));
+							}, { once: true });
+						}) as never;
+					}
+					if (endpoint === 'notes/local-timeline') {
+						return await catchUpDeferred.promise as never;
+					}
+					return [] as never;
+				}),
+				requestGet: vi.fn(async () => [] as never),
+				connectChannel: () => makeDummyConnection(),
+				subscribeNote: () => () => {},
+			};
+			setPakkiApiRuntime(runtime);
+			armPakkiBootGate(3000);
+
+			const { bridge } = createMockBridge('home');
+			const el = window.document.createElement('div');
+			window.document.body.appendChild(el);
+			const root = createRoot(el);
+			roots.push(root);
+			containers.push(el);
+
+			await act(async () => {
+				root.render(
+					createElement(PakkiHostProvider, { bridge },
+						createElement(PakkiMfmProvider, { value: {} },
+							createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+								createElement(PakkiTimelinePage),
+							),
+						),
+					),
+				);
+			});
+
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(500);
+			});
+			expect(calls.some(c => c.endpoint === 'notes/local-timeline' && c.priority === 'low')).toBe(true);
+
+			await act(async () => {
+				bridge.actions.setTimelineSrc('local');
+				for (let i = 0; i < 8; i++) await Promise.resolve();
+			});
+			expect(el.querySelector('[data-pakki-timeline-deck]')?.getAttribute('data-pakki-timeline-deck')).toBe('local');
+			expect(el.textContent).toContain('Cached local snapshot');
+			expect(bgSignalAborted).toBe(true);
+
+			await act(async () => {
+				catchUpDeferred.resolve([makeNote('l-fresh', 'Fresh local note'), makeNote('l-snap', 'Cached local snapshot')]);
+				for (let i = 0; i < 8; i++) await Promise.resolve();
+			});
+			expect(el.textContent).toContain('Fresh local note');
+		} finally {
+			closeTimelineSnapshotDbForTest();
+			if (prevAccount == null) window.localStorage.removeItem('account');
+			else window.localStorage.setItem('account', prevAccount);
+			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
+			else Reflect.deleteProperty(window, 'indexedDB');
+		}
 	});
 });
