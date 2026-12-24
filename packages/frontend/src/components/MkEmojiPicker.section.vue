@@ -19,33 +19,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			v-for="emoji in visibleEmojis"
 			:key="emoji"
 			:data-emoji="emoji"
-			:aria-label="getEmojiName(emoji)"
 			class="_button item"
 			:disabled="canReact != null && !canReact(emoji)"
-			@pointerenter="onItemPointerEnter(emoji, $event)"
-			@pointerleave="onItemPointerLeave(emoji)"
-			@focus="onItemFocus(emoji)"
-			@blur="onItemBlur(emoji)"
+			@pointerenter="computeButtonTitle"
 			@click="emit('chosen', emoji, $event)"
 		>
-			<span v-if="getSpriteTile(emoji)" class="emoji emoji-sprite-wrap">
-				<span
-					class="emoji-sprite-tile"
-					:style="getSpriteTileStyle(emoji)"
-				></span>
-				<img
-					v-if="shouldRenderLiveAnimated(emoji)"
-					class="emoji-sprite-live"
-					:src="getLiveAnimatedUrl(emoji)"
-					:alt="emoji"
-					:style="{ opacity: loadedAnimatedKeys.has(emoji) ? 1 : 0 }"
-					decoding="async"
-					draggable="false"
-					@load="onAnimatedLoaded(emoji)"
-					@error="onAnimatedError(emoji)"
-				/>
-			</span>
-			<MkCustomEmoji v-else-if="emoji[0] === ':'" class="emoji" :name="emoji" :normal="true" :fallbackToImage="true"/>
+			<MkCustomEmoji v-if="emoji[0] === ':'" class="emoji" :name="emoji" :normal="true" :fallbackToImage="true"/>
 			<MkEmoji v-else class="emoji" :emoji="emoji" :normal="true"/>
 		</button>
 	</div>
@@ -73,33 +52,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			v-for="emoji in visibleEmojis"
 			:key="emoji"
 			:data-emoji="emoji"
-			:aria-label="getEmojiName(emoji)"
 			class="_button item"
 			:disabled="canReact != null && !canReact(emoji)"
-			@pointerenter="onItemPointerEnter(emoji, $event)"
-			@pointerleave="onItemPointerLeave(emoji)"
-			@focus="onItemFocus(emoji)"
-			@blur="onItemBlur(emoji)"
+			@pointerenter="computeButtonTitle"
 			@click="emit('chosen', emoji, $event)"
 		>
-			<span v-if="getSpriteTile(emoji)" class="emoji emoji-sprite-wrap">
-				<span
-					class="emoji-sprite-tile"
-					:style="getSpriteTileStyle(emoji)"
-				></span>
-				<img
-					v-if="shouldRenderLiveAnimated(emoji)"
-					class="emoji-sprite-live"
-					:src="getLiveAnimatedUrl(emoji)"
-					:alt="emoji"
-					:style="{ opacity: loadedAnimatedKeys.has(emoji) ? 1 : 0 }"
-					decoding="async"
-					draggable="false"
-					@load="onAnimatedLoaded(emoji)"
-					@error="onAnimatedError(emoji)"
-				/>
-			</span>
-			<MkCustomEmoji v-else-if="emoji[0] === ':'" class="emoji" :name="emoji" :normal="true"/>
+			<MkCustomEmoji v-if="emoji[0] === ':'" class="emoji" :name="emoji" :normal="true"/>
 			<MkEmoji v-else class="emoji" :emoji="emoji" :normal="true"/>
 		</button>
 	</div>
@@ -109,21 +67,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { getEmojiName } from '@@/js/emojilist.js';
-import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
-import { getEmojiSpriteCssPosition } from '@@/js/emoji-sprite-layout.js';
-import type { EmojiSpriteCellEntry } from '@@/js/emoji-sprite-layout.js';
-import {
-	getEmojiSpriteSheetStatus,
-	preloadEmojiSpriteSheet,
-	subscribeEmojiSpriteFailures,
-	subscribeEmojiSpriteLoaded,
-} from '@@/js/emoji-sprite-loader.js';
 import type { Ref } from 'vue';
 import type { CustomEmojiFolderTree } from '@@/js/emojilist.js';
 import { i18n } from '@/i18n.js';
-import { customEmojiNamesByCategory, customEmojiSpriteLayout, customEmojisMap } from '@/custom-emojis.js';
-import { prefer } from '@/preferences.js';
-import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js';
+import { customEmojiNamesByCategory } from '@/custom-emojis.js';
 import MkEmojiPickerSection from '@/components/MkEmojiPicker.section.vue';
 
 const EMPTY_EMOJI_LIST: string[] = [];
@@ -146,61 +93,7 @@ const emojiExample = computed(() => emojis.value.at(0));
 
 const shown = ref(!!props.initialShown);
 const renderedCount = ref(EMOJI_CHUNK_SIZE);
-const spriteFailureEpoch = ref(0);
-const hoveredAnimatedKey = ref<string | null>(null);
-const focusedAnimatedKey = ref<string | null>(null);
-const loadedAnimatedKeys = ref<Set<string>>(new Set());
 let chunkRaf: number | null = null;
-let unsubscribeSpriteFailures: (() => void) | null = null;
-const loadedUnsubscribersByEmoji = new Map<string, () => void>();
-
-function detachSpriteFailureListener() {
-	unsubscribeSpriteFailures?.();
-	unsubscribeSpriteFailures = null;
-}
-
-function clearPendingLoadedUnsubscriber(emoji: string) {
-	const unsub = loadedUnsubscribersByEmoji.get(emoji);
-	if (unsub) {
-		loadedUnsubscribersByEmoji.delete(emoji);
-		unsub();
-	}
-}
-
-function clearAllPendingLoadedUnsubscribers() {
-	for (const unsub of loadedUnsubscribersByEmoji.values()) {
-		unsub();
-	}
-	loadedUnsubscribersByEmoji.clear();
-}
-
-const mutedSet = computed(() => new Set(prefer.r.mutingEmojis.value));
-
-function isAnimatedActive(emoji: string): boolean {
-	return hoveredAnimatedKey.value === emoji || focusedAnimatedKey.value === emoji;
-}
-
-function shouldKeepLiveMounted(emoji: string): boolean {
-	if (isAnimatedActive(emoji)) return true;
-	if (!loadedAnimatedKeys.value.has(emoji)) return false;
-	const entry = getSpriteTile(emoji);
-	return entry != null && getEmojiSpriteSheetStatus(entry.sheetUrl) !== 'loaded';
-}
-
-function setLoadedAnimated(emoji: string, loaded: boolean): void {
-	const current = loadedAnimatedKeys.value;
-	if (loaded) {
-		if (current.has(emoji)) return;
-		const next = new Set(current);
-		next.add(emoji);
-		loadedAnimatedKeys.value = next;
-	} else {
-		if (!current.has(emoji)) return;
-		const next = new Set(current);
-		next.delete(emoji);
-		loadedAnimatedKeys.value = next;
-	}
-}
 
 function cancelChunkRender() {
 	if (chunkRaf != null) {
@@ -231,10 +124,6 @@ watch([shown, emojis], ([isShown, list]) => {
 	if (!isShown) {
 		cancelChunkRender();
 		renderedCount.value = EMOJI_CHUNK_SIZE;
-		hoveredAnimatedKey.value = null;
-		focusedAnimatedKey.value = null;
-		loadedAnimatedKeys.value = new Set();
-		clearAllPendingLoadedUnsubscribers();
 		return;
 	}
 	if (list.length <= EMOJI_CHUNK_SIZE) {
@@ -246,87 +135,12 @@ watch([shown, emojis], ([isShown, list]) => {
 	scheduleChunkRender();
 }, { immediate: true });
 
-onUnmounted(() => {
-	cancelChunkRender();
-	detachSpriteFailureListener();
-	clearAllPendingLoadedUnsubscribers();
-});
+onUnmounted(cancelChunkRender);
 
 const visibleEmojis = computed(() => {
 	const list = emojis.value;
 	return renderedCount.value >= list.length ? list : list.slice(0, renderedCount.value);
 });
-
-watch([shown, visibleEmojis, customEmojiSpriteLayout, mutedSet], ([isShown, list, layout, muted]) => {
-	detachSpriteFailureListener();
-	if (!isShown || typeof Image !== 'function') return;
-	const seen = new Set<string>();
-	for (let i = 0; i < list.length; i++) {
-		const key = list[i]!;
-		if (key[0] !== ':' || key.length < 3) continue;
-		const name = key.slice(1, -1);
-		if (muted.has(key) || muted.has(name)) continue;
-		const entry = layout.entriesByName.get(name);
-		if (!entry || seen.has(entry.sheetUrl)) continue;
-		seen.add(entry.sheetUrl);
-		preloadEmojiSpriteSheet(entry.sheetUrl);
-	}
-	if (seen.size > 0) {
-		unsubscribeSpriteFailures = subscribeEmojiSpriteFailures(seen, () => {
-			spriteFailureEpoch.value += 1;
-		});
-	}
-}, { immediate: true });
-
-function getSpriteTile(emoji: string): EmojiSpriteCellEntry | null {
-	void spriteFailureEpoch.value;
-	if (emoji[0] !== ':' || emoji.length < 3) return null;
-	if (typeof Image !== 'function') return null;
-	const name = emoji.slice(1, -1);
-	if (mutedSet.value.has(emoji) || mutedSet.value.has(name)) return null;
-	const entry = customEmojiSpriteLayout.value.entriesByName.get(name);
-	if (!entry) return null;
-	return getEmojiSpriteSheetStatus(entry.sheetUrl) === 'failed' ? null : entry;
-}
-
-function getSpriteTileStyle(emoji: string): Record<string, string | number> {
-	const entry = getSpriteTile(emoji);
-	if (!entry) return {};
-	const pos = getEmojiSpriteCssPosition(entry);
-	return {
-		backgroundImage: `url("${entry.sheetUrl}")`,
-		backgroundSize: pos.backgroundSize,
-		backgroundPosition: pos.backgroundPosition,
-		opacity: shouldKeepLiveMounted(emoji) && loadedAnimatedKeys.value.has(emoji) ? 0 : 1,
-	};
-}
-
-function getLiveAnimatedUrl(emoji: string): string | undefined {
-	if (emoji[0] !== ':' || emoji.length < 3) return undefined;
-	const name = emoji.slice(1, -1);
-	const rawUrl = customEmojisMap.get(name)?.url ?? null;
-	return resolveCustomEmojiRenderUrl({
-		rawUrl,
-		isLocal: true,
-		disableShowingAnimatedImages: prefer.s.disableShowingAnimatedImages,
-		getProxiedImageUrl,
-		getStaticImageUrl,
-	});
-}
-
-function shouldRenderLiveAnimated(emoji: string): boolean {
-	return !prefer.r.disableShowingAnimatedImages.value
-		&& shouldKeepLiveMounted(emoji)
-		&& Boolean(getLiveAnimatedUrl(emoji));
-}
-
-function onAnimatedLoaded(emoji: string): void {
-	setLoadedAnimated(emoji, true);
-}
-
-function onAnimatedError(emoji: string): void {
-	setLoadedAnimated(emoji, false);
-}
 
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
@@ -336,55 +150,6 @@ function computeButtonTitle(ev: PointerEvent): void {
 	const elm = ev.target as HTMLElement;
 	const emoji = elm.dataset.emoji as string;
 	elm.title = getEmojiName(emoji);
-}
-
-function releaseAnimatedIfInactive(emoji: string): void {
-	if (isAnimatedActive(emoji)) return;
-	const entry = getSpriteTile(emoji);
-	if (!entry || getEmojiSpriteSheetStatus(entry.sheetUrl) === 'loaded') {
-		clearPendingLoadedUnsubscriber(emoji);
-		setLoadedAnimated(emoji, false);
-		return;
-	}
-	if (!loadedAnimatedKeys.value.has(emoji) || loadedUnsubscribersByEmoji.has(emoji)) {
-		return;
-	}
-	const unsub = subscribeEmojiSpriteLoaded(entry.sheetUrl, () => {
-		loadedUnsubscribersByEmoji.delete(emoji);
-		if (!isAnimatedActive(emoji)) {
-			setLoadedAnimated(emoji, false);
-		}
-	});
-	loadedUnsubscribersByEmoji.set(emoji, unsub);
-}
-
-function onItemPointerEnter(emoji: string, ev: PointerEvent): void {
-	computeButtonTitle(ev);
-	if (emoji[0] === ':' && !prefer.s.disableShowingAnimatedImages) {
-		clearPendingLoadedUnsubscriber(emoji);
-		hoveredAnimatedKey.value = emoji;
-	}
-}
-
-function onItemPointerLeave(emoji: string): void {
-	if (hoveredAnimatedKey.value === emoji) {
-		hoveredAnimatedKey.value = null;
-		releaseAnimatedIfInactive(emoji);
-	}
-}
-
-function onItemFocus(emoji: string): void {
-	if (emoji[0] === ':' && !prefer.s.disableShowingAnimatedImages) {
-		clearPendingLoadedUnsubscriber(emoji);
-		focusedAnimatedKey.value = emoji;
-	}
-}
-
-function onItemBlur(emoji: string): void {
-	if (focusedAnimatedKey.value === emoji) {
-		focusedAnimatedKey.value = null;
-		releaseAnimatedIfInactive(emoji);
-	}
 }
 
 function nestedChosen(emoji: string, ev: PointerEvent) {
@@ -404,30 +169,5 @@ function nestedChosen(emoji: string, ev: PointerEvent) {
 	> img {
 		height: 25px;
 	}
-}
-
-.emoji-sprite-wrap {
-	display: inline-block;
-	position: relative;
-	width: min(100%, 1.25em) !important;
-	height: auto !important;
-	aspect-ratio: 1 / 1;
-	vertical-align: -0.25em;
-	pointer-events: none;
-}
-
-.emoji-sprite-tile {
-	display: block;
-	width: 100%;
-	height: 100%;
-	background-repeat: no-repeat;
-}
-
-.emoji-sprite-live {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	object-fit: contain;
 }
 </style>

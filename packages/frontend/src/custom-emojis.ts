@@ -6,8 +6,6 @@
 import { shallowRef, shallowReactive, computed, markRaw, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import type { CustomEmojiFolderTree } from '@@/js/emojilist.js';
-import { getCachedEmojiSpriteLayout } from '@@/js/emoji-sprite-loader.js';
-import type { EmojiSpriteLayout } from '@@/js/emoji-sprite-layout.js';
 import { misskeyApi, misskeyApiGetConditional } from '@/utility/misskey-api.js';
 import { del, get, set } from '@/utility/idb-proxy.js';
 
@@ -25,8 +23,6 @@ export const customEmojiCategories = computed<[ ...string[], null ]>(() => {
 	list.push(null);
 	return markRaw(list);
 });
-
-export const customEmojiSpriteLayout = computed<EmojiSpriteLayout>(() => markRaw(getCachedEmojiSpriteLayout(customEmojis.value)));
 
 export const customEmojiNamesByCategory = computed<Map<string, string[]>>(() => {
 	const map = new Map<string, string[]>();

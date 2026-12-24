@@ -862,8 +862,6 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			hasChildSection: child.children.length !== 0,
 			customEmojiTree: child.children,
 			customEmojisMap: customEmojiCatalog.customEmojisMap,
-			spriteLayout: customEmojiCatalog.spriteLayout,
-			mutingEmojis: runtime.mutingEmojis,
 			getCategoryEmojiNames,
 			onChosen: chosen,
 		}, child.value || pakkiI18n.ts.other)),

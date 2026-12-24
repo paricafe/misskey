@@ -52,7 +52,6 @@ export const NON_SPA_PATH_PREFIXES = [
 	'/embed/',
 	'/embed_vite/',
 	'/emoji/',
-	'/emoji-sprites/',
 	'/files/',
 	'/fluent-emoji/',
 	'/flush',
