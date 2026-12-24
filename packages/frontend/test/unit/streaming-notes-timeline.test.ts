@@ -6,8 +6,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, defineComponent, h, KeepAlive, nextTick, ref, type Ref } from 'vue';
+import { createApp, defineComponent, h, KeepAlive, nextTick, provide, ref, type Ref } from 'vue';
 import type * as Misskey from 'misskey-js';
+import { getStickyBottom, getStickyTop } from '@@/js/scroll.js';
 import { $i } from '@/i.js';
 import { DI } from '@/di.js';
 import { prefer } from '@/preferences.js';
@@ -1202,6 +1203,85 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			}
 		} finally {
 			wrapper.remove();
+		}
+	});
+
+	test('keeps load-more label in flow while fetchingOlder and propagates sticky insets through MkTimelineSwiper', async () => {
+		const entry = createTestCacheEntry([makeNote(1), makeNote(2)]);
+		entry.paginator.canFetchOlder.value = true;
+		entry.paginator.fetchingOlder.value = false;
+
+		const container = document.createElement('div');
+		container.style.overflowY = 'auto';
+		document.body.append(container);
+
+		const app = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'home',
+				cacheEntry: entry,
+				active: true,
+			}),
+		});
+		app.component('MkLoading', defineComponent({
+			props: { em: Boolean },
+			setup: (p) => () => h('div', { 'data-loading-spinner': String(Boolean(p.em)) }),
+		}));
+		app.directive('appear', {});
+		app.mount(container);
+		await flush();
+
+		try {
+			const moreBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((btn) => !btn.querySelector('i.ti-circle-arrow-up'))!;
+			expect(moreBtn).toBeTruthy();
+			const idleLabel = moreBtn.querySelector('span');
+			expect(idleLabel).not.toBeNull();
+			expect(idleLabel!.textContent?.trim().length).toBeGreaterThan(0);
+			expect(moreBtn.querySelector('[data-loading-spinner]')).toBeNull();
+
+			entry.paginator.fetchingOlder.value = true;
+			await flush();
+
+			const spans = moreBtn.querySelectorAll(':scope > span');
+			expect(spans).toHaveLength(2);
+			expect(spans[0]).toBe(idleLabel);
+			expect(spans[0].className).toContain('moreLabelHidden');
+			expect(spans[1].querySelector('[data-loading-spinner="true"]')).not.toBeNull();
+		} finally {
+			app.unmount();
+			container.remove();
+			entry.dispose();
+		}
+
+		const swiperHost = document.createElement('div');
+		document.body.append(swiperHost);
+		const stickyTop = ref(94);
+		const stickyBottom = ref(48);
+		const swiperApp = createApp({
+			setup() {
+				provide(DI.currentStickyTop, stickyTop);
+				provide(DI.currentStickyBottom, stickyBottom);
+				return () => h(MkTimelineSwiper, {
+					tab: 'home',
+					'onUpdate:tab': () => {},
+					tabs: [{ key: 'home' }],
+					enabled: false,
+				}, {
+					slide: () => h('div', { 'data-slide-probe': 'true' }),
+				});
+			},
+		});
+		swiperApp.mount(swiperHost);
+		await flush();
+
+		try {
+			const slideEl = swiperHost.querySelector<HTMLElement>('[data-timeline-slide="home"]')!;
+			const probeEl = swiperHost.querySelector<HTMLElement>('[data-slide-probe="true"]')!;
+			expect(getStickyTop(probeEl, slideEl)).toBe(94);
+			expect(getStickyBottom(probeEl, slideEl)).toBe(48);
+		} finally {
+			swiperApp.unmount();
+			swiperHost.remove();
 		}
 	});
 });

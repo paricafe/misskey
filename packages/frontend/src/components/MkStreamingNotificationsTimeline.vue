@@ -30,11 +30,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 				v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
 				v-appear="paginator.fetchOlder"
 				aria-hidden="true"
-				style="height: 1px"
+				:class="$style.sentinel"
 			></div>
 			<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
-				<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
-				<MkLoading v-else/>
+				<span :class="{ [$style.moreLabelHidden]: paginator.fetchingOlder.value }">{{ i18n.ts.loadMore }}</span>
+				<span v-if="paginator.fetchingOlder.value" :class="$style.moreSpinner"><MkLoading :em="true"/></span>
 			</button>
 		</div>
 	</div>
@@ -449,12 +449,32 @@ defineExpose({
 	overflow-anchor: none;
 }
 
+.sentinel {
+	height: 0;
+	pointer-events: none;
+}
+
 .more {
+	position: relative;
 	display: block;
 	width: 100%;
 	box-sizing: border-box;
 	padding: 16px;
+	text-align: center;
 	background: var(--MI_THEME-panel);
 	border-top: solid 0.5px var(--MI_THEME-divider);
+}
+
+.moreLabelHidden {
+	visibility: hidden;
+}
+
+.moreSpinner {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
 }
 </style>

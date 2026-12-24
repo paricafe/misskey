@@ -25,7 +25,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:class="[$style.slide, { [$style.slideOffscreen]: !isSlideVisible(index, t.key) }]"
 			@scroll.passive="onSlideScroll(t.key, $event)"
 		>
-			<div :class="$style.slideInner">
+			<div
+				:class="$style.slideInner"
+				:data-sticky-container-header-height="stickyHeaderHeightAttr"
+				:data-sticky-container-footer-height="stickyFooterHeightAttr"
+			>
 				<slot
 					v-if="shouldMountSlide(index, t.key)"
 					name="slide"
@@ -42,10 +46,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowReactive, useTemplateRef, watch } from 'vue';
+import { computed, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowReactive, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
+import { DI } from '@/di.js';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { prefer } from '@/preferences.js';
+
+const injectedStickyTop = inject(DI.currentStickyTop, null);
+const injectedStickyBottom = inject(DI.currentStickyBottom, null);
+const stickyHeaderHeightAttr = computed(() => {
+	const val = injectedStickyTop?.value ?? 0;
+	return val > 0 ? String(val) : undefined;
+});
+const stickyFooterHeightAttr = computed(() => {
+	const val = injectedStickyBottom?.value ?? 0;
+	return val > 0 ? String(val) : undefined;
+});
 
 export type SwipeableTimelineTab = {
 	key: string;
