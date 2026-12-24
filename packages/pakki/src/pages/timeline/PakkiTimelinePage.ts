@@ -12,7 +12,11 @@ import {
 	subscribeNoteEvents, subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
-import { cancelPakkiWarmup, enqueuePakkiWarmup, holdPakkiBootGate, isPakkiBootManaged } from '../../core/pakki-warmup.js';
+import {
+	buildBootTimelinePrefetchKey,
+	createBootTimelinePrefetchController,
+} from '@@/js/boot-timeline-prefetch.js';
+import { cancelPakkiWarmup, enqueuePakkiWarmup, holdPakkiBootGate, isPakkiBootManaged, markPakkiBootSettled } from '../../core/pakki-warmup.js';
 import { collectPakkiMfmAstEntriesForNotes, seedPakkiMfmParseCache } from '../../mfm/mfm-context.js';
 import { host as localHost } from '@@/js/config.js';
 import {
@@ -121,6 +125,82 @@ const DEFAULT_FILTER: PakkiTimelineFilter = {
 	withSensitive: true,
 	onlyFiles: false,
 };
+
+const pakkiBootTimelinePrefetch = createBootTimelinePrefetchController<Misskey.entities.Note>();
+
+export function clearPakkiBootTimelinePrefetch(): void {
+	pakkiBootTimelinePrefetch.clear();
+}
+
+export function startPakkiBootTimelinePrefetch(opts: {
+	fullPath: string;
+	accountId: string | null;
+	signedIn: boolean;
+	ltlAvailable: boolean;
+	gtlAvailable: boolean;
+	timelineSrc: string;
+	rawFilter: PakkiTimelineFilter;
+}): void {
+	const hashIdx = opts.fullPath.indexOf('#');
+	const withoutHash = hashIdx >= 0 ? opts.fullPath.slice(0, hashIdx) : opts.fullPath;
+	const qIdx = withoutHash.indexOf('?');
+	const rawPathname = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+	const search = qIdx >= 0 ? withoutHash.slice(qIdx) : '';
+	const pathname = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') : (rawPathname || '/');
+	const isTimelineRoute = (opts.signedIn && pathname === '/')
+		|| pathname === '/timeline'
+		|| /^\/timeline\/(?:list|antenna|channel)\/[^/]+$/.test(pathname);
+	if (!isTimelineRoute) return;
+
+	const query = new URLSearchParams(search);
+	const localSocialPreferred = opts.rawFilter.withReplies
+		? 'withReplies'
+		: opts.rawFilter.onlyFiles
+			? 'onlyFiles'
+			: false;
+	const explicitInput = parseExplicitFeedInput({
+		routeContext: {
+			pathname,
+			search,
+			hash: '',
+			fullPath: opts.fullPath,
+			params: {},
+			query,
+		} as PakkiReactRouteRenderContext,
+	});
+	const guestSrc = getFallbackPakkiTimelineFeedKey({
+		signedIn: false,
+		ltlAvailable: opts.ltlAvailable,
+		gtlAvailable: opts.gtlAvailable,
+	}) ?? 'local';
+	const requestedRawSrc = explicitInput.rawSrc ?? (opts.signedIn ? opts.timelineSrc : guestSrc);
+	const feed = resolvePakkiTimelineFeed({
+		rawSrc: requestedRawSrc,
+		signedIn: opts.signedIn,
+		ltlAvailable: opts.ltlAvailable,
+		gtlAvailable: opts.gtlAvailable,
+		rawFilter: opts.rawFilter,
+		localSocialPreferred,
+		explicitIds: {
+			listId: explicitInput.listId,
+			antennaId: explicitInput.antennaId,
+			channelId: explicitInput.channelId,
+		},
+	});
+	if (!feed.enabled || !feed.endpoint) return;
+
+	const requestParams: Record<string, unknown> = {
+		...feed.apiParams,
+		limit: FIRST_FETCH_LIMIT,
+	};
+	const key = buildBootTimelinePrefetchKey('pakki', opts.accountId, feed.endpoint, requestParams);
+	pakkiBootTimelinePrefetch.start({
+		key,
+		accountId: opts.accountId,
+		holdBootGate: () => holdPakkiBootGate('boot:timeline-prefetch'),
+		run: (signal) => pakkiApi<Misskey.entities.Note[]>(feed.endpoint, requestParams, signal),
+	});
+}
 
 function isBasicTimeline(value: string): value is BasicTimelineType {
 	return (BASIC_TIMELINES as readonly string[]).includes(value);
@@ -554,11 +634,23 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		onOverswipeEnd: handleOverswipeEnd,
 	};
 
+	const selectedDeckKey = isEventTabActive ? TIMELINE_EVENT_TAB_KEY : feed.key;
+	const coldStartUserRef = useRef(currentUserId);
+	const initialColdStartKeyRef = useRef<string | null>(selectedDeckKey === TIMELINE_EVENT_TAB_KEY ? null : selectedDeckKey);
+	const hasSwitchedFromInitialTabRef = useRef(false);
+	if (coldStartUserRef.current !== currentUserId) {
+		coldStartUserRef.current = currentUserId;
+		initialColdStartKeyRef.current = selectedDeckKey === TIMELINE_EVENT_TAB_KEY ? null : selectedDeckKey;
+		hasSwitchedFromInitialTabRef.current = false;
+	} else if (initialColdStartKeyRef.current !== null && selectedDeckKey !== initialColdStartKeyRef.current) {
+		hasSwitchedFromInitialTabRef.current = true;
+	}
+
 	const panels = h(PakkiTabDeck<PakkiTimelineSrc>, {
 		kind: 'timeline',
 		...swipeProps,
 		key: JSON.stringify([currentUserId, rawFilter]),
-		selected: isEventTabActive ? TIMELINE_EVENT_TAB_KEY : feed.key,
+		selected: selectedDeckKey,
 		tabs: explicitInput.hasOverride ? [] : headerTabs,
 		animation,
 		onTabChange: handleSelectTimelineSrc,
@@ -578,6 +670,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 			return h(TimelinePane, {
 				...state, feed: paneFeed,
 				cacheVersion,
+				skipColdStartSnapshot: !hasSwitchedFromInitialTabRef.current && key === initialColdStartKeyRef.current,
 				savedFeeds: props.savedFeeds,
 				setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
 			});
@@ -616,6 +709,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 type TimelinePaneProps = PakkiTabPaneState & {
 	feed: PakkiTimelineFeedResolution;
 	cacheVersion: number;
+	skipColdStartSnapshot: boolean;
 	savedFeeds?: Map<string, TimelineReturn>;
 	setFailedSourceKeys: Dispatch<SetStateAction<ReadonlySet<string>>>;
 	handleSelectTimelineSrc: (key: PakkiTimelineSrc) => void;
@@ -651,7 +745,7 @@ function resolveChannelMutedStatus(channelId: string): Promise<boolean | null> {
 }
 
 function TimelinePane({
-	active, visible, onReady, feed, cacheVersion, savedFeeds, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
+	active, visible, onReady, feed, cacheVersion, skipColdStartSnapshot, savedFeeds, setFailedSourceKeys, handleSelectTimelineSrc, reloadActive,
 }: TimelinePaneProps) {
 	const bridge = useOptionalPakkiBridge();
 	const shownRoute = useOptionalPakkiShownRoute();
@@ -667,8 +761,8 @@ function TimelinePane({
 	const channelParamsKey = useMemo(() => JSON.stringify(feed.channelParams), [feed.channelParams]);
 	const reloadKey = `${feed.key}|${apiParamsKey}|${feed.filter.withSensitive ? 1 : 0}|${currentUserId}`;
 
-	const liveRef = useRef({ feed, currentUserId, bridge, signedIn, active, visible, reloadKey });
-	liveRef.current = { feed, currentUserId, bridge, signedIn, active, visible, reloadKey };
+	const liveRef = useRef({ feed, currentUserId, bridge, signedIn, active, visible, reloadKey, skipColdStartSnapshot });
+	liveRef.current = { feed, currentUserId, bridge, signedIn, active, visible, reloadKey, skipColdStartSnapshot };
 	const mountedRef = useRef(true);
 	useEffect(() => {
 		mountedRef.current = true;
@@ -680,10 +774,7 @@ function TimelinePane({
 	const pendingInitVersionRef = useRef(cacheVersion);
 	const requestedCacheVersionRef = useRef(cacheVersion);
 	const prevReloadKeyRef = useRef(reloadKey);
-	if (prevReloadKeyRef.current !== reloadKey) {
-		prevReloadKeyRef.current = reloadKey;
-		requestedCacheVersionRef.current = cacheVersion;
-	}
+	const prevActiveRef = useRef(active);
 
 	const paginatorFetcher = useCallback(async (
 		endpoint: string,
@@ -692,6 +783,14 @@ function TimelinePane({
 		options?: { priority?: 'low' | 'high' | 'auto'; silent?: boolean },
 	): Promise<Misskey.entities.Note[]> => {
 		try {
+			if (options?.priority !== 'low') {
+				const accountId = liveRef.current.currentUserId || null;
+				const prefetchKey = buildBootTimelinePrefetchKey('pakki', accountId, endpoint, params);
+				const prefetched = pakkiBootTimelinePrefetch.consume({ key: prefetchKey, accountId, signal });
+				if (prefetched) {
+					return await prefetched;
+				}
+			}
 			return options !== undefined
 				? await pakkiApi<Misskey.entities.Note[]>(endpoint, params, signal, undefined, options)
 				: await pakkiApi<Misskey.entities.Note[]>(endpoint, params, signal);
@@ -774,11 +873,13 @@ function TimelinePane({
 	const confirmedScopeRef = useRef<TimelineSnapshotScope | null>(null);
 	const pendingScopeRef = useRef<TimelineSnapshotScope | null>(null);
 	const bgPrewarmInFlightRef = useRef(false);
-	const handlePaginatorInit = useCallback((phase: 'start' | 'success' | 'error' | 'aborted') => {
+	const handlePaginatorInit = useCallback((phase: 'start' | 'success' | 'error' | 'aborted', meta?: { background?: boolean; httpStatus?: number | null }) => {
+		const fallbackToken = ++coldStartFallbackTokenRef.current;
 		const key = liveRef.current.reloadKey;
 		if (phase === 'start') {
 			pendingInitVersionRef.current = getPakkiTimelineCacheVersion();
 			pendingScopeRef.current = captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
+			needsOfflineSnapshotRevalidateRef.current = null;
 			paneStatusRef.current = 'loading';
 			if (mountedRef.current) {
 				setPaneLifecycle({ reloadKey: key, status: 'loading' });
@@ -788,6 +889,7 @@ function TimelinePane({
 		if (!mountedRef.current) return;
 		if (phase === 'aborted') {
 			pendingScopeRef.current = null;
+			needsOfflineSnapshotRevalidateRef.current = null;
 			if (!liveRef.current.active && !liveRef.current.visible) {
 				paneStatusRef.current = 'deferred';
 				setPaneLifecycle({ reloadKey: key, status: 'deferred' });
@@ -803,12 +905,71 @@ function TimelinePane({
 			confirmedScopeRef.current = pendingScopeRef.current && isTimelineSnapshotScopeCurrent(pendingScopeRef.current, isSigningOut)
 				? pendingScopeRef.current
 				: null;
+			pendingScopeRef.current = null;
+			needsOfflineSnapshotRevalidateRef.current = null;
+			paneStatusRef.current = 'settled';
+			setPaneLifecycle({ reloadKey: key, status: 'settled' });
+			if (liveRef.current.active && !meta?.background && (paginatorRef.current.getItems?.() ?? paginatorRef.current.items).length === 0) {
+				markPakkiBootSettled();
+			}
+			return;
 		}
+		const errScope = pendingScopeRef.current ?? captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
 		pendingScopeRef.current = null;
 		paneStatusRef.current = 'settled';
 		setPaneLifecycle({ reloadKey: key, status: 'settled' });
+		if (meta?.httpStatus === 401 || meta?.httpStatus === 403) {
+			needsOfflineSnapshotRevalidateRef.current = null;
+			confirmedScopeRef.current = null;
+			void purgeAccountTimelineSnapshots(localHost, errScope.accountId);
+			if (!meta?.background && liveRef.current.active) {
+				markPakkiBootSettled();
+			}
+			return;
+		}
+		if (!meta?.background && liveRef.current.active) {
+			if (
+				liveRef.current.skipColdStartSnapshot
+				&& canUseTimelineSnapshotStorage()
+				&& isEligibleTimelineSnapshotFeed(liveRef.current.feed.key, liveRef.current.signedIn)
+			) {
+				const expectedReloadKey = liveRef.current.reloadKey;
+				const activeFeed = liveRef.current.feed;
+				const errFilterSig = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
+				void readTimelineSnapshot({
+					scope: errScope,
+					feedKey: activeFeed.key,
+					filterSig: errFilterSig,
+					isSigningOut,
+				}).then((snapshot) => {
+					if (
+						mountedRef.current
+						&& liveRef.current.active
+						&& liveRef.current.reloadKey === expectedReloadKey
+						&& coldStartFallbackTokenRef.current === fallbackToken
+						&& snapshot
+						&& isTimelineSnapshotScopeCurrent(errScope, isSigningOut)
+					) {
+						seedPakkiMfmParseCache(snapshot.mfmAsts);
+						ingestPakkiNotes(snapshot.notes);
+						const restored = snapshot.notes.map((item) => getPakkiNote(item.id) ?? item);
+						confirmedScopeRef.current = null;
+						needsOfflineSnapshotRevalidateRef.current = expectedReloadKey;
+						paginatorRef.current.hydrateFromSnapshot?.(restored, {
+							canFetchOlder: snapshot.canFetchOlder,
+							rawOldestCursor: snapshot.rawOldestCursor,
+						});
+					}
+				}).finally(() => {
+					markPakkiBootSettled();
+				});
+			} else {
+				markPakkiBootSettled();
+			}
+		}
 	}, []);
-	const canAttemptSnapshot = active
+	const canAttemptSnapshot = !skipColdStartSnapshot
+		&& active
 		&& feed.enabled
 		&& !hadResumeForKeyRef.current
 		&& currentLifecycle !== 'settled'
@@ -820,17 +981,24 @@ function TimelinePane({
 	const snapshotHydratedRef = useRef(false);
 	const snapshotStartedRef = useRef<string | null>(null);
 	const snapshotRunTokenRef = useRef(0);
+	const coldStartFallbackTokenRef = useRef(0);
+	const needsOfflineSnapshotRevalidateRef = useRef<string | null>(null);
+	const offlineRevalidateInFlightRef = useRef<Promise<void> | null>(null);
 	const releaseSnapshotHoldRef = useRef<(() => void) | null>(null);
 	const snapshotCheckingRef = useRef(canAttemptSnapshot);
 	if (prevReloadKeyRef.current !== reloadKey) {
 		prevReloadKeyRef.current = reloadKey;
+		prevActiveRef.current = active;
+		coldStartFallbackTokenRef.current += 1;
+		needsOfflineSnapshotRevalidateRef.current = null;
 		requestedCacheVersionRef.current = cacheVersion;
 		hadResumeForKeyRef.current = Boolean(initial?.resume);
 		confirmedScopeRef.current = null;
 		pendingScopeRef.current = null;
 		snapshotStartedRef.current = null;
 		snapshotHydratedRef.current = false;
-		snapshotCheckingRef.current = active
+		snapshotCheckingRef.current = !skipColdStartSnapshot
+			&& active
 			&& feed.enabled
 			&& !initial?.resume
 			&& currentLifecycle !== 'settled'
@@ -838,6 +1006,13 @@ function TimelinePane({
 			&& !bgPrewarmInFlightRef.current
 			&& canUseTimelineSnapshotStorage()
 			&& isEligibleTimelineSnapshotFeed(feed.key, signedIn);
+	} else if (!prevActiveRef.current && active) {
+		prevActiveRef.current = true;
+		if (canAttemptSnapshot) {
+			snapshotCheckingRef.current = true;
+		}
+	} else if (prevActiveRef.current !== active) {
+		prevActiveRef.current = active;
 	}
 	const canForegroundLoad = active || visible || Boolean(initial?.resume);
 	const paginatorEnabled = feed.enabled && !snapshotCheckingRef.current && (canForegroundLoad || currentLifecycle !== 'deferred');
@@ -962,7 +1137,14 @@ function TimelinePane({
 		savedFeeds.delete(reloadKey);
 		return () => {
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery, fetching, error } = paginatorRef.current;
-			if (syncedCacheVersionRef.current !== getPakkiTimelineCacheVersion() || fetching || error || !items.length || paginatorRef.current.hasStagedGapPage?.()) return;
+			if (
+				syncedCacheVersionRef.current !== getPakkiTimelineCacheVersion()
+				|| fetching
+				|| error
+				|| !items.length
+				|| paginatorRef.current.hasStagedGapPage?.()
+				|| needsOfflineSnapshotRevalidateRef.current === reloadKey
+			) return;
 			savedFeeds.set(reloadKey, {
 				history, cacheVersion: syncedCacheVersionRef.current, list: listSnapshot.current, expandedThreads,
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery },
@@ -992,10 +1174,46 @@ function TimelinePane({
 
 	const timelineContainerRef = useRef<HTMLDivElement | null>(null);
 	const [postedId, setPostedId] = useState<string>();
+	const recoveryCallbacksRef = useRef<{ atTop: () => boolean; paused: () => boolean }>({ atTop: () => true, paused: () => false });
+	const revalidateOfflineSnapshot = useCallback((keepPosition = false): Promise<void> | undefined => {
+		const cur = paginatorRef.current;
+		const key = liveRef.current.reloadKey;
+		if (needsOfflineSnapshotRevalidateRef.current !== key || !cur.catchUpFromSnapshot) {
+			return undefined;
+		}
+		if (offlineRevalidateInFlightRef.current) {
+			return offlineRevalidateInFlightRef.current;
+		}
+		const scope = captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
+		const run = cur.catchUpFromSnapshot({
+			atTopAtCommit: () => !keepPosition && liveRef.current.active && recoveryCallbacksRef.current.atTop() && !recoveryCallbacksRef.current.paused(),
+			onAuthError: () => {
+				if (needsOfflineSnapshotRevalidateRef.current === key) {
+					needsOfflineSnapshotRevalidateRef.current = null;
+				}
+				confirmedScopeRef.current = null;
+				void purgeAccountTimelineSnapshots(localHost, scope.accountId);
+			},
+			onReconciled: (items, canFetchOlder, rawOldestCursor) => {
+				if (needsOfflineSnapshotRevalidateRef.current === key) {
+					needsOfflineSnapshotRevalidateRef.current = null;
+				}
+				if (!mountedRef.current || liveRef.current.reloadKey !== key || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
+				confirmedScopeRef.current = scope;
+				persistSnapshotNow(items, canFetchOlder, rawOldestCursor);
+			},
+		}).then(() => undefined).finally(() => {
+			if (offlineRevalidateInFlightRef.current === run) {
+				offlineRevalidateInFlightRef.current = null;
+			}
+		});
+		offlineRevalidateInFlightRef.current = run;
+		return run;
+	}, [persistSnapshotNow]);
 	const { paused, atTop, recover, syncing, show } = usePakkiTimelineRecovery(
 		timelineContainerRef, paginatorRef, active && feed.enabled, realtimeMode, reloadKey, snapshotAnimation,
+		() => revalidateOfflineSnapshot(true),
 	);
-	const recoveryCallbacksRef = useRef({ atTop, paused });
 	recoveryCallbacksRef.current = { atTop, paused };
 
 	const catchUp = useCallback((keepPosition = false) => {
@@ -1003,13 +1221,18 @@ function TimelinePane({
 		if (cur.error) {
 			void cur.reload();
 		} else if (!cur.fetching) {
+			const revalidating = revalidateOfflineSnapshot(keepPosition);
+			if (revalidating) {
+				void revalidating;
+				return;
+			}
 			void cur.fetchNewer({
 				catchUp: true,
 				toQueue: () => keepPosition || !liveRef.current.active || !atTop() || paused(),
 				trim: true,
 			});
 		}
-	}, [atTop, paused]);
+	}, [atTop, paused, revalidateOfflineSnapshot]);
 
 	useEffect(() => {
 		const token = ++snapshotRunTokenRef.current;
@@ -1017,6 +1240,7 @@ function TimelinePane({
 			if (snapshotRunTokenRef.current === token) {
 				snapshotRunTokenRef.current += 1;
 			}
+			coldStartFallbackTokenRef.current += 1;
 			releaseSnapshotHoldRef.current?.();
 			releaseSnapshotHoldRef.current = null;
 		};
@@ -1024,7 +1248,8 @@ function TimelinePane({
 
 	useEffect(() => {
 		if (
-			!active
+			skipColdStartSnapshot
+			|| !active
 			|| !feed.enabled
 			|| snapshotStartedRef.current === reloadKey
 			|| hadResumeForKeyRef.current
@@ -1142,6 +1367,11 @@ function TimelinePane({
 		if (!active || !feed.enabled) return undefined;
 		if (!realtimeMode) {
 			const timerId = window.setInterval(() => {
+				const revalidating = revalidateOfflineSnapshot(false);
+				if (revalidating) {
+					void revalidating;
+					return;
+				}
 				void paginatorRef.current.fetchNewer({
 					toQueue: () => !liveRef.current.active || !atTop() || paused(),
 					trim: true,
@@ -1175,7 +1405,7 @@ function TimelinePane({
 			connection.off('note', onStreamNote);
 			connection.dispose();
 		};
-	}, [active, channelParamsKey, feed.channel, feed.enabled, realtimeMode, atTop, paused, pollingInterval]);
+	}, [active, channelParamsKey, feed.channel, feed.enabled, realtimeMode, atTop, paused, pollingInterval, revalidateOfflineSnapshot]);
 
 	const subscribeGlobalEvent = bridge?.actions.subscribeGlobalEvent;
 	useEffect(() => {

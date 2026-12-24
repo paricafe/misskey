@@ -23,6 +23,7 @@ import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@
 import { getCurrentFullPath, navigateTo } from '@/runtime/router.js';
 import { suggestReload } from '@/runtime/reload-suggest.js';
 import { PAKKI_VERSION, beginSignoutState, getAccount, setAccount } from '@/runtime/session.js';
+import { clearPakkiBootTimelinePrefetch } from '@/pages/timeline/PakkiTimelinePage.js';
 
 let swOrderBound = false;
 let lastNotifiedSkewVersion: string | null = null;
@@ -176,6 +177,7 @@ export async function signoutPakki(): Promise<void> {
 	const signingOutAccountId = getAccount()?.id;
 	resetPakkiNoteReactionOutbox(signingOutAccountId);
 	clearNoteReactionOutboxForAccount(signingOutAccountId);
+	clearPakkiBootTimelinePrefetch();
 	invalidateTimelineSnapshotSession();
 	beginSignoutState();
 	disposeStream();

@@ -37,6 +37,15 @@ import {
 } from '@@/js/mfm-renderer.js';
 import * as telemetryMod from '@@/js/telemetry/index.js';
 import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
+import {
+	MAX_BOOT_TIMELINE_PREFETCH_AGE_MS,
+	buildBootTimelinePrefetchKey,
+	createBootTimelinePrefetchController,
+} from '@@/js/boot-timeline-prefetch.js';
+import {
+	clearClassicBootTimelinePrefetch,
+	startClassicBootTimelinePrefetch,
+} from '@/utility/boot-timeline-prefetch.js';
 import { Paginator } from '@/utility/paginator.js';
 import { host } from '@@/js/config.js';
 import { TimelineCachePool } from '@/utility/timeline-cache.js';
@@ -1052,5 +1061,390 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
 		}
 		counterSpy.mockRestore();
+	});
+
+	test('boot timeline prefetch controller enforces canonical key, single-use consume, no unhandled rejection, abort propagation, age limit, and boot gate release', async () => {
+		const keyA = buildBootTimelinePrefetchKey('classic', 'acc-a', 'notes/timeline', {
+			withFiles: undefined,
+			withRenotes: true,
+			limit: 15,
+		});
+		const keyB = buildBootTimelinePrefetchKey('classic', 'acc-a', 'notes/timeline', {
+			limit: 15,
+			withRenotes: true,
+		});
+		expect(keyA).toBe(keyB);
+
+		const controller = createBootTimelinePrefetchController<Misskey.entities.Note>();
+		const releaseSpy = vi.fn();
+		const runDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+		controller.start({
+			key: keyA,
+			accountId: 'acc-a',
+			now: 1000,
+			holdBootGate: () => releaseSpy,
+			run: () => runDeferred.promise,
+		});
+		const consumed = controller.consume({ key: keyB, accountId: 'acc-a', now: 2000 });
+		expect(consumed).not.toBeNull();
+		expect(controller.consume({ key: keyB, accountId: 'acc-a', now: 2000 })).toBeNull();
+		runDeferred.resolve([makeNote('p1', { text: 'prefetched' })]);
+		expect((await consumed)!.map((n) => n.id)).toEqual(['p1']);
+		expect(releaseSpy).toHaveBeenCalledTimes(1);
+
+		const unhandled: unknown[] = [];
+		const onUnhandled = (reason: unknown) => unhandled.push(reason);
+		process.on('unhandledRejection', onUnhandled);
+		try {
+			const releaseFail = vi.fn();
+			controller.start({
+				key: keyA,
+				accountId: 'acc-a',
+				now: 1000,
+				holdBootGate: () => releaseFail,
+				run: async () => {
+					throw new Error('early boom');
+				},
+			});
+			await vi.advanceTimersByTimeAsync(10);
+			expect(releaseFail).toHaveBeenCalledTimes(1);
+			expect(unhandled).toHaveLength(0);
+			await expect(controller.consume({ key: keyA, accountId: 'acc-a', now: 1010 })).rejects.toThrow('early boom');
+		} finally {
+			process.off('unhandledRejection', onUnhandled);
+		}
+
+		let innerAborted = false;
+		const releaseAbort = vi.fn();
+		controller.start({
+			key: keyA,
+			accountId: 'acc-a',
+			now: 1000,
+			holdBootGate: () => releaseAbort,
+			run: (signal) => new Promise((_resolve, reject) => {
+				signal.addEventListener('abort', () => {
+					innerAborted = true;
+					reject(new DOMException('Aborted', 'AbortError'));
+				}, { once: true });
+			}),
+		});
+		const consumerAc = new AbortController();
+		const abortPromise = controller.consume({ key: keyA, accountId: 'acc-a', signal: consumerAc.signal, now: 1500 });
+		consumerAc.abort();
+		await expect(abortPromise).rejects.toThrow();
+		expect(innerAborted).toBe(true);
+		expect(releaseAbort).toHaveBeenCalledTimes(1);
+
+		let mismatchAborted = false;
+		const releaseMismatch = vi.fn();
+		controller.start({
+			key: keyA,
+			accountId: 'acc-a',
+			now: 1000,
+			holdBootGate: () => releaseMismatch,
+			run: (signal) => new Promise(() => {
+				signal.addEventListener('abort', () => {
+					mismatchAborted = true;
+				}, { once: true });
+			}),
+		});
+		expect(controller.consume({ key: keyA, accountId: 'acc-b', now: 1500 })).toBeNull();
+		expect(mismatchAborted).toBe(true);
+		expect(releaseMismatch).toHaveBeenCalledTimes(1);
+
+		let staleAborted = false;
+		const releaseStale = vi.fn();
+		controller.start({
+			key: keyA,
+			accountId: 'acc-a',
+			now: 1000,
+			holdBootGate: () => releaseStale,
+			run: (signal) => new Promise(() => {
+				signal.addEventListener('abort', () => {
+					staleAborted = true;
+				}, { once: true });
+			}),
+		});
+		expect(controller.consume({ key: keyA, accountId: 'acc-a', now: 1000 + MAX_BOOT_TIMELINE_PREFETCH_AGE_MS + 1 })).toBeNull();
+		expect(staleAborted).toBe(true);
+		expect(releaseStale).toHaveBeenCalledTimes(1);
+
+		let clearedAborted = false;
+		const releaseClear = vi.fn();
+		controller.start({
+			key: keyA,
+			accountId: 'acc-a',
+			now: 1000,
+			holdBootGate: () => releaseClear,
+			run: (signal) => new Promise(() => {
+				signal.addEventListener('abort', () => {
+					clearedAborted = true;
+				}, { once: true });
+			}),
+		});
+		controller.clear();
+		expect(clearedAborted).toBe(true);
+		expect(releaseClear).toHaveBeenCalledTimes(1);
+	});
+
+	test('Classic cold-start initial tab skips stale snapshot pre-hydration, joins boot prefetch, and keeps 0-RTT snapshot on secondary tab switch', async () => {
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('h-stale', { text: 'stale-home' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'h-stale',
+			mfmAsts: [],
+		});
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'local',
+			filterSig: '1|1|0',
+			notes: [makeNote('l-10', { text: 'cached-local' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'l-10',
+			mfmAsts: [],
+		});
+
+		const homeDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+		const localDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+		vi.mocked(misskeyApi).mockImplementation((endpoint) => {
+			if (endpoint === 'notes/timeline') return homeDeferred.promise as never;
+			if (endpoint === 'notes/local-timeline') return localDeferred.promise as never;
+			return Promise.resolve([]) as never;
+		});
+
+		try {
+			startClassicBootTimelinePrefetch('/');
+			await vi.advanceTimersByTimeAsync(0);
+			expect(vi.mocked(misskeyApi).mock.calls.filter(([ep]) => ep === 'notes/timeline')).toHaveLength(1);
+
+			pool.setViewActive(true);
+			const homeEntry = pool.setActive('home');
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(homeEntry.paginator.fetching.value).toBe(true);
+			expect(homeEntry.paginator.items.value).toHaveLength(0);
+			expect(vi.mocked(misskeyApi).mock.calls.filter(([ep]) => ep === 'notes/timeline')).toHaveLength(1);
+
+			homeDeferred.resolve([makeNote('h-fresh', { text: 'fresh-home' })]);
+			await vi.waitFor(() => {
+				expect(homeEntry.paginator.items.value.map((n) => n.id)).toEqual(['h-fresh']);
+			});
+
+			const localEntry = pool.setActive('local');
+			await vi.waitFor(() => {
+				expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-10']);
+			});
+			localDeferred.resolve([makeNote('l-11', { text: 'fresh-local' }), makeNote('l-10', { text: 'cached-local' })]);
+			await vi.waitFor(() => {
+				expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-11', 'l-10']);
+			});
+		} finally {
+			clearClassicBootTimelinePrefetch();
+			pool.disposeAll();
+		}
+	});
+
+	test('Classic cold-start initial fetch error falls back to cached snapshot on non-auth failure and purges on 401/403', async () => {
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('h-offline', { text: 'offline-home' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'h-offline',
+			mfmAsts: [],
+		});
+
+		const poolNetErr = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
+			poolNetErr.setViewActive(true);
+			const homeNet = poolNetErr.setActive('home');
+			await vi.waitFor(() => {
+				expect(homeNet.paginator.items.value.map((n) => n.id)).toEqual(['h-offline']);
+			});
+			expect(homeNet.needsRefresh).toBe(true);
+			expect(homeNet.initialized.value).toBe(true);
+			await vi.advanceTimersByTimeAsync(2600);
+			expect((await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.id).toBe('h-offline');
+
+			vi.mocked(misskeyApi).mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { httpStatus: 401 }));
+			await homeNet.softRefresh();
+			expect(homeNet.paginator.items.value).toHaveLength(0);
+			expect(homeNet.paginator.error.value).toBe(true);
+			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		} finally {
+			poolNetErr.disposeAll();
+		}
+
+		await writeTimelineSnapshot({
+			scope: captureTimelineSnapshotScope(host, 'acc-a'),
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('h-offline-filter', { text: 'offline-home-filter' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'h-offline-filter',
+			mfmAsts: [],
+		});
+		const poolFilterAuth = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
+			poolFilterAuth.setViewActive(true);
+			const homeFilter = poolFilterAuth.setActive('home');
+			await vi.waitFor(() => {
+				expect(homeFilter.paginator.items.value.map((n) => n.id)).toEqual(['h-offline-filter']);
+			});
+			vi.mocked(misskeyApi).mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { httpStatus: 403 }));
+			homeFilter.updateFilter({
+				withRenotes: false,
+				withReplies: false,
+				withSensitive: true,
+				onlyFiles: false,
+			});
+			await vi.waitFor(async () => {
+				expect(homeFilter.paginator.error.value).toBe(true);
+				expect(homeFilter.paginator.items.value).toHaveLength(0);
+				expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+			});
+		} finally {
+			poolFilterAuth.disposeAll();
+		}
+
+		await writeTimelineSnapshot({
+			scope: captureTimelineSnapshotScope(host, 'acc-a'),
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('h-text-only', { text: 'text-only-offline' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'h-text-only',
+			mfmAsts: [],
+		});
+		const poolFilterEmpty = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
+			poolFilterEmpty.setViewActive(true);
+			const homeEmpty = poolFilterEmpty.setActive('home');
+			await vi.waitFor(() => {
+				expect(homeEmpty.paginator.items.value.map((n) => n.id)).toEqual(['h-text-only']);
+			});
+			vi.mocked(misskeyApi).mockResolvedValueOnce([] as never);
+			homeEmpty.updateFilter({
+				withRenotes: true,
+				withReplies: false,
+				withSensitive: true,
+				onlyFiles: true,
+			});
+			await vi.waitFor(() => {
+				expect(homeEmpty.initialized.value).toBe(true);
+				expect(homeEmpty.paginator.fetching.value).toBe(false);
+			});
+			expect(homeEmpty.paginator.items.value).toHaveLength(0);
+			await vi.advanceTimersByTimeAsync(2600);
+			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|1' })).toBeNull();
+		} finally {
+			poolFilterEmpty.disposeAll();
+		}
+
+		await writeTimelineSnapshot({
+			scope: captureTimelineSnapshotScope(host, 'acc-a'),
+			feedKey: 'local',
+			filterSig: '1|1|0',
+			notes: [makeNote('l-403', { text: 'forbidden-local' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'l-403',
+			mfmAsts: [],
+		});
+		const poolBgAuth = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			vi.mocked(misskeyApi).mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { httpStatus: 403 }));
+			const localBg = poolBgAuth.getEntry('local');
+			await localBg.ensureInitialized({ background: true });
+			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'local', filterSig: '1|1|0' })).toBeNull();
+		} finally {
+			poolBgAuth.disposeAll();
+		}
+
+		await writeTimelineSnapshot({
+			scope: captureTimelineSnapshotScope(host, 'acc-a'),
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('h-offline', { text: 'offline-home' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'h-offline',
+			mfmAsts: [],
+		});
+
+		const poolAuthErr = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			const authErr = Object.assign(new Error('Unauthorized'), { httpStatus: 401 });
+			vi.mocked(misskeyApi).mockRejectedValueOnce(authErr);
+			poolAuthErr.setViewActive(true);
+			const homeAuth = poolAuthErr.setActive('home');
+			await vi.waitFor(() => {
+				expect(homeAuth.paginator.error.value).toBe(true);
+			});
+			expect(homeAuth.paginator.items.value).toHaveLength(0);
+			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		} finally {
+			poolAuthErr.disposeAll();
+		}
 	});
 });

@@ -22,12 +22,15 @@ export function usePakkiTimelineRecovery(
 	realtime: boolean,
 	source: string,
 	animate: boolean,
+	overrideRecover?: () => Promise<void> | undefined,
 ) {
 	const reconnecting = useSyncExternalStore(subscribeStreamStatus, isStreamReconnecting, () => false);
 	const [syncing, setSyncing] = useState(false);
 	const pending = useRef<Promise<void> | null>(null);
 	const holdAtTop = useRef(false);
 	const scroller = useRef<HTMLElement | null>(null);
+	const overrideRecoverRef = useRef(overrideRecover);
+	overrideRecoverRef.current = overrideRecover;
 	const atTop = useCallback(() => (scroller.current?.scrollTop ?? window.scrollY) <= 0, []);
 	const paused = useCallback(() => window.document.hidden || pending.current != null || (realtime && isStreamReconnecting()), [realtime]);
 	const recover = useCallback(() => {
@@ -39,6 +42,18 @@ export function usePakkiTimelineRecovery(
 		}
 		// Socket deliveries during the HTTP catch-up belong to the same batch.
 		holdAtTop.current = atTop();
+		const overridden = overrideRecoverRef.current?.();
+		if (overridden) {
+			if (pending.current === overridden) return;
+			pending.current = overridden;
+			setSyncing(true);
+			void overridden.finally(() => {
+				if (pending.current !== overridden) return;
+				pending.current = null;
+				setSyncing(false);
+			});
+			return;
+		}
 		const task = cur.fetchNewer({ catchUp: true, toQueue: true });
 		if (pending.current === task) return;
 		pending.current = task;

@@ -17,6 +17,7 @@ import { clear } from '@/utility/idb-proxy.js';
 import { $i } from '@/i.js';
 import { encodePushSubscriptionKey } from '@/utility/encode-push-subscription-key.js';
 import { beginSignout } from '@/signout-state.js';
+import { clearClassicBootTimelinePrefetch } from '@/utility/boot-timeline-prefetch.js';
 
 export { isSigningOut } from '@/signout-state.js';
 
@@ -41,6 +42,7 @@ export async function signout(showWaiting = true) {
 	}
 
 	clearNoteReactionOutboxForAccount($i.id);
+	clearClassicBootTimelinePrefetch();
 	invalidateTimelineSnapshotSession();
 	localStorage.clear();
 

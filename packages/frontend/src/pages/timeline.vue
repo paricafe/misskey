@@ -309,7 +309,10 @@ function saveTlFilter(key: keyof typeof store.s.tl.filter, newValue: boolean) {
 
 function switchTlIfNeeded() {
 	if (isBasicTimeline(src.value) && !isAvailableBasicTimeline(src.value)) {
-		src.value = availableBasicTimelines()[0];
+		const fallback = availableBasicTimelines()[0];
+		if (fallback) {
+			src.value = fallback;
+		}
 	}
 }
 
@@ -424,6 +427,8 @@ const swipeableTabs = computed(() => activeHeaderTabs.value.filter(
 ));
 const swipeableKeys = computed(() => swipeableTabs.value.map(t => t.key));
 
+switchTlIfNeeded();
+
 watch(
 	() => [
 		swipeableKeys.value,
@@ -434,14 +439,16 @@ watch(
 	] as const,
 	([keys]) => {
 		const feedKeys = keys.filter((k): k is TimelineFeedSrc => k !== TIMELINE_EVENT_TAB_KEY);
+		if (feedKeys.length === 0) return;
 		const activeFeed = src.value === TIMELINE_EVENT_TAB_KEY ? (store.r.tl.value.src as TimelineFeedSrc) : src.value;
+		if (isBasicTimeline(activeFeed) && !isAvailableBasicTimeline(activeFeed)) return;
 		timelineCachePool.syncTabs(feedKeys, activeFeed, getFilterForTab);
 	},
 	{ immediate: true },
 );
 
 watch(src, (nextSrc) => {
-	if (nextSrc !== TIMELINE_EVENT_TAB_KEY) {
+	if (nextSrc !== TIMELINE_EVENT_TAB_KEY && (!isBasicTimeline(nextSrc) || isAvailableBasicTimeline(nextSrc))) {
 		timelineCachePool.setActive(nextSrc);
 	}
 });
@@ -466,13 +473,17 @@ function onScrollToTop(): void {
 onMounted(() => {
 	switchTlIfNeeded();
 	timelineCachePool.setViewActive(true);
-	if (src.value !== TIMELINE_EVENT_TAB_KEY) timelineCachePool.setActive(src.value);
+	if (src.value !== TIMELINE_EVENT_TAB_KEY && (!isBasicTimeline(src.value) || isAvailableBasicTimeline(src.value))) {
+		timelineCachePool.setActive(src.value);
+	}
 });
 
 onActivated(() => {
 	switchTlIfNeeded();
 	timelineCachePool.setViewActive(true);
-	if (src.value !== TIMELINE_EVENT_TAB_KEY) timelineCachePool.setActive(src.value);
+	if (src.value !== TIMELINE_EVENT_TAB_KEY && (!isBasicTimeline(src.value) || isAvailableBasicTimeline(src.value))) {
+		timelineCachePool.setActive(src.value);
+	}
 });
 
 onDeactivated(() => {

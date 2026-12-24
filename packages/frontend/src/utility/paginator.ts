@@ -24,6 +24,7 @@ import type { JsonLike } from '@/utility/deep-equal.js';
 import type { ClassicHistoryPaginatorSnapshot } from '@/utility/history-scroll-store.js';
 import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { consumeClassicBootTimelinePrefetch } from '@/utility/boot-timeline-prefetch.js';
 import {
 	cancelFrontendWarmup,
 	cancelFrontendWarmupGroup,
@@ -188,6 +189,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	canFetchNewer: Ref<boolean>;
 	canSearch: boolean;
 	error: Ref<boolean>;
+	lastErrorHttpStatus?: number | null;
 	fetchOlderFailed: Ref<boolean>;
 	fetchNewerFailed?: Ref<boolean>;
 	computedParams: ComputedRef<Misskey.Endpoints[PaginatorCompatibleEndpointPaths]['req'] | null | undefined> | null;
@@ -253,6 +255,7 @@ export class Paginator<
 	public canFetchNewer = ref(false);
 	public canSearch = false;
 	public error = ref(false);
+	public lastErrorHttpStatus: number | null = null;
 	public fetchOlderFailed = ref(false);
 	public fetchNewerFailed = ref(false);
 	private endpoint: Endpoint;
@@ -642,6 +645,7 @@ export class Paginator<
 		this.refreshing.value = false;
 		this.canFetchOlder.value = false;
 		this.canFetchNewer.value = false;
+		this.lastErrorHttpStatus = null;
 		this.fetching.value = true;
 
 		const data = this.buildInitialRequestData();
@@ -650,8 +654,22 @@ export class Paginator<
 			: options?.silent
 				? { silent: true }
 				: undefined;
+		const prefetched = !options?.background
+			? consumeClassicBootTimelinePrefetch(this.endpoint, data as Record<string, unknown>, this.requestController.signal)
+			: null;
 
-		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions).catch(() => null)) as T[] | null;
+		const apiRes = (await (
+			prefetched
+			?? (misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions) as Promise<T[]>)
+		).catch((err: unknown) => {
+			if (generation === this.requestGeneration) {
+				const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
+					? (err as { httpStatus?: unknown }).httpStatus
+					: undefined;
+				this.lastErrorHttpStatus = typeof httpStatus === 'number' ? httpStatus : null;
+			}
+			return null;
+		})) as T[] | null;
 
 		if (generation !== this.requestGeneration) return;
 
@@ -684,6 +702,7 @@ export class Paginator<
 		this.updateInitialCanFetch(apiRes.length, this.limit ?? FIRST_FETCH_LIMIT);
 
 		this.lastCommittedGeneration = generation;
+		this.lastErrorHttpStatus = null;
 		this.error.value = false;
 		this.fetching.value = false;
 	}

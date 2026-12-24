@@ -240,7 +240,7 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	warmup?: PakkiPaginatorWarmupAdapter;
 	getTransientRequestParams?: (kind: 'init' | 'reload' | 'older' | 'newer') => Record<string, unknown> | undefined;
 	onItemsFetched?: (items: T[]) => T[] | void;
-	onInit?: (phase: 'start' | 'success' | 'error' | 'aborted', options?: { background?: boolean }) => void;
+	onInit?: (phase: 'start' | 'success' | 'error' | 'aborted', options?: { background?: boolean; httpStatus?: number | null }) => void;
 };
 
 export type PakkiPaginatorInitOptions = {
@@ -387,6 +387,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const [autoFetchOlderPaused, setAutoFetchOlderPaused] = useState(false);
 	const [autoFetchNewerPaused, setAutoFetchNewerPaused] = useState(false);
 	const [error, setError] = useState(false);
+	const lastFetchErrorStatusRef = useRef<number | null>(null);
 	const [canFetchOlder, setCanFetchOlder] = useState(resume?.canFetchOlder ?? false);
 	const [canFetchNewer, setCanFetchNewer] = useState(resume?.canFetchNewer ?? false);
 	const [order, setOrderState] = useState<'newest' | 'oldest'>(() => resume?.order ?? config.order ?? 'newest');
@@ -557,6 +558,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	): Promise<T[] | null> => {
 		const cfg = configRef.current;
 		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal, opts?: PakkiPaginatorRequestOptions) => pakkiApi<T[]>(ep, p, sig, undefined, opts));
+		lastFetchErrorStatusRef.current = null;
 		try {
 			const res = requestOptions !== undefined
 				? await fetcher(cfg.endpoint, params, signal, requestOptions)
@@ -565,6 +567,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			if (catchUp) console.warn('[pakki] Invalid timeline catch-up response', cfg.endpoint);
 			return null;
 		} catch (err) {
+			const status = err && typeof err === 'object'
+				? ('status' in err && typeof err.status === 'number'
+					? err.status
+					: ('httpStatus' in err && typeof err.httpStatus === 'number' ? err.httpStatus : null))
+				: null;
+			lastFetchErrorStatusRef.current = status;
 			if (catchUp && !signal.aborted) console.warn('[pakki] Timeline catch-up failed', cfg.endpoint, err);
 			return null;
 		}
@@ -902,7 +910,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		if (!page) {
 			setError(true);
 			setFetchingSync(false);
-			configRef.current.onInit?.('error', { background });
+			configRef.current.onInit?.('error', { background, httpStatus: lastFetchErrorStatusRef.current });
 			return;
 		}
 

@@ -40,6 +40,10 @@ import {
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
+import {
+	clearClassicBootTimelinePrefetch,
+	startClassicBootTimelinePrefetch,
+} from '@/utility/boot-timeline-prefetch.js';
 import { preloadWidgetComponents } from '@/widgets/index.js';
 import {
 	armFrontendBootGate,
@@ -102,6 +106,9 @@ export async function mainBoot() {
 			useSimpleUiForNonRootPages: Boolean(prefer.s['deck.useSimpleUiForNonRootPages']),
 		});
 		bootedUiStyle = uiStyle;
+		if (uiStyle !== 'deck') {
+			startClassicBootTimelinePrefetch(window.location.pathname);
+		}
 		if (uiStyle === 'default' && window.innerWidth >= 1100) {
 			void import('@/ui/_common_/widgets.vue').catch(() => null);
 			preloadWidgetComponents(prefer.s.widgets.filter(w => w.place !== 'left').map(w => w.name));
@@ -138,7 +145,10 @@ export async function mainBoot() {
 		return createApp(rootComponent);
 	});
 
-	if (!mounted) return;
+	if (!mounted) {
+		clearClassicBootTimelinePrefetch();
+		return;
+	}
 
 	reactionPicker.init();
 	emojiPicker.init();

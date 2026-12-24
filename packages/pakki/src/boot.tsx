@@ -60,6 +60,10 @@ import { registerPakkiBatch5Routes } from '@/pages/batch5-routes.js';
 import { registerPakkiBatch5BRoutes } from '@/pages/batch5b-routes.js';
 import { registerPakkiBatch6Routes } from '@/pages/batch6-routes.js';
 import { registerPakkiNotFoundRoute } from '@/pages/tools/PakkiNotFoundPage.js';
+import {
+	clearPakkiBootTimelinePrefetch,
+	startPakkiBootTimelinePrefetch,
+} from '@/pages/timeline/PakkiTimelinePage.js';
 import { subscribePakkiShortcuts } from '@/overlays/overlay-stack.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { PakkiGlobalChrome } from '@/shell/PakkiGlobalChrome.js';
@@ -114,6 +118,7 @@ import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
 import { startPakkiPreferenceSync } from '@/host/preference-sync.js';
 import { startPakkiNavSync } from '@/host/nav-sync.js';
 import { startPakkiTimelineSync } from '@/host/timeline-sync.js';
+import { resolvePakkiTimelineSrc } from '@/host/timeline-sources.js';
 import { getCachedThreadConversation } from '@/host/media-and-emoji-helpers.js';
 
 let serifFontRequested = false;
@@ -508,14 +513,31 @@ async function bootPakki(): Promise<void> {
 	const html = window.document.documentElement;
 	html.setAttribute('lang', resolveActiveLang());
 
+	setPakkiApiRuntime(createPakkiApiRuntime());
+	armPakkiBootGate(3000);
+	{
+		const bootAccount = getAccount();
+		const bootInstance = getInstance();
+		const bootTl = getStoreVal('tl');
+		startPakkiBootTimelinePrefetch({
+			fullPath: `${window.location.pathname || '/'}${window.location.search}`,
+			accountId: bootAccount?.id ?? null,
+			signedIn: bootAccount != null,
+			ltlAvailable: bootInstance.policies?.ltlAvailable ?? true,
+			gtlAvailable: bootInstance.policies?.gtlAvailable ?? true,
+			timelineSrc: resolvePakkiTimelineSrc(bootTl.src),
+			rawFilter: bootTl.filter,
+		});
+	}
+
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
 	if (!(await waitForBootCssReady())) {
+		clearPakkiBootTimelinePrefetch();
 		stopModuleLoadWatch();
 		return;
 	}
 	markBootPhase('css_ready');
 
-	setPakkiApiRuntime(createPakkiApiRuntime());
 	setPakkiThreadConversationLookup(getCachedThreadConversation);
 	initRouter();
 	initThemeRuntime(() => isTimelineRoutePath());
@@ -560,7 +582,6 @@ async function bootPakki(): Promise<void> {
 	];
 
 	const bridge = createStandalonePakkiBridge();
-	armPakkiBootGate(3000);
 	const stopTimelineSync = startPakkiTimelineSync(bridge);
 	const stopNavSync = startPakkiNavSync();
 	const stopPreferenceSync = startPakkiPreferenceSync();

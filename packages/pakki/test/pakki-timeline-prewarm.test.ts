@@ -18,14 +18,21 @@ import {
 	TIMELINE_SNAPSHOT_STORE_NAME,
 	captureTimelineSnapshotScope,
 	closeTimelineSnapshotDbForTest,
+	readTimelineSnapshot,
 	writeTimelineSnapshot,
 } from '@@/js/timeline-snapshot-cache.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import * as pakkiWarmup from '../src/core/pakki-warmup.js';
 import { armPakkiBootGate, disposePakkiWarmup } from '../src/core/pakki-warmup.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
-import { PakkiTimelinePage } from '../src/pages/timeline/index.js';
+import {
+	PakkiTimelinePage,
+	clearPakkiBootTimelinePrefetch,
+	startPakkiBootTimelinePrefetch,
+} from '../src/pages/timeline/index.js';
+import { PakkiApiError } from '../src/runtime/api.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -508,6 +515,415 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 			});
 			expect(el.textContent).toContain('Fresh local note');
 		} finally {
+			closeTimelineSnapshotDbForTest();
+			if (prevAccount == null) window.localStorage.removeItem('account');
+			else window.localStorage.setItem('account', prevAccount);
+			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
+			else Reflect.deleteProperty(window, 'indexedDB');
+		}
+	});
+
+	it('skips stale IDB snapshot on cold-start initial tab, joins boot prefetch, and keeps 0-RTT snapshot on secondary tab switch', async () => {
+		const stores = new Map<string, Map<string, unknown>>();
+		const getStore = (name: string) => {
+			let map = stores.get(name);
+			if (!map) {
+				map = new Map();
+				stores.set(name, map);
+			}
+			return map;
+		};
+		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+		const makeReq = <T,>(run: () => T) => {
+			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+			queueMicrotask(() => {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: (s: string) => stores.has(s) },
+						createObjectStore: (s: string) => {
+							getStore(s);
+							return {};
+						},
+						close: () => {},
+						onversionchange: null,
+						transaction: (s: string) => {
+							const map = getStore(s);
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							let scheduled = false;
+							const done = () => {
+								if (scheduled) return;
+								scheduled = true;
+								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
+							};
+							tx.objectStore = () => ({
+								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
+								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
+								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
+								delete: (k: string) => { map.delete(k); done(); },
+								clear: () => { map.clear(); done(); },
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => {
+						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						(req.onsuccess as (() => void) | null)?.();
+					});
+					return req;
+				},
+				deleteDatabase: () => makeReq(() => undefined),
+			} as unknown as IDBFactory,
+		});
+		const prevAccount = window.localStorage.getItem('account');
+		window.localStorage.setItem('account', JSON.stringify({ id: 'me' }));
+
+		try {
+			const scope = captureTimelineSnapshotScope(configHost, 'me');
+			await writeTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('h-stale', 'Stale home snapshot')],
+				canFetchOlder: false,
+				rawOldestCursor: 'h-stale',
+				mfmAsts: [],
+			});
+			await writeTimelineSnapshot({
+				scope,
+				feedKey: 'local',
+				filterSig: '1|0|0',
+				notes: [makeNote('l-snap', 'Cached local snapshot')],
+				canFetchOlder: false,
+				rawOldestCursor: 'l-snap',
+				mfmAsts: [],
+			});
+
+			const homeDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+			const localDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+			const settledSpy = vi.spyOn(pakkiWarmup, 'markPakkiBootSettled');
+			const calls: Array<{ endpoint: string; priority?: string }> = [];
+			setPakkiApiRuntime({
+				request: vi.fn(async (endpoint, _params, _signal, _token, options) => {
+					calls.push({ endpoint, priority: options?.priority });
+					if (endpoint === 'notes/timeline') return await homeDeferred.promise as never;
+					if (endpoint === 'notes/local-timeline') return await localDeferred.promise as never;
+					return [] as never;
+				}),
+				requestGet: vi.fn(async () => [] as never),
+				connectChannel: () => makeDummyConnection(),
+				subscribeNote: () => () => {},
+			});
+			armPakkiBootGate(3000);
+			startPakkiBootTimelinePrefetch({
+				fullPath: '/',
+				accountId: 'me',
+				signedIn: true,
+				ltlAvailable: true,
+				gtlAvailable: true,
+				timelineSrc: 'home',
+				rawFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+			});
+			await act(async () => {
+				for (let i = 0; i < 4; i++) await Promise.resolve();
+			});
+			expect(calls.filter((c) => c.endpoint === 'notes/timeline')).toHaveLength(1);
+
+			const { bridge } = createMockBridge('home');
+			const el = window.document.createElement('div');
+			window.document.body.appendChild(el);
+			const root = createRoot(el);
+			roots.push(root);
+			containers.push(el);
+
+			await act(async () => {
+				root.render(
+					createElement(PakkiHostProvider, { bridge },
+						createElement(PakkiMfmProvider, { value: {} },
+							createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+								createElement(PakkiTimelinePage),
+							),
+						),
+					),
+				);
+			});
+			await act(async () => {
+				for (let i = 0; i < 8; i++) await Promise.resolve();
+			});
+			expect(calls.filter((c) => c.endpoint === 'notes/timeline')).toHaveLength(1);
+			expect(el.textContent).not.toContain('Stale home snapshot');
+
+			await act(async () => {
+				homeDeferred.resolve([makeNote('h-fresh', 'Fresh home note')]);
+				for (let i = 0; i < 8; i++) await Promise.resolve();
+			});
+			expect(el.textContent).toContain('Fresh home note');
+			expect(settledSpy).toHaveBeenCalledTimes(1);
+			settledSpy.mockRestore();
+
+			await act(async () => {
+				bridge.actions.setTimelineSrc('local');
+				for (let i = 0; i < 8; i++) await Promise.resolve();
+			});
+			expect(el.textContent).toContain('Cached local snapshot');
+
+			await act(async () => {
+				localDeferred.resolve([makeNote('l-fresh', 'Fresh local note'), makeNote('l-snap', 'Cached local snapshot')]);
+				for (let i = 0; i < 8; i++) await Promise.resolve();
+			});
+			expect(el.textContent).toContain('Fresh local note');
+		} finally {
+			clearPakkiBootTimelinePrefetch();
+			closeTimelineSnapshotDbForTest();
+			if (prevAccount == null) window.localStorage.removeItem('account');
+			else window.localStorage.setItem('account', prevAccount);
+			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
+			else Reflect.deleteProperty(window, 'indexedDB');
+		}
+	});
+
+	it('falls back to cached IDB snapshot on cold-start non-auth error and purges on 401/403', async () => {
+		const stores = new Map<string, Map<string, unknown>>();
+		const getStore = (name: string) => {
+			let map = stores.get(name);
+			if (!map) {
+				map = new Map();
+				stores.set(name, map);
+			}
+			return map;
+		};
+		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+		const makeReq = <T,>(run: () => T) => {
+			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+			queueMicrotask(() => {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: (s: string) => stores.has(s) },
+						createObjectStore: (s: string) => {
+							getStore(s);
+							return {};
+						},
+						close: () => {},
+						onversionchange: null,
+						transaction: (s: string) => {
+							const map = getStore(s);
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							let scheduled = false;
+							const done = () => {
+								if (scheduled) return;
+								scheduled = true;
+								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
+							};
+							tx.objectStore = () => ({
+								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
+								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
+								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
+								delete: (k: string) => { map.delete(k); done(); },
+								clear: () => { map.clear(); done(); },
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => {
+						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						(req.onsuccess as (() => void) | null)?.();
+					});
+					return req;
+				},
+				deleteDatabase: () => makeReq(() => undefined),
+			} as unknown as IDBFactory,
+		});
+		const prevAccount = window.localStorage.getItem('account');
+		window.localStorage.setItem('account', JSON.stringify({ id: 'me' }));
+
+		try {
+			const scope = captureTimelineSnapshotScope(configHost, 'me');
+			await writeTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('h-offline', 'Offline home snapshot')],
+				canFetchOlder: false,
+				rawOldestCursor: 'h-offline',
+				mfmAsts: [],
+			});
+
+			let rejectRevalidate = false;
+			setPakkiApiRuntime({
+				request: vi.fn(async (endpoint, _params, _signal, _token, options) => {
+					if (endpoint === 'notes/local-timeline' && options?.priority === 'low') {
+						return [] as never;
+					}
+					if (rejectRevalidate) {
+						throw new PakkiApiError(401, { code: 'AUTHENTICATION_FAILED' });
+					}
+					throw new Error('network down');
+				}),
+				requestGet: vi.fn(async () => [] as never),
+				connectChannel: () => makeDummyConnection(),
+				subscribeNote: () => () => {},
+			});
+			armPakkiBootGate(3000);
+			const netBridge = createMockBridge('home').bridge;
+			const netSavedFeeds = new Map<string, any>();
+			const netEl = window.document.createElement('div');
+			window.document.body.appendChild(netEl);
+			const netRoot = createRoot(netEl);
+			roots.push(netRoot);
+			containers.push(netEl);
+			await act(async () => {
+				netRoot.render(
+					createElement(PakkiHostProvider, { bridge: netBridge },
+						createElement(PakkiMfmProvider, { value: {} },
+							createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+								createElement(PakkiTimelinePage, { savedFeeds: netSavedFeeds }),
+							),
+						),
+					),
+				);
+			});
+			await act(async () => {
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+			expect(netEl.textContent).toContain('Offline home snapshot');
+
+			act(() => netRoot.render(null));
+			expect(netSavedFeeds.size).toBe(0);
+			await act(async () => {
+				netRoot.render(
+					createElement(PakkiHostProvider, { bridge: netBridge },
+						createElement(PakkiMfmProvider, { value: {} },
+							createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+								createElement(PakkiTimelinePage, { savedFeeds: netSavedFeeds }),
+							),
+						),
+					),
+				);
+			});
+			await act(async () => {
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+			expect(netEl.textContent).toContain('Offline home snapshot');
+
+			rejectRevalidate = true;
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(10_000);
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+			expect(netEl.textContent).not.toContain('Offline home snapshot');
+			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(configHost, 'me'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+			act(() => netRoot.unmount());
+			roots.pop();
+
+			disposePakkiWarmup();
+			clearPakkiEntityStore();
+			await writeTimelineSnapshot({
+				scope: captureTimelineSnapshotScope(configHost, 'me'),
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('h-bg-403', 'Home before bg 403')],
+				canFetchOlder: false,
+				rawOldestCursor: 'h-bg-403',
+				mfmAsts: [],
+			});
+			setPakkiApiRuntime({
+				request: vi.fn(async (endpoint, _params, _signal, _token, options) => {
+					if (endpoint === 'notes/local-timeline' && options?.priority === 'low') {
+						throw new PakkiApiError(403, { code: 'ACCESS_DENIED' });
+					}
+					return [makeNote('h-ok', 'Home ok')] as never;
+				}),
+				requestGet: vi.fn(async () => [] as never),
+				connectChannel: () => makeDummyConnection(),
+				subscribeNote: () => () => {},
+			});
+			armPakkiBootGate(3000);
+			const bgBridge = createMockBridge('home').bridge;
+			const bgEl = window.document.createElement('div');
+			window.document.body.appendChild(bgEl);
+			const bgRoot = createRoot(bgEl);
+			roots.push(bgRoot);
+			containers.push(bgEl);
+			await act(async () => {
+				bgRoot.render(
+					createElement(PakkiHostProvider, { bridge: bgBridge },
+						createElement(PakkiMfmProvider, { value: {} },
+							createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+								createElement(PakkiTimelinePage),
+							),
+						),
+					),
+				);
+			});
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(600);
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(configHost, 'me'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+			act(() => bgRoot.unmount());
+			roots.pop();
+
+			disposePakkiWarmup();
+			clearPakkiEntityStore();
+			await writeTimelineSnapshot({
+				scope: captureTimelineSnapshotScope(configHost, 'me'),
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('h-offline', 'Offline home snapshot')],
+				canFetchOlder: false,
+				rawOldestCursor: 'h-offline',
+				mfmAsts: [],
+			});
+			setPakkiApiRuntime({
+				request: vi.fn(async () => {
+					throw new PakkiApiError(401, { code: 'AUTHENTICATION_FAILED' });
+				}),
+				requestGet: vi.fn(async () => [] as never),
+				connectChannel: () => makeDummyConnection(),
+				subscribeNote: () => () => {},
+			});
+			armPakkiBootGate(3000);
+			const authBridge = createMockBridge('home').bridge;
+			const authEl = window.document.createElement('div');
+			window.document.body.appendChild(authEl);
+			const authRoot = createRoot(authEl);
+			roots.push(authRoot);
+			containers.push(authEl);
+			await act(async () => {
+				authRoot.render(
+					createElement(PakkiHostProvider, { bridge: authBridge },
+						createElement(PakkiMfmProvider, { value: {} },
+							createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+								createElement(PakkiTimelinePage),
+							),
+						),
+					),
+				);
+			});
+			await act(async () => {
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+			expect(authEl.textContent).not.toContain('Offline home snapshot');
+			expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(configHost, 'me'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		} finally {
+			clearPakkiBootTimelinePrefetch();
 			closeTimelineSnapshotDbForTest();
 			if (prevAccount == null) window.localStorage.removeItem('account');
 			else window.localStorage.setItem('account', prevAccount);
