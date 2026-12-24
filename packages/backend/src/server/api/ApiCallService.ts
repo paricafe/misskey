@@ -25,6 +25,7 @@ import { ApiIdempotencyService, computeIdempotencyDigest, parseIdempotencyKeyHea
 import { RateLimiterService } from './RateLimiterService.js';
 import { ApiLoggerService } from './ApiLoggerService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
+import { encodePariWirePayload, PARI_WIRE_HEADER, PARI_WIRE_VERSION } from './pari-wire.js';
 import type { Readable } from 'node:stream';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
@@ -34,6 +35,10 @@ const MAX_USER_IP_HISTORIES = 20_000;
 const MAX_IPS_PER_USER = 32;
 
 const accessDenied = { message: 'Access denied.', code: 'ACCESS_DENIED', id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e' };
+
+function isPariWireExcludedEndpoint(name: string): boolean {
+	return name.startsWith('i/registry/') || name.startsWith('pages/') || name.startsWith('flash/');
+}
 
 const MULTIPART_LIMIT_ERROR_CODES = new Set(['FST_PARTS_LIMIT', 'FST_FIELDS_LIMIT', 'FST_FILES_LIMIT']);
 
@@ -180,11 +185,15 @@ export class ApiCallService implements OnApplicationShutdown {
 				}
 			}
 
+			const allowPariWire = request.method === 'POST'
+				&& file == null
+				&& request.headers['x-pari-wire'] === PARI_WIRE_VERSION
+				&& !isPariWireExcludedEndpoint(endpoint.name);
 			const call = this.call(endpoint, user, app, data, file, request).then(res => {
 				if (checkEtag && request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
 					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
 				}
-				this.send(reply, res);
+				this.send(reply, res, undefined, allowPariWire);
 			}).catch((err: ApiError) => this.#sendApiError(reply, err));
 
 			if (user) {
@@ -274,15 +283,25 @@ export class ApiCallService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private send(reply: FastifyReply, x?: any, y?: ApiError) {
+	private send(reply: FastifyReply, x?: any, y?: ApiError, allowPariWire = false) {
 		if (x == null) {
 			reply.code(204);
 			reply.send();
 		} else if (typeof x === 'number' && y) {
 			reply.code(x);
 			reply.send({ error: { message: y.message, code: y.code, id: y.id, kind: y.kind, ...(y.info ? { info: y.info } : {}) } });
+		} else if (typeof x === 'string') {
+			reply.send(JSON.stringify(x));
+		} else if (allowPariWire) {
+			const wire = encodePariWirePayload(x);
+			if (wire.encoded) {
+				reply.header(PARI_WIRE_HEADER, PARI_WIRE_VERSION);
+				reply.send(wire.body);
+				return;
+			}
+			reply.send(x);
 		} else {
-			reply.send(typeof x === 'string' ? JSON.stringify(x) : x);
+			reply.send(x);
 		}
 	}
 

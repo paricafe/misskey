@@ -5,6 +5,7 @@
 
 import { apiUrl, wsOrigin } from '@@/js/config.js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { PARI_WIRE_HEADER, PARI_WIRE_VERSION, unpackPariWirePayload } from '@@/js/pari-wire.js';
 import {
 	recordApiResponseParseFailure,
 	recordStreamTelemetry,
@@ -172,6 +173,7 @@ export async function pakkiApi<T = unknown>(
 					method: 'POST',
 					headers: {
 						'Content-Type': 'application/json',
+						[PARI_WIRE_HEADER]: PARI_WIRE_VERSION,
 						...(typeof body.i === 'string' && body.i.length > 0 ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('pakki') } : {}),
 						...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
 					},
@@ -211,7 +213,18 @@ export async function pakkiApi<T = unknown>(
 				throw new PakkiApiError(res.status, normalized);
 			}
 
-			const data = parsed.kind === 'json' ? parsed.data : null;
+			let data: unknown = null;
+			if (parsed.kind === 'json') {
+				try {
+					data = unpackPariWirePayload(parsed.data, res.headers.get(PARI_WIRE_HEADER));
+				} catch (err) {
+					recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
+					throw new PakkiApiError(res.status, {
+						code: 'INVALID_WIRE_PAYLOAD',
+						message: err instanceof Error ? err.message : 'Invalid wire payload',
+					});
+				}
+			}
 			if (!options?.deferIngest) {
 				autoIngestValue(data);
 				if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {

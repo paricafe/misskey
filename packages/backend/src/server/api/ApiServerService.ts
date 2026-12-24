@@ -20,6 +20,7 @@ import { BackendContextProvider } from './endpoint-context.js';
 import { SignupApiService } from './SignupApiService.js';
 import { SigninApiService } from './SigninApiService.js';
 import { SigninWithPasskeyApiService } from './SigninWithPasskeyApiService.js';
+import { PARI_WIRE_HEADER } from './pari-wire.js';
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
 
 const MULTIPART_MAX_FIELDS = 16;
@@ -50,7 +51,7 @@ export class ApiServerService {
 
 	@bindThis
 	public createServer(fastify: FastifyInstance, _options: FastifyPluginOptions, done: (err?: Error) => void) {
-		fastify.register(cors, { origin: '*' });
+		fastify.register(cors, { origin: '*', exposedHeaders: [PARI_WIRE_HEADER] });
 		fastify.register(multipart, {
 			limits: {
 				fileSize: this.config.maxFileSize,
