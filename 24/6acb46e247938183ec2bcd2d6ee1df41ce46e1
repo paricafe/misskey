@@ -1,0 +1,109 @@
+packages/pakki/src/runtime/reload-suggest.ts
+  9b1970734eac07bd 13-16,18-23
+packages/pakki/src/runtime/session.ts
+  9b1970734eac07bd 97,99
+packages/pakki/src/runtime/account-ops.ts
+  9b1970734eac07bd 23-24,27,35,52,57-65
+packages/frontend/src/instance.ts
+  9b1970734eac07bd 52,56
+packages/sw/src/const.ts
+  9b1970734eac07bd 7
+packages/sw/src/sw.ts
+  9b1970734eac07bd 7,14-23,30-33,90-94,97-149,151,153,162,164-171,173-186,193-229,261-264,266-269,275,278-285,309,389,398-417,599-608
+packages/frontend/test/unit/sw-instant-app-shell.test.ts
+  9b1970734eac07bd 1-411
+packages/frontend/src/utility/initialize-sw.ts
+  9b1970734eac07bd 6-7,9-10,15-27
+packages/frontend/src/utility/reload-suggest.ts
+  9b1970734eac07bd 9,11-21
+packages/sw/src/scripts/navigation-shell.ts
+  9b1970734eac07bd 6-24,27,30,36,55-62,77-82,90-163
+packages/frontend/public/loader/boot.js
+  9b1970734eac07bd 90-97,257-272,320
+packages/frontend/src/boot/common.ts
+  9b1970734eac07bd 97-108,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "246acb46e247938183ec2bcd2d6ee1df41ce46e1",
+  "prompts": {
+    "9b1970734eac07bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a781-74fb-7082-be13-019eb0d7a786",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 841,
+      "total_deletions": 68,
+      "accepted_lines": 806,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/utility/initialize-sw.ts": {
+          "additions": 21,
+          "deletions": 3,
+          "accepted_lines": 19
+        },
+        "packages/frontend/src/ui/_common_/sw-inject.ts": {
+          "additions": 7
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 27,
+          "deletions": 1,
+          "accepted_lines": 27
+        },
+        "packages/pakki/src/runtime/account-ops.ts": {
+          "additions": 15,
+          "deletions": 2,
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 413,
+          "deletions": 2,
+          "accepted_lines": 411
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 113,
+          "deletions": 8,
+          "accepted_lines": 110
+        },
+        "packages/frontend/src/instance.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 198,
+          "deletions": 39,
+          "accepted_lines": 184
+        },
+        "packages/sw/src/const.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/reload-suggest.ts": {
+          "additions": 17,
+          "deletions": 6,
+          "accepted_lines": 12
+        },
+        "packages/pakki/src/runtime/reload-suggest.ts": {
+          "additions": 12,
+          "deletions": 3,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 13,
+          "deletions": 2,
+          "accepted_lines": 13
+        }
+      }
+    }
+  }
+}
