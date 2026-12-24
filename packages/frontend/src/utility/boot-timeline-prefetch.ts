@@ -8,10 +8,22 @@ import {
 	buildBootTimelinePrefetchKey,
 	createBootTimelinePrefetchController,
 } from '@@/js/boot-timeline-prefetch.js';
+import { host, isSafeMode } from '@@/js/config.js';
+import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { unpackPariWirePayload } from '@@/js/pari-wire.js';
+import {
+	SW_BOOT_DESCRIPTOR_IDB_KEY,
+	claimSwBootTimelinePrefetch,
+} from '@@/js/sw-boot-descriptor.js';
+import type { SwBootPrefetchDescriptor } from '@@/js/sw-boot-descriptor.js';
+import { ingestClassicUsersFromPayload } from '@/cache.js';
+import { del, set } from '@/utility/idb-proxy.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { holdFrontendBootGate } from '@/utility/route-warmup.js';
 import { $i } from '@/i.js';
 import { hasCachedInstanceMeta } from '@/instance.js';
+import { miLocalStorage } from '@/local-storage.js';
+import { isSigningOut } from '@/signout-state.js';
 import { store } from '@/store.js';
 import {
 	availableBasicTimelines,
@@ -121,12 +133,21 @@ export function startClassicBootTimelinePrefetch(
 		key,
 		accountId,
 		holdBootGate: () => holdFrontendBootGate('boot:timeline-prefetch'),
-		run: (signal) => misskeyApi(
-			target.endpoint,
-			target.data as Misskey.Endpoints[typeof target.endpoint]['req'],
-			undefined,
-			signal,
-		) as Promise<Misskey.entities.Note[]>,
+		run: async (signal) => {
+			const claimed = await claimSwBootTimelinePrefetch<Misskey.entities.Note>({
+				key,
+				signal,
+				unpackPayload: unpackPariWirePayload,
+				onIngest: ingestClassicUsersFromPayload,
+			});
+			if (claimed !== null) return claimed;
+			return await (misskeyApi(
+				target.endpoint,
+				target.data as Misskey.Endpoints[typeof target.endpoint]['req'],
+				undefined,
+				signal,
+			) as Promise<Misskey.entities.Note[]>);
+		},
 	});
 }
 
@@ -142,4 +163,43 @@ export function consumeClassicBootTimelinePrefetch(
 
 export function clearClassicBootTimelinePrefetch(): void {
 	classicBootTimelinePrefetch.clear();
+}
+
+let classicSwDescriptorCleared = false;
+
+export async function syncClassicSwBootDescriptor(uiStyle: string | null): Promise<void> {
+	if (typeof window === 'undefined' || isSigningOut() || classicSwDescriptorCleared || miLocalStorage.getItem('ui') === 'pakki') return;
+	const accountId = $i?.id ?? null;
+	const token = $i?.token ?? null;
+	const target = (uiStyle === 'deck' || isSafeMode) ? null : resolveClassicInitialTimelineTarget('/timeline');
+	const descriptor: SwBootPrefetchDescriptor = {
+		v: 1,
+		host,
+		ui: 'classic',
+		accountId,
+		token,
+		clientHeader: token ? resolvePariClientHeader('classic') : null,
+		timeline: target
+			? {
+				endpoint: target.endpoint,
+				body: target.data,
+				key: buildBootTimelinePrefetchKey('classic', accountId, target.endpoint, target.data),
+				supportsRootPath: Boolean($i),
+			}
+			: null,
+		updatedAt: Date.now(),
+	};
+	await set(SW_BOOT_DESCRIPTOR_IDB_KEY, descriptor).catch(() => {});
+}
+
+export async function clearClassicSwBootDescriptor(): Promise<void> {
+	classicSwDescriptorCleared = true;
+	try {
+		navigator.serviceWorker?.controller?.postMessage({
+			msg: 'clearBootPrefetch',
+			deleteDescriptor: true,
+		});
+	} catch {
+	}
+	await del(SW_BOOT_DESCRIPTOR_IDB_KEY).catch(() => {});
 }

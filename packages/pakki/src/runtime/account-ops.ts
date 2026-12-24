@@ -11,13 +11,14 @@ import {
 	invalidateTimelineSnapshotSession,
 } from '@@/js/timeline-snapshot-cache.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
+import { SW_BOOT_DESCRIPTOR_IDB_KEY } from '@@/js/sw-boot-descriptor.js';
 import { recordTelemetryCounter } from '@@/js/telemetry/index.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
 import { resetPakkiNoteReactionOutbox } from '@/core/note-reactions.js';
 import { disposeStream, pakkiApi } from '@/runtime/api.js';
-import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/runtime/idb.js';
+import { idbClearKeyval, idbDel, idbGet, isSigningOut, postReloadSignal } from '@/runtime/idb.js';
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
 import { getCurrentFullPath, navigateTo } from '@/runtime/router.js';
@@ -92,6 +93,14 @@ async function handleSwOrderMessage(data: {
 			setAccount({ ...me, token: matched.token });
 			reloadPreferencesFromStorage();
 			await hydrateLegacyAccountDeviceStore(me.id);
+			try {
+				window.navigator?.serviceWorker?.controller?.postMessage({
+					msg: 'clearBootPrefetch',
+					deleteDescriptor: true,
+				});
+			} catch {
+			}
+			await idbDel(SW_BOOT_DESCRIPTOR_IDB_KEY).catch(() => {});
 			postReloadSignal(null);
 			window.location.href = sanitizeSameOriginPath(data.url) ?? '/';
 		} catch {
@@ -160,6 +169,14 @@ export async function resolveBootLoginIdIfPresent(): Promise<boolean> {
 					setAccount({ ...me, token: matched.token });
 					reloadPreferencesFromStorage();
 					await hydrateLegacyAccountDeviceStore(me.id);
+					try {
+						window.navigator?.serviceWorker?.controller?.postMessage({
+							msg: 'clearBootPrefetch',
+							deleteDescriptor: true,
+						});
+					} catch {
+					}
+					await idbDel(SW_BOOT_DESCRIPTOR_IDB_KEY).catch(() => {});
 					postReloadSignal(null);
 					window.location.replace(target);
 					return true;
@@ -182,6 +199,13 @@ export async function signoutPakki(): Promise<void> {
 	invalidateTimelineSnapshotSession();
 	beginSignoutState();
 	disposeStream();
+	try {
+		window.navigator?.serviceWorker?.controller?.postMessage({
+			msg: 'clearBootPrefetch',
+			deleteDescriptor: true,
+		});
+	} catch {
+	}
 
 	try {
 		window.localStorage.clear();

@@ -43,6 +43,7 @@ import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
 import {
 	clearClassicBootTimelinePrefetch,
 	startClassicBootTimelinePrefetch,
+	syncClassicSwBootDescriptor,
 } from '@/utility/boot-timeline-prefetch.js';
 import { preloadWidgetComponents } from '@/widgets/index.js';
 import {
@@ -154,6 +155,18 @@ export async function mainBoot() {
 	emojiPicker.init();
 
 	startFrontendCoreWarmup({ uiStyle: bootedUiStyle });
+	void syncClassicSwBootDescriptor(bootedUiStyle);
+	watch(
+		() => [
+			store.r.tl.value.src,
+			store.r.tl.value.filter.withReplies,
+			store.r.tl.value.filter.withRenotes,
+			store.r.tl.value.filter.onlyFiles,
+		],
+		() => {
+			void syncClassicSwBootDescriptor(bootedUiStyle);
+		},
+	);
 
 	if (isClientUpdated && $i) {
 		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkUpdated.vue')), {}, {

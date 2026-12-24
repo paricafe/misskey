@@ -8,6 +8,13 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+	SW_BOOT_DESCRIPTOR_IDB_KEY,
+	SW_BOOT_PREFETCH_PATH,
+	claimSwBootTimelinePrefetch,
+	isValidSwBootPrefetchDescriptor,
+} from '@@/js/sw-boot-descriptor.js';
+import { PARI_WIRE_HEADER, encodePariWirePayload, unpackPariWirePayload } from '@@/js/pari-wire.js';
+import {
 	APP_SHELL_CACHE_KEY_V2,
 	APP_SHELL_HANDOFF_CACHE_NAME,
 	BOOT_SHELL_CACHE_KEY,
@@ -512,5 +519,254 @@ describe('SW network-first boot shell helpers', () => {
 		expect(await (await nonImmutableLocaleResp).text()).toBe('{"hello":"temp"}');
 		await Promise.resolve();
 		expect(getBucket('mk-cache-2026.1.0').has(`${ORIGIN}/assets/locales/en-US.2026.3.0.json`)).toBe(false);
+	});
+
+	test('SW prefetches initial timeline in parallel with /_boot_shell_, serves one-shot X-Pari-Wire claim, and falls back safely', async () => {
+		const idbData = new Map<string, unknown>();
+		const harness = await createSwHarness(idbData);
+		const { listeners, fakeFetch } = harness;
+
+		const timelineKey = 'classic:u1:notes/timeline:[["limit",15]]';
+		const validDescriptor = {
+			v: 1,
+			host: 'example.com',
+			ui: 'classic',
+			accountId: 'u1',
+			token: 'tok-secret',
+			clientHeader: 'classic-pwa-mobile',
+			timeline: {
+				endpoint: 'notes/timeline',
+				body: { limit: 15 },
+				key: timelineKey,
+				supportsRootPath: true,
+			},
+			updatedAt: Date.now(),
+		};
+
+		expect(isValidSwBootPrefetchDescriptor(validDescriptor, 'example.com')).toBe(true);
+		expect(isValidSwBootPrefetchDescriptor({ ...validDescriptor, host: 'evil.example' }, 'example.com')).toBe(false);
+		expect(isValidSwBootPrefetchDescriptor({
+			...validDescriptor,
+			timeline: { ...validDescriptor.timeline, endpoint: 'notes/create' },
+		}, 'example.com')).toBe(false);
+		expect(isValidSwBootPrefetchDescriptor({
+			...validDescriptor,
+			timeline: { ...validDescriptor.timeline, endpoint: 'antennas/notes' },
+		}, 'example.com')).toBe(false);
+		expect(isValidSwBootPrefetchDescriptor({
+			...validDescriptor,
+			timeline: { ...validDescriptor.timeline, body: { i: 'leak' } },
+		}, 'example.com')).toBe(false);
+
+		idbData.set(SW_BOOT_DESCRIPTOR_IDB_KEY, validDescriptor);
+
+		const rawNotes = [
+			{ id: 'n1', user: { id: 'u2', username: 'alice', host: null, avatarUrl: 'https://cdn.example/a.png', emojis: {}, onlineStatus: 'online', badgeRoles: [] } },
+			{ id: 'n2', user: { id: 'u2', username: 'alice', host: null, avatarUrl: 'https://cdn.example/a.png', emojis: {}, onlineStatus: 'online', badgeRoles: [] } },
+		];
+		const encoded = encodePariWirePayload(rawNotes, { minSavingsBytes: 1 });
+		let resolveShell!: (res: Response) => void;
+		const shellPromise = new Promise<Response>((r) => { resolveShell = r; });
+
+		fakeFetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (input === BOOT_SHELL_ENDPOINT_PATH) return shellPromise;
+			if (input === '/api/notes/timeline') {
+				expect(init?.method).toBe('POST');
+				expect(new Headers(init?.headers).get(PARI_WIRE_HEADER)).toBe('1');
+				expect(JSON.parse(String(init?.body))).toEqual({ limit: 15, i: 'tok-secret' });
+				return new Response(JSON.stringify(encoded.body), {
+					status: 200,
+					headers: {
+						'content-type': 'application/json; charset=utf-8',
+						...(encoded.encoded ? { [PARI_WIRE_HEADER]: '1' } : {}),
+					},
+				});
+			}
+			throw new Error(`Unexpected fetch: ${String(input)}`);
+		});
+
+		const navWaits: Promise<unknown>[] = [];
+		let navResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: 'win-1',
+			respondWith: (p: Promise<Response>) => { navResp = p; },
+			waitUntil: (p: Promise<unknown>) => navWaits.push(p),
+		});
+		await vi.waitFor(() => {
+			expect(fakeFetch.mock.calls.some(call => call[0] === '/api/notes/timeline')).toBe(true);
+		});
+		expect(fakeFetch.mock.calls.some(call => call[0] === BOOT_SHELL_ENDPOINT_PATH)).toBe(true);
+		resolveShell(new Response(validShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"e1"' },
+		}));
+		await navResp;
+		await Promise.all(navWaits);
+
+		const swFetchForClaim = async (input: RequestInfo | URL) => {
+			let claimResp!: Promise<Response>;
+			listeners.get('fetch')?.({
+				request: new Request(new URL(String(input), ORIGIN).toString(), { method: 'GET' }),
+				clientId: 'win-1',
+				respondWith: (p: Promise<Response>) => { claimResp = p; },
+				waitUntil: () => {},
+			});
+			return await claimResp;
+		};
+
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: { controller: { postMessage: vi.fn() } },
+			configurable: true,
+		});
+		try {
+			const ingested: unknown[] = [];
+			const claimed = await claimSwBootTimelinePrefetch<typeof rawNotes[number]>({
+				key: timelineKey,
+				fetchImpl: swFetchForClaim as unknown as typeof fetch,
+				unpackPayload: unpackPariWirePayload,
+				onIngest: (d) => ingested.push(d),
+			});
+			expect(claimed).toEqual(rawNotes);
+			expect(ingested).toHaveLength(1);
+
+			const secondClaim = await claimSwBootTimelinePrefetch({
+				key: timelineKey,
+				fetchImpl: swFetchForClaim as unknown as typeof fetch,
+				unpackPayload: unpackPariWirePayload,
+			});
+			expect(secondClaim).toBeNull();
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+		}
+
+		fakeFetch.mockClear();
+		const mismatchWaits: Promise<unknown>[] = [];
+		let mismatchNavResp!: Promise<Response>;
+		fakeFetch.mockImplementation(async (input: RequestInfo | URL) => {
+			if (input === BOOT_SHELL_ENDPOINT_PATH) return new Response(null, { status: 304 });
+			return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+		});
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: 'win-2',
+			respondWith: (p: Promise<Response>) => { mismatchNavResp = p; },
+			waitUntil: (p: Promise<unknown>) => mismatchWaits.push(p),
+		});
+		await mismatchNavResp;
+		await Promise.all(mismatchWaits);
+		let mismatchClaim!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: new Request(`${ORIGIN}${SW_BOOT_PREFETCH_PATH}?key=other-key`, { method: 'GET' }),
+			clientId: 'win-2',
+			respondWith: (p: Promise<Response>) => { mismatchClaim = p; },
+			waitUntil: () => {},
+		});
+		expect((await mismatchClaim).status).toBe(204);
+
+		fakeFetch.mockClear();
+		idbData.set(SW_BOOT_DESCRIPTOR_IDB_KEY, {
+			...validDescriptor,
+			timeline: { ...validDescriptor.timeline, supportsRootPath: false },
+		});
+		const guestWaits: Promise<unknown>[] = [];
+		let guestResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: 'win-guest',
+			respondWith: (p: Promise<Response>) => { guestResp = p; },
+			waitUntil: (p: Promise<unknown>) => guestWaits.push(p),
+		});
+		await guestResp;
+		await Promise.all(guestWaits);
+		expect(fakeFetch.mock.calls.some(call => call[0] === '/api/notes/timeline')).toBe(false);
+
+		idbData.set(SW_BOOT_DESCRIPTOR_IDB_KEY, validDescriptor);
+		const clearWaits: Promise<unknown>[] = [];
+		const clearPort = vi.fn();
+		listeners.get('message')?.({
+			data: { msg: 'clearBootPrefetch', deleteDescriptor: true },
+			ports: [{ postMessage: clearPort }],
+			waitUntil: (p: Promise<unknown>) => clearWaits.push(p),
+		});
+		await Promise.all(clearWaits);
+		expect(clearPort).toHaveBeenCalledWith('cleared');
+		expect(idbData.has(SW_BOOT_DESCRIPTOR_IDB_KEY)).toBe(false);
+
+		idbData.set(SW_BOOT_DESCRIPTOR_IDB_KEY, validDescriptor);
+		fakeFetch.mockClear();
+		fakeFetch.mockImplementation(async (input: RequestInfo | URL) => {
+			if (input === BOOT_SHELL_ENDPOINT_PATH) return new Response(null, { status: 304 });
+			return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+		});
+		const emptyIdWaits: Promise<unknown>[] = [];
+		let emptyIdNavResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: '',
+			respondWith: (p: Promise<Response>) => { emptyIdNavResp = p; },
+			waitUntil: (p: Promise<unknown>) => emptyIdWaits.push(p),
+		});
+		await emptyIdNavResp;
+		await Promise.all(emptyIdWaits);
+		expect(fakeFetch.mock.calls.some(call => call[0] === '/api/notes/timeline')).toBe(false);
+
+		fakeFetch.mockClear();
+		let resolveInFlightPrefetch!: (res: Response) => void;
+		let inFlightSignal: AbortSignal | undefined;
+		fakeFetch.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+			if (input === BOOT_SHELL_ENDPOINT_PATH) return Promise.resolve(new Response(null, { status: 304 }));
+			inFlightSignal = init?.signal as AbortSignal | undefined;
+			return new Promise<Response>((r) => { resolveInFlightPrefetch = r; });
+		});
+		const raceWaits: Promise<unknown>[] = [];
+		let raceNavResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: 'win-race',
+			respondWith: (p: Promise<Response>) => { raceNavResp = p; },
+			waitUntil: (p: Promise<unknown>) => raceWaits.push(p),
+		});
+		await raceNavResp;
+		await vi.waitFor(() => {
+			expect(inFlightSignal).toBeDefined();
+		});
+
+		let navClaimResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}${SW_BOOT_PREFETCH_PATH}?key=${encodeURIComponent(timelineKey)}`),
+			clientId: 'win-race',
+			respondWith: (p: Promise<Response>) => { navClaimResp = p; },
+			waitUntil: () => {},
+		});
+		expect((await navClaimResp).status).toBe(204);
+
+		let emptyClientClaim!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: new Request(`${ORIGIN}${SW_BOOT_PREFETCH_PATH}?key=${encodeURIComponent(timelineKey)}`, { method: 'GET' }),
+			clientId: '',
+			respondWith: (p: Promise<Response>) => { emptyClientClaim = p; },
+			waitUntil: () => {},
+		});
+		expect((await emptyClientClaim).status).toBe(204);
+
+		let claimedInFlightResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: new Request(`${ORIGIN}${SW_BOOT_PREFETCH_PATH}?key=${encodeURIComponent(timelineKey)}`, { method: 'GET' }),
+			clientId: 'win-race',
+			respondWith: (p: Promise<Response>) => { claimedInFlightResp = p; },
+			waitUntil: () => {},
+		});
+		const clearMidWaits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: { msg: 'clearBootPrefetch', deleteDescriptor: true },
+			ports: [{ postMessage: vi.fn() }],
+			waitUntil: (p: Promise<unknown>) => clearMidWaits.push(p),
+		});
+		await Promise.all(clearMidWaits);
+		expect(inFlightSignal?.aborted).toBe(true);
+		resolveInFlightPrefetch(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }));
+		expect((await claimedInFlightResp).status).toBe(204);
+		await Promise.all(raceWaits);
 	});
 });

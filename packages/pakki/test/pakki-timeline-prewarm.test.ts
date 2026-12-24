@@ -32,6 +32,7 @@ import {
 	clearPakkiBootTimelinePrefetch,
 	startPakkiBootTimelinePrefetch,
 } from '../src/pages/timeline/index.js';
+import { resolvePakkiBootTimelineTarget } from '../src/pages/timeline/PakkiTimelinePage.js';
 import { PakkiApiError } from '../src/runtime/api.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 
@@ -930,5 +931,89 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
 			else Reflect.deleteProperty(window, 'indexedDB');
 		}
+	});
+
+	it('consumes SW parallel boot prefetch when claimPrefetch resolves and falls back to pakkiApi when null', async () => {
+		const target = resolvePakkiBootTimelineTarget({
+			fullPath: '/',
+			accountId: 'me',
+			signedIn: true,
+			ltlAvailable: true,
+			gtlAvailable: true,
+			timelineSrc: 'home',
+			rawFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+		});
+		expect(target).not.toBeNull();
+		expect(target?.endpoint).toBe('notes/timeline');
+		expect(target?.key.startsWith('pakki:me:notes/timeline:')).toBe(true);
+
+		const requestMock = vi.fn(async () => [makeNote('api-1', 'From API')]);
+		setPakkiApiRuntime({
+			request: requestMock as never,
+			requestGet: vi.fn(async () => [] as never),
+			connectChannel: () => makeDummyConnection(),
+			subscribeNote: () => () => {},
+		});
+
+		const claimHit = vi.fn(async () => [makeNote('sw-1', 'From SW')]);
+		armPakkiBootGate(3000);
+		startPakkiBootTimelinePrefetch({
+			fullPath: '/',
+			accountId: 'me',
+			signedIn: true,
+			ltlAvailable: true,
+			gtlAvailable: true,
+			timelineSrc: 'home',
+			rawFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+			claimPrefetch: claimHit,
+		});
+		await act(async () => {
+			for (let i = 0; i < 6; i++) await Promise.resolve();
+		});
+		expect(claimHit).toHaveBeenCalledWith(target!.key, expect.any(AbortSignal));
+		expect(requestMock).not.toHaveBeenCalled();
+
+		const { bridge } = createMockBridge('home');
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		const root = createRoot(el);
+		roots.push(root);
+		containers.push(el);
+		await act(async () => {
+			root.render(
+				createElement(PakkiHostProvider, { bridge },
+					createElement(PakkiMfmProvider, { value: {} },
+						createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+							createElement(PakkiTimelinePage),
+						),
+					),
+				),
+			);
+		});
+		await act(async () => {
+			for (let i = 0; i < 8; i++) await Promise.resolve();
+		});
+		expect(el.textContent).toContain('From SW');
+		expect(requestMock).not.toHaveBeenCalled();
+
+		clearPakkiBootTimelinePrefetch();
+		const claimMiss = vi.fn(async () => null);
+		armPakkiBootGate(3000);
+		startPakkiBootTimelinePrefetch({
+			fullPath: '/',
+			accountId: 'me',
+			signedIn: true,
+			ltlAvailable: true,
+			gtlAvailable: true,
+			timelineSrc: 'home',
+			rawFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+			claimPrefetch: claimMiss,
+		});
+		await act(async () => {
+			for (let i = 0; i < 8; i++) await Promise.resolve();
+		});
+		expect(claimMiss).toHaveBeenCalledWith(target!.key, expect.any(AbortSignal));
+		expect(requestMock).toHaveBeenCalledTimes(1);
+		clearPakkiBootTimelinePrefetch();
 	});
 });

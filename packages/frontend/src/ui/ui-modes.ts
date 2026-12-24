@@ -9,6 +9,7 @@ import { getCurrentUiMode, UI_MODES } from './ui-mode-detect.js';
 import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import { i18n } from '@/i18n.js';
 import { miLocalStorage } from '@/local-storage.js';
+import { clearClassicSwBootDescriptor } from '@/utility/boot-timeline-prefetch.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 
 export type { UiMode };
@@ -54,6 +55,7 @@ export function switchUiMode(target: UiMode): void {
 	try {
 		miLocalStorage.removeItem('ui_temp');
 		miLocalStorage.setItem('ui', target);
+		void clearClassicSwBootDescriptor();
 		if (target === 'pakki') {
 			const docScheme = typeof window !== 'undefined' ? window.document.documentElement.dataset.colorScheme : undefined;
 			if (docScheme === 'dark' || docScheme === 'light') {

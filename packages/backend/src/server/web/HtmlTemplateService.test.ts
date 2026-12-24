@@ -552,6 +552,13 @@ describe('HtmlTemplateService', () => {
 			expect(afterRedisAd.statusCode).toBe(200);
 			expect(afterRedisAd.body).toContain('ad-2');
 			expect(packDetailed).toHaveBeenCalledTimes(5);
+
+			const detachedPrefetch = await fastify.inject({
+				method: 'GET',
+				url: '/_sw_boot_prefetch_?key=classic%3Au1%3Anotes%2Ftimeline%3A%5B%5D',
+			});
+			expect(detachedPrefetch.statusCode).toBe(204);
+			expect(detachedPrefetch.headers['cache-control']).toBe('no-store');
 		} finally {
 			templateService.dispose();
 			await fastify.close();

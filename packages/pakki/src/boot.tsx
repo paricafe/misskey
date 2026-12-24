@@ -12,7 +12,14 @@ import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
 import { createElement, Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { apiUrl, isSafeMode } from '@@/js/config.js';
+import { apiUrl, host, isSafeMode } from '@@/js/config.js';
+import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { unpackPariWirePayload } from '@@/js/pari-wire.js';
+import {
+	SW_BOOT_DESCRIPTOR_IDB_KEY,
+	claimSwBootTimelinePrefetch,
+} from '@@/js/sw-boot-descriptor.js';
+import type { SwBootPrefetchDescriptor } from '@@/js/sw-boot-descriptor.js';
 import { retryDynamicImport } from '@@/js/network.js';
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
 import { activateWaitingSwBeforeReload } from '@@/js/sw-update.js';
@@ -63,6 +70,7 @@ import { registerPakkiBatch6Routes } from '@/pages/batch6-routes.js';
 import { registerPakkiNotFoundRoute } from '@/pages/tools/PakkiNotFoundPage.js';
 import {
 	clearPakkiBootTimelinePrefetch,
+	resolvePakkiBootTimelineTarget,
 	startPakkiBootTimelinePrefetch,
 } from '@/pages/timeline/PakkiTimelinePage.js';
 import { subscribePakkiShortcuts } from '@/overlays/overlay-stack.js';
@@ -73,13 +81,14 @@ import {
 	createPakkiApiRuntime,
 	disposeStream,
 	getIsStreamDisconnected,
+	ingestPakkiApiPayload,
 	initMainStreamBindings,
 	pakkiApi,
 	subscribeStreamStatus,
 } from '@/runtime/api.js';
 import { subscribeGlobalEvent } from '@/runtime/global-events.js';
 import { i18n, initI18n, resolveActiveLang } from '@/runtime/i18n.js';
-import { bindReloadBroadcastChannel, closeCachedKeyvalDb, postReloadSignal } from '@/runtime/idb.js';
+import { bindReloadBroadcastChannel, closeCachedKeyvalDb, idbSet, isSigningOut, postReloadSignal } from '@/runtime/idb.js';
 import {
 	checkRestoreBackupSuggestion,
 	cloudBackup,
@@ -109,6 +118,7 @@ import {
 	refreshCurrentAccount,
 	refreshInstanceIfStale,
 	restoreDesktopUiTempIfNeeded,
+	subscribeSession,
 	useSession,
 } from '@/runtime/session.js';
 import { pakkiStorage } from '@/runtime/storage.js';
@@ -537,8 +547,52 @@ async function bootPakki(): Promise<void> {
 			gtlAvailable: bootInstance.policies?.gtlAvailable ?? true,
 			timelineSrc: resolvePakkiTimelineSrc(bootTl.src),
 			rawFilter: bootTl.filter,
+			claimPrefetch: (key, signal) => claimSwBootTimelinePrefetch<Misskey.entities.Note>({
+				key,
+				signal,
+				unpackPayload: unpackPariWirePayload,
+				onIngest: ingestPakkiApiPayload,
+			}),
 		});
 	}
+
+	const syncPakkiSwBootDescriptor = () => {
+		const storedUi = pakkiStorage.getItem('ui');
+		if (isSigningOut() || storedUi === 'default' || storedUi === 'deck') return;
+		const account = getAccount();
+		const inst = getInstance();
+		const tl = getStoreVal('tl');
+		const target = isSafeMode
+			? null
+			: resolvePakkiBootTimelineTarget({
+				fullPath: '/timeline',
+				accountId: account?.id ?? null,
+				signedIn: account != null,
+				ltlAvailable: inst.policies?.ltlAvailable ?? true,
+				gtlAvailable: inst.policies?.gtlAvailable ?? true,
+				timelineSrc: resolvePakkiTimelineSrc(tl.src),
+				rawFilter: tl.filter,
+			});
+		const token = account?.token ?? null;
+		const descriptor: SwBootPrefetchDescriptor = {
+			v: 1,
+			host,
+			ui: 'pakki',
+			accountId: account?.id ?? null,
+			token,
+			clientHeader: token ? resolvePariClientHeader('pakki') : null,
+			timeline: target
+				? {
+					endpoint: target.endpoint,
+					body: target.requestParams,
+					key: target.key,
+					supportsRootPath: account != null,
+				}
+				: null,
+			updatedAt: Date.now(),
+		};
+		void idbSet(SW_BOOT_DESCRIPTOR_IDB_KEY, descriptor).catch(() => {});
+	};
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
 	if (!(await waitForBootCssReady())) {
@@ -620,6 +674,9 @@ async function bootPakki(): Promise<void> {
 	};
 	const unsubAutoBackupPref = subscribeAnyPref(scheduleAutoCloudBackup);
 	const unsubAutoBackupToggle = subscribeStoreKey('enablePreferencesAutoCloudBackup', scheduleAutoCloudBackup);
+	syncPakkiSwBootDescriptor();
+	const unsubBootDescTl = subscribeStoreKey('tl', syncPakkiSwBootDescriptor);
+	const unsubBootDescSession = subscribeSession(syncPakkiSwBootDescriptor);
 
 	const mountEl = getOrCreateMountRoot();
 	const reactRoot: Root = createRoot(mountEl);
@@ -746,6 +803,8 @@ async function bootPakki(): Promise<void> {
 		unsubFontPref();
 		unsubAutoBackupPref();
 		unsubAutoBackupToggle();
+		unsubBootDescTl();
+		unsubBootDescSession();
 		for (const disposeRoute of routeDisposers) disposeRoute();
 		stopPreferenceSync();
 		unsubRouteWarmup();

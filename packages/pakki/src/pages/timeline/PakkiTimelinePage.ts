@@ -132,7 +132,13 @@ export function clearPakkiBootTimelinePrefetch(): void {
 	pakkiBootTimelinePrefetch.clear();
 }
 
-export function startPakkiBootTimelinePrefetch(opts: {
+export type PakkiBootTimelineTarget = {
+	endpoint: string;
+	requestParams: Record<string, unknown>;
+	key: string;
+};
+
+export function resolvePakkiBootTimelineTarget(opts: {
 	fullPath: string;
 	accountId: string | null;
 	signedIn: boolean;
@@ -140,7 +146,7 @@ export function startPakkiBootTimelinePrefetch(opts: {
 	gtlAvailable: boolean;
 	timelineSrc: string;
 	rawFilter: PakkiTimelineFilter;
-}): void {
+}): PakkiBootTimelineTarget | null {
 	const hashIdx = opts.fullPath.indexOf('#');
 	const withoutHash = hashIdx >= 0 ? opts.fullPath.slice(0, hashIdx) : opts.fullPath;
 	const qIdx = withoutHash.indexOf('?');
@@ -150,7 +156,7 @@ export function startPakkiBootTimelinePrefetch(opts: {
 	const isTimelineRoute = (opts.signedIn && pathname === '/')
 		|| pathname === '/timeline'
 		|| /^\/timeline\/(?:list|antenna|channel)\/[^/]+$/.test(pathname);
-	if (!isTimelineRoute) return;
+	if (!isTimelineRoute) return null;
 
 	const query = new URLSearchParams(search);
 	const localSocialPreferred = opts.rawFilter.withReplies
@@ -187,18 +193,39 @@ export function startPakkiBootTimelinePrefetch(opts: {
 			channelId: explicitInput.channelId,
 		},
 	});
-	if (!feed.enabled || !feed.endpoint) return;
+	if (!feed.enabled || !feed.endpoint) return null;
 
 	const requestParams: Record<string, unknown> = {
 		...feed.apiParams,
 		limit: FIRST_FETCH_LIMIT,
 	};
 	const key = buildBootTimelinePrefetchKey('pakki', opts.accountId, feed.endpoint, requestParams);
+	return { endpoint: feed.endpoint, requestParams, key };
+}
+
+export function startPakkiBootTimelinePrefetch(opts: {
+	fullPath: string;
+	accountId: string | null;
+	signedIn: boolean;
+	ltlAvailable: boolean;
+	gtlAvailable: boolean;
+	timelineSrc: string;
+	rawFilter: PakkiTimelineFilter;
+	claimPrefetch?: (key: string, signal: AbortSignal) => Promise<Misskey.entities.Note[] | null>;
+}): void {
+	const target = resolvePakkiBootTimelineTarget(opts);
+	if (!target) return;
 	pakkiBootTimelinePrefetch.start({
-		key,
+		key: target.key,
 		accountId: opts.accountId,
 		holdBootGate: () => holdPakkiBootGate('boot:timeline-prefetch'),
-		run: (signal) => pakkiApi<Misskey.entities.Note[]>(feed.endpoint, requestParams, signal),
+		run: async (signal) => {
+			if (opts.claimPrefetch) {
+				const claimed = await opts.claimPrefetch(target.key, signal);
+				if (claimed !== null) return claimed;
+			}
+			return await pakkiApi<Misskey.entities.Note[]>(target.endpoint, target.requestParams, signal);
+		},
 	});
 }
 

@@ -14,6 +14,7 @@ import {
 	purgeAccountTimelineSnapshots,
 } from '@@/js/timeline-snapshot-cache.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
+import { SW_BOOT_DESCRIPTOR_IDB_KEY } from '@@/js/sw-boot-descriptor.js';
 import { registerPakkiTimelineCachePurgeHandler } from '@/core/entity-store.js';
 import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import type * as Misskey from 'misskey-js';
@@ -441,6 +442,14 @@ export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
 		pakkiStorage.setItem('ui', normalized);
 		if (normalized === 'default' || normalized === 'deck') {
 			pakkiStorage.removeItem('pakkiBootTheme');
+			try {
+				window.navigator?.serviceWorker?.controller?.postMessage({
+					msg: 'clearBootPrefetch',
+					deleteDescriptor: true,
+				});
+			} catch {
+			}
+			void idbDel(SW_BOOT_DESCRIPTOR_IDB_KEY).catch(() => {});
 		}
 		showUiSwitchSplash(normalized, () => {
 			if (generation === uiSwitchGeneration) {

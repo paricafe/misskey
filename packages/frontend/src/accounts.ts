@@ -20,6 +20,7 @@ import { showSuspendedDialog } from '@/utility/show-suspended-dialog.js';
 import { i18n } from '@/i18n.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { waiting, popup, popupMenu, success, alert } from '@/os.js';
+import { clearClassicSwBootDescriptor } from '@/utility/boot-timeline-prefetch.js';
 import { unisonReload, reloadChannel } from '@/utility/unison-reload.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
@@ -356,6 +357,11 @@ export async function login(token: AccountWithToken['token'], redirect?: string,
 	}
 
 	invalidateTimelineSnapshotSession();
+	await clearClassicSwBootDescriptor();
+	if (isSigningOut() || (canCommit && !canCommit())) {
+		showing.value = false;
+		return;
+	}
 	miLocalStorage.setItem('account', JSON.stringify({
 		...me,
 		token,

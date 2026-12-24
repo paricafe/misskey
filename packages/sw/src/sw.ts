@@ -3,12 +3,19 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { del, get } from 'idb-keyval';
 import * as Misskey from 'misskey-js';
 import { FETCH_TIMEOUT_MS, NAVIGATION_FETCH_TIMEOUT_MS } from '@/const.js';
 import type { PushNotificationDataMap } from '@/types.js';
 import type { I18n } from '@@/js/i18n.js';
 import type { Locale } from 'i18n';
 import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network.js';
+import {
+	SW_BOOT_DESCRIPTOR_IDB_KEY,
+	SW_BOOT_PREFETCH_PATH,
+	SW_BOOT_PREFETCH_TTL_MS,
+	isValidSwBootPrefetchDescriptor,
+} from '@@/js/sw-boot-descriptor.js';
 import { createEmptyNotification, createNotification } from '@/scripts/create-notification.js';
 import { getDirectMessageChatPath, isDirectMessageNote, isDirectMessagePushNotificationData, shouldCloseNotificationOnReadAll, shouldSuppressDirectMessagePush } from '@/scripts/direct-message.js';
 import {
@@ -21,6 +28,7 @@ import {
 	LEGACY_APP_SHELL_CACHE_KEY,
 	SW_BYPASS_SEARCH_PARAM,
 	injectSwShellHitMarker,
+	isCleanRootNavigation,
 	isEligibleForAppShellFallback,
 	mergePreservedAppShellHeaders,
 	pickPreservedAppShellHeaders,
@@ -33,8 +41,176 @@ import { getAccounts } from '@/scripts/get-account-from-id.js';
 
 const OFFLINE_LOCALE_DEADLINE_MS = 1_500;
 const NAVIGATION_RETRY_DELAY_MS = 350;
+const MAX_SW_BOOT_PREFETCH_SLOTS = 8;
 const VERSIONED_LOCALE_PATH_RE = /^\/assets\/locales\/[a-z]{2,3}(?:-[a-zA-Z0-9]+)*\.[^/]+\.json$/;
 let shellCacheGeneration = 0;
+
+type SwBootPrefetchOutcome =
+	| { ok: true; bodyBuffer: ArrayBuffer; contentType: string; pariWire: string | null }
+	| { ok: false };
+
+type SwBootPrefetchSlot = {
+	resultingClientId: string;
+	key: string;
+	generation: number;
+	startedAt: number;
+	controller: AbortController;
+	promise: Promise<SwBootPrefetchOutcome>;
+};
+
+const swBootPrefetchSlots: SwBootPrefetchSlot[] = [];
+const activeSwBootPrefetchControllers = new Set<AbortController>();
+let bootPrefetchGeneration = 0;
+
+function pruneSwBootPrefetchSlots(now = Date.now()): void {
+	for (let i = swBootPrefetchSlots.length - 1; i >= 0; i--) {
+		const slot = swBootPrefetchSlots[i]!;
+		if (now - slot.startedAt > SW_BOOT_PREFETCH_TTL_MS) {
+			swBootPrefetchSlots.splice(i, 1);
+			slot.controller.abort('sw-boot-prefetch-expired');
+		}
+	}
+}
+
+function clearAllSwBootPrefetchSlots(): void {
+	bootPrefetchGeneration += 1;
+	while (swBootPrefetchSlots.length > 0) {
+		const slot = swBootPrefetchSlots.pop()!;
+		slot.controller.abort('sw-boot-prefetch-cleared');
+	}
+	for (const controller of [...activeSwBootPrefetchControllers]) {
+		controller.abort('sw-boot-prefetch-cleared');
+	}
+	activeSwBootPrefetchControllers.clear();
+}
+
+function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId: string): Promise<void> {
+	if (_DEV_ || !resultingClientId) return Promise.resolve();
+	const expectedGeneration = bootPrefetchGeneration;
+	return (async () => {
+		const raw = await get(SW_BOOT_DESCRIPTOR_IDB_KEY).catch(() => undefined);
+		if (expectedGeneration !== bootPrefetchGeneration) return;
+		if (!isValidSwBootPrefetchDescriptor(raw, globalThis.location.host)) return;
+		if (!raw.timeline) return;
+		if (pathname === '/' && !raw.timeline.supportsRootPath) return;
+
+		const now = Date.now();
+		pruneSwBootPrefetchSlots(now);
+		for (let i = swBootPrefetchSlots.length - 1; i >= 0; i--) {
+			if (swBootPrefetchSlots[i]!.resultingClientId === resultingClientId) {
+				const replaced = swBootPrefetchSlots.splice(i, 1)[0]!;
+				replaced.controller.abort('sw-boot-prefetch-replaced');
+			}
+		}
+		while (swBootPrefetchSlots.length >= MAX_SW_BOOT_PREFETCH_SLOTS) {
+			const oldest = swBootPrefetchSlots.shift()!;
+			oldest.controller.abort('sw-boot-prefetch-evicted');
+		}
+
+		const controller = new AbortController();
+		activeSwBootPrefetchControllers.add(controller);
+		const headers: Record<string, string> = {
+			'Content-Type': 'application/json',
+			'X-Pari-Wire': '1',
+		};
+		if (raw.token && raw.clientHeader) {
+			headers['X-Pari-Client'] = raw.clientHeader;
+		}
+		const payload: Record<string, unknown> = { ...raw.timeline.body };
+		if (raw.token) {
+			payload.i = raw.token;
+		}
+		const endpointUrl = `/api/${raw.timeline.endpoint}`;
+		const bodyText = JSON.stringify(payload);
+
+		const promise = (async (): Promise<SwBootPrefetchOutcome> => {
+			const timeout = globalThis.setTimeout(() => {
+				controller.abort('sw-boot-prefetch-timeout');
+			}, FETCH_TIMEOUT_MS);
+			try {
+				const res = await fetch(endpointUrl, {
+					method: 'POST',
+					credentials: 'omit',
+					cache: 'no-store',
+					headers,
+					body: bodyText,
+					signal: controller.signal,
+				});
+				if (res.status !== 200) {
+					return { ok: false };
+				}
+				const contentType = res.headers.get('content-type') ?? '';
+				if (!contentType.toLowerCase().includes('application/json')) {
+					return { ok: false };
+				}
+				const bodyBuffer = await res.arrayBuffer();
+				return {
+					ok: true,
+					bodyBuffer,
+					contentType,
+					pariWire: res.headers.get('x-pari-wire'),
+				};
+			} catch {
+				return { ok: false };
+			} finally {
+				globalThis.clearTimeout(timeout);
+				activeSwBootPrefetchControllers.delete(controller);
+			}
+		})();
+
+		const slot: SwBootPrefetchSlot = {
+			resultingClientId,
+			key: raw.timeline.key,
+			generation: expectedGeneration,
+			startedAt: now,
+			controller,
+			promise,
+		};
+		swBootPrefetchSlots.push(slot);
+
+		const outcome = await promise;
+		if (!outcome.ok) {
+			const idx = swBootPrefetchSlots.indexOf(slot);
+			if (idx >= 0) {
+				swBootPrefetchSlots.splice(idx, 1);
+			}
+		}
+	})();
+}
+
+async function handleSwBootPrefetchClaim(url: URL, callerClientId: string, request: Request): Promise<Response> {
+	const noContent = () => new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+	if (request.mode === 'navigate' || request.headers.get('sec-fetch-dest') === 'document' || !callerClientId) {
+		return noContent();
+	}
+	const key = url.searchParams.get('key') ?? '';
+	pruneSwBootPrefetchSlots();
+	if (!key) {
+		return noContent();
+	}
+	const matchedIdx = swBootPrefetchSlots.findIndex((slot) => slot.resultingClientId === callerClientId);
+	if (matchedIdx < 0) {
+		return noContent();
+	}
+	if (swBootPrefetchSlots[matchedIdx]!.key !== key) {
+		const mismatched = swBootPrefetchSlots.splice(matchedIdx, 1)[0]!;
+		mismatched.controller.abort('sw-boot-prefetch-key-mismatch');
+		return noContent();
+	}
+	const slot = swBootPrefetchSlots.splice(matchedIdx, 1)[0]!;
+	const outcome = await slot.promise;
+	if (!outcome.ok || slot.generation !== bootPrefetchGeneration) {
+		return noContent();
+	}
+	const headers: Record<string, string> = {
+		'content-type': outcome.contentType,
+		'cache-control': 'private, no-store',
+	};
+	if (outcome.pariWire) {
+		headers['x-pari-wire'] = outcome.pariWire;
+	}
+	return new Response(outcome.bodyBuffer, { status: 200, headers });
+}
 
 function escapeHtmlText(raw: string): string {
 	return raw
@@ -528,9 +704,11 @@ globalThis.addEventListener('install', (ev) => {
 		const embedAssets = new URLPattern({ pathname: '/embed_vite/*' });
 		const localeAssets = new URLPattern({ pathname: '/assets/locales/*' });
 		const fontAssets = new URLPattern({ pathname: '/static-assets/fonts/*' });
+		const bootPrefetch = new URLPattern({ pathname: SW_BOOT_PREFETCH_PATH });
 
 		ev.waitUntil(addRoutes([
 			{ condition: { requestMode: 'navigate' }, source: 'fetch-event' },
+			{ condition: { urlPattern: bootPrefetch }, source: 'fetch-event' },
 			{ condition: { urlPattern: viteAssets }, source: 'fetch-event' },
 			{ condition: { urlPattern: pakkiAssets }, source: 'fetch-event' },
 			{ condition: { urlPattern: embedAssets }, source: 'fetch-event' },
@@ -565,20 +743,28 @@ globalThis.addEventListener('activate', ev => {
 globalThis.addEventListener('fetch', ev => {
 	if (ev.request.method !== 'GET') return;
 
+	const url = new URL(ev.request.url);
+	if (url.origin === globalThis.location.origin && url.pathname === SW_BOOT_PREFETCH_PATH) {
+		ev.respondWith(handleSwBootPrefetchClaim(url, ev.clientId || '', ev.request));
+		return;
+	}
+
 	if (ev.request.mode === 'navigate' || ev.request.headers.get('sec-fetch-dest') === 'document') {
-		const navUrl = new URL(ev.request.url);
 		const registerWaitUntil = (promise: Promise<unknown>) => {
 			ev.waitUntil(promise);
 		};
-		if (navUrl.searchParams.has(SW_BYPASS_SEARCH_PARAM)) {
+		if (url.searchParams.has(SW_BYPASS_SEARCH_PARAM)) {
+			clearAllSwBootPrefetchSlots();
 			ev.respondWith(respondToNavigation(ev.request, { bypassCache: true, registerWaitUntil }));
 			return;
+		}
+		if (!_DEV_ && isCleanRootNavigation(url)) {
+			ev.waitUntil(startSwParallelBootTimelinePrefetch(url.pathname, ev.resultingClientId || ''));
 		}
 		ev.respondWith(respondToNavigation(ev.request, { registerWaitUntil }));
 		return;
 	}
 
-	const url = new URL(ev.request.url);
 	if (isImmutableStaticAsset(url)) {
 		ev.respondWith(respondToImmutableAsset(ev.request));
 	}
@@ -740,6 +926,8 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 	ev.waitUntil((async (): Promise<void> => {
 		switch (ev.data) {
 			case 'clear':
+				clearAllSwBootPrefetchSlots();
+				await del(SW_BOOT_DESCRIPTOR_IDB_KEY).catch(() => {});
 				await evictCachedAppShells();
 				await caches.keys()
 					.then(cacheNames => Promise.all(
@@ -757,6 +945,12 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 			if (otype === 'object') {
 				if (ev.data.msg === 'initialize') {
 					await swLang.setLang(ev.data.lang).catch(() => {});
+				} else if (ev.data.msg === 'clearBootPrefetch') {
+					clearAllSwBootPrefetchSlots();
+					if (ev.data.deleteDescriptor === true) {
+						await del(SW_BOOT_DESCRIPTOR_IDB_KEY).catch(() => {});
+					}
+					ev.ports?.[0]?.postMessage('cleared');
 				} else if (ev.data.msg === 'evictAppShell') {
 					await evictCachedAppShells();
 					ev.ports?.[0]?.postMessage('evicted');

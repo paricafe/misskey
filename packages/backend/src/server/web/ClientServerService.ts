@@ -586,6 +586,11 @@ export class ClientServerService {
 			return await HtmlTemplateService.replyHtml(reply, shell.html);
 		});
 
+		fastify.get('/_sw_boot_prefetch_', (_req, reply) => {
+			reply.header('Cache-Control', 'no-store');
+			return reply.code(204).send();
+		});
+
 		fastify.get('/_info_card_', (_req, reply) => {
 			reply.removeHeader('X-Frame-Options');
 			return HtmlTemplateService.replyHtml(reply, InfoCardPage({ version: this.config.version, config: this.config, meta: this.meta }));
