@@ -1,0 +1,145 @@
+packages/frontend/src/components/MkNote.body.vue
+  050625019cca3762 57,98,103,225,360-368
+packages/pakki/src/runtime/api.ts
+  050625019cca3762 29,114-131,168,181-184
+packages/frontend/src/utility/intent-prefetch-store.ts
+  050625019cca3762 1-24
+packages/frontend/src/utility/route-warmup.ts
+  050625019cca3762 7-8,10-15,31-38,59,81-89,128-194,197-251,267-268,284-286,396-397
+packages/pakki/src/core/pakki-warmup.ts
+  050625019cca3762 6,8-13,28-29,31,33-34,54,75-79,114-171,174-214,217-227,245-255,271-275,387-388
+packages/frontend/test/unit/intent-data-prefetch.test.ts
+  050625019cca3762 1-218
+packages/pakki/src/note/PakkiNoteBody.ts
+  050625019cca3762 163
+packages/frontend/src/components/global/MkA.vue
+  050625019cca3762 12,30,102,105,107-113
+packages/pakki/src/pages/note/PakkiNotePage.ts
+  050625019cca3762 10,268,298,300,568
+packages/pakki/test/pakki-intent-prefetch.test.ts
+  050625019cca3762 1-116
+packages/frontend/src/utility/misskey-api.ts
+  050625019cca3762 26,33,63-66
+packages/frontend/src/pages/user/index.vue
+  050625019cca3762 60,229
+packages/pakki/src/shell/PakkiApp.ts
+  050625019cca3762 9,43,146-189,856-858
+packages/frontend-shared/js/warmup-scheduler.ts
+  050625019cca3762 54,933-941
+packages/frontend/src/pages/note.vue
+  050625019cca3762 64,225
+packages/pakki/src/pages/user/PakkiUserPage.ts
+  050625019cca3762 10,222,253,258-259,329
+packages/pakki/src/core/api-client.ts
+  050625019cca3762 8,20-21,369,383,397-399
+packages/frontend-shared/js/intent-data-prefetch.ts
+  050625019cca3762 1-240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d3f9c1469e868927f8f798c8b58450fab6a9c1d2",
+  "prompts": {
+    "050625019cca3762": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a8ed-6c78-70e0-b742-83ed1b4d67a2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1119,
+      "total_deletions": 91,
+      "accepted_lines": 1050,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/note/PakkiNoteBody.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-intent-prefetch.test.ts": {
+          "additions": 122,
+          "deletions": 6,
+          "accepted_lines": 116
+        },
+        "packages/frontend/src/components/MkNote.body.vue": {
+          "additions": 17,
+          "deletions": 4,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/pages/note/PakkiNotePage.ts": {
+          "additions": 5,
+          "deletions": 7,
+          "accepted_lines": 5
+        },
+        "packages/frontend/test/unit/intent-data-prefetch.test.ts": {
+          "additions": 222,
+          "deletions": 4,
+          "accepted_lines": 218
+        },
+        "packages/frontend-shared/js/intent-data-prefetch.ts": {
+          "additions": 259,
+          "deletions": 19,
+          "accepted_lines": 240
+        },
+        "packages/pakki/src/shell/PakkiApp.ts": {
+          "additions": 50,
+          "deletions": 2,
+          "accepted_lines": 49
+        },
+        "packages/frontend-shared/js/warmup-scheduler.ts": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/pages/user/index.vue": {
+          "additions": 4,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/core/api-client.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/core/pakki-warmup.ts": {
+          "additions": 161,
+          "deletions": 10,
+          "accepted_lines": 151
+        },
+        "packages/frontend/src/utility/intent-prefetch-store.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/frontend/src/components/global/MkA.vue": {
+          "additions": 11,
+          "deletions": 4,
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/pages/user/PakkiUserPage.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/route-warmup.ts": {
+          "additions": 177,
+          "deletions": 20,
+          "accepted_lines": 160
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/pages/note.vue": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 31,
+          "deletions": 7,
+          "accepted_lines": 24
+        }
+      }
+    }
+  }
+}
