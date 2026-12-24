@@ -12,6 +12,7 @@ import {
 	isPinnedAtAxisOrigin,
 } from '@@/js/dom-scroll-anchor.js';
 import { recordScrollRestore } from '@@/js/telemetry/index.js';
+import { getStickyTop } from '@@/js/scroll.js';
 import type { MaybeRefOrGetter, Ref } from 'vue';
 import type { ScrollAxis } from '@@/js/dom-scroll-anchor.js';
 import { DI } from '@/di.js';
@@ -52,6 +53,7 @@ export function useScrollPositionKeeper(
 	const initialPersisted = instanceHistoryKey != null ? getClassicHistoryScroll(instanceHistoryKey) : undefined;
 
 	let anchorId: string | null = initialPersisted?.anchorId ?? null;
+	let anchorItemId: string | null = initialPersisted?.anchorItemId ?? null;
 	let anchorContainerLocalY = initialPersisted?.anchorLocalY ?? 0;
 	let savedScrollTop = initialPersisted?.scrollTop ?? 0;
 	let savedAxis: ScrollAxis = initialPersisted?.axis ?? 'normal';
@@ -68,6 +70,7 @@ export function useScrollPositionKeeper(
 		const el = scrollContainerRef.value;
 		setClassicHistoryScroll(instanceHistoryKey, {
 			anchorId,
+			anchorItemId,
 			anchorLocalY: anchorContainerLocalY,
 			scrollTop: savedScrollTop,
 			axis: savedAxis,
@@ -92,15 +95,58 @@ export function useScrollPositionKeeper(
 		}
 	};
 
+	const captureAnchor = () => {
+		if (!active) return;
+		const el = scrollContainerRef.value;
+		if (!el || !el.isConnected) return;
+		savedAxis = resolveAxis(el, options);
+		savedScrollTop = el.scrollTop;
+
+		if (Math.abs(el.scrollTop) < 100) {
+			anchorId = null;
+			anchorItemId = null;
+			syncToHistoryStore();
+			return;
+		}
+
+		const containerHeight = el.clientHeight || el.getBoundingClientRect().height;
+		const stickyStart = savedAxis === 'normal'
+			? getStickyTop((el.firstElementChild as HTMLElement | null) ?? el, el)
+			: 0;
+		const rawEndInset = savedAxis === 'normal' && containerHeight > 0 ? containerHeight / 2 : 0;
+		const maxEndInset = containerHeight > 0 ? Math.max(0, containerHeight - stickyStart - 48) : 0;
+		const captured = captureVisibleDomAnchor({
+			container: el,
+			root: el,
+			axis: savedAxis,
+			stickyInsetStart: stickyStart,
+			stickyInsetEnd: Math.min(rawEndInset, maxEndInset),
+		});
+		if (captured != null) {
+			anchorId = captured.id;
+			anchorItemId = captured.itemId ?? null;
+			anchorContainerLocalY = captured.visualOffset;
+		} else {
+			anchorId = null;
+			anchorItemId = null;
+		}
+		syncToHistoryStore();
+	};
+
 	const stopBeforeHistoryListener = boundToMainHistory
 		? onBeforeClassicHistoryStep(() => {
 			if (!active) return;
+			if (ready) {
+				captureAnchor();
+				return;
+			}
 			const el = scrollContainerRef.value;
 			if (el && el.isConnected) {
 				savedAxis = resolveAxis(el, options);
 				savedScrollTop = el.scrollTop;
 				if (Math.abs(savedScrollTop) < 100) {
 					anchorId = null;
+					anchorItemId = null;
 				}
 			}
 			syncToHistoryStore();
@@ -148,37 +194,6 @@ export function useScrollPositionKeeper(
 			}
 		};
 
-		const captureAnchor = () => {
-			if (!active) return;
-			savedAxis = resolveAxis(el, options);
-			if (el.isConnected) {
-				savedScrollTop = el.scrollTop;
-			}
-
-			if (Math.abs(el.scrollTop) < 100) {
-				anchorId = null;
-				syncToHistoryStore();
-				return;
-			}
-
-			const containerHeight = el.clientHeight || el.getBoundingClientRect().height;
-			const halfHeight = containerHeight > 0 ? containerHeight / 2 : 0;
-			const captured = captureVisibleDomAnchor({
-				container: el,
-				root: el,
-				axis: savedAxis,
-				stickyInsetStart: 0,
-				stickyInsetEnd: savedAxis === 'normal' ? halfHeight : 0,
-			});
-			if (captured != null) {
-				anchorId = captured.id;
-				anchorContainerLocalY = captured.visualOffset;
-			} else {
-				anchorId = null;
-			}
-			syncToHistoryStore();
-		};
-
 		const onScrollCaptureAnchor = throttle(1000, () => {
 			if (!ready) return;
 			captureAnchor();
@@ -216,10 +231,17 @@ export function useScrollPositionKeeper(
 		if (anchorId) {
 			const containerRect = scrollContainer.getBoundingClientRect();
 			const hasContainerBox = scrollContainer.clientHeight > 0 || containerRect.width > 0 || containerRect.height > 0;
-			if (hasContainerBox && findDomAnchorElement(scrollContainer, anchorId) != null) {
+			const stickyStart = axis === 'normal'
+				? getStickyTop((scrollContainer.firstElementChild as HTMLElement | null) ?? scrollContainer, scrollContainer)
+				: 0;
+			if (hasContainerBox && findDomAnchorElement(scrollContainer, anchorId, undefined, undefined, anchorItemId ?? undefined) != null) {
 				const delta = computeAnchorScrollDelta(
-					{ container: scrollContainer, root: scrollContainer, axis },
-					{ id: anchorId, visualOffset: anchorContainerLocalY },
+					{ container: scrollContainer, root: scrollContainer, axis, stickyInsetStart: stickyStart },
+					{
+						id: anchorId,
+						visualOffset: anchorContainerLocalY,
+						...(anchorItemId ? { itemId: anchorItemId } : {}),
+					},
 				);
 				if (delta !== 0) {
 					scrollContainer.scrollTop += delta;
@@ -296,12 +318,17 @@ export function useScrollPositionKeeper(
 	onDeactivated(() => {
 		const el = scrollContainerRef.value;
 		if (el && el.isConnected) {
-			savedAxis = resolveAxis(el, options);
-			savedScrollTop = el.scrollTop;
-			if (Math.abs(savedScrollTop) < 100) {
-				anchorId = null;
+			if (ready) {
+				captureAnchor();
+			} else {
+				savedAxis = resolveAxis(el, options);
+				savedScrollTop = el.scrollTop;
+				if (Math.abs(savedScrollTop) < 100) {
+					anchorId = null;
+					anchorItemId = null;
+				}
+				syncToHistoryStore();
 			}
-			syncToHistoryStore();
 		}
 		active = false;
 		ready = false;
@@ -316,6 +343,7 @@ export function useScrollPositionKeeper(
 				instanceHistoryKey = nextKey;
 				const persisted = getClassicHistoryScroll(nextKey);
 				anchorId = persisted?.anchorId ?? null;
+				anchorItemId = persisted?.anchorItemId ?? null;
 				anchorContainerLocalY = persisted?.anchorLocalY ?? 0;
 				savedScrollTop = persisted?.scrollTop ?? 0;
 				savedAxis = persisted?.axis ?? resolveAxis(scrollContainerRef.value, options);

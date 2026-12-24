@@ -64,12 +64,14 @@ export function PakkiMediaList({
 
 	const galleryStyle = useMemo<CSSProperties | undefined>(() => {
 		const img = previewable[0];
-		if (count !== 1 || !img || img.type.startsWith('audio') || !img.properties.width || !img.properties.height) {
+		if (count !== 1 || !img || (!img.type.startsWith('image') && !img.type.startsWith('video'))) {
 			return undefined;
 		}
 		const w = img.properties.width;
 		const hVal = img.properties.height;
-		const ratioMax = (ratio: number) => `${Math.max(ratio, w / hVal)} / 1`;
+		const hasDimensions = typeof w === 'number' && typeof hVal === 'number' && w > 0 && hVal > 0;
+		const rawRatio = hasDimensions ? (w / hVal) : (16 / 9);
+		const ratioMax = (ratio: number) => `${Math.max(ratio, rawRatio)} / 1`;
 		switch (oneAppearance) {
 			case '16_9':
 				return { aspectRatio: ratioMax(16 / 9) };
@@ -78,7 +80,7 @@ export function PakkiMediaList({
 			case '2_3':
 				return { aspectRatio: ratioMax(2 / 3) };
 			default:
-				return { aspectRatio: `${w} / ${hVal}` };
+				return { aspectRatio: hasDimensions ? `${w} / ${hVal}` : '16 / 9' };
 		}
 	}, [count, oneAppearance, previewable]);
 

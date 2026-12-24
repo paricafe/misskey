@@ -29,6 +29,11 @@
 		content-visibility: auto;
 		contain-intrinsic-size: 0 100px;
 	}
+
+	:global([data-virtual-item]) &.contentVisibilityAuto {
+		content-visibility: visible;
+		contain-intrinsic-size: none;
+	}
 }
 
 .head {

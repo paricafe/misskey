@@ -853,4 +853,44 @@ describe('MkVirtualList', () => {
 			app.unmount();
 		}
 	});
+
+	test('compensates scrollTop synchronously when above-list content wrapper expands while scrolled into the list', async () => {
+		const wrapper = document.createElement('div');
+		scrollContainer.append(wrapper);
+		let aboveOffset = 200;
+		const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+		const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === scrollContainer) {
+				return new DOMRect(0, 0, 390, 600);
+			}
+			if (this === wrapper) {
+				return new DOMRect(0, -scrollContainer.scrollTop, 390, aboveOffset + 2000);
+			}
+			if (this.hasAttribute('data-virtual-list')) {
+				return new DOMRect(0, aboveOffset - scrollContainer.scrollTop, 390, 2000);
+			}
+			return origGetRect.call(this);
+		});
+		const items = ref(Array.from({ length: 20 }, (_, i) => ({ id: `post-${i}` })));
+		const app = createApp({
+			render: () => h(MkVirtualList, { items: items.value, estimatedHeight: 100, overscan: 200 }, {
+				default: ({ item }: { item: { id: string } }) => h('div', item.id),
+			}),
+		});
+		app.mount(wrapper);
+		try {
+			await flush();
+			scrollContainer.scrollTop = 500;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			aboveOffset = 440;
+			observers.at(-1)!.notify(wrapper);
+			expect(scrollContainer.scrollTop).toBe(740);
+		} finally {
+			app.unmount();
+			rectSpy.mockRestore();
+			wrapper.remove();
+		}
+	});
 });

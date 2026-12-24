@@ -9,6 +9,7 @@ import type { JsonLike } from '@/utility/deep-equal.js';
 
 export interface ClassicHistoryScrollEntry {
 	readonly anchorId: string | null;
+	readonly anchorItemId?: string | null;
 	readonly anchorLocalY: number;
 	readonly scrollTop: number;
 	readonly axis: ScrollAxis;

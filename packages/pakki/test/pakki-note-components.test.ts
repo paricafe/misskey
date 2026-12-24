@@ -1169,4 +1169,18 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			clearPakkiDecodedImages();
 		}
 	});
+
+	it('reserves 16 / 9 aspect ratio in PakkiMediaList for a single image without properties dimensions', () => {
+		const file = makeFile({
+			id: 'dimless-img',
+			type: 'image/png',
+			isSensitive: false,
+			properties: {},
+		});
+		const el = mount(createElement(PakkiNoteProvider, { value: { nsfw: 'respect' } },
+			createElement(PakkiMediaList, { mediaList: [file] }),
+		));
+		const grid = el.querySelector<HTMLElement>('[style*="aspect-ratio"]');
+		expect(grid?.style.aspectRatio).toBe('16 / 9');
+	});
 });

@@ -22,7 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
 				</div>
 				<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :class="$style.content" :note="notification.note" :withHardMute="true"/>
-				<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
+				<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true" :contentVisibilityAuto="false"/>
 			</div>
 		</MkVirtualList>
 		<div :class="$style.tail">

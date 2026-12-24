@@ -1380,4 +1380,86 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		});
 		expect(scroller.scrollTop).toBe(15052);
 	});
+
+	it('preserves before overscan on downward scroll, compensates upward-remounted rows before paint, and compensates above-list shifts', () => {
+		const OriginalResizeObserver = window.ResizeObserver;
+		let roCallback: ResizeObserverCallback | null = null;
+		class MockResizeObserver {
+			constructor(cb: ResizeObserverCallback) {
+				roCallback = cb;
+			}
+			public observe(): void {}
+			public unobserve(): void {}
+			public disconnect(): void {}
+		}
+		window.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+		try {
+			const items = Array.from({ length: 40 }, (_, i) => ({ id: `r-${i}` }));
+			const rowHeights = new Map<string, number>();
+			let aboveOffset = 100;
+			const view = () => createElement('div', { style: { overflowY: 'auto', height: '400px' } },
+				createElement('div', { 'data-wrap': 'true' },
+					createElement(PakkiVirtualList<{ id: string }>, {
+						items,
+						estimatedHeight: 100,
+						overscan: 200,
+						renderItem: (item) => createElement('div', null, item.id),
+					}),
+				),
+			);
+
+			const container = mount(view());
+			const scroller = container.firstElementChild as HTMLDivElement;
+			const wrapper = scroller.firstElementChild as HTMLDivElement;
+			const list = scroller.querySelector<HTMLElement>('[data-virtual-list]')!;
+			Object.defineProperty(scroller, 'clientHeight', { value: 400 });
+			Object.defineProperty(scroller, 'clientTop', { value: 0 });
+			vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 400));
+			vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, aboveOffset - scroller.scrollTop, 390, 4000));
+
+			const origGetRect = window.HTMLElement.prototype.getBoundingClientRect;
+			const rectSpy = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+				if (this.hasAttribute('data-virtual-item')) {
+					const id = this.dataset.virtualItem!;
+					return new DOMRect(0, 0, 390, rowHeights.get(id) ?? 100);
+				}
+				return origGetRect.call(this);
+			});
+
+			try {
+				act(() => {
+					for (const top of [300, 600, 900, 1200]) {
+						scroller.scrollTop = top;
+						scroller.dispatchEvent(new window.Event('scroll'));
+					}
+				});
+				expect(list.querySelector('[data-virtual-item="r-9"]')).not.toBeNull();
+
+				aboveOffset = 280;
+				act(() => {
+					roCallback!([{
+						target: wrapper,
+						borderBoxSize: [{ inlineSize: 390, blockSize: 4280 }],
+						contentBoxSize: [],
+						devicePixelContentBoxSize: [],
+						contentRect: new DOMRect(0, 0, 390, 4280),
+					}], {} as ResizeObserver);
+				});
+				expect(scroller.scrollTop).toBe(1380);
+
+				rowHeights.set('r-8', 138);
+				act(() => {
+					scroller.scrollTop = 1290;
+					scroller.dispatchEvent(new window.Event('scroll'));
+				});
+				expect(list.querySelector('[data-virtual-item="r-8"]')).not.toBeNull();
+				expect(scroller.scrollTop).toBe(1328);
+			} finally {
+				rectSpy.mockRestore();
+			}
+		} finally {
+			window.ResizeObserver = OriginalResizeObserver;
+		}
+	});
 });

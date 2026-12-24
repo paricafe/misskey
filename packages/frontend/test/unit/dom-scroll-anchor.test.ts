@@ -224,4 +224,58 @@ describe('dom-scroll-anchor', () => {
 		bottomParentRow.remove();
 		expect(computeVirtualSubAnchorDelta(opts, bottomCaptured)).toBe(0);
 	});
+
+	test('keeps leaf matching and virtual-item scoping symmetric between captureVisibleDomAnchor and computeAnchorScrollDelta', () => {
+		const container = window.document.createElement('div');
+		Object.defineProperty(container, 'clientTop', { value: 0 });
+		Object.defineProperty(container, 'clientHeight', { value: 600 });
+		container.scrollTop = 1200;
+		mockRect(container, () => ({ top: 0, height: 600 }));
+
+		const root = window.document.createElement('div');
+		container.appendChild(root);
+		window.document.body.appendChild(container);
+		cleanupNodes.push(container);
+
+		let prependedOffset = 0;
+
+		const headRow = window.document.createElement('div');
+		headRow.setAttribute('data-virtual-item', 'head-note');
+		headRow.setAttribute('data-scroll-anchor', 'head-note');
+		const headInner = window.document.createElement('article');
+		headInner.setAttribute('data-scroll-anchor', 'head-note');
+		headRow.appendChild(headInner);
+
+		const quotingRow = window.document.createElement('div');
+		quotingRow.setAttribute('data-virtual-item', 'row-0');
+		quotingRow.setAttribute('data-scroll-anchor', 'row-0');
+		const quotePreview = window.document.createElement('div');
+		quotePreview.setAttribute('data-scroll-anchor', 'note-51');
+		quotingRow.appendChild(quotePreview);
+
+		const targetRow = window.document.createElement('div');
+		targetRow.setAttribute('data-virtual-item', 'note-51');
+		targetRow.setAttribute('data-scroll-anchor', 'note-51');
+
+		root.append(headRow, quotingRow, targetRow);
+
+		mockRect(headRow, () => ({ top: 1200 + prependedOffset - container.scrollTop, height: 320 }));
+		mockRect(headInner, () => ({ top: 1409 + prependedOffset - container.scrollTop, height: 111 }));
+		mockRect(quotingRow, () => ({ top: 2000 + prependedOffset - container.scrollTop, height: 220 }));
+		mockRect(quotePreview, () => ({ top: 2040 + prependedOffset - container.scrollTop, height: 90 }));
+		mockRect(targetRow, () => ({ top: 4500 + prependedOffset - container.scrollTop, height: 180 }));
+
+		const opts = { container, root, stickyInsetStart: 52 };
+		const headAnchor = captureVisibleDomAnchor(opts);
+		expect(headAnchor).toEqual({ id: 'head-note', visualOffset: 157 });
+
+		prependedOffset = 212;
+		expect(computeAnchorScrollDelta(opts, headAnchor)).toBe(212);
+
+		container.scrollTop = 2000 + prependedOffset;
+		const quoteAnchor = captureVisibleDomAnchor(opts);
+		expect(quoteAnchor).toEqual({ id: 'note-51', visualOffset: -12, itemId: 'row-0' });
+		prependedOffset = 292;
+		expect(computeAnchorScrollDelta(opts, quoteAnchor)).toBe(80);
+	});
 });

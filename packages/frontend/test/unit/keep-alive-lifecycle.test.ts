@@ -1118,4 +1118,71 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			clearClassicHistoryScrollForTest();
 		}
 	});
+
+	test('captures a fresh sticky-aware anchor before history step inside the scroll throttle window without pointerdown', async () => {
+		clearClassicHistoryScrollForTest();
+		const active = ref(true);
+		let topShift = 0;
+
+		const FeedProbe = defineComponent({
+			name: 'FeedProbe',
+			setup() {
+				const scrollerRef = ref<HTMLElement | null>(null);
+				useScrollPositionKeeper(scrollerRef);
+				return () => h('div', {
+					ref: scrollerRef,
+					class: '_pageScrollable',
+					style: { '--MI-stickyTop': '100px' },
+				}, [
+					h('div', { 'data-feed-inner': 'true' }, [
+						h('div', { 'data-scroll-anchor': 'stale-row' }, 'stale'),
+						h('div', { 'data-scroll-anchor': 'fresh-row' }, 'fresh'),
+					]),
+				]);
+			},
+		});
+
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp({
+			render: () => h(KeepAlive, null, {
+				default: () => active.value
+					? h(FeedProbe, { key: '/@alice/notes' })
+					: h('div', { key: '/notes/detail' }),
+			}),
+		});
+		app.provide(DI.router, mainRouter);
+		app.mount(container);
+
+		try {
+			await nextTick();
+			const scroller = container.querySelector<HTMLElement>('._pageScrollable')!;
+			const staleEl = scroller.querySelector<HTMLElement>('[data-scroll-anchor="stale-row"]')!;
+			const freshEl = scroller.querySelector<HTMLElement>('[data-scroll-anchor="fresh-row"]')!;
+			Object.defineProperty(scroller, 'clientHeight', { value: 700, configurable: true });
+			scroller.getBoundingClientRect = () => new DOMRect(0, 0, 390, 700);
+			staleEl.getBoundingClientRect = () => new DOMRect(0, 200 + topShift - scroller.scrollTop, 390, 120);
+			freshEl.getBoundingClientRect = () => new DOMRect(0, 1400 + topShift - scroller.scrollTop, 390, 120);
+
+			scroller.scrollTop = 180;
+			scroller.dispatchEvent(new Event('scroll'));
+			scroller.scrollTop = 1280;
+			scroller.dispatchEvent(new Event('scroll'));
+
+			notifyBeforeClassicHistoryStep();
+			active.value = false;
+			await nextTick();
+
+			topShift = 200;
+			scroller.scrollTop = 0;
+			active.value = true;
+			await nextTick();
+
+			expect(scroller.scrollTop).toBe(1480);
+		} finally {
+			app.unmount();
+			container.remove();
+			clearClassicHistoryScrollForTest();
+		}
+	});
 });

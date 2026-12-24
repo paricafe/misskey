@@ -188,6 +188,7 @@ let initialFlowFrame: number | null = null;
 let initialFlowTick = 0;
 let lastSubAnchor: VirtualSubAnchor | null = null;
 let preClampViewportTop: number | null = null;
+let lastListOffsetTop: number | null = null;
 let scrollContainer: HTMLElement | null = null;
 let observer: ResizeObserver | null = null;
 let frame: number | null = null;
@@ -282,6 +283,25 @@ function refreshSubAnchor(): void {
 	});
 }
 
+function collectAboveListObservedTargets(root: HTMLElement, container: HTMLElement | null): HTMLElement[] {
+	if (!container) {
+		return window.document.body ? [window.document.body] : [];
+	}
+	let cur: HTMLElement | null = root;
+	while (cur && cur.parentElement && cur.parentElement !== container) {
+		cur = cur.parentElement;
+	}
+	if (!cur || cur.parentElement !== container) return [];
+	const targets: HTMLElement[] = [];
+	if (cur !== root) targets.push(cur);
+	let sib = cur.previousElementSibling;
+	while (sib) {
+		if (sib instanceof HTMLElement) targets.push(sib);
+		sib = sib.previousElementSibling;
+	}
+	return targets;
+}
+
 function updateViewport(knownRootRect?: DOMRect) {
 	if (!rootEl.value || !active) return;
 	const rect = knownRootRect ?? rootEl.value.getBoundingClientRect();
@@ -290,6 +310,10 @@ function updateViewport(knownRootRect?: DOMRect) {
 	const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top + scrollContainer.clientTop : 0;
 	const nextTop = containerTop - top;
 	const nextHeight = scrollContainer?.clientHeight ?? window.innerHeight;
+	if (!props.reversed) {
+		const curScrollTop = scrollContainer != null ? scrollContainer.scrollTop : window.scrollY;
+		lastListOffsetTop = curScrollTop - nextTop;
+	}
 	if (viewport.value.top !== nextTop || viewport.value.height !== nextHeight) {
 		if (!props.reversed && nextTop < viewport.value.top && rect.height < layout.totalHeight - 1) {
 			if (preClampViewportTop == null || viewport.value.top > preClampViewportTop) {
@@ -437,24 +461,21 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect, fro
 		&& isContainerPinnedNearMaxScroll(afterTotalHeight, top, viewport.value.height);
 	const effectiveAnchor = usePreClampAnchor ? preClampAnchor : anchor;
 	const position = effectiveAnchor && layout.position(effectiveAnchor);
-	let delta = position == null ? 0 : position - top;
-	if (delta < 0) {
-		const minDelta = scrollContainer != null ? -scrollContainer.scrollTop : -Math.max(0, top);
-		if (delta < minDelta) {
-			delta = minDelta;
-		}
-	}
-	if (delta !== 0) {
+	const delta = position == null ? 0 : position - top;
+	const clampedDelta = delta < 0
+		? Math.max(delta, scrollContainer != null ? -scrollContainer.scrollTop : -Math.max(0, top))
+		: delta;
+	if (clampedDelta !== 0) {
 		if (effectiveAnchor != null) {
 			recordEstimatedRange(layout.indexOf(effectiveAnchor.id));
 		}
-		viewport.value = { ...viewport.value, top: top + delta };
+		viewport.value = { ...viewport.value, top: top + clampedDelta };
 		if (!active) {
 			if (!isAnchoringSuppressed()) {
-				pendingDeactivatedScrollDelta += delta;
+				pendingDeactivatedScrollDelta += clampedDelta;
 			}
 		} else {
-			scheduleActiveScrollDelta(delta);
+			scheduleActiveScrollDelta(clampedDelta);
 		}
 	}
 }
@@ -484,6 +505,7 @@ watch(() => props.items, (items, previous = []) => {
 		initialFlowUntil.clear();
 		lastSubAnchor = null;
 		preClampViewportTop = null;
+		lastListOffsetTop = null;
 	}
 	const ids = new Array<string>(items.length);
 	let sameIds = items.length === previous.length && (items.length > 0 || listRevision.value > 0);
@@ -561,6 +583,17 @@ watch(() => props.items, (items, previous = []) => {
 			}
 		}
 	}
+	const mutatedMountedIds: string[] = [];
+	const checkStart = Math.max(0, range.value.start);
+	const checkEnd = Math.min(previous.length, items.length, range.value.end);
+	for (let i = checkStart; i < checkEnd; i++) {
+		if (items[i] !== previous[i] && items[i]?.id === previous[i]?.id) {
+			mutatedMountedIds.push(items[i].id);
+		}
+	}
+	if (mutatedMountedIds.length > 0) {
+		isPureTailAppend = false;
+	}
 	const savedSubAnchor = lastSubAnchor;
 	changeLayout(() => {
 		layout.update(ids);
@@ -568,9 +601,25 @@ watch(() => props.items, (items, previous = []) => {
 	});
 	recordEstimatedRange(range.value.start);
 
-	if (active && !props.reversed && !isPureTailAppend && !isAnchoringSuppressed() && savedSubAnchor != null) {
+	if (active && !props.reversed && !isPureTailAppend && !isAnchoringSuppressed() && (savedSubAnchor != null || mutatedMountedIds.length > 0)) {
 		nextTick(() => {
 			if (!active || !rootEl.value || isAnchoringSuppressed()) return;
+			if (mutatedMountedIds.length > 0) {
+				changeLayout(() => {
+					let changed = false;
+					for (let i = 0; i < mutatedMountedIds.length; i++) {
+						const id = mutatedMountedIds[i];
+						const el = elements.get(id);
+						if (!el) continue;
+						const r = el.getBoundingClientRect();
+						if (r.width > 0 || r.height > 0) {
+							changed = layout.measure(id, r.height) || changed;
+						}
+					}
+					return changed;
+				});
+			}
+			if (savedSubAnchor == null) return;
 			const stickyTop = getStickyTop(rootEl.value, scrollContainer);
 			const subDelta = computeVirtualSubAnchorDelta({
 				container: scrollContainer,
@@ -688,19 +737,18 @@ function start() {
 	}
 	observer = new ResizeObserver(entries => {
 		if (!rootEl.value) return;
-		const rootRect = rootEl.value.getBoundingClientRect();
+		let rootRect = rootEl.value.getBoundingClientRect();
 		if (rootRect.width === 0 && rootRect.height === 0) return;
 		let containerResized = false;
 		let freshChanged = false;
 		const anchoredMeasures: { id: string; height: number }[] = [];
 		for (const entry of entries) {
 			const el = entry.target as HTMLElement;
-			if (el === rootEl.value || el === scrollContainer) {
+			const id = el.dataset.virtualItem;
+			if (!id) {
 				containerResized = true;
 				continue;
 			}
-			const id = el.dataset.virtualItem;
-			if (!id) continue;
 			const borderBox = entry.borderBoxSize?.[0];
 			let width: number;
 			let height: number;
@@ -719,6 +767,31 @@ function start() {
 			} else {
 				initialFlowUntil.delete(id);
 				anchoredMeasures.push({ id, height });
+			}
+		}
+		if (containerResized && !props.reversed && !isAnchoringSuppressed()) {
+			const curScrollTop = scrollContainer != null ? scrollContainer.scrollTop : window.scrollY;
+			const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top + scrollContainer.clientTop : 0;
+			const liveTop = containerTop - rootRect.top;
+			const curListOffsetTop = curScrollTop - liveTop;
+			const prevOffset = lastListOffsetTop;
+			const prevViewportTop = viewport.value.top;
+			const stickyTop = getStickyTop(rootEl.value, scrollContainer);
+			lastListOffsetTop = curListOffsetTop;
+			if (prevOffset != null && prevViewportTop + stickyTop > 0 && curScrollTop > 0) {
+				const aboveDelta = curListOffsetTop - prevOffset;
+				const uncompensated = prevViewportTop - liveTop;
+				if (Math.abs(aboveDelta) > 0.5 && Math.abs(uncompensated) > 0.5 && Math.sign(aboveDelta) === Math.sign(uncompensated)) {
+					const rawDelta = Math.abs(uncompensated) < Math.abs(aboveDelta) ? uncompensated : aboveDelta;
+					const clampedAbove = rawDelta < 0 ? Math.max(rawDelta, -curScrollTop) : rawDelta;
+					if (Math.abs(clampedAbove) > 0.5) {
+						applyContainerScrollDelta(clampedAbove);
+						rootRect = rootEl.value.getBoundingClientRect();
+						const afterScrollTop = scrollContainer != null ? scrollContainer.scrollTop : window.scrollY;
+						const afterLiveTop = containerTop - rootRect.top;
+						lastListOffsetTop = afterScrollTop - afterLiveTop;
+					}
+				}
 			}
 		}
 		if (anchoredMeasures.length > 0) {
@@ -741,6 +814,9 @@ function start() {
 	if (initialFlowUntil.size > 0) scheduleInitialFlowStep();
 	observer.observe(rootEl.value);
 	if (scrollContainer) observer.observe(scrollContainer);
+	for (const target of collectAboveListObservedTargets(rootEl.value, scrollContainer)) {
+		observer.observe(target);
+	}
 	(scrollContainer ?? window).addEventListener('scroll', scheduleViewport, { passive: true });
 	window.addEventListener('resize', scheduleViewport, { passive: true });
 	updateViewport();
@@ -751,6 +827,7 @@ function stop() {
 	scrollDirty = false;
 	lastViewportTop = null;
 	preClampViewportTop = null;
+	lastListOffsetTop = null;
 	if (fastScrollResetTimer != null) {
 		window.clearTimeout(fastScrollResetTimer);
 		fastScrollResetTimer = null;

@@ -19,6 +19,7 @@ import { subscribePakkiWheel } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance, registerUiSwitchHistoryRewind } from '@/runtime/session.js';
 import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
+import { getPakkiStickyTop } from '@/ui/shared-gesture-state.js';
 
 export interface PakkiHistoryScrollEntry {
 	readonly scrollTop: number;
@@ -101,6 +102,10 @@ export function clearPakkiRouterScrollCacheForTest(): void {
 	scrollCache.clear();
 }
 
+function readShellStickyTop(el: HTMLElement): number {
+	return getPakkiStickyTop((el.firstElementChild as HTMLElement | null) ?? el, el);
+}
+
 function saveCurrentScroll(targetKey = currentHistoryKey): void {
 	if (typeof window !== 'undefined') {
 		window.dispatchEvent(new window.Event('pakki:before-history-save'));
@@ -108,8 +113,18 @@ function saveCurrentScroll(targetKey = currentHistoryKey): void {
 	if (!shellElement) return;
 	if (deferRouteScroll && committedFullPath !== currentFullPath) return;
 	const scrollTop = shellElement.scrollTop;
+	const stickyStart = readShellStickyTop(shellElement);
+	const containerHeight = shellElement.clientHeight || shellElement.getBoundingClientRect().height;
+	const rawEndInset = containerHeight > 0 ? containerHeight / 2 : 0;
+	const maxEndInset = containerHeight > 0 ? Math.max(0, containerHeight - stickyStart - 48) : 0;
 	const anchor = scrollTop > 40
-		? captureVisibleDomAnchor({ container: shellElement, root: shellElement, axis: 'normal' })
+		? captureVisibleDomAnchor({
+			container: shellElement,
+			root: shellElement,
+			axis: 'normal',
+			stickyInsetStart: stickyStart,
+			stickyInsetEnd: Math.min(rawEndInset, maxEndInset),
+		})
 		: null;
 	const entry: PakkiHistoryScrollEntry = {
 		scrollTop,
@@ -253,8 +268,9 @@ function finalizePeerUnwind(): void {
 
 function applyAnchorAlignment(el: HTMLElement, anchor: DomScrollAnchor | null): void {
 	if (!anchor) return;
-	if (findDomAnchorElement(el, anchor.id) == null) return;
-	const delta = computeAnchorScrollDelta({ container: el, root: el, axis: 'normal' }, anchor);
+	const stickyStart = readShellStickyTop(el);
+	if (findDomAnchorElement(el, anchor.id, undefined, undefined, anchor.itemId) == null) return;
+	const delta = computeAnchorScrollDelta({ container: el, root: el, axis: 'normal', stickyInsetStart: stickyStart }, anchor);
 	if (delta !== 0) {
 		el.scrollTop += delta;
 	}
@@ -391,7 +407,7 @@ function scheduleScrollRestore(
 			return;
 		}
 		const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-		const anchorPresent = anchor != null && findDomAnchorElement(el, anchor.id) != null;
+		const anchorPresent = anchor != null && findDomAnchorElement(el, anchor.id, undefined, undefined, anchor.itemId) != null;
 		if (maxScroll >= y - 2 || anchorPresent || forceClamped) {
 			cleanup();
 			clearShellScrollRestoring(el);

@@ -250,6 +250,11 @@ function getActualReactedUsersCount(notification: Misskey.entities.Notification)
 		contain-intrinsic-size: 0 100px;
 	}
 
+	:global([data-virtual-item]) &.contentVisibilityAuto {
+		content-visibility: visible;
+		contain-intrinsic-size: none;
+	}
+
 	--eventFollow: #36aed2;
 	--eventRenote: #36d298;
 	--eventReply: #007aff;
