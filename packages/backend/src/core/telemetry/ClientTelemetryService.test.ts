@@ -521,4 +521,64 @@ describe('ClientTelemetryService', () => {
 		await service.getOverview({ range: '7d', client: 'classic-web-pc' });
 		expect(whereCalls.some((c) => c.sql.includes("platform NOT LIKE 'mobile-%'") && c.params?.legacyClient === 'classic-web')).toBe(true);
 	});
+
+	test('accepts P0 boot and cache health counters and surfaces boot_hang anomaly', () => {
+		const parsed = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx: {
+				client: 'classic-web-pc',
+				version: '2026.12.0-pari.68',
+				platform: 'desktop-chromium',
+				netClass: 'slow',
+			},
+			counters: [
+				{ name: 'boot_hang', scope: 'global', value: 1 },
+				{ name: 'boot_gate_timeout', scope: 'global', value: 2 },
+				{ name: 'sw_shell_hit', scope: 'global', value: 3 },
+				{ name: 'sw_shell_skew_evict', scope: 'global', value: 1 },
+				{ name: 'tl_snapshot_hit', scope: 'global', value: 4 },
+				{ name: 'tl_snapshot_err', scope: 'global', value: 5 },
+			],
+		}, new Set(['2026.12.0-pari.68']));
+		expect(parsed).not.toBeNull();
+		expect(parsed!.counters.map((c) => c.name)).toEqual([
+			'boot_hang',
+			'boot_gate_timeout',
+			'sw_shell_hit',
+			'sw_shell_skew_evict',
+			'tl_snapshot_hit',
+			'tl_snapshot_err',
+		]);
+
+		const now = new Date();
+		const bundle = buildAiExportBundle({
+			filters: { range: '24h' },
+			from: new Date(now.getTime() - 3600_000),
+			to: now,
+			currentVersion: '2026.12.0-pari.68',
+			previousVersion: null,
+			histRows: [],
+			cntRows: parsed!.counters.map((c) => ({
+				bucketHour: now,
+				client: 'classic-web-pc',
+				version: '2026.12.0-pari.68',
+				platform: 'desktop-chromium',
+				netClass: 'slow',
+				metric: c.name,
+				scope: c.scope,
+				totalCount: c.value,
+			})),
+		});
+		expect(bundle.breakdowns.bootAndCache).toEqual({
+			bootHangCount: 1,
+			bootGateTimeoutCount: 2,
+			preloadRecoveryCount: 0,
+			swShellHitCount: 3,
+			swShellSkewEvictCount: 1,
+			tlSnapshotHitCount: 4,
+			tlSnapshotErrCount: 5,
+		});
+		expect(bundle.anomalies.some((a) => a.metric === 'boot_hang' && a.severity === 'high')).toBe(true);
+		expect(bundle.anomalies.some((a) => a.metric === 'tl_snapshot_err' && a.severity === 'medium')).toBe(true);
+	});
 });

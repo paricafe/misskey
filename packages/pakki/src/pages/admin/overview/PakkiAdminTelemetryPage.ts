@@ -528,6 +528,15 @@ export function PakkiAdminTelemetryPage() {
 			routes?: Array<{ routeGroup: string; navSwitch: QuantileSummary; lcp: QuantileSummary; clsX1000: QuantileSummary; scrollRestore: QuantileSummary; scrollRestoreAborted: number }>;
 			clsRegions?: Array<{ region: string; summary: QuantileSummary }>;
 			chunks?: { load: QuantileSummary; retryCount: number; failCount: number; preloadRecoveryCount: number };
+			bootAndCache?: {
+				bootHangCount: number;
+				bootGateTimeoutCount: number;
+				preloadRecoveryCount: number;
+				swShellHitCount: number;
+				swShellSkewEvictCount: number;
+				tlSnapshotHitCount: number;
+				tlSnapshotErrCount: number;
+			};
 		} | undefined;
 		if (!perf) return h('div', { className: styles.empty }, t.noData);
 
@@ -585,6 +594,12 @@ export function PakkiAdminTelemetryPage() {
 				h('div', { className: styles.sectionTitle }, 'Chunk & Preload'),
 				h('div', { className: styles.metricMeta },
 					`Load P75: ${fmtMs(perf.chunks.load, 'p75')} · P95: ${fmtMs(perf.chunks.load, 'p95')} · Retries: ${perf.chunks.retryCount} · Fails: ${perf.chunks.failCount} · Preload Recovery: ${perf.chunks.preloadRecoveryCount}`,
+				),
+			),
+			perf.bootAndCache && h('div', { className: styles.section },
+				h('div', { className: styles.sectionTitle }, 'P0 Boot & Cache Health'),
+				h('div', { className: styles.metricMeta },
+					`SW Shell Hits: ${perf.bootAndCache.swShellHitCount} · SW Skew Evicts: ${perf.bootAndCache.swShellSkewEvictCount} · TL Snapshot Hits: ${perf.bootAndCache.tlSnapshotHitCount} · TL Snapshot Errors: ${perf.bootAndCache.tlSnapshotErrCount} · Boot Gate Timeouts: ${perf.bootAndCache.bootGateTimeoutCount} · Preload Recovery: ${perf.bootAndCache.preloadRecoveryCount} · Boot Hangs (>15s): ${perf.bootAndCache.bootHangCount}`,
 				),
 			),
 		);

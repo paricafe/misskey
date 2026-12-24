@@ -6,6 +6,12 @@
 'use strict';
 
 (async () => {
+	let bootWatchdogSettled = false;
+	let bootWatchdogTimer = null;
+	let bootErrorReported = false;
+	let telemetryEnabledInBoot = false;
+	let isPakkiBoot = false;
+
 	window.onerror = (e) => {
 		console.error(e);
 		renderError('SOMETHING_HAPPENED', e);
@@ -130,7 +136,130 @@
 		localStorage.setItem('ui', 'pakki');
 	}
 	const initialBootUi = resolveBootUiState();
-	const isPakkiBoot = initialBootUi.isPakkiBoot;
+	isPakkiBoot = initialBootUi.isPakkiBoot;
+	const isProdEntry = Boolean(isPakkiBoot ? pakkiEntry : CLIENT_ENTRY);
+	let debugTelemetryEnabled = false;
+	try {
+		debugTelemetryEnabled = localStorage.getItem('pari:telemetry:debug') === '1';
+	} catch {
+	}
+	telemetryEnabledInBoot = isProdEntry || debugTelemetryEnabled;
+
+	function resolveBootRouteGroup() {
+		const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) || '/';
+		if (pathname === '/' || pathname === '/timeline' || pathname.startsWith('/timeline/')) return 'timeline:home';
+		return 'other';
+	}
+
+	function sendPreMountTelemetry(counters, crashSample) {
+		if (!telemetryEnabledInBoot) return;
+		try {
+			const nav = typeof navigator !== 'undefined' ? navigator : null;
+			const ua = nav && typeof nav.userAgent === 'string' ? nav.userAgent : '';
+			const hasTouch = Boolean(nav && typeof nav.maxTouchPoints === 'number' && nav.maxTouchPoints > 1);
+			const isMobile = Boolean(
+				(nav && nav.userAgentData && nav.userAgentData.mobile === true)
+				|| /Android|iPhone|iPad|iPod|Mobile|Tablet|HarmonyOS|Kindle|Silk/i.test(ua)
+				|| (/Macintosh/i.test(ua) && hasTouch)
+				|| (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches),
+			);
+			const isPwa = Boolean(
+				(nav && nav.standalone === true)
+				|| (document && typeof document.referrer === 'string' && document.referrer.startsWith('android-app://'))
+				|| (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone), (display-mode: window-controls-overlay), (display-mode: minimal-ui), (display-mode: fullscreen)').matches),
+			);
+			const client = `${isPakkiBoot ? 'pakki' : 'classic'}-${isPwa ? 'pwa' : 'web'}-${isMobile ? 'mobile' : 'pc'}`;
+			const isWebKit = /AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg|CriOS|FxiOS/i.test(ua);
+			const isChromium = /Chrome|Chromium|Edg|CriOS/i.test(ua);
+			const isFirefox = /Firefox|FxiOS/i.test(ua);
+			const platform = isMobile
+				? (isWebKit ? 'mobile-webkit' : (isChromium ? 'mobile-chromium' : 'mobile-other'))
+				: (isChromium ? 'desktop-chromium' : (isWebKit ? 'desktop-webkit' : (isFirefox ? 'desktop-gecko' : 'desktop-other')));
+			const conn = nav && (nav.connection || nav.mozConnection || nav.webkitConnection);
+			let netClass = 'unknown';
+			if (conn) {
+				if (conn.saveData === true || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g' || (typeof conn.rtt === 'number' && conn.rtt >= 400)) {
+					netClass = 'slow';
+				} else if (conn.effectiveType === '3g' || (typeof conn.rtt === 'number' && conn.rtt >= 150)) {
+					netClass = 'medium';
+				} else if (conn.effectiveType === '4g' || (typeof conn.rtt === 'number' && conn.rtt > 0)) {
+					netClass = 'fast';
+				}
+			}
+			const version = (typeof VERSION === 'string' && VERSION.length > 0) ? VERSION : 'other';
+			const payload = {
+				schemaVersion: 1,
+				ctx: { client, version, platform, netClass },
+				histograms: [],
+				counters,
+				...(crashSample ? { crashSamples: [crashSample] } : {}),
+			};
+			const json = JSON.stringify(payload);
+			if (nav && typeof nav.sendBeacon === 'function') {
+				const blob = new Blob([json], { type: 'text/plain;charset=UTF-8' });
+				if (nav.sendBeacon('/api/telemetry/ingest', blob)) return;
+			}
+			if (typeof window.fetch === 'function') {
+				void window.fetch('/api/telemetry/ingest', {
+					method: 'POST',
+					body: json,
+					headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+					credentials: 'omit',
+					keepalive: true,
+				}).catch(() => {});
+			}
+		} catch {
+		}
+	}
+
+	function onBootWatchdogVisibilityChange() {
+		if (document.visibilityState !== 'visible') {
+			disarmBootWatchdog();
+		}
+	}
+
+	function disarmBootWatchdog() {
+		if (bootWatchdogSettled) return;
+		bootWatchdogSettled = true;
+		if (bootWatchdogTimer != null) {
+			window.clearTimeout(bootWatchdogTimer);
+			bootWatchdogTimer = null;
+		}
+		if (document && typeof document.removeEventListener === 'function') {
+			document.removeEventListener('visibilitychange', onBootWatchdogVisibilityChange);
+		}
+		if (typeof window.removeEventListener === 'function') {
+			window.removeEventListener('pagehide', disarmBootWatchdog);
+		}
+	}
+
+	window.__MISSKEY_DISARM_BOOT_WATCHDOG__ = disarmBootWatchdog;
+	if (telemetryEnabledInBoot && document.visibilityState === 'visible') {
+		if (typeof document.addEventListener === 'function') {
+			document.addEventListener('visibilitychange', onBootWatchdogVisibilityChange);
+		}
+		if (typeof window.addEventListener === 'function') {
+			window.addEventListener('pagehide', disarmBootWatchdog);
+		}
+		bootWatchdogTimer = window.setTimeout(() => {
+			if (bootWatchdogSettled || buildMismatchReloading || document.visibilityState !== 'visible') {
+				disarmBootWatchdog();
+				return;
+			}
+			disarmBootWatchdog();
+			const route = resolveBootRouteGroup();
+			sendPreMountTelemetry(
+				[{ name: 'boot_hang', scope: 'global', value: 1 }],
+				{
+					route,
+					errorType: 'Other',
+					message: 'Pre-mount boot hang (>15s visible without app_mount)',
+					topFrame: 'loader/boot.js',
+					count: 1,
+				},
+			);
+		}, 15000);
+	}
 
 	window.addEventListener('pageshow', (ev) => {
 		if (!ev.persisted) return;
@@ -313,8 +442,13 @@
 				]);
 				if (typeof meta?.version === 'string' && meta.version !== VERSION) {
 					buildMismatchReloading = true;
+					disarmBootWatchdog();
 					try {
 						sessionStorage.setItem(key, String(now));
+						const rawPending = sessionStorage.getItem('pari:telemetry:pending_preload_recovery');
+						const prevPending = rawPending ? Number.parseInt(rawPending, 10) : 0;
+						const nextPending = Math.min(10, (Number.isFinite(prevPending) && prevPending > 0 ? prevPending : 0) + 1);
+						sessionStorage.setItem('pari:telemetry:pending_preload_recovery', String(nextPending));
 					} catch {
 					}
 					reloadBypassingSwShell();
@@ -723,6 +857,37 @@
 	}
 
 	async function renderError(code, details) {
+		disarmBootWatchdog();
+		if (code !== 'FORCED_ERROR' && !bootErrorReported) {
+			bootErrorReported = true;
+			const route = resolveBootRouteGroup();
+			const errorType = code === 'APP_IMPORT' ? 'ChunkLoadError' : 'Other';
+			const rawMsg = details != null ? String(details) : String(code);
+			const sanitizedMsg = `${code}: ${rawMsg}`
+				.replace(/(https?:\/\/[^\s"'<>?]+|\/[^\s"'<>?]*)\?[^\s"'<>)]+/gi, '$1?<redacted>')
+				.replace(/https?:\/\/[^/\s"'<>)]+(\/[^\s"'<>)]*)/gi, '$1')
+				.replace(/([a-z][a-z0-9+.-]*:\/\/)([^/\s@"'<>]*:[^/\s@"'<>]*)@/gi, '$1<redacted>@')
+				.replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+/=-]{4,}/gi, '$1 <redacted>')
+				.replace(/["']?\b(authorization)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|(?:(?:Bearer|Basic|Digest|Token)\s+)?[^\s,;'"}\]]+)/gi, '$1=<redacted>')
+				.replace(/["']?\b(cookie|set-cookie)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|[^\s;\r\n"'}\]]+(?:;\s*[^=\s;\r\n"'}\]]+=[^\s;\r\n"'}\]]+)*)/gi, '$1=<redacted>')
+				.replace(/["']?\b(token|password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key|credentials?)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|[^\s"',;}{]+)/gi, '$1=<redacted>')
+				.replace(/"i"\s*:\s*"(?:\\.|[^"\\])*(?:"|$)/g, '"i":"<redacted>"')
+				.replace(/(^|[\s(/])@[A-Za-z0-9_.-]{1,}(?:@[A-Za-z0-9.-]+)?/g, '$1@<user>')
+				.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>')
+				.replace(/\s+/g, ' ')
+				.trim()
+				.slice(0, 140);
+			sendPreMountTelemetry(
+				[{ name: 'ui_crash', scope: `${route}:${errorType}`, value: 1 }],
+				{
+					route,
+					errorType,
+					message: sanitizedMsg,
+					topFrame: 'loader/boot.js',
+					count: 1,
+				},
+			);
+		}
 		if (document.readyState === 'loading') {
 			await new Promise(resolve => window.addEventListener('DOMContentLoaded', resolve));
 		}

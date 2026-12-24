@@ -445,7 +445,6 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 		if (recordClientVersion(PAKKI_VERSION) && getAccount()) {
 			setShowUpdatedDialog(true);
 		}
-		return watchModuleLoadFailures(PAKKI_VERSION);
 	}, []);
 
 	useEffect(() => {
@@ -487,19 +486,33 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 
 async function bootPakki(): Promise<void> {
 	markBootPhase('start');
+	let isAppMounted = false;
+	const stopModuleLoadWatch = watchModuleLoadFailures(PAKKI_VERSION, { isMounted: () => isAppMounted });
 	initPwaInstallCapture();
-	if (await resolvePwaHandoffOnBoot({ currentVersion: PAKKI_VERSION })) return;
-	if (restoreDesktopUiTempIfNeeded()) return;
+	if (await resolvePwaHandoffOnBoot({ currentVersion: PAKKI_VERSION })) {
+		stopModuleLoadWatch();
+		return;
+	}
+	if (restoreDesktopUiTempIfNeeded()) {
+		stopModuleLoadWatch();
+		return;
+	}
 	bindReloadBroadcastChannel();
 	initLegacyDeviceLiveSync();
 	initSwOrderListener();
-	if (await resolveBootLoginIdIfPresent()) return;
+	if (await resolveBootLoginIdIfPresent()) {
+		stopModuleLoadWatch();
+		return;
+	}
 
 	const html = window.document.documentElement;
 	html.setAttribute('lang', resolveActiveLang());
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
-	if (!(await waitForBootCssReady())) return;
+	if (!(await waitForBootCssReady())) {
+		stopModuleLoadWatch();
+		return;
+	}
 	markBootPhase('css_ready');
 
 	setPakkiApiRuntime(createPakkiApiRuntime());
@@ -580,6 +593,7 @@ async function bootPakki(): Promise<void> {
 	const mountEl = getOrCreateMountRoot();
 	const reactRoot: Root = createRoot(mountEl);
 	reactRoot.render(createElement(PakkiStandaloneRoot, { bridge }));
+	isAppMounted = true;
 	markBootPhase('app_mount');
 
 	window.onerror = null;
@@ -693,6 +707,7 @@ async function bootPakki(): Promise<void> {
 	}
 
 	onPageExit(() => {
+		stopModuleLoadWatch();
 		disposeExperienceTelemetry({ flush: true });
 		disposePakkiEmojiWarmup();
 		disposePakkiWarmup();

@@ -36,6 +36,7 @@ export type WarmupSchedulerOptions = {
 	maxIntentConcurrency?: number;
 	isApiBusy?: () => boolean;
 	isUserActive?: () => boolean;
+	onBootGateTimeout?: () => void;
 };
 
 export type WarmupScheduler = {
@@ -966,6 +967,9 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			if (typeof window !== 'undefined' && fallbackTimeoutMs > 0) {
 				bootTimerId = window.setTimeout(() => {
 					bootTimerId = null;
+					if (!bootSettled && !disposed) {
+						options.onBootGateTimeout?.();
+					}
 					bootGateHolds.clear();
 					this.markBootSettled();
 				}, fallbackTimeoutMs);

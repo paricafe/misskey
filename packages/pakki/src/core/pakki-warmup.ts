@@ -8,6 +8,7 @@ import {
 	createUserActivityMonitor,
 	createWarmupScheduler,
 } from '@@/js/warmup-scheduler.js';
+import { recordTelemetryCounter } from '@@/js/telemetry/index.js';
 import type {
 	ApiBusyMonitor,
 	ChunkedCpuJobSpec,
@@ -63,6 +64,7 @@ function getScheduler(): WarmupScheduler {
 		idleCallbackTimeoutMs: 2000,
 		isApiBusy: () => activeApiBusy?.isBusy() ?? false,
 		isUserActive: () => activeUserActivity?.isActive() ?? false,
+		onBootGateTimeout: () => recordTelemetryCounter('boot_gate_timeout', 'global', 1),
 	});
 	return activeScheduler;
 }

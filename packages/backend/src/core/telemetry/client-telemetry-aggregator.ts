@@ -455,6 +455,16 @@ export function buildPerformanceBreakdown(
 		preloadRecoveryCount: sumCounterRows(cntRows, 'preload_recovery'),
 	};
 
+	const bootAndCache = {
+		bootHangCount: sumCounterRows(cntRows, 'boot_hang'),
+		bootGateTimeoutCount: sumCounterRows(cntRows, 'boot_gate_timeout'),
+		preloadRecoveryCount: sumCounterRows(cntRows, 'preload_recovery'),
+		swShellHitCount: sumCounterRows(cntRows, 'sw_shell_hit'),
+		swShellSkewEvictCount: sumCounterRows(cntRows, 'sw_shell_skew_evict'),
+		tlSnapshotHitCount: sumCounterRows(cntRows, 'tl_snapshot_hit'),
+		tlSnapshotErrCount: sumCounterRows(cntRows, 'tl_snapshot_err'),
+	};
+
 	return {
 		bootStages,
 		webVitals: {
@@ -465,6 +475,7 @@ export function buildPerformanceBreakdown(
 		routes,
 		clsRegions,
 		chunks,
+		bootAndCache,
 	};
 }
 
@@ -689,6 +700,7 @@ export function detectAnomalies(
 	versionDiff: readonly VersionDiffItem[],
 	network: ReturnType<typeof buildNetworkBreakdown>,
 	interaction: ReturnType<typeof buildInteractionBreakdown>,
+	bootAndCache?: { bootHangCount: number; tlSnapshotErrCount: number },
 ): TelemetryAnomaly[] {
 	const out: TelemetryAnomaly[] = [];
 
@@ -788,6 +800,32 @@ export function detectAnomalies(
 		}
 	}
 
+	if (bootAndCache && bootAndCache.bootHangCount > 0) {
+		out.push({
+			severity: 'high',
+			type: 'crash_spike',
+			metric: 'boot_hang',
+			scope: 'global',
+			detail: `Pre-mount boot hang (>15s) occurred ${bootAndCache.bootHangCount} times`,
+			currentValue: bootAndCache.bootHangCount,
+			referenceValue: 0,
+			sampleCount: bootAndCache.bootHangCount,
+		});
+	}
+
+	if (bootAndCache && bootAndCache.tlSnapshotErrCount >= 5) {
+		out.push({
+			severity: 'medium',
+			type: 'crash_spike',
+			metric: 'tl_snapshot_err',
+			scope: 'global',
+			detail: `Timeline snapshot errors occurred ${bootAndCache.tlSnapshotErrCount} times`,
+			currentValue: bootAndCache.tlSnapshotErrCount,
+			referenceValue: 0,
+			sampleCount: bootAndCache.tlSnapshotErrCount,
+		});
+	}
+
 	return out.slice(0, 30);
 }
 
@@ -849,7 +887,7 @@ export function buildAiExportBundle(params: {
 	const network = buildNetworkBreakdown(params.histRows, params.cntRows);
 	const hardwareProfile = buildHardwareProfile(params.cntRows);
 	const environmentMatrix = buildEnvironmentMatrix(params.histRows, params.cntRows).slice(0, 30);
-	const anomalies = detectAnomalies(headline, versionDiff, network, interaction);
+	const anomalies = detectAnomalies(headline, versionDiff, network, interaction, performance.bootAndCache);
 	if (params.serverErrors) {
 		for (const item of params.serverErrors.items.slice(0, 5)) {
 			if (item.level === 'fatal' || item.count >= 10) {
@@ -896,6 +934,7 @@ export function buildAiExportBundle(params: {
 			routes: performance.routes.slice(0, 30),
 			clsRegions: performance.clsRegions.slice(0, 10),
 			chunks: performance.chunks,
+			bootAndCache: performance.bootAndCache,
 			interactions: interaction.actions,
 			interactionByRoute: interaction.byRoute.slice(0, 30),
 			outbox: interaction.outbox,

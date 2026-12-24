@@ -6,6 +6,15 @@
 export const APP_SHELL_CACHE_KEY_V2 = '/__mk_app_shell_v2__';
 export const LEGACY_APP_SHELL_CACHE_KEY = '/__mk_app_shell__';
 export const SW_BYPASS_SEARCH_PARAM = '__mk_sw_bypass';
+export const SW_SHELL_HIT_META_TAG = '<meta name="mk-sw-shell" content="hit">';
+
+export function injectSwShellHitMarker(html: string): string {
+	if (html.includes('name="mk-sw-shell"')) return html;
+	if (/<\/head>/i.test(html)) {
+		return html.replace(/<\/head>/i, `${SW_SHELL_HIT_META_TAG}$&`);
+	}
+	return `${SW_SHELL_HIT_META_TAG}${html}`;
+}
 
 const VERSION_DECLARATION_RE = /\bconst\s+VERSION\s*=\s*(['"])([^'"]+)\1/;
 const CLIENT_ENTRY_RE = /\bconst\s+CLIENT_ENTRY\s*=\s*(['"])([^'"]+)\1/;

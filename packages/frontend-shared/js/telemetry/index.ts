@@ -46,6 +46,8 @@ const INITIAL_FLUSH_DELAY_MS = 8_000;
 const FLUSH_INTERVAL_MS = 60_000;
 const ACTION_CORRELATION_WINDOW_MS = 1_500;
 const PENDING_PWA_HANDOFF_KEY = 'pari:telemetry:pending_pwa_handoff';
+export const PENDING_PRELOAD_RECOVERY_KEY = 'pari:telemetry:pending_preload_recovery';
+export const SW_SHELL_HIT_META_NAME = 'mk-sw-shell';
 
 const buffer = new TelemetryBuffer();
 const bootMarks = new Map<BootPhase, number>();
@@ -182,8 +184,25 @@ function consumePendingPwaHandoff(shouldRecord: boolean): void {
 	}
 }
 
+function consumePendingPreloadRecovery(shouldRecord: boolean): void {
+	try {
+		if (typeof window === 'undefined' || typeof window.sessionStorage === 'undefined') return;
+		const raw = window.sessionStorage.getItem(PENDING_PRELOAD_RECOVERY_KEY);
+		if (!raw) return;
+		window.sessionStorage.removeItem(PENDING_PRELOAD_RECOVERY_KEY);
+		if (!shouldRecord) return;
+		const parsed = Number.parseInt(raw, 10);
+		if (!Number.isFinite(parsed) || parsed <= 0) return;
+		buffer.recordCounter('preload_recovery', 'global', Math.min(20, parsed));
+	} catch {
+	}
+}
+
 export function markBootPhase(phase: BootPhase): void {
 	if (bootMarks.has(phase)) return;
+	if (phase === 'app_mount' && typeof window !== 'undefined') {
+		(window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: () => void }).__MISSKEY_DISARM_BOOT_WATCHDOG__?.();
+	}
 	const t = nowMs();
 	bootMarks.set(phase, t);
 	if (phase === 'start' && typeof window !== 'undefined' && typeof window.document !== 'undefined') {
@@ -215,10 +234,20 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 	if (!enabled) {
 		buffer.clear();
 		consumePendingPwaHandoff(false);
+		consumePendingPreloadRecovery(false);
 		return disposeExperienceTelemetry;
 	}
 
 	consumePendingPwaHandoff(true);
+	consumePendingPreloadRecovery(true);
+	if (
+		initialVisibilityVisible
+		&& typeof window !== 'undefined'
+		&& typeof window.document?.querySelector === 'function'
+		&& window.document.querySelector(`meta[name="${SW_SHELL_HIT_META_NAME}"][content="hit"]`) !== null
+	) {
+		buffer.recordCounter('sw_shell_hit', 'global', 1);
+	}
 	flushBootPhasesIfReady();
 
 	// Emit low-cardinality hardware & environment profile once per session
@@ -397,7 +426,19 @@ export function recordChunkTelemetry(params: {
 	}
 }
 
-export function recordPreloadRecovery(): void {
+export function recordPreloadRecovery(opts?: { persistForReload?: boolean }): void {
+	if (opts?.persistForReload) {
+		try {
+			if (typeof window !== 'undefined' && typeof window.sessionStorage !== 'undefined') {
+				const raw = window.sessionStorage.getItem(PENDING_PRELOAD_RECOVERY_KEY);
+				const prev = raw ? Number.parseInt(raw, 10) : 0;
+				const next = Math.min(10, (Number.isFinite(prev) && prev > 0 ? prev : 0) + 1);
+				window.sessionStorage.setItem(PENDING_PRELOAD_RECOVERY_KEY, String(next));
+				return;
+			}
+		} catch {
+		}
+	}
 	recordTelemetryCounter('preload_recovery', 'global', 1);
 }
 

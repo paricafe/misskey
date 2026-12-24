@@ -35,6 +35,7 @@ import {
 	parseMfmCached,
 	seedClassicMfmAstCache,
 } from '@@/js/mfm-renderer.js';
+import * as telemetryMod from '@@/js/telemetry/index.js';
 import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
 import { Paginator } from '@/utility/paginator.js';
 import { host } from '@@/js/config.js';
@@ -958,5 +959,98 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			expect(socialEntry.paginator.items.value.map((n) => n.id)).toEqual(['s10']);
 		});
 		pool.disposeAll();
+	});
+
+	test('records tl_snapshot_hit on valid read, tl_snapshot_err on corrupt record, and skips err on TTL expiry', async () => {
+		const counterSpy = vi.spyOn(telemetryMod, 'recordTelemetryCounter');
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		const key = buildTimelineSnapshotStorageKey(scope.accountScope, 'home', '1|0|0');
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('n10', { text: 'valid' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'n10',
+			mfmAsts: [],
+			now: 1000,
+		});
+		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0', now: 2000 })).not.toBeNull();
+		expect(counterSpy).toHaveBeenCalledWith('tl_snapshot_hit', 'global', 1);
+
+		counterSpy.mockClear();
+		expect(await readTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			now: 1000 + TIMELINE_SNAPSHOT_TTL_MS + 1,
+		})).toBeNull();
+		expect(counterSpy).not.toHaveBeenCalledWith('tl_snapshot_err', 'global', 1);
+
+		lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.set(key, {
+			storageKey: key,
+			schemaVersion: TIMELINE_SNAPSHOT_SCHEMA_VERSION,
+			mfmVersion: TIMELINE_SNAPSHOT_MFM_VERSION,
+			accountScope: scope.accountScope,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			savedAt: 2000,
+			notes: 'corrupted-payload',
+		});
+		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0', now: 2000 })).toBeNull();
+		expect(counterSpy).toHaveBeenCalledWith('tl_snapshot_err', 'global', 1);
+
+		counterSpy.mockClear();
+		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+		closeTimelineSnapshotDbForTest();
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: () => true },
+						createObjectStore: () => ({}),
+						close: () => {},
+						onversionchange: null,
+						transaction: () => {
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							tx.objectStore = () => ({
+								getAll: () => {
+									const req: Record<string, unknown> = { result: [], onsuccess: null, onerror: null };
+									queueMicrotask(() => {
+										(tx.onerror as (() => void) | null)?.();
+										(tx.onabort as (() => void) | null)?.();
+									});
+									return req;
+								},
+								put: () => {},
+								delete: () => {},
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
+					return req;
+				},
+			} as unknown as IDBFactory,
+		});
+		try {
+			await writeTimelineSnapshot({
+				scope: captureTimelineSnapshotScope(host, 'acc-a'),
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('n20', { text: 'err-abort' })],
+				canFetchOlder: false,
+				rawOldestCursor: 'n20',
+				mfmAsts: [],
+			});
+			const errCalls = counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err');
+			expect(errCalls).toHaveLength(1);
+		} finally {
+			closeTimelineSnapshotDbForTest();
+			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
+		}
+		counterSpy.mockRestore();
 	});
 });

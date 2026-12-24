@@ -119,9 +119,15 @@ export type HistogramMetricName = keyof typeof HISTOGRAM_BIN_KIND;
 
 export type CounterMetricName =
 	| 'scroll_restore_aborted'
+	| 'boot_hang'
+	| 'boot_gate_timeout'
 	| 'chunk_retry'
 	| 'chunk_fail'
 	| 'preload_recovery'
+	| 'sw_shell_hit'
+	| 'sw_shell_skew_evict'
+	| 'tl_snapshot_hit'
+	| 'tl_snapshot_err'
 	| 'loaf_over_100ms'
 	| 'loaf_over_250ms'
 	| 'loaf_js_heavy'

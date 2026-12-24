@@ -14,6 +14,7 @@ import {
 	recordApiDedupSaved,
 	recordApiResponseParseFailure,
 	recordApiTelemetry,
+	recordPreloadRecovery,
 	recordPwaHandoffTelemetry,
 	TelemetryBuffer,
 } from '@@/js/telemetry/index.js';
@@ -412,5 +413,56 @@ describe('frontend-shared experience telemetry', () => {
 		for (const p of drained) {
 			expect(new TextEncoder().encode(JSON.stringify(p)).byteLength).toBeLessThan(16 * 1024);
 		}
+	});
+
+	test('persists pre-mount preload_recovery across reload, emits sw_shell_hit from meta marker, and disarms watchdog on app_mount', async () => {
+		const storage = new Map<string, string>();
+		const fakeSessionStorage = {
+			getItem: (k: string) => storage.get(k) ?? null,
+			setItem: (k: string, v: string) => { storage.set(k, v); },
+			removeItem: (k: string) => { storage.delete(k); },
+		};
+		const disarmSpy = vi.fn();
+		const beacons: Blob[] = [];
+		const sendBeacon = vi.fn((_url: string, data?: BodyInit | null) => {
+			if (data instanceof Blob) beacons.push(data);
+			return true;
+		});
+		const fakeDocument = {
+			visibilityState: 'visible',
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			querySelector: (selector: string) => (selector === 'meta[name="mk-sw-shell"][content="hit"]' ? {} : null),
+		};
+		const fakeWindow = {
+			location: { pathname: '/', origin: 'https://example.test' },
+			document: fakeDocument,
+			sessionStorage: fakeSessionStorage,
+			__MISSKEY_DISARM_BOOT_WATCHDOG__: disarmSpy,
+			setTimeout: globalThis.setTimeout.bind(globalThis),
+			clearTimeout: globalThis.clearTimeout.bind(globalThis),
+			setInterval: globalThis.setInterval.bind(globalThis),
+			clearInterval: globalThis.clearInterval.bind(globalThis),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		};
+		vi.stubGlobal('window', fakeWindow);
+		vi.stubGlobal('document', fakeDocument);
+		vi.stubGlobal('navigator', { sendBeacon, userAgent: 'Mozilla/5.0 Chrome/130.0.0.0' });
+
+		recordPreloadRecovery({ persistForReload: true });
+		recordPreloadRecovery({ persistForReload: true });
+		expect(storage.get('pari:telemetry:pending_preload_recovery')).toBe('2');
+
+		initExperienceTelemetry({ ui: 'classic', version: '2026.12.0-pari.68', apiUrl: 'https://example.test/api', sampleRate: 1.0 });
+		markBootPhase('app_mount');
+		expect(disarmSpy).toHaveBeenCalledTimes(1);
+		expect(storage.has('pari:telemetry:pending_preload_recovery')).toBe(false);
+
+		disposeExperienceTelemetry({ flush: true });
+		expect(beacons.length).toBeGreaterThanOrEqual(1);
+		const payload = JSON.parse(await beacons[0]!.text()) as { counters: Array<{ name: string; scope: string; value: number }> };
+		expect(payload.counters).toContainEqual({ name: 'preload_recovery', scope: 'global', value: 2 });
+		expect(payload.counters).toContainEqual({ name: 'sw_shell_hit', scope: 'global', value: 1 });
 	});
 });

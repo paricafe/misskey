@@ -51,6 +51,16 @@ type ExportBundleLike = {
 	breakdowns?: {
 		routes?: Array<{ routeGroup?: string; navSwitch?: QuantileLike; lcp?: QuantileLike; scrollRestoreAborted?: number }>;
 		clsRegions?: Array<{ region?: string; summary?: QuantileLike }>;
+		chunks?: { load?: QuantileLike; retryCount?: number; failCount?: number; preloadRecoveryCount?: number };
+		bootAndCache?: {
+			bootHangCount?: number;
+			bootGateTimeoutCount?: number;
+			preloadRecoveryCount?: number;
+			swShellHitCount?: number;
+			swShellSkewEvictCount?: number;
+			tlSnapshotHitCount?: number;
+			tlSnapshotErrCount?: number;
+		};
 		interactions?: Array<{ action?: string; summary?: QuantileLike }>;
 		apis?: Array<{ endpoint?: string; total?: number; latency?: QuantileLike; serverMs?: QuantileLike; networkMs?: QuantileLike; failureRatePct?: number; retryRatePct?: number }>;
 		crashes?: Array<{ scope?: string; count?: number }>;
@@ -179,6 +189,15 @@ export function formatTelemetryBundleMarkdown(rawBundle: unknown): string {
 		for (const act of interactions) {
 			lines.push(`- \`${act.action}\`: ${fmtQ(act.summary)}`);
 		}
+		lines.push('');
+	}
+
+	const bootAndCache = b.breakdowns?.bootAndCache;
+	if (bootAndCache) {
+		lines.push('## P0 Boot & Cache Health');
+		lines.push(`- SW Shell: hits=${bootAndCache.swShellHitCount ?? 0}, skewEvicts=${bootAndCache.swShellSkewEvictCount ?? 0}`);
+		lines.push(`- Timeline Snapshots: hits=${bootAndCache.tlSnapshotHitCount ?? 0}, errors=${bootAndCache.tlSnapshotErrCount ?? 0}`);
+		lines.push(`- Boot: gateTimeouts=${bootAndCache.bootGateTimeoutCount ?? 0}, preloadRecovery=${bootAndCache.preloadRecoveryCount ?? 0}, hangs(>15s)=${bootAndCache.bootHangCount ?? 0}`);
 		lines.push('');
 	}
 

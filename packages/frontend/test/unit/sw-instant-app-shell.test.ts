@@ -10,7 +10,9 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
 	APP_SHELL_CACHE_KEY_V2,
 	LEGACY_APP_SHELL_CACHE_KEY,
+	SW_SHELL_HIT_META_TAG,
 	extractHtmlShellVersion,
+	injectSwShellHitMarker,
 	isEligibleForAppShellFallback,
 	isEligibleForInstantAppShell,
 	pickPreservedAppShellHeaders,
@@ -407,5 +409,45 @@ describe('SW 0-RTT instant app shell helpers', () => {
 			order: 'suggestReload',
 			version: '2026.9.5',
 		});
+		expect(replayPost).toHaveBeenCalledWith({
+			type: 'telemetry',
+			counter: 'sw_shell_skew_evict',
+			count: 2,
+		});
+
+		replayPost.mockClear();
+		cacheStore.clear();
+		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.9.6'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		const emptySkewWaits: Promise<unknown>[] = [];
+		let emptySkewResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${currentOrigin}/`),
+			respondWith: (p: Promise<Response>) => { emptySkewResp = p; },
+			waitUntil: (p: Promise<unknown>) => emptySkewWaits.push(p),
+		});
+		await emptySkewResp;
+		await Promise.all(emptySkewWaits);
+		const emptyInitWaits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: { msg: 'initialize', lang: 'en-US' },
+			source: { postMessage: replayPost },
+			waitUntil: (p: Promise<unknown>) => emptyInitWaits.push(p),
+		});
+		await Promise.all(emptyInitWaits);
+		expect(replayPost).not.toHaveBeenCalledWith(expect.objectContaining({
+			type: 'telemetry',
+			counter: 'sw_shell_skew_evict',
+		}));
+	});
+
+	test('injects SW shell hit marker idempotently before closing head tag', () => {
+		const html = validShellHtml('2026.1.0');
+		const marked = injectSwShellHitMarker(html);
+		expect(marked).toContain(`${SW_SHELL_HIT_META_TAG}</head>`);
+		expect(injectSwShellHitMarker(marked)).toBe(marked);
+		expect(injectSwShellHitMarker('<div>no-head</div>')).toBe(`${SW_SHELL_HIT_META_TAG}<div>no-head</div>`);
 	});
 });

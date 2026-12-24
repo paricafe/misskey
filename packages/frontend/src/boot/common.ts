@@ -93,7 +93,7 @@ export async function common(createVue: () => Promise<App<Element>>) {
 					const last = Number.parseInt(sessionStorage.getItem(key) || '0', 10);
 					if (!Number.isFinite(last) || last <= 0 || now - last >= 60000) {
 						sessionStorage.setItem(key, String(now));
-						recordPreloadRecovery();
+						recordPreloadRecovery({ persistForReload: true });
 						const controller = navigator.serviceWorker?.controller;
 						if (controller) {
 							try {

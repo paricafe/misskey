@@ -241,6 +241,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</div>
 						</div>
 					</div>
+					<div v-if="perfData.chunks" :class="$style.section">
+						<div :class="$style.sectionTitle">Chunk &amp; Preload</div>
+						<div :class="$style.metricMeta">
+							Load P75: {{ fmtMs(perfData.chunks.load, 'p75') }} · P95: {{ fmtMs(perfData.chunks.load, 'p95') }} · Retries: {{ perfData.chunks.retryCount }} · Fails: {{ perfData.chunks.failCount }} · Preload Recovery: {{ perfData.chunks.preloadRecoveryCount }}
+						</div>
+					</div>
+					<div v-if="perfData.bootAndCache" :class="$style.section">
+						<div :class="$style.sectionTitle">P0 Boot &amp; Cache Health</div>
+						<div :class="$style.metricMeta">
+							SW Shell Hits: {{ perfData.bootAndCache.swShellHitCount }} · SW Skew Evicts: {{ perfData.bootAndCache.swShellSkewEvictCount }} · TL Snapshot Hits: {{ perfData.bootAndCache.tlSnapshotHitCount }} · TL Snapshot Errors: {{ perfData.bootAndCache.tlSnapshotErrCount }} · Boot Gate Timeouts: {{ perfData.bootAndCache.bootGateTimeoutCount }} · Preload Recovery: {{ perfData.bootAndCache.preloadRecoveryCount }} · Boot Hangs (&gt;15s): {{ perfData.bootAndCache.bootHangCount }}
+						</div>
+					</div>
 				</template>
 			</template>
 

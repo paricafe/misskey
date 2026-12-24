@@ -11,6 +11,7 @@ import {
 	invalidateTimelineSnapshotSession,
 } from '@@/js/timeline-snapshot-cache.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
+import { recordTelemetryCounter } from '@@/js/telemetry/index.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
@@ -41,7 +42,12 @@ export function initSwOrderListener(): void {
 	swOrderBound = true;
 	window.navigator.serviceWorker.addEventListener('message', (ev: MessageEvent<any>) => {
 		const data = ev.data;
-		if (!data || typeof data !== 'object' || data.type !== 'order') return;
+		if (!data || typeof data !== 'object') return;
+		if (data.type === 'telemetry' && data.counter === 'sw_shell_skew_evict') {
+			recordTelemetryCounter('sw_shell_skew_evict', 'global', typeof data.count === 'number' && data.count > 0 ? data.count : 1);
+			return;
+		}
+		if (data.type !== 'order') return;
 		void handleSwOrderMessage(data);
 	});
 }

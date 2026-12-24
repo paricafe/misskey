@@ -64,6 +64,7 @@ afterEach(() => {
 	localStorage.clear();
 	sessionStorage.clear();
 	delete (window as Window & { __MISSKEY_BOOT_CSS_READY__?: unknown }).__MISSKEY_BOOT_CSS_READY__;
+	delete (window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: unknown }).__MISSKEY_DISARM_BOOT_WATCHDOG__;
 	window.onerror = null;
 	window.onunhandledrejection = null;
 	Object.defineProperty(document, 'readyState', {
@@ -299,5 +300,98 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		expect(document.documentElement.dataset.colorScheme).toBe('dark');
 		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#151318');
 		Reflect.deleteProperty(window.navigator as Navigator & { standalone?: boolean }, 'standalone');
+	});
+
+	test('fires boot_hang beacon after 15s when visible and unmounted, and disarms cleanly', async () => {
+		vi.useFakeTimers();
+		const beacons: Array<{ url: string; body: string }> = [];
+		const sendBeacon = vi.fn((url: string, data?: BodyInit | null) => {
+			beacons.push({ url, body: data instanceof Blob ? '' : String(data ?? '') });
+			return true;
+		});
+		Object.defineProperty(window.navigator, 'sendBeacon', { value: sendBeacon, configurable: true });
+		Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+
+		try {
+			runBootLoader({ readyState: 'loading', clientCss: [] });
+			await vi.advanceTimersByTimeAsync(14_999);
+			expect(sendBeacon).toHaveBeenCalledTimes(0);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(sendBeacon).toHaveBeenCalledTimes(1);
+			expect(beacons[0]?.url).toBe('/api/telemetry/ingest');
+			const blob = sendBeacon.mock.calls[0]?.[1] as Blob;
+			const parsed = JSON.parse(await blob.text());
+			expect(parsed.schemaVersion).toBe(1);
+			expect(parsed.counters).toEqual([{ name: 'boot_hang', scope: 'global', value: 1 }]);
+			expect(parsed.crashSamples[0]?.topFrame).toBe('loader/boot.js');
+
+			sendBeacon.mockClear();
+			runBootLoader({ readyState: 'loading', clientCss: [] });
+			(window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: () => void }).__MISSKEY_DISARM_BOOT_WATCHDOG__?.();
+			await vi.advanceTimersByTimeAsync(20_000);
+			expect(sendBeacon).toHaveBeenCalledTimes(0);
+
+			runBootLoader({ readyState: 'loading', clientCss: [] });
+			Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+			document.dispatchEvent(new Event('visibilitychange'));
+			await vi.advanceTimersByTimeAsync(20_000);
+			expect(sendBeacon).toHaveBeenCalledTimes(0);
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { sendBeacon?: unknown }, 'sendBeacon');
+			Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+			vi.useRealTimers();
+		}
+	});
+
+	test('persists pending preload_recovery across reload on build mismatch', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ version: '2026.99.0' }), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+		const replaceSpy = vi.fn();
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: { controller: { postMessage: vi.fn() } },
+			configurable: true,
+		});
+		const prevLocation = window.location;
+		Object.defineProperty(window, 'location', {
+			value: { ...prevLocation, href: 'https://example.com/', pathname: '/', search: '', hash: '', replace: replaceSpy, reload: vi.fn() },
+			configurable: true,
+		});
+
+		try {
+			runBootLoader({ readyState: 'interactive', clientCss: ['assets/missing.css'], version: '2026.12.0-pari.68' });
+			const link = document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]');
+			link?.dispatchEvent(new Event('error'));
+			await vi.waitFor(() => {
+				expect(sessionStorage.getItem('pari:telemetry:pending_preload_recovery')).toBe('1');
+			});
+			expect(replaceSpy).toHaveBeenCalledWith('https://example.com/?__mk_sw_bypass=1');
+		} finally {
+			Object.defineProperty(window, 'location', { value: prevLocation, configurable: true });
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+		}
+	});
+
+	test('redacts credentials, token fields, and origins in pre-mount renderError beacon', async () => {
+		const sendBeacon = vi.fn((_url: string, _data?: BodyInit | null) => true);
+		Object.defineProperty(window.navigator, 'sendBeacon', { value: sendBeacon, configurable: true });
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			runBootLoader({ readyState: 'interactive', clientCss: [] });
+			window.onerror?.('Authorization: Bearer demo1234 {"i":"demo1234"} https://demo:1234@example.com/path?x=secret');
+			expect(sendBeacon).toHaveBeenCalledTimes(1);
+			const blob = sendBeacon.mock.calls[0]?.[1] as Blob;
+			const parsed = JSON.parse(await blob.text()) as { crashSamples: Array<{ message: string }> };
+			const msg = parsed.crashSamples[0]?.message ?? '';
+			expect(msg).not.toContain('demo1234');
+			expect(msg).not.toContain('demo:1234');
+			expect(msg).not.toContain('secret');
+			expect(msg).not.toContain('example.com');
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { sendBeacon?: unknown }, 'sendBeacon');
+		}
 	});
 });

@@ -15,6 +15,7 @@ import {
 	APP_SHELL_CACHE_KEY_V2,
 	LEGACY_APP_SHELL_CACHE_KEY,
 	SW_BYPASS_SEARCH_PARAM,
+	injectSwShellHitMarker,
 	isCleanRootNavigation,
 	isEligibleForAppShellFallback,
 	isEligibleForInstantAppShell,
@@ -31,6 +32,8 @@ let inFlightShellRevalidation: Promise<void> | null = null;
 let shellCacheGeneration = 0;
 let activeRevalidationController: AbortController | null = null;
 let pendingSkewVersion: string | null = null;
+let pendingSwSkewEvicts = 0;
+const initializedClientIds = new Set<string>();
 
 function escapeHtmlText(raw: string): string {
 	return raw
@@ -87,30 +90,47 @@ function delayMs(ms: number): Promise<void> {
 	});
 }
 
-async function evictCachedAppShells(): Promise<void> {
+async function evictCachedAppShells(): Promise<boolean> {
 	shellCacheGeneration += 1;
 	activeRevalidationController?.abort('sw-shell-evicted');
 	activeRevalidationController = null;
 	inFlightShellRevalidation = null;
 	try {
 		const cache = await caches.open(swLang.cacheName);
-		await Promise.all([
+		const [deletedV2, deletedLegacy] = await Promise.all([
 			cache.delete(APP_SHELL_CACHE_KEY_V2),
 			cache.delete(LEGACY_APP_SHELL_CACHE_KEY),
 		]);
+		return deletedV2 || deletedLegacy;
 	} catch {
+		return false;
 	}
 }
 
 async function handleShellVersionSkew(detectedVersion: string): Promise<void> {
 	pendingSkewVersion = detectedVersion;
-	await evictCachedAppShells();
+	const evicted = await evictCachedAppShells();
+	if (evicted) {
+		pendingSwSkewEvicts = Math.min(20, pendingSwSkewEvicts + 1);
+	}
 	try {
 		void globalThis.registration.update().catch(() => {});
 	} catch {
 	}
 	try {
 		const clients = await globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true });
+		if (pendingSwSkewEvicts > 0) {
+			const initializedClient = clients.find((client) => initializedClientIds.has(client.id));
+			if (initializedClient) {
+				const count = pendingSwSkewEvicts;
+				pendingSwSkewEvicts = 0;
+				initializedClient.postMessage({
+					type: 'telemetry',
+					counter: 'sw_shell_skew_evict',
+					count,
+				});
+			}
+		}
 		for (const client of clients) {
 			client.postMessage({
 				type: 'order',
@@ -181,7 +201,7 @@ async function matchCachedAppShell(): Promise<Response | null> {
 			}
 			return null;
 		}
-		return new Response(html, {
+		return new Response(injectSwShellHitMarker(html), {
 			status: 200,
 			headers: pickPreservedAppShellHeaders(cached.headers),
 		});
@@ -596,6 +616,19 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 			if (otype === 'object') {
 				if (ev.data.msg === 'initialize') {
 					await swLang.setLang(ev.data.lang).catch(() => {});
+					const srcId = (ev.source as { id?: unknown } | null)?.id;
+					if (typeof srcId === 'string' && srcId.length > 0) {
+						initializedClientIds.add(srcId);
+					}
+					if (pendingSwSkewEvicts > 0 && ev.source) {
+						const count = pendingSwSkewEvicts;
+						pendingSwSkewEvicts = 0;
+						ev.source.postMessage({
+							type: 'telemetry',
+							counter: 'sw_shell_skew_evict',
+							count,
+						});
+					}
 					if (pendingSkewVersion != null && pendingSkewVersion !== _VERSION_) {
 						ev.source?.postMessage({
 							type: 'order',

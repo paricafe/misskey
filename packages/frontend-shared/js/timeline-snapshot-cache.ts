@@ -5,6 +5,7 @@
 
 import type * as mfm from 'mfm-js';
 import type * as Misskey from 'misskey-js';
+import { recordTelemetryCounter } from './telemetry/index.js';
 
 export const TIMELINE_SNAPSHOT_DB_NAME = 'mk-timeline-snapshots-v1';
 export const TIMELINE_SNAPSHOT_STORE_NAME = 'snapshots';
@@ -715,9 +716,16 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
 				};
 				resolve(db);
 			};
-			req.onerror = () => resolve(null);
-			req.onblocked = () => resolve(null);
+			req.onerror = () => {
+				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+				resolve(null);
+			};
+			req.onblocked = () => {
+				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+				resolve(null);
+			};
 		} catch {
+			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
 			resolve(null);
 		}
 	});
@@ -782,8 +790,12 @@ function getRecordByKey(db: IDBDatabase, key: string): Promise<TimelineSnapshotR
 			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
 			const req = store.get(key);
 			req.onsuccess = () => resolve(req.result as TimelineSnapshotRecord | undefined);
-			req.onerror = () => resolve(undefined);
+			req.onerror = () => {
+				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+				resolve(undefined);
+			};
 		} catch {
+			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
 			resolve(undefined);
 		}
 	});
@@ -812,15 +824,17 @@ export async function readTimelineSnapshot(params: {
 	const recordVisibilityEpoch = typeof raw.visibilityEpoch === 'number' && Number.isFinite(raw.visibilityEpoch)
 		? raw.visibilityEpoch
 		: 0;
-	const invalid = raw.storageKey !== storageKey
-		|| raw.schemaVersion !== TIMELINE_SNAPSHOT_SCHEMA_VERSION
+	const isLifecycleMiss = raw.schemaVersion !== TIMELINE_SNAPSHOT_SCHEMA_VERSION
 		|| raw.mfmVersion !== TIMELINE_SNAPSHOT_MFM_VERSION
+		|| recordVisibilityEpoch < scope.visibilityEpoch
+		|| (typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && now - raw.savedAt > TIMELINE_SNAPSHOT_TTL_MS);
+	const invalid = isLifecycleMiss
+		|| raw.storageKey !== storageKey
 		|| raw.accountScope !== scope.accountScope
 		|| raw.feedKey !== feedKey
 		|| raw.filterSig !== filterSig
-		|| recordVisibilityEpoch < scope.visibilityEpoch
 		|| typeof raw.savedAt !== 'number'
-		|| now - raw.savedAt > TIMELINE_SNAPSHOT_TTL_MS
+		|| !Number.isFinite(raw.savedAt)
 		|| raw.savedAt > now + TIMELINE_SNAPSHOT_MAX_FUTURE_SKEW_MS
 		|| !Array.isArray(raw.notes)
 		|| raw.notes.length === 0
@@ -829,6 +843,9 @@ export async function readTimelineSnapshot(params: {
 		|| !raw.notes.every((n) => isValidSnapshotNote(n, 0));
 
 	if (invalid) {
+		if (!isLifecycleMiss) {
+			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+		}
 		await deleteKeysInStore(db, [storageKey]);
 		return null;
 	}
@@ -838,6 +855,7 @@ export async function readTimelineSnapshot(params: {
 		mfmAsts: filterMfmAstsForNotes(sanitizePersistedMfmAstEntries(raw.mfmAsts), raw.notes),
 		rawOldestCursor: typeof raw.rawOldestCursor === 'string' ? raw.rawOldestCursor : (raw.notes.at(-1)?.id ?? null),
 	};
+	recordTelemetryCounter('tl_snapshot_hit', 'global', 1);
 	return sanitized;
 }
 
@@ -935,6 +953,13 @@ export async function writeTimelineSnapshot(params: {
 			return;
 		}
 		let done = false;
+		let abortedIntentionally = false;
+		let errorRecorded = false;
+		const recordWriteError = () => {
+			if (errorRecorded) return;
+			errorRecorded = true;
+			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+		};
 		const finish = (ok: boolean) => {
 			if (done) return;
 			done = true;
@@ -944,10 +969,20 @@ export async function writeTimelineSnapshot(params: {
 			const tx = db.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
 			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
 			tx.oncomplete = () => finish(true);
-			tx.onerror = () => finish(false);
-			tx.onabort = () => finish(false);
+			tx.onerror = () => {
+				recordWriteError();
+				finish(false);
+			};
+			tx.onabort = () => {
+				if (!abortedIntentionally) {
+					recordWriteError();
+				}
+				finish(false);
+			};
 			const getAllReq = store.getAll();
 			getAllReq.onerror = () => {
+				recordWriteError();
+				abortedIntentionally = true;
 				try {
 					tx.abort();
 				} catch {
@@ -956,6 +991,7 @@ export async function writeTimelineSnapshot(params: {
 			};
 			getAllReq.onsuccess = () => {
 				if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
+					abortedIntentionally = true;
 					try {
 						tx.abort();
 					} catch {
@@ -982,6 +1018,7 @@ export async function writeTimelineSnapshot(params: {
 				store.put(bounded);
 			};
 		} catch {
+			recordWriteError();
 			finish(false);
 		}
 	});
@@ -1102,13 +1139,20 @@ export function flushPendingTimelineSnapshots(): void {
 		if (resolvedSnapshotDb !== null) {
 			const built = buildBoundedSnapshotRecord(writeParams);
 			if (!built) continue;
+			let flushErrorRecorded = false;
+			const recordFlushError = () => {
+				if (flushErrorRecorded) return;
+				flushErrorRecorded = true;
+				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+			};
 			try {
-				resolvedSnapshotDb
-					.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite')
-					.objectStore(TIMELINE_SNAPSHOT_STORE_NAME)
-					.put(built.bounded);
+				const tx = resolvedSnapshotDb.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
+				tx.onerror = recordFlushError;
+				tx.onabort = recordFlushError;
+				tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME).put(built.bounded);
 				continue;
 			} catch {
+				recordFlushError();
 			}
 		}
 		void writeTimelineSnapshot(writeParams);

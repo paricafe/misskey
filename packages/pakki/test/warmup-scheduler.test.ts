@@ -685,4 +685,23 @@ describe('warmup-scheduler', () => {
 		expect(scheduler.hasCompletedOnce('c')).toBe(true);
 		scheduler.dispose();
 	});
+
+	it('invokes onBootGateTimeout once when fallback expires and skips it when settled early', async () => {
+		const onTimeout1 = vi.fn();
+		const s1 = createWarmupScheduler({ onBootGateTimeout: onTimeout1 });
+		s1.armBootGate(3000);
+		await vi.advanceTimersByTimeAsync(2999);
+		expect(onTimeout1).toHaveBeenCalledTimes(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(onTimeout1).toHaveBeenCalledTimes(1);
+		s1.dispose();
+
+		const onTimeout2 = vi.fn();
+		const s2 = createWarmupScheduler({ onBootGateTimeout: onTimeout2 });
+		s2.armBootGate(3000);
+		s2.markBootSettled();
+		await vi.advanceTimersByTimeAsync(4000);
+		expect(onTimeout2).toHaveBeenCalledTimes(0);
+		s2.dispose();
+	});
 });

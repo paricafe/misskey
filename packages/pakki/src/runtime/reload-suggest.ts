@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
+import { recordPreloadRecovery } from '@@/js/telemetry/index.js';
 
 type ReloadReason = 'settings' | 'version';
 let reloadSuggested: ReloadReason | null = null;
@@ -44,11 +45,18 @@ export function useReloadSuggested(): ReloadReason | null {
 	return useSyncExternalStore(subscribeReloadSuggest, getReloadSuggested, getReloadSuggested);
 }
 
-export function watchModuleLoadFailures(version: string): () => void {
+export function watchModuleLoadFailures(
+	version: string,
+	options?: { isMounted?: () => boolean },
+): () => void {
 	const controller = new AbortController();
 	let checking = false;
-	const checkVersion = async () => {
-		if (checking || reloadSuggested === 'version') return;
+	const checkVersion = async (event: Event) => {
+		const mountedAtError = options?.isMounted ? options.isMounted() : true;
+		if (!mountedAtError) {
+			event.preventDefault();
+		}
+		if (checking || (mountedAtError && reloadSuggested === 'version')) return;
 		checking = true;
 		try {
 			const response = await fetchWithTimeout(
@@ -67,7 +75,34 @@ export function watchModuleLoadFailures(version: string): () => void {
 			if (!response.ok) return;
 			const meta = await response.json();
 			if (!controller.signal.aborted && typeof meta?.version === 'string' && meta.version.trim() && meta.version !== version) {
-				suggestReload('version');
+				const mountedNow = options?.isMounted ? options.isMounted() : true;
+				if (!mountedNow) {
+					const key = 'misskey_preload_reload_at';
+					const now = Date.now();
+					try {
+						const last = Number.parseInt(window.sessionStorage.getItem(key) || '0', 10);
+						if (!Number.isFinite(last) || last <= 0 || now - last >= 60000) {
+							window.sessionStorage.setItem(key, String(now));
+							recordPreloadRecovery({ persistForReload: true });
+							const swController = window.navigator?.serviceWorker?.controller;
+							if (swController) {
+								try {
+									swController.postMessage({ msg: 'evictAppShell' });
+								} catch {
+								}
+								const target = new URL(window.location.href);
+								target.searchParams.set('__mk_sw_bypass', '1');
+								window.location.replace(target.toString());
+							} else {
+								window.location.reload();
+							}
+						}
+					} catch {
+					}
+				} else {
+					recordPreloadRecovery();
+					suggestReload('version');
+				}
 			}
 		} catch (error) {
 			if (!controller.signal.aborted) console.warn('[pakki] Failed to check client version', error);
@@ -75,9 +110,12 @@ export function watchModuleLoadFailures(version: string): () => void {
 			checking = false;
 		}
 	};
-	window.addEventListener('vite:preloadError', checkVersion);
+	const listener = (event: Event) => {
+		void checkVersion(event);
+	};
+	window.addEventListener('vite:preloadError', listener);
 	return () => {
-		window.removeEventListener('vite:preloadError', checkVersion);
+		window.removeEventListener('vite:preloadError', listener);
 		controller.abort();
 	};
 }

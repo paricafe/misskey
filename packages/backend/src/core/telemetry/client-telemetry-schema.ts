@@ -196,9 +196,15 @@ export type HistogramMetricName = keyof typeof HISTOGRAM_METRIC_SPECS;
 
 export const COUNTER_METRIC_SPECS = {
 	scroll_restore_aborted: { scopeKind: 'route', maxPerBatch: 100 },
+	boot_hang: { scopeKind: 'global', maxPerBatch: 5 },
+	boot_gate_timeout: { scopeKind: 'global', maxPerBatch: 10 },
 	chunk_retry: { scopeKind: 'global', maxPerBatch: 100 },
 	chunk_fail: { scopeKind: 'global', maxPerBatch: 100 },
 	preload_recovery: { scopeKind: 'global', maxPerBatch: 20 },
+	sw_shell_hit: { scopeKind: 'global', maxPerBatch: 20 },
+	sw_shell_skew_evict: { scopeKind: 'global', maxPerBatch: 20 },
+	tl_snapshot_hit: { scopeKind: 'global', maxPerBatch: 50 },
+	tl_snapshot_err: { scopeKind: 'global', maxPerBatch: 50 },
 	loaf_over_100ms: { scopeKind: 'route', maxPerBatch: 500 },
 	loaf_over_250ms: { scopeKind: 'route', maxPerBatch: 500 },
 	loaf_js_heavy: { scopeKind: 'route', maxPerBatch: 500 },
