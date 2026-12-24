@@ -35,8 +35,15 @@ import {
 	searchPakkiEmojis,
 	usePakkiEmojiPickerRuntime,
 } from './emoji-catalog.js';
-import type { PakkiRandomEmojiEntry } from './emoji-catalog.js';
+import type { PakkiRandomEmojiEntry, PakkiRandomPickerEmoji } from './emoji-catalog.js';
+import type { StagingEmojiDeck } from '@@/js/random-emoji-staging.js';
 import { pakkiPlayRippleEffect } from './emoji-picker-controller.js';
+import {
+	acquirePakkiInitialRandomBatch,
+	ensurePakkiPickerSessionOpen,
+	getPakkiEmojiListVersion,
+	notifyPakkiPickerClosed,
+} from './pakki-emoji-warmup.js';
 import styles from './pakki-emoji-picker.module.scss';
 import type { PakkiViewportMode } from '../core/types.js';
 import type { UnicodeEmojiDef } from '@@/js/emojilist.js';
@@ -72,7 +79,6 @@ export type PakkiEmojiPickerProps = {
 
 const EMPTY_EMOJI_LIST: string[] = [];
 const EMPTY_DISABLED_SET: ReadonlySet<string> = new Set();
-const INITIAL_RANDOM_BATCH = 32;
 const APPEND_RANDOM_BATCH = 24;
 const MAX_RANDOM_APPEND_BATCH = 48;
 const RANDOM_VISIBLE_PRIORITY_COUNT = 8;
@@ -176,13 +182,24 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		return !targetNote || checkPakkiReactionPermissions(runtime.currentUser, targetNote, emoji);
 	}, [runtime.currentUser, targetNote]);
 
-	const [{ deck: randomDeck, usingCustomPool: randomUsingCustomPool, items: randomEmojis }, setRandomState] = useState(() => {
+	const sessionTokenRef = useRef<number | null>(null);
+	const poolVersion = `${getPakkiEmojiListVersion(runtime.customEmojis)}:${(runtime.mutingEmojis ?? EMPTY_EMOJI_LIST).join('\0')}`;
+
+	const [{ deck: randomDeck, usingCustomPool: randomUsingCustomPool, items: randomEmojis }, setRandomState] = useState<{
+		deck: StagingEmojiDeck<PakkiRandomPickerEmoji>;
+		usingCustomPool: boolean;
+		items: PakkiRandomEmojiEntry[];
+	}>(() => {
+		sessionTokenRef.current = ensurePakkiPickerSessionOpen();
 		if (!showRandomSection) {
-			return {
-				deck: createPakkiRandomEmojiDeck([]),
-				usingCustomPool: false,
-				items: [] as PakkiRandomEmojiEntry[],
-			};
+			return acquirePakkiInitialRandomBatch<PakkiRandomPickerEmoji>({
+				showRandom: false,
+				targetNoteId: targetNote?.id ?? null,
+				poolVersion,
+				fullPool: [],
+				isUnicodeItem: (emoji) => 'char' in emoji,
+				createDeck: (items) => createPakkiRandomEmojiDeck(items),
+			});
 		}
 		const pool = buildPakkiRandomEmojiPool({
 			customEmojis: runtime.customEmojis,
@@ -190,12 +207,14 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			mutingEmojis: runtime.mutingEmojis,
 			canReact: (emoji) => !targetNote || checkPakkiReactionPermissions(runtime.currentUser, targetNote, emoji),
 		});
-		const deck = createPakkiRandomEmojiDeck(pool);
-		return {
-			deck,
-			usingCustomPool: pool.length > 0 && !('char' in pool[0]!),
-			items: deck.draw(INITIAL_RANDOM_BATCH),
-		};
+		return acquirePakkiInitialRandomBatch<PakkiRandomPickerEmoji>({
+			showRandom: true,
+			targetNoteId: targetNote?.id ?? null,
+			poolVersion,
+			fullPool: pool,
+			isUnicodeItem: (emoji) => 'char' in emoji,
+			createDeck: (items) => createPakkiRandomEmojiDeck(items),
+		});
 	});
 
 	const resetRandomEmojis = useCallback(() => {
@@ -209,11 +228,14 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			randomTrackElRef.current.scrollLeft = 0;
 		}
 		if (!showRandomSection) {
-			setRandomState({
-				deck: createPakkiRandomEmojiDeck([]),
-				usingCustomPool: false,
-				items: [],
-			});
+			setRandomState(acquirePakkiInitialRandomBatch<PakkiRandomPickerEmoji>({
+				showRandom: false,
+				targetNoteId: targetNote?.id ?? null,
+				poolVersion,
+				fullPool: [],
+				isUnicodeItem: (emoji) => 'char' in emoji,
+				createDeck: (items) => createPakkiRandomEmojiDeck(items),
+			}));
 			return;
 		}
 		const pool = buildPakkiRandomEmojiPool({
@@ -222,13 +244,15 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			mutingEmojis: runtime.mutingEmojis,
 			canReact,
 		});
-		const deck = createPakkiRandomEmojiDeck(pool);
-		setRandomState({
-			deck,
-			usingCustomPool: pool.length > 0 && !('char' in pool[0]!),
-			items: deck.draw(INITIAL_RANDOM_BATCH),
-		});
-	}, [canReact, runtime.customEmojis, runtime.mutingEmojis, showRandomSection]);
+		setRandomState(acquirePakkiInitialRandomBatch<PakkiRandomPickerEmoji>({
+			showRandom: true,
+			targetNoteId: targetNote?.id ?? null,
+			poolVersion,
+			fullPool: pool,
+			isUnicodeItem: (emoji) => 'char' in emoji,
+			createDeck: (items) => createPakkiRandomEmojiDeck(items),
+		}));
+	}, [canReact, poolVersion, runtime.customEmojis, runtime.mutingEmojis, showRandomSection, targetNote?.id]);
 
 	const appendRandomEmojis = useCallback((count = APPEND_RANDOM_BATCH) => {
 		if (!showRandomSection || randomEmojis.length >= MAX_RANDOM_SESSION_ITEMS) return;
@@ -389,15 +413,22 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		focus();
 	}, [focus]);
 
-	useEffect(() => () => {
-		if (settingsTipTimerRef.current != null && typeof window !== 'undefined') {
-			window.clearTimeout(settingsTipTimerRef.current);
-			settingsTipTimerRef.current = null;
-		}
-		if (randomScrollRafRef.current != null && typeof window !== 'undefined') {
-			window.cancelAnimationFrame(randomScrollRafRef.current);
-			randomScrollRafRef.current = null;
-		}
+	useEffect(() => {
+		sessionTokenRef.current = ensurePakkiPickerSessionOpen();
+		return () => {
+			if (settingsTipTimerRef.current != null && typeof window !== 'undefined') {
+				window.clearTimeout(settingsTipTimerRef.current);
+				settingsTipTimerRef.current = null;
+			}
+			if (randomScrollRafRef.current != null && typeof window !== 'undefined') {
+				window.cancelAnimationFrame(randomScrollRafRef.current);
+				randomScrollRafRef.current = null;
+			}
+			if (sessionTokenRef.current != null) {
+				notifyPakkiPickerClosed({ superseded: false, sessionToken: sessionTokenRef.current });
+				sessionTokenRef.current = null;
+			}
+		};
 	}, []);
 
 	const getCategoryEmojiNames = useCallback((category: string): readonly string[] => {

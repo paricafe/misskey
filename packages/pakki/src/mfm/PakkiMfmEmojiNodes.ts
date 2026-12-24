@@ -7,10 +7,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { char2fluentEmojiFilePath, char2twemojiFilePath } from '@@/js/emoji-base.js';
 import {
 	getCustomEmojiImagePath,
-	isCustomEmojiImagePath,
 	isLocalCustomEmojiName,
 	normalizeCustomEmojiName,
 } from '@@/js/emoji-name.js';
+import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
 import { colorizeEmoji, getEmojiName } from '@@/js/emojilist.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { getBlobmojiStyle, getNotoGlyph } from '../emoji/emoji-glyphs.js';
@@ -194,17 +194,14 @@ export function PakkiCustomEmoji({
 	const rawUrl = propUrl
 		?? (isLocal ? mfmCtx?.getLocalCustomEmojiUrl?.(customEmojiName) ?? null : getCustomEmojiImagePath(customEmojiName, host));
 
-	const resolvedUrl = useMemo(() => {
-		if (rawUrl == null) return undefined;
-		const proxied = (isCustomEmojiImagePath(rawUrl) || (useOriginalSize && isLocal))
-			? rawUrl
-			: mfmCtx?.getProxiedImageUrl
-				? mfmCtx.getProxiedImageUrl(rawUrl, useOriginalSize ? undefined : 'emoji', false, true)
-				: rawUrl;
-		return mfmCtx?.disableShowingAnimatedImages && mfmCtx.getStaticImageUrl
-			? mfmCtx.getStaticImageUrl(proxied)
-			: proxied;
-	}, [isLocal, mfmCtx, rawUrl, useOriginalSize]);
+	const resolvedUrl = useMemo(() => resolveCustomEmojiRenderUrl({
+		rawUrl,
+		isLocal,
+		useOriginalSize,
+		disableShowingAnimatedImages: mfmCtx?.disableShowingAnimatedImages,
+		getProxiedImageUrl: mfmCtx?.getProxiedImageUrl,
+		getStaticImageUrl: mfmCtx?.getStaticImageUrl,
+	}), [isLocal, mfmCtx, rawUrl, useOriginalSize]);
 
 	const alt = `:${customEmojiName}:`;
 	const [errored, setErrored] = useState(resolvedUrl == null);

@@ -5,6 +5,7 @@
 
 import { shallowRef, ref, watch } from 'vue';
 import { getEmojiPicker, loadEmojiPicker } from '@/utility/interactive-components.js';
+import { notifyClassicPickerClosed, notifyClassicPickerOpened } from '@/utility/emoji-warmup.js';
 import { popup } from '@/os.js';
 import { prefer } from '@/preferences.js';
 
@@ -43,6 +44,7 @@ class EmojiPicker {
 			});
 		}
 		const anchorRef = shallowRef(anchorElement);
+		const sessionToken = notifyClassicPickerOpened();
 
 		const { dispose } = popup(MkEmojiPickerDialog, {
 			anchorElement: anchorRef,
@@ -54,6 +56,7 @@ class EmojiPicker {
 				if (onChosen) onChosen(emoji);
 			},
 			closed: () => {
+				notifyClassicPickerClosed({ superseded: false, sessionToken });
 				if (onClosed) onClosed(false);
 				dispose();
 			},

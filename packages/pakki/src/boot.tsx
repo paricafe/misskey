@@ -43,6 +43,7 @@ import {
 } from '@/drive/drive-launchers.js';
 import { PakkiMfm } from '@/mfm/PakkiMfm.js';
 import { warmupPakkiEmojiPickerDialog } from '@/emoji/emoji-picker-controller.js';
+import { disposePakkiEmojiWarmup, initPakkiEmojiWarmup } from '@/emoji/pakki-emoji-warmup.js';
 import {
 	pakkiConfirm,
 	pakkiSelectDialog,
@@ -631,7 +632,9 @@ async function bootPakki(): Promise<void> {
 
 		// P0: Core interactive dialogs & overlays (staggered idle queue)
 		enqueuePakkiTaskWarmup('overlay:media-lightbox', warmupPakkiMediaLightbox, 0);
-		enqueuePakkiTaskWarmup('overlay:emoji-picker', warmupPakkiEmojiPickerDialog, 0);
+		enqueuePakkiTaskWarmup('overlay:emoji-picker', () => warmupPakkiEmojiPickerDialog().then(() => {
+			initPakkiEmojiWarmup();
+		}), 0);
 		if (current?.token) {
 			enqueuePakkiTaskWarmup('overlay:drive-file-select', warmupPakkiDriveFileSelectDialog, 0);
 			enqueuePakkiTaskWarmup('overlay:uploader', warmupPakkiUploaderDialog, 0);
@@ -662,6 +665,7 @@ async function bootPakki(): Promise<void> {
 
 	onPageExit(() => {
 		disposeExperienceTelemetry({ flush: true });
+		disposePakkiEmojiWarmup();
 		disposePakkiWarmup();
 		clearAutoBackupTimer();
 		unsubFontPref();

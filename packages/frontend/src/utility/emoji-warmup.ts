@@ -1,0 +1,136 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { watch } from 'vue';
+import type * as Misskey from 'misskey-js';
+import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
+import { createRandomEmojiStagingController } from '@@/js/random-emoji-staging.js';
+import type { AcquireInitialBatchOptions, InitialBatchResult } from '@@/js/random-emoji-staging.js';
+import {
+	customEmojiFolderRoot,
+	customEmojiNamesByCategory,
+	customEmojis,
+	customEmojisReady,
+} from '@/custom-emojis.js';
+import { prefer } from '@/preferences.js';
+import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js';
+import { createRandomEmojiDeck } from '@/utility/random-emoji-deck.js';
+import {
+	cancelFrontendWarmupGroup,
+	enqueueFrontendWarmup,
+} from '@/utility/route-warmup.js';
+
+function getPinnedReactionEmojis(): readonly string[] {
+	const paletteId = prefer.s.emojiPaletteForReaction;
+	const palettes = prefer.s.emojiPalettes;
+	if (paletteId == null) return palettes[0]?.emojis ?? [];
+	return palettes.find((p) => p.id === paletteId)?.emojis ?? [];
+}
+
+function resolveClassicEmojiUrl(emoji: Misskey.entities.EmojiSimple): string | undefined {
+	return resolveCustomEmojiRenderUrl({
+		rawUrl: emoji.url,
+		isLocal: true,
+		disableShowingAnimatedImages: prefer.s.disableShowingAnimatedImages,
+		getProxiedImageUrl,
+		getStaticImageUrl,
+	});
+}
+
+const classicEmojiListIds = new WeakMap<readonly Misskey.entities.EmojiSimple[], number>();
+let nextClassicEmojiListId = 1;
+
+export function getClassicEmojiListVersion(list: readonly Misskey.entities.EmojiSimple[]): number {
+	const existing = classicEmojiListIds.get(list);
+	if (existing !== undefined) return existing;
+	const assigned = nextClassicEmojiListId++;
+	classicEmojiListIds.set(list, assigned);
+	return assigned;
+}
+
+const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimple>({
+	getCustomEmojis: () => customEmojis.value,
+	getMutedEmojis: () => prefer.s.mutingEmojis,
+	isShowRandomEnabled: () => prefer.s.emojiPickerShowRandom,
+	getPinnedReactionEmojis,
+	resolveEmojiUrl: resolveClassicEmojiUrl,
+	createStagingDeck: (pool) => createRandomEmojiDeck(pool),
+	enqueueWarmup: enqueueFrontendWarmup,
+	cancelGroup: cancelFrontendWarmupGroup,
+	warmCatalog: () => {
+		void customEmojiFolderRoot.value;
+		void customEmojiNamesByCategory.value;
+	},
+});
+
+let initialized = false;
+let stopWatchers: Array<() => void> = [];
+
+function triggerWarmupFromCurrentState(): void {
+	if (customEmojis.value.length === 0) return;
+	controller.scheduleCatalogCpuWarmup();
+	controller.schedulePinnedWarmup();
+	controller.scheduleStaging();
+}
+
+export function initClassicEmojiWarmup(): void {
+	if (initialized) {
+		triggerWarmupFromCurrentState();
+		return;
+	}
+	initialized = true;
+	void customEmojisReady.then(() => {
+		if (!initialized) return;
+		triggerWarmupFromCurrentState();
+	});
+	stopWatchers = [
+		watch(customEmojis, () => {
+			triggerWarmupFromCurrentState();
+		}),
+		watch(
+			[
+				prefer.r.emojiPickerShowRandom,
+				prefer.r.mutingEmojis,
+				prefer.r.disableShowingAnimatedImages,
+				prefer.r.emojiPaletteForReaction,
+				prefer.r.emojiPalettes,
+			],
+			() => {
+				if (customEmojis.value.length === 0) return;
+				controller.schedulePinnedWarmup();
+				if (prefer.s.emojiPickerShowRandom) {
+					controller.scheduleStaging();
+				} else {
+					cancelFrontendWarmupGroup('emoji:random-stage');
+				}
+			},
+		),
+	];
+}
+
+export function notifyClassicPickerOpened(): number {
+	return controller.notifyPickerOpened();
+}
+
+export function ensureClassicPickerSessionOpen(): number {
+	return controller.ensurePickerSessionOpen();
+}
+
+export function notifyClassicPickerClosed(opts: { superseded: boolean; sessionToken?: number }): void {
+	controller.notifyPickerClosed(opts);
+}
+
+export function acquireClassicInitialRandomBatch<TPoolItem>(
+	opts: AcquireInitialBatchOptions<TPoolItem>,
+): InitialBatchResult<TPoolItem> {
+	return controller.acquireInitialBatch(opts);
+}
+
+export function disposeClassicEmojiWarmup(): void {
+	initialized = false;
+	for (const stop of stopWatchers) stop();
+	stopWatchers = [];
+	controller.dispose();
+}

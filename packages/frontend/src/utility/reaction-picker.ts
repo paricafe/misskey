@@ -6,6 +6,7 @@
 import * as Misskey from 'misskey-js';
 import { shallowRef, ref, watch } from 'vue';
 import { getEmojiPicker, loadEmojiPicker } from '@/utility/interactive-components.js';
+import { notifyClassicPickerClosed, notifyClassicPickerOpened } from '@/utility/emoji-warmup.js';
 import { popup } from '@/os.js';
 import { prefer } from '@/preferences.js';
 
@@ -46,6 +47,11 @@ class ReactionPicker {
 		}
 
 		const onPreviousClosed = this.onClosed;
+		const wasShowing = this.showing.value;
+		if (wasShowing || onPreviousClosed) {
+			notifyClassicPickerClosed({ superseded: true });
+		}
+		notifyClassicPickerOpened();
 		this.anchorElement.value = anchorElement;
 		this.targetNote.value = targetNote;
 		this.onChosen = onChosen;
@@ -57,7 +63,6 @@ class ReactionPicker {
 			this.registered = true;
 		}
 
-		// 閉じるアニメーション中に開き直すと、前回の closed が発火しないことがある
 		onPreviousClosed?.();
 	}
 
@@ -82,6 +87,7 @@ class ReactionPicker {
 				const callback = this.onClosed;
 				this.onClosed = undefined;
 				this.anchorElement.value = null;
+				notifyClassicPickerClosed({ superseded: false });
 				callback?.();
 			},
 		});

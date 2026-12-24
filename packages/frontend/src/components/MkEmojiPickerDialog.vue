@@ -29,6 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:targetNote="targetNote"
 		:asDrawer="type === 'drawer'"
 		:max-height="maxHeight"
+		:active="manualShowing ?? true"
 		@chosen="chosen"
 		@esc="modal?.close()"
 	/>

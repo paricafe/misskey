@@ -44,7 +44,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, inject, ref, watch } from 'vue';
-import { normalizeCustomEmojiName, isLocalCustomEmojiName, getCustomEmojiImagePath, isCustomEmojiImagePath } from '@@/js/emoji-name.js';
+import { normalizeCustomEmojiName, isLocalCustomEmojiName, getCustomEmojiImagePath } from '@@/js/emoji-name.js';
+import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
 import type { MenuItem } from '@/types/menu.js';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js';
 import { customEmojisMap } from '@/custom-emojis.js';
@@ -88,21 +89,14 @@ const resolved = computed(() => {
 			? (customEmojisMap.get(name)?.url ?? null)
 			: getCustomEmojiImagePath(name, props.host);
 
-	let url: string | undefined;
-	if (rawUrl != null) {
-		const proxied =
-			(isCustomEmojiImagePath(rawUrl) || (props.useOriginalSize && isLocal))
-				? rawUrl
-				: getProxiedImageUrl(
-					rawUrl,
-					props.useOriginalSize ? undefined : 'emoji',
-					false,
-					true,
-				);
-		url = prefer.s.disableShowingAnimatedImages
-			? getStaticImageUrl(proxied)
-			: proxied;
-	}
+	const url = resolveCustomEmojiRenderUrl({
+		rawUrl,
+		isLocal,
+		useOriginalSize: props.useOriginalSize,
+		disableShowingAnimatedImages: prefer.s.disableShowingAnimatedImages,
+		getProxiedImageUrl,
+		getStaticImageUrl,
+	});
 
 	return {
 		name,

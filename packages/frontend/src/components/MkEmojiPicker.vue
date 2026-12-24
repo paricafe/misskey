@@ -208,7 +208,14 @@ import { prefer } from '@/preferences.js';
 import { useRouter } from '@/router.js';
 import { haptic } from '@/utility/haptic.js';
 import { buildRandomEmojiPool, createRandomEmojiDeck } from '@/utility/random-emoji-deck.js';
-import type { RandomEmojiEntry } from '@/utility/random-emoji-deck.js';
+import type { RandomEmojiEntry, RandomPickerEmoji } from '@/utility/random-emoji-deck.js';
+import type { StagingEmojiDeck } from '@@/js/random-emoji-staging.js';
+import {
+	acquireClassicInitialRandomBatch,
+	ensureClassicPickerSessionOpen,
+	getClassicEmojiListVersion,
+	notifyClassicPickerClosed,
+} from '@/utility/emoji-warmup.js';
 
 const router = useRouter();
 
@@ -220,8 +227,10 @@ const props = withDefaults(defineProps<{
 	asWindow?: boolean;
 	asReactionPicker?: boolean;
 	targetNote?: Misskey.entities.Note | null;
+	active?: boolean;
 }>(), {
 	showPinned: true,
+	active: true,
 });
 
 const emit = defineEmits<{
@@ -260,7 +269,6 @@ const searchResultUnicode = shallowRef<UnicodeEmojiDef[]>([]);
 const tab = ref<'index' | 'custom' | 'unicode' | 'tags'>('index');
 
 const EMPTY_EMOJI_LIST: string[] = [];
-const INITIAL_RANDOM_BATCH = 32;
 const APPEND_RANDOM_BATCH = 24;
 const MAX_RANDOM_APPEND_BATCH = 48;
 const RANDOM_VISIBLE_PRIORITY_COUNT = 8;
@@ -268,12 +276,13 @@ const RANDOM_LOOKAHEAD_MIN_PX = 720;
 const RANDOM_LOOKAHEAD_VIEWPORTS = 2.75;
 const MAX_RANDOM_SESSION_ITEMS = 1200;
 
-const randomDeck = createRandomEmojiDeck();
+let randomDeck: StagingEmojiDeck<RandomPickerEmoji> = createRandomEmojiDeck();
 const randomEmojis = shallowRef<RandomEmojiEntry[]>([]);
 const randomFadeLeft = ref(0);
 const randomCanScrollPrev = ref(false);
 let randomScrollRaf: number | null = null;
 let randomUsingCustomPool = false;
+let localSessionToken: number | null = null;
 
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
@@ -510,6 +519,10 @@ onUnmounted(() => {
 		window.cancelAnimationFrame(randomScrollRaf);
 		randomScrollRaf = null;
 	}
+	if (localSessionToken != null) {
+		notifyClassicPickerClosed({ superseded: false, sessionToken: localSessionToken });
+		localSessionToken = null;
+	}
 });
 
 function canReact(emoji: Misskey.entities.EmojiSimple | UnicodeEmojiDef | string): boolean {
@@ -520,7 +533,8 @@ function canReactToEmoji(emoji: string): boolean {
 	return !props.targetNote || canReact(getDef(emoji));
 }
 
-function resetRandomEmojis() {
+function resetRandomEmojis(force = false) {
+	if (!force && !props.active) return;
 	if (randomScrollRaf != null) {
 		window.cancelAnimationFrame(randomScrollRaf);
 		randomScrollRaf = null;
@@ -531,7 +545,15 @@ function resetRandomEmojis() {
 		randomTrackEl.value.scrollLeft = 0;
 	}
 	if (!emojiPickerShowRandom.value) {
-		randomDeck.reset([]);
+		const emptyResult = acquireClassicInitialRandomBatch<RandomPickerEmoji>({
+			showRandom: false,
+			targetNoteId: props.targetNote?.id ?? null,
+			poolVersion: `${getClassicEmojiListVersion(customEmojis.value)}:${mutingEmojis.value.join('\0')}`,
+			fullPool: [],
+			isUnicodeItem: (emoji) => 'char' in emoji,
+			createDeck: (items) => createRandomEmojiDeck(items),
+		});
+		randomDeck = emptyResult.deck;
 		randomEmojis.value = [];
 		randomUsingCustomPool = false;
 		return;
@@ -542,9 +564,17 @@ function resetRandomEmojis() {
 		mutingEmojis: mutingEmojis.value,
 		canReact,
 	});
-	randomUsingCustomPool = pool.length > 0 && !('char' in pool[0]);
-	randomDeck.reset(pool);
-	randomEmojis.value = randomDeck.draw(INITIAL_RANDOM_BATCH);
+	const batch = acquireClassicInitialRandomBatch<RandomPickerEmoji>({
+		showRandom: true,
+		targetNoteId: props.targetNote?.id ?? null,
+		poolVersion: `${getClassicEmojiListVersion(customEmojis.value)}:${mutingEmojis.value.join('\0')}`,
+		fullPool: pool,
+		isUnicodeItem: (emoji) => 'char' in emoji,
+		createDeck: (items) => createRandomEmojiDeck(items),
+	});
+	randomUsingCustomPool = batch.usingCustomPool;
+	randomDeck = batch.deck;
+	randomEmojis.value = batch.items;
 }
 
 function appendRandomEmojis(count = APPEND_RANDOM_BATCH) {
@@ -642,6 +672,12 @@ watch(customEmojis, (next) => {
 	}
 });
 
+watch(() => props.active, (isActive, wasActive) => {
+	if (isActive && !wasActive) {
+		resetRandomEmojis(true);
+	}
+});
+
 function focus() {
 	if (!['smartphone', 'tablet'].includes(deviceKind) && !isTouchUsing) {
 		searchEl.value?.focus({
@@ -653,7 +689,7 @@ function focus() {
 function reset() {
 	if (emojisEl.value) emojisEl.value.scrollTop = 0;
 	q.value = '';
-	resetRandomEmojis();
+	resetRandomEmojis(true);
 }
 
 function getKey(emoji: string | Misskey.entities.EmojiSimple | UnicodeEmojiDef): string {
@@ -765,8 +801,11 @@ function settings() {
 }
 
 onMounted(() => {
-	resetRandomEmojis();
-	focus();
+	if (props.active) {
+		localSessionToken = ensureClassicPickerSessionOpen();
+		resetRandomEmojis();
+		focus();
+	}
 });
 
 defineExpose({

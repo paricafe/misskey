@@ -10,6 +10,7 @@ import { loadLazyPakkiOverlay, renderLazyPakkiOverlay } from '../overlays/lazy-o
 import { h } from '../shell/h.js';
 import { PakkiReactionEffect } from './PakkiReactionEffect.js';
 import { PakkiRippleEffect } from './PakkiRippleEffect.js';
+import { notifyPakkiPickerClosed, notifyPakkiPickerOpened } from './pakki-emoji-warmup.js';
 import type { PakkiEmojiPickerDialogProps } from './PakkiEmojiPickerDialog.js';
 import type * as Misskey from 'misskey-js';
 import type { ReactElement, ReactNode } from 'react';
@@ -65,6 +66,7 @@ class PakkiPickerSessionManager {
 		}
 
 		const showId = ++this.pendingShowId;
+		const sessionToken = notifyPakkiPickerOpened();
 		let settled = false;
 
 		const finish = (superseded: boolean, dispose: () => void) => {
@@ -73,6 +75,7 @@ class PakkiPickerSessionManager {
 			if (this.activeSession?.showId === showId) {
 				this.activeSession = null;
 			}
+			notifyPakkiPickerClosed({ superseded, sessionToken });
 			onClosed?.(superseded);
 			dispose();
 		};
@@ -146,6 +149,7 @@ export function pakkiPickEmoji(
 	anchorElement: HTMLElement | null,
 	opts: PakkiPickEmojiOptions = {},
 ): Promise<string> {
+	const sessionToken = notifyPakkiPickerOpened();
 	return new Promise((resolve) => {
 		mountPakkiOverlay((dispose) => renderLazyEmojiPickerDialog({
 			...opts,
@@ -154,6 +158,7 @@ export function pakkiPickEmoji(
 				resolve(emoji);
 			},
 			onClosed: () => {
+				notifyPakkiPickerClosed({ superseded: false, sessionToken });
 				dispose();
 			},
 		}));

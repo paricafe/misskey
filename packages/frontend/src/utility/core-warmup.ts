@@ -20,6 +20,7 @@ import {
 	enqueueFrontendTaskWarmup,
 	enqueueResolvedRouteWarmup,
 } from '@/utility/route-warmup.js';
+import { initClassicEmojiWarmup } from '@/utility/emoji-warmup.js';
 
 function enqueueFrontendRoute(fullPath: string, priority: ChunkWarmupPriority): void {
 	enqueueResolvedRouteWarmup(fullPath, mainRouter.resolve(fullPath), priority);
@@ -32,7 +33,10 @@ export function startFrontendCoreWarmup(options: { uiStyle?: string | null } = {
 
 	if (signedIn) {
 		enqueueFrontendTaskWarmup('dialog:post-form', loadPostForm, 0);
-		enqueueFrontendTaskWarmup('dialog:emoji-picker', loadEmojiPicker, 0);
+		enqueueFrontendTaskWarmup('dialog:emoji-picker', () => loadEmojiPicker().then((res) => {
+			initClassicEmojiWarmup();
+			return res;
+		}), 0);
 		enqueueFrontendTaskWarmup('dialog:launchpad', loadLaunchPad, 0);
 		enqueueFrontendTaskWarmup('dialog:drive-file-select', loadDriveFileSelectDialog, 0);
 		enqueueFrontendTaskWarmup('dialog:uploader', loadUploaderDialog, 0);
