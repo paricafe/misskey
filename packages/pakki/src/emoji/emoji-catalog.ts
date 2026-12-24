@@ -24,6 +24,8 @@ import type {
 	CompiledCustomEmojiIndex,
 	CompiledUnicodeEmojiIndex,
 } from '@@/js/offthread-compute-core.js';
+import { getCachedEmojiSpriteLayout } from '@@/js/emoji-sprite-loader.js';
+import type { EmojiSpriteLayout } from '@@/js/emoji-sprite-layout.js';
 import { pakkiStorage } from '../core/storage.js';
 import type { ReactNode } from 'react';
 import type * as Misskey from 'misskey-js';
@@ -50,6 +52,7 @@ export type PakkiCustomEmojiCatalog = {
 	customEmojiCategories: [...string[], null];
 	customEmojiNamesByCategory: Map<string, string[]>;
 	customEmojiFolderRoot: PakkiCustomEmojiFolderNode;
+	spriteLayout: EmojiSpriteLayout;
 };
 
 export type PakkiEmojiPickerScale = 1 | 2 | 3 | 4 | 5;
@@ -210,6 +213,7 @@ export function buildPakkiCustomEmojiCatalog(
 		customEmojiCategories,
 		customEmojiNamesByCategory,
 		customEmojiFolderRoot: root,
+		spriteLayout: getCachedEmojiSpriteLayout(customEmojis),
 	};
 	catalogCache.set(customEmojis, result);
 	return result;
