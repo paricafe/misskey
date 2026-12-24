@@ -3,15 +3,37 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+export const APP_SHELL_CACHE_KEY_V2 = '/__mk_app_shell_v2__';
+export const LEGACY_APP_SHELL_CACHE_KEY = '/__mk_app_shell__';
+export const SW_BYPASS_SEARCH_PARAM = '__mk_sw_bypass';
+
+const VERSION_DECLARATION_RE = /\bconst\s+VERSION\s*=\s*(['"])([^'"]+)\1/;
+const CLIENT_ENTRY_RE = /\bconst\s+CLIENT_ENTRY\s*=\s*(['"])([^'"]+)\1/;
+const PAKKI_ENTRY_RE = /\bconst\s+PAKKI_ENTRY\s*=\s*(['"])([^'"]+)\1/;
+
+const PRESERVED_APP_SHELL_HEADERS = [
+	'content-security-policy',
+	'content-security-policy-report-only',
+	'x-frame-options',
+	'cross-origin-opener-policy',
+	'cross-origin-embedder-policy',
+	'cross-origin-resource-policy',
+	'referrer-policy',
+	'permissions-policy',
+] as const;
+
 export const NON_SPA_PATH_PREFIXES = [
 	'/api/',
+	'/api-doc',
 	'/assets/',
 	'/auth/',
+	'/avatar/',
 	'/bios',
 	'/cli',
 	'/client-assets/',
 	'/embed/',
 	'/embed_vite/',
+	'/emoji/',
 	'/files/',
 	'/fluent-emoji/',
 	'/flush',
@@ -30,6 +52,14 @@ export const NON_SPA_PATH_PREFIXES = [
 	'/.well-known/',
 ];
 
+export type AppShellValidationResult =
+	| { ok: true; version: string }
+	| {
+		ok: false;
+		reason: 'status' | 'redirected' | 'content-type' | 'url' | 'ssr-ctx' | 'missing-entry' | 'version-skew';
+		detectedVersion?: string | null;
+	};
+
 export function isEligibleForAppShellFallback(url: URL, expectedOrigin = globalThis.location.origin): boolean {
 	if (url.origin !== expectedOrigin) return false;
 	const { pathname, searchParams } = url;
@@ -44,7 +74,12 @@ export function isEligibleForAppShellFallback(url: URL, expectedOrigin = globalT
 	) {
 		return false;
 	}
-	if (searchParams.has('safemode') || searchParams.has('loginId') || searchParams.has('pwa_handoff')) {
+	if (
+		searchParams.has('safemode')
+		|| searchParams.has('loginId')
+		|| searchParams.has('pwa_handoff')
+		|| searchParams.has(SW_BYPASS_SEARCH_PARAM)
+	) {
 		return false;
 	}
 	return !NON_SPA_PATH_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(prefix));
@@ -52,8 +87,78 @@ export function isEligibleForAppShellFallback(url: URL, expectedOrigin = globalT
 
 export function isCleanRootNavigation(url: URL, expectedOrigin = globalThis.location.origin): boolean {
 	return url.origin === expectedOrigin
-		&& url.pathname === '/'
-		&& !url.searchParams.has('safemode')
-		&& !url.searchParams.has('loginId')
-		&& !url.searchParams.has('pwa_handoff');
+		&& (url.pathname === '/' || url.pathname === '/timeline')
+		&& url.search === '';
+}
+
+export function isEligibleForInstantAppShell(
+	request: Pick<Request, 'method' | 'url'>,
+	expectedOrigin = globalThis.location.origin,
+): boolean {
+	if (request.method !== 'GET') return false;
+	try {
+		const url = new URL(request.url, expectedOrigin);
+		return isCleanRootNavigation(url, expectedOrigin);
+	} catch {
+		return false;
+	}
+}
+
+export function extractHtmlShellVersion(html: string): string | null {
+	const match = VERSION_DECLARATION_RE.exec(html);
+	return match?.[2] ?? null;
+}
+
+export function validateCandidateAppShell(params: {
+	response: Pick<Response, 'status' | 'redirected' | 'type' | 'url' | 'headers'>;
+	html: string;
+	expectedVersion: string;
+	expectedOrigin?: string;
+}): AppShellValidationResult {
+	const { response, html, expectedVersion } = params;
+	const expectedOrigin = params.expectedOrigin ?? globalThis.location.origin;
+	if (response.status !== 200) {
+		return { ok: false, reason: 'status' };
+	}
+	if (response.redirected || response.type === 'opaqueredirect') {
+		return { ok: false, reason: 'redirected' };
+	}
+	const contentType = response.headers.get('content-type') ?? '';
+	if (!contentType.toLowerCase().includes('text/html')) {
+		return { ok: false, reason: 'content-type' };
+	}
+	if (response.url) {
+		try {
+			const responseUrl = new URL(response.url, expectedOrigin);
+			if (!isCleanRootNavigation(responseUrl, expectedOrigin)) {
+				return { ok: false, reason: 'url' };
+			}
+		} catch {
+			return { ok: false, reason: 'url' };
+		}
+	}
+	if (html.includes('id="misskey_clientCtx"')) {
+		return { ok: false, reason: 'ssr-ctx' };
+	}
+	const detectedVersion = extractHtmlShellVersion(html);
+	if (!detectedVersion || (!CLIENT_ENTRY_RE.test(html) && !PAKKI_ENTRY_RE.test(html))) {
+		return { ok: false, reason: 'missing-entry', detectedVersion };
+	}
+	if (detectedVersion !== expectedVersion) {
+		return { ok: false, reason: 'version-skew', detectedVersion };
+	}
+	return { ok: true, version: detectedVersion };
+}
+
+export function pickPreservedAppShellHeaders(source: Headers): Record<string, string> {
+	const headers: Record<string, string> = {};
+	for (const name of PRESERVED_APP_SHELL_HEADERS) {
+		const value = source.get(name);
+		if (value != null && value.length > 0) {
+			headers[name] = value;
+		}
+	}
+	headers['content-type'] = 'text/html; charset=utf-8';
+	headers['cache-control'] = 'no-store';
+	return headers;
 }

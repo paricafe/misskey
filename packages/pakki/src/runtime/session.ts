@@ -94,8 +94,9 @@ function readInitialInstance(): Misskey.entities.MetaDetailed {
 			|| (providedAt > 0 && providedAt > cachedAt);
 		if (adopt) {
 			pakkiStorage.setItemAsJson('instance', provided);
+			const effectiveFetchedAt = providedAt > 0 ? Math.min(providedAt, Date.now()) : Date.now();
 			if (providedAt > 0) pakkiStorage.setItem('instanceHtmlGeneratedAt', String(providedAt));
-			pakkiStorage.setItem('instanceApiFetchedAt', String(Date.now()));
+			pakkiStorage.setItem('instanceApiFetchedAt', String(effectiveFetchedAt));
 			return provided;
 		}
 	}

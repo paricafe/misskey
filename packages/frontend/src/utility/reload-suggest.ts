@@ -6,7 +6,18 @@
 import { ref } from 'vue';
 
 export const shouldSuggestReload = ref(false);
+let versionShellEvicted = false;
 
-export function suggestReload() {
+export function suggestReload(
+	reason: 'settings' | 'version' = 'settings',
+	options?: { evictShell?: boolean },
+) {
+	if (reason === 'version' && options?.evictShell !== false && !versionShellEvicted) {
+		versionShellEvicted = true;
+		try {
+			navigator.serviceWorker?.controller?.postMessage({ msg: 'evictAppShell' });
+		} catch {
+		}
+	}
 	shouldSuggestReload.value = true;
 }

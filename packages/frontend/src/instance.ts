@@ -49,10 +49,11 @@ if (providedMeta != null) {
 
 	if (shouldAdoptProvidedMeta) {
 		miLocalStorage.setItem('instance', JSON.stringify(providedMeta));
+		const effectiveFetchedAt = providedAt > 0 ? Math.min(providedAt, Date.now()) : Date.now();
 		if (providedAt > 0) {
 			miLocalStorage.setItem('instanceHtmlGeneratedAt', providedAt.toString());
 		}
-		miLocalStorage.setItem('instanceApiFetchedAt', Date.now().toString());
+		miLocalStorage.setItem('instanceApiFetchedAt', effectiveFetchedAt.toString());
 		miLocalStorage.removeItem('instanceCachedAt');
 		cachedMeta = providedMeta;
 	}

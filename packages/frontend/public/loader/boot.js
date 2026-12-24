@@ -87,6 +87,14 @@
 
 	let isSafeMode = (localStorage.getItem('isSafeMode') === 'true');
 	const searchParams = new URLSearchParams(window.location.search);
+	if (searchParams.has('__mk_sw_bypass')) {
+		try {
+			const cleanUrl = new URL(window.location.href);
+			cleanUrl.searchParams.delete('__mk_sw_bypass');
+			window.history.replaceState(window.history.state, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+		} catch {
+		}
+	}
 	if (!isSafeMode && searchParams.has('safemode') && searchParams.get('safemode') === 'true') {
 		localStorage.setItem('isSafeMode', 'true');
 		isSafeMode = true;
@@ -246,6 +254,24 @@
 		return null;
 	}
 
+	function reloadBypassingSwShell() {
+		const controller = navigator.serviceWorker && navigator.serviceWorker.controller;
+		if (controller) {
+			try {
+				controller.postMessage({ msg: 'evictAppShell' });
+			} catch {
+			}
+			try {
+				const target = new URL(window.location.href);
+				target.searchParams.set('__mk_sw_bypass', '1');
+				window.location.replace(target.toString());
+				return;
+			} catch {
+			}
+		}
+		window.location.reload();
+	}
+
 	let buildMismatchRecoveryPromise = null;
 	let buildMismatchReloading = false;
 
@@ -291,7 +317,7 @@
 						sessionStorage.setItem(key, String(now));
 					} catch {
 					}
-					window.location.reload();
+					reloadBypassingSwShell();
 					return true;
 				}
 			} catch {

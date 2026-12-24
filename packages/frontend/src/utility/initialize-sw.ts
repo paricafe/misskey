@@ -3,10 +3,28 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { lang } from '@@/js/config.js';
+import { lang, version } from '@@/js/config.js';
+import { suggestReload } from '@/utility/reload-suggest.js';
+
+let swVersionOrderBound = false;
+let lastNotifiedSkewVersion: string | null = null;
 
 export async function initializeSw() {
 	if (!('serviceWorker' in navigator)) return;
+
+	if (!swVersionOrderBound) {
+		swVersionOrderBound = true;
+		navigator.serviceWorker.addEventListener('message', (ev: MessageEvent) => {
+			const data = ev.data;
+			if (!data || typeof data !== 'object' || data.type !== 'order' || data.order !== 'suggestReload') return;
+			if (typeof data.version !== 'string' || data.version !== version) {
+				const target = typeof data.version === 'string' && data.version.length > 0 ? data.version : '__unknown__';
+				if (lastNotifiedSkewVersion === target) return;
+				lastNotifiedSkewVersion = target;
+				suggestReload('version', { evictShell: false });
+			}
+		});
+	}
 
 	navigator.serviceWorker.register('/sw.js', { scope: '/', type: 'classic' });
 	navigator.serviceWorker.ready.then(registration => {

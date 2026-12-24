@@ -4,21 +4,33 @@
  */
 
 import * as Misskey from 'misskey-js';
-import { FETCH_TIMEOUT_MS } from '@/const.js';
+import { FETCH_TIMEOUT_MS, NAVIGATION_FETCH_TIMEOUT_MS } from '@/const.js';
 import type { PushNotificationDataMap } from '@/types.js';
 import type { I18n } from '@@/js/i18n.js';
 import type { Locale } from 'i18n';
 import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network.js';
 import { createEmptyNotification, createNotification } from '@/scripts/create-notification.js';
 import { getDirectMessageChatPath, isDirectMessageNote, isDirectMessagePushNotificationData, shouldCloseNotificationOnReadAll, shouldSuppressDirectMessagePush } from '@/scripts/direct-message.js';
-import { isCleanRootNavigation, isEligibleForAppShellFallback } from '@/scripts/navigation-shell.js';
+import {
+	APP_SHELL_CACHE_KEY_V2,
+	LEGACY_APP_SHELL_CACHE_KEY,
+	SW_BYPASS_SEARCH_PARAM,
+	isCleanRootNavigation,
+	isEligibleForAppShellFallback,
+	isEligibleForInstantAppShell,
+	pickPreservedAppShellHeaders,
+	validateCandidateAppShell,
+} from '@/scripts/navigation-shell.js';
 import { swLang } from '@/scripts/lang.js';
 import * as swos from '@/scripts/operations.js';
 import { getAccounts } from '@/scripts/get-account-from-id.js';
 
-const APP_SHELL_CACHE_KEY = '/__mk_app_shell__';
 const OFFLINE_LOCALE_DEADLINE_MS = 1_500;
 const NAVIGATION_RETRY_DELAY_MS = 350;
+let inFlightShellRevalidation: Promise<void> | null = null;
+let shellCacheGeneration = 0;
+let activeRevalidationController: AbortController | null = null;
+let pendingSkewVersion: string | null = null;
 
 function escapeHtmlText(raw: string): string {
 	return raw
@@ -75,21 +87,70 @@ function delayMs(ms: number): Promise<void> {
 	});
 }
 
-async function maybeStoreCleanAppShell(url: URL, response: Response): Promise<void> {
-	if (_DEV_ || !isCleanRootNavigation(url) || response.status !== 200) return;
-	const contentType = response.headers.get('content-type') ?? '';
-	if (!contentType.includes('text/html')) return;
+async function evictCachedAppShells(): Promise<void> {
+	shellCacheGeneration += 1;
+	activeRevalidationController?.abort('sw-shell-evicted');
+	activeRevalidationController = null;
+	inFlightShellRevalidation = null;
 	try {
-		const text = await response.clone().text();
-		if (text.includes('id="misskey_clientCtx"')) return;
 		const cache = await caches.open(swLang.cacheName);
-		await cache.put(APP_SHELL_CACHE_KEY, new Response(text, {
+		await Promise.all([
+			cache.delete(APP_SHELL_CACHE_KEY_V2),
+			cache.delete(LEGACY_APP_SHELL_CACHE_KEY),
+		]);
+	} catch {
+	}
+}
+
+async function handleShellVersionSkew(detectedVersion: string): Promise<void> {
+	pendingSkewVersion = detectedVersion;
+	await evictCachedAppShells();
+	try {
+		void globalThis.registration.update().catch(() => {});
+	} catch {
+	}
+	try {
+		const clients = await globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true });
+		for (const client of clients) {
+			client.postMessage({
+				type: 'order',
+				order: 'suggestReload',
+				version: detectedVersion,
+			});
+		}
+	} catch {
+	}
+}
+
+async function storeValidatedAppShell(url: URL, response: Response, expectedGen = shellCacheGeneration): Promise<void> {
+	if (_DEV_ || !isCleanRootNavigation(url) || expectedGen !== shellCacheGeneration) return;
+	let html: string;
+	try {
+		html = await response.clone().text();
+	} catch {
+		return;
+	}
+	if (expectedGen !== shellCacheGeneration) return;
+	const validation = validateCandidateAppShell({
+		response,
+		html,
+		expectedVersion: _VERSION_,
+	});
+	if (!validation.ok) {
+		if (validation.reason === 'version-skew' && typeof validation.detectedVersion === 'string' && validation.detectedVersion.length > 0) {
+			await handleShellVersionSkew(validation.detectedVersion);
+		}
+		return;
+	}
+	if (expectedGen !== shellCacheGeneration) return;
+	try {
+		const cache = await caches.open(swLang.cacheName);
+		if (expectedGen !== shellCacheGeneration) return;
+		await cache.put(APP_SHELL_CACHE_KEY_V2, new Response(html, {
 			status: 200,
-			headers: {
-				'Content-Type': 'text/html; charset=utf-8',
-				'Cache-Control': 'no-store',
-			},
+			headers: pickPreservedAppShellHeaders(response.headers),
 		}));
+		pendingSkewVersion = null;
 	} catch {
 	}
 }
@@ -98,18 +159,72 @@ async function matchCachedAppShell(): Promise<Response | null> {
 	if (_DEV_) return null;
 	try {
 		const cache = await caches.open(swLang.cacheName);
-		const cached = await cache.match(APP_SHELL_CACHE_KEY);
+		const cached = await cache.match(APP_SHELL_CACHE_KEY_V2);
 		if (!cached) return null;
-		return new Response(cached.body, {
-			status: 200,
-			headers: {
-				'Content-Type': 'text/html; charset=utf-8',
-				'Cache-Control': 'no-store',
+		const html = await cached.text();
+		const validation = validateCandidateAppShell({
+			response: {
+				status: cached.status,
+				redirected: false,
+				type: cached.type,
+				url: '',
+				headers: cached.headers,
 			},
+			html,
+			expectedVersion: _VERSION_,
+		});
+		if (!validation.ok) {
+			if (validation.reason === 'version-skew' && typeof validation.detectedVersion === 'string' && validation.detectedVersion.length > 0) {
+				await handleShellVersionSkew(validation.detectedVersion);
+			} else {
+				await evictCachedAppShells();
+			}
+			return null;
+		}
+		return new Response(html, {
+			status: 200,
+			headers: pickPreservedAppShellHeaders(cached.headers),
 		});
 	} catch {
 		return null;
 	}
+}
+
+function revalidateAppShellInBackground(): Promise<void> {
+	if (_DEV_) return Promise.resolve();
+	if (inFlightShellRevalidation) return inFlightShellRevalidation;
+	const expectedGen = shellCacheGeneration;
+	const controller = new AbortController();
+	activeRevalidationController = controller;
+	const task = (async () => {
+		const timeout = globalThis.setTimeout(() => {
+			controller.abort('sw-shell-revalidate-timeout');
+		}, NAVIGATION_FETCH_TIMEOUT_MS);
+		try {
+			const shellUrl = new URL('/', globalThis.location.origin);
+			const response = await fetch(shellUrl.toString(), {
+				method: 'GET',
+				cache: 'no-cache',
+				credentials: 'same-origin',
+				redirect: 'manual',
+				signal: controller.signal,
+			});
+			if (response.type === 'opaqueredirect' || expectedGen !== shellCacheGeneration) return;
+			await storeValidatedAppShell(shellUrl, response, expectedGen);
+		} catch {
+		} finally {
+			globalThis.clearTimeout(timeout);
+		}
+	})().finally(() => {
+		if (activeRevalidationController === controller) {
+			activeRevalidationController = null;
+		}
+		if (inFlightShellRevalidation === task) {
+			inFlightShellRevalidation = null;
+		}
+	});
+	inFlightShellRevalidation = task;
+	return task;
 }
 
 async function respondToImmutableAsset(request: Request): Promise<Response> {
@@ -143,17 +258,31 @@ async function respondToImmutableAsset(request: Request): Promise<Response> {
 	return lastResponse ?? Response.error();
 }
 
-async function respondToNavigation(request: Request): Promise<Response> {
+async function respondToNavigation(
+	request: Request,
+	options?: { bypassCache?: boolean; registerWaitUntil?: (promise: Promise<unknown>) => void },
+): Promise<Response> {
 	const url = new URL(request.url);
+	if (options?.bypassCache) {
+		await evictCachedAppShells();
+	}
+	const expectedGen = shellCacheGeneration;
 	let lastServerResponse: Response | null = null;
 	let sawTransientFailure = false;
 
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
-			const response = await fetchTimed(request.clone(), FETCH_TIMEOUT_MS);
+			const response = await fetchTimed(request.clone(), NAVIGATION_FETCH_TIMEOUT_MS);
 			if (response.type === 'opaqueredirect') return response;
 			if (response.status && response.status < 500 && !isTransientProxyStatus(response.status)) {
-				void maybeStoreCleanAppShell(url, response);
+				if (!options?.bypassCache && isCleanRootNavigation(url)) {
+					const storeTask = storeValidatedAppShell(url, response, expectedGen);
+					if (options?.registerWaitUntil) {
+						options.registerWaitUntil(storeTask);
+					} else {
+						void storeTask;
+					}
+				}
 				return response;
 			}
 			lastServerResponse = response;
@@ -177,7 +306,7 @@ async function respondToNavigation(request: Request): Promise<Response> {
 		}
 	}
 
-	if (sawTransientFailure && isEligibleForAppShellFallback(url)) {
+	if (sawTransientFailure && !options?.bypassCache && isEligibleForAppShellFallback(url)) {
 		const cachedShell = await matchCachedAppShell();
 		if (cachedShell) return cachedShell;
 	}
@@ -257,6 +386,7 @@ globalThis.addEventListener('activate', ev => {
 					.filter((v) => v.startsWith('mk-cache-') && v !== swLang.cacheName)
 					.map(name => caches.delete(name)),
 			))
+			.then(() => caches.open(swLang.cacheName).then((cache) => cache.delete(LEGACY_APP_SHELL_CACHE_KEY)).catch(() => undefined))
 			.then(() => globalThis.clients.claim()),
 	);
 });
@@ -265,7 +395,26 @@ globalThis.addEventListener('fetch', ev => {
 	if (ev.request.method !== 'GET') return;
 
 	if (ev.request.mode === 'navigate' || ev.request.headers.get('sec-fetch-dest') === 'document') {
-		ev.respondWith(respondToNavigation(ev.request));
+		const navUrl = new URL(ev.request.url);
+		const registerWaitUntil = (promise: Promise<unknown>) => {
+			ev.waitUntil(promise);
+		};
+		if (navUrl.searchParams.has(SW_BYPASS_SEARCH_PARAM)) {
+			ev.respondWith(respondToNavigation(ev.request, { bypassCache: true, registerWaitUntil }));
+			return;
+		}
+		if (!_DEV_ && isEligibleForInstantAppShell(ev.request)) {
+			ev.respondWith((async () => {
+				const cachedShell = await matchCachedAppShell();
+				if (cachedShell) {
+					ev.waitUntil(revalidateAppShellInBackground());
+					return cachedShell;
+				}
+				return respondToNavigation(ev.request, { registerWaitUntil });
+			})());
+			return;
+		}
+		ev.respondWith(respondToNavigation(ev.request, { registerWaitUntil }));
 		return;
 	}
 
@@ -447,6 +596,16 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 			if (otype === 'object') {
 				if (ev.data.msg === 'initialize') {
 					await swLang.setLang(ev.data.lang).catch(() => {});
+					if (pendingSkewVersion != null && pendingSkewVersion !== _VERSION_) {
+						ev.source?.postMessage({
+							type: 'order',
+							order: 'suggestReload',
+							version: pendingSkewVersion,
+						});
+					}
+				} else if (ev.data.msg === 'evictAppShell') {
+					await evictCachedAppShells();
+					ev.ports?.[0]?.postMessage('evicted');
 				}
 			}
 		}

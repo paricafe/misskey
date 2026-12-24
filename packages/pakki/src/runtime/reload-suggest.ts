@@ -10,8 +10,17 @@ type ReloadReason = 'settings' | 'version';
 let reloadSuggested: ReloadReason | null = null;
 const listeners = new Set<() => void>();
 
-export function suggestReload(reason: ReloadReason = 'settings'): void {
+export function suggestReload(
+	reason: ReloadReason = 'settings',
+	options?: { evictShell?: boolean },
+): void {
 	if (reloadSuggested === reason || reloadSuggested === 'version') return;
+	if (reason === 'version' && options?.evictShell !== false) {
+		try {
+			window.navigator?.serviceWorker?.controller?.postMessage({ msg: 'evictAppShell' });
+		} catch {
+		}
+	}
 	reloadSuggested = reason;
 	for (const fn of [...listeners]) fn();
 }

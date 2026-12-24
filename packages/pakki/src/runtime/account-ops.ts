@@ -20,9 +20,11 @@ import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/runtim
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
 import { getCurrentFullPath, navigateTo } from '@/runtime/router.js';
-import { beginSignoutState, getAccount, setAccount } from '@/runtime/session.js';
+import { suggestReload } from '@/runtime/reload-suggest.js';
+import { PAKKI_VERSION, beginSignoutState, getAccount, setAccount } from '@/runtime/session.js';
 
 let swOrderBound = false;
+let lastNotifiedSkewVersion: string | null = null;
 
 function encodePushKey(buffer: ArrayBuffer | null): string {
 	return window.btoa(String.fromCharCode(...(buffer != null ? new Uint8Array(buffer) : [])));
@@ -30,6 +32,7 @@ function encodePushKey(buffer: ArrayBuffer | null): string {
 
 export function resetSwOrderListenerForTests(): void {
 	swOrderBound = false;
+	lastNotifiedSkewVersion = null;
 }
 
 export function initSwOrderListener(): void {
@@ -46,10 +49,20 @@ export function initSwOrderListener(): void {
 async function handleSwOrderMessage(data: {
 	order?: string;
 	url?: string;
+	version?: unknown;
 	loginId?: string;
 	options?: { initialText?: string; reply?: { id?: string }; renote?: { id?: string } };
 }): Promise<void> {
 	if (isSigningOut()) return;
+	if (data.order === 'suggestReload') {
+		if (typeof data.version !== 'string' || data.version !== PAKKI_VERSION) {
+			const target = typeof data.version === 'string' && data.version.length > 0 ? data.version : '__unknown__';
+			if (lastNotifiedSkewVersion === target) return;
+			lastNotifiedSkewVersion = target;
+			suggestReload('version', { evictShell: false });
+		}
+		return;
+	}
 	const current = getAccount();
 	if (typeof data.loginId === 'string' && data.loginId.length > 0 && data.loginId !== current?.id) {
 		const stored = await readStoredAccounts(idbGet, host);

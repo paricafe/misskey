@@ -94,14 +94,25 @@ export async function common(createVue: () => Promise<App<Element>>) {
 					if (!Number.isFinite(last) || last <= 0 || now - last >= 60000) {
 						sessionStorage.setItem(key, String(now));
 						recordPreloadRecovery();
-						window.location.reload();
+						const controller = navigator.serviceWorker?.controller;
+						if (controller) {
+							try {
+								controller.postMessage({ msg: 'evictAppShell' });
+							} catch {
+							}
+							const target = new URL(window.location.href);
+							target.searchParams.set('__mk_sw_bypass', '1');
+							window.location.replace(target.toString());
+						} else {
+							window.location.reload();
+						}
 						return true;
 					}
 				} catch {
 				}
 			} else {
 				recordPreloadRecovery();
-				suggestReload();
+				suggestReload('version');
 				return true;
 			}
 			return false;
