@@ -1985,4 +1985,128 @@ describe('PakkiTimelinePage component behavior', () => {
 		expect(host.textContent).toContain('Previously queued local post');
 		expect(host.textContent).toContain('Fresh local post while away');
 	});
+
+	it('preserves history-restored 45 notes when IndexedDB snapshot storage is enabled', async () => {
+		const prevIdb = window.indexedDB;
+		const stores = new Map<string, Map<string, unknown>>();
+		const getStore = (s: string) => {
+			let m = stores.get(s);
+			if (!m) {
+				m = new Map();
+				stores.set(s, m);
+			}
+			return m;
+		};
+		const makeReq = <T,>(run: () => T) => {
+			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+			queueMicrotask(() => {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: (s: string) => stores.has(s) },
+						createObjectStore: (s: string) => { getStore(s); return {}; },
+						close: () => {},
+						onversionchange: null,
+						transaction: (s: string) => {
+							const map = getStore(s);
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							let scheduled = false;
+							const done = () => {
+								if (scheduled) return;
+								scheduled = true;
+								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
+							};
+							tx.objectStore = () => ({
+								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
+								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
+								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
+								delete: (k: string) => { map.delete(k); done(); },
+								clear: () => { map.clear(); done(); },
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => {
+						if (!stores.has('snapshots')) (req.onupgradeneeded as (() => void) | null)?.();
+						(req.onsuccess as (() => void) | null)?.();
+					});
+					return req;
+				},
+				deleteDatabase: () => makeReq(() => undefined),
+			} as unknown as IDBFactory,
+		});
+		try {
+			const notes45 = Array.from({ length: 45 }, (_, i) => makeNote({ id: `n${String(100 - i).padStart(3, '0')}`, text: `Restored ${100 - i}` }));
+			let initialCalls = 0;
+			const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
+				if (params.sinceId) return [];
+				if (ep === 'notes/timeline') {
+					initialCalls += 1;
+					return notes45.slice(0, 15);
+				}
+				return [];
+			});
+			setPakkiApiRuntime({
+				request: request as PakkiApiRuntime['request'],
+				requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+				connectChannel: makeChannelRegistry().connectChannel,
+				subscribeNote: vi.fn(() => () => {}),
+			});
+			const savedFeeds = new Map<string, any>();
+			const { bridge } = makeTestBridge({ timelineSrc: 'home' });
+			const host = window.document.createElement('div');
+			window.document.body.appendChild(host);
+			containers.push(host);
+			const root = createRoot(host);
+			roots.push(root);
+			act(() => {
+				root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+			});
+			await flushMicrotasks();
+			const firstInitialCalls = initialCalls;
+
+			act(() => {
+				root.render(null);
+			});
+			await flushMicrotasks();
+			for (const [key, entry] of savedFeeds.entries()) {
+				if (key.startsWith('home|')) {
+					savedFeeds.set(key, {
+						...entry,
+						page: {
+							...entry.page,
+							items: notes45,
+							aheadQueueItems: [],
+							canFetchOlder: true,
+							canFetchNewer: false,
+						},
+					});
+				}
+			}
+
+			act(() => {
+				root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+			});
+			await flushMicrotasks();
+			expect(initialCalls).toBe(firstInitialCalls);
+			expect(host.textContent).toContain('Restored 100');
+			act(() => {
+				root.render(null);
+			});
+			await flushMicrotasks();
+			const restoredHome = [...savedFeeds.entries()].find(([key]) => key.startsWith('home|'))?.[1];
+			expect(restoredHome?.page.items).toHaveLength(45);
+			expect(restoredHome?.page.items.at(-1)?.id).toBe('n056');
+		} finally {
+			Object.defineProperty(window, 'indexedDB', { configurable: true, value: prevIdb });
+		}
+	});
 });

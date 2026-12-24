@@ -8,7 +8,13 @@ import { useSyncExternalStore } from 'react';
 import { apiUrl, host, version } from '@@/js/config.js';
 import { BACKGROUND_API_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import { clearNoteReactionOutboxForAccount, pauseNoteReactionOutboxInMemory } from '@@/js/note-reaction-outbox.js';
+import {
+	clearAllTimelineSnapshots,
+	invalidateTimelineSnapshotSession,
+	purgeAccountTimelineSnapshots,
+} from '@@/js/timeline-snapshot-cache.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
+import { registerPakkiTimelineCachePurgeHandler } from '@/core/entity-store.js';
 import { hideUiSwitchSplash, showUiSwitchSplash } from '@@/js/ui-switch-splash.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiStoredAccount, UiMode } from '@/runtime/types.js';
@@ -97,6 +103,9 @@ function readInitialInstance(): Misskey.entities.MetaDetailed {
 }
 
 let currentAccount: AccountWithToken | null = readInitialAccount();
+registerPakkiTimelineCachePurgeHandler(() => {
+	void purgeAccountTimelineSnapshots(host, currentAccount?.id ?? null);
+});
 let currentInstance: InstanceMetaWithEmojis = readInitialInstance();
 let customEmojisList: Misskey.entities.EmojiSimple[] = Array.isArray(currentInstance.emojis)
 	? currentInstance.emojis
@@ -146,6 +155,7 @@ export function getInstance(): Misskey.entities.MetaDetailed {
 
 export function beginSignoutState(): void {
 	markSigningOut();
+	invalidateTimelineSnapshotSession();
 	const prevAccountId = currentAccount?.id ?? null;
 	currentAccount = null;
 	if (prevAccountId) {
@@ -163,6 +173,9 @@ export function setAccount(next: AccountWithToken | null): void {
 		return;
 	}
 	const prevAccountId = currentAccount?.id ?? null;
+	if (prevAccountId !== (normalized?.id ?? null)) {
+		invalidateTimelineSnapshotSession();
+	}
 	currentAccount = normalized;
 	if (serializedNext !== null) {
 		pakkiStorage.setItem('account', serializedNext);
@@ -749,6 +762,7 @@ export async function removeStoredAccount(accountHost: string, id: string): Prom
 	}
 	if (accountHost === host) {
 		clearNoteReactionOutboxForAccount(id);
+		void purgeAccountTimelineSnapshots(host, id);
 		const legacyAccounts = await idbGet('accounts');
 		if (Array.isArray(legacyAccounts)) {
 			const filteredLegacy = legacyAccounts.filter(
@@ -829,6 +843,7 @@ export async function clearClientCache(): Promise<void> {
 		idbDel('emojis').catch(() => {}),
 		idbDel('lastEmojisFetchedAt').catch(() => {}),
 		idbDel('emojisEtag').catch(() => {}),
+		clearAllTimelineSnapshots().catch(() => {}),
 	]);
 	if (typeof window !== 'undefined' && 'caches' in window) {
 		try {

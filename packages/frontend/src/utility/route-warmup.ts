@@ -215,6 +215,10 @@ export function armFrontendBootGate(fallbackTimeoutMs = 3000): void {
 	getScheduler().armBootGate(fallbackTimeoutMs);
 }
 
+export function holdFrontendBootGate(id: string): () => void {
+	return getScheduler().holdBootGate(id);
+}
+
 export function markFrontendBootSettled(): void {
 	getScheduler().markBootSettled();
 }

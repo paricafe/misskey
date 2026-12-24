@@ -207,6 +207,10 @@ export function armPakkiBootGate(fallbackTimeoutMs = 3000): void {
 	getScheduler().armBootGate(fallbackTimeoutMs);
 }
 
+export function holdPakkiBootGate(id: string): () => void {
+	return getScheduler().holdBootGate(id);
+}
+
 export function markPakkiBootSettled(): void {
 	getScheduler().markBootSettled();
 }

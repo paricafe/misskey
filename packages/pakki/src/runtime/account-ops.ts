@@ -6,6 +6,10 @@
 import { apiUrl, host } from '@@/js/config.js';
 import { fetchWithTimeout } from '@@/js/network.js';
 import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
+import {
+	deleteTimelineSnapshotDatabase,
+	invalidateTimelineSnapshotSession,
+} from '@@/js/timeline-snapshot-cache.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
@@ -153,6 +157,7 @@ export async function signoutPakki(): Promise<void> {
 	const signingOutAccountId = getAccount()?.id;
 	resetPakkiNoteReactionOutbox(signingOutAccountId);
 	clearNoteReactionOutboxForAccount(signingOutAccountId);
+	invalidateTimelineSnapshotSession();
 	beginSignoutState();
 	disposeStream();
 
@@ -174,7 +179,7 @@ export async function signoutPakki(): Promise<void> {
 				}
 			})
 			: Promise.resolve();
-		await Promise.all([deletePromise, idbClearKeyval()]);
+		await Promise.all([deletePromise, idbClearKeyval(), deleteTimelineSnapshotDatabase()]);
 	};
 
 	await Promise.race([

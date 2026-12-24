@@ -108,6 +108,66 @@ export function clearMfmAstCachesForTest(): void {
 	mfmSpeculativeSimpleAstCache.clear();
 }
 
+export type CachedMfmAstEntry = {
+	mode: 'full' | 'simple';
+	text: string;
+	ast: mfm.MfmNode[];
+};
+
+export function seedClassicMfmAstCache(entries: readonly CachedMfmAstEntry[]): void {
+	for (const entry of entries) {
+		if (!entry.text || entry.text.length > MAX_MFM_AST_CACHE_TEXT_LEN) continue;
+		const target = entry.mode === 'simple' ? mfmSimpleAstCache : mfmAstCache;
+		const spec = entry.mode === 'simple' ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
+		spec.delete(entry.text);
+		promoteOrInsertForeground(target, entry.ast, entry.text);
+	}
+}
+
+function collectNoteMfmAsts(
+	note: Misskey.entities.Note,
+	seen: Set<string>,
+	out: CachedMfmAstEntry[],
+	maxTextLen: number,
+	depth = 0,
+): void {
+	if (depth > 2) return;
+	const push = (mode: 'full' | 'simple', text: string | null | undefined) => {
+		if (typeof text !== 'string' || text.length === 0 || text.length > maxTextLen) return;
+		const key = `${mode === 'simple' ? '1' : '0'}:${text}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		const map = mode === 'simple' ? mfmSimpleAstCache : mfmAstCache;
+		const spec = mode === 'simple' ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
+		const ast = map.get(text) ?? spec.get(text);
+		if (ast) {
+			out.push({ mode, text, ast });
+		}
+	};
+	push('full', note.cw);
+	push('full', note.text);
+	push('simple', note.user?.name);
+	if (note.poll?.choices) {
+		for (const choice of note.poll.choices) {
+			push('full', choice.text);
+		}
+	}
+	if (note.reply) collectNoteMfmAsts(note.reply, seen, out, maxTextLen, depth + 1);
+	if (note.renote) collectNoteMfmAsts(note.renote, seen, out, maxTextLen, depth + 1);
+}
+
+export function collectClassicMfmAstEntriesForNotes(
+	notes: readonly Misskey.entities.Note[],
+	maxTextLen = 4096,
+): CachedMfmAstEntry[] {
+	const seen = new Set<string>();
+	const out: CachedMfmAstEntry[] = [];
+	for (const note of notes) {
+		collectNoteMfmAsts(note, seen, out, maxTextLen, 0);
+	}
+	return out;
+}
+
 function safeParseFloat(str: unknown): number | null {
 	if (typeof str !== 'string' || str === '') return null;
 	const num = parseFloat(str);

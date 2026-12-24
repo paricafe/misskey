@@ -5,6 +5,10 @@
 
 import { apiUrl } from '@@/js/config.js';
 import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
+import {
+	deleteTimelineSnapshotDatabase,
+	invalidateTimelineSnapshotSession,
+} from '@@/js/timeline-snapshot-cache.js';
 import { cloudBackup } from '@/preferences/utility.js';
 import { store } from '@/store.js';
 import { waiting } from '@/os.js';
@@ -37,6 +41,7 @@ export async function signout(showWaiting = true) {
 	}
 
 	clearNoteReactionOutboxForAccount($i.id);
+	invalidateTimelineSnapshotSession();
 	localStorage.clear();
 
 	const idbAbortController = new AbortController();
@@ -54,6 +59,7 @@ export async function signout(showWaiting = true) {
 			Promise.all([
 				...idbPromises,
 				clear(),
+				deleteTimelineSnapshotDatabase(),
 			]),
 			new Promise((_, rej) => idbAbortController.signal.addEventListener('abort', () => rej(new Error('Operation timed out')))),
 		]);

@@ -48,6 +48,7 @@ export type PakkiNoteUpdatedEvent =
 	};
 
 const notesById = new Map<string, Misskey.entities.Note>();
+const rawServerNotesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
 const deletedNoteIds = new Set<string>();
 const channelMutedById = new Map<string, boolean>();
@@ -85,7 +86,15 @@ function notifyNoteMutation(noteId: string): void {
 const anyNoteEventListeners = new Set<(event: PakkiNoteUpdatedEvent) => void>();
 const noteEventListenersById = new Map<string, Set<(event: PakkiNoteUpdatedEvent) => void>>();
 const timelineCacheInvalidationListeners = new Set<() => void>();
+const timelineCachePurgeHandlers = new Set<() => void>();
 let timelineCacheVersion = 0;
+
+export function registerPakkiTimelineCachePurgeHandler(handler: () => void): () => void {
+	timelineCachePurgeHandlers.add(handler);
+	return () => {
+		timelineCachePurgeHandlers.delete(handler);
+	};
+}
 
 const MAX_ENTITY_COMPARE_DEPTH = 6;
 
@@ -222,6 +231,8 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
 	const prev = notesById.get(note.id);
 	const pending = getPendingPakkiNoteReaction(note.id);
+	touchMapEntry(rawServerNotesById, note.id, visible);
+	evictOldestUnpinned(rawServerNotesById, PAKKI_MAX_CACHED_NOTES, new Map());
 	if (!pending) {
 		recordPakkiConfirmedNoteReaction(note.id, visible.myReaction ?? null);
 	}
@@ -270,6 +281,11 @@ export function ingestPakkiNotes(notes: readonly (Misskey.entities.Note | null |
 export function getPakkiNote(noteId: string | null | undefined): Misskey.entities.Note | undefined {
 	if (!noteId || deletedNoteIds.has(noteId)) return undefined;
 	return notesById.get(noteId);
+}
+
+export function getPakkiRawServerNote(noteId: string | null | undefined): Misskey.entities.Note | undefined {
+	if (!noteId || deletedNoteIds.has(noteId)) return undefined;
+	return rawServerNotesById.get(noteId);
 }
 
 export function getPakkiUser(userId: string | null | undefined): PakkiStoredUser | undefined {
@@ -343,6 +359,7 @@ export function markPakkiNoteDeleted(noteId: string): void {
 		deletedNoteIds.delete(oldest);
 	}
 	notesById.delete(noteId);
+	rawServerNotesById.delete(noteId);
 	notifyNote(noteId);
 	for (const fn of [...noteDeletedListeners]) {
 		fn(noteId);
@@ -448,6 +465,9 @@ export function getPakkiTimelineCacheVersion(): number {
 
 export function invalidatePakkiTimelineCache(): void {
 	timelineCacheVersion++;
+	for (const purge of [...timelineCachePurgeHandlers]) {
+		purge();
+	}
 	for (const fn of [...timelineCacheInvalidationListeners]) {
 		fn();
 	}
@@ -527,6 +547,14 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 	if (!prev || event.type === 'updated') return;
 
 	if (event.type === 'reacted' || event.type === 'unreacted') {
+		const rawPrev = rawServerNotesById.get(event.id);
+		if (rawPrev) {
+			touchMapEntry(rawServerNotesById, event.id, updateNoteReaction(rawPrev, {
+				...event.body,
+				remove: event.type === 'unreacted',
+				own: !!myUserId && event.body.userId === myUserId,
+			}));
+		}
 		patchPakkiNote(event.id, (current) => updateNoteReaction(current, {
 			...event.body,
 			remove: event.type === 'unreacted',
@@ -562,6 +590,7 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 export function clearPakkiEntityStore(): void {
 	entityStoreGeneration += 1;
 	notesById.clear();
+	rawServerNotesById.clear();
 	ingestedNotes = new WeakSet();
 	usersById.clear();
 	deletedNoteIds.clear();

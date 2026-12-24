@@ -1,0 +1,828 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as mfm from 'mfm-js';
+import type * as Misskey from 'misskey-js';
+import {
+	TIMELINE_SNAPSHOT_MFM_VERSION,
+	TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT,
+	TIMELINE_SNAPSHOT_SCHEMA_VERSION,
+	TIMELINE_SNAPSHOT_STORE_NAME,
+	TIMELINE_SNAPSHOT_TTL_MS,
+	buildTimelineSnapshotStorageKey,
+	captureTimelineSnapshotScope,
+	closeTimelineSnapshotDbForTest,
+	deleteTimelineSnapshotKey,
+	flushPendingTimelineSnapshots,
+	isEligibleTimelineSnapshotFeed,
+	isTimelineSnapshotScopeCurrent,
+	isTimelineVisibilityMutatingEndpoint,
+	prepareNotesForTimelineSnapshot,
+	purgeAccountTimelineSnapshots,
+	readTimelineSnapshot,
+	reconcileTimelineSnapshotCatchUp,
+	recordRawServerNotesForSnapshot,
+	scheduleTimelineSnapshotSave,
+	validatePersistedMfmAst,
+	writeTimelineSnapshot,
+} from '@@/js/timeline-snapshot-cache.js';
+import {
+	clearMfmAstCachesForTest,
+	collectClassicMfmAstEntriesForNotes,
+	parseMfmCached,
+	seedClassicMfmAstCache,
+} from '@@/js/mfm-renderer.js';
+import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
+import { Paginator } from '@/utility/paginator.js';
+import { host } from '@@/js/config.js';
+import { TimelineCachePool } from '@/utility/timeline-cache.js';
+import type { TimelineStreamLike } from '@/utility/timeline-cache.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
+
+vi.mock('@/utility/misskey-api.js', () => ({ misskeyApi: vi.fn(), pendingApiRequestsCount: { value: 0 } }));
+vi.mock('@/i.js', () => ({ $i: { id: 'acc-a', token: 'tok-a' } }));
+vi.mock('mfm-js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('mfm-js')>();
+	return {
+		...actual,
+		parse: vi.fn(actual.parse),
+		parseSimple: vi.fn(actual.parseSimple),
+	};
+});
+
+function createMemoryIdbFactory() {
+	const stores = new Map<string, Map<string, unknown>>();
+	const getStore = (name: string) => {
+		let map = stores.get(name);
+		if (!map) {
+			map = new Map();
+			stores.set(name, map);
+		}
+		return map;
+	};
+	const makeReq = <T,>(run: () => T) => {
+		const req: Record<string, unknown> = { result: undefined, error: null, onsuccess: null, onerror: null };
+		queueMicrotask(() => {
+			try {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			} catch (err) {
+				req.error = err;
+				(req.onerror as (() => void) | null)?.();
+			}
+		});
+		return req;
+	};
+	const factory = {
+		open: (_name: string, _version?: number) => {
+			const db = {
+				objectStoreNames: { contains: (s: string) => stores.has(s) },
+				createObjectStore: (s: string) => {
+					getStore(s);
+					return {};
+				},
+				close: () => {},
+				onversionchange: null,
+				transaction: (storeName: string) => {
+					const map = getStore(storeName);
+					const snapshot = new Map(map);
+					const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null };
+					let scheduled = false;
+					let aborted = false;
+					tx.abort = () => {
+						if (aborted) return;
+						aborted = true;
+						stores.set(storeName, snapshot);
+						queueMicrotask(() => (tx.onabort as (() => void) | null)?.());
+					};
+					const scheduleComplete = () => {
+						if (scheduled || aborted) return;
+						scheduled = true;
+						queueMicrotask(() => queueMicrotask(() => {
+							if (!aborted) (tx.oncomplete as (() => void) | null)?.();
+						}));
+					};
+					tx.objectStore = () => ({
+						get: (key: string) => {
+							const req = makeReq(() => structuredClone(map.get(key)));
+							scheduleComplete();
+							return req;
+						},
+						getAll: () => {
+							const req = makeReq(() => [...map.values()].map((v) => structuredClone(v)));
+							scheduleComplete();
+							return req;
+						},
+						put: (value: { storageKey: string }) => {
+							if (!aborted) map.set(value.storageKey, structuredClone(value));
+							scheduleComplete();
+						},
+						delete: (key: string) => {
+							if (!aborted) map.delete(key);
+							scheduleComplete();
+						},
+						clear: () => {
+							if (!aborted) map.clear();
+							scheduleComplete();
+						},
+					});
+					return tx;
+				},
+			};
+			const req: Record<string, unknown> = {
+				result: db,
+				onsuccess: null,
+				onerror: null,
+				onupgradeneeded: null,
+				onblocked: null,
+			};
+			queueMicrotask(() => {
+				if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) {
+					(req.onupgradeneeded as (() => void) | null)?.();
+				}
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		},
+		deleteDatabase: () => {
+			stores.clear();
+			return makeReq(() => undefined);
+		},
+	} as unknown as IDBFactory;
+	return { factory, stores };
+}
+
+function makeNote(id: string, overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
+	return {
+		id,
+		createdAt: '2026-03-15T10:00:00.000Z',
+		text: `Note ${id}`,
+		userId: 'u1',
+		user: {
+			id: 'u1',
+			username: 'alice',
+			name: 'Alice',
+			host: null,
+			avatarUrl: '',
+			avatarBlurhash: null,
+			avatarDecorations: [],
+			emojis: {},
+			onlineStatus: 'online',
+		},
+		visibility: 'public',
+		reactionAcceptance: null,
+		reactions: { '👍': 1 },
+		reactionEmojis: {},
+		reactionCount: 1,
+		renoteCount: 0,
+		repliesCount: 0,
+		myReaction: null,
+		...overrides,
+	};
+}
+
+const originalIndexedDb = window.indexedDB;
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	window.localStorage.clear();
+	window.localStorage.setItem('account', JSON.stringify({ id: 'acc-a' }));
+	const { factory } = createMemoryIdbFactory();
+	Object.defineProperty(window, 'indexedDB', { configurable: true, value: factory });
+	clearMfmAstCachesForTest();
+	vi.mocked(misskeyApi).mockReset();
+});
+
+afterEach(() => {
+	closeTimelineSnapshotDbForTest();
+	Object.defineProperty(window, 'indexedDB', { configurable: true, value: originalIndexedDb });
+	vi.restoreAllMocks();
+	vi.useRealTimers();
+});
+
+describe('timeline-snapshot-cache persistence, security, and fencing', () => {
+	test('enforces eligible feed rules and shared visibility mutation list', () => {
+		expect(isEligibleTimelineSnapshotFeed('home', true)).toBe(true);
+		expect(isEligibleTimelineSnapshotFeed('list:abc_1', true)).toBe(true);
+		expect(isEligibleTimelineSnapshotFeed('global', true)).toBe(false);
+		expect(isEligibleTimelineSnapshotFeed('directs', true)).toBe(false);
+		expect(isEligibleTimelineSnapshotFeed('home', false)).toBe(false);
+		expect(isEligibleTimelineSnapshotFeed('local', false)).toBe(true);
+		expect(isTimelineVisibilityMutatingEndpoint('blocking/create')).toBe(true);
+		expect(isTimelineVisibilityMutatingEndpoint('i/update', { hardMutedWords: ['spam'] })).toBe(true);
+		expect(isTimelineVisibilityMutatingEndpoint('i/update', { name: 'Alice' })).toBe(false);
+	});
+
+	test('blocks Account A debounced/pagehide writes after switching to Account B', async () => {
+		const scopeA = captureTimelineSnapshotScope('example.com', 'acc-a');
+		scheduleTimelineSnapshotSave({
+			scope: scopeA,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: [makeNote('n10', { visibility: 'followers', text: 'Secret A' })],
+			canFetchOlder: true,
+			rawOldestCursor: 'n10',
+			mfmAsts: [],
+		});
+
+		window.localStorage.setItem('account', JSON.stringify({ id: 'acc-b' }));
+		await purgeAccountTimelineSnapshots('example.com', 'acc-a');
+		flushPendingTimelineSnapshots();
+
+		const scopeB = captureTimelineSnapshotScope('example.com', 'acc-b');
+		const leakedB = await readTimelineSnapshot({ scope: scopeB, feedKey: 'home', filterSig: '1|1|0' });
+		expect(leakedB).toBeNull();
+		window.localStorage.setItem('account', JSON.stringify({ id: 'acc-a' }));
+		const leakedA = await readTimelineSnapshot({ scope: captureTimelineSnapshotScope('example.com', 'acc-a'), feedKey: 'home', filterSig: '1|1|0' });
+		expect(leakedA).toBeNull();
+	});
+
+	test('drops expired snapshots and invalid MFM AST links while preserving valid notes', async () => {
+		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
+		expect(validatePersistedMfmAst([{ type: 'url', props: { url: 'javascript:alert(1)' } }])).toBe(false);
+		expect(validatePersistedMfmAst([{ type: 'link', props: { url: 'data:text/html,hi' }, children: [] }])).toBe(false);
+		expect(validatePersistedMfmAst([{ type: 'url', props: { url: 'https://example.com' } }])).toBe(true);
+
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: [makeNote('n20', { text: 'ok' }), makeNote('n19', { text: 'bad' })],
+			canFetchOlder: true,
+			rawOldestCursor: 'n19',
+			mfmAsts: [
+				{ mode: 'full', text: 'bad', ast: [{ type: 'url', props: { url: 'javascript:alert(1)' } }] as mfm.MfmNode[] },
+				{ mode: 'full', text: 'ok', ast: [{ type: 'text', props: { text: 'ok' } }] as mfm.MfmNode[] },
+			],
+		});
+		const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+		expect(loaded?.notes.map((n) => n.id)).toEqual(['n20', 'n19']);
+		expect(loaded?.mfmAsts).toHaveLength(1);
+		expect(loaded?.mfmAsts[0]?.text).toBe('ok');
+
+		const expired = await readTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			now: Date.now() + TIMELINE_SNAPSHOT_TTL_MS + 10_000,
+		});
+		expect(expired).toBeNull();
+	});
+
+	test('preserves raw un-overlaid server reaction baseline on snapshot serialization', () => {
+		const accountScope = 'example.com/acc-a';
+		const serverNote = makeNote('n5', { myReaction: null, reactions: { '👍': 1 }, reactionCount: 1 });
+		recordRawServerNotesForSnapshot(accountScope, [serverNote]);
+		const optimistic = { ...serverNote, myReaction: '❤️', reactions: { '👍': 1, '❤️': 1 }, reactionCount: 2, _shouldInsertAd_: true };
+		const [prepared] = prepareNotesForTimelineSnapshot(accountScope, [optimistic]);
+		expect(prepared?.myReaction).toBeNull();
+		expect(prepared?.reactions).toEqual({ '👍': 1 });
+		expect('_shouldInsertAd_' in (prepared ?? {})).toBe(false);
+	});
+
+	test('enforces byte, per-account, and total LRU record caps', async () => {
+		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
+		const hugeNotes = Array.from({ length: 15 }, (_, i) => makeNote(`n${String(100 - i).padStart(3, '0')}`, { text: 'x'.repeat(12_000) }));
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: hugeNotes,
+			canFetchOlder: false,
+			rawOldestCursor: hugeNotes.at(-1)!.id,
+			mfmAsts: [],
+		});
+		const trimmed = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+		expect(trimmed).not.toBeNull();
+		expect(trimmed!.notes.length).toBeLessThan(15);
+		expect(trimmed!.canFetchOlder).toBe(true);
+		expect(trimmed!.schemaVersion).toBe(TIMELINE_SNAPSHOT_SCHEMA_VERSION);
+		expect(trimmed!.mfmVersion).toBe(TIMELINE_SNAPSHOT_MFM_VERSION);
+		expect(trimmed!.storageKey).toBe(buildTimelineSnapshotStorageKey(scope.accountScope, 'home', '1|1|0'));
+	});
+
+	test('reconciles overlap with covered-span deletion purge and preserves live WS notes', () => {
+		const result = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n10'), makeNote('n09'), makeNote('n08')],
+			aheadQueue: [makeNote('n12'), makeNote('n07')],
+			hydratedCeilingId: 'n10',
+			serverItems: [
+				makeNote('n11', { text: 'new' }),
+				makeNote('n10', { text: 'edited' }),
+				makeNote('n08', { text: 'kept' }),
+			],
+			rawServerCount: 3,
+			catchUpLimit: 3,
+			atTopAtCommit: true,
+		});
+		expect(result.kind).toBe('overlap');
+		expect(result.items.map((n) => n.id)).toEqual(['n10', 'n08']);
+		expect(result.items[0]?.text).toBe('edited');
+		expect(result.aheadQueue.map((n) => n.id)).toEqual(['n12', 'n11', 'n07']);
+	});
+
+	test('keeps all 16 items on full gap at top and stages zero-jump gap page when scrolled', () => {
+		const fresh = Array.from({ length: 16 }, (_, i) => makeNote(`n${String(50 - i).padStart(2, '0')}`));
+		const atTop = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n10'), makeNote('n09')],
+			aheadQueue: [],
+			hydratedCeilingId: 'n10',
+			serverItems: fresh,
+			rawServerCount: 16,
+			atTopAtCommit: true,
+		});
+		expect(atTop.kind).toBe('gap');
+		expect(atTop.items).toHaveLength(16);
+		expect(atTop.rawOldestCursor).toBe('n35');
+		expect(atTop.resetCursor).toBe(true);
+
+		const scrolled = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n10'), makeNote('n09')],
+			aheadQueue: [makeNote('n60')],
+			hydratedCeilingId: 'n10',
+			serverItems: fresh,
+			rawServerCount: 16,
+			atTopAtCommit: false,
+		});
+		expect(scrolled.kind).toBe('gap');
+		expect(scrolled.items.map((n) => n.id)).toEqual(['n10', 'n09']);
+		expect(scrolled.stagedGapPage?.items).toHaveLength(16);
+		expect(scrolled.stagedGapPage?.rawOldestCursor).toBe('n35');
+		expect(scrolled.aheadQueue[0]?.id).toBe('n60');
+	});
+
+	test('seeds Classic MFM cache so parseMfmCached performs zero mfm.parse calls', () => {
+		const note = makeNote('n1', { text: 'Hello **world**' });
+		const preParsed = mfm.parse(note.text!);
+		vi.mocked(mfm.parse).mockClear();
+		seedClassicMfmAstCache([{ mode: 'full', text: note.text!, ast: preParsed }]);
+		const hit = parseMfmCached(note.text!);
+		expect(hit).toBe(preParsed);
+		expect(mfm.parse).not.toHaveBeenCalled();
+		expect(collectClassicMfmAstEntriesForNotes([note])).toHaveLength(1);
+	});
+
+	test('holds WarmupScheduler boot gate until catch-up hold releases or fallback expires', async () => {
+		const scheduler = createWarmupScheduler({ initialDelayMs: 1500 });
+		let ran = false;
+		scheduler.armBootGate(3000);
+		const release = scheduler.holdBootGate('timeline:snapshot-catchup');
+		scheduler.enqueue({
+			id: 'bg-task',
+			lane: 'idle',
+			priority: 1,
+			mode: 'once',
+			resource: 'network',
+			run: async () => {
+				ran = true;
+			},
+		});
+		scheduler.markBootSettled();
+		expect(scheduler.isBootSettled()).toBe(false);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(ran).toBe(false);
+
+		release();
+		expect(scheduler.isBootSettled()).toBe(true);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(ran).toBe(true);
+		scheduler.dispose();
+	});
+
+	test('Classic Paginator mutates aheadQueue on removeItem/updateItem and purges on 401/403 catch-up', async () => {
+		const paginator = new Paginator('notes/timeline', { limit: 15, useShallowRef: true });
+		paginator.hydrateFromSnapshot([makeNote('n10'), makeNote('n09')], { canFetchOlder: true, rawOldestCursor: 'n09' });
+		paginator.enqueue(makeNote('n12', { text: 'orig' }));
+		paginator.updateItem('n12', (n) => ({ ...n, text: 'updated' }));
+		paginator.removeItem('n12');
+		expect(paginator.queuedAheadItemsCount.value).toBe(0);
+
+		const authErr = Object.assign(new Error('Unauthorized'), { httpStatus: 401 });
+		vi.mocked(misskeyApi).mockRejectedValueOnce(authErr);
+		const onAuthError = vi.fn();
+		const ok = await paginator.catchUpFromSnapshot({ atTopAtCommit: () => true, onAuthError });
+		expect(ok).toBe(false);
+		expect(onAuthError).toHaveBeenCalledWith(401);
+		expect(paginator.items.value).toHaveLength(0);
+		expect(paginator.error.value).toBe(true);
+	});
+
+	test('P1-1: visibility purge invalidates Classic TimelineCacheEntry scope so WS notes cannot write back stale muted notes', async () => {
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		pool.setViewActive(true);
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n10', { userId: 'muted-user' })] as never);
+		const entry = pool.setActive('home');
+		await entry.ensureInitialized();
+		await vi.advanceTimersByTimeAsync(2600);
+		const scopeBefore = captureTimelineSnapshotScope(host, 'acc-a');
+		expect(scopeBefore.visibilityEpoch).toBe(0);
+
+		const priorLoaded = await readTimelineSnapshot({
+			scope: scopeBefore,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+		});
+		expect(priorLoaded?.notes.map((n) => n.id)).toEqual(['n10']);
+
+		vi.mocked(misskeyApi).mockImplementation(() => new Promise(() => {}));
+		await purgeAccountTimelineSnapshots(host, 'acc-a');
+		expect(isTimelineSnapshotScopeCurrent(scopeBefore)).toBe(false);
+
+		entry.enqueueIncomingNote(makeNote('n11', { userId: 'other-user' }));
+		entry.flushPendingPrepends();
+		await vi.advanceTimersByTimeAsync(2600);
+
+		const afterPurge = await readTimelineSnapshot({
+			scope: captureTimelineSnapshotScope(host, 'acc-a'),
+			feedKey: 'home',
+			filterSig: '1|0|0',
+		});
+		expect(afterPurge).toBeNull();
+		pool.disposeAll();
+	});
+
+	test('P1-2 & P2-12: drops deleted snapshot ceiling note while keeping live WS arrival and ignores older backfill for queue', () => {
+		const deletedCeiling = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n20'), makeNote('n19'), makeNote('n06')],
+			aheadQueue: [],
+			hydratedIds: new Set(['n20', 'n19', 'n06']),
+			hydratedCeilingId: 'n20',
+			hadCanFetchOlder: true,
+			serverItems: [makeNote('n19'), makeNote('n06')],
+			rawServerCount: 2,
+			atTopAtCommit: true,
+		});
+		expect(deletedCeiling.items.map((n) => n.id)).toEqual(['n19', 'n06']);
+
+		const liveKept = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n21'), makeNote('n20'), makeNote('n19')],
+			aheadQueue: [],
+			hydratedIds: new Set(['n20', 'n19']),
+			hydratedCeilingId: 'n20',
+			hadCanFetchOlder: true,
+			serverItems: [makeNote('n19')],
+			rawServerCount: 1,
+			atTopAtCommit: true,
+		});
+		expect(liveKept.items.map((n) => n.id)).toEqual(['n21', 'n19']);
+
+		const backfill = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n20'), makeNote('n06')],
+			aheadQueue: [],
+			hydratedIds: new Set(['n20', 'n06']),
+			hydratedCeilingId: 'n20',
+			hadCanFetchOlder: false,
+			serverItems: [makeNote('n20'), makeNote('n06'), makeNote('n05')],
+			rawServerCount: 3,
+			atTopAtCommit: false,
+		});
+		expect(backfill.aheadQueue).toHaveLength(0);
+		expect(backfill.canFetchOlder).toBe(true);
+		expect(backfill.rawOldestCursor).toBe('n06');
+	});
+
+	test('P1-3 & P1-6: confirmed empty catch-up preserves only live arrivals and deletes disk snapshot', async () => {
+		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('n10')],
+			canFetchOlder: false,
+			rawOldestCursor: 'n10',
+			mfmAsts: [],
+		});
+		const emptyWithLive = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n11'), makeNote('n10')],
+			aheadQueue: [makeNote('n12')],
+			hydratedIds: new Set(['n10']),
+			hydratedCeilingId: 'n10',
+			serverItems: [],
+			rawServerCount: 0,
+			atTopAtCommit: true,
+		});
+		expect(emptyWithLive.items.map((n) => n.id)).toEqual(['n11']);
+		expect(emptyWithLive.aheadQueue.map((n) => n.id)).toEqual(['n12']);
+
+		await deleteTimelineSnapshotKey({ scope, feedKey: 'home', filterSig: '1|0|0' });
+		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+	});
+
+	test('P1-4 & P1-6: Classic releaseQueue preserves visible live WS note and resets fetchingOlder after staged gap commit', async () => {
+		const paginator = new Paginator('notes/timeline', { limit: 15, useShallowRef: true });
+		paginator.hydrateFromSnapshot([makeNote('n10'), makeNote('n09')], { canFetchOlder: true, rawOldestCursor: 'n09' });
+		paginator.prepend(makeNote('n51'));
+
+		const fresh = Array.from({ length: 16 }, (_, i) => makeNote(`n${String(50 - i).padStart(2, '0')}`));
+		vi.mocked(misskeyApi).mockResolvedValueOnce(fresh as never);
+		await paginator.catchUpFromSnapshot({ atTopAtCommit: () => false });
+
+		let resolveStaleOlder!: (v: Misskey.entities.Note[]) => void;
+		vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise((resolve) => {
+			resolveStaleOlder = resolve as (v: Misskey.entities.Note[]) => void;
+		}) as never);
+		const staleOlderPromise = paginator.fetchOlder();
+		expect(paginator.fetchingOlder.value).toBe(true);
+
+		paginator.releaseQueue();
+		expect(paginator.fetchingOlder.value).toBe(false);
+		expect(paginator.items.value[0]?.id).toBe('n51');
+		expect(paginator.items.value[1]?.id).toBe('n50');
+
+		resolveStaleOlder([makeNote('n08')]);
+		await staleOlderPromise;
+		expect(paginator.fetchingOlder.value).toBe(false);
+
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n34')] as never);
+		await paginator.fetchOlder();
+		expect(paginator.items.value.at(-1)?.id).toBe('n34');
+	});
+
+	test('P1-5: truncating 30 notes to 15 updates rawOldestCursor to 16 and forces canFetchOlder', async () => {
+		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
+		const notes = Array.from({ length: 30 }, (_, i) => makeNote(`n${String(30 - i).padStart(2, '0')}`));
+		scheduleTimelineSnapshotSave({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes,
+			canFetchOlder: false,
+			rawOldestCursor: 'n01',
+			mfmAsts: [],
+		});
+		flushPendingTimelineSnapshots();
+		await vi.advanceTimersByTimeAsync(10);
+
+		const saved = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+		expect(saved?.notes).toHaveLength(15);
+		expect(saved?.notes.at(-1)?.id).toBe('n16');
+		expect(saved?.rawOldestCursor).toBe('n16');
+		expect(saved?.canFetchOlder).toBe(true);
+	});
+
+	test('P2-9 & P2-10: excludes filtered specified note ASTs and enforces per-account cap under concurrent writes', async () => {
+		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: [
+				makeNote('n20', { text: 'public-ok' }),
+				makeNote('n19', { visibility: 'specified', text: 'secret-dm' }),
+			],
+			canFetchOlder: false,
+			rawOldestCursor: 'n19',
+			mfmAsts: [
+				{ mode: 'full', text: 'public-ok', ast: [{ type: 'text', props: { text: 'public-ok' } }] as mfm.MfmNode[] },
+				{ mode: 'full', text: 'secret-dm', ast: [{ type: 'text', props: { text: 'secret-dm' } }] as mfm.MfmNode[] },
+			],
+		});
+		const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+		expect(loaded?.notes.map((n) => n.id)).toEqual(['n20']);
+		expect(loaded?.mfmAsts.map((a) => a.text)).toEqual(['public-ok']);
+
+		await Promise.all([
+			writeTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0', notes: [makeNote('n30')], canFetchOlder: false, rawOldestCursor: 'n30', mfmAsts: [], now: 1000 }),
+			writeTimelineSnapshot({ scope, feedKey: 'social', filterSig: '1|1|0', notes: [makeNote('n31')], canFetchOlder: false, rawOldestCursor: 'n31', mfmAsts: [], now: 2000 }),
+			writeTimelineSnapshot({ scope, feedKey: 'hybrid', filterSig: '1|1|0', notes: [makeNote('n32')], canFetchOlder: false, rawOldestCursor: 'n32', mfmAsts: [], now: 3000 }),
+		]);
+		const existingKeys = (await Promise.all(['home', 'local', 'social', 'hybrid'].map((feedKey) =>
+			readTimelineSnapshot({ scope, feedKey, filterSig: '1|1|0', now: 3500 }).then((r) => (r ? feedKey : null)),
+		))).filter(Boolean);
+		expect(existingKeys.length).toBeLessThanOrEqual(TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT);
+	});
+
+	test('P2-11: Classic background prewarm does not persist inactive tabs or evict active home snapshot', async () => {
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		pool.setViewActive(true);
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n10')] as never);
+		const home = pool.setActive('home');
+		await home.ensureInitialized();
+
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n20')] as never);
+		const local = pool.getEntry('local');
+		await local.ensureInitialized({ background: true });
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n30')] as never);
+		const social = pool.getEntry('social');
+		await social.ensureInitialized({ background: true });
+		await vi.advanceTimersByTimeAsync(2600);
+
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).not.toBeNull();
+		expect(await readTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0' })).toBeNull();
+		expect(await readTimelineSnapshot({ scope, feedKey: 'social', filterSig: '1|1|0' })).toBeNull();
+		pool.disposeAll();
+	});
+
+	test('R2-1: failed softRefresh after visibility purge keeps snapshot empty and does not promote scope', async () => {
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		pool.setViewActive(true);
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n20', { userId: 'muted-user' })] as never);
+		const entry = pool.setActive('home');
+		await entry.ensureInitialized();
+		await vi.advanceTimersByTimeAsync(2600);
+
+		vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
+		await purgeAccountTimelineSnapshots(host, 'acc-a');
+		await vi.advanceTimersByTimeAsync(2600);
+		flushPendingTimelineSnapshots();
+		await vi.advanceTimersByTimeAsync(50);
+
+		expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		pool.disposeAll();
+	});
+
+	test('R2-3, R2-5, R2-6, R2-9, R2-10, R2-11: empty inactive delete, short-response tail purge, staged continuous persist, all-dropped adopt, account-scoped purge, and visibilityEpoch read fence', async () => {
+		const shortRes = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n20'), makeNote('n19')],
+			aheadQueue: [],
+			hydratedIds: new Set(['n20', 'n19']),
+			hydratedCeilingId: 'n20',
+			hadCanFetchOlder: true,
+			serverItems: [makeNote('n20')],
+			rawServerCount: 1,
+			atTopAtCommit: true,
+		});
+		expect(shortRes.items.map((n) => n.id)).toEqual(['n20']);
+		expect(shortRes.canFetchOlder).toBe(false);
+
+		const allDropped = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n20'), makeNote('n06')],
+			aheadQueue: [],
+			hydratedIds: new Set(['n20', 'n06']),
+			hydratedCeilingId: 'n20',
+			hadCanFetchOlder: true,
+			serverItems: [makeNote('n05'), makeNote('n01')],
+			rawServerCount: 2,
+			atTopAtCommit: false,
+		});
+		expect(allDropped.items.map((n) => n.id)).toEqual(['n05', 'n01']);
+		expect(allDropped.resetCursor).toBe(true);
+
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		pool.setViewActive(true);
+		const scopeA = captureTimelineSnapshotScope(host, 'acc-a');
+		await writeTimelineSnapshot({
+			scope: scopeA,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('n20')],
+			canFetchOlder: false,
+			rawOldestCursor: 'n20',
+			mfmAsts: [],
+		});
+
+		let resolveEmpty!: (v: Misskey.entities.Note[]) => void;
+		vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise((r) => {
+			resolveEmpty = r as (v: Misskey.entities.Note[]) => void;
+		}) as never);
+		const home = pool.setActive('home');
+		const initPromise = home.ensureInitialized();
+		await vi.advanceTimersByTimeAsync(20);
+		pool.setViewActive(false);
+		resolveEmpty([]);
+		await initPromise;
+		await vi.advanceTimersByTimeAsync(2600);
+		expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+
+		pool.setViewActive(true);
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n20'), makeNote('n19')] as never);
+		const home2 = pool.setActive('home');
+		await home2.softRefresh();
+		const callCountBeforePurgeB = vi.mocked(misskeyApi).mock.calls.length;
+		await purgeAccountTimelineSnapshots(host, 'acc-b');
+		expect(vi.mocked(misskeyApi).mock.calls.length).toBe(callCountBeforePurgeB);
+		pool.disposeAll();
+
+		const oldScope = captureTimelineSnapshotScope(host, 'acc-a');
+		await writeTimelineSnapshot({
+			scope: oldScope,
+			feedKey: 'local',
+			filterSig: '1|1|0',
+			notes: [makeNote('n99')],
+			canFetchOlder: false,
+			rawOldestCursor: 'n99',
+			mfmAsts: [],
+		});
+		const purgePromise = purgeAccountTimelineSnapshots(host, 'acc-a');
+		const immediateRead = await readTimelineSnapshot({
+			scope: captureTimelineSnapshotScope(host, 'acc-a'),
+			feedKey: 'local',
+			filterSig: '1|1|0',
+		});
+		expect(immediateRead).toBeNull();
+		await purgePromise;
+
+		const gapPag = new Paginator('notes/timeline', { limit: 15, useShallowRef: true });
+		gapPag.hydrateFromSnapshot(
+			Array.from({ length: 15 }, (_, i) => makeNote(`n${String(20 - i).padStart(2, '0')}`)),
+			{ canFetchOlder: true, rawOldestCursor: 'n06' },
+		);
+		gapPag.prepend(makeNote('n51'));
+		const freshGap = Array.from({ length: 16 }, (_, i) => makeNote(`n${String(50 - i).padStart(2, '0')}`));
+		vi.mocked(misskeyApi).mockResolvedValueOnce(freshGap as never);
+		let persistedGapIds: string[] = [];
+		let persistedCursor: string | null = null;
+		await gapPag.catchUpFromSnapshot({
+			atTopAtCommit: () => false,
+			onReconciled: (items, _canOlder, cursor) => {
+				persistedGapIds = items.map((n) => n.id);
+				persistedCursor = cursor;
+			},
+		});
+		expect(gapPag.hasStagedGapPage()).toBe(true);
+		expect(persistedGapIds[0]).toBe('n51');
+		expect(persistedGapIds[1]).toBe('n50');
+		expect(persistedGapIds.at(-1)).toBe('n35');
+		expect(persistedCursor).toBe('n35');
+	});
+
+	test('R3 final: overlap queue persists continuous window, Classic miss preserves early WS note, and all-invalidated visible with queued live keeps server page', async () => {
+		const overlapRes = reconcileTimelineSnapshotCatchUp({
+			items: Array.from({ length: 15 }, (_, i) => makeNote(`n${String(20 - i).padStart(2, '0')}`)),
+			aheadQueue: [makeNote('n36')],
+			hydratedIds: new Set(Array.from({ length: 15 }, (_, i) => `n${String(20 - i).padStart(2, '0')}`)),
+			hydratedCeilingId: 'n20',
+			hadCanFetchOlder: true,
+			serverItems: Array.from({ length: 16 }, (_, i) => makeNote(`n${String(35 - i).padStart(2, '0')}`)),
+			rawServerCount: 16,
+			atTopAtCommit: false,
+		});
+		expect(overlapRes.snapshotWindow?.items[0]?.id).toBe('n36');
+		expect(overlapRes.snapshotWindow?.items[1]?.id).toBe('n35');
+		expect(overlapRes.snapshotWindow?.items.some((n) => n.id === 'n21')).toBe(true);
+		expect(overlapRes.snapshotWindow?.items.some((n) => n.id === 'n20')).toBe(true);
+
+		const invalidatedWithQueue = reconcileTimelineSnapshotCatchUp({
+			items: [makeNote('n20'), makeNote('n06')],
+			aheadQueue: [makeNote('n21')],
+			hydratedIds: new Set(['n20', 'n06']),
+			hydratedCeilingId: 'n20',
+			hadCanFetchOlder: true,
+			serverItems: [makeNote('n05'), makeNote('n01')],
+			rawServerCount: 2,
+			atTopAtCommit: false,
+		});
+		expect(invalidatedWithQueue.items.map((n) => n.id)).toEqual(['n05', 'n01']);
+		expect(invalidatedWithQueue.aheadQueue.map((n) => n.id)).toEqual(['n21']);
+		expect(invalidatedWithQueue.rawOldestCursor).toBe('n01');
+		expect(invalidatedWithQueue.resetCursor).toBe(true);
+
+		const classicPag = new Paginator('notes/timeline', { limit: 15, useShallowRef: true });
+		classicPag.prepend(makeNote('n21'));
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n20'), makeNote('n19')] as never);
+		await classicPag.init({ preserveLiveItems: true });
+		expect(classicPag.items.value.map((n) => n.id)).toEqual(['n21', 'n20', 'n19']);
+	});
+});

@@ -53,6 +53,7 @@ export type WarmupScheduler = {
 	cancel: (id: string) => void;
 	cancelGroup: (groupPrefix: string) => void;
 	armBootGate: (fallbackTimeoutMs?: number) => void;
+	holdBootGate: (id: string) => () => void;
 	markBootSettled: () => void;
 	isBootSettled: () => boolean;
 	isBootGatePending: () => boolean;
@@ -279,8 +280,10 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 	let disposed = false;
 	let bootGateArmed = false;
 	let bootSettled = false;
+	let bootSettleRequested = false;
 	let bootReady = initialDelayMs <= 0;
 	let bootTimerId: number | null = null;
+	const bootGateHolds = new Set<string>();
 
 	let intentInFlight = 0;
 	let idleNetworkInFlight = false;
@@ -917,13 +920,35 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			if (typeof window !== 'undefined' && fallbackTimeoutMs > 0) {
 				bootTimerId = window.setTimeout(() => {
 					bootTimerId = null;
+					bootGateHolds.clear();
 					this.markBootSettled();
 				}, fallbackTimeoutMs);
 			}
 		},
 
+		holdBootGate(id) {
+			if (disposed || bootSettled || !id) return () => {};
+			bootGateHolds.add(id);
+			let released = false;
+			return () => {
+				if (released) return;
+				released = true;
+				if (!bootGateHolds.delete(id)) return;
+				if (bootGateHolds.size === 0 && bootSettleRequested && !bootSettled && !disposed) {
+					bootSettled = true;
+					bootReady = true;
+					clearBootTimer();
+					scheduleAll();
+				}
+			};
+		},
+
 		markBootSettled() {
 			if (disposed || bootSettled) return;
+			if (bootGateHolds.size > 0) {
+				bootSettleRequested = true;
+				return;
+			}
 			bootSettled = true;
 			bootReady = true;
 			clearBootTimer();
@@ -949,6 +974,8 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 		dispose() {
 			if (disposed) return;
 			disposed = true;
+			bootGateHolds.clear();
+			bootSettleRequested = false;
 			clearBootTimer();
 			clearIdleSchedules();
 			for (const entry of hoverTimers.values()) {

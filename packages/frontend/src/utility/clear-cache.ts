@@ -11,6 +11,7 @@ import { del } from '@/utility/idb-proxy.js';
 import { fetchCustomEmojis } from '@/custom-emojis.js';
 import { fetchInstance } from '@/instance.js';
 import { clearAppliedThemeCache } from '@/theme.js';
+import { clearAllTimelineSnapshots } from '@@/js/timeline-snapshot-cache.js';
 
 async function clearSwCache(): Promise<void> {
 	if (!('serviceWorker' in navigator)) return;
@@ -41,6 +42,7 @@ export async function clearCache() {
 		del('emojis').catch(() => {}),
 		del('lastEmojisFetchedAt').catch(() => {}),
 		del('emojisEtag').catch(() => {}),
+		clearAllTimelineSnapshots().catch(() => {}),
 		clearSwCache().catch(() => {}),
 	]);
 	await misskeyApiGet('clear-browser-cache', {}).catch(() => {

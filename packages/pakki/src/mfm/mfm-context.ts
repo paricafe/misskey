@@ -178,6 +178,68 @@ export function clearMfmParseCacheForTest(): void {
 	mfmSpeculativeParseCache.clear();
 }
 
+export type PakkiCachedMfmAstEntry = {
+	mode: 'full' | 'simple';
+	text: string;
+	ast: mfm.MfmNode[];
+};
+
+export function seedPakkiMfmParseCache(entries: readonly PakkiCachedMfmAstEntry[]): void {
+	for (const entry of entries) {
+		if (!entry.text || entry.text.length > MAX_MFM_SPECULATIVE_TEXT_LEN) continue;
+		const cacheKey = `${entry.mode === 'simple' ? '1' : '0'}:${entry.text}`;
+		mfmSpeculativeParseCache.delete(cacheKey);
+		mfmParseCache.delete(cacheKey);
+		if (mfmParseCache.size >= MAX_MFM_CACHE_ENTRIES) {
+			const oldest = mfmParseCache.keys().next().value;
+			if (oldest != null) mfmParseCache.delete(oldest);
+		}
+		mfmParseCache.set(cacheKey, entry.ast);
+	}
+}
+
+function collectPakkiNoteMfmAsts(
+	note: Misskey.entities.Note,
+	seen: Set<string>,
+	out: PakkiCachedMfmAstEntry[],
+	maxTextLen: number,
+	depth = 0,
+): void {
+	if (depth > 2) return;
+	const push = (mode: 'full' | 'simple', text: string | null | undefined) => {
+		if (typeof text !== 'string' || text.length === 0 || text.length > maxTextLen) return;
+		const key = `${mode === 'simple' ? '1' : '0'}:${text}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		const ast = mfmParseCache.get(key) ?? mfmSpeculativeParseCache.get(key);
+		if (ast) {
+			out.push({ mode, text, ast });
+		}
+	};
+	push('full', note.cw);
+	push('full', note.text);
+	push('simple', note.user?.name);
+	if (note.poll?.choices) {
+		for (const choice of note.poll.choices) {
+			push('full', choice.text);
+		}
+	}
+	if (note.reply) collectPakkiNoteMfmAsts(note.reply, seen, out, maxTextLen, depth + 1);
+	if (note.renote) collectPakkiNoteMfmAsts(note.renote, seen, out, maxTextLen, depth + 1);
+}
+
+export function collectPakkiMfmAstEntriesForNotes(
+	notes: readonly Misskey.entities.Note[],
+	maxTextLen = 4096,
+): PakkiCachedMfmAstEntry[] {
+	const seen = new Set<string>();
+	const out: PakkiCachedMfmAstEntry[] = [];
+	for (const note of notes) {
+		collectPakkiNoteMfmAsts(note, seen, out, maxTextLen, 0);
+	}
+	return out;
+}
+
 const LOWRES_TIME_INTERVAL_MS = 10000;
 let lowresNow = Date.now();
 const lowresListeners = new Set<() => void>();

@@ -9,6 +9,10 @@ import { apiUrl, host } from '@@/js/config.js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import { fetchWithRetry, parseJsonResponseSafe } from '@@/js/network.js';
 import { clearNoteReactionOutboxForAccount } from '@@/js/note-reaction-outbox.js';
+import {
+	invalidateTimelineSnapshotSession,
+	purgeAccountTimelineSnapshots,
+} from '@@/js/timeline-snapshot-cache.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
 import { get, del } from '@/utility/idb-proxy.js';
 import type { MenuItem } from '@/types/menu.js';
@@ -79,6 +83,7 @@ async function addAccount(host: string, user: Misskey.entities.MeDetailed, token
 export async function removeAccount(accountHost: string, id: AccountWithToken['id']) {
 	if (accountHost === host) {
 		clearNoteReactionOutboxForAccount(id);
+		void purgeAccountTimelineSnapshots(host, id);
 	}
 	const tokens = JSON.parse(JSON.stringify(store.s.accountTokens));
 	delete tokens[accountHost + '/' + id];
@@ -350,6 +355,7 @@ export async function login(token: AccountWithToken['token'], redirect?: string,
 		return;
 	}
 
+	invalidateTimelineSnapshotSession();
 	miLocalStorage.setItem('account', JSON.stringify({
 		...me,
 		token,

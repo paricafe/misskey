@@ -5,7 +5,11 @@
 
 import * as Misskey from 'misskey-js';
 import { ref } from 'vue';
-import { apiUrl } from '@@/js/config.js';
+import { apiUrl, host } from '@@/js/config.js';
+import {
+	isTimelineVisibilityMutatingEndpoint,
+	purgeAccountTimelineSnapshots,
+} from '@@/js/timeline-snapshot-cache.js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import { recordApiResponseParseFailure } from '@@/js/telemetry/index.js';
 import {
@@ -91,9 +95,15 @@ export function misskeyApi<
 				throw err;
 			}
 			if (res.status === 204) {
+				if (isTimelineVisibilityMutatingEndpoint(endpoint, payload)) {
+					void purgeAccountTimelineSnapshots(host, $i?.id ?? null);
+				}
 				return undefined as _ResT;
 			}
 			if (res.status === 200 && parsed.kind === 'json') {
+				if (isTimelineVisibilityMutatingEndpoint(endpoint, payload)) {
+					void purgeAccountTimelineSnapshots(host, $i?.id ?? null);
+				}
 				return parsed.data as _ResT;
 			}
 			if (parsed.kind === 'invalid-json') {

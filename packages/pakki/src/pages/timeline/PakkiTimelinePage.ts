@@ -7,12 +7,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import {
-	getPakkiChannelMuted, getPakkiEntityStoreGeneration, getPakkiNote, getPakkiTimelineCacheVersion,
-	ingestPakkiNotes, isPakkiChannelMuted, setPakkiChannelMuted,
+	getPakkiChannelMuted, getPakkiEntityStoreGeneration, getPakkiNote, getPakkiRawServerNote,
+	getPakkiTimelineCacheVersion, ingestPakkiNotes, isPakkiChannelMuted, setPakkiChannelMuted,
 	subscribeNoteEvents, subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
-import { cancelPakkiWarmup, enqueuePakkiWarmup, isPakkiBootManaged } from '../../core/pakki-warmup.js';
+import { cancelPakkiWarmup, enqueuePakkiWarmup, holdPakkiBootGate, isPakkiBootManaged } from '../../core/pakki-warmup.js';
+import { collectPakkiMfmAstEntriesForNotes, seedPakkiMfmParseCache } from '../../mfm/mfm-context.js';
+import { host as localHost } from '@@/js/config.js';
+import {
+	canUseTimelineSnapshotStorage,
+	captureTimelineSnapshotScope,
+	deleteTimelineSnapshotKey,
+	isEligibleTimelineSnapshotFeed,
+	isTimelineSnapshotScopeCurrent,
+	purgeAccountTimelineSnapshots,
+	readTimelineSnapshot,
+	scheduleTimelineSnapshotSave,
+} from '@@/js/timeline-snapshot-cache.js';
+import type { TimelineSnapshotScope } from '@@/js/timeline-snapshot-cache.js';
+import { isSigningOut } from '../../runtime/idb.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
@@ -756,10 +770,15 @@ function TimelinePane({
 		: (initial?.resume ? 'resumed' : (shouldDeferInitially ? 'deferred' : 'loading'));
 	const paneStatusRef = useRef(currentLifecycle);
 	paneStatusRef.current = currentLifecycle;
+	const hadResumeForKeyRef = useRef(Boolean(initial?.resume));
+	const confirmedScopeRef = useRef<TimelineSnapshotScope | null>(null);
+	const pendingScopeRef = useRef<TimelineSnapshotScope | null>(null);
+	const bgPrewarmInFlightRef = useRef(false);
 	const handlePaginatorInit = useCallback((phase: 'start' | 'success' | 'error' | 'aborted') => {
 		const key = liveRef.current.reloadKey;
 		if (phase === 'start') {
 			pendingInitVersionRef.current = getPakkiTimelineCacheVersion();
+			pendingScopeRef.current = captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
 			paneStatusRef.current = 'loading';
 			if (mountedRef.current) {
 				setPaneLifecycle({ reloadKey: key, status: 'loading' });
@@ -768,6 +787,7 @@ function TimelinePane({
 		}
 		if (!mountedRef.current) return;
 		if (phase === 'aborted') {
+			pendingScopeRef.current = null;
 			if (!liveRef.current.active && !liveRef.current.visible) {
 				paneStatusRef.current = 'deferred';
 				setPaneLifecycle({ reloadKey: key, status: 'deferred' });
@@ -780,12 +800,47 @@ function TimelinePane({
 			const nextVersion = pendingInitVersionRef.current;
 			syncedCacheVersionRef.current = Math.max(syncedCacheVersionRef.current, nextVersion);
 			setSyncedCacheVersion((prev) => Math.max(prev, nextVersion));
+			confirmedScopeRef.current = pendingScopeRef.current && isTimelineSnapshotScopeCurrent(pendingScopeRef.current, isSigningOut)
+				? pendingScopeRef.current
+				: null;
 		}
+		pendingScopeRef.current = null;
 		paneStatusRef.current = 'settled';
 		setPaneLifecycle({ reloadKey: key, status: 'settled' });
 	}, []);
+	const canAttemptSnapshot = active
+		&& feed.enabled
+		&& !hadResumeForKeyRef.current
+		&& currentLifecycle !== 'settled'
+		&& currentLifecycle !== 'resumed'
+		&& !bgPrewarmInFlightRef.current
+		&& canUseTimelineSnapshotStorage()
+		&& isEligibleTimelineSnapshotFeed(feed.key, signedIn);
+	const filterSig = `${feed.filter.withRenotes ? 1 : 0}|${feed.filter.withReplies ? 1 : 0}|${feed.filter.onlyFiles ? 1 : 0}`;
+	const snapshotHydratedRef = useRef(false);
+	const snapshotStartedRef = useRef<string | null>(null);
+	const snapshotRunTokenRef = useRef(0);
+	const releaseSnapshotHoldRef = useRef<(() => void) | null>(null);
+	const snapshotCheckingRef = useRef(canAttemptSnapshot);
+	if (prevReloadKeyRef.current !== reloadKey) {
+		prevReloadKeyRef.current = reloadKey;
+		requestedCacheVersionRef.current = cacheVersion;
+		hadResumeForKeyRef.current = Boolean(initial?.resume);
+		confirmedScopeRef.current = null;
+		pendingScopeRef.current = null;
+		snapshotStartedRef.current = null;
+		snapshotHydratedRef.current = false;
+		snapshotCheckingRef.current = active
+			&& feed.enabled
+			&& !initial?.resume
+			&& currentLifecycle !== 'settled'
+			&& currentLifecycle !== 'resumed'
+			&& !bgPrewarmInFlightRef.current
+			&& canUseTimelineSnapshotStorage()
+			&& isEligibleTimelineSnapshotFeed(feed.key, signedIn);
+	}
 	const canForegroundLoad = active || visible || Boolean(initial?.resume);
-	const paginatorEnabled = feed.enabled && (canForegroundLoad || currentLifecycle !== 'deferred');
+	const paginatorEnabled = feed.enabled && !snapshotCheckingRef.current && (canForegroundLoad || currentLifecycle !== 'deferred');
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: feed.endpoint,
 		params: feed.apiParams,
@@ -802,8 +857,45 @@ function TimelinePane({
 	paginatorRef.current = paginator;
 	const preview = (paginator.fetching || currentLifecycle === 'deferred') ? initial?.preview : null;
 
+	const persistSnapshotNow = useCallback((
+		itemsOverride?: readonly Misskey.entities.Note[],
+		canFetchOlderOverride?: boolean,
+		rawOldestOverride?: string | null,
+	) => {
+		if (!canUseTimelineSnapshotStorage()) return;
+		const { feed: activeFeed, signedIn: isSignedIn } = liveRef.current;
+		if (!isEligibleTimelineSnapshotFeed(activeFeed.key, isSignedIn)) return;
+		if (paginatorRef.current.error) return;
+		const scope = confirmedScopeRef.current;
+		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
+		const filterSigNow = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
+		const curItems = itemsOverride ?? paginatorRef.current.items;
+		if (curItems.length === 0 && (itemsOverride !== undefined || !paginatorRef.current.hasStagedGapPage?.())) {
+			void deleteTimelineSnapshotKey({
+				scope,
+				feedKey: activeFeed.key,
+				filterSig: filterSigNow,
+				isSigningOut,
+			});
+			return;
+		}
+		if (itemsOverride === undefined && (paginatorRef.current.hasStagedGapPage?.() || paginatorRef.current.aheadQueueCount > 0)) return;
+		const rawNotes = curItems.map((note) => getPakkiRawServerNote(note.id) ?? note);
+		const mfmAsts = collectPakkiMfmAstEntriesForNotes(rawNotes);
+		scheduleTimelineSnapshotSave({
+			scope,
+			feedKey: activeFeed.key,
+			filterSig: filterSigNow,
+			notes: rawNotes,
+			canFetchOlder: canFetchOlderOverride ?? paginatorRef.current.canFetchOlder,
+			rawOldestCursor: rawOldestOverride ?? paginatorRef.current.rawOldestCursor ?? rawNotes.at(-1)?.id ?? null,
+			mfmAsts,
+			useRecordedBaselines: false,
+			isSigningOut,
+		});
+	}, []);
+
 	const bgPrewarmId = `pakki:tl-prewarm:${reloadKey}`;
-	const bgPrewarmInFlightRef = useRef(false);
 
 	useEffect(() => {
 		if (!isPakkiBootManaged() || !feed.enabled || active || visible || initial?.resume || feed.kind === 'global') {
@@ -870,7 +962,7 @@ function TimelinePane({
 		savedFeeds.delete(reloadKey);
 		return () => {
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery, fetching, error } = paginatorRef.current;
-			if (syncedCacheVersionRef.current !== getPakkiTimelineCacheVersion() || fetching || error || !items.length) return;
+			if (syncedCacheVersionRef.current !== getPakkiTimelineCacheVersion() || fetching || error || !items.length || paginatorRef.current.hasStagedGapPage?.()) return;
 			savedFeeds.set(reloadKey, {
 				history, cacheVersion: syncedCacheVersionRef.current, list: listSnapshot.current, expandedThreads,
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery },
@@ -886,6 +978,12 @@ function TimelinePane({
 	const isCacheStale = syncedCacheVersion < cacheVersion;
 
 	useEffect(() => {
+		if (!active || !feed.enabled || snapshotCheckingRef.current || paginator.fetching || paginator.error || paginator.items.length === 0) return;
+		if (!canUseTimelineSnapshotStorage() || !isEligibleTimelineSnapshotFeed(feed.key, signedIn)) return;
+		persistSnapshotNow();
+	}, [active, feed.enabled, feed.key, paginator.canFetchOlder, paginator.error, paginator.fetching, paginator.items, persistSnapshotNow, signedIn]);
+
+	useEffect(() => {
 		if (paginator.fetching) return;
 		if (feed.enabled && currentLifecycle !== 'settled' && currentLifecycle !== 'resumed') return;
 		onReady(feed.key, true);
@@ -897,6 +995,8 @@ function TimelinePane({
 	const { paused, atTop, recover, syncing, show } = usePakkiTimelineRecovery(
 		timelineContainerRef, paginatorRef, active && feed.enabled, realtimeMode, reloadKey, snapshotAnimation,
 	);
+	const recoveryCallbacksRef = useRef({ atTop, paused });
+	recoveryCallbacksRef.current = { atTop, paused };
 
 	const catchUp = useCallback((keepPosition = false) => {
 		const cur = paginatorRef.current;
@@ -912,7 +1012,112 @@ function TimelinePane({
 	}, [atTop, paused]);
 
 	useEffect(() => {
-		if (!active || !feed.enabled) return;
+		const token = ++snapshotRunTokenRef.current;
+		return () => {
+			if (snapshotRunTokenRef.current === token) {
+				snapshotRunTokenRef.current += 1;
+			}
+			releaseSnapshotHoldRef.current?.();
+			releaseSnapshotHoldRef.current = null;
+		};
+	}, [reloadKey]);
+
+	useEffect(() => {
+		if (
+			!active
+			|| !feed.enabled
+			|| snapshotStartedRef.current === reloadKey
+			|| hadResumeForKeyRef.current
+			|| paneStatusRef.current === 'settled'
+			|| paneStatusRef.current === 'resumed'
+			|| bgPrewarmInFlightRef.current
+			|| !canUseTimelineSnapshotStorage()
+			|| !isEligibleTimelineSnapshotFeed(feed.key, signedIn)
+		) {
+			return;
+		}
+		snapshotStartedRef.current = reloadKey;
+		const runToken = snapshotRunTokenRef.current;
+		const isCancelled = () => !mountedRef.current || snapshotRunTokenRef.current !== runToken || liveRef.current.reloadKey !== reloadKey;
+		const scope = captureTimelineSnapshotScope(localHost, currentUserId || null);
+		const releaseHold = holdPakkiBootGate(`timeline:snapshot-catchup:${feed.key}`);
+		releaseSnapshotHoldRef.current = releaseHold;
+		void (async () => {
+			try {
+				const snapshot = await readTimelineSnapshot({
+					scope,
+					feedKey: feed.key,
+					filterSig,
+					isSigningOut,
+				});
+				if (
+					isCancelled()
+					|| hadResumeForKeyRef.current
+					|| paneStatusRef.current === 'settled'
+					|| paneStatusRef.current === 'resumed'
+					|| bgPrewarmInFlightRef.current
+				) {
+					return;
+				}
+				if (snapshot && isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
+					if (liveRef.current.active) {
+						snapshotHydratedRef.current = true;
+					}
+					seedPakkiMfmParseCache(snapshot.mfmAsts);
+					ingestPakkiNotes(snapshot.notes);
+					const restored = snapshot.notes.map((item) => getPakkiNote(item.id) ?? item);
+					paginatorRef.current.hydrateFromSnapshot?.(restored, {
+						canFetchOlder: snapshot.canFetchOlder,
+						rawOldestCursor: snapshot.rawOldestCursor,
+					});
+					snapshotCheckingRef.current = false;
+					confirmedScopeRef.current = null;
+					const curVer = getPakkiTimelineCacheVersion();
+					syncedCacheVersionRef.current = Math.max(syncedCacheVersionRef.current, curVer);
+					setSyncedCacheVersion((prev) => Math.max(prev, curVer));
+					paneStatusRef.current = 'settled';
+					setPaneLifecycle({ reloadKey, status: 'settled' });
+					await paginatorRef.current.catchUpFromSnapshot?.({
+						atTopAtCommit: () => liveRef.current.active && recoveryCallbacksRef.current.atTop() && !recoveryCallbacksRef.current.paused(),
+						onAuthError: () => {
+							confirmedScopeRef.current = null;
+							void purgeAccountTimelineSnapshots(localHost, scope.accountId);
+						},
+						onReconciled: (items, canFetchOlder, rawOldestCursor) => {
+							if (isCancelled() || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
+							confirmedScopeRef.current = scope;
+							persistSnapshotNow(items, canFetchOlder, rawOldestCursor);
+						},
+					});
+					return;
+				}
+				snapshotCheckingRef.current = false;
+				if (!paginatorRef.current.fetching) {
+					await paginatorRef.current.init({ skipNextAutoInit: true, preserveLiveItems: true });
+					if (!isCancelled() && isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
+						persistSnapshotNow();
+					}
+				}
+			} finally {
+				snapshotCheckingRef.current = false;
+				if (releaseSnapshotHoldRef.current === releaseHold) {
+					releaseSnapshotHoldRef.current = null;
+				}
+				releaseHold();
+			}
+		})();
+	}, [active, currentUserId, feed.enabled, feed.key, filterSig, persistSnapshotNow, reloadKey, signedIn]);
+
+	useEffect(() => {
+		if (!active || !feed.enabled) {
+			snapshotHydratedRef.current = false;
+			return;
+		}
+		if (snapshotCheckingRef.current || snapshotHydratedRef.current) {
+			snapshotHydratedRef.current = false;
+			returning.current = false;
+			return;
+		}
 		if (syncedCacheVersionRef.current < getPakkiTimelineCacheVersion()) {
 			returning.current = false;
 			return;
@@ -926,6 +1131,7 @@ function TimelinePane({
 		if (syncedCacheVersionRef.current >= cacheVersion) return;
 		if (requestedCacheVersionRef.current >= cacheVersion && paginatorRef.current.fetching) return;
 		requestedCacheVersionRef.current = cacheVersion;
+		confirmedScopeRef.current = null;
 		setInitial(null);
 		void paginatorRef.current.reload();
 	}, [active, cacheVersion, feed.enabled, reloadKey]);

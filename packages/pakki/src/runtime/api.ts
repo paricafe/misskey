@@ -71,42 +71,10 @@ export class PakkiApiError extends Error {
 
 const NESTED_NOTE_KEYS = ['createdNote', 'updatedNote', 'note', 'relatedNote'] as const;
 
-const TIMELINE_VISIBILITY_MUTATION_ENDPOINTS = new Set([
-	'mute/create',
-	'mute/delete',
-	'renote-mute/create',
-	'renote-mute/delete',
-	'blocking/create',
-	'blocking/delete',
-	'following/create',
-	'following/delete',
-	'followers/invalidate',
-	'users/lists/push',
-	'users/lists/pull',
-	'users/lists/delete',
-	'antennas/update',
-	'antennas/delete',
-	'channels/follow',
-	'channels/unfollow',
-	'channels/mute/create',
-	'channels/mute/delete',
-]);
-
-const I_UPDATE_TIMELINE_VISIBILITY_FIELDS = [
-	'mutedWords',
-	'hardMutedWords',
-	'mutedInstances',
-	'injectFeaturedNote',
-	'makeNotesFollowersOnlyBefore',
-	'makeNotesHiddenBefore',
-] as const;
+import { isTimelineVisibilityMutatingEndpoint } from '@@/js/timeline-snapshot-cache.js';
 
 export function shouldInvalidatePakkiTimelineCache(endpoint: string, params: Record<string, unknown>): boolean {
-	if (TIMELINE_VISIBILITY_MUTATION_ENDPOINTS.has(endpoint)) return true;
-	if (endpoint === 'i/update') {
-		return I_UPDATE_TIMELINE_VISIBILITY_FIELDS.some((field) => params[field] !== undefined);
-	}
-	return false;
+	return isTimelineVisibilityMutatingEndpoint(endpoint, params);
 }
 
 export { isMisskeyNoteEntity } from '@/core/entity-store.js';
