@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template #icon><i class="ti ti-hash"></i></template>
 	<template #header>{{ i18n.ts._widgets.trends }}</template>
 
-	<div class="wbrkwala">
+	<div ref="rootEl" class="wbrkwala">
 		<MkLoading v-if="fetching"/>
 		<TransitionGroup v-else tag="div" :name="prefer.s.animation ? 'chart' : ''" class="tags">
 			<div v-for="stat in stats" :key="stat.tag">
@@ -24,8 +24,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { getCurrentInstance, onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import * as Misskey from 'misskey-js';
+import { host } from '@@/js/config.js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useWidgetPropsManager } from './widget.js';
 import type { WidgetComponentEmits, WidgetComponentExpose, WidgetComponentProps } from './widget.js';
@@ -33,7 +34,8 @@ import type { FormWithDefault, GetFormResultType } from '@/utility/form.js';
 import MkContainer from '@/components/MkContainer.vue';
 import MkMiniChart from '@/components/MkMiniChart.vue';
 import { misskeyApiGet } from '@/utility/misskey-api.js';
-import { cancelFrontendWarmup, enqueueFrontendWarmup } from '@/utility/route-warmup.js';
+import { onFrontendBootSettled } from '@/utility/route-warmup.js';
+import { readCachedWidgetTrends, writeCachedWidgetTrends } from '@/utility/widget-swr-cache.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 
@@ -58,44 +60,77 @@ const { widgetProps, configure } = useWidgetPropsManager(name,
 	emit,
 );
 
-const stats = ref<Misskey.entities.HashtagsTrendResponse>([]);
-const fetching = ref(true);
-const warmupTaskId = `widget:trends:${props.widget?.id ?? getCurrentInstance()?.uid ?? 'default'}`;
+const rootEl = ref<HTMLElement | null>(null);
+const cachedTrends = readCachedWidgetTrends(host);
+const stats = ref<Misskey.entities.HashtagsTrendResponse>(cachedTrends ?? []);
+const fetching = ref(cachedTrends == null);
 
 let unmounted = false;
+let detachBootSettled: (() => void) | null = null;
+let waitingResize = false;
 
-const fetch = () => {
-	misskeyApiGet('hashtags/trend', {}, { priority: 'low', silent: true }).then(res => {
+function isWidgetVisible(): boolean {
+	const el = rootEl.value;
+	if (!el || !el.isConnected) return false;
+	let cur: HTMLElement | null = el;
+	while (cur) {
+		const style = window.getComputedStyle(cur);
+		if (style.display === 'none' || style.visibility === 'hidden') return false;
+		cur = cur.parentElement;
+	}
+	return true;
+}
+
+const fetchTrends = () => {
+	return misskeyApiGet('hashtags/trend', {}, { silent: true }).then(res => {
 		if (unmounted) return;
 		stats.value = res;
 		fetching.value = false;
-	}).catch(() => {});
+		writeCachedWidgetTrends(host, res);
+	}).catch(() => {
+		if (unmounted) return;
+		fetching.value = false;
+	});
+};
+
+const onResizeCheckVisible = () => {
+	if (!waitingResize || unmounted) return;
+	if (!isWidgetVisible()) return;
+	waitingResize = false;
+	window.removeEventListener('resize', onResizeCheckVisible);
+	void fetchTrends();
+};
+
+const startInitialFetchWhenVisible = () => {
+	if (unmounted) return;
+	if (isWidgetVisible()) {
+		void fetchTrends();
+		return;
+	}
+	if (!waitingResize) {
+		waitingResize = true;
+		window.addEventListener('resize', onResizeCheckVisible, { passive: true });
+	}
 };
 
 onMounted(() => {
-	enqueueFrontendWarmup({
-		id: warmupTaskId,
-		group: 'boot:widgets',
-		lane: 'idle',
-		priority: 2,
-		mode: 'repeatable',
-		resource: 'network',
-		allowOnSaveData: false,
-		run: async (signal) => {
-			const res = await misskeyApiGet('hashtags/trend', {}, { priority: 'low', silent: true });
-			if (unmounted || signal.aborted) return;
-			stats.value = res;
-			fetching.value = false;
-		},
-	});
+	detachBootSettled = onFrontendBootSettled(startInitialFetchWhenVisible);
 });
 
 onUnmounted(() => {
 	unmounted = true;
-	cancelFrontendWarmup(warmupTaskId);
+	detachBootSettled?.();
+	detachBootSettled = null;
+	if (waitingResize) {
+		waitingResize = false;
+		window.removeEventListener('resize', onResizeCheckVisible);
+	}
 });
 
-useInterval(fetch, 1000 * 60, {
+useInterval(() => {
+	if (unmounted || !isWidgetVisible()) return;
+	void fetchTrends();
+}, 1000 * 60, {
 	immediate: false,
 	afterMounted: true,
 });

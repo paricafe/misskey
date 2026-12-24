@@ -215,6 +215,14 @@ export function markPakkiBootSettled(): void {
 	getScheduler().markBootSettled();
 }
 
+export function onPakkiBootSettled(listener: () => void): () => void {
+	if (!bootManaged || !activeScheduler || !activeScheduler.isBootGatePending()) {
+		listener();
+		return () => {};
+	}
+	return activeScheduler.onBootSettled(listener);
+}
+
 export function isPakkiBootGatePending(): boolean {
 	return activeScheduler?.isBootGatePending() ?? false;
 }

@@ -19,6 +19,7 @@ import {
 
 vi.mock('@/utility/misskey-api.js', () => ({
 	misskeyApi: vi.fn(),
+	pendingApiRequestsCount: { value: 0 },
 }));
 
 type Note = Misskey.entities.Note;

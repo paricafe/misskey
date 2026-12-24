@@ -223,6 +223,14 @@ export function markFrontendBootSettled(): void {
 	getScheduler().markBootSettled();
 }
 
+export function onFrontendBootSettled(listener: () => void): () => void {
+	if (!activeScheduler || !activeScheduler.isBootGatePending()) {
+		listener();
+		return () => {};
+	}
+	return activeScheduler.onBootSettled(listener);
+}
+
 export function isFrontendBootSettled(): boolean {
 	return activeScheduler?.isBootSettled() ?? false;
 }

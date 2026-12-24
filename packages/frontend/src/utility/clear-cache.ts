@@ -12,6 +12,7 @@ import { fetchCustomEmojis } from '@/custom-emojis.js';
 import { fetchInstance } from '@/instance.js';
 import { clearAppliedThemeCache } from '@/theme.js';
 import { clearAllTimelineSnapshots } from '@@/js/timeline-snapshot-cache.js';
+import { clearAllWidgetSwrCaches } from '@/utility/widget-swr-cache.js';
 
 async function clearSwCache(): Promise<void> {
 	if (!('serviceWorker' in navigator)) return;
@@ -38,6 +39,7 @@ export async function clearCache() {
 	miLocalStorage.removeItem('emojis');
 	miLocalStorage.removeItem('lastEmojisFetchedAt');
 	clearAppliedThemeCache();
+	clearAllWidgetSwrCaches();
 	await Promise.all([
 		del('emojis').catch(() => {}),
 		del('lastEmojisFetchedAt').catch(() => {}),

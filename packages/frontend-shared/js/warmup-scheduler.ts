@@ -55,6 +55,7 @@ export type WarmupScheduler = {
 	armBootGate: (fallbackTimeoutMs?: number) => void;
 	holdBootGate: (id: string) => () => void;
 	markBootSettled: () => void;
+	onBootSettled: (listener: () => void) => () => void;
 	isBootSettled: () => boolean;
 	isBootGatePending: () => boolean;
 	notifyStateChanged: () => void;
@@ -284,6 +285,19 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 	let bootReady = initialDelayMs <= 0;
 	let bootTimerId: number | null = null;
 	const bootGateHolds = new Set<string>();
+	const bootSettledListeners = new Set<() => void>();
+
+	const flushBootSettledListeners = () => {
+		if (bootSettledListeners.size === 0) return;
+		const listeners = [...bootSettledListeners];
+		bootSettledListeners.clear();
+		for (const listener of listeners) {
+			try {
+				listener();
+			} catch {
+			}
+		}
+	};
 
 	let intentInFlight = 0;
 	let idleNetworkInFlight = false;
@@ -938,6 +952,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 					bootSettled = true;
 					bootReady = true;
 					clearBootTimer();
+					flushBootSettledListeners();
 					scheduleAll();
 				}
 			};
@@ -952,7 +967,20 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			bootSettled = true;
 			bootReady = true;
 			clearBootTimer();
+			flushBootSettledListeners();
 			scheduleAll();
+		},
+
+		onBootSettled(listener) {
+			if (disposed) return () => {};
+			if (!this.isBootGatePending()) {
+				listener();
+				return () => {};
+			}
+			bootSettledListeners.add(listener);
+			return () => {
+				bootSettledListeners.delete(listener);
+			};
 		},
 
 		isBootSettled() {
@@ -975,6 +1003,7 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			if (disposed) return;
 			disposed = true;
 			bootGateHolds.clear();
+			bootSettledListeners.clear();
 			bootSettleRequested = false;
 			clearBootTimer();
 			clearIdleSchedules();

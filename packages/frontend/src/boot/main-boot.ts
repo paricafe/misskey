@@ -40,6 +40,7 @@ import {
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
+import { preloadWidgetComponents } from '@/widgets/index.js';
 import {
 	armFrontendBootGate,
 	enqueueFrontendWarmup,
@@ -101,6 +102,10 @@ export async function mainBoot() {
 			useSimpleUiForNonRootPages: Boolean(prefer.s['deck.useSimpleUiForNonRootPages']),
 		});
 		bootedUiStyle = uiStyle;
+		if (uiStyle === 'default' && window.innerWidth >= 1100) {
+			void import('@/ui/_common_/widgets.vue').catch(() => null);
+			preloadWidgetComponents(prefer.s.widgets.filter(w => w.place !== 'left').map(w => w.name));
+		}
 		const timelineReady = $i && uiStyle !== 'deck' && ['/', '/timeline'].includes(window.location.pathname)
 			? (prefetched.timelineChunkPromise ?? import('@/pages/timeline.vue').catch(() => {}))
 			: Promise.resolve();

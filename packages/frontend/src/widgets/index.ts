@@ -4,39 +4,7 @@
  */
 
 import { defineAsyncComponent } from 'vue';
-import type { App } from 'vue';
-
-export default function(app: App) {
-	app.component('WidgetProfile', defineAsyncComponent(() => import('./WidgetProfile.vue')));
-	app.component('WidgetInstanceInfo', defineAsyncComponent(() => import('./WidgetInstanceInfo.vue')));
-	app.component('WidgetMemo', defineAsyncComponent(() => import('./WidgetMemo.vue')));
-	app.component('WidgetNotifications', defineAsyncComponent(() => import('./WidgetNotifications.vue')));
-	app.component('WidgetTimeline', defineAsyncComponent(() => import('./WidgetTimeline.vue')));
-	app.component('WidgetCalendar', defineAsyncComponent(() => import('./WidgetCalendar.vue')));
-	app.component('WidgetRss', defineAsyncComponent(() => import('./WidgetRss.vue')));
-	app.component('WidgetRssTicker', defineAsyncComponent(() => import('./WidgetRssTicker.vue')));
-	app.component('WidgetTrends', defineAsyncComponent(() => import('./WidgetTrends.vue')));
-	app.component('WidgetClock', defineAsyncComponent(() => import('./WidgetClock.vue')));
-	app.component('WidgetActivity', defineAsyncComponent(() => import('./WidgetActivity.vue')));
-	app.component('WidgetPhotos', defineAsyncComponent(() => import('./WidgetPhotos.vue')));
-	app.component('WidgetDigitalClock', defineAsyncComponent(() => import('./WidgetDigitalClock.vue')));
-	app.component('WidgetUnixClock', defineAsyncComponent(() => import('./WidgetUnixClock.vue')));
-	app.component('WidgetFederation', defineAsyncComponent(() => import('./WidgetFederation.vue')));
-	app.component('WidgetPostForm', defineAsyncComponent(() => import('./WidgetPostForm.vue')));
-	app.component('WidgetSlideshow', defineAsyncComponent(() => import('./WidgetSlideshow.vue')));
-	app.component('WidgetServerMetric', defineAsyncComponent(() => import('./server-metric/index.vue')));
-	app.component('WidgetOnlineUsers', defineAsyncComponent(() => import('./WidgetOnlineUsers.vue')));
-	app.component('WidgetJobQueue', defineAsyncComponent(() => import('./WidgetJobQueue.vue')));
-	app.component('WidgetInstanceCloud', defineAsyncComponent(() => import('./WidgetInstanceCloud.vue')));
-	app.component('WidgetButton', defineAsyncComponent(() => import('./WidgetButton.vue')));
-	app.component('WidgetAiscript', defineAsyncComponent(() => import('./WidgetAiscript.vue')));
-	app.component('WidgetAiscriptApp', defineAsyncComponent(() => import('./WidgetAiscriptApp.vue')));
-	app.component('WidgetAichan', defineAsyncComponent(() => import('./WidgetAichan.vue')));
-	app.component('WidgetUserList', defineAsyncComponent(() => import('./WidgetUserList.vue')));
-	app.component('WidgetClicker', defineAsyncComponent(() => import('./WidgetClicker.vue')));
-	app.component('WidgetBirthdayFollowings', defineAsyncComponent(() => import('./WidgetBirthdayFollowings.vue')));
-	app.component('WidgetChat', defineAsyncComponent(() => import('./WidgetChat.vue')));
-}
+import type { App, Component } from 'vue';
 
 export const federationWidgets = [
 	'federation',
@@ -76,3 +44,55 @@ export const widgets = [
 ] as const;
 
 export type WidgetName = typeof widgets[number];
+
+type WidgetRegistryEntry = {
+	componentName: string;
+	load: () => Promise<{ default: Component }>;
+};
+
+const WIDGET_REGISTRY: Record<WidgetName, WidgetRegistryEntry> = {
+	profile: { componentName: 'WidgetProfile', load: () => import('./WidgetProfile.vue') },
+	instanceInfo: { componentName: 'WidgetInstanceInfo', load: () => import('./WidgetInstanceInfo.vue') },
+	memo: { componentName: 'WidgetMemo', load: () => import('./WidgetMemo.vue') },
+	notifications: { componentName: 'WidgetNotifications', load: () => import('./WidgetNotifications.vue') },
+	timeline: { componentName: 'WidgetTimeline', load: () => import('./WidgetTimeline.vue') },
+	calendar: { componentName: 'WidgetCalendar', load: () => import('./WidgetCalendar.vue') },
+	rss: { componentName: 'WidgetRss', load: () => import('./WidgetRss.vue') },
+	rssTicker: { componentName: 'WidgetRssTicker', load: () => import('./WidgetRssTicker.vue') },
+	trends: { componentName: 'WidgetTrends', load: () => import('./WidgetTrends.vue') },
+	clock: { componentName: 'WidgetClock', load: () => import('./WidgetClock.vue') },
+	activity: { componentName: 'WidgetActivity', load: () => import('./WidgetActivity.vue') },
+	photos: { componentName: 'WidgetPhotos', load: () => import('./WidgetPhotos.vue') },
+	digitalClock: { componentName: 'WidgetDigitalClock', load: () => import('./WidgetDigitalClock.vue') },
+	unixClock: { componentName: 'WidgetUnixClock', load: () => import('./WidgetUnixClock.vue') },
+	federation: { componentName: 'WidgetFederation', load: () => import('./WidgetFederation.vue') },
+	postForm: { componentName: 'WidgetPostForm', load: () => import('./WidgetPostForm.vue') },
+	slideshow: { componentName: 'WidgetSlideshow', load: () => import('./WidgetSlideshow.vue') },
+	serverMetric: { componentName: 'WidgetServerMetric', load: () => import('./server-metric/index.vue') },
+	onlineUsers: { componentName: 'WidgetOnlineUsers', load: () => import('./WidgetOnlineUsers.vue') },
+	jobQueue: { componentName: 'WidgetJobQueue', load: () => import('./WidgetJobQueue.vue') },
+	instanceCloud: { componentName: 'WidgetInstanceCloud', load: () => import('./WidgetInstanceCloud.vue') },
+	button: { componentName: 'WidgetButton', load: () => import('./WidgetButton.vue') },
+	aiscript: { componentName: 'WidgetAiscript', load: () => import('./WidgetAiscript.vue') },
+	aiscriptApp: { componentName: 'WidgetAiscriptApp', load: () => import('./WidgetAiscriptApp.vue') },
+	aichan: { componentName: 'WidgetAichan', load: () => import('./WidgetAichan.vue') },
+	userList: { componentName: 'WidgetUserList', load: () => import('./WidgetUserList.vue') },
+	clicker: { componentName: 'WidgetClicker', load: () => import('./WidgetClicker.vue') },
+	birthdayFollowings: { componentName: 'WidgetBirthdayFollowings', load: () => import('./WidgetBirthdayFollowings.vue') },
+	chat: { componentName: 'WidgetChat', load: () => import('./WidgetChat.vue') },
+};
+
+export function preloadWidgetComponents(names: readonly string[]): void {
+	const seen = new Set<string>();
+	for (const name of names) {
+		if (seen.has(name) || !Object.hasOwn(WIDGET_REGISTRY, name)) continue;
+		seen.add(name);
+		void WIDGET_REGISTRY[name as WidgetName].load().catch(() => null);
+	}
+}
+
+export default function(app: App) {
+	for (const entry of Object.values(WIDGET_REGISTRY)) {
+		app.component(entry.componentName, defineAsyncComponent(entry.load));
+	}
+}

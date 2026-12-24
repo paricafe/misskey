@@ -198,9 +198,14 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	searchQuery: Ref<null | string>;
 	order: Ref<'newest' | 'oldest'>;
 
-	init(options?: { background?: boolean; preserveLiveItems?: boolean }): Promise<void>;
+	init(options?: { background?: boolean; silent?: boolean; preserveLiveItems?: boolean }): Promise<void>;
 	reload(): Promise<void>;
-	softReload(options?: { background?: boolean }): Promise<boolean | void>;
+	softReload(options?: {
+		background?: boolean;
+		silent?: boolean;
+		preserveLiveItems?: boolean;
+		onAuthError?: (status: 401 | 403) => void;
+	}): Promise<boolean | void>;
 	fetchOlder(): Promise<void>;
 	fetchNewer(options?: FetchNewerOptions): Promise<void>;
 	trim(trigger?: boolean): void;
@@ -212,6 +217,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	removeItem(id: string): void;
 	updateItem(id: string, updater: (item: _T) => _T): void;
 	cancelPending?(): void;
+	clear?(): void;
 	dispose?(): void;
 	canSpeculativePrefetchOlder?(): boolean;
 	prefetchOlder?(): void;
@@ -608,7 +614,7 @@ export class Paginator<
 		this.cursorCore.syncTailCursor(oldest);
 	}
 
-	public async init(options?: { background?: boolean; preserveLiveItems?: boolean }): Promise<void> {
+	public async init(options?: { background?: boolean; silent?: boolean; preserveLiveItems?: boolean }): Promise<void> {
 		const earlyLive = options?.preserveLiveItems
 			? [...this.items.value, ...this.aheadQueue]
 			: [];
@@ -639,7 +645,11 @@ export class Paginator<
 		this.fetching.value = true;
 
 		const data = this.buildInitialRequestData();
-		const requestOptions = options?.background ? { silent: true, priority: 'low' as const } : undefined;
+		const requestOptions = options?.background
+			? { silent: true, priority: 'low' as const }
+			: options?.silent
+				? { silent: true }
+				: undefined;
 
 		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions).catch(() => null)) as T[] | null;
 
@@ -682,18 +692,22 @@ export class Paginator<
 		return this.init();
 	}
 
-	public async softReload(options?: { background?: boolean }): Promise<boolean> {
+	public async softReload(options?: {
+		background?: boolean;
+		silent?: boolean;
+		preserveLiveItems?: boolean;
+		onAuthError?: (status: 401 | 403) => void;
+	}): Promise<boolean> {
 		if (this.items.value.length === 0) {
 			const expectedGen = this.requestGeneration + 1;
 			await this.init(options);
 			return this.lastCommittedGeneration === expectedGen;
 		}
 
+		const staleSnapshotIds = new Set(this.hydratedIds ?? []);
 		this.clearPrefetchedOlder();
 		this.stagedGapPage = null;
 		this.onStagedGapReleased = null;
-		this.hydratedCeilingId = null;
-		this.hydratedIds = null;
 		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
 		this.cursorCore.bumpEpoch();
@@ -705,9 +719,25 @@ export class Paginator<
 		this.refreshing.value = true;
 
 		const data = this.buildInitialRequestData();
-		const requestOptions = options?.background ? { silent: true, priority: 'low' as const } : undefined;
+		const requestOptions = options?.background
+			? { silent: true, priority: 'low' as const }
+			: options?.silent
+				? { silent: true }
+				: undefined;
 
-		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions).catch(() => null)) as T[] | null;
+		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions).catch((err) => {
+			if (generation === this.requestGeneration) {
+				const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
+					? (err as { httpStatus?: unknown }).httpStatus
+					: undefined;
+				if (httpStatus === 401 || httpStatus === 403) {
+					this.hydratedCeilingId = null;
+					this.hydratedIds = null;
+					options?.onAuthError?.(httpStatus);
+				}
+			}
+			return null;
+		})) as T[] | null;
 
 		if (generation !== this.requestGeneration) return false;
 
@@ -715,6 +745,9 @@ export class Paginator<
 			this.refreshing.value = false;
 			return false;
 		}
+
+		this.hydratedCeilingId = null;
+		this.hydratedIds = null;
 
 		if ((this.initialId || this.initialDate) && this.initialDirection === 'newer') {
 			apiRes.reverse();
@@ -725,16 +758,42 @@ export class Paginator<
 			if (i === 3) item._shouldInsertAd_ = true;
 		}
 
-		this.aheadQueue = [];
-		this.sortQueueById = false;
-		this.aheadIds.clear();
-		this.queuedAheadItemsCount.value = 0;
+		const canMergeLive = Boolean(options?.preserveLiveItems) && !this.offsetMode && this.initialDirection === 'older' && this.order.value === 'newest';
+		const newestFetchedId = canMergeLive && apiRes.length > 0
+			? apiRes.reduce((max, item) => (item.id > max ? item.id : max), apiRes[0]!.id)
+			: null;
+		const liveVisible = canMergeLive
+			? this.items.value.filter((item) => !staleSnapshotIds.has(item.id) && (newestFetchedId == null || item.id > newestFetchedId))
+			: [];
+		const liveQueue = canMergeLive
+			? this.aheadQueue.filter((item) => !staleSnapshotIds.has(item.id) && (newestFetchedId == null || item.id > newestFetchedId))
+			: [];
+
 		this.itemIds.clear();
-		const uniqueItems = filterUniqueNewItems(apiRes, this.itemIds);
+		const mergedInput = liveVisible.length > 0
+			? [...liveVisible, ...apiRes].sort(newestFirst)
+			: apiRes;
+		const uniqueItems = filterUniqueNewItems(mergedInput, this.itemIds);
 		for (let i = 0; i < uniqueItems.length; i++) {
 			this.itemIds.add(uniqueItems[i].id);
 		}
 		this.items.value = uniqueItems;
+
+		this.aheadIds.clear();
+		if (liveQueue.length > 0) {
+			const uniqueQueue = filterUniqueNewItems(liveQueue, this.itemIds).sort(newestFirst);
+			this.aheadQueue = uniqueQueue;
+			for (let i = 0; i < uniqueQueue.length; i++) {
+				this.aheadIds.add(uniqueQueue[i].id);
+			}
+			this.sortQueueById = uniqueQueue.length > 0;
+			this.queuedAheadItemsCount.value = uniqueQueue.length;
+		} else {
+			this.aheadQueue = [];
+			this.sortQueueById = false;
+			this.queuedAheadItemsCount.value = 0;
+		}
+		this.cursorCore.reset();
 		this.syncInitialRawCursors(apiRes);
 		this.updateInitialCanFetch(apiRes.length, this.limit ?? FIRST_FETCH_LIMIT);
 
@@ -1322,6 +1381,16 @@ export class Paginator<
 		this.sortQueueById = false;
 		this.aheadIds.clear();
 		this.queuedAheadItemsCount.value = 0;
+	}
+
+	public clear(): void {
+		this.cancelPending();
+		this.items.value = [];
+		this.itemIds.clear();
+		this.cursorCore.reset();
+		this.canFetchOlder.value = false;
+		this.canFetchNewer.value = false;
+		if (this.useShallowRef) triggerRef(this.items);
 	}
 
 	public dispose(): void {

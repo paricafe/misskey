@@ -45,6 +45,7 @@ import {
 	enqueueFrontendChunkedCpu,
 	enqueueFrontendWarmup,
 	holdFrontendBootGate,
+	markFrontendBootSettled,
 } from '@/utility/route-warmup.js';
 
 export type TimelineCacheSrc = BasicTimelineType | `list:${string}`;
@@ -366,6 +367,9 @@ export class TimelineCacheEntry {
 				} else {
 					this.loadedSnapshotScope = null;
 				}
+				if (!options?.background && this.isActive.value) {
+					markFrontendBootSettled();
+				}
 			}).finally(() => {
 				if (this.initPromise === holder.run) {
 					this.initPromise = null;
@@ -434,6 +438,9 @@ export class TimelineCacheEntry {
 				}
 			} finally {
 				releaseHold();
+				if (!this.disposed && this.isActive.value) {
+					markFrontendBootSettled();
+				}
 			}
 		})().finally(() => {
 			if (this.initPromise === holder.run) {

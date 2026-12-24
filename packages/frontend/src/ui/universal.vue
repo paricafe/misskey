@@ -33,7 +33,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, provide, onMounted, computed, ref } from 'vue';
+import { defineAsyncComponent, provide, onBeforeUnmount, onMounted, computed, ref, watch } from 'vue';
 import { instanceName } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import XCommon from './_common_/common.vue';
@@ -53,6 +53,7 @@ import { deviceKind } from '@/utility/device-kind.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { mainRouter } from '@/router.js';
 import { prefer } from '@/preferences.js';
+import { preloadWidgetComponents } from '@/widgets/index.js';
 import { shouldSuggestRestoreBackup } from '@/preferences/utility.js';
 import { DI } from '@/di.js';
 import { shouldSuggestReload } from '@/utility/reload-suggest.js';
@@ -66,15 +67,27 @@ const isRoot = computed(() => mainRouter.currentRoute.value.name === 'index');
 const DESKTOP_THRESHOLD = 1100;
 const MOBILE_THRESHOLD = 500;
 
-const showWidgetsSide = window.innerWidth >= DESKTOP_THRESHOLD;
+const showWidgetsSide = ref(window.innerWidth >= DESKTOP_THRESHOLD);
 
 const isMobile = ref(deviceKind === 'smartphone' || window.innerWidth <= MOBILE_THRESHOLD);
-window.addEventListener('resize', () => {
+const onWindowResize = () => {
 	isMobile.value = deviceKind === 'smartphone' || window.innerWidth <= MOBILE_THRESHOLD;
+	showWidgetsSide.value = window.innerWidth >= DESKTOP_THRESHOLD;
+};
+onMounted(() => {
+	window.addEventListener('resize', onWindowResize, { passive: true });
+});
+onBeforeUnmount(() => {
+	window.removeEventListener('resize', onWindowResize);
 });
 
 const pageMetadata = ref<null | PageMetadata>(null);
 const widgetsShowing = ref(false);
+
+watch(() => showWidgetsSide.value && !pageMetadata.value?.needWideArea, (visible) => {
+	if (!visible) return;
+	preloadWidgetComponents(prefer.s.widgets.filter(w => w.place !== 'left').map(w => w.name));
+}, { immediate: true });
 
 provide(DI.router, mainRouter);
 provideMetadataReceiver((metadataGetter) => {
@@ -125,7 +138,7 @@ function onContextmenu(ev: PointerEvent) {
 </script>
 
 <style lang="scss" module>
-$widgets-hide-threshold: 1090px;
+$widgets-hide-threshold: 1099px;
 
 .root {
 	height: 100dvh;

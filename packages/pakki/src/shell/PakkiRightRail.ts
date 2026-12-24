@@ -4,7 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { cancelPakkiWarmup, enqueuePakkiWarmup, isPakkiBootManaged } from '../core/pakki-warmup.js';
+import { onPakkiBootSettled } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { resolveSearchTarget } from './layout-rules.js';
@@ -50,33 +50,23 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 	useEffect(() => {
 		mountedRef.current = true;
 		if (hidden) {
-			cancelPakkiWarmup('rail:trends');
 			return () => {
 				mountedRef.current = false;
 			};
 		}
-		if (isPakkiBootManaged()) {
-			enqueuePakkiWarmup({
-				id: 'rail:trends',
-				group: 'boot:widgets',
-				lane: 'idle',
-				priority: 2,
-				mode: 'repeatable',
-				resource: 'network',
-				allowOnSaveData: false,
-				run: async (signal) => {
-					await refreshTrends({ background: true, signal });
-				},
-			});
-		} else {
-			void refreshTrends({ background: true });
-		}
+		const controller = new AbortController();
+		const detachBoot = onPakkiBootSettled(() => {
+			if (mountedRef.current && !controller.signal.aborted) {
+				void refreshTrends({ background: false, signal: controller.signal });
+			}
+		});
 		const timerId = window.setInterval(() => {
 			void refreshTrends({ background: true });
 		}, 60_000);
 		return () => {
 			mountedRef.current = false;
-			cancelPakkiWarmup('rail:trends');
+			detachBoot();
+			controller.abort();
 			window.clearInterval(timerId);
 		};
 	}, [hidden, refreshTrends]);
