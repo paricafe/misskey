@@ -1,0 +1,123 @@
+packages/pakki/src/emoji/emoji-catalog.ts
+  ccbb986781bfcfa7 27-28,55,216
+packages/backend/src/server/file/FileServerEmojiSpriteHandler.ts
+  ccbb986781bfcfa7 1-287
+packages/pakki/src/emoji/pakki-emoji-picker.module.scss
+  ccbb986781bfcfa7 548-572
+packages/frontend-shared/js/emoji-sprite-layout.ts
+  ccbb986781bfcfa7 1-203
+packages/pakki/test/pakki-emoji-sprite.test.ts
+  ccbb986781bfcfa7 1-136,138,185-223
+packages/frontend-shared/js/emoji-sprite-loader.ts
+  ccbb986781bfcfa7 1-16,18,21,23-54,56-60,63-104,132-134,136
+packages/frontend/src/custom-emojis.ts
+  ccbb986781bfcfa7 9-10,29
+packages/sw/src/scripts/navigation-shell.ts
+  ccbb986781bfcfa7 55
+packages/frontend/test/unit/emoji-sprite-picker.test.ts
+  ccbb986781bfcfa7 1-138,140-162,165-167,169-170,176-177
+packages/backend/src/server/FileServerService.ts
+  ccbb986781bfcfa7 8,14,24,33,47,53,75-76
+packages/backend/src/core/emoji-sprite-layout.ts
+  ccbb986781bfcfa7 1-203
+packages/frontend/src/components/MkEmojiPicker.section.vue
+  ccbb986781bfcfa7 22,25-28,31-48,76,79-82,85-102,112-118,120,124-126,149-152,154,157-161,177-203,234-236,249-251,253,260-330,359-363,365-366,369-371,373-377,379-385,387-389,408-431
+packages/backend/src/server/file/FileServerEmojiSpriteHandler.test.ts
+  ccbb986781bfcfa7 1-284
+packages/pakki/src/emoji/PakkiEmojiPicker.ts
+  ccbb986781bfcfa7 865-866
+packages/pakki/src/emoji/PakkiEmojiPickerSection.ts
+  ccbb986781bfcfa7 8-14,16,18,35-36,58-59,65,67-70,93-99,102-104,106-125,136-170,189-191,194,196-197,201,204-206,209,211-212,216,219-229,233-240,248-267,273-312,388-389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "11291d8ae08e329013b6112b4e6ef4e0eb586d5f",
+  "prompts": {
+    "ccbb986781bfcfa7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a910-48ff-7890-927c-d5a2d0e0aa85",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2054,
+      "total_deletions": 196,
+      "accepted_lines": 1872,
+      "overriden_lines": 12,
+      "per_file_stats": {
+        "packages/pakki/src/emoji/emoji-catalog.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkEmojiPicker.section.vue": {
+          "additions": 300,
+          "deletions": 83,
+          "accepted_lines": 226
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPicker.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/emoji-sprite-layout.ts": {
+          "additions": 203,
+          "accepted_lines": 203
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/emoji/pakki-emoji-picker.module.scss": {
+          "additions": 28,
+          "deletions": 3,
+          "accepted_lines": 25
+        },
+        "packages/backend/src/server/FileServerService.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/server/file/FileServerEmojiSpriteHandler.ts": {
+          "additions": 292,
+          "deletions": 5,
+          "accepted_lines": 287
+        },
+        "packages/backend/src/server/file/FileServerEmojiSpriteHandler.test.ts": {
+          "additions": 284,
+          "accepted_lines": 284
+        },
+        "packages/frontend/test/unit/emoji-sprite-picker.test.ts": {
+          "additions": 173,
+          "deletions": 2,
+          "accepted_lines": 168,
+          "overriden_lines": 2
+        },
+        "packages/backend/src/core/emoji-sprite-layout.ts": {
+          "additions": 203,
+          "accepted_lines": 203
+        },
+        "packages/pakki/test/pakki-emoji-sprite.test.ts": {
+          "additions": 176,
+          "accepted_lines": 176
+        },
+        "packages/frontend-shared/js/emoji-sprite-loader.ts": {
+          "additions": 131,
+          "deletions": 26,
+          "accepted_lines": 101,
+          "overriden_lines": 5
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPickerSection.ts": {
+          "additions": 245,
+          "deletions": 76,
+          "accepted_lines": 180,
+          "overriden_lines": 5
+        }
+      }
+    }
+  }
+}
