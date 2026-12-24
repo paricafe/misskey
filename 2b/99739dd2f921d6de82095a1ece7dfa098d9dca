@@ -1,0 +1,213 @@
+packages/pakki/test/pakki-batch6-gallery-achievements.test.ts
+  abb72a74dee465c4 40-41
+packages/pakki/test/pakki-registry-boot-gate.test.ts
+  abb72a74dee465c4 1-183
+packages/frontend/src/boot/common.ts
+  abb72a74dee465c4 31,44,189-190,195-197,445-461,466-489
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  abb72a74dee465c4 15,656-657,674-679,681-683,746-788,792,803-849,851-853,856-859,890,893
+packages/pakki/test/pakki-timeline-prewarm.test.ts
+  abb72a74dee465c4 1-366
+packages/pakki/src/runtime/preferences.ts
+  abb72a74dee465c4 8,557-561,564-595,931,934,960-965,972-973,980-982
+packages/pakki/src/boot.tsx
+  abb72a74dee465c4 550,606-617,638-661
+packages/frontend/src/preferences/backup-suggestion.ts
+  abb72a74dee465c4 1-42
+packages/frontend/src/preferences/utility.ts
+  abb72a74dee465c4 18,20-24
+packages/pakki/src/runtime/api.ts
+  abb72a74dee465c4 274,287-288,302,1022
+packages/frontend/test/unit/boot-deferred.test.ts
+  abb72a74dee465c4 24
+packages/pakki/src/host/create-pakki-bridge.ts
+  abb72a74dee465c4 751-757
+packages/frontend/test/unit/pizzax-boot-defer.test.ts
+  abb72a74dee465c4 1-165
+packages/frontend/src/widgets/WidgetNotifications.vue
+  abb72a74dee465c4 13
+packages/pakki/src/core/pakki-warmup.ts
+  abb72a74dee465c4 40,206,214-221,223
+packages/frontend/src/widgets/WidgetTrends.vue
+  abb72a74dee465c4 27,36,63,65,68-69,72,75-96,99
+packages/pakki/src/runtime/session.ts
+  abb72a74dee465c4 452-456,470-471,490,503-504
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  abb72a74dee465c4 94-98,103,238-243,262,356,538,541,543-545,617-621,651,821-824,832-842,861-867,869-876,881,912,1387-1389
+packages/frontend-shared/js/warmup-scheduler.ts
+  abb72a74dee465c4 58,937-938
+packages/frontend/src/accounts.ts
+  abb72a74dee465c4 95-100,112-113,264,283
+packages/frontend/src/boot/main-boot.ts
+  abb72a74dee465c4 6,21,77-88,191-207,209,211,213-225,229-231,233-237,244-250,252-254,261
+packages/frontend/src/components/MkStreamingNotificationsTimeline.vue
+  abb72a74dee465c4 45,69,73,76-77,279,289-305,313,402
+packages/frontend/src/lib/pizzax.ts
+  abb72a74dee465c4 33-44,48,58-60,132,141-142,152-153,156-166,169-174,179-220,223-234,236-241,250-253
+packages/pakki/src/core/api-client.ts
+  abb72a74dee465c4 71-76,247,257,265,405,407-410
+packages/pakki/src/core/types.ts
+  abb72a74dee465c4 700
+packages/pakki/src/host/registry-sync.ts
+  abb72a74dee465c4 6,32,37-38,46-51,54,60-62,73-81,87,89-96,99,101,105-108,116-119,121-130,136-153,156-171,183,185-189,192
+packages/frontend/src/instance.ts
+  abb72a74dee465c4 63-72,82-88
+packages/pakki/src/shell/PakkiRightRail.ts
+  abb72a74dee465c4 7,37,39-40,44,53,58-73,75,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "2b99739dd2f921d6de82095a1ece7dfa098d9dca",
+  "prompts": {
+    "abb72a74dee465c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a753-26a9-79c0-b13a-702fc0d60d28",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1534,
+      "total_deletions": 195,
+      "accepted_lines": 1504,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 13,
+          "deletions": 7,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/runtime/preferences.ts": {
+          "additions": 56,
+          "deletions": 21,
+          "accepted_lines": 51
+        },
+        "packages/pakki/src/core/pakki-warmup.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/core/types.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/boot-deferred.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-registry-boot-gate.test.ts": {
+          "additions": 183,
+          "accepted_lines": 183
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 48,
+          "deletions": 4,
+          "accepted_lines": 48
+        },
+        "packages/frontend/src/widgets/WidgetNotifications.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/pizzax-boot-defer.test.ts": {
+          "additions": 165,
+          "accepted_lines": 165
+        },
+        "packages/pakki/src/host/create-pakki-bridge.ts": {
+          "additions": 7,
+          "deletions": 2,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 68,
+          "deletions": 23,
+          "accepted_lines": 66
+        },
+        "packages/frontend/src/lib/pizzax.ts": {
+          "additions": 107,
+          "deletions": 18,
+          "accepted_lines": 107
+        },
+        "packages/pakki/src/host/registry-sync.ts": {
+          "additions": 95,
+          "deletions": 10,
+          "accepted_lines": 93
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "additions": 366,
+          "accepted_lines": 366
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 116,
+          "deletions": 23,
+          "accepted_lines": 113
+        },
+        "packages/frontend-shared/js/warmup-scheduler.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 25,
+          "deletions": 3,
+          "accepted_lines": 25
+        },
+        "packages/frontend/src/accounts.ts": {
+          "additions": 10,
+          "deletions": 3,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 5,
+          "deletions": 4,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 37,
+          "deletions": 4,
+          "accepted_lines": 37
+        },
+        "packages/frontend/src/widgets/WidgetTrends.vue": {
+          "additions": 33,
+          "deletions": 5,
+          "accepted_lines": 32
+        },
+        "packages/frontend/src/preferences/backup-suggestion.ts": {
+          "additions": 42,
+          "accepted_lines": 42
+        },
+        "packages/pakki/src/shell/PakkiRightRail.ts": {
+          "additions": 37,
+          "deletions": 19,
+          "accepted_lines": 24
+        },
+        "packages/frontend/src/instance.ts": {
+          "additions": 17,
+          "deletions": 4,
+          "accepted_lines": 17
+        },
+        "packages/pakki/test/pakki-batch6-gallery-achievements.test.ts": {
+          "additions": 2,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 62,
+          "deletions": 11,
+          "accepted_lines": 61
+        },
+        "packages/frontend/src/preferences/utility.ts": {
+          "additions": 7,
+          "deletions": 25,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/core/api-client.ts": {
+          "additions": 14,
+          "deletions": 3,
+          "accepted_lines": 14
+        }
+      }
+    }
+  }
+}
