@@ -1,0 +1,83 @@
+packages/backend/src/server/api/pari-wire.ts
+  2669fd8d32601f82 1-717
+packages/frontend/src/utility/misskey-api.ts
+  2669fd8d32601f82 14,75,106-112,116
+packages/backend/src/server/api/ApiCallService.ts
+  2669fd8d32601f82 28,39-42,188-191,196,286,293-302,304
+packages/frontend-shared/js/pari-wire.ts
+  2669fd8d32601f82 1-717
+packages/backend/src/server/api/ApiServerService.ts
+  2669fd8d32601f82 23,54
+packages/frontend/test/unit/pari-wire-api.test.ts
+  2669fd8d32601f82 1-135
+packages/pakki/test/pakki-pari-wire.test.ts
+  2669fd8d32601f82 1-134
+packages/pakki/src/runtime/api.ts
+  2669fd8d32601f82 8,176,216-227
+packages/backend/src/server/api/pari-wire.test.ts
+  2669fd8d32601f82 1-588
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "b785fa26594ae841b1391d6a958969d70bb0898e",
+  "prompts": {
+    "2669fd8d32601f82": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a8a3-c223-7670-87cf-f1d78c38dc16",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2415,
+      "total_deletions": 82,
+      "accepted_lines": 2339,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 22,
+          "deletions": 3,
+          "accepted_lines": 22
+        },
+        "packages/backend/src/server/api/pari-wire.test.ts": {
+          "additions": 588,
+          "accepted_lines": 588
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/pari-wire.ts": {
+          "additions": 755,
+          "deletions": 38,
+          "accepted_lines": 717
+        },
+        "packages/pakki/test/pakki-pari-wire.test.ts": {
+          "additions": 134,
+          "accepted_lines": 134
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 10,
+          "deletions": 1,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 14,
+          "deletions": 1,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/server/api/pari-wire.ts": {
+          "additions": 755,
+          "deletions": 38,
+          "accepted_lines": 717
+        },
+        "packages/frontend/test/unit/pari-wire-api.test.ts": {
+          "additions": 135,
+          "accepted_lines": 135
+        }
+      }
+    }
+  }
+}
