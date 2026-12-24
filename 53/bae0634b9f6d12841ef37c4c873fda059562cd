@@ -1,0 +1,129 @@
+packages/frontend-shared/js/mfm-renderer.ts
+  aeb150bb1a091dda 91-97,111-123
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  aeb150bb1a091dda 7,35-39,51,430-462,885-897
+packages/frontend-shared/js/offthread-compute-client.ts
+  aeb150bb1a091dda 1-483
+packages/pakki/src/emoji/pakki-emoji-warmup.ts
+  aeb150bb1a091dda 8,60
+packages/frontend/test/unit/offthread-compute.test.ts
+  aeb150bb1a091dda 1-385
+packages/pakki/test/pakki-offthread-compute.test.ts
+  aeb150bb1a091dda 1-212
+packages/frontend-shared/js/offthread-compute-core.ts
+  aeb150bb1a091dda 1-551
+packages/pakki/src/mfm/mfm-context.ts
+  aeb150bb1a091dda 164-169,182-193
+packages/pakki/vite.config.ts
+  aeb150bb1a091dda 178-184
+packages/pakki/src/emoji/emoji-catalog.ts
+  aeb150bb1a091dda 15-26,100-131,231-232,237-241,244-250,253-254
+packages/frontend/src/utility/paginator.ts
+  aeb150bb1a091dda 9-10,48,336-368,579-591
+packages/frontend/src/utility/timeline-cache.ts
+  aeb150bb1a091dda 23,25,28,237-249,252,254-266
+packages/frontend-shared/js/offthread-compute.worker.ts
+  aeb150bb1a091dda 1-78
+packages/frontend/src/components/MkEmojiPicker.vue
+  aeb150bb1a091dda 219-231,304-307,309-313,315-318,320-321,323-329,332-337,339-357,361-364,366-369,371,376-378,386-387,389-390,393-429,442-443,447-448,456-457,605-610,612,614-615,734,746-760,770
+packages/frontend/src/utility/emoji-warmup.ts
+  aeb150bb1a091dda 9,66-69
+packages/pakki/src/emoji/PakkiEmojiPicker.ts
+  aeb150bb1a091dda 17,385-388,395-411,414-475,562-563,565,567-568,571-579,584
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "53bae0634b9f6d12841ef37c4c873fda059562cd",
+  "prompts": {
+    "aeb150bb1a091dda": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a8ff-de59-7b40-95af-650dc9d15854",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2344,
+      "total_deletions": 515,
+      "accepted_lines": 2216,
+      "overriden_lines": 1,
+      "per_file_stats": {
+        "packages/frontend-shared/js/offthread-compute-client.ts": {
+          "additions": 491,
+          "deletions": 8,
+          "accepted_lines": 483
+        },
+        "packages/frontend/test/unit/offthread-compute.test.ts": {
+          "additions": 385,
+          "accepted_lines": 385
+        },
+        "packages/pakki/vite.config.ts": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/pakki/test/pakki-offthread-compute.test.ts": {
+          "additions": 212,
+          "accepted_lines": 212
+        },
+        "packages/frontend-shared/js/offthread-compute-core.ts": {
+          "additions": 633,
+          "deletions": 82,
+          "accepted_lines": 551
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 168,
+          "deletions": 207,
+          "accepted_lines": 152,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/mfm/mfm-context.ts": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/frontend-shared/js/offthread-compute.worker.ts": {
+          "additions": 79,
+          "deletions": 1,
+          "accepted_lines": 78
+        },
+        "packages/pakki/src/emoji/pakki-emoji-warmup.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/emoji/emoji-catalog.ts": {
+          "additions": 63,
+          "deletions": 161,
+          "accepted_lines": 62
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 51,
+          "deletions": 12,
+          "accepted_lines": 50
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPicker.ts": {
+          "additions": 118,
+          "deletions": 25,
+          "accepted_lines": 101
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 55,
+          "deletions": 12,
+          "accepted_lines": 54
+        },
+        "packages/frontend/src/utility/emoji-warmup.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 33,
+          "deletions": 7,
+          "accepted_lines": 32
+        },
+        "packages/frontend-shared/js/mfm-renderer.ts": {
+          "additions": 22,
+          "accepted_lines": 22
+        }
+      }
+    }
+  }
+}
