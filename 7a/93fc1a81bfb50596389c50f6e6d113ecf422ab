@@ -1,0 +1,121 @@
+packages/frontend/src/utility/timeline-cache.ts
+  f52dec68a7cc6727 48,370-372,441-443
+packages/frontend/src/utility/widget-swr-cache.ts
+  f52dec68a7cc6727 1-380
+packages/frontend/src/ui/universal.vue
+  f52dec68a7cc6727 36,56,70,73,75-78,80-81,87-90,141
+packages/pakki/src/shell/PakkiRightRail.ts
+  f52dec68a7cc6727 7,57-62,68-69
+packages/frontend/src/components/MkStreamingNotificationsTimeline.vue
+  f52dec68a7cc6727 7,10,30,35,45,48-55,64,78-83,90,94,96-111,113,124-127,130,135,143,148-182,211,249-255,258,321,334,359-365,367-433,441,444-454,456-457,481-487,489,497-500,546-551,556-559,562,575-580
+packages/frontend/src/utility/route-warmup.ts
+  f52dec68a7cc6727 226-233
+packages/pakki/src/core/pakki-warmup.ts
+  f52dec68a7cc6727 218-225
+packages/frontend/test/unit/classic-sidebar-widgets-boot.test.ts
+  f52dec68a7cc6727 1-445
+packages/frontend/src/utility/clear-cache.ts
+  f52dec68a7cc6727 15,42
+packages/frontend/src/widgets/index.ts
+  f52dec68a7cc6727 7,47-98
+packages/frontend-shared/js/warmup-scheduler.ts
+  f52dec68a7cc6727 58,288-300,955,970,974-983,1006
+packages/frontend/src/utility/paginator.ts
+  f52dec68a7cc6727 201,203-208,220,617,648-652,695-700,707,722-726,728-740,749-750,761-771,773-776,781-796,1386-1393
+packages/frontend/test/unit/timeline-cache.test.ts
+  f52dec68a7cc6727 22
+packages/frontend/src/widgets/WidgetTrends.vue
+  f52dec68a7cc6727 11,27,29,37-38,63-66,69-82,84-85,89-91,93,96-113,117,122-127,130-133
+packages/frontend/src/boot/main-boot.ts
+  f52dec68a7cc6727 43,105-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "7a93fc1a81bfb50596389c50f6e6d113ecf422ab",
+  "prompts": {
+    "f52dec68a7cc6727": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a7f1-b5ba-71b3-a220-3a0a1e060bf7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1363,
+      "total_deletions": 173,
+      "accepted_lines": 1323,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/widgets/index.ts": {
+          "additions": 53,
+          "deletions": 33,
+          "accepted_lines": 53
+        },
+        "packages/pakki/src/core/pakki-warmup.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend-shared/js/warmup-scheduler.ts": {
+          "additions": 29,
+          "accepted_lines": 29
+        },
+        "packages/frontend/src/ui/universal.vue": {
+          "additions": 17,
+          "deletions": 4,
+          "accepted_lines": 17
+        },
+        "packages/frontend/src/utility/clear-cache.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/widgets/WidgetTrends.vue": {
+          "additions": 62,
+          "deletions": 27,
+          "accepted_lines": 62
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 7,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 95,
+          "deletions": 26,
+          "accepted_lines": 84
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/frontend/test/unit/timeline-cache.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/widget-swr-cache.ts": {
+          "additions": 380,
+          "accepted_lines": 380
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 226,
+          "deletions": 48,
+          "accepted_lines": 212
+        },
+        "packages/frontend/test/unit/classic-sidebar-widgets-boot.test.ts": {
+          "additions": 459,
+          "deletions": 14,
+          "accepted_lines": 445
+        },
+        "packages/pakki/src/shell/PakkiRightRail.ts": {
+          "additions": 9,
+          "deletions": 19,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/utility/route-warmup.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        }
+      }
+    }
+  }
+}
