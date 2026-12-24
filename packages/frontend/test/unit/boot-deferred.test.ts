@@ -21,7 +21,7 @@ vi.mock('@/store.js', async () => {
 	const { ref } = await import('vue');
 	return { store: { ready: Promise.resolve(), r: { darkMode: ref(false) }, s: { darkMode: false }, set: vi.fn() } };
 });
-vi.mock('@/instance.js', () => ({ fetchInstance: vi.fn().mockResolvedValue(undefined), instance: { version: 'test' } }));
+vi.mock('@/instance.js', () => ({ fetchInstance: vi.fn().mockResolvedValue(undefined), hasCachedInstanceMeta: () => false, instance: { version: 'test' } }));
 vi.mock('@/utility/device-kind.js', () => ({ updateDeviceKind: vi.fn() }));
 vi.mock('@/utility/unison-reload.js', () => ({ reloadChannel: { addEventListener: vi.fn() } }));
 vi.mock('@/utility/login-id.js', () => ({ getUrlWithoutLoginId: vi.fn() }));

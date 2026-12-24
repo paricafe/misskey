@@ -15,6 +15,13 @@ import { store } from '@/store.js';
 import { $i } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { unisonReload } from '@/utility/unison-reload.js';
+import { shouldSuggestRestoreBackup } from './backup-suggestion.js';
+
+export {
+	shouldSuggestRestoreBackup,
+	checkPreferencesBackupSuggestion,
+	hideRestoreBackupSuggestion,
+} from './backup-suggestion.js';
 
 function canAutoBackup() {
 	return prefer.profile.name != null && prefer.profile.name.trim() !== '';
@@ -218,29 +225,4 @@ export async function enableAutoBackup() {
 	}
 
 	store.set('enablePreferencesAutoCloudBackup', true);
-}
-
-export const shouldSuggestRestoreBackup = ref(false);
-
-if ($i != null) {
-	if (new Date($i.createdAt).getTime() > (Date.now() - 1000 * 60 * 30)) {
-		miLocalStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
-	} else {
-		if (miLocalStorage.getItem('hidePreferencesRestoreSuggestion') !== 'true') {
-			misskeyApi('i/registry/keys', {
-				scope: ['client', 'preferences', 'backups'],
-			}).then(keys => {
-				if (keys.length === 0) {
-					miLocalStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
-				} else {
-					shouldSuggestRestoreBackup.value = true;
-				}
-			});
-		}
-	}
-}
-
-export function hideRestoreBackupSuggestion() {
-	miLocalStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
-	shouldSuggestRestoreBackup.value = false;
 }

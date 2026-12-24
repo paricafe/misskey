@@ -12,6 +12,7 @@ import {
 	subscribeNoteEvents, subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
+import { cancelPakkiWarmup, enqueuePakkiWarmup, isPakkiBootManaged } from '../../core/pakki-warmup.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
@@ -652,8 +653,8 @@ function TimelinePane({
 	const channelParamsKey = useMemo(() => JSON.stringify(feed.channelParams), [feed.channelParams]);
 	const reloadKey = `${feed.key}|${apiParamsKey}|${feed.filter.withSensitive ? 1 : 0}|${currentUserId}`;
 
-	const liveRef = useRef({ feed, currentUserId, bridge, signedIn, active });
-	liveRef.current = { feed, currentUserId, bridge, signedIn, active };
+	const liveRef = useRef({ feed, currentUserId, bridge, signedIn, active, visible, reloadKey });
+	liveRef.current = { feed, currentUserId, bridge, signedIn, active, visible, reloadKey };
 	const mountedRef = useRef(true);
 	useEffect(() => {
 		mountedRef.current = true;
@@ -670,20 +671,16 @@ function TimelinePane({
 		requestedCacheVersionRef.current = cacheVersion;
 	}
 
-	const handlePaginatorInit = useCallback((phase: 'start' | 'success') => {
-		if (phase === 'start') {
-			pendingInitVersionRef.current = getPakkiTimelineCacheVersion();
-			return;
-		}
-		if (!mountedRef.current) return;
-		const nextVersion = pendingInitVersionRef.current;
-		syncedCacheVersionRef.current = Math.max(syncedCacheVersionRef.current, nextVersion);
-		setSyncedCacheVersion((prev) => Math.max(prev, nextVersion));
-	}, []);
-
-	const paginatorFetcher = useCallback(async (endpoint: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Misskey.entities.Note[]> => {
+	const paginatorFetcher = useCallback(async (
+		endpoint: string,
+		params: Record<string, unknown>,
+		signal?: AbortSignal,
+		options?: { priority?: 'low' | 'high' | 'auto'; silent?: boolean },
+	): Promise<Misskey.entities.Note[]> => {
 		try {
-			return await pakkiApi<Misskey.entities.Note[]>(endpoint, params, signal);
+			return options !== undefined
+				? await pakkiApi<Misskey.entities.Note[]>(endpoint, params, signal, undefined, options)
+				: await pakkiApi<Misskey.entities.Note[]>(endpoint, params, signal);
 		} catch (err) {
 			if (liveRef.current.active && !signal?.aborted && (endpoint === 'antennas/notes' || endpoint === 'notes/user-list-timeline' || endpoint === 'channels/timeline') && isMissingSourceError(err)) {
 				const missingKey = endpoint === 'antennas/notes'
@@ -746,10 +743,53 @@ function TimelinePane({
 	const listSnapshot = useRef(initial?.list ?? null);
 	const expandedThreads = useMemo(() => initial?.expandedThreads ?? new Set<string>(), [reloadKey]);
 	const returning = useRef(Boolean(active && initial?.resume));
+	const shouldDeferInitially = isPakkiBootManaged() && feed.enabled && !active && !visible && !initial?.resume;
+	const [paneLifecycle, setPaneLifecycle] = useState<{
+		reloadKey: string;
+		status: 'deferred' | 'loading' | 'settled' | 'resumed';
+	}>(() => ({
+		reloadKey,
+		status: initial?.resume ? 'resumed' : (shouldDeferInitially ? 'deferred' : 'loading'),
+	}));
+	const currentLifecycle = paneLifecycle.reloadKey === reloadKey
+		? paneLifecycle.status
+		: (initial?.resume ? 'resumed' : (shouldDeferInitially ? 'deferred' : 'loading'));
+	const paneStatusRef = useRef(currentLifecycle);
+	paneStatusRef.current = currentLifecycle;
+	const handlePaginatorInit = useCallback((phase: 'start' | 'success' | 'error' | 'aborted') => {
+		const key = liveRef.current.reloadKey;
+		if (phase === 'start') {
+			pendingInitVersionRef.current = getPakkiTimelineCacheVersion();
+			paneStatusRef.current = 'loading';
+			if (mountedRef.current) {
+				setPaneLifecycle({ reloadKey: key, status: 'loading' });
+			}
+			return;
+		}
+		if (!mountedRef.current) return;
+		if (phase === 'aborted') {
+			if (!liveRef.current.active && !liveRef.current.visible) {
+				paneStatusRef.current = 'deferred';
+				setPaneLifecycle({ reloadKey: key, status: 'deferred' });
+			} else {
+				void paginatorRef.current.init();
+			}
+			return;
+		}
+		if (phase === 'success') {
+			const nextVersion = pendingInitVersionRef.current;
+			syncedCacheVersionRef.current = Math.max(syncedCacheVersionRef.current, nextVersion);
+			setSyncedCacheVersion((prev) => Math.max(prev, nextVersion));
+		}
+		paneStatusRef.current = 'settled';
+		setPaneLifecycle({ reloadKey: key, status: 'settled' });
+	}, []);
+	const canForegroundLoad = active || visible || Boolean(initial?.resume);
+	const paginatorEnabled = feed.enabled && (canForegroundLoad || currentLifecycle !== 'deferred');
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: feed.endpoint,
 		params: feed.apiParams,
-		enabled: feed.enabled,
+		enabled: paginatorEnabled,
 		resume: initial?.resume,
 		historyCache: false,
 		reloadKey,
@@ -760,11 +800,63 @@ function TimelinePane({
 	});
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
-	const preview = paginator.fetching ? initial?.preview : null;
+	const preview = (paginator.fetching || currentLifecycle === 'deferred') ? initial?.preview : null;
+
+	const bgPrewarmId = `pakki:tl-prewarm:${reloadKey}`;
+	const bgPrewarmInFlightRef = useRef(false);
 
 	useEffect(() => {
-		if (initial && !paginator.fetching) setInitial(null);
-	}, [initial, paginator.fetching]);
+		if (!isPakkiBootManaged() || !feed.enabled || active || visible || initial?.resume || feed.kind === 'global') {
+			if (!bgPrewarmInFlightRef.current) {
+				cancelPakkiWarmup(bgPrewarmId);
+			}
+			return;
+		}
+		if (currentLifecycle !== 'deferred') return;
+		enqueuePakkiWarmup({
+			id: bgPrewarmId,
+			group: 'timeline:bg-tabs',
+			lane: 'idle',
+			priority: 2,
+			mode: 'repeatable',
+			resource: 'network',
+			allowOnSaveData: false,
+			interTaskDelayMs: 300,
+			run: async (signal) => {
+				if (
+					!mountedRef.current
+					|| signal.aborted
+					|| liveRef.current.reloadKey !== reloadKey
+					|| liveRef.current.active
+					|| liveRef.current.visible
+					|| paneStatusRef.current !== 'deferred'
+				) {
+					return;
+				}
+				bgPrewarmInFlightRef.current = true;
+				try {
+					await paginatorRef.current.init({ background: true, externalSignal: signal });
+				} finally {
+					bgPrewarmInFlightRef.current = false;
+				}
+			},
+		});
+		return () => {
+			if (!liveRef.current.active && !liveRef.current.visible && paneStatusRef.current === 'deferred' && !bgPrewarmInFlightRef.current) {
+				cancelPakkiWarmup(bgPrewarmId);
+			}
+		};
+	}, [active, bgPrewarmId, currentLifecycle, feed.enabled, feed.kind, initial?.resume, reloadKey, visible]);
+
+	useEffect(() => () => {
+		cancelPakkiWarmup(bgPrewarmId);
+	}, [bgPrewarmId]);
+
+	useEffect(() => {
+		if (initial && !paginator.fetching && currentLifecycle !== 'deferred' && currentLifecycle !== 'loading') {
+			setInitial(null);
+		}
+	}, [currentLifecycle, initial, paginator.fetching]);
 
 	useLayoutEffect(() => {
 		if (!active) return;
@@ -795,9 +887,10 @@ function TimelinePane({
 
 	useEffect(() => {
 		if (paginator.fetching) return;
+		if (feed.enabled && currentLifecycle !== 'settled' && currentLifecycle !== 'resumed') return;
 		onReady(feed.key, true);
 		return () => onReady(feed.key, false);
-	}, [feed.key, onReady, paginator.fetching]);
+	}, [currentLifecycle, feed.enabled, feed.key, onReady, paginator.fetching]);
 
 	const timelineContainerRef = useRef<HTMLDivElement | null>(null);
 	const [postedId, setPostedId] = useState<string>();

@@ -55,6 +55,7 @@ export type WarmupScheduler = {
 	armBootGate: (fallbackTimeoutMs?: number) => void;
 	markBootSettled: () => void;
 	isBootSettled: () => boolean;
+	isBootGatePending: () => boolean;
 	notifyStateChanged: () => void;
 	hasCompletedOnce: (id: string) => boolean;
 	dispose: () => void;
@@ -931,6 +932,10 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 
 		isBootSettled() {
 			return bootSettled;
+		},
+
+		isBootGatePending() {
+			return bootGateArmed && !bootSettled;
 		},
 
 		notifyStateChanged() {

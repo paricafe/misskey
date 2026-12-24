@@ -1,0 +1,366 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
+import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot, PakkiTimelineSrc } from '../src/core/types.js';
+import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import { clearPakkiEntityStore } from '../src/core/entity-store.js';
+import { PakkiHostProvider } from '../src/core/host-context.js';
+import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { armPakkiBootGate, disposePakkiWarmup } from '../src/core/pakki-warmup.js';
+import { setPakkiI18n } from '../src/core/runtime.js';
+import { PakkiMfmProvider } from '../src/mfm/index.js';
+import { PakkiNoteProvider } from '../src/note/index.js';
+import { PakkiTimelinePage } from '../src/pages/timeline/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const roots: Root[] = [];
+const containers: HTMLElement[] = [];
+
+function makeNote(id: string, text: string): Misskey.entities.Note {
+	return {
+		id,
+		createdAt: '2026-03-15T10:00:00.000Z',
+		text,
+		userId: 'u1',
+		user: {
+			id: 'u1',
+			username: 'alice',
+			name: 'Alice',
+			host: null,
+			avatarUrl: '',
+			avatarBlurhash: null,
+			avatarDecorations: [],
+			emojis: {},
+			onlineStatus: 'online',
+		},
+		visibility: 'public',
+		reactionAcceptance: null,
+		reactionEmojis: {},
+		reactions: {},
+		reactionCount: 0,
+		renoteCount: 0,
+		repliesCount: 0,
+	};
+}
+
+function makeSnapshot(timelineSrc: PakkiTimelineSrc): PakkiSnapshot {
+	return {
+		fullPath: '/',
+		isTimelineRoute: true,
+		pageNeedWideArea: false,
+		darkMode: false,
+		animation: false,
+		viewport: 'desktop',
+		uiMode: 'pakki',
+		user: {
+			id: 'me',
+			username: 'alice',
+			name: 'Alice',
+			avatarUrl: '',
+			followingCount: 1,
+			followersCount: 1,
+			isAdmin: false,
+			isModerator: false,
+			canManageCustomEmojis: false,
+			canManageAvatarDecorations: false,
+			chatAvailable: true,
+			hasUnreadNotification: false,
+			unreadNotificationsCount: 0,
+			hasUnreadChatMessages: false,
+			hasUnreadDirectMessages: false,
+			hasUnreadAnnouncement: false,
+			noteEachClipsLimit: 10,
+			pinnedPageId: null,
+		},
+		instanceName: 'Misskey Test',
+		instanceIconUrl: '',
+		localHost: 'example.com',
+		federation: 'all',
+		ltlAvailable: true,
+		gtlAvailable: true,
+		maxNoteTextLength: 3000,
+		timelineSrc,
+		timelineFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+		timelineTabs: [
+			{ key: 'home', label: 'Home', icon: 'ti ti-home' },
+			{ key: 'local', label: 'Local', icon: 'ti ti-planet' },
+			{ key: 'global', label: 'Global', icon: 'ti ti-world' },
+		],
+		pinnedListIds: [],
+		pinnedAntennaIds: [],
+		canFilterReplies: true,
+		defaultVisibility: 'public',
+		defaultLocalOnly: false,
+		realtimeMode: false,
+		enablePullToRefresh: false,
+		enableInfiniteScroll: false,
+		enableHorizontalSwipe: true,
+		navPrimary: [],
+		navSecondary: [],
+		navMobileDrawer: [],
+		hasSecondaryUnread: false,
+		themePreviewMode: false,
+		allowSignup: true,
+		pakkiContrast: 'medium',
+		pakkiFont: 'serif',
+	};
+}
+
+function createMockBridge(initialSrc: PakkiTimelineSrc) {
+	let snapshot = makeSnapshot(initialSrc);
+	const listeners = new Set<() => void>();
+	const actions = {
+		setTimelineSrc: vi.fn((next: PakkiTimelineSrc) => {
+			snapshot = { ...snapshot, timelineSrc: next };
+			for (const fn of [...listeners]) fn();
+		}),
+		toggleTimelineFilter: vi.fn(),
+		navigate: vi.fn(),
+		subscribeGlobalEvent: () => () => {},
+		emitGlobalEvent: vi.fn(),
+	} as unknown as PakkiBridgeActions;
+	const bridge: PakkiBridge = {
+		getSnapshot: () => snapshot,
+		subscribe: (cb) => {
+			listeners.add(cb);
+			return () => listeners.delete(cb);
+		},
+		actions,
+		dispose: () => listeners.clear(),
+	};
+	return { bridge, actions };
+}
+
+function makeDummyConnection(): PakkiChannelConnection {
+	return { on: () => {}, off: () => {}, send: () => {}, dispose: () => {} };
+}
+
+describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		disposePakkiWarmup();
+		clearPakkiEntityStore();
+		setPakkiI18n(createTestPakkiI18n());
+		setPakkiMotionEnabledGetter(() => false);
+	});
+
+	afterEach(() => {
+		for (const root of roots.splice(0)) {
+			act(() => root.unmount());
+		}
+		for (const el of containers.splice(0)) {
+			el.remove();
+		}
+		disposePakkiWarmup();
+		resetPakkiApiRuntime();
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	it('serializes inactive local tab after boot settles with low priority and never prewarms global while inactive', async () => {
+		const calls: Array<{ endpoint: string; priority?: string; silent?: boolean }> = [];
+		const homeDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+		const runtime: PakkiApiRuntime = {
+			request: vi.fn(async (endpoint, _params, _signal, _token, options) => {
+				calls.push({ endpoint, priority: options?.priority, silent: options?.silent });
+				if (endpoint === 'notes/timeline') return await homeDeferred.promise as never;
+				if (endpoint === 'notes/local-timeline') return [makeNote('l1', 'Local note')] as never;
+				if (endpoint === 'notes/global-timeline') return [makeNote('g1', 'Global note')] as never;
+				return [] as never;
+			}),
+			requestGet: vi.fn(async () => [] as never),
+			connectChannel: () => makeDummyConnection(),
+			subscribeNote: () => () => {},
+		};
+		setPakkiApiRuntime(runtime);
+		armPakkiBootGate(3000);
+
+		const { bridge } = createMockBridge('home');
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		const root = createRoot(el);
+		roots.push(root);
+		containers.push(el);
+
+		await act(async () => {
+			root.render(
+				createElement(PakkiHostProvider, { bridge },
+					createElement(PakkiMfmProvider, { value: {} },
+						createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+							createElement(PakkiTimelinePage),
+						),
+					),
+				),
+			);
+		});
+
+		expect(calls.map(c => c.endpoint)).toEqual(['notes/timeline']);
+		expect(calls[0]!.priority).toBeUndefined();
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(1000);
+		});
+		expect(calls.map(c => c.endpoint)).toEqual(['notes/timeline']);
+
+		await act(async () => {
+			homeDeferred.resolve([makeNote('h1', 'Home note')]);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(calls.map(c => c.endpoint)).toEqual(['notes/timeline']);
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(500);
+		});
+		expect(calls).toEqual([
+			{ endpoint: 'notes/timeline', priority: undefined, silent: undefined },
+			{ endpoint: 'notes/local-timeline', priority: 'low', silent: true },
+		]);
+		expect(calls.some(c => c.endpoint === 'notes/global-timeline')).toBe(false);
+
+		await act(async () => {
+			bridge.actions.setTimelineSrc('global');
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(calls.at(-1)).toEqual({ endpoint: 'notes/global-timeline', priority: undefined, silent: undefined });
+	});
+
+	it('promotes a deferred inactive tab immediately on selection and keeps preview until loaded', async () => {
+		let resolveLocal!: (items: Misskey.entities.Note[]) => void;
+		const calls: Array<{ endpoint: string; priority?: string }> = [];
+		const runtime: PakkiApiRuntime = {
+			request: vi.fn(async (endpoint, _params, _signal, _token, options) => {
+				calls.push({ endpoint, priority: options?.priority });
+				if (endpoint === 'notes/timeline') return [makeNote('h1', 'Home note')] as never;
+				if (endpoint === 'notes/local-timeline') {
+					return await new Promise<Misskey.entities.Note[]>((resolve) => {
+						resolveLocal = resolve;
+					}) as never;
+				}
+				return [] as never;
+			}),
+			requestGet: vi.fn(async () => [] as never),
+			connectChannel: () => makeDummyConnection(),
+			subscribeNote: () => () => {},
+		};
+		setPakkiApiRuntime(runtime);
+		armPakkiBootGate(3000);
+
+		const { bridge } = createMockBridge('home');
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		const root = createRoot(el);
+		roots.push(root);
+		containers.push(el);
+
+		await act(async () => {
+			root.render(
+				createElement(PakkiHostProvider, { bridge },
+					createElement(PakkiMfmProvider, { value: {} },
+						createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+							createElement(PakkiTimelinePage),
+						),
+					),
+				),
+			);
+		});
+
+		expect(calls).toHaveLength(1);
+		await act(async () => {
+			bridge.actions.setTimelineSrc('local');
+			await Promise.resolve();
+		});
+
+		const deck = el.querySelector('[data-pakki-timeline-deck]');
+		expect(deck?.getAttribute('data-pakki-timeline-deck')).toBe('home');
+		expect(calls.at(-1)).toEqual({ endpoint: 'notes/local-timeline', priority: undefined });
+
+		await act(async () => {
+			resolveLocal([makeNote('l1', 'Local ready')]);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(deck?.getAttribute('data-pakki-timeline-deck')).toBe('local');
+		expect(el.textContent).toContain('Local ready');
+	});
+
+	it('completes tab switch without hanging when selecting a tab whose background prewarm is already in flight', async () => {
+		const localDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
+		const calls: Array<{ endpoint: string; priority?: string }> = [];
+		const runtime: PakkiApiRuntime = {
+			request: vi.fn(async (endpoint, _params, signal, _token, options) => {
+				calls.push({ endpoint, priority: options?.priority });
+				if (endpoint === 'notes/timeline') return [makeNote('h1', 'Home note')] as never;
+				if (endpoint === 'notes/local-timeline') {
+					return await new Promise<Misskey.entities.Note[]>((resolve, reject) => {
+						const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+						signal?.addEventListener('abort', onAbort, { once: true });
+						void localDeferred.promise.then((items) => {
+							signal?.removeEventListener('abort', onAbort);
+							resolve(items);
+						});
+					}) as never;
+				}
+				return [] as never;
+			}),
+			requestGet: vi.fn(async () => [] as never),
+			connectChannel: () => makeDummyConnection(),
+			subscribeNote: () => () => {},
+		};
+		setPakkiApiRuntime(runtime);
+		armPakkiBootGate(3000);
+
+		const { bridge } = createMockBridge('home');
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		const root = createRoot(el);
+		roots.push(root);
+		containers.push(el);
+
+		await act(async () => {
+			root.render(
+				createElement(PakkiHostProvider, { bridge },
+					createElement(PakkiMfmProvider, { value: {} },
+						createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+							createElement(PakkiTimelinePage),
+						),
+					),
+				),
+			);
+		});
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(500);
+		});
+		expect(calls).toEqual([
+			{ endpoint: 'notes/timeline', priority: undefined },
+			{ endpoint: 'notes/local-timeline', priority: 'low' },
+		]);
+
+		await act(async () => {
+			bridge.actions.setTimelineSrc('local');
+			await Promise.resolve();
+		});
+		expect(el.querySelector('[data-pakki-timeline-deck]')?.getAttribute('data-pakki-timeline-deck')).toBe('home');
+
+		await act(async () => {
+			localDeferred.resolve([makeNote('l1', 'Local in-flight ready')]);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(el.querySelector('[data-pakki-timeline-deck]')?.getAttribute('data-pakki-timeline-deck')).toBe('local');
+		expect(el.textContent).toContain('Local in-flight ready');
+		expect(calls.filter(c => c.endpoint === 'notes/local-timeline')).toHaveLength(1);
+	});
+});

@@ -449,7 +449,11 @@ let refreshInstanceInFlight: Promise<Misskey.entities.MetaDetailed> | null = nul
 let refreshAccountInFlight: Promise<AccountWithToken | null> | null = null;
 let refreshEmojisInFlight: Promise<Misskey.entities.EmojiSimple[]> | null = null;
 
-export async function refreshInstanceIfStale(force = false): Promise<Misskey.entities.MetaDetailed> {
+export async function refreshInstanceIfStale(
+	forceOrOptions: boolean | { force?: boolean; background?: boolean; signal?: AbortSignal } = false,
+): Promise<Misskey.entities.MetaDetailed> {
+	const force = typeof forceOrOptions === 'boolean' ? forceOrOptions : Boolean(forceOrOptions.force);
+	const signal = typeof forceOrOptions === 'object' ? forceOrOptions.signal : undefined;
 	const fetchedAt = Number.parseInt(pakkiStorage.getItem('instanceApiFetchedAt') ?? '0', 10) || 0;
 	if (!force && fetchedAt > 0 && Date.now() - fetchedAt < 1000 * 60 * 60 && currentInstance.version) {
 		return currentInstance;
@@ -463,7 +467,8 @@ export async function refreshInstanceIfStale(force = false): Promise<Misskey.ent
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({ detail: true }),
-					priority: 'low',
+					signal,
+					priority: 'low' as const,
 				},
 				BACKGROUND_API_TIMEOUT_MS,
 				(input, init) => window.fetch(input, init),
@@ -482,7 +487,7 @@ export async function refreshInstanceIfStale(force = false): Promise<Misskey.ent
 	return pending;
 }
 
-export async function refreshCurrentAccount(): Promise<AccountWithToken | null> {
+export async function refreshCurrentAccount(options?: { background?: boolean; signal?: AbortSignal }): Promise<AccountWithToken | null> {
 	if (isSigningOut() || !currentAccount?.token) return null;
 	if (refreshAccountInFlight) return refreshAccountInFlight;
 	const expectedId = currentAccount.id;
@@ -495,7 +500,8 @@ export async function refreshCurrentAccount(): Promise<AccountWithToken | null> 
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({ i: expectedToken }),
-					priority: 'low',
+					signal: options?.signal,
+					priority: 'low' as const,
 				},
 				BACKGROUND_API_TIMEOUT_MS,
 				(input, init) => window.fetch(input, init),

@@ -547,6 +547,7 @@ async function bootPakki(): Promise<void> {
 	];
 
 	const bridge = createStandalonePakkiBridge();
+	armPakkiBootGate(3000);
 	const stopTimelineSync = startPakkiTimelineSync(bridge);
 	const stopNavSync = startPakkiNavSync();
 	const stopPreferenceSync = startPakkiPreferenceSync();
@@ -576,7 +577,6 @@ async function bootPakki(): Promise<void> {
 	const unsubAutoBackupPref = subscribeAnyPref(scheduleAutoCloudBackup);
 	const unsubAutoBackupToggle = subscribeStoreKey('enablePreferencesAutoCloudBackup', scheduleAutoCloudBackup);
 
-	armPakkiBootGate(3000);
 	const mountEl = getOrCreateMountRoot();
 	const reactRoot: Root = createRoot(mountEl);
 	reactRoot.render(createElement(PakkiStandaloneRoot, { bridge }));
@@ -603,7 +603,18 @@ async function bootPakki(): Promise<void> {
 			isDev: _DEV_,
 			getRoutePath: () => getCurrentFullPath(),
 		});
-		void refreshInstanceIfStale();
+		enqueuePakkiWarmup({
+			id: 'boot:instance-meta',
+			group: 'boot:sync',
+			lane: 'idle',
+			priority: 2,
+			mode: 'repeatable',
+			resource: 'network',
+			allowOnSaveData: true,
+			run: async (signal) => {
+				await refreshInstanceIfStale({ background: true, signal });
+			},
+		});
 		void hydrateCachedCustomEmojis().then((hasCached) => {
 			if (!hasCached) {
 				void fetchCustomEmojisIfNeeded();
@@ -624,8 +635,30 @@ async function bootPakki(): Promise<void> {
 		});
 		const current = getAccount();
 		if (current?.token) {
-			void refreshCurrentAccount();
-			void checkRestoreBackupSuggestion(current.createdAt);
+			enqueuePakkiWarmup({
+				id: 'boot:account-refresh',
+				group: 'boot:sync',
+				lane: 'idle',
+				priority: 1,
+				mode: 'repeatable',
+				resource: 'network',
+				allowOnSaveData: true,
+				run: async (signal) => {
+					await refreshCurrentAccount({ background: true, signal });
+				},
+			});
+			enqueuePakkiWarmup({
+				id: 'boot:prefs-backup-check',
+				group: 'boot:sync',
+				lane: 'idle',
+				priority: 3,
+				mode: 'once',
+				resource: 'network',
+				allowOnSaveData: false,
+				run: async (signal) => {
+					await checkRestoreBackupSuggestion(current.createdAt, { background: true, signal });
+				},
+			});
 		}
 		initMainStreamBindings();
 		initializeSw();

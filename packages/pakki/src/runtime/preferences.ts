@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { apiUrl, host, isSafeMode, version } from '@@/js/config.js';
+import { BACKGROUND_API_TIMEOUT_MS } from '@@/js/network.js';
 import { ACCOUNT_DEVICE_STATE_KEY } from '@@/js/stored-accounts.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiNoteVisibility } from '@/runtime/types.js';
@@ -553,18 +554,45 @@ export function setAccountOverride(key: string, enabled: boolean): void {
 	notifyPrefListeners(key);
 }
 
-async function callAccountRegistry(endpoint: string, body: Record<string, unknown>): Promise<unknown> {
+async function callAccountRegistry(
+	endpoint: string,
+	body: Record<string, unknown>,
+	options?: { background?: boolean; signal?: AbortSignal },
+): Promise<unknown> {
 	const acc = pakkiStorage.getItemAsJson<{ id: string; token?: string }>('account');
 	if (!acc?.token || acc.id !== layoutAccountId || isSigningOut()) throw new Error('Not signed in');
-	const res = await window.fetch(`${apiUrl}/${endpoint}`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ ...body, i: acc.token }),
-	});
-	if (res.status === 204) return undefined;
-	const json = await res.json().catch(() => null);
-	if (!res.ok) throw new Error(json?.error?.message ?? `HTTP ${res.status}`);
-	return json;
+	const controller = options?.background ? new window.AbortController() : null;
+	const onExternalAbort = () => controller?.abort(options?.signal?.reason);
+	if (controller && options?.signal) {
+		if (options.signal.aborted) {
+			controller.abort(options.signal.reason);
+		} else {
+			options.signal.addEventListener('abort', onExternalAbort, { once: true });
+		}
+	}
+	const timeoutId = controller
+		? window.setTimeout(() => controller.abort(new Error('Request timed out')), BACKGROUND_API_TIMEOUT_MS)
+		: null;
+	try {
+		const res = await window.fetch(`${apiUrl}/${endpoint}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ ...body, i: acc.token }),
+			signal: controller?.signal ?? options?.signal,
+			...(options?.background ? { priority: 'low' as const } : {}),
+		});
+		if (res.status === 204) return undefined;
+		if (!res.ok) {
+			const errJson = await res.json().catch(() => null);
+			throw new Error(errJson?.error?.message ?? `HTTP ${res.status}`);
+		}
+		return await res.json();
+	} finally {
+		if (timeoutId !== null) window.clearTimeout(timeoutId);
+		if (controller && options?.signal) {
+			options.signal.removeEventListener('abort', onExternalAbort);
+		}
+	}
 }
 
 export function subscribePref(key: string, listener: () => void): () => void {
@@ -900,10 +928,10 @@ export async function cloudBackup(): Promise<void> {
 	});
 }
 
-export async function listCloudBackups(): Promise<Array<{ name: string }>> {
+export async function listCloudBackups(options?: { background?: boolean; signal?: AbortSignal }): Promise<Array<{ name: string }>> {
 	const keys = (await callAccountRegistry('i/registry/keys', {
 		scope: ['client', 'preferences', 'backups'],
-	})) as string[];
+	}, options)) as string[];
 	return Array.isArray(keys) ? keys.map((name) => ({ name })) : [];
 }
 
@@ -929,21 +957,28 @@ export async function restoreCloudBackup(name: string): Promise<void> {
 	setShouldSuggestRestoreBackup(false);
 }
 
-export async function checkRestoreBackupSuggestion(accountCreatedAt?: string | null): Promise<void> {
-	if (!getCurrentAccountId() || !accountCreatedAt) return;
+export async function checkRestoreBackupSuggestion(
+	accountCreatedAt?: string | null,
+	options?: { background?: boolean; signal?: AbortSignal },
+): Promise<void> {
+	const expectedId = getCurrentAccountId();
+	if (!expectedId || !accountCreatedAt) return;
 	if (new Date(accountCreatedAt).getTime() > Date.now() - 1000 * 60 * 30) {
 		pakkiStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
 		return;
 	}
 	if (pakkiStorage.getItem('hidePreferencesRestoreSuggestion') === 'true') return;
 	try {
-		const backups = await listCloudBackups();
+		const backups = await listCloudBackups(options);
+		if (getCurrentAccountId() !== expectedId || options?.signal?.aborted) return;
 		if (backups.length === 0) {
 			pakkiStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
 		} else {
 			setShouldSuggestRestoreBackup(true);
 		}
 	} catch (err) {
-		console.warn('[pakki] Failed to check cloud backup restore suggestion:', err);
+		if (!options?.signal?.aborted) {
+			console.warn('[pakki] Failed to check cloud backup restore suggestion:', err);
+		}
 	}
 }

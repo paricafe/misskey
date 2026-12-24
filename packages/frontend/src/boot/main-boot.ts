@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createApp, defineAsyncComponent, markRaw } from 'vue';
+import { createApp, defineAsyncComponent, markRaw, watch } from 'vue';
 import { ui } from '@@/js/config.js';
 import * as Misskey from 'misskey-js';
 import { compareVersions } from 'compare-versions';
@@ -18,6 +18,7 @@ import * as sound from '@/utility/sound.js';
 import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
 import { store } from '@/store.js';
+import { configurePizzaxRemoteLoadScheduler } from '@/lib/pizzax.js';
 import { reactionPicker } from '@/utility/reaction-picker.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { claimAchievement, claimedAchievements } from '@/utility/achievements.js';
@@ -73,6 +74,18 @@ function prefetchLikelyBootChunks() {
 }
 
 export async function mainBoot() {
+	configurePizzaxRemoteLoadScheduler((id, run) => {
+		enqueueFrontendWarmup({
+			id,
+			group: 'boot:sync',
+			lane: 'idle',
+			priority: 1,
+			mode: 'once',
+			resource: 'network',
+			allowOnSaveData: true,
+			run,
+		});
+	});
 	armFrontendBootGate(3000);
 	const prefetched = prefetchLikelyBootChunks();
 
@@ -175,45 +188,77 @@ export async function mainBoot() {
 	}
 
 	if ($i) {
-		function showPostSetupPopups() {
-			if (!$i) return;
-			for (const announcement of ($i.unreadAnnouncements ?? []).filter(x => x.display === 'dialog')) {
-				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkAnnouncementDialog.vue')), {
-					announcement,
-				}, {
-					closed: () => dispose(),
-				});
-			}
+		const shownAnnouncementDialogIds = new Set<string>();
+		let postSetupReady = false;
+		let sourceCodePopupShown = false;
+		let setupDialogOpened = false;
 
-			const modifiedVersionMustProminentlyOfferInAgplV3Section13Read = miLocalStorage.getItem('modifiedVersionMustProminentlyOfferInAgplV3Section13Read');
-			if (modifiedVersionMustProminentlyOfferInAgplV3Section13Read !== 'true' && instance.repositoryUrl !== 'https://github.com/misskey-dev/misskey') {
-				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkSourceCodeAvailablePopup.vue')), {}, {
-					closed: () => dispose(),
-				});
+		function showAnnouncementDialogOnce(announcement: Misskey.entities.Announcement) {
+			if (shownAnnouncementDialogIds.has(announcement.id)) return;
+			shownAnnouncementDialogIds.add(announcement.id);
+			const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkAnnouncementDialog.vue')), {
+				announcement,
+			}, {
+				closed: () => dispose(),
+			});
+		}
+
+		function showUnreadAnnouncementDialogs() {
+			if (!$i || !postSetupReady) return;
+			for (const announcement of ($i.unreadAnnouncements ?? []).filter(x => x.display === 'dialog')) {
+				showAnnouncementDialogOnce(announcement);
 			}
 		}
 
-		store.loaded.then(async () => {
-			if (store.s.accountSetupWizard !== -1) {
+		function showPostSetupPopups() {
+			if (!$i) return;
+			postSetupReady = true;
+			showUnreadAnnouncementDialogs();
+
+			if (!sourceCodePopupShown) {
+				const modifiedVersionMustProminentlyOfferInAgplV3Section13Read = miLocalStorage.getItem('modifiedVersionMustProminentlyOfferInAgplV3Section13Read');
+				if (modifiedVersionMustProminentlyOfferInAgplV3Section13Read !== 'true' && instance.repositoryUrl !== 'https://github.com/misskey-dev/misskey') {
+					sourceCodePopupShown = true;
+					const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkSourceCodeAvailablePopup.vue')), {}, {
+						closed: () => dispose(),
+					});
+				}
+			}
+		}
+
+		watch(() => $i?.unreadAnnouncements, () => {
+			showUnreadAnnouncementDialogs();
+		});
+
+		const maybeOpenSetupDialog = () => {
+			if (setupDialogOpened) return false;
+			if (store.isAccountKeyConfirmed('accountSetupWizard') && store.s.accountSetupWizard !== -1) {
+				setupDialogOpened = true;
+				postSetupReady = false;
 				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkUserSetupDialog.vue')), {}, {
 					closed: () => {
 						dispose();
 						showPostSetupPopups();
 					},
 				});
-			} else {
+				return true;
+			}
+			return false;
+		};
+
+		store.loaded.then(() => {
+			if (!maybeOpenSetupDialog()) {
 				showPostSetupPopups();
+				store.onRemoteConfirmed(() => {
+					maybeOpenSetupDialog();
+				});
 			}
 		});
 
 		function onAnnouncementCreated(ev: { announcement: Misskey.entities.Announcement }) {
 			const announcement = ev.announcement;
 			if (announcement.display === 'dialog') {
-				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkAnnouncementDialog.vue')), {
-					announcement,
-				}, {
-					closed: () => dispose(),
-				});
+				showAnnouncementDialogOnce(announcement);
 			}
 		}
 

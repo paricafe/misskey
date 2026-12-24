@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { cancelPakkiWarmup, enqueuePakkiWarmup, isPakkiBootGatePending } from '@/core/pakki-warmup.js';
 import { pakkiApi, PakkiApiError } from '@/runtime/api.js';
 import { subscribeGlobalEvent } from '@/runtime/global-events.js';
 import { getAccount, subscribeSession } from '@/runtime/session.js';
@@ -28,10 +29,13 @@ type RegistrySetup<T> = (session: RegistrySession<T>) => RegistryHandler<Record<
 function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setup: RegistrySetup<T>, id: string, token: string) {
 	const controller = new window.AbortController();
 	const { signal } = controller;
+	const warmupId = `boot:registry:${id}:${scope.join(':')}`;
 	let running = false;
 	let rerun = false;
 	let timer: number | undefined;
 	let retryMs = 1000;
+	let pendingBootWarmup = isPakkiBootGatePending();
+	let initialFetchStarted = false;
 
 	function current() {
 		if (signal.aborted || getAccount()?.id !== id || getAccount()?.token !== token) return false;
@@ -39,14 +43,23 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 		return storedAccount?.id === id && storedAccount.token === token;
 	}
 
+	function cancelBootWarmup() {
+		if (!pendingBootWarmup) return;
+		pendingBootWarmup = false;
+		cancelPakkiWarmup(warmupId);
+	}
+
 	function schedule(delay = 0) {
 		if (signal.aborted || window.navigator.onLine === false) return;
+		cancelBootWarmup();
 		if (running) {
 			rerun = true;
 			return;
 		}
 		window.clearTimeout(timer);
-		timer = window.setTimeout(run, delay);
+		timer = window.setTimeout(() => {
+			void run();
+		}, delay);
 	}
 
 	const handler = setup({
@@ -57,22 +70,42 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 		save: (key, value) => pakkiApi<void>('i/registry/set', { scope, key, value }, token, signal),
 	});
 
-	async function reconcile() {
-		const registry = await pakkiApi<Record<string, T>>('i/registry/get-all', { scope }, token, signal);
+	async function reconcile(requestSignal: AbortSignal, background: boolean) {
+		initialFetchStarted = true;
+		const registry = await pakkiApi<Record<string, T>>(
+			'i/registry/get-all',
+			{ scope },
+			token,
+			requestSignal,
+			background ? { priority: 'low', silent: true } : undefined,
+		);
 		if (!current() || rerun) return;
 		if (!registry || typeof registry !== 'object' || Array.isArray(registry)) throw new Error('Invalid registry response');
 		await handler.reconcile(registry);
 	}
 
-	async function run() {
+	async function run(options?: { background?: boolean; externalSignal?: AbortSignal }) {
 		if (!current() || window.navigator.onLine === false) return;
+		if (options?.externalSignal?.aborted) return;
+		const runController = options?.externalSignal ? new window.AbortController() : null;
+		const onExternalAbort = () => runController?.abort();
+		const onMainAbort = () => runController?.abort();
+		if (runController && options?.externalSignal) {
+			options.externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+			signal.addEventListener('abort', onMainAbort, { once: true });
+		}
 		running = true;
 		let failed = false;
+		let abortedByExternal = false;
 		try {
-			await reconcile();
+			await reconcile(runController?.signal ?? signal, Boolean(options?.background));
 			retryMs = 1000;
 		} catch (error) {
 			if (!current()) return;
+			if (options?.externalSignal?.aborted) {
+				abortedByExternal = true;
+				return;
+			}
 			if (error instanceof PakkiApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
 				console.warn('[pakki] Registry sync unavailable', error);
 				return;
@@ -80,15 +113,62 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 			failed = true;
 			if (retryMs === 1000) console.warn('[pakki] Registry sync failed, will retry', error);
 		} finally {
+			if (runController && options?.externalSignal) {
+				options.externalSignal.removeEventListener('abort', onExternalAbort);
+				signal.removeEventListener('abort', onMainAbort);
+			}
 			running = false;
-			if (rerun || failed) schedule(rerun ? 0 : retryMs);
+			if (abortedByExternal && current() && !rerun) {
+				if (isPakkiBootGatePending()) {
+					pendingBootWarmup = true;
+					enqueueBootSync();
+				} else {
+					schedule(0);
+				}
+			} else if (rerun || failed) {
+				schedule(rerun ? 0 : retryMs);
+			}
 			if (failed) retryMs = Math.min(retryMs * 2, 60000);
 			rerun = false;
 		}
 	}
 
+	const enqueueBootSync = () => {
+		enqueuePakkiWarmup({
+			id: warmupId,
+			group: 'boot:registry',
+			lane: 'idle',
+			priority: 1,
+			mode: 'repeatable',
+			resource: 'network',
+			allowOnSaveData: true,
+			interTaskDelayMs: 120,
+			run: async (externalSignal) => {
+				if (!pendingBootWarmup || !current() || externalSignal.aborted) return;
+				pendingBootWarmup = false;
+				await run({ background: true, externalSignal });
+			},
+		});
+	};
+
 	const refresh = () => {
 		handler.refresh?.();
+		if (running) {
+			rerun = true;
+			return;
+		}
+		if (pendingBootWarmup && !initialFetchStarted) {
+			return;
+		}
+		if (timer !== undefined) {
+			schedule();
+			return;
+		}
+		if (isPakkiBootGatePending()) {
+			pendingBootWarmup = true;
+			enqueueBootSync();
+			return;
+		}
 		schedule();
 	};
 	const connected = subscribeGlobalEvent('mainStreamConnected', refresh);
@@ -100,11 +180,16 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 	window.addEventListener('online', refresh, { signal });
 	window.addEventListener('pageshow', ev => { if (ev.persisted) refresh(); }, { signal });
 	window.document.addEventListener('visibilitychange', () => {
-		if (!window.document.hidden) schedule();
+		if (!window.document.hidden && !pendingBootWarmup) schedule();
 	}, { signal });
-	schedule();
+	if (pendingBootWarmup) {
+		enqueueBootSync();
+	} else {
+		schedule();
+	}
 
 	return () => {
+		cancelBootWarmup();
 		controller.abort();
 		window.clearTimeout(timer);
 		handler.dispose();

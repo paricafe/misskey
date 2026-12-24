@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onUnmounted, onMounted, onActivated, onDeactivated, nextTick, computed, provide, useTemplateRef, markRaw, watch } from 'vue';
+import { getCurrentInstance, onUnmounted, onMounted, onActivated, onDeactivated, nextTick, computed, provide, useTemplateRef, markRaw, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { notificationTypes } from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
@@ -66,10 +66,14 @@ import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-sep
 import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
 import type { JsonLike } from '@/utility/deep-equal.js';
 import { Paginator } from '@/utility/paginator.js';
+import { cancelFrontendWarmup, enqueueFrontendWarmup } from '@/utility/route-warmup.js';
 
 const props = defineProps<{
 	excludeTypes?: typeof notificationTypes[number][] | null;
+	deferBoot?: boolean;
 }>();
+
+const bootWarmupId = `widget:notifications:${getCurrentInstance()?.uid ?? 'default'}`;
 
 const rootEl = useTemplateRef('rootEl');
 const emptyEl = useTemplateRef('emptyEl');
@@ -272,6 +276,7 @@ function onWindowResize() {
 }
 
 function reload() {
+	cancelFrontendWarmup(bootWarmupId);
 	return paginator.reload();
 }
 
@@ -281,7 +286,23 @@ let detachStreamRecovery: (() => void) | null = null;
 onMounted(() => {
 	isDeactivated = false;
 	window.addEventListener('resize', onWindowResize, { passive: true });
-	paginator.init();
+	if (props.deferBoot) {
+		enqueueFrontendWarmup({
+			id: bootWarmupId,
+			group: 'boot:widgets',
+			lane: 'idle',
+			priority: 2,
+			mode: 'repeatable',
+			resource: 'network',
+			allowOnSaveData: true,
+			run: async () => {
+				if (isDeactivated) return;
+				await paginator.init({ background: true });
+			},
+		});
+	} else {
+		paginator.init();
+	}
 
 	if (paginator.computedParams) {
 		let lastParams = cloneJsonLike(paginator.computedParams.value as JsonLike);
@@ -289,7 +310,7 @@ onMounted(() => {
 			const nextJson = next as JsonLike;
 			if (deepEqual(nextJson, lastParams)) return;
 			lastParams = cloneJsonLike(nextJson);
-			paginator.reload();
+			reload();
 		}, { immediate: false, deep: true });
 	}
 
@@ -378,6 +399,7 @@ onDeactivated(() => {
 });
 
 onUnmounted(() => {
+	cancelFrontendWarmup(bootWarmupId);
 	window.removeEventListener('resize', onWindowResize);
 	detachStreamRecovery?.();
 	detachStreamRecovery = null;

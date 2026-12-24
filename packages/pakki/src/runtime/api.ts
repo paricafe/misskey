@@ -271,6 +271,7 @@ export async function pakkiApiGet<T = unknown>(
 	endpoint: string,
 	params: Record<string, unknown> = {},
 	signal?: AbortSignal,
+	options?: PakkiApiRequestOptions,
 ): Promise<T> {
 	if (endpoint.includes('://')) {
 		throw new Error('invalid endpoint');
@@ -283,8 +284,8 @@ export async function pakkiApiGet<T = unknown>(
 	}
 	const qs = query.toString();
 	const url = `${apiUrl}/${endpoint}${qs ? `?${qs}` : ''}`;
-	const isBackground = isBackgroundMisskeyEndpoint(endpoint);
-	const trackForeground = !isBackground;
+	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const trackForeground = options?.silent !== true && !isBackground;
 
 	const execute = async (): Promise<T> => {
 		if (trackForeground) {
@@ -298,7 +299,7 @@ export async function pakkiApiGet<T = unknown>(
 					method: 'GET',
 					cache: 'default',
 					signal,
-					...(isBackground ? { priority: 'low' } : {}),
+					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
 				},
 				{
 					timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
@@ -1018,7 +1019,7 @@ export function disposeStream(): void {
 export function createPakkiApiRuntime(): PakkiApiRuntime {
 	return {
 		request: (endpoint, params, signal, tokenOverride, options) => pakkiApi(endpoint, params, tokenOverride, signal, options),
-		requestGet: (endpoint, params, signal) => pakkiApiGet(endpoint, params, signal),
+		requestGet: (endpoint, params, signal, options) => pakkiApiGet(endpoint, params, signal, options),
 		uploadFile: (file, folderId) => pakkiUploadFile(file, folderId),
 		uploadFileWithProgress: (file, options) => pakkiUploadFileWithProgress(file, options),
 		connectChannel: (channel, params): PakkiChannelConnection => {

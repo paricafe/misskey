@@ -65,8 +65,10 @@ const onChange = () => {
 	timeoutId = window.setTimeout(saveMemo, 1000);
 };
 
-watch(() => store.r.memo, newText => {
-	text.value = newText.value;
+watch(() => store.r.memo.value, newText => {
+	if (!changed.value) {
+		text.value = newText;
+	}
 });
 
 defineExpose<WidgetComponentExpose>({

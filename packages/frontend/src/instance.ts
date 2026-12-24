@@ -60,7 +60,16 @@ if (providedMeta != null) {
 
 export const instance: Misskey.entities.MetaDetailed = reactive(cachedMeta ?? ({} as Misskey.entities.MetaDetailed));
 
-export async function fetchInstance(force = false): Promise<Misskey.entities.MetaDetailed> {
+export function hasCachedInstanceMeta(): boolean {
+	return cachedMeta != null && Object.keys(instance).length > 0;
+}
+
+export async function fetchInstance(
+	forceOrOptions: boolean | { force?: boolean; background?: boolean; signal?: AbortSignal } = false,
+): Promise<Misskey.entities.MetaDetailed> {
+	const force = typeof forceOrOptions === 'boolean' ? forceOrOptions : Boolean(forceOrOptions.force);
+	const background = typeof forceOrOptions === 'object' ? Boolean(forceOrOptions.background) : false;
+	const signal = typeof forceOrOptions === 'object' ? forceOrOptions.signal : undefined;
 	if (!force) {
 		const apiFetchedAt = parseTimestamp(miLocalStorage.getItem('instanceApiFetchedAt'));
 		const now = Date.now();
@@ -70,9 +79,13 @@ export async function fetchInstance(force = false): Promise<Misskey.entities.Met
 		}
 	}
 
-	const meta = await misskeyApi('meta', {
-		detail: true,
-	});
+	const meta = await misskeyApi(
+		'meta',
+		{ detail: true },
+		undefined,
+		signal,
+		background ? { priority: 'low', silent: true } : undefined,
+	);
 
 	for (const [k, v] of Object.entries(meta)) {
 		(instance[k as keyof typeof meta] as any) = v;

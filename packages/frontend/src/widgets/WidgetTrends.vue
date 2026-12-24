@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { getCurrentInstance, onMounted, onUnmounted, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useWidgetPropsManager } from './widget.js';
@@ -33,6 +33,7 @@ import type { FormWithDefault, GetFormResultType } from '@/utility/form.js';
 import MkContainer from '@/components/MkContainer.vue';
 import MkMiniChart from '@/components/MkMiniChart.vue';
 import { misskeyApiGet } from '@/utility/misskey-api.js';
+import { cancelFrontendWarmup, enqueueFrontendWarmup } from '@/utility/route-warmup.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 
@@ -59,16 +60,43 @@ const { widgetProps, configure } = useWidgetPropsManager(name,
 
 const stats = ref<Misskey.entities.HashtagsTrendResponse>([]);
 const fetching = ref(true);
+const warmupTaskId = `widget:trends:${props.widget?.id ?? getCurrentInstance()?.uid ?? 'default'}`;
+
+let unmounted = false;
 
 const fetch = () => {
-	misskeyApiGet('hashtags/trend').then(res => {
+	misskeyApiGet('hashtags/trend', {}, { priority: 'low', silent: true }).then(res => {
+		if (unmounted) return;
 		stats.value = res;
 		fetching.value = false;
-	});
+	}).catch(() => {});
 };
 
+onMounted(() => {
+	enqueueFrontendWarmup({
+		id: warmupTaskId,
+		group: 'boot:widgets',
+		lane: 'idle',
+		priority: 2,
+		mode: 'repeatable',
+		resource: 'network',
+		allowOnSaveData: false,
+		run: async (signal) => {
+			const res = await misskeyApiGet('hashtags/trend', {}, { priority: 'low', silent: true });
+			if (unmounted || signal.aborted) return;
+			stats.value = res;
+			fetching.value = false;
+		},
+	});
+});
+
+onUnmounted(() => {
+	unmounted = true;
+	cancelFrontendWarmup(warmupTaskId);
+});
+
 useInterval(fetch, 1000 * 60, {
-	immediate: true,
+	immediate: false,
 	afterMounted: true,
 });
 

@@ -91,10 +91,16 @@ export const MAX_ITEMS = 30;
 export const MAX_QUEUE_ITEMS = 100;
 export const PAKKI_MAX_PAGINATOR_HISTORY_ENTRIES = 20;
 
+export type PakkiPaginatorRequestOptions = {
+	priority?: 'low' | 'high' | 'auto';
+	silent?: boolean;
+};
+
 export type PakkiPaginatorFetcher<T> = (
 	endpoint: string,
 	params: Record<string, unknown>,
 	signal?: AbortSignal,
+	options?: PakkiPaginatorRequestOptions,
 ) => Promise<T[]>;
 
 export type PakkiPaginatorFetchNewerOptions = {
@@ -229,7 +235,12 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	warmup?: PakkiPaginatorWarmupAdapter;
 	getTransientRequestParams?: (kind: 'init' | 'reload' | 'older' | 'newer') => Record<string, unknown> | undefined;
 	onItemsFetched?: (items: T[]) => T[] | void;
-	onInit?: (phase: 'start' | 'success') => void;
+	onInit?: (phase: 'start' | 'success' | 'error' | 'aborted', options?: { background?: boolean }) => void;
+};
+
+export type PakkiPaginatorInitOptions = {
+	background?: boolean;
+	externalSignal?: AbortSignal;
 };
 
 export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = { id: string; createdAt?: string }> = PakkiPaginatorSnapshot<T> & {
@@ -248,7 +259,7 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	order: 'newest' | 'oldest';
 	initialDate: number | null;
 	searchQuery: string | null;
-	init: () => Promise<void>;
+	init: (options?: PakkiPaginatorInitOptions) => Promise<void>;
 	reload: (options?: { keepItems?: boolean }) => Promise<void>;
 	fetchOlder: () => Promise<void>;
 	fetchNewer: (options?: PakkiPaginatorFetchNewerOptions) => Promise<void>;
@@ -342,6 +353,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const resume = enabled ? (config.resume ?? autoInitialResume) : undefined;
 	const resumed = useRef(Boolean(resume));
 	const hasRunOrConsumedInitRef = useRef(Boolean(resume));
+	const settledReloadKeyRef = useRef<string | null>(null);
 	const [resumedFromHistory, setResumedFromHistory] = useState<boolean>(Boolean(autoInitialResume));
 	const [hasCatchUpGap, setHasCatchUpGapState] = useState<boolean>(() => Boolean(resume?.retrySinceId != null));
 	const hasCatchUpGapRef = useRef<boolean>(Boolean(resume?.retrySinceId != null));
@@ -523,11 +535,14 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		params: Record<string, unknown>,
 		signal: AbortSignal,
 		catchUp = false,
+		requestOptions?: PakkiPaginatorRequestOptions,
 	): Promise<T[] | null> => {
 		const cfg = configRef.current;
-		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal) => pakkiApi<T[]>(ep, p, sig));
+		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal, opts?: PakkiPaginatorRequestOptions) => pakkiApi<T[]>(ep, p, sig, undefined, opts));
 		try {
-			const res = await fetcher(cfg.endpoint, params, signal);
+			const res = requestOptions !== undefined
+				? await fetcher(cfg.endpoint, params, signal, requestOptions)
+				: await fetcher(cfg.endpoint, params, signal);
 			if (Array.isArray(res)) return res;
 			if (catchUp) console.warn('[pakki] Invalid timeline catch-up response', cfg.endpoint);
 			return null;
@@ -599,7 +614,11 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setQueueSync(combined.slice(0, MAX_QUEUE_ITEMS));
 	}, [setQueueSync]);
 
-	const firstPage = useCallback(async (signal: AbortSignal, kind: 'init' | 'reload' = 'init') => {
+	const firstPage = useCallback(async (
+		signal: AbortSignal,
+		kind: 'init' | 'reload' = 'init',
+		requestOptions?: PakkiPaginatorRequestOptions,
+	) => {
 		const cfg = configRef.current;
 		const limit = cfg.initialLimit ?? FIRST_FETCH_LIMIT;
 		const direction = initialDirectionRef.current;
@@ -629,7 +648,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			...directionParams,
 		};
 
-		const apiRes = await runFetch(requestParams, signal);
+		const apiRes = await runFetch(requestParams, signal, false, requestOptions);
 		if (apiRes == null) return null;
 		const ordered = (initialId != null || date != null) && direction === 'newer'
 			? [...apiRes].reverse()
@@ -799,7 +818,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		});
 	}, [buildOlderPrefetchParams, canSpeculativePrefetchOlder, clearPrefetchedOlder, getOldestId, getWarmupAdapter]);
 
-	const init = useCallback(async () => {
+	const init = useCallback(async (initOptions?: PakkiPaginatorInitOptions) => {
+		const background = Boolean(initOptions?.background);
+		const externalSignal = initOptions?.externalSignal;
+		if (externalSignal?.aborted) return;
 		clearPrefetchedOlder();
 		const generation = ++requestGenerationRef.current;
 		olderEpochRef.current += 1;
@@ -807,7 +829,17 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		requestControllerRef.current?.abort();
 		const controller = new AbortController();
 		requestControllerRef.current = controller;
-		configRef.current.onInit?.('start');
+		let abortedByExternal = false;
+		const onExternalAbort = () => {
+			abortedByExternal = true;
+			controller.abort();
+		};
+		externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+		if (background) {
+			settledReloadKeyRef.current = configRef.current.reloadKey ?? configRef.current.endpoint;
+			hasRunOrConsumedInitRef.current = true;
+		}
+		configRef.current.onInit?.('start', { background });
 
 		setItemsSync([]);
 		setQueueSync([]);
@@ -826,12 +858,27 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setError(false);
 		setFetchingSync(true);
 
-		const page = await firstPage(controller.signal);
+		const page = await firstPage(
+			controller.signal,
+			'init',
+			background ? { priority: 'low', silent: true } : undefined,
+		).finally(() => {
+			externalSignal?.removeEventListener('abort', onExternalAbort);
+		});
 		if (generation !== requestGenerationRef.current) return;
+		if (abortedByExternal || externalSignal?.aborted) {
+			if (background && settledReloadKeyRef.current === (configRef.current.reloadKey ?? configRef.current.endpoint)) {
+				settledReloadKeyRef.current = null;
+			}
+			setFetchingSync(false);
+			configRef.current.onInit?.('aborted', { background });
+			return;
+		}
 
 		if (!page) {
 			setError(true);
 			setFetchingSync(false);
+			configRef.current.onInit?.('error', { background });
 			return;
 		}
 
@@ -862,7 +909,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		setError(false);
 		setFetchingSync(false);
-		configRef.current.onInit?.('success');
+		configRef.current.onInit?.('success', { background });
 	}, [
 		clearPrefetchedOlder,
 		firstPage,
@@ -1336,6 +1383,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					return;
 				}
 			}
+		}
+		if (settledReloadKeyRef.current !== null && settledReloadKeyRef.current === (config.reloadKey ?? config.endpoint)) {
+			settledReloadKeyRef.current = null;
+			return;
 		}
 		hasRunOrConsumedInitRef.current = true;
 		void init();

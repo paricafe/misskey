@@ -92,7 +92,12 @@ export async function removeAccount(accountHost: string, id: AccountWithToken['i
 
 const isAccountDeleted = Symbol('isAccountDeleted');
 
-async function fetchAccount(token: string, id?: string, forceShowDialog?: boolean): Promise<Misskey.entities.MeDetailed> {
+async function fetchAccount(
+	token: string,
+	id?: string,
+	forceShowDialog?: boolean,
+	options?: { background?: boolean; signal?: AbortSignal },
+): Promise<Misskey.entities.MeDetailed> {
 	const response = await fetchWithRetry(
 		`${apiUrl}/i`,
 		{
@@ -104,6 +109,8 @@ async function fetchAccount(token: string, id?: string, forceShowDialog?: boolea
 				'Content-Type': 'application/json',
 				...(token ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('classic') } : {}),
 			},
+			signal: options?.signal,
+			...(options?.background ? { priority: 'low' as const } : {}),
 		},
 		{
 			timeoutMs: 15_000,
@@ -254,7 +261,7 @@ export function updateCurrentAccount(accountData: Partial<Misskey.entities.MeDet
 
 let refreshAccountInFlight: Promise<void> | null = null;
 
-export async function refreshCurrentAccount() {
+export async function refreshCurrentAccount(options?: { background?: boolean; signal?: AbortSignal }) {
 	if (!$i || isSigningOut()) return;
 	if (refreshAccountInFlight) return refreshAccountInFlight;
 	const me = $i;
@@ -273,7 +280,7 @@ export async function refreshCurrentAccount() {
 	};
 	const readVersionAtStart = notificationReadVersion;
 	const unreadVersionAtStart = notificationUnreadVersion;
-	const pending = fetchAccount(expectedToken, expectedId).then((accountData) => {
+	const pending = fetchAccount(expectedToken, expectedId, undefined, options).then((accountData) => {
 		if (!canCommitAccountRefresh()) return;
 		if (notificationReadVersion !== readVersionAtStart && notificationUnreadVersion === unreadVersionAtStart) {
 			replaceCurrentAccountData({

@@ -28,7 +28,7 @@ import { isDeviceDarkmode } from '@/utility/is-device-darkmode.js';
 import { i18n } from '@/i18n.js';
 import { refreshCurrentAccount, login, initializeAccountStorage } from '@/accounts.js';
 import { store } from '@/store.js';
-import { fetchInstance, instance } from '@/instance.js';
+import { fetchInstance, hasCachedInstanceMeta, instance } from '@/instance.js';
 import { updateDeviceKind } from '@/utility/device-kind.js';
 import { reloadChannel } from '@/utility/unison-reload.js';
 import { runUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
@@ -41,6 +41,7 @@ import { fetchCustomEmojisForBoot } from '@/custom-emojis.js';
 import { enqueueFrontendWarmup } from '@/utility/route-warmup.js';
 import { loadFontStyle } from '@/utility/load-font.js';
 import { applyTextAutospacePreference } from '@/utility/text-autospace.js';
+import { checkPreferencesBackupSuggestion } from '@/preferences/backup-suggestion.js';
 import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
 import { launchPlugins } from '@/plugin.js';
@@ -185,12 +186,15 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	const html = window.document.documentElement;
 	html.setAttribute('lang', lang);
 
-	const fetchInstanceMetaPromise = fetchInstance();
+	const shouldDeferInstanceFetch = hasCachedInstanceMeta();
+	const fetchInstanceMetaPromise = shouldDeferInstanceFetch ? Promise.resolve(instance) : fetchInstance();
 
 	await initializeAccountStorage();
 
 	fetchInstanceMetaPromise.then(() => {
-		miLocalStorage.setItem('v', instance.version);
+		if (instance.version) {
+			miLocalStorage.setItem('v', instance.version);
+		}
 	});
 
 	const params = new URLSearchParams(window.location.search);
@@ -438,11 +442,51 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	markBootPhase('splash_dismiss');
 
 	const initializeExtras = () => {
+		if (shouldDeferInstanceFetch) {
+			enqueueFrontendWarmup({
+				id: 'boot:instance-meta',
+				group: 'boot:sync',
+				lane: 'idle',
+				priority: 2,
+				mode: 'repeatable',
+				resource: 'network',
+				allowOnSaveData: true,
+				run: async (signal) => {
+					await fetchInstance({ background: true, signal }).catch(() => {});
+					if (instance.version) {
+						miLocalStorage.setItem('v', instance.version);
+					}
+				},
+			});
+		}
 		if ($i && $i.token) {
 			if (_DEV_) {
 				console.log('account cache found. refreshing...');
 			}
-			void refreshCurrentAccount();
+			enqueueFrontendWarmup({
+				id: 'boot:account-refresh',
+				group: 'boot:sync',
+				lane: 'idle',
+				priority: 1,
+				mode: 'repeatable',
+				resource: 'network',
+				allowOnSaveData: true,
+				run: async (signal) => {
+					await refreshCurrentAccount({ background: true, signal });
+				},
+			});
+			enqueueFrontendWarmup({
+				id: 'boot:prefs-backup-check',
+				group: 'boot:sync',
+				lane: 'idle',
+				priority: 3,
+				mode: 'once',
+				resource: 'network',
+				allowOnSaveData: false,
+				run: async (signal) => {
+					await checkPreferencesBackupSuggestion(signal);
+				},
+			});
 		}
 		void fetchCustomEmojisForBoot((run) => {
 			enqueueFrontendWarmup({

@@ -37,6 +37,7 @@ let activeScheduler: WarmupScheduler | null = null;
 let activeUserActivity: UserActivityMonitor | null = null;
 let activeApiBusy: ApiBusyMonitor | null = null;
 let unsubscribeApiCount: (() => void) | null = null;
+let bootManaged = false;
 
 function mapLegacyPriority(priority: 0 | 1 | 2): Exclude<WarmupPriority, 0> {
 	if (priority === 0) return 1;
@@ -202,6 +203,7 @@ export function cancelPakkiWarmupGroup(groupPrefix: string): void {
 }
 
 export function armPakkiBootGate(fallbackTimeoutMs = 3000): void {
+	bootManaged = true;
 	getScheduler().armBootGate(fallbackTimeoutMs);
 }
 
@@ -209,7 +211,16 @@ export function markPakkiBootSettled(): void {
 	getScheduler().markBootSettled();
 }
 
+export function isPakkiBootGatePending(): boolean {
+	return activeScheduler?.isBootGatePending() ?? false;
+}
+
+export function isPakkiBootManaged(): boolean {
+	return bootManaged;
+}
+
 export function disposePakkiWarmup(): void {
+	bootManaged = false;
 	unsubscribeApiCount?.();
 	unsubscribeApiCount = null;
 	activeApiBusy?.dispose();

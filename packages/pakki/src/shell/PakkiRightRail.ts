@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { cancelPakkiWarmup, enqueuePakkiWarmup, isPakkiBootManaged } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { resolveSearchTarget } from './layout-rules.js';
@@ -33,14 +34,14 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 	const [trends, setTrends] = useState<PakkiTrendItem[]>([]);
 	const mountedRef = useRef(true);
 
-	const refreshTrends = useCallback(async () => {
+	const refreshTrends = useCallback(async (options?: { background?: boolean; signal?: AbortSignal }) => {
 		try {
-			const data = await actions.loadTrends();
-			if (mountedRef.current) {
+			const data = await actions.loadTrends(options);
+			if (mountedRef.current && !options?.signal?.aborted) {
 				setTrends(data.slice(0, 4));
 			}
 		} catch {
-			if (mountedRef.current) {
+			if (mountedRef.current && !options?.signal?.aborted) {
 				setTrends([]);
 			}
 		}
@@ -49,16 +50,33 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 	useEffect(() => {
 		mountedRef.current = true;
 		if (hidden) {
+			cancelPakkiWarmup('rail:trends');
 			return () => {
 				mountedRef.current = false;
 			};
 		}
-		void refreshTrends();
+		if (isPakkiBootManaged()) {
+			enqueuePakkiWarmup({
+				id: 'rail:trends',
+				group: 'boot:widgets',
+				lane: 'idle',
+				priority: 2,
+				mode: 'repeatable',
+				resource: 'network',
+				allowOnSaveData: false,
+				run: async (signal) => {
+					await refreshTrends({ background: true, signal });
+				},
+			});
+		} else {
+			void refreshTrends({ background: true });
+		}
 		const timerId = window.setInterval(() => {
-			void refreshTrends();
+			void refreshTrends({ background: true });
 		}, 60_000);
 		return () => {
 			mountedRef.current = false;
+			cancelPakkiWarmup('rail:trends');
 			window.clearInterval(timerId);
 		};
 	}, [hidden, refreshTrends]);

@@ -36,10 +36,9 @@ async function flushMicrotasks(rounds = 4): Promise<void> {
 }
 
 function createTestApiRuntime(req: unknown): PakkiApiRuntime {
-	const fn = req as PakkiApiRuntime['request'];
 	return {
-		request: fn,
-		requestGet: fn,
+		request: req as PakkiApiRuntime['request'],
+		requestGet: req as PakkiApiRuntime['requestGet'],
 		connectChannel: () => ({
 			on: () => {},
 			off: () => {},

@@ -748,8 +748,13 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			if (!mod) return;
 			await mod.pakkiOpenSignupDialog({ autoSet: true });
 		}),
-		loadTrends: async () => {
-			return await pakkiApiGet<PakkiTrendItem[]>('hashtags/trend');
+		loadTrends: async (options) => {
+			return await pakkiApiGet<PakkiTrendItem[]>(
+				'hashtags/trend',
+				{},
+				options?.signal,
+				options?.background ? { priority: 'low', silent: true } : undefined,
+			);
 		},
 		setPageMetadata: (metadata) => {
 			updateDocumentTitle(metadata?.title);

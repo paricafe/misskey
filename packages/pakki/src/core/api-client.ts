@@ -68,7 +68,12 @@ export type PakkiApiRuntime = {
 		tokenOverride?: string | null,
 		options?: PakkiApiRequestOptions,
 	) => Promise<T>;
-	requestGet: <T = unknown>(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+	requestGet: <T = unknown>(
+		endpoint: string,
+		params?: Record<string, unknown>,
+		signal?: AbortSignal,
+		options?: PakkiApiRequestOptions,
+	) => Promise<T>;
 	uploadFile?: (file: File, folderId?: string | null) => Promise<Misskey.entities.DriveFile>;
 	uploadFileWithProgress?: (file: File | Blob, options?: PakkiUploadFileOptions) => PakkiUploadHandle;
 	connectChannel: (channel: string, params?: Record<string, unknown>) => PakkiChannelConnection;
@@ -239,6 +244,7 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 			endpoint: string,
 			params: Record<string, unknown> = {},
 			signal?: AbortSignal,
+			options?: PakkiApiRequestOptions,
 		): Promise<T> => {
 			if (endpoint.includes('://')) {
 				throw new Error('invalid endpoint');
@@ -248,6 +254,7 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 				if (v != null) query.set(k, String(v));
 			}
 			const qs = query.toString();
+			const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
 			const res = await fetchWithRetry(
 				`${getOrigin()}/api/${endpoint}${qs ? `?${qs}` : ''}`,
 				{
@@ -255,7 +262,7 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 					credentials: 'omit',
 					cache: 'default',
 					signal,
-					...(isBackgroundMisskeyEndpoint(endpoint) ? { priority: 'low' } : {}),
+					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
 				},
 				{
 					timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
@@ -395,8 +402,12 @@ export function pakkiApiGet<T = unknown>(
 	endpoint: string,
 	params?: Record<string, unknown>,
 	signal?: AbortSignal,
+	options?: PakkiApiRequestOptions,
 ): Promise<T> {
-	return getPakkiApiRuntime().requestGet<T>(endpoint, params, signal);
+	const runtime = getPakkiApiRuntime();
+	return options !== undefined
+		? runtime.requestGet<T>(endpoint, params, signal, options)
+		: runtime.requestGet<T>(endpoint, params, signal);
 }
 
 export function pakkiUploadFileWithProgress(

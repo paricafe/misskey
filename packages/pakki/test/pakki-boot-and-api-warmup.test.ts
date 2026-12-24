@@ -18,6 +18,7 @@ import {
 	setAccount,
 } from '@/runtime/session.js';
 import { clipsCache, favoritedClipsCache } from '@/host/timeline-sources.js';
+import { checkRestoreBackupSuggestion } from '@/runtime/preferences.js';
 
 function createDeferred<T>() {
 	let resolve!: (value: T | PromiseLike<T>) => void;
@@ -225,5 +226,19 @@ describe('Pakki Unit 1B API, AsyncCache, and session safety', () => {
 			aliases: [],
 		});
 		expect(await session.hydrateCachedCustomEmojis()).toBe(false);
+	});
+
+	it('does not hide backup restore suggestion when response json fails or times out on background check', async () => {
+		setAccount({ id: 'a1', token: 't1', username: 'u1' } as never);
+		const fetchSpy = vi.fn().mockResolvedValue({
+			status: 200,
+			ok: true,
+			json: () => Promise.reject(new DOMException('Aborted', 'AbortError')),
+		} as unknown as Response);
+		window.fetch = fetchSpy;
+
+		await checkRestoreBackupSuggestion('2020-01-01T00:00:00.000Z', { background: true });
+		expect(fetchSpy).toHaveBeenCalledOnce();
+		expect(window.localStorage.getItem('hidePreferencesRestoreSuggestion')).toBeNull();
 	});
 });

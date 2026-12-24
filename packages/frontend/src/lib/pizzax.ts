@@ -30,9 +30,22 @@ type PizzaxChannelMessage<T extends StateDef> = {
 	userId?: string;
 };
 
+export type PizzaxRemoteLoadScheduler = (id: string, run: (signal: AbortSignal) => Promise<void>) => void;
+
+export type PizzaxRemoteSyncState = 'pending' | 'confirmed' | 'cached' | 'unavailable';
+
+let remoteLoadScheduler: PizzaxRemoteLoadScheduler | null = null;
+
+export function configurePizzaxRemoteLoadScheduler(scheduler: PizzaxRemoteLoadScheduler | null): void {
+	remoteLoadScheduler = scheduler;
+}
+
+const REMOTE_LOAD_SETTLE_TIMEOUT_MS = 8000;
+
 export class Pizzax<T extends StateDef> {
 	public readonly ready: Promise<void>;
 	public readonly loaded: Promise<void>;
+	public remoteSyncState: PizzaxRemoteSyncState = 'pending';
 
 	public readonly key: string;
 	public readonly deviceStateKeyName: `pizzax::${this['key']}`;
@@ -42,6 +55,9 @@ export class Pizzax<T extends StateDef> {
 	public readonly def: T;
 
 	private readonly hasAccountKeys: boolean;
+	private readonly cachedAccountKeys = new Set<keyof T>();
+	private readonly dirtyAccountKeys = new Set<keyof T>();
+	private readonly remoteConfirmedListeners = new Set<() => void>();
 
 	public readonly s: State<T>;
 
@@ -113,12 +129,17 @@ export class Pizzax<T extends StateDef> {
 			if (v.where === 'device' && Object.prototype.hasOwnProperty.call(deviceState, k)) {
 				this.r[k].value = this.s[k] = this.mergeState<T[keyof T]['default']>(deviceState[k], v.default);
 			} else if (v.where === 'account' && $i && Object.prototype.hasOwnProperty.call(registryCache, k)) {
+				this.cachedAccountKeys.add(k);
 				this.r[k].value = this.s[k] = this.mergeState<T[keyof T]['default']>(registryCache[k], v.default);
 			} else if (v.where === 'deviceAccount' && Object.prototype.hasOwnProperty.call(deviceAccountState, k)) {
 				this.r[k].value = this.s[k] = this.mergeState<T[keyof T]['default']>(deviceAccountState[k], v.default);
 			} else {
 				this.r[k].value = this.s[k] = deepClone(v.default);
 			}
+		}
+
+		if (!this.hasAccountKeys || !$i) {
+			this.remoteSyncState = 'confirmed';
 		}
 
 		this.pizzaxChannel.addEventListener('message', (ev) => {
@@ -128,32 +149,96 @@ export class Pizzax<T extends StateDef> {
 		});
 	}
 
+	public isAccountKeyConfirmed(key: keyof T): boolean {
+		return this.remoteSyncState === 'confirmed' || this.cachedAccountKeys.has(key);
+	}
+
+	public onRemoteConfirmed(listener: () => void): () => void {
+		if (this.remoteSyncState === 'confirmed') {
+			listener();
+			return () => {};
+		}
+		this.remoteConfirmedListeners.add(listener);
+		return () => {
+			this.remoteConfirmedListeners.delete(listener);
+		};
+	}
+
 	private load(): Promise<void> {
 		if (!this.hasAccountKeys || !$i) {
+			this.remoteSyncState = 'confirmed';
+			return Promise.resolve();
+		}
+
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+			this.remoteSyncState = this.cachedAccountKeys.size > 0 ? 'cached' : 'unavailable';
 			return Promise.resolve();
 		}
 
 		return new Promise((resolve) => {
-			window.setTimeout(async () => {
-				await store.ready;
+			let settled = false;
+			let fallbackTimer: number | null = null;
+			const settle = () => {
+				if (settled) return;
+				settled = true;
+				if (fallbackTimer != null) {
+					window.clearTimeout(fallbackTimer);
+					fallbackTimer = null;
+				}
+				resolve();
+			};
+			const settleUnavailable = () => {
+				if (this.remoteSyncState === 'pending') {
+					this.remoteSyncState = this.cachedAccountKeys.size > 0 ? 'cached' : 'unavailable';
+				}
+				settle();
+			};
 
-				misskeyApi('i/registry/get-all', { scope: ['client', this.key] })
-					.then(kvs => {
-						const cache: Partial<T> = {};
-						for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
-							if (v.where === 'account') {
-								if (Object.prototype.hasOwnProperty.call(kvs, k)) {
-									this.r[k].value = this.s[k] = (kvs as Partial<T>)[k];
-									cache[k] = (kvs as Partial<T>)[k];
-								} else {
-									this.r[k].value = this.s[k] = deepClone(v.default);
-								}
+			fallbackTimer = window.setTimeout(settleUnavailable, REMOTE_LOAD_SETTLE_TIMEOUT_MS);
+
+			const runRemoteSync = async (signal?: AbortSignal) => {
+				try {
+					await store.ready;
+					const kvs = await misskeyApi(
+						'i/registry/get-all',
+						{ scope: ['client', this.key] },
+						undefined,
+						signal,
+						{ priority: 'low', silent: true },
+					);
+					const cache: Partial<T> = {};
+					for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
+						if (v.where === 'account') {
+							if (this.dirtyAccountKeys.has(k)) {
+								cache[k] = this.s[k];
+							} else if (Object.prototype.hasOwnProperty.call(kvs, k)) {
+								this.r[k].value = this.s[k] = (kvs as Partial<T>)[k];
+								cache[k] = (kvs as Partial<T>)[k];
+								this.cachedAccountKeys.add(k);
+							} else {
+								this.r[k].value = this.s[k] = deepClone(v.default);
+								this.cachedAccountKeys.add(k);
 							}
 						}
+					}
+					this.remoteSyncState = 'confirmed';
+					await this.addIdbSetJob(() => set(this.registryCacheKeyName, cache));
+					for (const listener of [...this.remoteConfirmedListeners]) {
+						listener();
+					}
+					this.remoteConfirmedListeners.clear();
+					settle();
+				} catch {
+					settleUnavailable();
+				}
+			};
 
-						return set(this.registryCacheKeyName, cache);
-					})
-					.then(() => resolve());
+			window.setTimeout(() => {
+				if (remoteLoadScheduler) {
+					remoteLoadScheduler(`boot:pizzax:${this.key}`, (signal) => runRemoteSync(signal));
+					return;
+				}
+				void runRemoteSync();
 			}, 1);
 		});
 	}
@@ -162,6 +247,10 @@ export class Pizzax<T extends StateDef> {
 		const rawValue = deepClone(value);
 
 		this.r[key].value = this.s[key] = rawValue;
+		if (this.def[key].where === 'account') {
+			this.dirtyAccountKeys.add(key);
+			this.cachedAccountKeys.add(key);
+		}
 
 		return this.addIdbSetJob(async () => {
 			switch (this.def[key].where) {
