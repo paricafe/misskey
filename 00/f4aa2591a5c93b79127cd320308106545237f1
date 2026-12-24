@@ -1,0 +1,184 @@
+packages/frontend/public/loader/boot.js
+  a58518b885d122cc 9-14,139-213,215-262,445,448-451,860-890
+packages/frontend-shared/js/timeline-snapshot-cache.ts
+  a58518b885d122cc 8,719-726,728,793-796,798,827,829-832,837,846-848,858,956-962,972-981,984-985,994,1021,1142-1147,1149-1152,1155
+packages/pakki/src/runtime/account-ops.ts
+  a58518b885d122cc 14,45-50
+packages/sw/src/scripts/navigation-shell.ts
+  a58518b885d122cc 9-17
+packages/frontend/test/unit/experience-telemetry.test.ts
+  a58518b885d122cc 17,417-466
+packages/frontend/test/unit/sw-instant-app-shell.test.ts
+  a58518b885d122cc 13,15,412-451
+packages/frontend/src/utility/initialize-sw.ts
+  a58518b885d122cc 7,20-25
+packages/frontend-shared/js/telemetry/export-format.ts
+  a58518b885d122cc 54-63,195-200
+packages/backend/src/core/telemetry/ClientTelemetryService.test.ts
+  a58518b885d122cc 524-583
+packages/backend/src/core/telemetry/client-telemetry-schema.ts
+  a58518b885d122cc 199-200,204-207
+packages/frontend-shared/js/warmup-scheduler.ts
+  a58518b885d122cc 39,970-972
+packages/frontend/test/unit/timeline-snapshot-cache.test.ts
+  a58518b885d122cc 38,963-1054
+packages/pakki/src/boot.tsx
+  a58518b885d122cc 489-490,492-499,503-506,512-515,596,710
+packages/pakki/src/core/pakki-warmup.ts
+  a58518b885d122cc 11,67
+packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts
+  a58518b885d122cc 531-539,599-602
+packages/frontend/src/utility/route-warmup.ts
+  a58518b885d122cc 12,70
+packages/frontend/test/unit/boot-loader.test.ts
+  a58518b885d122cc 67,304-375,377-396
+packages/pakki/src/runtime/reload-suggest.ts
+  a58518b885d122cc 8,48-51,54-59,78-105,113-114,116,118
+packages/backend/src/core/telemetry/client-telemetry-aggregator.ts
+  a58518b885d122cc 458-467,478,703,803-826,890,937
+packages/frontend-shared/js/telemetry/index.ts
+  a58518b885d122cc 49-50,187-200,203-205,237,242-250,429-441
+packages/frontend/src/pages/admin/telemetry.vue
+  a58518b885d122cc 244-255
+packages/sw/src/sw.ts
+  a58518b885d122cc 18,35-36,93,100,104,106,112-115,122-133,204,619-631
+packages/frontend/src/boot/common.ts
+  a58518b885d122cc 96
+packages/pakki/test/warmup-scheduler.test.ts
+  a58518b885d122cc 688-706
+packages/frontend-shared/js/telemetry/protocol.ts
+  a58518b885d122cc 122-123,127-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "00f4aa2591a5c93b79127cd320308106545237f1",
+  "prompts": {
+    "a58518b885d122cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a838-7453-70d0-89bb-16cae46aeab8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 885,
+      "total_deletions": 62,
+      "accepted_lines": 857,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 40,
+          "deletions": 1,
+          "accepted_lines": 40
+        },
+        "packages/frontend/src/utility/initialize-sw.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 60,
+          "accepted_lines": 60
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 167,
+          "deletions": 2,
+          "accepted_lines": 166
+        },
+        "packages/frontend-shared/js/warmup-scheduler.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 46,
+          "deletions": 13,
+          "accepted_lines": 37
+        },
+        "packages/frontend/src/utility/route-warmup.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/reload-suggest.ts": {
+          "additions": 54,
+          "deletions": 16,
+          "accepted_lines": 44
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 64,
+          "deletions": 20,
+          "accepted_lines": 57
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 52,
+          "accepted_lines": 52
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 94,
+          "accepted_lines": 94
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 20,
+          "deletions": 5,
+          "accepted_lines": 20
+        },
+        "packages/pakki/test/warmup-scheduler.test.ts": {
+          "additions": 19,
+          "accepted_lines": 19
+        },
+        "packages/pakki/src/core/pakki-warmup.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/telemetry/export-format.ts": {
+          "additions": 19,
+          "accepted_lines": 19
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 42,
+          "deletions": 1,
+          "accepted_lines": 42
+        },
+        "packages/pakki/src/runtime/account-ops.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 43,
+          "deletions": 1,
+          "accepted_lines": 42
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "additions": 15,
+          "accepted_lines": 15
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 94,
+          "accepted_lines": 94
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 9,
+          "accepted_lines": 9
+        }
+      }
+    }
+  }
+}
