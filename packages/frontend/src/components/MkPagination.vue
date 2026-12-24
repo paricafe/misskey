@@ -37,7 +37,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</MkButton>
 				</div>
 				<slot :items="getValue(paginator.items)" :fetching="paginator.fetching.value || paginator.fetchingOlder.value"></slot>
-				<div v-if="direction === 'down' || direction === 'both'" v-show="downButtonVisible" :class="$style.moreWrap">
+				<div v-if="direction === 'down' || direction === 'both'" v-show="downButtonVisible" ref="downWrapEl" :class="$style.moreWrap">
 					<div
 						v-if="!downButtonLoading"
 						v-appear="shouldEnableInfiniteScroll && !downButtonFetchFailed ? onDownButtonAppear : null"
@@ -67,7 +67,8 @@ export type MkPaginationOptions = {
 
 <script lang="ts" setup generic="T extends IPaginator">
 import { isLink } from '@@/js/is-link.js';
-import { onMounted, onActivated, onDeactivated, onBeforeUnmount, inject, computed, watch, unref } from 'vue';
+import { getScrollContainer } from '@@/js/scroll.js';
+import { onMounted, onActivated, onDeactivated, onBeforeUnmount, inject, computed, watch, unref, useTemplateRef } from 'vue';
 import type { UnwrapRef } from 'vue';
 import type { IPaginator } from '@/utility/paginator.js';
 import MkButton from '@/components/MkButton.vue';
@@ -178,15 +179,20 @@ onActivated(() => {
 			clearClassicHistoryPaginatorWindowSlot(instanceHistoryKey, slotKey);
 		}
 	}
+	syncLookaheadObserver();
 });
 
 onDeactivated(() => {
 	persistPaginatorHistoryWindow();
 	isHistoryActive = false;
+	disconnectLookaheadObserver();
+	props.paginator.cancelPrefetchedOlder?.();
 });
 
 onBeforeUnmount(() => {
 	stopBeforeHistoryStep?.();
+	disconnectLookaheadObserver();
+	props.paginator.cancelPrefetchedOlder?.();
 });
 
 if (props.paginator.computedParams) {
@@ -248,6 +254,59 @@ function downButtonClick() {
 		props.paginator.fetchOlder();
 	}
 }
+
+const downWrapEl = useTemplateRef<HTMLElement>('downWrapEl');
+let lookaheadObserver: IntersectionObserver | null = null;
+
+function disconnectLookaheadObserver(): void {
+	if (lookaheadObserver) {
+		lookaheadObserver.disconnect();
+		lookaheadObserver = null;
+	}
+}
+
+function syncLookaheadObserver(): void {
+	disconnectLookaheadObserver();
+	if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') return;
+	const el = downWrapEl.value;
+	if (
+		!el
+		|| !isHistoryActive
+		|| !shouldEnableInfiniteScroll.value
+		|| (props.direction !== 'down' && props.direction !== 'both')
+		|| !downButtonVisible.value
+		|| downButtonLoading.value
+		|| downButtonFetchFailed.value
+		|| props.paginator.order.value !== 'newest'
+		|| !props.paginator.canSpeculativePrefetchOlder?.()
+	) {
+		return;
+	}
+	const root = getScrollContainer(el.parentElement);
+	lookaheadObserver = new window.IntersectionObserver((entries) => {
+		if (entries.some((entry) => entry.isIntersecting)) {
+			props.paginator.prefetchOlder?.();
+		}
+	}, { root, rootMargin: '1400px 0px' });
+	lookaheadObserver.observe(el);
+}
+
+watch(
+	[
+		downWrapEl,
+		shouldEnableInfiniteScroll,
+		() => props.direction,
+		downButtonVisible,
+		downButtonLoading,
+		downButtonFetchFailed,
+		() => props.paginator.order.value,
+		() => props.paginator.items.value.length,
+		() => props.paginator.fetching.value,
+		() => props.paginator.refreshing.value,
+	],
+	syncLookaheadObserver,
+	{ flush: 'post' },
+);
 
 defineSlots<{
 	empty: () => void;

@@ -129,7 +129,10 @@ export function copyMfmText(ctx: PakkiMfmContextValue | null, text: string): voi
 }
 
 const MAX_MFM_CACHE_ENTRIES = 400;
+const MAX_MFM_SPECULATIVE_CACHE_ENTRIES = 100;
+const MAX_MFM_SPECULATIVE_TEXT_LEN = 8192;
 const mfmParseCache = new Map<string, mfm.MfmNode[]>();
+const mfmSpeculativeParseCache = new Map<string, mfm.MfmNode[]>();
 
 export function parseMfmCached(text: string, plain = false): mfm.MfmNode[] {
 	const cacheKey = `${plain ? '1' : '0'}:${text}`;
@@ -138,6 +141,16 @@ export function parseMfmCached(text: string, plain = false): mfm.MfmNode[] {
 		mfmParseCache.delete(cacheKey);
 		mfmParseCache.set(cacheKey, hit);
 		return hit;
+	}
+	const speculativeHit = mfmSpeculativeParseCache.get(cacheKey);
+	if (speculativeHit) {
+		mfmSpeculativeParseCache.delete(cacheKey);
+		if (mfmParseCache.size >= MAX_MFM_CACHE_ENTRIES) {
+			const oldest = mfmParseCache.keys().next().value;
+			if (oldest != null) mfmParseCache.delete(oldest);
+		}
+		mfmParseCache.set(cacheKey, speculativeHit);
+		return speculativeHit;
 	}
 	const parsed = plain ? mfm.parseSimple(text) : mfm.parse(text);
 	if (mfmParseCache.size >= MAX_MFM_CACHE_ENTRIES) {
@@ -148,8 +161,21 @@ export function parseMfmCached(text: string, plain = false): mfm.MfmNode[] {
 	return parsed;
 }
 
+export function warmPakkiMfmCached(text: string, plain = false): void {
+	if (text.length === 0 || text.length > MAX_MFM_SPECULATIVE_TEXT_LEN) return;
+	const cacheKey = `${plain ? '1' : '0'}:${text}`;
+	if (mfmParseCache.has(cacheKey) || mfmSpeculativeParseCache.has(cacheKey)) return;
+	const parsed = plain ? mfm.parseSimple(text) : mfm.parse(text);
+	if (mfmSpeculativeParseCache.size >= MAX_MFM_SPECULATIVE_CACHE_ENTRIES) {
+		const oldest = mfmSpeculativeParseCache.keys().next().value;
+		if (oldest != null) mfmSpeculativeParseCache.delete(oldest);
+	}
+	mfmSpeculativeParseCache.set(cacheKey, parsed);
+}
+
 export function clearMfmParseCacheForTest(): void {
 	mfmParseCache.clear();
+	mfmSpeculativeParseCache.clear();
 }
 
 const LOWRES_TIME_INTERVAL_MS = 10000;

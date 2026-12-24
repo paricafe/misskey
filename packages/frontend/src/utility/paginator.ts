@@ -6,17 +6,122 @@
 import { ref, shallowRef, triggerRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { CursorWindowCore } from '@@/js/cursor-window.js';
+import { warmMfmCached } from '@@/js/mfm-renderer.js';
+import {
+	extractSpeculativeNoteMfmTexts,
+	isSpeculativeOlderNoteEndpoint,
+} from '@@/js/speculative-note-endpoints.js';
+import type { ChunkedCpuJobSpec, WarmupTaskSpec } from '@@/js/warmup-scheduler.js';
 import type { ComputedRef, Ref, ShallowRef, UnwrapRef } from 'vue';
+import { globalEvents } from '@/events.js';
+import { $i } from '@/i.js';
 import type { JsonLike } from '@/utility/deep-equal.js';
 import type { ClassicHistoryPaginatorSnapshot } from '@/utility/history-scroll-store.js';
 import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import {
+	cancelFrontendWarmup,
+	cancelFrontendWarmupGroup,
+	enqueueFrontendChunkedCpu,
+	enqueueFrontendWarmup,
+} from '@/utility/route-warmup.js';
 
 const MAX_ITEMS = 30;
 const MAX_QUEUE_ITEMS = 100;
 const FIRST_FETCH_LIMIT = 15;
 const SECOND_FETCH_LIMIT = 30;
 const MAX_CATCH_UP_PAGES = Math.ceil(MAX_QUEUE_ITEMS / SECOND_FETCH_LIMIT);
+let nextPaginatorWarmupId = 0;
+
+export type PaginatorWarmupAdapter = {
+	enqueue: (spec: WarmupTaskSpec) => void;
+	cancel?: (id: string) => void;
+	cancelGroup: (groupPrefix: string) => void;
+	enqueueChunkedCpu?: <U>(spec: ChunkedCpuJobSpec<U>) => void;
+};
+
+type PrefetchedOlderSlot<T> = {
+	key: string;
+	untilId: string;
+	generation: number;
+	olderEpoch: number;
+	controller: AbortController;
+	settled: boolean;
+	inFlightStarted: boolean;
+	joinedByForeground: boolean;
+	abortedByLifecycle: boolean;
+	result: T[] | null;
+	promise: Promise<T[] | null> | null;
+	deletedIds: Set<string>;
+	cleanup: () => void;
+};
+
+type NoteLikeShape = {
+	id?: string;
+	renoteId?: string | null;
+	replyId?: string | null;
+	text?: string | null;
+	cw?: string | null;
+	fileIds?: unknown[] | null;
+	poll?: unknown;
+	renote?: NoteLikeShape | null;
+	reply?: NoteLikeShape | null;
+};
+
+function isPureRenoteLike(noteLike: NoteLikeShape): boolean {
+	return Boolean(noteLike.renoteId)
+		&& !noteLike.text
+		&& !noteLike.cw
+		&& !noteLike.replyId
+		&& !noteLike.poll
+		&& !(noteLike.fileIds && noteLike.fileIds.length > 0);
+}
+
+function sanitizeNestedNote(
+	node: NoteLikeShape,
+	deletedIds: ReadonlySet<string>,
+	depth: number,
+): NoteLikeShape | undefined {
+	if (depth > 4) return node;
+	if (node.id != null && deletedIds.has(node.id)) return undefined;
+	if (isPureRenoteLike(node) && deletedIds.has(node.renoteId!)) return undefined;
+	let nextRenote = node.renote;
+	let nextReply = node.reply;
+	let changed = false;
+	if (node.renote && typeof node.renote === 'object') {
+		const sanitizedRenote = sanitizeNestedNote(node.renote, deletedIds, depth + 1);
+		if (sanitizedRenote !== node.renote) {
+			nextRenote = sanitizedRenote;
+			changed = true;
+		}
+	}
+	if (node.reply && typeof node.reply === 'object') {
+		const sanitizedReply = sanitizeNestedNote(node.reply, deletedIds, depth + 1);
+		if (sanitizedReply !== node.reply) {
+			nextReply = sanitizedReply;
+			changed = true;
+		}
+	}
+	if (!changed) return node;
+	return {
+		...node,
+		renote: nextRenote,
+		reply: nextReply,
+	};
+}
+
+function filterDeletedNoteItems<T extends MisskeyEntity>(items: readonly T[], deletedIds: ReadonlySet<string>): T[] {
+	if (deletedIds.size === 0) return [...items];
+	const out: T[] = [];
+	for (let i = 0; i < items.length; i++) {
+		const item = items[i]!;
+		const sanitized = sanitizeNestedNote(item as unknown as NoteLikeShape, deletedIds, 0);
+		if (sanitized !== undefined) {
+			out.push(sanitized as T);
+		}
+	}
+	return out;
+}
 
 export type MisskeyEntity = {
 	id: string;
@@ -103,6 +208,9 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	updateItem(id: string, updater: (item: _T) => _T): void;
 	cancelPending?(): void;
 	dispose?(): void;
+	canSpeculativePrefetchOlder?(): boolean;
+	prefetchOlder?(): void;
+	cancelPrefetchedOlder?(): void;
 	getHistorySlotKey?(): string;
 	exportHistorySnapshot?(): ClassicHistoryPaginatorSnapshot | null;
 	restoreHistorySnapshot?(snapshot: ClassicHistoryPaginatorSnapshot): boolean;
@@ -156,6 +264,11 @@ export class Paginator<
 	private retrySinceId: string | undefined;
 	private requestController = new AbortController();
 	private fetchNewerPromise: Promise<void> | null = null;
+	private disposed = false;
+	private readonly prefetchTaskId = `page:older:classic:${++nextPaginatorWarmupId}`;
+	private readonly prefetchTaskGroup = `${this.prefetchTaskId}:`;
+	private readonly warmup: PaginatorWarmupAdapter;
+	private prefetchedOlder: PrefetchedOlderSlot<T> | null = null;
 
 	public order: Ref<'newest' | 'oldest'>;
 
@@ -180,8 +293,15 @@ export class Paginator<
 
 		canSearch?: boolean;
 		searchParamName?: keyof E['req'];
+		warmup?: PaginatorWarmupAdapter;
 	}) {
 		this.endpoint = endpoint;
+		this.warmup = props.warmup ?? {
+			enqueue: enqueueFrontendWarmup,
+			cancel: cancelFrontendWarmup,
+			cancelGroup: cancelFrontendWarmupGroup,
+			enqueueChunkedCpu: enqueueFrontendChunkedCpu,
+		};
 		this.useShallowRef = (props.useShallowRef ?? false) as SRef;
 		if (this.useShallowRef) {
 			this.items = shallowRef<T[]>([]);
@@ -220,7 +340,188 @@ export class Paginator<
 		this.releaseQueue = this.releaseQueue.bind(this);
 		this.removeItem = this.removeItem.bind(this);
 		this.updateItem = this.updateItem.bind(this);
+		this.canSpeculativePrefetchOlder = this.canSpeculativePrefetchOlder.bind(this);
+		this.prefetchOlder = this.prefetchOlder.bind(this);
+		this.cancelPrefetchedOlder = this.cancelPrefetchedOlder.bind(this);
 		this.dispose = this.dispose.bind(this);
+	}
+
+	private cancelPrefetchTask(): void {
+		if (this.warmup.cancel) {
+			this.warmup.cancel(this.prefetchTaskId);
+		} else {
+			this.warmup.cancelGroup(this.prefetchTaskGroup);
+		}
+	}
+
+	public cancelPrefetchedOlder(): void {
+		this.clearPrefetchedOlder(false);
+	}
+
+	private buildPrefetchOlderKey(): string {
+		return `${$i?.id ?? ''}:${this.endpoint}:${this.order.value}:${this.searchQuery.value ?? ''}:${JSON.stringify(this.getBaseParamsSnapshot())}`;
+	}
+
+	private clearPrefetchedOlder(abortJoined = true): void {
+		const slot = this.prefetchedOlder;
+		if (!slot) {
+			this.cancelPrefetchTask();
+			return;
+		}
+		this.prefetchedOlder = null;
+		slot.cleanup();
+		this.cancelPrefetchTask();
+		if (!slot.joinedByForeground || abortJoined) {
+			slot.abortedByLifecycle = true;
+			slot.controller.abort();
+		}
+	}
+
+	public canSpeculativePrefetchOlder(): boolean {
+		return !this.disposed
+			&& isSpeculativeOlderNoteEndpoint(this.endpoint)
+			&& !this.offsetMode
+			&& !this.noPaging
+			&& this.order.value === 'newest'
+			&& this.canFetchOlder.value
+			&& !this.fetching.value
+			&& !this.refreshing.value
+			&& !this.fetchingOlder.value
+			&& !this.error.value
+			&& !this.fetchOlderFailed.value
+			&& this.items.value.length > 0
+			&& this.getOldestId() != null;
+	}
+
+	public prefetchOlder(): void {
+		if (!this.canSpeculativePrefetchOlder()) return;
+		const untilId = this.getOldestId();
+		if (!untilId) return;
+		const key = this.buildPrefetchOlderKey();
+		const generation = this.requestGeneration;
+		const olderEpoch = this.cursorCore.snapshot().epoch;
+		const existing = this.prefetchedOlder;
+		if (
+			existing
+			&& existing.key === key
+			&& existing.untilId === untilId
+			&& existing.generation === generation
+			&& this.cursorCore.isEpochCurrent(existing.olderEpoch)
+			&& (!existing.settled || existing.result != null)
+		) {
+			return;
+		}
+		this.clearPrefetchedOlder();
+
+		const slotController = new AbortController();
+		const deletedIds = new Set<string>();
+		const onNoteDeleted = (noteId: string) => {
+			deletedIds.add(noteId);
+		};
+		globalEvents.on('noteDeleted', onNoteDeleted);
+
+		let detachSchedulerAbort: (() => void) | null = null;
+		let cleaned = false;
+		const slot: PrefetchedOlderSlot<T> = {
+			key,
+			untilId,
+			generation,
+			olderEpoch,
+			controller: slotController,
+			settled: false,
+			inFlightStarted: false,
+			joinedByForeground: false,
+			abortedByLifecycle: false,
+			result: null,
+			promise: null,
+			deletedIds,
+			cleanup: () => {
+				if (cleaned) return;
+				cleaned = true;
+				detachSchedulerAbort?.();
+				detachSchedulerAbort = null;
+				globalEvents.off('noteDeleted', onNoteDeleted);
+			},
+		};
+		this.prefetchedOlder = slot;
+
+		const data: E['req'] = {
+			...(typeof this.params === 'function' ? this.params() : this.params),
+			...(this.computedParams ? this.computedParams.value : {}),
+			...(this.searchQuery.value != null && this.searchQuery.value.trim() !== '' ? { [this.searchParamName]: this.searchQuery.value } : {}),
+			limit: SECOND_FETCH_LIMIT,
+			untilId,
+		};
+
+		this.warmup.enqueue({
+			id: this.prefetchTaskId,
+			group: this.prefetchTaskGroup,
+			lane: 'idle',
+			priority: 2,
+			mode: 'repeatable',
+			resource: 'network',
+			run: async (schedulerSignal) => {
+				if (schedulerSignal.aborted || this.prefetchedOlder !== slot) return;
+				if (
+					!this.canSpeculativePrefetchOlder()
+					|| this.requestGeneration !== slot.generation
+					|| !this.cursorCore.isEpochCurrent(slot.olderEpoch)
+					|| this.getOldestId() !== slot.untilId
+					|| this.buildPrefetchOlderKey() !== slot.key
+				) {
+					this.clearPrefetchedOlder();
+					return;
+				}
+				const onSchedulerAbort = () => {
+					if (!slot.joinedByForeground) {
+						slotController.abort();
+					}
+				};
+				schedulerSignal.addEventListener('abort', onSchedulerAbort, { once: true });
+				detachSchedulerAbort = () => schedulerSignal.removeEventListener('abort', onSchedulerAbort);
+
+				slot.inFlightStarted = true;
+				const reqPromise = misskeyApi<T[]>(
+					this.endpoint,
+					data,
+					undefined,
+					slotController.signal,
+					{ silent: true, priority: 'low' },
+				).catch(() => null);
+				slot.promise = reqPromise;
+				const res = await reqPromise;
+				detachSchedulerAbort?.();
+				detachSchedulerAbort = null;
+				if (this.prefetchedOlder !== slot) return;
+
+				if (
+					res == null
+					|| this.disposed
+					|| this.requestGeneration !== slot.generation
+					|| !this.cursorCore.isEpochCurrent(slot.olderEpoch)
+					|| this.getOldestId() !== slot.untilId
+					|| this.buildPrefetchOlderKey() !== slot.key
+				) {
+					if (!slot.joinedByForeground) {
+						this.clearPrefetchedOlder();
+					}
+					return;
+				}
+				slot.result = res;
+				slot.settled = true;
+				const texts = extractSpeculativeNoteMfmTexts(res, 20);
+				if (texts.length > 0) {
+					this.warmup.enqueueChunkedCpu?.({
+						id: `prep:notes:${this.prefetchTaskId}:${slot.olderEpoch}`,
+						group: 'prep:mfm',
+						priority: 1,
+						sliceBudgetMs: 5,
+						items: texts,
+						processItem: (text) => warmMfmCached(text, false),
+					});
+				}
+			},
+		});
 	}
 
 	private getNewestId(): string | null | undefined {
@@ -290,6 +591,7 @@ export class Paginator<
 	}
 
 	public async init(options?: { background?: boolean }): Promise<void> {
+		this.clearPrefetchedOlder();
 		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
 		this.cursorCore.bumpEpoch();
@@ -350,6 +652,7 @@ export class Paginator<
 			return this.init(options);
 		}
 
+		this.clearPrefetchedOlder();
 		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
 		this.cursorCore.bumpEpoch();
@@ -408,21 +711,69 @@ export class Paginator<
 		const beforeCount = this.items.value.length;
 		this.fetchingOlder.value = true;
 
-		const data: E['req'] = {
-			...(typeof this.params === 'function' ? this.params() : this.params),
-			...(this.computedParams ? this.computedParams.value : {}),
-			...(this.searchQuery.value != null && this.searchQuery.value.trim() !== '' ? { [this.searchParamName]: this.searchQuery.value } : {}),
-			limit: SECOND_FETCH_LIMIT,
-			...(this.offsetMode ? {
-				offset: beforeCount,
-			} : {
-				untilId: requestedUntilId,
-			}),
-		};
+		let apiRes: T[] | null | undefined;
+		const slot = this.prefetchedOlder;
+		const slotMatches = !this.offsetMode
+			&& requestedUntilId != null
+			&& slot != null
+			&& slot.key === this.buildPrefetchOlderKey()
+			&& slot.untilId === requestedUntilId
+			&& slot.generation === generation
+			&& this.cursorCore.isEpochCurrent(slot.olderEpoch);
 
-		const apiRes = (await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch(_ => {
-			return null;
-		})) as T[] | null;
+		if (slot && slotMatches) {
+			if (slot.settled && slot.result != null) {
+				const deleted = new Set(slot.deletedIds);
+				const settledItems = slot.result;
+				this.clearPrefetchedOlder();
+				apiRes = filterDeletedNoteItems(settledItems, deleted);
+			} else if (slot.inFlightStarted && slot.promise != null) {
+				slot.joinedByForeground = true;
+				const fgSignal = this.requestController.signal;
+				const onFgAbort = () => slot.controller.abort();
+				if (fgSignal.aborted) {
+					slot.controller.abort();
+				} else {
+					fgSignal.addEventListener('abort', onFgAbort, { once: true });
+				}
+				this.cancelPrefetchTask();
+				const joined = await slot.promise;
+				fgSignal.removeEventListener('abort', onFgAbort);
+				const deleted = new Set(slot.deletedIds);
+				if (this.prefetchedOlder === slot) {
+					this.clearPrefetchedOlder(false);
+				}
+				if (generation !== this.requestGeneration || !this.cursorCore.isEpochCurrent(olderEpoch)) return;
+				if (joined != null) {
+					apiRes = filterDeletedNoteItems(joined, deleted);
+				} else if (slot.abortedByLifecycle) {
+					this.fetchingOlder.value = false;
+					return;
+				}
+			} else {
+				this.clearPrefetchedOlder();
+			}
+		} else if (slot) {
+			this.clearPrefetchedOlder();
+		}
+
+		if (apiRes === undefined) {
+			const data: E['req'] = {
+				...(typeof this.params === 'function' ? this.params() : this.params),
+				...(this.computedParams ? this.computedParams.value : {}),
+				...(this.searchQuery.value != null && this.searchQuery.value.trim() !== '' ? { [this.searchParamName]: this.searchQuery.value } : {}),
+				limit: SECOND_FETCH_LIMIT,
+				...(this.offsetMode ? {
+					offset: beforeCount,
+				} : {
+					untilId: requestedUntilId,
+				}),
+			};
+
+			apiRes = (await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch(_ => {
+				return null;
+			})) as T[] | null;
+		}
 
 		if (generation !== this.requestGeneration || !this.cursorCore.isEpochCurrent(olderEpoch)) return;
 
@@ -558,6 +909,7 @@ export class Paginator<
 			this.itemIds.delete(this.items.value[i].id);
 		}
 		this.items.value = this.items.value.slice(0, MAX_ITEMS);
+		this.clearPrefetchedOlder();
 		this.cursorCore.bumpEpoch();
 		this.cursorCore.syncTailCursor(this.items.value.at(-1)?.id ?? null);
 		this.fetchingOlder.value = false;
@@ -638,10 +990,14 @@ export class Paginator<
 
 	public removeItem(id: string): void {
 		if (!this.itemIds.has(id)) return;
+		const prevOldest = this.getOldestId();
 		const index = this.items.value.findIndex(x => x.id === id);
 		if (index !== -1) {
 			this.items.value.splice(index, 1);
 			this.itemIds.delete(id);
+			if (this.items.value.length === 0 || this.getOldestId() !== prevOldest) {
+				this.clearPrefetchedOlder();
+			}
 			if (this.useShallowRef) triggerRef(this.items);
 		}
 	}
@@ -662,10 +1018,14 @@ export class Paginator<
 	}
 
 	public cancelPending(): void {
+		this.clearPrefetchedOlder();
 		this.retrySinceId = undefined;
 		this.requestGeneration++;
 		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
+		if (!this.disposed) {
+			this.requestController = new AbortController();
+		}
 		this.fetchNewerPromise = null;
 		this.fetching.value = false;
 		this.fetchingOlder.value = false;
@@ -678,6 +1038,7 @@ export class Paginator<
 	}
 
 	public dispose(): void {
+		this.disposed = true;
 		this.cancelPending();
 	}
 

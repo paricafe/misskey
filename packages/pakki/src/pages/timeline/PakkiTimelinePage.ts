@@ -754,6 +754,7 @@ function TimelinePane({
 		historyCache: false,
 		reloadKey,
 		fetcher: paginatorFetcher,
+		allowSpeculativePrefetch: true,
 		onItemsFetched: filterFetchedItems,
 		onInit: handlePaginatorInit,
 	});

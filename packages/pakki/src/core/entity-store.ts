@@ -74,6 +74,14 @@ let ingestedNotes = new WeakSet<Misskey.entities.Note>();
 const noteListeners = new Map<string, Set<() => void>>();
 const userListeners = new Map<string, Set<() => void>>();
 const noteDeletedListeners = new Set<(noteId: string) => void>();
+const noteMutationListeners = new Set<(noteId: string) => void>();
+
+function notifyNoteMutation(noteId: string): void {
+	for (const fn of [...noteMutationListeners]) {
+		fn(noteId);
+	}
+}
+
 const anyNoteEventListeners = new Set<(event: PakkiNoteUpdatedEvent) => void>();
 const noteEventListenersById = new Map<string, Set<(event: PakkiNoteUpdatedEvent) => void>>();
 const timelineCacheInvalidationListeners = new Set<() => void>();
@@ -320,6 +328,7 @@ export function patchPakkiNote(
 	if (next === prev) return prev;
 	touchMapEntry(notesById, noteId, next);
 	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
+	notifyNoteMutation(noteId);
 	notifyNote(noteId);
 	return next;
 }
@@ -370,6 +379,13 @@ export function subscribePakkiNoteDeleted(listener: (noteId: string) => void): (
 	noteDeletedListeners.add(listener);
 	return () => {
 		noteDeletedListeners.delete(listener);
+	};
+}
+
+export function subscribePakkiNoteMutations(listener: (noteId: string) => void): () => void {
+	noteMutationListeners.add(listener);
+	return () => {
+		noteMutationListeners.delete(listener);
 	};
 }
 

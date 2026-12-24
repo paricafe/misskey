@@ -27,9 +27,24 @@ const FONT_FAMILIES: Record<string, string> = {
 };
 
 const MAX_MFM_AST_CACHE = 2048;
+const MAX_MFM_SPECULATIVE_AST_CACHE = 512;
 const MAX_MFM_AST_CACHE_TEXT_LEN = 8192;
 const mfmAstCache = new Map<string, mfm.MfmNode[]>();
 const mfmSimpleAstCache = new Map<string, mfm.MfmNode[]>();
+const mfmSpeculativeAstCache = new Map<string, mfm.MfmNode[]>();
+const mfmSpeculativeSimpleAstCache = new Map<string, mfm.MfmNode[]>();
+
+function promoteOrInsertForeground(
+	fgMap: Map<string, mfm.MfmNode[]>,
+	ast: mfm.MfmNode[],
+	text: string,
+): void {
+	if (fgMap.size >= MAX_MFM_AST_CACHE) {
+		const oldest = fgMap.keys().next().value;
+		if (oldest !== undefined) fgMap.delete(oldest);
+	}
+	fgMap.set(text, ast);
+}
 
 export function parseMfmCached(text: string): mfm.MfmNode[] {
 	if (text.length > MAX_MFM_AST_CACHE_TEXT_LEN) {
@@ -41,12 +56,14 @@ export function parseMfmCached(text: string): mfm.MfmNode[] {
 		mfmAstCache.set(text, hit);
 		return hit;
 	}
-	const ast = mfm.parse(text);
-	if (mfmAstCache.size >= MAX_MFM_AST_CACHE) {
-		const oldest = mfmAstCache.keys().next().value;
-		if (oldest !== undefined) mfmAstCache.delete(oldest);
+	const speculativeHit = mfmSpeculativeAstCache.get(text);
+	if (speculativeHit !== undefined) {
+		mfmSpeculativeAstCache.delete(text);
+		promoteOrInsertForeground(mfmAstCache, speculativeHit, text);
+		return speculativeHit;
 	}
-	mfmAstCache.set(text, ast);
+	const ast = mfm.parse(text);
+	promoteOrInsertForeground(mfmAstCache, ast, text);
 	return ast;
 }
 
@@ -60,13 +77,35 @@ export function parseMfmSimpleCached(text: string): mfm.MfmNode[] {
 		mfmSimpleAstCache.set(text, hit);
 		return hit;
 	}
-	const ast = mfm.parseSimple(text);
-	if (mfmSimpleAstCache.size >= MAX_MFM_AST_CACHE) {
-		const oldest = mfmSimpleAstCache.keys().next().value;
-		if (oldest !== undefined) mfmSimpleAstCache.delete(oldest);
+	const speculativeHit = mfmSpeculativeSimpleAstCache.get(text);
+	if (speculativeHit !== undefined) {
+		mfmSpeculativeSimpleAstCache.delete(text);
+		promoteOrInsertForeground(mfmSimpleAstCache, speculativeHit, text);
+		return speculativeHit;
 	}
-	mfmSimpleAstCache.set(text, ast);
+	const ast = mfm.parseSimple(text);
+	promoteOrInsertForeground(mfmSimpleAstCache, ast, text);
 	return ast;
+}
+
+export function warmMfmCached(text: string, plain = false): void {
+	if (text.length === 0 || text.length > MAX_MFM_AST_CACHE_TEXT_LEN) return;
+	const fgMap = plain ? mfmSimpleAstCache : mfmAstCache;
+	const specMap = plain ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
+	if (fgMap.has(text) || specMap.has(text)) return;
+	const ast = plain ? mfm.parseSimple(text) : mfm.parse(text);
+	if (specMap.size >= MAX_MFM_SPECULATIVE_AST_CACHE) {
+		const oldest = specMap.keys().next().value;
+		if (oldest !== undefined) specMap.delete(oldest);
+	}
+	specMap.set(text, ast);
+}
+
+export function clearMfmAstCachesForTest(): void {
+	mfmAstCache.clear();
+	mfmSimpleAstCache.clear();
+	mfmSpeculativeAstCache.clear();
+	mfmSpeculativeSimpleAstCache.clear();
 }
 
 function safeParseFloat(str: unknown): number | null {

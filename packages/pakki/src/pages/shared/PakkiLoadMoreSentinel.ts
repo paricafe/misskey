@@ -13,7 +13,8 @@ import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 
 type Props = {
 	paginator: Pick<PakkiPaginatorHandle, 'items' | 'fetching' | 'moreFetching' | 'canFetchOlder' | 'canFetchNewer'
-		| 'autoFetchOlderPaused' | 'autoFetchNewerPaused' | 'fetchOlder' | 'fetchNewer'>;
+		| 'autoFetchOlderPaused' | 'autoFetchNewerPaused' | 'fetchOlder' | 'fetchNewer'
+		| 'canSpeculativePrefetchOlder' | 'prefetchOlder'>;
 	newer?: boolean;
 	automatic?: boolean;
 	throttled?: boolean;
@@ -63,6 +64,21 @@ export function PakkiLoadMoreSentinel({
 			observer.disconnect();
 		};
 	}, [observe, loadMore, throttled, paginator.items.length, lead]);
+
+	const observeLookahead = !newer && observe && Boolean(paginator.canSpeculativePrefetchOlder?.());
+	useEffect(() => {
+		const el = sentinel.current;
+		if (!el || !observeLookahead || typeof window.IntersectionObserver !== 'function') return;
+		const observer = new window.IntersectionObserver(entries => {
+			if (entries.some(entry => entry.isIntersecting)) {
+				paginator.prefetchOlder?.();
+			}
+		}, { root: getPakkiScrollContainer(el), rootMargin: '1400px 0px' });
+		observer.observe(el);
+		return () => {
+			observer.disconnect();
+		};
+	}, [observeLookahead, paginator.prefetchOlder, paginator.items.length]);
 
 	if (!canFetch) return null;
 	const waiting = Boolean(paginator.moreFetching);

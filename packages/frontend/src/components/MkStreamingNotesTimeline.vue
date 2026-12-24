@@ -46,7 +46,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 			<MkNote v-else :class="$style.note" :note="note" :withHardMute="true"/>
 		</MkVirtualList>
-		<div :class="$style.tail">
+		<div ref="tailEl" :class="$style.tail">
 			<div
 				v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
 				v-appear="onReachBottom"
@@ -318,6 +318,7 @@ const SCROLL_TO_TOP_ARRIVAL_PX = 1;
 const SCROLL_TO_TOP_FALLBACK_MS = 1200;
 
 const rootEl = useTemplateRef('rootEl');
+const tailEl = useTemplateRef('tailEl');
 const virtualListRef = useTemplateRef('virtualListRef');
 const injectedStickyTop = inject(DI.currentStickyTop, null);
 const isScrollingToTop = ref(false);
@@ -333,6 +334,55 @@ function onReachBottom() {
 	if (!props.active) return;
 	void paginator.fetchOlder();
 }
+
+let lookaheadObserver: IntersectionObserver | null = null;
+
+function disconnectLookaheadObserver(): void {
+	if (lookaheadObserver) {
+		lookaheadObserver.disconnect();
+		lookaheadObserver = null;
+	}
+}
+
+function syncLookaheadObserver(): void {
+	disconnectLookaheadObserver();
+	if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') return;
+	const el = tailEl.value;
+	if (
+		!el
+		|| !props.active
+		|| isViewDeactivated
+		|| !prefer.s.enableInfiniteScroll
+		|| !paginator.canFetchOlder.value
+		|| paginator.fetchingOlder.value
+		|| paginator.fetchOlderFailed.value
+		|| !paginator.canSpeculativePrefetchOlder?.()
+	) {
+		return;
+	}
+	const root = getScrollContainer(el.parentElement);
+	lookaheadObserver = new window.IntersectionObserver((entries) => {
+		if (entries.some((entry) => entry.isIntersecting)) {
+			paginator.prefetchOlder?.();
+		}
+	}, { root, rootMargin: '1400px 0px' });
+	lookaheadObserver.observe(el);
+}
+
+watch(
+	[
+		tailEl,
+		() => props.active,
+		() => prefer.r?.enableInfiniteScroll?.value ?? prefer.s.enableInfiniteScroll,
+		() => paginator.canFetchOlder.value,
+		() => paginator.fetchingOlder.value,
+		() => paginator.fetchOlderFailed.value,
+		() => paginator.fetching.value,
+		() => paginator.items.value.length,
+	],
+	syncLookaheadObserver,
+	{ flush: 'post' },
+);
 
 function getStickyTopOffset(): number {
 	const injected = injectedStickyTop?.value ?? 0;
@@ -855,6 +905,7 @@ onActivated(() => {
 	if (props.cacheEntry && virtualListRef.value && props.cacheEntry.measuredHeights.size > 0) {
 		virtualListRef.value.restoreHeights(props.cacheEntry.measuredHeights);
 	}
+	syncLookaheadObserver();
 });
 
 watch(virtualListRef, (list) => {
@@ -869,6 +920,8 @@ onDeactivated(() => {
 		props.cacheEntry.measuredHeights = virtualListRef.value.snapshotHeights();
 	}
 	cancelScrollToTop(false);
+	disconnectLookaheadObserver();
+	paginator.cancelPrefetchedOlder?.();
 	if (scrollStateFrame != null) {
 		window.cancelAnimationFrame(scrollStateFrame);
 		scrollStateFrame = null;
@@ -883,6 +936,8 @@ onBeforeUnmount(() => {
 
 onUnmounted(() => {
 	cancelScrollToTop(true);
+	disconnectLookaheadObserver();
+	paginator.cancelPrefetchedOlder?.();
 	clearSyncTimers();
 	if (scrollStateFrame != null) {
 		window.cancelAnimationFrame(scrollStateFrame);

@@ -4,6 +4,11 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+	extractSpeculativeNoteMfmTexts,
+	isSpeculativeOlderNoteEndpoint,
+} from '@@/js/speculative-note-endpoints.js';
+import type { ChunkedCpuJobSpec, WarmupTaskSpec } from '@@/js/warmup-scheduler.js';
 import { pakkiApi } from '../../core/api-client.js';
 import {
 	getPakkiEntityStoreGeneration,
@@ -11,10 +16,74 @@ import {
 	getPakkiTimelineCacheVersion,
 	ingestPakkiNotes,
 	isMisskeyNoteEntity,
+	subscribePakkiNoteMutations,
 	visiblePageItems,
 } from '../../core/entity-store.js';
+import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import {
+	cancelPakkiWarmup,
+	cancelPakkiWarmupGroup,
+	enqueuePakkiChunkedCpu,
+	enqueuePakkiWarmup,
+} from '../../core/pakki-warmup.js';
+import { warmPakkiMfmCached } from '../../mfm/mfm-context.js';
 import { getExplicitPakkiHistoryKey } from '../../runtime/router.js';
+import { getAccount } from '../../runtime/session.js';
 import type * as Misskey from 'misskey-js';
+
+let nextPakkiPaginatorWarmupId = 0;
+
+export type PakkiPaginatorWarmupAdapter = {
+	enqueue: (spec: WarmupTaskSpec) => void;
+	cancel?: (id: string) => void;
+	cancelGroup: (groupPrefix: string) => void;
+	enqueueChunkedCpu?: <U>(spec: ChunkedCpuJobSpec<U>) => void;
+};
+
+type PakkiPrefetchedOlderSlot<T> = {
+	key: string;
+	accountId: string | null;
+	untilId: string;
+	generation: number;
+	olderEpoch: number;
+	controller: AbortController;
+	settled: boolean;
+	inFlightStarted: boolean;
+	joinedByForeground: boolean;
+	result: T[] | null;
+	promise: Promise<T[] | null> | null;
+	mutatedNoteIds: Set<string>;
+	cleanup: () => void;
+};
+
+function hasMutatedNoteNode(
+	raw: unknown,
+	mutatedIds: ReadonlySet<string>,
+	visited: Set<object>,
+	depth: number,
+): boolean {
+	if (depth > 4 || !raw || typeof raw !== 'object') return false;
+	if (visited.has(raw)) return false;
+	visited.add(raw);
+	const note = raw as {
+		id?: unknown;
+		renote?: unknown;
+		reply?: unknown;
+	};
+	if (typeof note.id === 'string' && mutatedIds.has(note.id)) return true;
+	if (hasMutatedNoteNode(note.renote, mutatedIds, visited, depth + 1)) return true;
+	if (hasMutatedNoteNode(note.reply, mutatedIds, visited, depth + 1)) return true;
+	return false;
+}
+
+function hasMutatedNoteInBatch(items: readonly unknown[], mutatedIds: ReadonlySet<string>): boolean {
+	if (mutatedIds.size === 0) return false;
+	const visited = new Set<object>();
+	for (let i = 0; i < items.length; i++) {
+		if (hasMutatedNoteNode(items[i], mutatedIds, visited, 0)) return true;
+	}
+	return false;
+}
 
 export const FIRST_FETCH_LIMIT = 15;
 export const SECOND_FETCH_LIMIT = 30;
@@ -156,6 +225,8 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	historyCache?: boolean;
 	reloadKey?: string;
 	fetcher?: PakkiPaginatorFetcher<T>;
+	allowSpeculativePrefetch?: boolean;
+	warmup?: PakkiPaginatorWarmupAdapter;
 	getTransientRequestParams?: (kind: 'init' | 'reload' | 'older' | 'newer') => Record<string, unknown> | undefined;
 	onItemsFetched?: (items: T[]) => T[] | void;
 	onInit?: (phase: 'start' | 'success') => void;
@@ -190,6 +261,8 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	setOrder: (next: 'newest' | 'oldest') => void;
 	setInitialDate: (next: number | null) => void;
 	setSearchQuery: (next: string | null) => void;
+	canSpeculativePrefetchOlder?: () => boolean;
+	prefetchOlder?: () => void;
 };
 
 function getNewItems<T extends { id: string }>(
@@ -297,6 +370,51 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 	const configRef = useRef(config);
 	configRef.current = config;
+	const optionalSnapshot = useOptionalPakkiSnapshot();
+	const activeAccountId = optionalSnapshot?.user?.id ?? getAccount()?.id ?? null;
+	const accountIdRef = useRef<string | null>(activeAccountId);
+	const prefetchTaskIdRef = useRef<string>('');
+	if (prefetchTaskIdRef.current === '') {
+		prefetchTaskIdRef.current = `page:older:pakki:${++nextPakkiPaginatorWarmupId}`;
+	}
+	const prefetchedOlderRef = useRef<PakkiPrefetchedOlderSlot<T> | null>(null);
+
+	const getWarmupAdapter = useCallback((): PakkiPaginatorWarmupAdapter => (
+		configRef.current.warmup ?? {
+			enqueue: enqueuePakkiWarmup,
+			cancel: cancelPakkiWarmup,
+			cancelGroup: cancelPakkiWarmupGroup,
+			enqueueChunkedCpu: enqueuePakkiChunkedCpu,
+		}
+	), []);
+
+	const cancelPrefetchTask = useCallback((warmup: PakkiPaginatorWarmupAdapter) => {
+		if (warmup.cancel) {
+			warmup.cancel(prefetchTaskIdRef.current);
+		} else {
+			warmup.cancelGroup(`${prefetchTaskIdRef.current}:`);
+		}
+	}, []);
+
+	const clearPrefetchedOlder = useCallback((abortJoined = true) => {
+		const slot = prefetchedOlderRef.current;
+		const warmup = getWarmupAdapter();
+		if (!slot) {
+			cancelPrefetchTask(warmup);
+			return;
+		}
+		prefetchedOlderRef.current = null;
+		slot.cleanup();
+		cancelPrefetchTask(warmup);
+		if (!slot.joinedByForeground || abortJoined) {
+			slot.controller.abort();
+		}
+	}, [cancelPrefetchTask, getWarmupAdapter]);
+
+	if (accountIdRef.current !== activeAccountId) {
+		accountIdRef.current = activeAccountId;
+		clearPrefetchedOlder();
+	}
 
 	const itemsRef = useRef<T[]>(items);
 	const aheadQueueRef = useRef<T[]>(aheadQueueItems);
@@ -449,11 +567,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const sliced = nextItems.slice(0, MAX_ITEMS);
 		olderEpochRef.current += 1;
 		rawOldestCursorRef.current = sliced.at(-1)?.id ?? null;
+		clearPrefetchedOlder();
 		setFetchingOlderSync(false);
 		autoFetchOlderPausedRef.current = false;
 		setAutoFetchOlderPaused(false);
 		return sliced;
-	}, [setCanFetchOlderSync, setFetchingOlderSync]);
+	}, [clearPrefetchedOlder, setCanFetchOlderSync, setFetchingOlderSync]);
 
 	const unshiftItems = useCallback((newItems: readonly T[], trim = true, sortById = false) => {
 		const uniqueItems = getNewItems(newItems, itemsRef.current);
@@ -518,7 +637,170 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		return { ordered, direction, limit };
 	}, [buildBaseParams, runFetch]);
 
+	const canSpeculativePrefetchOlder = useCallback((): boolean => {
+		const cfg = configRef.current;
+		return (cfg.enabled ?? true)
+			&& (!cfg.fetcher || cfg.allowSpeculativePrefetch === true)
+			&& isSpeculativeOlderNoteEndpoint(cfg.endpoint)
+			&& !cfg.offsetMode
+			&& !cfg.noPaging
+			&& orderRef.current === 'newest'
+			&& canFetchOlderRef.current
+			&& !fetchingRef.current
+			&& !fetchingOlderRef.current
+			&& !errorRef.current
+			&& !autoFetchOlderPausedRef.current
+			&& itemsRef.current.length > 0
+			&& getOldestId() != null;
+	}, [getOldestId]);
+
+	const buildOlderPrefetchParams = useCallback((untilId: string): Record<string, unknown> => {
+		const cfg = configRef.current;
+		const limit = cfg.subsequentLimit ?? SECOND_FETCH_LIMIT;
+		const transientParams = cfg.getTransientRequestParams?.('older') ?? {};
+		return {
+			...buildBaseParams(),
+			...transientParams,
+			limit,
+			untilId,
+		};
+	}, [buildBaseParams]);
+
+	const prefetchOlder = useCallback(() => {
+		if (!canSpeculativePrefetchOlder()) return;
+		const untilId = getOldestId();
+		if (!untilId) return;
+		const cfg = configRef.current;
+		const requestParams = buildOlderPrefetchParams(untilId);
+		const accountId = accountIdRef.current;
+		const key = `${accountId ?? ''}:${cfg.endpoint}:${orderRef.current}:${JSON.stringify(requestParams)}`;
+		const generation = requestGenerationRef.current;
+		const olderEpoch = olderEpochRef.current;
+		const existing = prefetchedOlderRef.current;
+		if (
+			existing
+			&& existing.key === key
+			&& existing.accountId === accountId
+			&& existing.untilId === untilId
+			&& existing.generation === generation
+			&& existing.olderEpoch === olderEpoch
+			&& (!existing.settled || existing.result != null)
+		) {
+			return;
+		}
+		clearPrefetchedOlder();
+
+		const slotController = new AbortController();
+		const mutatedNoteIds = new Set<string>();
+		const unsubMutations = subscribePakkiNoteMutations((noteId) => {
+			mutatedNoteIds.add(noteId);
+		});
+		let detachSchedulerAbort: (() => void) | null = null;
+		let cleaned = false;
+		const slot: PakkiPrefetchedOlderSlot<T> = {
+			key,
+			accountId,
+			untilId,
+			generation,
+			olderEpoch,
+			controller: slotController,
+			settled: false,
+			inFlightStarted: false,
+			joinedByForeground: false,
+			result: null,
+			promise: null,
+			mutatedNoteIds,
+			cleanup: () => {
+				if (cleaned) return;
+				cleaned = true;
+				detachSchedulerAbort?.();
+				detachSchedulerAbort = null;
+				unsubMutations();
+			},
+		};
+		prefetchedOlderRef.current = slot;
+
+		const warmup = getWarmupAdapter();
+		warmup.enqueue({
+			id: prefetchTaskIdRef.current,
+			group: `${prefetchTaskIdRef.current}:`,
+			lane: 'idle',
+			priority: 2,
+			mode: 'repeatable',
+			resource: 'network',
+			run: async (schedulerSignal) => {
+				if (schedulerSignal.aborted || prefetchedOlderRef.current !== slot) return;
+				const currentUntilId = getOldestId();
+				if (
+					!canSpeculativePrefetchOlder()
+					|| requestGenerationRef.current !== slot.generation
+					|| olderEpochRef.current !== slot.olderEpoch
+					|| currentUntilId !== slot.untilId
+					|| accountIdRef.current !== slot.accountId
+					|| configRef.current.endpoint !== cfg.endpoint
+				) {
+					clearPrefetchedOlder();
+					return;
+				}
+				const onSchedulerAbort = () => {
+					if (!slot.joinedByForeground) {
+						slotController.abort();
+					}
+				};
+				schedulerSignal.addEventListener('abort', onSchedulerAbort, { once: true });
+				detachSchedulerAbort = () => schedulerSignal.removeEventListener('abort', onSchedulerAbort);
+
+				slot.inFlightStarted = true;
+				const reqPromise = pakkiApi<T[]>(
+					cfg.endpoint,
+					requestParams,
+					slotController.signal,
+					undefined,
+					{
+						silent: true,
+						priority: 'low',
+						deferIngest: true,
+						...(slot.accountId ? { expectedAccountId: slot.accountId } : {}),
+					},
+				).then((res) => (Array.isArray(res) ? res : null)).catch(() => null);
+				slot.promise = reqPromise;
+				const res = await reqPromise;
+				detachSchedulerAbort?.();
+				detachSchedulerAbort = null;
+				if (prefetchedOlderRef.current !== slot) return;
+
+				if (
+					res == null
+					|| requestGenerationRef.current !== slot.generation
+					|| olderEpochRef.current !== slot.olderEpoch
+					|| getOldestId() !== slot.untilId
+					|| accountIdRef.current !== slot.accountId
+					|| configRef.current.endpoint !== cfg.endpoint
+				) {
+					if (!slot.joinedByForeground) {
+						clearPrefetchedOlder();
+					}
+					return;
+				}
+				slot.result = res;
+				slot.settled = true;
+				const texts = extractSpeculativeNoteMfmTexts(res, 20);
+				if (texts.length > 0) {
+					warmup.enqueueChunkedCpu?.({
+						id: `prep:notes:${prefetchTaskIdRef.current}:${slot.olderEpoch}`,
+						group: 'prep:mfm',
+						priority: 1,
+						sliceBudgetMs: 5,
+						items: texts,
+						processItem: (text) => warmPakkiMfmCached(text, false),
+					});
+				}
+			},
+		});
+	}, [buildOlderPrefetchParams, canSpeculativePrefetchOlder, clearPrefetchedOlder, getOldestId, getWarmupAdapter]);
+
 	const init = useCallback(async () => {
+		clearPrefetchedOlder();
 		const generation = ++requestGenerationRef.current;
 		olderEpochRef.current += 1;
 		rawOldestCursorRef.current = null;
@@ -582,6 +864,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setFetchingSync(false);
 		configRef.current.onInit?.('success');
 	}, [
+		clearPrefetchedOlder,
 		firstPage,
 		processFetchedItems,
 		pushItems,
@@ -596,6 +879,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	]);
 
 	const reload = useCallback(async (options?: { keepItems?: boolean }) => {
+		clearPrefetchedOlder();
 		if (!options?.keepItems || error) return init();
 		if (fetchingRef.current) return;
 		const generation = requestGenerationRef.current;
@@ -640,6 +924,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		}
 		unshiftItems(processed, false);
 	}, [
+		clearPrefetchedOlder,
 		error,
 		firstPage,
 		init,
@@ -676,7 +961,61 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			...(cfg.offsetMode ? { offset } : { untilId }),
 		};
 
-		const apiRes = await runFetch(requestParams, controller.signal);
+		let apiRes: T[] | null | undefined;
+		let usedPrefetched = false;
+		const slot = prefetchedOlderRef.current;
+		const expectedKey = untilId != null
+			? `${accountIdRef.current ?? ''}:${cfg.endpoint}:${orderRef.current}:${JSON.stringify(requestParams)}`
+			: '';
+		const slotMatches = !cfg.offsetMode
+			&& untilId != null
+			&& slot != null
+			&& slot.key === expectedKey
+			&& slot.accountId === accountIdRef.current
+			&& slot.untilId === untilId
+			&& slot.generation === generation
+			&& slot.olderEpoch === olderEpoch;
+
+		if (slot && slotMatches) {
+			if (slot.settled && slot.result != null) {
+				const staleByMutation = hasMutatedNoteInBatch(slot.result, slot.mutatedNoteIds);
+				const settledItems = slot.result;
+				clearPrefetchedOlder();
+				if (!staleByMutation) {
+					apiRes = settledItems;
+					usedPrefetched = true;
+				}
+			} else if (slot.inFlightStarted && slot.promise != null) {
+				slot.joinedByForeground = true;
+				const fgSignal = controller.signal;
+				const onFgAbort = () => slot.controller.abort();
+				if (fgSignal.aborted) {
+					slot.controller.abort();
+				} else {
+					fgSignal.addEventListener('abort', onFgAbort, { once: true });
+				}
+				cancelPrefetchTask(getWarmupAdapter());
+				const joined = await slot.promise;
+				fgSignal.removeEventListener('abort', onFgAbort);
+				const staleByMutation = joined != null && hasMutatedNoteInBatch(joined, slot.mutatedNoteIds);
+				if (prefetchedOlderRef.current === slot) {
+					clearPrefetchedOlder(false);
+				}
+				if (generation !== requestGenerationRef.current || olderEpoch !== olderEpochRef.current) return;
+				if (joined != null && !staleByMutation) {
+					apiRes = joined;
+					usedPrefetched = true;
+				}
+			} else {
+				clearPrefetchedOlder();
+			}
+		} else if (slot) {
+			clearPrefetchedOlder();
+		}
+
+		if (apiRes === undefined) {
+			apiRes = await runFetch(requestParams, controller.signal);
+		}
 		if (generation !== requestGenerationRef.current || olderEpoch !== olderEpochRef.current) return;
 
 		setFetchingOlderSync(false);
@@ -692,7 +1031,11 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			if (rawOldest == null || id < rawOldest) rawOldest = id;
 		}
 
-		const processed = processFetchedItems(apiRes);
+		const batchForCommit = usedPrefetched ? visiblePageItems(apiRes) : apiRes;
+		if (usedPrefetched) {
+			ingestPakkiNotes(batchForCommit.filter((item): item is T & Misskey.entities.Note => isMisskeyNoteEntity(item)));
+		}
+		const processed = processFetchedItems(batchForCommit);
 		if (orderRef.current === 'oldest') {
 			unshiftItems([...processed].reverse(), false);
 		} else {
@@ -721,7 +1064,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setCanFetchOlderSync(canMore);
 	}, [
 		buildBaseParams,
+		cancelPrefetchTask,
+		clearPrefetchedOlder,
 		getOldestId,
+		getWarmupAdapter,
 		processFetchedItems,
 		pushItems,
 		runFetch,
@@ -847,15 +1193,19 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	}, [setQueueSync, unshiftItems]);
 
 	const removeWhere = useCallback((predicate: (item: T) => boolean) => {
+		const prevOldest = getOldestId();
 		const nextItems = itemsRef.current.filter((item) => !predicate(item));
 		if (nextItems.length !== itemsRef.current.length) {
 			setItemsSync(nextItems);
+			if (nextItems.length === 0 || getOldestId() !== prevOldest) {
+				clearPrefetchedOlder();
+			}
 		}
 		const nextQueue = aheadQueueRef.current.filter((item) => !predicate(item));
 		if (nextQueue.length !== aheadQueueRef.current.length) {
 			setQueueSync(nextQueue);
 		}
-	}, [setItemsSync, setQueueSync]);
+	}, [clearPrefetchedOlder, getOldestId, setItemsSync, setQueueSync]);
 
 	const removeItem = useCallback((id: string) => {
 		removeWhere((item) => item.id === id);
@@ -877,20 +1227,23 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	}, [setItemsSync, setQueueSync]);
 
 	const setOrder = useCallback((next: 'newest' | 'oldest') => {
+		clearPrefetchedOlder();
 		orderRef.current = next;
 		initialDirectionRef.current = next === 'oldest' ? 'newer' : 'older';
 		setOrderState(next);
-	}, []);
+	}, [clearPrefetchedOlder]);
 
 	const setInitialDate = useCallback((next: number | null) => {
+		clearPrefetchedOlder();
 		initialDateRef.current = next;
 		setInitialDateState(next);
-	}, []);
+	}, [clearPrefetchedOlder]);
 
 	const setSearchQuery = useCallback((next: string | null) => {
+		clearPrefetchedOlder();
 		searchQueryRef.current = next;
 		setSearchQueryState(next);
-	}, []);
+	}, [clearPrefetchedOlder]);
 
 	const persistHistorySnapshot = useCallback((targetHistoryKey = activeHistoryKeyRef.current) => {
 		if (!historyCacheEnabled || !targetHistoryKey) return;
@@ -935,6 +1288,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			return;
 		}
 		if (!enabled) {
+			clearPrefetchedOlder();
 			setFetchingSync(false);
 			return;
 		}
@@ -1003,9 +1357,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	]);
 
 	useEffect(() => () => {
+		clearPrefetchedOlder();
 		requestGenerationRef.current += 1;
 		requestControllerRef.current?.abort();
-	}, []);
+	}, [clearPrefetchedOlder]);
 
 	return {
 		items,
@@ -1040,5 +1395,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setOrder,
 		setInitialDate,
 		setSearchQuery,
+		canSpeculativePrefetchOlder,
+		prefetchOlder,
 	};
 }

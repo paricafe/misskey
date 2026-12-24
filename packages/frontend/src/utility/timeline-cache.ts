@@ -17,8 +17,11 @@ import { globalEvents } from '@/events.js';
 import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
+import { warmMfmCached } from '@@/js/mfm-renderer.js';
+import { extractSpeculativeNoteMfmTexts } from '@@/js/speculative-note-endpoints.js';
 import {
 	cancelFrontendWarmupGroup,
+	enqueueFrontendChunkedCpu,
 	enqueueFrontendWarmup,
 } from '@/utility/route-warmup.js';
 
@@ -84,6 +87,7 @@ export type TimelineCacheDeps = {
 		run: (signal: AbortSignal) => Promise<void>;
 	}) => void;
 	cancelPrewarmTasks: () => void;
+	enqueueMfmWarmup?: (id: string, texts: readonly string[]) => void;
 };
 
 export function resolveEffectiveFilter(src: TimelineCacheSrc, filter: TimelineFilter): EffectiveTimelineFilter {
@@ -197,6 +201,16 @@ function createDefaultDeps(): TimelineCacheDeps {
 		},
 		cancelPrewarmTasks: () => {
 			cancelFrontendWarmupGroup('timeline:bg-tabs');
+		},
+		enqueueMfmWarmup: (id, texts) => {
+			enqueueFrontendChunkedCpu({
+				id,
+				group: 'prep:mfm',
+				priority: 1,
+				sliceBudgetMs: 5,
+				items: texts,
+				processItem: (text) => warmMfmCached(text, false),
+			});
 		},
 	};
 }
@@ -883,6 +897,12 @@ export class TimelineCachePool {
 								await entry.softRefresh({ background: true });
 							} else if (!entry.initialized.value) {
 								await entry.ensureInitialized({ background: true });
+							}
+							if (!signal.aborted && token === this.prewarmToken && !entry.paginator.error.value) {
+								const texts = extractSpeculativeNoteMfmTexts(entry.paginator.items.value, 20);
+								if (texts.length > 0) {
+									this.deps.enqueueMfmWarmup?.(`prep:tl:${src}`, texts);
+								}
 							}
 						} finally {
 							signal.removeEventListener('abort', onAbort);

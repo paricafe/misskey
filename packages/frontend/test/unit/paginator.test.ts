@@ -6,7 +6,9 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type * as Misskey from 'misskey-js';
 import { Paginator } from '@/utility/paginator.js';
+import { globalEvents } from '@/events.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { clearMfmAstCachesForTest, parseMfmCached } from '@@/js/mfm-renderer.js';
 
 vi.mock('@/utility/misskey-api.js', () => ({
 	misskeyApi: vi.fn(),
@@ -17,6 +19,7 @@ type PendingRequest = {
 	resolve: (items: Note[]) => void;
 	reject: (error: Error) => void;
 	signal: AbortSignal | undefined;
+	options: { silent?: boolean; priority?: string } | undefined;
 };
 
 let requests: PendingRequest[];
@@ -45,8 +48,8 @@ function finish(request: PendingRequest, outcome: 'success' | 'failure', items: 
 beforeEach(() => {
 	requests = [];
 	vi.mocked(misskeyApi).mockReset();
-	vi.mocked(misskeyApi).mockImplementation((_endpoint, _data, _token, signal) => new Promise((resolve, reject) => {
-		requests.push({ resolve, reject, signal });
+	vi.mocked(misskeyApi).mockImplementation((_endpoint, _data, _token, signal, options) => new Promise((resolve, reject) => {
+		requests.push({ resolve, reject, signal, options });
 	}));
 });
 
@@ -326,5 +329,192 @@ describe('Paginator softReload and dispose', () => {
 		});
 		await initialize(paginator, notes(100, 20).toReversed() as unknown as Misskey.entities.DriveFile[]);
 		expect(paginator.canFetchOlder.value).toBe(false);
+	});
+
+	test('recreates AbortController in cancelPending so fetchOlder works after restoreHistorySnapshot', async () => {
+		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
+		await initialize(paginator, notes(100, 5).toReversed());
+		const snapshot = paginator.exportHistorySnapshot()!;
+		expect(snapshot).not.toBeNull();
+
+		const restored = paginator.restoreHistorySnapshot(snapshot);
+		expect(restored).toBe(true);
+
+		const olderLoad = paginator.fetchOlder();
+		const req = requests.at(-1)!;
+		expect(req.signal?.aborted).toBe(false);
+		req.resolve(notes(90, 2).toReversed());
+		await olderLoad;
+		expect(paginator.items.value.map((x) => x.id)).toContain('0091');
+	});
+
+	test('enforces allowlist, warms MFM cache, filters deleted notes, and consumes settled prefetch without duplicate fetch', async () => {
+		clearMfmAstCachesForTest();
+		const notifPaginator = new Paginator('i/notifications', { useShallowRef: true });
+		await initialize(notifPaginator, notes(100, 2).toReversed() as unknown as Misskey.entities.Notification[]);
+		expect(notifPaginator.canSpeculativePrefetchOlder()).toBe(false);
+
+		const antennaPaginator = new Paginator('antennas/notes', {
+			params: { antennaId: 'a1' },
+			useShallowRef: true,
+		});
+		await initialize(antennaPaginator, notes(100, 2).toReversed());
+		expect(antennaPaginator.canSpeculativePrefetchOlder()).toBe(false);
+
+		const cpuJobs: Array<() => void> = [];
+		const paginator = new Paginator('notes/timeline', {
+			useShallowRef: true,
+			warmup: {
+				enqueue: (spec) => {
+					void spec.run(new AbortController().signal);
+				},
+				cancelGroup: () => {},
+				enqueueChunkedCpu: (spec) => {
+					cpuJobs.push(() => {
+						for (const item of spec.items) spec.processItem(item);
+					});
+				},
+			},
+		});
+		await initialize(paginator, notes(100, 5).toReversed());
+		expect(paginator.canSpeculativePrefetchOlder()).toBe(true);
+
+		const countBeforePrefetch = requests.length;
+		paginator.prefetchOlder();
+		expect(requests).toHaveLength(countBeforePrefetch + 1);
+		expect(requests.at(-1)!.options).toEqual({ silent: true, priority: 'low' });
+
+		requests.at(-1)!.resolve([
+			{ ...notes(95)[0], text: 'prefetched **hello**' },
+			{ ...notes(94)[0], text: 'deleted before commit' },
+		]);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(cpuJobs).toHaveLength(1);
+		cpuJobs[0]();
+		expect(parseMfmCached('prefetched **hello**').length).toBeGreaterThan(0);
+
+		globalEvents.emit('noteDeleted', '0094');
+		const countBeforeConsume = requests.length;
+		await paginator.fetchOlder();
+		expect(requests).toHaveLength(countBeforeConsume);
+		expect(paginator.items.value.map((x) => x.id)).toContain('0095');
+		expect(paginator.items.value.map((x) => x.id)).not.toContain('0094');
+		paginator.dispose();
+	});
+
+	test('joins an in-flight prefetchOlder request and invalidates prefetch when tail trims or reloads', async () => {
+		let cancelCount = 0;
+		const paginator = new Paginator('notes/timeline', {
+			useShallowRef: true,
+			warmup: {
+				enqueue: (spec) => {
+					void spec.run(new AbortController().signal);
+				},
+				cancelGroup: () => {
+					cancelCount += 1;
+				},
+			},
+		});
+		await initialize(paginator, notes(51, 30).toReversed());
+
+		paginator.prefetchOlder();
+		const prefetchReq = requests.at(-1)!;
+		const countAfterPrefetch = requests.length;
+
+		const olderLoad = paginator.fetchOlder();
+		expect(requests).toHaveLength(countAfterPrefetch);
+		expect(prefetchReq.signal?.aborted).toBe(false);
+		prefetchReq.resolve(notes(49, 2).toReversed());
+		await olderLoad;
+		expect(paginator.items.value.map((x) => x.id)).toContain('0050');
+
+		paginator.prefetchOlder();
+		const stalePrefetch = requests.at(-1)!;
+		paginator.enqueue(notes(200)[0]);
+		paginator.releaseQueue();
+		expect(stalePrefetch.signal?.aborted).toBe(true);
+		expect(cancelCount).toBeGreaterThan(0);
+		paginator.dispose();
+	});
+
+	test('isolates prefetch task cancellation across numeric ID prefixes and strips deleted nested reply/renote bodies', async () => {
+		const { createWarmupScheduler } = await import('@@/js/warmup-scheduler.js');
+		const scheduler = createWarmupScheduler({
+			initialDelayMs: 0,
+			defaultInterTaskDelayMs: 0,
+			idleCallbackTimeoutMs: 0,
+		});
+		const adapter = {
+			enqueue: scheduler.enqueue,
+			cancel: scheduler.cancel,
+			cancelGroup: scheduler.cancelGroup,
+		};
+		const instances = Array.from({ length: 10 }, () => new Paginator('notes/timeline', {
+			useShallowRef: true,
+			warmup: adapter,
+		}));
+		for (const p of instances) {
+			await initialize(p, notes(100, 3).toReversed());
+		}
+
+		instances[0]!.prefetchOlder();
+		instances[9]!.prefetchOlder();
+		instances[0]!.cancelPrefetchedOlder();
+
+		expect(instances[9]!.canSpeculativePrefetchOlder()).toBe(true);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		globalEvents.emit('noteDeleted', '0080');
+		const quotedWithDeletedReply = {
+			...notes(90)[0],
+			replyId: '0080',
+			reply: { ...notes(80)[0], text: 'deleted reply' },
+			renoteId: '0081',
+			renote: {
+				...notes(81)[0],
+				text: 'quote wrapper',
+				renoteId: '0080',
+				renote: { ...notes(80)[0], text: 'deep deleted' },
+			},
+			poll: { choices: [] },
+		} as unknown as Note;
+
+		const directWarmup = new Paginator('notes/timeline', {
+			useShallowRef: true,
+			warmup: {
+				enqueue: (spec) => {
+					void spec.run(new AbortController().signal);
+				},
+				cancelGroup: () => {},
+			},
+		});
+		await initialize(directWarmup, notes(100, 3).toReversed());
+		directWarmup.prefetchOlder();
+		requests.at(-1)!.resolve([quotedWithDeletedReply]);
+		await Promise.resolve();
+		await Promise.resolve();
+		globalEvents.emit('noteDeleted', '0080');
+		await directWarmup.fetchOlder();
+
+		const kept = directWarmup.items.value.find((item) => item.id === '0090') as Note | undefined;
+		expect(kept).toBeDefined();
+		expect(kept?.reply).toBeUndefined();
+		expect((kept?.renote as unknown as { renote?: unknown })?.renote).toBeUndefined();
+
+		directWarmup.prefetchOlder();
+		const joinedReq = requests.at(-1)!;
+		const reqCountAfterJoinStart = requests.length;
+		const joinedLoad = directWarmup.fetchOlder();
+		directWarmup.cancelPrefetchedOlder();
+		expect(joinedReq.signal?.aborted).toBe(false);
+		joinedReq.resolve(notes(85, 2).toReversed());
+		await joinedLoad;
+		expect(requests).toHaveLength(reqCountAfterJoinStart);
+
+		for (const p of instances) p.dispose();
+		directWarmup.dispose();
+		scheduler.dispose();
 	});
 });

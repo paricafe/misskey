@@ -309,8 +309,8 @@ describe('warmup-scheduler', () => {
 			isUserActive: activity.isActive,
 		});
 
-		const nestedScroller = document.createElement('div');
-		document.body.appendChild(nestedScroller);
+		const nestedScroller = window.document.createElement('div');
+		window.document.body.appendChild(nestedScroller);
 		nestedScroller.dispatchEvent(new window.Event('scroll', { bubbles: false }));
 
 		scheduler.enqueue({

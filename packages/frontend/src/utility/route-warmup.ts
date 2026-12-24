@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { watch } from 'vue';
+import { isRef, watch } from 'vue';
 import {
 	createApiBusyMonitor,
 	createUserActivityMonitor,
@@ -51,13 +51,15 @@ function getScheduler(): WarmupScheduler {
 	const notify = () => activeScheduler?.notifyStateChanged();
 	activeUserActivity = createUserActivityMonitor({ cooldownMs: 300, onIdle: notify });
 	activeApiBusy = createApiBusyMonitor({
-		getInFlightCount: () => pendingApiRequestsCount.value,
+		getInFlightCount: () => pendingApiRequestsCount?.value ?? 0,
 		cooldownMs: 250,
 		onIdle: notify,
 	});
-	stopPendingApiWatch = watch(pendingApiRequestsCount, () => {
-		activeApiBusy?.notifyCountChanged();
-	}, { flush: 'sync' });
+	if (isRef(pendingApiRequestsCount)) {
+		stopPendingApiWatch = watch(pendingApiRequestsCount, () => {
+			activeApiBusy?.notifyCountChanged();
+		}, { flush: 'sync' });
+	}
 	activeScheduler = createWarmupScheduler({
 		initialDelayMs: 1500,
 		defaultInterTaskDelayMs: 100,
