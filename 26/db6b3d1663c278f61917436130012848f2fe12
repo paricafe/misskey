@@ -1,0 +1,45 @@
+packages/frontend/src/utility/timeline-cache.ts
+  312b062e5cf8ec42 20-23,81-86,186-200,234-235,257,265,303,307-309,311,315-318,322-334,855,866-892,897,1031
+packages/frontend/src/utility/paginator.ts
+  312b062e5cf8ec42 91,93,292,315,317,348,350,364,366
+packages/frontend/test/unit/timeline-cache.test.ts
+  312b062e5cf8ec42 11-12,32,119-121,124-129,142-156,168-185,192,199,207-219,343-359,363-373,383,385-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "26db6b3d1663c278f61917436130012848f2fe12",
+  "prompts": {
+    "312b062e5cf8ec42": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a682-039e-7f73-b15b-9bcddf78052b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 193,
+      "total_deletions": 40,
+      "accepted_lines": 184,
+      "overriden_lines": 2,
+      "per_file_stats": {
+        "packages/frontend/test/unit/timeline-cache.test.ts": {
+          "additions": 97,
+          "deletions": 6,
+          "accepted_lines": 92,
+          "overriden_lines": 2
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 9,
+          "deletions": 7,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 87,
+          "deletions": 27,
+          "accepted_lines": 83
+        }
+      }
+    }
+  }
+}
