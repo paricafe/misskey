@@ -88,9 +88,9 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	searchQuery: Ref<null | string>;
 	order: Ref<'newest' | 'oldest'>;
 
-	init(): Promise<void>;
+	init(options?: { background?: boolean }): Promise<void>;
 	reload(): Promise<void>;
-	softReload(): Promise<void>;
+	softReload(options?: { background?: boolean }): Promise<void>;
 	fetchOlder(): Promise<void>;
 	fetchNewer(options?: FetchNewerOptions): Promise<void>;
 	trim(trigger?: boolean): void;
@@ -289,7 +289,7 @@ export class Paginator<
 		this.cursorCore.syncTailCursor(oldest);
 	}
 
-	public async init(): Promise<void> {
+	public async init(options?: { background?: boolean }): Promise<void> {
 		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
 		this.cursorCore.bumpEpoch();
@@ -312,8 +312,9 @@ export class Paginator<
 		this.fetching.value = true;
 
 		const data = this.buildInitialRequestData();
+		const requestOptions = options?.background ? { silent: true, priority: 'low' as const } : undefined;
 
-		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal).catch(() => null)) as T[] | null;
+		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions).catch(() => null)) as T[] | null;
 
 		if (generation !== this.requestGeneration) return;
 
@@ -344,9 +345,9 @@ export class Paginator<
 		return this.init();
 	}
 
-	public async softReload(): Promise<void> {
+	public async softReload(options?: { background?: boolean }): Promise<void> {
 		if (this.items.value.length === 0) {
-			return this.init();
+			return this.init(options);
 		}
 
 		this.retrySinceId = undefined;
@@ -360,8 +361,9 @@ export class Paginator<
 		this.refreshing.value = true;
 
 		const data = this.buildInitialRequestData();
+		const requestOptions = options?.background ? { silent: true, priority: 'low' as const } : undefined;
 
-		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal).catch(() => null)) as T[] | null;
+		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions).catch(() => null)) as T[] | null;
 
 		if (generation !== this.requestGeneration) return;
 

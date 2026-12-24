@@ -17,6 +17,10 @@ import { globalEvents } from '@/events.js';
 import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
+import {
+	cancelFrontendWarmupGroup,
+	enqueueFrontendWarmup,
+} from '@/utility/route-warmup.js';
 
 export type TimelineCacheSrc = BasicTimelineType | `list:${string}`;
 
@@ -74,6 +78,12 @@ export type TimelineCacheDeps = {
 	prewarmStaggerMs: number;
 	reconnectStaggerMs: number;
 	highTrafficDisconnectDelayMs: number;
+	enqueuePrewarmTask: (task: {
+		id: string;
+		staggerMs: number;
+		run: (signal: AbortSignal) => Promise<void>;
+	}) => void;
+	cancelPrewarmTasks: () => void;
 };
 
 export function resolveEffectiveFilter(src: TimelineCacheSrc, filter: TimelineFilter): EffectiveTimelineFilter {
@@ -173,6 +183,21 @@ function createDefaultDeps(): TimelineCacheDeps {
 		prewarmStaggerMs: PREWARM_STAGGER_MS,
 		reconnectStaggerMs: RECONNECT_STAGGER_MS,
 		highTrafficDisconnectDelayMs: HIGH_TRAFFIC_IDLE_DISCONNECT_MS,
+		enqueuePrewarmTask: (task) => {
+			enqueueFrontendWarmup({
+				id: task.id,
+				group: 'timeline:bg-tabs',
+				lane: 'idle',
+				priority: 2,
+				mode: 'repeatable',
+				resource: 'network',
+				interTaskDelayMs: task.staggerMs,
+				run: task.run,
+			});
+		},
+		cancelPrewarmTasks: () => {
+			cancelFrontendWarmupGroup('timeline:bg-tabs');
+		},
 	};
 }
 
@@ -206,6 +231,8 @@ export class TimelineCacheEntry {
 	private channelConn: { dispose: () => void } | null = null;
 	private disposed = false;
 	private pollStaggerIndex = 0;
+	private backgroundRefreshActive = false;
+	private backgroundRefreshGeneration = 0;
 
 	constructor(src: TimelineCacheSrc, initialFilter: TimelineFilter, deps: TimelineCacheDeps) {
 		this.src = src;
@@ -227,7 +254,7 @@ export class TimelineCacheEntry {
 		this.pollStaggerIndex = Math.max(0, index);
 	}
 
-	public ensureInitialized(): Promise<void> {
+	public ensureInitialized(options?: { background?: boolean }): Promise<void> {
 		if (this.disposed) return Promise.resolve();
 		if (this.initialized.value && !this.paginator.error.value) {
 			return Promise.resolve();
@@ -235,7 +262,7 @@ export class TimelineCacheEntry {
 		if (this.initPromise != null) {
 			return this.initPromise;
 		}
-		const run = this.paginator.init().then(() => {
+		const run = this.paginator.init(options).then(() => {
 			if (this.disposed || this.initPromise !== run) return;
 			this.lastSyncedAt = this.deps.now();
 			this.initialized.value = !this.paginator.error.value;
@@ -273,16 +300,38 @@ export class TimelineCacheEntry {
 		});
 	}
 
-	public softRefresh(): Promise<void> {
+	public softRefresh(options?: { background?: boolean }): Promise<void> {
 		if (this.disposed) return Promise.resolve();
 		this.adInsertionCounter = 0;
 		this.needsRefresh = false;
+		const isBackground = options?.background === true;
+		const refreshGen = isBackground ? ++this.backgroundRefreshGeneration : 0;
+		if (isBackground) this.backgroundRefreshActive = true;
 		const generation = this.filterGeneration;
-		return this.paginator.softReload().then(() => {
+		return this.paginator.softReload(options).then(() => {
 			if (this.disposed || generation !== this.filterGeneration) return;
 			this.lastSyncedAt = this.deps.now();
 			this.initialized.value = !this.paginator.error.value;
+		}).finally(() => {
+			if (isBackground && this.backgroundRefreshGeneration === refreshGen) {
+				this.backgroundRefreshActive = false;
+			}
 		});
+	}
+
+	public cancelBackgroundPrewarm(): void {
+		if (this.disposed || this.isActive.value) return;
+		if (this.backgroundRefreshActive) {
+			this.backgroundRefreshGeneration += 1;
+			this.backgroundRefreshActive = false;
+			this.needsRefresh = true;
+			this.paginator.cancelPending?.();
+			return;
+		}
+		if (this.initPromise != null && !this.initialized.value) {
+			this.initPromise = null;
+			this.paginator.cancelPending?.();
+		}
 	}
 
 	public updateFilter(nextFilter: TimelineFilter): boolean {
@@ -803,6 +852,7 @@ export class TimelineCachePool {
 	private schedulePrewarm(eligible: TimelineCacheSrc[], activeSrc: TimelineCacheSrc): void {
 		const token = ++this.prewarmToken;
 		this.clearStaggerTimers();
+		this.deps.cancelPrewarmTasks();
 
 		const pendingBackground = eligible.filter(src => {
 			if (src === activeSrc) return false;
@@ -813,29 +863,38 @@ export class TimelineCachePool {
 
 		const startQueue = () => {
 			if (token !== this.prewarmToken) return;
-			pendingBackground.forEach((src, idx) => {
-				const delay = idx * this.deps.prewarmStaggerMs;
-				const runEntryPrewarm = () => {
-					if (token !== this.prewarmToken) return;
-					const entry = this.entries.get(src);
-					if (!entry) return;
-					if (entry.needsRefresh && entry.initialized.value) {
-						void entry.softRefresh();
-					} else if (!entry.initialized.value) {
-						void entry.ensureInitialized();
-					}
-					entry.syncTransport();
-				};
-				if (delay <= 0) {
-					runEntryPrewarm();
-				} else {
-					this.scheduleTimeout(runEntryPrewarm, delay);
-				}
-			});
+			const activeEntryNow = this.entries.get(activeSrc);
+			if (activeEntryNow?.paginator.error.value) return;
+			for (const src of pendingBackground) {
+				this.deps.enqueuePrewarmTask({
+					id: `timeline:tab:${src}`,
+					staggerMs: this.deps.prewarmStaggerMs,
+					run: async (signal) => {
+						if (signal.aborted || token !== this.prewarmToken) return;
+						const entry = this.entries.get(src);
+						if (!entry) return;
+						entry.syncTransport();
+						const onAbort = () => {
+							entry.cancelBackgroundPrewarm();
+						};
+						signal.addEventListener('abort', onAbort, { once: true });
+						try {
+							if (entry.needsRefresh && entry.initialized.value) {
+								await entry.softRefresh({ background: true });
+							} else if (!entry.initialized.value) {
+								await entry.ensureInitialized({ background: true });
+							}
+						} finally {
+							signal.removeEventListener('abort', onAbort);
+						}
+					},
+				});
+			}
 		};
 
 		const activeEntry = this.entries.get(activeSrc);
 		if (!activeEntry || activeEntry.initialized.value) {
+			if (activeEntry?.paginator.error.value) return;
 			this.scheduleTimeout(startQueue, 50);
 			return;
 		}
@@ -969,6 +1028,7 @@ export class TimelineCachePool {
 	public disposeAll(): void {
 		this.prewarmToken++;
 		this.clearStaggerTimers();
+		this.deps.cancelPrewarmTasks();
 		for (const entry of this.entries.values()) {
 			entry.dispose();
 		}

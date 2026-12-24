@@ -8,6 +8,8 @@ import { ref, watch } from 'vue';
 import type * as Misskey from 'misskey-js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { globalEvents } from '@/events.js';
+import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
+import type { WarmupScheduler } from '@@/js/warmup-scheduler.js';
 import {
 	MAX_BACKGROUND_ENTRIES,
 	TimelineCachePool,
@@ -27,6 +29,7 @@ type RecordedRequest = {
 	resolve: (items: Note[]) => void;
 	reject: (err: Error) => void;
 	signal: AbortSignal | undefined;
+	options: { silent?: boolean; priority?: string } | undefined;
 };
 
 class FakeChannel {
@@ -113,8 +116,17 @@ let realtimeModeRef = ref(true);
 let visibilityState: DocumentVisibilityState = 'visible';
 let currentNow = 1_000_000;
 let pool: TimelineCachePool;
+let activeTestSchedulers: WarmupScheduler[] = [];
+let origRequestIdleCallback: typeof window.requestIdleCallback | undefined;
+let origCancelIdleCallback: typeof window.cancelIdleCallback | undefined;
 
 function createPool(highTrafficDisconnectDelayMs = 5_000): TimelineCachePool {
+	const scheduler = createWarmupScheduler({
+		initialDelayMs: 0,
+		defaultInterTaskDelayMs: 200,
+		idleCallbackTimeoutMs: 0,
+	});
+	activeTestSchedulers.push(scheduler);
 	return new TimelineCachePool({
 		getStream: () => fakeStream,
 		isRealtimeMode: () => realtimeModeRef.value,
@@ -127,6 +139,21 @@ function createPool(highTrafficDisconnectDelayMs = 5_000): TimelineCachePool {
 		prewarmStaggerMs: 200,
 		reconnectStaggerMs: 100,
 		highTrafficDisconnectDelayMs,
+		enqueuePrewarmTask: (task) => {
+			scheduler.enqueue({
+				id: task.id,
+				group: 'timeline:bg-tabs',
+				lane: 'idle',
+				priority: 2,
+				mode: 'repeatable',
+				resource: 'network',
+				interTaskDelayMs: task.staggerMs,
+				run: task.run,
+			});
+		},
+		cancelPrewarmTasks: () => {
+			scheduler.cancelGroup('timeline:bg-tabs');
+		},
 	});
 }
 
@@ -138,19 +165,38 @@ async function flushMicrotasks(): Promise<void> {
 
 beforeEach(() => {
 	vi.useFakeTimers();
+	origRequestIdleCallback = window.requestIdleCallback;
+	origCancelIdleCallback = window.cancelIdleCallback;
+	let nextIdleId = 1;
+	const canceledIdleIds = new Set<number>();
+	window.requestIdleCallback = ((cb: IdleRequestCallback) => {
+		const id = nextIdleId++;
+		queueMicrotask(() => {
+			if (canceledIdleIds.has(id)) {
+				canceledIdleIds.delete(id);
+				return;
+			}
+			cb({ didTimeout: false, timeRemaining: () => 50 });
+		});
+		return id;
+	}) as typeof window.requestIdleCallback;
+	window.cancelIdleCallback = ((id: number) => {
+		canceledIdleIds.add(id);
+	}) as typeof window.cancelIdleCallback;
 	requests = [];
 	fakeStream = new FakeStream();
 	realtimeModeRef = ref(true);
 	visibilityState = 'visible';
 	currentNow = 1_000_000;
 	vi.mocked(misskeyApi).mockReset();
-	vi.mocked(misskeyApi).mockImplementation((endpoint, data, _token, signal) => new Promise((resolve, reject) => {
+	vi.mocked(misskeyApi).mockImplementation((endpoint, data, _token, signal, options) => new Promise((resolve, reject) => {
 		requests.push({
 			endpoint: endpoint as string,
 			data: (data ?? {}) as Record<string, unknown>,
 			resolve: resolve as (items: Note[]) => void,
 			reject,
 			signal,
+			options,
 		});
 	}));
 	pool = createPool();
@@ -158,6 +204,19 @@ beforeEach(() => {
 
 afterEach(() => {
 	pool.disposeAll();
+	for (const scheduler of activeTestSchedulers.splice(0)) {
+		scheduler.dispose();
+	}
+	if (origRequestIdleCallback !== undefined) {
+		window.requestIdleCallback = origRequestIdleCallback;
+	} else {
+		Reflect.deleteProperty(window, 'requestIdleCallback');
+	}
+	if (origCancelIdleCallback !== undefined) {
+		window.cancelIdleCallback = origCancelIdleCallback;
+	} else {
+		Reflect.deleteProperty(window, 'cancelIdleCallback');
+	}
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
@@ -281,6 +340,38 @@ describe('TimelineCachePool caching and 2A prewarm', () => {
 		expect(pool.getEntry('home').paginator.error.value).toBe(true);
 		expect(pool.getEntry('local').initialized.value).toBe(false);
 	});
+
+	test('serializes background prewarm tasks with silent low-priority options and cancels queued or in-flight tasks on resync and dispose', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local', 'social'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+
+		await vi.advanceTimersByTimeAsync(120);
+		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline', 'notes/local-timeline']);
+		expect(requests[1].options).toEqual({ silent: true, priority: 'low' });
+
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(requests).toHaveLength(2);
+
+		const localReq = requests[1];
+		pool.syncTabs(['list:1', 'home', 'local', 'social'], 'home', DEFAULT_FILTER);
+		expect(localReq.signal?.aborted).toBe(true);
+		await vi.advanceTimersByTimeAsync(199);
+		expect(requests).toHaveLength(2);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(requests.map(r => r.endpoint)).toEqual([
+			'notes/timeline',
+			'notes/local-timeline',
+			'notes/user-list-timeline',
+		]);
+		expect(requests[2].options).toEqual({ silent: true, priority: 'low' });
+
+		pool.disposeAll();
+		expect(requests[2].signal?.aborted).toBe(true);
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(requests).toHaveLength(3);
+	});
 });
 
 describe('TimelineCacheEntry 1A background updates and sound suppression', () => {
@@ -289,8 +380,10 @@ describe('TimelineCacheEntry 1A background updates and sound suppression', () =>
 		pool.syncTabs(['home', 'local', 'social'], 'home', DEFAULT_FILTER);
 		requests[0].resolve([makeNote(100)]);
 		await flushMicrotasks();
-		await vi.advanceTimersByTimeAsync(350);
+		await vi.advanceTimersByTimeAsync(120);
 		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+		await vi.advanceTimersByTimeAsync(200);
 		requests[2].resolve([makeNote(300)]);
 		await flushMicrotasks();
 
