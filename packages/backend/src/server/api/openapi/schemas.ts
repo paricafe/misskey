@@ -20,6 +20,9 @@ export function convertSchemaToOpenApiSchema(schema: Schema, type: 'param' | 're
 			res.properties[k] = convertSchemaToOpenApiSchema(schema.properties[k], type, includeSelfRef);
 		}
 	}
+	if (schema.type === 'object' && schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+		res.additionalProperties = convertSchemaToOpenApiSchema(schema.additionalProperties, type, includeSelfRef);
+	}
 	if (schema.type === 'array' && schema.items) res.items = convertSchemaToOpenApiSchema(schema.items, type, includeSelfRef);
 	for (const o of ['anyOf', 'oneOf', 'allOf'] as const) {
 		if (o in schema) res[o] = schema[o]!.map(s => convertSchemaToOpenApiSchema(s, type, includeSelfRef));

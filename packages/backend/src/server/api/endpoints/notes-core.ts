@@ -12,17 +12,18 @@ import {
 } from '@/core/ChannelFederationService.js';
 import { canNarrowLocalNoteVisibility, NOTE_CANNOT_CHANGE_VISIBILITY_ERROR_ID, NOTE_CANNOT_EDIT_POLL_ERROR_ID, NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID, NOTE_POLL_ALREADY_EXPIRED_ERROR_ID, NOTE_PROHIBITED_WORDS_ERROR_ID, NOTE_RESTRICTED_BY_ROLE_ERROR_ID, NOTE_SENSITIVE_WORDS_ERROR_ID, NOTE_TOO_MANY_MENTIONS_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
-import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { canTokenReadDirectMessages, excludeDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { type ApiErrorSpec, catchIds, getNoteOr } from '@/server/api/endpoint-helpers.js';
+import { executeNoteDetail, sanitizePackedNotesForViewer } from '@/server/api/note-detail.js';
 import type { MiDriveFile } from '@/models/_.js';
 import type { MiNote } from '@/models/Note.js';
 
 export const notesCoreEndpoints = {
-	'notes/children': defineEndpoint({ tags: ['notes'], requireCredential: false, res: s.arr(s.ref('Note')) }, p.paged({ noteId: p.id() }, ['noteId']), async (ps, me, ctx) => {
+	'notes/children': defineEndpoint({ tags: ['notes'], requireCredential: false, res: s.arr(s.ref('Note')) }, p.paged({ noteId: p.id() }, ['noteId']), async (ps, me, ctx, ext) => {
 		const query = ctx.queryService.makePaginationQuery(ctx.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 			.andWhere(new Brackets(qb => {
 				qb.where('note.replyId = :noteId', { noteId: ps.noteId }).orWhere(new Brackets(qb2 => {
@@ -32,7 +33,11 @@ export const notesCoreEndpoints = {
 			.innerJoinAndSelect('note.user', 'user').leftJoinAndSelect('note.reply', 'reply').leftJoinAndSelect('note.renote', 'renote').leftJoinAndSelect('reply.user', 'replyUser').leftJoinAndSelect('renote.user', 'renoteUser');
 		ctx.queryService.generateVisibilityQuery(query, me);
 		ctx.queryService.generateBaseNoteFilteringQuery(query, me);
-		return await ctx.noteEntityService.packMany(await query.limit(ps.limit).getMany(), me);
+		if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
+		if (!canTokenReadDirectMessages(ext.token)) excludeDirectMessages(query, 'note');
+		const rawNotes = await query.limit(ps.limit).getMany();
+		const packedNotes = await ctx.noteEntityService.packMany(rawNotes, me);
+		return await sanitizePackedNotesForViewer(packedNotes, rawNotes, me, ctx, ext.token);
 	}),
 	'notes/conversation': defineEndpoint({
 		tags: ['notes'], requireCredential: false, res: s.arr(s.ref('Note')),
@@ -51,6 +56,35 @@ export const notesCoreEndpoints = {
 		}
 		return await ctx.noteEntityService.packMany(conversation, me);
 	}),
+	'notes/detail': defineEndpoint({
+		tags: ['notes'],
+		requireCredential: false,
+		res: s.obj({
+			note: s.ref('Note'),
+			conversation: s.arr(s.ref('Note')),
+			children: s.arr(s.ref('Note')),
+			childrenPreviews: s.rec(s.arr(s.ref('Note'))),
+			hasChildrenNoteIds: s.arr(s.str()),
+			clips: s.arrN(s.ref('Clip')),
+			state: s.objN({
+				isFavorited: s.bool(),
+				isMutedThread: s.bool(),
+				myRenoteId: s.strON({ format: 'misskey:id' }),
+			}),
+		}),
+		errors: {
+			noSuchNote: err('NO_SUCH_NOTE', 'No such note.', '7c4e9a12-5b38-4d6f-9a21-8e3f1c5d7b90'),
+			contentRestrictedByUser: err('CONTENT_RESTRICTED_BY_USER', 'Content restricted by user. Please sign in to view.', '3a8d5f24-9c61-4b7e-8d42-6f1a9c3e5b74'),
+			contentRestrictedByServer: err('CONTENT_RESTRICTED_BY_SERVER', 'Content restricted by server settings. Please sign in to view.', '9e2b7c46-1d83-4f5a-b390-4c6e8a2d9f18'),
+		},
+	}, p.obj({
+		noteId: p.id(),
+		conversationLimit: p.int({ minimum: 0, maximum: 100, default: 20 }),
+		childrenLimit: p.int({ minimum: 0, maximum: 100, default: 30 }),
+		childrenPreviewLimit: p.int({ minimum: 0, maximum: 10, default: 5 }),
+		includeClips: p.bool({ default: true }),
+		forceClips: p.bool({ default: false }),
+	}, ['noteId']), (ps, me, ctx, ext) => executeNoteDetail(ps, me, ctx, ext)),
 	'notes/create': defineEndpoint({
 		tags: ['notes'], requireCredential: true, prohibitMoved: true, limit: { duration: ms('1hour'), max: 300 },
 		kind: 'write:notes', res: s.obj({ createdNote: s.ref('Note') }),

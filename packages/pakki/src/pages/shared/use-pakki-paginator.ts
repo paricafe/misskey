@@ -232,6 +232,13 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	canFetchDetection?: 'safe' | 'limit';
 	searchParamName?: string;
 	enabled?: boolean;
+	holdAutoInit?: boolean;
+	initialSeed?: {
+		key: string;
+		items: T[];
+		canFetchOlder: boolean;
+		rawOldestCursor?: string | null;
+	} | null;
 	resume?: PakkiPaginatorSnapshot<T>;
 	historyCache?: boolean;
 	reloadKey?: string;
@@ -365,10 +372,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		);
 	});
 
-	const resume = enabled ? (config.resume ?? autoInitialResume) : undefined;
+	const initialSeed = enabled ? (config.initialSeed ?? null) : null;
+	const resume = enabled && !initialSeed ? (config.resume ?? autoInitialResume) : undefined;
 	const resumed = useRef(Boolean(resume));
-	const hasRunOrConsumedInitRef = useRef(Boolean(resume));
+	const hasRunOrConsumedInitRef = useRef(Boolean(resume || initialSeed));
 	const settledReloadKeyRef = useRef<string | null>(null);
+	const settledSeedKeyRef = useRef<string | null>(initialSeed?.key ?? null);
 	const [resumedFromHistory, setResumedFromHistory] = useState<boolean>(Boolean(autoInitialResume));
 	const [hasCatchUpGap, setHasCatchUpGapState] = useState<boolean>(() => Boolean(resume?.retrySinceId != null));
 	const hasCatchUpGapRef = useRef<boolean>(Boolean(resume?.retrySinceId != null));
@@ -379,16 +388,16 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const getHasCatchUpGap = useCallback(() => hasCatchUpGapRef.current, []);
 	const getItems = useCallback((): readonly T[] => itemsRef.current, []);
 	const getAheadQueueItems = useCallback((): readonly T[] => aheadQueueRef.current, []);
-	const [items, setItems] = useState<T[]>(() => visiblePageItems(resume?.items ?? []));
+	const [items, setItems] = useState<T[]>(() => visiblePageItems(initialSeed?.items ?? resume?.items ?? []));
 	const [aheadQueueItems, setAheadQueueItems] = useState<T[]>(() => visiblePageItems(resume?.aheadQueueItems ?? []));
-	const [fetching, setFetching] = useState<boolean>(enabled && !resume);
+	const [fetching, setFetching] = useState<boolean>(enabled && !resume && !initialSeed);
 	const [fetchingOlder, setFetchingOlder] = useState(false);
 	const [fetchingNewer, setFetchingNewer] = useState(false);
 	const [autoFetchOlderPaused, setAutoFetchOlderPaused] = useState(false);
 	const [autoFetchNewerPaused, setAutoFetchNewerPaused] = useState(false);
 	const [error, setError] = useState(false);
 	const lastFetchErrorStatusRef = useRef<number | null>(null);
-	const [canFetchOlder, setCanFetchOlder] = useState(resume?.canFetchOlder ?? false);
+	const [canFetchOlder, setCanFetchOlder] = useState(initialSeed ? (initialSeed.canFetchOlder && !config.noPaging) : (resume?.canFetchOlder ?? false));
 	const [canFetchNewer, setCanFetchNewer] = useState(resume?.canFetchNewer ?? false);
 	const [order, setOrderState] = useState<'newest' | 'oldest'>(() => resume?.order ?? config.order ?? 'newest');
 	const [initialDate, setInitialDateState] = useState<number | null>(() => (
@@ -482,7 +491,11 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const autoFetchOlderPausedRef = useRef(false);
 	const requestGenerationRef = useRef(0);
 	const olderEpochRef = useRef(0);
-	const rawOldestCursorRef = useRef<string | null>(resume?.rawOldestCursor ?? null);
+	const rawOldestCursorRef = useRef<string | null>(
+		initialSeed
+			? (initialSeed.rawOldestCursor ?? initialSeed.items.at(-1)?.id ?? null)
+			: (resume?.rawOldestCursor ?? null),
+	);
 	const stagedGapPageRef = useRef<StagedGapPage<T> | null>(null);
 	const hydratedCeilingIdRef = useRef<string | null>(null);
 	const hydratedIdsRef = useRef<Set<string> | null>(null);
@@ -1592,6 +1605,63 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			setFetchingSync(false);
 			return;
 		}
+		if (config.initialSeed && settledSeedKeyRef.current !== config.initialSeed.key) {
+			const seed = config.initialSeed;
+			clearPrefetchedOlder();
+			stagedGapPageRef.current = null;
+			requestGenerationRef.current += 1;
+			olderEpochRef.current += 1;
+			requestControllerRef.current?.abort();
+			requestControllerRef.current = new AbortController();
+			fetchNewerPromiseRef.current = null;
+			queueDuringRecovery.current = false;
+			retryCursor.current = null;
+			setFetchingOlderSync(false);
+			setFetchingNewerSync(false);
+			autoFetchOlderPausedRef.current = false;
+			setAutoFetchOlderPaused(false);
+			setAutoFetchNewerPaused(false);
+			const visibleSeedItems = visiblePageItems(seed.items);
+			const seedOldestCursor = seed.rawOldestCursor ?? seed.items.at(-1)?.id ?? null;
+			const historyIds = new Set(itemsRef.current.map((item) => item.id));
+			const hasOverlapWithHistory = visibleSeedItems.some((item) => historyIds.has(item.id));
+			const shouldMergeHistoryTail = resumedFromHistory
+				&& seed.canFetchOlder
+				&& hasOverlapWithHistory
+				&& itemsRef.current.length > 0
+				&& seedOldestCursor != null;
+			const olderHistoryTail = shouldMergeHistoryTail
+				? itemsRef.current.filter((item) => item.id < seedOldestCursor)
+				: [];
+			const mergedItems = olderHistoryTail.length > 0
+				? getNewItems([...visibleSeedItems, ...olderHistoryTail], [])
+				: visibleSeedItems;
+			setItemsSync(mergedItems);
+			setQueueSync([]);
+			if (olderHistoryTail.length > 0) {
+				rawOldestCursorRef.current = rawOldestCursorRef.current ?? olderHistoryTail.at(-1)?.id ?? seedOldestCursor;
+				setCanFetchOlderSync(canFetchOlderRef.current && !configRef.current.noPaging);
+			} else {
+				rawOldestCursorRef.current = seedOldestCursor;
+				setCanFetchOlderSync(seed.canFetchOlder && !configRef.current.noPaging);
+			}
+			setCanFetchNewerSync(false);
+			setError(false);
+			setFetchingSync(false);
+			settledSeedKeyRef.current = seed.key;
+			settledReloadKeyRef.current = config.reloadKey ?? config.endpoint;
+			hasRunOrConsumedInitRef.current = true;
+			return;
+		}
+		if (config.initialSeed && settledSeedKeyRef.current === config.initialSeed.key) {
+			return;
+		}
+		if (config.holdAutoInit) {
+			if (itemsRef.current.length === 0) {
+				setFetchingSync(true);
+			}
+			return;
+		}
 		if (!hasRunOrConsumedInitRef.current && historyCacheEnabled && configRef.current.resume === undefined) {
 			hasRunOrConsumedInitRef.current = true;
 			const liveHKey = getExplicitPakkiHistoryKey();
@@ -1645,6 +1715,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		void init();
 	}, [
 		config.endpoint,
+		config.holdAutoInit,
+		config.initialSeed,
 		config.reloadKey,
 		enabled,
 		historyCacheEnabled,
@@ -1654,6 +1726,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		searchQuery,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
+		setFetchingNewerSync,
+		setFetchingOlderSync,
 		setFetchingSync,
 		setHasCatchUpGapSync,
 		setItemsSync,

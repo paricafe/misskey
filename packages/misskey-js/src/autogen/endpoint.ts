@@ -534,6 +534,8 @@ import type {
 	NotesCreateRequest,
 	NotesCreateResponse,
 	NotesDeleteRequest,
+	NotesDetailRequest,
+	NotesDetailResponse,
 	NotesDirectMessagesRequest,
 	NotesDirectMessagesResponse,
 	NotesDraftsCountResponse,
@@ -1064,6 +1066,7 @@ export type Endpoints = {
 	'notes/conversation': { req: NotesConversationRequest; res: NotesConversationResponse };
 	'notes/create': { req: NotesCreateRequest; res: NotesCreateResponse };
 	'notes/delete': { req: NotesDeleteRequest; res: EmptyResponse };
+	'notes/detail': { req: NotesDetailRequest; res: NotesDetailResponse };
 	'notes/direct-messages': { req: NotesDirectMessagesRequest; res: NotesDirectMessagesResponse };
 	'notes/drafts/count': { req: EmptyRequest; res: NotesDraftsCountResponse };
 	'notes/drafts/create': { req: NotesDraftsCreateRequest; res: NotesDraftsCreateResponse };

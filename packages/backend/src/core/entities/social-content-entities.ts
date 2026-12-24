@@ -214,7 +214,7 @@ export class ClipEntityService {
 	public async pack(
 		src: MiClip['id'] | MiClip,
 		me?: { id: MiUser['id'] } | null,
-		hint?: { packedUser?: Packed<'UserLite'> },
+		hint?: { packedUser?: Packed<'UserLite'>; favoritedCount?: number; isFavorited?: boolean; notesCount?: number },
 	): Promise<Packed<'Clip'>> {
 		const meId = me ? me.id : null;
 		const clip = await loadEntity(this.clipsRepository, src);
@@ -227,16 +227,47 @@ export class ClipEntityService {
 			name: clip.name,
 			description: clip.description,
 			isPublic: clip.isPublic,
-			favoritedCount: await this.clipFavoritesRepository.countBy({ clipId: clip.id }),
-			isFavorited: meId ? await this.clipFavoritesRepository.exists({ where: { clipId: clip.id, userId: meId } }) : undefined,
-			notesCount: meId === clip.userId ? await this.clipNotesRepository.countBy({ clipId: clip.id }) : undefined,
+			favoritedCount: hint?.favoritedCount !== undefined ? hint.favoritedCount : await this.clipFavoritesRepository.countBy({ clipId: clip.id }),
+			isFavorited: meId ? (hint?.isFavorited !== undefined ? hint.isFavorited : await this.clipFavoritesRepository.exists({ where: { clipId: clip.id, userId: meId } })) : undefined,
+			notesCount: meId === clip.userId ? (hint?.notesCount !== undefined ? hint.notesCount : await this.clipNotesRepository.countBy({ clipId: clip.id })) : undefined,
 		});
 	}
 
 	@bindThis
 	public async packMany(clips: MiClip[], me?: { id: MiUser['id'] } | null) {
-		const userMap = await packUsersToMap(this.userEntityService, clips.map(c => c.user ?? c.userId), me);
-		return Promise.all(clips.map(clip => this.pack(clip, me, { packedUser: userMap.get(clip.userId) })));
+		if (clips.length === 0) return [];
+		const meId = me ? me.id : null;
+		const clipIds = clips.map(c => c.id);
+		const ownedClipIds = meId ? clips.filter(c => c.userId === meId).map(c => c.id) : [];
+		const [userMap, favCountRows, myFavRows, noteCountRows] = await Promise.all([
+			packUsersToMap(this.userEntityService, clips.map(c => c.user ?? c.userId), me),
+			this.clipFavoritesRepository.createQueryBuilder('fav')
+				.select('fav.clipId', 'clipId')
+				.addSelect('COUNT(*)', 'count')
+				.where('fav.clipId IN (:...clipIds)', { clipIds })
+				.groupBy('fav.clipId')
+				.getRawMany<{ clipId: string; count: string }>(),
+			meId
+				? this.clipFavoritesRepository.find({ where: { clipId: In(clipIds), userId: meId }, select: { clipId: true } })
+				: Promise.resolve([]),
+			ownedClipIds.length > 0
+				? this.clipNotesRepository.createQueryBuilder('cn')
+					.select('cn.clipId', 'clipId')
+					.addSelect('COUNT(*)', 'count')
+					.where('cn.clipId IN (:...ownedClipIds)', { ownedClipIds })
+					.groupBy('cn.clipId')
+					.getRawMany<{ clipId: string; count: string }>()
+				: Promise.resolve([]),
+		]);
+		const favCounts = new Map(favCountRows.map(row => [row.clipId, Number(row.count)]));
+		const myFavSet = new Set(myFavRows.map(row => row.clipId));
+		const noteCounts = new Map(noteCountRows.map(row => [row.clipId, Number(row.count)]));
+		return Promise.all(clips.map(clip => this.pack(clip, me, {
+			packedUser: userMap.get(clip.userId),
+			favoritedCount: favCounts.get(clip.id) ?? 0,
+			isFavorited: meId ? myFavSet.has(clip.id) : undefined,
+			notesCount: meId === clip.userId ? (noteCounts.get(clip.id) ?? 0) : undefined,
+		})));
 	}
 }
 

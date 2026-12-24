@@ -80,10 +80,10 @@ describe('PakkiNotePage definitive error handling over cached store notes', () =
 		ingestPakkiNotes([makeCachedNote(noteId)]);
 
 		const apiRequest = vi.fn(async (endpoint: string) => {
-			if (endpoint === 'notes/show') {
+			if (endpoint === 'notes/detail') {
 				throw Object.assign(new Error('No such note.'), {
 					code: 'NO_SUCH_NOTE',
-					id: '24fcbfc6-2e37-42b6-8388-c29b3861a08d',
+					id: '7c4e9a12-5b38-4d6f-9a21-8e3f1c5d7b90',
 				});
 			}
 			return [];
@@ -115,12 +115,12 @@ describe('PakkiNotePage definitive error handling over cached store notes', () =
 
 		let attempt = 0;
 		const apiRequest = vi.fn(async (endpoint: string) => {
-			if (endpoint === 'notes/show') {
+			if (endpoint === 'notes/detail') {
 				attempt += 1;
 				if (attempt === 1) {
 					throw Object.assign(new Error('Forbidden'), {
-						code: 'ACCESS_DENIED',
-						httpStatusCode: 403,
+						code: 'HTTP_403',
+						httpStatus: 403,
 					});
 				}
 				throw new Error('temporary network outage');

@@ -2217,6 +2217,8 @@ declare namespace entities {
         NotesCreateRequest,
         NotesCreateResponse,
         NotesDeleteRequest,
+        NotesDetailRequest,
+        NotesDetailResponse,
         NotesDirectMessagesRequest,
         NotesDirectMessagesResponse,
         NotesDraftsCountResponse,
@@ -3194,6 +3196,12 @@ type NotesCreateResponse = operations['notes___create']['responses']['200']['con
 
 // @public (undocumented)
 type NotesDeleteRequest = operations['notes___delete']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type NotesDetailRequest = operations['notes___detail']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type NotesDetailResponse = operations['notes___detail']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type NotesDirectMessagesRequest = operations['notes___direct-messages']['requestBody']['content']['application/json'];

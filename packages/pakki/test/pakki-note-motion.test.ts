@@ -62,7 +62,10 @@ function setup(cached = true, post = note, conversation: entities.Note[] = [], t
 	const response = Promise.withResolvers<entities.Note>();
 	setPakkiApiRuntime({
 		request: vi.fn(async (endpoint: string) => {
-			if (endpoint === 'notes/show') return response.promise;
+			if (endpoint === 'notes/detail') {
+				const resolved = await response.promise;
+				return { note: resolved, conversation, children: [], childrenPreviews: {}, hasChildrenNoteIds: [], clips: [], state: null };
+			}
 			return endpoint === 'notes/conversation' ? conversation : [];
 		}) as PakkiApiRuntime['request'],
 		requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
@@ -404,8 +407,9 @@ describe('timeline note handoff', () => {
 		const conversationResponse = Promise.withResolvers<entities.Note[]>();
 		setPakkiApiRuntime({
 			request: vi.fn(async (endpoint: string) => {
-				if (endpoint === 'notes/show') return nestedReply;
-				if (endpoint === 'notes/conversation') return conversationResponse.promise;
+				if (endpoint === 'notes/detail') {
+					return { note: nestedReply, conversation: await conversationResponse.promise, children: [], childrenPreviews: {}, hasChildrenNoteIds: [], clips: [], state: null };
+				}
 				return [];
 			}) as PakkiApiRuntime['request'],
 			requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
@@ -427,6 +431,7 @@ describe('timeline note handoff', () => {
 		await act(async () => {
 			conversationResponse.resolve([parent, first]);
 			await Promise.resolve();
+			await Promise.resolve();
 		});
 
 		expect(shell.scrollTop).toBe(interrupt === 'none' ? 360 : interrupt === 'scroll' ? 40 : 0);
@@ -439,8 +444,9 @@ describe('timeline note handoff', () => {
 		const conversationResponse = Promise.withResolvers<entities.Note[]>();
 		setPakkiApiRuntime({
 			request: vi.fn(async (endpoint: string) => {
-				if (endpoint === 'notes/show') return nestedReply;
-				if (endpoint === 'notes/conversation') return conversationResponse.promise;
+				if (endpoint === 'notes/detail') {
+					return { note: nestedReply, conversation: await conversationResponse.promise, children: [], childrenPreviews: {}, hasChildrenNoteIds: [], clips: [], state: null };
+				}
 				return [];
 			}) as PakkiApiRuntime['request'],
 			requestGet: vi.fn(), connectChannel: vi.fn(), subscribeNote: () => () => {},
@@ -478,6 +484,7 @@ describe('timeline note handoff', () => {
 		Object.defineProperty(article, 'offsetTop', { value: article.offsetTop + 360, configurable: true });
 		await act(async () => {
 			conversationResponse.resolve([parent, first]);
+			await Promise.resolve();
 			await Promise.resolve();
 		});
 		expect(shell.scrollTop).toBe(360);

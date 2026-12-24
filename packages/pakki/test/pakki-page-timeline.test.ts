@@ -530,7 +530,10 @@ describe('PakkiTimelinePage component behavior', () => {
 		const oldest = makeNote({ id: 'n15', text: 'Beyond the initial page' });
 		const waiting = Promise.withResolvers<Misskey.entities.Note[]>();
 		const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
-			if (ep === 'notes/show') return params.noteId === oldest.id ? oldest : makeNote({ id: 'other' });
+			if (ep === 'notes/detail') {
+				const target = params.noteId === oldest.id ? oldest : makeNote({ id: 'other' });
+				return { note: target, conversation: [], children: [], childrenPreviews: {}, hasChildrenNoteIds: [], clips: [], state: null };
+			}
 			if (ep !== 'notes/timeline') return [];
 			if (params.sinceId) return waiting.promise;
 			if (params.untilId) return [oldest];
@@ -710,7 +713,9 @@ describe('PakkiTimelinePage component behavior', () => {
 		const pages: Record<string, unknown>[] = [];
 		let muted = false;
 		const { host, show, dispose } = mountTimelineRoutes((async (ep: string, params: Record<string, unknown>) => {
-			if (ep === 'notes/show') return old;
+			if (ep === 'notes/detail') {
+				return { note: old, conversation: [], children: [], childrenPreviews: {}, hasChildrenNoteIds: [], clips: [], state: null };
+			}
 			if (ep !== 'notes/timeline') return [];
 			pages.push(params);
 			return muted ? fresh.promise : [old];

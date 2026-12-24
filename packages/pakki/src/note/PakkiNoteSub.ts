@@ -34,6 +34,8 @@ export type PakkiNoteSubProps = {
 	hideAvatar?: boolean;
 	mock?: boolean;
 	initialReplies?: Misskey.entities.Note[];
+	hasChildrenNoteIds?: ReadonlySet<string>;
+	deferAutoReplies?: boolean;
 	className?: string;
 	threadLineRef?: RefObject<HTMLDivElement | null>;
 	dataPakkiThreadRoot?: string;
@@ -52,6 +54,8 @@ export function PakkiNoteSub({
 	hideAvatar = false,
 	mock = false,
 	initialReplies,
+	hasChildrenNoteIds,
+	deferAutoReplies = false,
 	className,
 	threadLineRef,
 	dataPakkiThreadRoot,
@@ -73,6 +77,8 @@ export function PakkiNoteSub({
 	});
 	const [showContent, setShowContent] = useState(false);
 	const [replies, setReplies] = useState<Misskey.entities.Note[]>(() => initialReplies ?? []);
+	const [manuallyExpanded, setManuallyExpanded] = useState(false);
+	const [loadingReplies, setLoadingReplies] = useState(false);
 
 	useEffect(() => {
 		const me = noteCtx?.currentUser;
@@ -86,11 +92,11 @@ export function PakkiNoteSub({
 
 	useEffect(() => {
 		if (initialReplies !== undefined) {
-			setReplies(initialReplies);
+			if (!manuallyExpanded) setReplies(initialReplies);
 			return undefined;
 		}
-		if (!detail || !note) {
-			setReplies(current => current.length ? [] : current);
+		if (!detail || !note || depth >= 5 || deferAutoReplies) {
+			if (!manuallyExpanded) setReplies(current => current.length ? [] : current);
 			return undefined;
 		}
 		let cancelled = false;
@@ -107,7 +113,20 @@ export function PakkiNoteSub({
 		return () => {
 			cancelled = true;
 		};
-	}, [detail, initialReplies, note, noteCtx]);
+	}, [deferAutoReplies, depth, detail, initialReplies, manuallyExpanded, note, noteCtx]);
+
+	const expandDeferredReplies = () => {
+		if (!note || loadingReplies || depth >= 5) return;
+		setLoadingReplies(true);
+		setManuallyExpanded(true);
+		const fetchChildren = noteCtx?.fetchNoteChildren
+			? noteCtx.fetchNoteChildren(note.id, 5)
+			: pakkiApi<Misskey.entities.Note[]>('notes/children', { noteId: note.id, limit: 5 });
+		void fetchChildren
+			.then((res) => setReplies(res))
+			.catch(() => setManuallyExpanded(false))
+			.finally(() => setLoadingReplies(false));
+	};
 
 	if (note == null) {
 		return h('div', { className: cx(styles.subDeleted, className) }, pakkiI18n.ts.deletedNote);
@@ -152,8 +171,10 @@ export function PakkiNoteSub({
 		);
 	}
 
+	const canExpandDeferred = detail && note != null && depth < 5 && initialReplies === undefined && deferAutoReplies && !manuallyExpanded && !loadingReplies;
+
 	const showThreadLine = isPakkiUi && (
-		threadContinue || hasFoldBelow || (detail && (replies.length > 0 || depth >= 5))
+		threadContinue || hasFoldBelow || (detail && (replies.length > 0 || canExpandDeferred || depth >= 5))
 	);
 	const rawScale = hasFoldBelow && !threadContinue ? 0 : threadLineScale;
 	const clampedScale = Math.max(0, Math.min(1, rawScale));
@@ -233,15 +254,25 @@ export function PakkiNoteSub({
 		),
 	),
 	depth < 5
-		? replies.length > 0 && h('div', {
+		? (replies.length > 0 || canExpandDeferred) && h('div', {
 			className: cx(styles.repliesWrap, isPakkiUi && replies.length > 1 && styles.repliesBranch),
 		},
+		canExpandDeferred && h('div', { className: styles.more },
+			h('button', {
+				type: 'button',
+				className: '_button _link',
+				'data-pakki-expand-replies': note.id,
+				onClick: expandDeferredReplies,
+			}, pakkiI18n.ts.showMore),
+		),
 		replies.map((reply) => h(PakkiNoteSub, {
 			key: reply.id,
 			note: reply,
 			className: styles.reply,
 			detail: true,
 			depth: depth + 1,
+			initialReplies: hasChildrenNoteIds ? (hasChildrenNoteIds.has(reply.id) ? undefined : []) : undefined,
+			deferAutoReplies: hasChildrenNoteIds ? hasChildrenNoteIds.has(reply.id) : false,
 			mock,
 		})),
 		)

@@ -22,7 +22,7 @@ type Visibility = (typeof Misskey.noteVisibilities)[number];
 export { formatPakkiNumber };
 
 export function getPakkiAppearNote(note: Misskey.entities.Note): Misskey.entities.Note {
-	return Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
+	return !note.isHidden && Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
 }
 
 export function getPakkiNoteSummary(
@@ -165,6 +165,7 @@ export function usePakkiReactButton(options: UsePakkiReactButtonOptions) {
 const MAX_TRACKED_RENOTES = 2000;
 const myRenotedMap = new Map<string, boolean>();
 const myRenoteIdMap = new Map<string, string>();
+const renoteMutationVersionMap = new Map<string, number>();
 const renoteTrackerListenersByNote = new Map<string, Set<() => void>>();
 
 function notifyRenoteTrackerForNote(noteId: string): void {
@@ -200,7 +201,7 @@ export function getPakkiMyRenoted(noteId: string): boolean | undefined {
 	return myRenotedMap.get(noteId);
 }
 
-export function setPakkiMyRenoted(noteId: string, value: boolean): void {
+function writePakkiMyRenoted(noteId: string, value: boolean): void {
 	if (myRenotedMap.get(noteId) === value) return;
 	myRenotedMap.delete(noteId);
 	myRenotedMap.set(noteId, value);
@@ -208,11 +209,7 @@ export function setPakkiMyRenoted(noteId: string, value: boolean): void {
 	notifyRenoteTrackerForNote(noteId);
 }
 
-export function getPakkiMyRenoteId(noteId: string): string | undefined {
-	return myRenoteIdMap.get(noteId);
-}
-
-export function setPakkiMyRenoteId(noteId: string, renoteId: string | null | undefined): void {
+function writePakkiMyRenoteId(noteId: string, renoteId: string | null | undefined): void {
 	if (renoteId == null) {
 		myRenoteIdMap.delete(noteId);
 	} else {
@@ -222,9 +219,49 @@ export function setPakkiMyRenoteId(noteId: string, renoteId: string | null | und
 	}
 }
 
+export function setPakkiMyRenoted(noteId: string, value: boolean): void {
+	bumpPakkiRenoteMutationVersion(noteId);
+	writePakkiMyRenoted(noteId, value);
+}
+
+export function getPakkiMyRenoteId(noteId: string): string | undefined {
+	return myRenoteIdMap.get(noteId);
+}
+
+export function setPakkiMyRenoteId(noteId: string, renoteId: string | null | undefined): void {
+	bumpPakkiRenoteMutationVersion(noteId);
+	writePakkiMyRenoteId(noteId, renoteId);
+}
+
+export function getPakkiRenoteMutationVersion(noteId: string): number {
+	return renoteMutationVersionMap.get(noteId) ?? 0;
+}
+
+function bumpPakkiRenoteMutationVersion(noteId: string): number {
+	const next = (renoteMutationVersionMap.get(noteId) ?? 0) + 1;
+	renoteMutationVersionMap.delete(noteId);
+	renoteMutationVersionMap.set(noteId, next);
+	capTrackedMap(renoteMutationVersionMap);
+	return next;
+}
+
+export function seedPakkiServerRenoteState(
+	noteId: string,
+	myRenoteId: string | null,
+	expectedVersion?: number,
+): boolean {
+	if (expectedVersion !== undefined && getPakkiRenoteMutationVersion(noteId) !== expectedVersion) {
+		return false;
+	}
+	writePakkiMyRenoteId(noteId, myRenoteId);
+	writePakkiMyRenoted(noteId, myRenoteId != null);
+	return true;
+}
+
 export function resetPakkiRenoteTracker(): void {
 	myRenotedMap.clear();
 	myRenoteIdMap.clear();
+	renoteMutationVersionMap.clear();
 	for (const set of [...renoteTrackerListenersByNote.values()]) {
 		for (const listener of [...set]) {
 			listener();
@@ -286,6 +323,7 @@ export function usePakkiRenote(options: UsePakkiRenoteOptions) {
 		if (busy || !opts.canRenote()) {
 			return;
 		}
+		bumpPakkiRenoteMutationVersion(opts.noteId);
 		setBusy(true);
 		try {
 			let known = getPakkiMyRenoted(opts.noteId);

@@ -313,9 +313,15 @@ function getRecentCaptureSnapshot(noteId: string): CaptureSnapshotPatch | null {
 }
 
 export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entities.Note {
+	if (note.isHidden === true) {
+		recentCaptureSnapshots.delete(note.id);
+		return note;
+	}
 	const accountId = $i?.id ?? undefined;
 	const pending = noteReactionOutbox.getPending(note.id, accountId);
-	if (!pending) {
+	const hasAuthoritativeDetail = note.myReaction !== undefined
+		|| typeof note.clippedCount === 'number';
+	if (!pending && hasAuthoritativeDetail) {
 		setConfirmedReactionBaseline(note.id, note.myReaction == null ? null : normalizeReactionName(note.myReaction));
 	}
 	const live = getRecentCaptureSnapshot(note.id);

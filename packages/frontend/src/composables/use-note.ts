@@ -158,10 +158,10 @@ export function useNote(
 			rawNote = result;
 		}
 	}
-	if (Misskey.note.isPureRenote(rawNote) && rawNote.renote != null) rawNote.renote = shallowReactive(rawNote.renote);
+	if (!rawNote.isHidden && Misskey.note.isPureRenote(rawNote) && rawNote.renote != null) rawNote.renote = shallowReactive(rawNote.renote);
 	else rawNote = shallowReactive(rawNote);
 
-	const isRenote = Misskey.note.isPureRenote(rawNote);
+	const isRenote = !rawNote.isHidden && Misskey.note.isPureRenote(rawNote);
 	const appearNote = getAppearNote(rawNote) ?? rawNote;
 	let syncedEditedFromProps = false;
 	let syncedPollFromProps = false;

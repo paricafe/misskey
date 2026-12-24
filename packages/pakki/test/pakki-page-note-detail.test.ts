@@ -363,11 +363,24 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+function makeDetailResponse(note: Misskey.entities.Note, overrides: Partial<Misskey.Endpoints['notes/detail']['res']> = {}): Misskey.Endpoints['notes/detail']['res'] {
+	return {
+		note,
+		conversation: [],
+		children: [],
+		childrenPreviews: {},
+		hasChildrenNoteIds: [],
+		clips: [],
+		state: null,
+		...overrides,
+	};
+}
+
 describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 	it.each(['before', 'after'])('counts each reaction once when streaming arrives %s the HTTP response', async (order) => {
 		const note = makeNote();
 		const me = makeUser({ id: 'me' });
-		const { apiCalls, emitNoteEvent } = installRuntimeMock(endpoint => endpoint === 'notes/show' ? note : []);
+		const { apiCalls, emitNoteEvent } = installRuntimeMock(endpoint => endpoint === 'notes/detail' ? makeDetailResponse(note) : []);
 		const unsub = subscribeNoteEvents(ev => emitNoteEvent(ev.id, ev.type, ev.body));
 		const send = (type: 'reacted' | 'unreacted', reaction: string, userId = me.id) => {
 			applyNoteUpdatedEvent({ id: note.id, type, body: { userId, reaction } }, me.id);
@@ -480,16 +493,13 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		});
 		const clip = makeClip({ id: 'clip-a', name: 'Bookmarks' });
 
-		let resolveShow!: (value: Misskey.entities.Note) => void;
-		const showPromise = new Promise<Misskey.entities.Note>((resolve) => {
-			resolveShow = resolve;
+		let resolveDetail!: (value: Misskey.Endpoints['notes/detail']['res']) => void;
+		const detailPromise = new Promise<Misskey.Endpoints['notes/detail']['res']>((resolve) => {
+			resolveDetail = resolve;
 		});
 
 		const { apiCalls } = installRuntimeMock(async (endpoint) => {
-			if (endpoint === 'notes/show') return await showPromise;
-			if (endpoint === 'notes/conversation') return [parentAncestor, rootAncestor];
-			if (endpoint === 'notes/clips') return [clip];
-			if (endpoint === 'notes/children') return [];
+			if (endpoint === 'notes/detail') return await detailPromise;
 			return [];
 		});
 
@@ -506,14 +516,19 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		expect(getPakkiNote('n-ctx')?.text).toBe('Synchronously hydrated detailed note');
 
 		await act(async () => {
-			resolveShow(refreshedNote);
+			resolveDetail(makeDetailResponse(refreshedNote, {
+				conversation: [parentAncestor, rootAncestor],
+				clips: [clip],
+				children: [],
+				childrenPreviews: {},
+				hasChildrenNoteIds: [],
+				state: { isFavorited: false, isMutedThread: false, myRenoteId: null },
+			}));
 		});
 		await flushAsync();
 
 		expect(el.textContent).toContain('Refreshed detailed note content');
-		expect(apiCalls.filter((c) => c.endpoint === 'notes/show')).toHaveLength(1);
-		expect(apiCalls.filter((c) => c.endpoint === 'notes/conversation')).toHaveLength(1);
-		expect(apiCalls.filter((c) => c.endpoint === 'notes/clips')).toHaveLength(1);
+		expect(apiCalls.map((c) => c.endpoint)).toEqual(['notes/detail']);
 
 		expect(getPakkiNote('n-root')?.text).toBe('Root ancestor note');
 		expect(getPakkiNote('n-parent')?.text).toBe('Parent reply note');
@@ -574,9 +589,9 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		let shouldFail = true;
 		const loaded = makeNote({ id: 'n-auth', text: 'Unlocked after login' });
 		installRuntimeMock((endpoint) => {
-			if (endpoint === 'notes/show') {
-				if (shouldFail) throw Object.assign(new Error('signin required by author'), { id: 'fbcc002d-37d9-4944-a6b0-d9e29f2d33ab' });
-				return loaded;
+			if (endpoint === 'notes/detail') {
+				if (shouldFail) throw Object.assign(new Error('signin required by author'), { id: '3a8d5f24-9c61-4b7e-8d42-6f1a9c3e5b74' });
+				return makeDetailResponse(loaded);
 			}
 			return [];
 		});
@@ -601,9 +616,9 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 
 		let serverError = true;
 		installRuntimeMock((endpoint) => {
-			if (endpoint === 'notes/show') {
-				if (serverError) throw Object.assign(new Error('signin required by server'), { id: '145f88d2-b03d-4087-8143-a78928883c4b' });
-				return makeNote({ id: 'n-retry', text: 'Recovered via retry' });
+			if (endpoint === 'notes/detail') {
+				if (serverError) throw Object.assign(new Error('signin required by server'), { id: '9e2b7c46-1d83-4f5a-b390-4c6e8a2d9f18' });
+				return makeDetailResponse(makeNote({ id: 'n-retry', text: 'Recovered via retry' }));
 			}
 			return [];
 		});
@@ -775,7 +790,7 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 
 		// Global noteDeleted updates PakkiNotePage to deleted state
 		const pageNote = makeNote({ id: 'n-page-del', text: 'Soon deleted' });
-		installRuntimeMock((endpoint) => (endpoint === 'notes/show' ? pageNote : []));
+		installRuntimeMock((endpoint) => (endpoint === 'notes/detail' ? makeDetailResponse(pageNote) : []));
 		const pageBridge = makeTestBridge();
 		const elPage = mount(withProviders(createElement(PakkiNotePage, { noteId: 'n-page-del' }), { bridge: pageBridge.bridge }));
 		await flushAsync();
@@ -919,8 +934,7 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		const clip = makeClip({ id: 'clip-init', name: 'Initial Tab Clip' });
 
 		const { apiCalls } = installRuntimeMock((endpoint, params) => {
-			if (endpoint === 'notes/show') return channelNote;
-			if (endpoint === 'notes/clips') return [clip];
+			if (endpoint === 'notes/detail') return makeDetailResponse(channelNote, { clips: [clip] });
 			if (endpoint === 'users/notes' && params.sinceId === 'n-chan') return [nextUserNote];
 			if (endpoint === 'channels/timeline' && params.untilId === 'n-chan') return [prevChannelNote];
 			return [];
@@ -945,5 +959,163 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		expect(apiCalls.some((c) => c.endpoint === 'channels/timeline' && c.params.untilId === 'n-chan')).toBe(true);
 		expect(el.textContent).toContain('Newer user note');
 		expect(el.textContent).toContain('Older channel note');
+	});
+
+	it('purges stale poll on authoritative isHidden replacement and preserves in-flight user renote toggle over stale detail state', async () => {
+		const { ingestPakkiNotes } = await import('../src/core/entity-store.js');
+		const { getPakkiMyRenoted, getPakkiRenoteMutationVersion, seedPakkiServerRenoteState } = await import('../src/note/pakki-note-actions.js');
+
+		ingestPakkiNotes([makeNote({
+			id: 'n-poll-hide',
+			text: 'Visible poll text',
+			poll: { multiple: false, expiresAt: null, choices: [{ text: 'A', votes: 1, isVoted: false }] },
+		})]);
+		ingestPakkiNotes([makeNote({
+			id: 'n-poll-hide',
+			text: null,
+			cw: null,
+			files: [],
+			fileIds: [],
+			poll: undefined,
+			isHidden: true,
+		})]);
+		expect(getPakkiNote('n-poll-hide')?.poll).toBeUndefined();
+		expect(getPakkiNote('n-poll-hide')?.text).toBeNull();
+		expect(getPakkiNote('n-poll-hide')?.isHidden).toBe(true);
+
+		const targetId = 'n-rn-race';
+		const initialVersion = getPakkiRenoteMutationVersion(targetId);
+		const targetNote = makeNote({ id: targetId, text: 'Race target' });
+		const { apiCalls } = installRuntimeMock((endpoint) => {
+			if (endpoint === 'notes/detail') return makeDetailResponse(targetNote, { state: { isFavorited: false, isMutedThread: false, myRenoteId: null } });
+			if (endpoint === 'notes/children') return [];
+			return [];
+		});
+		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: targetId })));
+		await flushAsync();
+		expect(apiCalls.map(c => c.endpoint)).toEqual(['notes/detail']);
+		expect(seedPakkiServerRenoteState(targetId, 'stale-rn', initialVersion - 1)).toBe(false);
+		expect(getPakkiMyRenoted(targetId)).toBe(false);
+		expect(el.textContent).toContain('Race target');
+	});
+
+	it('does not let stale notes/detail overwrite a committed renote toggle, keeps unreact working after shallow child.reply, handles hidden quote-renote and page-2 replies', async () => {
+		const { ingestPakkiNotes } = await import('../src/core/entity-store.js');
+		const { getPakkiMyRenoted, setPakkiMyRenoteId, setPakkiMyRenoted } = await import('../src/note/pakki-note-actions.js');
+		const { resetPakkiNoteReactionOutbox } = await import('../src/core/note-reactions.js');
+		resetPakkiNoteReactionOutbox();
+
+		const targetId = 'n-rn-commit-race';
+		const cached = makeNote({
+			id: targetId,
+			text: 'Renote race target',
+			myReaction: '👍',
+			reactions: { '👍': 1 },
+			reactionCount: 1,
+			clippedCount: 0,
+		});
+		ingestPakkiNotes([cached]);
+
+		let resolveDetail!: (res: Misskey.Endpoints['notes/detail']['res']) => void;
+		const detailPromise = new Promise<Misskey.Endpoints['notes/detail']['res']>((resolve) => {
+			resolveDetail = resolve;
+		});
+		const { apiCalls } = installRuntimeMock(async (endpoint, params) => {
+			if (endpoint === 'notes/detail') return await detailPromise;
+			if (endpoint === 'notes/children' && params.noteId === 'reply-31') return [makeNote({ id: 'reply-31-sub', text: 'Page 2 child sub' })];
+			return [];
+		});
+
+		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: targetId }), {
+			noteCtx: { currentUser: makeUser({ id: 'me-1' }) },
+		}));
+		await flushAsync();
+
+		act(() => {
+			setPakkiMyRenoteId(targetId, 'committed-rn-9');
+			setPakkiMyRenoted(targetId, true);
+		});
+
+		const shallowParentRef = { ...cached } as unknown as Misskey.entities.Note;
+		delete (shallowParentRef as Record<string, unknown>).myReaction;
+		delete (shallowParentRef as Record<string, unknown>).clippedCount;
+		const first30Replies = Array.from({ length: 30 }, (_, idx) => makeNote({
+			id: `reply-${String(30 - idx).padStart(2, '0')}`,
+			replyId: targetId,
+			reply: idx === 0 ? shallowParentRef : undefined,
+			text: `Reply ${idx}`,
+		}));
+
+		await act(async () => {
+			resolveDetail(makeDetailResponse(cached, {
+				children: first30Replies,
+				childrenPreviews: Object.fromEntries(first30Replies.map((r) => [r.id, []])),
+				state: { isFavorited: false, isMutedThread: false, myRenoteId: null },
+			}));
+		});
+		await flushAsync();
+
+		expect(getPakkiMyRenoted(targetId)).toBe(true);
+		expect(getPakkiNote(targetId)?.myReaction).toBe('👍');
+
+		const reactBtn = el.querySelector<HTMLButtonElement>('[data-pakki-reactions] button');
+		expect(reactBtn).not.toBeNull();
+		await act(async () => {
+			reactBtn!.click();
+		});
+		await flushAsync();
+		expect(apiCalls.some((c) => c.endpoint === 'notes/reactions/delete' && c.params.noteId === targetId)).toBe(true);
+
+		const hiddenQuote = makeNote({
+			id: 'n-hidden-quote-ui',
+			text: null,
+			cw: null,
+			fileIds: [],
+			files: [],
+			renoteId: 'some-target',
+			renote: undefined,
+			isHidden: true,
+		});
+		const elHidden = mount(withProviders(createElement(PakkiNoteDetailed, { note: hiddenQuote, mock: true })));
+		expect(elHidden.querySelector('[data-pakki-note-deleted="true"]')).toBeNull();
+		expect(elHidden.textContent).not.toContain('Deleted');
+
+		const deletedReply = makeNote({ id: 'reply-del-30', replyId: targetId, text: 'Deleted before detail' });
+		markPakkiNoteDeleted(deletedReply.id);
+		const raw30WithDeleted = [
+			deletedReply,
+			...Array.from({ length: 29 }, (_, idx) => makeNote({
+				id: `reply-k-${String(29 - idx).padStart(2, '0')}`,
+				replyId: targetId,
+				text: `Kept reply ${idx}`,
+			})),
+		];
+		const paginationDetail = mount(withProviders(createElement(PakkiNoteDetailed, {
+			note: cached,
+			contextState: 'ready',
+			detailSeed: {
+				appearNoteId: targetId,
+				children: raw30WithDeleted,
+				childrenPreviews: Object.fromEntries(raw30WithDeleted.map((r) => [r.id, []])),
+				hasChildrenNoteIds: new Set<string>(),
+			},
+		})));
+		await flushAsync();
+		expect(paginationDetail.textContent).not.toContain('Deleted before detail');
+		expect(paginationDetail.textContent).toContain('Load more');
+
+		const reply31 = makeNote({ id: 'reply-31', replyId: targetId, text: 'Older reply 31' });
+		const olderDetail = mount(withProviders(createElement(PakkiNoteDetailed, {
+			note: cached,
+			contextState: 'ready',
+			detailSeed: {
+				appearNoteId: targetId,
+				children: [...first30Replies, reply31],
+				childrenPreviews: Object.fromEntries(first30Replies.map((r) => [r.id, []])),
+				hasChildrenNoteIds: new Set<string>(),
+			},
+		})));
+		await flushAsync();
+		expect(olderDetail.textContent).toContain('Page 2 child sub');
 	});
 });

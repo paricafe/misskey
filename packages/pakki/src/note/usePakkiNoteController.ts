@@ -179,17 +179,18 @@ export function usePakkiNoteController({
 	const me = noteCtx?.currentUser ?? null;
 
 	const rawNote = note;
-	const isRenote = Misskey.note.isPureRenote(rawNote);
+	const isRenote = !rawNote.isHidden && Misskey.note.isPureRenote(rawNote);
 	const baseAppearNote = useMemo(() => getPakkiAppearNote(rawNote), [rawNote]);
 	const [capturedPatch, setCapturedPatch] = useState<CapturedNotePatch | null>(() => (
-		mock ? null : extractEditPatchIfNewer(baseAppearNote, getPakkiNote(baseAppearNote.id))
+		mock || baseAppearNote.isHidden ? null : extractEditPatchIfNewer(baseAppearNote, getPakkiNote(baseAppearNote.id))
 	));
 	const capturedPatchRef = useRef<CapturedNotePatch | null>(capturedPatch);
 	capturedPatchRef.current = capturedPatch;
 	const [pollChoices, setPollChoices] = useState<NonNullable<Misskey.entities.Note['poll']>['choices']>(
-		() => baseAppearNote.poll?.choices ?? [],
+		() => baseAppearNote.isHidden ? [] : (baseAppearNote.poll?.choices ?? []),
 	);
 	const appearNote = useMemo<Misskey.entities.Note>(() => {
+		if (baseAppearNote.isHidden) return baseAppearNote;
 		const merged = capturedPatch ? { ...baseAppearNote, ...capturedPatch } : baseAppearNote;
 		if (merged.poll && pollChoices !== merged.poll.choices) {
 			return {
@@ -289,9 +290,15 @@ export function usePakkiNoteController({
 		setShowContent(false);
 		setTranslation(null);
 		setTranslating(false);
-		setCapturedPatch(mock ? null : extractEditPatchIfNewer(baseAppearNoteRef.current, getPakkiNote(baseAppearNote.id)));
+		if (baseAppearNote.isHidden) {
+			capturedPatchRef.current = null;
+			setCapturedPatch(null);
+			setPollChoices([]);
+		} else {
+			setCapturedPatch(mock ? null : extractEditPatchIfNewer(baseAppearNoteRef.current, getPakkiNote(baseAppearNote.id)));
+		}
 		setStandaloneRootLine(prev => prev.connected ? { connected: false, scale: 0 } : prev);
-	}, [baseAppearNote.id, mock]);
+	}, [baseAppearNote.id, baseAppearNote.isHidden, mock]);
 
 	useEffect(() => {
 		setMuted(computeSoftMuteRef.current(baseAppearNoteRef.current));

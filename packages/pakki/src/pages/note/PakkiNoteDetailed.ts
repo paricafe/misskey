@@ -53,6 +53,14 @@ import type { PakkiPaginatorHandle } from '../shared/use-pakki-paginator.js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiNoteDetailedTab = 'replies' | 'renotes' | 'reactions' | 'clips';
+export type PakkiNoteDetailContextState = 'loading' | 'ready' | 'forbidden' | 'fallback';
+
+export type PakkiNoteDetailContextSeed = {
+	appearNoteId: string;
+	children: Misskey.entities.Note[];
+	childrenPreviews: Record<string, Misskey.entities.Note[]>;
+	hasChildrenNoteIds: ReadonlySet<string>;
+};
 
 export type PakkiNoteDetailedProps = {
 	note: Misskey.entities.Note;
@@ -60,6 +68,8 @@ export type PakkiNoteDetailedProps = {
 	clips?: readonly Misskey.entities.Clip[];
 	clipsLoading?: boolean;
 	conversation?: readonly Misskey.entities.Note[];
+	contextState?: PakkiNoteDetailContextState;
+	detailSeed?: PakkiNoteDetailContextSeed | null;
 	skipAutoConversation?: boolean;
 	mock?: boolean;
 	pluginsReady?: boolean;
@@ -199,6 +209,8 @@ function PakkiNoteDetailedBody({
 	clips: propClips,
 	clipsLoading: propClipsLoading = false,
 	conversation: propConversation,
+	contextState,
+	detailSeed,
 	skipAutoConversation = false,
 	mock = false,
 	className,
@@ -235,9 +247,16 @@ function PakkiNoteDetailedBody({
 	});
 	const scheduleChildrenRefreshRef = useRef<() => void>(() => {});
 	const removeReplyItemRef = useRef<(childId: string) => void>(() => {});
+	const removedWhileLoadingRef = useRef<Set<string>>(new Set());
+	const hasActiveSeedRef = useRef(false);
+	const [removedVersion, setRemovedVersion] = useState(0);
 
 	const handleChildrenChanged = useCallback((event: { action: 'added' | 'removed'; childId: string }) => {
 		if (event.action === 'removed') {
+			if (!hasActiveSeedRef.current) {
+				removedWhileLoadingRef.current.add(event.childId);
+				setRemovedVersion((v) => v + 1);
+			}
 			removeReplyItemRef.current(event.childId);
 		}
 		const state = refreshStateRef.current;
@@ -259,6 +278,23 @@ function PakkiNoteDetailedBody({
 	const isMissingRenoteTarget = ctrl.isRenote && ctrl.rawNote.renote == null;
 	const isDeleted = ctrl.isDeleted || externallyDeleted;
 
+	const activeSeed = useMemo(() => (
+		!mock && detailSeed && detailSeed.appearNoteId === ctrl.appearNote.id
+			? detailSeed
+			: null
+	), [ctrl.appearNote.id, detailSeed, mock]);
+	hasActiveSeedRef.current = activeSeed != null;
+
+	const prevAppearIdRef = useRef(ctrl.appearNote.id);
+	if (prevAppearIdRef.current !== ctrl.appearNote.id) {
+		prevAppearIdRef.current = ctrl.appearNote.id;
+		removedWhileLoadingRef.current.clear();
+	}
+
+	const seededItems = useMemo(() => (
+		activeSeed ? activeSeed.children.filter((c) => !removedWhileLoadingRef.current.has(c.id) && !isPakkiNoteDeleted(c.id)) : null
+	), [activeSeed, removedVersion]);
+
 	const repliesPaginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: 'notes/children',
 		params: () => ({ noteId: ctrl.appearNote.id }),
@@ -266,7 +302,16 @@ function PakkiNoteDetailedBody({
 		subsequentLimit: 30,
 		canFetchDetection: 'limit',
 		reloadKey: ctrl.appearNote.id,
-		enabled: !mock && !isMissingRenoteTarget && !isDeleted,
+		holdAutoInit: !mock && contextState === 'loading',
+		initialSeed: activeSeed && seededItems
+			? {
+				key: `${ctrl.appearNote.id}:detail`,
+				items: seededItems,
+				canFetchOlder: activeSeed.children.length >= 30,
+				rawOldestCursor: activeSeed.children.at(-1)?.id ?? null,
+			}
+			: null,
+		enabled: !mock && !isMissingRenoteTarget && !isDeleted && contextState !== 'forbidden',
 	});
 	const renotesPaginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: 'notes/renotes',
@@ -316,14 +361,14 @@ function PakkiNoteDetailedBody({
 
 	const { hydrateServerState } = ctrl.pakkiRenote;
 	useEffect(() => {
-		if (!mock && ctrl.isPakkiUi && ctrl.noteCtx?.currentUser != null) {
+		if (!mock && ctrl.isPakkiUi && ctrl.noteCtx?.currentUser != null && contextState !== 'loading' && contextState !== 'forbidden') {
 			void hydrateServerState();
 		}
-	}, [ctrl.appearNote.id, ctrl.isPakkiUi, ctrl.noteCtx?.currentUser, hydrateServerState, mock]);
+	}, [contextState, ctrl.appearNote.id, ctrl.isPakkiUi, ctrl.noteCtx?.currentUser, hydrateServerState, mock]);
 
 	const scheduleChildrenRefresh = useCallback(() => {
 		const state = refreshStateRef.current;
-		if (state.disposed || !state.dirty || state.running || state.timer != null || tabRef.current !== 'replies' || mock || isDeleted || isMissingRenoteTarget) {
+		if (state.disposed || !state.dirty || state.running || state.timer != null || tabRef.current !== 'replies' || mock || isDeleted || isMissingRenoteTarget || contextState === 'loading' || contextState === 'forbidden') {
 			return;
 		}
 		state.timer = window.setTimeout(() => {
@@ -344,13 +389,15 @@ function PakkiNoteDetailedBody({
 				}
 			});
 		}, CHILDREN_REFRESH_THROTTLE_MS);
-	}, [isDeleted, isMissingRenoteTarget, mock]);
+	}, [contextState, isDeleted, isMissingRenoteTarget, mock]);
 
 	scheduleChildrenRefreshRef.current = scheduleChildrenRefresh;
 
 	useEffect(() => {
-		if (tab === 'replies') scheduleChildrenRefresh();
-	}, [scheduleChildrenRefresh, tab]);
+		if (tab === 'replies' && contextState !== 'loading' && contextState !== 'forbidden') {
+			scheduleChildrenRefresh();
+		}
+	}, [contextState, scheduleChildrenRefresh, tab]);
 
 	useEffect(() => {
 		const state = refreshStateRef.current;
@@ -512,6 +559,8 @@ function PakkiNoteDetailedBody({
 		tab,
 		selectTab,
 		mock,
+		contextState,
+		activeSeed,
 		repliesPaginator,
 		renotesPaginator,
 		reactionsPaginator,
@@ -655,7 +704,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 			ctrl.isEnabledUrlPreview && ctrl.urls.length > 0 && h('div', null,
 				ctrl.urls.map((url) => h('div', { key: url, style: { marginTop: '6px' } }, h(PakkiUrlPreview, { url, compact: true, detail: true }))),
 			),
-			ctrl.appearNote.renoteId && h('div', { className: styles.quote },
+			ctrl.appearNote.renoteId && !ctrl.appearNote.isHidden && h('div', { className: styles.quote },
 				h(PakkiNoteSimple, { note: ctrl.appearNote.renote ?? null, mock, className: styles.quoteNote }),
 			),
 		)),
@@ -720,13 +769,15 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 }
 
 function PakkiNoteDetailTabs({
-	ctrl, tab, selectTab, mock, repliesPaginator, renotesPaginator, reactionsPaginator,
+	ctrl, tab, selectTab, mock, contextState, activeSeed, repliesPaginator, renotesPaginator, reactionsPaginator,
 	reactionTabType, setReactionTabType, loadedClips, clipsLoading, clipsError, fetchClipsForTab,
 }: {
 	ctrl: PakkiNoteControllerResult;
 	tab: PakkiNoteDetailedTab;
 	selectTab: (tab: PakkiNoteDetailedTab) => void;
 	mock: boolean;
+	contextState?: PakkiNoteDetailContextState;
+	activeSeed: PakkiNoteDetailContextSeed | null;
 	repliesPaginator: PakkiPaginatorHandle<Misskey.entities.Note>;
 	renotesPaginator: PakkiPaginatorHandle<Misskey.entities.Note>;
 	reactionsPaginator: PakkiPaginatorHandle<Misskey.entities.NoteReaction>;
@@ -753,9 +804,19 @@ function PakkiNoteDetailTabs({
 		),
 		h('div', null,
 			tab === 'replies' && h('div', { 'data-pakki-note-tab-panel': 'replies' },
-				renderPaginatedTabContent(repliesPaginator, pakkiI18n.ts.noNotes, (items) => items.map((replyNote) => h(PakkiNoteSub, {
-					key: replyNote.id, note: replyNote, className: styles.reply, detail: !mock, initialReplies: mock ? [] : undefined, mock,
-				}))),
+				renderPaginatedTabContent(repliesPaginator, pakkiI18n.ts.noNotes, (items) => items.map((replyNote) => {
+					const hasSeededPreview = activeSeed != null && Object.hasOwn(activeSeed.childrenPreviews, replyNote.id);
+					return h(PakkiNoteSub, {
+						key: replyNote.id,
+						note: replyNote,
+						className: styles.reply,
+						detail: !mock,
+						initialReplies: mock ? [] : (hasSeededPreview ? activeSeed.childrenPreviews[replyNote.id] : undefined),
+						hasChildrenNoteIds: hasSeededPreview ? activeSeed.hasChildrenNoteIds : undefined,
+						deferAutoReplies: !mock && contextState === 'loading' && !hasSeededPreview,
+						mock,
+					});
+				})),
 			),
 			tab === 'renotes' && h('div', { className: styles.tabRenotes, 'data-pakki-note-tab-panel': 'renotes' },
 				renderPaginatedTabContent(renotesPaginator, undefined, (items) => h('div', { className: styles.userGrid },

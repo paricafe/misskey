@@ -131,7 +131,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div v-if="isEnabledUrlPreview">
 						<MkUrlPreview v-for="url in urls" :key="url" :url="url" :compact="true" :detail="true" style="margin-top: 6px;"/>
 					</div>
-					<div v-if="appearNote.renoteId" :class="$style.quote"><MkNoteSimple :note="appearNote?.renote ?? null" :class="$style.quoteNote"/></div>
+					<div v-if="appearNote.renoteId && !appearNote.isHidden" :class="$style.quote"><MkNoteSimple :note="appearNote?.renote ?? null" :class="$style.quoteNote"/></div>
 				</div>
 				<MkA v-if="appearNote.channel" :class="$style.channel" :style="{ '--channelColor': appearNote.channel.color }" :to="`/channels/${appearNote.channel.id}`"><i class="ti ti-device-tv"></i> {{ appearNote.channel.name }}</MkA>
 			</div>
@@ -212,9 +212,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div>
 			<div v-if="tab === 'replies'">
 				<div v-if="!repliesLoaded" style="padding: 16px">
-					<MkButton style="margin: 0 auto;" primary rounded @click="loadReplies">{{ i18n.ts.loadReplies }}</MkButton>
+					<MkButton v-if="!isContextLoading" style="margin: 0 auto;" primary rounded @click="loadReplies">{{ i18n.ts.loadReplies }}</MkButton>
+					<MkLoading v-else mini/>
 				</div>
-				<MkNoteSub v-for="note in replies" :key="note.id" :note="note" :class="$style.reply" :detail="true"/>
+				<MkNoteSub
+					v-for="replyNote in replies"
+					:key="replyNote.id"
+					:note="replyNote"
+					:class="$style.reply"
+					:detail="true"
+					:initialReplies="activePreviews && Object.hasOwn(activePreviews, replyNote.id) ? activePreviews[replyNote.id] : undefined"
+					:hasChildrenNoteIds="activePreviews && Object.hasOwn(activePreviews, replyNote.id) ? activeHasChildrenIds : undefined"
+				/>
 			</div>
 			<div v-else-if="tab === 'renotes'" :class="$style.tab_renotes">
 				<MkPagination :paginator="renotesPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
@@ -290,10 +299,13 @@ import MkUserCardMini from '@/components/MkUserCardMini.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import MkReactionIcon from '@/components/MkReactionIcon.vue';
 import MkButton from '@/components/MkButton.vue';
+import type { NoteDetailContextSeed, NoteDetailContextState } from './MkNoteDetailed.vue';
 
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note;
 	initialTab?: 'replies' | 'renotes' | 'reactions';
+	contextState?: NoteDetailContextState;
+	detailContext?: NoteDetailContextSeed | null;
 }>(), {
 	initialTab: 'replies',
 });
@@ -384,6 +396,13 @@ const reactionsPaginator = markRaw(new Paginator('notes/reactions', {
 
 const replies = ref<Misskey.entities.Note[]>([]);
 const repliesLoaded = ref(false);
+const activePreviews = ref<Record<string, Misskey.entities.Note[]> | null>(null);
+const activeHasChildrenIds = ref<ReadonlySet<string> | undefined>(undefined);
+const removedChildIdsWhileLoading = new Set<string>();
+const isContextLoading = computed(() => props.contextState === 'loading' && !repliesLoaded.value);
+let repliesLoadingInFlight = false;
+let conversationLoadingInFlight = false;
+let seededContextApplied = false;
 
 async function refreshReplies(): Promise<void> {
 	replies.value = await misskeyApi('notes/children', {
@@ -393,12 +412,15 @@ async function refreshReplies(): Promise<void> {
 }
 
 async function loadReplies(): Promise<void> {
+	if (repliesLoadingInFlight || repliesLoaded.value) return;
+	repliesLoadingInFlight = true;
 	try {
 		await refreshReplies();
 		repliesLoaded.value = true;
 	} catch {
 		repliesRefreshScheduler.invalidate();
 	} finally {
+		repliesLoadingInFlight = false;
 		repliesRefreshScheduler.activate();
 	}
 }
@@ -408,6 +430,9 @@ const repliesRefreshScheduler = createRepliesRefreshScheduler({
 	isLoaded: () => repliesLoaded.value,
 	refresh: refreshReplies,
 	remove: (childId) => {
+		if (!repliesLoaded.value) {
+			removedChildIdsWhileLoading.add(childId);
+		}
 		replies.value = replies.value.filter(reply => reply.id !== childId);
 	},
 	throttleMs: 1000,
@@ -432,23 +457,7 @@ const conversation = ref<Misskey.entities.Note[]>([]);
 const conversationLoaded = ref(false);
 let conversationRequestToken = 0;
 
-async function loadConversation(): Promise<void> {
-	conversationLoaded.value = true;
-	if (appearNote.replyId == null || appearNote.reply?.replyId == null) return;
-	const token = ++conversationRequestToken;
-	let res: Misskey.entities.Note[];
-	try {
-		res = await misskeyApi('notes/conversation', {
-			noteId: appearNote.replyId,
-		});
-	} catch {
-		if (!isUnmounted && token === conversationRequestToken) {
-			conversationLoaded.value = false;
-		}
-		return;
-	}
-	if (isUnmounted || token !== conversationRequestToken) return;
-	const ordered = [...res].reverse();
+async function applyConversationWithScrollCompensation(ordered: Misskey.entities.Note[], token: number): Promise<void> {
 	if (ordered.length === 0) {
 		conversation.value = ordered;
 		return;
@@ -486,9 +495,65 @@ async function loadConversation(): Promise<void> {
 	}
 }
 
+async function applySeededContext(ctx: NoteDetailContextSeed): Promise<void> {
+	if (seededContextApplied || ctx.appearNoteId !== appearNote.id) return;
+	seededContextApplied = true;
+	activePreviews.value = ctx.childrenPreviews;
+	activeHasChildrenIds.value = ctx.hasChildrenNoteIds;
+	replies.value = ctx.children.filter(c => !removedChildIdsWhileLoading.has(c.id));
+	repliesLoaded.value = true;
+	const token = ++conversationRequestToken;
+	conversationLoaded.value = true;
+	const orderedAncestors = [...ctx.conversation.filter(c => c.id !== appearNote.replyId)].reverse();
+	await applyConversationWithScrollCompensation(orderedAncestors, token);
+	repliesRefreshScheduler.activate();
+}
+
+function syncContextState(): void {
+	if (props.contextState === 'loading' || props.contextState === 'forbidden') return;
+	if (props.contextState === 'ready' && props.detailContext) {
+		if (props.detailContext.appearNoteId === appearNote.id) {
+			void applySeededContext(props.detailContext);
+			return;
+		}
+		if (!repliesLoaded.value) void loadReplies();
+		if (!conversationLoaded.value) void loadConversation();
+		return;
+	}
+	if (!repliesLoaded.value) void loadReplies();
+	if (!conversationLoaded.value) void loadConversation();
+}
+
+async function loadConversation(): Promise<void> {
+	if (conversationLoadingInFlight) return;
+	conversationLoaded.value = true;
+	if (appearNote.replyId == null || appearNote.reply?.replyId == null) return;
+	conversationLoadingInFlight = true;
+	const token = ++conversationRequestToken;
+	let res: Misskey.entities.Note[];
+	try {
+		res = await misskeyApi('notes/conversation', {
+			noteId: appearNote.replyId,
+		});
+	} catch {
+		if (!isUnmounted && token === conversationRequestToken) {
+			conversationLoaded.value = false;
+		}
+		return;
+	} finally {
+		conversationLoadingInFlight = false;
+	}
+	if (isUnmounted || token !== conversationRequestToken) return;
+	const ordered = [...res].reverse();
+	await applyConversationWithScrollCompensation(ordered, token);
+}
+
+watch(() => [props.contextState, props.detailContext] as const, () => {
+	syncContextState();
+});
+
 onMounted(() => {
-	void loadReplies();
-	void loadConversation();
+	syncContextState();
 });
 
 const keymap = {

@@ -25,7 +25,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</div>
 	<template v-if="depth < 5">
-		<MkNoteSub v-for="reply in replies" :key="reply.id" :note="reply" :class="$style.reply" :detail="true" :depth="depth + 1"/>
+		<div v-if="canExpandDeferred" :class="$style.more">
+			<button type="button" class="_button _link" @click="expandDeferredReplies">{{ i18n.ts.loadReplies }}</button>
+		</div>
+		<MkNoteSub
+			v-for="reply in replies"
+			:key="reply.id"
+			:note="reply"
+			:class="$style.reply"
+			:detail="true"
+			:depth="depth + 1"
+			:initialReplies="hasChildrenNoteIds ? (hasChildrenNoteIds.has(reply.id) ? undefined : []) : undefined"
+			:deferAutoReplies="hasChildrenNoteIds ? hasChildrenNoteIds.has(reply.id) : false"
+		/>
 	</template>
 	<div v-else :class="$style.more">
 		<MkA class="_link" :to="notePage(liveNote)">{{ i18n.ts.continueThread }} <i class="ti ti-chevrons-right"></i></MkA>
@@ -43,7 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
 import MkSubNoteContent from '@/components/MkSubNoteContent.vue';
@@ -59,17 +71,31 @@ import { checkWordMute } from '@/utility/check-word-mute.js';
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note | null;
 	detail?: boolean;
-
 	depth?: number;
+	initialReplies?: Misskey.entities.Note[];
+	hasChildrenNoteIds?: ReadonlySet<string>;
+	deferAutoReplies?: boolean;
 }>(), {
 	depth: 1,
+	deferAutoReplies: false,
 });
 
 const liveNote = shallowRef<Misskey.entities.Note | null>(props.note ? mergeLiveNoteCapture(props.note) : null);
 const muted = ref(liveNote.value && $i ? checkWordMute(liveNote.value, $i, $i.mutedWords) : false);
 
 const showContent = ref(false);
-const replies = ref<Misskey.entities.Note[]>([]);
+const replies = ref<Misskey.entities.Note[]>(props.initialReplies ? [...props.initialReplies] : []);
+const manuallyExpanded = ref(false);
+const loadingReplies = ref(false);
+const canExpandDeferred = computed(() => (
+	props.detail
+	&& props.note != null
+	&& props.depth < 5
+	&& props.initialReplies === undefined
+	&& props.deferAutoReplies
+	&& !manuallyExpanded.value
+	&& !loadingReplies.value
+));
 
 let detachNoteUpdated: (() => void) | null = null;
 
@@ -93,7 +119,7 @@ function bindNoteUpdated(target: Misskey.entities.Note | null) {
 		poll?: Misskey.entities.Note['poll'];
 		pollVotesReset?: boolean;
 	}) => {
-		if (!liveNote.value || liveNote.value.id !== id) return;
+		if (!liveNote.value || liveNote.value.id !== id || liveNote.value.isHidden === true) return;
 		if (ctx.cw != null && ctx.cw !== liveNote.value.cw) {
 			showContent.value = false;
 		}
@@ -120,12 +146,34 @@ watch(() => props.note, (next) => {
 	bindNoteUpdated(next);
 }, { immediate: true });
 
+watch(() => props.initialReplies, (next) => {
+	if (next !== undefined && !manuallyExpanded.value) {
+		replies.value = [...next];
+	}
+});
+
 onBeforeUnmount(() => {
 	detachNoteUpdated?.();
 	detachNoteUpdated = null;
 });
 
-if (props.detail && props.note) {
+function expandDeferredReplies(): void {
+	if (!props.note || loadingReplies.value || props.depth >= 5) return;
+	loadingReplies.value = true;
+	manuallyExpanded.value = true;
+	misskeyApi('notes/children', {
+		noteId: props.note.id,
+		limit: 5,
+	}).then(res => {
+		replies.value = res;
+	}).catch(() => {
+		manuallyExpanded.value = false;
+	}).finally(() => {
+		loadingReplies.value = false;
+	});
+}
+
+if (props.detail && props.note && props.depth < 5 && props.initialReplies === undefined && !props.deferAutoReplies) {
 	misskeyApi('notes/children', {
 		noteId: props.note.id,
 		limit: 5,

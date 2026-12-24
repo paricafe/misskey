@@ -531,7 +531,7 @@ export class NoteEntityService implements OnModuleInit {
 						appearNoteIds?.add(cur.threadId);
 					}
 					if (meId && !isPureRenote(cur)) {
-						if (cur === root && cur.id >= oldId) myReactionsMap.set(cur.id, null);
+						if (cur === root && cur.id >= oldId && !bufferingEnabled && Object.keys(cur.reactions).length === 0) myReactionsMap.set(cur.id, null);
 						else reactionNotes.push(cur);
 					}
 				}

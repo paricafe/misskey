@@ -236,6 +236,7 @@ const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
 	'notes/children': true,
 	'notes/clips': true,
 	'notes/conversation': true,
+	'notes/detail': true,
 	'notes/featured': true,
 	'notes/global-timeline': true,
 	'notes/hybrid-timeline': true,

@@ -3229,6 +3229,15 @@ export type paths = {
          */
         post: operations['notes___delete'];
     };
+    '/notes/detail': {
+        /**
+         * notes/detail
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['notes___detail'];
+    };
     '/notes/direct-messages': {
         /**
          * notes/direct-messages
@@ -5633,9 +5642,9 @@ export type components = {
             canEditMembersByModerator: boolean;
             policies: {
                 [key: string]: {
-                    value?: number | boolean;
-                    priority?: number;
-                    useDefault?: boolean;
+                    value: number | boolean;
+                    priority: number;
+                    useDefault: boolean;
                 };
             };
             usersCount: number;
@@ -33021,6 +33030,97 @@ export interface operations {
             };
         };
     };
+    notes___detail: {
+        requestBody: {
+            content: {
+                'application/json': {
+                    /** Format: misskey:id */
+                    noteId: string;
+                    /** @default 20 */
+                    conversationLimit?: number;
+                    /** @default 30 */
+                    childrenLimit?: number;
+                    /** @default 5 */
+                    childrenPreviewLimit?: number;
+                    /** @default true */
+                    includeClips?: boolean;
+                    /** @default false */
+                    forceClips?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        note: components['schemas']['Note'];
+                        conversation: components['schemas']['Note'][];
+                        children: components['schemas']['Note'][];
+                        childrenPreviews: {
+                            [key: string]: components['schemas']['Note'][];
+                        };
+                        hasChildrenNoteIds: string[];
+                        clips: components['schemas']['Clip'][] | null;
+                        state: {
+                            isFavorited: boolean;
+                            isMutedThread: boolean;
+                            /** Format: misskey:id */
+                            myRenoteId?: string | null;
+                        } | null;
+                    };
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
     'notes___direct-messages': {
         requestBody: {
             content: {
@@ -34948,8 +35048,8 @@ export interface operations {
                 content: {
                     'application/json': {
                         [key: string]: {
-                            isFavorited?: boolean;
-                            isMutedThread?: boolean;
+                            isFavorited: boolean;
+                            isMutedThread: boolean;
                             /** Format: misskey:id */
                             myRenoteId?: string | null;
                         };

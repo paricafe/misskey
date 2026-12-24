@@ -16,7 +16,11 @@ import {
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import { getPakkiAppearNote } from '../../note/pakki-note-actions.js';
+import {
+	getPakkiAppearNote,
+	getPakkiRenoteMutationVersion,
+	seedPakkiServerRenoteState,
+} from '../../note/pakki-note-actions.js';
 import { handleExternalLinkClick } from '../../overlays/PakkiExternalLink.js';
 import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../shell/h.js';
@@ -35,7 +39,11 @@ import {
 	resolvePakkiNoteDetailedTab,
 } from './PakkiNoteDetailed.js';
 import styles from './pakki-note-page.module.scss';
-import type { PakkiNoteDetailedTab } from './PakkiNoteDetailed.js';
+import type {
+	PakkiNoteDetailContextSeed,
+	PakkiNoteDetailContextState,
+	PakkiNoteDetailedTab,
+} from './PakkiNoteDetailed.js';
 import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import type * as Misskey from 'misskey-js';
 import type { CSSProperties } from 'react';
@@ -50,41 +58,18 @@ export type PakkiNotePageProps = {
 
 type NoteLoadErrorKind = 'notFound' | 'error' | null;
 
-const SIGNIN_REQUIRED_BY_AUTHOR_ID = 'fbcc002d-37d9-4944-a6b0-d9e29f2d33ab';
-const SIGNIN_REQUIRED_BY_SERVER_ID = '145f88d2-b03d-4087-8143-a78928883c4b';
+const SIGNIN_REQUIRED_BY_AUTHOR_IDS = new Set([
+	'fbcc002d-37d9-4944-a6b0-d9e29f2d33ab',
+	'3a8d5f24-9c61-4b7e-8d42-6f1a9c3e5b74',
+]);
+const SIGNIN_REQUIRED_BY_SERVER_IDS = new Set([
+	'145f88d2-b03d-4087-8143-a78928883c4b',
+	'9e2b7c46-1d83-4f5a-b390-4c6e8a2d9f18',
+]);
 const NO_SUCH_NOTE_IDS = new Set([
 	'24fcbfc6-2e37-42b6-8388-c29b3861a08d',
+	'7c4e9a12-5b38-4d6f-9a21-8e3f1c5d7b90',
 ]);
-
-function isMissingNoteError(err: unknown): boolean {
-	if (err instanceof Error && /\b404\b/.test(err.message)) {
-		return true;
-	}
-	if (!err || typeof err !== 'object') return false;
-	const candidate = err as {
-		id?: unknown;
-		code?: unknown;
-		status?: unknown;
-		statusCode?: unknown;
-		httpStatusCode?: unknown;
-		info?: { id?: unknown; code?: unknown };
-	};
-	const id = typeof candidate.id === 'string'
-		? candidate.id
-		: typeof candidate.info?.id === 'string'
-			? candidate.info.id
-			: null;
-	const code = typeof candidate.code === 'string'
-		? candidate.code
-		: typeof candidate.info?.code === 'string'
-			? candidate.info.code
-			: null;
-
-	if (code === 'NO_SUCH_NOTE') return true;
-	if (id && (NO_SUCH_NOTE_IDS.has(id) || id.startsWith('b2a9d221-'))) return true;
-	if (candidate.status === 404 || candidate.statusCode === 404 || candidate.httpStatusCode === 404) return true;
-	return false;
-}
 
 function getApiErrorId(err: unknown): string | null {
 	if (!err || typeof err !== 'object') return null;
@@ -94,25 +79,48 @@ function getApiErrorId(err: unknown): string | null {
 	return null;
 }
 
+function getApiErrorCode(err: unknown): string | null {
+	if (!err || typeof err !== 'object') return null;
+	const candidate = err as { code?: unknown; info?: { code?: unknown } };
+	if (typeof candidate.code === 'string') return candidate.code;
+	if (typeof candidate.info?.code === 'string') return candidate.info.code;
+	return null;
+}
+
+function getApiErrorStatus(err: unknown): number | null {
+	if (!err || typeof err !== 'object') return null;
+	const candidate = err as {
+		status?: unknown;
+		statusCode?: unknown;
+		httpStatus?: unknown;
+		httpStatusCode?: unknown;
+		info?: { httpStatus?: unknown; httpStatusCode?: unknown };
+	};
+	const raw = candidate.httpStatus ?? candidate.httpStatusCode ?? candidate.statusCode ?? candidate.status ?? candidate.info?.httpStatus ?? candidate.info?.httpStatusCode;
+	return typeof raw === 'number' ? raw : null;
+}
+
+function isMissingNoteError(err: unknown): boolean {
+	if (err instanceof Error && /\b404\b/.test(err.message)) {
+		return true;
+	}
+	if (!err || typeof err !== 'object') return false;
+	const id = getApiErrorId(err);
+	const code = getApiErrorCode(err);
+	const status = getApiErrorStatus(err);
+
+	if (code === 'NO_SUCH_NOTE') return true;
+	if (id && (NO_SUCH_NOTE_IDS.has(id) || id.startsWith('b2a9d221-'))) return true;
+	return status === 404;
+}
+
 function isDefinitiveNoteAccessError(err: unknown): boolean {
 	if (isMissingNoteError(err)) return true;
 	const errId = getApiErrorId(err);
-	if (errId === SIGNIN_REQUIRED_BY_AUTHOR_ID || errId === SIGNIN_REQUIRED_BY_SERVER_ID) return true;
-	if (!err || typeof err !== 'object') return false;
-	const candidate = err as {
-		code?: unknown;
-		status?: unknown;
-		statusCode?: unknown;
-		httpStatusCode?: unknown;
-		info?: { code?: unknown; httpStatusCode?: unknown };
-	};
-	const code = typeof candidate.code === 'string'
-		? candidate.code
-		: typeof candidate.info?.code === 'string'
-			? candidate.info.code
-			: null;
-	const rawStatus = candidate.httpStatusCode ?? candidate.statusCode ?? candidate.status ?? candidate.info?.httpStatusCode;
-	if (rawStatus === 401 || rawStatus === 403 || rawStatus === 404) return true;
+	if (errId && (SIGNIN_REQUIRED_BY_AUTHOR_IDS.has(errId) || SIGNIN_REQUIRED_BY_SERVER_IDS.has(errId))) return true;
+	const code = getApiErrorCode(err);
+	const status = getApiErrorStatus(err);
+	if (status === 401 || status === 403 || status === 404) return true;
 	return code === 'CONTENT_RESTRICTED_BY_USER'
 		|| code === 'CONTENT_RESTRICTED_BY_SERVER'
 		|| code === 'ACCESS_DENIED'
@@ -160,6 +168,8 @@ function PakkiNotePageInner({
 	const [fetchedNote, setFetchedNote] = useState<Misskey.entities.Note | null>(initialServerNote);
 	const [clips, setClips] = useState<Misskey.entities.Clip[] | undefined>(undefined);
 	const [conversation, setConversation] = useState<Misskey.entities.Note[] | undefined>(undefined);
+	const [contextState, setContextState] = useState<PakkiNoteDetailContextState>('loading');
+	const [detailSeed, setDetailSeed] = useState<PakkiNoteDetailContextSeed | null>(null);
 	const [showPrev, setShowPrev] = useState<'user' | 'channel' | false>(false);
 	const [showNext, setShowNext] = useState<'user' | 'channel' | false>(false);
 	const [errorKind, setErrorKind] = useState<NoteLoadErrorKind>(null);
@@ -259,69 +269,77 @@ function PakkiNotePageInner({
 		setShowPrev(false);
 		setShowNext(false);
 		setErrorKind(null);
+		setContextState('loading');
+		setDetailSeed(null);
 		setDeleted(isPakkiNoteDeleted(noteId));
 
 		if (mock || isPakkiNoteDeleted(noteId)) {
 			return;
 		}
 
-		let prefetchedAppear: Misskey.entities.Note | null = null;
-		let storePrefetch: {
-			appearId: string;
-			shouldClips: boolean;
-			clipsPromise: Promise<Misskey.entities.Clip[]>;
-			rawConvPromise: Promise<Misskey.entities.Note[] | null>;
-		} | null = null;
 		const currentCtxNote = cacheBlockedRef.current ? null : (fetchedNoteRef.current ?? bridge?.actions.getServerContextNote?.(noteId) ?? null);
+		const cachedPreview = currentCtxNote && currentCtxNote.id === noteId
+			? currentCtxNote
+			: (cacheBlockedRef.current ? null : (getPakkiNote(noteId) ?? preview?.note ?? null));
 		if (currentCtxNote && currentCtxNote.id === noteId) {
 			ingestPakkiNotes([currentCtxNote]);
 			setFetchedNote(currentCtxNote);
-			prefetchedAppear = getPakkiAppearNote(currentCtxNote);
-			void fetchClipsAndConversation(currentCtxNote, gen);
 		} else {
 			setFetchedNote(null);
 			setClips(undefined);
 			setConversation(undefined);
-			const cachedStoreNote = cacheBlockedRef.current ? null : (getPakkiNote(noteId) ?? null);
-			if (cachedStoreNote && cachedStoreNote.id === noteId) {
-				const cachedAppear = getPakkiAppearNote(cachedStoreNote);
-				const clipsTask = startClipsFetch(cachedAppear);
-				storePrefetch = {
-					appearId: cachedAppear.id,
-					shouldClips: clipsTask.shouldClips,
-					clipsPromise: clipsTask.promise,
-					rawConvPromise: startRawConversationFetch(cachedAppear),
-				};
-			}
 		}
 
+		const preAppearId = cachedPreview ? getPakkiAppearNote(cachedPreview).id : null;
+		const preRenoteVersion = preAppearId ? getPakkiRenoteMutationVersion(preAppearId) : 0;
+
 		try {
-			const res = await pakkiApi<Misskey.entities.Note>('notes/show', { noteId });
+			const res = await pakkiApi<Misskey.Endpoints['notes/detail']['res']>(
+				'notes/detail',
+				{ noteId, forceClips: resolvedInitialTab === 'clips' },
+				undefined,
+				undefined,
+				{ deferIngest: true },
+			);
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
-			ingestPakkiNotes([res]);
+			ingestPakkiNotes([
+				res.note,
+				...res.conversation,
+				...res.children,
+				...Object.values(res.childrenPreviews).flat(),
+			]);
+			const nextAppear = getPakkiAppearNote(res.note);
+			if (res.state != null) {
+				seedPakkiServerRenoteState(
+					nextAppear.id,
+					res.state.myRenoteId ?? null,
+					nextAppear.id === preAppearId ? preRenoteVersion : 0,
+				);
+			}
 			cacheBlockedRef.current = false;
 			setCacheBlocked(false);
-			setFetchedNote(res);
-			setErrorKind(null);
-			const nextAppear = getPakkiAppearNote(res);
-			const sameAppear = prefetchedAppear != null && prefetchedAppear.id === nextAppear.id;
-			const clipsAlreadyAttempted = prefetchedAppear != null
-				&& prefetchedAppear.id === nextAppear.id
-				&& shouldFetchClips(prefetchedAppear, resolvedInitialTab) === shouldFetchClips(nextAppear, resolvedInitialTab);
-			const canReuseStoreConv = storePrefetch != null && storePrefetch.appearId === nextAppear.id;
-			const canReuseStoreClips = canReuseStoreConv
-				&& storePrefetch != null
-				&& storePrefetch.shouldClips === shouldFetchClips(nextAppear, resolvedInitialTab);
-			await fetchClipsAndConversation(res, gen, {
-				skipConversation: sameAppear,
-				skipClips: clipsAlreadyAttempted,
-				prefetchedClipsPromise: canReuseStoreClips ? storePrefetch?.clipsPromise : undefined,
-				prefetchedRawConvPromise: canReuseStoreConv ? storePrefetch?.rawConvPromise : undefined,
+			setFetchedNote(res.note);
+			setClips(res.clips ?? []);
+			setConversation(orderPakkiConversationChronological(res.conversation, nextAppear));
+			setDetailSeed({
+				appearNoteId: nextAppear.id,
+				children: res.children,
+				childrenPreviews: res.childrenPreviews,
+				hasChildrenNoteIds: new Set(res.hasChildrenNoteIds),
 			});
+			setContextState('ready');
+			setErrorKind(null);
 		} catch (err) {
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
 			const definitive = isDefinitiveNoteAccessError(err);
-			if (!definitive && !cacheBlockedRef.current && (fetchedNoteRef.current?.id === noteId || getPakkiNote(noteId) != null || preview?.note != null)) {
+			const fallbackNote = !definitive && !cacheBlockedRef.current
+				? (fetchedNoteRef.current?.id === noteId
+					? fetchedNoteRef.current
+					: (getPakkiNote(noteId) ?? (preview?.note?.id === noteId ? preview.note : null)))
+				: null;
+			if (fallbackNote) {
+				setContextState('fallback');
+				void fetchClipsAndConversation(fallbackNote, gen);
 				return;
 			}
 			const nextErrorKind: NoteLoadErrorKind = isMissingNoteError(err) ? 'notFound' : 'error';
@@ -331,14 +349,19 @@ function PakkiNotePageInner({
 				setFetchedNote(null);
 				setClips(undefined);
 				setConversation(undefined);
+				setDetailSeed(null);
+				setContextState('forbidden');
 			}
 			setErrorKind(nextErrorKind);
 			const errId = getApiErrorId(err);
-			if (errId === SIGNIN_REQUIRED_BY_AUTHOR_ID || errId === SIGNIN_REQUIRED_BY_SERVER_ID) {
+			const errCode = getApiErrorCode(err);
+			const restrictedByAuthor = (errId != null && SIGNIN_REQUIRED_BY_AUTHOR_IDS.has(errId)) || errCode === 'CONTENT_RESTRICTED_BY_USER';
+			const restrictedByServer = (errId != null && SIGNIN_REQUIRED_BY_SERVER_IDS.has(errId)) || errCode === 'CONTENT_RESTRICTED_BY_SERVER';
+			if (restrictedByAuthor || restrictedByServer) {
 				const remoteHost = snapshot?.localHost ?? configHost;
 				const loggedIn = await bridge?.actions.openPleaseLogin?.({
 					path: '/',
-					message: errId === SIGNIN_REQUIRED_BY_AUTHOR_ID
+					message: restrictedByAuthor
 						? pakkiI18n.ts.thisContentsAreMarkedAsSigninRequiredByAuthor
 						: pakkiI18n.ts.signinOrContinueOnRemote,
 					openOnRemote: {
@@ -353,7 +376,7 @@ function PakkiNotePageInner({
 				}
 			}
 		}
-	}, [bridge, fetchClipsAndConversation, mock, noteId, preview?.note, resolvedInitialTab, snapshot?.localHost, startClipsFetch, startRawConversationFetch]);
+	}, [bridge, fetchClipsAndConversation, mock, noteId, preview?.note, resolvedInitialTab, snapshot?.localHost]);
 
 	useEffect(() => {
 		void loadNote();
@@ -486,8 +509,10 @@ function PakkiNotePageInner({
 							note,
 							initialTab,
 							clips,
-							clipsLoading: !mock && clips === undefined,
+							clipsLoading: !mock && contextState === 'loading' && clips === undefined,
 							conversation: conversation ?? preview?.ancestors,
+							contextState: mock ? undefined : contextState,
+							detailSeed: mock ? null : detailSeed,
 							skipAutoConversation: !mock && conversation === undefined,
 							mock,
 							className: styles.pageNote,

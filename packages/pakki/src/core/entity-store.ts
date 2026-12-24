@@ -231,18 +231,48 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
 	const prev = notesById.get(note.id);
 	const pending = getPendingPakkiNoteReaction(note.id);
+	const hasAuthoritativeDetail = visible.myReaction !== undefined
+		|| typeof visible.clippedCount === 'number';
 	touchMapEntry(rawServerNotesById, note.id, visible);
 	evictOldestUnpinned(rawServerNotesById, PAKKI_MAX_CACHED_NOTES, new Map());
-	if (!pending) {
+	if (!pending && !visible.isHidden && hasAuthoritativeDetail) {
 		recordPakkiConfirmedNoteReaction(note.id, visible.myReaction ?? null);
 	}
 	const effectiveVisible = pending ? applyOverlayNoteReaction(visible, pending.desired, pending.meta) : visible;
+	if (effectiveVisible.isHidden === true) {
+		const authoritative = { ...effectiveVisible };
+		if (prev && !isSameEntityValue(prev, authoritative, 0)) {
+			touchMapEntry(notesById, note.id, authoritative);
+			evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
+			notifyNote(note.id);
+			return;
+		}
+		if (!prev) {
+			touchMapEntry(notesById, note.id, authoritative);
+			evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
+			notifyNote(note.id);
+			return;
+		}
+		touchMapEntry(notesById, note.id, prev);
+		return;
+	}
 	const preserveNewerEdit = prev != null
 		&& prev.updatedAt != null
 		&& (effectiveVisible.updatedAt == null || effectiveVisible.updatedAt < prev.updatedAt);
-	const incomingForMerge = preserveNewerEdit
+	const baseIncoming = prev != null && !prev.isHidden && !hasAuthoritativeDetail
 		? {
 			...effectiveVisible,
+			...(effectiveVisible.myReaction === undefined && prev.myReaction !== undefined ? { myReaction: prev.myReaction } : {}),
+			...(effectiveVisible.clippedCount === undefined && prev.clippedCount !== undefined ? { clippedCount: prev.clippedCount } : {}),
+			...(effectiveVisible.poll === undefined && prev.poll !== undefined ? { poll: prev.poll } : {}),
+			...(effectiveVisible.reply === undefined && prev.reply !== undefined ? { reply: prev.reply } : {}),
+			...(effectiveVisible.renote === undefined && prev.renote !== undefined ? { renote: prev.renote } : {}),
+			...(effectiveVisible.threadRoot === undefined && prev.threadRoot !== undefined ? { threadRoot: prev.threadRoot } : {}),
+		}
+		: effectiveVisible;
+	const incomingForMerge = preserveNewerEdit
+		? {
+			...baseIncoming,
 			updatedAt: prev.updatedAt,
 			visibility: prev.visibility,
 			text: prev.text,
@@ -253,7 +283,7 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 			emojis: prev.emojis,
 			...(prev.poll !== undefined ? { poll: prev.poll } : {}),
 		}
-		: effectiveVisible;
+		: baseIncoming;
 	if (prev && !hasEntityChanges(prev as unknown as Record<string, unknown>, incomingForMerge as unknown as Record<string, unknown>)) {
 		touchMapEntry(notesById, note.id, prev);
 		return;
