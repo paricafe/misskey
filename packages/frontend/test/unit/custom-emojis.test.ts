@@ -123,17 +123,18 @@ describe('custom emoji bootstrap', () => {
 		await expect(fetchCustomEmojisForBoot()).resolves.toBeUndefined();
 	});
 
-	test('schedules refresh through warmup callback when cached emojis exist and fetches directly when empty', async () => {
+	test('schedules refresh through warmup callback with hasCachedCatalog reflecting authoritative cache state', async () => {
 		mocks.cache = [emoji('https://example.com/cached.png')];
 		const cachedFetch = Promise.withResolvers<{ emojis: Misskey.entities.EmojiSimple[] }>();
 		mocks.fetch.mockReturnValue(cachedFetch.promise);
-		const scheduleWarmup = vi.fn((run: () => Promise<void>) => {
+		const scheduleWarmup = vi.fn((run: () => Promise<void>, _options: { hasCachedCatalog: boolean }) => {
 			void run();
 		});
 		const { customEmojisReady, fetchCustomEmojisForBoot } = await import('@/custom-emojis.js');
 		await customEmojisReady;
 		await fetchCustomEmojisForBoot(scheduleWarmup);
 		expect(scheduleWarmup).toHaveBeenCalledOnce();
+		expect(scheduleWarmup).toHaveBeenCalledWith(expect.any(Function), { hasCachedCatalog: true });
 		cachedFetch.resolve({ emojis: [emoji('https://example.com/refreshed.png')] });
 		await cachedFetch.promise;
 
@@ -141,12 +142,17 @@ describe('custom emoji bootstrap', () => {
 		mocks.cache = [];
 		const emptyFetch = Promise.withResolvers<{ emojis: Misskey.entities.EmojiSimple[] }>();
 		mocks.fetch.mockClear().mockReturnValue(emptyFetch.promise);
-		const emptySchedule = vi.fn();
+		const emptySchedule = vi.fn((run: () => Promise<void>, _options: { hasCachedCatalog: boolean }) => {
+			void run();
+		});
 		const freshMod = await import('@/custom-emojis.js');
 		await freshMod.customEmojisReady;
 		await freshMod.fetchCustomEmojisForBoot(emptySchedule);
-		expect(emptySchedule).not.toHaveBeenCalled();
-		expect(mocks.fetch).toHaveBeenCalledOnce();
+		expect(emptySchedule).toHaveBeenCalledOnce();
+		expect(emptySchedule).toHaveBeenCalledWith(expect.any(Function), { hasCachedCatalog: false });
+		await vi.waitFor(() => {
+			expect(mocks.fetch).toHaveBeenCalledOnce();
+		});
 		emptyFetch.resolve({ emojis: [emoji('https://example.com/first.png')] });
 		await emptyFetch.promise;
 	});
@@ -225,21 +231,26 @@ describe('custom emoji bootstrap', () => {
 		expect(mocks.set).not.toHaveBeenCalledWith('emojis', expect.anything());
 	});
 
-	test.each([undefined, []])('fetches full catalog immediately when early realtime mutation arrives with cache %s and fresh timestamp', async (cache) => {
+	test.each([undefined, []])('schedules uncached full catalog fetch via warmup when early realtime mutation arrives with cache %s and fresh timestamp', async (cache) => {
 		mocks.cache = cache;
 		mocks.lastFetchedAt = Date.now();
 		mocks.etag = 'W/"stale-etag"';
 		const response = Promise.withResolvers<{ emojis: Misskey.entities.EmojiSimple[] }>();
 		mocks.fetch.mockReturnValueOnce(response.promise);
-		const scheduleWarmup = vi.fn();
+		const scheduleWarmup = vi.fn((run: () => Promise<void>, _options: { hasCachedCatalog: boolean }) => {
+			void run();
+		});
 
 		const { addCustomEmoji, customEmojis, customEmojisReady, fetchCustomEmojisForBoot } = await import('@/custom-emojis.js');
 		await customEmojisReady;
 		addCustomEmoji({ ...emoji('https://example.com/early.png'), name: 'early' });
 		await fetchCustomEmojisForBoot(scheduleWarmup);
 
-		expect(scheduleWarmup).not.toHaveBeenCalled();
-		expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, null);
+		expect(scheduleWarmup).toHaveBeenCalledOnce();
+		expect(scheduleWarmup).toHaveBeenCalledWith(expect.any(Function), { hasCachedCatalog: false });
+		await vi.waitFor(() => {
+			expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, null);
+		});
 		response.resolve({ emojis: [emoji('https://example.com/server.png')] });
 		await vi.waitFor(() => {
 			expect(customEmojis.value.map(x => x.name)).toEqual(['test']);

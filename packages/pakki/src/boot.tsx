@@ -616,15 +616,11 @@ async function bootPakki(): Promise<void> {
 			},
 		});
 		void hydrateCachedCustomEmojis().then((hasCached) => {
-			if (!hasCached) {
-				void fetchCustomEmojisIfNeeded();
-				return;
-			}
 			enqueuePakkiWarmup({
 				id: 'boot:emojis-sync',
 				group: 'boot:sync',
 				lane: 'idle',
-				priority: 1,
+				priority: hasCached ? 1 : 0,
 				mode: 'repeatable',
 				resource: 'network',
 				allowOnSaveData: true,

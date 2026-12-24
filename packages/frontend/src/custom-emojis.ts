@@ -342,13 +342,14 @@ export async function ensureCustomEmojisCatalog(): Promise<void> {
 }
 
 export async function fetchCustomEmojisForBoot(
-	scheduleWarmup?: (run: () => Promise<void>) => void,
+	scheduleWarmup?: (run: () => Promise<void>, options: { hasCachedCatalog: boolean }) => void,
 ): Promise<void> {
 	if (!hydrated) {
 		void customEmojisReady.then(() => fetchCustomEmojisForBoot(scheduleWarmup));
 		return;
 	}
-	if (!hasAuthoritativeCatalog || customEmojis.value.length === 0 || !scheduleWarmup) {
+	const hasCachedCatalog = hasAuthoritativeCatalog && customEmojis.value.length > 0;
+	if (!scheduleWarmup) {
 		void fetchCustomEmojis().catch(error => console.error('Failed to refresh emojis:', error));
 		return;
 	}
@@ -358,7 +359,7 @@ export async function fetchCustomEmojisForBoot(
 		} catch (error) {
 			console.error('Failed to refresh emojis:', error);
 		}
-	});
+	}, { hasCachedCatalog });
 }
 
 export function getCustomEmojiTags() {

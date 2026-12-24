@@ -165,12 +165,14 @@ type PendingSaveEntry = {
 	useRecordedBaselines: boolean;
 	isSigningOut?: () => boolean;
 	timerId: number | null;
+	dueAt: number;
 };
 
 let sessionGeneration = 0;
 let globalVisibilityFloor = 0;
 let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
 let cachedDbFactory: IDBFactory | null = null;
+let resolvedSnapshotDb: IDBDatabase | null = null;
 const pendingSaves = new Map<string, PendingSaveEntry>();
 const rawBaselinesByScope = new Map<string, Map<string, RawReactionBaseline>>();
 const visibilityEpochByScope = new Map<string, number>();
@@ -683,6 +685,7 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
 	if (cachedDbPromise && cachedDbFactory === factory) {
 		return cachedDbPromise;
 	}
+	resolvedSnapshotDb = null;
 	cachedDbFactory = factory;
 	const promise = new Promise<IDBDatabase | null>((resolve) => {
 		try {
@@ -695,10 +698,16 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
 			};
 			req.onsuccess = () => {
 				const db = req.result;
+				if (cachedDbPromise === promise) {
+					resolvedSnapshotDb = db;
+				}
 				db.onversionchange = () => {
 					try {
 						db.close();
 					} catch {
+					}
+					if (resolvedSnapshotDb === db) {
+						resolvedSnapshotDb = null;
 					}
 					if (cachedDbPromise === promise) {
 						cachedDbPromise = null;
@@ -721,6 +730,7 @@ export function closeTimelineSnapshotDbForTest(): void {
 	clearRawServerNoteBaselines();
 	globalVisibilityFloor = 0;
 	visibilityEpochByScope.clear();
+	resolvedSnapshotDb = null;
 	if (cachedDbPromise) {
 		void cachedDbPromise.then((db) => {
 			try {
@@ -848,7 +858,7 @@ export async function deleteTimelineSnapshotKey(params: {
 	await deleteKeysInStore(db, [storageKey]);
 }
 
-export async function writeTimelineSnapshot(params: {
+function buildBoundedSnapshotRecord(params: {
 	scope: TimelineSnapshotScope;
 	feedKey: string;
 	filterSig: string;
@@ -859,11 +869,11 @@ export async function writeTimelineSnapshot(params: {
 	useRecordedBaselines?: boolean;
 	now?: number;
 	isSigningOut?: () => boolean;
-}): Promise<boolean> {
+}): { storageKey: string; bounded: TimelineSnapshotRecord } | null {
 	const { scope, feedKey, filterSig, isSigningOut } = params;
-	if (!canUseTimelineSnapshotStorage()) return false;
-	if (!isEligibleTimelineSnapshotFeed(feedKey, scope.accountId !== null)) return false;
-	if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return false;
+	if (!canUseTimelineSnapshotStorage()) return null;
+	if (!isEligibleTimelineSnapshotFeed(feedKey, scope.accountId !== null)) return null;
+	if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
 
 	const { notes: preparedNotes, truncatedTail } = prepareNotesWindowForTimelineSnapshot(
 		scope.accountScope,
@@ -871,7 +881,7 @@ export async function writeTimelineSnapshot(params: {
 		TIMELINE_SNAPSHOT_MAX_NOTES,
 		{ useRecordedBaselines: params.useRecordedBaselines },
 	);
-	if (preparedNotes.length === 0 || !isDescendingNoteIds(preparedNotes)) return false;
+	if (preparedNotes.length === 0 || !isDescendingNoteIds(preparedNotes)) return null;
 
 	const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, feedKey, filterSig);
 	const sanitizedAsts = filterMfmAstsForNotes(sanitizePersistedMfmAstEntries(params.mfmAsts), preparedNotes);
@@ -895,7 +905,26 @@ export async function writeTimelineSnapshot(params: {
 	};
 
 	const bounded = trimSnapshotToByteLimit(candidate);
-	if (!bounded) return false;
+	if (!bounded) return null;
+	return { storageKey, bounded };
+}
+
+export async function writeTimelineSnapshot(params: {
+	scope: TimelineSnapshotScope;
+	feedKey: string;
+	filterSig: string;
+	notes: readonly Misskey.entities.Note[];
+	canFetchOlder: boolean;
+	rawOldestCursor: string | null;
+	mfmAsts: readonly PersistedMfmAstEntry[];
+	useRecordedBaselines?: boolean;
+	now?: number;
+	isSigningOut?: () => boolean;
+}): Promise<boolean> {
+	const built = buildBoundedSnapshotRecord(params);
+	if (!built) return false;
+	const { storageKey, bounded } = built;
+	const { scope, isSigningOut } = params;
 
 	const db = await openSnapshotDb();
 	if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return false;
@@ -990,25 +1019,46 @@ export function scheduleTimelineSnapshotSave(params: {
 	if (!isTimelineSnapshotScopeCurrent(params.scope, params.isSigningOut)) return;
 
 	ensureFlushListeners();
+	void openSnapshotDb();
 	const storageKey = buildTimelineSnapshotStorageKey(params.scope.accountScope, params.feedKey, params.filterSig);
+	const delayMs = params.debounceMs ?? TIMELINE_SNAPSHOT_SAVE_DEBOUNCE_MS;
+	const requestedDueAt = Date.now() + delayMs;
+	const truncated = params.notes.length > TIMELINE_SNAPSHOT_MAX_NOTES;
+	const slicedNotes = truncated ? params.notes.slice(0, TIMELINE_SNAPSHOT_MAX_NOTES) : params.notes.slice();
+	const nextCanFetchOlder = params.canFetchOlder || truncated;
+	const nextRawOldestCursor = truncated ? (slicedNotes.at(-1)?.id ?? null) : params.rawOldestCursor;
+	const nextMfmAsts = filterMfmAstsForNotes(params.mfmAsts, slicedNotes);
+	const nextUseRecordedBaselines = params.useRecordedBaselines !== false;
+
 	const prev = pendingSaves.get(storageKey);
+	if (prev?.timerId !== null && prev?.timerId !== undefined && requestedDueAt + 10 >= prev.dueAt) {
+		prev.scope = params.scope;
+		prev.feedKey = params.feedKey;
+		prev.filterSig = params.filterSig;
+		prev.canFetchOlder = nextCanFetchOlder;
+		prev.rawOldestCursor = nextRawOldestCursor;
+		prev.notes = slicedNotes;
+		prev.mfmAsts = nextMfmAsts;
+		prev.useRecordedBaselines = nextUseRecordedBaselines;
+		prev.isSigningOut = params.isSigningOut;
+		return;
+	}
 	if (prev?.timerId !== null && prev?.timerId !== undefined) {
 		window.clearTimeout(prev.timerId);
 	}
-	const truncated = params.notes.length > TIMELINE_SNAPSHOT_MAX_NOTES;
-	const slicedNotes = truncated ? params.notes.slice(0, TIMELINE_SNAPSHOT_MAX_NOTES) : params.notes.slice();
 	const entry: PendingSaveEntry = {
 		storageKey,
 		scope: params.scope,
 		feedKey: params.feedKey,
 		filterSig: params.filterSig,
-		canFetchOlder: params.canFetchOlder || truncated,
-		rawOldestCursor: truncated ? (slicedNotes.at(-1)?.id ?? null) : params.rawOldestCursor,
+		canFetchOlder: nextCanFetchOlder,
+		rawOldestCursor: nextRawOldestCursor,
 		notes: slicedNotes,
-		mfmAsts: filterMfmAstsForNotes(params.mfmAsts, slicedNotes),
-		useRecordedBaselines: params.useRecordedBaselines !== false,
+		mfmAsts: nextMfmAsts,
+		useRecordedBaselines: nextUseRecordedBaselines,
 		isSigningOut: params.isSigningOut,
 		timerId: null,
+		dueAt: requestedDueAt,
 	};
 	entry.timerId = window.setTimeout(() => {
 		const current = pendingSaves.get(storageKey);
@@ -1025,7 +1075,7 @@ export function scheduleTimelineSnapshotSave(params: {
 			useRecordedBaselines: entry.useRecordedBaselines,
 			isSigningOut: entry.isSigningOut,
 		});
-	}, params.debounceMs ?? TIMELINE_SNAPSHOT_SAVE_DEBOUNCE_MS);
+	}, delayMs);
 	pendingSaves.set(storageKey, entry);
 }
 
@@ -1038,7 +1088,7 @@ export function flushPendingTimelineSnapshots(): void {
 			entry.timerId = null;
 		}
 		if (!isTimelineSnapshotScopeCurrent(entry.scope, entry.isSigningOut)) continue;
-		void writeTimelineSnapshot({
+		const writeParams = {
 			scope: entry.scope,
 			feedKey: entry.feedKey,
 			filterSig: entry.filterSig,
@@ -1048,7 +1098,20 @@ export function flushPendingTimelineSnapshots(): void {
 			mfmAsts: entry.mfmAsts,
 			useRecordedBaselines: entry.useRecordedBaselines,
 			isSigningOut: entry.isSigningOut,
-		});
+		};
+		if (resolvedSnapshotDb !== null) {
+			const built = buildBoundedSnapshotRecord(writeParams);
+			if (!built) continue;
+			try {
+				resolvedSnapshotDb
+					.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite')
+					.objectStore(TIMELINE_SNAPSHOT_STORE_NAME)
+					.put(built.bounded);
+				continue;
+			} catch {
+			}
+		}
+		void writeTimelineSnapshot(writeParams);
 	}
 }
 
@@ -1098,6 +1161,7 @@ export function deleteTimelineSnapshotDatabase(): Promise<void> {
 	cancelPendingSavesMatching(() => true);
 	rawBaselinesByScope.clear();
 	notifyPurgeListeners(null);
+	resolvedSnapshotDb = null;
 	if (cachedDbPromise) {
 		void cachedDbPromise.then((db) => {
 			try {

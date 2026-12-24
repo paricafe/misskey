@@ -499,12 +499,12 @@ export async function common(createVue: () => Promise<App<Element>>) {
 				},
 			});
 		}
-		void fetchCustomEmojisForBoot((run) => {
+		void fetchCustomEmojisForBoot((run, { hasCachedCatalog }) => {
 			enqueueFrontendWarmup({
 				id: 'boot:emojis-sync',
 				group: 'boot:sync',
 				lane: 'idle',
-				priority: 1,
+				priority: hasCachedCatalog ? 1 : 0,
 				mode: 'repeatable',
 				resource: 'network',
 				allowOnSaveData: true,

@@ -186,11 +186,14 @@ function makeNote(id: string, overrides: Partial<Misskey.entities.Note> = {}): M
 
 const originalIndexedDb = window.indexedDB;
 
+let lastMemoryStores: Map<string, Map<string, unknown>> | null = null;
+
 beforeEach(() => {
 	vi.useFakeTimers();
 	window.localStorage.clear();
 	window.localStorage.setItem('account', JSON.stringify({ id: 'acc-a' }));
-	const { factory } = createMemoryIdbFactory();
+	const { factory, stores } = createMemoryIdbFactory();
+	lastMemoryStores = stores;
 	Object.defineProperty(window, 'indexedDB', { configurable: true, value: factory });
 	clearMfmAstCachesForTest();
 	vi.mocked(misskeyApi).mockReset();
@@ -824,5 +827,48 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote('n20'), makeNote('n19')] as never);
 		await classicPag.init({ preserveLiveItems: true });
 		expect(classicPag.items.value.map((n) => n.id)).toEqual(['n21', 'n20', 'n19']);
+	});
+
+	test('coalesces repeated saves without postponing deadline and flushes synchronously once DB is open', async () => {
+		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
+		const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, 'home', '1|1|0');
+
+		scheduleTimelineSnapshotSave({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: [makeNote('n10', { text: 'initial' })],
+			canFetchOlder: true,
+			rawOldestCursor: 'n10',
+			mfmAsts: [],
+		});
+		await vi.advanceTimersByTimeAsync(2000);
+		scheduleTimelineSnapshotSave({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: [makeNote('n11', { text: 'coalesced' })],
+			canFetchOlder: true,
+			rawOldestCursor: 'n11',
+			mfmAsts: [],
+		});
+		await vi.advanceTimersByTimeAsync(500);
+		const afterDeadline = lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.get(storageKey) as { notes?: Array<{ id: string; text: string }> } | undefined;
+		expect(afterDeadline?.notes?.[0]?.id).toBe('n11');
+		expect(afterDeadline?.notes?.[0]?.text).toBe('coalesced');
+
+		scheduleTimelineSnapshotSave({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: [makeNote('n12', { text: 'flushed-sync' })],
+			canFetchOlder: true,
+			rawOldestCursor: 'n12',
+			mfmAsts: [],
+		});
+		flushPendingTimelineSnapshots();
+		const afterSyncFlush = lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.get(storageKey) as { notes?: Array<{ id: string; text: string }> } | undefined;
+		expect(afterSyncFlush?.notes?.[0]?.id).toBe('n12');
+		expect(afterSyncFlush?.notes?.[0]?.text).toBe('flushed-sync');
 	});
 });
