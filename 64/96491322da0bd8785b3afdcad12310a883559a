@@ -1,0 +1,118 @@
+packages/sw/src/sw.ts
+  22efb025fdf6a5f4 16-19,97-181,186-189,202-210,212-215,225,265,278,515-516,535-538,714,719,745,755-763
+packages/frontend/src/ui/_common_/ReloadSuggestion.vue
+  22efb025fdf6a5f4 11,17,19,23-26,31
+packages/frontend/src/utility/reload-suggest.ts
+  22efb025fdf6a5f4 8-9,11,15,25-27,30-33
+packages/frontend/src/utility/initialize-sw.ts
+  22efb025fdf6a5f4 7,28,35,38-41,46
+packages/pakki/src/boot.tsx
+  22efb025fdf6a5f4 18,82,267-276,541
+packages/pakki/src/runtime/sw.ts
+  22efb025fdf6a5f4 7,9,17-23,28
+packages/pakki/src/runtime/account-ops.ts
+  22efb025fdf6a5f4 14,55,68
+packages/frontend/src/boot/main-boot.ts
+  22efb025fdf6a5f4 43,112
+packages/frontend/test/unit/boot-loader.test.ts
+  22efb025fdf6a5f4 68-70,400-454
+packages/sw/src/scripts/navigation-shell.ts
+  22efb025fdf6a5f4 8-11,14-15,18-21
+packages/frontend-shared/js/sw-update.ts
+  22efb025fdf6a5f4 1-107
+packages/frontend/public/loader/boot.js
+  22efb025fdf6a5f4 14,110-224
+packages/frontend/test/unit/sw-instant-app-shell.test.ts
+  22efb025fdf6a5f4 12-14,181-188,190-198,200-202,206,208,262,265,316,320,328-333,335-339,354,454,479-563,571-572,574-596,598-599,601-648,651-656
+packages/pakki/test/pakki-reload-suggest.test.ts
+  22efb025fdf6a5f4 7-8,13,16-17,19-21,57-73,75-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "6496491322da0bd8785b3afdcad12310a883559a",
+  "prompts": {
+    "22efb025fdf6a5f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a8c5-9422-7b22-889a-2e05e361944b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 766,
+      "total_deletions": 41,
+      "accepted_lines": 751,
+      "overriden_lines": 3,
+      "per_file_stats": {
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 60,
+          "accepted_lines": 60
+        },
+        "packages/frontend-shared/js/sw-update.ts": {
+          "additions": 107,
+          "accepted_lines": 107
+        },
+        "packages/pakki/test/pakki-reload-suggest.test.ts": {
+          "additions": 62,
+          "deletions": 2,
+          "accepted_lines": 62
+        },
+        "packages/frontend/src/utility/reload-suggest.ts": {
+          "additions": 12,
+          "deletions": 1,
+          "accepted_lines": 12
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 13,
+          "deletions": 2,
+          "accepted_lines": 13
+        },
+        "packages/pakki/src/runtime/account-ops.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 118,
+          "deletions": 1,
+          "accepted_lines": 118
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 10,
+          "deletions": 1,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/ui/_common_/ReloadSuggestion.vue": {
+          "additions": 8,
+          "deletions": 3,
+          "accepted_lines": 8
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 222,
+          "deletions": 17,
+          "accepted_lines": 210,
+          "overriden_lines": 3
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 131,
+          "deletions": 10,
+          "accepted_lines": 128
+        },
+        "packages/pakki/src/runtime/sw.ts": {
+          "additions": 10,
+          "deletions": 3,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/initialize-sw.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        }
+      }
+    }
+  }
+}
