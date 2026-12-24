@@ -351,7 +351,7 @@ describe('Paginator softReload and dispose', () => {
 	test('enforces allowlist, warms MFM cache, filters deleted notes, and consumes settled prefetch without duplicate fetch', async () => {
 		clearMfmAstCachesForTest();
 		const notifPaginator = new Paginator('i/notifications', { useShallowRef: true });
-		await initialize(notifPaginator, notes(100, 2).toReversed() as unknown as Misskey.entities.Notification[]);
+		await initialize(notifPaginator, notes(100, 2).toReversed());
 		expect(notifPaginator.canSpeculativePrefetchOlder()).toBe(false);
 
 		const antennaPaginator = new Paginator('antennas/notes', {

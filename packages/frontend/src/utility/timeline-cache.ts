@@ -81,12 +81,12 @@ export type TimelineCacheDeps = {
 	prewarmStaggerMs: number;
 	reconnectStaggerMs: number;
 	highTrafficDisconnectDelayMs: number;
-	enqueuePrewarmTask: (task: {
+	enqueuePrewarmTask?: (task: {
 		id: string;
 		staggerMs: number;
 		run: (signal: AbortSignal) => Promise<void>;
 	}) => void;
-	cancelPrewarmTasks: () => void;
+	cancelPrewarmTasks?: () => void;
 	enqueueMfmWarmup?: (id: string, texts: readonly string[]) => void;
 };
 
@@ -866,7 +866,7 @@ export class TimelineCachePool {
 	private schedulePrewarm(eligible: TimelineCacheSrc[], activeSrc: TimelineCacheSrc): void {
 		const token = ++this.prewarmToken;
 		this.clearStaggerTimers();
-		this.deps.cancelPrewarmTasks();
+		this.deps.cancelPrewarmTasks?.();
 
 		const pendingBackground = eligible.filter(src => {
 			if (src === activeSrc) return false;
@@ -880,7 +880,7 @@ export class TimelineCachePool {
 			const activeEntryNow = this.entries.get(activeSrc);
 			if (activeEntryNow?.paginator.error.value) return;
 			for (const src of pendingBackground) {
-				this.deps.enqueuePrewarmTask({
+				this.deps.enqueuePrewarmTask?.({
 					id: `timeline:tab:${src}`,
 					staggerMs: this.deps.prewarmStaggerMs,
 					run: async (signal) => {
@@ -1048,7 +1048,7 @@ export class TimelineCachePool {
 	public disposeAll(): void {
 		this.prewarmToken++;
 		this.clearStaggerTimers();
-		this.deps.cancelPrewarmTasks();
+		this.deps.cancelPrewarmTasks?.();
 		for (const entry of this.entries.values()) {
 			entry.dispose();
 		}
