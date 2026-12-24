@@ -1,0 +1,97 @@
+packages/pakki/test/pakki-paginator-prefetch-and-mfm.test.ts
+  32400289cf13d657 1-383
+packages/frontend-shared/js/mfm-renderer.ts
+  32400289cf13d657 30,34-35,37-47,59-63,66,80-84,87,91-108
+packages/pakki/src/pages/shared/PakkiLoadMoreSentinel.ts
+  32400289cf13d657 16-17,68-81
+packages/frontend/src/components/MkPagination.vue
+  32400289cf13d657 40,70-71,182,188-189,194-195,258-309
+packages/frontend/src/utility/paginator.ts
+  32400289cf13d657 9-14,16-17,22-27,34-124,211-213,267-271,296,299-304,343-345,349-524,594,655,714-758,760-771,773-776,912,993,998-1000,1021,1026-1028,1041
+packages/pakki/src/mfm/mfm-context.ts
+  32400289cf13d657 132-133,135,145-154,164-173,178
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  32400289cf13d657 7-11,19,22-29,31,34-57,59-87,228-229,264-265,373-417,570,575,640-800,803,867,882,927,964-1014,1016-1018,1034-1038,1067-1068,1070,1196,1200-1202,1208,1230,1234,1237,1240,1243,1246,1291,1360,1363,1398-1399
+packages/frontend-shared/js/speculative-note-endpoints.ts
+  32400289cf13d657 1-60
+packages/frontend/test/unit/paginator.test.ts
+  32400289cf13d657 9,11,22,51-52,333-438,440-519
+packages/frontend/src/utility/route-warmup.ts
+  32400289cf13d657 6,54,58-62
+packages/frontend/src/utility/timeline-cache.ts
+  32400289cf13d657 20-21,24,90,205-214,901-905
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "07afbd70f28d32ddfe8139afa023e99bcba3c9c5",
+  "prompts": {
+    "32400289cf13d657": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a68a-2904-7d41-96ca-53d21882cc20",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1617,
+      "total_deletions": 104,
+      "accepted_lines": 1555,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/mfm/mfm-context.ts": {
+          "additions": 26,
+          "accepted_lines": 26
+        },
+        "packages/frontend/src/utility/route-warmup.ts": {
+          "additions": 8,
+          "deletions": 6,
+          "accepted_lines": 7
+        },
+        "packages/frontend-shared/js/mfm-renderer.ts": {
+          "additions": 49,
+          "deletions": 10,
+          "accepted_lines": 49
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 384,
+          "deletions": 27,
+          "accepted_lines": 365
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/pakki/test/pakki-paginator-prefetch-and-mfm.test.ts": {
+          "additions": 386,
+          "deletions": 3,
+          "accepted_lines": 383
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 411,
+          "deletions": 50,
+          "accepted_lines": 375
+        },
+        "packages/frontend-shared/js/speculative-note-endpoints.ts": {
+          "additions": 60,
+          "accepted_lines": 60
+        },
+        "packages/frontend/src/components/MkPagination.vue": {
+          "additions": 63,
+          "deletions": 4,
+          "accepted_lines": 61
+        },
+        "packages/frontend/test/unit/paginator.test.ts": {
+          "additions": 193,
+          "deletions": 3,
+          "accepted_lines": 192
+        },
+        "packages/pakki/src/pages/shared/PakkiLoadMoreSentinel.ts": {
+          "additions": 17,
+          "deletions": 1,
+          "accepted_lines": 17
+        }
+      }
+    }
+  }
+}
