@@ -327,7 +327,7 @@ describe('Paginator softReload and dispose', () => {
 			limit: 30,
 			canFetchDetection: 'limit',
 		});
-		await initialize(paginator, notes(100, 20).toReversed() as unknown as Misskey.entities.DriveFile[]);
+		await initialize(paginator, notes(100, 20).toReversed());
 		expect(paginator.canFetchOlder.value).toBe(false);
 	});
 

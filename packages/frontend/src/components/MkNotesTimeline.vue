@@ -64,12 +64,13 @@ const props = withDefaults(defineProps<MkPaginationOptions & {
 
 const virtualItems = computed(() => {
 	const raw = props.paginator.items.value;
-	if (!$i || ($i.hardMutedWords?.length ?? 0) === 0) {
+	const account = $i;
+	if (!account || (account.hardMutedWords?.length ?? 0) === 0) {
 		return [...raw];
 	}
 	return raw.filter((note) => {
 		const target = Misskey.note.isPureRenote(note) && note.renote != null ? note.renote : note;
-		return !checkNoteWordMute(target, $i, $i.hardMutedWords);
+		return !checkNoteWordMute(target, account, account.hardMutedWords);
 	});
 });
 const rowSeparators = computed(() => {

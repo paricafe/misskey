@@ -44,6 +44,7 @@ import { getPref, getStoreVal } from '@/runtime/preferences.js';
 import { getCurrentFullPath } from '@/runtime/router.js';
 import {
 	addCustomEmoji,
+	fetchCustomEmojisIfNeeded,
 	getAccount,
 	patchAccount,
 	refreshCurrentAccount,
@@ -1067,6 +1068,7 @@ export function createPakkiApiRuntime(): PakkiApiRuntime {
 				ensureStreamConnected();
 			}
 		},
+		fetchCustomEmojis: () => fetchCustomEmojisIfNeeded(),
 	};
 }
 

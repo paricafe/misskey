@@ -74,6 +74,7 @@ export type PakkiApiRuntime = {
 	connectChannel: (channel: string, params?: Record<string, unknown>) => PakkiChannelConnection;
 	subscribeNote: (noteId: string, onUpdate: (type: string, body: unknown) => void) => () => void;
 	sendStream?: (type: string, body?: Record<string, unknown>) => void;
+	fetchCustomEmojis?: () => Promise<Misskey.entities.EmojiSimple[]>;
 };
 
 let customRuntime: PakkiApiRuntime | null = null;

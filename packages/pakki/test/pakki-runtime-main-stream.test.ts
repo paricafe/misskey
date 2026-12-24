@@ -136,7 +136,7 @@ describe('Pakki main stream', () => {
 		expect(current.url).toContain('i=token-b');
 		current.open();
 		const id = current.mainId();
-		expect(current.sent).toHaveLength(1);
+		expect(current.sent.map(message => message.type)).toEqual(['connect', 'h']);
 		const event = { id, type: 'registryUpdated', body: { key: 'tabs', value: [] } };
 		stale?.({ data: JSON.stringify({ type: 'channel', body: event }) });
 		expect(updated).not.toHaveBeenCalled();
