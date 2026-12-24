@@ -398,6 +398,7 @@ export const usersQueryEndpoints = {
 				filesLimit: p.int({ minimum: 0, maximum: 30, default: 0 }),
 				includeFeatured: p.bool({ default: false }),
 				featuredLimit: p.int({ minimum: 0, maximum: 30, default: 10 }),
+				skipViewCount: p.bool({ default: false }),
 			}),
 		],
 	}, (ps, me, ctx, ext) => executeUserDetail(ps, me, ctx, ext)),

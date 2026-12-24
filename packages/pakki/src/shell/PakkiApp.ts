@@ -6,6 +6,7 @@
 import { Suspense, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider, PakkiShownRouteProvider } from '../core/host-context.js';
 import { PAKKI_LEFT_EDGE_SWIPE_PX, PAKKI_SWIPE_LOCK_PX, isPakkiDrawerOpen, pakkiPanDistance } from '../core/pakki-motion.js';
+import { cancelPakkiRouteOnHover, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
 import {
 	getPakkiReactRoutesVersion,
 	matchPakkiReactRoute,
@@ -39,7 +40,7 @@ import {
 import type { PakkiBridge, PakkiOverlayState } from '../core/types.js';
 import type { PakkiReactRouteMatch } from '../core/route-registry.js';
 import type { PakkiDrawerDragEventDetail } from './drawer-gesture.js';
-import type { ReactNode } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
@@ -142,6 +143,50 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
 	const prevPathRef = useRef(snapshot.fullPath);
 	const lastScrollContainerRef = useRef<HTMLElement | null>(null);
+	const hoveredPrefetchLinkRef = useRef<HTMLAnchorElement | null>(null);
+
+	const handlePrefetchPointerOver = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
+		const targetEl = resolveEventTargetElement(ev.target);
+		const link = targetEl?.closest<HTMLAnchorElement>('a[href^="/"]') ?? null;
+		if (!link || link.target) return;
+		if (hoveredPrefetchLinkRef.current === link) return;
+		const prevHref = hoveredPrefetchLinkRef.current?.getAttribute('href');
+		if (prevHref) cancelPakkiRouteOnHover(prevHref);
+		hoveredPrefetchLinkRef.current = link;
+		const href = link.getAttribute('href');
+		if (href) prefetchPakkiRouteOnHover(href);
+	}, []);
+
+	const handlePrefetchPointerOut = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
+		const currentLink = hoveredPrefetchLinkRef.current;
+		if (!currentLink) return;
+		const related = ev.relatedTarget;
+		if (related instanceof Node && currentLink.contains(related)) return;
+		const href = currentLink.getAttribute('href');
+		hoveredPrefetchLinkRef.current = null;
+		if (href) cancelPakkiRouteOnHover(href);
+	}, []);
+
+	const handlePrefetchPointerDownCapture = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
+		if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+		const targetEl = resolveEventTargetElement(ev.target);
+		if (!targetEl) return;
+		const link = targetEl.closest<HTMLAnchorElement>('a[href^="/"]');
+		if (link && !link.target) {
+			const href = link.getAttribute('href');
+			if (href) prefetchPakkiRoute(href);
+			return;
+		}
+		const noteCard = targetEl.closest<HTMLElement>('[data-pakki-note-open-id]');
+		if (
+			ev.pointerType === 'mouse'
+			&& noteCard
+			&& !targetEl.closest('a, button, [role="button"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"], input, textarea, select, summary, details, label, img, video, audio, figure, li, ul, [data-no-note-prefetch], [data-pakki-lightbox-source], [contenteditable="true"]')
+		) {
+			const noteOpenId = noteCard.dataset.pakkiNoteOpenId;
+			if (noteOpenId) prefetchPakkiRoute(`/notes/${noteOpenId}`);
+		}
+	}, []);
 
 	const setScrollContainerRef = useCallback((node: HTMLElement | null) => {
 		if (lastScrollContainerRef.current === node) return;
@@ -808,6 +853,9 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 				className: cx(shellStyles.viewportRoot, isChromelessView && shellStyles.chromelessRoot),
 				onClick: handleExternalLinkClick,
 				onClickCapture: !isChromelessView && snapshot.animation ? capturePakkiProfile : undefined,
+				onPointerOver: !isChromelessView ? handlePrefetchPointerOver : undefined,
+				onPointerOut: !isChromelessView ? handlePrefetchPointerOut : undefined,
+				onPointerDownCapture: !isChromelessView ? handlePrefetchPointerDownCapture : undefined,
 				'data-pakki-viewport': snapshot.viewport,
 				'data-pakki-chromeless': isChromelessView ? 'true' : undefined,
 				'data-pakki-drawer-open': isChromelessView ? undefined : (drawerOpen ? 'true' : 'false'),

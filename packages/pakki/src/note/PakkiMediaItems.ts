@@ -195,6 +195,7 @@ export function PakkiMediaImage({
 
 	return h('div', {
 		'data-pakki-lightbox-source': !hide && marker ? image.id : undefined,
+		'data-no-note-prefetch': 'true',
 		className: cx(
 			hide ? styles.imageHidden : styles.imageVisible,
 			image.isSensitive && highlightSensitive && styles.sensitiveBorder,
@@ -340,6 +341,7 @@ export function PakkiMediaVideo({
 		)
 		: h('div', {
 			className: styles.videoRoot,
+			'data-no-note-prefetch': 'true',
 			onClick: (ev: ReactMouseEvent<HTMLDivElement>) => onMediaClick?.(ev),
 		},
 		video.thumbnailUrl

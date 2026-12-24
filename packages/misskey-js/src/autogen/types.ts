@@ -38963,6 +38963,8 @@ export interface operations {
                     includeFeatured?: boolean;
                     /** @default 10 */
                     featuredLimit?: number;
+                    /** @default false */
+                    skipViewCount?: boolean;
                 };
             };
         };

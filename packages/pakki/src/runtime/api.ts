@@ -26,6 +26,7 @@ import type { PakkiApiRequestOptions, PakkiApiRuntime, PakkiChannelConnection, P
 import type { PakkiNoteUpdatedEvent, PakkiStoredUser } from '@/core/entity-store.js';
 import {
 	PakkiUploadAbortedError,
+	pakkiIntentPrefetchStore,
 } from '@/core/api-client.js';
 import { getDirectMessageOtherIds, isDirectMessageNote, makeDirectConversationPath } from '@/pages/chat/pakki-chat-route.js';
 import { getReadStateKeyForOtherIds, handleReadAllDirectMessagesEvent, markFederatedDmUnread } from '@/pages/chat/pakki-chat-types.js';
@@ -110,6 +111,24 @@ function autoIngestValue(value: unknown, depth = 0): void {
 }
 
 const pakkiReadDeduplicator = new InFlightRequestDeduplicator();
+let lastIntentSessionAccountId: string | null = null;
+let unsubscribeIntentSession: (() => void) | null = null;
+
+function ensureIntentSessionListener(): void {
+	if (unsubscribeIntentSession) return;
+	lastIntentSessionAccountId = getAccount()?.id ?? null;
+	if (typeof subscribeSession === 'function') {
+		unsubscribeIntentSession = subscribeSession(() => {
+			const nextAccountId = getAccount()?.id ?? null;
+			if (nextAccountId !== lastIntentSessionAccountId) {
+				lastIntentSessionAccountId = nextAccountId;
+				pakkiIntentPrefetchStore.clear();
+				pakkiReadDeduplicator.clear();
+			}
+		});
+	}
+}
+
 let pendingPakkiForegroundApiCount = 0;
 const foregroundApiCountListeners = new Set<() => void>();
 
@@ -146,6 +165,7 @@ export async function pakkiApi<T = unknown>(
 	if (endpoint.includes('://')) {
 		throw new Error('invalid endpoint');
 	}
+	ensureIntentSessionListener();
 	const account = getAccount();
 	if (options?.expectedAccountId && account?.id !== options.expectedAccountId) {
 		throw new PakkiApiError(0, { code: 'ACCOUNT_CHANGED', message: 'Active account changed' });
@@ -158,6 +178,10 @@ export async function pakkiApi<T = unknown>(
 
 	const bodyText = JSON.stringify(body);
 	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
+	if (!isReadOnly) {
+		pakkiIntentPrefetchStore.clear();
+		pakkiReadDeduplicator.clear();
+	}
 	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackForeground = options?.silent !== true && !isBackground;
 

@@ -3,6 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { host as localHost } from '@@/js/config.js';
+import {
+	buildNoteIntentCacheKey,
+	buildUserIntentCacheKey,
+	canRunIntentDataPrefetch,
+	isSameIntentPathname,
+	parseIntentPrefetchTarget,
+} from '@@/js/intent-data-prefetch.js';
 import {
 	createApiBusyMonitor,
 	createUserActivityMonitor,
@@ -17,8 +25,13 @@ import type {
 	WarmupScheduler,
 	WarmupTaskSpec,
 } from '@@/js/warmup-scheduler.js';
+import type * as Misskey from 'misskey-js';
+import { normalizeAsciiHost } from '../mfm/instance-info.js';
 import { getPendingPakkiForegroundApiCount, subscribePakkiForegroundApiCount } from '../runtime/api.js';
+import { getAccount } from '../runtime/session.js';
 import { extractLazyRoutePreloaders } from '../pages/shared/lazy-route.js';
+import { pakkiApi, pakkiIntentPrefetchStore } from './api-client.js';
+import { subscribePakkiNoteDeleted } from './entity-store.js';
 import { matchPakkiReactRoute } from './route-registry.js';
 
 const EXCLUDED_IDLE_ROUTE_PREFIXES = [
@@ -38,6 +51,7 @@ let activeScheduler: WarmupScheduler | null = null;
 let activeUserActivity: UserActivityMonitor | null = null;
 let activeApiBusy: ApiBusyMonitor | null = null;
 let unsubscribeApiCount: (() => void) | null = null;
+let unsubscribeNoteDeleted: (() => void) | null = null;
 let bootManaged = false;
 
 function mapLegacyPriority(priority: 0 | 1 | 2): Exclude<WarmupPriority, 0> {
@@ -58,6 +72,11 @@ function getScheduler(): WarmupScheduler {
 	unsubscribeApiCount = subscribePakkiForegroundApiCount(() => {
 		activeApiBusy?.notifyCountChanged();
 	});
+	if (!unsubscribeNoteDeleted && typeof subscribePakkiNoteDeleted === 'function') {
+		unsubscribeNoteDeleted = subscribePakkiNoteDeleted(() => {
+			pakkiIntentPrefetchStore.clear();
+		});
+	}
 	activeScheduler = createWarmupScheduler({
 		initialDelayMs: 1500,
 		defaultInterTaskDelayMs: 100,
@@ -92,8 +111,120 @@ function resolvePakkiRouteLoaders(fullPath: string): { id: string; loaders: Arra
 	return { id: matched.entry.id, loaders };
 }
 
+function normalizePakkiIntentHost(rawHost: string | null): string | null {
+	if (!rawHost) return null;
+	const ascii = normalizeAsciiHost(rawHost);
+	if (!ascii) return null;
+	const localAscii = normalizeAsciiHost(localHost);
+	if (localAscii && ascii === localAscii) return null;
+	return ascii;
+}
+
+function buildPakkiIntentDataSpec(fullPath: string): {
+	taskId: string;
+	run: () => Promise<void>;
+} | null {
+	if (!fullPath) return null;
+	const target = parseIntentPrefetchTarget(fullPath);
+	if (!target) return null;
+	const accountId = getAccount()?.id ?? null;
+
+	if (target.kind === 'note') {
+		const cacheKey = buildNoteIntentCacheKey(accountId, target.noteId, target.forceClips);
+		return {
+			taskId: `intent:data:note:${accountId ?? 'guest'}:${target.noteId}:${target.forceClips ? '1' : '0'}`,
+			run: async () => {
+				if (isSameIntentPathname(fullPath) || !canRunIntentDataPrefetch()) return;
+				await pakkiIntentPrefetchStore.prefetch(cacheKey, () => pakkiApi<Misskey.Endpoints['notes/detail']['res']>(
+					'notes/detail',
+					{ noteId: target.noteId, forceClips: target.forceClips },
+					undefined,
+					undefined,
+					{ silent: true, deferIngest: true },
+				)).catch(() => {});
+			},
+		};
+	}
+
+	const normalizedHost = normalizePakkiIntentHost(target.host);
+	const cacheKey = buildUserIntentCacheKey(accountId, target.username, normalizedHost, 10, 0);
+	return {
+		taskId: `intent:data:user:${accountId ?? 'guest'}:${target.username.toLowerCase()}@${normalizedHost ?? ''}`,
+		run: async () => {
+			if (isSameIntentPathname(fullPath) || !canRunIntentDataPrefetch()) return;
+			await pakkiIntentPrefetchStore.prefetch(cacheKey, () => pakkiApi<Misskey.Endpoints['users/detail']['res']>(
+				'users/detail',
+				{ username: target.username, host: normalizedHost, notesLimit: 10, filesLimit: 0, skipViewCount: true },
+				undefined,
+				undefined,
+				{ silent: true },
+			)).catch(() => {});
+		},
+	};
+}
+
+function resolvePakkiIntentDataSpec(fullPath: string): {
+	taskId: string;
+	run: () => Promise<void>;
+} | null {
+	if (!fullPath || isSameIntentPathname(fullPath)) return null;
+	return buildPakkiIntentDataSpec(fullPath);
+}
+
+export function fetchPakkiNoteDetailWithIntent(
+	params: { noteId: string; forceClips: boolean },
+	options?: { bypassIntentCache?: boolean },
+): Promise<Misskey.Endpoints['notes/detail']['res']> {
+	const key = buildNoteIntentCacheKey(getAccount()?.id ?? null, params.noteId, params.forceClips);
+	return pakkiIntentPrefetchStore.consumeOrFetch(
+		key,
+		() => pakkiApi<Misskey.Endpoints['notes/detail']['res']>(
+			'notes/detail',
+			{ noteId: params.noteId, forceClips: params.forceClips },
+			undefined,
+			undefined,
+			{ deferIngest: true },
+		),
+		{ bypassCache: options?.bypassIntentCache },
+	);
+}
+
+export function fetchPakkiUserDetailWithIntent(
+	params: { username: string; host: string | null; notesLimit: number; filesLimit: number },
+	options?: { bypassIntentCache?: boolean },
+): Promise<Misskey.Endpoints['users/detail']['res']> {
+	const accountId = getAccount()?.id ?? null;
+	const key = buildUserIntentCacheKey(accountId, params.username, params.host, params.notesLimit, params.filesLimit);
+	return pakkiIntentPrefetchStore.consumeOrFetch(
+		key,
+		() => pakkiApi<Misskey.Endpoints['users/detail']['res']>('users/detail', params),
+		{
+			bypassCache: options?.bypassIntentCache,
+			onPrefetchConsumed: (value) => {
+				if (value?.user?.host === null && value.user.id !== accountId) {
+					void pakkiApi('users/show', { userId: value.user.id }, undefined, undefined, {
+						silent: true,
+						priority: 'low',
+					}).catch(() => {});
+				}
+			},
+		},
+	);
+}
+
 export function prefetchPakkiRoute(fullPath: string): void {
 	if (!fullPath || !fullPath.startsWith('/')) return;
+	if (canRunIntentDataPrefetch()) {
+		const dataSpec = resolvePakkiIntentDataSpec(fullPath);
+		if (dataSpec) {
+			void getScheduler().prefetchOnPress(dataSpec.taskId, {
+				group: 'intent:data',
+				mode: 'repeatable',
+				resource: 'network',
+				run: dataSpec.run,
+			});
+		}
+	}
 	const resolved = resolvePakkiRouteLoaders(fullPath);
 	if (!resolved) return;
 	const scheduler = getScheduler();
@@ -111,6 +242,17 @@ export function prefetchPakkiRoute(fullPath: string): void {
 
 export function prefetchPakkiRouteOnHover(fullPath: string): void {
 	if (!fullPath || !fullPath.startsWith('/')) return;
+	if (canRunIntentDataPrefetch()) {
+		const dataSpec = resolvePakkiIntentDataSpec(fullPath);
+		if (dataSpec) {
+			getScheduler().prefetchOnHover(dataSpec.taskId, {
+				group: 'intent:data',
+				mode: 'repeatable',
+				resource: 'network',
+				run: dataSpec.run,
+			}, 120);
+		}
+	}
 	const resolved = resolvePakkiRouteLoaders(fullPath);
 	if (!resolved) return;
 	const scheduler = getScheduler();
@@ -124,6 +266,13 @@ export function prefetchPakkiRouteOnHover(fullPath: string): void {
 			},
 		}, 80);
 	});
+}
+
+export function cancelPakkiRouteOnHover(fullPath: string): void {
+	if (!fullPath || !fullPath.startsWith('/')) return;
+	const dataSpec = buildPakkiIntentDataSpec(fullPath);
+	if (!dataSpec) return;
+	activeScheduler?.cancelHover(dataSpec.taskId);
 }
 
 export function enqueuePakkiRouteWarmup(fullPath: string, priority: 0 | 1 | 2 = 1): void {
@@ -235,6 +384,8 @@ export function isPakkiBootManaged(): boolean {
 
 export function disposePakkiWarmup(): void {
 	bootManaged = false;
+	unsubscribeNoteDeleted?.();
+	unsubscribeNoteDeleted = null;
 	unsubscribeApiCount?.();
 	unsubscribeApiCount = null;
 	activeApiBusy?.dispose();

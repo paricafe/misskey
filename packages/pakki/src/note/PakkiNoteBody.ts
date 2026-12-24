@@ -160,6 +160,7 @@ export function PakkiNoteBody({
 		h('div', {
 			className: cx(!mock && ctrl.noteCtx?.noteClickToOpen && styles.noteClickToOpen),
 			'data-pakki-note-body': '',
+			'data-pakki-note-open-id': !mock && ctrl.noteCtx?.noteClickToOpen ? ctrl.appearNote.id : undefined,
 			'data-telemetry-region': 'timeline-item',
 			onClick: ctrl.handleNoteClickToOpen,
 		},

@@ -61,6 +61,7 @@ import MkNotesTimeline from '@/components/MkNotesTimeline.vue';
 import MkRemoteCaution from '@/components/MkRemoteCaution.vue';
 import MkButton from '@/components/MkButton.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { fetchClassicNoteDetailWithIntent } from '@/utility/route-warmup.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { dateString } from '@/filters/date.js';
@@ -221,7 +222,7 @@ function fetchNote() {
 	note.value = previewNote;
 	fetchNotePending = true;
 
-	misskeyApi('notes/detail', {
+	fetchClassicNoteDetailWithIntent({
 		noteId: targetId,
 	}).then(res => {
 		if (token !== fetchNoteToken) return;

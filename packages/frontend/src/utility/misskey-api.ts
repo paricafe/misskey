@@ -23,12 +23,14 @@ import {
 	parseJsonResponseSafe,
 	resolveMisskeyApiTimeoutMs,
 } from '@@/js/network.js';
+import { classicIntentPrefetchStore, registerClassicReadInvalidator } from '@/utility/intent-prefetch-store.js';
 import { ingestClassicUsersFromPayload } from '@/cache.js';
 import { $i } from '@/i.js';
 
 export const pendingApiRequestsCount = ref(0);
 
 const readDeduplicator = new InFlightRequestDeduplicator();
+registerClassicReadInvalidator(() => readDeduplicator.clear());
 
 export type MisskeyApiRequestOptions = {
 	priority?: 'high' | 'low' | 'auto';
@@ -58,6 +60,10 @@ export function misskeyApi<
 
 	const bodyText = JSON.stringify(payload);
 	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
+	if (!isReadOnly) {
+		classicIntentPrefetchStore.clear();
+		readDeduplicator.clear();
+	}
 	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackPending = options?.silent !== true && !isBackground;
 

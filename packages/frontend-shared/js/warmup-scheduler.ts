@@ -51,6 +51,7 @@ export type WarmupScheduler = {
 		id: string,
 		spec?: Omit<WarmupTaskSpec, 'id' | 'lane' | 'priority'>,
 	) => Promise<void>;
+	cancelHover: (id: string) => void;
 	cancel: (id: string) => void;
 	cancelGroup: (groupPrefix: string) => void;
 	armBootGate: (fallbackTimeoutMs?: number) => void;
@@ -927,6 +928,17 @@ export function createWarmupScheduler(options: WarmupSchedulerOptions = {}): War
 			const waiter = resolveQueuedPromise(target);
 			scheduleAll();
 			return target.inFlight ?? waiter;
+		},
+
+		cancelHover(id) {
+			if (!id) return;
+			clearHoverTimer(id);
+			const rec = tasks.get(id);
+			if (rec && rec.status === 'queued' && rec.lane === 'intent' && !rec.directPress) {
+				tasks.delete(id);
+				rec.controller.abort();
+				settleQueuedWaiter(rec);
+			}
 		},
 
 		cancel(id) {

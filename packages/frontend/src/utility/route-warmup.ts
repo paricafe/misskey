@@ -4,6 +4,15 @@
  */
 
 import { isRef, watch } from 'vue';
+import * as Misskey from 'misskey-js';
+import { host as localHost } from '@@/js/config.js';
+import {
+	buildNoteIntentCacheKey,
+	buildUserIntentCacheKey,
+	canRunIntentDataPrefetch,
+	isSameIntentPathname,
+	parseIntentPrefetchTarget,
+} from '@@/js/intent-data-prefetch.js';
 import {
 	createApiBusyMonitor,
 	createUserActivityMonitor,
@@ -19,7 +28,14 @@ import type {
 	WarmupTaskSpec,
 } from '@@/js/warmup-scheduler.js';
 import type { PathResolvedResult } from '@/lib/nirax.js';
-import { pendingApiRequestsCount } from '@/utility/misskey-api.js';
+import { getCachedUserDetailed } from '@/cache.js';
+import { globalEvents } from '@/events.js';
+import { $i } from '@/i.js';
+import { classicIntentPrefetchStore, clearClassicIntentAndInflightReads } from '@/utility/intent-prefetch-store.js';
+import {
+	misskeyApi,
+	pendingApiRequestsCount,
+} from '@/utility/misskey-api.js';
 
 const EXCLUDED_IDLE_PREFIXES = [
 	'/admin',
@@ -40,6 +56,7 @@ let activeScheduler: WarmupScheduler | null = null;
 let activeUserActivity: UserActivityMonitor | null = null;
 let activeApiBusy: ApiBusyMonitor | null = null;
 let stopPendingApiWatch: (() => void) | null = null;
+let detachNoteDeletedListener: (() => void) | null = null;
 
 function mapLegacyPriority(priority: 0 | 1 | 2): Exclude<WarmupPriority, 0> {
 	if (priority === 0) return 1;
@@ -60,6 +77,15 @@ function getScheduler(): WarmupScheduler {
 		stopPendingApiWatch = watch(pendingApiRequestsCount, () => {
 			activeApiBusy?.notifyCountChanged();
 		}, { flush: 'sync' });
+	}
+	if (!detachNoteDeletedListener && typeof globalEvents?.on === 'function') {
+		const onNoteDeleted = () => {
+			clearClassicIntentAndInflightReads();
+		};
+		globalEvents.on('noteDeleted', onNoteDeleted);
+		detachNoteDeletedListener = () => {
+			globalEvents.off('noteDeleted', onNoteDeleted);
+		};
 	}
 	activeScheduler = createWarmupScheduler({
 		initialDelayMs: 1500,
@@ -99,7 +125,130 @@ export function isExcludedFromFrontendIdleWarmup(fullPath: string): boolean {
 	return EXCLUDED_IDLE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
-export function prefetchResolvedRoute(resolved: PathResolvedResult | null | undefined): void {
+function buildClassicIntentTaskIdAndFetcher(fullPath: string): {
+	taskId: string;
+	run: () => Promise<void>;
+} | null {
+	if (!fullPath) return null;
+	const target = parseIntentPrefetchTarget(fullPath);
+	if (!target) return null;
+	const accountId = $i?.id ?? null;
+
+	if (target.kind === 'note') {
+		const cacheKey = buildNoteIntentCacheKey(accountId, target.noteId, false);
+		return {
+			taskId: `intent:data:note:${accountId ?? 'guest'}:${target.noteId}:0`,
+			run: async () => {
+				if (isSameIntentPathname(fullPath) || !canRunIntentDataPrefetch()) return;
+				await classicIntentPrefetchStore.prefetch(cacheKey, () => misskeyApi('notes/detail', {
+					noteId: target.noteId,
+				}, undefined, undefined, { silent: true })).catch(() => {});
+			},
+		};
+	}
+
+	const isLocal = target.host == null || target.host.toLowerCase() === localHost.toLowerCase();
+	const normalizedHost = isLocal ? null : target.host;
+	const isSelf = isLocal && $i != null && $i.username.toLowerCase() === target.username.toLowerCase();
+	const hasCachedDetailed = isSelf || getCachedUserDetailed(target.username, normalizedHost) != null;
+	const needSeedFeeds = target.tab !== 'notes' && !hasCachedDetailed;
+	const notesLimit = needSeedFeeds ? 10 : 0;
+	const filesLimit = needSeedFeeds && typeof window !== 'undefined' && window.innerWidth >= 1000 ? 10 : 0;
+	const cacheKey = buildUserIntentCacheKey(accountId, target.username, normalizedHost, notesLimit, filesLimit);
+	return {
+		taskId: `intent:data:user:${accountId ?? 'guest'}:${target.username.toLowerCase()}@${normalizedHost?.toLowerCase() ?? ''}:${notesLimit}:${filesLimit}`,
+		run: async () => {
+			if (isSameIntentPathname(fullPath) || !canRunIntentDataPrefetch()) return;
+			await classicIntentPrefetchStore.prefetch(cacheKey, () => misskeyApi('users/detail', {
+				username: target.username,
+				host: normalizedHost,
+				notesLimit,
+				filesLimit,
+				skipViewCount: true,
+			}, undefined, undefined, { silent: true })).catch(() => {});
+		},
+	};
+}
+
+function resolveClassicIntentDataSpec(fullPath: string): {
+	taskId: string;
+	run: () => Promise<void>;
+} | null {
+	if (!fullPath || isSameIntentPathname(fullPath)) return null;
+	return buildClassicIntentTaskIdAndFetcher(fullPath);
+}
+
+export function fetchClassicNoteDetailWithIntent(
+	params: { noteId: string; forceClips?: boolean },
+	options?: { bypassIntentCache?: boolean },
+): Promise<Misskey.Endpoints['notes/detail']['res']> {
+	const forceClips = Boolean(params.forceClips);
+	const key = buildNoteIntentCacheKey($i?.id ?? null, params.noteId, forceClips);
+	return classicIntentPrefetchStore.consumeOrFetch(
+		key,
+		() => misskeyApi('notes/detail', {
+			noteId: params.noteId,
+			...(forceClips ? { forceClips: true } : {}),
+		}),
+		{ bypassCache: options?.bypassIntentCache },
+	);
+}
+
+export function fetchClassicUserDetailWithIntent(
+	params: { username: string; host: string | null; notesLimit: number; filesLimit: number },
+	options?: { bypassIntentCache?: boolean },
+): Promise<Misskey.Endpoints['users/detail']['res']> {
+	const accountId = $i?.id ?? null;
+	const key = buildUserIntentCacheKey(accountId, params.username, params.host, params.notesLimit, params.filesLimit);
+	return classicIntentPrefetchStore.consumeOrFetch(
+		key,
+		() => misskeyApi('users/detail', params),
+		{
+			bypassCache: options?.bypassIntentCache,
+			onPrefetchConsumed: (value) => {
+				if (value?.user?.host === null && value.user.id !== accountId) {
+					void misskeyApi('users/show', { userId: value.user.id }, undefined, undefined, {
+						silent: true,
+						priority: 'low',
+					}).catch(() => {});
+				}
+			},
+		},
+	);
+}
+
+export function prefetchClassicRouteDataOnHover(fullPath: string): void {
+	if (!canRunIntentDataPrefetch()) return;
+	const spec = resolveClassicIntentDataSpec(fullPath);
+	if (!spec) return;
+	getScheduler().prefetchOnHover(spec.taskId, {
+		group: 'intent:data',
+		mode: 'repeatable',
+		resource: 'network',
+		run: spec.run,
+	}, 120);
+}
+
+export function cancelClassicRouteDataHover(fullPath: string): void {
+	const spec = buildClassicIntentTaskIdAndFetcher(fullPath);
+	if (!spec) return;
+	activeScheduler?.cancelHover(spec.taskId);
+}
+
+export function prefetchClassicRouteDataOnPress(fullPath: string): void {
+	if (!canRunIntentDataPrefetch()) return;
+	const spec = resolveClassicIntentDataSpec(fullPath);
+	if (!spec) return;
+	void getScheduler().prefetchOnPress(spec.taskId, {
+		group: 'intent:data',
+		mode: 'repeatable',
+		resource: 'network',
+		run: spec.run,
+	});
+}
+
+export function prefetchResolvedRoute(resolved: PathResolvedResult | null | undefined, fullPath?: string): void {
+	if (fullPath) prefetchClassicRouteDataOnPress(fullPath);
 	const loaders = collectResolvedRouteLoaders(resolved);
 	if (loaders.length === 0) return;
 	const scheduler = getScheduler();
@@ -115,7 +264,8 @@ export function prefetchResolvedRoute(resolved: PathResolvedResult | null | unde
 	}
 }
 
-export function prefetchResolvedRouteOnHover(resolved: PathResolvedResult | null | undefined): void {
+export function prefetchResolvedRouteOnHover(resolved: PathResolvedResult | null | undefined, fullPath?: string): void {
+	if (fullPath) prefetchClassicRouteDataOnHover(fullPath);
 	const loaders = collectResolvedRouteLoaders(resolved);
 	if (loaders.length === 0) return;
 	const scheduler = getScheduler();
@@ -129,6 +279,11 @@ export function prefetchResolvedRouteOnHover(resolved: PathResolvedResult | null
 			},
 		}, 80);
 	}
+}
+
+export function cancelResolvedRouteHover(fullPath: string): void {
+	if (!fullPath || !fullPath.startsWith('/')) return;
+	cancelClassicRouteDataHover(fullPath);
 }
 
 export function enqueueResolvedRouteWarmup(
@@ -238,6 +393,8 @@ export function isFrontendBootSettled(): boolean {
 }
 
 export function disposeFrontendWarmup(): void {
+	detachNoteDeletedListener?.();
+	detachNoteDeletedListener = null;
 	stopPendingApiWatch?.();
 	stopPendingApiWatch = null;
 	activeApiBusy?.dispose();

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as Misskey from 'misskey-js';
 import { host as localHost } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
+import { fetchPakkiUserDetailWithIntent } from '../../core/pakki-warmup.js';
 import { findPakkiUserByAcct, getPakkiTimelineCacheVersion, ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -218,7 +219,7 @@ export function usePakkiUserLoader(
 		}
 	}, [initialContextUser]);
 
-	const fetchUser = useCallback(async (opts?: { preserveExisting?: boolean }): Promise<void> => {
+	const fetchUser = useCallback(async (opts?: { preserveExisting?: boolean; bypassIntentCache?: boolean }): Promise<void> => {
 		const gen = ++requestGenRef.current;
 		if (!parsedAcct.username) {
 			setUserState(null);
@@ -249,11 +250,13 @@ export function usePakkiUserLoader(
 			let res: Misskey.entities.UserDetailed;
 			let fetchedNotes: Misskey.entities.Note[] | null = null;
 			if (!opts?.preserveExisting && !hydrated && includeInitialNotesRef.current) {
-				const detail = await pakkiApi<Misskey.Endpoints['users/detail']['res']>('users/detail', {
+				const detail = await fetchPakkiUserDetailWithIntent({
 					username: parsedAcct.username,
 					host: normalizedHost,
 					notesLimit: 10,
 					filesLimit: 0,
+				}, {
+					bypassIntentCache: opts?.bypassIntentCache,
 				});
 				res = detail.user;
 				fetchedNotes = detail.notes;
@@ -323,7 +326,7 @@ export function usePakkiUserLoader(
 	}, []);
 
 	const retry = useCallback(() => {
-		void fetchUser();
+		void fetchUser({ bypassIntentCache: true });
 	}, [fetchUser]);
 
 	const refresh = useCallback(async () => {

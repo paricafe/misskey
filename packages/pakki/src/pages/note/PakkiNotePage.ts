@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { host as configHost } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { pakkiApi } from '../../core/api-client.js';
+import { fetchPakkiNoteDetailWithIntent } from '../../core/pakki-warmup.js';
 import {
 	getPakkiNote,
 	ingestPakkiNotes,
@@ -264,7 +265,7 @@ function PakkiNotePageInner({
 		}
 	}, [startClipsFetch, startRawConversationFetch]);
 
-	const loadNote = useCallback(async () => {
+	const loadNote = useCallback(async (opts?: { bypassIntentCache?: boolean }) => {
 		const gen = ++requestGenRef.current;
 		setShowPrev(false);
 		setShowNext(false);
@@ -294,12 +295,9 @@ function PakkiNotePageInner({
 		const preRenoteVersion = preAppearId ? getPakkiRenoteMutationVersion(preAppearId) : 0;
 
 		try {
-			const res = await pakkiApi<Misskey.Endpoints['notes/detail']['res']>(
-				'notes/detail',
+			const res = await fetchPakkiNoteDetailWithIntent(
 				{ noteId, forceClips: resolvedInitialTab === 'clips' },
-				undefined,
-				undefined,
-				{ deferIngest: true },
+				opts,
 			);
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
 			ingestPakkiNotes([
@@ -567,7 +565,7 @@ function PakkiNotePageInner({
 					rounded: true,
 					primary: true,
 					inline: true,
-					onClick: () => { void loadNote(); },
+					onClick: () => { void loadNote({ bypassIntentCache: true }); },
 				}, pakkiI18n.ts.retry),
 			);
 		}

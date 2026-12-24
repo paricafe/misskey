@@ -142,7 +142,7 @@ export function PakkiPoll({
 		setShowResult((prev) => (prev ? prev : !multiple));
 	}, [closed, isVoted, localChoices, multiple, noteCtx, noteId, onVote, readOnly]);
 
-	return h('div', { className: cx((closed || isVoted) && styles.done) },
+	return h('div', { 'data-no-note-prefetch': 'true', className: cx((closed || isVoted) && styles.done) },
 		h('ul', { className: styles.choices },
 			localChoices.map((choice, i) => {
 				const ratio = showResult && total > 0 ? Math.max(0, Math.min(1, choice.votes / total)) : 0;

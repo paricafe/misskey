@@ -57,6 +57,7 @@ import * as Misskey from 'misskey-js';
 import { acct as getAcct } from '@@/js/user.js';
 import { host as localHost } from '@@/js/config.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { fetchClassicUserDetailWithIntent } from '@/utility/route-warmup.js';
 import { useRouter } from '@/router.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
@@ -225,7 +226,7 @@ function fetchUser(options?: { background?: boolean }): void {
 	}
 
 	fetchUserPending = true;
-	misskeyApi('users/detail', {
+	fetchClassicUserDetailWithIntent({
 		username,
 		host: normalizedHost,
 		notesLimit: needSeedFeeds ? 10 : 0,

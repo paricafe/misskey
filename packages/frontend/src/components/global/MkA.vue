@@ -9,6 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	:href="to"
 	:class="active ? activeClass : null"
 	@pointerenter="onPrefetchHover"
+	@pointerleave="onPrefetchLeave"
 	@pointerdown="onPrefetchPress"
 	@click="nav"
 	@contextmenu.prevent.stop="onContextmenu"
@@ -26,7 +27,7 @@ import { computed, inject, useTemplateRef } from 'vue';
 import { url } from '@@/js/config.js';
 import * as os from '@/os.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
-import { prefetchResolvedRoute, prefetchResolvedRouteOnHover } from '@/utility/route-warmup.js';
+import { cancelResolvedRouteHover, prefetchResolvedRoute, prefetchResolvedRouteOnHover } from '@/utility/route-warmup.js';
 import { i18n } from '@/i18n.js';
 import { useRouter } from '@/router.js';
 
@@ -98,12 +99,18 @@ function openWindow() {
 
 function onPrefetchHover() {
 	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
-	prefetchResolvedRouteOnHover(router.resolve(props.to));
+	prefetchResolvedRouteOnHover(router.resolve(props.to), props.to);
 }
 
-function onPrefetchPress() {
+function onPrefetchLeave() {
 	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
-	prefetchResolvedRoute(router.resolve(props.to));
+	cancelResolvedRouteHover(props.to);
+}
+
+function onPrefetchPress(ev: PointerEvent) {
+	if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
+	prefetchResolvedRoute(router.resolve(props.to), props.to);
 }
 
 function nav(ev: PointerEvent) {

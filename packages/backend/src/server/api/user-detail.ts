@@ -43,6 +43,7 @@ export type UserDetailParams = ({ userId: string } | { username: string }) & {
 	filesLimit: number;
 	includeFeatured: boolean;
 	featuredLimit: number;
+	skipViewCount?: boolean;
 };
 
 export type UserDetailErrors = {
@@ -319,7 +320,7 @@ export async function executeUserDetail(
 		throw new ApiError(ext.errors.noSuchUser);
 	}
 
-	if (user.host == null) {
+	if (!ps.skipViewCount && user.host == null) {
 		if (me == null && ext.ip != null) {
 			ctx.perUserPvChart.commitByVisitor(user, ext.ip);
 		} else if (me && me.id !== user.id) {

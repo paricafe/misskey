@@ -54,7 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkAvatar :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="appearNote.user" :link="!mock" :preview="!mock"/>
 		<div :class="$style.main">
 			<MkNoteHeader :note="appearNote" :mini="true"/>
-			<div :class="[{ [$style.noteClickToOpen]: !props.mock && prefer.s.noteClickToOpen }]" @click.stop="prefer.s.noteClickToOpen ? noteClickToOpen(appearNote.id, $event) : undefined">
+			<div :class="[{ [$style.noteClickToOpen]: !props.mock && prefer.s.noteClickToOpen }]" @pointerdown="onNoteCardPointerDown" @click.stop="prefer.s.noteClickToOpen ? noteClickToOpen(appearNote.id, $event) : undefined">
 				<div style="container-type: inline-size;">
 					<p v-if="appearNote.cw != null" :class="$style.cw">
 						<Mfm
@@ -95,11 +95,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 								</div>
 							</div>
 						</div>
-						<div v-if="appearNote.files && appearNote.files.length > 0" style="margin-top: 8px;">
+						<div v-if="appearNote.files && appearNote.files.length > 0" data-no-note-prefetch style="margin-top: 8px;">
 							<MkMediaList ref="galleryEl" :mediaList="appearNote.files" :user="appearNote.user" @click.stop/>
 						</div>
 						<MkPoll
 							v-if="appearNote.poll"
+							data-no-note-prefetch
 							:noteId="appearNote.id"
 							:multiple="appearNote.poll.multiple"
 							:expiresAt="appearNote.poll.expiresAt"
@@ -221,6 +222,7 @@ import { focusPrev, focusNext } from '@/utility/focus.js';
 import number from '@/filters/number.js';
 import { DI } from '@/di.js';
 import { useRouter } from '@/router';
+import { prefetchResolvedRoute } from '@/utility/route-warmup.js';
 
 import MkNoteSub from '@/components/MkNoteSub.vue';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
@@ -353,6 +355,17 @@ function emitUpdReaction(emoji: string, delta: number) {
 	} else if (delta > 0) {
 		emit('reaction', emoji);
 	}
+}
+
+function onNoteCardPointerDown(ev: PointerEvent) {
+	if (props.mock || !prefer.s.noteClickToOpen) return;
+	if (ev.pointerType !== 'mouse' || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+	if (
+		ev.target instanceof Element
+		&& ev.target.closest('a, button, [role="button"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"], input, textarea, select, summary, details, label, img, video, audio, figure, li, ul, [data-no-note-prefetch], [contenteditable="true"]') != null
+	) return;
+	const path = `/notes/${appearNote.value.id}`;
+	prefetchResolvedRoute(router.resolve(path), path);
 }
 
 function noteClickToOpen(id: string, ev: MouseEvent) {

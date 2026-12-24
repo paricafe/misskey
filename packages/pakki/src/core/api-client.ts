@@ -5,6 +5,7 @@
 
 import * as Misskey from 'misskey-js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { createIntentDataPrefetchStore } from '@@/js/intent-data-prefetch.js';
 import {
 	fetchWithRetry,
 	isBackgroundMisskeyEndpoint,
@@ -15,6 +16,8 @@ import {
 } from '@@/js/network.js';
 import { pakkiStorage } from './storage.js';
 import type { Channels, IStream } from 'misskey-js';
+
+export const pakkiIntentPrefetchStore = createIntentDataPrefetchStore();
 
 export type PakkiChannelConnection = {
 	on: (event: string, cb: (payload: unknown) => void) => void;
@@ -363,6 +366,7 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 
 export function setPakkiApiRuntime(runtime: PakkiApiRuntime | null): void {
 	customRuntime = runtime;
+	pakkiIntentPrefetchStore.clear();
 }
 
 export function getPakkiApiRuntime(): PakkiApiRuntime {
@@ -376,6 +380,7 @@ export function getPakkiApiRuntime(): PakkiApiRuntime {
 export function resetPakkiApiRuntime(): void {
 	customRuntime = null;
 	fallbackRuntime = null;
+	pakkiIntentPrefetchStore.clear();
 	disposeFallbackStream();
 	for (const fn of [...runtimeResetListeners]) {
 		fn();
@@ -389,6 +394,9 @@ export function pakkiApi<T = unknown>(
 	tokenOverride?: string | null,
 	options?: PakkiApiRequestOptions,
 ): Promise<T> {
+	if (!isIdempotentMisskeyReadEndpoint(endpoint)) {
+		pakkiIntentPrefetchStore.clear();
+	}
 	const runtime = getPakkiApiRuntime();
 	if (options !== undefined) {
 		return runtime.request<T>(endpoint, params, signal, tokenOverride, options);
