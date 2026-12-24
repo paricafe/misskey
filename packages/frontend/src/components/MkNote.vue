@@ -14,6 +14,7 @@ import { markBootPhase } from '@@/js/telemetry/index.js';
 import type * as Misskey from 'misskey-js';
 import MkLoading from '@/components/global/MkLoading.vue';
 import { pluginsReady } from '@/plugin.js';
+import { markFrontendBootSettled } from '@/utility/route-warmup.js';
 import NoteBody from './MkNote.body.vue';
 
 const props = defineProps<{
@@ -27,6 +28,7 @@ let mounted = false;
 const tryMarkFirstNote = () => {
 	if (mounted && pluginsReady.value && !props.mock) {
 		markBootPhase('first_note');
+		markFrontendBootSettled();
 	}
 };
 

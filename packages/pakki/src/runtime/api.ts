@@ -140,6 +140,29 @@ function autoIngestValue(value: unknown, depth = 0): void {
 }
 
 const pakkiReadDeduplicator = new InFlightRequestDeduplicator();
+let pendingPakkiForegroundApiCount = 0;
+const foregroundApiCountListeners = new Set<() => void>();
+
+function notifyForegroundApiCountListeners(): void {
+	for (const listener of [...foregroundApiCountListeners]) {
+		listener();
+	}
+}
+
+export function getPendingPakkiForegroundApiCount(): number {
+	return pendingPakkiForegroundApiCount;
+}
+
+export function subscribePakkiForegroundApiCount(listener: () => void): () => void {
+	foregroundApiCountListeners.add(listener);
+	return () => {
+		foregroundApiCountListeners.delete(listener);
+	};
+}
+
+export function ingestPakkiApiPayload(value: unknown): void {
+	autoIngestValue(value);
+}
 
 export type { PakkiApiRequestOptions } from '@/core/api-client.js';
 
@@ -165,65 +188,80 @@ export async function pakkiApi<T = unknown>(
 
 	const bodyText = JSON.stringify(body);
 	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
-	const isBackground = isBackgroundMisskeyEndpoint(endpoint);
+	const isBackground = options?.priority === 'low' || isBackgroundMisskeyEndpoint(endpoint);
+	const trackForeground = options?.silent !== true && !isBackground;
 
 	const execute = async (): Promise<T> => {
-		const res = await fetchWithRetry(
-			`${apiUrl}/${endpoint}`,
-			{
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					...(typeof body.i === 'string' && body.i.length > 0 ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('pakki') } : {}),
-					...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
-				},
-				body: bodyText,
-				signal,
-				...(options?.keepalive ? { keepalive: true } : {}),
-				...(isBackground ? { priority: 'low' } : {}),
-			},
-			{
-				timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
-				retryable: isReadOnly,
-				fetchImpl: (input, init) => window.fetch(input, init),
-			},
-		);
-
-		if (res.status === 204) {
-			if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
-				invalidatePakkiTimelineCache();
-			}
-			return undefined as T;
+		if (trackForeground) {
+			pendingPakkiForegroundApiCount += 1;
+			notifyForegroundApiCountListeners();
 		}
-
-		let parsed;
 		try {
-			parsed = await parseJsonResponseSafe(res);
-		} catch (err) {
-			if (!signal?.aborted) {
-				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
-			}
-			throw err;
-		}
-		if (!res.ok || parsed.kind === 'invalid-json') {
-			if (parsed.kind === 'invalid-json') {
-				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
-			}
-			const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
-			throw new PakkiApiError(res.status, normalized);
-		}
+			const res = await fetchWithRetry(
+				`${apiUrl}/${endpoint}`,
+				{
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						...(typeof body.i === 'string' && body.i.length > 0 ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('pakki') } : {}),
+						...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+					},
+					body: bodyText,
+					signal,
+					...(options?.keepalive ? { keepalive: true } : {}),
+					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
+				},
+				{
+					timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
+					retryable: isReadOnly,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
+			);
 
-		const data = parsed.kind === 'json' ? parsed.data : null;
-		autoIngestValue(data);
-		if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
-			invalidatePakkiTimelineCache();
-		}
+			if (res.status === 204) {
+				if (!options?.deferIngest && shouldInvalidatePakkiTimelineCache(endpoint, params)) {
+					invalidatePakkiTimelineCache();
+				}
+				return undefined as T;
+			}
 
-		return data as T;
+			let parsed;
+			try {
+				parsed = await parseJsonResponseSafe(res);
+			} catch (err) {
+				if (!signal?.aborted) {
+					recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+				}
+				throw err;
+			}
+			if (!res.ok || parsed.kind === 'invalid-json') {
+				if (parsed.kind === 'invalid-json') {
+					recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
+				}
+				const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
+				throw new PakkiApiError(res.status, normalized);
+			}
+
+			const data = parsed.kind === 'json' ? parsed.data : null;
+			if (!options?.deferIngest) {
+				autoIngestValue(data);
+				if (shouldInvalidatePakkiTimelineCache(endpoint, params)) {
+					invalidatePakkiTimelineCache();
+				}
+			}
+
+			return data as T;
+		} finally {
+			if (trackForeground) {
+				pendingPakkiForegroundApiCount = Math.max(0, pendingPakkiForegroundApiCount - 1);
+				notifyForegroundApiCountListeners();
+			}
+		}
 	};
 
 	if (isReadOnly && signal == null) {
-		return pakkiReadDeduplicator.run(`POST:${endpoint}:${bodyText}`, execute);
+		const dedupKey = `POST:${endpoint}:${bodyText}:${trackForeground ? 'fg' : 'bg'}:${options?.deferIngest ? 'raw' : 'ingest'}`;
+		return pakkiReadDeduplicator.run(dedupKey, execute);
 	}
 	return execute();
 }
@@ -245,44 +283,56 @@ export async function pakkiApiGet<T = unknown>(
 	const qs = query.toString();
 	const url = `${apiUrl}/${endpoint}${qs ? `?${qs}` : ''}`;
 	const isBackground = isBackgroundMisskeyEndpoint(endpoint);
+	const trackForeground = !isBackground;
 
 	const execute = async (): Promise<T> => {
-		const res = await fetchWithRetry(
-			url,
-			{
-				method: 'GET',
-				cache: 'default',
-				signal,
-				...(isBackground ? { priority: 'low' } : {}),
-			},
-			{
-				timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
-				retryable: true,
-				fetchImpl: (input, init) => window.fetch(input, init),
-			},
-		);
-		if (res.status === 204) {
-			return undefined as T;
+		if (trackForeground) {
+			pendingPakkiForegroundApiCount += 1;
+			notifyForegroundApiCountListeners();
 		}
-		let parsed;
 		try {
-			parsed = await parseJsonResponseSafe(res);
-		} catch (err) {
-			if (!signal?.aborted) {
-				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+			const res = await fetchWithRetry(
+				url,
+				{
+					method: 'GET',
+					cache: 'default',
+					signal,
+					...(isBackground ? { priority: 'low' } : {}),
+				},
+				{
+					timeoutMs: resolveMisskeyApiTimeoutMs(endpoint),
+					retryable: true,
+					fetchImpl: (input, init) => window.fetch(input, init),
+				},
+			);
+			if (res.status === 204) {
+				return undefined as T;
 			}
-			throw err;
-		}
-		if (!res.ok || parsed.kind === 'invalid-json') {
-			if (parsed.kind === 'invalid-json') {
-				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
+			let parsed;
+			try {
+				parsed = await parseJsonResponseSafe(res);
+			} catch (err) {
+				if (!signal?.aborted) {
+					recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
+				}
+				throw err;
 			}
-			const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
-			throw new PakkiApiError(res.status, normalized);
+			if (!res.ok || parsed.kind === 'invalid-json') {
+				if (parsed.kind === 'invalid-json') {
+					recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
+				}
+				const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
+				throw new PakkiApiError(res.status, normalized);
+			}
+			const data = (parsed.kind === 'json' ? parsed.data : null) as T;
+			autoIngestValue(data);
+			return data;
+		} finally {
+			if (trackForeground) {
+				pendingPakkiForegroundApiCount = Math.max(0, pendingPakkiForegroundApiCount - 1);
+				notifyForegroundApiCountListeners();
+			}
 		}
-		const data = (parsed.kind === 'json' ? parsed.data : null) as T;
-		autoIngestValue(data);
-		return data;
 	};
 
 	if (signal == null) {

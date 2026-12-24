@@ -20,8 +20,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<button
 		:class="$style.item"
 		class="_button"
-		@pointerenter="prefetchNotifications"
-		@pointerdown="prefetchNotifications"
+		@pointerenter="prefetchNotificationsHover"
+		@pointerdown="prefetchNotificationsPress"
 		@click="mainRouter.replace('/my/notifications')"
 	>
 		<div :class="$style.itemInner">
@@ -42,8 +42,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:class="[$style.item, $style.post]"
 		class="_button"
 		data-testid="open-post-form"
-		@pointerenter="prefetchPostForm"
-		@pointerdown="prefetchPostForm"
+		@pointerenter="prefetchPostFormHover"
+		@pointerdown="prefetchPostFormPress"
 		@click="os.post()"
 	>
 		<div :class="$style.itemInner">
@@ -60,7 +60,12 @@ import * as os from '@/os.js';
 import { mainRouter } from '@/router.js';
 import { navbarItemDef } from '@/navbar.js';
 import { loadPostForm } from '@/utility/interactive-components.js';
-import { prefetchResolvedRoute } from '@/utility/route-warmup.js';
+import {
+	prefetchFrontendDialogOnHover,
+	prefetchFrontendDialogOnPress,
+	prefetchResolvedRoute,
+	prefetchResolvedRouteOnHover,
+} from '@/utility/route-warmup.js';
 
 const drawerMenuShowing = defineModel<boolean>('drawerMenuShowing');
 const widgetsShowing = defineModel<boolean>('widgetsShowing');
@@ -75,12 +80,20 @@ const menuIndicated = computed(() => {
 	return false;
 });
 
-function prefetchNotifications() {
+function prefetchNotificationsHover() {
+	prefetchResolvedRouteOnHover(mainRouter.resolve('/my/notifications'));
+}
+
+function prefetchNotificationsPress() {
 	prefetchResolvedRoute(mainRouter.resolve('/my/notifications'));
 }
 
-function prefetchPostForm() {
-	void loadPostForm().catch(() => {});
+function prefetchPostFormHover() {
+	prefetchFrontendDialogOnHover('dialog:post-form', loadPostForm);
+}
+
+function prefetchPostFormPress() {
+	void prefetchFrontendDialogOnPress('dialog:post-form', loadPostForm);
 }
 
 const rootElHeight = ref(0);

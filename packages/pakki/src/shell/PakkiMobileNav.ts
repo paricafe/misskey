@@ -8,7 +8,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { isPakkiTouchClick, supportsPakkiSwitchHaptics } from '../core/pakki-haptics.js';
 import { easeOutCubic, lerp, shouldAnimatePakki } from '../core/pakki-motion.js';
-import { prefetchPakkiRoute } from '../core/pakki-warmup.js';
+import { prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { usePakkiPref } from '../core/settings-context.js';
 import { isHorizontalFlick } from '../ui/shared-gesture-state.js';
@@ -467,7 +467,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				return h('label', {
 					key: tab.id,
 					className,
-					onPointerEnter: () => prefetchPakkiRoute(tab.route),
+					onPointerEnter: () => prefetchPakkiRouteOnHover(tab.route),
 					onClick: (ev) => {
 						if (ev.target instanceof HTMLInputElement || (!current && isPakkiTouchClick(ev.nativeEvent))) return;
 						ev.preventDefault();
@@ -498,7 +498,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				className,
 				'aria-label': tab.label,
 				'aria-current': current ? 'page' : undefined,
-				onPointerEnter: () => prefetchPakkiRoute(tab.route),
+				onPointerEnter: () => prefetchPakkiRouteOnHover(tab.route),
 				onClick: (ev) => {
 					if (haptics && !current && isPakkiTouchClick(ev.nativeEvent)) actions.triggerHaptic?.('confirm');
 					activateTab(tab);

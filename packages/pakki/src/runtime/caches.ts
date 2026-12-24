@@ -9,6 +9,7 @@ export class AsyncCache<T> {
 	private value: T | null = null;
 	private updatedAt = 0;
 	private inflight: Promise<T> | null = null;
+	private generation = 0;
 
 	constructor(lifetimeMs: number, fetcher: () => Promise<T>) {
 		this.lifetimeMs = lifetimeMs;
@@ -23,13 +24,20 @@ export class AsyncCache<T> {
 		if (!force && this.inflight != null) {
 			return this.inflight;
 		}
+		const gen = this.generation;
 		const pending = this.fetcher().then((res) => {
-			this.value = res;
-			this.updatedAt = Date.now();
-			this.inflight = null;
+			if (gen === this.generation) {
+				this.value = res;
+				this.updatedAt = Date.now();
+			}
+			if (this.inflight === pending) {
+				this.inflight = null;
+			}
 			return res;
 		}, (err) => {
-			this.inflight = null;
+			if (this.inflight === pending) {
+				this.inflight = null;
+			}
 			throw err;
 		});
 		this.inflight = pending;
@@ -42,8 +50,10 @@ export class AsyncCache<T> {
 	}
 
 	public delete(): void {
+		this.generation += 1;
 		this.value = null;
 		this.updatedAt = 0;
+		this.inflight = null;
 	}
 }
 

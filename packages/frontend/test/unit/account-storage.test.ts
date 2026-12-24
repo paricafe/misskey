@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ACCOUNT_DEVICE_STATE_KEY, readStoredAccounts } from '@@/js/stored-accounts.js';
 import { initializeAccountStorage, removeAccount, login, switchAccount, refreshCurrentAccount, clearUnreadNotifications } from '@/accounts.js';
+import { beginSignout, resetSignoutStateForTest } from '@/signout-state.js';
 import { getAccountFromId } from '@/utility/get-account-from-id.js';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 	accounts: [] as [string, { id: string; username: string }][],
 	currentAccount: null as { id: string; token: string; hasUnreadNotification?: boolean; unreadNotificationsCount?: number } | null,
 	signout: vi.fn(),
+	localStorage: new Map<string, string>(),
 }));
 
 vi.mock('@@/js/config.js', () => ({ host: 'local.example', apiUrl: 'https://local.example/api' }));
@@ -33,7 +35,10 @@ vi.mock('@/preferences.js', () => ({ prefer: {
 	s: { get accounts() { return mocks.accounts; } },
 	commit: (_key: string, value: typeof mocks.accounts) => { mocks.accounts = value; },
 } }));
-vi.mock('@/local-storage.js', () => ({ miLocalStorage: { setItem: vi.fn() } }));
+vi.mock('@/local-storage.js', () => ({ miLocalStorage: {
+	getItem: vi.fn((key: string) => mocks.localStorage.get(key) ?? null),
+	setItem: vi.fn((key: string, val: string) => { mocks.localStorage.set(key, val); }),
+} }));
 vi.mock('@/i.js', () => ({ get $i() { return mocks.currentAccount; } }));
 vi.mock('@/signout.js', () => ({ signout: mocks.signout }));
 vi.mock('@/i18n.js', () => ({ i18n: { ts: {} } }));
@@ -49,6 +54,8 @@ beforeEach(() => {
 	mocks.accounts = [];
 	mocks.currentAccount = null;
 	mocks.signout.mockClear();
+	mocks.localStorage.clear();
+	resetSignoutStateForTest();
 });
 
 const read = async (key: string) => mocks.db.get(key);
@@ -169,6 +176,7 @@ test('in-flight refreshCurrentAccount does not overwrite notifications cleared a
 		hasUnreadNotification: false,
 		unreadNotificationsCount: 0,
 	};
+	mocks.localStorage.set('account', JSON.stringify({ id: 'alice', token: 'alice-token' }));
 	const deferred = Promise.withResolvers<Response>();
 	vi.stubGlobal('fetch', vi.fn().mockReturnValue(deferred.promise));
 
@@ -190,4 +198,76 @@ test('in-flight refreshCurrentAccount does not overwrite notifications cleared a
 		hasUnreadNotification: false,
 		unreadNotificationsCount: 0,
 	});
+});
+
+test('signout prevents in-flight refreshCurrentAccount from restoring credentials on 200 or switching accounts on 403', async () => {
+	mocks.currentAccount = { id: 'alice', token: 'alice-token' };
+	mocks.state.accountTokens = { 'local.example/alice': 'alice-token', 'local.example/bob': 'bob-token' };
+	mocks.localStorage.set('account', JSON.stringify({ id: 'alice', token: 'alice-token' }));
+
+	const okDeferred = Promise.withResolvers<Response>();
+	vi.stubGlobal('fetch', vi.fn().mockReturnValue(okDeferred.promise));
+	const okRefresh = refreshCurrentAccount();
+	beginSignout();
+	mocks.localStorage.clear();
+	okDeferred.resolve(new Response(JSON.stringify({
+		id: 'alice',
+		username: 'alice',
+		hasUnreadNotification: false,
+		unreadNotificationsCount: 0,
+	}), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+	await okRefresh;
+	expect(mocks.localStorage.get('account')).toBeUndefined();
+
+	resetSignoutStateForTest();
+	mocks.localStorage.set('account', JSON.stringify({ id: 'alice', token: 'alice-token' }));
+	const failDeferred = Promise.withResolvers<{ status: number; json: () => Promise<unknown> }>();
+	const fetchSpy = vi.fn().mockReturnValue(failDeferred.promise);
+	vi.stubGlobal('fetch', fetchSpy);
+	const failRefresh = refreshCurrentAccount();
+	beginSignout();
+	mocks.localStorage.clear();
+	failDeferred.resolve({
+		status: 403,
+		json: async () => ({ error: { id: 'b0a7f5f8-dc2f-4171-b91f-de88ad238e14' } }),
+	});
+	await failRefresh;
+	expect(fetchSpy).toHaveBeenCalledOnce();
+	expect(mocks.localStorage.get('account')).toBeUndefined();
+});
+
+test('cross-tab signout blocks updateCurrentAccount from restoring token when localStorage is empty', () => {
+	mocks.currentAccount = { id: 'alice', token: 'alice-token', unreadNotificationsCount: 0 };
+	mocks.localStorage.clear();
+	clearUnreadNotifications();
+	expect(mocks.localStorage.get('account')).toBeUndefined();
+});
+
+test('403 fallback login aborts without persisting new account if localStorage is cleared mid-login', async () => {
+	mocks.currentAccount = { id: 'alice', token: 'alice-token' };
+	mocks.state.accountTokens = { 'local.example/alice': 'alice-token', 'local.example/bob': 'bob-token' };
+	mocks.localStorage.set('account', JSON.stringify({ id: 'alice', token: 'alice-token' }));
+
+	const bobDeferred = Promise.withResolvers<Response>();
+	const fetchSpy = vi.fn()
+		.mockResolvedValueOnce({
+			status: 403,
+			json: async () => ({ error: { id: 'b0a7f5f8-dc2f-4171-b91f-de88ad238e14' } }),
+		})
+		.mockReturnValueOnce(bobDeferred.promise);
+	vi.stubGlobal('fetch', fetchSpy);
+
+	const refreshPromise = refreshCurrentAccount();
+	await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+	mocks.localStorage.clear();
+
+	bobDeferred.resolve(new Response(JSON.stringify({ id: 'bob', username: 'bob' }), {
+		status: 200,
+		headers: { 'Content-Type': 'application/json' },
+	}));
+	await refreshPromise;
+
+	expect(mocks.state.accountTokens['local.example/bob']).toBe('bob-token');
+	expect(mocks.state.accountInfos['local.example/bob']).toBeUndefined();
+	expect(mocks.localStorage.get('account')).toBeUndefined();
 });

@@ -45,7 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkA v-if="$i != null && ($i.isAdmin || $i.isModerator)" v-tooltip.noDelay.right="i18n.ts.controlPanel" :class="$style.item" :activeClass="$style.active" to="/admin">
 				<i :class="$style.itemIcon" class="ti ti-dashboard ti-fw" style="view-transition-name: navbar-controlPanel;"></i><span :class="$style.itemText">{{ i18n.ts.controlPanel }}</span>
 			</MkA>
-			<button class="_button" :class="$style.item" @pointerenter="prefetchLaunchPad" @pointerdown="prefetchLaunchPad" @click="more">
+			<button class="_button" :class="$style.item" @pointerenter="prefetchLaunchPadHover" @pointerdown="prefetchLaunchPadPress" @click="more">
 				<i :class="$style.itemIcon" class="ti ti-grid-dots ti-fw" style="view-transition-name: navbar-more;"></i><span :class="$style.itemText">{{ i18n.ts.more }}</span>
 				<span v-if="otherMenuItemIndicated" :class="$style.itemIndicator" class="_blinkingIndicator"><i class="_indicatorCircle"></i></span>
 			</button>
@@ -61,7 +61,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<i v-if="store.r.realtimeMode.value" class="ti ti-bolt ti-fw"></i>
 				<i v-else class="ti ti-bolt-off ti-fw"></i>
 			</button>
-			<button v-tooltip.noDelay.right="i18n.ts.note" class="_button" :class="[$style.post]" data-testid="open-post-form" @pointerenter="prefetchPostForm" @pointerdown="prefetchPostForm" @click="() => { os.post(); }">
+			<button v-tooltip.noDelay.right="i18n.ts.note" class="_button" :class="[$style.post]" data-testid="open-post-form" @pointerenter="prefetchPostFormHover" @pointerdown="prefetchPostFormPress" @click="() => { os.post(); }">
 				<i class="ti ti-pencil ti-fw" :class="$style.postIcon"></i><span :class="$style.postText">{{ i18n.ts.note }}</span>
 			</button>
 			<button v-if="$i != null" v-tooltip.noDelay.right="`${i18n.ts.account}: @${$i.username}`" class="_button" :class="[$style.account]" @click="openAccountMenu">
@@ -106,6 +106,7 @@ import { instance } from '@/instance.js';
 import MkInstanceIcon from '@/components/MkInstanceIcon.vue';
 import { getHTMLElementOrNull } from '@/utility/get-dom-node-or-null.js';
 import { loadLaunchPad, loadPostForm } from '@/utility/interactive-components.js';
+import { prefetchFrontendDialogOnHover, prefetchFrontendDialogOnPress } from '@/utility/route-warmup.js';
 import { useRouter } from '@/router.js';
 import { prefer } from '@/preferences.js';
 import { getAccountMenu } from '@/accounts.js';
@@ -190,12 +191,20 @@ async function more(ev: PointerEvent) {
 	});
 }
 
-function prefetchLaunchPad() {
-	void loadLaunchPad().catch(() => {});
+function prefetchLaunchPadHover() {
+	prefetchFrontendDialogOnHover('dialog:launchpad', loadLaunchPad);
 }
 
-function prefetchPostForm() {
-	void loadPostForm().catch(() => {});
+function prefetchLaunchPadPress() {
+	void prefetchFrontendDialogOnPress('dialog:launchpad', loadLaunchPad);
+}
+
+function prefetchPostFormHover() {
+	prefetchFrontendDialogOnHover('dialog:post-form', loadPostForm);
+}
+
+function prefetchPostFormPress() {
+	void prefetchFrontendDialogOnPress('dialog:post-form', loadPostForm);
 }
 
 function menuEdit() {

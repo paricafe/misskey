@@ -39,6 +39,11 @@ import {
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
+import {
+	armFrontendBootGate,
+	enqueueFrontendWarmup,
+	markFrontendBootSettled,
+} from '@/utility/route-warmup.js';
 
 function prefetchLikelyBootChunks() {
 	const sp = new URLSearchParams(window.location.search);
@@ -68,6 +73,7 @@ function prefetchLikelyBootChunks() {
 }
 
 export async function mainBoot() {
+	armFrontendBootGate(3000);
 	const prefetched = prefetchLikelyBootChunks();
 
 	let bootedUiStyle = prefetched.predictedUi;
@@ -127,28 +133,45 @@ export async function mainBoot() {
 		});
 	}
 
-	try {
-		if (prefer.s.enableSeasonalScreenEffect) {
-			const month = new Date().getMonth() + 1;
-			if (prefer.s.hemisphere === 'S') {
-				if (month === 7 || month === 8) {
-					const SnowfallEffect = (await import('@/utility/snowfall-effect.js')).SnowfallEffect;
-					new SnowfallEffect({}).render();
+	if (prefer.s.enableSeasonalScreenEffect) {
+		enqueueFrontendWarmup({
+			id: 'boot:seasonal-effect',
+			group: 'boot:extras',
+			lane: 'idle',
+			priority: 3,
+			mode: 'once',
+			resource: 'network',
+			run: async () => {
+				try {
+					const month = new Date().getMonth() + 1;
+					if (prefer.s.hemisphere === 'S') {
+						if (month === 7 || month === 8) {
+							const SnowfallEffect = (await import('@/utility/snowfall-effect.js')).SnowfallEffect;
+							new SnowfallEffect({}).render();
+						}
+					} else {
+						if (month === 12 || month === 1) {
+							const SnowfallEffect = (await import('@/utility/snowfall-effect.js')).SnowfallEffect;
+							new SnowfallEffect({}).render();
+						} else if (month === 3 || month === 4) {
+							const SakuraEffect = (await import('@/utility/snowfall-effect.js')).SnowfallEffect;
+							new SakuraEffect({
+								sakura: true,
+							}).render();
+						}
+					}
+				} catch (error) {
+					console.error('Failed to initialise the seasonal screen effect canvas context:', error);
 				}
-			} else {
-				if (month === 12 || month === 1) {
-					const SnowfallEffect = (await import('@/utility/snowfall-effect.js')).SnowfallEffect;
-					new SnowfallEffect({}).render();
-				} else if (month === 3 || month === 4) {
-					const SakuraEffect = (await import('@/utility/snowfall-effect.js')).SnowfallEffect;
-					new SakuraEffect({
-						sakura: true,
-					}).render();
-				}
-			}
-		}
-	} catch (error) {
-		console.error('Failed to initialise the seasonal screen effect canvas context:', error);
+			},
+		});
+	}
+
+	const isTimelineEntry = window.location.pathname === '/timeline' || (window.location.pathname === '/' && $i != null);
+	if (!isTimelineEntry) {
+		window.requestAnimationFrame(() => {
+			markFrontendBootSettled();
+		});
 	}
 
 	if ($i) {
@@ -201,84 +224,99 @@ export async function mainBoot() {
 			});
 		}
 
-		const now = new Date();
-		const m = now.getMonth() + 1;
-		const d = now.getDate();
+		const runStartupAchievementScan = () => {
+			if (!$i || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+			const now = new Date();
+			const m = now.getMonth() + 1;
+			const d = now.getDate();
 
-		if (isBirthday($i, now)) {
-			claimAchievement('loggedInOnBirthday');
-		}
+			if (isBirthday($i, now)) {
+				claimAchievement('loggedInOnBirthday');
+			}
 
-		if (m === 1 && d === 1) {
-			claimAchievement('loggedInOnNewYearsDay');
-		}
+			if (m === 1 && d === 1) {
+				claimAchievement('loggedInOnNewYearsDay');
+			}
 
-		if ($i.loggedInDays >= 3) claimAchievement('login3');
-		if ($i.loggedInDays >= 7) claimAchievement('login7');
-		if ($i.loggedInDays >= 15) claimAchievement('login15');
-		if ($i.loggedInDays >= 30) claimAchievement('login30');
-		if ($i.loggedInDays >= 60) claimAchievement('login60');
-		if ($i.loggedInDays >= 100) claimAchievement('login100');
-		if ($i.loggedInDays >= 200) claimAchievement('login200');
-		if ($i.loggedInDays >= 300) claimAchievement('login300');
-		if ($i.loggedInDays >= 400) claimAchievement('login400');
-		if ($i.loggedInDays >= 500) claimAchievement('login500');
-		if ($i.loggedInDays >= 600) claimAchievement('login600');
-		if ($i.loggedInDays >= 700) claimAchievement('login700');
-		if ($i.loggedInDays >= 800) claimAchievement('login800');
-		if ($i.loggedInDays >= 900) claimAchievement('login900');
-		if ($i.loggedInDays >= 1000) claimAchievement('login1000');
+			if ($i.loggedInDays >= 3) claimAchievement('login3');
+			if ($i.loggedInDays >= 7) claimAchievement('login7');
+			if ($i.loggedInDays >= 15) claimAchievement('login15');
+			if ($i.loggedInDays >= 30) claimAchievement('login30');
+			if ($i.loggedInDays >= 60) claimAchievement('login60');
+			if ($i.loggedInDays >= 100) claimAchievement('login100');
+			if ($i.loggedInDays >= 200) claimAchievement('login200');
+			if ($i.loggedInDays >= 300) claimAchievement('login300');
+			if ($i.loggedInDays >= 400) claimAchievement('login400');
+			if ($i.loggedInDays >= 500) claimAchievement('login500');
+			if ($i.loggedInDays >= 600) claimAchievement('login600');
+			if ($i.loggedInDays >= 700) claimAchievement('login700');
+			if ($i.loggedInDays >= 800) claimAchievement('login800');
+			if ($i.loggedInDays >= 900) claimAchievement('login900');
+			if ($i.loggedInDays >= 1000) claimAchievement('login1000');
 
-		if ($i.notesCount > 0) claimAchievement('notes1');
-		if ($i.notesCount >= 10) claimAchievement('notes10');
-		if ($i.notesCount >= 100) claimAchievement('notes100');
-		if ($i.notesCount >= 500) claimAchievement('notes500');
-		if ($i.notesCount >= 1000) claimAchievement('notes1000');
-		if ($i.notesCount >= 5000) claimAchievement('notes5000');
-		if ($i.notesCount >= 10000) claimAchievement('notes10000');
-		if ($i.notesCount >= 20000) claimAchievement('notes20000');
-		if ($i.notesCount >= 30000) claimAchievement('notes30000');
-		if ($i.notesCount >= 40000) claimAchievement('notes40000');
-		if ($i.notesCount >= 50000) claimAchievement('notes50000');
-		if ($i.notesCount >= 60000) claimAchievement('notes60000');
-		if ($i.notesCount >= 70000) claimAchievement('notes70000');
-		if ($i.notesCount >= 80000) claimAchievement('notes80000');
-		if ($i.notesCount >= 90000) claimAchievement('notes90000');
-		if ($i.notesCount >= 100000) claimAchievement('notes100000');
+			if ($i.notesCount > 0) claimAchievement('notes1');
+			if ($i.notesCount >= 10) claimAchievement('notes10');
+			if ($i.notesCount >= 100) claimAchievement('notes100');
+			if ($i.notesCount >= 500) claimAchievement('notes500');
+			if ($i.notesCount >= 1000) claimAchievement('notes1000');
+			if ($i.notesCount >= 5000) claimAchievement('notes5000');
+			if ($i.notesCount >= 10000) claimAchievement('notes10000');
+			if ($i.notesCount >= 20000) claimAchievement('notes20000');
+			if ($i.notesCount >= 30000) claimAchievement('notes30000');
+			if ($i.notesCount >= 40000) claimAchievement('notes40000');
+			if ($i.notesCount >= 50000) claimAchievement('notes50000');
+			if ($i.notesCount >= 60000) claimAchievement('notes60000');
+			if ($i.notesCount >= 70000) claimAchievement('notes70000');
+			if ($i.notesCount >= 80000) claimAchievement('notes80000');
+			if ($i.notesCount >= 90000) claimAchievement('notes90000');
+			if ($i.notesCount >= 100000) claimAchievement('notes100000');
 
-		if ($i.followersCount > 0) claimAchievement('followers1');
-		if ($i.followersCount >= 10) claimAchievement('followers10');
-		if ($i.followersCount >= 50) claimAchievement('followers50');
-		if ($i.followersCount >= 100) claimAchievement('followers100');
-		if ($i.followersCount >= 300) claimAchievement('followers300');
-		if ($i.followersCount >= 500) claimAchievement('followers500');
-		if ($i.followersCount >= 1000) claimAchievement('followers1000');
+			if ($i.followersCount > 0) claimAchievement('followers1');
+			if ($i.followersCount >= 10) claimAchievement('followers10');
+			if ($i.followersCount >= 50) claimAchievement('followers50');
+			if ($i.followersCount >= 100) claimAchievement('followers100');
+			if ($i.followersCount >= 300) claimAchievement('followers300');
+			if ($i.followersCount >= 500) claimAchievement('followers500');
+			if ($i.followersCount >= 1000) claimAchievement('followers1000');
 
-		const createdAt = new Date($i.createdAt);
-		const createdAtThreeYearsLater = new Date($i.createdAt);
-		createdAtThreeYearsLater.setFullYear(createdAtThreeYearsLater.getFullYear() + 3);
-		if (now >= createdAtThreeYearsLater) {
-			claimAchievement('passedSinceAccountCreated3');
-			claimAchievement('passedSinceAccountCreated2');
-			claimAchievement('passedSinceAccountCreated1');
-		} else {
-			const createdAtTwoYearsLater = new Date($i.createdAt);
-			createdAtTwoYearsLater.setFullYear(createdAtTwoYearsLater.getFullYear() + 2);
-			if (now >= createdAtTwoYearsLater) {
+			const createdAtThreeYearsLater = new Date($i.createdAt);
+			createdAtThreeYearsLater.setFullYear(createdAtThreeYearsLater.getFullYear() + 3);
+			if (now >= createdAtThreeYearsLater) {
+				claimAchievement('passedSinceAccountCreated3');
 				claimAchievement('passedSinceAccountCreated2');
 				claimAchievement('passedSinceAccountCreated1');
 			} else {
-				const createdAtOneYearLater = new Date($i.createdAt);
-				createdAtOneYearLater.setFullYear(createdAtOneYearLater.getFullYear() + 1);
-				if (now >= createdAtOneYearLater) {
+				const createdAtTwoYearsLater = new Date($i.createdAt);
+				createdAtTwoYearsLater.setFullYear(createdAtTwoYearsLater.getFullYear() + 2);
+				if (now >= createdAtTwoYearsLater) {
+					claimAchievement('passedSinceAccountCreated2');
 					claimAchievement('passedSinceAccountCreated1');
+				} else {
+					const createdAtOneYearLater = new Date($i.createdAt);
+					createdAtOneYearLater.setFullYear(createdAtOneYearLater.getFullYear() + 1);
+					if (now >= createdAtOneYearLater) {
+						claimAchievement('passedSinceAccountCreated1');
+					}
 				}
 			}
-		}
 
-		if (claimedAchievements.length >= 30) {
-			claimAchievement('collectAchievements30');
-		}
+			if (claimedAchievements.length >= 30) {
+				claimAchievement('collectAchievements30');
+			}
+		};
+
+		enqueueFrontendWarmup({
+			id: 'boot:achievement-scan',
+			group: 'boot:extras',
+			lane: 'idle',
+			priority: 3,
+			mode: 'once',
+			resource: 'network',
+			allowOnSaveData: true,
+			run: async () => {
+				runStartupAchievementScan();
+			},
+		});
 
 		if (!claimedAchievements.includes('justPlainLucky')) {
 			let justPlainLuckyTimer: number | null = null;

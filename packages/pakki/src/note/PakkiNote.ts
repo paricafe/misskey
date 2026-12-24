@@ -5,6 +5,7 @@
 
 import { useEffect } from 'react';
 import { markBootPhase } from '@@/js/telemetry/index.js';
+import { markPakkiBootSettled } from '../core/pakki-warmup.js';
 import { h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiNoteBody } from './PakkiNoteBody.js';
@@ -34,6 +35,7 @@ export function PakkiNote({
 	useEffect(() => {
 		if (ready && !props.mock) {
 			markBootPhase('first_note');
+			markPakkiBootSettled();
 		}
 	}, [props.mock, ready]);
 	if (!ready) {

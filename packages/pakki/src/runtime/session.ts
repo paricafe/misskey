@@ -228,6 +228,7 @@ type PakkiEmojiMutation =
 const activeEmojiFetchMutations = new Set<PakkiEmojiMutation[]>();
 const preHydrationEmojiMutations: PakkiEmojiMutation[] = [];
 let emojisHydrated = customEmojisList.length > 0;
+let hasAuthoritativeEmojiCatalog = customEmojisList.length > 0;
 let lastEmojisValidatedAt = 0;
 let emojiFetchGeneration = 0;
 
@@ -269,6 +270,7 @@ export function setCustomEmojis(
 	pakkiStorage.removeItem('emojis');
 	pakkiStorage.removeItem('lastEmojisFetchedAt');
 	if (updateValidatedAt) {
+		hasAuthoritativeEmojiCatalog = true;
 		lastEmojisValidatedAt = now;
 	}
 	void idbSet('emojis', emojis).then(() => {
@@ -525,8 +527,55 @@ export async function refreshCurrentAccount(): Promise<AccountWithToken | null> 
 	return pending;
 }
 
+async function hydrateCustomEmojisStorageOnly(): Promise<string | null> {
+	const [idbEmojis, idbLastAt, idbEtag] = await Promise.all([
+		idbGet('emojis').catch(() => undefined),
+		idbGet('lastEmojisFetchedAt').catch(() => undefined),
+		idbGet('emojisEtag').catch(() => undefined),
+	]);
+	let cached: Misskey.entities.EmojiSimple[] | null = Array.isArray(idbEmojis) ? idbEmojis : null;
+	let lastAt = typeof idbLastAt === 'number' ? idbLastAt : 0;
+	if (!cached || cached.length === 0) {
+		const legacy = pakkiStorage.getItemAsJson<Misskey.entities.EmojiSimple[]>('emojis');
+		if (Array.isArray(legacy) && legacy.length > 0) {
+			cached = legacy;
+			lastAt = Number.parseInt(pakkiStorage.getItem('lastEmojisFetchedAt') ?? '0', 10) || 0;
+			pakkiStorage.removeItem('emojis');
+			pakkiStorage.removeItem('lastEmojisFetchedAt');
+			void idbSet('emojis', legacy).catch(() => {});
+			if (lastAt > 0) void idbSet('lastEmojisFetchedAt', lastAt).catch(() => {});
+		}
+	}
+	const cachedEtag = typeof idbEtag === 'string' && idbEtag.trim().length > 0 ? idbEtag.trim() : null;
+	if (cached && cached.length > 0) {
+		if (lastAt > lastEmojisValidatedAt) lastEmojisValidatedAt = lastAt;
+		if (!emojisHydrated) {
+			let hydrated = cached;
+			const pendingEarly = preHydrationEmojiMutations.splice(0);
+			for (const m of pendingEarly) hydrated = applyPakkiEmojiMutation(hydrated, m);
+			emojisHydrated = true;
+			hasAuthoritativeEmojiCatalog = true;
+			applyCustomEmojisInMemory(hydrated);
+			if (pendingEarly.length > 0) {
+				void idbSet('emojis', hydrated).catch(() => {});
+				void idbDel('emojisEtag').catch(() => {});
+				return null;
+			}
+		}
+	} else if (!emojisHydrated) {
+		emojisHydrated = true;
+		preHydrationEmojiMutations.length = 0;
+	}
+	return cachedEtag;
+}
+
+export async function hydrateCachedCustomEmojis(): Promise<boolean> {
+	await hydrateCustomEmojisStorageOnly();
+	return hasAuthoritativeEmojiCatalog && customEmojisList.length > 0;
+}
+
 export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.entities.EmojiSimple[]> {
-	if (!force && emojisHydrated && customEmojisList.length > 0 && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+	if (!force && emojisHydrated && hasAuthoritativeEmojiCatalog && customEmojisList.length > 0 && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
 		return customEmojisList;
 	}
 	if (!force && refreshEmojisInFlight) return refreshEmojisInFlight;
@@ -539,52 +588,13 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 		try {
 			let cachedEtag: string | null = null;
 			if (!force) {
-				const [idbEmojis, idbLastAt, idbEtag] = await Promise.all([
-					idbGet('emojis').catch(() => undefined),
-					idbGet('lastEmojisFetchedAt').catch(() => undefined),
-					idbGet('emojisEtag').catch(() => undefined),
-				]);
-				let cached: Misskey.entities.EmojiSimple[] | null = Array.isArray(idbEmojis) ? idbEmojis : null;
-				let lastAt = typeof idbLastAt === 'number' ? idbLastAt : 0;
-				if (!cached || cached.length === 0) {
-					const legacy = pakkiStorage.getItemAsJson<Misskey.entities.EmojiSimple[]>('emojis');
-					if (Array.isArray(legacy) && legacy.length > 0) {
-						cached = legacy;
-						lastAt = Number.parseInt(pakkiStorage.getItem('lastEmojisFetchedAt') ?? '0', 10) || 0;
-						pakkiStorage.removeItem('emojis');
-						pakkiStorage.removeItem('lastEmojisFetchedAt');
-						void idbSet('emojis', legacy).catch(() => {});
-						if (lastAt > 0) void idbSet('lastEmojisFetchedAt', lastAt).catch(() => {});
-					}
-				}
-				if (typeof idbEtag === 'string' && idbEtag.trim().length > 0) {
-					cachedEtag = idbEtag.trim();
-				}
-				if (cached && cached.length > 0) {
-					if (lastAt > lastEmojisValidatedAt) lastEmojisValidatedAt = lastAt;
-					// Hydrate full cached catalog (replaying any pre-hydration realtime mutations) before marking hydrated.
-					if (!emojisHydrated) {
-						let hydrated = cached;
-						const pendingEarly = preHydrationEmojiMutations.splice(0);
-						for (const m of pendingEarly) hydrated = applyPakkiEmojiMutation(hydrated, m);
-						emojisHydrated = true;
-						applyCustomEmojisInMemory(hydrated);
-						if (pendingEarly.length > 0) {
-							cachedEtag = null;
-							void idbSet('emojis', hydrated).catch(() => {});
-							void idbDel('emojisEtag').catch(() => {});
-						}
-					}
-					if (lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
-						return customEmojisList;
-					}
-				} else if (!emojisHydrated) {
-					emojisHydrated = true;
-					preHydrationEmojiMutations.length = 0;
+				cachedEtag = await hydrateCustomEmojisStorageOnly();
+				if (hasAuthoritativeEmojiCatalog && customEmojisList.length > 0 && lastEmojisValidatedAt > 0 && Date.now() - lastEmojisValidatedAt < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
+					return customEmojisList;
 				}
 			}
 
-			const hasCached = customEmojisList.length > 0;
+			const hasCached = hasAuthoritativeEmojiCatalog && customEmojisList.length > 0;
 			const sendEtag = !force && hasCached ? cachedEtag : null;
 			const res = await fetchWithTimeout(
 				`${apiUrl}/emojis`,
@@ -617,6 +627,7 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 					for (const m of mutations) {
 						nextEmojis = applyPakkiEmojiMutation(nextEmojis, m);
 					}
+					hasAuthoritativeEmojiCatalog = true;
 					setCustomEmojis(nextEmojis, mutations.length > 0 ? null : (nextEtag ?? null), { updateValidatedAt: true });
 				}
 			}

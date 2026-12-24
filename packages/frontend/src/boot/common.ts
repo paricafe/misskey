@@ -38,6 +38,7 @@ import { getAccountFromId } from '@/utility/get-account-from-id.js';
 import { analytics, initAnalytics } from '@/analytics.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { fetchCustomEmojisForBoot } from '@/custom-emojis.js';
+import { enqueueFrontendWarmup } from '@/utility/route-warmup.js';
 import { loadFontStyle } from '@/utility/load-font.js';
 import { applyTextAutospacePreference } from '@/utility/text-autospace.js';
 import { prefer } from '@/preferences.js';
@@ -443,7 +444,20 @@ export async function common(createVue: () => Promise<App<Element>>) {
 			}
 			void refreshCurrentAccount();
 		}
-		void fetchCustomEmojisForBoot();
+		void fetchCustomEmojisForBoot((run) => {
+			enqueueFrontendWarmup({
+				id: 'boot:emojis-sync',
+				group: 'boot:sync',
+				lane: 'idle',
+				priority: 1,
+				mode: 'repeatable',
+				resource: 'network',
+				allowOnSaveData: true,
+				run: async () => {
+					await run();
+				},
+			});
+		});
 		void initTelemetry(instance, app).catch(error => console.error('Failed to initialize telemetry:', error));
 		initExperienceTelemetry({
 			ui: 'classic',

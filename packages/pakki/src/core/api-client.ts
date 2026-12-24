@@ -55,6 +55,9 @@ export type PakkiApiRequestOptions = {
 	timeoutMs?: number;
 	keepalive?: boolean;
 	expectedAccountId?: string;
+	priority?: 'high' | 'low' | 'auto';
+	silent?: boolean;
+	deferIngest?: boolean;
 };
 
 export type PakkiApiRuntime = {
@@ -204,7 +207,11 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 						cache: 'no-cache',
 						signal,
 						...(options?.keepalive ? { keepalive: true } : {}),
-						...(isBackgroundMisskeyEndpoint(endpoint) ? { priority: 'low' } : {}),
+						...(isBackgroundMisskeyEndpoint(endpoint) || options?.priority === 'low'
+							? { priority: 'low' }
+							: options?.priority
+								? { priority: options.priority }
+								: {}),
 					},
 					{
 						timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),

@@ -5,7 +5,7 @@
 
 import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { memo, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { enqueuePakkiRouteWarmup, prefetchPakkiRoute } from '../core/pakki-warmup.js';
+import { enqueuePakkiRouteWarmup, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import { runPakkiNavAction } from './layout-rules.js';
@@ -177,7 +177,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					transitionDelay: `${shiftDelayMs}ms`,
 				}
 				: undefined,
-			onPointerEnter: item.to ? () => prefetchPakkiRoute(item.to!) : undefined,
+			onPointerEnter: item.to ? () => prefetchPakkiRouteOnHover(item.to!) : undefined,
 			onPointerDown: (canEditDrawer || item.to)
 				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
 					if (item.to) prefetchPakkiRoute(item.to);
@@ -407,7 +407,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					h('button', {
 						type: 'button',
 						className: mobileStyles.accountRow,
-						onPointerEnter: () => prefetchPakkiRoute('/settings/accounts'),
+						onPointerEnter: () => prefetchPakkiRouteOnHover('/settings/accounts'),
 						onPointerDown: () => prefetchPakkiRoute('/settings/accounts'),
 						onClick: () => navigatePath('/settings/accounts'),
 					},
@@ -421,7 +421,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				h('button', {
 					type: 'button',
 					className: mobileStyles.drawerStatBtn,
-					onPointerEnter: () => prefetchPakkiRoute(`/@${currentUser.username}/following`),
+					onPointerEnter: () => prefetchPakkiRouteOnHover(`/@${currentUser.username}/following`),
 					onPointerDown: () => prefetchPakkiRoute(`/@${currentUser.username}/following`),
 					onClick: () => navigatePath(`/@${currentUser.username}/following`),
 				},
@@ -431,7 +431,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				h('button', {
 					type: 'button',
 					className: mobileStyles.drawerStatBtn,
-					onPointerEnter: () => prefetchPakkiRoute(`/@${currentUser.username}/followers`),
+					onPointerEnter: () => prefetchPakkiRouteOnHover(`/@${currentUser.username}/followers`),
 					onPointerDown: () => prefetchPakkiRoute(`/@${currentUser.username}/followers`),
 					onClick: () => navigatePath(`/@${currentUser.username}/followers`),
 				},

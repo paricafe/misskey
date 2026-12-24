@@ -12,6 +12,7 @@ import { analytics } from '@/analytics.js';
 import { recordNavSwitch } from '@@/js/telemetry/index.js';
 import { DI } from '@/di.js';
 import { registerUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
+import { cancelFrontendWarmupGroup } from '@/utility/route-warmup.js';
 import {
 	allocateClassicHistoryEntryId,
 	getClassicSessionHistoryEntryId,
@@ -173,6 +174,7 @@ mainRouter.addListener('forcePush', ctx => {
 
 mainRouter.addListener('change', ctx => {
 	if (_DEV_) console.log('mainRouter: change', ctx.fullPath);
+	cancelFrontendWarmupGroup('page:');
 	// nirax emits 'change' before 'push'/'replace'; start timing on 'change' and stop after next paint frame.
 	if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
 		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();

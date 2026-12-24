@@ -147,6 +147,8 @@ subscribeSession(() => {
 	antennasCache.delete();
 	channelsCache.delete();
 	followedChannelsCache.delete();
+	clipsCache.delete();
+	favoritedClipsCache.delete();
 });
 
 export const clipsCache = new AsyncCache<Misskey.entities.Clip[]>(1000 * 60, async () => {

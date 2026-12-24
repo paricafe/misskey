@@ -12,9 +12,13 @@ import { unisonReload } from '@/utility/unison-reload.js';
 import { clear } from '@/utility/idb-proxy.js';
 import { $i } from '@/i.js';
 import { encodePushSubscriptionKey } from '@/utility/encode-push-subscription-key.js';
+import { beginSignout } from '@/signout-state.js';
+
+export { isSigningOut } from '@/signout-state.js';
 
 export async function signout(showWaiting = true) {
 	if (!$i) return;
+	beginSignout();
 
 	if (showWaiting) {
 		waiting();

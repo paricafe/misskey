@@ -209,9 +209,7 @@ export const customEmojisReady: Promise<void> = Promise.resolve()
 	.then(() => Promise.all([get('emojis'), get('emojisEtag')]))
 	.then(([storageCache, storedEtag]) => {
 		hydrated = true;
-		if (typeof storedEtag === 'string' && storedEtag.trim().length > 0 && cachedEmojisEtag == null) {
-			cachedEmojisEtag = storedEtag.trim();
-		}
+		const hadPreHydrationMutations = preHydrationMutations.length > 0;
 		if (hasAuthoritativeCatalog) {
 			preHydrationMutations.length = 0;
 			return;
@@ -220,12 +218,22 @@ export const customEmojisReady: Promise<void> = Promise.resolve()
 			preHydrationMutations.length = 0;
 			return;
 		}
+		const hasNonEmptyStorageCache = storageCache.length > 0;
+		if (typeof storedEtag === 'string' && storedEtag.trim().length > 0 && hasNonEmptyStorageCache && !hadPreHydrationMutations && cachedEmojisEtag == null) {
+			cachedEmojisEtag = storedEtag.trim();
+		}
 		let nextEmojis = storageCache as Misskey.entities.EmojiSimple[];
 		for (const mutation of preHydrationMutations) {
 			nextEmojis = applyEmojiMutation(nextEmojis, mutation);
 		}
 		preHydrationMutations.length = 0;
+		hasAuthoritativeCatalog = hasNonEmptyStorageCache;
 		customEmojis.value = nextEmojis;
+		if (hadPreHydrationMutations) {
+			cachedEmojisEtag = null;
+			void set('emojis', nextEmojis);
+			void del('emojisEtag').catch(() => {});
+		}
 	})
 	.catch(error => {
 		hydrated = true;
@@ -274,7 +282,7 @@ export async function fetchCustomEmojis(force = false) {
 		} else {
 			if (!hydrated) await customEmojisReady;
 			const lastFetchedAt = await get('lastEmojisFetchedAt');
-			const hasCachedCatalog = customEmojis.value.length > 0;
+			const hasCachedCatalog = hasAuthoritativeCatalog && customEmojis.value.length > 0;
 			if (hasCachedCatalog && typeof lastFetchedAt === 'number' && (now - lastFetchedAt) < CUSTOM_EMOJIS_REFRESH_INTERVAL_MS) {
 				return;
 			}
@@ -327,8 +335,30 @@ export async function fetchCustomEmojis(force = false) {
 	]);
 }
 
-export async function fetchCustomEmojisForBoot(): Promise<void> {
-	void fetchCustomEmojis().catch(error => console.error('Failed to refresh emojis:', error));
+export async function ensureCustomEmojisCatalog(): Promise<void> {
+	if (!hydrated) await customEmojisReady;
+	if (hasAuthoritativeCatalog && customEmojis.value.length > 0) return;
+	await fetchCustomEmojis();
+}
+
+export async function fetchCustomEmojisForBoot(
+	scheduleWarmup?: (run: () => Promise<void>) => void,
+): Promise<void> {
+	if (!hydrated) {
+		void customEmojisReady.then(() => fetchCustomEmojisForBoot(scheduleWarmup));
+		return;
+	}
+	if (!hasAuthoritativeCatalog || customEmojis.value.length === 0 || !scheduleWarmup) {
+		void fetchCustomEmojis().catch(error => console.error('Failed to refresh emojis:', error));
+		return;
+	}
+	scheduleWarmup(async () => {
+		try {
+			await fetchCustomEmojis();
+		} catch (error) {
+			console.error('Failed to refresh emojis:', error);
+		}
+	});
 }
 
 export function getCustomEmojiTags() {

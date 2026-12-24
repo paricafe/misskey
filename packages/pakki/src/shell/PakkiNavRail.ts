@@ -4,7 +4,7 @@
  */
 
 import { memo, useCallback } from 'react';
-import { prefetchPakkiRoute } from '../core/pakki-warmup.js';
+import { prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { PakkiInstanceIcon } from '../ui/PakkiInstanceIcon.js';
@@ -143,7 +143,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			'aria-label': item.label,
 			'aria-current': active ? 'page' : undefined,
 			title: compact ? item.label : undefined,
-			onPointerEnter: item.to ? () => prefetchPakkiRoute(item.to!) : undefined,
+			onPointerEnter: item.to ? () => prefetchPakkiRouteOnHover(item.to!) : undefined,
 			onPointerDown: (canReorder || item.to)
 				? (ev: ReactPointerEvent<HTMLButtonElement>) => {
 					if (item.to) prefetchPakkiRoute(item.to);

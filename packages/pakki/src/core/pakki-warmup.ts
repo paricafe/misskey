@@ -3,10 +3,22 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createChunkWarmupScheduler } from '@@/js/chunk-warmup.js';
+import {
+	createApiBusyMonitor,
+	createUserActivityMonitor,
+	createWarmupScheduler,
+} from '@@/js/warmup-scheduler.js';
+import type {
+	ApiBusyMonitor,
+	ChunkedCpuJobSpec,
+	UserActivityMonitor,
+	WarmupPriority,
+	WarmupScheduler,
+	WarmupTaskSpec,
+} from '@@/js/warmup-scheduler.js';
+import { getPendingPakkiForegroundApiCount, subscribePakkiForegroundApiCount } from '../runtime/api.js';
 import { extractLazyRoutePreloaders } from '../pages/shared/lazy-route.js';
 import { matchPakkiReactRoute } from './route-registry.js';
-import type { ChunkWarmupLoader, ChunkWarmupPriority, ChunkWarmupScheduler } from '@@/js/chunk-warmup.js';
 
 const EXCLUDED_IDLE_ROUTE_PREFIXES = [
 	'/admin',
@@ -21,13 +33,35 @@ const EXCLUDED_IDLE_ROUTE_PREFIXES = [
 	'/debug',
 ] as const;
 
-let activeScheduler: ChunkWarmupScheduler | null = null;
+let activeScheduler: WarmupScheduler | null = null;
+let activeUserActivity: UserActivityMonitor | null = null;
+let activeApiBusy: ApiBusyMonitor | null = null;
+let unsubscribeApiCount: (() => void) | null = null;
 
-function getScheduler(): ChunkWarmupScheduler {
-	activeScheduler ??= createChunkWarmupScheduler({
+function mapLegacyPriority(priority: 0 | 1 | 2): Exclude<WarmupPriority, 0> {
+	if (priority === 0) return 1;
+	if (priority === 1) return 2;
+	return 3;
+}
+
+function getScheduler(): WarmupScheduler {
+	if (activeScheduler) return activeScheduler;
+	const notify = () => activeScheduler?.notifyStateChanged();
+	activeUserActivity = createUserActivityMonitor({ cooldownMs: 300, onIdle: notify });
+	activeApiBusy = createApiBusyMonitor({
+		getInFlightCount: getPendingPakkiForegroundApiCount,
+		cooldownMs: 250,
+		onIdle: notify,
+	});
+	unsubscribeApiCount = subscribePakkiForegroundApiCount(() => {
+		activeApiBusy?.notifyCountChanged();
+	});
+	activeScheduler = createWarmupScheduler({
 		initialDelayMs: 1500,
-		interTaskDelayMs: 100,
-		idleTimeoutMs: 2000,
+		defaultInterTaskDelayMs: 100,
+		idleCallbackTimeoutMs: 2000,
+		isApiBusy: () => activeApiBusy?.isBusy() ?? false,
+		isUserActive: () => activeUserActivity?.isActive() ?? false,
 	});
 	return activeScheduler;
 }
@@ -37,10 +71,10 @@ export function isExcludedFromIdleRouteWarmup(fullPath: string): boolean {
 	return EXCLUDED_IDLE_ROUTE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
-function resolvePakkiRouteLoaders(fullPath: string): { id: string; loaders: ChunkWarmupLoader[] } | null {
+function resolvePakkiRouteLoaders(fullPath: string): { id: string; loaders: Array<() => Promise<unknown>> } | null {
 	const matched = matchPakkiReactRoute(fullPath);
 	if (!matched) return null;
-	const loaders: ChunkWarmupLoader[] = [];
+	const loaders: Array<() => Promise<unknown>> = [];
 	if (matched.entry.preload) {
 		loaders.push(matched.entry.preload);
 	}
@@ -50,7 +84,6 @@ function resolvePakkiRouteLoaders(fullPath: string): { id: string; loaders: Chun
 			loaders.push(fn);
 		}
 	} catch {
-		// Ignore render functions requiring live context if any are ever added.
 	}
 	if (loaders.length === 0) return null;
 	return { id: matched.entry.id, loaders };
@@ -62,30 +95,127 @@ export function prefetchPakkiRoute(fullPath: string): void {
 	if (!resolved) return;
 	const scheduler = getScheduler();
 	resolved.loaders.forEach((loader, idx) => {
-		void scheduler.runNow(`route:${resolved.id}:${idx}`, loader);
+		void scheduler.prefetchOnPress(`route:${resolved.id}:${idx}`, {
+			group: 'intent:nav',
+			mode: 'once',
+			resource: 'network',
+			run: async () => {
+				await loader();
+			},
+		});
 	});
 }
 
-export function enqueuePakkiRouteWarmup(fullPath: string, priority: ChunkWarmupPriority = 1): void {
+export function prefetchPakkiRouteOnHover(fullPath: string): void {
+	if (!fullPath || !fullPath.startsWith('/')) return;
+	const resolved = resolvePakkiRouteLoaders(fullPath);
+	if (!resolved) return;
+	const scheduler = getScheduler();
+	resolved.loaders.forEach((loader, idx) => {
+		scheduler.prefetchOnHover(`route:${resolved.id}:${idx}`, {
+			group: 'intent:nav',
+			mode: 'once',
+			resource: 'network',
+			run: async () => {
+				await loader();
+			},
+		}, 80);
+	});
+}
+
+export function enqueuePakkiRouteWarmup(fullPath: string, priority: 0 | 1 | 2 = 1): void {
 	if (!fullPath || !fullPath.startsWith('/')) return;
 	if (isExcludedFromIdleRouteWarmup(fullPath)) return;
 	const resolved = resolvePakkiRouteLoaders(fullPath);
 	if (!resolved) return;
 	const scheduler = getScheduler();
+	const mapped = mapLegacyPriority(priority);
 	resolved.loaders.forEach((loader, idx) => {
-		scheduler.enqueue(`route:${resolved.id}:${idx}`, loader, priority);
+		scheduler.enqueue({
+			id: `route:${resolved.id}:${idx}`,
+			group: 'warmup:routes',
+			lane: 'idle',
+			priority: mapped,
+			mode: 'once',
+			resource: 'network',
+			run: async () => {
+				await loader();
+			},
+		});
 	});
 }
 
 export function enqueuePakkiTaskWarmup(
 	id: string,
-	loader: ChunkWarmupLoader,
-	priority: ChunkWarmupPriority = 0,
+	loader: () => Promise<unknown>,
+	priority: 0 | 1 | 2 = 0,
 ): void {
-	getScheduler().enqueue(id, loader, priority);
+	getScheduler().enqueue({
+		id,
+		group: 'warmup:overlays',
+		lane: 'idle',
+		priority: mapLegacyPriority(priority),
+		mode: 'once',
+		resource: 'network',
+		run: async () => {
+			await loader();
+		},
+	});
+}
+
+export function prefetchPakkiOverlayOnHover(id: string, loader: () => Promise<unknown>): void {
+	getScheduler().prefetchOnHover(id, {
+		group: 'warmup:overlays',
+		mode: 'once',
+		resource: 'network',
+		run: async () => {
+			await loader();
+		},
+	}, 80);
+}
+
+export function prefetchPakkiOverlayOnPress(id: string, loader: () => Promise<unknown>): Promise<void> {
+	return getScheduler().prefetchOnPress(id, {
+		group: 'warmup:overlays',
+		mode: 'once',
+		resource: 'network',
+		run: async () => {
+			await loader();
+		},
+	});
+}
+
+export function enqueuePakkiWarmup(spec: WarmupTaskSpec): void {
+	getScheduler().enqueue(spec);
+}
+
+export function enqueuePakkiChunkedCpu<T>(spec: ChunkedCpuJobSpec<T>): void {
+	getScheduler().enqueueChunkedCpu(spec);
+}
+
+export function cancelPakkiWarmup(id: string): void {
+	activeScheduler?.cancel(id);
+}
+
+export function cancelPakkiWarmupGroup(groupPrefix: string): void {
+	activeScheduler?.cancelGroup(groupPrefix);
+}
+
+export function armPakkiBootGate(fallbackTimeoutMs = 3000): void {
+	getScheduler().armBootGate(fallbackTimeoutMs);
+}
+
+export function markPakkiBootSettled(): void {
+	getScheduler().markBootSettled();
 }
 
 export function disposePakkiWarmup(): void {
+	unsubscribeApiCount?.();
+	unsubscribeApiCount = null;
+	activeApiBusy?.dispose();
+	activeApiBusy = null;
+	activeUserActivity?.dispose();
+	activeUserActivity = null;
 	if (!activeScheduler) return;
 	activeScheduler.dispose();
 	activeScheduler = null;
