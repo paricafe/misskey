@@ -364,7 +364,7 @@ function onNoteCardPointerDown(ev: PointerEvent) {
 		ev.target instanceof Element
 		&& ev.target.closest('a, button, [role="button"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"], input, textarea, select, summary, details, label, img, video, audio, figure, li, ul, [data-no-note-prefetch], [contenteditable="true"]') != null
 	) return;
-	const path = `/notes/${appearNote.value.id}`;
+	const path = `/notes/${appearNote.id}`;
 	prefetchResolvedRoute(router.resolve(path), path);
 }
 
