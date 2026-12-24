@@ -20,9 +20,12 @@ import { store } from '@/store.js';
 import { host } from '@@/js/config.js';
 import {
 	collectClassicMfmAstEntriesForNotes,
+	hasMfmCached,
 	seedClassicMfmAstCache,
+	seedSpeculativeMfmAstBatch,
 	warmMfmCached,
 } from '@@/js/mfm-renderer.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { extractSpeculativeNoteMfmTexts } from '@@/js/speculative-note-endpoints.js';
 import {
 	buildTimelineSnapshotAccountScope,
@@ -231,13 +234,36 @@ function createDefaultDeps(): TimelineCacheDeps {
 			cancelFrontendWarmupGroup('timeline:bg-tabs');
 		},
 		enqueueMfmWarmup: (id, texts) => {
-			enqueueFrontendChunkedCpu({
+			const client = getSharedOffthreadComputeClient();
+			if (!client.canUseWorker()) {
+				enqueueFrontendChunkedCpu({
+					id,
+					group: 'prep:mfm',
+					priority: 1,
+					sliceBudgetMs: 5,
+					items: texts,
+					processItem: (text) => warmMfmCached(text, false),
+				});
+				return;
+			}
+			enqueueFrontendWarmup({
 				id,
 				group: 'prep:mfm',
+				lane: 'idle',
 				priority: 1,
-				sliceBudgetMs: 5,
-				items: texts,
-				processItem: (text) => warmMfmCached(text, false),
+				mode: 'repeatable',
+				resource: 'cpu',
+				run: async (signal) => {
+					if (signal.aborted) return;
+					const items = texts
+						.filter((text) => !hasMfmCached(text, false))
+						.map((text) => ({ mode: 'full' as const, text }));
+					if (items.length === 0) return;
+					const results = await client.parseMfmBatch(items, { allowMainThreadFallback: false });
+					if (!signal.aborted && results.length > 0) {
+						seedSpeculativeMfmAstBatch(results);
+					}
+				},
 			});
 		},
 	};

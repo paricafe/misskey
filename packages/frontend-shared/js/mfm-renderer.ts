@@ -88,6 +88,13 @@ export function parseMfmSimpleCached(text: string): mfm.MfmNode[] {
 	return ast;
 }
 
+export function hasMfmCached(text: string, plain = false): boolean {
+	if (text.length === 0 || text.length > MAX_MFM_AST_CACHE_TEXT_LEN) return false;
+	const fgMap = plain ? mfmSimpleAstCache : mfmAstCache;
+	const specMap = plain ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
+	return fgMap.has(text) || specMap.has(text);
+}
+
 export function warmMfmCached(text: string, plain = false): void {
 	if (text.length === 0 || text.length > MAX_MFM_AST_CACHE_TEXT_LEN) return;
 	const fgMap = plain ? mfmSimpleAstCache : mfmAstCache;
@@ -99,6 +106,21 @@ export function warmMfmCached(text: string, plain = false): void {
 		if (oldest !== undefined) specMap.delete(oldest);
 	}
 	specMap.set(text, ast);
+}
+
+export function seedSpeculativeMfmAstBatch(entries: readonly CachedMfmAstEntry[]): void {
+	for (let i = 0; i < entries.length; i++) {
+		const entry = entries[i]!;
+		if (!entry.text || entry.text.length > MAX_MFM_AST_CACHE_TEXT_LEN) continue;
+		const fgMap = entry.mode === 'simple' ? mfmSimpleAstCache : mfmAstCache;
+		const specMap = entry.mode === 'simple' ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
+		if (fgMap.has(entry.text) || specMap.has(entry.text)) continue;
+		if (specMap.size >= MAX_MFM_SPECULATIVE_AST_CACHE) {
+			const oldest = specMap.keys().next().value;
+			if (oldest !== undefined) specMap.delete(oldest);
+		}
+		specMap.set(entry.text, entry.ast);
+	}
 }
 
 export function clearMfmAstCachesForTest(): void {

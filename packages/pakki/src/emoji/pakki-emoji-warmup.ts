@@ -5,6 +5,7 @@
 
 import type * as Misskey from 'misskey-js';
 import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { createRandomEmojiStagingController } from '@@/js/random-emoji-staging.js';
 import type { AcquireInitialBatchOptions, InitialBatchResult } from '@@/js/random-emoji-staging.js';
 import { cancelPakkiWarmupGroup, enqueuePakkiWarmup } from '@/core/pakki-warmup.js';
@@ -56,6 +57,7 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 		const emojis = getCustomEmojis();
 		if (emojis.length > 0) {
 			buildPakkiCustomEmojiCatalog(emojis);
+			getSharedOffthreadComputeClient().syncCustomCatalog(getPakkiEmojiListVersion(emojis), emojis);
 		}
 	},
 });

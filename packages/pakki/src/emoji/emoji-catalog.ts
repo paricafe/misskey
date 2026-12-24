@@ -12,6 +12,18 @@ import {
 	getUnicodeEmoji,
 	unicodeEmojiCategories,
 } from '@@/js/emojilist.js';
+import {
+	compileCustomEmojiIndex,
+	compileUnicodeEmojiIndex,
+	searchCompiledCustomEmojis,
+	searchCompiledUnicodeEmojis,
+	toCompactCustomEmojis,
+	toCompactUnicodeEmojis,
+} from '@@/js/offthread-compute-core.js';
+import type {
+	CompiledCustomEmojiIndex,
+	CompiledUnicodeEmojiIndex,
+} from '@@/js/offthread-compute-core.js';
 import { pakkiStorage } from '../core/storage.js';
 import type { ReactNode } from 'react';
 import type * as Misskey from 'misskey-js';
@@ -84,8 +96,39 @@ export type PakkiEmojiSearchResult = {
 };
 
 const RECENTLY_USED_EMOJIS_STORAGE_KEY = 'pakki:recentlyUsedEmojis';
-const EMPTY_STRING_ARRAY: string[] = [];
 const catalogCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], PakkiCustomEmojiCatalog>();
+const customSearchIndexCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], CompiledCustomEmojiIndex>();
+let cachedUnicodeBaseRef: readonly UnicodeEmojiDef[] | null = null;
+let cachedUnicodeExtraRefs: readonly Record<string, readonly string[]>[] = [];
+let cachedUnicodeSearchIndex: CompiledUnicodeEmojiIndex | null = null;
+
+function getPakkiCustomSearchIndex(emojis: readonly Misskey.entities.EmojiSimple[]): CompiledCustomEmojiIndex {
+	const cached = customSearchIndexCache.get(emojis);
+	if (cached) return cached;
+	const compiled = compileCustomEmojiIndex(toCompactCustomEmojis(emojis));
+	customSearchIndexCache.set(emojis, compiled);
+	return compiled;
+}
+
+function getPakkiUnicodeSearchIndex(additionalIndexes: readonly Record<string, readonly string[]>[]): CompiledUnicodeEmojiIndex {
+	const sameBase = cachedUnicodeBaseRef === emojilist;
+	let sameExtra = sameBase && additionalIndexes.length === cachedUnicodeExtraRefs.length;
+	if (sameExtra) {
+		for (let i = 0; i < additionalIndexes.length; i++) {
+			if (additionalIndexes[i] !== cachedUnicodeExtraRefs[i]) {
+				sameExtra = false;
+				break;
+			}
+		}
+	}
+	if (sameExtra && cachedUnicodeSearchIndex) {
+		return cachedUnicodeSearchIndex;
+	}
+	cachedUnicodeBaseRef = emojilist;
+	cachedUnicodeExtraRefs = [...additionalIndexes];
+	cachedUnicodeSearchIndex = compileUnicodeEmojiIndex(toCompactUnicodeEmojis(emojilist), cachedUnicodeExtraRefs);
+	return cachedUnicodeSearchIndex;
+}
 
 function normalizeCategoryParts(rawCategory: string | null | undefined): string[] {
 	if (!rawCategory || rawCategory === 'null') return [];
@@ -172,160 +215,6 @@ export function buildPakkiCustomEmojiCatalog(
 	return result;
 }
 
-function searchCustomEmojis(
-	newQ: string,
-	emojis: readonly Misskey.entities.EmojiSimple[],
-	customEmojisMap: ReadonlyMap<string, Misskey.entities.EmojiSimple>,
-	max: number,
-): Misskey.entities.EmojiSimple[] {
-	const matches = new Set<Misskey.entities.EmojiSimple>();
-
-	const exactMatch = emojis.find((emoji) => emoji.name === newQ);
-	if (exactMatch) {
-		matches.add(exactMatch);
-		if (matches.size >= max) return Array.from(matches);
-	}
-
-	if (newQ.includes(' ')) {
-		const keywords = newQ.split(' ');
-
-		for (const emoji of emojis) {
-			if (keywords.every((keyword) => emoji.name.toLowerCase().includes(keyword))) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const emoji of emojis) {
-			const aliases = emoji.aliases ?? EMPTY_STRING_ARRAY;
-			if (keywords.every((keyword) =>
-				emoji.name.toLowerCase().includes(keyword)
-				|| aliases.some((alias: string) => alias.toLowerCase().includes(keyword)),
-			)) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-	} else {
-		const mapMatch = customEmojisMap.get(newQ);
-		if (mapMatch) {
-			matches.add(mapMatch);
-			if (matches.size >= max) return Array.from(matches);
-		}
-
-		for (const emoji of emojis) {
-			const aliases = emoji.aliases ?? EMPTY_STRING_ARRAY;
-			if (aliases.some((alias: string) => alias.toLowerCase() === newQ)) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const emoji of emojis) {
-			if (emoji.name.toLowerCase().startsWith(newQ)) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const emoji of emojis) {
-			const aliases = emoji.aliases ?? EMPTY_STRING_ARRAY;
-			if (aliases.some((alias: string) => alias.toLowerCase().startsWith(newQ))) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const emoji of emojis) {
-			if (emoji.name.toLowerCase().includes(newQ)) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const emoji of emojis) {
-			const aliases = emoji.aliases ?? EMPTY_STRING_ARRAY;
-			if (aliases.some((alias: string) => alias.toLowerCase().includes(newQ))) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-	}
-
-	return Array.from(matches);
-}
-
-function searchUnicodeEmojis(
-	newQ: string,
-	additionalUnicodeEmojiIndexes: Record<string, Record<string, string[]>>,
-	max: number,
-): UnicodeEmojiDef[] {
-	const emojis = emojilist;
-	const matches = new Set<UnicodeEmojiDef>();
-
-	const exactMatch = emojis.find((emoji) => emoji.name === newQ);
-	if (exactMatch) {
-		matches.add(exactMatch);
-		if (matches.size >= max) return Array.from(matches);
-	}
-
-	const indexList = Object.values(additionalUnicodeEmojiIndexes);
-
-	if (newQ.includes(' ')) {
-		const keywords = newQ.split(' ');
-
-		for (const emoji of emojis) {
-			if (keywords.every((keyword) => emoji.name.includes(keyword))) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const index of indexList) {
-			for (const emoji of emojis) {
-				if (keywords.every((keyword) => index[emoji.char]?.some((k) => k.toLowerCase().includes(keyword)))) {
-					matches.add(emoji);
-					if (matches.size >= max) return Array.from(matches);
-				}
-			}
-		}
-	} else {
-		for (const emoji of emojis) {
-			if (emoji.name.startsWith(newQ)) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const index of indexList) {
-			for (const emoji of emojis) {
-				if (index[emoji.char]?.some((k) => k.toLowerCase().startsWith(newQ))) {
-					matches.add(emoji);
-					if (matches.size >= max) return Array.from(matches);
-				}
-			}
-		}
-
-		for (const emoji of emojis) {
-			if (emoji.name.includes(newQ)) {
-				matches.add(emoji);
-				if (matches.size >= max) return Array.from(matches);
-			}
-		}
-
-		for (const index of indexList) {
-			for (const emoji of emojis) {
-				if (index[emoji.char]?.some((k) => k.toLowerCase().includes(newQ))) {
-					matches.add(emoji);
-					if (matches.size >= max) return Array.from(matches);
-				}
-			}
-		}
-	}
-
-	return Array.from(matches);
-}
-
 export function searchPakkiEmojis(
 	query: string,
 	opts: PakkiEmojiSearchOptions,
@@ -339,17 +228,30 @@ export function searchPakkiEmojis(
 		return { custom: [], unicode: [] };
 	}
 
-	const newQ = query.replace(/:/g, '').toLowerCase();
+	const rawQ = query.replace(/:/g, '');
+	const newQ = rawQ.toLowerCase();
 	if (newQ === '') {
 		return { custom: [], unicode: [] };
 	}
 
-	const customMap = opts.customEmojisMap ?? buildPakkiCustomEmojiCatalog(opts.customEmojis).customEmojisMap;
-	const additionalIndexes = opts.additionalUnicodeEmojiIndexes ?? {};
+	const customIndices = searchCompiledCustomEmojis(getPakkiCustomSearchIndex(opts.customEmojis), newQ, max, rawQ);
+	const custom: Misskey.entities.EmojiSimple[] = [];
+	for (let i = 0; i < customIndices.length; i++) {
+		const emoji = opts.customEmojis[customIndices[i]!];
+		if (emoji) custom.push(emoji);
+	}
+
+	const additionalIndexes = Object.values(opts.additionalUnicodeEmojiIndexes ?? {});
+	const unicodeIndices = searchCompiledUnicodeEmojis(getPakkiUnicodeSearchIndex(additionalIndexes), newQ, max);
+	const unicode: UnicodeEmojiDef[] = [];
+	for (let i = 0; i < unicodeIndices.length; i++) {
+		const emoji = emojilist[unicodeIndices[i]!];
+		if (emoji) unicode.push(emoji);
+	}
 
 	return {
-		custom: searchCustomEmojis(newQ, opts.customEmojis, customMap, max),
-		unicode: searchUnicodeEmojis(newQ, additionalIndexes, max),
+		custom,
+		unicode,
 	};
 }
 

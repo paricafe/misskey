@@ -216,6 +216,19 @@ import {
 	getClassicEmojiListVersion,
 	notifyClassicPickerClosed,
 } from '@/utility/emoji-warmup.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
+import {
+	compileCustomEmojiIndex,
+	compileUnicodeEmojiIndex,
+	searchCompiledCustomEmojis,
+	searchCompiledUnicodeEmojis,
+	toCompactCustomEmojis,
+	toCompactUnicodeEmojis,
+} from '@@/js/offthread-compute-core.js';
+import type {
+	CompiledCustomEmojiIndex,
+	CompiledUnicodeEmojiIndex,
+} from '@@/js/offthread-compute-core.js';
 
 const router = useRouter();
 
@@ -288,193 +301,81 @@ function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
 }
 
-function mergeSearchBuckets<T>(buckets: T[][], max: number): T[] {
-	const result = new Set<T>();
-	for (let b = 0; b < buckets.length && result.size < max; b++) {
-		const list = buckets[b];
-		for (let i = 0; i < list.length && result.size < max; i++) {
-			result.add(list[i]);
-		}
+const fallbackCustomIndexCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], CompiledCustomEmojiIndex>();
+let fallbackUnicodeBaseRef: readonly UnicodeEmojiDef[] | null = null;
+let fallbackUnicodeExtraRefs: readonly Record<string, readonly string[]>[] = [];
+let fallbackUnicodeIndex: CompiledUnicodeEmojiIndex | null = null;
+
+const completedResultKey = {
+	query: '',
+	customRef: null as readonly Misskey.entities.EmojiSimple[] | null,
+	extraRefs: [] as readonly Record<string, readonly string[]>[],
+};
+
+function isSameExtraRefs(a: readonly Record<string, readonly string[]>[], b: readonly Record<string, readonly string[]>[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		if (a[i] !== b[i]) return false;
 	}
-	return Array.from(result);
+	return true;
 }
 
-function searchCustomEmojis(newQ: string): Misskey.entities.EmojiSimple[] {
-	const max = 100;
-	const emojis = customEmojis.value;
-
-	if (newQ.includes(' ')) {
-		const keywords = newQ.split(' ');
-		const nameBucket: Misskey.entities.EmojiSimple[] = [];
-		const aliasBucket: Misskey.entities.EmojiSimple[] = [];
-		const exactMatch = customEmojisMap.get(newQ);
-		if (exactMatch) nameBucket.push(exactMatch);
-
-		for (let i = 0; i < emojis.length; i++) {
-			const emoji = emojis[i];
-			if (emoji === exactMatch) continue;
-			let allInName = true;
-			let allInNameOrAlias = true;
-			for (let k = 0; k < keywords.length; k++) {
-				const kw = keywords[k];
-				if (!emoji.name.includes(kw)) {
-					allInName = false;
-					if (!emoji.aliases.some(alias => alias.includes(kw))) {
-						allInNameOrAlias = false;
-						break;
-					}
-				}
-			}
-			if (allInName) {
-				nameBucket.push(emoji);
-				if (nameBucket.length >= max) break;
-			} else if (allInNameOrAlias && aliasBucket.length < max) {
-				aliasBucket.push(emoji);
-			}
-		}
-		return mergeSearchBuckets([nameBucket, aliasBucket], max);
-	}
-
-	const exactBucket: Misskey.entities.EmojiSimple[] = [];
-	const exactMatch = customEmojisMap.get(newQ);
-	if (exactMatch) exactBucket.push(exactMatch);
-
-	const aliasExact: Misskey.entities.EmojiSimple[] = [];
-	const nameStarts: Misskey.entities.EmojiSimple[] = [];
-	const aliasStarts: Misskey.entities.EmojiSimple[] = [];
-	const nameIncludes: Misskey.entities.EmojiSimple[] = [];
-	const aliasIncludes: Misskey.entities.EmojiSimple[] = [];
-
-	for (let i = 0; i < emojis.length; i++) {
-		const emoji = emojis[i];
-		const name = emoji.name;
-		if (name.startsWith(newQ)) {
-			if (name !== newQ && nameStarts.length < max) {
-				nameStarts.push(emoji);
-			}
-		} else if (name.includes(newQ)) {
-			if (nameIncludes.length < max) {
-				nameIncludes.push(emoji);
-			}
-		}
-
-		const aliases = emoji.aliases;
-		if (aliases.length > 0) {
-			let bestTier = 0; // 3 = exact, 2 = startsWith, 1 = includes
-			for (let a = 0; a < aliases.length; a++) {
-				const alias = aliases[a];
-				if (alias === newQ) {
-					bestTier = 3;
-					break;
-				}
-				if (bestTier < 2 && alias.startsWith(newQ)) {
-					bestTier = 2;
-				} else if (bestTier < 1 && alias.includes(newQ)) {
-					bestTier = 1;
-				}
-			}
-			if (bestTier === 3) {
-				aliasExact.push(emoji);
-				if (exactBucket.length + aliasExact.length >= max) break;
-			} else if (bestTier === 2 && aliasStarts.length < max) {
-				aliasStarts.push(emoji);
-			} else if (bestTier === 1 && aliasIncludes.length < max) {
-				aliasIncludes.push(emoji);
-			}
-		}
-	}
-
-	return mergeSearchBuckets([exactBucket, aliasExact, nameStarts, aliasStarts, nameIncludes, aliasIncludes], max);
+function clearSearchResults() {
+	searchResultCustom.value = [];
+	searchResultUnicode.value = [];
+	lastCompletedSearchQuery = '';
+	completedResultKey.query = '';
+	completedResultKey.customRef = null;
+	completedResultKey.extraRefs = [];
 }
 
-function searchUnicodeEmojis(newQ: string): UnicodeEmojiDef[] {
-	const max = 100;
-	const emojis = emojilist;
-	const additionalIndexes = Object.values(store.s.additionalUnicodeEmojiIndexes);
+function isCompletedResultFresh(rawQ: string): boolean {
+	return lastCompletedSearchQuery === rawQ
+		&& completedResultKey.query === rawQ
+		&& completedResultKey.customRef === customEmojis.value
+		&& isSameExtraRefs(completedResultKey.extraRefs, Object.values(store.s.additionalUnicodeEmojiIndexes));
+}
 
-	if (newQ.includes(' ')) {
-		const keywords = newQ.split(' ');
-		const nameBucket: UnicodeEmojiDef[] = [];
-		const exactMatch = getUnicodeEmojiByName(newQ);
-		if (exactMatch) nameBucket.push(exactMatch);
-
-		for (let i = 0; i < emojis.length; i++) {
-			const emoji = emojis[i];
-			if (keywords.every(keyword => emoji.name.includes(keyword))) {
-				nameBucket.push(emoji);
-				if (nameBucket.length >= max) return mergeSearchBuckets([nameBucket], max);
-			}
-		}
-
-		const extraBucket: UnicodeEmojiDef[] = [];
-		for (let idx = 0; idx < additionalIndexes.length; idx++) {
-			const index = additionalIndexes[idx];
-			for (let i = 0; i < emojis.length; i++) {
-				const emoji = emojis[i];
-				const words = index[emoji.char];
-				if (words && keywords.every(keyword => words.some(k => k.includes(keyword)))) {
-					extraBucket.push(emoji);
-					if (nameBucket.length + extraBucket.length >= max) break;
-				}
-			}
-		}
-		return mergeSearchBuckets([nameBucket, extraBucket], max);
+function findFirstFallbackEmojiMatch(rawQ: string, normalizedQ: string): Misskey.entities.EmojiSimple | UnicodeEmojiDef | null {
+	const currentCustom = customEmojis.value;
+	let customIndex = fallbackCustomIndexCache.get(currentCustom);
+	if (!customIndex) {
+		customIndex = compileCustomEmojiIndex(toCompactCustomEmojis(currentCustom));
+		fallbackCustomIndexCache.set(currentCustom, customIndex);
 	}
-
-	const exactBucket: UnicodeEmojiDef[] = [];
-	const exactMatch = getUnicodeEmojiByName(newQ);
-	if (exactMatch) exactBucket.push(exactMatch);
-
-	const nameStarts: UnicodeEmojiDef[] = [];
-	const indexStarts: UnicodeEmojiDef[] = [];
-	const nameIncludes: UnicodeEmojiDef[] = [];
-	const indexIncludes: UnicodeEmojiDef[] = [];
-
-	for (let i = 0; i < emojis.length; i++) {
-		const emoji = emojis[i];
-		const name = emoji.name;
-		if (name.startsWith(newQ)) {
-			if (nameStarts.length < max) {
-				nameStarts.push(emoji);
-			}
-			if (exactBucket.length + nameStarts.length >= max) break;
-		} else if (nameIncludes.length < max && name.includes(newQ)) {
-			nameIncludes.push(emoji);
-		}
+	const customHits = searchCompiledCustomEmojis(customIndex, normalizedQ, 1, rawQ);
+	if (customHits.length > 0) {
+		const hit = currentCustom[customHits[0]!];
+		if (hit) return hit;
 	}
-
-	if (additionalIndexes.length > 0 && exactBucket.length + nameStarts.length < max) {
-		for (let idx = 0; idx < additionalIndexes.length; idx++) {
-			const index = additionalIndexes[idx];
-			for (let i = 0; i < emojis.length; i++) {
-				const emoji = emojis[i];
-				const words = index[emoji.char];
-				if (!words) continue;
-				let hitTier = 0;
-				for (let w = 0; w < words.length; w++) {
-					const word = words[w];
-					if (word.startsWith(newQ)) {
-						hitTier = 2;
-						break;
-					} else if (hitTier < 1 && word.includes(newQ)) {
-						hitTier = 1;
-					}
-				}
-				if (hitTier === 2) {
-					indexStarts.push(emoji);
-					if (exactBucket.length + nameStarts.length + indexStarts.length >= max) break;
-				} else if (hitTier === 1 && indexIncludes.length < max) {
-					indexIncludes.push(emoji);
-				}
+	const extra = Object.values(store.s.additionalUnicodeEmojiIndexes);
+	let sameExtra = fallbackUnicodeBaseRef === emojilist && extra.length === fallbackUnicodeExtraRefs.length;
+	if (sameExtra) {
+		for (let i = 0; i < extra.length; i++) {
+			if (extra[i] !== fallbackUnicodeExtraRefs[i]) {
+				sameExtra = false;
+				break;
 			}
 		}
 	}
-
-	return mergeSearchBuckets([exactBucket, nameStarts, indexStarts, nameIncludes, indexIncludes], max);
+	if (!sameExtra || !fallbackUnicodeIndex) {
+		fallbackUnicodeBaseRef = emojilist;
+		fallbackUnicodeExtraRefs = [...extra];
+		fallbackUnicodeIndex = compileUnicodeEmojiIndex(toCompactUnicodeEmojis(emojilist), fallbackUnicodeExtraRefs);
+	}
+	const unicodeHits = searchCompiledUnicodeEmojis(fallbackUnicodeIndex, normalizedQ, 1);
+	if (unicodeHits.length > 0) {
+		const hit = emojilist[unicodeHits[0]!];
+		if (hit) return hit;
+	}
+	return null;
 }
 
 let searchTimer: number | undefined;
 let pendingSearchQuery: string | null = null;
+let lastCompletedSearchQuery = '';
+let searchRequestToken = 0;
+let isPickerUnmounted = false;
 
 function executeSearch(queryText: string) {
 	if (searchTimer !== undefined) {
@@ -482,14 +383,50 @@ function executeSearch(queryText: string) {
 	}
 	pendingSearchQuery = null;
 	searchTimer = undefined;
-	const newQ = queryText.replace(/:/g, '').toLowerCase();
+	const rawQ = queryText.replace(/:/g, '');
+	const newQ = rawQ.toLowerCase();
 	if (newQ === '') {
-		searchResultCustom.value = [];
-		searchResultUnicode.value = [];
+		searchRequestToken += 1;
+		clearSearchResults();
 		return;
 	}
-	searchResultCustom.value = searchCustomEmojis(newQ);
-	searchResultUnicode.value = searchUnicodeEmojis(newQ);
+	const reqToken = ++searchRequestToken;
+	const currentCustom = customEmojis.value;
+	const customVersion = getClassicEmojiListVersion(currentCustom);
+	const additionalUnicodeIndexes = Object.values(store.s.additionalUnicodeEmojiIndexes);
+	if (!isCompletedResultFresh(rawQ)) {
+		clearSearchResults();
+	}
+	void getSharedOffthreadComputeClient().searchEmojis({
+		query: rawQ,
+		max: 100,
+		customVersion,
+		customEmojis: currentCustom,
+		unicodeBase: emojilist,
+		additionalUnicodeIndexes,
+	}).then((res) => {
+		if (isPickerUnmounted || !res || reqToken !== searchRequestToken) return;
+		if (q.value.replace(/:/g, '') !== rawQ) return;
+		if (customEmojis.value !== currentCustom) return;
+		const latestExtra = Object.values(store.s.additionalUnicodeEmojiIndexes);
+		if (!isSameExtraRefs(additionalUnicodeIndexes, latestExtra)) return;
+		const customOut: Misskey.entities.EmojiSimple[] = [];
+		for (let i = 0; i < res.customIndices.length; i++) {
+			const emoji = currentCustom[res.customIndices[i]!];
+			if (emoji) customOut.push(emoji);
+		}
+		const unicodeOut: UnicodeEmojiDef[] = [];
+		for (let i = 0; i < res.unicodeIndices.length; i++) {
+			const emoji = emojilist[res.unicodeIndices[i]!];
+			if (emoji) unicodeOut.push(emoji);
+		}
+		searchResultCustom.value = customOut;
+		searchResultUnicode.value = unicodeOut;
+		lastCompletedSearchQuery = rawQ;
+		completedResultKey.query = rawQ;
+		completedResultKey.customRef = currentCustom;
+		completedResultKey.extraRefs = additionalUnicodeIndexes;
+	});
 }
 
 watch(q, (val) => {
@@ -502,11 +439,13 @@ watch(q, (val) => {
 
 	if (val === '') {
 		pendingSearchQuery = null;
-		searchResultCustom.value = [];
-		searchResultUnicode.value = [];
+		searchRequestToken += 1;
+		clearSearchResults();
 		return;
 	}
 
+	searchRequestToken += 1;
+	clearSearchResults();
 	pendingSearchQuery = val;
 	searchTimer = window.setTimeout(() => {
 		executeSearch(val);
@@ -514,6 +453,8 @@ watch(q, (val) => {
 });
 
 onUnmounted(() => {
+	isPickerUnmounted = true;
+	searchRequestToken += 1;
 	if (searchTimer !== undefined) {
 		window.clearTimeout(searchTimer);
 		searchTimer = undefined;
@@ -661,7 +602,17 @@ watch([emojiPickerShowRandom, () => props.targetNote?.id], () => {
 	resetRandomEmojis();
 });
 
+watch(() => store.r.additionalUnicodeEmojiIndexes.value, () => {
+	searchRequestToken += 1;
+	clearSearchResults();
+	if (pendingSearchQuery !== null || q.value !== '') {
+		executeSearch(pendingSearchQuery ?? q.value);
+	}
+});
+
 watch(customEmojis, (next) => {
+	searchRequestToken += 1;
+	clearSearchResults();
 	if (pendingSearchQuery !== null || q.value !== '') {
 		executeSearch(pendingSearchQuery ?? q.value);
 	}
@@ -780,6 +731,7 @@ function done(query?: string): boolean | void {
 	}
 
 	const q2 = query.replace(/:/g, '');
+	const normalizedQ = q2.toLowerCase();
 	const exactMatchCustom = customEmojisMap.get(q2);
 	if (exactMatchCustom) {
 		chosen(exactMatchCustom);
@@ -791,13 +743,21 @@ function done(query?: string): boolean | void {
 		chosen(exactMatchUnicode);
 		return true;
 	}
-	if (searchResultCustom.value.length > 0) {
-		chosen(searchResultCustom.value[0]);
-		return true;
-	}
-	if (searchResultUnicode.value.length > 0) {
-		chosen(searchResultUnicode.value[0]);
-		return true;
+	if (usingCurrentQuery && isCompletedResultFresh(q2)) {
+		if (searchResultCustom.value.length > 0) {
+			chosen(searchResultCustom.value[0]);
+			return true;
+		}
+		if (searchResultUnicode.value.length > 0) {
+			chosen(searchResultUnicode.value[0]);
+			return true;
+		}
+	} else if (usingCurrentQuery && normalizedQ !== '') {
+		const fallbackHit = findFirstFallbackEmojiMatch(q2, normalizedQ);
+		if (fallbackHit) {
+			chosen(fallbackHit);
+			return true;
+		}
 	}
 }
 
@@ -807,6 +767,7 @@ function settings() {
 }
 
 onMounted(() => {
+	isPickerUnmounted = false;
 	if (customEmojis.value.length === 0) {
 		void ensureCustomEmojisCatalog().catch(() => {});
 	}

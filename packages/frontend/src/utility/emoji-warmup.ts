@@ -6,6 +6,7 @@
 import { watch } from 'vue';
 import type * as Misskey from 'misskey-js';
 import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { createRandomEmojiStagingController } from '@@/js/random-emoji-staging.js';
 import type { AcquireInitialBatchOptions, InitialBatchResult } from '@@/js/random-emoji-staging.js';
 import {
@@ -62,6 +63,10 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 	warmCatalog: () => {
 		void customEmojiFolderRoot.value;
 		void customEmojiNamesByCategory.value;
+		const emojis = customEmojis.value;
+		if (emojis.length > 0) {
+			getSharedOffthreadComputeClient().syncCustomCatalog(getClassicEmojiListVersion(emojis), emojis);
+		}
 	},
 });
 

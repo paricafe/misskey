@@ -175,6 +175,13 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 				exclude: Features.LightDark,
 			},
 		},
+		worker: {
+			format: 'es',
+			plugins: () => [
+				forbidVuePlugin(),
+				json5Plugin(),
+			],
+		},
 		define: {
 			_PAKKI_EMERGENCY_LOCALE_: emergencyLocaleJson,
 			_VERSION_: JSON.stringify(meta.version),

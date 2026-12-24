@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { DEFAULT_EMOJIS } from '@@/js/const.js';
 import { emojiCharByCategory, emojilist, getEmojiName, unicodeEmojiCategories } from '@@/js/emojilist.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { isPakkiTouchClick, playPakkiHaptic } from '../core/pakki-haptics.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
@@ -381,16 +382,97 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		[customEmojiCatalog.customEmojisMap, pinned, showDefaults],
 	);
 
-	const { custom: searchResultCustom, unicode: searchResultUnicode } = useMemo(() => {
-		if (q === '') {
-			return { custom: [], unicode: [] };
+	const hasWorkerSupport = typeof Worker === 'function';
+	const syncSearchResult = useMemo(() => {
+		if (hasWorkerSupport || q === '') {
+			return { custom: [] as Misskey.entities.EmojiSimple[], unicode: [] as UnicodeEmojiDef[] };
 		}
 		return searchPakkiEmojis(q, {
 			customEmojis: runtime.customEmojis,
 			customEmojisMap: customEmojiCatalog.customEmojisMap,
 			additionalUnicodeEmojiIndexes: runtime.additionalUnicodeEmojiIndexes,
 		});
-	}, [customEmojiCatalog.customEmojisMap, q, runtime.additionalUnicodeEmojiIndexes, runtime.customEmojis]);
+	}, [customEmojiCatalog.customEmojisMap, hasWorkerSupport, q, runtime.additionalUnicodeEmojiIndexes, runtime.customEmojis]);
+
+	const currentExtraIndexes = useMemo(
+		() => Object.values(runtime.additionalUnicodeEmojiIndexes ?? {}),
+		[runtime.additionalUnicodeEmojiIndexes],
+	);
+	const rawNormalizedQ = q.replace(/:/g, '');
+	const normalizedQ = rawNormalizedQ.toLowerCase();
+
+	const [workerSearchState, setWorkerSearchState] = useState<{
+		custom: Misskey.entities.EmojiSimple[];
+		unicode: UnicodeEmojiDef[];
+		query: string;
+		customRef: readonly Misskey.entities.EmojiSimple[] | null;
+		extraRef: readonly Record<string, readonly string[]>[];
+	}>({ custom: [], unicode: [], query: '', customRef: null, extraRef: [] });
+	const searchRequestTokenRef = useRef(0);
+
+	useEffect(() => {
+		if (!hasWorkerSupport) return;
+		if (normalizedQ === '') {
+			searchRequestTokenRef.current += 1;
+			setWorkerSearchState((prev) => (prev.custom.length === 0 && prev.unicode.length === 0 && prev.query === ''
+				? prev
+				: { custom: [], unicode: [], query: '', customRef: null, extraRef: [] }));
+			return;
+		}
+		const reqToken = ++searchRequestTokenRef.current;
+		const currentCustom = runtime.customEmojis;
+		const customVersion = getPakkiEmojiListVersion(currentCustom);
+		const timer = typeof window !== 'undefined'
+			? window.setTimeout(() => {
+				void getSharedOffthreadComputeClient().searchEmojis({
+					query: rawNormalizedQ,
+					max: 100,
+					customVersion,
+					customEmojis: currentCustom,
+					unicodeBase: emojilist,
+					additionalUnicodeIndexes: currentExtraIndexes,
+				}).then((res) => {
+					if (!res || reqToken !== searchRequestTokenRef.current) return;
+					const customOut: Misskey.entities.EmojiSimple[] = [];
+					for (let i = 0; i < res.customIndices.length; i++) {
+						const emoji = currentCustom[res.customIndices[i]!];
+						if (emoji) customOut.push(emoji);
+					}
+					const unicodeOut: UnicodeEmojiDef[] = [];
+					for (let i = 0; i < res.unicodeIndices.length; i++) {
+						const emoji = emojilist[res.unicodeIndices[i]!];
+						if (emoji) unicodeOut.push(emoji);
+					}
+					setWorkerSearchState({
+						custom: customOut,
+						unicode: unicodeOut,
+						query: rawNormalizedQ,
+						customRef: currentCustom,
+						extraRef: currentExtraIndexes,
+					});
+				});
+			}, 40)
+			: null;
+		return () => {
+			searchRequestTokenRef.current += 1;
+			if (timer !== null && typeof window !== 'undefined') {
+				window.clearTimeout(timer);
+			}
+		};
+	}, [currentExtraIndexes, hasWorkerSupport, normalizedQ, rawNormalizedQ, runtime.customEmojis]);
+
+	const isWorkerResultFresh = workerSearchState.query === rawNormalizedQ
+		&& workerSearchState.customRef === runtime.customEmojis
+		&& workerSearchState.extraRef === currentExtraIndexes;
+	const searchResultCustom = hasWorkerSupport
+		? (isWorkerResultFresh ? workerSearchState.custom : [])
+		: syncSearchResult.custom;
+	const searchResultUnicode = hasWorkerSupport
+		? (isWorkerResultFresh ? workerSearchState.unicode : [])
+		: syncSearchResult.unicode;
+	const completedSearchQuery = hasWorkerSupport
+		? (isWorkerResultFresh ? workerSearchState.query : '')
+		: rawNormalizedQ;
 
 	useEffect(() => {
 		if (emojisElRef.current) {
@@ -477,18 +559,29 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const done = useCallback((query?: string): boolean => {
 		const effectiveQuery = query ?? q;
 		if (typeof effectiveQuery !== 'string' || effectiveQuery === '') return false;
+		const rawEffective = effectiveQuery.replace(/:/g, '');
+		const allowCompleted = query === undefined && completedSearchQuery === rawEffective;
 
-		const picked = resolvePakkiExactPick(
+		let picked = resolvePakkiExactPick(
 			effectiveQuery,
-			query === undefined ? searchResultCustom : [],
-			query === undefined ? searchResultUnicode : [],
+			allowCompleted ? searchResultCustom : [],
+			allowCompleted ? searchResultUnicode : [],
 			customEmojiCatalog.customEmojisMap,
 		);
+		if (!picked && query === undefined && !allowCompleted) {
+			const fallback = searchPakkiEmojis(effectiveQuery, {
+				customEmojis: runtime.customEmojis,
+				customEmojisMap: customEmojiCatalog.customEmojisMap,
+				additionalUnicodeEmojiIndexes: runtime.additionalUnicodeEmojiIndexes,
+				max: 1,
+			});
+			picked = fallback.custom[0] ?? fallback.unicode[0] ?? null;
+		}
 		if (!picked || !canReact(picked)) return false;
 
 		chosen(picked);
 		return true;
-	}, [canReact, chosen, customEmojiCatalog.customEmojisMap, q, searchResultCustom, searchResultUnicode]);
+	}, [canReact, chosen, completedSearchQuery, customEmojiCatalog.customEmojisMap, q, runtime.additionalUnicodeEmojiIndexes, runtime.customEmojis, searchResultCustom, searchResultUnicode]);
 
 	const handlePaste = useCallback((ev: ReactClipboardEvent<HTMLInputElement>) => {
 		ev.stopPropagation();

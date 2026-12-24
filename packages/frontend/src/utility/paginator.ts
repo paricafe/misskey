@@ -6,7 +6,8 @@
 import { ref, shallowRef, triggerRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { CursorWindowCore } from '@@/js/cursor-window.js';
-import { warmMfmCached } from '@@/js/mfm-renderer.js';
+import { hasMfmCached, seedSpeculativeMfmAstBatch, warmMfmCached } from '@@/js/mfm-renderer.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import {
 	TIMELINE_SNAPSHOT_CATCHUP_LIMIT,
 	reconcileTimelineSnapshotCatchUp,
@@ -44,6 +45,7 @@ export type PaginatorWarmupAdapter = {
 	cancel?: (id: string) => void;
 	cancelGroup: (groupPrefix: string) => void;
 	enqueueChunkedCpu?: <U>(spec: ChunkedCpuJobSpec<U>) => void;
+	warmupMfmTexts?: (id: string, texts: readonly string[]) => void;
 };
 
 type PrefetchedOlderSlot<T> = {
@@ -331,7 +333,39 @@ export class Paginator<
 			enqueue: enqueueFrontendWarmup,
 			cancel: cancelFrontendWarmup,
 			cancelGroup: cancelFrontendWarmupGroup,
-			enqueueChunkedCpu: enqueueFrontendChunkedCpu,
+			warmupMfmTexts: (id, texts) => {
+				const client = getSharedOffthreadComputeClient();
+				if (!client.canUseWorker()) {
+					enqueueFrontendChunkedCpu({
+						id,
+						group: 'prep:mfm',
+						priority: 1,
+						sliceBudgetMs: 5,
+						items: texts,
+						processItem: (text) => warmMfmCached(text, false),
+					});
+					return;
+				}
+				enqueueFrontendWarmup({
+					id,
+					group: 'prep:mfm',
+					lane: 'idle',
+					priority: 1,
+					mode: 'repeatable',
+					resource: 'cpu',
+					run: async (signal) => {
+						if (signal.aborted) return;
+						const items = texts
+							.filter((text) => !hasMfmCached(text, false))
+							.map((text) => ({ mode: 'full' as const, text }));
+						if (items.length === 0) return;
+						const results = await client.parseMfmBatch(items, { allowMainThreadFallback: false });
+						if (!signal.aborted && results.length > 0) {
+							seedSpeculativeMfmAstBatch(results);
+						}
+					},
+				});
+			},
 		};
 		this.useShallowRef = (props.useShallowRef ?? false) as SRef;
 		if (this.useShallowRef) {
@@ -542,14 +576,19 @@ export class Paginator<
 				slot.settled = true;
 				const texts = extractSpeculativeNoteMfmTexts(res, 20);
 				if (texts.length > 0) {
-					this.warmup.enqueueChunkedCpu?.({
-						id: `prep:notes:${this.prefetchTaskId}:${slot.olderEpoch}`,
-						group: 'prep:mfm',
-						priority: 1,
-						sliceBudgetMs: 5,
-						items: texts,
-						processItem: (text) => warmMfmCached(text, false),
-					});
+					const jobId = `prep:notes:${this.prefetchTaskId}:${slot.olderEpoch}`;
+					if (this.warmup.warmupMfmTexts) {
+						this.warmup.warmupMfmTexts(jobId, texts);
+					} else {
+						this.warmup.enqueueChunkedCpu?.({
+							id: jobId,
+							group: 'prep:mfm',
+							priority: 1,
+							sliceBudgetMs: 5,
+							items: texts,
+							processItem: (text) => warmMfmCached(text, false),
+						});
+					}
 				}
 			},
 		});

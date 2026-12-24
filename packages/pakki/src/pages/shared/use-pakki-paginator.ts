@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import {
 	extractSpeculativeNoteMfmTexts,
 	isSpeculativeOlderNoteEndpoint,
@@ -31,7 +32,11 @@ import {
 	enqueuePakkiChunkedCpu,
 	enqueuePakkiWarmup,
 } from '../../core/pakki-warmup.js';
-import { warmPakkiMfmCached } from '../../mfm/mfm-context.js';
+import {
+	hasPakkiMfmCached,
+	seedPakkiSpeculativeMfmAstBatch,
+	warmPakkiMfmCached,
+} from '../../mfm/mfm-context.js';
 import { getExplicitPakkiHistoryKey } from '../../runtime/router.js';
 import { getAccount } from '../../runtime/session.js';
 import type * as Misskey from 'misskey-js';
@@ -43,6 +48,7 @@ export type PakkiPaginatorWarmupAdapter = {
 	cancel?: (id: string) => void;
 	cancelGroup: (groupPrefix: string) => void;
 	enqueueChunkedCpu?: <U>(spec: ChunkedCpuJobSpec<U>) => void;
+	warmupMfmTexts?: (id: string, texts: readonly string[]) => void;
 };
 
 type PakkiPrefetchedOlderSlot<T> = {
@@ -421,7 +427,39 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			enqueue: enqueuePakkiWarmup,
 			cancel: cancelPakkiWarmup,
 			cancelGroup: cancelPakkiWarmupGroup,
-			enqueueChunkedCpu: enqueuePakkiChunkedCpu,
+			warmupMfmTexts: (id, texts) => {
+				const client = getSharedOffthreadComputeClient();
+				if (!client.canUseWorker()) {
+					enqueuePakkiChunkedCpu({
+						id,
+						group: 'prep:mfm',
+						priority: 1,
+						sliceBudgetMs: 5,
+						items: texts,
+						processItem: (text) => warmPakkiMfmCached(text, false),
+					});
+					return;
+				}
+				enqueuePakkiWarmup({
+					id,
+					group: 'prep:mfm',
+					lane: 'idle',
+					priority: 1,
+					mode: 'repeatable',
+					resource: 'cpu',
+					run: async (signal) => {
+						if (signal.aborted) return;
+						const items = texts
+							.filter((text) => !hasPakkiMfmCached(text, false))
+							.map((text) => ({ mode: 'full' as const, text }));
+						if (items.length === 0) return;
+						const results = await client.parseMfmBatch(items, { allowMainThreadFallback: false });
+						if (!signal.aborted && results.length > 0) {
+							seedPakkiSpeculativeMfmAstBatch(results);
+						}
+					},
+				});
+			},
 		}
 	), []);
 
@@ -844,14 +882,19 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				slot.settled = true;
 				const texts = extractSpeculativeNoteMfmTexts(res, 20);
 				if (texts.length > 0) {
-					warmup.enqueueChunkedCpu?.({
-						id: `prep:notes:${prefetchTaskIdRef.current}:${slot.olderEpoch}`,
-						group: 'prep:mfm',
-						priority: 1,
-						sliceBudgetMs: 5,
-						items: texts,
-						processItem: (text) => warmPakkiMfmCached(text, false),
-					});
+					const jobId = `prep:notes:${prefetchTaskIdRef.current}:${slot.olderEpoch}`;
+					if (warmup.warmupMfmTexts) {
+						warmup.warmupMfmTexts(jobId, texts);
+					} else {
+						warmup.enqueueChunkedCpu?.({
+							id: jobId,
+							group: 'prep:mfm',
+							priority: 1,
+							sliceBudgetMs: 5,
+							items: texts,
+							processItem: (text) => warmPakkiMfmCached(text, false),
+						});
+					}
 				}
 			},
 		});
