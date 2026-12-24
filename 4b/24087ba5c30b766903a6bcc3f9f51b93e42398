@@ -1,0 +1,185 @@
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  89f57379022a85fe 1071-1074
+packages/frontend/src/boot/common.ts
+  89f57379022a85fe 41,515
+packages/frontend-shared/js/warmup-scheduler.ts
+  89f57379022a85fe 100-101,304-306,351,378-379,451-458,460-461,468-474,479,515,518,524-527,608,658,679,682-683,704-705,761,773,787,831,900,917,919-923
+packages/pakki/src/host/PakkiStandaloneProviders.ts
+  89f57379022a85fe 20,66,480-483
+packages/frontend/src/utility/timeline-cache.ts
+  89f57379022a85fe 44,113,227,270-271,343-376,382-383,390-451,456,465,471,477,489,504,528,606-607,633-634,1250-1252
+packages/frontend/src/preferences/utility.ts
+  89f57379022a85fe 165
+packages/pakki/src/emoji/emoji-catalog.ts
+  89f57379022a85fe 55
+packages/frontend/src/utility/emoji-picker.ts
+  89f57379022a85fe 8,33
+packages/pakki/src/runtime/session.ts
+  89f57379022a85fe 597-601,615,629
+packages/frontend/test/unit/custom-emojis.test.ts
+  89f57379022a85fe 276-314
+packages/frontend/src/utility/reaction-picker.ts
+  89f57379022a85fe 9,38
+packages/frontend/src/components/MkEmojiPicker.vue
+  89f57379022a85fe 204,480-482,665-667,810-812
+packages/frontend/src/components/MkAutocomplete.vue
+  89f57379022a85fe 59,202-218,482,501
+packages/frontend/src/utility/misskey-api.ts
+  89f57379022a85fe 59,139,205
+packages/frontend/test/unit/timeline-snapshot-cache.test.ts
+  89f57379022a85fe 874-961
+packages/frontend/src/custom-emojis.ts
+  89f57379022a85fe 169,171-172,273,282-284,291-297,301-303,306,315-317,339,355-370,373-384,388,399-403,410-412
+packages/pakki/src/composer/PakkiAutocomplete.ts
+  89f57379022a85fe 137,139-148
+packages/pakki/src/core/api-client.ts
+  89f57379022a85fe 216,257
+packages/pakki/src/runtime/api.ts
+  89f57379022a85fe 160,255,309
+packages/pakki/src/emoji/PakkiEmojiPicker.ts
+  89f57379022a85fe 324,326-331
+packages/pakki/test/pakki-boot-and-api-warmup.test.ts
+  89f57379022a85fe 110,112-113,115-121,133,135-138,144,152
+packages/pakki/test/pakki-emojis-cache.test.ts
+  89f57379022a85fe 201-235
+packages/pakki/test/pakki-timeline-prewarm.test.ts
+  89f57379022a85fe 16-22,373-516
+packages/pakki/test/warmup-scheduler.test.ts
+  89f57379022a85fe 613-687
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "4b24087ba5c30b766903a6bcc3f9f51b93e42398",
+  "prompts": {
+    "89f57379022a85fe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a817-1df3-7d11-9364-6254213e7cb5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 746,
+      "total_deletions": 108,
+      "accepted_lines": 724,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/emoji/emoji-catalog.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "additions": 152,
+          "accepted_lines": 152
+        },
+        "packages/frontend/src/preferences/utility.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/reaction-picker.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 118,
+          "deletions": 30,
+          "accepted_lines": 118
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "deletions": 2
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "additions": 59,
+          "deletions": 9,
+          "accepted_lines": 59
+        },
+        "packages/pakki/test/warmup-scheduler.test.ts": {
+          "additions": 75,
+          "accepted_lines": 75
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPicker.ts": {
+          "additions": 9,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/host/PakkiStandaloneProviders.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 10,
+          "deletions": 1,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/composer/PakkiAutocomplete.ts": {
+          "additions": 16,
+          "deletions": 4,
+          "accepted_lines": 12
+        },
+        "packages/frontend/test/unit/custom-emojis.test.ts": {
+          "additions": 39,
+          "accepted_lines": 39
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 7,
+          "deletions": 4,
+          "accepted_lines": 7
+        },
+        "packages/pakki/test/pakki-boot-and-api-warmup.test.ts": {
+          "additions": 20,
+          "deletions": 4,
+          "accepted_lines": 20
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 31,
+          "deletions": 12,
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/core/api-client.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/emoji-picker.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-emojis-cache.test.ts": {
+          "additions": 35,
+          "accepted_lines": 35
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 88,
+          "accepted_lines": 88
+        },
+        "packages/frontend-shared/js/warmup-scheduler.ts": {
+          "additions": 61,
+          "deletions": 29,
+          "accepted_lines": 55
+        }
+      }
+    }
+  }
+}
