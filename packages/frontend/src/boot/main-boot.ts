@@ -40,6 +40,7 @@ import {
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { startFrontendCoreWarmup } from '@/utility/core-warmup.js';
+import { registerColdBootSwAutoUpgradeCleanup } from '@@/js/sw-update.js';
 import {
 	clearClassicBootTimelinePrefetch,
 	startClassicBootTimelinePrefetch,
@@ -108,6 +109,7 @@ export async function mainBoot() {
 		bootedUiStyle = uiStyle;
 		if (uiStyle !== 'deck') {
 			startClassicBootTimelinePrefetch(window.location.pathname);
+			registerColdBootSwAutoUpgradeCleanup(() => clearClassicBootTimelinePrefetch());
 		}
 		if (uiStyle === 'default' && window.innerWidth >= 1100) {
 			void import('@/ui/_common_/widgets.vue').catch(() => null);

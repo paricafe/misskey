@@ -11,6 +11,7 @@
 	let bootErrorReported = false;
 	let telemetryEnabledInBoot = false;
 	let isPakkiBoot = false;
+	let buildMismatchReloading = false;
 
 	window.onerror = (e) => {
 		console.error(e);
@@ -104,6 +105,123 @@
 	if (!isSafeMode && searchParams.has('safemode') && searchParams.get('safemode') === 'true') {
 		localStorage.setItem('isSafeMode', 'true');
 		isSafeMode = true;
+	}
+
+	const isSwShellBoot = Boolean(
+		typeof document !== 'undefined'
+		&& document.head
+		&& typeof document.head.querySelector === 'function'
+		&& document.head.querySelector('meta[name="mk-sw-shell"][content="hit"]'),
+	);
+	const initialBootPathname = window.location.pathname;
+	const initialBootSearch = window.location.search;
+	let userInteractedSinceBoot = false;
+	let swAutoUpgrading = false;
+	const swAutoUpgradeCleanupCbs = [];
+
+	if (isSwShellBoot && typeof window.addEventListener === 'function') {
+		const interactionEvents = ['pointerdown', 'keydown', 'touchmove', 'wheel', 'input', 'paste'];
+		const markUserInteracted = () => {
+			userInteractedSinceBoot = true;
+			for (const type of interactionEvents) {
+				window.removeEventListener(type, markUserInteracted, { capture: true });
+			}
+		};
+		for (const type of interactionEvents) {
+			window.addEventListener(type, markUserInteracted, { capture: true, passive: true });
+		}
+	}
+
+	function tryColdBootSwAutoUpgrade(detectedVersion) {
+		if (swAutoUpgrading) return true;
+		if (!isSwShellBoot) return false;
+		if (typeof detectedVersion !== 'string' || detectedVersion.length === 0 || typeof VERSION !== 'string' || VERSION.length === 0 || detectedVersion === VERSION) {
+			return false;
+		}
+		if (userInteractedSinceBoot) return false;
+		if (typeof performance !== 'undefined' && typeof performance.now === 'function' && performance.now() > 15000) {
+			return false;
+		}
+		if (window.location.pathname !== initialBootPathname || window.location.search !== initialBootSearch) {
+			return false;
+		}
+		const activeEl = document && document.activeElement;
+		if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable === true)) {
+			return false;
+		}
+		try {
+			const storageKey = 'mk_sw_auto_upgrade';
+			const rawPrev = sessionStorage.getItem(storageKey);
+			let prev = null;
+			if (rawPrev) {
+				try {
+					prev = JSON.parse(rawPrev);
+				} catch {
+					prev = null;
+				}
+			}
+			const now = Date.now();
+			if (prev && prev.version === detectedVersion) {
+				return false;
+			}
+			const recentCount = (prev && typeof prev.at === 'number' && now - prev.at < 60000 && typeof prev.count === 'number')
+				? prev.count
+				: 0;
+			if (recentCount >= 2) {
+				return false;
+			}
+			sessionStorage.setItem(storageKey, JSON.stringify({
+				version: detectedVersion,
+				at: now,
+				count: recentCount + 1,
+			}));
+		} catch {
+			return false;
+		}
+
+		swAutoUpgrading = true;
+		window.__MISSKEY_SW_AUTO_UPGRADING__ = true;
+		buildMismatchReloading = true;
+		disarmBootWatchdog();
+		while (swAutoUpgradeCleanupCbs.length > 0) {
+			const cb = swAutoUpgradeCleanupCbs.shift();
+			try {
+				cb();
+			} catch {
+			}
+		}
+		if (typeof navigator !== 'undefined' && navigator.serviceWorker && typeof navigator.serviceWorker.getRegistration === 'function') {
+			void navigator.serviceWorker.getRegistration().then((reg) => {
+				if (reg && reg.waiting) {
+					reg.waiting.postMessage({ msg: 'skipWaitingIfSafe', version: detectedVersion });
+				}
+			}).catch(() => {});
+		}
+		window.location.reload();
+		return true;
+	}
+
+	window.__MISSKEY_SW_AUTO_UPGRADING__ = false;
+	window.__MISSKEY_ON_SW_AUTO_UPGRADE__ = (cb) => {
+		if (typeof cb === 'function') {
+			swAutoUpgradeCleanupCbs.push(cb);
+		}
+	};
+	window.__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__ = tryColdBootSwAutoUpgrade;
+
+	if (isSwShellBoot && typeof navigator !== 'undefined' && navigator.serviceWorker && typeof navigator.serviceWorker.addEventListener === 'function') {
+		navigator.serviceWorker.addEventListener('message', (ev) => {
+			const data = ev && ev.data;
+			if (data && typeof data === 'object' && data.type === 'order' && data.order === 'suggestReload') {
+				tryColdBootSwAutoUpgrade(data.version);
+			}
+		});
+		if (typeof navigator.serviceWorker.startMessages === 'function') {
+			try {
+				navigator.serviceWorker.startMessages();
+			} catch {
+			}
+		}
 	}
 
 	const pakkiEntry = (typeof PAKKI_ENTRY !== 'undefined' && typeof PAKKI_ENTRY === 'string' && PAKKI_ENTRY.length > 0) ? PAKKI_ENTRY : null;
@@ -402,7 +520,6 @@
 	}
 
 	let buildMismatchRecoveryPromise = null;
-	let buildMismatchReloading = false;
 
 	async function tryRecoverFromBuildMismatch() {
 		if (buildMismatchReloading) return true;

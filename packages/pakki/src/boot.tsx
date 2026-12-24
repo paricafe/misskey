@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { apiUrl, isSafeMode } from '@@/js/config.js';
 import { retryDynamicImport } from '@@/js/network.js';
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
+import { activateWaitingSwBeforeReload, registerColdBootSwAutoUpgradeCleanup } from '@@/js/sw-update.js';
 import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
 import {
 	disposeExperienceTelemetry,
@@ -78,7 +79,7 @@ import {
 } from '@/runtime/api.js';
 import { subscribeGlobalEvent } from '@/runtime/global-events.js';
 import { i18n, initI18n, resolveActiveLang } from '@/runtime/i18n.js';
-import { bindReloadBroadcastChannel, closeCachedKeyvalDb } from '@/runtime/idb.js';
+import { bindReloadBroadcastChannel, closeCachedKeyvalDb, postReloadSignal } from '@/runtime/idb.js';
 import {
 	checkRestoreBackupSuggestion,
 	cloudBackup,
@@ -263,7 +264,16 @@ function PakkiStandaloneBanners() {
 		reloadSuggestion: {
 			showing: reloadSuggested != null,
 			message: reloadSuggested === 'version' ? i18n.ts.newVersionOfClientAvailable : undefined,
-			onReload: () => window.location.reload(),
+			onReload: () => {
+				if (reloadSuggested === 'version') {
+					activateWaitingSwBeforeReload(() => {
+						postReloadSignal(null);
+						window.location.reload();
+					});
+					return;
+				}
+				window.location.reload();
+			},
 			onSkip: () => dismissReloadSuggestion(),
 		},
 		preferenceRestore: {
@@ -528,6 +538,7 @@ async function bootPakki(): Promise<void> {
 			timelineSrc: resolvePakkiTimelineSrc(bootTl.src),
 			rawFilter: bootTl.filter,
 		});
+		registerColdBootSwAutoUpgradeCleanup(() => clearPakkiBootTimelinePrefetch());
 	}
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);

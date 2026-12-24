@@ -8,22 +8,27 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<span :class="$style.icon">
 		<i class="ti ti-info-circle"></i>
 	</span>
-	<span :class="$style.title">{{ i18n.ts.reloadRequiredToApplySettings }}</span>
+	<span :class="$style.title">{{ reloadSuggestionReason === 'version' ? i18n.ts.newVersionOfClientAvailable : i18n.ts.reloadRequiredToApplySettings }}</span>
 	<span :class="$style.body"><button class="_textButton" style="color: var(--MI_THEME-fgOnAccent);" @click="reload">{{ i18n.ts.reload }}</button> | <button class="_textButton" style="color: var(--MI_THEME-fgOnAccent);" @click="skip">{{ i18n.ts.skip }}</button></span>
 </div>
 </template>
 
 <script lang="ts" setup>
+import { activateWaitingSwBeforeReload } from '@@/js/sw-update.js';
 import { i18n } from '@/i18n.js';
-import { shouldSuggestReload } from '@/utility/reload-suggest.js';
+import { dismissReloadSuggestion, reloadSuggestionReason } from '@/utility/reload-suggest.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 
 function reload() {
+	if (reloadSuggestionReason.value === 'version') {
+		activateWaitingSwBeforeReload(() => unisonReload());
+		return;
+	}
 	unisonReload();
 }
 
 function skip() {
-	shouldSuggestReload.value = false;
+	dismissReloadSuggestion();
 }
 </script>
 

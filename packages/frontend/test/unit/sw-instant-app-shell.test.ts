@@ -9,6 +9,9 @@ import vm from 'node:vm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
 	APP_SHELL_CACHE_KEY_V2,
+	APP_SHELL_HANDOFF_CACHE_KEY,
+	APP_SHELL_HANDOFF_CACHE_NAME,
+	APP_SHELL_HANDOFF_STAGED_AT_HEADER,
 	LEGACY_APP_SHELL_CACHE_KEY,
 	SW_SHELL_HIT_META_TAG,
 	extractHtmlShellVersion,
@@ -175,20 +178,34 @@ describe('SW 0-RTT instant app shell helpers', () => {
 
 	test('SW fetch, activate, and message handlers serve 0-RTT SWR shell, evict on version skew without poisoning cache, and honor __mk_sw_bypass=1', async () => {
 		const listeners = new Map<string, (ev: any) => void>();
-		const cacheStore = new Map<string, Response>();
-		const fakeCache = {
-			match: vi.fn(async (key: string) => cacheStore.get(key)?.clone()),
-			put: vi.fn(async (key: string, res: Response) => { cacheStore.set(key, res.clone()); }),
-			delete: vi.fn(async (key: string) => cacheStore.delete(key)),
+		const cacheBuckets = new Map<string, Map<string, Response>>();
+		const getBucket = (name: string) => {
+			let bucket = cacheBuckets.get(name);
+			if (!bucket) {
+				bucket = new Map<string, Response>();
+				cacheBuckets.set(name, bucket);
+			}
+			return bucket;
 		};
+		const makeCacheHandle = (name: string) => {
+			const bucket = getBucket(name);
+			return {
+				match: vi.fn(async (key: string) => bucket.get(key)?.clone()),
+				put: vi.fn(async (key: string, res: Response) => { bucket.set(key, res.clone()); }),
+				delete: vi.fn(async (key: string) => bucket.delete(key)),
+			};
+		};
+		const cacheStore = getBucket('mk-cache-2026.1.0');
 		const fakeCaches = {
-			open: vi.fn(async () => fakeCache),
-			keys: vi.fn(async () => ['mk-cache-2026.1.0', 'mk-cache-old']),
-			delete: vi.fn(async () => true),
+			open: vi.fn(async (name: string) => makeCacheHandle(name)),
+			keys: vi.fn(async () => [...cacheBuckets.keys()]),
+			delete: vi.fn(async (name: string) => cacheBuckets.delete(name)),
 		};
 		const postMessage = vi.fn();
 		const update = vi.fn(async () => {});
+		const skipWaiting = vi.fn(async () => {});
 		const fakeFetch = vi.fn();
+		const matchAll = vi.fn(async () => [{ postMessage }]);
 
 		const req = createRequire(path.resolve(import.meta.dirname, '../../../sw/package.json'));
 		const esbuild = req('esbuild') as typeof import('esbuild');
@@ -242,9 +259,10 @@ describe('SW 0-RTT instant app shell helpers', () => {
 			caches: fakeCaches,
 			fetch: fakeFetch,
 			registration: { update },
+			skipWaiting,
 			clients: {
 				claim: vi.fn(async () => {}),
-				matchAll: vi.fn(async () => [{ postMessage }]),
+				matchAll,
 			},
 			addEventListener: (type: string, fn: (ev: any) => void) => {
 				listeners.set(type, fn);
@@ -295,15 +313,30 @@ describe('SW 0-RTT instant app shell helpers', () => {
 		const served = await responded;
 		expect(served.status).toBe(200);
 		expect(served.headers.get('x-frame-options')).toBe('DENY');
+		expect(await served.text()).toContain(SW_SHELL_HIT_META_TAG);
 		await Promise.all(fetchWaits);
 
 		expect(cacheStore.has(APP_SHELL_CACHE_KEY_V2)).toBe(false);
+		expect(cacheBuckets.get(APP_SHELL_HANDOFF_CACHE_NAME)?.has(APP_SHELL_HANDOFF_CACHE_KEY)).toBe(true);
 		expect(update).toHaveBeenCalledTimes(1);
 		expect(postMessage).toHaveBeenCalledWith({
 			type: 'order',
 			order: 'suggestReload',
 			version: '2026.9.0',
 		});
+
+		const fetchCallsBeforeReload = fakeFetch.mock.calls.length;
+		let reloadResponded!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${currentOrigin}/`),
+			respondWith: (p: Promise<Response>) => { reloadResponded = p; },
+			waitUntil: () => {},
+		});
+		const reloadServed = await reloadResponded;
+		const reloadHtml = await reloadServed.text();
+		expect(fakeFetch).toHaveBeenCalledTimes(fetchCallsBeforeReload);
+		expect(extractHtmlShellVersion(reloadHtml)).toBe('2026.9.0');
+		expect(reloadHtml).not.toContain('name="mk-sw-shell"');
 
 		cacheStore.set(APP_SHELL_CACHE_KEY_V2, validRes.clone());
 		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.1.0'), {
@@ -318,6 +351,7 @@ describe('SW 0-RTT instant app shell helpers', () => {
 		});
 		await bypassResponded;
 		expect(cacheStore.has(APP_SHELL_CACHE_KEY_V2)).toBe(false);
+		expect(cacheBuckets.has(APP_SHELL_HANDOFF_CACHE_NAME)).toBe(false);
 
 		cacheStore.set(APP_SHELL_CACHE_KEY_V2, validRes.clone());
 		const msgWaits: Promise<unknown>[] = [];
@@ -417,6 +451,7 @@ describe('SW 0-RTT instant app shell helpers', () => {
 
 		replayPost.mockClear();
 		cacheStore.clear();
+		cacheBuckets.delete(APP_SHELL_HANDOFF_CACHE_NAME);
 		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.9.6'), {
 			status: 200,
 			headers: { 'content-type': 'text/html; charset=utf-8' },
@@ -441,12 +476,184 @@ describe('SW 0-RTT instant app shell helpers', () => {
 			type: 'telemetry',
 			counter: 'sw_shell_skew_evict',
 		}));
+
+		const skipWaits: Promise<unknown>[] = [];
+		matchAll.mockResolvedValueOnce([{ postMessage }, { postMessage }]);
+		listeners.get('message')?.({
+			data: { msg: 'skipWaitingIfSafe', version: '2026.1.0' },
+			waitUntil: (p: Promise<unknown>) => skipWaits.push(p),
+		});
+		await Promise.all(skipWaits);
+		expect(skipWaiting).toHaveBeenCalledTimes(0);
+
+		const mismatchWaits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: { msg: 'skipWaitingIfSafe', version: '2026.9.9' },
+			waitUntil: (p: Promise<unknown>) => mismatchWaits.push(p),
+		});
+		await Promise.all(mismatchWaits);
+		expect(skipWaiting).toHaveBeenCalledTimes(0);
+
+		const safeSkipWaits: Promise<unknown>[] = [];
+		matchAll.mockResolvedValueOnce([{ postMessage }]);
+		listeners.get('message')?.({
+			data: { msg: 'skipWaitingIfSafe', version: '2026.1.0' },
+			waitUntil: (p: Promise<unknown>) => safeSkipWaits.push(p),
+		});
+		await Promise.all(safeSkipWaits);
+		expect(skipWaiting).toHaveBeenCalledTimes(1);
+
+		const directSkipWaits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: { msg: 'skipWaiting' },
+			waitUntil: (p: Promise<unknown>) => directSkipWaits.push(p),
+		});
+		await Promise.all(directSkipWaits);
+		expect(skipWaiting).toHaveBeenCalledTimes(2);
+
+		getBucket(APP_SHELL_HANDOFF_CACHE_NAME).set(
+			APP_SHELL_HANDOFF_CACHE_KEY,
+			new Response(validShellHtml('2026.1.0'), {
+				status: 200,
+				headers: {
+					'content-type': 'text/html; charset=utf-8',
+					[APP_SHELL_HANDOFF_STAGED_AT_HEADER]: String(Date.now()),
+				},
+			}),
+		);
+		cacheStore.clear();
+		const promoteWaits: Promise<unknown>[] = [];
+		listeners.get('activate')?.({ waitUntil: (p: Promise<unknown>) => promoteWaits.push(p) });
+		await Promise.all(promoteWaits);
+		expect(cacheStore.has(APP_SHELL_CACHE_KEY_V2)).toBe(true);
+		expect(cacheBuckets.has(APP_SHELL_HANDOFF_CACHE_NAME)).toBe(false);
+
+		cacheStore.set(APP_SHELL_CACHE_KEY_V2, validRes.clone());
+		postMessage.mockClear();
+		let resolveClearRace!: (res: Response) => void;
+		fakeFetch.mockImplementationOnce(() => new Promise<Response>((r) => { resolveClearRace = r; }));
+		let clearRaceResp!: Promise<Response>;
+		const clearRaceWaits: Promise<unknown>[] = [];
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${currentOrigin}/`),
+			respondWith: (p: Promise<Response>) => { clearRaceResp = p; },
+			waitUntil: (p: Promise<unknown>) => clearRaceWaits.push(p),
+		});
+		await clearRaceResp;
+		const clearWaits: Promise<unknown>[] = [];
+		const clearPort = vi.fn();
+		listeners.get('message')?.({
+			data: 'clear',
+			ports: [{ postMessage: clearPort }],
+			waitUntil: (p: Promise<unknown>) => clearWaits.push(p),
+		});
+		await Promise.all(clearWaits);
+		expect(clearPort).toHaveBeenCalledWith('cleared');
+		resolveClearRace(new Response(validShellHtml('2026.9.9'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		await Promise.all(clearRaceWaits);
+		expect(cacheBuckets.has(APP_SHELL_HANDOFF_CACHE_NAME)).toBe(false);
+		expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({
+			type: 'order',
+			order: 'suggestReload',
+			version: '2026.9.9',
+		}));
+
+		const regClientWaits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: { msg: 'initialize', lang: 'en-US' },
+			source: { id: 'client-1', postMessage },
+			waitUntil: (p: Promise<unknown>) => regClientWaits.push(p),
+		});
+		await Promise.all(regClientWaits);
+		getBucket('mk-cache-2026.1.0').set(APP_SHELL_CACHE_KEY_V2, validRes.clone());
+		postMessage.mockClear();
+		let resolveMatchAll: ((clients: Array<{ id?: string; postMessage: typeof postMessage }>) => void) | null = null;
+		matchAll.mockImplementationOnce(() => new Promise((r) => { resolveMatchAll = r; }));
+		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.9.10'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		const matchAllRaceWaits: Promise<unknown>[] = [];
+		let matchAllRaceResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${currentOrigin}/`),
+			respondWith: (p: Promise<Response>) => { matchAllRaceResp = p; },
+			waitUntil: (p: Promise<unknown>) => matchAllRaceWaits.push(p),
+		});
+		await matchAllRaceResp;
+		await vi.waitFor(() => {
+			expect(resolveMatchAll).not.toBeNull();
+		});
+		const clearDuringMatchAllWaits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: 'clear',
+			ports: [{ postMessage: vi.fn() }],
+			waitUntil: (p: Promise<unknown>) => clearDuringMatchAllWaits.push(p),
+		});
+		await Promise.all(clearDuringMatchAllWaits);
+		resolveMatchAll?.([{ id: 'client-1', postMessage }]);
+		await Promise.all(matchAllRaceWaits);
+		expect(cacheBuckets.has(APP_SHELL_HANDOFF_CACHE_NAME)).toBe(false);
+		expect(postMessage).not.toHaveBeenCalled();
 	});
 
-	test('injects SW shell hit marker idempotently before closing head tag', () => {
-		const html = validShellHtml('2026.1.0');
-		const marked = injectSwShellHitMarker(html);
-		expect(marked).toContain(`${SW_SHELL_HIT_META_TAG}</head>`);
+	test('tracks reloadSuggestionReason in Classic reload-suggest and suppresses banner during auto-upgrade', async () => {
+		vi.resetModules();
+		const {
+			dismissReloadSuggestion,
+			reloadSuggestionReason,
+			shouldSuggestReload,
+			suggestReload,
+		} = await import('@/utility/reload-suggest.js');
+		dismissReloadSuggestion();
+		suggestReload('settings');
+		expect(shouldSuggestReload.value).toBe(true);
+		expect(reloadSuggestionReason.value).toBe('settings');
+		suggestReload('version', { evictShell: false });
+		expect(reloadSuggestionReason.value).toBe('version');
+		suggestReload('settings');
+		expect(reloadSuggestionReason.value).toBe('version');
+		dismissReloadSuggestion();
+		expect(shouldSuggestReload.value).toBe(false);
+		expect(reloadSuggestionReason.value).toBeNull();
+
+		const swListeners: Array<(ev: MessageEvent) => void> = [];
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: {
+				addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => swListeners.push(fn),
+				startMessages: vi.fn(),
+				register: vi.fn(async () => ({})),
+				ready: Promise.resolve({ active: { postMessage: vi.fn() } }),
+			},
+			configurable: true,
+		});
+		const trySpy = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+		(window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: (v: unknown) => boolean }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__ = trySpy;
+		try {
+			const { initializeSw } = await import('@/utility/initialize-sw.js');
+			await initializeSw();
+			swListeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.9.0' } } as MessageEvent);
+			expect(trySpy).toHaveBeenCalledWith('2026.9.0');
+			expect(shouldSuggestReload.value).toBe(false);
+			swListeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.9.0' } } as MessageEvent);
+			expect(shouldSuggestReload.value).toBe(true);
+			expect(reloadSuggestionReason.value).toBe('version');
+		} finally {
+			dismissReloadSuggestion();
+			delete (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: unknown }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__;
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+		}
+	});
+
+	test('injects SW shell hit marker idempotently right after head tag even with inline boot.js selector', () => {
+		const inlineBootHtml = '<!doctype html><html><head><script>document.head.querySelector(\'meta[name="mk-sw-shell"][content="hit"]\');</script></head><body></body></html>';
+		const marked = injectSwShellHitMarker(inlineBootHtml);
+		expect(marked).toContain(`<head>${SW_SHELL_HIT_META_TAG}<script>`);
+		expect(marked.match(/<meta\s+name="mk-sw-shell"\s+content="hit"\s*\/?>/gi)).toHaveLength(1);
+		expect(marked.indexOf(SW_SHELL_HIT_META_TAG)).toBeLessThan(marked.indexOf('<script>'));
 		expect(injectSwShellHitMarker(marked)).toBe(marked);
 		expect(injectSwShellHitMarker('<div>no-head</div>')).toBe(`${SW_SHELL_HIT_META_TAG}<div>no-head</div>`);
 	});

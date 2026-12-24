@@ -5,11 +5,14 @@
 
 import { ref } from 'vue';
 
+export type ReloadSuggestionReason = 'settings' | 'version';
+
 export const shouldSuggestReload = ref(false);
+export const reloadSuggestionReason = ref<ReloadSuggestionReason | null>(null);
 let versionShellEvicted = false;
 
 export function suggestReload(
-	reason: 'settings' | 'version' = 'settings',
+	reason: ReloadSuggestionReason = 'settings',
 	options?: { evictShell?: boolean },
 ) {
 	if (reason === 'version' && options?.evictShell !== false && !versionShellEvicted) {
@@ -19,5 +22,13 @@ export function suggestReload(
 		} catch {
 		}
 	}
+	if (reloadSuggestionReason.value !== 'version' || !shouldSuggestReload.value) {
+		reloadSuggestionReason.value = reason;
+	}
 	shouldSuggestReload.value = true;
+}
+
+export function dismissReloadSuggestion(): void {
+	shouldSuggestReload.value = false;
+	reloadSuggestionReason.value = null;
 }

@@ -65,6 +65,9 @@ afterEach(() => {
 	sessionStorage.clear();
 	delete (window as Window & { __MISSKEY_BOOT_CSS_READY__?: unknown }).__MISSKEY_BOOT_CSS_READY__;
 	delete (window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: unknown }).__MISSKEY_DISARM_BOOT_WATCHDOG__;
+	delete (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: unknown }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__;
+	delete (window as Window & { __MISSKEY_SW_AUTO_UPGRADING__?: unknown }).__MISSKEY_SW_AUTO_UPGRADING__;
+	delete (window as Window & { __MISSKEY_ON_SW_AUTO_UPGRADE__?: unknown }).__MISSKEY_ON_SW_AUTO_UPGRADE__;
 	window.onerror = null;
 	window.onunhandledrejection = null;
 	Object.defineProperty(document, 'readyState', {
@@ -392,6 +395,63 @@ describe('boot.js stylesheet ordering and error handling', () => {
 			expect(msg).not.toContain('example.com');
 		} finally {
 			Reflect.deleteProperty(window.navigator as Navigator & { sendBeacon?: unknown }, 'sendBeacon');
+		}
+	});
+
+	test('auto-reloads once on non-interacted SW-shell cold boot version skew and blocks repeats or interacted sessions', async () => {
+		const reloadSpy = vi.fn();
+		const waitingPost = vi.fn();
+		const swListeners: Array<(ev: MessageEvent) => void> = [];
+		const prevLocation = window.location;
+		Object.defineProperty(window, 'location', {
+			value: { ...prevLocation, href: 'https://example.com/', pathname: '/', search: '', hash: '', reload: reloadSpy, replace: vi.fn() },
+			configurable: true,
+		});
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: {
+				addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => swListeners.push(fn),
+				startMessages: vi.fn(),
+				getRegistration: vi.fn(async () => ({ waiting: { postMessage: waitingPost } })),
+			},
+			configurable: true,
+		});
+
+		try {
+			document.head.innerHTML = '<meta name="mk-sw-shell" content="hit">';
+			const cleanupSpy = vi.fn();
+			runBootLoader({ readyState: 'loading', clientCss: [], version: '2026.12.0-pari.70' });
+			(window as Window & { __MISSKEY_ON_SW_AUTO_UPGRADE__?: (cb: () => void) => void }).__MISSKEY_ON_SW_AUTO_UPGRADE__?.(cleanupSpy);
+
+			swListeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.12.0-pari.71' } } as MessageEvent);
+			expect(reloadSpy).toHaveBeenCalledTimes(1);
+			expect(cleanupSpy).toHaveBeenCalledTimes(1);
+			await vi.waitFor(() => {
+				expect(waitingPost).toHaveBeenCalledWith({ msg: 'skipWaitingIfSafe', version: '2026.12.0-pari.71' });
+			});
+
+			sessionStorage.setItem('mk_sw_auto_upgrade', JSON.stringify({ version: '2026.12.0-pari.71', at: Date.now(), count: 1 }));
+			runBootLoader({ readyState: 'loading', clientCss: [], version: '2026.12.0-pari.70' });
+			const repeatResult = (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: (v: unknown) => boolean }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?.('2026.12.0-pari.71');
+			expect(repeatResult).toBe(false);
+			expect(reloadSpy).toHaveBeenCalledTimes(1);
+
+			sessionStorage.clear();
+			document.head.innerHTML = '';
+			runBootLoader({ readyState: 'loading', clientCss: [], version: '2026.12.0-pari.70' });
+			const nonShellResult = (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: (v: unknown) => boolean }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?.('2026.12.0-pari.72');
+			expect(nonShellResult).toBe(false);
+			expect(reloadSpy).toHaveBeenCalledTimes(1);
+
+			sessionStorage.clear();
+			document.head.innerHTML = '<meta name="mk-sw-shell" content="hit">';
+			runBootLoader({ readyState: 'loading', clientCss: [], version: '2026.12.0-pari.70' });
+			window.dispatchEvent(new Event('pointerdown'));
+			const interactedResult = (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: (v: unknown) => boolean }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?.('2026.12.0-pari.73');
+			expect(interactedResult).toBe(false);
+			expect(reloadSpy).toHaveBeenCalledTimes(1);
+		} finally {
+			Object.defineProperty(window, 'location', { value: prevLocation, configurable: true });
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
 		}
 	});
 });

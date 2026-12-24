@@ -5,11 +5,20 @@
 
 export const APP_SHELL_CACHE_KEY_V2 = '/__mk_app_shell_v2__';
 export const LEGACY_APP_SHELL_CACHE_KEY = '/__mk_app_shell__';
+export const APP_SHELL_HANDOFF_CACHE_NAME = 'mk-app-shell-handoff-v1';
+export const APP_SHELL_HANDOFF_CACHE_KEY = '/__mk_app_shell_handoff_v1__';
+export const APP_SHELL_HANDOFF_STAGED_AT_HEADER = 'x-mk-shell-staged-at';
+export const APP_SHELL_HANDOFF_TTL_MS = 15_000;
 export const SW_BYPASS_SEARCH_PARAM = '__mk_sw_bypass';
 export const SW_SHELL_HIT_META_TAG = '<meta name="mk-sw-shell" content="hit">';
+const SW_SHELL_HIT_META_RE = /<meta\s+name="mk-sw-shell"\s+content="hit"\s*\/?>/i;
+const HEAD_OPEN_TAG_RE = /<head(?:\s[^>]*)?>/i;
 
 export function injectSwShellHitMarker(html: string): string {
-	if (html.includes('name="mk-sw-shell"')) return html;
+	if (SW_SHELL_HIT_META_RE.test(html)) return html;
+	if (HEAD_OPEN_TAG_RE.test(html)) {
+		return html.replace(HEAD_OPEN_TAG_RE, `$&${SW_SHELL_HIT_META_TAG}`);
+	}
 	if (/<\/head>/i.test(html)) {
 		return html.replace(/<\/head>/i, `${SW_SHELL_HIT_META_TAG}$&`);
 	}

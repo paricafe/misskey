@@ -13,6 +13,10 @@ import { createEmptyNotification, createNotification } from '@/scripts/create-no
 import { getDirectMessageChatPath, isDirectMessageNote, isDirectMessagePushNotificationData, shouldCloseNotificationOnReadAll, shouldSuppressDirectMessagePush } from '@/scripts/direct-message.js';
 import {
 	APP_SHELL_CACHE_KEY_V2,
+	APP_SHELL_HANDOFF_CACHE_KEY,
+	APP_SHELL_HANDOFF_CACHE_NAME,
+	APP_SHELL_HANDOFF_STAGED_AT_HEADER,
+	APP_SHELL_HANDOFF_TTL_MS,
 	LEGACY_APP_SHELL_CACHE_KEY,
 	SW_BYPASS_SEARCH_PARAM,
 	injectSwShellHitMarker,
@@ -90,11 +94,99 @@ function delayMs(ms: number): Promise<void> {
 	});
 }
 
-async function evictCachedAppShells(): Promise<boolean> {
+async function clearStagedNextAppShell(): Promise<void> {
+	try {
+		const cache = await caches.open(APP_SHELL_HANDOFF_CACHE_NAME);
+		await cache.delete(APP_SHELL_HANDOFF_CACHE_KEY);
+	} catch {
+	}
+	try {
+		await caches.delete(APP_SHELL_HANDOFF_CACHE_NAME);
+	} catch {
+	}
+}
+
+async function stageNextVersionAppShell(
+	html: string,
+	sourceHeaders: Headers,
+	expectedGen: number,
+): Promise<boolean> {
+	if (expectedGen !== shellCacheGeneration) return false;
+	try {
+		const headers = pickPreservedAppShellHeaders(sourceHeaders);
+		headers[APP_SHELL_HANDOFF_STAGED_AT_HEADER] = String(Date.now());
+		const cache = await caches.open(APP_SHELL_HANDOFF_CACHE_NAME);
+		if (expectedGen !== shellCacheGeneration) return false;
+		await cache.put(APP_SHELL_HANDOFF_CACHE_KEY, new Response(html, {
+			status: 200,
+			headers,
+		}));
+		return expectedGen === shellCacheGeneration;
+	} catch {
+		return false;
+	}
+}
+
+async function matchStagedNextAppShell(): Promise<Response | null> {
+	if (_DEV_) return null;
+	try {
+		const cache = await caches.open(APP_SHELL_HANDOFF_CACHE_NAME);
+		const cached = await cache.match(APP_SHELL_HANDOFF_CACHE_KEY);
+		if (!cached) return null;
+		const stagedAt = Number.parseInt(cached.headers.get(APP_SHELL_HANDOFF_STAGED_AT_HEADER) ?? '', 10);
+		const age = Date.now() - stagedAt;
+		if (!Number.isFinite(stagedAt) || age < 0 || age > APP_SHELL_HANDOFF_TTL_MS) {
+			await clearStagedNextAppShell();
+			return null;
+		}
+		const html = await cached.text();
+		const preservedHeaders = pickPreservedAppShellHeaders(cached.headers);
+		const validation = validateCandidateAppShell({
+			response: {
+				status: cached.status,
+				redirected: false,
+				type: cached.type,
+				url: '',
+				headers: cached.headers,
+			},
+			html,
+			expectedVersion: _VERSION_,
+		});
+		if (validation.ok) {
+			const versionCache = await caches.open(swLang.cacheName);
+			await versionCache.put(APP_SHELL_CACHE_KEY_V2, new Response(html, {
+				status: 200,
+				headers: preservedHeaders,
+			}));
+			pendingSkewVersion = null;
+			await clearStagedNextAppShell();
+			return new Response(html, {
+				status: 200,
+				headers: preservedHeaders,
+			});
+		}
+		if (validation.reason === 'version-skew' && typeof validation.detectedVersion === 'string' && validation.detectedVersion.length > 0) {
+			return new Response(html, {
+				status: 200,
+				headers: preservedHeaders,
+			});
+		}
+		await clearStagedNextAppShell();
+		return null;
+	} catch {
+		return null;
+	}
+}
+
+async function evictCachedAppShells(options?: { keepStagedHandoff?: boolean }): Promise<boolean> {
 	shellCacheGeneration += 1;
 	activeRevalidationController?.abort('sw-shell-evicted');
 	activeRevalidationController = null;
 	inFlightShellRevalidation = null;
+	if (options?.keepStagedHandoff !== true) {
+		pendingSkewVersion = null;
+		await clearStagedNextAppShell();
+	}
 	try {
 		const cache = await caches.open(swLang.cacheName);
 		const [deletedV2, deletedLegacy] = await Promise.all([
@@ -107,9 +199,20 @@ async function evictCachedAppShells(): Promise<boolean> {
 	}
 }
 
-async function handleShellVersionSkew(detectedVersion: string): Promise<void> {
+async function handleShellVersionSkew(
+	detectedVersion: string,
+	candidate?: { html: string; headers: Headers },
+	expectedGen?: number,
+): Promise<void> {
+	if (expectedGen !== undefined && expectedGen !== shellCacheGeneration) return;
+	const targetGen = shellCacheGeneration + 1;
+	const evicted = await evictCachedAppShells({ keepStagedHandoff: true });
+	if (shellCacheGeneration !== targetGen) return;
 	pendingSkewVersion = detectedVersion;
-	const evicted = await evictCachedAppShells();
+	if (candidate) {
+		await stageNextVersionAppShell(candidate.html, candidate.headers, targetGen);
+		if (shellCacheGeneration !== targetGen) return;
+	}
 	if (evicted) {
 		pendingSwSkewEvicts = Math.min(20, pendingSwSkewEvicts + 1);
 	}
@@ -119,6 +222,7 @@ async function handleShellVersionSkew(detectedVersion: string): Promise<void> {
 	}
 	try {
 		const clients = await globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true });
+		if (shellCacheGeneration !== targetGen) return;
 		if (pendingSwSkewEvicts > 0) {
 			const initializedClient = clients.find((client) => initializedClientIds.has(client.id));
 			if (initializedClient) {
@@ -158,7 +262,7 @@ async function storeValidatedAppShell(url: URL, response: Response, expectedGen 
 	});
 	if (!validation.ok) {
 		if (validation.reason === 'version-skew' && typeof validation.detectedVersion === 'string' && validation.detectedVersion.length > 0) {
-			await handleShellVersionSkew(validation.detectedVersion);
+			await handleShellVersionSkew(validation.detectedVersion, { html, headers: response.headers }, expectedGen);
 		}
 		return;
 	}
@@ -171,6 +275,7 @@ async function storeValidatedAppShell(url: URL, response: Response, expectedGen 
 			headers: pickPreservedAppShellHeaders(response.headers),
 		}));
 		pendingSkewVersion = null;
+		await clearStagedNextAppShell();
 	} catch {
 	}
 }
@@ -407,6 +512,8 @@ globalThis.addEventListener('activate', ev => {
 					.map(name => caches.delete(name)),
 			))
 			.then(() => caches.open(swLang.cacheName).then((cache) => cache.delete(LEGACY_APP_SHELL_CACHE_KEY)).catch(() => undefined))
+			.then(() => matchStagedNextAppShell().catch(() => null))
+			.then(() => clearStagedNextAppShell())
 			.then(() => globalThis.clients.claim()),
 	);
 });
@@ -425,6 +532,10 @@ globalThis.addEventListener('fetch', ev => {
 		}
 		if (!_DEV_ && isEligibleForInstantAppShell(ev.request)) {
 			ev.respondWith((async () => {
+				const stagedShell = await matchStagedNextAppShell();
+				if (stagedShell) {
+					return stagedShell;
+				}
 				const cachedShell = await matchCachedAppShell();
 				if (cachedShell) {
 					ev.waitUntil(revalidateAppShellInBackground());
@@ -600,10 +711,12 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 	ev.waitUntil((async (): Promise<void> => {
 		switch (ev.data) {
 			case 'clear':
+				await evictCachedAppShells();
+				pendingSwSkewEvicts = 0;
 				await caches.keys()
 					.then(cacheNames => Promise.all(
 						cacheNames
-							.filter(name => name.startsWith('mk-cache-'))
+							.filter(name => name.startsWith('mk-cache-') || name === APP_SHELL_HANDOFF_CACHE_NAME)
 							.map(name => caches.delete(name)),
 					));
 				ev.ports?.[0]?.postMessage('cleared');
@@ -629,7 +742,7 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 							count,
 						});
 					}
-					if (pendingSkewVersion != null && pendingSkewVersion !== _VERSION_) {
+					if (pendingSkewVersion != null && pendingSkewVersion !== _VERSION_ && ev.data.version !== pendingSkewVersion) {
 						ev.source?.postMessage({
 							type: 'order',
 							order: 'suggestReload',
@@ -639,6 +752,15 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 				} else if (ev.data.msg === 'evictAppShell') {
 					await evictCachedAppShells();
 					ev.ports?.[0]?.postMessage('evicted');
+				} else if (ev.data.msg === 'skipWaiting') {
+					await globalThis.skipWaiting();
+				} else if (ev.data.msg === 'skipWaitingIfSafe') {
+					if (typeof ev.data.version === 'string' && ev.data.version === _VERSION_) {
+						const windowClients = await globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true });
+						if (windowClients.length <= 1) {
+							await globalThis.skipWaiting();
+						}
+					}
 				}
 			}
 		}
