@@ -1,0 +1,160 @@
+packages/frontend-shared/js/network.ts
+  2490d54ffbcc213c 270
+packages/misskey-js/src/autogen/endpoint.ts
+  2490d54ffbcc213c 659-660,1152
+packages/backend/src/server/api/endpoints/users-activity.ts
+  2490d54ffbcc213c 7,14,76-77,213-217
+packages/frontend/src/utility/paginator.ts
+  2490d54ffbcc213c 293-294,326,329,661-666,671-674,722
+packages/misskey-js/src/autogen/types.ts
+  2490d54ffbcc213c 3965-3973,38930-38981
+packages/frontend/src/utility/misskey-api.ts
+  2490d54ffbcc213c 26,117-118
+packages/backend/src/server/api/user-detail.test.ts
+  2490d54ffbcc213c 1-335
+packages/frontend/src/pages/user/home.vue
+  2490d54ffbcc213c 137,145,151,214-220,224-226,229-237
+packages/misskey-js/src/autogen/apiClientJSDoc.ts
+  2490d54ffbcc213c 4835-4844
+packages/frontend/src/cache.ts
+  2490d54ffbcc213c 19-20,22,30-102,128,132-139
+packages/misskey-js/src/autogen/entities.ts
+  2490d54ffbcc213c 662-663
+packages/backend/src/server/api/user-detail.ts
+  2490d54ffbcc213c 1-374
+packages/backend/src/server/api/endpoints/users-query.ts
+  2490d54ffbcc213c 12,363-403
+packages/pakki/src/pages/user/PakkiUserPage.ts
+  2490d54ffbcc213c 152,159-160,195,249-265,271-272,274,336,483-485,489,498,523-538
+packages/frontend/test/unit/user-profile-page.test.ts
+  2490d54ffbcc213c 1-364
+packages/frontend/src/pages/user/index.files.vue
+  2490d54ffbcc213c 32,34-37,47-52
+packages/pakki/test/pakki-page-user.test.ts
+  2490d54ffbcc213c 260-265,443-445,501,503-515,756-758,779-780,801-806,1015-1022,1256-1267,1354-1361,1459-1461,1521
+packages/frontend/src/pages/user/index.timeline.vue
+  2490d54ffbcc213c 36,52-68
+packages/frontend/src/pages/user/index.vue
+  2490d54ffbcc213c 9-17,31-49,55,65-76,78,104-109,112-127,201-202,212-213,216-226,228,231-233,235-237,240-250,266-267,272,304-307,320,396-411
+packages/frontend/src/utility/timeline-cache.ts
+  2490d54ffbcc213c 41,356
+packages/misskey-js/etc/misskey-js.api.md
+  2490d54ffbcc213c 2342-2343,3885-3889
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d64112e3eafeb7bebf852d16c7513254cbaa9f2a",
+  "prompts": {
+    "2490d54ffbcc213c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a8e2-70d5-7020-bfd7-1e86adb24902",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1688,
+      "total_deletions": 293,
+      "accepted_lines": 1642,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/endpoints/users-query.ts": {
+          "additions": 42,
+          "accepted_lines": 42
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/user-detail.test.ts": {
+          "additions": 335,
+          "accepted_lines": 335
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/user-profile-page.test.ts": {
+          "additions": 367,
+          "deletions": 3,
+          "accepted_lines": 364
+        },
+        "packages/pakki/test/pakki-page-user.test.ts": {
+          "additions": 70,
+          "deletions": 16,
+          "accepted_lines": 67
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 16,
+          "deletions": 4,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/pages/user/index.files.vue": {
+          "additions": 19,
+          "deletions": 10,
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/cache.ts": {
+          "additions": 85,
+          "deletions": 1,
+          "accepted_lines": 85
+        },
+        "packages/pakki/src/pages/user/PakkiUserPage.ts": {
+          "additions": 51,
+          "deletions": 9,
+          "accepted_lines": 48
+        },
+        "packages/frontend/src/pages/user/index.vue": {
+          "additions": 136,
+          "deletions": 21,
+          "accepted_lines": 124
+        },
+        "packages/frontend/src/pages/user/index.timeline.vue": {
+          "additions": 28,
+          "deletions": 10,
+          "accepted_lines": 18
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 93,
+          "accepted_lines": 93
+        },
+        "packages/backend/src/server/api/user-detail.ts": {
+          "additions": 375,
+          "deletions": 1,
+          "accepted_lines": 374
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/users-activity.ts": {
+          "additions": 10,
+          "deletions": 208,
+          "accepted_lines": 10
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/pages/user/home.vue": {
+          "additions": 30,
+          "deletions": 10,
+          "accepted_lines": 23
+        }
+      }
+    }
+  }
+}
