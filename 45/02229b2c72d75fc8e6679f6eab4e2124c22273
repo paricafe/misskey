@@ -1,0 +1,109 @@
+packages/frontend/src/utility/timeline-cache.ts
+  d580dca866f62db0 116,280,305,360,369,387,395,457-460,462-463,466-523,525-528,531,575-580,633-662,712,715,730-731,736,1000,1004-1010,1377-1378,1455
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  d580dca866f62db0 243,390,561,570-575,913
+packages/pakki/src/runtime/account-ops.ts
+  d580dca866f62db0 26,180
+packages/frontend/src/pages/timeline.vue
+  d580dca866f62db0 312-315,430-431,442,444,451,476-478,484-486
+packages/frontend/src/utility/paginator.ts
+  d580dca866f62db0 27,192,258,648,657-672,705
+packages/pakki/test/pakki-timeline-prewarm.test.ts
+  d580dca866f62db0 21,25,30-35,525-926
+packages/frontend/src/boot/main-boot.ts
+  d580dca866f62db0 43-46,109-111,148-151
+packages/frontend/src/signout.ts
+  d580dca866f62db0 20,45
+packages/frontend-shared/js/boot-timeline-prefetch.ts
+  d580dca866f62db0 1-133
+packages/frontend/test/unit/timeline-snapshot-cache.test.ts
+  d580dca866f62db0 40-48,1065-1351,1394-1448
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  d580dca866f62db0 15-19,129-203,637-647,653,673,712,748,764-765,777,786-793,876-877,882,892,908-915,917,921-969,971-972,984-986,991-993,1000-1001,1009-1015,1140-1147,1177-1212,1215,1224-1228,1235,1243,1251-1252,1370-1374,1408
+packages/pakki/src/boot.tsx
+  d580dca866f62db0 63-66,121,516-531,535
+packages/frontend/src/utility/boot-timeline-prefetch.ts
+  d580dca866f62db0 1-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "4502229b2c72d75fc8e6679f6eab4e2124c22273",
+  "prompts": {
+    "d580dca866f62db0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a853-fe31-7543-92f1-b93cdf70b6e5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1520,
+      "total_deletions": 60,
+      "accepted_lines": 1509,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 134,
+          "deletions": 23,
+          "accepted_lines": 131
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 11,
+          "deletions": 1,
+          "accepted_lines": 11
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 352,
+          "accepted_lines": 352
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 253,
+          "deletions": 23,
+          "accepted_lines": 247
+        },
+        "packages/frontend-shared/js/boot-timeline-prefetch.ts": {
+          "additions": 133,
+          "accepted_lines": 133
+        },
+        "packages/frontend/src/utility/boot-timeline-prefetch.ts": {
+          "additions": 145,
+          "accepted_lines": 145
+        },
+        "packages/pakki/src/runtime/account-ops.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 10,
+          "deletions": 2,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 23,
+          "deletions": 2,
+          "accepted_lines": 23
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 21,
+          "deletions": 2,
+          "accepted_lines": 21
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "additions": 419,
+          "deletions": 3,
+          "accepted_lines": 417
+        },
+        "packages/frontend/src/signout.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/timeline.vue": {
+          "additions": 15,
+          "deletions": 4,
+          "accepted_lines": 15
+        }
+      }
+    }
+  }
+}
