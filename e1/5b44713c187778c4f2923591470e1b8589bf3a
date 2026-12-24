@@ -1,0 +1,212 @@
+packages/pakki/src/runtime/caches.ts
+  fa21c6cde5a03d55 12,27,29-35,38-40,53,56
+packages/pakki/src/runtime/api.ts
+  fa21c6cde5a03d55 143-165,191-192,195-212,214-217,219,221-225,228-235,237-242,245-251,253-259,263-264,286,289-291,294-309,311-333
+packages/frontend/src/ui/_common_/mobile-footer-menu.vue
+  fa21c6cde5a03d55 23-24,45-46,63-68,83-87,91-92,95-96
+packages/pakki/src/core/api-client.ts
+  fa21c6cde5a03d55 58-60,210-214
+packages/frontend/src/components/MkNote.vue
+  fa21c6cde5a03d55 17,31
+packages/frontend/src/signout.ts
+  fa21c6cde5a03d55 15,17,21
+packages/frontend/test/unit/custom-emojis.test.ts
+  fa21c6cde5a03d55 126-153,227-264
+packages/pakki/src/core/pakki-warmup.ts
+  fa21c6cde5a03d55 6-19,36-39,41-59,61-64,74,77,98-105,109,115-122,126,132,134-144,150-151,153-209,213-218
+packages/pakki/src/note/PakkiNote.ts
+  fa21c6cde5a03d55 8,38
+packages/frontend/src/ui/_common_/navbar.vue
+  fa21c6cde5a03d55 48,64,109,194-195,198-207
+packages/pakki/src/ui/PakkiButton.ts
+  fa21c6cde5a03d55 9,214-215,228-229
+packages/pakki/src/shell/PakkiMobileNav.ts
+  fa21c6cde5a03d55 11,470,501
+packages/frontend/src/components/global/MkA.vue
+  fa21c6cde5a03d55 11-12,29,99-104
+packages/frontend/src/custom-emojis.ts
+  fa21c6cde5a03d55 212,221-224,230,232-236,285,338-361
+packages/pakki/src/runtime/session.ts
+  fa21c6cde5a03d55 231,273,530-576,578,591-593,597,630
+packages/pakki/test/pakki-boot-and-api-warmup.test.ts
+  fa21c6cde5a03d55 1-229
+packages/pakki/src/boot.tsx
+  fa21c6cde5a03d55 31-32,36-37,95,99,552-554,578,589-593,606-623,672
+packages/frontend/src/utility/route-warmup.ts
+  fa21c6cde5a03d55 6-19,21,36,38-41,43-61,63-66,71,80-81,103-114,119-126,133,140,142-152,158-159,161-232
+packages/frontend/src/router.ts
+  fa21c6cde5a03d55 15,177
+packages/pakki/src/host/timeline-sources.ts
+  fa21c6cde5a03d55 150-151
+packages/frontend/src/accounts.ts
+  fa21c6cde5a03d55 24,176-198,200,239,258,261-273,276-277,299,302,305,319,331-334,341-343
+packages/frontend/test/unit/account-storage.test.ts
+  fa21c6cde5a03d55 9,18,38-41,57-58,179,202-215,218-232,234-272
+packages/pakki/src/shell/PakkiNavRail.ts
+  fa21c6cde5a03d55 7,146
+packages/frontend/src/ui/_common_/navbar-h.vue
+  fa21c6cde5a03d55 27,39,63,93-94,97-106
+packages/frontend/src/boot/main-boot.ts
+  fa21c6cde5a03d55 42-46,76,136-164,166-174,227-231,233-235,237-239,241-285,289-292,294-299,303-319
+packages/pakki/src/shell/PakkiSideDrawer.ts
+  fa21c6cde5a03d55 8,180,410,424,434
+packages/frontend/src/signout-state.ts
+  fa21c6cde5a03d55 1-18
+packages/frontend/src/boot/common.ts
+  fa21c6cde5a03d55 41,447-460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e15b44713c187778c4f2923591470e1b8589bf3a",
+  "prompts": {
+    "fa21c6cde5a03d55": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a66d-07ab-75e0-8790-3f7900c99d5b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1278,
+      "total_deletions": 324,
+      "accepted_lines": 1258,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/ui/_common_/navbar.vue": {
+          "additions": 15,
+          "deletions": 6,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/runtime/caches.ts": {
+          "additions": 14,
+          "deletions": 4,
+          "accepted_lines": 14
+        },
+        "packages/frontend/test/unit/account-storage.test.ts": {
+          "additions": 81,
+          "deletions": 1,
+          "accepted_lines": 81
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "additions": 40,
+          "deletions": 10,
+          "accepted_lines": 36
+        },
+        "packages/frontend/src/ui/_common_/mobile-footer-menu.vue": {
+          "additions": 21,
+          "deletions": 8,
+          "accepted_lines": 21
+        },
+        "packages/frontend/src/signout-state.ts": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
+        "packages/pakki/src/core/api-client.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 35,
+          "deletions": 2,
+          "accepted_lines": 35
+        },
+        "packages/frontend/src/signout.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/test/unit/custom-emojis.test.ts": {
+          "additions": 68,
+          "deletions": 2,
+          "accepted_lines": 66
+        },
+        "packages/pakki/src/shell/PakkiSideDrawer.ts": {
+          "additions": 5,
+          "deletions": 5,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/shell/PakkiMobileNav.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/core/pakki-warmup.ts": {
+          "additions": 146,
+          "deletions": 16,
+          "accepted_lines": 146
+        },
+        "packages/frontend/src/components/global/MkA.vue": {
+          "additions": 9,
+          "deletions": 4,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 15,
+          "deletions": 1,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 129,
+          "deletions": 91,
+          "accepted_lines": 128
+        },
+        "packages/frontend/src/accounts.ts": {
+          "additions": 66,
+          "deletions": 17,
+          "accepted_lines": 55
+        },
+        "packages/frontend/src/ui/_common_/navbar-h.vue": {
+          "additions": 15,
+          "deletions": 6,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 57,
+          "deletions": 46,
+          "accepted_lines": 55
+        },
+        "packages/frontend/src/components/MkNote.vue": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/shell/PakkiNavRail.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/PakkiNote.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/host/timeline-sources.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-boot-and-api-warmup.test.ts": {
+          "additions": 229,
+          "accepted_lines": 229
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 128,
+          "deletions": 78,
+          "accepted_lines": 128
+        },
+        "packages/frontend/src/utility/route-warmup.ts": {
+          "additions": 157,
+          "deletions": 17,
+          "accepted_lines": 157
+        },
+        "packages/frontend/src/router.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/ui/PakkiButton.ts": {
+          "additions": 5,
+          "deletions": 4,
+          "accepted_lines": 5
+        }
+      }
+    }
+  }
+}
