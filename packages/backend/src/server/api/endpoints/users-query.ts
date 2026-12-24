@@ -9,6 +9,7 @@ import { maximum } from '@/misc/prelude/array.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
+import { executeUserDetail } from '@/server/api/user-detail.js';
 import type { Packed } from '@/misc/json-schema.js';
 import type { MiUser } from '@/models/User.js';
 import type { FindOptionsWhere } from 'typeorm';
@@ -359,6 +360,47 @@ export const usersQueryEndpoints = {
 			skipCardExtras: ps.cardOnly,
 		});
 	}),
+	'users/detail': defineEndpoint({
+		tags: ['users', 'notes'],
+		requireCredential: false,
+		description: 'Show the properties of a user along with initial profile notes.',
+		res: s.obj({
+			user: s.ref('UserDetailed'),
+			notes: s.arr(s.ref('Note')),
+			mediaNotes: s.arrN(s.ref('Note')),
+			featuredNotes: s.arrN(s.ref('Note')),
+		}),
+		errors: {
+			failedToResolveRemoteUser: {
+				message: 'Failed to resolve remote user.',
+				code: 'FAILED_TO_RESOLVE_REMOTE_USER',
+				id: '19623241-36da-4abf-a12b-d189f651fc26',
+				kind: 'server',
+			},
+			noSuchUser: {
+				message: 'No such user.',
+				code: 'NO_SUCH_USER',
+				id: '3a1b0cf3-61a9-48b5-9c76-f3ac7422e408',
+				httpStatusCode: 404,
+			},
+		},
+	}, {
+		allOf: [
+			{
+				anyOf: [
+					p.obj({ userId: p.id() }, ['userId']),
+					p.obj({ username: p.str() }, ['username']),
+				],
+			},
+			p.obj({
+				host: p.strN({ description: 'The local host is represented with `null`.' }),
+				notesLimit: p.int({ minimum: 0, maximum: 30, default: 10 }),
+				filesLimit: p.int({ minimum: 0, maximum: 30, default: 0 }),
+				includeFeatured: p.bool({ default: false }),
+				featuredLimit: p.int({ minimum: 0, maximum: 30, default: 10 }),
+			}),
+		],
+	}, (ps, me, ctx, ext) => executeUserDetail(ps, me, ctx, ext)),
 	'users/show': defineEndpoint({
 		tags: ['users'],
 		requireCredential: false,

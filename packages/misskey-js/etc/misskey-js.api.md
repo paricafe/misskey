@@ -2339,6 +2339,8 @@ declare namespace entities {
         UsersAchievementsResponse,
         UsersClipsRequest,
         UsersClipsResponse,
+        UsersDetailRequest,
+        UsersDetailResponse,
         UsersFeaturedNotesRequest,
         UsersFeaturedNotesResponse,
         UsersFlashsRequest,
@@ -3879,6 +3881,12 @@ type UsersClipsRequest = operations['users___clips']['requestBody']['content']['
 
 // @public (undocumented)
 type UsersClipsResponse = operations['users___clips']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type UsersDetailRequest = operations['users___detail']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type UsersDetailResponse = operations['users___detail']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type UsersFeaturedNotesRequest = operations['users___featured-notes']['requestBody']['content']['application/json'];

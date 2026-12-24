@@ -29,9 +29,12 @@ import MkContainer from '@/components/MkContainer.vue';
 import { i18n } from '@/i18n.js';
 import MkNoteMediaGrid from '@/components/MkNoteMediaGrid.vue';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
 	user: Misskey.entities.UserDetailed;
-}>();
+	consumeInitialNotes?: (userId: string) => Misskey.entities.Note[] | null;
+}>(), {
+	consumeInitialNotes: undefined,
+});
 
 const emit = defineEmits<{
 	(ev: 'showMore'): void;
@@ -41,6 +44,12 @@ const fetching = ref(true);
 const notes = ref<Misskey.entities.Note[]>([]);
 
 onMounted(() => {
+	const seeded = props.consumeInitialNotes?.(props.user.id) ?? null;
+	if (seeded != null) {
+		notes.value = [...seeded];
+		fetching.value = false;
+		return;
+	}
 	misskeyApi('users/notes', {
 		userId: props.user.id,
 		withFiles: true,

@@ -290,6 +290,8 @@ export class Paginator<
 	private readonly prefetchTaskId = `page:older:classic:${++nextPaginatorWarmupId}`;
 	private readonly prefetchTaskGroup = `${this.prefetchTaskId}:`;
 	private readonly warmup: PaginatorWarmupAdapter;
+	private readonly initialItemsConsumer?: (req: E['req']) => T[] | Promise<T[]> | null;
+	private hasAttemptedInitialSeed = false;
 	private prefetchedOlder: PrefetchedOlderSlot<T> | null = null;
 	private stagedGapPage: StagedGapPage<T> | null = null;
 	private hydratedCeilingId: string | null = null;
@@ -321,8 +323,10 @@ export class Paginator<
 		canSearch?: boolean;
 		searchParamName?: keyof E['req'];
 		warmup?: PaginatorWarmupAdapter;
+		initialItemsConsumer?: (req: E['req']) => T[] | Promise<T[]> | null;
 	}) {
 		this.endpoint = endpoint;
+		this.initialItemsConsumer = props.initialItemsConsumer;
 		this.warmup = props.warmup ?? {
 			enqueue: enqueueFrontendWarmup,
 			cancel: cancelFrontendWarmup,
@@ -654,13 +658,20 @@ export class Paginator<
 			: options?.silent
 				? { silent: true }
 				: undefined;
-		const prefetched = !options?.background
+		const allowSeed = !options?.background && !this.hasAttemptedInitialSeed;
+		this.hasAttemptedInitialSeed = true;
+		const seeded = allowSeed
+			? (this.initialItemsConsumer?.(data) ?? null)
+			: null;
+		const prefetched = seeded == null && !options?.background
 			? consumeClassicBootTimelinePrefetch(this.endpoint, data as Record<string, unknown>, this.requestController.signal)
 			: null;
 
 		const apiRes = (await (
-			prefetched
-			?? (misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions) as Promise<T[]>)
+			(seeded != null
+				? Promise.resolve(seeded).then(list => [...list])
+				: (prefetched
+					?? (misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions) as Promise<T[]>)))
 		).catch((err: unknown) => {
 			if (generation === this.requestGeneration) {
 				const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
@@ -708,6 +719,7 @@ export class Paginator<
 	}
 
 	public reload(): Promise<void> {
+		this.hasAttemptedInitialSeed = true;
 		return this.init();
 	}
 

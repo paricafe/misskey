@@ -3962,6 +3962,15 @@ export type paths = {
          */
         post: operations['users___clips'];
     };
+    '/users/detail': {
+        /**
+         * users/detail
+         * @description Show the properties of a user along with initial profile notes.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['users___detail'];
+    };
     '/users/featured-notes': {
         /**
          * users/featured-notes
@@ -38886,6 +38895,90 @@ export interface operations {
                 };
                 content: {
                     'application/json': components['schemas']['Clip'][];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    users___detail: {
+        requestBody: {
+            content: {
+                'application/json': ({
+                    /** Format: misskey:id */
+                    userId: string;
+                } | {
+                    username: string;
+                }) & {
+                    /** @description The local host is represented with `null`. */
+                    host?: string | null;
+                    /** @default 10 */
+                    notesLimit?: number;
+                    /** @default 0 */
+                    filesLimit?: number;
+                    /** @default false */
+                    includeFeatured?: boolean;
+                    /** @default 10 */
+                    featuredLimit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        user: components['schemas']['UserDetailed'];
+                        notes: components['schemas']['Note'][];
+                        mediaNotes: components['schemas']['Note'][] | null;
+                        featuredNotes: components['schemas']['Note'][] | null;
+                    };
                 };
             };
             /** @description Client error */

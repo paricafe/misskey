@@ -23,6 +23,7 @@ import {
 	parseJsonResponseSafe,
 	resolveMisskeyApiTimeoutMs,
 } from '@@/js/network.js';
+import { ingestClassicUsersFromPayload } from '@/cache.js';
 import { $i } from '@/i.js';
 
 export const pendingApiRequestsCount = ref(0);
@@ -112,6 +113,9 @@ export function misskeyApi<
 				}
 				if (isTimelineVisibilityMutatingEndpoint(endpoint, payload)) {
 					void purgeAccountTimelineSnapshots(host, $i?.id ?? null);
+				}
+				if (isReadOnly && endpoint !== 'emojis') {
+					ingestClassicUsersFromPayload(responseData);
 				}
 				return responseData as _ResT;
 			}

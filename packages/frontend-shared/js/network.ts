@@ -267,6 +267,7 @@ const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
 	'stats': true,
 	'users/achievements': true,
 	'users/clips': true,
+	'users/detail': true,
 	'users/featured-notes': true,
 	'users/flashs': true,
 	'users/followers': true,

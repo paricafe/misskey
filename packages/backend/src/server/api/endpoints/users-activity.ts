@@ -4,15 +4,14 @@
  */
 
 import { Brackets, IsNull } from 'typeorm';
-import { FanoutTimelineName } from '@/core/FanoutTimelineService.js';
-import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
-import { canTokenReadDirectMessages, excludeDirectMessages } from '@/misc/is-direct-message-note.js';
+import { canTokenReadDirectMessages } from '@/misc/is-direct-message-note.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
 import { maximum } from '@/misc/prelude/array.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { birthdaySchema, MiLocalUser } from '@/models/User.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
+import { executeUserFeaturedNotes, executeUserNotes } from '@/server/api/user-detail.js';
 import type { BackendContext } from '@/server/api/endpoint-context.js';
 
 async function resolveVisibleFollowTarget(
@@ -74,53 +73,8 @@ export const usersActivityEndpoints = {
 		allowGet: true,
 		cacheSec: 3600,
 		res: s.arr(s.ref('Note')),
-	}, p.obj({ limit: p.int({ minimum: 1, maximum: 100, default: 10 }), untilId: p.id(), userId: p.id() }, ['userId']), async (ps, me, ctx) => {
-		const userIdsWhoBlockingMe = me ? await ctx.cacheService.userBlockedCache.fetch(me.id) : new Set<string>();
-
-		if (userIdsWhoBlockingMe.has(ps.userId)) {
-			return [];
-		}
-
-		let noteIds = await ctx.featuredService.getPerUserNotesRanking(ps.userId, 50);
-
-		noteIds.sort((a, b) => a > b ? -1 : 1);
-		if (ps.untilId) {
-			noteIds = noteIds.filter(id => id < ps.untilId!);
-		}
-		noteIds = noteIds.slice(0, ps.limit);
-
-		if (noteIds.length === 0) {
-			return [];
-		}
-
-		const [
-			userIdsWhoMeMuting,
-		] = me ? await Promise.all([
-			ctx.cacheService.userMutingsCache.fetch(me.id),
-		]) : [new Set<string>()];
-
-		const query = ctx.notesRepository.createQueryBuilder('note')
-			.where('note.id IN (:...noteIds)', { noteIds: noteIds })
-			.innerJoinAndSelect('note.user', 'user')
-			.leftJoinAndSelect('note.reply', 'reply')
-			.leftJoinAndSelect('note.renote', 'renote')
-			.leftJoinAndSelect('reply.user', 'replyUser')
-			.leftJoinAndSelect('renote.user', 'renoteUser')
-			.leftJoinAndSelect('note.channel', 'channel');
-
-		ctx.queryService.generateBlockedHostQueryForNote(query);
-		ctx.queryService.generateSuspendedUserQueryForNote(query);
-
-		const notes = (await query.getMany()).filter(note => {
-			if (me && isUserRelated(note, userIdsWhoBlockingMe, false)) return false;
-			if (me && isUserRelated(note, userIdsWhoMeMuting, true)) return false;
-
-			return true;
-		});
-
-		notes.sort((a, b) => a.id > b.id ? -1 : 1);
-
-		return await ctx.noteEntityService.packMany(notes, me);
+	}, p.obj({ limit: p.int({ minimum: 1, maximum: 100, default: 10 }), untilId: p.id(), userId: p.id() }, ['userId']), async (ps, me, ctx, ext) => {
+		return await executeUserFeaturedNotes(ps, me, ctx, ext.token);
 	}),
 	'users/flashs': defineEndpoint({
 		tags: ['users', 'flashs'],
@@ -256,163 +210,11 @@ export const usersActivityEndpoints = {
 		allowPartial: p.bool({ default: false }),
 		withFiles: p.bool({ default: false }),
 		excludeDirectMessages: p.bool({ default: false }),
-	}, ['userId']), (ctx, errors) => {
-		async function getFromDb(ps: {
-			untilId: string | null,
-			sinceId: string | null,
-			limit: number,
-			userId: string,
-			withChannelNotes: boolean,
-			withFiles: boolean,
-			withRenotes: boolean,
-			excludeDirectMessages: boolean,
-		}, me: MiLocalUser | null) {
-			const [mutingChannelIds, filterContext] = me
-				? await Promise.all([
-					ctx.channelMutingService.mutingChannelsCache.fetch(me.id).then(set => [...set]),
-					fetchNoteFilterContext(ctx.cacheService, me.id, { includeFollowings: true }),
-				])
-				: [[], undefined];
-			const isSelf = me && (me.id === ps.userId);
-
-			const query = ctx.queryService.makePaginationQuery(ctx.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId)
-				.andWhere('note.userId = :userId', { userId: ps.userId })
-				.innerJoinAndSelect('note.user', 'user')
-				.leftJoinAndSelect('note.reply', 'reply')
-				.leftJoinAndSelect('note.renote', 'renote')
-				.leftJoinAndSelect('note.channel', 'channel')
-				.leftJoinAndSelect('reply.user', 'replyUser')
-				.leftJoinAndSelect('renote.user', 'renoteUser');
-
-			if (ps.withChannelNotes) {
-				query.andWhere(new Brackets(qb => {
-					if (mutingChannelIds.length > 0) {
-						qb.andWhere(new Brackets(qb2 => {
-							qb2.orWhere('note.channelId IS NULL');
-							qb2.orWhere('note.channelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
-						}));
-					}
-
-					if (!isSelf) {
-						qb.andWhere(new Brackets(qb2 => {
-							qb2.orWhere('note.channelId IS NULL');
-							qb2.orWhere('channel.isSensitive = false');
-						}));
-					}
-				}));
-			} else {
-				query.andWhere('note.channelId IS NULL');
-			}
-
-			if (mutingChannelIds.length > 0) {
-				query.andWhere(new Brackets(qb => {
-					qb.orWhere('note.renoteChannelId IS NULL');
-					qb.orWhere('note.renoteChannelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
-				}));
-			}
-
-			ctx.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext?.followingUserIds });
-			if (ps.excludeDirectMessages) excludeDirectMessages(query);
-			if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
-			ctx.queryService.generateBaseNoteFilteringQuery(query, me, {
-				excludeAuthor: true,
-				excludeUserFromMute: ps.userId,
-				filterContext,
-			});
-
-			if (ps.withFiles) {
-				query.andWhere('note.fileIds != \'{}\'');
-			}
-
-			if (ps.withRenotes === false) {
-				query.andWhere(new Brackets(qb => {
-					qb.orWhere('note.userId != :userId', { userId: ps.userId });
-					qb.orWhere('note.renoteId IS NULL');
-					qb.orWhere('note.text IS NOT NULL');
-					qb.orWhere('note.fileIds != \'{}\'');
-					qb.orWhere('note.hasPoll = TRUE');
-				}));
-			}
-
-			return await query.limit(ps.limit).getMany();
-		}
-
-		return {
-			exec: async (ps, me, ext) => {
-				const untilId = ps.untilId ?? (ps.untilDate ? ctx.idService.gen(ps.untilDate!) : null);
-				const sinceId = ps.sinceId ?? (ps.sinceDate ? ctx.idService.gen(ps.sinceDate!) : null);
-				const isSelf = me && (me.id === ps.userId);
-				const shouldExcludeDirectMessages = ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token);
-
-				if (ps.withReplies && ps.withFiles) throw new ApiError(errors.bothWithRepliesAndWithFiles);
-
-				if (me != null) {
-					const userIdsWhoBlockingMe = await ctx.cacheService.userBlockedCache.fetch(me.id);
-					if (userIdsWhoBlockingMe.has(ps.userId)) {
-						return [];
-					}
-				}
-
-				if (!ctx.serverSettings.enableFanoutTimeline) {
-					const timeline = await getFromDb({
-						untilId,
-						sinceId,
-						limit: ps.limit,
-						userId: ps.userId,
-						withChannelNotes: ps.withChannelNotes,
-						withFiles: ps.withFiles,
-						withRenotes: ps.withRenotes,
-						excludeDirectMessages: shouldExcludeDirectMessages,
-					}, me);
-
-					return await ctx.noteEntityService.packMany(timeline, me);
-				}
-
-				const redisTimelines: FanoutTimelineName[] = [ps.withFiles ? `userTimelineWithFiles:${ps.userId}` : `userTimeline:${ps.userId}`];
-
-				if (ps.withReplies) redisTimelines.push(`userTimelineWithReplies:${ps.userId}`);
-				if (ps.withChannelNotes) redisTimelines.push(`userTimelineWithChannel:${ps.userId}`);
-
-				const isFollowing = me && Object.hasOwn(await ctx.cacheService.userFollowingsCache.fetch(me.id), ps.userId);
-
-				const timeline = await ctx.fanoutTimelineEndpointService.timeline({
-					untilId,
-					sinceId,
-					limit: ps.limit,
-					allowPartial: ps.allowPartial,
-					me,
-					redisTimelines,
-					useDbFallback: true,
-					ignoreAuthorFromMute: true,
-					ignoreAuthorFromInstanceBlock: true,
-					ignoreAuthorFromUserSuspension: true,
-					excludeReplies: ps.withChannelNotes && !ps.withReplies,
-					excludeNoFiles: ps.withChannelNotes && ps.withFiles,
-					excludePureRenotes: !ps.withRenotes,
-					excludeDirectMessages: shouldExcludeDirectMessages,
-					noteFilter: note => {
-						if (note.channel?.isSensitive && !isSelf) return false;
-						if (note.visibility === 'specified' && (!me || (me.id !== note.userId && !note.visibleUserIds.some(v => v === me.id)))) return false;
-						if (note.visibility === 'followers' && !isFollowing && !isSelf && (!me || (note.replyUserId !== me.id && !note.mentions.includes(me.id)))) return false;
-
-						return true;
-					},
-					dbFallback: async (untilId, sinceId, limit) => await getFromDb({
-						untilId,
-						sinceId,
-						limit,
-						userId: ps.userId,
-						withChannelNotes: ps.withChannelNotes,
-						withFiles: ps.withFiles,
-						withRenotes: ps.withRenotes,
-						excludeDirectMessages: shouldExcludeDirectMessages,
-					}, me),
-				});
-
-				return timeline;
-			},
-		};
-	}),
+	}, ['userId']), (ctx, errors) => ({
+		exec: async (ps, me, ext) => {
+			return await executeUserNotes(ps, me, ctx, ext.token, errors.bothWithRepliesAndWithFiles);
+		},
+	})),
 	'users/pages': defineEndpoint({
 		tags: ['users', 'pages'],
 		description: 'Show all pages this user created.',

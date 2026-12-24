@@ -38,6 +38,7 @@ import {
 	scheduleTimelineSnapshotSave,
 } from '@@/js/timeline-snapshot-cache.js';
 import type { TimelineSnapshotScope } from '@@/js/timeline-snapshot-cache.js';
+import { ingestClassicUsersFromPayload } from '@/cache.js';
 import { $i } from '@/i.js';
 import { isSigningOut } from '@/signout-state.js';
 import {
@@ -352,6 +353,7 @@ export class TimelineCacheEntry {
 		snapshot: NonNullable<Awaited<ReturnType<typeof readTimelineSnapshot>>>,
 	): Promise<void> {
 		seedClassicMfmAstCache(snapshot.mfmAsts);
+		ingestClassicUsersFromPayload(snapshot.notes);
 		this.paginator.hydrateFromSnapshot!(snapshot.notes, {
 			canFetchOlder: snapshot.canFetchOlder,
 			rawOldestCursor: snapshot.rawOldestCursor,

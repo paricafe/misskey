@@ -134,7 +134,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<MkInfo v-else-if="$i && $i.id === user.id">{{ i18n.ts.userPagePinTip }}</MkInfo>
 					<template v-if="narrow">
 						<MkLazy>
-							<XFiles :key="user.id" :user="user" @showMore="emit('showMoreFiles')"/>
+							<XFiles :key="user.id" :user="user" :consumeInitialNotes="consumeMediaNotes" @showMore="emit('showMoreFiles')"/>
 						</MkLazy>
 						<MkLazy>
 							<XActivity :key="user.id" :user="user"/>
@@ -142,13 +142,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</template>
 					<div v-if="!disableNotes">
 						<MkLazy>
-							<XTimeline ref="timelineEl" :user="user"/>
+							<XTimeline ref="timelineEl" :user="user" :consumeInitialNotes="consumeNotes"/>
 						</MkLazy>
 					</div>
 				</div>
 			</div>
 			<div v-if="!narrow" class="sub _gaps" style="container-type: inline-size;">
-				<XFiles :key="user.id" :user="user" @showMore="emit('showMoreFiles')"/>
+				<XFiles :key="user.id" :user="user" :consumeInitialNotes="consumeMediaNotes" @showMore="emit('showMoreFiles')"/>
 				<XActivity :key="user.id" :user="user"/>
 			</div>
 		</div>
@@ -211,10 +211,30 @@ const props = withDefaults(defineProps<{
 	user: Misskey.entities.UserDetailed;
 	refreshUser?: () => Promise<void>;
 	disableNotes?: boolean;
+	initialSeed?: {
+		userId: string;
+		notes: Misskey.entities.Note[] | null;
+		mediaNotes: Misskey.entities.Note[] | null;
+	} | null;
+	onConsumeNotesSeed?: (userId: string) => Misskey.entities.Note[] | null;
+	onConsumeMediaNotesSeed?: (userId: string) => Misskey.entities.Note[] | null;
 }>(), {
 	refreshUser: undefined,
 	disableNotes: false,
+	initialSeed: null,
+	onConsumeNotesSeed: undefined,
+	onConsumeMediaNotesSeed: undefined,
 });
+
+const consumeNotes = (userId: string): Misskey.entities.Note[] | null => {
+	if (props.onConsumeNotesSeed) return props.onConsumeNotesSeed(userId);
+	return props.initialSeed?.userId === userId ? props.initialSeed.notes : null;
+};
+
+const consumeMediaNotes = (userId: string): Misskey.entities.Note[] | null => {
+	if (props.onConsumeMediaNotesSeed) return props.onConsumeMediaNotesSeed(userId);
+	return props.initialSeed?.userId === userId ? props.initialSeed.mediaNotes : null;
+};
 
 const emit = defineEmits<{
 	(ev: 'showMoreFiles'): void;

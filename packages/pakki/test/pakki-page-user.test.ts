@@ -257,7 +257,12 @@ describe('PakkiUserPage profile transition', () => {
 	function openProfile({ motion = true, ctrlKey = false, acct = 'alice', drawer = false, navigate = () => {} } = {}) {
 		setPakkiMotionEnabledGetter(() => motion);
 		const show = Promise.withResolvers<Misskey.entities.UserDetailed>();
-		installRuntimeMock(endpoint => endpoint === 'users/show' ? show.promise : []);
+		installRuntimeMock(async endpoint => {
+			if (endpoint === 'users/detail') {
+				return { user: await show.promise, notes: [], mediaNotes: null, featuredNotes: null };
+			}
+			return [];
+		});
 		const { bridge } = makeTestBridge({ fullPath: `/@${acct}`, animation: true });
 		const moves: { el: HTMLElement; part: string; frames: Keyframe[]; animation: Animation }[] = [];
 		const rect = window.HTMLElement.prototype.getBoundingClientRect;
@@ -435,6 +440,9 @@ describe('PakkiUserPage core loading, errors, and notices', () => {
 		});
 
 		const { apiCalls } = installRuntimeMock(async (endpoint) => {
+			if (endpoint === 'users/detail') {
+				return { user: await showPromise, notes: [], mediaNotes: null, featuredNotes: null };
+			}
 			if (endpoint === 'users/show') return await showPromise;
 			return [];
 		});
@@ -490,16 +498,21 @@ describe('PakkiUserPage core loading, errors, and notices', () => {
 
 		let failNext = true;
 		installRuntimeMock((endpoint) => {
-			if (endpoint === 'users/show') {
+			if (endpoint === 'users/detail') {
 				if (failNext) throw new Error('Network failure');
-				return makeUserDetailed({
-					id: 'u-del',
-					username: 'sys.bot',
-					name: 'Recovered User',
-					isSuspended: true,
-					movedTo: 'u-new',
-					isDeleted: true,
-				} as Partial<Misskey.entities.UserDetailed>);
+				return {
+					user: makeUserDetailed({
+						id: 'u-del',
+						username: 'sys.bot',
+						name: 'Recovered User',
+						isSuspended: true,
+						movedTo: 'u-new',
+						isDeleted: true,
+					} as Partial<Misskey.entities.UserDetailed>),
+					notes: [],
+					mediaNotes: null,
+					featuredNotes: null,
+				};
 			}
 			return [];
 		});
@@ -740,7 +753,9 @@ describe('PakkiUserPage tab gestures', () => {
 		setPakkiMotionEnabledGetter(() => motion);
 		const { bridge, navigate } = makeTestBridge({ viewport: 'mobile', animation: true, enableHorizontalSwipe });
 		const { apiCalls } = installRuntimeMock(endpoint => {
-			if (endpoint === 'users/show') return makeUserDetailed();
+			if (endpoint === 'users/detail') {
+				return { user: makeUserDetailed(), notes: [makeNote()], mediaNotes: null, featuredNotes: null };
+			}
 			if (endpoint === 'users/notes') return [makeNote()];
 			return [];
 		});
@@ -761,7 +776,8 @@ describe('PakkiUserPage tab gestures', () => {
 	it('prepares the adjacent feed from the same first page and tracks the header until cancellation', async () => {
 		const { host, deck, touch, navigate, apiCalls } = await openTabs(true);
 		expect(deck.querySelector('[data-pakki-user-pane="notes"]')).not.toBeNull();
-		expect(apiCalls.filter(call => call.endpoint === 'users/notes' && call.params.withRenotes === true)).toHaveLength(1);
+		expect(apiCalls.filter(call => call.endpoint === 'users/detail')).toHaveLength(1);
+		expect(apiCalls.filter(call => call.endpoint === 'users/notes' && call.params.withRenotes === true)).toHaveLength(0);
 		expect(apiCalls.some(call => call.endpoint === 'users/clips' || call.endpoint === 'users/lists/list')).toBe(false);
 		const indicator = host.querySelector<HTMLElement>('[data-pakki-tab-indicator]')!;
 		const buttons = indicator.parentElement!.querySelectorAll('button');
@@ -782,6 +798,12 @@ describe('PakkiUserPage tab gestures', () => {
 		expect(deck.hasAttribute('data-dragging')).toBe(false);
 		expect(indicator.hasAttribute('data-panning')).toBe(false);
 		expect(navigate).not.toHaveBeenCalled();
+		act(() => clickEl(host.querySelector('button .ti-paperclip')));
+		await flushAsync();
+		act(() => vi.advanceTimersByTime(450));
+		expect(host.querySelector('[data-pakki-user-pane="clips"][data-visible="true"]')).not.toBeNull();
+		expect(apiCalls.filter(call => call.endpoint === 'users/show')).toHaveLength(0);
+		expect(apiCalls.filter(call => call.endpoint === 'users/detail')).toHaveLength(1);
 	});
 
 	it('slides only the nested filter under the finger and leaves profile navigation on the profile card', async () => {
@@ -990,6 +1012,14 @@ describe('PakkiUserTabs & excluded tab resolution', () => {
 		const reactedNote = makeNote({ id: 'note-react', text: 'Reacted target note' });
 
 		const { apiCalls } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'users/detail') {
+				return {
+					user: targetUser,
+					notes: [makeNote({ id: 'n-user-1', text: 'User tab note' })],
+					mediaNotes: null,
+					featuredNotes: null,
+				};
+			}
 			if (endpoint === 'users/show') return targetUser;
 			if (endpoint === 'users/notes' && params.withFiles) return [makeNote({ id: 'n-files-1', text: 'File note' })];
 			if (endpoint === 'users/notes') return [makeNote({ id: 'n-user-1', text: 'User tab note' })];
@@ -1223,6 +1253,18 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 			const pendingNotesFetch = Promise.withResolvers<Misskey.entities.Note[]>();
 
 			installRuntimeMock((endpoint, params) => {
+				if (endpoint === 'users/detail') {
+					return {
+						user: alice,
+						notes: Array.from({ length: 10 }, (_, i) => ({
+							...page1Notes[0]!,
+							id: `n-${String(30 - i).padStart(3, '0')}`,
+							text: `Page1 post ${i}`,
+						})),
+						mediaNotes: null,
+						featuredNotes: null,
+					};
+				}
 				if (endpoint === 'users/show') {
 					return holdReturnRequests ? pendingUserShow.promise : alice;
 				}
@@ -1309,6 +1351,14 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 			const heldReactions = Promise.withResolvers<unknown[]>();
 
 			installRuntimeMock((endpoint) => {
+				if (endpoint === 'users/detail') {
+					return {
+						user: remoteBob,
+						notes: [bobNote],
+						mediaNotes: null,
+						featuredNotes: null,
+					};
+				}
 				if (endpoint === 'users/show') {
 					return holdReturnRequests ? heldUserShow.promise : remoteBob;
 				}
@@ -1406,6 +1456,9 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 			const heldCharlieShow = Promise.withResolvers<Misskey.entities.UserDetailed>();
 			const heldCharlieNotes = Promise.withResolvers<Misskey.entities.Note[]>();
 			installRuntimeMock((endpoint) => {
+				if (endpoint === 'users/detail') {
+					return { user: localCharlie, notes: [charlieNote], mediaNotes: null, featuredNotes: null };
+				}
 				if (endpoint === 'users/show') return holdReturnRequests ? heldCharlieShow.promise : localCharlie;
 				if (endpoint === 'users/notes') return holdReturnRequests ? heldCharlieNotes.promise : [charlieNote];
 				return [];
@@ -1465,6 +1518,7 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 		const notesCalls: Array<Record<string, unknown>> = [];
 		setPakkiApiRuntime({
 			request: vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+				if (endpoint === 'users/detail') return { user: alice, notes: [...oldestBatch1].reverse(), mediaNotes: null, featuredNotes: null };
 				if (endpoint === 'users/show') return alice;
 				if (endpoint === 'users/notes') {
 					notesCalls.push(params ?? {});

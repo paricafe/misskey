@@ -149,12 +149,15 @@ export function usePakkiUserLoader(
 	restoredUser?: Misskey.entities.UserDetailed | null,
 	options?: {
 		localHost?: string | null;
+		includeInitialNotes?: boolean;
 		onUserFetched?: (user: Misskey.entities.UserDetailed) => void;
 	},
 ) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const effectiveLocalHost = options?.localHost ?? snapshot?.localHost ?? localHost;
+	const includeInitialNotesRef = useRef(options?.includeInitialNotes ?? false);
+	includeInitialNotesRef.current = options?.includeInitialNotes ?? false;
 	const onUserFetchedRef = useRef(options?.onUserFetched);
 	onUserFetchedRef.current = options?.onUserFetched;
 	const parsedAcct = useMemo(() => parsePakkiUserAcct(acct), [acct]);
@@ -189,6 +192,7 @@ export function usePakkiUserLoader(
 	});
 
 	const [user, setUserState] = useState<Misskey.entities.UserDetailed | null>(initialContextUser);
+	const [seededNotes, setSeededNotes] = useState<{ userId: string; notes: Misskey.entities.Note[] } | null>(null);
 	const [loading, setLoading] = useState<boolean>(() => Boolean(parsedAcct.username) && initialContextUser == null);
 	const [errorKind, setErrorKind] = useState<PakkiUserLoadErrorKind>(() => (parsedAcct.username ? null : 'notFound'));
 
@@ -242,15 +246,32 @@ export function usePakkiUserLoader(
 		setErrorKind(null);
 
 		try {
-			const res = await pakkiApi<Misskey.entities.UserDetailed>('users/show', {
-				username: parsedAcct.username,
-				host: normalizedHost,
-			});
+			let res: Misskey.entities.UserDetailed;
+			let fetchedNotes: Misskey.entities.Note[] | null = null;
+			if (!opts?.preserveExisting && !hydrated && includeInitialNotesRef.current) {
+				const detail = await pakkiApi<Misskey.Endpoints['users/detail']['res']>('users/detail', {
+					username: parsedAcct.username,
+					host: normalizedHost,
+					notesLimit: 10,
+					filesLimit: 0,
+				});
+				res = detail.user;
+				fetchedNotes = detail.notes;
+			} else {
+				res = await pakkiApi<Misskey.entities.UserDetailed>('users/show', {
+					username: parsedAcct.username,
+					host: normalizedHost,
+				});
+			}
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
 			ingestPakkiUsers([res]);
 			if (res.pinnedNotes?.length) {
 				ingestPakkiNotes(res.pinnedNotes);
 			}
+			if (fetchedNotes?.length) {
+				ingestPakkiNotes(fetchedNotes);
+			}
+			setSeededNotes(fetchedNotes != null ? { userId: res.id, notes: fetchedNotes } : null);
 			setUserState(res);
 			setLoading(false);
 			setErrorKind(null);
@@ -312,6 +333,7 @@ export function usePakkiUserLoader(
 	return {
 		parsedAcct,
 		user,
+		seededNotes,
 		setUser,
 		patchUser,
 		loading,
@@ -458,9 +480,13 @@ function PakkiUserPageInner({
 
 	const mountedCacheVersionRef = useRef(getPakkiTimelineCacheVersion());
 
+	const initialTabCandidate = page != null ? resolvePakkiUserTab(page) : (savedReturn?.activeTab ?? resolvePakkiUserTab(page));
+	const shouldFetchInitialNotes = !disableNotes && !savedReturn && (initialTabCandidate === 'overview' || initialTabCandidate === 'notes');
+
 	const {
 		parsedAcct,
 		user,
+		seededNotes,
 		setUser: setLoaderUser,
 		patchUser: patchLoaderUser,
 		loading,
@@ -469,6 +495,7 @@ function PakkiUserPageInner({
 		refresh,
 	} = usePakkiUserLoader(acct, savedReturn?.user, {
 		localHost: activeLocalHost,
+		includeInitialNotes: shouldFetchInitialNotes,
 		onUserFetched: () => {
 			mountedCacheVersionRef.current = getPakkiTimelineCacheVersion();
 		},
@@ -493,7 +520,22 @@ function PakkiUserPageInner({
 		patchLoaderUser(patch);
 	}, [patchLoaderUser]);
 
-	const initialNotes = useMemo(() => new Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>(), [user?.id]);
+	const initialNotes = useMemo(() => {
+		const map = new Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>();
+		if (seededNotes && user?.id === seededNotes.userId) {
+			map.set('all', {
+				items: seededNotes.notes,
+				aheadQueueItems: [],
+				canFetchOlder: seededNotes.notes.length > 0,
+				canFetchNewer: false,
+				order: 'newest',
+				initialDate: null,
+				searchQuery: null,
+				rawOldestCursor: seededNotes.notes.at(-1)?.id ?? null,
+			});
+		}
+		return map;
+	}, [seededNotes, user?.id]);
 	const savedSession = useMemo<PakkiUserSavedSession | undefined>(() => (
 		savedProfiles
 			? {

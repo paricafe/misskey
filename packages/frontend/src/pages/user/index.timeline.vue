@@ -33,6 +33,7 @@ import { Paginator } from '@/utility/paginator.js';
 
 const props = defineProps<{
 	user: Misskey.entities.UserDetailed;
+	consumeInitialNotes?: (userId: string) => Misskey.entities.Note[] | null;
 }>();
 
 const tab = ref<'featured' | 'notes' | 'all' | 'files'>('all');
@@ -48,6 +49,23 @@ const featuredPaginator = markRaw(new Paginator('users/featured-notes', {
 const notesPaginator = markRaw(new Paginator('users/notes', {
 	limit: 10,
 	useShallowRef: true,
+	initialItemsConsumer: (req) => {
+		if (!props.consumeInitialNotes) return null;
+		const params = req as Misskey.Endpoints['users/notes']['req'];
+		if (
+			params.sinceId == null
+			&& params.untilId == null
+			&& params.sinceDate == null
+			&& params.untilDate == null
+			&& params.withRenotes === true
+			&& params.withReplies === true
+			&& params.withChannelNotes === true
+			&& !params.withFiles
+		) {
+			return props.consumeInitialNotes(props.user.id);
+		}
+		return null;
+	},
 	computedParams: computed(() => ({
 		userId: props.user.id,
 		withRenotes: tab.value === 'all',
