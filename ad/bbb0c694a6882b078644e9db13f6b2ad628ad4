@@ -1,0 +1,219 @@
+packages/backend/src/core/entities/NoteEntityService.ts
+  3494d51f7aec1061 534
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  3494d51f7aec1061 235-241,375-376,378,380,391,393,400,494-498,1608-1609,1611-1649,1651-1653,1656-1664,1718-1719,1729-1730
+packages/backend/src/server/api/openapi/schemas.ts
+  3494d51f7aec1061 23-25
+packages/frontend/src/components/MkNoteDetailed.vue
+  3494d51f7aec1061 17-26,30-31
+packages/misskey-js/etc/misskey-js.api.md
+  3494d51f7aec1061 2220-2221,3200-3204
+packages/frontend/src/utility/get-appear-note.ts
+  3494d51f7aec1061 9
+packages/pakki/src/pages/note/PakkiNotePage.ts
+  3494d51f7aec1061 19-23,42-46,61-68,71,82-91,95,97,99-123,171-172,272-273,281-283,293-294,297-303,305-318,321-328,330-331,335-342,352-353,357-360,364,379,512,514-515
+packages/pakki/test/pakki-page-note-detail.test.ts
+  3494d51f7aec1061 366-378,383,496-498,502,519-526,531,592-594,619-621,793,937,963-999,1001-1120
+packages/pakki/src/note/PakkiNoteSub.ts
+  3494d51f7aec1061 37-38,57-58,80-81,95,98-99,116,118-129,174-175,177,257,260-267,274-275
+packages/backend/src/server/api/note-detail.test.ts
+  3494d51f7aec1061 1-502
+packages/pakki/src/note/usePakkiNoteController.ts
+  3494d51f7aec1061 182,185,190,193,293-299,301
+packages/pakki/test/pakki-note-page-error.test.ts
+  3494d51f7aec1061 83,86,118,122-123
+packages/pakki/test/pakki-note-motion.test.ts
+  3494d51f7aec1061 65-68,410-412,434,447-449
+packages/pakki/src/pages/note/PakkiNoteDetailed.ts
+  3494d51f7aec1061 56-63,71-72,212-213,250-252,256-259,281-292,294-297,305-314,364,367,371,392,397-400,562-563,707,772,779-780,807-819
+packages/backend/src/server/api/endpoints/notes-core.ts
+  3494d51f7aec1061 15,21,26,36-40,59-87
+packages/misskey-js/src/autogen/endpoint.ts
+  3494d51f7aec1061 537-538,1069
+packages/pakki/test/pakki-page-timeline.test.ts
+  3494d51f7aec1061 533-536,716-718
+packages/frontend/src/components/MkNoteDetailed.body.vue
+  3494d51f7aec1061 134,215-216,218-226,302,307-308,399-405,415-416,423,433-435,460,498-544,546-548,550-553,556
+packages/misskey-js/src/autogen/types.ts
+  3494d51f7aec1061 3232-3240,5645-5647,33033-33105,35051-35052
+packages/frontend/test/unit/note-detail-page.test.ts
+  3494d51f7aec1061 1-302
+packages/frontend/src/components/MkNoteSub.vue
+  3494d51f7aec1061 28-40,58,75-77,80,87-98,122,149-153,160-174,176
+packages/backend/src/server/api/note-detail.ts
+  3494d51f7aec1061 1-452
+packages/backend/src/core/entities/social-content-entities.ts
+  3494d51f7aec1061 217,230-232,238-270
+packages/misskey-js/src/autogen/apiClientJSDoc.ts
+  3494d51f7aec1061 3942-3946
+packages/frontend-shared/js/network.ts
+  3494d51f7aec1061 239
+packages/pakki/src/core/entity-store.ts
+  3494d51f7aec1061 234-235,238,242-258,262,265-275,286
+packages/pakki/src/note/pakki-note-actions.ts
+  3494d51f7aec1061 25,168,204,212,222-233,236-260,264,326
+packages/frontend/src/pages/note.vue
+  3494d51f7aec1061 22-29,55,59,85-86,140-141,143-145,155,157,169,174-177,180-185,188,202-204,214-215,218-221,224,228-239,243-244,247,257-258,264-279
+packages/misskey-js/src/autogen/entities.ts
+  3494d51f7aec1061 540-541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "adbbb0c694a6882b078644e9db13f6b2ad628ad4",
+  "prompts": {
+    "3494d51f7aec1061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a88a-4412-76d2-9000-2037c523ae2d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2373,
+      "total_deletions": 305,
+      "accepted_lines": 2310,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/server/api/note-detail.ts": {
+          "additions": 481,
+          "deletions": 29,
+          "accepted_lines": 452
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "additions": 7,
+          "deletions": 2,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/components/MkNoteDetailed.vue": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/pages/note.vue": {
+          "additions": 80,
+          "deletions": 36,
+          "accepted_lines": 78
+        },
+        "packages/pakki/src/note/pakki-note-actions.ts": {
+          "additions": 47,
+          "deletions": 9,
+          "accepted_lines": 45
+        },
+        "packages/frontend/src/components/MkNoteSub.vue": {
+          "additions": 54,
+          "deletions": 6,
+          "accepted_lines": 54
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/get-appear-note.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/note/PakkiNoteDetailed.ts": {
+          "additions": 84,
+          "deletions": 23,
+          "accepted_lines": 73
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 84,
+          "deletions": 10,
+          "accepted_lines": 80
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "additions": 12,
+          "deletions": 5,
+          "accepted_lines": 12
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "additions": 38,
+          "deletions": 4,
+          "accepted_lines": 37
+        },
+        "packages/backend/src/server/api/note-detail.test.ts": {
+          "additions": 504,
+          "deletions": 2,
+          "accepted_lines": 502
+        },
+        "packages/pakki/src/pages/note/PakkiNotePage.ts": {
+          "additions": 119,
+          "deletions": 94,
+          "accepted_lines": 117
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-page-note-detail.test.ts": {
+          "additions": 193,
+          "deletions": 21,
+          "accepted_lines": 193
+        },
+        "packages/frontend/src/components/MkNoteDetailed.body.vue": {
+          "additions": 91,
+          "deletions": 26,
+          "accepted_lines": 87
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/server/api/openapi/schemas.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "additions": 35,
+          "deletions": 5,
+          "accepted_lines": 33
+        },
+        "packages/pakki/test/pakki-note-motion.test.ts": {
+          "additions": 12,
+          "deletions": 5,
+          "accepted_lines": 12
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/test/pakki-note-page-error.test.ts": {
+          "additions": 5,
+          "deletions": 5,
+          "accepted_lines": 5
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 105,
+          "deletions": 5,
+          "accepted_lines": 105
+        },
+        "packages/pakki/src/note/PakkiNoteSub.ts": {
+          "additions": 37,
+          "deletions": 6,
+          "accepted_lines": 37
+        },
+        "packages/backend/src/core/entities/social-content-entities.ts": {
+          "additions": 37,
+          "deletions": 6,
+          "accepted_lines": 37
+        },
+        "packages/backend/src/core/entities/NoteEntityService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/note-detail-page.test.ts": {
+          "additions": 306,
+          "deletions": 4,
+          "accepted_lines": 302
+        }
+      }
+    }
+  }
+}
