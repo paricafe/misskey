@@ -1,0 +1,37 @@
+packages/frontend/src/pages/user/index.vue
+  ee7b9c902eb87e95 198,200,207-215
+packages/frontend/test/unit/user-profile-page.test.ts
+  ee7b9c902eb87e95 104,113,157,175-179,203-210,256-258,339-341,378-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d12f7e889005a5963131ddca21355d897638b1b8",
+  "prompts": {
+    "ee7b9c902eb87e95": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ab0b-9909-78b3-a269-e44dcfef4da1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 36,
+      "total_deletions": 73,
+      "accepted_lines": 36,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/pages/user/index.vue": {
+          "additions": 11,
+          "deletions": 49,
+          "accepted_lines": 11
+        },
+        "packages/frontend/test/unit/user-profile-page.test.ts": {
+          "additions": 25,
+          "deletions": 24,
+          "accepted_lines": 25
+        }
+      }
+    }
+  }
+}
