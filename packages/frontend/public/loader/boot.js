@@ -755,6 +755,9 @@
 		document.documentElement.style.setProperty('--MI_THEME-htmlThemeColor', String(bootPalette.htmlThemeColor));
 		setMetaThemeColor(bootPalette.htmlThemeColor);
 	} else {
+		delete document.documentElement.dataset.ui;
+		delete document.documentElement.dataset.pakkiContrast;
+		delete document.documentElement.dataset.pakkiFont;
 		let hasBgThemeVar = false;
 		if (!isSafeMode) {
 			let theme = parseStorageJson(targetDark ? 'themes:bootDark' : 'themes:bootLight');
@@ -843,10 +846,13 @@
 	if (!isSafeMode && !isPakkiBoot) {
 		const customCss = localStorage.getItem('customCss');
 		if (customCss && customCss.length > 0) {
-			const style = document.createElement('style');
-			style.dataset.misskeyCustomCss = 'true';
+			let style = document.head && document.head.querySelector('style[data-misskey-custom-css="true"]');
+			if (!style) {
+				style = document.createElement('style');
+				style.dataset.misskeyCustomCss = 'true';
+				document.head.appendChild(style);
+			}
 			style.innerHTML = customCss;
-			document.head.appendChild(style);
 		}
 	}
 

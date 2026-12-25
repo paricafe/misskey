@@ -4,6 +4,7 @@
  */
 
 export const BOOT_SHELL_ENDPOINT_PATH = '/_boot_shell_';
+export const BOOT_SHELL_STREAM_BOUNDARY = '<!--mk-boot-payload-->';
 export const BOOT_SHELL_CACHE_NAME = 'mk-boot-shell-v1';
 export const BOOT_SHELL_CACHE_KEY = '/__mk_boot_shell_v1__';
 export const BOOT_SHELL_ETAG_HEADER = 'x-mk-shell-etag';
@@ -134,6 +135,27 @@ export function shouldValidateViaBootShellEndpoint(
 	if (isChannelHandleRedirectCandidate(url.pathname)) return false;
 	if (isSsrContextDeepLinkPath(url.pathname)) return options.hasSignedInAccount;
 	return true;
+}
+
+export type SplitBootShell = {
+	prefix: string;
+	suffix: string;
+};
+
+export function splitStreamableBootShell(html: string): SplitBootShell | null {
+	const idx = html.indexOf(BOOT_SHELL_STREAM_BOUNDARY);
+	if (idx <= 0) return null;
+	const splitPos = idx + BOOT_SHELL_STREAM_BOUNDARY.length;
+	const prefix = html.slice(0, splitPos);
+	const suffix = html.slice(splitPos);
+	if (!prefix.includes('id="splash"')) return null;
+	if (VERSION_DECLARATION_RE.test(prefix)) return null;
+	if (CLIENT_ENTRY_RE.test(prefix) || PAKKI_ENTRY_RE.test(prefix)) return null;
+	if (prefix.includes('id="misskey_clientCtx"')) return null;
+	if (!VERSION_DECLARATION_RE.test(suffix)) return null;
+	if (!CLIENT_ENTRY_RE.test(suffix) && !PAKKI_ENTRY_RE.test(suffix)) return null;
+	if (suffix.includes('id="misskey_clientCtx"')) return null;
+	return { prefix, suffix };
 }
 
 export function extractHtmlShellVersion(html: string): string | null {

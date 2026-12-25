@@ -10,7 +10,7 @@ import Fastify from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ClientServerService } from './ClientServerService.js';
 import { HtmlTemplateService, matchesIfNoneMatch } from './HtmlTemplateService.js';
-import { BasePage } from './views/base.js';
+import { BasePage, BOOT_SHELL_STREAM_BOUNDARY } from './views/base.js';
 import { BaseEmbed } from './views/base-embed.js';
 
 describe('HtmlTemplateService', () => {
@@ -173,9 +173,50 @@ describe('HtmlTemplateService', () => {
 		expect(baseHtml).toContain('const CLIENT_CSS = ["assets/entry.css","assets/a.css","assets/b.css"];');
 		expect(baseHtml).not.toContain('rel="prefetch"');
 		expect(baseHtml).not.toContain('/vite/');
+		expect(baseHtml).not.toContain(BOOT_SHELL_STREAM_BOUNDARY);
 
 		const embedHtml = String(await BaseEmbed({ ...common }));
 		expect(embedHtml).toContain('const CLIENT_PRELOADS = ["scripts/e1.js","scripts/e2.js","scripts/e3.js"];');
+	});
+
+	test('BasePage splits version-agnostic splash prefix from versioned boot payload when loader/theme.js is present', async () => {
+		const { rootDir, feDir } = await createFixture();
+		await fs.writeFile(path.join(feDir, 'loader/theme.js'), 'window.__THEME_INIT__=true;');
+		const service = new HtmlTemplateService(
+			{
+				rootDir,
+				version: '2026.12.0',
+				url: 'https://example.com',
+				frontendManifestExists: true,
+				frontendEmbedManifestExists: true,
+			} as never,
+			{ name: 'Test', federation: 'all' } as never,
+			{ packDetailed: vi.fn().mockResolvedValue({ version: '2026.12.0' }) } as never,
+		);
+		const common = await service.getCommonData();
+		expect(common.frontendBootloaderThemeJs).toBe('window.__THEME_INIT__=true;');
+
+		const html = String(await BasePage({ ...common }));
+		const boundaryIdx = html.indexOf(BOOT_SHELL_STREAM_BOUNDARY);
+		expect(boundaryIdx).toBeGreaterThan(0);
+
+		const prefix = html.slice(0, boundaryIdx);
+		const suffix = html.slice(boundaryIdx + BOOT_SHELL_STREAM_BOUNDARY.length);
+
+		expect(prefix).toContain('<style>body{}</style>');
+		expect(prefix).toContain('window.__THEME_INIT__=true;');
+		expect(prefix).toContain('id="splash"');
+		expect(prefix).not.toContain('const VERSION =');
+		expect(prefix).not.toContain('const CLIENT_ENTRY =');
+		expect(prefix).not.toContain('const PAKKI_ENTRY =');
+		expect(prefix).not.toContain('id="misskey_meta"');
+		expect(prefix).not.toContain('console.log("fe");');
+
+		expect(suffix).toContain("const VERSION = '2026.12.0';");
+		expect(suffix).toContain('const CLIENT_ENTRY = "scripts/entry.js";');
+		expect(suffix).toContain('const PAKKI_ENTRY = null;');
+		expect(suffix).toContain('id="misskey_meta"');
+		expect(suffix).toContain('console.log("fe");');
 	});
 
 	test('loads pakkiViteFiles and injects PAKKI_ENTRY, PAKKI_PRELOADS, and PAKKI_CSS when pakkiManifestExists is true', async () => {

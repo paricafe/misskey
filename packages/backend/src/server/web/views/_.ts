@@ -44,6 +44,7 @@ export type CommonData = MinimumCommonData & {
 	federationEnabled: boolean;
 	frontendViteFiles: ViteFiles | null;
 	frontendBootloaderJs: string | null;
+	frontendBootloaderThemeJs?: string | null;
 	frontendBootloaderCss: string | null;
 	frontendEmbedViteFiles: ViteFiles | null;
 	frontendEmbedBootloaderJs: string | null;

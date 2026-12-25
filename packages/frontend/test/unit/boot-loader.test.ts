@@ -9,6 +9,13 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const BOOT_JS_PATH = path.resolve(import.meta.dirname, '../../public/loader/boot.js');
 const BOOT_JS_RAW = fs.readFileSync(BOOT_JS_PATH, 'utf8');
+const THEME_JS_PATH = path.resolve(import.meta.dirname, '../../public/loader/theme.js');
+const THEME_JS_RAW = fs.readFileSync(THEME_JS_PATH, 'utf8');
+
+function runThemeLoader(): void {
+	const fn = new Function(THEME_JS_RAW);
+	fn();
+}
 
 function runBootLoader(opts: {
 	readyState: DocumentReadyState;
@@ -396,5 +403,69 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		} finally {
 			Reflect.deleteProperty(window.navigator as Navigator & { sendBeacon?: unknown }, 'sendBeacon');
 		}
+	});
+
+	test('theme.js paints frame-0 Classic and Pakki palettes without manifest globals and boot.js reconciles customCss and dataset cleanly', () => {
+		let prefersDark = true;
+		vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+			matches: query === '(prefers-color-scheme: dark)' ? prefersDark : false,
+			media: query,
+			onchange: null,
+			addListener: () => {},
+			removeListener: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			dispatchEvent: () => false,
+		}));
+
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		localStorage.setItem('themes:bootDark', JSON.stringify({
+			bg: '#121016',
+			fg: '#f0edf4',
+			accent: '#ff70a6',
+			htmlThemeColor: '#121016',
+		}));
+		localStorage.setItem('customCss', 'body { border: 1px solid pink; }');
+		runThemeLoader();
+		expect(document.documentElement.dataset.colorScheme).toBe('dark');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#121016');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe('#ff70a6');
+		expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#121016');
+		expect(document.head.querySelectorAll('style[data-misskey-custom-css="true"]')).toHaveLength(1);
+
+		runBootLoader({ readyState: 'loading', clientCss: [], customCss: 'body { border: 1px solid pink; }' });
+		expect(document.head.querySelectorAll('style[data-misskey-custom-css="true"]')).toHaveLength(1);
+
+		prefersDark = false;
+		document.head.innerHTML = '<meta name="theme-color" content="#ff82ab">';
+		document.documentElement.className = '';
+		document.documentElement.style.cssText = '';
+		document.documentElement.removeAttribute('data-ui');
+		document.documentElement.removeAttribute('data-color-scheme');
+		document.documentElement.removeAttribute('data-pakki-contrast');
+		document.documentElement.removeAttribute('data-pakki-font');
+		localStorage.clear();
+		localStorage.setItem('ui', 'pakki');
+		localStorage.setItem('pakkiBootTheme', JSON.stringify({
+			id: 'pakki-light-medium',
+			colorScheme: 'light',
+			contrast: 'medium',
+			font: 'sans',
+			bg: '#f8f8fa',
+			fg: '#26262c',
+			accent: '#2b2b33',
+			htmlThemeColor: '#f8f8fa',
+		}));
+		runThemeLoader();
+		expect(document.documentElement.dataset.ui).toBe('pakki');
+		expect(document.documentElement.dataset.colorScheme).toBe('light');
+		expect(document.documentElement.dataset.pakkiContrast).toBe('medium');
+		expect(document.documentElement.dataset.pakkiFont).toBe('sans');
+		expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#f8f8fa');
+
+		runBootLoader({ readyState: 'loading', clientCss: [], pakkiEntry: null });
+		expect(document.documentElement.dataset.ui).toBeUndefined();
+		expect(document.documentElement.dataset.pakkiContrast).toBeUndefined();
+		expect(document.documentElement.dataset.pakkiFont).toBeUndefined();
 	});
 });

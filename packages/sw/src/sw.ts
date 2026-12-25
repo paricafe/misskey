@@ -33,6 +33,7 @@ import {
 	mergePreservedAppShellHeaders,
 	pickPreservedAppShellHeaders,
 	shouldValidateViaBootShellEndpoint,
+	splitStreamableBootShell,
 	validateCandidateAppShell,
 } from '@/scripts/navigation-shell.js';
 import { swLang } from '@/scripts/lang.js';
@@ -266,8 +267,19 @@ async function fetchTimedWithBody<T>(
 	timeoutMs: number,
 	init: RequestInit | undefined,
 	readBody: (res: Response) => Promise<T>,
+	externalSignal?: AbortSignal,
 ): Promise<T> {
 	const controller = new AbortController();
+	const onExternalAbort = () => {
+		controller.abort(externalSignal?.reason ?? 'sw-fetch-aborted');
+	};
+	if (externalSignal) {
+		if (externalSignal.aborted) {
+			controller.abort(externalSignal.reason ?? 'sw-fetch-aborted');
+		} else {
+			externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+		}
+	}
 	const timeout = globalThis.setTimeout(() => {
 		controller.abort('sw-fetch-timeout');
 	}, timeoutMs);
@@ -276,7 +288,16 @@ async function fetchTimedWithBody<T>(
 		return await readBody(res);
 	} finally {
 		globalThis.clearTimeout(timeout);
+		externalSignal?.removeEventListener('abort', onExternalAbort);
 	}
+}
+
+function buildSwBypassReloadSuffix(): string {
+	return `<script>try{var u=new URL(window.location.href);u.searchParams.set("${SW_BYPASS_SEARCH_PARAM}","1");window.location.replace(u.toString());}catch(e){window.location.reload();}</script></body></html>`;
+}
+
+function buildPlainReloadSuffix(): string {
+	return '<script>window.location.replace(window.location.href);</script></body></html>';
 }
 
 function delayMs(ms: number): Promise<void> {
@@ -347,21 +368,36 @@ async function writeCachedBootShell(
 	etag: string | null,
 	sourceHeaders: Headers,
 	expectedGen: number,
-): Promise<void> {
-	if (_DEV_ || expectedGen !== shellCacheGeneration) return;
+): Promise<boolean> {
+	if (_DEV_ || expectedGen !== shellCacheGeneration) return false;
 	try {
 		const headers = pickPreservedAppShellHeaders(sourceHeaders);
 		if (etag && etag.trim().length > 0) {
 			headers[BOOT_SHELL_ETAG_HEADER] = etag.trim();
 		}
 		const cache = await caches.open(BOOT_SHELL_CACHE_NAME);
-		if (expectedGen !== shellCacheGeneration) return;
+		if (expectedGen !== shellCacheGeneration) return false;
 		await cache.put(BOOT_SHELL_CACHE_KEY, new Response(html, {
 			status: 200,
 			headers,
 		}));
+		return true;
 	} catch {
+		return false;
 	}
+}
+
+function havePreservedHeadersChanged(
+	prev: Record<string, string>,
+	next: Record<string, string>,
+): boolean {
+	const prevKeys = Object.keys(prev);
+	const nextKeys = Object.keys(next);
+	if (prevKeys.length !== nextKeys.length) return true;
+	for (const key of nextKeys) {
+		if (prev[key] !== next[key]) return true;
+	}
+	return false;
 }
 
 function triggerSwUpdateIfSkewed(shellVersion: string): void {
@@ -534,10 +570,154 @@ async function respondToNavigation(
 
 	if (useBootShellEndpoint) {
 		cachedShell = await readCachedBootShell();
+		const cachedSplit = cachedShell ? splitStreamableBootShell(cachedShell.html) : null;
+		if (cachedShell !== null && cachedSplit !== null) {
+			const activeCachedShell = cachedShell;
+			const activeCachedSplit = cachedSplit;
+			const encoder = new TextEncoder();
+			const streamAbort = new AbortController();
+			const stream = new ReadableStream<Uint8Array>({
+				start(controller) {
+					let streamClosed = false;
+					const closeQuietly = () => {
+						if (streamClosed) return;
+						streamClosed = true;
+						try {
+							controller.close();
+						} catch {
+						}
+					};
+					const finishWithSuffix = (suffixHtml: string) => {
+						if (streamClosed) return;
+						streamClosed = true;
+						try {
+							controller.enqueue(encoder.encode(suffixHtml));
+							controller.close();
+						} catch {
+						}
+					};
+					try {
+						controller.enqueue(encoder.encode(injectSwShellHitMarker(activeCachedSplit.prefix)));
+					} catch {
+						streamClosed = true;
+						return;
+					}
+					const pumpPromise = (async () => {
+						for (let attempt = 0; attempt < 2; attempt++) {
+							if (streamAbort.signal.aborted) {
+								closeQuietly();
+								return;
+							}
+							try {
+								const reqHeaders: Record<string, string> = {};
+								if (activeCachedShell.etag) {
+									reqHeaders['If-None-Match'] = activeCachedShell.etag;
+								}
+								const loaded = await fetchTimedWithBody(
+									BOOT_SHELL_ENDPOINT_PATH,
+									NAVIGATION_FETCH_TIMEOUT_MS,
+									{
+										method: 'GET',
+										credentials: 'same-origin',
+										cache: 'no-store',
+										redirect: 'manual',
+										...(activeCachedShell.etag ? { headers: reqHeaders } : {}),
+									},
+									async (res) => {
+										if (res.status === 200 && res.type !== 'opaqueredirect') {
+											return { response: res, html: await res.text() };
+										}
+										return { response: res, html: null as string | null };
+									},
+									streamAbort.signal,
+								);
+								const { response, html } = loaded;
+								if (response.status === 304) {
+									const mergedHeaders = mergePreservedAppShellHeaders(activeCachedShell.rawHeaders, response.headers);
+									const freshEtag = response.headers.get('etag')?.trim() || null;
+									const nextEtag = freshEtag ?? activeCachedShell.etag;
+									const headersChanged = havePreservedHeadersChanged(activeCachedShell.preservedHeaders, mergedHeaders);
+									let persisted = true;
+									if ((freshEtag && freshEtag !== activeCachedShell.etag) || headersChanged) {
+										persisted = await writeCachedBootShell(activeCachedShell.html, nextEtag, new Headers(mergedHeaders), expectedGen);
+									}
+									triggerSwUpdateIfSkewed(activeCachedShell.version);
+									if (headersChanged) {
+										finishWithSuffix(persisted ? buildPlainReloadSuffix() : buildSwBypassReloadSuffix());
+										return;
+									}
+									finishWithSuffix(activeCachedSplit.suffix);
+									return;
+								}
+								if (response.status === 200 && html !== null) {
+									const validation = validateCandidateAppShell({
+										response,
+										html,
+										skipUrlCheck: true,
+									});
+									if (validation.ok) {
+										const freshHeaders = pickPreservedAppShellHeaders(response.headers);
+										const headersChanged = havePreservedHeadersChanged(activeCachedShell.preservedHeaders, freshHeaders);
+										const persisted = await writeCachedBootShell(html, response.headers.get('etag'), response.headers, expectedGen);
+										triggerSwUpdateIfSkewed(validation.version);
+										const freshSplit = splitStreamableBootShell(html);
+										if (freshSplit === null) {
+											finishWithSuffix(buildSwBypassReloadSuffix());
+										} else if (headersChanged) {
+											finishWithSuffix(persisted ? buildPlainReloadSuffix() : buildSwBypassReloadSuffix());
+										} else {
+											finishWithSuffix(freshSplit.suffix);
+										}
+										return;
+									}
+									await evictCachedAppShells();
+									finishWithSuffix(buildSwBypassReloadSuffix());
+									return;
+								}
+								if (isTransientProxyStatus(response.status)) {
+									if (attempt === 0 && isNavigatorOnline()) {
+										await delayMs(NAVIGATION_RETRY_DELAY_MS);
+										continue;
+									}
+									finishWithSuffix(activeCachedSplit.suffix);
+									return;
+								}
+								finishWithSuffix(buildSwBypassReloadSuffix());
+								return;
+							} catch (error) {
+								if (streamAbort.signal.aborted) {
+									closeQuietly();
+									return;
+								}
+								if (attempt === 0 && isNavigatorOnline()) {
+									await delayMs(NAVIGATION_RETRY_DELAY_MS);
+									continue;
+								}
+								if (_DEV_) {
+									console.warn('streaming boot shell fetch failed; falling back to cached suffix', error);
+								}
+								finishWithSuffix(activeCachedSplit.suffix);
+								return;
+							}
+						}
+						finishWithSuffix(activeCachedSplit.suffix);
+					})();
+					scheduleWaitUntil(pumpPromise, options?.registerWaitUntil);
+				},
+				cancel() {
+					streamAbort.abort('sw-nav-stream-cancelled');
+				},
+			});
+			return new Response(stream, {
+				status: 200,
+				headers: activeCachedShell.preservedHeaders,
+			});
+		}
+		const sendIfNoneMatch = Boolean(cachedShell?.etag && cachedSplit !== null);
 		for (let attempt = 0; attempt < 2; attempt++) {
 			try {
 				const reqHeaders: Record<string, string> = {};
-				if (cachedShell?.etag) {
+				if (sendIfNoneMatch && cachedShell?.etag) {
 					reqHeaders['If-None-Match'] = cachedShell.etag;
 				}
 				const loaded = await fetchTimedWithBody(
@@ -548,7 +728,7 @@ async function respondToNavigation(
 						credentials: 'same-origin',
 						cache: 'no-store',
 						redirect: 'manual',
-						...(cachedShell?.etag ? { headers: reqHeaders } : {}),
+						...(sendIfNoneMatch ? { headers: reqHeaders } : {}),
 					},
 					async (res) => {
 						if (res.status === 200 && res.type !== 'opaqueredirect') {
@@ -954,6 +1134,18 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 				} else if (ev.data.msg === 'evictAppShell') {
 					await evictCachedAppShells();
 					ev.ports?.[0]?.postMessage('evicted');
+				} else if (ev.data.msg === 'warmBootShell') {
+					if (!_DEV_) {
+						const existing = await readCachedBootShell();
+						if (!existing || splitStreamableBootShell(existing.html) === null) {
+							const pendingWrites: Promise<unknown>[] = [];
+							await fetchBootShellUnconditional(shellCacheGeneration, (promise) => {
+								pendingWrites.push(promise);
+							});
+							await Promise.all(pendingWrites);
+						}
+					}
+					ev.ports?.[0]?.postMessage('warmed');
 				} else if (ev.data.msg === 'skipWaiting') {
 					await globalThis.skipWaiting();
 				} else if (ev.data.msg === 'skipWaitingIfSafe') {

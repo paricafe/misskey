@@ -8,6 +8,8 @@ import { Splash } from '@/server/web/views/_splash.js';
 import type { CommonProps } from '@/server/web/views/_.js';
 import type { PropsWithChildren, Children } from '@kitajs/html';
 
+export const BOOT_SHELL_STREAM_BOUNDARY = '<!--mk-boot-payload-->';
+
 export function Layout(props: PropsWithChildren<CommonProps<{
 	title?: string;
 	noindex?: boolean;
@@ -68,22 +70,9 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 
 					{props.frontendBootloaderCss != null ? <style safe>{props.frontendBootloaderCss}</style> : <link rel="stylesheet" href="/vite/loader/style.css" />}
 
-					<script>
-						const VERSION = '{props.version}';
-						const CLIENT_ENTRY = {JSON.stringify(props.frontendViteFiles?.entryJs ?? null)};
-						const CLIENT_PRELOADS = {JSON.stringify(props.frontendViteFiles?.modulePreloads ?? [])};
-						const CLIENT_CSS = {JSON.stringify(props.frontendViteFiles?.css ?? [])};
-						const PAKKI_ENTRY = {JSON.stringify(props.pakkiViteFiles?.entryJs ?? null)};
-						const PAKKI_PRELOADS = {JSON.stringify(props.pakkiViteFiles?.modulePreloads ?? [])};
-						const PAKKI_CSS = {JSON.stringify(props.pakkiViteFiles?.css ?? [])};
-						const LANGS = {JSON.stringify(props.langs)};
-						{'window.__mkDeferredInstallPrompt=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__mkDeferredInstallPrompt=e;});window.addEventListener("appinstalled",function(){window.__mkDeferredInstallPrompt=null;});'}
-					</script>
+					<script>{'window.__mkDeferredInstallPrompt=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__mkDeferredInstallPrompt=e;});window.addEventListener("appinstalled",function(){window.__mkDeferredInstallPrompt=null;});'}</script>
 
-					{safeMetaJson != null ? <script type="application/json" id="misskey_meta" data-generated-at={now}>{safeMetaJson}</script> : null}
-					{safeClientCtxJson != null ? <script type="application/json" id="misskey_clientCtx" data-generated-at={now}>{safeClientCtxJson}</script> : null}
-
-					{props.frontendBootloaderJs != null ? <script>{props.frontendBootloaderJs}</script> : <script src="/vite/loader/boot.js"></script>}
+					{props.frontendBootloaderThemeJs != null ? <script>{props.frontendBootloaderThemeJs}</script> : (props.frontendBootloaderJs == null ? <script src="/vite/loader/theme.js"></script> : null)}
 				</head>
 				<body>
 					<noscript>
@@ -93,6 +82,20 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 						</p>
 					</noscript>
 					<Splash icon={props.icon} />
+					{props.frontendBootloaderThemeJs != null ? BOOT_SHELL_STREAM_BOUNDARY : null}
+					<script>
+						const VERSION = '{props.version}';
+						const CLIENT_ENTRY = {JSON.stringify(props.frontendViteFiles?.entryJs ?? null)};
+						const CLIENT_PRELOADS = {JSON.stringify(props.frontendViteFiles?.modulePreloads ?? [])};
+						const CLIENT_CSS = {JSON.stringify(props.frontendViteFiles?.css ?? [])};
+						const PAKKI_ENTRY = {JSON.stringify(props.pakkiViteFiles?.entryJs ?? null)};
+						const PAKKI_PRELOADS = {JSON.stringify(props.pakkiViteFiles?.modulePreloads ?? [])};
+						const PAKKI_CSS = {JSON.stringify(props.pakkiViteFiles?.css ?? [])};
+						const LANGS = {JSON.stringify(props.langs)};
+					</script>
+					{safeMetaJson != null ? <script type="application/json" id="misskey_meta" data-generated-at={now}>{safeMetaJson}</script> : null}
+					{safeClientCtxJson != null ? <script type="application/json" id="misskey_clientCtx" data-generated-at={now}>{safeClientCtxJson}</script> : null}
+					{props.frontendBootloaderJs != null ? <script>{props.frontendBootloaderJs}</script> : <script src="/vite/loader/boot.js"></script>}
 					{props.children}
 				</body>
 			</html>

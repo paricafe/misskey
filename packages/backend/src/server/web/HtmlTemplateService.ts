@@ -71,6 +71,7 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 	private readonly pakkiViteBuilt: string;
 	public frontendViteFiles: ViteFiles | null = null;
 	public frontendBootloaderJs: string | null = null;
+	public frontendBootloaderThemeJs: string | null = null;
 	public frontendBootloaderCss: string | null = null;
 	public frontendEmbedViteFiles: ViteFiles | null = null;
 	public frontendEmbedBootloaderJs: string | null = null;
@@ -221,8 +222,9 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 
 		const loading = (async () => {
 			const pakkiEnabled = Boolean(this.config.pakkiManifestExists);
-			const [bootJs, bootCss, embedBootJs, embedBootCss, feFiles, embedFiles, pakkiFiles] = await Promise.all([
+			const [bootJs, bootThemeJs, bootCss, embedBootJs, embedBootCss, feFiles, embedFiles, pakkiFiles] = await Promise.all([
 				readText(resolve(this.frontendViteBuilt, 'loader/boot.js')),
+				readText(resolve(this.frontendViteBuilt, 'loader/theme.js')),
 				readText(resolve(this.frontendViteBuilt, 'loader/style.css')),
 				readText(resolve(this.frontendEmbedViteBuilt, 'loader/boot.js')),
 				readText(resolve(this.frontendEmbedViteBuilt, 'loader/style.css')),
@@ -232,6 +234,7 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 			]);
 			if (feFiles) this.frontendViteFiles = feFiles;
 			if (bootJs != null) this.frontendBootloaderJs = bootJs;
+			if (bootThemeJs != null) this.frontendBootloaderThemeJs = bootThemeJs;
 			if (bootCss != null) this.frontendBootloaderCss = bootCss;
 			if (embedFiles) this.frontendEmbedViteFiles = embedFiles;
 			if (embedBootJs != null) this.frontendEmbedBootloaderJs = embedBootJs;
@@ -271,6 +274,7 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 			federationEnabled: this.meta.federation !== 'none',
 			frontendViteFiles: this.frontendViteFiles,
 			frontendBootloaderJs: this.frontendBootloaderJs,
+			frontendBootloaderThemeJs: this.frontendBootloaderThemeJs,
 			frontendBootloaderCss: this.frontendBootloaderCss,
 			frontendEmbedViteFiles: this.frontendEmbedViteFiles,
 			frontendEmbedBootloaderJs: this.frontendEmbedBootloaderJs,

@@ -21,6 +21,7 @@ import {
 	BOOT_SHELL_CACHE_NAME,
 	BOOT_SHELL_ENDPOINT_PATH,
 	BOOT_SHELL_ETAG_HEADER,
+	BOOT_SHELL_STREAM_BOUNDARY,
 	LEGACY_APP_SHELL_CACHE_KEY,
 	SW_SHELL_HIT_META_TAG,
 	extractHtmlShellVersion,
@@ -30,6 +31,7 @@ import {
 	mergePreservedAppShellHeaders,
 	pickPreservedAppShellHeaders,
 	shouldValidateViaBootShellEndpoint,
+	splitStreamableBootShell,
 	validateCandidateAppShell,
 } from '../../../sw/src/scripts/navigation-shell.js';
 
@@ -37,6 +39,10 @@ const ORIGIN = 'https://example.com';
 
 function validShellHtml(version = '2026.1.0', entryLine = 'const CLIENT_ENTRY = "scripts/entry.js";'): string {
 	return `<!doctype html><html><head><script>const VERSION = '${version}';\n${entryLine}\nconst PAKKI_ENTRY = null;</script></head><body></body></html>`;
+}
+
+function streamableShellHtml(version = '2026.1.0', entryLine = 'const CLIENT_ENTRY = "scripts/entry.js";'): string {
+	return `<!doctype html><html><head><style>#splash{opacity:1}</style></head><body><div id="splash"></div>${BOOT_SHELL_STREAM_BOUNDARY}<script>const VERSION = '${version}';\n${entryLine}\nconst PAKKI_ENTRY = null;</script></body></html>`;
 }
 
 function createFakeIndexedDb(storeData: Map<string, unknown>) {
@@ -154,6 +160,7 @@ async function createSwHarness(idbData: Map<string, unknown>) {
 		Headers,
 		Request,
 		Response,
+		ReadableStream,
 		AbortController,
 		TextEncoder,
 		TextDecoder,
@@ -344,7 +351,7 @@ describe('SW network-first boot shell helpers', () => {
 		expect(legacyBucket.has(APP_SHELL_CACHE_KEY_V2)).toBe(false);
 		expect(cacheBuckets.has(APP_SHELL_HANDOFF_CACHE_NAME)).toBe(false);
 
-		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.1.0'), {
+		fakeFetch.mockResolvedValueOnce(new Response(streamableShellHtml('2026.1.0'), {
 			status: 200,
 			headers: {
 				'content-type': 'text/html; charset=utf-8',
@@ -386,24 +393,47 @@ describe('SW network-first boot shell helpers', () => {
 			waitUntil: (p: Promise<unknown>) => secondWaits.push(p),
 		});
 		const r2 = await secondResp;
-		await Promise.all(secondWaits);
 		expect(r2.status).toBe(200);
 		const r2Html = await r2.text();
-		expect(r2Html).toContain("const VERSION = '2026.1.0'");
+		await Promise.all(secondWaits);
 		expect(r2Html).toContain(SW_SHELL_HIT_META_TAG);
+		expect(r2Html).toContain('window.location.replace(window.location.href)');
 		expect(r2.headers.get('x-frame-options')).toBe('DENY');
-		expect(r2.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
 		expect(getBucket(BOOT_SHELL_CACHE_NAME).get(BOOT_SHELL_CACHE_KEY)?.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
 		expect(fakeFetch).toHaveBeenLastCalledWith(BOOT_SHELL_ENDPOINT_PATH, expect.objectContaining({
 			headers: { 'If-None-Match': '"etag-v1"' },
 		}));
 		expect(update).not.toHaveBeenCalled();
 
-		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.2.0'), {
+		fakeFetch.mockResolvedValueOnce(new Response(null, {
+			status: 304,
+			headers: {
+				'etag': 'W/"etag-v1"',
+				'referrer-policy': 'strict-origin-when-cross-origin',
+			},
+		}));
+		const secondStableWaits: Promise<unknown>[] = [];
+		let secondStableResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/timeline`),
+			respondWith: (p: Promise<Response>) => { secondStableResp = p; },
+			waitUntil: (p: Promise<unknown>) => secondStableWaits.push(p),
+		});
+		const r2Stable = await secondStableResp;
+		const r2StableHtml = await r2Stable.text();
+		await Promise.all(secondStableWaits);
+		expect(r2StableHtml).toContain("const VERSION = '2026.1.0'");
+		expect(r2StableHtml).toContain(SW_SHELL_HIT_META_TAG);
+		expect(r2Stable.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+
+		fakeFetch.mockResolvedValueOnce(new Response(streamableShellHtml('2026.2.0'), {
 			status: 200,
 			headers: {
 				'content-type': 'text/html; charset=utf-8',
 				'etag': '"etag-v2"',
+				'x-frame-options': 'DENY',
+				'content-security-policy': "default-src 'self'",
+				'referrer-policy': 'strict-origin-when-cross-origin',
 			},
 		}));
 		const deployWaits: Promise<unknown>[] = [];
@@ -414,9 +444,10 @@ describe('SW network-first boot shell helpers', () => {
 			waitUntil: (p: Promise<unknown>) => deployWaits.push(p),
 		});
 		const r3 = await deployResp;
+		const r3Html = await r3.text();
 		await Promise.all(deployWaits);
 		expect(r3.status).toBe(200);
-		expect(await r3.text()).toContain("const VERSION = '2026.2.0'");
+		expect(r3Html).toContain("const VERSION = '2026.2.0'");
 		expect(update).toHaveBeenCalledTimes(1);
 		expect(postMessage).not.toHaveBeenCalled();
 		expect(getBucket(BOOT_SHELL_CACHE_NAME).get(BOOT_SHELL_CACHE_KEY)?.headers.get(BOOT_SHELL_ETAG_HEADER)).toBe('"etag-v2"');
@@ -597,7 +628,7 @@ describe('SW network-first boot shell helpers', () => {
 			expect(fakeFetch.mock.calls.some(call => call[0] === '/api/notes/timeline')).toBe(true);
 		});
 		expect(fakeFetch.mock.calls.some(call => call[0] === BOOT_SHELL_ENDPOINT_PATH)).toBe(true);
-		resolveShell(new Response(validShellHtml('2026.1.0'), {
+		resolveShell(new Response(streamableShellHtml('2026.1.0'), {
 			status: 200,
 			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"e1"' },
 		}));
@@ -768,5 +799,182 @@ describe('SW network-first boot shell helpers', () => {
 		resolveInFlightPrefetch(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }));
 		expect((await claimedInFlightResp).status).toBe(204);
 		await Promise.all(raceWaits);
+	});
+
+	test('SW streams splash prefix immediately, swaps new version suffix in-stream, upgrades legacy cache, handles maintenance eviction, and warms on message', async () => {
+		expect(splitStreamableBootShell(validShellHtml('2026.1.0'))).toBeNull();
+		const split = splitStreamableBootShell(streamableShellHtml('2026.1.0'));
+		expect(split).not.toBeNull();
+		expect(split?.prefix).toContain('id="splash"');
+		expect(split?.prefix).not.toContain('const VERSION =');
+		expect(split?.suffix).toContain("const VERSION = '2026.1.0'");
+
+		const idbData = new Map<string, unknown>();
+		const harness = await createSwHarness(idbData);
+		const { listeners, cacheBuckets, getBucket, fakeFetch } = harness;
+		const decoder = new TextDecoder();
+
+		const warmEmptyPort = vi.fn();
+		const warmEmptyWaits: Promise<unknown>[] = [];
+		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"legacy-1"' },
+		}));
+		listeners.get('message')?.({
+			data: { msg: 'warmBootShell' },
+			ports: [{ postMessage: warmEmptyPort }],
+			waitUntil: (p: Promise<unknown>) => warmEmptyWaits.push(p),
+		});
+		await Promise.all(warmEmptyWaits);
+		expect(warmEmptyPort).toHaveBeenCalledWith('warmed');
+		expect(getBucket(BOOT_SHELL_CACHE_NAME).get(BOOT_SHELL_CACHE_KEY)?.headers.get(BOOT_SHELL_ETAG_HEADER)).toBe('"legacy-1"');
+
+		fakeFetch.mockClear();
+		fakeFetch.mockResolvedValueOnce(new Response(streamableShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"stream-v1"' },
+		}));
+		const upgradeWaits: Promise<unknown>[] = [];
+		let upgradeResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { upgradeResp = p; },
+			waitUntil: (p: Promise<unknown>) => upgradeWaits.push(p),
+		});
+		await upgradeResp;
+		await Promise.all(upgradeWaits);
+		expect(fakeFetch).toHaveBeenCalledWith(BOOT_SHELL_ENDPOINT_PATH, expect.not.objectContaining({
+			headers: expect.objectContaining({ 'If-None-Match': expect.any(String) }),
+		}));
+		expect(getBucket(BOOT_SHELL_CACHE_NAME).get(BOOT_SHELL_CACHE_KEY)?.headers.get(BOOT_SHELL_ETAG_HEADER)).toBe('"stream-v1"');
+
+		fakeFetch.mockClear();
+		const warmCachedPort = vi.fn();
+		const warmCachedWaits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: { msg: 'warmBootShell' },
+			ports: [{ postMessage: warmCachedPort }],
+			waitUntil: (p: Promise<unknown>) => warmCachedWaits.push(p),
+		});
+		await Promise.all(warmCachedWaits);
+		expect(warmCachedPort).toHaveBeenCalledWith('warmed');
+		expect(fakeFetch).not.toHaveBeenCalled();
+
+		let resolveDeploy!: (res: Response) => void;
+		fakeFetch.mockImplementationOnce(() => new Promise<Response>((r) => { resolveDeploy = r; }));
+		const streamWaits: Promise<unknown>[] = [];
+		let streamResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/timeline`),
+			respondWith: (p: Promise<Response>) => { streamResp = p; },
+			waitUntil: (p: Promise<unknown>) => streamWaits.push(p),
+		});
+		const res = await streamResp;
+		const reader = res.body!.getReader();
+		const firstChunk = await reader.read();
+		expect(firstChunk.done).toBe(false);
+		const firstText = decoder.decode(firstChunk.value);
+		expect(firstText).toContain(SW_SHELL_HIT_META_TAG);
+		expect(firstText).toContain('id="splash"');
+		expect(firstText).not.toContain('const VERSION =');
+
+		resolveDeploy(new Response(streamableShellHtml('2026.2.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"stream-v2"' },
+		}));
+		const secondChunk = await reader.read();
+		expect(secondChunk.done).toBe(false);
+		const secondText = decoder.decode(secondChunk.value);
+		expect(secondText).toContain("const VERSION = '2026.2.0'");
+		expect((await reader.read()).done).toBe(true);
+		await Promise.all(streamWaits);
+		expect(getBucket(BOOT_SHELL_CACHE_NAME).get(BOOT_SHELL_CACHE_KEY)?.headers.get(BOOT_SHELL_ETAG_HEADER)).toBe('"stream-v2"');
+
+		fakeFetch.mockRejectedValue(new Error('network down'));
+		const offlineWaits: Promise<unknown>[] = [];
+		let offlineResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { offlineResp = p; },
+			waitUntil: (p: Promise<unknown>) => offlineWaits.push(p),
+		});
+		const offlineHtml = await (await offlineResp).text();
+		await Promise.all(offlineWaits);
+		expect(offlineHtml).toContain(SW_SHELL_HIT_META_TAG);
+		expect(offlineHtml).toContain("const VERSION = '2026.2.0'");
+
+		fakeFetch.mockReset();
+		fakeFetch.mockResolvedValueOnce(new Response('<html>maintenance</html>', {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		const maintWaits: Promise<unknown>[] = [];
+		let maintResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { maintResp = p; },
+			waitUntil: (p: Promise<unknown>) => maintWaits.push(p),
+		});
+		const maintHtml = await (await maintResp).text();
+		await Promise.all(maintWaits);
+		expect(maintHtml).toContain('__mk_sw_bypass');
+		expect(cacheBuckets.has(BOOT_SHELL_CACHE_NAME)).toBe(false);
+
+		fakeFetch.mockResolvedValueOnce(new Response(streamableShellHtml('2026.3.0'), {
+			status: 200,
+			headers: {
+				'content-type': 'text/html; charset=utf-8',
+				'etag': '"stream-v3"',
+				'content-security-policy': "default-src 'self'",
+			},
+		}));
+		const seedWaits: Promise<unknown>[] = [];
+		let seedResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { seedResp = p; },
+			waitUntil: (p: Promise<unknown>) => seedWaits.push(p),
+		});
+		await (await seedResp).text();
+		await Promise.all(seedWaits);
+
+		fakeFetch.mockResolvedValueOnce(new Response(streamableShellHtml('2026.4.0'), {
+			status: 200,
+			headers: {
+				'content-type': 'text/html; charset=utf-8',
+				'etag': '"stream-v4"',
+				'content-security-policy': "default-src 'self' https://cdn.example",
+			},
+		}));
+		const cspChangeWaits: Promise<unknown>[] = [];
+		let cspChangeResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { cspChangeResp = p; },
+			waitUntil: (p: Promise<unknown>) => cspChangeWaits.push(p),
+		});
+		const cspChangeHtml = await (await cspChangeResp).text();
+		await Promise.all(cspChangeWaits);
+		expect(cspChangeHtml).toContain('window.location.replace(window.location.href)');
+		expect(getBucket(BOOT_SHELL_CACHE_NAME).get(BOOT_SHELL_CACHE_KEY)?.headers.get('content-security-policy')).toBe("default-src 'self' https://cdn.example");
+
+		fakeFetch.mockResolvedValueOnce(new Response(validShellHtml('2026.5.0'), {
+			status: 200,
+			headers: {
+				'content-type': 'text/html; charset=utf-8',
+				'etag': '"legacy-v5"',
+				'content-security-policy': "default-src 'self' https://cdn.example",
+			},
+		}));
+		const rollbackWaits: Promise<unknown>[] = [];
+		let rollbackResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { rollbackResp = p; },
+			waitUntil: (p: Promise<unknown>) => rollbackWaits.push(p),
+		});
+		const rollbackHtml = await (await rollbackResp).text();
+		await Promise.all(rollbackWaits);
+		expect(rollbackHtml).toContain('__mk_sw_bypass');
 	});
 });

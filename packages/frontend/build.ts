@@ -43,17 +43,28 @@ async function buildAllLocale() {
 async function minifyBootloaderAssets() {
 	const loaderDir = path.join(outputDir, 'loader');
 	const bootJsPath = path.join(loaderDir, 'boot.js');
+	const themeJsPath = path.join(loaderDir, 'theme.js');
 	const bootCssPath = path.join(loaderDir, 'style.css');
-	const [rawBootJs, rawBootCss] = await Promise.all([
+	const [rawBootJs, rawThemeJs, rawBootCss] = await Promise.all([
 		fs.readFile(bootJsPath, 'utf8'),
+		fs.readFile(themeJsPath, 'utf8'),
 		fs.readFile(bootCssPath, 'utf8'),
 	]);
-	const minifiedJs = await minify('boot.js', rawBootJs, {
-		compress: true,
-		mangle: true,
-	});
+	const [minifiedJs, minifiedThemeJs] = await Promise.all([
+		minify('boot.js', rawBootJs, {
+			compress: true,
+			mangle: true,
+		}),
+		minify('theme.js', rawThemeJs, {
+			compress: true,
+			mangle: true,
+		}),
+	]);
 	if (minifiedJs.errors.length > 0) {
 		throw new Error(`Failed to minify loader/boot.js: ${minifiedJs.errors.map(err => err.message).join('; ')}`);
+	}
+	if (minifiedThemeJs.errors.length > 0) {
+		throw new Error(`Failed to minify loader/theme.js: ${minifiedThemeJs.errors.map(err => err.message).join('; ')}`);
 	}
 	const minifiedCss = transformCss({
 		filename: 'style.css',
@@ -62,6 +73,7 @@ async function minifyBootloaderAssets() {
 	});
 	await Promise.all([
 		fs.writeFile(bootJsPath, minifiedJs.code, 'utf8'),
+		fs.writeFile(themeJsPath, minifiedThemeJs.code, 'utf8'),
 		fs.writeFile(bootCssPath, minifiedCss.code.toString('utf8'), 'utf8'),
 	]);
 }
