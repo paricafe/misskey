@@ -2114,4 +2114,127 @@ describe('PakkiTimelinePage component behavior', () => {
 			Object.defineProperty(window, 'indexedDB', { configurable: true, value: prevIdb });
 		}
 	});
+
+	it('trims non-offset Pakki history snapshots around anchor to 120 items and keeps offset snapshots intact', async () => {
+		const { trimPakkiSnapshotWindow, PAKKI_MAX_SINGLE_SNAPSHOT_ITEMS } = await import('../src/pages/shared/use-pakki-paginator.js');
+		const items = Array.from({ length: 300 }, (_, i) => ({
+			id: `n-${String(i).padStart(4, '0')}`,
+			createdAt: '2026-01-01T00:00:00.000Z',
+		}));
+		const snap = {
+			items,
+			aheadQueueItems: [],
+			canFetchOlder: false,
+			canFetchNewer: false,
+			order: 'newest' as const,
+			rawOldestCursor: 'n-0299',
+		};
+		const trimmed = trimPakkiSnapshotWindow(snap, { anchorId: 'n-0200' });
+		expect(trimmed.items).toHaveLength(PAKKI_MAX_SINGLE_SNAPSHOT_ITEMS);
+		expect(trimmed.items[0]?.id).toBe('n-0140');
+		expect(trimmed.items.at(-1)?.id).toBe('n-0259');
+		expect(trimmed.canFetchOlder).toBe(true);
+		expect(trimmed.canFetchNewer).toBe(true);
+		expect(trimmed.rawOldestCursor).toBe('n-0259');
+
+		const untouchedOffset = trimPakkiSnapshotWindow(snap, { anchorId: 'n-0200', offsetMode: true });
+		expect(untouchedOffset.items).toHaveLength(300);
+
+		const headTrimmedWithQueue = trimPakkiSnapshotWindow({
+			...snap,
+			aheadQueueItems: [{ id: 'n-9999', createdAt: '2026-01-01T00:00:00.000Z' }],
+		}, { anchorId: 'n-0180' });
+		expect(headTrimmedWithQueue.items[0]?.id).toBe('n-0120');
+		expect(headTrimmedWithQueue.aheadQueueItems).toEqual([]);
+		expect(headTrimmedWithQueue.canFetchNewer).toBe(true);
+		expect(headTrimmedWithQueue.retrySinceId).toBe('n-0120');
+	});
+
+	it('rewinds retrySinceId to the visible newest note when clearing queued notes after a failed catch-up on unmount', async () => {
+		const channels = makeChannelRegistry();
+		const catchUpSinceIds: string[] = [];
+		let failNextCatchUp = true;
+		const requestMock = vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (endpoint === 'notes/timeline' && params?.sinceId != null) {
+				catchUpSinceIds.push(String(params.sinceId));
+				if (failNextCatchUp) {
+					failNextCatchUp = false;
+					throw new Error('network down');
+				}
+				return [
+					makeNote({ id: 'n-105', text: 'Queued 105' }),
+					makeNote({ id: 'n-104', text: 'Queued 104' }),
+					makeNote({ id: 'n-103', text: 'Queued 103' }),
+					makeNote({ id: 'n-102', text: 'Queued 102' }),
+					makeNote({ id: 'n-101', text: 'Queued 101' }),
+				];
+			}
+			if (endpoint === 'notes/timeline') {
+				return [makeNote({ id: 'n-100', text: 'Visible 100' })];
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request: requestMock as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+
+		const scrollHost = window.document.createElement('div');
+		scrollHost.style.overflowY = 'auto';
+		const host = window.document.createElement('div');
+		scrollHost.appendChild(host);
+		window.document.body.appendChild(scrollHost);
+		containers.push(scrollHost);
+		const root = createRoot(host);
+		roots.push(root);
+
+		const savedFeeds = new Map<string, any>();
+		const { bridge } = makeTestBridge({ timelineSrc: 'home' });
+		act(() => {
+			root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+		});
+		await flushMicrotasks();
+		expect(host.textContent).toContain('Visible 100');
+
+		scrollHost.scrollTop = 260;
+		act(() => {
+			for (let id = 101; id <= 105; id += 1) {
+				channels.latest()?.emit('note', makeNote({ id: `n-${id}`, text: `Queued ${id}` }));
+			}
+		});
+		await flushMicrotasks();
+		expect(host.textContent).not.toContain('Queued 105');
+
+		await act(async () => {
+			window.document.dispatchEvent(new window.Event('visibilitychange'));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		await flushMicrotasks();
+		expect(catchUpSinceIds).toEqual(['n-105']);
+
+		act(() => {
+			root.render(null);
+		});
+		await flushMicrotasks();
+		const homeEntry = [...savedFeeds.entries()].find(([key]) => key.startsWith('home|'))?.[1];
+		expect(homeEntry?.page.aheadQueueItems).toEqual([]);
+		expect(homeEntry?.page.retrySinceId).toBe('n-100');
+
+		act(() => {
+			root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+		});
+		await flushMicrotasks();
+		expect(catchUpSinceIds).toEqual(['n-105', 'n-100']);
+
+		act(() => {
+			scrollHost.scrollTop = 0;
+			scrollHost.dispatchEvent(new window.Event('scroll'));
+		});
+		await flushMicrotasks();
+		expect(host.textContent).toContain('Queued 101');
+		expect(host.textContent).toContain('Queued 105');
+	});
 });

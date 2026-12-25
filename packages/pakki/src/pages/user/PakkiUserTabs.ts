@@ -23,6 +23,7 @@ import { PakkiFormSection, PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
+import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { PakkiListMemberAvatars } from '../shared/PakkiListMemberAvatars.js';
 import { PakkiLoadMoreSentinel } from '../shared/PakkiLoadMoreSentinel.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
@@ -48,6 +49,7 @@ export type PakkiUserSavedNoteFeed = {
 
 export type PakkiUserSavedReactionsFeed = {
 	page: PakkiPaginatorSnapshot<Misskey.entities.NoteReactionWithNote>;
+	list?: PakkiVirtualListSnapshot | null;
 	forbidden: boolean;
 };
 
@@ -61,6 +63,7 @@ export type PakkiUserSavedSession = {
 	notes: Map<string, PakkiUserSavedNoteFeed>;
 	reactions?: PakkiUserSavedReactionsFeed;
 	clips?: PakkiPaginatorSnapshot<Misskey.entities.Clip>;
+	clipsList?: PakkiVirtualListSnapshot | null;
 	lists?: PakkiUserSavedListsState;
 	flushers?: Set<() => void>;
 };
@@ -318,6 +321,7 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 	const rawPane = useContext(PakkiUserPaneContext);
 	const savedSession = rawPane?.savedSession;
 	const [savedReactions] = useState(() => savedSession?.reactions ?? null);
+	const listSnapshot = useRef<PakkiVirtualListSnapshot | null>(savedReactions?.list ?? null);
 	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
 	const canViewReactions = isPakkiUserReactionsVisibleForMe(user, viewer);
 	const [forbidden, setForbidden] = useState(() => savedReactions?.forbidden ?? false);
@@ -348,6 +352,7 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 	const paginator = usePakkiPaginator<Misskey.entities.NoteReactionWithNote>({
 		endpoint: 'users/reactions',
 		resume: resumeReactions,
+		historyCache: !savedSession,
 		initialLimit: 20,
 		subsequentLimit: 20,
 		enabled: canViewReactions && !savedReactions?.forbidden,
@@ -387,6 +392,7 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 			if (fetching || (error && !forbiddenRef.current)) return;
 			savedSession.reactions = {
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
+				list: listSnapshot.current,
 				forbidden: forbiddenRef.current,
 			};
 		};
@@ -423,25 +429,37 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 			: paginator.items.length === 0
 				? h(PakkiResult, { type: 'empty' })
 				: h('div', { className: styles.reactionsList },
-					paginator.items.map((item) => h('div', {
-						key: item.id,
-						className: styles.reactionCard,
-						'data-pakki-user-reaction': item.id,
-					},
-					h('div', { className: styles.reactionHeader },
-						h(PakkiAvatar, { user, className: styles.reactionAvatar }),
-						h(PakkiReactionIcon, {
-							reaction: item.type,
-							noStyle: true,
-							withTooltip: true,
-							className: styles.reactionIcon,
-						}),
-						h('span', { className: styles.reactionCreatedAt },
-							h(PakkiTime, { time: item.createdAt }),
+					pane?.active !== false && paginator.canFetchNewer && h(PakkiLoadMoreSentinel, {
+						paginator,
+						newer: true,
+						automatic: false,
+						className: styles.moreSentinelWrap,
+					}),
+					h(PakkiVirtualList<Misskey.entities.NoteReactionWithNote>, {
+						items: paginator.items,
+						snapshotRef: savedSession ? listSnapshot : undefined,
+						estimatedHeight: 200,
+						suspended: pane?.visible === false,
+						renderItem: (item) => h('div', {
+							className: styles.reactionCard,
+							'data-pakki-user-reaction': item.id,
+							'data-scroll-anchor': item.id,
+						},
+						h('div', { className: styles.reactionHeader },
+							h(PakkiAvatar, { user, className: styles.reactionAvatar }),
+							h(PakkiReactionIcon, {
+								reaction: item.type,
+								noStyle: true,
+								withTooltip: true,
+								className: styles.reactionIcon,
+							}),
+							h('span', { className: styles.reactionCreatedAt },
+								h(PakkiTime, { time: item.createdAt }),
+							),
 						),
-					),
-					h(PakkiNote, { note: item.note }),
-					)),
+						h(PakkiNote, { note: item.note }),
+						),
+					}),
 					pane?.active !== false && h(PakkiLoadMoreSentinel, { paginator, className: styles.moreSentinelWrap }),
 				),
 	);
@@ -452,10 +470,12 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 	const rawPane = useContext(PakkiUserPaneContext);
 	const savedSession = rawPane?.savedSession;
 	const [savedClips] = useState(() => savedSession?.clips);
+	const listSnapshot = useRef<PakkiVirtualListSnapshot | null>(savedSession?.clipsList ?? null);
 
 	const paginator = usePakkiPaginator<Misskey.entities.Clip>({
 		endpoint: 'users/clips',
 		resume: savedClips,
+		historyCache: !savedSession,
 		initialLimit: 20,
 		subsequentLimit: 20,
 		reloadKey: user.id,
@@ -472,6 +492,7 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
 			if (fetching || error) return;
 			savedSession.clips = { items, aheadQueueItems, canFetchOlder, canFetchNewer };
+			savedSession.clipsList = listSnapshot.current;
 		};
 		savedSession.flushers?.add(flush);
 		return () => {
@@ -505,25 +526,37 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 			: paginator.items.length === 0
 				? h(PakkiResult, { type: 'empty' })
 				: h('div', { className: styles.clipsList },
-					paginator.items.map((clip) => {
-						const clipPath = `/clips/${clip.id}`;
-						return h('a', {
-							key: clip.id,
-							href: clipPath,
-							className: styles.clipCard,
-							'data-pakki-user-clip': clip.id,
-							onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleNavigate(ev, clipPath),
-						},
-						h('div', { className: styles.clipHeaderRow },
-							h('b', null, clip.name),
-							clip.notesCount != null && h('span', { className: styles.clipMetaCount },
-								formatPakkiNumber(clip.notesCount),
+					pane?.active !== false && paginator.canFetchNewer && h(PakkiLoadMoreSentinel, {
+						paginator,
+						newer: true,
+						automatic: false,
+						className: styles.moreSentinelWrap,
+					}),
+					h(PakkiVirtualList<Misskey.entities.Clip>, {
+						items: paginator.items,
+						snapshotRef: savedSession ? listSnapshot : undefined,
+						estimatedHeight: 96,
+						suspended: pane?.visible === false,
+						renderItem: (clip) => {
+							const clipPath = `/clips/${clip.id}`;
+							return h('a', {
+								href: clipPath,
+								className: styles.clipCard,
+								'data-pakki-user-clip': clip.id,
+								'data-scroll-anchor': clip.id,
+								onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleNavigate(ev, clipPath),
+							},
+							h('div', { className: styles.clipHeaderRow },
+								h('b', null, clip.name),
+								clip.notesCount != null && h('span', { className: styles.clipMetaCount },
+									formatPakkiNumber(clip.notesCount),
+								),
 							),
-						),
-						clip.description != null && clip.description !== '' && h('div', { className: styles.clipDescription },
-							h(PakkiMfm, { text: clip.description, plain: true }),
-						),
-						);
+							clip.description != null && clip.description !== '' && h('div', { className: styles.clipDescription },
+								h(PakkiMfm, { text: clip.description, plain: true }),
+							),
+							);
+						},
 					}),
 					pane?.active !== false && h(PakkiLoadMoreSentinel, { paginator, className: styles.moreSentinelWrap }),
 				),

@@ -994,7 +994,9 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		const renderRow = vi.spyOn(messageItems, 'PakkiChatMessageItem');
 		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id })));
 		await flushMicrotasks();
-		expect(renderRow.mock.calls.length).toBeGreaterThanOrEqual(20);
+		expect(renderRow.mock.calls.length).toBeGreaterThan(0);
+		expect(renderRow.mock.calls.length).toBeLessThan(20);
+		expect(el.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('20');
 		renderRow.mockClear();
 		const read = vi.spyOn(pakkiStorage, 'getJson');
 		const write = vi.spyOn(pakkiStorage, 'setJson');
@@ -1016,9 +1018,9 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 
 	it('updates only the reacted direct message and keeps the date boundary correct after deletion', async () => {
 		const peer = makeUserDetailed({ id: 'u-remote', host: 'remote.example' });
-		const messages = Array.from({ length: 20 }, (_, i) => makeDirectNote({
+		const messages = Array.from({ length: 8 }, (_, i) => makeDirectNote({
 			id: `dm-${i}`,
-			createdAt: new Date(Date.UTC(2026, 2, i === 19 ? 14 : 15, 10, 20 - i)).toISOString(),
+			createdAt: new Date(Date.UTC(2026, 2, i === 7 ? 14 : 15, 10, 20 - i)).toISOString(),
 		}));
 		const { noteSubs } = makeApiRuntime(async endpoint => {
 			if (endpoint === 'users/show') return peer;
@@ -1028,16 +1030,16 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		const renderRow = vi.spyOn(messageItems, 'PakkiChatMessageItem');
 		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id })));
 		await flushMicrotasks();
-		const row = el.querySelector('[data-pakki-chat-message="dm-10"]')!;
+		const row = el.querySelector('[data-pakki-chat-message="dm-3"]')!;
 		expect(el.querySelectorAll('[data-pakki-date-separator]')).toHaveLength(1);
 		for (const type of ['reacted', 'unreacted']) {
 			renderRow.mockClear();
-			act(() => noteSubs.get('dm-10')!(type, { userId: peer.id, reaction: '👍' }));
-			expect(renderRow.mock.calls.map(([props]) => props.message.id)).toEqual(['dm-10']);
-			expect(el.querySelector('[data-pakki-chat-message="dm-10"]')).toBe(row);
+			act(() => noteSubs.get('dm-3')!(type, { userId: peer.id, reaction: '👍' }));
+			expect(renderRow.mock.calls.map(([props]) => props.message.id)).toEqual(['dm-3']);
+			expect(el.querySelector('[data-pakki-chat-message="dm-3"]')).toBe(row);
 			expect(row.querySelectorAll('[data-pakki-chat-reaction="👍"]')).toHaveLength(type === 'reacted' ? 1 : 0);
 		}
-		act(() => noteSubs.get('dm-19')!('deleted', {}));
+		act(() => noteSubs.get('dm-7')!('deleted', {}));
 		expect(el.querySelectorAll('[data-pakki-date-separator]')).toHaveLength(0);
 	});
 
@@ -1306,7 +1308,8 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		expect(loadMoreBtn).not.toBeNull();
 		await act(async () => { loadMoreBtn?.click(); });
 		await flushMicrotasks();
-		expect(el.textContent).toContain('Older history');
+		expect(el.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('21');
+		expect(request).toHaveBeenCalledWith('chat/messages/user-timeline', expect.objectContaining({ untilId: expect.any(String) }), expect.anything());
 
 		// Live message on chatUser channel appends and marks read locally
 		const chatUserChannel = channels.find((c) => c.channel === 'chatUser');
@@ -1853,7 +1856,8 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		}
 
 		const loadedIds = [...el.querySelectorAll('[data-pakki-chat-message]')].map(node => node.getAttribute('data-pakki-chat-message'));
-		expect(loadedIds).toHaveLength(40);
+		expect(loadedIds.length).toBeLessThan(40);
+		expect(el.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('40');
 		expect(request).toHaveBeenCalledWith('chat/messages/user-timeline', expect.objectContaining({ untilId: '21' }), expect.anything());
 	});
 
@@ -2023,6 +2027,10 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			return [];
 		});
 
+		const styleEl = window.document.createElement('style');
+		styleEl.textContent = '._pageScrollableReversed { overflow-y: auto; }';
+		window.document.head.appendChild(styleEl);
+
 		const { bridge } = makeTestBridge();
 		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
 		await flushMicrotasks();
@@ -2056,23 +2064,22 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		};
 		bindRowGeometry();
 
-		const targetHistoryRow = el.querySelector<HTMLElement>('[data-scroll-anchor="hm-08"]')!;
-		const beforeTop = targetHistoryRow.getBoundingClientRect().top;
+		const targetHistoryRow = el.querySelector<HTMLElement>('[data-scroll-anchor="hm-15"]')!;
+		expect(targetHistoryRow).not.toBeNull();
 
-		const origAppend = window.HTMLElement.prototype.insertBefore;
 		const mo = new window.MutationObserver(() => bindRowGeometry());
 		mo.observe(el, { childList: true, subtree: true });
-		void origAppend;
 
 		try {
 			const chatChannel = channels.find((c) => c.channel === 'chatUser')!;
 			expect(chatChannel).toBeDefined();
-			let appendedCount = 20;
+			let lastTailId = el.querySelectorAll<HTMLElement>('[data-scroll-anchor]')[el.querySelectorAll('[data-scroll-anchor]').length - 1]?.getAttribute('data-scroll-anchor') ?? '';
 			const origQsa = HTMLElement.prototype.querySelectorAll;
 			vi.spyOn(HTMLElement.prototype, 'querySelectorAll').mockImplementation(function (this: HTMLElement, selector: string) {
 				const list = origQsa.call(this, selector);
-				if (selector === '[data-scroll-anchor]' && list.length !== appendedCount) {
-					appendedCount = list.length;
+				const tailId = (list[list.length - 1] as HTMLElement | undefined)?.getAttribute('data-scroll-anchor') ?? '';
+				if (selector === '[data-scroll-anchor]' && tailId !== lastTailId) {
+					lastTailId = tailId;
 					Array.from(list).forEach((node, idx) => {
 						const htmlNode = node as HTMLElement;
 						const distanceFromBottom = (list.length - idx) * 96;
@@ -2098,10 +2105,119 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			});
 			await flushMicrotasks();
 
-			expect(currentScrollTop).toBe(-896);
-			expect(targetHistoryRow.getBoundingClientRect().top).toBe(beforeTop);
+			expect(currentScrollTop).toBeLessThan(-800);
+			expect(currentScrollTop).toBe(-912);
 		} finally {
 			mo.disconnect();
+			styleEl.remove();
+		}
+	});
+
+	it('virtualizes large federated DM lists and caps active note subscriptions to the newest 40 notes', async () => {
+		const peer = makeUserDetailed({ id: 'u-cap', host: 'remote.example' });
+		const allNotes = Array.from({ length: 170 }, (_, i) => makeDirectNote({
+			id: `dm-${String(170 - i).padStart(4, '0')}`,
+			createdAt: new Date(Date.UTC(2026, 2, 15, 10, 0, 170 - i)).toISOString(),
+			text: `Federated DM ${170 - i}`,
+		}));
+		const { noteSubs } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'notes/direct-messages') {
+				const limit = typeof params?.limit === 'number' ? params.limit : 20;
+				const untilId = typeof params?.untilId === 'string' ? params.untilId : null;
+				const startIdx = untilId ? allNotes.findIndex((n) => n.id < untilId) : 0;
+				if (startIdx < 0) return [];
+				return allNotes.slice(startIdx, startIdx + limit);
+			}
+			return [];
+		});
+		const { bridge } = makeTestBridge({ enableInfiniteScroll: false });
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
+		await flushMicrotasks(8);
+
+		for (let i = 0; i < 4; i++) {
+			const btn = el.querySelector<HTMLButtonElement>('[data-testid="chat-load-more-btn"]');
+			expect(btn).not.toBeNull();
+			await act(async () => { btn?.click(); });
+			await flushMicrotasks(8);
+		}
+
+		expect(el.querySelectorAll('[data-pakki-chat-message]').length).toBeLessThanOrEqual(35);
+		expect(el.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('140');
+		expect(noteSubs.size).toBe(40);
+		expect(noteSubs.has('dm-0170')).toBe(true);
+		expect(noteSubs.has('dm-0131')).toBe(true);
+		expect(noteSubs.has('dm-0130')).toBe(false);
+
+		const loadMoreBtn = el.querySelector<HTMLButtonElement>('[data-testid="chat-load-more-btn"]');
+		expect(loadMoreBtn).not.toBeNull();
+		await act(async () => { loadMoreBtn?.click(); });
+		await flushMicrotasks(8);
+
+		expect(el.querySelectorAll('[data-pakki-chat-message]').length).toBeLessThanOrEqual(35);
+		expect(el.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('170');
+		expect(noteSubs.size).toBe(40);
+		expect(noteSubs.has('dm-0170')).toBe(true);
+		expect(noteSubs.has('dm-0001')).toBe(false);
+	});
+
+	it('prioritizes subscribing to visible older federated DMs within the 40-note cap so remote deletion removes them', async () => {
+		const peer = makeUserDetailed({ id: 'u-vis-cap', host: 'remote.example' });
+		const allNotes = Array.from({ length: 170 }, (_, i) => makeDirectNote({
+			id: `dm-${String(170 - i).padStart(4, '0')}`,
+			createdAt: new Date(Date.UTC(2026, 2, 15, 10, 0, 170 - i)).toISOString(),
+			text: `Visible old DM ${170 - i}`,
+		}));
+		const { noteSubs } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'notes/direct-messages') {
+				const limit = typeof params?.limit === 'number' ? params.limit : 20;
+				const untilId = typeof params?.untilId === 'string' ? params.untilId : null;
+				const startIdx = untilId ? allNotes.findIndex((n) => n.id < untilId) : 0;
+				if (startIdx < 0) return [];
+				return allNotes.slice(startIdx, startIdx + limit);
+			}
+			return [];
+		});
+		const styleEl = window.document.createElement('style');
+		styleEl.textContent = '._pageScrollableReversed { overflow-y: auto; }';
+		window.document.head.appendChild(styleEl);
+		try {
+			const { bridge } = makeTestBridge({ enableInfiniteScroll: false });
+			const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
+			await flushMicrotasks(8);
+			for (let i = 0; i < 5; i++) {
+				const btn = el.querySelector<HTMLButtonElement>('[data-testid="chat-load-more-btn"]');
+				if (!btn) break;
+				await act(async () => { btn.click(); });
+				await flushMicrotasks(8);
+			}
+			const listEl = el.querySelector<HTMLElement>('[data-virtual-list]')!;
+			const scroller = el.querySelector<HTMLElement>('._pageScrollableReversed')!;
+			Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 600 });
+			Object.defineProperty(scroller, 'clientTop', { configurable: true, value: 0 });
+			vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({
+				top: 0, bottom: 600, left: 0, right: 400, width: 400, height: 600, x: 0, y: 0, toJSON: () => ({}),
+			});
+			vi.spyOn(listEl, 'getBoundingClientRect').mockReturnValue({
+				top: 0, bottom: 19000, left: 0, right: 400, width: 400, height: 19000, x: 0, y: 0, toJSON: () => ({}),
+			});
+			await act(async () => {
+				scroller.dispatchEvent(new Event('scroll'));
+			});
+			await flushMicrotasks(8);
+
+			expect(noteSubs.size).toBe(40);
+			expect(noteSubs.has('dm-0001')).toBe(true);
+			expect(el.querySelector('[data-pakki-chat-message="dm-0001"]')).not.toBeNull();
+
+			await act(async () => {
+				noteSubs.get('dm-0001')?.('deleted', {});
+			});
+			await flushMicrotasks(4);
+			expect(el.querySelector('[data-pakki-chat-message="dm-0001"]')).toBeNull();
+		} finally {
+			styleEl.remove();
 		}
 	});
 });

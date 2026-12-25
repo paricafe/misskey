@@ -1509,6 +1509,7 @@ export class Paginator<
 			items: [...this.items.value],
 			canFetchOlder: this.canFetchOlder.value,
 			canFetchNewer: this.canFetchNewer.value,
+			offsetMode: this.offsetMode,
 		};
 	}
 

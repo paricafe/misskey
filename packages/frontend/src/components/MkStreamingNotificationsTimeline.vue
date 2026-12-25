@@ -55,6 +55,7 @@ import {
 import type { TimelineSnapshotScope } from '@@/js/timeline-snapshot-cache.js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
+import { createBoundedIncomingBuffer } from '@@/js/bounded-incoming-buffer.js';
 import { getScrollContainer, scrollToTop } from '@@/js/scroll.js';
 import XNotification from '@/components/MkNotification.vue';
 import MkNote from '@/components/MkNote.vue';
@@ -271,17 +272,51 @@ function isTop() {
 	return scrollTop <= tlTop;
 }
 
+function catchUpNotifications() {
+	if (paginator.fetching.value || paginator.refreshing.value) return;
+	if (!hasAuthoritativeSync.value) {
+		if (!bootWaitPending && !waitingVisibleOnResize) {
+			void performDeferredInitialSync();
+		}
+		return;
+	}
+	if (paginator.error.value && paginator.items.value.length === 0) {
+		void reload();
+		return;
+	}
+	if (paginator.items.value.length === 0) return;
+	void paginator.fetchNewer({
+		catchUp: true,
+		toQueue: () => !isTop(),
+		trim: isTop(),
+	}).then(() => {
+		if (!isUnmounted && !paginator.error.value) {
+			persistWidgetSnapshot();
+		}
+	});
+}
+
 function releaseQueue() {
 	paginator.releaseQueue();
-	scrollToTop(rootEl.value!);
+	if (hasNotificationOverflowGap && !isPausingUpdate) {
+		hasNotificationOverflowGap = false;
+		catchUpNotifications();
+	}
+	if (rootEl.value) {
+		scrollToTop(rootEl.value);
+	}
 }
 
 let scrollContainer: HTMLElement | null = null;
 
 function onScrollContainerScroll() {
-	if (paginator.queuedAheadItemsCount.value === 0) return;
+	if (paginator.queuedAheadItemsCount.value === 0 && !hasNotificationOverflowGap) return;
 	if (isTop()) {
 		paginator.releaseQueue();
+		if (hasNotificationOverflowGap && !isPausingUpdate) {
+			hasNotificationOverflowGap = false;
+			catchUpNotifications();
+		}
 	}
 }
 
@@ -295,34 +330,69 @@ watch(rootEl, (el) => {
 
 const visibility = useDocumentVisibility();
 let isPausingUpdate = false;
+let hasNotificationOverflowGap = false;
+
+const pendingNotifications = createBoundedIncomingBuffer<Misskey.entities.Notification>({ maxItems: 100 });
+let notificationFrame: number | null = null;
+let notificationHiddenTimer: number | null = null;
+
+function cancelNotificationSchedule() {
+	if (notificationFrame != null) {
+		window.cancelAnimationFrame(notificationFrame);
+		notificationFrame = null;
+	}
+	if (notificationHiddenTimer != null) {
+		window.clearTimeout(notificationHiddenTimer);
+		notificationHiddenTimer = null;
+	}
+}
 
 watch(visibility, () => {
 	if (visibility.value === 'hidden') {
 		isPausingUpdate = true;
 	} else {
+		flushNotifications();
 		isPausingUpdate = false;
 		if (isTop()) {
 			releaseQueue();
+		} else if (hasNotificationOverflowGap) {
+			hasNotificationOverflowGap = false;
+			catchUpNotifications();
 		}
 		acknowledgeVisibleNotifications({ syncServer: true });
 	}
 }, { flush: 'post' });
 
-let pendingNotifications: Misskey.entities.Notification[] = [];
-let notificationFrame: number | null = null;
-
 function flushNotifications() {
-	notificationFrame = null;
-	if (pendingNotifications.length === 0) return;
-	const batch = pendingNotifications;
-	pendingNotifications = [];
+	cancelNotificationSchedule();
+	if (pendingNotifications.size === 0) return;
+	const { items: batch, overflowed } = pendingNotifications.flush();
+	if (overflowed) {
+		hasNotificationOverflowGap = true;
+	}
 	if (isTop() && !isPausingUpdate) {
 		paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
 		persistWidgetSnapshot();
+		if (hasNotificationOverflowGap) {
+			hasNotificationOverflowGap = false;
+			catchUpNotifications();
+		}
 	} else {
+		if (paginator.queuedAheadItemsCount.value + batch.length > 100) {
+			hasNotificationOverflowGap = true;
+		}
 		for (let i = 0; i < batch.length; i++) {
 			paginator.enqueue(batch[i]);
 		}
+	}
+}
+
+function scheduleNotificationFlush() {
+	if (notificationFrame != null || notificationHiddenTimer != null) return;
+	if (window.document.visibilityState === 'hidden') {
+		notificationHiddenTimer = window.setTimeout(flushNotifications, 120);
+	} else {
+		notificationFrame = window.requestAnimationFrame(flushNotifications);
 	}
 }
 
@@ -344,9 +414,7 @@ function onNotification(notification: Misskey.entities.Notification) {
 
 	if (!isMuted) {
 		pendingNotifications.push(notification);
-		if (notificationFrame == null) {
-			notificationFrame = window.requestAnimationFrame(flushNotifications);
-		}
+		scheduleNotificationFlush();
 	}
 }
 
@@ -445,7 +513,9 @@ onMounted(() => {
 			if (isUnmounted) return;
 			const currentScope = activeSnapshotScope;
 			if (accountScope != null && currentScope != null && accountScope !== currentScope.accountScope) return;
-			pendingNotifications = [];
+			cancelNotificationSchedule();
+			pendingNotifications.clear();
+			hasNotificationOverflowGap = false;
 			hasAuthoritativeSync.value = false;
 			paginator.clear?.();
 			activeSnapshotScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
@@ -477,29 +547,6 @@ onMounted(() => {
 
 		let wasDisconnected = false;
 		let hiddenAt = 0;
-		const catchUpNotifications = () => {
-			if (paginator.fetching.value || paginator.refreshing.value) return;
-			if (!hasAuthoritativeSync.value) {
-				if (!bootWaitPending && !waitingVisibleOnResize) {
-					void performDeferredInitialSync();
-				}
-				return;
-			}
-			if (paginator.error.value && paginator.items.value.length === 0) {
-				void reload();
-				return;
-			}
-			if (paginator.items.value.length === 0) return;
-			void paginator.fetchNewer({
-				catchUp: true,
-				toQueue: () => !isTop(),
-				trim: isTop(),
-			}).then(() => {
-				if (!isUnmounted && !paginator.error.value) {
-					persistWidgetSnapshot();
-				}
-			});
-		};
 		const onDisconnected = () => {
 			wasDisconnected = true;
 		};
@@ -513,6 +560,7 @@ onMounted(() => {
 				hiddenAt = Date.now();
 			} else if (hiddenAt > 0 && Date.now() - hiddenAt >= 30_000) {
 				hiddenAt = 0;
+				hasNotificationOverflowGap = false;
 				catchUpNotifications();
 			} else {
 				hiddenAt = 0;
@@ -539,11 +587,13 @@ onActivated(() => {
 		paginator.releaseQueue();
 	}
 	const needsSync = Boolean(
-		hasUnacknowledgedStreamNotification
+		hasNotificationOverflowGap
+		|| hasUnacknowledgedStreamNotification
 		|| $i?.hasUnreadNotification
 		|| ($i?.unreadNotificationsCount ?? 0) > 0,
 	);
 	if (needsSync && !paginator.fetching.value && !paginator.refreshing.value) {
+		hasNotificationOverflowGap = false;
 		if (!hasAuthoritativeSync.value) {
 			if (!bootWaitPending && !waitingVisibleOnResize) {
 				void performDeferredInitialSync();
@@ -582,11 +632,8 @@ onUnmounted(() => {
 	detachStreamRecovery?.();
 	detachStreamRecovery = null;
 	if (connection) connection.dispose();
-	if (notificationFrame != null) {
-		window.cancelAnimationFrame(notificationFrame);
-		notificationFrame = null;
-	}
-	pendingNotifications = [];
+	cancelNotificationSchedule();
+	pendingNotifications.clear();
 	if (scrollContainer != null) {
 		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
 	}

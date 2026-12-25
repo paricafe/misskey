@@ -41,7 +41,13 @@ import { historyKey } from '../../ui/pakki-profile-origin.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
-import { FIRST_FETCH_LIMIT, MAX_ITEMS, usePakkiPaginator } from '../shared/use-pakki-paginator.js';
+import {
+	FIRST_FETCH_LIMIT,
+	MAX_ITEMS,
+	PAKKI_MAX_TOTAL_HISTORY_ITEMS,
+	trimPakkiSnapshotWindow,
+	usePakkiPaginator,
+} from '../shared/use-pakki-paginator.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTimelineQueue, usePakkiTimelineRecovery } from '../shared/PakkiTimelineQueue.js';
 import { PakkiTimelineEventPane } from '../events/PakkiTimelineEventPane.js';
@@ -1173,11 +1179,48 @@ function TimelinePane({
 				|| paginatorRef.current.hasStagedGapPage?.()
 				|| needsOfflineSnapshotRevalidateRef.current === reloadKey
 			) return;
+			const hasGap = Boolean(paginatorRef.current.getHasCatchUpGap?.());
+			const rawRetrySinceId = hasGap ? (paginatorRef.current.getRetrySinceId?.() ?? null) : null;
+			let visibleNewestId: string | null = null;
+			if (hasGap) {
+				for (const item of items) {
+					if (visibleNewestId == null || item.id > visibleNewestId) visibleNewestId = item.id;
+				}
+			}
+			const retrySinceId = hasGap
+				? (rawRetrySinceId != null && visibleNewestId != null
+					? (rawRetrySinceId < visibleNewestId ? rawRetrySinceId : visibleNewestId)
+					: (rawRetrySinceId ?? visibleNewestId))
+				: null;
+			const anchorId = listSnapshot.current?.layout.anchor(listSnapshot.current.viewport.top)?.id ?? null;
+			const page = trimPakkiSnapshotWindow(
+				{
+					items,
+					aheadQueueItems: hasGap ? [] : aheadQueueItems,
+					canFetchOlder,
+					canFetchNewer,
+					order,
+					initialDate,
+					searchQuery,
+					retrySinceId,
+				},
+				{ anchorId },
+			);
 			savedFeeds.set(reloadKey, {
 				history, cacheVersion: syncedCacheVersionRef.current, list: listSnapshot.current, expandedThreads,
-				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery },
+				page,
 			});
-			while (savedFeeds.size > MAX_SAVED_TIMELINE_FEEDS) {
+			const countSavedFeedsItems = () => {
+				let total = 0;
+				for (const feedEntry of savedFeeds.values()) {
+					total += feedEntry.page.items.length + feedEntry.page.aheadQueueItems.length;
+				}
+				return total;
+			};
+			while (
+				savedFeeds.size > MAX_SAVED_TIMELINE_FEEDS
+				|| (savedFeeds.size > 1 && countSavedFeedsItems() > PAKKI_MAX_TOTAL_HISTORY_ITEMS)
+			) {
 				const oldest = savedFeeds.keys().next().value;
 				if (oldest === undefined) break;
 				savedFeeds.delete(oldest);

@@ -67,6 +67,7 @@ import { computed, inject, watch, watchEffect, onActivated, onDeactivated, onBef
 import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
+import { createBoundedIncomingBuffer } from '@@/js/bounded-incoming-buffer.js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import type { BasicTimelineType } from '@/timelines.js';
 import type { SoundStore } from '@/preferences/def.js';
@@ -129,7 +130,8 @@ provide('inTimeline', true);
 provide('tl_withSensitive', computed(() => props.withSensitive));
 provide(DI.inChannel, computed(() => props.src === 'channel' ? props.channel ?? null : null));
 
-const isPanelVisible = computed(() => props.active || props.revealed);
+const isViewDeactivated = ref(false);
+const isPanelVisible = computed(() => !isViewDeactivated.value && (props.active || props.revealed));
 provide(DI.timelinePanelVisible, isPanelVisible);
 
 const hasCacheEntry = props.cacheEntry != null;
@@ -328,7 +330,6 @@ let scrollStateFrame: number | null = null;
 let cachedRootOffsetTop = 0;
 let scrollToTopToken = 0;
 let cleanupScrollToTop: (() => void) | null = null;
-let isViewDeactivated = false;
 
 function onReachBottom() {
 	if (!props.active) return;
@@ -351,7 +352,7 @@ function syncLookaheadObserver(): void {
 	if (
 		!el
 		|| !props.active
-		|| isViewDeactivated
+		|| isViewDeactivated.value
 		|| !prefer.s.enableInfiniteScroll
 		|| !paginator.canFetchOlder.value
 		|| paginator.fetchingOlder.value
@@ -419,13 +420,14 @@ function isTop(): boolean {
 }
 
 function syncScrollTopState() {
-	if (isViewDeactivated || props.restoringScroll || isScrollingToTop.value) return;
+	if (isViewDeactivated.value || props.restoringScroll || isScrollingToTop.value) return;
 	const topNow = isTop();
 	if (props.cacheEntry) {
 		props.cacheEntry.isAtTop.value = topNow;
 	}
 	if (props.active && topNow && paginator.queuedAheadItemsCount.value > 0) {
 		paginator.releaseQueue();
+		onStandaloneQueueReleased?.();
 	}
 }
 
@@ -496,9 +498,24 @@ function playNoteSound(lastNote: Misskey.entities.Note) {
 	}
 }
 
-let pendingPrependNotes: (Misskey.entities.Note & MisskeyEntity)[] = [];
+const pendingPrependNotes = createBoundedIncomingBuffer<Misskey.entities.Note & MisskeyEntity>({ maxItems: 100 });
 let prependFrame: number | null = null;
+let prependHiddenTimer: number | null = null;
+let hasStreamOverflowGap = false;
+let flushPendingPrependsNow: (() => void) | null = null;
+let onStandaloneQueueReleased: (() => void) | null = null;
 let disconnectLegacyChannel: (() => void) | null = null;
+
+function cancelPendingPrependSchedule() {
+	if (prependFrame != null) {
+		window.cancelAnimationFrame(prependFrame);
+		prependFrame = null;
+	}
+	if (prependHiddenTimer != null) {
+		window.clearTimeout(prependHiddenTimer);
+		prependHiddenTimer = null;
+	}
+}
 
 if (hasCacheEntry) {
 	watch(() => [props.sound, props.active] as const, ([soundEnabled, activeNow]) => {
@@ -537,6 +554,12 @@ if (hasCacheEntry) {
 		});
 	};
 
+	onStandaloneQueueReleased = () => {
+		if (!hasStreamOverflowGap || isPausingUpdate) return;
+		hasStreamOverflowGap = false;
+		catchUpStandaloneTimeline();
+	};
+
 	watch(visibility, () => {
 		if (visibility.value === 'hidden') {
 			isPausingUpdate = true;
@@ -544,11 +567,13 @@ if (hasCacheEntry) {
 		} else {
 			const wasStaleHidden = hiddenSinceAt > 0 && Date.now() - hiddenSinceAt >= 30_000;
 			hiddenSinceAt = 0;
+			flushPendingPrependsNow?.();
 			isPausingUpdate = false;
 			if (isTop() && paginator.queuedAheadItemsCount.value > 0) {
 				paginator.releaseQueue();
 			}
-			if (wasStaleHidden) {
+			if (wasStaleHidden || hasStreamOverflowGap) {
+				hasStreamOverflowGap = false;
 				catchUpStandaloneTimeline();
 			}
 		}
@@ -608,22 +633,41 @@ if (hasCacheEntry) {
 	});
 
 	const flushPendingPrepends = () => {
-		prependFrame = null;
-		if (pendingPrependNotes.length === 0) return;
-		const batch = pendingPrependNotes;
-		pendingPrependNotes = [];
+		cancelPendingPrependSchedule();
+		if (pendingPrependNotes.size === 0) return;
+		const { items: batch, overflowed } = pendingPrependNotes.flush();
+		if (overflowed) {
+			hasStreamOverflowGap = true;
+		}
 
 		if (isTop() && !isPausingUpdate) {
 			paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
+			if (hasStreamOverflowGap) {
+				hasStreamOverflowGap = false;
+				catchUpStandaloneTimeline();
+			}
 		} else {
+			if (paginator.queuedAheadItemsCount.value + batch.length > 100) {
+				hasStreamOverflowGap = true;
+			}
 			for (let i = 0; i < batch.length; i++) {
 				paginator.enqueue(batch[i]);
 			}
 		}
 
 		const lastNote = batch[batch.length - 1];
-		if (lastNote) {
+		if (lastNote && !isPausingUpdate) {
 			playNoteSound(lastNote);
+		}
+	};
+	flushPendingPrependsNow = flushPendingPrepends;
+
+	const schedulePrependFlush = () => {
+		if (prependFrame != null || prependHiddenTimer != null) return;
+		if (window.document.visibilityState === 'hidden') {
+			prependHiddenTimer = window.setTimeout(flushPendingPrepends, 120);
+		} else {
+			prependFrame = window.requestAnimationFrame(flushPendingPrepends);
 		}
 	};
 
@@ -636,9 +680,7 @@ if (hasCacheEntry) {
 		}
 
 		pendingPrependNotes.push(note);
-		if (prependFrame == null) {
-			prependFrame = window.requestAnimationFrame(flushPendingPrepends);
-		}
+		schedulePrependFlush();
 	};
 
 	const stream = store.s.realtimeMode ? useStream() : null;
@@ -822,6 +864,7 @@ function scrollToTopAndReleaseQueue(): void {
 		snapTargetToTop(target);
 		if (paginator.queuedAheadItemsCount.value > 0) {
 			paginator.releaseQueue();
+			onStandaloneQueueReleased?.();
 		}
 		syncScrollTopState();
 		return;
@@ -846,6 +889,7 @@ function scrollToTopAndReleaseQueue(): void {
 		virtualListRef.value?.setAnchoringSuppressed(false);
 		if (complete && paginator.queuedAheadItemsCount.value > 0) {
 			paginator.releaseQueue();
+			onStandaloneQueueReleased?.();
 		}
 		syncScrollTopState();
 	};
@@ -901,7 +945,7 @@ function releaseQueue() {
 }
 
 onActivated(() => {
-	isViewDeactivated = false;
+	isViewDeactivated.value = false;
 	if (props.cacheEntry && virtualListRef.value && props.cacheEntry.measuredHeights.size > 0) {
 		virtualListRef.value.restoreHeights(props.cacheEntry.measuredHeights);
 	}
@@ -915,7 +959,7 @@ watch(virtualListRef, (list) => {
 }, { immediate: true });
 
 onDeactivated(() => {
-	isViewDeactivated = true;
+	isViewDeactivated.value = true;
 	if (props.cacheEntry && virtualListRef.value) {
 		props.cacheEntry.measuredHeights = virtualListRef.value.snapshotHeights();
 	}
@@ -948,11 +992,10 @@ onUnmounted(() => {
 		props.cacheEntry?.setSoundHandler(null);
 	} else {
 		disconnectLegacyChannel?.();
-		if (prependFrame != null) {
-			window.cancelAnimationFrame(prependFrame);
-			prependFrame = null;
-		}
-		pendingPrependNotes = [];
+		cancelPendingPrependSchedule();
+		pendingPrependNotes.clear();
+		flushPendingPrependsNow = null;
+		onStandaloneQueueReleased = null;
 	}
 });
 

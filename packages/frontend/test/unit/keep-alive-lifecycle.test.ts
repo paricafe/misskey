@@ -59,9 +59,13 @@ import { useScrollPositionKeeper } from '@/composables/use-scroll-position-keepe
 import {
 	buildClassicHistoryScrollKey,
 	clearClassicHistoryScrollForTest,
+	consumeClassicHistoryPaginatorWindow,
 	getClassicHistoryScroll,
+	MAX_SINGLE_SNAPSHOT_ITEMS,
+	MAX_TOTAL_HISTORY_ITEMS,
 	notifyBeforeClassicHistoryStep,
 	pruneClassicHistoryFromNavIdx,
+	setClassicHistoryPaginatorWindow,
 	setClassicHistoryScroll,
 	setClassicSessionNavIdx,
 } from '@/utility/history-scroll-store.js';
@@ -1182,6 +1186,75 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 		} finally {
 			app.unmount();
 			container.remove();
+			clearClassicHistoryScrollForTest();
+		}
+	});
+
+	test('slices non-offset cold history snapshots around anchor to 120 items and caps total pool at 600', () => {
+		clearClassicHistoryScrollForTest();
+		try {
+			const makeItems = (prefix: string, count: number) => Array.from({ length: count }, (_, idx) => ({
+				id: `${prefix}-${String(idx).padStart(4, '0')}`,
+			}));
+			const makeSnap = (items: Array<{ id: string }>, offsetMode = false) => ({
+				endpoint: 'notes/timeline',
+				queryState: {
+					baseParams: {},
+					configuredInitialId: null,
+					configuredInitialDirection: 'older' as const,
+					order: 'newest' as const,
+					initialId: null,
+					initialDate: null,
+					initialDirection: 'older' as const,
+					searchQuery: null,
+				},
+				cursorBoundary: {
+					oldestFetchedCursor: items.at(-1)?.id ?? null,
+					newestFetchedCursor: items[0]?.id ?? null,
+					canFetchOlder: false,
+					canFetchNewer: false,
+					fetchOlderPaused: false,
+					fetchNewerPaused: false,
+				},
+				items,
+				canFetchOlder: false,
+				canFetchNewer: false,
+				offsetMode,
+			});
+
+			const anchoredKey = '10:/home';
+			setClassicHistoryScroll(anchoredKey, {
+				anchorId: 'n-0200',
+				anchorLocalY: 0,
+				scrollTop: 500,
+				axis: 'normal',
+			});
+			setClassicHistoryPaginatorWindow(anchoredKey, 'slot-a', makeSnap(makeItems('n', 300)));
+			const restored = consumeClassicHistoryPaginatorWindow(anchoredKey, 'slot-a')!;
+			expect(restored.items).toHaveLength(MAX_SINGLE_SNAPSHOT_ITEMS);
+			expect((restored.items[0] as { id: string }).id).toBe('n-0140');
+			expect((restored.items.at(-1) as { id: string }).id).toBe('n-0259');
+			expect(restored.canFetchOlder).toBe(true);
+			expect(restored.canFetchNewer).toBe(true);
+			expect(restored.cursorBoundary.newestFetchedCursor).toBe('n-0140');
+			expect(restored.cursorBoundary.oldestFetchedCursor).toBe('n-0259');
+
+			const offsetKey = '11:/search';
+			setClassicHistoryPaginatorWindow(offsetKey, 'slot-offset', makeSnap(makeItems('s', 180), true));
+			const offsetRestored = consumeClassicHistoryPaginatorWindow(offsetKey, 'slot-offset')!;
+			expect(offsetRestored.items).toHaveLength(180);
+
+			for (let k = 0; k < 8; k++) {
+				setClassicHistoryPaginatorWindow(`2${k}:/p${k}`, 'slot', makeSnap(makeItems(`p${k}`, 120)));
+			}
+			let totalRetained = 0;
+			for (let k = 0; k < 8; k++) {
+				const got = consumeClassicHistoryPaginatorWindow(`2${k}:/p${k}`, 'slot');
+				if (got) totalRetained += got.items.length;
+			}
+			expect(totalRetained).toBeLessThanOrEqual(MAX_TOTAL_HISTORY_ITEMS);
+			expect(totalRetained).toBe(600);
+		} finally {
 			clearClassicHistoryScrollForTest();
 		}
 	});

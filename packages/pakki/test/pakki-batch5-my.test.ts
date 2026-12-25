@@ -1243,4 +1243,44 @@ describe('Pakki Batch 5.1 personal assets & feeds pages', () => {
 		await flushMicrotasks();
 		expect(window.document.body.querySelector('[data-pakki-antenna-editor="ant-edit"]')).not.toBeNull();
 	});
+
+	it('virtualizes large favorites lists to <= 35 mounted cards', async () => {
+		const favorites = Array.from({ length: 120 }, (_, i) => ({
+			id: `fav-${i}`,
+			createdAt: new Date(Date.UTC(2026, 2, 15, 10, 0, i)).toISOString(),
+			noteId: `n-${i}`,
+			note: {
+				id: `n-${i}`,
+				createdAt: new Date(Date.UTC(2026, 2, 15, 10, 0, i)).toISOString(),
+				userId: 'u1',
+				user: { id: 'u1', username: 'alice', name: 'Alice', host: null, avatarUrl: TINY_IMG, avatarBlurhash: null },
+				text: `Favorite note ${i}`,
+				cw: null,
+				visibility: 'public',
+				localOnly: false,
+				reactionCount: 0,
+				reactions: {},
+				reactionEmojis: {},
+				renoteCount: 0,
+				repliesCount: 0,
+				clippedCount: 0,
+				files: [],
+				fileIds: [],
+				emojis: {},
+				tags: [],
+			},
+		}));
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint) => (endpoint === 'i/favorites' ? favorites : [])),
+			uploadFile: vi.fn(),
+			subscribeNote: () => () => {},
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+		} as unknown as PakkiApiRuntime);
+		const el = mountPage(createElement(PakkiFavoritesPage));
+		await flushMicrotasks();
+
+		expect(el.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('120');
+		expect(el.querySelectorAll('[data-pakki-timeline-item]').length).toBeLessThanOrEqual(35);
+		expect(el.querySelector('[data-scroll-anchor="fav-0"]')).not.toBeNull();
+	});
 });

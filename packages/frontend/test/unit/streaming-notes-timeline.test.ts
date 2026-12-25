@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, defineComponent, h, KeepAlive, nextTick, provide, ref, type Ref } from 'vue';
+import { createApp, defineComponent, h, inject, KeepAlive, nextTick, provide, ref, type Ref } from 'vue';
 import type * as Misskey from 'misskey-js';
 import { getStickyBottom, getStickyTop } from '@@/js/scroll.js';
 import { $i } from '@/i.js';
@@ -15,6 +15,7 @@ import { prefer } from '@/preferences.js';
 import { Paginator } from '@/utility/paginator.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { TimelineCacheEntry } from '@/utility/timeline-cache.js';
+import { createBoundedIncomingBuffer } from '@@/js/bounded-incoming-buffer.js';
 
 const mockChannels: MockChannel[] = [];
 const mockSoundPlay = vi.fn();
@@ -1282,6 +1283,213 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 		} finally {
 			swiperApp.unmount();
 			swiperHost.remove();
+		}
+	});
+
+	test('bounds hidden standalone stream buffer to 100 items when rAF is paused and catches up on return', async () => {
+		const initialNotes = [makeNote(1)];
+		vi.mocked(misskeyApi).mockResolvedValueOnce(initialNotes as never);
+		const origRaf = window.requestAnimationFrame;
+		const rafSpy = vi.fn(() => 999);
+		vi.stubGlobal('requestAnimationFrame', rafSpy);
+
+		const setVisibility = (state: DocumentVisibilityState) => {
+			Object.defineProperty(window.document, 'visibilityState', {
+				configurable: true,
+				get: () => state,
+			});
+			window.document.dispatchEvent(new Event('visibilitychange'));
+		};
+
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'home',
+				active: true,
+			}),
+		});
+		app.component('MkLoading', { render: () => h('div') });
+		app.directive('appear', {});
+		app.mount(container);
+
+		try {
+			await Promise.resolve();
+			await nextTick();
+			await Promise.resolve();
+			await nextTick();
+			const homeChannel = mockChannels.find((ch) => ch.channel === 'homeTimeline')!;
+			expect(homeChannel).toBeTruthy();
+
+			vi.mocked(misskeyApi).mockClear();
+			vi.mocked(misskeyApi).mockResolvedValue([] as never);
+			rafSpy.mockClear();
+
+			setVisibility('hidden');
+			await nextTick();
+
+			for (let i = 2; i <= 5001; i++) {
+				homeChannel.emit('note', makeNote(i));
+			}
+
+			expect(rafSpy).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(150);
+			await nextTick();
+
+			expect(container.querySelectorAll('[data-mock-note]').length).toBeLessThanOrEqual(101);
+			const queuedBtn = getNewNoteButton(container);
+			expect(queuedBtn).not.toBeNull();
+
+			setVisibility('visible');
+			await Promise.resolve();
+			await nextTick();
+			await Promise.resolve();
+			await nextTick();
+
+			expect(container.querySelectorAll('[data-mock-note]').length).toBeLessThanOrEqual(30);
+			expect(misskeyApi).toHaveBeenCalledTimes(1);
+			expect(misskeyApi).toHaveBeenCalledWith(
+				'notes/timeline',
+				expect.objectContaining({ sinceId: expect.any(String) }),
+				undefined,
+				expect.anything(),
+			);
+		} finally {
+			setVisibility('visible');
+			vi.stubGlobal('requestAnimationFrame', origRaf);
+			app.unmount();
+			container.remove();
+		}
+	});
+
+	test('preserves monotonic order and keeps newest item when resuming from hidden with queued and buffered notes', async () => {
+		const initialNotes = [makeNote(1)];
+		vi.mocked(misskeyApi).mockResolvedValueOnce(initialNotes as never);
+		const origRaf = window.requestAnimationFrame;
+		const rafSpy = vi.fn(() => 999);
+		vi.stubGlobal('requestAnimationFrame', rafSpy);
+
+		const setVisibility = (state: DocumentVisibilityState) => {
+			Object.defineProperty(window.document, 'visibilityState', {
+				configurable: true,
+				get: () => state,
+			});
+			window.document.dispatchEvent(new Event('visibilitychange'));
+		};
+
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'home',
+				active: true,
+			}),
+		});
+		app.component('MkLoading', { render: () => h('div') });
+		app.directive('appear', {});
+		app.mount(container);
+
+		try {
+			await Promise.resolve();
+			await nextTick();
+			await Promise.resolve();
+			await nextTick();
+			const homeChannel = mockChannels.find((ch) => ch.channel === 'homeTimeline')!;
+			setVisibility('hidden');
+			await nextTick();
+
+			for (let i = 2; i <= 31; i++) {
+				homeChannel.emit('note', makeNote(i));
+			}
+			await vi.advanceTimersByTimeAsync(150);
+			await nextTick();
+
+			homeChannel.emit('note', makeNote(32));
+			setVisibility('visible');
+			await Promise.resolve();
+			await nextTick();
+			await Promise.resolve();
+			await nextTick();
+
+			const renderedIds = Array.from(container.querySelectorAll('[data-mock-note]'))
+				.map((el) => el.getAttribute('data-mock-note')!);
+			expect(renderedIds.length).toBeGreaterThanOrEqual(5);
+			expect(renderedIds[0]).toBe(makeNote(32).id);
+			expect(renderedIds[1]).toBe(makeNote(31).id);
+			expect(renderedIds[2]).toBe(makeNote(30).id);
+			for (let i = 1; i < renderedIds.length; i++) {
+				expect(renderedIds[i - 1] > renderedIds[i]).toBe(true);
+			}
+		} finally {
+			setVisibility('visible');
+			vi.stubGlobal('requestAnimationFrame', origRaf);
+			app.unmount();
+			container.remove();
+		}
+	});
+
+	test('createBoundedIncomingBuffer deduplicates by id, drops oldest over maxItems, and latches overflowed', () => {
+		const buffer = createBoundedIncomingBuffer<{ id: string; v: number }>({ maxItems: 100 });
+		for (let i = 1; i <= 5000; i++) {
+			buffer.push({ id: `n-${i}`, v: i });
+		}
+		buffer.push({ id: 'n-5000', v: 9999 });
+		expect(buffer.size).toBe(100);
+		expect(buffer.hasOverflowed).toBe(true);
+		const flushed = buffer.flush();
+		expect(flushed.overflowed).toBe(true);
+		expect(flushed.items).toHaveLength(100);
+		expect(flushed.items[0]).toEqual({ id: 'n-4901', v: 4901 });
+		expect(flushed.items[99]).toEqual({ id: 'n-5000', v: 9999 });
+		expect(buffer.size).toBe(0);
+		expect(buffer.hasOverflowed).toBe(false);
+	});
+
+	test('propagates KeepAlive deactivation to DI.timelinePanelVisible', async () => {
+		const showTimeline = ref(true);
+		const observedVisibility: boolean[] = [];
+		const entry = createTestCacheEntry([makeNote(1)]);
+		const container = document.createElement('div');
+		document.body.append(container);
+
+		const probe: { visibleRef: Ref<boolean> | null } = { visibleRef: null };
+		const ProbeTimeline = defineComponent({
+			setup() {
+				probe.visibleRef = inject(DI.timelinePanelVisible, null);
+				return () => h('div', { 'data-probe': 'true' });
+			},
+		});
+		const app = createApp({
+			render: () => h(KeepAlive, null, {
+				default: () => showTimeline.value
+					? h(MkStreamingNotesTimeline, { key: 'tl', src: 'home', cacheEntry: entry, active: true }, { empty: () => h(ProbeTimeline) })
+					: h('div', { key: 'other' }),
+			}),
+		});
+		app.component('MkLoading', { render: () => h('div') });
+		app.component('MkError', { render: () => h('div') });
+		app.component('MkResult', { render: () => h('div') });
+		app.directive('appear', {});
+		app.mount(container);
+
+		try {
+			await flush();
+			entry.paginator.items.value = [];
+			await flush();
+			expect(probe.visibleRef?.value).toBe(true);
+			observedVisibility.push(Boolean(probe.visibleRef?.value));
+			showTimeline.value = false;
+			await flush();
+			observedVisibility.push(Boolean(probe.visibleRef?.value));
+			showTimeline.value = true;
+			await flush();
+			observedVisibility.push(Boolean(probe.visibleRef?.value));
+			expect(observedVisibility).toEqual([true, false, true]);
+		} finally {
+			app.unmount();
+			container.remove();
+			entry.dispose();
 		}
 	});
 });

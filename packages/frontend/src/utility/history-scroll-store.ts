@@ -34,10 +34,13 @@ export interface ClassicHistoryPaginatorSnapshot<T = unknown> {
 	readonly items: readonly T[];
 	readonly canFetchOlder: boolean;
 	readonly canFetchNewer: boolean;
+	readonly offsetMode?: boolean;
 }
 
 const MAX_HISTORY_SCROLL_ENTRIES = 120;
 const MAX_HISTORY_WINDOW_ENTRIES = 20;
+export const MAX_TOTAL_HISTORY_ITEMS = 600;
+export const MAX_SINGLE_SNAPSHOT_ITEMS = 120;
 const store = new Map<string, ClassicHistoryScrollEntry>();
 const windowStore = new Map<string, Map<string, ClassicHistoryPaginatorSnapshot>>();
 const beforeHistoryStepListeners = new Set<() => void>();
@@ -192,11 +195,84 @@ export function clearClassicHistoryPaginatorWindowSlot(
 	}
 }
 
+function readItemId(item: unknown): string | null {
+	if (item != null && typeof item === 'object' && 'id' in item) {
+		const id = (item as { id?: unknown }).id;
+		return typeof id === 'string' ? id : null;
+	}
+	return null;
+}
+
+function trimClassicPaginatorSnapshot(
+	historyKey: string,
+	snapshot: ClassicHistoryPaginatorSnapshot,
+): ClassicHistoryPaginatorSnapshot {
+	if (snapshot.offsetMode || snapshot.items.length <= MAX_SINGLE_SNAPSHOT_ITEMS) {
+		return snapshot;
+	}
+	const scrollEntry = store.get(historyKey);
+	const anchorId = scrollEntry?.anchorItemId ?? scrollEntry?.anchorId ?? null;
+	const len = snapshot.items.length;
+	let anchorIdx = -1;
+	if (anchorId != null) {
+		for (let i = 0; i < len; i++) {
+			if (readItemId(snapshot.items[i]) === anchorId) {
+				anchorIdx = i;
+				break;
+			}
+		}
+	}
+	const half = Math.floor(MAX_SINGLE_SNAPSHOT_ITEMS / 2);
+	const start = anchorIdx >= 0 ? Math.max(0, Math.min(anchorIdx - half, len - MAX_SINGLE_SNAPSHOT_ITEMS)) : 0;
+	const end = start + MAX_SINGLE_SNAPSHOT_ITEMS;
+	const sliced = snapshot.items.slice(start, end);
+	const trimmedHead = start > 0;
+	const trimmedTail = end < len;
+	const isOldestFirst = snapshot.queryState.order === 'oldest';
+	const headId = readItemId(sliced[0]);
+	const tailId = readItemId(sliced[sliced.length - 1]);
+	const oldestTrimmed = isOldestFirst ? trimmedHead : trimmedTail;
+	const newestTrimmed = isOldestFirst ? trimmedTail : trimmedHead;
+	const canFetchOlder = snapshot.canFetchOlder || oldestTrimmed;
+	const canFetchNewer = snapshot.canFetchNewer || newestTrimmed;
+	const nextOldestCursor = oldestTrimmed
+		? (isOldestFirst ? headId : tailId) ?? snapshot.cursorBoundary.oldestFetchedCursor
+		: snapshot.cursorBoundary.oldestFetchedCursor;
+	const nextNewestCursor = newestTrimmed
+		? (isOldestFirst ? tailId : headId) ?? snapshot.cursorBoundary.newestFetchedCursor
+		: snapshot.cursorBoundary.newestFetchedCursor;
+
+	return {
+		...snapshot,
+		items: sliced,
+		canFetchOlder,
+		canFetchNewer,
+		cursorBoundary: {
+			...snapshot.cursorBoundary,
+			oldestFetchedCursor: nextOldestCursor,
+			newestFetchedCursor: nextNewestCursor,
+			canFetchOlder,
+			canFetchNewer,
+		},
+	};
+}
+
+function countWindowStoreItems(): number {
+	let total = 0;
+	for (const slots of windowStore.values()) {
+		for (const snap of slots.values()) {
+			total += snap.items.length;
+		}
+	}
+	return total;
+}
+
 export function setClassicHistoryPaginatorWindow(
 	historyKey: string,
 	slotKey: string,
 	snapshot: ClassicHistoryPaginatorSnapshot,
 ): void {
+	const trimmed = trimClassicPaginatorSnapshot(historyKey, snapshot);
 	let slots = windowStore.get(historyKey);
 	if (slots) {
 		windowStore.delete(historyKey);
@@ -209,8 +285,13 @@ export function setClassicHistoryPaginatorWindow(
 		}
 		slots = new Map<string, ClassicHistoryPaginatorSnapshot>();
 	}
-	slots.set(slotKey, snapshot);
+	slots.set(slotKey, trimmed);
 	windowStore.set(historyKey, slots);
+	while (windowStore.size > 1 && countWindowStoreItems() > MAX_TOTAL_HISTORY_ITEMS) {
+		const oldestKey = windowStore.keys().next().value;
+		if (oldestKey === undefined) break;
+		windowStore.delete(oldestKey);
+	}
 }
 
 export function clearClassicHistoryScrollForTest(): void {

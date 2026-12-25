@@ -16,6 +16,7 @@ import {
 	computeVirtualSubAnchorDelta,
 } from '@@/js/dom-scroll-anchor.js';
 import { PakkiVirtualListLayout } from '@@/js/virtual-list-layout.js';
+import { getPendingPakkiRestoreAnchorId } from '../runtime/router.js';
 import { Fragment, cx, h } from '../shell/h.js';
 import { getPakkiScrollContainer, getPakkiStickyBottom, getPakkiStickyTop } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
@@ -42,6 +43,8 @@ export type PakkiVirtualListProps<T extends PakkiVirtualListItem = PakkiVirtualL
 	reversed?: boolean;
 	anchorAtOrigin?: boolean;
 	suspended?: boolean;
+	pinnedItemId?: string | null;
+	onVisibleRangeChange?: (start: number, end: number) => void;
 	renderItem: (item: T, index: number) => ReactNode;
 	className?: string;
 	style?: CSSProperties;
@@ -85,6 +88,8 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	reversed = false,
 	anchorAtOrigin = false,
 	suspended = false,
+	pinnedItemId = null,
+	onVisibleRangeChange,
 	renderItem,
 	className,
 	style,
@@ -95,7 +100,34 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const itemElsRef = useRef(new Map<string, HTMLElement>());
 	const [saved] = useState(() => snapshotRef?.current);
 	const [layout] = useState(() => saved?.layout ?? new PakkiVirtualListLayout(estimatedHeight + gap));
-	const lastIdsRef = useRef<readonly string[]>(saved?.ids ?? []);
+	const [initialMountState] = useState(() => {
+		const nextIds = items.map((item) => item.id);
+		if (saved && !reversed) {
+			const changed = saved.ids.length !== nextIds.length || saved.ids.some((id, i) => id !== nextIds[i]);
+			if (changed) {
+				const savedAnchor = saved.layout.anchor(saved.viewport.top);
+				saved.layout.update(nextIds);
+				return {
+					ids: nextIds,
+					top: savedAnchor ? Math.max(0, saved.layout.position(savedAnchor) ?? 0) : 0,
+					hasAnchorRestore: false,
+				};
+			}
+			return { ids: saved.ids, top: saved.viewport.top, hasAnchorRestore: false };
+		}
+		if (!saved && !reversed && items.length > 0) {
+			const restoreAnchorId = pinnedItemId ?? getPendingPakkiRestoreAnchorId();
+			if (restoreAnchorId != null) {
+				const anchorIdx = items.findIndex((item) => item.id === restoreAnchorId);
+				if (anchorIdx > 0) {
+					layout.update(nextIds);
+					return { ids: nextIds, top: layout.offset(anchorIdx), hasAnchorRestore: true };
+				}
+			}
+		}
+		return { ids: saved?.ids ?? [], top: saved?.viewport.top ?? 0, hasAnchorRestore: false };
+	});
+	const lastIdsRef = useRef<readonly string[]>(initialMountState.ids);
 	const lastItemsRef = useRef<readonly T[]>([]);
 	const lastListOffsetTopRef = useRef<number | null>(null);
 	const scrollDirRef = useRef<-1 | 0 | 1>(0);
@@ -108,11 +140,11 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 
 	const [focusedId, setFocusedId] = useState<string | null>(null);
 	const viewportRef = useRef({
-		top: saved?.viewport.top ?? 0,
+		top: initialMountState.top,
 		height: saved?.viewport.height ?? (typeof window !== 'undefined' ? window.innerHeight : 900),
 	});
-	const resuming = useRef(Boolean(saved));
-	const [range, setRange] = useState(() => layout.range(viewportRef.current.top, viewportRef.current.height, saved ? 0 : overscan));
+	const resuming = useRef(Boolean(saved) || initialMountState.hasAnchorRestore);
+	const [range, setRange] = useState(() => layout.range(viewportRef.current.top, viewportRef.current.height, saved || initialMountState.hasAnchorRestore ? 0 : overscan));
 	const rangeRef = useRef(range);
 	const prevRangeStartRef = useRef(range.start);
 	const estimatedInScrollRef = useRef<Set<string> | null>(null);
@@ -473,6 +505,11 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		return () => { snapshotRef.current = null; };
 	}, [layout, snapshotRef, range]);
 
+	useEffect(() => {
+		if (suspended) return;
+		onVisibleRangeChange?.(range.start, range.end);
+	}, [onVisibleRangeChange, range.end, range.start, suspended]);
+
 	useLayoutEffect(() => {
 		if (suspended) {
 			pendingScrollAdjustRef.current = null;
@@ -775,7 +812,8 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const end = prepending
 		? Math.min(items.length, range.end + Math.ceil((viewportRef.current.height + overscan) / Math.max(1, estimatedHeight + gap)))
 		: range.end;
-	const focusedIdx = focusedId ? items.findIndex((item) => item.id === focusedId) : -1;
+	const activePinnedId = focusedId ?? pinnedItemId ?? null;
+	const focusedIdx = activePinnedId ? items.findIndex((item) => item.id === activePinnedId) : -1;
 
 	if (focusedIdx !== -1 && focusedIdx < range.start) {
 		visibleRows.push({

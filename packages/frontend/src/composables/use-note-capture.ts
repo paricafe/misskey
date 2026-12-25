@@ -408,6 +408,35 @@ const pollingQueue = new Map<string, {
 	lastAddedAt: number;
 }>();
 
+const AUTO_CAPTURE_TTL_MS = 1000 * 60 * 5;
+const EXPIRY_SWEEP_INTERVAL_MS = 30_000;
+const autoSubscribedExpirations = new Set<() => void>();
+let expirySweepTimer: number | null = null;
+
+function runExpirySweep(): void {
+	const now = Date.now();
+	for (const expire of Array.from(autoSubscribedExpirations)) {
+		expire();
+	}
+	for (const [id, entry] of pollingQueue) {
+		if (entry.referenceCount <= 0 || now - entry.lastAddedAt >= AUTO_CAPTURE_TTL_MS) {
+			pollingQueue.delete(id);
+		}
+	}
+	syncExpirySweepTimer();
+}
+
+function syncExpirySweepTimer(): void {
+	if (autoSubscribedExpirations.size > 0 || pollingQueue.size > 0) {
+		if (expirySweepTimer == null) {
+			expirySweepTimer = window.setInterval(runExpirySweep, EXPIRY_SWEEP_INTERVAL_MS);
+		}
+	} else if (expirySweepTimer != null) {
+		window.clearInterval(expirySweepTimer);
+		expirySweepTimer = null;
+	}
+}
+
 function pollingEnqueue(note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>) {
 	if (pollingQueue.has(note.id)) {
 		const data = pollingQueue.get(note.id)!;
@@ -422,6 +451,7 @@ function pollingEnqueue(note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>) {
 			lastAddedAt: Date.now(),
 		});
 	}
+	syncExpirySweepTimer();
 }
 
 function pollingDequeue(note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>) {
@@ -436,6 +466,7 @@ function pollingDequeue(note: Pick<Misskey.entities.Note, 'id' | 'createdAt'>) {
 			referenceCount: data.referenceCount - 1,
 		});
 	}
+	syncExpirySweepTimer();
 }
 
 const CAPTURE_MAX = 30;
@@ -737,7 +768,21 @@ export function useNoteCapture(props: {
 	let manuallySubscribed = false;
 	let panelWatchScope: EffectScope | null = null;
 	const targetCreatedAtMs = new Date((parentNote ?? note).createdAt).getTime();
-	const isWithinAutoCaptureWindow = () => Boolean(props.forceCapture) || (Date.now() - targetCreatedAtMs <= 1000 * 60 * 5);
+	const isWithinAutoCaptureWindow = () => Boolean(props.forceCapture) || (Date.now() - targetCreatedAtMs <= AUTO_CAPTURE_TTL_MS);
+
+	const expireAutoCaptureIfNeeded = () => {
+		if (manuallySubscribed || props.forceCapture) {
+			autoSubscribedExpirations.delete(expireAutoCaptureIfNeeded);
+			return;
+		}
+		if (unsubscribeCapture != null && !isWithinAutoCaptureWindow()) {
+			unsubscribeCapture();
+			unsubscribeCapture = null;
+			autoSubscribedExpirations.delete(expireAutoCaptureIfNeeded);
+		} else if (unsubscribeCapture == null) {
+			autoSubscribedExpirations.delete(expireAutoCaptureIfNeeded);
+		}
+	};
 
 	const $note = reactive(snapshotNoteData(note, !mock));
 	let lastSnapshotReaction = note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction);
@@ -1008,14 +1053,21 @@ export function useNoteCapture(props: {
 				},
 			});
 		}
+		if (!manuallySubscribed && !props.forceCapture) {
+			autoSubscribedExpirations.add(expireAutoCaptureIfNeeded);
+			syncExpirySweepTimer();
+		}
 	}
 
 	function subscribe() {
 		manuallySubscribed = true;
+		autoSubscribedExpirations.delete(expireAutoCaptureIfNeeded);
+		syncExpirySweepTimer();
 		subscribeInternal();
 	}
 
 	function dispose(): void {
+		autoSubscribedExpirations.delete(expireAutoCaptureIfNeeded);
 		if (!mock) {
 			const entries = liveCaptures.get(note.id);
 			if (entries != null) {
@@ -1027,6 +1079,7 @@ export function useNoteCapture(props: {
 		panelWatchScope = null;
 		unsubscribeCapture?.();
 		unsubscribeCapture = null;
+		syncExpirySweepTimer();
 		noteEvents.off(`reacted:${note.id}`, onReacted);
 		noteEvents.off(`unreacted:${note.id}`, onUnreacted);
 		noteEvents.off(`pollVoted:${note.id}`, onPollVoted);
@@ -1053,6 +1106,8 @@ export function useNoteCapture(props: {
 				} else if (unsubscribeCapture != null) {
 					unsubscribeCapture();
 					unsubscribeCapture = null;
+					autoSubscribedExpirations.delete(expireAutoCaptureIfNeeded);
+					syncExpirySweepTimer();
 				}
 			}, { immediate: true });
 		};

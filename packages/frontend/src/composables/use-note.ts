@@ -91,7 +91,7 @@ export interface UseNoteOptions {
 
 export type NoteViewState = {
 	note: Misskey.entities.Note;
-	capture: NoteCapture;
+	capture: NoteCapture | null;
 	hideByPlugin: boolean;
 	showContent: boolean;
 	collapsed: boolean;
@@ -104,6 +104,7 @@ export type NoteViewState = {
 	translating: Ref<boolean>;
 	pollResults: Map<string, Ref<boolean>>;
 	mediaHidden: Map<string, boolean>;
+	flushedPollChoices?: NonNullable<Misskey.entities.Note['poll']>['choices'];
 };
 
 export { checkNoteWordMute };
@@ -207,7 +208,8 @@ export function useNote(
 		}
 	}
 
-	const capture = savedState?.capture ?? useNoteCapture({
+	const hadSavedLiveCapture = savedState?.capture != null;
+	const createCapture = () => useNoteCapture({
 		note: appearNote,
 		parentNote: rawNote,
 		mock: props.mock,
@@ -215,9 +217,14 @@ export function useNote(
 		forceCapture: options.forceNoteCapture,
 		retain: viewStateCache != null,
 	});
+	const capture = viewStateCache
+		? viewStateCache.acquireCapture(rawNote.id, createCapture)
+		: createCapture();
 	const { $note: $appearNote, subscribe: subscribeManuallyToNoteCapture } = capture;
 	if (syncedPollFromProps && appearNote.poll) {
 		$appearNote.pollChoices = appearNote.poll.choices.map(choice => ({ ...choice }));
+	} else if (!hadSavedLiveCapture && savedState?.flushedPollChoices != null && appearNote.poll != null && savedState.flushedPollChoices.length === appearNote.poll.choices.length) {
+		$appearNote.pollChoices = savedState.flushedPollChoices.map(choice => ({ ...choice }));
 	}
 
 	const showContent = ref(savedState?.showContent ?? false);
@@ -338,7 +345,7 @@ export function useNote(
 	);
 
 	if (viewStateCache) {
-		const save = () => viewStateCache.set(rawNote.id, {
+		const buildState = () => ({
 			note: rawNote,
 			capture,
 			hideByPlugin: hideByPlugin.value,
@@ -353,9 +360,14 @@ export function useNote(
 			translating,
 			pollResults,
 			mediaHidden,
+			flushedPollChoices: appearNote.poll != null && $appearNote.pollChoices.length === appearNote.poll.choices.length
+				? $appearNote.pollChoices.map(choice => ({ ...choice }))
+				: savedState?.flushedPollChoices,
 		});
-		save();
-		onBeforeUnmount(save);
+		viewStateCache.set(rawNote.id, buildState());
+		onBeforeUnmount(() => {
+			viewStateCache.releaseCapture(rawNote.id, buildState());
+		});
 	}
 
 	const pleaseLoginContext: OpenOnRemoteOptions = {

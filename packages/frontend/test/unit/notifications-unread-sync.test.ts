@@ -88,7 +88,10 @@ vi.mock('@/stream.js', () => ({
 vi.mock('@/components/MkNotification.vue', () => ({
 	default: defineComponent({
 		name: 'MkNotificationStub',
-		render: () => h('div', { 'data-notification-item': 'true' }),
+		props: { notification: { type: Object, required: true } },
+		render() {
+			return h('div', { 'data-notification-item': (this.notification as { id?: string }).id ?? 'true' });
+		},
 	}),
 }));
 
@@ -314,5 +317,114 @@ describe('MkStreamingNotificationsTimeline unread indicator sync', () => {
 
 		expect(mocks.account.hasUnreadNotification).toBe(true);
 		expect(mocks.streamSend).not.toHaveBeenCalled();
+	});
+
+	test('bounds hidden notification buffer to 100 items when rAF is paused and triggers catchUp on visible', async () => {
+		vi.useFakeTimers();
+		const origRaf = window.requestAnimationFrame;
+		const rafSpy = vi.fn(() => 999);
+		vi.stubGlobal('requestAnimationFrame', rafSpy);
+		try {
+			const Host = defineComponent({
+				setup() {
+					return () => h(MkStreamingNotificationsTimeline);
+				},
+			});
+
+			mountHost(Host);
+			await flushAsync();
+			mocks.apiMock.mockClear();
+			mocks.apiMock.mockResolvedValue([]);
+			rafSpy.mockClear();
+
+			setDocumentVisibility('hidden');
+			await flushAsync();
+
+			for (let i = 2; i <= 5001; i++) {
+				emitMainChannel('notification', {
+					id: `notif-${String(i).padStart(5, '0')}`,
+					createdAt: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+					type: 'follow',
+					user: { id: `u-${i}`, username: `u${i}`, host: null },
+				});
+			}
+
+			expect(rafSpy).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(150);
+			await flushAsync();
+
+			expect(mocks.apiMock).not.toHaveBeenCalled();
+
+			setDocumentVisibility('visible');
+			await flushAsync();
+
+			expect(mocks.apiMock).toHaveBeenCalledTimes(1);
+			expect(mocks.apiMock).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: expect.any(String) }),
+				undefined,
+				expect.anything(),
+			);
+		} finally {
+			vi.stubGlobal('requestAnimationFrame', origRaf);
+			vi.useRealTimers();
+		}
+	});
+
+	test('preserves monotonic order and keeps newest notification when resuming from hidden with queued and buffered items', async () => {
+		vi.useFakeTimers();
+		const origRaf = window.requestAnimationFrame;
+		const rafSpy = vi.fn(() => 999);
+		vi.stubGlobal('requestAnimationFrame', rafSpy);
+		try {
+			const Host = defineComponent({
+				setup() {
+					return () => h(MkStreamingNotificationsTimeline);
+				},
+			});
+
+			mountHost(Host);
+			await flushAsync();
+			mocks.apiMock.mockClear();
+			mocks.apiMock.mockResolvedValue([]);
+			rafSpy.mockClear();
+
+			setDocumentVisibility('hidden');
+			await flushAsync();
+
+			for (let i = 2; i <= 31; i++) {
+				emitMainChannel('notification', {
+					id: `notif-${String(i).padStart(5, '0')}`,
+					createdAt: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+					type: 'follow',
+					user: { id: `u-${i}`, username: `u${i}`, host: null },
+				});
+			}
+			await vi.advanceTimersByTimeAsync(150);
+			await flushAsync();
+
+			emitMainChannel('notification', {
+				id: 'notif-00032',
+				createdAt: new Date(1_700_000_000_000 + 32 * 1000).toISOString(),
+				type: 'follow',
+				user: { id: 'u-32', username: 'u32', host: null },
+			});
+			setDocumentVisibility('visible');
+			await flushAsync();
+
+			const renderedIds = Array.from(document.querySelectorAll('[data-notification-item]'))
+				.map((el) => el.getAttribute('data-notification-item')!);
+			expect(renderedIds.length).toBeGreaterThanOrEqual(5);
+			expect(renderedIds[0]).toBe('notif-00032');
+			expect(renderedIds[1]).toBe('notif-00031');
+			expect(renderedIds[2]).toBe('notif-00030');
+			for (let i = 1; i < renderedIds.length; i++) {
+				expect(renderedIds[i - 1] > renderedIds[i]).toBe(true);
+			}
+		} finally {
+			vi.stubGlobal('requestAnimationFrame', origRaf);
+			vi.useRealTimers();
+		}
 	});
 });

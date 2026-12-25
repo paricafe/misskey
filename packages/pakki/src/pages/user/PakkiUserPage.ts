@@ -13,6 +13,7 @@ import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/hos
 import { pakkiI18n } from '../../core/runtime.js';
 import { normalizeAsciiHost } from '../../mfm/instance-info.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
+import { getPakkiSavedScrollAnchorId } from '../../runtime/router.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -33,6 +34,10 @@ import {
 	resolvePakkiUserViewer,
 } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
+import {
+	PAKKI_MAX_TOTAL_HISTORY_ITEMS,
+	trimPakkiSnapshotWindow,
+} from '../shared/use-pakki-paginator.js';
 import type { PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
 import type {
 	PakkiUserNotesSubTab,
@@ -44,6 +49,7 @@ import type {
 	PakkiUserTabKey,
 } from './PakkiUserTabs.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiVirtualListSnapshot } from '../../ui/PakkiVirtualList.js';
 import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import type { CSSProperties } from 'react';
 
@@ -410,6 +416,7 @@ export type PakkiUserProfileReturn = {
 	notes: Map<string, PakkiUserSavedNoteFeed>;
 	reactions?: PakkiUserSavedReactionsFeed;
 	clips?: PakkiPaginatorSnapshot<Misskey.entities.Clip>;
+	clipsList?: PakkiVirtualListSnapshot | null;
 	lists?: PakkiUserSavedListsState;
 };
 
@@ -421,14 +428,54 @@ function readHistoryNavIdx(): number | null {
 	return typeof idx === 'number' && Number.isFinite(idx) ? idx : null;
 }
 
+function countSavedProfileItems(savedProfiles: Map<string, PakkiUserProfileReturn>): number {
+	let total = 0;
+	for (const entry of savedProfiles.values()) {
+		for (const noteFeed of entry.notes.values()) {
+			total += noteFeed.page.items.length + noteFeed.page.aheadQueueItems.length;
+		}
+		if (entry.reactions) {
+			total += entry.reactions.page.items.length + entry.reactions.page.aheadQueueItems.length;
+		}
+		if (entry.clips) {
+			total += entry.clips.items.length + entry.clips.aheadQueueItems.length;
+		}
+	}
+	return total;
+}
+
+function trimSavedUserProfile(entry: PakkiUserProfileReturn, key: string): PakkiUserProfileReturn {
+	const savedScrollAnchorId = getPakkiSavedScrollAnchorId(key);
+	const notes = new Map<string, PakkiUserSavedNoteFeed>();
+	for (const [noteKey, feed] of entry.notes) {
+		const anchorId = feed.list?.layout.anchor(feed.list.viewport.top)?.id ?? savedScrollAnchorId;
+		notes.set(noteKey, {
+			...feed,
+			page: trimPakkiSnapshotWindow(feed.page, { anchorId }),
+		});
+	}
+	const reactionsAnchorId = entry.reactions?.list?.layout.anchor(entry.reactions.list.viewport.top)?.id ?? savedScrollAnchorId;
+	const reactions = entry.reactions
+		? { ...entry.reactions, page: trimPakkiSnapshotWindow(entry.reactions.page, { anchorId: reactionsAnchorId }) }
+		: entry.reactions;
+	const clipsAnchorId = entry.clipsList?.layout.anchor(entry.clipsList.viewport.top)?.id ?? savedScrollAnchorId;
+	const clips = entry.clips
+		? trimPakkiSnapshotWindow(entry.clips, { anchorId: clipsAnchorId })
+		: entry.clips;
+	return { ...entry, notes, reactions, clips };
+}
+
 function storeSavedUserProfile(
 	savedProfiles: Map<string, PakkiUserProfileReturn>,
 	key: string,
 	entry: PakkiUserProfileReturn,
 ): void {
 	savedProfiles.delete(key);
-	savedProfiles.set(key, entry);
-	while (savedProfiles.size > MAX_SAVED_USER_PROFILES) {
+	savedProfiles.set(key, trimSavedUserProfile(entry, key));
+	while (
+		savedProfiles.size > MAX_SAVED_USER_PROFILES
+		|| (savedProfiles.size > 1 && countSavedProfileItems(savedProfiles) > PAKKI_MAX_TOTAL_HISTORY_ITEMS)
+	) {
 		const oldest = savedProfiles.keys().next().value;
 		if (oldest === undefined) break;
 		savedProfiles.delete(oldest);
@@ -546,6 +593,7 @@ function PakkiUserPageInner({
 				notes: new Map(savedReturn?.notes),
 				reactions: savedReturn?.reactions,
 				clips: savedReturn?.clips,
+				clipsList: savedReturn?.clipsList,
 				lists: savedReturn?.lists,
 				flushers: new Set(),
 			}
@@ -595,6 +643,7 @@ function PakkiUserPageInner({
 					notes: new Map(savedSession.notes),
 					reactions: savedSession.reactions,
 					clips: savedSession.clips,
+					clipsList: savedSession.clipsList,
 					lists: savedSession.lists,
 				});
 			}
@@ -641,6 +690,7 @@ function PakkiUserPageInner({
 				notes: savedSession.notes,
 				reactions: savedSession.reactions,
 				clips: savedSession.clips,
+				clipsList: savedSession.clipsList,
 				lists: savedSession.lists,
 			});
 		};

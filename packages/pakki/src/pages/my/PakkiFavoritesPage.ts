@@ -13,6 +13,7 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
+import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { PakkiLoadMoreSentinel } from '../shared/PakkiLoadMoreSentinel.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
@@ -108,11 +109,21 @@ export function PakkiFavoritesPage({
 		}
 
 		return h('div', { ref: rootRef, className: styles.noteStack },
-			paginator.items.map((item) => h('div', { key: item.id, 'data-pakki-timeline-item': item.id }, h(PakkiNote, {
-				note: item.note,
-				withHardMute: true,
-				className: styles.favoriteNoteCard,
-			}))),
+			paginator.canFetchNewer && h(PakkiLoadMoreSentinel, {
+				paginator,
+				newer: true,
+				automatic: false,
+				className: styles.loadMoreWrap,
+			}),
+			h(PakkiVirtualList<Misskey.entities.NoteFavorite>, {
+				items: paginator.items,
+				estimatedHeight: 200,
+				renderItem: (item) => h('div', { 'data-pakki-timeline-item': item.id, 'data-scroll-anchor': item.id }, h(PakkiNote, {
+					note: item.note,
+					withHardMute: true,
+					className: styles.favoriteNoteCard,
+				})),
+			}),
 			h(PakkiLoadMoreSentinel, { paginator, className: styles.loadMoreWrap }),
 		);
 	};

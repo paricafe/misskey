@@ -6,14 +6,14 @@
 import type { InjectionKey, Ref, ComputedRef, ShallowRef } from 'vue';
 import type { PageMetadata } from '@/page.js';
 import type { Router } from '@/router.js';
-import type { NoteViewState } from '@/composables/use-note.js';
+import type { NoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import type { EmojiPickerScrollController } from '@@/js/emoji-picker-viewport.js';
 
 export const DI = {
 	routerCurrentDepth: Symbol() as InjectionKey<number>,
 	router: Symbol() as InjectionKey<Router>,
 	mock: Symbol() as InjectionKey<boolean>,
-	noteViewStateCache: Symbol() as InjectionKey<Map<string, NoteViewState>>,
+	noteViewStateCache: Symbol() as InjectionKey<NoteViewStateCache>,
 	notePollResults: Symbol() as InjectionKey<Map<string, Ref<boolean>>>,
 	noteMediaHidden: Symbol() as InjectionKey<Map<string, boolean>>,
 	pageMetadata: Symbol() as InjectionKey<Ref<PageMetadata | null>>,

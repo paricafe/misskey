@@ -1002,3 +1002,111 @@ test('reverts optimistic reaction and clears recentCaptureSnapshots when outbox 
 	expect(remountMerged.myReaction).toBeNull();
 	expect(remountMerged.reactionCount).toBe(0);
 });
+
+test('caps offscreen retained captures at 64, flushes counts on eviction, and preserves UI state on remount', async () => {
+	const total = 80;
+	const list = Array.from({ length: total }, (_, idx) => editableNote(`lru-${String(idx).padStart(3, '0')}`, idx === 0
+		? {
+			poll: {
+				multiple: false,
+				expiresAt: null,
+				choices: [
+					{ text: 'A', votes: 0, isVoted: false },
+					{ text: 'B', votes: 0, isVoted: false },
+				],
+			},
+		}
+		: {}));
+	const notes = shallowRef(list);
+	const mountedIndices = ref<number[]>(Array.from({ length: total }, (_, idx) => idx));
+	const views = new Map<number, ReturnType<typeof useNote>>();
+	let cache!: ReturnType<typeof useNoteViewStateCache>;
+
+	const Row = defineComponent({
+		props: { idx: { type: Number, required: true } },
+		setup(props) {
+			views.set(props.idx, useNote({ note: list[props.idx], mock: true }));
+			return () => h('div');
+		},
+	});
+	const app = createApp(defineComponent({
+		setup() {
+			cache = useNoteViewStateCache(notes);
+			provide(DI.noteViewStateCache, cache);
+			return () => mountedIndices.value.map(idx => h(Row, { key: list[idx].id, idx }));
+		},
+	}));
+	app.mount(document.createElement('div'));
+	mountedApps.push(app);
+
+	const firstView = views.get(0)!;
+	firstView.showContent.value = true;
+	firstView.$appearNote.pollChoices = [
+		{ text: 'A', votes: 5, isVoted: true },
+		{ text: 'B', votes: 1, isVoted: false },
+	];
+	noteEvents.emit(`reacted:${list[0].id}`, { userId: 'other', reaction: '❤️' });
+	expect(firstView.$appearNote.reactionCount).toBe(1);
+
+	mountedIndices.value = [];
+	await nextTick();
+
+	expect(cache.offscreenCaptureCount).toBe(64);
+	expect(cache.get(list[0].id)?.capture).toBeNull();
+	expect(noteEvents.listenerCount(`reacted:${list[0].id}`)).toBe(0);
+	expect(cache.get(list[16].id)?.capture).not.toBeNull();
+	expect(noteEvents.listenerCount(`reacted:${list[16].id}`)).toBe(1);
+
+	mountedIndices.value = [0];
+	await nextTick();
+
+	const remounted = views.get(0)!;
+	expect(remounted.showContent.value).toBe(true);
+	expect(remounted.$appearNote.reactionCount).toBe(1);
+	expect(remounted.$appearNote.pollChoices).toEqual([
+		{ text: 'A', votes: 5, isVoted: true },
+		{ text: 'B', votes: 1, isVoted: false },
+	]);
+	expect(remounted.$appearNote).not.toBe(firstView.$appearNote);
+
+	app.unmount();
+	mountedApps.splice(mountedApps.indexOf(app), 1);
+	expect(cache.size).toBe(0);
+	expect(noteEvents.listenerCount(`reacted:${list[16].id}`)).toBe(0);
+});
+
+test('sweeps and unsubscribes expired auto-captured notes after 5 minutes', async () => {
+	vi.useFakeTimers();
+	mocks.realtimeMode = true;
+	try {
+		const now = new Date('2026-01-01T00:00:00.000Z');
+		vi.setSystemTime(now);
+		const note = editableNote('ttl-expire-note', { createdAt: now.toISOString() });
+		const manualNote = editableNote('ttl-manual-note', { createdAt: now.toISOString() });
+		let manualCapture!: ReturnType<typeof useNoteCapture>;
+		const comp = defineComponent({
+			setup() {
+				useNoteCapture({ note, parentNote: note, mock: false });
+				manualCapture = useNoteCapture({ note: manualNote, parentNote: manualNote, mock: false });
+				manualCapture.subscribe();
+				return () => h('div');
+			},
+		});
+		const app = createApp(comp);
+		app.mount(document.createElement('div'));
+		mountedApps.push(app);
+
+		expect(mocks.connection.send).toHaveBeenCalledWith('sr', { id: note.id });
+		expect(mocks.connection.send).toHaveBeenCalledWith('sr', { id: manualNote.id });
+		mocks.connection.send.mockClear();
+
+		await vi.advanceTimersByTimeAsync(1000 * 60 * 5 + 30_000);
+		expect(mocks.connection.send).toHaveBeenCalledWith('un', { id: note.id });
+		expect(mocks.connection.send).not.toHaveBeenCalledWith('un', { id: manualNote.id });
+
+		app.unmount();
+		mountedApps.splice(mountedApps.indexOf(app), 1);
+	} finally {
+		vi.useRealTimers();
+	}
+});

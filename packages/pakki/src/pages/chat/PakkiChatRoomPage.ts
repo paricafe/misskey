@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { captureVisibleDomAnchor, computeAnchorScrollDelta } from '@@/js/dom-scroll-anchor.js';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createSubmissionIdempotencyTracker } from '@@/js/network.js';
 import { acquirePakkiPopover } from '../../overlays/overlay-stack.js';
 import { PakkiAutocompleteController } from '../../composer/autocomplete-controller.js';
@@ -29,6 +28,7 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
+import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import { PakkiDateSeparator } from '../shared/PakkiDateSeparator.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
@@ -45,7 +45,6 @@ import {
 } from './pakki-chat-types.js';
 import { useChatDraft } from './use-chat-draft.js';
 import styles from './pakki-chat.module.scss';
-import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
 import type { SubmissionIdempotencyTracker } from '@@/js/network.js';
 import type { PakkiChatMessageItemProps } from './PakkiChatMessageItem.js';
 import type { PakkiChatRoomTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
@@ -66,28 +65,37 @@ export type PakkiChatRoomPageProps = {
 const INITIAL_LIMIT = 20;
 const MORE_LIMIT = 30;
 const SCROLL_HEAD_THRESHOLD = 200;
+const MAX_CAPTURED_CHAT_NOTES = 40;
 
 const ChatMessageRow = memo(({ previousCreatedAt, ...props }: PakkiChatMessageItemProps & { previousCreatedAt?: string }) => {
 	const sep = computeDateSeparatorPair(previousCreatedAt, props.message.createdAt);
-	return h('div', { className: styles.messageWrap, 'data-scroll-anchor': props.message.id },
+	return h('div', { className: styles.messageWrap },
 		sep && h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
 		h(PakkiChatMessageItem, props),
 	);
 });
 
 const ChatMessageRows = memo(({
-	messages, highlightedMessageId, ...events
+	messages, highlightedMessageId, onVisibleRangeChange, ...events
 }: Pick<PakkiChatMessageItemProps, 'onDeleted' | 'onReacted' | 'onUnreacted' | 'onNavigate'> & {
 	messages: PakkiUnifiedChatMessage[];
 	highlightedMessageId: string | null;
+	onVisibleRangeChange?: (start: number, end: number) => void;
 }) => {
-	return messages.map((message, i) => h(ChatMessageRow, {
-		key: message.id,
-		previousCreatedAt: messages[i - 1]?.createdAt,
-		message,
-		highlighted: highlightedMessageId === message.id,
-		...events,
-	}));
+	return h(PakkiVirtualList<PakkiUnifiedChatMessage>, {
+		items: messages,
+		reversed: true,
+		estimatedHeight: 96,
+		gap: 16,
+		pinnedItemId: highlightedMessageId,
+		onVisibleRangeChange,
+		renderItem: (message, i) => h(ChatMessageRow, {
+			previousCreatedAt: messages[i - 1]?.createdAt,
+			message,
+			highlighted: highlightedMessageId === message.id,
+			...events,
+		}),
+	});
 });
 
 function ChatSearchTab(props: {
@@ -281,6 +289,10 @@ function ChatRoom({
 	const [directPeers, setDirectPeers] = useState<Misskey.entities.UserLite[]>([]);
 	const [room, setRoom] = useState<Misskey.entities.ChatRoom | null>(null);
 	const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+	const [visibleRange, setVisibleRange] = useState<{ start: number; end: number } | null>(null);
+	const handleVisibleRangeChange = useCallback((start: number, end: number) => {
+		setVisibleRange((prev) => (prev && prev.start === start && prev.end === end ? prev : { start, end }));
+	}, []);
 	const [showIndicator, setShowIndicator] = useState(false);
 	const { draftKey, text, file, setText, setFile, restoreDraft, clearSentDraft } = useChatDraft(viewerId);
 	const [sending, setSending] = useState(false);
@@ -354,30 +366,51 @@ function ChatRoom({
 		noteUnsubMapRef.current.clear();
 	}, []);
 
-	const captureDirectNotes = useCallback((list: readonly PakkiUnifiedChatMessage[]) => {
-		if (snapshot?.realtimeMode === false) return;
-		for (const msg of list) {
-			if (msg.transport !== 'federated' || noteUnsubMapRef.current.has(msg.id)) continue;
+	useEffect(() => {
+		if (!initialized || snapshot?.realtimeMode === false) return;
+		const keepIds = new Set<string>();
+		if (visibleRange != null) {
+			const endIdx = Math.min(messages.length - 1, visibleRange.end - 1);
+			const startIdx = Math.max(0, visibleRange.start);
+			for (let i = endIdx; i >= startIdx && keepIds.size < MAX_CAPTURED_CHAT_NOTES; i--) {
+				const msg = messages[i]!;
+				if (msg.transport === 'federated') keepIds.add(msg.id);
+			}
+		}
+		if (highlightedMessageId != null && keepIds.size < MAX_CAPTURED_CHAT_NOTES) {
+			const highlighted = messages.find((m) => m.id === highlightedMessageId);
+			if (highlighted?.transport === 'federated') keepIds.add(highlighted.id);
+		}
+		for (let i = messages.length - 1; i >= 0 && keepIds.size < MAX_CAPTURED_CHAT_NOTES; i--) {
+			const msg = messages[i]!;
+			if (msg.transport === 'federated') keepIds.add(msg.id);
+		}
+		for (const [id, unsub] of noteUnsubMapRef.current) {
+			if (!keepIds.has(id)) {
+				unsub();
+				noteUnsubMapRef.current.delete(id);
+			}
+		}
+		for (const id of keepIds) {
+			if (noteUnsubMapRef.current.has(id)) continue;
 			try {
-				const unsub = subscribePakkiNote(msg.id, (type, rawBody) => {
+				const unsub = subscribePakkiNote(id, (type, rawBody) => {
 					const body = (rawBody ?? {}) as { userId?: string; reaction?: string };
 					const me = viewerEntityRef.current;
 					if (type === 'deleted') {
-						setMessages((prev) => prev.filter((m) => m.id !== msg.id));
-						noteUnsubMapRef.current.get(msg.id)?.();
-						noteUnsubMapRef.current.delete(msg.id);
+						setMessages((prev) => prev.filter((m) => m.id !== id));
+						noteUnsubMapRef.current.get(id)?.();
+						noteUnsubMapRef.current.delete(id);
 					} else if ((type === 'reacted' || type === 'unreacted') && body.reaction) {
 						const actorId = body.userId ?? '';
 						const actor = (me && actorId === me.id) ? me : (directPeersMapRef.current.get(actorId) ?? userRef.current ?? me);
-						if (actor) setMessages((prev) => prev.map((m) => (m.id === msg.id ? applyChatReactionUpdate(m, actor, body.reaction!, type === 'reacted') : m)));
+						if (actor) setMessages((prev) => prev.map((m) => (m.id === id ? applyChatReactionUpdate(m, actor, body.reaction!, type === 'reacted') : m)));
 					}
 				});
-				noteUnsubMapRef.current.set(msg.id, unsub);
+				noteUnsubMapRef.current.set(id, unsub);
 			} catch {}
 		}
-	}, [snapshot?.realtimeMode]);
-
-	const pendingChatAnchorRef = useRef<DomScrollAnchor | null>(null);
+	}, [highlightedMessageId, initialized, messages, snapshot?.realtimeMode, visibleRange]);
 
 	const scrollToBottomIfNearHead = useCallback(() => {
 		if (!timelineElRef.current) return;
@@ -387,13 +420,6 @@ function ChatRoom({
 
 	const appendLiveMessage = useCallback((incoming: PakkiUnifiedChatMessage, playSound: boolean) => {
 		const scrollContainer = timelineElRef.current ? getPakkiScrollContainer(timelineElRef.current) : null;
-		if (scrollContainer && timelineElRef.current && -scrollContainer.scrollTop >= SCROLL_HEAD_THRESHOLD && !messagesRef.current.some((m) => m.id === incoming.id)) {
-			pendingChatAnchorRef.current = captureVisibleDomAnchor({
-				container: scrollContainer,
-				root: timelineElRef.current,
-				axis: 'column-reverse',
-			});
-		}
 		let alreadyPresent = false;
 		setMessages((prev) => {
 			if (prev.some((m) => m.id === incoming.id)) { alreadyPresent = true; return prev; }
@@ -404,21 +430,6 @@ function ChatRoom({
 		if (!scrollContainer || -scrollContainer.scrollTop < SCROLL_HEAD_THRESHOLD) window.requestAnimationFrame(() => scrollToBottomIfNearHead());
 		else if (viewerId && incoming.fromUserId !== viewerId) setShowIndicator(true);
 	}, [bridge, scrollToBottomIfNearHead, viewerId]);
-
-	useLayoutEffect(() => {
-		const pendingAnchor = pendingChatAnchorRef.current;
-		if (!pendingAnchor || !timelineElRef.current) return;
-		pendingChatAnchorRef.current = null;
-		const scrollContainer = getPakkiScrollContainer(timelineElRef.current);
-		if (!scrollContainer) return;
-		const delta = computeAnchorScrollDelta(
-			{ container: scrollContainer, root: timelineElRef.current, axis: 'column-reverse' },
-			pendingAnchor,
-		);
-		if (delta !== 0) {
-			scrollContainer.scrollTop += delta;
-		}
-	}, [messages]);
 
 	const isRoutePolicyGated = (rawRoomId != null || rawMessageId != null) && !canLocalChat;
 
@@ -469,7 +480,6 @@ function ChatRoom({
 		chatCursorIdRef.current = res.chatCursorId ?? null;
 		directCursorIdRef.current = res.directCursorId ?? null;
 		setCanFetchMore(res.canFetchMore); setHighlightedMessageId(res.highlightedMessageId);
-		captureDirectNotes(res.directNotesToSubscribe);
 		setInitialized(true); setInitializing(false);
 		const readScope = res.directPeers.length > 0 || (res.user != null && getDirectMessageTransport(res.user) === 'federated') || !canLocalChat
 			? 'direct'
@@ -481,7 +491,7 @@ function ChatRoom({
 		bridge?.actions.markChatMessagesReadLocally?.(readScope);
 		if (viewerHasUnreadChatMessagesRef.current) void bridge?.actions.refreshCurrentAccount?.();
 	}, [
-		bridge, canLocalChat, captureDirectNotes, releaseConversation, isRoutePolicyGated, navigate,
+		bridge, canLocalChat, releaseConversation, isRoutePolicyGated, navigate,
 		parsedParticipantIds, rawMessageId, rawRoomId, resolvedSingleUserId, restoreDraft, viewerId,
 	]);
 
@@ -506,9 +516,8 @@ function ChatRoom({
 		if (!initialized || !viewerEntity || snapshot?.realtimeMode === false) return undefined;
 		return subscribeChatRoomRealtime({
 			viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, bridge,
-			onMessage: (msg, isDirectNote) => {
+			onMessage: (msg) => {
 				appendLiveMessage(msg, true);
-				if (isDirectNote) captureDirectNotes([msg]);
 			},
 			onDeleted: (delId) => setMessages((prev) => prev.filter((m) => m.id !== delId)),
 			onReaction: (messageId, actor, reaction, added) => {
@@ -519,7 +528,7 @@ function ChatRoom({
 				}));
 			},
 		});
-	}, [appendLiveMessage, bridge, canLocalChat, captureDirectNotes, directPeerIds, directPeersMap, initialized, isDirectGroup, isFederated, room, snapshot?.realtimeMode, user, viewerEntity]);
+	}, [appendLiveMessage, bridge, canLocalChat, directPeerIds, directPeersMap, initialized, isDirectGroup, isFederated, room, snapshot?.realtimeMode, user, viewerEntity]);
 
 	const fetchMore = useCallback(async () => {
 		const oldest = messagesRef.current[0];
@@ -539,7 +548,6 @@ function ChatRoom({
 				canFetchMoreChat: canFetchMoreChatRef.current, canFetchMoreDirect: canFetchMoreDirectRef.current,
 			}, controller.signal);
 			if (controller.signal.aborted) return;
-			captureDirectNotes(page.directNotesToSubscribe);
 			if (page.older.length > 0) {
 				const olderChats = mergeChatMessagesAscending(page.older.filter((m) => m.transport === 'chat'));
 				const olderDirects = mergeChatMessagesAscending(page.older.filter((m) => m.transport === 'federated'));
@@ -558,7 +566,7 @@ function ChatRoom({
 				setMoreFetching(false);
 			}
 		}
-	}, [canLocalChat, captureDirectNotes, directPeerIds, directPeersMap, isDirectGroup, isFederated, room, user, viewerEntity]);
+	}, [canLocalChat, directPeerIds, directPeersMap, isDirectGroup, isFederated, room, user, viewerEntity]);
 
 	useEffect(() => {
 		if (tab !== 'chat' || !initialized || !timelineElRef.current) return undefined;
@@ -675,7 +683,6 @@ function ChatRoom({
 				deleteChatDraft(viewerEntity.id, draftKey, { text, fileId: file?.id });
 				return;
 			}
-			if (sent.shouldSubscribeNote) captureDirectNotes([sent.message]);
 			appendLiveMessage(sent.message, false);
 			clearSentDraft(text, file?.id);
 			setEmojiPopoverOpen(false);
@@ -685,7 +692,7 @@ function ChatRoom({
 			if (reqGenRef.current === gen) setSending(false);
 		}
 	}, [
-		appendLiveMessage, canSend, captureDirectNotes, chatAvailability, clearSentDraft, directPeers, directPeersMap,
+		appendLiveMessage, canSend, chatAvailability, clearSentDraft, directPeers, directPeersMap,
 		draftKey, file?.id, isDirectGroup, isFederated, latestDirectNoteId, room, text, user, viewerEntity,
 	]);
 
@@ -844,7 +851,7 @@ function ChatRoom({
 								canFetchMore && h('div', { className: styles.moreWrap },
 									h(PakkiButton, { primary: true, rounded: true, wait: moreFetching, className: styles.moreButton, dataTestId: 'chat-load-more-btn', onClick: () => { void fetchMore(); } }, pakkiI18n.ts.loadMore),
 								),
-								h(ChatMessageRows, { messages, highlightedMessageId, onDeleted: onMessageDeleted, ...reactions, onNavigate: navigate }),
+								h(ChatMessageRows, { messages, highlightedMessageId, onVisibleRangeChange: handleVisibleRangeChange, onDeleted: onMessageDeleted, ...reactions, onNavigate: navigate }),
 							),
 				hasFederatedParticipant && snapshot?.federation === 'none' && h(PakkiInfo, { warn: true }, pakkiI18n.ts._chat.chatNotAvailableInOtherAccount),
 				room && chatAvailability !== 'available' && h(PakkiInfo, { warn: true },

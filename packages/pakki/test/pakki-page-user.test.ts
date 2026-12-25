@@ -10,7 +10,7 @@ import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client
 import { clearPakkiEntityStore, getPakkiNote, invalidatePakkiTimelineCache } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
-import { setPakkiI18n } from '../src/core/runtime.js';
+import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
 import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
@@ -1594,5 +1594,113 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 		} finally {
 			window.history.replaceState(prevState, '');
 		}
+	});
+
+	it('virtualizes user reactions tab and unmounts cards when pane is hidden', async () => {
+		const { PakkiUserPaneContext, PakkiUserTabs } = await import('../src/pages/user/PakkiUserTabs.js');
+		const user = makeUserDetailed({ id: 'u-react-virt', username: 'reactvirt', publicReactions: true });
+		const reactions = Array.from({ length: 120 }, (_, i) => ({
+			id: `rx-${i}`,
+			createdAt: new Date(Date.UTC(2026, 2, 15, 10, 0, i)).toISOString(),
+			type: '👍',
+			note: makeNote({ id: `rn-${i}`, text: `Reacted note ${i}` }),
+		}));
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint) => (endpoint === 'users/reactions' ? reactions : [])),
+			uploadFile: vi.fn(),
+			subscribeNote: () => () => {},
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+		} as unknown as PakkiApiRuntime);
+
+		const makePane = (visible: boolean) => ({
+			tab: 'reactions' as const,
+			active: visible,
+			visible,
+			onReady: () => {},
+			initialNotes: new Map(),
+		});
+		const host = mount(withProviders(
+			createElement(PakkiUserPaneContext.Provider, { value: makePane(true) },
+				createElement(PakkiUserTabs, { user, tab: 'reactions' }),
+			),
+		));
+		await flushAsync();
+
+		expect(host.querySelectorAll('[data-pakki-user-reaction]').length).toBeGreaterThan(0);
+		expect(host.querySelectorAll('[data-pakki-user-reaction]').length).toBeLessThanOrEqual(35);
+
+		act(() => {
+			roots.at(-1)!.render(withProviders(
+				createElement(PakkiUserPaneContext.Provider, { value: makePane(false) },
+					createElement(PakkiUserTabs, { user, tab: 'reactions' }),
+				),
+			));
+		});
+		await flushAsync();
+
+		expect(host.querySelectorAll('[data-pakki-user-reaction]').length).toBe(0);
+	});
+
+	it('renders a top load-newer button when a head-trimmed user notes snapshot has canFetchNewer', async () => {
+		const { PakkiUserPaneContext, PakkiUserTabs } = await import('../src/pages/user/PakkiUserTabs.js');
+		const user = makeUserDetailed({ id: 'u-head-trim', username: 'headtrim' });
+		const retainedNotes = Array.from({ length: 120 }, (_, i) => makeNote({
+			id: `hn-${String(239 - i).padStart(4, '0')}`,
+			text: `Retained note ${239 - i}`,
+		}));
+		const savedSession = {
+			subTabs: {},
+			notes: new Map([
+				['notes:all', {
+					page: {
+						items: retainedNotes,
+						aheadQueueItems: [],
+						canFetchOlder: true,
+						canFetchNewer: true,
+						order: 'newest' as const,
+						rawOldestCursor: retainedNotes.at(-1)!.id,
+					},
+					list: null,
+				}],
+			]),
+			flushers: new Set<() => void>(),
+		};
+		const request = vi.fn(async (endpoint, params) => {
+			if (endpoint === 'users/notes' && params?.sinceId === 'hn-0239') {
+				return [makeNote({ id: 'hn-0240', text: 'Newer fetched note' })];
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request,
+			uploadFile: vi.fn(),
+			subscribeNote: () => () => {},
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+		} as unknown as PakkiApiRuntime);
+
+		const host = mount(withProviders(
+			createElement(PakkiUserPaneContext.Provider, {
+				value: {
+					tab: 'notes' as const,
+					active: true,
+					visible: true,
+					onReady: () => {},
+					initialNotes: new Map(),
+					savedSession,
+				},
+			},
+			createElement(PakkiUserTabs, { user, tab: 'notes' }),
+			),
+		));
+		await flushAsync();
+
+		const virtualList = host.querySelector('[data-virtual-list]')!;
+		const buttonsBefore = [...host.querySelectorAll('button')].filter((btn) => (btn.compareDocumentPosition(virtualList) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+		const topLoadMore = buttonsBefore.find((btn) => btn.textContent?.includes(pakkiI18n.ts.loadMore));
+		expect(topLoadMore).not.toBeUndefined();
+
+		await act(async () => { topLoadMore!.click(); });
+		await flushAsync();
+		expect(request).toHaveBeenCalledWith('users/notes', expect.objectContaining({ sinceId: 'hn-0239' }), expect.anything());
 	});
 });

@@ -107,37 +107,48 @@ function readShellStickyTop(el: HTMLElement): number {
 }
 
 function saveCurrentScroll(targetKey = currentHistoryKey): void {
+	if (shellElement && !(deferRouteScroll && committedFullPath !== currentFullPath)) {
+		const scrollTop = shellElement.scrollTop;
+		const stickyStart = readShellStickyTop(shellElement);
+		const containerHeight = shellElement.clientHeight || shellElement.getBoundingClientRect().height;
+		const rawEndInset = containerHeight > 0 ? containerHeight / 2 : 0;
+		const maxEndInset = containerHeight > 0 ? Math.max(0, containerHeight - stickyStart - 48) : 0;
+		const anchor = scrollTop > 40
+			? captureVisibleDomAnchor({
+				container: shellElement,
+				root: shellElement,
+				axis: 'normal',
+				stickyInsetStart: stickyStart,
+				stickyInsetEnd: Math.min(rawEndInset, maxEndInset),
+			})
+			: null;
+		const entry: PakkiHistoryScrollEntry = {
+			scrollTop,
+			anchor,
+			pinnedAtOrigin: isPinnedAtAxisOrigin(shellElement, 'normal'),
+		};
+		scrollCache.delete(targetKey);
+		scrollCache.set(targetKey, entry);
+		while (scrollCache.size > MAX_SCROLL_CACHE_ENTRIES) {
+			const oldest = scrollCache.keys().next().value;
+			if (oldest === undefined) break;
+			scrollCache.delete(oldest);
+		}
+	}
 	if (typeof window !== 'undefined') {
 		window.dispatchEvent(new window.Event('pakki:before-history-save'));
 	}
-	if (!shellElement) return;
-	if (deferRouteScroll && committedFullPath !== currentFullPath) return;
-	const scrollTop = shellElement.scrollTop;
-	const stickyStart = readShellStickyTop(shellElement);
-	const containerHeight = shellElement.clientHeight || shellElement.getBoundingClientRect().height;
-	const rawEndInset = containerHeight > 0 ? containerHeight / 2 : 0;
-	const maxEndInset = containerHeight > 0 ? Math.max(0, containerHeight - stickyStart - 48) : 0;
-	const anchor = scrollTop > 40
-		? captureVisibleDomAnchor({
-			container: shellElement,
-			root: shellElement,
-			axis: 'normal',
-			stickyInsetStart: stickyStart,
-			stickyInsetEnd: Math.min(rawEndInset, maxEndInset),
-		})
-		: null;
-	const entry: PakkiHistoryScrollEntry = {
-		scrollTop,
-		anchor,
-		pinnedAtOrigin: isPinnedAtAxisOrigin(shellElement, 'normal'),
-	};
-	scrollCache.delete(targetKey);
-	scrollCache.set(targetKey, entry);
-	while (scrollCache.size > MAX_SCROLL_CACHE_ENTRIES) {
-		const oldest = scrollCache.keys().next().value;
-		if (oldest === undefined) break;
-		scrollCache.delete(oldest);
-	}
+}
+
+export function getPakkiSavedScrollAnchorId(historyKey?: string | null): string | null {
+	const key = historyKey ?? currentHistoryKey;
+	const anchor = scrollCache.get(key)?.anchor ?? null;
+	return anchor?.itemId ?? anchor?.id ?? null;
+}
+
+export function getPendingPakkiRestoreAnchorId(): string | null {
+	if (pendingScrollMode !== 'restore' && pendingScrollTarget == null) return null;
+	return pendingScrollAnchor?.itemId ?? pendingScrollAnchor?.id ?? null;
 }
 
 function notifyRouteListeners(): void {

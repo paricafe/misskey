@@ -5,22 +5,143 @@
 
 import { onUnmounted, watch } from 'vue';
 import type { Ref } from 'vue';
-import type * as Misskey from 'misskey-js';
+import * as Misskey from 'misskey-js';
 import type { NoteViewState } from '@/composables/use-note.js';
+import type { NoteCapture } from '@/composables/use-note-capture.js';
 
-export function useNoteViewStateCache(notes: Readonly<Ref<Misskey.entities.Note[]>>): Map<string, NoteViewState> {
-	const cache = new Map<string, NoteViewState>();
-	watch(() => notes.value.map(note => note.id), ids => {
-		const retained = new Set(ids);
-		for (const [id, state] of cache) {
-			if (retained.has(id)) continue;
-			state.capture.dispose();
-			cache.delete(id);
+export const MAX_OFFSCREEN_CAPTURES = 64;
+
+function getAppearTarget(note: Misskey.entities.Note): Misskey.entities.Note {
+	if (!note.isHidden && Misskey.note.isPureRenote(note) && note.renote != null) {
+		return note.renote;
+	}
+	return note;
+}
+
+function flushCaptureSnapshot(state: NoteViewState, capture: NoteCapture): void {
+	const target = getAppearTarget(state.note);
+	const snap = capture.$note;
+	target.repliesCount = snap.repliesCount;
+	target.renoteCount = snap.renoteCount;
+	target.reactionCount = snap.reactionCount;
+	target.myReaction = snap.myReaction;
+	target.reactions = { ...snap.reactions };
+	target.reactionEmojis = { ...snap.reactionEmojis };
+	if (target.poll != null && snap.pollChoices.length === target.poll.choices.length) {
+		state.flushedPollChoices = snap.pollChoices.map(choice => ({ ...choice }));
+	}
+}
+
+export class NoteViewStateCache extends Map<string, NoteViewState> {
+	private readonly mountedCounts = new Map<string, number>();
+	private readonly offscreenLru = new Map<string, NoteCapture>();
+
+	constructor(private readonly maxOffscreenCaptures = MAX_OFFSCREEN_CAPTURES) {
+		super();
+	}
+
+	public get offscreenCaptureCount(): number {
+		return this.offscreenLru.size;
+	}
+
+	public acquireCapture(id: string, factory: () => NoteCapture): NoteCapture {
+		this.mountedCounts.set(id, (this.mountedCounts.get(id) ?? 0) + 1);
+		this.offscreenLru.delete(id);
+		const existing = this.get(id);
+		if (existing?.capture != null) {
+			return existing.capture;
 		}
+		const capture = factory();
+		if (existing != null) {
+			existing.capture = capture;
+		}
+		return capture;
+	}
+
+	public releaseCapture(id: string, state: NoteViewState): void {
+		const prevCount = this.mountedCounts.get(id) ?? 0;
+		const nextCount = prevCount - 1;
+		if (!this.has(id)) {
+			if (nextCount <= 0) {
+				this.mountedCounts.delete(id);
+				this.offscreenLru.delete(id);
+				state.capture?.dispose();
+				state.capture = null;
+			} else {
+				this.mountedCounts.set(id, nextCount);
+			}
+			return;
+		}
+		this.set(id, state);
+		if (nextCount > 0) {
+			this.mountedCounts.set(id, nextCount);
+			return;
+		}
+		this.mountedCounts.delete(id);
+		if (state.capture == null) {
+			this.offscreenLru.delete(id);
+			return;
+		}
+		this.offscreenLru.delete(id);
+		this.offscreenLru.set(id, state.capture);
+		while (this.offscreenLru.size > this.maxOffscreenCaptures) {
+			const oldest = this.offscreenLru.entries().next().value;
+			if (oldest === undefined) break;
+			const [evictId, evictCapture] = oldest;
+			this.offscreenLru.delete(evictId);
+			const evictState = this.get(evictId);
+			if (evictState != null) {
+				flushCaptureSnapshot(evictState, evictCapture);
+				if (evictState.capture === evictCapture) {
+					evictState.capture = null;
+				}
+			}
+			evictCapture.dispose();
+		}
+	}
+
+	public prune(retained: ReadonlySet<string>): void {
+		for (const [id, state] of this) {
+			if (retained.has(id)) continue;
+			this.offscreenLru.delete(id);
+			this.mountedCounts.delete(id);
+			state.capture?.dispose();
+			state.capture = null;
+			this.delete(id);
+		}
+	}
+
+	public disposeAll(): void {
+		const disposed = new Set<NoteCapture>();
+		for (const state of this.values()) {
+			if (state.capture != null && !disposed.has(state.capture)) {
+				disposed.add(state.capture);
+				state.capture.dispose();
+			}
+			state.capture = null;
+		}
+		for (const capture of this.offscreenLru.values()) {
+			if (!disposed.has(capture)) {
+				disposed.add(capture);
+				capture.dispose();
+			}
+		}
+		this.offscreenLru.clear();
+		this.mountedCounts.clear();
+		this.clear();
+	}
+}
+
+export function useNoteViewStateCache(
+	notes: Readonly<Ref<Misskey.entities.Note[]>>,
+	maxOffscreenCaptures = MAX_OFFSCREEN_CAPTURES,
+): NoteViewStateCache {
+	const cache = new NoteViewStateCache(maxOffscreenCaptures);
+	watch(() => notes.value.map(note => note.id), ids => {
+		cache.prune(new Set(ids));
 	}, { flush: 'post' });
 	onUnmounted(() => {
-		for (const state of cache.values()) state.capture.dispose();
-		cache.clear();
+		cache.disposeAll();
 	});
 	return cache;
 }

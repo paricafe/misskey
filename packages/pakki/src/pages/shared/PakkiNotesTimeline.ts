@@ -226,8 +226,20 @@ export function PakkiNotesTimeline({
 			buttonClassName: styles.timelineMoreButton,
 		});
 
+		const upwardNewer = paginator.order === 'newest';
+		const canFetchUpward = upwardNewer ? paginator.canFetchNewer : paginator.canFetchOlder;
+		const topMoreControl = !live && direction === 'down' && !suspended && canFetchUpward && h(PakkiLoadMoreSentinel, {
+			paginator,
+			newer: upwardNewer,
+			automatic: false,
+			throttled: true,
+			className: styles.timelineMoreWrap,
+			buttonClassName: styles.timelineMoreButton,
+		});
+
 		return h(Fragment, null,
 			direction === 'up' && moreControl,
+			topMoreControl,
 			virtualList,
 			direction === 'down' && !suspended && h('div', { className: styles.timelineTail }, moreControl),
 		);
