@@ -1,0 +1,119 @@
+packages/frontend-shared/js/emoji-picker-viewport.ts
+  b9fa20abf16ba870 1-496
+packages/frontend-shared/js/random-emoji-staging.ts
+  b9fa20abf16ba870 6,11-12,17,84-87,113-114,124,131,196,271-278,284,288-289,296,300-301,312-324,476,483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "58eda7845a5defab6d77569d2ab77b23adc7c28a",
+  "prompts": {
+    "b9fa20abf16ba870": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ab4c-2c2d-74b2-9347-85efb50fe322",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2023,
+      "total_deletions": 176,
+      "accepted_lines": 1969,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/di.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/emoji-picker-viewport.test.ts": {
+          "additions": 314,
+          "deletions": 2,
+          "accepted_lines": 312
+        },
+        "packages/frontend/test/unit/interactive-components.test.ts": {
+          "additions": 11,
+          "deletions": 1,
+          "accepted_lines": 11
+        },
+        "packages/frontend-shared/js/emoji-picker-viewport.ts": {
+          "additions": 536,
+          "deletions": 40,
+          "accepted_lines": 496
+        },
+        "packages/frontend/src/utility/emoji-warmup.ts": {
+          "additions": 17,
+          "accepted_lines": 17
+        },
+        "packages/frontend/test/unit/random-emoji-staging.test.ts": {
+          "additions": 50,
+          "deletions": 1,
+          "accepted_lines": 50
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 161,
+          "deletions": 9,
+          "accepted_lines": 160
+        },
+        "packages/frontend/src/components/global/MkCustomEmoji.vue": {
+          "additions": 82,
+          "deletions": 4,
+          "accepted_lines": 81
+        },
+        "packages/pakki/src/emoji/pakki-emoji-warmup.ts": {
+          "additions": 53,
+          "deletions": 4,
+          "accepted_lines": 53
+        },
+        "packages/frontend/src/utility/emoji-picker.ts": {
+          "additions": 55,
+          "deletions": 9,
+          "accepted_lines": 55
+        },
+        "packages/pakki/src/emoji/pakki-emoji-picker.module.scss": {
+          "additions": 16,
+          "accepted_lines": 16
+        },
+        "packages/pakki/test/pakki-emoji-picker.test.ts": {
+          "additions": 150,
+          "deletions": 4,
+          "accepted_lines": 150
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPicker.ts": {
+          "additions": 160,
+          "deletions": 11,
+          "accepted_lines": 160
+        },
+        "packages/frontend/src/components/MkModal.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkEmojiPickerDialog.vue": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/frontend-shared/js/random-emoji-staging.ts": {
+          "additions": 44,
+          "deletions": 13,
+          "accepted_lines": 44
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPickerSection.ts": {
+          "additions": 149,
+          "deletions": 20,
+          "accepted_lines": 146
+        },
+        "packages/frontend/src/components/MkEmojiPicker.section.vue": {
+          "additions": 155,
+          "deletions": 52,
+          "accepted_lines": 149
+        },
+        "packages/pakki/src/mfm/PakkiMfmEmojiNodes.ts": {
+          "additions": 59,
+          "deletions": 4,
+          "accepted_lines": 58
+        }
+      }
+    }
+  }
+}
