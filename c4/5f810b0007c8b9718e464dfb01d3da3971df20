@@ -1,0 +1,133 @@
+packages/frontend/test/unit/boot-loader.test.ts
+  49f57275760cfaea 12-18,407-469
+packages/frontend/public/loader/theme.js
+  49f57275760cfaea 1-301
+packages/frontend/build.ts
+  49f57275760cfaea 46,48,50,53-62,66-67,76
+packages/frontend/public/loader/boot.js
+  49f57275760cfaea 758-760,849-854
+packages/backend/src/server/web/HtmlTemplateService.ts
+  49f57275760cfaea 74,225,227,237,277
+packages/backend/src/server/web/views/_.ts
+  49f57275760cfaea 47
+packages/sw/src/sw.ts
+  49f57275760cfaea 36,270,273-282,291,295-300,573-638,641,643-644,649-658,662-663,668,670-716,720,731,1137-1140,1146-1148
+packages/backend/src/server/web/views/base.tsx
+  49f57275760cfaea 11-12,73,75-84
+packages/backend/src/server/web/HtmlTemplateService.test.ts
+  49f57275760cfaea 13,182-219
+packages/frontend/test/unit/sw-instant-app-shell.test.ts
+  49f57275760cfaea 24,34,44-47,163,354,398,429,447,450,631,803-921
+packages/sw/src/scripts/navigation-shell.ts
+  49f57275760cfaea 7,140-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "c45f810b0007c8b9718e464dfb01d3da3971df20",
+  "prompts": {
+    "49f57275760cfaea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aaf2-c184-7cc0-a75b-3cd984af092d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1111,
+      "total_deletions": 44,
+      "accepted_lines": 1088,
+      "overriden_lines": 25,
+      "per_file_stats": {
+        "packages/frontend/src/utility/boot-timeline-prefetch.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 71,
+          "accepted_lines": 71
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 133,
+          "deletions": 6,
+          "accepted_lines": 133
+        },
+        "packages/frontend/public/loader/theme.js": {
+          "additions": 301,
+          "accepted_lines": 301
+        },
+        "packages/backend/src/server/web/views/_.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 29,
+          "deletions": 5,
+          "accepted_lines": 29
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 167,
+          "deletions": 2,
+          "accepted_lines": 159,
+          "overriden_lines": 10
+        },
+        "packages/frontend-shared/js/splash-handoff.ts": {
+          "additions": 106,
+          "accepted_lines": 105,
+          "overriden_lines": 1
+        },
+        "packages/backend/src/server/web/views/base.tsx": {
+          "additions": 15,
+          "deletions": 12,
+          "accepted_lines": 14,
+          "overriden_lines": 1
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.ts": {
+          "additions": 5,
+          "deletions": 1,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 29,
+          "deletions": 4,
+          "accepted_lines": 29
+        },
+        "packages/frontend/test/unit/splash-handoff.test.ts": {
+          "additions": 155,
+          "accepted_lines": 142,
+          "overriden_lines": 13
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 22,
+          "accepted_lines": 22
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 41,
+          "deletions": 1,
+          "accepted_lines": 41
+        },
+        "packages/frontend/build.ts": {
+          "additions": 17,
+          "deletions": 5,
+          "accepted_lines": 17
+        }
+      }
+    }
+  }
+}
