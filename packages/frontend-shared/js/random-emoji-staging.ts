@@ -3,15 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isEmojiImageKnownLoaded, markEmojiImageLoaded } from './emoji-picker-viewport.js';
 import type { WarmupTaskSpec } from './warmup-scheduler.js';
 
 export const RANDOM_STAGE_PREFETCH_COUNT = 8;
 export const INITIAL_RANDOM_BATCH = 32;
-export const PINNED_EMOJI_PREFETCH_CAP = 8;
+export const PINNED_EMOJI_PREFETCH_CAP = 16;
+export const RECENT_EMOJI_PREFETCH_CAP = 24;
 export const RANDOM_STAGE_INTER_TASK_DELAY_MS = 200;
 
 export const RANDOM_STAGE_GROUP = 'emoji:random-stage';
 export const PINNED_EMOJI_GROUP = 'emoji:pinned';
+export const RECENT_EMOJI_GROUP = 'emoji:recent';
 export const EMOJI_CATALOG_CPU_GROUP = 'emoji:catalog-cpu';
 
 export type StagingEmojiLike = {
@@ -78,7 +81,10 @@ export function prefetchTransientImageLowPriority(
 		} else {
 			image.setAttribute?.('fetchpriority', 'low');
 		}
-		image.onload = () => cleanup(false);
+		image.onload = () => {
+			markEmojiImageLoaded(url);
+			cleanup(false);
+		};
 		image.onerror = () => cleanup(false);
 		image.src = url;
 	});
@@ -104,6 +110,8 @@ export type RandomEmojiStagingOptions<TEmoji extends StagingEmojiLike> = {
 	getMutedEmojis: () => readonly string[];
 	isShowRandomEnabled: () => boolean;
 	getPinnedReactionEmojis: () => readonly string[];
+	getPinnedMainEmojis?: () => readonly string[];
+	getRecentlyUsedEmojis?: () => readonly string[];
 	resolveEmojiUrl: (emoji: TEmoji) => string | undefined;
 	createStagingDeck: (pool: readonly TEmoji[]) => StagingEmojiDeck<TEmoji>;
 	enqueueWarmup: (spec: WarmupTaskSpec) => void;
@@ -113,12 +121,14 @@ export type RandomEmojiStagingOptions<TEmoji extends StagingEmojiLike> = {
 	initialBatchSize?: number;
 	stageCount?: number;
 	pinnedCap?: number;
+	recentCap?: number;
 	interTaskDelayMs?: number;
 };
 
 export type RandomEmojiStagingController = {
 	scheduleStaging: () => void;
 	schedulePinnedWarmup: () => void;
+	scheduleRecentWarmup: () => void;
 	scheduleCatalogCpuWarmup: () => void;
 	notifyPickerOpened: () => number;
 	ensurePickerSessionOpen: () => number;
@@ -183,6 +193,7 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 	const initialBatchSize = opts.initialBatchSize ?? INITIAL_RANDOM_BATCH;
 	const stageCount = opts.stageCount ?? RANDOM_STAGE_PREFETCH_COUNT;
 	const pinnedCap = opts.pinnedCap ?? PINNED_EMOJI_PREFETCH_CAP;
+	const recentCap = opts.recentCap ?? RECENT_EMOJI_PREFETCH_CAP;
 	const interTaskDelayMs = opts.interTaskDelayMs ?? RANDOM_STAGE_INTER_TASK_DELAY_MS;
 	const prefetchImage = opts.prefetchImage ?? ((url, signal) => prefetchTransientImageLowPriority(url, signal));
 
@@ -257,34 +268,37 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 		}
 	};
 
-	const schedulePinnedWarmup = (): void => {
+	const enqueueCustomEmojiList = (
+		rawList: readonly string[],
+		cap: number,
+		group: string,
+		idPrefix: string,
+		seenUrls: Set<string>,
+	): void => {
+		if (rawList.length === 0 || cap <= 0) return;
 		const customEmojis = opts.getCustomEmojis();
 		if (customEmojis.length === 0) return;
-		const pinned = opts.getPinnedReactionEmojis();
-		if (pinned.length === 0) return;
 		const muted = opts.getMutedEmojis();
 		const mutedSet = muted.length > 0 ? new Set(muted) : null;
 		const byName = new Map<string, TEmoji>();
-		for (let i = 0; i < customEmojis.length; i++) {
-			const emoji = customEmojis[i]!;
+		for (const emoji of customEmojis) {
 			byName.set(emoji.name, emoji);
 		}
-		const seenUrls = new Set<string>();
 		let enqueued = 0;
-		for (let i = 0; i < pinned.length && enqueued < pinnedCap; i++) {
-			const raw = pinned[i]!;
+		for (let i = 0; i < rawList.length && enqueued < cap; i++) {
+			const raw = rawList[i] ?? '';
 			if (!raw.startsWith(':') || !raw.endsWith(':')) continue;
 			if (mutedSet?.has(raw)) continue;
 			const name = raw.slice(1, -1);
 			const emoji = byName.get(name);
 			if (!emoji) continue;
 			const url = opts.resolveEmojiUrl(emoji);
-			if (!url || seenUrls.has(url)) continue;
+			if (!url || seenUrls.has(url) || isEmojiImageKnownLoaded(url)) continue;
 			seenUrls.add(url);
 			enqueued++;
 			opts.enqueueWarmup({
-				id: `emoji:pinned:${url}`,
-				group: PINNED_EMOJI_GROUP,
+				id: `${idPrefix}${url}`,
+				group,
 				lane: 'idle',
 				priority: 1,
 				mode: 'once',
@@ -293,6 +307,21 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 				run: (signal) => prefetchImage(url, signal),
 			});
 		}
+	};
+
+	const schedulePinnedWarmup = (): void => {
+		const seenUrls = new Set<string>();
+		enqueueCustomEmojiList(opts.getPinnedReactionEmojis(), pinnedCap, PINNED_EMOJI_GROUP, 'emoji:pinned:', seenUrls);
+		const mainPinned = opts.getPinnedMainEmojis?.();
+		if (mainPinned) {
+			enqueueCustomEmojiList(mainPinned, pinnedCap, PINNED_EMOJI_GROUP, 'emoji:pinned:', seenUrls);
+		}
+	};
+
+	const scheduleRecentWarmup = (): void => {
+		const recent = opts.getRecentlyUsedEmojis?.();
+		if (!recent || recent.length === 0) return;
+		enqueueCustomEmojiList(recent, recentCap, RECENT_EMOJI_GROUP, 'emoji:recent:', new Set<string>());
 	};
 
 	const scheduleCatalogCpuWarmup = (): void => {
@@ -444,12 +473,14 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 		isOpen = false;
 		opts.cancelGroup(RANDOM_STAGE_GROUP);
 		opts.cancelGroup(PINNED_EMOJI_GROUP);
+		opts.cancelGroup(RECENT_EMOJI_GROUP);
 		opts.cancelGroup(EMOJI_CATALOG_CPU_GROUP);
 	};
 
 	return {
 		scheduleStaging,
 		schedulePinnedWarmup,
+		scheduleRecentWarmup,
 		scheduleCatalogCpuWarmup,
 		notifyPickerOpened,
 		ensurePickerSessionOpen,
