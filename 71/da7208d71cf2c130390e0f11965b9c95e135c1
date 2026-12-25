@@ -1,0 +1,81 @@
+packages/frontend/test/unit/drive-upload.test.ts
+  5c0a5a5b58e70c83 13-32,36-57,181-328
+packages/frontend/src/components/MkEmojiPicker.vue
+  1d38addd1e8f64d1 105,107,114,122-124,131-132,135,178,216,351-362,632,636,697-702,946-962,967
+  5c0a5a5b58e70c83 198-208
+packages/frontend/src/composables/use-uploader.ts
+  5c0a5a5b58e70c83 112-121,128-154,156-164,713,715-717,736,758-759,761-765,768,770-783,785,787-789,791,793-797,825-827,829,831-833,835-839,841-847,849-856,858-860,863-864
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "71da7208d71cf2c130390e0f11965b9c95e135c1",
+  "prompts": {
+    "1d38addd1e8f64d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aca2-b1ec-73d2-84b6-b42d5eb98522",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 208,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "accepted_lines": 62
+        },
+        "packages/pakki/src/composer/autocomplete.ts": {
+          "accepted_lines": 57
+        },
+        "packages/frontend/test/unit/autocomplete.test.ts": {
+          "accepted_lines": 39
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "accepted_lines": 50
+        }
+      }
+    },
+    "5c0a5a5b58e70c83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ac8a-dbf7-7c90-afcb-8aea86a2b137",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 531,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/autocomplete.test.ts": {
+          "accepted_lines": 8
+        },
+        "packages/frontend-shared/js/offthread-compute-client.ts": {
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/composer/autocomplete.ts": {
+          "accepted_lines": 56
+        },
+        "packages/frontend/src/composables/use-uploader.ts": {
+          "accepted_lines": 121
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/composer/PakkiAutocomplete.ts": {
+          "accepted_lines": 44
+        },
+        "packages/frontend/test/unit/drive-upload.test.ts": {
+          "accepted_lines": 192
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "accepted_lines": 85
+        }
+      }
+    }
+  }
+}
