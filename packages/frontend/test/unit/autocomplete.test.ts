@@ -79,15 +79,19 @@ describe('MkAutocomplete component', () => {
 			props: { type: 'emoji', q: '<b>$$', textarea, close: vi.fn(), x: 0, y: 0 },
 			global: { stubs: { MkCustomEmoji: true, MkEmoji: true, MkUserName: true } },
 		});
-		await nextTick();
-		await nextTick();
+		for (let i = 0; i < 6; i++) {
+			await Promise.resolve();
+			await nextTick();
+		}
 		const bolds = result.container.querySelector('li')!.querySelectorAll('b');
 		expect(bolds).toHaveLength(1);
 		expect(bolds[0].textContent).toBe('<b>$$');
 		expect(result.container.querySelector('li')?.textContent).toBe('a<b>$$c$$');
 		await result.rerender({ type: 'emoji', q: 'aa', textarea, close: vi.fn(), x: 0, y: 0 });
-		await nextTick();
-		await nextTick();
+		for (let i = 0; i < 6; i++) {
+			await Promise.resolve();
+			await nextTick();
+		}
 		const firstItem = result.container.querySelector('li')!;
 		const bolds2 = firstItem.querySelectorAll('b');
 		expect(bolds2).toHaveLength(1);
@@ -205,6 +209,45 @@ describe('MkAutocomplete component', () => {
 			expect(onDone).toHaveBeenCalledWith({ type: 'hashtag', value: 'misskey' });
 		} finally {
 			textarea.remove();
+		}
+	});
+
+	test('ranks exact Unicode emoji match ahead of 30 custom prefix matches in MkAutocomplete', async () => {
+		const { customEmojis } = await import('@/custom-emojis.js');
+		customEmojis.value = [
+			{
+				name: 'black_cat',
+				aliases: ['cat'],
+				category: null,
+				url: 'https://example.com/black_cat.png',
+			},
+			...Array.from({ length: 29 }, (_, i) => ({
+				name: `cat_${i}`,
+				aliases: [],
+				category: null,
+				url: `https://example.com/cat_${i}.png`,
+			})),
+		] as never;
+		const { default: MkAutocomplete } = await import('@/components/MkAutocomplete.vue');
+		const textarea = document.createElement('textarea');
+		document.body.appendChild(textarea);
+		const result = render(MkAutocomplete, {
+			props: { type: 'emoji', q: 'cat', textarea, close: vi.fn(), x: 0, y: 0, onDone: vi.fn() },
+			global: { stubs: { MkCustomEmoji: true, MkEmoji: true, MkUserName: true } },
+		});
+		try {
+			for (let i = 0; i < 12; i++) {
+				await Promise.resolve();
+				await nextTick();
+			}
+			const items = Array.from(result.container.querySelectorAll('li'));
+			expect(items.length).toBeGreaterThanOrEqual(2);
+			expect(items[0]?.textContent).toContain('cat');
+			expect(items[0]?.textContent).not.toContain('cat_0');
+			expect(items[1]?.textContent).toContain('black_cat');
+		} finally {
+			textarea.remove();
+			customEmojis.value = [];
 		}
 	});
 });

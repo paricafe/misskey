@@ -14,6 +14,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { acct } from '@@/js/user.js';
+import { emojilist } from '@@/js/emojilist.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { pakkiApi } from '../core/api-client.js';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -28,6 +30,8 @@ import { cx, h } from '../shell/h.js';
 import {
 	getAutocompleteMfmParams,
 	getAutocompleteMfmTags,
+	getPakkiEmojiListVersion,
+	mapEmojiSearchResultsToAutocompleteDefs,
 	searchAutocompleteEmojis,
 	searchAutocompleteExactUnicodeEmojis,
 } from './autocomplete.js';
@@ -271,12 +275,46 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 
 		if (type === 'emoji') {
 			const queryStr = typeof q === 'string' ? q : '';
-			setEmojis(searchAutocompleteEmojis(queryStr, {
-				customEmojis: emojiRuntime.customEmojis,
-				additionalUnicodeEmojiIndexes: emojiRuntime.additionalUnicodeEmojiIndexes,
-				recentlyUsedEmojis: emojiRuntime.recentlyUsedEmojis,
-			}));
-			return undefined;
+			if (queryStr === '') {
+				setEmojis(searchAutocompleteEmojis('', {
+					customEmojis: emojiRuntime.customEmojis,
+					additionalUnicodeEmojiIndexes: emojiRuntime.additionalUnicodeEmojiIndexes,
+					recentlyUsedEmojis: emojiRuntime.recentlyUsedEmojis,
+				}));
+				return undefined;
+			}
+			const seq = requestSeqRef.current;
+			const currentCustom = emojiRuntime.customEmojis;
+			const additionalUnicodeMap = emojiRuntime.additionalUnicodeEmojiIndexes;
+			const additionalUnicodeIndexes = additionalUnicodeMap ? Object.values(additionalUnicodeMap) : [];
+			void getSharedOffthreadComputeClient().searchEmojis({
+				query: queryStr,
+				max: 30,
+				customVersion: getPakkiEmojiListVersion(currentCustom),
+				customEmojis: currentCustom,
+				unicodeBase: emojilist,
+				additionalUnicodeIndexes,
+			}).then((res) => {
+				if (!res || seq !== requestSeqRef.current) return;
+				const customMatches: Misskey.entities.EmojiSimple[] = [];
+				for (const idx of res.customIndices) {
+					const item = currentCustom[idx];
+					if (item) customMatches.push(item);
+				}
+				const unicodeMatches: (typeof emojilist)[number][] = [];
+				for (const idx of res.unicodeIndices) {
+					const item = emojilist[idx];
+					if (item) unicodeMatches.push(item);
+				}
+				setEmojis(mapEmojiSearchResultsToAutocompleteDefs(
+					queryStr,
+					customMatches,
+					unicodeMatches,
+					additionalUnicodeMap,
+					30,
+				));
+			});
+			return clearRemoteTimer;
 		}
 
 		if (type === 'emojiComplete') {

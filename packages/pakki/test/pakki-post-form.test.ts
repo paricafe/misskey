@@ -2667,5 +2667,59 @@ describe('Pakki Composer suite', () => {
 				},
 			}));
 		});
+
+		it('shares a single emoji catalog version allocator between warmup and autocomplete and keeps exact Unicode matches', async () => {
+			const { getPakkiEmojiListVersion: warmupVersion } = await import('../src/emoji/pakki-emoji-warmup.js');
+			const {
+				getPakkiEmojiListVersion: autocompleteVersion,
+				mapEmojiSearchResultsToAutocompleteDefs,
+			} = await import('../src/composer/autocomplete.js');
+			const { emojilist } = await import('@@/js/emojilist.js');
+			const { createOffthreadComputeClient } = await import('@@/js/offthread-compute-client.js');
+
+			expect(autocompleteVersion).toBe(warmupVersion);
+
+			const client = createOffthreadComputeClient({ createWorker: () => null });
+			const dogOnly = [{ name: 'dog', aliases: [], category: null, url: 'https://example.com/dog.png' }] as unknown as Misskey.entities.EmojiSimple[];
+			const catAndDog = [
+				{ name: 'cat', aliases: [], category: null, url: 'https://example.com/cat.png' },
+				...dogOnly,
+			] as unknown as Misskey.entities.EmojiSimple[];
+			const v1 = warmupVersion(dogOnly);
+			const v2 = autocompleteVersion(catAndDog);
+			expect(v2).not.toBe(v1);
+
+			client.syncCustomCatalog(v1, dogOnly);
+			const res = await client.searchEmojis({
+				query: 'cat',
+				max: 30,
+				customVersion: v2,
+				customEmojis: catAndDog,
+				unicodeBase: emojilist,
+				additionalUnicodeIndexes: [],
+			});
+			expect(res?.customIndices).toEqual([0]);
+			client.dispose();
+
+			const customCats = [
+				{
+					name: 'black_cat',
+					aliases: ['cat'],
+					category: null,
+					url: 'https://example.com/black_cat.png',
+				},
+				...Array.from({ length: 29 }, (_, i) => ({
+					name: `cat_${i}`,
+					aliases: [],
+					category: null,
+					url: `https://example.com/cat_${i}.png`,
+				})),
+			] as unknown as Misskey.entities.EmojiSimple[];
+			const exactCatUni = emojilist.find((e) => e.name === 'cat' && e.category !== 'flags')!;
+			const merged = mapEmojiSearchResultsToAutocompleteDefs('cat', customCats, [exactCatUni], undefined, 30);
+			expect(merged).toHaveLength(30);
+			expect(merged[0]?.emoji).toBe(exactCatUni.char);
+			expect(merged[1]?.emoji).toBe(':black_cat:');
+		});
 	});
 });

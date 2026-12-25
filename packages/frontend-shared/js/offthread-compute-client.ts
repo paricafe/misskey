@@ -163,6 +163,7 @@ export function createOffthreadComputeClient(options: {
 				latestCustomCompact ??= toCompactCustomEmojis(latestCustomSource);
 				fallbackCustomIndex = compileCustomEmojiIndex(latestCustomCompact);
 				fallbackCustomVersion = latestCustomVersion;
+				latestCustomCompact = null;
 			}
 			customIndices = searchCompiledCustomEmojis(fallbackCustomIndex, req.query, req.max, req.rawQuery);
 		}
@@ -178,6 +179,8 @@ export function createOffthreadComputeClient(options: {
 				fallbackUnicodeIndex = compileUnicodeEmojiIndex(latestUnicodeBaseCompact, latestUnicodeExtraCompact);
 				fallbackUnicodeBaseVersion = latestUnicodeBaseVersion;
 				fallbackUnicodeExtraVersion = latestUnicodeExtraVersion;
+				latestUnicodeBaseCompact = null;
+				latestUnicodeExtraCompact = null;
 			}
 			unicodeIndices = searchCompiledUnicodeEmojis(fallbackUnicodeIndex, req.query, req.max);
 		}
@@ -278,6 +281,7 @@ export function createOffthreadComputeClient(options: {
 			emojis: latestCustomCompact,
 		})) {
 			workerCustomVersion = latestCustomVersion;
+			latestCustomCompact = null;
 		}
 	};
 
@@ -302,6 +306,8 @@ export function createOffthreadComputeClient(options: {
 		})) {
 			workerUnicodeBaseVersion = latestUnicodeBaseVersion;
 			workerUnicodeExtraVersion = latestUnicodeExtraVersion;
+			latestUnicodeBaseCompact = null;
+			latestUnicodeExtraCompact = null;
 		}
 	};
 
@@ -464,6 +470,14 @@ export function createOffthreadComputeClient(options: {
 				pending.resolve([]);
 			}
 			pendingMfmBatches.clear();
+			latestCustomSource = null;
+			latestCustomCompact = null;
+			fallbackCustomIndex = null;
+			latestUnicodeBaseSource = null;
+			latestUnicodeBaseCompact = null;
+			lastExtraRefs = [];
+			latestUnicodeExtraCompact = null;
+			fallbackUnicodeIndex = null;
 		},
 	};
 }

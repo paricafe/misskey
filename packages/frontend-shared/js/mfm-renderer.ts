@@ -29,21 +29,104 @@ const FONT_FAMILIES: Record<string, string> = {
 const MAX_MFM_AST_CACHE = 2048;
 const MAX_MFM_SPECULATIVE_AST_CACHE = 512;
 const MAX_MFM_AST_CACHE_TEXT_LEN = 8192;
-const mfmAstCache = new Map<string, mfm.MfmNode[]>();
-const mfmSimpleAstCache = new Map<string, mfm.MfmNode[]>();
-const mfmSpeculativeAstCache = new Map<string, mfm.MfmNode[]>();
-const mfmSpeculativeSimpleAstCache = new Map<string, mfm.MfmNode[]>();
+const MFM_NODE_COST_WEIGHT = 48;
+const MAX_MFM_FOREGROUND_COST = 1_500_000;
+const MAX_MFM_SPECULATIVE_COST = 300_000;
+
+type CostedMfmEntry = {
+	ast: mfm.MfmNode[];
+	cost: number;
+};
+
+const mfmAstCache = new Map<string, CostedMfmEntry>();
+const mfmSimpleAstCache = new Map<string, CostedMfmEntry>();
+const mfmSpeculativeAstCache = new Map<string, CostedMfmEntry>();
+const mfmSpeculativeSimpleAstCache = new Map<string, CostedMfmEntry>();
+let foregroundTotalCost = 0;
+let speculativeTotalCost = 0;
+
+function countMfmNodes(roots: readonly mfm.MfmNode[]): number {
+	let count = 0;
+	const stack: mfm.MfmNode[] = [...roots];
+	while (stack.length > 0) {
+		const node = stack.pop()!;
+		count++;
+		const children = (node as { children?: mfm.MfmNode[] }).children;
+		if (Array.isArray(children)) {
+			for (let i = 0; i < children.length; i++) {
+				stack.push(children[i]!);
+			}
+		}
+	}
+	return count;
+}
+
+function computeMfmEntryCost(text: string, ast: readonly mfm.MfmNode[]): number {
+	return text.length + countMfmNodes(ast) * MFM_NODE_COST_WEIGHT;
+}
+
+function deleteCosted(map: Map<string, CostedMfmEntry>, key: string, isSpeculative: boolean): void {
+	const existing = map.get(key);
+	if (!existing) return;
+	map.delete(key);
+	if (isSpeculative) {
+		speculativeTotalCost = Math.max(0, speculativeTotalCost - existing.cost);
+	} else {
+		foregroundTotalCost = Math.max(0, foregroundTotalCost - existing.cost);
+	}
+}
 
 function promoteOrInsertForeground(
-	fgMap: Map<string, mfm.MfmNode[]>,
+	fgMap: Map<string, CostedMfmEntry>,
+	ast: mfm.MfmNode[],
+	text: string,
+	knownCost?: number,
+): void {
+	const cost = knownCost ?? computeMfmEntryCost(text, ast);
+	if (cost > MAX_MFM_FOREGROUND_COST / 4) return;
+	if (fgMap.has(text)) {
+		deleteCosted(fgMap, text, false);
+	}
+	const siblingMap = fgMap === mfmAstCache ? mfmSimpleAstCache : mfmAstCache;
+	while (fgMap.size >= MAX_MFM_AST_CACHE || foregroundTotalCost + cost > MAX_MFM_FOREGROUND_COST) {
+		if (fgMap.size > 0 && (fgMap.size >= MAX_MFM_AST_CACHE || fgMap.size >= siblingMap.size)) {
+			const oldest = fgMap.keys().next().value;
+			if (oldest !== undefined) deleteCosted(fgMap, oldest, false);
+		} else if (siblingMap.size > 0) {
+			const oldest = siblingMap.keys().next().value;
+			if (oldest !== undefined) deleteCosted(siblingMap, oldest, false);
+		} else {
+			break;
+		}
+	}
+	fgMap.set(text, { ast, cost });
+	foregroundTotalCost += cost;
+}
+
+function insertSpeculative(
+	specMap: Map<string, CostedMfmEntry>,
 	ast: mfm.MfmNode[],
 	text: string,
 ): void {
-	if (fgMap.size >= MAX_MFM_AST_CACHE) {
-		const oldest = fgMap.keys().next().value;
-		if (oldest !== undefined) fgMap.delete(oldest);
+	const cost = computeMfmEntryCost(text, ast);
+	if (cost > MAX_MFM_SPECULATIVE_COST / 4) return;
+	if (specMap.has(text)) {
+		deleteCosted(specMap, text, true);
 	}
-	fgMap.set(text, ast);
+	const siblingMap = specMap === mfmSpeculativeAstCache ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
+	while (specMap.size >= MAX_MFM_SPECULATIVE_AST_CACHE || speculativeTotalCost + cost > MAX_MFM_SPECULATIVE_COST) {
+		if (specMap.size > 0 && (specMap.size >= MAX_MFM_SPECULATIVE_AST_CACHE || specMap.size >= siblingMap.size)) {
+			const oldest = specMap.keys().next().value;
+			if (oldest !== undefined) deleteCosted(specMap, oldest, true);
+		} else if (siblingMap.size > 0) {
+			const oldest = siblingMap.keys().next().value;
+			if (oldest !== undefined) deleteCosted(siblingMap, oldest, true);
+		} else {
+			break;
+		}
+	}
+	specMap.set(text, { ast, cost });
+	speculativeTotalCost += cost;
 }
 
 export function parseMfmCached(text: string): mfm.MfmNode[] {
@@ -54,13 +137,13 @@ export function parseMfmCached(text: string): mfm.MfmNode[] {
 	if (hit !== undefined) {
 		mfmAstCache.delete(text);
 		mfmAstCache.set(text, hit);
-		return hit;
+		return hit.ast;
 	}
 	const speculativeHit = mfmSpeculativeAstCache.get(text);
 	if (speculativeHit !== undefined) {
-		mfmSpeculativeAstCache.delete(text);
-		promoteOrInsertForeground(mfmAstCache, speculativeHit, text);
-		return speculativeHit;
+		deleteCosted(mfmSpeculativeAstCache, text, true);
+		promoteOrInsertForeground(mfmAstCache, speculativeHit.ast, text, speculativeHit.cost);
+		return speculativeHit.ast;
 	}
 	const ast = mfm.parse(text);
 	promoteOrInsertForeground(mfmAstCache, ast, text);
@@ -75,13 +158,13 @@ export function parseMfmSimpleCached(text: string): mfm.MfmNode[] {
 	if (hit !== undefined) {
 		mfmSimpleAstCache.delete(text);
 		mfmSimpleAstCache.set(text, hit);
-		return hit;
+		return hit.ast;
 	}
 	const speculativeHit = mfmSpeculativeSimpleAstCache.get(text);
 	if (speculativeHit !== undefined) {
-		mfmSpeculativeSimpleAstCache.delete(text);
-		promoteOrInsertForeground(mfmSimpleAstCache, speculativeHit, text);
-		return speculativeHit;
+		deleteCosted(mfmSpeculativeSimpleAstCache, text, true);
+		promoteOrInsertForeground(mfmSimpleAstCache, speculativeHit.ast, text, speculativeHit.cost);
+		return speculativeHit.ast;
 	}
 	const ast = mfm.parseSimple(text);
 	promoteOrInsertForeground(mfmSimpleAstCache, ast, text);
@@ -101,11 +184,7 @@ export function warmMfmCached(text: string, plain = false): void {
 	const specMap = plain ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
 	if (fgMap.has(text) || specMap.has(text)) return;
 	const ast = plain ? mfm.parseSimple(text) : mfm.parse(text);
-	if (specMap.size >= MAX_MFM_SPECULATIVE_AST_CACHE) {
-		const oldest = specMap.keys().next().value;
-		if (oldest !== undefined) specMap.delete(oldest);
-	}
-	specMap.set(text, ast);
+	insertSpeculative(specMap, ast, text);
 }
 
 export function seedSpeculativeMfmAstBatch(entries: readonly CachedMfmAstEntry[]): void {
@@ -115,11 +194,7 @@ export function seedSpeculativeMfmAstBatch(entries: readonly CachedMfmAstEntry[]
 		const fgMap = entry.mode === 'simple' ? mfmSimpleAstCache : mfmAstCache;
 		const specMap = entry.mode === 'simple' ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
 		if (fgMap.has(entry.text) || specMap.has(entry.text)) continue;
-		if (specMap.size >= MAX_MFM_SPECULATIVE_AST_CACHE) {
-			const oldest = specMap.keys().next().value;
-			if (oldest !== undefined) specMap.delete(oldest);
-		}
-		specMap.set(entry.text, entry.ast);
+		insertSpeculative(specMap, entry.ast, entry.text);
 	}
 }
 
@@ -128,6 +203,22 @@ export function clearMfmAstCachesForTest(): void {
 	mfmSimpleAstCache.clear();
 	mfmSpeculativeAstCache.clear();
 	mfmSpeculativeSimpleAstCache.clear();
+	foregroundTotalCost = 0;
+	speculativeTotalCost = 0;
+}
+
+export function getMfmAstCacheStatsForTest(): {
+	foregroundCount: number;
+	foregroundCost: number;
+	speculativeCount: number;
+	speculativeCost: number;
+} {
+	return {
+		foregroundCount: mfmAstCache.size + mfmSimpleAstCache.size,
+		foregroundCost: foregroundTotalCost,
+		speculativeCount: mfmSpeculativeAstCache.size + mfmSpeculativeSimpleAstCache.size,
+		speculativeCost: speculativeTotalCost,
+	};
 }
 
 export type CachedMfmAstEntry = {
@@ -141,7 +232,7 @@ export function seedClassicMfmAstCache(entries: readonly CachedMfmAstEntry[]): v
 		if (!entry.text || entry.text.length > MAX_MFM_AST_CACHE_TEXT_LEN) continue;
 		const target = entry.mode === 'simple' ? mfmSimpleAstCache : mfmAstCache;
 		const spec = entry.mode === 'simple' ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
-		spec.delete(entry.text);
+		deleteCosted(spec, entry.text, true);
 		promoteOrInsertForeground(target, entry.ast, entry.text);
 	}
 }
@@ -161,9 +252,9 @@ function collectNoteMfmAsts(
 		seen.add(key);
 		const map = mode === 'simple' ? mfmSimpleAstCache : mfmAstCache;
 		const spec = mode === 'simple' ? mfmSpeculativeSimpleAstCache : mfmSpeculativeAstCache;
-		const ast = map.get(text) ?? spec.get(text);
-		if (ast) {
-			out.push({ mode, text, ast });
+		const cached = map.get(text) ?? spec.get(text);
+		if (cached) {
+			out.push({ mode, text, ast: cached.ast });
 		}
 	};
 	push('full', note.cw);

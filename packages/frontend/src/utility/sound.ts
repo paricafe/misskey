@@ -8,9 +8,36 @@ import { prefer } from '@/preferences.js';
 import { PREF_DEF } from '@/preferences/def.js';
 import { getInitialPrefValue } from '@/preferences/manager.js';
 
+const MAX_AUDIO_CACHE_BYTES = 8 * 1024 * 1024;
+const MAX_SINGLE_CACHED_AUDIO_BYTES = 2 * 1024 * 1024;
+
 let ctx: AudioContext;
-const cache = new Map<string, AudioBuffer>();
+const cache = new Map<string, { buffer: AudioBuffer; bytes: number }>();
+let cachedAudioBytes = 0;
 let canPlay = true;
+
+function estimateAudioBufferBytes(buffer: AudioBuffer): number {
+	return Math.max(1, buffer.length * buffer.numberOfChannels * 4);
+}
+
+function storeCachedAudio(url: string, buffer: AudioBuffer): void {
+	const bytes = estimateAudioBufferBytes(buffer);
+	if (bytes > MAX_SINGLE_CACHED_AUDIO_BYTES) return;
+	const existing = cache.get(url);
+	if (existing) {
+		cache.delete(url);
+		cachedAudioBytes = Math.max(0, cachedAudioBytes - existing.bytes);
+	}
+	while (cache.size > 0 && cachedAudioBytes + bytes > MAX_AUDIO_CACHE_BYTES) {
+		const oldestKey = cache.keys().next().value;
+		if (oldestKey === undefined) break;
+		const oldest = cache.get(oldestKey)!;
+		cache.delete(oldestKey);
+		cachedAudioBytes = Math.max(0, cachedAudioBytes - oldest.bytes);
+	}
+	cache.set(url, { buffer, bytes });
+	cachedAudioBytes += bytes;
+}
 
 export const soundsTypes = [
 	null,
@@ -92,8 +119,11 @@ export async function loadAudio(url: string, options?: { useCache?: boolean; }) 
 		});
 	}
 	if (options?.useCache ?? true) {
-		if (cache.has(url)) {
-			return cache.get(url) as AudioBuffer;
+		const hit = cache.get(url);
+		if (hit) {
+			cache.delete(url);
+			cache.set(url, hit);
+			return hit.buffer;
 		}
 	}
 
@@ -109,7 +139,7 @@ export async function loadAudio(url: string, options?: { useCache?: boolean; }) 
 	const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
 
 	if (options?.useCache ?? true) {
-		cache.set(url, audioBuffer);
+		storeCachedAudio(url, audioBuffer);
 	}
 
 	return audioBuffer;

@@ -131,33 +131,94 @@ export function copyMfmText(ctx: PakkiMfmContextValue | null, text: string): voi
 const MAX_MFM_CACHE_ENTRIES = 400;
 const MAX_MFM_SPECULATIVE_CACHE_ENTRIES = 100;
 const MAX_MFM_SPECULATIVE_TEXT_LEN = 8192;
-const mfmParseCache = new Map<string, mfm.MfmNode[]>();
-const mfmSpeculativeParseCache = new Map<string, mfm.MfmNode[]>();
+const MFM_NODE_COST_WEIGHT = 48;
+const MAX_MFM_FOREGROUND_COST = 1_500_000;
+const MAX_MFM_SPECULATIVE_COST = 300_000;
+
+type CostedMfmEntry = {
+	ast: mfm.MfmNode[];
+	cost: number;
+};
+
+const mfmParseCache = new Map<string, CostedMfmEntry>();
+const mfmSpeculativeParseCache = new Map<string, CostedMfmEntry>();
+let foregroundTotalCost = 0;
+let speculativeTotalCost = 0;
+
+function countMfmNodes(roots: readonly mfm.MfmNode[]): number {
+	let count = 0;
+	const stack: mfm.MfmNode[] = [...roots];
+	while (stack.length > 0) {
+		const node = stack.pop()!;
+		count++;
+		const children = (node as { children?: mfm.MfmNode[] }).children;
+		if (Array.isArray(children)) {
+			for (let i = 0; i < children.length; i++) {
+				stack.push(children[i]!);
+			}
+		}
+	}
+	return count;
+}
+
+function insertForegroundMfm(cacheKey: string, text: string, ast: mfm.MfmNode[], knownCost?: number): void {
+	const cost = knownCost ?? (text.length + countMfmNodes(ast) * MFM_NODE_COST_WEIGHT);
+	if (cost > MAX_MFM_FOREGROUND_COST / 4) return;
+	const prev = mfmParseCache.get(cacheKey);
+	if (prev) {
+		mfmParseCache.delete(cacheKey);
+		foregroundTotalCost = Math.max(0, foregroundTotalCost - prev.cost);
+	}
+	while (mfmParseCache.size >= MAX_MFM_CACHE_ENTRIES || foregroundTotalCost + cost > MAX_MFM_FOREGROUND_COST) {
+		const oldest = mfmParseCache.keys().next().value;
+		if (oldest == null) break;
+		const removed = mfmParseCache.get(oldest)!;
+		mfmParseCache.delete(oldest);
+		foregroundTotalCost = Math.max(0, foregroundTotalCost - removed.cost);
+	}
+	mfmParseCache.set(cacheKey, { ast, cost });
+	foregroundTotalCost += cost;
+}
+
+function insertSpeculativeMfm(cacheKey: string, text: string, ast: mfm.MfmNode[]): void {
+	const cost = text.length + countMfmNodes(ast) * MFM_NODE_COST_WEIGHT;
+	if (cost > MAX_MFM_SPECULATIVE_COST / 4) return;
+	const prev = mfmSpeculativeParseCache.get(cacheKey);
+	if (prev) {
+		mfmSpeculativeParseCache.delete(cacheKey);
+		speculativeTotalCost = Math.max(0, speculativeTotalCost - prev.cost);
+	}
+	while (mfmSpeculativeParseCache.size >= MAX_MFM_SPECULATIVE_CACHE_ENTRIES || speculativeTotalCost + cost > MAX_MFM_SPECULATIVE_COST) {
+		const oldest = mfmSpeculativeParseCache.keys().next().value;
+		if (oldest == null) break;
+		const removed = mfmSpeculativeParseCache.get(oldest)!;
+		mfmSpeculativeParseCache.delete(oldest);
+		speculativeTotalCost = Math.max(0, speculativeTotalCost - removed.cost);
+	}
+	mfmSpeculativeParseCache.set(cacheKey, { ast, cost });
+	speculativeTotalCost += cost;
+}
 
 export function parseMfmCached(text: string, plain = false): mfm.MfmNode[] {
+	if (text.length > MAX_MFM_SPECULATIVE_TEXT_LEN) {
+		return plain ? mfm.parseSimple(text) : mfm.parse(text);
+	}
 	const cacheKey = `${plain ? '1' : '0'}:${text}`;
 	const hit = mfmParseCache.get(cacheKey);
 	if (hit) {
 		mfmParseCache.delete(cacheKey);
 		mfmParseCache.set(cacheKey, hit);
-		return hit;
+		return hit.ast;
 	}
 	const speculativeHit = mfmSpeculativeParseCache.get(cacheKey);
 	if (speculativeHit) {
 		mfmSpeculativeParseCache.delete(cacheKey);
-		if (mfmParseCache.size >= MAX_MFM_CACHE_ENTRIES) {
-			const oldest = mfmParseCache.keys().next().value;
-			if (oldest != null) mfmParseCache.delete(oldest);
-		}
-		mfmParseCache.set(cacheKey, speculativeHit);
-		return speculativeHit;
+		speculativeTotalCost = Math.max(0, speculativeTotalCost - speculativeHit.cost);
+		insertForegroundMfm(cacheKey, text, speculativeHit.ast, speculativeHit.cost);
+		return speculativeHit.ast;
 	}
 	const parsed = plain ? mfm.parseSimple(text) : mfm.parse(text);
-	if (mfmParseCache.size >= MAX_MFM_CACHE_ENTRIES) {
-		const oldest = mfmParseCache.keys().next().value;
-		if (oldest != null) mfmParseCache.delete(oldest);
-	}
-	mfmParseCache.set(cacheKey, parsed);
+	insertForegroundMfm(cacheKey, text, parsed);
 	return parsed;
 }
 
@@ -172,11 +233,7 @@ export function warmPakkiMfmCached(text: string, plain = false): void {
 	const cacheKey = `${plain ? '1' : '0'}:${text}`;
 	if (mfmParseCache.has(cacheKey) || mfmSpeculativeParseCache.has(cacheKey)) return;
 	const parsed = plain ? mfm.parseSimple(text) : mfm.parse(text);
-	if (mfmSpeculativeParseCache.size >= MAX_MFM_SPECULATIVE_CACHE_ENTRIES) {
-		const oldest = mfmSpeculativeParseCache.keys().next().value;
-		if (oldest != null) mfmSpeculativeParseCache.delete(oldest);
-	}
-	mfmSpeculativeParseCache.set(cacheKey, parsed);
+	insertSpeculativeMfm(cacheKey, text, parsed);
 }
 
 export function seedPakkiSpeculativeMfmAstBatch(entries: readonly PakkiCachedMfmAstEntry[]): void {
@@ -185,17 +242,15 @@ export function seedPakkiSpeculativeMfmAstBatch(entries: readonly PakkiCachedMfm
 		if (!entry.text || entry.text.length > MAX_MFM_SPECULATIVE_TEXT_LEN) continue;
 		const cacheKey = `${entry.mode === 'simple' ? '1' : '0'}:${entry.text}`;
 		if (mfmParseCache.has(cacheKey) || mfmSpeculativeParseCache.has(cacheKey)) continue;
-		if (mfmSpeculativeParseCache.size >= MAX_MFM_SPECULATIVE_CACHE_ENTRIES) {
-			const oldest = mfmSpeculativeParseCache.keys().next().value;
-			if (oldest != null) mfmSpeculativeParseCache.delete(oldest);
-		}
-		mfmSpeculativeParseCache.set(cacheKey, entry.ast);
+		insertSpeculativeMfm(cacheKey, entry.text, entry.ast);
 	}
 }
 
 export function clearMfmParseCacheForTest(): void {
 	mfmParseCache.clear();
 	mfmSpeculativeParseCache.clear();
+	foregroundTotalCost = 0;
+	speculativeTotalCost = 0;
 }
 
 export type PakkiCachedMfmAstEntry = {
@@ -208,13 +263,12 @@ export function seedPakkiMfmParseCache(entries: readonly PakkiCachedMfmAstEntry[
 	for (const entry of entries) {
 		if (!entry.text || entry.text.length > MAX_MFM_SPECULATIVE_TEXT_LEN) continue;
 		const cacheKey = `${entry.mode === 'simple' ? '1' : '0'}:${entry.text}`;
-		mfmSpeculativeParseCache.delete(cacheKey);
-		mfmParseCache.delete(cacheKey);
-		if (mfmParseCache.size >= MAX_MFM_CACHE_ENTRIES) {
-			const oldest = mfmParseCache.keys().next().value;
-			if (oldest != null) mfmParseCache.delete(oldest);
+		const specPrev = mfmSpeculativeParseCache.get(cacheKey);
+		if (specPrev) {
+			mfmSpeculativeParseCache.delete(cacheKey);
+			speculativeTotalCost = Math.max(0, speculativeTotalCost - specPrev.cost);
 		}
-		mfmParseCache.set(cacheKey, entry.ast);
+		insertForegroundMfm(cacheKey, entry.text, entry.ast);
 	}
 }
 
@@ -231,9 +285,9 @@ function collectPakkiNoteMfmAsts(
 		const key = `${mode === 'simple' ? '1' : '0'}:${text}`;
 		if (seen.has(key)) return;
 		seen.add(key);
-		const ast = mfmParseCache.get(key) ?? mfmSpeculativeParseCache.get(key);
-		if (ast) {
-			out.push({ mode, text, ast });
+		const cached = mfmParseCache.get(key) ?? mfmSpeculativeParseCache.get(key);
+		if (cached) {
+			out.push({ mode, text, ast: cached.ast });
 		}
 	};
 	push('full', note.cw);

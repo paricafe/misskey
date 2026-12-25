@@ -43,10 +43,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts">
-import { markRaw, ref, useTemplateRef, computed, onUpdated, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
+import { ref, useTemplateRef, computed, onUpdated, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import * as Misskey from 'misskey-js';
-import { emojilist, getEmojiName } from '@@/js/emojilist.js';
+import { emojilist } from '@@/js/emojilist.js';
 import { char2twemojiFilePath, char2fluentEmojiFilePath } from '@@/js/emoji-base.js';
+import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { MFM_TAGS, MFM_PARAMS } from '@@/js/const.js';
 import type { EmojiDef } from '@/utility/search-emoji.js';
 import { elementContains } from '@/utility/element-contains.js';
@@ -57,7 +58,7 @@ import { store } from '@/store.js';
 import { i18n } from '@/i18n.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { customEmojis, ensureCustomEmojisCatalog } from '@/custom-emojis.js';
-import { searchEmoji, searchEmojiExact } from '@/utility/search-emoji.js';
+import { getClassicEmojiListVersion } from '@/utility/emoji-warmup.js';
 import { prefer } from '@/preferences.js';
 
 export type CompleteInfo = {
@@ -91,63 +92,60 @@ export type CompleteInfo = {
 };
 
 const lib = emojilist.filter(x => x.category !== 'flags');
+const libByChar = new Map(lib.map(x => [x.char, x]));
 
-const unicodeEmojiDB = computed(() => {
-	const char2path = prefer.r.emojiStyle.value === 'twemoji' ? char2twemojiFilePath : char2fluentEmojiFilePath;
+function getChar2Path() {
+	return prefer.r.emojiStyle.value === 'twemoji' ? char2twemojiFilePath : char2fluentEmojiFilePath;
+}
 
-	const unicodeEmojiDB: EmojiDef[] = lib.map(x => ({
-		emoji: x.char,
-		name: x.name,
-		url: char2path(x.char),
-	}));
+function searchRecentEmojis(recents: readonly string[]): EmojiDef[] {
+	const customByName = new Map(customEmojis.value.map(x => [`:${x.name}:`, x]));
+	const char2path = getChar2Path();
+	const out: EmojiDef[] = [];
+	for (const key of recents) {
+		const custom = customByName.get(key);
+		if (custom) {
+			out.push({ emoji: `:${custom.name}:`, name: custom.name, isCustomEmoji: true });
+			continue;
+		}
+		const uni = libByChar.get(key);
+		if (uni) {
+			out.push({ emoji: uni.char, name: uni.name, url: char2path(uni.char) });
+		}
+	}
+	return out;
+}
 
+function searchExactUnicode(query: string | null, max = 30): EmojiDef[] {
+	if (!query) return [];
+	const lowerQ = query.toLowerCase();
+	const char2path = getChar2Path();
+	const matched = new Map<string, EmojiDef>();
+	for (const uni of lib) {
+		if (uni.name === lowerQ) {
+			matched.set(uni.char, { emoji: uni.char, name: uni.name, url: char2path(uni.char) });
+			if (matched.size >= max) return Array.from(matched.values());
+		}
+	}
 	for (const index of Object.values(store.s.additionalUnicodeEmojiIndexes)) {
-		for (const [emoji, keywords] of Object.entries(index)) {
-			for (const k of keywords) {
-				unicodeEmojiDB.push({
-					emoji: emoji,
-					name: k,
-					aliasOf: getEmojiName(emoji),
-					url: char2path(emoji),
+		for (const uni of lib) {
+			if (matched.has(uni.char)) continue;
+			const exactKw = index[uni.char]?.find(kw => kw.toLowerCase() === lowerQ);
+			if (exactKw) {
+				matched.set(uni.char, {
+					emoji: uni.char,
+					name: exactKw,
+					aliasOf: uni.name,
+					url: char2path(uni.char),
 				});
+				if (matched.size >= max) return Array.from(matched.values());
 			}
 		}
 	}
-
-	unicodeEmojiDB.sort((a, b) => a.name.length - b.name.length);
-
-	return unicodeEmojiDB;
-});
-
-const emojiDb = computed(() => {
-	const customEmojiDB: EmojiDef[] = [];
-
-	for (const x of customEmojis.value) {
-		customEmojiDB.push({
-			name: x.name,
-			emoji: `:${x.name}:`,
-			isCustomEmoji: true,
-		});
-
-		if (x.aliases) {
-			for (const alias of x.aliases) {
-				customEmojiDB.push({
-					name: alias,
-					aliasOf: x.name,
-					emoji: `:${x.name}:`,
-					isCustomEmoji: true,
-				});
-			}
-		}
-	}
-
-	customEmojiDB.sort((a, b) => a.name.length - b.name.length);
-
-	return markRaw([...customEmojiDB, ...unicodeEmojiDB.value]);
-});
+	return Array.from(matched.values());
+}
 
 export default {
-	emojiDb,
 	emojilist,
 };
 </script>
@@ -208,7 +206,7 @@ watch(() => props.type, (currentType) => {
 	}
 }, { immediate: true });
 
-watch(emojiDb, () => {
+watch(customEmojis, () => {
 	if (!isMounted || isUnmounted || props.type !== 'emoji') return;
 	nextTick(() => {
 		if (!isUnmounted && props.type === 'emoji') {
@@ -360,13 +358,108 @@ function exec() {
 		}
 	} else if (props.type === 'emoji') {
 		if (!props.q || props.q === '') {
-			emojis.value = store.s.recentlyUsedEmojis.map(emoji => emojiDb.value.find(dbEmoji => dbEmoji.emoji === emoji)).filter(x => x) as EmojiDef[];
+			emojis.value = searchRecentEmojis(store.s.recentlyUsedEmojis);
 			return;
 		}
-
-		emojis.value = searchEmoji(props.q, emojiDb.value);
+		const rawQ = props.q;
+		const lowerQ = rawQ.toLowerCase();
+		const seq = requestSeq;
+		const currentCustom = customEmojis.value;
+		const additionalUnicodeIndexes = Object.values(store.s.additionalUnicodeEmojiIndexes);
+		const char2path = getChar2Path();
+		void getSharedOffthreadComputeClient().searchEmojis({
+			query: rawQ,
+			max: 30,
+			customVersion: getClassicEmojiListVersion(currentCustom),
+			customEmojis: currentCustom,
+			unicodeBase: emojilist,
+			additionalUnicodeIndexes,
+		}).then((res) => {
+			if (isUnmounted || !res || seq !== requestSeq) return;
+			const computeEmojiMatchTier = (name: string, aliasOf: string | undefined): number => {
+				const lowerName = name.toLowerCase();
+				if (lowerName === lowerQ) return aliasOf ? 1 : 0;
+				if (lowerName.startsWith(lowerQ)) return aliasOf ? 3 : 2;
+				if (lowerName.includes(lowerQ)) return 4;
+				return 5;
+			};
+			const ranked: Array<{ def: EmojiDef; tier: number; order: number }> = [];
+			const seen = new Set<string>();
+			let order = 0;
+			let customCount = 0;
+			for (const idx of res.customIndices) {
+				const custom = currentCustom[idx];
+				if (!custom) continue;
+				const key = `:${custom.name}:`;
+				if (seen.has(key)) continue;
+				seen.add(key);
+				let bestTier = computeEmojiMatchTier(custom.name, undefined);
+				let matchedAlias: string | undefined;
+				if (custom.aliases) {
+					for (const alias of custom.aliases) {
+						const aliasTier = computeEmojiMatchTier(alias, custom.name);
+						if (aliasTier < bestTier) {
+							bestTier = aliasTier;
+							matchedAlias = alias;
+						}
+					}
+				}
+				const name = matchedAlias ?? custom.name;
+				const aliasOf = matchedAlias ? custom.name : undefined;
+				ranked.push({
+					def: {
+						emoji: key,
+						name,
+						aliasOf,
+						isCustomEmoji: true,
+					},
+					tier: bestTier,
+					order: order++,
+				});
+				if (++customCount >= 30) break;
+			}
+			let unicodeCount = 0;
+			for (const idx of res.unicodeIndices) {
+				const uni = emojilist[idx];
+				if (!uni || uni.category === 'flags' || seen.has(uni.char)) continue;
+				seen.add(uni.char);
+				let bestTier = computeEmojiMatchTier(uni.name, undefined);
+				let matchedKeyword: string | undefined;
+				for (const index of additionalUnicodeIndexes) {
+					const kws = index[uni.char];
+					if (!kws) continue;
+					for (const kw of kws) {
+						const kwTier = computeEmojiMatchTier(kw, uni.name);
+						if (kwTier < bestTier) {
+							bestTier = kwTier;
+							matchedKeyword = kw;
+						}
+					}
+				}
+				const name = matchedKeyword ?? uni.name;
+				const aliasOf = matchedKeyword ? uni.name : undefined;
+				ranked.push({
+					def: {
+						emoji: uni.char,
+						name,
+						aliasOf,
+						url: char2path(uni.char),
+					},
+					tier: bestTier,
+					order: order++,
+				});
+				if (++unicodeCount >= 30) break;
+			}
+			ranked.sort((a, b) => a.tier - b.tier || a.order - b.order);
+			const next = ranked.slice(0, 30).map(entry => entry.def);
+			const prevIdx = select.value;
+			const selectedKey = prevIdx >= 0 && prevIdx < emojis.value.length ? emojis.value[prevIdx]?.emoji : undefined;
+			const nextIdx = selectedKey != null ? next.findIndex(e => e.emoji === selectedKey) : -1;
+			emojis.value = next;
+			reconcileSelectionAfterAsyncUpdate(nextIdx);
+		});
 	} else if (props.type === 'emojiComplete') {
-		emojis.value = searchEmojiExact(props.q, unicodeEmojiDB.value);
+		emojis.value = searchExactUnicode(props.q);
 	} else if (props.type === 'mfmTag') {
 		if (!props.q || props.q === '') {
 			mfmTags.value = MFM_TAGS;

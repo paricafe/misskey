@@ -7,9 +7,36 @@ import type { PakkiSoundEventKey } from '@/runtime/pref-defaults.js';
 import { onPageExit } from '@/runtime/page-exit.js';
 import { getPref } from '@/runtime/preferences.js';
 
+const MAX_AUDIO_CACHE_BYTES = 8 * 1024 * 1024;
+const MAX_SINGLE_CACHED_AUDIO_BYTES = 2 * 1024 * 1024;
+
 let ctx: AudioContext | null = null;
-const cache = new Map<string, AudioBuffer>();
+const cache = new Map<string, { buffer: AudioBuffer; bytes: number }>();
+let cachedAudioBytes = 0;
 let canPlay = true;
+
+function estimateAudioBufferBytes(buffer: AudioBuffer): number {
+	return Math.max(1, buffer.length * buffer.numberOfChannels * 4);
+}
+
+function storeCachedAudio(url: string, buffer: AudioBuffer): void {
+	const bytes = estimateAudioBufferBytes(buffer);
+	if (bytes > MAX_SINGLE_CACHED_AUDIO_BYTES) return;
+	const existing = cache.get(url);
+	if (existing) {
+		cache.delete(url);
+		cachedAudioBytes = Math.max(0, cachedAudioBytes - existing.bytes);
+	}
+	while (cache.size > 0 && cachedAudioBytes + bytes > MAX_AUDIO_CACHE_BYTES) {
+		const oldestKey = cache.keys().next().value;
+		if (oldestKey === undefined) break;
+		const oldest = cache.get(oldestKey)!;
+		cache.delete(oldestKey);
+		cachedAudioBytes = Math.max(0, cachedAudioBytes - oldest.bytes);
+	}
+	cache.set(url, { buffer, bytes });
+	cachedAudioBytes += bytes;
+}
 
 function getAudioContext(): AudioContext | null {
 	if (typeof window === 'undefined' || typeof window.AudioContext !== 'function') return null;
@@ -25,8 +52,13 @@ function getAudioContext(): AudioContext | null {
 export async function loadAudio(url: string, options?: { useCache?: boolean }): Promise<AudioBuffer | undefined> {
 	const audioCtx = getAudioContext();
 	if (!audioCtx) return undefined;
-	if ((options?.useCache ?? true) && cache.has(url)) {
-		return cache.get(url);
+	if (options?.useCache ?? true) {
+		const hit = cache.get(url);
+		if (hit) {
+			cache.delete(url);
+			cache.set(url, hit);
+			return hit.buffer;
+		}
 	}
 	try {
 		const response = await window.fetch(url);
@@ -34,7 +66,7 @@ export async function loadAudio(url: string, options?: { useCache?: boolean }): 
 		const arrayBuffer = await response.arrayBuffer();
 		const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
 		if (options?.useCache ?? true) {
-			cache.set(url, audioBuffer);
+			storeCachedAudio(url, audioBuffer);
 		}
 		return audioBuffer;
 	} catch {

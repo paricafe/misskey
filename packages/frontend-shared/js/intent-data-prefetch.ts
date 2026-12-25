@@ -133,6 +133,30 @@ export function createIntentDataPrefetchStore(options: {
 	const maxEntries = options.maxEntries ?? 16;
 	const now = options.now ?? (() => Date.now());
 	const entries = new Map<string, IntentEntry>();
+	let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const clearExpiryTimer = () => {
+		if (expiryTimer != null) {
+			globalThis.clearTimeout(expiryTimer);
+			expiryTimer = null;
+		}
+	};
+
+	const scheduleExpiryTimer = () => {
+		clearExpiryTimer();
+		if (entries.size === 0) return;
+		let earliest = Infinity;
+		for (const entry of entries.values()) {
+			if (entry.expiresAt < earliest) earliest = entry.expiresAt;
+		}
+		if (!Number.isFinite(earliest)) return;
+		const delay = Math.max(1, earliest - now());
+		expiryTimer = globalThis.setTimeout(() => {
+			expiryTimer = null;
+			pruneExpired(now());
+			scheduleExpiryTimer();
+		}, delay);
+	};
 
 	const pruneExpired = (ts: number) => {
 		for (const [key, entry] of entries) {
@@ -154,6 +178,7 @@ export function createIntentDataPrefetchStore(options: {
 			const existing = entries.get(key);
 			if (existing) {
 				touch(key, existing);
+				scheduleExpiryTimer();
 				return existing.promise as Promise<T>;
 			}
 			const promise = fetcher();
@@ -169,18 +194,21 @@ export function createIntentDataPrefetchStore(options: {
 				if (oldest === undefined) break;
 				entries.delete(oldest);
 			}
+			scheduleExpiryTimer();
 			void promise.then(
 				() => {
 					if (entries.get(key) === entry) {
 						entry.settled = true;
 						if (entry.consumed) {
 							entries.delete(key);
+							scheduleExpiryTimer();
 						}
 					}
 				},
 				() => {
 					if (entries.get(key) === entry) {
 						entries.delete(key);
+						scheduleExpiryTimer();
 					}
 				},
 			);
@@ -203,6 +231,7 @@ export function createIntentDataPrefetchStore(options: {
 						existing.consumed = true;
 						touch(key, existing);
 					}
+					scheduleExpiryTimer();
 					const shared = existing.promise as Promise<T>;
 					if (consumeOptions?.onPrefetchConsumed) {
 						const cb = consumeOptions.onPrefetchConsumed;
@@ -211,6 +240,7 @@ export function createIntentDataPrefetchStore(options: {
 					return shared;
 				}
 			}
+			scheduleExpiryTimer();
 			return fetcher();
 		},
 
@@ -219,6 +249,7 @@ export function createIntentDataPrefetchStore(options: {
 			if (!entry) return false;
 			if (now() > entry.expiresAt) {
 				entries.delete(key);
+				scheduleExpiryTimer();
 				return false;
 			}
 			return true;
@@ -226,14 +257,17 @@ export function createIntentDataPrefetchStore(options: {
 
 		delete(key: string): void {
 			entries.delete(key);
+			scheduleExpiryTimer();
 		},
 
 		clear(): void {
 			entries.clear();
+			clearExpiryTimer();
 		},
 
 		get size(): number {
 			pruneExpired(now());
+			scheduleExpiryTimer();
 			return entries.size;
 		},
 	};

@@ -413,6 +413,97 @@ export function applyAutocompleteCompletion(
 	return { text: source, caret: safeCaret };
 }
 
+export { getPakkiEmojiListVersion } from '../emoji/pakki-emoji-warmup.js';
+
+function computeEmojiMatchTier(name: string, aliasOf: string | undefined, lowerQ: string): number {
+	const lowerName = name.toLowerCase();
+	if (lowerName === lowerQ) return aliasOf ? 1 : 0;
+	if (lowerName.startsWith(lowerQ)) return aliasOf ? 3 : 2;
+	if (lowerName.includes(lowerQ)) return 4;
+	return 5;
+}
+
+export function mapEmojiSearchResultsToAutocompleteDefs(
+	query: string,
+	customMatches: readonly Misskey.entities.EmojiSimple[],
+	unicodeMatches: readonly (typeof emojilist)[number][],
+	additionalUnicodeEmojiIndexes?: Record<string, Record<string, string[]>>,
+	max = 30,
+): PakkiAutocompleteEmojiDef[] {
+	const lowerQ = query.toLowerCase();
+	const seen = new Set<string>();
+	const ranked: Array<{ def: PakkiAutocompleteEmojiDef; tier: number; order: number }> = [];
+	let order = 0;
+
+	let customCount = 0;
+	for (const custom of customMatches) {
+		const key = `:${custom.name}:`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		let bestTier = computeEmojiMatchTier(custom.name, undefined, lowerQ);
+		let matchedAlias: string | undefined;
+		if (custom.aliases) {
+			for (const alias of custom.aliases) {
+				const aliasTier = computeEmojiMatchTier(alias, custom.name, lowerQ);
+				if (aliasTier < bestTier) {
+					bestTier = aliasTier;
+					matchedAlias = alias;
+				}
+			}
+		}
+		const name = matchedAlias ?? custom.name;
+		const aliasOf = matchedAlias ? custom.name : undefined;
+		ranked.push({
+			def: {
+				emoji: key,
+				name,
+				aliasOf,
+				isCustomEmoji: true,
+			},
+			tier: bestTier,
+			order: order++,
+		});
+		if (++customCount >= max) break;
+	}
+
+	let unicodeCount = 0;
+	for (const uni of unicodeMatches) {
+		if (uni.category === 'flags') continue;
+		if (seen.has(uni.char)) continue;
+		seen.add(uni.char);
+		let bestTier = computeEmojiMatchTier(uni.name, undefined, lowerQ);
+		let matchedKeyword: string | undefined;
+		if (additionalUnicodeEmojiIndexes) {
+			for (const index of Object.values(additionalUnicodeEmojiIndexes)) {
+				const kws = index[uni.char];
+				if (!kws) continue;
+				for (const kw of kws) {
+					const kwTier = computeEmojiMatchTier(kw, uni.name, lowerQ);
+					if (kwTier < bestTier) {
+						bestTier = kwTier;
+						matchedKeyword = kw;
+					}
+				}
+			}
+		}
+		const name = matchedKeyword ?? uni.name;
+		const aliasOf = matchedKeyword ? getEmojiName(uni.char) : undefined;
+		ranked.push({
+			def: {
+				emoji: uni.char,
+				name,
+				aliasOf,
+			},
+			tier: bestTier,
+			order: order++,
+		});
+		if (++unicodeCount >= max) break;
+	}
+
+	ranked.sort((a, b) => a.tier - b.tier || a.order - b.order);
+	return ranked.slice(0, max).map((entry) => entry.def);
+}
+
 export function searchAutocompleteEmojis(
 	query: string | null,
 	opts: {
@@ -448,49 +539,13 @@ export function searchAutocompleteEmojis(
 		additionalUnicodeEmojiIndexes: opts.additionalUnicodeEmojiIndexes,
 		max,
 	});
-
-	const seen = new Set<string>();
-	const items: PakkiAutocompleteEmojiDef[] = [];
-
-	for (const custom of result.custom) {
-		const key = `:${custom.name}:`;
-		if (seen.has(key)) continue;
-		seen.add(key);
-		const matchedAlias = !custom.name.toLowerCase().includes(lowerQ)
-			? custom.aliases?.find((alias) => alias.toLowerCase().includes(lowerQ))
-			: undefined;
-		items.push({
-			emoji: key,
-			name: matchedAlias ?? custom.name,
-			aliasOf: matchedAlias ? custom.name : undefined,
-			isCustomEmoji: true,
-		});
-		if (items.length >= max) return items;
-	}
-
-	for (const uni of result.unicode) {
-		if (uni.category === 'flags') continue;
-		if (seen.has(uni.char)) continue;
-		seen.add(uni.char);
-		let matchedKeyword: string | undefined;
-		if (!uni.name.includes(lowerQ) && opts.additionalUnicodeEmojiIndexes) {
-			for (const index of Object.values(opts.additionalUnicodeEmojiIndexes)) {
-				const hit = index[uni.char]?.find((kw) => kw.toLowerCase().includes(lowerQ));
-				if (hit) {
-					matchedKeyword = hit;
-					break;
-				}
-			}
-		}
-		items.push({
-			emoji: uni.char,
-			name: matchedKeyword ?? uni.name,
-			aliasOf: matchedKeyword ? getEmojiName(uni.char) : undefined,
-		});
-		if (items.length >= max) return items;
-	}
-
-	return items;
+	return mapEmojiSearchResultsToAutocompleteDefs(
+		lowerQ,
+		result.custom,
+		result.unicode,
+		opts.additionalUnicodeEmojiIndexes,
+		max,
+	);
 }
 
 export function searchAutocompleteExactUnicodeEmojis(

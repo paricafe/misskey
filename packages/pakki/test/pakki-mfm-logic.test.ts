@@ -370,4 +370,15 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 			else delete window.document.body.dataset.ui;
 		}
 	});
+
+	it('skips caching MFM text over 8192 characters in Pakki parseMfmCached', async () => {
+		const { hasPakkiMfmCached } = await import('../src/mfm/mfm-context.js');
+		const longText = 'a'.repeat(8193);
+		parseMfmCached(longText);
+		expect(hasPakkiMfmCached(longText)).toBe(false);
+
+		const shortText = 'hello **world**';
+		parseMfmCached(shortText);
+		expect(hasPakkiMfmCached(shortText)).toBe(true);
+	});
 });

@@ -215,4 +215,25 @@ describe('intent-data-prefetch core & Classic wiring', () => {
 		expect(ran).toEqual(['h1']);
 		scheduler.dispose();
 	});
+
+	test('proactively prunes expired prefetch entries on scheduled timer without subsequent calls', async () => {
+		const store = createIntentDataPrefetchStore({ ttlMs: 20_000, maxEntries: 16 });
+		const clearSpy = vi.spyOn(globalThis, 'setTimeout');
+		await store.prefetch('idle-key', async () => ({ large: 'payload' }));
+		expect(clearSpy).toHaveBeenCalled();
+		const scheduledDelay = clearSpy.mock.calls.at(-1)?.[1];
+		expect(scheduledDelay).toBe(20_000);
+
+		const origDateNow = Date.now;
+		const baseNow = origDateNow();
+		Date.now = () => baseNow + 20_001;
+		try {
+			await vi.advanceTimersByTimeAsync(20_001);
+			expect(store.size).toBe(0);
+			expect(store.has('idle-key')).toBe(false);
+		} finally {
+			Date.now = origDateNow;
+			store.clear();
+		}
+	});
 });
