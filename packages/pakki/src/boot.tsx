@@ -24,6 +24,7 @@ import { retryDynamicImport } from '@@/js/network.js';
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
 import { activateWaitingSwBeforeReload } from '@@/js/sw-update.js';
 import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
+import { requestSwBootShellWarmup, scheduleSplashHandoff } from '@@/js/splash-handoff.js';
 import {
 	disposeExperienceTelemetry,
 	initExperienceTelemetry,
@@ -42,7 +43,9 @@ import {
 	enqueuePakkiRouteWarmup,
 	enqueuePakkiTaskWarmup,
 	enqueuePakkiWarmup,
+	isPakkiBootGatePending,
 	markPakkiBootSettled,
+	onPakkiBootSettled,
 } from '@/core/pakki-warmup.js';
 import { setPakkiThreadConversationLookup } from '@/core/runtime.js';
 import {
@@ -535,11 +538,11 @@ async function bootPakki(): Promise<void> {
 
 	setPakkiApiRuntime(createPakkiApiRuntime());
 	armPakkiBootGate(3000);
-	{
+	const didStartBootTimelinePrefetch = (() => {
 		const bootAccount = getAccount();
 		const bootInstance = getInstance();
 		const bootTl = getStoreVal('tl');
-		startPakkiBootTimelinePrefetch({
+		return startPakkiBootTimelinePrefetch({
 			fullPath: `${window.location.pathname || '/'}${window.location.search}`,
 			accountId: bootAccount?.id ?? null,
 			signedIn: bootAccount != null,
@@ -554,7 +557,7 @@ async function bootPakki(): Promise<void> {
 				onIngest: ingestPakkiApiPayload,
 			}),
 		});
-	}
+	})();
 
 	const syncPakkiSwBootDescriptor = () => {
 		const storedUi = pakkiStorage.getItem('ui');
@@ -686,8 +689,15 @@ async function bootPakki(): Promise<void> {
 
 	window.onerror = null;
 	window.onunhandledrejection = null;
-	removeSplash();
-	markBootPhase('splash_dismiss');
+	scheduleSplashHandoff({
+		awaitBootSettled: didStartBootTimelinePrefetch && isTimelineRoutePath(),
+		isBootSettled: () => !isPakkiBootGatePending(),
+		onBootSettled: onPakkiBootSettled,
+		onDismiss: () => {
+			removeSplash();
+			markBootPhase('splash_dismiss');
+		},
+	});
 
 	if (!isTimelineRoutePath()) {
 		window.requestAnimationFrame(() => {
@@ -696,6 +706,20 @@ async function bootPakki(): Promise<void> {
 	}
 
 	const runPostMount = () => {
+		if (!window.document.querySelector('meta[name="mk-sw-shell"]') && 'serviceWorker' in navigator) {
+			enqueuePakkiWarmup({
+				id: 'boot:sw-shell-warm',
+				group: 'boot:extras',
+				lane: 'idle',
+				priority: 3,
+				mode: 'once',
+				resource: 'network',
+				allowOnSaveData: false,
+				run: async () => {
+					await requestSwBootShellWarmup();
+				},
+			});
+		}
 		const inst = getInstance();
 		initExperienceTelemetry({
 			ui: 'pakki',

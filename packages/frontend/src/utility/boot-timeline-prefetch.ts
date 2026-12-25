@@ -124,9 +124,9 @@ export function resolveClassicInitialTimelineTarget(
 
 export function startClassicBootTimelinePrefetch(
 	pathname = typeof window !== 'undefined' ? window.location.pathname : '/',
-): void {
+): boolean {
 	const target = resolveClassicInitialTimelineTarget(pathname);
-	if (!target) return;
+	if (!target) return false;
 	const accountId = $i?.id ?? null;
 	const key = buildBootTimelinePrefetchKey('classic', accountId, target.endpoint, target.data);
 	classicBootTimelinePrefetch.start({
@@ -149,6 +149,7 @@ export function startClassicBootTimelinePrefetch(
 			) as Promise<Misskey.entities.Note[]>);
 		},
 	});
+	return true;
 }
 
 export function consumeClassicBootTimelinePrefetch(

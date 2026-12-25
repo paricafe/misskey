@@ -14,6 +14,7 @@ import {
 } from '@@/js/telemetry/index.js';
 import { initPwaInstallCapture } from '@@/js/pwa-install.js';
 import { resolvePwaHandoffOnBoot } from '@@/js/pwa-handoff.js';
+import { requestSwBootShellWarmup, scheduleSplashHandoff } from '@@/js/splash-handoff.js';
 import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
 import defaultLightTheme from '@@/themes/l-light.json5';
 import defaultDarkTheme from '@@/themes/d-green-lime.json5';
@@ -38,7 +39,7 @@ import { getAccountFromId } from '@/utility/get-account-from-id.js';
 import { analytics, initAnalytics } from '@/analytics.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { fetchCustomEmojisForBoot } from '@/custom-emojis.js';
-import { cancelFrontendWarmup, enqueueFrontendWarmup } from '@/utility/route-warmup.js';
+import { cancelFrontendWarmup, enqueueFrontendWarmup, isFrontendBootSettled, onFrontendBootSettled } from '@/utility/route-warmup.js';
 import { loadFontStyle } from '@/utility/load-font.js';
 import { applyTextAutospacePreference } from '@/utility/text-autospace.js';
 import { checkPreferencesBackupSuggestion } from '@/preferences/backup-suggestion.js';
@@ -47,7 +48,10 @@ import { $i } from '@/i.js';
 import { launchPlugins } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
 
-export async function common(createVue: () => Promise<App<Element>>) {
+export async function common(
+	createVue: () => Promise<App<Element>>,
+	options?: { shouldAwaitBootSettledForSplash?: () => boolean },
+) {
 	markBootPhase('start');
 	console.info(`Misskey v${version}`);
 	initPwaInstallCapture();
@@ -449,10 +453,31 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	window.onerror = null;
 	window.onunhandledrejection = null;
 
-	removeSplash();
-	markBootPhase('splash_dismiss');
+	scheduleSplashHandoff({
+		awaitBootSettled: options?.shouldAwaitBootSettledForSplash?.() ?? false,
+		isBootSettled: isFrontendBootSettled,
+		onBootSettled: onFrontendBootSettled,
+		onDismiss: () => {
+			removeSplash();
+			markBootPhase('splash_dismiss');
+		},
+	});
 
 	const initializeExtras = () => {
+		if (!window.document.querySelector('meta[name="mk-sw-shell"]') && 'serviceWorker' in navigator) {
+			enqueueFrontendWarmup({
+				id: 'boot:sw-shell-warm',
+				group: 'boot:extras',
+				lane: 'idle',
+				priority: 3,
+				mode: 'once',
+				resource: 'network',
+				allowOnSaveData: false,
+				run: async () => {
+					await requestSwBootShellWarmup();
+				},
+			});
+		}
 		if (shouldDeferInstanceFetch) {
 			enqueueFrontendWarmup({
 				id: 'boot:instance-meta',

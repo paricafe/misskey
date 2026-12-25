@@ -212,9 +212,9 @@ export function startPakkiBootTimelinePrefetch(opts: {
 	timelineSrc: string;
 	rawFilter: PakkiTimelineFilter;
 	claimPrefetch?: (key: string, signal: AbortSignal) => Promise<Misskey.entities.Note[] | null>;
-}): void {
+}): boolean {
 	const target = resolvePakkiBootTimelineTarget(opts);
-	if (!target) return;
+	if (!target) return false;
 	pakkiBootTimelinePrefetch.start({
 		key: target.key,
 		accountId: opts.accountId,
@@ -227,6 +227,7 @@ export function startPakkiBootTimelinePrefetch(opts: {
 			return await pakkiApi<Misskey.entities.Note[]>(target.endpoint, target.requestParams, signal);
 		},
 	});
+	return true;
 }
 
 function isBasicTimeline(value: string): value is BasicTimelineType {

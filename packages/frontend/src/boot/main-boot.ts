@@ -96,6 +96,7 @@ export async function mainBoot() {
 	const prefetched = prefetchLikelyBootChunks();
 
 	let bootedUiStyle = prefetched.predictedUi;
+	let didStartBootTimelinePrefetch = false;
 
 	const { mounted, isClientUpdated, lastVersion } = await common(async () => {
 		const searchParams = new URLSearchParams(window.location.search);
@@ -108,7 +109,7 @@ export async function mainBoot() {
 		});
 		bootedUiStyle = uiStyle;
 		if (uiStyle !== 'deck') {
-			startClassicBootTimelinePrefetch(window.location.pathname);
+			didStartBootTimelinePrefetch = startClassicBootTimelinePrefetch(window.location.pathname);
 		}
 		if (uiStyle === 'default' && window.innerWidth >= 1100) {
 			void import('@/ui/_common_/widgets.vue').catch(() => null);
@@ -144,6 +145,8 @@ export async function mainBoot() {
 
 		await timelineReady;
 		return createApp(rootComponent);
+	}, {
+		shouldAwaitBootSettledForSplash: () => didStartBootTimelinePrefetch,
 	});
 
 	if (!mounted) {
