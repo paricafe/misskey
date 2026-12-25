@@ -1,0 +1,58 @@
+packages/frontend/src/utility/boot-timeline-prefetch.ts
+  49f57275760cfaea 127,129,152
+packages/frontend-shared/js/splash-handoff.ts
+  49f57275760cfaea 1-106
+packages/frontend/test/unit/splash-handoff.test.ts
+  49f57275760cfaea 1-155
+packages/pakki/src/boot.tsx
+  49f57275760cfaea 27,46,48,541,545,560,692-700,709-722
+packages/frontend/src/boot/common.ts
+  49f57275760cfaea 17,42,51-54,456-464,467-480
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  49f57275760cfaea 215,217,230
+packages/frontend/src/boot/main-boot.ts
+  49f57275760cfaea 99,112,148-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "1863194e77d44cd3a2ae680e7da46ba069e312dc",
+  "prompts": {
+    "49f57275760cfaea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aaf2-c184-7cc0-a75b-3cd984af092d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 329,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/splash-handoff.test.ts": {
+          "accepted_lines": 155
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "accepted_lines": 29
+        },
+        "packages/frontend-shared/js/splash-handoff.ts": {
+          "accepted_lines": 106
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/boot.tsx": {
+          "accepted_lines": 29
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/utility/boot-timeline-prefetch.ts": {
+          "accepted_lines": 3
+        }
+      }
+    }
+  }
+}
