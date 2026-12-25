@@ -1,0 +1,320 @@
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  5c0a5a5b58e70c83 105-106,108-136,142-144,146-148,150-151,240-247,254,257,274,276-280
+  1d38addd1e8f64d1 29,137-141,145,149,341,461,612,1004,1325,1341,1343-1344,1349-1354,1364-1371,1442,1593,1615-1619,1625,1713,1891
+packages/frontend/test/unit/notifications-unread-sync.test.ts
+  5c0a5a5b58e70c83 321-368,425-429
+  1d38addd1e8f64d1 91-94,369-424
+packages/frontend-shared/js/bounded-incoming-buffer.ts
+  5c0a5a5b58e70c83 1-64
+packages/frontend/src/components/MkStreamingNotesTimeline.vue
+  5c0a5a5b58e70c83 70,133-134,355,423,430,501,504-506,509-519,557-562,570,575-576,636-641,645-648,650-652,659,663-670,683,867,892,948,962,995-998
+  1d38addd1e8f64d1 503
+packages/pakki/test/pakki-page-timeline.test.ts
+  1d38addd1e8f64d1 2142-2150
+  5c0a5a5b58e70c83 2117-2141,2151
+packages/frontend/src/composables/use-note-capture.ts
+  5c0a5a5b58e70c83 411-413,415-431,433-434,436-439,454,469,771-785,1056-1058,1064-1065,1070,1082,1109-1110
+  1d38addd1e8f64d1 414,432,435
+packages/frontend/src/utility/paginator.ts
+  5c0a5a5b58e70c83 1512
+packages/pakki/src/pages/user/PakkiUserTabs.ts
+  1d38addd1e8f64d1 52,66,324,395,432-437,440,446,473,495,529-534,537,546
+  5c0a5a5b58e70c83 26,355,438-439,441-445,447-458,460,462,478,535-536,538-545,547-553,555-559
+packages/frontend/test/unit/streaming-notes-timeline.test.ts
+  1d38addd1e8f64d1 1366-1431,1456,1459,1480-1481,1484,1487
+  5c0a5a5b58e70c83 9,18,1288-1365,1432-1455,1457-1458,1460-1479,1482-1483,1485-1486,1488-1492
+packages/pakki/src/pages/chat/PakkiChatRoomPage.ts
+  5c0a5a5b58e70c83 31,68,72,85-90,92-98,369-371,384-395,397,401-403,407,410,494,519,531,569,695
+  1d38addd1e8f64d1 6,79,83,91,292-295,372-383,413,854
+packages/frontend/src/components/MkStreamingNotificationsTimeline.vue
+  5c0a5a5b58e70c83 58,275-298,301-307,313,316-319,333-336,338-348,354,358-360,367-372,376-379,381-383,390-395,417,516-518,563,590-591,596,635-636
+  1d38addd1e8f64d1 337
+packages/frontend/src/utility/history-scroll-store.ts
+  5c0a5a5b58e70c83 37,42-43,198-269,275,288,290-294
+packages/frontend/test/unit/note-capture.test.ts
+  5c0a5a5b58e70c83 1005-1007,1020-1043,1048-1065,1070-1112
+  1d38addd1e8f64d1 1008-1019,1044-1047,1066-1069
+packages/frontend/src/di.ts
+  5c0a5a5b58e70c83 9,16
+packages/frontend/src/composables/use-note-view-cache.ts
+  5c0a5a5b58e70c83 8,10,12-104,106-110,112-141,144
+packages/pakki/src/pages/timeline/PakkiTimelinePage.ts
+  1d38addd1e8f64d1 1182,1194,1197-1206
+  5c0a5a5b58e70c83 44-50,1195-1196,1207-1208,1211,1213-1223
+packages/frontend/src/composables/use-note.ts
+  1d38addd1e8f64d1 211,226,363-365
+  5c0a5a5b58e70c83 94,107,212,220-222,227,348,367-369
+packages/frontend/test/unit/keep-alive-lifecycle.test.ts
+  5c0a5a5b58e70c83 62,64-65,68,1192-1229,1231-1257
+  1d38addd1e8f64d1 1230
+packages/pakki/src/pages/user/PakkiUserPage.ts
+  1d38addd1e8f64d1 16,52,419,447-448,451,457,459,461,463,474,596,646,693
+  5c0a5a5b58e70c83 37-40,431-446,449-450,452-456,458,460,462,464-467,475-478
+packages/pakki/src/pages/my/PakkiFavoritesPage.ts
+  5c0a5a5b58e70c83 16,118-120,122-126
+  1d38addd1e8f64d1 112-117,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "62700e5a27039666717c6183d066ef919a8e14e8",
+  "prompts": {
+    "1d38addd1e8f64d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aca2-b1ec-73d2-84b6-b42d5eb98522",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 520,
+      "total_deletions": 151,
+      "accepted_lines": 500,
+      "overriden_lines": 5,
+      "per_file_stats": {
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 50,
+          "deletions": 14,
+          "accepted_lines": 50
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 40,
+          "deletions": 3,
+          "accepted_lines": 40
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 12,
+          "deletions": 1,
+          "accepted_lines": 12,
+          "overriden_lines": 5
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 70,
+          "deletions": 37,
+          "accepted_lines": 62
+        },
+        "packages/pakki/src/pages/user/PakkiUserPage.ts": {
+          "additions": 15,
+          "deletions": 6,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/pages/chat/PakkiChatRoomPage.ts": {
+          "additions": 22,
+          "deletions": 30,
+          "accepted_lines": 22
+        },
+        "packages/pakki/src/composer/autocomplete.ts": {
+          "additions": 59,
+          "deletions": 31,
+          "accepted_lines": 57
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/composables/use-note.ts": {
+          "additions": 5,
+          "deletions": 1,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/pages/my/PakkiFavoritesPage.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "additions": 20,
+          "deletions": 1,
+          "accepted_lines": 20
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/streaming-notes-timeline.test.ts": {
+          "additions": 72,
+          "deletions": 6,
+          "accepted_lines": 72
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "packages/frontend/test/unit/autocomplete.test.ts": {
+          "additions": 49,
+          "deletions": 10,
+          "accepted_lines": 39
+        },
+        "packages/pakki/src/pages/user/PakkiUserTabs.ts": {
+          "additions": 22,
+          "accepted_lines": 22
+        },
+        "packages/frontend/test/unit/notifications-unread-sync.test.ts": {
+          "additions": 60,
+          "deletions": 1,
+          "accepted_lines": 60
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 3,
+          "deletions": 4,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/keep-alive-lifecycle.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        }
+      }
+    },
+    "5c0a5a5b58e70c83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ac8a-dbf7-7c90-afcb-8aea86a2b137",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1683,
+      "total_deletions": 327,
+      "accepted_lines": 1620,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 114,
+          "deletions": 54,
+          "accepted_lines": 85
+        },
+        "packages/pakki/src/pages/user/PakkiUserPage.ts": {
+          "additions": 44,
+          "deletions": 3,
+          "accepted_lines": 38
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 59,
+          "deletions": 2,
+          "accepted_lines": 58
+        },
+        "packages/pakki/src/pages/my/PakkiFavoritesPage.ts": {
+          "additions": 10,
+          "deletions": 5,
+          "accepted_lines": 9
+        },
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "additions": 89,
+          "accepted_lines": 88
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 57,
+          "deletions": 1,
+          "accepted_lines": 53
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 89,
+          "deletions": 42,
+          "accepted_lines": 88
+        },
+        "packages/frontend-shared/js/offthread-compute-client.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/composables/use-uploader.ts": {
+          "additions": 121,
+          "deletions": 58,
+          "accepted_lines": 121
+        },
+        "packages/frontend/test/unit/keep-alive-lifecycle.test.ts": {
+          "additions": 73,
+          "accepted_lines": 72
+        },
+        "packages/frontend/test/unit/autocomplete.test.ts": {
+          "additions": 8,
+          "deletions": 4,
+          "accepted_lines": 8
+        },
+        "packages/frontend/test/unit/notifications-unread-sync.test.ts": {
+          "additions": 53,
+          "accepted_lines": 53
+        },
+        "packages/frontend-shared/js/bounded-incoming-buffer.ts": {
+          "additions": 64,
+          "accepted_lines": 64
+        },
+        "packages/pakki/src/composer/PakkiAutocomplete.ts": {
+          "additions": 44,
+          "deletions": 6,
+          "accepted_lines": 44
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 24,
+          "deletions": 3,
+          "accepted_lines": 23
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "additions": 26,
+          "accepted_lines": 26
+        },
+        "packages/frontend/src/composables/use-note.ts": {
+          "additions": 13,
+          "deletions": 5,
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 64,
+          "deletions": 21,
+          "accepted_lines": 63
+        },
+        "packages/frontend/test/unit/streaming-notes-timeline.test.ts": {
+          "additions": 143,
+          "deletions": 1,
+          "accepted_lines": 137
+        },
+        "packages/pakki/src/pages/chat/PakkiChatRoomPage.ts": {
+          "additions": 43,
+          "deletions": 28,
+          "accepted_lines": 42
+        },
+        "packages/frontend/test/unit/drive-upload.test.ts": {
+          "additions": 192,
+          "deletions": 1,
+          "accepted_lines": 192
+        },
+        "packages/pakki/src/composer/autocomplete.ts": {
+          "additions": 65,
+          "deletions": 38,
+          "accepted_lines": 56
+        },
+        "packages/frontend/src/composables/use-note-view-cache.ts": {
+          "additions": 131,
+          "deletions": 10,
+          "accepted_lines": 131
+        },
+        "packages/frontend/src/di.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/user/PakkiUserTabs.ts": {
+          "additions": 47,
+          "deletions": 36,
+          "accepted_lines": 47
+        },
+        "packages/frontend/src/utility/history-scroll-store.ts": {
+          "additions": 82,
+          "deletions": 1,
+          "accepted_lines": 82
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 11,
+          "deletions": 6,
+          "accepted_lines": 11
+        }
+      }
+    }
+  }
+}
