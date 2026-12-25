@@ -415,8 +415,19 @@ const hideForFallback = ref(animationEnabled && !canOpenAnimation);
 
 const isZooming = ref(false);
 
-function clampZoomTransform(nextTransform: { x: number; y: number; scale: number }) {
-	if (mainEl.value == null || nextTransform.scale <= 1) {
+let activeGestureMainRect: DOMRect | null = null;
+
+function clampZoomTransform(nextTransform: { x: number; y: number; scale: number }, knownRect?: DOMRect | null) {
+	if (nextTransform.scale <= 1) {
+		return {
+			x: 0,
+			y: 0,
+			scale: nextTransform.scale,
+		};
+	}
+
+	const rect = knownRect ?? activeGestureMainRect ?? mainEl.value?.getBoundingClientRect() ?? null;
+	if (rect == null) {
 		return {
 			x: 0,
 			y: 0,
@@ -425,7 +436,6 @@ function clampZoomTransform(nextTransform: { x: number; y: number; scale: number
 	}
 
 	const panMargin = 24;
-	const rect = mainEl.value.getBoundingClientRect();
 	const minX = rect.width - rect.width * nextTransform.scale - panMargin;
 	const minY = rect.height - rect.height * nextTransform.scale - panMargin;
 	const maxX = panMargin;
@@ -443,8 +453,11 @@ function zoomInTo(x: number, y: number, factor = 1.1, withAnimation = false, cla
 
 	const newScale = transform.value.scale * factor;
 	isZooming.value = true;
+	if (isDragging) {
+		ensureInertiaLoop();
+	}
 
-	const rect = mainEl.value.getBoundingClientRect();
+	const rect = activeGestureMainRect ?? mainEl.value.getBoundingClientRect();
 	const offsetX = x - rect.left;
 	const offsetY = y - rect.top;
 
@@ -460,7 +473,7 @@ function zoomInTo(x: number, y: number, factor = 1.1, withAnimation = false, cla
 			x: newTranslationX,
 			y: newTranslationY,
 			scale: newScale,
-		})
+		}, rect)
 		: {
 			x: newTranslationX,
 			y: newTranslationY,
@@ -636,6 +649,7 @@ function isOutsideContent(x: number, y: number): boolean {
 
 function onPointerdown(ev: PointerEvent) {
 	if (mainEl.value == null) return;
+	activeGestureMainRect = mainEl.value.getBoundingClientRect();
 	pointerEventCache.set(ev.pointerId, ev);
 	mainEl.value.setPointerCapture(ev.pointerId);
 
@@ -652,6 +666,7 @@ function onPointerdown(ev: PointerEvent) {
 	lastX = ev.clientX;
 	lastY = ev.clientY;
 	pointerVec = { x: 0, y: 0 };
+	ensureInertiaLoop();
 	velocitySamples = [];
 	horizontalSwipeDelta = 0;
 	isVerticalSwiping = false;
@@ -766,6 +781,8 @@ function onPointerup(ev: PointerEvent) {
 			const shouldCloseByUpwardSwipe = totalSwipeY < -closeThreshold || (totalSwipeY < 0 && pointerVec.y < -MIN_VELOCITY_TO_SWIPE);
 			const shouldCloseByDownwardSwipe = totalSwipeY > closeThreshold || (totalSwipeY > 0 && pointerVec.y > MIN_VELOCITY_TO_SWIPE);
 			if (shouldCloseByUpwardSwipe || shouldCloseByDownwardSwipe) {
+				activeGestureMainRect = null;
+				stopInertia();
 				closeThis();
 				return;
 			}
@@ -791,14 +808,25 @@ function onPointerup(ev: PointerEvent) {
 	if (shouldCloseByPinch) {
 		// 閉じるアニメーション中は残った指の操作も終了済みとして扱う
 		pointerEventCache.clear();
+		activeGestureMainRect = null;
+		stopInertia();
 		closeThis();
 		return;
 	}
 
 	onZoomGestureEnd();
+	if (!isDragging && !hasInertiaVelocity()) {
+		stopInertia();
+	} else {
+		ensureInertiaLoop();
+	}
+	if (pointerEventCache.size === 0) {
+		activeGestureMainRect = null;
+	}
 }
 
 const doubleTapDetector = makeDoubleTapDetector((ev) => {
+	stopInertia();
 	pointerVec = { x: 0, y: 0 };
 
 	if (isZooming.value) {
@@ -811,6 +839,8 @@ const doubleTapDetector = makeDoubleTapDetector((ev) => {
 });
 
 function cancelPointerGesture() {
+	stopInertia();
+	activeGestureMainRect = null;
 	const wasVerticalSwiping = isVerticalSwiping;
 	const wasHorizontalSwiping = isHorizontalSwiping;
 	const wasPinching = pinchStartScale != null;
@@ -856,30 +886,55 @@ let rafHandle: ReturnType<typeof window['requestAnimationFrame']> | null = null;
 let latestInertiaTimeStamp = 0;
 const inertiaFactor = 0.9;
 
-function updateInertia(timeStamp: number) {
-	rafHandle = window.requestAnimationFrame(updateInertia);
-	const timeDelta = timeStamp - latestInertiaTimeStamp;
-	latestInertiaTimeStamp = timeStamp;
-	if (timeDelta > 100) return;
+function hasInertiaVelocity(): boolean {
+	return Math.abs(pointerVec.x) >= 0.01 || Math.abs(pointerVec.y) >= 0.01;
+}
 
-	if (isDragging) return;
-	if (!isZooming.value) return;
-	if (Math.abs(pointerVec.x) < 0.01 && Math.abs(pointerVec.y) < 0.01) return;
-	transform.value = clampZoomTransform({
-		x: transform.value.x + pointerVec.x * timeDelta,
-		y: transform.value.y + pointerVec.y * timeDelta,
-		scale: transform.value.scale,
-	});
-	pointerVec.x *= inertiaFactor ** (timeDelta / 16.67);
-	pointerVec.y *= inertiaFactor ** (timeDelta / 16.67);
+function stopInertia() {
+	if (rafHandle != null) {
+		window.cancelAnimationFrame(rafHandle);
+		rafHandle = null;
+	}
+	latestInertiaTimeStamp = 0;
+}
+
+function ensureInertiaLoop() {
+	if (rafHandle != null || !isZooming.value || (!isDragging && !hasInertiaVelocity())) return;
+	if (latestInertiaTimeStamp <= 0) {
+		latestInertiaTimeStamp = window.performance.now();
+	}
+	rafHandle = window.requestAnimationFrame(updateInertia);
+}
+
+function updateInertia(timeStamp: number) {
+	rafHandle = null;
+	if (!isZooming.value || (!isDragging && !hasInertiaVelocity())) {
+		latestInertiaTimeStamp = 0;
+		return;
+	}
+	const prevTimeStamp = latestInertiaTimeStamp;
+	latestInertiaTimeStamp = timeStamp;
+	const timeDelta = prevTimeStamp > 0 ? timeStamp - prevTimeStamp : 0;
+	if (!isDragging && timeDelta > 0 && timeDelta <= 100) {
+		transform.value = clampZoomTransform({
+			x: transform.value.x + pointerVec.x * timeDelta,
+			y: transform.value.y + pointerVec.y * timeDelta,
+			scale: transform.value.scale,
+		});
+		pointerVec.x *= inertiaFactor ** (timeDelta / 16.67);
+		pointerVec.y *= inertiaFactor ** (timeDelta / 16.67);
+	}
+	if (isZooming.value && (isDragging || hasInertiaVelocity())) {
+		rafHandle = window.requestAnimationFrame(updateInertia);
+	} else {
+		latestInertiaTimeStamp = 0;
+	}
 }
 
 watch(isZooming, () => {
 	pointerVec = { x: 0, y: 0 };
-	if (isZooming.value) {
-		rafHandle = window.requestAnimationFrame(updateInertia);
-	} else {
-		if (rafHandle != null) window.cancelAnimationFrame(rafHandle);
+	if (!isZooming.value) {
+		stopInertia();
 	}
 });
 
@@ -1038,6 +1093,8 @@ function onActive() {
 }
 
 function onDeactive() {
+	stopInertia();
+	activeGestureMainRect = null;
 	if (isZooming.value) {
 		isZooming.value = false;
 		resetToNeutral(animationEnabled);
@@ -1048,9 +1105,8 @@ function onDeactive() {
 }
 
 onBeforeUnmount(() => {
-	if (rafHandle) {
-		window.cancelAnimationFrame(rafHandle);
-	}
+	stopInertia();
+	activeGestureMainRect = null;
 });
 
 defineExpose({
@@ -1263,28 +1319,30 @@ defineExpose({
 
 .footer {
 	position: absolute;
-	bottom: v-bind("-footerSize + 'px'");
+	bottom: 0;
 	left: 0;
 	right: 0;
 	height: v-bind("footerSize + 'px'");
 	opacity: 0;
-	transition: opacity 200ms ease, bottom 200ms ease;
+	transform: translate3d(0, 100%, 0);
+	transition: opacity 200ms ease, transform 200ms ease;
 }
 .footer.infoShowing {
-	bottom: 0px;
+	transform: translate3d(0, 0, 0);
 	opacity: 1;
 }
 .header {
 	position: absolute;
-	top: v-bind("-headerSize + 'px'");
+	top: 0;
 	left: 0;
 	right: 0;
 	height: v-bind("headerSize + 'px'");
 	opacity: 0;
-	transition: opacity 200ms ease, top 200ms ease;
+	transform: translate3d(0, -100%, 0);
+	transition: opacity 200ms ease, transform 200ms ease;
 }
 .header.infoShowing {
-	top: 0px;
+	transform: translate3d(0, 0, 0);
 	opacity: 1;
 }
 

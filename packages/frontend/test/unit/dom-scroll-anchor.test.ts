@@ -278,4 +278,50 @@ describe('dom-scroll-anchor', () => {
 		prependedOffset = 292;
 		expect(computeAnchorScrollDelta(opts, quoteAnchor)).toBe(80);
 	});
+
+	test('reuses containerMetrics and measured parent item rects without redundant DOM reads', () => {
+		const container = window.document.createElement('div');
+		Object.defineProperty(container, 'clientTop', { value: 0 });
+		Object.defineProperty(container, 'clientHeight', { value: 600 });
+		const containerRectSpy = vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 360, 600));
+
+		const root = window.document.createElement('div');
+		const row = window.document.createElement('div');
+		row.setAttribute('data-virtual-item', 'row-1');
+		row.setAttribute('data-scroll-anchor', 'row-1');
+		const child = window.document.createElement('div');
+		child.setAttribute('data-scroll-anchor', 'media-1');
+		row.appendChild(child);
+		root.appendChild(row);
+		container.appendChild(root);
+		window.document.body.appendChild(container);
+		cleanupNodes.push(container);
+
+		let childTop = 140;
+		const rowRectSpy = vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 100, 360, 240));
+		vi.spyOn(child, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, childTop, 360, 120));
+
+		const captured = captureVirtualSubAnchor({
+			container,
+			root,
+			stickyInsetStart: 0,
+			containerMetrics: { rawStart: 0, height: 600 },
+		});
+		expect(captured).toEqual({ itemId: 'row-1', anchorId: 'media-1', withinItemOffset: 40 });
+		expect(containerRectSpy).not.toHaveBeenCalled();
+		expect(rowRectSpy).toHaveBeenCalledTimes(1);
+
+		childTop = 165;
+		const rootQuerySpy = vi.spyOn(root, 'querySelectorAll');
+		const delta = computeVirtualSubAnchorDelta({
+			container,
+			root,
+			stickyInsetStart: 0,
+			containerMetrics: { rawStart: 0, height: 600 },
+			itemElement: row,
+		}, captured);
+		expect(delta).toBe(25);
+		expect(rootQuerySpy).not.toHaveBeenCalled();
+		expect(containerRectSpy).not.toHaveBeenCalled();
+	});
 });

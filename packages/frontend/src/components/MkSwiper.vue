@@ -64,6 +64,15 @@ const isSwipingForClass = ref(false);
 let swipeAborted = false;
 let swipeDirectionLocked: 'horizontal' | 'vertical' | null = null;
 let swipingClassResetTimer: number | null = null;
+let checkedSwipeTarget: EventTarget | null = null;
+let checkedSwipeBlocked = false;
+
+function isSwipeBlockedTarget(target: EventTarget | null): boolean {
+	if (target === checkedSwipeTarget) return checkedSwipeBlocked;
+	checkedSwipeTarget = target;
+	checkedSwipeBlocked = target instanceof Element ? hasSomethingToDoWithXSwipe(target) : false;
+	return checkedSwipeBlocked;
+}
 
 function clearSwipingClassResetTimer() {
 	if (swipingClassResetTimer != null) {
@@ -77,6 +86,8 @@ function finishSwipeGesture(immediateClassReset: boolean) {
 	startScreenY = null;
 	swipeAborted = false;
 	swipeDirectionLocked = null;
+	checkedSwipeTarget = null;
+	checkedSwipeBlocked = false;
 	pullDistance.value = 0;
 	isSwiping.value = false;
 	clearSwipingClassResetTimer();
@@ -95,7 +106,13 @@ function touchStart(event: TouchEvent) {
 
 	if (event.touches.length !== 1) return;
 
-	if (hasSomethingToDoWithXSwipe(event.target as HTMLElement)) return;
+	checkedSwipeTarget = null;
+	checkedSwipeBlocked = false;
+	if (isSwipeBlockedTarget(event.target)) {
+		checkedSwipeTarget = null;
+		checkedSwipeBlocked = false;
+		return;
+	}
 
 	startScreenX = event.touches[0].screenX;
 	startScreenY = event.touches[0].screenY;
@@ -111,7 +128,7 @@ function touchMove(event: TouchEvent) {
 
 	if (swipeAborted) return;
 
-	if (hasSomethingToDoWithXSwipe(event.target as HTMLElement)) return;
+	if (isSwipeBlockedTarget(event.target)) return;
 
 	let distanceX = event.touches[0].screenX - startScreenX;
 	let distanceY = event.touches[0].screenY - startScreenY;
@@ -173,7 +190,7 @@ function touchEnd(event: TouchEvent) {
 		return;
 	}
 
-	if (hasSomethingToDoWithXSwipe(event.target as HTMLElement)) {
+	if (isSwipeBlockedTarget(event.target)) {
 		finishSwipeGesture(false);
 		return;
 	}
@@ -209,9 +226,10 @@ onBeforeUnmount(() => {
 	finishSwipeGesture(true);
 });
 
-function hasSomethingToDoWithXSwipe(el: HTMLElement) {
-	if (['INPUT', 'TEXTAREA'].includes(el.tagName)) return true;
-	if (el.isContentEditable) return true;
+function hasSomethingToDoWithXSwipe(el: Element): boolean {
+	const tag = el.tagName.toUpperCase();
+	if (tag === 'INPUT' || tag === 'TEXTAREA') return true;
+	if (el instanceof HTMLElement && el.isContentEditable) return true;
 	if (el.scrollWidth > el.clientWidth) return true;
 
 	const style = window.getComputedStyle(el);

@@ -130,6 +130,13 @@ export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): { f
 		opts: PerformanceObserverInit,
 		handler: (entries: PerformanceEntryList) => void,
 	): boolean => {
+		if (
+			typeof opts.type === 'string'
+			&& Array.isArray(PerformanceObserver.supportedEntryTypes)
+			&& !PerformanceObserver.supportedEntryTypes.includes(opts.type)
+		) {
+			return false;
+		}
 		try {
 			const po = new PerformanceObserver((list) => {
 				handler(list.getEntries());

@@ -16,7 +16,12 @@ import { mountPakkiOverlay } from '../src/overlays/PakkiOverlayHost.js';
 import { acquirePakkiFocusTrap, subscribePakkiShortcuts } from '../src/overlays/overlay-stack.js';
 import { handleOverlayBack } from '../src/runtime/overlay-history.js';
 import { rememberPakkiAnchor } from '../src/overlays/popup-anchor.js';
-import { followComposeViewport, installPakkiGlobalViewportGuard } from '../src/overlays/compose-viewport.js';
+import {
+	acquirePakkiOverlayViewport,
+	followComposeViewport,
+	installPakkiGlobalViewportGuard,
+	resetPakkiOverlayViewportForTest,
+} from '../src/overlays/compose-viewport.js';
 import { schedulePakkiEnterFrame } from '../src/core/pakki-motion.js';
 import iconStyles from '../src/overlays/pakki-system-icon.module.scss';
 import modalStyles from '../src/overlays/pakki-overlays.module.scss';
@@ -2194,5 +2199,52 @@ describe('Batch 1.2 overlay React components', () => {
 		});
 		expect(imageCenter).toHaveBeenCalledTimes(1);
 		expect(selectionCenter).toHaveBeenCalledTimes(1);
+	});
+
+	it('cancels pending global focusin rAF when a viewport lease registers synchronously', () => {
+		resetPakkiOverlayViewportForTest();
+		let now = 0;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => now);
+		let nextId = 1;
+		const rafQueue = new Map<number, FrameRequestCallback>();
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			const id = nextId++;
+			rafQueue.set(id, cb);
+			return id;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+			rafQueue.delete(id);
+		});
+
+		const releaseGuard = installPakkiGlobalViewportGuard();
+		const input = window.document.createElement('input');
+		window.document.body.appendChild(input);
+		const onViewport = vi.fn();
+		let releaseLease = () => {};
+		try {
+			input.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+			expect(rafQueue.size).toBe(1);
+			releaseLease = acquirePakkiOverlayViewport(window.document.body, { onViewport });
+			expect(rafQueue.size).toBe(1);
+			onViewport.mockClear();
+
+			now += 16;
+			const frame1 = [...rafQueue.values()];
+			rafQueue.clear();
+			for (const cb of frame1) cb(now);
+			expect(onViewport).toHaveBeenCalledTimes(1);
+			expect(rafQueue.size).toBe(1);
+
+			now += 16;
+			const frame2 = [...rafQueue.values()];
+			rafQueue.clear();
+			for (const cb of frame2) cb(now);
+			expect(onViewport).toHaveBeenCalledTimes(2);
+		} finally {
+			releaseLease();
+			releaseGuard();
+			input.remove();
+			resetPakkiOverlayViewportForTest();
+		}
 	});
 });

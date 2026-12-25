@@ -71,10 +71,10 @@ function resolveAncestorOverlayZIndex(startEl: HTMLElement | null): number | nul
 	return maxZ;
 }
 
-function isVisibleElement(el: Element): el is HTMLElement {
-	if (!el.isConnected) return false;
+function readVisibleElementRect(el: Element): DOMRect | null {
+	if (!el.isConnected) return null;
 	const rect = el.getBoundingClientRect();
-	return rect.width > 0 && rect.height > 0;
+	return rect.width > 0 && rect.height > 0 ? rect : null;
 }
 
 export function resolveFixedContainingBlock(host: HTMLElement | null): HTMLElement | null {
@@ -187,8 +187,8 @@ export function measurePopoverSafeArea(anchorEl: HTMLElement | null, padding = 8
 
 	const topSelectors = '[data-pakki-topbar="true"], [data-pakki-sticky-header="true"], [data-pakki-react-route] ._pageScrollable > div > [data-sticky-container-header]';
 	for (const el of window.document.querySelectorAll(topSelectors)) {
-		if (!isVisibleElement(el)) continue;
-		const r = el.getBoundingClientRect();
+		const r = readVisibleElementRect(el);
+		if (!r) continue;
 		if (r.top < vh * 0.45 && r.bottom > safeTop && r.bottom < vh * 0.6) {
 			safeTop = Math.max(safeTop, Math.ceil(r.bottom) + 8);
 		}
@@ -196,8 +196,8 @@ export function measurePopoverSafeArea(anchorEl: HTMLElement | null, padding = 8
 
 	const bottomSelectors = '[data-pakki-mobile-dock="true"], [data-pakki-sticky-footer="true"], [data-pakki-react-route] ._pageScrollable > div > [data-sticky-container-footer]';
 	for (const el of window.document.querySelectorAll(bottomSelectors)) {
-		if (!isVisibleElement(el)) continue;
-		const r = el.getBoundingClientRect();
+		const r = readVisibleElementRect(el);
+		if (!r) continue;
 		if (r.top > vh * 0.45 && r.top < safeBottom) {
 			safeBottom = Math.min(safeBottom, Math.floor(r.top) - 10);
 		}
@@ -205,8 +205,8 @@ export function measurePopoverSafeArea(anchorEl: HTMLElement | null, padding = 8
 
 	let fabRect: PopoverSafeArea['fabRect'] = null;
 	for (const el of window.document.querySelectorAll('[data-pakki-mobile-fab="true"]')) {
-		if (!isVisibleElement(el)) continue;
-		const r = el.getBoundingClientRect();
+		const r = readVisibleElementRect(el);
+		if (!r) continue;
 		fabRect = {
 			left: r.left,
 			top: r.top,
@@ -356,6 +356,7 @@ export function resetPopoverDom(
 		borderEl.style.height = '';
 		borderEl.style.transform = '';
 		borderEl.style.borderRadius = '';
+		borderEl.style.removeProperty('--morph-surface');
 	}
 }
 
@@ -403,17 +404,18 @@ export function applyPopoverDomBox(opts: {
 		? ''
 		: `inset(${geom.inT.toFixed(2)}px ${geom.inR.toFixed(2)}px ${geom.inB.toFixed(2)}px ${geom.inL.toFixed(2)}px round calc(${curRadiusPx.toFixed(2)}px * var(--pakki-clip-radius-ratio, 1)))`;
 	// Switch the mask and static corners together, even before React commits the new phase.
+	const layerRadius = clearClip ? '' : '0px';
 	for (const layer of [surfaceEl, clipEl]) {
 		if (!layer) continue;
-		layer.style.borderRadius = clearClip ? '' : '0px';
-		layer.style.clipPath = clipCss;
+		if (layer.style.borderRadius !== layerRadius) layer.style.borderRadius = layerRadius;
+		if (layer.style.clipPath !== clipCss) layer.style.clipPath = clipCss;
 	}
 	if (borderEl) {
 		// Scale only the outline. Compensate each axis to preserve the corner proportions.
 		const sx = curBox.width / targetBox.width;
 		const sy = curBox.height / targetBox.height;
-		borderEl.style.width = widthPx;
-		borderEl.style.height = heightPx;
+		if (borderEl.style.width !== widthPx) borderEl.style.width = widthPx;
+		if (borderEl.style.height !== heightPx) borderEl.style.height = heightPx;
 		borderEl.style.transform = `translate3d(${geom.inL.toFixed(2)}px, ${geom.inT.toFixed(2)}px, 0) scale(${sx}, ${sy})`;
 		borderEl.style.borderRadius = `${curRadiusPx / sx}px / ${curRadiusPx / sy}px`;
 	}

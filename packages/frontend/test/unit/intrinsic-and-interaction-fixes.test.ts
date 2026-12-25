@@ -298,4 +298,82 @@ describe('PR-6 intrinsic sizing and targeted interaction fixes', () => {
 		expect(currentScrollTop).toBe(210);
 		app.unmount();
 	});
+
+	test('MkSwiper blocks horizontal swipe on SVG descendants of absolute containers and clears blocked target cache', async () => {
+		const r = prefer.r as Record<string, ReturnType<typeof ref> | undefined>;
+		const prevSwipeRef = r.enableHorizontalSwipe;
+		const prevAnimRef = r.animation;
+		r.enableHorizontalSwipe = ref(true);
+		r.animation = ref(false);
+		const host = window.document.createElement('div');
+		window.document.body.appendChild(host);
+		mountedHosts.push(host);
+
+		const currentTab = ref('a');
+		const tabs = [{ key: 'a', title: 'A' }, { key: 'b', title: 'B' }];
+		const app = createApp({
+			render: () => h(MkSwiper, {
+				tab: currentTab.value,
+				'onUpdate:tab': (v?: string) => {
+					if (v) currentTab.value = v;
+				},
+				tabs,
+			}, {
+				default: () => h('div', [
+					h('div', { style: { position: 'absolute' } }, [
+						h('svg', { 'data-testid': 'abs-svg' }, [
+							h('circle', { 'data-testid': 'abs-circle' }),
+						]),
+					]),
+					h('div', { 'data-testid': 'dynamic-target', style: { position: 'absolute' } }, 'item'),
+				]),
+			}),
+		});
+		app.mount(host);
+
+		const circle = host.querySelector('[data-testid="abs-circle"]')!;
+		const dynamicTarget = host.querySelector<HTMLElement>('[data-testid="dynamic-target"]')!;
+		expect(circle instanceof window.SVGElement).toBe(true);
+		expect(circle instanceof window.HTMLElement).toBe(false);
+
+		const dispatchTouch = (target: EventTarget, type: string, x: number, y: number, ended = false) => {
+			const ev = new window.Event(type, { bubbles: true }) as TouchEvent;
+			Object.defineProperty(ev, 'touches', { value: ended ? [] : [{ screenX: x, screenY: y }] });
+			Object.defineProperty(ev, 'changedTouches', { value: [{ screenX: x, screenY: y }] });
+			target.dispatchEvent(ev);
+		};
+
+		dispatchTouch(circle, 'touchstart', 200, 100);
+		dispatchTouch(circle, 'touchmove', 90, 100);
+		dispatchTouch(circle, 'touchend', 90, 100, true);
+		await nextTick();
+		expect(isHorizontalSwipeSwiping.value).toBe(false);
+		expect(currentTab.value).toBe('a');
+
+		const styleSpy = vi.spyOn(window, 'getComputedStyle');
+		dispatchTouch(dynamicTarget, 'touchstart', 200, 100);
+		dispatchTouch(dynamicTarget, 'touchend', 200, 100, true);
+
+		dynamicTarget.style.position = 'static';
+		styleSpy.mockClear();
+		dispatchTouch(dynamicTarget, 'touchstart', 200, 100);
+		const callsAfterStart = styleSpy.mock.calls.length;
+		expect(callsAfterStart).toBeGreaterThan(0);
+
+		dispatchTouch(dynamicTarget, 'touchmove', 160, 100);
+		dispatchTouch(dynamicTarget, 'touchmove', 130, 100);
+		dispatchTouch(dynamicTarget, 'touchmove', 100, 100);
+		expect(styleSpy.mock.calls.length).toBe(callsAfterStart);
+
+		dispatchTouch(dynamicTarget, 'touchend', 100, 100, true);
+		await nextTick();
+		expect(styleSpy.mock.calls.length).toBe(callsAfterStart);
+		expect(currentTab.value).toBe('b');
+
+		app.unmount();
+		if (prevSwipeRef) r.enableHorizontalSwipe = prevSwipeRef;
+		else delete r.enableHorizontalSwipe;
+		if (prevAnimRef) r.animation = prevAnimRef;
+		else delete r.animation;
+	});
 });

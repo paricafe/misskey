@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, h, nextTick, ref } from 'vue';
+import { createApp, h, nextTick, ref, vShow, withDirectives } from 'vue';
 import {
 	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
@@ -14,23 +14,66 @@ import {
 	measureEmojiGridMetrics,
 	resetKnownLoadedEmojiUrlsForTest,
 } from '@@/js/emoji-picker-viewport.js';
+import { preferReactive, preferState } from '../setup.unit.js';
 import MkCustomEmoji from '@/components/global/MkCustomEmoji.vue';
+import MkEmojiPicker from '@/components/MkEmojiPicker.vue';
 import MkEmojiPickerSection from '@/components/MkEmojiPicker.section.vue';
 import { DI } from '@/di.js';
-import { customEmojisMap } from '@/custom-emojis.js';
+import { customEmojis, customEmojisMap } from '@/custom-emojis.js';
+import { notifyClassicPickerClosed, notifyClassicPickerOpened } from '@/utility/emoji-warmup.js';
+import { buildRandomEmojiPool } from '@/utility/random-emoji-deck.js';
 
-vi.mock('@/custom-emojis.js', async () => {
-	const { shallowReactive, ref } = await import('vue');
+vi.mock('@/utility/random-emoji-deck.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/utility/random-emoji-deck.js')>();
 	return {
+		...actual,
+		buildRandomEmojiPool: vi.fn(actual.buildRandomEmojiPool),
+	};
+});
+vi.mock('@/custom-emojis.js', async () => {
+	const { shallowReactive, shallowRef, ref } = await import('vue');
+	return {
+		customEmojis: shallowRef([]),
 		customEmojisMap: shallowReactive(new Map()),
 		customEmojiNamesByCategory: ref(new Map()),
+		customEmojiFolderRoot: ref({ value: '', category: '', children: [] }),
+		customEmojisReady: Promise.resolve(),
+		ensureCustomEmojisCatalog: vi.fn(async () => {}),
+	};
+});
+vi.mock('@/router.js', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/store.js', async () => {
+	const { ref } = await import('vue');
+	return {
+		store: {
+			s: { recentlyUsedEmojis: [] },
+			r: {
+				recentlyUsedEmojis: ref([]),
+				additionalUnicodeEmojiIndexes: ref([]),
+			},
+		},
 	};
 });
 vi.mock('@/components/MkCustomEmojiDetailedDialog.vue', () => ({ default: {} }));
 vi.mock('@/os.js', () => ({}));
 vi.mock('@/utility/emoji-palette.js', () => ({ addToEmojiPalette: vi.fn() }));
 vi.mock('@/i.js', () => ({ $i: null }));
-vi.mock('@/i18n.js', () => ({ i18n: { ts: { other: 'Other' } } }));
+vi.mock('@/i18n.js', () => ({
+	updateI18n: vi.fn(),
+	i18n: {
+		ts: {
+			other: 'Other',
+			search: 'Search',
+			goBack: 'Back',
+			more: 'More',
+			recentUsed: 'Recent',
+			customEmojis: 'Custom',
+			emoji: 'Emoji',
+			settings: 'Settings',
+			_emojiPalette: { showRandomEmojis: 'Random' },
+		},
+	},
+}));
 vi.mock('@/utility/media-proxy.js', () => ({
 	getProxiedImageUrl: (url: string) => url,
 	getStaticImageUrl: (url: string) => url,
@@ -44,7 +87,9 @@ function mountApp(rootComp: Parameters<typeof createApp>[0], setupProvide?: (app
 	document.body.appendChild(root);
 	const app = createApp(rootComp);
 	app.directive('panel', {});
+	app.directive('tooltip', {});
 	app.component('MkCustomEmoji', MkCustomEmoji);
+	app.component('MkEmoji', { props: ['emoji'], template: '<span>{{ emoji }}</span>' });
 	setupProvide?.(app);
 	app.mount(root);
 	apps.push(app);
@@ -53,14 +98,19 @@ function mountApp(rootComp: Parameters<typeof createApp>[0], setupProvide?: (app
 }
 
 beforeEach(() => {
+	customEmojis.value = [];
 	customEmojisMap.clear();
 	resetKnownLoadedEmojiUrlsForTest();
 });
 
 afterEach(() => {
+	notifyClassicPickerClosed({ superseded: false });
+	customEmojis.value = [];
+	customEmojisMap.clear();
 	for (const app of apps.splice(0)) app.unmount();
 	for (const el of containers.splice(0)) el.remove();
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
@@ -334,5 +384,140 @@ describe('Classic emoji picker viewport components', () => {
 		expect(mid.startIndex).toBe(492);
 		expect(mid.endIndex).toBe(518);
 		expect(mid.leadingSpacerPx + (mid.endIndex - mid.startIndex) * 36 + mid.trailingSpacerPx).toBe(800 * 36);
+	});
+
+	test('re-measures random track clientWidth after v-show unhide on reopen without rebuilding locked batch', async () => {
+		class NoopIO {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		}
+		class NoopRO {
+			observe() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('IntersectionObserver', NoopIO);
+		vi.stubGlobal('ResizeObserver', NoopRO);
+
+		const prevState = {
+			emojiPickerScale: preferState.emojiPickerScale,
+			emojiPickerWidth: preferState.emojiPickerWidth,
+			emojiPickerHeight: preferState.emojiPickerHeight,
+			emojiPickerShowRandom: preferState.emojiPickerShowRandom,
+			emojiPalettes: preferState.emojiPalettes,
+			emojiPaletteForReaction: preferState.emojiPaletteForReaction,
+			emojiPaletteForMain: preferState.emojiPaletteForMain,
+		};
+		const prevReactive = {
+			emojiPickerScale: preferReactive.emojiPickerScale,
+			emojiPickerWidth: preferReactive.emojiPickerWidth,
+			emojiPickerHeight: preferReactive.emojiPickerHeight,
+			emojiPickerShowRandom: preferReactive.emojiPickerShowRandom,
+		};
+
+		preferState.emojiPickerScale = 1;
+		preferState.emojiPickerWidth = 2;
+		preferState.emojiPickerHeight = 2;
+		preferState.emojiPickerShowRandom = true;
+		preferState.emojiPalettes = [{ id: 'default', emojis: [] }];
+		preferState.emojiPaletteForReaction = null;
+		preferState.emojiPaletteForMain = null;
+		preferReactive.emojiPickerScale = ref(1);
+		preferReactive.emojiPickerWidth = ref(2);
+		preferReactive.emojiPickerHeight = ref(2);
+		preferReactive.emojiPickerShowRandom = ref(true);
+
+		const list = Array.from({ length: 40 }, (_, i) => {
+			const emoji = { name: `reopen_${i}`, aliases: [], category: null, url: `https://example.com/reopen_${i}.webp` };
+			customEmojisMap.set(emoji.name, emoji);
+			return emoji;
+		});
+		customEmojis.value = list;
+
+		let trackWidth = 288;
+		const origClientWidth = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'clientWidth')!;
+		vi.spyOn(window.HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+			if (this.classList.contains('random-track')) {
+				let cur: HTMLElement | null = this;
+				while (cur) {
+					if (cur.style.display === 'none') return 0;
+					cur = cur.parentElement;
+				}
+				return trackWidth;
+			}
+			return origClientWidth.get ? origClientWidth.get.call(this) : 0;
+		});
+
+		const poolSpy = vi.mocked(buildRandomEmojiPool);
+		poolSpy.mockClear();
+
+		const active = ref(false);
+		const visible = ref(false);
+		const pickerRef = ref<{ reset: () => void; trimOnClose: () => void } | null>(null);
+
+		try {
+			const { root } = mountApp({
+				render: () => withDirectives(
+					h('div', [h(MkEmojiPicker, { ref: pickerRef, active: active.value })]),
+					[[vShow, visible.value]],
+				),
+			});
+			await nextTick();
+
+			const countRandomItems = () => root.querySelectorAll('.random-track .random-item').length;
+
+			notifyClassicPickerOpened();
+			active.value = true;
+			await nextTick();
+			visible.value = true;
+			await nextTick();
+			pickerRef.value?.reset();
+			await nextTick();
+			expect(countRandomItems()).toBe(16);
+			const callsAfterFirstOpen = poolSpy.mock.calls.length;
+			expect(callsAfterFirstOpen).toBe(1);
+
+			active.value = false;
+			visible.value = false;
+			pickerRef.value?.trimOnClose();
+			notifyClassicPickerClosed({ superseded: false });
+			await nextTick();
+
+			notifyClassicPickerOpened();
+			active.value = true;
+			await nextTick();
+			visible.value = true;
+			await nextTick();
+			pickerRef.value?.reset();
+			await nextTick();
+			expect(countRandomItems()).toBe(16);
+			expect(poolSpy.mock.calls.length).toBe(callsAfterFirstOpen + 1);
+
+			active.value = false;
+			visible.value = false;
+			pickerRef.value?.trimOnClose();
+			notifyClassicPickerClosed({ superseded: false });
+			await nextTick();
+
+			trackWidth = 360;
+			notifyClassicPickerOpened();
+			active.value = true;
+			await nextTick();
+			visible.value = true;
+			await nextTick();
+			pickerRef.value?.reset();
+			await nextTick();
+			expect(countRandomItems()).toBe(18);
+			expect(poolSpy.mock.calls.length).toBe(callsAfterFirstOpen + 2);
+		} finally {
+			for (const [k, v] of Object.entries(prevState)) {
+				if (v === undefined) delete preferState[k];
+				else preferState[k] = v;
+			}
+			for (const [k, v] of Object.entries(prevReactive)) {
+				if (v === undefined) delete preferReactive[k];
+				else preferReactive[k] = v;
+			}
+		}
 	});
 });

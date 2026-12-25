@@ -329,4 +329,87 @@ describe('Lightbox background taps', () => {
 		expect(view.emitted('close')).toHaveLength(1);
 	});
 
+	test('skips idle inertia rAF while zoomed stationary, cancels on stationary release, and preserves flick trajectory', async () => {
+		let now = 100;
+		vi.spyOn(performance, 'now').mockImplementation(() => now);
+		let nextId = 1;
+		const rafQueue = new Map<number, FrameRequestCallback>();
+		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			const id = nextId++;
+			rafQueue.set(id, cb);
+			return id;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+			rafQueue.delete(id);
+		});
+
+		const timedPointer = (target: Element, type: string, x: number, y: number, timeStamp: number) => {
+			const ev = new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'touch' });
+			Object.defineProperty(ev, 'timeStamp', { value: timeStamp });
+			return fireEvent(target, ev);
+		};
+
+		const view = setup();
+		await fireEvent.wheel(view.main, { deltaY: -1, clientX: 200, clientY: 200 });
+		await nextTick();
+		expect(rafSpy).not.toHaveBeenCalled();
+
+		await timedPointer(view.main, 'pointerdown', 200, 200, 50);
+		expect(rafQueue.size).toBe(1);
+		await timedPointer(view.main, 'pointerup', 200, 200, 60);
+		expect(rafQueue.size).toBe(0);
+
+		cleanup();
+		const flickView = setup();
+		const getTimeSpy = vi.spyOn(Date.prototype, 'getTime');
+		getTimeSpy.mockReturnValue(1000);
+		await touchstart(flickView.main, 200, 200);
+		getTimeSpy.mockReturnValue(1100);
+		await touchstart(flickView.main, 200, 200);
+		expect(flickView.transformer.style.transform).toContain('scale(2)');
+		getTimeSpy.mockRestore();
+
+		const flushRafAt = (timeStamp: number) => {
+			const pending = [...rafQueue.values()];
+			rafQueue.clear();
+			for (const cb of pending) cb(timeStamp);
+		};
+		const readTranslateX = () => {
+			const match = flickView.transformer.style.transform.match(/translate\(([-\d.]+)px,/);
+			return match ? Number(match[1]) : Number.NaN;
+		};
+
+		rafSpy.mockClear();
+		now = 86;
+		await timedPointer(flickView.main, 'pointerdown', 200, 200, 86);
+		expect(rafQueue.size).toBe(1);
+		flushRafAt(100);
+		expect(rafQueue.size).toBe(1);
+
+		await timedPointer(flickView.main, 'pointermove', 228, 200, 114);
+		now = 114;
+		await timedPointer(flickView.main, 'pointerup', 228, 200, 114);
+		expect(readTranslateX()).toBeCloseTo(-172, 2);
+		expect(rafQueue.size).toBe(1);
+
+		now = 116.67;
+		flushRafAt(116.67);
+		await nextTick();
+		expect(readTranslateX()).toBeCloseTo(-155.33, 2);
+
+		now = 133.34;
+		flushRafAt(133.34);
+		await nextTick();
+		expect(readTranslateX()).toBeCloseTo(-140.327, 2);
+
+		let frames = 2;
+		while (rafQueue.size > 0 && frames < 120) {
+			frames += 1;
+			now += 16.67;
+			flushRafAt(now);
+		}
+		expect(frames).toBeGreaterThan(2);
+		expect(frames).toBeLessThan(120);
+		expect(rafQueue.size).toBe(0);
+	});
 });

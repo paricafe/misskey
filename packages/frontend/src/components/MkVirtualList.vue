@@ -27,7 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup generic="T extends { id: string }">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
-import type { VirtualSubAnchor } from '@@/js/dom-scroll-anchor.js';
+import type { ContainerViewportMetrics, VirtualSubAnchor } from '@@/js/dom-scroll-anchor.js';
 import {
 	captureVirtualSubAnchor,
 	computeVirtualSubAnchorDelta,
@@ -183,6 +183,7 @@ const elements = new Map<string, HTMLElement>();
 const animations = new Map<HTMLElement, Animation>();
 const itemRefCallbacks = new Map<string, (el: Element | ComponentPublicInstance | null) => void>();
 const estimatedInScroll = new Set<string>();
+let recordedPrefixLimit = 0;
 const initialFlowUntil = new Map<string, number>();
 let initialFlowFrame: number | null = null;
 let initialFlowTick = 0;
@@ -238,13 +239,15 @@ function getItemRefCallback(id: string) {
 function recordEstimatedRange(limitIndex: number): void {
 	if (props.reversed || limitIndex <= 0) return;
 	const limit = Math.min(limitIndex, props.items.length);
-	for (let i = 0; i < limit; i++) {
+	if (limit <= recordedPrefixLimit) return;
+	for (let i = recordedPrefixLimit; i < limit; i++) {
 		const id = props.items[i]?.id;
 		if (id && !layout.hasMeasured(id)) {
 			estimatedInScroll.add(id);
 			initialFlowUntil.delete(id);
 		}
 	}
+	recordedPrefixLimit = limit;
 }
 
 function cancelInitialFlowFrame(): void {
@@ -266,7 +269,7 @@ function scheduleInitialFlowStep(): void {
 	});
 }
 
-function refreshSubAnchor(): void {
+function refreshSubAnchor(containerMetrics?: ContainerViewportMetrics | null): void {
 	if (props.reversed || !active || !rootEl.value || isAnchoringSuppressed() || viewport.value.top <= 0) {
 		lastSubAnchor = null;
 		return;
@@ -280,6 +283,7 @@ function refreshSubAnchor(): void {
 		container: scrollContainer,
 		root: rootEl.value,
 		stickyInsetStart: stickyTop,
+		containerMetrics,
 	});
 }
 
@@ -307,9 +311,13 @@ function updateViewport(knownRootRect?: DOMRect) {
 	const rect = knownRootRect ?? rootEl.value.getBoundingClientRect();
 	if (rect.width === 0 && rect.height === 0) return;
 	const top = rect.top;
-	const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top + scrollContainer.clientTop : 0;
+	const containerRect = scrollContainer ? scrollContainer.getBoundingClientRect() : null;
+	const containerTop = scrollContainer && containerRect ? containerRect.top + scrollContainer.clientTop : 0;
 	const nextTop = containerTop - top;
 	const nextHeight = scrollContainer?.clientHeight ?? window.innerHeight;
+	const containerMetrics: ContainerViewportMetrics | null = scrollContainer && containerRect
+		? { rawStart: containerTop, height: scrollContainer.clientHeight || containerRect.height }
+		: null;
 	if (!props.reversed) {
 		const curScrollTop = scrollContainer != null ? scrollContainer.scrollTop : window.scrollY;
 		lastListOffsetTop = curScrollTop - nextTop;
@@ -342,7 +350,7 @@ function updateViewport(knownRootRect?: DOMRect) {
 		lastViewportTime = now;
 		viewport.value = { top: nextTop, height: nextHeight };
 	}
-	refreshSubAnchor();
+	refreshSubAnchor(containerMetrics);
 }
 
 function scheduleViewport() {
@@ -502,16 +510,22 @@ watch(() => props.items, (items, previous = []) => {
 		pendingDeactivatedScrollDelta = 0;
 		pendingActiveScrollDelta = 0;
 		estimatedInScroll.clear();
+		recordedPrefixLimit = 0;
 		initialFlowUntil.clear();
 		lastSubAnchor = null;
 		preClampViewportTop = null;
 		lastListOffsetTop = null;
 	}
 	const ids = new Array<string>(items.length);
+	const minLen = Math.min(items.length, previous.length);
+	let firstDiff = minLen;
 	let sameIds = items.length === previous.length && (items.length > 0 || listRevision.value > 0);
 	for (let i = 0; i < items.length; i++) {
 		const id = items[i].id;
 		ids[i] = id;
+		if (i < minLen && firstDiff === minLen && previous[i]?.id !== id) {
+			firstDiff = i;
+		}
 		if (sameIds && previous[i]?.id !== id) {
 			sameIds = false;
 		}
@@ -531,6 +545,7 @@ watch(() => props.items, (items, previous = []) => {
 					container: scrollContainer,
 					root: rootEl.value,
 					stickyInsetStart: stickyTop,
+					itemElement: elements.get(capturedSub.itemId) ?? null,
 				}, capturedSub);
 				if (subDelta !== 0) {
 					const ownerEl = elements.get(capturedSub.itemId);
@@ -546,6 +561,8 @@ watch(() => props.items, (items, previous = []) => {
 		}
 		return;
 	}
+
+	recordedPrefixLimit = Math.min(recordedPrefixLimit, firstDiff);
 
 	if (itemRefCallbacks.size > items.length || estimatedInScroll.size > items.length) {
 		const activeIds = new Set(ids);
@@ -625,6 +642,7 @@ watch(() => props.items, (items, previous = []) => {
 				container: scrollContainer,
 				root: rootEl.value,
 				stickyInsetStart: stickyTop,
+				itemElement: elements.get(savedSubAnchor.itemId) ?? null,
 			}, savedSubAnchor);
 			if (subDelta !== 0) {
 				const ownerEl = elements.get(savedSubAnchor.itemId);

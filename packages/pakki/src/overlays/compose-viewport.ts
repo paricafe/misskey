@@ -421,6 +421,9 @@ function pickReferenceRoot(needProbeFallback: boolean): { root: HTMLElement | nu
 }
 
 function measureSharedOverlayViewport(): void {
+	if (sharedFrame != null && typeof window !== 'undefined') {
+		window.cancelAnimationFrame(sharedFrame);
+	}
 	sharedFrame = undefined;
 	if (typeof window === 'undefined') return;
 	if (
@@ -677,7 +680,7 @@ export function installPakkiGlobalViewportGuard(): () => void {
 		unbindGlobalSurfaceGuard = bindEditableSurfaceGuard(window.document.documentElement);
 	}
 	ensureGlobalViewportListeners();
-	measureSharedOverlayViewport();
+	flushSharedViewportMeasure();
 
 	let released = false;
 	return () => {
@@ -725,7 +728,7 @@ export function acquirePakkiOverlayViewport(
 
 	activeViewportLeases.add(lease);
 	ensureGlobalViewportListeners();
-	measureSharedOverlayViewport();
+	flushSharedViewportMeasure();
 
 	let released = false;
 	return () => {
@@ -737,7 +740,7 @@ export function acquirePakkiOverlayViewport(
 
 		if (activeViewportLeases.size > 0 || globalGuardCount > 0) {
 			checkFixedRootShift = true;
-			measureSharedOverlayViewport();
+			flushSharedViewportMeasure();
 			return;
 		}
 
@@ -748,7 +751,7 @@ export function acquirePakkiOverlayViewport(
 			anticipatedKeyboardUntil = 0;
 		}
 		checkFixedRootShift = true;
-		measureSharedOverlayViewport();
+		flushSharedViewportMeasure();
 		if (lastBackdropOffset > 0 || lastBackdropHeight > 0 || lastKeyboardInset > 0) {
 			watchUntil = Math.max(watchUntil, window.performance.now() + KEYBOARD_MOTION_MS);
 			scheduleSharedViewportMeasure();

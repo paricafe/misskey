@@ -374,22 +374,28 @@ function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number
 	const pair = cachedSwipePair;
 	const fromRatio = pair.fromKey === pair.toKey ? 1 : (1 - p);
 	if (pair.fromTitle.el) {
-		pair.fromTitle.el.style.display = '';
-		pair.fromTitle.el.style.transition = 'none';
-		pair.fromTitle.el.style.width = `${pair.fromTitle.fullWidth * fromRatio}px`;
-		pair.fromTitle.el.style.paddingLeft = `${pair.fromTitle.padLeft * fromRatio}px`;
+		const nextW = `${pair.fromTitle.fullWidth * fromRatio}px`;
+		const nextPad = `${pair.fromTitle.padLeft * fromRatio}px`;
+		if (pair.fromTitle.el.style.display !== '') pair.fromTitle.el.style.display = '';
+		if (pair.fromTitle.el.style.transition !== 'none') pair.fromTitle.el.style.transition = 'none';
+		if (pair.fromTitle.el.style.width !== nextW) pair.fromTitle.el.style.width = nextW;
+		if (pair.fromTitle.el.style.paddingLeft !== nextPad) pair.fromTitle.el.style.paddingLeft = nextPad;
 	}
 	if (pair.toTitle.el) {
-		pair.toTitle.el.style.display = '';
-		pair.toTitle.el.style.transition = 'none';
-		pair.toTitle.el.style.width = `${pair.toTitle.fullWidth * p}px`;
-		pair.toTitle.el.style.paddingLeft = `${pair.toTitle.padLeft * p}px`;
+		const nextW = `${pair.toTitle.fullWidth * p}px`;
+		const nextPad = `${pair.toTitle.padLeft * p}px`;
+		if (pair.toTitle.el.style.display !== '') pair.toTitle.el.style.display = '';
+		if (pair.toTitle.el.style.transition !== 'none') pair.toTitle.el.style.transition = 'none';
+		if (pair.toTitle.el.style.width !== nextW) pair.toTitle.el.style.width = nextW;
+		if (pair.toTitle.el.style.paddingLeft !== nextPad) pair.toTitle.el.style.paddingLeft = nextPad;
 	}
 
 	const left = pair.fromLeft + (pair.toLeft - pair.fromLeft) * p;
 	const width = pair.fromWidth + (pair.toWidth - pair.fromWidth) * p;
-	hl.style.left = `${left}px`;
-	hl.style.width = `${width}px`;
+	const nextLeft = `${left}px`;
+	const nextWidth = `${width}px`;
+	if (hl.style.left !== nextLeft) hl.style.left = nextLeft;
+	if (hl.style.width !== nextWidth) hl.style.width = nextWidth;
 }
 
 if (swipeHint) {

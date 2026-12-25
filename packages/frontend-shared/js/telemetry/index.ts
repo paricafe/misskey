@@ -130,6 +130,17 @@ function sendPayload(payload: TelemetryIngestPayload): void {
 	}
 }
 
+function flushCollectorsAndBuffer(): void {
+	if (!enabled) return;
+	for (const fn of collectorFlushers) {
+		try {
+			fn();
+		} catch {
+		}
+	}
+	flushBuffer();
+}
+
 function flushBuffer(): void {
 	if (!enabled || buffer.isEmpty) return;
 	const payloads = buffer.drainPayloads(buildContext());
@@ -289,9 +300,9 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		}, INITIAL_FLUSH_DELAY_MS);
 		flushIntervalId = window.setInterval(scheduleIdleFlush, FLUSH_INTERVAL_MS);
 		const onVisChange = () => {
-			if (window.document?.visibilityState === 'hidden') flushBuffer();
+			if (window.document?.visibilityState === 'hidden') flushCollectorsAndBuffer();
 		};
-		const onPageHide = () => flushBuffer();
+		const onPageHide = () => flushCollectorsAndBuffer();
 		window.document?.addEventListener('visibilitychange', onVisChange);
 		window.addEventListener('pagehide', onPageHide);
 		collectorCleanups.push(() => {
@@ -305,14 +316,7 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 
 export function disposeExperienceTelemetry(opts?: { flush?: boolean }): void {
 	if (opts?.flush && enabled) {
-		for (const fn of collectorFlushers) {
-			try {
-				fn();
-			} catch {
-				// Ignore collector flush errors
-			}
-		}
-		flushBuffer();
+		flushCollectorsAndBuffer();
 	}
 	if (initialFlushTimerId !== null && typeof window !== 'undefined') {
 		window.clearTimeout(initialFlushTimerId);

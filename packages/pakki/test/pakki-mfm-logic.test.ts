@@ -9,6 +9,8 @@ import {
 	applyPopoverDomBox,
 	computeMorphFrameGeometry,
 	computeEffectiveBottom,
+	measurePopoverSafeArea,
+	resetPopoverDom,
 	resolveMorphPortalHost,
 } from '../src/mfm/morph-popover-portal.js';
 import {
@@ -380,5 +382,45 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		const shortText = 'hello **world**';
 		parseMfmCached(shortText);
 		expect(hasPakkiMfmCached(shortText)).toBe(true);
+	});
+
+	it('reads visible safe-area element rects once and clears --morph-surface on resetPopoverDom', () => {
+		const origUi = window.document.body.dataset.ui;
+		const origHeight = window.innerHeight;
+		window.document.body.dataset.ui = 'pakki';
+		vi.stubGlobal('innerHeight', 844);
+		const topbar = window.document.createElement('div');
+		topbar.dataset.pakkiTopbar = 'true';
+		const dock = window.document.createElement('div');
+		dock.dataset.pakkiMobileDock = 'true';
+		const fab = window.document.createElement('div');
+		fab.dataset.pakkiMobileFab = 'true';
+		window.document.body.append(topbar, dock, fab);
+
+		const topSpy = vi.spyOn(topbar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 56));
+		const dockSpy = vi.spyOn(dock, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 776, 390, 68));
+		const fabSpy = vi.spyOn(fab, 'getBoundingClientRect').mockReturnValue(new DOMRect(324, 706, 52, 52));
+		const borderEl = window.document.createElement('div');
+		borderEl.style.setProperty('--morph-surface', '0.5');
+
+		try {
+			const safe = measurePopoverSafeArea(null);
+			expect(topSpy).toHaveBeenCalledTimes(1);
+			expect(dockSpy).toHaveBeenCalledTimes(1);
+			expect(fabSpy).toHaveBeenCalledTimes(1);
+			expect(safe.top).toBe(64);
+			expect(safe.bottom).toBe(766);
+			expect(safe.fabRect).toEqual({ left: 324, top: 706, right: 376, bottom: 758 });
+
+			resetPopoverDom(null, null, null, null, borderEl);
+			expect(borderEl.style.getPropertyValue('--morph-surface')).toBe('');
+		} finally {
+			topbar.remove();
+			dock.remove();
+			fab.remove();
+			vi.stubGlobal('innerHeight', origHeight);
+			if (origUi !== undefined) window.document.body.dataset.ui = origUi;
+			else delete window.document.body.dataset.ui;
+		}
 	});
 });

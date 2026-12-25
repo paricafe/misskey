@@ -186,10 +186,12 @@ export function PakkiMentionGroup({
 		if (curPhase === 'open') {
 			if (pop) {
 				pop.style.opacity = '1';
-				pop.style.setProperty('--morph-surface', '1');
 			}
 			if (surface) surface.style.opacity = '1';
-			if (border) border.style.opacity = '1';
+			if (border) {
+				border.style.opacity = '1';
+				border.style.setProperty('--morph-surface', '1');
+			}
 			if (moreGhost) {
 				moreGhost.style.opacity = '0';
 				moreGhost.style.transform = '';
@@ -217,15 +219,16 @@ export function PakkiMentionGroup({
 
 		const p = Math.max(0, Math.min(1, progress));
 		const surfaceOp = remapProgress(p, 0, 0.48);
+		const surfaceOpStr = surfaceOp.toFixed(3);
 		if (pop) {
 			pop.style.opacity = '1';
-			pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
 		}
 		if (surface) {
-			surface.style.opacity = surfaceOp.toFixed(3);
+			surface.style.opacity = surfaceOpStr;
 		}
 		if (border) {
 			border.style.opacity = '1';
+			border.style.setProperty('--morph-surface', surfaceOpStr);
 		}
 
 		const plan = morphPlanRef.current;

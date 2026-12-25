@@ -290,6 +290,53 @@ describe('createRandomEmojiStagingController', () => {
 		expect(recentTasks.some((t) => t.id.endsWith('/e21.png'))).toBe(true);
 		expect(recentTasks.every((t) => t.lane === 'idle' && t.priority === 1 && t.mode === 'once')).toBe(true);
 	});
+
+	test('evaluates lazy fullPool factory only once per locked open session', () => {
+		const pool = Array.from({ length: 40 }, (_, i) => makeEmoji(`l${i}`));
+		const fullPoolFactory = vi.fn(() => pool);
+		const controller = createRandomEmojiStagingController({
+			getCustomEmojis: () => pool,
+			getMutedEmojis: () => [],
+			isShowRandomEnabled: () => true,
+			getPinnedReactionEmojis: () => [],
+			resolveEmojiUrl: (emoji) => emoji.url,
+			createStagingDeck: (items) => createRandomEmojiDeck(items),
+			enqueueWarmup: () => {},
+			cancelGroup: () => {},
+			prefetchImage: async () => {},
+		});
+
+		controller.notifyPickerOpened();
+		const first = controller.acquireInitialBatch({
+			showRandom: true,
+			targetNoteId: 'note-1',
+			poolVersion: 'v1',
+			fullPool: fullPoolFactory,
+			isUnicodeItem: (item) => 'char' in item,
+			createDeck: (items) => createRandomEmojiDeck(items),
+		});
+		const second = controller.acquireInitialBatch({
+			showRandom: true,
+			targetNoteId: 'note-1',
+			poolVersion: 'v1',
+			fullPool: fullPoolFactory,
+			isUnicodeItem: (item) => 'char' in item,
+			createDeck: (items) => createRandomEmojiDeck(items),
+		});
+		const third = controller.acquireInitialBatch({
+			showRandom: true,
+			targetNoteId: 'note-1',
+			poolVersion: 'v1',
+			fullPool: fullPoolFactory,
+			isUnicodeItem: (item) => 'char' in item,
+			createDeck: (items) => createRandomEmojiDeck(items),
+		});
+
+		expect(fullPoolFactory).toHaveBeenCalledTimes(1);
+		expect(first.items).toHaveLength(32);
+		expect(second.items).toEqual(first.items);
+		expect(third.items).toEqual(first.items);
+	});
 });
 
 afterEach(() => {

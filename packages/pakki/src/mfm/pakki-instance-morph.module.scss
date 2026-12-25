@@ -39,7 +39,6 @@
 	--inst-hero-bg: rgba(17, 17, 19, 0.05);
 	--inst-hover-bg: rgba(17, 17, 19, 0.06);
 	--inst-hover-bg-strong: rgba(17, 17, 19, 0.11);
-	--morph-surface: 0;
 	--morph-inset: 10px;
 	--morph-inner-radius: calc(var(--pakki-radius-lg, 20px) - var(--morph-inset));
 
@@ -129,6 +128,7 @@
 }
 
 .surfaceBorder {
+	--morph-surface: 0;
 	position: absolute;
 	left: 0;
 	top: 0;

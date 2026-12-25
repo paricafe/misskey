@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div ref="rootEl">
-	<div v-if="isPulling" :class="$style.frame" :style="`--frame-min-height: ${Math.round(pullDistance / (PULL_BRAKE_BASE + (pullDistance / PULL_BRAKE_FACTOR)))}px;`">
+	<div v-if="isPulling" :class="$style.frame" :style="`--frame-min-height: ${frameMinHeightPx}px;`">
 		<div :class="$style.frameContent">
 			<MkLoading v-if="isRefreshing" :class="$style.loader" :em="true"/>
 			<i v-else class="ti ti-arrow-bar-to-down" :class="[$style.icon, { [$style.refresh]: isPulledEnough }]"></i>
@@ -39,7 +39,18 @@ const PULL_BRAKE_FACTOR = 170;
 const isPulling = ref(false);
 const isPulledEnough = ref(false);
 const isRefreshing = ref(false);
-const pullDistance = ref(0);
+const frameMinHeightPx = ref(0);
+let pullDistance = 0;
+
+function setPullDistance(next: number): void {
+	pullDistance = next;
+	const nextFrameHeight = next <= 0
+		? 0
+		: Math.round(next / (PULL_BRAKE_BASE + (next / PULL_BRAKE_FACTOR)));
+	if (frameMinHeightPx.value !== nextFrameHeight) {
+		frameMinHeightPx.value = nextFrameHeight;
+	}
+}
 
 let startScreenY: number | null = null;
 let releaseRafId: number | null = null;
@@ -119,7 +130,7 @@ function stopMouseDrag(): void {
 
 function handleTouchEnd(): void {
 	stopTouchDrag();
-	if (!dragEngaged && (releaseRafId != null || pullDistance.value === 0)) {
+	if (!dragEngaged && (releaseRafId != null || pullDistance === 0)) {
 		startScreenY = null;
 		return;
 	}
@@ -130,7 +141,7 @@ function handleTouchEnd(): void {
 function handleTouchCancel(): void {
 	stopTouchDrag();
 	startScreenY = null;
-	if (!dragEngaged && (releaseRafId != null || pullDistance.value === 0)) {
+	if (!dragEngaged && (releaseRafId != null || pullDistance === 0)) {
 		return;
 	}
 	dragEngaged = false;
@@ -166,7 +177,7 @@ function moveStartByMouse(event: MouseEvent) {
 
 	stopMouseDrag();
 	cancelReleaseRaf();
-	startScreenY = getScreenY(event) - pullDistance.value;
+	startScreenY = getScreenY(event) - pullDistance;
 	dragEngaged = true;
 
 	mouseDragActive = true;
@@ -198,10 +209,10 @@ function moveStartByTouch(event: TouchEvent) {
 function moveBySystem(to: number): Promise<boolean> {
 	cancelReleaseRaf();
 	return new Promise(r => {
-		const startHeight = pullDistance.value;
-		const overHeight = pullDistance.value - to;
+		const startHeight = pullDistance;
+		const overHeight = pullDistance - to;
 		if (overHeight < 1) {
-			pullDistance.value = to;
+			setPullDistance(to);
 			r(true);
 			return;
 		}
@@ -212,13 +223,13 @@ function moveBySystem(to: number): Promise<boolean> {
 			if (time >= RELEASE_TRANSITION_DURATION) {
 				releaseRafId = null;
 				resolveReleaseRaf = null;
-				pullDistance.value = to;
+				setPullDistance(to);
 				r(true);
 				return;
 			}
 			const nextHeight = startHeight - (overHeight / RELEASE_TRANSITION_DURATION) * time;
-			if (pullDistance.value >= nextHeight) {
-				pullDistance.value = nextHeight;
+			if (pullDistance >= nextHeight) {
+				setPullDistance(nextHeight);
 			}
 			releaseRafId = window.requestAnimationFrame(step);
 		};
@@ -227,14 +238,14 @@ function moveBySystem(to: number): Promise<boolean> {
 }
 
 async function fixOverContent(): Promise<boolean> {
-	if (pullDistance.value > FIRE_THRESHOLD) {
+	if (pullDistance > FIRE_THRESHOLD) {
 		return await moveBySystem(FIRE_THRESHOLD);
 	}
 	return true;
 }
 
 async function closeContent(): Promise<boolean> {
-	if (pullDistance.value > 0) {
+	if (pullDistance > 0) {
 		return await moveBySystem(0);
 	}
 	return true;
@@ -280,15 +291,15 @@ function toggleScrollLockOnTouchEnd() {
 }
 
 function moving(event: MouseEvent | TouchEvent) {
-	if ((scrollEl?.scrollTop ?? 0) > SCROLL_STOP + pullDistance.value || isHorizontalSwipeSwiping.value) {
+	if ((scrollEl?.scrollTop ?? 0) > SCROLL_STOP + pullDistance || isHorizontalSwipeSwiping.value) {
 		stopMouseDrag();
 		stopTouchDrag();
-		if (!dragEngaged && (releaseRafId != null || pullDistance.value === 0)) {
+		if (!dragEngaged && (releaseRafId != null || pullDistance === 0)) {
 			startScreenY = null;
 			return;
 		}
 		dragEngaged = false;
-		pullDistance.value = 0;
+		setPullDistance(0);
 		isPulledEnough.value = false;
 		onPullRelease();
 		return;
@@ -303,7 +314,7 @@ function moving(event: MouseEvent | TouchEvent) {
 		const rawDelta = moveScreenY - startScreenY;
 		if (rawDelta <= 0) return;
 		cancelReleaseRaf();
-		startScreenY -= pullDistance.value;
+		startScreenY -= pullDistance;
 		dragEngaged = true;
 	}
 
@@ -313,9 +324,9 @@ function moving(event: MouseEvent | TouchEvent) {
 		isPulling.value = true;
 	}
 	if (!isPulling.value) return;
-	pullDistance.value = clamped;
+	setPullDistance(clamped);
 
-	isPulledEnough.value = pullDistance.value >= FIRE_THRESHOLD;
+	isPulledEnough.value = pullDistance >= FIRE_THRESHOLD;
 
 	if (isPulledEnough.value) haptic();
 }

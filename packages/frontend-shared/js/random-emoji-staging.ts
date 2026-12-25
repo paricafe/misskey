@@ -94,7 +94,7 @@ export type AcquireInitialBatchOptions<TPoolItem> = {
 	showRandom: boolean;
 	targetNoteId: string | null;
 	poolVersion: string;
-	fullPool: readonly TPoolItem[];
+	fullPool: readonly TPoolItem[] | (() => readonly TPoolItem[]);
 	isUnicodeItem: (item: TPoolItem) => boolean;
 	createDeck: (pool: readonly TPoolItem[]) => StagingEmojiDeck<TPoolItem>;
 };
@@ -392,7 +392,8 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 			return lockedBatch.result as InitialBatchResult<TPoolItem>;
 		}
 
-		const fullPoolSet = new Set<TPoolItem>(fullPool);
+		const resolvedPool = typeof fullPool === 'function' ? fullPool() : fullPool;
+		const fullPoolSet = new Set<TPoolItem>(resolvedPool);
 		const validStaged: TPoolItem[] = [];
 		const stagedSet = new Set<TPoolItem>();
 		if (stagedCandidates.length > 0) {
@@ -412,7 +413,7 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 		let createFullDeck: (() => StagingEmojiDeck<TPoolItem>) | undefined;
 
 		if (validStaged.length > 0) {
-			const remainderPool = fullPool.filter((item) => !stagedSet.has(item));
+			const remainderPool = resolvedPool.filter((item) => !stagedSet.has(item));
 			const remainderDeck = createDeck(remainderPool);
 			let drawnFromRemainder = 0;
 			if (deficit > 0 && remainderPool.length > 0) {
@@ -423,8 +424,8 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 				}
 			}
 			const stillMissing = Math.max(0, initialBatchSize - combined.length);
-			if (stillMissing > 0 && fullPool.length > 0) {
-				const wrapDeck = createDeck(fullPool);
+			if (stillMissing > 0 && resolvedPool.length > 0) {
+				const wrapDeck = createDeck(resolvedPool);
 				const extra = wrapDeck.draw(stillMissing);
 				for (let i = 0; i < extra.length; i++) {
 					combined.push(extra[i]!.emoji);
@@ -433,13 +434,13 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 			} else if (remainderPool.length > drawnFromRemainder) {
 				deckForMore = remainderDeck;
 				firstCycleRemaining = remainderPool.length - drawnFromRemainder;
-				createFullDeck = () => createDeck(fullPool);
+				createFullDeck = () => createDeck(resolvedPool);
 			} else {
-				deckForMore = createDeck(fullPool);
+				deckForMore = createDeck(resolvedPool);
 			}
 		} else {
-			const freshDeck = createDeck(fullPool);
-			if (deficit > 0 && fullPool.length > 0) {
+			const freshDeck = createDeck(resolvedPool);
+			if (deficit > 0 && resolvedPool.length > 0) {
 				const drawn = freshDeck.draw(deficit);
 				for (let i = 0; i < drawn.length; i++) {
 					combined.push(drawn[i]!.emoji);
@@ -455,7 +456,7 @@ export function createRandomEmojiStagingController<TEmoji extends StagingEmojiLi
 		const result: InitialBatchResult<TPoolItem> = {
 			items,
 			deck: wrapDeckWithSeqOffset(deckForMore, items.length, firstCycleRemaining, createFullDeck),
-			usingCustomPool: fullPool.length > 0 && !isUnicodeItem(fullPool[0]!),
+			usingCustomPool: resolvedPool.length > 0 && !isUnicodeItem(resolvedPool[0]!),
 		};
 		lockedBatch = {
 			sessionToken,

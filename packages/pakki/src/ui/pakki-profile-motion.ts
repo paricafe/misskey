@@ -19,6 +19,7 @@ function movement(part: Part, from: Origin, to: Origin, stacked: boolean): Keyfr
 	const y = from.rect.top - to.rect.top + (from.rect.height - to.rect.height + (wraps ? extraHeight : 0)) / 2;
 	// On narrow cards the title moves below the portrait. Leave a clear path for the text.
 	const arc = stacked && part === 'avatar' && x < 0;
+	const animateColor = Boolean(from.color) && Boolean(to.color) && from.color !== to.color;
 	const steps = arc || wraps ? 12 : 1;
 	return Array.from({ length: steps + 1 }, (_, i) => {
 		const t = i / steps;
@@ -28,8 +29,8 @@ function movement(part: Part, from: Origin, to: Origin, stacked: boolean): Keyfr
 		const frame: Keyframe = {
 			transform: `translate3d(${dx}px,${dy}px,0) scale(${scale + (1 - scale) * t})`,
 		};
-		if (i === 0) frame.color = from.color;
-		if (i === steps) frame.color = to.color;
+		if (animateColor && i === 0) frame.color = from.color;
+		if (animateColor && i === steps) frame.color = to.color;
 		if (wraps) frame.clipPath = `inset(0 0 ${(1 - t) * extraHeight / scale}px 0)`;
 		return frame;
 	});

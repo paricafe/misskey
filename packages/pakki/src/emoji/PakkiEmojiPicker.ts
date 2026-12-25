@@ -238,17 +238,16 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 				createDeck: (items) => createPakkiRandomEmojiDeck(items),
 			});
 		}
-		const pool = buildPakkiRandomEmojiPool({
-			customEmojis: runtime.customEmojis,
-			unicodeEmojis: emojilist,
-			mutingEmojis: runtime.mutingEmojis,
-			canReact: (emoji) => !targetNote || checkPakkiReactionPermissions(runtime.currentUser, targetNote, emoji),
-		});
 		return acquirePakkiInitialRandomBatch<PakkiRandomPickerEmoji>({
 			showRandom: true,
 			targetNoteId: targetNote?.id ?? null,
 			poolVersion,
-			fullPool: pool,
+			fullPool: () => buildPakkiRandomEmojiPool({
+				customEmojis: runtime.customEmojis,
+				unicodeEmojis: emojilist,
+				mutingEmojis: runtime.mutingEmojis,
+				canReact: (emoji) => !targetNote || checkPakkiReactionPermissions(runtime.currentUser, targetNote, emoji),
+			}),
 			isUnicodeItem: (emoji) => 'char' in emoji,
 			createDeck: (items) => createPakkiRandomEmojiDeck(items),
 		});
@@ -278,17 +277,16 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			}));
 			return;
 		}
-		const pool = buildPakkiRandomEmojiPool({
-			customEmojis: runtime.customEmojis,
-			unicodeEmojis: emojilist,
-			mutingEmojis: runtime.mutingEmojis,
-			canReact,
-		});
 		setRandomState(acquirePakkiInitialRandomBatch<PakkiRandomPickerEmoji>({
 			showRandom: true,
 			targetNoteId: targetNote?.id ?? null,
 			poolVersion,
-			fullPool: pool,
+			fullPool: () => buildPakkiRandomEmojiPool({
+				customEmojis: runtime.customEmojis,
+				unicodeEmojis: emojilist,
+				mutingEmojis: runtime.mutingEmojis,
+				canReact,
+			}),
 			isUnicodeItem: (emoji) => 'char' in emoji,
 			createDeck: (items) => createPakkiRandomEmojiDeck(items),
 		}));

@@ -20,7 +20,7 @@ import { getPendingPakkiRestoreAnchorId } from '../runtime/router.js';
 import { Fragment, cx, h } from '../shell/h.js';
 import { getPakkiScrollContainer, getPakkiStickyBottom, getPakkiStickyTop } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
-import type { VirtualSubAnchor } from '@@/js/dom-scroll-anchor.js';
+import type { ContainerViewportMetrics, VirtualSubAnchor } from '@@/js/dom-scroll-anchor.js';
 import type { CSSProperties, FocusEvent, ReactNode, RefObject } from 'react';
 
 export type PakkiVirtualListItem = {
@@ -148,6 +148,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const rangeRef = useRef(range);
 	const prevRangeStartRef = useRef(range.start);
 	const estimatedInScrollRef = useRef<Set<string> | null>(null);
+	const recordedPrefixLimitRef = useRef(0);
 	if (estimatedInScrollRef.current == null) {
 		const initialSet = new Set<string>(saved?.estimatedInScroll);
 		if (!reversed && range.start > 0) {
@@ -187,17 +188,19 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		if (reversed || limitIndex <= 0) return;
 		const cur = itemsRef.current;
 		const limit = Math.min(limitIndex, cur.length);
+		if (limit <= recordedPrefixLimitRef.current) return;
 		const set = estimatedInScrollRef.current!;
-		for (let i = 0; i < limit; i++) {
+		for (let i = recordedPrefixLimitRef.current; i < limit; i++) {
 			const id = cur[i]?.id;
 			if (id && !layout.hasMeasured(id)) {
 				set.add(id);
 				initialFlowUntilRef.current.delete(id);
 			}
 		}
+		recordedPrefixLimitRef.current = limit;
 	}, [layout, reversed]);
 
-	const refreshSubAnchor = useCallback(() => {
+	const refreshSubAnchor = useCallback((containerMetrics?: ContainerViewportMetrics | null) => {
 		const root = rootRef.current;
 		if (reversed || !root || viewportRef.current.top <= 0) {
 			lastSubAnchorRef.current = null;
@@ -213,6 +216,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			container,
 			root,
 			stickyInsetStart: stickyTop,
+			containerMetrics,
 		});
 	}, [reversed]);
 
@@ -256,21 +260,27 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		if (root) {
 			const rootRect = root.getBoundingClientRect();
 			if (rootRect.width > 0 || rootRect.height > 0) {
-				const top = (container ? container.getBoundingClientRect().top + container.clientTop : 0) - rootRect.top;
+				const containerRect = container ? container.getBoundingClientRect() : null;
+				const containerTop = container && containerRect ? containerRect.top + container.clientTop : 0;
+				const top = containerTop - rootRect.top;
 				const height = container?.clientHeight || window.innerHeight;
-				return { top, height, rootHeight: rootRect.height, hasRealLayout: true };
+				const containerMetrics: ContainerViewportMetrics | null = container && containerRect
+					? { rawStart: containerTop, height: container.clientHeight || containerRect.height }
+					: null;
+				return { top, height, rootHeight: rootRect.height, hasRealLayout: true, containerMetrics };
 			}
 		}
 		if (container) {
 			const fallbackTop = reversed ? -container.scrollTop : container.scrollTop;
 			const fallbackHeight = container.clientHeight || viewportRef.current.height;
-			return { top: fallbackTop, height: fallbackHeight, rootHeight: 0, hasRealLayout: false };
+			return { top: fallbackTop, height: fallbackHeight, rootHeight: 0, hasRealLayout: false, containerMetrics: null };
 		}
 		return {
 			top: viewportRef.current.top,
 			height: viewportRef.current.height,
 			rootHeight: 0,
 			hasRealLayout: false,
+			containerMetrics: null,
 		};
 	}, [reversed]);
 
@@ -278,7 +288,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		const live = readLiveViewport();
 		if (live.hasRealLayout) {
 			updateViewport(live.top, live.height);
-			refreshSubAnchor();
+			refreshSubAnchor(live.containerMetrics);
 		}
 	}, [readLiveViewport, refreshSubAnchor, updateViewport]);
 
@@ -425,17 +435,29 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		if (!sameIds) {
 			if (nextIds.length === 0) {
 				estimatedInScrollRef.current?.clear();
+				recordedPrefixLimitRef.current = 0;
 				initialFlowUntilRef.current.clear();
 				lastSubAnchorRef.current = null;
 				preClampTopRef.current = null;
 				lastListOffsetTopRef.current = null;
-			} else if ((estimatedInScrollRef.current?.size ?? 0) > nextIds.length || initialFlowUntilRef.current.size > nextIds.length) {
-				const activeSet = new Set(nextIds);
-				for (const id of estimatedInScrollRef.current!) {
-					if (!activeSet.has(id)) estimatedInScrollRef.current!.delete(id);
+			} else {
+				const minLen = Math.min(prevIds.length, nextIds.length);
+				let firstDiff = minLen;
+				for (let i = 0; i < minLen; i++) {
+					if (prevIds[i] !== nextIds[i]) {
+						firstDiff = i;
+						break;
+					}
 				}
-				for (const id of initialFlowUntilRef.current.keys()) {
-					if (!activeSet.has(id)) initialFlowUntilRef.current.delete(id);
+				recordedPrefixLimitRef.current = Math.min(recordedPrefixLimitRef.current, firstDiff);
+				if ((estimatedInScrollRef.current?.size ?? 0) > nextIds.length || initialFlowUntilRef.current.size > nextIds.length) {
+					const activeSet = new Set(nextIds);
+					for (const id of estimatedInScrollRef.current!) {
+						if (!activeSet.has(id)) estimatedInScrollRef.current!.delete(id);
+					}
+					for (const id of initialFlowUntilRef.current.keys()) {
+						if (!activeSet.has(id)) initialFlowUntilRef.current.delete(id);
+					}
 				}
 			}
 
@@ -478,6 +500,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				container,
 				root: rootRef.current,
 				stickyInsetStart: stickyTop,
+				itemElement: itemElsRef.current.get(savedSubAnchor.itemId) ?? null,
 			}, savedSubAnchor);
 			if (subDelta !== 0) {
 				const ownerEl = itemElsRef.current.get(savedSubAnchor.itemId);
@@ -605,7 +628,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 				flushSync(() => {
 					updateViewport(live.top, live.height, false, 0);
 				});
-				refreshSubAnchor();
+				refreshSubAnchor(live.containerMetrics);
 				if (overscan > 0) scheduleMeasure();
 				return;
 			}
@@ -632,7 +655,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 			} else {
 				updateViewport(live.top, live.height, false);
 			}
-			refreshSubAnchor();
+			refreshSubAnchor(live.containerMetrics);
 		};
 		const onWindowResize = () => {
 			if (root.closest('[aria-hidden="true"], [inert]')) return;

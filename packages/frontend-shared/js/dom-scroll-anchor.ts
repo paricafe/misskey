@@ -18,6 +18,11 @@ export interface VirtualSubAnchor {
 	readonly withinItemOffset: number;
 }
 
+export interface ContainerViewportMetrics {
+	readonly rawStart: number;
+	readonly height: number;
+}
+
 export interface AnchorCaptureOptions {
 	readonly container: HTMLElement | null;
 	readonly root: HTMLElement;
@@ -25,6 +30,8 @@ export interface AnchorCaptureOptions {
 	readonly stickyInsetStart?: number;
 	readonly stickyInsetEnd?: number;
 	readonly selector?: string;
+	readonly containerMetrics?: ContainerViewportMetrics | null;
+	readonly itemElement?: HTMLElement | null;
 }
 
 export interface ViewportBounds {
@@ -52,7 +59,13 @@ export function getViewportBounds(
 	container: HTMLElement | null,
 	stickyInsetStart = 0,
 	stickyInsetEnd = 0,
+	containerMetrics?: ContainerViewportMetrics | null,
 ): ViewportBounds {
+	if (containerMetrics != null) {
+		const start = containerMetrics.rawStart + stickyInsetStart;
+		const end = Math.max(start, containerMetrics.rawStart + containerMetrics.height - stickyInsetEnd);
+		return { start, end, rawStart: containerMetrics.rawStart, height: containerMetrics.height };
+	}
 	if (container != null) {
 		const rect = container.getBoundingClientRect();
 		const rawStart = rect.top + container.clientTop;
@@ -83,39 +96,50 @@ function findVirtualItemElement(root: HTMLElement, itemId: string): HTMLElement 
 	return null;
 }
 
-function collectLeafCandidates(root: HTMLElement, selector: string): MeasuredAnchorCandidate[] {
+interface LeafCandidateCollection {
+	readonly leaves: MeasuredAnchorCandidate[];
+	readonly measuredRects: ReadonlyMap<HTMLElement, DOMRect>;
+}
+
+function collectLeafCandidates(root: HTMLElement, selector: string): LeafCandidateCollection {
 	const rawNodes = Array.from(root.querySelectorAll<HTMLElement>(selector));
 	if (root.matches?.(selector) && !rawNodes.includes(root)) {
 		rawNodes.unshift(root);
 	}
-	if (rawNodes.length === 0) return [];
+	const measuredRects = new Map<HTMLElement, DOMRect>();
+	if (rawNodes.length === 0) return { leaves: [], measuredRects };
 
 	const valid: MeasuredAnchorCandidate[] = [];
-	const validSet = new Set<HTMLElement>();
 	for (const el of rawNodes) {
 		const id = el.getAttribute('data-scroll-anchor');
 		if (!id) continue;
 		const rect = el.getBoundingClientRect();
 		if (rect.height <= 0) continue;
 		valid.push({ id, el, rect });
-		validSet.add(el);
+		measuredRects.set(el, rect);
 	}
 
-	if (valid.length <= 1) return valid;
+	if (valid.length <= 1) return { leaves: valid, measuredRects };
 
 	const hasValidAnchorDescendant = new Set<HTMLElement>();
 	for (const item of valid) {
 		let parent = item.el.parentElement;
 		while (parent != null && parent !== root.parentElement) {
-			if (validSet.has(parent)) {
+			if (measuredRects.has(parent)) {
+				if (hasValidAnchorDescendant.has(parent)) {
+					break;
+				}
 				hasValidAnchorDescendant.add(parent);
 			}
 			parent = parent.parentElement;
 		}
 	}
 
-	if (hasValidAnchorDescendant.size === 0) return valid;
-	return valid.filter((candidate) => !hasValidAnchorDescendant.has(candidate.el));
+	if (hasValidAnchorDescendant.size === 0) return { leaves: valid, measuredRects };
+	return {
+		leaves: valid.filter((candidate) => !hasValidAnchorDescendant.has(candidate.el)),
+		measuredRects,
+	};
 }
 
 export function findDomAnchorElement(
@@ -127,7 +151,7 @@ export function findDomAnchorElement(
 ): { el: HTMLElement; rect: DOMRect } | null {
 	const searchRoot = itemId != null ? findVirtualItemElement(root, itemId) : root;
 	if (searchRoot == null) return null;
-	const leaves = collectLeafCandidates(searchRoot, selector);
+	const { leaves } = collectLeafCandidates(searchRoot, selector);
 	let chosen: { el: HTMLElement; rect: DOMRect } | null = null;
 	let bestDistance = Infinity;
 	for (const candidate of leaves) {
@@ -184,10 +208,10 @@ function selectVisibleAnchorCandidate(
 export function captureVisibleDomAnchor(opts: AnchorCaptureOptions): DomScrollAnchor | null {
 	const axis = opts.axis ?? 'normal';
 	const selector = opts.selector ?? DEFAULT_ANCHOR_SELECTOR;
-	const candidates = collectLeafCandidates(opts.root, selector);
+	const { leaves: candidates } = collectLeafCandidates(opts.root, selector);
 	if (candidates.length === 0) return null;
 
-	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0, opts.containerMetrics);
 	const chosen = selectVisibleAnchorCandidate(candidates, bounds, axis);
 	if (chosen == null) return null;
 	const itemEl = chosen.el.closest<HTMLElement>('[data-virtual-item]');
@@ -211,7 +235,7 @@ export function computeAnchorScrollDelta(
 	previous: DomScrollAnchor | null,
 ): number {
 	if (previous == null) return 0;
-	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0, opts.containerMetrics);
 	const expectedTop = bounds.start + previous.visualOffset;
 	const found = findDomAnchorElement(opts.root, previous.id, opts.selector ?? DEFAULT_ANCHOR_SELECTOR, expectedTop, previous.itemId);
 	if (found == null) return 0;
@@ -223,10 +247,10 @@ export function computeAnchorScrollDelta(
 export function captureVirtualSubAnchor(opts: AnchorCaptureOptions): VirtualSubAnchor | null {
 	const axis = opts.axis ?? 'normal';
 	const selector = opts.selector ?? DEFAULT_ANCHOR_SELECTOR;
-	const candidates = collectLeafCandidates(opts.root, selector);
+	const { leaves: candidates, measuredRects } = collectLeafCandidates(opts.root, selector);
 	if (candidates.length === 0) return null;
 
-	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0, opts.containerMetrics);
 	const chosen = selectVisibleAnchorCandidate(candidates, bounds, axis);
 	if (chosen == null) return null;
 
@@ -236,7 +260,7 @@ export function captureVirtualSubAnchor(opts: AnchorCaptureOptions): VirtualSubA
 	}
 	const itemId = itemEl.getAttribute('data-virtual-item');
 	if (!itemId) return null;
-	const itemRect = itemEl.getBoundingClientRect();
+	const itemRect = measuredRects.get(itemEl) ?? itemEl.getBoundingClientRect();
 	if (itemRect.height <= 0) return null;
 
 	return {
@@ -251,12 +275,19 @@ export function computeVirtualSubAnchorDelta(
 	previous: VirtualSubAnchor | null,
 ): number {
 	if (previous == null) return 0;
-	const itemEl = findVirtualItemElement(opts.root, previous.itemId);
+	const providedEl = opts.itemElement;
+	const itemEl = (
+		providedEl != null
+		&& providedEl.getAttribute('data-virtual-item') === previous.itemId
+		&& opts.root.contains(providedEl)
+	)
+		? providedEl
+		: findVirtualItemElement(opts.root, previous.itemId);
 	if (itemEl == null) return 0;
 	const itemRect = itemEl.getBoundingClientRect();
 	if (itemRect.height <= 0) return 0;
 
-	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0);
+	const bounds = getViewportBounds(opts.container, opts.stickyInsetStart ?? 0, opts.stickyInsetEnd ?? 0, opts.containerMetrics);
 	if (itemRect.bottom <= bounds.start + 0.5 || itemRect.top >= bounds.end) {
 		return 0;
 	}

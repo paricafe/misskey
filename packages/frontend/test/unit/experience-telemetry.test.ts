@@ -18,7 +18,11 @@ import {
 	recordPwaHandoffTelemetry,
 	TelemetryBuffer,
 } from '@@/js/telemetry/index.js';
-import { InpTracker, startCrashAndMediaErrorCollector } from '@@/js/telemetry/collectors.js';
+import {
+	InpTracker,
+	startCrashAndMediaErrorCollector,
+	startWebVitalsAndResourceCollectors,
+} from '@@/js/telemetry/collectors.js';
 import { classifyMediaUrl, detectHardwareProfile } from '@@/js/telemetry/protocol.js';
 
 describe('frontend-shared experience telemetry', () => {
@@ -464,5 +468,140 @@ describe('frontend-shared experience telemetry', () => {
 		const payload = JSON.parse(await beacons[0]!.text()) as { counters: Array<{ name: string; scope: string; value: number }> };
 		expect(payload.counters).toContainEqual({ name: 'preload_recovery', scope: 'global', value: 2 });
 		expect(payload.counters).toContainEqual({ name: 'sw_shell_hit', scope: 'global', value: 1 });
+	});
+
+	test('falls back to longtask using supportedEntryTypes even when observe does not throw', () => {
+		const observedTypes: string[] = [];
+		const handlers = new Map<string, (list: { getEntries: () => PerformanceEntryList }) => void>();
+		class FakePerformanceObserver {
+			static supportedEntryTypes = ['paint', 'longtask'];
+			private cb: (list: { getEntries: () => PerformanceEntryList }) => void;
+			constructor(cb: (list: { getEntries: () => PerformanceEntryList }) => void) {
+				this.cb = cb;
+			}
+			observe(opts: PerformanceObserverInit) {
+				if (opts.type) {
+					observedTypes.push(opts.type);
+					handlers.set(opts.type, this.cb);
+				}
+			}
+			disconnect() {}
+		}
+		const fakeDocument = {
+			visibilityState: 'visible',
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		};
+		const fakeWindow = {
+			document: fakeDocument,
+			setInterval: globalThis.setInterval.bind(globalThis),
+			clearInterval: globalThis.clearInterval.bind(globalThis),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		};
+		vi.stubGlobal('window', fakeWindow);
+		vi.stubGlobal('document', fakeDocument);
+		vi.stubGlobal('PerformanceObserver', FakePerformanceObserver);
+
+		const recordCounter = vi.fn();
+		const recordHistogram = vi.fn();
+		const collector = startWebVitalsAndResourceCollectors({
+			recordHistogram,
+			recordCounter,
+			getRouteGroup: () => 'timeline:home',
+			getActiveAction: () => null,
+			isInitialVisible: () => true,
+		});
+
+		expect(observedTypes).not.toContain('long-animation-frame');
+		expect(observedTypes).toContain('longtask');
+
+		const longtaskHandler = handlers.get('longtask');
+		expect(longtaskHandler).toBeDefined();
+		longtaskHandler!({ getEntries: () => [{ duration: 150 } as PerformanceEntry] });
+		collector.flush();
+		collector.dispose();
+
+		expect(recordCounter).toHaveBeenCalledWith('loaf_over_100ms', 'timeline:home', 1);
+		expect(recordHistogram).toHaveBeenCalledWith('blocking_ms_per_min', 'timeline:home', expect.any(Number));
+	});
+
+	test('flushes an in-flight scroll jank session when pagehide fires before the idle stop timer', async () => {
+		const listeners = new Map<string, Set<() => void>>();
+		const sentBodies: string[] = [];
+		let rafId = 0;
+		const rafQueue = new Map<number, FrameRequestCallback>();
+		const sendBeacon = vi.fn((_url: string, data?: BodyInit | null) => {
+			if (data instanceof Blob) {
+				void data.text().then((txt) => sentBodies.push(txt));
+			}
+			return true;
+		});
+		const fakeDocument = {
+			visibilityState: 'visible',
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		};
+		const fakeWindow = {
+			location: { pathname: '/', origin: 'https://example.test' },
+			document: fakeDocument,
+			setTimeout: globalThis.setTimeout.bind(globalThis),
+			clearTimeout: globalThis.clearTimeout.bind(globalThis),
+			setInterval: globalThis.setInterval.bind(globalThis),
+			clearInterval: globalThis.clearInterval.bind(globalThis),
+			requestAnimationFrame: (cb: FrameRequestCallback) => {
+				const id = ++rafId;
+				rafQueue.set(id, cb);
+				return id;
+			},
+			cancelAnimationFrame: (id: number) => {
+				rafQueue.delete(id);
+			},
+			addEventListener: (ev: string, fn: () => void) => {
+				let set = listeners.get(ev);
+				if (!set) { set = new Set(); listeners.set(ev, set); }
+				set.add(fn);
+			},
+			removeEventListener: (ev: string, fn: () => void) => {
+				listeners.get(ev)?.delete(fn);
+			},
+			dispatchEvent: (ev: { type: string }) => {
+				for (const fn of [...(listeners.get(ev.type) ?? [])]) fn();
+				return true;
+			},
+		};
+		vi.stubGlobal('window', fakeWindow);
+		vi.stubGlobal('document', fakeDocument);
+		vi.stubGlobal('requestAnimationFrame', fakeWindow.requestAnimationFrame);
+		vi.stubGlobal('navigator', {
+			sendBeacon,
+			userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+		});
+
+		initExperienceTelemetry({
+			ui: 'classic',
+			version: '2026.12.0-pari.76',
+			apiUrl: 'https://example.test/api',
+			sampleRate: 1.0,
+			isDev: false,
+			getRoutePath: () => '/',
+		});
+
+		fakeWindow.dispatchEvent({ type: 'scroll' });
+		for (let i = 0; i < 8; i++) {
+			const entries = [...rafQueue.entries()];
+			rafQueue.clear();
+			for (const [, cb] of entries) cb(i * 40);
+		}
+		fakeWindow.dispatchEvent({ type: 'pagehide' });
+		await new Promise((r) => setTimeout(r, 10));
+
+		expect(sendBeacon).toHaveBeenCalledTimes(1);
+		const payload = JSON.parse(sentBodies[0]) as { histograms: Array<{ name: string; count: number; sum: number }> };
+		expect(payload.histograms).toContainEqual(expect.objectContaining({
+			name: 'scroll_jank_ratio_x1000',
+			count: 1,
+			sum: 1000,
+		}));
 	});
 });

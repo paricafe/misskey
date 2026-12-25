@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, h, KeepAlive, nextTick, ref } from 'vue';
+import { VirtualListLayout } from '@@/js/virtual-list-layout.js';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 
 const observers: TestResizeObserver[] = [];
@@ -891,6 +892,36 @@ describe('MkVirtualList', () => {
 			app.unmount();
 			rectSpy.mockRestore();
 			wrapper.remove();
+		}
+	});
+
+	test('advances estimated prefix scanning monotonically and resets prefix on prepend', async () => {
+		const hasMeasuredSpy = vi.spyOn(VirtualListLayout.prototype, 'hasMeasured');
+		const { app, items } = mountList(200);
+		try {
+			await flush();
+			scrollContainer.scrollTop = 1500;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+			hasMeasuredSpy.mockClear();
+
+			scrollContainer.scrollTop = 3000;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+			expect(hasMeasuredSpy).not.toHaveBeenCalledWith('note-0');
+
+			scrollContainer.scrollTop = 4500;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+			expect(hasMeasuredSpy).not.toHaveBeenCalledWith('note-0');
+			expect(hasMeasuredSpy).not.toHaveBeenCalledWith('note-10');
+
+			hasMeasuredSpy.mockClear();
+			items.value = [{ id: 'prepended-0' }, ...items.value];
+			await flush();
+			expect(hasMeasuredSpy).toHaveBeenCalledWith('prepended-0');
+		} finally {
+			app.unmount();
 		}
 	});
 });

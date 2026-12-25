@@ -363,6 +363,7 @@ const visibleRandomEmojis = computed(() => randomEmojis.value.slice(randomStripW
 let randomScrollRaf: number | null = null;
 let randomUsingCustomPool = false;
 let localSessionToken: number | null = null;
+let lastAppliedRandomResetKey: string | null = null;
 
 const isCustomSearchVirtualized = computed(() => searchResultCustom.value.length > VIRTUAL_EMOJI_THRESHOLD);
 const isUnicodeSearchVirtualized = computed(() => searchResultUnicode.value.length > VIRTUAL_EMOJI_THRESHOLD);
@@ -623,6 +624,55 @@ function canReactToEmoji(emoji: string): boolean {
 
 function resetRandomEmojis(force = false) {
 	if (!force && !props.active) return;
+	const poolVersion = `${getClassicEmojiListVersion(customEmojis.value)}:${mutingEmojis.value.join('\0')}`;
+	if (!emojiPickerShowRandom.value) {
+		const emptyKey = `0:${props.targetNote?.id ?? ''}:${poolVersion}`;
+		if (emptyKey === lastAppliedRandomResetKey && randomEmojis.value.length === 0 && randomScrollLeft.value === 0) {
+			return;
+		}
+		if (randomScrollRaf != null) {
+			window.cancelAnimationFrame(randomScrollRaf);
+			randomScrollRaf = null;
+		}
+		randomFadeLeft.value = 0;
+		randomCanScrollPrev.value = false;
+		randomScrollLeft.value = 0;
+		randomLoadedCap.value = RANDOM_INITIAL_MOUNT_COUNT;
+		if (randomTrackEl.value) {
+			randomTrackEl.value.scrollLeft = 0;
+			randomViewportWidth.value = randomTrackEl.value.clientWidth;
+		}
+		const emptyResult = acquireClassicInitialRandomBatch<RandomPickerEmoji>({
+			showRandom: false,
+			targetNoteId: props.targetNote?.id ?? null,
+			poolVersion,
+			fullPool: [],
+			isUnicodeItem: (emoji) => 'char' in emoji,
+			createDeck: (items) => createRandomEmojiDeck(items),
+		});
+		randomDeck = emptyResult.deck;
+		randomEmojis.value = [];
+		randomUsingCustomPool = false;
+		lastAppliedRandomResetKey = emptyKey;
+		return;
+	}
+	const sessionToken = ensureClassicPickerSessionOpen();
+	localSessionToken = sessionToken;
+	const resetKey = `${sessionToken}|1|${props.targetNote?.id ?? ''}|${poolVersion}`;
+	if (
+		resetKey === lastAppliedRandomResetKey
+		&& randomScrollLeft.value === 0
+		&& randomLoadedCap.value === RANDOM_INITIAL_MOUNT_COUNT
+		&& randomEmojis.value.length > 0
+	) {
+		if (randomViewportWidth.value <= 0 && randomTrackEl.value) {
+			const cw = randomTrackEl.value.clientWidth;
+			if (cw > 0) {
+				randomViewportWidth.value = cw;
+			}
+		}
+		return;
+	}
 	if (randomScrollRaf != null) {
 		window.cancelAnimationFrame(randomScrollRaf);
 		randomScrollRaf = null;
@@ -635,37 +685,25 @@ function resetRandomEmojis(force = false) {
 		randomTrackEl.value.scrollLeft = 0;
 		randomViewportWidth.value = randomTrackEl.value.clientWidth;
 	}
-	if (!emojiPickerShowRandom.value) {
-		const emptyResult = acquireClassicInitialRandomBatch<RandomPickerEmoji>({
-			showRandom: false,
-			targetNoteId: props.targetNote?.id ?? null,
-			poolVersion: `${getClassicEmojiListVersion(customEmojis.value)}:${mutingEmojis.value.join('\0')}`,
-			fullPool: [],
-			isUnicodeItem: (emoji) => 'char' in emoji,
-			createDeck: (items) => createRandomEmojiDeck(items),
-		});
-		randomDeck = emptyResult.deck;
-		randomEmojis.value = [];
-		randomUsingCustomPool = false;
-		return;
-	}
-	const pool = buildRandomEmojiPool({
-		customEmojis: customEmojis.value,
-		unicodeEmojis: emojilist,
-		mutingEmojis: mutingEmojis.value,
-		canReact,
-	});
 	const batch = acquireClassicInitialRandomBatch<RandomPickerEmoji>({
 		showRandom: true,
 		targetNoteId: props.targetNote?.id ?? null,
-		poolVersion: `${getClassicEmojiListVersion(customEmojis.value)}:${mutingEmojis.value.join('\0')}`,
-		fullPool: pool,
+		poolVersion,
+		fullPool: () => buildRandomEmojiPool({
+			customEmojis: customEmojis.value,
+			unicodeEmojis: emojilist,
+			mutingEmojis: mutingEmojis.value,
+			canReact,
+		}),
 		isUnicodeItem: (emoji) => 'char' in emoji,
 		createDeck: (items) => createRandomEmojiDeck(items),
 	});
 	randomUsingCustomPool = batch.usingCustomPool;
 	randomDeck = batch.deck;
-	randomEmojis.value = batch.items;
+	if (randomEmojis.value !== batch.items) {
+		randomEmojis.value = batch.items;
+	}
+	lastAppliedRandomResetKey = resetKey;
 }
 
 function appendRandomEmojis(count = APPEND_RANDOM_BATCH) {
@@ -796,6 +834,9 @@ watch(customEmojis, (next) => {
 watch(() => props.active, (isActive, wasActive) => {
 	if (isActive && !wasActive) {
 		resetRandomEmojis(true);
+	} else if (!isActive) {
+		lastAppliedRandomResetKey = null;
+		randomViewportWidth.value = 0;
 	}
 });
 
@@ -944,6 +985,8 @@ onMounted(() => {
 });
 
 function trimOnClose() {
+	lastAppliedRandomResetKey = null;
+	randomViewportWidth.value = 0;
 	if (randomScrollRaf != null) {
 		window.cancelAnimationFrame(randomScrollRaf);
 		randomScrollRaf = null;

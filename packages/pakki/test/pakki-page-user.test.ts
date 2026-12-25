@@ -409,6 +409,77 @@ describe('PakkiUserPage profile transition', () => {
 		expect(el.querySelector('[data-pakki-user-profile-card]')).not.toBeNull();
 		expect(moves).toHaveLength(0);
 	});
+
+	it('animates color on cat-ear avatars when source and destination colors differ and omits identical colors', async () => {
+		const probe = window.document.createElement('span');
+		window.document.body.appendChild(probe);
+		const defaultColor = window.getComputedStyle(probe).color;
+		probe.remove();
+
+		setPakkiMotionEnabledGetter(() => true);
+		const show = Promise.withResolvers<Misskey.entities.UserDetailed>();
+		installRuntimeMock(async endpoint => {
+			if (endpoint === 'users/detail') {
+				return { user: await show.promise, notes: [], mediaNotes: null, featuredNotes: null };
+			}
+			return [];
+		});
+		const { bridge } = makeTestBridge({ fullPath: '/@alice', animation: true });
+		const moves: { el: HTMLElement; part: string; frames: Keyframe[]; animation: Animation }[] = [];
+		const rect = window.HTMLElement.prototype.getBoundingClientRect;
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (!this.dataset.pakkiProfilePart) return rect.call(this);
+			const source = this.closest<HTMLElement>('article');
+			return source ? new DOMRect(sourceLeft[this.dataset.pakkiProfilePart], 360, 40, 40) : new DOMRect(100, 80, 96, 96);
+		});
+		vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames) {
+			const animation = Object.assign(new EventTarget(), { cancel: vi.fn() }) as unknown as Animation;
+			const part = this.dataset.pakkiProfilePart;
+			if (part) moves.push({ el: this, part, frames: frames as Keyframe[], animation });
+			return animation;
+		});
+
+		const sourceColor = 'rgb(10, 20, 30)';
+		const sameColor = defaultColor || 'rgb(0, 0, 0)';
+		const el = mount(createElement('div', { onClickCapture: capturePakkiProfile },
+			createElement('article', { 'data-pakki-profile-note': 'source' },
+				createElement('a', { href: '/@alice', onClick: ev => ev.preventDefault() },
+					createElement('img', { 'data-pakki-profile-part': 'avatar', src: TINY_IMG, style: { color: sourceColor } }),
+					createElement('span', { 'data-pakki-profile-part': 'name', style: { color: sameColor } }, 'Alice'),
+					createElement('span', { 'data-pakki-profile-part': 'acct', style: { color: sameColor } }, '@alice'),
+				),
+			),
+		));
+		const root = roots.at(-1)!;
+		act(() => {
+			el.querySelector('img')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			root.render(withProviders(createElement(PakkiUserPage, { acct: 'alice' }), { bridge }));
+		});
+
+		moves.splice(0);
+		await act(async () => {
+			show.resolve(makeUserDetailed({ isCat: true, avatarBlurhash: 'L6PZfSi_.AyE_3t7t7R**0o#DgR4' }));
+		});
+
+		const avatarMove = moves.find(move => move.part === 'avatar');
+		const nameMove = moves.find(move => move.part === 'name');
+		const acctMove = moves.find(move => move.part === 'acct');
+		expect(avatarMove).toBeDefined();
+		expect(nameMove).toBeDefined();
+		expect(acctMove).toBeDefined();
+
+		const destAvatarColor = window.getComputedStyle(avatarMove!.el).color;
+		expect(destAvatarColor).not.toBe('');
+		expect(destAvatarColor).not.toBe(sourceColor);
+		expect(avatarMove!.frames[0]?.color).toBe(sourceColor);
+		expect(avatarMove!.frames.at(-1)?.color).toBe(destAvatarColor);
+
+		for (const move of [nameMove!, acctMove!]) {
+			for (const frame of move.frames) {
+				expect('color' in frame).toBe(false);
+			}
+		}
+	});
 });
 
 describe('PakkiUserPage core loading, errors, and notices', () => {

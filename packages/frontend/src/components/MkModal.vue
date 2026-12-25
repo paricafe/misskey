@@ -190,6 +190,8 @@ const onKeydown = makeHotkey({
 const MARGIN = 16;
 const SCROLLBAR_THICKNESS = 16;
 
+let lastAlignSignature: string | null = null;
+
 const align = () => {
 	if (!visible.value) return;
 	if (props.anchorElement == null) return;
@@ -199,39 +201,48 @@ const align = () => {
 	if (content.value == null) return;
 
 	const anchorRect = props.anchorElement.getBoundingClientRect();
-
+	const anchorOffsetWidth = props.anchorElement.offsetWidth;
+	const anchorOffsetHeight = props.anchorElement.offsetHeight;
 	const width = content.value!.offsetWidth;
 	const height = content.value!.offsetHeight;
+	const scrollX = fixed.value ? 0 : window.scrollX;
+	const scrollY = fixed.value ? 0 : window.scrollY;
+	const innerWidth = window.innerWidth;
+	const innerHeight = window.innerHeight;
+	const alignSignature = `${fixed.value ? 1 : 0}|${props.noOverlap ? 1 : 0}|${props.anchor.x}|${props.anchor.y}|${anchorRect.left}|${anchorRect.top}|${anchorOffsetWidth}|${anchorOffsetHeight}|${width}|${height}|${innerWidth}|${innerHeight}|${scrollX}|${scrollY}`;
+	if (alignSignature === lastAlignSignature && content.value.style.left !== '' && content.value.style.top !== '') {
+		return;
+	}
 
 	let left = 0;
 	let top = 0;
 
-	const x = anchorRect.left + (fixed.value ? 0 : window.scrollX);
-	const y = anchorRect.top + (fixed.value ? 0 : window.scrollY);
+	const x = anchorRect.left + scrollX;
+	const y = anchorRect.top + scrollY;
 
 	if (props.anchor.x === 'center') {
-		left = x + (props.anchorElement.offsetWidth / 2) - (width / 2);
+		left = x + (anchorOffsetWidth / 2) - (width / 2);
 	} else if (props.anchor.x === 'left') {
 	} else if (props.anchor.x === 'right') {
-		left = x + props.anchorElement.offsetWidth;
+		left = x + anchorOffsetWidth;
 	}
 
 	if (props.anchor.y === 'center') {
 		top = (y - (height / 2));
 	} else if (props.anchor.y === 'top') {
 	} else if (props.anchor.y === 'bottom') {
-		top = y + props.anchorElement.offsetHeight;
+		top = y + anchorOffsetHeight;
 	}
 
 	if (fixed.value) {
-		if (left + width > (window.innerWidth - SCROLLBAR_THICKNESS)) {
-			left = (window.innerWidth - SCROLLBAR_THICKNESS) - width;
+		if (left + width > (innerWidth - SCROLLBAR_THICKNESS)) {
+			left = (innerWidth - SCROLLBAR_THICKNESS) - width;
 		}
 
-		const underSpace = ((window.innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - top;
+		const underSpace = ((innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - top;
 		const upperSpace = (anchorRect.top - MARGIN);
 
-		if (top + height > ((window.innerHeight - SCROLLBAR_THICKNESS) - MARGIN)) {
+		if (top + height > ((innerHeight - SCROLLBAR_THICKNESS) - MARGIN)) {
 			if (props.noOverlap && props.anchor.x === 'center') {
 				if (underSpace >= (upperSpace / 3)) {
 					maxHeight.value = underSpace;
@@ -240,20 +251,20 @@ const align = () => {
 					top = (upperSpace + MARGIN) - height;
 				}
 			} else {
-				top = ((window.innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - height;
+				top = ((innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - height;
 			}
 		} else {
 			maxHeight.value = underSpace;
 		}
 	} else {
-		if (left + width - window.scrollX > (window.innerWidth - SCROLLBAR_THICKNESS)) {
-			left = (window.innerWidth - SCROLLBAR_THICKNESS) - width + window.scrollX - 1;
+		if (left + width - window.scrollX > (innerWidth - SCROLLBAR_THICKNESS)) {
+			left = (innerWidth - SCROLLBAR_THICKNESS) - width + window.scrollX - 1;
 		}
 
-		const underSpace = ((window.innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - (top - window.scrollY);
+		const underSpace = ((innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - (top - window.scrollY);
 		const upperSpace = (anchorRect.top - MARGIN);
 
-		if (top + height - window.scrollY > ((window.innerHeight - SCROLLBAR_THICKNESS) - MARGIN)) {
+		if (top + height - window.scrollY > ((innerHeight - SCROLLBAR_THICKNESS) - MARGIN)) {
 			if (props.noOverlap && props.anchor.x === 'center') {
 				if (underSpace >= (upperSpace / 3)) {
 					maxHeight.value = underSpace;
@@ -262,7 +273,7 @@ const align = () => {
 					top = window.scrollY + ((upperSpace + MARGIN) - height);
 				}
 			} else {
-				top = ((window.innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - height + window.scrollY - 1;
+				top = ((innerHeight - SCROLLBAR_THICKNESS) - MARGIN) - height + window.scrollY - 1;
 			}
 		} else {
 			maxHeight.value = underSpace;
@@ -280,15 +291,15 @@ const align = () => {
 	let transformOriginX = 'center';
 	let transformOriginY = 'center';
 
-	if (top >= anchorRect.top + props.anchorElement.offsetHeight + (fixed.value ? 0 : window.scrollY)) {
+	if (top >= anchorRect.top + anchorOffsetHeight + scrollY) {
 		transformOriginY = 'top';
-	} else if ((top + height) <= anchorRect.top + (fixed.value ? 0 : window.scrollY)) {
+	} else if ((top + height) <= anchorRect.top + scrollY) {
 		transformOriginY = 'bottom';
 	}
 
-	if (left >= anchorRect.left + props.anchorElement.offsetWidth + (fixed.value ? 0 : window.scrollX)) {
+	if (left >= anchorRect.left + anchorOffsetWidth + scrollX) {
 		transformOriginX = 'left';
-	} else if ((left + width) <= anchorRect.left + (fixed.value ? 0 : window.scrollX)) {
+	} else if ((left + width) <= anchorRect.left + scrollX) {
 		transformOriginX = 'right';
 	}
 
@@ -296,13 +307,17 @@ const align = () => {
 
 	content.value.style.left = left + 'px';
 	content.value.style.top = top + 'px';
+	lastAlignSignature = alignSignature;
 };
 
 const alignObserver = new ResizeObserver(align);
 
 onMounted(() => {
 	watch([visible, () => props.anchorElement, type], ([isVisible, anchorElement, modalType], _, onCleanup) => {
-		if (!isVisible) return;
+		if (!isVisible) {
+			lastAlignSignature = null;
+			return;
+		}
 		if (anchorElement) {
 			anchorElement.style.pointerEvents = 'none';
 			onCleanup(() => {
@@ -313,6 +328,7 @@ onMounted(() => {
 		fixed.value = modalType === 'drawer' || getFixedContainer(anchorElement) != null;
 		maxHeight.value = modalType === 'drawer' ? window.innerHeight / 1.5 : undefined;
 		transformOrigin.value = 'center';
+		lastAlignSignature = null;
 		if (content.value) {
 			content.value.style.left = '';
 			content.value.style.top = '';
@@ -335,7 +351,10 @@ onMounted(() => {
 			zIndex: zIndex.value,
 			hasInteractionWithOtherFocusTrappedEls: props.hasInteractionWithOtherFocusTrappedEls,
 		});
-		modalRootEl.value.focus();
+		const activeEl = window.document.activeElement;
+		if (activeEl == null || !modalRootEl.value.contains(activeEl)) {
+			modalRootEl.value.focus();
+		}
 		window.document.addEventListener('keydown', onKeydown, { passive: false });
 		onCleanup(() => {
 			window.document.removeEventListener('keydown', onKeydown);
