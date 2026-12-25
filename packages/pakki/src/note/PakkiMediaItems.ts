@@ -154,7 +154,7 @@ export function PakkiMediaImage({
 	if (enableHqPlaceholder || image.isSensitive) {
 		innerImage = h(PakkiImgWithBlurhash, {
 			hash: image.blurhash,
-			src: hide && (dataSaverMedia || !enableHqPlaceholder) ? null : url,
+			src: hide ? null : url,
 			forceBlurhash: hide,
 			sensitive: image.isSensitive,
 			solidPlaceholder: !enableHqPlaceholder,

@@ -293,4 +293,21 @@ describe('Pakki lightbox image motion', () => {
 		expect(tile.style.visibility).toBe('visible');
 		expect(onClosed).toHaveBeenCalledOnce();
 	});
+
+	it('prunes activated lightbox slides to a 3-slide window around currentIndex', () => {
+		setPakkiMotionEnabledGetter(() => false);
+		const contents = Array.from({ length: 10 }, (_, i) => ({
+			id: `slide-${i}`,
+			type: 'image' as const,
+			url: `/slide-${i}.png`,
+			width: 800,
+			height: 600,
+		}));
+		open(contents);
+		for (let i = 0; i < 9; i++) {
+			key('ArrowRight');
+		}
+		const mountedSlides = window.document.querySelectorAll('.' + styles.slideMain + ' img');
+		expect(mountedSlides.length).toBeLessThanOrEqual(3);
+	});
 });

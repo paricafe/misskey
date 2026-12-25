@@ -79,17 +79,21 @@ let activeRequestId: string | null = null;
 let unmounted = false;
 let hasRenderedCurrent = false;
 
+const MAX_BLURHASH_DIM = 128;
+
 watch([() => props.width, () => props.height, canvas], () => {
 	const ratio = props.width / props.height;
 	if (!Number.isFinite(ratio) || ratio <= 0) {
 		canvasWidth.value = 64;
 		canvasHeight.value = 64;
 	} else if (ratio > 1) {
-		canvasWidth.value = Math.round(64 * ratio);
-		canvasHeight.value = 64;
+		const w = Math.min(MAX_BLURHASH_DIM, Math.round(64 * ratio));
+		canvasWidth.value = w;
+		canvasHeight.value = Math.max(1, Math.round(w / ratio));
 	} else {
-		canvasWidth.value = 64;
-		canvasHeight.value = Math.round(64 / ratio);
+		const h = Math.min(MAX_BLURHASH_DIM, Math.round(64 / ratio));
+		canvasHeight.value = h;
+		canvasWidth.value = Math.max(1, Math.round(h * ratio));
 	}
 }, {
 	immediate: true,

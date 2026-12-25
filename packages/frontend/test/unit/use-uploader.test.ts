@@ -119,11 +119,14 @@ afterEach(() => {
 
 describe('uploader preprocessing lifecycle', () => {
 	test.each(['remove', 'reset', 'dispose'] as const)('does not recreate URLs after %s during image decode', async (operation) => {
+		mocks.user.policies.watermarkAvailable = true;
+		Object.assign(prefer.s, { defaultWatermarkPresetId: 'watermark', watermarkPresets: [{ id: 'watermark', layers: [] }] });
 		const decoding = deferred<ImageBitmap>();
 		vi.mocked(createImageBitmap).mockReturnValueOnce(decoding.promise);
 		const uploader = mountUploader();
 		uploader.addFiles([new File(['image'], 'large.jpg', { type: 'image/jpeg' })]);
 		const item = uploader.items.value[0];
+		await vi.waitFor(() => expect(createImageBitmap).toHaveBeenCalledOnce());
 		if (operation === 'remove') uploader.removeItem(item);
 		else uploader[operation]();
 		expect(allocatedUrls.size).toBe(0);
@@ -140,11 +143,10 @@ describe('uploader preprocessing lifecycle', () => {
 		uploader.addFiles([new File(['original image'], 'large.jpg', { type: 'image/jpeg' })]);
 		const item = uploader.items.value[0];
 		await vi.waitFor(() => expect(item.preprocessing).toBe(false));
+		vi.mocked(createImageBitmap).mockClear();
 		const actions = compressionActions(uploader, item);
 		const older = deferred<Blob>();
 		const newer = deferred<Blob>();
-		const olderBitmap = bitmap();
-		vi.mocked(createImageBitmap).mockResolvedValueOnce(olderBitmap);
 		mocks.compressImage.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 		actions[1]();
 		await vi.waitFor(() => expect(mocks.compressImage).toHaveBeenCalledTimes(1));
@@ -155,7 +157,8 @@ describe('uploader preprocessing lifecycle', () => {
 		await vi.waitFor(() => expect(item.preprocessing).toBe(false));
 		const currentUrl = item.objectUrl;
 		older.resolve(new Blob(['old-data'], { type: 'image/jpeg' }));
-		await vi.waitFor(() => expect(olderBitmap.close).toHaveBeenCalledOnce());
+		await new Promise(resolve => window.setTimeout(resolve, 0));
+		expect(createImageBitmap).not.toHaveBeenCalled();
 		expect(item.preprocessedFile).toBe(newestResult);
 		expect(item.compressedSize).toBe(3);
 		expect(item.objectUrl).toBe(currentUrl);
@@ -167,17 +170,17 @@ describe('uploader preprocessing lifecycle', () => {
 		uploader.addFiles([new File(['original image'], 'large.jpg', { type: 'image/jpeg' })]);
 		const item = uploader.items.value[0];
 		await vi.waitFor(() => expect(item.preprocessing).toBe(false));
+		vi.mocked(createImageBitmap).mockClear();
 		const originalUrl = item.objectUrl;
 		const originalFile = item.preprocessedFile;
-		const decoding = bitmap();
-		vi.mocked(createImageBitmap).mockResolvedValueOnce(decoding);
 		const compression = deferred<Blob>();
 		mocks.compressImage.mockReturnValueOnce(compression.promise);
 		compressionActions(uploader, item)[1]();
 		await vi.waitFor(() => expect(mocks.compressImage).toHaveBeenCalledOnce());
 		uploader.abortAll();
 		compression.resolve(new Blob(['new'], { type: 'image/jpeg' }));
-		await vi.waitFor(() => expect(decoding.close).toHaveBeenCalledOnce());
+		await new Promise(resolve => window.setTimeout(resolve, 0));
+		expect(createImageBitmap).not.toHaveBeenCalled();
 		expect(item.objectUrl).toBe(originalUrl);
 		expect(item.preprocessedFile).toBe(originalFile);
 		expect(allocatedUrls.size).toBe(1);

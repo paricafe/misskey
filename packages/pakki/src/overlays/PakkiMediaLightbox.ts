@@ -778,6 +778,27 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 
 	useImperativeHandle(ref, () => ({ close }), [close]);
 
+	const pruneActivatedAround = useCallback((center: number) => {
+		setActivatedIndexes((prev) => {
+			let changed = !prev.has(center);
+			if (!changed) {
+				for (const idx of prev) {
+					if (Math.abs(idx - center) > 1) {
+						changed = true;
+						break;
+					}
+				}
+			}
+			if (!changed) return prev;
+			const next = new Set<number>();
+			for (const idx of prev) {
+				if (Math.abs(idx - center) <= 1) next.add(idx);
+			}
+			next.add(center);
+			return next;
+		});
+	}, []);
+
 	const goTo = useCallback((nextIdx: number) => {
 		if (closingRef.current) return;
 		const clamped = Math.min(Math.max(nextIdx, 0), contents.length - 1);
@@ -785,12 +806,25 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 		setDragOffset(0);
 		setCurrentIndex(clamped);
 		setActivatedIndexes((prev) => {
+			if (!animated) {
+				const next = new Set<number>();
+				for (const idx of prev) {
+					if (Math.abs(idx - clamped) <= 1) next.add(idx);
+				}
+				next.add(clamped);
+				return next;
+			}
 			if (prev.has(clamped)) return prev;
 			const next = new Set(prev);
 			next.add(clamped);
 			return next;
 		});
 	}, [animated, contents.length]);
+
+	useEffect(() => {
+		if (sliding) return;
+		pruneActivatedAround(currentIndex);
+	}, [currentIndex, pruneActivatedAround, sliding]);
 
 	const handlePrev = useCallback(() => {
 		if (currentIndex > 0) goTo(currentIndex - 1);
@@ -893,7 +927,10 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 				translate: `${offsetPx}px 0`,
 			},
 			onTransitionEnd: (ev) => {
-				if (ev.target === ev.currentTarget) setSliding(false);
+				if (ev.target === ev.currentTarget) {
+					setSliding(false);
+					pruneActivatedAround(currentIndex);
+				}
 			},
 		},
 		contents.map((item, idx) => h('div', { key: item.id, className: styles.lightboxItem, inert: idx !== currentIndex },

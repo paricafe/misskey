@@ -109,12 +109,59 @@ function getCompressionSettings(level: 0 | 1 | 2 | 3) {
 	}
 }
 
+function getMaxPreprocessConcurrency(): number {
+	if (typeof navigator !== 'undefined' && 'deviceMemory' in navigator) {
+		const mem = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+		if (Number.isFinite(mem) && mem > 0 && mem <= 4) {
+			return 1;
+		}
+	}
+	return 2;
+}
+
 export function useUploader(options: {
 	folderId?: string | null;
 	multiple?: boolean;
 	features?: UploaderFeatures;
 } = {}) {
 	const $i = ensureSignin();
+	const maxPreprocessConcurrency = getMaxPreprocessConcurrency();
+	let activePreprocessCount = 0;
+	const preprocessWaiters: Array<{ resolve: () => void; reject: (err: unknown) => void; cleanup: () => void }> = [];
+
+	function acquirePreprocessSlot(signal: AbortSignal): Promise<void> {
+		if (signal.aborted) {
+			return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+		}
+		if (activePreprocessCount < maxPreprocessConcurrency) {
+			activePreprocessCount++;
+			return Promise.resolve();
+		}
+		return new Promise((resolve, reject) => {
+			const onAbort = () => {
+				const idx = preprocessWaiters.indexOf(waiter);
+				if (idx !== -1) preprocessWaiters.splice(idx, 1);
+				cleanup();
+				reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+			};
+			const cleanup = () => {
+				signal.removeEventListener('abort', onAbort);
+			};
+			const waiter = { resolve, reject, cleanup };
+			signal.addEventListener('abort', onAbort, { once: true });
+			preprocessWaiters.push(waiter);
+		});
+	}
+
+	function releasePreprocessSlot(): void {
+		activePreprocessCount = Math.max(0, activePreprocessCount - 1);
+		while (activePreprocessCount < maxPreprocessConcurrency && preprocessWaiters.length > 0) {
+			const next = preprocessWaiters.shift()!;
+			next.cleanup();
+			activePreprocessCount++;
+			next.resolve();
+		}
+	}
 
 	const events = new EventEmitter<{
 		'itemUploaded': (ctx: { item: UploaderItem; }) => void;
@@ -663,7 +710,11 @@ export function useUploader(options: {
 		item.preprocessProgress = null;
 
 		const processingItem = { ...item };
+		let acquired = false;
 		try {
+			await acquirePreprocessSlot(signal);
+			acquired = true;
+			if (signal.aborted || !items.value.includes(item)) return;
 			if (IMAGE_PREPROCESS_NEEDED_TYPES.includes(processingItem.file.type)) {
 				await preprocessForImage(processingItem, signal);
 			} else if (VIDEO_PREPROCESS_NEEDED_TYPES.includes(processingItem.file.type)) {
@@ -682,6 +733,7 @@ export function useUploader(options: {
 		} catch (err) {
 			if (!signal.aborted) console.error('Failed to preprocess file', err);
 		} finally {
+			if (acquired) releasePreprocessSlot();
 			if (item.abortPreprocess === abort) {
 				item.abortPreprocess = null;
 				item.preprocessing = false;
@@ -703,36 +755,46 @@ export function useUploader(options: {
 	}
 
 	async function preprocessForImage(item: UploaderItem, signal: AbortSignal): Promise<void> {
-		const imageBitmap = await window.createImageBitmap(item.file);
-		try {
-			signal.throwIfAborted();
-			let preprocessedFile: Blob | File = item.file;
+		signal.throwIfAborted();
+		let preprocessedFile: Blob | File = item.file;
 
-			const needsWatermark = item.watermarkLayers != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type) && $i.policies.watermarkAvailable;
-			if (needsWatermark && item.watermarkLayers != null) {
-				const canvas = window.document.createElement('canvas');
-				const WatermarkRenderer = await import('@/utility/watermark/WatermarkRenderer.js').then(x => x.WatermarkRenderer);
-				signal.throwIfAborted();
-				const renderer = new WatermarkRenderer({
-					canvas: canvas,
-					renderWidth: imageBitmap.width,
-					renderHeight: imageBitmap.height,
-					image: imageBitmap,
-				});
-
+		const needsWatermark = item.watermarkLayers != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type) && $i.policies.watermarkAvailable;
+		if (needsWatermark && item.watermarkLayers != null) {
+			const canvas = window.document.createElement('canvas');
+			try {
+				const watermarkBitmap = await window.createImageBitmap(preprocessedFile);
 				try {
-					await renderer.render(item.watermarkLayers);
 					signal.throwIfAborted();
-					preprocessedFile = await canvasToBlob(canvas);
-				} finally {
-					renderer.destroy();
-				}
-			}
+					const WatermarkRenderer = await import('@/utility/watermark/WatermarkRenderer.js').then(x => x.WatermarkRenderer);
+					signal.throwIfAborted();
+					const renderer = new WatermarkRenderer({
+						canvas: canvas,
+						renderWidth: watermarkBitmap.width,
+						renderHeight: watermarkBitmap.height,
+						image: watermarkBitmap,
+					});
 
-			signal.throwIfAborted();
-			const needsImageFrame = item.imageFrameParams != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
-			if (needsImageFrame && item.imageFrameParams != null) {
-				const canvas = window.document.createElement('canvas');
+					try {
+						await renderer.render(item.watermarkLayers);
+						signal.throwIfAborted();
+						preprocessedFile = await canvasToBlob(canvas);
+					} finally {
+						renderer.destroy();
+					}
+				} finally {
+					watermarkBitmap.close();
+				}
+			} finally {
+				canvas.width = 0;
+				canvas.height = 0;
+			}
+		}
+
+		signal.throwIfAborted();
+		const needsImageFrame = item.imageFrameParams != null && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
+		if (needsImageFrame && item.imageFrameParams != null) {
+			const canvas = window.document.createElement('canvas');
+			try {
 				const ExifReader = await import('exifreader');
 				signal.throwIfAborted();
 				const exif = await ExifReader.load(await item.file.arrayBuffer());
@@ -760,45 +822,46 @@ export function useUploader(options: {
 				} finally {
 					frameBitmap.close();
 				}
+			} finally {
+				canvas.width = 0;
+				canvas.height = 0;
 			}
-
-			signal.throwIfAborted();
-			item.compressedSize = null;
-			item.suffix = '';
-
-			const compressionSettings = getCompressionSettings(item.compressionLevel);
-			const canCompress = item.compressionLevel !== 0 && compressionSettings && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
-			const isAnimated = canCompress ? (await import('is-file-animated')).default : null;
-			const needsCompress = canCompress && isAnimated && !(await isAnimated(preprocessedFile));
-			signal.throwIfAborted();
-
-			if (needsCompress) {
-				const config = {
-					mimeType: (isWebpSupported() ? 'image/webp' : 'image/jpeg') as 'image/webp' | 'image/jpeg',
-					maxWidth: compressionSettings.maxWidth,
-					maxHeight: compressionSettings.maxHeight,
-					quality: isWebpSupported() ? 0.85 : 0.8,
-				};
-
-				try {
-					const { readAndCompressImage } = await import('@misskey-dev/browser-image-resizer');
-					const result = await readAndCompressImage(preprocessedFile, config);
-					signal.throwIfAborted();
-					if (result.size < preprocessedFile.size || preprocessedFile.type === 'image/webp') {
-						preprocessedFile = result;
-						item.compressedSize = result.size;
-						item.suffix = '.' + mimeTypeMap[config.mimeType];
-					}
-				} catch (err) {
-					if (signal.aborted) throw err;
-					console.error('Failed to resize image', err);
-				}
-			}
-
-			item.preprocessedFile = preprocessedFile;
-		} finally {
-			imageBitmap.close();
 		}
+
+		signal.throwIfAborted();
+		item.compressedSize = null;
+		item.suffix = '';
+
+		const compressionSettings = getCompressionSettings(item.compressionLevel);
+		const canCompress = item.compressionLevel !== 0 && compressionSettings && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
+		const isAnimated = canCompress ? (await import('is-file-animated')).default : null;
+		const needsCompress = canCompress && isAnimated && !(await isAnimated(preprocessedFile));
+		signal.throwIfAborted();
+
+		if (needsCompress) {
+			const config = {
+				mimeType: (isWebpSupported() ? 'image/webp' : 'image/jpeg') as 'image/webp' | 'image/jpeg',
+				maxWidth: compressionSettings.maxWidth,
+				maxHeight: compressionSettings.maxHeight,
+				quality: isWebpSupported() ? 0.85 : 0.8,
+			};
+
+			try {
+				const { readAndCompressImage } = await import('@misskey-dev/browser-image-resizer');
+				const result = await readAndCompressImage(preprocessedFile, config);
+				signal.throwIfAborted();
+				if (result.size < preprocessedFile.size || preprocessedFile.type === 'image/webp') {
+					preprocessedFile = result;
+					item.compressedSize = result.size;
+					item.suffix = '.' + mimeTypeMap[config.mimeType];
+				}
+			} catch (err) {
+				if (signal.aborted) throw err;
+				console.error('Failed to resize image', err);
+			}
+		}
+
+		item.preprocessedFile = preprocessedFile;
 	}
 
 	async function preprocessForVideo(item: UploaderItem, signal: AbortSignal, onProgress: (progress: number) => void): Promise<void> {

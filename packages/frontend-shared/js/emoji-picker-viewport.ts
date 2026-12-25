@@ -58,6 +58,52 @@ export function computeRandomMountedCap(
 	return Math.min(totalCount, Math.max(minCap, needed));
 }
 
+export type VirtualHorizontalStripWindowOptions = {
+	itemCount: number;
+	itemStridePx: number;
+	scrollLeft: number;
+	viewportWidth: number;
+	overscan?: number;
+};
+
+export type VirtualHorizontalStripWindow = {
+	startIndex: number;
+	endIndex: number;
+	leadingSpacerPx: number;
+	trailingSpacerPx: number;
+};
+
+export function computeVirtualHorizontalStripWindow(
+	opts: VirtualHorizontalStripWindowOptions,
+): VirtualHorizontalStripWindow {
+	const count = Math.max(0, Math.floor(opts.itemCount));
+	if (count === 0) {
+		return { startIndex: 0, endIndex: 0, leadingSpacerPx: 0, trailingSpacerPx: 0 };
+	}
+	const stride = Math.max(1, opts.itemStridePx);
+	const overscan = Math.max(0, Math.floor(opts.overscan ?? 8));
+	if (opts.viewportWidth <= 0) {
+		const endIndex = Math.min(count, 24);
+		return {
+			startIndex: 0,
+			endIndex,
+			leadingSpacerPx: 0,
+			trailingSpacerPx: Math.max(0, (count - endIndex) * stride),
+		};
+	}
+	const scrollLeft = Math.max(0, opts.scrollLeft);
+	const visibleStart = Math.floor(scrollLeft / stride);
+	const visibleEnd = Math.ceil((scrollLeft + opts.viewportWidth) / stride);
+	const startIndex = Math.max(0, visibleStart - overscan);
+	const endIndex = Math.min(count, Math.max(startIndex, visibleEnd + overscan));
+	return {
+		startIndex,
+		endIndex,
+		leadingSpacerPx: startIndex * stride,
+		trailingSpacerPx: Math.max(0, (count - endIndex) * stride),
+	};
+}
+
 export type EmojiGridMetrics = {
 	columns: number;
 	rowHeight: number;

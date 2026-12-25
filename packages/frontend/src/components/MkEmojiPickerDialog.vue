@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@esc="modal?.close()"
 	@opening="opening"
 	@close="emit('close')"
-	@closed="emit('closed')"
+	@closed="onClosed"
 >
 	<MkEmojiPicker
 		ref="picker"
@@ -78,6 +78,11 @@ function chosen(emoji: string) {
 	if (props.choseAndClose) {
 		modal.value?.close();
 	}
+}
+
+function onClosed() {
+	picker.value?.trimOnClose();
+	emit('closed');
 }
 
 function opening() {

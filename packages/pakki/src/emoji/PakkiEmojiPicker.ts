@@ -18,6 +18,7 @@ import {
 	VIRTUAL_EMOJI_THRESHOLD,
 	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
+	computeVirtualHorizontalStripWindow,
 	createEmojiPickerScrollController,
 	measureEmojiGridMetrics,
 } from '@@/js/emoji-picker-viewport.js';
@@ -169,6 +170,9 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const [randomLoadedCap, setRandomLoadedCap] = useState(RANDOM_INITIAL_MOUNT_COUNT);
 	const [randomFadeLeft, setRandomFadeLeft] = useState(0);
 	const [randomCanScrollPrev, setRandomCanScrollPrev] = useState(false);
+	const [randomScrollLeft, setRandomScrollLeft] = useState(0);
+	const [randomViewportWidth, setRandomViewportWidth] = useState(0);
+	const [randomItemStridePx, setRandomItemStridePx] = useState(36);
 
 	useEffect(() => {
 		scrollController.setActive(true);
@@ -257,9 +261,11 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		}
 		setRandomFadeLeft(0);
 		setRandomCanScrollPrev(false);
+		setRandomScrollLeft(0);
 		setRandomLoadedCap(RANDOM_INITIAL_MOUNT_COUNT);
 		if (randomTrackElRef.current) {
 			randomTrackElRef.current.scrollLeft = 0;
+			setRandomViewportWidth(randomTrackElRef.current.clientWidth);
 		}
 		if (!showRandomSection) {
 			setRandomState(acquirePakkiInitialRandomBatch<PakkiRandomPickerEmoji>({
@@ -306,6 +312,12 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		const sl = track.scrollLeft;
 		const cw = track.clientWidth;
 		const sw = track.scrollWidth;
+		const sampleItem = track.querySelector<HTMLElement>(`.${styles.randomItem}`);
+		if (sampleItem && sampleItem.offsetWidth > 0) {
+			setRandomItemStridePx(sampleItem.offsetWidth);
+		}
+		setRandomScrollLeft(sl);
+		setRandomViewportWidth(cw);
 		setRandomFadeLeft(Math.round(Math.min(1, sl / 26) * 30));
 		setRandomCanScrollPrev(sl > 6);
 		setRandomLoadedCap((prev) => computeRandomMountedCap(sl, cw, sw, randomEmojis.length, prev));
@@ -314,6 +326,14 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			appendRandomEmojis(needed);
 		}
 	}, [appendRandomEmojis, randomEmojis.length]);
+
+	const randomStripWindow = useMemo(() => computeVirtualHorizontalStripWindow({
+		itemCount: randomEmojis.length,
+		itemStridePx: randomItemStridePx,
+		scrollLeft: randomScrollLeft,
+		viewportWidth: randomViewportWidth,
+		overscan: 8,
+	}), [randomEmojis.length, randomItemStridePx, randomScrollLeft, randomViewportWidth]);
 
 	const handleRandomTrackScroll = useCallback(() => {
 		if (randomScrollRafRef.current != null || typeof window === 'undefined') return;
@@ -945,7 +965,16 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 						style: { '--fade-left': `${randomFadeLeft}px` } as CSSProperties,
 						onScroll: handleRandomTrackScroll,
 					},
-						randomEmojis.map((entry, idx) => {
+						randomStripWindow.leadingSpacerPx > 0 && h('div', {
+							'aria-hidden': true,
+							style: {
+								flex: `0 0 ${randomStripWindow.leadingSpacerPx}px`,
+								width: `${randomStripWindow.leadingSpacerPx}px`,
+								pointerEvents: 'none',
+							},
+						}),
+						randomEmojis.slice(randomStripWindow.startIndex, randomStripWindow.endIndex).map((entry, offset) => {
+							const idx = randomStripWindow.startIndex + offset;
 							const key = getPakkiEmojiKey(entry.emoji);
 							return h('button', {
 								key: entry.seq,
@@ -963,6 +992,14 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 								deferLoad: idx >= randomLoadedCap,
 								fetchPriority: idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined,
 							}));
+						}),
+						randomStripWindow.trailingSpacerPx > 0 && h('div', {
+							'aria-hidden': true,
+							style: {
+								flex: `0 0 ${randomStripWindow.trailingSpacerPx}px`,
+								width: `${randomStripWindow.trailingSpacerPx}px`,
+								pointerEvents: 'none',
+							},
 						}),
 					),
 					h('button', {

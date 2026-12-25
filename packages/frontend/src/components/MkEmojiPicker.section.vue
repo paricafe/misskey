@@ -54,6 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:canReact="canReact"
 			:hasChildSection="child.children.length !== 0"
 			:customEmojiTree="child.children"
+			:collapseSignal="props.collapseSignal"
 			@chosen="nestedChosen"
 		>
 			{{ child.value || i18n.ts.other }}
@@ -115,6 +116,7 @@ const props = defineProps<{
 	initialShown?: boolean;
 	hasChildSection?: boolean;
 	customEmojiTree?: CustomEmojiFolderTree[];
+	collapseSignal?: number;
 }>();
 
 const emit = defineEmits<{
@@ -129,6 +131,9 @@ const emojis = computed(() => Array.isArray(props.emojis) ? props.emojis : props
 const emojiExample = computed(() => emojis.value.at(0));
 
 const shown = ref(!!props.initialShown);
+watch(() => props.collapseSignal, () => {
+	shown.value = false;
+});
 const headerIconRevealed = ref(scrollController == null);
 const isFastScrolling = ref(false);
 const scrollTick = ref(0);

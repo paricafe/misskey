@@ -77,6 +77,19 @@ const currentIndex = ref(props.defaultIndex ?? 0);
 
 const pixelatedZoom = ref(false);
 
+function pruneActivatedIndexes(center: number) {
+	const next = new Set<number>();
+	for (const idx of activatedIndexes.value) {
+		if (Math.abs(idx - center) <= 1) {
+			next.add(idx);
+		} else {
+			items.get(idx)?.onDeactive();
+		}
+	}
+	next.add(center);
+	activatedIndexes.value = next;
+}
+
 watch(currentIndex, (newIndex, oldIndex) => {
 	activatedIndexes.value.add(newIndex);
 
@@ -86,6 +99,9 @@ watch(currentIndex, (newIndex, oldIndex) => {
 		}
 		if (items.has(newIndex)) {
 			items.get(newIndex)?.onActive();
+		}
+		if (!enableSlideTransition.value) {
+			pruneActivatedIndexes(newIndex);
 		}
 	});
 }, { immediate: true });
@@ -159,6 +175,7 @@ function close() {
 function onSlideTransitionFinished(ev: TransitionEvent) {
 	if (ev.propertyName !== 'translate') return;
 	enableSlideTransition.value = false;
+	pruneActivatedIndexes(currentIndex.value);
 }
 
 function onCancelHorizontalSwipe() {

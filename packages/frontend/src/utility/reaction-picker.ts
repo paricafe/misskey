@@ -89,6 +89,7 @@ class ReactionPicker {
 				const callback = this.onClosed;
 				this.onClosed = undefined;
 				this.anchorElement.value = null;
+				this.targetNote.value = null;
 				notifyClassicPickerClosed({ superseded: false });
 				callback?.();
 			},

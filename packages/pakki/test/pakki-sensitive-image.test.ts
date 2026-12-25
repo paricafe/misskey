@@ -66,26 +66,31 @@ describe('Pakki sensitive image reveal', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('fades the existing placeholder only on reveal, masks immediately on interruption and keeps the second click for zoom', async () => {
+	it('defers loading hidden sensitive media until clicked, fades on load, masks on hide and zooms on second click', async () => {
 		const open = renderImage();
-		const img = host.querySelector('img')!;
+		expect(host.querySelector('img[src]')).toBeNull();
 		const canvas = host.querySelector('canvas')!;
-		load(img);
-		expect(img.style.display).toBe('none');
 		expect(fades).toHaveLength(0);
 		await act(async () => canvas.click());
 		expect(open).not.toHaveBeenCalled();
+		const img = host.querySelector('img')!;
+		expect(img.getAttribute('src')).toBe('/thumb');
+		expect(img.getAttribute('loading')).not.toBe('lazy');
+		expect(fades).toHaveLength(0);
+		load(img);
 		expect(fades[0].cover.contains(canvas)).toBe(true);
 		const cancel = vi.spyOn(fades[0].animation, 'cancel');
 		act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Hide"]')!.click());
 		expect(cancel).toHaveBeenCalledOnce();
-		expect(img.style.display).toBe('none');
+		expect(host.querySelector('img[src]')).toBeNull();
 		expect(host.textContent).toContain('Click to show');
 		await act(async () => canvas.click());
+		const img2 = host.querySelector('img')!;
+		load(img2);
 		act(() => { fades[1].animation.dispatchEvent(new window.Event('finish')); });
 		expect(canvas.isConnected).toBe(false);
-		expect(img.style.display).not.toBe('none');
-		act(() => img.click());
+		expect(img2.style.display).not.toBe('none');
+		act(() => img2.click());
 		expect(open).toHaveBeenCalledOnce();
 	});
 
@@ -126,9 +131,9 @@ describe('Pakki sensitive image reveal', () => {
 			vi.spyOn(window, 'matchMedia').mockReturnValue(media);
 		}
 		renderImage();
+		await act(async () => host.querySelector('canvas')!.click());
 		const img = host.querySelector('img')!;
 		load(img);
-		await act(async () => host.querySelector('canvas')!.click());
 		expect(img.style.display).not.toBe('none');
 		expect(fades).toHaveLength(0);
 	});

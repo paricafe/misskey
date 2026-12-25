@@ -102,15 +102,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 							@scroll.passive="onRandomTrackScroll"
 							@wheel="onRandomTrackWheel"
 						>
+							<div v-if="randomStripWindow.leadingSpacerPx > 0" class="random-spacer" aria-hidden="true" :style="{ flex: `0 0 ${randomStripWindow.leadingSpacerPx}px`, width: `${randomStripWindow.leadingSpacerPx}px`, pointerEvents: 'none' }"></div>
 							<button
-								v-for="(entry, idx) in randomEmojis"
+								v-for="(entry, offset) in visibleRandomEmojis"
 								:key="entry.seq"
 								type="button"
 								class="_button random-item"
 								:disabled="!canReact(entry.emoji)"
 								:data-emoji="getKey(entry.emoji)"
 								@pointerenter="computeButtonTitle"
-								@focus="onRandomItemFocus(idx)"
+								@focus="onRandomItemFocus(randomStripWindow.startIndex + offset)"
 								@click="chosen(entry.emoji, $event)"
 							>
 								<MkCustomEmoji
@@ -118,19 +119,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 									class="emoji"
 									:name="getKey(entry.emoji)"
 									:normal="true"
-									:eager="idx < randomLoadedCap"
-									:deferLoad="idx >= randomLoadedCap"
-									:fetchPriority="idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
+									:eager="randomStripWindow.startIndex + offset < randomLoadedCap"
+									:deferLoad="randomStripWindow.startIndex + offset >= randomLoadedCap"
+									:fetchPriority="randomStripWindow.startIndex + offset >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
 								/>
 								<MkEmoji
 									v-else
 									class="emoji"
 									:emoji="getKey(entry.emoji)"
 									:normal="true"
-									:eager="idx < randomLoadedCap"
-									:fetchPriority="idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
+									:eager="randomStripWindow.startIndex + offset < randomLoadedCap"
+									:fetchPriority="randomStripWindow.startIndex + offset >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
 								/>
 							</button>
+							<div v-if="randomStripWindow.trailingSpacerPx > 0" class="random-spacer" aria-hidden="true" :style="{ flex: `0 0 ${randomStripWindow.trailingSpacerPx}px`, width: `${randomStripWindow.trailingSpacerPx}px`, pointerEvents: 'none' }"></div>
 						</div>
 						<button
 							type="button"
@@ -173,6 +175,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:canReact="canReactToEmoji"
 				:hasChildSection="child.children.length !== 0"
 				:customEmojiTree="child.children"
+				:collapseSignal="customCollapseSignal"
 				@chosen="chosen"
 			>
 				{{ child.value || i18n.ts.other }}
@@ -192,14 +195,25 @@ SPDX-License-Identifier: AGPL-3.0-only
 </div>
 </template>
 
+<script lang="ts">
+import type * as Misskey from 'misskey-js';
+import type { UnicodeEmojiDef } from '@@/js/emojilist.js';
+import type { CompiledCustomEmojiIndex, CompiledUnicodeEmojiIndex } from '@@/js/offthread-compute-core.js';
+
+const fallbackCustomIndexCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], CompiledCustomEmojiIndex>();
+let fallbackUnicodeBaseRef: readonly UnicodeEmojiDef[] | null = null;
+let fallbackUnicodeExtraRefs: readonly Record<string, readonly string[]>[] = [];
+let fallbackUnicodeIndex: CompiledUnicodeEmojiIndex | null = null;
+</script>
+
 <script lang="ts" setup>
 import { ref, shallowRef, useTemplateRef, computed, watch, onMounted, onUnmounted, provide, nextTick } from 'vue';
-import * as Misskey from 'misskey-js';
 import {
 	RANDOM_INITIAL_MOUNT_COUNT,
 	VIRTUAL_EMOJI_THRESHOLD,
 	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
+	computeVirtualHorizontalStripWindow,
 	createEmojiPickerScrollController,
 	measureEmojiGridMetrics,
 } from '@@/js/emoji-picker-viewport.js';
@@ -212,9 +226,6 @@ import {
 	getUnicodeEmoji,
 	getUnicodeEmojiByName,
 	getUnicodeEmojiOrNull,
-} from '@@/js/emojilist.js';
-import type {
-	UnicodeEmojiDef,
 } from '@@/js/emojilist.js';
 import XSection from '@/components/MkEmojiPicker.section.vue';
 import MkRippleEffect from '@/components/MkRippleEffect.vue';
@@ -247,10 +258,6 @@ import {
 	searchCompiledUnicodeEmojis,
 	toCompactCustomEmojis,
 	toCompactUnicodeEmojis,
-} from '@@/js/offthread-compute-core.js';
-import type {
-	CompiledCustomEmojiIndex,
-	CompiledUnicodeEmojiIndex,
 } from '@@/js/offthread-compute-core.js';
 
 const router = useRouter();
@@ -341,6 +348,18 @@ const randomEmojis = shallowRef<RandomEmojiEntry[]>([]);
 const randomLoadedCap = ref(RANDOM_INITIAL_MOUNT_COUNT);
 const randomFadeLeft = ref(0);
 const randomCanScrollPrev = ref(false);
+const randomScrollLeft = ref(0);
+const randomViewportWidth = ref(0);
+const randomItemStridePx = ref(36);
+const customCollapseSignal = ref(0);
+const randomStripWindow = computed(() => computeVirtualHorizontalStripWindow({
+	itemCount: randomEmojis.value.length,
+	itemStridePx: randomItemStridePx.value,
+	scrollLeft: randomScrollLeft.value,
+	viewportWidth: randomViewportWidth.value,
+	overscan: 8,
+}));
+const visibleRandomEmojis = computed(() => randomEmojis.value.slice(randomStripWindow.value.startIndex, randomStripWindow.value.endIndex));
 let randomScrollRaf: number | null = null;
 let randomUsingCustomPool = false;
 let localSessionToken: number | null = null;
@@ -427,11 +446,6 @@ watch([searchResultCustom, searchResultUnicode], () => {
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
 }
-
-const fallbackCustomIndexCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], CompiledCustomEmojiIndex>();
-let fallbackUnicodeBaseRef: readonly UnicodeEmojiDef[] | null = null;
-let fallbackUnicodeExtraRefs: readonly Record<string, readonly string[]>[] = [];
-let fallbackUnicodeIndex: CompiledUnicodeEmojiIndex | null = null;
 
 const completedResultKey = {
 	query: '',
@@ -615,9 +629,11 @@ function resetRandomEmojis(force = false) {
 	}
 	randomFadeLeft.value = 0;
 	randomCanScrollPrev.value = false;
+	randomScrollLeft.value = 0;
 	randomLoadedCap.value = RANDOM_INITIAL_MOUNT_COUNT;
 	if (randomTrackEl.value) {
 		randomTrackEl.value.scrollLeft = 0;
+		randomViewportWidth.value = randomTrackEl.value.clientWidth;
 	}
 	if (!emojiPickerShowRandom.value) {
 		const emptyResult = acquireClassicInitialRandomBatch<RandomPickerEmoji>({
@@ -678,6 +694,12 @@ function syncRandomTrackScrollState() {
 	const sl = track.scrollLeft;
 	const cw = track.clientWidth;
 	const sw = track.scrollWidth;
+	const sampleItem = track.querySelector<HTMLElement>('.random-item');
+	if (sampleItem && sampleItem.offsetWidth > 0) {
+		randomItemStridePx.value = sampleItem.offsetWidth;
+	}
+	randomScrollLeft.value = sl;
+	randomViewportWidth.value = cw;
 	randomFadeLeft.value = Math.round(Math.min(1, sl / 26) * 30);
 	randomCanScrollPrev.value = sl > 6;
 	randomLoadedCap.value = computeRandomMountedCap(sl, cw, sw, randomEmojis.value.length, randomLoadedCap.value);
@@ -921,9 +943,28 @@ onMounted(() => {
 	}
 });
 
+function trimOnClose() {
+	if (randomScrollRaf != null) {
+		window.cancelAnimationFrame(randomScrollRaf);
+		randomScrollRaf = null;
+	}
+	if (randomEmojis.value.length > 32) {
+		randomEmojis.value = randomEmojis.value.slice(0, 32);
+	}
+	randomFadeLeft.value = 0;
+	randomCanScrollPrev.value = false;
+	randomScrollLeft.value = 0;
+	randomLoadedCap.value = RANDOM_INITIAL_MOUNT_COUNT;
+	if (randomTrackEl.value) {
+		randomTrackEl.value.scrollLeft = 0;
+	}
+	customCollapseSignal.value += 1;
+}
+
 defineExpose({
 	focus,
 	reset,
+	trimOnClose,
 });
 </script>
 

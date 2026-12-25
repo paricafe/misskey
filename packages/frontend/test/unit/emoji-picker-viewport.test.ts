@@ -8,6 +8,7 @@ import { createApp, h, nextTick, ref } from 'vue';
 import {
 	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
+	computeVirtualHorizontalStripWindow,
 	createEmojiPickerScrollController,
 	markEmojiImageLoaded,
 	measureEmojiGridMetrics,
@@ -308,5 +309,30 @@ describe('Classic emoji picker viewport components', () => {
 		const spacers = root.querySelectorAll<HTMLElement>('.virtual-spacer');
 		expect(spacers.length).toBeGreaterThanOrEqual(1);
 		controller.dispose();
+	});
+
+	test('computeVirtualHorizontalStripWindow caps mounted items across an 800-item random strip', () => {
+		const initial = computeVirtualHorizontalStripWindow({
+			itemCount: 800,
+			itemStridePx: 36,
+			scrollLeft: 0,
+			viewportWidth: 0,
+		});
+		expect(initial.startIndex).toBe(0);
+		expect(initial.endIndex).toBe(24);
+		expect(initial.leadingSpacerPx).toBe(0);
+		expect(initial.trailingSpacerPx).toBe((800 - 24) * 36);
+
+		const mid = computeVirtualHorizontalStripWindow({
+			itemCount: 800,
+			itemStridePx: 36,
+			scrollLeft: 36 * 500,
+			viewportWidth: 360,
+			overscan: 8,
+		});
+		expect(mid.endIndex - mid.startIndex).toBe(26);
+		expect(mid.startIndex).toBe(492);
+		expect(mid.endIndex).toBe(518);
+		expect(mid.leadingSpacerPx + (mid.endIndex - mid.startIndex) * 36 + mid.trailingSpacerPx).toBe(800 * 36);
 	});
 });

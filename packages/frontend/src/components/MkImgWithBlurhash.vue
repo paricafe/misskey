@@ -22,14 +22,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:style="avgColorStyle"
 		></div>
 		<MkBlurhash
-			v-else
+			v-else-if="hide"
 			key="canvas"
 			:class="$style.canvas"
 			:blurhash="hash ?? null"
 			:height="props.height"
 			:width="props.width"
 			:onlyAvgColor="false"
-			:show="hide"
+			:show="true"
 		/>
 		<img
 			key="img"
