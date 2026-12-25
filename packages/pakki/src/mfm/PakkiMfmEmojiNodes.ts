@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { char2fluentEmojiFilePath, char2twemojiFilePath } from '@@/js/emoji-base.js';
 import {
 	getCustomEmojiImagePath,
 	isLocalCustomEmojiName,
 	normalizeCustomEmojiName,
 } from '@@/js/emoji-name.js';
+import { abortUnloadedEmojiImg, isEmojiImageKnownLoaded, markEmojiImageLoaded } from '@@/js/emoji-picker-viewport.js';
 import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
 import { colorizeEmoji, getEmojiName } from '@@/js/emojilist.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -164,6 +165,8 @@ export type PakkiCustomEmojiProps = {
 	ignoreMuted?: boolean;
 	eager?: boolean;
 	fetchPriority?: 'high' | 'low';
+	deferLoad?: boolean;
+	cancelOnUnmount?: boolean;
 	className?: string;
 	style?: CSSProperties;
 };
@@ -181,6 +184,8 @@ export function PakkiCustomEmoji({
 	ignoreMuted = false,
 	eager = false,
 	fetchPriority,
+	deferLoad = false,
+	cancelOnUnmount = false,
 	className,
 	style,
 }: PakkiCustomEmojiProps) {
@@ -205,10 +210,39 @@ export function PakkiCustomEmoji({
 
 	const alt = `:${customEmojiName}:`;
 	const [errored, setErrored] = useState(resolvedUrl == null);
+	const [loadedUrl, setLoadedUrl] = useState<string | null>(() => (
+		resolvedUrl && isEmojiImageKnownLoaded(resolvedUrl) ? resolvedUrl : null
+	));
+	const lastImgElRef = useRef<HTMLImageElement | null>(null);
+	const cancelOnUnmountRef = useRef(cancelOnUnmount);
+	const resolvedUrlRef = useRef(resolvedUrl);
+	const isLoadedRef = useRef(false);
+	cancelOnUnmountRef.current = cancelOnUnmount;
+	resolvedUrlRef.current = resolvedUrl;
+	const isKnownLoaded = Boolean(resolvedUrl && (loadedUrl === resolvedUrl || isEmojiImageKnownLoaded(resolvedUrl)));
+	isLoadedRef.current = isKnownLoaded;
 
 	useEffect(() => {
 		setErrored(resolvedUrl == null);
+		setLoadedUrl(resolvedUrl && isEmojiImageKnownLoaded(resolvedUrl) ? resolvedUrl : null);
 	}, [resolvedUrl]);
+
+	const setImgRef = useCallback((node: HTMLImageElement | null) => {
+		if (node != null) {
+			lastImgElRef.current = node;
+			const currentUrl = resolvedUrlRef.current;
+			if (currentUrl && node.complete && node.naturalWidth > 0) {
+				markEmojiImageLoaded(currentUrl);
+				isLoadedRef.current = true;
+			}
+			return;
+		}
+		const prev = lastImgElRef.current;
+		lastImgElRef.current = null;
+		if (cancelOnUnmountRef.current && !isLoadedRef.current && prev) {
+			abortUnloadedEmojiImg(prev);
+		}
+	}, []);
 
 	const handleClick = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
 		if (!menu) return;
@@ -319,7 +353,18 @@ export function PakkiCustomEmoji({
 		return h('span', { className, style }, `:${customEmojiName}:`);
 	}
 
+	if (deferLoad && resolvedUrl && !isKnownLoaded) {
+		return h('span', {
+			className: imgClass,
+			style,
+			title: alt,
+			'data-deferred-emoji': 'true',
+			onClick: handleClick,
+		});
+	}
+
 	return h('img', {
+		ref: setImgRef,
 		className: imgClass,
 		style,
 		src: resolvedUrl,
@@ -329,8 +374,18 @@ export function PakkiCustomEmoji({
 		fetchPriority,
 		decoding: 'async',
 		draggable: false,
-		onError: () => setErrored(true),
-		onLoad: () => setErrored(false),
+		onError: (ev) => {
+			if (ev.currentTarget !== lastImgElRef.current) return;
+			setErrored(true);
+		},
+		onLoad: (ev) => {
+			if (ev.currentTarget !== lastImgElRef.current) return;
+			setErrored(false);
+			if (resolvedUrl) {
+				markEmojiImageLoaded(resolvedUrl);
+				setLoadedUrl(resolvedUrl);
+			}
+		},
 		onClick: handleClick,
 	});
 }

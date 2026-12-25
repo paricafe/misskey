@@ -13,6 +13,12 @@ import { prefer } from '@/preferences.js';
 class EmojiPicker {
 	private emojisRef = ref<string[]>([]);
 	private pendingShowId = 0;
+	private anchorElement = shallowRef<HTMLElement | null>(null);
+	private showing = ref(false);
+	private registered = false;
+	private activeSessionToken: number | null = null;
+	private onChosen?: (emoji: string) => void;
+	private onClosed?: (superseded?: boolean) => void;
 
 	constructor() {
 	}
@@ -31,9 +37,9 @@ class EmojiPicker {
 		onClosed?: (superseded?: boolean) => void,
 	): void | Promise<void> {
 		void ensureCustomEmojisCatalog().catch(() => {});
+		const showId = ++this.pendingShowId;
 		const MkEmojiPickerDialog = getEmojiPicker();
 		if (!MkEmojiPickerDialog) {
-			const showId = ++this.pendingShowId;
 			return loadEmojiPicker().then(() => {
 				if (showId !== this.pendingShowId) {
 					onClosed?.(true);
@@ -45,24 +51,64 @@ class EmojiPicker {
 				console.error('Failed to load emoji picker:', err);
 			});
 		}
-		const anchorRef = shallowRef(anchorElement);
-		const sessionToken = notifyClassicPickerOpened();
+		const prevClosed = this.onClosed;
+		const prevToken = this.activeSessionToken;
+		const wasShowing = this.showing.value;
+		this.onClosed = undefined;
+		this.onChosen = undefined;
+		if (wasShowing || prevClosed) {
+			notifyClassicPickerClosed({ superseded: true, sessionToken: prevToken ?? undefined });
+		}
+		this.activeSessionToken = notifyClassicPickerOpened();
+		this.anchorElement.value = anchorElement;
+		this.onChosen = onChosen;
+		this.onClosed = onClosed;
+		this.showing.value = true;
 
-		const { dispose } = popup(MkEmojiPickerDialog, {
-			anchorElement: anchorRef,
+		if (!this.registered) {
+			this.registerPopup(MkEmojiPickerDialog);
+			this.registered = true;
+		}
+
+		prevClosed?.(true);
+	}
+
+	private registerPopup(MkEmojiPickerDialog: NonNullable<ReturnType<typeof getEmojiPicker>>) {
+		popup(MkEmojiPickerDialog, {
+			anchorElement: this.anchorElement,
 			pinnedEmojis: this.emojisRef,
 			asReactionPicker: false,
 			choseAndClose: false,
+			manualShowing: this.showing,
 		}, {
 			done: (emoji: string) => {
-				if (onChosen) onChosen(emoji);
+				if (this.showing.value) this.onChosen?.(emoji);
+			},
+			close: () => {
+				this.showing.value = false;
+				this.onChosen = undefined;
 			},
 			closed: () => {
-				notifyClassicPickerClosed({ superseded: false, sessionToken });
-				if (onClosed) onClosed(false);
-				dispose();
+				if (this.showing.value) return;
+				const callback = this.onClosed;
+				const sessionToken = this.activeSessionToken;
+				this.onClosed = undefined;
+				this.activeSessionToken = null;
+				this.anchorElement.value = null;
+				notifyClassicPickerClosed({ superseded: false, sessionToken: sessionToken ?? undefined });
+				callback?.(false);
 			},
 		});
+	}
+
+	public resetForTest() {
+		this.pendingShowId = 0;
+		this.anchorElement.value = null;
+		this.showing.value = false;
+		this.registered = false;
+		this.activeSessionToken = null;
+		this.onChosen = undefined;
+		this.onClosed = undefined;
 	}
 }
 

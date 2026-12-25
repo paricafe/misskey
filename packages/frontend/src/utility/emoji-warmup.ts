@@ -16,6 +16,7 @@ import {
 	customEmojisReady,
 } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
+import { store } from '@/store.js';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js';
 import { createRandomEmojiDeck } from '@/utility/random-emoji-deck.js';
 import {
@@ -25,6 +26,13 @@ import {
 
 function getPinnedReactionEmojis(): readonly string[] {
 	const paletteId = prefer.s.emojiPaletteForReaction;
+	const palettes = prefer.s.emojiPalettes;
+	if (paletteId == null) return palettes[0]?.emojis ?? [];
+	return palettes.find((p) => p.id === paletteId)?.emojis ?? [];
+}
+
+function getPinnedMainEmojis(): readonly string[] {
+	const paletteId = prefer.s.emojiPaletteForMain;
 	const palettes = prefer.s.emojiPalettes;
 	if (paletteId == null) return palettes[0]?.emojis ?? [];
 	return palettes.find((p) => p.id === paletteId)?.emojis ?? [];
@@ -56,6 +64,8 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 	getMutedEmojis: () => prefer.s.mutingEmojis,
 	isShowRandomEnabled: () => prefer.s.emojiPickerShowRandom,
 	getPinnedReactionEmojis,
+	getPinnedMainEmojis,
+	getRecentlyUsedEmojis: () => store.s.recentlyUsedEmojis,
 	resolveEmojiUrl: resolveClassicEmojiUrl,
 	createStagingDeck: (pool) => createRandomEmojiDeck(pool),
 	enqueueWarmup: enqueueFrontendWarmup,
@@ -77,6 +87,7 @@ function triggerWarmupFromCurrentState(): void {
 	if (customEmojis.value.length === 0) return;
 	controller.scheduleCatalogCpuWarmup();
 	controller.schedulePinnedWarmup();
+	controller.scheduleRecentWarmup();
 	controller.scheduleStaging();
 }
 
@@ -100,11 +111,13 @@ export function initClassicEmojiWarmup(): void {
 				prefer.r.mutingEmojis,
 				prefer.r.disableShowingAnimatedImages,
 				prefer.r.emojiPaletteForReaction,
+				prefer.r.emojiPaletteForMain,
 				prefer.r.emojiPalettes,
 			],
 			() => {
 				if (customEmojis.value.length === 0) return;
 				controller.schedulePinnedWarmup();
+				controller.scheduleRecentWarmup();
 				if (prefer.s.emojiPickerShowRandom) {
 					controller.scheduleStaging();
 				} else {
@@ -112,6 +125,10 @@ export function initClassicEmojiWarmup(): void {
 				}
 			},
 		),
+		watch(store.r.recentlyUsedEmojis, () => {
+			if (customEmojis.value.length === 0) return;
+			controller.scheduleRecentWarmup();
+		}),
 	];
 }
 

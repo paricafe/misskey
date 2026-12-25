@@ -13,6 +13,15 @@ import {
 	useState,
 } from 'react';
 import { DEFAULT_EMOJIS } from '@@/js/const.js';
+import {
+	RANDOM_INITIAL_MOUNT_COUNT,
+	VIRTUAL_EMOJI_THRESHOLD,
+	computeRandomMountedCap,
+	computeVirtualEmojiGridWindow,
+	createEmojiPickerScrollController,
+	measureEmojiGridMetrics,
+} from '@@/js/emoji-picker-viewport.js';
+import type { EmojiGridMetrics, VirtualEmojiGridWindow } from '@@/js/emoji-picker-viewport.js';
 import { emojiCharByCategory, emojilist, getEmojiName, unicodeEmojiCategories } from '@@/js/emojilist.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
@@ -22,7 +31,7 @@ import { pakkiI18n } from '../core/runtime.js';
 import { PakkiCustomEmoji, PakkiEmoji } from '../mfm/PakkiMfmEmojiNodes.js';
 import { PakkiTooltip } from '../overlays/PakkiTooltip.js';
 import { cx, h } from '../shell/h.js';
-import { PakkiEmojiPickerSection } from './PakkiEmojiPickerSection.js';
+import { PakkiEmojiPickerSection, PakkiEmojiScrollContext } from './PakkiEmojiPickerSection.js';
 import {
 	buildPakkiCustomEmojiCatalog,
 	buildPakkiRandomEmojiPool,
@@ -141,16 +150,39 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const searchElRef = useRef<HTMLInputElement | null>(null);
 	const emojisElRef = useRef<HTMLDivElement | null>(null);
 	const randomTrackElRef = useRef<HTMLDivElement | null>(null);
+	const searchCustomBodyElRef = useRef<HTMLDivElement | null>(null);
+	const searchUnicodeBodyElRef = useRef<HTMLDivElement | null>(null);
+	const lastCustomSearchMetricsRef = useRef<EmojiGridMetrics | null>(null);
+	const lastUnicodeSearchMetricsRef = useRef<EmojiGridMetrics | null>(null);
 	const randomScrollRafRef = useRef<number | null>(null);
 	const configBtnRef = useRef<HTMLButtonElement | null>(null);
 	const settingsTipTimerRef = useRef<number | null>(null);
+
+	const [scrollController] = useState(() => createEmojiPickerScrollController());
+	const [isFastScrolling, setIsFastScrolling] = useState(false);
+	const [scrollTick, setScrollTick] = useState(0);
 
 	const [inputValue, setInputValue] = useState('');
 	const [tab, setTab] = useState<'index' | 'custom' | 'unicode' | 'tags'>('index');
 	const [settingsTipRendered, setSettingsTipRendered] = useState(false);
 	const [settingsTipShowing, setSettingsTipShowing] = useState(false);
+	const [randomLoadedCap, setRandomLoadedCap] = useState(RANDOM_INITIAL_MOUNT_COUNT);
 	const [randomFadeLeft, setRandomFadeLeft] = useState(0);
 	const [randomCanScrollPrev, setRandomCanScrollPrev] = useState(false);
+
+	useEffect(() => {
+		scrollController.setActive(true);
+		scrollController.attachScroller(emojisElRef.current);
+		const unsubscribe = scrollController.subscribe(() => {
+			setIsFastScrolling(scrollController.isFastScrolling());
+			setScrollTick((tick) => tick + 1);
+		});
+		return () => {
+			unsubscribe();
+			scrollController.attachScroller(null);
+			scrollController.setActive(false);
+		};
+	}, [scrollController]);
 
 	const q = inputValue.trim();
 
@@ -225,6 +257,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		}
 		setRandomFadeLeft(0);
 		setRandomCanScrollPrev(false);
+		setRandomLoadedCap(RANDOM_INITIAL_MOUNT_COUNT);
 		if (randomTrackElRef.current) {
 			randomTrackElRef.current.scrollLeft = 0;
 		}
@@ -275,6 +308,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		const sw = track.scrollWidth;
 		setRandomFadeLeft(Math.round(Math.min(1, sl / 26) * 30));
 		setRandomCanScrollPrev(sl > 6);
+		setRandomLoadedCap((prev) => computeRandomMountedCap(sl, cw, sw, randomEmojis.length, prev));
 		const needed = computeRandomLookaheadCount(sl, cw, sw, randomEmojis.length);
 		if (needed > 0) {
 			appendRandomEmojis(needed);
@@ -287,10 +321,13 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	}, [syncRandomTrackScrollState]);
 
 	const handleRandomItemFocus = useCallback((idx: number) => {
+		if (idx + 5 > randomLoadedCap) {
+			setRandomLoadedCap((prev) => Math.min(randomEmojis.length, Math.max(prev, idx + 5)));
+		}
 		if (idx >= randomEmojis.length - 12) {
 			appendRandomEmojis();
 		}
-	}, [appendRandomEmojis, randomEmojis.length]);
+	}, [appendRandomEmojis, randomEmojis.length, randomLoadedCap]);
 
 	const scrollRandomTrack = useCallback((direction: -1 | 1) => {
 		const track = randomTrackElRef.current;
@@ -298,6 +335,13 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		const cw = track.clientWidth;
 		const step = Math.max(120, Math.round(cw * 0.65));
 		if (direction > 0) {
+			setRandomLoadedCap((prev) => computeRandomMountedCap(
+				track.scrollLeft + step,
+				cw,
+				track.scrollWidth,
+				randomEmojis.length,
+				prev,
+			));
 			const needed = computeRandomLookaheadCount(track.scrollLeft + step, cw, track.scrollWidth, randomEmojis.length);
 			if (needed > 0) {
 				appendRandomEmojis(needed);
@@ -474,11 +518,86 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		? (isWorkerResultFresh ? workerSearchState.query : '')
 		: rawNormalizedQ;
 
+	const isCustomSearchVirtualized = searchResultCustom.length > VIRTUAL_EMOJI_THRESHOLD;
+	const isUnicodeSearchVirtualized = searchResultUnicode.length > VIRTUAL_EMOJI_THRESHOLD;
+
+	useEffect(() => {
+		if (isCustomSearchVirtualized || isUnicodeSearchVirtualized) {
+			setScrollTick((tick) => tick + 1);
+		}
+	}, [isCustomSearchVirtualized, isUnicodeSearchVirtualized, searchResultCustom.length, searchResultUnicode.length]);
+
+	const customSearchWindow = useMemo<VirtualEmojiGridWindow>(() => {
+		void scrollTick;
+		if (!isCustomSearchVirtualized) {
+			return { startIndex: 0, endIndex: searchResultCustom.length, topPadPx: 0, bottomPadPx: 0, totalRows: 0 };
+		}
+		const bodyEl = searchCustomBodyElRef.current;
+		const scroller = scrollController.getScroller();
+		const measured = bodyEl
+			? measureEmojiGridMetrics(bodyEl, lastCustomSearchMetricsRef.current?.columns, lastCustomSearchMetricsRef.current?.rowHeight)
+			: null;
+		const firstBtn = bodyEl?.querySelector<HTMLElement>(':scope > button');
+		const hasMeasured = Boolean(firstBtn && firstBtn.offsetHeight > 0);
+		const metrics = (hasMeasured ? measured : null) ?? lastCustomSearchMetricsRef.current ?? measured ?? { columns: 7, rowHeight: 45, padTop: 8 };
+		if (hasMeasured && measured) {
+			lastCustomSearchMetricsRef.current = measured;
+		}
+		const bodyRect = bodyEl?.getBoundingClientRect();
+		const scrollerRect = scroller?.getBoundingClientRect();
+		return computeVirtualEmojiGridWindow({
+			totalItems: searchResultCustom.length,
+			columns: metrics.columns,
+			rowHeight: metrics.rowHeight,
+			padTop: metrics.padTop,
+			bodyTop: bodyRect?.top ?? 0,
+			scrollerTop: scrollerRect?.top ?? 0,
+			scrollerHeight: scroller?.clientHeight ?? 0,
+		});
+	}, [isCustomSearchVirtualized, scrollController, scrollTick, searchResultCustom.length]);
+
+	const unicodeSearchWindow = useMemo<VirtualEmojiGridWindow>(() => {
+		void scrollTick;
+		if (!isUnicodeSearchVirtualized) {
+			return { startIndex: 0, endIndex: searchResultUnicode.length, topPadPx: 0, bottomPadPx: 0, totalRows: 0 };
+		}
+		const bodyEl = searchUnicodeBodyElRef.current;
+		const scroller = scrollController.getScroller();
+		const measured = bodyEl
+			? measureEmojiGridMetrics(bodyEl, lastUnicodeSearchMetricsRef.current?.columns, lastUnicodeSearchMetricsRef.current?.rowHeight)
+			: null;
+		const firstBtn = bodyEl?.querySelector<HTMLElement>(':scope > button');
+		const hasMeasured = Boolean(firstBtn && firstBtn.offsetHeight > 0);
+		const metrics = (hasMeasured ? measured : null) ?? lastUnicodeSearchMetricsRef.current ?? measured ?? { columns: 7, rowHeight: 45, padTop: 8 };
+		if (hasMeasured && measured) {
+			lastUnicodeSearchMetricsRef.current = measured;
+		}
+		const bodyRect = bodyEl?.getBoundingClientRect();
+		const scrollerRect = scroller?.getBoundingClientRect();
+		return computeVirtualEmojiGridWindow({
+			totalItems: searchResultUnicode.length,
+			columns: metrics.columns,
+			rowHeight: metrics.rowHeight,
+			padTop: metrics.padTop,
+			bodyTop: bodyRect?.top ?? 0,
+			scrollerTop: scrollerRect?.top ?? 0,
+			scrollerHeight: scroller?.clientHeight ?? 0,
+		});
+	}, [isUnicodeSearchVirtualized, scrollController, scrollTick, searchResultUnicode.length]);
+
+	const visibleSearchResultCustom = isCustomSearchVirtualized
+		? searchResultCustom.slice(customSearchWindow.startIndex, customSearchWindow.endIndex)
+		: searchResultCustom;
+	const visibleSearchResultUnicode = isUnicodeSearchVirtualized
+		? searchResultUnicode.slice(unicodeSearchWindow.startIndex, unicodeSearchWindow.endIndex)
+		: searchResultUnicode;
+
 	useEffect(() => {
 		if (emojisElRef.current) {
 			emojisElRef.current.scrollTop = 0;
 		}
-	}, [q]);
+		scrollController.reset();
+	}, [q, scrollController]);
 
 	const focus = useCallback(() => {
 		if (!isMobileOrTouchEnvironment(snapshot?.viewport)) {
@@ -490,9 +609,10 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		if (emojisElRef.current) {
 			emojisElRef.current.scrollTop = 0;
 		}
+		scrollController.reset();
 		setInputValue('');
 		resetRandomEmojis();
-	}, [resetRandomEmojis]);
+	}, [resetRandomEmojis, scrollController]);
 
 	useImperativeHandle(ref, () => ({
 		focus,
@@ -639,7 +759,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		emoji: string | Misskey.entities.EmojiSimple | UnicodeEmojiDef,
 		normal: boolean,
 		fallbackToImage: boolean,
-		preloadOpts?: { eager?: boolean; fetchPriority?: 'high' | 'low' },
+		preloadOpts?: { eager?: boolean; deferLoad?: boolean; fetchPriority?: 'high' | 'low' },
 	) => {
 		const key = getPakkiEmojiKey(emoji);
 		const isCustom = typeof emoji === 'string' ? emoji.includes(':') : !('char' in emoji);
@@ -650,6 +770,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 				normal,
 				fallbackToImage,
 				eager: preloadOpts?.eager,
+				deferLoad: preloadOpts?.deferLoad,
 				fetchPriority: preloadOpts?.fetchPriority,
 				url: resolveCustomEmojiUrl(emoji, customEmojiCatalog.customEmojisMap),
 			});
@@ -672,7 +793,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		...(maxHeight ? { maxHeight: `${maxHeight}px` } : undefined),
 	};
 
-	return h('div', {
+	return h(PakkiEmojiScrollContext.Provider, { value: scrollController },
+	h('div', {
 		className: cx(
 			styles.omfetrab,
 			sizeClass,
@@ -705,8 +827,15 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		tabIndex: -1,
 	},
 	h('section', { className: cx(styles.section, styles.result) },
-		searchResultCustom.length > 0 && h('div', { className: styles.body },
-			searchResultCustom.map((emoji) => h('button', {
+		searchResultCustom.length > 0 && h('div', {
+			ref: searchCustomBodyElRef,
+			className: cx(styles.body, isCustomSearchVirtualized && styles.virtualized),
+		},
+			isCustomSearchVirtualized && customSearchWindow.topPadPx > 0 && h('div', {
+				className: styles.virtualSpacer,
+				style: { gridColumn: '1 / -1', width: '100%', height: `${customSearchWindow.topPadPx}px` },
+			}),
+			visibleSearchResultCustom.map((emoji) => h('button', {
 				key: emoji.name,
 				type: 'button',
 				className: cx('_button', styles.item),
@@ -720,11 +849,25 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 				name: emoji.name,
 				url: emoji.url,
 				fallbackToImage: true,
+				eager: true,
+				deferLoad: isFastScrolling,
+				cancelOnUnmount: true,
 			}),
 			)),
+			isCustomSearchVirtualized && h('div', {
+				className: styles.virtualSpacer,
+				style: { gridColumn: '1 / -1', width: '100%', height: `${customSearchWindow.bottomPadPx}px` },
+			}),
 		),
-		searchResultUnicode.length > 0 && h('div', { className: styles.body },
-			searchResultUnicode.map((emoji) => h('button', {
+		searchResultUnicode.length > 0 && h('div', {
+			ref: searchUnicodeBodyElRef,
+			className: cx(styles.body, isUnicodeSearchVirtualized && styles.virtualized),
+		},
+			isUnicodeSearchVirtualized && unicodeSearchWindow.topPadPx > 0 && h('div', {
+				className: styles.virtualSpacer,
+				style: { gridColumn: '1 / -1', width: '100%', height: `${unicodeSearchWindow.topPadPx}px` },
+			}),
+			visibleSearchResultUnicode.map((emoji) => h('button', {
 				key: emoji.name,
 				type: 'button',
 				className: cx('_button', styles.item),
@@ -737,6 +880,10 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 				emoji: emoji.char,
 			}),
 			)),
+			isUnicodeSearchVirtualized && h('div', {
+				className: styles.virtualSpacer,
+				style: { gridColumn: '1 / -1', width: '100%', height: `${unicodeSearchWindow.bottomPadPx}px` },
+			}),
 		),
 	),
 	tab === 'index' && h('div', { className: cx(styles.group, styles.index) },
@@ -812,7 +959,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 								onFocus: () => handleRandomItemFocus(idx),
 								onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => chosen(entry.emoji, ev),
 							}, renderEmojiGlyph(entry.emoji, true, true, {
-								eager: true,
+								eager: idx < randomLoadedCap,
+								deferLoad: idx >= randomLoadedCap,
 								fetchPriority: idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined,
 							}));
 						}),
@@ -897,6 +1045,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			className: cx('_button', styles.tab, tab === 'tags' && styles.active),
 			onClick: () => setTab('tags'),
 		}, h('i', { className: 'ti ti-hash ti-fw' })),
+	),
 	),
 	);
 });

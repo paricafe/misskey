@@ -3,9 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { markEmojiImageLoaded, resetKnownLoadedEmojiUrlsForTest } from '@@/js/emoji-picker-viewport.js';
 import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
 import {
+	PINNED_EMOJI_GROUP,
+	PINNED_EMOJI_PREFETCH_CAP,
+	RECENT_EMOJI_GROUP,
+	RECENT_EMOJI_PREFETCH_CAP,
 	createRandomEmojiStagingController,
 	prefetchTransientImageLowPriority,
 } from '@@/js/random-emoji-staging.js';
@@ -245,4 +250,48 @@ describe('createRandomEmojiStagingController', () => {
 		const seenStagedAgain = more.filter((x) => stagedNames.has(x.emoji.name)).length;
 		expect(seenStagedAgain).toBeGreaterThan(0);
 	});
+
+	test('warms up to 16 pinned per palette and 24 recent custom emojis while skipping known loaded URLs', () => {
+		const pool = Array.from({ length: 60 }, (_, i) => makeEmoji(`e${i}`));
+		const enqueued: WarmupTaskSpec[] = [];
+		markEmojiImageLoaded('https://cdn.example/e0.png');
+		markEmojiImageLoaded('https://cdn.example/e20.png');
+
+		const controller = createRandomEmojiStagingController({
+			getCustomEmojis: () => pool,
+			getMutedEmojis: () => [':e2:'],
+			isShowRandomEnabled: () => true,
+			getPinnedReactionEmojis: () => Array.from({ length: 20 }, (_, i) => `:e${i}:`),
+			getPinnedMainEmojis: () => Array.from({ length: 20 }, (_, i) => `:e${i + 15}:`),
+			getRecentlyUsedEmojis: () => ['😀', ...Array.from({ length: 30 }, (_, i) => `:e${i + 20}:`)],
+			resolveEmojiUrl: (emoji) => emoji.url,
+			createStagingDeck: (items) => createRandomEmojiDeck(items),
+			enqueueWarmup: (spec) => enqueued.push(spec),
+			cancelGroup: () => {},
+			prefetchImage: async () => {},
+		});
+
+		expect(PINNED_EMOJI_PREFETCH_CAP).toBe(16);
+		expect(RECENT_EMOJI_PREFETCH_CAP).toBe(24);
+
+		controller.schedulePinnedWarmup();
+		const pinnedTasks = enqueued.filter((t) => t.group === PINNED_EMOJI_GROUP);
+		expect(pinnedTasks.some((t) => t.id.endsWith('/e0.png'))).toBe(false);
+		expect(pinnedTasks.some((t) => t.id.endsWith('/e2.png'))).toBe(false);
+		expect(pinnedTasks.some((t) => t.id.endsWith('/e1.png'))).toBe(true);
+		expect(pinnedTasks.some((t) => t.id.endsWith('/e30.png'))).toBe(true);
+		expect(pinnedTasks.length).toBeLessThanOrEqual(PINNED_EMOJI_PREFETCH_CAP * 2);
+
+		enqueued.length = 0;
+		controller.scheduleRecentWarmup();
+		const recentTasks = enqueued.filter((t) => t.group === RECENT_EMOJI_GROUP);
+		expect(recentTasks).toHaveLength(RECENT_EMOJI_PREFETCH_CAP);
+		expect(recentTasks.some((t) => t.id.endsWith('/e20.png'))).toBe(false);
+		expect(recentTasks.some((t) => t.id.endsWith('/e21.png'))).toBe(true);
+		expect(recentTasks.every((t) => t.lane === 'idle' && t.priority === 1 && t.mode === 'once')).toBe(true);
+	});
+});
+
+afterEach(() => {
+	resetKnownLoadedEmojiUrlsForTest();
 });

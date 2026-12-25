@@ -7,6 +7,7 @@ import type { InjectionKey, Ref, ComputedRef, ShallowRef } from 'vue';
 import type { PageMetadata } from '@/page.js';
 import type { Router } from '@/router.js';
 import type { NoteViewState } from '@/composables/use-note.js';
+import type { EmojiPickerScrollController } from '@@/js/emoji-picker-viewport.js';
 
 export const DI = {
 	routerCurrentDepth: Symbol() as InjectionKey<number>,
@@ -26,4 +27,6 @@ export const DI = {
 	mkLightboxItemMediaEl: Symbol() as InjectionKey<Ref<HTMLVideoElement | HTMLAudioElement | null>>,
 	timelinePanelVisible: Symbol() as InjectionKey<ComputedRef<boolean>>,
 	timelineSwipeHint: Symbol() as InjectionKey<ShallowRef<{ fromKey: string; toKey: string; progress: number } | null>>,
+	emojiPickerScrollController: Symbol() as InjectionKey<EmojiPickerScrollController>,
+	emojiPickerRetryEpoch: Symbol() as InjectionKey<Ref<number>>,
 };

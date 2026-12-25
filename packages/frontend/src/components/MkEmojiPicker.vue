@@ -20,9 +20,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 	>
 	<div ref="emojisEl" class="emojis" tabindex="-1">
 		<section class="result">
-			<div v-if="searchResultCustom.length > 0" class="body">
+			<div v-if="searchResultCustom.length > 0" ref="searchCustomBodyEl" class="body" :class="{ virtualized: isCustomSearchVirtualized }">
+				<div v-if="isCustomSearchVirtualized && customSearchWindow.topPadPx > 0" class="virtual-spacer" :style="{ gridColumn: '1 / -1', width: '100%', height: `${customSearchWindow.topPadPx}px` }"></div>
 				<button
-					v-for="emoji in searchResultCustom"
+					v-for="emoji in visibleSearchResultCustom"
 					:key="emoji.name"
 					class="_button item"
 					:disabled="!canReact(emoji)"
@@ -30,12 +31,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 					tabindex="0"
 					@click="chosen(emoji, $event)"
 				>
-					<MkCustomEmoji class="emoji" :name="emoji.name" :fallbackToImage="true"/>
+					<MkCustomEmoji
+						class="emoji"
+						:name="emoji.name"
+						:url="emoji.url"
+						:fallbackToImage="true"
+						:eager="true"
+						:deferLoad="isFastScrolling"
+						:cancelOnUnmount="true"
+					/>
 				</button>
+				<div v-if="isCustomSearchVirtualized" class="virtual-spacer" :style="{ gridColumn: '1 / -1', width: '100%', height: `${customSearchWindow.bottomPadPx}px` }"></div>
 			</div>
-			<div v-if="searchResultUnicode.length > 0" class="body">
+			<div v-if="searchResultUnicode.length > 0" ref="searchUnicodeBodyEl" class="body" :class="{ virtualized: isUnicodeSearchVirtualized }">
+				<div v-if="isUnicodeSearchVirtualized && unicodeSearchWindow.topPadPx > 0" class="virtual-spacer" :style="{ gridColumn: '1 / -1', width: '100%', height: `${unicodeSearchWindow.topPadPx}px` }"></div>
 				<button
-					v-for="emoji in searchResultUnicode"
+					v-for="emoji in visibleSearchResultUnicode"
 					:key="emoji.name"
 					class="_button item"
 					:title="emoji.name"
@@ -44,6 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				>
 					<MkEmoji class="emoji" :emoji="emoji.char"/>
 				</button>
+				<div v-if="isUnicodeSearchVirtualized" class="virtual-spacer" :style="{ gridColumn: '1 / -1', width: '100%', height: `${unicodeSearchWindow.bottomPadPx}px` }"></div>
 			</div>
 		</section>
 
@@ -106,7 +118,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 									class="emoji"
 									:name="getKey(entry.emoji)"
 									:normal="true"
-									:eager="true"
+									:eager="idx < randomLoadedCap"
+									:deferLoad="idx >= randomLoadedCap"
 									:fetchPriority="idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
 								/>
 								<MkEmoji
@@ -114,7 +127,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 									class="emoji"
 									:emoji="getKey(entry.emoji)"
 									:normal="true"
-									:eager="true"
+									:eager="idx < randomLoadedCap"
 									:fetchPriority="idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
 								/>
 							</button>
@@ -180,8 +193,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref, shallowRef, useTemplateRef, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, shallowRef, useTemplateRef, computed, watch, onMounted, onUnmounted, provide, nextTick } from 'vue';
 import * as Misskey from 'misskey-js';
+import {
+	RANDOM_INITIAL_MOUNT_COUNT,
+	VIRTUAL_EMOJI_THRESHOLD,
+	computeRandomMountedCap,
+	computeVirtualEmojiGridWindow,
+	createEmojiPickerScrollController,
+	measureEmojiGridMetrics,
+} from '@@/js/emoji-picker-viewport.js';
+import type { EmojiGridMetrics, VirtualEmojiGridWindow } from '@@/js/emoji-picker-viewport.js';
 import {
 	emojilist,
 	emojiCharByCategory,
@@ -205,6 +227,7 @@ import { customEmojiFolderRoot, customEmojiNamesByCategory, customEmojis, custom
 import { $i } from '@/i.js';
 import { checkReactionPermissions } from '@/utility/check-reaction-permissions.js';
 import { prefer } from '@/preferences.js';
+import { DI } from '@/di.js';
 import { useRouter } from '@/router.js';
 import { haptic } from '@/utility/haptic.js';
 import { buildRandomEmojiPool, createRandomEmojiDeck } from '@/utility/random-emoji-deck.js';
@@ -254,6 +277,30 @@ const emit = defineEmits<{
 const searchEl = useTemplateRef('searchEl');
 const emojisEl = useTemplateRef('emojisEl');
 const randomTrackEl = useTemplateRef('randomTrackEl');
+const searchCustomBodyEl = useTemplateRef<HTMLElement>('searchCustomBodyEl');
+const searchUnicodeBodyEl = useTemplateRef<HTMLElement>('searchUnicodeBodyEl');
+
+const scrollController = createEmojiPickerScrollController();
+const retryEpoch = ref(0);
+provide(DI.emojiPickerScrollController, scrollController);
+provide(DI.emojiPickerRetryEpoch, retryEpoch);
+const isFastScrolling = ref(false);
+const scrollTick = ref(0);
+const unsubscribeScroll = scrollController.subscribe(() => {
+	isFastScrolling.value = scrollController.isFastScrolling();
+	scrollTick.value += 1;
+});
+
+watch(() => props.active, (isActive, wasActive) => {
+	scrollController.setActive(isActive);
+	if (isActive && wasActive === false) {
+		retryEpoch.value += 1;
+	}
+}, { immediate: true });
+
+watch(emojisEl, (el) => {
+	scrollController.attachScroller(el);
+}, { immediate: true, flush: 'post' });
 
 const {
 	emojiPickerScale,
@@ -291,11 +338,91 @@ const MAX_RANDOM_SESSION_ITEMS = 1200;
 
 let randomDeck: StagingEmojiDeck<RandomPickerEmoji> = createRandomEmojiDeck();
 const randomEmojis = shallowRef<RandomEmojiEntry[]>([]);
+const randomLoadedCap = ref(RANDOM_INITIAL_MOUNT_COUNT);
 const randomFadeLeft = ref(0);
 const randomCanScrollPrev = ref(false);
 let randomScrollRaf: number | null = null;
 let randomUsingCustomPool = false;
 let localSessionToken: number | null = null;
+
+const isCustomSearchVirtualized = computed(() => searchResultCustom.value.length > VIRTUAL_EMOJI_THRESHOLD);
+const isUnicodeSearchVirtualized = computed(() => searchResultUnicode.value.length > VIRTUAL_EMOJI_THRESHOLD);
+let lastCustomSearchMetrics: EmojiGridMetrics | null = null;
+let lastUnicodeSearchMetrics: EmojiGridMetrics | null = null;
+
+function computeSearchVirtualWindow(
+	totalItems: number,
+	bodyEl: HTMLElement | null,
+	cached: EmojiGridMetrics | null,
+): { window: VirtualEmojiGridWindow; metrics: EmojiGridMetrics | null } {
+	const scroller = scrollController.getScroller();
+	const measured = bodyEl ? measureEmojiGridMetrics(bodyEl, cached?.columns, cached?.rowHeight) : null;
+	const firstBtn = bodyEl?.querySelector<HTMLElement>(':scope > button');
+	const hasMeasuredButtons = Boolean(firstBtn && firstBtn.offsetHeight > 0);
+	const metrics = (hasMeasuredButtons ? measured : null) ?? cached ?? measured ?? { columns: 7, rowHeight: 45, padTop: 8 };
+	const bodyRect = bodyEl?.getBoundingClientRect();
+	const scrollerRect = scroller?.getBoundingClientRect();
+	return {
+		window: computeVirtualEmojiGridWindow({
+			totalItems,
+			columns: metrics.columns,
+			rowHeight: metrics.rowHeight,
+			padTop: metrics.padTop,
+			bodyTop: bodyRect?.top ?? 0,
+			scrollerTop: scrollerRect?.top ?? 0,
+			scrollerHeight: scroller?.clientHeight ?? 0,
+		}),
+		metrics: hasMeasuredButtons ? measured : (cached ?? null),
+	};
+}
+
+const customSearchWindow = computed<VirtualEmojiGridWindow>(() => {
+	void scrollTick.value;
+	if (!isCustomSearchVirtualized.value) {
+		return { startIndex: 0, endIndex: searchResultCustom.value.length, topPadPx: 0, bottomPadPx: 0, totalRows: 0 };
+	}
+	const { window: win, metrics } = computeSearchVirtualWindow(
+		searchResultCustom.value.length,
+		searchCustomBodyEl.value,
+		lastCustomSearchMetrics,
+	);
+	lastCustomSearchMetrics = metrics;
+	return win;
+});
+
+const unicodeSearchWindow = computed<VirtualEmojiGridWindow>(() => {
+	void scrollTick.value;
+	if (!isUnicodeSearchVirtualized.value) {
+		return { startIndex: 0, endIndex: searchResultUnicode.value.length, topPadPx: 0, bottomPadPx: 0, totalRows: 0 };
+	}
+	const { window: win, metrics } = computeSearchVirtualWindow(
+		searchResultUnicode.value.length,
+		searchUnicodeBodyEl.value,
+		lastUnicodeSearchMetrics,
+	);
+	lastUnicodeSearchMetrics = metrics;
+	return win;
+});
+
+const visibleSearchResultCustom = computed(() => {
+	const list = searchResultCustom.value;
+	if (!isCustomSearchVirtualized.value) return list;
+	return list.slice(customSearchWindow.value.startIndex, customSearchWindow.value.endIndex);
+});
+
+const visibleSearchResultUnicode = computed(() => {
+	const list = searchResultUnicode.value;
+	if (!isUnicodeSearchVirtualized.value) return list;
+	return list.slice(unicodeSearchWindow.value.startIndex, unicodeSearchWindow.value.endIndex);
+});
+
+watch([searchResultCustom, searchResultUnicode], () => {
+	if (isCustomSearchVirtualized.value || isUnicodeSearchVirtualized.value) {
+		void nextTick(() => {
+			scrollTick.value += 1;
+		});
+	}
+});
 
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
@@ -431,6 +558,7 @@ function executeSearch(queryText: string) {
 
 watch(q, (val) => {
 	if (emojisEl.value) emojisEl.value.scrollTop = 0;
+	scrollController.reset();
 
 	if (searchTimer !== undefined) {
 		window.clearTimeout(searchTimer);
@@ -455,6 +583,8 @@ watch(q, (val) => {
 onUnmounted(() => {
 	isPickerUnmounted = true;
 	searchRequestToken += 1;
+	unsubscribeScroll();
+	scrollController.dispose();
 	if (searchTimer !== undefined) {
 		window.clearTimeout(searchTimer);
 		searchTimer = undefined;
@@ -485,6 +615,7 @@ function resetRandomEmojis(force = false) {
 	}
 	randomFadeLeft.value = 0;
 	randomCanScrollPrev.value = false;
+	randomLoadedCap.value = RANDOM_INITIAL_MOUNT_COUNT;
 	if (randomTrackEl.value) {
 		randomTrackEl.value.scrollLeft = 0;
 	}
@@ -549,6 +680,7 @@ function syncRandomTrackScrollState() {
 	const sw = track.scrollWidth;
 	randomFadeLeft.value = Math.round(Math.min(1, sl / 26) * 30);
 	randomCanScrollPrev.value = sl > 6;
+	randomLoadedCap.value = computeRandomMountedCap(sl, cw, sw, randomEmojis.value.length, randomLoadedCap.value);
 	const needed = computeRandomLookaheadCount(sl, cw, sw, randomEmojis.value.length);
 	if (needed > 0) {
 		appendRandomEmojis(needed);
@@ -572,6 +704,9 @@ function onRandomTrackWheel(ev: WheelEvent) {
 }
 
 function onRandomItemFocus(idx: number) {
+	if (idx + 5 > randomLoadedCap.value) {
+		randomLoadedCap.value = Math.min(randomEmojis.value.length, Math.max(randomLoadedCap.value, idx + 5));
+	}
 	if (idx >= randomEmojis.value.length - 12) {
 		appendRandomEmojis();
 	}
@@ -583,6 +718,13 @@ function scrollRandomTrack(direction: -1 | 1) {
 	const cw = track.clientWidth;
 	const step = Math.max(120, Math.round(cw * 0.65));
 	if (direction > 0) {
+		randomLoadedCap.value = computeRandomMountedCap(
+			track.scrollLeft + step,
+			cw,
+			track.scrollWidth,
+			randomEmojis.value.length,
+			randomLoadedCap.value,
+		);
 		const needed = computeRandomLookaheadCount(track.scrollLeft + step, cw, track.scrollWidth, randomEmojis.value.length);
 		if (needed > 0) {
 			appendRandomEmojis(needed);
@@ -645,6 +787,7 @@ function focus() {
 
 function reset() {
 	if (emojisEl.value) emojisEl.value.scrollTop = 0;
+	scrollController.reset();
 	q.value = '';
 	resetRandomEmojis(true);
 }
@@ -1019,6 +1162,15 @@ defineExpose({
 			> .body {
 				position: relative;
 				padding: $pad;
+
+				> .virtual-spacer {
+					display: block;
+					width: 100%;
+					grid-column: 1 / -1;
+					font-size: 0;
+					line-height: 0;
+					pointer-events: none;
+				}
 
 				> .config {
 					position: relative;

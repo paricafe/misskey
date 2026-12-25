@@ -17,6 +17,10 @@ import {
 	setPakkiMotionEnabledGetter,
 } from '../src/index.js';
 import {
+	markEmojiImageLoaded,
+	resetKnownLoadedEmojiUrlsForTest,
+} from '@@/js/emoji-picker-viewport.js';
+import {
 	DEFAULT_EMOJIS,
 	PakkiEmojiPicker,
 	PakkiEmojiPickerDialog,
@@ -38,6 +42,7 @@ import {
 	setPakkiEmojiPickerRuntime,
 	updatePakkiRecentlyUsedEmojis,
 } from '../src/emoji/index.js';
+import { PakkiCustomEmoji } from '../src/mfm/PakkiMfmEmojiNodes.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { Root } from 'react-dom/client';
 import type * as Misskey from 'misskey-js';
@@ -1184,7 +1189,8 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 	});
 
 	it('renders non-text horizontal random strip above recently used, appends infinitely on right scroll while keeping history, resets on reopen, and respects emojiPickerShowRandom toggle', () => {
-		const pool = Array.from({ length: 12 }, (_, idx) => makeEmoji({ name: `rand_${idx}` }));
+		resetKnownLoadedEmojiUrlsForTest();
+		const pool = Array.from({ length: 12 }, (_, idx) => makeEmoji({ name: `rand_${idx}`, url: `https://cdn.example/rand_${idx}.png` }));
 		const onChosen = vi.fn();
 		const pickerRef = createRef<PakkiEmojiPickerHandle>();
 
@@ -1223,11 +1229,14 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		expect(initialKeys).not.toContain(':muted_hidden:');
 
 		const firstImg = initialButtons[0]!.querySelector('img')!;
-		const aheadImg = initialButtons[10]!.querySelector('img')!;
+		const peekImg = initialButtons[8]!.querySelector('img')!;
+		const deferredBtn = initialButtons[10]!;
 		expect(firstImg.getAttribute('loading')).toBe('eager');
 		expect(firstImg.getAttribute('fetchpriority')).toBeNull();
-		expect(aheadImg.getAttribute('loading')).toBe('eager');
-		expect(aheadImg.getAttribute('fetchpriority')).toBe('low');
+		expect(peekImg.getAttribute('loading')).toBe('eager');
+		expect(peekImg.getAttribute('fetchpriority')).toBe('low');
+		expect(deferredBtn.querySelector('img')).toBeNull();
+		expect(deferredBtn.querySelector('[data-deferred-emoji="true"]')).not.toBeNull();
 
 		Object.defineProperty(track, 'clientWidth', { configurable: true, value: 240 });
 		Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 1440 });
@@ -1244,6 +1253,7 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 
 		const expandedButtons = Array.from(track.querySelectorAll<HTMLButtonElement>('button[data-emoji]'));
 		expect(expandedButtons).toHaveLength(56);
+		expect(expandedButtons[10]!.querySelector('img')).not.toBeNull();
 		expect(expandedButtons.slice(0, 32).map((b) => b.dataset.emoji)).toEqual(initialKeys);
 		expect(track.style.getPropertyValue('--fade-left')).toBe('30px');
 
@@ -1265,5 +1275,141 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		expect(host.querySelector('section[aria-label="Show random emojis"]')).toBeNull();
 
 		rafSpy.mockRestore();
+	});
+
+	it('virtualizes a 600-emoji category, defers cold images during fast scroll, aborts unloaded imgs, and culls offscreen headers', () => {
+		vi.useFakeTimers();
+		resetKnownLoadedEmojiUrlsForTest();
+		const warmUrl = 'https://cdn.example/warm_0.webp';
+		markEmojiImageLoaded(warmUrl);
+
+		const observedHeaders: Element[] = [];
+		let ioCallback: IntersectionObserverCallback | null = null;
+		class MockIO {
+			constructor(cb: IntersectionObserverCallback) {
+				ioCallback = cb;
+			}
+			observe(el: Element) {
+				observedHeaders.push(el);
+			}
+			unobserve() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('IntersectionObserver', MockIO);
+
+		const origClientHeight = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'clientHeight');
+		const origGetRect = window.Element.prototype.getBoundingClientRect;
+		Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', {
+			configurable: true,
+			get() {
+				if ((this as HTMLElement).getAttribute('tabindex') === '-1') return 300;
+				return origClientHeight?.get ? origClientHeight.get.call(this) : 0;
+			},
+		});
+		window.Element.prototype.getBoundingClientRect = function mockRect(this: Element) {
+			const el = this as HTMLElement;
+			if (el.tagName === 'DIV' && el.getAttribute('tabindex') === '-1') {
+				return { top: 0, bottom: 300, left: 0, right: 320, width: 320, height: 300, x: 0, y: 0, toJSON: () => {} };
+			}
+			if (el.tagName === 'BUTTON' && el.getAttribute('aria-expanded') != null) {
+				if (el.textContent?.includes('FarCat')) {
+					return { top: 900, bottom: 928, left: 0, right: 320, width: 320, height: 28, x: 0, y: 900, toJSON: () => {} };
+				}
+				return { top: 20, bottom: 48, left: 0, right: 320, width: 320, height: 28, x: 0, y: 20, toJSON: () => {} };
+			}
+			return origGetRect.call(this);
+		};
+
+		const bigEmojis = Array.from({ length: 600 }, (_, i) => makeEmoji({
+			name: `big_${i}`,
+			category: 'Huge',
+			url: i === 0 ? warmUrl : `https://cdn.example/big_${i}.gif`,
+		}));
+		const secondEmojis = [makeEmoji({
+			name: 'far_cat_first',
+			category: 'FarCat',
+			url: 'https://cdn.example/far_cat_first.gif',
+		})];
+
+		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+			cb(16);
+			return 1;
+		});
+
+		try {
+			const host = mount(createElement(PakkiEmojiPickerProvider, {
+				value: {
+					customEmojis: [...bigEmojis, ...secondEmojis],
+					emojiPickerShowRandom: false,
+				},
+			}, createElement(PakkiEmojiPicker, { showPinned: false })));
+
+			const scroller = host.querySelector<HTMLDivElement>('div[tabindex="-1"]')!;
+			expect(scroller).toBeTruthy();
+
+			const headers = Array.from(host.querySelectorAll<HTMLButtonElement>('section > button[aria-expanded]'));
+			const hugeHeader = headers.find((hEl) => hEl.textContent?.includes('Huge'))!;
+			const farHeader = headers.find((hEl) => hEl.textContent?.includes('FarCat'))!;
+			expect(farHeader.querySelector('img')).toBeNull();
+			expect(farHeader.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+			expect(observedHeaders).toContain(farHeader);
+
+			act(() => {
+				ioCallback!([{ isIntersecting: true, target: farHeader } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
+			});
+			expect(farHeader.querySelector('img')?.getAttribute('src')).toBe('https://cdn.example/far_cat_first.gif');
+
+			act(() => {
+				hugeHeader.click();
+			});
+			const mountedButtons = host.querySelectorAll('button[data-emoji]');
+			expect(mountedButtons.length).toBeGreaterThan(0);
+			expect(mountedButtons.length).toBeLessThan(100);
+
+			act(() => {
+				scroller.scrollTop = 0;
+				scroller.dispatchEvent(new window.Event('scroll'));
+				vi.advanceTimersByTime(10);
+				scroller.scrollTop = 400;
+				scroller.dispatchEvent(new window.Event('scroll'));
+			});
+			const warmBtn = host.querySelector('button[data-emoji=":big_0:"]')!;
+			const coldBtn = host.querySelector('button[data-emoji=":big_1:"]')!;
+			expect(warmBtn.querySelector('img')?.getAttribute('src')).toBe(warmUrl);
+			expect(coldBtn.querySelector('img')).toBeNull();
+			expect(coldBtn.querySelector('[data-deferred-emoji="true"]')).not.toBeNull();
+
+			act(() => {
+				vi.advanceTimersByTime(80);
+			});
+			expect(coldBtn.querySelector('img')?.getAttribute('src')).toBe('https://cdn.example/big_1.gif');
+
+			const abortContainer = window.document.createElement('div');
+			window.document.body.appendChild(abortContainer);
+			const abortRoot = createRoot(abortContainer);
+			act(() => {
+				abortRoot.render(createElement(PakkiCustomEmoji, {
+					name: 'unloaded_test',
+					url: 'https://cdn.example/unloaded.gif',
+					cancelOnUnmount: true,
+				}));
+			});
+			const unloadedImg = abortContainer.querySelector('img')!;
+			expect(unloadedImg.getAttribute('src')).toBe('https://cdn.example/unloaded.gif');
+			act(() => {
+				abortRoot.unmount();
+			});
+			expect(unloadedImg.getAttribute('src') || '').toBe('');
+			abortContainer.remove();
+		} finally {
+			if (origClientHeight) {
+				Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', origClientHeight);
+			}
+			window.Element.prototype.getBoundingClientRect = origGetRect;
+			rafSpy.mockRestore();
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+			resetKnownLoadedEmojiUrlsForTest();
+		}
 	});
 });

@@ -38,7 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import * as Misskey from 'misskey-js';
-import { onMounted, useTemplateRef } from 'vue';
+import { onMounted, useTemplateRef, watch } from 'vue';
 import { markActionInteraction } from '@@/js/telemetry/index.js';
 import MkModal from '@/components/MkModal.vue';
 import MkEmojiPicker from '@/components/MkEmojiPicker.vue';
@@ -88,6 +88,12 @@ function opening() {
 		picker.value?.focus();
 	}, 10);
 }
+
+watch(() => props.anchorElement, (next, prev) => {
+	if (props.manualShowing && next != null && prev != null && next !== prev) {
+		opening();
+	}
+});
 </script>
 
 <style lang="scss" module>

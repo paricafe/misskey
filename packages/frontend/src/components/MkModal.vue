@@ -107,7 +107,7 @@ const content = useTemplateRef('content');
 const zIndex = ref<number>();
 const useSendAnime = ref(false);
 
-watch(visible, (isVisible) => {
+watch([visible, () => props.anchorElement], ([isVisible]) => {
 	if (isVisible) {
 		zIndex.value = os.claimZIndex(props.zPriority);
 		useSendAnime.value = false;

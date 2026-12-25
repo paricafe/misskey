@@ -333,6 +333,15 @@
 				position: relative;
 				padding: $pad;
 
+				> .virtualSpacer {
+					display: block;
+					width: 100%;
+					grid-column: 1 / -1;
+					font-size: 0;
+					line-height: 0;
+					pointer-events: none;
+				}
+
 				> .config {
 					position: relative;
 					padding: 0 3px;
@@ -543,6 +552,13 @@
 	> img {
 		height: 25px;
 	}
+}
+
+.emojiExamplePlaceholder {
+	display: inline-block;
+	width: 25px;
+	height: 25px;
+	vertical-align: middle;
 }
 
 .drawer {

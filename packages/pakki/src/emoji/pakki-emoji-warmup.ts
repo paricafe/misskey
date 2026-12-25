@@ -10,9 +10,15 @@ import { createRandomEmojiStagingController } from '@@/js/random-emoji-staging.j
 import type { AcquireInitialBatchOptions, InitialBatchResult } from '@@/js/random-emoji-staging.js';
 import { cancelPakkiWarmupGroup, enqueuePakkiWarmup } from '@/core/pakki-warmup.js';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/host/media-and-emoji-helpers.js';
-import { getPref, subscribeAnyPref } from '@/runtime/preferences.js';
+import { getPref, getStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
 import { getCustomEmojis, getEmojiVersion, subscribeSession } from '@/runtime/session.js';
-import { buildPakkiCustomEmojiCatalog, createPakkiRandomEmojiDeck } from './emoji-catalog.js';
+import {
+	buildPakkiCustomEmojiCatalog,
+	createPakkiRandomEmojiDeck,
+	getPakkiEmojiPickerRuntime,
+	readPersistedPakkiRecentlyUsedEmojis,
+	subscribePakkiEmojiPickerRuntime,
+} from './emoji-catalog.js';
 
 function getPinnedReactionEmojis(): readonly string[] {
 	const palettes = getPref('emojiPalettes');
@@ -21,6 +27,22 @@ function getPinnedReactionEmojis(): readonly string[] {
 		return palettes[0]?.emojis ?? getPref('emojiPalette');
 	}
 	return palettes.find((p) => p.id === reactionPaletteId)?.emojis ?? [];
+}
+
+function getPinnedMainEmojis(): readonly string[] {
+	const palettes = getPref('emojiPalettes');
+	const mainPaletteId = getPref('emojiPaletteForMain');
+	if (mainPaletteId == null) {
+		return palettes[0]?.emojis ?? getPref('emojiPalette');
+	}
+	return palettes.find((p) => p.id === mainPaletteId)?.emojis ?? [];
+}
+
+function getRecentlyUsedEmojis(): readonly string[] {
+	const runtimeRecent = getPakkiEmojiPickerRuntime().recentlyUsedEmojis;
+	if (runtimeRecent !== undefined) return runtimeRecent;
+	const storeRecent = getStoreVal('recentlyUsedEmojis');
+	return storeRecent.length > 0 ? storeRecent : readPersistedPakkiRecentlyUsedEmojis();
 }
 
 function resolvePakkiEmojiUrl(emoji: Misskey.entities.EmojiSimple): string | undefined {
@@ -49,6 +71,8 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 	getMutedEmojis: () => getPref('mutingEmojis'),
 	isShowRandomEnabled: () => getPref('emojiPickerShowRandom'),
 	getPinnedReactionEmojis,
+	getPinnedMainEmojis,
+	getRecentlyUsedEmojis,
 	resolveEmojiUrl: resolvePakkiEmojiUrl,
 	createStagingDeck: (pool) => createPakkiRandomEmojiDeck(pool),
 	enqueueWarmup: enqueuePakkiWarmup,
@@ -65,22 +89,29 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 let initialized = false;
 let unsubscribeSession: (() => void) | null = null;
 let unsubscribePref: (() => void) | null = null;
+let unsubscribeStore: (() => void) | null = null;
+let unsubscribeRuntime: (() => void) | null = null;
 let lastEmojiVersion = -1;
 let lastPrefSignature = '';
+let lastRecentSignature = '';
 
 function readPrefSignature(): string {
 	const showRandom = getPref('emojiPickerShowRandom');
 	const muted = getPref('mutingEmojis');
 	const disableAnim = getPref('disableShowingAnimatedImages');
 	const reactionPaletteId = getPref('emojiPaletteForReaction') ?? '';
-	const pinned = getPinnedReactionEmojis();
-	return `${showRandom ? 1 : 0}|${disableAnim ? 1 : 0}|${reactionPaletteId}|${muted.join('\0')}|${pinned.join('\0')}`;
+	const mainPaletteId = getPref('emojiPaletteForMain') ?? '';
+	const pinnedReaction = getPinnedReactionEmojis();
+	const pinnedMain = getPinnedMainEmojis();
+	const recent = getRecentlyUsedEmojis();
+	return `${showRandom ? 1 : 0}|${disableAnim ? 1 : 0}|${reactionPaletteId}|${mainPaletteId}|${muted.join('\0')}|${pinnedReaction.join('\0')}|${pinnedMain.join('\0')}|${recent.join('\0')}`;
 }
 
 function triggerWarmupFromCurrentState(): void {
 	if (getCustomEmojis().length === 0) return;
 	controller.scheduleCatalogCpuWarmup();
 	controller.schedulePinnedWarmup();
+	controller.scheduleRecentWarmup();
 	controller.scheduleStaging();
 }
 
@@ -92,6 +123,7 @@ export function initPakkiEmojiWarmup(): void {
 	initialized = true;
 	lastEmojiVersion = getEmojiVersion();
 	lastPrefSignature = readPrefSignature();
+	lastRecentSignature = getRecentlyUsedEmojis().join('\0');
 	triggerWarmupFromCurrentState();
 
 	unsubscribeSession = subscribeSession(() => {
@@ -104,14 +136,26 @@ export function initPakkiEmojiWarmup(): void {
 		const nextSig = readPrefSignature();
 		if (nextSig === lastPrefSignature) return;
 		lastPrefSignature = nextSig;
+		lastRecentSignature = getRecentlyUsedEmojis().join('\0');
 		if (getCustomEmojis().length === 0) return;
 		controller.schedulePinnedWarmup();
+		controller.scheduleRecentWarmup();
 		if (getPref('emojiPickerShowRandom')) {
 			controller.scheduleStaging();
 		} else {
 			cancelPakkiWarmupGroup('emoji:random-stage');
 		}
 	});
+	const handleRecentChanged = () => {
+		const nextRecentSig = getRecentlyUsedEmojis().join('\0');
+		if (nextRecentSig === lastRecentSignature) return;
+		lastRecentSignature = nextRecentSig;
+		lastPrefSignature = readPrefSignature();
+		if (getCustomEmojis().length === 0) return;
+		controller.scheduleRecentWarmup();
+	};
+	unsubscribeStore = subscribeStoreKey('recentlyUsedEmojis', handleRecentChanged);
+	unsubscribeRuntime = subscribePakkiEmojiPickerRuntime(handleRecentChanged);
 }
 
 export function notifyPakkiPickerOpened(): number {
@@ -138,7 +182,12 @@ export function disposePakkiEmojiWarmup(): void {
 	unsubscribeSession = null;
 	unsubscribePref?.();
 	unsubscribePref = null;
+	unsubscribeStore?.();
+	unsubscribeStore = null;
+	unsubscribeRuntime?.();
+	unsubscribeRuntime = null;
 	lastEmojiVersion = -1;
 	lastPrefSignature = '';
+	lastRecentSignature = '';
 	controller.dispose();
 }

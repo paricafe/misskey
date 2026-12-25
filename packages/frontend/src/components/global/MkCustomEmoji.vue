@@ -26,8 +26,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 	style="-webkit-user-drag: none;"
 />
 <span v-else-if="errored">:{{ resolved.name }}:</span>
+<span
+	v-else-if="isDeferred"
+	:class="[$style.root, { [$style.normal]: normal, [$style.noStyle]: noStyle }]"
+	:title="resolved.alt"
+	data-deferred-emoji="true"
+	@click="onClick"
+></span>
 <img
 	v-else
+	ref="imgEl"
 	v-bind="fetchPriorityAttr"
 	:class="[$style.root, { [$style.normal]: normal, [$style.noStyle]: noStyle }]"
 	:src="resolved.url"
@@ -36,15 +44,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 	:loading="eager ? 'eager' : 'lazy'"
 	decoding="async"
 	draggable="false"
-	@error="errored = true"
-	@load="errored = false"
+	@error="onError"
+	@load="onLoad"
 	@click="onClick"
 />
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { normalizeCustomEmojiName, isLocalCustomEmojiName, getCustomEmojiImagePath } from '@@/js/emoji-name.js';
+import { abortUnloadedEmojiImg, isEmojiImageKnownLoaded, markEmojiImageLoaded } from '@@/js/emoji-picker-viewport.js';
 import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
 import type { MenuItem } from '@/types/menu.js';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js';
@@ -72,6 +81,8 @@ const props = defineProps<{
 	ignoreMuted?: boolean;
 	eager?: boolean;
 	fetchPriority?: 'high' | 'low';
+	deferLoad?: boolean;
+	cancelOnUnmount?: boolean;
 }>();
 
 const fetchPriorityAttr = computed<Record<string, string> | undefined>(() => (
@@ -79,6 +90,7 @@ const fetchPriorityAttr = computed<Record<string, string> | undefined>(() => (
 ));
 
 const react = inject(DI.mfmEmojiReactCallback, null);
+const retryEpoch = inject(DI.emojiPickerRetryEpoch, null);
 
 const resolved = computed(() => {
 	const name = normalizeCustomEmojiName(props.name);
@@ -109,10 +121,76 @@ const resolved = computed(() => {
 const emojiCodeToMute = computed(() => makeEmojiMuteKey(props));
 const isMuted = checkEmojiMuted(emojiCodeToMute);
 const shouldMute = computed(() => !props.ignoreMuted && isMuted.value);
+const imgEl = useTemplateRef<HTMLImageElement>('imgEl');
+const loadedUrl = ref<string | null>(null);
 const errored = ref(resolved.value.url == null);
+
+const isDeferred = computed(() => Boolean(
+	props.deferLoad
+	&& resolved.value.url
+	&& loadedUrl.value !== resolved.value.url
+	&& !isEmojiImageKnownLoaded(resolved.value.url),
+));
+
+function onError(ev: Event) {
+	if (ev.currentTarget !== imgEl.value) return;
+	errored.value = true;
+}
+
+function onLoad(ev: Event) {
+	if (ev.currentTarget !== imgEl.value) return;
+	errored.value = false;
+	const currentUrl = resolved.value.url;
+	if (currentUrl) {
+		loadedUrl.value = currentUrl;
+		markEmojiImageLoaded(currentUrl);
+	}
+}
+
+onMounted(() => {
+	const el = imgEl.value;
+	const currentUrl = resolved.value.url;
+	if (el && currentUrl && el.complete && el.naturalWidth > 0) {
+		loadedUrl.value = currentUrl;
+		markEmojiImageLoaded(currentUrl);
+	}
+});
+
+watch(imgEl, (_next, prev) => {
+	const currentUrl = resolved.value.url;
+	if (
+		prev
+		&& props.cancelOnUnmount
+		&& currentUrl
+		&& loadedUrl.value !== currentUrl
+		&& !isEmojiImageKnownLoaded(currentUrl)
+		&& (!prev.complete || prev.naturalWidth === 0)
+	) {
+		abortUnloadedEmojiImg(prev);
+	}
+}, { flush: 'pre' });
+
+if (retryEpoch) {
+	watch(retryEpoch, () => {
+		if (errored.value && resolved.value.url != null) {
+			errored.value = false;
+			loadedUrl.value = null;
+		}
+	});
+}
+
+onBeforeUnmount(() => {
+	const currentUrl = resolved.value.url;
+	if (props.cancelOnUnmount && currentUrl && loadedUrl.value !== currentUrl && !isEmojiImageKnownLoaded(currentUrl)) {
+		abortUnloadedEmojiImg(imgEl.value);
+	}
+});
 
 watch(() => resolved.value.url, (v) => {
 	errored.value = v == null;
+	if (v !== loadedUrl.value) {
+		loadedUrl.value = null;
+	}
 });
 
 function onClick(ev: PointerEvent) {

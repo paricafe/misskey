@@ -1,0 +1,312 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createApp, h, nextTick, ref } from 'vue';
+import {
+	computeRandomMountedCap,
+	computeVirtualEmojiGridWindow,
+	createEmojiPickerScrollController,
+	markEmojiImageLoaded,
+	measureEmojiGridMetrics,
+	resetKnownLoadedEmojiUrlsForTest,
+} from '@@/js/emoji-picker-viewport.js';
+import MkCustomEmoji from '@/components/global/MkCustomEmoji.vue';
+import MkEmojiPickerSection from '@/components/MkEmojiPicker.section.vue';
+import { DI } from '@/di.js';
+import { customEmojisMap } from '@/custom-emojis.js';
+
+vi.mock('@/custom-emojis.js', async () => {
+	const { shallowReactive, ref } = await import('vue');
+	return {
+		customEmojisMap: shallowReactive(new Map()),
+		customEmojiNamesByCategory: ref(new Map()),
+	};
+});
+vi.mock('@/components/MkCustomEmojiDetailedDialog.vue', () => ({ default: {} }));
+vi.mock('@/os.js', () => ({}));
+vi.mock('@/utility/emoji-palette.js', () => ({ addToEmojiPalette: vi.fn() }));
+vi.mock('@/i.js', () => ({ $i: null }));
+vi.mock('@/i18n.js', () => ({ i18n: { ts: { other: 'Other' } } }));
+vi.mock('@/utility/media-proxy.js', () => ({
+	getProxiedImageUrl: (url: string) => url,
+	getStaticImageUrl: (url: string) => url,
+}));
+
+const apps: ReturnType<typeof createApp>[] = [];
+const containers: HTMLElement[] = [];
+
+function mountApp(rootComp: Parameters<typeof createApp>[0], setupProvide?: (app: ReturnType<typeof createApp>) => void) {
+	const root = document.createElement('div');
+	document.body.appendChild(root);
+	const app = createApp(rootComp);
+	app.directive('panel', {});
+	app.component('MkCustomEmoji', MkCustomEmoji);
+	setupProvide?.(app);
+	app.mount(root);
+	apps.push(app);
+	containers.push(root);
+	return { root, app };
+}
+
+beforeEach(() => {
+	customEmojisMap.clear();
+	resetKnownLoadedEmojiUrlsForTest();
+});
+
+afterEach(() => {
+	for (const app of apps.splice(0)) app.unmount();
+	for (const el of containers.splice(0)) el.remove();
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
+
+describe('emoji-picker-viewport utilities', () => {
+	test('preserves total scroll height invariant across virtual grid positions', () => {
+		const totalItems = 1000;
+		const columns = 7;
+		const rowHeight = 45;
+		const totalRows = Math.ceil(totalItems / columns);
+		const expectedHeight = totalRows * rowHeight;
+
+		const positions = [500, 0, -250, -3000, -9000];
+		for (const bodyTop of positions) {
+			const win = computeVirtualEmojiGridWindow({
+				totalItems,
+				columns,
+				rowHeight,
+				padTop: 8,
+				bodyTop,
+				scrollerTop: 0,
+				scrollerHeight: 360,
+			});
+			const startRow = Math.floor(win.topPadPx / rowHeight);
+			const endRow = totalRows - Math.floor(win.bottomPadPx / rowHeight);
+			expect(win.totalRows).toBe(totalRows);
+			expect(win.topPadPx + (endRow - startRow) * rowHeight + win.bottomPadPx).toBe(expectedHeight);
+			expect(win.startIndex).toBe(startRow * columns);
+			expect(win.endIndex).toBe(Math.min(totalItems, endRow * columns));
+		}
+
+		expect(computeRandomMountedCap(0, 240, 1440, 32, 10)).toBe(10);
+		expect(computeRandomMountedCap(600, 240, 1440, 32, 10)).toBeGreaterThan(10);
+
+		const tailWin = computeVirtualEmojiGridWindow({
+			totalItems: 100,
+			columns: 7,
+			rowHeight: 45,
+			padTop: 8,
+			bodyTop: -780,
+			scrollerTop: 0,
+			scrollerHeight: 360,
+		});
+		expect(tailWin.endIndex).toBe(100);
+		expect(tailWin.startIndex).toBe(91);
+
+		const singleRowBody = document.createElement('div');
+		for (let i = 0; i < 2; i++) {
+			const btn = document.createElement('button');
+			Object.defineProperty(btn, 'offsetHeight', { configurable: true, value: 45 });
+			Object.defineProperty(btn, 'offsetTop', { configurable: true, value: 8 });
+			singleRowBody.appendChild(btn);
+		}
+		expect(measureEmojiGridMetrics(singleRowBody, 7, 45).columns).toBe(7);
+	});
+
+	test('keeps hidden keep-alive headers unrevealed and settles fast scrolling after delay', () => {
+		vi.useFakeTimers();
+		let ioCallback: IntersectionObserverCallback | null = null;
+		const observed: Element[] = [];
+		class MockIO {
+			constructor(cb: IntersectionObserverCallback) {
+				ioCallback = cb;
+			}
+			observe(el: Element) {
+				observed.push(el);
+			}
+			unobserve() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('IntersectionObserver', MockIO);
+		let roCallback: ResizeObserverCallback | null = null;
+		class MockRO {
+			constructor(cb: ResizeObserverCallback) {
+				roCallback = cb;
+			}
+			observe() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('ResizeObserver', MockRO);
+
+		let nowMs = 100;
+		const controller = createEmojiPickerScrollController({
+			headerRootMarginPx: 120,
+			fastVelocityPxPerMs: 1.5,
+			fastJumpPx: 180,
+			settleDelayMs: 75,
+			now: () => nowMs,
+		});
+
+		const scroller = document.createElement('div');
+		Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 0 });
+		vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 300, left: 0, right: 300, width: 300, height: 300, x: 0, y: 0, toJSON: () => {} });
+
+		const nearHeader = document.createElement('header');
+		vi.spyOn(nearHeader, 'getBoundingClientRect').mockReturnValue({ top: 40, bottom: 70, left: 0, right: 300, width: 300, height: 30, x: 0, y: 40, toJSON: () => {} });
+		const farHeader = document.createElement('header');
+		vi.spyOn(farHeader, 'getBoundingClientRect').mockReturnValue({ top: 900, bottom: 930, left: 0, right: 300, width: 300, height: 30, x: 0, y: 900, toJSON: () => {} });
+
+		const nearReveal = vi.fn();
+		const farReveal = vi.fn();
+		controller.setActive(false);
+		controller.attachScroller(scroller);
+		controller.observeHeader(nearHeader, nearReveal);
+		controller.observeHeader(farHeader, farReveal);
+		expect(nearReveal).not.toHaveBeenCalled();
+		expect(farReveal).not.toHaveBeenCalled();
+
+		Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 300 });
+		controller.setActive(true);
+		expect(nearReveal).toHaveBeenCalledOnce();
+		expect(farReveal).not.toHaveBeenCalled();
+		expect(observed).toContain(farHeader);
+
+		ioCallback!([{ isIntersecting: true, target: farHeader } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
+		expect(farReveal).toHaveBeenCalledOnce();
+
+		const changes: boolean[] = [];
+		controller.subscribe(() => changes.push(controller.isFastScrolling()));
+		scroller.scrollTop = 0;
+		scroller.dispatchEvent(new Event('scroll'));
+		nowMs += 20;
+		scroller.scrollTop = 300;
+		scroller.dispatchEvent(new Event('scroll'));
+		expect(controller.isFastScrolling()).toBe(true);
+
+		vi.advanceTimersByTime(75);
+		expect(controller.isFastScrolling()).toBe(false);
+		expect(changes[changes.length - 1]).toBe(false);
+
+		const notifiedBeforeHide = changes.length;
+		controller.setActive(false);
+		expect(roCallback).not.toBeNull();
+		roCallback!([], {} as ResizeObserver);
+		scroller.dispatchEvent(new Event('scroll'));
+		controller.notifyLayoutChanged();
+		controller.reset();
+		expect(changes.length).toBe(notifiedBeforeHide);
+
+		controller.setActive(true);
+		const unrevealedHeader = document.createElement('header');
+		const unrevealedSpy = vi.spyOn(unrevealedHeader, 'getBoundingClientRect').mockReturnValue({ top: 1000, bottom: 1030, left: 0, right: 300, width: 300, height: 30, x: 0, y: 1000, toJSON: () => {} });
+		controller.observeHeader(unrevealedHeader, vi.fn());
+		unrevealedSpy.mockClear();
+		const extraHeader = document.createElement('header');
+		const extraSpy = vi.spyOn(extraHeader, 'getBoundingClientRect').mockReturnValue({ top: 1200, bottom: 1230, left: 0, right: 300, width: 300, height: 30, x: 0, y: 1200, toJSON: () => {} });
+		controller.observeHeader(extraHeader, vi.fn());
+		expect(extraSpy).toHaveBeenCalledTimes(1);
+		expect(unrevealedSpy).toHaveBeenCalledTimes(0);
+
+		const beforeLayoutNotify = changes.length;
+		controller.notifyLayoutChanged();
+		vi.advanceTimersByTime(25);
+		expect(changes.length).toBeGreaterThan(beforeLayoutNotify);
+		controller.dispose();
+	});
+});
+
+describe('Classic emoji picker viewport components', () => {
+	test('defers cold custom emoji until loaded and aborts unloaded img on unmount', async () => {
+		const coldUrl = 'https://example.com/cold.gif';
+		const warmUrl = 'https://example.com/warm.webp';
+		customEmojisMap.set('cold', { name: 'cold', aliases: [], category: null, url: coldUrl });
+		customEmojisMap.set('warm', { name: 'warm', aliases: [], category: null, url: warmUrl });
+		markEmojiImageLoaded(warmUrl);
+
+		const coldDeferred = mountApp({
+			render: () => h(MkCustomEmoji, { name: 'cold', deferLoad: true }),
+		});
+		expect(coldDeferred.root.querySelector('img')).toBeNull();
+		expect(coldDeferred.root.querySelector('[data-deferred-emoji="true"]')).not.toBeNull();
+
+		const warmDeferred = mountApp({
+			render: () => h(MkCustomEmoji, { name: 'warm', deferLoad: true }),
+		});
+		expect(warmDeferred.root.querySelector('img')?.getAttribute('src')).toBe(warmUrl);
+
+		const mountedAbort = mountApp({
+			render: () => h(MkCustomEmoji, { name: 'cold', cancelOnUnmount: true }),
+		});
+		const img = mountedAbort.root.querySelector('img')!;
+		expect(img.getAttribute('src')).toBe(coldUrl);
+		mountedAbort.app.unmount();
+		apps.pop();
+		expect(img.getAttribute('src') || '').toBe('');
+	});
+
+	test('aborts in-flight img when switched back to deferred and retries errored emoji on retryEpoch bump', async () => {
+		const retryUrl = 'https://example.com/retry.gif';
+		customEmojisMap.set('retry', { name: 'retry', aliases: [], category: null, url: retryUrl });
+
+		const deferFlag = ref(false);
+		const retryEpoch = ref(0);
+		const { root } = mountApp({
+			render: () => h(MkCustomEmoji, { name: 'retry', deferLoad: deferFlag.value, cancelOnUnmount: true }),
+		}, (app) => {
+			app.provide(DI.emojiPickerRetryEpoch, retryEpoch);
+		});
+
+		const img = root.querySelector('img')!;
+		expect(img.getAttribute('src')).toBe(retryUrl);
+		deferFlag.value = true;
+		await nextTick();
+		expect(root.querySelector('[data-deferred-emoji="true"]')).not.toBeNull();
+		expect(img.getAttribute('src') || '').toBe('');
+		img.dispatchEvent(new Event('error'));
+		await nextTick();
+		expect(root.querySelector('[data-deferred-emoji="true"]')).not.toBeNull();
+		expect(root.textContent).toBe('');
+
+		deferFlag.value = false;
+		await nextTick();
+		const activeImg = root.querySelector('img')!;
+		expect(activeImg.getAttribute('src')).toBe(retryUrl);
+		activeImg.dispatchEvent(new Event('error'));
+		await nextTick();
+		expect(root.textContent).toBe(':retry:');
+
+		retryEpoch.value += 1;
+		await nextTick();
+		expect(root.querySelector('img')?.getAttribute('src')).toBe(retryUrl);
+	});
+
+	test('virtualizes an expanded 1000-emoji section with spacer elements', async () => {
+		const names: string[] = [];
+		for (let i = 0; i < 1000; i++) {
+			const name = `emo_${i}`;
+			customEmojisMap.set(name, { name, aliases: [], category: 'Big', url: `https://example.com/${name}.webp` });
+			names.push(`:${name}:`);
+		}
+
+		const controller = createEmojiPickerScrollController();
+		const { root } = mountApp({
+			render: () => h(MkEmojiPickerSection, {
+				emojis: names,
+				initialShown: true,
+				hasChildSection: false,
+			}),
+		}, (app) => {
+			app.provide(DI.emojiPickerScrollController, controller);
+		});
+
+		await nextTick();
+		const buttons = root.querySelectorAll('button.item');
+		expect(buttons.length).toBeGreaterThan(0);
+		expect(buttons.length).toBeLessThan(120);
+		const spacers = root.querySelectorAll<HTMLElement>('.virtual-spacer');
+		expect(spacers.length).toBeGreaterThanOrEqual(1);
+		controller.dispose();
+	});
+});
