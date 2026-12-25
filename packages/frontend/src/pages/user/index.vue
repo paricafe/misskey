@@ -28,25 +28,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<XRaw v-else-if="tab === 'raw'" :user="user"/>
 	</div>
 	<MkError v-else-if="error" @retry="fetchUser()"/>
-	<div v-else-if="previewUser && tab === 'home'" class="_spacer" style="--MI_SPACER-w: 1100px;">
-		<div class="_gaps">
-			<div class="_panel" style="position: relative; overflow: clip;">
-				<div style="position: relative; height: 220px; background: #4c5e6d; overflow: clip;">
-					<div style="position: absolute; bottom: 0; left: 0; width: 100%; height: 78px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));"></div>
-					<div style="position: absolute; bottom: 0; left: 0; width: 100%; padding: 0 0 8px 154px; box-sizing: border-box; color: #fff;">
-						<MkUserName :user="previewUser" :nowrap="true" style="display: block; font-weight: bold; font-size: 1.8em; line-height: 32px;"/>
-						<div style="opacity: 0.85;">
-							<span style="font-weight: bold; margin-right: 12px;"><MkAcct :user="previewUser" :detail="true"/></span>
-							<span v-if="previewUser.isBot"><i class="ti ti-robot"></i></span>
-						</div>
-					</div>
-				</div>
-				<MkAvatar :user="previewUser" indicator style="display: block; position: absolute; top: 140px; left: 16px; width: 120px; height: 120px;"/>
-				<div style="min-height: 52px;"></div>
-			</div>
-			<MkLoading/>
-		</div>
-	</div>
 	<MkLoading v-else/>
 </PageWithHeader>
 </template>
@@ -66,7 +47,6 @@ import { serverContext, assertServerContext } from '@/server-context.js';
 import {
 	deleteCachedUserDetailed,
 	getCachedUserDetailed,
-	getCachedUserLite,
 	ingestClassicUsersFromPayload,
 	setCachedUserDetailed,
 } from '@/cache.js';
@@ -102,7 +82,6 @@ const router = useRouter();
 const tab = ref(props.page);
 
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
-const previewUser = ref<null | Misskey.entities.UserLite>(null);
 const initialOverviewSeed = shallowRef<{
 	userId: string;
 	notes: Misskey.entities.Note[] | null;
@@ -199,7 +178,6 @@ function fetchUser(options?: { background?: boolean }): void {
 
 	if (!background && CTX_USER && CTX_USER.username === username && CTX_USER.host === normalizedHost) {
 		user.value = CTX_USER;
-		previewUser.value = null;
 		initialOverviewSeed.value = null;
 		return;
 	}
@@ -210,7 +188,6 @@ function fetchUser(options?: { background?: boolean }): void {
 			: null;
 		const cached = getCachedUserDetailed(username, normalizedHost) ?? selfMatch;
 		user.value = cached;
-		previewUser.value = cached ? null : (getCachedUserLite(username, normalizedHost) ?? null);
 		initialOverviewSeed.value = null;
 		error.value = null;
 	}
@@ -218,20 +195,24 @@ function fetchUser(options?: { background?: boolean }): void {
 	const wantHomeFeeds = tab.value === 'home';
 	const needSeedFeeds = !background && user.value == null && wantHomeFeeds;
 	const wantDesktopFiles = needSeedFeeds && typeof window !== 'undefined' && window.innerWidth >= 1000;
+	let homeChunkPromise: Promise<unknown> = Promise.resolve();
 	if (wantHomeFeeds && !background) {
-		void loadHome().catch(() => {});
+		homeChunkPromise = loadHome().catch(() => {});
 		void loadHomeTimeline().catch(() => {});
 		void loadHomeFiles().catch(() => {});
 		void loadHomeActivity().catch(() => {});
 	}
 
 	fetchUserPending = true;
-	fetchClassicUserDetailWithIntent({
-		username,
-		host: normalizedHost,
-		notesLimit: needSeedFeeds ? 10 : 0,
-		filesLimit: wantDesktopFiles ? 10 : 0,
-	}).then(res => {
+	Promise.all([
+		fetchClassicUserDetailWithIntent({
+			username,
+			host: normalizedHost,
+			notesLimit: needSeedFeeds ? 10 : 0,
+			filesLimit: wantDesktopFiles ? 10 : 0,
+		}),
+		needSeedFeeds ? homeChunkPromise : Promise.resolve(),
+	]).then(([res]) => {
 		if (token !== fetchUserToken) return;
 		setCachedUserDetailed(res.user);
 		if (res.notes.length > 0) ingestClassicUsersFromPayload(res.notes);
@@ -247,7 +228,6 @@ function fetchUser(options?: { background?: boolean }): void {
 		} else {
 			initialOverviewSeed.value = null;
 		}
-		previewUser.value = null;
 		user.value = res.user;
 	}).catch(async err => {
 		if (token !== fetchUserToken) return;
@@ -264,13 +244,11 @@ function fetchUser(options?: { background?: boolean }): void {
 		if (isDefinitiveUserError(err)) {
 			deleteCachedUserDetailed(username, normalizedHost);
 			user.value = null;
-			previewUser.value = null;
 			initialOverviewSeed.value = null;
 			error.value = err;
 			return;
 		}
 		if (user.value == null) {
-			previewUser.value = null;
 			error.value = err;
 		}
 	});
@@ -394,22 +372,6 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'raw',
 	title: 'Raw',
 	icon: 'ti ti-code',
-}] : previewUser.value ? [{
-	key: 'home',
-	title: i18n.ts.overview,
-	icon: 'ti ti-home',
-}, {
-	key: 'notes',
-	title: i18n.ts.notes,
-	icon: 'ti ti-pencil',
-}, {
-	key: 'files',
-	title: i18n.ts.files,
-	icon: 'ti ti-photo',
-}, {
-	key: 'activity',
-	title: i18n.ts.activity,
-	icon: 'ti ti-chart-line',
 }] : []);
 
 definePage(() => ({

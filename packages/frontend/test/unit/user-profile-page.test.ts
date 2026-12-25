@@ -11,7 +11,15 @@ import type * as Misskey from 'misskey-js';
 const mocks = vi.hoisted(() => ({
 	api: vi.fn(),
 	replace: vi.fn(),
+	homeChunkGate: null as null | (() => Promise<void>),
 }));
+
+vi.mock('@/pages/user/home.vue', async () => {
+	if (mocks.homeChunkGate) {
+		await mocks.homeChunkGate();
+	}
+	return { default: { template: '<div data-testid="mock-home" />' } };
+});
 
 vi.mock('@/utility/misskey-api.js', () => ({
 	misskeyApi: (...args: unknown[]) => mocks.api(...args),
@@ -93,15 +101,16 @@ function makeNote(id: string, user: Misskey.entities.UserLite): Misskey.entities
 	} as unknown as Misskey.entities.Note;
 }
 
-describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
+describe('Classic user profile 1-RTT load-before-render behavior', () => {
 	afterEach(() => {
 		clearCachedUsersForTest();
 		mocks.api.mockReset();
 		mocks.replace.mockReset();
+		mocks.homeChunkGate = null;
 		cleanup();
 	});
 
-	test('ingests UserLite from note payloads, renders 0-RTT preview before users/detail settles, and hydrates timeline/files without duplicate requests', async () => {
+	test('ingests UserLite from note payloads, shows loading until users/detail and home chunk settle without preview jump, and hydrates timeline/files without duplicate requests', async () => {
 		const aliceLite = makeUserLite('alice');
 		const aliceDetailed = makeUserDetailed('alice');
 		const note = makeNote('n-1', aliceLite);
@@ -116,6 +125,8 @@ describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
 			mediaNotes: Misskey.entities.Note[] | null;
 			featuredNotes: Misskey.entities.Note[] | null;
 		}>();
+		const homeChunkDeferred = Promise.withResolvers<void>();
+		mocks.homeChunkGate = () => homeChunkDeferred.promise;
 		mocks.api.mockReturnValueOnce(deferred.promise);
 
 		const originalInnerWidth = window.innerWidth;
@@ -143,7 +154,7 @@ describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
 				props: { acct: 'alice', page: 'home' },
 				global: {
 					stubs: {
-						PageWithHeader: { template: '<div><slot/></div>' },
+						PageWithHeader: { props: ['tabs'], template: '<div data-testid="page-header" :data-tabs-count="tabs?.length ?? 0"><slot/></div>' },
 						MkAvatar: { props: ['user'], template: '<img :data-avatar="user.username" />' },
 						MkUserName: { props: ['user'], template: '<span data-testid="preview-name">{{ user.name }}</span>' },
 						MkAcct: { props: ['user'], template: '<span data-testid="preview-acct">@{{ user.username }}</span>' },
@@ -161,8 +172,11 @@ describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
 			});
 
 			await nextTick();
-			expect(rendered.getByTestId('preview-name').textContent).toBe('alice Display');
-			expect(rendered.getByTestId('preview-acct').textContent).toBe('@alice');
+			expect(rendered.getByTestId('page-header').getAttribute('data-tabs-count')).toBe('0');
+			expect(rendered.getByTestId('loading')).toBeTruthy();
+			expect(rendered.queryByTestId('preview-name')).toBeNull();
+			expect(rendered.queryByTestId('preview-acct')).toBeNull();
+			expect(rendered.container.querySelector('[data-avatar]')).toBeNull();
 			expect(rendered.queryByTestId('user-home')).toBeNull();
 			expect(mocks.api).toHaveBeenCalledTimes(1);
 			expect(mocks.api).toHaveBeenCalledWith('users/detail', {
@@ -181,12 +195,19 @@ describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
 			await Promise.resolve();
 			await Promise.resolve();
 			await nextTick();
-			await new Promise(resolve => setTimeout(resolve, 0));
-			await nextTick();
+			expect(rendered.getByTestId('page-header').getAttribute('data-tabs-count')).toBe('0');
+			expect(rendered.getByTestId('loading')).toBeTruthy();
+			expect(rendered.queryByTestId('user-home')).toBeNull();
 
-			expect(rendered.getByTestId('user-home')).toBeTruthy();
-			expect(rendered.getByTestId('timeline-count').textContent).toBe('1');
-			expect(rendered.getByTestId('media-item').textContent).toBe('n-media-1');
+			homeChunkDeferred.resolve();
+			await vi.waitFor(() => {
+				expect(rendered.getByTestId('user-home')).toBeTruthy();
+			});
+			await vi.waitFor(() => {
+				expect(rendered.getByTestId('timeline-count').textContent).toBe('1');
+				expect(rendered.getByTestId('media-item').textContent).toBe('n-media-1');
+			});
+			expect(Number(rendered.getByTestId('page-header').getAttribute('data-tabs-count'))).toBeGreaterThan(0);
 			expect(mocks.api).toHaveBeenCalledTimes(1);
 		} finally {
 			Object.defineProperty(window, 'innerWidth', { value: originalInnerWidth, configurable: true });
@@ -232,10 +253,9 @@ describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
 				},
 			},
 		});
-		await Promise.resolve();
-		await Promise.resolve();
-		await nextTick();
-		expect(rendered.getByTestId('home-user').textContent).toBe('u-alice');
+		await vi.waitFor(() => {
+			expect(rendered.getByTestId('home-user').textContent).toBe('u-alice');
+		});
 		expect(seenUsers.value).toEqual(['u-alice']);
 	});
 
@@ -316,9 +336,9 @@ describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
 				},
 			},
 		});
-		await Promise.resolve();
-		await Promise.resolve();
-		await nextTick();
+		await vi.waitFor(() => {
+			expect(document.querySelector('[data-testid="home-once"]')).not.toBeNull();
+		});
 		const toggleBtn = document.querySelector('[data-testid="toggle-files"]') as HTMLButtonElement;
 		toggleBtn.click();
 		await nextTick();
@@ -355,9 +375,9 @@ describe('Classic user profile 1-RTT and 0-RTT UserLite preview', () => {
 				},
 			},
 		});
-		await Promise.resolve();
-		await Promise.resolve();
-		await nextTick();
+		await vi.waitFor(() => {
+			expect(triggerRefresh).toBeTypeOf('function');
+		});
 		await triggerRefresh?.();
 		expect(consumeFn?.(alice.id)).toBeNull();
 	});
