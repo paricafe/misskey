@@ -1,0 +1,217 @@
+packages/frontend-shared/js/dom-scroll-anchor.ts
+  be2cf1a2b927feaa 21-25,33-34,62,64-68,99-104,109-110,119,122,128-131,138-142,154,211,214,238,250,253,263,278-285,290
+packages/pakki/src/mfm/PakkiInstanceMorphPopover.ts
+  be2cf1a2b927feaa 208-211,239,244,247-248
+packages/pakki/src/mfm/PakkiMentionGroup.ts
+  be2cf1a2b927feaa 191-194,222,227,231
+packages/frontend/test/unit/lightbox.test.ts
+  be2cf1a2b927feaa 333-345,352-356,376,404,406-408,410,412-414
+packages/frontend-shared/js/random-emoji-staging.ts
+  be2cf1a2b927feaa 97,395-396,416,427-428,437,439,442-443,459
+packages/frontend/test/unit/experience-telemetry.test.ts
+  be2cf1a2b927feaa 21-25,472-605
+packages/pakki/src/overlays/compose-viewport.ts
+  be2cf1a2b927feaa 424-426,683,731,743,754
+packages/pakki/src/ui/pakki-profile-motion.ts
+  be2cf1a2b927feaa 32-33
+packages/pakki/test/pakki-overlays-components.test.ts
+  be2cf1a2b927feaa 19-24,2203-2248
+packages/frontend/src/components/MkModal.vue
+  be2cf1a2b927feaa 193-194,204-205,208-215,220-221,224,227,234,238-239,242,245,254,260-261,264,267,276,294,296,300,302,310,317-320,331,354-357
+packages/frontend/src/components/global/MkPageHeader.tabs.vue
+  be2cf1a2b927feaa 377-382,385-390,395-398
+packages/frontend/src/components/MkEmojiPicker.vue
+  be2cf1a2b927feaa 366,627,629-644,648,656,659-667,674-687,691-697,703-706,837-838,988
+packages/frontend/src/components/MkTabs.vue
+  be2cf1a2b927feaa 381-386,389-394,399-402
+packages/frontend-shared/js/telemetry/collectors.ts
+  be2cf1a2b927feaa 133-139
+packages/pakki/src/mfm/pakki-instance-morph.module.scss
+  be2cf1a2b927feaa 131
+packages/pakki/src/mfm/pakki-mention-group.module.scss
+  be2cf1a2b927feaa 160
+packages/frontend/src/components/MkPullToRefresh.vue
+  be2cf1a2b927feaa 8,42-53,133,144,180,212-213,215,226,231-232,241,248,294,297,302,317,327,329
+packages/frontend/src/components/MkLightbox.item.vue
+  be2cf1a2b927feaa 418-430,460,476,652,784,811,823-825,829,842-843,893-899,904,909-910,912-915,917,919-926,930-931,936-937,1096-1097,1108-1109,1322,1327-1328,1331,1336,1341-1342,1345
+packages/frontend/src/components/MkVirtualList.vue
+  be2cf1a2b927feaa 30,186,242-243,250,272,286,314-315,318-320,353,513,520-521,526-528,548,565,645
+packages/pakki/src/emoji/PakkiEmojiPicker.ts
+  be2cf1a2b927feaa 245-250,284-289
+packages/frontend/test/unit/virtual-list-component.test.ts
+  be2cf1a2b927feaa 8,897-924
+packages/frontend/test/unit/dom-scroll-anchor.test.ts
+  be2cf1a2b927feaa 281-326
+packages/frontend/src/components/MkSwiper.vue
+  be2cf1a2b927feaa 67-72,74-75,89-90,109-110,114,131,193
+packages/pakki/src/mfm/morph-popover-portal.ts
+  be2cf1a2b927feaa 74-75,77,190-191,199-200,208-209,359,407,410-411,417-418
+packages/frontend/test/unit/random-emoji-staging.test.ts
+  be2cf1a2b927feaa 293-339
+packages/pakki/src/ui/PakkiVirtualList.ts
+  be2cf1a2b927feaa 23,151,191,193,200,203,219,263-265,267-270,276,283,291,438,443-450,452-460,503,631,658
+packages/pakki/test/pakki-mfm-logic.test.ts
+  be2cf1a2b927feaa 12-13,386-424
+packages/frontend-shared/js/telemetry/index.ts
+  be2cf1a2b927feaa 133-143,303,305,319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "2ecea3b0731d320ccd1745c90a9c6597f3146386",
+  "prompts": {
+    "be2cf1a2b927feaa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2acf6-2f94-7a52-9630-b9cef59db94b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 852,
+      "total_deletions": 221,
+      "accepted_lines": 824,
+      "overriden_lines": 30,
+      "per_file_stats": {
+        "packages/frontend/src/components/global/MkPageHeader.tabs.vue": {
+          "additions": 16,
+          "deletions": 10,
+          "accepted_lines": 16
+        },
+        "packages/pakki/src/overlays/compose-viewport.ts": {
+          "additions": 7,
+          "deletions": 4,
+          "accepted_lines": 7
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 14,
+          "deletions": 10,
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/components/MkTabs.vue": {
+          "additions": 16,
+          "deletions": 10,
+          "accepted_lines": 16
+        },
+        "packages/pakki/test/pakki-overlays-components.test.ts": {
+          "additions": 53,
+          "deletions": 1,
+          "accepted_lines": 53
+        },
+        "packages/frontend/test/unit/random-emoji-staging.test.ts": {
+          "additions": 47,
+          "accepted_lines": 47
+        },
+        "packages/frontend/src/components/MkSwiper.vue": {
+          "additions": 16,
+          "deletions": 3,
+          "accepted_lines": 15,
+          "overriden_lines": 2
+        },
+        "packages/pakki/test/pakki-mfm-logic.test.ts": {
+          "additions": 42,
+          "accepted_lines": 42
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 57,
+          "deletions": 22,
+          "accepted_lines": 57
+        },
+        "packages/pakki/src/mfm/pakki-mention-group.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/random-emoji-staging.ts": {
+          "additions": 11,
+          "deletions": 10,
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/ui/PakkiVirtualList.ts": {
+          "additions": 38,
+          "deletions": 15,
+          "accepted_lines": 38
+        },
+        "packages/frontend/src/components/MkPullToRefresh.vue": {
+          "additions": 30,
+          "deletions": 19,
+          "accepted_lines": 30
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 140,
+          "deletions": 1,
+          "accepted_lines": 140
+        },
+        "packages/pakki/src/mfm/morph-popover-portal.ts": {
+          "additions": 15,
+          "deletions": 13,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/components/MkVirtualList.vue": {
+          "additions": 23,
+          "deletions": 5,
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/mfm/PakkiMentionGroup.ts": {
+          "additions": 7,
+          "deletions": 4,
+          "accepted_lines": 7
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/mfm/pakki-instance-morph.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkModal.vue": {
+          "additions": 41,
+          "deletions": 22,
+          "accepted_lines": 41
+        },
+        "packages/frontend/test/unit/dom-scroll-anchor.test.ts": {
+          "additions": 46,
+          "accepted_lines": 46
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPicker.ts": {
+          "additions": 12,
+          "deletions": 14,
+          "accepted_lines": 12
+        },
+        "packages/frontend-shared/js/dom-scroll-anchor.ts": {
+          "additions": 48,
+          "deletions": 17,
+          "accepted_lines": 48
+        },
+        "packages/frontend/test/unit/virtual-list-component.test.ts": {
+          "additions": 31,
+          "accepted_lines": 31
+        },
+        "packages/pakki/src/ui/pakki-profile-motion.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 2,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/mfm/PakkiInstanceMorphPopover.ts": {
+          "additions": 8,
+          "deletions": 5,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/components/MkLightbox.item.vue": {
+          "additions": 80,
+          "deletions": 32,
+          "accepted_lines": 69,
+          "overriden_lines": 6
+        },
+        "packages/frontend/test/unit/lightbox.test.ts": {
+          "additions": 42,
+          "accepted_lines": 27,
+          "overriden_lines": 21
+        }
+      }
+    }
+  }
+}
