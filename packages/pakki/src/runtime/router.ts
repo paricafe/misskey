@@ -195,12 +195,29 @@ export function bindShellScrollElement(el: HTMLElement | null, opts?: { deferRou
 
 let pendingNavStartAt: number | null = null;
 let pendingNavTargetPath: string | null = null;
+let navVisibilityListenerBound = false;
+
+function ensureNavVisibilityGuard(): void {
+	if (navVisibilityListenerBound || typeof window === 'undefined' || typeof window.document?.addEventListener !== 'function') {
+		return;
+	}
+	navVisibilityListenerBound = true;
+	window.document.addEventListener('visibilitychange', () => {
+		if (window.document?.visibilityState !== 'visible') {
+			pendingNavStartAt = null;
+			pendingNavTargetPath = null;
+		}
+	});
+}
 
 export function commitRouteScroll(shownFullPath: string): void {
 	committedFullPath = shownFullPath;
 	if (pendingNavStartAt !== null && shownFullPath === currentFullPath) {
-		const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - pendingNavStartAt);
-		recordNavSwitch(pendingNavTargetPath ?? shownFullPath, dur);
+		const isVisible = typeof window === 'undefined' || !window.document || window.document.visibilityState === 'visible';
+		if (isVisible) {
+			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - pendingNavStartAt);
+			recordNavSwitch(pendingNavTargetPath ?? shownFullPath, dur);
+		}
 		pendingNavStartAt = null;
 		pendingNavTargetPath = null;
 	}
@@ -646,8 +663,14 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	const url = new URL(safeHref);
 	const pathname = url.pathname.replace(/\/+$/, '') || '/';
 	const normalized = `${url.pathname}${url.search}${url.hash}`;
-	pendingNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-	pendingNavTargetPath = normalized;
+	ensureNavVisibilityGuard();
+	if (!window.document || window.document.visibilityState === 'visible') {
+		pendingNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+		pendingNavTargetPath = normalized;
+	} else {
+		pendingNavStartAt = null;
+		pendingNavTargetPath = null;
+	}
 	if (url.origin !== window.location.origin || pathname === '/oauth/authorize') {
 		window.location.assign(url.origin === window.location.origin ? `${pathname}${url.search}${url.hash}` : url.href);
 		return;

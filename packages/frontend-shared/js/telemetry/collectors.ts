@@ -190,43 +190,45 @@ export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): { f
 		});
 	}
 
-	// 4. CLS + Region attribution
 	let sessionCls = 0;
 	let maxSessionCls = 0;
 	let sessionStart = 0;
 	let prevShiftTime = 0;
 	let clsFinalized = false;
+	let clsObserved = false;
 	const finalizeCls = () => {
 		if (clsFinalized) return;
 		clsFinalized = true;
-		if (maxSessionCls > 0) {
+		if (maxSessionCls > 0 || (clsObserved && cb.isInitialVisible())) {
 			cb.recordHistogram('cwv_cls_x1000', initialRoute, Math.round(maxSessionCls * 1000));
 		}
 	};
 
-	observeSafe({ type: 'layout-shift', buffered: true }, (entries) => {
-		for (const raw of entries) {
-			const entry = raw as PerformanceEntry & {
-				value?: number;
-				hadRecentInput?: boolean;
-				sources?: Array<{ node?: Node | null }>;
-			};
-			if (entry.hadRecentInput || typeof entry.value !== 'number' || entry.value <= 0) continue;
-			if (sessionStart === 0 || entry.startTime - prevShiftTime > 1000 || entry.startTime - sessionStart > 5000) {
-				sessionStart = entry.startTime;
-				sessionCls = entry.value;
-			} else {
-				sessionCls += entry.value;
-			}
-			prevShiftTime = entry.startTime;
-			if (sessionCls > maxSessionCls) maxSessionCls = sessionCls;
+	if (cb.isInitialVisible()) {
+		clsObserved = observeSafe({ type: 'layout-shift', buffered: true }, (entries) => {
+			for (const raw of entries) {
+				const entry = raw as PerformanceEntry & {
+					value?: number;
+					hadRecentInput?: boolean;
+					sources?: Array<{ node?: Node | null }>;
+				};
+				if (entry.hadRecentInput || typeof entry.value !== 'number' || entry.value <= 0) continue;
+				if (sessionStart === 0 || entry.startTime - prevShiftTime > 1000 || entry.startTime - sessionStart > 5000) {
+					sessionStart = entry.startTime;
+					sessionCls = entry.value;
+				} else {
+					sessionCls += entry.value;
+				}
+				prevShiftTime = entry.startTime;
+				if (sessionCls > maxSessionCls) maxSessionCls = sessionCls;
 
-			if (entry.value >= 0.01) {
-				const region = findClosestClsRegion(entry.sources?.[0]?.node);
-				cb.recordHistogram('cls_region_shift_x1000', region, Math.round(entry.value * 1000));
+				if (entry.value >= 0.01) {
+					const region = findClosestClsRegion(entry.sources?.[0]?.node);
+					cb.recordHistogram('cls_region_shift_x1000', region, Math.round(entry.value * 1000));
+				}
 			}
-		}
-	});
+		});
+	}
 
 	// 5. Event Timing (standard INP preserving slowest candidates across arbitrarily long sessions)
 	const inpTracker = new InpTracker();
@@ -358,7 +360,7 @@ export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): { f
 				|| entry.initiatorType === 'video'
 				|| entry.initiatorType === 'audio';
 			const mediaGroup = classifyMediaUrl(entry.name, { isMediaElement });
-			if (mediaGroup && entry.duration > 0) {
+			if (mediaGroup && Number.isFinite(entry.duration) && entry.duration >= 0) {
 				cb.recordHistogram('media_load_ms', mediaGroup, entry.duration);
 				continue;
 			}
@@ -484,6 +486,29 @@ export function startScrollJankCollector(cb: Pick<CollectorCallbacks, 'recordHis
 }
 
 const IGNORED_WINDOW_ERROR_RE = /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i;
+const EXTENSION_ORIGIN_RE = /(?:chrome|moz|safari|safari-web)-extension:\/\/|webkit-masked-url:\/\//i;
+const EXTENSION_MESSAGE_PREFIX_RE = /^Zotero Connector:/i;
+
+function isBrowserExtensionError(err: unknown, fallbackMessage: string, filename?: string): boolean {
+	if (filename && EXTENSION_ORIGIN_RE.test(filename)) return true;
+	if (fallbackMessage && (EXTENSION_ORIGIN_RE.test(fallbackMessage) || EXTENSION_MESSAGE_PREFIX_RE.test(fallbackMessage))) {
+		return true;
+	}
+	if (!err) return false;
+	if (typeof err === 'string') {
+		return EXTENSION_ORIGIN_RE.test(err) || EXTENSION_MESSAGE_PREFIX_RE.test(err);
+	}
+	if (typeof err === 'object') {
+		const rec = err as { message?: unknown; stack?: unknown; fileName?: unknown; sourceURL?: unknown };
+		if (typeof rec.message === 'string' && (EXTENSION_ORIGIN_RE.test(rec.message) || EXTENSION_MESSAGE_PREFIX_RE.test(rec.message))) {
+			return true;
+		}
+		if (typeof rec.stack === 'string' && EXTENSION_ORIGIN_RE.test(rec.stack)) return true;
+		if (typeof rec.fileName === 'string' && EXTENSION_ORIGIN_RE.test(rec.fileName)) return true;
+		if (typeof rec.sourceURL === 'string' && EXTENSION_ORIGIN_RE.test(rec.sourceURL)) return true;
+	}
+	return false;
+}
 
 export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'recordCounter' | 'recordCrashSample' | 'getRouteGroup'>): () => void {
 	if (typeof window === 'undefined') return () => {};
@@ -503,15 +528,17 @@ export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'r
 		}
 		const errEvent = event as ErrorEvent;
 		const msg = typeof errEvent.message === 'string' ? errEvent.message.trim() : '';
+		const filename = typeof errEvent.filename === 'string' ? errEvent.filename : undefined;
 		if (IGNORED_WINDOW_ERROR_RE.test(msg)) return;
 		if (msg === 'Script error.' && !errEvent.error) return;
+		if (isBrowserExtensionError(errEvent.error, msg, filename)) return;
 		const route = cb.getRouteGroup();
 		const errType = normalizeCrashErrorType(errEvent.error ?? { message: errEvent.message }, 'Other');
 		cb.recordCounter('ui_crash', `${route}:${errType}`, 1);
 		if (cb.recordCrashSample) {
 			const detail = extractFrontendCrashDetail(errEvent.error, {
 				fallbackMessage: msg,
-				filename: typeof errEvent.filename === 'string' ? errEvent.filename : undefined,
+				filename,
 				lineno: typeof errEvent.lineno === 'number' ? errEvent.lineno : undefined,
 				colno: typeof errEvent.colno === 'number' ? errEvent.colno : undefined,
 			});
@@ -526,6 +553,7 @@ export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'r
 	};
 
 	const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+		if (isBrowserExtensionError(event.reason, '')) return;
 		const route = cb.getRouteGroup();
 		const errType = normalizeCrashErrorType(event.reason, 'UnhandledRejection');
 		cb.recordCounter('ui_crash', `${route}:${errType}`, 1);

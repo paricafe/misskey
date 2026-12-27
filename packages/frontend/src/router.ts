@@ -172,17 +172,45 @@ mainRouter.addListener('forcePush', ctx => {
 	window.location.href = ctx.fullPath;
 });
 
+let pendingNavSwitchCancel: (() => void) | null = null;
+
 mainRouter.addListener('change', ctx => {
 	if (_DEV_) console.log('mainRouter: change', ctx.fullPath);
 	cancelFrontendWarmupGroup('page:');
-	// nirax emits 'change' before 'push'/'replace'; start timing on 'change' and stop after next paint frame.
-	if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+	pendingNavSwitchCancel?.();
+	if (
+		typeof window !== 'undefined'
+		&& typeof window.requestAnimationFrame === 'function'
+		&& window.document?.visibilityState === 'visible'
+	) {
 		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 		const path = ctx.fullPath;
-		window.requestAnimationFrame(() => {
+		let cancelled = false;
+		const cancelNavTiming = () => {
+			if (cancelled) return;
+			cancelled = true;
+			window.cancelAnimationFrame(rafId);
+			window.document?.removeEventListener('visibilitychange', onVisibilityChange);
+			if (pendingNavSwitchCancel === cancelNavTiming) {
+				pendingNavSwitchCancel = null;
+			}
+		};
+		const onVisibilityChange = () => {
+			if (window.document?.visibilityState !== 'visible') {
+				cancelNavTiming();
+			}
+		};
+		window.document?.addEventListener('visibilitychange', onVisibilityChange);
+		const rafId = window.requestAnimationFrame(() => {
+			window.document?.removeEventListener('visibilitychange', onVisibilityChange);
+			if (pendingNavSwitchCancel === cancelNavTiming) {
+				pendingNavSwitchCancel = null;
+			}
+			if (cancelled || window.document?.visibilityState !== 'visible') return;
 			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
 			recordNavSwitch(path, dur);
 		});
+		pendingNavSwitchCancel = cancelNavTiming;
 	}
 	analytics.page({
 		path: ctx.fullPath,

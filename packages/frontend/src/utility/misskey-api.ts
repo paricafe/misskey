@@ -14,13 +14,11 @@ import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-teleme
 import { PARI_WIRE_HEADER, PARI_WIRE_VERSION, unpackPariWirePayload } from '@@/js/pari-wire.js';
 import { recordApiResponseParseFailure } from '@@/js/telemetry/index.js';
 import {
-	fetchWithRetry,
+	fetchJsonWithRetry,
 	InFlightRequestDeduplicator,
 	isBackgroundMisskeyEndpoint,
 	isIdempotentMisskeyReadEndpoint,
-	isNetworkTimeoutError,
 	normalizeMisskeyErrorPayload,
-	parseJsonResponseSafe,
 	resolveMisskeyApiTimeoutMs,
 } from '@@/js/network.js';
 import { classicIntentPrefetchStore, registerClassicReadInvalidator } from '@/utility/intent-prefetch-store.js';
@@ -70,7 +68,7 @@ export function misskeyApi<
 	const execute = async (): Promise<_ResT> => {
 		if (trackPending) pendingApiRequestsCount.value++;
 		try {
-			const res = await fetchWithRetry(
+			const { res, parsed } = await fetchJsonWithRetry(
 				`${apiUrl}/${endpoint}`,
 				{
 					method: 'POST',
@@ -93,16 +91,6 @@ export function misskeyApi<
 					fetchImpl: (input, init) => window.fetch(input, init),
 				},
 			);
-
-			let parsed;
-			try {
-				parsed = await parseJsonResponseSafe(res);
-			} catch (err) {
-				if (!signal?.aborted) {
-					recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
-				}
-				throw err;
-			}
 			if (res.status === 204) {
 				if (isTimelineVisibilityMutatingEndpoint(endpoint, payload)) {
 					void purgeAccountTimelineSnapshots(host, $i?.id ?? null);
@@ -125,7 +113,7 @@ export function misskeyApi<
 				}
 				return responseData as _ResT;
 			}
-			if (parsed.kind === 'invalid-json') {
+			if (parsed.kind === 'invalid-json' || (res.status === 200 && parsed.kind !== 'json')) {
 				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
 			}
 			throw normalizeMisskeyErrorPayload(res.status, parsed);
@@ -161,7 +149,7 @@ export function misskeyApiGet<
 	const execute = async (): Promise<_ResT> => {
 		if (trackPending) pendingApiRequestsCount.value++;
 		try {
-			const res = await fetchWithRetry(
+			const { res, parsed } = await fetchJsonWithRetry(
 				url,
 				{
 					method: 'GET',
@@ -175,21 +163,13 @@ export function misskeyApiGet<
 					fetchImpl: (input, init) => window.fetch(input, init),
 				},
 			);
-
-			let parsed;
-			try {
-				parsed = await parseJsonResponseSafe(res);
-			} catch (err) {
-				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
-				throw err;
-			}
 			if (res.status === 204) {
 				return undefined as _ResT;
 			}
 			if (res.status === 200 && parsed.kind === 'json') {
 				return parsed.data as _ResT;
 			}
-			if (parsed.kind === 'invalid-json') {
+			if (parsed.kind === 'invalid-json' || (res.status === 200 && parsed.kind !== 'json')) {
 				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
 			}
 			throw normalizeMisskeyErrorPayload(res.status, parsed);
@@ -228,7 +208,7 @@ export function misskeyApiGetConditional<
 	const execute = async (): Promise<ConditionalGetResult<_ResT>> => {
 		if (trackPending) pendingApiRequestsCount.value++;
 		try {
-			const res = await fetchWithRetry(
+			const { res, parsed } = await fetchJsonWithRetry(
 				url,
 				{
 					method: 'GET',
@@ -248,18 +228,10 @@ export function misskeyApiGetConditional<
 			if (res.status === 304) {
 				return { notModified: true, etag: nextEtag };
 			}
-
-			let parsed;
-			try {
-				parsed = await parseJsonResponseSafe(res);
-			} catch (err) {
-				recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
-				throw err;
-			}
 			if (res.status === 200 && parsed.kind === 'json') {
 				return { notModified: false, data: parsed.data as _ResT, etag: nextEtag };
 			}
-			if (parsed.kind === 'invalid-json') {
+			if (parsed.kind === 'invalid-json' || (res.status === 200 && parsed.kind !== 'json')) {
 				recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
 			}
 			throw normalizeMisskeyErrorPayload(res.status, parsed);

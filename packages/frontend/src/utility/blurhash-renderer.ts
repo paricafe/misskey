@@ -5,6 +5,7 @@
 
 import DrawBlurhash from '@/workers/draw-blurhash?worker';
 import TestWebGL2 from '@/workers/test-webgl2?worker';
+import { renderBlurhashToCanvas } from '@@/js/blurhash-pixels.js';
 import { WorkerMultiDispatch } from '@@/js/worker-multi-dispatch.js';
 
 export type BlurhashBitmapCallback = (bitmap: ImageBitmap) => void;
@@ -16,7 +17,7 @@ type BlurhashWorkerRequest = {
 
 type BlurhashWorkerMessage = {
 	id?: string;
-	bitmap?: ImageBitmap;
+	bitmap?: ImageBitmap | null;
 };
 
 type WindowWithPlaywright = Window & {
@@ -33,17 +34,29 @@ export type BlurhashRendererDeps = {
 
 export function createBlurhashRenderer(deps: BlurhashRendererDeps) {
 	let rendererPromise: Promise<WorkerMultiDispatch<BlurhashWorkerRequest, BlurhashWorkerMessage> | HTMLCanvasElement> | null = null;
-	const pending = new Map<string, BlurhashBitmapCallback>();
+	const pending = new Map<string, { worker: Worker | undefined; callback: BlurhashBitmapCallback }>();
 
 	function onWorkerMessage(event: MessageEvent<BlurhashWorkerMessage>) {
 		const { id, bitmap } = event.data ?? {};
-		if (id == null || bitmap == null) return;
-		const callback = pending.get(id);
-		if (callback != null) {
+		if (id == null) return;
+		if (bitmap == null) {
 			pending.delete(id);
-			callback(bitmap);
+			return;
+		}
+		const entry = pending.get(id);
+		if (entry != null) {
+			pending.delete(id);
+			entry.callback(bitmap);
 		} else {
 			bitmap.close?.();
+		}
+	}
+
+	function onWorkerError(this: Worker) {
+		for (const [reqId, entry] of pending) {
+			if (entry.worker === this) {
+				pending.delete(reqId);
+			}
 		}
 	}
 
@@ -54,7 +67,14 @@ export function createBlurhashRenderer(deps: BlurhashRendererDeps) {
 				return;
 			}
 
+			let settled = false;
 			const testWorker = deps.createTestWorker();
+			const finish = (renderer: WorkerMultiDispatch<BlurhashWorkerRequest, BlurhashWorkerMessage> | HTMLCanvasElement) => {
+				if (settled) return;
+				settled = true;
+				resolve(renderer);
+				testWorker.terminate();
+			};
 			testWorker.addEventListener('message', event => {
 				if (event.data?.result) {
 					const workers = new WorkerMultiDispatch<BlurhashWorkerRequest, BlurhashWorkerMessage>(
@@ -62,11 +82,14 @@ export function createBlurhashRenderer(deps: BlurhashRendererDeps) {
 						Math.max(1, Math.min(deps.getConcurrency() - 1, 4)),
 					);
 					workers.addListener(onWorkerMessage);
-					resolve(workers);
+					workers.addErrorListener(onWorkerError);
+					finish(workers);
 				} else {
-					resolve(deps.createFallbackCanvas());
+					finish(deps.createFallbackCanvas());
 				}
-				testWorker.terminate();
+			});
+			testWorker.addEventListener('error', () => {
+				finish(deps.createFallbackCanvas());
 			});
 		});
 	}
@@ -81,20 +104,25 @@ export function createBlurhashRenderer(deps: BlurhashRendererDeps) {
 		if (isStale()) return;
 
 		if (work instanceof WorkerMultiDispatch) {
-			pending.set(id, (bitmap) => {
-				if (isStale()) {
-					bitmap.close?.();
-					return;
-				}
-				onResult(bitmap);
-			});
-			work.postMessage({ id, hash }, undefined);
+			const entry = {
+				worker: undefined as Worker | undefined,
+				callback: (bitmap: ImageBitmap) => {
+					if (isStale()) {
+						bitmap.close?.();
+						return;
+					}
+					onResult(bitmap);
+				},
+			};
+			pending.set(id, entry);
+			const workerIdx = work.postMessage({ id, hash }, undefined);
+			entry.worker = work.getWorkers()[workerIdx];
 		} else {
 			try {
-				const { render: renderBuraha } = await import('buraha');
 				if (isStale()) return;
-				renderBuraha(hash, work);
-				onResult(work);
+				if (renderBlurhashToCanvas(hash, work)) {
+					onResult(work);
+				}
 			} catch (error) {
 				console.error('Error occurred during drawing blurhash', error);
 			}

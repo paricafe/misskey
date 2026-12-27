@@ -24,21 +24,33 @@ const canvasPromise = new Promise<WorkerMultiDispatch | HTMLCanvasElement>(resol
 		resolve(canvas);
 		return;
 	}
+	let settled = false;
 	const testWorker = new TestWebGL2();
+	const finish = (renderer: WorkerMultiDispatch | HTMLCanvasElement) => {
+		if (settled) return;
+		settled = true;
+		resolve(renderer);
+		testWorker.terminate();
+	};
 	testWorker.addEventListener('message', event => {
-		if (event.data.result) {
+		if (event.data?.result) {
 			const workers = new WorkerMultiDispatch(
 				() => new DrawBlurhash(),
-				Math.min(navigator.hardwareConcurrency - 1, 4),
+				Math.max(1, Math.min((navigator.hardwareConcurrency || 2) - 1, 4)),
 			);
-			resolve(workers);
+			finish(workers);
 		} else {
 			const canvas = window.document.createElement('canvas');
 			canvas.width = 64;
 			canvas.height = 64;
-			resolve(canvas);
+			finish(canvas);
 		}
-		testWorker.terminate();
+	});
+	testWorker.addEventListener('error', () => {
+		const canvas = window.document.createElement('canvas');
+		canvas.width = 64;
+		canvas.height = 64;
+		finish(canvas);
 	});
 });
 </script>
@@ -46,7 +58,7 @@ const canvasPromise = new Promise<WorkerMultiDispatch | HTMLCanvasElement>(resol
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, shallowRef, watch, ref } from 'vue';
 import { v4 as uuid } from 'uuid';
-import { render } from 'buraha';
+import { renderBlurhashToCanvas } from '@@/js/blurhash-pixels.js';
 
 const props = withDefaults(defineProps<{
 	src?: string | null;
@@ -184,8 +196,9 @@ async function draw() {
 		);
 	} else {
 		try {
-			render(props.hash, work);
-			drawImage(work);
+			if (renderBlurhashToCanvas(props.hash, work)) {
+				drawImage(work);
+			}
 		} catch (error) {
 			console.error('Error occurred during drawing blurhash', error);
 		}
@@ -193,7 +206,7 @@ async function draw() {
 }
 
 function workerOnMessage(event: MessageEvent) {
-	if (event.data.id !== viewId) return;
+	if (event.data?.id !== viewId || event.data.bitmap == null) return;
 	drawImage(event.data.bitmap as ImageBitmap);
 }
 

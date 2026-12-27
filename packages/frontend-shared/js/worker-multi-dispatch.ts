@@ -58,6 +58,20 @@ export class WorkerMultiDispatch<POST = unknown, RETURN = unknown> {
 		});
 	}
 
+	public addErrorListener(callback: (this: Worker, ev: Event) => void, options?: boolean | AddEventListenerOptions) {
+		this.workers.forEach(worker => {
+			worker.addEventListener('error', callback as EventListener, options);
+			worker.addEventListener('messageerror', callback as EventListener, options);
+		});
+	}
+
+	public removeErrorListener(callback: (this: Worker, ev: Event) => void, options?: boolean | AddEventListenerOptions) {
+		this.workers.forEach(worker => {
+			worker.removeEventListener('error', callback as EventListener, options);
+			worker.removeEventListener('messageerror', callback as EventListener, options);
+		});
+	}
+
 	public terminate() {
 		this.terminated = true;
 		if (_DEV_) console.log('WorkerMultiDispatch: Terminating', this);

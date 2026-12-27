@@ -9,6 +9,7 @@ import { nextTick } from 'vue';
 import {
 	fetchWithRetry,
 	isNetworkTimeoutError,
+	isResponseStreamReadError,
 	parseJsonResponseSafe,
 	retryDynamicImport,
 } from '@@/js/network.js';
@@ -395,5 +396,96 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 		} finally {
 			promiseCtor.withResolvers = originalWithResolvers;
 		}
+	});
+
+	test('retries idempotent reads once on mid-body stream truncation while never retrying mutations', async () => {
+		const makeMidBodyResetResponse = () => {
+			let pulled = false;
+			return new Response(new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (!pulled) {
+						pulled = true;
+						controller.enqueue(new TextEncoder().encode('[{"id":"n-trunc"'));
+						return;
+					}
+					controller.error(new TypeError('Premature close'));
+				},
+			}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+		};
+
+		let readCalls = 0;
+		let writeCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async (input) => {
+			const url = String(input);
+			if (url.endsWith('/notes/timeline')) {
+				readCalls += 1;
+				if (readCalls === 1) return makeMidBodyResetResponse();
+				return new Response(JSON.stringify([{ id: 'n-recovered' }]), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' },
+				});
+			}
+			if (url.endsWith('/notes/create')) {
+				writeCalls += 1;
+				return makeMidBodyResetResponse();
+			}
+			throw new Error(`Unexpected URL: ${url}`);
+		});
+
+		const timeline = await misskeyApi('notes/timeline', { limit: 10 });
+		expect(timeline).toEqual([{ id: 'n-recovered' }]);
+		expect(readCalls).toBe(2);
+
+		let mutationErr: unknown;
+		try {
+			await misskeyApi('notes/create', { text: 'do not duplicate' });
+		} catch (err) {
+			mutationErr = err;
+		}
+		expect(writeCalls).toBe(1);
+		expect(isResponseStreamReadError(mutationErr)).toBe(true);
+		expect(pendingApiRequestsCount.value).toBe(0);
+
+		let forbiddenCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async () => {
+			forbiddenCalls += 1;
+			let sentChunk = false;
+			return new Response(new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (!sentChunk) {
+						sentChunk = true;
+						controller.enqueue(new TextEncoder().encode('{"error":'));
+						return;
+					}
+					controller.error(new TypeError('Premature close'));
+				},
+			}), { status: 403, headers: { 'Content-Type': 'application/json' } });
+		});
+		await expect(misskeyApi('notes/timeline', { limit: 5 })).rejects.toMatchObject({
+			httpStatus: 403,
+			code: 'HTTP_403',
+		});
+		expect(forbiddenCalls).toBe(1);
+
+		let stalledForbiddenCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async (_input, init) => {
+			stalledForbiddenCalls += 1;
+			return new Response(new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode('{"error":'));
+					init?.signal?.addEventListener('abort', () => {
+						try {
+							controller.error(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+						} catch {
+						}
+					}, { once: true });
+				},
+			}), { status: 403, headers: { 'Content-Type': 'application/json' } });
+		});
+		await expect(misskeyApi('notes/timeline', { limit: 5 }, undefined, undefined, { timeoutMs: 40 })).rejects.toMatchObject({
+			httpStatus: 403,
+			code: 'HTTP_403',
+		});
+		expect(stalledForbiddenCalls).toBe(1);
 	});
 });

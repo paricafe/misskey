@@ -11,14 +11,12 @@ import {
 	recordStreamTelemetry,
 } from '@@/js/telemetry/index.js';
 import {
-	fetchWithRetry,
+	fetchJsonWithRetry,
 	InFlightRequestDeduplicator,
 	isBackgroundMisskeyEndpoint,
 	isIdempotentMisskeyReadEndpoint,
 	isNavigatorOnline,
-	isNetworkTimeoutError,
 	normalizeMisskeyErrorPayload,
-	parseJsonResponseSafe,
 	resolveMisskeyApiTimeoutMs,
 } from '@@/js/network.js';
 import type * as Misskey from 'misskey-js';
@@ -191,7 +189,7 @@ export async function pakkiApi<T = unknown>(
 			notifyForegroundApiCountListeners();
 		}
 		try {
-			const res = await fetchWithRetry(
+			const { res, parsed } = await fetchJsonWithRetry(
 				`${apiUrl}/${endpoint}`,
 				{
 					method: 'POST',
@@ -219,18 +217,8 @@ export async function pakkiApi<T = unknown>(
 				}
 				return undefined as T;
 			}
-
-			let parsed;
-			try {
-				parsed = await parseJsonResponseSafe(res);
-			} catch (err) {
-				if (!signal?.aborted) {
-					recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
-				}
-				throw err;
-			}
-			if (!res.ok || parsed.kind === 'invalid-json') {
-				if (parsed.kind === 'invalid-json') {
+			if (!res.ok || parsed.kind !== 'json') {
+				if (parsed.kind === 'invalid-json' || (res.status === 200 && parsed.kind !== 'json')) {
 					recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
 				}
 				const normalized = normalizeMisskeyErrorPayload(res.status, parsed);
@@ -298,7 +286,7 @@ export async function pakkiApiGet<T = unknown>(
 			notifyForegroundApiCountListeners();
 		}
 		try {
-			const res = await fetchWithRetry(
+			const { res, parsed } = await fetchJsonWithRetry(
 				url,
 				{
 					method: 'GET',
@@ -315,17 +303,8 @@ export async function pakkiApiGet<T = unknown>(
 			if (res.status === 204) {
 				return undefined as T;
 			}
-			let parsed;
-			try {
-				parsed = await parseJsonResponseSafe(res);
-			} catch (err) {
-				if (!signal?.aborted) {
-					recordApiResponseParseFailure(endpoint, res.status, isNetworkTimeoutError(err) ? 'timeout' : 'network');
-				}
-				throw err;
-			}
-			if (!res.ok || parsed.kind === 'invalid-json') {
-				if (parsed.kind === 'invalid-json') {
+			if (!res.ok || parsed.kind !== 'json') {
+				if (parsed.kind === 'invalid-json' || (res.status === 200 && parsed.kind !== 'json')) {
 					recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
 				}
 				const normalized = normalizeMisskeyErrorPayload(res.status, parsed);

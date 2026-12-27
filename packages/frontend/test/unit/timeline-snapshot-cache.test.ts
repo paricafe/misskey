@@ -1447,4 +1447,200 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			poolAuthErr.disposeAll();
 		}
 	});
+
+	test('recovers snapshot IDB after transient open failure or closed connection without double-counting tl_snapshot_err', async () => {
+		const counterSpy = vi.spyOn(telemetryMod, 'recordTelemetryCounter');
+		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+		closeTimelineSnapshotDbForTest();
+
+		const storeMap = new Map<string, unknown>();
+		let openCalls = 0;
+		let failFirstOpen = true;
+		let closedFirstDb = false;
+
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					openCalls += 1;
+					const callIdx = openCalls;
+					const req: Record<string, unknown> = {
+						result: null,
+						onsuccess: null,
+						onupgradeneeded: null,
+						onerror: null,
+						onblocked: null,
+					};
+					if (failFirstOpen) {
+						failFirstOpen = false;
+						queueMicrotask(() => (req.onerror as (() => void) | null)?.());
+						return req;
+					}
+					const db: Record<string, unknown> = {
+						objectStoreNames: { contains: () => true },
+						createObjectStore: () => ({}),
+						close: () => {},
+						onclose: null,
+						onversionchange: null,
+						transaction: () => {
+							if (callIdx === 2 && closedFirstDb) {
+								throw new DOMException('The database connection is closing.', 'InvalidStateError');
+							}
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							tx.objectStore = () => ({
+								getAll: () => {
+									const r: Record<string, unknown> = { result: [...storeMap.values()], onsuccess: null, onerror: null };
+									queueMicrotask(() => (r.onsuccess as (() => void) | null)?.());
+									return r;
+								},
+								get: (k: string) => {
+									const r: Record<string, unknown> = { result: storeMap.get(k), onsuccess: null, onerror: null };
+									queueMicrotask(() => (r.onsuccess as (() => void) | null)?.());
+									return r;
+								},
+								put: (val: { storageKey: string }) => {
+									storeMap.set(val.storageKey, val);
+									queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.());
+								},
+								delete: (k: string) => {
+									storeMap.delete(k);
+								},
+							});
+							return tx;
+						},
+					};
+					req.result = db;
+					queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
+					return req;
+				},
+			} as unknown as IDBFactory,
+		});
+
+		try {
+			const scope = captureTimelineSnapshotScope(host, 'acc-a');
+			const firstWrite = await writeTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('n-rec-1', { text: 'first' })],
+				canFetchOlder: false,
+				rawOldestCursor: 'n-rec-1',
+				mfmAsts: [],
+			});
+			expect(firstWrite).toBe(false);
+			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(1);
+
+			counterSpy.mockClear();
+			const secondWrite = await writeTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('n-rec-2', { text: 'recovered' })],
+				canFetchOlder: false,
+				rawOldestCursor: 'n-rec-2',
+				mfmAsts: [],
+			});
+			expect(secondWrite).toBe(true);
+			expect(openCalls).toBe(2);
+
+			closedFirstDb = true;
+			scheduleTimelineSnapshotSave({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('n-rec-3', { text: 'reopened-on-flush' })],
+				canFetchOlder: false,
+				rawOldestCursor: 'n-rec-3',
+				mfmAsts: [],
+				debounceMs: 10_000,
+			});
+			flushPendingTimelineSnapshots();
+			await vi.waitFor(async () => {
+				const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' });
+				expect(loaded?.notes[0]?.id).toBe('n-rec-3');
+			});
+			expect(openCalls).toBeGreaterThanOrEqual(3);
+			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(0);
+
+			closeTimelineSnapshotDbForTest();
+			const coalesceScope = captureTimelineSnapshotScope(host, 'acc-a');
+			counterSpy.mockClear();
+			openCalls = 0;
+			Object.defineProperty(window, 'indexedDB', {
+				configurable: true,
+				value: {
+					open: () => {
+						openCalls += 1;
+						const req: Record<string, unknown> = {
+							result: null,
+							onsuccess: null,
+							onupgradeneeded: null,
+							onerror: null,
+							onblocked: null,
+						};
+						queueMicrotask(() => (req.onerror as (() => void) | null)?.());
+						return req;
+					},
+				} as unknown as IDBFactory,
+			});
+			for (let i = 0; i < 5; i++) {
+				scheduleTimelineSnapshotSave({
+					scope: coalesceScope,
+					feedKey: 'home',
+					filterSig: '1|0|0',
+					notes: [makeNote(`n-coalesce-${i}`, { text: `v${i}` })],
+					canFetchOlder: false,
+					rawOldestCursor: `n-coalesce-${i}`,
+					mfmAsts: [],
+					debounceMs: 200,
+				});
+				await Promise.resolve();
+			}
+			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(0);
+			await vi.advanceTimersByTimeAsync(250);
+			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(1);
+
+			closeTimelineSnapshotDbForTest();
+			const overlapScope = captureTimelineSnapshotScope(host, 'acc-a');
+			counterSpy.mockClear();
+			openCalls = 0;
+			const openTrigger: { fire?: () => void } = {};
+			Object.defineProperty(window, 'indexedDB', {
+				configurable: true,
+				value: {
+					open: () => {
+						openCalls += 1;
+						const req: Record<string, unknown> = {
+							result: null,
+							onsuccess: null,
+							onupgradeneeded: null,
+							onerror: null,
+							onblocked: null,
+						};
+						openTrigger.fire = () => (req.onerror as (() => void) | null)?.();
+						return req;
+					},
+				} as unknown as IDBFactory,
+			});
+			scheduleTimelineSnapshotSave({
+				scope: overlapScope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('n-overlap-1', { text: 'overlap' })],
+				canFetchOlder: false,
+				rawOldestCursor: 'n-overlap-1',
+				mfmAsts: [],
+				debounceMs: 5_000,
+			});
+			flushPendingTimelineSnapshots();
+			expect(openCalls).toBe(1);
+			openTrigger.fire?.();
+			await Promise.resolve();
+			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(1);
+		} finally {
+			closeTimelineSnapshotDbForTest();
+			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
+			counterSpy.mockRestore();
+		}
+	});
 });

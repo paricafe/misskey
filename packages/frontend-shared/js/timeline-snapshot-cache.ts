@@ -680,15 +680,47 @@ function trimSnapshotToByteLimit(record: TimelineSnapshotRecord): TimelineSnapsh
 	return current;
 }
 
-function openSnapshotDb(): Promise<IDBDatabase | null> {
+let prewarmOpenFailed = false;
+let cachedDbReportError = false;
+
+function invalidateCachedSnapshotDb(db?: IDBDatabase | null): void {
+	if (!db || resolvedSnapshotDb === db) {
+		resolvedSnapshotDb = null;
+	}
+	cachedDbPromise = null;
+	cachedDbReportError = false;
+}
+
+function openSnapshotDb(opts?: { silentError?: boolean }): Promise<IDBDatabase | null> {
 	if (!canUseTimelineSnapshotStorage()) return Promise.resolve(null);
+	const silentError = opts?.silentError === true;
 	const factory = window.indexedDB;
 	if (cachedDbPromise && cachedDbFactory === factory) {
+		if (!silentError) {
+			cachedDbReportError = true;
+		}
 		return cachedDbPromise;
 	}
 	resolvedSnapshotDb = null;
 	cachedDbFactory = factory;
-	const promise = new Promise<IDBDatabase | null>((resolve) => {
+	cachedDbReportError = !silentError;
+	let settledFailed = false;
+	let promise: Promise<IDBDatabase | null> | null = null;
+	const handleFailure = () => {
+		settledFailed = true;
+		const isCurrentPromise = promise !== null && cachedDbPromise === promise;
+		const shouldReport = !silentError || (isCurrentPromise && cachedDbReportError);
+		if (shouldReport) {
+			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+		} else {
+			prewarmOpenFailed = true;
+		}
+		if (isCurrentPromise) {
+			cachedDbPromise = null;
+			cachedDbReportError = false;
+		}
+	};
+	promise = new Promise<IDBDatabase | null>((resolve) => {
 		try {
 			const req = factory.open(TIMELINE_SNAPSHOT_DB_NAME, TIMELINE_SNAPSHOT_SCHEMA_VERSION);
 			req.onupgradeneeded = () => {
@@ -699,14 +731,11 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
 			};
 			req.onsuccess = () => {
 				const db = req.result;
+				prewarmOpenFailed = false;
 				if (cachedDbPromise === promise) {
 					resolvedSnapshotDb = db;
 				}
-				db.onversionchange = () => {
-					try {
-						db.close();
-					} catch {
-					}
+				const clearClosedDb = () => {
 					if (resolvedSnapshotDb === db) {
 						resolvedSnapshotDb = null;
 					}
@@ -714,22 +743,32 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
 						cachedDbPromise = null;
 					}
 				};
+				db.onclose = clearClosedDb;
+				db.onversionchange = () => {
+					try {
+						db.close();
+					} catch {
+					}
+					clearClosedDb();
+				};
 				resolve(db);
 			};
 			req.onerror = () => {
-				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+				handleFailure();
 				resolve(null);
 			};
 			req.onblocked = () => {
-				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+				handleFailure();
 				resolve(null);
 			};
 		} catch {
-			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+			handleFailure();
 			resolve(null);
 		}
 	});
-	cachedDbPromise = promise;
+	if (!settledFailed) {
+		cachedDbPromise = promise;
+	}
 	return promise;
 }
 
@@ -738,6 +777,8 @@ export function closeTimelineSnapshotDbForTest(): void {
 	clearRawServerNoteBaselines();
 	globalVisibilityFloor = 0;
 	visibilityEpochByScope.clear();
+	prewarmOpenFailed = false;
+	cachedDbReportError = false;
 	resolvedSnapshotDb = null;
 	if (cachedDbPromise) {
 		void cachedDbPromise.then((db) => {
@@ -783,20 +824,20 @@ function getAllRecords(db: IDBDatabase): Promise<TimelineSnapshotRecord[]> {
 	});
 }
 
-function getRecordByKey(db: IDBDatabase, key: string): Promise<TimelineSnapshotRecord | undefined> {
-	return new Promise<TimelineSnapshotRecord | undefined>((resolve) => {
+function getRecordByKey(db: IDBDatabase, key: string): Promise<{ value: TimelineSnapshotRecord | undefined; staleDb: boolean }> {
+	return new Promise<{ value: TimelineSnapshotRecord | undefined; staleDb: boolean }>((resolve) => {
 		try {
 			const tx = db.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readonly');
 			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
 			const req = store.get(key);
-			req.onsuccess = () => resolve(req.result as TimelineSnapshotRecord | undefined);
+			req.onsuccess = () => resolve({ value: req.result as TimelineSnapshotRecord | undefined, staleDb: false });
 			req.onerror = () => {
 				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-				resolve(undefined);
+				resolve({ value: undefined, staleDb: false });
 			};
 		} catch {
-			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-			resolve(undefined);
+			invalidateCachedSnapshotDb(db);
+			resolve({ value: undefined, staleDb: true });
 		}
 	});
 }
@@ -813,11 +854,21 @@ export async function readTimelineSnapshot(params: {
 	if (!isEligibleTimelineSnapshotFeed(feedKey, scope.accountId !== null)) return null;
 	if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
 
-	const db = await openSnapshotDb();
+	let db = await openSnapshotDb();
 	if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
 
 	const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, feedKey, filterSig);
-	const raw = await getRecordByKey(db, storageKey);
+	let lookup = await getRecordByKey(db, storageKey);
+	if (lookup.staleDb) {
+		db = await openSnapshotDb();
+		if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
+		lookup = await getRecordByKey(db, storageKey);
+		if (lookup.staleDb) {
+			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
+			return null;
+		}
+	}
+	const raw = lookup.value;
 	if (!raw || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
 
 	const now = params.now ?? Date.now();
@@ -947,9 +998,9 @@ export async function writeTimelineSnapshot(params: {
 	const db = await openSnapshotDb();
 	if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return false;
 
-	return new Promise<boolean>((resolve) => {
+	const runWriteOnDb = (targetDb: IDBDatabase, allowReopenOnThrow: boolean): Promise<{ ok: boolean; staleDb: boolean }> => new Promise((resolve) => {
 		if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
-			resolve(false);
+			resolve({ ok: false, staleDb: false });
 			return;
 		}
 		let done = false;
@@ -960,13 +1011,13 @@ export async function writeTimelineSnapshot(params: {
 			errorRecorded = true;
 			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
 		};
-		const finish = (ok: boolean) => {
+		const finish = (ok: boolean, staleDb = false) => {
 			if (done) return;
 			done = true;
-			resolve(ok);
+			resolve({ ok, staleDb });
 		};
 		try {
-			const tx = db.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
+			const tx = targetDb.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
 			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
 			tx.oncomplete = () => finish(true);
 			tx.onerror = () => {
@@ -1018,10 +1069,22 @@ export async function writeTimelineSnapshot(params: {
 				store.put(bounded);
 			};
 		} catch {
-			recordWriteError();
-			finish(false);
+			invalidateCachedSnapshotDb(targetDb);
+			if (!allowReopenOnThrow) {
+				recordWriteError();
+			}
+			finish(false, allowReopenOnThrow);
 		}
 	});
+
+	const firstAttempt = await runWriteOnDb(db, true);
+	if (!firstAttempt.staleDb) {
+		return firstAttempt.ok;
+	}
+	const reopenedDb = await openSnapshotDb();
+	if (!reopenedDb || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return false;
+	const retryAttempt = await runWriteOnDb(reopenedDb, false);
+	return retryAttempt.ok;
 }
 
 function ensureFlushListeners(): void {
@@ -1056,7 +1119,6 @@ export function scheduleTimelineSnapshotSave(params: {
 	if (!isTimelineSnapshotScopeCurrent(params.scope, params.isSigningOut)) return;
 
 	ensureFlushListeners();
-	void openSnapshotDb();
 	const storageKey = buildTimelineSnapshotStorageKey(params.scope.accountScope, params.feedKey, params.filterSig);
 	const delayMs = params.debounceMs ?? TIMELINE_SNAPSHOT_SAVE_DEBOUNCE_MS;
 	const requestedDueAt = Date.now() + delayMs;
@@ -1079,6 +1141,9 @@ export function scheduleTimelineSnapshotSave(params: {
 		prev.useRecordedBaselines = nextUseRecordedBaselines;
 		prev.isSigningOut = params.isSigningOut;
 		return;
+	}
+	if (resolvedSnapshotDb === null && cachedDbPromise === null && !prewarmOpenFailed) {
+		void openSnapshotDb({ silentError: true });
 	}
 	if (prev?.timerId !== null && prev?.timerId !== undefined) {
 		window.clearTimeout(prev.timerId);
@@ -1137,6 +1202,7 @@ export function flushPendingTimelineSnapshots(): void {
 			isSigningOut: entry.isSigningOut,
 		};
 		if (resolvedSnapshotDb !== null) {
+			const activeDb = resolvedSnapshotDb;
 			const built = buildBoundedSnapshotRecord(writeParams);
 			if (!built) continue;
 			let flushErrorRecorded = false;
@@ -1146,13 +1212,13 @@ export function flushPendingTimelineSnapshots(): void {
 				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
 			};
 			try {
-				const tx = resolvedSnapshotDb.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
+				const tx = activeDb.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
 				tx.onerror = recordFlushError;
 				tx.onabort = recordFlushError;
 				tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME).put(built.bounded);
 				continue;
 			} catch {
-				recordFlushError();
+				invalidateCachedSnapshotDb(activeDb);
 			}
 		}
 		void writeTimelineSnapshot(writeParams);

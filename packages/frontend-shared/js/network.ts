@@ -163,6 +163,26 @@ export function isNetworkTimeoutError(error: unknown): error is NetworkTimeoutEr
 	);
 }
 
+export class ResponseStreamReadError extends Error {
+	public readonly code = 'RESPONSE_STREAM_READ_ERROR';
+	public readonly isResponseStreamReadError = true;
+
+	constructor(cause?: unknown) {
+		const causeMsg = cause instanceof Error ? cause.message : String(cause ?? 'Response body stream interrupted');
+		super(causeMsg || 'Response body stream interrupted', cause !== undefined ? { cause } : undefined);
+		this.name = 'ResponseStreamReadError';
+	}
+}
+
+export function isResponseStreamReadError(error: unknown): error is ResponseStreamReadError {
+	return Boolean(
+		error
+		&& typeof error === 'object'
+		&& 'isResponseStreamReadError' in error
+		&& error.isResponseStreamReadError === true,
+	);
+}
+
 const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
 	'announcements': true,
 	'announcements/show': true,
@@ -344,7 +364,7 @@ function isFakeTimerActive(): boolean {
 export function isTransientFetchFailure(error: unknown, externalSignal?: AbortSignal): boolean {
 	if (externalSignal?.aborted) return false;
 	if (!isNavigatorOnline()) return false;
-	if (isNetworkTimeoutError(error)) return true;
+	if (isNetworkTimeoutError(error) || isResponseStreamReadError(error)) return true;
 	if (error instanceof TypeError) return true;
 	if (error && typeof error === 'object' && 'name' in error) {
 		const name = String(error.name);
@@ -633,7 +653,7 @@ export type ParsedApiBody =
 
 export async function parseJsonResponseSafe(res: Response): Promise<ParsedApiBody> {
 	const guard = responseAbortGuards.get(res);
-	if (res.status === 204) {
+	if (res.status === 204 || res.status === 304) {
 		guard?.cleanup();
 		return { kind: 'empty' };
 	}
@@ -642,29 +662,116 @@ export async function parseJsonResponseSafe(res: Response): Promise<ParsedApiBod
 			const data = await res.json();
 			return { kind: 'json', data };
 		} catch (err) {
-			if (guard?.signal.aborted || isAbortLikeError(err)) {
-				throw guard ? normalizeGuardAbortError(err, guard) : err;
+			const normalizedErr = guard?.signal.aborted ? normalizeGuardAbortError(err, guard) : err;
+			if (!res.ok) {
+				if (guard?.externalSignal?.aborted || (!guard && isAbortLikeError(normalizedErr) && !isNetworkTimeoutError(normalizedErr))) {
+					throw normalizedErr;
+				}
+				return { kind: 'empty' };
 			}
-			return { kind: 'invalid-json', snippet: '' };
+			if (guard?.signal.aborted || isAbortLikeError(normalizedErr)) {
+				throw normalizedErr;
+			}
+			if (err instanceof SyntaxError || (err && typeof err === 'object' && 'name' in err && err.name === 'SyntaxError')) {
+				return { kind: 'invalid-json', snippet: '' };
+			}
+			throw new ResponseStreamReadError(err);
 		}
 	}
 	let rawText = '';
 	try {
 		rawText = await res.text();
 	} catch (err) {
-		if (guard?.signal.aborted || isAbortLikeError(err)) {
-			throw guard ? normalizeGuardAbortError(err, guard) : err;
+		const normalizedErr = guard?.signal.aborted ? normalizeGuardAbortError(err, guard) : err;
+		if (!res.ok) {
+			if (guard?.externalSignal?.aborted || (!guard && isAbortLikeError(normalizedErr) && !isNetworkTimeoutError(normalizedErr))) {
+				throw normalizedErr;
+			}
+			return { kind: 'empty' };
 		}
-		return { kind: 'invalid-json', snippet: '' };
+		if (guard?.signal.aborted || isAbortLikeError(normalizedErr)) {
+			throw normalizedErr;
+		}
+		throw new ResponseStreamReadError(err);
 	}
 	const trimmed = rawText.trim();
 	if (trimmed.length === 0) {
-		return res.ok ? { kind: 'empty' } : { kind: 'invalid-json', snippet: '' };
+		return { kind: 'empty' };
 	}
 	try {
 		return { kind: 'json', data: JSON.parse(trimmed) };
 	} catch {
 		return { kind: 'invalid-json', snippet: trimmed.slice(0, 120) };
+	}
+}
+
+export async function fetchJsonWithRetry(
+	input: RequestInfo | URL,
+	init?: ExtendedRequestInit,
+	options: FetchWithRetryOptions = {},
+): Promise<{ res: Response; parsed: ParsedApiBody }> {
+	const {
+		timeoutMs = DEFAULT_API_TIMEOUT_MS,
+		retryable = false,
+		maxRetries = 2,
+		baseDelayMs = 200,
+		allowUnderFakeTimers = false,
+		fetchImpl = globalThis.fetch.bind(globalThis),
+	} = options;
+	const externalSignal = init?.signal ?? undefined;
+	const canRetry = retryable && maxRetries > 0 && (allowUnderFakeTimers || !isFakeTimerActive());
+	const telemetryEndpoint = extractApiEndpointFromInput(input);
+	const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+	let attempt = 0;
+	for (;;) {
+		let afterHeaders = false;
+		try {
+			const res = await fetchWithTimeout(input, init, timeoutMs, fetchImpl);
+			if (canRetry && attempt < maxRetries && isTransientProxyStatus(res.status) && !externalSignal?.aborted && isNavigatorOnline()) {
+				responseAbortGuards.get(res)?.cleanup();
+				void res.body?.cancel().catch(() => undefined);
+				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
+				attempt += 1;
+				await sleepWithAbort(delay, externalSignal);
+				continue;
+			}
+			afterHeaders = true;
+			const parsed = await parseJsonResponseSafe(res);
+			if (telemetryEndpoint) {
+				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+				recordApiTelemetry({
+					endpoint: telemetryEndpoint,
+					durationMs: dur,
+					status: res.status,
+					retries: attempt,
+				});
+			}
+			return { res, parsed };
+		} catch (err) {
+			const allowedAttempts = afterHeaders
+				? Math.min(1, maxRetries)
+				: (isNetworkTimeoutError(err) ? maxRetries : Math.min(1, maxRetries));
+			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
+				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
+				attempt += 1;
+				await sleepWithAbort(delay, externalSignal);
+				continue;
+			}
+			if (telemetryEndpoint && !externalSignal?.aborted) {
+				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+				const timedOut = isNetworkTimeoutError(err);
+				recordApiTelemetry({
+					endpoint: telemetryEndpoint,
+					durationMs: dur,
+					retries: attempt,
+					timedOut,
+					networkError: !timedOut,
+					failed: true,
+				});
+			}
+			throw err;
+		}
 	}
 }
 

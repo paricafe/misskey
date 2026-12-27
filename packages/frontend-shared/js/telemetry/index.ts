@@ -64,6 +64,9 @@ let routePathProvider: () => string = () => (typeof window !== 'undefined' ? win
 let initialVisibilityVisible = typeof window === 'undefined' || typeof window.document === 'undefined'
 	? true
 	: window.document.visibilityState === 'visible';
+let initialBootRouteGroup: TelemetryRouteGroup | null = null;
+let firstNoteBootEligible = true;
+let bootVisibilityGuardCleanup: (() => void) | null = null;
 
 let activeAction: TelemetryActionGroup | null = null;
 let activeActionUntil = 0;
@@ -159,9 +162,25 @@ function scheduleIdleFlush(): void {
 	}
 }
 
+function ensureBootVisibilityGuard(): void {
+	if (bootVisibilityGuardCleanup !== null || typeof window === 'undefined' || typeof window.document?.addEventListener !== 'function') {
+		return;
+	}
+	const onBootVisChange = () => {
+		if (window.document?.visibilityState === 'hidden') {
+			firstNoteBootEligible = false;
+		}
+	};
+	window.document.addEventListener('visibilitychange', onBootVisChange);
+	bootVisibilityGuardCleanup = () => {
+		window.document?.removeEventListener('visibilitychange', onBootVisChange);
+		bootVisibilityGuardCleanup = null;
+	};
+}
+
 function flushBootPhasesIfReady(): void {
 	if (!initialVisibilityVisible) return;
-	const route = getCurrentRouteGroup();
+	const route = initialBootRouteGroup ?? getCurrentRouteGroup();
 
 	const map: Array<[BootPhase, HistogramMetricName]> = [
 		['css_ready', 'boot_css_ready_ms'],
@@ -234,11 +253,26 @@ export function markBootPhase(phase: BootPhase): void {
 		win.__MISSKEY_APP_MOUNTED__ = true;
 		win.__MISSKEY_DISARM_BOOT_WATCHDOG__?.();
 	}
+	if (phase === 'start') {
+		if (typeof window !== 'undefined' && typeof window.document !== 'undefined') {
+			initialVisibilityVisible = window.document.visibilityState === 'visible';
+		}
+		initialBootRouteGroup = getCurrentRouteGroup();
+		firstNoteBootEligible = initialVisibilityVisible;
+		ensureBootVisibilityGuard();
+	} else if (phase === 'first_note') {
+		if (
+			!firstNoteBootEligible
+			|| (typeof window !== 'undefined' && typeof window.document !== 'undefined' && window.document.visibilityState !== 'visible')
+			|| (initialBootRouteGroup !== null && getCurrentRouteGroup() !== initialBootRouteGroup)
+		) {
+			bootVisibilityGuardCleanup?.();
+			return;
+		}
+		bootVisibilityGuardCleanup?.();
+	}
 	const t = nowMs();
 	bootMarks.set(phase, t);
-	if (phase === 'start' && typeof window !== 'undefined' && typeof window.document !== 'undefined') {
-		initialVisibilityVisible = window.document.visibilityState === 'visible';
-	}
 	if (initialized && enabled) {
 		flushBootPhasesIfReady();
 	}
@@ -256,6 +290,10 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 	if (opts.getRoutePath) {
 		routePathProvider = opts.getRoutePath;
 	}
+	if (initialBootRouteGroup === null) {
+		initialBootRouteGroup = getCurrentRouteGroup();
+	}
+	ensureBootVisibilityGuard();
 
 	const rate = typeof opts.sampleRate === 'number' && Number.isFinite(opts.sampleRate)
 		? Math.min(1, Math.max(0, opts.sampleRate))
@@ -363,9 +401,12 @@ export function disposeExperienceTelemetry(opts?: { flush?: boolean }): void {
 	}
 	collectorFlushers = [];
 	collectorCleanups = [];
+	bootVisibilityGuardCleanup?.();
 	buffer.clear();
 	bootMarks.clear();
 	emittedBootPhases.clear();
+	initialBootRouteGroup = null;
+	firstNoteBootEligible = true;
 	initialized = false;
 	enabled = false;
 }
@@ -426,13 +467,15 @@ export function recordApiResponseParseFailure(
 	status: number,
 	reason: 'invalid_json' | 'timeout' | 'network',
 ): void {
+	if (reason === 'invalid_json' && status >= 400 && status < 500) {
+		return;
+	}
 	const ep = normalizeEndpointGroup(endpoint);
 	if (reason === 'invalid_json') {
 		recordTelemetryCounter('api_invalid_json', ep, 1);
 	} else if (reason === 'timeout') {
 		recordTelemetryCounter('api_timeout', ep, 1);
 	}
-	// Requests with HTTP >= 500 already recorded api_failed in fetchWithRetry.
 	if (status < 500) {
 		recordTelemetryCounter('api_failed', ep, 1);
 	}
@@ -475,6 +518,7 @@ export function recordPreloadRecovery(opts?: { persistForReload?: boolean }): vo
 }
 
 export function recordNavSwitch(targetPath: string, durationMs: number, chunkMs?: number): void {
+	firstNoteBootEligible = false;
 	const route = normalizeRouteGroup(targetPath);
 	recordTelemetryHistogram('nav_switch_ms', route, durationMs);
 	if (typeof chunkMs === 'number' && chunkMs >= 0) {

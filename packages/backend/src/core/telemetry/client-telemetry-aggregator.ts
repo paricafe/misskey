@@ -271,20 +271,22 @@ export function buildVersionDiff(
 		prevSummary: QuantileSummary;
 		currSummary: QuantileSummary;
 		thresholdPct: number;
+		minDeltaAbs: number;
 	}> = [
-		{ metric: 'boot_first_note_ms', label: 'Boot First Note', unit: 'ms', stat: 'p75', prevSummary: prev.bootFirstNote, currSummary: curr.bootFirstNote, thresholdPct: 15 },
-		{ metric: 'cwv_lcp_ms', label: 'LCP', unit: 'ms', stat: 'p75', prevSummary: prev.lcp, currSummary: curr.lcp, thresholdPct: 15 },
-		{ metric: 'cwv_cls_x1000', label: 'CLS (x1000)', unit: 'x1000', stat: 'p75', prevSummary: prev.clsX1000, currSummary: curr.clsX1000, thresholdPct: 20 },
-		{ metric: 'nav_switch_ms', label: 'Soft Navigation', unit: 'ms', stat: 'p75', prevSummary: prev.navSwitch, currSummary: curr.navSwitch, thresholdPct: 15 },
-		{ metric: 'inp_ms', label: 'INP', unit: 'ms', stat: 'p75', prevSummary: prev.inp, currSummary: curr.inp, thresholdPct: 15 },
-		{ metric: 'api_latency_ms', label: 'API Latency', unit: 'ms', stat: 'p95', prevSummary: prev.apiLatency, currSummary: curr.apiLatency, thresholdPct: 15 },
-		{ metric: 'api_server_ms', label: 'API Server Time', unit: 'ms', stat: 'p95', prevSummary: prev.apiServer, currSummary: curr.apiServer, thresholdPct: 15 },
+		{ metric: 'boot_first_note_ms', label: 'Boot First Note', unit: 'ms', stat: 'p75', prevSummary: prev.bootFirstNote, currSummary: curr.bootFirstNote, thresholdPct: 15, minDeltaAbs: 100 },
+		{ metric: 'cwv_lcp_ms', label: 'LCP', unit: 'ms', stat: 'p75', prevSummary: prev.lcp, currSummary: curr.lcp, thresholdPct: 15, minDeltaAbs: 100 },
+		{ metric: 'cwv_cls_x1000', label: 'CLS (x1000)', unit: 'x1000', stat: 'p75', prevSummary: prev.clsX1000, currSummary: curr.clsX1000, thresholdPct: 20, minDeltaAbs: 15 },
+		{ metric: 'nav_switch_ms', label: 'Soft Navigation', unit: 'ms', stat: 'p75', prevSummary: prev.navSwitch, currSummary: curr.navSwitch, thresholdPct: 15, minDeltaAbs: 25 },
+		{ metric: 'inp_ms', label: 'INP', unit: 'ms', stat: 'p75', prevSummary: prev.inp, currSummary: curr.inp, thresholdPct: 15, minDeltaAbs: 16 },
+		{ metric: 'api_latency_ms', label: 'API Latency', unit: 'ms', stat: 'p95', prevSummary: prev.apiLatency, currSummary: curr.apiLatency, thresholdPct: 15, minDeltaAbs: 25 },
+		{ metric: 'api_server_ms', label: 'API Server Time', unit: 'ms', stat: 'p95', prevSummary: prev.apiServer, currSummary: curr.apiServer, thresholdPct: 15, minDeltaAbs: 25 },
 	];
 
 	const items: VersionDiffItem[] = latencyItems.map((entry) => {
 		const prevVal = entry.stat === 'p95' ? entry.prevSummary.p95 : entry.prevSummary.p75;
 		const currVal = entry.stat === 'p95' ? entry.currSummary.p95 : entry.currSummary.p75;
 		const deltaPct = computeDeltaPct(prevVal, currVal);
+		const deltaAbs = currVal - prevVal;
 		const lowConfidence = entry.prevSummary.count < LOW_CONFIDENCE_SAMPLE_THRESHOLD
 			|| entry.currSummary.count < LOW_CONFIDENCE_SAMPLE_THRESHOLD;
 		return {
@@ -298,7 +300,7 @@ export function buildVersionDiff(
 			previousSamples: entry.prevSummary.count,
 			currentSamples: entry.currSummary.count,
 			lowConfidence,
-			regressed: !lowConfidence && deltaPct !== null && deltaPct >= entry.thresholdPct,
+			regressed: !lowConfidence && deltaPct !== null && deltaPct >= entry.thresholdPct && deltaAbs >= entry.minDeltaAbs,
 		};
 	});
 

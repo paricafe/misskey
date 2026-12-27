@@ -14,6 +14,7 @@ import {
 	recordApiDedupSaved,
 	recordApiResponseParseFailure,
 	recordApiTelemetry,
+	recordNavSwitch,
 	recordPreloadRecovery,
 	recordPwaHandoffTelemetry,
 	TelemetryBuffer,
@@ -43,6 +44,8 @@ describe('frontend-shared experience telemetry', () => {
 
 		expect(normalizeEndpointGroup('notes/timeline')).toBe('notes/timeline');
 		expect(normalizeEndpointGroup('/api/notes/show?noteId=123')).toBe('notes/show');
+		expect(normalizeEndpointGroup('/api/notes/detail')).toBe('notes/detail');
+		expect(normalizeEndpointGroup('/api/users/detail')).toBe('users/detail');
 		expect(normalizeEndpointGroup('chat/messages/room-timeline')).toBe('chat/*');
 		expect(normalizeEndpointGroup('drive/files/create')).toBe('drive/*');
 		expect(normalizeEndpointGroup('admin/meta')).toBe('admin/*');
@@ -236,6 +239,8 @@ describe('frontend-shared experience telemetry', () => {
 		// 200 OK body read timeout must count api_failed ONCE
 		recordApiTelemetry({ endpoint: 'users/show', durationMs: 80, status: 200 });
 		recordApiResponseParseFailure('users/show', 200, 'timeout');
+		recordApiTelemetry({ endpoint: 'notes/detail', durationMs: 35, status: 403 });
+		recordApiResponseParseFailure('notes/detail', 403, 'invalid_json');
 
 		fakeWindow.dispatchEvent({ type: 'pagehide' });
 		await new Promise((r) => setTimeout(r, 10));
@@ -256,6 +261,9 @@ describe('frontend-shared experience telemetry', () => {
 		expect(getCnt('api_failed', 'notes/show')).toBe(1);
 		expect(getCnt('api_failed', 'users/show')).toBe(1);
 		expect(getCnt('api_timeout', 'users/show')).toBe(1);
+		expect(getCnt('api_err_4xx', 'notes/detail')).toBe(1);
+		expect(getCnt('api_invalid_json', 'notes/detail')).toBe(0);
+		expect(getCnt('api_failed', 'notes/detail')).toBe(0);
 	});
 
 	test('InpTracker preserves slow interactions across 200+ fast interactions for accurate P98', () => {
@@ -369,6 +377,13 @@ describe('frontend-shared experience telemetry', () => {
 		emitError({ target: fakeWindow, message: 'ResizeObserver loop completed with undelivered notifications.', error: null });
 		emitError({ target: fakeWindow, message: 'ResizeObserver loop limit exceeded', error: null });
 		emitError({ target: fakeWindow, message: 'Script error.', error: null });
+		emitError({ target: fakeWindow, message: 'Zotero Connector: tab disconnected', filename: 'webkit-masked-url://hidden/:1:1', error: new Error('Zotero Connector: tab disconnected') });
+		const extErr = new TypeError('Cannot read properties of null');
+		extErr.stack = 'TypeError: Cannot read properties of null\n    at inject (chrome-extension://abcdefghijklmno/content.js:12:4)';
+		emitError({ target: fakeWindow, message: extErr.message, error: extErr });
+		for (const fn of listeners.get('unhandledrejection') ?? []) {
+			fn({ reason: Object.assign(new Error('Extension fail'), { stack: 'run@moz-extension://1234/bg.js:1:2' }) });
+		}
 		const realErr = new TypeError('{"cookie":"sid=demoC1; auth=demoC2","credential":"demoCred","token":"demo pass phrase","i":"demo456"} Authorization: Token demo789 Cookie: a=1; sid=demo000 /?i=demo999 @a url https://pari.cafe/@alice?i=secret');
 		realErr.stack = 'TypeError: Failed\n    at render (https://pari.cafe/assets/home-Ab12Cd34.js:1:4512)\n    at flush (https://pari.cafe/assets/vue-11223344.js:1:100)';
 		emitError({ target: fakeWindow, message: realErr.message, error: realErr });
@@ -603,5 +618,88 @@ describe('frontend-shared experience telemetry', () => {
 			count: 1,
 			sum: 1000,
 		}));
+	});
+
+	test('records 0-shift CLS sessions, includes 0ms cached media loads, and disarms boot_first_note_ms after soft navigation', async () => {
+		const handlers = new Map<string, (list: { getEntries: () => PerformanceEntryList }) => void>();
+		class FullPerformanceObserver {
+			static supportedEntryTypes = ['layout-shift', 'resource'];
+			private cb: (list: { getEntries: () => PerformanceEntryList }) => void;
+			constructor(cb: (list: { getEntries: () => PerformanceEntryList }) => void) {
+				this.cb = cb;
+			}
+			observe(opts: PerformanceObserverInit) {
+				if (opts.type) handlers.set(opts.type, this.cb);
+			}
+			disconnect() {}
+		}
+		let currentRoute = '/my/notifications';
+		const beacons: Blob[] = [];
+		const fakeDocument = {
+			visibilityState: 'visible',
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			querySelector: () => null,
+		};
+		const fakeWindow = {
+			location: { pathname: '/my/notifications', origin: 'https://pari.cafe' },
+			document: fakeDocument,
+			setTimeout: globalThis.setTimeout.bind(globalThis),
+			clearTimeout: globalThis.clearTimeout.bind(globalThis),
+			setInterval: globalThis.setInterval.bind(globalThis),
+			clearInterval: globalThis.clearInterval.bind(globalThis),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		};
+		vi.stubGlobal('window', fakeWindow);
+		vi.stubGlobal('document', fakeDocument);
+		vi.stubGlobal('PerformanceObserver', FullPerformanceObserver);
+		vi.stubGlobal('navigator', {
+			sendBeacon: (_url: string, data?: BodyInit | null) => {
+				if (data instanceof Blob) beacons.push(data);
+				return true;
+			},
+			userAgent: 'Mozilla/5.0 Chrome/130.0.0.0',
+		});
+
+		markBootPhase('start');
+		initExperienceTelemetry({
+			ui: 'classic',
+			version: '2026.12.0-pari.77',
+			apiUrl: 'https://pari.cafe/api',
+			sampleRate: 1.0,
+			getRoutePath: () => currentRoute,
+		});
+
+		handlers.get('resource')?.({
+			getEntries: () => [{
+				name: 'https://cdn.pari.example/media/cached.webp',
+				initiatorType: 'img',
+				duration: 0,
+			} as unknown as PerformanceEntry],
+		});
+
+		currentRoute = '/';
+		recordNavSwitch('/', 35);
+		markBootPhase('first_note');
+
+		disposeExperienceTelemetry({ flush: true });
+		expect(beacons).toHaveLength(1);
+		const payload = JSON.parse(await beacons[0]!.text()) as {
+			histograms: Array<{ name: string; scope: string; count: number; sum: number }>;
+		};
+		expect(payload.histograms).toContainEqual(expect.objectContaining({
+			name: 'cwv_cls_x1000',
+			scope: 'notifications',
+			count: 1,
+			sum: 0,
+		}));
+		expect(payload.histograms).toContainEqual(expect.objectContaining({
+			name: 'media_load_ms',
+			scope: 'drive',
+			count: 1,
+			sum: 0,
+		}));
+		expect(payload.histograms.some((h) => h.name === 'boot_first_note_ms')).toBe(false);
 	});
 });

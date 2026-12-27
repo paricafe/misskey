@@ -600,5 +600,37 @@ describe('ClientTelemetryService', () => {
 			}],
 		});
 		expect(spikedBundle.anomalies.some((a) => a.metric === 'boot_hang' && a.severity === 'high')).toBe(true);
+
+		const detailIngest = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx: { client: 'classic-web-pc', version: '2026.12.0-pari.77', platform: 'desktop-chromium', netClass: 'fast' },
+			counters: [
+				{ name: 'api_total', scope: 'notes/detail', value: 10 },
+				{ name: 'api_total', scope: 'users/detail', value: 8 },
+			],
+		}, new Set(['2026.12.0-pari.77']));
+		expect(detailIngest?.counters.map((c) => c.scope)).toEqual(['notes/detail', 'users/detail']);
+
+		const prevServerBins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);
+		prevServerBins[0] = 93;
+		prevServerBins[1] = 7;
+		const currServerBins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);
+		currServerBins[0] = 85;
+		currServerBins[1] = 15;
+		const jitterDiff = buildVersionDiff([
+			{
+				bucketHour: now, client: 'classic-web-pc', version: '2026.12.0-pari.74',
+				metric: 'api_server_ms', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast',
+				sampleCount: 100, valueSum: 3600, valueMax: 85, bins: prevServerBins,
+			},
+			{
+				bucketHour: now, client: 'classic-web-pc', version: '2026.12.0-pari.75',
+				metric: 'api_server_ms', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast',
+				sampleCount: 100, valueSum: 4100, valueMax: 95, bins: currServerBins,
+			},
+		], [], '2026.12.0-pari.75', '2026.12.0-pari.74');
+		const serverDiff = jitterDiff.find((d) => d.metric === 'api_server_ms');
+		expect(serverDiff?.deltaPct).toBeGreaterThanOrEqual(15);
+		expect(serverDiff?.regressed).toBe(false);
 	});
 });

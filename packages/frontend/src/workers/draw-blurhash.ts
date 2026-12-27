@@ -6,19 +6,27 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 
-import { render } from 'buraha';
+import { renderBlurhashToCanvas } from '@@/js/blurhash-pixels.js';
 
 const canvas = new OffscreenCanvas(64, 64);
 
 onmessage = (event) => {
-	if (!('id' in event.data && typeof event.data.id === 'string')) {
+	const data = event.data as { id?: unknown; hash?: unknown } | null | undefined;
+	if (!data || typeof data.id !== 'string') {
 		return;
 	}
-	if (!('hash' in event.data && typeof event.data.hash === 'string')) {
+	if (typeof data.hash !== 'string') {
+		self.postMessage({ id: data.id, bitmap: null });
 		return;
 	}
-
-	render(event.data.hash, canvas);
-	const bitmap = canvas.transferToImageBitmap();
-	self.postMessage({ id: event.data.id, bitmap }, [bitmap]);
+	try {
+		if (!renderBlurhashToCanvas(data.hash, canvas)) {
+			self.postMessage({ id: data.id, bitmap: null });
+			return;
+		}
+		const bitmap = canvas.transferToImageBitmap();
+		self.postMessage({ id: data.id, bitmap }, [bitmap]);
+	} catch {
+		self.postMessage({ id: data.id, bitmap: null });
+	}
 };

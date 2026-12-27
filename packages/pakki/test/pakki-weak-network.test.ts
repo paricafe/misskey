@@ -6,7 +6,7 @@
 import { act, createElement, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isNetworkTimeoutError } from '@@/js/network.js';
+import { isNetworkTimeoutError, isResponseStreamReadError } from '@@/js/network.js';
 import { setPakkiApiRuntime } from '@/core/api-client.js';
 import {
 	enqueuePakkiNoteReaction,
@@ -348,5 +348,92 @@ describe('Pakki weak-network and unstable-proxy resilience', () => {
 			timeoutErr = err;
 		}
 		expect(isNetworkTimeoutError(timeoutErr)).toBe(true);
+	});
+
+	it('retries idempotent pakkiApi reads once on mid-body stream truncation without retrying mutations', async () => {
+		const makeTruncatedStream = () => {
+			let firstChunk = true;
+			return new Response(new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (firstChunk) {
+						firstChunk = false;
+						controller.enqueue(new TextEncoder().encode('{"id":"u-1"'));
+						return;
+					}
+					controller.error(new TypeError('network error'));
+				},
+			}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+		};
+
+		let readCalls = 0;
+		let writeCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async (input) => {
+			const url = String(input);
+			if (url.endsWith('/users/show')) {
+				readCalls += 1;
+				if (readCalls === 1) return makeTruncatedStream();
+				return new Response(JSON.stringify({ id: 'u-1', username: 'alice', host: null, avatarUrl: '/a.png' }), { status: 200 });
+			}
+			if (url.endsWith('/notes/create')) {
+				writeCalls += 1;
+				return makeTruncatedStream();
+			}
+			throw new Error(`Unexpected URL ${url}`);
+		});
+
+		const user = await pakkiApi<{ id: string; username: string }>('users/show', { username: 'alice' });
+		expect(user.username).toBe('alice');
+		expect(readCalls).toBe(2);
+
+		let writeErr: unknown;
+		try {
+			await pakkiApi('notes/create', { text: 'once only' });
+		} catch (err) {
+			writeErr = err;
+		}
+		expect(writeCalls).toBe(1);
+		expect(isResponseStreamReadError(writeErr)).toBe(true);
+
+		let authDropCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async () => {
+			authDropCalls += 1;
+			let first = true;
+			return new Response(new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (first) {
+						first = false;
+						controller.enqueue(new TextEncoder().encode('{"error":'));
+						return;
+					}
+					controller.error(new TypeError('network error'));
+				},
+			}), { status: 403, headers: { 'Content-Type': 'application/json' } });
+		});
+		await expect(pakkiApi('users/show', { username: 'alice' })).rejects.toMatchObject({
+			status: 403,
+			code: 'HTTP_403',
+		});
+		expect(authDropCalls).toBe(1);
+
+		let stalledAuthCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async (_input, init) => {
+			stalledAuthCalls += 1;
+			return new Response(new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode('{"error":'));
+					init?.signal?.addEventListener('abort', () => {
+						try {
+							controller.error(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+						} catch {
+						}
+					}, { once: true });
+				},
+			}), { status: 403, headers: { 'Content-Type': 'application/json' } });
+		});
+		await expect(pakkiApi('users/show', { username: 'alice' }, undefined, undefined, { timeoutMs: 40 })).rejects.toMatchObject({
+			status: 403,
+			code: 'HTTP_403',
+		});
+		expect(stalledAuthCalls).toBe(1);
 	});
 });
