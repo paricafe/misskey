@@ -1392,3 +1392,100 @@ test('R1 & NC4: preserves live reactions and poll votes across >64 offscreen ren
 		mountedApps.splice(mountedApps.indexOf(app), 1);
 	}
 });
+
+test('revalidateUnsubscribedNotes honors caller updatedAt baselines, deduplicates interleaved own poll votes, and merges or scrubs nested threadRoot', async () => {
+	mocks.realtimeMode = true;
+	const showCalls: string[] = [];
+	vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+		if (endpoint === 'notes/show-partial-bulk') {
+			const ids = ((data as { noteIds: string[] }).noteIds) ?? [];
+			return ids.map((id) => ({
+				id,
+				reactions: {},
+				reactionEmojis: {},
+				repliesCount: 0,
+				renoteCount: 0,
+				updatedAt: id === 'evicted-unchanged'
+					? '2026-12-20T10:00:00.000Z'
+					: id === 'evicted-edited'
+						? '2026-12-27T12:00:00.000Z'
+						: null,
+				myReaction: null,
+				hasPoll: false,
+			})) as never;
+		}
+		if (endpoint === 'notes/show') {
+			const id = (data as { noteId: string }).noteId;
+			showCalls.push(id);
+			return editableNote(id, {
+				text: 'Freshly edited body',
+				updatedAt: '2026-12-27T12:00:00.000Z',
+			}) as never;
+		}
+		return undefined as never;
+	});
+
+	const baselines = new Map<string, string | null>([
+		['evicted-unchanged', '2026-12-20T10:00:00.000Z'],
+		['evicted-edited', '2026-12-20T10:00:00.000Z'],
+	]);
+	await revalidateUnsubscribedNotes(['evicted-unchanged', 'evicted-edited'], baselines);
+	expect(showCalls).toEqual(['evicted-edited']);
+
+	const pollNote = editableNote('interleaved-poll-note', {
+		poll: {
+			multiple: true,
+			expiresAt: null,
+			choices: [
+				{ text: 'Choice A', votes: 0, isVoted: false },
+				{ text: 'Choice B', votes: 0, isVoted: false },
+			],
+		},
+	});
+	const { state: pollState, capture: pollCapture } = mountCapture({ note: pollNote });
+
+	noteEvents.emit('pollVoted:interleaved-poll-note', { userId: 'viewer', choice: 0 });
+	noteEvents.emit('pollVoted:interleaved-poll-note', { userId: 'other-user', choice: 0 });
+	noteEvents.emit('pollVoted:interleaved-poll-note', { userId: 'viewer', choice: 1 });
+	noteEvents.emit('pollVoted:interleaved-poll-note', { userId: 'viewer', choice: 0 });
+
+	expect(pollState.pollChoices[0]).toEqual({ text: 'Choice A', votes: 2, isVoted: true });
+	expect(pollState.pollChoices[1]).toEqual({ text: 'Choice B', votes: 1, isVoted: true });
+
+	noteEvents.emit('updated:interleaved-poll-note', {
+		cw: null,
+		text: 'Reset poll',
+		updatedAt: '2026-12-27T13:00:00.000Z',
+		pollVotesReset: true,
+		poll: {
+			multiple: true,
+			expiresAt: null,
+			choices: [
+				{ text: 'Choice A', votes: 0, isVoted: false },
+				{ text: 'Choice B', votes: 0, isVoted: false },
+			],
+		},
+	});
+	noteEvents.emit('pollVoted:interleaved-poll-note', { userId: 'viewer', choice: 0 });
+	expect(pollState.pollChoices[0]).toEqual({ text: 'Choice A', votes: 1, isVoted: true });
+	pollCapture.dispose();
+
+	const rootNote = editableNote('thread-root-live', { text: 'Root original' });
+	const midNote = editableNote('thread-mid-live', { text: 'Mid reply', replyId: rootNote.id });
+	const leafNote = editableNote('thread-leaf-live', {
+		text: 'Leaf reply',
+		replyId: midNote.id,
+		threadId: rootNote.id,
+		reply: midNote,
+		threadRoot: rootNote,
+	});
+	globalEvents.emit('noteUpdated', {
+		...rootNote,
+		text: 'Root edited live',
+		updatedAt: '2026-12-27T14:00:00.000Z',
+	});
+	expect(mergeLiveNoteCapture(leafNote).threadRoot?.text).toBe('Root edited live');
+
+	globalEvents.emit('noteDeleted', rootNote.id);
+	expect(mergeLiveNoteCapture(leafNote).threadRoot).toBeNull();
+});

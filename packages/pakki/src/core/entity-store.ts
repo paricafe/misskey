@@ -209,7 +209,15 @@ export function visiblePakkiNote(note: Misskey.entities.Note): Misskey.entities.
 	if (isPakkiTimelineItemDeleted(note)) return null;
 	const reply = note.reply && visiblePakkiNote(note.reply);
 	const renote = note.renote && visiblePakkiNote(note.renote);
-	return reply === note.reply && renote === note.renote ? note : { ...note, reply, renote };
+	const threadRoot = note.threadRoot && visiblePakkiNote(note.threadRoot);
+	return reply === note.reply && renote === note.renote && threadRoot === note.threadRoot
+		? note
+		: {
+			...note,
+			reply,
+			renote,
+			...(note.threadRoot !== undefined ? { threadRoot } : {}),
+		};
 }
 
 export function visiblePageItems<T extends { id: string }>(items: T[]): T[] {
@@ -238,6 +246,7 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.user) ingestSingleUser(note.user);
 	if (note.reply && visible.reply) ingestSingleNote(note.reply, visible.reply);
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
+	if (note.threadRoot && visible.threadRoot) ingestSingleNote(note.threadRoot, visible.threadRoot);
 	const prev = notesById.get(note.id);
 	const rawPrevForPoll = prev ?? rawServerNotesById.get(note.id);
 	if (
@@ -295,9 +304,9 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 			...(effectiveVisible.myReaction === undefined && prev.myReaction !== undefined ? { myReaction: prev.myReaction } : {}),
 			...(effectiveVisible.clippedCount === undefined && prev.clippedCount !== undefined ? { clippedCount: prev.clippedCount } : {}),
 			...(effectiveVisible.poll === undefined && prev.poll !== undefined ? { poll: prev.poll } : {}),
-			...(effectiveVisible.reply === undefined && prev.reply !== undefined ? { reply: prev.reply } : {}),
-			...(effectiveVisible.renote === undefined && prev.renote !== undefined ? { renote: prev.renote } : {}),
-			...(effectiveVisible.threadRoot === undefined && prev.threadRoot !== undefined ? { threadRoot: prev.threadRoot } : {}),
+			...(effectiveVisible.reply === undefined && prev.reply !== undefined ? { reply: prev.reply && visiblePakkiNote(prev.reply) } : {}),
+			...(effectiveVisible.renote === undefined && prev.renote !== undefined ? { renote: (prev.renote && visiblePakkiNote(prev.renote)) ?? undefined } : {}),
+			...(effectiveVisible.threadRoot === undefined && prev.threadRoot !== undefined ? { threadRoot: prev.threadRoot && visiblePakkiNote(prev.threadRoot) } : {}),
 		}
 		: effectiveVisible;
 	const incomingForMerge = preserveNewerEdit
@@ -358,6 +367,7 @@ export function getPakkiHydratedRawServerNote(
 	if (depth >= 2) return base;
 	let nextReply = base.reply;
 	let nextRenote = base.renote;
+	let nextThreadRoot = base.threadRoot;
 	let changed = false;
 	if (base.reply != null) {
 		const hydratedReply = getPakkiHydratedRawServerNote(base.reply, depth + 1);
@@ -373,12 +383,23 @@ export function getPakkiHydratedRawServerNote(
 			nextRenote = normalizedRenote;
 			changed = true;
 		}
+	} else if (base.renote === null) {
+		nextRenote = undefined;
+		changed = true;
+	}
+	if (base.threadRoot != null) {
+		const hydratedThreadRoot = getPakkiHydratedRawServerNote(base.threadRoot, depth + 1);
+		if (hydratedThreadRoot !== base.threadRoot) {
+			nextThreadRoot = hydratedThreadRoot;
+			changed = true;
+		}
 	}
 	if (!changed) return base;
 	return {
 		...base,
 		...(base.reply !== undefined ? { reply: nextReply } : {}),
 		...(base.renote !== undefined ? { renote: nextRenote } : {}),
+		...(base.threadRoot !== undefined ? { threadRoot: nextThreadRoot } : {}),
 	};
 }
 
@@ -451,6 +472,32 @@ export function patchPakkiNote(
 	return next;
 }
 
+function scrubNestedDeletedNoteFromStoreMaps(): void {
+	const notifyIds = new Set<string>();
+	for (const [id, entry] of notesById) {
+		const scrubbed = visiblePakkiNote(entry);
+		if (!scrubbed) {
+			notesById.delete(id);
+			notifyIds.add(id);
+		} else if (scrubbed !== entry) {
+			notesById.set(id, scrubbed);
+			notifyIds.add(id);
+		}
+	}
+	for (const [id, entry] of rawServerNotesById) {
+		const scrubbed = visiblePakkiNote(entry);
+		if (!scrubbed) {
+			rawServerNotesById.delete(id);
+		} else if (scrubbed !== entry) {
+			rawServerNotesById.set(id, scrubbed);
+		}
+	}
+	for (const id of notifyIds) {
+		notifyNoteMutation(id);
+		notifyNote(id);
+	}
+}
+
 export function markPakkiNoteDeleted(noteId: string): void {
 	dropPakkiNoteReactionOutboxTarget(noteId);
 	retractedNoteIds.delete(noteId);
@@ -463,6 +510,7 @@ export function markPakkiNoteDeleted(noteId: string): void {
 	}
 	notesById.delete(noteId);
 	rawServerNotesById.delete(noteId);
+	scrubNestedDeletedNoteFromStoreMaps();
 	notifyNote(noteId);
 	for (const fn of [...noteDeletedListeners]) {
 		fn(noteId);
@@ -481,6 +529,7 @@ export function markPakkiNoteRetracted(noteId: string): void {
 	}
 	notesById.delete(noteId);
 	rawServerNotesById.delete(noteId);
+	scrubNestedDeletedNoteFromStoreMaps();
 	notifyNote(noteId);
 	for (const fn of [...noteDeletedListeners]) {
 		fn(noteId);

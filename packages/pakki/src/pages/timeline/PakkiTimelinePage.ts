@@ -77,6 +77,7 @@ export type TimelineReturn = {
 	page: PakkiPaginatorSnapshot<Misskey.entities.Note>;
 	list: PakkiVirtualListSnapshot | null;
 	expandedThreads: Set<string>;
+	confirmedScope?: TimelineSnapshotScope | null;
 };
 
 export type PakkiTimelinePageProps = {
@@ -878,6 +879,9 @@ function TimelinePane({
 		if (saved.history !== historyKey()) {
 			return { preview: visiblePageItems(restore(saved.page.items.slice(0, FIRST_FETCH_LIMIT))) };
 		}
+		const confirmedScope = saved.confirmedScope && isTimelineSnapshotScopeCurrent(saved.confirmedScope, isSigningOut)
+			? saved.confirmedScope
+			: null;
 		if (!active) {
 			const hasTrimmedHead = saved.page.headCursorId != null
 				&& saved.page.items[0]?.id != null
@@ -889,6 +893,7 @@ function TimelinePane({
 				return {
 					list: null,
 					expandedThreads: saved.expandedThreads,
+					confirmedScope,
 					resume: {
 						items: nextItems,
 						aheadQueueItems: restore(saved.page.aheadQueueItems),
@@ -912,6 +917,7 @@ function TimelinePane({
 			return {
 				list: null,
 				expandedThreads: saved.expandedThreads,
+				confirmedScope,
 				resume: {
 					items: nextItems,
 					aheadQueueItems: [],
@@ -926,6 +932,7 @@ function TimelinePane({
 		return {
 			list: saved.list,
 			expandedThreads: saved.expandedThreads,
+			confirmedScope,
 			resume: {
 				...saved.page,
 				items: restore(saved.page.items),
@@ -950,7 +957,7 @@ function TimelinePane({
 	const paneStatusRef = useRef(currentLifecycle);
 	paneStatusRef.current = currentLifecycle;
 	const hadResumeForKeyRef = useRef(Boolean(initial?.resume));
-	const confirmedScopeRef = useRef<TimelineSnapshotScope | null>(null);
+	const confirmedScopeRef = useRef<TimelineSnapshotScope | null>(initial?.confirmedScope ?? null);
 	const pendingScopeRef = useRef<TimelineSnapshotScope | null>(null);
 	const bgPrewarmInFlightRef = useRef(false);
 	const handlePaginatorInit = useCallback((
@@ -1200,14 +1207,27 @@ function TimelinePane({
 		});
 	}, []);
 
-	const persistSnapshotAfterEntityMutation = useCallback(() => {
+	const persistSnapshotAfterEntityMutation = useCallback((options?: { invalidateIfUnconfirmed?: boolean }) => {
 		if (!canUseTimelineSnapshotStorage()) return;
-		const { feed: activeFeed, signedIn: isSignedIn } = liveRef.current;
+		const { feed: activeFeed, signedIn: isSignedIn, currentUserId: myId } = liveRef.current;
 		if (!isEligibleTimelineSnapshotFeed(activeFeed.key, isSignedIn)) return;
-		if (paginatorRef.current.error) return;
-		const scope = confirmedScopeRef.current;
-		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
 		const filterSigNow = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
+		const scope = confirmedScopeRef.current;
+		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
+			if (options?.invalidateIfUnconfirmed) {
+				const fallbackScope = captureTimelineSnapshotScope(localHost, myId || null);
+				if (isTimelineSnapshotScopeCurrent(fallbackScope, isSigningOut)) {
+					void deleteTimelineSnapshotKey({
+						scope: fallbackScope,
+						feedKey: activeFeed.key,
+						filterSig: filterSigNow,
+						isSigningOut,
+					});
+				}
+			}
+			return;
+		}
+		if (paginatorRef.current.error) return;
 		if (
 			paginatorRef.current.hasStagedGapPage?.()
 			|| paginatorRef.current.aheadQueueCount > 0
@@ -1336,9 +1356,16 @@ function TimelinePane({
 				},
 				{ anchorId },
 			);
+			const currentConfirmedScope = confirmedScopeRef.current;
 			savedFeeds.set(reloadKey, {
-				history, cacheVersion: syncedCacheVersionRef.current, list: listSnapshot.current, expandedThreads,
+				history,
+				cacheVersion: syncedCacheVersionRef.current,
+				list: listSnapshot.current,
+				expandedThreads,
 				page,
+				confirmedScope: currentConfirmedScope && isTimelineSnapshotScopeCurrent(currentConfirmedScope, isSigningOut)
+					? currentConfirmedScope
+					: null,
 			});
 			const countSavedFeedsItems = () => {
 				let total = 0;
@@ -1674,7 +1701,9 @@ function TimelinePane({
 				if (!node) return false;
 				if (node.id === noteId || node.renoteId === noteId) return true;
 				if (depth >= 2) return false;
-				return matches(node.renote, depth + 1) || matches(node.reply, depth + 1);
+				return matches(node.renote, depth + 1)
+					|| matches(node.reply, depth + 1)
+					|| matches(node.threadRoot, depth + 1);
 			};
 			return items.some((item) => matches(item, 0)) || queue.some((item) => matches(item, 0));
 		};
@@ -1684,8 +1713,10 @@ function TimelinePane({
 					const hadNote = paneContainsNote(event.id);
 					const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
 					const hasFiles = (event.body.files?.length ?? 0) > 0 || (event.body.fileIds?.length ?? 0) > 0;
+					let removedByConstraint = false;
 					if (isPublicOnly && event.body.visibility != null && event.body.visibility !== 'public') {
 						paginatorRef.current.removeItem(event.id);
+						removedByConstraint = true;
 					} else {
 						if (liveRef.current.feed.filter.onlyFiles && !hasFiles) {
 							if (paginatorRef.current.removeTopLevelOrPureRenote) {
@@ -1693,13 +1724,14 @@ function TimelinePane({
 							} else {
 								paginatorRef.current.removeItem(event.id);
 							}
+							removedByConstraint = true;
 						}
 						const updatedEntity = getPakkiNote(event.id);
 						if (updatedEntity) {
 							paginatorRef.current.updateItem(event.id, () => updatedEntity);
 						}
 					}
-					if (hadNote) persistSnapshotAfterEntityMutation();
+					if (hadNote) persistSnapshotAfterEntityMutation({ invalidateIfUnconfirmed: removedByConstraint });
 				} else if (event.type === 'pollVoted' || event.type === 'reacted' || event.type === 'unreacted') {
 					if (paneContainsNote(event.id)) {
 						persistSnapshotAfterEntityMutation();
@@ -1710,7 +1742,7 @@ function TimelinePane({
 				const hadNote = paneContainsNote(deletedId);
 				paginatorRef.current.removeItem(deletedId);
 				if (hadNote || (paginatorRef.current.getItems?.() ?? paginatorRef.current.items).length === 0) {
-					persistSnapshotAfterEntityMutation();
+					persistSnapshotAfterEntityMutation({ invalidateIfUnconfirmed: true });
 				}
 			}),
 		];
@@ -1758,19 +1790,22 @@ function TimelinePane({
 					ingestPakkiNotes([note]);
 					const hadNote = paneContainsNote(note.id);
 					const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
+					let removedByConstraint = false;
 					if (isPublicOnly && note.visibility != null && note.visibility !== 'public') {
 						paginatorRef.current.removeItem(note.id);
+						removedByConstraint = true;
 					} else if (liveRef.current.feed.filter.onlyFiles && !noteHasAttachedFiles(note)) {
 						if (paginatorRef.current.removeTopLevelOrPureRenote) {
 							paginatorRef.current.removeTopLevelOrPureRenote(note.id);
 						} else {
 							paginatorRef.current.removeItem(note.id);
 						}
+						removedByConstraint = true;
 						paginatorRef.current.updateItem(note.id, () => note);
 					} else {
 						paginatorRef.current.updateItem(note.id, () => note);
 					}
-					if (hadNote) persistSnapshotAfterEntityMutation();
+					if (hadNote) persistSnapshotAfterEntityMutation({ invalidateIfUnconfirmed: removedByConstraint });
 				}),
 				subscribeGlobalEvent('reloadTimeline', (reason) => {
 					if (!liveRef.current.active) return;

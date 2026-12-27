@@ -82,10 +82,12 @@ function hasMutatedNoteNode(
 		id?: unknown;
 		renote?: unknown;
 		reply?: unknown;
+		threadRoot?: unknown;
 	};
 	if (typeof note.id === 'string' && mutatedIds.has(note.id)) return true;
 	if (hasMutatedNoteNode(note.renote, mutatedIds, visited, depth + 1)) return true;
 	if (hasMutatedNoteNode(note.reply, mutatedIds, visited, depth + 1)) return true;
+	if (hasMutatedNoteNode(note.threadRoot, mutatedIds, visited, depth + 1)) return true;
 	return false;
 }
 
@@ -1805,9 +1807,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		removeTopLevelOrPureRenote(id);
 		const scrubNested = (entry: T, depth = 0): T => {
 			if (depth >= 2 || !entry || typeof entry !== 'object') return entry;
-			const like = entry as unknown as { renote?: T | null; reply?: T | null };
+			const like = entry as unknown as { renote?: T | null; reply?: T | null; threadRoot?: T | null };
 			let nextRenote = like.renote;
 			let nextReply = like.reply;
+			let nextThreadRoot = like.threadRoot;
 			let changed = false;
 			if (like.renote && typeof like.renote === 'object') {
 				const rn = like.renote;
@@ -1835,11 +1838,25 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					}
 				}
 			}
+			if (like.threadRoot && typeof like.threadRoot === 'object') {
+				const tr = like.threadRoot;
+				if (tr.id === id || (isMisskeyNoteEntity(tr) && Misskey.note.isPureRenote(tr) && tr.renoteId === id)) {
+					nextThreadRoot = null;
+					changed = true;
+				} else {
+					const scrubbedTr = scrubNested(tr, depth + 1);
+					if (scrubbedTr !== tr) {
+						nextThreadRoot = scrubbedTr;
+						changed = true;
+					}
+				}
+			}
 			if (!changed) return entry;
 			return {
 				...entry,
 				...(like.renote !== undefined ? { renote: nextRenote } : {}),
 				...(like.reply !== undefined ? { reply: nextReply } : {}),
+				...(like.threadRoot !== undefined ? { threadRoot: nextThreadRoot } : {}),
 			};
 		};
 		let itemsChanged = false;
@@ -1873,9 +1890,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const patchNested = (entry: T, depth = 0): T => {
 			if (entry.id === id) return updater(entry);
 			if (depth >= 2 || !entry || typeof entry !== 'object') return entry;
-			const like = entry as unknown as { renote?: T | null; reply?: T | null };
+			const like = entry as unknown as { renote?: T | null; reply?: T | null; threadRoot?: T | null };
 			let nextRenote = like.renote;
 			let nextReply = like.reply;
+			let nextThreadRoot = like.threadRoot;
 			let changed = false;
 			if (like.renote && typeof like.renote === 'object') {
 				nextRenote = patchNested(like.renote, depth + 1);
@@ -1885,11 +1903,16 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				nextReply = patchNested(like.reply, depth + 1);
 				changed = changed || nextReply !== like.reply;
 			}
+			if (like.threadRoot && typeof like.threadRoot === 'object') {
+				nextThreadRoot = patchNested(like.threadRoot, depth + 1);
+				changed = changed || nextThreadRoot !== like.threadRoot;
+			}
 			if (!changed) return entry;
 			return {
 				...entry,
 				...(like.renote !== undefined ? { renote: nextRenote } : {}),
 				...(like.reply !== undefined ? { reply: nextReply } : {}),
+				...(like.threadRoot !== undefined ? { threadRoot: nextThreadRoot } : {}),
 			};
 		};
 		let itemsChanged = false;

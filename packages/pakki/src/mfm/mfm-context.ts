@@ -300,6 +300,7 @@ function collectPakkiNoteMfmAsts(
 	}
 	if (note.reply) collectPakkiNoteMfmAsts(note.reply, seen, out, maxTextLen, depth + 1);
 	if (note.renote) collectPakkiNoteMfmAsts(note.renote, seen, out, maxTextLen, depth + 1);
+	if (note.threadRoot) collectPakkiNoteMfmAsts(note.threadRoot, seen, out, maxTextLen, depth + 1);
 }
 
 export function collectPakkiMfmAstEntriesForNotes(

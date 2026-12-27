@@ -348,7 +348,9 @@ export class TimelineCacheEntry {
 			if (!node) return false;
 			if (node.id === noteId || node.renoteId === noteId) return true;
 			if (depth >= 2) return false;
-			return matchesNote(node.renote, depth + 1) || matchesNote(node.reply, depth + 1);
+			return matchesNote(node.renote, depth + 1)
+				|| matchesNote(node.reply, depth + 1)
+				|| matchesNote(node.threadRoot, depth + 1);
 		};
 		for (const item of this.paginator.items.value) {
 			if (matchesNote(item, 0)) {

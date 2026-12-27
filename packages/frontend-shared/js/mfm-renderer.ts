@@ -267,6 +267,7 @@ function collectNoteMfmAsts(
 	}
 	if (note.reply) collectNoteMfmAsts(note.reply, seen, out, maxTextLen, depth + 1);
 	if (note.renote) collectNoteMfmAsts(note.renote, seen, out, maxTextLen, depth + 1);
+	if (note.threadRoot) collectNoteMfmAsts(note.threadRoot, seen, out, maxTextLen, depth + 1);
 }
 
 export function collectClassicMfmAstEntriesForNotes(

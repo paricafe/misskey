@@ -487,6 +487,7 @@ function isValidSnapshotNote(raw: unknown, depth = 0): raw is Misskey.entities.N
 	if (typeof raw.renoteCount !== 'number' || !Number.isFinite(raw.renoteCount)) return false;
 	if (raw.reply != null && !isValidSnapshotNote(raw.reply, depth + 1)) return false;
 	if (raw.renote != null && !isValidSnapshotNote(raw.renote, depth + 1)) return false;
+	if (raw.threadRoot != null && !isValidSnapshotNote(raw.threadRoot, depth + 1)) return false;
 	return true;
 }
 
@@ -520,6 +521,7 @@ function recordBaselineForNote(scopeMap: Map<string, RawReactionBaseline>, note:
 	}
 	if (note.reply) recordBaselineForNote(scopeMap, note.reply, depth + 1);
 	if (note.renote) recordBaselineForNote(scopeMap, note.renote, depth + 1);
+	if (note.threadRoot) recordBaselineForNote(scopeMap, note.threadRoot, depth + 1);
 }
 
 export function recordRawServerNotesForSnapshot(
@@ -598,6 +600,7 @@ function sanitizeNoteForSnapshot(
 	if (depth < 2) {
 		if (raw.reply) raw.reply = sanitizeNoteForSnapshot(raw.reply, scopeMap, depth + 1);
 		if (raw.renote) raw.renote = sanitizeNoteForSnapshot(raw.renote, scopeMap, depth + 1);
+		if (raw.threadRoot) raw.threadRoot = sanitizeNoteForSnapshot(raw.threadRoot, scopeMap, depth + 1);
 	}
 	return raw;
 }
@@ -654,6 +657,7 @@ function collectAllowedMfmKeysForNote(note: Misskey.entities.Note, out: Set<stri
 	}
 	if (note.reply) collectAllowedMfmKeysForNote(note.reply, out, depth + 1);
 	if (note.renote) collectAllowedMfmKeysForNote(note.renote, out, depth + 1);
+	if (note.threadRoot) collectAllowedMfmKeysForNote(note.threadRoot, out, depth + 1);
 }
 
 function collectAllowedMfmKeysForNotes(notes: readonly Misskey.entities.Note[]): Set<string> {

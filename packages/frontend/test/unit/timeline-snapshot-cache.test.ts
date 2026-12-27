@@ -1896,4 +1896,84 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			pool.disposeAll();
 		}
 	});
+
+	test('rejects specified threadRoot in snapshots and scrubs or updates nested threadRoot across Classic cache and IndexedDB', async () => {
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		const specifiedRoot = makeNote('root-dm', { visibility: 'specified', text: 'secret dm root' });
+		const leafWithSpecifiedRoot = makeNote('leaf-dm-root', {
+			replyId: 'mid-1',
+			threadId: 'root-dm',
+			threadRoot: specifiedRoot,
+		});
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|1|0',
+			notes: [leafWithSpecifiedRoot],
+			canFetchOlder: false,
+			rawOldestCursor: 'leaf-dm-root',
+			mfmAsts: [],
+		});
+		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' })).toBeNull();
+
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+
+		const rootPublic = makeNote('h-root-1', { text: 'root-initial' });
+		const midPublic = makeNote('h-mid-1', { text: 'mid-reply', replyId: 'h-root-1' });
+		const leafPublic = makeNote('h-leaf-1', {
+			text: 'leaf-reply',
+			replyId: 'h-mid-1',
+			threadId: 'h-root-1',
+			reply: midPublic,
+			threadRoot: rootPublic,
+		});
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint) => {
+			if (endpoint === 'notes/timeline') return [leafPublic] as never;
+			return [] as never;
+		});
+
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			pool.setViewActive(true);
+			pool.syncTabs(['home'], 'home', {
+				withRenotes: true,
+				withReplies: true,
+				withSensitive: true,
+				onlyFiles: false,
+			});
+			const homeEntry = pool.setActive('home');
+			await vi.advanceTimersByTimeAsync(20);
+			await vi.advanceTimersByTimeAsync(2600);
+			expect((await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.threadRoot?.text).toBe('root-initial');
+
+			globalEvents.emit('noteUpdated', {
+				...rootPublic,
+				text: 'root-edited',
+				updatedAt: '2026-12-27T15:00:00.000Z',
+			});
+			await vi.advanceTimersByTimeAsync(2600);
+			expect(homeEntry.paginator.items.value[0]?.threadRoot?.text).toBe('root-edited');
+			expect((await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.threadRoot?.text).toBe('root-edited');
+
+			globalEvents.emit('noteDeleted', 'h-root-1');
+			await vi.advanceTimersByTimeAsync(2600);
+			expect(homeEntry.paginator.items.value[0]?.threadRoot).toBeNull();
+			const afterDelete = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' });
+			expect(afterDelete?.notes.map((n) => n.id)).toEqual(['h-leaf-1']);
+			expect(afterDelete?.notes[0]?.threadRoot).toBeNull();
+		} finally {
+			pool.disposeAll();
+		}
+	});
 });

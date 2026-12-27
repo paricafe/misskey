@@ -75,6 +75,7 @@ type NoteLikeShape = {
 	poll?: unknown;
 	renote?: NoteLikeShape | null;
 	reply?: NoteLikeShape | null;
+	threadRoot?: NoteLikeShape | null;
 };
 
 function isPureRenoteLike(noteLike: NoteLikeShape): boolean {
@@ -96,6 +97,7 @@ function sanitizeNestedNote(
 	if (isPureRenoteLike(node) && deletedIds.has(node.renoteId!)) return undefined;
 	let nextRenote = node.renote;
 	let nextReply = node.reply;
+	let nextThreadRoot = node.threadRoot;
 	let changed = false;
 	if (node.renote && typeof node.renote === 'object') {
 		const sanitizedRenote = sanitizeNestedNote(node.renote, deletedIds, depth + 1);
@@ -111,11 +113,19 @@ function sanitizeNestedNote(
 			changed = true;
 		}
 	}
+	if (node.threadRoot && typeof node.threadRoot === 'object') {
+		const sanitizedThreadRoot = sanitizeNestedNote(node.threadRoot, deletedIds, depth + 1) ?? null;
+		if (sanitizedThreadRoot !== node.threadRoot) {
+			nextThreadRoot = sanitizedThreadRoot;
+			changed = true;
+		}
+	}
 	if (!changed) return node;
 	return {
 		...node,
 		renote: nextRenote,
 		reply: nextReply,
+		...(node.threadRoot !== undefined ? { threadRoot: nextThreadRoot } : {}),
 	};
 }
 
@@ -1562,9 +1572,10 @@ export class Paginator<
 		const patchNested = (entry: T, depth = 0): T => {
 			if (entry.id === id) return updater(entry);
 			if (depth >= 2) return entry;
-			const like = entry as unknown as { renote?: T | null; reply?: T | null };
+			const like = entry as unknown as { renote?: T | null; reply?: T | null; threadRoot?: T | null };
 			let nextRenote = like.renote;
 			let nextReply = like.reply;
+			let nextThreadRoot = like.threadRoot;
 			let nestedChanged = false;
 			if (like.renote && typeof like.renote === 'object') {
 				nextRenote = patchNested(like.renote, depth + 1);
@@ -1574,11 +1585,16 @@ export class Paginator<
 				nextReply = patchNested(like.reply, depth + 1);
 				nestedChanged = nestedChanged || nextReply !== like.reply;
 			}
+			if (like.threadRoot && typeof like.threadRoot === 'object') {
+				nextThreadRoot = patchNested(like.threadRoot, depth + 1);
+				nestedChanged = nestedChanged || nextThreadRoot !== like.threadRoot;
+			}
 			if (!nestedChanged) return entry;
 			return {
 				...entry,
 				...(like.renote !== undefined ? { renote: nextRenote } : {}),
 				...(like.reply !== undefined ? { reply: nextReply } : {}),
+				...(like.threadRoot !== undefined ? { threadRoot: nextThreadRoot } : {}),
 			};
 		};
 

@@ -2238,4 +2238,189 @@ describe('PakkiTimelinePage component behavior', () => {
 		expect(host.textContent).toContain('Queued 101');
 		expect(host.textContent).toContain('Queued 105');
 	});
+
+	it('updates and scrubs IndexedDB snapshots across history-back resume and threadRoot deletion without resurrecting deleted threadRoot', async () => {
+		const {
+			TIMELINE_SNAPSHOT_STORE_NAME,
+			captureTimelineSnapshotScope,
+			closeTimelineSnapshotDbForTest,
+			flushPendingTimelineSnapshots,
+			readTimelineSnapshot,
+			writeTimelineSnapshot,
+		} = await import('@@/js/timeline-snapshot-cache.js');
+		const { host: localHost } = await import('@@/js/config.js');
+		const { ingestPakkiNotes } = await import('../src/core/entity-store.js');
+
+		const prevIdb = window.indexedDB;
+		const stores = new Map<string, Map<string, unknown>>();
+		const getStore = (s: string) => {
+			let m = stores.get(s);
+			if (!m) {
+				m = new Map();
+				stores.set(s, m);
+			}
+			return m;
+		};
+		const makeReq = <T,>(run: () => T) => {
+			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+			queueMicrotask(() => {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: (s: string) => stores.has(s) },
+						createObjectStore: (s: string) => { getStore(s); return {}; },
+						close: () => {},
+						onversionchange: null,
+						transaction: (s: string) => {
+							const map = getStore(s);
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							let scheduled = false;
+							const done = () => {
+								if (scheduled) return;
+								scheduled = true;
+								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
+							};
+							tx.objectStore = () => ({
+								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
+								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
+								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
+								delete: (k: string) => { map.delete(k); done(); },
+								clear: () => { map.clear(); done(); },
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => {
+						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						(req.onsuccess as (() => void) | null)?.();
+					});
+					return req;
+				},
+				deleteDatabase: () => makeReq(() => undefined),
+			} as unknown as IDBFactory,
+		});
+		window.localStorage.setItem('account', JSON.stringify({ id: 'me-1' }));
+
+		try {
+			const rootNote = makeNote({ id: 'n-root', text: 'Secret thread root' });
+			const midNote = makeNote({ id: 'n-mid', text: 'Mid parent', replyId: 'n-root' });
+			const leafNote = makeNote({
+				id: 'n-leaf',
+				text: 'Second-level reply',
+				replyId: 'n-mid',
+				threadId: 'n-root',
+				reply: midNote,
+				threadRoot: rootNote,
+			});
+			const standaloneNote = makeNote({ id: 'n-top', text: 'Top standalone note' });
+
+			let failInitialOffline = false;
+			const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
+				if (failInitialOffline) throw new TypeError('offline');
+				if (params.sinceId) return [];
+				if (ep === 'notes/timeline') return [standaloneNote, leafNote];
+				return [];
+			});
+			setPakkiApiRuntime({
+				request: request as PakkiApiRuntime['request'],
+				requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+				connectChannel: makeChannelRegistry().connectChannel,
+				subscribeNote: vi.fn(() => () => {}),
+			});
+
+			const savedFeeds = new Map<string, any>();
+			const { bridge } = makeTestBridge({ timelineSrc: 'home' });
+			const host = window.document.createElement('div');
+			window.document.body.appendChild(host);
+			containers.push(host);
+			const root = createRoot(host);
+			roots.push(root);
+
+			act(() => {
+				root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+			});
+			await flushMicrotasks();
+			flushPendingTimelineSnapshots();
+			await flushMicrotasks();
+
+			const scope = captureTimelineSnapshotScope(localHost, 'me-1');
+			const initialSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+			expect(initialSnap?.notes.map((n) => n.id)).toEqual(['n-top', 'n-leaf']);
+			expect(initialSnap?.notes[1]?.threadRoot?.text).toBe('Secret thread root');
+
+			act(() => {
+				root.render(null);
+			});
+			await flushMicrotasks();
+			const savedHome = [...savedFeeds.entries()].find(([key]) => key.startsWith('home|'))?.[1];
+			expect(savedHome?.confirmedScope).toMatchObject({ accountId: 'me-1' });
+
+			act(() => {
+				root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+			});
+			await flushMicrotasks();
+
+			act(() => {
+				markPakkiNoteDeleted('n-root');
+				markPakkiNoteDeleted('n-top');
+			});
+			await flushMicrotasks();
+			flushPendingTimelineSnapshots();
+			await flushMicrotasks();
+
+			expect(getPakkiNote('n-leaf')?.threadRoot).toBeNull();
+			ingestPakkiNotes([{ ...leafNote, threadRoot: undefined, myReaction: undefined, clippedCount: undefined }]);
+			expect(getPakkiNote('n-leaf')?.threadRoot).toBeNull();
+
+			const resumedSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+			expect(resumedSnap?.notes.map((n) => n.id)).toEqual(['n-leaf']);
+			expect(resumedSnap?.notes[0]?.threadRoot).toBeNull();
+
+			act(() => {
+				root.render(null);
+			});
+			await flushMicrotasks();
+			savedFeeds.clear();
+
+			const coldNote = makeNote({ id: 'n-cold', text: 'Cold cached note' });
+			await writeTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|1|0',
+				notes: [coldNote],
+				canFetchOlder: false,
+				rawOldestCursor: 'n-cold',
+				mfmAsts: [],
+			});
+			failInitialOffline = true;
+
+			act(() => {
+				root.render(withProviders(createElement(PakkiTimelinePage), bridge));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+			expect(host.textContent).toContain('Cold cached note');
+
+			act(() => {
+				markPakkiNoteDeleted('n-cold');
+			});
+			await flushMicrotasks();
+			flushPendingTimelineSnapshots();
+			await flushMicrotasks();
+
+			expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' })).toBeNull();
+		} finally {
+			closeTimelineSnapshotDbForTest();
+			window.localStorage.clear();
+			Object.defineProperty(window, 'indexedDB', { configurable: true, value: prevIdb });
+		}
+	});
 });

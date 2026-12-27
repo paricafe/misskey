@@ -399,10 +399,18 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 	const mergedReply = note.reply
 		? (isDeletedNestedNote(note.reply) ? null : mergeLiveNoteCapture(note.reply))
 		: note.reply;
+	const mergedThreadRoot = note.threadRoot
+		? (isDeletedNestedNote(note.threadRoot) ? null : mergeLiveNoteCapture(note.threadRoot))
+		: note.threadRoot;
 	let merged: Misskey.entities.Note;
 	if (live == null && (knownConfirmed === undefined || knownConfirmed === (note.myReaction ?? null))) {
-		merged = (mergedRenote !== note.renote || mergedReply !== note.reply)
-			? { ...note, renote: mergedRenote, reply: mergedReply }
+		merged = (mergedRenote !== note.renote || mergedReply !== note.reply || mergedThreadRoot !== note.threadRoot)
+			? {
+				...note,
+				renote: mergedRenote,
+				reply: mergedReply,
+				...(note.threadRoot !== undefined ? { threadRoot: mergedThreadRoot } : {}),
+			}
 			: note;
 	} else {
 		const shouldApplyEdited = live?.editedNote != null && (
@@ -427,6 +435,7 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 			...note,
 			renote: mergedRenote,
 			reply: mergedReply,
+			...(note.threadRoot !== undefined ? { threadRoot: mergedThreadRoot } : {}),
 			...(shouldApplyEdited && live?.editedNote ? {
 				cw: live.editedNote.cw,
 				text: live.editedNote.text,
@@ -449,7 +458,10 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 	return pending ? applyOverlayNoteReaction(merged, pending.desired, pending.meta) : merged;
 }
 
-export async function revalidateUnsubscribedNotes(noteIds: readonly string[]): Promise<void> {
+export async function revalidateUnsubscribedNotes(
+	noteIds: readonly string[],
+	knownUpdatedAtById?: ReadonlyMap<string, string | null | undefined>,
+): Promise<void> {
 	if (!$i || !store.s.realtimeMode || noteIds.length === 0) return;
 	const expectedAccountId = $i.id;
 	const uniqueIds: string[] = [];
@@ -499,7 +511,12 @@ export async function revalidateUnsubscribedNotes(noteIds: readonly string[]): P
 					renoteCount: item.renoteCount,
 				};
 				const entries = liveCaptures.get(item.id);
-				let knownUpdatedAt: string | null = getRecentCaptureSnapshot(item.id)?.editedNote?.updatedAt ?? null;
+				const callerUpdatedAt = knownUpdatedAtById?.get(item.id) ?? null;
+				const snapshotUpdatedAt = getRecentCaptureSnapshot(item.id)?.editedNote?.updatedAt ?? null;
+				let knownUpdatedAt: string | null = callerUpdatedAt;
+				if (snapshotUpdatedAt != null && (knownUpdatedAt == null || snapshotUpdatedAt > knownUpdatedAt)) {
+					knownUpdatedAt = snapshotUpdatedAt;
+				}
 				if (entries && entries.size > 0) {
 					for (const entry of entries) {
 						if (entry.knownUpdatedAt != null && (knownUpdatedAt == null || entry.knownUpdatedAt > knownUpdatedAt)) {
@@ -1225,6 +1242,7 @@ export function useNoteCapture(props: {
 	function onPollVoted(ctx: { userId: Misskey.entities.User['id']; choice: number; }): void {
 		if (ctx.choice < 0 || ctx.choice >= $note.pollChoices.length) return;
 		const targetChoice = $note.pollChoices[ctx.choice];
+		if ($i && ctx.userId === $i.id && targetChoice.isVoted) return;
 		const newPollVotedKey = `${ctx.userId}:${ctx.choice}`;
 		if (newPollVotedKey === latestPollVotedKey) return;
 		latestPollVotedKey = newPollVotedKey;

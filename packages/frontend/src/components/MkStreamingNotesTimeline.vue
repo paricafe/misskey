@@ -285,15 +285,27 @@ watch(isPanelVisible, (visible, wasVisible) => {
 	if (!$i || !store.s.realtimeMode) return;
 	const ids: string[] = [];
 	const seen = new Set<string>();
+	const knownUpdatedAtById = new Map<string, string | null>();
+	const recordKnownUpdatedAt = (target: Misskey.entities.Note) => {
+		const next = target.updatedAt ?? null;
+		const prev = knownUpdatedAtById.get(target.id);
+		if (prev === undefined || (next != null && (prev == null || next > prev))) {
+			knownUpdatedAtById.set(target.id, next);
+		}
+	};
 	const pushNoteIds = (note: Misskey.entities.Note | null | undefined) => {
 		if (!note?.id) return;
+		recordKnownUpdatedAt(note);
 		if (!seen.has(note.id)) {
 			seen.add(note.id);
 			ids.push(note.id);
 		}
-		if (!note.isHidden && Misskey.note.isPureRenote(note) && note.renote?.id && !seen.has(note.renote.id)) {
-			seen.add(note.renote.id);
-			ids.push(note.renote.id);
+		if (!note.isHidden && Misskey.note.isPureRenote(note) && note.renote?.id) {
+			recordKnownUpdatedAt(note.renote);
+			if (!seen.has(note.renote.id)) {
+				seen.add(note.renote.id);
+				ids.push(note.renote.id);
+			}
 		}
 	};
 	for (const state of noteViewStateCache.prioritizedStates()) {
@@ -307,7 +319,7 @@ watch(isPanelVisible, (visible, wasVisible) => {
 		}
 	}
 	if (ids.length > 0) {
-		void revalidateUnsubscribedNotes(ids);
+		void revalidateUnsubscribedNotes(ids, knownUpdatedAtById);
 	}
 });
 
