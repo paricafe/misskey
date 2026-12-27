@@ -158,12 +158,19 @@ export class NoteEntityService implements OnModuleInit {
 		packedNote.files = [];
 		packedNote.text = null;
 		packedNote.poll = undefined;
+		packedNote.hasPoll = undefined;
 		packedNote.cw = null;
 		packedNote.tags = undefined;
 		packedNote.mentions = undefined;
 		packedNote.emojis = undefined;
 		packedNote.history = undefined;
 		packedNote.updatedAt = undefined;
+		packedNote.clippedCount = undefined;
+		packedNote.reactionAndUserPairCache = undefined;
+		packedNote.reactions = {};
+		packedNote.reactionEmojis = {};
+		packedNote.reactionCount = 0;
+		packedNote.myReaction = undefined;
 		packedNote.isHidden = true;
 	}
 

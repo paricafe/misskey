@@ -360,13 +360,30 @@ export class TimelineCacheEntry {
 		return false;
 	}
 
-	public persistSnapshotAfterMutation(mutated: boolean): void {
+	public persistSnapshotAfterMutation(
+		mutated: boolean,
+		options?: { invalidateIfUnconfirmed?: boolean },
+	): void {
 		if (!canUseTimelineSnapshotStorage()) return;
 		const accountId = $i?.id ?? null;
 		if (!isEligibleTimelineSnapshotFeed(this.src, accountId !== null)) return;
-		if (this.paginator.error.value) return;
 		const scope = this.loadedSnapshotScope;
-		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
+		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut) || this.paginator.error.value) {
+			if (mutated && options?.invalidateIfUnconfirmed) {
+				const fallbackScope = scope && isTimelineSnapshotScopeCurrent(scope, isSigningOut)
+					? scope
+					: captureTimelineSnapshotScope(host, accountId);
+				if (isTimelineSnapshotScopeCurrent(fallbackScope, isSigningOut)) {
+					void deleteTimelineSnapshotKey({
+						scope: fallbackScope,
+						feedKey: this.src,
+						filterSig: this.filterSignature,
+						isSigningOut,
+					});
+				}
+			}
+			return;
+		}
 		if (!mutated && this.paginator.items.value.length > 0) return;
 		if (this.paginator.hasStagedGapPage?.() || this.paginator.queuedAheadItemsCount.value > 0) {
 			void deleteTimelineSnapshotKey({
@@ -1222,18 +1239,21 @@ export class TimelineCachePool {
 			for (const entry of this.entries.values()) {
 				const hadNote = entry.containsNoteId(note.id);
 				let mutated = false;
+				let removedByConstraint = false;
 				if (isPublicOnlySrc(entry.src) && note.visibility != null && note.visibility !== 'public') {
 					mutated = Boolean(entry.paginator.removeItem(note.id)) || hadNote;
+					removedByConstraint = true;
 				} else if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
 					const removedTop = entry.paginator.removeTopLevelOrPureRenote
 						? entry.paginator.removeTopLevelOrPureRenote(note.id)
 						: Boolean(entry.paginator.removeItem(note.id));
 					const updatedNested = Boolean(entry.paginator.updateItem(note.id, () => note));
 					mutated = removedTop || updatedNested || hadNote;
+					removedByConstraint = removedTop;
 				} else {
 					mutated = Boolean(entry.paginator.updateItem(note.id, () => note)) || hadNote;
 				}
-				entry.persistSnapshotAfterMutation(mutated);
+				entry.persistSnapshotAfterMutation(mutated, { invalidateIfUnconfirmed: removedByConstraint });
 			}
 		};
 		this.onNoteStreamUpdatedBound = (payload) => {
@@ -1241,8 +1261,10 @@ export class TimelineCachePool {
 			for (const entry of this.entries.values()) {
 				const hadNote = entry.containsNoteId(id);
 				let mutated = false;
+				let removedByConstraint = false;
 				if (isPublicOnlySrc(entry.src) && visibility != null && visibility !== 'public') {
 					mutated = Boolean(entry.paginator.removeItem(id)) || hadNote;
+					removedByConstraint = true;
 				} else if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
 					const removedTop = entry.paginator.removeTopLevelOrPureRenote
 						? entry.paginator.removeTopLevelOrPureRenote(id)
@@ -1251,10 +1273,11 @@ export class TimelineCachePool {
 						? Boolean(entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload)))
 						: false;
 					mutated = removedTop || updatedNested || hadNote;
+					removedByConstraint = removedTop;
 				} else if (payload.updatedAt != null) {
 					mutated = Boolean(entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload))) || hadNote;
 				}
-				entry.persistSnapshotAfterMutation(mutated);
+				entry.persistSnapshotAfterMutation(mutated, { invalidateIfUnconfirmed: removedByConstraint });
 			}
 		};
 		this.onNoteDeletedBound = (noteId) => {
@@ -1263,7 +1286,7 @@ export class TimelineCachePool {
 			for (const entry of this.entries.values()) {
 				const hadNote = entry.containsNoteId(noteId);
 				const mutated = Boolean(entry.paginator.removeItem(noteId)) || hadNote;
-				entry.persistSnapshotAfterMutation(mutated);
+				entry.persistSnapshotAfterMutation(mutated, { invalidateIfUnconfirmed: true });
 			}
 		};
 		this.onNotePostedBound = () => {

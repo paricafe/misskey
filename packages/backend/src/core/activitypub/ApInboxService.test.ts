@@ -540,4 +540,51 @@ describe('collection item isolation and malformed Question validation', () => {
 		expect(sparseOutcome).toBe('ok: Question updated');
 		expect(updatePoll).toHaveBeenCalledWith({ noteId: 'n-poll-1' }, expect.objectContaining({ votes: [5] }));
 	});
+
+	test('skips anonymous inline items and Bull.UnrecoverableError items in a collection without dropping subsequent activities', async () => {
+		const actor = { uri: 'https://remote.example/users/alice', lastFetchedAt: new Date() } as MiRemoteUser;
+		const validDelete = {
+			id: 'https://remote.example/activities/delete-2',
+			type: 'Delete',
+			actor: actor.uri,
+			object: 'https://remote.example/notes/2',
+		};
+		const performOneActivity = vi.fn().mockResolvedValue('ok');
+		const service = Object.create(ApInboxService.prototype) as ApInboxService;
+		Object.assign(service, {
+			staleActorRefreshes: new Set<string>(),
+			utilityService: {
+				extractDbHost: (uri: string) => new URL(uri).hostname,
+			},
+			logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+			logWarn: vi.fn(),
+		});
+		Object.defineProperty(service, 'performOneActivity', { value: performOneActivity });
+		const resolver = {
+			getRecursionLimit: () => 256,
+			resolve: vi.fn(async (item: unknown) => {
+				if (item === 'https://remote.example/activities/conflict-1') {
+					throw new Bull.UnrecoverableError('duplicate actor uri registration');
+				}
+				return item;
+			}),
+		};
+
+		const outcome = await service.performActivity(
+			actor,
+			{
+				type: 'OrderedCollection',
+				orderedItems: [
+					{ type: 'Create', actor: actor.uri, object: { type: 'Note', content: 'missing id' } },
+					'https://remote.example/activities/conflict-1',
+					validDelete,
+				],
+			} as never,
+			resolver as never,
+		);
+
+		expect(performOneActivity).toHaveBeenCalledTimes(1);
+		expect(performOneActivity).toHaveBeenCalledWith(actor, validDelete, resolver);
+		expect(outcome).toContain('https://remote.example/activities/conflict-1: skip: duplicate actor uri registration');
+	});
 });

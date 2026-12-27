@@ -138,13 +138,20 @@ export class ApInboxService {
 				throw new Error(`skipping activity: collection would surpass recursion limit: ${this.utilityService.extractDbHost(actor.uri)}`);
 			}
 			for (const item of items) {
-				const itemId = getApId(item);
+				if (item == null || (typeof item !== 'string' && typeof item !== 'object')) {
+					this.logger.debug('skipping activity: activity id is null or mismatching');
+					continue;
+				}
+				let itemId = typeof item === 'string'
+					? item
+					: (typeof item.id === 'string' ? item.id : '<anonymous>');
 				try {
 					const act = await resolver.resolve(item);
-					if (act.id == null || this.utilityService.extractDbHost(act.id) !== this.utilityService.extractDbHost(actor.uri)) {
+					if (act?.id == null || typeof act.id !== 'string' || this.utilityService.extractDbHost(act.id) !== this.utilityService.extractDbHost(actor.uri)) {
 						this.logger.debug('skipping activity: activity id is null or mismatching');
 						continue;
 					}
+					itemId = act.id;
 					results.push([itemId, await this.performOneActivity(actor, act, resolver)]);
 				} catch (err) {
 					if (err instanceof IdentifiableError || err instanceof ApiError || err instanceof Bull.UnrecoverableError) {

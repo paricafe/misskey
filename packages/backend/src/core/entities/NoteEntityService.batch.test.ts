@@ -586,6 +586,13 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 				createdAt: '2026-12-26T10:00:00.000Z',
 				visibility: 'public',
 				text: 'remote quoted body',
+				hasPoll: true,
+				clippedCount: 3,
+				reactions: { '❤️': 1 },
+				reactionEmojis: { custom: 'https://other.example/custom.png' },
+				reactionCount: 1,
+				myReaction: '❤️',
+				reactionAndUserPairCache: ['u-reactor/❤️'],
 				user: { id: 'u-remote-2', host: 'other.example' },
 			},
 			threadRoot: {
@@ -594,6 +601,9 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 				createdAt: '2026-12-26T09:00:00.000Z',
 				visibility: 'public',
 				text: 'remote thread root body',
+				reactionAndUserPairCache: ['u-root-reactor/👍'],
+				reactions: { '👍': 1 },
+				reactionCount: 1,
 				user: { id: 'u-remote-3', host: 'root.example' },
 			},
 		};
@@ -604,13 +614,24 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		expect(visitorStreamed?.reply?.text).toBeNull();
 		expect(visitorStreamed?.renote?.isHidden).toBe(true);
 		expect(visitorStreamed?.renote?.text).toBeNull();
+		expect(visitorStreamed?.renote?.reactionAndUserPairCache).toBeUndefined();
+		expect(visitorStreamed?.renote?.reactions).toEqual({});
+		expect(visitorStreamed?.renote?.reactionEmojis).toEqual({});
+		expect(visitorStreamed?.renote?.reactionCount).toBe(0);
+		expect(visitorStreamed?.renote?.myReaction).toBeUndefined();
+		expect(visitorStreamed?.renote?.hasPoll).toBeUndefined();
+		expect(visitorStreamed?.renote?.clippedCount).toBeUndefined();
 		expect(visitorStreamed?.threadRoot?.isHidden).toBe(true);
 		expect(visitorStreamed?.threadRoot?.text).toBeNull();
+		expect(visitorStreamed?.threadRoot?.reactionAndUserPairCache).toBeUndefined();
+		expect(visitorStreamed?.threadRoot?.reactions).toEqual({});
+		expect(visitorStreamed?.threadRoot?.reactionCount).toBe(0);
 
 		const signedInStreamed = await hidingSvc.filter(localReplyWithRemoteContext as never, 'viewer');
 		expect(signedInStreamed?.reply?.isHidden).toBeUndefined();
 		expect(signedInStreamed?.reply?.text).toBe('remote parent body');
 		expect(signedInStreamed?.renote?.text).toBe('remote quoted body');
+		expect(signedInStreamed?.renote?.reactionAndUserPairCache).toEqual(['u-reactor/❤️']);
 		expect(signedInStreamed?.threadRoot?.text).toBe('remote thread root body');
 	});
 
@@ -670,7 +691,7 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		Object.assign(svc['meta'], { ugcVisibilityForVisitor: 'local' });
 		Object.assign(svc['idService'], { parse: () => ({ date: new Date(Date.now() - 60_000) }) });
 		cacheService.userBlockedCache.fetch.mockResolvedValue(new Set(['author-blocker']));
-		cacheService.userFollowingsCache.fetch.mockResolvedValue({});
+		cacheService.userFollowingsCache.fetch.mockResolvedValue({} as never);
 		Object.assign(svc['usersRepository'], {
 			find: vi.fn(async () => [
 				{ id: 'author-open', requireSigninToViewContents: false, makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: null },
@@ -697,7 +718,7 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		);
 		expect(fullTokenDiffs.map(d => d.id)).toEqual(['dm-1', 'remote-pub', 'signin-pub']);
 
-		cacheService.userFollowingsCache.fetch.mockResolvedValue({ 'author-downgrade': true });
+		cacheService.userFollowingsCache.fetch.mockResolvedValue({ 'author-downgrade': true } as never);
 		const followerDiffs = await svc.fetchDiffs(
 			['dm-1', 'spec-blocked', 'foll-blocked', 'remote-pub', 'signin-pub', 'downgraded-pub', 'hidden-pub'],
 			'viewer',

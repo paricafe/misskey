@@ -1689,6 +1689,7 @@ describe('Pakki Composer suite', () => {
 				} as unknown as Misskey.entities.Note;
 
 				let latest!: ReturnType<typeof usePakkiPostFormState>;
+
 				function Holder(props: Parameters<typeof usePakkiPostFormState>[0]) {
 					latest = usePakkiPostFormState(props, null);
 					return null;
@@ -1759,6 +1760,7 @@ describe('Pakki Composer suite', () => {
 				const preservedRaw = window.localStorage.getItem('drafts');
 
 				let latest!: ReturnType<typeof usePakkiPostFormState>;
+
 				function Holder(props: Parameters<typeof usePakkiPostFormState>[0]) {
 					latest = usePakkiPostFormState(props, null);
 					return null;

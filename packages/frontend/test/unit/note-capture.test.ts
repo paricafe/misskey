@@ -1432,6 +1432,46 @@ test('revalidateUnsubscribedNotes honors caller updatedAt baselines, deduplicate
 	await revalidateUnsubscribedNotes(['evicted-unchanged', 'evicted-edited'], baselines);
 	expect(showCalls).toEqual(['evicted-edited']);
 
+	const skewedNewerCopy = editableNote('skewed-renote-target', {
+		text: 'V2 from pure renote',
+		updatedAt: '2026-12-27T12:00:00.000Z',
+	});
+	const { capture: skewedMountedCapture } = mountCapture({ note: skewedNewerCopy });
+	const emittedUpdates: Misskey.entities.Note[] = [];
+	const onNoteUpdated = (updated: Misskey.entities.Note) => emittedUpdates.push(updated);
+	globalEvents.on('noteUpdated', onNoteUpdated);
+	try {
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint, params) => {
+			if (endpoint === 'notes/show-partial-bulk') {
+				return [
+					{
+						id: 'skewed-renote-target',
+						reactions: {},
+						reactionEmojis: {},
+						repliesCount: 0,
+						renoteCount: 1,
+						updatedAt: '2026-12-27T12:00:00.000Z',
+						hasPoll: false,
+						myReaction: null,
+					},
+				] as never;
+			}
+			if (endpoint === 'notes/show' && (params as { noteId: string }).noteId === 'skewed-renote-target') {
+				return skewedNewerCopy as never;
+			}
+			return undefined as never;
+		});
+		await revalidateUnsubscribedNotes(
+			['skewed-renote-target'],
+			new Map([['skewed-renote-target', null]]),
+			new Set(['skewed-renote-target']),
+		);
+		expect(emittedUpdates.map((n) => n.id)).toEqual(['skewed-renote-target']);
+	} finally {
+		globalEvents.off('noteUpdated', onNoteUpdated);
+		skewedMountedCapture.dispose();
+	}
+
 	const pollNote = editableNote('interleaved-poll-note', {
 		poll: {
 			multiple: true,

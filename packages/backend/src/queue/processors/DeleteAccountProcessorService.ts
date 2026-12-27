@@ -117,7 +117,10 @@ export class DeleteAccountProcessorService {
 
 				cursor = reactions.at(-1)?.id ?? null;
 
-				const notes = await this.notesRepository.findBy({ id: In(reactions.map(reaction => reaction.noteId)) });
+				const notes = await this.notesRepository.find({
+					where: { id: In(reactions.map(reaction => reaction.noteId)) },
+					relations: { user: true },
+				});
 				const noteById = new Map(notes.map(note => [note.id, note]));
 
 				for (const reaction of reactions) {

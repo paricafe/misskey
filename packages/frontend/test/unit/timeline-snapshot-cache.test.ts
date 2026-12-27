@@ -1975,5 +1975,44 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		} finally {
 			pool.disposeAll();
 		}
+
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'home',
+			filterSig: '1|0|0',
+			notes: [makeNote('cold-offline-1', { text: 'offline fallback note' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'cold-offline-1',
+			mfmAsts: [],
+		});
+		vi.mocked(misskeyApi).mockRejectedValue(new TypeError('Failed to fetch'));
+		const offlinePool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			offlinePool.setViewActive(true);
+			offlinePool.syncTabs(['home'], 'home', {
+				withRenotes: true,
+				withReplies: true,
+				withSensitive: true,
+				onlyFiles: false,
+			});
+			const offlineHome = offlinePool.setActive('home');
+			await vi.advanceTimersByTimeAsync(50);
+			expect(offlineHome.paginator.items.value.map((n) => n.id)).toEqual(['cold-offline-1']);
+			expect(offlineHome.paginator.error.value).toBe(false);
+
+			globalEvents.emit('noteDeleted', 'cold-offline-1');
+			await vi.advanceTimersByTimeAsync(50);
+			expect(offlineHome.paginator.items.value).toHaveLength(0);
+			expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		} finally {
+			offlinePool.disposeAll();
+		}
 	});
 });

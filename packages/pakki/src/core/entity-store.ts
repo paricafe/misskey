@@ -272,7 +272,43 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	const hasAuthoritativeDetail = visible.myReaction !== undefined
 		|| typeof visible.clippedCount === 'number';
 	const reconciledVisible = reconcileIncomingPollWithLocalVotes(note.id, visible);
-	touchMapEntry(rawServerNotesById, note.id, reconciledVisible);
+	const rawPrev = rawServerNotesById.get(note.id);
+	const preserveNewerRawEdit = rawPrev != null
+		&& !rawPrev.isHidden
+		&& !reconciledVisible.isHidden
+		&& rawPrev.updatedAt != null
+		&& (reconciledVisible.updatedAt == null || reconciledVisible.updatedAt < rawPrev.updatedAt);
+	const baseRawIncoming = rawPrev != null && !rawPrev.isHidden && !reconciledVisible.isHidden && !hasAuthoritativeDetail
+		? {
+			...reconciledVisible,
+			...(reconciledVisible.myReaction === undefined && rawPrev.myReaction !== undefined ? { myReaction: rawPrev.myReaction } : {}),
+			...(reconciledVisible.clippedCount === undefined && rawPrev.clippedCount !== undefined ? { clippedCount: rawPrev.clippedCount } : {}),
+			...(reconciledVisible.poll === undefined
+				&& rawPrev.poll !== undefined
+				&& (reconciledVisible.hasPoll === true || (reconciledVisible.hasPoll !== false && (reconciledVisible.updatedAt ?? null) === (rawPrev.updatedAt ?? null)))
+				? { poll: rawPrev.poll }
+				: {}),
+			...(reconciledVisible.reply === undefined && rawPrev.reply !== undefined ? { reply: rawPrev.reply && visiblePakkiNote(rawPrev.reply) } : {}),
+			...(reconciledVisible.renote === undefined && rawPrev.renote !== undefined ? { renote: (rawPrev.renote && visiblePakkiNote(rawPrev.renote)) ?? undefined } : {}),
+			...(reconciledVisible.threadRoot === undefined && rawPrev.threadRoot !== undefined ? { threadRoot: rawPrev.threadRoot && visiblePakkiNote(rawPrev.threadRoot) } : {}),
+		}
+		: reconciledVisible;
+	const nextRawVisible = preserveNewerRawEdit
+		? {
+			...baseRawIncoming,
+			updatedAt: rawPrev.updatedAt,
+			visibility: rawPrev.visibility,
+			text: rawPrev.text,
+			cw: rawPrev.cw,
+			files: rawPrev.files,
+			fileIds: rawPrev.fileIds,
+			tags: rawPrev.tags,
+			emojis: rawPrev.emojis,
+			hasPoll: rawPrev.hasPoll,
+			...(rawPrev.poll !== undefined ? { poll: rawPrev.poll } : {}),
+		}
+		: baseRawIncoming;
+	touchMapEntry(rawServerNotesById, note.id, nextRawVisible);
 	evictOldestUnpinned(rawServerNotesById, PAKKI_MAX_CACHED_NOTES, new Map());
 	if (!pending && !reconciledVisible.isHidden && hasAuthoritativeDetail) {
 		recordPakkiConfirmedNoteReaction(note.id, reconciledVisible.myReaction ?? null);
@@ -303,7 +339,11 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 			...effectiveVisible,
 			...(effectiveVisible.myReaction === undefined && prev.myReaction !== undefined ? { myReaction: prev.myReaction } : {}),
 			...(effectiveVisible.clippedCount === undefined && prev.clippedCount !== undefined ? { clippedCount: prev.clippedCount } : {}),
-			...(effectiveVisible.poll === undefined && prev.poll !== undefined ? { poll: prev.poll } : {}),
+			...(effectiveVisible.poll === undefined
+				&& prev.poll !== undefined
+				&& (effectiveVisible.hasPoll === true || (effectiveVisible.hasPoll !== false && (effectiveVisible.updatedAt ?? null) === (prev.updatedAt ?? null)))
+				? { poll: prev.poll }
+				: {}),
 			...(effectiveVisible.reply === undefined && prev.reply !== undefined ? { reply: prev.reply && visiblePakkiNote(prev.reply) } : {}),
 			...(effectiveVisible.renote === undefined && prev.renote !== undefined ? { renote: (prev.renote && visiblePakkiNote(prev.renote)) ?? undefined } : {}),
 			...(effectiveVisible.threadRoot === undefined && prev.threadRoot !== undefined ? { threadRoot: prev.threadRoot && visiblePakkiNote(prev.threadRoot) } : {}),

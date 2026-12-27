@@ -320,4 +320,56 @@ describe('ReactionService conditional writes', () => {
 			expect.objectContaining({ userId: 'actor', reaction: '❤' }),
 		);
 	});
+
+	test('resolves author policy once before writes on replacement and skips lookup when note.user is preloaded', async () => {
+		const { service, repository, buffering } = createService('👍');
+		const txRepo = {
+			query: vi.fn().mockResolvedValue(undefined),
+			findOneBy: vi.fn().mockResolvedValue({ id: 'original-reaction', noteId: 'note', userId: 'actor', reaction: '👍' }),
+			delete: vi.fn().mockResolvedValue({ affected: 1 }),
+			insert: vi.fn().mockResolvedValue({}),
+		};
+		Object.assign(repository, {
+			manager: {
+				transaction: vi.fn(async (cb: (em: { getRepository: () => typeof txRepo }) => Promise<unknown>) =>
+					cb({ getRepository: () => txRepo })),
+			},
+		});
+		const findOne = vi.fn().mockRejectedValueOnce(new Error('transient author lookup failure'));
+		Object.assign(service, { usersRepository: { findOne } });
+
+		await expect(service.create(actor, note, '❤')).rejects.toThrow('transient author lookup failure');
+		expect(txRepo.delete).not.toHaveBeenCalled();
+		expect(txRepo.insert).not.toHaveBeenCalled();
+		expect(buffering.delete).not.toHaveBeenCalled();
+		expect(buffering.create).not.toHaveBeenCalled();
+
+		findOne.mockResolvedValue({
+			id: 'author',
+			requireSigninToViewContents: false,
+			makeNotesFollowersOnlyBefore: null,
+			makeNotesHiddenBefore: null,
+		});
+		await service.create(actor, note, '❤');
+		expect(findOne).toHaveBeenCalledTimes(2);
+		expect(txRepo.delete).toHaveBeenCalledWith('original-reaction');
+		expect(txRepo.insert).toHaveBeenCalledOnce();
+		expect(buffering.delete).toHaveBeenCalledWith('note', 'actor', '👍');
+		expect(buffering.create).toHaveBeenCalledWith('note', 'actor', '❤');
+
+		findOne.mockClear();
+		await service.removeReaction(
+			{ id: 'original-reaction', noteId: 'note', userId: 'actor', reaction: '❤' } as never,
+			{
+				...(note as Record<string, unknown>),
+				user: {
+					id: 'author',
+					requireSigninToViewContents: true,
+					makeNotesFollowersOnlyBefore: null,
+					makeNotesHiddenBefore: null,
+				},
+			} as never,
+		);
+		expect(findOne).not.toHaveBeenCalled();
+	});
 });

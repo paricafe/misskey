@@ -461,6 +461,7 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 export async function revalidateUnsubscribedNotes(
 	noteIds: readonly string[],
 	knownUpdatedAtById?: ReadonlyMap<string, string | null | undefined>,
+	versionSkewIds?: ReadonlySet<string>,
 ): Promise<void> {
 	if (!$i || !store.s.realtimeMode || noteIds.length === 0) return;
 	const expectedAccountId = $i.id;
@@ -511,15 +512,16 @@ export async function revalidateUnsubscribedNotes(
 					renoteCount: item.renoteCount,
 				};
 				const entries = liveCaptures.get(item.id);
+				const hasVersionSkew = versionSkewIds?.has(item.id) === true;
 				const callerUpdatedAt = knownUpdatedAtById?.get(item.id) ?? null;
 				const snapshotUpdatedAt = getRecentCaptureSnapshot(item.id)?.editedNote?.updatedAt ?? null;
 				let knownUpdatedAt: string | null = callerUpdatedAt;
-				if (snapshotUpdatedAt != null && (knownUpdatedAt == null || snapshotUpdatedAt > knownUpdatedAt)) {
+				if (!hasVersionSkew && snapshotUpdatedAt != null && (knownUpdatedAt == null || snapshotUpdatedAt > knownUpdatedAt)) {
 					knownUpdatedAt = snapshotUpdatedAt;
 				}
 				if (entries && entries.size > 0) {
 					for (const entry of entries) {
-						if (entry.knownUpdatedAt != null && (knownUpdatedAt == null || entry.knownUpdatedAt > knownUpdatedAt)) {
+						if (!hasVersionSkew && entry.knownUpdatedAt != null && (knownUpdatedAt == null || entry.knownUpdatedAt > knownUpdatedAt)) {
 							knownUpdatedAt = entry.knownUpdatedAt;
 						}
 						applyNoteCaptureDiff(entry.$note, diff, { preserveReactions });
@@ -561,7 +563,7 @@ export async function revalidateUnsubscribedNotes(
 						renoteCount: diff.renoteCount,
 					});
 				}
-				const wasEdited = rawPartial.updatedAt != null && (knownUpdatedAt == null || rawPartial.updatedAt > knownUpdatedAt);
+				const wasEdited = rawPartial.updatedAt != null && (hasVersionSkew || knownUpdatedAt == null || rawPartial.updatedAt > knownUpdatedAt);
 				if (wasEdited) {
 					editedRefreshIds.add(item.id);
 				}

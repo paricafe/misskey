@@ -157,6 +157,7 @@ export class ReactionService {
 		}
 
 		const reaction = await this.resolveReaction(user, note, _reaction);
+		const streamNote = await this.prepareStreamNote(note);
 		const record: MiNoteReaction = { id: this.idService.gen(), noteId: note.id, userId: user.id, reaction };
 
 		if (typeof this.noteReactionsRepository.manager?.transaction === 'function') {
@@ -176,7 +177,7 @@ export class ReactionService {
 				return null;
 			});
 			if (replaced != null) {
-				await this.applyRemovedReaction(replaced, note);
+				await this.applyRemovedReaction(replaced, note, streamNote);
 				await this.deliverUndoIfLocal(user, replaced, note);
 			}
 		} else {
@@ -186,7 +187,7 @@ export class ReactionService {
 				if (!isDuplicateKeyValueError(e)) throw e;
 				const exists = await this.noteReactionsRepository.findOneByOrFail({ noteId: note.id, userId: user.id });
 				if (exists.reaction !== reaction && options.replaceExisting !== false) {
-					await this.deleteLocked(user, note);
+					await this.deleteLocked(user, note, undefined, streamNote);
 					await this.noteReactionsRepository.insert(record);
 				} else {
 					throw new IdentifiableError('51c42bb4-931a-456b-bff7-e5a8a70dd298');
@@ -227,7 +228,6 @@ export class ReactionService {
 			: decoded.host == null ? (await this.customEmojiService.localEmojisCache.fetch()).get(decoded.name)
 				: await this.emojisRepository.findOne({ where: { name: decoded.name, host: decoded.host } });
 
-		const streamNote = await this.prepareStreamNote(note);
 		this.globalEventService.publishNoteStream(streamNote, 'reacted', {
 			reaction: decoded.reaction,
 			emoji: customEmoji != null ? { name: customEmoji.host ? `${customEmoji.name}@${customEmoji.host}` : `${customEmoji.name}@.`, url: customEmoji.publicUrl || customEmoji.originalUrl } : null,
@@ -255,9 +255,14 @@ export class ReactionService {
 		return this.runSerialized(note.id, user.id, () => this.deleteLocked(user, note, expectedReaction));
 	}
 
-	private async deleteLocked(user: ReactionUser, note: MiNote, expectedReaction?: string) {
+	private async deleteLocked(
+		user: ReactionUser,
+		note: MiNote,
+		expectedReaction?: string,
+		preloadedStreamNote?: MiNote & { createdAt?: string },
+	) {
 		const exist = await this.noteReactionsRepository.findOneBy({ noteId: note.id, userId: user.id });
-		if (exist == null || (expectedReaction != null && exist.reaction !== expectedReaction) || !(await this.removeReaction(exist, note))) {
+		if (exist == null || (expectedReaction != null && exist.reaction !== expectedReaction) || !(await this.removeReaction(exist, note, preloadedStreamNote))) {
 			throw new IdentifiableError('60527ec9-b4cb-4a88-a6bd-32d3ad26817d', 'not reacted');
 		}
 		await this.deliverUndoIfLocal(user, exist, note);
@@ -270,7 +275,12 @@ export class ReactionService {
 		}
 	}
 
-	private async applyRemovedReaction(reaction: MiNoteReaction, note: MiNote): Promise<void> {
+	private async applyRemovedReaction(
+		reaction: MiNoteReaction,
+		note: MiNote,
+		preloadedStreamNote?: MiNote & { createdAt?: string },
+	): Promise<void> {
+		const streamNote = preloadedStreamNote ?? await this.prepareStreamNote(note);
 		if (this.meta.enableReactionsBuffering) {
 			await this.reactionsBufferingService.delete(note.id, reaction.userId, reaction.reaction);
 		} else {
@@ -283,7 +293,6 @@ export class ReactionService {
 				.setParameters({ reaction: reaction.reaction, pair: `${reaction.userId}/${reaction.reaction}` })
 				.execute();
 		}
-		const streamNote = await this.prepareStreamNote(note);
 		this.globalEventService.publishNoteStream(streamNote, 'unreacted', { reaction: this.decodeReaction(reaction.reaction).reaction, userId: reaction.userId });
 	}
 
@@ -307,10 +316,15 @@ export class ReactionService {
 	}
 
 	@bindThis
-	public async removeReaction(reaction: MiNoteReaction, note: MiNote): Promise<boolean> {
+	public async removeReaction(
+		reaction: MiNoteReaction,
+		note: MiNote,
+		preloadedStreamNote?: MiNote & { createdAt?: string },
+	): Promise<boolean> {
+		const streamNote = preloadedStreamNote ?? await this.prepareStreamNote(note);
 		const result = await this.noteReactionsRepository.delete(reaction.id);
 		if (result.affected !== 1) return false;
-		await this.applyRemovedReaction(reaction, note);
+		await this.applyRemovedReaction(reaction, note, streamNote);
 		return true;
 	}
 

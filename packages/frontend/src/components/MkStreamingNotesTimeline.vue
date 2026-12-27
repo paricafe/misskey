@@ -285,41 +285,69 @@ watch(isPanelVisible, (visible, wasVisible) => {
 	if (!$i || !store.s.realtimeMode) return;
 	const ids: string[] = [];
 	const seen = new Set<string>();
-	const knownUpdatedAtById = new Map<string, string | null>();
-	const recordKnownUpdatedAt = (target: Misskey.entities.Note) => {
+	const minUpdatedAtById = new Map<string, string | null>();
+	const maxUpdatedAtById = new Map<string, string | null>();
+	const recordKnownUpdatedAt = (target: Misskey.entities.Note | null | undefined) => {
+		if (!target?.id || target.isHidden) return;
 		const next = target.updatedAt ?? null;
-		const prev = knownUpdatedAtById.get(target.id);
-		if (prev === undefined || (next != null && (prev == null || next > prev))) {
-			knownUpdatedAtById.set(target.id, next);
+		if (!minUpdatedAtById.has(target.id)) {
+			minUpdatedAtById.set(target.id, next);
+		} else {
+			const prevMin = minUpdatedAtById.get(target.id) ?? null;
+			if ((next == null && prevMin != null) || (next != null && prevMin != null && next < prevMin)) {
+				minUpdatedAtById.set(target.id, next);
+			}
 		}
-	};
-	const pushNoteIds = (note: Misskey.entities.Note | null | undefined) => {
-		if (!note?.id) return;
-		recordKnownUpdatedAt(note);
-		if (!seen.has(note.id)) {
-			seen.add(note.id);
-			ids.push(note.id);
-		}
-		if (!note.isHidden && Misskey.note.isPureRenote(note) && note.renote?.id) {
-			recordKnownUpdatedAt(note.renote);
-			if (!seen.has(note.renote.id)) {
-				seen.add(note.renote.id);
-				ids.push(note.renote.id);
+		if (!maxUpdatedAtById.has(target.id)) {
+			maxUpdatedAtById.set(target.id, next);
+		} else {
+			const prevMax = maxUpdatedAtById.get(target.id) ?? null;
+			if ((next != null && prevMax == null) || (next != null && prevMax != null && next > prevMax)) {
+				maxUpdatedAtById.set(target.id, next);
 			}
 		}
 	};
+	const recordTreeUpdatedAt = (note: Misskey.entities.Note | null | undefined) => {
+		if (!note?.id) return;
+		recordKnownUpdatedAt(note);
+		recordKnownUpdatedAt(note.renote);
+		recordKnownUpdatedAt(note.reply);
+		recordKnownUpdatedAt(note.threadRoot);
+	};
+	const pushNoteIds = (note: Misskey.entities.Note | null | undefined) => {
+		if (!note?.id) return;
+		recordTreeUpdatedAt(note);
+		if (!seen.has(note.id) && ids.length < 100) {
+			seen.add(note.id);
+			ids.push(note.id);
+		}
+		if (!note.isHidden && Misskey.note.isPureRenote(note) && note.renote?.id && !seen.has(note.renote.id) && ids.length < 100) {
+			seen.add(note.renote.id);
+			ids.push(note.renote.id);
+		}
+	};
 	for (const state of noteViewStateCache.prioritizedStates()) {
-		pushNoteIds(state.note);
-		if (ids.length >= 100) break;
+		if (ids.length < 100) {
+			pushNoteIds(state.note);
+		} else {
+			recordTreeUpdatedAt(state.note);
+		}
 	}
-	if (ids.length < 100) {
-		for (const item of virtualItems.value) {
+	for (const item of virtualItems.value) {
+		if (ids.length < 100) {
 			pushNoteIds(item);
-			if (ids.length >= 100) break;
+		} else {
+			recordTreeUpdatedAt(item);
 		}
 	}
 	if (ids.length > 0) {
-		void revalidateUnsubscribedNotes(ids, knownUpdatedAtById);
+		const versionSkewIds = new Set<string>();
+		for (const id of ids) {
+			if ((minUpdatedAtById.get(id) ?? null) !== (maxUpdatedAtById.get(id) ?? null)) {
+				versionSkewIds.add(id);
+			}
+		}
+		void revalidateUnsubscribedNotes(ids, minUpdatedAtById, versionSkewIds);
 	}
 });
 

@@ -874,7 +874,23 @@ function TimelinePane({
 	const [initial, setInitial] = useState(() => {
 		const saved = savedFeeds?.get(reloadKey) ?? null;
 		if (!saved || (saved.cacheVersion != null && saved.cacheVersion !== cacheVersion)) return null;
-		const restore = (items: Misskey.entities.Note[]) => items.map(item => getPakkiNote(item.id) ?? item);
+		const restoreNote = (item: Misskey.entities.Note, depth = 0): Misskey.entities.Note => {
+			const base = visiblePakkiNote(getPakkiNote(item.id) ?? item) ?? item;
+			if (depth >= 2) return base;
+			const nextReply = base.reply ? restoreNote(base.reply, depth + 1) : base.reply;
+			const nextRenote = base.renote ? restoreNote(base.renote, depth + 1) : base.renote;
+			const nextThreadRoot = base.threadRoot ? restoreNote(base.threadRoot, depth + 1) : base.threadRoot;
+			if (nextReply === base.reply && nextRenote === base.renote && nextThreadRoot === base.threadRoot) {
+				return base;
+			}
+			return {
+				...base,
+				...(nextReply !== base.reply ? { reply: nextReply } : {}),
+				...(nextRenote !== base.renote ? { renote: nextRenote } : {}),
+				...(nextThreadRoot !== base.threadRoot ? { threadRoot: nextThreadRoot } : {}),
+			};
+		};
+		const restore = (items: Misskey.entities.Note[]) => items.map(item => restoreNote(item));
 		// Only restore the pagination cursor when returning to the same reading position.
 		if (saved.history !== historyKey()) {
 			return { preview: visiblePageItems(restore(saved.page.items.slice(0, FIRST_FETCH_LIMIT))) };

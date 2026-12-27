@@ -2364,6 +2364,26 @@ describe('PakkiTimelinePage component behavior', () => {
 			expect(savedHome?.confirmedScope).toMatchObject({ accountId: 'me-1' });
 
 			act(() => {
+				ingestPakkiNotes([makeNote({
+					id: 'n-root',
+					text: 'Edited thread root while away',
+					updatedAt: '2026-12-27T16:00:00.000Z',
+				})]);
+			});
+
+			act(() => {
+				root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
+			});
+			await flushMicrotasks();
+
+			act(() => {
+				root.render(null);
+			});
+			await flushMicrotasks();
+			const refreshedSavedHome = [...savedFeeds.entries()].find(([key]) => key.startsWith('home|'))?.[1];
+			expect(refreshedSavedHome?.page.items[1]?.threadRoot?.text).toBe('Edited thread root while away');
+
+			act(() => {
 				root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
 			});
 			await flushMicrotasks();

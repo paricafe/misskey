@@ -622,6 +622,38 @@ describe('Pakki timeline snapshot support', () => {
 		});
 		expect(getPakkiHydratedRawServerNote(parentQuote)?.renote?.text).toBe('Child v2');
 
+		const rootPollFull = makeNote('root-poll-full', {
+			text: 'Root with poll',
+			hasPoll: true,
+			myReaction: '👍',
+			clippedCount: 2,
+			poll: {
+				expiresAt: null,
+				multiple: false,
+				choices: [{ text: 'Keep me', votes: 3, isVoted: true }],
+			},
+		});
+		ingestPakkiNotes([rootPollFull]);
+		const secondReplyWithSummaryRoot = makeNote('second-reply-summary', {
+			text: 'Second reply',
+			replyId: 'mid-reply-1',
+			threadId: 'root-poll-full',
+			threadRoot: makeNote('root-poll-full', {
+				text: 'Root with poll',
+				hasPoll: true,
+				poll: undefined,
+				myReaction: undefined,
+				clippedCount: undefined,
+			}),
+		});
+		ingestPakkiNotes([secondReplyWithSummaryRoot]);
+		expect(getPakkiHydratedRawServerNote(rootPollFull)?.poll?.choices[0]).toEqual({
+			text: 'Keep me',
+			votes: 3,
+			isVoted: true,
+		});
+		expect(getPakkiHydratedRawServerNote(rootPollFull)?.myReaction).toBe('👍');
+
 		applyNoteUpdatedEvent({
 			id: 'child-1',
 			type: 'deleted',
