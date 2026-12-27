@@ -1,0 +1,265 @@
+packages/backend/src/server/web/HtmlTemplateService.ts
+  40348c8e997c5487 28-51,89-90,111,312-376,381,390,395-406,408,411,413-414
+packages/frontend/src/components/MkTl.vue
+  40348c8e997c5487 43
+packages/frontend/src/theme.ts
+  40348c8e997c5487 14-15,21-34,112,216-221
+packages/frontend/src/components/MkStreamingNotesTimeline.vue
+  40348c8e997c5487 644
+packages/frontend-shared/js/telemetry/index.ts
+  40348c8e997c5487 50,213-226,230-235,264-270,275,281
+packages/frontend/src/components/MkNoteEditHistoryDialog.vue
+  40348c8e997c5487 150
+packages/frontend/src/widgets/server-metric/net.vue
+  40348c8e997c5487 115
+packages/frontend/src/utility/timeline-cache.ts
+  40348c8e997c5487 878
+packages/frontend/test/unit/signout.test.ts
+  40348c8e997c5487 12,21,29
+packages/frontend/src/instance.ts
+  40348c8e997c5487 9-25,67-73,112-115
+packages/frontend/src/widgets/server-metric/cpu-mem.vue
+  40348c8e997c5487 141
+packages/frontend/src/local-storage.ts
+  40348c8e997c5487 56-103,109-126,141-142
+packages/frontend-shared/js/store-boot-errors.ts
+  40348c8e997c5487 11-14
+packages/frontend/src/components/MkPostForm.vue
+  40348c8e997c5487 185-190,1166,1194-1212,1219-1220,1476,1842
+packages/frontend/src/utility/unified-chat.ts
+  40348c8e997c5487 555
+packages/frontend/test/unit/post-form-draft-storage.test.ts
+  40348c8e997c5487 1-110
+packages/frontend/src/components/MkSuperMenu.vue
+  40348c8e997c5487 164
+packages/sw/src/scripts/navigation-shell.ts
+  40348c8e997c5487 233-238
+packages/frontend/src/utility/hotkey.ts
+  40348c8e997c5487 76
+packages/frontend/src/pages/chat/room.vue
+  40348c8e997c5487 559-566,572,580,600,611,623,625
+packages/sw/src/sw.ts
+  40348c8e997c5487 30,49,297-299,378-380,652-659,662,679-681,683-690,692,697,699
+packages/frontend/src/pages/user/index.vue
+  40348c8e997c5487 207-215
+packages/frontend/src/utility/post-form-draft-storage.ts
+  40348c8e997c5487 1-150
+packages/pakki/src/drive/use-pakki-drive-state.ts
+  40348c8e997c5487 236
+packages/frontend/src/components/MkStreamingNotificationsTimeline.vue
+  40348c8e997c5487 374
+packages/frontend/test/unit/idb-proxy.test.ts
+  40348c8e997c5487 113-156
+packages/frontend/src/utility/paginator.ts
+  40348c8e997c5487 967,1047,1052
+packages/frontend/test/unit/sw-instant-app-shell.test.ts
+  40348c8e997c5487 978-1034
+packages/frontend/public/loader/boot.js
+  40348c8e997c5487 86-91,93,105-114,123,154,164-185,187-196,457,493-495,534,538,552-610,615,621-624,629-651,658
+packages/backend/src/server/api/note-detail.test.ts
+  40348c8e997c5487 139
+packages/frontend/src/utility/idb-proxy.ts
+  40348c8e997c5487 15-16,19-20,22,26,31-35,38-45,53-55,61-63,65,68-71,83-86,88,91,98-100,102,111,116-128,131-132,142-172,174-175,187,202
+packages/backend/src/server/web/HtmlTemplateService.test.ts
+  40348c8e997c5487 608-694
+packages/frontend/src/components/MkAutocomplete.vue
+  40348c8e997c5487 228
+packages/frontend/test/setup.unit.ts
+  40348c8e997c5487 19-24
+packages/frontend/test/unit/boot-loader.test.ts
+  40348c8e997c5487 75-76,473-604
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "ae2a1aea3ae2228ff13ccac94d418f9a4ec9ddf0",
+  "prompts": {
+    "40348c8e997c5487": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b664-c8a0-7253-8bf8-ff2f0014ffc6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1315,
+      "total_deletions": 248,
+      "accepted_lines": 1216,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/utility/post-form-draft-storage.ts": {
+          "additions": 157,
+          "deletions": 7,
+          "accepted_lines": 150
+        },
+        "packages/frontend/src/components/MkTl.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/post-form-draft-storage.test.ts": {
+          "additions": 110,
+          "accepted_lines": 110
+        },
+        "packages/pakki/src/drive/use-pakki-drive-state.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/instance.ts": {
+          "additions": 28,
+          "deletions": 10,
+          "accepted_lines": 28
+        },
+        "packages/frontend/src/pages/chat/room.vue": {
+          "additions": 14,
+          "deletions": 6,
+          "accepted_lines": 14
+        },
+        "packages/frontend/test/unit/idb-proxy.test.ts": {
+          "additions": 48,
+          "deletions": 4,
+          "accepted_lines": 44
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/note-detail.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/local-storage.ts": {
+          "additions": 69,
+          "deletions": 1,
+          "accepted_lines": 69
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/theme.ts": {
+          "additions": 28,
+          "deletions": 12,
+          "accepted_lines": 28
+        },
+        "packages/frontend/src/components/MkNoteEditHistoryDialog.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 51,
+          "deletions": 26,
+          "accepted_lines": 34
+        },
+        "packages/frontend/src/widgets/server-metric/cpu-mem.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 149,
+          "deletions": 10,
+          "accepted_lines": 149
+        },
+        "packages/frontend/src/utility/hotkey.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/unified-chat.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.ts": {
+          "additions": 129,
+          "deletions": 25,
+          "accepted_lines": 110
+        },
+        "packages/frontend/src/utility/idb-proxy.ts": {
+          "additions": 99,
+          "deletions": 20,
+          "accepted_lines": 97
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 136,
+          "deletions": 1,
+          "accepted_lines": 135
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 62,
+          "deletions": 6,
+          "accepted_lines": 57
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/unit/signout.test.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 30,
+          "deletions": 47,
+          "accepted_lines": 30
+        },
+        "packages/frontend/test/setup.unit.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 131,
+          "deletions": 44,
+          "accepted_lines": 87
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 30,
+          "deletions": 2,
+          "accepted_lines": 30
+        },
+        "packages/frontend/src/pages/user/index.vue": {
+          "additions": 9,
+          "deletions": 9,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/widgets/server-metric/net.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkSuperMenu.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/store-boot-errors.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        }
+      }
+    }
+  }
+}
