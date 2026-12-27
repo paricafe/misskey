@@ -5,7 +5,9 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { pakkiApi } from '../core/api-client.js';
+import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
+import { pakkiToast } from '../overlays/PakkiOverlayHost.js';
 import { savePostFormServerDraft } from './post-form-submit.js';
 import type { MutableRefObject } from 'react';
 import type * as Misskey from 'misskey-js';
@@ -57,13 +59,62 @@ export function normalizeRestoredChannelState(
 	};
 }
 
+function compactPakkiDraftDriveFile(file: Misskey.entities.DriveFile): Misskey.entities.DriveFile {
+	if (!file || typeof file !== 'object') return file;
+	return {
+		...file,
+		user: null,
+		folder: null,
+	};
+}
+
+function compactPakkiStoredDrafts(source: PakkiStoredDrafts): PakkiStoredDrafts {
+	const next: PakkiStoredDrafts = {};
+	for (const [k, entry] of Object.entries(source)) {
+		if (entry != null && typeof entry === 'object' && entry.data != null && typeof entry.data === 'object') {
+			next[k] = {
+				updatedAt: entry.updatedAt,
+				data: {
+					...entry.data,
+					files: Array.isArray(entry.data.files) ? entry.data.files.filter(Boolean).map(compactPakkiDraftDriveFile) : [],
+				},
+			};
+		} else {
+			next[k] = entry;
+		}
+	}
+	return next;
+}
+
 export function readStoredPostFormDraftData(
 	skipLocalDraft: boolean,
 	draftKey: string,
 ): PakkiStoredDrafts[string]['data'] | null {
 	if (skipLocalDraft) return null;
-	const drafts = pakkiStorage.getJson<PakkiStoredDrafts>('drafts');
-	return drafts?.[draftKey]?.data ?? null;
+	const raw = pakkiStorage.getItem('drafts');
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw);
+		if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+			const entry = (parsed as PakkiStoredDrafts)[draftKey];
+			return entry && typeof entry === 'object' && entry.data && typeof entry.data === 'object' ? entry.data : null;
+		}
+	} catch {
+	}
+	return null;
+}
+
+function readExistingPakkiStoredDrafts(): PakkiStoredDrafts {
+	const raw = pakkiStorage.getItem('drafts');
+	if (!raw) return {};
+	try {
+		const parsed = JSON.parse(raw);
+		if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+			return parsed as PakkiStoredDrafts;
+		}
+	} catch {
+	}
+	return {};
 }
 
 export function usePakkiPostFormDrafts(params: {
@@ -86,6 +137,7 @@ export function usePakkiPostFormDrafts(params: {
 	const draftSaveTimerRef = useRef<number | null>(null);
 	const canWatchDraftRef = useRef(false);
 	const unresolvedVisibleUserIdsRef = useRef<string[]>([]);
+	const draftQuotaNotifiedRef = useRef(false);
 
 	const cancelScheduledDraftSave = useCallback(() => {
 		if (draftSaveTimerRef.current != null && typeof window !== 'undefined') {
@@ -103,7 +155,7 @@ export function usePakkiPostFormDrafts(params: {
 		const visibleUserIds = s.visibleUsers.length > 0
 			? s.visibleUsers.map((u) => u.id)
 			: (s.visibility === 'specified' ? unresolvedVisibleUserIdsRef.current : []);
-		const draftsData = pakkiStorage.getJson<PakkiStoredDrafts>('drafts') ?? {};
+		const draftsData = compactPakkiStoredDrafts(readExistingPakkiStoredDrafts());
 		draftsData[s.draftKey] = {
 			updatedAt: new Date().toISOString(),
 			data: {
@@ -112,7 +164,7 @@ export function usePakkiPostFormDrafts(params: {
 				cw: s.cw,
 				visibility: s.visibility,
 				localOnly: s.localOnly,
-				files: s.files,
+				files: Array.isArray(s.files) ? s.files.filter(Boolean).map(compactPakkiDraftDriveFile) : [],
 				poll: s.poll,
 				...(visibleUserIds.length > 0 ? { visibleUserIds } : {}),
 				quoteId: s.quoteId,
@@ -120,7 +172,13 @@ export function usePakkiPostFormDrafts(params: {
 				scheduledAt: s.scheduledAt,
 			},
 		};
-		pakkiStorage.setJson('drafts', draftsData);
+		const result = pakkiStorage.trySetJsonWithEviction('drafts', draftsData);
+		if (result.ok) {
+			draftQuotaNotifiedRef.current = false;
+		} else if (result.quotaExceeded && !draftQuotaNotifiedRef.current) {
+			draftQuotaNotifiedRef.current = true;
+			pakkiToast(pakkiI18n.ts._drafts.cannotCreateDraftAnymore ?? pakkiI18n.ts._drafts.cannotCreateDraft);
+		}
 	}, [latestStateRef, skipLocalDraft]);
 
 	const flushDraftSave = useCallback(() => {
@@ -132,10 +190,12 @@ export function usePakkiPostFormDrafts(params: {
 	const deleteDraft = useCallback(() => {
 		cancelScheduledDraftSave();
 		unresolvedVisibleUserIdsRef.current = [];
+		draftQuotaNotifiedRef.current = false;
 		if (skipLocalDraft) return;
-		const draftsData = pakkiStorage.getJson<PakkiStoredDrafts>('drafts') ?? {};
+		const draftsData = readExistingPakkiStoredDrafts();
+		if (!(latestStateRef.current.draftKey in draftsData)) return;
 		delete draftsData[latestStateRef.current.draftKey];
-		pakkiStorage.setJson('drafts', draftsData);
+		pakkiStorage.trySetJsonWithEviction('drafts', compactPakkiStoredDrafts(draftsData));
 	}, [cancelScheduledDraftSave, latestStateRef, skipLocalDraft]);
 
 	useEffect(() => {

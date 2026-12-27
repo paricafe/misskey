@@ -1734,6 +1734,58 @@ describe('Pakki Composer suite', () => {
 				vi.useRealTimers();
 			}
 		});
+
+		it('evicts expendable caches on draft save and notifies without deleting existing drafts when quota remains full', async () => {
+			vi.useFakeTimers();
+			try {
+				window.localStorage.setItem('idbfallback::emojis', 'x'.repeat(2000));
+				pakkiStorage.setJson('drafts', {
+					'reply:alice:existing': {
+						updatedAt: '2026-12-26T00:00:00.000Z',
+						data: {
+							text: 'Existing important draft',
+							useCw: false,
+							cw: null,
+							visibility: 'public',
+							localOnly: false,
+							files: [],
+							poll: null,
+							quoteId: null,
+							reactionAcceptance: null,
+							scheduledAt: null,
+						},
+					},
+				});
+				const preservedRaw = window.localStorage.getItem('drafts');
+
+				let latest!: ReturnType<typeof usePakkiPostFormState>;
+				function Holder(props: Parameters<typeof usePakkiPostFormState>[0]) {
+					latest = usePakkiPostFormState(props, null);
+					return null;
+				}
+
+				const setItemSpy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+					throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+				});
+
+				await act(async () => {
+					setPakkiPostFormRuntime({ currentUser: createMockUser({ id: 'alice', username: 'alice', name: 'Alice' }) });
+					root.render(h(Holder, { autofocus: false }));
+				});
+				await act(async () => { latest.setText('New draft while full'); });
+				await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+				expect(window.localStorage.getItem('idbfallback::emojis')).toBeNull();
+				expect(window.localStorage.getItem('drafts')).toBe(preservedRaw);
+				expect(latest.text).toBe('New draft while full');
+				expect(window.document.body.textContent).toContain('Cannot create any more drafts');
+
+				setItemSpy.mockRestore();
+				await act(async () => { root.render(null); });
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 
 	describe('PakkiPostForm, PakkiPostFormDialog & pakkiPost', () => {

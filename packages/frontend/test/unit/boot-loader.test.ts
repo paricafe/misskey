@@ -581,6 +581,82 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		}
 	});
 
+	test('retries and injects <style> for multiple late-failing stylesheets after 8s fallback mount without reloading', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.includes('/vite/assets/late-a.css?retry=')) {
+				return new Response('.late-a { color: coral; }', {
+					status: 200,
+					headers: { 'Content-Type': 'text/css; charset=utf-8' },
+				});
+			}
+			if (url.includes('/vite/assets/late-b.css?retry=')) {
+				return new Response('.late-b { display: flex; }', {
+					status: 200,
+					headers: { 'Content-Type': 'text/css; charset=utf-8' },
+				});
+			}
+			return new Response(JSON.stringify({ version: '2026.12.0-pari.99' }), {
+				status: 200,
+				headers: { 'Content-Type': 'application/json' },
+			});
+		});
+
+		const origCreateElement = document.createElement.bind(document);
+		const createdLinks: HTMLElement[] = [];
+		vi.spyOn(document, 'createElement').mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+			if (tagName.toLowerCase() === 'link') {
+				const stub = origCreateElement('meta', options) as unknown as HTMLLinkElement;
+				Object.defineProperty(stub, 'rel', {
+					get() { return stub.getAttribute('rel') ?? ''; },
+					set(v: string) { stub.setAttribute('rel', v); },
+					configurable: true,
+				});
+				Object.defineProperty(stub, 'href', {
+					get() { return stub.getAttribute('href') ?? ''; },
+					set(v: string) { stub.setAttribute('href', v); },
+					configurable: true,
+				});
+				Object.defineProperty(stub, 'sheet', { value: null, configurable: true });
+				createdLinks.push(stub);
+				return stub;
+			}
+			return origCreateElement(tagName, options);
+		}) as typeof document.createElement);
+
+		try {
+			runBootLoader({
+				readyState: 'complete',
+				clientCss: ['assets/late-a.css', 'assets/late-b.css'],
+				customCss: 'body { background: black; }',
+			});
+			await vi.advanceTimersByTimeAsync(8000);
+			document.body.innerHTML = '<div id="misskey_app"><main>Mounted App</main></div>';
+			(window as Window & { __MISSKEY_APP_MOUNTED__?: boolean }).__MISSKEY_APP_MOUNTED__ = true;
+
+			const stylesheetLinks = createdLinks.filter((el) => el.getAttribute('rel') === 'stylesheet');
+			expect(stylesheetLinks).toHaveLength(2);
+			stylesheetLinks[0]!.dispatchEvent(new Event('error'));
+			stylesheetLinks[1]!.dispatchEvent(new Event('error'));
+			await vi.advanceTimersByTimeAsync(100);
+
+			const retryA = document.head.querySelector('style[data-misskey-boot-css-retry="/vite/assets/late-a.css"]');
+			const retryB = document.head.querySelector('style[data-misskey-boot-css-retry="/vite/assets/late-b.css"]');
+			const customStyle = document.head.querySelector('style[data-misskey-custom-css="true"]');
+			expect(retryA?.textContent).toContain('.late-a');
+			expect(retryB?.textContent).toContain('.late-b');
+			expect(retryA!.compareDocumentPosition(customStyle!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+			expect(retryB!.compareDocumentPosition(customStyle!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+			expect(document.body.textContent).toContain('Mounted App');
+			expect(document.body.textContent).not.toContain('CSS_LOAD');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	test('respects clientTelemetrySampleRate=0 in pre-mount boot beacons unless debug flag is enabled', async () => {
 		vi.useFakeTimers();
 		const sendBeacon = vi.fn(() => true);

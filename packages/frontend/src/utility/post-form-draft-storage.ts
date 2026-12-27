@@ -34,7 +34,6 @@ export type StoredDraftEntry = {
 
 export type StoredDraftsMap = Record<string, StoredDraftEntry>;
 
-export const MAX_STORED_DRAFTS = 24;
 export const MAX_STORED_HASHTAGS = 64;
 
 function compactDraftDriveFile(file: Misskey.entities.DriveFile): Misskey.entities.DriveFile {
@@ -78,21 +77,15 @@ function compactDraftEntry(entry: StoredDraftEntry): StoredDraftEntry {
 	};
 }
 
-function buildPrunedDrafts(
-	source: StoredDraftsMap,
-	activeKey: string,
-	activeEntry: StoredDraftEntry,
-	maxOtherEntries: number,
-): StoredDraftsMap {
-	const otherEntries = Object.entries(source)
-		.filter(([k, v]) => k !== activeKey && v != null && typeof v === 'object' && v.data != null)
-		.sort((a, b) => String(b[1].updatedAt ?? '').localeCompare(String(a[1].updatedAt ?? '')))
-		.slice(0, Math.max(0, maxOtherEntries));
+function compactStoredDraftsMap(source: Record<string, unknown>): StoredDraftsMap {
 	const next: StoredDraftsMap = {};
-	for (const [k, v] of otherEntries) {
-		next[k] = compactDraftEntry(v);
+	for (const [k, v] of Object.entries(source)) {
+		if (v != null && typeof v === 'object' && 'data' in v && v.data != null && typeof v.data === 'object') {
+			next[k] = compactDraftEntry(v as StoredDraftEntry);
+		} else {
+			next[k] = v as StoredDraftEntry;
+		}
 	}
-	next[activeKey] = activeEntry;
 	return next;
 }
 
@@ -101,31 +94,27 @@ export function saveLocalDraft(
 	data: StoredDraftEntryData,
 	updatedAt = new Date().toISOString(),
 ): { ok: boolean; quotaExceeded: boolean } {
-	const activeEntry = compactDraftEntry({
+	const candidate = compactStoredDraftsMap(readStoredDrafts());
+	candidate[draftKey] = compactDraftEntry({
 		updatedAt,
 		data,
 	});
-	const existing = readStoredDrafts();
-	const caps = [MAX_STORED_DRAFTS - 1, 8, 2, 0];
-	for (const maxOthers of caps) {
-		const candidate = buildPrunedDrafts(existing, draftKey, activeEntry, maxOthers);
-		try {
-			miLocalStorage.setItem('drafts', JSON.stringify(candidate));
-			return { ok: true, quotaExceeded: false };
-		} catch (err) {
-			if (!isStorageQuotaError(err)) {
-				throw err;
-			}
+	try {
+		miLocalStorage.setItem('drafts', JSON.stringify(candidate));
+		return { ok: true, quotaExceeded: false };
+	} catch (err) {
+		if (!isStorageQuotaError(err)) {
+			throw err;
 		}
+		return { ok: false, quotaExceeded: true };
 	}
-	return { ok: false, quotaExceeded: true };
 }
 
 export function deleteLocalDraft(draftKey: string): void {
 	const drafts = readStoredDrafts();
 	if (!(draftKey in drafts)) return;
 	delete drafts[draftKey];
-	miLocalStorage.trySetItem('drafts', JSON.stringify(drafts));
+	miLocalStorage.trySetItem('drafts', JSON.stringify(compactStoredDraftsMap(drafts)));
 }
 
 export function saveRecentHashtags(newTags: readonly string[]): void {

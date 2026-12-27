@@ -5,7 +5,6 @@
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-	MAX_STORED_DRAFTS,
 	MAX_STORED_HASHTAGS,
 	deleteLocalDraft,
 	readLocalDraft,
@@ -36,8 +35,8 @@ describe('post-form-draft-storage', () => {
 		vi.restoreAllMocks();
 	});
 
-	test('caps stored drafts to MAX_STORED_DRAFTS and strips nested file user/folder blobs', () => {
-		for (let i = 0; i < MAX_STORED_DRAFTS + 6; i++) {
+	test('preserves all existing user drafts beyond 24 entries while stripping nested file user/folder blobs', () => {
+		for (let i = 0; i < 30; i++) {
 			const ts = new Date(1_700_000_000_000 + i * 1000).toISOString();
 			const res = saveLocalDraft(`reply:note-${i}`, {
 				...makeDraftData(`draft ${i}`),
@@ -52,19 +51,19 @@ describe('post-form-draft-storage', () => {
 		}
 
 		const stored = readStoredDrafts();
-		expect(Object.keys(stored)).toHaveLength(MAX_STORED_DRAFTS);
-		expect(readLocalDraft('reply:note-0')).toBeUndefined();
-		const latest = readLocalDraft(`reply:note-${MAX_STORED_DRAFTS + 5}`);
-		expect(latest?.data.text).toBe(`draft ${MAX_STORED_DRAFTS + 5}`);
+		expect(Object.keys(stored)).toHaveLength(30);
+		expect(readLocalDraft('reply:note-0')?.data.text).toBe('draft 0');
+		const latest = readLocalDraft('reply:note-29');
+		expect(latest?.data.text).toBe('draft 29');
 		expect(latest?.data.files[0]?.user).toBeNull();
 		expect(latest?.data.files[0]?.folder).toBeNull();
 	});
 
-	test('evicts expendable caches and prunes older drafts when localStorage hits QuotaExceededError', () => {
-		window.localStorage.setItem('mk_widget_notifs_v1:u1', 'x'.repeat(2000));
-		window.localStorage.setItem('idbfallback::emojis', 'y'.repeat(2000));
-		for (let i = 0; i < 10; i++) {
-			saveLocalDraft(`reply:old-${i}`, makeDraftData('z'.repeat(300)), new Date(1_700_000_000_000 + i * 1000).toISOString());
+	test('evicts expendable caches to save a new draft without pruning existing drafts', () => {
+		window.localStorage.setItem('mk_widget_notifs_v1:u1', 'x'.repeat(2500));
+		window.localStorage.setItem('idbfallback::emojis', 'y'.repeat(2500));
+		for (let i = 0; i < 4; i++) {
+			saveLocalDraft(`reply:old-${i}`, makeDraftData(`saved-${i}`), new Date(1_700_000_000_000 + i * 1000).toISOString());
 		}
 
 		const rawSetItem = window.localStorage.setItem.bind(window.localStorage);
@@ -75,7 +74,7 @@ describe('post-form-draft-storage', () => {
 				if (k === key) continue;
 				used += (window.localStorage.getItem(k) ?? '').length;
 			}
-			if (used + value.length > 900) {
+			if (used + value.length > 2000) {
 				throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
 			}
 			rawSetItem(key, value);
@@ -85,16 +84,34 @@ describe('post-form-draft-storage', () => {
 		expect(res).toEqual({ ok: true, quotaExceeded: false });
 		expect(window.localStorage.getItem('mk_widget_notifs_v1:u1')).toBeNull();
 		expect(window.localStorage.getItem('idbfallback::emojis')).toBeNull();
+		for (let i = 0; i < 4; i++) {
+			expect(readLocalDraft(`reply:old-${i}`)?.data.text).toBe(`saved-${i}`);
+		}
 		expect(readLocalDraft('note:me')?.data.text).toBe('active important draft');
 	});
 
-	test('returns quotaExceeded=true without throwing when even the single active draft cannot fit', () => {
-		vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
-			throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+	test('returns quotaExceeded=true and preserves all previously saved drafts when quota remains insufficient', () => {
+		for (let i = 0; i < 5; i++) {
+			saveLocalDraft(`reply:keep-${i}`, makeDraftData('z'.repeat(250)), new Date(1_700_000_000_000 + i * 1000).toISOString());
+		}
+		const snapshotBefore = window.localStorage.getItem('drafts');
+		expect(snapshotBefore).not.toBeNull();
+
+		const rawSetItem = window.localStorage.setItem.bind(window.localStorage);
+		vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+			if (value.length > 900) {
+				throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+			}
+			rawSetItem(key, value);
 		});
 
-		const res = saveLocalDraft('note:me', makeDraftData('huge draft'));
+		const res = saveLocalDraft('note:me', makeDraftData('new draft under tight quota'));
 		expect(res).toEqual({ ok: false, quotaExceeded: true });
+		expect(window.localStorage.getItem('drafts')).toBe(snapshotBefore);
+		for (let i = 0; i < 5; i++) {
+			expect(readLocalDraft(`reply:keep-${i}`)?.data.text).toBe('z'.repeat(250));
+		}
+		expect(readLocalDraft('note:me')).toBeUndefined();
 		expect(() => deleteLocalDraft('note:me')).not.toThrow();
 	});
 

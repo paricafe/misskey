@@ -226,6 +226,7 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			_drafts: {
 				cancelSchedule: 'Cancel schedule',
 				cannotCreateDraft: 'Cannot create draft',
+				cannotCreateDraftAnymore: 'Cannot create any more drafts',
 				delete: 'Delete',
 				deleteAreYouSure: 'Delete draft?',
 				listDrafts: 'Drafts',

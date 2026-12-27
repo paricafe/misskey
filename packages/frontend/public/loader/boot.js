@@ -576,7 +576,7 @@
 					]);
 					if (!res || !res.ok) return false;
 					const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
-					if (ct.includes('text/html')) return false;
+					if (ct.includes('text/html') || ct.includes('application/json')) return false;
 					const cssText = await res.text();
 					if (/^\s*<!doctype\s+html|^\s*<html/i.test(cssText)) return false;
 					const styleEl = document.createElement('style');
@@ -610,7 +610,20 @@
 				}, ms);
 			};
 
+			const handleLateFailure = async (url) => {
+				console.error('[boot] Failed to load stylesheet:', url);
+				const ok = await retrySingleStylesheet(url);
+				if (ok) {
+					loadedCount += 1;
+				}
+			};
+
 			const handleFailure = async (url) => {
+				if (window.__MISSKEY_APP_MOUNTED__ === true) {
+					await handleLateFailure(url);
+					return;
+				}
+				if (settled && !timedOut) return;
 				failedUrls.push(url);
 				if (errorHandling) return;
 				errorHandling = true;
@@ -619,42 +632,41 @@
 					window.clearTimeout(timeoutId);
 					timeoutId = null;
 				}
-				console.error('[boot] Failed to load stylesheet:', url);
-				if (window.__MISSKEY_APP_MOUNTED__ === true) {
-					finish({ ok: false, timedOut: startedAfterTimeout, failedUrls: [...failedUrls] });
-					return;
-				}
-				if (await tryRecoverFromBuildMismatch()) {
-					finish({ ok: false, timedOut: false, failedUrls: [...failedUrls], recovering: true });
-					return;
-				}
-				if (!startedAfterTimeout) {
-					let allRecovered = true;
-					for (let i = 0; i < failedUrls.length; i++) {
-						const ok = await retrySingleStylesheet(failedUrls[i]);
-						if (ok) {
-							loadedCount += 1;
-						} else {
-							allRecovered = false;
-						}
-					}
-					if (allRecovered) {
-						failedUrls.length = 0;
-						errorHandling = false;
-						if (loadedCount >= total) {
-							finish({ ok: true, timedOut: false, failedUrls: [] });
-						} else {
-							armStylesheetTimeout(4000);
-						}
+				try {
+					console.error('[boot] Failed to load stylesheet:', url);
+					if (window.__MISSKEY_APP_MOUNTED__ !== true && await tryRecoverFromBuildMismatch()) {
+						finish({ ok: false, timedOut: false, failedUrls: [...failedUrls], recovering: true });
 						return;
 					}
+					if (!startedAfterTimeout || window.__MISSKEY_APP_MOUNTED__ === true) {
+						let allRecovered = true;
+						for (let i = 0; i < failedUrls.length; i++) {
+							const ok = await retrySingleStylesheet(failedUrls[i]);
+							if (ok) {
+								loadedCount += 1;
+							} else {
+								allRecovered = false;
+							}
+						}
+						if (allRecovered) {
+							failedUrls.length = 0;
+							if (loadedCount >= total) {
+								finish({ ok: true, timedOut: false, failedUrls: [] });
+							} else if (window.__MISSKEY_APP_MOUNTED__ !== true && !timedOut) {
+								armStylesheetTimeout(4000);
+							}
+							return;
+						}
+					}
+					if (window.__MISSKEY_APP_MOUNTED__ === true) {
+						finish({ ok: false, timedOut: startedAfterTimeout, failedUrls: [...failedUrls] });
+						return;
+					}
+					renderError('CSS_LOAD', failedUrls.join(', '));
+					finish({ ok: false, timedOut: false, failedUrls: [...failedUrls] });
+				} finally {
+					errorHandling = false;
 				}
-				if (window.__MISSKEY_APP_MOUNTED__ === true) {
-					finish({ ok: false, timedOut: startedAfterTimeout, failedUrls: [...failedUrls] });
-					return;
-				}
-				renderError('CSS_LOAD', failedUrls.join(', '));
-				finish({ ok: false, timedOut: false, failedUrls: [...failedUrls] });
 			};
 
 			armStylesheetTimeout(8000);
