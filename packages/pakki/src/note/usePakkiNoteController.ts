@@ -147,7 +147,7 @@ function extractEditPatchIfNewer(
 		emojis: candidate.emojis,
 		fileIds: candidate.fileIds,
 		files: candidate.files,
-		...(candidate.poll !== undefined ? { poll: candidate.poll } : {}),
+		...(candidate.poll !== undefined ? { poll: candidate.poll } : (base.poll !== undefined ? { poll: undefined } : {})),
 	};
 }
 
@@ -383,8 +383,13 @@ export function usePakkiNoteController({
 		const syncPollFromLatest = (latest: Misskey.entities.Note | undefined) => {
 			if (!latest || baseAppearNoteRef.current.isHidden) return;
 			const nextPatch = extractEditPatchIfNewer(baseAppearNoteRef.current, latest);
-			const sourcePoll = nextPatch?.poll ?? latest.poll ?? baseAppearNoteRef.current.poll;
-			if (!sourcePoll) return;
+			const sourcePoll = nextPatch && 'poll' in nextPatch
+				? nextPatch.poll
+				: (latest.poll ?? baseAppearNoteRef.current.poll);
+			if (!sourcePoll) {
+				setPollChoices((prev) => (prev.length === 0 ? prev : EMPTY_CONTROLLER_POLL_CHOICES));
+				return;
+			}
 			const nextChoices = resolvePakkiPollChoices(baseAppearNote.id, sourcePoll);
 			setPollChoices((prev) => (areSamePollChoices(prev, nextChoices) ? prev : nextChoices));
 		};
@@ -420,6 +425,8 @@ export function usePakkiNoteController({
 			if (nextPatch.poll) {
 				const nextChoices = resolvePakkiPollChoices(baseAppearNote.id, nextPatch.poll);
 				setPollChoices((prev) => (areSamePollChoices(prev, nextChoices) ? prev : nextChoices));
+			} else if ('poll' in nextPatch) {
+				setPollChoices((prev) => (prev.length === 0 ? prev : EMPTY_CONTROLLER_POLL_CHOICES));
 			}
 			if (nextPatch.cw != null && nextPatch.cw !== prevCw) {
 				setShowContent(false);

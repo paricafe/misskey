@@ -10,7 +10,8 @@ import type { PakkiChannelConnection } from '../../core/api-client.js';
 import {
 	getPakkiChannelMuted, getPakkiEntityStoreGeneration, getPakkiHydratedRawServerNote, getPakkiNote,
 	getPakkiTimelineCacheVersion, ingestPakkiNotes, isPakkiChannelMuted, setPakkiChannelMuted,
-	subscribeNoteEvents, subscribePakkiNoteDeleted, subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
+	subscribeNoteEvents, subscribePakkiNoteDeleted, subscribePakkiNoteDetailRefreshed,
+	subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
 import {
@@ -1759,6 +1760,13 @@ function TimelinePane({
 				paginatorRef.current.removeItem(deletedId);
 				if (hadNote || (paginatorRef.current.getItems?.() ?? paginatorRef.current.items).length === 0) {
 					persistSnapshotAfterEntityMutation({ invalidateIfUnconfirmed: true });
+				}
+			}),
+			subscribePakkiNoteDetailRefreshed((refreshedId) => {
+				const updatedEntity = getPakkiNote(refreshedId);
+				if (updatedEntity && paneContainsNote(refreshedId)) {
+					paginatorRef.current.updateItem(refreshedId, () => updatedEntity);
+					persistSnapshotAfterEntityMutation();
 				}
 			}),
 		];

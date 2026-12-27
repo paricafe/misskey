@@ -2443,4 +2443,197 @@ describe('PakkiTimelinePage component behavior', () => {
 			Object.defineProperty(window, 'indexedDB', { configurable: true, value: prevIdb });
 		}
 	});
+
+	it('drops stale poll details on cross-version threadRoot summary and refreshes reset poll into timeline and snapshot', async () => {
+		const {
+			TIMELINE_SNAPSHOT_STORE_NAME,
+			captureTimelineSnapshotScope,
+			closeTimelineSnapshotDbForTest,
+			flushPendingTimelineSnapshots,
+			readTimelineSnapshot,
+		} = await import('@@/js/timeline-snapshot-cache.js');
+		const { host: localHost } = await import('@@/js/config.js');
+
+		const prevIdb = window.indexedDB;
+		const stores = new Map<string, Map<string, unknown>>();
+		const getStore = (s: string) => {
+			let m = stores.get(s);
+			if (!m) {
+				m = new Map();
+				stores.set(s, m);
+			}
+			return m;
+		};
+		const makeReq = <T,>(run: () => T) => {
+			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+			queueMicrotask(() => {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: (s: string) => stores.has(s) },
+						createObjectStore: (s: string) => { getStore(s); return {}; },
+						close: () => {},
+						onversionchange: null,
+						transaction: (s: string) => {
+							const map = getStore(s);
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							let scheduled = false;
+							const done = () => {
+								if (scheduled) return;
+								scheduled = true;
+								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
+							};
+							tx.objectStore = () => ({
+								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
+								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
+								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
+								delete: (k: string) => { map.delete(k); done(); },
+								clear: () => { map.clear(); done(); },
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => {
+						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						(req.onsuccess as (() => void) | null)?.();
+					});
+					return req;
+				},
+				deleteDatabase: () => makeReq(() => undefined),
+			} as unknown as IDBFactory,
+		});
+		closeTimelineSnapshotDbForTest();
+		window.localStorage.setItem('account', JSON.stringify({ id: 'me-1' }));
+
+		const channels = makeChannelRegistry();
+		const showDeferred = Promise.withResolvers<Misskey.entities.Note>();
+		const pollRootV1 = makeNote({
+			id: '0100-poll-root',
+			text: 'Poll root v1',
+			hasPoll: true,
+			myReaction: null,
+			poll: {
+				expiresAt: null,
+				multiple: false,
+				choices: [{ text: 'Old option', votes: 4, isVoted: true }],
+			},
+		});
+		const pollMid = makeNote({
+			id: '0200-poll-mid',
+			text: 'Mid reply',
+			replyId: pollRootV1.id,
+		});
+		const editedSummary = JSON.parse(JSON.stringify(makeNote({
+			id: '0100-poll-root',
+			text: 'Poll root v2 edited',
+			updatedAt: '2026-12-27T20:00:00.000Z',
+			hasPoll: true,
+		}))) as Misskey.entities.Note;
+		delete (editedSummary as { poll?: unknown }).poll;
+		delete (editedSummary as { myReaction?: unknown }).myReaction;
+		delete (editedSummary as { clippedCount?: unknown }).clippedCount;
+		const pollLeaf = makeNote({
+			id: '0300-poll-leaf',
+			text: 'Second-level reply in polling mode',
+			replyId: pollMid.id,
+			threadId: pollRootV1.id,
+			reply: pollMid,
+			threadRoot: editedSummary,
+			myReaction: null,
+		});
+		const pollRootV2Full = makeNote({
+			id: '0100-poll-root',
+			text: 'Poll root v2 edited',
+			updatedAt: '2026-12-27T20:00:00.000Z',
+			hasPoll: true,
+			myReaction: null,
+			poll: {
+				expiresAt: null,
+				multiple: false,
+				choices: [{ text: 'Reset option', votes: 0, isVoted: false }],
+			},
+		});
+
+		let returnPolledLeaf = false;
+		const requestMock = vi.fn(async (ep: string, params?: Record<string, unknown>) => {
+			if (ep === 'notes/timeline') {
+				if (params?.sinceId) {
+					return returnPolledLeaf ? [pollLeaf] : [];
+				}
+				return [pollRootV1];
+			}
+			if (ep === 'notes/show' && params?.noteId === pollRootV1.id) {
+				return showDeferred.promise;
+			}
+			return [];
+		});
+
+		setPakkiApiRuntime({
+			request: requestMock as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+
+		try {
+			const { bridge } = makeTestBridge({
+				timelineSrc: 'home',
+				realtimeMode: false,
+				pollingInterval: 3,
+			});
+			vi.useFakeTimers();
+			const host = window.document.createElement('div');
+			window.document.body.appendChild(host);
+			containers.push(host);
+			const root = createRoot(host);
+			roots.push(root);
+
+			act(() => {
+				root.render(withProviders(createElement(PakkiTimelinePage), bridge));
+			});
+			await flushMicrotasks();
+			expect(host.textContent).toContain('Old option');
+
+			returnPolledLeaf = true;
+			await act(async () => {
+				vi.advanceTimersByTime(10_000);
+			});
+			await flushMicrotasks();
+			flushPendingTimelineSnapshots();
+			await flushMicrotasks();
+
+			const scope = captureTimelineSnapshotScope(localHost, 'me-1');
+			const interimSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+			const interimRoot = interimSnap?.notes.find((n) => n.id === pollRootV1.id);
+			expect(interimRoot?.text).toBe('Poll root v2 edited');
+			expect(interimRoot?.poll).toBeUndefined();
+			expect(requestMock).toHaveBeenCalledWith('notes/show', { noteId: pollRootV1.id }, undefined);
+
+			await act(async () => {
+				showDeferred.resolve(pollRootV2Full);
+			});
+			await flushMicrotasks();
+			flushPendingTimelineSnapshots();
+			await flushMicrotasks();
+
+			expect(host.textContent).toContain('Reset option');
+			expect(host.textContent).not.toContain('Old option');
+			const refreshedSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
+			const refreshedRoot = refreshedSnap?.notes.find((n) => n.id === pollRootV1.id);
+			expect(refreshedRoot?.poll?.choices).toEqual([{ text: 'Reset option', votes: 0, isVoted: false }]);
+		} finally {
+			vi.useRealTimers();
+			closeTimelineSnapshotDbForTest();
+			window.localStorage.clear();
+			Object.defineProperty(window, 'indexedDB', { configurable: true, value: prevIdb });
+		}
+	});
 });

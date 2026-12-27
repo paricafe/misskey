@@ -370,6 +370,10 @@ export function setPakkiApiRuntime(runtime: PakkiApiRuntime | null): void {
 	pakkiIntentPrefetchStore.clear();
 }
 
+export function hasCustomPakkiApiRuntime(): boolean {
+	return customRuntime !== null;
+}
+
 export function getPakkiApiRuntime(): PakkiApiRuntime {
 	if (customRuntime) return customRuntime;
 	if (!fallbackRuntime) {

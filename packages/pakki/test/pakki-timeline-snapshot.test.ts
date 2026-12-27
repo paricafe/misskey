@@ -14,6 +14,7 @@ import {
 	captureTimelineSnapshotScope,
 	closeTimelineSnapshotDbForTest,
 	flushPendingTimelineSnapshots,
+	prepareNotesWindowForTimelineSnapshot,
 	readTimelineSnapshot,
 	scheduleTimelineSnapshotSave,
 	writeTimelineSnapshot,
@@ -653,6 +654,61 @@ describe('Pakki timeline snapshot support', () => {
 			isVoted: true,
 		});
 		expect(getPakkiHydratedRawServerNote(rootPollFull)?.myReaction).toBe('👍');
+
+		const editedSummaryRoot = JSON.parse(JSON.stringify(makeNote('root-poll-full', {
+			text: 'Root with reset poll options',
+			updatedAt: '2026-12-27T19:00:00.000Z',
+			hasPoll: true,
+		}))) as Misskey.entities.Note;
+		delete (editedSummaryRoot as { poll?: unknown }).poll;
+		delete (editedSummaryRoot as { myReaction?: unknown }).myReaction;
+		delete (editedSummaryRoot as { clippedCount?: unknown }).clippedCount;
+		ingestPakkiNotes([makeNote('third-reply-edited-summary', {
+			text: 'Third reply carrying edited summary root',
+			replyId: 'mid-reply-1',
+			threadId: 'root-poll-full',
+			threadRoot: editedSummaryRoot,
+		})]);
+		expect(getPakkiHydratedRawServerNote(rootPollFull)?.text).toBe('Root with reset poll options');
+		expect(getPakkiHydratedRawServerNote(rootPollFull)?.poll).toBeUndefined();
+		expect(getPakkiNote('root-poll-full')?.text).toBe('Root with reset poll options');
+		expect(getPakkiNote('root-poll-full')?.poll).toBeUndefined();
+
+		const chainA = makeNote('0010-chain-a', { text: 'Chain A', myReaction: '👍' });
+		const chainB = makeNote('0020-chain-b', {
+			text: 'Chain B',
+			replyId: chainA.id,
+			reply: makeNote('0010-chain-a', { text: 'Chain A', myReaction: undefined }),
+			myReaction: '❤️',
+		});
+		const chainC = makeNote('0030-chain-c', {
+			text: 'Chain C',
+			replyId: chainB.id,
+			threadId: chainA.id,
+			reply: makeNote('0020-chain-b', { text: 'Chain B', replyId: chainA.id, myReaction: undefined }),
+			threadRoot: makeNote('0010-chain-a', { text: 'Chain A', myReaction: undefined }),
+			myReaction: null,
+		});
+		const chainD = makeNote('0040-chain-d', {
+			text: 'Chain D',
+			replyId: chainC.id,
+			threadId: chainA.id,
+			reply: makeNote('0030-chain-c', { text: 'Chain C', replyId: chainB.id, threadId: chainA.id, myReaction: undefined }),
+			threadRoot: makeNote('0010-chain-a', { text: 'Chain A', myReaction: undefined }),
+			myReaction: null,
+		});
+		ingestPakkiNotes([chainA, chainB, chainC, chainD]);
+		const hydratedD = getPakkiHydratedRawServerNote(chainD);
+		expect(hydratedD?.reply?.id).toBe(chainC.id);
+		expect(hydratedD?.reply?.reply?.id).toBe(chainB.id);
+		expect(hydratedD?.reply?.reply?.replyId).toBe(chainA.id);
+		expect(hydratedD?.reply?.reply?.myReaction).toBe('❤️');
+		expect(hydratedD?.reply?.reply?.reply).toBeUndefined();
+		const windowForChain = prepareNotesWindowForTimelineSnapshot(
+			'https://pari.example::viewer-1',
+			[hydratedD!, getPakkiHydratedRawServerNote(chainC)!, getPakkiHydratedRawServerNote(chainB)!, getPakkiHydratedRawServerNote(chainA)!],
+		);
+		expect(windowForChain.notes.map((n) => n.id)).toEqual([chainD.id, chainC.id, chainB.id, chainA.id]);
 
 		applyNoteUpdatedEvent({
 			id: 'child-1',
