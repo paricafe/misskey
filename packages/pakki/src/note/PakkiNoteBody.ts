@@ -259,6 +259,7 @@ export function PakkiNoteBody({
 					choices: ctrl.appearNote.poll.choices,
 					author: ctrl.appearNote.user,
 					emojiUrls: ctrl.appearNote.emojis,
+					mock,
 					onVote: mock && !ctrl.noteCtx?.onVotePoll ? (() => {}) : undefined,
 				}),
 			),

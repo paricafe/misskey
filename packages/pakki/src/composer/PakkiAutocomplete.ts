@@ -133,6 +133,8 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 	usersRef.current = users;
 	const hashtagsRef = useRef(hashtags);
 	hashtagsRef.current = hashtags;
+	const emojisRef = useRef(emojis);
+	emojisRef.current = emojis;
 	const selectedIndexRef = useRef(selectedIndex);
 	selectedIndexRef.current = selectedIndex;
 
@@ -196,12 +198,17 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 		if (type === 'user') {
 			const queryStr = typeof q === 'string' ? q : null;
 			if (!queryStr) {
-				setUsers(buildUserDefaultSuggestions(recentUsers, pinnedUsers));
+				const defaultUsers = buildUserDefaultSuggestions(recentUsers, pinnedUsers);
+				usersRef.current = defaultUsers;
+				itemsCountRef.current = defaultUsers.length + 1;
+				setUsers(defaultUsers);
 				return undefined;
 			}
 			const cacheKey = `autocomplete:user:${queryStr}`;
 			const cached = readSessionCache<Misskey.entities.User[]>(cacheKey);
 			if (cached) {
+				usersRef.current = cached;
+				itemsCountRef.current = cached.length + 1;
 				setUsers(cached);
 				return undefined;
 			}
@@ -229,6 +236,7 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 						nextIdx = selectedId != null ? searchedUsers.findIndex((u) => u.id === selectedId) : -1;
 					}
 					usersRef.current = searchedUsers;
+					itemsCountRef.current = searchedUsers.length + 1;
 					selectedIndexRef.current = nextIdx;
 					setUsers(searchedUsers);
 					setSelectedIndex(nextIdx);
@@ -240,12 +248,17 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 		if (type === 'hashtag') {
 			const queryStr = typeof q === 'string' ? q : '';
 			if (queryStr === '') {
-				setHashtags(pakkiStorage.getJson<string[]>('hashtags') ?? []);
+				const recentHashtags = pakkiStorage.getJson<string[]>('hashtags') ?? [];
+				hashtagsRef.current = recentHashtags;
+				itemsCountRef.current = recentHashtags.length;
+				setHashtags(recentHashtags);
 				return undefined;
 			}
 			const cacheKey = `autocomplete:hashtag:${queryStr}`;
 			const cached = readSessionCache<string[]>(cacheKey);
 			if (cached) {
+				hashtagsRef.current = cached;
+				itemsCountRef.current = cached.length;
 				setHashtags(cached);
 				return undefined;
 			}
@@ -265,6 +278,7 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 					const selectedTag = prevIdx >= 0 && prevIdx < hashtagsRef.current.length ? hashtagsRef.current[prevIdx] : undefined;
 					const nextIdx = selectedTag != null ? searched.indexOf(selectedTag) : -1;
 					hashtagsRef.current = searched;
+					itemsCountRef.current = searched.length;
 					selectedIndexRef.current = nextIdx;
 					setHashtags(searched);
 					setSelectedIndex(nextIdx);
@@ -276,11 +290,14 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 		if (type === 'emoji') {
 			const queryStr = typeof q === 'string' ? q : '';
 			if (queryStr === '') {
-				setEmojis(searchAutocompleteEmojis('', {
+				const initialEmojis = searchAutocompleteEmojis('', {
 					customEmojis: emojiRuntime.customEmojis,
 					additionalUnicodeEmojiIndexes: emojiRuntime.additionalUnicodeEmojiIndexes,
 					recentlyUsedEmojis: emojiRuntime.recentlyUsedEmojis,
-				}));
+				});
+				emojisRef.current = initialEmojis;
+				itemsCountRef.current = initialEmojis.length;
+				setEmojis(initialEmojis);
 				return undefined;
 			}
 			const seq = requestSeqRef.current;
@@ -306,35 +323,57 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 					const item = emojilist[idx];
 					if (item) unicodeMatches.push(item);
 				}
-				setEmojis(mapEmojiSearchResultsToAutocompleteDefs(
+				const nextEmojis = mapEmojiSearchResultsToAutocompleteDefs(
 					queryStr,
 					customMatches,
 					unicodeMatches,
 					additionalUnicodeMap,
 					30,
-				));
+				);
+				const prevIdx = selectedIndexRef.current;
+				const selectedDef = prevIdx >= 0 && prevIdx < emojisRef.current.length
+					? emojisRef.current[prevIdx]
+					: undefined;
+				const nextIdx = selectedDef != null
+					? nextEmojis.findIndex((item) => (
+						Boolean(item.isCustomEmoji) === Boolean(selectedDef.isCustomEmoji)
+						&& item.emoji === selectedDef.emoji
+					))
+					: -1;
+				emojisRef.current = nextEmojis;
+				itemsCountRef.current = nextEmojis.length;
+				selectedIndexRef.current = nextIdx;
+				setEmojis(nextEmojis);
+				setSelectedIndex(nextIdx);
 			});
 			return clearRemoteTimer;
 		}
 
 		if (type === 'emojiComplete') {
 			const queryStr = typeof q === 'string' ? q : '';
-			setEmojis(searchAutocompleteExactUnicodeEmojis(
+			const exactEmojis = searchAutocompleteExactUnicodeEmojis(
 				queryStr,
 				emojiRuntime.additionalUnicodeEmojiIndexes,
-			));
+			);
+			emojisRef.current = exactEmojis;
+			itemsCountRef.current = exactEmojis.length;
+			setEmojis(exactEmojis);
 			return undefined;
 		}
 
 		if (type === 'mfmTag') {
 			const queryStr = typeof q === 'string' ? q : '';
-			setMfmTags(getAutocompleteMfmTags(queryStr));
+			const nextTags = getAutocompleteMfmTags(queryStr);
+			itemsCountRef.current = nextTags.length;
+			setMfmTags(nextTags);
 			return undefined;
 		}
 
 		if (type === 'mfmParam') {
 			const paramQuery = q as PakkiAutocompleteCompleteInfo['mfmParam']['query'];
-			setMfmParams(getAutocompleteMfmParams(paramQuery));
+			const nextParams = getAutocompleteMfmParams(paramQuery);
+			itemsCountRef.current = nextParams.length;
+			setMfmParams(nextParams);
 		}
 		return undefined;
 	}, [
@@ -445,43 +484,50 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 			event.stopPropagation();
 		};
 
+		if (itemsCountRef.current <= 0) {
+			if (event.key === 'Escape' || event.key === 'Enter') {
+				close();
+			}
+			return false;
+		}
+
 		switch (event.key) {
 			case 'Enter':
-				if (selectedIndexRef.current !== -1) {
+				if (selectedIndexRef.current >= 0 && selectedIndexRef.current < itemsCountRef.current) {
 					cancelEvent();
 					activateSelected(selectedIndexRef.current);
-				} else {
-					close();
+					return true;
 				}
-				return true;
+				close();
+				return false;
 			case 'Escape':
 				cancelEvent();
 				close();
 				return true;
 			case 'ArrowUp':
-				if (selectedIndexRef.current !== -1) {
+				if (selectedIndexRef.current >= 0 && selectedIndexRef.current < itemsCountRef.current) {
 					cancelEvent();
 					selectPrev();
-				} else {
-					close();
+					return true;
 				}
-				return true;
+				close();
+				return false;
 			case 'ArrowDown':
 				cancelEvent();
 				selectNext();
 				return true;
 			case 'Tab':
 				if (event.shiftKey) {
-					if (selectedIndexRef.current !== -1) {
+					if (selectedIndexRef.current >= 0 && selectedIndexRef.current < itemsCountRef.current) {
 						cancelEvent();
 						selectPrev();
-					} else {
-						close();
+						return true;
 					}
-				} else {
-					cancelEvent();
-					selectNext();
+					close();
+					return false;
 				}
+				cancelEvent();
+				selectNext();
 				return true;
 			default:
 				return false;

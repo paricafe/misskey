@@ -310,4 +310,49 @@ describe('Pakki lightbox image motion', () => {
 		const mountedSlides = window.document.querySelectorAll('.' + styles.slideMain + ' img');
 		expect(mountedSlides.length).toBeLessThanOrEqual(3);
 	});
+
+	it('re-binds PakkiMediaControls to a remounted video element after sliding outside and back into the 3-slide window', () => {
+		setPakkiMotionEnabledGetter(() => false);
+		const contents: PakkiLightboxContent[] = [
+			{ id: 'vid-0', type: 'video', url: '/clip-0.mp4', width: 1280, height: 720 },
+			{ id: 'img-1', type: 'image', url: '/slide-1.png', width: 800, height: 600 },
+			{ id: 'img-2', type: 'image', url: '/slide-2.png', width: 800, height: 600 },
+			{ id: 'img-3', type: 'image', url: '/slide-3.png', width: 800, height: 600 },
+		];
+		open(contents);
+
+		const initialVideo = window.document.querySelector('video');
+		expect(initialVideo).not.toBeNull();
+
+		key('ArrowRight');
+		key('ArrowRight');
+		key('ArrowRight');
+		expect(window.document.querySelector('video')).toBeNull();
+
+		key('ArrowLeft');
+		key('ArrowLeft');
+		key('ArrowLeft');
+		const remountedVideo = window.document.querySelector('video');
+		expect(remountedVideo).not.toBeNull();
+		expect(remountedVideo).not.toBe(initialVideo);
+
+		const playSpy = vi.fn(() => Promise.resolve());
+		Object.defineProperty(remountedVideo!, 'readyState', { configurable: true, value: 4 });
+		Object.defineProperty(remountedVideo!, 'paused', { configurable: true, value: true });
+		remountedVideo!.play = playSpy;
+
+		act(() => {
+			remountedVideo!.dispatchEvent(new Event('canplay'));
+		});
+
+		const playBtn = window.document.querySelector<HTMLButtonElement>(
+			`.${styles.lightboxItem}:not([inert]) .${styles.controlsLeft} button`,
+		);
+		expect(playBtn).not.toBeNull();
+		expect(playBtn!.disabled).toBe(false);
+		act(() => {
+			playBtn!.click();
+		});
+		expect(playSpy).toHaveBeenCalledTimes(1);
+	});
 });

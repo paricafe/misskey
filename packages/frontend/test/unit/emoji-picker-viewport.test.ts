@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, h, nextTick, ref, vShow, withDirectives } from 'vue';
+import type { Ref } from 'vue';
 import {
 	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
@@ -19,7 +20,7 @@ import MkCustomEmoji from '@/components/global/MkCustomEmoji.vue';
 import MkEmojiPicker from '@/components/MkEmojiPicker.vue';
 import MkEmojiPickerSection from '@/components/MkEmojiPicker.section.vue';
 import { DI } from '@/di.js';
-import { customEmojis, customEmojisMap } from '@/custom-emojis.js';
+import { customEmojiFolderRoot, customEmojiNamesByCategory, customEmojis, customEmojisMap } from '@/custom-emojis.js';
 import { notifyClassicPickerClosed, notifyClassicPickerOpened } from '@/utility/emoji-warmup.js';
 import { buildRandomEmojiPool } from '@/utility/random-emoji-deck.js';
 
@@ -97,9 +98,18 @@ function mountApp(rootComp: Parameters<typeof createApp>[0], setupProvide?: (app
 	return { root, app };
 }
 
+const mutableCategoryMap = customEmojiNamesByCategory as unknown as Ref<Map<string, string[]>>;
+const mutableFolderRoot = customEmojiFolderRoot as unknown as Ref<{
+	value: string;
+	category: string;
+	children: Array<{ value: string; category: string; children: never[] }>;
+}>;
+
 beforeEach(() => {
 	customEmojis.value = [];
 	customEmojisMap.clear();
+	mutableCategoryMap.value = new Map();
+	mutableFolderRoot.value = { value: '', category: '', children: [] };
 	resetKnownLoadedEmojiUrlsForTest();
 });
 
@@ -107,6 +117,8 @@ afterEach(() => {
 	notifyClassicPickerClosed({ superseded: false });
 	customEmojis.value = [];
 	customEmojisMap.clear();
+	mutableCategoryMap.value = new Map();
+	mutableFolderRoot.value = { value: '', category: '', children: [] };
 	for (const app of apps.splice(0)) app.unmount();
 	for (const el of containers.splice(0)) el.remove();
 	vi.useRealTimers();
@@ -509,6 +521,87 @@ describe('Classic emoji picker viewport components', () => {
 			await nextTick();
 			expect(countRandomItems()).toBe(18);
 			expect(poolSpy.mock.calls.length).toBe(callsAfterFirstOpen + 2);
+		} finally {
+			for (const [k, v] of Object.entries(prevState)) {
+				if (v === undefined) delete preferState[k];
+				else preferState[k] = v;
+			}
+			for (const [k, v] of Object.entries(prevReactive)) {
+				if (v === undefined) delete preferReactive[k];
+				else preferReactive[k] = v;
+			}
+		}
+	});
+
+	test('collapses expanded custom emoji sections on trimOnClose even when v-memo caches category nodes', async () => {
+		class NoopIO {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		}
+		class NoopRO {
+			observe() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('IntersectionObserver', NoopIO);
+		vi.stubGlobal('ResizeObserver', NoopRO);
+
+		const prevState = {
+			emojiPickerScale: preferState.emojiPickerScale,
+			emojiPickerWidth: preferState.emojiPickerWidth,
+			emojiPickerHeight: preferState.emojiPickerHeight,
+			emojiPickerShowRandom: preferState.emojiPickerShowRandom,
+			emojiPalettes: preferState.emojiPalettes,
+			emojiPaletteForReaction: preferState.emojiPaletteForReaction,
+			emojiPaletteForMain: preferState.emojiPaletteForMain,
+		};
+		const prevReactive = {
+			emojiPickerScale: preferReactive.emojiPickerScale,
+			emojiPickerWidth: preferReactive.emojiPickerWidth,
+			emojiPickerHeight: preferReactive.emojiPickerHeight,
+			emojiPickerShowRandom: preferReactive.emojiPickerShowRandom,
+		};
+		preferState.emojiPickerScale = 1;
+		preferState.emojiPickerWidth = 2;
+		preferState.emojiPickerHeight = 2;
+		preferState.emojiPickerShowRandom = false;
+		preferState.emojiPalettes = [{ id: 'default', emojis: [] }];
+		preferState.emojiPaletteForReaction = null;
+		preferState.emojiPaletteForMain = null;
+		preferReactive.emojiPickerScale = ref(1);
+		preferReactive.emojiPickerWidth = ref(2);
+		preferReactive.emojiPickerHeight = ref(2);
+		preferReactive.emojiPickerShowRandom = ref(false);
+
+		const emoji = { name: 'cat_wave', aliases: [], category: 'Cats', url: 'https://example.com/cat_wave.webp' };
+		customEmojisMap.set(emoji.name, emoji);
+		customEmojis.value = [emoji];
+		mutableCategoryMap.value = new Map([['Cats', [':cat_wave:']]]);
+		mutableFolderRoot.value = {
+			value: '',
+			category: '',
+			children: [{ value: 'Cats', category: 'Cats', children: [] }],
+		};
+
+		try {
+			const pickerRef = ref<{ reset: () => void; trimOnClose: () => void } | null>(null);
+			const { root } = mountApp({
+				render: () => h(MkEmojiPicker, { ref: pickerRef, active: true }),
+			});
+			await nextTick();
+
+			const catsHeader = Array.from(root.querySelectorAll<HTMLElement>('.group section > header'))
+				.find((el) => el.textContent?.includes('Cats'));
+			expect(catsHeader).toBeDefined();
+			expect(root.querySelector('button[data-emoji=":cat_wave:"]')).toBeNull();
+
+			catsHeader!.click();
+			await nextTick();
+			expect(root.querySelector('button[data-emoji=":cat_wave:"]')).not.toBeNull();
+
+			pickerRef.value?.trimOnClose();
+			await nextTick();
+			expect(root.querySelector('button[data-emoji=":cat_wave:"]')).toBeNull();
 		} finally {
 			for (const [k, v] of Object.entries(prevState)) {
 				if (v === undefined) delete preferState[k];

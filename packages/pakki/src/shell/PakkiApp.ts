@@ -146,6 +146,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 	const hoveredPrefetchLinkRef = useRef<HTMLAnchorElement | null>(null);
 
 	const handlePrefetchPointerOver = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
+		if (ev.pointerType && ev.pointerType !== 'mouse') return;
 		const targetEl = resolveEventTargetElement(ev.target);
 		const link = targetEl?.closest<HTMLAnchorElement>('a[href^="/"]') ?? null;
 		if (!link || link.target) return;
@@ -167,7 +168,14 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 		if (href) cancelPakkiRouteOnHover(href);
 	}, []);
 
+	useEffect(() => () => {
+		const prevHref = hoveredPrefetchLinkRef.current?.getAttribute('href');
+		hoveredPrefetchLinkRef.current = null;
+		if (prevHref) cancelPakkiRouteOnHover(prevHref);
+	}, []);
+
 	const handlePrefetchPointerDownCapture = useCallback((ev: ReactPointerEvent<HTMLDivElement>) => {
+		if (ev.pointerType && ev.pointerType !== 'mouse') return;
 		if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
 		const targetEl = resolveEventTargetElement(ev.target);
 		if (!targetEl) return;
@@ -179,8 +187,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, o
 		}
 		const noteCard = targetEl.closest<HTMLElement>('[data-pakki-note-open-id]');
 		if (
-			ev.pointerType === 'mouse'
-			&& noteCard
+			noteCard
 			&& !targetEl.closest('a, button, [role="button"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"], input, textarea, select, summary, details, label, img, video, audio, figure, li, ul, [data-no-note-prefetch], [data-pakki-lightbox-source], [contenteditable="true"]')
 		) {
 			const noteOpenId = noteCard.dataset.pakkiNoteOpenId;

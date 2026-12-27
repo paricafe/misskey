@@ -218,9 +218,17 @@ function PakkiLightboxSlide({
 	const transformerRef = useRef<HTMLDivElement | null>(null);
 	const motionRef = useRef<Animation[]>([]);
 	const enteredRef = useRef(false);
-	const videoElRef = useRef<HTMLVideoElement | null>(null);
-	const audioElRef = useRef<HTMLAudioElement | null>(null);
-	const mediaEl = content.type === 'video' ? videoElRef.current : content.type === 'audio' ? audioElRef.current : null;
+	const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+	const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
+	const mediaEl = content.type === 'video' ? videoEl : content.type === 'audio' ? audioEl : null;
+
+	useEffect(() => {
+		if (activated) return;
+		setIsPlaying(false);
+		if (content.type === 'video' || content.type === 'audio') {
+			setOrigLoaded(false);
+		}
+	}, [activated, content.type]);
 
 	const padding = useMemo(
 		() => resolveSlidePadding(content.type, isSmartphone, useNativeControls),
@@ -662,7 +670,7 @@ function PakkiLightboxSlide({
 				activated && content.type === 'video' && !imageFailed && [
 					h('video', {
 						key: 'vid',
-						ref: videoElRef,
+						ref: setVideoEl,
 						src: content.url,
 						controls: useNativeControls,
 						playsInline: true,
@@ -681,7 +689,7 @@ function PakkiLightboxSlide({
 				],
 				activated && content.type === 'audio' && !imageFailed && h('div', { key: 'aud', className: styles.slideAudioRoot },
 					h('audio', {
-						ref: audioElRef,
+						ref: setAudioEl,
 						src: content.url,
 						controls: useNativeControls,
 						className: styles.slideAudio,

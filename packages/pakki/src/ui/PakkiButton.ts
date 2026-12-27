@@ -6,9 +6,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
-import { prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
+import { cancelPakkiRouteOnHover, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
 import styles from './pakki-ui-form.module.scss';
-import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 
 export type PakkiButtonProps = {
 	type?: 'button' | 'submit' | 'reset' | 'a' | 'routerLink';
@@ -78,6 +78,21 @@ export function PakkiButton({
 	const bridge = useOptionalPakkiBridge();
 	const rootElRef = useRef<HTMLElement | null>(null);
 	const ripplesElRef = useRef<HTMLDivElement | null>(null);
+	const hoveredPrefetchToRef = useRef<string | null>(null);
+
+	useEffect(() => {
+		if (hoveredPrefetchToRef.current && hoveredPrefetchToRef.current !== to) {
+			cancelPakkiRouteOnHover(hoveredPrefetchToRef.current);
+			hoveredPrefetchToRef.current = null;
+		}
+	}, [to]);
+
+	useEffect(() => () => {
+		if (hoveredPrefetchToRef.current) {
+			cancelPakkiRouteOnHover(hoveredPrefetchToRef.current);
+			hoveredPrefetchToRef.current = null;
+		}
+	}, []);
 
 	useEffect(() => {
 		if (autofocus && rootElRef.current) {
@@ -211,8 +226,34 @@ export function PakkiButton({
 	}
 
 	if (type === 'routerLink') {
-		const prefetchHover = !disabled && !wait && to ? () => prefetchPakkiRouteOnHover(to) : undefined;
-		const prefetchPress = !disabled && !wait && to ? () => prefetchPakkiRoute(to) : undefined;
+		const canPrefetch = !disabled && !wait && Boolean(to && to.startsWith('/'));
+		const prefetchHover = canPrefetch
+			? (ev: ReactPointerEvent<HTMLAnchorElement>) => {
+				if (ev.pointerType && ev.pointerType !== 'mouse') return;
+				if (hoveredPrefetchToRef.current && hoveredPrefetchToRef.current !== to) {
+					cancelPakkiRouteOnHover(hoveredPrefetchToRef.current);
+				}
+				hoveredPrefetchToRef.current = to!;
+				prefetchPakkiRouteOnHover(to!);
+			}
+			: undefined;
+		const prefetchLeave = canPrefetch
+			? () => {
+				if (hoveredPrefetchToRef.current) {
+					cancelPakkiRouteOnHover(hoveredPrefetchToRef.current);
+					hoveredPrefetchToRef.current = null;
+				} else if (to) {
+					cancelPakkiRouteOnHover(to);
+				}
+			}
+			: undefined;
+		const prefetchPress = canPrefetch
+			? (ev: ReactPointerEvent<HTMLAnchorElement>) => {
+				if (ev.pointerType && ev.pointerType !== 'mouse') return;
+				if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+				prefetchPakkiRoute(to!);
+			}
+			: undefined;
 		return h('a', {
 			ref: (node: HTMLAnchorElement | null) => {
 				rootElRef.current = node;
@@ -226,6 +267,7 @@ export function PakkiButton({
 			'aria-label': ariaLabel,
 			'data-testid': dataTestId,
 			onPointerEnter: prefetchHover,
+			onPointerLeave: prefetchLeave,
 			onPointerDown: prefetchPress,
 			onMouseDown: handleMouseDown,
 			onClick: handleClick,

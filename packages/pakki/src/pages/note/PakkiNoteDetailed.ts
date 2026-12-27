@@ -698,6 +698,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 				h(PakkiPoll, {
 					noteId: ctrl.appearNote.id, multiple: ctrl.appearNote.poll.multiple, expiresAt: ctrl.appearNote.poll.expiresAt,
 					choices: ctrl.appearNote.poll.choices, author: ctrl.appearNote.user, emojiUrls: ctrl.appearNote.emojis,
+					mock,
 					onVote: mock && !ctrl.noteCtx?.onVotePoll ? (() => {}) : undefined,
 				}),
 			),

@@ -24,12 +24,14 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 export type PakkiSubNoteContentProps = {
 	note: Misskey.entities.Note;
 	hideReplyIcon?: boolean;
+	mock?: boolean;
 	className?: string;
 };
 
 export function PakkiSubNoteContent({
 	note,
 	hideReplyIcon = false,
+	mock = false,
 	className,
 }: PakkiSubNoteContentProps) {
 	const bridge = useOptionalPakkiBridge();
@@ -163,6 +165,8 @@ export function PakkiSubNoteContent({
 			choices: note.poll.choices,
 			author: note.user,
 			emojiUrls: note.emojis,
+			mock,
+			onVote: mock && !noteCtx?.onVotePoll ? (() => {}) : undefined,
 		}),
 	),
 	note.hasPoll && note.poll == null && h('a', {

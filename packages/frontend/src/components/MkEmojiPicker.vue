@@ -169,7 +169,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<XSection
 				v-for="child in customEmojiFolderRoot.children"
 				:key="`custom:${child.value}`"
-				v-memo="[child, i18n.ts.other]"
+				v-memo="[child, i18n.ts.other, customCollapseSignal]"
 				:initialShown="false"
 				:emojis="getCategoryEmojiNames(child.value)"
 				:canReact="canReactToEmoji"

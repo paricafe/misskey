@@ -71,7 +71,7 @@ export function PakkiNoteSimple({
 					}),
 				),
 				renderPakkiCwBody(note.cw, showContent, () => h('div', null,
-					h(PakkiSubNoteContent, { className: styles.simpleText, note }),
+					h(PakkiSubNoteContent, { className: styles.simpleText, note, mock }),
 				)),
 			),
 		),

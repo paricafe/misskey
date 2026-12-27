@@ -335,6 +335,7 @@ describe('offthread compute core and client', () => {
 			],
 		);
 		expect(searchCompiledUnicodeEmojis(orderedUnicode, 'alpha', 10)).toEqual([1, 0]);
+		expect(searchCompiledUnicodeEmojis(orderedUnicode, 'alpha_word', 10)).toEqual([1, 0]);
 
 		const dedupUnicode = compileUnicodeEmojiIndex(
 			[
@@ -381,5 +382,30 @@ describe('offthread compute core and client', () => {
 		}
 		expect(parseMock).not.toHaveBeenCalled();
 		client.dispose();
+	});
+
+	test('places exact localized keyword matches ahead of prefix matches before max truncation', () => {
+		const base = [
+			...Array.from({ length: 35 }, (_, i) => ({
+				name: `house_prefix_${i}`,
+				char: String.fromCodePoint(0x1f3e1 + (i % 10)) + String(i),
+			})),
+			{ name: 'dwelling_icon', char: '🏠' },
+		];
+		const localizedMap: Record<string, string[]> = {
+			'🏠': ['house', '家', 'building'],
+		};
+		for (let i = 0; i < 35; i++) {
+			localizedMap[base[i]!.char] = [`housework_${i}`, `家庭_${i}`];
+		}
+		const index = compileUnicodeEmojiIndex(base, [localizedMap]);
+
+		const asciiHits = searchCompiledUnicodeEmojis(index, 'house', 30);
+		expect(asciiHits).toHaveLength(30);
+		expect(asciiHits[0]).toBe(35);
+
+		const cjkHits = searchCompiledUnicodeEmojis(index, '家', 30);
+		expect(cjkHits).toHaveLength(30);
+		expect(cjkHits[0]).toBe(35);
 	});
 });

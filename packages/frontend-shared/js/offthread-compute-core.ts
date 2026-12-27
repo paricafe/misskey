@@ -97,6 +97,7 @@ export type CompiledUnicodeEmojiEntry = {
 export type CompiledUnicodeEmojiIndex = {
 	entries: CompiledUnicodeEmojiEntry[];
 	exactNameMap: Map<string, number>;
+	exactExtraMap: Map<string, number[]>;
 	indexCount: number;
 	extraByIndex: Array<Array<{ idx: number; words: string[]; mask: number }>>;
 };
@@ -361,6 +362,7 @@ export function compileUnicodeEmojiIndex(
 ): CompiledUnicodeEmojiIndex {
 	const entries = new Array<CompiledUnicodeEmojiEntry>(base.length);
 	const exactNameMap = new Map<string, number>();
+	const exactExtraMap = new Map<string, number[]>();
 	const extraByIndex = additionalIndexes.map(() => [] as Array<{ idx: number; words: string[]; mask: number }>);
 
 	for (let i = 0; i < base.length; i++) {
@@ -389,9 +391,26 @@ export function compileUnicodeEmojiIndex(
 		}
 	}
 
+	for (let s = 0; s < extraByIndex.length; s++) {
+		const list = extraByIndex[s]!;
+		for (let j = 0; j < list.length; j++) {
+			const item = list[j]!;
+			for (let w = 0; w < item.words.length; w++) {
+				const lowerWord = item.words[w]!;
+				const bucket = exactExtraMap.get(lowerWord);
+				if (bucket) {
+					if (!bucket.includes(item.idx)) bucket.push(item.idx);
+				} else {
+					exactExtraMap.set(lowerWord, [item.idx]);
+				}
+			}
+		}
+	}
+
 	return {
 		entries,
 		exactNameMap,
+		exactExtraMap,
 		indexCount: additionalIndexes.length,
 		extraByIndex,
 	};
@@ -403,8 +422,9 @@ export function searchCompiledUnicodeEmojis(
 	max = 100,
 ): number[] {
 	if (!normalizedQuery || max <= 0) return [];
-	const { entries, exactNameMap, indexCount, extraByIndex } = index;
+	const { entries, exactNameMap, exactExtraMap, indexCount, extraByIndex } = index;
 	const exactIdx = exactNameMap.get(normalizedQuery);
+	const rawExtraExact = exactExtraMap.get(normalizedQuery);
 
 	if (normalizedQuery.includes(' ')) {
 		const keywords = normalizedQuery.split(' ').filter((kw) => kw.length > 0);
@@ -421,6 +441,12 @@ export function searchCompiledUnicodeEmojis(
 		if (exactIdx !== undefined) {
 			pushUnique(exactIdx);
 			if (out.length >= max) return out;
+		}
+		if (rawExtraExact) {
+			for (let i = 0; i < rawExtraExact.length; i++) {
+				pushUnique(rawExtraExact[i]!);
+				if (out.length >= max) return out;
+			}
 		}
 		for (let i = 0; i < entries.length; i++) {
 			const entry = entries[i]!;
@@ -469,11 +495,24 @@ export function searchCompiledUnicodeEmojis(
 
 	const queryMask = computeAsciiMask(normalizedQuery);
 	const exactBucket: number[] = [];
+	const extraExact: number[] = [];
 	const seenTop = new Set<number>();
 	if (exactIdx !== undefined) {
 		exactBucket.push(exactIdx);
 		seenTop.add(exactIdx);
 		if (seenTop.size >= max) return exactBucket;
+	}
+	if (rawExtraExact) {
+		for (let i = 0; i < rawExtraExact.length; i++) {
+			const idx = rawExtraExact[i]!;
+			if (!seenTop.has(idx)) {
+				seenTop.add(idx);
+				extraExact.push(idx);
+				if (seenTop.size >= max) {
+					return mergeIndexBuckets([exactBucket, extraExact], max);
+				}
+			}
+		}
 	}
 
 	const nameStarts: number[] = [];
@@ -486,7 +525,7 @@ export function searchCompiledUnicodeEmojis(
 			nameStarts.push(entry.idx);
 			seenTop.add(entry.idx);
 			if (seenTop.size >= max) {
-				return mergeIndexBuckets([exactBucket, nameStarts], max);
+				return mergeIndexBuckets([exactBucket, extraExact, nameStarts], max);
 			}
 		} else if (nameIncludes.length < max && entry.lowerName.includes(normalizedQuery)) {
 			nameIncludes.push(entry.idx);
@@ -504,6 +543,7 @@ export function searchCompiledUnicodeEmojis(
 		const list = extraByIndex[s]!;
 		for (let i = 0; i < list.length && seenIndexStarts.size < max; i++) {
 			const item = list[i]!;
+			if (seenTop.has(item.idx)) continue;
 			if ((item.mask & queryMask) !== queryMask) continue;
 			let bestTier = 0;
 			for (let w = 0; w < item.words.length; w++) {
@@ -527,7 +567,7 @@ export function searchCompiledUnicodeEmojis(
 		}
 	}
 
-	return mergeIndexBuckets([exactBucket, nameStarts, indexStarts, nameIncludes, indexIncludes], max);
+	return mergeIndexBuckets([exactBucket, extraExact, nameStarts, indexStarts, nameIncludes, indexIncludes], max);
 }
 
 export function parseMfmBatchItems(

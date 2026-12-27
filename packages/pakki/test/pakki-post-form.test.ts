@@ -997,6 +997,118 @@ describe('Pakki Composer suite', () => {
 
 			textarea.remove();
 		});
+
+		it('preserves emoji selection by identity across async worker search and does not swallow Enter when results become empty', async () => {
+			const { getSharedOffthreadComputeClient } = await import('@@/js/offthread-compute-client.js');
+			const { emojilist } = await import('@@/js/emojilist.js');
+			const { PakkiEmojiPickerProvider } = await import('../src/emoji/index.js');
+
+			const client = getSharedOffthreadComputeClient();
+			const pendingSearches: Array<(val: { customIndices: number[]; unicodeIndices: number[] } | null) => void> = [];
+			const searchSpy = vi.spyOn(client, 'searchEmojis').mockImplementation(
+				() => new Promise((resolve) => {
+					pendingSearches.push(resolve);
+				}),
+			);
+
+			const textarea = window.document.createElement('textarea');
+			hostContainer.appendChild(textarea);
+			const onDone = vi.fn();
+			const onClose = vi.fn();
+			const smileyCatIdx = emojilist.findIndex((e) => e.char === '😺');
+			const customEmojis = [
+				{ name: 'cat', aliases: [], category: null, url: 'https://example.com/cat.png' },
+			] as unknown as Misskey.entities.EmojiSimple[];
+
+			try {
+				await act(async () => {
+					root.render(h(PakkiEmojiPickerProvider, {
+						value: {
+							customEmojis,
+							recentlyUsedEmojis: ['😺'],
+						},
+					}, h(PakkiAutocomplete, {
+						type: 'emoji',
+						q: '',
+						textarea,
+						x: 10,
+						y: 20,
+						close: onClose,
+						onDone,
+					})));
+				});
+
+				await act(async () => {
+					root.render(h(PakkiEmojiPickerProvider, {
+						value: {
+							customEmojis,
+							recentlyUsedEmojis: ['😺'],
+						},
+					}, h(PakkiAutocomplete, {
+						type: 'emoji',
+						q: 'cat',
+						textarea,
+						x: 10,
+						y: 20,
+						close: onClose,
+						onDone,
+					})));
+				});
+				expect(pendingSearches).toHaveLength(1);
+
+				await act(async () => {
+					textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+				});
+				expect(hostContainer.querySelector('[data-selected="true"]')?.textContent).toContain('cat');
+
+				await act(async () => {
+					pendingSearches.shift()!({ customIndices: [0], unicodeIndices: [smileyCatIdx] });
+					await Promise.resolve();
+				});
+				const optionsAfterReorder = hostContainer.querySelectorAll('[role="option"]');
+				expect(optionsAfterReorder).toHaveLength(2);
+				expect(optionsAfterReorder[1]?.getAttribute('data-selected')).toBe('true');
+
+				await act(async () => {
+					root.render(h(PakkiEmojiPickerProvider, {
+						value: {
+							customEmojis,
+							recentlyUsedEmojis: ['😺'],
+						},
+					}, h(PakkiAutocomplete, {
+						type: 'emoji',
+						q: 'zzzz',
+						textarea,
+						x: 10,
+						y: 20,
+						close: onClose,
+						onDone,
+					})));
+				});
+				await act(async () => {
+					textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+				});
+				await act(async () => {
+					pendingSearches.shift()!({ customIndices: [], unicodeIndices: [] });
+					await Promise.resolve();
+				});
+
+				expect(hostContainer.querySelector('[role="option"]')).toBeNull();
+				const enterEv = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+				const arrowEv = new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+				await act(async () => {
+					textarea.dispatchEvent(arrowEv);
+					textarea.dispatchEvent(enterEv);
+				});
+				expect(arrowEv.defaultPrevented).toBe(false);
+				expect(enterEv.defaultPrevented).toBe(false);
+				expect(onDone).not.toHaveBeenCalled();
+				expect(onClose).toHaveBeenCalledTimes(1);
+			} finally {
+				searchSpy.mockRestore();
+				textarea.remove();
+			}
+		});
 	});
 
 	describe('PakkiPostFormEmojiEditor', () => {

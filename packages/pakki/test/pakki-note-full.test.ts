@@ -8,6 +8,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
 	PakkiHostProvider,
+	applyNoteUpdatedEvent,
 	clearPakkiEntityStore,
 	getPakkiNote,
 	ingestPakkiNotes,
@@ -1728,6 +1729,322 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			expect(getPakkiNote('react-lock-1')?.myReaction).toBe('🎉');
 			expect(getPakkiNote('react-lock-1')?.reactionCount).toBe(5);
 		} finally {
+			resetPakkiApiRuntime();
+		}
+	});
+
+	it('mounts edited poll choices from entity-store over stale props and persists local poll votes across remounts without double-counting WS echoes', async () => {
+		let noteListener: ((type: string, body: Record<string, unknown>) => void) | null = null;
+		const requestMock = vi.fn(async () => ({}));
+		setPakkiApiRuntime({
+			request: requestMock as unknown as NonNullable<Parameters<typeof setPakkiApiRuntime>[0]>['request'],
+			requestGet: async () => ([] as never),
+			connectChannel: () => ({
+				on: () => {},
+				off: () => {},
+				send: () => {},
+				dispose: () => {},
+			}),
+			subscribeNote: (_noteId, handler) => {
+				noteListener = handler;
+				return () => {
+					if (noteListener === handler) noteListener = null;
+				};
+			},
+		});
+
+		try {
+			clearPakkiEntityStore();
+			const stalePropNote = makeNote({
+				id: 'poll-edit-mount-1',
+				createdAt: '2025-01-01T00:00:00.000Z',
+				text: 'Which drink?',
+				poll: {
+					multiple: false,
+					expiresAt: null,
+					choices: [
+						{ text: 'Old Tea', votes: 0, isVoted: false },
+						{ text: 'Old Coffee', votes: 0, isVoted: false },
+					],
+				},
+			});
+			ingestPakkiNotes([stalePropNote]);
+			applyNoteUpdatedEvent({
+				id: 'poll-edit-mount-1',
+				type: 'updated',
+				body: {
+					cw: null,
+					text: 'Which drink?',
+					updatedAt: '2026-04-01T00:00:00.000Z',
+					tags: [],
+					emojis: {},
+					fileIds: [],
+					files: [],
+					pollVotesReset: true,
+					poll: {
+						multiple: false,
+						expiresAt: null,
+						choices: [
+							{ text: 'Matcha', votes: 2, isVoted: false },
+							{ text: 'Espresso', votes: 1, isVoted: false },
+						],
+					},
+				},
+			}, 'me');
+
+			const firstMount = mount(withProviders(
+				createElement(PakkiNote, { note: stalePropNote }),
+				{ noteCtx: { currentUser: makeUser({ id: 'me' }) } },
+			));
+			expect(firstMount.textContent).toContain('Matcha');
+			expect(firstMount.textContent).not.toContain('Old Tea');
+
+			const firstChoice = firstMount.querySelector('li');
+			expect(firstChoice).not.toBeNull();
+			await act(async () => {
+				firstChoice!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+				await Promise.resolve();
+			});
+			const okBtn = window.document.body.querySelector<HTMLButtonElement>('[data-testid="modal-dialog-ok"]');
+			expect(okBtn).not.toBeNull();
+			await act(async () => {
+				okBtn!.click();
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/polls/vote',
+				{ noteId: 'poll-edit-mount-1', choice: 0, choiceText: 'Matcha' },
+				undefined,
+			);
+			expect(firstMount.textContent).toContain('Voted');
+			expect(firstMount.textContent).toContain('(3)');
+
+			act(() => {
+				applyNoteUpdatedEvent({
+					id: 'poll-edit-mount-1',
+					type: 'pollVoted',
+					body: { choice: 0, userId: 'me' },
+				}, 'me');
+				noteListener?.('pollVoted', { choice: 0, userId: 'me' });
+			});
+			expect(firstMount.textContent).toContain('(3)');
+			expect(getPakkiNote('poll-edit-mount-1')?.poll?.choices[0]).toEqual({
+				text: 'Matcha',
+				votes: 3,
+				isVoted: true,
+			});
+
+			const firstRoot = roots.pop()!;
+			act(() => {
+				firstRoot.unmount();
+			});
+			containers.pop()!.remove();
+
+			const secondMount = mount(withProviders(
+				createElement(PakkiNote, { note: stalePropNote }),
+				{ noteCtx: { currentUser: makeUser({ id: 'me' }) } },
+			));
+			expect(secondMount.textContent).toContain('Matcha');
+			expect(secondMount.textContent).toContain('Voted');
+			expect(secondMount.textContent).toContain('(3)');
+
+			const secondRoot = roots.pop()!;
+			act(() => {
+				secondRoot.unmount();
+			});
+			containers.pop()!.remove();
+
+			const uneditedPollNote = makeNote({
+				id: 'poll-unedited-1',
+				createdAt: new Date(Date.now() - 30_000).toISOString(),
+				text: 'Unedited poll',
+				poll: {
+					multiple: false,
+					expiresAt: null,
+					choices: [
+						{ text: 'Alpha', votes: 0, isVoted: false },
+						{ text: 'Beta', votes: 1, isVoted: false },
+					],
+				},
+			});
+			ingestPakkiNotes([uneditedPollNote]);
+			const voteDeferred = Promise.withResolvers<Record<string, never>>();
+			requestMock.mockImplementationOnce(async () => voteDeferred.promise);
+
+			const uneditedMount = mount(withProviders(
+				createElement(PakkiNote, { note: uneditedPollNote }),
+				{ noteCtx: { currentUser: makeUser({ id: 'me' }) } },
+			));
+
+			act(() => {
+				applyNoteUpdatedEvent({
+					id: 'poll-unedited-1',
+					type: 'pollVoted',
+					body: { choice: 1, userId: 'bob' },
+				}, 'me');
+				noteListener?.('pollVoted', { choice: 1, userId: 'bob' });
+			});
+			expect(uneditedMount.textContent).toContain('2 votes');
+
+			const alphaChoice = uneditedMount.querySelector('li')!;
+			await act(async () => {
+				alphaChoice.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+				await Promise.resolve();
+			});
+			const confirmVoteBtn = window.document.body.querySelector<HTMLButtonElement>('[data-testid="modal-dialog-ok"]')!;
+			act(() => {
+				confirmVoteBtn.click();
+			});
+			await act(async () => {
+				await Promise.resolve();
+			});
+
+			act(() => {
+				applyNoteUpdatedEvent({
+					id: 'poll-unedited-1',
+					type: 'pollVoted',
+					body: { choice: 0, userId: 'me' },
+				}, 'me');
+				noteListener?.('pollVoted', { choice: 0, userId: 'me' });
+			});
+			expect(uneditedMount.textContent).toContain('Voted');
+
+			act(() => {
+				applyNoteUpdatedEvent({
+					id: 'poll-unedited-1',
+					type: 'updated',
+					body: {
+						cw: null,
+						text: 'Unedited poll revised',
+						updatedAt: '2026-04-02T00:00:00.000Z',
+						tags: [],
+						emojis: {},
+						fileIds: [],
+						files: [],
+						pollVotesReset: true,
+						poll: {
+							multiple: false,
+							expiresAt: null,
+							choices: [
+								{ text: 'Alpha', votes: 0, isVoted: false },
+								{ text: 'Gamma', votes: 0, isVoted: false },
+							],
+						},
+					},
+				}, 'me');
+			});
+			await act(async () => {
+				await Promise.resolve();
+			});
+			expect(uneditedMount.textContent).toContain('0 votes');
+			expect(uneditedMount.textContent).not.toContain('Voted');
+
+			await act(async () => {
+				voteDeferred.resolve({});
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(uneditedMount.textContent).toContain('0 votes');
+			expect(uneditedMount.textContent).not.toContain('Voted');
+
+			act(() => {
+				ingestPakkiNotes([makeNote({
+					id: 'poll-unedited-1',
+					createdAt: uneditedPollNote.createdAt,
+					updatedAt: '2026-04-02T00:00:00.000Z',
+					text: 'Unedited poll revised',
+					poll: {
+						multiple: false,
+						expiresAt: null,
+						choices: [
+							{ text: 'Alpha', votes: 0, isVoted: false },
+							{ text: 'Gamma', votes: 0, isVoted: false },
+						],
+					},
+				})]);
+			});
+			expect(getPakkiNote('poll-unedited-1')?.poll?.choices[0]).toEqual({
+				text: 'Alpha',
+				votes: 0,
+				isVoted: false,
+			});
+
+			const uneditedRoot = roots.pop()!;
+			act(() => {
+				uneditedRoot.unmount();
+			});
+			containers.pop()!.remove();
+
+			const multiModeNote = makeNote({
+				id: 'poll-mode-flip-1',
+				createdAt: '2025-01-01T00:00:00.000Z',
+				text: 'Multi to single',
+				poll: {
+					multiple: true,
+					expiresAt: null,
+					choices: [
+						{ text: 'Choice A', votes: 0, isVoted: false },
+						{ text: 'Choice B', votes: 0, isVoted: false },
+					],
+				},
+			});
+			ingestPakkiNotes([multiModeNote]);
+			const modeFlipVoteDeferred = Promise.withResolvers<Record<string, never>>();
+			requestMock.mockImplementationOnce(async () => modeFlipVoteDeferred.promise);
+
+			const modeFlipMount = mount(withProviders(
+				createElement(PakkiNote, { note: multiModeNote }),
+				{ noteCtx: { currentUser: makeUser({ id: 'me' }) } },
+			));
+
+			const modeChoiceA = modeFlipMount.querySelector('li')!;
+			await act(async () => {
+				modeChoiceA.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+				await Promise.resolve();
+			});
+			const confirmModeVoteBtn = window.document.body.querySelector<HTMLButtonElement>('[data-testid="modal-dialog-ok"]')!;
+			act(() => {
+				confirmModeVoteBtn.click();
+			});
+			await act(async () => {
+				await Promise.resolve();
+			});
+
+			act(() => {
+				ingestPakkiNotes([makeNote({
+					id: 'poll-mode-flip-1',
+					createdAt: multiModeNote.createdAt,
+					updatedAt: '2026-04-03T00:00:00.000Z',
+					text: 'Multi to single',
+					poll: {
+						multiple: false,
+						expiresAt: null,
+						choices: [
+							{ text: 'Choice A', votes: 0, isVoted: false },
+							{ text: 'Choice B', votes: 0, isVoted: false },
+						],
+					},
+				})]);
+			});
+			await act(async () => {
+				await Promise.resolve();
+			});
+
+			await act(async () => {
+				modeFlipVoteDeferred.resolve({});
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(modeFlipMount.textContent).not.toContain('Voted');
+			expect(getPakkiNote('poll-mode-flip-1')?.poll?.choices[0]).toEqual({
+				text: 'Choice A',
+				votes: 0,
+				isVoted: false,
+			});
+		} finally {
+			clearPakkiEntityStore();
 			resetPakkiApiRuntime();
 		}
 	});

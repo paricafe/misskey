@@ -17,6 +17,7 @@ import {
 	markPakkiNoteRetracted,
 	mergePakkiEditedNotePoll,
 	patchPakkiNote,
+	resolvePakkiPollChoices,
 	subscribePakkiNote as subscribePakkiEntityNote,
 } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
@@ -187,9 +188,13 @@ export function usePakkiNoteController({
 	));
 	const capturedPatchRef = useRef<CapturedNotePatch | null>(capturedPatch);
 	capturedPatchRef.current = capturedPatch;
-	const [pollChoices, setPollChoices] = useState<NonNullable<Misskey.entities.Note['poll']>['choices']>(
-		() => baseAppearNote.isHidden ? [] : (baseAppearNote.poll?.choices ?? []),
-	);
+	const [pollChoices, setPollChoices] = useState<NonNullable<Misskey.entities.Note['poll']>['choices']>(() => {
+		if (baseAppearNote.isHidden) return [];
+		if (mock) return baseAppearNote.poll?.choices ?? [];
+		const stored = getPakkiNote(baseAppearNote.id);
+		const sourcePoll = capturedPatch?.poll ?? stored?.poll ?? baseAppearNote.poll;
+		return resolvePakkiPollChoices(baseAppearNote.id, sourcePoll);
+	});
 	const appearNote = useMemo<Misskey.entities.Note>(() => {
 		if (baseAppearNote.isHidden) return baseAppearNote;
 		const merged = capturedPatch ? { ...baseAppearNote, ...capturedPatch } : baseAppearNote;
@@ -296,7 +301,12 @@ export function usePakkiNoteController({
 			setCapturedPatch(null);
 			setPollChoices([]);
 		} else {
-			setCapturedPatch(mock ? null : extractEditPatchIfNewer(baseAppearNoteRef.current, getPakkiNote(baseAppearNote.id)));
+			const stored = mock ? undefined : getPakkiNote(baseAppearNote.id);
+			const nextPatch = mock ? null : extractEditPatchIfNewer(baseAppearNoteRef.current, stored);
+			capturedPatchRef.current = nextPatch;
+			setCapturedPatch(nextPatch);
+			const sourcePoll = nextPatch?.poll ?? stored?.poll ?? baseAppearNoteRef.current.poll;
+			setPollChoices(mock ? (sourcePoll?.choices ?? []) : resolvePakkiPollChoices(baseAppearNote.id, sourcePoll));
 		}
 		setStandaloneRootLine(prev => prev.connected ? { connected: false, scale: 0 } : prev);
 	}, [baseAppearNote.id, baseAppearNote.isHidden, mock]);
@@ -321,7 +331,10 @@ export function usePakkiNoteController({
 			initializedCounts.current = true;
 			return;
 		}
-		setPollChoices(baseAppearNote.poll?.choices ?? []);
+		const stored = mock ? undefined : getPakkiNote(baseAppearNote.id);
+		const activePatch = mock ? null : (extractEditPatchIfNewer(baseAppearNoteRef.current, stored) ?? capturedPatchRef.current);
+		const sourcePoll = activePatch?.poll ?? stored?.poll ?? baseAppearNote.poll;
+		setPollChoices(mock ? (sourcePoll?.choices ?? []) : resolvePakkiPollChoices(baseAppearNote.id, sourcePoll));
 		setRepliesCount(baseAppearNote.repliesCount ?? 0);
 		setRenoteCount(baseAppearNote.renoteCount ?? 0);
 	}, [
@@ -329,6 +342,7 @@ export function usePakkiNoteController({
 		baseAppearNote.poll?.choices,
 		baseAppearNote.renoteCount,
 		baseAppearNote.repliesCount,
+		mock,
 	]);
 
 	useEffect(() => {
@@ -348,6 +362,23 @@ export function usePakkiNoteController({
 		if (mock) return undefined;
 		let disposed = false;
 		let editSyncScheduled = false;
+		const hasSamePollChoices = (
+			a: NonNullable<Misskey.entities.Note['poll']>['choices'],
+			b: NonNullable<Misskey.entities.Note['poll']>['choices'],
+		): boolean => (
+			a === b || (
+				a.length === b.length
+				&& a.every((c, idx) => c.text === b[idx]?.text && c.votes === b[idx]?.votes && Boolean(c.isVoted) === Boolean(b[idx]?.isVoted))
+			)
+		);
+		const syncPollFromLatest = (latest: Misskey.entities.Note | undefined) => {
+			if (!latest || baseAppearNoteRef.current.isHidden) return;
+			const nextPatch = extractEditPatchIfNewer(baseAppearNoteRef.current, latest);
+			const sourcePoll = nextPatch?.poll ?? latest.poll ?? baseAppearNoteRef.current.poll;
+			if (!sourcePoll) return;
+			const nextChoices = resolvePakkiPollChoices(baseAppearNote.id, sourcePoll);
+			setPollChoices((prev) => (hasSamePollChoices(prev, nextChoices) ? prev : nextChoices));
+		};
 		const flushEditPatchFromStore = () => {
 			editSyncScheduled = false;
 			if (disposed) return;
@@ -357,6 +388,7 @@ export function usePakkiNoteController({
 				if (capturedPatchRef.current !== null && latest && latest.updatedAt === baseAppearNoteRef.current.updatedAt && latest.text === baseAppearNoteRef.current.text) {
 					capturedPatchRef.current = null;
 				}
+				syncPollFromLatest(latest);
 				return;
 			}
 			const prev = capturedPatchRef.current;
@@ -370,13 +402,14 @@ export function usePakkiNoteController({
 				&& prev.files === nextPatch.files
 				&& prev.poll === nextPatch.poll
 			) {
+				syncPollFromLatest(latest);
 				return;
 			}
 			const prevCw = prev !== null ? prev.cw : baseAppearNoteRef.current.cw;
 			capturedPatchRef.current = nextPatch;
 			setCapturedPatch(nextPatch);
 			if (nextPatch.poll) {
-				setPollChoices(nextPatch.poll.choices);
+				setPollChoices(resolvePakkiPollChoices(baseAppearNote.id, nextPatch.poll));
 			}
 			if (nextPatch.cw != null && nextPatch.cw !== prevCw) {
 				setShowContent(false);
@@ -389,6 +422,7 @@ export function usePakkiNoteController({
 			if (!latest) return;
 			myReactionRef.current = latest.myReaction ?? null;
 			setReactionNote((prev) => (hasSameReactionFields(prev, latest) ? prev : latest));
+			syncPollFromLatest(latest);
 			if (!editSyncScheduled && extractEditPatchIfNewer(baseAppearNoteRef.current, latest) != null) {
 				editSyncScheduled = true;
 				queueMicrotask(flushEditPatchFromStore);
@@ -462,12 +496,14 @@ export function usePakkiNoteController({
 					const userId = typeof payload.userId === 'string' ? payload.userId : '';
 					const choiceIdx = typeof payload.choice === 'number' ? payload.choice : -1;
 					if (choiceIdx < 0) return;
+					if (getPakkiNote(targetNoteId)?.poll != null) break;
 					const key = `${userId}:${choiceIdx}`;
 					if (key === latestPollVotedKey) return;
 					latestPollVotedKey = key;
 					setPollChoices((prev) => {
 						const existing = prev[choiceIdx];
 						if (!existing) return prev;
+						if (me?.id && userId === me.id && existing.isVoted) return prev;
 						const next = [...prev];
 						next[choiceIdx] = {
 							...existing,

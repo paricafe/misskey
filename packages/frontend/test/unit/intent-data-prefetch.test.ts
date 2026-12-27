@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createApp, h, nextTick, ref } from 'vue';
 import {
 	buildNoteIntentCacheKey,
 	buildUserIntentCacheKey,
@@ -24,7 +25,35 @@ vi.mock('@/utility/misskey-api.js', async (importOriginal) => {
 		misskeyApi: (...args: unknown[]) => apiMocks.api(...args),
 	};
 });
+vi.mock('@/os.js', () => ({
+	contextMenu: vi.fn(),
+	pageWindow: vi.fn(),
+}));
+vi.mock('@/utility/copy-to-clipboard.js', () => ({
+	copyToClipboard: vi.fn(),
+}));
+vi.mock('@/i18n.js', () => ({
+	i18n: {
+		ts: {
+			openInWindow: 'Open in window',
+			showInPage: 'Show in page',
+			openInNewTab: 'Open in new tab',
+			copyLink: 'Copy link',
+		},
+	},
+}));
+vi.mock('@/router.js', async () => {
+	const { ref: vueRef } = await import('vue');
+	return {
+		useRouter: () => ({
+			currentRoute: vueRef({ path: '/', name: 'index' }),
+			resolve: (path: string) => ({ route: { path, name: 'note' } }),
+			pushByPath: vi.fn(),
+		}),
+	};
+});
 
+import MkA from '@/components/global/MkA.vue';
 import { classicIntentPrefetchStore } from '@/utility/intent-prefetch-store.js';
 import {
 	cancelClassicRouteDataHover,
@@ -234,6 +263,70 @@ describe('intent-data-prefetch core & Classic wiring', () => {
 		} finally {
 			Date.now = origDateNow;
 			store.clear();
+		}
+	});
+
+	test('MkA skips touch hover/press prefetch, triggers on mouse primary pointer, and cancels hover on unmount', async () => {
+		apiMocks.api.mockResolvedValue({
+			note: { id: 'n-mka-1' },
+			conversation: [],
+			children: [],
+			childrenPreviews: {},
+			hasChildrenNoteIds: [],
+			clips: [],
+			state: null,
+		});
+
+		const toPath = ref('/notes/nmka1');
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp({
+			render: () => h(MkA, { to: toPath.value }, () => 'Note link'),
+		});
+		app.mount(container);
+
+		try {
+			const anchor = container.querySelector('a')!;
+			anchor.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'touch' }));
+			anchor.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', button: 0 }));
+			await vi.advanceTimersByTimeAsync(200);
+			expect(apiMocks.api).not.toHaveBeenCalled();
+
+			anchor.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+			await vi.advanceTimersByTimeAsync(60);
+			toPath.value = '/notes/nmka2';
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(200);
+			expect(apiMocks.api).not.toHaveBeenCalled();
+
+			anchor.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+			await vi.advanceTimersByTimeAsync(60);
+			app.unmount();
+			await vi.advanceTimersByTimeAsync(200);
+			expect(apiMocks.api).not.toHaveBeenCalled();
+
+			const container2 = document.createElement('div');
+			document.body.appendChild(container2);
+			const app2 = createApp({
+				render: () => h(MkA, { to: '/notes/nmka3' }, () => 'Note link 3'),
+			});
+			app2.mount(container2);
+			try {
+				const anchor2 = container2.querySelector('a')!;
+				anchor2.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 0, ctrlKey: true }));
+				await Promise.resolve();
+				expect(apiMocks.api).not.toHaveBeenCalled();
+
+				anchor2.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 0 }));
+				await Promise.resolve();
+				expect(apiMocks.api).toHaveBeenCalledTimes(1);
+				expect(apiMocks.api).toHaveBeenCalledWith('notes/detail', { noteId: 'nmka3' }, undefined, undefined, { silent: true });
+			} finally {
+				app2.unmount();
+				container2.remove();
+			}
+		} finally {
+			container.remove();
 		}
 	});
 });

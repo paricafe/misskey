@@ -23,7 +23,7 @@ export type MkABehavior = 'window' | 'browser' | null;
 </script>
 
 <script lang="ts" setup>
-import { computed, inject, useTemplateRef } from 'vue';
+import { computed, inject, onBeforeUnmount, useTemplateRef, watch } from 'vue';
 import { url } from '@@/js/config.js';
 import * as os from '@/os.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
@@ -97,7 +97,8 @@ function openWindow() {
 	os.pageWindow(props.to);
 }
 
-function onPrefetchHover() {
+function onPrefetchHover(ev: PointerEvent) {
+	if (ev.pointerType && ev.pointerType !== 'mouse') return;
 	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
 	prefetchResolvedRouteOnHover(router.resolve(props.to), props.to);
 }
@@ -108,10 +109,23 @@ function onPrefetchLeave() {
 }
 
 function onPrefetchPress(ev: PointerEvent) {
+	if (ev.pointerType && ev.pointerType !== 'mouse') return;
 	if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
 	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
 	prefetchResolvedRoute(router.resolve(props.to), props.to);
 }
+
+watch(() => props.to, (_next, prev) => {
+	if (prev && prev.startsWith('/')) {
+		cancelResolvedRouteHover(prev);
+	}
+});
+
+onBeforeUnmount(() => {
+	if (behavior.value !== 'browser' && props.to.startsWith('/')) {
+		cancelResolvedRouteHover(props.to);
+	}
+});
 
 function nav(ev: PointerEvent) {
 	if (ev.metaKey || ev.altKey || ev.ctrlKey) return;

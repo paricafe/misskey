@@ -47,11 +47,19 @@ export type PakkiNoteUpdatedEvent =
 		};
 	};
 
+type LocalPollVoteRecord = {
+	updatedAt: string | null;
+	choiceTextsByIdx: Map<number, string | null>;
+};
+
 const notesById = new Map<string, Misskey.entities.Note>();
 const rawServerNotesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
 const deletedNoteIds = new Set<string>();
 const retractedNoteIds = new Set<string>();
+const localVotedChoicesByNoteId = new Map<string, LocalPollVoteRecord>();
+const pollResetEpochByNoteId = new Map<string, number>();
+const PAKKI_MAX_LOCAL_POLL_VOTES = 512;
 const channelMutedById = new Map<string, boolean>();
 let entityStoreGeneration = 0;
 
@@ -231,15 +239,36 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.reply && visible.reply) ingestSingleNote(note.reply, visible.reply);
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
 	const prev = notesById.get(note.id);
+	const rawPrevForPoll = prev ?? rawServerNotesById.get(note.id);
+	if (
+		rawPrevForPoll?.poll
+		&& visible.poll
+		&& !visible.isHidden
+		&& visible.updatedAt != null
+		&& (rawPrevForPoll.updatedAt == null || visible.updatedAt > rawPrevForPoll.updatedAt)
+	) {
+		const shapeChanged = rawPrevForPoll.poll.multiple !== visible.poll.multiple
+			|| rawPrevForPoll.poll.choices.length !== visible.poll.choices.length
+			|| rawPrevForPoll.poll.choices.some((c, idx) => c.text !== visible.poll!.choices[idx]?.text);
+		const votesCleared = rawPrevForPoll.poll.choices.some((c, idx) => {
+			const nextChoice = visible.poll!.choices[idx];
+			return (c.isVoted && !nextChoice?.isVoted) || c.votes > (nextChoice?.votes ?? 0);
+		});
+		if (shapeChanged || votesCleared) {
+			localVotedChoicesByNoteId.delete(note.id);
+			bumpPollResetEpoch(note.id);
+		}
+	}
 	const pending = getPendingPakkiNoteReaction(note.id);
 	const hasAuthoritativeDetail = visible.myReaction !== undefined
 		|| typeof visible.clippedCount === 'number';
-	touchMapEntry(rawServerNotesById, note.id, visible);
+	const reconciledVisible = reconcileIncomingPollWithLocalVotes(note.id, visible);
+	touchMapEntry(rawServerNotesById, note.id, reconciledVisible);
 	evictOldestUnpinned(rawServerNotesById, PAKKI_MAX_CACHED_NOTES, new Map());
-	if (!pending && !visible.isHidden && hasAuthoritativeDetail) {
-		recordPakkiConfirmedNoteReaction(note.id, visible.myReaction ?? null);
+	if (!pending && !reconciledVisible.isHidden && hasAuthoritativeDetail) {
+		recordPakkiConfirmedNoteReaction(note.id, reconciledVisible.myReaction ?? null);
 	}
-	const effectiveVisible = pending ? applyOverlayNoteReaction(visible, pending.desired, pending.meta) : visible;
+	const effectiveVisible = pending ? applyOverlayNoteReaction(reconciledVisible, pending.desired, pending.meta) : reconciledVisible;
 	if (effectiveVisible.isHidden === true) {
 		const authoritative = { ...effectiveVisible };
 		if (prev && !isSameEntityValue(prev, authoritative, 0)) {
@@ -587,6 +616,155 @@ export function mergePakkiEditedNotePoll(
 	};
 }
 
+function bumpPollResetEpoch(noteId: string): void {
+	if (!noteId) return;
+	const next = (pollResetEpochByNoteId.get(noteId) ?? 0) + 1;
+	if (pollResetEpochByNoteId.has(noteId)) {
+		pollResetEpochByNoteId.delete(noteId);
+	} else if (pollResetEpochByNoteId.size >= PAKKI_MAX_LOCAL_POLL_VOTES) {
+		const oldest = pollResetEpochByNoteId.keys().next().value;
+		if (oldest !== undefined) pollResetEpochByNoteId.delete(oldest);
+	}
+	pollResetEpochByNoteId.set(noteId, next);
+}
+
+export function getPakkiPollResetEpoch(noteId: string): number {
+	return entityStoreGeneration * 1_000_000 + (pollResetEpochByNoteId.get(noteId) ?? 0);
+}
+
+function upsertLocalPollVoteRecord(
+	noteId: string,
+	choiceIdx: number,
+	choiceText: string | null,
+	updatedAt: string | null,
+): void {
+	let record = localVotedChoicesByNoteId.get(noteId);
+	if (record) {
+		localVotedChoicesByNoteId.delete(noteId);
+		if (updatedAt != null && (record.updatedAt == null || updatedAt > record.updatedAt)) {
+			record.updatedAt = updatedAt;
+		}
+	} else {
+		if (localVotedChoicesByNoteId.size >= PAKKI_MAX_LOCAL_POLL_VOTES) {
+			const oldest = localVotedChoicesByNoteId.keys().next().value;
+			if (oldest !== undefined) localVotedChoicesByNoteId.delete(oldest);
+		}
+		record = {
+			updatedAt,
+			choiceTextsByIdx: new Map<number, string | null>(),
+		};
+	}
+	const prevText = record.choiceTextsByIdx.get(choiceIdx) ?? null;
+	record.choiceTextsByIdx.set(choiceIdx, choiceText ?? prevText);
+	localVotedChoicesByNoteId.set(noteId, record);
+}
+
+function reconcileIncomingPollWithLocalVotes(
+	noteId: string,
+	incoming: Misskey.entities.Note,
+): Misskey.entities.Note {
+	if (!incoming.poll || incoming.isHidden) return incoming;
+	const record = localVotedChoicesByNoteId.get(noteId);
+	if (!record || record.choiceTextsByIdx.size === 0) return incoming;
+	if (incoming.updatedAt != null && (record.updatedAt == null || incoming.updatedAt > record.updatedAt)) {
+		let pruned = false;
+		for (const [idx, expectedText] of [...record.choiceTextsByIdx]) {
+			const choice = incoming.poll.choices[idx];
+			if (!choice || (expectedText !== null && choice.text !== expectedText) || !choice.isVoted) {
+				record.choiceTextsByIdx.delete(idx);
+				pruned = true;
+			}
+		}
+		if (pruned) {
+			bumpPollResetEpoch(noteId);
+		}
+		if (record.choiceTextsByIdx.size === 0) {
+			localVotedChoicesByNoteId.delete(noteId);
+			return incoming;
+		}
+		record.updatedAt = incoming.updatedAt;
+	}
+	const nextChoices = resolvePakkiPollChoices(noteId, incoming.poll);
+	if (nextChoices === incoming.poll.choices) return incoming;
+	return {
+		...incoming,
+		poll: {
+			...incoming.poll,
+			choices: nextChoices,
+		},
+	};
+}
+
+export function resolvePakkiPollChoices(
+	noteId: string,
+	poll: Misskey.entities.Note['poll'] | null | undefined,
+): NonNullable<Misskey.entities.Note['poll']>['choices'] {
+	if (!poll) return [];
+	const record = localVotedChoicesByNoteId.get(noteId);
+	if (!record || record.choiceTextsByIdx.size === 0) return poll.choices;
+	let changed = false;
+	const next = poll.choices.map((choice, idx) => {
+		if (!record.choiceTextsByIdx.has(idx) || choice.isVoted) return choice;
+		const expectedText = record.choiceTextsByIdx.get(idx) ?? null;
+		if (expectedText !== null && choice.text !== expectedText) return choice;
+		changed = true;
+		return {
+			...choice,
+			isVoted: true,
+			votes: choice.votes + 1,
+		};
+	});
+	return changed ? next : poll.choices;
+}
+
+export function recordPakkiLocalPollVote(
+	noteId: string,
+	choiceIdx: number,
+	choiceText?: string | null,
+	expectedEpoch?: number,
+): boolean {
+	if (!noteId || choiceIdx < 0 || isPakkiNoteDeleted(noteId)) return false;
+	if (expectedEpoch !== undefined && getPakkiPollResetEpoch(noteId) !== expectedEpoch) {
+		return false;
+	}
+	const refNote = notesById.get(noteId) ?? rawServerNotesById.get(noteId);
+	if (refNote?.poll) {
+		const currentChoice = refNote.poll.choices[choiceIdx];
+		if (!currentChoice || (choiceText != null && currentChoice.text !== choiceText)) {
+			return false;
+		}
+	}
+	const resolvedText = choiceText ?? refNote?.poll?.choices[choiceIdx]?.text ?? null;
+	const resolvedUpdatedAt = refNote?.updatedAt ?? null;
+	upsertLocalPollVoteRecord(noteId, choiceIdx, resolvedText, resolvedUpdatedAt);
+
+	const applyLocalVote = (current: Misskey.entities.Note): Misskey.entities.Note => {
+		if (!current.poll || choiceIdx >= current.poll.choices.length) return current;
+		const existing = current.poll.choices[choiceIdx];
+		if (!existing || existing.isVoted) return current;
+		if (resolvedText !== null && existing.text !== resolvedText) return current;
+		const nextChoices = current.poll.choices.map((c, idx) => (
+			idx === choiceIdx ? { ...c, votes: c.votes + 1, isVoted: true } : c
+		));
+		return {
+			...current,
+			poll: {
+				...current.poll,
+				choices: nextChoices,
+			},
+		};
+	};
+	const rawPrev = rawServerNotesById.get(noteId);
+	if (rawPrev?.poll) {
+		const rawNext = applyLocalVote(rawPrev);
+		if (rawNext !== rawPrev) {
+			touchMapEntry(rawServerNotesById, noteId, rawNext);
+		}
+	}
+	patchPakkiNote(noteId, applyLocalVote);
+	return true;
+}
+
 export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {
 	const notifyEventListeners = () => {
 		const scoped = noteEventListenersById.get(event.id);
@@ -609,6 +787,8 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		}
 	}
 	if (event.type === 'deleted') {
+		localVotedChoicesByNoteId.delete(event.id);
+		bumpPollResetEpoch(event.id);
 		if (event.body?.retracted === true) {
 			markPakkiNoteRetracted(event.id);
 		} else {
@@ -621,6 +801,37 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 	if (event.type === 'updated') {
 		if (prev?.updatedAt != null && event.body.updatedAt < prev.updatedAt) {
 			return;
+		}
+		const refForPollEdit = prev ?? rawServerNotesById.get(event.id);
+		const pollShapeChangedOnEdit = Boolean(
+			refForPollEdit?.poll
+			&& event.body.poll
+			&& (
+				refForPollEdit.poll.multiple !== event.body.poll.multiple
+				|| refForPollEdit.poll.choices.length !== event.body.poll.choices.length
+				|| refForPollEdit.poll.choices.some((c, idx) => c.text !== event.body.poll!.choices[idx]?.text)
+			),
+		);
+		if (event.body.pollVotesReset || pollShapeChangedOnEdit) {
+			localVotedChoicesByNoteId.delete(event.id);
+			bumpPollResetEpoch(event.id);
+		} else {
+			const record = localVotedChoicesByNoteId.get(event.id);
+			if (record) {
+				if (event.body.poll) {
+					for (const [idx, expectedText] of [...record.choiceTextsByIdx]) {
+						const incomingChoice = event.body.poll.choices[idx];
+						if (!incomingChoice || (expectedText !== null && incomingChoice.text !== expectedText)) {
+							record.choiceTextsByIdx.delete(idx);
+						}
+					}
+				}
+				if (record.choiceTextsByIdx.size === 0) {
+					localVotedChoicesByNoteId.delete(event.id);
+				} else {
+					record.updatedAt = event.body.updatedAt;
+				}
+			}
 		}
 		const applyEditedFields = (current: Misskey.entities.Note): Misskey.entities.Note => {
 			if (current.updatedAt != null && event.body.updatedAt < current.updatedAt) {
@@ -676,17 +887,29 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 	}
 
 	if (event.type === 'pollVoted') {
+		const choiceIdx = event.body.choice;
+		const isOwnVote = Boolean(myUserId) && event.body.userId === myUserId;
+		if (isOwnVote && choiceIdx >= 0) {
+			const refNote = prev ?? rawServerNotesById.get(event.id);
+			upsertLocalPollVoteRecord(
+				event.id,
+				choiceIdx,
+				refNote?.poll?.choices[choiceIdx]?.text ?? null,
+				refNote?.updatedAt ?? null,
+			);
+		}
 		if (prev?.poll) {
-			const choiceIdx = event.body.choice;
 			const applyVote = (current: Misskey.entities.Note): Misskey.entities.Note => {
 				if (!current.poll || choiceIdx < 0 || choiceIdx >= current.poll.choices.length) return current;
+				const target = current.poll.choices[choiceIdx];
+				if (!target || (isOwnVote && target.isVoted)) return current;
 				const nextChoices = current.poll.choices.map((c, idx) => (
 					idx !== choiceIdx
 						? c
 						: {
 							...c,
 							votes: c.votes + 1,
-							isVoted: myUserId && event.body.userId === myUserId ? true : c.isVoted,
+							isVoted: isOwnVote ? true : c.isVoted,
 						}
 				));
 				return {
@@ -715,6 +938,8 @@ export function clearPakkiEntityStore(): void {
 	usersById.clear();
 	deletedNoteIds.clear();
 	retractedNoteIds.clear();
+	localVotedChoicesByNoteId.clear();
+	pollResetEpochByNoteId.clear();
 	channelMutedById.clear();
 	clearPakkiReactionLocks();
 	resetPakkiNoteReactionOutbox();

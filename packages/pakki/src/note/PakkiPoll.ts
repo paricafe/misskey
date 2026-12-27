@@ -5,6 +5,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../core/api-client.js';
+import {
+	getPakkiPollResetEpoch,
+	recordPakkiLocalPollVote,
+	resolvePakkiPollChoices,
+} from '../core/entity-store.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { usePakkiLowresTime } from '../mfm/mfm-context.js';
@@ -23,6 +28,7 @@ export type PakkiPollProps = {
 	expiresAt: PollData['expiresAt'];
 	choices: PollData['choices'];
 	readOnly?: boolean;
+	mock?: boolean;
 	emojiUrls?: Record<string, string>;
 	author?: Misskey.entities.UserLite;
 	onVote?: (choiceId: number) => Promise<void> | void;
@@ -34,17 +40,22 @@ export function PakkiPoll({
 	expiresAt,
 	choices,
 	readOnly = false,
+	mock = false,
 	emojiUrls,
 	author,
 	onVote,
 }: PakkiPollProps) {
 	const noteCtx = usePakkiNoteContext();
 	const now = usePakkiLowresTime();
-	const [localChoices, setLocalChoices] = useState(choices);
+	const resolvedChoices = useMemo(
+		() => (noteId && !mock ? resolvePakkiPollChoices(noteId, { multiple, expiresAt, choices }) : choices),
+		[choices, expiresAt, mock, multiple, noteId],
+	);
+	const [localChoices, setLocalChoices] = useState(resolvedChoices);
 
 	useEffect(() => {
-		setLocalChoices(choices);
-	}, [choices]);
+		setLocalChoices(resolvedChoices);
+	}, [resolvedChoices]);
 
 	const expiresAtTime = useMemo(() => (expiresAt ? new Date(expiresAt).getTime() : null), [expiresAt]);
 	const remaining = useMemo(() => {
@@ -92,17 +103,20 @@ export function PakkiPoll({
 	const handleVote = useCallback(async (id: number) => {
 		if (readOnly || closed || isVoted) return;
 		const choice = localChoices[id];
-		if (!choice) return;
+		if (!choice || choice.isVoted) return;
 		const selectedText = choice.text;
+		const voteEpoch = noteId && !mock ? getPakkiPollResetEpoch(noteId) : undefined;
 
 		if (noteCtx?.currentUser === null && noteCtx.onRequireLogin) {
 			const ok = await noteCtx.onRequireLogin(noteId);
 			if (!ok) return;
 		}
 		if (
-			latestStateRef.current.readOnly
+			(voteEpoch !== undefined && getPakkiPollResetEpoch(noteId) !== voteEpoch)
+			|| latestStateRef.current.readOnly
 			|| latestStateRef.current.closed
 			|| latestStateRef.current.isVoted
+			|| latestStateRef.current.localChoices[id]?.isVoted
 			|| latestStateRef.current.localChoices[id]?.text !== selectedText
 		) {
 			return;
@@ -114,9 +128,11 @@ export function PakkiPoll({
 		});
 		if (canceled) return;
 		if (
-			latestStateRef.current.readOnly
+			(voteEpoch !== undefined && getPakkiPollResetEpoch(noteId) !== voteEpoch)
+			|| latestStateRef.current.readOnly
 			|| latestStateRef.current.closed
 			|| latestStateRef.current.isVoted
+			|| latestStateRef.current.localChoices[id]?.isVoted
 			|| latestStateRef.current.localChoices[id]?.text !== selectedText
 		) {
 			return;
@@ -134,13 +150,20 @@ export function PakkiPoll({
 			});
 		}
 
+		if (voteEpoch !== undefined && getPakkiPollResetEpoch(noteId) !== voteEpoch) {
+			return;
+		}
+		if (noteId && !mock) {
+			const recorded = recordPakkiLocalPollVote(noteId, id, selectedText, voteEpoch);
+			if (!recorded) return;
+		}
 		setLocalChoices((prev) => prev.map((item, idx) => (
 			idx === id
-				? { ...item, isVoted: true, votes: item.votes + 1 }
+				? (item.isVoted ? item : { ...item, isVoted: true, votes: item.votes + 1 })
 				: item
 		)));
 		setShowResult((prev) => (prev ? prev : !multiple));
-	}, [closed, isVoted, localChoices, multiple, noteCtx, noteId, onVote, readOnly]);
+	}, [closed, isVoted, localChoices, mock, multiple, noteCtx, noteId, onVote, readOnly]);
 
 	return h('div', { 'data-no-note-prefetch': 'true', className: cx((closed || isVoted) && styles.done) },
 		h('ul', { className: styles.choices },
