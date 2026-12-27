@@ -4,6 +4,7 @@
  */
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import * as Bull from 'bullmq';
 import { In } from 'typeorm';
 import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
@@ -137,22 +138,23 @@ export class ApInboxService {
 				throw new Error(`skipping activity: collection would surpass recursion limit: ${this.utilityService.extractDbHost(actor.uri)}`);
 			}
 			for (const item of items) {
-				const act = await resolver.resolve(item);
-				if (act.id == null || this.utilityService.extractDbHost(act.id) !== this.utilityService.extractDbHost(actor.uri)) {
-					this.logger.debug('skipping activity: activity id is null or mismatching');
-					continue;
-				}
+				const itemId = getApId(item);
 				try {
-					results.push([getApId(item), await this.performOneActivity(actor, act, resolver)]);
+					const act = await resolver.resolve(item);
+					if (act.id == null || this.utilityService.extractDbHost(act.id) !== this.utilityService.extractDbHost(actor.uri)) {
+						this.logger.debug('skipping activity: activity id is null or mismatching');
+						continue;
+					}
+					results.push([itemId, await this.performOneActivity(actor, act, resolver)]);
 				} catch (err) {
-					if (err instanceof IdentifiableError || err instanceof ApiError) {
+					if (err instanceof IdentifiableError || err instanceof ApiError || err instanceof Bull.UnrecoverableError) {
 						this.logWarn(String(err));
-						results.push([getApId(item), `skip: ${err.message}`]);
+						results.push([itemId, `skip: ${err.message}`]);
 						continue;
 					}
 					if (err instanceof StatusError && !err.isRetryable) {
 						this.logWarn(String(err));
-						results.push([getApId(item), `skip: ${err.statusCode}`]);
+						results.push([itemId, `skip: ${err.statusCode}`]);
 						continue;
 					}
 					if (isRoutineRemoteFetchError(err)) {

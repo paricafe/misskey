@@ -4,11 +4,13 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
+import * as Bull from 'bullmq';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { StatusError } from '@/misc/status-error.js';
 import { NOTE_HISTORY_LIMIT_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_NOT_FOUND_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { ApInboxService } from './ApInboxService.js';
 import { ApDbResolverService } from './ApDbResolverService.js';
+import { ApQuestionService } from './models/ApQuestionService.js';
 import type { MiRemoteUser } from '@/models/User.js';
 
 describe(ApInboxService, () => {
@@ -412,5 +414,130 @@ describe('announce target retry classification', () => {
 
 	test.each([404, 410])('skips permanently unavailable target HTTP %s', async (status) => {
 		await expect(createAnnounceService(new StatusError('Gone', status))()).resolves.toContain(`- ${status}`);
+	});
+});
+
+describe('collection item isolation and malformed Question validation', () => {
+	test('continues processing subsequent collection items when an earlier item fails with Bull.UnrecoverableError or permanent resolve StatusError', async () => {
+		const item1 = 'https://remote.example/activities/gone-1';
+		const item2 = {
+			id: 'https://remote.example/activities/collision-2',
+			type: 'Announce',
+			actor: 'https://remote.example/users/alice',
+			object: 'https://other.example/notes/2',
+		};
+		const item3 = {
+			id: 'https://remote.example/activities/delete-3',
+			type: 'Delete',
+			actor: 'https://remote.example/users/alice',
+			object: 'https://remote.example/notes/3',
+		};
+		const executedIds: string[] = [];
+		const collectionService = Object.create(ApInboxService.prototype) as ApInboxService;
+		Object.assign(collectionService, {
+			staleActorRefreshes: new Set<string>(),
+			utilityService: { extractDbHost: (uri: string) => new URL(uri).hostname },
+			apResolverService: {
+				createResolver: vi.fn().mockResolvedValue({
+					getRecursionLimit: () => 16,
+					resolve: vi.fn(async (target: unknown) => {
+						if (target === item1) throw new StatusError('410 Gone', 410);
+						return target;
+					}),
+				}),
+			},
+			logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+		});
+		Object.defineProperty(collectionService, 'performOneActivity', {
+			value: vi.fn(async (_actor: unknown, act: { id: string }) => {
+				executedIds.push(act.id);
+				if (act.id === item2.id) {
+					throw new Bull.UnrecoverableError('duplicate remote username collision');
+				}
+				return 'ok';
+			}),
+		});
+
+		const outcome = await collectionService.performActivity(
+			{ uri: 'https://remote.example/users/alice', lastFetchedAt: new Date() } as MiRemoteUser,
+			{ type: 'OrderedCollection', orderedItems: [item1, item2, item3] } as never,
+		);
+
+		expect(executedIds).toEqual([item2.id, item3.id]);
+		expect(outcome).toContain(`${item1}: skip: 410`);
+		expect(outcome).toContain(`${item2.id}: skip: duplicate remote username collision`);
+		expect(outcome).toContain(`${item3.id}: ok`);
+	});
+
+	test('skips non-array Question oneOf/anyOf updates without retrying and handles sparse null elements in array choices', async () => {
+		const pollUri = 'https://remote.example/notes/poll-1';
+		const actorUri = 'https://remote.example/users/alice';
+		const storedPoll = {
+			noteId: 'n-poll-1',
+			userId: 'u-alice',
+			choices: ['Option A'],
+			votes: [1],
+			multiple: false,
+			expiresAt: null,
+		};
+		let remoteQuestion: Record<string, unknown> = {
+			id: pollUri,
+			type: 'Question',
+			attributedTo: actorUri,
+			oneOf: { type: 'Note', name: 'Single Non-Array Option', replies: { totalItems: 2 } },
+		};
+		const updatePoll = vi.fn().mockResolvedValue({ affected: 1 });
+		const questionSvc = new ApQuestionService(
+			{ url: 'https://local.example' } as never,
+			{ findOneBy: vi.fn().mockResolvedValue({ id: 'u-alice', uri: actorUri }) } as never,
+			{ findOneBy: vi.fn().mockResolvedValue({ id: 'n-poll-1', uri: pollUri, updatedAt: null }) } as never,
+			{
+				findOneBy: vi.fn().mockResolvedValue(storedPoll),
+				update: updatePoll,
+				manager: {
+					transaction: vi.fn(async (cb: (mgr: { getRepository: () => unknown }) => Promise<unknown>) =>
+						cb({
+							getRepository: () => ({
+								findOne: vi.fn().mockResolvedValue(storedPoll),
+								findOneBy: vi.fn().mockResolvedValue({ id: 'n-poll-1', uri: pollUri, updatedAt: null }),
+								update: updatePoll,
+							}),
+						})),
+				},
+			} as never,
+			{ createResolver: vi.fn().mockResolvedValue({ resolve: vi.fn(async () => remoteQuestion) }) } as never,
+			{ logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() } } as never,
+			{ isUriLocal: () => false } as never,
+		);
+
+		const inboxSvc = Object.create(ApInboxService.prototype) as ApInboxService;
+		Object.assign(inboxSvc, {
+			apResolverService: {
+				createResolver: vi.fn().mockResolvedValue({
+					resolve: vi.fn(async () => remoteQuestion),
+				}),
+			},
+			apQuestionService: questionSvc,
+			apNoteService: { updateNote: vi.fn() },
+			logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+		});
+
+		const malformedOutcome = await (inboxSvc as unknown as {
+			update: (actor: { uri: string }, activity: { actor: string; object: string }) => Promise<string>;
+		}).update({ uri: actorUri }, { actor: actorUri, object: pollUri });
+		expect(malformedOutcome).toContain('skip: invalid apChoices:');
+		expect(updatePoll).not.toHaveBeenCalled();
+
+		remoteQuestion = {
+			id: pollUri,
+			type: 'Question',
+			attributedTo: actorUri,
+			oneOf: [null, { type: 'Note', name: 'Option A', replies: { totalItems: 5 } }],
+		};
+		const sparseOutcome = await (inboxSvc as unknown as {
+			update: (actor: { uri: string }, activity: { actor: string; object: string }) => Promise<string>;
+		}).update({ uri: actorUri }, { actor: actorUri, object: pollUri });
+		expect(sparseOutcome).toBe('ok: Question updated');
+		expect(updatePoll).toHaveBeenCalledWith({ noteId: 'n-poll-1' }, expect.objectContaining({ votes: [5] }));
 	});
 });

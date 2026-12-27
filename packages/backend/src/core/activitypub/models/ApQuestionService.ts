@@ -52,7 +52,9 @@ export class ApQuestionService {
 
 		const rawExpires = question.endTime ? new Date(question.endTime) : question.closed ? new Date(question.closed) : null;
 		const expiresAt = rawExpires != null && !Number.isNaN(rawExpires.getTime()) ? rawExpires : null;
-		const validItems = (question[multiple ? 'anyOf' : 'oneOf'] ?? []).filter(x => typeof x?.name === 'string' && x.name.length > 0);
+		const rawChoices = question[multiple ? 'anyOf' : 'oneOf'];
+		if (rawChoices != null && !Array.isArray(rawChoices)) throw new Error('invalid apChoices: not an array');
+		const validItems = (rawChoices ?? []).filter(x => x != null && typeof x.name === 'string' && x.name.length > 0);
 		const choices = validItems.map(x => x.name!.slice(0, 256));
 		const votes = validItems.map(x => {
 			const count = x.replies?.totalItems ?? x._misskey_votes ?? 0;
@@ -85,8 +87,8 @@ export class ApQuestionService {
 
 		const multiple = question.oneOf === undefined;
 		const apChoices = multiple ? question.anyOf : question.oneOf;
-		if (apChoices == null) throw new Error('invalid apChoices: ' + apChoices);
-		const validItems = apChoices.filter(x => typeof x?.name === 'string' && x.name.length > 0);
+		if (!Array.isArray(apChoices)) throw new Error('invalid apChoices: ' + apChoices);
+		const validItems = apChoices.filter(x => x != null && typeof x.name === 'string' && x.name.length > 0);
 		if (validItems.length === 0) throw new Error('invalid apChoices: empty');
 		const nextChoices = validItems.map(x => x.name!.slice(0, 256));
 		const rawExpires = question.endTime ? new Date(question.endTime) : question.closed ? new Date(question.closed) : null;
@@ -131,7 +133,7 @@ export class ApQuestionService {
 					return newCount;
 				})
 				: targetPoll.choices.map((choice, idx) => {
-					const matched = apChoices[idx]?.name === choice ? apChoices[idx] : apChoices.find(ap => ap.name === choice);
+					const matched = validItems[idx]?.name === choice ? validItems[idx] : validItems.find(ap => ap.name === choice);
 					const newCount = matched?.replies?.totalItems;
 					if (newCount == null || !(Number.isInteger(newCount) && newCount >= 0)) throw new Error('invalid newCount: ' + newCount);
 					return newCount;

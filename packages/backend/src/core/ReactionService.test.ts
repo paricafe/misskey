@@ -275,4 +275,49 @@ describe('ReactionService conditional writes', () => {
 		expect(addFollowersRecipe).not.toHaveBeenCalled();
 		expect(addDirectRecipe).toHaveBeenCalled();
 	});
+
+	test('attaches createdAt and author visibility policy to reacted and unreacted note stream events', async () => {
+		const { service, events } = createService('❤');
+		const authorPolicy = {
+			id: 'author',
+			requireSigninToViewContents: true,
+			makeNotesFollowersOnlyBefore: null,
+			makeNotesHiddenBefore: 1700000000,
+		};
+		const findOne = vi.fn().mockResolvedValue(authorPolicy);
+		Object.assign(service, {
+			usersRepository: { findOne },
+		});
+
+		await service.create(actor, note, '❤', { replaceExisting: false });
+		await service.delete(actor, note, '❤');
+
+		expect(findOne).toHaveBeenCalledTimes(2);
+		expect(events.publishNoteStream).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({
+				id: 'note',
+				createdAt: '1970-01-01T00:00:00.000Z',
+				user: expect.objectContaining({
+					requireSigninToViewContents: true,
+					makeNotesHiddenBefore: 1700000000,
+				}),
+			}),
+			'reacted',
+			expect.objectContaining({ userId: 'actor', reaction: '❤' }),
+		);
+		expect(events.publishNoteStream).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({
+				id: 'note',
+				createdAt: '1970-01-01T00:00:00.000Z',
+				user: expect.objectContaining({
+					requireSigninToViewContents: true,
+					makeNotesHiddenBefore: 1700000000,
+				}),
+			}),
+			'unreacted',
+			expect.objectContaining({ userId: 'actor', reaction: '❤' }),
+		);
+	});
 });

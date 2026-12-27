@@ -84,6 +84,36 @@ export class ReactionService {
 		private perUserReactionsChart: PerUserReactionsChart,
 	) {}
 
+	private async prepareStreamNote(note: MiNote): Promise<MiNote & { createdAt?: string }> {
+		let createdAt = (note as MiNote & { createdAt?: string }).createdAt;
+		if (createdAt == null && typeof note.id === 'string' && typeof this.idService?.parse === 'function') {
+			try {
+				const parsed = this.idService.parse(note.id).date;
+				if (!Number.isNaN(parsed.getTime())) {
+					createdAt = parsed.toISOString();
+				}
+			} catch {
+			}
+		}
+		let author = note.user ?? null;
+		if (author == null && typeof this.usersRepository?.findOne === 'function') {
+			author = await this.usersRepository.findOne({
+				where: { id: note.userId },
+				select: {
+					id: true,
+					requireSigninToViewContents: true,
+					makeNotesFollowersOnlyBefore: true,
+					makeNotesHiddenBefore: true,
+				},
+			});
+		}
+		return {
+			...note,
+			...(createdAt != null ? { createdAt } : {}),
+			...(author != null ? { user: author } : {}),
+		};
+	}
+
 	@bindThis
 	public async create(user: ReactionUser, note: MiNote, _reaction?: string | null, options: { replaceExisting?: boolean } = {}) {
 		return this.runSerialized(note.id, user.id, () => this.createLocked(user, note, _reaction, options));
@@ -197,7 +227,8 @@ export class ReactionService {
 			: decoded.host == null ? (await this.customEmojiService.localEmojisCache.fetch()).get(decoded.name)
 				: await this.emojisRepository.findOne({ where: { name: decoded.name, host: decoded.host } });
 
-		this.globalEventService.publishNoteStream(note, 'reacted', {
+		const streamNote = await this.prepareStreamNote(note);
+		this.globalEventService.publishNoteStream(streamNote, 'reacted', {
 			reaction: decoded.reaction,
 			emoji: customEmoji != null ? { name: customEmoji.host ? `${customEmoji.name}@${customEmoji.host}` : `${customEmoji.name}@.`, url: customEmoji.publicUrl || customEmoji.originalUrl } : null,
 			userId: user.id,
@@ -252,7 +283,8 @@ export class ReactionService {
 				.setParameters({ reaction: reaction.reaction, pair: `${reaction.userId}/${reaction.reaction}` })
 				.execute();
 		}
-		this.globalEventService.publishNoteStream(note, 'unreacted', { reaction: this.decodeReaction(reaction.reaction).reaction, userId: reaction.userId });
+		const streamNote = await this.prepareStreamNote(note);
+		this.globalEventService.publishNoteStream(streamNote, 'unreacted', { reaction: this.decodeReaction(reaction.reaction).reaction, userId: reaction.userId });
 	}
 
 	private async deliverReactionActivity(user: { id: MiUser['id']; host: null; isBot: MiUser['isBot'] }, note: MiNote, content: IActivity): Promise<void> {

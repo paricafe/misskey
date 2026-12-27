@@ -613,4 +613,75 @@ describe('federated poll voting', () => {
 		);
 		await expect(specSvc.vote('note-spec', [0], me as never)).rejects.toMatchObject({ code: 'NO_SUCH_NOTE' });
 	});
+
+	test('populates author visibility policy and createdAt on pollVoted stream payloads when lockedNote omits user relation', async () => {
+		const me = { id: 'voter-1', host: null };
+		const authorPolicy = {
+			id: 'owner-1',
+			requireSigninToViewContents: true,
+			makeNotesFollowersOnlyBefore: -3600,
+			makeNotesHiddenBefore: null,
+		};
+		const initialNote = { id: 'note-policy', userId: 'owner-1', userHost: null, hasPoll: true, visibility: 'public', visibleUserIds: [] };
+		const lockedNote = { id: 'note-policy', userId: 'owner-1', userHost: null, hasPoll: true, visibility: 'public', visibleUserIds: [] };
+		const txPollsRepo = {
+			findOne: vi.fn().mockResolvedValue({
+				noteId: 'note-policy',
+				noteVisibility: 'public',
+				expiresAt: null,
+				multiple: false,
+				choices: ['yes', 'no'],
+				votes: [0, 0],
+			}),
+			query: vi.fn().mockResolvedValue([]),
+		};
+		const txPollVotesRepo = {
+			findBy: vi.fn().mockResolvedValue([]),
+			insert: vi.fn().mockResolvedValue({}),
+			manager: {
+				transaction: vi.fn(async (cb: (mgr: { getRepository: (e: unknown) => unknown }) => Promise<unknown>) =>
+					cb({
+						getRepository: entity => {
+							if (entity === MiNote) return { findOne: vi.fn().mockResolvedValue(lockedNote) };
+							if (entity === MiPoll) return txPollsRepo;
+							if (entity === MiPollVote) return txPollVotesRepo;
+							throw new Error('unexpected repo');
+						},
+					})),
+			},
+		};
+		const publishNoteStream = vi.fn();
+		const findOneUser = vi.fn().mockResolvedValue(authorPolicy);
+		const svc = new PollVoteService(
+			{ findOne: findOneUser, findOneByOrFail: vi.fn() } as never,
+			{ findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
+			txPollVotesRepo as never,
+			{
+				gen: () => 'v-policy',
+				parse: () => ({ date: new Date('2026-12-20T00:00:00.000Z') }),
+			} as never,
+			{} as never,
+			{ deliverQuestionUpdate: vi.fn() } as never,
+			{} as never,
+			{ publishNoteStream } as never,
+			{ checkBlocked: vi.fn().mockResolvedValue(false) } as never,
+			{ isVisibleForMe: vi.fn().mockResolvedValue(true) } as never,
+		);
+
+		await svc.vote('note-policy', [0], me as never);
+
+		expect(findOneUser).toHaveBeenCalledOnce();
+		expect(publishNoteStream).toHaveBeenCalledWith(
+			expect.objectContaining({
+				id: 'note-policy',
+				createdAt: '2026-12-20T00:00:00.000Z',
+				user: expect.objectContaining({
+					requireSigninToViewContents: true,
+					makeNotesFollowersOnlyBefore: -3600,
+				}),
+			}),
+			'pollVoted',
+			{ choice: 0, userId: 'voter-1' },
+		);
+	});
 });

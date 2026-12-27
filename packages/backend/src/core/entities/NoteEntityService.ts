@@ -15,6 +15,7 @@ import { ReactionsBufferingService, type BufferedReactions } from '@/core/Reacti
 import type { CustomEmojiService } from '@/core/CustomEmojiService.js';
 import type { ReactionService } from '@/core/ReactionService.js';
 import { isQuotePacked, isRenotePacked } from '@/misc/is-renote.js';
+import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { DebounceLoader } from '@/misc/loader.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
@@ -127,7 +128,13 @@ export class NoteEntityService implements OnModuleInit {
 		myBlocked?: ReadonlySet<string> | null,
 	): Promise<boolean> {
 		if (meId === packedNote.userId) return false;
-		if (meId == null && (this.meta.ugcVisibilityForVisitor === 'none' || packedNote.user.requireSigninToViewContents)) return true;
+		if (
+			meId == null && (
+				this.meta.ugcVisibilityForVisitor === 'none'
+				|| (this.meta.ugcVisibilityForVisitor === 'local' && packedNote.user.host != null)
+				|| packedNote.user.requireSigninToViewContents
+			)
+		) return true;
 		if (shouldHideNoteByTime(packedNote.user.makeNotesHiddenBefore, packedNote.createdAt)) return true;
 		if (meId != null && (myBlocked != null || this.cacheService?.userBlockedCache != null)) {
 			const blockedSet = myBlocked ?? await this.cacheService.userBlockedCache.fetch(meId);
@@ -706,44 +713,128 @@ export class NoteEntityService implements OnModuleInit {
 		return this.notesRepository.findOneOrFail({ where: { id }, relations: { user: true, renote: true, reply: true } });
 	}
 
+	private resolveNoteCreatedAtIso(noteId: MiNote['id']): string | null {
+		if (typeof noteId !== 'string' || typeof this.idService?.parse !== 'function') return null;
+		try {
+			const parsed = this.idService.parse(noteId).date;
+			return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+		} catch {
+			return null;
+		}
+	}
+
 	@bindThis
-	public async fetchDiffs(noteIds: MiNote['id'][], meId: MiUser['id'] | null = null) {
+	public async fetchDiffs(
+		noteIds: MiNote['id'][],
+		meId: MiUser['id'] | null = null,
+		token?: { permission?: readonly string[] } | null,
+	) {
 		if (noteIds.length === 0 || (meId == null && this.meta.ugcVisibilityForVisitor === 'none')) return [];
 		const fetched = await this.notesRepository.find({
 			where: { id: In(noteIds) },
-			select: { id: true, userId: true, userHost: true, visibility: true, visibleUserIds: true, mentions: true, replyUserId: true, reactions: true, lastReactionsBufferId: true, reactionAndUserPairCache: true, repliesCount: true, renoteCount: true, updatedAt: true, hasPoll: true },
+			select: { id: true, userId: true, userHost: true, channelId: true, visibility: true, visibleUserIds: true, mentions: true, replyUserId: true, reactions: true, lastReactionsBufferId: true, reactionAndUserPairCache: true, repliesCount: true, renoteCount: true, updatedAt: true, hasPoll: true },
 		});
 		if (fetched.length === 0) return [];
 
-		let needsBlockedSet = false;
-		let needsFollowersLookup = false;
-		if (meId != null) {
-			for (const note of fetched) {
-				if (note.visibility === 'specified') continue;
-				if (note.visibility === 'followers') {
-					if (meId !== note.userId && !(note.replyUserId && meId === note.replyUserId) && !note.mentions?.some(id => meId === id)) needsFollowersLookup = true;
-				} else needsBlockedSet = true;
+		const canReadDm = canTokenReadDirectMessages(token);
+		const otherAuthorIds = [...new Set(fetched.filter(note => note.userId !== meId).map(note => note.userId))];
+		const needsBlockedSet = meId != null && otherAuthorIds.length > 0 && this.cacheService?.userBlockedCache != null;
+		const loadAuthorPolicies = async (): Promise<MiUser[]> => {
+			if (otherAuthorIds.length === 0) return [];
+			if (typeof this.usersRepository?.find === 'function') {
+				return await this.usersRepository.find({
+					where: { id: In(otherAuthorIds) },
+					select: {
+						id: true,
+						requireSigninToViewContents: true,
+						makeNotesFollowersOnlyBefore: true,
+						makeNotesHiddenBefore: true,
+					},
+				});
 			}
-		}
-		const canUseFollowingsCache = this.cacheService?.userFollowingsCache != null;
-		const [blockedSet, followingsMap, meUser, bufferedReactionsMap] = await Promise.all([
+			if (typeof this.usersRepository?.findBy === 'function') {
+				return await this.usersRepository.findBy({ id: In(otherAuthorIds) });
+			}
+			return [];
+		};
+
+		const [blockedSet, authorPolicyRows, bufferedReactionsMap] = await Promise.all([
 			needsBlockedSet ? this.cacheService.userBlockedCache.fetch(meId!) : Promise.resolve(null),
-			needsFollowersLookup && canUseFollowingsCache ? this.cacheService.userFollowingsCache.fetch(meId!) : Promise.resolve(null),
-			needsFollowersLookup && canUseFollowingsCache ? this.usersRepository.findOneByOrFail({ id: meId! }) : Promise.resolve(null),
+			loadAuthorPolicies(),
 			this.meta.enableReactionsBuffering ? this.reactionsBufferingService.getMany(noteIds) : Promise.resolve(null),
 		]);
+		const authorPolicyMap = new Map<MiUser['id'], Partial<MiUser>>();
+		for (const row of authorPolicyRows) {
+			if (row?.id) authorPolicyMap.set(row.id, row);
+		}
+
+		type DiffCandidate = { note: MiNote; needsFollowerCheck: boolean };
+		const candidates: DiffCandidate[] = [];
+		let needsFollowersLookup = false;
+		for (const note of fetched) {
+			if (!canReadDm && isDirectMessageNote(note)) continue;
+			if (meId == null && this.meta.ugcVisibilityForVisitor === 'local' && note.userHost != null) continue;
+			if (note.userId === meId) {
+				candidates.push({ note, needsFollowerCheck: false });
+				continue;
+			}
+			if (meId != null && blockedSet?.has(note.userId)) continue;
+			const authorPolicy = authorPolicyMap.get(note.userId) ?? note.user ?? undefined;
+			if (meId == null && authorPolicy?.requireSigninToViewContents) continue;
+			const createdAtIso = this.resolveNoteCreatedAtIso(note.id);
+			if (createdAtIso != null && shouldHideNoteByTime(authorPolicy?.makeNotesHiddenBefore, createdAtIso)) continue;
+
+			let effectiveVisibility = note.visibility;
+			if (
+				(effectiveVisibility === 'public' || effectiveVisibility === 'home')
+				&& createdAtIso != null
+				&& shouldHideNoteByTime(authorPolicy?.makeNotesFollowersOnlyBefore, createdAtIso)
+			) {
+				effectiveVisibility = 'followers';
+			}
+
+			if (effectiveVisibility === 'specified') {
+				if (meId != null && Array.isArray(note.visibleUserIds) && note.visibleUserIds.includes(meId)) {
+					candidates.push({ note, needsFollowerCheck: false });
+				}
+				continue;
+			}
+			if (effectiveVisibility === 'followers') {
+				if (meId == null) continue;
+				if ((note.replyUserId && meId === note.replyUserId) || note.mentions?.some(id => meId === id)) {
+					candidates.push({ note, needsFollowerCheck: false });
+				} else {
+					needsFollowersLookup = true;
+					candidates.push({ note, needsFollowerCheck: true });
+				}
+				continue;
+			}
+			candidates.push({ note, needsFollowerCheck: false });
+		}
+		if (candidates.length === 0) return [];
+
+		const canUseFollowingsCache = this.cacheService?.userFollowingsCache != null;
+		const [followingsMap, meUser] = needsFollowersLookup
+			? await Promise.all([
+				canUseFollowingsCache ? this.cacheService.userFollowingsCache.fetch(meId!) : Promise.resolve(null),
+				this.usersRepository.findOneByOrFail({ id: meId! }),
+			])
+			: [null, null];
 
 		const notes: MiNote[] = [];
-		for (const note of fetched) {
-			if (note.visibility === 'specified') {
-				if (meId != null && (meId === note.userId || note.visibleUserIds.some(id => meId === id))) notes.push(note);
-			} else if (note.visibility === 'followers') {
-				if (meId == null) continue;
-				if (meId === note.userId || (note.replyUserId && meId === note.replyUserId) || note.mentions?.some(id => meId === id)
-					|| (followingsMap && meUser ? (Object.hasOwn(followingsMap, note.userId) || (note.userHost != null && meUser.host != null)) : await this.isVisibleForMe(note, meId))) {
-					notes.push(note);
-				}
-			} else if (meId == null || !blockedSet!.has(note.userId)) {
+		for (const { note, needsFollowerCheck } of candidates) {
+			if (!needsFollowerCheck) {
+				notes.push(note);
+				continue;
+			}
+			if (note.userHost != null && meUser?.host != null) {
+				notes.push(note);
+				continue;
+			}
+			const isFollowing = followingsMap != null
+				? Object.hasOwn(followingsMap, note.userId)
+				: await this.followingsRepository.exists({ where: { followeeId: note.userId, followerId: meId! } });
+			if (isFollowing) {
 				notes.push(note);
 			}
 		}

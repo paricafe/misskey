@@ -529,16 +529,18 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 		const matchedAntennas = this.antennaService.addNoteToAntennas({ ...note, channel: data.channel ?? null }, user);
 
-		const childTargets = new Map<MiNote['id'], MiNote>();
+		const childTargets = new Map<MiNote['id'], MiNote & { createdAt?: string }>();
 		if (data.reply) {
-			await this.incrementReplyCountAndPublish(data.reply).catch(err => this.logPostCreatedError(note, 'repliesCount', err));
-			childTargets.set(data.reply.id, data.reply);
+			const streamReply = await this.prepareStreamNote(data.reply);
+			await this.incrementReplyCountAndPublish(streamReply).catch(err => this.logPostCreatedError(note, 'repliesCount', err));
+			childTargets.set(streamReply.id, streamReply);
 		}
 		if (this.isRenote(data)) {
+			const streamRenote = childTargets.get(data.renote.id) ?? await this.prepareStreamNote(data.renote);
 			if (shouldCountRenote(data.renote, user)) {
-				await this.incrementRenoteCountAndPublish(data.renote).catch(err => this.logPostCreatedError(note, 'renoteCount', err));
+				await this.incrementRenoteCountAndPublish(streamRenote).catch(err => this.logPostCreatedError(note, 'renoteCount', err));
 			}
-			if (this.isQuote(data)) childTargets.set(data.renote.id, data.renote);
+			if (this.isQuote(data)) childTargets.set(streamRenote.id, streamRenote);
 		}
 		for (const target of childTargets.values()) {
 			this.globalEventService.publishNoteStream(target, 'childrenChanged', { action: 'added', childId: note.id });
@@ -659,8 +661,38 @@ export class NoteCreateService implements OnApplicationShutdown {
 		return true;
 	}
 
+	private async prepareStreamNote(target: MiNote): Promise<MiNote & { createdAt?: string }> {
+		let createdAt = (target as MiNote & { createdAt?: string }).createdAt;
+		if (createdAt == null && typeof target.id === 'string' && typeof this.idService?.parse === 'function') {
+			try {
+				const parsed = this.idService.parse(target.id).date;
+				if (!Number.isNaN(parsed.getTime())) {
+					createdAt = parsed.toISOString();
+				}
+			} catch {
+			}
+		}
+		let author = target.user ?? null;
+		if (author == null && typeof this.usersRepository?.findOne === 'function') {
+			author = await this.usersRepository.findOne({
+				where: { id: target.userId },
+				select: {
+					id: true,
+					requireSigninToViewContents: true,
+					makeNotesFollowersOnlyBefore: true,
+					makeNotesHiddenBefore: true,
+				},
+			});
+		}
+		return {
+			...target,
+			...(createdAt != null ? { createdAt } : {}),
+			...(author != null ? { user: author } : {}),
+		};
+	}
+
 	@bindThis
-	private async incrementRenoteCountAndPublish(renote: MiNote): Promise<void> {
+	private async incrementRenoteCountAndPublish(renote: MiNote & { createdAt?: string }): Promise<void> {
 		if (await this.incRenoteCount(renote)) this.globalEventService.publishNoteStream(renote, 'renoteCountChanged', { delta: 1 });
 	}
 
@@ -737,7 +769,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private async incrementReplyCountAndPublish(reply: MiNote): Promise<void> {
+	private async incrementReplyCountAndPublish(reply: MiNote & { createdAt?: string }): Promise<void> {
 		if (await this.saveReply(reply)) this.globalEventService.publishNoteStream(reply, 'repliesCountChanged', { delta: 1 });
 	}
 

@@ -325,7 +325,7 @@ export const notesInteractionsEndpoints = {
 		tags: ['notes'], requireCredential: false,
 		res: s.arr(s.obj({ id: s.str(), reactions: s.rec(s.num()), reactionEmojis: s.rec(s.str()), repliesCount: s.int(), renoteCount: s.int(), updatedAt: s.dateON(), myReaction: s.strON(), hasPoll: s.boolO() })),
 		errors: {},
-	}, p.obj({ noteIds: p.arr(p.id(), { maxItems: 100, minItems: 1 }) }, ['noteIds']), (ps, me, ctx) => ctx.noteEntityService.fetchDiffs(ps.noteIds, me?.id ?? null)),
+	}, p.obj({ noteIds: p.arr(p.id(), { maxItems: 100, minItems: 1 }) }, ['noteIds']), (ps, me, ctx, ext) => ctx.noteEntityService.fetchDiffs(ps.noteIds, me?.id ?? null, ext.token)),
 	'notes/thread-muting/create': defineEndpoint({
 		tags: ['notes'], requireCredential: true, kind: 'write:account', limit: { duration: ms('1hour'), max: 10 },
 		errors: {

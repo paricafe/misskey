@@ -78,6 +78,37 @@ export class PollVoteService {
 		return true;
 	}
 
+	private resolveNoteCreatedAtIso(noteId: MiNote['id']): string | undefined {
+		if (typeof noteId !== 'string' || typeof this.idService?.parse !== 'function') return undefined;
+		try {
+			const parsed = this.idService.parse(noteId).date;
+			return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+		} catch {
+			return undefined;
+		}
+	}
+
+	private async prepareStreamNote(committedNote: MiNote, fallbackUser: MiUser | null | undefined): Promise<MiNote & { createdAt?: string }> {
+		const createdAt = this.resolveNoteCreatedAtIso(committedNote.id);
+		let author = committedNote.user ?? fallbackUser ?? null;
+		if (author == null && typeof this.usersRepository?.findOne === 'function') {
+			author = await this.usersRepository.findOne({
+				where: { id: committedNote.userId },
+				select: {
+					id: true,
+					requireSigninToViewContents: true,
+					makeNotesFollowersOnlyBefore: true,
+					makeNotesHiddenBefore: true,
+				},
+			});
+		}
+		return {
+			...committedNote,
+			...(createdAt != null ? { createdAt } : {}),
+			...(author != null ? { user: author } : {}),
+		};
+	}
+
 	@bindThis
 	public async vote(
 		noteId: MiNote['id'],
@@ -86,7 +117,9 @@ export class PollVoteService {
 		expectedChoiceTexts?: readonly string[],
 	): Promise<void> {
 		const uniqueChoices = [...new Set(choices)];
-		const note = await this.notesRepository.findOneBy({ id: noteId });
+		const note = typeof this.notesRepository.findOne === 'function'
+			? await this.notesRepository.findOne({ where: { id: noteId }, relations: { user: true } })
+			: await this.notesRepository.findOneBy({ id: noteId });
 		if (note == null || !await this.noteEntityService.isVisibleForMe(note, me.id)) {
 			throw new ApiError(pollVoteErrors.noSuchNote);
 		}
@@ -176,8 +209,9 @@ export class PollVoteService {
 		});
 
 		const committedNote = result.note;
+		const streamNote = await this.prepareStreamNote(committedNote, note.user);
 		for (const vote of result.votes) {
-			this.globalEventService.publishNoteStream(committedNote, 'pollVoted', { choice: vote.choice, userId: me.id });
+			this.globalEventService.publishNoteStream(streamNote, 'pollVoted', { choice: vote.choice, userId: me.id });
 		}
 		if (me.host == null && committedNote.userHost != null) {
 			const pollOwner = await this.usersRepository.findOneByOrFail({ id: committedNote.userId }) as MiRemoteUser;

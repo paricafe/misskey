@@ -16,6 +16,7 @@ import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { InstanceChart, NotesChart, PerUserNotesChart } from '@/core/chart/charts.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
+import { IdService } from '@/core/IdService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { ApDeliverManagerService } from '@/core/activitypub/ApDeliverManagerService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
@@ -57,28 +58,91 @@ export class NoteDeleteService {
 		@Optional() @Inject(DI.channelsRepository) private channelsRepository?: ChannelsRepository,
 		@Optional() private channelFederationService?: ChannelFederationService,
 		@Optional() private chatService?: ChatService,
+		@Optional() private idService?: IdService,
 	) {}
+
+	private async prepareStreamNote(
+		target: MiNote,
+		fallbackUser?: Partial<MiUser> | null,
+	): Promise<MiNote & { createdAt?: string }> {
+		let createdAt = (target as MiNote & { createdAt?: string }).createdAt;
+		if (createdAt == null && typeof target.id === 'string' && typeof this.idService?.parse === 'function') {
+			try {
+				const parsed = this.idService.parse(target.id).date;
+				if (!Number.isNaN(parsed.getTime())) {
+					createdAt = parsed.toISOString();
+				}
+			} catch {
+			}
+		}
+		const candidateFallback = fallbackUser && (
+			fallbackUser.requireSigninToViewContents !== undefined
+			|| fallbackUser.makeNotesFollowersOnlyBefore !== undefined
+			|| fallbackUser.makeNotesHiddenBefore !== undefined
+		) ? (fallbackUser as MiUser) : null;
+		let author = target.user ?? candidateFallback;
+		if (author == null && typeof this.usersRepository?.findOne === 'function') {
+			author = await this.usersRepository.findOne({
+				where: { id: target.userId },
+				select: {
+					id: true,
+					requireSigninToViewContents: true,
+					makeNotesFollowersOnlyBefore: true,
+					makeNotesHiddenBefore: true,
+				},
+			});
+		}
+		return {
+			...target,
+			...(createdAt != null ? { createdAt } : {}),
+			...(author != null ? { user: author } : {}),
+		};
+	}
 
 	async delete(user: Pick<MiUser, 'id' | 'uri' | 'host' | 'isBot'>, note: MiNote, quiet = false, deleter?: MiUser) {
 		const deletedAt = new Date();
 		const relatedIds = [...new Set([note.replyId, note.renoteId].filter((id): id is MiNote['id'] => id != null))];
-		const relatedNotes = relatedIds.length === 0 ? [] : await this.notesRepository.findBy({ id: In(relatedIds) });
+		const relatedNotes = relatedIds.length === 0
+			? []
+			: typeof this.notesRepository.find === 'function'
+				? await this.notesRepository.find({ where: { id: In(relatedIds) }, relations: { user: true } })
+				: await this.notesRepository.findBy({ id: In(relatedIds) });
 		const replyTarget = note.replyId == null ? null : relatedNotes.find(t => t.id === note.replyId) ?? null;
 		const renoteTarget = note.renoteId == null ? null : relatedNotes.find(t => t.id === note.renoteId) ?? null;
 
 		const mutation = await this.deleteNoteAndUpdateCounters(user, note, replyTarget, renoteTarget);
 		if (!mutation.deleted) return;
+		const priorUser = note.user;
 		note = mutation.deletedNote!;
+		if (note.user == null && priorUser != null) {
+			note.user = priorUser;
+		}
 
-		if (replyTarget != null && mutation.replyCountChanged) this.globalEventService.publishNoteStream(replyTarget, 'repliesCountChanged', { delta: -1 });
-		if (renoteTarget != null && mutation.renoteCountChanged) this.globalEventService.publishNoteStream(renoteTarget, 'renoteCountChanged', { delta: -1 });
+		const preparedRelated = new Map<MiNote['id'], MiNote & { createdAt?: string }>();
+		const getPreparedRelated = async (target: MiNote) => {
+			let prepared = preparedRelated.get(target.id);
+			if (!prepared) {
+				prepared = await this.prepareStreamNote(target);
+				preparedRelated.set(target.id, prepared);
+			}
+			return prepared;
+		};
+
+		if (replyTarget != null && mutation.replyCountChanged) {
+			this.globalEventService.publishNoteStream(await getPreparedRelated(replyTarget), 'repliesCountChanged', { delta: -1 });
+		}
+		if (renoteTarget != null && mutation.renoteCountChanged) {
+			this.globalEventService.publishNoteStream(await getPreparedRelated(renoteTarget), 'renoteCountChanged', { delta: -1 });
+		}
 		for (const targetId of mutation.childTargetIds) {
 			const target = relatedNotes.find(r => r.id === targetId);
-			if (target != null) this.globalEventService.publishNoteStream(target, 'childrenChanged', { action: 'removed', childId: note.id });
+			if (target != null) {
+				this.globalEventService.publishNoteStream(await getPreparedRelated(target), 'childrenChanged', { action: 'removed', childId: note.id });
+			}
 		}
 
 		if (!quiet) {
-			this.globalEventService.publishNoteStream(note, 'deleted', { deletedAt });
+			this.globalEventService.publishNoteStream(await this.prepareStreamNote(note, user), 'deleted', { deletedAt });
 			if (this.userEntityService.isLocalUser(user) && !note.localOnly) {
 				const renote = isRenote(note) && !isQuote(note) ? await this.notesRepository.findOneBy({ id: note.renoteId }) : null;
 				const content = this.apRendererService.addContext(renote

@@ -11,6 +11,7 @@ import { err, p, s } from '@/misc/schema-dsl.js';
 import { MiLocalUser } from '@/models/User.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
+import { sanitizePackedNotesForViewer } from '@/server/api/note-detail.js';
 import type { MiNote, MiUserList } from '@/models/_.js';
 import type { BackendContext } from '@/server/api/endpoint-context.js';
 import type { SelectQueryBuilder } from 'typeorm';
@@ -196,7 +197,7 @@ export const notesTimelinesEndpoints = {
 		renote: p.bool(),
 		withFiles: p.bool(),
 		poll: p.bool(),
-	}, []), async (ps, me, ctx) => {
+	}, []), async (ps, me, ctx, ext) => {
 		const query = createTimelineQuery(ctx, ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 			.andWhere('note.visibility = \'public\'')
 			.andWhere('note.localOnly = FALSE');
@@ -209,7 +210,8 @@ export const notesTimelinesEndpoints = {
 		if (ps.poll !== undefined) query.andWhere(ps.poll ? 'note.hasPoll = TRUE' : 'note.hasPoll = FALSE');
 
 		const notes = await query.limit(ps.limit).getMany();
-		return await ctx.noteEntityService.packMany(notes);
+		const packed = await ctx.noteEntityService.packMany(notes, me);
+		return await sanitizePackedNotesForViewer(packed, notes, me, ctx, ext.token);
 	}),
 	'notes/global-timeline': defineEndpoint({
 		tags: ['notes'],

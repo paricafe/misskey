@@ -559,5 +559,158 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		} as never);
 		expect(sendMessageToWs).not.toHaveBeenCalled();
 	});
+
+	test('hides nested remote reply, renote, and threadRoot for anonymous visitors under ugcVisibilityForVisitor=local while keeping signed-in views unhidden', async () => {
+		const { svc } = createPerfNoteHarness();
+		Object.assign(svc['meta'], { ugcVisibilityForVisitor: 'local' });
+		const hidingSvc = new NoteStreamingHidingService({ ugcVisibilityForVisitor: 'local' } as never, svc);
+
+		const localReplyWithRemoteContext = {
+			id: 'n-local-leaf',
+			userId: 'u-local',
+			createdAt: '2026-12-26T12:00:00.000Z',
+			visibility: 'public',
+			text: 'local comment',
+			user: { id: 'u-local', host: null },
+			reply: {
+				id: 'n-remote-reply',
+				userId: 'u-remote-1',
+				createdAt: '2026-12-26T11:00:00.000Z',
+				visibility: 'public',
+				text: 'remote parent body',
+				user: { id: 'u-remote-1', host: 'remote.example' },
+			},
+			renote: {
+				id: 'n-remote-quote',
+				userId: 'u-remote-2',
+				createdAt: '2026-12-26T10:00:00.000Z',
+				visibility: 'public',
+				text: 'remote quoted body',
+				user: { id: 'u-remote-2', host: 'other.example' },
+			},
+			threadRoot: {
+				id: 'n-remote-root',
+				userId: 'u-remote-3',
+				createdAt: '2026-12-26T09:00:00.000Z',
+				visibility: 'public',
+				text: 'remote thread root body',
+				user: { id: 'u-remote-3', host: 'root.example' },
+			},
+		};
+
+		const visitorStreamed = await hidingSvc.filter(localReplyWithRemoteContext as never, null);
+		expect(visitorStreamed?.text).toBe('local comment');
+		expect(visitorStreamed?.reply?.isHidden).toBe(true);
+		expect(visitorStreamed?.reply?.text).toBeNull();
+		expect(visitorStreamed?.renote?.isHidden).toBe(true);
+		expect(visitorStreamed?.renote?.text).toBeNull();
+		expect(visitorStreamed?.threadRoot?.isHidden).toBe(true);
+		expect(visitorStreamed?.threadRoot?.text).toBeNull();
+
+		const signedInStreamed = await hidingSvc.filter(localReplyWithRemoteContext as never, 'viewer');
+		expect(signedInStreamed?.reply?.isHidden).toBeUndefined();
+		expect(signedInStreamed?.reply?.text).toBe('remote parent body');
+		expect(signedInStreamed?.renote?.text).toBe('remote quoted body');
+		expect(signedInStreamed?.threadRoot?.text).toBe('remote thread root body');
+	});
+
+	test('fetchDiffs enforces block checks across specified and followers notes, token DM read scope, visitor local mode, and author visibility policies', async () => {
+		const dmNote = makeSampleNote({
+			id: 'dm-1',
+			userId: 'author-open',
+			visibility: 'specified',
+			channelId: null,
+			visibleUserIds: ['viewer'],
+			reactions: { '👍': 1 },
+		});
+		const blockedSpecified = makeSampleNote({
+			id: 'spec-blocked',
+			userId: 'author-blocker',
+			visibility: 'specified',
+			channelId: null,
+			visibleUserIds: ['viewer'],
+		});
+		const blockedFollowersMention = makeSampleNote({
+			id: 'foll-blocked',
+			userId: 'author-blocker',
+			visibility: 'followers',
+			mentions: ['viewer'],
+		});
+		const remotePublic = makeSampleNote({
+			id: 'remote-pub',
+			userId: 'author-remote',
+			userHost: 'remote.example',
+			visibility: 'public',
+		});
+		const signinOnlyPublic = makeSampleNote({
+			id: 'signin-pub',
+			userId: 'author-signin',
+			visibility: 'public',
+		});
+		const followersDowngradedPublic = makeSampleNote({
+			id: 'downgraded-pub',
+			userId: 'author-downgrade',
+			visibility: 'public',
+		});
+		const hiddenByTimePublic = makeSampleNote({
+			id: 'hidden-pub',
+			userId: 'author-hidden',
+			visibility: 'public',
+		});
+
+		const { svc, cacheService } = createPerfNoteHarness([
+			dmNote,
+			blockedSpecified,
+			blockedFollowersMention,
+			remotePublic,
+			signinOnlyPublic,
+			followersDowngradedPublic,
+			hiddenByTimePublic,
+		]);
+		Object.assign(svc['meta'], { ugcVisibilityForVisitor: 'local' });
+		Object.assign(svc['idService'], { parse: () => ({ date: new Date(Date.now() - 60_000) }) });
+		cacheService.userBlockedCache.fetch.mockResolvedValue(new Set(['author-blocker']));
+		cacheService.userFollowingsCache.fetch.mockResolvedValue({});
+		Object.assign(svc['usersRepository'], {
+			find: vi.fn(async () => [
+				{ id: 'author-open', requireSigninToViewContents: false, makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: null },
+				{ id: 'author-blocker', requireSigninToViewContents: false, makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: null },
+				{ id: 'author-remote', requireSigninToViewContents: false, makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: null },
+				{ id: 'author-signin', requireSigninToViewContents: true, makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: null },
+				{ id: 'author-downgrade', requireSigninToViewContents: false, makeNotesFollowersOnlyBefore: -1, makeNotesHiddenBefore: null },
+				{ id: 'author-hidden', requireSigninToViewContents: false, makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: -1 },
+			]),
+			findOneByOrFail: vi.fn(async () => ({ id: 'viewer', host: null })),
+		});
+
+		const restrictedTokenDiffs = await svc.fetchDiffs(
+			['dm-1', 'spec-blocked', 'foll-blocked', 'remote-pub', 'signin-pub', 'downgraded-pub', 'hidden-pub'],
+			'viewer',
+			{ permission: ['write:reactions'] },
+		);
+		expect(restrictedTokenDiffs.map(d => d.id)).toEqual(['remote-pub', 'signin-pub']);
+
+		const fullTokenDiffs = await svc.fetchDiffs(
+			['dm-1', 'spec-blocked', 'foll-blocked', 'remote-pub', 'signin-pub', 'downgraded-pub', 'hidden-pub'],
+			'viewer',
+			{ permission: ['read:account'] },
+		);
+		expect(fullTokenDiffs.map(d => d.id)).toEqual(['dm-1', 'remote-pub', 'signin-pub']);
+
+		cacheService.userFollowingsCache.fetch.mockResolvedValue({ 'author-downgrade': true });
+		const followerDiffs = await svc.fetchDiffs(
+			['dm-1', 'spec-blocked', 'foll-blocked', 'remote-pub', 'signin-pub', 'downgraded-pub', 'hidden-pub'],
+			'viewer',
+			null,
+		);
+		expect(followerDiffs.map(d => d.id)).toEqual(['dm-1', 'remote-pub', 'signin-pub', 'downgraded-pub']);
+
+		const visitorDiffs = await svc.fetchDiffs(
+			['dm-1', 'spec-blocked', 'foll-blocked', 'remote-pub', 'signin-pub', 'downgraded-pub', 'hidden-pub'],
+			null,
+			null,
+		);
+		expect(visitorDiffs).toEqual([]);
+	});
 });
 

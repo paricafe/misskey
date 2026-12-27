@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import * as Reversi from 'misskey-reversi';
+import { IdService } from '@/core/IdService.js';
 import type { EventEmitter } from 'events';
 import type Emitter from 'strict-event-emitter-types';
 import type { MiChannel, MiAntenna, MiUserList } from '@/models/social-models.js';
@@ -224,7 +225,11 @@ export type StreamChannels = GlobalEvents[keyof GlobalEvents]['name'];
 
 @Injectable()
 export class GlobalEventService {
-	constructor(@Inject(DI.config) private config: Config, @Inject(DI.redisForPub) private redisForPub: Redis.Redis) {}
+	constructor(
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.redisForPub) private redisForPub: Redis.Redis,
+		@Optional() private idService?: IdService,
+	) {}
 
 	@bindThis
 	private publish(channel: StreamChannels, type: string | null, value?: any): Promise<number> {
@@ -241,12 +246,22 @@ export class GlobalEventService {
 		type: K,
 		value?: NoteEventTypes[K],
 	): void {
+		let createdAt = note.createdAt;
+		if (createdAt == null && typeof note.id === 'string' && typeof this.idService?.parse === 'function') {
+			try {
+				const parsed = this.idService.parse(note.id).date;
+				if (!Number.isNaN(parsed.getTime())) {
+					createdAt = parsed.toISOString();
+				}
+			} catch {
+			}
+		}
 		void this.publish(`noteStream:${note.id}`, type, {
 			id: note.id,
 			userId: note.userId,
 			userHost: note.userHost ?? null,
 			channelId: note.channelId ?? null,
-			...(note.createdAt != null ? { createdAt: note.createdAt } : {}),
+			...(createdAt != null ? { createdAt } : {}),
 			...(note.previousVisibility != null ? { previousVisibility: note.previousVisibility } : {}),
 			...(note.user != null ? {
 				authorPolicy: {
