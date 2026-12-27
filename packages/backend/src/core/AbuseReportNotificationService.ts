@@ -12,7 +12,7 @@ import { bindThis } from '@/decorators.js';
 import { GlobalEventService, type GlobalEvents } from '@/core/GlobalEventService.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import type { AbuseReportNotificationRecipientRepository, MiAbuseReportNotificationRecipient, MiAbuseUserReport, MiMeta, MiUser } from '@/models/_.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService } from '@/core/email/EmailService.js';
 import { RoleService } from '@/core/RoleService.js';
 import { RecipientMethod } from '@/models/moderation-models.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';

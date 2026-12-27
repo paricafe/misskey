@@ -5,27 +5,43 @@
 
 import { setTimeout } from 'node:timers/promises';
 import * as Redis from 'ioredis';
-import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationShutdown, Optional } from '@nestjs/common';
 import { ReplyError } from 'ioredis';
 import { DI } from '@/di-symbols.js';
 import type { MiUser } from '@/models/User.js';
 import type { MiUserProfile } from '@/models/UserProfile.js';
 import type { MiNotification } from '@/models/Notification.js';
+import type { MiNote } from '@/models/Note.js';
 import { bindThis } from '@/decorators.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { NotificationEntityService } from '@/core/entities/NotificationEntityService.js';
+import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { IdService } from '@/core/IdService.js';
 import { CacheService } from '@/core/CacheService.js';
 import type { Config } from '@/config.js';
 import { UserListService } from '@/core/UserListService.js';
 import type { FilterUnionByProperty } from '@/types.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
+import { checkWordMute } from '@/misc/check-word-mute.js';
+import { isQuote, isRenote } from '@/misc/is-renote.js';
+import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 
 export type CreateNotificationOptions = {
 	isDirectMessage?: boolean;
 	directConversationKey?: string | null;
+	note?: MiNote | null;
 };
+
+type NoteOrNotificationOptions = MiNote | CreateNotificationOptions | null;
+
+const hardWordMuteTargetNotificationTypes = new Set<MiNotification['type']>(['reply', 'mention', 'quote', 'note', 'pollEnded']);
+
+function normalizeNotificationOptions(noteOrOptions?: NoteOrNotificationOptions): CreateNotificationOptions | undefined {
+	if (noteOrOptions == null) return undefined;
+	if ('id' in noteOrOptions && 'userId' in noteOrOptions) return { note: noteOrOptions };
+	return noteOrOptions;
+}
 
 @Injectable()
 export class NotificationService implements OnApplicationShutdown {
@@ -40,6 +56,7 @@ export class NotificationService implements OnApplicationShutdown {
 		private pushNotificationService: PushNotificationService,
 		private cacheService: CacheService,
 		private userListService: UserListService,
+		@Optional() private noteEntityService?: NoteEntityService,
 	) {}
 
 	@bindThis
@@ -60,9 +77,9 @@ export class NotificationService implements OnApplicationShutdown {
 		type: T,
 		data: Omit<FilterUnionByProperty<MiNotification, 'type', T>, 'type' | 'id' | 'createdAt' | 'notifierId'>,
 		notifierId?: MiUser['id'] | null,
-		options?: CreateNotificationOptions,
+		noteOrOptions?: NoteOrNotificationOptions,
 	) {
-		trackPromise(this.#createNotificationInternal(notifieeId, type, data, notifierId, options));
+		trackPromise(this.#createNotificationInternal(notifieeId, type, data, notifierId, normalizeNotificationOptions(noteOrOptions)));
 	}
 
 	private async matchesReceiveFilter(
@@ -94,6 +111,13 @@ export class NotificationService implements OnApplicationShutdown {
 		const recieveConfig = (profile.notificationRecieveConfig as MiUserProfile['notificationRecieveConfig'] | undefined)?.[type];
 		if (recieveConfig?.type === 'never') return null;
 		if (notifierId && !(await this.matchesReceiveFilter(notifieeId, notifierId, recieveConfig))) return null;
+
+		const note = options?.note ?? null;
+		if (note != null && hardWordMuteTargetNotificationTypes.has(type) && (profile.hardMutedWords?.length ?? 0) > 0) {
+			if (await this.isNoteHardMuted(note, notifieeId, profile.hardMutedWords)) {
+				return null;
+			}
+		}
 
 		const isDirectMessage = options?.isDirectMessage === true;
 		const directConversationKey = isDirectMessage ? (options?.directConversationKey ?? null) : null;
@@ -147,6 +171,40 @@ export class NotificationService implements OnApplicationShutdown {
 			this.pushNotificationService.pushNotification(notifieeId, 'notification', pushPayload);
 		}, () => {});
 		return notification;
+	}
+
+	@bindThis
+	private async isNoteHardMuted(
+		note: MiNote,
+		notifieeId: MiUser['id'],
+		hardMutedWords: (string[] | string)[],
+	): Promise<boolean> {
+		const appearNote = isRenote(note) && !isQuote(note) && note.renote != null ? note.renote : note;
+		if (appearNote.userId === notifieeId) return false;
+
+		const notesToCheck = [appearNote, appearNote.reply, appearNote.renote].filter((x): x is MiNote => x != null);
+		for (const n of notesToCheck) {
+			if (!await checkWordMute(n, { id: notifieeId }, hardMutedWords)) continue;
+			if (await this.isNoteContentVisibleFor(n, notifieeId)) return true;
+		}
+
+		return false;
+	}
+
+	@bindThis
+	private async isNoteContentVisibleFor(note: MiNote, userId: MiUser['id']): Promise<boolean> {
+		if (note.userId === userId) return true;
+
+		const author = await this.cacheService.findUserById(note.userId);
+		const createdAt = this.idService.parse(note.id).date;
+
+		if (shouldHideNoteByTime(author.makeNotesHiddenBefore, createdAt)) return false;
+
+		const visibility = (note.visibility === 'public' || note.visibility === 'home') && shouldHideNoteByTime(author.makeNotesFollowersOnlyBefore, createdAt)
+			? 'followers'
+			: note.visibility;
+
+		return this.noteEntityService ? await this.noteEntityService.isVisibleForMe({ ...note, visibility }, userId) : true;
 	}
 
 	@bindThis

@@ -1084,6 +1084,75 @@ describe('PakkiNotificationItem', () => {
 		expect(rejectContainer.querySelectorAll('button')).toHaveLength(0);
 	});
 
+	it('masks soft-word-muted note bodies and nested reply/renote targets in notification summaries while preserving own notes', () => {
+		const { bridge } = makeTestBridge();
+		const mutedAuthor = makeUserLite({ id: 'u-other', username: 'mallory', name: 'Mallory' });
+		const selfAuthor = makeUserLite({ id: 'u-me', username: 'alice', name: 'Alice' });
+		const mutedNote: Misskey.entities.Note = {
+			id: 'note-soft-1',
+			createdAt: '2026-03-15T10:00:00Z',
+			userId: mutedAuthor.id,
+			user: mutedAuthor,
+			text: 'contains spoilerphrase secret',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			reactionAcceptance: null,
+			renoteCount: 0,
+			repliesCount: 0,
+			reactionCount: 0,
+			reactions: {},
+			reactionEmojis: {},
+			fileIds: [],
+			files: [],
+			replyId: null,
+			renoteId: null,
+		};
+		const directMutedNotif: Misskey.entities.Notification = {
+			id: 'notif-soft-1',
+			createdAt: '2026-03-15T10:00:00Z',
+			type: 'note',
+			userId: mutedAuthor.id,
+			user: mutedAuthor,
+			note: mutedNote,
+		};
+		const nestedQuoteNotif: Misskey.entities.Notification = {
+			id: 'notif-soft-2',
+			createdAt: '2026-03-15T10:01:00Z',
+			type: 'quote',
+			userId: selfAuthor.id,
+			user: selfAuthor,
+			note: {
+				...mutedNote,
+				id: 'note-soft-2',
+				userId: selfAuthor.id,
+				user: selfAuthor,
+				text: 'my own commentary with spoilerphrase',
+				renoteId: 'note-soft-1',
+				renote: mutedNote,
+			},
+		};
+
+		const noteCtx: PakkiNoteContextValue = {
+			currentUser: selfAuthor,
+			mutedWords: [['spoilerphrase']],
+		};
+
+		const directDom = mount(withProviders(
+			createElement(PakkiNotificationItem, { notification: directMutedNotif }),
+			{ bridge, noteCtx },
+		));
+		expect(directDom.textContent).not.toContain('spoilerphrase');
+		expect(directDom.querySelector('a[title]')?.getAttribute('title')).not.toContain('spoilerphrase');
+
+		const quoteDom = mount(withProviders(
+			createElement(PakkiNotificationItem, { notification: nestedQuoteNotif }),
+			{ bridge, noteCtx },
+		));
+		expect(quoteDom.textContent).toContain('my own commentary with spoilerphrase');
+		expect(quoteDom.textContent).not.toContain('contains spoilerphrase secret');
+	});
+
 	it('catches up missed notifications on pakkiKey history resume and defers readNotification until catch-up finishes', async () => {
 		const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
 		const prevState = window.history.state;

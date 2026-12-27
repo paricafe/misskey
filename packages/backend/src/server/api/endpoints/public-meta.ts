@@ -195,8 +195,11 @@ export const publicMetaEndpoints = {
 		}),
 	}, p.obj({}, []), async (_ps, _me, ctx) => {
 		if (!ctx.serverSettings.enableServerMachineStats) return { machine: '?', cpu: { model: '?', cores: 0 }, mem: { total: 0 }, fs: { total: 0, used: 0 } };
-		const si = await import('systeminformation');
-		const [memStats, fsStats] = await Promise.all([si.mem(), si.fsSize()]);
+		const [{ mem }, { fsSize }] = await Promise.all([
+			import('systeminformation/mem'),
+			import('systeminformation/fs-size'),
+		]);
+		const [memStats, fsStats] = await Promise.all([mem(), fsSize()]);
 		return { machine: os.hostname(), cpu: { model: os.cpus()[0].model, cores: os.cpus().length }, mem: { total: memStats.total }, fs: { total: fsStats[0].size, used: fsStats[0].used } };
 	}),
 	'stats': defineEndpoint({

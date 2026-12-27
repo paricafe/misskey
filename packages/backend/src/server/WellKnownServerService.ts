@@ -6,7 +6,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { IsNull, type FindOptionsWhere } from 'typeorm';
 import { vary } from 'vary';
-import fastifyAccepts from '@fastify/accepts';
 import { DI } from '@/di-symbols.js';
 import type { ChannelsRepository, MiMeta, UsersRepository } from '@/models/_.js';
 import type { Config } from '@/config.js';
@@ -18,6 +17,7 @@ import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { bindThis } from '@/decorators.js';
 import { NodeinfoServerService } from './NodeinfoServerService.js';
+import { negotiateMediaType } from './negotiate-media-type.js';
 import { OAuth2ProviderService } from './oauth/OAuth2ProviderService.js';
 import type { FastifyInstance, FastifyPluginOptions, FastifyReply } from 'fastify';
 
@@ -46,7 +46,6 @@ export class WellKnownServerService {
 		const noFed = (reply: FastifyReply) => { if (this.meta.federation !== 'none') return false; reply.code(403); return true; };
 		const lrdd = (type: string) => ({ rel: 'lrdd', type, template: `${this.config.url}${webFingerPath}?resource={uri}` });
 
-		fastify.register(fastifyAccepts);
 		fastify.addHook('onRequest', (_request, reply, next) => {
 			reply.header('Access-Control-Allow-Headers', 'Accept')
 				.header('Access-Control-Allow-Methods', 'GET, OPTIONS')
@@ -107,7 +106,7 @@ export class WellKnownServerService {
 				vary(reply.raw, 'Accept');
 				reply.header('Cache-Control', 'public, max-age=180');
 
-				if (request.accepts().type([jrd, xrd]) === xrd) {
+				if (negotiateMediaType(request.raw, [jrd, xrd]) === xrd) {
 					reply.type(xrd);
 					return XRD({ element: 'Subject', value: subject }, { element: 'Link', attributes: self }, { element: 'Link', attributes: profilePage }, { element: 'Link', attributes: subscribe });
 				}
@@ -126,7 +125,7 @@ export class WellKnownServerService {
 					vary(reply.raw, 'Accept');
 					reply.header('Cache-Control', 'public, max-age=180');
 
-					if (request.accepts().type([jrd, xrd]) === xrd) {
+					if (negotiateMediaType(request.raw, [jrd, xrd]) === xrd) {
 						reply.type(xrd);
 						return XRD({ element: 'Subject', value: subject }, { element: 'Link', attributes: self }, { element: 'Link', attributes: profilePage });
 					}

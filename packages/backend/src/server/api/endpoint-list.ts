@@ -81,3 +81,5 @@ export const endpointRegistry: Record<string, EndpointDef<any, any>> = {
 	...usersActivityEndpoints,
 	...usersQueryEndpoints,
 };
+
+export const endpointDefinitions = endpointRegistry;

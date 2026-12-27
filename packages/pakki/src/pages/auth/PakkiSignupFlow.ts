@@ -56,21 +56,6 @@ type UsernameAvailabilityState =
 	| 'min-range'
 	| 'max-range';
 
-type EmailAvailabilityState =
-	| null
-	| 'wait'
-	| 'ok'
-	| 'unavailable:used'
-	| 'unavailable:format'
-	| 'unavailable:disposable'
-	| 'unavailable:banned'
-	| 'unavailable:mx'
-	| 'unavailable:smtp'
-	| 'unavailable'
-	| 'error';
-
-const EMAIL_UNAVAILABLE_REASON_SET = new Set(['used', 'format', 'disposable', 'banned', 'mx', 'smtp']);
-
 export function PakkiSignupFlow({
 	autoSet = true,
 	redirectAfterLogin = '/',
@@ -117,7 +102,6 @@ export function PakkiSignupFlow({
 	const [username, setUsername] = useState('');
 	const [usernameState, setUsernameState] = useState<UsernameAvailabilityState>(null);
 	const [email, setEmail] = useState('');
-	const [emailState, setEmailState] = useState<EmailAvailabilityState>(null);
 	const [password, setPassword] = useState('');
 	const [retypedPassword, setRetypedPassword] = useState('');
 	const [reason, setReason] = useState('');
@@ -127,14 +111,10 @@ export function PakkiSignupFlow({
 
 	const usernameTimerRef = useRef<number | null>(null);
 	const usernameAbortRef = useRef<AbortController | null>(null);
-	const emailTimerRef = useRef<number | null>(null);
-	const emailAbortRef = useRef<AbortController | null>(null);
 
 	useEffect(() => () => {
 		if (usernameTimerRef.current != null) window.clearTimeout(usernameTimerRef.current);
-		if (emailTimerRef.current != null) window.clearTimeout(emailTimerRef.current);
 		usernameAbortRef.current?.abort();
-		emailAbortRef.current?.abort();
 	}, []);
 
 	const unicodeHost = useMemo(
@@ -167,7 +147,6 @@ export function PakkiSignupFlow({
 		showEmailInput,
 		emailRequiredForSignup,
 		email,
-		emailState,
 		password,
 		retypedPassword,
 		approvalRequiredForSignup,
@@ -181,7 +160,6 @@ export function PakkiSignupFlow({
 		disableRegistration,
 		email,
 		emailRequiredForSignup,
-		emailState,
 		invitationCode,
 		password,
 		reason,
@@ -233,49 +211,6 @@ export function PakkiSignupFlow({
 					if (controller.signal.aborted) return;
 					if (!(err instanceof Error && err.name === 'AbortError')) {
 						setUsernameState('error');
-					}
-				});
-		}, 250);
-	}, []);
-
-	const handleEmailChange = useCallback((next: string) => {
-		setEmail(next);
-		if (emailTimerRef.current != null) {
-			window.clearTimeout(emailTimerRef.current);
-			emailTimerRef.current = null;
-		}
-		emailAbortRef.current?.abort();
-		emailAbortRef.current = null;
-
-		if (next.trim() === '') {
-			setEmailState(null);
-			return;
-		}
-
-		setEmailState('wait');
-		emailTimerRef.current = window.setTimeout(() => {
-			emailTimerRef.current = null;
-			const controller = new AbortController();
-			emailAbortRef.current = controller;
-			pakkiApi<{ available: boolean; reason?: string }>(
-				'email-address/available',
-				{ emailAddress: next },
-				controller.signal,
-			)
-				.then((result) => {
-					if (controller.signal.aborted) return;
-					if (result.available) {
-						setEmailState('ok');
-					} else if (result.reason && EMAIL_UNAVAILABLE_REASON_SET.has(result.reason)) {
-						setEmailState(`unavailable:${result.reason}` as EmailAvailabilityState);
-					} else {
-						setEmailState('unavailable');
-					}
-				})
-				.catch((err) => {
-					if (controller.signal.aborted) return;
-					if (!(err instanceof Error && err.name === 'AbortError')) {
-						setEmailState('error');
 					}
 				});
 		}, 250);
@@ -471,26 +406,6 @@ export function PakkiSignupFlow({
 		);
 	};
 
-	const renderEmailCaption = () => {
-		if (emailState === 'wait') {
-			return h('span', { className: styles.statusWait }, h(PakkiLoading, { inline: true, em: true }), ' ', pakkiI18n.ts.checking);
-		}
-		if (emailState === 'ok') {
-			return h('span', { className: styles.statusSuccess }, h(PakkiSystemIcon, { type: 'success', inline: true }), ' ', pakkiI18n.ts.available);
-		}
-		if (emailState?.startsWith('unavailable:')) {
-			const reasonKey = emailState.slice('unavailable:'.length) as keyof typeof pakkiI18n.ts._emailUnavailable;
-			return h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts._emailUnavailable[reasonKey]);
-		}
-		if (emailState === 'unavailable') {
-			return h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.unavailable);
-		}
-		if (emailState === 'error') {
-			return h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.error);
-		}
-		return undefined;
-	};
-
 	return h('div', { 'data-pakki-signup-step': 'form' },
 		h('div', { className: styles.cardBanner },
 			h('i', { className: 'ti ti-user-edit', 'aria-hidden': true }),
@@ -532,7 +447,7 @@ export function PakkiSignupFlow({
 			}),
 			showEmailInput && h(PakkiInput, {
 				value: email,
-				onChange: (next) => handleEmailChange(String(next ?? '')),
+				onChange: (next) => setEmail(String(next ?? '')),
 				type: 'email',
 				spellcheck: false,
 				autocapitalize: 'none',
@@ -543,7 +458,6 @@ export function PakkiSignupFlow({
 					!emailRequiredForSignup && h('span', { className: styles.optionalTag }, `(${pakkiI18n.ts.optional})`),
 				),
 				prefix: h('i', { className: 'ti ti-mail', 'aria-hidden': true }),
-				caption: renderEmailCaption(),
 				name: 'email',
 				ariaLabel: pakkiI18n.ts.emailAddress,
 			}),

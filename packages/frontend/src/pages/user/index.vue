@@ -158,7 +158,8 @@ function isDefinitiveUserError(err: unknown): boolean {
 		|| code === 'CREDENTIAL_REQUIRED'
 		|| code === 'USER_SUSPENDED'
 		|| code === 'YOUR_ACCOUNT_SUSPENDED'
-		|| code === 'YOUR_ACCOUNT_DELETED';
+		|| code === 'YOUR_ACCOUNT_DELETED'
+		|| code === 'USER_IS_DELETED';
 }
 
 function stripAccountToken<T extends object>(value: T): Omit<T, 'token'> {

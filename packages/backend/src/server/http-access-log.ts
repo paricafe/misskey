@@ -4,10 +4,16 @@
  */
 
 import { Buffer } from 'node:buffer';
-import type { FastifyInstance } from 'fastify';
 import { logManager } from '@/logging/logging-runtime.js';
 import type { LogManager } from '@/logging/LogManager.js';
 import type { LogTraceContext } from '@/logging/types.js';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+
+declare module 'fastify' {
+	interface FastifyContextConfig {
+		getAccessLogRoute?: (request: FastifyRequest) => string | undefined;
+	}
+}
 
 type AccessRequestState = { traceContext?: LogTraceContext; errorType?: string; requestBody?: unknown; responseBody?: unknown };
 
@@ -92,9 +98,10 @@ export function registerHttpAccessLog(fastify: FastifyInstance, manager: LogMana
 
 	fastify.addHook('onResponse', (request, reply, done) => {
 		const state = states.get(request);
+		const { config, url } = request.routeOptions;
 		manager.writeAccess({
 			method: request.method,
-			route: request.routeOptions.url ?? null,
+			route: config.getAccessLogRoute?.(request) ?? url ?? null,
 			statusCode: reply.statusCode,
 			durationMs: reply.elapsedTime,
 			responseSizeBytes: getResponseSize(reply.getHeader('content-length')),

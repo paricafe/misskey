@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import * as https from 'node:https';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import push from 'web-push';
 import * as Redis from 'ioredis';
@@ -15,6 +16,9 @@ import type { MiMeta, MiSwSubscription, SwSubscriptionsRepository } from '@/mode
 import { bindThis } from '@/decorators.js';
 import { RedisKVCache } from '@/misc/cache.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
+
+export const MAX_SW_SUBSCRIPTIONS_PER_USER = 32;
+const PUSH_NOTIFICATION_TIMEOUT_MS = 10 * 1000;
 
 type PushNotificationsTypes = {
 	notification: Packed<'Notification'>;
@@ -54,10 +58,14 @@ export class PushNotificationService implements OnApplicationShutdown {
 		@Inject(DI.swSubscriptionsRepository) private swSubscriptionsRepository: SwSubscriptionsRepository,
 		private httpRequestService: HttpRequestService,
 	) {
-		this.subscriptionsCache = new RedisKVCache<MiSwSubscription[]>(this.redisClient, 'userSwSubscriptions', {
+		this.subscriptionsCache = new RedisKVCache<MiSwSubscription[]>(this.redisClient, 'userSwSubscriptions:v2', {
 			lifetime: 1000 * 60 * 60,
 			memoryCacheLifetime: 1000 * 60 * 3,
-			fetcher: (key) => this.swSubscriptionsRepository.findBy({ userId: key }),
+			fetcher: (key) => this.swSubscriptionsRepository.find({
+				where: { userId: key },
+				order: { id: 'DESC' },
+				take: MAX_SW_SUBSCRIPTIONS_PER_USER,
+			}),
 			toRedisConverter: (value) => JSON.stringify(value),
 			fromRedisConverter: (value) => JSON.parse(value),
 		});
@@ -81,7 +89,7 @@ export class PushNotificationService implements OnApplicationShutdown {
 		for (const sub of await this.subscriptionsCache.fetch(userId)) {
 			if (type === 'readAllNotifications' && !sub.sendReadMessage) continue;
 			if (!this.isValidEndpoint(sub.endpoint)) continue;
-			push.sendNotification(
+			this.sendPushNotification(
 				{ endpoint: sub.endpoint, keys: { auth: sub.auth, p256dh: sub.publickey } },
 				JSON.stringify({
 					type,
@@ -89,14 +97,36 @@ export class PushNotificationService implements OnApplicationShutdown {
 					userId,
 					dateTime: Date.now(),
 				}),
-				{ agent: this.httpRequestService.getAgentForHttps(new URL(sub.endpoint)) },
-			).catch((err: any) => {
-				if (err.statusCode === 410 || err.statusCode === 404) {
+			).then(statusCode => {
+				if (statusCode === 410 || statusCode === 404) {
 					this.swSubscriptionsRepository.delete({ userId, endpoint: sub.endpoint, auth: sub.auth, publickey: sub.publickey })
 						.then(() => this.refreshCache(userId));
 				}
-			});
+			}).catch(() => {});
 		}
+	}
+
+	@bindThis
+	private async sendPushNotification(subscription: push.PushSubscription, payload: string): Promise<number | undefined> {
+		const { endpoint, method, headers, body } = push.generateRequestDetails(subscription, payload);
+		const url = new URL(endpoint);
+
+		return await new Promise((resolve, reject) => {
+			const req = https.request(url, {
+				method,
+				headers,
+				agent: this.httpRequestService.getAgentForHttps(url),
+				timeout: PUSH_NOTIFICATION_TIMEOUT_MS,
+				signal: AbortSignal.timeout(PUSH_NOTIFICATION_TIMEOUT_MS),
+			}, res => {
+				res.destroy();
+				resolve(res.statusCode);
+			});
+
+			req.once('timeout', () => req.destroy(new Error('Push notification request timed out')));
+			req.once('error', reject);
+			req.end(body ?? undefined);
+		});
 	}
 
 	@bindThis

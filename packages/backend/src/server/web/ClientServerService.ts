@@ -380,12 +380,14 @@ export class ClientServerService {
 		const renderBase = async (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) => {
 			if (!hasPwaHandoffParam(reply.request) && Object.keys(data).length === 0) {
 				const shell = await this.htmlTemplateService.getCachedBaseShell();
-				reply.header('Cache-Control', 'public, no-cache');
-				reply.header('ETag', shell.etag);
-				if (matchesIfNoneMatch(reply.request?.headers['if-none-match'], shell.etag)) {
-					return await reply.code(304).send();
+				if (shell != null) {
+					reply.header('Cache-Control', 'public, no-cache');
+					reply.header('ETag', shell.etag);
+					if (matchesIfNoneMatch(reply.request?.headers['if-none-match'], shell.etag)) {
+						return await reply.code(304).send();
+					}
+					return await HtmlTemplateService.replyHtml(reply, shell.html);
 				}
-				return await HtmlTemplateService.replyHtml(reply, shell.html);
 			}
 			return await renderPage(reply, common => BasePage({
 				img: this.meta.bannerUrl ?? undefined,

@@ -48,7 +48,7 @@ describe('ApiCallService access token account status enforcement', () => {
 	test('rejects suspended and deleted app tokens even on requireCredential: false endpoints', async () => {
 		for (const [flags, code] of [
 			[{ isSuspended: true, isDeleted: false }, 'YOUR_ACCOUNT_SUSPENDED'],
-			[{ isSuspended: false, isDeleted: true }, 'YOUR_ACCOUNT_DELETED'],
+			[{ isSuspended: false, isDeleted: true }, 'USER_IS_DELETED'],
 		] as const) {
 			const service = createService({ id: 'u1', ...flags }, { id: 'tok1', permission: [] });
 			const { reply, state } = createReply();

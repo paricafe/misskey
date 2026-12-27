@@ -8,7 +8,6 @@ import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import { In, IsNull, Not } from 'typeorm';
-import { format as dateFormat } from 'date-fns';
 import mime from 'mime-types';
 import type * as Bull from 'bullmq';
 import { DI } from '@/di-symbols.js';
@@ -19,11 +18,12 @@ import { DriveService } from '@/core/DriveService.js';
 import { IdService } from '@/core/IdService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
 import { createTemp, createTempDir } from '@/misc/create-temp.js';
+import { formatDateTimeForFilename } from '@/misc/format-date.js';
 import { ZipArchive } from '@/misc/zip.js';
 import { bindThis } from '@/decorators.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { DownloadService } from '@/core/DownloadService.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService } from '@/core/email/EmailService.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
 import { paginateById, serializeExportedNote, serializeNoteEntry, writeStreamText } from './export-processors.js';
 
@@ -167,7 +167,7 @@ export class ExportAccountDataProcessorService {
 				await archive.close();
 				this.logger.succ(`Exported to: ${archivePath}`);
 
-				const fileName = `data-request-${dateFormat(new Date(), 'yyyy-MM-dd-HH-mm-ss')}.zip`;
+				const fileName = `data-request-${formatDateTimeForFilename(new Date())}.zip`;
 				const driveFile = await this.driveService.addFile({ user, path: archivePath, name: fileName, force: true, skipPolicyCheck: true });
 				this.logger.succ(`Exported to: ${driveFile.id}`);
 

@@ -5,6 +5,7 @@
 
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
+import { UnknownElementException } from '@nestjs/core/errors/exceptions/unknown-element.exception.js';
 import { type EntityManager, In } from 'typeorm';
 import { IdService } from '@/core/IdService.js';
 import type { MiUser } from '@/models/User.js';
@@ -51,7 +52,11 @@ export class UserBlockingService implements OnModuleInit {
 
 	onModuleInit() {
 		this.userFollowingService = this.moduleRef.get('UserFollowingService');
-		this.chatService = this.moduleRef.get('ChatService', { strict: false });
+		try {
+			this.chatService = this.moduleRef.get('ChatService', { strict: false });
+		} catch (err) {
+			if (!(err instanceof UnknownElementException)) throw err;
+		}
 	}
 
 	private async invalidateBlockingCache(blockerId: string, blockeeId: string, event: 'blockingCreated' | 'blockingDeleted') {

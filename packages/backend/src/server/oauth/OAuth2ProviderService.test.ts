@@ -23,6 +23,7 @@ describe('OAuth2ProviderService.generateRFC8414', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			{} as never,
 			{ getLogger: () => ({}) } as never,
 		);
 		services.push(service);

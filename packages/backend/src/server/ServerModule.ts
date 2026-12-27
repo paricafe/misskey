@@ -4,7 +4,6 @@
  */
 
 import { Module } from '@nestjs/common';
-import { EndpointsModule } from '@/server/api/EndpointsModule.js';
 import { CoreModule } from '@/core/CoreModule.js';
 import { ApiCallService } from './api/ApiCallService.js';
 import { ApiIdempotencyService } from './api/ApiIdempotencyService.js';
@@ -35,10 +34,10 @@ import MainStreamConnection from '@/server/api/stream/Connection.js';
 import { ALL_STREAM_CHANNELS } from './api/stream/channels/feature-channels.js';
 import { NoteStreamingHidingService } from './api/stream/NoteStreamingHidingService.js';
 import { SigninWithPasskeyApiService } from './api/SigninWithPasskeyApiService.js';
+import { BackendContextProvider } from './api/endpoint-context.js';
 
 @Module({
 	imports: [
-		EndpointsModule,
 		CoreModule,
 	],
 	providers: [
@@ -54,6 +53,7 @@ import { SigninWithPasskeyApiService } from './api/SigninWithPasskeyApiService.j
 		ServerService,
 		WellKnownServerService,
 		GetterService,
+		BackendContextProvider,
 		MainStreamConnection,
 		ApiCallService,
 		ApiIdempotencyService,

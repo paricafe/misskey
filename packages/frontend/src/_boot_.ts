@@ -4,16 +4,15 @@
  */
 
 import 'vite/modulepreload-polyfill';
+import 'tabler-icons.css';
 import '@/style.scss';
+import { mainBoot } from '@/boot/main-boot.js';
+import { subBoot } from '@/boot/sub-boot.js';
 
 const subBootPaths = ['/share', '/auth', '/miauth', '/oauth', '/signup', '/signup-complete', '/verify-email', '/install-extensions'];
-const boot = subBootPaths.some(path => window.location.pathname === path || window.location.pathname.startsWith(path + '/'))
-	? import('@/boot/sub-boot.js').then(module => module.subBoot)
-	: import('@/boot/main-boot.js').then(module => module.mainBoot);
 
-const icons = import.meta.env.DEV
-	? import('@tabler/icons-webfont/dist/tabler-icons.scss')
-	: import('icons-subsetter/built/tabler-icons-frontend.css');
-void icons.catch(() => {});
-const start = await boot;
-await start();
+if (subBootPaths.some(path => window.location.pathname === path || window.location.pathname.startsWith(path + '/'))) {
+	await subBoot();
+} else {
+	await mainBoot();
+}

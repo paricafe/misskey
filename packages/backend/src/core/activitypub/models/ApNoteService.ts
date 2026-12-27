@@ -240,7 +240,7 @@ export class ApNoteService {
 			const results = await Promise.all(uris.map(async (qUri): Promise<{ status: 'ok'; res: MiNote } | { status: 'permerror' | 'temperror' }> => {
 				if (!/^https?:/.test(qUri)) return { status: 'permerror' };
 				try {
-					const res = await this.resolveNote(qUri);
+					const res = await this.resolveNote(qUri, { resolver });
 					if (res == null || (res.userHost === null && res.localOnly)) return { status: 'permerror' };
 					return { status: 'ok', res };
 				} catch (e) {

@@ -7,6 +7,7 @@ import { Brackets } from 'typeorm';
 import { excludeDirectMessages } from '@/misc/is-direct-message-note.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
+import { antennaKeywordsSchema, antennaUsersSchema } from '@/models/social-models.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 
@@ -26,9 +27,9 @@ export const antennasEndpoints = {
 		name: p.str({ minLength: 1, maxLength: 100 }),
 		src: p.en(['home', 'all', 'users', 'list', 'users_blacklist']),
 		userListId: p.idN(),
-		keywords: p.arr(p.arr(p.str())),
-		excludeKeywords: p.arr(p.arr(p.str())),
-		users: p.arr(p.str()),
+		keywords: antennaKeywordsSchema,
+		excludeKeywords: antennaKeywordsSchema,
+		users: antennaUsersSchema,
 		caseSensitive: p.bool(),
 		localOnly: p.bool(),
 		excludeBots: p.bool(),
@@ -259,9 +260,9 @@ export const antennasEndpoints = {
 		name: p.str({ minLength: 1, maxLength: 100 }),
 		src: p.en(['home', 'all', 'users', 'list', 'users_blacklist']),
 		userListId: p.idN(),
-		keywords: p.arr(p.arr(p.str())),
-		excludeKeywords: p.arr(p.arr(p.str())),
-		users: p.arr(p.str()),
+		keywords: antennaKeywordsSchema,
+		excludeKeywords: antennaKeywordsSchema,
+		users: antennaUsersSchema,
 		caseSensitive: p.bool(),
 		localOnly: p.bool(),
 		excludeBots: p.bool(),

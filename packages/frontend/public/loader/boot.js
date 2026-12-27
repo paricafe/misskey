@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+/* global CLIENT_ENTRY, CLIENT_PRELOADS, CLIENT_CSS, PAKKI_ENTRY, PAKKI_PRELOADS, PAKKI_CSS, VERSION, LANGS, window, document, navigator, localStorage, sessionStorage, fetch, AbortController, Blob, URL, URLSearchParams, console */
+
 'use strict';
 
 (async () => {

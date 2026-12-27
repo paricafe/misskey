@@ -10,12 +10,12 @@ import type { EventEmitter } from 'events';
 import type Emitter from 'strict-event-emitter-types';
 import type { MiChannel, MiAntenna, MiUserList } from '@/models/social-models.js';
 import type { MiUser } from '@/models/User.js';
+import type { MiAccessToken, MiSignin } from '@/models/user-models.js';
 import type { MiUserProfile } from '@/models/UserProfile.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import type { MiDriveFolder, MiClip, MiPage } from '@/models/content-models.js';
 import type { MiAbuseUserReport } from '@/models/moderation-models.js';
-import type { MiSignin } from '@/models/user-models.js';
 import type { MiWebhook, MiSystemWebhook } from '@/models/system-models.js';
 import type { MiMeta } from '@/models/Meta.js';
 import { MiAvatarDecoration, MiChatMessage, MiChatRoom, MiReversiGame, MiRole, MiRoleAssignment } from '@/models/_.js';
@@ -169,7 +169,7 @@ type EventUnionFromDictionary<T extends object, U = { [K in keyof T]: { type: K;
 type UndefinedAsNullAll<T> = { [K in keyof T]: T[K] extends undefined ? null : T[K] };
 
 export interface InternalEventTypes {
-	accessTokenRevoked: { id: string; userId: MiUser['id'] };
+	accessTokenRevoked: { id: MiAccessToken['id']; userId: MiUser['id'] };
 	chatRoomMemberLeft: { roomId: MiChatRoom['id']; userId: MiUser['id'] };
 	userChangeSuspendedState: { id: MiUser['id']; isSuspended: MiUser['isSuspended'] };
 	userChangeDeletedState: { id: MiUser['id']; isDeleted: MiUser['isDeleted'] };

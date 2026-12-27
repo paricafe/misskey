@@ -53,7 +53,13 @@ describe('follower note notifications', () => {
 		const { notificationService, postNoteCreated } = createService();
 		await postNoteCreated(false).catch(() => {});
 
-		await vi.waitFor(() => expect(notificationService.createNotification).toHaveBeenCalledWith('follower', 'note', { noteId: 'note' }, 'author'));
+		await vi.waitFor(() => expect(notificationService.createNotification).toHaveBeenCalledWith(
+			'follower',
+			'note',
+			{ noteId: 'note' },
+			'author',
+			expect.objectContaining({ id: 'note', userId: 'author', visibility: 'public' }),
+		));
 	});
 });
 
@@ -278,7 +284,7 @@ describe('direct message timeline and notification isolation', () => {
 			'mention',
 			{ noteId: 'dm-note' },
 			'remote-carol',
-			{ isDirectMessage: true, directConversationKey: 'fed:remote-carol' },
+			{ isDirectMessage: true, directConversationKey: 'fed:remote-carol', note },
 		);
 		expect(publishMainStream).toHaveBeenCalledWith('local-alice', 'mention', expect.objectContaining({ id: 'dm-note' }));
 		expect(markDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'fed:remote-carol', 'dm-note');
@@ -331,7 +337,7 @@ describe('direct message timeline and notification isolation', () => {
 			'mention',
 			{ noteId: 'group-note' },
 			'local-bob',
-			{ isDirectMessage: true, directConversationKey: 'fedGroup:local-alice,local-bob,remote-carol' },
+			{ isDirectMessage: true, directConversationKey: 'fedGroup:local-alice,local-bob,remote-carol', note },
 		);
 		expect(createNotification).not.toHaveBeenCalledWith('local-outsider', expect.anything(), expect.anything(), expect.anything());
 		expect(publishMainStream).toHaveBeenCalledWith('local-alice', 'mention', expect.objectContaining({ id: 'dm-note' }));
@@ -387,7 +393,7 @@ describe('direct message timeline and notification isolation', () => {
 			'reply',
 			{ noteId: 'dm-reply' },
 			'remote-carol',
-			{ isDirectMessage: true, directConversationKey: 'fed:remote-carol' },
+			{ isDirectMessage: true, directConversationKey: 'fed:remote-carol', note: reply },
 		);
 	});
 });

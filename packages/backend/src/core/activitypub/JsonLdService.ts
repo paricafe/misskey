@@ -17,6 +17,7 @@ import type { JsonLd as JsonLdObject, RemoteDocument } from 'jsonld/jsonld-spec.
 
 export class JsonLdError extends IdentifiableError {}
 
+const JSON_LD_COMPACTION_TIMEOUT_MS = 5000;
 const LD_SIGNATURE_CANONICALIZATION_TIMEOUT_MS = 5000;
 
 export class JsonLdCacheOverflowError extends JsonLdError {
@@ -36,6 +37,12 @@ export class JsonLdForbiddenDirectiveError extends JsonLdError {
 class JsonLdCanonicalizationTimeoutError extends JsonLdError {
 	constructor() {
 		super('8562cce7-8f40-4d38-9198-617015073251', 'LD signature canonicalization timed out');
+	}
+}
+
+export class JsonLdCompactionTimeoutError extends JsonLdError {
+	constructor() {
+		super('6c41a10e-5f3b-4d1c-9e42-7f9a8d2c1b0a', 'JSON-LD compaction timed out');
 	}
 }
 
@@ -93,7 +100,12 @@ export class JsonLd {
 
 	@bindThis
 	public async compact(data: any, context: any = CONTEXT): Promise<JsonLdDocument> {
-		return (await import('jsonld')).default.compact(data, context, { documentLoader: this.getLoader() });
+		const deadline = performance.now() + JSON_LD_COMPACTION_TIMEOUT_MS;
+		const compacted = await (await import('jsonld')).default.compact(data, context, {
+			documentLoader: this.getLoader(deadline),
+		});
+		if (performance.now() >= deadline) throw new JsonLdCompactionTimeoutError();
+		return compacted;
 	}
 
 	@bindThis
@@ -127,7 +139,7 @@ export class JsonLd {
 	}
 
 	@bindThis
-	private getLoader() {
+	private getLoader(deadline = Infinity) {
 		return async (url: string): Promise<RemoteDocument> => {
 			if (!/^https?:\/\//.test(url)) throw new Error(`Invalid URL ${url}`);
 			if (this.preLoad && url in PRELOADED_CONTEXTS) {
@@ -142,7 +154,9 @@ export class JsonLd {
 			if (this.debug) console.debug(`MISS: ${url}`);
 			if (this.frozen) throw new JsonLdCacheFrozenError();
 
-			const document = await this.fetchDocument(url);
+			const remaining = deadline - performance.now();
+			if (remaining <= 0) throw new JsonLdCompactionTimeoutError();
+			const document = await this.fetchDocument(url, Math.min(this.loderTimeout, remaining));
 			this.checkForForbiddenDirectives(document);
 			const remoteDocument: RemoteDocument = { contextUrl: undefined, document, documentUrl: url };
 			this.cache.set(url, remoteDocument);
@@ -152,10 +166,10 @@ export class JsonLd {
 	}
 
 	@bindThis
-	private async fetchDocument(url: string): Promise<JsonLdObject> {
+	private async fetchDocument(url: string, timeout: number): Promise<JsonLdObject> {
 		const res = await this.httpRequestService.send(url, {
 			headers: { Accept: 'application/ld+json, application/json' },
-			timeout: this.loderTimeout,
+			timeout,
 		}, { throwErrorWhenResponseNotOk: false, validators: [validateContentTypeSetAsJsonLD] });
 		if (!res.ok) {
 			discardResponseBody(res);

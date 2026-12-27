@@ -24,6 +24,10 @@ import type { Config } from '@/config.js';
 import { bindThis } from '@/decorators.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 
+function isValidCredentialId(response: AuthenticationResponseJSON): boolean {
+	return typeof response?.id === 'string' && response.id !== '';
+}
+
 @Injectable()
 export class WebAuthnService {
 	constructor(
@@ -122,11 +126,12 @@ export class WebAuthnService {
 	public async verifySignInWithPasskeyAuthentication(context: string, response: AuthenticationResponseJSON): Promise<MiUser['id'] | null> {
 		const challenge = await this.redisClient.getdel(`webauthn:passkeyChallenge:${context}`);
 		if (!challenge) throw new IdentifiableError('2d16e51c-007b-4edd-afd2-f7dd02c947f6', `challenge '${context}' not found`);
+		if (!isValidCredentialId(response)) throw new IdentifiableError('36b96a7d-b547-412d-aeed-2d611cdc8cdc', 'Unknown Webauthn key');
 		const key = await this.userSecurityKeysRepository.findOneBy({ id: response.id });
 		if (!key) throw new IdentifiableError('36b96a7d-b547-412d-aeed-2d611cdc8cdc', 'Unknown Webauthn key');
 		const { verified, authenticationInfo } = await this.verifyAssertion(challenge, key, response, true);
 		if (!verified) return null;
-		await this.userSecurityKeysRepository.update({ id: response.id }, {
+		await this.userSecurityKeysRepository.update({ id: key.id }, {
 			lastUsed: new Date(), counter: authenticationInfo.newCounter,
 			credentialDeviceType: authenticationInfo.credentialDeviceType, credentialBackedUp: authenticationInfo.credentialBackedUp,
 		});
@@ -137,23 +142,26 @@ export class WebAuthnService {
 	public async verifyAuthentication(userId: MiUser['id'], response: AuthenticationResponseJSON): Promise<boolean> {
 		const challenge = await this.redisClient.getdel(`webauthn:authenticationChallenge:${userId}`);
 		if (!challenge) throw new IdentifiableError('2d16e51c-007b-4edd-afd2-f7dd02c947f6', 'challenge not found');
+		if (!isValidCredentialId(response)) throw new IdentifiableError('36b96a7d-b547-412d-aeed-2d611cdc8cdc', 'unknown key');
 		const key = await this.userSecurityKeysRepository.findOneBy({ id: response.id, userId });
 		if (!key) throw new IdentifiableError('36b96a7d-b547-412d-aeed-2d611cdc8cdc', 'unknown key');
 
+		let migratedPublicKey: string | null = null;
 		if (key.counter === 0 && key.publicKey.length === 87) {
 			const cert = new Uint8Array(Buffer.from(key.publicKey, 'base64url'));
 			if (cert[0] === 0x04) {
 				const half = (cert.length - 1) / 2;
 				const cborMap = new Map<number, number | Uint8Array>([[1, 2], [3, -7], [-1, 1], [-2, cert.slice(1, half + 1)], [-3, cert.slice(half + 1)]]);
 				const cborPubKey = Buffer.from(isoCBOR.encode(cborMap)).toString('base64url');
-				await this.userSecurityKeysRepository.update({ id: response.id, userId }, { publicKey: cborPubKey });
+				migratedPublicKey = cborPubKey;
 				key.publicKey = cborPubKey;
 			}
 		}
 
 		const { verified, authenticationInfo } = await this.verifyAssertion(challenge, key, response, false);
 		if (!verified) return false;
-		await this.userSecurityKeysRepository.update({ id: response.id, userId }, {
+		await this.userSecurityKeysRepository.update({ id: key.id, userId }, {
+			...(migratedPublicKey != null ? { publicKey: migratedPublicKey } : {}),
 			lastUsed: new Date(), counter: authenticationInfo.newCounter,
 			credentialDeviceType: authenticationInfo.credentialDeviceType, credentialBackedUp: authenticationInfo.credentialBackedUp,
 		});

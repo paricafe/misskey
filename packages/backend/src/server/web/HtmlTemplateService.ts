@@ -17,10 +17,10 @@ import { htmlToPlainText } from '@/misc/html-to-plain-text.js';
 import { htmlSafeJsonStringify } from '@/misc/json-stringify-html-safe.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import { BasePage } from './views/base.js';
-import type { FastifyReply } from 'fastify';
-import type { Manifest } from 'vite';
 import type { Config } from '@/config.js';
 import type { MiMeta } from '@/models/Meta.js';
+import type { FastifyReply } from 'fastify';
+import type { Manifest, ManifestChunk } from 'vite';
 import type { CommonData, ViteFiles } from './views/_.js';
 
 const readText = (p: string) => fsp.readFile(p, 'utf-8').catch(() => null);
@@ -199,35 +199,39 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 
 	@bindThis
 	private collectViteAssetFiles(manifest: Manifest): ViteFiles {
-		const entry = Object.values(manifest).find(c => c.isEntry);
-		if (!entry) return { entryJs: null, css: [], modulePreloads: [] };
+		const entryFile = Object.values(manifest).find(chunk => chunk.isEntry && chunk.name === 'entry')
+			?? Object.values(manifest).find(chunk => chunk.isEntry && chunk.name !== 'i18n');
+		if (!entryFile) return { entryJs: null, css: [], modulePreloads: [] };
 
-		const seen = new Set<string>();
-		const cssFiles = new Set<string>(entry.css ?? []);
+		const cssFiles = new Set<string>(entryFile.css ?? []);
 		const modulePreloads = new Set<string>();
 
-		const walk = (imports?: string[]) => {
-			if (!Array.isArray(imports)) return;
-			for (const id of imports) {
-				if (seen.has(id)) continue;
-				seen.add(id);
-				const chunk = manifest[id];
-				if (!chunk) continue;
-				if (chunk.file) modulePreloads.add(chunk.file);
-				chunk.css?.forEach(c => cssFiles.add(c));
-				walk(chunk.imports);
+		const collectImports = (chunk: ManifestChunk) => {
+			for (const importId of chunk.imports ?? []) {
+				const imported = manifest[importId];
+				if (!imported || imported === entryFile || modulePreloads.has(imported.file)) continue;
+				if (imported.name === 'i18n') continue;
+
+				if (imported.file) modulePreloads.add(imported.file);
+				for (const css of imported.css ?? []) cssFiles.add(css);
+				collectImports(imported);
 			}
 		};
-		walk(entry.imports);
+
+		collectImports(entryFile);
 
 		const mainBootChunk = manifest['src/boot/main-boot.ts'];
-		if (mainBootChunk) {
+		if (mainBootChunk && mainBootChunk !== entryFile && !modulePreloads.has(mainBootChunk.file)) {
 			if (mainBootChunk.file) modulePreloads.add(mainBootChunk.file);
-			mainBootChunk.css?.forEach(c => cssFiles.add(c));
-			walk(mainBootChunk.imports);
+			for (const css of mainBootChunk.css ?? []) cssFiles.add(css);
+			collectImports(mainBootChunk);
 		}
 
-		return { entryJs: entry.file, css: [...cssFiles], modulePreloads: [...modulePreloads] };
+		return {
+			entryJs: entryFile.file,
+			css: [...cssFiles],
+			modulePreloads: [...modulePreloads],
+		};
 	}
 
 	private async loadManifestFiles(enabled: unknown, dir: string): Promise<ViteFiles | null> {

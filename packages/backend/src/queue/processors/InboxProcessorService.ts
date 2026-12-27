@@ -39,8 +39,13 @@ const INBOX_IDENTIFIABLE_ERRORS: Record<string, string | null> = {
 	'09d79f9e-64f1-4316-9cfa-e75c4d091574': 'skip: blocked instance',
 };
 
-const isUnrecoverableJsonLdError = (error: unknown) =>
-	error instanceof JsonLdError || (error instanceof Error && (error.name === 'jsonld.ValidationError' || error.name === 'jsonld.SyntaxError'));
+const isUnrecoverableJsonLdError = (error: unknown): boolean => {
+	if (error instanceof JsonLdError) return true;
+	if (!(error instanceof Error)) return false;
+	if (error.name === 'jsonld.ValidationError' || error.name === 'jsonld.SyntaxError') return true;
+	const details = (error as { details?: { cause?: unknown } }).details;
+	return details?.cause instanceof JsonLdError || error.cause instanceof JsonLdError;
+};
 
 @Injectable()
 export class InboxProcessorService implements OnApplicationShutdown {
@@ -130,8 +135,10 @@ export class InboxProcessorService implements OnApplicationShutdown {
 			const signerHost = this.utilityService.extractDbHost(authUser.user.uri!);
 			const activityIdHost = this.utilityService.extractDbHost(activity.id);
 			if (signerHost !== activityIdHost) throw new Bull.UnrecoverableError(`skip: signerHost(${signerHost}) !== activity.id host(${activityIdHost}`);
-		} else {
+		} else if (activity.id == null) {
 			delete activity.id;
+		} else {
+			throw new Bull.UnrecoverableError('skip: activity id is not a string');
 		}
 
 		this.apRequestChart.inbox();

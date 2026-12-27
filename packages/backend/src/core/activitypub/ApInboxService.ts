@@ -33,6 +33,7 @@ import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { AbuseReportService } from '@/core/AbuseReportService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { ApiError } from '@/server/api/error.js';
+import { isQuote, isRenote } from '@/misc/is-renote.js';
 import {
 	getApHrefNullable, getApId, getApIds, getApType, isAccept, isActor, isAdd, isAnnounce, isBlock,
 	isCollection, isCollectionOrOrderedCollection, isCreate, isDelete, isFlag, isFollow, isLike,
@@ -308,6 +309,10 @@ export class ApInboxService {
 				this.logger.info(`Publishing relay-delivered note: ${uri}`);
 				this.globalEventService.publishNotesStream(await this.noteEntityService.pack(renote, null, { skipHide: true, withReactionAndUserPairCache: true }));
 				return;
+			}
+
+			if (isRenote(renote) && !isQuote(renote)) {
+				return 'skip: cannot renote pure renote';
 			}
 
 			if ((renote.userHost === null && renote.localOnly) || !await this.noteEntityService.isVisibleForMe(renote, actor.id)) {

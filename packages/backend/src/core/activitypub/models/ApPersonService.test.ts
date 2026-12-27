@@ -31,7 +31,7 @@ function createService(noteIds = ['first', 'second']) {
 	const resolver = {
 		resolveCollection: vi.fn().mockResolvedValue({
 			type: 'OrderedCollection',
-			orderedItems: noteIds.map(id => ({ type: 'Note', id })),
+			orderedItems: noteIds.map(id => ({ type: 'Note', id: `https://remote.example/notes/${id}` })),
 		}),
 		resolve: vi.fn(async (object: unknown) => object),
 	};
@@ -39,9 +39,10 @@ function createService(noteIds = ['first', 'second']) {
 	Object.assign(service, {
 		usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue(user) },
 		userEntityService: { isRemoteUser: () => true },
-		logger: { info: vi.fn() },
+		utilityService: { punyHost: (uri: string) => new URL(uri).hostname },
+		logger: { info: vi.fn(), warn: vi.fn() },
 		apResolverService: { createResolver: vi.fn().mockResolvedValue(resolver) },
-		apNoteService: { resolveNote: vi.fn(async (note: { id: string }) => note) },
+		apNoteService: { resolveNote: vi.fn(async (note: { id: string }) => ({ id: note.id.split('/').at(-1)! })) },
 		idService: { gen: vi.fn((time: number) => String(time)) },
 		db: { transaction },
 	});

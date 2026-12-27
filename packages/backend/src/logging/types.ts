@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { Keyword } from 'color-convert';
+import type { LogColor } from './colors.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 export type LogLevelSetting = LogLevel | 'off';
@@ -23,7 +23,7 @@ export type LogTraceContextProvider = () => LogTraceContext | undefined;
 
 export type LogEntryInput = { readonly message: string; readonly eventName?: string; readonly attributes?: Readonly<Record<string, unknown>>; readonly error?: unknown };
 export type LogWriteInput = LogEntryInput & { readonly level: LogLevel };
-export type LoggerContext = { readonly name: string; readonly color?: Keyword };
+export type LoggerContext = { readonly name: string; readonly color?: LogColor };
 export type LogCompatibility = { readonly legacyLevel?: 'success'; readonly important?: boolean; readonly data?: unknown };
 export type LogRecordInput = LogWriteInput & { readonly context: readonly LoggerContext[]; readonly compatibility?: LogCompatibility };
 

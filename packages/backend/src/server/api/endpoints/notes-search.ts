@@ -336,7 +336,11 @@ export const notesSearchEndpoints = {
 		}
 
 		let targetLang = ps.targetLang;
-		if (targetLang.includes('-')) targetLang = targetLang.split('-')[0];
+		if (/^zh-(hant|tw|hk|mo)\b/i.test(targetLang)) {
+			targetLang = 'ZH-HANT';
+		} else if (targetLang.includes('-')) {
+			targetLang = targetLang.split('-')[0];
+		}
 
 		const params = new URLSearchParams();
 		params.append('text', text);

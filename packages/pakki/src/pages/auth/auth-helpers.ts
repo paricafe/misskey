@@ -161,7 +161,6 @@ export function getFirstSignupMissingReason(input: {
 	showEmailInput: boolean;
 	emailRequiredForSignup: boolean;
 	email: string;
-	emailState: string | null;
 	password: string;
 	retypedPassword: string;
 	approvalRequiredForSignup: boolean;
@@ -176,8 +175,13 @@ export function getFirstSignupMissingReason(input: {
 		return 'username';
 	}
 	const trimmedEmail = input.email.trim();
-	if (input.showEmailInput && (input.emailRequiredForSignup || trimmedEmail !== '') && input.emailState !== 'ok') {
-		return 'email';
+	if (input.showEmailInput) {
+		if (input.emailRequiredForSignup && trimmedEmail === '') {
+			return 'email';
+		}
+		if (trimmedEmail !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+			return 'email';
+		}
 	}
 	if (input.password === '') {
 		return 'password';

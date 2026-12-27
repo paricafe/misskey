@@ -32,11 +32,19 @@ export const i2faEndpoints = {
 
 		const backupCodes = Array.from({ length: 5 }, () => new OTPAuth.Secret().base32);
 
-		await ctx.userProfilesRepository.update(me.id, {
+		const result = await ctx.userProfilesRepository.update({
+			userId: me.id,
+			twoFactorTempSecret: profile.twoFactorTempSecret,
+		}, {
 			twoFactorSecret: profile.twoFactorTempSecret,
+			twoFactorTempSecret: null,
 			twoFactorBackupSecret: backupCodes,
 			twoFactorEnabled: true,
 		});
+
+		if (result.affected !== 1) {
+			throw new Error('二段階認証の設定が開始されていません');
+		}
 
 		ctx.globalEventService.publishMainStream(me.id, 'meUpdated', await ctx.userEntityService.pack(me.id, me, {
 			schema: 'MeDetailed',
@@ -334,6 +342,7 @@ export const i2faEndpoints = {
 
 		await ctx.userProfilesRepository.update(me.id, {
 			twoFactorSecret: null,
+			twoFactorTempSecret: null,
 			twoFactorBackupSecret: null,
 			twoFactorEnabled: false,
 			usePasswordLessLogin: false,
@@ -458,8 +467,8 @@ export const i2faEndpoints = {
 		});
 
 		ctx.cacheService.invalidateUserToken(me.id, oldToken, newToken);
-		await ctx.globalEventService.publishInternalEvent('userTokenRegenerated', { id: me.id, oldToken, newToken });
 		ctx.globalEventService.publishMainStream(me.id, 'myTokenRegenerated');
+		await ctx.globalEventService.publishInternalEvent('userTokenRegenerated', { id: me.id, oldToken, newToken });
 	}),
 	'i/revoke-token': defineEndpoint({
 		description: 'Revoke an access token of the authenticated user. Requires credential. When called with an access token (third-party app), only the token currently in use can be revoked.',

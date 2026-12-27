@@ -4,7 +4,7 @@
  */
 
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
-import type { SummalyResult } from '@misskey-dev/summaly';
+import type { SummalyInstance, SummalyResult } from '@misskey-dev/summaly';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
@@ -24,6 +24,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	private logger: Logger;
 	private summaryCache = new MemoryKVCache<SummalyResult>(3_600_000, 100);
 	private readonly summalyDefaultUserAgent: string;
+	private summalyInstance: Promise<SummalyInstance> | null = null;
 
 	constructor(
 		@Inject(DI.config) private config: Config,
@@ -83,9 +84,32 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	}
 
 	@bindThis
+	private getSummaly(): Promise<SummalyInstance> {
+		this.summalyInstance ??= (async () => {
+			const [{ createSummaly }, { InProcessCoordinator }] = await Promise.all([
+				import('@misskey-dev/summaly'),
+				import('@misskey-dev/summaly/cache'),
+			]);
+
+			return createSummaly({
+				agent: {
+					http: this.httpRequestService.httpAgent,
+					https: this.httpRequestService.httpsAgent,
+				},
+				coordinator: new InProcessCoordinator(),
+			});
+		})().catch(err => {
+			this.summalyInstance = null;
+			throw err;
+		});
+
+		return this.summalyInstance;
+	}
+
+	@bindThis
 	private async fetchSummary(url: string, lang?: string): Promise<SummalyResult> {
-		const { summaly } = await import('@misskey-dev/summaly');
-		return summaly(url, { ...this.summalyOptions(lang), agent: { http: this.httpRequestService.httpAgent, https: this.httpRequestService.httpsAgent } });
+		const summaly = await this.getSummaly();
+		return summaly(url, this.summalyOptions(lang));
 	}
 
 	@bindThis
@@ -94,5 +118,10 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	}
 
 	@bindThis public dispose(): void { this.summaryCache.dispose(); }
-	@bindThis public onApplicationShutdown(): void { this.dispose(); }
+
+	@bindThis
+	public async onApplicationShutdown(): Promise<void> {
+		this.dispose();
+		await this.summalyInstance?.then(summaly => summaly.close(), () => {});
+	}
 }

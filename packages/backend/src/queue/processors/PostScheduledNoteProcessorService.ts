@@ -50,18 +50,26 @@ export class PostScheduledNoteProcessorService {
 			return;
 		}
 
+		if (draft.user.isDeleted) {
+			return;
+		}
+
 		const hasText = draft.text != null && draft.text.trim().length > 0;
 		const hasFiles = (draft.fileIds?.length ?? 0) > 0;
 		const hasValidPoll = draft.hasPoll && Array.isArray(draft.pollChoices) && draft.pollChoices.length >= 2;
 		const hasInvalidPoll = draft.hasPoll && !hasValidPoll;
 		const isEmpty = !hasText && !hasFiles && !hasValidPoll && draft.renoteId == null;
-		if (draft.user.isSuspended || draft.user.isDeleted || draft.user.movedToUri != null || hasInvalidPoll || isEmpty) {
+		const cannotPostFromAccount = draft.user.isSuspended || draft.user.movedToUri != null;
+		if (cannotPostFromAccount || hasInvalidPoll || isEmpty) {
 			const result = await this.noteDraftsRepository.update({
 				id: draft.id,
 				scheduleRevision: revision,
 				isActuallyScheduled: true,
-			}, { isActuallyScheduled: false });
-			if (result.affected && !draft.user.isSuspended && !draft.user.isDeleted) {
+			}, {
+				isActuallyScheduled: false,
+				...(cannotPostFromAccount ? { scheduledAt: null } : {}),
+			});
+			if (result.affected) {
 				await this.notificationService.createNotification(draft.userId, 'scheduledNotePostFailed', {
 					noteDraftId: draft.id,
 				});
@@ -110,12 +118,20 @@ export class PostScheduledNoteProcessorService {
 			return;
 		}
 
-		await this.notificationService.createNotification(
-			draft.userId,
-			'scheduledNotePosted',
-			{ noteId },
-			undefined,
-			isDirectMessage ? { isDirectMessage: true } : undefined,
-		);
+		if (isDirectMessage) {
+			await this.notificationService.createNotification(
+				draft.userId,
+				'scheduledNotePosted',
+				{ noteId },
+				undefined,
+				{ isDirectMessage: true },
+			);
+		} else {
+			await this.notificationService.createNotification(
+				draft.userId,
+				'scheduledNotePosted',
+				{ noteId },
+			);
+		}
 	}
 }

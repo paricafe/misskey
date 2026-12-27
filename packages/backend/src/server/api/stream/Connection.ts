@@ -18,6 +18,8 @@ import type { MiFollowing, MiMeta, MiNote, MiUserProfile } from '@/models/_.js';
 import { CacheService } from '@/core/CacheService.js';
 import { bindThis } from '@/decorators.js';
 import { NotificationService } from '@/core/NotificationService.js';
+import { RoleService } from '@/core/RoleService.js';
+import { AuthenticateService } from '@/server/api/AuthenticateService.js';
 import type { MiAccessToken } from '@/models/user-models.js';
 import type { MiUser } from '@/models/User.js';
 import { STREAM_CHANNEL_MAP } from '@/server/api/stream/channels/feature-channels.js';
@@ -28,6 +30,7 @@ import type { EventEmitter } from 'events';
 const MAX_CHANNELS_PER_CONNECTION = 32;
 const MAX_SUBSCRIBING_NOTES_PER_CONNECTION = 1536;
 const MAX_BUFFERED_AMOUNT_PER_CONNECTION = 1024 * 1024 * 8;
+export const CREDENTIAL_REVALIDATION_DELAY = 1000 * 60 * 6;
 
 @Injectable({ scope: Scope.TRANSIENT })
 export default class Connection {
@@ -50,23 +53,33 @@ export default class Connection {
 	private fetchIntervalId: NodeJS.Timeout | null = null;
 	private relationshipGeneration = 0;
 	private subscriberBound = false;
+	private credential: string | null = null;
+	private createdAt = Date.now();
 
 	constructor(
 		private moduleRef: ModuleRef,
 		private notificationService: NotificationService,
+		private roleService: RoleService,
 		private cacheService: CacheService,
 		private channelFollowingService: ChannelFollowingService,
 		private channelMutingService: ChannelMutingService,
+		private authenticateService: AuthenticateService,
 		@Inject(DI.meta) private meta: MiMeta,
 		@Inject(REQUEST) request: ConnectionRequest,
 	) {
 		if (request.user) this.user = request.user;
 		if (request.token) this.token = request.token;
+		if (request.credential) this.credential = request.credential;
 	}
 
 	@bindThis
 	public async fetch(retryDepth = 0) {
 		if (this.user == null) return;
+		if (this.credential != null && Date.now() - this.createdAt >= CREDENTIAL_REVALIDATION_DELAY) {
+			const credential = this.credential;
+			this.credential = null;
+			void this.revalidateCredential(credential);
+		}
 		const startGeneration = this.relationshipGeneration;
 		const uid = this.user.id;
 		const [userProfile, following, followingChannels, mutingChannels, userIdsWhoMeMuting, userIdsWhoBlockingMe, userIdsWhoMeMutingRenotes] = await Promise.all([
@@ -136,10 +149,20 @@ export default class Connection {
 	}
 
 	@bindThis
+	private async revalidateCredential(credential: string): Promise<void> {
+		if (this.user == null) return;
+		const valid = await this.authenticateService.isCredentialValid(credential, this.user.id, this.token ?? null).catch(() => null);
+		if (valid == null) {
+			this.credential = credential;
+		} else if (!valid) {
+			this.wsConnection?.close(1008);
+		}
+	}
+
+	@bindThis
 	public async init() {
 		if (this.user != null) {
 			await this.fetch();
-			this.fetchIntervalId ??= setInterval(this.fetch, 10_000);
 		}
 	}
 
@@ -151,6 +174,9 @@ export default class Connection {
 			void this.messageQueue(() => this.onWsConnectionMessage(data)).catch(() => this.wsConnection.terminate());
 		});
 		this.subscriber.on('broadcast', data => this.sendMessageToWs(data.type, data.body));
+		if (this.user != null && !this.fetchIntervalId) {
+			this.fetchIntervalId = setInterval(this.fetch, 10_000);
+		}
 	}
 
 	@bindThis
@@ -297,6 +323,7 @@ export default class Connection {
 		const channelConstructor = this.getChannelConstructor(channel);
 		if (channelConstructor.requireCredential && this.user == null) return;
 		if (this.token && ((channelConstructor.kind && !this.token.permission.includes(channelConstructor.kind)) || (!channelConstructor.kind && channelConstructor.requireCredential))) return;
+		if (channelConstructor.requireModerator && !(await this.roleService.isModerator(this.user ?? null))) return;
 		if (channelConstructor.shouldShare && [...this.channels.values()].some(c => c.chName === channel)) return;
 
 		const contextId = ContextIdFactory.create();
@@ -354,4 +381,5 @@ export default class Connection {
 export interface ConnectionRequest {
 	user: MiUser | null | undefined;
 	token: MiAccessToken | null | undefined;
+	credential?: string | null;
 }

@@ -6,11 +6,12 @@
 import { describe, expect, it } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
 import Fastify from 'fastify';
-import { parse } from 'node-html-parser';
 import { htmlToPlainText } from '@/misc/html-to-plain-text.js';
+import { findMetaContent, parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
 import { ClientServerService } from '@/server/web/ClientServerService.js';
 import { HtmlTemplateService } from '@/server/web/HtmlTemplateService.js';
 import { defaultDescription } from '@/server/web/views/_.js';
+import type { MetaEntityService } from '@/core/entities/MetaEntityService.js';
 import type { Config } from '@/config.js';
 import type { MiMeta } from '@/models/_.js';
 import type { ClientLoggerService } from '@/server/web/ClientLoggerService.js';
@@ -78,11 +79,25 @@ describe('HTML descriptions as plain text', () => {
 			server.register(service.createServer);
 			const response = await server.inject({ method: 'GET', url: '/' });
 			expect(response.statusCode, JSON.stringify(clientLoggerService.logger.error.mock.calls)).toBe(200);
-			const document = parse(response.body);
-			expect(document.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(expected);
-			expect(document.querySelector('meta[property="og:description"]')?.getAttribute('content')).toBe(expected ?? defaultDescription);
+			const document = parseUntrustedHtml(response.body);
+			expect(findMetaContent(document, 'name', 'description')).toBe(expected);
+			expect(findMetaContent(document, 'property', 'og:description')).toBe(expected ?? defaultDescription);
 			expect(response.body).not.toContain('&lt;span');
 			expect(response.body).not.toContain('&lt;br');
+
+			const metaEntityService = mockDeep<MetaEntityService>();
+			metaEntityService.packDetailed.mockResolvedValue({} as never);
+			const realTemplateService = new HtmlTemplateService(
+				{ url: 'https://example.test', rootDir: process.cwd(), version: 'test' } as Config,
+				meta,
+				metaEntityService,
+			);
+			const cachedShell = await realTemplateService.getCachedBaseShell();
+			const cachedDoc = parseUntrustedHtml(cachedShell.html);
+			expect(findMetaContent(cachedDoc, 'name', 'description')).toBe(expected);
+			expect(findMetaContent(cachedDoc, 'property', 'og:description')).toBe(expected ?? defaultDescription);
+			expect(cachedShell.html).not.toContain('&lt;span');
+			expect(cachedShell.html).not.toContain('&lt;br');
 		} finally {
 			await server.close();
 		}

@@ -302,7 +302,10 @@ export const PakkiMfm = memo(({
 				break;
 			}
 			case 'position': {
-				if (!advancedMfm) break;
+				if (!advancedMfm) {
+					fnStyle = {};
+					break;
+				}
 				const x = safeParseFloat(args.x) ?? 0;
 				const y = safeParseFloat(args.y) ?? 0;
 				fnStyle = { transform: `translateX(${x}em) translateY(${y}em)` };

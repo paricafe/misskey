@@ -164,6 +164,12 @@ export function getConfig(): UserConfig {
 				{ find: /^\/client-assets\//, replacement: `${__dirname}/assets/` },
 				{ find: /^\/static-assets\/(?!fonts\/[^/]+\/chunks\/)/, replacement: `${__dirname}/../backend/assets/` },
 				{ find: /^\/fluent-emoji\//, replacement: '@misskey-dev/emoji-assets/fluent-emoji/' },
+				{
+					find: 'tabler-icons.css',
+					replacement: process.env.NODE_ENV === 'production'
+						? 'icons-subsetter/built/tabler-icons-frontend.css'
+						: '@tabler/icons-webfont/dist/tabler-icons.scss',
+				},
 			],
 		},
 

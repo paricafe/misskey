@@ -5,34 +5,35 @@
 
 import { URL } from 'node:url';
 import { Inject, Injectable } from '@nestjs/common';
-import * as htmlParser from 'node-html-parser';
-import type * as mfm from 'mfm-js';
+import { isTag, isText, type ChildNode } from 'domhandler';
+import { findOne, removeElement } from 'domutils';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import type { IMentionedRemoteUsers } from '@/models/Note.js';
 import { bindThis } from '@/decorators.js';
 import { escapeHtml } from '@/misc/escape-html.js';
-import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
+import { hasClass, parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
+import type * as mfm from 'mfm-js';
 
 const urlRegex = /^https?:\/\/[\w\/:%#@$&?!()\[\]~.,=+\-]+/;
 const urlRegexFull = /^https?:\/\/[\w\/:%#@$&?!()\[\]~.,=+\-]+$/;
 
 const WRAP_TAGS: Record<string, readonly [string, string]> = {
-	H1: ['【', '】\n'],
-	B: ['**', '**'],
-	STRONG: ['**', '**'],
-	SMALL: ['<small>', '</small>'],
-	S: ['~~', '~~'],
-	DEL: ['~~', '~~'],
-	I: ['<i>', '</i>'],
-	EM: ['<i>', '</i>'],
-	CODE: ['`', '`'],
+	h1: ['【', '】\n'],
+	b: ['**', '**'],
+	strong: ['**', '**'],
+	small: ['<small>', '</small>'],
+	s: ['~~', '~~'],
+	del: ['~~', '~~'],
+	i: ['<i>', '</i>'],
+	em: ['<i>', '</i>'],
+	code: ['`', '`'],
 };
 
 const PREFIX_TAGS: Record<string, string> = {
-	P: '\n\n', H2: '\n\n', H3: '\n\n', H4: '\n\n', H5: '\n\n', H6: '\n\n',
-	DIV: '\n', HEADER: '\n', FOOTER: '\n', ARTICLE: '\n', LI: '\n', DT: '\n', DD: '\n',
+	p: '\n\n', h2: '\n\n', h3: '\n\n', h4: '\n\n', h5: '\n\n', h6: '\n\n',
+	div: '\n', header: '\n', footer: '\n', article: '\n', li: '\n', dt: '\n', dd: '\n',
 };
 
 @Injectable()
@@ -43,42 +44,42 @@ export class MfmService {
 	public fromHtml(html: string, options: { hashtagNames?: string[]; hasQuote?: boolean } = {}): string {
 		html = html.replace(/<br\s?\/?>\r?\n/gi, '\n');
 		const normalizedHashtags = options.hashtagNames == null ? undefined : new Set(options.hashtagNames.map(normalizeTag));
-		const doc = parseUntrustedHtml(`<div>${html}</div>`);
+		const doc = parseUntrustedHtml(html);
 		let text = '';
 
 		if (options.hasQuote) {
-			for (const n of doc.children[0].children) {
-				if (n.classList.contains('quote-inline') && n.querySelector('a') != null) {
+			for (const n of doc.children) {
+				if (isTag(n) && hasClass(n, 'quote-inline') && findOne(el => el.name === 'a', n.children) != null) {
 					for (let k = 0; k < 2; k++) {
-						const prev = n.previousElementSibling;
-						if (prev?.tagName === 'BR' && n.previousSibling === prev) prev.remove();
+						const prev = n.prev;
+						if (prev != null && isTag(prev) && prev.name === 'br') removeElement(prev);
 						else break;
 					}
-					n.remove();
+					removeElement(n);
 					break;
 				}
 			}
 		}
 
-		const getText = (node: htmlParser.Node): string => {
-			if (node instanceof htmlParser.TextNode) return node.textContent;
-			if (!(node instanceof htmlParser.HTMLElement)) return '';
-			if (node.tagName === 'BR') return '\n';
-			return node.childNodes != null ? node.childNodes.map(getText).join('') : '';
+		const getText = (node: ChildNode): string => {
+			if (isText(node)) return node.data;
+			if (!isTag(node)) return '';
+			if (node.name === 'br') return '\n';
+			return node.children.map(getText).join('');
 		};
 
-		const analyzeChildren = (nodes: htmlParser.Node[] | null) => {
-			if (nodes != null) for (const n of nodes) analyze(n);
+		const analyzeChildren = (nodes: ChildNode[]) => {
+			for (const n of nodes) analyze(n);
 		};
 
-		const analyze = (node: htmlParser.Node) => {
-			if (node instanceof htmlParser.TextNode) { text += node.textContent; return; }
-			if (!(node instanceof htmlParser.HTMLElement)) return;
+		const analyze = (node: ChildNode) => {
+			if (isText(node)) { text += node.data; return; }
+			if (!isTag(node)) return;
 
-			if (node.tagName === 'BR') { text += '\n'; return; }
-			if (node.tagName === 'A') {
+			if (node.name === 'br') { text += '\n'; return; }
+			if (node.name === 'a') {
 				const txt = getText(node);
-				const { rel, href } = node.attributes;
+				const { rel, href } = node.attribs;
 				if (normalizedHashtags && href != null && normalizedHashtags.has(normalizeTag(txt))) {
 					text += txt;
 				} else if (txt.startsWith('@') && !(rel != null && rel.startsWith('me '))) {
@@ -94,47 +95,44 @@ export class MfmService {
 				}
 				return;
 			}
-			if (node.tagName === 'RUBY') {
+			if (node.name === 'ruby') {
 				let ruby: [string, string][] = [];
-				for (const child of node.childNodes) {
-					if (child instanceof htmlParser.TextNode && !/\s|\[|\]/.test(child.textContent)) { ruby.push([child.textContent, '']); continue; }
-					if (!(child instanceof htmlParser.HTMLElement) || child.tagName === 'RP') continue;
-					// 要素を含むrtは、部分木の走査を避けるため通常のテキストとして扱う
-					if (child.tagName === 'RT' && ruby.length > 0 && !child.childNodes.some(n => n instanceof htmlParser.HTMLElement)) {
+				for (const child of node.children) {
+					if (isText(child) && !/\s|\[|\]/.test(child.data)) { ruby.push([child.data, '']); continue; }
+					if (!isTag(child) || child.name === 'rp') continue;
+					if (child.name === 'rt' && ruby.length > 0 && !child.children.some(isTag)) {
 						const rt = getText(child);
 						if (!/\s|\[|\]/.test(rt)) { ruby.at(-1)![1] = rt; continue; }
 					}
 					ruby = [];
-					analyzeChildren(node.childNodes);
+					analyzeChildren(node.children);
 					break;
 				}
 				for (const [base, rt] of ruby) text += `$[ruby ${base} ${rt}]`;
 				return;
 			}
-			if (node.tagName === 'PRE') {
-				const c = node.childNodes[0];
-				if (node.childNodes.length === 1 && c instanceof htmlParser.HTMLElement && c.tagName === 'CODE') {
+			if (node.name === 'pre') {
+				const c = node.children[0];
+				if (node.children.length === 1 && isTag(c) && c.name === 'code') {
 					text += `\n\`\`\`\n${getText(c)}\n\`\`\`\n`;
-				} else if (node.childNodes.length === 1 && c instanceof htmlParser.TextNode && c.textContent.startsWith('<code>') && c.textContent.endsWith('</code>')) {
-					text += `\n\`\`\`\n${c.textContent.slice(6, -7)}\n\`\`\`\n`;
 				} else {
-					analyzeChildren(node.childNodes);
+					analyzeChildren(node.children);
 				}
 				return;
 			}
-			if (node.tagName === 'BLOCKQUOTE') {
+			if (node.name === 'blockquote') {
 				const t = getText(node);
 				if (t) text += `\n> ${t.split('\n').join('\n> ')}`;
 				return;
 			}
-			const wrap = WRAP_TAGS[node.tagName];
-			if (wrap) { text += wrap[0]; analyzeChildren(node.childNodes); text += wrap[1]; return; }
-			const prefix = PREFIX_TAGS[node.tagName];
+			const wrap = WRAP_TAGS[node.name];
+			if (wrap) { text += wrap[0]; analyzeChildren(node.children); text += wrap[1]; return; }
+			const prefix = PREFIX_TAGS[node.name];
 			if (prefix) text += prefix;
-			analyzeChildren(node.childNodes);
+			analyzeChildren(node.children);
 		};
 
-		for (const n of doc.childNodes) analyze(n);
+		analyzeChildren(doc.children);
 		return text.trim();
 	}
 

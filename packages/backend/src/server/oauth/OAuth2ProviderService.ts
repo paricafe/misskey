@@ -5,11 +5,11 @@
 
 import dns from 'node:dns/promises';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
-import type * as htmlParser from 'node-html-parser';
 import httpLinkHeader from 'http-link-header';
 import ipaddr from 'ipaddr.js';
 import fastifyCors from '@fastify/cors';
 import { verifyChallenge } from 'pkce-challenge';
+import { findAll, findOne, textContent } from 'domutils';
 import { permissions as kinds } from 'misskey-js';
 import { SUPPORTED_SCOPES } from '@pari/mastodon-compat';
 import {
@@ -21,7 +21,7 @@ import { HttpRequestService } from '@/core/HttpRequestService.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
-import type { AccessTokensRepository, UsersRepository } from '@/models/_.js';
+import type { AccessTokensRepository, MiAccessToken, UsersRepository } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
 import { CacheService } from '@/core/CacheService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -30,16 +30,25 @@ import { MemoryKVCache } from '@/misc/cache.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import Logger from '@/logger.js';
 import { StatusError } from '@/misc/status-error.js';
-import { parseUntrustedHtml, UNTRUSTED_HTML_MAX_LENGTH } from '@/misc/parse-untrusted-html.js';
+import { hasClass, parseUntrustedHtml, UNTRUSTED_HTML_MAX_LENGTH } from '@/misc/parse-untrusted-html.js';
+import { truncate } from '@/misc/truncate.js';
+import { getIpHash } from '@/misc/get-ip-hash.js';
+import { RateLimiterService } from '@/server/api/RateLimiterService.js';
 import { HtmlTemplateService } from '@/server/web/HtmlTemplateService.js';
 import { OAuthPage } from '@/server/web/views/oauth.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { Document } from 'domhandler';
+
+const CLIENT_NAME_MAX_LENGTH = 256;
+const CLIENT_LOGO_URL_MAX_LENGTH = 2048;
+const AUTHORIZATION_TRANSACTION_CACHE_LIMIT = 10000;
 
 interface ClientInformation { id: string; redirectUris: string[]; name: string; logo: string | null }
+type AuthorizationClient = Omit<ClientInformation, 'redirectUris'>;
 type OAuthRequestParameters = Record<string, string | string[] | undefined>;
 interface AuthorizationRequest { clientId: string; redirectUri: string; state?: string; scopes: string[]; codeChallenge: string; codeChallengeMethod: string }
 interface AuthorizationRequestSeed { clientInfo: ClientInformation; clientId: string; redirectUri: string; state?: string; requestedScope: string[]; codeChallenge?: string; codeChallengeMethod?: string }
-interface AuthorizationTransaction { client: ClientInformation; request: AuthorizationRequest }
+interface AuthorizationTransaction { client: AuthorizationClient; request: AuthorizationRequest }
 interface AuthorizationCodeGrant { clientId: string; userId: string; redirectUri: string; codeChallenge: string; scopes: string[]; grantedToken?: string; revoked?: boolean; used?: boolean }
 
 function validateClientId(raw: string): URL {
@@ -57,15 +66,30 @@ function validateClientId(raw: string): URL {
 	return url;
 }
 
-function parseMicroformats(doc: htmlParser.HTMLElement, baseUrl: string, id: string): { name: string | null; logo: string | null } {
-	const hApp = doc.querySelector('.h-app');
-	if (hApp == null) return { name: null, logo: null };
-	const nameEl = hApp.querySelector('.p-name');
-	const nameHref = nameEl?.attributes.href || nameEl?.attributes.src;
-	const name = nameEl && nameHref != null && new URL(nameHref, baseUrl).toString() === new URL(id).toString() ? nameEl.textContent.trim() : null;
-	const logoEl = hApp.querySelector('.u-logo');
-	const logoHref = logoEl?.attributes.href || logoEl?.attributes.src;
-	return { name, logo: logoEl && logoHref != null ? new URL(logoHref, baseUrl).toString() : null };
+function parseMicroformats(doc: Document, baseUrl: string, id: string): { name: string | null; logo: string | null } {
+	let name: string | null = null;
+	let logo: string | null = null;
+
+	const hApp = findOne(el => hasClass(el, 'h-app'), doc);
+	if (hApp == null) return { name, logo };
+
+	const nameEl = findOne(el => hasClass(el, 'p-name'), hApp.children);
+	if (nameEl != null) {
+		const href = nameEl.attribs.href || nameEl.attribs.src;
+		if (href != null && new URL(href, baseUrl).toString() === new URL(id).toString()) {
+			name = textContent(nameEl).trim();
+		}
+	}
+
+	const logoEl = findOne(el => hasClass(el, 'u-logo'), hApp.children);
+	if (logoEl != null) {
+		const href = logoEl.attribs.href || logoEl.attribs.src;
+		if (href != null) {
+			logo = new URL(href, baseUrl).toString();
+		}
+	}
+
+	return { name, logo };
 }
 
 async function discoverClientInformation(logger: Logger, httpRequestService: HttpRequestService, id: string): Promise<ClientInformation> {
@@ -88,8 +112,8 @@ async function discoverClientInformation(logger: Logger, httpRequestService: Htt
 			if (Array.isArray(json.redirect_uris)) redirectUris.push(...json.redirect_uris.filter((u): u is string => typeof u === 'string'));
 		} else {
 			const text = await res.text();
-			const doc = parseUntrustedHtml(`<div>${text}</div>`);
-			redirectUris.push(...[...doc.querySelectorAll('link[rel=redirect_uri][href]')].map(el => el.attributes.href));
+			const doc = parseUntrustedHtml(text);
+			redirectUris.push(...findAll(el => el.name === 'link' && el.attribs.rel === 'redirect_uri' && el.attribs.href != null, doc).map(el => el.attribs.href));
 			if (text) {
 				const mf = parseMicroformats(doc, res.url, id);
 				if (typeof mf.name === 'string') name = mf.name;
@@ -100,8 +124,8 @@ async function discoverClientInformation(logger: Logger, httpRequestService: Htt
 		return {
 			id,
 			redirectUris: redirectUris.map(uri => new URL(uri, res.url).toString()),
-			name: typeof name === 'string' ? name : id,
-			logo,
+			name: truncate(typeof name === 'string' ? name : id, CLIENT_NAME_MAX_LENGTH),
+			logo: logo != null && logo.length <= CLIENT_LOGO_URL_MAX_LENGTH ? logo : null,
 		};
 	} catch (err) {
 		logger.error('Error while fetching client information', { err });
@@ -148,6 +172,14 @@ const withHttpStatus = <T extends OAuthProviderError>(error: T, status: number):
 	return error;
 };
 
+function createTooManyRequestsError(): OAuthProviderError {
+	const error = new OAuthProviderError('temporarily_unavailable', 'Too many requests. Try again later.');
+	error.allow_redirect = false;
+	error.status = 429;
+	error.statusCode = 429;
+	return error;
+}
+
 function normalizeOAuthProviderError(error: unknown): OAuthProviderError {
 	if (error instanceof OAuthProviderError) return error;
 	const wrapped = new InvalidRequestError('request is invalid');
@@ -181,7 +213,7 @@ function registerFormBodyParser(fastify: FastifyInstance): void {
 
 @Injectable()
 export class OAuth2ProviderService implements OnApplicationShutdown {
-	#authorizationTransactionCache = new MemoryKVCache<AuthorizationTransaction>(1000 * 60 * 5);
+	#authorizationTransactionCache = new MemoryKVCache<AuthorizationTransaction>(1000 * 60 * 5, AUTHORIZATION_TRANSACTION_CACHE_LIMIT);
 	#grantCodeCache = new MemoryKVCache<AuthorizationCodeGrant>(1000 * 60 * 5);
 	#logger: Logger;
 
@@ -194,6 +226,7 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 		private cacheService: CacheService,
 		private globalEventService: GlobalEventService,
 		private htmlTemplateService: HtmlTemplateService,
+		private rateLimiterService: RateLimiterService,
 		loggerService: LoggerService,
 	) {
 		this.#logger = loggerService.getLogger('oauth');
@@ -242,9 +275,15 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 		const user = await this.cacheService.localUserByNativeTokenCache.fetch(
 			loginToken, () => this.usersRepository.findOneBy({ token: loginToken }) as Promise<MiLocalUser | null>,
 		);
-		if (!user) throw new InvalidRequestError('No such user');
-		if (user.isSuspended || user.isDeleted || user.approved === false) throw withHttpStatus(new AccessDeniedError('Account is not active'), 403);
+		if (!user || user.isDeleted) throw new InvalidRequestError('No such user');
+		if (user.isSuspended || user.approved === false) throw withHttpStatus(new AccessDeniedError('User is suspended'), 403);
 		return user;
+	}
+
+	async #isUserAvailable(userId: MiLocalUser['id']): Promise<boolean> {
+		const user = await this.cacheService.localUserByIdCache.fetch(userId,
+			() => this.usersRepository.findOneBy({ id: userId }) as Promise<MiLocalUser>);
+		return user != null && !user.isDeleted && !user.isSuspended && user.approved !== false;
 	}
 
 	async #revokeGrantCode(granted: AuthorizationCodeGrant, code: string): Promise<void> {
@@ -256,8 +295,8 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 
 	async #revokeToken(token: string): Promise<void> {
 		const deleted = await this.accessTokensRepository.createQueryBuilder().delete().where({ token }).returning(['id', 'userId']).execute();
-		for (const row of deleted.raw as { id: string; userId: string }[]) {
-			await this.globalEventService.publishInternalEvent('accessTokenRevoked', row);
+		for (const row of deleted.raw as Pick<MiAccessToken, 'id' | 'userId'>[]) {
+			await this.globalEventService.publishInternalEvent('accessTokenRevoked', { id: row.id, userId: row.userId });
 		}
 	}
 
@@ -293,12 +332,26 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 			let validatedRedirectUri: string | undefined;
 			let state: string | undefined;
 			try {
+				if (this.config.enableIpRateLimit) {
+					const rateLimit = await this.rateLimiterService.limit({ key: 'oauth-authorize', duration: 1000 * 60 * 10, max: 30 }, getIpHash(request.ip));
+					if (rateLimit != null) {
+						throw createTooManyRequestsError();
+					}
+				}
+
 				const seed = await this.#resolveAuthorizationRequest(request.query as OAuthRequestParameters);
 				validatedRedirectUri = seed.redirectUri;
 				state = seed.state;
 				const authorizationRequest = this.#finalizeAuthorizationRequest(seed);
 				const transactionId = secureRndstr(128);
-				this.#authorizationTransactionCache.set(transactionId, { client: seed.clientInfo, request: authorizationRequest });
+				this.#authorizationTransactionCache.set(transactionId, {
+					client: {
+						id: seed.clientInfo.id,
+						name: seed.clientInfo.name,
+						logo: seed.clientInfo.logo,
+					},
+					request: authorizationRequest,
+				});
 				this.#logger.info(`Rendering authorization page for "${seed.clientInfo.name}"`);
 
 				applyNoStore(reply);
@@ -383,6 +436,10 @@ export class OAuth2ProviderService implements OnApplicationShutdown {
 				granted.used = true;
 
 				if (clientId !== granted.clientId || redirectUriValue !== granted.redirectUri || !codeVerifier || !(await verifyChallenge(codeVerifier, granted.codeChallenge))) {
+					throw new InvalidGrantError('grant request is invalid');
+				}
+
+				if (!(await this.#isUserAvailable(granted.userId))) {
 					throw new InvalidGrantError('grant request is invalid');
 				}
 

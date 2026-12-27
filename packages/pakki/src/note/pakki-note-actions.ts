@@ -32,6 +32,7 @@ export function getPakkiNoteSummary(
 		showPoll?: boolean;
 		showReply?: boolean;
 		showRenote?: boolean;
+		isMuted?: (note: Misskey.entities.Note | Misskey.entities.NoteDraft) => boolean;
 	},
 ): string {
 	const resolvedOpts = Object.assign({
@@ -53,6 +54,11 @@ export function getPakkiNoteSummary(
 		return `(${pakkiI18n.ts.invisibleNote})`;
 	}
 
+	if (resolvedOpts.isMuted != null && resolvedOpts.isMuted(note)) {
+		const author = 'user' in note ? note.user : null;
+		return pakkiI18n.tsx.userSaysSomething({ name: author?.name ?? author?.username ?? '' });
+	}
+
 	let summary = '';
 
 	if (note.cw != null) {
@@ -71,7 +77,7 @@ export function getPakkiNoteSummary(
 
 	if (resolvedOpts.showReply && note.replyId) {
 		if (note.reply) {
-			summary += `\n\nRE: ${getPakkiNoteSummary(note.reply)}`;
+			summary += `\n\nRE: ${getPakkiNoteSummary(note.reply, { isMuted: resolvedOpts.isMuted })}`;
 		} else {
 			summary += '\n\nRE: ...';
 		}
@@ -79,7 +85,7 @@ export function getPakkiNoteSummary(
 
 	if (resolvedOpts.showRenote && note.renoteId) {
 		if (note.renote) {
-			summary += `\n\nRN: ${getPakkiNoteSummary(note.renote)}`;
+			summary += `\n\nRN: ${getPakkiNoteSummary(note.renote, { isMuted: resolvedOpts.isMuted })}`;
 		} else {
 			summary += '\n\nRN: ...';
 		}

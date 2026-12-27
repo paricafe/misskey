@@ -4,9 +4,9 @@
  */
 
 import chalk from 'chalk';
-import { default as convertColor } from 'color-convert';
-import { format as dateFormat } from 'date-fns';
 import { envOption } from '@/env.js';
+import { formatLocalTime } from '@/misc/format-date.js';
+import { logColors } from './colors.js';
 import type { LogBackend } from './LogBackend.js';
 import type { AccessLogRecord, LogAttributeValue, LogRecord } from './types.js';
 
@@ -40,7 +40,7 @@ export class PrettyConsoleBackend implements LogBackend {
 
 	private formatLine(timestamp: string, worker: string | number | null, label: string | null, scope: string, body: string | null): string {
 		const line = `${label} ${worker}\t[${scope}]\t${body}`;
-		return this.dependencies.withLogTime() ? `${chalk.gray(dateFormat(new Date(timestamp), 'HH:mm:ss'))} ${line}` : line;
+		return this.dependencies.withLogTime() ? `${chalk.gray(formatLocalTime(new Date(timestamp)))} ${line}` : line;
 	}
 
 	public write(record: LogRecord): void {
@@ -51,7 +51,7 @@ export class PrettyConsoleBackend implements LogBackend {
 			lvl === 'warn' ? chalk.yellow('WARN') :
 			lvl === 'success' ? (important ? chalk.bgGreen.white('DONE') : chalk.green('DONE')) :
 			lvl === 'debug' ? chalk.gray('VERB') : lvl === 'info' ? chalk.blue('INFO') : null;
-		const contexts = record.context.map(c => (c.color ? chalk.rgb(...convertColor.keyword.rgb(c.color))(c.name) : chalk.white(c.name)));
+		const contexts = record.context.map(c => (c.color ? chalk.rgb(...logColors[c.color])(c.name) : chalk.white(c.name)));
 		const escapedMessage = escapeControlCharacters(record.message);
 		const message =
 			lvl === 'error' ? chalk.red(escapedMessage) : lvl === 'warn' ? chalk.yellow(escapedMessage) :

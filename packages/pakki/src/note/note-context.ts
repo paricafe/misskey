@@ -295,11 +295,11 @@ function getCleanedMuteKeywords(filter: readonly string[]): string[] {
 }
 
 export function checkPakkiWordMute(
-	note: Misskey.entities.Note,
-	me: Pick<Misskey.entities.UserLite, 'id'> | null | undefined,
+	note: Pick<Misskey.entities.Note, 'userId' | 'cw' | 'text'>,
+	me: { id?: string | null } | null | undefined,
 	mutedWords: ReadonlyArray<string | readonly string[]>,
 ): Array<string | readonly string[]> | false {
-	if (me && note.userId === me.id) return false;
+	if (me?.id != null && note.userId === me.id) return false;
 	if (mutedWords.length === 0) return false;
 
 	const text = `${note.cw ?? ''}\n${note.text ?? ''}`.trim();

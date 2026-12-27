@@ -13,12 +13,17 @@ const acCache = new Map<string, AhoCorasick>();
 
 export async function checkWordMute(note: NoteLike, me: { id: MiUser['id'] } | null | undefined, mutedWords: Array<string | string[]>): Promise<boolean> {
 	if ((me && note.userId === me.id) || mutedWords.length === 0) return false;
+	const effectiveMutedWords = mutedWords
+		.map(filter => Array.isArray(filter) ? filter.filter(keyword => keyword !== '') : filter)
+		.filter(filter => !Array.isArray(filter) || filter.length > 0);
+	if (effectiveMutedWords.length === 0) return false;
+
 	const text = ((note.cw ?? '') + '\n' + (note.text ?? '')).trim();
 	if (text === '') return false;
 
-	const acable = mutedWords.filter((f): f is string[] => Array.isArray(f) && f.length === 1).map(f => f[0]).sort();
-	const unacable = mutedWords.filter(f => !Array.isArray(f) || f.length !== 1);
-	const key = acable.join('\n');
+	const acable = effectiveMutedWords.filter((f): f is string[] => Array.isArray(f) && f.length === 1).map(f => f[0]).sort();
+	const unacable = effectiveMutedWords.filter(f => !Array.isArray(f) || f.length !== 1);
+	const key = JSON.stringify(acable);
 	const ac = acCache.get(key) ?? AhoCorasick.withPatterns(acable);
 	acCache.delete(key);
 	for (const k of acCache.keys()) {

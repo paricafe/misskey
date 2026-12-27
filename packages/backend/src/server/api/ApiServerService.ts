@@ -3,25 +3,27 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { ModuleRef } from '@nestjs/core';
+import { UnknownElementException } from '@nestjs/core/errors/exceptions/unknown-element.exception.js';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
+import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
 import type { Config } from '@/config.js';
 import type { AccessTokensRepository, InstancesRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { ClientTelemetryService } from '@/core/telemetry/ClientTelemetryService.js';
 import { bindThis } from '@/decorators.js';
-import endpoints from './endpoints.js';
+import { endpointRegistry, type EndpointHandler, type RegisteredEndpoint } from './endpoint-registry.js';
+import type { IEndpoint } from './endpoints.js';
 import { ApiCallService } from './ApiCallService.js';
-import { BackendContextProvider } from './endpoint-context.js';
+import { BackendContextProvider, type BackendContext } from './endpoint-context.js';
 import { SignupApiService } from './SignupApiService.js';
 import { SigninApiService } from './SigninApiService.js';
 import { SigninWithPasskeyApiService } from './SigninWithPasskeyApiService.js';
 import { PARI_WIRE_HEADER } from './pari-wire.js';
-import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
 
 const MULTIPART_MAX_FIELDS = 16;
 const MULTIPART_MAX_FIELD_SIZE = 16 * 1024;
@@ -33,6 +35,65 @@ type CaptchaBody = {
 	'm-captcha-response'?: string;
 	'testcaptcha-response'?: string;
 };
+
+function createLazyEndpoint(
+	moduleRef: ModuleRef,
+	getCtx: () => BackendContext | undefined,
+	{ name, meta, params, create, handler }: RegisteredEndpoint,
+): IEndpoint & EndpointHandler {
+	let initializing: Promise<EndpointHandler> | undefined;
+	let initialized: EndpointHandler | undefined;
+
+	const ensureInstance = async (): Promise<EndpointHandler> => {
+		if (initialized) return initialized;
+		initializing ??= (async () => {
+			if (create) {
+				const ctx = getCtx();
+				if (ctx) return create(ctx) as EndpointHandler;
+				if (typeof moduleRef.get === 'function') {
+					try {
+						const fallback = moduleRef.get('ep:' + name, { strict: false }) as EndpointHandler | undefined;
+						if (fallback) return fallback;
+					} catch (err) {
+						if (!(err instanceof UnknownElementException)) throw err;
+					}
+				}
+			}
+			if (handler) {
+				return await moduleRef.create(handler);
+			}
+			throw new Error(`Missing handler factory for API endpoint "${name}"`);
+		})().catch(err => {
+			initializing = undefined;
+			throw err;
+		});
+		const instance = await initializing;
+		initialized = instance;
+		initializing = undefined;
+		endpoint.exec = instance.exec;
+		if (typeof instance.getEtag === 'function') {
+			endpoint.getEtag = instance.getEtag.bind(instance);
+		}
+		return instance;
+	};
+
+	const endpoint: IEndpoint & EndpointHandler = {
+		name,
+		meta,
+		params,
+		async exec(...args) {
+			const instance = await ensureInstance();
+			return instance.exec(...args);
+		},
+		...(meta.cacheSec ? {
+			async getEtag() {
+				const instance = await ensureInstance();
+				return typeof instance.getEtag === 'function' ? instance.getEtag() : null;
+			},
+		} : {}),
+	};
+	return endpoint;
+}
 
 @Injectable()
 export class ApiServerService {
@@ -46,7 +107,7 @@ export class ApiServerService {
 		private signupApiService: SignupApiService,
 		private signinApiService: SigninApiService,
 		private signinWithPasskeyApiService: SigninWithPasskeyApiService,
-		private clientTelemetryService: ClientTelemetryService,
+		@Optional() private clientTelemetryService?: ClientTelemetryService,
 	) {}
 
 	@bindThis
@@ -76,39 +137,6 @@ export class ApiServerService {
 			}
 			doneSend(null, payload);
 		});
-
-		const ctxProvider = this.moduleRef.get(BackendContextProvider, { strict: false }) as BackendContextProvider | undefined;
-		const resolvedCtx = typeof ctxProvider?.ensureInitialized === 'function' ? ctxProvider.ensureInitialized() : undefined;
-
-		for (const endpoint of endpoints) {
-			const inst = resolvedCtx && endpoint.create
-				? endpoint.create(resolvedCtx)
-				: this.moduleRef.get('ep:' + endpoint.name, { strict: false });
-			const ep = {
-				name: endpoint.name,
-				meta: endpoint.meta,
-				params: endpoint.params,
-				exec: inst.exec,
-				getEtag: typeof inst.getEtag === 'function' ? inst.getEtag.bind(inst) : undefined,
-			};
-			const requireFile = !!endpoint.meta.requireFile;
-
-			fastify.route<{ Params: { endpoint: string }; Body: Record<string, unknown>; Querystring: Record<string, unknown> }>({
-				method: ['GET', 'POST'],
-				url: '/' + endpoint.name,
-				...(requireFile ? {} : { bodyLimit: 1024 * 1024 }),
-				handler: async (request, reply) => {
-					if (request.method === 'GET' && !endpoint.meta.allowGet) {
-						reply.code(405).send();
-						return;
-					}
-					await (requireFile
-						? this.apiCallService.handleMultipartRequest(ep, request, reply)
-						: this.apiCallService.handleRequest(ep, request, reply));
-					return reply;
-				},
-			});
-		}
 
 		fastify.post<{ Body: CaptchaBody & { username: string; password: string; host?: string; invitationCode?: string; emailAddress?: string } }>('/signup', (req, rep) => this.signupApiService.signup(req, rep));
 		fastify.post<{ Body: CaptchaBody & { username: string; password?: string; token?: string; credential?: AuthenticationResponseJSON } }>('/signin-flow', (req, rep) => this.signinApiService.signin(req, rep));
@@ -149,7 +177,7 @@ export class ApiServerService {
 			}
 			const origin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
 			const referer = typeof request.headers.referer === 'string' ? request.headers.referer : undefined;
-			await this.clientTelemetryService.ingest(body, {
+			await this.clientTelemetryService?.ingest(body, {
 				ip: request.ip,
 				origin,
 				referer,
@@ -163,22 +191,73 @@ export class ApiServerService {
 			url: '/clear-browser-cache',
 			handler: (request, reply) => {
 				if (request.method === 'GET' || request.method === 'POST') {
-					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache"').code(204).send();
+					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache", "executionContexts"').code(204).send();
 				} else {
 					reply.code(405).send();
 				}
 			},
 		});
 
-		fastify.get('/*', (_request, reply) => {
-			reply.code(404).send({
-				error: {
-					message: 'Unknown API endpoint.',
-					code: 'UNKNOWN_API_ENDPOINT',
-					id: '2ca3b769-540a-4f08-9dd5-b5a825b6d0f1',
-					kind: 'client',
+		let resolvedCtx: BackendContext | undefined;
+		const getCtx = (): BackendContext | undefined => {
+			if (resolvedCtx) return resolvedCtx;
+			if (typeof this.moduleRef.get !== 'function') return undefined;
+			let ctxProvider: BackendContextProvider | undefined;
+			try {
+				ctxProvider = this.moduleRef.get(BackendContextProvider, { strict: false }) as BackendContextProvider | undefined;
+			} catch (err) {
+				if (!(err instanceof UnknownElementException)) throw err;
+			}
+			resolvedCtx = typeof ctxProvider?.ensureInitialized === 'function' ? ctxProvider.ensureInitialized() : undefined;
+			return resolvedCtx;
+		};
+
+		const endpointsByName = new Map(endpointRegistry.map(endpoint => [
+			endpoint.name, createLazyEndpoint(this.moduleRef, getCtx, endpoint),
+		]));
+
+		const getEndpoint = (request: FastifyRequest) => {
+			if (/^[^?]*%2f/i.test(request.url)) return undefined;
+			return endpointsByName.get((request.params as { '*': string })['*']);
+		};
+
+		fastify.route<{
+			Body: Record<string, unknown>;
+			Querystring: Record<string, unknown>;
+		}>({
+			method: ['GET', 'POST'],
+			url: '/*',
+			bodyLimit: 1024 * 1024,
+			config: {
+				getAccessLogRoute: request => {
+					const endpoint = getEndpoint(request);
+					return endpoint && fastify.prefix + '/' + endpoint.name;
 				},
-			});
+			},
+			handler: async (request, reply) => {
+				const endpoint = getEndpoint(request);
+				if (!endpoint) {
+					return reply.code(404).send({
+						error: {
+							message: 'Unknown API endpoint.',
+							code: 'UNKNOWN_API_ENDPOINT',
+							id: '2ca3b769-540a-4f08-9dd5-b5a825b6d0f1',
+							kind: 'client',
+						},
+					});
+				}
+
+				if (request.method === 'GET' && !endpoint.meta.allowGet) {
+					return reply.code(405).send();
+				}
+
+				if (endpoint.meta.requireFile) {
+					await this.apiCallService.handleMultipartRequest(endpoint, request, reply);
+				} else {
+					await this.apiCallService.handleRequest(endpoint, request, reply);
+				}
+				return reply;
+			},
 		});
 
 		done();

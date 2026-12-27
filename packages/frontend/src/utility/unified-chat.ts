@@ -5,6 +5,7 @@
 
 import type * as Misskey from 'misskey-js';
 import { normalizeLocalReaction } from '@@/js/emoji-name.js';
+import { fetchUsersByIds } from '@/utility/fetch-users-by-ids.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { miLocalStorage } from '@/local-storage.js';
 
@@ -577,7 +578,7 @@ export async function resolveDirectNotePeers(
 		}
 	}
 	if (missingUserIds.size > 0) {
-		const resolved = await misskeyApi('users/show', { userIds: [...missingUserIds] }).catch(() => []);
+		const resolved = await fetchUsersByIds([...missingUserIds]).catch(() => []);
 		if (Array.isArray(resolved)) {
 			for (const u of resolved) peerMap.set(u.id, u);
 		}

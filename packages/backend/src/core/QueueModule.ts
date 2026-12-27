@@ -5,9 +5,10 @@
 
 import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import * as Bull from 'bullmq';
+import { Redis } from 'ioredis';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
-import { baseQueueOptions, QUEUE } from '@/queue/const.js';
+import { baseQueueOptions, QUEUE, queueRedisOptions } from '@/queue/const.js';
 import { allSettled } from '@/misc/promise-tracker.js';
 import type {
 	DeliverJobData,
@@ -31,32 +32,37 @@ export type ObjectStorageQueue = Bull.Queue;
 export type UserWebhookDeliverQueue = Bull.Queue<UserWebhookDeliverJobData>;
 export type SystemWebhookDeliverQueue = Bull.Queue<SystemWebhookDeliverJobData>;
 
-const QUEUE_DEFS: ReadonlyArray<readonly [string, string]> = [
-	['queue:system', QUEUE.SYSTEM],
-	['queue:endedPollNotification', QUEUE.ENDED_POLL_NOTIFICATION],
-	['queue:postScheduledNote', QUEUE.POST_SCHEDULED_NOTE],
-	['queue:deliver', QUEUE.DELIVER],
-	['queue:inbox', QUEUE.INBOX],
-	['queue:db', QUEUE.DB],
-	['queue:relationship', QUEUE.RELATIONSHIP],
-	['queue:objectStorage', QUEUE.OBJECT_STORAGE],
-	['queue:userWebhookDeliver', QUEUE.USER_WEBHOOK_DELIVER],
-	['queue:systemWebhookDeliver', QUEUE.SYSTEM_WEBHOOK_DELIVER],
-];
-
-const queueProviders: Provider[] = QUEUE_DEFS.map(([provide, name]) => ({
-	provide,
-	useFactory: (config: Config) => new Bull.Queue(name, baseQueueOptions(config, name)),
+const $redisForQueueProducers: Provider = {
+	provide: DI.redisForQueueProducers,
+	useFactory: (config: Config) => {
+		const { url, ...redisOptions } = queueRedisOptions(config);
+		const options = {
+			retryStrategy: (times: number) => Math.max(1000, Math.min(Math.exp(times), 20000)),
+			...redisOptions,
+		};
+		return url ? new Redis(url, options) : new Redis(options);
+	},
 	inject: [DI.config],
-}));
+};
+
+const queueProviders: Provider[] = Object.values(QUEUE).map(queueName => {
+	const dedicated = queueName === QUEUE.DELIVER || queueName === QUEUE.INBOX;
+	return {
+		provide: `queue:${queueName}`,
+		useFactory: (config: Config, connection?: Redis) => new Bull.Queue(queueName, baseQueueOptions(config, queueName, connection)),
+		inject: dedicated ? [DI.config] : [DI.config, DI.redisForQueueProducers],
+	};
+});
 
 @Module({
-	imports: [],
-	providers: queueProviders,
+	providers: [$redisForQueueProducers, ...queueProviders],
 	exports: queueProviders,
 })
 export class QueueModule implements OnApplicationShutdown {
+	private closing?: Promise<void>;
+
 	constructor(
+		@Inject(DI.redisForQueueProducers) private readonly sharedConnection: Redis,
 		@Inject('queue:system') public systemQueue: SystemQueue,
 		@Inject('queue:endedPollNotification') public endedPollNotificationQueue: EndedPollNotificationQueue,
 		@Inject('queue:postScheduledNote') public postScheduledNoteQueue: PostScheduledNoteQueue,
@@ -69,13 +75,33 @@ export class QueueModule implements OnApplicationShutdown {
 		@Inject('queue:systemWebhookDeliver') public systemWebhookDeliverQueue: SystemWebhookDeliverQueue,
 	) {}
 
-	public async dispose(): Promise<void> {
+	public dispose(): Promise<void> {
+		return this.closing ??= this.closeQueues();
+	}
+
+	private async closeQueues(): Promise<void> {
 		await allSettled();
-		await Promise.all([
-			this.systemQueue, this.endedPollNotificationQueue, this.postScheduledNoteQueue,
-			this.deliverQueue, this.inboxQueue, this.dbQueue, this.relationshipQueue,
-			this.objectStorageQueue, this.userWebhookDeliverQueue, this.systemWebhookDeliverQueue,
-		].map(q => q.close()));
+		const results = await Promise.allSettled([
+			this.systemQueue.close(),
+			this.endedPollNotificationQueue.close(),
+			this.postScheduledNoteQueue.close(),
+			this.deliverQueue.close(),
+			this.inboxQueue.close(),
+			this.dbQueue.close(),
+			this.relationshipQueue.close(),
+			this.objectStorageQueue.close(),
+			this.userWebhookDeliverQueue.close(),
+			this.systemWebhookDeliverQueue.close(),
+		]);
+
+		if (this.sharedConnection.status === 'ready') {
+			await this.sharedConnection.quit();
+		} else {
+			this.sharedConnection.disconnect();
+		}
+
+		const failure = results.find(result => result.status === 'rejected');
+		if (failure) throw failure.reason;
 	}
 
 	async onApplicationShutdown(_signal: string): Promise<void> {

@@ -13,7 +13,7 @@ import { CaptchaService } from '@/core/CaptchaService.js';
 import { IdService } from '@/core/IdService.js';
 import { SignupService } from '@/core/SignupService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService } from '@/core/email/EmailService.js';
 import { MiLocalUser } from '@/models/User.js';
 import { bindThis } from '@/decorators.js';
 import { L_CHARS, secureRndstr } from '@/misc/secure-rndstr.js';
@@ -122,7 +122,7 @@ export class SignupApiService {
 		if (this.meta.emailRequiredForSignup) {
 			if (emailAddress == null || typeof emailAddress !== 'string') return replySignupError(reply, 400, 'EMAIL_REQUIRED');
 			const res = await this.emailService.validateEmailForAccount(emailAddress);
-			if (!res.available) return replySignupError(reply, 400, 'INVALID_EMAIL', res.reason ?? 'INVALID_EMAIL');
+			if (!res.available) return replySignupError(reply, 400, 'INVALID_EMAIL');
 		}
 		if (reason != null && (typeof reason !== 'string' || reason.length > 1000)) return replySignupError(reply, 400, 'REASON_TOO_LONG');
 		if (this.meta.approvalRequiredForSignup && (reason == null || reason.trim() === '')) return replySignupError(reply, 400, 'REASON_REQUIRED');
@@ -187,7 +187,7 @@ export class SignupApiService {
 			if (rawEmailAddress != null && typeof rawEmailAddress !== 'string') return replySignupError(reply, 400, 'INVALID_EMAIL');
 			if (emailAddress != null) {
 				const res = await this.emailService.validateEmailForAccount(emailAddress);
-				if (!res.available) return replySignupError(reply, 400, 'INVALID_EMAIL', res.reason ?? 'INVALID_EMAIL');
+				if (!res.available) return replySignupError(reply, 400, 'INVALID_EMAIL');
 			}
 			if (ticket && !await this.claimRegistrationTicket(ticket)) return replySignupError(reply, 400, 'INVITATION_CODE_USED');
 			try {

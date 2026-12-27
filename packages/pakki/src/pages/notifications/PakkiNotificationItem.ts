@@ -10,12 +10,13 @@ import { userPage } from '@@/js/user.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
+import { usePakkiAccountDetails } from '../../core/settings-context.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { getPakkiNoteSummary } from '../../note/pakki-note-actions.js';
 import { PakkiReactionIcon } from '../../note/PakkiReactionIcon.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
-import { usePakkiNoteContext } from '../../note/note-context.js';
+import { checkPakkiWordMute, usePakkiNoteContext } from '../../note/note-context.js';
 import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -121,6 +122,7 @@ export function PakkiNotificationItem({
 	const bridge = useOptionalPakkiBridge();
 	const snapshotUser = usePakkiSnapshotField('user');
 	const noteCtx = usePakkiNoteContext();
+	const accountDetails = usePakkiAccountDetails();
 
 	const [followRequestDone, setFollowRequestDone] = useState(false);
 
@@ -157,6 +159,7 @@ export function PakkiNotificationItem({
 	}, [notification]);
 
 	const selfUser: PakkiAvatarUser | null = noteCtx?.currentUser ?? snapshotUser ?? null;
+	const mutedWords = noteCtx?.mutedWords ?? accountDetails?.mutedWords;
 
 	const renderAvatar = (user: PakkiAvatarUser, avatarClassName: string) => h(PakkiAvatar, {
 		className: avatarClassName,
@@ -297,7 +300,11 @@ export function PakkiNotificationItem({
 		quoted: boolean,
 	): ReactNode => {
 		const targetPath = notePage(linkNote);
-		const summaryText = getPakkiNoteSummary(summaryNote);
+		const summaryText = getPakkiNoteSummary(summaryNote, {
+			isMuted: mutedWords && mutedWords.length > 0
+				? (n) => checkPakkiWordMute(n, selfUser, mutedWords) !== false
+				: undefined,
+		});
 		return h('a', {
 			href: targetPath,
 			className: styles.text,

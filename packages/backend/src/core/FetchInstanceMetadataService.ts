@@ -7,7 +7,8 @@ import { URL } from 'node:url';
 import { Inject, Injectable } from '@nestjs/common';
 import tinycolor from 'tinycolor2';
 import * as Redis from 'ioredis';
-import type * as htmlParser from 'node-html-parser';
+import { getElementsByTagName } from 'domutils';
+import type { Document } from 'domhandler';
 import type { MiInstance } from '@/models/system-models.js';
 import type Logger from '@/logger.js';
 import { DI } from '@/di-symbols.js';
@@ -16,7 +17,7 @@ import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { bindThis } from '@/decorators.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { acquireDistributedLock, DistributedLockNotAcquiredError, type DistributedLock } from '@/misc/distributed-lock.js';
-import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
+import { findMetaContent, parseUntrustedHtmlStream } from '@/misc/parse-untrusted-html.js';
 import { sliceCodePoints } from '@/misc/slice-code-points.js';
 
 export function sanitizeInstanceString(value: unknown, maxCodePoints: number): string | null {
@@ -77,7 +78,7 @@ export class FetchInstanceMetadataService {
 			const baseUrl = `https://${host}`;
 			const [info, dom, manifest] = await Promise.all([
 				this.fetchNodeinfo(host).catch(() => null),
-				(this.logger.info(`Fetching HTML of ${host} ...`), this.httpRequestService.getHtml(baseUrl).then(parseUntrustedHtml)).catch(() => null),
+				this.fetchDom(baseUrl, host).catch(() => null),
 				this.httpRequestService.getJson<Record<string, any>>(`${baseUrl}/manifest.json`).catch(() => null),
 			]);
 			const [favicon, icon, themeColor, name, description] = await Promise.all([
@@ -138,8 +139,22 @@ export class FetchInstanceMetadataService {
 	}
 
 	@bindThis
-	private async fetchFaviconUrl(baseUrl: string, doc: htmlParser.HTMLElement | null): Promise<string | null> {
-		const href = doc && Array.from(doc.getElementsByTagName('link')).reverse().find(l => l.attributes.rel === 'icon')?.attributes.href;
+	private async fetchDom(baseUrl: string, host: string): Promise<Document> {
+		this.logger.info(`Fetching HTML of ${host} ...`);
+		const res = await this.httpRequestService.send(baseUrl, {
+			method: 'GET',
+			headers: { Accept: 'text/html, */*' },
+			timeout: 5000,
+		});
+		if (!res.ok) throw new Error(`HTML fetch failed: ${res.status}`);
+		return await parseUntrustedHtmlStream(res.body ?? [], {
+			stopAfter: element => element.name === 'head',
+		});
+	}
+
+	@bindThis
+	private async fetchFaviconUrl(baseUrl: string, doc: Document | null): Promise<string | null> {
+		const href = doc && getElementsByTagName('link', doc).reverse().find(l => l.attribs.rel === 'icon')?.attribs.href;
 		if (href) return new URL(href, baseUrl).href;
 		const faviconUrl = `${baseUrl}/favicon.ico`;
 		const favicon = await this.httpRequestService.send(faviconUrl, { method: 'HEAD' }, { throwErrorWhenResponseNotOk: false });
@@ -147,35 +162,34 @@ export class FetchInstanceMetadataService {
 	}
 
 	@bindThis
-	private async fetchIconUrl(baseUrl: string, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
+	private async fetchIconUrl(baseUrl: string, doc: Document | null, manifest: Record<string, any> | null): Promise<string | null> {
 		if (manifest?.icons?.length && manifest.icons[0].src) return new URL(manifest.icons[0].src, baseUrl).href;
 		if (doc) {
-			const links = Array.from(doc.getElementsByTagName('link')).reverse();
+			const links = getElementsByTagName('link', doc).reverse();
 			const href = ['apple-touch-icon-precomposed', 'apple-touch-icon', 'icon']
-				.map(rel => links.find(l => l.attributes.rel?.split(/\s+/).includes(rel))?.attributes.href).find(Boolean);
+				.map(rel => links.find(l => l.attribs.rel?.split(/\s+/).includes(rel))?.attribs.href).find(Boolean);
 			if (href) return new URL(href, baseUrl).href;
 		}
 		return null;
 	}
 
-	private async getThemeColor(info: NodeInfo | null, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
-		const raw = info?.metadata?.themeColor ?? doc?.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? manifest?.theme_color;
+	private async getThemeColor(info: NodeInfo | null, doc: Document | null, manifest: Record<string, any> | null): Promise<string | null> {
+		const raw = info?.metadata?.themeColor ?? (doc ? findMetaContent(doc, 'name', 'theme-color') : undefined) ?? manifest?.theme_color;
 		if (!raw) return null;
 		const color = new tinycolor(raw);
 		return color.isValid() ? color.toHexString() : null;
 	}
 
-	private async getSiteName(info: NodeInfo | null, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
+	private async getSiteName(info: NodeInfo | null, doc: Document | null, manifest: Record<string, any> | null): Promise<string | null> {
 		if (typeof info?.metadata?.nodeName === 'string') return info.metadata.nodeName;
 		if (typeof info?.metadata?.name === 'string') return info.metadata.name;
-		return doc?.querySelector('meta[property="og:title"]')?.getAttribute('content') ?? (manifest ? (manifest.name ?? manifest.short_name) : null);
+		return (doc ? findMetaContent(doc, 'property', 'og:title') : undefined) ?? (manifest ? (manifest.name ?? manifest.short_name) : null);
 	}
 
-	private async getDescription(info: NodeInfo | null, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
+	private async getDescription(info: NodeInfo | null, doc: Document | null, manifest: Record<string, any> | null): Promise<string | null> {
 		if (typeof info?.metadata?.nodeDescription === 'string') return info.metadata.nodeDescription;
 		if (typeof info?.metadata?.description === 'string') return info.metadata.description;
-		return doc?.querySelector('meta[name="description"]')?.getAttribute('content')
-			?? doc?.querySelector('meta[property="og:description"]')?.getAttribute('content')
+		return (doc ? (findMetaContent(doc, 'name', 'description') ?? findMetaContent(doc, 'property', 'og:description')) : undefined)
 			?? (manifest ? (manifest.name ?? manifest.short_name) : null);
 	}
 }

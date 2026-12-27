@@ -36,6 +36,13 @@ const MAX_IPS_PER_USER = 32;
 
 const accessDenied = { message: 'Access denied.', code: 'ACCESS_DENIED', id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e' };
 
+const userIsDeleted = {
+	message: 'User is deleted.',
+	code: 'USER_IS_DELETED',
+	id: 'e5b3b9f0-2b8f-4b9f-9c1f-8c5c1b2e1b1a',
+	kind: 'permission',
+} as const;
+
 function isPariWireExcludedEndpoint(name: string): boolean {
 	return name === 'emojis' || name.startsWith('i/registry/') || name.startsWith('pages/') || name.startsWith('flash/');
 }
@@ -113,6 +120,10 @@ export class ApiCallService implements OnApplicationShutdown {
 	}
 
 	#sendAuthenticationError(reply: FastifyReply, err: unknown): void {
+		if (err instanceof ApiError) {
+			this.#sendApiError(reply, err);
+			return;
+		}
 		if (err instanceof AuthenticationError) {
 			const message = 'Authentication failed. Please ensure your token is correct.';
 			reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="invalid_token", error_description="${message}"`);
@@ -141,11 +152,11 @@ export class ApiCallService implements OnApplicationShutdown {
 	}
 
 	private assertAccountActive(user: MiLocalUser): void {
+		if (user.isDeleted) {
+			throw new ApiError(userIsDeleted);
+		}
 		if (user.isSuspended) {
 			throw new ApiError({ message: 'Your account has been suspended.', code: 'YOUR_ACCOUNT_SUSPENDED', kind: 'permission', id: 'a8c724b3-6e9c-4b46-b1a8-bc3ed6258370' });
-		}
-		if (user.isDeleted) {
-			throw new ApiError({ message: 'Your account has been deleted.', code: 'YOUR_ACCOUNT_DELETED', kind: 'permission', id: 'c4a1d6f2-9b83-4c7e-8a21-5f9e3d2b7a10' });
 		}
 	}
 
@@ -160,48 +171,15 @@ export class ApiCallService implements OnApplicationShutdown {
 		});
 	}
 
-	private extractToken(request: FastifyRequest, data: Record<string, unknown> | undefined, reply: FastifyReply): string | undefined | false {
-		const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : data?.['i'];
-		if (token != null && typeof token !== 'string') { reply.code(400); return false; }
-		return token ?? undefined;
-	}
-
-	private dispatchAuthenticated(
-		endpoint: IEndpoint & { exec: any; getEtag?: () => Promise<string | null> | string | null },
-		token: string | undefined,
-		data: Record<string, unknown> | undefined,
-		file: { name: string; path: string } | null,
-		request: FastifyRequest<{ Body: Record<string, unknown> | undefined; Querystring: Record<string, unknown> }>,
-		reply: FastifyReply,
-		checkEtag: boolean,
-	): Promise<void> {
-		return this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(async ([user, app]) => {
-			if (checkEtag && request.method === 'GET' && endpoint.meta.cacheSec && !token && !user && endpoint.getEtag) {
-				const etag = await endpoint.getEtag();
-				if (etag) {
-					reply.header('ETag', etag);
-					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
-					if (this.isIfNoneMatchHit(request.headers['if-none-match'], etag)) { reply.code(304); reply.send(); return; }
-				}
-			}
-
-			const allowPariWire = request.method === 'POST'
-				&& file == null
-				&& request.headers['x-pari-wire'] === PARI_WIRE_VERSION
-				&& !isPariWireExcludedEndpoint(endpoint.name);
-			const call = this.call(endpoint, user, app, data, file, request).then(res => {
-				if (checkEtag && request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
-					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
-				}
-				this.send(reply, res, undefined, allowPariWire);
-			}).catch((err: ApiError) => this.#sendApiError(reply, err));
-
-			if (user) {
-				this.logIp(request, user);
-				this.clientUsageStatsService?.recordRequest(user, app != null, request.headers['x-pari-client']);
-			}
-			return call;
-		}).catch(err => this.#sendAuthenticationError(reply, err)));
+	private resolveIdempotencyCandidate(
+		ep: IEndpoint,
+		user: MiLocalUser | null | undefined,
+		request: FastifyRequest,
+	): string | null {
+		if (this.apiIdempotencyService == null || user == null || request.method !== 'POST' || ep.meta.requireFile) {
+			return null;
+		}
+		return parseIdempotencyKeyHeader(request.headers['idempotency-key']);
 	}
 
 	@bindThis
@@ -211,9 +189,51 @@ export class ApiCallService implements OnApplicationShutdown {
 		reply: FastifyReply,
 	): Promise<void> {
 		const data = request.method === 'GET' ? request.query : request.body;
-		const token = this.extractToken(request, data, reply);
-		if (token === false) return Promise.resolve();
-		return this.dispatchAuthenticated(endpoint, token, data, null, request, reply, true);
+		const token = request.headers.authorization?.startsWith('Bearer ')
+			? request.headers.authorization.slice(7)
+			: data?.['i'];
+		if (token != null && typeof token !== 'string') {
+			reply.code(400);
+			return Promise.resolve();
+		}
+
+		return this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(([user, app]) => {
+			const allowPariWire = request.method === 'POST'
+				&& request.headers['x-pari-wire'] === PARI_WIRE_VERSION
+				&& !isPariWireExcludedEndpoint(endpoint.name);
+
+			const call = (async () => {
+				const idempotencyCandidate = this.resolveIdempotencyCandidate(endpoint, user, request);
+				await this.checkAccess(endpoint, user, app, request, idempotencyCandidate != null);
+				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user && endpoint.getEtag) {
+					const etag = await endpoint.getEtag();
+					if (etag) {
+						reply.header('ETag', etag);
+						reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
+						if (this.isIfNoneMatchHit(request.headers['if-none-match'], etag)) {
+							reply.code(304);
+							reply.send();
+							return;
+						}
+					}
+				}
+				const res = await this.call(endpoint, user, app, data, null, request, idempotencyCandidate);
+				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
+					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
+				}
+				this.send(reply, res, undefined, allowPariWire);
+			})().catch((err: ApiError) => {
+				this.#sendApiError(reply, err);
+			});
+
+			if (user) {
+				this.logIp(request, user);
+				this.clientUsageStatsService?.recordRequest(user, app != null, request.headers['x-pari-client']);
+			}
+			return call;
+		}).catch(err => {
+			this.#sendAuthenticationError(reply, err);
+		}));
 	}
 
 	@bindThis
@@ -222,64 +242,118 @@ export class ApiCallService implements OnApplicationShutdown {
 		request: FastifyRequest<{ Body: Record<string, unknown>; Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
-		const files = request.files();
-		let first: IteratorResult<MultipartFile>;
+		const parts = request.parts();
+		let multipartData: MultipartFile;
+		let formToken: unknown;
 		try {
-			first = await files.next();
-		} catch (err) {
-			reply.code(getMultipartErrorStatusCode(err));
-			reply.send();
-			return;
-		}
-		if (first.done) {
-			reply.code(400);
-			reply.send();
-			return;
-		}
-		const multipartData = first.value;
-		const [path, cleanup] = await createTemp();
-		try {
-			const multipartError = await writeMultipartFileToTemp(multipartData.file, path);
-			if (multipartError != null) {
-				this.logger.debug(`Failed to read the multipart request body: ${multipartError.message}`);
-				reply.code(400); reply.send(); return;
+			while (true) {
+				const part = await parts.next();
+				if (part.done) {
+					reply.code(400).send();
+					return;
+				}
+				if (part.value.type === 'file') {
+					multipartData = part.value;
+					break;
+				}
+				if (part.value.fieldname === 'i') {
+					if (part.value.fieldnameTruncated || part.value.valueTruncated) {
+						reply.code(413).send();
+						return;
+					}
+					formToken = part.value.value;
+				}
 			}
-			if (multipartData.file.truncated) { reply.code(413); reply.send(); return; }
+		} catch (err) {
+			reply.code(getMultipartErrorStatusCode(err)).send();
+			return;
+		}
 
-			// ファイルの後に送られたフィールドも受信してから検査する
+		const bearerToken = request.headers.authorization?.startsWith('Bearer ')
+			? request.headers.authorization.slice(7)
+			: undefined;
+		const token = bearerToken ?? formToken;
+		if (token != null && typeof token !== 'string') {
+			multipartData.file.resume();
+			reply.code(400).send();
+			return;
+		}
+
+		const handleFile = async (user: MiLocalUser | null, app: MiAccessToken | null) => {
+			const [path, cleanup] = await createTemp();
 			try {
-				const rest = await files.next();
-				if (!rest.done) {
-					rest.value.file.resume();
+				const multipartError = await writeMultipartFileToTemp(multipartData.file, path);
+				if (multipartError != null) {
+					this.logger.debug(`Failed to read the multipart request body: ${multipartError.message}`);
+					reply.code(400);
+					reply.send();
+					return;
+				}
+				if (multipartData.file.truncated) {
 					reply.code(413);
 					reply.send();
 					return;
 				}
-			} catch (err) {
-				reply.code(getMultipartErrorStatusCode(err));
-				reply.send();
-				return;
+
+				try {
+					for await (const part of parts) {
+						if (part.type === 'file') {
+							part.file.resume();
+							reply.code(413).send();
+							return;
+						}
+					}
+				} catch (err) {
+					reply.code(getMultipartErrorStatusCode(err)).send();
+					return;
+				}
+
+				if (bearerToken == null && Array.isArray(multipartData.fields.i)) {
+					reply.code(400).send();
+					return;
+				}
+
+				const truncatedField = Object.values(multipartData.fields)
+					.flatMap(v => v == null ? [] : Array.isArray(v) ? v : [v])
+					.some(v => v.type === 'field' && (v.fieldnameTruncated || v.valueTruncated));
+				if (truncatedField) {
+					reply.code(413);
+					reply.send();
+					return;
+				}
+
+				const fields: Record<string, unknown> = {};
+				for (const [k, v] of Object.entries(multipartData.fields)) {
+					fields[k] = typeof v === 'object' && 'value' in v ? v.value : undefined;
+				}
+
+				return await this.call(endpoint, user, app, fields, { name: multipartData.filename, path }, request, null)
+					.then(res => { this.send(reply, res); })
+					.catch((err: ApiError) => { this.#sendApiError(reply, err); });
+			} finally {
+				cleanup();
+			}
+		};
+
+		const onAccessError = (err: unknown) => {
+			multipartData.file.resume();
+			if (err instanceof ApiError) {
+				this.#sendApiError(reply, err);
+			} else {
+				this.#sendAuthenticationError(reply, err);
+			}
+		};
+
+		return await this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(([user, app]) => {
+			const call = this.checkAccess(endpoint, user, app, request, false).then(() => handleFile(user, app), onAccessError);
+
+			if (user) {
+				this.logIp(request, user);
+				this.clientUsageStatsService?.recordRequest(user, app != null, request.headers['x-pari-client']);
 			}
 
-			// フィールド名・値がサイズ制限を超えて切り詰められていた場合
-			const truncatedField = Object.values(multipartData.fields)
-				.flatMap(v => v == null ? [] : Array.isArray(v) ? v : [v])
-				.some(v => v.type === 'field' && (v.fieldnameTruncated || v.valueTruncated));
-			if (truncatedField) {
-				reply.code(413);
-				reply.send();
-				return;
-			}
-
-			const fields: Record<string, unknown> = {};
-			for (const [k, v] of Object.entries(multipartData.fields)) fields[k] = typeof v === 'object' && 'value' in v ? v.value : undefined;
-
-			const token = this.extractToken(request, fields, reply);
-			if (token === false) return;
-			return await this.dispatchAuthenticated(endpoint, token, fields, { name: multipartData.filename, path }, request, reply, false);
-		} finally {
-			cleanup();
-		}
+			return call;
+		}, onAccessError));
 	}
 
 	@bindThis
@@ -345,7 +419,11 @@ export class ApiCallService implements OnApplicationShutdown {
 			limitActor = getIpHash(request.ip);
 		}
 		const limit = { ...ep.meta.limit, key: ep.meta.limit.key ?? ep.name } as IEndpointMeta['limit'] & { key: string };
-		const factor = user ? await this.roleService.getUserPolicy(user.id, 'rateLimitFactor') : 1;
+		const factor = user
+			? (typeof this.roleService.getUserPolicy === 'function'
+				? await this.roleService.getUserPolicy(user.id, 'rateLimitFactor')
+				: (await this.roleService.getUserPolicies(user.id)).rateLimitFactor)
+			: 1;
 		if (limitActor != null && factor > 0) {
 			const rateLimit = await this.rateLimiterService.limit(limit, limitActor, factor);
 			if (rateLimit != null) {
@@ -355,29 +433,28 @@ export class ApiCallService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private async call(
-		ep: IEndpoint & { exec: any },
+	private async checkAccess(
+		ep: IEndpoint,
 		user: MiLocalUser | null | undefined,
 		token: MiAccessToken | null | undefined,
-		data: any,
-		file: { name: string; path: string } | null,
-		request: FastifyRequest<{ Body: Record<string, unknown> | undefined; Querystring: Record<string, unknown> }>,
-	) {
-		if (ep.meta.secure && !(user != null && token == null)) throw new ApiError(accessDenied);
+		request: FastifyRequest,
+		deferRateLimit = false,
+	): Promise<void> {
+		if (user?.isDeleted && ep.meta.allowWhenSuspended !== true) {
+			throw new ApiError(userIsDeleted);
+		}
 
-		const idempotencyCandidate = this.apiIdempotencyService != null
-			&& request.method === 'POST'
-			&& !ep.meta.requireFile
-			&& file == null
-			? parseIdempotencyKeyHeader(request.headers['idempotency-key'])
-			: null;
-		const useIdempotency = idempotencyCandidate != null && user != null;
+		if (ep.meta.secure && !(user != null && token == null)) {
+			throw new ApiError(accessDenied);
+		}
 
-		if (!useIdempotency) {
+		if (!deferRateLimit) {
 			await this.enforceRateLimit(ep, user, request);
 		}
 
-		if (user != null && token != null && ep.meta.allowWhenSuspended !== true) this.assertAccountActive(user);
+		if (user != null && token != null && ep.meta.allowWhenSuspended !== true) {
+			this.assertAccountActive(user);
+		}
 
 		if (ep.meta.requireCredential || ep.meta.requireModerator || ep.meta.requireAdmin) {
 			if (user == null) {
@@ -414,7 +491,18 @@ export class ApiCallService implements OnApplicationShutdown {
 			|| (!ep.meta.kind && (ep.meta.requireCredential || ep.meta.requireModerator || ep.meta.requireAdmin)))) {
 			throw new ApiError({ message: 'Your app does not have the necessary permissions to use this endpoint.', code: 'PERMISSION_DENIED', kind: 'permission', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838' });
 		}
+	}
 
+	@bindThis
+	private async call(
+		ep: IEndpoint & { exec: any },
+		user: MiLocalUser | null | undefined,
+		token: MiAccessToken | null | undefined,
+		data: any,
+		file: { name: string; path: string } | null,
+		request: FastifyRequest<{ Body: Record<string, unknown> | undefined; Querystring: Record<string, unknown> }>,
+		idempotencyCandidate: string | null = null,
+	) {
 		if ((ep.meta.requireFile || request.method === 'GET') && ep.params.properties) {
 			for (const k of Object.keys(ep.params.properties)) {
 				const param = ep.params.properties[k];
@@ -426,7 +514,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			}
 		}
 
-		if (useIdempotency && this.apiIdempotencyService && user && idempotencyCandidate) {
+		if (idempotencyCandidate != null && this.apiIdempotencyService && user) {
 			const digest = computeIdempotencyDigest(ep.name, data);
 			const existing = await this.apiIdempotencyService.findReplayOrWait(user.id, idempotencyCandidate, digest);
 			if (existing.hit) {

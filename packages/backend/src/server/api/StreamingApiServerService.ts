@@ -87,22 +87,30 @@ export class StreamingApiServerService {
 					: ['HTTP/1.1 500 Internal Server Error']);
 			}
 
-			if (user?.isSuspended || user?.isDeleted || user?.approved === false) return rejectUpgrade(socket, ['HTTP/1.1 403 Forbidden']);
+			if (user?.isSuspended || user?.isDeleted || user?.approved === false) {
+				return rejectUpgrade(socket, ['HTTP/1.1 403 Forbidden']);
+			}
 
 			const ev = events.createSubscriber();
 			let connection: WebSocket.WebSocket | undefined;
 			let invalidated = false;
 			const invalidate = () => {
+				if (invalidated) return;
 				invalidated = true;
-				if (connection) connection.terminate();
+				ev.removeAllListeners();
+				if (connection) connection.close(1008);
 				else socket.destroy();
 			};
-			if (user) ev.on(`authorization:${user.id}`, (event: GlobalEvents['internal']['payload']) => {
-				if ((event.type === 'accessTokenRevoked' && event.body.id === app?.id)
-					|| (event.type === 'userTokenRegenerated' && event.body.oldToken === token)
-					|| (event.type === 'userChangeSuspendedState' && event.body.id === user.id && event.body.isSuspended)
-					|| (event.type === 'userChangeDeletedState' && event.body.id === user.id && event.body.isDeleted)) invalidate();
-			});
+			if (user) {
+				ev.on(`authorization:${user.id}`, (event: GlobalEvents['internal']['payload']) => {
+					if ((event.type === 'accessTokenRevoked' && app != null && event.body.id === app.id)
+						|| (event.type === 'userTokenRegenerated' && app == null)
+						|| (event.type === 'userChangeSuspendedState' && event.body.id === user.id && event.body.isSuspended)
+						|| (event.type === 'userChangeDeletedState' && event.body.id === user.id && event.body.isDeleted)) {
+						invalidate();
+					}
+				});
+			}
 
 			let authFailureCount = 0;
 			const authorize = async (reusePending = true) => {
@@ -111,20 +119,22 @@ export class StreamingApiServerService {
 					const [currentUser, currentApp] = await this.authenticateFresh(token, reusePending);
 					authFailureCount = 0;
 					if (currentUser?.id !== user.id || currentUser.isSuspended || currentUser.isDeleted || currentUser.approved === false
-						|| currentApp?.id !== app?.id
-						|| (app && app.permission.some(p => !currentApp?.permission.includes(p)))) invalidate();
+						|| (currentApp?.id ?? null) !== (app?.id ?? null)
+						|| (app != null && app.permission.some(p => !currentApp?.permission.includes(p)))) {
+						invalidate();
+					}
 				} catch (err) {
 					if (err instanceof AuthenticationError || !reusePending || ++authFailureCount >= 3) invalidate();
 				}
 			};
 
 			const contextId = ContextIdFactory.create();
-			this.moduleRef.registerRequestByContextId<ConnectionRequest>({ user, token: app }, contextId);
+			this.moduleRef.registerRequestByContextId<ConnectionRequest>({ user, token: app, credential: token }, contextId);
 			let stream: MainStreamConnection | undefined;
 			let adopted = false;
 			try {
 				stream = await this.moduleRef.create(MainStreamConnection, contextId);
-				stream.bindSubscriber(ev);
+				stream.bindSubscriber?.(ev);
 				await stream.init();
 				await authorize(false);
 				if (invalidated || this.#detaching || socket.destroyed) return;
@@ -157,8 +167,9 @@ export class StreamingApiServerService {
 		this.#unsubscribeRedis = subscribeRedisMessage(this.redisForSub, parsed => {
 			if (parsed.channel === 'internal') {
 				const event = parsed.message as GlobalEvents['internal']['payload'];
-				if (event.type === 'accessTokenRevoked') events.emit(`authorization:${event.body.userId}`, event);
-				else if (event.type === 'userTokenRegenerated' || event.type === 'userChangeSuspendedState' || event.type === 'userChangeDeletedState') {
+				if (event.type === 'accessTokenRevoked') {
+					events.emit(`authorization:${event.body.userId}`, event);
+				} else if (event.type === 'userTokenRegenerated' || event.type === 'userChangeSuspendedState' || event.type === 'userChangeDeletedState') {
 					events.emit(`authorization:${event.body.id}`, event);
 				} else if (event.type === 'chatRoomMemberLeft') {
 					events.emit(`chatRoomMembership:${event.body.roomId}:${event.body.userId}`, event);

@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
-import fastifyRawBody from 'fastify-raw-body';
 import { IsNull } from 'typeorm';
 import { createPostgresStore, installGateway } from '@pari/mastodon-compat';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -87,9 +86,7 @@ export class ServerService implements OnApplicationShutdown {
 			});
 		}
 
-		await fastify.register(fastifyRawBody, { global: false, encoding: null, runFirst: true });
 		fastify.register(fastifyStatic, { root: _dirname, serve: false });
-
 		if (!this.meta.allowExternalApRedirect) {
 			fastify.addHook('onSend', (request, reply, _, done) => {
 				const location = reply.getHeader('location');

@@ -91,8 +91,8 @@ export class SigninWithPasskeyApiService {
 		if (!authorizedUserId) return error(403, { id: '932c904e-9460-45b7-9ce6-7ed33be7eb2c' });
 
 		const user = await this.usersRepository.findOneBy({ id: authorizedUserId, host: IsNull() }) as MiLocalUser | null;
-		if (user == null) return error(403, { id: '652f899f-66d4-490e-993e-6606c8ec04c3' });
-		if (user.isSuspended || user.isDeleted) return error(403, { id: 'e03a5f46-d309-4865-9b69-56282d94e1eb' });
+		if (user == null || user.isDeleted) return error(403, { id: '652f899f-66d4-490e-993e-6606c8ec04c3' });
+		if (user.isSuspended) return error(403, { id: 'e03a5f46-d309-4865-9b69-56282d94e1eb' });
 		if (user.approved === false) return error(403, { id: '5d1c0b3e-8f2a-4c6d-9e7b-3a4f1b2c8d90' });
 
 		const profile = await this.userProfilesRepository.findOneByOrFail({ userId: user.id });

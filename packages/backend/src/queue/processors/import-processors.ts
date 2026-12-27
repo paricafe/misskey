@@ -9,6 +9,7 @@ import { IsNull } from 'typeorm';
 import _Ajv from 'ajv';
 import type * as Bull from 'bullmq';
 import { DI } from '@/di-symbols.js';
+import { antennaKeywordsSchema, antennaUsersSchema } from '@/models/social-models.js';
 import type { AntennasRepository, DriveFilesRepository, EmojisRepository, MiUser, UserListMembershipsRepository, UserListsRepository, UsersRepository } from '@/models/_.js';
 import type Logger from '@/logger.js';
 import * as Acct from '@/misc/acct.js';
@@ -40,10 +41,10 @@ const exportedAntennaSchema = {
 	properties: {
 		name: { type: 'string', minLength: 1, maxLength: 100 },
 		src: { type: 'string', enum: ['home', 'all', 'users', 'list', 'users_blacklist'] },
-		userListAccts: { type: 'array', items: { type: 'string' }, nullable: true },
-		keywords: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
-		excludeKeywords: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
-		users: { type: 'array', items: { type: 'string' } },
+		userListAccts: { ...antennaUsersSchema, nullable: true },
+		keywords: antennaKeywordsSchema,
+		excludeKeywords: antennaKeywordsSchema,
+		users: antennaUsersSchema,
 		caseSensitive: { type: 'boolean' },
 		localOnly: { type: 'boolean' },
 		excludeBots: { type: 'boolean' },

@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { cpus } from 'node:os';
 import { Inject, Injectable } from '@nestjs/common';
 import Xev from 'xev';
-import * as osUtils from 'os-utils';
 import { bindThis } from '@/decorators.js';
 import { MiMeta } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
@@ -31,17 +31,16 @@ export class ServerStatsService implements OnApplicationShutdown {
 		ev.on('requestServerStatsLog', x => { ev.emit(`serverStatsLog:${x.id}`, log.slice(0, x.length)); });
 
 		const tick = async () => {
-			const si = await import('systeminformation');
-			const [cpu, memStats, iface, fsStats] = await Promise.all([
-				new Promise<number>(res => osUtils.cpuUsage(res)),
-				si.mem(),
-				si.networkInterfaceDefault().then(i => si.networkStats(i)).then(d => d[0]),
-				si.disksIO().catch(() => ({ rIO_sec: 0, wIO_sec: 0 })),
+			const [cpu, memStats, netStats, fsStats] = await Promise.all([
+				cpuUsage(),
+				mem(),
+				net(),
+				fs(),
 			]);
 			const stats = {
 				cpu: roundCpu(cpu),
 				mem: { used: round(memStats.total - memStats.available), active: round(memStats.active) },
-				net: { rx: round(Math.max(0, iface.rx_sec)), tx: round(Math.max(0, iface.tx_sec)) },
+				net: { rx: round(Math.max(0, netStats.rx_sec ?? 0)), tx: round(Math.max(0, netStats.tx_sec ?? 0)) },
 				fs: { r: round(Math.max(0, fsStats.rIO_sec ?? 0)), w: round(Math.max(0, fsStats.wIO_sec ?? 0)) },
 			};
 			ev.emit('serverStats', stats);
@@ -61,4 +60,42 @@ export class ServerStatsService implements OnApplicationShutdown {
 	public onApplicationShutdown(_signal?: string): void {
 		this.dispose();
 	}
+}
+
+function getCpuTimes() {
+	let idle = 0;
+	let total = 0;
+	for (const { times } of cpus()) {
+		idle += times.idle;
+		total += times.user + times.nice + times.sys + times.idle + times.irq;
+	}
+	return { idle, total };
+}
+
+async function cpuUsage(): Promise<number> {
+	const start = getCpuTimes();
+	await new Promise(res => setTimeout(res, 1000));
+	const end = getCpuTimes();
+	const total = end.total - start.total;
+	const idle = end.idle - start.idle;
+	if (total <= 0 || idle < 0 || idle > total) return 0;
+	return 1 - idle / total;
+}
+
+async function mem() {
+	const si = await import('systeminformation/mem');
+	return await si.mem();
+}
+
+async function net() {
+	const { networkInterfaceDefault } = await import('systeminformation/network-interface-default');
+	const { networkStats } = await import('systeminformation/network-stats');
+	const iface = await networkInterfaceDefault();
+	const data = await networkStats(iface);
+	return data[0];
+}
+
+async function fs() {
+	const { disksIO } = await import('systeminformation/disks-io');
+	return await disksIO().catch(() => ({ rIO_sec: 0, wIO_sec: 0 }));
 }

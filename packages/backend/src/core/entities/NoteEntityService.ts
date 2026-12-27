@@ -38,6 +38,8 @@ import type { DriveFileEntityService } from './DriveFileEntityService.js';
 import type { UserEntityService } from './UserEntityService.js';
 import { indexBy, isoIdDate, nullIfEntityNotFound, packUsersToMap } from './entity-helpers.js';
 
+const MAX_RENOTE_DETAIL_DEPTH = 2;
+
 function isPureRenote(note: MiNote): note is MiNote & { renoteId: MiNote['id']; renote: MiNote } {
 	return note.renote != null && note.reply == null && note.text == null && note.cw == null
 		&& (note.fileIds == null || note.fileIds.length === 0) && !note.hasPoll;
@@ -361,10 +363,11 @@ export class NoteEntityService implements OnModuleInit {
 	public async pack(
 		src: MiNote['id'] | MiNote,
 		me?: { id: MiUser['id'] } | null,
-		options?: { detail?: boolean; skipHide?: boolean; withReactionAndUserPairCache?: boolean; withHistory?: boolean; _hint_?: NotePackHint },
+		options?: { detail?: boolean; skipHide?: boolean; withReactionAndUserPairCache?: boolean; withHistory?: boolean; _depth_?: number; _hint_?: NotePackHint },
 	): Promise<Packed<'Note'>> {
 		const opts = Object.assign({ detail: true, skipHide: false, withReactionAndUserPairCache: false }, options);
 		const meId = me ? me.id : null;
+		const depth = opts._depth_ ?? 0;
 		const note = typeof src === 'object' ? src : await this.noteLoader.load(src);
 		const host = note.userHost;
 
@@ -412,8 +415,8 @@ export class NoteEntityService implements OnModuleInit {
 			}
 		}
 
-		const subPackOpts = (detail: boolean) => ({
-			detail, skipHide: opts.skipHide, withReactionAndUserPairCache: opts.withReactionAndUserPairCache, _hint_: opts._hint_,
+		const subPackOpts = (detail: boolean, nextDepth = depth) => ({
+			detail, skipHide: opts.skipHide, withReactionAndUserPairCache: opts.withReactionAndUserPairCache, _depth_: nextDepth, _hint_: opts._hint_,
 		});
 
 		const packed: Packed<'Note'> = await awaitAll({
@@ -455,7 +458,7 @@ export class NoteEntityService implements OnModuleInit {
 						? null
 						: nullIfEntityNotFound(this.pack(threadRootHintMap?.get(threadRootId) ?? threadRootId, me, subPackOpts(false))))
 					: undefined,
-				renote: (note.renoteId && note.renote === null) ? null : note.renoteId ? nullIfEntityNotFound(this.pack(note.renote ?? note.renoteId, me, subPackOpts(true))) : undefined,
+				renote: (note.renoteId && note.renote === null) ? null : note.renoteId ? nullIfEntityNotFound(this.pack(note.renote ?? note.renoteId, me, subPackOpts(depth < MAX_RENOTE_DETAIL_DEPTH, depth + 1))) : undefined,
 				poll: pollField,
 				...(includeMyReaction ? { myReaction: myReactionField } : {}),
 			} : {}),

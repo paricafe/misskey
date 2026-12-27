@@ -24,6 +24,7 @@ temp/
 node_modules/
 packages/*/node_modules
 packages/mastodon-compat/dist
+packages-private/
 packages/*/test
 packages/*/test-federation
 packages/*/test-server

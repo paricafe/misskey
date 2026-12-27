@@ -64,6 +64,7 @@ describe('UserBlockingService', () => {
 		loggerService.getLogger.mockReturnValue(mockDeep());
 		idService.gen.mockReturnValue('gen-id');
 		chatRooms.find.mockResolvedValue([]);
+		chatRoomInvitations.find.mockResolvedValue([]);
 		userEntity.isLocalUser.mockReturnValue(true);
 		userEntity.isRemoteUser.mockReturnValue(false);
 		userEntity.pack.mockResolvedValue({} as never);
@@ -163,6 +164,7 @@ describe('UserBlockingService', () => {
 
 	test('rolls back without cache changes or notifications when room cleanup fails', async () => {
 		chatRooms.find.mockResolvedValueOnce([{ id: 'room' }] as never);
+		chatRoomInvitations.find.mockResolvedValueOnce([{ id: 'inv-1', roomId: 'room' }] as never);
 		chatRoomInvitations.delete.mockRejectedValueOnce(new Error('invitation cleanup failed'));
 		await expect(service.block(blocker, blockee)).rejects.toThrow('invitation cleanup failed');
 		await expect(blockings.manager.transaction.mock.results[0].value).rejects.toThrow('invitation cleanup failed');

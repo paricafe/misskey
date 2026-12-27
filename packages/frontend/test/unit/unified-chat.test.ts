@@ -246,4 +246,37 @@ describe('Classic chat room.form idempotency', () => {
 			cleanup();
 		}
 	});
+
+	test('chunks users/show requests into batches of 100 when resolving >100 direct note peers', async () => {
+		const { misskeyApi } = await import('@/utility/misskey-api.js');
+		const { resolveDirectNotePeers } = await import('@/utility/unified-chat.js');
+		vi.mocked(misskeyApi).mockReset();
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+			if (endpoint !== 'users/show') return [] as never;
+			const ids = (data as { userIds: string[] }).userIds;
+			expect(ids.length).toBeLessThanOrEqual(100);
+			return ids.map(id => makeUser(id)) as never;
+		});
+
+		const peerIds = Array.from({ length: 135 }, (_, idx) => `peer-${idx}`);
+		const notes = Array.from({ length: 7 }, (_, groupIdx) => ({
+			id: `dm-group-${groupIdx}`,
+			createdAt: '2026-03-15T12:00:00.000Z',
+			userId: 'me-chat',
+			user: makeUser('me-chat'),
+			text: 'group hello',
+			visibility: 'specified',
+			visibleUserIds: peerIds.slice(groupIdx * 20, (groupIdx + 1) * 20),
+			files: [],
+			reactions: {},
+		})) as never;
+
+		const resolved = await resolveDirectNotePeers(notes, 'me-chat');
+		const showCalls = vi.mocked(misskeyApi).mock.calls.filter(([ep]) => ep === 'users/show');
+		expect(showCalls).toHaveLength(2);
+		expect((showCalls[0][1] as { userIds: string[] }).userIds).toHaveLength(100);
+		expect((showCalls[1][1] as { userIds: string[] }).userIds).toHaveLength(35);
+		expect(resolved.size).toBe(136);
+		expect(resolved.get('peer-134')?.id).toBe('peer-134');
+	});
 });

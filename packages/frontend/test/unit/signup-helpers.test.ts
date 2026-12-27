@@ -19,7 +19,6 @@ function createValidInput(overrides: Partial<SignupValidationInput> = {}): Signu
 		showEmailInput: false,
 		emailRequiredForSignup: false,
 		email: '',
-		emailState: null,
 		password: 'password123',
 		retypedPassword: 'password123',
 		approvalRequiredForSignup: false,
@@ -45,26 +44,29 @@ describe('signup-helpers', () => {
 		expect(getPasswordRetypeState('secret2', 'secret1')).toBe('not-match');
 	});
 
-	test('treats empty optional email in approval mode as valid, non-empty as requiring ok', () => {
+	test('treats empty optional email in approval mode as valid and rejects invalid format or missing required email', () => {
 		expect(getFirstSignupMissingReason(createValidInput({
 			showEmailInput: true,
 			emailRequiredForSignup: false,
 			email: '   ',
-			emailState: null,
 		}))).toBeNull();
 
 		expect(getFirstSignupMissingReason(createValidInput({
 			showEmailInput: true,
+			emailRequiredForSignup: true,
+			email: '   ',
+		}))).toBe('email');
+
+		expect(getFirstSignupMissingReason(createValidInput({
+			showEmailInput: true,
 			emailRequiredForSignup: false,
-			email: 'alice@example.com',
-			emailState: 'wait',
+			email: 'invalid-email',
 		}))).toBe('email');
 
 		expect(getFirstSignupMissingReason(createValidInput({
 			showEmailInput: true,
 			emailRequiredForSignup: false,
 			email: 'alice@example.com',
-			emailState: 'ok',
 		}))).toBeNull();
 	});
 

@@ -7,7 +7,6 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import cluster from 'node:cluster';
 import chalk from 'chalk';
-import chalkTemplate from 'chalk-template';
 import Logger from '@/logger.js';
 import { loadConfig, type Config } from '@/config.js';
 import { configureLogging, shutdownLogging } from '@/logging/logging-runtime.js';
@@ -35,7 +34,7 @@ function greet(props: { version: string; format: LogFormat }) {
 			' ' + chalk.gray(v) + themeColor('                        |___|\n'.substring(v.length)),
 			' Misskey is an open-source decentralized microblogging platform.',
 			chalk.rgb(255, 136, 0)(' If you like Misskey, please consider donating to support dev. https://misskey-hub.net/docs/donate/'),
-			'', chalkTemplate`--- ${os.hostname()} {gray (PID: ${process.pid.toString()})} ---`,
+			'', `--- ${os.hostname()} ${chalk.gray(`(PID: ${process.pid})`)} ---`,
 		]) console.log(line);
 	}
 	bootLogger.info('Welcome to Misskey!');

@@ -25,7 +25,7 @@ const statsEv = new Xev();
 
 abstract class XevStatsChannel extends Channel {
 	public static shouldShare = true;
-	public static requireCredential = false as const;
+	public static requireCredential: boolean = false;
 	protected abstract readonly statsEvent: string;
 	protected abstract readonly logPrefix: string;
 	protected abstract readonly requestEvent: string;
@@ -84,6 +84,7 @@ export class AdminChannel extends Channel {
 	public readonly chName = 'admin';
 	public static shouldShare = true;
 	public static requireCredential = true as const;
+	public static requireModerator = true;
 	public static kind = 'read:admin:stream';
 	constructor(@Inject(REQUEST) request: ChannelRequest) { super(request); }
 	@bindThis public async init(_params: JsonObject) { this.subscriber.on(`adminStream:${this.user!.id}`, this.onData); }
@@ -117,6 +118,9 @@ export class ReversiChannel extends Channel {
 @Injectable({ scope: Scope.TRANSIENT })
 export class ServerStatsChannel extends XevStatsChannel {
 	public readonly chName = 'serverStats';
+	public static requireCredential = true as const;
+	public static requireModerator = true;
+	public static kind = 'read:admin:server-info';
 	protected readonly statsEvent = 'serverStats';
 	protected readonly logPrefix = 'serverStatsLog';
 	protected readonly requestEvent = 'requestServerStatsLog';
@@ -127,6 +131,9 @@ export class ServerStatsChannel extends XevStatsChannel {
 @Injectable({ scope: Scope.TRANSIENT })
 export class QueueStatsChannel extends XevStatsChannel {
 	public readonly chName = 'queueStats';
+	public static requireCredential = true as const;
+	public static requireModerator = true;
+	public static kind = 'read:admin:queue';
 	protected readonly statsEvent = 'queueStats';
 	protected readonly logPrefix = 'queueStatsLog';
 	protected readonly requestEvent = 'requestQueueStatsLog';

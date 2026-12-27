@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { findOne } from 'domutils';
 import * as mfm from 'mfm-js';
 import ms from 'ms';
 import RE2 from 're2';
@@ -15,7 +16,7 @@ import { MAX_USER_EMOJIS } from '@/const.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import { langmap } from '@/misc/langmap.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
-import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
+import { parseUntrustedHtmlStream } from '@/misc/parse-untrusted-html.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { notificationRecieveConfig } from '@/models/json-schema/user.js';
 import type { MiGroupedNotification, MiNotification } from '@/models/Notification.js';
@@ -291,14 +292,24 @@ export const iCoreEndpoints = {
 		async function verifyLink(url: string, user: MiLocalUser) {
 			if (!URL.canParse(url)) return;
 			try {
-				const doc = parseUntrustedHtml(await ctx.httpRequestService.getHtml(url));
+				const res = await ctx.httpRequestService.send(url, {
+					method: 'GET',
+					headers: {
+						Accept: 'text/html, */*',
+					},
+					timeout: 5000,
+				});
 				const myLink = `${ctx.config.url}/@${user.username}`;
-				const aEls = Array.from(doc.getElementsByTagName('a'));
-				if (aEls.some(a => a.attributes.href === myLink) || [...aEls, ...Array.from(doc.getElementsByTagName('link'))].some(el => el.attributes.rel?.split(/\s+/).includes('me') && el.attributes.href === myLink)) {
+				const doc = await parseUntrustedHtmlStream(res.body ?? []);
+				const verified = findOne(el =>
+					el.attribs.href === myLink &&
+					(el.name === 'a' || (el.name === 'link' && el.attribs.rel?.split(/\s+/).includes('me') === true)),
+				doc) != null;
+				if (verified) {
 					await ctx.userProfilesRepository.createQueryBuilder('profile').update().where('userId = :userId', { userId: user.id })
 						.set({ verifiedLinks: () => 'array_append("verifiedLinks", :url)' }).setParameter('url', url).execute();
 				}
-			} catch { /* link verification is best-effort */ }
+			} catch {}
 		}
 
 		return {

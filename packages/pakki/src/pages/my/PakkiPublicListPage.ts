@@ -56,15 +56,20 @@ export function PakkiPublicListPage({
 			setList(res);
 			if (res.userIds && res.userIds.length > 0) {
 				try {
-					const fetchedUsers = await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', {
-						userIds: res.userIds,
-					});
-					if (!cancelled && Array.isArray(fetchedUsers)) {
+					const uniqueIds = [...new Set(res.userIds)];
+					const chunks: string[][] = [];
+					for (let offset = 0; offset < uniqueIds.length; offset += 100) {
+						chunks.push(uniqueIds.slice(offset, offset + 100));
+					}
+					const pages = await Promise.all(
+						chunks.map((chunk) => pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: chunk })),
+					);
+					const fetchedUsers = pages.flatMap((page) => (Array.isArray(page) ? page : []));
+					if (!cancelled) {
 						ingestPakkiUsers(fetchedUsers);
 						setUsers(fetchedUsers);
 					}
 				} catch {
-					// Preserve public list view even if user hydration fails
 				}
 			}
 			if (!cancelled) {

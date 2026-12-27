@@ -173,7 +173,7 @@ const bannerUrl = ref<string | null>(null);
 const bannerId = ref<string | null>(null);
 const avatarUrl = ref<string | null>(null);
 const avatarId = ref<string | null>(null);
-const color = ref('#000');
+const color = ref('#000000');
 const isSensitive = ref(false);
 const allowRenoteToExternal = ref(true);
 const broadcastToPublicTimeline = ref(false);
@@ -285,7 +285,7 @@ async function fetchChannel() {
 		description.value = null;
 		syncBannerPreview(null);
 		syncAvatarPreview(null);
-		color.value = '#000';
+		color.value = '#000000';
 		isSensitive.value = false;
 		allowRenoteToExternal.value = true;
 		broadcastToPublicTimeline.value = false;

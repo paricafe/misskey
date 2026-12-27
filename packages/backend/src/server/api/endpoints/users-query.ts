@@ -14,6 +14,8 @@ import type { Packed } from '@/misc/json-schema.js';
 import type { MiUser } from '@/models/User.js';
 import type { FindOptionsWhere } from 'typeorm';
 
+const MAX_USER_IDS = 100;
+
 export const usersQueryEndpoints = {
 	'users': defineEndpoint({ tags: ['users'], requireCredential: false, res: s.arr(s.ref('UserDetailed')) }, p.obj({
 		limit: p.int({ minimum: 1, maximum: 100, default: 10 }),
@@ -427,13 +429,18 @@ export const usersQueryEndpoints = {
 				id: '4362f8dc-731f-4ad8-a694-be5a88922a24',
 				httpStatusCode: 404,
 			},
+			tooManyUserIds: {
+				message: 'Too many userIds.',
+				code: 'TOO_MANY_USER_IDS',
+				id: '3c2b5348-2d79-4fc9-b7fa-0ea4d3325ab3',
+			},
 		},
 	}, {
 		allOf: [
 			{
 				anyOf: [
 					p.obj({ userId: p.id() }, ['userId']),
-					p.obj({ userIds: p.arr(p.id(), { uniqueItems: true }) }, ['userIds']),
+					p.obj({ userIds: p.arr(p.id(), { uniqueItems: true, maxItems: MAX_USER_IDS }) }, ['userIds']),
 					p.obj({ username: p.str() }, ['username']),
 				],
 			},
@@ -452,6 +459,10 @@ export const usersQueryEndpoints = {
 				return [];
 			}
 
+			if (ps.userIds.length > MAX_USER_IDS) {
+				throw new ApiError(ext.errors.tooManyUserIds);
+			}
+
 			const users = await ctx.usersRepository.findBy(isModerator ? {
 				id: In(ps.userIds),
 			} : {
@@ -460,10 +471,11 @@ export const usersQueryEndpoints = {
 				...(ctx.serverSettings.ugcVisibilityForVisitor === 'local' && me == null ? { host: IsNull() } : {}),
 			});
 
+			const userMap = new Map(users.map(u => [u.id, u]));
 			const _users: MiUser[] = [];
 			for (const id of ps.userIds) {
-				const user = users.find(x => x.id === id);
-				if (user != null) _users.push(user);
+				const found = userMap.get(id);
+				if (found != null) _users.push(found);
 			}
 
 			const _userMap = await ctx.userEntityService.packMany(_users, me, { schema: 'UserDetailed' })

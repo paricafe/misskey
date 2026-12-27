@@ -69,7 +69,7 @@ class DeliverManager {
 				.groupBy(inbox)
 				.getRawMany<{ inbox: string | null; isSharedInbox: boolean }>();
 			for (const following of followers) {
-				if (following.inbox === null) throw new Error('inbox is null');
+				if (following.inbox === null) continue;
 				inboxes.set(following.inbox, following.isSharedInbox);
 			}
 		}

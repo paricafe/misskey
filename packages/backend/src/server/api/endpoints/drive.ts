@@ -63,7 +63,7 @@ export const driveEndpoints = {
 		return await ctx.driveFileEntityService.packMany(await query.limit(ps.limit).getMany(), { detail: false, self: true });
 	}),
 	'drive/files/attached-chat-messages': defineEndpoint({
-		tags: ['drive', 'chat'], requireCredential: true, kind: 'read:drive', res: s.arr(s.ref('ChatMessage')),
+		tags: ['drive', 'chat'], requireCredential: true, kind: 'read:chat', res: s.arr(s.ref('ChatMessage')),
 		errors: { noSuchFile: err('NO_SUCH_FILE', 'No such file.', '485ce26d-f5d2-4313-9783-e689d131eafb') },
 	}, p.paged({ fileId: p.id() }, ['fileId']), async (ps, me, ctx, ext) => {
 		const isModerator = await ctx.roleService.isModerator(me);
@@ -89,7 +89,7 @@ export const driveEndpoints = {
 	}, p.obj({ md5: p.str() }, ['md5']), (ps, me, ctx) => ctx.driveFilesRepository.exists({ where: { md5: ps.md5, userId: me.id } })),
 	'drive/files/create': defineEndpoint({
 		tags: ['drive'], requireCredential: true, prohibitMoved: true, limit: { duration: ms('1hour'), max: 120 }, requireFile: true, kind: 'write:drive',
-		description: 'Upload a new drive file.', res: s.ref('DriveFile'),
+		description: 'Upload a new drive file. Send a Bearer token in the Authorization header or place the `i` field before the `file` part.', res: s.ref('DriveFile'),
 		errors: {
 			invalidFileName: err('INVALID_FILE_NAME', 'Invalid file name.', 'f449b209-0c60-4e51-84d5-29486263bfd4'),
 			inappropriate: err('INAPPROPRIATE', 'Cannot upload the file because it has been determined that it possibly contains inappropriate content.', 'bec5bd69-fba3-43c9-b4fb-2894b66ad5d2'),

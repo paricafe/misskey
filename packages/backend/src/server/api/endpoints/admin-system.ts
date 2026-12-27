@@ -410,11 +410,17 @@ export const adminSystemEndpoints = {
 			net: s.obj({ interface: s.str({ example: 'eth0' }) }),
 		}),
 	}, p.obj({}, []), async (_ps, _me, ctx) => {
-		const si = await import('systeminformation');
+		const [{ mem }, { fsSize }, { networkInterfaceDefault }] = await Promise.all([
+			import('systeminformation/mem'),
+			import('systeminformation/fs-size'),
+			import('systeminformation/network-interface-default'),
+		]);
 
-		const memStats = await si.mem();
-		const fsStats = await si.fsSize();
-		const netInterface = await si.networkInterfaceDefault();
+		const [memStats, fsStats, netInterface] = await Promise.all([
+			mem(),
+			fsSize(),
+			networkInterfaceDefault(),
+		]);
 
 		const redisServerInfo = await ctx.redisClient.info('Server');
 		const m = redisServerInfo.match(new RegExp('^redis_version:(.*)', 'm'));

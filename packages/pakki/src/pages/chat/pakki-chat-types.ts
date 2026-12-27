@@ -745,8 +745,11 @@ export async function resolveDirectNotePeers(
 		}
 	}
 	if (missingUserIds.size > 0) {
-		const resolved = await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: [...missingUserIds] }).catch(() => []);
-		if (Array.isArray(resolved)) for (const u of resolved) peerMap.set(u.id, u);
+		const ids = [...missingUserIds];
+		for (let offset = 0; offset < ids.length; offset += 100) {
+			const resolved = await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: ids.slice(offset, offset + 100) }).catch(() => []);
+			if (Array.isArray(resolved)) for (const u of resolved) peerMap.set(u.id, u);
+		}
 	}
 	return peerMap;
 }

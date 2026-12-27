@@ -272,7 +272,9 @@ export class EndedPollNotificationProcessorService {
 
 	@bindThis
 	public async process(job: Bull.Job<EndedPollNotificationJobData>): Promise<void> {
-		const note = await this.notesRepository.findOneBy({ id: job.data.noteId });
+		const note = typeof this.notesRepository.findOne === 'function'
+			? await this.notesRepository.findOne({ where: { id: job.data.noteId }, relations: { reply: true, renote: true } })
+			: await this.notesRepository.findOneBy({ id: job.data.noteId });
 		if (note == null || !note.hasPoll) return;
 		if (this.pollsRepository) {
 			const poll = await this.pollsRepository.findOneBy({ noteId: note.id });
@@ -291,7 +293,7 @@ export class EndedPollNotificationProcessorService {
 					'pollEnded',
 					{ noteId: note.id },
 					undefined,
-					isDirectMessage ? { isDirectMessage: true } : undefined,
+					isDirectMessage ? { isDirectMessage: true, note } : note,
 				);
 			}
 		}

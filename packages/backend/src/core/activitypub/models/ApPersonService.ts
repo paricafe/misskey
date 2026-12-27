@@ -56,6 +56,8 @@ const followedMessageLength = 256;
 const summaryLength = 2048;
 const MAX_REMOTE_PROFILE_FIELDS = 16;
 const MAX_REMOTE_PROFILE_FIELD_VALUE_HTML_LENGTH = 8192;
+const MAX_FEATURED_NOTES = 5;
+const MAX_FEATURED_ITEMS_TO_RESOLVE = 10;
 
 export function sanitizeCodePointBound(value: unknown, maxCodePoints: number): string | null {
 	if (typeof value !== 'string') return null;
@@ -201,6 +203,14 @@ export class ApPersonService implements OnModuleInit {
 			}
 		}
 
+		if (x.featured != null) {
+			const featuredUri = typeof x.featured === 'string' ? x.featured : x.featured.id;
+			if (!(typeof featuredUri === 'string' && featuredUri.length > 0 && this.isSameHost(featuredUri, expectHost))) {
+				this.logger.warn(`invalid Actor: ignoring featured with different host, expected host: ${expectHost}, actual URL: ${featuredUri}`);
+				x.featured = undefined;
+			}
+		}
+
 		if (!(typeof x.preferredUsername === 'string' && x.preferredUsername.length > 0 && x.preferredUsername.length <= 128 && /^\w([\w-.]*\w)?$/.test(x.preferredUsername))) {
 			throw new Error('invalid Actor: wrong username');
 		}
@@ -220,6 +230,15 @@ export class ApPersonService implements OnModuleInit {
 			if (this.utilityService.punyHost(x.publicKey.id) !== expectHost) throw new Error('invalid Actor: publicKey.id has different host');
 		}
 		return x;
+	}
+
+	@bindThis
+	private isSameHost(url: string, expectHost: string): boolean {
+		try {
+			return this.utilityService.punyHost(url) === expectHost;
+		} catch {
+			return false;
+		}
 	}
 
 	@bindThis
@@ -550,17 +569,39 @@ export class ApPersonService implements OnModuleInit {
 		if (!this.userEntityService.isRemoteUser(user) || !user.featured) return;
 
 		this.logger.info(`Updating the featured: ${user.uri}`);
+		const actorHost = this.utilityService.punyHost(user.uri);
+		if (!this.isSameHost(user.featured, actorHost)) {
+			this.logger.warn(`Skipping the featured with different host: ${user.featured} (actor: ${user.uri})`);
+			return;
+		}
+
 		const _resolver = resolver ?? await this.apResolverService.createResolver();
 		const collection = await _resolver.resolveCollection(user.featured);
 		if (!isCollectionOrOrderedCollection(collection)) throw new Error('Object is not Collection or OrderedCollection');
 
-		const unresolvedItems = isCollection(collection) ? collection.items : collection.orderedItems;
-		const items = await Promise.all(toArray(unresolvedItems).slice(0, 5).map(x => _resolver.resolve(x)));
+		const unresolvedItems = toArray(isCollection(collection) ? collection.items : collection.orderedItems)
+			.slice(0, MAX_FEATURED_ITEMS_TO_RESOLVE);
+		const items: IObject[] = [];
+		for (const unresolvedItem of unresolvedItems) {
+			if (items.length >= MAX_FEATURED_NOTES) break;
+
+			const itemUri = typeof unresolvedItem === 'string' ? unresolvedItem : unresolvedItem.id;
+			if (typeof itemUri !== 'string' || !this.isSameHost(itemUri, actorHost)) {
+				this.logger.warn(`Skipping the featured item with different host: ${itemUri} (actor: ${user.uri})`);
+				continue;
+			}
+
+			const item = await _resolver.resolve(unresolvedItem);
+			if (getApType(item) !== 'Note') continue;
+			items.push(item);
+		}
+
 		const limit = promiseLimit<MiNote | null>(2);
 		const featuredNotes = await Promise.all(
-			items
-				.filter(item => getApType(item) === 'Note')
-				.map(item => limit(() => this.apNoteService.resolveNote(item, { resolver: _resolver, sentFrom: new URL(user.uri) }))),
+			items.map(item => limit(() => this.apNoteService.resolveNote(item, {
+				resolver: _resolver,
+				sentFrom: new URL(user.uri),
+			}))),
 		);
 
 		await this.db.transaction(async em => {

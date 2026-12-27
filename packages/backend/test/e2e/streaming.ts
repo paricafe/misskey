@@ -850,26 +850,6 @@ describe('Streaming', () => {
 			assert.strictEqual(fired, true);
 		});
 
-		test('revoking a native application token closes its existing private stream', async () => {
-			const user = await signup({ username: 'streamrevoked' });
-			const token = await createAppToken(user, ['read:account']);
-			const messages: Record<string, any>[] = [];
-			const socket = await connectStream({ token }, 'main', message => messages.push(message));
-			try {
-				assert.strictEqual((await api('i/update', { description: 'before revocation' }, user)).status, 200);
-				await vi.waitFor(() => assert.ok(messages.some(message => message.type === 'meUpdated')), { timeout: 3000 });
-				const revoked = await api('i/revoke-token', { token }, user);
-				assert.strictEqual(revoked.status, 204);
-				await vi.waitFor(() => assert.strictEqual(socket.readyState, WebSocket.CLOSED), { timeout: 3000 });
-				messages.length = 0;
-				assert.strictEqual((await api('i/update', { description: 'after revocation' }, user)).status, 200);
-				assert.strictEqual((await api('i', {}, { token })).status, 401);
-				assert.deepStrictEqual(messages, []);
-			} finally {
-				socket.close();
-			}
-		});
-
 		test('leaving a room stops its existing subscription while other members receive new messages', async () => {
 			const owner = await signup({ username: 'streamroomowner' });
 			const member = await signup({ username: 'streamroommember' });
@@ -898,6 +878,71 @@ describe('Streaming', () => {
 				socket.close();
 				ownerSocket.close();
 			}
+		});
+
+		describe('凍結・削除・トークン失効による切断', () => {
+			const waitForClose = (ws: WebSocket, timeout = 3000) => new Promise<number | null>(resolve => {
+				const timer = setTimeout(() => resolve(null), timeout);
+				ws.once('close', (code: number) => {
+					clearTimeout(timer);
+					resolve(code);
+				});
+			});
+
+			test('凍結されると既存の接続が切断される', async () => {
+				const user = await signup();
+				const ws = await connectStream(user, 'homeTimeline', () => {});
+
+				const closed = waitForClose(ws);
+				await api('admin/suspend-user', { userId: user.id }, ayano);
+
+				assert.strictEqual(await closed, 1008);
+			});
+
+			test('アカウントを削除すると既存の接続が切断される', async () => {
+				const user = await signup();
+				const ws = await connectStream(user, 'homeTimeline', () => {});
+
+				const closed = waitForClose(ws);
+				await api('i/delete-account', { password: 'test' }, user);
+
+				assert.strictEqual(await closed, 1008);
+			});
+
+			test('トークンを再発行すると旧トークンによる接続のみ切断される', async () => {
+				const user = await signup();
+				const application = await createAppToken(user, ['read:account']);
+				const nativeWs = await connectStream(user, 'homeTimeline', () => {});
+				const appWs = await connectStream({ token: application }, 'homeTimeline', () => {});
+
+				const nativeClosed = waitForClose(nativeWs);
+				const appClosed = waitForClose(appWs, 1000);
+				await api('i/regenerate-token', { password: 'test' }, user);
+
+				assert.strictEqual(await nativeClosed, 1008);
+				assert.strictEqual(await appClosed, null);
+				appWs.close();
+			});
+
+			test('アクセストークンを失効させるとそのトークンによる接続のみ切断される', async () => {
+				const user = await signup();
+				const application = await createAppToken(user, ['read:account']);
+				const application2 = await createAppToken(user, ['read:account']);
+				const nativeWs = await connectStream(user, 'homeTimeline', () => {});
+				const appWs = await connectStream({ token: application }, 'homeTimeline', () => {});
+				const appWs2 = await connectStream({ token: application2 }, 'homeTimeline', () => {});
+
+				const appClosed = waitForClose(appWs);
+				const nativeClosed = waitForClose(nativeWs, 1000);
+				const appClosed2 = waitForClose(appWs2, 1000);
+				await api('i/revoke-token', { token: application }, user);
+
+				assert.strictEqual(await appClosed, 1008);
+				assert.strictEqual(await nativeClosed, null);
+				assert.strictEqual(await appClosed2, null);
+				nativeWs.close();
+				appWs2.close();
+			});
 		});
 
 		describe('Hashtag Timeline', () => {

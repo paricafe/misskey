@@ -44,7 +44,7 @@ describe(ApDeliverManagerService, () => {
 		]));
 	});
 
-	test('rejects followers without either inbox before enqueueing any delivery', async () => {
+	test('skips followers without either inbox while delivering to valid targets', async () => {
 		const { service, deliverMany } = createService([
 			{ inbox: 'https://remote.example/shared', isSharedInbox: true },
 			{ inbox: null, isSharedInbox: false },
@@ -53,8 +53,11 @@ describe(ApDeliverManagerService, () => {
 		manager.addDirectRecipe(remoteUser('https://another.example/inbox'));
 		manager.addFollowersRecipe();
 
-		await expect(manager.execute()).rejects.toThrow('inbox is null');
-		expect(deliverMany).not.toHaveBeenCalled();
+		await manager.execute();
+		expect(deliverMany).toHaveBeenCalledExactlyOnceWith({ id: actor.id }, activity, new Map([
+			['https://remote.example/shared', true],
+			['https://another.example/inbox', false],
+		]));
 	});
 
 	test('processes followers before direct recipes and only queries once for duplicate follower recipes', async () => {

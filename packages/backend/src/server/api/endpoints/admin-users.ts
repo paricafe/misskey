@@ -272,7 +272,7 @@ export const adminUsersEndpoints = {
 		if (await ctx.roleService.isAdministrator(user) && me.id !== user.id) throw new ApiError(ext.errors.accessDenied);
 		await ctx.db.transaction(async em => {
 			await em.delete(MiUserSecurityKey, { userId: user.id });
-			await em.update(MiUserProfile, { userId: user.id }, { twoFactorSecret: null, twoFactorBackupSecret: null, twoFactorEnabled: false, usePasswordLessLogin: false });
+			await em.update(MiUserProfile, { userId: user.id }, { twoFactorSecret: null, twoFactorTempSecret: null, twoFactorBackupSecret: null, twoFactorEnabled: false, usePasswordLessLogin: false });
 		});
 		ctx.moderationLogService.log(me, 'unsetMfa', { userId: user.id, userUsername: user.username, userHost: user.host });
 	}),

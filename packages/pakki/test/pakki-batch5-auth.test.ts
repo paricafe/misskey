@@ -457,7 +457,6 @@ describe('Pakki Batch 5.3 Auth, Welcome, OAuth/MiAuth & Share', () => {
 				return metaResponse;
 			}
 			if (endpoint === 'username/available') return { available: true };
-			if (endpoint === 'email-address/available') return { available: true };
 			if (endpoint === 'signup') {
 				if (failNextSignup) {
 					failNextSignup = false;
@@ -515,7 +514,7 @@ describe('Pakki Batch 5.3 Auth, Welcome, OAuth/MiAuth & Share', () => {
 			await Promise.resolve();
 		});
 		expect(request).toHaveBeenCalledWith('username/available', { username: 'newuser' }, expect.any(AbortSignal));
-		expect(request).toHaveBeenCalledWith('email-address/available', { emailAddress: 'new@example.com' }, expect.any(AbortSignal));
+		expect(request).not.toHaveBeenCalledWith('email-address/available', expect.anything(), expect.anything());
 
 		passTestcaptcha(container);
 		expect(container.querySelector('[data-testid="testcaptcha-passed"]')).not.toBeNull();

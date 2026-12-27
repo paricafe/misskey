@@ -32,15 +32,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkInput
 				v-if="showEmailInput"
 				v-model="email"
-				:debounce="true"
 				type="email"
 				:spellcheck="false"
 				autocapitalize="none"
 				autocomplete="email"
 				:required="instance.emailRequiredForSignup"
 				data-testid="signup-email"
-				@change="onInputEmail"
-				@update:modelValue="onChangeEmail"
 			>
 				<template #label>
 					{{ i18n.ts.emailAddress }}
@@ -48,18 +45,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div v-tooltip:dialog="instance.emailRequiredForSignup ? i18n.ts._signup.emailAddressInfo : i18n.ts._signup.emailAddressOptionalInfo" class="_button _help"><i class="ti ti-help-circle"></i></div>
 				</template>
 				<template #prefix><i class="ti ti-mail"></i></template>
-				<template #caption>
-					<span v-if="emailState === 'wait'" style="color:#999"><MkLoading :em="true"/> {{ i18n.ts.checking }}</span>
-					<span v-else-if="emailState === 'ok'" style="color: var(--MI_THEME-success)"><i class="ti ti-check ti-fw"></i> {{ i18n.ts.available }}</span>
-					<span v-else-if="emailState === 'unavailable:used'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts._emailUnavailable.used }}</span>
-					<span v-else-if="emailState === 'unavailable:format'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts._emailUnavailable.format }}</span>
-					<span v-else-if="emailState === 'unavailable:disposable'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts._emailUnavailable.disposable }}</span>
-					<span v-else-if="emailState === 'unavailable:banned'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts._emailUnavailable.banned }}</span>
-					<span v-else-if="emailState === 'unavailable:mx'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts._emailUnavailable.mx }}</span>
-					<span v-else-if="emailState === 'unavailable:smtp'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts._emailUnavailable.smtp }}</span>
-					<span v-else-if="emailState === 'unavailable'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts.unavailable }}</span>
-					<span v-else-if="emailState === 'error'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts.error }}</span>
-				</template>
 			</MkInput>
 			<MkInput v-model="password" type="password" autocomplete="new-password" :withPasswordToggle="true" required data-testid="signup-password" @update:modelValue="onChangePassword">
 				<template #label>{{ i18n.ts.password }}</template>
@@ -171,7 +156,6 @@ watch(() => props.initialInvitationCode, (val) => {
 const reason = ref<string>('');
 const email = ref('');
 const usernameState = ref<null | 'wait' | 'ok' | 'unavailable' | 'error' | 'invalid-format' | 'min-range' | 'max-range'>(null);
-const emailState = ref<null | 'wait' | 'ok' | 'unavailable:used' | 'unavailable:format' | 'unavailable:disposable' | 'unavailable:banned' | 'unavailable:mx' | 'unavailable:smtp' | 'unavailable' | 'error'>(null);
 const passwordStrength = ref<'' | 'low' | 'medium' | 'high'>('');
 const submitting = ref<boolean>(false);
 const hCaptchaResponse = ref<string | null>(null);
@@ -181,7 +165,6 @@ const turnstileResponse = ref<string | null>(null);
 const testcaptchaResponse = ref<string | null>(null);
 let usernameAbortController: AbortController | null = null;
 let usernameDebounceTimer: number | null = null;
-let emailAbortController: AbortController | null = null;
 
 const showEmailInput = computed(() =>
 	instance.emailRequiredForSignup || (instance.approvalRequiredForSignup && instance.enableEmail),
@@ -196,7 +179,6 @@ const missingReasonKey = computed(() => getFirstSignupMissingReason({
 	showEmailInput: showEmailInput.value,
 	emailRequiredForSignup: instance.emailRequiredForSignup,
 	email: email.value,
-	emailState: emailState.value,
 	password: password.value,
 	retypedPassword: retypedPassword.value,
 	approvalRequiredForSignup: instance.approvalRequiredForSignup,
@@ -284,51 +266,6 @@ function onChangeUsername(): void {
 			}
 		});
 	}, 250);
-}
-
-function onInputEmail(ev: Event): void {
-	const rawValue = (ev.target as HTMLInputElement).value;
-	if (rawValue === email.value) {
-		if (emailState.value === null && rawValue !== '') onChangeEmail();
-		return;
-	}
-
-	emailAbortController?.abort();
-	emailAbortController = null;
-	emailState.value = rawValue.trim() === '' ? null : 'wait';
-}
-
-function onChangeEmail(): void {
-	emailAbortController?.abort();
-	emailAbortController = null;
-
-	if (email.value === '') {
-		emailState.value = null;
-		return;
-	}
-
-	emailState.value = 'wait';
-	const abortController = new AbortController();
-	emailAbortController = abortController;
-
-	misskeyApi('email-address/available', {
-		emailAddress: email.value,
-	}, undefined, abortController.signal).then(result => {
-		if (abortController.signal.aborted) return;
-		emailState.value = result.available ? 'ok' :
-			result.reason === 'used' ? 'unavailable:used' :
-			result.reason === 'format' ? 'unavailable:format' :
-			result.reason === 'disposable' ? 'unavailable:disposable' :
-			result.reason === 'banned' ? 'unavailable:banned' :
-			result.reason === 'mx' ? 'unavailable:mx' :
-			result.reason === 'smtp' ? 'unavailable:smtp' :
-			'unavailable';
-	}).catch((err) => {
-		if (abortController.signal.aborted) return;
-		if (err.name !== 'AbortError') {
-			emailState.value = 'error';
-		}
-	});
 }
 
 function onChangePassword(): void {
@@ -424,7 +361,6 @@ onBeforeUnmount(() => {
 		usernameDebounceTimer = null;
 	}
 	usernameAbortController?.abort();
-	emailAbortController?.abort();
 });
 </script>
 

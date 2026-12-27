@@ -9,7 +9,6 @@ import { ReadableStream, TextEncoderStream } from 'node:stream/web';
 import { Inject, Injectable } from '@nestjs/common';
 import { In, IsNull, MoreThan, Not } from 'typeorm';
 import type { FindOptionsOrder, FindOptionsRelations, FindOptionsWhere, Repository } from 'typeorm';
-import { format as dateFormat } from 'date-fns';
 import mime from 'mime-types';
 import type * as Bull from 'bullmq';
 import type { Config } from '@/config.js';
@@ -40,6 +39,7 @@ import type { Packed } from '@/misc/json-schema.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { createTemp, createTempDir } from '@/misc/create-temp.js';
+import { formatDateTimeForFilename } from '@/misc/format-date.js';
 import { FileWriterStream } from '@/misc/FileWriterStream.js';
 import { JsonArrayStream } from '@/misc/JsonArrayStream.js';
 import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
@@ -165,7 +165,7 @@ async function runUserExport(
 		await writeFile(path, user);
 		deps.logger.succ(`Exported to: ${path}`);
 		const extSuffix = opts.ext ? `.${opts.ext}` : '.zip';
-		const name = `${opts.prefix}-${dateFormat(new Date(), 'yyyy-MM-dd-HH-mm-ss')}${extSuffix}`;
+		const name = `${opts.prefix}-${formatDateTimeForFilename(new Date())}${extSuffix}`;
 		const driveFile = await deps.driveService.addFile({ user, path, name, force: true, ...(opts.ext ? { ext: opts.ext } : {}) });
 		deps.logger.succ(`Exported to: ${driveFile.id}`);
 		void deps.notificationService.createNotification(user.id, 'exportCompleted', { exportedEntity: opts.exportedEntity, fileId: driveFile.id });
@@ -613,7 +613,7 @@ export class ExportCustomEmojisProcessorService {
 			await archive.close();
 
 			this.logger.succ(`Exported to: ${archivePath}`);
-			const driveFile = await this.driveService.addFile({ user, path: archivePath, name: `custom-emojis-${dateFormat(new Date(), 'yyyy-MM-dd-HH-mm-ss')}.zip`, force: true });
+			const driveFile = await this.driveService.addFile({ user, path: archivePath, name: `custom-emojis-${formatDateTimeForFilename(new Date())}.zip`, force: true });
 			this.logger.succ(`Exported to: ${driveFile.id}`);
 			void this.notificationService.createNotification(user.id, 'exportCompleted', { exportedEntity: 'customEmoji', fileId: driveFile.id });
 		} finally { cleanup(); archiveCleanup(); }

@@ -583,10 +583,10 @@ export const createBubbleGameController: PakkiBubbleGameFactory = (opts) => {
 				const blob = await new Promise<Blob | null>((resolve) => dcanvas.toBlob(resolve, 'image/png'));
 				if (!blob) return null;
 				const formData = new FormData();
+				formData.append('i', account.token);
 				formData.append('file', blob);
 				formData.append('name', `bubble-game-${Date.now()}.png`);
 				formData.append('isSensitive', 'false');
-				formData.append('i', account.token);
 				const uploadFolder = getPref('uploadFolder');
 				if (uploadFolder) formData.append('folderId', uploadFolder);
 				const response = await window.fetch(apiUrl + '/drive/files/create', {

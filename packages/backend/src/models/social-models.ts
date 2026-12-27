@@ -110,6 +110,33 @@ export class MiUserListMembership {
 	@colId() public userListUserId: MiUser['id'];
 }
 
+export const ANTENNA_KEYWORD_GROUPS_MAX = 100;
+export const ANTENNA_KEYWORDS_PER_GROUP_MAX = 16;
+export const ANTENNA_KEYWORD_LENGTH_MAX = 128;
+export const ANTENNA_USERS_MAX = 1000;
+
+export const antennaKeywordsSchema = {
+	type: 'array',
+	maxItems: ANTENNA_KEYWORD_GROUPS_MAX,
+	items: {
+		type: 'array',
+		maxItems: ANTENNA_KEYWORDS_PER_GROUP_MAX,
+		items: {
+			type: 'string',
+			maxLength: ANTENNA_KEYWORD_LENGTH_MAX,
+		},
+	},
+} as const;
+
+export const antennaUsersSchema = {
+	type: 'array',
+	maxItems: ANTENNA_USERS_MAX,
+	items: {
+		type: 'string',
+		maxLength: 1024,
+	},
+} as const;
+
 @Entity('antenna')
 export class MiAntenna {
 	@pkId() public id: string;

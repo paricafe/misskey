@@ -4,7 +4,7 @@
  */
 
 import * as fs from 'node:fs';
-import _Ajv from 'ajv';
+import _Ajv, { type ValidateFunction } from 'ajv';
 import type { Schema, SchemaType } from '@/misc/json-schema.js';
 import type { MiLocalUser } from '@/models/User.js';
 import type { MiAccessToken } from '@/models/user-models.js';
@@ -48,7 +48,7 @@ type RawExec<T extends IEndpointMeta, Ps extends Schema> = (
 ) => EndpointResult<T>;
 
 function wrapExec<T extends IEndpointMeta, Ps extends Schema>(meta: T, paramDef: Ps, cb: RawExec<T, Ps>): EndpointExec<T> {
-	const validate = ajv.compile(paramDef);
+	let validate: ValidateFunction | undefined;
 	return (params: any, user: EndpointUser<T>, token: MiAccessToken | null, file?: File, ip?: string | null, headers?: Record<string, string> | null) => {
 		let cleanup: undefined | (() => void);
 		if (meta.requireFile) {
@@ -56,6 +56,14 @@ function wrapExec<T extends IEndpointMeta, Ps extends Schema>(meta: T, paramDef:
 			cleanup = () => { if (!cleaned) { cleaned = true; if (file) fs.unlink(file.path, () => {}); } };
 			if (file == null) {
 				return Promise.reject(new ApiError({ message: 'File required.', code: 'FILE_REQUIRED', id: '4267801e-70d1-416a-b011-4ee502885d8b' }));
+			}
+		}
+		if (validate == null) {
+			try {
+				validate = ajv.compile(paramDef);
+			} catch (err) {
+				cleanup?.();
+				return Promise.reject(err);
 			}
 		}
 		if (!validate(params)) {

@@ -30,7 +30,7 @@ import { CustomEmojiService } from '@/core/CustomEmojiService.js';
 import { DeleteAccountService } from '@/core/DeleteAccountService.js';
 import { DownloadService } from '@/core/DownloadService.js';
 import { DriveService } from '@/core/DriveService.js';
-import { EmailService } from '@/core/EmailService.js';
+import { EmailService } from '@/core/email/EmailService.js';
 import { AbuseReportNotificationRecipientEntityService, AbuseUserReportEntityService, AnnouncementEntityService, EmojiEntityService, InstanceEntityService, ModerationLogEntityService, RoleEntityService, SystemWebhookEntityService } from '@/core/entities/moderation-entities.js';
 import { AntennaEntityService, ChannelEntityService, ClipEntityService, HashtagEntityService, NoteDraftEntityService, NoteFavoriteEntityService, NoteReactionEntityService } from '@/core/entities/social-content-entities.js';
 import { AppEntityService, AuthSessionEntityService, BlockingEntityService, FollowingEntityService, FollowRequestEntityService, InviteCodeEntityService, MutingEntityService, RenoteMutingEntityService, SigninEntityService, UserListEntityService } from '@/core/entities/user-relation-entities.js';

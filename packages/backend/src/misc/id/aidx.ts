@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { customAlphabet } from 'nanoid';
+import { randomInt } from 'node:crypto';
 import { parseBigInt36 } from '@/misc/bigint.js';
 
 export const aidxRegExp = /^[0-9a-z]{16}$/;
 const TIME2000 = 946684800000;
-const nodeId = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 4)();
+const NODE_LENGTH = 4;
+const nodeId = randomInt(36 ** NODE_LENGTH).toString(36).padStart(NODE_LENGTH, '0');
 let counter = 0;
 
 export function genAidx(t: number): string {

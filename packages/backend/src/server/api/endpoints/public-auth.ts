@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import ms from 'ms';
 import { IsNull, MoreThan } from 'typeorm';
+import { MAX_SW_SUBSCRIPTIONS_PER_USER } from '@/core/PushNotificationService.js';
 import { generateInviteCode } from '@/misc/generate-invite-code.js';
 import { unique } from '@/misc/prelude/array.js';
 import { resetDb } from '@/misc/reset-db.js';
@@ -85,7 +86,6 @@ export const publicAuthEndpoints = {
 		ctx.authSessionsRepository.delete(session.id);
 		return { accessToken: accessToken.token, user: await ctx.userEntityService.pack(session.userId, null, { schema: 'UserDetailedNotMe' }) };
 	}),
-	'email-address/available': defineEndpoint({ tags: ['users'], requireCredential: false, res: s.obj({ available: s.bool(), reason: s.strN() }) }, p.obj({ emailAddress: p.str() }, ['emailAddress']), (ps, _me, ctx) => ctx.emailService.validateEmailForAccount(ps.emailAddress)),
 	'invite/create': defineEndpoint({
 		tags: ['meta'], requireCredential: true, requiredRolePolicy: 'canInvite', kind: 'write:invite-codes',
 		errors: { exceededCreateLimit: err('EXCEEDED_LIMIT_OF_CREATE_INVITE_CODE', 'You have exceeded the limit for creating an invitation code.', '8b165dd3-6f37-4557-8db1-73175d63c641') },
@@ -191,7 +191,7 @@ export const publicAuthEndpoints = {
 		ctx.passwordResetRequestsRepository.delete(req.id);
 	}),
 	'sw/register': defineEndpoint({
-		tags: ['account'], requireCredential: true, secure: true, description: 'Register to receive push notifications.',
+		tags: ['account'], requireCredential: true, secure: true, limit: { duration: ms('1min'), max: 10 }, description: 'Register to receive push notifications.',
 		res: s.obj({ state: s.enO(['already-subscribed', 'subscribed']), key: s.strN(), userId: s.str(), endpoint: s.str(), sendReadMessage: s.bool() }),
 		errors: { invalidEndpoint: err('INVALID_ENDPOINT', 'Invalid push endpoint.', '4432adbe-17c0-4f9f-b43c-9ceb2f8910fe') },
 	}, p.obj({ endpoint: p.str(), auth: p.str(), publickey: p.str(), sendReadMessage: p.bool({ default: false }) }, ['endpoint', 'auth', 'publickey']), async (ps, me, ctx, ext) => {
@@ -199,6 +199,16 @@ export const publicAuthEndpoints = {
 		const exist = await ctx.swSubscriptionsRepository.findOneBy({ userId: me.id, endpoint: ps.endpoint, auth: ps.auth, publickey: ps.publickey });
 		if (exist != null) return { state: 'already-subscribed' as const, key: ctx.serverSettings.swPublicKey, userId: me.id, endpoint: exist.endpoint, sendReadMessage: exist.sendReadMessage };
 		await ctx.swSubscriptionsRepository.insert({ id: ctx.idService.gen(), userId: me.id, endpoint: ps.endpoint, auth: ps.auth, publickey: ps.publickey, sendReadMessage: ps.sendReadMessage });
+		const newest = ctx.swSubscriptionsRepository.createQueryBuilder('subscription')
+			.select('subscription.id')
+			.where('subscription.userId = :userId')
+			.orderBy('subscription.id', 'DESC')
+			.limit(MAX_SW_SUBSCRIPTIONS_PER_USER);
+		await ctx.swSubscriptionsRepository.createQueryBuilder()
+			.delete()
+			.where('"userId" = :userId', { userId: me.id })
+			.andWhere(`"id" NOT IN (${newest.getQuery()})`)
+			.execute();
 		ctx.pushNotificationService.refreshCache(me.id);
 		return { state: 'subscribed' as const, key: ctx.serverSettings.swPublicKey, userId: me.id, endpoint: ps.endpoint, sendReadMessage: ps.sendReadMessage };
 	}),

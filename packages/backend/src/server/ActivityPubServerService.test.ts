@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import fastify from 'fastify';
 import httpSignature from '@peertube/http-signature';
-import { ActivityPubServerService } from './ActivityPubServerService.js';
+import { ActivityPubServerService, inboxRawBody } from './ActivityPubServerService.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 function createServer(enqueue: () => Promise<unknown>) {
@@ -15,8 +15,9 @@ function createServer(enqueue: () => Promise<unknown>) {
 	const service = Object.create(ActivityPubServerService.prototype) as ActivityPubServerService;
 	Object.assign(service, { meta: { federation: 'all' }, config: { host: 'local.example' }, queueService: { inbox: enqueue } });
 	const server = fastify();
+	server.decorateRequest(inboxRawBody, null);
 	server.post('/inbox', async (request, reply) => {
-		request.rawBody = JSON.stringify(request.body);
+		request.setDecorator(inboxRawBody, Buffer.from(JSON.stringify(request.body)));
 		await (service as unknown as { inbox(request: FastifyRequest, reply: FastifyReply): Promise<void> }).inbox(request, reply);
 	});
 	const payload = JSON.stringify({ actor: 'https://remote.example/users/alice', type: 'Create' });

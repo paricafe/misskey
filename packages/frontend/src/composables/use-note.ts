@@ -12,7 +12,7 @@ import { host } from '@@/js/config.js';
 import { parseMfmCached } from '@@/js/mfm-renderer.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
-import { checkNoteWordMute, checkWordMute } from '@/utility/check-word-mute.js';
+import { checkNoteWordMute } from '@/utility/check-word-mute.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import * as sound from '@/utility/sound.js';
 import * as os from '@/os.js';
@@ -40,9 +40,9 @@ import { notePage } from '@@/js/note.js';
 import { DI } from '@/di.js';
 import type { DI as DIType } from '@/di.js';
 import type { NoteCapture } from '@/composables/use-note-capture.js';
+import type { WordMuteResult } from '@/utility/check-word-mute.js';
 import type { ExtractInjectedType } from '@/types/misc.js';
 import type { MenuItem } from '@/types/menu.js';
-import type { WordMuteResult } from '@/utility/check-word-mute.js';
 
 function sameStringArray(a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean {
 	const lenA = a?.length ?? 0;
@@ -108,7 +108,6 @@ export type NoteViewState = {
 };
 
 export { checkNoteWordMute };
-
 export function checkBuiltinSoftMute(
 	noteToCheck: Misskey.entities.Note,
 	checkForSensitiveMedia: boolean,

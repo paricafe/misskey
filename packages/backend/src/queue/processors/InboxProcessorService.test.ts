@@ -150,4 +150,17 @@ describe('inbox failure retry classification', () => {
 		expect(formatted).not.toContain('@context');
 		stringifySpy.mockRestore();
 	});
+
+	test('accepts signed activities without top-level id while rejecting non-string non-nullish activity ids', async () => {
+		const { service, job, performActivity } = createService();
+		delete (job.data.activity as { id?: unknown }).id;
+		await expect(service.process(job as never)).resolves.toBe('ok');
+		expect(performActivity).toHaveBeenCalledOnce();
+		expect('id' in performActivity.mock.calls[0][1]).toBe(false);
+
+		const bad = createService();
+		(bad.job.data.activity as { id?: unknown }).id = { nested: 'https://evil.example/1' };
+		await expect(bad.service.process(bad.job as never)).rejects.toBeInstanceOf(UnrecoverableError);
+		expect(bad.performActivity).not.toHaveBeenCalled();
+	});
 });

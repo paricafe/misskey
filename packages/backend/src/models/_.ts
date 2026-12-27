@@ -19,6 +19,8 @@ import {
 	MiUserKeypair, MiUserMemo, MiUserNotePining, MiUserPending, MiUserPublickey, MiUserSecurityKey,
 } from './user-models.js';
 import {
+	ANTENNA_KEYWORD_GROUPS_MAX, ANTENNA_KEYWORD_LENGTH_MAX, ANTENNA_KEYWORDS_PER_GROUP_MAX, ANTENNA_USERS_MAX,
+	antennaKeywordsSchema, antennaUsersSchema,
 	MiAntenna, MiBlocking, MiChannel, MiChannelBlock, MiChannelFavorite, MiChannelFollowing, MiChannelMuting,
 	MiFollowRequest, MiFollowing, MiMuting, MiRenoteMuting, MiUserList, MiUserListFavorite, MiUserListMembership,
 } from './social-models.js';
@@ -97,6 +99,8 @@ export {
 	MiAccessToken, MiApp, MiAuthSession, MiAvatarDecoration, MiPasswordResetRequest,
 	MiRoleAssignment, MiSignin, MiSwSubscription, MiUsedUsername, MiUserIp,
 	MiUserKeypair, MiUserMemo, MiUserNotePining, MiUserPending, MiUserPublickey, MiUserSecurityKey,
+	ANTENNA_KEYWORD_GROUPS_MAX, ANTENNA_KEYWORD_LENGTH_MAX, ANTENNA_KEYWORDS_PER_GROUP_MAX, ANTENNA_USERS_MAX,
+	antennaKeywordsSchema, antennaUsersSchema,
 	MiAntenna, MiBlocking, MiChannel, MiChannelBlock, MiChannelFavorite, MiChannelFollowing, MiChannelMuting,
 	MiFollowRequest, MiFollowing, MiMuting, MiRenoteMuting, MiUserList, MiUserListFavorite, MiUserListMembership,
 	MiClip, MiClipFavorite, MiClipNote, MiDriveFolder, MiFlash, MiFlashLike, MiGalleryLike,

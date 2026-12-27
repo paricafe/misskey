@@ -15,7 +15,13 @@ import { DI } from '@/di-symbols.js';
 import * as Acct from '@/misc/acct.js';
 import type { Packed } from '@/misc/json-schema.js';
 import type { AntennasRepository, UserListMembershipsRepository } from '@/models/_.js';
-import type { MiAntenna } from '@/models/social-models.js';
+import {
+	ANTENNA_KEYWORD_GROUPS_MAX,
+	ANTENNA_KEYWORD_LENGTH_MAX,
+	ANTENNA_KEYWORDS_PER_GROUP_MAX,
+	ANTENNA_USERS_MAX,
+	type MiAntenna,
+} from '@/models/social-models.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
 import type { Serialized } from '@/types.js';
@@ -146,6 +152,16 @@ export function stripMentionsForAntenna(input: string): string {
 	return out;
 }
 
+function truncateByCodePoints(str: string, maxLength: number): string {
+	if (str.length <= maxLength) return str;
+
+	let index = 0;
+	for (let count = 0; count < maxLength && index < str.length; count++) {
+		index += str.codePointAt(index)! > 0xffff ? 2 : 1;
+	}
+	return str.slice(0, index);
+}
+
 @Injectable()
 export class AntennaService implements OnApplicationShutdown {
 	private antennasFetched = false;
@@ -185,9 +201,23 @@ export class AntennaService implements OnApplicationShutdown {
 			&& cached.usersRef === antenna.users && cached.keywordsRef === antenna.keywords && cached.excludeKeywordsRef === antenna.excludeKeywords) {
 			return cached;
 		}
-		const normGroups = (groups: string[][]) => groups.map(xs => xs.filter(Boolean).map(x => antenna.caseSensitive ? x : x.toLowerCase())).filter(xs => xs.length > 0);
+		const normGroups = (groups: string[][]): string[][] => {
+			const result: string[][] = [];
+			for (const xs of groups) {
+				const normalized: string[] = [];
+				for (const x of xs) {
+					if (!x) continue;
+					const word = truncateByCodePoints(x, ANTENNA_KEYWORD_LENGTH_MAX);
+					normalized.push(antenna.caseSensitive ? word : word.toLowerCase());
+					if (normalized.length >= ANTENNA_KEYWORDS_PER_GROUP_MAX) break;
+				}
+				if (normalized.length > 0) result.push(normalized);
+				if (result.length >= ANTENNA_KEYWORD_GROUPS_MAX) break;
+			}
+			return result;
+		};
 		const users = (antenna.src === 'users' || antenna.src === 'users_blacklist')
-			? new Set(antenna.users.map(x => { const { username, host } = Acct.parse(x); return this.utilityService.getFullApAccount(username, host).toLowerCase(); }))
+			? new Set(antenna.users.slice(0, ANTENNA_USERS_MAX).map(x => { const { username, host } = Acct.parse(x); return this.utilityService.getFullApAccount(username, host).toLowerCase(); }))
 			: null;
 		const compiled: CompiledAntenna = {
 			src: antenna.src, caseSensitive: antenna.caseSensitive,
@@ -283,19 +313,37 @@ export class AntennaService implements OnApplicationShutdown {
 
 	@bindThis
 	public async onMoveAccount(src: MiUser, dst: MiUser): Promise<void> {
-		const srcAcct = this.utilityService.getFullApAccount(src.username, src.host).toLowerCase();
-		const ids = (await this.getAntennas()).filter(a => a.users.some(u => {
-			const { username, host } = Acct.parse(u);
-			return this.utilityService.getFullApAccount(username, host).toLowerCase() === srcAcct;
-		})).map(x => x.id);
-		if (ids.length === 0) return;
+		const srcUserAcct = this.utilityService.getFullApAccount(src.username, src.host).toLowerCase();
+		const antennasToMigrate: { id: MiAntenna['id']; srcEntry: string }[] = [];
+		for (const antenna of await this.getAntennas()) {
+			const srcEntry = antenna.users.find(user => {
+				const { username, host } = Acct.parse(user);
+				return this.utilityService.getFullApAccount(username, host).toLowerCase() === srcUserAcct;
+			});
+			if (srcEntry != null) antennasToMigrate.push({ id: antenna.id, srcEntry });
+		}
+		if (antennasToMigrate.length === 0) return;
 
+		const antennaIds = antennasToMigrate.map(x => x.id);
 		const dstUserAcct = '@' + Acct.toString({ username: dst.username, host: dst.host });
-		await this.antennasRepository.createQueryBuilder('antenna').update()
-			.set({ users: () => 'array_append(antenna.users, :dstUserAcct)' })
-			.where('antenna.id IN (:...antennaIds)', { antennaIds: ids }).setParameters({ dstUserAcct }).execute();
-		for (const updated of await this.antennasRepository.findBy({ id: In(ids) })) {
-			this.globalEventService.publishInternalEvent('antennaUpdated', updated);
+
+		for (const { id, srcEntry } of antennasToMigrate) {
+			await this.antennasRepository.createQueryBuilder('antenna')
+				.update()
+				.set({
+					users: () => `CASE
+						WHEN :dstUserAcct = ANY(antenna.users) THEN antenna.users
+						WHEN cardinality(antenna.users) < :usersMax THEN array_append(antenna.users, :dstUserAcct)
+						ELSE array_replace(antenna.users, :srcEntry, :dstUserAcct)
+					END`,
+				})
+				.where('antenna.id = :id', { id })
+				.setParameters({ dstUserAcct, srcEntry, usersMax: ANTENNA_USERS_MAX })
+				.execute();
+		}
+
+		for (const newAntenna of await this.antennasRepository.findBy({ id: In(antennaIds) })) {
+			this.globalEventService.publishInternalEvent('antennaUpdated', newAntenna);
 		}
 	}
 

@@ -198,7 +198,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 		} catch { return false; }
 	}
 
-	@bindThis public async getRoles() { return await this.rolesCache.fetch(() => this.rolesRepository.findBy({})); }
+	@bindThis public async getRoles() { return (await this.rolesCache.fetch(async () => (await this.rolesRepository.findBy({})) ?? [])) ?? []; }
 
 	@bindThis
 	public async prefetchUserAssigns(userIds: readonly MiUser['id'][]): Promise<void> {
@@ -228,7 +228,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	@bindThis
 	public async getUserAssigns(userId: MiUser['id']) {
 		const now = Date.now();
-		const assigns = await this.roleAssignmentByUserIdCache.fetch(userId, () => this.roleAssignmentsRepository.findBy({ userId }));
+		const assigns = (await this.roleAssignmentByUserIdCache.fetch(userId, async () => (await this.roleAssignmentsRepository.findBy({ userId })) ?? [])) ?? [];
 		return assigns.length === 0 ? assigns : assigns.filter(a => a.expiresAt == null || a.expiresAt.getTime() > now);
 	}
 
@@ -247,13 +247,15 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	}
 
 	@bindThis
-	public async getUserRoles(userId: MiUser['id'], prefetchedUser?: MiUser) {
+	public async getUserRoles(userId: MiUser['id'], prefetchedUser?: MiUser, condFilter?: (role: MiRole) => boolean) {
 		const [roles, assigns] = await Promise.all([this.getRoles(), this.getUserAssigns(userId)]);
 		const index = this.getRolesIndex(roles);
 		const assigned = this.resolveAssignedRoles(roles, assigns);
-		if (!index.hasConditional) return assigned;
+		if (condFilter && assigned.some(condFilter)) return assigned;
+		const candidateCondRoles = condFilter ? index.condRoles.filter(condFilter) : index.condRoles;
+		if (candidateCondRoles.length === 0) return assigned;
 		const user = prefetchedUser ?? await this.cacheService.findUserById(userId);
-		return [...assigned, ...index.condRoles.filter(r => this.evalCond(user, assigned, r.condFormula))];
+		return [...assigned, ...candidateCondRoles.filter(r => this.evalCond(user, assigned, r.condFormula))];
 	}
 
 	@bindThis
@@ -331,22 +333,15 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	private async hasRolePrivilege(
 		user: { id: MiUser['id'] } | null,
 		directCheck: (r: MiRole) => boolean,
-		pickCond: (idx: NonNullable<RoleService['rolesIndex']>) => MiRole[],
 	): Promise<boolean> {
 		if (user == null) return false;
 		if (this.meta.rootUserId === user.id) return true;
-		const [roles, assigns] = await Promise.all([this.getRoles(), this.getUserAssigns(user.id)]);
-		const index = this.getRolesIndex(roles);
-		const assigned = this.resolveAssignedRoles(roles, assigns);
-		if (assigned.some(directCheck)) return true;
-		const cond = pickCond(index);
-		if (cond.length === 0) return false;
-		const fullUser = await this.cacheService.findUserById(user.id);
-		return cond.some(r => this.evalCond(fullUser, assigned, r.condFormula));
+		const roles = await this.getUserRoles(user.id, undefined, directCheck);
+		return roles.some(directCheck);
 	}
 
-	@bindThis public isModerator(user: { id: MiUser['id'] } | null) { return this.hasRolePrivilege(user, r => r.isModerator || r.isAdministrator, idx => idx.modCondRoles); }
-	@bindThis public isAdministrator(user: { id: MiUser['id'] } | null) { return this.hasRolePrivilege(user, r => r.isAdministrator, idx => idx.adminCondRoles); }
+	@bindThis public isModerator(user: { id: MiUser['id'] } | null) { return this.hasRolePrivilege(user, r => r.isModerator || r.isAdministrator); }
+	@bindThis public isAdministrator(user: { id: MiUser['id'] } | null) { return this.hasRolePrivilege(user, r => r.isAdministrator); }
 	@bindThis public async isExplorable(role: { id: MiRole['id'] } | null): Promise<boolean> { return role != null && Boolean((await this.rolesRepository.findOneBy({ id: role.id }))?.isExplorable); }
 
 	@bindThis
@@ -430,14 +425,20 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 
 	@bindThis
 	public async addNoteToRoleTimeline(note: Packed<'Note'>): Promise<void> {
+		if (note.visibility !== 'public') return;
+
 		const roles = await this.getUserRoles(note.userId);
-		if (roles.length === 0) return;
-		const p = this.redisForTimelines.pipeline();
+		let redisPipeline: Redis.ChainableCommander | undefined;
+
 		for (const role of roles) {
-			this.fanoutTimelineService.push(`roleTimeline:${role.id}`, note.id, 1000, p);
+			if (!role.isPublic || !role.isExplorable) continue;
+
+			redisPipeline ??= this.redisForTimelines.pipeline();
+			this.fanoutTimelineService.push(`roleTimeline:${role.id}`, note.id, 1000, redisPipeline);
 			this.globalEventService.publishRoleTimelineStream(role.id, 'note', note);
 		}
-		p.exec();
+
+		redisPipeline?.exec();
 	}
 
 	@bindThis

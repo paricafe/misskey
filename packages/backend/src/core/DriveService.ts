@@ -4,12 +4,11 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import * as fs from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
 import sharp, { type Sharp } from 'sharp';
 import { sharpBmp } from '@misskey-dev/sharp-read-bmp';
 import { In, IsNull, QueryFailedError } from 'typeorm';
-import type { DeleteObjectCommandInput, PutObjectCommandInput } from '@aws-sdk/client-s3';
+import type { PutObjectCommandInput } from '@aws-sdk/client-s3';
 import { DI } from '@/di-symbols.js';
 import type { DriveFilesRepository, UsersRepository, DriveFoldersRepository, UserProfilesRepository, MiMeta } from '@/models/_.js';
 import type { Config } from '@/config.js';
@@ -30,7 +29,7 @@ import type { MiDriveFolder } from '@/models/content-models.js';
 import { createTemp } from '@/misc/create-temp.js';
 import { DriveChart, InstanceChart, PerUserDriveChart } from '@/core/chart/charts.js';
 import { DownloadService } from '@/core/DownloadService.js';
-import { resolveObjectStorageEndpointUrl, S3Service } from '@/core/S3Service.js';
+import { resolveObjectStorageEndpointUrl, S3Service, type S3UploadSource } from '@/core/S3Service.js';
 import { InternalStorageService } from '@/core/InternalStorageService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
@@ -167,13 +166,13 @@ export class DriveService {
 			const prefix = this.meta.objectStoragePrefix ? `${this.meta.objectStoragePrefix}/` : '';
 			const key = `${prefix}${randomUUID()}${ext}`;
 
-			const trackUpload = async (objectKey: string, stream: fs.ReadStream | Buffer, objectType: string, objectExt?: string | null, filename?: string) => {
-				await this.upload(objectKey, stream, objectType, objectExt, filename);
+			const trackUpload = async (objectKey: string, source: S3UploadSource, objectType: string, objectExt?: string | null, filename?: string) => {
+				await this.upload(objectKey, source, objectType, objectExt, filename);
 				uploadedKeys.push(objectKey);
 			};
 
 			this.registerLogger.info(`uploading original: ${key}`);
-			const uploads = [trackUpload(key, fs.createReadStream(path), type, null, name)];
+			const uploads = [trackUpload(key, { path, size }, type, null, name)];
 			let webpublicKey: string | null = null;
 			let webpublicUrl: string | null = null;
 			let thumbnailKey: string | null = null;
@@ -305,14 +304,13 @@ export class DriveService {
 	}
 
 	@bindThis
-	private async upload(key: string, stream: fs.ReadStream | Buffer, type: string, ext?: string | null, filename?: string) {
+	private async upload(key: string, source: S3UploadSource, type: string, ext?: string | null, filename?: string) {
 		if (type === 'image/apng') type = 'image/png';
 		if (!FILE_TYPE_BROWSERSAFE.includes(type)) type = 'application/octet-stream';
 
-		const params: PutObjectCommandInput = {
+		const params: Omit<PutObjectCommandInput, 'Body'> = {
 			Bucket: this.meta.objectStorageBucket ?? undefined,
 			Key: key,
-			Body: stream,
 			ContentType: type,
 			CacheControl: 'max-age=31536000, immutable',
 			...(filename ? { ContentDisposition: contentDisposition('inline', ext ? correctFilename(filename, ext) : filename) } : {}),
@@ -320,13 +318,9 @@ export class DriveService {
 		};
 
 		try {
-			const res = await this.s3Service.upload(this.meta, params);
-			if ('Bucket' in res) {
-				this.registerLogger.debug(`Uploaded: ${res.Bucket}/${res.Key} => ${res.Location}`);
-			} else {
-				this.registerLogger.error(`Upload Result Aborted: key = ${key}, filename = ${filename}`);
-				throw new Error(`Upload Result Aborted: key = ${key}, filename = ${filename}`);
-			}
+			await this.s3Service.upload(this.meta, params, source);
+			this.registerLogger.debug(`Uploaded: ${params.Bucket}/${key}`);
+			return key;
 		} catch (err) {
 			this.registerLogger.error(`Upload Failed: key = ${key}, filename = ${filename}`, err instanceof Error ? err : { err });
 			throw err;
@@ -536,8 +530,7 @@ export class DriveService {
 	@bindThis
 	public async deleteObjectStorageFile(key: string) {
 		try {
-			const param: DeleteObjectCommandInput = { Bucket: this.meta.objectStorageBucket ?? undefined, Key: key };
-			await this.s3Service.delete(this.meta, param);
+			await this.s3Service.delete(this.meta, key);
 		} catch (err) {
 			if (err instanceof Error && err.name === 'NoSuchKey') {
 				this.deleteLogger.warn(`The object storage had no such key to delete: ${key}. Skipping this.`, err);

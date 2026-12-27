@@ -75,8 +75,8 @@ export class SigninApiService {
 		if (typeof username !== 'string' || (token != null && typeof token !== 'string')) { reply.code(400); return; }
 
 		const user = await this.usersRepository.findOneBy({ usernameLower: username.toLowerCase(), host: IsNull() }) as MiLocalUser | null;
-		if (user == null) return error(404, { id: '6cc579cc-885d-43d8-95c2-b8c7fc963280' });
-		if (user.isSuspended || user.isDeleted) return error(403, { id: 'e03a5f46-d309-4865-9b69-56282d94e1eb' });
+		if (user == null || user.isDeleted) return error(404, { id: '6cc579cc-885d-43d8-95c2-b8c7fc963280' });
+		if (user.isSuspended) return error(403, { id: 'e03a5f46-d309-4865-9b69-56282d94e1eb' });
 
 		const profile = await this.userProfilesRepository.findOneByOrFail({ userId: user.id });
 		const securityKeysAvailable = await this.userSecurityKeysRepository.countBy({ userId: user.id }).then(r => r >= 1);

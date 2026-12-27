@@ -4,8 +4,10 @@
  */
 
 import type { Config } from '@/config.js';
-import endpoints, { IEndpoint } from '../endpoints.js';
+import endpoints from '../endpoints.js';
 import { errors as basicErrors } from './errors.js';
+import { getOpenApiMetadata } from './metadata.js';
+import { responseSchemas } from './response-schemas.js';
 import { getSchemas, convertSchemaToOpenApiSchema } from './schemas.js';
 
 const errRes = (description: string, examples: unknown) => ({
@@ -14,11 +16,14 @@ const errRes = (description: string, examples: unknown) => ({
 });
 
 export function genOpenapiSpec(config: Config, includeSelfRef = false) {
+	return {
+		...getOpenApiMetadata(config),
+		...genOpenapiDefinitions(includeSelfRef),
+	};
+}
+
+export function genOpenapiDefinitions(includeSelfRef = false) {
 	const spec = {
-		openapi: '3.1.0',
-		info: { version: config.version, title: 'Misskey API' },
-		externalDocs: { description: 'Repository', url: 'https://github.com/misskey-dev/misskey' },
-		servers: [{ url: config.apiUrl }],
 		paths: {} as Record<string, unknown>,
 		components: {
 			schemas: getSchemas(includeSelfRef),
@@ -26,11 +31,11 @@ export function genOpenapiSpec(config: Config, includeSelfRef = false) {
 		},
 	};
 
-	for (const endpoint of JSON.parse(JSON.stringify(endpoints)) as IEndpoint[]) {
+	for (const endpoint of endpoints) {
 		const errors: Record<string, unknown> = {};
-		for (const e of Object.values(endpoint.meta.errors ?? {})) errors[e.code] = { value: { error: e } };
+		for (const e of Object.values(endpoint.meta.errors ?? {})) errors[e.code] = { value: { error: { ...e } } };
 
-		const resSchema = endpoint.meta.res ? convertSchemaToOpenApiSchema(endpoint.meta.res, 'res', includeSelfRef) : {};
+		const response = responseSchemas.get(endpoint.name) ?? endpoint.meta.res;
 		let desc = `${endpoint.meta.description ?? 'No description provided.'}\n\n`;
 		if (endpoint.meta.secure) desc += '**Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.\n';
 		desc += `**Credential required**: *${endpoint.meta.requireCredential ? 'Yes' : 'No'}*`;
@@ -57,10 +62,10 @@ export function genOpenapiSpec(config: Config, includeSelfRef = false) {
 			...(endpoint.meta.requireCredential ? { security: [{ bearerAuth: [] }] } : {}),
 			...(hasBody ? { requestBody: { required: true, content: { [requestType]: { schema } } } } : {}),
 			responses: {
-				...(endpoint.meta.res
-					? { '200': { description: 'OK (with results)', content: { 'application/json': { schema: resSchema } } } }
+				...(response
+					? { '200': { description: 'OK (with results)', content: { 'application/json': { schema: convertSchemaToOpenApiSchema(response, 'res', includeSelfRef) } } } }
 					: { '204': { description: 'OK (without any results)' } }),
-				...(endpoint.meta.res?.optional === true || endpoint.meta.res?.nullable === true ? { '204': { description: 'OK (without any results)' } } : {}),
+				...(response?.optional === true || response?.nullable === true ? { '204': { description: 'OK (without any results)' } } : {}),
 				'400': errRes('Client error', { ...errors, ...basicErrors['400'] }),
 				'401': errRes('Authentication error', basicErrors['401']),
 				'403': errRes('Forbidden error', basicErrors['403']),

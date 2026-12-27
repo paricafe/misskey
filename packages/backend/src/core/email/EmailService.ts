@@ -4,7 +4,6 @@
  */
 
 import { createTransport } from 'nodemailer';
-import juice from 'juice';
 import sanitizeHtml from 'sanitize-html';
 import { Inject, Injectable } from '@nestjs/common';
 import { UtilityService } from '@/core/UtilityService.js';
@@ -15,21 +14,9 @@ import type { MiMeta, UserProfilesRepository } from '@/models/_.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { bindThis } from '@/decorators.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
-import { escapeHtml } from '@/misc/escape-html.js';
+import { EmailTemplate, emailLinkStyle } from './email-template.js';
 
 type EmailUnavailableReason = 'used' | 'format' | 'disposable' | 'mx' | 'smtp' | 'banned' | 'network' | 'blacklist';
-
-const EMAIL_STYLE = [
-	'html { background: #eee; }',
-	'body { padding: 16px; margin: 0; font-family: sans-serif; font-size: 14px; }',
-	'a { text-decoration: none; color: #fa9bcc; } a:hover { text-decoration: underline; }',
-	'main { max-width: 500px; margin: 0 auto; background: #fff; color: #555; }',
-	'main > header { padding: 32px; background: #fa9bcc; }',
-	'main > header > img { max-width: 128px; max-height: 28px; vertical-align: bottom; }',
-	'main > article { padding: 32px; } main > article > h1 { margin: 0 0 1em 0; }',
-	'main > footer { padding: 32px; border-top: solid 1px #eee; }',
-	'nav { box-sizing: border-box; max-width: 500px; margin: 16px auto 0 auto; padding: 0 32px; } nav > a { color: #888; }',
-].join('\n');
 
 const FORMAT_REASON_MAP: Record<string, 'format' | 'disposable' | 'mx' | 'smtp' | 'network' | 'blacklist' | undefined> = {
 	regex: 'format', disposable: 'disposable', mx: 'mx', smtp: 'smtp', network: 'network', blacklist: 'blacklist',
@@ -54,7 +41,18 @@ export class EmailService {
 	public async sendEmail(to: string, subject: string, html: string, text: string, opts?: { showEmailSettingFooter?: boolean }) {
 		if (!this.meta.enableEmail) return;
 
+		const iconUrl = `${this.config.url}/static-assets/mi-white.png`;
+		const emailSettingUrl = opts?.showEmailSettingFooter !== false ? `${this.config.url}/settings/email` : undefined;
 		const enableAuth = this.meta.smtpUser != null && this.meta.smtpUser !== '';
+		const sanitizedHtml = sanitizeHtml(html, {
+			allowedAttributes: {
+				...sanitizeHtml.defaults.allowedAttributes,
+				a: [...sanitizeHtml.defaults.allowedAttributes.a, 'style'],
+			},
+			transformTags: {
+				a: sanitizeHtml.simpleTransform('a', { style: emailLinkStyle }),
+			},
+		});
 		const transporter = createTransport({
 			host: this.meta.smtpHost ?? undefined,
 			port: this.meta.smtpPort ?? undefined,
@@ -64,14 +62,22 @@ export class EmailService {
 			auth: enableAuth ? { user: this.meta.smtpUser!, pass: this.meta.smtpPass ?? undefined } : undefined,
 		});
 
-		const logo = escapeHtml(this.meta.logoImageUrl ?? this.meta.iconUrl ?? `${this.config.url}/static-assets/mi-white.png`);
-		const footer = opts?.showEmailSettingFooter !== false ? `<footer><a href="${escapeHtml(`${this.config.url}/settings/email`)}">Email setting</a></footer>` : '';
-		const htmlContent = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title><style>${EMAIL_STYLE}</style></head><body><main><header><img src="${logo}"/></header><article><h1>${escapeHtml(subject)}</h1><div>${sanitizeHtml(html)}</div></article>${footer}</main><nav><a href="${escapeHtml(this.config.url)}">${escapeHtml(this.config.host)}</a></nav></body></html>`;
+		const htmlContent = EmailTemplate({
+			subject,
+			logoUrl: this.meta.logoImageUrl ?? this.meta.iconUrl ?? iconUrl,
+			sanitizedBodyHtml: sanitizedHtml,
+			emailSettingUrl,
+			instanceUrl: this.config.url,
+			instanceHost: this.config.host,
+		});
 
 		try {
 			const info = await transporter.sendMail({
 				from: this.meta.name ? { name: this.meta.name, address: this.meta.email! } : this.meta.email!,
-				to, subject, text, html: juice(htmlContent),
+				to,
+				subject,
+				text,
+				html: htmlContent,
 			});
 			this.logger.info(`Message sent: ${info.messageId}`);
 		} catch (err) {
@@ -109,7 +115,12 @@ export class EmailService {
 	}
 
 	private async verifyMail(emailAddress: string, verifymailAuthKey: string): Promise<{ valid: boolean; reason: 'used' | 'format' | 'disposable' | 'mx' | 'smtp' | null }> {
-		const res = await this.httpRequestService.send(`https://verifymail.io/api/${emailAddress}?key=${verifymailAuthKey}`, {
+		const atIndex = emailAddress.lastIndexOf('@');
+		const localPart = emailAddress.slice(0, atIndex);
+		const domain = emailAddress.slice(atIndex + 1);
+		const endpoint = new URL(`https://verifymail.io/api/${encodeURIComponent(localPart)}@${encodeURIComponent(domain)}`);
+		endpoint.searchParams.set('key', verifymailAuthKey);
+		const res = await this.httpRequestService.send(endpoint.toString(), {
 			method: 'GET',
 			headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json, */*' },
 		});
@@ -125,7 +136,9 @@ export class EmailService {
 
 	private async trueMail(truemailInstance: string, emailAddress: string, truemailAuthKey: string): Promise<{ valid: boolean; reason: string | null }> {
 		try {
-			const res = await this.httpRequestService.send(`${truemailInstance}?email=${emailAddress}`, {
+			const endpoint = new URL(truemailInstance);
+			endpoint.searchParams.set('email', emailAddress);
+			const res = await this.httpRequestService.send(endpoint.toString(), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: truemailAuthKey },
 				isLocalAddressAllowed: true,

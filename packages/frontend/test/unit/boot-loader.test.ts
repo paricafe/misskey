@@ -70,6 +70,7 @@ afterEach(() => {
 	Reflect.deleteProperty(window.navigator as Navigator & { standalone?: boolean }, 'standalone');
 	localStorage.clear();
 	sessionStorage.clear();
+	(window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: () => void }).__MISSKEY_DISARM_BOOT_WATCHDOG__?.();
 	delete (window as Window & { __MISSKEY_BOOT_CSS_READY__?: unknown }).__MISSKEY_BOOT_CSS_READY__;
 	delete (window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: unknown }).__MISSKEY_DISARM_BOOT_WATCHDOG__;
 	delete (window as Window & { __MISSKEY_APP_MOUNTED__?: unknown }).__MISSKEY_APP_MOUNTED__;

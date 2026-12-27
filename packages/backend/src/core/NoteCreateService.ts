@@ -136,9 +136,10 @@ class NotificationManager {
 				this.notificationService.createNotification(x.target, x.reason, data, this.notifier.id, {
 					isDirectMessage: true,
 					directConversationKey: this.directConversationKeys.get(x.target) ?? null,
+					note: this.note,
 				});
 			} else {
-				this.notificationService.createNotification(x.target, x.reason, data, this.notifier.id);
+				this.notificationService.createNotification(x.target, x.reason, data, this.notifier.id, this.note);
 			}
 		}
 	}
@@ -560,7 +561,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 				for (const f of followings) {
 					if (channelFollowerIds != null && !channelFollowerIds.has(f.followerId)) continue;
 					if (isPureRenote && (await this.cacheService.renoteMutingsCache.fetch(f.followerId)).has(user.id)) continue;
-					this.notificationService.createNotification(f.followerId, 'note', { noteId: note.id }, user.id);
+					this.notificationService.createNotification(f.followerId, 'note', { noteId: note.id }, user.id, note);
 				}
 			});
 		}

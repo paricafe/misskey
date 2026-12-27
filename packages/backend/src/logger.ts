@@ -6,17 +6,17 @@
 import { bindThis } from '@/decorators.js';
 import { logManager } from './logging/logging-runtime.js';
 import type { LogEntryInput, LogLevel, LoggerContext, LogWriteInput } from './logging/types.js';
-import type { Keyword } from 'color-convert';
+import type { LogColor } from './logging/colors.js';
 
 type LegacyData = Record<string, any> | null;
 
 // eslint-disable-next-line import/no-default-export
 export default class Logger {
 	private context: readonly LoggerContext[];
-	constructor(context: string, color?: Keyword) { this.context = [{ name: context, color }]; }
+	constructor(context: string, color?: LogColor) { this.context = [{ name: context, color }]; }
 
 	@bindThis
-	public createSubLogger(context: string, color?: Keyword): Logger {
+	public createSubLogger(context: string, color?: LogColor): Logger {
 		const logger = new Logger(context, color);
 		logger.context = [...this.context, ...logger.context];
 		return logger;

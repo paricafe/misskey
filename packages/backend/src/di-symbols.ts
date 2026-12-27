@@ -8,6 +8,7 @@ const s = (name: string) => Symbol(name);
 export const DI = {
 	config: s('config'), db: s('db'), meta: s('meta'), meilisearch: s('meilisearch'),
 	redis: s('redis'), redisForPub: s('redisForPub'), redisForSub: s('redisForSub'),
+	redisForQueueProducers: s('redisForQueueProducers'),
 	redisForTimelines: s('redisForTimelines'), redisForReactions: s('redisForReactions'),
 	usersRepository: s('usersRepository'), notesRepository: s('notesRepository'),
 	announcementsRepository: s('announcementsRepository'), announcementReadsRepository: s('announcementReadsRepository'),

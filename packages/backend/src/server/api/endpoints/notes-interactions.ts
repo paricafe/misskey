@@ -58,7 +58,7 @@ export const notesInteractionsEndpoints = {
 		res: s.num({ description: 'The number of drafts' }), errors: {},
 	}, p.obj({}, []), (_ps, me, ctx) => ctx.noteDraftsRepository.createQueryBuilder('drafts').where('drafts.userId = :meId', { meId: me.id }).getCount()),
 	'notes/drafts/create': defineEndpoint({
-		tags: ['notes', 'drafts'], requireCredential: true, prohibitMoved: true, kind: 'write:account',
+		tags: ['notes', 'drafts'], requireCredential: true, prohibitMoved: true, kind: 'write:notes',
 		res: s.obj({ createdDraft: s.ref('NoteDraft') }),
 		errors: {
 			noSuchRenoteTarget: err('NO_SUCH_RENOTE_TARGET', 'No such renote target.', 'b5c90186-4ab0-49c8-9bba-a1f76c282ba4'),
@@ -112,7 +112,7 @@ export const notesInteractionsEndpoints = {
 		return { createdDraft: await ctx.noteDraftEntityService.pack(draft, me) };
 	}),
 	'notes/drafts/delete': defineEndpoint({
-		tags: ['notes', 'drafts'], requireCredential: true, prohibitMoved: true, kind: 'write:account',
+		tags: ['notes', 'drafts'], requireCredential: true, prohibitMoved: true, kind: 'write:notes',
 		errors: {
 			noSuchNoteDraft: err('NO_SUCH_NOTE_DRAFT', 'No such note draft.', '49cd6b9d-848e-41ee-b0b9-adaca711a6b1'),
 			accessDenied: err('ACCESS_DENIED', 'Access denied.', '56f35758-7dd5-468b-8439-5d6fb8ec9b8e'),
@@ -134,7 +134,7 @@ export const notesInteractionsEndpoints = {
 		return await ctx.noteDraftEntityService.packMany(await query.limit(ps.limit).getMany(), me);
 	}),
 	'notes/drafts/update': defineEndpoint({
-		tags: ['notes', 'drafts'], requireCredential: true, prohibitMoved: true, kind: 'write:account',
+		tags: ['notes', 'drafts'], requireCredential: true, prohibitMoved: true, kind: 'write:notes',
 		res: s.obj({ updatedDraft: s.ref('NoteDraft') }),
 		errors: {
 			noSuchRenoteTarget: err('NO_SUCH_RENOTE_TARGET', 'No such renote target.', 'b5c90186-4ab0-49c8-9bba-a1f76c282ba4'),

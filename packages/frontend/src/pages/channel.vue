@@ -170,7 +170,8 @@ function isDefinitiveChannelError(err: unknown): boolean {
 		|| code === 'AUTHENTICATION_FAILED'
 		|| code === 'CREDENTIAL_REQUIRED'
 		|| code === 'YOUR_ACCOUNT_SUSPENDED'
-		|| code === 'YOUR_ACCOUNT_DELETED';
+		|| code === 'YOUR_ACCOUNT_DELETED'
+		|| code === 'USER_IS_DELETED';
 }
 
 function fetchChannel(options?: { background?: boolean }): void {
