@@ -556,12 +556,20 @@ function onSent(sentMessage: NormalizedChatMessage) {
 	appendUnifiedMessage(sentMessage, false);
 }
 
+function replaceItemAt<T>(items: readonly T[], index: number, next: T): T[] {
+	return items.map((item, i) => (i === index ? next : item));
+}
+
+function removeItemAt<T>(items: readonly T[], index: number): T[] {
+	return items.filter((_, i) => i !== index);
+}
+
 function onMessageReacted(payload: { messageId: string; reaction: string }) {
 	const index = messages.value.findIndex(m => m.id === payload.messageId);
 	if (index === -1) return;
 	const target = messages.value[index]!;
 	if (target.transport !== 'federated') return;
-	messages.value = messages.value.with(index, applyUnifiedReactionUpdate(target, $i, payload.reaction, true));
+	messages.value = replaceItemAt(messages.value, index, applyUnifiedReactionUpdate(target, $i, payload.reaction, true));
 }
 
 function onMessageUnreacted(payload: { messageId: string; reaction: string }) {
@@ -569,7 +577,7 @@ function onMessageUnreacted(payload: { messageId: string; reaction: string }) {
 	if (index === -1) return;
 	const target = messages.value[index]!;
 	if (target.transport !== 'federated') return;
-	messages.value = messages.value.with(index, applyUnifiedReactionUpdate(target, $i, payload.reaction, false));
+	messages.value = replaceItemAt(messages.value, index, applyUnifiedReactionUpdate(target, $i, payload.reaction, false));
 }
 
 function onMessage(message: Misskey.entities.ChatMessageLite) {
@@ -589,7 +597,7 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 function onDeleted(id: string) {
 	const index = messages.value.findIndex(m => m.id === id);
 	if (index !== -1) {
-		messages.value = messages.value.toSpliced(index, 1);
+		messages.value = removeItemAt(messages.value, index);
 	}
 }
 
@@ -600,7 +608,7 @@ function onReact(ctx: Parameters<Misskey.Channels['chatUser']['events']['react']
 	const added = room.value == null
 		? { reaction: ctx.reaction, user: message.fromUserId === $i.id ? user.value! : $i }
 		: { reaction: ctx.reaction, user: ctx.user! };
-	messages.value = messages.value.with(index, {
+	messages.value = replaceItemAt(messages.value, index, {
 		...message,
 		reactions: [...message.reactions, added],
 	});
@@ -612,9 +620,9 @@ function onUnreact(ctx: Parameters<Misskey.Channels['chatUser']['events']['unrea
 	const message = messages.value[index];
 	const reactionIndex = message.reactions.findIndex(r => r.reaction === ctx.reaction && r.user.id === ctx.user!.id);
 	if (reactionIndex === -1) return;
-	messages.value = messages.value.with(index, {
+	messages.value = replaceItemAt(messages.value, index, {
 		...message,
-		reactions: message.reactions.toSpliced(reactionIndex, 1),
+		reactions: removeItemAt(message.reactions, reactionIndex),
 	});
 }
 

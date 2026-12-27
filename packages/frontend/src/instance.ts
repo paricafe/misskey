@@ -6,7 +6,23 @@
 import { reactive } from 'vue';
 import * as Misskey from 'misskey-js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { miLocalStorage } from '@/local-storage.js';
+import { isStorageQuotaError, miLocalStorage } from '@/local-storage.js';
+import type { Keys as LocalStorageKey } from '@/local-storage.js';
+
+function tryStoreLocal(key: LocalStorageKey, value: string): boolean {
+	if (typeof miLocalStorage.trySetItem === 'function') {
+		return miLocalStorage.trySetItem(key, value);
+	}
+	try {
+		miLocalStorage.setItem(key, value);
+		return true;
+	} catch (err) {
+		if (typeof isStorageQuotaError === 'function' && isStorageQuotaError(err)) {
+			return false;
+		}
+		throw err;
+	}
+}
 
 function parseMetaObject(raw: string | null): Misskey.entities.MetaDetailed | null {
 	if (!raw) return null;
@@ -48,13 +64,14 @@ if (providedMeta != null) {
 		(providedAt > 0 && providedAt > cachedHtmlGeneratedAt);
 
 	if (shouldAdoptProvidedMeta) {
-		miLocalStorage.setItem('instance', JSON.stringify(providedMeta));
-		const effectiveFetchedAt = providedAt > 0 ? Math.min(providedAt, Date.now()) : Date.now();
-		if (providedAt > 0) {
-			miLocalStorage.setItem('instanceHtmlGeneratedAt', providedAt.toString());
+		if (tryStoreLocal('instance', JSON.stringify(providedMeta))) {
+			const effectiveFetchedAt = providedAt > 0 ? Math.min(providedAt, Date.now()) : Date.now();
+			if (providedAt > 0) {
+				tryStoreLocal('instanceHtmlGeneratedAt', providedAt.toString());
+			}
+			tryStoreLocal('instanceApiFetchedAt', effectiveFetchedAt.toString());
+			miLocalStorage.removeItem('instanceCachedAt');
 		}
-		miLocalStorage.setItem('instanceApiFetchedAt', effectiveFetchedAt.toString());
-		miLocalStorage.removeItem('instanceCachedAt');
 		cachedMeta = providedMeta;
 	}
 }
@@ -92,9 +109,10 @@ export async function fetchInstance(
 		(instance[k as keyof typeof meta] as any) = v;
 	}
 
-	miLocalStorage.setItem('instance', JSON.stringify(instance));
-	miLocalStorage.setItem('instanceApiFetchedAt', Date.now().toString());
-	miLocalStorage.removeItem('instanceCachedAt');
+	if (tryStoreLocal('instance', JSON.stringify(instance))) {
+		tryStoreLocal('instanceApiFetchedAt', Date.now().toString());
+		miLocalStorage.removeItem('instanceCachedAt');
+	}
 
 	return instance;
 }

@@ -27,6 +27,7 @@ import {
 	BOOT_SHELL_ETAG_HEADER,
 	LEGACY_APP_SHELL_CACHE_KEY,
 	SW_BYPASS_SEARCH_PARAM,
+	hasPerRequestDynamicPreservedHeaders,
 	injectSwShellHitMarker,
 	isCleanRootNavigation,
 	isEligibleForAppShellFallback,
@@ -45,6 +46,7 @@ const NAVIGATION_RETRY_DELAY_MS = 350;
 const MAX_SW_BOOT_PREFETCH_SLOTS = 8;
 const VERSIONED_LOCALE_PATH_RE = /^\/assets\/locales\/[a-z]{2,3}(?:-[a-zA-Z0-9]+)*\.[^/]+\.json$/;
 let shellCacheGeneration = 0;
+let consecutiveHeaderReloads = 0;
 
 type SwBootPrefetchOutcome =
 	| { ok: true; bodyBuffer: ArrayBuffer; contentType: string; pariWire: string | null }
@@ -292,8 +294,9 @@ async function fetchTimedWithBody<T>(
 	}
 }
 
-function buildSwBypassReloadSuffix(): string {
-	return `<script>try{var u=new URL(window.location.href);u.searchParams.set("${SW_BYPASS_SEARCH_PARAM}","1");window.location.replace(u.toString());}catch(e){window.location.reload();}</script></body></html>`;
+function buildSwBypassReloadSuffix(recordSkewEvict = false): string {
+	const paramValue = recordSkewEvict ? 'evict' : '1';
+	return `<script>try{var u=new URL(window.location.href);u.searchParams.set("${SW_BYPASS_SEARCH_PARAM}","${paramValue}");window.location.replace(u.toString());}catch(e){window.location.reload();}</script></body></html>`;
 }
 
 function buildPlainReloadSuffix(): string {
@@ -372,6 +375,9 @@ async function writeCachedBootShell(
 	if (_DEV_ || expectedGen !== shellCacheGeneration) return false;
 	try {
 		const headers = pickPreservedAppShellHeaders(sourceHeaders);
+		if (hasPerRequestDynamicPreservedHeaders(headers)) {
+			return false;
+		}
 		if (etag && etag.trim().length > 0) {
 			headers[BOOT_SHELL_ETAG_HEADER] = etag.trim();
 		}
@@ -643,9 +649,17 @@ async function respondToNavigation(
 									}
 									triggerSwUpdateIfSkewed(activeCachedShell.version);
 									if (headersChanged) {
-										finishWithSuffix(persisted ? buildPlainReloadSuffix() : buildSwBypassReloadSuffix());
+										if (!persisted || consecutiveHeaderReloads >= 1 || hasPerRequestDynamicPreservedHeaders(mergedHeaders)) {
+											consecutiveHeaderReloads = 0;
+											await evictCachedAppShells();
+											finishWithSuffix(buildSwBypassReloadSuffix(true));
+											return;
+										}
+										consecutiveHeaderReloads += 1;
+										finishWithSuffix(buildPlainReloadSuffix());
 										return;
 									}
+									consecutiveHeaderReloads = 0;
 									finishWithSuffix(activeCachedSplit.suffix);
 									return;
 								}
@@ -662,16 +676,27 @@ async function respondToNavigation(
 										triggerSwUpdateIfSkewed(validation.version);
 										const freshSplit = splitStreamableBootShell(html);
 										if (freshSplit === null) {
-											finishWithSuffix(buildSwBypassReloadSuffix());
+											consecutiveHeaderReloads = 0;
+											await evictCachedAppShells();
+											finishWithSuffix(buildSwBypassReloadSuffix(true));
 										} else if (headersChanged) {
-											finishWithSuffix(persisted ? buildPlainReloadSuffix() : buildSwBypassReloadSuffix());
+											if (!persisted || consecutiveHeaderReloads >= 1 || hasPerRequestDynamicPreservedHeaders(freshHeaders)) {
+												consecutiveHeaderReloads = 0;
+												await evictCachedAppShells();
+												finishWithSuffix(buildSwBypassReloadSuffix(true));
+											} else {
+												consecutiveHeaderReloads += 1;
+												finishWithSuffix(buildPlainReloadSuffix());
+											}
 										} else {
+											consecutiveHeaderReloads = 0;
 											finishWithSuffix(freshSplit.suffix);
 										}
 										return;
 									}
+									consecutiveHeaderReloads = 0;
 									await evictCachedAppShells();
-									finishWithSuffix(buildSwBypassReloadSuffix());
+									finishWithSuffix(buildSwBypassReloadSuffix(true));
 									return;
 								}
 								if (isTransientProxyStatus(response.status)) {

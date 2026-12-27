@@ -40,7 +40,7 @@ const props = withDefaults(defineProps<{
 });
 
 const events = computed(() => {
-	return props.events.toSorted((a, b) => b.timestamp - a.timestamp);
+	return [...props.events].sort((a, b) => b.timestamp - a.timestamp);
 });
 
 function getDateText(dateInstance: Date) {

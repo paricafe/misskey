@@ -147,7 +147,7 @@ const revisions = computed<HistoryRevisionView[]>(() => {
 		emojiUrls: current.emojis,
 		poll: current.poll ?? null,
 	};
-	return [...past, latest].toReversed();
+	return [...past, latest].reverse();
 });
 
 async function fetchHistory() {

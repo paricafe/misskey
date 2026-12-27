@@ -136,7 +136,7 @@ function makeQb(rows: MiNote[], captured: { sqls: string[]; excludedDm: boolean;
 	return qb;
 }
 
-function makePacked(note: MiNote) {
+function makePacked(note: MiNote): Record<string, any> {
 	return {
 		id: note.id,
 		createdAt: '2026-12-24T00:00:00.000Z',

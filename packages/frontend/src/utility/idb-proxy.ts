@@ -12,19 +12,37 @@ import {
 import { miLocalStorage } from '@/local-storage.js';
 
 const PREFIX = 'idbfallback::';
+const IDB_RETRY_COOLDOWN_MS = 30_000;
+export const MAX_IDB_FALLBACK_BYTES = 128 * 1024;
 
 const hasIndexedDbApi = typeof window !== 'undefined' ? !!(window.indexedDB && typeof window.indexedDB.open === 'function') : true;
-let idbAvailable = hasIndexedDbApi;
+let idbDisabledUntil = hasIndexedDbApi ? 0 : Number.POSITIVE_INFINITY;
+let loggedIdbFallback = !hasIndexedDbApi;
 const writtenFallbackKeys = new Set<string>();
+const memoryOnlyKeys = new Set<string>();
 const memoryCache = new Map<string, unknown>();
 const inFlightReads = new Map<string, Promise<unknown>>();
 
-if (!idbAvailable) {
+if (!hasIndexedDbApi) {
 	console.error('indexedDB is unavailable. It will use localStorage.');
 }
 
 function isQuotaError(err: unknown): boolean {
-	return typeof err === 'object' && err !== null && 'name' in err && (err as { name?: unknown }).name === 'QuotaExceededError';
+	if (typeof err !== 'object' || err === null) return false;
+	const rec = err as { name?: unknown; code?: unknown; message?: unknown };
+	if (rec.name === 'QuotaExceededError' || rec.name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
+	if (rec.code === 22 || rec.code === 1014) return true;
+	return typeof rec.message === 'string' && /quota/i.test(rec.message);
+}
+
+function readFallbackJson(fallbackKey: `idbfallback::${string}`): { found: boolean; value: unknown } {
+	const raw = miLocalStorage.getItem(fallbackKey);
+	if (raw === null) return { found: false, value: undefined };
+	return { found: true, value: JSON.parse(raw) };
+}
+
+function isIdbActive(): boolean {
+	return hasIndexedDbApi && Date.now() >= idbDisabledUntil;
 }
 
 function handleIdbError(err: unknown): void {
@@ -32,11 +50,23 @@ function handleIdbError(err: unknown): void {
 		console.error('idb quota error', err);
 		return;
 	}
-	if (idbAvailable) {
+	idbDisabledUntil = Date.now() + IDB_RETRY_COOLDOWN_MS;
+	if (!loggedIdbFallback) {
+		loggedIdbFallback = true;
 		console.error('idb error', err);
 		console.error('indexedDB is unavailable. It will use localStorage.');
-		idbAvailable = false;
 	}
+}
+
+function getUtf8ByteLength(raw: string): number {
+	if (typeof TextEncoder !== 'undefined') {
+		return new TextEncoder().encode(raw).byteLength;
+	}
+	return raw.length * 2;
+}
+
+function isRegenerableCacheKey(key: string): boolean {
+	return key === 'emojis' || key.startsWith('pizzax::base::cache::');
 }
 
 export async function get(key: string) {
@@ -50,26 +80,26 @@ export async function get(key: string) {
 
 	const readPromise = (async () => {
 		const fallbackKey = `${PREFIX}${key}` as const;
-		if (miLocalStorage.getItem(fallbackKey) !== null) {
-			const val = miLocalStorage.getItemAsJson(fallbackKey);
-			memoryCache.set(key, val);
-			return val;
+		const initialFallback = readFallbackJson(fallbackKey);
+		if (initialFallback.found) {
+			memoryCache.set(key, initialFallback.value);
+			return initialFallback.value;
 		}
-		if (idbAvailable) {
+		if (isIdbActive()) {
 			try {
 				const val = await iget(key);
+				idbDisabledUntil = 0;
 				memoryCache.set(key, val);
 				return val;
 			} catch (err) {
 				handleIdbError(err);
 			}
 		}
-		const hasFallback = miLocalStorage.getItem(fallbackKey) !== null;
-		const fallbackVal = miLocalStorage.getItemAsJson(fallbackKey);
-		if (hasFallback) {
-			memoryCache.set(key, fallbackVal);
+		const fallback = readFallbackJson(fallbackKey);
+		if (fallback.found) {
+			memoryCache.set(key, fallback.value);
 		}
-		return fallbackVal;
+		return fallback.value;
 	})().finally(() => {
 		inFlightReads.delete(key);
 	});
@@ -78,14 +108,28 @@ export async function get(key: string) {
 	return readPromise;
 }
 
-export async function set(key: string, val: any) {
+export async function set(key: string, val: any): Promise<void> {
 	const fallbackKey = `${PREFIX}${key}` as const;
 	let shouldClearStaleIdb = false;
 	memoryCache.delete(key);
 	inFlightReads.delete(key);
-	if (idbAvailable) {
+	if ((key === 'emojisEtag' || key === 'lastEmojisFetchedAt') && memoryOnlyKeys.has('emojis')) {
+		writtenFallbackKeys.delete(fallbackKey);
+		miLocalStorage.removeItem(fallbackKey);
+		if (hasIndexedDbApi) {
+			try {
+				await idel(key);
+			} catch {
+			}
+		}
+		memoryCache.set(key, val);
+		return;
+	}
+	if (isIdbActive()) {
 		try {
 			await iset(key, val);
+			idbDisabledUntil = 0;
+			memoryOnlyKeys.delete(key);
 			writtenFallbackKeys.delete(fallbackKey);
 			miLocalStorage.removeItem(fallbackKey);
 			memoryCache.set(key, val);
@@ -95,7 +139,40 @@ export async function set(key: string, val: any) {
 			shouldClearStaleIdb = hasIndexedDbApi && isQuotaError(err);
 		}
 	}
-	miLocalStorage.setItemAsJson(fallbackKey, val);
+	const serialized = JSON.stringify(val);
+	if (isRegenerableCacheKey(key) && (serialized === undefined || getUtf8ByteLength(serialized) > MAX_IDB_FALLBACK_BYTES)) {
+		memoryOnlyKeys.add(key);
+		writtenFallbackKeys.delete(fallbackKey);
+		miLocalStorage.removeItem(fallbackKey);
+		memoryCache.set(key, val);
+		if (shouldClearStaleIdb) {
+			try {
+				await idel(key);
+			} catch {
+			}
+		}
+		if (key === 'emojis') {
+			memoryCache.delete('emojisEtag');
+			memoryCache.delete('lastEmojisFetchedAt');
+			writtenFallbackKeys.delete(`${PREFIX}emojisEtag`);
+			writtenFallbackKeys.delete(`${PREFIX}lastEmojisFetchedAt`);
+			miLocalStorage.removeItem(`${PREFIX}emojisEtag`);
+			miLocalStorage.removeItem(`${PREFIX}lastEmojisFetchedAt`);
+			if (hasIndexedDbApi) {
+				try {
+					await idel('emojisEtag');
+				} catch {
+				}
+				try {
+					await idel('lastEmojisFetchedAt');
+				} catch {
+				}
+			}
+		}
+		return;
+	}
+	memoryOnlyKeys.delete(key);
+	miLocalStorage.setItem(fallbackKey, serialized ?? 'null');
 	writtenFallbackKeys.add(fallbackKey);
 	memoryCache.set(key, val);
 	if (shouldClearStaleIdb) {
@@ -107,6 +184,7 @@ export async function set(key: string, val: any) {
 }
 
 export async function del(key: string) {
+	memoryOnlyKeys.delete(key);
 	memoryCache.delete(key);
 	inFlightReads.delete(key);
 	if (hasIndexedDbApi) {
@@ -121,6 +199,7 @@ export async function del(key: string) {
 }
 
 export async function clear() {
+	memoryOnlyKeys.clear();
 	memoryCache.clear();
 	inFlightReads.clear();
 	if (hasIndexedDbApi) {

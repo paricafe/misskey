@@ -975,6 +975,62 @@ describe('SW network-first boot shell helpers', () => {
 		});
 		const rollbackHtml = await (await rollbackResp).text();
 		await Promise.all(rollbackWaits);
-		expect(rollbackHtml).toContain('__mk_sw_bypass');
+		expect(rollbackHtml).toContain('u.searchParams.set("__mk_sw_bypass","evict")');
+		expect(harness.postMessage).not.toHaveBeenCalled();
+
+		fakeFetch.mockResolvedValueOnce(new Response(streamableShellHtml('2026.5.0'), {
+			status: 200,
+			headers: {
+				'content-type': 'text/html; charset=utf-8',
+				'etag': '"stream-v5"',
+				'content-security-policy': "default-src 'self'",
+			},
+		}));
+		const reseedWaits: Promise<unknown>[] = [];
+		let reseedResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { reseedResp = p; },
+			waitUntil: (p: Promise<unknown>) => reseedWaits.push(p),
+		});
+		await (await reseedResp).text();
+		await Promise.all(reseedWaits);
+
+		fakeFetch.mockResolvedValueOnce(new Response(null, {
+			status: 304,
+			headers: {
+				'etag': '"stream-v5"',
+				'referrer-policy': 'no-referrer',
+			},
+		}));
+		const osc1Waits: Promise<unknown>[] = [];
+		let osc1Resp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { osc1Resp = p; },
+			waitUntil: (p: Promise<unknown>) => osc1Waits.push(p),
+		});
+		const osc1Html = await (await osc1Resp).text();
+		await Promise.all(osc1Waits);
+		expect(osc1Html).toContain('window.location.replace(window.location.href)');
+
+		fakeFetch.mockResolvedValueOnce(new Response(null, {
+			status: 304,
+			headers: {
+				'etag': '"stream-v5"',
+				'referrer-policy': 'origin',
+			},
+		}));
+		const osc2Waits: Promise<unknown>[] = [];
+		let osc2Resp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { osc2Resp = p; },
+			waitUntil: (p: Promise<unknown>) => osc2Waits.push(p),
+		});
+		const osc2Html = await (await osc2Resp).text();
+		await Promise.all(osc2Waits);
+		expect(osc2Html).toContain('__mk_sw_bypass');
+		expect(cacheBuckets.has(BOOT_SHELL_CACHE_NAME)).toBe(false);
 	});
 });

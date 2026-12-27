@@ -225,7 +225,7 @@ function cancelPendingRemoteSearch() {
 
 function completeMfmParam(param: string) {
 	if (props.type !== 'mfmParam') throw new Error('Invalid type');
-	complete('mfmParam', props.q.params.toSpliced(-1, 1, param).join(','));
+	complete('mfmParam', [...props.q.params.slice(0, -1), param].join(','));
 }
 
 function complete<T extends keyof CompleteInfo>(type: T, value: CompleteInfo[T]['payload']) {

@@ -371,7 +371,7 @@ function flushNotifications() {
 		hasNotificationOverflowGap = true;
 	}
 	if (isTop() && !isPausingUpdate) {
-		paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
+		paginator.unshiftItems(batch.length === 1 ? batch : [...batch].reverse());
 		persistWidgetSnapshot();
 		if (hasNotificationOverflowGap) {
 			hasNotificationOverflowGap = false;

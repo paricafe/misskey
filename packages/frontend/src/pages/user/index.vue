@@ -204,15 +204,15 @@ function fetchUser(options?: { background?: boolean }): void {
 	}
 
 	fetchUserPending = true;
-	Promise.all([
-		fetchClassicUserDetailWithIntent({
-			username,
-			host: normalizedHost,
-			notesLimit: needSeedFeeds ? 10 : 0,
-			filesLimit: wantDesktopFiles ? 10 : 0,
-		}),
-		needSeedFeeds ? homeChunkPromise : Promise.resolve(),
-	]).then(([res]) => {
+	fetchClassicUserDetailWithIntent({
+		username,
+		host: normalizedHost,
+		notesLimit: needSeedFeeds ? 10 : 0,
+		filesLimit: wantDesktopFiles ? 10 : 0,
+	}).then(async res => {
+		if (needSeedFeeds) {
+			await homeChunkPromise;
+		}
 		if (token !== fetchUserToken) return;
 		setCachedUserDetailed(res.user);
 		if (res.notes.length > 0) ingestClassicUsersFromPayload(res.notes);

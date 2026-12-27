@@ -161,7 +161,7 @@ function execSearch(value: string) {
 				id: item.id,
 				path: path ?? '/',
 				label: item.label,
-				parentLabels: parentLabels.toReversed(),
+				parentLabels: [...parentLabels].reverse(),
 				icon,
 				isRoot: item.parentId == null,
 			});

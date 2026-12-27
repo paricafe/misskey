@@ -72,6 +72,8 @@ afterEach(() => {
 	sessionStorage.clear();
 	delete (window as Window & { __MISSKEY_BOOT_CSS_READY__?: unknown }).__MISSKEY_BOOT_CSS_READY__;
 	delete (window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: unknown }).__MISSKEY_DISARM_BOOT_WATCHDOG__;
+	delete (window as Window & { __MISSKEY_APP_MOUNTED__?: unknown }).__MISSKEY_APP_MOUNTED__;
+	delete (window as Window & { __PARI_TELEMETRY_ROLL__?: unknown }).__PARI_TELEMETRY_ROLL__;
 	delete (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: unknown }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__;
 	delete (window as Window & { __MISSKEY_SW_AUTO_UPGRADING__?: unknown }).__MISSKEY_SW_AUTO_UPGRADING__;
 	delete (window as Window & { __MISSKEY_ON_SW_AUTO_UPGRADE__?: unknown }).__MISSKEY_ON_SW_AUTO_UPGRADE__;
@@ -467,5 +469,138 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		expect(document.documentElement.dataset.ui).toBeUndefined();
 		expect(document.documentElement.dataset.pakkiContrast).toBeUndefined();
 		expect(document.documentElement.dataset.pakkiFont).toBeUndefined();
+	});
+
+	test('recovers transient stylesheet load failure via one-shot fetch retry before customCss', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.endsWith('/api/meta')) {
+				return new Response(JSON.stringify({ version: '2026.12.0-pari.36' }), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' },
+				});
+			}
+			if (url.includes('/vite/assets/transient.css?retry=')) {
+				return new Response('.recovered { display: grid; }', {
+					status: 200,
+					headers: { 'Content-Type': 'text/css; charset=utf-8' },
+				});
+			}
+			return new Response('not found', { status: 404 });
+		});
+
+		runBootLoader({
+			readyState: 'complete',
+			clientCss: ['assets/transient.css'],
+			customCss: 'body { color: teal; }',
+		});
+
+		const link = document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]');
+		expect(link).not.toBeNull();
+		link!.dispatchEvent(new Event('error'));
+
+		const result = await (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<{ ok: boolean; timedOut: boolean; failedUrls: string[] }> }).__MISSKEY_BOOT_CSS_READY__;
+		expect(result).toEqual({ ok: true, timedOut: false, failedUrls: [] });
+		expect(document.body.textContent).not.toContain('CSS_LOAD');
+		const customStyle = document.head.querySelector('style[data-misskey-custom-css="true"]');
+		const retryStyle = document.head.querySelector('style[data-misskey-boot-css-retry="/vite/assets/transient.css"]');
+		expect(customStyle).not.toBeNull();
+		expect(retryStyle?.textContent).toContain('.recovered');
+		expect(retryStyle!.compareDocumentPosition(customStyle!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	test('does not overwrite already-mounted app DOM when a late stylesheet error arrives after 8s fallback mount', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ version: '2026.12.0-pari.99' }), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+		const replaceSpy = vi.fn();
+		const reloadSpy = vi.fn();
+		const prevLocation = window.location;
+		Object.defineProperty(window, 'location', {
+			value: {
+				...prevLocation,
+				href: 'https://example.com/?__mk_sw_bypass=evict',
+				pathname: '/',
+				search: '?__mk_sw_bypass=evict',
+				hash: '',
+				replace: replaceSpy,
+				reload: reloadSpy,
+			},
+			configurable: true,
+		});
+
+		const origCreateElement = document.createElement.bind(document);
+		const createdLinks: HTMLElement[] = [];
+		vi.spyOn(document, 'createElement').mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+			if (tagName.toLowerCase() === 'link') {
+				const stub = origCreateElement('meta', options) as unknown as HTMLLinkElement;
+				Object.defineProperty(stub, 'rel', {
+					get() { return stub.getAttribute('rel') ?? ''; },
+					set(v: string) { stub.setAttribute('rel', v); },
+					configurable: true,
+				});
+				Object.defineProperty(stub, 'href', {
+					get() { return stub.getAttribute('href') ?? ''; },
+					set(v: string) { stub.setAttribute('href', v); },
+					configurable: true,
+				});
+				Object.defineProperty(stub, 'sheet', { value: null, configurable: true });
+				createdLinks.push(stub);
+				return stub;
+			}
+			return origCreateElement(tagName, options);
+		}) as typeof document.createElement);
+
+		try {
+			runBootLoader({ readyState: 'complete', clientCss: ['assets/late.css'] });
+			expect(sessionStorage.getItem('pari:telemetry:pending_sw_shell_skew_evict')).toBe('1');
+			await vi.advanceTimersByTimeAsync(8000);
+			const timedOutResult = await (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<{ ok: boolean; timedOut: boolean }> }).__MISSKEY_BOOT_CSS_READY__;
+			expect(timedOutResult).toEqual({ ok: true, timedOut: true, failedUrls: [] });
+
+			document.body.innerHTML = '<div id="misskey_app"><main>Live Timeline</main></div>';
+			(window as Window & { __MISSKEY_APP_MOUNTED__?: boolean }).__MISSKEY_APP_MOUNTED__ = true;
+
+			const stylesheetLink = createdLinks.find((el) => el.getAttribute('rel') === 'stylesheet');
+			stylesheetLink!.dispatchEvent(new Event('error'));
+			await vi.advanceTimersByTimeAsync(100);
+
+			expect(replaceSpy).not.toHaveBeenCalled();
+			expect(reloadSpy).not.toHaveBeenCalled();
+			expect(document.body.textContent).toContain('Live Timeline');
+			expect(document.body.textContent).not.toContain('CSS_LOAD');
+		} finally {
+			Object.defineProperty(window, 'location', { value: prevLocation, configurable: true });
+			vi.useRealTimers();
+		}
+	});
+
+	test('respects clientTelemetrySampleRate=0 in pre-mount boot beacons unless debug flag is enabled', async () => {
+		vi.useFakeTimers();
+		const sendBeacon = vi.fn(() => true);
+		Object.defineProperty(window.navigator, 'sendBeacon', { value: sendBeacon, configurable: true });
+		Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		try {
+			document.head.innerHTML = `<script type="application/json" id="misskey_meta">${JSON.stringify({ clientTelemetrySampleRate: 0 })}</script>`;
+			runBootLoader({ readyState: 'interactive', clientCss: [] });
+			window.onerror?.('boom while unsampled');
+			await vi.advanceTimersByTimeAsync(16_000);
+			expect(sendBeacon).toHaveBeenCalledTimes(0);
+
+			localStorage.setItem('pari:telemetry:debug', '1');
+			runBootLoader({ readyState: 'interactive', clientCss: [] });
+			window.onerror?.('boom with debug');
+			expect(sendBeacon).toHaveBeenCalledTimes(1);
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { sendBeacon?: unknown }, 'sendBeacon');
+			vi.useRealTimers();
+		}
 	});
 });

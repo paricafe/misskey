@@ -605,4 +605,91 @@ describe('HtmlTemplateService', () => {
 			await fastify.close();
 		}
 	});
+
+	test('keeps strong ETag byte-identical across cluster workers and TTL rechecks, advances monotonically on A->B->A reverts, and reconverges after Redis recovery', async () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date('2026-12-27T00:00:00.000Z'));
+			const { rootDir } = await createFixture();
+			const config = {
+				rootDir,
+				version: '2026.12.0',
+				url: 'https://example.com',
+				host: 'example.com',
+				frontendManifestExists: true,
+				frontendEmbedManifestExists: true,
+				pakkiManifestExists: true,
+			};
+			const meta = {
+				name: 'Cluster Stable',
+				federation: 'all',
+			};
+			const redisStore = new Map<string, string>();
+			let redisOutage = false;
+			const fakeRedis = {
+				set: vi.fn(async (key: string, val: string) => {
+					if (redisOutage) throw new Error('redis down');
+					redisStore.set(key, val);
+					return 'OK';
+				}),
+				get: vi.fn(async (key: string) => {
+					if (redisOutage) throw new Error('redis down');
+					return redisStore.get(key) ?? null;
+				}),
+			};
+
+			const workerA = new HtmlTemplateService(
+				config as never,
+				meta as never,
+				{ packDetailed: vi.fn().mockImplementation(async () => ({ version: '2026.12.0', name: meta.name })) } as never,
+				undefined,
+				fakeRedis as never,
+			);
+			const workerB = new HtmlTemplateService(
+				config as never,
+				meta as never,
+				{ packDetailed: vi.fn().mockImplementation(async () => ({ version: '2026.12.0', name: meta.name })) } as never,
+				undefined,
+				fakeRedis as never,
+			);
+
+			const shellA1 = await workerA.getCachedBaseShell();
+			vi.advanceTimersByTime(50);
+			const shellB1 = await workerB.getCachedBaseShell();
+			expect(shellB1.etag).toBe(shellA1.etag);
+			expect(shellB1.generatedAt).toBe(shellA1.generatedAt);
+			expect(shellB1.html).toBe(shellA1.html);
+
+			meta.name = 'Cluster Promo';
+			workerA.invalidateBaseShellCache();
+			workerB.invalidateBaseShellCache();
+			const shellPromo = await workerA.getCachedBaseShell();
+			expect(shellPromo.generatedAt).toBeGreaterThan(shellA1.generatedAt);
+			expect(shellPromo.etag).not.toBe(shellA1.etag);
+
+			meta.name = 'Cluster Stable';
+			workerA.invalidateBaseShellCache();
+			workerB.invalidateBaseShellCache();
+			const shellReverted = await workerB.getCachedBaseShell();
+			expect(shellReverted.generatedAt).toBeGreaterThan(shellPromo.generatedAt);
+			expect(shellReverted.etag).not.toBe(shellPromo.etag);
+
+			redisStore.clear();
+			redisOutage = true;
+			vi.advanceTimersByTime(6 * 60 * 1000);
+			const shellAOutage = await workerA.getCachedBaseShell();
+			redisOutage = false;
+			vi.advanceTimersByTime(100);
+			const shellBAfterExpiry = await workerB.getCachedBaseShell();
+			expect(shellBAfterExpiry.generatedAt).not.toBe(shellAOutage.generatedAt);
+
+			vi.advanceTimersByTime(6 * 60 * 1000);
+			const shellAReconverged = await workerA.getCachedBaseShell();
+			expect(shellAReconverged.generatedAt).toBe(shellBAfterExpiry.generatedAt);
+			expect(shellAReconverged.etag).toBe(shellBAfterExpiry.etag);
+			expect(shellAReconverged.html).toBe(shellBAfterExpiry.html);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

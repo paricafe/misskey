@@ -11,11 +11,27 @@ import { version } from '@@/js/config.js';
 import { getBuiltinThemes, themeProps, compile } from '@@/js/theme.js';
 import type { Theme, CompiledTheme } from '@@/js/theme.js';
 import { deepClone } from '@/utility/clone.js';
-import { miLocalStorage } from '@/local-storage.js';
+import { isStorageQuotaError, miLocalStorage } from '@/local-storage.js';
+import type { Keys as LocalStorageKey } from '@/local-storage.js';
 import { $i } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { prefer } from '@/preferences.js';
+
+function tryStoreThemeCache(key: LocalStorageKey, value: string): boolean {
+	if (typeof miLocalStorage.trySetItem === 'function') {
+		return miLocalStorage.trySetItem(key, value);
+	}
+	try {
+		miLocalStorage.setItem(key, value);
+		return true;
+	} catch (err) {
+		if (typeof isStorageQuotaError === 'function' && isStorageQuotaError(err)) {
+			return false;
+		}
+		throw err;
+	}
+}
 
 type ThemeManagerEvents = {
 	'themeChanging': () => void;
@@ -93,7 +109,7 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		const compiled = theme.id === this._theme?.id && this._compiledTheme != null
 			? this._compiledTheme
 			: this.compile(theme);
-		miLocalStorage.setItem(storageKey, JSON.stringify(compiled));
+		tryStoreThemeCache(storageKey, JSON.stringify(compiled));
 	}
 
 	private compile(theme: Theme) {
@@ -197,12 +213,12 @@ export const isPreviewMode = ref(false);
 themeManager.on('requestUpdateThemeCache', (theme, props) => {
 	const scheme = theme.base === 'dark' ? 'dark' : 'light';
 	const serialized = JSON.stringify(props);
-	miLocalStorage.setItem('theme', serialized);
-	miLocalStorage.setItem(scheme === 'dark' ? 'themes:bootDark' : 'themes:bootLight', serialized);
-	miLocalStorage.setItem('themeId', theme.id);
-	miLocalStorage.setItem('themeCachedVersion', version);
-	miLocalStorage.setItem('colorScheme', scheme);
-	miLocalStorage.setItem('darkMode', scheme === 'dark' ? 'true' : 'false');
+	tryStoreThemeCache('theme', serialized);
+	tryStoreThemeCache(scheme === 'dark' ? 'themes:bootDark' : 'themes:bootLight', serialized);
+	tryStoreThemeCache('themeId', theme.id);
+	tryStoreThemeCache('themeCachedVersion', version);
+	tryStoreThemeCache('colorScheme', scheme);
+	tryStoreThemeCache('darkMode', scheme === 'dark' ? 'true' : 'false');
 });
 
 themeManager.on('previewStateChanged', (preview) => {

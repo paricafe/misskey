@@ -9,6 +9,7 @@ import { signout } from '@/signout.js';
 const mocks = vi.hoisted(() => ({
 	backup: vi.fn(),
 	clear: vi.fn(),
+	del: vi.fn(),
 	reload: vi.fn(),
 	state: { enablePreferencesAutoCloudBackup: true },
 }));
@@ -17,7 +18,7 @@ vi.mock('@/preferences/utility.js', () => ({ cloudBackup: mocks.backup }));
 vi.mock('@/store.js', () => ({ store: { s: mocks.state } }));
 vi.mock('@/os.js', () => ({ waiting: vi.fn() }));
 vi.mock('@/utility/unison-reload.js', () => ({ unisonReload: mocks.reload }));
-vi.mock('@/utility/idb-proxy.js', () => ({ clear: mocks.clear }));
+vi.mock('@/utility/idb-proxy.js', () => ({ clear: mocks.clear, del: mocks.del }));
 vi.mock('@/i.js', () => ({ $i: { id: 'alice', token: 'secret' } }));
 
 beforeEach(() => {
@@ -25,6 +26,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.backup.mockReset().mockResolvedValue(undefined);
 	mocks.clear.mockResolvedValue(undefined);
+	mocks.del.mockResolvedValue(undefined);
 	mocks.state.enablePreferencesAutoCloudBackup = true;
 	localStorage.setItem('account', 'secret');
 	vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -233,7 +233,7 @@ export function usePakkiDriveState(options: UsePakkiDriveStateOptions) {
 				files,
 			});
 			if (seq !== initSeqRef.current) return;
-			setFiles((prev) => (isOldest ? dedupePrepend(prev, safe.toReversed()) : dedupeAppend(prev, safe)));
+			setFiles((prev) => (isOldest ? dedupePrepend(prev, [...safe].reverse()) : dedupeAppend(prev, safe)));
 			setCanFetchMoreFiles(more);
 		} catch {
 			// Ignore pagination fetch failure so UI stays interactive

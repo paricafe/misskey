@@ -47,6 +47,7 @@ const FLUSH_INTERVAL_MS = 60_000;
 const ACTION_CORRELATION_WINDOW_MS = 1_500;
 const PENDING_PWA_HANDOFF_KEY = 'pari:telemetry:pending_pwa_handoff';
 export const PENDING_PRELOAD_RECOVERY_KEY = 'pari:telemetry:pending_preload_recovery';
+const PENDING_SW_SHELL_SKEW_EVICT_KEY = 'pari:telemetry:pending_sw_shell_skew_evict';
 export const SW_SHELL_HIT_META_NAME = 'mk-sw-shell';
 
 const buffer = new TelemetryBuffer();
@@ -209,10 +210,29 @@ function consumePendingPreloadRecovery(shouldRecord: boolean): void {
 	}
 }
 
+function consumePendingSwShellSkewEvict(shouldRecord: boolean): void {
+	try {
+		if (typeof window === 'undefined' || typeof window.sessionStorage === 'undefined') return;
+		const raw = window.sessionStorage.getItem(PENDING_SW_SHELL_SKEW_EVICT_KEY);
+		if (!raw) return;
+		window.sessionStorage.removeItem(PENDING_SW_SHELL_SKEW_EVICT_KEY);
+		if (!shouldRecord) return;
+		const parsed = Number.parseInt(raw, 10);
+		if (!Number.isFinite(parsed) || parsed <= 0) return;
+		buffer.recordCounter('sw_shell_skew_evict', 'global', Math.min(20, parsed));
+	} catch {
+	}
+}
+
 export function markBootPhase(phase: BootPhase): void {
 	if (bootMarks.has(phase)) return;
 	if (phase === 'app_mount' && typeof window !== 'undefined') {
-		(window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: () => void }).__MISSKEY_DISARM_BOOT_WATCHDOG__?.();
+		const win = window as Window & {
+			__MISSKEY_DISARM_BOOT_WATCHDOG__?: () => void;
+			__MISSKEY_APP_MOUNTED__?: boolean;
+		};
+		win.__MISSKEY_APP_MOUNTED__ = true;
+		win.__MISSKEY_DISARM_BOOT_WATCHDOG__?.();
 	}
 	const t = nowMs();
 	bootMarks.set(phase, t);
@@ -241,16 +261,24 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		? Math.min(1, Math.max(0, opts.sampleRate))
 		: 1.0;
 
-	enabled = rate >= 1.0 ? true : (rate > 0 && Math.random() < rate);
+	const bootRoll = typeof window !== 'undefined'
+		? (window as Window & { __PARI_TELEMETRY_ROLL__?: unknown }).__PARI_TELEMETRY_ROLL__
+		: undefined;
+	const roll = typeof bootRoll === 'number' && Number.isFinite(bootRoll) && bootRoll >= 0 && bootRoll < 1
+		? bootRoll
+		: Math.random();
+	enabled = rate >= 1.0 ? true : (rate > 0 && roll < rate);
 	if (!enabled) {
 		buffer.clear();
 		consumePendingPwaHandoff(false);
 		consumePendingPreloadRecovery(false);
+		consumePendingSwShellSkewEvict(false);
 		return disposeExperienceTelemetry;
 	}
 
 	consumePendingPwaHandoff(true);
 	consumePendingPreloadRecovery(true);
+	consumePendingSwShellSkewEvict(true);
 	if (
 		initialVisibilityVisible
 		&& typeof window !== 'undefined'

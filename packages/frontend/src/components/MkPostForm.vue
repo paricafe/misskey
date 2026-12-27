@@ -182,6 +182,12 @@ import { getAccounts, getAccountMenu } from '@/accounts.js';
 import { deepClone } from '@/utility/clone.js';
 import MkRippleEffect from '@/components/MkRippleEffect.vue';
 import { miLocalStorage } from '@/local-storage.js';
+import {
+	deleteLocalDraft,
+	readLocalDraft,
+	saveLocalDraft,
+	saveRecentHashtags,
+} from '@/utility/post-form-draft-storage.js';
 import { claimAchievement } from '@/utility/achievements.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { mfmFunctionPicker } from '@/utility/mfm-function-picker.js';
@@ -1155,27 +1161,9 @@ function onDrop(ev: DragEvent): void {
 	}
 }
 
-type StoredDrafts = {
-	[key: string]: {
-		updatedAt: string;
-		data: {
-			text: string;
-			useCw: boolean;
-			cw: string | null;
-			visibility: 'public' | 'home' | 'followers' | 'specified';
-			localOnly: boolean;
-			files: Misskey.entities.DriveFile[];
-			poll: PollEditorModelValue | null;
-			visibleUserIds?: string[];
-			quoteId: string | null;
-			reactionAcceptance: 'likeOnly' | 'likeOnlyForRemote' | 'nonSensitiveOnly' | 'nonSensitiveOnlyForLocalLikeOnlyForRemote' | null;
-			scheduledAt: number | null;
-		};
-	};
-};
-
 const DRAFT_SAVE_DEBOUNCE_MS = 300;
 let draftSaveTimer: number | null = null;
+let draftQuotaNotified = false;
 
 function cancelScheduledDraftSave() {
 	if (draftSaveTimer != null) {
@@ -1203,37 +1191,33 @@ function flushDraftSave() {
 function saveDraft() {
 	if (props.instant || props.mock || props.updateMode) return;
 
-	const draftsData = JSON.parse(miLocalStorage.getItem('drafts') ?? '{}') as StoredDrafts;
-
-	draftsData[draftKey.value] = {
-		updatedAt: new Date().toISOString(),
-		data: {
-			text: text.value,
-			useCw: useCw.value,
-			cw: cw.value,
-			visibility: visibility.value,
-			localOnly: localOnly.value,
-			files: files.value,
-			poll: poll.value,
-			...( visibleUsers.value.length > 0 ? { visibleUserIds: visibleUsers.value.map(x => x.id) } : {}),
-			quoteId: quoteId.value,
-			reactionAcceptance: reactionAcceptance.value,
-			scheduledAt: scheduledAt.value,
-		},
-	};
-
-	miLocalStorage.setItem('drafts', JSON.stringify(draftsData));
+	const result = saveLocalDraft(draftKey.value, {
+		text: text.value,
+		useCw: useCw.value,
+		cw: cw.value,
+		visibility: visibility.value,
+		localOnly: localOnly.value,
+		files: files.value,
+		poll: poll.value,
+		...(visibleUsers.value.length > 0 ? { visibleUserIds: visibleUsers.value.map(x => x.id) } : {}),
+		quoteId: quoteId.value,
+		reactionAcceptance: reactionAcceptance.value,
+		scheduledAt: scheduledAt.value,
+	});
+	if (result.ok) {
+		draftQuotaNotified = false;
+	} else if (result.quotaExceeded && !draftQuotaNotified) {
+		draftQuotaNotified = true;
+		os.toast(i18n.ts._drafts.cannotCreateDraftAnymore);
+	}
 }
 
 function deleteDraft() {
 	cancelScheduledDraftSave();
 	if (props.updateMode) return;
 
-	const draftsData = JSON.parse(miLocalStorage.getItem('drafts') ?? '{}') as StoredDrafts;
-
-	delete draftsData[draftKey.value];
-
-	miLocalStorage.setItem('drafts', JSON.stringify(draftsData));
+	deleteLocalDraft(draftKey.value);
+	draftQuotaNotified = false;
 }
 
 async function saveServerDraft(options: {
@@ -1489,8 +1473,7 @@ async function post(ev?: PointerEvent) {
 			emit('posted');
 			if (postData.text && postData.text !== '') {
 				const hashtags_ = mfm.parse(postData.text).map(x => x.type === 'hashtag' && x.props.hashtag).filter(x => x) as string[];
-				const history = JSON.parse(miLocalStorage.getItem('hashtags') ?? '[]') as string[];
-				miLocalStorage.setItem('hashtags', JSON.stringify(unique(hashtags_.concat(history))));
+				saveRecentHashtags(hashtags_);
 			}
 			posting.value = false;
 			postAccount.value = null;
@@ -1856,7 +1839,7 @@ onMounted(() => {
 
 	nextTick(() => {
 		if (!props.instant && !props.mention && !props.specified && !props.mock && !props.updateMode) {
-			const draft = JSON.parse(miLocalStorage.getItem('drafts') ?? '{}')[draftKey.value] as StoredDrafts[string] | undefined;
+			const draft = readLocalDraft(draftKey.value);
 			if (draft != null) {
 				text.value = draft.data.text;
 				useCw.value = draft.data.useCw;

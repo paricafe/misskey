@@ -875,7 +875,7 @@ export class TimelineCacheEntry {
 		this.pendingPrependNotes = [];
 
 		if (!this.shouldQueueIncoming()) {
-			this.paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed(), true);
+			this.paginator.unshiftItems(batch.length === 1 ? batch : [...batch].reverse(), true);
 		} else {
 			for (let i = 0; i < batch.length; i++) {
 				this.paginator.enqueue(batch[i]);

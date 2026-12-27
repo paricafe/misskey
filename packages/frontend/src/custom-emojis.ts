@@ -234,8 +234,8 @@ export const customEmojisReady: Promise<void> = Promise.resolve()
 		customEmojis.value = nextEmojis;
 		if (hadPreHydrationMutations) {
 			cachedEmojisEtag = null;
-			void set('emojis', nextEmojis);
-			void del('emojisEtag').catch(() => {});
+			void Promise.resolve(set('emojis', nextEmojis)).catch(() => {});
+			void Promise.resolve(del('emojisEtag')).catch(() => {});
 		}
 	})
 	.catch(error => {
@@ -248,8 +248,8 @@ export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple) {
 	recordEmojiMutation({ type: 'add', emoji });
 	cachedEmojisEtag = null;
 	customEmojis.value = applyEmojiMutation(customEmojis.value, { type: 'add', emoji });
-	void set('emojis', customEmojis.value);
-	void del('emojisEtag').catch(() => {});
+	void Promise.resolve(set('emojis', customEmojis.value)).catch(() => {});
+	void Promise.resolve(del('emojisEtag')).catch(() => {});
 }
 
 export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
@@ -257,8 +257,8 @@ export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
 	recordEmojiMutation(mutation);
 	cachedEmojisEtag = null;
 	customEmojis.value = applyEmojiMutation(customEmojis.value, mutation);
-	void set('emojis', customEmojis.value);
-	void del('emojisEtag').catch(() => {});
+	void Promise.resolve(set('emojis', customEmojis.value)).catch(() => {});
+	void Promise.resolve(del('emojisEtag')).catch(() => {});
 }
 
 export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
@@ -266,8 +266,8 @@ export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
 	recordEmojiMutation(mutation);
 	cachedEmojisEtag = null;
 	customEmojis.value = applyEmojiMutation(customEmojis.value, mutation);
-	void set('emojis', customEmojis.value);
-	void del('emojisEtag').catch(() => {});
+	void Promise.resolve(set('emojis', customEmojis.value)).catch(() => {});
+	void Promise.resolve(del('emojisEtag')).catch(() => {});
 }
 
 async function performFetchCustomEmojis(force: boolean, foreground: boolean): Promise<void> {
@@ -343,12 +343,15 @@ async function performFetchCustomEmojis(force: boolean, foreground: boolean): Pr
 		await set('emojis', nextEmojis);
 	} catch (err) {
 		cachedEmojisEtag = null;
-		await del('emojisEtag').catch(() => {});
+		await Promise.all([
+			Promise.resolve(del('lastEmojisFetchedAt')).catch(() => {}),
+			Promise.resolve(del('emojisEtag')).catch(() => {}),
+		]);
 		throw err;
 	}
 	await Promise.all([
 		set('lastEmojisFetchedAt', now),
-		nextEtag ? set('emojisEtag', nextEtag) : del('emojisEtag').catch(() => {}),
+		nextEtag ? set('emojisEtag', nextEtag) : Promise.resolve(del('emojisEtag')).catch(() => {}),
 	]);
 }
 

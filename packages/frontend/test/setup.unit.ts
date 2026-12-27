@@ -16,6 +16,12 @@ vi.stubGlobal('WebSocket', class WebSocket extends EventTarget { static CLOSING 
 const localStorageMock = (() => {
 	const store = new Map<string, string>();
 	return {
+		get length() {
+			return store.size;
+		},
+		key(index: number) {
+			return Array.from(store.keys())[index] ?? null;
+		},
 		getItem(key: string) {
 			return store.get(key) ?? null;
 		},

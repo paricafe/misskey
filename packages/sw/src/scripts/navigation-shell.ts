@@ -230,3 +230,9 @@ export function mergePreservedAppShellHeaders(cachedHeaders: Headers, freshHeade
 	headers['cache-control'] = 'no-store';
 	return headers;
 }
+
+export function hasPerRequestDynamicPreservedHeaders(headers: Record<string, string>): boolean {
+	const csp = headers['content-security-policy'] ?? '';
+	const cspReportOnly = headers['content-security-policy-report-only'] ?? '';
+	return /'nonce-[^']+'/i.test(csp) || /'nonce-[^']+'/i.test(cspReportOnly);
+}

@@ -641,7 +641,7 @@ if (hasCacheEntry) {
 		}
 
 		if (isTop() && !isPausingUpdate) {
-			paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
+			paginator.unshiftItems(batch.length === 1 ? batch : [...batch].reverse());
 			if (hasStreamOverflowGap) {
 				hasStreamOverflowGap = false;
 				catchUpStandaloneTimeline();

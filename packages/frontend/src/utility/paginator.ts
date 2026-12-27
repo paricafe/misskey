@@ -964,7 +964,7 @@ export class Paginator<
 		}
 
 		if (this.order.value === 'oldest') {
-			this.unshiftItems(apiRes.toReversed(), false);
+			this.unshiftItems([...apiRes].reverse(), false);
 		} else {
 			this.pushItems(apiRes);
 		}
@@ -1044,12 +1044,12 @@ export class Paginator<
 		const beforeQueueLen = this.aheadQueue.length;
 
 		if (typeof options.toQueue === 'function' ? options.toQueue() : options.toQueue) {
-			this.enqueueItems(apiRes.toReversed(), catchUp);
+			this.enqueueItems([...apiRes].reverse(), catchUp);
 		} else {
 			if (this.order.value === 'oldest') {
 				this.pushItems(apiRes);
 			} else {
-				this.unshiftItems(apiRes.toReversed(), options.trim ?? false, catchUp);
+				this.unshiftItems([...apiRes].reverse(), options.trim ?? false, catchUp);
 			}
 		}
 

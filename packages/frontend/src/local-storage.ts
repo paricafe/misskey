@@ -53,12 +53,77 @@ export type Keys = (
 	`idbfallback::${string}`
 );
 
+export function isStorageQuotaError(err: unknown): boolean {
+	if (typeof err !== 'object' || err === null) return false;
+	const rec = err as { name?: unknown; code?: unknown; message?: unknown };
+	if (rec.name === 'QuotaExceededError' || rec.name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
+	if (rec.code === 22 || rec.code === 1014) return true;
+	return typeof rec.message === 'string' && /quota/i.test(rec.message);
+}
+
+function isExpendableLocalStorageKey(k: string): boolean {
+	return k === 'emojis'
+		|| k === 'bootloaderLocales'
+		|| k.startsWith('mk_widget_')
+		|| k === 'idbfallback::emojis'
+		|| k.startsWith('idbfallback::pizzax::base::cache::');
+}
+
+export function evictExpendableLocalStorageCaches(preserveKey?: string): boolean {
+	let evicted = false;
+	try {
+		const storage = window.localStorage;
+		const expendableKeys = new Set<string>();
+		for (const fixedKey of ['emojis', 'bootloaderLocales', 'idbfallback::emojis']) {
+			if (fixedKey !== preserveKey && storage.getItem(fixedKey) !== null) {
+				expendableKeys.add(fixedKey);
+			}
+		}
+		if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+			for (let i = 0; i < storage.length; i++) {
+				const k = storage.key(i);
+				if (k && k !== preserveKey && isExpendableLocalStorageKey(k)) {
+					expendableKeys.add(k);
+				}
+			}
+		}
+		for (const k of Object.keys(storage)) {
+			if (k !== preserveKey && isExpendableLocalStorageKey(k)) {
+				expendableKeys.add(k);
+			}
+		}
+		for (const k of expendableKeys) {
+			storage.removeItem(k);
+			evicted = true;
+		}
+	} catch {
+	}
+	return evicted;
+}
+
 export const miLocalStorage = {
 	getItem: (key: Keys): string | null => {
 		return window.localStorage.getItem(key);
 	},
 	setItem: (key: Keys, value: string): void => {
-		window.localStorage.setItem(key, value);
+		try {
+			window.localStorage.setItem(key, value);
+		} catch (err) {
+			if (isStorageQuotaError(err) && evictExpendableLocalStorageCaches(key)) {
+				window.localStorage.setItem(key, value);
+				return;
+			}
+			throw err;
+		}
+	},
+	trySetItem: (key: Keys, value: string): boolean => {
+		try {
+			miLocalStorage.setItem(key, value);
+			return true;
+		} catch (err) {
+			if (isStorageQuotaError(err)) return false;
+			throw err;
+		}
 	},
 	removeItem: (key: Keys): void => {
 		window.localStorage.removeItem(key);
@@ -72,5 +137,8 @@ export const miLocalStorage = {
 	},
 	setItemAsJson: (key: Keys, value: any): void => {
 		miLocalStorage.setItem(key, JSON.stringify(value));
+	},
+	trySetItemAsJson: (key: Keys, value: any): boolean => {
+		return miLocalStorage.trySetItem(key, JSON.stringify(value));
 	},
 };

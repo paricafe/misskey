@@ -110,4 +110,48 @@ describe('idb-proxy', () => {
 			errorSpy.mockRestore();
 		}
 	});
+
+	test('skips dumping oversized regenerable cache blobs into localStorage, purges stale IDB on quota error, preserves durable device state, and retries IndexedDB after cooldown', async () => {
+		vi.useFakeTimers();
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const quotaError = new DOMException('IDB quota exceeded', 'QuotaExceededError');
+			isetMock.mockRejectedValueOnce(quotaError);
+			const idb = await import('@/utility/idb-proxy.js');
+
+			const hugeCatalog = Array.from({ length: 2000 }, (_, i) => ({
+				name: `custom_emoji_${i}`,
+				url: `https://cdn.example.com/emojis/custom_emoji_${i}.webp`,
+			}));
+			await expect(idb.set('emojis', hugeCatalog)).resolves.toBeUndefined();
+			expect(window.localStorage.getItem('idbfallback::emojis')).toBeNull();
+			expect(idelMock).toHaveBeenCalledWith('emojis');
+			await expect(idb.get('emojis')).resolves.toEqual(hugeCatalog);
+
+			await idb.set('emojisEtag', 'W/"new-etag"');
+			await idb.set('lastEmojisFetchedAt', 55555);
+			expect(window.localStorage.getItem('idbfallback::emojisEtag')).toBeNull();
+			expect(window.localStorage.getItem('idbfallback::lastEmojisFetchedAt')).toBeNull();
+			expect(isetMock).not.toHaveBeenCalledWith('emojisEtag', 'W/"new-etag"');
+			await expect(idb.get('emojisEtag')).resolves.toBe('W/"new-etag"');
+
+			isetMock.mockRejectedValueOnce(new Error('IDB transient disconnect'));
+			const largeDurableDeviceState = {
+				accountTokens: { 'example.com/u1': 'tok-secret-1', 'example.com/u2': 'tok-secret-2' },
+				additionalUnicodeEmojiIndexes: { 'ja-JP': { house: ['x'.repeat(150_000)] } },
+			};
+			await expect(idb.set('pizzax::base', largeDurableDeviceState)).resolves.toBeUndefined();
+			expect(window.localStorage.getItem('idbfallback::pizzax::base')).not.toBeNull();
+
+			isetMock.mockResolvedValue(undefined);
+			await vi.advanceTimersByTimeAsync(31_000);
+			await expect(idb.set('emojis', [{ name: 'small' }])).resolves.toBeUndefined();
+			await expect(idb.set('lastEmojisFetchedAt', 99999)).resolves.toBeUndefined();
+			expect(isetMock).toHaveBeenCalledWith('lastEmojisFetchedAt', 99999);
+			expect(window.localStorage.getItem('idbfallback::lastEmojisFetchedAt')).toBeNull();
+		} finally {
+			errorSpy.mockRestore();
+			vi.useRealTimers();
+		}
+	});
 });

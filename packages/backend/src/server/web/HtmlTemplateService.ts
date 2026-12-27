@@ -25,6 +25,30 @@ import type { CommonData, ViteFiles } from './views/_.js';
 
 const readText = (p: string) => fsp.readFile(p, 'utf-8').catch(() => null);
 const BASE_SHELL_CACHE_TTL_MS = 5 * 60 * 1000;
+const BOOT_SHELL_STATE_REDIS_KEY = 'pari:bootShell:current';
+const BOOT_SHELL_STATE_REDIS_TTL_SEC = 24 * 60 * 60;
+const BOOT_SHELL_STATE_LUA = `
+local raw = redis.call('GET', KEYS[1])
+local curDigest = nil
+local curTs = 0
+if raw then
+	local ok, decoded = pcall(cjson.decode, raw)
+	if ok and type(decoded) == 'table' then
+		curDigest = decoded.contentDigest
+		curTs = tonumber(decoded.generatedAt) or 0
+	end
+end
+local ttl = tonumber(ARGV[3]) or 86400
+if curDigest == ARGV[1] and curTs > 0 then
+	redis.call('EXPIRE', KEYS[1], ttl)
+	return tostring(curTs)
+end
+local candidate = tonumber(ARGV[2]) or 0
+local nextTs = math.max(curTs + 1, candidate)
+local nextRaw = cjson.encode({ contentDigest = ARGV[1], generatedAt = nextTs })
+redis.call('SET', KEYS[1], nextRaw, 'EX', ttl)
+return tostring(nextTs)
+`;
 
 function extractNormalizedEtagToken(raw: string): string | null {
 	let token = raw.trim();
@@ -62,7 +86,8 @@ export type CachedBaseShell = {
 export class HtmlTemplateService implements OnApplicationShutdown {
 	private frontendAssetsLoaded = false;
 	private frontendAssetsPromise: Promise<void> | null = null;
-	private baseShellCache: (CachedBaseShell & { fingerprint: string }) | null = null;
+	private baseShellCache: (CachedBaseShell & { fingerprint: string; contentDigest: string; checkedAt: number }) | null = null;
+	private lastShellIdentity: { contentDigest: string; generatedAt: number } | null = null;
 	private baseShellGeneration = 0;
 	private inFlightBaseShell: { generation: number; fingerprint: string; promise: Promise<CachedBaseShell> } | null = null;
 	private unsubscribeInternal: (() => void) | undefined;
@@ -83,6 +108,7 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 		@Inject(DI.meta) private meta: MiMeta,
 		private metaEntityService: MetaEntityService,
 		@Optional() @Inject(DI.redisForSub) private redisForSub?: Redis.Redis,
+		@Optional() @Inject(DI.redis) private redis?: Redis.Redis,
 	) {
 		this.frontendViteBuilt = resolve(this.config.rootDir, 'built/_frontend_vite_');
 		this.frontendEmbedViteBuilt = resolve(this.config.rootDir, 'built/_frontend_embed_vite_');
@@ -283,11 +309,76 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 		};
 	}
 
+	private async resolveStableShellGeneratedAt(contentDigest: string, fallbackNow: number): Promise<number> {
+		const localMatchedTs = this.lastShellIdentity?.contentDigest === contentDigest
+			? this.lastShellIdentity.generatedAt
+			: null;
+		const candidateNow = localMatchedTs ?? Math.max((this.lastShellIdentity?.generatedAt ?? 0) + 1, fallbackNow);
+		if (this.redis) {
+			try {
+				if (typeof this.redis.eval === 'function') {
+					const rawRes = await this.redis.eval(
+						BOOT_SHELL_STATE_LUA,
+						1,
+						BOOT_SHELL_STATE_REDIS_KEY,
+						contentDigest,
+						String(candidateNow),
+						String(BOOT_SHELL_STATE_REDIS_TTL_SEC),
+					);
+					const evalTs = typeof rawRes === 'string' || typeof rawRes === 'number'
+						? Number.parseInt(String(rawRes), 10)
+						: 0;
+					if (Number.isFinite(evalTs) && evalTs > 0) {
+						this.lastShellIdentity = { contentDigest, generatedAt: evalTs };
+						return evalTs;
+					}
+				} else {
+					const existingRaw = await this.redis.get(BOOT_SHELL_STATE_REDIS_KEY);
+					let curDigest: string | null = null;
+					let curTs = 0;
+					if (existingRaw) {
+						try {
+							const parsed = JSON.parse(existingRaw) as { contentDigest?: unknown; generatedAt?: unknown };
+							if (typeof parsed.contentDigest === 'string') curDigest = parsed.contentDigest;
+							if (typeof parsed.generatedAt === 'number' && Number.isFinite(parsed.generatedAt)) curTs = parsed.generatedAt;
+						} catch {
+						}
+					}
+					if (curDigest === contentDigest && curTs > 0) {
+						await this.redis.set(
+							BOOT_SHELL_STATE_REDIS_KEY,
+							JSON.stringify({ contentDigest, generatedAt: curTs }),
+							'EX',
+							BOOT_SHELL_STATE_REDIS_TTL_SEC,
+						);
+						this.lastShellIdentity = { contentDigest, generatedAt: curTs };
+						return curTs;
+					}
+					const nextTs = Math.max(curTs + 1, candidateNow);
+					await this.redis.set(
+						BOOT_SHELL_STATE_REDIS_KEY,
+						JSON.stringify({ contentDigest, generatedAt: nextTs }),
+						'EX',
+						BOOT_SHELL_STATE_REDIS_TTL_SEC,
+					);
+					this.lastShellIdentity = { contentDigest, generatedAt: nextTs };
+					return nextTs;
+				}
+			} catch {
+			}
+		}
+		if (localMatchedTs != null) {
+			return localMatchedTs;
+		}
+		this.lastShellIdentity = { contentDigest, generatedAt: candidateNow };
+		return candidateNow;
+	}
+
 	@bindThis
 	public async getCachedBaseShell(): Promise<CachedBaseShell> {
 		const fingerprint = this.computeBaseShellFingerprint();
 		const cached = this.baseShellCache;
-		if (cached && cached.fingerprint === fingerprint && Date.now() - cached.generatedAt < BASE_SHELL_CACHE_TTL_MS) {
+		if (cached && cached.fingerprint === fingerprint && Date.now() - cached.checkedAt < BASE_SHELL_CACHE_TTL_MS) {
 			return cached;
 		}
 		const generation = this.baseShellGeneration;
@@ -296,18 +387,31 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 		}
 		const promise = (async (): Promise<CachedBaseShell> => {
 			const common = await this.getCommonData();
-			const html = String(await BasePage({
+			const baseProps = {
 				img: this.meta.bannerUrl ?? undefined,
 				title: this.meta.name ?? 'Misskey',
 				desc: this.meta.description == null ? undefined : htmlToPlainText(this.meta.description),
 				...common,
-			}));
+			};
+			const canonicalHtml = String(await BasePage({ ...baseProps, now: 0 }));
+			const contentDigest = createHash('sha256').update(canonicalHtml).digest('base64url').slice(0, 24);
+			const generatedAt = await this.resolveStableShellGeneratedAt(contentDigest, common.now);
+			if (cached && cached.contentDigest === contentDigest && cached.generatedAt === generatedAt) {
+				const refreshed = { ...cached, fingerprint, checkedAt: Date.now() };
+				if (this.frontendAssetsLoaded && this.baseShellGeneration === generation) {
+					this.baseShellCache = refreshed;
+				}
+				return refreshed;
+			}
+			const html = String(await BasePage({ ...baseProps, now: generatedAt }));
 			const digest = createHash('sha256').update(html).digest('base64url').slice(0, 24);
-			const entry: CachedBaseShell & { fingerprint: string } = {
+			const entry: CachedBaseShell & { fingerprint: string; contentDigest: string; checkedAt: number } = {
 				html,
 				etag: `"${digest}"`,
-				generatedAt: common.now,
+				generatedAt,
 				fingerprint,
+				contentDigest,
+				checkedAt: Date.now(),
 			};
 			if (this.frontendAssetsLoaded && this.baseShellGeneration === generation) {
 				this.baseShellCache = entry;

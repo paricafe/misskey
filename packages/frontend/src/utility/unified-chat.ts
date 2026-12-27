@@ -552,7 +552,7 @@ export function applyUnifiedReactionUpdate(
 	}
 	const idx = message.reactions.findIndex((r) => r.reaction === reaction && r.user.id === actor.id);
 	if (idx === -1) return message;
-	return { ...message, reactions: message.reactions.toSpliced(idx, 1) };
+	return { ...message, reactions: message.reactions.filter((_, i) => i !== idx) };
 }
 
 export function mergeChatMessagesAscending(list: readonly NormalizedChatMessage[]): NormalizedChatMessage[] {
