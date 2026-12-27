@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+	autogenContractFingerprints,
 	checkMisskeyJsAutogenParity,
 	extractErrorEntries,
 	inspectEndpointSource,
@@ -120,4 +121,18 @@ export type Endpoints = {
 		false,
 	);
 	assert.ok(missingHyphenated.some((e) => e.includes("missing OpenAPI operation for changed endpoint 'notes/direct-messages'")));
+});
+
+test('autogenContractFingerprints ignores runtime-only meta keys while tracking OpenAPI fields', () => {
+	const withCache = VALID_DOMAIN_MODULE.replace("tags: ['clips'],", "tags: ['clips'],\n\t\tcacheSec: 3600,");
+	assert.equal(
+		autogenContractFingerprints(VALID_DOMAIN_MODULE).get('clips/state'),
+		autogenContractFingerprints(withCache).get('clips/state'),
+	);
+
+	const changedRes = VALID_DOMAIN_MODULE.replace('isFavorited: s.bool(),', 'isFavorited: s.boolN(),');
+	assert.notEqual(
+		autogenContractFingerprints(VALID_DOMAIN_MODULE).get('clips/state'),
+		autogenContractFingerprints(changedRes).get('clips/state'),
+	);
 });

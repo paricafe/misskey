@@ -13,6 +13,7 @@ import type { MiRemoteUser } from '@/models/User.js';
 import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { getOneApId, isQuestion } from '../type.js';
+import { IdService } from '@/core/IdService.js';
 import { QueueService } from '@/core/QueueService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { ApLoggerService } from '../ApLoggerService.js';
@@ -34,6 +35,7 @@ export class ApQuestionService {
 		private utilityService: UtilityService,
 		@Optional() @Inject(DI.pollVotesRepository) private pollVotesRepository?: PollVotesRepository,
 		@Optional() private queueService?: QueueService,
+		@Optional() private idService?: IdService,
 	) {
 		this.logger = this.apLoggerService.logger;
 	}
@@ -89,18 +91,34 @@ export class ApQuestionService {
 		const nextChoices = validItems.map(x => x.name!.slice(0, 256));
 		const rawExpires = question.endTime ? new Date(question.endTime) : question.closed ? new Date(question.closed) : null;
 		const nextExpiresAt = rawExpires != null && !Number.isNaN(rawExpires.getTime()) ? rawExpires : null;
+		const questionPublished = typeof question.published === 'string' ? new Date(question.published) : null;
+		const hasValidQuestionPublished = questionPublished != null && !Number.isNaN(questionPublished.getTime());
 		const questionUpdated = typeof question.updated === 'string' ? new Date(question.updated) : null;
 		const hasValidQuestionUpdated = questionUpdated != null && !Number.isNaN(questionUpdated.getTime());
 
+		const resolveBaselineMs = (targetNote: Pick<MiNote, 'id' | 'updatedAt'>): number | null => {
+			if (targetNote.updatedAt != null) return targetNote.updatedAt.getTime();
+			if (typeof targetNote.id === 'string' && typeof this.idService?.parse === 'function') {
+				try {
+					const parsedMs = this.idService.parse(targetNote.id).date.getTime();
+					if (Number.isFinite(parsedMs) && parsedMs > 0) return parsedMs;
+				} catch {
+				}
+			}
+			if (hasValidQuestionPublished) return questionPublished.getTime();
+			return null;
+		};
+
 		const evaluateAndBuildPatch = (targetNote: Pick<MiNote, 'id' | 'updatedAt'>, targetPoll: MiPoll) => {
-			if (hasValidQuestionUpdated && targetNote.updatedAt != null && questionUpdated.getTime() < targetNote.updatedAt.getTime()) {
+			const baselineMs = resolveBaselineMs(targetNote);
+			if (hasValidQuestionUpdated && baselineMs != null && questionUpdated.getTime() < baselineMs) {
 				return null;
 			}
 			const choicesChanged = targetPoll.choices.length !== nextChoices.length
 				|| targetPoll.choices.some((choice, idx) => choice !== nextChoices[idx]);
 			const multipleChanged = targetPoll.multiple !== multiple;
-			const isNewerThanCurrentEdit = targetNote.updatedAt == null
-				|| (hasValidQuestionUpdated && questionUpdated.getTime() > targetNote.updatedAt.getTime());
+			const isNewerThanCurrentEdit = hasValidQuestionUpdated
+				&& (baselineMs == null || questionUpdated.getTime() > baselineMs);
 			if ((choicesChanged || multipleChanged) && !isNewerThanCurrentEdit) {
 				return null;
 			}
@@ -137,11 +155,14 @@ export class ApQuestionService {
 		let expiresAtUpdated = false;
 		if (typeof this.pollsRepository.manager?.transaction === 'function') {
 			const txOutcome = await this.pollsRepository.manager.transaction(async em => {
-				const noteRepo = em.getRepository(MiNote);
+				const noteRepo = em.getRepository(MiNote) as Partial<NotesRepository>;
 				const pollRepo = em.getRepository(MiPoll);
+				const latestNote = typeof noteRepo.findOne === 'function'
+					? await noteRepo.findOne({ where: { id: note.id }, lock: { mode: 'pessimistic_write' } })
+					: await noteRepo.findOneBy?.({ id: note.id });
+				if (latestNote == null) return null;
 				const lockedPoll = await pollRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } });
-				const latestNote = await noteRepo.findOneBy({ id: note.id });
-				if (lockedPoll == null || latestNote == null) return null;
+				if (lockedPoll == null) return null;
 				const evaluated = evaluateAndBuildPatch(latestNote, lockedPoll);
 				if (evaluated == null) return null;
 				if (evaluated.resetVotes) {

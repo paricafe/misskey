@@ -62,7 +62,7 @@ export function normalizeErrorTemplate(raw: string): string {
 		.replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '<ip>')
 		.replace(/\b[0-9a-f]{16,}\b/gi, '<hex>')
 		.replace(/\b[0-9a-z]{10}\b/g, (m) => (/[a-z]/.test(m) && /\d/.test(m) ? '<id>' : m))
-		.replace(/\b\d+(?:\.\d+)?(?:ms|us|ns|s|min|h|d|kb|mb|gb|tb|b)\b/gi, '<num>')
+		.replace(/\b\d+(?:\.\d+)?(?:ms|us|ns|s|min|m|h|d|kb|mb|gb|tb|b)\b/gi, '<num>')
 		.replace(/\b\d+\b/g, '<num>')
 		.replace(/\s+/g, ' ')
 		.trim();

@@ -25,7 +25,6 @@ async function deliverWebhook(
 	repo: Repository<ObjectLiteral>,
 	jobData: WebhookJob,
 	extraBody: Record<string, unknown>,
-	logCatchError: boolean,
 ): Promise<string> {
 	const updateStatus = (latestStatus: number) =>
 		repo.update({ id: jobData.webhookId }, { latestSentAt: new Date(), latestStatus });
@@ -55,7 +54,6 @@ async function deliverWebhook(
 		void updateStatus(res.status);
 		return 'Success';
 	} catch (res) {
-		if (logCatchError) logger.error(res as Error);
 		void updateStatus(res instanceof StatusError ? res.statusCode : 1);
 		if (res instanceof StatusError) {
 			if (!res.isRetryable) throw new Bull.UnrecoverableError(`${res.statusCode} ${res.statusMessage}`);
@@ -82,7 +80,7 @@ export class UserWebhookDeliverProcessorService {
 	public process(job: Bull.Job<UserWebhookDeliverJobData>): Promise<string> {
 		return deliverWebhook(
 			this.httpRequestService, this.config, this.logger, this.webhooksRepository,
-			job.data, { userId: job.data.userId }, false,
+			job.data, { userId: job.data.userId },
 		);
 	}
 }
@@ -104,7 +102,7 @@ export class SystemWebhookDeliverProcessorService {
 	public process(job: Bull.Job<SystemWebhookDeliverJobData>): Promise<string> {
 		return deliverWebhook(
 			this.httpRequestService, this.config, this.logger, this.systemWebhooksRepository,
-			job.data, {}, true,
+			job.data, {},
 		);
 	}
 }

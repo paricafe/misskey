@@ -28,6 +28,7 @@ import { UtilityService } from '@/core/UtilityService.js';
 import { bindThis } from '@/decorators.js';
 import { checkHttps } from '@/misc/check-https.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { ApiError } from '@/server/api/error.js';
 import { getOneApId, getApId, getApIds, getOneApHrefNullable, validPost, isEmoji, isQuestion, getApType } from '../type.js';
 import { ApLoggerService } from '../ApLoggerService.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
@@ -258,7 +259,16 @@ export class ApNoteService {
 				this.logger.warn(`vote to expired poll from AP: actor=${actor.username}@${actor.host}, note=${note.id}, choice=${note.name}`);
 			} else if (index >= 0) {
 				this.logger.info(`vote from AP: actor=${actor.username}@${actor.host}, note=${note.id}, choice=${note.name}`);
-				await this.pollVoteService.vote(reply.id, [index], actor);
+				try {
+					await this.pollVoteService.vote(reply.id, [index], actor, [note.name]);
+				} catch (err) {
+					if (err instanceof ApiError) {
+						const logFn = this.logger.warn ?? this.logger.info;
+						logFn?.call(this.logger, `Skipped AP poll vote (${err.code}): actor=${actor.username}@${actor.host}, note=${note.id}, choice=${note.name}`);
+						return null;
+					}
+					throw err;
+				}
 			}
 			return null;
 		}

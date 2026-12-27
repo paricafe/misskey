@@ -295,6 +295,33 @@ export class QueueProcessorService implements OnApplicationShutdown {
 				prefix,
 				() => opts.processor(job),
 				err => {
+					const isIntentionalSkip = err instanceof Bull.UnrecoverableError
+						&& /^(?:skip\b|Blocked request\b|Old keyId\b)/i.test(err.message);
+					if (isIntentionalSkip) {
+						const infoFn = logger.info ?? logger.debug ?? logger.warn;
+						if (typeof infoFn === 'function') {
+							infoFn.call(
+								logger,
+								opts.httpStyleLog
+									? `skipped(${err.message}) ${getJobInfo(job)} to=${job.data.to}`
+									: `skipped(${err.message}) id=${job.id}`,
+							);
+						}
+						return;
+					}
+					const maxAttempts = typeof job.opts?.attempts === 'number' && job.opts.attempts > 0 ? job.opts.attempts : 1;
+					const hasRetriesRemaining = !(err instanceof Bull.UnrecoverableError)
+						&& maxAttempts > 1
+						&& (typeof job.attemptsMade === 'number' ? job.attemptsMade + 1 < maxAttempts : false);
+					if (hasRetriesRemaining) {
+						const warnFn = logger.warn ?? logger.error;
+						if (opts.httpStyleLog) {
+							warnFn.call(logger, `retrying(${err.name}: ${err.message}) ${getJobInfo(job)} to=${job.data.to}`);
+						} else {
+							warnFn.call(logger, `retrying(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job) });
+						}
+						return;
+					}
 					if (opts.httpStyleLog) {
 						logger.error(`failed(${err.name}: ${err.message}) ${getJobInfo(job)} to=${job.data.to}`, { e: renderError(err) });
 					} else {

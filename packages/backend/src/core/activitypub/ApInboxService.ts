@@ -32,6 +32,7 @@ import type { MiRemoteUser } from '@/models/User.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { AbuseReportService } from '@/core/AbuseReportService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { ApiError } from '@/server/api/error.js';
 import {
 	getApHrefNullable, getApId, getApIds, getApType, isAccept, isActor, isAdd, isAnnounce, isBlock,
 	isCollection, isCollectionOrOrderedCollection, isCreate, isDelete, isFlag, isFollow, isLike,
@@ -49,6 +50,21 @@ import type {
 	IAccept, IAdd, IAnnounce, IBlock, ICreate, IDelete, IFlag, IFollow, ILike,
 	IObject, IReject, IRemove, IUndo, IUpdate, IMove, IPost,
 } from './type.js';
+
+function isRoutineRemoteFetchError(err: unknown): boolean {
+	if (err instanceof StatusError) {
+		return !err.isRetryable || err.statusCode === 429;
+	}
+	return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+}
+
+function isPermanentQuestionValidationError(err: unknown): boolean {
+	if (err instanceof StatusError && !err.isRetryable) {
+		return true;
+	}
+	return err instanceof Error
+		&& /^(?:uri is null|uri points local|Question is not registered|object is not a Question|Refusing to ingest update|invalid apChoices|invalid newCount)/.test(err.message);
+}
 
 @Injectable()
 export class ApInboxService {
@@ -89,11 +105,20 @@ export class ApInboxService {
 		this.logger = this.apLoggerService.logger;
 	}
 
+	private logWarn(msg: string): void {
+		const warnFn = this.logger.warn ?? this.logger.debug ?? this.logger.error;
+		warnFn?.call(this.logger, msg);
+	}
+
 	private async resolveActivityObject(activity: { object: IObject | string }, resolver?: Resolver): Promise<{ resolver: Resolver; object: IObject }> {
 		// eslint-disable-next-line no-param-reassign
 		resolver ??= await this.apResolverService.createResolver();
 		const object = await resolver.resolve(activity.object).catch(err => {
-			this.logger.error(`Resolution failed: ${err}`);
+			if (isRoutineRemoteFetchError(err)) {
+				this.logWarn(`Resolution failed: ${err}`);
+			} else {
+				this.logger.error(`Resolution failed: ${err}`);
+			}
 			throw err;
 		});
 		return { resolver, object };
@@ -119,11 +144,22 @@ export class ApInboxService {
 				try {
 					results.push([getApId(item), await this.performOneActivity(actor, act, resolver)]);
 				} catch (err) {
-					if (err instanceof Error || typeof err === 'string') {
-						this.logger.error(err);
-					} else {
-						throw err;
+					if (err instanceof IdentifiableError || err instanceof ApiError) {
+						this.logWarn(String(err));
+						results.push([getApId(item), `skip: ${err.message}`]);
+						continue;
 					}
+					if (err instanceof StatusError && !err.isRetryable) {
+						this.logWarn(String(err));
+						results.push([getApId(item), `skip: ${err.statusCode}`]);
+						continue;
+					}
+					if (isRoutineRemoteFetchError(err)) {
+						this.logWarn(String(err));
+					} else if (err instanceof Error || typeof err === 'string') {
+						this.logger.error(err);
+					}
+					throw err;
 				}
 			}
 			if (results.some(([, reason]) => reason != null && !reason.startsWith('ok'))) {
@@ -142,8 +178,8 @@ export class ApInboxService {
 					// 同一ユーザーの情報を再度処理するので、使用済みのresolverを再利用してはいけない
 					await this.apPersonService.updatePerson(actorUri);
 				} catch (err) {
-					if (err instanceof StatusError && !err.isRetryable) {
-						this.logger.warn(`Failed to refresh remote actor ${actorUri}: ${err}`);
+					if (isRoutineRemoteFetchError(err)) {
+						this.logWarn(`Failed to refresh remote actor ${actorUri}: ${err}`);
 					} else {
 						this.logger.error(err instanceof Error || typeof err === 'string' ? err : new Error('Stale actor refresh failed', { cause: err }));
 					}
@@ -517,7 +553,11 @@ export class ApInboxService {
 			object = await resolver.resolve(activity.object);
 		} catch (err) {
 			if (err instanceof StatusError && !err.isRetryable) return `skip: ${err.statusCode}`;
-			this.logger.error(`Resolution failed: ${err}`);
+			if (isRoutineRemoteFetchError(err)) {
+				this.logWarn(`Resolution failed: ${err}`);
+			} else {
+				this.logger.error(`Resolution failed: ${err}`);
+			}
 			throw err;
 		}
 
@@ -534,22 +574,36 @@ export class ApInboxService {
 		if (getApType(object) === 'Question') {
 			if (typeof object.updated === 'string') {
 				try {
-					await this.apNoteService.updateNote(object, resolver);
-				} catch (err) {
-					if (!(err instanceof IdentifiableError && [NOTE_NOT_FOUND_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID].includes(err.id))
-						&& !(err instanceof StatusError && !err.isRetryable)) {
-						throw err;
+					const noteRes = await this.apNoteService.updateNote(object, resolver);
+					if (typeof noteRes === 'string' && noteRes.startsWith('skip:')) {
+						return noteRes;
 					}
+				} catch (err) {
+					if (err instanceof IdentifiableError) {
+						return `skip: ${err.message}`;
+					}
+					if (err instanceof StatusError && !err.isRetryable) {
+						return `skip: ${err.statusCode}`;
+					}
+					throw err;
 				}
 			}
-			await this.apQuestionService.updateQuestion(object, actor, resolver).catch(err => console.error(err));
+			try {
+				await this.apQuestionService.updateQuestion(object, actor, resolver);
+			} catch (err) {
+				if (isPermanentQuestionValidationError(err)) {
+					this.logWarn(`Skipped invalid Question update ${getApId(object)}: ${err}`);
+					return `skip: ${err instanceof Error ? err.message : String(err)}`;
+				}
+				throw err;
+			}
 			return 'ok: Question updated';
 		}
 		if (isPost(object)) {
 			try {
 				return await this.apNoteService.updateNote(object, resolver) ?? 'ok: Post updated';
 			} catch (err) {
-				if (err instanceof IdentifiableError && [NOTE_NOT_FOUND_ERROR_ID, NOTE_NO_CONTENT_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID].includes(err.id)) {
+				if (err instanceof IdentifiableError) {
 					return `skip: ${err.message}`;
 				}
 				if (err instanceof StatusError && !err.isRetryable) return `skip: ${err.statusCode}`;

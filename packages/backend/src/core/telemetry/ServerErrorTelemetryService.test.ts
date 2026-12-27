@@ -651,5 +651,8 @@ describe('buildAiExportBundle serverErrors integration', () => {
 		expect(srvAnomalies).toHaveLength(2);
 		expect(srvAnomalies[0].severity).toBe('high');
 		expect(srvAnomalies[1].severity).toBe('medium');
+		expect(normalizeErrorTemplate('failed(StatusError: 500) attempts=1/8 age=1m')).toBe(
+			normalizeErrorTemplate('failed(StatusError: 500) attempts=4/8 age=12m'),
+		);
 	});
 });

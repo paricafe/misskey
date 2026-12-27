@@ -5,6 +5,8 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { MiPoll, MiPollVote } from '@/models/content-models.js';
+import { MiNote } from '@/models/Note.js';
+import { MiFollowing } from '@/models/social-models.js';
 import { PollVoteService } from './PollVoteService.js';
 
 type FailurePoint = 'insert' | 'firstUpdate' | 'secondUpdate';
@@ -508,5 +510,107 @@ describe('federated poll voting', () => {
 		expect(persisted().votes).toHaveLength(0);
 		await service.vote(note.id, [0], me as never, ['blue']);
 		expect(persisted().votes.map(vote => vote.choice)).toEqual([0]);
+	});
+
+	test('acquires Note pessimistic_write lock before Poll lock and rechecks narrowed visibility in transaction', async () => {
+		const lockSequence: string[] = [];
+		const me = { id: 'voter-1', host: null };
+		const initialNote = { id: 'note-1', userId: 'owner-1', userHost: null, hasPoll: true, visibility: 'public' };
+		const narrowedNote = { ...initialNote, visibility: 'followers' };
+		const txNotesRepo = {
+			findOne: vi.fn(async () => {
+				lockSequence.push('note:lock');
+				return narrowedNote;
+			}),
+		};
+		const txPollsRepo = {
+			query: vi.fn(async () => []),
+			findOne: vi.fn(async () => {
+				lockSequence.push('poll:lock');
+				return { noteId: 'note-1', multiple: false, expiresAt: null, choices: ['A', 'B'], votes: [0, 0] };
+			}),
+		};
+		const txFollowingsRepo = {
+			exists: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
+		};
+		const txPollVotesRepo = {
+			findBy: vi.fn(async () => []),
+			insert: vi.fn(async () => ({})),
+			manager: {
+				transaction: vi.fn(async (cb: (em: { getRepository: (e: unknown) => unknown }) => Promise<unknown>) =>
+					cb({
+						getRepository: (entity: unknown) => {
+							if (entity === MiNote) return txNotesRepo;
+							if (entity === MiPoll) return txPollsRepo;
+							if (entity === MiPollVote) return txPollVotesRepo;
+							if (entity === MiFollowing) return txFollowingsRepo;
+							throw new Error('unexpected repo');
+						},
+					})),
+			},
+		};
+		const isVisibleForMe = vi.fn().mockResolvedValue(true);
+		const globalUsersRepo = { findOneByOrFail: vi.fn() };
+		const svc = new PollVoteService(
+			globalUsersRepo as never,
+			{ findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
+			txPollVotesRepo as never,
+			{ gen: () => 'v1' } as never,
+			{} as never,
+			{ deliverQuestionUpdate: vi.fn() } as never,
+			{} as never,
+			{ publishNoteStream: vi.fn() } as never,
+			{ checkBlocked: vi.fn().mockResolvedValue(false) } as never,
+			{ isVisibleForMe } as never,
+		);
+
+		await expect(svc.vote('note-1', [0], me as never)).rejects.toMatchObject({ code: 'NO_SUCH_NOTE' });
+		expect(lockSequence).toEqual(['note:lock', 'poll:lock']);
+		expect(txFollowingsRepo.exists).toHaveBeenCalledTimes(1);
+		expect(isVisibleForMe).toHaveBeenCalledTimes(1);
+		expect(globalUsersRepo.findOneByOrFail).not.toHaveBeenCalled();
+		expect(txPollVotesRepo.insert).not.toHaveBeenCalled();
+
+		const publishNoteStream = vi.fn();
+		const followerVisibilityCheck = vi.fn().mockResolvedValue(true);
+		const followerVoteSvc = new PollVoteService(
+			globalUsersRepo as never,
+			{ findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
+			txPollVotesRepo as never,
+			{ gen: () => 'v2' } as never,
+			{} as never,
+			{ deliverQuestionUpdate: vi.fn() } as never,
+			{} as never,
+			{ publishNoteStream } as never,
+			{ checkBlocked: vi.fn().mockResolvedValue(false) } as never,
+			{ isVisibleForMe: followerVisibilityCheck } as never,
+		);
+		await followerVoteSvc.vote('note-1', [0], me as never);
+		expect(txFollowingsRepo.exists).toHaveBeenCalledTimes(2);
+		expect(followerVisibilityCheck).toHaveBeenCalledTimes(1);
+		expect(globalUsersRepo.findOneByOrFail).not.toHaveBeenCalled();
+		expect(publishNoteStream).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'note-1', visibility: 'followers' }),
+			'pollVoted',
+			expect.objectContaining({ choice: 0, userId: 'voter-1' }),
+		);
+
+		const specifiedInitial = { id: 'note-spec', userId: 'owner-1', userHost: null, hasPoll: true, visibility: 'specified', visibleUserIds: ['voter-1'] };
+		const specifiedRemoved = { ...specifiedInitial, visibleUserIds: [] as string[] };
+		txNotesRepo.findOne.mockResolvedValueOnce(specifiedRemoved as never);
+		const specVisible = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		const specSvc = new PollVoteService(
+			{} as never,
+			{ findOneBy: vi.fn().mockResolvedValue(specifiedInitial) } as never,
+			txPollVotesRepo as never,
+			{ gen: () => 'v3' } as never,
+			{} as never,
+			{ deliverQuestionUpdate: vi.fn() } as never,
+			{} as never,
+			{ publishNoteStream: vi.fn() } as never,
+			{ checkBlocked: vi.fn().mockResolvedValue(false) } as never,
+			{ isVisibleForMe: specVisible } as never,
+		);
+		await expect(specSvc.vote('note-spec', [0], me as never)).rejects.toMatchObject({ code: 'NO_SUCH_NOTE' });
 	});
 });

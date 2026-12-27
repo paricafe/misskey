@@ -37,7 +37,7 @@ const MAX_IPS_PER_USER = 32;
 const accessDenied = { message: 'Access denied.', code: 'ACCESS_DENIED', id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e' };
 
 function isPariWireExcludedEndpoint(name: string): boolean {
-	return name.startsWith('i/registry/') || name.startsWith('pages/') || name.startsWith('flash/');
+	return name === 'emojis' || name.startsWith('i/registry/') || name.startsWith('pages/') || name.startsWith('flash/');
 }
 
 const MULTIPART_LIMIT_ERROR_CODES = new Set(['FST_PARTS_LIMIT', 'FST_FIELDS_LIMIT', 'FST_FILES_LIMIT']);

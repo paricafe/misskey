@@ -5,6 +5,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
+import * as Bull from 'bullmq';
 import promiseLimit from 'promise-limit';
 import { DataSource } from 'typeorm';
 import { ModuleRef } from '@nestjs/core';
@@ -70,6 +71,13 @@ export function sanitizeRemoteTags(rawTag: IObject | IObject[] | null | undefine
 }
 
 type Field = Record<'name' | 'value', string>;
+
+function isRoutineRemotePersonFetchError(err: unknown): boolean {
+	if (err instanceof StatusError) {
+		return !err.isRetryable || err.statusCode === 429;
+	}
+	return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+}
 
 @Injectable()
 export class ApPersonService implements OnModuleInit {
@@ -151,7 +159,11 @@ export class ApPersonService implements OnModuleInit {
 				.then((isPublic): 'public' | 'private' => isPublic ? 'public' : 'private')
 				.catch(err => {
 					if (!(err instanceof StatusError) || err.isRetryable) {
-						this.logger.error('error occurred while fetching following/followers collection', { stack: err });
+						if (isRoutineRemotePersonFetchError(err)) {
+							(this.logger.warn ?? this.logger.error).call(this.logger, `Failed to fetch following/followers collection for ${person.id}: ${err}`);
+						} else {
+							this.logger.error('error occurred while fetching following/followers collection', { stack: err });
+						}
 						return retryableFallback;
 					}
 					return 'private';
@@ -268,7 +280,11 @@ export class ApPersonService implements OnModuleInit {
 			this.apNoteService.extractEmojis(this.limitEmojiTags(person.tag), host)
 				.then(_emojis => _emojis.map(emoji => emoji.name))
 				.catch(err => {
-					this.logger.error('error occurred while fetching user emojis', { stack: err });
+					if (isRoutineRemotePersonFetchError(err)) {
+						this.logger.warn(`Failed to fetch user emojis for ${person.id}: ${err}`);
+					} else {
+						this.logger.error('error occurred while fetching user emojis', { stack: err });
+					}
 					return [];
 				}),
 		]);
@@ -332,7 +348,9 @@ export class ApPersonService implements OnModuleInit {
 				throw e;
 			}
 			const u = await this.usersRepository.findOneBy({ uri: person.id });
-			if (u == null) throw new Error('already registered');
+			if (u == null) {
+				throw new Bull.UnrecoverableError(`skip: already registered (${person.id})`);
+			}
 			user = u as MiRemoteUser;
 		}
 
@@ -356,10 +374,20 @@ export class ApPersonService implements OnModuleInit {
 			user = { ...user, ...updates };
 			this.cacheService.uriPersonCache.set(user.uri, user);
 		} catch (err) {
-			this.logger.error('error occurred while fetching user avatar/banner', { stack: err });
+			if (isRoutineRemotePersonFetchError(err)) {
+				this.logger.warn(`Failed to fetch user avatar/banner for ${user.uri}: ${err}`);
+			} else {
+				this.logger.error('error occurred while fetching user avatar/banner', { stack: err });
+			}
 		}
 
-		await this.updateFeatured(user.id, resolver).catch(err => this.logger.error(err));
+		await this.updateFeatured(user.id, resolver).catch(err => {
+			if (isRoutineRemotePersonFetchError(err)) {
+				this.logger.warn(`Failed to fetch featured collection for ${user!.uri}: ${err}`);
+			} else {
+				this.logger.error(err);
+			}
+		});
 		return user;
 	}
 
@@ -445,7 +473,13 @@ export class ApPersonService implements OnModuleInit {
 		this.globalEventService.publishInternalEvent('remoteUserUpdated', { id: exist.id });
 		void this.hashtagService.updateUsertags(exist, tags);
 		await this.followingsRepository.update({ followerId: exist.id }, { followerSharedInbox: sharedInbox });
-		await this.updateFeatured(exist.id, resolver).catch(err => this.logger.error(err));
+		await this.updateFeatured(exist.id, resolver).catch(err => {
+			if (isRoutineRemotePersonFetchError(err)) {
+				this.logger.warn(`Failed to fetch featured collection for ${uri}: ${err}`);
+			} else {
+				this.logger.error(err);
+			}
+		});
 
 		const updated = { ...exist, ...updates };
 		this.cacheService.uriPersonCache.set(uri, updated);

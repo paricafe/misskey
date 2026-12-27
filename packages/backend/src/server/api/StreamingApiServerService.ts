@@ -124,6 +124,7 @@ export class StreamingApiServerService {
 			let adopted = false;
 			try {
 				stream = await this.moduleRef.create(MainStreamConnection, contextId);
+				stream.bindSubscriber(ev);
 				await stream.init();
 				await authorize(false);
 				if (invalidated || this.#detaching || socket.destroyed) return;
@@ -161,6 +162,10 @@ export class StreamingApiServerService {
 					events.emit(`authorization:${event.body.id}`, event);
 				} else if (event.type === 'chatRoomMemberLeft') {
 					events.emit(`chatRoomMembership:${event.body.roomId}:${event.body.userId}`, event);
+				} else if (event.type === 'blockingCreated' || event.type === 'blockingDeleted') {
+					events.emit(`blocking:${event.body.blockeeId}`, event);
+				} else if (event.type === 'unfollow') {
+					events.emit(`relationship:${event.body.followerId}`, event);
 				}
 			}
 			events.emit(parsed.channel, parsed.message);

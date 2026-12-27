@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DataSource } from 'typeorm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { executeNoteDetail } from './note-detail.js';
+import { executeNoteDetail, sanitizePackedNotesForViewer } from './note-detail.js';
 import { QueryService } from '@/core/QueryService.js';
 import { ClipEntityService } from '@/core/entities/social-content-entities.js';
 import { entities } from '@/postgres.js';
@@ -498,5 +498,73 @@ describe.skipIf(!HAS_LOCAL_PG)('executeNoteDetail real PostgreSQL integration', 
 		expect(c1?.notesCount).toBe(2);
 		expect(c2?.isFavorited).toBe(false);
 		expect(c2?.notesCount).toBeUndefined();
+	});
+
+	test('sanitizePackedNotesForViewer hides blocked nested threadRoot and pinnedNotes even when canReadDm is true', async () => {
+		const hideNote = vi.fn((p: Record<string, unknown>) => {
+			p.text = null;
+			p.updatedAt = undefined;
+			p.isHidden = true;
+		});
+		const packed: Record<string, any> = {
+			id: 'n-outer',
+			userId: 'u-clean',
+			visibility: 'public',
+			isHidden: false,
+			text: 'outer body',
+			user: {
+				id: 'u-clean',
+				host: null,
+				pinnedNotes: [
+					{
+						id: 'n-pinned-blocked',
+						userId: 'u-blocker',
+						visibility: 'public',
+						isHidden: false,
+						text: 'secret pinned',
+						updatedAt: '2026-12-25T00:00:00.000Z',
+						user: { id: 'u-blocker', host: null },
+					},
+				],
+			},
+			threadRoot: {
+				id: 'n-root-blocked',
+				userId: 'u-blocker',
+				visibility: 'public',
+				isHidden: false,
+				text: 'secret root',
+				updatedAt: '2026-12-25T00:00:00.000Z',
+				reply: {
+					id: 'n-grand',
+					userId: 'u-clean',
+					visibility: 'public',
+					isHidden: false,
+					text: 'grand',
+					user: { id: 'u-clean', host: null },
+				},
+				user: { id: 'u-blocker', host: null },
+			},
+		};
+
+		await sanitizePackedNotesForViewer(
+			[packed as never],
+			[],
+			{ id: 'u-viewer' },
+			{
+				serverSettings: { ugcVisibilityForVisitor: 'all' } as never,
+				cacheService: {
+					userBlockedCache: { fetch: vi.fn(async () => new Set(['u-blocker'])) },
+				} as never,
+				noteEntityService: { hideNote } as never,
+			},
+			null,
+		);
+
+		expect(packed.isHidden).toBe(false);
+		expect(packed.threadRoot.isHidden).toBe(true);
+		expect(packed.threadRoot.text).toBeNull();
+		expect(packed.threadRoot.reply).toBeUndefined();
+		expect(packed.user.pinnedNotes[0].isHidden).toBe(true);
+		expect(packed.user.pinnedNotes[0].text).toBeNull();
 	});
 });

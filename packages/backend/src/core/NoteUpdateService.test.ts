@@ -1549,4 +1549,25 @@ describe(NoteUpdateService, () => {
 			updatedAt: new Date('2025-02-07T03:00:00.000Z'),
 		})).rejects.toMatchObject({ id: NOTE_POLL_ALREADY_EXPIRED_ERROR_ID });
 	});
+
+	test('removes narrowed note from global and per-user featured rankings when visibility leaves public', async () => {
+		const publicNote = { ...note, id: 'feat-note-1', visibility: 'public' } as MiNote;
+		const fixture = createService(publicNote);
+		const featuredService = {
+			removeGlobalNoteFromRanking: vi.fn().mockResolvedValue(undefined),
+			removePerUserNoteFromRanking: vi.fn().mockResolvedValue(undefined),
+			removeInChannelNoteFromRanking: vi.fn().mockResolvedValue(undefined),
+		};
+		Object.assign(fixture.service, { featuredService });
+
+		await fixture.service.update(user, publicNote, {
+			text: 'Narrowed to followers',
+			cw: null,
+			visibility: 'followers',
+			updatedAt: new Date('2025-02-08T00:00:00.000Z'),
+		});
+
+		expect(featuredService.removeGlobalNoteFromRanking).toHaveBeenCalledWith('feat-note-1');
+		expect(featuredService.removePerUserNoteFromRanking).toHaveBeenCalledWith(publicNote.userId, 'feat-note-1');
+	});
 });

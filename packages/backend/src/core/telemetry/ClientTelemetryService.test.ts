@@ -578,7 +578,27 @@ describe('ClientTelemetryService', () => {
 			tlSnapshotHitCount: 4,
 			tlSnapshotErrCount: 5,
 		});
-		expect(bundle.anomalies.some((a) => a.metric === 'boot_hang' && a.severity === 'high')).toBe(true);
+		expect(bundle.anomalies.some((a) => a.metric === 'boot_hang')).toBe(false);
 		expect(bundle.anomalies.some((a) => a.metric === 'tl_snapshot_err' && a.severity === 'medium')).toBe(true);
+
+		const spikedBundle = buildAiExportBundle({
+			filters: { range: '24h' },
+			from: new Date(now.getTime() - 3600_000),
+			to: now,
+			currentVersion: '2026.12.0-pari.68',
+			previousVersion: null,
+			histRows: [],
+			cntRows: [{
+				bucketHour: now,
+				client: 'classic-web-pc',
+				version: '2026.12.0-pari.68',
+				platform: 'desktop-chromium',
+				netClass: 'slow',
+				metric: 'boot_hang',
+				scope: 'global',
+				totalCount: 3,
+			}],
+		});
+		expect(spikedBundle.anomalies.some((a) => a.metric === 'boot_hang' && a.severity === 'high')).toBe(true);
 	});
 });

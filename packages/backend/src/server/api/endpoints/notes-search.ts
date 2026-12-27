@@ -8,18 +8,19 @@ import { Brackets } from 'typeorm';
 import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 import { canTokenReadDirectMessages, excludeDirectMessages } from '@/misc/is-direct-message-note.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
+import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import { safeForSql } from '@/misc/safe-for-sql.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
+import { sanitizePackedNotesForViewer } from '@/server/api/note-detail.js';
 
 export const notesSearchEndpoints = {
 	'notes/featured': defineEndpointWith({
 		tags: ['notes'],
 		requireCredential: false,
 		allowGet: true,
-		cacheSec: 3600,
 		res: s.arr(s.ref('Note')),
 	}, p.obj({
 		limit: p.int({ minimum: 1, maximum: 100, default: 10 }),
@@ -29,7 +30,7 @@ export const notesSearchEndpoints = {
 		let globalNotesRankingCache: string[] = [];
 		let globalNotesRankingCacheLastFetchedAt = 0;
 		return {
-			exec: async (ps, me) => {
+			exec: async (ps, me, ext) => {
 				let noteIds: string[];
 				if (ps.channelId) {
 					noteIds = await ctx.featuredService.getInChannelNotesRanking(ps.channelId, 50);
@@ -73,7 +74,9 @@ export const notesSearchEndpoints = {
 						.andWhere('note.channelId = :channelId', { channelId: ps.channelId })
 						.andWhere('note.visibility IN (\'public\', \'home\')');
 				} else {
-					query.andWhere('note.visibility = \'public\'');
+					query
+						.andWhere('note.visibility = \'public\'')
+						.andWhere('note.channelId IS NULL');
 				}
 
 				ctx.queryService.generateBlockedHostQueryForNote(query);
@@ -81,6 +84,11 @@ export const notesSearchEndpoints = {
 				if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
 
 				const notes = (await query.getMany()).filter(note => {
+					const createdIso = ctx.idService?.parse ? ctx.idService.parse(note.id).date.toISOString() : null;
+					if (createdIso != null && me?.id !== note.userId) {
+						if (shouldHideNoteByTime(note.user?.makeNotesHiddenBefore, createdIso)) return false;
+						if (!ps.channelId && shouldHideNoteByTime(note.user?.makeNotesFollowersOnlyBefore, createdIso)) return false;
+					}
 					if (me && isUserRelated(note, userIdsWhoBlockingMe)) return false;
 					if (me && isUserRelated(note, userIdsWhoMeMuting)) return false;
 
@@ -89,7 +97,9 @@ export const notesSearchEndpoints = {
 
 				notes.sort((a, b) => a.id > b.id ? -1 : 1);
 
-				return await ctx.noteEntityService.packMany(notes.slice(0, ps.limit), me);
+				const sliced = notes.slice(0, ps.limit);
+				const packed = await ctx.noteEntityService.packMany(sliced, me);
+				return await sanitizePackedNotesForViewer(packed, sliced, me, ctx, ext.token);
 			},
 		};
 	}),

@@ -48,6 +48,8 @@ export default class Connection {
 	public userMutedInstances: Set<string> = new Set();
 	private lastMutedInstances: string[] | null = null;
 	private fetchIntervalId: NodeJS.Timeout | null = null;
+	private relationshipGeneration = 0;
+	private subscriberBound = false;
 
 	constructor(
 		private moduleRef: ModuleRef,
@@ -63,8 +65,9 @@ export default class Connection {
 	}
 
 	@bindThis
-	public async fetch() {
+	public async fetch(retryDepth = 0) {
 		if (this.user == null) return;
+		const startGeneration = this.relationshipGeneration;
 		const uid = this.user.id;
 		const [userProfile, following, followingChannels, mutingChannels, userIdsWhoMeMuting, userIdsWhoBlockingMe, userIdsWhoMeMutingRenotes] = await Promise.all([
 			this.cacheService.userProfileCache.fetch(uid),
@@ -75,11 +78,60 @@ export default class Connection {
 			this.cacheService.userBlockedCache.fetch(uid),
 			this.cacheService.renoteMutingsCache.fetch(uid),
 		]);
-		Object.assign(this, { userProfile, following, followingChannels, mutingChannels, userIdsWhoMeMuting, userIdsWhoBlockingMe, userIdsWhoMeMutingRenotes });
+		Object.assign(this, { userProfile, followingChannels, mutingChannels, userIdsWhoMeMuting, userIdsWhoMeMutingRenotes });
 		const nextMuted = userProfile.mutedInstances;
 		if (this.lastMutedInstances !== nextMuted && (this.lastMutedInstances == null || this.lastMutedInstances.length !== nextMuted.length || nextMuted.some((host, idx) => host !== this.lastMutedInstances![idx]))) {
 			this.lastMutedInstances = nextMuted;
 			this.userMutedInstances = new Set(nextMuted);
+		}
+		if (this.relationshipGeneration !== startGeneration) {
+			if (retryDepth < 1) {
+				await this.fetch(retryDepth + 1);
+			}
+			return;
+		}
+		this.following = following;
+		this.userIdsWhoBlockingMe = userIdsWhoBlockingMe;
+	}
+
+	@bindThis
+	public bindSubscriber(subscriber: EventEmitter) {
+		this.subscriber = subscriber;
+		if (this.user != null && !this.subscriberBound) {
+			this.subscriberBound = true;
+			this.subscriber.on(`blocking:${this.user.id}`, this.onBlockingEvent);
+			this.subscriber.on(`relationship:${this.user.id}`, this.onRelationshipEvent);
+		}
+	}
+
+	@bindThis
+	private onBlockingEvent(event: GlobalEvents['internal']['payload']) {
+		if (this.user == null) return;
+		if (event.type !== 'blockingCreated' && event.type !== 'blockingDeleted') return;
+		if (event.body.blockeeId !== this.user.id) return;
+		this.relationshipGeneration += 1;
+		const nextBlocked = new Set(this.userIdsWhoBlockingMe);
+		if (event.type === 'blockingCreated') {
+			nextBlocked.add(event.body.blockerId);
+			if (Object.hasOwn(this.following, event.body.blockerId)) {
+				const nextFollowing = { ...this.following };
+				delete nextFollowing[event.body.blockerId];
+				this.following = nextFollowing;
+			}
+		} else {
+			nextBlocked.delete(event.body.blockerId);
+		}
+		this.userIdsWhoBlockingMe = nextBlocked;
+	}
+
+	@bindThis
+	private onRelationshipEvent(event: GlobalEvents['internal']['payload']) {
+		if (this.user == null || event.type !== 'unfollow') return;
+		if (event.body.followerId === this.user.id && Object.hasOwn(this.following, event.body.followeeId)) {
+			this.relationshipGeneration += 1;
+			const nextFollowing = { ...this.following };
+			delete nextFollowing[event.body.followeeId];
+			this.following = nextFollowing;
 		}
 	}
 
@@ -93,7 +145,7 @@ export default class Connection {
 
 	@bindThis
 	public async listen(subscriber: EventEmitter, wsConnection: WebSocket.WebSocket) {
-		this.subscriber = subscriber;
+		this.bindSubscriber(subscriber);
 		this.wsConnection = wsConnection;
 		this.wsConnection.on('message', data => {
 			void this.messageQueue(() => this.onWsConnectionMessage(data)).catch(() => this.wsConnection.terminate());
@@ -174,6 +226,7 @@ export default class Connection {
 			if (this.meta.ugcVisibilityForVisitor === 'local' && body.userHost != null) return false;
 		}
 		if (body.userId !== this.user?.id) {
+			if (this.user != null && this.userIdsWhoBlockingMe.has(body.userId)) return false;
 			if (this.user == null && body.authorPolicy?.requireSigninToViewContents) return false;
 			if (body.createdAt && shouldHideNoteByTime(body.authorPolicy?.makeNotesHiddenBefore, body.createdAt)) return false;
 			let effectiveVisibility = rawVisibility;
@@ -286,6 +339,11 @@ export default class Connection {
 	@bindThis
 	public dispose() {
 		if (this.fetchIntervalId) clearInterval(this.fetchIntervalId);
+		if (this.user != null && this.subscriberBound && this.subscriber != null) {
+			this.subscriber.off(`blocking:${this.user.id}`, this.onBlockingEvent);
+			this.subscriber.off(`relationship:${this.user.id}`, this.onRelationshipEvent);
+			this.subscriberBound = false;
+		}
 		for (const c of this.channels.values()) c.dispose?.();
 		this.channels.clear();
 		for (const id of this.subscribingNotes.keys()) this.subscriber.off(`noteStream:${id}`, this.onNoteStreamMessage);

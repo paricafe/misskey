@@ -71,7 +71,6 @@ export const usersActivityEndpoints = {
 		tags: ['notes'],
 		requireCredential: false,
 		allowGet: true,
-		cacheSec: 3600,
 		res: s.arr(s.ref('Note')),
 	}, p.obj({ limit: p.int({ minimum: 1, maximum: 100, default: 10 }), untilId: p.id(), userId: p.id() }, ['userId']), async (ps, me, ctx, ext) => {
 		return await executeUserFeaturedNotes(ps, me, ctx, ext.token);

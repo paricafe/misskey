@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import * as Bull from 'bullmq';
+import { QueryFailedError } from 'typeorm';
 import { describe, expect, test, vi } from 'vitest';
 import { MiUser } from '@/models/User.js';
 import { MiUserNotePining } from '@/models/user-models.js';
@@ -118,5 +120,41 @@ describe('remote actor field length bounds', () => {
 		expect(tags).toHaveLength(2);
 		expect([...tags[0]].length).toBe(128);
 		expect(tags[1]).toBe('ok');
+	});
+
+	test('throws Bull.UnrecoverableError when createPerson hits a non-URI unique key collision', async () => {
+		const svc = Object.create(ApPersonService.prototype) as ApPersonService;
+		const dupErr = new QueryFailedError('INSERT INTO "user"', [], Object.assign(new Error('duplicate key'), { code: '23505' }));
+		Object.assign(svc, {
+			config: { host: 'local.example' },
+			utilityService: {
+				punyHost: () => 'remote.example',
+				toPuny: () => 'local.example',
+			},
+			apResolverService: {
+				createResolver: vi.fn().mockResolvedValue({
+					resolve: vi.fn().mockResolvedValue({
+						id: 'https://remote.example/users/new-uri',
+						type: 'Person',
+						preferredUsername: 'alice',
+						inbox: 'https://remote.example/users/alice/inbox',
+					}),
+				}),
+			},
+			apNoteService: { extractEmojis: vi.fn().mockResolvedValue([]) },
+			db: {
+				transaction: vi.fn().mockRejectedValue(dupErr),
+			},
+			usersRepository: {
+				findOneBy: vi.fn().mockResolvedValue(null),
+			},
+			logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+		});
+		Object.defineProperty(svc, 'validateActor', { value: (obj: unknown) => obj });
+		Object.defineProperty(svc, 'analyzeAttachments', { value: () => [] });
+		Object.defineProperty(svc, 'resolveCollectionVisibilities', { value: vi.fn().mockResolvedValue(['public', 'public']) });
+		Object.defineProperty(svc, 'limitEmojiTags', { value: () => [] });
+
+		await expect(svc.createPerson('https://remote.example/users/new-uri')).rejects.toBeInstanceOf(Bull.UnrecoverableError);
 	});
 });

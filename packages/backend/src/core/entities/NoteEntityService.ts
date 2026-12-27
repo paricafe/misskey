@@ -56,6 +56,7 @@ type NotePackHint = {
 	missingEmojiKeys?: ReadonlySet<string>;
 	threadRoots?: Map<MiNote['id'], MiNote | null>;
 	myFollowings?: Record<string, unknown> | null;
+	myBlocked?: ReadonlySet<string> | null;
 };
 
 @Injectable()
@@ -117,10 +118,19 @@ export class NoteEntityService implements OnModuleInit {
 	}
 
 	@bindThis
-	public async shouldHideNote(packedNote: Packed<'Note'>, meId: MiUser['id'] | null, myFollowings?: Record<string, unknown> | null): Promise<boolean> {
+	public async shouldHideNote(
+		packedNote: Packed<'Note'>,
+		meId: MiUser['id'] | null,
+		myFollowings?: Record<string, unknown> | null,
+		myBlocked?: ReadonlySet<string> | null,
+	): Promise<boolean> {
 		if (meId === packedNote.userId) return false;
 		if (meId == null && (this.meta.ugcVisibilityForVisitor === 'none' || packedNote.user.requireSigninToViewContents)) return true;
 		if (shouldHideNoteByTime(packedNote.user.makeNotesHiddenBefore, packedNote.createdAt)) return true;
+		if (meId != null && (myBlocked != null || this.cacheService?.userBlockedCache != null)) {
+			const blockedSet = myBlocked ?? await this.cacheService.userBlockedCache.fetch(meId);
+			if (blockedSet.has(packedNote.userId)) return true;
+		}
 		if (packedNote.visibility === 'specified') return meId == null || !packedNote.visibleUserIds!.some(id => meId === id);
 		if (packedNote.visibility === 'followers') {
 			if (meId == null) return true;
@@ -144,6 +154,7 @@ export class NoteEntityService implements OnModuleInit {
 		packedNote.mentions = undefined;
 		packedNote.emojis = undefined;
 		packedNote.history = undefined;
+		packedNote.updatedAt = undefined;
 		packedNote.isHidden = true;
 	}
 
@@ -451,7 +462,7 @@ export class NoteEntityService implements OnModuleInit {
 		});
 
 		this.treatVisibility(packed);
-		if (!opts.skipHide && (await this.shouldHideNote(packed, meId, opts._hint_?.myFollowings))) {
+		if (!opts.skipHide && (await this.shouldHideNote(packed, meId, opts._hint_?.myFollowings, opts._hint_?.myBlocked))) {
 			this.hideNote(packed);
 			return packed;
 		}
@@ -541,6 +552,7 @@ export class NoteEntityService implements OnModuleInit {
 
 		const missingPollIds = includeNested ? [...pollNoteIds].filter(id => !polls.has(id)) : [];
 		const canCheckFollowingsCache = this.cacheService?.userFollowingsCache != null;
+		const canCheckBlockedCache = !skipHide && meId != null && this.cacheService?.userBlockedCache != null;
 
 		const computeIdsNeedFetchMyReaction = (buf: Map<MiNote['id'], BufferedReactions> | null) => {
 			const ids = new Set<MiNote['id']>();
@@ -570,6 +582,7 @@ export class NoteEntityService implements OnModuleInit {
 				fileIds.length > 0 ? this.driveFileEntityService.packManyByIdsMap(fileIds) : Promise.resolve(new Map<string, Packed<'DriveFile'> | null>()),
 				packUsersToMap(this.userEntityService, usersById.values(), me),
 				needsFollowings && canCheckFollowingsCache ? this.cacheService.userFollowingsCache.fetch(meId!) : Promise.resolve(undefined),
+				canCheckBlockedCache ? this.cacheService.userBlockedCache.fetch(meId!) : Promise.resolve(undefined),
 			] as const);
 		};
 
@@ -615,7 +628,7 @@ export class NoteEntityService implements OnModuleInit {
 		}
 
 		for (const poll of fetchedPolls) polls.set(poll.noteId, poll);
-		const [myReactions, fetchedChannels, prefetchedEmojiKeys, packedFiles, packedUsers, myFollowings] = commonResult;
+		const [myReactions, fetchedChannels, prefetchedEmojiKeys, packedFiles, packedUsers, myFollowings, myBlocked] = commonResult;
 		if (meId) {
 			for (const id of pollNoteIds) myVotes.set(id, []);
 			for (const vote of votes) myVotes.get(vote.noteId)!.push(vote);
@@ -638,6 +651,7 @@ export class NoteEntityService implements OnModuleInit {
 				missingEmojiKeys: prefetchedEmojiKeys ?? undefined,
 				threadRoots,
 				myFollowings,
+				myBlocked,
 			},
 		})));
 	}

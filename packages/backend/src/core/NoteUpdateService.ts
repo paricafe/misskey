@@ -23,6 +23,7 @@ import type {
 	UsersRepository,
 } from '@/models/_.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
+import { FeaturedService } from '@/core/FeaturedService.js';
 import { FanoutTimelineService, type FanoutTimelineName } from '@/core/FanoutTimelineService.js';
 import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isReply } from '@/misc/is-reply.js';
@@ -160,6 +161,7 @@ export class NoteUpdateService {
 		@Optional() @Inject(DI.channelFollowingsRepository) private channelFollowingsRepository?: ChannelFollowingsRepository,
 		@Optional() private noteDeleteService?: NoteDeleteService,
 		@Optional() private queueService?: QueueService,
+		@Optional() private featuredService?: FeaturedService,
 	) {}
 
 	async update(
@@ -453,6 +455,17 @@ export class NoteUpdateService {
 		}
 		if (result.previousVisibility !== updatedNote.visibility) {
 			await this.cleanupUnauthorizedPureRenotes(updatedNote, result.previousVisibility).catch(() => {});
+			if (this.featuredService) {
+				if (updatedNote.visibility !== 'public') {
+					await Promise.all([
+						this.featuredService.removeGlobalNoteFromRanking(updatedNote.id).catch(() => {}),
+						this.featuredService.removePerUserNoteFromRanking(updatedNote.userId, updatedNote.id).catch(() => {}),
+					]);
+				}
+				if (updatedNote.channelId != null && updatedNote.visibility !== 'public' && updatedNote.visibility !== 'home') {
+					await this.featuredService.removeInChannelNoteFromRanking(updatedNote.channelId, updatedNote.id).catch(() => {});
+				}
+			}
 		}
 		if (
 			result.pollExpiresAtChanged
@@ -512,8 +525,21 @@ export class NoteUpdateService {
 		if (mentionCount > policies.mentionLimit) throw new IdentifiableError(NOTE_TOO_MANY_MENTIONS_ERROR_ID, 'Too many mentions');
 	}
 
-	isUpdateAlreadyApplied(note: Pick<MiNote, 'history' | 'updatedAt'>, updatedAt: Date): boolean {
-		return (note.updatedAt != null && updatedAt.getTime() <= note.updatedAt.getTime()) ||
+	private resolveNoteBaselineMs(note: Pick<MiNote, 'updatedAt'> & { id?: unknown }): number | null {
+		if (note.updatedAt != null) return note.updatedAt.getTime();
+		if (typeof note.id === 'string' && typeof this.idService?.parse === 'function') {
+			try {
+				const parsedMs = this.idService.parse(note.id).date.getTime();
+				if (Number.isFinite(parsedMs) && parsedMs > 0) return parsedMs;
+			} catch {
+			}
+		}
+		return null;
+	}
+
+	isUpdateAlreadyApplied(note: Pick<MiNote, 'history' | 'updatedAt'> & { id?: unknown }, updatedAt: Date): boolean {
+		const baselineMs = this.resolveNoteBaselineMs(note);
+		return (baselineMs != null && updatedAt.getTime() <= baselineMs) ||
 			(note.history?.some(rev => rev.createdAt === updatedAt.toISOString()) ?? false);
 	}
 

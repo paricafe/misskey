@@ -4,6 +4,8 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
+import { ApiError } from '@/server/api/error.js';
+import { pollVoteErrors } from '@/core/PollVoteService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import {
 	MAX_NOTE_HISTORY_BYTES,
@@ -11,6 +13,7 @@ import {
 	NOTE_HISTORY_LIMIT_ERROR_ID,
 	NoteUpdateService,
 } from '@/core/NoteUpdateService.js';
+import { ApInboxService } from '../ApInboxService.js';
 import { ApNoteService } from './ApNoteService.js';
 import { ApQuestionService } from './ApQuestionService.js';
 
@@ -567,7 +570,14 @@ describe('ActivityPub poll vote dispatch', () => {
 		const resolver = { resolve: vi.fn().mockResolvedValue(vote) };
 
 		await expect(service.createNote(vote, actor as never, resolver as never)).resolves.toBeNull();
-		expect(pollVoteService.vote).toHaveBeenCalledExactlyOnceWith('poll', [1], actor);
+		expect(pollVoteService.vote).toHaveBeenCalledExactlyOnceWith('poll', [1], actor, ['green']);
+
+		pollVoteService.vote.mockRejectedValueOnce(new ApiError(pollVoteErrors.alreadyVoted));
+		await expect(service.createNote(vote, actor as never, resolver as never)).resolves.toBeNull();
+
+		const dbErr = new Error('db connection lost');
+		pollVoteService.vote.mockRejectedValueOnce(dbErr);
+		await expect(service.createNote(vote, actor as never, resolver as never)).rejects.toBe(dbErr);
 	});
 
 	test('does not upgrade a URI-fetched zero-recipient specified note to public when it targets a local channel via Mention tag or reply', async () => {
@@ -801,5 +811,75 @@ describe('ActivityPub poll vote dispatch', () => {
 			{ noteId: 'origin-note' },
 			{ votes: [4, 1, 0] },
 		);
+
+		pollVotesRepository.delete.mockClear();
+		pollsRepository.update.mockClear();
+		Object.assign(apQuestionService, {
+			notesRepository: {
+				findOneBy: vi.fn().mockResolvedValue({
+					id: 'origin-note',
+					uri: editedQuestion.id,
+					updatedAt: null,
+				}),
+			},
+		});
+		pollsRepository.findOneBy.mockResolvedValueOnce({
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['Orig 1', 'Orig 2'],
+			votes: [3, 2],
+			multiple: false,
+			expiresAt: null,
+		});
+		const untimestampedTamper = {
+			id: editedQuestion.id,
+			type: 'Question',
+			attributedTo: editedQuestion.attributedTo,
+			anyOf: [
+				{ type: 'Note', name: 'Tampered 1', replies: { type: 'Collection', totalItems: 99 } },
+				{ type: 'Note', name: 'Tampered 2', replies: { type: 'Collection', totalItems: 0 } },
+			],
+		};
+		const tamperChanged = await apQuestionService.updateQuestion(untimestampedTamper as never, { uri: editedQuestion.attributedTo } as never);
+		expect(tamperChanged).toBe(false);
+		expect(pollVotesRepository.delete).not.toHaveBeenCalled();
+		expect(pollsRepository.update).not.toHaveBeenCalled();
+
+		Object.assign(apQuestionService, {
+			idService: { parse: () => ({ date: new Date('2025-02-02T10:00:00.000Z') }) },
+		});
+		pollsRepository.findOneBy.mockResolvedValueOnce({
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['Orig 1', 'Orig 2'],
+			votes: [3, 2],
+			multiple: false,
+			expiresAt: null,
+		});
+		const prePublishTamper = {
+			...untimestampedTamper,
+			updated: '2025-02-02T10:00:00.000Z',
+		};
+		const prePublishChanged = await apQuestionService.updateQuestion(prePublishTamper as never, { uri: editedQuestion.attributedTo } as never);
+		expect(prePublishChanged).toBe(false);
+		expect(pollVotesRepository.delete).not.toHaveBeenCalled();
+		expect(pollsRepository.update).not.toHaveBeenCalled();
+
+		const inbox = Object.create(ApInboxService.prototype) as ApInboxService;
+		const updateQuestionSpy = vi.fn().mockResolvedValue(true);
+		Object.assign(inbox, {
+			logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+			apResolverService: { createResolver: vi.fn().mockResolvedValue({ resolve: vi.fn(async (v: unknown) => v) }) },
+			apNoteService: {
+				updateNote: vi.fn().mockRejectedValue(new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Too many edits')),
+			},
+			apQuestionService: { updateQuestion: updateQuestionSpy },
+		});
+		const inboxRes = await inbox['update'](
+			{ id: 'remote-user', uri: editedQuestion.attributedTo } as never,
+			{ type: 'Update', actor: editedQuestion.attributedTo, object: editedQuestion } as never,
+		);
+		expect(inboxRes).toContain('skip:');
+		expect(updateQuestionSpy).not.toHaveBeenCalled();
 	});
 });

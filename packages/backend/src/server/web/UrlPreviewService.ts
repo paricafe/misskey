@@ -37,7 +37,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 	}
 
 	private wrap = (url?: string | null) =>
-		url != null ? `${this.config.mediaProxy}/preview.webp?${query({ url, preview: '1' })}` : null;
+		url != null ? `${this.config.mediaProxy}/preview.webp?${query({ url, preview: '1', fallback: '1' })}` : null;
 
 	@bindThis
 	public async handle(request: FastifyRequest<{ Querystring: { url: string; lang?: string } }>, reply: FastifyReply): Promise<object | undefined> {

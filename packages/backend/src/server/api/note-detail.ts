@@ -102,11 +102,17 @@ export function sanitizePackedNoteTreeForViewer(
 		packed.reply = undefined;
 		packed.renote = undefined;
 		packed.threadRoot = undefined;
-		return;
+	} else {
+		if (packed.reply) sanitizePackedNoteTreeForViewer(packed.reply, rawMap, opts, visited);
+		if (packed.renote) sanitizePackedNoteTreeForViewer(packed.renote, rawMap, opts, visited);
+		if (packed.threadRoot) sanitizePackedNoteTreeForViewer(packed.threadRoot, rawMap, opts, visited);
 	}
-	if (packed.reply) sanitizePackedNoteTreeForViewer(packed.reply, rawMap, opts, visited);
-	if (packed.renote) sanitizePackedNoteTreeForViewer(packed.renote, rawMap, opts, visited);
-	if (packed.threadRoot) sanitizePackedNoteTreeForViewer(packed.threadRoot, rawMap, opts, visited);
+	const maybePinnedNotes = (packed.user as { pinnedNotes?: Packed<'Note'>[] } | undefined)?.pinnedNotes;
+	if (Array.isArray(maybePinnedNotes)) {
+		for (const pinned of maybePinnedNotes) {
+			sanitizePackedNoteTreeForViewer(pinned, rawMap, opts, visited);
+		}
+	}
 }
 
 export async function sanitizePackedNotesForViewer(
@@ -116,10 +122,11 @@ export async function sanitizePackedNotesForViewer(
 	ctx: Pick<BackendContext, 'serverSettings' | 'cacheService' | 'noteEntityService'>,
 	token?: { permission?: readonly string[] } | null,
 ): Promise<Packed<'Note'>[]> {
+	if (packedNotes.length === 0) return packedNotes;
 	const canReadDm = canTokenReadDirectMessages(token);
 	const restrictVisitorRemote = me == null && ctx.serverSettings.ugcVisibilityForVisitor === 'local';
-	if (canReadDm && !restrictVisitorRemote) return packedNotes;
 	const blockedSet = me != null ? await ctx.cacheService.userBlockedCache.fetch(me.id) : null;
+	if (canReadDm && !restrictVisitorRemote && (!blockedSet || blockedSet.size === 0)) return packedNotes;
 	const rawMap = new Map<string, MiNote>();
 	for (const n of rawNotes) collectRawNotes(n, rawMap);
 	const opts = {

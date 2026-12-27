@@ -800,7 +800,7 @@ export function detectAnomalies(
 		}
 	}
 
-	if (bootAndCache && bootAndCache.bootHangCount > 0) {
+	if (bootAndCache && bootAndCache.bootHangCount >= 3) {
 		out.push({
 			severity: 'high',
 			type: 'crash_spike',

@@ -20,6 +20,7 @@ import { IdService } from '@/core/IdService.js';
 import { isDuplicateKeyValueError } from '@/misc/is-duplicate-key-value-error.js';
 import { FILE_TYPE_BROWSERSAFE } from '@/const.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { StatusError } from '@/misc/status-error.js';
 import { contentDisposition } from '@/misc/content-disposition.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { VideoProcessingService } from '@/core/VideoProcessingService.js';
@@ -559,7 +560,13 @@ export class DriveService {
 			this.downloaderLogger.succ(`Got: ${driveFile.id}`);
 			return driveFile;
 		} catch (err) {
-			this.downloaderLogger.error(`Failed to create drive file: ${err}`, { url, e: err });
+			const isRoutineRemoteMediaError = (err instanceof StatusError && (!err.isRetryable || err.statusCode === 429))
+				|| (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError'));
+			if (isRoutineRemoteMediaError) {
+				this.downloaderLogger.warn(`Failed to create drive file: ${err}`, { url });
+			} else {
+				this.downloaderLogger.error(`Failed to create drive file: ${err}`, { url, e: err });
+			}
 			throw err;
 		} finally {
 			cleanup();

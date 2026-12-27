@@ -4,10 +4,12 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { NotesRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
 import { MiPoll, MiPollVote } from '@/models/content-models.js';
-import type { MiNote } from '@/models/Note.js';
+import { MiNote } from '@/models/Note.js';
+import { MiFollowing } from '@/models/social-models.js';
 import type { MiLocalUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import { bindThis } from '@/decorators.js';
 import { ApiError } from '@/server/api/error.js';
@@ -43,6 +45,39 @@ export class PollVoteService {
 		private noteEntityService: NoteEntityService,
 	) {}
 
+	private async isLockedNoteVisibleForVoter(
+		manager: Pick<EntityManager, 'getRepository'>,
+		note: MiNote,
+		me: MiUser,
+	): Promise<boolean> {
+		if (note.visibility === 'specified') {
+			return me.id === note.userId || (Array.isArray(note.visibleUserIds) && note.visibleUserIds.includes(me.id));
+		}
+		if (note.visibility === 'followers') {
+			if (
+				me.id === note.userId
+				|| (note.replyUserId != null && me.id === note.replyUserId)
+				|| Boolean(note.mentions?.includes(me.id))
+			) {
+				return true;
+			}
+			if (note.userHost != null && me.host != null) {
+				return true;
+			}
+			let txFollowingsRepo: { exists?: (opts: { where: { followeeId: string; followerId: string } }) => Promise<boolean> } | null = null;
+			try {
+				txFollowingsRepo = manager.getRepository(MiFollowing) as { exists?: (opts: { where: { followeeId: string; followerId: string } }) => Promise<boolean> };
+			} catch {
+				txFollowingsRepo = null;
+			}
+			if (txFollowingsRepo != null && typeof txFollowingsRepo.exists === 'function') {
+				return await txFollowingsRepo.exists({ where: { followeeId: note.userId, followerId: me.id } });
+			}
+			return await this.noteEntityService.isVisibleForMe(note, me.id);
+		}
+		return true;
+	}
+
 	@bindThis
 	public async vote(
 		noteId: MiNote['id'],
@@ -65,13 +100,51 @@ export class PollVoteService {
 			const pollVotesRepo = manager.getRepository(MiPollVote);
 			await pollsRepo.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify([note.id, me.id])]);
 
+			let txNotesRepo: Partial<NotesRepository> | null = null;
+			try {
+				txNotesRepo = manager.getRepository(MiNote) as Partial<NotesRepository>;
+			} catch {
+				txNotesRepo = null;
+			}
+			let lockedNote: MiNote | null = null;
+			if (txNotesRepo != null) {
+				lockedNote = typeof txNotesRepo.findOne === 'function'
+					? await txNotesRepo.findOne({ where: { id: note.id }, lock: { mode: 'pessimistic_write' } })
+					: (await txNotesRepo.findOneBy?.({ id: note.id }) ?? null);
+				if (lockedNote == null) {
+					throw new ApiError(pollVoteErrors.noSuchNote);
+				}
+				if (!lockedNote.hasPoll) {
+					throw new ApiError(pollVoteErrors.noPoll);
+				}
+			}
+
 			const poll = typeof pollsRepo.findOne === 'function'
 				? await pollsRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } })
 				: await pollsRepo.findOneByOrFail({ noteId: note.id });
 			if (poll == null) throw new ApiError(pollVoteErrors.noPoll);
-			if (poll.noteVisibility != null && note.visibility != null && poll.noteVisibility !== note.visibility) {
-				const latestNote = await this.notesRepository.findOneBy({ id: note.id });
-				if (latestNote == null || !await this.noteEntityService.isVisibleForMe(latestNote, me.id)) {
+			const visibilityMismatch = poll.noteVisibility != null && note.visibility != null && poll.noteVisibility !== note.visibility;
+			const needsLockedAudienceRecheck = lockedNote != null
+				|| visibilityMismatch
+				|| note.visibility === 'followers'
+				|| note.visibility === 'specified';
+			const effectiveNote = lockedNote ?? (
+				needsLockedAudienceRecheck && txNotesRepo != null && typeof txNotesRepo.findOneBy === 'function'
+					? await txNotesRepo.findOneBy({ id: note.id })
+					: null
+			);
+			if (needsLockedAudienceRecheck && lockedNote != null && effectiveNote == null) {
+				throw new ApiError(pollVoteErrors.noSuchNote);
+			}
+			if (
+				effectiveNote != null
+				&& (
+					effectiveNote.visibility !== note.visibility
+					|| effectiveNote.visibility === 'followers'
+					|| effectiveNote.visibility === 'specified'
+				)
+			) {
+				if (!await this.isLockedNoteVisibleForVoter(manager, effectiveNote, me)) {
 					throw new ApiError(pollVoteErrors.noSuchNote);
 				}
 			}
@@ -99,18 +172,19 @@ export class PollVoteService {
 			for (const choice of uniqueChoices) {
 				await pollsRepo.query('UPDATE poll SET votes[$1] = votes[$1] + 1 WHERE "noteId" = $2', [choice + 1, note.id]);
 			}
-			return { poll, votes: votes as MiPollVote[] };
+			return { poll, votes: votes as MiPollVote[], note: effectiveNote ?? note };
 		});
 
+		const committedNote = result.note;
 		for (const vote of result.votes) {
-			this.globalEventService.publishNoteStream(note, 'pollVoted', { choice: vote.choice, userId: me.id });
+			this.globalEventService.publishNoteStream(committedNote, 'pollVoted', { choice: vote.choice, userId: me.id });
 		}
-		if (me.host == null && note.userHost != null) {
-			const pollOwner = await this.usersRepository.findOneByOrFail({ id: note.userId }) as MiRemoteUser;
+		if (me.host == null && committedNote.userHost != null) {
+			const pollOwner = await this.usersRepository.findOneByOrFail({ id: committedNote.userId }) as MiRemoteUser;
 			for (const vote of result.votes) {
 				this.queueService.deliver(
 					me as MiLocalUser,
-					this.apRendererService.addContext(await this.apRendererService.renderVote(me as MiLocalUser, vote, note, result.poll, pollOwner)),
+					this.apRendererService.addContext(await this.apRendererService.renderVote(me as MiLocalUser, vote, committedNote, result.poll, pollOwner)),
 					pollOwner.inbox,
 					false,
 				);

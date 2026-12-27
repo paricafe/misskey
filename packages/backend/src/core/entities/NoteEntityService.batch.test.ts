@@ -7,6 +7,8 @@ import { describe, expect, test, vi } from 'vitest';
 import type { MiChannel } from '@/models/social-models.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
+import Connection from '@/server/api/stream/Connection.js';
+import { NoteStreamingHidingService } from '@/server/api/stream/NoteStreamingHidingService.js';
 import { NoteEntityService } from './NoteEntityService.js';
 
 function makeNote(overrides: Partial<MiNote> = {}): MiNote {
@@ -470,6 +472,92 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		expect(JSON.parse(JSON.stringify(diffs[1])).reactionEmojis).toEqual({
 			'cat@remote.example': 'https://remote.example/emoji/cat@remote.example.png',
 		});
+	});
+
+	test('pack hides blocked author note content, updatedAt, and edit history when withHistory is requested', async () => {
+		const editedNote = makeSampleNote({
+			id: 'n-blocked-edit',
+			userId: 'u-blocker',
+			user: { id: 'u-blocker', username: 'blocker', host: null },
+			text: 'latest secret edit',
+			updatedAt: new Date('2026-12-25T10:00:00.000Z'),
+			history: [{ createdAt: '2026-12-25T09:00:00.000Z', text: 'prior revision', cw: null, fileIds: [] }],
+		});
+		const { svc, cacheService } = createPerfNoteHarness([editedNote]);
+		cacheService.userBlockedCache.fetch.mockResolvedValue(new Set(['u-blocker']));
+		const notesRepoFindOne = vi.fn();
+		Object.assign(svc['notesRepository'], { findOne: notesRepoFindOne });
+
+		const packed = await svc.pack(editedNote as never, { id: 'viewer' }, { detail: true, withHistory: true });
+
+		expect(packed.isHidden).toBe(true);
+		expect(packed.text).toBeNull();
+		expect(packed.updatedAt).toBeUndefined();
+		expect(packed.history).toBeUndefined();
+		expect(notesRepoFindOne).not.toHaveBeenCalled();
+	});
+
+	test('NoteStreamingHidingService hides narrowed or blocked threadRoot and Connection blocks noteStream updates for blocked viewers', async () => {
+		const { svc, cacheService } = createPerfNoteHarness();
+		cacheService.userBlockedCache.fetch.mockResolvedValue(new Set(['u-root-blocker']));
+		const hidingSvc = new NoteStreamingHidingService({ ugcVisibilityForVisitor: 'all' } as never, svc);
+
+		const streamedNote: Record<string, any> = {
+			id: 'n-leaf',
+			userId: 'u-leaf',
+			createdAt: '2026-12-25T12:00:00.000Z',
+			visibility: 'public',
+			text: 'public reply',
+			user: { id: 'u-leaf', host: null },
+			reply: {
+				id: 'n-mid',
+				userId: 'u-mid',
+				createdAt: '2026-12-25T11:00:00.000Z',
+				visibility: 'public',
+				text: 'public mid',
+				user: { id: 'u-mid', host: null },
+			},
+			threadRoot: {
+				id: 'n-root',
+				userId: 'u-root-blocker',
+				createdAt: '2026-12-25T10:00:00.000Z',
+				visibility: 'public',
+				text: 'secret blocked root',
+				updatedAt: '2026-12-25T10:30:00.000Z',
+				user: { id: 'u-root-blocker', host: null },
+			},
+		};
+
+		const filtered = await hidingSvc.filter(streamedNote as never, 'viewer');
+		expect(filtered).not.toBeNull();
+		expect(filtered!.text).toBe('public reply');
+		expect(filtered!.threadRoot?.isHidden).toBe(true);
+		expect(filtered!.threadRoot?.text).toBeNull();
+		expect(filtered!.threadRoot?.updatedAt).toBeUndefined();
+
+		const conn = Object.create(Connection.prototype) as Connection;
+		const sendMessageToWs = vi.fn();
+		Object.assign(conn, {
+			user: { id: 'viewer' },
+			token: null,
+			meta: { ugcVisibilityForVisitor: 'all' },
+			userIdsWhoBlockingMe: new Set(['u-root-blocker']),
+			following: {},
+		});
+		Object.defineProperty(conn, 'sendMessageToWs', { value: sendMessageToWs });
+		await conn['onNoteStreamMessage']({
+			type: 'updated',
+			body: {
+				id: 'n-root',
+				userId: 'u-root-blocker',
+				userHost: null,
+				channelId: null,
+				visibility: 'public',
+				visibleUserIds: [],
+				body: { text: 'edited secret' },
+			},
+		} as never);
+		expect(sendMessageToWs).not.toHaveBeenCalled();
 	});
 });
 

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DataSource } from 'typeorm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { executeUserDetail } from './user-detail.js';
+import { executeUserDetail, executeUserFeaturedNotes } from './user-detail.js';
 import { QueryService } from '@/core/QueryService.js';
 import { entities } from '@/postgres.js';
 import { MiNote } from '@/models/Note.js';
@@ -331,5 +331,80 @@ describe.skipIf(!HAS_LOCAL_PG)('executeUserDetail real PostgreSQL integration', 
 		expect(followerRes.notes.map(n => n.id)).toEqual(['n-006', 'n-004', 'n-002', 'n-001']);
 		expect(followerRes.notes.some(n => n.id === 'n-003')).toBe(false);
 		expect(followerRes.notes[0]?.reply?.isHidden).toBe(false);
+	});
+
+	test('executeUserFeaturedNotes excludes narrowed non-public, channel, and time-restricted notes', async () => {
+		const capturedWhere: string[] = [];
+		const rows = [
+			{
+				id: 'n-pub',
+				userId: 'alice',
+				visibility: 'public',
+				channelId: null,
+				user: { id: 'alice', username: 'alice', makeNotesHiddenBefore: null, makeNotesFollowersOnlyBefore: null },
+			},
+			{
+				id: 'n-narrowed-time',
+				userId: 'alice',
+				visibility: 'public',
+				channelId: null,
+				user: { id: 'alice', username: 'alice', makeNotesHiddenBefore: null, makeNotesFollowersOnlyBefore: 1800000000 },
+			},
+			{
+				id: 'n-followers',
+				userId: 'alice',
+				visibility: 'followers',
+				channelId: null,
+				user: { id: 'alice', username: 'alice', makeNotesHiddenBefore: null, makeNotesFollowersOnlyBefore: null },
+			},
+			{
+				id: 'n-channel',
+				userId: 'alice',
+				visibility: 'public',
+				channelId: 'ch-1',
+				user: { id: 'alice', username: 'alice', makeNotesHiddenBefore: null, makeNotesFollowersOnlyBefore: null },
+			},
+		];
+		const qb: Record<string, any> = {};
+		const chain = () => qb;
+		qb.where = vi.fn(chain);
+		qb.andWhere = vi.fn((sql: string) => {
+			capturedWhere.push(sql);
+			return qb;
+		});
+		qb.innerJoinAndSelect = vi.fn(chain);
+		qb.leftJoinAndSelect = vi.fn(chain);
+		qb.getMany = vi.fn(async () => rows);
+
+		const generateUgcVisibilityQueryForVisitor = vi.fn();
+		const res = await executeUserFeaturedNotes(
+			{ userId: 'alice', limit: 10 },
+			null,
+			{
+				featuredService: { getPerUserNotesRanking: vi.fn(async () => rows.map(r => r.id)) },
+				notesRepository: { createQueryBuilder: vi.fn(() => qb) },
+				queryService: {
+					generateBlockedHostQueryForNote: vi.fn(),
+					generateSuspendedUserQueryForNote: vi.fn(),
+					generateUgcVisibilityQueryForVisitor,
+				},
+				idService: { parse: () => ({ date: new Date('2026-01-01T00:00:00.000Z') }) },
+				serverSettings: { ugcVisibilityForVisitor: 'all' },
+				cacheService: {
+					userBlockedCache: { fetch: vi.fn(async () => new Set<string>()) },
+					userMutingsCache: { fetch: vi.fn(async () => new Set<string>()) },
+				},
+				noteEntityService: {
+					packMany: vi.fn(async (notes: any[]) => notes.map(n => ({ id: n.id, userId: n.userId, visibility: n.visibility, isHidden: false, user: { id: n.userId, host: null } }))),
+					hideNote: vi.fn(),
+				},
+			} as never,
+			null,
+		);
+
+		expect(capturedWhere).toContain("note.visibility = 'public'");
+		expect(capturedWhere).toContain('note.channelId IS NULL');
+		expect(generateUgcVisibilityQueryForVisitor).toHaveBeenCalledTimes(1);
+		expect(res.map(n => n.id)).toEqual(['n-pub']);
 	});
 });

@@ -108,6 +108,7 @@ async function streaming() {
 		async create() {
 			const channel = `benchmark:${nextConnection++}`;
 			return {
+				bindSubscriber() {},
 				async init() {},
 				async listen(subscriber: EventEmitter) {
 					subscriber.on(channel, () => { delivered++; });

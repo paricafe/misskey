@@ -10,6 +10,7 @@ import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { canTokenReadDirectMessages, excludeDirectMessages } from '@/misc/is-direct-message-note.js';
 import { isUserRelated } from '@/misc/is-user-related.js';
+import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
 import { ApiError } from '@/server/api/error.js';
 import type { BackendContext } from '@/server/api/endpoint-context.js';
@@ -258,6 +259,8 @@ export async function executeUserFeaturedNotes(
 
 	const query = ctx.notesRepository.createQueryBuilder('note')
 		.where('note.id IN (:...noteIds)', { noteIds })
+		.andWhere('note.visibility = \'public\'')
+		.andWhere('note.channelId IS NULL')
 		.innerJoinAndSelect('note.user', 'user')
 		.leftJoinAndSelect('note.reply', 'reply')
 		.leftJoinAndSelect('note.renote', 'renote')
@@ -267,8 +270,17 @@ export async function executeUserFeaturedNotes(
 
 	ctx.queryService.generateBlockedHostQueryForNote(query);
 	ctx.queryService.generateSuspendedUserQueryForNote(query);
+	if (me == null) {
+		ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
+	}
 
 	const notes = (await query.getMany()).filter(note => {
+		if (note.visibility !== 'public' || note.channelId != null) return false;
+		const createdIso = ctx.idService?.parse ? ctx.idService.parse(note.id).date.toISOString() : null;
+		if (createdIso != null && me?.id !== note.userId) {
+			if (shouldHideNoteByTime(note.user?.makeNotesHiddenBefore, createdIso)) return false;
+			if (shouldHideNoteByTime(note.user?.makeNotesFollowersOnlyBefore, createdIso)) return false;
+		}
 		if (me && isUserRelated(note, userIdsWhoBlockingMe, false)) return false;
 		if (me && isUserRelated(note, userIdsWhoMeMuting, true)) return false;
 

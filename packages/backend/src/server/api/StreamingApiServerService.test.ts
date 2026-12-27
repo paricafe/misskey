@@ -23,7 +23,7 @@ describe('native streaming path isolation', () => {
 describe('native streaming shutdown', () => {
 	async function setup(init: () => Promise<void> = async () => {}, authenticate = vi.fn().mockResolvedValue([null, null]), token?: string) {
 		const redis = new EventEmitter();
-		const stream = { init: vi.fn(init), listen: vi.fn().mockResolvedValue(undefined), dispose: vi.fn() };
+		const stream = { bindSubscriber: vi.fn(), init: vi.fn(init), listen: vi.fn().mockResolvedValue(undefined), dispose: vi.fn() };
 		const service = new StreamingApiServerService(
 			redis as never,
 			{ registerRequestByContextId: vi.fn(), create: vi.fn().mockResolvedValue(stream) } as never,

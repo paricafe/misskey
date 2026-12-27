@@ -113,6 +113,16 @@ export class FeaturedService {
 	}
 
 	@bindThis
+	public removeGlobalNoteFromRanking(noteId: MiNote['id']): Promise<void> {
+		return this.removeFromRanking('featuredGlobalNotesRanking', GLOBAL_NOTES_RANKING_WINDOW, noteId);
+	}
+
+	@bindThis
+	public removePerUserNoteFromRanking(userId: MiUser['id'], noteId: MiNote['id']): Promise<void> {
+		return this.removeFromRanking(`featuredPerUserNotesRanking:${userId}`, PER_USER_NOTES_RANKING_WINDOW, noteId);
+	}
+
+	@bindThis
 	public removeInChannelNoteFromRanking(channelId: MiNote['channelId'], noteId: MiNote['id']): Promise<void> {
 		return this.removeFromRanking(`featuredInChannelNotesRanking:${channelId}`, GLOBAL_NOTES_RANKING_WINDOW, noteId);
 	}

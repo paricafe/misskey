@@ -210,6 +210,8 @@ export type GlobalEvents = {
 	chatUser: { name: `chatUserStream:${MiUser['id']}-${MiUser['id']}`; payload: EventTypesToEventPayload<ChatEventTypes> };
 	chatRoom: { name: `chatRoomStream:${MiChatRoom['id']}`; payload: EventTypesToEventPayload<ChatEventTypes> };
 	chatRoomMembership: { name: `chatRoomMembership:${MiChatRoom['id']}:${MiUser['id']}`; payload: EventTypesToEventPayload<Pick<InternalEventTypes, 'chatRoomMemberLeft'>> };
+	blocking: { name: `blocking:${MiUser['id']}`; payload: EventTypesToEventPayload<Pick<InternalEventTypes, 'blockingCreated' | 'blockingDeleted'>> };
+	relationship: { name: `relationship:${MiUser['id']}`; payload: EventTypesToEventPayload<Pick<InternalEventTypes, 'unfollow'>> };
 	reversi: { name: `reversiStream:${MiUser['id']}`; payload: EventTypesToEventPayload<ReversiEventTypes> };
 	reversiGame: { name: `reversiGameStream:${MiReversiGame['id']}`; payload: EventTypesToEventPayload<ReversiGameEventTypes> };
 	pariDash: { name: 'pariDashStream'; payload: EventTypesToEventPayload<PariDashEventTypes> };

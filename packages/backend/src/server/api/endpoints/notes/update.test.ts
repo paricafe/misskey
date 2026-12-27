@@ -264,6 +264,7 @@ describe('api:notes/update', () => {
 			token: { permission: ['write:notes'] },
 			meta: { ugcVisibilityForVisitor: 'all' },
 			following: {},
+			userIdsWhoBlockingMe: new Set<string>(),
 		});
 		Object.defineProperty(scopedConn, 'sendMessageToWs', { value: sendMessageToWs });
 		await scopedConn.onNoteStreamMessage({
@@ -286,6 +287,7 @@ describe('api:notes/update', () => {
 			token: undefined,
 			meta: { ugcVisibilityForVisitor: 'local' },
 			following: {},
+			userIdsWhoBlockingMe: new Set<string>(),
 		});
 		Object.defineProperty(visitorConn, 'sendMessageToWs', { value: sendMessageToWs });
 		await visitorConn.onNoteStreamMessage({
@@ -348,6 +350,7 @@ describe('api:notes/update', () => {
 			token: null,
 			meta: { ugcVisibilityForVisitor: 'all' },
 			following: {},
+			userIdsWhoBlockingMe: new Set<string>(),
 		});
 		Object.defineProperty(nonFollowerConn, 'sendMessageToWs', { value: nonFollowerWs });
 		await nonFollowerConn.onNoteStreamMessage({

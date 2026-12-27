@@ -42,8 +42,9 @@ export class NoteStreamingHidingService {
 		const renoteChain = this.collectRenoteChain(note);
 		const shouldHide = await Promise.all(renoteChain.map(n => this.noteEntityService.shouldHideNote(n, meId)));
 		const shouldHideReply = await Promise.all(renoteChain.map(n => n.reply ? this.noteEntityService.shouldHideNote(n.reply, meId) : false));
+		const shouldHideThreadRoot = await Promise.all(renoteChain.map(n => n.threadRoot ? this.noteEntityService.shouldHideNote(n.threadRoot, meId) : false));
 
-		if (!shouldHide.some(h => h) && !shouldHideReply.some(h => h)) {
+		if (!shouldHide.some(h => h) && !shouldHideReply.some(h => h) && !shouldHideThreadRoot.some(h => h)) {
 			return note;
 		}
 
@@ -60,6 +61,9 @@ export class NoteStreamingHidingService {
 			}
 			if (shouldHideReply[i] && currentCloned.reply) {
 				this.noteEntityService.hideNote(currentCloned.reply);
+			}
+			if (shouldHideThreadRoot[i] && currentCloned.threadRoot) {
+				this.noteEntityService.hideNote(currentCloned.threadRoot);
 			}
 			currentCloned = currentCloned.renote!;
 		}

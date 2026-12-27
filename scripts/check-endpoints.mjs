@@ -744,6 +744,55 @@ function collectAllErrorIds(repoRoot) {
 	return idOwners;
 }
 
+const NON_OPENAPI_META_KEYS = new Set([
+	'allowWhenSuspended',
+	'cacheSec',
+	'prohibitMoved',
+	'requireAdmin',
+	'requireModerator',
+	'requiredRolePolicy',
+	'stability',
+]);
+
+/**
+ * @param {ts.Expression | undefined} metaExpr
+ * @param {ts.SourceFile} sf
+ * @returns {string}
+ */
+function autogenMetaFingerprint(metaExpr, sf) {
+	if (!metaExpr) return '';
+	const inner = unwrapExpression(metaExpr);
+	if (!inner || !ts.isObjectLiteralExpression(inner)) {
+		return metaExpr.getText(sf).replace(/\s+/g, ' ');
+	}
+	/** @type {string[]} */
+	const parts = [];
+	for (const prop of inner.properties) {
+		if (!ts.isPropertyAssignment(prop)) {
+			return metaExpr.getText(sf).replace(/\s+/g, ' ');
+		}
+		const key = propNameText(prop.name, sf);
+		if (NON_OPENAPI_META_KEYS.has(key)) continue;
+		parts.push(`${key}:${prop.initializer.getText(sf).replace(/\s+/g, ' ')}`);
+	}
+	return parts.sort().join(';');
+}
+
+/**
+ * @param {string} text
+ * @returns {Map<string, string>}
+ */
+export function autogenContractFingerprints(text) {
+	/** @type {Map<string, string>} */
+	const map = new Map();
+	for (const def of parseDomainEndpoints(text)) {
+		const m = autogenMetaFingerprint(def.metaExpr, def.sf);
+		const p = def.paramDefExpr ? def.paramDefExpr.getText(def.sf).replace(/\s+/g, ' ') : '';
+		map.set(def.name, `${m}|${p}`);
+	}
+	return map;
+}
+
 /**
  * @param {string} text
  * @returns {Map<string, string>}
@@ -806,6 +855,8 @@ function main() {
 		const text = readFileSync(resolve(repoRoot, relPath), 'utf8');
 		const baseText = baseUsedDomainModules ? gitShowFile(base, relPath) : null;
 		const baseContracts = baseText ? contractFingerprints(baseText) : new Map();
+		const baseAutogenContracts = baseText ? autogenContractFingerprints(baseText) : new Map();
+		const curAutogenContracts = autogenContractFingerprints(text);
 		for (const def of parseDomainEndpoints(text, relPath)) {
 			const isNew = !baseEndpointSet.has(def.name);
 			if (isNew) {
@@ -818,7 +869,9 @@ function main() {
 				if (baseContracts.get(def.name) !== curFp) {
 					endpointsToInspect.add(def.name);
 					changedEndpointNames.push(def.name);
-					existingContractModified = true;
+					if (baseAutogenContracts.get(def.name) !== curAutogenContracts.get(def.name)) {
+						existingContractModified = true;
+					}
 				}
 			}
 		}

@@ -210,4 +210,53 @@ describe('Connection userMutedInstances Set reuse', () => {
 		expect(connection.userMutedInstances).not.toBe(firstSet);
 		expect([...connection.userMutedInstances]).toEqual(['a.example', 'c.example']);
 	});
+
+	test('immediately suppresses subscribed note stream events on blockingCreated without waiting for periodic refresh', async () => {
+		const { connection, socket } = await setup(null, true);
+		try {
+			connection.following.author = { withReplies: true };
+			socket.emit('message', Buffer.from(JSON.stringify({ type: 'subNote', body: { id: 'note-b' } })));
+			await setImmediate();
+
+			connection.subscriber.emit('blocking:alice', {
+				type: 'blockingCreated',
+				body: { blockerId: 'author', blockeeId: 'alice' },
+			});
+			connection.subscriber.emit('noteStream:note-b', {
+				type: 'updated',
+				body: {
+					id: 'note-b',
+					userId: 'author',
+					visibility: 'followers',
+					visibleUserIds: [],
+					mentions: [],
+					replyUserId: null,
+					body: { updatedAt: '2026-04-20T00:02:00.000Z', text: 'blocked edit', cw: null, visibility: 'followers' },
+				},
+			});
+			await setImmediate();
+			expect(socket.send).not.toHaveBeenCalled();
+
+			connection.subscriber.emit('blocking:alice', {
+				type: 'blockingDeleted',
+				body: { blockerId: 'author', blockeeId: 'alice' },
+			});
+			connection.subscriber.emit('noteStream:note-b', {
+				type: 'updated',
+				body: {
+					id: 'note-b',
+					userId: 'author',
+					visibility: 'public',
+					visibleUserIds: [],
+					mentions: [],
+					replyUserId: null,
+					body: { updatedAt: '2026-04-20T00:03:00.000Z', text: 'unblocked public edit', cw: null, visibility: 'public' },
+				},
+			});
+			await setImmediate();
+			expect(socket.send).toHaveBeenCalledOnce();
+		} finally {
+			connection.dispose();
+		}
+	});
 });

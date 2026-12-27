@@ -178,7 +178,9 @@ export const notesCoreEndpoints = {
 			if (note.user!.requireSigninToViewContents) throw new ApiError(ext.errors.contentRestrictedByUser);
 			if (ctx.serverSettings.ugcVisibilityForVisitor === 'none' || (ctx.serverSettings.ugcVisibilityForVisitor === 'local' && note.userHost != null)) throw new ApiError(ext.errors.contentRestrictedByServer);
 		}
-		return await ctx.noteEntityService.pack(note, me, { detail: true, withHistory: ps.withHistory });
+		const packed = await ctx.noteEntityService.pack(note, me, { detail: true, withHistory: ps.withHistory });
+		const [sanitized] = await sanitizePackedNotesForViewer([packed], [note], me, ctx, ext.token);
+		return sanitized;
 	}),
 	'notes/state': defineEndpoint({
 		tags: ['notes'], requireCredential: true, kind: 'read:account',

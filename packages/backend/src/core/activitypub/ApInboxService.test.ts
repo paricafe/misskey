@@ -191,6 +191,8 @@ describe(ApInboxService, () => {
 
 	function createPostUpdate(object: Record<string, unknown>, updateNote: ReturnType<typeof vi.fn>, resolve = vi.fn().mockResolvedValue(object)) {
 		const service = Object.create(ApInboxService.prototype) as ApInboxService;
+		const warn = vi.fn();
+		const error = vi.fn();
 		Object.assign(service, {
 			apResolverService: {
 				createResolver: vi.fn().mockResolvedValue({
@@ -200,11 +202,12 @@ describe(ApInboxService, () => {
 			apNoteService: { updateNote },
 			logger: {
 				debug: vi.fn(),
-				error: vi.fn(),
+				warn,
+				error,
 			},
 		});
 
-		return () => (service as unknown as {
+		const run = () => (service as unknown as {
 			update: (
 				actor: { uri: string },
 				activity: { actor: string; object: string },
@@ -216,6 +219,7 @@ describe(ApInboxService, () => {
 				object: 'https://remote.example/notes/1',
 			},
 		);
+		return Object.assign(run, { warn, error });
 	}
 
 	const post = {
@@ -283,6 +287,58 @@ describe(ApInboxService, () => {
 		const updateNote = vi.fn().mockRejectedValue(error);
 
 		await expect(createPostUpdate(post, updateNote)()).rejects.toBe(error);
+	});
+
+	test('rethrows unexpected database errors from updateQuestion instead of reporting ok', async () => {
+		const questionObject = {
+			id: 'https://remote.example/notes/poll',
+			type: 'Question',
+			attributedTo: 'https://remote.example/users/alice',
+		};
+		const dbErr = new Error('connection terminated unexpectedly');
+		const service = Object.create(ApInboxService.prototype) as ApInboxService;
+		Object.assign(service, {
+			apResolverService: {
+				createResolver: vi.fn().mockResolvedValue({
+					resolve: vi.fn().mockResolvedValue(questionObject),
+				}),
+			},
+			apQuestionService: { updateQuestion: vi.fn().mockRejectedValue(dbErr) },
+			apNoteService: { updateNote: vi.fn() },
+			logger: { debug: vi.fn(), error: vi.fn() },
+		});
+
+		await expect((service as unknown as {
+			update: (actor: { uri: string }, activity: { actor: string; object: string }) => Promise<string>;
+		}).update(
+			{ uri: 'https://remote.example/users/alice' },
+			{ actor: 'https://remote.example/users/alice', object: questionObject.id },
+		)).rejects.toBe(dbErr);
+
+		const collectionService = Object.create(ApInboxService.prototype) as ApInboxService;
+		const updateItem = {
+			id: 'https://remote.example/activities/update-poll-1',
+			type: 'Update',
+			actor: 'https://remote.example/users/alice',
+			object: questionObject.id,
+		};
+		Object.assign(collectionService, {
+			staleActorRefreshes: new Set<string>(),
+			utilityService: { extractDbHost: (uri: string) => new URL(uri).hostname },
+			apResolverService: {
+				createResolver: vi.fn().mockResolvedValue({
+					getRecursionLimit: () => 16,
+					resolve: vi.fn(async (target: unknown) => (target === questionObject.id ? questionObject : target)),
+				}),
+			},
+			apQuestionService: { updateQuestion: vi.fn().mockRejectedValue(dbErr) },
+			apNoteService: { updateNote: vi.fn() },
+			logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+		});
+		await expect(collectionService.performActivity(
+			{ uri: 'https://remote.example/users/alice', lastFetchedAt: new Date() } as MiRemoteUser,
+			{ type: 'OrderedCollection', orderedItems: [updateItem] } as never,
+		)).rejects.toBe(dbErr);
 	});
 });
 
