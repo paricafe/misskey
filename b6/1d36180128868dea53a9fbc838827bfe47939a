@@ -1,0 +1,162 @@
+packages/frontend/test/unit/intent-data-prefetch.test.ts
+  1c8f07b594a552d2 7,28-54,56,268-329
+packages/pakki/test/pakki-note-full.test.ts
+  1c8f07b594a552d2 11,1735-2047
+packages/frontend/src/components/MkEmojiPicker.vue
+  1c8f07b594a552d2 172
+packages/pakki/src/shell/PakkiApp.ts
+  1c8f07b594a552d2 149,171-176,178,190
+packages/pakki/src/note/PakkiNoteBody.ts
+  1c8f07b594a552d2 262
+packages/frontend/test/unit/offthread-compute.test.ts
+  1c8f07b594a552d2 338,386-410
+packages/pakki/test/pakki-lightbox-motion.test.ts
+  1c8f07b594a552d2 313-357
+packages/pakki/src/pages/note/PakkiNoteDetailed.ts
+  1c8f07b594a552d2 701
+packages/pakki/test/pakki-post-form.test.ts
+  1c8f07b594a552d2 1000-1111
+packages/pakki/test/pakki-intent-prefetch.test.ts
+  1c8f07b594a552d2 6-7,16,25-29,31,126-310
+packages/pakki/src/core/entity-store.ts
+  1c8f07b594a552d2 50-54,60-62,242-261,265-266,268-269,271,619-755,757-765,790-791,805-835,890-900,904-905,912,941-942
+packages/pakki/src/composer/PakkiAutocomplete.ts
+  1c8f07b594a552d2 136-137,201-204,210-211,239,251-254,260-261,281,293,297-300,326,332-347,354,357-360,366-368,374-376,487-493,496,499,501-502,508,511,513-514,521,524,526-527,529-530
+packages/frontend-shared/js/offthread-compute-core.ts
+  1c8f07b594a552d2 100,365,394-405,413,425,427,445-449,498,505-515,528,546,570
+packages/pakki/src/note/PakkiPoll.ts
+  1c8f07b594a552d2 8-12,31,43,50-54,57-58,106,108,115-116,119,131-132,135,153-159,162,166
+packages/pakki/src/note/PakkiNoteSimple.ts
+  1c8f07b594a552d2 74
+packages/frontend/test/unit/emoji-picker-viewport.test.ts
+  1c8f07b594a552d2 8,23,101-107,111-112,120-121,535-604
+packages/pakki/src/note/PakkiSubNoteContent.ts
+  1c8f07b594a552d2 27,34,168-169
+packages/pakki/src/ui/PakkiButton.ts
+  1c8f07b594a552d2 9,11,81,84-95,229-256,270
+packages/pakki/src/overlays/PakkiMediaLightbox.ts
+  1c8f07b594a552d2 221-223,225-231,673,692
+packages/pakki/src/note/usePakkiNoteController.ts
+  1c8f07b594a552d2 20,191-197,304-309,334-337,345,365-381,391,405,412,425,499,506
+packages/frontend/src/components/global/MkA.vue
+  1c8f07b594a552d2 26,100-101,112,118-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "b61d36180128868dea53a9fbc838827bfe47939a",
+  "prompts": {
+    "1c8f07b594a552d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b71f-d134-7733-80cd-1ffb6350723b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1408,
+      "total_deletions": 79,
+      "accepted_lines": 1393,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/composer/PakkiAutocomplete.ts": {
+          "additions": 70,
+          "deletions": 24,
+          "accepted_lines": 70
+        },
+        "packages/frontend/test/unit/intent-data-prefetch.test.ts": {
+          "additions": 93,
+          "accepted_lines": 93
+        },
+        "packages/frontend-shared/js/offthread-compute-core.ts": {
+          "additions": 46,
+          "deletions": 6,
+          "accepted_lines": 44
+        },
+        "packages/pakki/test/pakki-lightbox-motion.test.ts": {
+          "additions": 45,
+          "accepted_lines": 45
+        },
+        "packages/pakki/src/overlays/PakkiMediaLightbox.ts": {
+          "additions": 13,
+          "deletions": 5,
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/components/global/MkA.vue": {
+          "additions": 16,
+          "deletions": 2,
+          "accepted_lines": 16
+        },
+        "packages/pakki/src/ui/PakkiButton.ts": {
+          "additions": 46,
+          "deletions": 4,
+          "accepted_lines": 46
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "additions": 42,
+          "deletions": 6,
+          "accepted_lines": 42
+        },
+        "packages/pakki/test/pakki-intent-prefetch.test.ts": {
+          "additions": 201,
+          "deletions": 5,
+          "accepted_lines": 196
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/note/PakkiNoteDetailed.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/PakkiNoteBody.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/core/entity-store.ts": {
+          "additions": 235,
+          "deletions": 10,
+          "accepted_lines": 231
+        },
+        "packages/pakki/src/note/PakkiNoteSimple.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/shell/PakkiApp.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        },
+        "packages/frontend/test/unit/offthread-compute.test.ts": {
+          "additions": 26,
+          "accepted_lines": 26
+        },
+        "packages/pakki/test/pakki-post-form.test.ts": {
+          "additions": 112,
+          "accepted_lines": 112
+        },
+        "packages/pakki/test/pakki-note-full.test.ts": {
+          "additions": 317,
+          "accepted_lines": 317
+        },
+        "packages/pakki/src/note/PakkiPoll.ts": {
+          "additions": 35,
+          "deletions": 12,
+          "accepted_lines": 31
+        },
+        "packages/frontend/test/unit/emoji-picker-viewport.test.ts": {
+          "additions": 94,
+          "deletions": 1,
+          "accepted_lines": 94
+        },
+        "packages/pakki/src/note/PakkiSubNoteContent.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        }
+      }
+    }
+  }
+}
