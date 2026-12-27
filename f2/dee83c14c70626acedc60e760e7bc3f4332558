@@ -1,0 +1,200 @@
+packages/frontend-embed/src/workers/test-webgl2.ts
+  5979b0c6ff3eb2ba 11-12
+packages/frontend/src/workers/test-webgl2.ts
+  5979b0c6ff3eb2ba 11-12
+packages/pakki/test/pakki-weak-network.test.ts
+  5979b0c6ff3eb2ba 9,352-437
+packages/backend/src/core/telemetry/client-telemetry-aggregator.ts
+  5979b0c6ff3eb2ba 274,276-282,289,303
+packages/frontend-shared/js/telemetry/collectors.ts
+  5979b0c6ff3eb2ba 198,202,207-223,225-228,230-231,363,489-511,531,534,541,556
+packages/frontend-shared/js/telemetry/protocol.ts
+  5979b0c6ff3eb2ba 165,177
+packages/frontend-shared/js/telemetry/index.ts
+  5979b0c6ff3eb2ba 67-69,165-180,183,256-273,293-294,296,404,408-409,470-472,521
+packages/frontend/src/workers/draw-blurhash.ts
+  5979b0c6ff3eb2ba 9,14-15,18-19,22-31
+packages/frontend-shared/js/network.ts
+  5979b0c6ff3eb2ba 166-185,367,656,665-676,678,685-693,695,699,708-774
+packages/frontend-shared/js/timeline-snapshot-cache.ts
+  5979b0c6ff3eb2ba 683-694,696,699-701,706-723,734,738,746-750,752,757,761,765,769-771,780-781,827-828,833,836,839-840,857,861-871,1001,1003,1014,1017,1020,1072-1076,1079-1087,1145-1146,1205,1215,1221
+packages/frontend/src/router.ts
+  5979b0c6ff3eb2ba 175-176,180-185,188-209,213
+packages/frontend/test/unit/timeline-snapshot-cache.test.ts
+  5979b0c6ff3eb2ba 1450-1606,1608-1619,1621-1636,1638-1645
+packages/frontend/test/unit/experience-telemetry.test.ts
+  5979b0c6ff3eb2ba 17,47-48,242-243,264-266,380-386,622-701,703
+packages/frontend-embed/src/workers/draw-blurhash.ts
+  5979b0c6ff3eb2ba 9,14-15,18-19,22-31
+packages/frontend/test/unit/weak-network-resilience.test.ts
+  5979b0c6ff3eb2ba 12,400-489
+packages/pakki/src/runtime/api.ts
+  5979b0c6ff3eb2ba 14,192,220-221,289,306-307
+packages/frontend/src/utility/misskey-api.ts
+  5979b0c6ff3eb2ba 17,71,116,152,172,211,234
+packages/frontend/src/utility/blurhash-renderer.ts
+  5979b0c6ff3eb2ba 8,20,37,41-42,44-47,49,55-60,70,72-77,85-86,88,91-92,107-119,123-125
+packages/backend/src/core/telemetry/ClientTelemetryService.test.ts
+  5979b0c6ff3eb2ba 603-634
+packages/backend/src/core/telemetry/client-telemetry-schema.ts
+  5979b0c6ff3eb2ba 75,87
+packages/pakki/src/note/PakkiBlurhashCanvas.ts
+  5979b0c6ff3eb2ba 7,14,80
+packages/pakki/src/runtime/router.ts
+  5979b0c6ff3eb2ba 198,200-211,216-220,666-673
+packages/frontend-embed/src/components/EmImgWithBlurhash.vue
+  5979b0c6ff3eb2ba 27,29-34,36,39,41,46,48-53,61,199-201,209
+packages/frontend-shared/js/blurhash-pixels.ts
+  5979b0c6ff3eb2ba 1-176
+packages/frontend/test/unit/blurhash-renderer.test.ts
+  5979b0c6ff3eb2ba 7,12,18,25-27,39-41,114-162
+packages/frontend-shared/js/worker-multi-dispatch.ts
+  5979b0c6ff3eb2ba 61-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "f2dee83c14c70626acedc60e760e7bc3f4332558",
+  "prompts": {
+    "5979b0c6ff3eb2ba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b6a9-9e3a-75c0-983b-64ba0f343ff2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1285,
+      "total_deletions": 360,
+      "accepted_lines": 1261,
+      "overriden_lines": 3,
+      "per_file_stats": {
+        "packages/frontend-embed/src/workers/draw-blurhash.ts": {
+          "additions": 15,
+          "deletions": 7,
+          "accepted_lines": 15
+        },
+        "packages/pakki/test/pakki-weak-network.test.ts": {
+          "additions": 88,
+          "deletions": 1,
+          "accepted_lines": 88
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 10,
+          "deletions": 8,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/runtime/router.ts": {
+          "additions": 27,
+          "deletions": 4,
+          "accepted_lines": 27
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 118,
+          "deletions": 11,
+          "accepted_lines": 117
+        },
+        "packages/frontend-shared/js/blurhash-pixels.ts": {
+          "additions": 176,
+          "accepted_lines": 176
+        },
+        "packages/pakki/src/note/PakkiBlurhashCanvas.ts": {
+          "additions": 3,
+          "deletions": 143,
+          "accepted_lines": 3
+        },
+        "packages/frontend-embed/src/components/EmImgWithBlurhash.vue": {
+          "additions": 22,
+          "deletions": 9,
+          "accepted_lines": 22
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/workers/draw-blurhash.ts": {
+          "additions": 15,
+          "deletions": 7,
+          "accepted_lines": 15
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 49,
+          "deletions": 5,
+          "accepted_lines": 49
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 7,
+          "deletions": 35,
+          "accepted_lines": 7
+        },
+        "packages/frontend/test/unit/weak-network-resilience.test.ts": {
+          "additions": 92,
+          "accepted_lines": 92
+        },
+        "packages/frontend/src/workers/test-webgl2.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 36,
+          "deletions": 4,
+          "accepted_lines": 32
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 98,
+          "accepted_lines": 98
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 104,
+          "deletions": 38,
+          "accepted_lines": 95
+        },
+        "packages/frontend/src/router.ts": {
+          "additions": 31,
+          "deletions": 3,
+          "accepted_lines": 31
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 7,
+          "deletions": 28,
+          "accepted_lines": 7
+        },
+        "packages/frontend/test/unit/blurhash-renderer.test.ts": {
+          "additions": 61,
+          "deletions": 1,
+          "accepted_lines": 60
+        },
+        "packages/frontend-shared/js/worker-multi-dispatch.ts": {
+          "additions": 18,
+          "deletions": 4,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "additions": 54,
+          "deletions": 26,
+          "accepted_lines": 54
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 196,
+          "accepted_lines": 193,
+          "overriden_lines": 3
+        },
+        "packages/frontend-embed/src/workers/test-webgl2.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/blurhash-renderer.ts": {
+          "additions": 50,
+          "deletions": 22,
+          "accepted_lines": 48
+        }
+      }
+    }
+  }
+}
