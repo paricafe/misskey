@@ -1,0 +1,26 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "1daa96cf9b4babe3d8274c7d89cc02ac271dc330",
+  "prompts": {
+    "fde463cc06149259": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b780-d164-7043-844f-f699e85fd973",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 160,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/email/EmailService.ts": {
+          "accepted_lines": 160
+        }
+      }
+    }
+  }
+}
