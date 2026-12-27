@@ -128,6 +128,13 @@ export function PakkiAvatar({
 		: [];
 
 	const innerChildren = [
+		user.isCat && h('div', {
+			key: 'ears',
+			className: styles.avatarEars,
+		},
+		h('div', { className: styles.avatarEarLeft }),
+		h('div', { className: styles.avatarEarRight }),
+		),
 		src && h('img', {
 			key: 'img',
 			className: styles.avatarInner,
@@ -142,13 +149,6 @@ export function PakkiAvatar({
 			className: styles.avatarIndicator,
 			onlineStatus: user.onlineStatus,
 		}),
-		user.isCat && h('div', {
-			key: 'ears',
-			className: styles.avatarEars,
-		},
-		h('div', { className: styles.avatarEarLeft }),
-		h('div', { className: styles.avatarEarRight }),
-		),
 		...activeDecorations.map((dec, idx) => {
 			const angle = dec.angle ?? 0;
 			const scaleX = dec.flipH ? -1 : 1;

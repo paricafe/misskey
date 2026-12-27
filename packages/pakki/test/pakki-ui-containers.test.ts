@@ -173,10 +173,49 @@ describe('PakkiAvatar & PakkiUserOnlineIndicator', () => {
 		expect(container.querySelectorAll('img').length).toBe(2);
 
 		const catSpan = container.querySelector('[data-pakki-avatar-cat="true"]') as HTMLElement;
+		const catChildren = Array.from(catSpan.children) as HTMLElement[];
+		expect(catChildren.length).toBe(3);
+		const [catEars, catImg] = catChildren;
+		expect(catEars.children.length).toBe(2);
+		expect(catImg.tagName).toBe('IMG');
+		expect(catEars.compareDocumentPosition(catImg) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
 		act(() => {
 			catSpan.click();
 		});
 		expect(onClick).toHaveBeenCalledOnce();
+
+		const decoratedContainer = mount(
+			createElement(PakkiHostProvider, { bridge },
+				createElement(PakkiAvatar, {
+					user: {
+						id: 'u3',
+						username: 'nyan',
+						host: null,
+						avatarUrl: '/nyan.png',
+						isCat: true,
+						onlineStatus: 'online',
+					},
+					indicator: true,
+					forceShowDecoration: true,
+					decorations: [{
+						url: '/deco.png',
+						angle: 0.25,
+						flipH: true,
+						offsetX: 0.1,
+						offsetY: -0.2,
+					}],
+				}),
+			),
+		);
+		const decoratedRoot = decoratedContainer.querySelector('[data-pakki-avatar-cat="true"]') as HTMLElement;
+		const [earsEl, innerImgEl, onlineEl, decoImgEl] = Array.from(decoratedRoot.children) as HTMLElement[];
+		expect(earsEl.children.length).toBe(2);
+		expect(innerImgEl.getAttribute('src')).toBe('/nyan.png');
+		expect(onlineEl.getAttribute('aria-label')).toBe('Online');
+		expect(decoImgEl.getAttribute('data-pakki-avatar-decoration')).toBe('true');
+		expect(decoImgEl.style.rotate).toBe('90deg');
+		expect(decoImgEl.style.scale).toBe('-1 1');
+		expect(decoImgEl.style.translate).toBe('10% -20%');
 
 		const remoteLink = container.querySelector('a[href="/@carol@remote.example"]') as HTMLAnchorElement;
 		expect(remoteLink).not.toBeNull();

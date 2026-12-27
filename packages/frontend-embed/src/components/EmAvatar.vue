@@ -5,7 +5,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <component :is="link ? EmA : 'span'" v-bind="bound" class="_noSelect" :class="[$style.root, { [$style.cat]: user.isCat }]">
-	<EmImgWithBlurhash :class="$style.inner" :src="url" :hash="user.avatarBlurhash" :cover="true" :onlyAvgColor="true"/>
 	<div v-if="user.isCat" :class="[$style.ears]">
 		<div :class="$style.earLeft">
 			<div v-if="false" :class="$style.layer">
@@ -22,6 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 	</div>
+	<EmImgWithBlurhash :class="$style.inner" :src="url" :hash="user.avatarBlurhash" :cover="true" :onlyAvgColor="true"/>
 	<img
 		v-for="decoration in user.avatarDecorations"
 		:class="[$style.decoration]"
@@ -91,6 +91,7 @@ function getDecorationOffset(decoration: Omit<Misskey.entities.UserDetailed['ava
 <style lang="scss" module>
 .root {
 	position: relative;
+	isolation: isolate;
 	display: inline-block;
 	vertical-align: bottom;
 	flex-shrink: 0;
@@ -122,15 +123,21 @@ function getDecorationOffset(decoration: Omit<Misskey.entities.UserDetailed['ava
 }
 
 .cat {
+	> :is(.inner, .decoration, .indicator) {
+		transform: translateZ(0);
+	}
+
 	> .ears {
 		contain: strict;
 		position: absolute;
+		z-index: 0;
 		top: -50%;
 		left: -50%;
 		width: 100%;
 		height: 100%;
 		padding: 50%;
 		pointer-events: none;
+		transform: translateZ(0);
 
 		> .earLeft,
 		> .earRight {
@@ -179,7 +186,7 @@ function getDecorationOffset(decoration: Omit<Misskey.entities.UserDetailed['ava
 		}
 
 		> .earLeft {
-			transform: rotate(37.5deg) skew(30deg);
+			transform: translateZ(0) rotate(37.5deg) skew(30deg);
 
 			&, &::after {
 				border-radius: 25% 75% 75%;
@@ -208,7 +215,7 @@ function getDecorationOffset(decoration: Omit<Misskey.entities.UserDetailed['ava
 		}
 
 		> .earRight {
-			transform: rotate(-37.5deg) skew(-30deg);
+			transform: translateZ(0) rotate(-37.5deg) skew(-30deg);
 
 			&, &::after {
 				border-radius: 75% 25% 75% 75%;

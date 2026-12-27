@@ -5,13 +5,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <component :is="link ? MkA : 'span'" v-user-preview="preview ? user.id : undefined" v-bind="bound" class="_noSelect" :class="[$style.root, { [$style.animation]: animation, [$style.cat]: user.isCat, [$style.square]: squareAvatars }]" :style="{ color }" :title="acct(user)" @click.stop="onClick">
-	<MkImgWithBlurhash v-if="prefer.s.enableHighQualityImagePlaceholders" :class="$style.inner" :src="url" :hash="user.avatarBlurhash" :cover="true" :onlyAvgColor="true"/>
-	<img v-else :class="$style.inner" :src="avatarActive ? url : undefined" alt="" loading="lazy" decoding="async" style="pointer-events: none;"/>
-	<MkUserOnlineIndicator v-if="indicator" :class="$style.indicator" :user="user"/>
 	<div v-if="user.isCat" :class="[$style.ears]">
 		<div :class="$style.earLeft"></div>
 		<div :class="$style.earRight"></div>
 	</div>
+	<MkImgWithBlurhash v-if="prefer.s.enableHighQualityImagePlaceholders" :class="$style.inner" :src="url" :hash="user.avatarBlurhash" :cover="true" :onlyAvgColor="true"/>
+	<img v-else :class="$style.inner" :src="avatarActive ? url : undefined" alt="" loading="lazy" decoding="async" style="pointer-events: none;"/>
+	<MkUserOnlineIndicator v-if="indicator" :class="$style.indicator" :user="user"/>
 	<template v-if="showDecoration && isPanelVisible">
 		<img
 			v-for="decoration in decorations ?? user.avatarDecorations"
@@ -123,35 +123,36 @@ const color = computed(() => (
 
 <style lang="scss" module>
 @keyframes earwiggleleft {
-	from { transform: rotate(37.6deg) skew(30deg); }
-	25% { transform: rotate(10deg) skew(30deg); }
-	50% { transform: rotate(20deg) skew(30deg); }
-	75% { transform: rotate(0deg) skew(30deg); }
-	to { transform: rotate(37.6deg) skew(30deg); }
+	from { transform: translateZ(0) rotate(37.6deg) skew(30deg); }
+	25% { transform: translateZ(0) rotate(10deg) skew(30deg); }
+	50% { transform: translateZ(0) rotate(20deg) skew(30deg); }
+	75% { transform: translateZ(0) rotate(0deg) skew(30deg); }
+	to { transform: translateZ(0) rotate(37.6deg) skew(30deg); }
 }
 
 @keyframes earwiggleright {
-	from { transform: rotate(-37.6deg) skew(-30deg); }
-	30% { transform: rotate(-10deg) skew(-30deg); }
-	55% { transform: rotate(-20deg) skew(-30deg); }
-	75% { transform: rotate(0deg) skew(-30deg); }
-	to { transform: rotate(-37.6deg) skew(-30deg); }
+	from { transform: translateZ(0) rotate(-37.6deg) skew(-30deg); }
+	30% { transform: translateZ(0) rotate(-10deg) skew(-30deg); }
+	55% { transform: translateZ(0) rotate(-20deg) skew(-30deg); }
+	75% { transform: translateZ(0) rotate(0deg) skew(-30deg); }
+	to { transform: translateZ(0) rotate(-37.6deg) skew(-30deg); }
 }
 
 @keyframes eartightleft {
-	from { transform: rotate(37.6deg) skew(30deg); }
-	50% { transform: rotate(37.4deg) skew(30deg); }
-	to { transform: rotate(37.6deg) skew(30deg); }
+	from { transform: translateZ(0) rotate(37.6deg) skew(30deg); }
+	50% { transform: translateZ(0) rotate(37.4deg) skew(30deg); }
+	to { transform: translateZ(0) rotate(37.6deg) skew(30deg); }
 }
 
 @keyframes eartightright {
-	from { transform: rotate(-37.6deg) skew(-30deg); }
-	50% { transform: rotate(-37.4deg) skew(-30deg); }
-	to { transform: rotate(-37.6deg) skew(-30deg); }
+	from { transform: translateZ(0) rotate(-37.6deg) skew(-30deg); }
+	50% { transform: translateZ(0) rotate(-37.4deg) skew(-30deg); }
+	to { transform: translateZ(0) rotate(-37.6deg) skew(-30deg); }
 }
 
 .root {
 	position: relative;
+	isolation: isolate;
 	display: inline-block;
 	vertical-align: bottom;
 	flex-shrink: 0;
@@ -191,15 +192,21 @@ const color = computed(() => (
 }
 
 .cat {
+	> :is(.inner, .decoration, .indicator) {
+		transform: translateZ(0);
+	}
+
 	> .ears {
 		contain: strict;
 		position: absolute;
+		z-index: 0;
 		top: -50%;
 		left: -50%;
 		width: 100%;
 		height: 100%;
 		padding: 50%;
 		pointer-events: none;
+		transform: translateZ(0);
 
 		> .earLeft,
 		> .earRight {
@@ -248,7 +255,7 @@ const color = computed(() => (
 		}
 
 		> .earLeft {
-			transform: rotate(37.5deg) skew(30deg);
+			transform: translateZ(0) rotate(37.5deg) skew(30deg);
 
 			&, &::after {
 				border-radius: 25% 75% 75%;
@@ -277,7 +284,7 @@ const color = computed(() => (
 		}
 
 		> .earRight {
-			transform: rotate(-37.5deg) skew(-30deg);
+			transform: translateZ(0) rotate(-37.5deg) skew(-30deg);
 
 			&, &::after {
 				border-radius: 75% 25% 75% 75%;
