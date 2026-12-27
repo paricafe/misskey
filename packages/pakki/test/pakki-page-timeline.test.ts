@@ -2514,7 +2514,6 @@ describe('PakkiTimelinePage component behavior', () => {
 		window.localStorage.setItem('account', JSON.stringify({ id: 'me-1' }));
 
 		const channels = makeChannelRegistry();
-		const showDeferred = Promise.withResolvers<Misskey.entities.Note>();
 		const pollRootV1 = makeNote({
 			id: '0100-poll-root',
 			text: 'Poll root v1',
@@ -2549,6 +2548,15 @@ describe('PakkiTimelinePage component behavior', () => {
 			threadRoot: editedSummary,
 			myReaction: null,
 		});
+		const pollLeaf2 = makeNote({
+			id: '0400-poll-leaf-2',
+			text: 'Follow-up reply after network recovery',
+			replyId: pollMid.id,
+			threadId: pollRootV1.id,
+			reply: { ...pollMid },
+			threadRoot: { ...editedSummary },
+			myReaction: null,
+		});
 		const pollRootV2Full = makeNote({
 			id: '0100-poll-root',
 			text: 'Poll root v2 edited',
@@ -2562,16 +2570,24 @@ describe('PakkiTimelinePage component behavior', () => {
 			},
 		});
 
-		let returnPolledLeaf = false;
+		let pollBatch: Misskey.entities.Note[] = [];
+		let failNotesShow = true;
+		let notesShowCalls = 0;
 		const requestMock = vi.fn(async (ep: string, params?: Record<string, unknown>) => {
 			if (ep === 'notes/timeline') {
 				if (params?.sinceId) {
-					return returnPolledLeaf ? [pollLeaf] : [];
+					const out = pollBatch;
+					pollBatch = [];
+					return out;
 				}
 				return [pollRootV1];
 			}
 			if (ep === 'notes/show' && params?.noteId === pollRootV1.id) {
-				return showDeferred.promise;
+				notesShowCalls += 1;
+				if (failNotesShow) {
+					throw new Error('offline during notes/show');
+				}
+				return pollRootV2Full;
 			}
 			return [];
 		});
@@ -2602,7 +2618,7 @@ describe('PakkiTimelinePage component behavior', () => {
 			await flushMicrotasks();
 			expect(host.textContent).toContain('Old option');
 
-			returnPolledLeaf = true;
+			pollBatch = [pollLeaf];
 			await act(async () => {
 				vi.advanceTimersByTime(10_000);
 			});
@@ -2615,15 +2631,24 @@ describe('PakkiTimelinePage component behavior', () => {
 			const interimRoot = interimSnap?.notes.find((n) => n.id === pollRootV1.id);
 			expect(interimRoot?.text).toBe('Poll root v2 edited');
 			expect(interimRoot?.poll).toBeUndefined();
-			expect(requestMock).toHaveBeenCalledWith('notes/show', { noteId: pollRootV1.id }, undefined);
+			expect(notesShowCalls).toBe(1);
 
 			await act(async () => {
-				showDeferred.resolve(pollRootV2Full);
+				await vi.advanceTimersByTimeAsync(5_000);
+			});
+			await flushMicrotasks();
+			expect(notesShowCalls).toBe(3);
+
+			failNotesShow = false;
+			pollBatch = [pollLeaf2];
+			await act(async () => {
+				vi.advanceTimersByTime(10_000);
 			});
 			await flushMicrotasks();
 			flushPendingTimelineSnapshots();
 			await flushMicrotasks();
 
+			expect(notesShowCalls).toBe(4);
 			expect(host.textContent).toContain('Reset option');
 			expect(host.textContent).not.toContain('Old option');
 			const refreshedSnap = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });

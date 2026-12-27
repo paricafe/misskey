@@ -64,6 +64,7 @@ const lastKnownPollByNoteId = new Map<string, {
 	poll: NonNullable<Misskey.entities.Note['poll']>;
 }>();
 const inFlightPollDetailRefreshes = new Map<string, string>();
+const pollDetailRefreshRetryTimers = new Set<ReturnType<typeof globalThis.setTimeout>>();
 const pollResetEpochByNoteId = new Map<string, number>();
 const PAKKI_MAX_LOCAL_POLL_VOTES = 512;
 const channelMutedById = new Map<string, boolean>();
@@ -105,11 +106,13 @@ function notifyNoteDetailRefreshed(noteId: string): void {
 	}
 }
 
-function scheduleStalePollNoteRefresh(noteId: string, targetUpdatedAt: string): void {
+function scheduleStalePollNoteRefresh(noteId: string, targetUpdatedAt: string, attempt = 0): void {
 	if (!hasCustomPakkiApiRuntime() || isPakkiNoteDeleted(noteId)) return;
-	if (inFlightPollDetailRefreshes.get(noteId) === targetUpdatedAt) return;
-	inFlightPollDetailRefreshes.set(noteId, targetUpdatedAt);
+	const inFlightKey = `${targetUpdatedAt}#${attempt}`;
+	if (inFlightPollDetailRefreshes.get(noteId) === inFlightKey || (attempt === 0 && inFlightPollDetailRefreshes.has(noteId))) return;
+	inFlightPollDetailRefreshes.set(noteId, inFlightKey);
 	const expectedGeneration = entityStoreGeneration;
+	let retryScheduled = false;
 	void pakkiApi<Misskey.entities.Note>('notes/show', { noteId })
 		.then((fresh) => {
 			if (entityStoreGeneration !== expectedGeneration || !fresh?.id || fresh.id !== noteId || isPakkiNoteDeleted(noteId)) {
@@ -118,9 +121,35 @@ function scheduleStalePollNoteRefresh(noteId: string, targetUpdatedAt: string): 
 			ingestPakkiNotes([fresh]);
 			notifyNoteDetailRefreshed(noteId);
 		})
-		.catch(() => {})
+		.catch(() => {
+			if (
+				attempt >= 2
+				|| entityStoreGeneration !== expectedGeneration
+				|| isPakkiNoteDeleted(noteId)
+				|| notesById.get(noteId)?.poll != null
+			) {
+				return;
+			}
+			retryScheduled = true;
+			const delayMs = attempt === 0 ? 1500 : 3000;
+			const timer = globalThis.setTimeout(() => {
+				pollDetailRefreshRetryTimers.delete(timer);
+				if (inFlightPollDetailRefreshes.get(noteId) === inFlightKey) {
+					inFlightPollDetailRefreshes.delete(noteId);
+				}
+				if (
+					entityStoreGeneration !== expectedGeneration
+					|| isPakkiNoteDeleted(noteId)
+					|| notesById.get(noteId)?.poll != null
+				) {
+					return;
+				}
+				scheduleStalePollNoteRefresh(noteId, targetUpdatedAt, attempt + 1);
+			}, delayMs);
+			pollDetailRefreshRetryTimers.add(timer);
+		})
 		.finally(() => {
-			if (inFlightPollDetailRefreshes.get(noteId) === targetUpdatedAt) {
+			if (!retryScheduled && inFlightPollDetailRefreshes.get(noteId) === inFlightKey) {
 				inFlightPollDetailRefreshes.delete(noteId);
 			}
 		});
@@ -271,10 +300,18 @@ export function visiblePageItems<T extends { id: string }>(items: T[]): T[] {
 	return result;
 }
 
+function isAlreadyFullyIngestedNote(
+	incoming: Misskey.entities.Note,
+	existing: Misskey.entities.Note | undefined,
+): boolean {
+	return ingestedNotes.has(incoming)
+		&& existing != null
+		&& !(existing.hasPoll === true && existing.poll === undefined);
+}
+
 function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNote(note)): void {
 	if (!visible) return;
-	// The HTTP runtime and a page fetcher may deliver the same immutable payload.
-	if (ingestedNotes.has(note) && notesById.has(note.id)) return;
+	if (isAlreadyFullyIngestedNote(note, notesById.get(note.id))) return;
 	ingestedNotes.add(note);
 	if (visible !== note) ingestedNotes.add(visible);
 	if (note.user) ingestSingleUser(note.user);
@@ -307,7 +344,17 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 			bumpPollResetEpoch(note.id);
 		}
 	}
-	if (rawPrevForPoll?.poll && !visible.isHidden) {
+	if (
+		!visible.isHidden
+		&& visible.poll == null
+		&& visible.hasPoll !== true
+		&& (
+			(visible.myReaction !== undefined || typeof visible.clippedCount === 'number')
+			|| (visible.updatedAt != null && (rawPrevForPoll == null || rawPrevForPoll.updatedAt == null || visible.updatedAt > rawPrevForPoll.updatedAt))
+		)
+	) {
+		lastKnownPollByNoteId.delete(note.id);
+	} else if (rawPrevForPoll?.poll && !visible.isHidden) {
 		touchMapEntry(lastKnownPollByNoteId, note.id, {
 			updatedAt: visible.poll ? (visible.updatedAt ?? null) : (rawPrevForPoll.updatedAt ?? null),
 			poll: visible.poll ?? rawPrevForPoll.poll,
@@ -362,7 +409,9 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 		: baseRawIncoming;
 	touchMapEntry(rawServerNotesById, note.id, nextRawVisible);
 	evictOldestUnpinned(rawServerNotesById, PAKKI_MAX_CACHED_NOTES, new Map());
-	const priorWithPoll = rawPrev?.poll != null ? rawPrev : (prev?.poll != null ? prev : undefined);
+	const priorWithPoll = rawPrev?.poll != null
+		? rawPrev
+		: (prev?.poll != null ? prev : lastKnownPollByNoteId.get(note.id));
 	if (
 		priorWithPoll != null
 		&& !reconciledVisible.isHidden
@@ -1112,6 +1161,10 @@ export function clearPakkiEntityStore(): void {
 	localVotedChoicesByNoteId.clear();
 	lastKnownPollByNoteId.clear();
 	inFlightPollDetailRefreshes.clear();
+	for (const timer of pollDetailRefreshRetryTimers) {
+		globalThis.clearTimeout(timer);
+	}
+	pollDetailRefreshRetryTimers.clear();
 	pollResetEpochByNoteId.clear();
 	channelMutedById.clear();
 	clearPakkiReactionLocks();

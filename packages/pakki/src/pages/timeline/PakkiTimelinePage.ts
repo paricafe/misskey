@@ -892,7 +892,6 @@ function TimelinePane({
 			};
 		};
 		const restore = (items: Misskey.entities.Note[]) => items.map(item => restoreNote(item));
-		// Only restore the pagination cursor when returning to the same reading position.
 		if (saved.history !== historyKey()) {
 			return { preview: visiblePageItems(restore(saved.page.items.slice(0, FIRST_FETCH_LIMIT))) };
 		}
