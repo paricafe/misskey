@@ -1,0 +1,1962 @@
+packages/backend/src/queue/processors/DeleteAccountProcessorService.ts
+  fde463cc06149259 15
+packages/backend/src/server/api/ApiCallService.ts
+  fde463cc06149259 39-45,123-126,155-157,174-182,185-186,191-198,200,204-221,225-227,234-236,245-247,249-266,268,271-278,282-283,285-292,298-334,336,338-343,345,347-348,350-356,422-426,436-437,440-445,447-449,451,455-457,494,496-505,517
+packages/backend/src/server/ActivityPubServerService.test.ts
+  fde463cc06149259 10,18,20
+packages/backend/src/queue/processors/InboxProcessorService.ts
+  fde463cc06149259 42-48,138,141
+packages/backend/src/server/api/endpoints/notes-interactions.ts
+  fde463cc06149259 61,115,137
+locales/en-US.yml
+  9eed9c599f26a818 1308,1458
+packages/backend/src/misc/s3.ts
+  9eed9c599f26a818 1-20,22-32,35-42,44-47,49,51-162
+  fde463cc06149259 21,33-34,43,48,50
+packages/pakki/src/pages/auth/PakkiSignupFlow.ts
+  fde463cc06149259 450
+packages/frontend/src/components/MkInput.vue
+  9eed9c599f26a818 145
+packages/backend/src/server/api/endpoints/admin-system.ts
+  fde463cc06149259 413-417,419-423
+packages/backend/src/server/api/stream/Connection.test.ts
+  fde463cc06149259 14
+packages/backend/test/unit/server/api/stream/StreamingApiServerService.ts
+  9eed9c599f26a818 1-230
+packages/misskey-js/generator/package.json
+  9eed9c599f26a818 10,12-14,17
+packages/backend/src/server/web/HtmlTemplateService.ts
+  fde463cc06149259 22-23,202-204,206,209-217,221,224,226-227,230-234
+packages/frontend/src/utility/image-compositor-functions/colorAdjust.ts
+  9eed9c599f26a818 11-101,108,117-119,126-137
+packages/pakki/src/pages/my/PakkiPublicListPage.ts
+  fde463cc06149259 59-68
+packages/backend/src/core/DriveService.ts
+  fde463cc06149259 11,32,169-170,175,307,311,321-323,533
+packages/backend/src/server/api/ApiCallService.test.ts
+  fde463cc06149259 51
+packages/backend/src/server/api/endpoints/antennas.ts
+  fde463cc06149259 10,30-32,263-265
+packages/frontend/src/utility/image-compositor-functions/tearing.glsl
+  9eed9c599f26a818 12,20-25
+packages/backend/src/boot/master.ts
+  fde463cc06149259 37
+packages/backend/test/unit/S3Service.ts
+  fde463cc06149259 6-12,15-21,24-54,57-58,60-73,76-80,83-84,87-90,92-99,101-124,126-135,138-158,165,177-178,185
+packages-private/docker-release/src/index.ts
+  9eed9c599f26a818 1-83
+packages/misskey-js/package.json
+  9eed9c599f26a818 4,39-42,55
+packages-private/diagnostics-backend/src/db.ts
+  fde463cc06149259 8,13,26
+locales/fa-IR.yml
+  9eed9c599f26a818 164,211,246-262,264-288,290-407,409-455,457-525,527-602,604-633,639,644-646,650,653-668,684-686,692,700,703,705,714-720,737,741-742,745-774
+packages/frontend/src/pages/admin/overview.ap-requests.vue
+  9eed9c599f26a818 178
+packages/frontend-embed/package.json
+  9eed9c599f26a818 21,24,28-30,33,37-39,41,43,46-47,49-52
+packages/backend/test/unit/chart.ts
+  fde463cc06149259 9,72,76,208,237,266,292,321,347,352,518
+packages/frontend/src/pages/user/index.vue
+  fde463cc06149259 161-162
+Dockerfile
+  9eed9c599f26a818 3
+.github/misskey/docker-smoke.sh
+  9eed9c599f26a818 1-140
+packages/backend/package.json
+  fde463cc06149259 7,54,56-57,63-65,67,70-73,75,79,82,85-87,91,93-94,96,100,103,109,112,123,126,130,133,137,142-143,149-150,161-162,171,174
+packages/backend/test/e2e/drive.ts
+  fde463cc06149259 9-10,12,24-29,32-38,41,46-47,50
+packages/backend/src/server/web/UrlPreviewService.ts
+  fde463cc06149259 7,27,87-108,111-112,121-126
+packages/backend/src/server/api/endpoints/drive.ts
+  fde463cc06149259 66,92
+packages-private/diagnostics-shared/package.json
+  9eed9c599f26a818 20
+packages/backend/src/daemons/ServerStatsService.ts
+  fde463cc06149259 6,34-38,43,64-100
+packages/backend/src/queue/processors/InboxProcessorService.test.ts
+  fde463cc06149259 153-165
+packages/frontend/src/widgets/widget.ts
+  9eed9c599f26a818 44,46-49,51
+packages/backend/test/unit/third-party-notices.ts
+  9eed9c599f26a818 1-105
+packages/backend/src/models/_.ts
+  fde463cc06149259 22-23,102-103
+packages/frontend-shared/package.json
+  fde463cc06149259 11,15-18,30,33
+packages/backend/src/server/api/endpoint-registry.ts
+  fde463cc06149259 6,8-9,14,17-20,22-29
+  9eed9c599f26a818 7,10-13,16,21
+packages/backend/src/@types/probe-image-size.d.ts
+  9eed9c599f26a818 6-7,16,19
+packages/frontend-embed/vite.config.ts
+  9eed9c599f26a818 94-96
+packages/misskey-bubble-game/package.json
+  9eed9c599f26a818 28,30-31
+packages/backend/src/core/activitypub/ApDeliverManagerService.test.ts
+  fde463cc06149259 47,56-60
+packages/frontend/vite.config.ts
+  fde463cc06149259 167-172
+packages/backend/test/e2e/endpoints.ts
+  9eed9c599f26a818 12,142-153,669-677
+packages/backend/src/server/api/endpoint-context.ts
+  fde463cc06149259 33
+packages/backend/src/server/api/endpoints/i-core.ts
+  fde463cc06149259 6,19,295-301,303-308,312
+packages/backend/test/unit/server/FileServerService.ts
+  fde463cc06149259 231-233,236,238-241,243-248,252,254-257,259-260
+packages-private/docker-release/test/release.test.ts
+  9eed9c599f26a818 1-236
+packages/backend/src/server/api/openapi/metadata.ts
+  9eed9c599f26a818 1-24
+packages/backend/src/core/entities/NoteEntityService.ts
+  fde463cc06149259 41-42,366,370,418-419,461
+packages/backend/src/core/NotificationService.ts
+  fde463cc06149259 8,14,19,26-28,33,36-45,59,80,82,115-120,176-207
+.github/misskey/configure-test.mjs
+  9eed9c599f26a818 1-40
+packages/backend/src/core/activitypub/models/ApNoteService.ts
+  fde463cc06149259 243
+packages/i18n/src/autogen/locale.ts
+  9eed9c599f26a818 14047-14049
+packages/pakki/package.json
+  fde463cc06149259 16-17,23,30,46,50-51,53,55,57-58,60
+packages/backend/test/unit/queue/processors/CheckModeratorsActivityProcessorService.ts
+  fde463cc06149259 17,23,25-29,142,155,171-173,186,199-200,214-215,229-230,244-245,259-260,274-275
+packages/backend/test/unit/server/api/ApiCallService.ts
+  9eed9c599f26a818 1-137
+packages/backend/src/server/oauth/OAuth2ProviderService.ts
+  fde463cc06149259 12,24,33-36,40,42-44,47,51,69-82,84-92,115-116,127-128,175-181,216,229,278-279,283-286,298-299,335-341,347-354,442
+packages-private/docker-release/src/github.ts
+  9eed9c599f26a818 1-56
+packages/backend/src/server/oauth/OAuth2ProviderService.test.ts
+  fde463cc06149259 26
+packages/backend/test/unit/server/api/SigninApiService.ts
+  9eed9c599f26a818 1-146
+packages/backend/test/unit/html-to-plain-text.ts
+  9eed9c599f26a818 10,82-84
+  fde463cc06149259 14,87-100
+packages/backend/rolldown.config.ts
+  fde463cc06149259 1-3,6-7,11-12,14-27,59,65,69,95,100,103,105-106,114-115
+packages/backend/test-federation/README.md
+  9eed9c599f26a818 13,18,23
+packages/frontend/src/widgets/index.ts
+  9eed9c599f26a818 14-18
+packages/misskey-reversi/package.json
+  9eed9c599f26a818 27-29
+packages/backend/test/e2e/api.ts
+  9eed9c599f26a818 9,174-216
+packages/backend/src/core/RoleService.ts
+  fde463cc06149259 201,231,250,254-256,258,339-340,343-344,428-429,431-432,434-437,440-441
+packages/frontend/src/components/MkButton.vue
+  fde463cc06149259 11,26,84-85,104,160-175
+.github/workflows/on-release-created.yml
+  9eed9c599f26a818 34-45,50,52
+packages/pakki/src/host/bubble-game-controller.ts
+  fde463cc06149259 586
+packages/backend/src/misc/parse-untrusted-html.ts
+  9eed9c599f26a818 6-9,24-27,29-31,33,35-37,39-47,49-55,60-61,65-66,74-77,79-94,96-106,108-118,121-125,128-138,140-144
+packages/backend/src/queue/processors/CheckModeratorsActivityProcessorService.ts
+  9eed9c599f26a818 12
+packages/backend/src/server/api/endpoint-list.ts
+  fde463cc06149259 84-85
+packages/frontend/src/components/MkNotification.vue
+  9eed9c599f26a818 85,87,90,92,95-96,98-99,101-102,104-105,107,109,112,114,190,219-225
+packages/frontend/src/pages/channel-editor.vue
+  fde463cc06149259 176,288
+packages/backend/migration/1797747921883-NormalizeChannelColor.js
+  9eed9c599f26a818 1-19
+packages/backend/test/unit/server/api/AuthenticateService.ts
+  9eed9c599f26a818 1-109
+packages/frontend/package.json
+  9eed9c599f26a818 26-28,30,36,46,56,63,65,70,75-78,81,92-93,102,109-110,113,115,117,123-125,128-129,132,134-135,137,139,143-145
+packages/frontend/src/utility/signup-helpers.ts
+  fde463cc06149259 52-58
+packages/backend/test/unit/MfmService.ts
+  9eed9c599f26a818 156-169
+locales/ko-KR.yml
+  9eed9c599f26a818 1308,1458,3451
+packages/frontend/src/utility/image-compositor-functions/blockNoise.ts
+  9eed9c599f26a818 21-23,25,28-33,35
+packages/backend/src/queue/processors/maintenance-processors.ts
+  fde463cc06149259 275-277,296
+packages/backend/test/e2e/exports.ts
+  fde463cc06149259 9,19-20,22-27,29-32,72,108,161,201,239
+packages/frontend-shared/js/note-reaction-outbox.ts
+  fde463cc06149259 45
+packages/frontend/lib/vite-plugin-create-search-index.ts
+  fde463cc06149259 21,597-602,604-605,636-641,643-648,651-666,669-671,673-677
+packages/pakki/src/pages/auth/auth-helpers.ts
+  fde463cc06149259 178-184
+.github/min.node-version
+  9eed9c599f26a818 1
+packages/frontend/lib/vite-plugin-json5.ts
+  9eed9c599f26a818 23-27,29-47,49
+.github/workflows/packages-private.yml
+  9eed9c599f26a818 40
+packages-private/docker-release/src/types.ts
+  9eed9c599f26a818 1-47
+packages/backend/src/misc/format-date.ts
+  9eed9c599f26a818 1-17
+packages/backend/src/core/UserBlockingService.ts
+  fde463cc06149259 8,55-59
+packages/backend/src/core/WebAuthnService.ts
+  fde463cc06149259 27-30,129,134,145,149,156,163-164
+packages/backend/test/e2e/note.ts
+  9eed9c599f26a818 14,47,59,149-166
+packages-private/docker-release/src/plan.ts
+  9eed9c599f26a818 1-84
+packages/backend/test/unit/server/ApiCallService.ts
+  fde463cc06149259 12-13,38,46-47,51,192,197-199,202-210,217-222,225-226,231,234,245,250-279,281-308,313-314,321,324,331-335,337-338,341-349,353,356,363,366
+packages/frontend/src/pages/channel.vue
+  fde463cc06149259 173-174
+packages/backend/src/server/api/endpoints/channels.ts
+  fde463cc06149259 45,533
+packages/backend/src/server/api/SignupApiService.ts
+  fde463cc06149259 125,190
+  9eed9c599f26a818 16
+packages/backend/test/unit/ApInboxService.ts
+  9eed9c599f26a818 7,9,11,53-64,66-109
+  fde463cc06149259 65
+packages/backend/src/server/api/endpoints/users-query.ts
+  fde463cc06149259 17-18,432-435,443,462-463,474,477-478
+packages/backend/test/e2e/users.ts
+  fde463cc06149259 632-641,837
+.github/workflows/test-backend.yml
+  fde463cc06149259 14,25,47,54,58,81-84,116,123,139-142,168,187-190,197,199
+packages/frontend/test/unit/url-preview.test.ts
+  fde463cc06149259 6,25-28,59
+packages/backend/src/core/email/EmailService.ts
+  fde463cc06149259 17,44-45,47-55,65-72,77-80,118-123,139-141
+packages/pakki/src/pages/chat/pakki-chat-types.ts
+  fde463cc06149259 748-752
+packages/backend/test/e2e/timelines.ts
+  9eed9c599f26a818 14,354-355,522-523,1305,1810,2395,2858
+packages/frontend/src/components/MkAvatars.vue
+  9eed9c599f26a818 18,32
+packages/backend/src/core/NoteCreateService.silent.test.ts
+  fde463cc06149259 56-62,287,340,396
+packages/frontend/test/setup.unit.ts
+  fde463cc06149259 39-44,47-53
+packages/sw/package.json
+  9eed9c599f26a818 18-19
+packages/backend/src/queue/processors/ExportAccountDataProcessorService.ts
+  fde463cc06149259 21,26,170
+packages/backend/test/unit/AbuseReportNotificationService.ts
+  9eed9c599f26a818 24
+packages-private/diagnostics-backend/package.json
+  9eed9c599f26a818 19,21,23
+packages/backend/src/server/api/SigninWithPasskeyApiService.ts
+  fde463cc06149259 94-95
+packages/backend/test/unit/QueueModule.ts
+  9eed9c599f26a818 1-75
+packages/backend/src/server/ServerModule.ts
+  fde463cc06149259 37,56
+packages/misskey-js/src/autogen/apiClientJSDoc.ts
+  fde463cc06149259 2266,2297,3964,3975,3997
+packages/backend/src/server/WellKnownServerService.ts
+  fde463cc06149259 20,109,128
+scripts/check-shipping.mjs
+  9eed9c599f26a818 26
+packages/backend/test/unit/WebAuthnService.ts
+  9eed9c599f26a818 1-95
+packages/frontend/src/components/MkWidgets.vue
+  9eed9c599f26a818 25-30,35-38,61-62,64,74,104,171-173
+packages/backend/lib/aws-sdk-esm.ts
+  9eed9c599f26a818 1-24
+packages/backend/src/core/MfmService.ts
+  fde463cc06149259 8-9,16-17,23-31,35-36,47,51-52,54-55,58,64-68,71-72,75-77,79-80,82,98,100-103,108,114-116,119,123,128-130,132,135
+locales/ca-ES.yml
+  9eed9c599f26a818 1308,1458,3451
+packages/backend/src/misc/id/aidx.ts
+  fde463cc06149259 6,11-12
+packages/frontend/src/utility/fetch-users-by-ids.ts
+  9eed9c599f26a818 1-24
+packages/backend/src/core/activitypub/ApDeliverManagerService.ts
+  fde463cc06149259 72
+packages/backend/src/server/api/endpoint-base.ts
+  fde463cc06149259 7,51,61-66
+.github/workflows/test-frontend.yml
+  9eed9c599f26a818 18,33,74,81,95-98
+packages/backend/test/unit/entities/UserEntityService.ts
+  9eed9c599f26a818 250-265
+packages/frontend-embed/src/boot.ts
+  9eed9c599f26a818 8
+packages/icons-subsetter/package.json
+  9eed9c599f26a818 14,16-17,22
+locales/it-IT.yml
+  9eed9c599f26a818 1308
+packages/backend/src/logging/PrettyConsoleBackend.ts
+  fde463cc06149259 8-9,43,54
+packages/frontend/src/ui/deck/channel-column.vue
+  9eed9c599f26a818 17-23
+packages/backend/src/server/api/endpoints/admin-users.ts
+  fde463cc06149259 275
+packages/frontend/test/unit/unified-chat.test.ts
+  fde463cc06149259 249-281
+packages/backend/src/core/NoteCreateService.ts
+  fde463cc06149259 139,142,564
+locales/ja-JP.yml
+  9eed9c599f26a818 3755
+packages/backend/test/e2e/user-notes.ts
+  9eed9c599f26a818 10,23-24
+packages/backend/test/e2e/oauth.ts
+  fde463cc06149259 9,20,73,75-77,728-807,939-963
+packages/backend/src/core/activitypub/ApRequestService.ts
+  fde463cc06149259 11-12,26,140-153
+packages/backend/src/server/api/endpoints.ts
+  fde463cc06149259 9,49
+packages/backend/src/server/api/SigninApiService.ts
+  fde463cc06149259 78-79
+packages/backend/src/core/AntennaService.ts
+  fde463cc06149259 18-24,155-164,204-218,220,316-325,327,329-346
+packages/backend/test/unit/server/negotiate-media-type.ts
+  9eed9c599f26a818 1-27
+packages/backend/lib/typeorm-postgres.ts
+  9eed9c599f26a818 1-44
+packages-private/docker-release/src/registry.ts
+  9eed9c599f26a818 1-68
+packages/pakki/src/mfm/PakkiMfm.ts
+  fde463cc06149259 305-308
+packages/backend/test/e2e/antennas.ts
+  fde463cc06149259 23,244-263,300-309
+packages/backend/src/server/api/openapi/response-schemas.ts
+  9eed9c599f26a818 1-10
+packages/frontend/public/loader/boot.js
+  fde463cc06149259 6-7
+packages/backend/src/server/web/ClientServerService.ts
+  fde463cc06149259 383-389
+packages/backend/src/server/api/endpoints/notes-search.ts
+  fde463cc06149259 339-343
+packages-private/README.md
+  9eed9c599f26a818 13,17-18
+packages/frontend/test/unit/lightbox.test.ts
+  9eed9c599f26a818 7,79,88-125,193
+packages/pakki/src/pages/notifications/PakkiNotificationItem.ts
+  fde463cc06149259 13,19,125,162,303-307
+.github/workflows/backend-diagnostics.inspect.yml
+  9eed9c599f26a818 14-15,29,36,80-86
+packages/frontend-embed/lib/vite-plugin-json5.ts
+  9eed9c599f26a818 23-27,29-47,49
+packages/frontend-builder/package.json
+  9eed9c599f26a818 14-17,21,23-24
+.dockerignore
+  fde463cc06149259 27
+packages/i18n/package.json
+  9eed9c599f26a818 30-33,37,40
+packages/backend/src/core/email/email-template.tsx
+  9eed9c599f26a818 1-30,32-54,60-68
+  fde463cc06149259 31,55-59
+packages-private/docker-release/eslint.config.js
+  9eed9c599f26a818 1-29
+packages/backend/src/core/FileInfoService.ts
+  9eed9c599f26a818 15-16
+locales/zh-CN.yml
+  9eed9c599f26a818 1308,1458,3473
+packages/backend/test/e2e/2fa.ts
+  9eed9c599f26a818 508-557
+packages/backend/src/core/activitypub/ApInboxService.ts
+  fde463cc06149259 36,314-315
+packages/backend/src/server/negotiate-media-type.ts
+  9eed9c599f26a818 1-15
+packages/backend/src/server/api/stream/channels/feature-channels.ts
+  fde463cc06149259 28,87,121-123,134-136
+packages/frontend/src/utility/check-word-mute.ts
+  fde463cc06149259 39
+packages/frontend/src/utility/image-compositor-functions/tearing.ts
+  9eed9c599f26a818 20-22,26-31,33
+packages/backend/src/core/GlobalEventService.ts
+  fde463cc06149259 13,172
+packages/backend/test/unit/server/api/endpoint-base.ts
+  9eed9c599f26a818 1-70
+packages/backend/src/core/LoggerService.ts
+  9eed9c599f26a818 9,18
+packages/backend/test/unit/activitypub.ts
+  fde463cc06149259 392,413,417-427,429-436,438-458,477-499
+packages/frontend/src/components/MkLightbox.item.vue
+  9eed9c599f26a818 68,71-72,82,112,123,127,267-268,270-286,331,986,1181-1185
+packages/backend/src/server/file/FileServerDriveHandler.ts
+  fde463cc06149259 7,69-71
+packages/pakki/src/note/pakki-note-actions.ts
+  fde463cc06149259 35,57-61,80,88
+packages/backend/test/unit/RoleService.ts
+  fde463cc06149259 11-12,32,34,106,154,218-273,375,382,484,1206,1234
+packages/frontend-shared/js/mfm-renderer.ts
+  fde463cc06149259 601-604
+packages/backend/src/server/api/endpoints/i-2fa.ts
+  fde463cc06149259 35-38,40,45-47,345,471
+packages/backend/src/core/CoreModule.ts
+  9eed9c599f26a818 27
+packages/frontend/src/utility/get-note-summary.ts
+  9eed9c599f26a818 14-17,38-41,60,68
+.github/workflows/frontend-diagnostics.inspect.yml
+  9eed9c599f26a818 24,49,56,105-112
+packages/backend/test/unit/server/ApiServerService.ts
+  9eed9c599f26a818 1-180
+packages-private/changelog-checker/package.json
+  9eed9c599f26a818 15,20
+packages/misskey-js/src/autogen/types.ts
+  9eed9c599f26a818 1859,1884,3255,3264,3282,38273-38274
+packages/pakki/test/pakki-page-notifications.test.ts
+  fde463cc06149259 1087-1155
+packages/frontend/src/pages/drop-and-fusion.game.vue
+  9eed9c599f26a818 903
+packages/backend/migration/1798002906405-ClearUsedTwoFactorTempSecret.js
+  9eed9c599f26a818 1-18
+.node-version
+  9eed9c599f26a818 1
+packages/frontend/src/lib/ImageCompositor.ts
+  9eed9c599f26a818 19,42,123,127,132-142,184,312
+packages/backend/src/models/social-models.ts
+  fde463cc06149259 113-139
+packages/backend/src/core/FetchInstanceMetadataService.ts
+  fde463cc06149259 10-11,20,81,142-157,165,168,170,176-177,183,186,189,192
+packages/frontend/src/utility/unified-chat.ts
+  fde463cc06149259 8,581
+packages/backend/src/server/api/endpoints/public-auth.ts
+  fde463cc06149259 11,194,202-211
+packages/mastodon-compat/src/oauth.ts
+  fde463cc06149259 270
+packages/backend/src/queue/processors/import-processors.ts
+  fde463cc06149259 12,44-47
+.github/workflows/docker.yml
+  9eed9c599f26a818 7-13,15-20,33-62,66-67,71-78,80-81,83-85,87,90,96-98,104-105,111-112,115,119-129,131-135,137,141,145,149-151,153-162,172,183-189,192-202
+packages/backend/src/core/AbuseReportNotificationService.ts
+  fde463cc06149259 15
+packages/backend/src/core/activitypub/models/ApPersonService.ts
+  fde463cc06149259 59-60,206-213,235-241,572-577,582-597,601-604
+packages/backend/src/core/activitypub/JsonLdService.ts
+  fde463cc06149259 20,43-48,103-108,142,157-159,169,172
+packages/backend/test/utils.ts
+  fde463cc06149259 22,297-303,332-336,469
+packages/backend/src/server/api/openapi/OpenApiServerService.ts
+  9eed9c599f26a818 6-7,13,16-25,41,43-50
+packages/frontend/test/unit/boot-loader.test.ts
+  fde463cc06149259 73
+packages/backend/src/server/api/stream/channel.ts
+  9eed9c599f26a818 23,87
+packages/frontend/src/composables/use-note.ts
+  fde463cc06149259 15,43
+locales/es-ES.yml
+  9eed9c599f26a818 1308,1458,3451
+packages/backend/src/core/S3Service.ts
+  fde463cc06149259 10,12,32-34,38-43
+packages/backend/src/misc/check-word-mute.ts
+  fde463cc06149259 16-20,24-26
+packages/backend/test-server/server.ts
+  fde463cc06149259 1,5-6,8,10-11,25-41,53-58
+packages/backend/src/server/api/SigninService.ts
+  9eed9c599f26a818 15
+packages/backend/test/unit/UserBlockingService.ts
+  fde463cc06149259 67,167
+packages/frontend/src/pages/welcome.vue
+  9eed9c599f26a818 22,24-26,28
+packages/backend/src/server/api/AuthenticateService.ts
+  fde463cc06149259 72-85
+packages/pakki/test/pakki-batch5-auth.test.ts
+  fde463cc06149259 517
+packages/backend/src/di-symbols.ts
+  fde463cc06149259 11
+packages/pakki/src/note/note-context.ts
+  fde463cc06149259 298-299,302
+packages/backend/src/logging/colors.ts
+  9eed9c599f26a818 6-16,18
+packages/backend/test/e2e/fetch-resource.ts
+  9eed9c599f26a818 11,74-75
+packages/backend/test/unit/server/api/stream/Connection.ts
+  fde463cc06149259 23-24,32
+  9eed9c599f26a818 1-22,25-31,33-200
+packages/backend/test/e2e/streaming.ts
+  fde463cc06149259 883-945
+packages/backend/src/server/api/ApiServerService.ts
+  fde463cc06149259 6,10,12,19-20,22,39-97,110,180,194,201-213,215-234,236-260
+packages/backend/test/unit/DriveService.ts
+  fde463cc06149259 14,47,54-78,144,162,169,189,199,210
+packages/frontend/src/pages/list.vue
+  9eed9c599f26a818 34,56
+packages/backend/src/queue/processors/export-processors.ts
+  fde463cc06149259 42,168,616
+packages/frontend/src/pages/settings/privacy.vue
+  9eed9c599f26a818 13-27,29-42,44-54,263
+packages/backend/src/queue/const.ts
+  9eed9c599f26a818 23,25-36
+packages/backend/src/server/api/StreamingApiServerService.ts
+  fde463cc06149259 90-92,98,100-101,104-113,122-125,132,137,170-172
+packages-private/diagnostics-frontend/package.json
+  9eed9c599f26a818 18,20-21
+packages-private/docker-release/package.json
+  9eed9c599f26a818 1-14
+packages/frontend/src/components/MkTextarea.vue
+  9eed9c599f26a818 99
+packages-private/docker-release/tsconfig.json
+  9eed9c599f26a818 1-16
+packages/mastodon-compat/package.json
+  fde463cc06149259 19-20,23,26,29-30
+packages/backend/test/unit/misc/should-hide-note-by-time.ts
+  fde463cc06149259 6,13,17
+packages/backend/src/core/QueueModule.ts
+  fde463cc06149259 8,11,35-44,46,48-55,58,62-63,65,78-82,84-104
+locales/zh-TW.yml
+  9eed9c599f26a818 13,1308,1458,3473
+packages/backend/lib/bullmq-esm.ts
+  9eed9c599f26a818 11-15,17-22
+packages/frontend/src/ui/deck/list-column.vue
+  9eed9c599f26a818 12-20
+package.json
+  fde463cc06149259 3,9,61-62,67-69,73
+packages/backend/src/core/PushNotificationService.ts
+  fde463cc06149259 6,20-22,61,64-68,92,100-101,105,109-129
+packages/frontend/src/_boot_.ts
+  fde463cc06149259 7,9-10,14-18
+packages/backend/src/queue/processors/PostScheduledNoteProcessorService.ts
+  fde463cc06149259 53-56,62-63,68-72,121-135
+packages/backend/src/server/ActivityPubServerService.ts
+  fde463cc06149259 36,42,71,116-119,121,191,382-384,388-389,396-398,406,416-418
+packages/backend/test/unit/misc/check-word-mute.ts
+  9eed9c599f26a818 32-35,48-57
+packages/frontend/src/utility/image-compositor-functions/colorAdjust.glsl
+  fde463cc06149259 17,20-27,79-81
+packages/frontend/src/ui/deck/antenna-column.vue
+  9eed9c599f26a818 12-19
+packages/backend/lib/third-party-notices.ts
+  9eed9c599f26a818 1-82
+packages/frontend/src/widgets/WidgetUserList.vue
+  9eed9c599f26a818 35,96
+packages/backend/src/core/activitypub/models/ApPersonService.test.ts
+  fde463cc06149259 34,42-43,45
+packages/backend/src/server/api/openapi/gen-spec.ts
+  fde463cc06149259 7,9-10,19-25,34,36,38,65-66,68
+packages/backend/src/server/http-access-log.ts
+  fde463cc06149259 10-16,101,104
+packages-private/docker-release/src/publish.ts
+  9eed9c599f26a818 1-162
+packages/backend/src/logger.ts
+  fde463cc06149259 9,16,19
+packages/backend/test/unit/SearchService.ts
+  9eed9c599f26a818 822
+packages/backend/test/unit/misc/parse-untrusted-html.ts
+  9eed9c599f26a818 7,9-10,12,17,19-21,26-29,34-59,68,77,94-95,97,100-103,106-107,110-117,119,121-145,148-150,153-155,158-161,164-168,171-172,174,176-180,182,184-189
+CHANGELOG.md
+  9eed9c599f26a818 13-59
+packages/frontend/src/ui/deck/role-timeline-column.vue
+  9eed9c599f26a818 12-19
+packages/backend/src/server/api/stream/Connection.ts
+  fde463cc06149259 21-22,33,56-57,62,66,72,78-82,151-158,177-179,326,384
+packages/frontend/src/utility/image-compositor-functions/blockNoise.glsl
+  9eed9c599f26a818 13-14,27-29,31-34,36
+packages/frontend/src/components/MkCodeEditor.vue
+  9eed9c599f26a818 81,91
+packages/backend/src/logging/types.ts
+  fde463cc06149259 6,26
+packages/backend/test/unit/InboxProcessorService.ts
+  9eed9c599f26a818 9,20-21,37-40,79-116
+packages/backend/src/server/api/endpoints/public-meta.ts
+  fde463cc06149259 198-202
+packages/frontend/test/unit/signup-helpers.test.ts
+  fde463cc06149259 47,56-59,63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e94baa38e45613a55c134bde54447a02b802df85",
+  "prompts": {
+    "9eed9c599f26a818": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b742-861d-7b22-a328-3d07a0e4a6c5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 4874,
+      "total_deletions": 830,
+      "accepted_lines": 4729,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/queue/processors/CheckModeratorsActivityProcessorService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/migration/1797747921883-NormalizeChannelColor.js": {
+          "additions": 19,
+          "accepted_lines": 19
+        },
+        ".github/min.node-version": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/drop-and-fusion.game.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages-private/docker-release/tsconfig.json": {
+          "additions": 16,
+          "accepted_lines": 16
+        },
+        "packages/backend/test/unit/server/api/stream/StreamingApiServerService.ts": {
+          "additions": 230,
+          "accepted_lines": 230
+        },
+        "packages/frontend-embed/package.json": {
+          "additions": 17,
+          "deletions": 17,
+          "accepted_lines": 17
+        },
+        "locales/ca-ES.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/image-compositor-functions/colorAdjust.ts": {
+          "additions": 107,
+          "accepted_lines": 107
+        },
+        "packages-private/README.md": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages-private/changelog-checker/package.json": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/negotiate-media-type.ts": {
+          "additions": 15,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/pages/welcome.vue": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/backend/test/unit/ApInboxService.ts": {
+          "additions": 61,
+          "deletions": 2,
+          "accepted_lines": 60
+        },
+        "locales/it-IT.yml": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages-private/docker-release/src/index.ts": {
+          "additions": 83,
+          "accepted_lines": 83
+        },
+        ".github/misskey/docker-smoke.sh": {
+          "additions": 140,
+          "accepted_lines": 140
+        },
+        "packages/backend/src/server/api/openapi/response-schemas.ts": {
+          "additions": 10,
+          "accepted_lines": 10
+        },
+        "packages/backend/test/unit/AbuseReportNotificationService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/migration/1798002906405-ClearUsedTwoFactorTempSecret.js": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/widgets/widget.ts": {
+          "additions": 6,
+          "deletions": 15,
+          "accepted_lines": 6
+        },
+        "packages-private/diagnostics-backend/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkNotification.vue": {
+          "additions": 25,
+          "deletions": 16,
+          "accepted_lines": 25
+        },
+        "packages/frontend/test/unit/lightbox.test.ts": {
+          "additions": 41,
+          "deletions": 1,
+          "accepted_lines": 41
+        },
+        "packages/backend/src/server/api/openapi/metadata.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages-private/docker-release/src/types.ts": {
+          "additions": 47,
+          "accepted_lines": 47
+        },
+        "packages/backend/test/e2e/fetch-resource.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/server/api/endpoint-base.ts": {
+          "additions": 70,
+          "accepted_lines": 70
+        },
+        "packages/backend/src/core/FileInfoService.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "Dockerfile": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/package.json": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/image-compositor-functions/tearing.glsl": {
+          "additions": 7,
+          "deletions": 6,
+          "accepted_lines": 7
+        },
+        "packages/sw/package.json": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/test/unit/server/api/stream/Connection.ts": {
+          "additions": 199,
+          "accepted_lines": 197
+        },
+        ".github/misskey/configure-test.mjs": {
+          "additions": 40,
+          "accepted_lines": 40
+        },
+        "packages/frontend/src/utility/fetch-users-by-ids.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/frontend-embed/src/boot.ts": {
+          "additions": 1,
+          "deletions": 6,
+          "accepted_lines": 1
+        },
+        "locales/zh-TW.yml": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/backend/test/unit/server/api/AuthenticateService.ts": {
+          "additions": 109,
+          "accepted_lines": 109
+        },
+        ".github/workflows/packages-private.yml": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/ui/deck/antenna-column.vue": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages-private/diagnostics-frontend/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/SigninService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "locales/ko-KR.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/third-party-notices.ts": {
+          "additions": 105,
+          "accepted_lines": 105
+        },
+        "packages/backend/src/@types/os-utils.d.ts": {
+          "deletions": 35
+        },
+        "packages-private/docker-release/src/plan.ts": {
+          "additions": 84,
+          "accepted_lines": 84
+        },
+        "packages/backend/test/unit/WebAuthnService.ts": {
+          "additions": 95,
+          "accepted_lines": 95
+        },
+        "packages/backend/lib/endpoint-registry.ts": {
+          "additions": 116
+        },
+        "packages/frontend/src/utility/image-compositor-functions/blockNoise.glsl": {
+          "additions": 10,
+          "deletions": 8,
+          "accepted_lines": 10
+        },
+        "packages/backend/test/unit/misc/check-word-mute.ts": {
+          "additions": 16,
+          "accepted_lines": 16
+        },
+        "packages/backend/test/unit/server/negotiate-media-type.ts": {
+          "additions": 27,
+          "accepted_lines": 27
+        },
+        "packages/backend/src/logging/colors.ts": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
+        "packages-private/docker-release/eslint.config.js": {
+          "additions": 29,
+          "accepted_lines": 29
+        },
+        "packages/frontend/src/lib/ImageCompositor.ts": {
+          "additions": 17,
+          "deletions": 2,
+          "accepted_lines": 17
+        },
+        "packages/backend/test/e2e/endpoints.ts": {
+          "additions": 24,
+          "deletions": 1,
+          "accepted_lines": 24
+        },
+        "packages/frontend-embed/lib/vite-plugin-json5.ts": {
+          "additions": 25,
+          "deletions": 22,
+          "accepted_lines": 25
+        },
+        "packages/backend/test/unit/entities/UserEntityService.ts": {
+          "additions": 16,
+          "accepted_lines": 16
+        },
+        "packages/backend/lib/typeorm-postgres.ts": {
+          "additions": 44,
+          "accepted_lines": 44
+        },
+        "packages/backend/lib/third-party-notices.ts": {
+          "additions": 82,
+          "accepted_lines": 82
+        },
+        "packages/backend/test/e2e/user-notes.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/queue/const.ts": {
+          "additions": 14,
+          "deletions": 6,
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/pages/admin/overview.active-users.vue": {
+          "deletions": 6
+        },
+        "packages/frontend-embed/vite.config.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages-private/docker-release/src/registry.ts": {
+          "additions": 68,
+          "accepted_lines": 68
+        },
+        "packages/backend/test/unit/SearchService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 14,
+          "deletions": 82,
+          "accepted_lines": 14
+        },
+        "packages/backend/test/unit/server/ApiServerService.ts": {
+          "additions": 180,
+          "accepted_lines": 180
+        },
+        "packages/backend/lib/bullmq-esm.ts": {
+          "additions": 11,
+          "deletions": 8,
+          "accepted_lines": 11
+        },
+        "packages/backend/test/e2e/2fa.ts": {
+          "additions": 50,
+          "accepted_lines": 50
+        },
+        "packages/backend/src/misc/format-date.ts": {
+          "additions": 17,
+          "accepted_lines": 17
+        },
+        "packages/frontend/src/components/MkAvatars.vue": {
+          "additions": 2,
+          "deletions": 4,
+          "accepted_lines": 2
+        },
+        ".github/workflows/on-release-created.yml": {
+          "additions": 14,
+          "deletions": 1,
+          "accepted_lines": 14
+        },
+        "packages-private/docker-release/src/publish.ts": {
+          "additions": 162,
+          "accepted_lines": 162
+        },
+        ".github/workflows/frontend-diagnostics.inspect.yml": {
+          "additions": 11,
+          "deletions": 13,
+          "accepted_lines": 11
+        },
+        "packages/backend/test/e2e/note.ts": {
+          "additions": 23,
+          "deletions": 3,
+          "accepted_lines": 23
+        },
+        "packages/i18n/package.json": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/@types/probe-image-size.d.ts": {
+          "additions": 4,
+          "deletions": 12,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/ui/deck/role-timeline-column.vue": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/pages/settings/privacy.vue": {
+          "additions": 41,
+          "deletions": 52,
+          "accepted_lines": 41
+        },
+        "packages/backend/src/server/ServerModule.ts": {
+          "deletions": 2
+        },
+        "packages/misskey-bubble-game/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkWidgets.vue": {
+          "additions": 20,
+          "deletions": 6,
+          "accepted_lines": 20
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "deletions": 3
+        },
+        "packages/frontend/src/components/MkInput.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "deletions": 2
+        },
+        "packages-private/docker-release/test/release.test.ts": {
+          "additions": 236,
+          "accepted_lines": 236
+        },
+        "packages/frontend/src/utility/get-note-summary.ts": {
+          "additions": 10,
+          "deletions": 2,
+          "accepted_lines": 10
+        },
+        "packages/backend/src/misc/parse-untrusted-html.ts": {
+          "additions": 101,
+          "deletions": 53,
+          "accepted_lines": 101
+        },
+        "locales/en-US.yml": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/stream/channel.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/image-compositor-functions/blockNoise.ts": {
+          "additions": 11,
+          "deletions": 14,
+          "accepted_lines": 11
+        },
+        "packages/misskey-js/generator/package.json": {
+          "additions": 5,
+          "deletions": 5,
+          "accepted_lines": 5
+        },
+        "packages/frontend/package.json": {
+          "additions": 36,
+          "deletions": 37,
+          "accepted_lines": 36
+        },
+        "packages/frontend/src/utility/image-compositor-functions/tearing.ts": {
+          "additions": 10,
+          "deletions": 12,
+          "accepted_lines": 10
+        },
+        "packages/icons-subsetter/package.json": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages-private/diagnostics-shared/package.json": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/list.vue": {
+          "additions": 2,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoint-registry.ts": {
+          "additions": 24,
+          "accepted_lines": 13
+        },
+        "locales/zh-CN.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/misc/parse-untrusted-html.ts": {
+          "additions": 122,
+          "deletions": 43,
+          "accepted_lines": 122
+        },
+        "packages/frontend/src/ui/deck/list-column.vue": {
+          "additions": 9,
+          "deletions": 1,
+          "accepted_lines": 9
+        },
+        "packages/frontend-builder/package.json": {
+          "additions": 7,
+          "deletions": 7,
+          "accepted_lines": 7
+        },
+        "packages/backend/lib/aws-sdk-esm.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/backend/test/unit/MfmService.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "packages/frontend/src/pages/admin/overview.ap-requests.vue": {
+          "additions": 1,
+          "deletions": 7,
+          "accepted_lines": 1
+        },
+        "packages/frontend/lib/vite-plugin-json5.ts": {
+          "additions": 25,
+          "deletions": 22,
+          "accepted_lines": 25
+        },
+        ".github/workflows/docker.yml": {
+          "additions": 120,
+          "deletions": 23,
+          "accepted_lines": 120
+        },
+        "packages/backend/src/core/CoreModule.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetUserList.vue": {
+          "additions": 2,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        ".github/workflows/backend-diagnostics.inspect.yml": {
+          "additions": 11,
+          "deletions": 11,
+          "accepted_lines": 11
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "deletions": 8
+        },
+        "packages/backend/test/e2e/api.ts": {
+          "additions": 47,
+          "deletions": 1,
+          "accepted_lines": 47
+        },
+        "packages/frontend/src/components/MkTextarea.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "locales/es-ES.yml": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/server/api/SigninApiService.ts": {
+          "additions": 146,
+          "accepted_lines": 146
+        },
+        "packages/frontend/src/ui/deck/channel-column.vue": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/LoggerService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/test-federation/README.md": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkLightbox.item.vue": {
+          "additions": 33,
+          "deletions": 9,
+          "accepted_lines": 33
+        },
+        "packages/frontend/src/components/MkCodeEditor.vue": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/misskey-reversi/package.json": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages-private/docker-release/package.json": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "locales/fa-IR.yml": {
+          "additions": 452,
+          "deletions": 1,
+          "accepted_lines": 452
+        },
+        "packages/backend/src/server/api/SignupApiService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/QueueModule.ts": {
+          "additions": 75,
+          "accepted_lines": 75
+        },
+        "packages/backend/test/e2e/timelines.ts": {
+          "additions": 9,
+          "deletions": 9,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/core/email/email-template.tsx": {
+          "additions": 68,
+          "accepted_lines": 62
+        },
+        "scripts/check-shipping.mjs": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/EmailService.ts": {
+          "deletions": 147
+        },
+        ".github/workflows/test-frontend.yml": {
+          "additions": 8,
+          "deletions": 4,
+          "accepted_lines": 8
+        },
+        "packages/backend/test/unit/server/api/ApiCallService.ts": {
+          "additions": 137,
+          "accepted_lines": 137
+        },
+        "packages-private/docker-release/src/github.ts": {
+          "additions": 56,
+          "accepted_lines": 56
+        },
+        "packages/backend/test/unit/InboxProcessorService.ts": {
+          "additions": 46,
+          "deletions": 4,
+          "accepted_lines": 46
+        },
+        ".node-version": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/openapi/OpenApiServerService.ts": {
+          "additions": 22,
+          "deletions": 3,
+          "accepted_lines": 22
+        },
+        "packages/backend/src/misc/s3.ts": {
+          "additions": 165,
+          "accepted_lines": 156
+        },
+        "CHANGELOG.md": {
+          "additions": 47,
+          "accepted_lines": 47
+        },
+        "packages/backend/test/unit/html-to-plain-text.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "locales/ja-JP.yml": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/index.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        }
+      }
+    },
+    "fde463cc06149259": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b780-d164-7043-844f-f699e85fd973",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2785,
+      "total_deletions": 1397,
+      "accepted_lines": 2785,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/queue/processors/maintenance-processors.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/backend/test/e2e/antennas.ts": {
+          "additions": 33,
+          "accepted_lines": 33
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkSignupDialog.form.vue": {
+          "deletions": 64
+        },
+        "packages/backend/src/core/FetchInstanceMetadataService.ts": {
+          "additions": 29,
+          "deletions": 15,
+          "accepted_lines": 29
+        },
+        "packages/backend/src/server/api/endpoints/notes-interactions.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/daemons/ServerStatsService.ts": {
+          "additions": 45,
+          "deletions": 8,
+          "accepted_lines": 45
+        },
+        "packages/backend/src/server/api/stream/Connection.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/lib/vite-plugin-create-search-index.ts": {
+          "additions": 45,
+          "deletions": 39,
+          "accepted_lines": 45
+        },
+        "packages/backend/src/server/api/SignupApiService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/composables/use-note.ts": {
+          "additions": 2,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/S3Service.ts": {
+          "additions": 12,
+          "deletions": 40,
+          "accepted_lines": 12
+        },
+        "packages/backend/src/misc/check-word-mute.ts": {
+          "additions": 8,
+          "deletions": 3,
+          "accepted_lines": 8
+        },
+        "packages/frontend/vite.config.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationItem.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        },
+        "packages/backend/test/e2e/users.ts": {
+          "additions": 11,
+          "deletions": 3,
+          "accepted_lines": 11
+        },
+        "packages/frontend/test/unit/unified-chat.test.ts": {
+          "additions": 33,
+          "accepted_lines": 33
+        },
+        "packages/backend/src/server/api/stream/channels/feature-channels.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/server/oauth/OAuth2ProviderService.ts": {
+          "additions": 80,
+          "deletions": 23,
+          "accepted_lines": 80
+        },
+        "packages/backend/src/core/activitypub/JsonLdService.ts": {
+          "additions": 19,
+          "deletions": 5,
+          "accepted_lines": 19
+        },
+        "packages/backend/package.json": {
+          "additions": 39,
+          "deletions": 49,
+          "accepted_lines": 39
+        },
+        "packages/backend/src/server/api/EndpointsModule.ts": {
+          "deletions": 17
+        },
+        "packages/pakki/src/pages/auth/auth-helpers.ts": {
+          "additions": 7,
+          "deletions": 3,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 7,
+          "deletions": 5,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/core/activitypub/models/ApPersonService.test.ts": {
+          "additions": 4,
+          "deletions": 3,
+          "accepted_lines": 4
+        },
+        "packages/backend/test/utils.ts": {
+          "additions": 14,
+          "deletions": 56,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/server/api/StreamingApiServerService.ts": {
+          "additions": 25,
+          "deletions": 14,
+          "accepted_lines": 25
+        },
+        "packages/backend/src/server/api/endpoint-registry.ts": {
+          "additions": 16,
+          "deletions": 11,
+          "accepted_lines": 16
+        },
+        "packages/frontend/src/pages/channel.vue": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/oauth/OAuth2ProviderService.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/pakki-note-actions.ts": {
+          "additions": 8,
+          "deletions": 2,
+          "accepted_lines": 8
+        },
+        "packages/backend/test/e2e/streaming.ts": {
+          "additions": 65,
+          "deletions": 20,
+          "accepted_lines": 65
+        },
+        "packages/mastodon-compat/package.json": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/pages/channel-editor.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/test/unit/misc/should-hide-note-by-time.ts": {
+          "additions": 3,
+          "deletions": 9,
+          "accepted_lines": 3
+        },
+        "packages/mastodon-compat/src/oauth.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/antennas.ts": {
+          "additions": 7,
+          "deletions": 6,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/pages/my/PakkiPublicListPage.ts": {
+          "additions": 10,
+          "deletions": 5,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/components/MkButton.vue": {
+          "additions": 21,
+          "deletions": 5,
+          "accepted_lines": 21
+        },
+        "packages/backend/src/core/RoleService.ts": {
+          "additions": 23,
+          "deletions": 22,
+          "accepted_lines": 23
+        },
+        "packages/backend/src/core/NotificationService.ts": {
+          "additions": 61,
+          "deletions": 3,
+          "accepted_lines": 61
+        },
+        ".dockerignore": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/http-access-log.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "additions": 5,
+          "deletions": 16,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/models/social-models.ts": {
+          "additions": 27,
+          "accepted_lines": 27
+        },
+        "packages/pakki/test/pakki-batch5-auth.test.ts": {
+          "additions": 1,
+          "deletions": 2,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/activitypub/ApInboxService.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/file/FileServerDriveHandler.ts": {
+          "additions": 4,
+          "deletions": 5,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/SigninApiService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/check-word-mute.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/SigninWithPasskeyApiService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/logging/types.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/queue/processors/PostScheduledNoteProcessorService.ts": {
+          "additions": 26,
+          "deletions": 10,
+          "accepted_lines": 26
+        },
+        "packages/pakki/src/pages/chat/pakki-chat-types.ts": {
+          "additions": 5,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/utility/signup-helpers.ts": {
+          "additions": 7,
+          "deletions": 3,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/queue/processors/DeleteAccountProcessorService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/AbuseReportNotificationService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoint-context.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/admin-system.ts": {
+          "additions": 10,
+          "deletions": 4,
+          "accepted_lines": 10
+        },
+        "packages/backend/src/server/api/endpoints.ts": {
+          "additions": 2,
+          "deletions": 9,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/auth/PakkiSignupFlow.ts": {
+          "additions": 1,
+          "deletions": 87,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/queue/processors/ExportAccountDataProcessorService.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/core/activitypub/ApRequestService.ts": {
+          "additions": 17,
+          "deletions": 5,
+          "accepted_lines": 17
+        },
+        "packages/backend/src/server/WellKnownServerService.ts": {
+          "additions": 3,
+          "deletions": 4,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/logger.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/server/ApiCallService.ts": {
+          "additions": 114,
+          "deletions": 25,
+          "accepted_lines": 114
+        },
+        "package.json": {
+          "additions": 8,
+          "deletions": 8,
+          "accepted_lines": 8
+        },
+        "packages/backend/test/unit/ApInboxService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/DriveService.ts": {
+          "additions": 33,
+          "deletions": 25,
+          "accepted_lines": 33
+        },
+        "packages/backend/src/server/web/UrlPreviewService.ts": {
+          "additions": 33,
+          "deletions": 4,
+          "accepted_lines": 33
+        },
+        "packages/backend/test/unit/UserBlockingService.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/admin-users.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/rolldown.config.ts": {
+          "additions": 32,
+          "deletions": 3,
+          "accepted_lines": 32
+        },
+        "packages/backend/test/unit/activitypub.ts": {
+          "additions": 69,
+          "deletions": 25,
+          "accepted_lines": 69
+        },
+        "packages/backend/src/core/entities/NoteEntityService.ts": {
+          "additions": 7,
+          "deletions": 4,
+          "accepted_lines": 7
+        },
+        "packages/backend/test/unit/S3Service.ts": {
+          "additions": 139,
+          "deletions": 73,
+          "accepted_lines": 139
+        },
+        "packages/frontend-shared/js/mfm-renderer.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.ts": {
+          "additions": 26,
+          "deletions": 22,
+          "accepted_lines": 26
+        },
+        "packages/pakki/src/mfm/PakkiMfm.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/backend/test/e2e/exports.ts": {
+          "additions": 18,
+          "deletions": 18,
+          "accepted_lines": 18
+        },
+        "packages/backend/src/server/api/endpoints/drive.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/image-compositor-functions/colorAdjust.glsl": {
+          "additions": 13,
+          "accepted_lines": 13
+        },
+        "packages/frontend-shared/js/note-reaction-outbox.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/QueueModule.ts": {
+          "additions": 52,
+          "deletions": 26,
+          "accepted_lines": 52
+        },
+        "packages/backend/test-server/server.ts": {
+          "additions": 30,
+          "deletions": 2,
+          "accepted_lines": 30
+        },
+        "packages-private/diagnostics-backend/src/db.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/queue/processors/CheckModeratorsActivityProcessorService.ts": {
+          "additions": 26,
+          "deletions": 26,
+          "accepted_lines": 26
+        },
+        "packages/pakki/package.json": {
+          "additions": 12,
+          "deletions": 12,
+          "accepted_lines": 12
+        },
+        "packages/backend/src/server/ActivityPubServerService.test.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/endpoints/notes-search.ts": {
+          "additions": 5,
+          "deletions": 1,
+          "accepted_lines": 5
+        },
+        "packages/backend/test/e2e/oauth.ts": {
+          "additions": 113,
+          "deletions": 6,
+          "accepted_lines": 113
+        },
+        "packages/backend/src/server/api/stream/Connection.ts": {
+          "additions": 29,
+          "deletions": 1,
+          "accepted_lines": 29
+        },
+        "packages/backend/src/logging/PrettyConsoleBackend.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/activitypub/ApDeliverManagerService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/public-auth.ts": {
+          "additions": 12,
+          "deletions": 2,
+          "accepted_lines": 12
+        },
+        "packages/backend/src/server/api/endpoint-base.ts": {
+          "additions": 10,
+          "deletions": 2,
+          "accepted_lines": 10
+        },
+        "packages/backend/src/server/api/endpoint-list.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/package.json": {
+          "additions": 7,
+          "deletions": 7,
+          "accepted_lines": 7
+        },
+        "packages/backend/src/boot/master.ts": {
+          "additions": 1,
+          "deletions": 2,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 188,
+          "deletions": 100,
+          "accepted_lines": 188
+        },
+        "packages/backend/src/server/ServerService.ts": {
+          "deletions": 3
+        },
+        "packages/backend/test/unit/html-to-plain-text.ts": {
+          "additions": 15,
+          "accepted_lines": 15
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "additions": 69,
+          "accepted_lines": 69
+        },
+        "packages/backend/src/misc/id/aidx.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/queue/processors/InboxProcessorService.ts": {
+          "additions": 10,
+          "deletions": 3,
+          "accepted_lines": 10
+        },
+        "packages/frontend/test/unit/url-preview.test.ts": {
+          "additions": 6,
+          "deletions": 10,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/activitypub/models/ApPersonService.ts": {
+          "additions": 46,
+          "deletions": 5,
+          "accepted_lines": 46
+        },
+        "packages/backend/src/core/WebAuthnService.ts": {
+          "additions": 11,
+          "deletions": 3,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/_boot_.ts": {
+          "additions": 8,
+          "deletions": 9,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/core/DriveService.ts": {
+          "additions": 11,
+          "deletions": 18,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/server/ServerModule.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/AuthenticateService.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/core/UserBlockingService.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/AntennaService.ts": {
+          "additions": 62,
+          "deletions": 14,
+          "accepted_lines": 62
+        },
+        "packages/backend/src/core/email/email-template.tsx": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/queue/processors/export-processors.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/endpoints/users-query.ts": {
+          "additions": 15,
+          "deletions": 3,
+          "accepted_lines": 15
+        },
+        "packages/backend/src/server/api/ApiCallService.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/queue/processors/import-processors.ts": {
+          "additions": 5,
+          "deletions": 4,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/api/endpoints/channels.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/i-core.ts": {
+          "additions": 16,
+          "deletions": 5,
+          "accepted_lines": 16
+        },
+        "packages/backend/test/unit/server/api/stream/Connection.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/RoleService.ts": {
+          "additions": 70,
+          "deletions": 14,
+          "accepted_lines": 70
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 127,
+          "deletions": 48,
+          "accepted_lines": 127
+        },
+        "packages/backend/src/server/api/openapi/gen-spec.ts": {
+          "additions": 16,
+          "deletions": 11,
+          "accepted_lines": 16
+        },
+        "packages/backend/test/unit/chart.ts": {
+          "additions": 11,
+          "deletions": 17,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/activitypub/ApDeliverManagerService.test.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/misc/s3.ts": {
+          "additions": 6,
+          "deletions": 9,
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/setup.unit.ts": {
+          "additions": 14,
+          "deletions": 9,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/core/PushNotificationService.ts": {
+          "additions": 37,
+          "deletions": 7,
+          "accepted_lines": 37
+        },
+        "packages/frontend/test/unit/signup-helpers.test.ts": {
+          "additions": 8,
+          "deletions": 6,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/core/email/EmailService.ts": {
+          "additions": 160,
+          "accepted_lines": 160
+        },
+        "packages/pakki/src/host/bubble-game-controller.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/server/FileServerService.ts": {
+          "additions": 26,
+          "deletions": 32,
+          "accepted_lines": 26
+        },
+        "packages/backend/src/core/MfmService.ts": {
+          "additions": 50,
+          "deletions": 52,
+          "accepted_lines": 50
+        },
+        "packages/backend/src/core/NoteCreateService.silent.test.ts": {
+          "additions": 10,
+          "deletions": 4,
+          "accepted_lines": 10
+        },
+        "packages/backend/src/queue/processors/InboxProcessorService.test.ts": {
+          "additions": 13,
+          "accepted_lines": 13
+        },
+        "packages/backend/src/server/ActivityPubServerService.ts": {
+          "additions": 21,
+          "deletions": 16,
+          "accepted_lines": 21
+        },
+        ".github/workflows/test-backend.yml": {
+          "additions": 22,
+          "deletions": 16,
+          "accepted_lines": 22
+        },
+        "packages/backend/src/models/_.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/endpoints/public-meta.ts": {
+          "additions": 5,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/api/endpoints/i-2fa.ts": {
+          "additions": 11,
+          "deletions": 2,
+          "accepted_lines": 11
+        },
+        "packages/frontend/src/utility/unified-chat.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/user/index.vue": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/di-symbols.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/e2e/drive.ts": {
+          "additions": 20,
+          "deletions": 16,
+          "accepted_lines": 20
+        },
+        "packages/backend/src/core/NoteCreateService.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/note/note-context.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        }
+      }
+    }
+  }
+}
