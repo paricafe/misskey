@@ -14,6 +14,7 @@ import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import {
 	getPakkiNote,
 	markPakkiNoteDeleted,
+	markPakkiNoteRetracted,
 	mergePakkiEditedNotePoll,
 	patchPakkiNote,
 	subscribePakkiNote as subscribePakkiEntityNote,
@@ -548,7 +549,11 @@ export function usePakkiNoteController({
 					break;
 				}
 				case 'deleted': {
-					markPakkiNoteDeleted(targetNoteId);
+					if (payload.retracted === true) {
+						markPakkiNoteRetracted(targetNoteId);
+					} else {
+						markPakkiNoteDeleted(targetNoteId);
+					}
 					setIsDeleted(true);
 					noteCtxRef.current?.onNoteDeleted?.(targetNoteId);
 					break;
@@ -558,9 +563,14 @@ export function usePakkiNoteController({
 
 		for (const id of subscribedIds) {
 			if (id === rawNote.id && id !== targetNoteId) {
-				unsubs.push(subscribePakkiNote(id, (type) => {
+				unsubs.push(subscribePakkiNote(id, (type, rawBody) => {
 					if (type === 'deleted') {
-						markPakkiNoteDeleted(id);
+						const retracted = rawBody != null && typeof rawBody === 'object' && (rawBody as { retracted?: unknown }).retracted === true;
+						if (retracted) {
+							markPakkiNoteRetracted(id);
+						} else {
+							markPakkiNoteDeleted(id);
+						}
 						setIsDeleted(true);
 						noteCtxRef.current?.onNoteDeleted?.(id);
 					}

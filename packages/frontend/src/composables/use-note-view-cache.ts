@@ -7,6 +7,7 @@ import { onUnmounted, watch } from 'vue';
 import type { Ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import type { NoteViewState } from '@/composables/use-note.js';
+import { scheduleUnsubscribedNoteRevalidation } from '@/composables/use-note-capture.js';
 import type { NoteCapture } from '@/composables/use-note-capture.js';
 
 export const MAX_OFFSCREEN_CAPTURES = 64;
@@ -44,12 +45,52 @@ export class NoteViewStateCache extends Map<string, NoteViewState> {
 		return this.offscreenLru.size;
 	}
 
+	public *prioritizedStates(): IterableIterator<NoteViewState> {
+		const yielded = new Set<string>();
+		for (const id of this.mountedCounts.keys()) {
+			const state = this.get(id);
+			if (state != null) {
+				yielded.add(id);
+				yield state;
+			}
+		}
+		const offscreenIds = [...this.offscreenLru.keys()];
+		for (let i = offscreenIds.length - 1; i >= 0; i--) {
+			const id = offscreenIds[i]!;
+			if (yielded.has(id)) continue;
+			const state = this.get(id);
+			if (state != null) {
+				yielded.add(id);
+				yield state;
+			}
+		}
+		for (const [id, state] of this) {
+			if (yielded.has(id)) continue;
+			yielded.add(id);
+			yield state;
+		}
+	}
+
 	public acquireCapture(id: string, factory: () => NoteCapture): NoteCapture {
 		this.mountedCounts.set(id, (this.mountedCounts.get(id) ?? 0) + 1);
 		this.offscreenLru.delete(id);
 		const existing = this.get(id);
 		if (existing?.capture != null) {
+			if (existing.capture.needsRevalidation?.()) {
+				scheduleUnsubscribedNoteRevalidation(id);
+				const target = getAppearTarget(existing.note);
+				if (target.id !== id) {
+					scheduleUnsubscribedNoteRevalidation(target.id);
+				}
+			}
 			return existing.capture;
+		}
+		if (existing != null) {
+			scheduleUnsubscribedNoteRevalidation(id);
+			const target = getAppearTarget(existing.note);
+			if (target.id !== id) {
+				scheduleUnsubscribedNoteRevalidation(target.id);
+			}
 		}
 		const capture = factory();
 		if (existing != null) {

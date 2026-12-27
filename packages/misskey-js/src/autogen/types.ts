@@ -34919,6 +34919,10 @@ export interface operations {
                         };
                         repliesCount: number;
                         renoteCount: number;
+                        /** Format: date-time */
+                        updatedAt?: string | null;
+                        myReaction?: string | null;
+                        hasPoll?: boolean;
                     }[];
                 };
             };

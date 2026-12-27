@@ -24,6 +24,7 @@ export type PakkiChannelConnection = {
 	off: (event: string, cb: (payload: unknown) => void) => void;
 	send: (type: string, body?: unknown) => void;
 	dispose: () => void;
+	isReady?: () => boolean;
 };
 
 export type PakkiUploadProgress = {

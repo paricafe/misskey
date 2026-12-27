@@ -34,6 +34,8 @@ import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
 import { sum } from '@/utility/array.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import * as os from '@/os.js';
+import { $i } from '@/i.js';
+import { noteEvents } from '@/composables/use-note-capture.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { useLowresTime } from '@@/js/use-lowres-time.js';
@@ -114,6 +116,12 @@ const vote = async (id: number) => {
 		choice: id,
 		choiceText: selectedText,
 	});
+	if ($i) {
+		noteEvents.emit(`pollVoted:${props.noteId}`, {
+			userId: $i.id,
+			choice: id,
+		});
+	}
 	if (!showResult.value) showResult.value = !props.multiple;
 };
 </script>

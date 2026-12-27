@@ -4,9 +4,17 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createApp, h, KeepAlive, nextTick, ref } from 'vue';
+import { createApp, h, KeepAlive, nextTick, provide, ref } from 'vue';
 import { VirtualListLayout } from '@@/js/virtual-list-layout.js';
 import MkVirtualList from '@/components/MkVirtualList.vue';
+import { DI } from '@/di.js';
+import {
+	buildClassicHistoryScrollKey,
+	clearClassicHistoryScrollForTest,
+	getClassicSessionHistoryEntryId,
+	registerClassicMainHistoryRouter,
+	setClassicHistoryScroll,
+} from '@/utility/history-scroll-store.js';
 
 const observers: TestResizeObserver[] = [];
 const heights = new Map<string, number>();
@@ -922,6 +930,101 @@ describe('MkVirtualList', () => {
 			expect(hasMeasuredSpy).toHaveBeenCalledWith('prepended-0');
 		} finally {
 			app.unmount();
+		}
+	});
+
+	test('NC5a: seeds initial virtual range around persisted history reading anchor when head items were trimmed', async () => {
+		const fakeRouter = { getCurrentFullPath: () => '/tags/test' };
+		registerClassicMainHistoryRouter(fakeRouter);
+		const historyKey = buildClassicHistoryScrollKey(getClassicSessionHistoryEntryId(), '/tags/test');
+		setClassicHistoryScroll(historyKey, {
+			anchorId: '0030',
+			anchorItemId: '0030',
+			anchorLocalY: 0,
+			scrollTop: 28_080,
+			axis: 'normal',
+		});
+		const trimmedItems = ref(
+			Array.from({ length: 120 }, (_, i) => ({ id: String(120 - i).padStart(4, '0') })),
+		);
+		const app = createApp({
+			setup() {
+				provide(DI.router, fakeRouter as never);
+				return () => h(MkVirtualList, {
+					items: trimmedItems.value,
+					estimatedHeight: 200,
+					overscan: 600,
+				}, {
+					default: ({ item }: { item: { id: string } }) => h('div', item.id),
+				});
+			},
+		});
+		app.mount(scrollContainer);
+		try {
+			await nextTick();
+			expect(renderedIds()).toContain('0030');
+		} finally {
+			app.unmount();
+			registerClassicMainHistoryRouter(null as never);
+			clearClassicHistoryScrollForTest();
+		}
+	});
+
+	test('NC5a: appending older page during active scrolling does not unmount visible rows due to throttled history anchor', async () => {
+		const fakeRouter = { getCurrentFullPath: () => '/tags/live-paging' };
+		registerClassicMainHistoryRouter(fakeRouter);
+		const historyKey = buildClassicHistoryScrollKey(getClassicSessionHistoryEntryId(), '/tags/live-paging');
+		const liveItems = ref(
+			Array.from({ length: 100 }, (_, i) => ({ id: `row-${i}` })),
+		);
+		const mountCounts = new Map<string, number>();
+		const { defineComponent } = await import('vue');
+		const RowTracker = defineComponent({
+			props: { id: { type: String, required: true } },
+			setup(p) {
+				mountCounts.set(p.id, (mountCounts.get(p.id) ?? 0) + 1);
+				return () => h('div', p.id);
+			},
+		});
+		const app = createApp({
+			setup() {
+				provide(DI.router, fakeRouter as never);
+				return () => h(MkVirtualList, {
+					items: liveItems.value,
+					estimatedHeight: 100,
+					overscan: 200,
+				}, {
+					default: ({ item }: { item: { id: string } }) => h(RowTracker, { id: item.id }),
+				});
+			},
+		});
+		app.mount(scrollContainer);
+		try {
+			await flush();
+			scrollContainer.scrollTop = 9000;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+			expect(renderedIds()).toContain('row-92');
+			expect(mountCounts.get('row-92')).toBe(1);
+
+			setClassicHistoryScroll(historyKey, {
+				anchorId: 'row-20',
+				anchorItemId: 'row-20',
+				anchorLocalY: 0,
+				scrollTop: 2000,
+				axis: 'normal',
+			});
+			liveItems.value = [
+				...liveItems.value,
+				...Array.from({ length: 20 }, (_, i) => ({ id: `row-${100 + i}` })),
+			];
+			await nextTick();
+			expect(renderedIds()).toContain('row-92');
+			expect(mountCounts.get('row-92')).toBe(1);
+		} finally {
+			app.unmount();
+			registerClassicMainHistoryRouter(null as never);
+			clearClassicHistoryScrollForTest();
 		}
 	});
 });

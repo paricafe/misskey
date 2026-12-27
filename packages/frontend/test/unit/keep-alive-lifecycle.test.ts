@@ -1258,4 +1258,66 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 			clearClassicHistoryScrollForTest();
 		}
 	});
+
+	test('R3: MkPagination with direction=down exposes upward load-more when restoring a head-trimmed history window', async () => {
+		const { Paginator } = await import('@/utility/paginator.js');
+		const paginator = new Paginator('notes/search-by-tag', {
+			params: { tag: 'misskey' },
+		});
+		const trimmedItems = Array.from({ length: 120 }, (_, i) => ({
+			id: String(120 - i).padStart(4, '0'),
+			createdAt: '2026-03-15T10:00:00.000Z',
+		}));
+		const restored = paginator.restoreHistorySnapshot({
+			endpoint: 'notes/search-by-tag',
+			queryState: {
+				baseParams: { tag: 'misskey' },
+				configuredInitialId: null,
+				configuredInitialDirection: 'older',
+				order: 'newest',
+				initialId: null,
+				initialDate: null,
+				initialDirection: 'older',
+				searchQuery: '',
+			},
+			cursorBoundary: {
+				newestFetchedCursor: '0120',
+				oldestFetchedCursor: '0001',
+				canFetchNewer: true,
+				canFetchOlder: false,
+				fetchOlderPaused: false,
+				fetchNewerPaused: false,
+			},
+			items: trimmedItems,
+			canFetchOlder: false,
+			canFetchNewer: true,
+			offsetMode: false,
+		});
+		expect(restored).toBe(true);
+		expect(paginator.canFetchNewer.value).toBe(true);
+
+		const hostEl = document.createElement('div');
+		document.body.appendChild(hostEl);
+		const app = createApp({
+			render: () => h(MkPagination as any, {
+				paginator,
+				direction: 'down',
+				autoLoad: false,
+			}, {
+				default: ({ items }: { items: Array<{ id: string }> }) => h('div', { 'data-count': items.length }),
+			}),
+		});
+		app.mount(hostEl);
+		try {
+			await nextTick();
+			const buttons = hostEl.querySelectorAll('button');
+			expect(buttons.length).toBeGreaterThanOrEqual(1);
+			const fetchNewerSpy = vi.spyOn(paginator, 'fetchNewer').mockResolvedValue(undefined);
+			(buttons[0] as HTMLButtonElement).click();
+			expect(fetchNewerSpy).toHaveBeenCalledTimes(1);
+		} finally {
+			app.unmount();
+			hostEl.remove();
+		}
+	});
 });

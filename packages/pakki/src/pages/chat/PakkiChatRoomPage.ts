@@ -38,8 +38,8 @@ import { computeDateSeparatorPair } from '../shared/use-pakki-paginator.js';
 import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
 import {
 	applyChatReactionUpdate, attachedFileToDriveFile, deleteChatDraft, fetchOlderChatMessagesPage,
-	formatPastedChatFilename, getDirectMessageTransport, loadChatRoomConversation, mergeChatMessagesAscending,
-	parseDirectParticipantsParam, parsePakkiChatRoute, resolvePakkiChatAvailability,
+	formatPastedChatFilename, getDirectMessageTransport, isUnknownChatReactionPeerId, loadChatRoomConversation, mergeChatMessagesAscending,
+	parseDirectParticipantsParam, parsePakkiChatRoute, reconcileFederatedChatMessageDiff, resolvePakkiChatAvailability,
 	resolvePickedChatUser, searchUnifiedChatMessages, sendChatRoomMessage, serializeDirectParticipantsParam,
 	subscribeChatRoomRealtime, toChatErrorMessage, toChatFetchErrorType, viewerToUserLite,
 } from './pakki-chat-types.js';
@@ -310,6 +310,9 @@ function ChatRoom({
 	const fileInputElRef = useRef<HTMLInputElement | null>(null);
 	const emojiWrapRef = useRef<HTMLDivElement | null>(null);
 	const noteUnsubMapRef = useRef(new Map<string, () => void>());
+	const unsubscribedFederatedIdsRef = useRef(new Set<string>());
+	const revalidatingFederatedIdsRef = useRef(new Set<string>());
+	const federatedReactionMutationSeqRef = useRef(new Map<string, number>());
 	const messagesRef = useRef(messages);
 	messagesRef.current = messages;
 	const canFetchMoreRef = useRef(canFetchMore);
@@ -364,11 +367,23 @@ function ChatRoom({
 		olderRequestRef.current = null;
 		for (const unsub of noteUnsubMapRef.current.values()) unsub();
 		noteUnsubMapRef.current.clear();
+		unsubscribedFederatedIdsRef.current.clear();
+		revalidatingFederatedIdsRef.current.clear();
+		federatedReactionMutationSeqRef.current.clear();
 	}, []);
 
 	useEffect(() => {
 		if (!initialized || snapshot?.realtimeMode === false) return;
 		const keepIds = new Set<string>();
+		const currentFederatedIds = new Set<string>();
+		for (const msg of messages) {
+			if (msg.transport === 'federated') currentFederatedIds.add(msg.id);
+		}
+		for (const trackedId of [...unsubscribedFederatedIdsRef.current]) {
+			if (!currentFederatedIds.has(trackedId)) {
+				unsubscribedFederatedIdsRef.current.delete(trackedId);
+			}
+		}
 		if (visibleRange != null) {
 			const endIdx = Math.min(messages.length - 1, visibleRange.end - 1);
 			const startIdx = Math.max(0, visibleRange.start);
@@ -389,19 +404,31 @@ function ChatRoom({
 			if (!keepIds.has(id)) {
 				unsub();
 				noteUnsubMapRef.current.delete(id);
+				if (currentFederatedIds.has(id)) {
+					unsubscribedFederatedIdsRef.current.add(id);
+				}
 			}
 		}
+		const toRevalidate: string[] = [];
 		for (const id of keepIds) {
+			if (unsubscribedFederatedIdsRef.current.has(id) && !revalidatingFederatedIdsRef.current.has(id)) {
+				unsubscribedFederatedIdsRef.current.delete(id);
+				revalidatingFederatedIdsRef.current.add(id);
+				toRevalidate.push(id);
+			}
 			if (noteUnsubMapRef.current.has(id)) continue;
 			try {
 				const unsub = subscribePakkiNote(id, (type, rawBody) => {
 					const body = (rawBody ?? {}) as { userId?: string; reaction?: string };
 					const me = viewerEntityRef.current;
 					if (type === 'deleted') {
+						unsubscribedFederatedIdsRef.current.delete(id);
+						revalidatingFederatedIdsRef.current.delete(id);
 						setMessages((prev) => prev.filter((m) => m.id !== id));
 						noteUnsubMapRef.current.get(id)?.();
 						noteUnsubMapRef.current.delete(id);
 					} else if ((type === 'reacted' || type === 'unreacted') && body.reaction) {
+						federatedReactionMutationSeqRef.current.set(id, (federatedReactionMutationSeqRef.current.get(id) ?? 0) + 1);
 						const actorId = body.userId ?? '';
 						const actor = (me && actorId === me.id) ? me : (directPeersMapRef.current.get(actorId) ?? userRef.current ?? me);
 						if (actor) setMessages((prev) => prev.map((m) => (m.id === id ? applyChatReactionUpdate(m, actor, body.reaction!, type === 'reacted') : m)));
@@ -409,6 +436,110 @@ function ChatRoom({
 				});
 				noteUnsubMapRef.current.set(id, unsub);
 			} catch {}
+		}
+		if (toRevalidate.length > 0) {
+			const gen = reqGenRef.current;
+			const requestedIds = toRevalidate.slice(0, 100);
+			for (let i = 100; i < toRevalidate.length; i++) {
+				const overflowId = toRevalidate[i]!;
+				revalidatingFederatedIdsRef.current.delete(overflowId);
+				unsubscribedFederatedIdsRef.current.add(overflowId);
+			}
+			const seqSnapshot = new Map<string, number>();
+			for (const id of requestedIds) {
+				seqSnapshot.set(id, federatedReactionMutationSeqRef.current.get(id) ?? 0);
+			}
+			void pakkiApi<Array<{
+				id: string;
+				reactions: Record<string, number>;
+				reactionEmojis: Record<string, string>;
+				myReaction?: string | null;
+			}>>('notes/show-partial-bulk', { noteIds: requestedIds }, undefined, undefined, { silent: true })
+				.then((diffs) => {
+					if (reqGenRef.current !== gen || !Array.isArray(diffs)) return;
+					for (const id of requestedIds) {
+						revalidatingFederatedIdsRef.current.delete(id);
+					}
+					const foundById = new Map(diffs.map((d) => [d.id, d]));
+					const deletedSet = new Set<string>();
+					for (const id of requestedIds) {
+						if (!foundById.has(id)) {
+							deletedSet.add(id);
+							unsubscribedFederatedIdsRef.current.delete(id);
+							noteUnsubMapRef.current.get(id)?.();
+							noteUnsubMapRef.current.delete(id);
+						}
+					}
+					const me = viewerEntityRef.current;
+					const peerContext = directPeersMapRef.current.size > 0 ? directPeersMapRef.current : userRef.current;
+					const ambiguousGroupMessageIds = new Set<string>();
+					if (me) {
+						for (const msg of messagesRef.current) {
+							if (deletedSet.has(msg.id) || msg.transport !== 'federated') continue;
+							const diff = foundById.get(msg.id);
+							if (!diff || (federatedReactionMutationSeqRef.current.get(msg.id) ?? 0) !== (seqSnapshot.get(msg.id) ?? 0)) continue;
+							const preview = reconcileFederatedChatMessageDiff(msg, diff, me, peerContext);
+							if (
+								directPeersMapRef.current.size > 1
+								&& preview.reactions.some((r) => isUnknownChatReactionPeerId(r.user.id))
+							) {
+								ambiguousGroupMessageIds.add(msg.id);
+							}
+						}
+					}
+					setMessages((prev) => {
+						let changed = false;
+						const next: PakkiUnifiedChatMessage[] = [];
+						for (const msg of prev) {
+							if (deletedSet.has(msg.id)) {
+								changed = true;
+								continue;
+							}
+							const diff = me ? foundById.get(msg.id) : undefined;
+							if (
+								diff
+								&& msg.transport === 'federated'
+								&& (federatedReactionMutationSeqRef.current.get(msg.id) ?? 0) === (seqSnapshot.get(msg.id) ?? 0)
+							) {
+								const reconciled = reconcileFederatedChatMessageDiff(msg, diff, me!, peerContext);
+								if (reconciled !== msg) {
+									changed = true;
+									next.push(reconciled);
+									continue;
+								}
+							}
+							next.push(msg);
+						}
+						return changed ? next : prev;
+					});
+					for (const ambiguousId of ambiguousGroupMessageIds) {
+						const expectedSeq = seqSnapshot.get(ambiguousId) ?? 0;
+						void pakkiApi<Misskey.entities.NoteReaction[]>(
+							'notes/reactions',
+							{ noteId: ambiguousId, limit: 50 },
+							undefined,
+							undefined,
+							{ silent: true },
+						).then((rows) => {
+							if (reqGenRef.current !== gen || !Array.isArray(rows)) return;
+							if ((federatedReactionMutationSeqRef.current.get(ambiguousId) ?? 0) !== expectedSeq) return;
+							setMessages((prev) => prev.map((m) => (
+								m.id === ambiguousId && m.transport === 'federated'
+									? { ...m, reactions: rows.map((r) => ({ reaction: r.type, user: r.user })) }
+									: m
+							)));
+						}).catch(() => {});
+					}
+				})
+				.catch(() => {
+					if (reqGenRef.current !== gen) return;
+					for (const id of requestedIds) {
+						revalidatingFederatedIdsRef.current.delete(id);
+						if (messagesRef.current.some((m) => m.id === id && m.transport === 'federated') && !noteUnsubMapRef.current.has(id)) {
+							unsubscribedFederatedIdsRef.current.add(id);
+						}
+					}
+				});
 		}
 	}, [highlightedMessageId, initialized, messages, snapshot?.realtimeMode, visibleRange]);
 
@@ -737,6 +868,8 @@ function ChatRoom({
 	}, [inviteUser, leaveRoom, room, viewerEntity]);
 
 	const onMessageDeleted = useCallback((id: string) => {
+		unsubscribedFederatedIdsRef.current.delete(id);
+		revalidatingFederatedIdsRef.current.delete(id);
 		setMessages((prev) => prev.filter((m) => m.id !== id));
 		noteUnsubMapRef.current.get(id)?.();
 		noteUnsubMapRef.current.delete(id);
@@ -745,6 +878,7 @@ function ChatRoom({
 	const reactions = useMemo(() => {
 		const update = (added: boolean) => ({ messageId, reaction }: { messageId: string; reaction: string }) => {
 			if (!viewerEntity) return;
+			federatedReactionMutationSeqRef.current.set(messageId, (federatedReactionMutationSeqRef.current.get(messageId) ?? 0) + 1);
 			setMessages((prev) => prev.map((m) => (m.id === messageId ? applyChatReactionUpdate(m, viewerEntity, reaction, added) : m)));
 		};
 		return { onReacted: update(true), onUnreacted: update(false) };

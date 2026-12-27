@@ -21,10 +21,16 @@ import {
 import {
 	applyNoteUpdatedEvent,
 	clearPakkiEntityStore,
+	getPakkiHydratedRawServerNote,
 	getPakkiNote,
 	getPakkiRawServerNote,
 	ingestPakkiNotes,
 	invalidatePakkiTimelineCache,
+	isPakkiNoteDeleted,
+	isPakkiNotePermanentlyDeleted,
+	markPakkiNoteDeleted,
+	subscribeNoteEvents,
+	visiblePageItems,
 } from '../src/core/entity-store.js';
 import {
 	clearMfmParseCacheForTest,
@@ -32,8 +38,9 @@ import {
 	parseMfmCached,
 	seedPakkiMfmParseCache,
 } from '../src/mfm/mfm-context.js';
-import { usePakkiPaginator } from '../src/pages/shared/use-pakki-paginator.js';
+import { trimPakkiSnapshotWindow, usePakkiPaginator } from '../src/pages/shared/use-pakki-paginator.js';
 import type { PakkiPaginatorHandle } from '../src/pages/shared/use-pakki-paginator.js';
+import { PakkiTimelineQueue } from '../src/pages/shared/PakkiTimelineQueue.js';
 import { PakkiApiError } from '../src/runtime/api.js';
 import { setPakkiReactionRemoteSyncHandler } from '../src/core/note-reactions.js';
 
@@ -419,5 +426,359 @@ describe('Pakki timeline snapshot support', () => {
 			await handle.init({ skipNextAutoInit: true, preserveLiveItems: true });
 		});
 		expect(handle.items.map((n) => n.id)).toEqual(['n99', 'n10', 'n09']);
+	});
+
+	it('C9 & F7: syncs edited text and poll votes to rawServerNotesById and recovers visibility-retracted notes after timeline cache invalidation while keeping explicit deletions tombstoned', () => {
+		const initial = makeNote('n-edit-1', {
+			text: 'Before edit',
+			poll: {
+				expiresAt: null,
+				multiple: false,
+				choices: [
+					{ text: 'Red', votes: 1, isVoted: false },
+					{ text: 'Blue', votes: 0, isVoted: false },
+				],
+			},
+		});
+		ingestPakkiNotes([initial]);
+
+		applyNoteUpdatedEvent({
+			id: 'n-edit-1',
+			type: 'updated',
+			body: {
+				cw: null,
+				text: 'After edit',
+				updatedAt: '2026-03-15T11:00:00.000Z',
+				visibility: 'public',
+			},
+		}, 'acc-p');
+		applyNoteUpdatedEvent({
+			id: 'n-edit-1',
+			type: 'pollVoted',
+			body: {
+				userId: 'acc-p',
+				choice: 1,
+			},
+		}, 'acc-p');
+
+		expect(getPakkiNote('n-edit-1')?.text).toBe('After edit');
+		expect(getPakkiRawServerNote('n-edit-1')?.text).toBe('After edit');
+		expect(getPakkiRawServerNote('n-edit-1')?.poll?.choices[1]).toEqual({
+			text: 'Blue',
+			votes: 1,
+			isVoted: true,
+		});
+
+		const permanent = makeNote('n-perm-del');
+		ingestPakkiNotes([permanent]);
+		markPakkiNoteDeleted('n-perm-del');
+
+		applyNoteUpdatedEvent({
+			id: 'n-edit-1',
+			type: 'deleted',
+			body: { deletedAt: '2026-03-15T11:05:00.000Z', retracted: true },
+		}, 'acc-p');
+		expect(isPakkiNoteDeleted('n-edit-1')).toBe(true);
+		expect(getPakkiNote('n-edit-1')).toBeUndefined();
+		expect(visiblePageItems([initial])).toEqual([]);
+
+		invalidatePakkiTimelineCache();
+		expect(isPakkiNoteDeleted('n-edit-1')).toBe(false);
+		expect(isPakkiNoteDeleted('n-perm-del')).toBe(true);
+
+		const reauthorized = makeNote('n-edit-1', { text: 'Reauthorized followers note', visibility: 'followers' });
+		ingestPakkiNotes([reauthorized]);
+		expect(getPakkiNote('n-edit-1')?.text).toBe('Reauthorized followers note');
+		expect(visiblePageItems([reauthorized])).toHaveLength(1);
+	});
+
+	it('F9, R4 & NC5b: preserves original read headCursorId on history trim without fabricating unread queue items, clears hydrated items on 400 LTL_DISABLED, and renders gap retry pill when count is 0', async () => {
+		const fullItems = Array.from({ length: 160 }, (_, i) => makeNote(String(160 - i).padStart(4, '0')));
+		const trimmed = trimPakkiSnapshotWindow({
+			items: fullItems,
+			aheadQueueItems: [],
+			canFetchOlder: false,
+			canFetchNewer: false,
+			order: 'newest',
+			retrySinceId: null,
+		}, { anchorId: '0030' });
+
+		expect(trimmed.items).toHaveLength(120);
+		expect(trimmed.items[0]?.id).toBe('0120');
+		expect(trimmed.headCursorId).toBe('0160');
+		expect(trimmed.retrySinceId).toBeNull();
+		expect(trimmed.canFetchNewer).toBe(true);
+
+		let handle!: PakkiPaginatorHandle<Misskey.entities.Note>;
+		let throwDisabled = false;
+		const fetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			if (throwDisabled) {
+				throw new PakkiApiError(400, { code: 'LTL_DISABLED', message: 'Local timeline has been disabled.' });
+			}
+			const sinceId = typeof params.sinceId === 'string' ? params.sinceId : '';
+			return fullItems.filter((n) => n.id > sinceId).reverse();
+		});
+
+		function Harness() {
+			handle = usePakkiPaginator<Misskey.entities.Note>({
+				endpoint: 'notes/local-timeline',
+				params: {},
+				enabled: true,
+				resume: trimmed,
+				historyCache: false,
+				fetcher,
+			});
+			return null;
+		}
+
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		els.push(el);
+		const root = createRoot(el);
+		roots.push(root);
+		act(() => root.render(createElement(Harness)));
+
+		await act(async () => {
+			await handle.fetchNewer({ catchUp: true, toQueue: true });
+		});
+		expect(fetcher).toHaveBeenCalledWith('notes/local-timeline', expect.objectContaining({ sinceId: '0160' }), expect.any(AbortSignal));
+		expect(handle.aheadQueueCount).toBe(0);
+		expect(handle.hasTrimmedHead).toBe(true);
+
+		act(() => {
+			handle.hydrateFromSnapshot!([makeNote('0010')], { canFetchOlder: false, rawOldestCursor: '0010' });
+		});
+		throwDisabled = true;
+		const onFeedDenied = vi.fn();
+		await act(async () => {
+			const ok = await handle.catchUpFromSnapshot!({
+				atTopAtCommit: () => true,
+				onFeedDenied,
+			});
+			expect(ok).toBe(false);
+		});
+		expect(onFeedDenied).toHaveBeenCalledWith('LTL_DISABLED');
+		expect(handle.items).toHaveLength(0);
+		expect(handle.error).toBe(true);
+
+		const queueEl = window.document.createElement('div');
+		window.document.body.appendChild(queueEl);
+		els.push(queueEl);
+		const queueRoot = createRoot(queueEl);
+		roots.push(queueRoot);
+		const onShow = vi.fn();
+		act(() => {
+			queueRoot.render(createElement(PakkiTimelineQueue, {
+				count: 0,
+				hasGap: true,
+				syncing: false,
+				show: onShow,
+			}));
+		});
+		const retryBtn = queueEl.querySelector('button');
+		expect(retryBtn).not.toBeNull();
+		act(() => retryBtn!.click());
+		expect(onShow).toHaveBeenCalledTimes(1);
+	});
+
+	it('covers C9 nested hydration and pollVoted ordering, F7 retracted vs deleted, F9 fetchNewer disabled, F6 concurrent catchUp, and R4 second-back/retry', async () => {
+		const child = makeNote('child-1', {
+			text: 'Child v1',
+			poll: {
+				expiresAt: null,
+				multiple: false,
+				choices: [{ text: 'Yes', votes: 0, isVoted: false }],
+			},
+		});
+		const parentQuote = makeNote('parent-q', {
+			text: 'Quoting child',
+			renoteId: 'child-1',
+			renote: child,
+		});
+		ingestPakkiNotes([child, parentQuote]);
+
+		let observedVotesInListener = -1;
+		let observedIsVotedInListener = false;
+		const unsubEvents = subscribeNoteEvents((ev) => {
+			if (ev.type === 'pollVoted' && ev.id === 'child-1') {
+				const hydrated = getPakkiHydratedRawServerNote(parentQuote);
+				observedVotesInListener = hydrated?.renote?.poll?.choices[0]?.votes ?? -1;
+				observedIsVotedInListener = Boolean(hydrated?.renote?.poll?.choices[0]?.isVoted);
+			}
+		});
+		applyNoteUpdatedEvent({
+			id: 'child-1',
+			type: 'pollVoted',
+			body: { choice: 0, userId: 'viewer-1' },
+		}, 'viewer-1');
+		unsubEvents();
+		expect(observedVotesInListener).toBe(1);
+		expect(observedIsVotedInListener).toBe(true);
+
+		applyNoteUpdatedEvent({
+			id: 'child-1',
+			type: 'updated',
+			body: { cw: null, text: 'Child v2', updatedAt: '2026-03-15T12:00:00.000Z' },
+		});
+		expect(getPakkiHydratedRawServerNote(parentQuote)?.renote?.text).toBe('Child v2');
+
+		applyNoteUpdatedEvent({
+			id: 'child-1',
+			type: 'deleted',
+			body: { deletedAt: '2026-03-15T12:01:00.000Z', retracted: true },
+		});
+		expect(isPakkiNoteDeleted('child-1')).toBe(true);
+		expect(isPakkiNotePermanentlyDeleted('child-1')).toBe(false);
+		expect(getPakkiHydratedRawServerNote(parentQuote)?.renote).toBeUndefined();
+		invalidatePakkiTimelineCache();
+		expect(isPakkiNoteDeleted('child-1')).toBe(false);
+
+		const hardDel = makeNote('hard-del-1');
+		ingestPakkiNotes([hardDel]);
+		applyNoteUpdatedEvent({
+			id: 'hard-del-1',
+			type: 'deleted',
+			body: { deletedAt: '2026-03-15T12:02:00.000Z' },
+		});
+		expect(isPakkiNotePermanentlyDeleted('hard-del-1')).toBe(true);
+		invalidatePakkiTimelineCache();
+		expect(isPakkiNotePermanentlyDeleted('hard-del-1')).toBe(true);
+
+		const fullItems = Array.from({ length: 160 }, (_, i) => (
+			makeNote(String(160 - i).padStart(4, '0'))
+		));
+		const firstTrimmed = trimPakkiSnapshotWindow({
+			items: fullItems,
+			aheadQueueItems: [],
+			canFetchOlder: false,
+			canFetchNewer: false,
+			order: 'newest',
+			rawOldestCursor: '0001',
+		}, { anchorId: '0030' });
+
+		let failCatchUp = true;
+		let throwDisabledOnNewer = false;
+		const firstCatchUp = Promise.withResolvers<Misskey.entities.Note[]>();
+		const secondCatchUp = Promise.withResolvers<Misskey.entities.Note[]>();
+		let catchUpCall = 0;
+		const onFeedDeniedConfig = vi.fn();
+		let handle!: PakkiPaginatorHandle<Misskey.entities.Note>;
+		const fetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			if (params.allowPartial === false) {
+				catchUpCall++;
+				return catchUpCall === 1 ? firstCatchUp.promise : secondCatchUp.promise;
+			}
+			if (throwDisabledOnNewer) {
+				throw new PakkiApiError(403, { code: 'LTL_DISABLED', message: 'Disabled' });
+			}
+			if (failCatchUp) {
+				throw new Error('offline');
+			}
+			const sinceId = typeof params.sinceId === 'string' ? params.sinceId : '';
+			return fullItems.filter((n) => n.id > sinceId).reverse();
+		});
+
+		function Harness() {
+			handle = usePakkiPaginator<Misskey.entities.Note>({
+				endpoint: 'notes/local-timeline',
+				params: {},
+				enabled: true,
+				resume: firstTrimmed,
+				historyCache: false,
+				fetcher,
+				onFeedDenied: onFeedDeniedConfig,
+			});
+			return null;
+		}
+
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		els.push(el);
+		const root = createRoot(el);
+		roots.push(root);
+		act(() => root.render(createElement(Harness)));
+
+		expect(handle.headCursorId).toBe('0160');
+		const secondTrimmed = trimPakkiSnapshotWindow({
+			items: [...handle.items],
+			aheadQueueItems: [...handle.aheadQueueItems],
+			canFetchOlder: handle.canFetchOlder,
+			canFetchNewer: handle.canFetchNewer,
+			order: handle.order,
+			rawOldestCursor: handle.rawOldestCursor,
+			headCursorId: handle.headCursorId,
+		}, { anchorId: '0030' });
+		expect(secondTrimmed.headCursorId).toBe('0160');
+
+		await act(async () => {
+			await handle.fetchNewer({ catchUp: true, toQueue: true });
+		});
+		expect(handle.hasCatchUpGap).toBe(true);
+
+		failCatchUp = false;
+		await act(async () => {
+			handle.releaseQueue(false);
+		});
+		expect(handle.items[0]?.id).toBe('0160');
+		expect(handle.hasCatchUpGap).toBe(false);
+
+		let pullHandle!: PakkiPaginatorHandle<Misskey.entities.Note>;
+		const pullFetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			const sinceId = typeof params.sinceId === 'string' ? params.sinceId : '';
+			return fullItems.filter((n) => n.id > sinceId).reverse().slice(0, 30);
+		});
+		function PullHarness() {
+			pullHandle = usePakkiPaginator<Misskey.entities.Note>({
+				endpoint: 'notes/local-timeline',
+				params: {},
+				enabled: true,
+				resume: firstTrimmed,
+				historyCache: false,
+				fetcher: pullFetcher,
+			});
+			return null;
+		}
+		const pullEl = window.document.createElement('div');
+		window.document.body.appendChild(pullEl);
+		els.push(pullEl);
+		const pullRoot = createRoot(pullEl);
+		roots.push(pullRoot);
+		act(() => pullRoot.render(createElement(PullHarness)));
+		await act(async () => {
+			await pullHandle.fetchNewer({ catchUp: true, fromVisible: true, toQueue: () => false });
+			pullHandle.releaseQueue(false);
+		});
+		expect(pullFetcher.mock.calls.map(([, p]) => p.sinceId)).toEqual(['0120', '0150']);
+		expect(pullHandle.items[0]?.id).toBe('0160');
+		expect(pullHandle.aheadQueueCount).toBe(0);
+		expect(pullHandle.hasTrimmedHead).toBe(false);
+
+		throwDisabledOnNewer = true;
+		await act(async () => {
+			await handle.fetchNewer({ catchUp: true, toQueue: true });
+		});
+		expect(onFeedDeniedConfig).toHaveBeenCalledWith('LTL_DISABLED');
+		expect(handle.items).toHaveLength(0);
+		expect(handle.error).toBe(true);
+
+		act(() => {
+			handle.hydrateFromSnapshot!([makeNote('0500', { text: 'v0' })], { canFetchOlder: false, rawOldestCursor: '0500' });
+		});
+		let run1!: Promise<boolean>;
+		let run2!: Promise<boolean>;
+		act(() => {
+			run1 = handle.catchUpFromSnapshot!({ atTopAtCommit: () => true });
+			run2 = handle.catchUpFromSnapshot!({ atTopAtCommit: () => true });
+		});
+		await act(async () => {
+			secondCatchUp.resolve([makeNote('0500', { text: 'new' })]);
+			expect(await run2).toBe(true);
+		});
+		expect(handle.items[0]?.text).toBe('new');
+		await act(async () => {
+			firstCatchUp.resolve([makeNote('0500', { text: 'old' })]);
+			expect(await run1).toBe(false);
+		});
+		expect(handle.items[0]?.text).toBe('new');
 	});
 });

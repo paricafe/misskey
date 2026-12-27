@@ -19,7 +19,7 @@ import * as os from '@/os.js';
 import { reactionPicker } from '@/utility/reaction-picker.js';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
 import { getNoteClipMenu, getNoteMenu, getRenoteMenu, getAbuseNoteMenu, getCopyNoteLinkMenu } from '@/utility/get-note-menu.js';
-import { noteEvents, submitNoteReaction, useNoteCapture } from '@/composables/use-note-capture.js';
+import { mergeLiveNoteCapture, noteEvents, submitNoteReaction, useNoteCapture } from '@/composables/use-note-capture.js';
 import { customEmojisMap } from '@/custom-emojis.js';
 import { deepClone } from '@/utility/clone.js';
 import { useTooltip } from '@/composables/use-tooltip.js';
@@ -168,6 +168,8 @@ export function useNote(
 	let syncedPollFromProps = false;
 	if (savedState) {
 		const nextAppear = getAppearNote(props.note) ?? props.note;
+		if (appearNote.renote !== nextAppear.renote) appearNote.renote = nextAppear.renote;
+		if (appearNote.reply !== nextAppear.reply) appearNote.reply = nextAppear.reply;
 		const fileIdsChanged = !sameStringArray(nextAppear.fileIds, appearNote.fileIds);
 		const pollChanged = Boolean(nextAppear.poll) !== Boolean(appearNote.poll)
 			|| (nextAppear.poll != null && appearNote.poll != null && (
@@ -209,6 +211,34 @@ export function useNote(
 	}
 
 	const hadSavedLiveCapture = savedState?.capture != null;
+	if (savedState && !hadSavedLiveCapture) {
+		const liveMerged = mergeLiveNoteCapture(appearNote);
+		if (liveMerged !== appearNote) {
+			if (liveMerged.renote !== appearNote.renote) appearNote.renote = liveMerged.renote;
+			if (liveMerged.reply !== appearNote.reply) appearNote.reply = liveMerged.reply;
+			appearNote.reactions = { ...liveMerged.reactions };
+			appearNote.reactionCount = liveMerged.reactionCount;
+			appearNote.reactionEmojis = { ...liveMerged.reactionEmojis };
+			appearNote.myReaction = liveMerged.myReaction;
+			appearNote.repliesCount = liveMerged.repliesCount;
+			appearNote.renoteCount = liveMerged.renoteCount;
+			if (liveMerged.updatedAt !== appearNote.updatedAt || liveMerged.text !== appearNote.text || liveMerged.cw !== appearNote.cw || liveMerged.visibility !== appearNote.visibility) {
+				appearNote.visibility = liveMerged.visibility;
+				appearNote.text = liveMerged.text;
+				appearNote.cw = liveMerged.cw;
+				appearNote.updatedAt = liveMerged.updatedAt;
+				appearNote.files = liveMerged.files;
+				appearNote.fileIds = liveMerged.fileIds;
+				appearNote.emojis = liveMerged.emojis;
+				appearNote.tags = liveMerged.tags;
+				syncedEditedFromProps = true;
+			}
+			if (liveMerged.poll !== appearNote.poll) {
+				appearNote.poll = liveMerged.poll;
+				syncedPollFromProps = true;
+			}
+		}
+	}
 	const createCapture = () => useNoteCapture({
 		note: appearNote,
 		parentNote: rawNote,
@@ -290,6 +320,10 @@ export function useNote(
 		if (nextNote.id !== rawNote.id) return;
 		const nextAppear = getAppearNote(nextNote) ?? nextNote;
 		if (nextAppear.id !== appearNote.id) return;
+		if (!options.forceNoteCapture) {
+			if (appearNote.renote !== nextAppear.renote) appearNote.renote = nextAppear.renote;
+			if (appearNote.reply !== nextAppear.reply) appearNote.reply = nextAppear.reply;
+		}
 		const isOlderThanCurrent = appearNote.updatedAt != null
 			&& (nextAppear.updatedAt == null || nextAppear.updatedAt < appearNote.updatedAt);
 		if (!isOlderThanCurrent) {

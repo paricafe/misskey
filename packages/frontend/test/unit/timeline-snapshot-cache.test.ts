@@ -48,6 +48,7 @@ import {
 } from '@/utility/boot-timeline-prefetch.js';
 import { Paginator } from '@/utility/paginator.js';
 import { host } from '@@/js/config.js';
+import { globalEvents } from '@/events.js';
 import { TimelineCachePool } from '@/utility/timeline-cache.js';
 import type { TimelineStreamLike } from '@/utility/timeline-cache.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -1641,6 +1642,258 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			closeTimelineSnapshotDbForTest();
 			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
 			counterSpy.mockRestore();
+		}
+	});
+
+	test('Classic C8, F4, F6, and F9: syncs stream edits and empty deletions to IDB snapshots, bridges boot prefetch gap on first stream connect, retries failed secondary snapshot catch-up, and purges disabled feed snapshots', async () => {
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		let streamState: 'initializing' | 'reconnecting' | 'connected' = 'initializing';
+		const streamListeners = new Map<string, Set<() => void>>();
+		const channelListeners = new Map<string, Set<(payload: unknown) => void>>();
+		const stream = {
+			get state() {
+				return streamState;
+			},
+			useChannel: (channel: string) => ({
+				on: (_ev: string, fn: (payload: unknown) => void) => {
+					let set = channelListeners.get(channel);
+					if (!set) {
+						set = new Set();
+						channelListeners.set(channel, set);
+					}
+					set.add(fn);
+				},
+				dispose: () => {
+					channelListeners.delete(channel);
+				},
+			}),
+			on: (event: '_connected_' | '_disconnected_', fn: () => void) => {
+				let set = streamListeners.get(event);
+				if (!set) {
+					set = new Set();
+					streamListeners.set(event, set);
+				}
+				set.add(fn);
+			},
+			off: (event: '_connected_' | '_disconnected_', fn: () => void) => {
+				streamListeners.get(event)?.delete(fn);
+			},
+		} as unknown as TimelineStreamLike;
+
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => true,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'local',
+			filterSig: '1|1|0',
+			notes: [makeNote('l-110', { text: 'old-110' }), makeNote('l-109', { text: 'old-109' })],
+			canFetchOlder: false,
+			rawOldestCursor: 'l-109',
+			mfmAsts: [],
+		});
+		await writeTimelineSnapshot({
+			scope,
+			feedKey: 'social',
+			filterSig: '1|1|0',
+			notes: [makeNote('s-010', { text: 'stale-social' })],
+			canFetchOlder: false,
+			rawOldestCursor: 's-010',
+			mfmAsts: [],
+		});
+
+		let localFailOnce = true;
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+			const req = (data ?? {}) as { sinceId?: string; limit?: number };
+			if (endpoint === 'notes/timeline') {
+				if (req.sinceId === 'h-100') {
+					return [makeNote('h-102', { text: 'live-102' }), makeNote('h-101', { text: 'gap-101' })] as never;
+				}
+				return [makeNote('h-100', { text: 'prefetch-100' })] as never;
+			}
+			if (endpoint === 'notes/local-timeline') {
+				if (localFailOnce) {
+					localFailOnce = false;
+					throw Object.assign(new Error('Service Unavailable'), { httpStatus: 503 });
+				}
+				return [
+					makeNote('l-121', { text: 'ws-121' }),
+					makeNote('l-115', { text: 'missed-115' }),
+					makeNote('l-110', { text: 'old-110' }),
+					makeNote('l-109', { text: 'old-109' }),
+				] as never;
+			}
+			if (endpoint === 'notes/hybrid-timeline') {
+				throw Object.assign(new Error('Hybrid timeline has been disabled.'), {
+					httpStatus: 400,
+					code: 'STL_DISABLED',
+				});
+			}
+			return [] as never;
+		});
+
+		try {
+			const prevPath = window.location.pathname;
+			window.history.replaceState(null, '', '/');
+			startClassicBootTimelinePrefetch('/');
+			await vi.advanceTimersByTimeAsync(10);
+
+			pool.setViewActive(true);
+			const homeEntry = pool.setActive('home');
+			await vi.advanceTimersByTimeAsync(10);
+			expect(homeEntry.paginator.items.value.map((n) => n.id)).toEqual(['h-100']);
+
+			streamState = 'connected';
+			for (const fn of channelListeners.get('homeTimeline') ?? []) {
+				fn(makeNote('h-102', { text: 'live-102' }));
+			}
+			await vi.advanceTimersByTimeAsync(20);
+			for (const fn of streamListeners.get('_connected_') ?? []) {
+				fn();
+			}
+			await vi.advanceTimersByTimeAsync(300);
+			expect(homeEntry.paginator.items.value.map((n) => n.id)).toEqual(['h-102', 'h-101', 'h-100']);
+
+			const localEntry = pool.setActive('local');
+			await vi.advanceTimersByTimeAsync(20);
+			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-110', 'l-109']);
+
+			for (const fn of channelListeners.get('localTimeline') ?? []) {
+				fn(makeNote('l-121', { text: 'ws-121' }));
+			}
+			await vi.advanceTimersByTimeAsync(20);
+			await localEntry.syncNewer();
+			await vi.advanceTimersByTimeAsync(300);
+			expect(localEntry.paginator.items.value.map((n) => n.id)).toEqual(['l-121', 'l-115', 'l-110', 'l-109']);
+
+			pool.setActive('local');
+			globalEvents.emit('noteStreamUpdated', {
+				id: 'h-101',
+				hasFiles: false,
+				cw: null,
+				text: 'edited-via-stream',
+				updatedAt: '2026-03-15T12:00:00.000Z',
+				visibility: 'public',
+			});
+			await vi.advanceTimersByTimeAsync(2600);
+			expect(homeEntry.paginator.items.value.find((n) => n.id === 'h-101')?.text).toBe('edited-via-stream');
+			const savedHomeAfterEdit = await readTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+			});
+			expect(savedHomeAfterEdit?.notes.find((n) => n.id === 'h-101')?.text).toBe('edited-via-stream');
+
+			globalEvents.emit('noteDeleted', 'h-102');
+			globalEvents.emit('noteDeleted', 'h-101');
+			globalEvents.emit('noteDeleted', 'h-100');
+			await vi.advanceTimersByTimeAsync(50);
+			expect(homeEntry.paginator.items.value).toHaveLength(0);
+			const savedHomeAfterClear = await readTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+			});
+			expect(savedHomeAfterClear).toBeNull();
+
+			const socialEntry = pool.setActive('social');
+			await vi.advanceTimersByTimeAsync(50);
+			expect(socialEntry.paginator.items.value).toHaveLength(0);
+			expect(socialEntry.paginator.error.value).toBe(true);
+			const savedSocialAfterDeny = await readTimelineSnapshot({
+				scope,
+				feedKey: 'social',
+				filterSig: '1|1|0',
+			});
+			expect(savedSocialAfterDeny).toBeNull();
+			window.history.replaceState(null, '', prevPath);
+		} finally {
+			clearClassicBootTimelinePrefetch();
+			pool.disposeAll();
+		}
+	});
+
+	test('C8 and F9: scrubs deleted nested quote/reply from persisted snapshot and purges disabled feed on incremental syncNewer', async () => {
+		const stream = {
+			useChannel: () => ({ on: () => {}, dispose: () => {} }),
+			on: () => {},
+			off: () => {},
+		} as unknown as TimelineStreamLike;
+		const scope = captureTimelineSnapshotScope(host, 'acc-a');
+		let failLocalWithDisabled = false;
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint) => {
+			if (endpoint === 'notes/timeline') {
+				const target = makeNote('h-100', { text: 'secret-before-delete' });
+				const quote = makeNote('h-300', {
+					text: 'quoting target',
+					renoteId: 'h-100',
+					renote: target,
+				});
+				const reply = makeNote('h-200', {
+					text: 'replying to target',
+					replyId: 'h-100',
+					reply: target,
+				});
+				return [quote, reply] as never;
+			}
+			if (endpoint === 'notes/local-timeline') {
+				if (failLocalWithDisabled) {
+					throw Object.assign(new Error('LTL_DISABLED'), { code: 'LTL_DISABLED', httpStatus: 403 });
+				}
+				return [makeNote('l-200', { text: 'local-initial' })] as never;
+			}
+			return [] as never;
+		});
+
+		const pool = new TimelineCachePool({
+			getStream: () => stream,
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+		});
+		try {
+			pool.setViewActive(true);
+			pool.syncTabs(['home', 'local'], 'home', {
+				withRenotes: true,
+				withReplies: true,
+				withSensitive: true,
+				onlyFiles: false,
+			});
+			const homeEntry = pool.setActive('home');
+			await vi.advanceTimersByTimeAsync(20);
+			expect(homeEntry.paginator.items.value).toHaveLength(2);
+			await vi.advanceTimersByTimeAsync(2600);
+			expect((await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' }))?.notes[0]?.renote?.text).toBe('secret-before-delete');
+
+			globalEvents.emit('noteDeleted', 'h-100');
+			await vi.advanceTimersByTimeAsync(2600);
+			const scrubbedHome = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' });
+			expect(scrubbedHome?.notes.map((n) => n.id)).toEqual(['h-300', 'h-200']);
+			expect(scrubbedHome?.notes[0]?.renote).toBeUndefined();
+			expect(scrubbedHome?.notes[1]?.reply).toBeUndefined();
+
+			const localEntry = pool.setActive('local');
+			await vi.advanceTimersByTimeAsync(20);
+			expect(localEntry.paginator.items.value).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(2600);
+			expect((await readTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0' }))?.notes[0]?.id).toBe('l-200');
+
+			failLocalWithDisabled = true;
+			await localEntry.syncNewer();
+			await vi.advanceTimersByTimeAsync(100);
+			expect(localEntry.paginator.items.value).toHaveLength(0);
+			expect(localEntry.paginator.error.value).toBe(true);
+			expect(await readTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0' })).toBeNull();
+		} finally {
+			pool.disposeAll();
 		}
 	});
 });

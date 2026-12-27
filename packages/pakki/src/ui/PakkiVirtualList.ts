@@ -321,7 +321,10 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		const beforeTotalHeight = layout.totalHeight;
 		const stickyTop = !reversed && root ? getPakkiStickyTop(root, container) : 0;
 		const preserveAnchor = reversed || live.top > 0 || allowOriginAnchor;
-		const clampedLiveTop = Math.max(0, live.top);
+		const rawPreLayoutTop = reversed && live.hasRealLayout && live.rootHeight > 0
+			? beforeTotalHeight - (live.rootHeight - live.top)
+			: live.top;
+		const clampedLiveTop = Math.max(0, rawPreLayoutTop);
 		const anchor = preserveAnchor
 			? (reversed
 				? layout.anchor(clampedLiveTop)
@@ -346,22 +349,21 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		const effectiveAnchor = usePreClampAnchor ? preClampAnchor : anchor;
 		const position = effectiveAnchor ? layout.position(effectiveAnchor) : null;
 
-		let nextTop = live.top;
+		let nextTop = rawPreLayoutTop;
 		if (reversed) {
 			const pinnedAtReversedEdge = container != null
 				? -container.scrollTop <= 0
-				: beforeTotalHeight - (live.top + live.height) <= 0;
+				: beforeTotalHeight - (rawPreLayoutTop + live.height) <= 0;
 			if (pinnedAtReversedEdge) {
 				const heightDelta = afterTotalHeight - beforeTotalHeight;
-				if (heightDelta !== 0) {
-					nextTop = Math.max(0, live.top + heightDelta);
-				}
+				nextTop = Math.max(0, rawPreLayoutTop + heightDelta);
 			} else if (position != null) {
 				const beforeBottom = beforeTotalHeight - clampedLiveTop;
 				const afterBottom = afterTotalHeight - position;
 				const delta = afterBottom - beforeBottom;
+				const deltaTop = position - clampedLiveTop;
+				nextTop = Math.max(0, rawPreLayoutTop + deltaTop);
 				if (delta !== 0) {
-					nextTop = Math.max(0, live.top + delta);
 					if (syncScroll) {
 						pendingScrollAdjustRef.current = null;
 						applyScrollDeltaNow(delta, true);
@@ -830,39 +832,64 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	const visibleRows: VisibleRow<T>[] = [];
 	const previous = lastIdsRef.current;
 	const added = items.length - previous.length;
-	const prepending = added > 0 && range.start === 0 && range.end === previous.length &&
+	let indexShift = 0;
+	if (
+		previous.length > 0
+		&& range.end > range.start
+		&& (reversed || range.start > 0 || viewportRef.current.top > 0)
+	) {
+		const prevStartId = previous[range.start];
+		if (prevStartId != null && items[range.start]?.id !== prevStartId) {
+			const shiftedIdx = items.findIndex((item) => item.id === prevStartId);
+			if (shiftedIdx > range.start) {
+				indexShift = shiftedIdx - range.start;
+			}
+		}
+	}
+	const prepending = indexShift === 0 && added > 0 && range.start === 0 && range.end === previous.length &&
 		previous.length > 0 && items[added]?.id === previous[0];
-	const end = prepending
+	const renderStart = Math.min(items.length, range.start + indexShift);
+	const rawEnd = prepending
 		? Math.min(items.length, range.end + Math.ceil((viewportRef.current.height + overscan) / Math.max(1, estimatedHeight + gap)))
 		: range.end;
+	const end = Math.min(items.length, rawEnd + indexShift);
+	const shiftStep = Math.max(1, estimatedHeight + gap);
+	const renderOffset = (idx: number): number => (
+		indexShift > 0
+			? layout.offset(Math.max(0, idx - indexShift)) + indexShift * shiftStep
+			: layout.offset(idx)
+	);
+	const renderTotalHeight = indexShift > 0
+		? layout.totalHeight + indexShift * shiftStep
+		: layout.totalHeight;
 	const activePinnedId = focusedId ?? pinnedItemId ?? null;
 	const focusedIdx = activePinnedId ? items.findIndex((item) => item.id === activePinnedId) : -1;
 
-	if (focusedIdx !== -1 && focusedIdx < range.start) {
+	if (focusedIdx !== -1 && focusedIdx < renderStart) {
 		visibleRows.push({
 			item: items[focusedIdx]!,
 			index: focusedIdx,
-			gapBefore: layout.offset(focusedIdx),
+			gapBefore: renderOffset(focusedIdx),
 		});
 	}
 
-	const cursorOffset = focusedIdx !== -1 && focusedIdx < range.start
-		? layout.offset(focusedIdx + 1)
+	const cursorOffset = focusedIdx !== -1 && focusedIdx < renderStart
+		? renderOffset(focusedIdx + 1)
 		: 0;
 
-	for (let i = range.start; i < end; i++) {
+	for (let i = renderStart; i < end; i++) {
 		const item = items[i];
 		if (!item) continue;
 		visibleRows.push({
 			item,
 			index: i,
-			gapBefore: i === range.start ? Math.max(0, layout.offset(i) - cursorOffset) : 0,
+			gapBefore: i === renderStart ? Math.max(0, renderOffset(i) - cursorOffset) : 0,
 		});
 	}
 
 	if (focusedIdx !== -1 && focusedIdx >= end) {
-		const afterEndOffset = layout.offset(end);
-		const focusedOffset = layout.offset(focusedIdx);
+		const afterEndOffset = renderOffset(end);
+		const focusedOffset = renderOffset(focusedIdx);
 		visibleRows.push({
 			item: items[focusedIdx]!,
 			index: focusedIdx,
@@ -871,7 +898,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	}
 
 	const lastRenderedIdx = Math.max(end, focusedIdx + 1);
-	const bottomSpacerHeight = Math.max(0, layout.totalHeight - layout.offset(lastRenderedIdx));
+	const bottomSpacerHeight = Math.max(0, renderTotalHeight - renderOffset(lastRenderedIdx));
 
 	return h('div', {
 		ref: rootRef,

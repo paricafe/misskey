@@ -13,9 +13,11 @@ import {
 	mergeLiveNoteCapture,
 	noteEvents,
 	resetNoteReactionOutboxForTest,
+	revalidateUnsubscribedNotes,
 	submitNoteReaction,
 	useNoteCapture,
 } from '@/composables/use-note-capture.js';
+import { globalEvents } from '@/events.js';
 import { useNote } from '@/composables/use-note.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -1108,5 +1110,285 @@ test('sweeps and unsubscribes expired auto-captured notes after 5 minutes', asyn
 		mountedApps.splice(mountedApps.indexOf(app), 1);
 	} finally {
 		vi.useRealTimers();
+	}
+});
+
+test('R1 & NC4: preserves live reactions and poll votes across >64 offscreen renote eviction and revalidates deleted or updated notes via show-partial-bulk', async () => {
+	mocks.realtimeMode = true;
+	const targetNote: Misskey.entities.Note = {
+		...makeNote(),
+		id: 'target-y',
+		userId: 'author-1',
+		user: { id: 'author-1', name: null, username: 'author', host: null, avatarUrl: '', avatarBlurhash: null, avatarDecorations: [], emojis: {}, onlineStatus: 'online' } as Misskey.entities.UserLite,
+		visibility: 'public',
+		text: 'Original Y',
+		poll: {
+			expiresAt: null,
+			multiple: false,
+			choices: [
+				{ text: 'Opt 1', votes: 0, isVoted: false },
+				{ text: 'Opt 2', votes: 0, isVoted: false },
+			],
+		},
+	} as Misskey.entities.Note;
+	const pureRenoteX: Misskey.entities.Note = {
+		...makeNote(),
+		id: 'renote-x',
+		userId: 'renoter-1',
+		user: { id: 'renoter-1', name: null, username: 'renoter', host: null, avatarUrl: '', avatarBlurhash: null, avatarDecorations: [], emojis: {}, onlineStatus: 'online' } as Misskey.entities.UserLite,
+		visibility: 'public',
+		text: null,
+		cw: null,
+		fileIds: [],
+		files: [],
+		poll: null,
+		renoteId: targetNote.id,
+		renote: {
+			...targetNote,
+			poll: {
+				...targetNote.poll!,
+				choices: targetNote.poll!.choices.map((c) => ({ ...c })),
+			},
+		},
+	} as Misskey.entities.Note;
+	const fillers = Array.from({ length: 65 }, (_, i) => ({
+		...makeNote(),
+		id: `filler-${i}`,
+		userId: 'author-1',
+		user: targetNote.user,
+		visibility: 'public',
+		text: `Filler ${i}`,
+	} as Misskey.entities.Note));
+
+	const list = [pureRenoteX, ...fillers, targetNote];
+	const notes = shallowRef(list);
+	const mountedIndices = ref<number[]>([0, ...fillers.map((_, i) => i + 1), list.length - 1]);
+	const views = new Map<number, ReturnType<typeof useNote>>();
+	let cache!: ReturnType<typeof useNoteViewStateCache>;
+
+	let serverMyReaction: string | null = null;
+	let editedPhase = false;
+	vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+		if (endpoint === 'notes/reactions/create') {
+			serverMyReaction = ((data as { reaction: string }).reaction) ?? null;
+			return undefined as never;
+		}
+		if (endpoint === 'notes/reactions/delete') {
+			serverMyReaction = null;
+			return undefined as never;
+		}
+		if (endpoint === 'notes/show-partial-bulk') {
+			const ids = ((data as { noteIds: string[] }).noteIds) ?? [];
+			return ids
+				.filter((id) => id !== 'deleted-offscreen')
+				.map((id) => ({
+					id,
+					reactions: id === targetNote.id && serverMyReaction != null ? { [serverMyReaction]: 1 } : {},
+					reactionEmojis: {},
+					repliesCount: id === targetNote.id ? 9 : 2,
+					renoteCount: 3,
+					updatedAt: id === targetNote.id && editedPhase ? '2026-03-15T11:30:00.000Z' : null,
+					myReaction: id === targetNote.id ? serverMyReaction : null,
+				})) as never;
+		}
+		if (endpoint === 'notes/show') {
+			const noteId = (data as { noteId: string }).noteId;
+			if (noteId === targetNote.id) {
+				return {
+					...targetNote,
+					text: 'Edited while unsubscribed',
+					updatedAt: '2026-03-15T11:30:00.000Z',
+				} as never;
+			}
+		}
+		return undefined as never;
+	});
+
+	const Row = defineComponent({
+		props: { idx: { type: Number, required: true } },
+		setup(props) {
+			const view = useNote({ note: list[props.idx]! }, {}, { inTimeline: true });
+			views.set(props.idx, view);
+			return () => h('div');
+		},
+	});
+	const app = createApp(defineComponent({
+		setup() {
+			cache = useNoteViewStateCache(notes);
+			provide(DI.noteViewStateCache, cache);
+			return () => mountedIndices.value.map((idx) => h(Row, { key: list[idx]!.id, idx }));
+		},
+	}));
+	app.mount(document.createElement('div'));
+	mountedApps.push(app);
+
+	mountedIndices.value = [list.length - 1];
+	await nextTick();
+	expect(cache.get(pureRenoteX.id)?.capture).toBeNull();
+
+	await submitNoteReaction(targetNote.id, null, '👍');
+	await Promise.resolve();
+	await Promise.resolve();
+	noteEvents.emit(`pollVoted:${targetNote.id}`, { userId: 'viewer', choice: 0 });
+
+	const targetView = views.get(list.length - 1)!;
+	expect(targetView.$appearNote.myReaction).toBe('👍');
+	expect(targetView.$appearNote.pollChoices[0]?.isVoted).toBe(true);
+
+	mountedIndices.value = [0, list.length - 1];
+	await nextTick();
+	await Promise.resolve();
+	await Promise.resolve();
+
+	const remountedRenote = views.get(0)!;
+	expect(remountedRenote.$appearNote.myReaction).toBe('👍');
+	expect(remountedRenote.$appearNote.reactionCount).toBe(1);
+	expect(remountedRenote.$appearNote.pollChoices[0]).toEqual({ text: 'Opt 1', votes: 1, isVoted: true });
+
+	await submitNoteReaction(targetNote.id, '👍', null);
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(targetView.$appearNote.myReaction).toBeNull();
+
+	const deletedEvents: string[] = [];
+	const updatedIds: string[] = [];
+	const onDeleted = (id: string) => deletedEvents.push(id);
+	const onUpdated = (n: Misskey.entities.Note) => updatedIds.push(`${n.id}:${n.text ?? ''}`);
+	globalEvents.on('noteDeleted', onDeleted);
+	globalEvents.on('noteUpdated', onUpdated);
+	try {
+		const prioritizedFirstIds = [...cache.prioritizedStates()].slice(0, 2).map((s) => s.note.id);
+		expect(new Set(prioritizedFirstIds)).toEqual(new Set([pureRenoteX.id, targetNote.id]));
+		editedPhase = true;
+		await revalidateUnsubscribedNotes(['deleted-offscreen', targetNote.id]);
+		expect(deletedEvents).toEqual(['deleted-offscreen']);
+		expect(updatedIds).toEqual([`${targetNote.id}:Edited while unsubscribed`]);
+		expect(targetView.$appearNote.repliesCount).toBe(9);
+
+		const quoteParentProp = ref<Misskey.entities.Note>({
+			...makeNote(),
+			id: 'quote-parent-1',
+			userId: 'author-1',
+			user: targetNote.user,
+			visibility: 'public',
+			text: 'Quoting target',
+			renoteId: 'nested-del-1',
+			renote: { ...targetNote, id: 'nested-del-1', text: 'Nested secret' },
+		} as Misskey.entities.Note);
+		let quoteView!: ReturnType<typeof useNote>;
+		const quoteApp = createApp(defineComponent({
+			setup() {
+				quoteView = useNote({
+					get note() {
+						return quoteParentProp.value;
+					},
+				}, {}, { inTimeline: true });
+				return () => h('div');
+			},
+		}));
+		quoteApp.mount(document.createElement('div'));
+		mountedApps.push(quoteApp);
+		expect(quoteView.appearNote.renote?.text).toBe('Nested secret');
+		quoteParentProp.value = { ...quoteParentProp.value, renote: undefined };
+		await nextTick();
+		expect(quoteView.appearNote.renote).toBeUndefined();
+		quoteApp.unmount();
+		mountedApps.splice(mountedApps.indexOf(quoteApp), 1);
+
+		const oldNote: Misskey.entities.Note = {
+			...targetNote,
+			id: 'hour-old-1',
+			createdAt: '2026-03-15T08:00:00.000Z',
+			updatedAt: '2026-03-15T08:10:00.000Z',
+		} as Misskey.entities.Note;
+		const oldList = shallowRef([oldNote]);
+		const showOld = ref(true);
+		let oldCache!: ReturnType<typeof useNoteViewStateCache>;
+		let oldView!: ReturnType<typeof useNote>;
+		let showDeferred = Promise.withResolvers<Misskey.entities.Note>();
+		let partialCountForOld = 0;
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+			if (endpoint === 'notes/show-partial-bulk') {
+				const ids = ((data as { noteIds: string[] }).noteIds) ?? [];
+				if (ids.includes('hour-old-1')) partialCountForOld++;
+				return ids.map((id) => ({
+					id,
+					reactions: {},
+					reactionEmojis: {},
+					repliesCount: 0,
+					renoteCount: 0,
+					updatedAt: id === 'hour-old-1' ? '2026-03-15T08:20:00.000Z' : null,
+					myReaction: null,
+					hasPoll: id === 'hour-old-1',
+				})) as never;
+			}
+			if (endpoint === 'notes/show') {
+				return showDeferred.promise as never;
+			}
+			return undefined as never;
+		});
+		const OldRow = defineComponent({
+			setup() {
+				oldView = useNote({ note: oldNote }, {}, { inTimeline: true });
+				return () => h('div');
+			},
+		});
+		const oldApp = createApp(defineComponent({
+			setup() {
+				oldCache = useNoteViewStateCache(oldList);
+				provide(DI.noteViewStateCache, oldCache);
+				return () => (showOld.value ? h(OldRow, { key: oldNote.id }) : null);
+			},
+		}));
+		oldApp.mount(document.createElement('div'));
+		mountedApps.push(oldApp);
+
+		showOld.value = false;
+		await nextTick();
+		showOld.value = true;
+		await nextTick();
+		for (let i = 0; i < 6; i++) await Promise.resolve();
+		expect(partialCountForOld).toBe(1);
+
+		noteEvents.emit('pollVoted:hour-old-1', { userId: 'viewer', choice: 1 });
+		expect(oldView.$appearNote.pollChoices[1]).toEqual({ text: 'Opt 2', votes: 1, isVoted: true });
+
+		showDeferred.resolve({
+			...oldNote,
+			text: 'Edited hour-old note',
+			updatedAt: '2026-03-15T08:20:00.000Z',
+			poll: {
+				expiresAt: null,
+				multiple: false,
+				choices: [
+					{ text: 'Opt 1', votes: 0, isVoted: false },
+					{ text: 'Opt 2', votes: 0, isVoted: false },
+				],
+			},
+		});
+		for (let i = 0; i < 6; i++) await Promise.resolve();
+		expect(oldView.appearNote.text).toBe('Edited hour-old note');
+		expect(oldView.$appearNote.pollChoices[1]).toEqual({ text: 'Opt 2', votes: 1, isVoted: true });
+
+		showDeferred = Promise.withResolvers<Misskey.entities.Note>();
+		showDeferred.resolve({
+			...oldNote,
+			text: 'Edited hour-old note',
+			updatedAt: '2026-03-15T08:20:00.000Z',
+		});
+		showOld.value = false;
+		await nextTick();
+		showOld.value = true;
+		await nextTick();
+		for (let i = 0; i < 6; i++) await Promise.resolve();
+		expect(partialCountForOld).toBe(2);
+
+		oldApp.unmount();
+		mountedApps.splice(mountedApps.indexOf(oldApp), 1);
+	} finally {
+		globalEvents.off('noteDeleted', onDeleted);
+		globalEvents.off('noteUpdated', onUpdated);
+		app.unmount();
+		mountedApps.splice(mountedApps.indexOf(app), 1);
 	}
 });

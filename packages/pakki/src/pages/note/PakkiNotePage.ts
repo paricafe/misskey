@@ -9,9 +9,10 @@ import { dateTimeFormat } from '@@/js/intl-const.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { fetchPakkiNoteDetailWithIntent } from '../../core/pakki-warmup.js';
 import {
+	clearPakkiNoteRetracted,
 	getPakkiNote,
 	ingestPakkiNotes,
-	isPakkiNoteDeleted,
+	isPakkiNotePermanentlyDeleted,
 	subscribePakkiNoteDeleted,
 	usePakkiNote,
 } from '../../core/entity-store.js';
@@ -175,7 +176,7 @@ function PakkiNotePageInner({
 	const [showNext, setShowNext] = useState<'user' | 'channel' | false>(false);
 	const [errorKind, setErrorKind] = useState<NoteLoadErrorKind>(null);
 	const [cacheBlocked, setCacheBlocked] = useState(false);
-	const [deleted, setDeleted] = useState(() => isPakkiNoteDeleted(noteId));
+	const [deleted, setDeleted] = useState(() => isPakkiNotePermanentlyDeleted(noteId));
 
 	const [preview] = useState(() => mock ? null : getPakkiDiscussionPreview(noteId));
 	const storeNote = usePakkiNote(noteId, cacheBlocked ? (fetchedNote ?? undefined) : (fetchedNote ?? preview?.note));
@@ -272,9 +273,10 @@ function PakkiNotePageInner({
 		setErrorKind(null);
 		setContextState('loading');
 		setDetailSeed(null);
-		setDeleted(isPakkiNoteDeleted(noteId));
+		const permanentlyDeleted = isPakkiNotePermanentlyDeleted(noteId);
+		setDeleted(permanentlyDeleted);
 
-		if (mock || isPakkiNoteDeleted(noteId)) {
+		if (mock || permanentlyDeleted) {
 			return;
 		}
 
@@ -300,6 +302,12 @@ function PakkiNotePageInner({
 				opts,
 			);
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
+			if (!res.note.isHidden) {
+				clearPakkiNoteRetracted(res.note.id);
+				if (res.note.renote && !res.note.renote.isHidden) {
+					clearPakkiNoteRetracted(res.note.renote.id);
+				}
+			}
 			ingestPakkiNotes([
 				res.note,
 				...res.conversation,

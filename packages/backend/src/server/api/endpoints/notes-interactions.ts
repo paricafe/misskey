@@ -323,7 +323,7 @@ export const notesInteractionsEndpoints = {
 	}),
 	'notes/show-partial-bulk': defineEndpoint({
 		tags: ['notes'], requireCredential: false,
-		res: s.arr(s.bareObj({ id: s.str(), reactions: s.rec({ type: 'number' }), reactionEmojis: s.rec({ type: 'string' }), repliesCount: s.int(), renoteCount: s.int() })),
+		res: s.arr(s.obj({ id: s.str(), reactions: s.rec(s.num()), reactionEmojis: s.rec(s.str()), repliesCount: s.int(), renoteCount: s.int(), updatedAt: s.dateON(), myReaction: s.strON(), hasPoll: s.boolO() })),
 		errors: {},
 	}, p.obj({ noteIds: p.arr(p.id(), { maxItems: 100, minItems: 1 }) }, ['noteIds']), (ps, me, ctx) => ctx.noteEntityService.fetchDiffs(ps.noteIds, me?.id ?? null)),
 	'notes/thread-muting/create': defineEndpoint({

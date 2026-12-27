@@ -214,7 +214,7 @@ export const notesTimelinesEndpoints = {
 	'notes/global-timeline': defineEndpoint({
 		tags: ['notes'],
 		res: s.arr(s.ref('Note')),
-		errors: { gtlDisabled: err('GTL_DISABLED', 'Global timeline has been disabled.', '0332fc13-6ab2-4427-ae80-a9fadffd1a6b') },
+		errors: { gtlDisabled: { message: 'Global timeline has been disabled.', code: 'GTL_DISABLED', id: '0332fc13-6ab2-4427-ae80-a9fadffd1a6b', kind: 'permission', httpStatusCode: 403 } },
 	}, p.paged({
 		withFiles: p.bool({ default: false }),
 		withRenotes: p.bool({ default: true }),
@@ -249,7 +249,7 @@ export const notesTimelinesEndpoints = {
 		kind: 'read:account',
 		res: s.arr(s.ref('Note')),
 		errors: {
-			stlDisabled: err('STL_DISABLED', 'Hybrid timeline has been disabled.', '620763f4-f621-4533-ab33-0577a1a3c342'),
+			stlDisabled: { message: 'Hybrid timeline has been disabled.', code: 'STL_DISABLED', id: '620763f4-f621-4533-ab33-0577a1a3c342', kind: 'permission', httpStatusCode: 403 },
 			bothWithRepliesAndWithFiles: err('BOTH_WITH_REPLIES_AND_WITH_FILES', 'Specifying both withReplies and withFiles is not supported', 'dfaa3eb7-8002-4cb7-bcc4-1095df46656f'),
 		},
 	}, p.paged({
@@ -309,7 +309,7 @@ export const notesTimelinesEndpoints = {
 		tags: ['notes'],
 		res: s.arr(s.ref('Note')),
 		errors: {
-			ltlDisabled: err('LTL_DISABLED', 'Local timeline has been disabled.', '45a6eb02-7695-4393-b023-dd3be9aaaefd'),
+			ltlDisabled: { message: 'Local timeline has been disabled.', code: 'LTL_DISABLED', id: '45a6eb02-7695-4393-b023-dd3be9aaaefd', kind: 'permission', httpStatusCode: 403 },
 			bothWithRepliesAndWithFiles: err('BOTH_WITH_REPLIES_AND_WITH_FILES', 'Specifying both withReplies and withFiles is not supported', 'dd9c8400-1cb5-4eef-8a31-200c5f933793'),
 		},
 	}, p.paged({

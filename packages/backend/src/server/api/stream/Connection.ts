@@ -257,7 +257,7 @@ export default class Connection {
 				&& data.body.previousVisibility !== data.body.visibility
 				&& this.canViewNoteStreamVisibility(data.body.previousVisibility, data.body)
 			) {
-				this.sendMessageToWs('noteUpdated', { id: data.body.id, type: 'deleted', body: { deletedAt: new Date().toISOString() } });
+				this.sendMessageToWs('noteUpdated', { id: data.body.id, type: 'deleted', body: { deletedAt: new Date().toISOString(), retracted: true } });
 			}
 			return;
 		}

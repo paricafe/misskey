@@ -5,8 +5,9 @@
 
 import { createMockDriveFile } from './drive-file-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement } from 'react';
+import { act, createElement, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PakkiVirtualList } from '../src/ui/PakkiVirtualList.js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { clearPakkiEntityStore } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
@@ -38,10 +39,13 @@ import {
 	writeChatDraft,
 } from '../src/pages/chat/index.js';
 import {
+	applyChatReactionUpdate,
 	beginFederatedDmReadAll,
 	handleReadAllDirectMessagesEvent,
+	isUnknownChatReactionPeerId,
 	markAllFederatedDmRead,
 	markFederatedDmUnread,
+	reconcileFederatedChatMessageDiff,
 	subscribeChatRoomRealtime,
 } from '../src/pages/chat/pakki-chat-types.js';
 import { createTestPakkiI18n } from './test-i18n.js';
@@ -2216,6 +2220,186 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			});
 			await flushMicrotasks(4);
 			expect(el.querySelector('[data-pakki-chat-message="dm-0001"]')).toBeNull();
+		} finally {
+			styleEl.remove();
+		}
+	});
+
+	it('R2: batch-revalidates older federated DMs via notes/show-partial-bulk when scrolling back after 40-note subscription eviction', async () => {
+		const peer = makeUserDetailed({ id: 'u-reval', host: 'remote.example' });
+		const allNotes = Array.from({ length: 60 }, (_, i) => makeDirectNote({
+			id: `dm-${String(60 - i).padStart(4, '0')}`,
+			createdAt: new Date(Date.UTC(2026, 2, 15, 10, 0, 60 - i)).toISOString(),
+			text: `Reval DM ${60 - i}`,
+		}));
+		const partialBulkCalls: string[][] = [];
+		const { noteSubs } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'notes/direct-messages') {
+				const limit = typeof params?.limit === 'number' ? params.limit : 20;
+				const untilId = typeof params?.untilId === 'string' ? params.untilId : null;
+				const startIdx = untilId ? allNotes.findIndex((n) => n.id < untilId) : 0;
+				if (startIdx < 0) return [];
+				return allNotes.slice(startIdx, startIdx + limit);
+			}
+			if (endpoint === 'notes/show-partial-bulk') {
+				const noteIds = Array.isArray(params?.noteIds) ? (params.noteIds as string[]) : [];
+				partialBulkCalls.push(noteIds);
+				return noteIds
+					.filter((id) => id !== 'dm-0005')
+					.map((id) => ({
+						id,
+						reactions: id === 'dm-0006' ? { '❤️': 1 } : {},
+						reactionEmojis: {},
+						repliesCount: 0,
+						renoteCount: 0,
+					}));
+			}
+			return [];
+		});
+		const styleEl = window.document.createElement('style');
+		styleEl.textContent = '._pageScrollableReversed { overflow-y: auto; }';
+		window.document.head.appendChild(styleEl);
+		try {
+			const { bridge } = makeTestBridge({ enableInfiniteScroll: false });
+			const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
+			await flushMicrotasks(8);
+			for (let i = 0; i < 2; i++) {
+				const btn = el.querySelector<HTMLButtonElement>('[data-testid="chat-load-more-btn"]');
+				if (!btn) break;
+				await act(async () => { btn.click(); });
+				await flushMicrotasks(8);
+			}
+			const listEl = el.querySelector<HTMLElement>('[data-virtual-list]')!;
+			const scroller = el.querySelector<HTMLElement>('._pageScrollableReversed')!;
+			Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 600 });
+			Object.defineProperty(scroller, 'clientTop', { configurable: true, value: 0 });
+			let listRectTop = 0;
+			vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({
+				top: 0, bottom: 600, left: 0, right: 400, width: 400, height: 600, x: 0, y: 0, toJSON: () => ({}),
+			});
+			vi.spyOn(listEl, 'getBoundingClientRect').mockImplementation(() => ({
+				top: listRectTop, bottom: listRectTop + 7000, left: 0, right: 400, width: 400, height: 7000, x: 0, y: listRectTop, toJSON: () => ({}),
+			}));
+
+			await act(async () => {
+				scroller.dispatchEvent(new Event('scroll'));
+			});
+			await flushMicrotasks(8);
+			expect(noteSubs.has('dm-0005')).toBe(true);
+
+			listRectTop = -5200;
+			await act(async () => {
+				scroller.dispatchEvent(new Event('scroll'));
+			});
+			await flushMicrotasks(8);
+			expect(noteSubs.has('dm-0005')).toBe(false);
+
+			listRectTop = 0;
+			await act(async () => {
+				scroller.dispatchEvent(new Event('scroll'));
+			});
+			await flushMicrotasks(10);
+			expect(partialBulkCalls.some((ids) => ids.includes('dm-0005'))).toBe(true);
+			expect(el.querySelector('[data-pakki-chat-message="dm-0005"]')).toBeNull();
+			expect(el.querySelector('[data-pakki-chat-message="dm-0006"] [data-pakki-chat-reaction="❤️"]')).not.toBeNull();
+		} finally {
+			styleEl.remove();
+		}
+
+		const meLite = makeUserDetailed({ id: 'u-me', username: 'me' });
+		const peerA = makeUserDetailed({ id: 'u-a', username: 'alice', host: 'remote.example' });
+		const peerB = makeUserDetailed({ id: 'u-b', username: 'bob', host: 'remote.example' });
+		const peersMap = new Map<string, Misskey.entities.UserLite>([
+			[peerA.id, peerA],
+			[peerB.id, peerB],
+		]);
+		let groupMsg = noteToUnifiedMessage(
+			makeDirectNote({ id: 'g-1', user: peerA, userId: peerA.id, visibleUserIds: [meLite.id, peerA.id, peerB.id], reactions: {} }),
+			meLite,
+			peersMap,
+		);
+		groupMsg = applyChatReactionUpdate(groupMsg, peerA, '❤️', true);
+		groupMsg = applyChatReactionUpdate(groupMsg, peerB, '❤️', true);
+		expect(groupMsg.reactions.map((r) => r.user.id)).toEqual(['u-a', 'u-b']);
+
+		const reconciledSame = reconcileFederatedChatMessageDiff(
+			groupMsg,
+			{ reactions: { '❤️': 2 }, reactionEmojis: {} },
+			meLite,
+			peersMap,
+		);
+		expect(reconciledSame.reactions.map((r) => r.user.id)).toEqual(['u-a', 'u-b']);
+
+		const afterBobUnreact = applyChatReactionUpdate(reconciledSame, peerB, '❤️', false);
+		expect(afterBobUnreact.reactions.map((r) => r.user.id)).toEqual(['u-a']);
+
+		const reconciledAmbiguous = reconcileFederatedChatMessageDiff(
+			groupMsg,
+			{ reactions: { '❤️': 1 }, reactionEmojis: {} },
+			meLite,
+			peersMap,
+		);
+		expect(reconciledAmbiguous.reactions).toHaveLength(1);
+		expect(isUnknownChatReactionPeerId(reconciledAmbiguous.reactions[0]!.user.id)).toBe(true);
+		expect(isUnknownChatReactionPeerId('unknown-peer:g-1')).toBe(true);
+	});
+
+	it('R9: keeps visible rows mounted across reversed PakkiVirtualList older-page prepend', async () => {
+		const mountCounts = new Map<string, number>();
+		function TrackedRow({ id }: { id: string }) {
+			useEffect(() => {
+				mountCounts.set(id, (mountCounts.get(id) ?? 0) + 1);
+			}, [id]);
+			return createElement('div', { 'data-tracked-row': id }, id);
+		}
+		let setItemsExternal!: (next: Array<{ id: string }>) => void;
+		const initialItems = Array.from({ length: 20 }, (_, i) => ({ id: `dm-${30 + i}` }));
+		function Harness() {
+			const [items, setItems] = useState(initialItems);
+			setItemsExternal = setItems;
+			return createElement('div', { className: '_pageScrollableReversed', style: { overflowY: 'auto' } },
+				createElement(PakkiVirtualList<{ id: string }>, {
+					items,
+					reversed: true,
+					estimatedHeight: 100,
+					overscan: 100,
+					renderItem: (item) => createElement(TrackedRow, { id: item.id }),
+				}),
+			);
+		}
+		const styleEl = window.document.createElement('style');
+		styleEl.textContent = '._pageScrollableReversed { overflow-y: auto; }';
+		window.document.head.appendChild(styleEl);
+		try {
+			const el = mount(createElement(Harness));
+			const scroller = el.querySelector<HTMLElement>('._pageScrollableReversed')!;
+			const listEl = el.querySelector<HTMLElement>('[data-virtual-list]')!;
+			Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 400 });
+			Object.defineProperty(scroller, 'clientTop', { configurable: true, value: 0 });
+			Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: -1300 });
+			let listTop = -200;
+			vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({
+				top: 0, bottom: 400, left: 0, right: 400, width: 400, height: 400, x: 0, y: 0, toJSON: () => ({}),
+			});
+			vi.spyOn(listEl, 'getBoundingClientRect').mockImplementation(() => ({
+				top: listTop, bottom: listTop + 5000, left: 0, right: 400, width: 400, height: 5000, x: 0, y: listTop, toJSON: () => ({}),
+			}));
+			await act(async () => {
+				scroller.dispatchEvent(new Event('scroll'));
+			});
+			await flushMicrotasks(4);
+			expect(el.querySelector('[data-tracked-row="dm-33"]')).not.toBeNull();
+			expect(mountCounts.get('dm-33')).toBe(1);
+
+			const olderItems = Array.from({ length: 30 }, (_, i) => ({ id: `dm-${i}` }));
+			await act(async () => {
+				listTop = -3200;
+				setItemsExternal([...olderItems, ...initialItems]);
+			});
+			await flushMicrotasks(4);
+			expect(el.querySelector('[data-tracked-row="dm-33"]')).not.toBeNull();
+			expect(mountCounts.get('dm-33')).toBe(1);
 		} finally {
 			styleEl.remove();
 		}

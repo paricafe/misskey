@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup generic="T extends { id: string }">
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, inject, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
 import type { ContainerViewportMetrics, VirtualSubAnchor } from '@@/js/dom-scroll-anchor.js';
 import {
@@ -34,7 +34,14 @@ import {
 } from '@@/js/dom-scroll-anchor.js';
 import { getScrollContainer, getStickyTop } from '@@/js/scroll.js';
 import { VirtualListLayout } from '@@/js/virtual-list-layout.js';
+import { DI } from '@/di.js';
 import { focusOrScroll, isFocusable } from '@/utility/focus.js';
+import {
+	buildClassicHistoryScrollKey,
+	getClassicSessionHistoryEntryId,
+	isClassicMainHistoryRouter,
+	peekClassicHistoryScroll,
+} from '@/utility/history-scroll-store.js';
 
 const props = withDefaults(defineProps<{
 	items: T[];
@@ -56,10 +63,13 @@ const props = withDefaults(defineProps<{
 defineSlots<{ default?: (props: { item: T; index: number }) => void }>();
 
 const rootEl = useTemplateRef('rootEl');
+const injectedRouter = inject(DI.router, null);
 const layout = new VirtualListLayout(props.estimatedHeight + props.gap);
 const listRevision = ref(0);
 const measureRevision = ref(0);
 const viewport = shallowRef({ top: 0, height: 800 });
+let pendingHistoryAnchorSeeded = false;
+let lastSeededHistoryKey: string | null = null;
 const fastScrollDir = ref<-1 | 0 | 1>(0);
 const range = computed<{ start: number; end: number; listRev: number }>((previous) => {
 	const listRev = listRevision.value;
@@ -616,6 +626,25 @@ watch(() => props.items, (items, previous = []) => {
 		layout.update(ids);
 		listRevision.value++;
 	});
+	if (!props.reversed && items.length > 0 && isClassicMainHistoryRouter(injectedRouter)) {
+		const historyKey = buildClassicHistoryScrollKey(getClassicSessionHistoryEntryId(), injectedRouter.getCurrentFullPath());
+		if (historyKey !== lastSeededHistoryKey) {
+			lastSeededHistoryKey = historyKey;
+			const curScrollTop = scrollContainer != null ? scrollContainer.scrollTop : window.scrollY;
+			if (curScrollTop <= 0 && viewport.value.top <= 0) {
+				const entry = peekClassicHistoryScroll(historyKey);
+				const targetAnchorId = entry?.anchorItemId ?? entry?.anchorId ?? null;
+				if (targetAnchorId != null) {
+					const anchorIdx = layout.indexOf(targetAnchorId);
+					if (anchorIdx > 0 && !elements.has(targetAnchorId)) {
+						pendingHistoryAnchorSeeded = true;
+						const targetTop = Math.max(0, layout.offset(anchorIdx) - Math.max(0, entry!.anchorLocalY));
+						viewport.value = { top: targetTop, height: viewport.value.height };
+					}
+				}
+			}
+		}
+	}
 	recordEstimatedRange(range.value.start);
 
 	if (active && !props.reversed && !isPureTailAppend && !isAnchoringSuppressed() && (savedSubAnchor != null || mutatedMountedIds.length > 0)) {
@@ -837,6 +866,20 @@ function start() {
 	}
 	(scrollContainer ?? window).addEventListener('scroll', scheduleViewport, { passive: true });
 	window.addEventListener('resize', scheduleViewport, { passive: true });
+	if (pendingHistoryAnchorSeeded) {
+		pendingHistoryAnchorSeeded = false;
+		const curScrollTop = scrollContainer != null ? scrollContainer.scrollTop : window.scrollY;
+		if (curScrollTop <= 0 && viewport.value.top > 0) {
+			if (frame == null) {
+				frame = window.requestAnimationFrame(() => {
+					frame = null;
+					scrollDirty = false;
+					updateViewport();
+				});
+			}
+			return;
+		}
+	}
 	updateViewport();
 }
 

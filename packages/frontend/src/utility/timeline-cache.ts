@@ -8,12 +8,13 @@ import type { ComputedRef, Ref, ShallowRef, WatchStopHandle } from 'vue';
 import type * as Misskey from 'misskey-js';
 import type { BasicTimelineType } from '@/timelines.js';
 import { isBasicTimeline } from '@/timelines.js';
-import { mergeLiveNoteCapture } from '@/composables/use-note-capture.js';
+import { applyNoteStreamEditPatch, mergeLiveNoteCapture } from '@/composables/use-note-capture.js';
 import type { IPaginator, MisskeyEntity } from '@/utility/paginator.js';
 import { Paginator } from '@/utility/paginator.js';
 import { useStream } from '@/stream.js';
 import { isDirectMessageNote } from '@/utility/unified-chat.js';
 import { globalEvents } from '@/events.js';
+import type { NoteStreamUpdatedPayload } from '@/events.js';
 import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
@@ -31,8 +32,11 @@ import {
 	buildTimelineSnapshotAccountScope,
 	canUseTimelineSnapshotStorage,
 	captureTimelineSnapshotScope,
+	deleteRawServerNoteBaseline,
 	deleteTimelineSnapshotKey,
 	isEligibleTimelineSnapshotFeed,
+	isRecoverableTimelineOfflineFallbackError,
+	isTimelineDisabledErrorCode,
 	isTimelineSnapshotScopeCurrent,
 	purgeAccountTimelineSnapshots,
 	readTimelineSnapshot,
@@ -87,6 +91,7 @@ const BACKGROUND_POLL_MULTIPLIER = 2;
 const BACKGROUND_PREPEND_DELAY_MS = 120;
 
 export type TimelineStreamLike = {
+	readonly state?: 'initializing' | 'reconnecting' | 'connected';
 	useChannel: <C extends keyof Misskey.Channels>(
 		channel: C,
 		params?: Misskey.Channels[C]['params'],
@@ -338,7 +343,47 @@ export class TimelineCacheEntry {
 		this.scheduleSnapshotPersist();
 	}
 
-	private scheduleSnapshotPersist(itemsOverride?: readonly Misskey.entities.Note[], canFetchOlderOverride?: boolean, rawOldestOverride?: string | null): void {
+	public containsNoteId(noteId: string): boolean {
+		const matchesNote = (node: Misskey.entities.Note | null | undefined, depth = 0): boolean => {
+			if (!node) return false;
+			if (node.id === noteId || node.renoteId === noteId) return true;
+			if (depth >= 2) return false;
+			return matchesNote(node.renote, depth + 1) || matchesNote(node.reply, depth + 1);
+		};
+		for (const item of this.paginator.items.value) {
+			if (matchesNote(item, 0)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public persistSnapshotAfterMutation(mutated: boolean): void {
+		if (!canUseTimelineSnapshotStorage()) return;
+		const accountId = $i?.id ?? null;
+		if (!isEligibleTimelineSnapshotFeed(this.src, accountId !== null)) return;
+		if (this.paginator.error.value) return;
+		const scope = this.loadedSnapshotScope;
+		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
+		if (!mutated && this.paginator.items.value.length > 0) return;
+		if (this.paginator.hasStagedGapPage?.() || this.paginator.queuedAheadItemsCount.value > 0) {
+			void deleteTimelineSnapshotKey({
+				scope,
+				feedKey: this.src,
+				filterSig: this.filterSignature,
+				isSigningOut,
+			});
+			return;
+		}
+		this.scheduleSnapshotPersist(undefined, undefined, undefined, true);
+	}
+
+	private scheduleSnapshotPersist(
+		itemsOverride?: readonly Misskey.entities.Note[],
+		canFetchOlderOverride?: boolean,
+		rawOldestOverride?: string | null,
+		allowInactive = false,
+	): void {
 		if (!canUseTimelineSnapshotStorage()) return;
 		const accountId = $i?.id ?? null;
 		if (!isEligibleTimelineSnapshotFeed(this.src, accountId !== null)) return;
@@ -356,7 +401,7 @@ export class TimelineCacheEntry {
 			return;
 		}
 		if (itemsOverride === undefined && (this.paginator.hasStagedGapPage?.() || this.paginator.queuedAheadItemsCount.value > 0)) return;
-		if (!this.isActive.value) return;
+		if (!allowInactive && !this.isActive.value) return;
 		const mfmAsts = collectClassicMfmAstEntriesForNotes(items);
 		scheduleTimelineSnapshotSave({
 			scope,
@@ -374,6 +419,35 @@ export class TimelineCacheEntry {
 		return this.initPromise != null;
 	}
 
+	public onStreamConnected(): void {
+		this.maybeBridgeBootPrefetch();
+	}
+
+	private maybeBridgeBootPrefetch(): void {
+		if (this.disposed || !this.initialized.value || this.paginator.error.value) return;
+		if (!this.deps.isRealtimeMode() || this.channelConn == null) return;
+		const stream = this.deps.getStream();
+		if (stream.state !== undefined && stream.state !== 'connected') return;
+		const bridge = this.paginator.claimBootPrefetchCatchUp?.() ?? null;
+		if (!bridge) return;
+		if (bridge.kind === 'empty') {
+			const generation = this.filterGeneration;
+			const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
+			void this.paginator.softReload({ preserveLiveItems: true }).then((committed) => {
+				if (this.disposed || generation !== this.filterGeneration || committed === false) return;
+				this.lastSyncedAt = this.deps.now();
+				this.initialized.value = !this.paginator.error.value;
+				if (this.initialized.value && isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)) {
+					recordRawServerNotesForSnapshot(fetchScope.accountScope, this.paginator.items.value);
+					this.loadedSnapshotScope = fetchScope;
+					this.scheduleSnapshotPersist();
+				}
+			});
+			return;
+		}
+		void this.syncNewer();
+	}
+
 	private runSnapshotHydrationAndCatchUp(
 		scope: TimelineSnapshotScope,
 		snapshot: NonNullable<Awaited<ReturnType<typeof readTimelineSnapshot>>>,
@@ -385,25 +459,46 @@ export class TimelineCacheEntry {
 			rawOldestCursor: snapshot.rawOldestCursor,
 		});
 		this.loadedSnapshotScope = null;
-		this.needsSnapshotAuthCatchUp = false;
+		this.needsSnapshotAuthCatchUp = true;
 		this.initialized.value = true;
 		this.needsRefresh = false;
 		this.lastSyncedAt = this.deps.now();
 		return this.paginator.catchUpFromSnapshot!({
 			atTopAtCommit: () => !this.shouldQueueIncoming(),
 			onAuthError: () => {
+				this.needsSnapshotAuthCatchUp = false;
+				this.needsRefresh = false;
 				this.loadedSnapshotScope = null;
 				this.initialized.value = false;
 				void purgeAccountTimelineSnapshots(host, scope.accountId);
 			},
+			onFeedDenied: () => {
+				this.needsSnapshotAuthCatchUp = false;
+				this.needsRefresh = false;
+				this.loadedSnapshotScope = null;
+				this.initialized.value = false;
+				void deleteTimelineSnapshotKey({
+					scope,
+					feedKey: this.src,
+					filterSig: this.filterSignature,
+					isSigningOut,
+				});
+			},
 			onReconciled: (items, canFetchOlder, rawOldestCursor) => {
 				if (this.disposed || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
+				this.needsSnapshotAuthCatchUp = false;
+				this.needsRefresh = false;
 				recordRawServerNotesForSnapshot(scope.accountScope, items);
 				this.loadedSnapshotScope = scope;
 				this.lastSyncedAt = this.deps.now();
 				this.scheduleSnapshotPersist(items, canFetchOlder, rawOldestCursor);
 			},
-		}).then(() => undefined);
+		}).then((ok) => {
+			if (this.disposed) return;
+			if (!ok && this.initialized.value && this.needsSnapshotAuthCatchUp) {
+				this.needsRefresh = true;
+			}
+		});
 	}
 
 	public ensureInitialized(options?: { background?: boolean }): Promise<void> {
@@ -510,16 +605,28 @@ export class TimelineCacheEntry {
 						} else {
 							this.loadedSnapshotScope = null;
 						}
+						this.maybeBridgeBootPrefetch();
 					} else {
 						this.loadedSnapshotScope = null;
 						const errStatus = this.paginator.lastErrorHttpStatus ?? null;
-						if (errStatus === 401 || errStatus === 403) {
+						const errCode = this.paginator.lastErrorCode ?? null;
+						if (isTimelineDisabledErrorCode(errCode)) {
+							this.needsSnapshotAuthCatchUp = false;
+							this.initialized.value = false;
+							void deleteTimelineSnapshotKey({
+								scope: fetchScope,
+								feedKey: this.src,
+								filterSig,
+								isSigningOut,
+							});
+						} else if (errStatus === 401 || errStatus === 403) {
 							this.needsSnapshotAuthCatchUp = false;
 							this.initialized.value = false;
 							void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
 						} else if (
 							isColdStartInitial
 							&& canUseSnapshotStorage
+							&& isRecoverableTimelineOfflineFallbackError(errStatus, errCode)
 							&& this.filterSignature === filterSig
 							&& isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)
 						) {
@@ -601,12 +708,23 @@ export class TimelineCacheEntry {
 				} else {
 					this.loadedSnapshotScope = null;
 					const errStatus = this.paginator.lastErrorHttpStatus ?? null;
-					if (errStatus === 401 || errStatus === 403) {
+					const errCode = this.paginator.lastErrorCode ?? null;
+					if (isTimelineDisabledErrorCode(errCode)) {
+						this.needsSnapshotAuthCatchUp = false;
+						this.initialized.value = false;
+						void deleteTimelineSnapshotKey({
+							scope,
+							feedKey: this.src,
+							filterSig,
+							isSigningOut,
+						});
+					} else if (errStatus === 401 || errStatus === 403) {
 						this.needsSnapshotAuthCatchUp = false;
 						this.initialized.value = false;
 						void purgeAccountTimelineSnapshots(host, scope.accountId);
 					}
 				}
+				this.maybeBridgeBootPrefetch();
 			} finally {
 				releaseHold();
 				if (!this.disposed && this.isActive.value) {
@@ -637,15 +755,30 @@ export class TimelineCacheEntry {
 		}
 		if (this.needsRefresh) return this.softRefresh();
 		const generation = this.filterGeneration;
+		const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
 		return this.paginator.fetchNewer({
 			catchUp: true,
 			toQueue: () => this.shouldQueueIncoming(),
 			trim: true,
 		}).then(() => {
-			if (!this.disposed && generation === this.filterGeneration) {
-				this.lastSyncedAt = this.deps.now();
-				this.scheduleSnapshotPersist();
+			if (this.disposed || generation !== this.filterGeneration) return;
+			if (this.paginator.error.value) {
+				if (isTimelineDisabledErrorCode(this.paginator.lastErrorCode)) {
+					this.needsSnapshotAuthCatchUp = false;
+					this.needsRefresh = false;
+					this.loadedSnapshotScope = null;
+					this.initialized.value = false;
+					void deleteTimelineSnapshotKey({
+						scope: fetchScope,
+						feedKey: this.src,
+						filterSig: this.filterSignature,
+						isSigningOut,
+					});
+				}
+				return;
 			}
+			this.lastSyncedAt = this.deps.now();
+			this.scheduleSnapshotPersist();
 		});
 	}
 
@@ -663,9 +796,22 @@ export class TimelineCacheEntry {
 				atTopAtCommit: () => !this.shouldQueueIncoming(),
 				onAuthError: () => {
 					this.needsSnapshotAuthCatchUp = false;
+					this.needsRefresh = false;
 					this.loadedSnapshotScope = null;
 					this.initialized.value = false;
 					void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
+				},
+				onFeedDenied: () => {
+					this.needsSnapshotAuthCatchUp = false;
+					this.needsRefresh = false;
+					this.loadedSnapshotScope = null;
+					this.initialized.value = false;
+					void deleteTimelineSnapshotKey({
+						scope: fetchScope,
+						feedKey: this.src,
+						filterSig: this.filterSignature,
+						isSigningOut,
+					});
 				},
 				onReconciled: (items, canFetchOlder, rawOldestCursor) => {
 					if (this.disposed || generation !== this.filterGeneration || !isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)) return;
@@ -688,10 +834,26 @@ export class TimelineCacheEntry {
 				}
 			});
 		}
-		return this.paginator.softReload(options).then((committed) => {
+		return this.paginator.softReload({
+			...options,
+			onFeedDenied: () => {
+				this.needsSnapshotAuthCatchUp = false;
+				this.needsRefresh = false;
+				this.loadedSnapshotScope = null;
+				this.initialized.value = false;
+				void deleteTimelineSnapshotKey({
+					scope: fetchScope,
+					feedKey: this.src,
+					filterSig: this.filterSignature,
+					isSigningOut,
+				});
+			},
+		}).then((committed) => {
 			if (this.disposed || generation !== this.filterGeneration) return;
 			if (committed === false) {
-				this.needsRefresh = true;
+				if (!this.paginator.error.value) {
+					this.needsRefresh = true;
+				}
 				this.loadedSnapshotScope = null;
 				return;
 			}
@@ -803,6 +965,7 @@ export class TimelineCacheEntry {
 			this.clearIdleDisconnectTimer();
 			if (this.channelConn == null) {
 				this.connectChannel();
+				this.maybeBridgeBootPrefetch();
 			}
 		} else {
 			this.clearIdleDisconnectTimer();
@@ -1017,7 +1180,7 @@ export class TimelineCachePool {
 	private unwatchRealtime: WatchStopHandle | null = null;
 	private onVisibilityBound: (() => void) | null = null;
 	private onNoteUpdatedBound: ((note: Misskey.entities.Note) => void) | null = null;
-	private onNoteStreamUpdatedBound: ((payload: { id: string; hasFiles: boolean; visibility?: Misskey.entities.Note['visibility'] }) => void) | null = null;
+	private onNoteStreamUpdatedBound: ((payload: NoteStreamUpdatedPayload) => void) | null = null;
 	private onNoteDeletedBound: ((noteId: string) => void) | null = null;
 	private onNotePostedBound: (() => void) | null = null;
 	private onStreamDisconnectedBound: (() => void) | null = null;
@@ -1052,24 +1215,53 @@ export class TimelineCachePool {
 		const isPublicOnlySrc = (src: TimelineCacheSrc) => src === 'local' || src === 'global';
 		this.onNoteUpdatedBound = (note) => {
 			const hasFiles = (note.files?.length ?? 0) > 0 || (note.fileIds?.length ?? 0) > 0;
+			const currentAccountScope = buildTimelineSnapshotAccountScope(host, $i?.id ?? null);
+			recordRawServerNotesForSnapshot(currentAccountScope, [note]);
 			for (const entry of this.entries.values()) {
-				if ((this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) || (isPublicOnlySrc(entry.src) && note.visibility != null && note.visibility !== 'public')) {
-					entry.paginator.removeItem(note.id);
+				const hadNote = entry.containsNoteId(note.id);
+				let mutated = false;
+				if (isPublicOnlySrc(entry.src) && note.visibility != null && note.visibility !== 'public') {
+					mutated = Boolean(entry.paginator.removeItem(note.id)) || hadNote;
+				} else if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
+					const removedTop = entry.paginator.removeTopLevelOrPureRenote
+						? entry.paginator.removeTopLevelOrPureRenote(note.id)
+						: Boolean(entry.paginator.removeItem(note.id));
+					const updatedNested = Boolean(entry.paginator.updateItem(note.id, () => note));
+					mutated = removedTop || updatedNested || hadNote;
 				} else {
-					entry.paginator.updateItem(note.id, () => note);
+					mutated = Boolean(entry.paginator.updateItem(note.id, () => note)) || hadNote;
 				}
+				entry.persistSnapshotAfterMutation(mutated);
 			}
 		};
-		this.onNoteStreamUpdatedBound = ({ id, hasFiles, visibility }) => {
+		this.onNoteStreamUpdatedBound = (payload) => {
+			const { id, hasFiles, visibility } = payload;
 			for (const entry of this.entries.values()) {
-				if ((this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) || (isPublicOnlySrc(entry.src) && visibility != null && visibility !== 'public')) {
-					entry.paginator.removeItem(id);
+				const hadNote = entry.containsNoteId(id);
+				let mutated = false;
+				if (isPublicOnlySrc(entry.src) && visibility != null && visibility !== 'public') {
+					mutated = Boolean(entry.paginator.removeItem(id)) || hadNote;
+				} else if (this.resolveFilterFor(entry.src).onlyFiles && !hasFiles) {
+					const removedTop = entry.paginator.removeTopLevelOrPureRenote
+						? entry.paginator.removeTopLevelOrPureRenote(id)
+						: Boolean(entry.paginator.removeItem(id));
+					const updatedNested = payload.updatedAt != null
+						? Boolean(entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload)))
+						: false;
+					mutated = removedTop || updatedNested || hadNote;
+				} else if (payload.updatedAt != null) {
+					mutated = Boolean(entry.paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload))) || hadNote;
 				}
+				entry.persistSnapshotAfterMutation(mutated);
 			}
 		};
 		this.onNoteDeletedBound = (noteId) => {
+			const currentAccountScope = buildTimelineSnapshotAccountScope(host, $i?.id ?? null);
+			deleteRawServerNoteBaseline(currentAccountScope, noteId);
 			for (const entry of this.entries.values()) {
-				entry.paginator.removeItem(noteId);
+				const hadNote = entry.containsNoteId(noteId);
+				const mutated = Boolean(entry.paginator.removeItem(noteId)) || hadNote;
+				entry.persistSnapshotAfterMutation(mutated);
 			}
 		};
 		this.onNotePostedBound = () => {
@@ -1133,6 +1325,9 @@ export class TimelineCachePool {
 			this.wasDisconnected = true;
 		};
 		this.onStreamConnectedBound = () => {
+			for (const entry of this.entries.values()) {
+				entry.onStreamConnected();
+			}
 			if (!this.wasDisconnected) return;
 			this.wasDisconnected = false;
 			this.syncStaleEntries(true);

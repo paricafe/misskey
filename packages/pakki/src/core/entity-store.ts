@@ -28,7 +28,7 @@ export type PakkiStoredUser = Misskey.entities.UserLite | Misskey.entities.UserD
 export type PakkiNoteUpdatedEvent =
 	| { id: string; type: 'reacted'; body: { reaction: string; emoji?: { name: string; url: string } | null; userId: string } }
 	| { id: string; type: 'unreacted'; body: { reaction: string; userId: string } }
-	| { id: string; type: 'deleted'; body: { deletedAt?: string } }
+	| { id: string; type: 'deleted'; body: { deletedAt?: string; retracted?: boolean } }
 	| { id: string; type: 'pollVoted'; body: { choice: number; userId: string } }
 	| {
 		id: string;
@@ -51,6 +51,7 @@ const notesById = new Map<string, Misskey.entities.Note>();
 const rawServerNotesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
 const deletedNoteIds = new Set<string>();
+const retractedNoteIds = new Set<string>();
 const channelMutedById = new Map<string, boolean>();
 let entityStoreGeneration = 0;
 
@@ -196,7 +197,7 @@ export function isPakkiTimelineItemDeleted(item: Misskey.entities.Note, deleted 
 
 export function visiblePakkiNote(note: Misskey.entities.Note): Misskey.entities.Note | null {
 	if (!note?.id || typeof note.id !== 'string') return null;
-	if (deletedNoteIds.size === 0) return note;
+	if (deletedNoteIds.size === 0 && retractedNoteIds.size === 0) return note;
 	if (isPakkiTimelineItemDeleted(note)) return null;
 	const reply = note.reply && visiblePakkiNote(note.reply);
 	const renote = note.renote && visiblePakkiNote(note.renote);
@@ -204,7 +205,7 @@ export function visiblePakkiNote(note: Misskey.entities.Note): Misskey.entities.
 }
 
 export function visiblePageItems<T extends { id: string }>(items: T[]): T[] {
-	if (deletedNoteIds.size === 0) return items;
+	if (deletedNoteIds.size === 0 && retractedNoteIds.size === 0) return items;
 	const result: T[] = [];
 	for (const item of items) {
 		if (isMisskeyNoteEntity(item)) {
@@ -309,13 +310,47 @@ export function ingestPakkiNotes(notes: readonly (Misskey.entities.Note | null |
 }
 
 export function getPakkiNote(noteId: string | null | undefined): Misskey.entities.Note | undefined {
-	if (!noteId || deletedNoteIds.has(noteId)) return undefined;
+	if (!noteId || isPakkiNoteDeleted(noteId)) return undefined;
 	return notesById.get(noteId);
 }
 
 export function getPakkiRawServerNote(noteId: string | null | undefined): Misskey.entities.Note | undefined {
-	if (!noteId || deletedNoteIds.has(noteId)) return undefined;
+	if (!noteId || isPakkiNoteDeleted(noteId)) return undefined;
 	return rawServerNotesById.get(noteId);
+}
+
+export function getPakkiHydratedRawServerNote(
+	note: Misskey.entities.Note | null | undefined,
+	depth = 0,
+): Misskey.entities.Note | null {
+	if (!note?.id || isPakkiTimelineItemDeleted(note)) return null;
+	const base = rawServerNotesById.get(note.id) ?? note;
+	if (isPakkiTimelineItemDeleted(base)) return null;
+	if (depth >= 2) return base;
+	let nextReply = base.reply;
+	let nextRenote = base.renote;
+	let changed = false;
+	if (base.reply != null) {
+		const hydratedReply = getPakkiHydratedRawServerNote(base.reply, depth + 1);
+		if (hydratedReply !== base.reply) {
+			nextReply = hydratedReply;
+			changed = true;
+		}
+	}
+	if (base.renote != null) {
+		const hydratedRenote = getPakkiHydratedRawServerNote(base.renote, depth + 1);
+		const normalizedRenote = hydratedRenote ?? undefined;
+		if (normalizedRenote !== base.renote) {
+			nextRenote = normalizedRenote;
+			changed = true;
+		}
+	}
+	if (!changed) return base;
+	return {
+		...base,
+		...(base.reply !== undefined ? { reply: nextReply } : {}),
+		...(base.renote !== undefined ? { renote: nextRenote } : {}),
+	};
 }
 
 export function getPakkiUser(userId: string | null | undefined): PakkiStoredUser | undefined {
@@ -357,14 +392,22 @@ export function findPakkiUserByAcct(acct: string): PakkiStoredUser | undefined {
 }
 
 export function isPakkiNoteDeleted(noteId: string): boolean {
+	return deletedNoteIds.has(noteId) || retractedNoteIds.has(noteId);
+}
+
+export function isPakkiNotePermanentlyDeleted(noteId: string): boolean {
 	return deletedNoteIds.has(noteId);
+}
+
+export function clearPakkiNoteRetracted(noteId: string): void {
+	retractedNoteIds.delete(noteId);
 }
 
 export function patchPakkiNote(
 	noteId: string,
 	updater: ((prev: Misskey.entities.Note) => Misskey.entities.Note) | Partial<Misskey.entities.Note>,
 ): Misskey.entities.Note | null {
-	if (deletedNoteIds.has(noteId)) return null;
+	if (isPakkiNoteDeleted(noteId)) return null;
 	const prev = notesById.get(noteId);
 	if (!prev) return null;
 	if (typeof updater !== 'function' && !hasEntityChanges(prev as unknown as Record<string, unknown>, updater as unknown as Record<string, unknown>)) {
@@ -381,12 +424,31 @@ export function patchPakkiNote(
 
 export function markPakkiNoteDeleted(noteId: string): void {
 	dropPakkiNoteReactionOutboxTarget(noteId);
+	retractedNoteIds.delete(noteId);
 	deletedNoteIds.delete(noteId);
 	deletedNoteIds.add(noteId);
 	while (deletedNoteIds.size > PAKKI_MAX_DELETED_NOTE_IDS) {
 		const oldest = deletedNoteIds.values().next().value;
 		if (oldest === undefined) break;
 		deletedNoteIds.delete(oldest);
+	}
+	notesById.delete(noteId);
+	rawServerNotesById.delete(noteId);
+	notifyNote(noteId);
+	for (const fn of [...noteDeletedListeners]) {
+		fn(noteId);
+	}
+}
+
+export function markPakkiNoteRetracted(noteId: string): void {
+	if (deletedNoteIds.has(noteId)) return;
+	dropPakkiNoteReactionOutboxTarget(noteId);
+	retractedNoteIds.delete(noteId);
+	retractedNoteIds.add(noteId);
+	while (retractedNoteIds.size > PAKKI_MAX_DELETED_NOTE_IDS) {
+		const oldest = retractedNoteIds.values().next().value;
+		if (oldest === undefined) break;
+		retractedNoteIds.delete(oldest);
 	}
 	notesById.delete(noteId);
 	rawServerNotesById.delete(noteId);
@@ -444,10 +506,10 @@ export function usePakkiNote(
 		(cb) => (noteId ? subscribePakkiNote(noteId, cb) : () => {}),
 		() => {
 			if (!noteId) return fallback;
-			if (deletedNoteIds.has(noteId)) return undefined;
+			if (isPakkiNoteDeleted(noteId)) return undefined;
 			return notesById.get(noteId) ?? fallback;
 		},
-		() => (noteId && !deletedNoteIds.has(noteId) ? (notesById.get(noteId) ?? fallback) : fallback),
+		() => (noteId && !isPakkiNoteDeleted(noteId) ? (notesById.get(noteId) ?? fallback) : fallback),
 	);
 }
 
@@ -494,6 +556,7 @@ export function getPakkiTimelineCacheVersion(): number {
 }
 
 export function invalidatePakkiTimelineCache(): void {
+	retractedNoteIds.clear();
 	timelineCacheVersion++;
 	for (const purge of [...timelineCachePurgeHandlers]) {
 		purge();
@@ -525,6 +588,16 @@ export function mergePakkiEditedNotePoll(
 }
 
 export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {
+	const notifyEventListeners = () => {
+		const scoped = noteEventListenersById.get(event.id);
+		if (scoped) {
+			for (const fn of [...scoped]) fn(event);
+		}
+		if (anyNoteEventListeners.size > 0) {
+			for (const fn of [...anyNoteEventListeners]) fn(event);
+		}
+	};
+
 	if (
 		(event.type === 'reacted' || event.type === 'unreacted')
 		&& Boolean(myUserId)
@@ -535,85 +608,102 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 			return;
 		}
 	}
+	if (event.type === 'deleted') {
+		if (event.body?.retracted === true) {
+			markPakkiNoteRetracted(event.id);
+		} else {
+			markPakkiNoteDeleted(event.id);
+		}
+		notifyEventListeners();
+		return;
+	}
 	const prev = getPakkiNote(event.id);
 	if (event.type === 'updated') {
 		if (prev?.updatedAt != null && event.body.updatedAt < prev.updatedAt) {
 			return;
 		}
-		if (prev) {
-			patchPakkiNote(event.id, (current) => {
-				if (current.updatedAt != null && event.body.updatedAt < current.updatedAt) {
-					return current;
-				}
-				return {
-					...current,
-					cw: event.body.cw ?? null,
-					text: event.body.text === '' ? null : event.body.text,
-					updatedAt: event.body.updatedAt,
-					...(event.body.visibility != null ? { visibility: event.body.visibility } : {}),
-					tags: event.body.tags,
-					emojis: event.body.emojis,
-					fileIds: event.body.fileIds,
-					files: event.body.files,
-					...(event.body.poll != null ? {
-						poll: mergePakkiEditedNotePoll(current.poll, event.body.poll, event.body.pollVotesReset),
-					} : {}),
-				};
-			});
+		const applyEditedFields = (current: Misskey.entities.Note): Misskey.entities.Note => {
+			if (current.updatedAt != null && event.body.updatedAt < current.updatedAt) {
+				return current;
+			}
+			return {
+				...current,
+				cw: event.body.cw ?? null,
+				text: event.body.text === '' ? null : event.body.text,
+				updatedAt: event.body.updatedAt,
+				...(event.body.visibility != null ? { visibility: event.body.visibility } : {}),
+				tags: event.body.tags,
+				emojis: event.body.emojis,
+				fileIds: event.body.fileIds,
+				files: event.body.files,
+				...(event.body.poll != null ? {
+					poll: mergePakkiEditedNotePoll(current.poll, event.body.poll, event.body.pollVotesReset),
+				} : {}),
+			};
+		};
+		const rawPrev = rawServerNotesById.get(event.id);
+		if (rawPrev && !isPakkiNoteDeleted(event.id)) {
+			const rawNext = applyEditedFields(rawPrev);
+			if (rawNext !== rawPrev) {
+				touchMapEntry(rawServerNotesById, event.id, rawNext);
+			}
 		}
-	}
-	const scoped = noteEventListenersById.get(event.id);
-	if (scoped) {
-		for (const fn of [...scoped]) fn(event);
-	}
-	if (anyNoteEventListeners.size > 0) {
-		for (const fn of [...anyNoteEventListeners]) fn(event);
-	}
-	if (event.type === 'deleted') {
-		markPakkiNoteDeleted(event.id);
+		if (prev) {
+			patchPakkiNote(event.id, applyEditedFields);
+		}
+		notifyEventListeners();
 		return;
 	}
 
-	if (!prev || event.type === 'updated') return;
-
 	if (event.type === 'reacted' || event.type === 'unreacted') {
-		const rawPrev = rawServerNotesById.get(event.id);
-		if (rawPrev) {
-			touchMapEntry(rawServerNotesById, event.id, updateNoteReaction(rawPrev, {
+		if (prev) {
+			const rawPrev = rawServerNotesById.get(event.id);
+			if (rawPrev) {
+				touchMapEntry(rawServerNotesById, event.id, updateNoteReaction(rawPrev, {
+					...event.body,
+					remove: event.type === 'unreacted',
+					own: !!myUserId && event.body.userId === myUserId,
+				}));
+			}
+			patchPakkiNote(event.id, (current) => updateNoteReaction(current, {
 				...event.body,
 				remove: event.type === 'unreacted',
 				own: !!myUserId && event.body.userId === myUserId,
 			}));
 		}
-		patchPakkiNote(event.id, (current) => updateNoteReaction(current, {
-			...event.body,
-			remove: event.type === 'unreacted',
-			own: !!myUserId && event.body.userId === myUserId,
-		}));
+		notifyEventListeners();
 		return;
 	}
 
-	if (event.type === 'pollVoted' && prev.poll) {
-		const choiceIdx = event.body.choice;
-		patchPakkiNote(event.id, (current) => {
-			if (!current.poll) return current;
-			const nextChoices = current.poll.choices.map((c, idx) => (
-				idx !== choiceIdx
-					? c
-					: {
-						...c,
-						votes: c.votes + 1,
-						isVoted: myUserId && event.body.userId === myUserId ? true : c.isVoted,
-					}
-			));
-			return {
-				...current,
-				poll: {
-					...current.poll,
-					choices: nextChoices,
-				},
+	if (event.type === 'pollVoted') {
+		if (prev?.poll) {
+			const choiceIdx = event.body.choice;
+			const applyVote = (current: Misskey.entities.Note): Misskey.entities.Note => {
+				if (!current.poll || choiceIdx < 0 || choiceIdx >= current.poll.choices.length) return current;
+				const nextChoices = current.poll.choices.map((c, idx) => (
+					idx !== choiceIdx
+						? c
+						: {
+							...c,
+							votes: c.votes + 1,
+							isVoted: myUserId && event.body.userId === myUserId ? true : c.isVoted,
+						}
+				));
+				return {
+					...current,
+					poll: {
+						...current.poll,
+						choices: nextChoices,
+					},
+				};
 			};
-		});
+			const rawPrev = rawServerNotesById.get(event.id);
+			if (rawPrev?.poll && !isPakkiNoteDeleted(event.id)) {
+				touchMapEntry(rawServerNotesById, event.id, applyVote(rawPrev));
+			}
+			patchPakkiNote(event.id, applyVote);
+		}
+		notifyEventListeners();
 	}
 }
 
@@ -624,6 +714,7 @@ export function clearPakkiEntityStore(): void {
 	ingestedNotes = new WeakSet();
 	usersById.clear();
 	deletedNoteIds.clear();
+	retractedNoteIds.clear();
 	channelMutedById.clear();
 	clearPakkiReactionLocks();
 	resetPakkiNoteReactionOutbox();

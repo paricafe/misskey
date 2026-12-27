@@ -147,6 +147,10 @@ export function pruneClassicHistoryFromNavIdx(minNavIdx: number): void {
 	}
 }
 
+export function peekClassicHistoryScroll(key: string): ClassicHistoryScrollEntry | undefined {
+	return store.get(key);
+}
+
 export function getClassicHistoryScroll(key: string): ClassicHistoryScrollEntry | undefined {
 	const found = store.get(key);
 	if (!found) return undefined;

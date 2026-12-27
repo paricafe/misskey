@@ -10,6 +10,7 @@ import { hasMfmCached, seedSpeculativeMfmAstBatch, warmMfmCached } from '@@/js/m
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import {
 	TIMELINE_SNAPSHOT_CATCHUP_LIMIT,
+	isTimelineDisabledErrorCode,
 	reconcileTimelineSnapshotCatchUp,
 } from '@@/js/timeline-snapshot-cache.js';
 import type { StagedGapPage } from '@@/js/timeline-snapshot-cache.js';
@@ -192,6 +193,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	canSearch: boolean;
 	error: Ref<boolean>;
 	lastErrorHttpStatus?: number | null;
+	lastErrorCode?: string | null;
 	fetchOlderFailed: Ref<boolean>;
 	fetchNewerFailed?: Ref<boolean>;
 	computedParams: ComputedRef<Misskey.Endpoints[PaginatorCompatibleEndpointPaths]['req'] | null | undefined> | null;
@@ -209,6 +211,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 		silent?: boolean;
 		preserveLiveItems?: boolean;
 		onAuthError?: (status: 401 | 403) => void;
+		onFeedDenied?: (code: string) => void;
 	}): Promise<boolean | void>;
 	fetchOlder(): Promise<void>;
 	fetchNewer(options?: FetchNewerOptions): Promise<void>;
@@ -218,8 +221,9 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	prepend(item: _T): void;
 	enqueue(item: _T): void;
 	releaseQueue(): void;
-	removeItem(id: string): void;
-	updateItem(id: string, updater: (item: _T) => _T): void;
+	removeItem(id: string): boolean | void;
+	removeTopLevelOrPureRenote?(id: string): boolean;
+	updateItem(id: string, updater: (item: _T) => _T): boolean | void;
 	cancelPending?(): void;
 	clear?(): void;
 	dispose?(): void;
@@ -231,10 +235,12 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	restoreHistorySnapshot?(snapshot: ClassicHistoryPaginatorSnapshot): boolean;
 	resetForFreshHistoryEntry?(): Promise<void>;
 	hasStagedGapPage?(): boolean;
+	claimBootPrefetchCatchUp?(): { kind: 'since'; sinceId: string } | { kind: 'empty' } | null;
 	hydrateFromSnapshot?(notes: _T[], options: { canFetchOlder: boolean; rawOldestCursor: string | null }): void;
 	catchUpFromSnapshot?(options: {
 		atTopAtCommit: () => boolean;
 		onAuthError?: (status: 401 | 403) => void;
+		onFeedDenied?: (code: string) => void;
 		onReconciled?: (items: _T[], canFetchOlder: boolean, rawOldestCursor: string | null) => void;
 		onStagedGapReleased?: (items: _T[], canFetchOlder: boolean, rawOldestCursor: string | null) => void;
 	}): Promise<boolean>;
@@ -258,6 +264,7 @@ export class Paginator<
 	public canSearch = false;
 	public error = ref(false);
 	public lastErrorHttpStatus: number | null = null;
+	public lastErrorCode: string | null = null;
 	public fetchOlderFailed = ref(false);
 	public fetchNewerFailed = ref(false);
 	private endpoint: Endpoint;
@@ -300,6 +307,8 @@ export class Paginator<
 	private hydratedIds: Set<string> | null = null;
 	private lastCommittedGeneration = -1;
 	private onStagedGapReleased: ((items: T[], canFetchOlder: boolean, rawOldestCursor: string | null) => void) | null = null;
+	private consumedBootPrefetchNewestId: string | null = null;
+	private consumedEmptyBootPrefetch = false;
 
 	public order: Ref<'newest' | 'oldest'>;
 
@@ -670,6 +679,8 @@ export class Paginator<
 		this.hydratedCeilingId = null;
 		this.hydratedIds = null;
 		this.retrySinceId = undefined;
+		this.consumedBootPrefetchNewestId = null;
+		this.consumedEmptyBootPrefetch = false;
 		const generation = ++this.requestGeneration;
 		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
@@ -689,6 +700,7 @@ export class Paginator<
 		this.canFetchOlder.value = false;
 		this.canFetchNewer.value = false;
 		this.lastErrorHttpStatus = null;
+		this.lastErrorCode = null;
 		this.fetching.value = true;
 
 		const data = this.buildInitialRequestData();
@@ -716,7 +728,11 @@ export class Paginator<
 				const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
 					? (err as { httpStatus?: unknown }).httpStatus
 					: undefined;
+				const errCode = err && typeof err === 'object' && 'code' in err
+					? (err as { code?: unknown }).code
+					: undefined;
 				this.lastErrorHttpStatus = typeof httpStatus === 'number' ? httpStatus : null;
+				this.lastErrorCode = typeof errCode === 'string' ? errCode : null;
 			}
 			return null;
 		})) as T[] | null;
@@ -727,6 +743,14 @@ export class Paginator<
 			this.error.value = true;
 			this.fetching.value = false;
 			return;
+		}
+
+		if (prefetched != null && !this.offsetMode && this.initialDirection === 'older' && this.order.value === 'newest') {
+			if (apiRes.length > 0) {
+				this.consumedBootPrefetchNewestId = apiRes.reduce((max, item) => (item.id > max ? item.id : max), apiRes[0]!.id);
+			} else {
+				this.consumedEmptyBootPrefetch = true;
+			}
 		}
 
 		if ((this.initialId || this.initialDate) && this.initialDirection === 'newer') {
@@ -753,8 +777,26 @@ export class Paginator<
 
 		this.lastCommittedGeneration = generation;
 		this.lastErrorHttpStatus = null;
+		this.lastErrorCode = null;
 		this.error.value = false;
 		this.fetching.value = false;
+	}
+
+	public claimBootPrefetchCatchUp(): { kind: 'since'; sinceId: string } | { kind: 'empty' } | null {
+		if (this.consumedBootPrefetchNewestId != null) {
+			const sinceId = this.consumedBootPrefetchNewestId;
+			this.consumedBootPrefetchNewestId = null;
+			this.consumedEmptyBootPrefetch = false;
+			if (this.retrySinceId == null || sinceId < this.retrySinceId) {
+				this.retrySinceId = sinceId;
+			}
+			return { kind: 'since', sinceId };
+		}
+		if (this.consumedEmptyBootPrefetch) {
+			this.consumedEmptyBootPrefetch = false;
+			return { kind: 'empty' };
+		}
+		return null;
 	}
 
 	public reload(): Promise<void> {
@@ -767,6 +809,7 @@ export class Paginator<
 		silent?: boolean;
 		preserveLiveItems?: boolean;
 		onAuthError?: (status: 401 | 403) => void;
+		onFeedDenied?: (code: string) => void;
 	}): Promise<boolean> {
 		if (this.items.value.length === 0) {
 			const expectedGen = this.requestGeneration + 1;
@@ -800,7 +843,25 @@ export class Paginator<
 				const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
 					? (err as { httpStatus?: unknown }).httpStatus
 					: undefined;
-				if (httpStatus === 401 || httpStatus === 403) {
+				const errCode = err && typeof err === 'object' && 'code' in err
+					? (err as { code?: unknown }).code
+					: undefined;
+				this.lastErrorHttpStatus = typeof httpStatus === 'number' ? httpStatus : null;
+				this.lastErrorCode = typeof errCode === 'string' ? errCode : null;
+				if (isTimelineDisabledErrorCode(errCode)) {
+					this.hydratedCeilingId = null;
+					this.hydratedIds = null;
+					this.items.value = [];
+					this.itemIds.clear();
+					this.aheadQueue = [];
+					this.aheadIds.clear();
+					this.queuedAheadItemsCount.value = 0;
+					this.canFetchOlder.value = false;
+					this.error.value = true;
+					if (this.useShallowRef) triggerRef(this.items);
+					if (options?.onFeedDenied) options.onFeedDenied(errCode);
+					else options?.onAuthError?.(403);
+				} else if (httpStatus === 401 || httpStatus === 403) {
 					this.hydratedCeilingId = null;
 					this.hydratedIds = null;
 					options?.onAuthError?.(httpStatus);
@@ -1012,9 +1073,38 @@ export class Paginator<
 				limit: SECOND_FETCH_LIMIT,
 				...(this.offsetMode ? { offset: this.items.value.length } : { sinceId }),
 			};
-			const batch = await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch(() => null);
+			let fetchErr: unknown = null;
+			const batch = await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch((err: unknown) => {
+				fetchErr = err;
+				return null;
+			});
 			if (generation !== this.requestGeneration) return;
 			if (batch == null) {
+				const httpStatus = fetchErr && typeof fetchErr === 'object' && 'httpStatus' in fetchErr
+					? (fetchErr as { httpStatus?: unknown }).httpStatus
+					: undefined;
+				const errCode = fetchErr && typeof fetchErr === 'object' && 'code' in fetchErr
+					? (fetchErr as { code?: unknown }).code
+					: undefined;
+				const normalizedCode = typeof errCode === 'string' ? errCode : null;
+				if (isTimelineDisabledErrorCode(normalizedCode)) {
+					this.lastErrorHttpStatus = typeof httpStatus === 'number' ? httpStatus : 403;
+					this.lastErrorCode = normalizedCode;
+					this.clearPrefetchedOlder();
+					this.stagedGapPage = null;
+					this.onStagedGapReleased = null;
+					this.retrySinceId = undefined;
+					this.items.value = [];
+					this.itemIds.clear();
+					this.aheadQueue = [];
+					this.aheadIds.clear();
+					this.queuedAheadItemsCount.value = 0;
+					this.canFetchOlder.value = false;
+					this.canFetchNewer.value = false;
+					this.fetchNewerFailed.value = false;
+					this.error.value = true;
+					return;
+				}
 				if (catchUp) this.retrySinceId = start ?? undefined;
 				else this.fetchNewerFailed.value = true;
 				return;
@@ -1067,6 +1157,8 @@ export class Paginator<
 
 		if (this.canFetchDetection === 'limit') {
 			this.canFetchNewer.value = apiRes.length >= SECOND_FETCH_LIMIT && !this.noPaging;
+		} else if (!catchUp && (this.canFetchDetection === 'safe' || this.canFetchDetection == null)) {
+			this.canFetchNewer.value = apiRes.length > 0 && !this.noPaging;
 		}
 	}
 
@@ -1189,6 +1281,7 @@ export class Paginator<
 	public async catchUpFromSnapshot(options: {
 		atTopAtCommit: () => boolean;
 		onAuthError?: (status: 401 | 403) => void;
+		onFeedDenied?: (code: string) => void;
 		onReconciled?: (items: T[], canFetchOlder: boolean, rawOldestCursor: string | null) => void;
 		onStagedGapReleased?: (items: T[], canFetchOlder: boolean, rawOldestCursor: string | null) => void;
 	}): Promise<boolean> {
@@ -1211,7 +1304,13 @@ export class Paginator<
 			const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
 				? (err as { httpStatus?: unknown }).httpStatus
 				: undefined;
-			if (httpStatus === 401 || httpStatus === 403) {
+			const errCode = err && typeof err === 'object' && 'code' in err
+				? (err as { code?: unknown }).code
+				: undefined;
+			this.lastErrorHttpStatus = typeof httpStatus === 'number' ? httpStatus : null;
+			this.lastErrorCode = typeof errCode === 'string' ? errCode : null;
+			const isDisabled = isTimelineDisabledErrorCode(errCode);
+			if (isDisabled || httpStatus === 401 || httpStatus === 403) {
 				this.stagedGapPage = null;
 				this.hydratedCeilingId = null;
 				this.hydratedIds = null;
@@ -1223,7 +1322,12 @@ export class Paginator<
 				this.canFetchOlder.value = false;
 				this.error.value = true;
 				if (this.useShallowRef) triggerRef(this.items);
-				options.onAuthError?.(httpStatus);
+				if (isDisabled) {
+					if (options.onFeedDenied) options.onFeedDenied(errCode);
+					else options.onAuthError?.(403);
+				} else {
+					options.onAuthError?.(httpStatus as 401 | 403);
+				}
 			}
 			return false;
 		}
@@ -1364,69 +1468,164 @@ export class Paginator<
 		onReleased?.(this.items.value, this.canFetchOlder.value, this.cursorCore.oldestFetchedCursor ?? this.items.value.at(-1)?.id ?? null);
 	}
 
-	public removeItem(id: string): void {
-		if (this.itemIds.has(id)) {
+	public removeTopLevelOrPureRenote(id: string): boolean {
+		let mutated = false;
+		const matchesRemoved = (x: T): boolean => x.id === id || (isPureRenoteLike(x as unknown as NoteLikeShape) && (x as unknown as NoteLikeShape).renoteId === id);
+		if (this.itemIds.has(id) || this.items.value.some(matchesRemoved)) {
 			const prevOldest = this.getOldestId();
-			const index = this.items.value.findIndex(x => x.id === id);
-			if (index !== -1) {
-				this.items.value.splice(index, 1);
-				this.itemIds.delete(id);
+			let itemRemoved = false;
+			for (let i = this.items.value.length - 1; i >= 0; i--) {
+				const candidate = this.items.value[i]!;
+				if (matchesRemoved(candidate)) {
+					this.items.value.splice(i, 1);
+					this.itemIds.delete(candidate.id);
+					itemRemoved = true;
+				}
+			}
+			if (itemRemoved) {
+				mutated = true;
 				if (this.items.value.length === 0 || this.getOldestId() !== prevOldest) {
 					this.clearPrefetchedOlder();
 				}
 				if (this.useShallowRef) triggerRef(this.items);
 			}
 		}
-		if (this.aheadIds.has(id)) {
-			const qIndex = this.aheadQueue.findIndex(x => x.id === id);
-			if (qIndex !== -1) {
-				this.aheadQueue.splice(qIndex, 1);
-				this.aheadIds.delete(id);
+		if (this.aheadIds.has(id) || this.aheadQueue.some(matchesRemoved)) {
+			let queueRemoved = false;
+			for (let i = this.aheadQueue.length - 1; i >= 0; i--) {
+				const candidate = this.aheadQueue[i]!;
+				if (matchesRemoved(candidate)) {
+					this.aheadQueue.splice(i, 1);
+					this.aheadIds.delete(candidate.id);
+					queueRemoved = true;
+				}
+			}
+			if (queueRemoved) {
+				mutated = true;
 				this.queuedAheadItemsCount.value = this.aheadQueue.length;
 			}
 		}
 		if (this.stagedGapPage != null) {
-			const nextStaged = this.stagedGapPage.items.filter(x => x.id !== id);
+			const nextStaged = this.stagedGapPage.items.filter(x => !matchesRemoved(x));
 			if (nextStaged.length !== this.stagedGapPage.items.length) {
+				mutated = true;
 				this.stagedGapPage = { ...this.stagedGapPage, items: nextStaged };
 			}
 		}
+		return mutated;
 	}
 
-	public updateItem(id: string, updater: (item: T) => T): void {
-		if (this.itemIds.has(id)) {
-			const index = this.items.value.findIndex(x => x.id === id);
-			if (index !== -1) {
-				const item = this.items.value[index]!;
-				const updated = updater(item);
-				if (updated.id !== id) {
-					this.itemIds.delete(id);
-					this.itemIds.add(updated.id);
-				}
-				this.items.value[index] = updated;
-				if (this.useShallowRef) triggerRef(this.items);
+	public removeItem(id: string): boolean {
+		const deletedIds = new Set([id]);
+		let mutated = this.removeTopLevelOrPureRenote(id);
+		let nestedItemsMutated = false;
+		for (let i = 0; i < this.items.value.length; i++) {
+			const item = this.items.value[i]!;
+			const sanitized = sanitizeNestedNote(item as unknown as NoteLikeShape, deletedIds, 0);
+			if (sanitized !== undefined && (sanitized as unknown as T) !== item) {
+				this.items.value[i] = sanitized as unknown as T;
+				nestedItemsMutated = true;
 			}
 		}
-		if (this.aheadIds.has(id)) {
-			const qIndex = this.aheadQueue.findIndex(x => x.id === id);
-			if (qIndex !== -1) {
-				const item = this.aheadQueue[qIndex]!;
-				const updated = updater(item);
-				if (updated.id !== id) {
-					this.aheadIds.delete(id);
-					this.aheadIds.add(updated.id);
-				}
-				this.aheadQueue[qIndex] = updated;
+		if (nestedItemsMutated) {
+			mutated = true;
+			if (this.useShallowRef) triggerRef(this.items);
+		}
+		for (let i = 0; i < this.aheadQueue.length; i++) {
+			const item = this.aheadQueue[i]!;
+			const sanitized = sanitizeNestedNote(item as unknown as NoteLikeShape, deletedIds, 0);
+			if (sanitized !== undefined && (sanitized as unknown as T) !== item) {
+				this.aheadQueue[i] = sanitized as unknown as T;
+				mutated = true;
 			}
 		}
 		if (this.stagedGapPage != null) {
-			const sIndex = this.stagedGapPage.items.findIndex(x => x.id === id);
-			if (sIndex !== -1) {
-				const nextStaged = [...this.stagedGapPage.items];
-				nextStaged[sIndex] = updater(nextStaged[sIndex]!);
+			let stagedChanged = false;
+			const nextStaged = this.stagedGapPage.items.map((item) => {
+				const sanitized = sanitizeNestedNote(item as unknown as NoteLikeShape, deletedIds, 0);
+				if (sanitized !== undefined && (sanitized as unknown as T) !== item) {
+					stagedChanged = true;
+					return sanitized as unknown as T;
+				}
+				return item;
+			});
+			if (stagedChanged) {
+				mutated = true;
 				this.stagedGapPage = { ...this.stagedGapPage, items: nextStaged };
 			}
 		}
+		return mutated;
+	}
+
+	public updateItem(id: string, updater: (item: T) => T): boolean {
+		let mutated = false;
+		const patchNested = (entry: T, depth = 0): T => {
+			if (entry.id === id) return updater(entry);
+			if (depth >= 2) return entry;
+			const like = entry as unknown as { renote?: T | null; reply?: T | null };
+			let nextRenote = like.renote;
+			let nextReply = like.reply;
+			let nestedChanged = false;
+			if (like.renote && typeof like.renote === 'object') {
+				nextRenote = patchNested(like.renote, depth + 1);
+				nestedChanged = nextRenote !== like.renote;
+			}
+			if (like.reply && typeof like.reply === 'object') {
+				nextReply = patchNested(like.reply, depth + 1);
+				nestedChanged = nestedChanged || nextReply !== like.reply;
+			}
+			if (!nestedChanged) return entry;
+			return {
+				...entry,
+				...(like.renote !== undefined ? { renote: nextRenote } : {}),
+				...(like.reply !== undefined ? { reply: nextReply } : {}),
+			};
+		};
+
+		let itemsChanged = false;
+		for (let i = 0; i < this.items.value.length; i++) {
+			const item = this.items.value[i]!;
+			const updated = patchNested(item);
+			if (updated !== item) {
+				if (updated.id !== item.id) {
+					this.itemIds.delete(item.id);
+					this.itemIds.add(updated.id);
+				}
+				this.items.value[i] = updated;
+				itemsChanged = true;
+			}
+		}
+		if (itemsChanged) {
+			mutated = true;
+			if (this.useShallowRef) triggerRef(this.items);
+		}
+
+		for (let i = 0; i < this.aheadQueue.length; i++) {
+			const item = this.aheadQueue[i]!;
+			const updated = patchNested(item);
+			if (updated !== item) {
+				if (updated.id !== item.id) {
+					this.aheadIds.delete(item.id);
+					this.aheadIds.add(updated.id);
+				}
+				this.aheadQueue[i] = updated;
+				mutated = true;
+			}
+		}
+
+		if (this.stagedGapPage != null) {
+			let stagedChanged = false;
+			const nextStaged = this.stagedGapPage.items.map((item) => {
+				const updated = patchNested(item);
+				if (updated !== item) stagedChanged = true;
+				return updated;
+			});
+			if (stagedChanged) {
+				mutated = true;
+				this.stagedGapPage = { ...this.stagedGapPage, items: nextStaged };
+			}
+		}
+		return mutated;
 	}
 
 	public cancelPending(): void {

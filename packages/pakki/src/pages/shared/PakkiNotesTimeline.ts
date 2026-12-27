@@ -228,7 +228,7 @@ export function PakkiNotesTimeline({
 
 		const upwardNewer = paginator.order === 'newest';
 		const canFetchUpward = upwardNewer ? paginator.canFetchNewer : paginator.canFetchOlder;
-		const topMoreControl = !live && direction === 'down' && !suspended && canFetchUpward && h(PakkiLoadMoreSentinel, {
+		const topMoreControl = (!live || Boolean(paginator.hasTrimmedHead)) && direction === 'down' && !suspended && canFetchUpward && h(PakkiLoadMoreSentinel, {
 			paginator,
 			newer: upwardNewer,
 			automatic: false,

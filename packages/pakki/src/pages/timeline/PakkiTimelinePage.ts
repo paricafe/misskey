@@ -6,10 +6,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
+import type { PakkiChannelConnection } from '../../core/api-client.js';
 import {
-	getPakkiChannelMuted, getPakkiEntityStoreGeneration, getPakkiNote, getPakkiRawServerNote,
+	getPakkiChannelMuted, getPakkiEntityStoreGeneration, getPakkiHydratedRawServerNote, getPakkiNote,
 	getPakkiTimelineCacheVersion, ingestPakkiNotes, isPakkiChannelMuted, setPakkiChannelMuted,
-	subscribeNoteEvents, subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
+	subscribeNoteEvents, subscribePakkiNoteDeleted, subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
 import {
@@ -24,12 +25,15 @@ import {
 	captureTimelineSnapshotScope,
 	deleteTimelineSnapshotKey,
 	isEligibleTimelineSnapshotFeed,
+	isRecoverableTimelineOfflineFallbackError,
+	isTimelineDisabledErrorCode,
 	isTimelineSnapshotScopeCurrent,
 	purgeAccountTimelineSnapshots,
 	readTimelineSnapshot,
 	scheduleTimelineSnapshotSave,
 } from '@@/js/timeline-snapshot-cache.js';
 import type { TimelineSnapshotScope } from '@@/js/timeline-snapshot-cache.js';
+import { subscribeStreamStatus } from '../../runtime/api.js';
 import { isSigningOut } from '../../runtime/idb.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
@@ -795,8 +799,15 @@ function TimelinePane({
 	const channelParamsKey = useMemo(() => JSON.stringify(feed.channelParams), [feed.channelParams]);
 	const reloadKey = `${feed.key}|${apiParamsKey}|${feed.filter.withSensitive ? 1 : 0}|${currentUserId}`;
 
-	const liveRef = useRef({ feed, currentUserId, bridge, signedIn, active, visible, reloadKey, skipColdStartSnapshot });
-	liveRef.current = { feed, currentUserId, bridge, signedIn, active, visible, reloadKey, skipColdStartSnapshot };
+	const liveRef = useRef({ feed, currentUserId, bridge, signedIn, active, visible, reloadKey, skipColdStartSnapshot, realtimeMode });
+	liveRef.current = { feed, currentUserId, bridge, signedIn, active, visible, reloadKey, skipColdStartSnapshot, realtimeMode };
+	const bootPrefetchBridgeRef = useRef<{
+		reloadKey: string;
+		kind: 'since' | 'empty';
+		sinceId: string | null;
+	} | null>(null);
+	const channelConnRef = useRef<PakkiChannelConnection | null>(null);
+	const maybeBridgeBootPrefetchRef = useRef<() => void>(() => {});
 	const mountedRef = useRef(true);
 	useEffect(() => {
 		mountedRef.current = true;
@@ -822,7 +833,17 @@ function TimelinePane({
 				const prefetchKey = buildBootTimelinePrefetchKey('pakki', accountId, endpoint, params);
 				const prefetched = pakkiBootTimelinePrefetch.consume({ key: prefetchKey, accountId, signal });
 				if (prefetched) {
-					return await prefetched;
+					const prefetchedItems = await prefetched;
+					if (!signal?.aborted) {
+						bootPrefetchBridgeRef.current = {
+							reloadKey: liveRef.current.reloadKey,
+							kind: prefetchedItems.length > 0 ? 'since' : 'empty',
+							sinceId: prefetchedItems.length > 0
+								? prefetchedItems.reduce((max, item) => (item.id > max ? item.id : max), prefetchedItems[0]!.id)
+								: null,
+						};
+					}
+					return prefetchedItems;
 				}
 			}
 			return options !== undefined
@@ -858,6 +879,27 @@ function TimelinePane({
 			return { preview: visiblePageItems(restore(saved.page.items.slice(0, FIRST_FETCH_LIMIT))) };
 		}
 		if (!active) {
+			const hasTrimmedHead = saved.page.headCursorId != null
+				&& saved.page.items[0]?.id != null
+				&& saved.page.items[0].id < saved.page.headCursorId;
+			if (saved.page.retrySinceId != null || hasTrimmedHead) {
+				const restoredItems = restore(saved.page.items);
+				const trimmed = restoredItems.length > MAX_ITEMS;
+				const nextItems = trimmed ? restoredItems.slice(0, MAX_ITEMS) : restoredItems;
+				return {
+					list: null,
+					expandedThreads: saved.expandedThreads,
+					resume: {
+						items: nextItems,
+						aheadQueueItems: restore(saved.page.aheadQueueItems),
+						canFetchOlder: saved.page.canFetchOlder || trimmed,
+						canFetchNewer: saved.page.canFetchNewer,
+						rawOldestCursor: trimmed ? (nextItems.at(-1)?.id ?? saved.page.rawOldestCursor ?? null) : saved.page.rawOldestCursor,
+						headCursorId: saved.page.headCursorId,
+						retrySinceId: saved.page.retrySinceId ?? null,
+					},
+				};
+			}
 			const seen = new Set<string>();
 			const merged: Misskey.entities.Note[] = [];
 			for (const note of restore([...saved.page.aheadQueueItems, ...saved.page.items])) {
@@ -866,14 +908,18 @@ function TimelinePane({
 				merged.push(note);
 			}
 			const trimmed = merged.length > MAX_ITEMS;
+			const nextItems = trimmed ? merged.slice(0, MAX_ITEMS) : merged;
 			return {
 				list: null,
 				expandedThreads: saved.expandedThreads,
 				resume: {
-					items: trimmed ? merged.slice(0, MAX_ITEMS) : merged,
+					items: nextItems,
 					aheadQueueItems: [],
 					canFetchOlder: saved.page.canFetchOlder || trimmed,
 					canFetchNewer: saved.page.canFetchNewer,
+					rawOldestCursor: trimmed ? (nextItems.at(-1)?.id ?? saved.page.rawOldestCursor ?? null) : saved.page.rawOldestCursor,
+					headCursorId: saved.page.headCursorId,
+					retrySinceId: null,
 				},
 			};
 		}
@@ -907,7 +953,10 @@ function TimelinePane({
 	const confirmedScopeRef = useRef<TimelineSnapshotScope | null>(null);
 	const pendingScopeRef = useRef<TimelineSnapshotScope | null>(null);
 	const bgPrewarmInFlightRef = useRef(false);
-	const handlePaginatorInit = useCallback((phase: 'start' | 'success' | 'error' | 'aborted', meta?: { background?: boolean; httpStatus?: number | null }) => {
+	const handlePaginatorInit = useCallback((
+		phase: 'start' | 'success' | 'error' | 'aborted',
+		meta?: { background?: boolean; httpStatus?: number | null; errorCode?: string | null },
+	) => {
 		const fallbackToken = ++coldStartFallbackTokenRef.current;
 		const key = liveRef.current.reloadKey;
 		if (phase === 'start') {
@@ -946,12 +995,29 @@ function TimelinePane({
 			if (liveRef.current.active && !meta?.background && (paginatorRef.current.getItems?.() ?? paginatorRef.current.items).length === 0) {
 				markPakkiBootSettled();
 			}
+			maybeBridgeBootPrefetchRef.current();
 			return;
 		}
 		const errScope = pendingScopeRef.current ?? captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
 		pendingScopeRef.current = null;
 		paneStatusRef.current = 'settled';
 		setPaneLifecycle({ reloadKey: key, status: 'settled' });
+		const activeFeedForErr = liveRef.current.feed;
+		const errFilterSig = `${activeFeedForErr.filter.withRenotes ? 1 : 0}|${activeFeedForErr.filter.withReplies ? 1 : 0}|${activeFeedForErr.filter.onlyFiles ? 1 : 0}`;
+		if (isTimelineDisabledErrorCode(meta?.errorCode)) {
+			needsOfflineSnapshotRevalidateRef.current = null;
+			confirmedScopeRef.current = null;
+			void deleteTimelineSnapshotKey({
+				scope: errScope,
+				feedKey: activeFeedForErr.key,
+				filterSig: errFilterSig,
+				isSigningOut,
+			});
+			if (!meta?.background && liveRef.current.active) {
+				markPakkiBootSettled();
+			}
+			return;
+		}
 		if (meta?.httpStatus === 401 || meta?.httpStatus === 403) {
 			needsOfflineSnapshotRevalidateRef.current = null;
 			confirmedScopeRef.current = null;
@@ -964,12 +1030,12 @@ function TimelinePane({
 		if (!meta?.background && liveRef.current.active) {
 			if (
 				liveRef.current.skipColdStartSnapshot
+				&& isRecoverableTimelineOfflineFallbackError(meta?.httpStatus, meta?.errorCode)
 				&& canUseTimelineSnapshotStorage()
 				&& isEligibleTimelineSnapshotFeed(liveRef.current.feed.key, liveRef.current.signedIn)
 			) {
 				const expectedReloadKey = liveRef.current.reloadKey;
 				const activeFeed = liveRef.current.feed;
-				const errFilterSig = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
 				void readTimelineSnapshot({
 					scope: errScope,
 					feedKey: activeFeed.key,
@@ -993,6 +1059,7 @@ function TimelinePane({
 							canFetchOlder: snapshot.canFetchOlder,
 							rawOldestCursor: snapshot.rawOldestCursor,
 						});
+						paginatorRef.current.markSnapshotCatchUpPending?.();
 					}
 				}).finally(() => {
 					markPakkiBootSettled();
@@ -1017,14 +1084,16 @@ function TimelinePane({
 	const snapshotRunTokenRef = useRef(0);
 	const coldStartFallbackTokenRef = useRef(0);
 	const needsOfflineSnapshotRevalidateRef = useRef<string | null>(null);
-	const offlineRevalidateInFlightRef = useRef<Promise<void> | null>(null);
+	const offlineRevalidateInFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
 	const releaseSnapshotHoldRef = useRef<(() => void) | null>(null);
 	const snapshotCheckingRef = useRef(canAttemptSnapshot);
 	if (prevReloadKeyRef.current !== reloadKey) {
 		prevReloadKeyRef.current = reloadKey;
 		prevActiveRef.current = active;
+		bootPrefetchBridgeRef.current = null;
 		coldStartFallbackTokenRef.current += 1;
 		needsOfflineSnapshotRevalidateRef.current = null;
+		offlineRevalidateInFlightRef.current = null;
 		requestedCacheVersionRef.current = cacheVersion;
 		hadResumeForKeyRef.current = Boolean(initial?.resume);
 		confirmedScopeRef.current = null;
@@ -1048,6 +1117,21 @@ function TimelinePane({
 	} else if (prevActiveRef.current !== active) {
 		prevActiveRef.current = active;
 	}
+	const handlePaginatorFeedDenied = useCallback(() => {
+		const scope = confirmedScopeRef.current
+			?? pendingScopeRef.current
+			?? captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
+		const activeFeed = liveRef.current.feed;
+		const filterSigNow = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
+		needsOfflineSnapshotRevalidateRef.current = null;
+		confirmedScopeRef.current = null;
+		void deleteTimelineSnapshotKey({
+			scope,
+			feedKey: activeFeed.key,
+			filterSig: filterSigNow,
+			isSigningOut,
+		});
+	}, []);
 	const canForegroundLoad = active || visible || Boolean(initial?.resume);
 	const paginatorEnabled = feed.enabled && !snapshotCheckingRef.current && (canForegroundLoad || currentLifecycle !== 'deferred');
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
@@ -1061,6 +1145,7 @@ function TimelinePane({
 		allowSpeculativePrefetch: true,
 		onItemsFetched: filterFetchedItems,
 		onInit: handlePaginatorInit,
+		onFeedDenied: handlePaginatorFeedDenied,
 	});
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
@@ -1088,8 +1173,19 @@ function TimelinePane({
 			});
 			return;
 		}
-		if (itemsOverride === undefined && (paginatorRef.current.hasStagedGapPage?.() || paginatorRef.current.aheadQueueCount > 0)) return;
-		const rawNotes = curItems.map((note) => getPakkiRawServerNote(note.id) ?? note);
+		if (itemsOverride === undefined && (paginatorRef.current.hasStagedGapPage?.() || paginatorRef.current.aheadQueueCount > 0 || paginatorRef.current.getHasTrimmedHead?.())) return;
+		const rawNotes = curItems
+			.map((note) => getPakkiHydratedRawServerNote(note))
+			.filter((note): note is Misskey.entities.Note => note != null);
+		if (rawNotes.length === 0) {
+			void deleteTimelineSnapshotKey({
+				scope,
+				feedKey: activeFeed.key,
+				filterSig: filterSigNow,
+				isSigningOut,
+			});
+			return;
+		}
 		const mfmAsts = collectPakkiMfmAstEntriesForNotes(rawNotes);
 		scheduleTimelineSnapshotSave({
 			scope,
@@ -1103,6 +1199,30 @@ function TimelinePane({
 			isSigningOut,
 		});
 	}, []);
+
+	const persistSnapshotAfterEntityMutation = useCallback(() => {
+		if (!canUseTimelineSnapshotStorage()) return;
+		const { feed: activeFeed, signedIn: isSignedIn } = liveRef.current;
+		if (!isEligibleTimelineSnapshotFeed(activeFeed.key, isSignedIn)) return;
+		if (paginatorRef.current.error) return;
+		const scope = confirmedScopeRef.current;
+		if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
+		const filterSigNow = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
+		if (
+			paginatorRef.current.hasStagedGapPage?.()
+			|| paginatorRef.current.aheadQueueCount > 0
+			|| paginatorRef.current.getHasTrimmedHead?.()
+		) {
+			void deleteTimelineSnapshotKey({
+				scope,
+				feedKey: activeFeed.key,
+				filterSig: filterSigNow,
+				isSigningOut,
+			});
+			return;
+		}
+		persistSnapshotNow(paginatorRef.current.getItems?.() ?? paginatorRef.current.items);
+	}, [persistSnapshotNow]);
 
 	const bgPrewarmId = `pakki:tl-prewarm:${reloadKey}`;
 
@@ -1170,27 +1290,35 @@ function TimelinePane({
 		const history = historyKey();
 		savedFeeds.delete(reloadKey);
 		return () => {
-			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, order, initialDate, searchQuery, fetching, error } = paginatorRef.current;
+			const cur = paginatorRef.current;
+			const items = [...(cur.getItems?.() ?? cur.items)];
+			const aheadQueueItems = [...(cur.getAheadQueueItems?.() ?? cur.aheadQueueItems)];
+			const { canFetchOlder, canFetchNewer, order, initialDate, searchQuery, error } = cur;
+			const fetching = cur.getFetching ? cur.getFetching() : cur.fetching;
 			if (
 				syncedCacheVersionRef.current !== getPakkiTimelineCacheVersion()
 				|| fetching
 				|| error
 				|| !items.length
-				|| paginatorRef.current.hasStagedGapPage?.()
+				|| cur.hasStagedGapPage?.()
 				|| needsOfflineSnapshotRevalidateRef.current === reloadKey
 			) return;
-			const hasGap = Boolean(paginatorRef.current.getHasCatchUpGap?.());
-			const rawRetrySinceId = hasGap ? (paginatorRef.current.getRetrySinceId?.() ?? null) : null;
+			const hasGap = Boolean(cur.getHasCatchUpGap?.());
+			const rawRetrySinceId = hasGap ? (cur.getRetrySinceId?.() ?? null) : null;
+			const currentHeadCursorId = cur.getHeadCursorId?.() ?? cur.headCursorId ?? null;
 			let visibleNewestId: string | null = null;
 			if (hasGap) {
 				for (const item of items) {
 					if (visibleNewestId == null || item.id > visibleNewestId) visibleNewestId = item.id;
 				}
 			}
+			const effectiveReadCeiling = currentHeadCursorId != null && (visibleNewestId == null || currentHeadCursorId > visibleNewestId)
+				? currentHeadCursorId
+				: visibleNewestId;
 			const retrySinceId = hasGap
-				? (rawRetrySinceId != null && visibleNewestId != null
-					? (rawRetrySinceId < visibleNewestId ? rawRetrySinceId : visibleNewestId)
-					: (rawRetrySinceId ?? visibleNewestId))
+				? (rawRetrySinceId != null && effectiveReadCeiling != null
+					? (rawRetrySinceId < effectiveReadCeiling ? rawRetrySinceId : effectiveReadCeiling)
+					: (rawRetrySinceId ?? effectiveReadCeiling))
 				: null;
 			const anchorId = listSnapshot.current?.layout.anchor(listSnapshot.current.viewport.top)?.id ?? null;
 			const page = trimPakkiSnapshotWindow(
@@ -1202,6 +1330,8 @@ function TimelinePane({
 					order,
 					initialDate,
 					searchQuery,
+					rawOldestCursor: cur.getRawOldestCursor?.() ?? cur.rawOldestCursor ?? null,
+					headCursorId: currentHeadCursorId,
 					retrySinceId,
 				},
 				{ anchorId },
@@ -1231,7 +1361,7 @@ function TimelinePane({
 	const isCacheStale = syncedCacheVersion < cacheVersion;
 
 	useEffect(() => {
-		if (!active || !feed.enabled || snapshotCheckingRef.current || paginator.fetching || paginator.error || paginator.items.length === 0) return;
+		if (!active || !feed.enabled || snapshotCheckingRef.current || paginator.fetching || paginator.error) return;
 		if (!canUseTimelineSnapshotStorage() || !isEligibleTimelineSnapshotFeed(feed.key, signedIn)) return;
 		persistSnapshotNow();
 	}, [active, feed.enabled, feed.key, paginator.canFetchOlder, paginator.error, paginator.fetching, paginator.items, persistSnapshotNow, signedIn]);
@@ -1252,10 +1382,12 @@ function TimelinePane({
 		if (needsOfflineSnapshotRevalidateRef.current !== key || !cur.catchUpFromSnapshot) {
 			return undefined;
 		}
-		if (offlineRevalidateInFlightRef.current) {
-			return offlineRevalidateInFlightRef.current;
+		if (offlineRevalidateInFlightRef.current?.key === key) {
+			return offlineRevalidateInFlightRef.current.promise;
 		}
 		const scope = captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
+		const activeFeed = liveRef.current.feed;
+		const filterSigNow = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
 		const run = cur.catchUpFromSnapshot({
 			atTopAtCommit: () => !keepPosition && liveRef.current.active && recoveryCallbacksRef.current.atTop() && !recoveryCallbacksRef.current.paused(),
 			onAuthError: () => {
@@ -1265,6 +1397,18 @@ function TimelinePane({
 				confirmedScopeRef.current = null;
 				void purgeAccountTimelineSnapshots(localHost, scope.accountId);
 			},
+			onFeedDenied: () => {
+				if (needsOfflineSnapshotRevalidateRef.current === key) {
+					needsOfflineSnapshotRevalidateRef.current = null;
+				}
+				confirmedScopeRef.current = null;
+				void deleteTimelineSnapshotKey({
+					scope,
+					feedKey: activeFeed.key,
+					filterSig: filterSigNow,
+					isSigningOut,
+				});
+			},
 			onReconciled: (items, canFetchOlder, rawOldestCursor) => {
 				if (needsOfflineSnapshotRevalidateRef.current === key) {
 					needsOfflineSnapshotRevalidateRef.current = null;
@@ -1273,12 +1417,16 @@ function TimelinePane({
 				confirmedScopeRef.current = scope;
 				persistSnapshotNow(items, canFetchOlder, rawOldestCursor);
 			},
-		}).then(() => undefined).finally(() => {
-			if (offlineRevalidateInFlightRef.current === run) {
+		}).then((ok) => {
+			if (!ok && mountedRef.current && liveRef.current.reloadKey === key && needsOfflineSnapshotRevalidateRef.current === key) {
+				paginatorRef.current.markSnapshotCatchUpPending?.();
+			}
+		}).finally(() => {
+			if (offlineRevalidateInFlightRef.current?.promise === run) {
 				offlineRevalidateInFlightRef.current = null;
 			}
 		});
-		offlineRevalidateInFlightRef.current = run;
+		offlineRevalidateInFlightRef.current = { key, promise: run };
 		return run;
 	}, [persistSnapshotNow]);
 	const { paused, atTop, recover, syncing, show } = usePakkiTimelineRecovery(
@@ -1286,6 +1434,39 @@ function TimelinePane({
 		() => revalidateOfflineSnapshot(true),
 	);
 	recoveryCallbacksRef.current = { atTop, paused };
+
+	const maybeBridgeBootPrefetch = useCallback(() => {
+		const pending = bootPrefetchBridgeRef.current;
+		if (!pending || pending.reloadKey !== liveRef.current.reloadKey) return;
+		if (!liveRef.current.realtimeMode) {
+			bootPrefetchBridgeRef.current = null;
+			return;
+		}
+		const curFetching = paginatorRef.current.getFetching ? paginatorRef.current.getFetching() : paginatorRef.current.fetching;
+		if (!liveRef.current.active || !liveRef.current.feed.enabled || curFetching) return;
+		const conn = channelConnRef.current;
+		if (!conn || (conn.isReady && !conn.isReady())) return;
+		bootPrefetchBridgeRef.current = null;
+		if (pending.kind === 'since' && pending.sinceId != null) {
+			paginatorRef.current.seedRetrySinceId?.(pending.sinceId);
+			void paginatorRef.current.fetchNewer({
+				catchUp: true,
+				toQueue: () => Boolean(paginatorRef.current.getHasTrimmedHead?.()) || !liveRef.current.active || !atTop() || paused(),
+				trim: true,
+			});
+			return;
+		}
+		if (pending.kind === 'empty') {
+			void paginatorRef.current.reload({ keepItems: true });
+		}
+	}, [atTop, paused]);
+	maybeBridgeBootPrefetchRef.current = maybeBridgeBootPrefetch;
+
+	useEffect(() => {
+		if (!paginator.fetching) {
+			maybeBridgeBootPrefetch();
+		}
+	}, [active, feed.enabled, maybeBridgeBootPrefetch, paginator.fetching, realtimeMode, reloadKey]);
 
 	const catchUp = useCallback((keepPosition = false) => {
 		const cur = paginatorRef.current;
@@ -1299,7 +1480,7 @@ function TimelinePane({
 			}
 			void cur.fetchNewer({
 				catchUp: true,
-				toQueue: () => keepPosition || !liveRef.current.active || !atTop() || paused(),
+				toQueue: () => keepPosition || Boolean(paginatorRef.current.getHasTrimmedHead?.()) || !liveRef.current.active || !atTop() || paused(),
 				trim: true,
 			});
 		}
@@ -1370,23 +1551,13 @@ function TimelinePane({
 					}
 					snapshotCheckingRef.current = false;
 					confirmedScopeRef.current = null;
+					needsOfflineSnapshotRevalidateRef.current = reloadKey;
 					const curVer = getPakkiTimelineCacheVersion();
 					syncedCacheVersionRef.current = Math.max(syncedCacheVersionRef.current, curVer);
 					setSyncedCacheVersion((prev) => Math.max(prev, curVer));
 					paneStatusRef.current = 'settled';
 					setPaneLifecycle({ reloadKey, status: 'settled' });
-					await paginatorRef.current.catchUpFromSnapshot?.({
-						atTopAtCommit: () => liveRef.current.active && recoveryCallbacksRef.current.atTop() && !recoveryCallbacksRef.current.paused(),
-						onAuthError: () => {
-							confirmedScopeRef.current = null;
-							void purgeAccountTimelineSnapshots(localHost, scope.accountId);
-						},
-						onReconciled: (items, canFetchOlder, rawOldestCursor) => {
-							if (isCancelled() || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
-							confirmedScopeRef.current = scope;
-							persistSnapshotNow(items, canFetchOlder, rawOldestCursor);
-						},
-					});
+					await revalidateOfflineSnapshot(false);
 					return;
 				}
 				snapshotCheckingRef.current = false;
@@ -1437,6 +1608,7 @@ function TimelinePane({
 	useEffect(() => {
 		if (!active || !feed.enabled) return undefined;
 		if (!realtimeMode) {
+			bootPrefetchBridgeRef.current = null;
 			const timerId = window.setInterval(() => {
 				const revalidating = revalidateOfflineSnapshot(false);
 				if (revalidating) {
@@ -1444,7 +1616,8 @@ function TimelinePane({
 					return;
 				}
 				void paginatorRef.current.fetchNewer({
-					toQueue: () => !liveRef.current.active || !atTop() || paused(),
+					catchUp: true,
+					toQueue: () => Boolean(paginatorRef.current.getHasTrimmedHead?.()) || !liveRef.current.active || !atTop() || paused(),
 					trim: true,
 				});
 			}, resolvePollingIntervalMs(pollingInterval));
@@ -1452,6 +1625,7 @@ function TimelinePane({
 		}
 
 		const connection = connectPakkiChannel(feed.channel, JSON.parse(channelParamsKey) as Record<string, unknown>);
+		channelConnRef.current = connection;
 		const onStreamNote = (payload: unknown) => {
 			if (!payload || typeof payload !== 'object') return;
 			const note = visiblePakkiNote(payload as Misskey.entities.Note);
@@ -1463,7 +1637,10 @@ function TimelinePane({
 			const cur = paginatorRef.current;
 			if (cur.items.some((x) => x.id === note.id) || cur.aheadQueueItems.some((x) => x.id === note.id)) return;
 			ingestPakkiNotes([note]);
-			if (atTop() && !paused() && !cur.aheadQueueCount) {
+			const hasGap = Boolean(cur.getHasCatchUpGap?.())
+				|| Boolean(cur.getHasTrimmedHead?.())
+				|| needsOfflineSnapshotRevalidateRef.current === liveRef.current.reloadKey;
+			if (atTop() && !paused() && !cur.aheadQueueCount && !hasGap) {
 				cur.prepend(note);
 			} else {
 				cur.enqueue(note);
@@ -1472,7 +1649,15 @@ function TimelinePane({
 		};
 
 		connection.on('note', onStreamNote);
+		const unsubStreamStatus = subscribeStreamStatus(() => {
+			maybeBridgeBootPrefetchRef.current();
+		});
+		maybeBridgeBootPrefetchRef.current();
 		return () => {
+			if (channelConnRef.current === connection) {
+				channelConnRef.current = null;
+			}
+			unsubStreamStatus();
 			connection.off('note', onStreamNote);
 			connection.dispose();
 		};
@@ -1480,82 +1665,135 @@ function TimelinePane({
 
 	const subscribeGlobalEvent = bridge?.actions.subscribeGlobalEvent;
 	useEffect(() => {
-		if (!subscribeGlobalEvent) return undefined;
 		let disposed = false;
-		const insertPostedNote = (note: Misskey.entities.Note) => {
-			if (disposed) return;
-			const { feed: activeFeed, currentUserId: myId, signedIn: isSignedIn } = liveRef.current;
-			if (!matchesPakkiNotePostedForFeed(note, activeFeed, myId, isSignedIn)) return;
+		const paneContainsNote = (noteId: string): boolean => {
 			const cur = paginatorRef.current;
-			if (cur.aheadQueueItems.some((x) => x.id === note.id)) return;
-			const alreadyVisible = cur.items.some((x) => x.id === note.id);
-			const showNow = liveRef.current.active && !paused() && !cur.aheadQueueCount && atTop();
-			if (showNow && note.userId === myId && (!alreadyVisible || cur.items[0]?.id === note.id)) {
-				setPostedId(note.id);
-			}
-			if (alreadyVisible) return;
-			ingestPakkiNotes([note]);
-			if (showNow) cur.prepend(note);
-			else cur.enqueue(note);
+			const items = cur.getItems?.() ?? cur.items;
+			const queue = cur.getAheadQueueItems?.() ?? cur.aheadQueueItems;
+			const matches = (node: Misskey.entities.Note | null | undefined, depth = 0): boolean => {
+				if (!node) return false;
+				if (node.id === noteId || node.renoteId === noteId) return true;
+				if (depth >= 2) return false;
+				return matches(node.renote, depth + 1) || matches(node.reply, depth + 1);
+			};
+			return items.some((item) => matches(item, 0)) || queue.some((item) => matches(item, 0));
 		};
-		const unsubs = [
-			subscribeGlobalEvent('notePosted', (payload) => {
-				const note = visiblePakkiNote(payload);
-				if (!note) return;
-				const { feed: activeFeed } = liveRef.current;
-				if (
-					activeFeed.kind !== 'channel'
-					&& note.channelId != null
-					&& note.visibility === 'public'
-					&& getPakkiChannelMuted(note.channelId) === undefined
-				) {
-					void resolveChannelMutedStatus(note.channelId).then((muted) => {
-						if (muted === false) insertPostedNote(note);
-					});
-					return;
-				}
-				insertPostedNote(note);
-			}),
-			subscribeGlobalEvent('noteUpdated', (payload) => {
-				const note = visiblePakkiNote(payload);
-				if (!note) return;
-				ingestPakkiNotes([note]);
-				const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
-				if ((liveRef.current.feed.filter.onlyFiles && !noteHasAttachedFiles(note)) || (isPublicOnly && note.visibility != null && note.visibility !== 'public')) {
-					paginatorRef.current.removeItem(note.id);
-				} else {
-					paginatorRef.current.updateItem(note.id, () => note);
-				}
-			}),
+		const unsubs: Array<() => void> = [
 			subscribeNoteEvents((event) => {
-				if (event.type !== 'updated') return;
-				const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
-				const hasFiles = (event.body.files?.length ?? 0) > 0 || (event.body.fileIds?.length ?? 0) > 0;
-				if ((liveRef.current.feed.filter.onlyFiles && !hasFiles) || (isPublicOnly && event.body.visibility != null && event.body.visibility !== 'public')) {
-					paginatorRef.current.removeItem(event.id);
+				if (event.type === 'updated') {
+					const hadNote = paneContainsNote(event.id);
+					const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
+					const hasFiles = (event.body.files?.length ?? 0) > 0 || (event.body.fileIds?.length ?? 0) > 0;
+					if (isPublicOnly && event.body.visibility != null && event.body.visibility !== 'public') {
+						paginatorRef.current.removeItem(event.id);
+					} else {
+						if (liveRef.current.feed.filter.onlyFiles && !hasFiles) {
+							if (paginatorRef.current.removeTopLevelOrPureRenote) {
+								paginatorRef.current.removeTopLevelOrPureRenote(event.id);
+							} else {
+								paginatorRef.current.removeItem(event.id);
+							}
+						}
+						const updatedEntity = getPakkiNote(event.id);
+						if (updatedEntity) {
+							paginatorRef.current.updateItem(event.id, () => updatedEntity);
+						}
+					}
+					if (hadNote) persistSnapshotAfterEntityMutation();
+				} else if (event.type === 'pollVoted' || event.type === 'reacted' || event.type === 'unreacted') {
+					if (paneContainsNote(event.id)) {
+						persistSnapshotAfterEntityMutation();
+					}
 				}
 			}),
-			subscribeGlobalEvent('reloadTimeline', (reason) => {
-				if (!liveRef.current.active) return;
-				if (reason === 'reconnect') {
-					if (liveRef.current.feed.enabled) recover();
-					return;
-				}
-				setFailedSourceKeys((prev) => (prev.size > 0 ? new Set() : prev));
-				void paginatorRef.current.reload();
-			}),
-			subscribeGlobalEvent('noteRemovedFromAntenna', (payload) => {
-				const { feed: activeFeed } = liveRef.current;
-				if (payload && activeFeed.kind === 'antenna' && activeFeed.antennaId === payload.antennaId) {
-					paginatorRef.current.removeItem(payload.noteId);
+			subscribePakkiNoteDeleted((deletedId) => {
+				const hadNote = paneContainsNote(deletedId);
+				paginatorRef.current.removeItem(deletedId);
+				if (hadNote || (paginatorRef.current.getItems?.() ?? paginatorRef.current.items).length === 0) {
+					persistSnapshotAfterEntityMutation();
 				}
 			}),
 		];
+		if (subscribeGlobalEvent) {
+			const insertPostedNote = (note: Misskey.entities.Note) => {
+				if (disposed) return;
+				const { feed: activeFeed, currentUserId: myId, signedIn: isSignedIn } = liveRef.current;
+				if (!matchesPakkiNotePostedForFeed(note, activeFeed, myId, isSignedIn)) return;
+				const cur = paginatorRef.current;
+				if (cur.aheadQueueItems.some((x) => x.id === note.id)) return;
+				const alreadyVisible = cur.items.some((x) => x.id === note.id);
+				const hasGap = Boolean(cur.getHasCatchUpGap?.())
+					|| Boolean(cur.getHasTrimmedHead?.())
+					|| needsOfflineSnapshotRevalidateRef.current === liveRef.current.reloadKey;
+				const showNow = liveRef.current.active && !paused() && !cur.aheadQueueCount && !hasGap && atTop();
+				if (showNow && note.userId === myId && (!alreadyVisible || cur.items[0]?.id === note.id)) {
+					setPostedId(note.id);
+				}
+				if (alreadyVisible) return;
+				ingestPakkiNotes([note]);
+				if (showNow) cur.prepend(note);
+				else cur.enqueue(note);
+			};
+			unsubs.push(
+				subscribeGlobalEvent('notePosted', (payload) => {
+					const note = visiblePakkiNote(payload);
+					if (!note) return;
+					const { feed: activeFeed } = liveRef.current;
+					if (
+						activeFeed.kind !== 'channel'
+						&& note.channelId != null
+						&& note.visibility === 'public'
+						&& getPakkiChannelMuted(note.channelId) === undefined
+					) {
+						void resolveChannelMutedStatus(note.channelId).then((muted) => {
+							if (muted === false) insertPostedNote(note);
+						});
+						return;
+					}
+					insertPostedNote(note);
+				}),
+				subscribeGlobalEvent('noteUpdated', (payload) => {
+					const note = visiblePakkiNote(payload);
+					if (!note) return;
+					ingestPakkiNotes([note]);
+					const hadNote = paneContainsNote(note.id);
+					const isPublicOnly = liveRef.current.feed.kind === 'local' || liveRef.current.feed.kind === 'global';
+					if (isPublicOnly && note.visibility != null && note.visibility !== 'public') {
+						paginatorRef.current.removeItem(note.id);
+					} else if (liveRef.current.feed.filter.onlyFiles && !noteHasAttachedFiles(note)) {
+						if (paginatorRef.current.removeTopLevelOrPureRenote) {
+							paginatorRef.current.removeTopLevelOrPureRenote(note.id);
+						} else {
+							paginatorRef.current.removeItem(note.id);
+						}
+						paginatorRef.current.updateItem(note.id, () => note);
+					} else {
+						paginatorRef.current.updateItem(note.id, () => note);
+					}
+					if (hadNote) persistSnapshotAfterEntityMutation();
+				}),
+				subscribeGlobalEvent('reloadTimeline', (reason) => {
+					if (!liveRef.current.active) return;
+					if (reason === 'reconnect') {
+						if (liveRef.current.feed.enabled) recover();
+						return;
+					}
+					setFailedSourceKeys((prev) => (prev.size > 0 ? new Set() : prev));
+					void paginatorRef.current.reload();
+				}),
+				subscribeGlobalEvent('noteRemovedFromAntenna', (payload) => {
+					const { feed: activeFeed } = liveRef.current;
+					if (payload && activeFeed.kind === 'antenna' && activeFeed.antennaId === payload.antennaId) {
+						paginatorRef.current.removeItem(payload.noteId);
+					}
+				}),
+			);
+		}
 		return () => {
 			disposed = true;
 			for (const unsub of unsubs) unsub();
 		};
-	}, [recover, atTop, paused, setFailedSourceKeys, subscribeGlobalEvent]);
+	}, [recover, atTop, paused, persistSnapshotAfterEntityMutation, setFailedSourceKeys, subscribeGlobalEvent]);
 
 	const timelineNoteCtx = useMemo<PakkiNoteContextValue>(() => ({
 		...parentNoteCtx,
@@ -1583,7 +1821,11 @@ function TimelinePane({
 		? h(PakkiResult, { type: 'empty', emptyIcon: 'notes', text: pakkiI18n.ts.noNotes })
 		: h('div', { className: styles.feedContainer },
 			visible && !displayedPaginator.fetching && !displayedPaginator.error && h(PakkiTimelineQueue, {
-				count: displayedPaginator.aheadQueueCount, syncing, show, managed: isManagedTimeline,
+				count: displayedPaginator.aheadQueueCount,
+				hasGap: Boolean(displayedPaginator.hasCatchUpGap),
+				syncing,
+				show,
+				managed: isManagedTimeline,
 			}),
 			h(PakkiNoteProvider, { value: timelineNoteCtx },
 				h(PakkiNotesTimeline, {

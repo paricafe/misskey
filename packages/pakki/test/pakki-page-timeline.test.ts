@@ -2147,7 +2147,8 @@ describe('PakkiTimelinePage component behavior', () => {
 		expect(headTrimmedWithQueue.items[0]?.id).toBe('n-0120');
 		expect(headTrimmedWithQueue.aheadQueueItems).toEqual([]);
 		expect(headTrimmedWithQueue.canFetchNewer).toBe(true);
-		expect(headTrimmedWithQueue.retrySinceId).toBe('n-0120');
+		expect(headTrimmedWithQueue.headCursorId).toBe('n-0299');
+		expect(headTrimmedWithQueue.retrySinceId).toBeUndefined();
 	});
 
 	it('rewinds retrySinceId to the visible newest note when clearing queued notes after a failed catch-up on unmount', async () => {

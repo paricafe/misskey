@@ -775,6 +775,9 @@ export function ensureStreamConnected(): void {
 		for (const msg of flushed) {
 			socket.send(msg);
 		}
+		if (firstConnect) {
+			for (const fn of [...streamStatusListeners]) fn();
+		}
 		if (isReconnect) {
 			emitGlobalEvent('reloadTimeline', 'reconnect');
 			if (getAccount()?.token) {
@@ -1032,6 +1035,7 @@ export function createPakkiApiRuntime(): PakkiApiRuntime {
 					listeners.clear();
 					disconnect();
 				},
+				isReady: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
 			};
 		},
 		subscribeNote: (noteId, cb) => {

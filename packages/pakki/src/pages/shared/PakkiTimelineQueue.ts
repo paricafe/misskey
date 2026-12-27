@@ -71,7 +71,7 @@ export function usePakkiTimelineRecovery(
 		const target = scroller.current ?? window;
 		const onScroll = () => {
 			if (!atTop()) holdAtTop.current = false;
-			else if (!paused() && !holdAtTop.current && page.current.aheadQueueCount) page.current.releaseQueue();
+			else if (!paused() && !holdAtTop.current && (page.current.aheadQueueCount || page.current.hasCatchUpGap)) page.current.releaseQueue();
 		};
 		const resume = () => {
 			if (!window.document.hidden && realtime && !isStreamReconnecting()) recover();
@@ -89,6 +89,20 @@ export function usePakkiTimelineRecovery(
 	const show = useCallback(() => {
 		if (!root.current) return;
 		holdAtTop.current = false;
+		const overridden = overrideRecoverRef.current?.();
+		if (overridden) {
+			scrollPakkiToTop(root.current, { behavior: animate && shouldAnimatePakki() ? 'smooth' : 'instant' });
+			if (pending.current !== overridden) {
+				pending.current = overridden;
+				setSyncing(true);
+				void overridden.finally(() => {
+					if (pending.current !== overridden) return;
+					pending.current = null;
+					setSyncing(false);
+				});
+			}
+			return;
+		}
 		scrollPakkiToTop(root.current, { behavior: animate && shouldAnimatePakki() ? 'smooth' : 'instant' });
 		if (atTop()) page.current.releaseQueue();
 	}, [animate, atTop, root, page]);
@@ -96,8 +110,8 @@ export function usePakkiTimelineRecovery(
 	return { paused, atTop, recover, show, syncing: syncing || (realtime && reconnecting) };
 }
 
-export function PakkiTimelineQueue({ count, syncing, show, managed }: {
-	count: number; syncing: boolean; show: () => void; managed?: boolean;
+export function PakkiTimelineQueue({ count, hasGap = false, syncing, show, managed }: {
+	count: number; hasGap?: boolean; syncing: boolean; show: () => void; managed?: boolean;
 }) {
 	const [loading, setLoading] = useState(syncing);
 	const started = useRef(0);
@@ -128,8 +142,8 @@ export function PakkiTimelineQueue({ count, syncing, show, managed }: {
 	}, [syncing, loading, count]);
 
 	const busy = syncing || (loading && shouldAnimatePakki());
-	if (!busy && !count) return null;
-	const label = `${pakkiI18n.ts.newNote} (${count})`;
+	if (!busy && !count && !hasGap) return null;
+	const label = count > 0 ? `${pakkiI18n.ts.newNote} (${count})` : pakkiI18n.ts.retry;
 	return h('div', {
 		className: cx(styles.newWrap, managed && styles.newWrapManaged),
 		'data-pakki-timeline-queue': 'true',

@@ -708,7 +708,7 @@ export class NoteEntityService implements OnModuleInit {
 		if (noteIds.length === 0 || (meId == null && this.meta.ugcVisibilityForVisitor === 'none')) return [];
 		const fetched = await this.notesRepository.find({
 			where: { id: In(noteIds) },
-			select: { id: true, userId: true, userHost: true, visibility: true, visibleUserIds: true, mentions: true, replyUserId: true, reactions: true, lastReactionsBufferId: true, reactionAndUserPairCache: true, repliesCount: true, renoteCount: true },
+			select: { id: true, userId: true, userHost: true, visibility: true, visibleUserIds: true, mentions: true, replyUserId: true, reactions: true, lastReactionsBufferId: true, reactionAndUserPairCache: true, repliesCount: true, renoteCount: true, updatedAt: true, hasPoll: true },
 		});
 		if (fetched.length === 0) return [];
 
@@ -750,19 +750,28 @@ export class NoteEntityService implements OnModuleInit {
 			const buf = bufferedReactionsMap?.get(note.id);
 			const deltas = buf ? this.reactionsBufferingService.getDeltas(note, buf) : {};
 			const reactions = this.reactionService.convertLegacyReactions(this.reactionsBufferingService.mergeReactions(note.reactions, deltas));
-			return { note, reactions, reactionEmojiNames: this.decodeReactionEmojiNames(reactions) };
+			const reactionAndUserPairCache = buf ? this.reactionsBufferingService.getPairs(note, buf) : note.reactionAndUserPairCache;
+			return { note, reactions, reactionAndUserPairCache, reactionEmojiNames: this.decodeReactionEmojiNames(reactions) };
 		});
 		const emojisToPrefetch = prepared.flatMap(item => item.reactionEmojiNames.flatMap(name => {
 			const p = this.customEmojiService.parseEmojiStr(name, item.note.userHost);
 			return p.name != null && p.host != null ? [{ name: p.name, host: p.host }] : [];
 		}));
 		const missingEmojiKeys = emojisToPrefetch.length > 0 ? await this.customEmojiService.prefetchEmojis(emojisToPrefetch) : undefined;
-		return Promise.all(prepared.map(async ({ note, reactions, reactionEmojiNames }) => ({
-			id: note.id,
-			reactions,
-			reactionEmojis: await this.populateEmojis(reactionEmojiNames, note.userHost, missingEmojiKeys),
-			repliesCount: note.repliesCount,
-			renoteCount: note.renoteCount,
-		})));
+		return Promise.all(prepared.map(async ({ note, reactions, reactionAndUserPairCache, reactionEmojiNames }) => {
+			const myReaction = meId != null
+				? ((await this.populateMyReaction({ id: note.id, reactions, reactionAndUserPairCache }, meId)) ?? null)
+				: undefined;
+			return {
+				id: note.id,
+				reactions,
+				reactionEmojis: await this.populateEmojis(reactionEmojiNames, note.userHost, missingEmojiKeys),
+				repliesCount: note.repliesCount,
+				renoteCount: note.renoteCount,
+				updatedAt: note.updatedAt?.toISOString() ?? null,
+				...(myReaction !== undefined ? { myReaction } : {}),
+				...(note.hasPoll ? { hasPoll: true } : {}),
+			};
+		}));
 	}
 }

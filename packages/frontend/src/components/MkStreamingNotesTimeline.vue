@@ -89,6 +89,7 @@ import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
+import { applyNoteStreamEditPatch, revalidateUnsubscribedNotes } from '@/composables/use-note-capture.js';
 import { checkNoteWordMute } from '@/utility/check-word-mute.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
@@ -268,7 +269,47 @@ const rowSeparators = computed(() => {
 	}
 	return list;
 });
-provide(DI.noteViewStateCache, useNoteViewStateCache(displayedItems ?? paginator.items));
+const noteViewStateCache = useNoteViewStateCache(displayedItems ?? paginator.items);
+provide(DI.noteViewStateCache, noteViewStateCache);
+
+let hadPanelDeactivationGap = false;
+watch(isPanelVisible, (visible, wasVisible) => {
+	if (!visible) {
+		if (wasVisible && backingItemCount.value > 0) {
+			hadPanelDeactivationGap = true;
+		}
+		return;
+	}
+	if (!hadPanelDeactivationGap) return;
+	hadPanelDeactivationGap = false;
+	if (!$i || !store.s.realtimeMode) return;
+	const ids: string[] = [];
+	const seen = new Set<string>();
+	const pushNoteIds = (note: Misskey.entities.Note | null | undefined) => {
+		if (!note?.id) return;
+		if (!seen.has(note.id)) {
+			seen.add(note.id);
+			ids.push(note.id);
+		}
+		if (!note.isHidden && Misskey.note.isPureRenote(note) && note.renote?.id && !seen.has(note.renote.id)) {
+			seen.add(note.renote.id);
+			ids.push(note.renote.id);
+		}
+	};
+	for (const state of noteViewStateCache.prioritizedStates()) {
+		pushNoteIds(state.note);
+		if (ids.length >= 100) break;
+	}
+	if (ids.length < 100) {
+		for (const item of virtualItems.value) {
+			pushNoteIds(item);
+			if (ids.length >= 100) break;
+		}
+	}
+	if (ids.length > 0) {
+		void revalidateUnsubscribedNotes(ids);
+	}
+});
 
 const SYNC_SHOW_DELAY_MS = 150;
 const SYNC_MIN_VISIBLE_MS = 250;
@@ -522,8 +563,26 @@ if (hasCacheEntry) {
 		props.cacheEntry?.setSoundHandler(soundEnabled && activeNow ? playNoteSound : null);
 	}, { immediate: true });
 } else {
+	const maybeBridgeStandaloneBootPrefetch = () => {
+		if (!store.s.realtimeMode || stream == null) return;
+		if (stream.state !== undefined && stream.state !== 'connected') return;
+		const bridge = paginator.claimBootPrefetchCatchUp?.() ?? null;
+		if (!bridge) return;
+		if (bridge.kind === 'empty') {
+			void paginator.softReload({ preserveLiveItems: true });
+		} else {
+			void paginator.fetchNewer({
+				catchUp: true,
+				toQueue: () => !isTop() || isPausingUpdate,
+				trim: true,
+			});
+		}
+	};
+
 	onMounted(() => {
-		paginator.init();
+		void paginator.init().then(() => {
+			maybeBridgeStandaloneBootPrefetch();
+		});
 
 		if (paginator.computedParams) {
 			let lastParams = cloneJsonLike(paginator.computedParams.value as JsonLike);
@@ -609,16 +668,35 @@ if (hasCacheEntry) {
 
 	useGlobalEvent('noteUpdated', (note) => {
 		const hasFiles = (note.files?.length ?? 0) > 0 || (note.fileIds?.length ?? 0) > 0;
-		if ((props.onlyFiles && !hasFiles) || (isPublicOnlyTimeline() && note.visibility != null && note.visibility !== 'public')) {
+		if (isPublicOnlyTimeline() && note.visibility != null && note.visibility !== 'public') {
 			paginator.removeItem(note.id);
+		} else if (props.onlyFiles && !hasFiles) {
+			if (paginator.removeTopLevelOrPureRenote) {
+				paginator.removeTopLevelOrPureRenote(note.id);
+			} else {
+				paginator.removeItem(note.id);
+			}
+			paginator.updateItem(note.id, () => note);
 		} else {
 			paginator.updateItem(note.id, () => note);
 		}
 	});
 
-	useGlobalEvent('noteStreamUpdated', ({ id, hasFiles, visibility }) => {
-		if ((props.onlyFiles && !hasFiles) || (isPublicOnlyTimeline() && visibility != null && visibility !== 'public')) {
+	useGlobalEvent('noteStreamUpdated', (payload) => {
+		const { id, hasFiles, visibility } = payload;
+		if (isPublicOnlyTimeline() && visibility != null && visibility !== 'public') {
 			paginator.removeItem(id);
+		} else if (props.onlyFiles && !hasFiles) {
+			if (paginator.removeTopLevelOrPureRenote) {
+				paginator.removeTopLevelOrPureRenote(id);
+			} else {
+				paginator.removeItem(id);
+			}
+			if (payload.updatedAt != null) {
+				paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload));
+			}
+		} else if (payload.updatedAt != null) {
+			paginator.updateItem(id, (prev) => applyNoteStreamEditPatch(prev, payload));
 		}
 	});
 
@@ -769,6 +847,7 @@ if (hasCacheEntry) {
 		streamWasDisconnected = true;
 	};
 	const onStreamConnected = () => {
+		maybeBridgeStandaloneBootPrefetch();
 		if (!streamWasDisconnected) return;
 		streamWasDisconnected = false;
 		catchUpStandaloneTimeline();

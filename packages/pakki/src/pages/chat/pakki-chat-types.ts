@@ -330,6 +330,105 @@ export function applyFederatedReactionUpdate(
 	return added ? { ...message, reactions: [...withoutActor, { reaction, user: actor }] } : { ...message, reactions: withoutActor };
 }
 
+export function isUnknownChatReactionPeerId(userId: string): boolean {
+	return userId.startsWith('unknown-peer:');
+}
+
+export function reconcileFederatedChatMessageDiff(
+	message: PakkiUnifiedChatMessage,
+	diff: { reactions: Record<string, number>; reactionEmojis?: Record<string, string>; myReaction?: string | null },
+	me: Misskey.entities.UserLite,
+	peerOrMap: Misskey.entities.UserLite | ReadonlyMap<string, Misskey.entities.UserLite> | null,
+): PakkiUnifiedChatMessage {
+	if (message.transport !== 'federated') return message;
+	const existingMine = message.reactions.find((r) => r.user.id === me.id)?.reaction ?? null;
+	const normalizedMine = diff.myReaction !== undefined
+		? normalizeReactionKey(diff.myReaction)
+		: normalizeReactionKey(existingMine);
+	const peersById: ReadonlyMap<string, Misskey.entities.UserLite> = peerOrMap == null
+		? new Map()
+		: isUserLiteMap(peerOrMap)
+			? peerOrMap
+			: new Map<string, Misskey.entities.UserLite>([[peerOrMap.id, peerOrMap]]);
+	const isSinglePeer = peersById.size === 1 || (peersById.size === 0 && (message.fromUserId !== me.id || (message.toUser != null && message.toUser.id !== me.id)));
+	const singlePeer = peersById.size === 1
+		? [...peersById.values()][0]!
+		: (message.fromUserId !== me.id
+			? message.fromUser
+			: (message.toUser && message.toUser.id !== me.id ? message.toUser : null));
+	const existingNonMeByKey = new Map<string, PakkiChatReactionRecord[]>();
+	for (const rec of message.reactions) {
+		if (rec.user.id === me.id) continue;
+		const key = normalizeReactionKey(rec.reaction);
+		const bucket = existingNonMeByKey.get(key);
+		if (bucket) {
+			if (!bucket.some((x) => x.user.id === rec.user.id)) bucket.push(rec);
+		} else {
+			existingNonMeByKey.set(key, [rec]);
+		}
+	}
+	const makeUnknownPeerUser = (slot: number): Misskey.entities.UserLite => ({
+		...message.fromUser,
+		id: `unknown-peer:${message.id}:${slot}`,
+		name: null,
+		username: '',
+		avatarUrl: '',
+		avatarDecorations: [],
+		avatarBlurhash: null,
+	});
+	const nextReactions: PakkiChatReactionRecord[] = [];
+	const usedUserIds = new Set<string>(normalizedMine !== '' ? [me.id] : []);
+	let matchedMine = false;
+	let unknownSlot = 0;
+	for (const [reaction, rawCount] of Object.entries(diff.reactions ?? {})) {
+		if (rawCount <= 0) continue;
+		const normKey = normalizeReactionKey(reaction);
+		const isMine = normalizedMine !== '' && !matchedMine && normKey === normalizedMine;
+		if (isMine) {
+			matchedMine = true;
+			nextReactions.push({ reaction, user: me });
+		}
+		const remaining = isMine ? rawCount - 1 : rawCount;
+		if (remaining <= 0) continue;
+		const preserved = (existingNonMeByKey.get(normKey) ?? []).filter((rec) => !usedUserIds.has(rec.user.id));
+		let filled = 0;
+		if (isSinglePeer || preserved.length === remaining) {
+			for (const rec of preserved) {
+				if (filled >= remaining) break;
+				usedUserIds.add(rec.user.id);
+				nextReactions.push({ reaction, user: rec.user });
+				filled++;
+			}
+		}
+		while (filled < remaining) {
+			if (isSinglePeer && singlePeer != null && !usedUserIds.has(singlePeer.id)) {
+				usedUserIds.add(singlePeer.id);
+				nextReactions.push({ reaction, user: singlePeer });
+			} else {
+				nextReactions.push({ reaction, user: makeUnknownPeerUser(unknownSlot++) });
+			}
+			filled++;
+		}
+	}
+	const nextEmojis = diff.reactionEmojis != null
+		? { ...message.reactionEmojis, ...diff.reactionEmojis }
+		: message.reactionEmojis;
+	const sameReactions = nextReactions.length === message.reactions.length
+		&& nextReactions.every((rec, idx) => rec.reaction === message.reactions[idx]?.reaction && rec.user.id === message.reactions[idx]?.user.id);
+	const prevEmojiKeys = Object.keys(message.reactionEmojis ?? {});
+	const nextEmojiKeys = Object.keys(nextEmojis ?? {});
+	const sameEmojis = prevEmojiKeys.length === nextEmojiKeys.length
+		&& nextEmojiKeys.every((k) => message.reactionEmojis?.[k] === nextEmojis?.[k]);
+	if (sameReactions && sameEmojis) {
+		return message;
+	}
+	return {
+		...message,
+		reactions: nextReactions,
+		reactionEmojis: nextEmojis,
+	};
+}
+
 export function applyChatReactionUpdate(
 	message: PakkiUnifiedChatMessage,
 	actor: Misskey.entities.UserLite,

@@ -537,6 +537,36 @@ export function recordRawServerNotesForSnapshot(
 	}
 }
 
+const TIMELINE_DISABLED_ERROR_CODES = new Set([
+	'LTL_DISABLED',
+	'STL_DISABLED',
+	'GTL_DISABLED',
+]);
+
+export function isTimelineDisabledErrorCode(code: unknown): code is 'LTL_DISABLED' | 'STL_DISABLED' | 'GTL_DISABLED' {
+	return typeof code === 'string' && TIMELINE_DISABLED_ERROR_CODES.has(code);
+}
+
+export function isRecoverableTimelineOfflineFallbackError(
+	httpStatus: number | null | undefined,
+	errorCode?: string | null,
+): boolean {
+	if (isTimelineDisabledErrorCode(errorCode)) return false;
+	if (httpStatus == null || httpStatus <= 0) return true;
+	if (httpStatus === 408 || httpStatus === 429) return true;
+	return httpStatus >= 500;
+}
+
+export function deleteRawServerNoteBaseline(accountScope: string, noteId: string): void {
+	if (!accountScope || !noteId) return;
+	const scopeMap = rawBaselinesByScope.get(accountScope);
+	if (!scopeMap) return;
+	scopeMap.delete(noteId);
+	if (scopeMap.size === 0) {
+		rawBaselinesByScope.delete(accountScope);
+	}
+}
+
 export function clearRawServerNoteBaselines(accountScope?: string): void {
 	if (accountScope) {
 		rawBaselinesByScope.delete(accountScope);

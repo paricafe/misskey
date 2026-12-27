@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 
 			<div v-else key="_root_" class="_gaps">
-				<div v-if="direction === 'up' || direction === 'both'" v-show="upButtonVisible" :class="$style.moreWrap">
+				<div v-if="direction === 'up' || direction === 'both' || upButtonVisible" v-show="upButtonVisible" :class="$style.moreWrap">
 					<div
 						v-if="!upButtonLoading"
 						v-appear="shouldEnableInfiniteScroll && !upButtonFetchFailed ? onUpButtonAppear : null"

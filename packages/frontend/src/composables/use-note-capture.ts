@@ -22,6 +22,7 @@ import { store } from '@/store.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { prefer } from '@/preferences.js';
 import { globalEvents } from '@/events.js';
+import type { NoteStreamUpdatedPayload } from '@/events.js';
 import { DI } from '@/di.js';
 
 const FE0F_RE = /\ufe0f/g;
@@ -57,18 +58,50 @@ export const noteEvents = new EventEmitter<{
 
 const LAST_REACTION_MUTATION_MAX = 256;
 const CONFIRMED_REACTION_MAX = 512;
+const RECENT_DELETED_NOTES_MAX = 1000;
 let reactionMutationSeq = 0;
+let contentMutationSeq = 0;
 const lastReactionMutationSeq = new Map<string, number>();
+const lastPollMutationSeq = new Map<string, number>();
+const lastEditMutationSeq = new Map<string, number>();
 const confirmedReactionsByNoteId = new Map<string, string | null>();
+const recentlyDeletedNoteIds = new Set<string>();
+
+function recordBoundedSeq(map: Map<string, number>, noteId: string, seq: number): void {
+	if (map.has(noteId)) {
+		map.delete(noteId);
+	} else if (map.size >= LAST_REACTION_MUTATION_MAX) {
+		const oldest = map.keys().next().value;
+		if (oldest !== undefined) map.delete(oldest);
+	}
+	map.set(noteId, seq);
+}
 
 function recordReactionMutation(noteId: string): void {
-	if (lastReactionMutationSeq.has(noteId)) {
-		lastReactionMutationSeq.delete(noteId);
-	} else if (lastReactionMutationSeq.size >= LAST_REACTION_MUTATION_MAX) {
-		const oldest = lastReactionMutationSeq.keys().next().value;
-		if (oldest !== undefined) lastReactionMutationSeq.delete(oldest);
+	recordBoundedSeq(lastReactionMutationSeq, noteId, ++reactionMutationSeq);
+}
+
+function recordPollMutation(noteId: string): void {
+	recordBoundedSeq(lastPollMutationSeq, noteId, ++contentMutationSeq);
+}
+
+function recordEditMutation(noteId: string): void {
+	recordBoundedSeq(lastEditMutationSeq, noteId, ++contentMutationSeq);
+}
+
+function markRecentlyDeletedNoteId(noteId: string): void {
+	recentlyDeletedNoteIds.delete(noteId);
+	recentlyDeletedNoteIds.add(noteId);
+	while (recentlyDeletedNoteIds.size > RECENT_DELETED_NOTES_MAX) {
+		const oldest = recentlyDeletedNoteIds.values().next().value;
+		if (oldest === undefined) break;
+		recentlyDeletedNoteIds.delete(oldest);
 	}
-	lastReactionMutationSeq.set(noteId, ++reactionMutationSeq);
+}
+
+function isDeletedNestedNote(note: Misskey.entities.Note): boolean {
+	if (recentlyDeletedNoteIds.has(note.id)) return true;
+	return Misskey.note.isPureRenote(note) && recentlyDeletedNoteIds.has(note.renoteId);
 }
 
 function setConfirmedReactionBaseline(noteId: string, reaction: string | null): void {
@@ -132,6 +165,12 @@ export function resetNoteReactionOutboxForTest(): void {
 	confirmedReactionsByNoteId.clear();
 	recentCaptureSnapshots.clear();
 	lastReactionMutationSeq.clear();
+	lastPollMutationSeq.clear();
+	lastEditMutationSeq.clear();
+	recentlyDeletedNoteIds.clear();
+	pendingRevalidationIds.clear();
+	inFlightRevalidationIds.clear();
+	pendingRevalidationQueued = false;
 }
 
 export async function submitNoteReaction(
@@ -207,19 +246,47 @@ export function mergeEditedNotePoll(
 	};
 }
 
+export function applyNoteStreamEditPatch(
+	note: Misskey.entities.Note,
+	payload: NoteStreamUpdatedPayload,
+): Misskey.entities.Note {
+	if (payload.updatedAt == null) return note;
+	if (note.updatedAt != null && payload.updatedAt < note.updatedAt) return note;
+	const nextPoll = payload.poll != null
+		? mergeEditedNotePoll(note.poll, payload.poll, payload.pollVotesReset)
+		: note.poll;
+	return {
+		...note,
+		cw: payload.cw ?? null,
+		text: payload.text === '' ? null : (payload.text ?? null),
+		updatedAt: payload.updatedAt,
+		...(payload.visibility !== undefined ? { visibility: payload.visibility } : {}),
+		...(payload.tags !== undefined ? { tags: [...payload.tags] } : {}),
+		...(payload.emojis !== undefined ? { emojis: { ...payload.emojis } } : {}),
+		...(payload.fileIds !== undefined ? { fileIds: [...payload.fileIds] } : {}),
+		...(payload.files !== undefined ? { files: payload.files.map(file => ({ ...file })) } : {}),
+		...(payload.poll != null ? { poll: nextPoll } : {}),
+	};
+}
+
 type CaptureSnapshotPatch = Partial<ReactiveNoteData> & {
 	editedNote?: EditedNoteSnapshotPatch;
 };
 
 type LiveCaptureEntry = {
+	$note: Reactive<ReactiveNoteData>;
 	patch: CaptureSnapshotPatch;
 	hasPatch: boolean;
+	knownUpdatedAt: string | null;
 };
 
 const liveCaptures = new Map<string, Set<LiveCaptureEntry>>();
-const RECENT_CAPTURE_SNAPSHOT_MAX = 64;
-const RECENT_CAPTURE_SNAPSHOT_TTL_MS = 1000 * 60;
+const RECENT_CAPTURE_SNAPSHOT_MAX = 256;
+const RECENT_CAPTURE_SNAPSHOT_TTL_MS = 1000 * 60 * 5;
 const recentCaptureSnapshots = new Map<string, { data: CaptureSnapshotPatch; updatedAt: number }>();
+const pendingRevalidationIds = new Set<string>();
+const inFlightRevalidationIds = new Set<string>();
+let pendingRevalidationQueued = false;
 
 function reconcileOwnReactionToConfirmed(noteId: string): void {
 	const confirmed = confirmedReactionsByNoteId.get(noteId) ?? null;
@@ -293,20 +360,20 @@ function patchRecentCaptureSnapshot(noteId: string, patch: CaptureSnapshotPatch)
 
 function getRecentCaptureSnapshot(noteId: string): CaptureSnapshotPatch | null {
 	let merged: CaptureSnapshotPatch | null = null;
+	const recent = recentCaptureSnapshots.get(noteId);
+	if (recent != null) {
+		if (Date.now() - recent.updatedAt <= RECENT_CAPTURE_SNAPSHOT_TTL_MS) {
+			merged = { ...recent.data };
+		} else {
+			recentCaptureSnapshots.delete(noteId);
+		}
+	}
 	const active = liveCaptures.get(noteId);
 	if (active && active.size > 0) {
 		for (const item of active) {
 			if (item.hasPatch) {
 				merged = merged != null ? Object.assign({}, merged, item.patch) : { ...item.patch };
 			}
-		}
-	}
-	const recent = recentCaptureSnapshots.get(noteId);
-	if (recent != null) {
-		if (Date.now() - recent.updatedAt <= RECENT_CAPTURE_SNAPSHOT_TTL_MS) {
-			merged = merged ? { ...merged, ...recent.data } : { ...recent.data };
-		} else {
-			recentCaptureSnapshots.delete(noteId);
 		}
 	}
 	return merged;
@@ -321,26 +388,31 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 	const pending = noteReactionOutbox.getPending(note.id, accountId);
 	const hasAuthoritativeDetail = note.myReaction !== undefined
 		|| typeof note.clippedCount === 'number';
-	if (!pending && hasAuthoritativeDetail) {
+	if (!pending && hasAuthoritativeDetail && !confirmedReactionsByNoteId.has(note.id)) {
 		setConfirmedReactionBaseline(note.id, note.myReaction == null ? null : normalizeReactionName(note.myReaction));
 	}
 	const live = getRecentCaptureSnapshot(note.id);
-	const mergedRenote = note.renote ? mergeLiveNoteCapture(note.renote) : note.renote;
-	const mergedReply = note.reply ? mergeLiveNoteCapture(note.reply) : note.reply;
+	const knownConfirmed = !pending ? confirmedReactionsByNoteId.get(note.id) : undefined;
+	const mergedRenote = note.renote
+		? (isDeletedNestedNote(note.renote) ? undefined : mergeLiveNoteCapture(note.renote))
+		: note.renote;
+	const mergedReply = note.reply
+		? (isDeletedNestedNote(note.reply) ? null : mergeLiveNoteCapture(note.reply))
+		: note.reply;
 	let merged: Misskey.entities.Note;
-	if (live == null) {
+	if (live == null && (knownConfirmed === undefined || knownConfirmed === (note.myReaction ?? null))) {
 		merged = (mergedRenote !== note.renote || mergedReply !== note.reply)
 			? { ...note, renote: mergedRenote, reply: mergedReply }
 			: note;
 	} else {
-		const shouldApplyEdited = live.editedNote != null && (
+		const shouldApplyEdited = live?.editedNote != null && (
 			note.updatedAt == null || live.editedNote.updatedAt >= note.updatedAt
 		);
-		const editedPoll = shouldApplyEdited && live.editedNote?.poll != null
+		const editedPoll = shouldApplyEdited && live?.editedNote?.poll != null
 			? mergeEditedNotePoll(note.poll, live.editedNote.poll, live.editedNote.pollVotesReset)
 			: note.poll;
 		const resolvedPoll = editedPoll
-			&& live.pollChoices
+			&& live?.pollChoices
 			&& live.pollChoices.length === editedPoll.choices.length
 			&& live.pollChoices.every((choice, idx) => choice.text === editedPoll.choices[idx]?.text)
 			? {
@@ -348,11 +420,14 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 				choices: live.pollChoices.map(choice => ({ ...choice })),
 			}
 			: editedPoll;
+		const resolvedMyReaction = live?.myReaction !== undefined
+			? live.myReaction
+			: (knownConfirmed !== undefined ? knownConfirmed : note.myReaction);
 		merged = {
 			...note,
 			renote: mergedRenote,
 			reply: mergedReply,
-			...(shouldApplyEdited && live.editedNote ? {
+			...(shouldApplyEdited && live?.editedNote ? {
 				cw: live.editedNote.cw,
 				text: live.editedNote.text,
 				updatedAt: live.editedNote.updatedAt,
@@ -362,20 +437,195 @@ export function mergeLiveNoteCapture(note: Misskey.entities.Note): Misskey.entit
 				...(live.editedNote.fileIds !== undefined ? { fileIds: [...live.editedNote.fileIds] } : {}),
 				...(live.editedNote.files !== undefined ? { files: live.editedNote.files.map(file => ({ ...file })) } : {}),
 			} : {}),
-			...(live.reactions !== undefined ? { reactions: { ...live.reactions } } : {}),
-			...(live.reactionCount !== undefined ? { reactionCount: live.reactionCount } : {}),
-			...(live.reactionEmojis !== undefined ? { reactionEmojis: { ...live.reactionEmojis } } : {}),
-			...(live.myReaction !== undefined ? { myReaction: live.myReaction } : {}),
-			...(live.repliesCount !== undefined ? { repliesCount: live.repliesCount } : {}),
-			...(live.renoteCount !== undefined ? { renoteCount: live.renoteCount } : {}),
+			...(live?.reactions !== undefined ? { reactions: { ...live.reactions } } : {}),
+			...(live?.reactionCount !== undefined ? { reactionCount: live.reactionCount } : {}),
+			...(live?.reactionEmojis !== undefined ? { reactionEmojis: { ...live.reactionEmojis } } : {}),
+			...(resolvedMyReaction !== note.myReaction ? { myReaction: resolvedMyReaction } : {}),
+			...(live?.repliesCount !== undefined ? { repliesCount: live.repliesCount } : {}),
+			...(live?.renoteCount !== undefined ? { renoteCount: live.renoteCount } : {}),
 			...(resolvedPoll !== note.poll ? { poll: resolvedPoll } : {}),
 		};
 	}
 	return pending ? applyOverlayNoteReaction(merged, pending.desired, pending.meta) : merged;
 }
 
+export async function revalidateUnsubscribedNotes(noteIds: readonly string[]): Promise<void> {
+	if (!$i || !store.s.realtimeMode || noteIds.length === 0) return;
+	const expectedAccountId = $i.id;
+	const uniqueIds: string[] = [];
+	const seen = new Set<string>();
+	for (const id of noteIds) {
+		if (!id || seen.has(id) || inFlightRevalidationIds.has(id)) continue;
+		seen.add(id);
+		uniqueIds.push(id);
+	}
+	if (uniqueIds.length === 0) return;
+	for (const id of uniqueIds) inFlightRevalidationIds.add(id);
+	try {
+		for (let offset = 0; offset < uniqueIds.length; offset += 100) {
+			const chunk = uniqueIds.slice(offset, offset + 100);
+			const reqSeq = reactionMutationSeq;
+			const contentSeq = contentMutationSeq;
+			const items = await misskeyApi('notes/show-partial-bulk', {
+				noteIds: chunk,
+			}, undefined, undefined, { silent: true }).catch(() => null);
+			if (!Array.isArray(items) || $i?.id !== expectedAccountId) continue;
+			const foundById = new Map(items.map((item) => [item.id, item]));
+			for (const id of chunk) {
+				if (!foundById.has(id)) {
+					globalEvents.emit('noteDeleted', id);
+				}
+			}
+			const fullRefreshIds: string[] = [];
+			const editedRefreshIds = new Set<string>();
+			for (const item of items) {
+				const rawPartial = item as typeof item & {
+					updatedAt?: string | null;
+					myReaction?: string | null;
+					hasPoll?: boolean;
+				};
+				const preserveReactions = noteReactionOutbox.isPending(item.id, expectedAccountId)
+					|| (lastReactionMutationSeq.get(item.id) ?? 0) > reqSeq;
+				const normalizedMyReaction = !preserveReactions && rawPartial.myReaction !== undefined
+					? (rawPartial.myReaction == null ? null : normalizeReactionName(rawPartial.myReaction))
+					: undefined;
+				if (normalizedMyReaction !== undefined) {
+					setConfirmedReactionBaseline(item.id, normalizedMyReaction);
+				}
+				const diff: NoteCaptureDiff = {
+					reactions: item.reactions,
+					reactionEmojis: item.reactionEmojis,
+					repliesCount: item.repliesCount,
+					renoteCount: item.renoteCount,
+				};
+				const entries = liveCaptures.get(item.id);
+				let knownUpdatedAt: string | null = getRecentCaptureSnapshot(item.id)?.editedNote?.updatedAt ?? null;
+				if (entries && entries.size > 0) {
+					for (const entry of entries) {
+						if (entry.knownUpdatedAt != null && (knownUpdatedAt == null || entry.knownUpdatedAt > knownUpdatedAt)) {
+							knownUpdatedAt = entry.knownUpdatedAt;
+						}
+						applyNoteCaptureDiff(entry.$note, diff, { preserveReactions });
+						if (normalizedMyReaction !== undefined) {
+							entry.$note.myReaction = normalizedMyReaction;
+						}
+						const patch: CaptureSnapshotPatch = {
+							...(preserveReactions
+								? { reactionEmojis: entry.$note.reactionEmojis }
+								: {
+									reactions: entry.$note.reactions,
+									reactionCount: entry.$note.reactionCount,
+									reactionEmojis: entry.$note.reactionEmojis,
+									...(normalizedMyReaction !== undefined ? { myReaction: normalizedMyReaction } : {}),
+								}),
+							repliesCount: entry.$note.repliesCount,
+							renoteCount: entry.$note.renoteCount,
+						};
+						Object.assign(entry.patch, cloneCapturePatch(patch));
+						entry.hasPatch = true;
+						patchRecentCaptureSnapshot(item.id, patch);
+					}
+				} else if (!preserveReactions) {
+					const reactions: Misskey.entities.Note['reactions'] = {};
+					let total = 0;
+					for (const k in diff.reactions) {
+						if (!Object.prototype.hasOwnProperty.call(diff.reactions, k)) continue;
+						const normalizedName = normalizeReactionName(k);
+						const count = diff.reactions[k];
+						reactions[normalizedName] = (reactions[normalizedName] ?? 0) + count;
+						total += count;
+					}
+					patchRecentCaptureSnapshot(item.id, {
+						reactions,
+						reactionCount: total,
+						reactionEmojis: { ...diff.reactionEmojis },
+						...(normalizedMyReaction !== undefined ? { myReaction: normalizedMyReaction } : {}),
+						repliesCount: diff.repliesCount,
+						renoteCount: diff.renoteCount,
+					});
+				}
+				const wasEdited = rawPartial.updatedAt != null && (knownUpdatedAt == null || rawPartial.updatedAt > knownUpdatedAt);
+				if (wasEdited) {
+					editedRefreshIds.add(item.id);
+				}
+				if (wasEdited || rawPartial.hasPoll === true) {
+					fullRefreshIds.push(item.id);
+				}
+			}
+			if (fullRefreshIds.length > 0) {
+				await Promise.all(fullRefreshIds.map(async (id) => {
+					const fresh = await misskeyApi('notes/show', { noteId: id }, undefined, undefined, { silent: true }).catch(() => null);
+					if ($i?.id !== expectedAccountId) return;
+					if (!fresh) return;
+					const entries = liveCaptures.get(id);
+					const pollMutatedWhileLoading = (lastPollMutationSeq.get(id) ?? 0) > contentSeq;
+					if (fresh.poll != null && !pollMutatedWhileLoading) {
+						const freshChoices = fresh.poll.choices.map((choice) => ({ ...choice }));
+						if (entries) {
+							for (const entry of entries) {
+								entry.$note.pollChoices = freshChoices.map((choice) => ({ ...choice }));
+								entry.patch.pollChoices = freshChoices.map((choice) => ({ ...choice }));
+								entry.hasPatch = true;
+							}
+						}
+						patchRecentCaptureSnapshot(id, { pollChoices: freshChoices });
+					}
+					if (editedRefreshIds.has(id) && fresh.updatedAt != null && (lastEditMutationSeq.get(id) ?? 0) <= contentSeq) {
+						if (entries) {
+							for (const entry of entries) {
+								entry.knownUpdatedAt = fresh.updatedAt ?? null;
+							}
+						}
+						const liveChoices = pollMutatedWhileLoading
+							? (entries?.values().next().value?.$note.pollChoices ?? getRecentCaptureSnapshot(id)?.pollChoices)
+							: undefined;
+						const effectivePoll = fresh.poll != null
+							&& liveChoices != null
+							&& liveChoices.length === fresh.poll.choices.length
+							&& liveChoices.every((choice, idx) => choice.text === fresh.poll!.choices[idx]?.text)
+							? {
+								...fresh.poll,
+								choices: liveChoices.map((choice) => ({ ...choice })),
+							}
+							: fresh.poll;
+						noteEvents.emit(`updated:${id}`, {
+							cw: fresh.cw ?? null,
+							text: fresh.text ?? '',
+							updatedAt: fresh.updatedAt,
+							visibility: fresh.visibility,
+							tags: fresh.tags,
+							emojis: fresh.emojis,
+							fileIds: fresh.fileIds,
+							files: fresh.files,
+							poll: effectivePoll,
+						});
+						globalEvents.emit('noteUpdated', effectivePoll !== fresh.poll ? { ...fresh, poll: effectivePoll } : fresh);
+					}
+				}));
+			}
+		}
+	} finally {
+		for (const id of uniqueIds) inFlightRevalidationIds.delete(id);
+	}
+}
+
+export function scheduleUnsubscribedNoteRevalidation(noteId: string): void {
+	if (!noteId || !$i || !store.s.realtimeMode || inFlightRevalidationIds.has(noteId)) return;
+	pendingRevalidationIds.add(noteId);
+	if (pendingRevalidationQueued) return;
+	pendingRevalidationQueued = true;
+	queueMicrotask(() => {
+		pendingRevalidationQueued = false;
+		if (pendingRevalidationIds.size === 0) return;
+		const batch = [...pendingRevalidationIds];
+		pendingRevalidationIds.clear();
+		void revalidateUnsubscribedNotes(batch);
+	});
+}
+
 globalEvents.on('noteUpdated', (updatedNote) => {
 	if (!updatedNote?.id || updatedNote.updatedAt == null) return;
+	recordEditMutation(updatedNote.id);
 	patchRecentCaptureSnapshot(updatedNote.id, {
 		editedNote: {
 			cw: updatedNote.cw ?? null,
@@ -392,8 +642,11 @@ globalEvents.on('noteUpdated', (updatedNote) => {
 });
 
 globalEvents.on('noteDeleted', (noteId) => {
+	markRecentlyDeletedNoteId(noteId);
 	recentCaptureSnapshots.delete(noteId);
 	lastReactionMutationSeq.delete(noteId);
+	lastPollMutationSeq.delete(noteId);
+	lastEditMutationSeq.delete(noteId);
 	confirmedReactionsByNoteId.delete(noteId);
 	noteReactionOutbox.dropTarget(noteId, $i?.id ?? undefined);
 	noteEvents.emit(`deleted:${noteId}`);
@@ -531,6 +784,7 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 
 	switch (type) {
 		case 'reacted': {
+			recordReactionMutation(id);
 			if ($i && body.userId === $i.id) {
 				if (noteReactionOutbox.isPending(id, $i.id)) break;
 				setConfirmedReactionBaseline(id, normalizeReactionName(body.reaction));
@@ -544,6 +798,7 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 		}
 
 		case 'unreacted': {
+			recordReactionMutation(id);
 			if ($i && body.userId === $i.id) {
 				if (noteReactionOutbox.isPending(id, $i.id)) break;
 				setConfirmedReactionBaseline(id, null);
@@ -556,6 +811,7 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 		}
 
 		case 'pollVoted': {
+			recordPollMutation(id);
 			noteEvents.emit(`pollVoted:${id}`, {
 				userId: body.userId,
 				choice: body.choice,
@@ -579,6 +835,10 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 		}
 
 		case 'updated': {
+			recordEditMutation(id);
+			if (body.poll != null) {
+				recordPollMutation(id);
+			}
 			const normalizedText = body.text === '' ? null : body.text;
 			patchRecentCaptureSnapshot(id, {
 				...(body.poll != null && body.pollVotesReset ? {
@@ -614,7 +874,16 @@ function emitNoteUpdated(noteData: NoteUpdatedEvent): void {
 			globalEvents.emit('noteStreamUpdated', {
 				id,
 				hasFiles: (body.files?.length ?? 0) > 0 || (body.fileIds?.length ?? 0) > 0,
+				cw: body.cw ?? null,
+				text: normalizedText,
+				updatedAt: body.updatedAt,
 				visibility: body.visibility,
+				tags: body.tags,
+				emojis: body.emojis,
+				fileIds: body.fileIds,
+				files: body.files,
+				poll: body.poll,
+				pollVotesReset: body.pollVotesReset,
 			});
 			break;
 		}
@@ -718,7 +987,7 @@ export function applyNoteCaptureDiff(
 	$note.renoteCount = data.renoteCount;
 }
 
-function snapshotNoteData(note: Misskey.entities.Note, applyOutboxOverlay = false): ReactiveNoteData {
+function snapshotNoteData(note: Misskey.entities.Note, applyOutboxOverlay = false, authoritativeBaseline = false): ReactiveNoteData {
 	const reactions: Misskey.entities.Note['reactions'] = {};
 	for (const name in note.reactions) {
 		if (!Object.prototype.hasOwnProperty.call(note.reactions, name)) continue;
@@ -740,7 +1009,9 @@ function snapshotNoteData(note: Misskey.entities.Note, applyOutboxOverlay = fals
 	if (!applyOutboxOverlay) return base;
 	const pending = noteReactionOutbox.getPending(note.id, $i?.id ?? undefined);
 	if (!pending) {
-		setConfirmedReactionBaseline(note.id, rawMyReaction ?? null);
+		if (authoritativeBaseline || !confirmedReactionsByNoteId.has(note.id)) {
+			setConfirmedReactionBaseline(note.id, rawMyReaction ?? null);
+		}
 		return base;
 	}
 	return applyOverlayNoteReaction(base, pending.desired, pending.meta);
@@ -753,6 +1024,7 @@ export type NoteCapture = {
 	refresh: (snapshot: Misskey.entities.Note) => void;
 	subscribe: () => void;
 	dispose: () => void;
+	needsRevalidation?: () => boolean;
 };
 
 export function useNoteCapture(props: {
@@ -784,11 +1056,19 @@ export function useNoteCapture(props: {
 		}
 	};
 
-	const $note = reactive(snapshotNoteData(note, !mock));
+	const $note = reactive(snapshotNoteData(note, !mock, false));
 	let lastSnapshotReaction = note.myReaction == null ? note.myReaction : normalizeReactionName(note.myReaction);
-	const liveEntry: LiveCaptureEntry = { patch: {}, hasPatch: false };
+	const liveEntry: LiveCaptureEntry = {
+		$note,
+		patch: {},
+		hasPatch: false,
+		knownUpdatedAt: note.updatedAt ?? null,
+	};
 	const syncRecentSnapshot = (patch: CaptureSnapshotPatch) => {
 		if (mock) return;
+		if (patch.editedNote?.updatedAt != null) {
+			liveEntry.knownUpdatedAt = patch.editedNote.updatedAt;
+		}
 		Object.assign(liveEntry.patch, cloneCapturePatch(patch));
 		liveEntry.hasPatch = true;
 		patchRecentCaptureSnapshot(note.id, patch);
@@ -843,7 +1123,7 @@ export function useNoteCapture(props: {
 		const rawSnapshotReaction = snapshot.myReaction == null ? snapshot.myReaction : normalizeReactionName(snapshot.myReaction);
 		const mine = $note.myReaction;
 		const changedWhileLoading = !areNoteReactionsEqual(mine, lastSnapshotReaction);
-		const data = snapshotNoteData(snapshot, !mock);
+		const data = snapshotNoteData(snapshot, !mock, true);
 		if (changedWhileLoading) data.reactionEmojis = { ...$note.reactionEmojis, ...data.reactionEmojis };
 		Object.assign($note, data);
 		reactionUserMap.clear();
@@ -903,6 +1183,7 @@ export function useNoteCapture(props: {
 
 		$note.reactions[normalizedName] = currentCount + 1;
 		$note.reactionCount += 1;
+		if (!mock) recordReactionMutation(note.id);
 		syncRecentSnapshot({
 			reactions: $note.reactions,
 			reactionCount: $note.reactionCount,
@@ -932,6 +1213,7 @@ export function useNoteCapture(props: {
 		$note.reactions[normalizedName] = Math.max(0, currentCount - 1);
 		$note.reactionCount = Math.max(0, $note.reactionCount - 1);
 		if ($note.reactions[normalizedName] === 0) delete $note.reactions[normalizedName];
+		if (!mock) recordReactionMutation(note.id);
 		syncRecentSnapshot({
 			reactions: $note.reactions,
 			reactionCount: $note.reactionCount,
@@ -957,6 +1239,7 @@ export function useNoteCapture(props: {
 		};
 
 		$note.pollChoices = choices;
+		if (!mock) recordPollMutation(note.id);
 		syncRecentSnapshot({ pollChoices: $note.pollChoices });
 	}
 
@@ -1005,6 +1288,10 @@ export function useNoteCapture(props: {
 				if (ctx.pollVotesReset) latestPollVotedKey = null;
 				$note.pollChoices = nextPoll.choices.map(choice => ({ ...choice }));
 			}
+		}
+		if (!mock) {
+			recordEditMutation(note.id);
+			if (ctx.poll != null) recordPollMutation(note.id);
 		}
 		syncRecentSnapshot({
 			...(note.poll != null && ctx.poll != null ? { pollChoices: $note.pollChoices } : {}),
@@ -1092,7 +1379,13 @@ export function useNoteCapture(props: {
 
 	if (!props.retain) onUnmounted(dispose);
 
-	const capture = { $note, refresh, subscribe, dispose };
+	const capture: NoteCapture = {
+		$note,
+		refresh,
+		subscribe,
+		dispose,
+		needsRevalidation: () => !mock && Boolean($i && store.s.realtimeMode) && unsubscribeCapture == null,
+	};
 	if (!isWithinAutoCaptureWindow()) return capture;
 
 	const panelVisible = inject(DI.timelinePanelVisible, null);
