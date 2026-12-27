@@ -695,11 +695,13 @@ function reconcileIncomingPollWithLocalVotes(
 	};
 }
 
+const PAKKI_EMPTY_POLL_CHOICES: NonNullable<Misskey.entities.Note['poll']>['choices'] = [];
+
 export function resolvePakkiPollChoices(
 	noteId: string,
 	poll: Misskey.entities.Note['poll'] | null | undefined,
 ): NonNullable<Misskey.entities.Note['poll']>['choices'] {
-	if (!poll) return [];
+	if (!poll) return PAKKI_EMPTY_POLL_CHOICES;
 	const record = localVotedChoicesByNoteId.get(noteId);
 	if (!record || record.choiceTextsByIdx.size === 0) return poll.choices;
 	let changed = false;

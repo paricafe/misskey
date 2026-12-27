@@ -151,6 +151,18 @@ function extractEditPatchIfNewer(
 	};
 }
 
+const EMPTY_CONTROLLER_POLL_CHOICES: NonNullable<Misskey.entities.Note['poll']>['choices'] = [];
+
+function areSamePollChoices(
+	a: NonNullable<Misskey.entities.Note['poll']>['choices'],
+	b: NonNullable<Misskey.entities.Note['poll']>['choices'],
+): boolean {
+	return a === b || (
+		a.length === b.length
+		&& a.every((c, idx) => c.text === b[idx]?.text && c.votes === b[idx]?.votes && Boolean(c.isVoted) === Boolean(b[idx]?.isVoted))
+	);
+}
+
 function hasSameReactionFields(a: Misskey.entities.Note, b: Misskey.entities.Note): boolean {
 	return a.id === b.id
 		&& (a.myReaction ?? null) === (b.myReaction ?? null)
@@ -189,11 +201,11 @@ export function usePakkiNoteController({
 	const capturedPatchRef = useRef<CapturedNotePatch | null>(capturedPatch);
 	capturedPatchRef.current = capturedPatch;
 	const [pollChoices, setPollChoices] = useState<NonNullable<Misskey.entities.Note['poll']>['choices']>(() => {
-		if (baseAppearNote.isHidden) return [];
-		if (mock) return baseAppearNote.poll?.choices ?? [];
+		if (baseAppearNote.isHidden) return EMPTY_CONTROLLER_POLL_CHOICES;
+		if (mock) return baseAppearNote.poll?.choices ?? EMPTY_CONTROLLER_POLL_CHOICES;
 		const stored = getPakkiNote(baseAppearNote.id);
 		const sourcePoll = capturedPatch?.poll ?? stored?.poll ?? baseAppearNote.poll;
-		return resolvePakkiPollChoices(baseAppearNote.id, sourcePoll);
+		return sourcePoll ? resolvePakkiPollChoices(baseAppearNote.id, sourcePoll) : EMPTY_CONTROLLER_POLL_CHOICES;
 	});
 	const appearNote = useMemo<Misskey.entities.Note>(() => {
 		if (baseAppearNote.isHidden) return baseAppearNote;
@@ -298,15 +310,18 @@ export function usePakkiNoteController({
 		setTranslating(false);
 		if (baseAppearNote.isHidden) {
 			capturedPatchRef.current = null;
-			setCapturedPatch(null);
-			setPollChoices([]);
+			setCapturedPatch((prev) => (prev === null ? prev : null));
+			setPollChoices((prev) => (prev.length === 0 ? prev : EMPTY_CONTROLLER_POLL_CHOICES));
 		} else {
 			const stored = mock ? undefined : getPakkiNote(baseAppearNote.id);
 			const nextPatch = mock ? null : extractEditPatchIfNewer(baseAppearNoteRef.current, stored);
 			capturedPatchRef.current = nextPatch;
-			setCapturedPatch(nextPatch);
+			setCapturedPatch((prev) => (prev === null && nextPatch === null ? prev : nextPatch));
 			const sourcePoll = nextPatch?.poll ?? stored?.poll ?? baseAppearNoteRef.current.poll;
-			setPollChoices(mock ? (sourcePoll?.choices ?? []) : resolvePakkiPollChoices(baseAppearNote.id, sourcePoll));
+			const nextChoices = !sourcePoll
+				? EMPTY_CONTROLLER_POLL_CHOICES
+				: (mock ? sourcePoll.choices : resolvePakkiPollChoices(baseAppearNote.id, sourcePoll));
+			setPollChoices((prev) => (areSamePollChoices(prev, nextChoices) ? prev : nextChoices));
 		}
 		setStandaloneRootLine(prev => prev.connected ? { connected: false, scale: 0 } : prev);
 	}, [baseAppearNote.id, baseAppearNote.isHidden, mock]);
@@ -334,7 +349,10 @@ export function usePakkiNoteController({
 		const stored = mock ? undefined : getPakkiNote(baseAppearNote.id);
 		const activePatch = mock ? null : (extractEditPatchIfNewer(baseAppearNoteRef.current, stored) ?? capturedPatchRef.current);
 		const sourcePoll = activePatch?.poll ?? stored?.poll ?? baseAppearNote.poll;
-		setPollChoices(mock ? (sourcePoll?.choices ?? []) : resolvePakkiPollChoices(baseAppearNote.id, sourcePoll));
+		const nextChoices = !sourcePoll
+			? EMPTY_CONTROLLER_POLL_CHOICES
+			: (mock ? sourcePoll.choices : resolvePakkiPollChoices(baseAppearNote.id, sourcePoll));
+		setPollChoices((prev) => (areSamePollChoices(prev, nextChoices) ? prev : nextChoices));
 		setRepliesCount(baseAppearNote.repliesCount ?? 0);
 		setRenoteCount(baseAppearNote.renoteCount ?? 0);
 	}, [
@@ -362,22 +380,13 @@ export function usePakkiNoteController({
 		if (mock) return undefined;
 		let disposed = false;
 		let editSyncScheduled = false;
-		const hasSamePollChoices = (
-			a: NonNullable<Misskey.entities.Note['poll']>['choices'],
-			b: NonNullable<Misskey.entities.Note['poll']>['choices'],
-		): boolean => (
-			a === b || (
-				a.length === b.length
-				&& a.every((c, idx) => c.text === b[idx]?.text && c.votes === b[idx]?.votes && Boolean(c.isVoted) === Boolean(b[idx]?.isVoted))
-			)
-		);
 		const syncPollFromLatest = (latest: Misskey.entities.Note | undefined) => {
 			if (!latest || baseAppearNoteRef.current.isHidden) return;
 			const nextPatch = extractEditPatchIfNewer(baseAppearNoteRef.current, latest);
 			const sourcePoll = nextPatch?.poll ?? latest.poll ?? baseAppearNoteRef.current.poll;
 			if (!sourcePoll) return;
 			const nextChoices = resolvePakkiPollChoices(baseAppearNote.id, sourcePoll);
-			setPollChoices((prev) => (hasSamePollChoices(prev, nextChoices) ? prev : nextChoices));
+			setPollChoices((prev) => (areSamePollChoices(prev, nextChoices) ? prev : nextChoices));
 		};
 		const flushEditPatchFromStore = () => {
 			editSyncScheduled = false;
@@ -409,7 +418,8 @@ export function usePakkiNoteController({
 			capturedPatchRef.current = nextPatch;
 			setCapturedPatch(nextPatch);
 			if (nextPatch.poll) {
-				setPollChoices(resolvePakkiPollChoices(baseAppearNote.id, nextPatch.poll));
+				const nextChoices = resolvePakkiPollChoices(baseAppearNote.id, nextPatch.poll);
+				setPollChoices((prev) => (areSamePollChoices(prev, nextChoices) ? prev : nextChoices));
 			}
 			if (nextPatch.cw != null && nextPatch.cw !== prevCw) {
 				setShowContent(false);
