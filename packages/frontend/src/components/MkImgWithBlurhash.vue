@@ -96,7 +96,7 @@ const props = withDefaults(defineProps<{
 
 const panelVisible = inject(DI.timelinePanelVisible, null);
 const effectiveSrc = computed(() => (
-	panelVisible != null && !panelVisible.value && !(props.src && hasDecodedImage(props.src))
+	props.forceBlurhash || (panelVisible != null && !panelVisible.value && !(props.src && hasDecodedImage(props.src)))
 		? null
 		: props.src
 ));

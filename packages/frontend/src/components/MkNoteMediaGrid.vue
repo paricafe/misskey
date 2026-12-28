@@ -22,6 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div :class="$style.sensitive">
 			<div>
 				<div v-if="file.isSensitive"><i class="ti ti-eye-exclamation"></i> {{ i18n.ts.sensitive }}{{ prefer.s.dataSaver.media && file.size ? ` (${bytes(file.size)})` : '' }}</div>
+				<div v-else-if="file.type.startsWith('video/')"><i class="ti ti-video"></i> {{ prefer.s.dataSaver.media && file.size ? bytes(file.size) : i18n.ts.video }}</div>
 				<div v-else><i class="ti ti-photo"></i> {{ prefer.s.dataSaver.media && file.size ? bytes(file.size) : i18n.ts.image }}</div>
 				<div>{{ i18n.ts.clickToShow }}</div>
 			</div>
@@ -59,7 +60,7 @@ const showingFiles = ref<Set<string>>(new Set());
 
 function isHiding(file: Misskey.entities.DriveFile) {
 	if (shouldHideFileByDefault(file) && !showingFiles.value.has(file.id)) {
-		if (!file.isSensitive && !file.type.startsWith('image/')) {
+		if (!file.isSensitive && !file.type.startsWith('image/') && !file.type.startsWith('video/')) {
 			return false;
 		}
 		return true;

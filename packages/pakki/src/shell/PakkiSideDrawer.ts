@@ -7,6 +7,7 @@ import { acquirePakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { memo, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { enqueuePakkiRouteWarmup, prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
+import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import { cx, Fragment, h } from './h.js';
 import { runPakkiNavAction } from './layout-rules.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
@@ -332,7 +333,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					onClick: handleToggleAccountSwitcher,
 				},
 				h('img', {
-					src: currentUser.avatarUrl,
+					src: resolvePakkiStaticAvatarUrl(currentUser.avatarUrl, Boolean(snapshot.useStaticAvatars), actions.getStaticImageUrl) ?? currentUser.avatarUrl,
 					alt: currentUser.name ?? currentUser.username,
 					'data-pakki-profile-part': 'avatar',
 					className: shellStyles.accountAvatar,
@@ -371,7 +372,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 						},
 					},
 					h('img', {
-						src: acc.avatarUrl ?? currentUser.avatarUrl,
+						src: resolvePakkiStaticAvatarUrl(acc.avatarUrl ?? currentUser.avatarUrl, Boolean(snapshot.useStaticAvatars), actions.getStaticImageUrl) ?? (acc.avatarUrl ?? currentUser.avatarUrl),
 						alt: acc.name ?? acc.username,
 						className: mobileStyles.accountRowAvatar,
 					}),

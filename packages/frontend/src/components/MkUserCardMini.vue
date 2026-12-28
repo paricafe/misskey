@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import * as Misskey from 'misskey-js';
-import { onMounted, ref } from 'vue';
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue';
 import MkMiniChart from '@/components/MkMiniChart.vue';
 import { misskeyApiGet } from '@/utility/misskey-api.js';
 import { acct } from '@@/js/user.js';
@@ -29,15 +29,33 @@ const props = withDefaults(defineProps<{
 });
 
 const chartValues = ref<number[] | null>(null);
+let chartAbortController: AbortController | null = null;
 
-onMounted(() => {
-	if (props.withChart) {
-		misskeyApiGet('charts/user/notes', { userId: props.user.id, limit: 16 + 1, span: 'day' }).then(res => {
-			res.inc.splice(0, 1);
-			chartValues.value = res.inc;
-		});
+function cancelChartFetch() {
+	if (chartAbortController != null) {
+		chartAbortController.abort();
+		chartAbortController = null;
 	}
-});
+}
+
+function ensureChartLoaded() {
+	if (!props.withChart || chartValues.value != null || chartAbortController != null) return;
+	const controller = new AbortController();
+	chartAbortController = controller;
+	misskeyApiGet('charts/user/notes', { userId: props.user.id, limit: 16 + 1, span: 'day' }, { signal: controller.signal }).then(res => {
+		if (controller.signal.aborted) return;
+		chartValues.value = res.inc.slice(1);
+	}).catch(() => {}).finally(() => {
+		if (chartAbortController === controller) {
+			chartAbortController = null;
+		}
+	});
+}
+
+onMounted(ensureChartLoaded);
+onActivated(ensureChartLoaded);
+onDeactivated(cancelChartFetch);
+onBeforeUnmount(cancelChartFetch);
 </script>
 
 <style lang="scss" module>

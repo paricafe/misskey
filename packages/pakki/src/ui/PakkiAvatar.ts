@@ -59,6 +59,28 @@ export function getPakkiUserPagePath(user: Pick<PakkiAvatarUser, 'username' | 'h
 	return `/${formatPakkiAcct(user)}`;
 }
 
+export function resolvePakkiStaticAvatarUrl(
+	rawUrl: string | null | undefined,
+	useStatic: boolean,
+	resolveStatic?: (url: string) => string,
+): string | undefined {
+	if (!rawUrl) return undefined;
+	if (useStatic && resolveStatic) {
+		try {
+			return resolveStatic(rawUrl);
+		} catch {
+			return rawUrl;
+		}
+	}
+	return rawUrl;
+}
+
+export function usePakkiAvatarSrc(rawUrl: string | null | undefined): string | undefined {
+	const bridge = useOptionalPakkiBridge();
+	const useStaticAvatars = usePakkiSnapshotField('useStaticAvatars') ?? false;
+	return resolvePakkiStaticAvatarUrl(rawUrl, useStaticAvatars, bridge?.actions.getStaticImageUrl);
+}
+
 export function PakkiAvatar({
 	user,
 	target = null,
@@ -78,6 +100,8 @@ export function PakkiAvatar({
 }: PakkiAvatarProps) {
 	const bridge = useOptionalPakkiBridge();
 	const animation = usePakkiSnapshotField('animation');
+	const useStaticAvatars = usePakkiSnapshotField('useStaticAvatars') ?? false;
+	const resolveStatic = bridge?.actions.getStaticImageUrl;
 	const animated = animation ?? shouldAnimatePakki();
 
 	const avgColor = useMemo(() => {
@@ -89,7 +113,7 @@ export function PakkiAvatar({
 		}
 	}, [user.avatarBlurhash]);
 
-	const src = staticImageUrl ?? user.avatarUrl ?? undefined;
+	const src = staticImageUrl ?? resolvePakkiStaticAvatarUrl(user.avatarUrl, useStaticAvatars, resolveStatic);
 	const userPath = getPakkiUserPagePath(user);
 	const acctTitle = formatPakkiAcct(user);
 
@@ -154,10 +178,11 @@ export function PakkiAvatar({
 			const scaleX = dec.flipH ? -1 : 1;
 			const offsetX = dec.offsetX ?? 0;
 			const offsetY = dec.offsetY ?? 0;
+			const decSrc = resolvePakkiStaticAvatarUrl(dec.url, useStaticAvatars, resolveStatic) ?? dec.url;
 			return h('img', {
 				key: `deco-${idx}`,
 				className: cx(styles.avatarDecoration, dec.blink && styles.avatarDecorationBlink),
-				src: dec.url,
+				src: decSrc,
 				alt: '',
 				loading: 'lazy',
 				decoding: 'async',

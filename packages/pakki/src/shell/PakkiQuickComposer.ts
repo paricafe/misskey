@@ -12,6 +12,7 @@ import { cx, h } from './h.js';
 import { canPublishQuickNote, isValidPollDraft } from './layout-rules.js';
 import { PakkiComposerExtras } from './PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from './PakkiComposerToolbar.js';
+import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import composerStyles from './pakki-composer.module.scss';
 import type { PakkiPostFormEmojiEditorHandle } from '../composer/PakkiPostFormEmojiEditor.js';
 import type {
@@ -341,7 +342,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, isT
 	},
 	h('div', { className: composerStyles.composerInner },
 		h('img', {
-			src: user.avatarUrl,
+			src: resolvePakkiStaticAvatarUrl(user.avatarUrl, Boolean(snapshot.useStaticAvatars), actions.getStaticImageUrl) ?? user.avatarUrl,
 			alt: user.name ?? user.username,
 			className: composerStyles.composerAvatar,
 		}),

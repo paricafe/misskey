@@ -115,6 +115,7 @@ export type PakkiSnapshot = {
 	pageNeedWideArea: boolean;
 	darkMode: boolean;
 	animation: boolean;
+	useStaticAvatars?: boolean;
 	viewport: PakkiViewportMode;
 	uiMode: UiMode;
 	user: PakkiUserSummary | null;
@@ -768,6 +769,7 @@ export type PakkiBridgeActions = {
 	}) => Promise<{ destroy: () => void }>;
 	showSuspendedDialog?: () => Promise<void>;
 	displayUnicodeHost?: (asciiHost: string) => string;
+	getStaticImageUrl?: (url: string) => string;
 };
 
 export type PakkiBridge = {

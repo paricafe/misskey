@@ -17,6 +17,7 @@ import { acct } from '@@/js/user.js';
 import { emojilist } from '@@/js/emojilist.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import { pakkiApi } from '../core/api-client.js';
+import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../core/host-context.js';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
@@ -27,6 +28,7 @@ import { PakkiUserName } from '../note/PakkiUserName.js';
 import { acquirePakkiPopover, claimPakkiZIndex, isTopPakkiFocusTrap } from '../overlays/overlay-stack.js';
 import { getPakkiPopupViewport } from '../overlays/popup-anchor.js';
 import { cx, h } from '../shell/h.js';
+import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import {
 	getAutocompleteMfmParams,
 	getAutocompleteMfmTags,
@@ -115,6 +117,8 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 	onClosed,
 }: PakkiAutocompleteProps<T>): ReactNode {
 	const emojiRuntime = usePakkiEmojiPickerRuntime();
+	const bridge = useOptionalPakkiBridge();
+	const useStaticAvatars = usePakkiSnapshotField('useStaticAvatars') ?? false;
 	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const suggestsRef = useRef<HTMLOListElement | null>(null);
 	const hasPositionedRef = useRef(false);
@@ -591,7 +595,11 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 				onClick: () => complete('user', user),
 				onKeyDown: onItemKeyDown,
 			},
-			h('img', { className: styles.avatar, src: user.avatarUrl, alt: '' }),
+			h('img', {
+				className: styles.avatar,
+				src: resolvePakkiStaticAvatarUrl(user.avatarUrl, useStaticAvatars, bridge?.actions.getStaticImageUrl) ?? user.avatarUrl,
+				alt: '',
+			}),
 			h('span', { className: styles.userName }, h(PakkiUserName, { user })),
 			h('span', null, `@${acct(user)}`),
 			)),

@@ -28,7 +28,16 @@ import { $i } from '@/i.js';
 export const pendingApiRequestsCount = ref(0);
 
 const readDeduplicator = new InFlightRequestDeduplicator();
-registerClassicReadInvalidator(() => readDeduplicator.clear());
+const sharedGetEntries = new Map<string, {
+	controller: AbortController;
+	subscribers: number;
+	settled: boolean;
+	promise: Promise<unknown>;
+}>();
+registerClassicReadInvalidator(() => {
+	readDeduplicator.clear();
+	sharedGetEntries.clear();
+});
 
 export type MisskeyApiRequestOptions = {
 	priority?: 'high' | 'low' | 'auto';
@@ -36,6 +45,7 @@ export type MisskeyApiRequestOptions = {
 	idempotencyKey?: string;
 	timeoutMs?: number;
 	keepalive?: boolean;
+	signal?: AbortSignal;
 };
 
 export function misskeyApi<
@@ -146,7 +156,7 @@ export function misskeyApiGet<
 	const isBackground = options?.priority === 'low' || (options?.priority === undefined && isBackgroundMisskeyEndpoint(endpoint));
 	const trackPending = options?.silent !== true && !isBackground;
 
-	const execute = async (): Promise<_ResT> => {
+	const execute = async (requestSignal: AbortSignal): Promise<_ResT> => {
 		if (trackPending) pendingApiRequestsCount.value++;
 		try {
 			const { res, parsed } = await fetchJsonWithRetry(
@@ -155,6 +165,7 @@ export function misskeyApiGet<
 					method: 'GET',
 					credentials: 'omit',
 					cache: 'default',
+					signal: requestSignal,
 					...(isBackground ? { priority: 'low' } : options?.priority ? { priority: options.priority } : {}),
 				},
 				{
@@ -178,7 +189,63 @@ export function misskeyApiGet<
 		}
 	};
 
-	return readDeduplicator.run(`GET:${url}`, execute);
+	const callerSignal = options?.signal;
+	if (callerSignal?.aborted) {
+		return Promise.reject(callerSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+	}
+
+	const key = `GET:${url}`;
+	let entry = sharedGetEntries.get(key);
+	if (!entry) {
+		const controller = new AbortController();
+		const created = {
+			controller,
+			subscribers: 0,
+			settled: false,
+			promise: null as unknown as Promise<unknown>,
+		};
+		created.promise = execute(controller.signal).finally(() => {
+			created.settled = true;
+			if (sharedGetEntries.get(key) === created) {
+				sharedGetEntries.delete(key);
+			}
+		});
+		sharedGetEntries.set(key, created);
+		entry = created;
+	}
+
+	const activeEntry = entry;
+	activeEntry.subscribers += 1;
+	if (!callerSignal) {
+		return activeEntry.promise as Promise<_ResT>;
+	}
+
+	return new Promise<_ResT>((resolve, reject) => {
+		let abortedByCaller = false;
+		const onAbort = () => {
+			if (activeEntry.settled) return;
+			abortedByCaller = true;
+			activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+			if (activeEntry.subscribers === 0) {
+				if (sharedGetEntries.get(key) === activeEntry) {
+					sharedGetEntries.delete(key);
+				}
+				activeEntry.controller.abort(callerSignal.reason);
+			}
+			reject(callerSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+		};
+		callerSignal.addEventListener('abort', onAbort, { once: true });
+		(activeEntry.promise as Promise<_ResT>).then(
+			(val) => {
+				callerSignal.removeEventListener('abort', onAbort);
+				if (!abortedByCaller) resolve(val);
+			},
+			(err) => {
+				callerSignal.removeEventListener('abort', onAbort);
+				if (!abortedByCaller) reject(err);
+			},
+		);
+	});
 }
 
 export type ConditionalGetResult<T> =

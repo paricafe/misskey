@@ -7,6 +7,7 @@ import { acquirePakkiPopover } from '../overlays/overlay-stack.js';
 import { memo, useEffectEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
+import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { revealTab, TAB_SETTLE_MOTION, trackTabPan } from '../ui/use-tab-indicator.js';
 import { cx, h } from './h.js';
@@ -306,7 +307,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		},
 		snapshot.user
 			? h('img', {
-				src: snapshot.user.avatarUrl,
+				src: resolvePakkiStaticAvatarUrl(snapshot.user.avatarUrl, Boolean(snapshot.useStaticAvatars), actions.getStaticImageUrl) ?? snapshot.user.avatarUrl,
 				alt: snapshot.user.name ?? snapshot.user.username,
 				className: styles.mobileAvatarImg,
 			})

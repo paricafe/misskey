@@ -7,6 +7,7 @@ import { memo, useCallback } from 'react';
 import { prefetchPakkiRoute, prefetchPakkiRouteOnHover } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
+import { resolvePakkiStaticAvatarUrl } from '../ui/PakkiAvatar.js';
 import { PakkiInstanceIcon } from '../ui/PakkiInstanceIcon.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
 import styles from './pakki-shell.module.scss';
@@ -212,7 +213,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			},
 			h('span', { className: styles.accountAvatarWrap },
 				h('img', {
-					src: snapshot.user.avatarUrl,
+					src: resolvePakkiStaticAvatarUrl(snapshot.user.avatarUrl, Boolean(snapshot.useStaticAvatars), actions.getStaticImageUrl) ?? snapshot.user.avatarUrl,
 					alt: snapshot.user.name ?? snapshot.user.username,
 					'data-pakki-profile-part': 'avatar',
 					className: styles.accountAvatar,

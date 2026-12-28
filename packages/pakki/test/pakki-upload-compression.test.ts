@@ -10,11 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePakkiComposerUploader } from '../src/composer/composer-context.js';
 import { PakkiDriveProvider } from '../src/drive/PakkiDriveProvider.js';
 import {
+	createPakkiPreprocessConcurrencyLimiter,
+	getDefaultPakkiPreprocessConcurrency,
 	getPakkiImageCompressionSettings,
 	hasPakkiImagePrivacyMetadata,
 	isPakkiImageBlobAnimated,
 	preparePakkiDirectUploadFile,
 	preprocessPakkiUploadItem,
+	resizeAndCompressPakkiImageBlob,
 	resetPakkiWebpEncodeSupportForTest,
 } from '../src/drive/upload-preprocess.js';
 import type * as Misskey from 'misskey-js';
@@ -419,5 +422,88 @@ describe('Pakki client-side upload compression', () => {
 			});
 			container.remove();
 		}
+	});
+
+	it('caps concurrent preprocessing tasks, honors queued AbortSignal, and releases bitmap and intermediate canvases before toBlob resolves', async () => {
+		vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		expect(getDefaultPakkiPreprocessConcurrency()).toBe(1);
+
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(0);
+		Object.defineProperty(window.navigator, 'deviceMemory', { value: 4, configurable: true });
+		expect(getDefaultPakkiPreprocessConcurrency()).toBe(1);
+		Object.defineProperty(window.navigator, 'deviceMemory', { value: 8, configurable: true });
+		expect(getDefaultPakkiPreprocessConcurrency()).toBe(2);
+
+		const limiter = createPakkiPreprocessConcurrencyLimiter(() => 2);
+		let peakActive = 0;
+		const gates = Array.from({ length: 5 }, () => Promise.withResolvers<number>());
+		const controllers = Array.from({ length: 6 }, () => new AbortController());
+
+		const tasks = controllers.map((ctrl, idx) => limiter.run(ctrl.signal, async () => {
+			peakActive = Math.max(peakActive, limiter.getActiveCount());
+			return await gates[Math.min(idx, 4)]!.promise;
+		}));
+
+		await Promise.resolve();
+		expect(limiter.getActiveCount()).toBe(2);
+		expect(limiter.getPendingCount()).toBe(4);
+
+		controllers[4]!.abort();
+		await expect(tasks[4]).rejects.toThrow();
+		expect(limiter.getPendingCount()).toBe(3);
+
+		for (let i = 0; i < gates.length; i++) {
+			gates[i]!.resolve(i);
+			await Promise.resolve();
+			await Promise.resolve();
+		}
+		await Promise.all([tasks[0], tasks[1], tasks[2], tasks[3], tasks[5]]);
+		expect(peakActive).toBe(2);
+		expect(limiter.getActiveCount()).toBe(0);
+
+		const createdCanvases: HTMLCanvasElement[] = [];
+		const origCreateElement = window.document.createElement.bind(window.document);
+		vi.spyOn(window.document, 'createElement').mockImplementation(((tagName: string) => {
+			const el = origCreateElement(tagName);
+			if (tagName.toLowerCase() === 'canvas') {
+				createdCanvases.push(el as HTMLCanvasElement);
+			}
+			return el;
+		}) as typeof window.document.createElement);
+
+		installCanvasAndBitmapMocks({ srcWidth: 4032, srcHeight: 3024, webpSupported: true });
+		let pendingBlobCb: (() => void) | null = null;
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+			this: HTMLCanvasElement,
+			callback: BlobCallback,
+			type?: string,
+		) {
+			pendingBlobCb = () => callback(new Blob(['encoded'], { type: type ?? 'image/webp' }));
+		});
+
+		const resizePromise = resizeAndCompressPakkiImageBlob(
+			new Blob([new Uint8Array(64)], { type: 'image/jpeg' }),
+			{ maxWidth: 1500, maxHeight: 1500, mimeType: 'image/webp', quality: 0.85 },
+		);
+
+		await vi.waitFor(() => {
+			expect(pendingBlobCb).not.toBeNull();
+		});
+
+		expect(bitmapCloseSpy).toHaveBeenCalledTimes(1);
+		expect(createdCanvases.length).toBeGreaterThanOrEqual(2);
+		for (const intermediate of createdCanvases.slice(0, -1)) {
+			expect(intermediate.width).toBe(0);
+			expect(intermediate.height).toBe(0);
+		}
+		const encodeCanvas = createdCanvases.at(-1)!;
+		expect(encodeCanvas.width).toBe(1500);
+		expect(encodeCanvas.height).toBe(1125);
+
+		pendingBlobCb!();
+		await resizePromise;
+		expect(encodeCanvas.width).toBe(0);
+		expect(encodeCanvas.height).toBe(0);
 	});
 });

@@ -6,6 +6,7 @@
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiEllipsis } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
+import { usePakkiAvatarSrc } from '../ui/PakkiAvatar.js';
 import styles from './pakki-post-form.module.scss';
 import type { PakkiPostFormChannel, PakkiPostFormUser } from './composer-context.js';
 import type { PakkiNoteVisibility } from '../core/types.js';
@@ -63,6 +64,7 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 	} = props;
 
 	const local = localOnly && visibility !== 'specified';
+	const activeAvatarSrc = usePakkiAvatarSrc(activeUser?.avatarUrl) ?? '';
 	const visibilityLabel = local ? `${pakkiI18n.ts.visibility} · ${pakkiI18n.ts._visibility.disableFederation}` : pakkiI18n.ts.visibility;
 
 	return h('header', { className: styles.header },
@@ -84,7 +86,7 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 				onClick: onOpenAccountMenu,
 			}, h('img', {
 				className: styles.avatar,
-				src: activeUser?.avatarUrl ?? '',
+				src: activeAvatarSrc,
 				alt: activeUser?.username ?? '',
 			})),
 		),

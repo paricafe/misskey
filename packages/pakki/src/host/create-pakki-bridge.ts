@@ -94,6 +94,7 @@ import {
 } from '@/host/aiscript-and-theme.js';
 import { createGamesHostBridge } from '@/host/games-host.js';
 import {
+	getStaticImageUrl,
 	openPleaseLogin,
 	showSuspendedDialog,
 	triggerHapticFeedback,
@@ -297,6 +298,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			pageNeedWideArea,
 			darkMode: getStoreVal('darkMode'),
 			animation: getPref('animation'),
+			useStaticAvatars: Boolean(getPref('disableShowingAnimatedImages') || getPref('dataSaver').avatar),
 			viewport: viewportState,
 			uiMode: 'pakki',
 			user: nextUser,
@@ -924,6 +926,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			await showSuspendedDialog();
 		},
 		displayUnicodeHost: (asciiHost) => toUnicode(asciiHost),
+		getStaticImageUrl: (url) => getStaticImageUrl(url),
 		runPageViewInterruptors: (page) => runPageViewInterruptors(page),
 		openPageWindow: (path) => {
 			void runLazyPakkiOverlayExclusive(`bridge:openPageWindow:${path}`, async () => {

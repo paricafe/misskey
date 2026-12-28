@@ -9,7 +9,7 @@ import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, useOptionalPakkiSna
 import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiPeerRoute } from '../shell/layout-rules.js';
-import { PakkiAvatar } from './PakkiAvatar.js';
+import { PakkiAvatar, resolvePakkiStaticAvatarUrl } from './PakkiAvatar.js';
 import { PakkiTabs } from './PakkiTabs.js';
 import { scrollPakkiToTop } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
@@ -182,7 +182,7 @@ export function PakkiPageHeader<K extends string = string>({
 	snapshot?.user
 		? h('img', {
 			className: styles.pageHeaderMobileAvatarImg,
-			src: snapshot.user.avatarUrl,
+			src: resolvePakkiStaticAvatarUrl(snapshot.user.avatarUrl, Boolean(snapshot.useStaticAvatars), bridge?.actions.getStaticImageUrl) ?? snapshot.user.avatarUrl,
 			alt: snapshot.user.name ?? snapshot.user.username,
 		})
 		: h('i', { className: 'ti ti-menu-2' }),

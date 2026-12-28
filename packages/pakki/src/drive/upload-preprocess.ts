@@ -285,6 +285,76 @@ function releaseCanvas(canvas: HTMLCanvasElement): void {
 	canvas.height = 0;
 }
 
+export function getDefaultPakkiPreprocessConcurrency(): number {
+	if (isIOSWebKit()) return 1;
+	if (typeof navigator !== 'undefined' && 'deviceMemory' in navigator) {
+		const mem = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+		if (Number.isFinite(mem) && mem > 0 && mem <= 4) {
+			return 1;
+		}
+	}
+	return 2;
+}
+
+export function createPakkiPreprocessConcurrencyLimiter(
+	getMaxConcurrency: () => number = getDefaultPakkiPreprocessConcurrency,
+) {
+	let activeCount = 0;
+	const waiters: Array<{ resolve: () => void; reject: (err: unknown) => void; cleanup: () => void }> = [];
+
+	const release = (): void => {
+		activeCount = Math.max(0, activeCount - 1);
+		const max = Math.max(1, getMaxConcurrency());
+		while (activeCount < max && waiters.length > 0) {
+			const next = waiters.shift()!;
+			next.cleanup();
+			activeCount += 1;
+			next.resolve();
+		}
+	};
+
+	const acquire = (signal: AbortSignal): Promise<void> => {
+		if (signal.aborted) {
+			return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+		}
+		const max = Math.max(1, getMaxConcurrency());
+		if (activeCount < max) {
+			activeCount += 1;
+			return Promise.resolve();
+		}
+		return new Promise((resolve, reject) => {
+			const onAbort = () => {
+				const idx = waiters.indexOf(waiter);
+				if (idx !== -1) waiters.splice(idx, 1);
+				cleanup();
+				reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+			};
+			const cleanup = () => {
+				signal.removeEventListener('abort', onAbort);
+			};
+			const waiter = { resolve, reject, cleanup };
+			signal.addEventListener('abort', onAbort, { once: true });
+			waiters.push(waiter);
+		});
+	};
+
+	return {
+		async run<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
+			await acquire(signal);
+			try {
+				signal.throwIfAborted();
+				return await task();
+			} finally {
+				release();
+			}
+		},
+		getActiveCount: () => activeCount,
+		getPendingCount: () => waiters.length,
+	};
+}
+
+const defaultPakkiPreprocessLimiter = createPakkiPreprocessConcurrencyLimiter();
+
 export async function resizeAndCompressPakkiImageBlob(
 	sourceBlob: Blob,
 	options: {
@@ -297,6 +367,13 @@ export async function resizeAndCompressPakkiImageBlob(
 ): Promise<Blob> {
 	options.signal?.throwIfAborted();
 	const bitmap = await globalThis.createImageBitmap(sourceBlob);
+	let bitmapClosed = false;
+	const closeBitmapOnce = (): void => {
+		if (!bitmapClosed) {
+			bitmapClosed = true;
+			bitmap.close();
+		}
+	};
 	const canvasesToRelease: HTMLCanvasElement[] = [];
 
 	try {
@@ -328,12 +405,12 @@ export async function resizeAndCompressPakkiImageBlob(
 			cappedCtx.imageSmoothingEnabled = true;
 			cappedCtx.imageSmoothingQuality = 'high';
 			cappedCtx.drawImage(curSource, 0, 0, cappedCanvas.width, cappedCanvas.height);
+			closeBitmapOnce();
 			curSource = cappedCanvas;
 			curW = cappedCanvas.width;
 			curH = cappedCanvas.height;
 		}
 
-		// Progressive 0.5x step-down avoids box-sampling aliasing on steep downscales.
 		while (curW * 0.5 >= targetW && curH * 0.5 >= targetH) {
 			options.signal?.throwIfAborted();
 			const stepW = Math.max(targetW, Math.floor(curW * 0.5));
@@ -347,7 +424,9 @@ export async function resizeAndCompressPakkiImageBlob(
 			stepCtx.imageSmoothingEnabled = true;
 			stepCtx.imageSmoothingQuality = 'high';
 			stepCtx.drawImage(curSource, 0, 0, stepW, stepH);
-			if (canvasesToRelease.length > 1) {
+			if (curSource === bitmap) {
+				closeBitmapOnce();
+			} else if (canvasesToRelease.length > 1) {
 				releaseCanvas(canvasesToRelease[canvasesToRelease.length - 2]!);
 			}
 			curSource = stepCanvas;
@@ -356,21 +435,32 @@ export async function resizeAndCompressPakkiImageBlob(
 		}
 
 		options.signal?.throwIfAborted();
-		const destCanvas = window.document.createElement('canvas');
-		canvasesToRelease.push(destCanvas);
-		destCanvas.width = targetW;
-		destCanvas.height = targetH;
-		const destCtx = destCanvas.getContext('2d');
-		if (!destCtx) throw new Error('Canvas 2D context is unavailable');
-		destCtx.imageSmoothingEnabled = true;
-		destCtx.imageSmoothingQuality = 'high';
-		destCtx.drawImage(curSource, 0, 0, targetW, targetH);
+		let encodeCanvas: HTMLCanvasElement;
+		if (curSource !== bitmap && curW === targetW && curH === targetH) {
+			encodeCanvas = curSource as HTMLCanvasElement;
+		} else {
+			const destCanvas = window.document.createElement('canvas');
+			canvasesToRelease.push(destCanvas);
+			destCanvas.width = targetW;
+			destCanvas.height = targetH;
+			const destCtx = destCanvas.getContext('2d');
+			if (!destCtx) throw new Error('Canvas 2D context is unavailable');
+			destCtx.imageSmoothingEnabled = true;
+			destCtx.imageSmoothingQuality = 'high';
+			destCtx.drawImage(curSource, 0, 0, targetW, targetH);
+			if (curSource === bitmap) {
+				closeBitmapOnce();
+			} else {
+				releaseCanvas(curSource as HTMLCanvasElement);
+			}
+			encodeCanvas = destCanvas;
+		}
 
-		const blob = await canvasToBlob(destCanvas, options.mimeType, options.quality);
+		const blob = await canvasToBlob(encodeCanvas, options.mimeType, options.quality);
 		options.signal?.throwIfAborted();
 		return blob;
 	} finally {
-		bitmap.close();
+		closeBitmapOnce();
 		for (const c of canvasesToRelease) {
 			releaseCanvas(c);
 		}
@@ -418,6 +508,13 @@ async function preprocessImageItem(
 		const { renderWatermarkToCanvas } = await retryDynamicImport(() => import('../overlays/pakki-media-renderers.js'));
 		signal.throwIfAborted();
 		const wmBitmap = await globalThis.createImageBitmap(workingBlob);
+		let wmBitmapClosed = false;
+		const closeWmBitmap = () => {
+			if (!wmBitmapClosed) {
+				wmBitmapClosed = true;
+				wmBitmap.close();
+			}
+		};
 		const canvas = window.document.createElement('canvas');
 		try {
 			await renderWatermarkToCanvas({
@@ -428,11 +525,12 @@ async function preprocessImageItem(
 				layers: watermarkLayers,
 				context: options.renderContext,
 			});
+			closeWmBitmap();
 			signal.throwIfAborted();
 			workingBlob = await canvasToBlob(canvas, 'image/png');
 			modifiedByOverlay = true;
 		} finally {
-			wmBitmap.close();
+			closeWmBitmap();
 			releaseCanvas(canvas);
 		}
 	}
@@ -456,6 +554,13 @@ async function preprocessImageItem(
 		}
 		signal.throwIfAborted();
 		const frameBitmap = await globalThis.createImageBitmap(workingBlob);
+		let frameBitmapClosed = false;
+		const closeFrameBitmap = () => {
+			if (!frameBitmapClosed) {
+				frameBitmapClosed = true;
+				frameBitmap.close();
+			}
+		};
 		const canvas = window.document.createElement('canvas');
 		try {
 			await renderImageFrameToCanvas({
@@ -468,11 +573,12 @@ async function preprocessImageItem(
 				renderAsPreview: false,
 				context: options.renderContext,
 			});
+			closeFrameBitmap();
 			signal.throwIfAborted();
 			workingBlob = await canvasToBlob(canvas, 'image/png');
 			modifiedByOverlay = true;
 		} finally {
-			frameBitmap.close();
+			closeFrameBitmap();
 			releaseCanvas(canvas);
 		}
 	}
@@ -595,10 +701,18 @@ export async function preprocessPakkiUploadItem(
 	options: PakkiPreprocessUploadOptions = {},
 ): Promise<PakkiPreprocessFileResult | null> {
 	if (isPakkiImagePreprocessType(item.file.type)) {
-		return await preprocessImageItem(item, signal, options);
+		const hasOverlay = (Array.isArray(item.watermarkLayers) && item.watermarkLayers.length > 0 && Boolean(options.watermarkAvailable))
+			|| item.imageFrameParams != null;
+		if (!hasOverlay && item.compressionLevel === 0) {
+			return null;
+		}
+		return await defaultPakkiPreprocessLimiter.run(signal, () => preprocessImageItem(item, signal, options));
 	}
 	if (isPakkiVideoPreprocessType(item.file.type)) {
-		return await preprocessVideoItem(item, signal, onProgress);
+		if (item.compressionLevel === 0 || !canPakkiRuntimePreprocessMedia(item.file.type)) {
+			return null;
+		}
+		return await defaultPakkiPreprocessLimiter.run(signal, () => preprocessVideoItem(item, signal, onProgress));
 	}
 	return null;
 }
@@ -652,7 +766,11 @@ export async function preparePakkiDirectUploadFile(
 	const controller = new AbortController();
 	const externalSignal = options.signal;
 	const onAbort = () => controller.abort(externalSignal?.reason);
-	externalSignal?.addEventListener('abort', onAbort, { once: true });
+	if (externalSignal?.aborted) {
+		controller.abort(externalSignal.reason);
+	} else {
+		externalSignal?.addEventListener('abort', onAbort, { once: true });
+	}
 
 	try {
 		const processed = await preprocessPakkiUploadItem(

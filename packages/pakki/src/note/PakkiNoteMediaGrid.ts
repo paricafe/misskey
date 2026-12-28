@@ -36,7 +36,7 @@ export function PakkiNoteMediaGrid({
 
 	const isHiding = useCallback((file: Misskey.entities.DriveFile): boolean => {
 		if (shouldHidePakkiFileByDefault(file, noteCtx) && !showingFiles.has(file.id)) {
-			if (!file.isSensitive && !file.type.startsWith('image/')) {
+			if (!file.isSensitive && !file.type.startsWith('image/') && !file.type.startsWith('video/')) {
 				return false;
 			}
 			return true;
@@ -87,11 +87,17 @@ export function PakkiNoteMediaGrid({
 								' ',
 								`${pakkiI18n.ts.sensitive}${dataSaverMedia && file.size ? ` (${formatPakkiBytes(file.size)})` : ''}`,
 							)
-							: h('div', null,
-								h('i', { className: 'ti ti-photo' }),
-								' ',
-								dataSaverMedia && file.size ? formatPakkiBytes(file.size) : pakkiI18n.ts.image,
-							),
+							: file.type.startsWith('video/')
+								? h('div', null,
+									h('i', { className: 'ti ti-video' }),
+									' ',
+									dataSaverMedia && file.size ? formatPakkiBytes(file.size) : pakkiI18n.ts.video,
+								)
+								: h('div', null,
+									h('i', { className: 'ti ti-photo' }),
+									' ',
+									dataSaverMedia && file.size ? formatPakkiBytes(file.size) : pakkiI18n.ts.image,
+								),
 						h('div', null, pakkiI18n.ts.clickToShow),
 					),
 				),

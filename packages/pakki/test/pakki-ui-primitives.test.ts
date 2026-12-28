@@ -12,18 +12,22 @@ import {
 	setPakkiMotionEnabledGetter,
 } from '../src/index.js';
 import {
+	PakkiAvatar,
 	PakkiButton,
 	PakkiFolder,
 	PakkiInfo,
 	PakkiInput,
 	PakkiLoading,
+	PakkiPageHeader,
 	PakkiRadios,
 	PakkiRange,
 	PakkiSelect,
 	PakkiSwitch,
 	PakkiTextarea,
+	usePakkiAvatarSrc,
 	usePakkiSelect,
 } from '../src/ui/index.js';
+import { PakkiQuickComposer } from '../src/shell/PakkiQuickComposer.js';
 import { PakkiModal } from '../src/overlays/PakkiModal.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { Root } from 'react-dom/client';
@@ -587,5 +591,101 @@ describe('PakkiFolder, PakkiInfo, PakkiLoading', () => {
 		const status = container.querySelector('[role="status"]');
 		expect(status?.getAttribute('aria-live')).toBe('polite');
 		expect(status?.querySelector('[data-pakki-system-icon="waiting"][aria-hidden="true"]')).not.toBeNull();
+	});
+
+	it('rewrites avatar, decoration, PakkiPageHeader, and PakkiQuickComposer avatar URLs through getStaticImageUrl when useStaticAvatars is enabled', () => {
+		installTestI18n();
+		const getStaticImageUrl = vi.fn((url: string) => `${url}?static=1`);
+		function ShellAvatarProbe({ url }: { url: string }) {
+			const src = usePakkiAvatarSrc(url);
+			return createElement('img', { 'data-testid': 'shell-avatar', src });
+		}
+
+		const makeAvatarBridge = (useStaticAvatars: boolean): PakkiBridge => {
+			const base = makeTestBridge('mobile').bridge;
+			const snap: PakkiSnapshot = {
+				...base.getSnapshot(),
+				isTimelineRoute: false,
+				fullPath: '/my/notifications',
+				useStaticAvatars,
+				user: {
+					id: 'me-anim',
+					username: 'me',
+					name: 'Me',
+					avatarUrl: 'https://media.example.com/me.gif',
+					followingCount: 0,
+					followersCount: 0,
+					chatAvailable: true,
+					hasUnreadNotification: false,
+					unreadNotificationsCount: 0,
+					hasUnreadChatMessages: false,
+				},
+			};
+			return {
+				...base,
+				getSnapshot: () => snap,
+				actions: {
+					...base.actions,
+					getStaticImageUrl,
+				},
+			};
+		};
+
+		const user = {
+			id: 'u-anim',
+			username: 'anim',
+			avatarUrl: 'https://media.example.com/avatar.gif',
+			avatarDecorations: [{ url: 'https://media.example.com/deco.apng' }],
+		};
+
+		const staticBridge = makeAvatarBridge(true);
+		const staticEl = mount(
+			createElement(PakkiHostProvider, { bridge: staticBridge },
+				createElement('div', null,
+					createElement(PakkiAvatar, { user, forceShowDecoration: true }),
+					createElement(PakkiPageHeader, { metadata: { title: 'Notifications' }, currentPath: '/my/notifications' }),
+					createElement(PakkiQuickComposer, {
+						snapshot: { ...staticBridge.getSnapshot(), viewport: 'desktop', isTimelineRoute: true, fullPath: '/' },
+						isTimelineRoute: true,
+						actions: staticBridge.actions,
+					}),
+					createElement(ShellAvatarProbe, { url: 'https://media.example.com/nav.gif' }),
+				),
+			),
+		);
+
+		const imgs = Array.from(staticEl.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+		expect(imgs).toEqual([
+			'https://media.example.com/avatar.gif?static=1',
+			'https://media.example.com/deco.apng?static=1',
+			'https://media.example.com/me.gif?static=1',
+			'https://media.example.com/me.gif?static=1',
+			'https://media.example.com/nav.gif?static=1',
+		]);
+
+		const dynamicBridge = makeAvatarBridge(false);
+		const dynamicEl = mount(
+			createElement(PakkiHostProvider, { bridge: dynamicBridge },
+				createElement('div', null,
+					createElement(PakkiAvatar, { user, forceShowDecoration: true }),
+					createElement(PakkiPageHeader, { metadata: { title: 'Notifications' }, currentPath: '/my/notifications' }),
+					createElement(PakkiQuickComposer, {
+						snapshot: { ...dynamicBridge.getSnapshot(), viewport: 'desktop', isTimelineRoute: true, fullPath: '/' },
+						isTimelineRoute: true,
+						actions: dynamicBridge.actions,
+					}),
+					createElement(ShellAvatarProbe, { url: 'https://media.example.com/nav.gif' }),
+				),
+			),
+		);
+
+		const dynamicImgs = Array.from(dynamicEl.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+		expect(dynamicImgs).toEqual([
+			'https://media.example.com/avatar.gif',
+			'https://media.example.com/deco.apng',
+			'https://media.example.com/me.gif',
+			'https://media.example.com/me.gif',
+			'https://media.example.com/nav.gif',
+		]);
 	});
 });
