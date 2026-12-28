@@ -1,0 +1,113 @@
+packages/frontend-shared/js/offthread-compute-client.ts
+  9ad5b7209a587022 45,159,161-170,172,179,182,196,201,344-362,364
+packages/frontend-shared/js/note-reaction-outbox.ts
+  9ad5b7209a587022 8-19,398-770,772-1247,1249-1267
+packages/frontend/src/components/MkEmojiPicker.vue
+  9ad5b7209a587022 122,130,456,459-470,472-473,603,911
+packages/frontend/src/components/global/MkPageHeader.tabs.vue
+  9ad5b7209a587022 7-16,20
+packages/frontend-shared/js/emoji-picker-viewport.ts
+  9ad5b7209a587022 327-328
+packages/frontend/src/components/MkTabs.vue
+  9ad5b7209a587022 7-12,20,23,42,57,96,99-101,107,212,262,430,440,442,447,458,465,474-482,484,596-597,600,611-619,623,647-650,656
+packages/pakki/src/core/note-reactions.ts
+  9ad5b7209a587022 15
+packages/pakki/test/pakki-runtime-core.test.ts
+  9ad5b7209a587022 12
+packages/frontend/test/unit/persistent-intent-outbox.test.ts
+  9ad5b7209a587022 12
+packages/frontend-shared/js/network.ts
+  9ad5b7209a587022 24-25,69,91,313,393,395-404,413,431,449-466,474-485,487-488,491,670-671
+packages/pakki/src/emoji/PakkiEmojiPicker.ts
+  9ad5b7209a587022 340,974
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "b8227957a30d578926563ab07fce62cf006f10d7",
+  "prompts": {
+    "9ad5b7209a587022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc69-80b2-7b40-a595-f1524f7e7c9f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1074,
+      "total_deletions": 1829,
+      "accepted_lines": 1073,
+      "overriden_lines": 2,
+      "per_file_stats": {
+        "packages/frontend-shared/js/persistent-intent-outbox.ts": {
+          "deletions": 905
+        },
+        "packages/frontend-shared/js/emoji-picker-viewport.ts": {
+          "additions": 2,
+          "deletions": 26,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkTabs.vue": {
+          "additions": 56,
+          "deletions": 16,
+          "accepted_lines": 56
+        },
+        "packages/frontend/test/unit/weak-network-resilience.test.ts": {
+          "deletions": 1
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 55,
+          "deletions": 95,
+          "accepted_lines": 55
+        },
+        "packages/frontend/test/unit/persistent-intent-outbox.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/emoji-picker-viewport.test.ts": {
+          "deletions": 4
+        },
+        "packages/frontend-shared/js/network-transport.ts": {
+          "deletions": 1
+        },
+        "packages/pakki/test/pakki-runtime-core.test.ts": {
+          "additions": 1,
+          "deletions": 2,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/note-reaction-outbox.ts": {
+          "additions": 884,
+          "deletions": 11,
+          "accepted_lines": 884
+        },
+        "packages/pakki/src/emoji/PakkiEmojiPicker.ts": {
+          "additions": 2,
+          "deletions": 18,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/core/note-reactions.ts": {
+          "additions": 1,
+          "deletions": 2,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/global/MkPageHeader.tabs.vue": {
+          "additions": 12,
+          "deletions": 678,
+          "accepted_lines": 11,
+          "overriden_lines": 2
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 19,
+          "deletions": 64,
+          "accepted_lines": 19
+        },
+        "packages/frontend-shared/js/offthread-compute-client.ts": {
+          "additions": 41,
+          "deletions": 5,
+          "accepted_lines": 41
+        }
+      }
+    }
+  }
+}
