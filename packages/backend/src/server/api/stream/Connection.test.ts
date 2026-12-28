@@ -11,7 +11,7 @@ import Connection from './Connection.js';
 
 async function setup(permissions: string[] | null, authenticated = true) {
 	const readAllNotification = vi.fn().mockResolvedValue(undefined);
-	const connection = new Connection({} as never, { readAllNotification } as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {
+	const connection = new Connection({} as never, { readAllNotification } as never, {} as never, {} as never, {} as never, {} as never, {} as never, {
 		user: authenticated ? { id: 'alice' } : null,
 		token: permissions ? { id: 'token', permission: permissions } : null,
 	} as never);

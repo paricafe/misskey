@@ -232,7 +232,7 @@ describe('FrontendErrorTelemetryService', () => {
 					count: 2,
 				},
 			],
-		}, new Set(['2026.12.0-pari.59']));
+		});
 
 		expect(res).not.toBeNull();
 		expect(res!.crashSamples).toHaveLength(2);

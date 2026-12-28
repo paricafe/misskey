@@ -73,12 +73,29 @@ describe('RedisKVCache and RedisSingleCache two-worker invalidation', () => {
 			store,
 			client: {
 				get: vi.fn(async (key: string) => store.get(key) ?? null),
+				mget: vi.fn(async (...keys: string[]) => keys.map(key => store.get(key) ?? null)),
 				set: vi.fn(async (key: string, val: string) => {
 					store.set(key, val);
 					return 'OK';
 				}),
 				del: vi.fn(async (key: string) => {
 					store.delete(key);
+					return 1;
+				}),
+				eval: vi.fn(async (script: string, _numKeys: number, versionKey: string, dataKey: string, arg1: string, arg2?: string) => {
+					if (script.includes('local cur =')) {
+						const cur = store.get(versionKey) ?? '0';
+						if (cur !== arg1) return 0;
+						store.set(dataKey, arg2 ?? '');
+						return 1;
+					}
+					const nextVer = String((Number.parseInt(store.get(versionKey) ?? '0', 10) || 0) + 1);
+					store.set(versionKey, nextVer);
+					if (script.includes("redis.call('DEL'")) {
+						store.delete(dataKey);
+					} else {
+						store.set(dataKey, arg1);
+					}
 					return 1;
 				}),
 			},

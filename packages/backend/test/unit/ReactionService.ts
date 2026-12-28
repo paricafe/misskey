@@ -152,11 +152,23 @@ describe('ReactionService', () => {
 						}),
 					}),
 				} as never,
-				{
-					insert: vi.fn(async (record: { reaction: string }) => {
-						inserted.push(record);
-					}),
-				} as never,
+				(() => {
+					const repo = {
+						query: vi.fn().mockResolvedValue(undefined),
+						findOneBy: vi.fn().mockResolvedValue(null),
+						delete: vi.fn().mockResolvedValue({ affected: 1 }),
+						insert: vi.fn(async (record: { reaction: string }) => {
+							inserted.push(record);
+						}),
+					};
+					return {
+						...repo,
+						manager: {
+							transaction: vi.fn(async (cb: (em: { getRepository: () => typeof repo }) => Promise<unknown>) =>
+								cb({ getRepository: () => repo })),
+						},
+					};
+				})() as never,
 				{ exists: vi.fn().mockResolvedValue(false) } as never,
 				{ findOne: vi.fn() } as never,
 				{ toPunyNullable: (host: string | null) => host, isMediaSilencedHost: () => false } as never,

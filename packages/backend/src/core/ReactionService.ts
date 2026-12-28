@@ -12,7 +12,6 @@ import type { MiRemoteUser, MiUser } from '@/models/User.js';
 import type { MiNote } from '@/models/Note.js';
 import { IdService } from '@/core/IdService.js';
 import { MiNoteReaction } from '@/models/content-models.js';
-import { isDuplicateKeyValueError } from '@/misc/is-duplicate-key-value-error.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import { PerUserReactionsChart } from '@/core/chart/charts.js';
@@ -160,39 +159,24 @@ export class ReactionService {
 		const streamNote = await this.prepareStreamNote(note);
 		const record: MiNoteReaction = { id: this.idService.gen(), noteId: note.id, userId: user.id, reaction };
 
-		if (typeof this.noteReactionsRepository.manager?.transaction === 'function') {
-			const replaced = await this.noteReactionsRepository.manager.transaction(async em => {
-				const repo = em.getRepository(MiNoteReaction);
-				await repo.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['reaction', note.id, user.id])]);
-				const exists = await repo.findOneBy({ noteId: note.id, userId: user.id });
-				if (exists != null) {
-					if (exists.reaction !== reaction && options.replaceExisting !== false) {
-						await repo.delete(exists.id);
-						await repo.insert(record);
-						return exists;
-					}
-					throw new IdentifiableError('51c42bb4-931a-456b-bff7-e5a8a70dd298');
-				}
-				await repo.insert(record);
-				return null;
-			});
-			if (replaced != null) {
-				await this.applyRemovedReaction(replaced, note, streamNote);
-				await this.deliverUndoIfLocal(user, replaced, note);
-			}
-		} else {
-			try {
-				await this.noteReactionsRepository.insert(record);
-			} catch (e) {
-				if (!isDuplicateKeyValueError(e)) throw e;
-				const exists = await this.noteReactionsRepository.findOneByOrFail({ noteId: note.id, userId: user.id });
+		const replaced = await this.noteReactionsRepository.manager.transaction(async em => {
+			const repo = em.getRepository(MiNoteReaction);
+			await repo.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['reaction', note.id, user.id])]);
+			const exists = await repo.findOneBy({ noteId: note.id, userId: user.id });
+			if (exists != null) {
 				if (exists.reaction !== reaction && options.replaceExisting !== false) {
-					await this.deleteLocked(user, note, undefined, streamNote);
-					await this.noteReactionsRepository.insert(record);
-				} else {
-					throw new IdentifiableError('51c42bb4-931a-456b-bff7-e5a8a70dd298');
+					await repo.delete(exists.id);
+					await repo.insert(record);
+					return exists;
 				}
+				throw new IdentifiableError('51c42bb4-931a-456b-bff7-e5a8a70dd298');
 			}
+			await repo.insert(record);
+			return null;
+		});
+		if (replaced != null) {
+			await this.applyRemovedReaction(replaced, note, streamNote);
+			await this.deliverUndoIfLocal(user, replaced, note);
 		}
 
 		if (this.meta.enableReactionsBuffering) {

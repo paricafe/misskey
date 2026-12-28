@@ -15,7 +15,6 @@ import type {
 	ChannelFollowingsRepository,
 	ChannelsRepository,
 	FollowingsRepository,
-	InstancesRepository,
 	NotesRepository,
 	PollsRepository,
 	PollVotesRepository,
@@ -34,7 +33,6 @@ import type { Config } from '@/config.js';
 import { DB_MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
-import { InstanceChart, NotesChart, PerUserNotesChart } from '@/core/chart/charts.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { ApDeliverManagerService } from '@/core/activitypub/ApDeliverManagerService.js';
@@ -43,7 +41,6 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { bindThis } from '@/decorators.js';
 import { MetaService } from '@/core/MetaService.js';
 import { SearchService } from '@/core/SearchService.js';
-import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { IdService } from '@/core/IdService.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
 import { resolveNoteMentions } from '@/misc/resolve-note-mentions.js';
@@ -130,7 +127,6 @@ export class NoteUpdateService {
 		@Inject(DI.config) private config: Config,
 		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
-		@Inject(DI.instancesRepository) private instancesRepository: InstancesRepository,
 		@Inject(DI.pollsRepository) private pollsRepository: PollsRepository,
 		@Inject(DI.pollVotesRepository) private pollVotesRepository: PollVotesRepository,
 		private customEmojiService: CustomEmojiService,
@@ -145,10 +141,6 @@ export class NoteUpdateService {
 		private apDeliverManagerService: ApDeliverManagerService,
 		private metaService: MetaService,
 		private searchService: SearchService,
-		private moderationLogService: ModerationLogService,
-		private notesChart: NotesChart,
-		private perUserNotesChart: PerUserNotesChart,
-		private instanceChart: InstanceChart,
 		private idService: IdService,
 		private utilityService: UtilityService,
 		@Optional() private roleService?: RoleService,
@@ -244,10 +236,12 @@ export class NoteUpdateService {
 		);
 		let tags = data.apHashtags;
 		let emojis = data.apEmojis;
+		const parsedTokens = (!tags || !emojis || data.apMentions == null)
+			? [text, cw, ...pollChoices].flatMap(v => v ? mfm.parse(v) : [])
+			: [];
 		if (!tags || !emojis) {
-			const combinedTokens = [text, cw, ...pollChoices].flatMap(v => v ? mfm.parse(v) : []);
-			tags = data.apHashtags ?? extractHashtags(combinedTokens);
-			emojis = data.apEmojis ?? extractCustomEmojisFromMfm(combinedTokens);
+			tags = data.apHashtags ?? extractHashtags(parsedTokens);
+			emojis = data.apEmojis ?? extractCustomEmojisFromMfm(parsedTokens);
 		}
 		if (this.utilityService.isMediaSilencedHost(meta.mediaSilencedHosts, user.host)) emojis = [];
 		tags = [...new Set(tags.filter(tag => Array.from(tag).length <= 128).map(normalizeTag))].slice(0, 32);
@@ -256,8 +250,7 @@ export class NoteUpdateService {
 			await this.resolveUpdatedAudience(note, data),
 			note.channelId,
 		);
-		const mentionTokens = [text, cw, ...pollChoices].flatMap(v => v ? mfm.parse(v) : []);
-		let mentionedUsers = data.apMentions ?? await resolveNoteMentions(user.host, mentionTokens, this.remoteUserResolveService.resolveUser);
+		let mentionedUsers = data.apMentions ?? await resolveNoteMentions(user.host, parsedTokens, this.remoteUserResolveService.resolveUser);
 		const audienceIds = [...new Set([...(nextVisibleUserIds ?? []), ...(note.replyUserId && note.replyUserId !== user.id ? [note.replyUserId] : [])])];
 		const missingAudienceIds = audienceIds.filter(id => !mentionedUsers.some(u => u.id === id));
 		if (missingAudienceIds.length > 0) mentionedUsers.push(...await this.usersRepository.findBy({ id: In(missingAudienceIds) }));
@@ -305,19 +298,15 @@ export class NoteUpdateService {
 				throw new IdentifiableError(NOTE_FILE_NOT_FOUND_ERROR_ID, 'Some files are not found.');
 			}
 
-			const rawPollRepo = em.getRepository(MiPoll) as Partial<PollsRepository>;
-			const txPollsRepo = typeof rawPollRepo.findOneByOrFail === 'function' ? (rawPollRepo as PollsRepository) : this.pollsRepository;
-			const rawPollVotesRepo = em.getRepository(MiPollVote) as Partial<PollVotesRepository>;
-			const txPollVotesRepo = typeof rawPollVotesRepo.delete === 'function' ? (rawPollVotesRepo as PollVotesRepository) : this.pollVotesRepository;
+			const txPollsRepo = em.getRepository(MiPoll);
+			const txPollVotesRepo = em.getRepository(MiPollVote);
 
 			let existingPoll: MiPoll | null = null;
 			let choicesChanged = false;
 			let multipleChanged = false;
 			let expiresAtChanged = false;
 			if (data.poll != null) {
-				existingPoll = typeof txPollsRepo.findOne === 'function'
-					? await txPollsRepo.findOne({ where: { noteId: lockedNote.id }, lock: { mode: 'pessimistic_write' } })
-					: await txPollsRepo.findOneByOrFail({ noteId: lockedNote.id });
+				existingPoll = await txPollsRepo.findOne({ where: { noteId: lockedNote.id }, lock: { mode: 'pessimistic_write' } });
 				if (existingPoll == null) {
 					throw new IdentifiableError(NOTE_CANNOT_EDIT_POLL_ERROR_ID, 'Cannot add a poll to a non-poll note.');
 				}

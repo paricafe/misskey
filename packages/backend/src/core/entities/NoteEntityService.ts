@@ -721,7 +721,7 @@ export class NoteEntityService implements OnModuleInit {
 	}
 
 	private resolveNoteCreatedAtIso(noteId: MiNote['id']): string | null {
-		if (typeof noteId !== 'string' || typeof this.idService?.parse !== 'function') return null;
+		if (typeof noteId !== 'string') return null;
 		try {
 			const parsed = this.idService.parse(noteId).date;
 			return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();

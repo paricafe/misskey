@@ -19,6 +19,24 @@ function createSharedInfra() {
 			redisStore.set(k, String(next));
 			return next;
 		}),
+		mget: vi.fn(async (...keys: string[]) => keys.map(k => redisStore.get(k) ?? null)),
+		eval: vi.fn(async (script: string, _n: number, versionKey: string, dataKey: string, ...argv: string[]) => {
+			if (script.includes("redis.call('DEL', KEYS[2])")) {
+				const next = Number.parseInt(redisStore.get(versionKey) ?? '0', 10) + 1;
+				redisStore.set(versionKey, String(next));
+				redisStore.delete(dataKey);
+				return 1;
+			}
+			if (script.includes('if cur ~= ARGV[1]')) {
+				if ((redisStore.get(versionKey) ?? '0') !== argv[0]) return 0;
+				redisStore.set(dataKey, argv[1]);
+				return 1;
+			}
+			const next = Number.parseInt(redisStore.get(versionKey) ?? '0', 10) + 1;
+			redisStore.set(versionKey, String(next));
+			redisStore.set(dataKey, argv[0]);
+			return 1;
+		}),
 	};
 
 	const bus = new EventEmitter();

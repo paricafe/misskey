@@ -117,9 +117,7 @@ export class PollVoteService {
 		expectedChoiceTexts?: readonly string[],
 	): Promise<void> {
 		const uniqueChoices = [...new Set(choices)];
-		const note = typeof this.notesRepository.findOne === 'function'
-			? await this.notesRepository.findOne({ where: { id: noteId }, relations: { user: true } })
-			: await this.notesRepository.findOneBy({ id: noteId });
+		const note = await this.notesRepository.findOne({ where: { id: noteId }, relations: { user: true } });
 		if (note == null || !await this.noteEntityService.isVisibleForMe(note, me.id)) {
 			throw new ApiError(pollVoteErrors.noSuchNote);
 		}
@@ -133,42 +131,18 @@ export class PollVoteService {
 			const pollVotesRepo = manager.getRepository(MiPollVote);
 			await pollsRepo.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify([note.id, me.id])]);
 
-			let txNotesRepo: Partial<NotesRepository> | null = null;
-			try {
-				txNotesRepo = manager.getRepository(MiNote) as Partial<NotesRepository>;
-			} catch {
-				txNotesRepo = null;
-			}
-			let lockedNote: MiNote | null = null;
-			if (txNotesRepo != null) {
-				lockedNote = typeof txNotesRepo.findOne === 'function'
-					? await txNotesRepo.findOne({ where: { id: note.id }, lock: { mode: 'pessimistic_write' } })
-					: (await txNotesRepo.findOneBy?.({ id: note.id }) ?? null);
-				if (lockedNote == null) {
-					throw new ApiError(pollVoteErrors.noSuchNote);
-				}
-				if (!lockedNote.hasPoll) {
-					throw new ApiError(pollVoteErrors.noPoll);
-				}
-			}
-
-			const poll = typeof pollsRepo.findOne === 'function'
-				? await pollsRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } })
-				: await pollsRepo.findOneByOrFail({ noteId: note.id });
-			if (poll == null) throw new ApiError(pollVoteErrors.noPoll);
-			const visibilityMismatch = poll.noteVisibility != null && note.visibility != null && poll.noteVisibility !== note.visibility;
-			const needsLockedAudienceRecheck = lockedNote != null
-				|| visibilityMismatch
-				|| note.visibility === 'followers'
-				|| note.visibility === 'specified';
-			const effectiveNote = lockedNote ?? (
-				needsLockedAudienceRecheck && txNotesRepo != null && typeof txNotesRepo.findOneBy === 'function'
-					? await txNotesRepo.findOneBy({ id: note.id })
-					: null
-			);
-			if (needsLockedAudienceRecheck && lockedNote != null && effectiveNote == null) {
+			const txNotesRepo = manager.getRepository(MiNote);
+			const lockedNote = await txNotesRepo.findOne({ where: { id: note.id }, lock: { mode: 'pessimistic_write' } });
+			if (lockedNote == null) {
 				throw new ApiError(pollVoteErrors.noSuchNote);
 			}
+			if (!lockedNote.hasPoll) {
+				throw new ApiError(pollVoteErrors.noPoll);
+			}
+
+			const poll = await pollsRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } });
+			if (poll == null) throw new ApiError(pollVoteErrors.noPoll);
+			const effectiveNote = lockedNote;
 			if (
 				effectiveNote != null
 				&& (

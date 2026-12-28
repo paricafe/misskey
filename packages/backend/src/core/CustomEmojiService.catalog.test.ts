@@ -11,12 +11,30 @@ describe('CustomEmojiService local catalog snapshot and cross-worker invalidatio
 		let onMessage: ((channel: string, message: string) => void) | undefined;
 		const redisClient = {
 			get: vi.fn(async (key: string) => redisStore.get(key) ?? null),
+			mget: vi.fn(async (...keys: string[]) => keys.map(k => redisStore.get(k) ?? null)),
 			set: vi.fn(async (key: string, val: string) => {
 				redisStore.set(key, val);
 				return 'OK';
 			}),
 			del: vi.fn(async (key: string) => {
 				redisStore.delete(key);
+				return 1;
+			}),
+			eval: vi.fn(async (script: string, _n: number, versionKey: string, dataKey: string, ...argv: string[]) => {
+				if (script.includes("redis.call('DEL', KEYS[2])")) {
+					const next = Number.parseInt(redisStore.get(versionKey) ?? '0', 10) + 1;
+					redisStore.set(versionKey, String(next));
+					redisStore.delete(dataKey);
+					return 1;
+				}
+				if (script.includes('if cur ~= ARGV[1]')) {
+					if ((redisStore.get(versionKey) ?? '0') !== argv[0]) return 0;
+					redisStore.set(dataKey, argv[1]);
+					return 1;
+				}
+				const next = Number.parseInt(redisStore.get(versionKey) ?? '0', 10) + 1;
+				redisStore.set(versionKey, String(next));
+				redisStore.set(dataKey, argv[0]);
 				return 1;
 			}),
 		};

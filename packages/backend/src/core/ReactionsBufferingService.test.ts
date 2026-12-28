@@ -63,20 +63,19 @@ class BufferedRedis {
 			return deleted ? 1 : 0;
 		}
 		if (script.includes('local entries')) {
-			const pending = this.store.get(keys[3]);
+			const pending = this.store.get(keys[2]);
 			if (pending != null) return pending;
 			const entries = this.entries(keys[0]);
 			if (entries.length === 0) return '';
 			const deltas: Record<string, number> = {};
 			for (let i = 0; i < entries.length; i += 2) deltas[entries[i]] = Number(entries[i + 1]);
-			const pairs = this.store.get(keys[1]) as string[] | undefined ?? [];
-			const changes = this.entries(keys[2]);
-			const batch = JSON.stringify({ id: values[0], deltas, pairs: pairs.length > 0 ? pairs : {}, changes: changes.length > 0 ? changes : {} });
-			this.store.set(keys[3], batch);
-			for (const key of keys.slice(0, 3)) this.store.delete(key);
+			const changes = this.entries(keys[1]);
+			const batch = JSON.stringify({ id: values[0], deltas, changes: changes.length > 0 ? changes : {} });
+			this.store.set(keys[2], batch);
+			for (const key of keys.slice(0, 2)) this.store.delete(key);
 			return batch;
 		}
-		return [this.entries(keys[0]), this.store.get(keys[1]) ?? [], this.entries(keys[2]), this.store.get(keys[3]) ?? ''];
+		return [this.entries(keys[0]), this.entries(keys[1]), this.store.get(keys[2]) ?? ''];
 	}
 
 	public async scan(_cursor: string, _match: string, pattern: string): Promise<[string, string[]]> {

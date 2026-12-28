@@ -217,9 +217,8 @@ describe('NoteEntityService buffered reaction checkpoints', () => {
 	test.each([null, 'committed-batch'])('packs pending/live reactions once with database checkpoint %s', async checkpoint => {
 		const buffered: BufferedReactions = {
 			deltas: { like: -1, wow: 1 },
-			pairs: [],
 			pairChanges: new Map([['viewer', 'wow']]),
-			pending: { id: 'committed-batch', deltas: { like: 1 }, pairs: [], changes: ['viewer', 'like'] },
+			pending: { id: 'committed-batch', deltas: { like: 1 }, changes: ['viewer', 'like'] },
 		};
 		const { service } = setup([], [], new Map([['buffered', buffered]]));
 		const fixture = note('buffered', {
@@ -235,8 +234,8 @@ describe('NoteEntityService buffered reaction checkpoints', () => {
 
 	test('diff reads load the checkpoint and exclude an already committed pending batch', async () => {
 		const buffered: BufferedReactions = {
-			deltas: { like: 1 }, pairs: [], pairChanges: new Map(),
-			pending: { id: 'committed-batch', deltas: { like: 2 }, pairs: [], changes: [] },
+			deltas: { like: 1 }, pairChanges: new Map(),
+			pending: { id: 'committed-batch', deltas: { like: 2 }, changes: [] },
 		};
 		const { service, notesRepository } = setup([], [], new Map([['buffered', buffered]]));
 		const fixture = note('buffered', { hasPoll: false, reactions: { like: 2 }, lastReactionsBufferId: 'committed-batch' });

@@ -5,17 +5,19 @@
 
 import Ajv from 'ajv';
 import { describe, expect, test, vi } from 'vitest';
-import { Endpoint } from '@/server/api/endpoint-base.js';
+import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import endpoints from '@/server/api/endpoints.js';
 import type { Schema } from '@/misc/json-schema.js';
 
-class TestEndpoint extends Endpoint<{ requireFile?: boolean }, Schema> {}
+function createTestEndpoint(meta: { requireFile?: boolean }, params: Schema, handler: (ps: any, user: any, token: any) => Promise<void>) {
+	return defineEndpoint(meta, params, (ps, me, _ctx, ext) => handler(ps, me, ext.token)).create({} as never);
+}
 
 describe('Endpoint', () => {
 	test('初回のパラメーター検証時にだけコンパイルし、以降も検証と既定値の適用を行う', async () => {
 		const compile = vi.spyOn(Ajv.default.prototype, 'compile');
 		const handler = vi.fn(async () => {});
-		const endpoint = new TestEndpoint({}, {
+		const endpoint = createTestEndpoint({}, {
 			type: 'object',
 			properties: {
 				id: { type: 'string', format: 'misskey:id' },
@@ -42,7 +44,7 @@ describe('Endpoint', () => {
 
 	test('必須ファイルのないリクエストはコンパイル前に拒否する', async () => {
 		const compile = vi.spyOn(Ajv.default.prototype, 'compile');
-		const endpoint = new TestEndpoint({ requireFile: true }, {}, async () => {});
+		const endpoint = createTestEndpoint({ requireFile: true }, {}, async () => {});
 		await expect(endpoint.exec({}, null, null)).rejects.toMatchObject({ code: 'FILE_REQUIRED' });
 		expect(compile).not.toHaveBeenCalled();
 	});
@@ -53,15 +55,14 @@ describe('Endpoint', () => {
 			throw error;
 		});
 		const handler = vi.fn(async () => {});
-		const endpoint = new TestEndpoint({}, {}, handler);
+		const endpoint = createTestEndpoint({}, {}, handler);
 		await expect(endpoint.exec({}, null, null)).rejects.toBe(error);
 		expect(handler).not.toHaveBeenCalled();
 	});
 
 	test('全エンドポイントの入力スキーマをコンパイルできる', async () => {
 		for (const { name, params } of endpoints) {
-			const endpoint = new TestEndpoint({}, params, async () => {});
-			// 空の入力で必須項目の検証に失敗しても、コンパイル自体は成功している。
+			const endpoint = createTestEndpoint({}, params, async () => {});
 			await endpoint.exec({}, null, null).catch(err => {
 				expect(err, name).toMatchObject({ code: 'INVALID_PARAM' });
 			});

@@ -22,11 +22,30 @@ describe('misc:RedisKVCache', () => {
 		const values = new Map<string, string>();
 		const redisClient = {
 			get: vi.fn(async (key: string) => values.get(key) ?? null),
+			mget: vi.fn(async (...keys: string[]) => keys.map(k => values.get(k) ?? null)),
 			set: vi.fn(async (key: string, value: string) => {
 				values.set(key, value);
 				return 'OK';
 			}),
 			del: vi.fn(async (key: string) => Number(values.delete(key))),
+			eval: vi.fn(async (script: string, _numKeys: number, versionKey: string, dataKey: string, ...argv: string[]) => {
+				if (script.includes("redis.call('DEL', KEYS[2])")) {
+					const next = Number.parseInt(values.get(versionKey) ?? '0', 10) + 1;
+					values.set(versionKey, String(next));
+					values.delete(dataKey);
+					return 1;
+				}
+				if (script.includes('if cur ~= ARGV[1]')) {
+					const cur = values.get(versionKey) ?? '0';
+					if (cur !== argv[0]) return 0;
+					values.set(dataKey, argv[1]);
+					return 1;
+				}
+				const next = Number.parseInt(values.get(versionKey) ?? '0', 10) + 1;
+				values.set(versionKey, String(next));
+				values.set(dataKey, argv[0]);
+				return 1;
+			}),
 		};
 		const cache = new RedisKVCache<string | null>(redisClient as never, 'test', {
 			lifetime: 10000,
@@ -61,9 +80,10 @@ describe('misc:RedisKVCache', () => {
 		await expect(requests[2]).resolves.toBe('B');
 		a.resolve('A');
 		await expect(Promise.all(requests)).resolves.toEqual(['A', 'A', 'B']);
-		expect(redisClient.set).toHaveBeenCalledTimes(2);
+		expect(redisClient.set).not.toHaveBeenCalled();
+		expect(redisClient.eval).toHaveBeenCalledTimes(2);
 		await expect(cache.fetch('a')).resolves.toBe('A');
-		expect(redisClient.get).toHaveBeenCalledTimes(6);
+		expect(redisClient.get).toHaveBeenCalledTimes(4);
 	});
 
 	test('deduplicates Redis reads after memory expiry without refetching or rewriting', async () => {
@@ -74,7 +94,7 @@ describe('misc:RedisKVCache', () => {
 
 		await expect(Promise.all([cache.fetch('key'), cache.fetch('key')])).resolves.toEqual(['cached', 'cached']);
 		expect(redisClient.get).toHaveBeenCalledOnce();
-		expect(redisClient.set).toHaveBeenCalledOnce();
+		expect(redisClient.eval).toHaveBeenCalledOnce();
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 
@@ -103,7 +123,7 @@ describe('misc:RedisKVCache', () => {
 		expect((await results).map(result => result.status)).toEqual(['rejected', 'rejected']);
 		expect(fetcher).not.toHaveBeenCalled();
 		await expect(cache.fetch('key')).resolves.toBe('retried');
-		expect(redisClient.get).toHaveBeenCalledTimes(4);
+		expect(redisClient.get).toHaveBeenCalledTimes(3);
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
@@ -113,7 +133,7 @@ describe('misc:RedisKVCache', () => {
 		await expect(Promise.all([cache.fetch('key'), cache.fetch('key')])).resolves.toEqual([null, null]);
 		await expect(cache.fetch('key')).resolves.toBeNull();
 		expect(fetcher).toHaveBeenCalledOnce();
-		expect(redisClient.get).toHaveBeenCalledTimes(3);
+		expect(redisClient.get).toHaveBeenCalledTimes(2);
 	});
 
 	test.each(['set', 'delete', 'refresh'] as const)('%s supersedes a pending source fetch', async (mutation) => {
@@ -130,7 +150,7 @@ describe('misc:RedisKVCache', () => {
 		await expect(pending).resolves.toBe('old');
 
 		await expect(cache.get('key')).resolves.toBe(mutation === 'delete' ? undefined : 'new');
-		expect(redisClient.set.mock.calls.some(([, value]) => value === '"old"')).toBe(false);
+		expect(redisClient.eval.mock.calls.some(([, , , , value]) => value === '"old"')).toBe(false);
 		await expect(cache.fetch('key')).resolves.toBe('new');
 	});
 
@@ -179,7 +199,7 @@ describe('misc:RedisKVCache', () => {
 		old.resolve('old');
 		await pending;
 		await expect(cache.get('key')).resolves.toBe(mutation === 'delete' ? undefined : 'new');
-		expect(redisClient.set.mock.calls.some(([, value]) => value === '"old"')).toBe(false);
+		expect(redisClient.eval.mock.calls.some(([, , , , value]) => value === '"old"')).toBe(false);
 	});
 
 	describe('prefetchMany concurrency', () => {
@@ -341,6 +361,7 @@ describe('misc:RedisSingleCache', () => {
 		const redisClient = {
 			get: vi.fn().mockResolvedValue(null),
 			set: vi.fn().mockResolvedValue('OK'),
+			eval: vi.fn().mockResolvedValue(1),
 		};
 		const fetcher = vi.fn(() => new Promise<string>((resolve) => {
 			resolveFetcher = resolve;
@@ -359,14 +380,15 @@ describe('misc:RedisSingleCache', () => {
 		resolveFetcher?.('fetched');
 
 		await expect(Promise.all([first, second])).resolves.toEqual(['fetched', 'fetched']);
-		expect(redisClient.get).toHaveBeenCalledTimes(3);
-		expect(redisClient.set).toHaveBeenCalledOnce();
+		expect(redisClient.get).toHaveBeenCalledTimes(2);
+		expect(redisClient.eval).toHaveBeenCalledOnce();
 	});
 
 	test('allows retry after a pending fetch rejects', async () => {
 		const redisClient = {
 			get: vi.fn().mockResolvedValue(null),
 			set: vi.fn().mockResolvedValue('OK'),
+			eval: vi.fn().mockResolvedValue(1),
 		};
 		const fetcher = vi.fn()
 			.mockRejectedValueOnce(new Error('fetch failed'))

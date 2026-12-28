@@ -20,7 +20,6 @@ import { CacheService } from '@/core/CacheService.js';
 import { bindThis } from '@/decorators.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import { RoleService } from '@/core/RoleService.js';
-import { AuthenticateService } from '@/server/api/AuthenticateService.js';
 import type { MiAccessToken } from '@/models/user-models.js';
 import type { MiUser } from '@/models/User.js';
 import { STREAM_CHANNEL_MAP } from '@/server/api/stream/channels/feature-channels.js';
@@ -31,7 +30,6 @@ import type { EventEmitter } from 'events';
 const MAX_CHANNELS_PER_CONNECTION = 32;
 const MAX_SUBSCRIBING_NOTES_PER_CONNECTION = 1536;
 const MAX_BUFFERED_AMOUNT_PER_CONNECTION = 1024 * 1024 * 8;
-export const CREDENTIAL_REVALIDATION_DELAY = 1000 * 60 * 6;
 
 @Injectable({ scope: Scope.TRANSIENT })
 export default class Connection {
@@ -54,8 +52,6 @@ export default class Connection {
 	private fetchIntervalId: NodeJS.Timeout | null = null;
 	private relationshipGeneration = 0;
 	private subscriberBound = false;
-	private credential: string | null = null;
-	private createdAt = Date.now();
 
 	constructor(
 		private moduleRef: ModuleRef,
@@ -64,24 +60,17 @@ export default class Connection {
 		private cacheService: CacheService,
 		private channelFollowingService: ChannelFollowingService,
 		private channelMutingService: ChannelMutingService,
-		private authenticateService: AuthenticateService,
 		@Inject(DI.meta) private meta: MiMeta,
 		@Inject(REQUEST) request: ConnectionRequest,
 		@Optional() private runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {
 		if (request.user) this.user = request.user;
 		if (request.token) this.token = request.token;
-		if (request.credential) this.credential = request.credential;
 	}
 
 	@bindThis
 	public async fetch(retryDepth = 0) {
 		if (this.user == null) return;
-		if (this.credential != null && Date.now() - this.createdAt >= CREDENTIAL_REVALIDATION_DELAY) {
-			const credential = this.credential;
-			this.credential = null;
-			void this.revalidateCredential(credential);
-		}
 		const startGeneration = this.relationshipGeneration;
 		const uid = this.user.id;
 		const [userProfile, following, followingChannels, mutingChannels, userIdsWhoMeMuting, userIdsWhoBlockingMe, userIdsWhoMeMutingRenotes] = await Promise.all([
@@ -147,17 +136,6 @@ export default class Connection {
 			const nextFollowing = { ...this.following };
 			delete nextFollowing[event.body.followeeId];
 			this.following = nextFollowing;
-		}
-	}
-
-	@bindThis
-	private async revalidateCredential(credential: string): Promise<void> {
-		if (this.user == null) return;
-		const valid = await this.authenticateService.isCredentialValid(credential, this.user.id, this.token ?? null).catch(() => null);
-		if (valid == null) {
-			this.credential = credential;
-		} else if (!valid) {
-			this.wsConnection?.close(1008);
 		}
 	}
 
@@ -387,5 +365,4 @@ export default class Connection {
 export interface ConnectionRequest {
 	user: MiUser | null | undefined;
 	token: MiAccessToken | null | undefined;
-	credential?: string | null;
 }

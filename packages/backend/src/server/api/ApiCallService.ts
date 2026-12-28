@@ -419,9 +419,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		}
 		const limit = { ...ep.meta.limit, key: ep.meta.limit.key ?? ep.name } as IEndpointMeta['limit'] & { key: string };
 		const factor = user
-			? (typeof this.roleService.getUserPolicy === 'function'
-				? await this.roleService.getUserPolicy(user.id, 'rateLimitFactor')
-				: (await this.roleService.getUserPolicies(user.id)).rateLimitFactor)
+			? await this.roleService.getUserPolicy(user.id, 'rateLimitFactor')
 			: 1;
 		if (limitActor != null && factor > 0) {
 			const rateLimit = await this.rateLimiterService.limit(limit, limitActor, factor);

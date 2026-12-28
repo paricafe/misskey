@@ -3,20 +3,17 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { Type } from '@nestjs/common';
-import type { Schema } from '@/misc/json-schema.js';
-import type { Endpoint, EndpointDef } from './endpoint-base.js';
+import type { EndpointDef, EndpointExec } from './endpoint-base.js';
 import { endpointDefinitions } from './endpoint-list.js';
 import type { IEndpoint, IEndpointMeta } from './endpoints.js';
 
 export interface EndpointHandler {
-	exec(...args: Parameters<Endpoint<IEndpointMeta, Schema>['exec']>): Promise<unknown>;
+	exec(...args: Parameters<EndpointExec<IEndpointMeta>>): Promise<unknown>;
 	getEtag?: () => Promise<string | null> | string | null;
 }
 
 export type RegisteredEndpoint = IEndpoint & {
 	create?: EndpointDef['create'];
-	handler?: Type<EndpointHandler>;
 };
 
 export const endpointRegistry: RegisteredEndpoint[] = Object.entries(endpointDefinitions)

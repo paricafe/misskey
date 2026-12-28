@@ -52,6 +52,10 @@ function createService(options: {
 	const order: string[] = [];
 
 	const pollsRepository = {
+		findOne: vi.fn(async () => {
+			order.push('poll:read');
+			return { ...transactionPoll, choices: [...transactionPoll.choices], votes: [...transactionPoll.votes] };
+		}),
 		findOneByOrFail: vi.fn(async () => {
 			order.push('poll:read');
 			return { ...transactionPoll, choices: [...transactionPoll.choices], votes: [...transactionPoll.votes] };
@@ -97,6 +101,7 @@ function createService(options: {
 				try {
 					const result = await callback({
 						getRepository: entity => {
+							if (entity === MiNote) return notesRepository;
 							if (entity === MiPoll) return pollsRepository;
 							if (entity === MiPollVote) return pollVotesRepository;
 							throw new Error('unexpected repository');
@@ -121,6 +126,9 @@ function createService(options: {
 		}),
 	};
 	const notesRepository = {
+		findOne: options.noteMissing === true
+			? vi.fn().mockResolvedValue(null)
+			: vi.fn().mockResolvedValue(note),
 		findOneBy: options.noteMissing === true
 			? vi.fn().mockResolvedValue(null)
 			: vi.fn().mockResolvedValue(note),
@@ -553,7 +561,7 @@ describe('federated poll voting', () => {
 		const globalUsersRepo = { findOneByOrFail: vi.fn() };
 		const svc = new PollVoteService(
 			globalUsersRepo as never,
-			{ findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
+			{ findOne: vi.fn().mockResolvedValue(initialNote), findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
 			txPollVotesRepo as never,
 			{ gen: () => 'v1' } as never,
 			{} as never,
@@ -575,7 +583,7 @@ describe('federated poll voting', () => {
 		const followerVisibilityCheck = vi.fn().mockResolvedValue(true);
 		const followerVoteSvc = new PollVoteService(
 			globalUsersRepo as never,
-			{ findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
+			{ findOne: vi.fn().mockResolvedValue(initialNote), findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
 			txPollVotesRepo as never,
 			{ gen: () => 'v2' } as never,
 			{} as never,
@@ -601,7 +609,7 @@ describe('federated poll voting', () => {
 		const specVisible = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 		const specSvc = new PollVoteService(
 			{} as never,
-			{ findOneBy: vi.fn().mockResolvedValue(specifiedInitial) } as never,
+			{ findOne: vi.fn().mockResolvedValue(specifiedInitial), findOneBy: vi.fn().mockResolvedValue(specifiedInitial) } as never,
 			txPollVotesRepo as never,
 			{ gen: () => 'v3' } as never,
 			{} as never,
@@ -654,7 +662,7 @@ describe('federated poll voting', () => {
 		const findOneUser = vi.fn().mockResolvedValue(authorPolicy);
 		const svc = new PollVoteService(
 			{ findOne: findOneUser, findOneByOrFail: vi.fn() } as never,
-			{ findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
+			{ findOne: vi.fn().mockResolvedValue(initialNote), findOneBy: vi.fn().mockResolvedValue(initialNote) } as never,
 			txPollVotesRepo as never,
 			{
 				gen: () => 'v-policy',

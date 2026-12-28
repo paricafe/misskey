@@ -25,8 +25,26 @@ describe('blocking cache invalidation across workers', () => {
 		const values = new Map<string, string>();
 		const redis = {
 			get: async (key: string) => values.get(key) ?? null,
+			mget: async (...keys: string[]) => keys.map(k => values.get(k) ?? null),
 			set: async (key: string, value: string) => { values.set(key, value); return 'OK'; },
 			del: async (key: string) => Number(values.delete(key)),
+			eval: async (script: string, _n: number, versionKey: string, dataKey: string, ...argv: string[]) => {
+				if (script.includes("redis.call('DEL', KEYS[2])")) {
+					const next = Number.parseInt(values.get(versionKey) ?? '0', 10) + 1;
+					values.set(versionKey, String(next));
+					values.delete(dataKey);
+					return 1;
+				}
+				if (script.includes('if cur ~= ARGV[1]')) {
+					if ((values.get(versionKey) ?? '0') !== argv[0]) return 0;
+					values.set(dataKey, argv[1]);
+					return 1;
+				}
+				const next = Number.parseInt(values.get(versionKey) ?? '0', 10) + 1;
+				values.set(versionKey, String(next));
+				values.set(dataKey, argv[0]);
+				return 1;
+			},
 		};
 		const blockings = {
 			find: async () => blocked ? [{ blockerId: 'alice', blockeeId: 'bob' }] : [],

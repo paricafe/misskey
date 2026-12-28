@@ -69,20 +69,6 @@ export class AuthenticateService implements OnApplicationShutdown {
 		return [user, accessToken];
 	}
 
-	@bindThis
-	public async isCredentialValid(token: string, userId: MiLocalUser['id'], accessToken: MiAccessToken | null): Promise<boolean> {
-		let latest: MiLocalUser | null;
-		if (accessToken == null) {
-			latest = await this.cacheService.localUserByNativeTokenCache.fetch(token,
-				() => this.usersRepository.findOneBy({ token }) as Promise<MiLocalUser | null>);
-		} else {
-			if (!await this.accessTokensRepository.existsBy({ id: accessToken.id })) return false;
-			latest = await this.cacheService.localUserByIdCache.fetch(userId,
-				() => this.usersRepository.findOneBy({ id: userId }) as Promise<MiLocalUser>);
-		}
-		return latest != null && latest.id === userId && !latest.isSuspended && !latest.isDeleted;
-	}
-
 	@bindThis public dispose(): void { this.appCache.dispose(); this.lastUsedAtCache.dispose(); }
 	@bindThis public onApplicationShutdown(_signal?: string): void { this.dispose(); }
 }

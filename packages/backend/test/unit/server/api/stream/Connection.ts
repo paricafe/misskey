@@ -13,8 +13,7 @@ import { RoleService } from '@/core/RoleService.js';
 import { DI } from '@/di-symbols.js';
 import type { JsonObject } from '@/misc/json-value.js';
 import type { MiAccessToken, MiMeta, MiRole, MiUser } from '@/models/_.js';
-import Connection, { CREDENTIAL_REVALIDATION_DELAY, type ConnectionRequest } from '@/server/api/stream/Connection.js';
-import type { AuthenticateService } from '@/server/api/AuthenticateService.js';
+import Connection, { type ConnectionRequest } from '@/server/api/stream/Connection.js';
 import type { CacheService } from '@/core/CacheService.js';
 import type { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import type { ChannelMutingService } from '@/core/ChannelMutingService.js';
@@ -84,13 +83,11 @@ describe('Connection.connectChannel', () => {
 	});
 });
 
-describe('Connection credential revalidation and profile refresh', () => {
-	let isCredentialValid: ReturnType<typeof vi.fn>;
+describe('Connection profile refresh', () => {
 	const connections: Connection[] = [];
 
 	beforeEach(() => {
 		vi.useFakeTimers();
-		isCredentialValid = vi.fn(async () => true);
 	});
 
 	afterEach(() => {
@@ -114,7 +111,6 @@ describe('Connection credential revalidation and profile refresh', () => {
 			} as unknown as CacheService,
 			{ userFollowingChannelsCache: cache(new Set()) } as unknown as ChannelFollowingService,
 			{ mutingChannelsCache: cache(new Set()) } as unknown as ChannelMutingService,
-			{ isCredentialValid } as unknown as AuthenticateService,
 			{ rootUserId: 'root' } as MiMeta,
 			request,
 		);
@@ -145,56 +141,5 @@ describe('Connection credential revalidation and profile refresh', () => {
 		connection.dispose();
 		await vi.advanceTimersByTimeAsync(1000 * 10);
 		expect(userProfileCache.fetch).toHaveBeenCalledTimes(2);
-	});
-
-	test('closes the connection when the credential is no longer valid', async () => {
-		isCredentialValid.mockResolvedValue(false);
-		const ws = await connect({ user: mock<MiUser>({ id: 'alice' }), token: null, credential: 'aliceToken' });
-
-		await vi.advanceTimersByTimeAsync(CREDENTIAL_REVALIDATION_DELAY);
-
-		expect(isCredentialValid).toHaveBeenCalledWith('aliceToken', 'alice', null);
-		expect(ws.close).toHaveBeenCalledWith(1008);
-	});
-
-	test('checks the access token used for authentication', async () => {
-		const token = mock<MiAccessToken>({ id: 'aliceApp' });
-		const ws = await connect({ user: mock<MiUser>({ id: 'alice' }), token, credential: 'aliceAppToken' });
-
-		await vi.advanceTimersByTimeAsync(CREDENTIAL_REVALIDATION_DELAY);
-
-		expect(isCredentialValid).toHaveBeenCalledWith('aliceAppToken', 'alice', token);
-		expect(ws.close).not.toHaveBeenCalled();
-	});
-
-	test('does not check before the delay elapses', async () => {
-		await connect({ user: mock<MiUser>({ id: 'alice' }), token: null, credential: 'aliceToken' });
-
-		await vi.advanceTimersByTimeAsync(CREDENTIAL_REVALIDATION_DELAY - 1000);
-
-		expect(isCredentialValid).not.toHaveBeenCalled();
-	});
-
-	test('checks only once', async () => {
-		await connect({ user: mock<MiUser>({ id: 'alice' }), token: null, credential: 'aliceToken' });
-
-		await vi.advanceTimersByTimeAsync(CREDENTIAL_REVALIDATION_DELAY * 3);
-
-		expect(isCredentialValid).toHaveBeenCalledOnce();
-	});
-
-	test('retries when the check fails', async () => {
-		isCredentialValid
-			.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
-			.mockResolvedValueOnce(false);
-		const ws = await connect({ user: mock<MiUser>({ id: 'alice' }), token: null, credential: 'aliceToken' });
-
-		await vi.advanceTimersByTimeAsync(CREDENTIAL_REVALIDATION_DELAY);
-		expect(ws.close).not.toHaveBeenCalled();
-
-		// 次回の定期処理で再試行する
-		await vi.advanceTimersByTimeAsync(1000 * 10);
-		expect(isCredentialValid).toHaveBeenCalledTimes(2);
-		expect(ws.close).toHaveBeenCalledWith(1008);
 	});
 });

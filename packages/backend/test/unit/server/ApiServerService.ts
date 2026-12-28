@@ -6,10 +6,17 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { LogManager } from '@/logging/LogManager.js';
+import { BackendContextProvider } from '@/server/api/endpoint-context.js';
+import type { EndpointHandler } from '@/server/api/endpoint-registry.js';
 import type { ApiCallService } from '@/server/api/ApiCallService.js';
 import { ApiServerService } from '@/server/api/ApiServerService.js';
-import type { EndpointHandler } from '@/server/api/endpoint-registry.js';
 import { registerHttpAccessLog } from '@/server/http-access-log.js';
+
+const { createEndpoint } = vi.hoisted(() => ({
+	createEndpoint: vi.fn((name: string) => ({
+		exec: async (_input?: unknown) => name,
+	})),
+}));
 
 vi.mock('@/server/api/endpoint-registry.js', () => ({
 	endpointRegistry: [
@@ -18,9 +25,7 @@ vi.mock('@/server/api/endpoint-registry.js', () => ({
 		{ name: 'drive/files/create', meta: { requireFile: true }, params: {} },
 	].map(endpoint => ({
 		...endpoint,
-		handler: class {
-			exec = async () => endpoint.name;
-		},
+		create: () => createEndpoint(endpoint.name),
 	})),
 }));
 
@@ -31,7 +36,6 @@ describe('ApiServerService routing', () => {
 	const recordApi = vi.fn();
 	const ingest = vi.fn();
 	const findOneBy = vi.fn().mockResolvedValue(null);
-	const create = vi.fn(async (Handler: new () => EndpointHandler) => new Handler());
 	const handleRequest = vi.fn<ApiCallService['handleRequest']>(async (endpoint, request, reply) => {
 		const input = request.method === 'GET' ? request.query : request.body;
 		reply.send({ handler: await endpoint.exec(input), input });
@@ -41,7 +45,7 @@ describe('ApiServerService routing', () => {
 		count.mockReset();
 		recordApi.mockReset();
 		ingest.mockReset();
-		create.mockReset();
+		createEndpoint.mockClear();
 		handleRequest.mockReset();
 		fastify = Fastify();
 		const manager = new LogManager({ write: vi.fn(), writeAccess }, { isQuiet: () => false });
@@ -55,8 +59,11 @@ describe('ApiServerService routing', () => {
 				reply.send({ handler: await endpoint.exec(), size: (await file?.toBuffer())?.length });
 			},
 		};
+		const moduleRef = {
+			get: (token: unknown) => token === BackendContextProvider ? { ensureInitialized: () => ({}) } : undefined,
+		};
 		const service = new ApiServerService(
-			{ create } as never,
+			moduleRef as never,
 			{ maxFileSize: 2 * 1024 * 1024 } as never,
 			{} as never,
 			{ findOneBy } as never,
@@ -90,40 +97,37 @@ describe('ApiServerService routing', () => {
 	});
 
 	test('does not instantiate handlers during registration or before execution', async () => {
-		expect(create).not.toHaveBeenCalled();
+		expect(createEndpoint).not.toHaveBeenCalled();
 		expect((await fastify.inject('/api/notes/create')).statusCode).toBe(405);
 		handleRequest.mockImplementationOnce(async (_endpoint, _request, reply) => {
 			reply.code(401).send();
 		});
 		expect((await fastify.inject('/api/emoji')).statusCode).toBe(401);
-		expect(create).not.toHaveBeenCalled();
+		expect(createEndpoint).not.toHaveBeenCalled();
 	});
 
 	test('shares initialization across concurrent requests and reuses the handler', async () => {
-		const pending = Promise.withResolvers<EndpointHandler>();
 		const exec = vi.fn(async input => input.name);
-		create.mockReturnValueOnce(pending.promise);
+		createEndpoint.mockReturnValueOnce({ exec });
 		const requests = Promise.all([fastify.inject('/api/emoji?name=a'), fastify.inject('/api/emoji?name=b')]);
-		await vi.waitFor(() => expect(handleRequest).toHaveBeenCalledTimes(2));
-		pending.resolve({ exec });
 		expect((await requests).map(response => response.json().handler)).toEqual(['a', 'b']);
 		expect((await fastify.inject('/api/emoji?name=c')).json().handler).toBe('c');
 		expect(exec).toHaveBeenCalledTimes(3);
-		expect(create).toHaveBeenCalledOnce();
+		expect(createEndpoint).toHaveBeenCalledOnce();
 
 		const other = await fastify.inject({ method: 'POST', url: '/api/notes/create' });
 		expect(other.json().handler).toBe('notes/create');
-		expect(create).toHaveBeenCalledTimes(2);
+		expect(createEndpoint).toHaveBeenCalledTimes(2);
 	});
 
 	test('retries failed initialization but keeps a handler that failed during execution', async () => {
 		const exec = vi.fn().mockRejectedValueOnce(new Error('execution failed')).mockResolvedValue('ok');
-		create.mockRejectedValueOnce(new Error('initialization failed')).mockResolvedValueOnce({ exec });
+		createEndpoint.mockImplementationOnce(() => { throw new Error('initialization failed'); }).mockReturnValueOnce({ exec });
 		expect((await fastify.inject('/api/emoji')).statusCode).toBe(500);
 		expect(exec).not.toHaveBeenCalled();
 		expect((await fastify.inject('/api/emoji')).statusCode).toBe(500);
 		expect((await fastify.inject('/api/emoji')).json().handler).toBe('ok');
-		expect(create).toHaveBeenCalledTimes(2);
+		expect(createEndpoint).toHaveBeenCalledTimes(2);
 		expect(exec).toHaveBeenCalledTimes(2);
 	});
 

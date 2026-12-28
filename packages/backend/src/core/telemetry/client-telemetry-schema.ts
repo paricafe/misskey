@@ -321,13 +321,10 @@ export function getBinWireKey(bound: number | null): string {
 	return bound === null ? 'inf' : String(bound);
 }
 
-export function normalizeVersion(raw: unknown, allowedVersions?: ReadonlySet<string>): string {
+export function normalizeVersion(raw: unknown): string {
 	if (typeof raw !== 'string') return 'other';
 	const trimmed = raw.trim().slice(0, 32);
 	if (!/^[0-9A-Za-z._-]{1,32}$/.test(trimmed)) return 'other';
-	if (allowedVersions && allowedVersions.size > 0 && !allowedVersions.has(trimmed)) {
-		return 'other';
-	}
 	return trimmed;
 }
 
@@ -445,7 +442,6 @@ function appendRetryDetails(
 
 export function validateAndNormalizeIngestPayload(
 	raw: unknown,
-	allowedVersions?: ReadonlySet<string>,
 ): NormalizedTelemetryBatch | null {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
 	const body = raw as Record<string, unknown>;
@@ -463,7 +459,7 @@ export function validateAndNormalizeIngestPayload(
 	const client = normalizeTelemetryClient(ctxObj.client, platform);
 	if (!client) return null;
 
-	const version = normalizeVersion(ctxObj.version, allowedVersions);
+	const version = normalizeVersion(ctxObj.version);
 	const netClass: TelemetryNetClass = (typeof ctxObj.netClass === 'string' && NET_CLASS_SET.has(ctxObj.netClass))
 		? ctxObj.netClass as TelemetryNetClass
 		: 'unknown';
@@ -483,29 +479,17 @@ export function validateAndNormalizeIngestPayload(
 			const bins = new Array<number>(bounds.length).fill(0);
 
 			const rawBins = rec.bins;
-			if (!rawBins || typeof rawBins !== 'object') continue;
+			if (!rawBins || typeof rawBins !== 'object' || Array.isArray(rawBins)) continue;
 
 			let totalCount = 0;
-			if (Array.isArray(rawBins)) {
-				if (rawBins.length !== bounds.length) continue;
-				for (let b = 0; b < bounds.length; b++) {
-					const v = rawBins[b];
-					if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-						const n = Math.min(MAX_SAMPLES_PER_HISTOGRAM_BATCH, Math.trunc(v));
-						bins[b] = n;
-						totalCount += n;
-					}
-				}
-			} else {
-				const binMap = rawBins as Record<string, unknown>;
-				for (let b = 0; b < bounds.length; b++) {
-					const key = getBinWireKey(bounds[b]);
-					const v = binMap[key];
-					if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-						const n = Math.min(MAX_SAMPLES_PER_HISTOGRAM_BATCH, Math.trunc(v));
-						bins[b] = n;
-						totalCount += n;
-					}
+			const binMap = rawBins as Record<string, unknown>;
+			for (let b = 0; b < bounds.length; b++) {
+				const key = getBinWireKey(bounds[b]);
+				const v = binMap[key];
+				if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+					const n = Math.min(MAX_SAMPLES_PER_HISTOGRAM_BATCH, Math.trunc(v));
+					bins[b] = n;
+					totalCount += n;
 				}
 			}
 

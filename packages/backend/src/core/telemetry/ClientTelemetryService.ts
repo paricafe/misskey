@@ -21,15 +21,14 @@ import type {
 import {
 	getBinBounds,
 	HISTOGRAM_METRIC_SPECS,
-	normalizeTelemetryClient,
 	TELEMETRY_BUDGETS,
-	TELEMETRY_LEGACY_CLIENTS,
 	validateAndNormalizeIngestPayload,
 	type HistogramMetricName,
 	type TelemetryClient,
 	type TelemetryNetClass,
 	type TelemetryPlatform,
 } from './client-telemetry-schema.js';
+import { parseRedisHashReply, toHourEpoch } from './telemetry-redis-utils.js';
 import {
 	buildAiExportBundle,
 	buildClientComparison,
@@ -98,10 +97,6 @@ interface ParsedRedisDimensionKey {
 	netClass: string;
 }
 
-function toHourEpoch(ms: number): number {
-	return Math.floor(ms / 3_600_000) * 3_600_000;
-}
-
 function buildDimKey(
 	kind: 'h' | 'c',
 	hourEpoch: number,
@@ -126,20 +121,6 @@ function parseDimKey(key: string): ParsedRedisDimensionKey | null {
 	const hourEpoch = Number(hourStr);
 	if (!Number.isFinite(hourEpoch) || hourEpoch <= 0) return null;
 	return { kind, hourEpoch, client, version, metric, scope, platform, netClass };
-}
-
-function parseRedisHashReply(reply: unknown): Record<string, string> {
-	const out: Record<string, string> = {};
-	if (Array.isArray(reply)) {
-		for (let i = 0; i + 1 < reply.length; i += 2) {
-			out[String(reply[i])] = String(reply[i + 1]);
-		}
-	} else if (reply && typeof reply === 'object') {
-		for (const [k, v] of Object.entries(reply as Record<string, unknown>)) {
-			out[k] = String(v);
-		}
-	}
-	return out;
 }
 
 @Injectable()
@@ -417,7 +398,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 							)`,
 						[
 							new Date(parsed.hourEpoch),
-							normalizeTelemetryClient(parsed.client, parsed.platform) ?? parsed.client,
+							parsed.client,
 							parsed.version,
 							parsed.metric,
 							parsed.scope,
@@ -475,7 +456,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 							"totalCount" = "client_telemetry_counter_hourly"."totalCount" + EXCLUDED."totalCount"`,
 						[
 							new Date(parsed.hourEpoch),
-							normalizeTelemetryClient(parsed.client, parsed.platform) ?? parsed.client,
+							parsed.client,
 							parsed.version,
 							parsed.metric,
 							parsed.scope,
@@ -558,8 +539,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	): boolean {
 		if (row.bucketHour.getTime() < fromMs) return false;
 		const clientList = resolveClientFilterList(filters.client);
-		const normalizedClient = normalizeTelemetryClient(row.client, row.platform) ?? row.client;
-		if (clientList && !clientList.includes(normalizedClient as TelemetryClient)) return false;
+		if (clientList && !clientList.includes(row.client as TelemetryClient)) return false;
 		if (filters.platform && filters.platform !== 'all' && row.platform !== filters.platform) return false;
 		if (filters.netClass && filters.netClass !== 'all' && row.netClass !== filters.netClass) return false;
 		if (!ignoreVersion && filters.version && filters.version !== 'all' && row.version !== filters.version) return false;
@@ -573,27 +553,11 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	): void {
 		const clientList = resolveClientFilterList(filter);
 		if (!clientList) return;
-		if (filter === 'all-pc') {
-			qb.andWhere(
-				`(${alias}.client IN (:...clients) OR (${alias}.client IN (:...legacyClients) AND ${alias}.platform NOT LIKE 'mobile-%'))`,
-				{ clients: [...clientList], legacyClients: [...TELEMETRY_LEGACY_CLIENTS] },
-			);
+		if (clientList.length === 1) {
+			qb.andWhere(`${alias}.client = :client`, { client: clientList[0] });
 			return;
 		}
-		if (filter === 'all-mobile') {
-			qb.andWhere(
-				`(${alias}.client IN (:...clients) OR (${alias}.client IN (:...legacyClients) AND ${alias}.platform LIKE 'mobile-%'))`,
-				{ clients: [...clientList], legacyClients: [...TELEMETRY_LEGACY_CLIENTS] },
-			);
-			return;
-		}
-		const target = clientList[0];
-		const isMobile = target.endsWith('-mobile');
-		const legacyBase = target.replace(/-(pc|mobile)$/, '');
-		qb.andWhere(
-			`(${alias}.client = :client OR (${alias}.client = :legacyClient AND ${alias}.platform ${isMobile ? 'LIKE' : 'NOT LIKE'} 'mobile-%'))`,
-			{ client: target, legacyClient: legacyBase },
-		);
+		qb.andWhere(`${alias}.client IN (:...clients)`, { clients: [...clientList] });
 	}
 
 	private async loadCombinedRows(
@@ -632,7 +596,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 
 		const histRows: HistogramRowLike[] = dbHist.map((r) => ({
 			bucketHour: r.bucketHour instanceof Date ? r.bucketHour : new Date(r.bucketHour),
-			client: normalizeTelemetryClient(r.client, r.platform) ?? r.client,
+			client: r.client,
 			version: r.version,
 			metric: r.metric,
 			scope: r.scope,
@@ -646,7 +610,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 
 		const cntRows: CounterRowLike[] = dbCnt.map((r) => ({
 			bucketHour: r.bucketHour instanceof Date ? r.bucketHour : new Date(r.bucketHour),
-			client: normalizeTelemetryClient(r.client, r.platform) ?? r.client,
+			client: r.client,
 			version: r.version,
 			metric: r.metric,
 			scope: r.scope,
@@ -685,7 +649,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 						}
 						histRows.push({
 							bucketHour: new Date(parsed.hourEpoch),
-							client: normalizeTelemetryClient(parsed.client, parsed.platform) ?? parsed.client,
+							client: parsed.client,
 							version: parsed.version,
 							metric: parsed.metric,
 							scope: parsed.scope,
@@ -723,7 +687,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 						if (!Number.isFinite(count) || count <= 0) continue;
 						cntRows.push({
 							bucketHour: new Date(parsed.hourEpoch),
-							client: normalizeTelemetryClient(parsed.client, parsed.platform) ?? parsed.client,
+							client: parsed.client,
 							version: parsed.version,
 							metric: parsed.metric,
 							scope: parsed.scope,

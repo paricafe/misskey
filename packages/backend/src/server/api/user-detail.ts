@@ -276,8 +276,8 @@ export async function executeUserFeaturedNotes(
 
 	const notes = (await query.getMany()).filter(note => {
 		if (note.visibility !== 'public' || note.channelId != null) return false;
-		const createdIso = ctx.idService?.parse ? ctx.idService.parse(note.id).date.toISOString() : null;
-		if (createdIso != null && me?.id !== note.userId) {
+		const createdIso = ctx.idService.parse(note.id).date.toISOString();
+		if (me?.id !== note.userId) {
 			if (shouldHideNoteByTime(note.user?.makeNotesHiddenBefore, createdIso)) return false;
 			if (shouldHideNoteByTime(note.user?.makeNotesFollowersOnlyBefore, createdIso)) return false;
 		}

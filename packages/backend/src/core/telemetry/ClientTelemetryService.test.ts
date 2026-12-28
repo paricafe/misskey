@@ -24,7 +24,6 @@ import { ClientTelemetryService } from './ClientTelemetryService.js';
 
 describe('client-telemetry-schema', () => {
 	test('normalizes scopes, drops high-cardinality injection, and validates bounds', () => {
-		const allowedVersions = new Set(['2026.12.0-pari.53']);
 		const res = validateAndNormalizeIngestPayload({
 			schemaVersion: 1,
 			ctx: {
@@ -68,7 +67,7 @@ describe('client-telemetry-schema', () => {
 				{ name: 'ui_crash', scope: '/secret/path:CustomSecretError', value: 1 },
 				{ name: 'api_total', scope: 'notes/timeline', value: 5 },
 			],
-		}, allowedVersions);
+		});
 
 		expect(res).not.toBeNull();
 		// Legacy 4-way 'pakki-pwa' + 'mobile-webkit' maps losslessly to 'pakki-pwa-mobile'
@@ -85,17 +84,17 @@ describe('client-telemetry-schema', () => {
 		]);
 	});
 
-	test('maps unknown versions to other when allowedVersions is enforced', () => {
+	test('accepts normalized version strings and rejects malformed ones', () => {
 		const res = validateAndNormalizeIngestPayload({
 			schemaVersion: 1,
 			ctx: {
 				client: 'classic-web',
-				version: 'evil-version-9999',
+				version: 'bad version!',
 				platform: 'desktop-chromium',
 				netClass: 'fast',
 			},
 			counters: [{ name: 'chunk_fail', scope: 'global', value: 1 }],
-		}, new Set(['2026.12.0-pari.53']));
+		});
 
 		expect(res?.ctx.version).toBe('other');
 		expect(res?.ctx.client).toBe('classic-web-pc');
@@ -121,7 +120,7 @@ describe('client-telemetry-schema', () => {
 				{ name: 'env_cpu_tier', scope: '>8', value: 1 },
 				{ name: 'env_mem_tier', scope: '>=8g', value: 1 },
 			],
-		}, new Set(['2026.12.0-pari.54']));
+		});
 
 		expect(res).not.toBeNull();
 		expect(res!.ctx.client).toBe('pakki-web-pc');
@@ -251,24 +250,24 @@ describe('client-telemetry-aggregator', () => {
 		const cntRows: CounterRowLike[] = [
 			// Baseline version: 1000 requests, 0% failure
 			{
-				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.52',
+				bucketHour: now, client: 'pakki-web-pc', version: '2026.12.0-pari.52',
 				metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 1000,
 			},
 			// Current version: 1000 requests, 100 failed (502 HTML emitted both err_5xx and invalid_json, but api_failed is 100)
 			{
-				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				bucketHour: now, client: 'pakki-web-pc', version: '2026.12.0-pari.53',
 				metric: 'api_total', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 1000,
 			},
 			{
-				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				bucketHour: now, client: 'pakki-web-pc', version: '2026.12.0-pari.53',
 				metric: 'api_failed', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 100,
 			},
 			{
-				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				bucketHour: now, client: 'pakki-web-pc', version: '2026.12.0-pari.53',
 				metric: 'api_err_5xx', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 100,
 			},
 			{
-				bucketHour: now, client: 'pakki-web', version: '2026.12.0-pari.53',
+				bucketHour: now, client: 'pakki-web-pc', version: '2026.12.0-pari.53',
 				metric: 'api_invalid_json', scope: 'notes/timeline', platform: 'desktop-chromium', netClass: 'fast', totalCount: 100,
 			},
 		];
@@ -291,11 +290,10 @@ describe('client-telemetry-aggregator', () => {
 		expect(crashDiff?.current).toBe(1);
 		expect(crashDiff?.regressed).toBe(false);
 
-		// Legacy 4-way rows fold losslessly into 8-way buildClientComparison using platform
 		const byClient = buildClientComparison([], [
 			...cntRows,
 			{
-				bucketHour: now, client: 'pakki-pwa', version: '2026.12.0-pari.52',
+				bucketHour: now, client: 'pakki-pwa-mobile', version: '2026.12.0-pari.52',
 				metric: 'api_total', scope: 'notes/timeline', platform: 'mobile-webkit', netClass: 'medium', totalCount: 50,
 			},
 		]);
@@ -516,12 +514,12 @@ describe('ClientTelemetryService', () => {
 		);
 
 		const overviewMobile = await service.getOverview({ range: '7d', client: 'all-mobile' });
-		expect(overviewMobile.byClient['pakki-pwa-mobile'].apiTotal).toBe(25);
-		expect(whereCalls.some((c) => c.sql.includes("platform LIKE 'mobile-%'") && Array.isArray(c.params?.legacyClients))).toBe(true);
+		expect(overviewMobile.byClient['pakki-pwa-mobile'].apiTotal).toBe(0);
+		expect(whereCalls.some((c) => c.sql.includes('client IN (:...clients)') && !c.sql.includes('legacyClients'))).toBe(true);
 
 		whereCalls.length = 0;
 		await service.getOverview({ range: '7d', client: 'classic-web-pc' });
-		expect(whereCalls.some((c) => c.sql.includes("platform NOT LIKE 'mobile-%'") && c.params?.legacyClient === 'classic-web')).toBe(true);
+		expect(whereCalls.some((c) => c.sql.includes('client = :client') && c.params?.client === 'classic-web-pc')).toBe(true);
 	});
 
 	test('accepts P0 boot and cache health counters and surfaces boot_hang anomaly', () => {
@@ -541,7 +539,7 @@ describe('ClientTelemetryService', () => {
 				{ name: 'tl_snapshot_hit', scope: 'global', value: 4 },
 				{ name: 'tl_snapshot_err', scope: 'global', value: 5 },
 			],
-		}, new Set(['2026.12.0-pari.68']));
+		});
 		expect(parsed).not.toBeNull();
 		expect(parsed!.counters.map((c) => c.name)).toEqual([
 			'boot_hang',
@@ -610,7 +608,7 @@ describe('ClientTelemetryService', () => {
 				{ name: 'api_total', scope: 'notes/detail', value: 10 },
 				{ name: 'api_total', scope: 'users/detail', value: 8 },
 			],
-		}, new Set(['2026.12.0-pari.77']));
+		});
 		expect(detailIngest?.counters.map((c) => c.scope)).toEqual(['notes/detail', 'users/detail']);
 
 		const prevServerBins = new Array<number>(LATENCY_BIN_BOUNDS.length).fill(0);

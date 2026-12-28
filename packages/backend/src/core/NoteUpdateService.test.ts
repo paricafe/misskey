@@ -63,6 +63,13 @@ function createService(lockedNote: MiNote = note, meta: {
 		update: vi.fn().mockResolvedValue({ affected: 1 }),
 	};
 	const pollsRepository = {
+		findOne: vi.fn(async ({ where: { noteId } }: { where: { noteId: string } }) => ({
+			noteId,
+			multiple: true,
+			expiresAt: null as Date | null,
+			choices: noteId === 'note-id' ? ['old A', 'old B'] : ['quoted A', 'quoted B'],
+			votes: noteId === 'note-id' ? [3, 2] : [4, 1],
+		})),
 		findOneByOrFail: vi.fn(async ({ noteId }: { noteId: string }) => ({
 			noteId,
 			multiple: true,
@@ -187,7 +194,6 @@ function createService(lockedNote: MiNote = note, meta: {
 		{} as never,
 		usersRepository as never,
 		notesRepository as never,
-		{} as never,
 		pollsRepository as never,
 		pollVotesRepository as never,
 		customEmojiService as never,
@@ -202,10 +208,6 @@ function createService(lockedNote: MiNote = note, meta: {
 		apDeliverManagerService as never,
 		{ fetch: vi.fn().mockResolvedValue({ mediaSilencedHosts: [], silencedHosts: [], prohibitedWords: [], sensitiveWords: [], ...meta }) } as never,
 		searchService as never,
-		{} as never,
-		{} as never,
-		{} as never,
-		{} as never,
 		{
 			parse: vi.fn().mockReturnValue({ date: new Date('2025-01-01T00:00:00.000Z') }),
 		} as never,
@@ -680,7 +682,7 @@ describe(NoteUpdateService, () => {
 	});
 
 	test('serializes concurrent edits and builds both history revisions from the locked committed note', async () => {
-		const { service, notesRepository, globalEventService, searchService } = createService();
+		const { service, notesRepository, pollsRepository, pollVotesRepository, globalEventService, searchService } = createService();
 		let persistedNote = { ...note };
 		let releaseFirstWrite!: () => void;
 		const firstWriteMayFinish = new Promise<void>(resolve => {
@@ -701,10 +703,7 @@ describe(NoteUpdateService, () => {
 			persistedNote = { ...persistedNote, ...patch };
 		});
 		const transaction = vi.fn(async (callback: (manager: {
-			getRepository: () => {
-				findOne: typeof lockedFindOne;
-				update: typeof transactionalUpdate;
-			};
+			getRepository: (entity?: unknown) => unknown;
 		}) => Promise<unknown>) => {
 			transactionCount++;
 			const previous = transactionTail;
@@ -715,10 +714,14 @@ describe(NoteUpdateService, () => {
 			await previous;
 			try {
 				return await callback({
-					getRepository: () => ({
-						findOne: lockedFindOne,
-						update: transactionalUpdate,
-					}),
+					getRepository: (entity?: unknown) => {
+						if (entity === MiPoll) return pollsRepository;
+						if (entity === MiPollVote) return pollVotesRepository;
+						return {
+							findOne: lockedFindOne,
+							update: transactionalUpdate,
+						};
+					},
 				});
 			} finally {
 				releaseTransaction();

@@ -294,8 +294,6 @@ describe(UserEntityService, () => {
 			AnnouncementService: { getUnreadAnnouncements: vi.fn().mockResolvedValue([]) },
 			ChatService: {
 				getUnreadFlags: vi.fn().mockResolvedValue({ hasUnreadChatMessages: true, hasUnreadDirectMessages: false }),
-				hasUnreadMessages: vi.fn().mockResolvedValue(false),
-				hasUnreadDirectMessages: vi.fn().mockResolvedValue(false),
 			},
 			AvatarDecorationService: { getAll: vi.fn().mockResolvedValue([]) },
 		};
@@ -356,10 +354,8 @@ describe(UserEntityService, () => {
 		expect(followRequests.countBy).toHaveBeenCalledExactlyOnceWith({ followeeId: user.id });
 		expect(packed.hasUnreadChatMessages).toBe(true);
 		expect(packed.hasUnreadDirectMessages).toBe(false);
-		const chatMock = services.ChatService as { getUnreadFlags: ReturnType<typeof vi.fn>; hasUnreadMessages: ReturnType<typeof vi.fn>; hasUnreadDirectMessages: ReturnType<typeof vi.fn> };
+		const chatMock = services.ChatService as { getUnreadFlags: ReturnType<typeof vi.fn> };
 		expect(chatMock.getUnreadFlags).toHaveBeenCalledExactlyOnceWith(user.id);
-		expect(chatMock.hasUnreadMessages).not.toHaveBeenCalled();
-		expect(chatMock.hasUnreadDirectMessages).not.toHaveBeenCalled();
 	});
 
 	test('getNotificationsInfo separates total unread count from non-direct unread count', async () => {

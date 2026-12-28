@@ -80,14 +80,13 @@ describe('ChatService unread state', () => {
 		expect(redisClient.del).toHaveBeenCalledTimes(1);
 		expect(await service.getUserReadStateMap('alice', ['bob'])).toEqual({ bob: true });
 		expect(await service.getRoomReadStateMap('alice', ['chat'])).toEqual({ chat: true });
-		expect(await service.hasUnreadMessages('alice')).toBe(false);
-		expect(await service.hasUnreadDirectMessages('alice')).toBe(true);
-		expect(await service.hasUnreadMessages('bob')).toBe(true);
+		expect(await service.getUnreadFlags('alice')).toEqual({ hasUnreadChatMessages: false, hasUnreadDirectMessages: true });
+		expect(await service.getUnreadFlags('bob')).toEqual({ hasUnreadChatMessages: true, hasUnreadDirectMessages: false });
 		expect(publishMainStream.mock.calls).toEqual([['alice', 'readAllChatMessages']]);
 
 		publishMainStream.mockClear();
 		await service.readAllChatMessages('alice', true);
-		expect(await service.hasUnreadDirectMessages('alice')).toBe(false);
+		expect(await service.getUnreadFlags('alice')).toEqual({ hasUnreadChatMessages: false, hasUnreadDirectMessages: false });
 		expect(publishMainStream.mock.calls).toEqual([
 			['alice', 'readAllChatMessages'],
 			['alice', 'readAllDirectMessages'],
@@ -99,8 +98,8 @@ describe('ChatService unread state', () => {
 		const { service, send, expire, publishMainStream, pushNotification, sets } = createService();
 		await send();
 		expect(expire).toHaveBeenCalledWith('pendingChatNotifications:alice', 60);
-		expect(await service.hasUnreadMessages('muted')).toBe(false);
-		expect(await service.hasUnreadMessages('owner')).toBe(false);
+		expect((await service.getUnreadFlags('muted')).hasUnreadChatMessages).toBe(false);
+		expect((await service.getUnreadFlags('owner')).hasUnreadChatMessages).toBe(false);
 		await vi.advanceTimersByTimeAsync(1000);
 		if (scope === 'room') await service.readRoomChatMessage('alice', 'chat');
 		else await service.readAllChatMessages('alice');
@@ -252,56 +251,19 @@ describe('ChatService unread state', () => {
 			},
 		});
 
-		expect(await service.hasUnreadMessages('alice')).toBe(true);
+		expect(await service.getUnreadFlags('alice')).toEqual({
+			hasUnreadChatMessages: true,
+			hasUnreadDirectMessages: true,
+		});
 		expect([...(sets.get('newChatMessagesExists:alice') ?? [])].sort()).toEqual([
 			'invite:activeInvite',
 			'room:activeRoom',
 			'user:activeUser',
 		]);
-		expect(await service.hasUnreadDirectMessages('alice')).toBe(true);
 		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])].sort()).toEqual([
 			'fed:activeFedUser',
-			'fed:legacyActiveFed',
 			'fedGroup:alice,bob,carol',
 		]);
-	});
-
-	test('migrates legacy-only direct message unread entries idempotently and supports reading directly after upgrade', async () => {
-		const { service, sets, publishMainStream } = createService();
-		sets.set('newChatMessagesExists:alice', new Set(['fed:bob', 'fedGroup:alice,bob,carol']));
-
-		const [hasChat, hasDirect] = await Promise.all([
-			service.hasUnreadMessages('alice'),
-			service.hasUnreadDirectMessages('alice'),
-		]);
-		expect(hasChat).toBe(false);
-		expect(hasDirect).toBe(true);
-		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
-		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])].sort()).toEqual([
-			'fed:bob',
-			'fedGroup:alice,bob,carol',
-		]);
-
-		// Reading a legacy-only unread marker directly before any hasUnread check also migrates and emits readAllDirectMessages
-		sets.clear();
-		sets.set('newChatMessagesExists:alice', new Set(['fed:bob']));
-		publishMainStream.mockClear();
-		await service.readDirectMessage('alice', 'fed:bob');
-		expect(sets.get('newChatMessagesExists:alice')?.size ?? 0).toBe(0);
-		expect(sets.get('newDirectMessagesExists:alice')?.size ?? 0).toBe(0);
-		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllDirectMessages');
-
-		// Calling readAllChatMessages(false) as the very first action after upgrade migrates legacy DM entries instead of deleting them
-		sets.clear();
-		sets.set('newChatMessagesExists:alice', new Set(['user:carol', 'fed:bob', 'fedGroup:alice,bob,carol']));
-		publishMainStream.mockClear();
-		await service.readAllChatMessages('alice', false);
-		expect(sets.get('newChatMessagesExists:alice')?.size ?? 0).toBe(0);
-		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])].sort()).toEqual([
-			'fed:bob',
-			'fedGroup:alice,bob,carol',
-		]);
-		expect(publishMainStream.mock.calls).toEqual([['alice', 'readAllChatMessages']]);
 	});
 
 	test('clears local chat unread markers when chatAvailability is unavailable while preserving valid federated DM unread separately', async () => {
@@ -325,9 +287,11 @@ describe('ChatService unread state', () => {
 			},
 		});
 
-		expect(await service.hasUnreadMessages('alice')).toBe(false);
+		expect(await service.getUnreadFlags('alice')).toEqual({
+			hasUnreadChatMessages: false,
+			hasUnreadDirectMessages: true,
+		});
 		expect(sets.get('newChatMessagesExists:alice')?.size).toBe(0);
-		expect(await service.hasUnreadDirectMessages('alice')).toBe(true);
 		expect([...(sets.get('newDirectMessagesExists:alice') ?? [])]).toEqual(['fed:remote']);
 	});
 
@@ -374,10 +338,10 @@ describe('ChatService unread state', () => {
 		expect(publishMainStream).toHaveBeenCalledWith('alice', 'readAllDirectMessages');
 	});
 
-	test('getUnreadFlags reads each unread Redis set once and migrates legacy direct entries without extra smembers calls', async () => {
+	test('getUnreadFlags reads each unread Redis set once', async () => {
 		const { service, sets, redisClient } = createService();
-		sets.set('newChatMessagesExists:alice', new Set(['room:chat', 'fed:bob']));
-		sets.set('newDirectMessagesExists:alice', new Set());
+		sets.set('newChatMessagesExists:alice', new Set(['room:chat']));
+		sets.set('newDirectMessagesExists:alice', new Set(['fed:bob']));
 
 		const flags = await service.getUnreadFlags('alice');
 		expect(flags).toEqual({

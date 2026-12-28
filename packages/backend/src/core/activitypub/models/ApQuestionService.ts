@@ -5,7 +5,7 @@
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
-import type { UsersRepository, NotesRepository, PollsRepository, PollVotesRepository } from '@/models/_.js';
+import type { UsersRepository, NotesRepository, PollsRepository } from '@/models/_.js';
 import type { Config } from '@/config.js';
 import { MiNote } from '@/models/Note.js';
 import { MiPoll, MiPollVote } from '@/models/content-models.js';
@@ -33,7 +33,6 @@ export class ApQuestionService {
 		private apResolverService: ApResolverService,
 		private apLoggerService: ApLoggerService,
 		private utilityService: UtilityService,
-		@Optional() @Inject(DI.pollVotesRepository) private pollVotesRepository?: PollVotesRepository,
 		@Optional() private queueService?: QueueService,
 		@Optional() private idService?: IdService,
 	) {
@@ -154,36 +153,23 @@ export class ApQuestionService {
 			};
 		};
 
-		let expiresAtUpdated = false;
-		if (typeof this.pollsRepository.manager?.transaction === 'function') {
-			const txOutcome = await this.pollsRepository.manager.transaction(async em => {
-				const noteRepo = em.getRepository(MiNote) as Partial<NotesRepository>;
-				const pollRepo = em.getRepository(MiPoll);
-				const latestNote = typeof noteRepo.findOne === 'function'
-					? await noteRepo.findOne({ where: { id: note.id }, lock: { mode: 'pessimistic_write' } })
-					: await noteRepo.findOneBy?.({ id: note.id });
-				if (latestNote == null) return null;
-				const lockedPoll = await pollRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } });
-				if (lockedPoll == null) return null;
-				const evaluated = evaluateAndBuildPatch(latestNote, lockedPoll);
-				if (evaluated == null) return null;
-				if (evaluated.resetVotes) {
-					await em.getRepository(MiPollVote).delete({ noteId: note.id });
-				}
-				await pollRepo.update({ noteId: note.id }, evaluated.patch);
-				return evaluated;
-			});
-			if (txOutcome == null) return false;
-			expiresAtUpdated = txOutcome.expiresAtChanged;
-		} else {
-			const evaluated = evaluateAndBuildPatch(note, poll);
-			if (evaluated == null) return false;
+		const txOutcome = await this.pollsRepository.manager.transaction(async em => {
+			const noteRepo = em.getRepository(MiNote);
+			const pollRepo = em.getRepository(MiPoll);
+			const latestNote = await noteRepo.findOne({ where: { id: note.id }, lock: { mode: 'pessimistic_write' } });
+			if (latestNote == null) return null;
+			const lockedPoll = await pollRepo.findOne({ where: { noteId: note.id }, lock: { mode: 'pessimistic_write' } });
+			if (lockedPoll == null) return null;
+			const evaluated = evaluateAndBuildPatch(latestNote, lockedPoll);
+			if (evaluated == null) return null;
 			if (evaluated.resetVotes) {
-				await this.pollVotesRepository?.delete?.({ noteId: note.id });
+				await em.getRepository(MiPollVote).delete({ noteId: note.id });
 			}
-			await this.pollsRepository.update({ noteId: note.id }, evaluated.patch);
-			expiresAtUpdated = evaluated.expiresAtChanged;
-		}
+			await pollRepo.update({ noteId: note.id }, evaluated.patch);
+			return evaluated;
+		});
+		if (txOutcome == null) return false;
+		const expiresAtUpdated = txOutcome.expiresAtChanged;
 
 		if (expiresAtUpdated && nextExpiresAt != null && this.queueService?.endedPollNotificationQueue) {
 			const delay = Math.max(0, nextExpiresAt.getTime() - Date.now());

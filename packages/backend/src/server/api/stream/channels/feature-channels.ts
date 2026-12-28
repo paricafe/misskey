@@ -243,7 +243,7 @@ export class ChatRoomChannel extends Channel {
 		if (!force && Date.now() < this.permissionExpiresAt) return Promise.resolve(true);
 		this.permissionCheck = (async () => {
 			try {
-				if (typeof this.chatService.getChatAvailability === 'function' && !(await this.chatService.getChatAvailability(this.user!.id)).read) {
+				if (!(await this.chatService.getChatAvailability(this.user!.id)).read) {
 					this.connection.disconnectChannel(this.id);
 					return false;
 				}

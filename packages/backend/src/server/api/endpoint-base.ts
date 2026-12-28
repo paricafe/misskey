@@ -78,11 +78,6 @@ function wrapExec<T extends IEndpointMeta, Ps extends Schema>(meta: T, paramDef:
 	};
 }
 
-export abstract class Endpoint<T extends IEndpointMeta, Ps extends Schema> {
-	public exec: EndpointExec<T>;
-	constructor(meta: T, paramDef: Ps, cb: RawExec<T, Ps>) { this.exec = wrapExec(meta, paramDef, cb); }
-}
-
 export function defineEndpoint<const T extends IEndpointMeta, const Ps extends Schema>(
 	meta: T,
 	paramDef: Ps,

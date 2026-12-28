@@ -14,6 +14,8 @@ import {
 	NoteUpdateService,
 } from '@/core/NoteUpdateService.js';
 import { ApInboxService } from '../ApInboxService.js';
+import { MiNote } from '@/models/Note.js';
+import { MiPoll } from '@/models/content-models.js';
 import { ApNoteService } from './ApNoteService.js';
 import { ApQuestionService } from './ApQuestionService.js';
 
@@ -704,16 +706,34 @@ describe('ActivityPub poll vote dispatch', () => {
 	test('forwards remote Question poll choice/mode/deadline edits to NoteUpdateService and cleans up stale local votes in ApQuestionService', async () => {
 		const { service, noteUpdateService } = createService({ hasPoll: true });
 		const apQuestionService = Object.create(ApQuestionService.prototype) as ApQuestionService;
+		const notesRepositoryForQuestion = {
+			findOneBy: vi.fn().mockResolvedValue({ id: 'origin-note', uri: 'https://remote.example/notes/1' }),
+			findOne: vi.fn(async () => notesRepositoryForQuestion.findOneBy()),
+		};
+		let currentPoll = {
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['Old 1', 'Old 2'],
+			votes: [5, 2],
+			multiple: false,
+			expiresAt: null as Date | null,
+		};
 		const pollsRepository = {
-			findOneBy: vi.fn().mockResolvedValue({
-				noteId: 'origin-note',
-				userId: 'remote-user',
-				choices: ['Old 1', 'Old 2'],
-				votes: [5, 2],
-				multiple: false,
-				expiresAt: null,
+			findOneBy: vi.fn(async () => currentPoll),
+			findOne: vi.fn(async () => currentPoll),
+			update: vi.fn(async (_criteria: unknown, patch: Partial<typeof currentPoll>) => {
+				currentPoll = { ...currentPoll, ...patch };
 			}),
-			update: vi.fn().mockResolvedValue(undefined),
+			manager: {
+				transaction: vi.fn(async (cb: (em: { getRepository: (entity: unknown) => unknown }) => Promise<unknown>) =>
+					cb({
+						getRepository: (entity: unknown) => {
+							if (entity === MiNote) return { findOne: () => (apQuestionService as unknown as { notesRepository: { findOneBy: () => Promise<unknown> } }).notesRepository.findOneBy() };
+							if (entity === MiPoll) return pollsRepository;
+							return pollVotesRepository;
+						},
+					})),
+			},
 		};
 		const pollVotesRepository = {
 			delete: vi.fn().mockResolvedValue(undefined),
@@ -786,14 +806,22 @@ describe('ActivityPub poll vote dispatch', () => {
 		expect(pollVotesRepository.delete).not.toHaveBeenCalled();
 		expect(pollsRepository.update).not.toHaveBeenCalled();
 
-		pollsRepository.findOneBy.mockResolvedValueOnce({
+		pollsRepository.findOneBy.mockImplementationOnce(async () => ({
 			noteId: 'origin-note',
 			userId: 'remote-user',
 			choices: ['New 1', 'New 2', 'New 3'],
 			votes: [0, 0, 0],
 			multiple: true,
 			expiresAt: new Date('2027-01-15T00:00:00.000Z'),
-		});
+		}));
+		pollsRepository.findOne.mockImplementationOnce(async () => ({
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['New 1', 'New 2', 'New 3'],
+			votes: [0, 0, 0],
+			multiple: true,
+			expiresAt: new Date('2027-01-15T00:00:00.000Z'),
+		}));
 		const untimestampedTally = {
 			id: editedQuestion.id,
 			type: 'Question',
@@ -823,14 +851,22 @@ describe('ActivityPub poll vote dispatch', () => {
 				}),
 			},
 		});
-		pollsRepository.findOneBy.mockResolvedValueOnce({
+		pollsRepository.findOneBy.mockImplementationOnce(async () => ({
 			noteId: 'origin-note',
 			userId: 'remote-user',
 			choices: ['Orig 1', 'Orig 2'],
 			votes: [3, 2],
 			multiple: false,
 			expiresAt: null,
-		});
+		}));
+		pollsRepository.findOne.mockImplementationOnce(async () => ({
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['Orig 1', 'Orig 2'],
+			votes: [3, 2],
+			multiple: false,
+			expiresAt: null,
+		}));
 		const untimestampedTamper = {
 			id: editedQuestion.id,
 			type: 'Question',
@@ -848,14 +884,22 @@ describe('ActivityPub poll vote dispatch', () => {
 		Object.assign(apQuestionService, {
 			idService: { parse: () => ({ date: new Date('2025-02-02T10:00:00.000Z') }) },
 		});
-		pollsRepository.findOneBy.mockResolvedValueOnce({
+		pollsRepository.findOneBy.mockImplementationOnce(async () => ({
 			noteId: 'origin-note',
 			userId: 'remote-user',
 			choices: ['Orig 1', 'Orig 2'],
 			votes: [3, 2],
 			multiple: false,
 			expiresAt: null,
-		});
+		}));
+		pollsRepository.findOne.mockImplementationOnce(async () => ({
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['Orig 1', 'Orig 2'],
+			votes: [3, 2],
+			multiple: false,
+			expiresAt: null,
+		}));
 		const prePublishTamper = {
 			...untimestampedTamper,
 			updated: '2025-02-02T10:00:00.000Z',

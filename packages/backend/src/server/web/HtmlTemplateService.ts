@@ -320,53 +320,20 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 		const candidateNow = localMatchedTs ?? Math.max((this.lastShellIdentity?.generatedAt ?? 0) + 1, fallbackNow);
 		if (this.redis) {
 			try {
-				if (typeof this.redis.eval === 'function') {
-					const rawRes = await this.redis.eval(
-						BOOT_SHELL_STATE_LUA,
-						1,
-						BOOT_SHELL_STATE_REDIS_KEY,
-						contentDigest,
-						String(candidateNow),
-						String(BOOT_SHELL_STATE_REDIS_TTL_SEC),
-					);
-					const evalTs = typeof rawRes === 'string' || typeof rawRes === 'number'
-						? Number.parseInt(String(rawRes), 10)
-						: 0;
-					if (Number.isFinite(evalTs) && evalTs > 0) {
-						this.lastShellIdentity = { contentDigest, generatedAt: evalTs };
-						return evalTs;
-					}
-				} else {
-					const existingRaw = await this.redis.get(BOOT_SHELL_STATE_REDIS_KEY);
-					let curDigest: string | null = null;
-					let curTs = 0;
-					if (existingRaw) {
-						try {
-							const parsed = JSON.parse(existingRaw) as { contentDigest?: unknown; generatedAt?: unknown };
-							if (typeof parsed.contentDigest === 'string') curDigest = parsed.contentDigest;
-							if (typeof parsed.generatedAt === 'number' && Number.isFinite(parsed.generatedAt)) curTs = parsed.generatedAt;
-						} catch {
-						}
-					}
-					if (curDigest === contentDigest && curTs > 0) {
-						await this.redis.set(
-							BOOT_SHELL_STATE_REDIS_KEY,
-							JSON.stringify({ contentDigest, generatedAt: curTs }),
-							'EX',
-							BOOT_SHELL_STATE_REDIS_TTL_SEC,
-						);
-						this.lastShellIdentity = { contentDigest, generatedAt: curTs };
-						return curTs;
-					}
-					const nextTs = Math.max(curTs + 1, candidateNow);
-					await this.redis.set(
-						BOOT_SHELL_STATE_REDIS_KEY,
-						JSON.stringify({ contentDigest, generatedAt: nextTs }),
-						'EX',
-						BOOT_SHELL_STATE_REDIS_TTL_SEC,
-					);
-					this.lastShellIdentity = { contentDigest, generatedAt: nextTs };
-					return nextTs;
+				const rawRes = await this.redis.eval(
+					BOOT_SHELL_STATE_LUA,
+					1,
+					BOOT_SHELL_STATE_REDIS_KEY,
+					contentDigest,
+					String(candidateNow),
+					String(BOOT_SHELL_STATE_REDIS_TTL_SEC),
+				);
+				const evalTs = typeof rawRes === 'string' || typeof rawRes === 'number'
+					? Number.parseInt(String(rawRes), 10)
+					: 0;
+				if (Number.isFinite(evalTs) && evalTs > 0) {
+					this.lastShellIdentity = { contentDigest, generatedAt: evalTs };
+					return evalTs;
 				}
 			} catch {
 			}

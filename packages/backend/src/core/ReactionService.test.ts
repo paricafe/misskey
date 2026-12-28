@@ -4,7 +4,6 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import { QueryFailedError } from 'typeorm';
 import { ReactionService } from './ReactionService.js';
 
 const actor = { id: 'actor', host: null, isBot: false };
@@ -13,13 +12,19 @@ const note = {
 	reactionAcceptance: null, reactionAndUserPairCache: [], renoteId: null, replyId: null,
 } as never;
 
-function createService(reaction = '👍') {
+function createService(reaction = '👍', hasExisting = false) {
 	const record = { id: 'original-reaction', noteId: 'note', userId: 'actor', reaction };
 	const repository = {
 		insert: vi.fn().mockResolvedValue({}),
 		findOneByOrFail: vi.fn().mockResolvedValue(record),
-		findOneBy: vi.fn().mockResolvedValue(record),
+		findOneBy: vi.fn().mockResolvedValue(hasExisting ? record : null),
 		delete: vi.fn().mockResolvedValue({ affected: 1 }),
+		query: vi.fn().mockResolvedValue([]),
+		manager: {
+			transaction: vi.fn(async (cb: (em: { getRepository: () => unknown }) => Promise<unknown>) => cb({
+				getRepository: () => repository,
+			})),
+		},
 	};
 	const buffering = { create: vi.fn(), delete: vi.fn() };
 	const events = { publishNoteStream: vi.fn() };
@@ -55,29 +60,23 @@ function createService(reaction = '👍') {
 	return { service, repository, buffering, events, notification, renderer, manager };
 }
 
-function duplicate() {
-	return new QueryFailedError('insert', undefined, Object.assign(new Error('duplicate'), { code: '23505' }));
-}
-
 describe('ReactionService conditional writes', () => {
 	test('preserves a concurrently created emoji when replacement is disabled', async () => {
-		const { service, repository, buffering, events, notification } = createService();
-		repository.insert.mockRejectedValueOnce(duplicate());
+		const { service, repository, buffering, events, notification } = createService('👍', true);
 		await expect(service.create(actor, note, '❤', { replaceExisting: false })).rejects.toMatchObject({ id: '51c42bb4-931a-456b-bff7-e5a8a70dd298' });
 		expect(repository.delete).not.toHaveBeenCalled();
-		expect(repository.insert).toHaveBeenCalledOnce();
+		expect(repository.insert).not.toHaveBeenCalled();
 		expect(buffering.create).not.toHaveBeenCalled();
 		expect(events.publishNoteStream).not.toHaveBeenCalled();
 		expect(notification.createNotification).not.toHaveBeenCalled();
 	});
 
 	test('keeps native replacement behavior by default', async () => {
-		const { service, repository, buffering } = createService();
-		repository.insert.mockRejectedValueOnce(duplicate());
+		const { service, repository, buffering } = createService('👍', true);
 		await service.create(actor, note, '❤');
 		expect(repository.delete).toHaveBeenCalledWith('original-reaction');
 		expect(buffering.delete).toHaveBeenCalledWith('note', 'actor', '👍');
-		expect(repository.insert).toHaveBeenCalledTimes(2);
+		expect(repository.insert).toHaveBeenCalledTimes(1);
 		expect(buffering.create).toHaveBeenCalledWith('note', 'actor', '❤');
 	});
 
@@ -100,7 +99,7 @@ describe('ReactionService conditional writes', () => {
 	});
 
 	test('conditional removal deletes only the selected reaction ID and emits Undo', async () => {
-		const { service, repository, buffering, renderer, manager } = createService('❤');
+		const { service, repository, buffering, renderer, manager } = createService('❤', true);
 		await service.delete(actor, note, '❤');
 		expect(repository.delete).toHaveBeenCalledWith('original-reaction');
 		expect(buffering.delete).toHaveBeenCalledWith('note', 'actor', '❤');
@@ -109,7 +108,7 @@ describe('ReactionService conditional writes', () => {
 	});
 
 	test('a concurrent delete and replacement after selection cannot decrement the new reaction', async () => {
-		const { service, repository, buffering, events } = createService('❤');
+		const { service, repository, buffering, events } = createService('❤', true);
 		repository.delete.mockResolvedValueOnce({ affected: 0 });
 		await expect(service.delete(actor, note, '❤')).rejects.toMatchObject({ id: '60527ec9-b4cb-4a88-a6bd-32d3ad26817d' });
 		expect(repository.delete).toHaveBeenCalledWith('original-reaction');
@@ -129,7 +128,7 @@ describe('ReactionService conditional writes', () => {
 	});
 
 	test('native removal still deletes any reaction when no expected value is provided', async () => {
-		const { service, repository, buffering } = createService();
+		const { service, repository, buffering } = createService('👍', true);
 		await service.delete(actor, note);
 		expect(repository.delete).toHaveBeenCalledWith('original-reaction');
 		expect(buffering.delete).toHaveBeenCalledWith('note', 'actor', '👍');
@@ -238,7 +237,7 @@ describe('ReactionService conditional writes', () => {
 		const addDirectRecipe = vi.fn();
 		const addFollowersRecipe = vi.fn();
 		Object.assign(manager, { addDirectRecipe, addFollowersRecipe });
-		repository.findOneBy.mockResolvedValue({ id: 'rx-1', userId: 'local-alice', noteId: 'note-1', reaction: '❤️' });
+		repository.findOneBy.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'rx-1', userId: 'local-alice', noteId: 'note-1', reaction: '❤️' });
 		Object.assign(service, {
 			usersRepository,
 			userEntityService: {
@@ -277,7 +276,7 @@ describe('ReactionService conditional writes', () => {
 	});
 
 	test('attaches createdAt and author visibility policy to reacted and unreacted note stream events', async () => {
-		const { service, events } = createService('❤');
+		const { service, repository, events } = createService('❤', false);
 		const authorPolicy = {
 			id: 'author',
 			requireSigninToViewContents: true,
@@ -290,6 +289,7 @@ describe('ReactionService conditional writes', () => {
 		});
 
 		await service.create(actor, note, '❤', { replaceExisting: false });
+		repository.findOneBy.mockResolvedValueOnce({ id: 'original-reaction', noteId: 'note', userId: 'actor', reaction: '❤' });
 		await service.delete(actor, note, '❤');
 
 		expect(findOne).toHaveBeenCalledTimes(2);

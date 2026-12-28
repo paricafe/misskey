@@ -110,11 +110,10 @@ describe('ClientUsageStatsService', () => {
 		expect(classifyClientBucket(false, 'classic-pwa-mobile')).toBe('classic:pwa:mobile');
 		expect(classifyClientBucket(false, ['  Pakki-PWA-Mobile '])).toBe('pakki:pwa:mobile');
 
-		// Legacy 4-way headers remain supported during rollout
-		expect(classifyClientBucket(false, 'pakki-web')).toBe('pakki:web');
-		expect(classifyClientBucket(false, 'pakki-pwa')).toBe('pakki:pwa');
-		expect(classifyClientBucket(false, 'classic-web')).toBe('classic:web');
-		expect(classifyClientBucket(false, 'classic-pwa')).toBe('classic:pwa');
+		expect(classifyClientBucket(false, 'pakki-web')).toBeNull();
+		expect(classifyClientBucket(false, 'pakki-pwa')).toBeNull();
+		expect(classifyClientBucket(false, 'classic-web')).toBeNull();
+		expect(classifyClientBucket(false, 'classic-pwa')).toBeNull();
 
 		expect(classifyClientBucket(false, undefined)).toBeNull();
 		expect(classifyClientBucket(false, '')).toBeNull();
@@ -137,7 +136,7 @@ describe('ClientUsageStatsService', () => {
 
 		service.recordRequest({ id: 'u1', host: null, isBot: false }, false, 'pakki-web-pc', t0);
 		expect(opsLog.filter((op) => op.cmd === 'zadd')).toHaveLength(1);
-		expect(opsLog.filter((op) => op.cmd === 'zremrangebyscore')).toHaveLength(13);
+		expect(opsLog.filter((op) => op.cmd === 'zremrangebyscore')).toHaveLength(9);
 
 		service.recordRequest({ id: 'u1', host: null, isBot: false }, false, 'pakki-web-pc', t0 + 60_000);
 		expect(opsLog.filter((op) => op.cmd === 'zadd')).toHaveLength(1);
@@ -151,27 +150,25 @@ describe('ClientUsageStatsService', () => {
 		const failing = createMockRedis({ failExec: true });
 		const failingLogger = createLoggerService();
 		const failingService = new ClientUsageStatsService(failing.redis as never, failingLogger.loggerService as never);
-		failingService.recordRequest({ id: 'u2', host: null, isBot: false }, false, 'classic-web', t0);
+		failingService.recordRequest({ id: 'u2', host: null, isBot: false }, false, 'classic-web-pc', t0);
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(failingLogger.warn).toHaveBeenCalledTimes(1);
 
-		failingService.recordRequest({ id: 'u2', host: null, isBot: false }, false, 'classic-web', t0 + 1_000);
+		failingService.recordRequest({ id: 'u2', host: null, isBot: false }, false, 'classic-web-pc', t0 + 1_000);
 		expect(failing.opsLog.filter((op) => op.cmd === 'zadd')).toHaveLength(2);
 	});
 
-	test('getStats aggregates UI edition, Web/PWA/App platforms, PC/Mobile form factors, 8-way clients, and legacy 4-way buckets across 10m/24h/7d windows', async () => {
+	test('getStats aggregates UI edition, Web/PWA/App platforms, PC/Mobile form factors, and 8-way clients across 10m/24h/7d windows', async () => {
 		const { redis } = createMockRedis();
 		const { loggerService } = createLoggerService();
 		const service = new ClientUsageStatsService(redis as never, loggerService as never);
 		const now = 1_700_500_000_000;
 
-		// u1: Pakki PWA Mobile 2m ago + Classic Web PC 3h ago -> online: Pakki + PWA + Mobile; dau: primary Pakki/PWA/Mobile, ui.both=1, platform.multi=1, device.both=1
 		service.recordRequest({ id: 'u1', host: null }, false, 'classic-web-pc', now - 3 * 60 * 60 * 1000);
 		service.recordRequest({ id: 'u1', host: null }, false, 'pakki-pwa-mobile', now - 2 * 60 * 1000);
 
-		// u2: Classic PWA PC 4m ago + legacy Pakki PWA 2d ago -> online & dau: Classic + PWA + PC; wau: ui.both=1, primary Classic PWA PC
-		service.recordRequest({ id: 'u2', host: null }, false, 'pakki-pwa', now - 2 * 24 * 60 * 60 * 1000);
+		service.recordRequest({ id: 'u2', host: null }, false, 'pakki-pwa-pc', now - 2 * 24 * 60 * 60 * 1000);
 		service.recordRequest({ id: 'u2', host: null }, false, 'classic-pwa-pc', now - 4 * 60 * 1000);
 
 		// u3: App 1m ago + Pakki Web PC 8m ago -> online: UI=Pakki, Platform=App (multi=1), Device=PC, Clients=pakkiWebPc

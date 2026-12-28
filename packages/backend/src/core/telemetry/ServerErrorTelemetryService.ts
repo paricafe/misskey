@@ -13,6 +13,7 @@ import { RuntimeDiagnosticsService } from './RuntimeDiagnosticsService.js';
 import { addLogRecordListener } from '@/logging/logging-runtime.js';
 import type { LogRecord } from '@/logging/types.js';
 import type { TelemetryRangeKey } from './client-telemetry-aggregator.js';
+import { parseRedisHashReply, pruneExpiredRedisHourFields, toHourEpoch } from './telemetry-redis-utils.js';
 
 const REDIS_PREFIX = 'pari:rum:srvErr';
 const INDEX_KEY = `${REDIS_PREFIX}:index`;
@@ -32,10 +33,6 @@ const MAX_STACK_FRAMES = 5;
 const MAX_STACK_LEN = 1200;
 
 const EXCLUDED_LOGGER_PREFIXES = ['clientTelemetry', 'serverErrors'];
-
-function toHourEpoch(ms: number): number {
-	return Math.floor(ms / 3_600_000) * 3_600_000;
-}
 
 export function redactSensitiveText(raw: string, maxLen = MAX_SAMPLE_MESSAGE_LEN): string {
 	let s = raw
@@ -167,20 +164,6 @@ interface PendingErrorEntry {
 	lastSeen: number;
 	lastVersion: string;
 	hourCounts: Map<number, number>;
-}
-
-function parseRedisHashReply(reply: unknown): Record<string, string> {
-	const out: Record<string, string> = {};
-	if (Array.isArray(reply)) {
-		for (let i = 0; i + 1 < reply.length; i += 2) {
-			out[String(reply[i])] = String(reply[i + 1]);
-		}
-	} else if (reply && typeof reply === 'object') {
-		for (const [k, v] of Object.entries(reply as Record<string, unknown>)) {
-			out[k] = String(v);
-		}
-	}
-	return out;
 }
 
 @Injectable()
@@ -353,36 +336,13 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 	}
 
 	private async pruneExpiredHourFields(nowMs: number): Promise<void> {
-		const cutoffHour = toHourEpoch(nowMs - RETENTION_MS);
-		const fingerprints = await this.redis.zrange(INDEX_KEY, 0, -1).catch(() => [] as string[]);
-		if (fingerprints.length === 0) return;
-
-		const keyPipe = this.redis.pipeline();
-		for (const fp of fingerprints) {
-			keyPipe.hkeys(`${HOUR_PREFIX}${fp}`);
-		}
-		const replies = await keyPipe.exec().catch(() => null);
-		if (!replies) return;
-
-		const delPipe = this.redis.pipeline();
-		let hasDeletions = false;
-		for (let i = 0; i < fingerprints.length; i++) {
-			const rawFields = replies[i]?.[1];
-			if (!Array.isArray(rawFields)) continue;
-			const expired = rawFields
-				.map((f) => String(f))
-				.filter((f) => {
-					const h = Number(f);
-					return !Number.isFinite(h) || h < cutoffHour;
-				});
-			if (expired.length > 0) {
-				delPipe.hdel(`${HOUR_PREFIX}${fingerprints[i]}`, ...expired);
-				hasDeletions = true;
-			}
-		}
-		if (hasDeletions) {
-			await delPipe.exec().catch(() => undefined);
-		}
+		await pruneExpiredRedisHourFields(
+			this.redis,
+			INDEX_KEY,
+			HOUR_PREFIX,
+			toHourEpoch(nowMs - RETENTION_MS),
+			(f) => Number(f),
+		);
 	}
 
 	@bindThis

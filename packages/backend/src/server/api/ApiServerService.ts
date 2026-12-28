@@ -7,7 +7,6 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { ModuleRef } from '@nestjs/core';
-import { UnknownElementException } from '@nestjs/core/errors/exceptions/unknown-element.exception.js';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
 import type { Config } from '@/config.js';
@@ -47,9 +46,8 @@ type CaptchaBody = {
 };
 
 function createLazyEndpoint(
-	moduleRef: ModuleRef,
 	getCtx: () => BackendContext | undefined,
-	{ name, meta, params, create, handler }: RegisteredEndpoint,
+	{ name, meta, params, create }: RegisteredEndpoint,
 ): IEndpoint & EndpointHandler {
 	let initializing: Promise<EndpointHandler> | undefined;
 	let initialized: EndpointHandler | undefined;
@@ -60,17 +58,6 @@ function createLazyEndpoint(
 			if (create) {
 				const ctx = getCtx();
 				if (ctx) return create(ctx) as EndpointHandler;
-				if (typeof moduleRef.get === 'function') {
-					try {
-						const fallback = moduleRef.get('ep:' + name, { strict: false }) as EndpointHandler | undefined;
-						if (fallback) return fallback;
-					} catch (err) {
-						if (!(err instanceof UnknownElementException)) throw err;
-					}
-				}
-			}
-			if (handler) {
-				return await moduleRef.create(handler);
 			}
 			throw new Error(`Missing handler factory for API endpoint "${name}"`);
 		})().catch(err => {
@@ -224,19 +211,13 @@ export class ApiServerService {
 		let resolvedCtx: BackendContext | undefined;
 		const getCtx = (): BackendContext | undefined => {
 			if (resolvedCtx) return resolvedCtx;
-			if (typeof this.moduleRef.get !== 'function') return undefined;
-			let ctxProvider: BackendContextProvider | undefined;
-			try {
-				ctxProvider = this.moduleRef.get(BackendContextProvider, { strict: false }) as BackendContextProvider | undefined;
-			} catch (err) {
-				if (!(err instanceof UnknownElementException)) throw err;
-			}
-			resolvedCtx = typeof ctxProvider?.ensureInitialized === 'function' ? ctxProvider.ensureInitialized() : undefined;
+			const ctxProvider = this.moduleRef.get(BackendContextProvider, { strict: false }) as BackendContextProvider;
+			resolvedCtx = ctxProvider.ensureInitialized();
 			return resolvedCtx;
 		};
 
 		const endpointsByName = new Map(endpointRegistry.map(endpoint => [
-			endpoint.name, createLazyEndpoint(this.moduleRef, getCtx, endpoint),
+			endpoint.name, createLazyEndpoint(getCtx, endpoint),
 		]));
 
 		const getEndpoint = (request: FastifyRequest) => {

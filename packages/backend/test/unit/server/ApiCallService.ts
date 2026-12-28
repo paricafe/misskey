@@ -45,7 +45,7 @@ function createService(diagnostics?: { recordApiFailure: ReturnType<typeof vi.fn
 		{} as never,
 		authenticateService as never,
 		{ limit } as never,
-		{ getUserPolicies: async () => ({ rateLimitFactor: 1 }) } as never,
+		{ getUserPolicy: async () => 1, getUserPolicies: async () => ({ rateLimitFactor: 1 }) } as never,
 		apiLoggerService as never,
 		telemetryService as never,
 		undefined,

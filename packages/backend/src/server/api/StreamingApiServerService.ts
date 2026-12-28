@@ -74,7 +74,6 @@ export class StreamingApiServerService {
 				this.runtimeDiagnostics?.count('ws.upgrade.bad_request');
 				return rejectUpgrade(socket, ['HTTP/1.1 400 Bad Request']);
 			}
-			if (!isNativeStreamingPath(request.url)) return;
 
 			const q = new URL(request.url, `http://${request.headers.host}`).searchParams;
 			const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : q.get('i');
@@ -136,7 +135,7 @@ export class StreamingApiServerService {
 			};
 
 			const contextId = ContextIdFactory.create();
-			this.moduleRef.registerRequestByContextId<ConnectionRequest>({ user, token: app, credential: token }, contextId);
+			this.moduleRef.registerRequestByContextId<ConnectionRequest>({ user, token: app }, contextId);
 			let stream: MainStreamConnection | undefined;
 			let adopted = false;
 			try {

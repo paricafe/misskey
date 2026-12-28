@@ -9,7 +9,6 @@ import {
 	HISTOGRAM_METRIC_SPECS,
 	LOW_CONFIDENCE_SAMPLE_THRESHOLD,
 	mergeBins,
-	normalizeTelemetryClient,
 	TELEMETRY_BUDGETS,
 	TELEMETRY_CLIENTS,
 	TELEMETRY_MOBILE_CLIENTS,
@@ -898,9 +897,8 @@ export function buildClientComparison(
 	histRows: readonly HistogramRowLike[],
 	cntRows: readonly CounterRowLike[],
 ): Record<TelemetryClient, TelemetryHealthHeadline> {
-	const key = (r: { client: string; platform: string }) => normalizeTelemetryClient(r.client, r.platform) ?? r.client;
-	const hist = Map.groupBy(histRows, key);
-	const cnt = Map.groupBy(cntRows, key);
+	const hist = Map.groupBy(histRows, (r) => r.client);
+	const cnt = Map.groupBy(cntRows, (r) => r.client);
 	return Object.fromEntries(TELEMETRY_CLIENTS.map(client => [
 		client, buildHealthHeadline(hist.get(client) ?? [], cnt.get(client) ?? []),
 	])) as Record<TelemetryClient, TelemetryHealthHeadline>;

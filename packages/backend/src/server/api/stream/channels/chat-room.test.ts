@@ -17,7 +17,7 @@ function setup() {
 	const channel = new ChatRoomChannel(
 		{ id: 'channel', connection: { user: { id: 'alice' }, subscriber, sendMessageToWs, disconnectChannel } } as never,
 		{ findOneBy: vi.fn().mockResolvedValue(room) } as never,
-		{ hasPermissionToViewRoomTimeline: permission, readRoomChatMessage } as never,
+		{ hasPermissionToViewRoomTimeline: permission, readRoomChatMessage, getChatAvailability: vi.fn().mockResolvedValue({ read: true, write: true }) } as never,
 	);
 	return { channel, subscriber, sendMessageToWs, permission, readRoomChatMessage, disconnectChannel };
 }

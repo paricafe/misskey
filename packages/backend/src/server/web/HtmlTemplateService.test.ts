@@ -736,6 +736,28 @@ describe('HtmlTemplateService', () => {
 					if (redisOutage) throw new Error('redis down');
 					return redisStore.get(key) ?? null;
 				}),
+				eval: vi.fn(async (_script: string, _numKeys: number, key: string, contentDigest: string, candidateNowStr: string) => {
+					if (redisOutage) throw new Error('redis down');
+					const candidateNow = Number.parseInt(candidateNowStr, 10) || 0;
+					const raw = redisStore.get(key);
+					let curDigest: string | null = null;
+					let curTs = 0;
+					if (raw) {
+						try {
+							const parsed = JSON.parse(raw) as { contentDigest?: string; generatedAt?: number };
+							if (typeof parsed.contentDigest === 'string') curDigest = parsed.contentDigest;
+							if (typeof parsed.generatedAt === 'number' && Number.isFinite(parsed.generatedAt)) curTs = parsed.generatedAt;
+						} catch {
+						}
+					}
+					if (curDigest === contentDigest && curTs > 0) {
+						redisStore.set(key, JSON.stringify({ contentDigest, generatedAt: curTs }));
+						return curTs;
+					}
+					const nextTs = curTs + 1 > candidateNow ? curTs + 1 : candidateNow;
+					redisStore.set(key, JSON.stringify({ contentDigest, generatedAt: nextTs }));
+					return nextTs;
+				}),
 			};
 
 			const workerA = new HtmlTemplateService(

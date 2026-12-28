@@ -45,18 +45,7 @@ async function setRedisVersionedKey(
 	ttlSec: number,
 	versionTtlSec: number,
 ): Promise<void> {
-	if (typeof redisClient.eval === 'function') {
-		await redisClient.eval(SET_VERSIONED_SCRIPT, 2, versionKey, dataKey, serialized, String(ttlSec), String(versionTtlSec));
-		return;
-	}
-	if (typeof redisClient.incr === 'function') {
-		await redisClient.incr(versionKey);
-	}
-	if (ttlSec === 0) {
-		await redisClient.set(dataKey, serialized);
-	} else {
-		await redisClient.set(dataKey, serialized, 'EX', ttlSec);
-	}
+	await redisClient.eval(SET_VERSIONED_SCRIPT, 2, versionKey, dataKey, serialized, String(ttlSec), String(versionTtlSec));
 }
 
 async function invalidateRedisVersionedKey(
@@ -65,17 +54,7 @@ async function invalidateRedisVersionedKey(
 	dataKey: string,
 	versionTtlSec: number,
 ): Promise<void> {
-	if (typeof redisClient.eval === 'function') {
-		await redisClient.eval(INVALIDATE_SCRIPT, 2, versionKey, dataKey, String(versionTtlSec));
-		return;
-	}
-	if (typeof redisClient.incr === 'function') {
-		await redisClient.incr(versionKey);
-	} else {
-		const cur = Number.parseInt((await redisClient.get(versionKey)) ?? '0', 10);
-		await redisClient.set(versionKey, String((Number.isFinite(cur) ? cur : 0) + 1));
-	}
-	await redisClient.del(dataKey);
+	await redisClient.eval(INVALIDATE_SCRIPT, 2, versionKey, dataKey, String(versionTtlSec));
 }
 
 async function casSetRedisVersionedKey(
@@ -86,20 +65,8 @@ async function casSetRedisVersionedKey(
 	serialized: string,
 	ttlSec: number,
 ): Promise<boolean> {
-	if (typeof redisClient.eval === 'function') {
-		const res = await redisClient.eval(CAS_SET_SCRIPT, 2, versionKey, dataKey, expectedVersion, serialized, String(ttlSec));
-		return res === 1 || res === '1';
-	}
-	const cur = (await redisClient.get(versionKey)) ?? '0';
-	if (cur !== expectedVersion) {
-		return false;
-	}
-	if (ttlSec > 0) {
-		await redisClient.set(dataKey, serialized, 'EX', ttlSec);
-	} else {
-		await redisClient.set(dataKey, serialized);
-	}
-	return true;
+	const res = await redisClient.eval(CAS_SET_SCRIPT, 2, versionKey, dataKey, expectedVersion, serialized, String(ttlSec));
+	return res === 1 || res === '1';
 }
 
 export class RedisKVCache<T> {
@@ -226,17 +193,8 @@ export class RedisKVCache<T> {
 			}
 			if (redisMissKeys.length === 0) return;
 
-			let startVersions: string[];
-			if (typeof this.redisClient.mget === 'function') {
-				const rawVers = await this.redisClient.mget(...redisMissKeys.map(k => this.versionKey(k)));
-				startVersions = rawVers.map(v => v ?? '0');
-			} else if (typeof this.redisClient.get === 'function') {
-				startVersions = await Promise.all(
-					redisMissKeys.map(k => this.redisClient.get(this.versionKey(k)).then(v => v ?? '0')),
-				);
-			} else {
-				startVersions = redisMissKeys.map(() => '0');
-			}
+			const rawVers = await this.redisClient.mget(...redisMissKeys.map(k => this.versionKey(k)));
+			const startVersions = rawVers.map(v => v ?? '0');
 
 			const fetched = await batchFetcher(redisMissKeys);
 			const ttl = this.ttlSec();
