@@ -3202,6 +3202,15 @@ export type paths = {
          */
         post: operations['notes___children'];
     };
+    '/notes/children-previews': {
+        /**
+         * notes/children-previews
+         * @description No description provided.
+         *
+         *     **Credential required**: *No*
+         */
+        post: operations['notes___children-previews'];
+    };
     '/notes/clips': {
         /**
          * notes/clips
@@ -32760,6 +32769,78 @@ export interface operations {
                 };
                 content: {
                     'application/json': components['schemas']['Note'][];
+                };
+            };
+            /** @description Client error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Authentication error */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Forbidden error */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description I'm Ai */
+            418: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+        };
+    };
+    'notes___children-previews': {
+        requestBody: {
+            content: {
+                'application/json': {
+                    noteIds: string[];
+                    /** @default 5 */
+                    limitPerNote?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK (with results) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': {
+                        childrenPreviews: {
+                            [key: string]: components['schemas']['Note'][];
+                        };
+                        hasChildrenNoteIds: string[];
+                    };
                 };
             };
             /** @description Client error */

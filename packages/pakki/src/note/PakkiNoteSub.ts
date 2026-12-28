@@ -36,6 +36,8 @@ export type PakkiNoteSubProps = {
 	initialReplies?: Misskey.entities.Note[];
 	hasChildrenNoteIds?: ReadonlySet<string>;
 	deferAutoReplies?: boolean;
+	holdAutoReplies?: boolean;
+	onRepliesLoaded?: (noteId: string, replies: Misskey.entities.Note[]) => void;
 	className?: string;
 	threadLineRef?: RefObject<HTMLDivElement | null>;
 	dataPakkiThreadRoot?: string;
@@ -56,6 +58,8 @@ export function PakkiNoteSub({
 	initialReplies,
 	hasChildrenNoteIds,
 	deferAutoReplies = false,
+	holdAutoReplies = false,
+	onRepliesLoaded,
 	className,
 	threadLineRef,
 	dataPakkiThreadRoot,
@@ -95,7 +99,7 @@ export function PakkiNoteSub({
 			if (!manuallyExpanded) setReplies(initialReplies);
 			return undefined;
 		}
-		if (!detail || !note || depth >= 5 || deferAutoReplies) {
+		if (!detail || !note || depth >= 5 || deferAutoReplies || holdAutoReplies) {
 			if (!manuallyExpanded) setReplies(current => current.length ? [] : current);
 			return undefined;
 		}
@@ -105,7 +109,10 @@ export function PakkiNoteSub({
 			: pakkiApi<Misskey.entities.Note[]>('notes/children', { noteId: note.id, limit: 5 });
 		void fetchChildren
 			.then((res) => {
-				if (!cancelled) setReplies(res);
+				if (!cancelled) {
+					setReplies(res);
+					onRepliesLoaded?.(note.id, res);
+				}
 			})
 			.catch(() => {
 				if (!cancelled) setReplies([]);
@@ -113,7 +120,7 @@ export function PakkiNoteSub({
 		return () => {
 			cancelled = true;
 		};
-	}, [deferAutoReplies, depth, detail, initialReplies, manuallyExpanded, note, noteCtx]);
+	}, [deferAutoReplies, depth, detail, holdAutoReplies, initialReplies, manuallyExpanded, note, noteCtx, onRepliesLoaded]);
 
 	const expandDeferredReplies = () => {
 		if (!note || loadingReplies || depth >= 5) return;
@@ -123,7 +130,10 @@ export function PakkiNoteSub({
 			? noteCtx.fetchNoteChildren(note.id, 5)
 			: pakkiApi<Misskey.entities.Note[]>('notes/children', { noteId: note.id, limit: 5 });
 		void fetchChildren
-			.then((res) => setReplies(res))
+			.then((res) => {
+				setReplies(res);
+				onRepliesLoaded?.(note.id, res);
+			})
 			.catch(() => setManuallyExpanded(false))
 			.finally(() => setLoadingReplies(false));
 	};

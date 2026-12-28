@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DataSource } from 'typeorm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { executeNoteDetail, sanitizePackedNotesForViewer } from './note-detail.js';
+import { executeNoteDetail, executeNotesChildrenPreviews, sanitizePackedNotesForViewer } from './note-detail.js';
 import { QueryService } from '@/core/QueryService.js';
 import { ClipEntityService } from '@/core/entities/social-content-entities.js';
 import { entities } from '@/postgres.js';
@@ -132,6 +132,7 @@ function makeQb(rows: MiNote[], captured: { sqls: string[]; excludedDm: boolean;
 		captured.calls += 1;
 		return rows;
 	});
+	qb.getRawMany = vi.fn(async () => rows.map(r => ({ id: r.id })));
 	qb.getOne = vi.fn(async () => rows[0] ?? null);
 	return qb;
 }
@@ -341,6 +342,90 @@ describe('executeNoteDetail', () => {
 		const packedInput = packMany.mock.calls[0]![0] as MiNote[];
 		expect(packedInput.filter(n => n.id === 'dual-child')).toHaveLength(1);
 	});
+
+	test('executeNotesChildrenPreviews batches direct replies and quote-renotes, caches empty lists for visible parents, and hides private parents', async () => {
+		const visibleWithChildren = makeNote('p-with-children', { userId: 'bob', visibility: 'public' });
+		const visibleEmpty = makeNote('p-empty', { userId: 'bob', visibility: 'public' });
+		const hiddenByTimeParent = makeNote('p-hidden-before', {
+			userId: 'bob',
+			visibility: 'public',
+			user: makeUser('bob', { makeNotesHiddenBefore: Math.floor(Date.parse('2026-12-25T00:00:00.000Z') / 1000) }) as never,
+		});
+		const followersByTimeParent = makeNote('p-followers-before', {
+			userId: 'carol',
+			visibility: 'public',
+			user: makeUser('carol', { makeNotesFollowersOnlyBefore: Math.floor(Date.parse('2026-12-25T00:00:00.000Z') / 1000) }) as never,
+		});
+		const privateParent = makeNote('p-private', { userId: 'carol', visibility: 'followers' });
+		const childReply = makeNote('c-reply', { replyId: 'p-with-children', text: 'direct reply' });
+		const childQuote = makeNote('c-quote', { renoteId: 'p-with-children', text: 'quote renote' });
+
+		const captured = { sqls: [] as string[], excludedDm: false, calls: 0 };
+		let qbStep = 0;
+		let capturedEdgeParams: unknown[] = [];
+		const dbQuery = vi.fn(async (sql: string, params: unknown[]) => {
+			if (sql.includes('ROW_NUMBER() OVER')) {
+				capturedEdgeParams = params;
+				return [
+					{ parentId: 'p-with-children', childId: 'c-reply' },
+					{ parentId: 'p-with-children', childId: 'c-quote' },
+				];
+			}
+			if (sql.includes('SELECT DISTINCT "parentId"')) {
+				return [{ parentId: 'c-quote' }];
+			}
+			return [];
+		});
+
+		const ctx = {
+			serverSettings: { ugcVisibilityForVisitor: 'all' },
+			usersRepository: { findOneBy: vi.fn(async ({ id }: { id: string }) => makeUser(id)) },
+			cacheService: { userBlockedCache: { fetch: vi.fn(async () => new Set<string>()) } },
+			idService: { parse: vi.fn(() => ({ date: new Date('2026-12-24T00:00:00.000Z') })) },
+			queryService: {
+				generateVisibilityQuery: vi.fn(),
+				generateBaseNoteFilteringQuery: vi.fn(),
+			},
+			notesRepository: {
+				createQueryBuilder: vi.fn(() => {
+					qbStep += 1;
+					if (qbStep === 1) return makeQb([visibleWithChildren, visibleEmpty, hiddenByTimeParent, followersByTimeParent], captured);
+					if (qbStep === 3) return makeQb([childReply, childQuote], captured);
+					return makeQb([], captured);
+				}),
+			},
+			noteEntityService: {
+				packMany: vi.fn(async (notes: MiNote[]) => notes.map(n => makePacked(n))),
+				hideNote: vi.fn(),
+				isVisibleForMe: vi.fn(async (n: MiNote) => n.id !== privateParent.id && n.id !== followersByTimeParent.id),
+			},
+			db: { query: dbQuery },
+		};
+
+		const res = await executeNotesChildrenPreviews(
+			{ noteIds: ['p-with-children', 'p-empty', 'p-hidden-before', 'p-followers-before', 'p-private', 'p-missing'], limitPerNote: 5 },
+			makeUser('alice') as never,
+			ctx as never,
+			{ token: null },
+		);
+
+		expect(capturedEdgeParams[0]).toEqual(['p-with-children', 'p-empty']);
+		expect(Object.keys(res.childrenPreviews).sort()).toEqual([
+			'p-empty',
+			'p-followers-before',
+			'p-hidden-before',
+			'p-missing',
+			'p-private',
+			'p-with-children',
+		]);
+		expect(res.childrenPreviews['p-with-children'].map(n => n.id)).toEqual(['c-reply', 'c-quote']);
+		expect(res.childrenPreviews['p-empty']).toEqual([]);
+		expect(res.childrenPreviews['p-hidden-before']).toEqual([]);
+		expect(res.childrenPreviews['p-followers-before']).toEqual([]);
+		expect(res.childrenPreviews['p-private']).toEqual([]);
+		expect(res.childrenPreviews['p-missing']).toEqual([]);
+		expect(res.hasChildrenNoteIds).toEqual(['c-quote']);
+	});
 });
 
 const PG_INITDB = '/opt/homebrew/bin/initdb';
@@ -388,6 +473,7 @@ describe.skipIf(!HAS_LOCAL_PG)('executeNoteDetail real PostgreSQL integration', 
 			{ id: 'n-021', userId: 'u-remote', userHost: 'remote.example', text: 'remote reply to child A', visibility: 'public', replyId: 'n-010', replyUserId: 'u-local', renoteId: null, fileIds: [], visibleUserIds: [], mentions: [], tags: [], reactionAndUserPairCache: [], emojis: [], attachedFileTypes: [], reactions: {}, hasPoll: false } as never,
 			{ id: 'n-022', userId: 'u-local', userHost: null, text: 'secret dm reply to child B', visibility: 'specified', visibleUserIds: ['u-viewer'], replyId: 'n-011', replyUserId: 'u-local', renoteId: null, fileIds: [], mentions: [], tags: [], reactionAndUserPairCache: [], emojis: [], attachedFileTypes: [], reactions: {}, hasPoll: false } as never,
 			{ id: 'n-030', userId: 'u-remote', userHost: 'remote.example', text: 'remote depth-3 child', visibility: 'public', replyId: 'n-020', replyUserId: 'u-local', renoteId: null, fileIds: [], visibleUserIds: [], mentions: [], tags: [], reactionAndUserPairCache: [], emojis: [], attachedFileTypes: [], reactions: {}, hasPoll: false } as never,
+			{ id: 'n-032', userId: 'u-local', userHost: null, text: 'child under secret dm', visibility: 'public', replyId: 'n-022', replyUserId: 'u-local', renoteId: null, fileIds: [], visibleUserIds: [], mentions: [], tags: [], reactionAndUserPairCache: [], emojis: [], attachedFileTypes: [], reactions: {}, hasPoll: false } as never,
 		]);
 		await dataSource.getRepository(MiClip).insert([
 			{ id: 'c-1', userId: 'u-viewer', name: 'Clip 1', isPublic: true } as never,
@@ -498,6 +584,20 @@ describe.skipIf(!HAS_LOCAL_PG)('executeNoteDetail real PostgreSQL integration', 
 		expect(c1?.notesCount).toBe(2);
 		expect(c2?.isFavorited).toBe(false);
 		expect(c2?.notesCount).toBeUndefined();
+
+		const batchPreviews = await executeNotesChildrenPreviews(
+			{ noteIds: ['n-010', 'n-011', 'n-021', 'n-022', 'n-nonexistent'], limitPerNote: 5 },
+			{ id: 'u-viewer', host: null } as never,
+			makeCtx('all') as never,
+			{ token: { permission: ['read:notes'] } },
+		);
+		expect(Object.keys(batchPreviews.childrenPreviews).sort()).toEqual(['n-010', 'n-011', 'n-021', 'n-022', 'n-nonexistent']);
+		expect(batchPreviews.childrenPreviews['n-010'].map(n => n.id)).toEqual(['n-021', 'n-020']);
+		expect(batchPreviews.childrenPreviews['n-011'].map(n => n.id)).toEqual(['n-020']);
+		expect(batchPreviews.childrenPreviews['n-021']).toEqual([]);
+		expect(batchPreviews.childrenPreviews['n-022']).toEqual([]);
+		expect(batchPreviews.childrenPreviews['n-nonexistent']).toEqual([]);
+		expect(batchPreviews.hasChildrenNoteIds).toEqual(['n-020']);
 	});
 
 	test('sanitizePackedNotesForViewer hides blocked nested threadRoot and pinnedNotes even when canReadDm is true', async () => {

@@ -46,6 +46,16 @@ export type NoteDetailResult = {
 	state: NoteDetailState | null;
 };
 
+export type NotesChildrenPreviewsParams = {
+	noteIds: string[];
+	limitPerNote: number;
+};
+
+export type NotesChildrenPreviewsResult = {
+	childrenPreviews: Record<string, Packed<'Note'>[]>;
+	hasChildrenNoteIds: string[];
+};
+
 type EdgeRow = {
 	parentId: string;
 	childId: string;
@@ -140,6 +150,171 @@ export async function sanitizePackedNotesForViewer(
 		sanitizePackedNoteTreeForViewer(packed, rawMap, opts);
 	}
 	return packedNotes;
+}
+
+function buildChildEdgeQueryForViewer(
+	ctx: BackendContext,
+	me: MiLocalUser | null,
+	canReadDm: boolean,
+	parentIds: string[],
+	limitPerParent: number | null,
+): { sql: string; params: unknown[] } {
+	const eligibleQb = ctx.notesRepository.createQueryBuilder('note')
+		.select('note.id', 'id')
+		.addSelect('note.replyId', 'replyId')
+		.addSelect('note.renoteId', 'renoteId')
+		.addSelect('("note"."text" IS NOT NULL OR "note"."fileIds" != \'{}\' OR "note"."hasPoll" = TRUE)', 'isQuoteLike')
+		.innerJoin('note.user', 'user')
+		.leftJoin('note.reply', 'reply')
+		.leftJoin('note.renote', 'renote')
+		.leftJoin('reply.user', 'replyUser')
+		.leftJoin('renote.user', 'renoteUser')
+		.where(new Brackets(qb => {
+			qb.where('note.replyId IN (:...edgeParentIds)', { edgeParentIds: parentIds })
+				.orWhere(new Brackets(qb2 => {
+					qb2.where('note.renoteId IN (:...edgeParentIds)', { edgeParentIds: parentIds })
+						.andWhere(new Brackets(qb3 => {
+							qb3.where('note.text IS NOT NULL')
+								.orWhere('note.fileIds != \'{}\'')
+								.orWhere('note.hasPoll = TRUE');
+						}));
+				}));
+		}));
+	ctx.queryService.generateVisibilityQuery(eligibleQb, me);
+	ctx.queryService.generateBaseNoteFilteringQuery(eligibleQb, me);
+	if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(eligibleQb);
+	if (!canReadDm) excludeDirectMessages(eligibleQb, 'note');
+	const [eligibleSql, eligibleParams] = eligibleQb.getQueryAndParameters();
+	const parentParamIdx = eligibleParams.length + 1;
+	if (limitPerParent == null) {
+		const sql = `WITH eligible AS (${eligibleSql}), edges AS (SELECT e."replyId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."replyId" = ANY($${parentParamIdx}::varchar[]) UNION SELECT e."renoteId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."renoteId" = ANY($${parentParamIdx}::varchar[]) AND e."isQuoteLike" = TRUE) SELECT DISTINCT "parentId" FROM edges`;
+		return { sql, params: [...eligibleParams, parentIds] };
+	}
+	const limitParamIdx = eligibleParams.length + 2;
+	const sql = `WITH eligible AS (${eligibleSql}), edges AS (SELECT e."replyId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."replyId" = ANY($${parentParamIdx}::varchar[]) UNION SELECT e."renoteId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."renoteId" = ANY($${parentParamIdx}::varchar[]) AND e."isQuoteLike" = TRUE), ranked AS (SELECT "parentId", "childId", ROW_NUMBER() OVER (PARTITION BY "parentId" ORDER BY "childId" DESC) AS rn FROM edges) SELECT "parentId", "childId" FROM ranked WHERE rn <= $${limitParamIdx}::int ORDER BY "parentId", "childId" DESC`;
+	return { sql, params: [...eligibleParams, parentIds, limitPerParent] };
+}
+
+export async function executeNotesChildrenPreviews(
+	ps: NotesChildrenPreviewsParams,
+	me: MiLocalUser | null,
+	ctx: BackendContext,
+	ext: { token: { permission?: readonly string[] } | null },
+): Promise<NotesChildrenPreviewsResult> {
+	const uniqueIds = [...new Set(ps.noteIds)];
+	const emptyPreviews = (): Record<string, Packed<'Note'>[]> => Object.fromEntries(uniqueIds.map(id => [id, []]));
+	if (uniqueIds.length === 0 || ps.limitPerNote <= 0) {
+		return { childrenPreviews: emptyPreviews(), hasChildrenNoteIds: [] };
+	}
+	if (me == null && ctx.serverSettings.ugcVisibilityForVisitor === 'none') {
+		return { childrenPreviews: emptyPreviews(), hasChildrenNoteIds: [] };
+	}
+
+	const canReadDm = canTokenReadDirectMessages(ext.token);
+	const parentQb = ctx.notesRepository.createQueryBuilder('note')
+		.innerJoinAndSelect('note.user', 'user')
+		.leftJoin('note.reply', 'reply')
+		.leftJoin('note.renote', 'renote')
+		.leftJoin('reply.user', 'replyUser')
+		.leftJoin('renote.user', 'renoteUser')
+		.where('note.id IN (:...targetParentIds)', { targetParentIds: uniqueIds });
+	if (me == null) {
+		parentQb.andWhere('user.requireSigninToViewContents = FALSE');
+		ctx.queryService.generateUgcVisibilityQueryForVisitor(parentQb);
+	}
+	ctx.queryService.generateVisibilityQuery(parentQb, me);
+	ctx.queryService.generateBaseNoteFilteringQuery(parentQb, me);
+	if (!canReadDm) excludeDirectMessages(parentQb, 'note');
+	const candidateParents = await parentQb.getMany();
+	if (candidateParents.length === 0) {
+		return { childrenPreviews: emptyPreviews(), hasChildrenNoteIds: [] };
+	}
+
+	const needBlockCheck = me != null && candidateParents.some(p => p.userId !== me.id);
+	const blockedSet = needBlockCheck ? await ctx.cacheService.userBlockedCache.fetch(me!.id) : null;
+	const accessibleParentIds: string[] = [];
+	for (const parent of candidateParents) {
+		if (me?.id !== parent.userId) {
+			const createdIso = ctx.idService.parse(parent.id).date.toISOString();
+			if (shouldHideNoteByTime(parent.user?.makeNotesHiddenBefore, createdIso)) continue;
+			if (me != null && blockedSet?.has(parent.userId)) continue;
+			if (
+				(parent.visibility === 'public' || parent.visibility === 'home')
+				&& shouldHideNoteByTime(parent.user?.makeNotesFollowersOnlyBefore, createdIso)
+			) {
+				if (me == null) continue;
+				if (parent.replyUserId !== me.id && !parent.mentions?.includes(me.id)) {
+					const visibleAsFollower = await ctx.noteEntityService.isVisibleForMe(
+						{ ...parent, visibility: 'followers' } as MiNote,
+						me.id,
+					);
+					if (!visibleAsFollower) continue;
+				}
+			}
+		}
+		accessibleParentIds.push(parent.id);
+	}
+	if (accessibleParentIds.length === 0) {
+		return { childrenPreviews: emptyPreviews(), hasChildrenNoteIds: [] };
+	}
+
+	const { sql, params } = buildChildEdgeQueryForViewer(ctx, me, canReadDm, accessibleParentIds, ps.limitPerNote);
+	const edgeRows = await ctx.db.query<EdgeRow[]>(sql, params);
+	if (edgeRows.length === 0) {
+		return { childrenPreviews: emptyPreviews(), hasChildrenNoteIds: [] };
+	}
+
+	const previewIdsByParent = new Map<string, string[]>(uniqueIds.map(id => [id, []]));
+	const previewChildIdSet = new Set<string>();
+	for (const row of edgeRows) {
+		const bucket = previewIdsByParent.get(row.parentId);
+		if (bucket) bucket.push(row.childId);
+		previewChildIdSet.add(row.childId);
+	}
+
+	const previewChildIds = [...previewChildIdSet];
+	const [rawChildren, hasChildrenRows] = await Promise.all([
+		previewChildIds.length > 0
+			? ctx.notesRepository.createQueryBuilder('note')
+				.where('note.id IN (:...previewChildIds)', { previewChildIds })
+				.innerJoinAndSelect('note.user', 'user')
+				.leftJoinAndSelect('note.reply', 'reply')
+				.leftJoinAndSelect('note.renote', 'renote')
+				.leftJoinAndSelect('reply.user', 'replyUser')
+				.leftJoinAndSelect('renote.user', 'renoteUser')
+				.getMany()
+			: Promise.resolve([]),
+		previewChildIds.length > 0
+			? (() => {
+				const sub = buildChildEdgeQueryForViewer(ctx, me, canReadDm, previewChildIds, null);
+				return ctx.db.query<{ parentId: string }[]>(sub.sql, sub.params);
+			})()
+			: Promise.resolve([]),
+	]);
+
+	const packedList = rawChildren.length > 0
+		? await sanitizePackedNotesForViewer(
+			await ctx.noteEntityService.packMany(rawChildren, me, { detail: true }),
+			rawChildren,
+			me,
+			ctx,
+			ext.token,
+		)
+		: [];
+	const packedById = new Map<string, Packed<'Note'>>(packedList.map(n => [n.id, n]));
+
+	const childrenPreviews: Record<string, Packed<'Note'>[]> = {};
+	for (const id of uniqueIds) {
+		const childIds = previewIdsByParent.get(id) ?? [];
+		childrenPreviews[id] = childIds
+			.map(cid => packedById.get(cid))
+			.filter((item): item is Packed<'Note'> => item != null);
+	}
+
+	return {
+		childrenPreviews,
+		hasChildrenNoteIds: hasChildrenRows.map(r => r.parentId),
+	};
 }
 
 export async function executeNoteDetail(
@@ -237,42 +412,8 @@ export async function executeNoteDetail(
 		};
 	}
 
-	const buildChildEdgeQuery = (parentIds: string[], limitPerParent: number | null) => {
-		const eligibleQb = ctx.notesRepository.createQueryBuilder('note')
-			.select('note.id', 'id')
-			.addSelect('note.replyId', 'replyId')
-			.addSelect('note.renoteId', 'renoteId')
-			.addSelect('("note"."text" IS NOT NULL OR "note"."fileIds" != \'{}\' OR "note"."hasPoll" = TRUE)', 'isQuoteLike')
-			.innerJoin('note.user', 'user')
-			.leftJoin('note.reply', 'reply')
-			.leftJoin('note.renote', 'renote')
-			.leftJoin('reply.user', 'replyUser')
-			.leftJoin('renote.user', 'renoteUser')
-			.where(new Brackets(qb => {
-				qb.where('note.replyId IN (:...edgeParentIds)', { edgeParentIds: parentIds })
-					.orWhere(new Brackets(qb2 => {
-						qb2.where('note.renoteId IN (:...edgeParentIds)', { edgeParentIds: parentIds })
-							.andWhere(new Brackets(qb3 => {
-								qb3.where('note.text IS NOT NULL')
-									.orWhere('note.fileIds != \'{}\'')
-									.orWhere('note.hasPoll = TRUE');
-							}));
-					}));
-			}));
-		ctx.queryService.generateVisibilityQuery(eligibleQb, me);
-		ctx.queryService.generateBaseNoteFilteringQuery(eligibleQb, me);
-		if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(eligibleQb);
-		if (!canReadDm) excludeDirectMessages(eligibleQb, 'note');
-		const [eligibleSql, eligibleParams] = eligibleQb.getQueryAndParameters();
-		const parentParamIdx = eligibleParams.length + 1;
-		if (limitPerParent == null) {
-			const sql = `WITH eligible AS (${eligibleSql}), edges AS (SELECT e."replyId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."replyId" = ANY($${parentParamIdx}::varchar[]) UNION SELECT e."renoteId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."renoteId" = ANY($${parentParamIdx}::varchar[]) AND e."isQuoteLike" = TRUE) SELECT DISTINCT "parentId" FROM edges`;
-			return { sql, params: [...eligibleParams, parentIds] };
-		}
-		const limitParamIdx = eligibleParams.length + 2;
-		const sql = `WITH eligible AS (${eligibleSql}), edges AS (SELECT e."replyId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."replyId" = ANY($${parentParamIdx}::varchar[]) UNION SELECT e."renoteId" AS "parentId", e."id" AS "childId" FROM eligible e WHERE e."renoteId" = ANY($${parentParamIdx}::varchar[]) AND e."isQuoteLike" = TRUE), ranked AS (SELECT "parentId", "childId", ROW_NUMBER() OVER (PARTITION BY "parentId" ORDER BY "childId" DESC) AS rn FROM edges) SELECT "parentId", "childId" FROM ranked WHERE rn <= $${limitParamIdx}::int ORDER BY "parentId", "childId" DESC`;
-		return { sql, params: [...eligibleParams, parentIds, limitPerParent] };
-	};
+	const buildChildEdgeQuery = (parentIds: string[], limitPerParent: number | null) =>
+		buildChildEdgeQueryForViewer(ctx, me, canReadDm, parentIds, limitPerParent);
 
 	const loadAncestors = async (): Promise<string[]> => {
 		if (ps.conversationLimit <= 0 || rawAppear.replyId == null) return [];

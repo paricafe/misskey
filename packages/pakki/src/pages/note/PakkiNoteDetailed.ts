@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
+import { isMissingApiEndpointError } from '@@/js/network.js';
 import { notePage } from '@@/js/note.js';
 import { acct } from '@@/js/user.js';
 import { pakkiApi } from '../../core/api-client.js';
@@ -81,6 +82,8 @@ export type PakkiNoteDetailedProps = {
 };
 
 const CHILDREN_REFRESH_THROTTLE_MS = 1000;
+const CHILDREN_PREVIEW_BATCH_CHUNK = 60;
+const CHILDREN_PREVIEW_LIMIT = 5;
 const VALID_DETAIL_TABS: readonly PakkiNoteDetailedTab[] = ['replies', 'renotes', 'reactions', 'clips'];
 
 export function resolvePakkiNoteDetailedTab(raw?: string): PakkiNoteDetailedTab {
@@ -233,6 +236,7 @@ function PakkiNoteDetailedBody({
 	onRetryContext,
 }: Omit<PakkiNoteDetailedProps, 'pluginsReady'>) {
 	const bridge = useOptionalPakkiBridge();
+	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
 	const initialAppear = useMemo(() => getPakkiAppearNote(note), [note]);
 
@@ -311,6 +315,133 @@ function PakkiNoteDetailedBody({
 		activeSeed ? activeSeed.children.filter((c) => !removedWhileLoadingRef.current.has(c.id) && !isPakkiNoteDeleted(c.id)) : null
 	), [activeSeed, removedVersion]);
 
+	const viewerScopeId = snapshot?.user?.id ?? noteCtx?.currentUser?.id ?? 'anon';
+	const previewScopeKey = `${viewerScopeId}:${ctrl.appearNote.id}`;
+	const [cachedPreviews, setCachedPreviews] = useState<Record<string, Misskey.entities.Note[]>>({});
+	const [batchPreviewParentIds, setBatchPreviewParentIds] = useState<ReadonlySet<string>>(() => new Set());
+	const [cachedHasChildrenIds, setCachedHasChildrenIds] = useState<ReadonlySet<string>>(() => new Set());
+	const [pendingPreviewBatchIds, setPendingPreviewBatchIds] = useState<ReadonlySet<string>>(() => new Set());
+	const cachedPreviewsRef = useRef<Record<string, Misskey.entities.Note[]>>({});
+	const inFlightPreviewIdsRef = useRef<Set<string>>(new Set());
+	const previewBatchUnsupportedRef = useRef(false);
+	const previewScopeGenRef = useRef(0);
+	const prevPreviewScopeKeyRef = useRef(previewScopeKey);
+
+	if (prevPreviewScopeKeyRef.current !== previewScopeKey) {
+		prevPreviewScopeKeyRef.current = previewScopeKey;
+		previewScopeGenRef.current += 1;
+		cachedPreviewsRef.current = {};
+		inFlightPreviewIdsRef.current.clear();
+		previewBatchUnsupportedRef.current = false;
+	}
+
+	useEffect(() => {
+		setCachedPreviews({});
+		setBatchPreviewParentIds(new Set());
+		setCachedHasChildrenIds(new Set());
+		setPendingPreviewBatchIds(new Set());
+	}, [previewScopeKey]);
+
+	const syncPendingPreviewState = useCallback(() => {
+		setPendingPreviewBatchIds(new Set(inFlightPreviewIdsRef.current));
+	}, []);
+
+	const recordSingleReplyPreview = useCallback((parentId: string, replies: Misskey.entities.Note[]) => {
+		cachedPreviewsRef.current = {
+			...cachedPreviewsRef.current,
+			[parentId]: replies,
+		};
+		setCachedPreviews((prev) => (prev[parentId] === replies ? prev : { ...prev, [parentId]: replies }));
+	}, []);
+
+	const requestReplyPreviewsBatch = useCallback((candidateNotes: readonly Misskey.entities.Note[]) => {
+		if (mock || noteCtx?.fetchNoteChildren != null || previewBatchUnsupportedRef.current || candidateNotes.length === 0) {
+			return;
+		}
+		const missingIds: string[] = [];
+		const seen = new Set<string>();
+		for (const item of candidateNotes) {
+			const id = item.id;
+			if (!id || seen.has(id)) continue;
+			seen.add(id);
+			if (activeSeed != null && Object.hasOwn(activeSeed.childrenPreviews, id)) continue;
+			if (Object.hasOwn(cachedPreviewsRef.current, id)) continue;
+			if (inFlightPreviewIdsRef.current.has(id)) continue;
+			missingIds.push(id);
+		}
+		if (missingIds.length === 0) return;
+
+		const gen = previewScopeGenRef.current;
+		for (const id of missingIds) {
+			inFlightPreviewIdsRef.current.add(id);
+		}
+		syncPendingPreviewState();
+
+		for (let offset = 0; offset < missingIds.length; offset += CHILDREN_PREVIEW_BATCH_CHUNK) {
+			const chunk = missingIds.slice(offset, offset + CHILDREN_PREVIEW_BATCH_CHUNK);
+			void pakkiApi<{
+				childrenPreviews: Record<string, Misskey.entities.Note[]>;
+				hasChildrenNoteIds: string[];
+			}>('notes/children-previews', {
+				noteIds: chunk,
+				limitPerNote: CHILDREN_PREVIEW_LIMIT,
+			}).then((res) => {
+				if (gen !== previewScopeGenRef.current) return;
+				for (const id of chunk) {
+					inFlightPreviewIdsRef.current.delete(id);
+				}
+				if (
+					!res
+					|| typeof res !== 'object'
+					|| Array.isArray(res)
+					|| !res.childrenPreviews
+					|| typeof res.childrenPreviews !== 'object'
+					|| Array.isArray(res.childrenPreviews)
+				) {
+					previewBatchUnsupportedRef.current = true;
+					syncPendingPreviewState();
+					return;
+				}
+				const flatPreviewNotes = Object.values(res.childrenPreviews).flat();
+				if (flatPreviewNotes.length > 0) {
+					ingestPakkiNotes(flatPreviewNotes);
+				}
+				const mergedPatch: Record<string, Misskey.entities.Note[]> = {};
+				for (const id of chunk) {
+					const previewList = res.childrenPreviews[id];
+					mergedPatch[id] = Array.isArray(previewList) ? previewList : [];
+				}
+				cachedPreviewsRef.current = {
+					...cachedPreviewsRef.current,
+					...mergedPatch,
+				};
+				setCachedPreviews((prev) => ({ ...prev, ...mergedPatch }));
+				setBatchPreviewParentIds((prev) => {
+					const next = new Set(prev);
+					for (const id of chunk) next.add(id);
+					return next;
+				});
+				if (Array.isArray(res.hasChildrenNoteIds) && res.hasChildrenNoteIds.length > 0) {
+					setCachedHasChildrenIds((prev) => {
+						const next = new Set(prev);
+						for (const id of res.hasChildrenNoteIds) next.add(id);
+						return next;
+					});
+				}
+				syncPendingPreviewState();
+			}).catch((err) => {
+				if (gen !== previewScopeGenRef.current) return;
+				for (const id of chunk) {
+					inFlightPreviewIdsRef.current.delete(id);
+				}
+				if (isMissingApiEndpointError(err)) {
+					previewBatchUnsupportedRef.current = true;
+				}
+				syncPendingPreviewState();
+			});
+		}
+	}, [activeSeed, mock, noteCtx?.fetchNoteChildren, syncPendingPreviewState]);
+
 	const repliesPaginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: 'notes/children',
 		params: () => ({ noteId: ctrl.appearNote.id }),
@@ -319,6 +450,9 @@ function PakkiNoteDetailedBody({
 		canFetchDetection: 'limit',
 		reloadKey: ctrl.appearNote.id,
 		holdAutoInit: !mock && contextState === 'loading',
+		onItemsFetched: (fetched) => {
+			requestReplyPreviewsBatch(fetched);
+		},
 		initialSeed: activeSeed && seededItems
 			? {
 				key: `${ctrl.appearNote.id}:detail`,
@@ -329,6 +463,12 @@ function PakkiNoteDetailedBody({
 			: null,
 		enabled: !mock && !isMissingRenoteTarget && !isDeleted && contextState !== 'forbidden' && contextState !== 'error',
 	});
+
+	useEffect(() => {
+		if (!mock && contextState !== 'loading' && contextState !== 'forbidden' && contextState !== 'error' && repliesPaginator.items.length > 0) {
+			requestReplyPreviewsBatch(repliesPaginator.items);
+		}
+	}, [contextState, mock, repliesPaginator.items, requestReplyPreviewsBatch]);
 	const renotesPaginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: 'notes/renotes',
 		params: () => ({ noteId: ctrl.appearNote.id }),
@@ -358,14 +498,50 @@ function PakkiNoteDetailedBody({
 	useEffect(() => {
 		removeReplyItemRef.current = (childId: string) => {
 			repliesPaginatorRef.current.removeItem(childId);
+			if (Object.hasOwn(cachedPreviewsRef.current, childId)) {
+				const next = { ...cachedPreviewsRef.current };
+				delete next[childId];
+				cachedPreviewsRef.current = next;
+				setCachedPreviews(next);
+				setBatchPreviewParentIds((prev) => {
+					if (!prev.has(childId)) return prev;
+					const nextSet = new Set(prev);
+					nextSet.delete(childId);
+					return nextSet;
+				});
+			}
 		};
 	}, []);
 
 	useEffect(() => {
 		const targetIds = new Set([ctrl.rawNote.id, ctrl.appearNote.id]);
 		const onDeleted = (deletedId: string) => {
-			if (targetIds.has(deletedId)) setExternallyDeleted(true);
-			else repliesPaginatorRef.current.removeItem(deletedId);
+			if (targetIds.has(deletedId)) {
+				setExternallyDeleted(true);
+				return;
+			}
+			repliesPaginatorRef.current.removeItem(deletedId);
+			let changed = false;
+			const next: Record<string, Misskey.entities.Note[]> = {};
+			for (const [k, list] of Object.entries(cachedPreviewsRef.current)) {
+				if (k === deletedId) {
+					changed = true;
+					continue;
+				}
+				const filtered = list.filter((n) => n.id !== deletedId);
+				if (filtered.length !== list.length) changed = true;
+				next[k] = filtered;
+			}
+			if (changed) {
+				cachedPreviewsRef.current = next;
+				setCachedPreviews(next);
+				setBatchPreviewParentIds((prev) => {
+					if (!prev.has(deletedId)) return prev;
+					const nextSet = new Set(prev);
+					nextSet.delete(deletedId);
+					return nextSet;
+				});
+			}
 		};
 		const unsubStore = subscribePakkiNoteDeleted(onDeleted);
 		const unsubGlobal = bridge?.actions.subscribeGlobalEvent?.('noteDeleted', onDeleted);
@@ -592,6 +768,11 @@ function PakkiNoteDetailedBody({
 		mock,
 		contextState,
 		activeSeed,
+		cachedPreviews,
+		batchPreviewParentIds,
+		cachedHasChildrenIds,
+		pendingPreviewBatchIds,
+		onRepliesLoaded: recordSingleReplyPreview,
 		repliesPaginator,
 		renotesPaginator,
 		reactionsPaginator,
@@ -803,7 +984,8 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 }
 
 function PakkiNoteDetailTabs({
-	ctrl, tab, selectTab, mock, contextState, activeSeed, repliesPaginator, renotesPaginator, reactionsPaginator,
+	ctrl, tab, selectTab, mock, contextState, activeSeed, cachedPreviews, batchPreviewParentIds, cachedHasChildrenIds, pendingPreviewBatchIds, onRepliesLoaded,
+	repliesPaginator, renotesPaginator, reactionsPaginator,
 	reactionTabType, setReactionTabType, loadedClips, clipsLoading, clipsError, fetchClipsForTab, retryingContext, onRetryContext,
 }: {
 	ctrl: PakkiNoteControllerResult;
@@ -812,6 +994,11 @@ function PakkiNoteDetailTabs({
 	mock: boolean;
 	contextState?: PakkiNoteDetailContextState;
 	activeSeed: PakkiNoteDetailContextSeed | null;
+	cachedPreviews: Record<string, Misskey.entities.Note[]>;
+	batchPreviewParentIds: ReadonlySet<string>;
+	cachedHasChildrenIds: ReadonlySet<string>;
+	pendingPreviewBatchIds: ReadonlySet<string>;
+	onRepliesLoaded: (noteId: string, replies: Misskey.entities.Note[]) => void;
 	repliesPaginator: PakkiPaginatorHandle<Misskey.entities.Note>;
 	renotesPaginator: PakkiPaginatorHandle<Misskey.entities.Note>;
 	reactionsPaginator: PakkiPaginatorHandle<Misskey.entities.NoteReaction>;
@@ -855,14 +1042,30 @@ function PakkiNoteDetailTabs({
 					)
 					: renderPaginatedTabContent(repliesPaginator, pakkiI18n.ts.noNotes, (items) => items.map((replyNote) => {
 						const hasSeededPreview = activeSeed != null && Object.hasOwn(activeSeed.childrenPreviews, replyNote.id);
+						const hasCachedPreview = Object.hasOwn(cachedPreviews, replyNote.id);
+						const hasBatchPreview = batchPreviewParentIds.has(replyNote.id);
+						const resolvedInitialReplies = mock
+							? []
+							: hasSeededPreview
+								? activeSeed.childrenPreviews[replyNote.id]
+								: hasCachedPreview
+									? cachedPreviews[replyNote.id]
+									: undefined;
+						const resolvedHasChildrenIds = hasSeededPreview
+							? activeSeed.hasChildrenNoteIds
+							: hasBatchPreview
+								? cachedHasChildrenIds
+								: undefined;
+						const isBatchPending = !hasSeededPreview && !hasCachedPreview && pendingPreviewBatchIds.has(replyNote.id);
 						return h(PakkiNoteSub, {
 							key: replyNote.id,
 							note: replyNote,
 							className: styles.reply,
 							detail: !mock,
-							initialReplies: mock ? [] : (hasSeededPreview ? activeSeed.childrenPreviews[replyNote.id] : undefined),
-							hasChildrenNoteIds: hasSeededPreview ? activeSeed.hasChildrenNoteIds : undefined,
-							deferAutoReplies: !mock && contextState === 'loading' && !hasSeededPreview,
+							initialReplies: resolvedInitialReplies,
+							hasChildrenNoteIds: resolvedHasChildrenIds,
+							holdAutoReplies: !mock && ((contextState === 'loading' && !hasSeededPreview && !hasCachedPreview) || isBatchPending),
+							onRepliesLoaded: mock ? undefined : onRepliesLoaded,
 							mock,
 						});
 					})),

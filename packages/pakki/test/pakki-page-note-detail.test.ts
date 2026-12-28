@@ -1118,4 +1118,114 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		await flushAsync();
 		expect(olderDetail.textContent).toContain('Page 2 child sub');
 	});
+
+	it('batches sub-reply previews for 30 older childless replies in a single request and caches empty previews across tab switches', async () => {
+		const rootNote = makeNote({ id: 'n-batch-root', text: 'Batch root note', repliesCount: 60, renoteCount: 1 });
+		const page1Replies = Array.from({ length: 30 }, (_, idx) => makeNote({
+			id: `p1-r-${String(30 - idx).padStart(2, '0')}`,
+			replyId: rootNote.id,
+			text: `Page 1 reply ${idx}`,
+			repliesCount: 0,
+		}));
+		const page2Replies = Array.from({ length: 30 }, (_, idx) => makeNote({
+			id: `p2-r-${String(30 - idx).padStart(2, '0')}`,
+			replyId: rootNote.id,
+			text: `Page 2 reply ${idx}`,
+			repliesCount: 0,
+		}));
+		const renoteItem = makeNote({
+			id: 'rn-batch-1',
+			renoteId: rootNote.id,
+			renote: rootNote,
+			text: null,
+		});
+
+		const batchGate = Promise.withResolvers<{
+			childrenPreviews: Record<string, Misskey.entities.Note[]>;
+			hasChildrenNoteIds: string[];
+		}>();
+		let pendingBatchIds: string[] = [];
+
+		const { apiCalls } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/detail') {
+				return makeDetailResponse(rootNote, {
+					children: page1Replies,
+					childrenPreviews: Object.fromEntries(page1Replies.map((r) => [r.id, []])),
+					hasChildrenNoteIds: [],
+				});
+			}
+			if (endpoint === 'notes/children' && params.noteId === rootNote.id && params.untilId) {
+				return page2Replies;
+			}
+			if (endpoint === 'notes/children-previews') {
+				pendingBatchIds = (params.noteIds as string[]) ?? [];
+				return batchGate.promise;
+			}
+			if (endpoint === 'notes/renotes') {
+				return [renoteItem];
+			}
+			return [];
+		});
+
+		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: rootNote.id })));
+		await flushAsync();
+
+		expect(apiCalls.map((c) => c.endpoint)).toEqual(['notes/detail']);
+
+		const loadMoreBtn = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Load more'));
+		expect(loadMoreBtn).toBeDefined();
+		await act(async () => {
+			loadMoreBtn!.click();
+		});
+		await flushAsync();
+
+		expect(el.querySelector('[data-pakki-expand-replies]')).toBeNull();
+		await act(async () => {
+			batchGate.resolve({
+				childrenPreviews: Object.fromEntries(pendingBatchIds.map((id) => [id, []])),
+				hasChildrenNoteIds: [],
+			});
+		});
+		await flushAsync();
+
+		const afterLoadMore = apiCalls.slice(1);
+		expect(afterLoadMore.map((c) => c.endpoint)).toEqual(['notes/children', 'notes/children-previews']);
+		expect((afterLoadMore[1]?.params.noteIds as string[])?.length).toBe(30);
+		expect(apiCalls.filter((c) => c.endpoint === 'notes/children' && c.params.noteId !== rootNote.id)).toHaveLength(0);
+
+		const callsBeforeSwitch = apiCalls.length;
+		await act(async () => {
+			el.querySelector<HTMLElement>('[data-pakki-note-tab="renotes"]')?.click();
+		});
+		await flushAsync();
+		await act(async () => {
+			el.querySelector<HTMLElement>('[data-pakki-note-tab="replies"]')?.click();
+		});
+		await flushAsync();
+
+		const switchCalls = apiCalls.slice(callsBeforeSwitch);
+		expect(switchCalls.filter((c) => c.endpoint === 'notes/children' || c.endpoint === 'notes/children-previews')).toHaveLength(0);
+
+		const fallbackRoot = makeNote({ id: 'n-fallback-root', text: 'Fallback root' });
+		const depth1 = makeNote({ id: 'fb-d1', replyId: fallbackRoot.id, text: 'Fallback depth 1' });
+		const depth2 = makeNote({ id: 'fb-d2', replyId: depth1.id, text: 'Fallback depth 2' });
+		const depth3 = makeNote({ id: 'fb-d3', replyId: depth2.id, text: 'Fallback depth 3' });
+		installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/children-previews') {
+				throw Object.assign(new Error('No such endpoint'), { code: 'NO_SUCH_ENDPOINT', httpStatus: 404 });
+			}
+			if (endpoint === 'notes/children') {
+				if (params.noteId === fallbackRoot.id) return [depth1];
+				if (params.noteId === depth1.id) return [depth2];
+				if (params.noteId === depth2.id) return [depth3];
+			}
+			return [];
+		});
+		const fbEl = mount(withProviders(createElement(PakkiNoteDetailed, { note: fallbackRoot })));
+		await flushAsync();
+		await flushAsync();
+		expect(fbEl.textContent).toContain('Fallback depth 1');
+		expect(fbEl.textContent).toContain('Fallback depth 2');
+		expect(fbEl.textContent).toContain('Fallback depth 3');
+	});
 });

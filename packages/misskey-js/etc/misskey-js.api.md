@@ -2212,6 +2212,8 @@ declare namespace entities {
         NotesResponse,
         NotesChildrenRequest,
         NotesChildrenResponse,
+        NotesChildrenPreviewsRequest,
+        NotesChildrenPreviewsResponse,
         NotesClipsRequest,
         NotesClipsResponse,
         NotesConversationRequest,
@@ -3179,6 +3181,12 @@ type NoteReaction = components['schemas']['NoteReaction'];
 
 // @public (undocumented)
 type NoteReactionWithNote = components['schemas']['NoteReactionWithNote'];
+
+// @public (undocumented)
+type NotesChildrenPreviewsRequest = operations['notes___children-previews']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type NotesChildrenPreviewsResponse = operations['notes___children-previews']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type NotesChildrenRequest = operations['notes___children']['requestBody']['content']['application/json'];

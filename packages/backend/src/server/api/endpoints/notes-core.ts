@@ -18,7 +18,7 @@ import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { type ApiErrorSpec, catchIds, getNoteOr } from '@/server/api/endpoint-helpers.js';
-import { executeNoteDetail, sanitizePackedNotesForViewer } from '@/server/api/note-detail.js';
+import { executeNoteDetail, executeNotesChildrenPreviews, sanitizePackedNotesForViewer } from '@/server/api/note-detail.js';
 import type { MiDriveFile } from '@/models/_.js';
 import type { MiNote } from '@/models/Note.js';
 
@@ -39,6 +39,17 @@ export const notesCoreEndpoints = {
 		const packedNotes = await ctx.noteEntityService.packMany(rawNotes, me);
 		return await sanitizePackedNotesForViewer(packedNotes, rawNotes, me, ctx, ext.token);
 	}),
+	'notes/children-previews': defineEndpoint({
+		tags: ['notes'],
+		requireCredential: false,
+		res: s.obj({
+			childrenPreviews: s.rec(s.arr(s.ref('Note'))),
+			hasChildrenNoteIds: s.arr(s.str()),
+		}),
+	}, p.obj({
+		noteIds: p.arr(p.id(), { maxItems: 60 }),
+		limitPerNote: p.int({ minimum: 1, maximum: 10, default: 5 }),
+	}, ['noteIds']), (ps, me, ctx, ext) => executeNotesChildrenPreviews(ps, me, ctx, ext)),
 	'notes/conversation': defineEndpoint({
 		tags: ['notes'], requireCredential: false, res: s.arr(s.ref('Note')),
 		errors: { noSuchNote: err('NO_SUCH_NOTE', 'No such note.', 'e1035875-9551-45ec-afa8-1ded1fcb53c8') },

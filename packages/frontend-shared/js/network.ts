@@ -227,6 +227,7 @@ const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
 	'i/webhooks/list': true,
 	'meta': true,
 	'notes/children': true,
+	'notes/children-previews': true,
 	'notes/clips': true,
 	'notes/conversation': true,
 	'notes/detail': true,

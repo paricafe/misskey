@@ -529,6 +529,8 @@ import type {
 	NotesResponse,
 	NotesChildrenRequest,
 	NotesChildrenResponse,
+	NotesChildrenPreviewsRequest,
+	NotesChildrenPreviewsResponse,
 	NotesClipsRequest,
 	NotesClipsResponse,
 	NotesConversationRequest,
@@ -1067,6 +1069,7 @@ export type Endpoints = {
 	'my/apps': { req: MyAppsRequest; res: MyAppsResponse };
 	'notes': { req: NotesRequest; res: NotesResponse };
 	'notes/children': { req: NotesChildrenRequest; res: NotesChildrenResponse };
+	'notes/children-previews': { req: NotesChildrenPreviewsRequest; res: NotesChildrenPreviewsResponse };
 	'notes/clips': { req: NotesClipsRequest; res: NotesClipsResponse };
 	'notes/conversation': { req: NotesConversationRequest; res: NotesConversationResponse };
 	'notes/create': { req: NotesCreateRequest; res: NotesCreateResponse };
