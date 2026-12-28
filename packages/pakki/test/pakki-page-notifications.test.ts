@@ -2317,4 +2317,384 @@ describe('PakkiNotificationItem', () => {
 			sessionMod.setAccount(prevAccount);
 		}
 	});
+
+	it('uses grouped notification newestId cursor on >=30s background catch-up and deduplicates legacy unpatched grouped snapshots without extra read acks', async () => {
+		vi.useFakeTimers();
+		const targetNote = makeNote({ id: 'note-grp-1', text: 'Grouped reaction note' });
+		const alice = makeUserLite({ id: 'u-alice', username: 'alice', name: 'Alice' });
+		const bob = makeUserLite({ id: 'u-bob', username: 'bob', name: 'Bob' });
+		const carol = makeUserLite({ id: 'u-carol', username: 'carol', name: 'Carol' });
+
+		const groupedTop: Misskey.entities.Notification = {
+			id: 'n-100',
+			newestId: 'n-200',
+			createdAt: '2026-12-28T10:00:05.000Z',
+			type: 'reaction:grouped',
+			note: targetNote,
+			reactions: [
+				{ user: bob, reaction: '🎉' },
+				{ user: alice, reaction: '❤️' },
+			],
+		};
+
+		let extraReaction: Misskey.entities.Notification | null = null;
+		const { request, sendStream } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				const sinceId = typeof params?.sinceId === 'string' ? params.sinceId : null;
+				if (sinceId === 'n-100') {
+					return [{
+						id: 'n-200',
+						createdAt: '2026-12-28T10:00:05.000Z',
+						type: 'reaction',
+						userId: bob.id,
+						user: bob,
+						note: targetNote,
+						reaction: '🎉',
+					}];
+				}
+				if (sinceId === 'n-200') {
+					return extraReaction ? [extraReaction] : [];
+				}
+				return [groupedTop];
+			}
+			return [];
+		});
+
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+		try {
+			const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+			await flushMicrotasks();
+
+			expect(container.querySelectorAll('[data-pakki-notification]').length).toBe(1);
+			expect(sendStream).toHaveBeenCalledTimes(1);
+			sendStream.mockClear();
+			request.mockClear();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			act(() => {
+				vi.advanceTimersByTime(35_000);
+			});
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(request).toHaveBeenCalledTimes(1);
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-200', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(container.querySelectorAll('[data-pakki-notification]').length).toBe(1);
+			expect(sendStream).not.toHaveBeenCalled();
+
+			extraReaction = {
+				id: 'n-300',
+				createdAt: '2026-12-28T10:01:00.000Z',
+				type: 'reaction',
+				userId: carol.id,
+				user: carol,
+				note: targetNote,
+				reaction: '👍',
+			};
+			request.mockClear();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			act(() => {
+				vi.advanceTimersByTime(35_000);
+			});
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-200', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(container.querySelectorAll('[data-pakki-notification]').length).toBe(2);
+			expect(sendStream).toHaveBeenCalledTimes(1);
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+		}
+
+		const legacyGroupedTop: Misskey.entities.Notification = {
+			id: 'n-100',
+			createdAt: '2026-12-28T10:00:05.000Z',
+			type: 'reaction:grouped',
+			note: targetNote,
+			reactions: [
+				{ user: bob, reaction: '🎉' },
+				{ user: alice, reaction: '❤️' },
+			],
+		};
+		const legacyRuntime = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				if (params?.sinceId === 'n-100') {
+					return [{
+						id: 'n-200',
+						createdAt: '2026-12-28T10:00:05.000Z',
+						type: 'reaction',
+						userId: bob.id,
+						user: bob,
+						note: targetNote,
+						reaction: '🎉',
+					}];
+				}
+				return [legacyGroupedTop];
+			}
+			return [];
+		});
+		const legacyBridge = makeTestBridge({ realtimeMode: true });
+		try {
+			const legacyContainer = mount(withProviders(createElement(PakkiNotificationsPage), { bridge: legacyBridge.bridge }));
+			await flushMicrotasks();
+
+			expect(legacyContainer.querySelectorAll('[data-pakki-notification]').length).toBe(1);
+			legacyRuntime.sendStream.mockClear();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			act(() => {
+				vi.advanceTimersByTime(35_000);
+			});
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(legacyContainer.querySelectorAll('[data-pakki-notification]').length).toBe(1);
+			expect(legacyRuntime.sendStream).not.toHaveBeenCalled();
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+		}
+	});
+
+	it('reconciles live single reactions overlapping catch-up grouped notifications, preserves new renotes above legacy groups, and handles >120 multi-page grouped reactions without gaps', async () => {
+		vi.useFakeTimers();
+		const targetNote = makeNote({ id: 'note-overlap', text: 'Overlap note' });
+		const alice = makeUserLite({ id: 'u-alice', username: 'alice', name: 'Alice' });
+		const bob = makeUserLite({ id: 'u-bob', username: 'bob', name: 'Bob' });
+		const carol = makeUserLite({ id: 'u-carol', username: 'carol', name: 'Carol' });
+
+		const { channels } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				if (params?.sinceId === 'n-100') {
+					return [
+						{
+							id: 'n-101',
+							newestId: 'n-102',
+							createdAt: '2026-12-28T10:00:02.000Z',
+							type: 'reaction:grouped',
+							note: targetNote,
+							reactions: [
+								{ user: bob, reaction: '🎉' },
+								{ user: alice, reaction: '❤️' },
+							],
+						},
+						{
+							id: 'n-103',
+							createdAt: '2026-12-28T10:00:03.000Z',
+							type: 'follow',
+							userId: carol.id,
+							user: carol,
+						},
+					];
+				}
+				return [{
+					id: 'n-100',
+					createdAt: '2026-12-28T10:00:00.000Z',
+					type: 'follow',
+					userId: alice.id,
+					user: alice,
+				}];
+			}
+			return [];
+		});
+
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+		try {
+			const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+			await flushMicrotasks();
+
+			const mainChannel = channels.find((c) => c.channel === 'main');
+			expect(mainChannel).toBeDefined();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+
+			act(() => {
+				mainChannel!.emit('notification', {
+					id: 'n-101',
+					createdAt: '2026-12-28T10:00:01.000Z',
+					type: 'reaction',
+					userId: alice.id,
+					user: alice,
+					note: targetNote,
+					reaction: '❤️',
+				});
+			});
+			act(() => {
+				vi.advanceTimersByTime(35_000);
+			});
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(container.querySelectorAll('[data-pakki-notification]').length).toBe(3);
+			expect(container.textContent).toContain('Reacted by 2 users');
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+		}
+
+		const renoteWrapper = makeNote({ id: 'rn-wrap', renoteId: targetNote.id, renote: targetNote, text: null });
+		makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				if (params?.sinceId === 'n-203') {
+					return [{
+						id: 'n-204',
+						createdAt: '2026-12-28T10:05:00.000Z',
+						type: 'renote',
+						userId: alice.id,
+						user: alice,
+						note: renoteWrapper,
+					}];
+				}
+				return [
+					{
+						id: 'n-203',
+						createdAt: '2026-12-28T10:01:00.000Z',
+						type: 'follow',
+						userId: carol.id,
+						user: carol,
+					},
+					{
+						id: 'n-201',
+						createdAt: '2026-12-28T10:00:01.000Z',
+						type: 'renote:grouped',
+						note: renoteWrapper,
+						users: [bob, alice],
+					},
+				];
+			}
+			return [];
+		});
+		const renoteBridge = makeTestBridge({ realtimeMode: true });
+		try {
+			const renoteContainer = mount(withProviders(createElement(PakkiNotificationsPage), { bridge: renoteBridge.bridge }));
+			await flushMicrotasks();
+			expect(renoteContainer.querySelectorAll('[data-pakki-notification]').length).toBe(2);
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			act(() => {
+				vi.advanceTimersByTime(35_000);
+			});
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(renoteContainer.querySelector('[data-pakki-notification="n-204"]')).not.toBeNull();
+			expect(renoteContainer.querySelectorAll('[data-pakki-notification]').length).toBe(3);
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+		}
+
+		const allRawReactions = Array.from({ length: 151 }, (_, idx) => {
+			const num = 1001 + idx;
+			return {
+				id: `n-${String(num).padStart(4, '0')}`,
+				user: makeUserLite({ id: `u-${num}`, username: `u${num}`, name: `U${num}` }),
+				reaction: '👍',
+			};
+		});
+		makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				const sinceId = typeof params?.sinceId === 'string' ? params.sinceId : null;
+				if (sinceId) {
+					const slice = allRawReactions.filter((r) => r.id > sinceId).slice(0, 30);
+					if (slice.length === 0) return [];
+					if (slice.length === 1) {
+						return [{
+							id: slice[0]!.id,
+							createdAt: '2026-12-28T10:10:00.000Z',
+							type: 'reaction',
+							userId: slice[0]!.user.id,
+							user: slice[0]!.user,
+							note: targetNote,
+							reaction: slice[0]!.reaction,
+						}];
+					}
+					return [{
+						id: slice[0]!.id,
+						newestId: slice.at(-1)!.id,
+						createdAt: '2026-12-28T10:10:00.000Z',
+						type: 'reaction:grouped',
+						note: targetNote,
+						reactions: [...slice].reverse().map((s) => ({ user: s.user, reaction: s.reaction })),
+					}];
+				}
+				return [{
+					id: 'n-1000',
+					createdAt: '2026-12-28T10:00:00.000Z',
+					type: 'follow',
+					userId: alice.id,
+					user: alice,
+				}];
+			}
+			return [];
+		});
+		const burstBridge = makeTestBridge({ realtimeMode: true });
+		try {
+			const burstContainer = mount(withProviders(createElement(PakkiNotificationsPage), { bridge: burstBridge.bridge }));
+			await flushMicrotasks();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			act(() => {
+				vi.advanceTimersByTime(35_000);
+			});
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			for (let tick = 0; tick < 10; tick++) {
+				await flushMicrotasks();
+			}
+
+			expect(burstContainer.querySelectorAll('[data-pakki-notification]').length).toBe(7);
+			expect(burstContainer.querySelector('[data-pakki-notification="n-1121"]')).not.toBeNull();
+			expect(burstContainer.querySelector('[data-pakki-notification="n-1151"]')).not.toBeNull();
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+		}
+	});
 });

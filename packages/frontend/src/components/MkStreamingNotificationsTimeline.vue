@@ -314,20 +314,50 @@ watch(() => Boolean($i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?
 	}
 }, { flush: 'post' });
 
+type NotificationHeadSnapshot = {
+	newestId: string | null;
+	total: number;
+	legacyHeadKey: string | null;
+};
+
 function currentNotificationStateKey(): string {
 	return `${paginator.getNewestCursorId() ?? ''}:${paginator.items.value.length + paginator.queuedAheadItemsCount.value}`;
 }
 
-function snapshotNotificationCountAndHead(): { newestId: string | null; total: number } {
+function buildGroupedHeadIdentityKey(requireMissingNewestId: boolean): string | null {
+	if (paginator.queuedAheadItemsCount.value > 0) return null;
+	const head = paginator.items.value[0];
+	if (!head || (head.type !== 'reaction:grouped' && head.type !== 'renote:grouped')) return null;
+	if (requireMissingNewestId && 'newestId' in head && typeof head.newestId === 'string' && head.newestId.length > 0) {
+		return null;
+	}
+	if (head.type === 'reaction:grouped') {
+		const sig = head.reactions.map((r) => `${r.user.id}:${r.reaction}`).join(',');
+		return `reaction:grouped:${head.id}:${head.createdAt}:${sig}`;
+	}
+	const sig = head.users.map((u) => u.id).join(',');
+	return `renote:grouped:${head.id}:${sig}`;
+}
+
+function snapshotNotificationCountAndHead(): NotificationHeadSnapshot {
 	return {
 		newestId: paginator.getNewestCursorId(),
 		total: paginator.items.value.length + paginator.queuedAheadItemsCount.value,
+		legacyHeadKey: buildGroupedHeadIdentityKey(true),
 	};
 }
 
-function recordFetchedNewNotificationsIfChanged(before: { newestId: string | null; total: number }): void {
+function recordFetchedNewNotificationsIfChanged(before: NotificationHeadSnapshot): void {
 	const afterNewest = paginator.getNewestCursorId();
 	const afterTotal = paginator.items.value.length + paginator.queuedAheadItemsCount.value;
+	if (
+		before.legacyHeadKey != null
+		&& afterTotal === before.total
+		&& buildGroupedHeadIdentityKey(false) === before.legacyHeadKey
+	) {
+		lastAcknowledgedStateKey = currentNotificationStateKey();
+		return;
+	}
 	if ((afterNewest !== before.newestId || afterTotal > before.total) && currentNotificationStateKey() !== lastAcknowledgedStateKey) {
 		hasUnacknowledgedStreamNotification = true;
 	}

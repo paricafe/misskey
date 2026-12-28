@@ -4,6 +4,7 @@
  */
 
 import type * as Misskey from 'misskey-js';
+import { getEntityNewestCursorId } from '@@/js/grouped-notification-cursor.js';
 import {
 	isTimelineSnapshotScopeCurrent,
 	registerTimelineSnapshotPurgeListener,
@@ -91,6 +92,7 @@ function buildNotifsStorageKey(
 function isValidNotificationItem(item: unknown): item is Misskey.entities.Notification {
 	if (!isPlainRecord(item)) return false;
 	if (typeof item.id !== 'string' || item.id.length === 0) return false;
+	if ('newestId' in item && item.newestId !== undefined && (typeof item.newestId !== 'string' || item.newestId.length === 0)) return false;
 	if (typeof item.createdAt !== 'string' || item.createdAt.length === 0) return false;
 	if (typeof item.type !== 'string' || item.type.length === 0) return false;
 	if ('note' in item && item.note != null) {
@@ -104,7 +106,7 @@ function isValidNotificationItem(item: unknown): item is Misskey.entities.Notifi
 
 function isDescendingNotificationIds(items: readonly { id: string }[]): boolean {
 	for (let i = 1; i < items.length; i++) {
-		if (items[i]!.id > items[i - 1]!.id) return false;
+		if (getEntityNewestCursorId(items[i]!) > getEntityNewestCursorId(items[i - 1]!)) return false;
 	}
 	return true;
 }

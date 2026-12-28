@@ -743,6 +743,70 @@ describe('usePakkiPaginator & computeDateSeparatorPair', () => {
 		expect(getHandle().items.at(-1)?.id).toBe('0940');
 	});
 
+	it('stitches overlapping catch-up latest window when boundary item is a single reaction overlapping an ascending reaction:grouped row', async () => {
+		const note = { id: 'note-stitch' };
+		const u1 = { id: 'u-1' };
+		const u2 = { id: 'u-2' };
+		const makeSingleFollow = (num: number) => ({
+			id: String(num).padStart(4, '0'),
+			createdAt: '2026-12-28T10:00:00.000Z',
+			type: 'follow',
+			user: u1,
+		});
+		const fetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			if (params.sinceId === '0100') {
+				return Array.from({ length: 30 }, (_, i) => makeSingleFollow(101 + i));
+			}
+			if (params.sinceId === '0130') {
+				return Array.from({ length: 30 }, (_, i) => makeSingleFollow(131 + i));
+			}
+			if (params.sinceId === '0160') {
+				return Array.from({ length: 30 }, (_, i) => makeSingleFollow(161 + i));
+			}
+			if (params.sinceId === '0190') {
+				return [
+					...Array.from({ length: 28 }, (_, i) => makeSingleFollow(191 + i)),
+					{
+						id: '0219',
+						newestId: '0220',
+						createdAt: '2026-12-28T10:01:00.000Z',
+						type: 'reaction:grouped',
+						note,
+						reactions: [
+							{ user: u2, reaction: '🎉' },
+							{ user: u1, reaction: '❤️' },
+						],
+					},
+				];
+			}
+			if (params.sinceId === undefined) {
+				const top29 = Array.from({ length: 29 }, (_, i) => makeSingleFollow(249 - i));
+				return [
+					...top29,
+					{
+						id: '0220',
+						createdAt: '2026-12-28T10:01:00.000Z',
+						type: 'reaction',
+						note,
+						user: u2,
+						reaction: '🎉',
+					},
+				];
+			}
+			return [];
+		}).mockResolvedValueOnce([makeSingleFollow(100)]);
+
+		const { getHandle } = setupPaginator({ endpoint: 'i/notifications-grouped', params: {}, fetcher });
+		await flushMicrotasks();
+		await act(() => getHandle().fetchNewer({ catchUp: true, trim: false }));
+
+		const items = getHandle().items as Array<{ id: string; type?: string; reactions?: unknown[] }>;
+		const totalRaw = items.reduce((sum, item) => sum + (item.type === 'reaction:grouped' ? (item.reactions?.length ?? 0) : 1), 0);
+		expect(totalRaw).toBe(150);
+		const grp219 = items.find((item) => item.id === '0219');
+		expect(grp219?.reactions?.length).toBe(1);
+	});
+
 	it('merges a refreshed first page without changing ranked rows, paging offsets or newer requests', async () => {
 		const oldPage = [{ id: '05' }, { id: '09' }, { id: '03' }];
 		const refresh = Promise.withResolvers<{ id: string }[]>();

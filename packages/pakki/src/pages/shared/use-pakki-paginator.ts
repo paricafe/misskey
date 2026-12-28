@@ -10,6 +10,16 @@ import {
 	isCallerAbortError,
 } from '@@/js/network.js';
 import type { ApiSyncErrorKind } from '@@/js/network.js';
+import {
+	compareEntitiesNewestFirst,
+	countRawFetchedEntities,
+	filterRedundantGroupedNotifications,
+	getEntityNewestCursorId,
+	hasGroupedNotificationRecord,
+	maxEntityNewestCursorId,
+	mergeFetchedGroupedNotificationsIntoExisting,
+	stitchCatchUpLatestWindow,
+} from '@@/js/grouped-notification-cursor.js';
 import { createTimelineTelemetry } from '@@/js/telemetry/flows.js';
 import type { TimelineTelemetry } from '@@/js/telemetry/flows.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
@@ -428,27 +438,10 @@ function getNewItems<T extends { id: string }>(
 }
 
 function newestFirst(a: { id: string }, b: { id: string }): number {
-	return a.id > b.id ? -1 : a.id < b.id ? 1 : 0;
+	return compareEntitiesNewestFirst(a, b);
 }
 
-function countRawFetchedItems(batch: readonly unknown[]): number {
-	let count = 0;
-	for (const item of batch) {
-		if (item && typeof item === 'object' && 'type' in item) {
-			const rec = item as { type?: unknown; reactions?: unknown; users?: unknown };
-			if (rec.type === 'reaction:grouped') {
-				count += Math.max(2, Array.isArray(rec.reactions) ? rec.reactions.length : 2);
-				continue;
-			}
-			if (rec.type === 'renote:grouped') {
-				count += Math.max(2, Array.isArray(rec.users) ? rec.users.length : 2);
-				continue;
-			}
-		}
-		count += 1;
-	}
-	return count;
-}
+const countRawFetchedItems = countRawFetchedEntities;
 
 export function computeDateSeparatorPair(
 	prevIso: string | null | undefined,
@@ -701,12 +694,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	}, [setHasCatchUpGapSync]);
 	const getHasTrimmedHead = useCallback(() => {
 		if (orderRef.current !== 'newest' || headCursorIdRef.current == null) return false;
-		const topVisible = itemsRef.current[0]?.id;
-		return topVisible != null && topVisible < headCursorIdRef.current;
+		const topVisible = itemsRef.current[0];
+		return topVisible != null && getEntityNewestCursorId(topVisible) < headCursorIdRef.current;
 	}, []);
 	const advanceHeadCursor = useCallback((candidates: readonly T[]) => {
 		for (let i = 0; i < candidates.length; i++) {
-			const id = candidates[i]!.id;
+			const id = getEntityNewestCursorId(candidates[i]!);
 			if (headCursorIdRef.current != null && id > headCursorIdRef.current) {
 				headCursorIdRef.current = id;
 			}
@@ -804,7 +797,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 	const getNewestId = useCallback((fromVisible = false): string | undefined => {
 		let newest: string | undefined;
-		for (const { id } of !fromVisible && aheadQueueRef.current.length ? aheadQueueRef.current : itemsRef.current) {
+		for (const item of !fromVisible && aheadQueueRef.current.length ? aheadQueueRef.current : itemsRef.current) {
+			const id = getEntityNewestCursorId(item);
 			if (newest == null || id > newest) newest = id;
 		}
 		if (!fromVisible && orderRef.current === 'newest' && headCursorIdRef.current != null) {
@@ -1173,10 +1167,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			rawOldestCursorRef.current = visOldest;
 		}
 		if (!cfg.offsetMode && direction === 'older' && orderRef.current === 'newest' && earlyLive.length > 0) {
-			const newestFetchedId = processed.length > 0
-				? processed.reduce((max, item) => (item.id > max ? item.id : max), processed[0]!.id)
-				: null;
-			const keptEarly = earlyLive.filter((item) => newestFetchedId == null || item.id > newestFetchedId);
+			const newestFetchedId = maxEntityNewestCursorId(processed);
+			const keptEarly = earlyLive.filter((item) => newestFetchedId == null || getEntityNewestCursorId(item) > newestFetchedId);
 			const merged = getNewItems([...keptEarly, ...processed], []).sort(newestFirst);
 			pushItems(merged);
 		} else {
@@ -1295,9 +1287,15 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setFetchNewerErrorSync(null);
 
 		const cfg = configRef.current;
-		if (!cfg.offsetMode && itemsRef.current.length > 0 && page.ordered.length >= page.limit) {
-			const existingIds = new Set([...itemsRef.current, ...aheadQueueRef.current].map((item) => item.id));
-			const hasOverlap = page.ordered.some((item) => existingIds.has(item.id));
+		if (!cfg.offsetMode && itemsRef.current.length > 0 && countRawFetchedItems(page.ordered) >= page.limit) {
+			const existingCursorIds = new Set<string>();
+			for (const item of [...itemsRef.current, ...aheadQueueRef.current]) {
+				existingCursorIds.add(item.id);
+				existingCursorIds.add(getEntityNewestCursorId(item));
+			}
+			const hasOverlap = page.ordered.some(
+				(item) => existingCursorIds.has(item.id) || existingCursorIds.has(getEntityNewestCursorId(item)),
+			);
 			if (!hasOverlap) {
 				olderEpochRef.current += 1;
 				let rawOldest = page.ordered[0]!.id;
@@ -1310,11 +1308,20 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				retryCursor.current = null;
 				setHasCatchUpGapSync(false);
 				const processed = processFetchedItems(page.ordered);
+				const newestFetchedId = !cfg.offsetMode && page.direction === 'older' && orderRef.current === 'newest'
+					? maxEntityNewestCursorId(processed)
+					: null;
+				const inFlightLive = newestFetchedId != null
+					? [...itemsRef.current, ...aheadQueueRef.current].filter((item) => getEntityNewestCursorId(item) > newestFetchedId)
+					: [];
+				const nextVisible = inFlightLive.length > 0
+					? getNewItems([...inFlightLive, ...processed], []).sort(newestFirst)
+					: processed;
 				setFetchingOlderSync(false);
 				autoFetchOlderPausedRef.current = false;
 				setAutoFetchOlderPaused(false);
 				setQueueSync([]);
-				setItemsSync(processed);
+				setItemsSync(nextVisible);
 				if (!cfg.noPaging) {
 					if (page.direction === 'older') setCanFetchOlderSync(true);
 					else setCanFetchNewerSync(true);
@@ -1333,7 +1340,25 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				rawOldestCursorRef.current = rawOldest;
 			}
 		}
-		const fresh = getNewItems(page.ordered, [...itemsRef.current, ...aheadQueueRef.current]);
+		if (hasGroupedNotificationRecord(page.ordered)) {
+			const processedGrouped = processFetchedItems(page.ordered.filter((item) => hasGroupedNotificationRecord([item])));
+			const mergedVisible = mergeFetchedGroupedNotificationsIntoExisting(processedGrouped, itemsRef.current);
+			if (mergedVisible.changed) {
+				const nextVisible = !cfg.offsetMode && orderRef.current === 'newest'
+					? [...mergedVisible.nextExisting].sort(newestFirst)
+					: mergedVisible.nextExisting;
+				setItemsSync(nextVisible);
+			}
+			const mergedQueue = mergeFetchedGroupedNotificationsIntoExisting(processedGrouped, aheadQueueRef.current);
+			if (mergedQueue.changed) {
+				setQueueSync(mergedQueue.nextExisting);
+			}
+		}
+		const nonRedundantOrdered = filterRedundantGroupedNotifications(
+			page.ordered,
+			[...itemsRef.current, ...aheadQueueRef.current],
+		);
+		const fresh = getNewItems(nonRedundantOrdered, [...itemsRef.current, ...aheadQueueRef.current]);
 		if (!fresh.length) return;
 		const processed = processFetchedItems(fresh);
 		if ((!itemsRef.current.length || (!cfg.offsetMode && page.ordered.length >= page.limit)) && !cfg.noPaging) {
@@ -1540,6 +1565,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		const fetchPages = async () => {
 			const apiRes: T[] = [];
+			let latestOverflowBatch: T[] | null = null;
+			let ascMaxId: string | null = null;
 			let sinceId = start;
 			for (let page = 1; ; page++) {
 				const transientParams = cfg.getTransientRequestParams?.('newer') ?? {};
@@ -1577,13 +1604,19 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					}
 					return;
 				}
+				if (page > 1 && sinceId == null) {
+					latestOverflowBatch = batch;
+					break;
+				}
 				apiRes.push(...batch);
 				if (!catchUp || sinceId == null || countRawFetchedItems(batch) < limit) break;
-				// Only HTTP results can advance this cursor. Live notes may already be ahead of the gap.
-				const next = batch.reduce((id, item) => item.id > id ? item.id : id, sinceId);
+				const next = batch.reduce((id, item) => {
+					const cur = getEntityNewestCursorId(item);
+					return cur > id ? cur : id;
+				}, sinceId);
 				if (next === sinceId) break;
-				// Once the queue is full, also fetch the latest window so older notes remain pageable.
-				sinceId = page * limit >= MAX_QUEUE_ITEMS ? undefined : next;
+				ascMaxId = next;
+				sinceId = (apiRes.length >= MAX_QUEUE_ITEMS || page >= 16) ? undefined : next;
 			}
 			let pendingRelease: { trim: boolean } | null = null;
 			timelineTelemetry?.success();
@@ -1604,7 +1637,77 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				&& (visibleStart == null || start == null || start <= visibleStart);
 			const toQueue = typeof options.toQueue === 'function' ? options.toQueue() : options.toQueue;
 			const commitBridgedToVisible = bridgedFromVisibleHead && !queueDuringRecovery.current && !toQueue;
-			if (apiRes.length === 0) {
+			const shouldQueueResult = !((pendingRelease != null && (!getHasTrimmedHead() || bridgedFromVisibleHead)) || commitBridgedToVisible)
+				&& Boolean(queueDuringRecovery.current || toQueue || (catchUp && aheadQueueRef.current.length > 0) || (catchUp && getHasTrimmedHead()));
+
+			let stitchedAsc = apiRes;
+			if (latestOverflowBatch != null && ascMaxId != null) {
+				const stitched = stitchCatchUpLatestWindow(apiRes, latestOverflowBatch, ascMaxId);
+				if (stitched.hasGap && latestOverflowBatch.length > 0) {
+					const processedLatestDesc = processFetchedItems(latestOverflowBatch);
+					const latestCeiling = maxEntityNewestCursorId(processedLatestDesc) ?? '';
+					if (shouldQueueResult) {
+						stagedGapPageRef.current = {
+							items: processedLatestDesc,
+							ceilingId: latestCeiling,
+							canFetchOlder: !cfg.noPaging,
+							rawOldestCursor: stitched.latestOldestId,
+						};
+						setHasCatchUpGapSync(true);
+						enqueueItems(processedLatestDesc, true);
+						return;
+					}
+					const inFlightLive = [...itemsRef.current, ...aheadQueueRef.current]
+						.filter((item) => latestCeiling !== '' && getEntityNewestCursorId(item) > latestCeiling);
+					const replaced = inFlightLive.length > 0
+						? getNewItems([...inFlightLive, ...processedLatestDesc], []).sort(newestFirst)
+						: processedLatestDesc;
+					const shouldTrim = pendingRelease ? pendingRelease.trim : (options.trim ?? false);
+					const nextVisible = shouldTrim ? replaced.slice(0, MAX_ITEMS) : replaced;
+					olderEpochRef.current += 1;
+					clearPrefetchedOlder();
+					setFetchingOlderSync(false);
+					autoFetchOlderPausedRef.current = false;
+					setAutoFetchOlderPaused(false);
+					stagedGapPageRef.current = null;
+					headCursorIdRef.current = null;
+					setQueueSync([]);
+					sortQueueOnRelease.current = false;
+					rawOldestCursorRef.current = shouldTrim && replaced.length > MAX_ITEMS
+						? (nextVisible.at(-1)?.id ?? stitched.latestOldestId)
+						: stitched.latestOldestId;
+					setItemsSync(nextVisible);
+					setCanFetchOlderSync(!cfg.noPaging);
+					setCanFetchNewerSync(false);
+					return;
+				}
+				stitchedAsc = stitched.itemsAsc;
+			}
+
+			let mergedExistingGroup = false;
+			if (hasGroupedNotificationRecord(stitchedAsc)) {
+				const processedGrouped = processFetchedItems(stitchedAsc.filter((item) => hasGroupedNotificationRecord([item])));
+				const mergedVisible = mergeFetchedGroupedNotificationsIntoExisting(processedGrouped, itemsRef.current);
+				if (mergedVisible.changed) {
+					mergedExistingGroup = true;
+					advanceHeadCursor(processedGrouped);
+					const nextVisible = !cfg.offsetMode && orderRef.current === 'newest'
+						? [...mergedVisible.nextExisting].sort(newestFirst)
+						: mergedVisible.nextExisting;
+					setItemsSync(nextVisible);
+				}
+				const mergedQueue = mergeFetchedGroupedNotificationsIntoExisting(processedGrouped, aheadQueueRef.current);
+				if (mergedQueue.changed) {
+					mergedExistingGroup = true;
+					setQueueSync(mergedQueue.nextExisting);
+				}
+			}
+			const existingAll = [...itemsRef.current, ...aheadQueueRef.current];
+			const deduplicatedRes = filterRedundantGroupedNotifications(stitchedAsc, existingAll);
+			const candidateNew = catchUp
+				? getNewItems(deduplicatedRes, existingAll)
+				: deduplicatedRes;
+			if (candidateNew.length === 0) {
 				if ((pendingRelease != null || commitBridgedToVisible) && aheadQueueRef.current.length > 0 && (!getHasTrimmedHead() || bridgedFromVisibleHead)) {
 					const queued = aheadQueueRef.current;
 					const sortById = sortQueueOnRelease.current;
@@ -1615,15 +1718,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					headCursorIdRef.current = null;
 				}
 				if (isDirectional) {
-					setAutoFetchNewerPaused(false);
+					setAutoFetchNewerPaused(!mergedExistingGroup && false);
 				}
 				setCanFetchNewerSync(getHasTrimmedHead());
 				return;
 			}
 
-			const processed = processFetchedItems(catchUp
-				? getNewItems(apiRes, [...itemsRef.current, ...aheadQueueRef.current])
-				: apiRes);
+			const processed = processFetchedItems(candidateNew);
 			if ((pendingRelease != null && (!getHasTrimmedHead() || bridgedFromVisibleHead)) || commitBridgedToVisible) {
 				const queued = aheadQueueRef.current;
 				const merged = getNewItems([...processed, ...queued], []);
@@ -1632,7 +1733,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				sortQueueOnRelease.current = false;
 				headCursorIdRef.current = null;
 				unshiftItems(merged, pendingRelease ? pendingRelease.trim : (options.trim ?? false), true);
-			} else if (queueDuringRecovery.current || toQueue || (catchUp && aheadQueueRef.current.length > 0) || (catchUp && getHasTrimmedHead())) {
+			} else if (shouldQueueResult) {
 				enqueueItems([...processed].reverse(), catchUp);
 			} else if (orderRef.current === 'oldest') {
 				pushItems(processed);
@@ -1645,21 +1746,23 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				!catchUp
 				&& orderRef.current === 'newest'
 				&& headCursorIdRef.current != null
-				&& itemsRef.current[0]?.id != null
-				&& itemsRef.current[0].id >= headCursorIdRef.current
+				&& itemsRef.current[0] != null
+				&& getEntityNewestCursorId(itemsRef.current[0]) >= headCursorIdRef.current
 				&& aheadQueueRef.current.length === 0
 			) {
 				headCursorIdRef.current = null;
 			}
 
-			const advanced = cfg.offsetMode || start == null ? itemsRef.current.length > offset : processed.some(item => item.id > start);
+			const advanced = cfg.offsetMode || start == null
+				? itemsRef.current.length > offset
+				: (mergedExistingGroup || processed.some((item) => getEntityNewestCursorId(item) > start));
 			setAutoFetchNewerPaused(isDirectional && !advanced);
 			if (catchUp) {
 				setCanFetchNewerSync(getHasTrimmedHead());
 			} else if (cfg.canFetchDetection === 'limit') {
-				setCanFetchNewerSync(apiRes.length >= limit);
+				setCanFetchNewerSync(countRawFetchedItems(stitchedAsc) >= limit);
 			} else if (!cfg.noPaging) {
-				setCanFetchNewerSync(headCursorIdRef.current != null ? getHasTrimmedHead() || apiRes.length >= limit : true);
+				setCanFetchNewerSync(headCursorIdRef.current != null ? getHasTrimmedHead() || countRawFetchedItems(stitchedAsc) >= limit : true);
 			}
 		};
 		const task = fetchPages().finally(() => {
@@ -1674,17 +1777,23 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	}, [
 		advanceHeadCursor,
 		buildBaseParams,
+		clearPrefetchedOlder,
 		enqueueItems,
+		evictOnDefinitiveAccessFailure,
 		getHasTrimmedHead,
 		getNewestId,
 		processFetchedItems,
 		pushItems,
 		runFetch,
 		setCanFetchNewerSync,
+		setCanFetchOlderSync,
 		setFetchNewerErrorSync,
 		setFetchOlderErrorSync,
 		setFetchingNewerSync,
+		setFetchingOlderSync,
 		setHasCatchUpGapSync,
+		setItemsSync,
+		setQueueSync,
 		setSyncErrorSync,
 		timelineTelemetry,
 		unshiftItems,
@@ -1714,12 +1823,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		requestControllerRef.current?.abort();
 		requestControllerRef.current = new AbortController();
 		const unique = getNewItems(notes, []);
-		const ceilingId = unique.length > 0
-			? unique.reduce((max, item) => (item.id > max ? item.id : max), unique[0]!.id)
-			: null;
+		const ceilingId = maxEntityNewestCursorId(unique);
 		hydratedCeilingIdRef.current = ceilingId;
 		hydratedIdsRef.current = new Set(unique.map((item) => item.id));
-		const keptEarly = earlyLive.filter((item) => ceilingId == null || item.id > ceilingId);
+		const keptEarly = earlyLive.filter((item) => ceilingId == null || getEntityNewestCursorId(item) > ceilingId);
 		const combined = keptEarly.length > 0
 			? getNewItems([...keptEarly, ...unique], []).sort(newestFirst)
 			: unique;
@@ -1913,8 +2020,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			const staged = stagedGapPageRef.current;
 			stagedGapPageRef.current = null;
 			const ceilingId = staged.ceilingId;
-			const newerQueue = aheadQueueRef.current.filter((item) => ceilingId === '' || item.id > ceilingId);
-			const newerVisible = itemsRef.current.filter((item) => ceilingId === '' || item.id > ceilingId);
+			const newerQueue = aheadQueueRef.current.filter((item) => ceilingId === '' || getEntityNewestCursorId(item) > ceilingId);
+			const newerVisible = itemsRef.current.filter((item) => ceilingId === '' || getEntityNewestCursorId(item) > ceilingId);
 			const merged = getNewItems([...newerQueue, ...newerVisible, ...staged.items], []);
 			merged.sort(newestFirst);
 			const limit = Math.max(MAX_ITEMS, staged.items.length);
@@ -2348,7 +2455,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		autoFetchNewerPaused,
 		resumedFromHistory,
 		hasCatchUpGap,
-		hasTrimmedHead: order === 'newest' && headCursorIdRef.current != null && items[0]?.id != null && items[0].id < headCursorIdRef.current,
+		hasTrimmedHead: order === 'newest' && headCursorIdRef.current != null && items[0] != null && getEntityNewestCursorId(items[0]) < headCursorIdRef.current,
 		getHasCatchUpGap,
 		getHasTrimmedHead,
 		getFetching,

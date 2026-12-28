@@ -5,6 +5,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
+import {
+	getEntityNewestCursorId,
+	maxEntityNewestCursorId,
+} from '@@/js/grouped-notification-cursor.js';
 import { connectPakkiChannel, pakkiApi, sendPakkiStream } from '../../core/api-client.js';
 import { isStreamReconnecting, subscribeStreamStatus } from '../../runtime/api.js';
 import { ingestPakkiNotes, visiblePageItems } from '../../core/entity-store.js';
@@ -184,11 +188,11 @@ export function PakkiStreamingNotificationsTimeline({
 		if (!cur) return null;
 		const liveQueue = cur.getAheadQueueItems ? cur.getAheadQueueItems() : cur.aheadQueueItems;
 		if (liveQueue.length > 0) {
-			return liveQueue.reduce((max, item) => (item.id > max ? item.id : max), liveQueue[0]!.id);
+			return maxEntityNewestCursorId(liveQueue);
 		}
 		const liveItems = cur.getItems ? cur.getItems() : cur.items;
 		if (liveItems.length > 0) {
-			return liveItems.reduce((max, item) => (item.id > max ? item.id : max), liveItems[0]!.id);
+			return maxEntityNewestCursorId(liveItems);
 		}
 		return cur.getHeadCursorId?.() ?? null;
 	}, []);
@@ -272,14 +276,24 @@ export function PakkiStreamingNotificationsTimeline({
 		const cur = paginatorRef.current;
 		const liveItems = cur.getItems ? cur.getItems() : cur.items;
 		const liveQueue = cur.getAheadQueueItems ? cur.getAheadQueueItems() : cur.aheadQueueItems;
-		return new Set([...liveItems.map((x) => x.id), ...liveQueue.map((x) => x.id)]);
+		const ids = new Set<string>();
+		for (const item of liveItems) {
+			ids.add(item.id);
+			ids.add(getEntityNewestCursorId(item));
+		}
+		for (const item of liveQueue) {
+			ids.add(item.id);
+			ids.add(getEntityNewestCursorId(item));
+		}
+		return ids;
 	}, []);
 
 	const hasNewLiveIdsSince = useCallback((beforeIds: ReadonlySet<string>): boolean => {
 		const cur = paginatorRef.current;
 		const liveItems = cur.getItems ? cur.getItems() : cur.items;
 		const liveQueue = cur.getAheadQueueItems ? cur.getAheadQueueItems() : cur.aheadQueueItems;
-		return liveItems.some((x) => !beforeIds.has(x.id)) || liveQueue.some((x) => !beforeIds.has(x.id));
+		return liveItems.some((x) => !beforeIds.has(x.id) || !beforeIds.has(getEntityNewestCursorId(x)))
+			|| liveQueue.some((x) => !beforeIds.has(x.id) || !beforeIds.has(getEntityNewestCursorId(x)));
 	}, []);
 
 	const flushNotificationReadAck = useCallback((force: boolean): void => {
