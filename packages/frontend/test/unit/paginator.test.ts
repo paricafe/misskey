@@ -552,4 +552,40 @@ describe('Paginator softReload and dispose', () => {
 		directWarmup.dispose();
 		scheduler.dispose();
 	});
+
+	test('softReload with preserveLiveItems drops muted or deleted pre-refresh items while keeping post-request live arrivals', async () => {
+		const paginator = new Paginator('notes/user-list-timeline', {
+			params: { listId: 'l-1' },
+			useShallowRef: true,
+		});
+		await initialize(paginator, [notes(200)[0]!, notes(100)[0]!]);
+		expect(paginator.items.value.map((x) => x.id)).toEqual(['0200', '0100']);
+
+		const reloadWithRemaining = paginator.softReload({ preserveLiveItems: true });
+		paginator.unshiftItems([notes(300)[0]!]);
+		requests.at(-1)!.resolve([notes(100)[0]!]);
+		await reloadWithRemaining;
+
+		expect(paginator.items.value.map((x) => x.id)).toEqual(['0300', '0100']);
+
+		const reloadToEmpty = paginator.softReload({ preserveLiveItems: true });
+		requests.at(-1)!.resolve([]);
+		await reloadToEmpty;
+
+		expect(paginator.items.value).toEqual([]);
+		paginator.dispose();
+
+		const defaultInitPaginator = new Paginator('notes/timeline', { useShallowRef: true });
+		const initPromise = defaultInitPaginator.init();
+		defaultInitPaginator.unshiftItems([notes(101)[0]!]);
+		defaultInitPaginator.enqueue(notes(102)[0]!);
+		requests.at(-1)!.resolve([notes(100)[0]!]);
+		await initPromise;
+
+		expect(defaultInitPaginator.items.value.map((x) => x.id)).toEqual(['0101', '0100']);
+		expect(defaultInitPaginator.queuedAheadItemsCount.value).toBe(1);
+		defaultInitPaginator.releaseQueue();
+		expect(defaultInitPaginator.items.value.map((x) => x.id)).toEqual(['0102', '0101', '0100']);
+		defaultInitPaginator.dispose();
+	});
 });

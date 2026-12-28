@@ -739,7 +739,8 @@ export class Paginator<
 	}
 
 	public async init(options?: { background?: boolean; silent?: boolean; preserveLiveItems?: boolean }): Promise<void> {
-		const earlyLive = options?.preserveLiveItems
+		const preservePreInitLive = Boolean(options?.preserveLiveItems) && this.lastCommittedGeneration < 0 && this.hydratedIds == null;
+		const earlyLive = preservePreInitLive
 			? [...this.items.value, ...this.aheadQueue]
 			: [];
 		const hadEmptyGap = Boolean(options?.preserveLiveItems && this.retryFromEmpty);
@@ -835,15 +836,33 @@ export class Paginator<
 			if (i === 3) item._shouldInsertAd_ = true;
 		}
 
-		if (!this.offsetMode && this.initialDirection === 'older' && this.order.value === 'newest' && earlyLive.length > 0) {
+		if (!this.offsetMode && this.initialDirection === 'older' && this.order.value === 'newest' && (earlyLive.length > 0 || this.items.value.length > 0)) {
 			const newestFetchedId = apiRes.length > 0
 				? apiRes.reduce((max, item) => (item.id > max ? item.id : max), apiRes[0]!.id)
 				: null;
 			const keptEarly = earlyLive.filter((item) => newestFetchedId == null || item.id > newestFetchedId);
-			const merged = filterUniqueNewItems([...keptEarly, ...apiRes], new Set()).sort(newestFirst);
+			const inFlightVisible = this.items.value.filter((item) => newestFetchedId == null || item.id > newestFetchedId);
+			const merged = filterUniqueNewItems([...inFlightVisible, ...keptEarly, ...apiRes], new Set()).sort(newestFirst);
+			this.items.value = [];
+			this.itemIds.clear();
 			this.pushItems(merged);
 		} else {
 			this.pushItems(apiRes);
+		}
+		if (this.aheadQueue.length > 0) {
+			const newestFetchedId = apiRes.length > 0
+				? apiRes.reduce((max, item) => (item.id > max ? item.id : max), apiRes[0]!.id)
+				: null;
+			const keptQueue = filterUniqueNewItems(
+				this.aheadQueue.filter((item) => !this.itemIds.has(item.id) && (this.offsetMode || this.initialDirection !== 'older' || this.order.value !== 'newest' || newestFetchedId == null || item.id > newestFetchedId)),
+				this.itemIds,
+			);
+			this.aheadQueue = keptQueue;
+			this.aheadIds.clear();
+			for (let i = 0; i < keptQueue.length; i++) {
+				this.aheadIds.add(keptQueue[i].id);
+			}
+			this.queuedAheadItemsCount.value = keptQueue.length;
 		}
 		this.syncInitialRawCursors(apiRes);
 		this.updateInitialCanFetch(apiRes.length, this.limit ?? FIRST_FETCH_LIMIT);
@@ -895,6 +914,13 @@ export class Paginator<
 		}
 
 		const staleSnapshotIds = new Set(this.hydratedIds ?? []);
+		const preReloadIds = new Set<string>();
+		for (let i = 0; i < this.items.value.length; i++) {
+			preReloadIds.add(this.items.value[i].id);
+		}
+		for (let i = 0; i < this.aheadQueue.length; i++) {
+			preReloadIds.add(this.aheadQueue[i].id);
+		}
 		const hadRetrySinceId = this.retrySinceId;
 		const hadEmptyGap = this.retryFromEmpty;
 		this.clearPrefetchedOlder();
@@ -963,10 +989,10 @@ export class Paginator<
 			? apiRes.reduce((max, item) => (item.id > max ? item.id : max), apiRes[0]!.id)
 			: null;
 		const liveVisible = canMergeLive
-			? this.items.value.filter((item) => !staleSnapshotIds.has(item.id) && (newestFetchedId == null || item.id > newestFetchedId))
+			? this.items.value.filter((item) => !staleSnapshotIds.has(item.id) && !preReloadIds.has(item.id) && (newestFetchedId == null || item.id > newestFetchedId))
 			: [];
 		const liveQueue = canMergeLive
-			? this.aheadQueue.filter((item) => !staleSnapshotIds.has(item.id) && (newestFetchedId == null || item.id > newestFetchedId))
+			? this.aheadQueue.filter((item) => !staleSnapshotIds.has(item.id) && !preReloadIds.has(item.id) && (newestFetchedId == null || item.id > newestFetchedId))
 			: [];
 
 		this.itemIds.clear();
