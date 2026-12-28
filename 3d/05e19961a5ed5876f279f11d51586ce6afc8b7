@@ -1,0 +1,162 @@
+packages/frontend/src/di.ts
+  ee8a41581fd17526 32
+packages/frontend/src/components/MkStreamingNotificationsTimeline.vue
+  ee8a41581fd17526 58,108,112,114-116,163,172,243-254,262,264,267-268,272-276,278-282,284-286,320-334,345,348,351-352,370-376,378-381,393-402,405,408-409,412,414,434,480-486,503,506,509,518,541-542,571,581,723,725,727-729,735-741,752,755-761,766,771-775,800-804,819-821,825-826,832-835,841-842,845-846,848-858,860,870-876,878-882
+packages/pakki/test/pakki-page-notifications.test.ts
+  ee8a41581fd17526 377,563,712-883,1602-1659
+packages/frontend/src/composables/use-scroll-position-keeper.ts
+  ee8a41581fd17526 7,61-65,100,274,278,294,310,345,368
+packages/frontend/test/unit/streaming-notes-timeline.test.ts
+  ee8a41581fd17526 1593-1786,1835
+packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts
+  ee8a41581fd17526 141-143,148-152,155-159,167-169,176-185,226-231,234-238,240-243,246-248,250-263,267-269,271-283,300-305,361-367,386,389,403,419-426,431-444,460,464-466,512,522-527
+packages/frontend/test/unit/notifications-unread-sync.test.ts
+  ee8a41581fd17526 6,8,75-85,445-618,722
+packages/frontend/src/components/MkStreamingNotesTimeline.vue
+  ee8a41581fd17526 12,423,427,526-539,541,600-608,634,663-664,688,690-691,694-697,703-707,710-711,729-736,749,752,754-757,762-771,788,791-792,800-803,805-806,860,863,867,875,884,993,995-997,1004-1006,1016-1020,1206,1254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "3d05e19961a5ed5876f279f11d51586ce6afc8b7",
+  "prompts": {
+    "ee8a41581fd17526": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb1a-bea1-7103-b79b-83a46b0891ce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 2519,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/note/PakkiNoteSub.ts": {
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/shell/PakkiSideDrawer.ts": {
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/pages/chat/room.members.vue": {
+          "accepted_lines": 3
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/core/types.ts": {
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/note-detail.ts": {
+          "accepted_lines": 177
+        },
+        "packages/pakki/src/composer/PakkiAutocomplete.ts": {
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/pages/list.vue": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "accepted_lines": 12
+        },
+        "packages/frontend/test/unit/streaming-notes-timeline.test.ts": {
+          "accepted_lines": 195
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "accepted_lines": 241
+        },
+        "packages/pakki/src/shell/PakkiNavRail.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-upload-compression.test.ts": {
+          "accepted_lines": 86
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "accepted_lines": 98
+        },
+        "packages/pakki/src/host/create-pakki-bridge.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/composer/PakkiPostFormHeader.ts": {
+          "accepted_lines": 3
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-page-note-detail.test.ts": {
+          "accepted_lines": 110
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "accepted_lines": 126
+        },
+        "packages/pakki/src/shell/PakkiTopBar.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "accepted_lines": 169
+        },
+        "packages/backend/src/server/api/note-detail.test.ts": {
+          "accepted_lines": 101
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "accepted_lines": 2
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "accepted_lines": 81
+        },
+        "packages/pakki/test/pakki-ui-primitives.test.ts": {
+          "accepted_lines": 100
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkDriveFileThumbnail.vue": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/media-saver-and-member-charts.test.ts": {
+          "accepted_lines": 274
+        },
+        "packages/frontend/src/components/MkUserCardMini.vue": {
+          "accepted_lines": 26
+        },
+        "packages/frontend/src/components/MkImgWithBlurhash.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/my-lists/list.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "accepted_lines": 70
+        },
+        "packages/frontend/src/composables/use-scroll-position-keeper.ts": {
+          "accepted_lines": 13
+        },
+        "packages/pakki/src/ui/PakkiAvatar.ts": {
+          "accepted_lines": 27
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/di.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/drive/upload-preprocess.ts": {
+          "accepted_lines": 137
+        },
+        "packages/frontend/src/pages/settings/mute-block.vue": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/pages/note/PakkiNoteDetailed.ts": {
+          "accepted_lines": 209
+        },
+        "packages/frontend/test/unit/notifications-unread-sync.test.ts": {
+          "accepted_lines": 191
+        }
+      }
+    }
+  }
+}
