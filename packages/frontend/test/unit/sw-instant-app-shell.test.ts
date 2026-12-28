@@ -13,7 +13,6 @@ import {
 	claimSwBootTimelinePrefetch,
 	isValidSwBootPrefetchDescriptor,
 } from '@@/js/sw-boot-descriptor.js';
-import { PARI_WIRE_HEADER, encodePariWirePayload, unpackPariWirePayload } from '@@/js/pari-wire.js';
 import {
 	APP_SHELL_CACHE_KEY_V2,
 	APP_SHELL_HANDOFF_CACHE_NAME,
@@ -601,7 +600,7 @@ describe('SW network-first boot shell helpers', () => {
 		expect(getBucket('mk-cache-2026.1.0').has(`${ORIGIN}/assets/locales/en-US.2026.3.0.json`)).toBe(false);
 	});
 
-	test('SW prefetches initial timeline in parallel with /_boot_shell_, serves one-shot X-Pari-Wire claim, and falls back safely', async () => {
+	test('SW prefetches initial timeline in parallel with /_boot_shell_, serves one-shot JSON claim, and rejects legacy X-Pari-Wire responses', async () => {
 		const idbData = new Map<string, unknown>();
 		const harness = await createSwHarness(idbData);
 		const { listeners, fakeFetch } = harness;
@@ -644,7 +643,6 @@ describe('SW network-first boot shell helpers', () => {
 			{ id: 'n1', user: { id: 'u2', username: 'alice', host: null, avatarUrl: 'https://cdn.example/a.png', emojis: {}, onlineStatus: 'online', badgeRoles: [] } },
 			{ id: 'n2', user: { id: 'u2', username: 'alice', host: null, avatarUrl: 'https://cdn.example/a.png', emojis: {}, onlineStatus: 'online', badgeRoles: [] } },
 		];
-		const encoded = encodePariWirePayload(rawNotes, { minSavingsBytes: 1 });
 		let resolveShell!: (res: Response) => void;
 		const shellPromise = new Promise<Response>((r) => { resolveShell = r; });
 
@@ -652,13 +650,12 @@ describe('SW network-first boot shell helpers', () => {
 			if (input === BOOT_SHELL_ENDPOINT_PATH) return shellPromise;
 			if (input === '/api/notes/timeline') {
 				expect(init?.method).toBe('POST');
-				expect(new Headers(init?.headers).get(PARI_WIRE_HEADER)).toBe('1');
+				expect(new Headers(init?.headers).get('x-pari-wire')).toBeNull();
 				expect(JSON.parse(String(init?.body))).toEqual({ limit: 15, i: 'tok-secret' });
-				return new Response(JSON.stringify(encoded.body), {
+				return new Response(JSON.stringify(rawNotes), {
 					status: 200,
 					headers: {
 						'content-type': 'application/json; charset=utf-8',
-						...(encoded.encoded ? { [PARI_WIRE_HEADER]: '1' } : {}),
 					},
 				});
 			}
@@ -704,7 +701,6 @@ describe('SW network-first boot shell helpers', () => {
 			const claimed = await claimSwBootTimelinePrefetch<typeof rawNotes[number]>({
 				key: timelineKey,
 				fetchImpl: swFetchForClaim as unknown as typeof fetch,
-				unpackPayload: unpackPariWirePayload,
 				onIngest: (d) => ingested.push(d),
 			});
 			expect(claimed).toEqual(rawNotes);
@@ -713,9 +709,17 @@ describe('SW network-first boot shell helpers', () => {
 			const secondClaim = await claimSwBootTimelinePrefetch({
 				key: timelineKey,
 				fetchImpl: swFetchForClaim as unknown as typeof fetch,
-				unpackPayload: unpackPariWirePayload,
 			});
 			expect(secondClaim).toBeNull();
+
+			const legacyWireClaim = await claimSwBootTimelinePrefetch({
+				key: timelineKey,
+				fetchImpl: (async () => new Response(JSON.stringify({ __pariWire: 1, u: [], d: rawNotes }), {
+					status: 200,
+					headers: { 'content-type': 'application/json', 'x-pari-wire': '1' },
+				})) as unknown as typeof fetch,
+			});
+			expect(legacyWireClaim).toBeNull();
 		} finally {
 			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
 		}

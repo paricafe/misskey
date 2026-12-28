@@ -26,7 +26,6 @@ import { ApiIdempotencyService, computeIdempotencyDigest, parseIdempotencyKeyHea
 import { RateLimiterService } from './RateLimiterService.js';
 import { ApiLoggerService } from './ApiLoggerService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
-import { encodePariWirePayload, PARI_WIRE_HEADER, PARI_WIRE_VERSION } from './pari-wire.js';
 import type { Readable } from 'node:stream';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
@@ -43,10 +42,6 @@ const userIsDeleted = {
 	id: 'e5b3b9f0-2b8f-4b9f-9c1f-8c5c1b2e1b1a',
 	kind: 'permission',
 } as const;
-
-function isPariWireExcludedEndpoint(name: string): boolean {
-	return name === 'emojis' || name.startsWith('i/registry/') || name.startsWith('pages/') || name.startsWith('flash/');
-}
 
 const MULTIPART_LIMIT_ERROR_CODES = new Set(['FST_PARTS_LIMIT', 'FST_FIELDS_LIMIT', 'FST_FILES_LIMIT']);
 
@@ -209,10 +204,6 @@ export class ApiCallService implements OnApplicationShutdown {
 		}
 
 		return this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(([user, app]) => {
-			const allowPariWire = request.method === 'POST'
-				&& request.headers['x-pari-wire'] === PARI_WIRE_VERSION
-				&& !isPariWireExcludedEndpoint(endpoint.name);
-
 			let stage: ApiFailureStage = 'access';
 			const call = (async () => {
 				const idempotencyCandidate = this.resolveIdempotencyCandidate(endpoint, user, request);
@@ -235,7 +226,7 @@ export class ApiCallService implements OnApplicationShutdown {
 				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
 					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
 				}
-				this.send(reply, res, undefined, allowPariWire);
+				this.send(reply, res);
 			})().catch((err: unknown) => {
 				this.#sendFailure(reply, err, endpoint.name, stage);
 			});
@@ -373,7 +364,7 @@ export class ApiCallService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private send(reply: FastifyReply, x?: any, y?: ApiError, allowPariWire = false) {
+	private send(reply: FastifyReply, x?: any, y?: ApiError) {
 		if (x == null) {
 			reply.code(204);
 			reply.send();
@@ -382,14 +373,6 @@ export class ApiCallService implements OnApplicationShutdown {
 			reply.send({ error: { message: y.message, code: y.code, id: y.id, kind: y.kind, ...(y.info ? { info: y.info } : {}) } });
 		} else if (typeof x === 'string') {
 			reply.send(JSON.stringify(x));
-		} else if (allowPariWire) {
-			const wire = encodePariWirePayload(x);
-			if (wire.encoded) {
-				reply.header(PARI_WIRE_HEADER, PARI_WIRE_VERSION);
-				reply.send(wire.body);
-				return;
-			}
-			reply.send(x);
 		} else {
 			reply.send(x);
 		}

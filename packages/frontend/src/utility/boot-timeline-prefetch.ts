@@ -10,7 +10,6 @@ import {
 } from '@@/js/boot-timeline-prefetch.js';
 import { host, isSafeMode } from '@@/js/config.js';
 import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
-import { unpackPariWirePayload } from '@@/js/pari-wire.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
 	claimSwBootTimelinePrefetch,
@@ -137,7 +136,6 @@ export function startClassicBootTimelinePrefetch(
 			const claimed = await claimSwBootTimelinePrefetch<Misskey.entities.Note>({
 				key,
 				signal,
-				unpackPayload: unpackPariWirePayload,
 				onIngest: ingestClassicUsersFromPayload,
 			});
 			if (claimed !== null) return claimed;

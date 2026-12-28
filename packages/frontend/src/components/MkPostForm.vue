@@ -7,8 +7,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div
 	:class="[$style.root]"
 	@dragover.stop="onDragover"
-	@dragenter="onDragenter"
-	@dragleave="onDragleave"
 	@drop.stop="onDrop"
 >
 	<header :class="$style.header">
@@ -119,8 +117,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<MkPollEditor v-if="poll && (!updateMode || initialNote?.poll != null)" v-model="poll" @destroyed="!updateMode && (poll = null)"/>
 	<MkNotePreview v-if="showPreview" :class="$style.preview" :text="text" :files="files" :poll="poll ?? undefined" :useCw="useCw" :cw="cw" :user="postAccount ?? $i"/>
-	<div v-if="showingOptions" style="padding: 8px 16px;">
-	</div>
 	<footer ref="footerEl" :class="$style.footer">
 		<div :class="$style.footerLeft">
 			<button v-tooltip="i18n.ts.attachFile + ' (' + i18n.ts.upload + ')'" class="_button" :class="$style.footerButton" @click="chooseFileFromPc"><i class="ti ti-photo-plus"></i></button>
@@ -166,7 +162,6 @@ import XPostFormAttaches from '@/components/MkPostFormAttaches.vue';
 import XTextCounter from '@/components/MkPostForm.TextCounter.vue';
 import MkPollEditor from '@/components/MkPollEditor.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
-import { erase, unique } from '@/utility/array.js';
 import { extractMentions } from '@/utility/extract-mentions.js';
 import { formatDateTimeString, formatTimeString } from '@/utility/format-time-string.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
@@ -260,12 +255,10 @@ if (props.initialVisibleUsers) {
 }
 const reactionAcceptance = ref(store.s.reactionAcceptance);
 const scheduledAt = ref<number | null>(null);
-const draghover = ref(false);
 const quoteId = ref<string | null>(null);
 const hasNotSpecifiedMentions = ref(false);
 const recentHashtags = ref(JSON.parse(miLocalStorage.getItem('hashtags') ?? '[]'));
 const imeText = ref('');
-const showingOptions = ref(false);
 const textAreaReadOnly = ref(false);
 const justEndedComposition = ref(false);
 const renoteTargetNote: ShallowRef<PostFormProps['renote'] | null> = shallowRef(props.renote);
@@ -744,11 +737,6 @@ function togglePoll() {
 	}
 }
 
-function addTag(tag: string) {
-	if (getTextInputTarget() == null) return;
-	insertIntoTextEditor(` #${tag} `);
-}
-
 function focus() {
 	focusTextEditor(text.value.length, text.value.length);
 }
@@ -1109,7 +1097,6 @@ function onDragover(ev: DragEvent) {
 	const isFile = ev.dataTransfer.items[0].kind === 'file';
 	if (isFile || checkDragDataType(ev, ['driveFiles'])) {
 		ev.preventDefault();
-		draghover.value = true;
 		switch (ev.dataTransfer.effectAllowed) {
 			case 'all':
 			case 'uninitialized':
@@ -1129,17 +1116,7 @@ function onDragover(ev: DragEvent) {
 	}
 }
 
-function onDragenter() {
-	draghover.value = true;
-}
-
-function onDragleave() {
-	draghover.value = false;
-}
-
 function onDrop(ev: DragEvent): void {
-	draghover.value = false;
-
 	if (ev.dataTransfer && ev.dataTransfer.files.length > 0) {
 		ev.preventDefault();
 		uploader.addFiles(Array.from(ev.dataTransfer.files));

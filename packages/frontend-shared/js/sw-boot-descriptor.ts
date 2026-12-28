@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { PARI_WIRE_HEADER } from './pari-wire.js';
-
 export const SW_BOOT_DESCRIPTOR_IDB_KEY = 'pari::swBootDescriptor';
 export const SW_BOOT_PREFETCH_PATH = '/_sw_boot_prefetch_';
 export const SW_BOOT_PREFETCH_TTL_MS = 15_000;
@@ -71,7 +69,6 @@ export async function claimSwBootTimelinePrefetch<TItem>(opts: {
 	key: string;
 	signal?: AbortSignal;
 	fetchImpl?: typeof fetch;
-	unpackPayload: (data: unknown, wireHeader: string | null) => unknown;
 	onIngest?: (data: unknown) => void;
 }): Promise<TItem[] | null> {
 	if (typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) {
@@ -89,13 +86,13 @@ export async function claimSwBootTimelinePrefetch<TItem>(opts: {
 			signal: opts.signal,
 		});
 		if (res.status !== 200) return null;
+		if (res.headers.get('x-pari-wire') !== null) return null;
 		const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
 		if (!contentType.includes('application/json')) return null;
 		const rawJson: unknown = await res.json();
-		const unpacked = opts.unpackPayload(rawJson, res.headers.get(PARI_WIRE_HEADER));
-		if (!Array.isArray(unpacked)) return null;
-		opts.onIngest?.(unpacked);
-		return unpacked as TItem[];
+		if (!Array.isArray(rawJson)) return null;
+		opts.onIngest?.(rawJson);
+		return rawJson as TItem[];
 	} catch (error) {
 		if (opts.signal?.aborted) {
 			throw error;

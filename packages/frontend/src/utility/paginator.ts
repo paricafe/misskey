@@ -1326,7 +1326,6 @@ export class Paginator<
 				this.queuedAheadItemsCount.value = 0;
 				this.items.value = nextVisible;
 				this.itemIds = new Set(nextVisible.map((item) => item.id));
-				this.cursorCore.bumpEpoch();
 				this.cursorCore.reset();
 				this.syncInitialRawCursors(nextVisible);
 				const tailCursor = options.trim && replaced.length > MAX_ITEMS
@@ -1632,7 +1631,6 @@ export class Paginator<
 		this.queuedAheadItemsCount.value = reconciled.aheadQueue.length;
 		if (reconciled.resetCursor) {
 			this.clearPrefetchedOlder();
-			this.cursorCore.bumpEpoch();
 			this.cursorCore.reset();
 			this.retrySinceId = undefined;
 			this.retryFromEmpty = false;
@@ -1708,7 +1706,6 @@ export class Paginator<
 			this.retrySinceId = undefined;
 			this.retryFromEmpty = false;
 			this.requestGeneration++;
-			this.cursorCore.bumpEpoch();
 			this.cursorCore.reset();
 			this.requestController.abort();
 			if (!this.disposed) {

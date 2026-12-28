@@ -49,7 +49,7 @@ let shellCacheGeneration = 0;
 let consecutiveHeaderReloads = 0;
 
 type SwBootPrefetchOutcome =
-	| { ok: true; bodyBuffer: ArrayBuffer; contentType: string; pariWire: string | null }
+	| { ok: true; bodyBuffer: ArrayBuffer; contentType: string }
 	| { ok: false };
 
 type SwBootPrefetchSlot = {
@@ -114,7 +114,6 @@ function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId
 		activeSwBootPrefetchControllers.add(controller);
 		const headers: Record<string, string> = {
 			'Content-Type': 'application/json',
-			'X-Pari-Wire': '1',
 		};
 		if (raw.token && raw.clientHeader) {
 			headers['X-Pari-Client'] = raw.clientHeader;
@@ -151,7 +150,6 @@ function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId
 					ok: true,
 					bodyBuffer,
 					contentType,
-					pariWire: res.headers.get('x-pari-wire'),
 				};
 			} catch {
 				return { ok: false };
@@ -209,9 +207,6 @@ async function handleSwBootPrefetchClaim(url: URL, callerClientId: string, reque
 		'content-type': outcome.contentType,
 		'cache-control': 'private, no-store',
 	};
-	if (outcome.pariWire) {
-		headers['x-pari-wire'] = outcome.pariWire;
-	}
 	return new Response(outcome.bodyBuffer, { status: 200, headers });
 }
 

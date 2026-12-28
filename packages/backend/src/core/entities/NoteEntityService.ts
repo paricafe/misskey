@@ -821,20 +821,13 @@ export class NoteEntityService implements OnModuleInit {
 		if (candidates.length === 0) return [];
 
 		const canUseFollowingsCache = this.cacheService?.userFollowingsCache != null;
-		const [followingsMap, meUser] = needsFollowersLookup
-			? await Promise.all([
-				canUseFollowingsCache ? this.cacheService.userFollowingsCache.fetch(meId!) : Promise.resolve(null),
-				this.usersRepository.findOneByOrFail({ id: meId! }),
-			])
-			: [null, null];
+		const followingsMap = needsFollowersLookup && canUseFollowingsCache
+			? await this.cacheService.userFollowingsCache.fetch(meId!)
+			: null;
 
 		const notes: MiNote[] = [];
 		for (const { note, needsFollowerCheck } of candidates) {
 			if (!needsFollowerCheck) {
-				notes.push(note);
-				continue;
-			}
-			if (note.userHost != null && meUser?.host != null) {
 				notes.push(note);
 				continue;
 			}

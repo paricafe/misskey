@@ -18,8 +18,7 @@ location ~ ^/api/(notes/(timeline|local-timeline|hybrid-timeline|global-timeline
 
 Keep the upstream `Accept-Encoding` header for static assets so Misskey can
 serve precompressed Brotli, Zstandard or gzip files in production. Preserve
-`Vary: Accept-Encoding` when caching those assets. Keep `X-Pari-Wire` in both
-directions. This snippet does not enable response caching. Check the effective
+`Vary: Accept-Encoding` when caching those assets. This snippet does not enable response caching. Check the effective
 configuration with `nginx -t` before reloading. For a large timeline response,
 verify that gzip clients receive `Content-Encoding: gzip` and identity clients
 receive the same JSON after decompression.

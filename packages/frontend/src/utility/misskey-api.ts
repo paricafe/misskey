@@ -11,7 +11,6 @@ import {
 	purgeAccountTimelineSnapshots,
 } from '@@/js/timeline-snapshot-cache.js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
-import { PARI_WIRE_HEADER, PARI_WIRE_VERSION, unpackPariWirePayload } from '@@/js/pari-wire.js';
 import { recordApiResponseParseFailure } from '@@/js/telemetry/index.js';
 import {
 	fetchJsonWithRetry,
@@ -87,7 +86,6 @@ export function misskeyApi<
 					cache: 'no-cache',
 					headers: {
 						'Content-Type': 'application/json',
-						[PARI_WIRE_HEADER]: PARI_WIRE_VERSION,
 						...(typeof payload.i === 'string' && payload.i.length > 0 ? { [PARI_CLIENT_HEADER]: resolvePariClientHeader('classic') } : {}),
 						...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
 					},
@@ -108,13 +106,7 @@ export function misskeyApi<
 				return undefined as _ResT;
 			}
 			if (res.status === 200 && parsed.kind === 'json') {
-				let responseData: unknown = parsed.data;
-				try {
-					responseData = unpackPariWirePayload(parsed.data, res.headers.get(PARI_WIRE_HEADER));
-				} catch (err) {
-					recordApiResponseParseFailure(endpoint, res.status, 'invalid_json');
-					throw err;
-				}
+				const responseData = parsed.data;
 				if (isTimelineVisibilityMutatingEndpoint(endpoint, payload)) {
 					void purgeAccountTimelineSnapshots(host, $i?.id ?? null);
 				}

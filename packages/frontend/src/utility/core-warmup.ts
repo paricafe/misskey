@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { ChunkWarmupPriority } from '@@/js/chunk-warmup.js';
+type ChunkWarmupPriority = 0 | 1 | 2;
 import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
 import { navbarItemDef } from '@/navbar.js';

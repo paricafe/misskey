@@ -14,7 +14,6 @@ import { createElement, Fragment, useCallback, useEffect, useRef, useState, useS
 import { createRoot } from 'react-dom/client';
 import { apiUrl, host, isSafeMode } from '@@/js/config.js';
 import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
-import { unpackPariWirePayload } from '@@/js/pari-wire.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
 	claimSwBootTimelinePrefetch,
@@ -554,7 +553,6 @@ async function bootPakki(): Promise<void> {
 			claimPrefetch: (key, signal) => claimSwBootTimelinePrefetch<Misskey.entities.Note>({
 				key,
 				signal,
-				unpackPayload: unpackPariWirePayload,
 				onIngest: ingestPakkiApiPayload,
 			}),
 		});

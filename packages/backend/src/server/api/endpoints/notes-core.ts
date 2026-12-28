@@ -301,12 +301,7 @@ export const notesCoreEndpoints = {
 		let pollChanged = false;
 		const now = new Date();
 		if (ps.poll != null) {
-			if (
-				ps.poll.choices.length < 2
-				|| ps.poll.choices.length > 10
-				|| ps.poll.choices.some(choice => choice.trim().length === 0 || choice.length > 50)
-				|| new Set(ps.poll.choices).size !== ps.poll.choices.length
-			) {
+			if (ps.poll.choices.some(choice => choice.length > 50)) {
 				throw new ApiError(ext.errors.cannotEditPoll);
 			}
 			const existingPoll = await ctx.pollsRepository.findOneBy({ noteId: note.id });

@@ -8,10 +8,10 @@ import type { EffectScope, Reactive } from 'vue';
 import * as Misskey from 'misskey-js';
 import { EventEmitter } from 'eventemitter3';
 import { createVisibilityAwareInterval } from '@@/js/interval.js';
-import { normalizeLocalReaction } from '@@/js/emoji-name.js';
 import {
 	applyOverlayNoteReaction,
 	areNoteReactionsEqual,
+	canonicalizeNoteReaction,
 	createNoteReactionOutbox,
 	readStoredCurrentAccountId,
 } from '@@/js/note-reaction-outbox.js';
@@ -25,12 +25,8 @@ import { globalEvents } from '@/events.js';
 import type { NoteStreamUpdatedPayload } from '@/events.js';
 import { DI } from '@/di.js';
 
-const FE0F_RE = /\ufe0f/g;
-
 function normalizeReactionName(name: string): string {
-	const normalized = normalizeLocalReaction(name);
-	if (normalized.startsWith(':')) return normalized;
-	return normalized.includes('\u200d') ? normalized : normalized.replace(FE0F_RE, '');
+	return canonicalizeNoteReaction(name) ?? '';
 }
 
 export const noteEvents = new EventEmitter<{
