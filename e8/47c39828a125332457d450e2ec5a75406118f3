@@ -1,0 +1,255 @@
+packages/frontend/src/local-storage.ts
+  ee8a41581fd17526 36
+packages/frontend/src/utility/chat-draft-storage.ts
+  ee8a41581fd17526 1-100
+packages/frontend/src/components/MkPostForm.vue
+  ee8a41581fd17526 186,376-381
+packages/frontend/src/pages/chat/room.form.vue
+  ee8a41581fd17526 45-50,93-97,323-326,330,361,363-364
+packages/frontend/src/utility/post-form-draft-storage.ts
+  ee8a41581fd17526 39-55
+packages/frontend/test/unit/post-form-draft-storage.test.ts
+  ee8a41581fd17526 9,17-23,135-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e847c39828a125332457d450e2ec5a75406118f3",
+  "prompts": {
+    "ee8a41581fd17526": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb1a-bea1-7103-b79b-83a46b0891ce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2807,
+      "total_deletions": 290,
+      "accepted_lines": 2742,
+      "overriden_lines": 2,
+      "per_file_stats": {
+        "packages/frontend/src/components/MkDriveFileThumbnail.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/chat-draft-storage.ts": {
+          "additions": 100,
+          "accepted_lines": 100
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 70,
+          "deletions": 3,
+          "accepted_lines": 70
+        },
+        "packages/frontend/src/pages/chat/room.form.vue": {
+          "additions": 19,
+          "deletions": 24,
+          "accepted_lines": 19
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 175,
+          "deletions": 38,
+          "accepted_lines": 168,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/pages/chat/room.members.vue": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/note/PakkiNoteSub.ts": {
+          "additions": 15,
+          "deletions": 5,
+          "accepted_lines": 14
+        },
+        "packages/frontend/test/unit/notifications-unread-sync.test.ts": {
+          "additions": 191,
+          "deletions": 3,
+          "accepted_lines": 191
+        },
+        "packages/frontend/test/unit/media-saver-and-member-charts.test.ts": {
+          "additions": 274,
+          "accepted_lines": 274
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkImgWithBlurhash.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/di.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 7,
+          "deletions": 13,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/ui/PakkiAvatar.ts": {
+          "additions": 27,
+          "deletions": 2,
+          "accepted_lines": 27
+        },
+        "packages/pakki/src/composer/PakkiPostFormHeader.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/drive/upload-preprocess.ts": {
+          "additions": 137,
+          "deletions": 19,
+          "accepted_lines": 137
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "additions": 241,
+          "deletions": 4,
+          "accepted_lines": 241
+        },
+        "packages/pakki/src/shell/PakkiSideDrawer.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/post-form-draft-storage.ts": {
+          "additions": 17,
+          "accepted_lines": 17
+        },
+        "packages/frontend/src/pages/list.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/composer/PakkiAutocomplete.ts": {
+          "additions": 9,
+          "deletions": 1,
+          "accepted_lines": 9
+        },
+        "packages/frontend/test/unit/streaming-notes-timeline.test.ts": {
+          "additions": 195,
+          "accepted_lines": 195
+        },
+        "packages/frontend/src/pages/settings/mute-block.vue": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 81,
+          "accepted_lines": 81
+        },
+        "packages/frontend/src/local-storage.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/shell/PakkiTopBar.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/note-detail.ts": {
+          "additions": 181,
+          "deletions": 40,
+          "accepted_lines": 177
+        },
+        "packages/pakki/src/pages/note/PakkiNoteDetailed.ts": {
+          "additions": 220,
+          "deletions": 17,
+          "accepted_lines": 209
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "additions": 12,
+          "deletions": 1,
+          "accepted_lines": 12
+        },
+        "packages/frontend/test/unit/post-form-draft-storage.test.ts": {
+          "additions": 81,
+          "accepted_lines": 81
+        },
+        "packages/frontend/src/pages/my-lists/list.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-page-note-detail.test.ts": {
+          "additions": 115,
+          "deletions": 5,
+          "accepted_lines": 110
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/host/create-pakki-bridge.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/test/pakki-upload-compression.test.ts": {
+          "additions": 86,
+          "accepted_lines": 86
+        },
+        "packages/frontend/src/components/MkUserCardMini.vue": {
+          "additions": 26,
+          "deletions": 8,
+          "accepted_lines": 26
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 100,
+          "deletions": 18,
+          "accepted_lines": 97,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "additions": 150,
+          "deletions": 61,
+          "accepted_lines": 126
+        },
+        "packages/backend/src/server/api/note-detail.test.ts": {
+          "additions": 106,
+          "deletions": 6,
+          "accepted_lines": 101
+        },
+        "packages/pakki/src/shell/PakkiNavRail.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/core/types.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-ui-primitives.test.ts": {
+          "additions": 105,
+          "deletions": 5,
+          "accepted_lines": 100
+        },
+        "packages/frontend/src/composables/use-scroll-position-keeper.ts": {
+          "additions": 13,
+          "deletions": 1,
+          "accepted_lines": 13
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}
