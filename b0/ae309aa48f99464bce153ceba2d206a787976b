@@ -1,0 +1,45 @@
+packages/frontend/src/utility/paginator.ts
+  72e09a6e20f2c8c0 742-743,839,844-847,852-866,917-923,992,995
+packages/frontend/test/unit/paginator.test.ts
+  72e09a6e20f2c8c0 555-590
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "b0ae309aa48f99464bce153ceba2d206a787976b",
+  "prompts": {
+    "72e09a6e20f2c8c0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb5d-0aae-7842-944a-c17da68f2af3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 526,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/timeline-cache.test.ts": {
+          "accepted_lines": 95
+        },
+        "packages/pakki/test/pakki-page-note-detail.test.ts": {
+          "accepted_lines": 149
+        },
+        "packages/pakki/src/pages/note/PakkiNoteDetailed.ts": {
+          "accepted_lines": 157
+        },
+        "packages/frontend/test/unit/paginator.test.ts": {
+          "accepted_lines": 36
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "accepted_lines": 32
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "accepted_lines": 57
+        }
+      }
+    }
+  }
+}
