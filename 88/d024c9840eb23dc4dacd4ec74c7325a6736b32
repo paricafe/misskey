@@ -1,0 +1,217 @@
+packages/misskey-js/src/autogen/entities.ts
+  96b912245187f5b1 255-256,488-489
+packages/backend/src/server/api/endpoints/notes/direct-messages.test.ts
+  96b912245187f5b1 95,113,118,121-122,133-163
+packages/frontend/src/utility/unified-chat.ts
+  96b912245187f5b1 8,599-619,621,627
+packages/frontend/test/unit/unified-chat.test.ts
+  96b912245187f5b1 7,10,37-89
+packages/frontend-shared/js/telemetry/protocol.ts
+  96b912245187f5b1 241
+packages/frontend-shared/js/network.ts
+  96b912245187f5b1 200,252,315,846
+packages/backend/src/server/api/endpoints/i/registry/get-all-bulk.test.ts
+  96b912245187f5b1 1-42
+packages/pakki/src/host/registry-sync.ts
+  96b912245187f5b1 6,30-94,98-99,116-117,128-133,144,146-150,155,157,160,163-164,166-167,170,178,182,193,214,224,237,268-272
+packages/misskey-js/etc/misskey-js.api.md
+  96b912245187f5b1 1229-1233,1937-1938,2168-2169,2946-2950
+packages/misskey-js/src/autogen/types.ts
+  96b912245187f5b1 1521-1529,2930-2937,19703-19723,30531-30567
+packages/pakki/test/pakki-registry-bulk.test.ts
+  96b912245187f5b1 1-152
+packages/frontend/test/unit/experience-telemetry.test.ts
+  96b912245187f5b1 138
+packages/misskey-js/src/autogen/endpoint.ts
+  96b912245187f5b1 252-253,485-486,887,1040
+packages/misskey-js/src/autogen/apiClientJSDoc.ts
+  96b912245187f5b1 1859-1866,3575-3576
+packages/backend/src/server/api/endpoints/notes-dm.ts
+  96b912245187f5b1 11,17-75,236
+packages/backend/src/server/api/endpoints/i-apps-webhooks.ts
+  96b912245187f5b1 13,15-22,97-108
+packages/backend/src/server/api/endpoints/chat.ts
+  96b912245187f5b1 8,13,35-47,53-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "88d024c9840eb23dc4dacd4ec74c7325a6736b32",
+  "prompts": {
+    "96b912245187f5b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bac4-a0a4-7d12-9679-f567abbd46d5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1893,
+      "overriden_lines": 2,
+      "per_file_stats": {
+        "deploy/nginx/README.md": {
+          "accepted_lines": 25
+        },
+        "packages/backend/src/server/api/endpoints/i-apps-webhooks.ts": {
+          "accepted_lines": 22
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "accepted_lines": 16
+        },
+        "packages/sw/src/scripts/create-notification.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/DownloadService.ts": {
+          "accepted_lines": 9
+        },
+        "packages/backend/src/server/file/FileServerFileResolver.ts": {
+          "accepted_lines": 34
+        },
+        "packages/pakki/src/runtime/sw.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-registry-bulk.test.ts": {
+          "accepted_lines": 152
+        },
+        "packages/backend/src/server/api/endpoints/notes/direct-messages.test.ts": {
+          "accepted_lines": 36
+        },
+        "packages/frontend/src/utility/unified-chat.ts": {
+          "accepted_lines": 28
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "accepted_lines": 116
+        },
+        "packages/backend/src/server/file/RemoteVideoRangeCache.test.ts": {
+          "accepted_lines": 126
+        },
+        "packages/misskey-js/src/autogen/endpoint.ts": {
+          "accepted_lines": 6
+        },
+        "packages/backend/src/server/api/endpoints/i/registry/get-all-bulk.test.ts": {
+          "accepted_lines": 42
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "accepted_lines": 4,
+          "overriden_lines": 2
+        },
+        "scripts/precompress.mjs": {
+          "accepted_lines": 53
+        },
+        "packages/backend/src/server/file/RemoteVideoRangeCache.ts": {
+          "accepted_lines": 109
+        },
+        "packages/frontend/test/unit/unified-chat.test.ts": {
+          "accepted_lines": 56
+        },
+        "packages/backend/src/server/file/FileServerDriveHandler.ts": {
+          "accepted_lines": 3
+        },
+        "scripts/precompress.test.mjs": {
+          "accepted_lines": 37
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/entities.ts": {
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/FileServerService.ts": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/apiClientJSDoc.ts": {
+          "accepted_lines": 22
+        },
+        "packages/sw/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "accepted_lines": 49
+        },
+        "packages/frontend-shared/js/network-transport.ts": {
+          "accepted_lines": 284
+        },
+        "packages/pakki/package.json": {
+          "accepted_lines": 1
+        },
+        "patches/@fastify__static@11.0.0.patch": {
+          "accepted_lines": 119
+        },
+        "packages/sw/src/scripts/lang.ts": {
+          "accepted_lines": 45
+        },
+        "Dockerfile": {
+          "accepted_lines": 1
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "accepted_lines": 155
+        },
+        "packages/i18n/src/index.ts": {
+          "accepted_lines": 14
+        },
+        "deploy/nginx/api-compression.conf": {
+          "accepted_lines": 6
+        },
+        "packages/frontend-embed/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/i18n/package.json": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/host/registry-sync.ts": {
+          "accepted_lines": 101
+        },
+        "packages/backend/src/server/api/endpoints/notes-dm.ts": {
+          "accepted_lines": 61
+        },
+        "packages/backend/test/unit/server/FileServerService.ts": {
+          "accepted_lines": 91
+        },
+        "packages/frontend/package.json": {
+          "accepted_lines": 1
+        },
+        "pnpm-workspace.yaml": {
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/chat.ts": {
+          "accepted_lines": 37
+        },
+        "packages/sw/src/scripts/operations.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "accepted_lines": 12
+        },
+        "packages/sw/src/sw.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/ServerService.ts": {
+          "accepted_lines": 1
+        }
+      }
+    },
+    "e65c6a467af8ce63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2baa8-86d9-7e62-8c6c-96da6a82420f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/timeline-cache.test.ts": {
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}
