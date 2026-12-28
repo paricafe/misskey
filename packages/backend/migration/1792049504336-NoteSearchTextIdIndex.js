@@ -25,23 +25,8 @@ export class NoteSearchTextIdIndex1792049504336 {
 	name = 'NoteSearchTextIdIndex1792049504336';
 	transaction = isConcurrentIndexMigrationEnabled ? false : undefined;
 
-	async up(queryRunner) {
-		const extensions = await queryRunner.query(`SELECT 1 FROM pg_extension WHERE extname = 'pgroonga'`);
-		if (extensions.length === 0) return;
-
-		const concurrently = isConcurrentIndexMigrationEnabled ? 'CONCURRENTLY' : '';
-		if (!await isValidIndex(queryRunner, 'IDX_note_search_text_id')) {
-			// An interrupted concurrent build leaves an invalid index that must be rebuilt.
-			await queryRunner.query(`DROP INDEX ${concurrently} IF EXISTS "IDX_note_search_text_id"`);
-			// Including the ID lets PGroonga apply ID windows inside the index, so search
-			// only fetches table rows for matches in the requested window.
-			await queryRunner.query(`
-				CREATE INDEX ${concurrently} "IDX_note_search_text_id" ON "note"
-				USING pgroonga (note_search_text("text", "replyId"), "id" pgroonga_varchar_term_search_ops_v2)
-				${await indexOptions(queryRunner, 'IDX_note_search_text')}
-			`);
-		}
-		await queryRunner.query(`DROP INDEX ${concurrently} IF EXISTS "IDX_note_search_text"`);
+	async up(_queryRunner) {
+		return;
 	}
 
 	async down(queryRunner) {
