@@ -55,7 +55,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onUnmounted, onMounted, onActivated, onDeactivated, nextTick, computed, provide, ref, useTemplateRef, markRaw, watch } from 'vue';
+import { onUnmounted, onMounted, onActivated, onDeactivated, nextTick, computed, inject, provide, ref, useTemplateRef, markRaw, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { notificationTypes } from 'misskey-js';
 import { host } from '@@/js/config.js';
@@ -105,9 +105,15 @@ const props = defineProps<{
 const outerEl = useTemplateRef<HTMLElement | { $el?: HTMLElement }>('outerEl');
 const rootEl = useTemplateRef('rootEl');
 const emptyEl = useTemplateRef('emptyEl');
+const pageScrollRestoring = inject(DI.pageScrollRestoring, null);
 let isDeactivated = false;
 let isUnmounted = false;
 let hasUnacknowledgedStreamNotification = false;
+let hasInitialVisibleAck = Boolean(props.deferBoot);
+let lastAcknowledgedStateKey: string | null = null;
+let markReadInFlight = false;
+let pendingCatchUpOnActivate = false;
+let pendingOnlineRetryOnActivate = false;
 const hasAuthoritativeSync = ref(!props.deferBoot);
 let detachBootSettled: (() => void) | null = null;
 let detachSnapshotPurge: (() => void) | null = null;
@@ -154,7 +160,7 @@ const paginator = currentGroupedFlag ? markRaw(new Paginator('i/notifications-gr
 	computedParams: computed(() => ({
 		excludeTypes: props.excludeTypes ?? undefined,
 		excludeDirectMessages: true,
-		markAsRead: props.deferBoot ? false : undefined,
+		markAsRead: false,
 	})),
 	useShallowRef: true,
 	onAuthError: purgeCurrentNotificationSnapshots,
@@ -163,7 +169,7 @@ const paginator = currentGroupedFlag ? markRaw(new Paginator('i/notifications-gr
 	computedParams: computed(() => ({
 		excludeTypes: props.excludeTypes ?? undefined,
 		excludeDirectMessages: true,
-		markAsRead: props.deferBoot ? false : undefined,
+		markAsRead: false,
 	})),
 	useShallowRef: true,
 	onAuthError: purgeCurrentNotificationSnapshots,
@@ -234,7 +240,18 @@ const POLLING_INTERVAL =
 function acknowledgeVisibleNotifications(options?: { syncServer?: boolean }) {
 	if (!hasAuthoritativeSync.value) return;
 	if ((props.excludeTypes?.length ?? 0) > 0) return;
-	if (paginator.fetching.value || paginator.error.value) return;
+	if (
+		paginator.fetching.value
+		|| paginator.fetchingNewer.value
+		|| paginator.refreshing.value
+		|| paginator.error.value
+		|| paginator.syncError.value != null
+	) {
+		return;
+	}
+	if (pendingCatchUpOnActivate || hasNotificationOverflowGap || paginator.hasPendingCatchUpGap()) {
+		return;
+	}
 	if (!isTimelineActivelyVisible()) return;
 
 	const hadUnread = Boolean(
@@ -242,23 +259,53 @@ function acknowledgeVisibleNotifications(options?: { syncServer?: boolean }) {
 		|| $i?.hasUnreadNotification
 		|| ($i?.unreadNotificationsCount ?? 0) > 0,
 	);
-	hasUnacknowledgedStreamNotification = false;
+	const needsInitialAck = !hasInitialVisibleAck;
 
-	if (options?.syncServer && hadUnread) {
+	if (options?.syncServer && (hadUnread || needsInitialAck)) {
+		const stateKey = currentNotificationStateKey();
 		if (store.s.realtimeMode) {
+			hasInitialVisibleAck = true;
+			hasUnacknowledgedStreamNotification = false;
+			lastAcknowledgedStateKey = stateKey;
 			useStream().send('readNotification');
 		} else {
-			void misskeyApi('notifications/mark-all-as-read', {}).catch(() => {});
+			if (markReadInFlight) return;
+			markReadInFlight = true;
+			void misskeyApi('notifications/mark-all-as-read', {}).then(() => {
+				hasInitialVisibleAck = true;
+				hasUnacknowledgedStreamNotification = false;
+				lastAcknowledgedStateKey = stateKey;
+			}).catch(() => {
+				hasUnacknowledgedStreamNotification = true;
+			}).finally(() => {
+				markReadInFlight = false;
+			});
 		}
+	} else {
+		hasInitialVisibleAck = true;
+		hasUnacknowledgedStreamNotification = false;
 	}
 
 	clearUnreadNotifications();
 }
 
-watch([paginator.fetching, paginator.refreshing, paginator.fetchingNewer], ([fetching, refreshing, fetchingNewer]) => {
-	if (!fetching && !refreshing && !fetchingNewer && !paginator.error.value) {
-		acknowledgeVisibleNotifications({ syncServer: true });
+watch([paginator.fetching, paginator.refreshing, paginator.fetchingNewer, hasAuthoritativeSync], ([fetching, refreshing, fetchingNewer, authoritative]) => {
+	if (fetching || refreshing || fetchingNewer || paginator.error.value) return;
+	if (paginator.hasPendingCatchUpGap() && paginator.syncError.value == null) {
+		if (isDeactivated || pageScrollRestoring?.value) {
+			pendingCatchUpOnActivate = true;
+			return;
+		}
+		if (window.document.visibilityState !== 'visible') {
+			pendingRecoveryWhileHidden = true;
+			return;
+		}
+		if (authoritative) {
+			catchUpNotifications();
+			return;
+		}
 	}
+	acknowledgeVisibleNotifications({ syncServer: true });
 }, { flush: 'post' });
 
 watch(() => Boolean($i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?? 0) > 0), (hasUnread) => {
@@ -266,6 +313,25 @@ watch(() => Boolean($i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?
 		acknowledgeVisibleNotifications({ syncServer: true });
 	}
 }, { flush: 'post' });
+
+function currentNotificationStateKey(): string {
+	return `${paginator.getNewestCursorId() ?? ''}:${paginator.items.value.length + paginator.queuedAheadItemsCount.value}`;
+}
+
+function snapshotNotificationCountAndHead(): { newestId: string | null; total: number } {
+	return {
+		newestId: paginator.getNewestCursorId(),
+		total: paginator.items.value.length + paginator.queuedAheadItemsCount.value,
+	};
+}
+
+function recordFetchedNewNotificationsIfChanged(before: { newestId: string | null; total: number }): void {
+	const afterNewest = paginator.getNewestCursorId();
+	const afterTotal = paginator.items.value.length + paginator.queuedAheadItemsCount.value;
+	if ((afterNewest !== before.newestId || afterTotal > before.total) && currentNotificationStateKey() !== lastAcknowledgedStateKey) {
+		hasUnacknowledgedStreamNotification = true;
+	}
+}
 
 if (!store.s.realtimeMode) {
 	useInterval(async () => {
@@ -276,11 +342,14 @@ if (!store.s.realtimeMode) {
 			}
 			return;
 		}
+		const before = snapshotNotificationCountAndHead();
 		await paginator.fetchNewer({
 			silent: paginator.syncError.value != null,
-			toQueue: () => !isTop(),
+			toQueue: () => !isActivelyAtTop(),
 		});
 		if (!paginator.error.value && paginator.syncError.value == null) {
+			recordFetchedNewNotificationsIfChanged(before);
+			acknowledgeVisibleNotifications({ syncServer: true });
 			persistWidgetSnapshot();
 		}
 	}, POLLING_INTERVAL, {
@@ -298,7 +367,18 @@ function isTop() {
 	return scrollTop <= tlTop;
 }
 
+function isActivelyAtTop(): boolean {
+	if (isDeactivated || pageScrollRestoring?.value) return false;
+	const el = rootEl.value ?? emptyEl.value;
+	if (el != null && !el.isConnected) return false;
+	return isTop();
+}
+
 function catchUpNotifications() {
+	if (isDeactivated || pageScrollRestoring?.value) {
+		pendingCatchUpOnActivate = true;
+		return;
+	}
 	if (paginator.fetching.value || paginator.refreshing.value) return;
 	if (!hasAuthoritativeSync.value) {
 		if (!bootWaitPending && !waitingVisibleOnResize) {
@@ -310,14 +390,28 @@ function catchUpNotifications() {
 		void reload();
 		return;
 	}
-	if (paginator.items.value.length === 0) return;
+	if (paginator.hasEmptyCatchUpGap() || paginator.items.value.length === 0) {
+		if (!paginator.hasEmptyCatchUpGap() && paginator.queuedAheadItemsCount.value === 0) return;
+		const before = snapshotNotificationCountAndHead();
+		void paginator.softReload({ preserveLiveItems: true }).then((ok) => {
+			if (ok && !isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
+				recordFetchedNewNotificationsIfChanged(before);
+				persistWidgetSnapshot();
+				acknowledgeVisibleNotifications({ syncServer: true });
+			}
+		});
+		return;
+	}
+	const before = snapshotNotificationCountAndHead();
 	void paginator.fetchNewer({
 		catchUp: true,
-		toQueue: () => !isTop(),
-		trim: isTop(),
+		toQueue: () => !isActivelyAtTop(),
+		trim: isActivelyAtTop(),
 	}).then(() => {
 		if (!isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
+			recordFetchedNewNotificationsIfChanged(before);
 			persistWidgetSnapshot();
+			acknowledgeVisibleNotifications({ syncServer: true });
 		}
 	});
 }
@@ -337,7 +431,7 @@ let scrollContainer: HTMLElement | null = null;
 
 function onScrollContainerScroll() {
 	if (paginator.queuedAheadItemsCount.value === 0 && !hasNotificationOverflowGap) return;
-	if (isTop()) {
+	if (isActivelyAtTop()) {
 		paginator.releaseQueue();
 		if (hasNotificationOverflowGap && !isPausingUpdate) {
 			hasNotificationOverflowGap = false;
@@ -383,13 +477,19 @@ watch(visibility, () => {
 		isPausingUpdate = false;
 		const allowHiddenRecovery = pendingRecoveryWhileHidden;
 		pendingRecoveryWhileHidden = false;
-		if (isTop()) {
+		if (isDeactivated || pageScrollRestoring?.value) {
+			if (allowHiddenRecovery) {
+				pendingCatchUpOnActivate = true;
+			}
+			return;
+		}
+		if (isActivelyAtTop()) {
 			const hadOverflowGap = hasNotificationOverflowGap;
 			releaseQueue();
-			if (allowHiddenRecovery && !hadOverflowGap) {
+			if ((allowHiddenRecovery || (paginator.hasPendingCatchUpGap() && paginator.syncError.value == null)) && !hadOverflowGap) {
 				catchUpNotifications();
 			}
-		} else if ((hasNotificationOverflowGap && paginator.syncError.value == null) || allowHiddenRecovery) {
+		} else if (((hasNotificationOverflowGap || paginator.hasPendingCatchUpGap()) && paginator.syncError.value == null) || allowHiddenRecovery) {
 			hasNotificationOverflowGap = false;
 			catchUpNotifications();
 		}
@@ -400,11 +500,13 @@ watch(visibility, () => {
 function flushNotifications() {
 	cancelNotificationSchedule();
 	if (pendingNotifications.size === 0) return;
+	const preFlushCursor = paginator.getNewestCursorId();
 	const { items: batch, overflowed } = pendingNotifications.flush();
 	if (overflowed) {
+		paginator.markCatchUpGap(preFlushCursor);
 		hasNotificationOverflowGap = true;
 	}
-	if (isTop() && !isPausingUpdate) {
+	if (isActivelyAtTop() && !isPausingUpdate) {
 		paginator.unshiftItems(batch.length === 1 ? batch : [...batch].reverse());
 		persistWidgetSnapshot();
 		if (hasNotificationOverflowGap) {
@@ -413,6 +515,7 @@ function flushNotifications() {
 		}
 	} else {
 		if (paginator.queuedAheadItemsCount.value + batch.length > 100) {
+			paginator.markCatchUpGap(preFlushCursor);
 			hasNotificationOverflowGap = true;
 		}
 		for (let i = 0; i < batch.length; i++) {
@@ -435,15 +538,8 @@ function onNotification(notification: Misskey.entities.Notification) {
 	const hasTypeFilter = (props.excludeTypes?.length ?? 0) > 0;
 	const isMuted = hasTypeFilter ? props.excludeTypes!.includes(notification.type as typeof notificationTypes[number]) : false;
 	if (!hasTypeFilter && !isMuted) {
-		if (hasAuthoritativeSync.value && isTimelineActivelyVisible()) {
-			hasUnacknowledgedStreamNotification = false;
-			if (store.s.realtimeMode) {
-				useStream().send('readNotification');
-			}
-			clearUnreadNotifications();
-		} else {
-			hasUnacknowledgedStreamNotification = true;
-		}
+		hasUnacknowledgedStreamNotification = true;
+		acknowledgeVisibleNotifications({ syncServer: true });
 	}
 
 	if (!isMuted) {
@@ -472,6 +568,7 @@ function refreshNotifications() {
 	if (paginator.items.value.length > 0 && !paginator.error.value) {
 		const syncScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
 		activeSnapshotScope = syncScope;
+		const before = snapshotNotificationCountAndHead();
 		return paginator.softReload({
 			preserveLiveItems: true,
 			onAuthError: () => {
@@ -481,6 +578,7 @@ function refreshNotifications() {
 			},
 		}).then((ok) => {
 			if (ok && !isUnmounted && !paginator.error.value) {
+				recordFetchedNewNotificationsIfChanged(before);
 				persistWidgetSnapshot();
 				acknowledgeVisibleNotifications({ syncServer: true });
 			}
@@ -502,9 +600,11 @@ function reload() {
 		? captureTimelineSnapshotScope(host, $i.id)
 		: null;
 	activeSnapshotScope = reqScope;
+	const before = snapshotNotificationCountAndHead();
 	return paginator.reload().then(() => {
 		if (isUnmounted || paginator.error.value) return;
 		if (props.deferBoot && (!reqScope || reqScope !== activeSnapshotScope || !isTimelineSnapshotScopeCurrent(reqScope, isSigningOut))) return;
+		recordFetchedNewNotificationsIfChanged(before);
 		hasAuthoritativeSync.value = true;
 		persistWidgetSnapshot();
 		acknowledgeVisibleNotifications({ syncServer: true });
@@ -518,6 +618,7 @@ function performDeferredInitialSync(options?: { silent?: boolean }): Promise<voi
 	const run = (async () => {
 		const syncScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
 		activeSnapshotScope = syncScope;
+		const before = snapshotNotificationCountAndHead();
 		if (paginator.items.value.length > 0) {
 			const ok = await paginator.softReload({
 				silent,
@@ -529,6 +630,7 @@ function performDeferredInitialSync(options?: { silent?: boolean }): Promise<voi
 				},
 			});
 			if (ok && !isUnmounted && !isDeactivated && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
+				recordFetchedNewNotificationsIfChanged(before);
 				hasAuthoritativeSync.value = true;
 				persistWidgetSnapshot();
 				acknowledgeVisibleNotifications({ syncServer: true });
@@ -537,6 +639,7 @@ function performDeferredInitialSync(options?: { silent?: boolean }): Promise<voi
 		}
 		await paginator.init({ silent, preserveLiveItems: true });
 		if (!isUnmounted && !isDeactivated && !paginator.error.value && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
+			recordFetchedNewNotificationsIfChanged(before);
 			hasAuthoritativeSync.value = true;
 			persistWidgetSnapshot();
 			acknowledgeVisibleNotifications({ syncServer: true });
@@ -586,6 +689,7 @@ onMounted(() => {
 			cancelNotificationSchedule();
 			pendingNotifications.clear();
 			hasNotificationOverflowGap = false;
+			lastAcknowledgedStateKey = null;
 			hasAuthoritativeSync.value = false;
 			paginator.clear?.();
 			activeSnapshotScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
@@ -616,13 +720,25 @@ onMounted(() => {
 		connection.on('notificationFlushed', reload);
 
 		let wasDisconnected = false;
+		let disconnectCursor: string | null = null;
 		let hiddenAt = 0;
+		let hiddenCursor: string | null = null;
 		const onDisconnected = () => {
+			if (!wasDisconnected) {
+				disconnectCursor = paginator.getNewestCursorId();
+			}
 			wasDisconnected = true;
 		};
 		const onConnected = () => {
 			if (!wasDisconnected) return;
 			wasDisconnected = false;
+			const gapCursor = disconnectCursor;
+			disconnectCursor = null;
+			paginator.markCatchUpGap(gapCursor);
+			if (isDeactivated) {
+				pendingCatchUpOnActivate = true;
+				return;
+			}
 			if (window.document.visibilityState !== 'visible') {
 				pendingRecoveryWhileHidden = true;
 				return;
@@ -633,16 +749,30 @@ onMounted(() => {
 		const onVisibilityChange = () => {
 			if (window.document.visibilityState === 'hidden') {
 				hiddenAt = Date.now();
+				hiddenCursor = paginator.getNewestCursorId();
 			} else if (!pendingRecoveryWhileHidden && hiddenAt > 0 && Date.now() - hiddenAt >= 30_000 && paginator.syncError.value == null) {
 				hiddenAt = 0;
+				const gapCursor = hiddenCursor;
+				hiddenCursor = null;
+				paginator.markCatchUpGap(gapCursor);
+				if (isDeactivated) {
+					pendingCatchUpOnActivate = true;
+					return;
+				}
 				hasNotificationOverflowGap = false;
 				catchUpNotifications();
 			} else {
 				hiddenAt = 0;
+				hiddenCursor = null;
 			}
 		};
 		const onOnline = () => {
 			if (paginator.syncError.value == null) return;
+			if (isDeactivated) {
+				pendingOnlineRetryOnActivate = true;
+				pendingCatchUpOnActivate = true;
+				return;
+			}
 			if (window.document.visibilityState !== 'visible') {
 				pendingRecoveryWhileHidden = true;
 				return;
@@ -667,6 +797,11 @@ onMounted(() => {
 	} else {
 		const onOnline = () => {
 			if (paginator.syncError.value == null) return;
+			if (isDeactivated) {
+				pendingOnlineRetryOnActivate = true;
+				pendingCatchUpOnActivate = true;
+				return;
+			}
 			if (window.document.visibilityState !== 'visible') {
 				pendingRecoveryWhileHidden = true;
 				return;
@@ -681,31 +816,48 @@ onMounted(() => {
 	}
 });
 
-onActivated(() => {
-	isDeactivated = false;
-	if (isTop() && paginator.queuedAheadItemsCount.value > 0) {
+function settleActivatedNotifications() {
+	if (isDeactivated || isUnmounted || pageScrollRestoring?.value) return;
+	if (isActivelyAtTop() && paginator.queuedAheadItemsCount.value > 0) {
 		paginator.releaseQueue();
 	}
 	const needsSync = Boolean(
-		hasNotificationOverflowGap
+		pendingCatchUpOnActivate
+		|| hasNotificationOverflowGap
+		|| paginator.hasPendingCatchUpGap()
 		|| hasUnacknowledgedStreamNotification
 		|| $i?.hasUnreadNotification
 		|| ($i?.unreadNotificationsCount ?? 0) > 0,
 	);
-	if (needsSync && !paginator.fetching.value && !paginator.refreshing.value && paginator.syncError.value == null) {
+	const allowSync = pendingOnlineRetryOnActivate || paginator.syncError.value == null;
+	if (needsSync && !paginator.fetching.value && !paginator.refreshing.value && allowSync) {
+		pendingOnlineRetryOnActivate = false;
+		pendingCatchUpOnActivate = false;
 		hasNotificationOverflowGap = false;
 		if (!hasAuthoritativeSync.value) {
 			if (!bootWaitPending && !waitingVisibleOnResize) {
 				void performDeferredInitialSync();
 			}
-		} else if (paginator.items.value.length > 0) {
+		} else if (!paginator.hasEmptyCatchUpGap() && paginator.items.value.length > 0) {
+			const before = snapshotNotificationCountAndHead();
 			void paginator.fetchNewer({
 				catchUp: true,
-				toQueue: () => !isTop(),
-				trim: isTop(),
+				toQueue: () => !isActivelyAtTop(),
+				trim: isActivelyAtTop(),
 			}).then(() => {
-				if (!isUnmounted && !paginator.error.value) {
+				if (!isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
+					recordFetchedNewNotificationsIfChanged(before);
 					persistWidgetSnapshot();
+					acknowledgeVisibleNotifications({ syncServer: true });
+				}
+			});
+		} else if (paginator.hasEmptyCatchUpGap()) {
+			const before = snapshotNotificationCountAndHead();
+			void paginator.softReload({ preserveLiveItems: true }).then((ok) => {
+				if (ok && !isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
+					recordFetchedNewNotificationsIfChanged(before);
+					persistWidgetSnapshot();
+					acknowledgeVisibleNotifications({ syncServer: true });
 				}
 			});
 		} else {
@@ -715,6 +867,19 @@ onActivated(() => {
 	void nextTick(() => {
 		acknowledgeVisibleNotifications({ syncServer: true });
 	});
+}
+
+if (pageScrollRestoring != null) {
+	watch(pageScrollRestoring, (restoring) => {
+		if (!restoring) {
+			settleActivatedNotifications();
+		}
+	});
+}
+
+onActivated(() => {
+	isDeactivated = false;
+	settleActivatedNotifications();
 });
 
 onDeactivated(() => {
@@ -741,6 +906,7 @@ onUnmounted(() => {
 
 defineExpose({
 	reload,
+	refreshNotifications,
 });
 </script>
 

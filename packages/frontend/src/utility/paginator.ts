@@ -261,6 +261,10 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	restoreHistorySnapshot?(snapshot: ClassicHistoryPaginatorSnapshot): boolean;
 	resetForFreshHistoryEntry?(): Promise<void>;
 	hasStagedGapPage?(): boolean;
+	getNewestCursorId?(): string | null;
+	markCatchUpGap?(sinceId?: string | null): void;
+	hasPendingCatchUpGap?(): boolean;
+	hasEmptyCatchUpGap?(): boolean;
 	claimBootPrefetchCatchUp?(): { kind: 'since'; sinceId: string } | { kind: 'empty' } | null;
 	hydrateFromSnapshot?(notes: _T[], options: { canFetchOlder: boolean; rawOldestCursor: string | null; syncError?: ApiSyncErrorKind | null }): void;
 	catchUpFromSnapshot?(options: {
@@ -325,6 +329,8 @@ export class Paginator<
 	private requestGeneration = 0;
 	private cursorCore = new CursorWindowCore();
 	private retrySinceId: string | undefined;
+	private retryFromEmpty = false;
+	private catchUpGapEpoch = 0;
 	private requestController = new AbortController();
 	private fetchNewerPromise: Promise<void> | null = null;
 	private disposed = false;
@@ -651,6 +657,32 @@ export class Paginator<
 		return newest;
 	}
 
+	public getNewestCursorId(): string | null {
+		return this.getNewestId() ?? null;
+	}
+
+	public markCatchUpGap(sinceId?: string | null): void {
+		this.catchUpGapEpoch += 1;
+		const candidate = sinceId !== undefined ? sinceId : (this.getNewestId() ?? null);
+		if (candidate == null) {
+			if (this.retrySinceId == null) {
+				this.retryFromEmpty = true;
+			}
+			return;
+		}
+		if (!this.retryFromEmpty && (this.retrySinceId == null || candidate < this.retrySinceId)) {
+			this.retrySinceId = candidate;
+		}
+	}
+
+	public hasPendingCatchUpGap(): boolean {
+		return this.retrySinceId !== undefined || this.retryFromEmpty;
+	}
+
+	public hasEmptyCatchUpGap(): boolean {
+		return this.retryFromEmpty;
+	}
+
 	private getOldestId(): string | null | undefined {
 		const source = this.items.value;
 		const rawOldest = this.cursorCore.oldestFetchedCursor;
@@ -710,12 +742,14 @@ export class Paginator<
 		const earlyLive = options?.preserveLiveItems
 			? [...this.items.value, ...this.aheadQueue]
 			: [];
+		const hadEmptyGap = Boolean(options?.preserveLiveItems && this.retryFromEmpty);
 		this.clearPrefetchedOlder();
 		this.stagedGapPage = null;
 		this.onStagedGapReleased = null;
 		this.hydratedCeilingId = null;
 		this.hydratedIds = null;
 		this.retrySinceId = undefined;
+		this.retryFromEmpty = false;
 		this.consumedBootPrefetchNewestId = null;
 		this.consumedEmptyBootPrefetch = false;
 		const generation = ++this.requestGeneration;
@@ -776,6 +810,9 @@ export class Paginator<
 		if (generation !== this.requestGeneration) return;
 
 		if (apiRes == null) {
+			if (hadEmptyGap) {
+				this.retryFromEmpty = true;
+			}
 			this.error.value = true;
 			this.fetching.value = false;
 			return;
@@ -858,10 +895,13 @@ export class Paginator<
 		}
 
 		const staleSnapshotIds = new Set(this.hydratedIds ?? []);
+		const hadRetrySinceId = this.retrySinceId;
+		const hadEmptyGap = this.retryFromEmpty;
 		this.clearPrefetchedOlder();
 		this.stagedGapPage = null;
 		this.onStagedGapReleased = null;
 		this.retrySinceId = undefined;
+		this.retryFromEmpty = false;
 		const generation = ++this.requestGeneration;
 		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
@@ -897,6 +937,11 @@ export class Paginator<
 		if (generation !== this.requestGeneration) return false;
 
 		if (apiRes == null) {
+			if (hadEmptyGap) {
+				this.retryFromEmpty = true;
+			} else if (hadRetrySinceId !== undefined && this.retrySinceId === undefined) {
+				this.retrySinceId = hadRetrySinceId;
+			}
 			this.refreshing.value = false;
 			return false;
 		}
@@ -1121,6 +1166,7 @@ export class Paginator<
 		this.hydratedCeilingId = null;
 		this.hydratedIds = null;
 		this.retrySinceId = undefined;
+		this.retryFromEmpty = false;
 		this.items.value = [];
 		this.itemIds.clear();
 		this.aheadQueue = [];
@@ -1150,6 +1196,7 @@ export class Paginator<
 		const isDirectional = Boolean(options.directional);
 		const start = this.retrySinceId ?? this.getNewestId();
 		let sinceId = start;
+		const requestGapEpoch = this.catchUpGapEpoch;
 		const apiRes: T[] = [];
 
 		for (let page = 0; ; page++) {
@@ -1202,7 +1249,10 @@ export class Paginator<
 				sinceId = next;
 			}
 		}
-		this.retrySinceId = undefined;
+		if (this.catchUpGapEpoch === requestGapEpoch) {
+			this.retrySinceId = undefined;
+			this.retryFromEmpty = false;
+		}
 		if (!isDirectional) {
 			this.lastErrorHttpStatus = null;
 			this.lastErrorCode = null;
@@ -1476,6 +1526,7 @@ export class Paginator<
 			this.cursorCore.bumpEpoch();
 			this.cursorCore.reset();
 			this.retrySinceId = undefined;
+			this.retryFromEmpty = false;
 			this.requestGeneration++;
 			this.requestController.abort();
 			if (!this.disposed) {
@@ -1546,6 +1597,7 @@ export class Paginator<
 			this.queuedAheadItemsCount.value = 0;
 			this.clearPrefetchedOlder();
 			this.retrySinceId = undefined;
+			this.retryFromEmpty = false;
 			this.requestGeneration++;
 			this.cursorCore.bumpEpoch();
 			this.cursorCore.reset();
@@ -1758,6 +1810,7 @@ export class Paginator<
 		this.hydratedCeilingId = null;
 		this.hydratedIds = null;
 		this.retrySinceId = undefined;
+		this.retryFromEmpty = false;
 		this.requestGeneration++;
 		this.cursorCore.bumpEpoch();
 		this.requestController.abort();

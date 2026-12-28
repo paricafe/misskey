@@ -374,8 +374,7 @@ describe('PakkiNotificationsPage', () => {
 		);
 		expect(tabButtons.map((b) => b.textContent?.trim())).toEqual(['All', 'Mentions', 'Direct notes']);
 
-		// Initial load used i/notifications-grouped with limit 20 and excludeDirectMessages
-		expect(request).toHaveBeenCalledWith('i/notifications-grouped', { limit: 20, excludeDirectMessages: true }, expect.anything());
+		expect(request).toHaveBeenCalledWith('i/notifications-grouped', { limit: 20, excludeDirectMessages: true, markAsRead: false }, expect.anything());
 
 		// Header actions visible on 'all' tab
 		const filterBtn = container.querySelector('button[aria-label="Filter"]') as HTMLButtonElement | null;
@@ -554,7 +553,6 @@ describe('PakkiNotificationsPage', () => {
 		expect(channels).toHaveLength(1);
 		expect(channels[0]!.channel).toBe('main');
 
-		// Muted notification ('login') is NOT prepended, still marks readNotification when visible
 		act(() => {
 			channels[0]!.emit('notification', {
 				id: 'n-muted',
@@ -562,7 +560,7 @@ describe('PakkiNotificationsPage', () => {
 				type: 'login',
 			} satisfies Misskey.entities.Notification);
 		});
-		expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		expect(sendStream).not.toHaveBeenCalled();
 		expect(container.querySelector('[data-pakki-notification="n-muted"]')).toBeNull();
 
 		// Non-muted notification is prepended
@@ -709,6 +707,180 @@ describe('PakkiNotificationsPage', () => {
 		await flushMicrotasks();
 		expect(window.document.body.textContent).toContain('Failed mark read');
 		failMarkRead = false;
+	});
+
+	it('defers readNotification while hidden and suppresses automatic server read ack when type filter is active', async () => {
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+		const { request, sendStream } = makeApiRuntime(async () => [{
+			id: 'ack-1',
+			createdAt: '2026-03-15T10:00:00.000Z',
+			type: 'reaction',
+			reaction: '👍',
+			userId: 'u1',
+			user: makeUserLite(),
+			note: makeNote({ id: 'ack-note-1' }),
+		}]);
+
+		mount(withProviders(createElement(PakkiNotificationsPage, { query: '?tab=all&type=reaction' }), { bridge }));
+		await flushMicrotasks();
+
+		expect(request).toHaveBeenCalledWith(
+			'i/notifications-grouped',
+			expect.objectContaining({ markAsRead: false, excludeTypes: expect.any(Array) }),
+			expect.anything(),
+		);
+		expect(sendStream).not.toHaveBeenCalled();
+
+		const origDesc = Object.getOwnPropertyDescriptor(window.document, 'visibilityState');
+		try {
+			Object.defineProperty(window.document, 'visibilityState', {
+				configurable: true,
+				get: () => 'hidden',
+			});
+			const { bridge: hiddenBridge } = makeTestBridge({ realtimeMode: true });
+			const hiddenApi = makeApiRuntime(async () => [{
+				id: 'ack-2',
+				createdAt: '2026-03-15T10:00:00.000Z',
+				type: 'follow',
+				userId: 'u1',
+				user: makeUserLite(),
+			}]);
+
+			mount(withProviders(createElement(PakkiNotificationsPage), { bridge: hiddenBridge }));
+			await flushMicrotasks();
+			expect(hiddenApi.sendStream).not.toHaveBeenCalled();
+
+			act(() => {
+				hiddenApi.channels[0]!.emit('notification', {
+					id: 'ack-3',
+					createdAt: '2026-03-15T10:05:00.000Z',
+					type: 'follow',
+					userId: 'u1',
+					user: makeUserLite(),
+				} satisfies Misskey.entities.Notification);
+			});
+			expect(hiddenApi.sendStream).not.toHaveBeenCalled();
+
+			Object.defineProperty(window.document, 'visibilityState', {
+				configurable: true,
+				get: () => 'visible',
+			});
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			expect(hiddenApi.sendStream).toHaveBeenCalledWith('readNotification', undefined);
+
+			const unfilteredGate = Promise.withResolvers<Misskey.entities.Notification[]>();
+			let filterClearPhase = 0;
+			const clearFilterApi = makeApiRuntime(async (_ep, params) => {
+				filterClearPhase += 1;
+				if (Array.isArray(params?.excludeTypes)) {
+					return [{
+						id: 'flt-1',
+						createdAt: '2026-03-15T10:00:00.000Z',
+						type: 'reaction',
+						reaction: '👍',
+						userId: 'u1',
+						user: makeUserLite(),
+						note: makeNote({ id: 'flt-note' }),
+					}];
+				}
+				return await unfilteredGate.promise;
+			});
+			const { bridge: clearFilterBridge } = makeTestBridge({ realtimeMode: true });
+			const clearFilterEl = mount(withProviders(createElement(PakkiNotificationsPage, { query: '?tab=all&type=reaction' }), { bridge: clearFilterBridge }));
+			await flushMicrotasks();
+			expect(filterClearPhase).toBe(1);
+			expect(clearFilterApi.sendStream).not.toHaveBeenCalled();
+
+			act(() => {
+				(clearFilterEl.querySelector('button[aria-label="Filter"]') as HTMLButtonElement).click();
+			});
+			const clearBtn = Array.from(window.document.body.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent?.trim() === 'Clear') as HTMLButtonElement;
+			act(() => {
+				clearBtn.click();
+			});
+			await flushMicrotasks();
+			expect(clearFilterApi.sendStream).not.toHaveBeenCalled();
+
+			await act(async () => {
+				unfilteredGate.resolve([{
+					id: 'flt-2',
+					createdAt: '2026-03-15T10:01:00.000Z',
+					type: 'follow',
+					userId: 'u1',
+					user: makeUserLite(),
+				}]);
+			});
+			await flushMicrotasks();
+			expect(clearFilterApi.sendStream).toHaveBeenCalledWith('readNotification', undefined);
+
+			const errBridge = makeTestBridge({
+				realtimeMode: true,
+				user: {
+					...makeSnapshot().user!,
+					hasUnreadNotification: true,
+					unreadNotificationsCount: 3,
+				},
+			});
+			const errApi = makeApiRuntime(async () => {
+				throw new Error('server down');
+			});
+			mount(withProviders(createElement(PakkiNotificationsPage), { bridge: errBridge.bridge }));
+			await flushMicrotasks();
+			expect(errApi.sendStream).not.toHaveBeenCalled();
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			act(() => { window.document.dispatchEvent(new window.Event('visibilitychange')); });
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => { window.document.dispatchEvent(new window.Event('visibilitychange')); });
+			expect(errApi.sendStream).not.toHaveBeenCalled();
+
+			vi.useFakeTimers();
+			let failMarkReadPost = true;
+			let pollCount = 0;
+			const pollApi = makeApiRuntime(async (ep, params) => {
+				if (ep === 'notifications/mark-all-as-read') {
+					if (failMarkReadPost) throw new Error('temp 503');
+					return undefined;
+				}
+				if (params?.sinceId) {
+					pollCount += 1;
+					return [];
+				}
+				return [{
+					id: 'poll-1',
+					createdAt: '2026-03-15T10:00:00.000Z',
+					type: 'follow',
+					userId: 'u1',
+					user: makeUserLite(),
+				}];
+			});
+			const pollBridge = makeTestBridge({ realtimeMode: false, pollingInterval: 3 });
+			mount(withProviders(createElement(PakkiNotificationsPage), { bridge: pollBridge.bridge }));
+			await flushMicrotasks();
+			expect(pollApi.request.mock.calls.filter(c => c[0] === 'notifications/mark-all-as-read')).toHaveLength(1);
+
+			failMarkReadPost = false;
+			await act(async () => {
+				vi.advanceTimersByTime(10_500);
+			});
+			await flushMicrotasks();
+			expect(pollCount).toBe(1);
+			expect(pollApi.request.mock.calls.filter(c => c[0] === 'notifications/mark-all-as-read')).toHaveLength(2);
+
+			await act(async () => {
+				vi.advanceTimersByTime(10_500);
+			});
+			await flushMicrotasks();
+			expect(pollCount).toBe(2);
+			expect(pollApi.request.mock.calls.filter(c => c[0] === 'notifications/mark-all-as-read')).toHaveLength(2);
+		} finally {
+			if (origDesc) {
+				Object.defineProperty(window.document, 'visibilityState', origDesc);
+			} else {
+				delete (window.document as { visibilityState?: unknown }).visibilityState;
+			}
+		}
 	});
 
 	it('triggers infinite scroll via IntersectionObserver and pull-to-refresh on notifications timeline', async () => {
@@ -1420,6 +1592,71 @@ describe('PakkiNotificationItem', () => {
 				expect.anything(),
 			);
 			expect(container.querySelector('[data-pakki-notification="n-131"]')).not.toBeNull();
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		} finally {
+			warnSpy.mockRestore();
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevState, '');
+		}
+	});
+
+	it('acknowledges server read state when same-page manual retry succeeds after failed history resume catch-up', async () => {
+		const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const prevState = window.history.state;
+		clearPakkiPaginatorHistoryCache();
+
+		let failCatchUp = false;
+		const { sendStream } = makeApiRuntime(async (_ep, params) => {
+			if (params?.sinceId === 'n-300') {
+				if (failCatchUp) throw new Error('network down');
+				return [{
+					id: 'n-301',
+					createdAt: '2026-03-16T12:01:00.000Z',
+					type: 'test',
+				}];
+			}
+			return [{
+				id: 'n-300',
+				createdAt: '2026-03-16T12:00:00.000Z',
+				type: 'test',
+			}];
+		});
+
+		const histKey = '/my/notifications#hist-manual-retry';
+		window.history.replaceState({ pakkiKey: histKey, pakkiNavIdx: 1 }, '');
+		const { bridge } = makeTestBridge({ realtimeMode: true, enablePullToRefresh: false });
+
+		try {
+			const container = mount(withProviders(createElement(PakkiStreamingNotificationsTimeline), { bridge }));
+			const root = roots.at(-1)!;
+			await flushMicrotasks();
+
+			act(() => {
+				window.dispatchEvent(new window.Event('pakki:before-history-save'));
+				window.history.replaceState({ pakkiKey: '/notes/n-away#2', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'away'));
+			});
+
+			failCatchUp = true;
+			sendStream.mockClear();
+			act(() => {
+				window.history.replaceState({ pakkiKey: histKey, pakkiNavIdx: 1 }, '');
+				root.render(withProviders(createElement(PakkiStreamingNotificationsTimeline), { bridge }));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+			expect(sendStream).not.toHaveBeenCalled();
+
+			const retryBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Retry');
+			expect(retryBtn).toBeDefined();
+			failCatchUp = false;
+			await act(async () => {
+				retryBtn!.click();
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+			expect(container.querySelector('[data-pakki-notification="n-301"]')).not.toBeNull();
 			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
 		} finally {
 			warnSpy.mockRestore();

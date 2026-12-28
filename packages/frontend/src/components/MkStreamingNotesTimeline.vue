@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkError v-else-if="paginator.error.value" @retry="retryTimelineSync()"/>
 
-	<div v-else-if="virtualItems.length === 0 && (backingItemCount === 0 || !paginator.canFetchOlder.value)" key="_empty_">
+	<div v-else-if="virtualItems.length === 0 && (backingItemCount === 0 || !paginator.canFetchOlder.value)" key="_empty_" ref="emptyEl">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
 	</div>
 
@@ -420,9 +420,11 @@ const SCROLL_TO_TOP_ARRIVAL_PX = 1;
 const SCROLL_TO_TOP_FALLBACK_MS = 1200;
 
 const rootEl = useTemplateRef('rootEl');
+const emptyEl = useTemplateRef('emptyEl');
 const tailEl = useTemplateRef('tailEl');
 const virtualListRef = useTemplateRef('virtualListRef');
 const injectedStickyTop = inject(DI.currentStickyTop, null);
+const pageScrollRestoring = inject(DI.pageScrollRestoring, null);
 const isScrollingToTop = ref(false);
 const showNewButton = computed(() => paginator.queuedAheadItemsCount.value > 0 && !isScrollingToTop.value);
 let scrollContainer: HTMLElement | null = null;
@@ -521,8 +523,22 @@ function isTop(): boolean {
 	return rootRect.top >= visibleTop - TOP_TOLERANCE_PX;
 }
 
+function isActivelyAtTop(): boolean {
+	if (isViewDeactivated.value || !props.active || props.restoringScroll || pageScrollRestoring?.value) {
+		return false;
+	}
+	const hostEl = rootEl.value ?? emptyEl.value;
+	if (hostEl == null || !hostEl.isConnected) {
+		return false;
+	}
+	if (rootEl.value == null) {
+		return true;
+	}
+	return isTop();
+}
+
 function syncScrollTopState() {
-	if (isViewDeactivated.value || props.restoringScroll || isScrollingToTop.value) return;
+	if (isViewDeactivated.value || props.restoringScroll || pageScrollRestoring?.value || isScrollingToTop.value) return;
 	const topNow = isTop();
 	if (props.cacheEntry) {
 		props.cacheEntry.isAtTop.value = topNow;
@@ -581,6 +597,15 @@ watch(() => props.restoringScroll, (restoring) => {
 	}
 });
 
+if (pageScrollRestoring != null) {
+	watch(pageScrollRestoring, (restoring) => {
+		if (!restoring) {
+			syncScrollTopState();
+			onStandaloneActivated?.();
+		}
+	});
+}
+
 watch(() => props.active, (isActiveNow) => {
 	if (!isActiveNow) {
 		cancelScrollToTop(false);
@@ -606,6 +631,7 @@ let prependHiddenTimer: number | null = null;
 let hasStreamOverflowGap = false;
 let flushPendingPrependsNow: (() => void) | null = null;
 let onStandaloneQueueReleased: (() => void) | null = null;
+let onStandaloneActivated: (() => void) | null = null;
 let disconnectLegacyChannel: (() => void) | null = null;
 
 function cancelPendingPrependSchedule() {
@@ -634,8 +660,8 @@ if (hasCacheEntry) {
 		} else {
 			void paginator.fetchNewer({
 				catchUp: true,
-				toQueue: () => !isTop() || isPausingUpdate,
-				trim: true,
+				toQueue: () => !isActivelyAtTop() || isPausingUpdate,
+				trim: isActivelyAtTop(),
 			});
 		}
 	};
@@ -659,20 +685,55 @@ if (hasCacheEntry) {
 	const visibility = useDocumentVisibility();
 	let isPausingUpdate = false;
 	let hiddenSinceAt = 0;
+	let hiddenSinceCursor: string | null = null;
 	let pendingStandaloneRecoveryWhileHidden = false;
+	let pendingStandaloneCatchUpOnActivate = false;
+	let pendingStandaloneOnlineRetryOnActivate = false;
 
 	const catchUpStandaloneTimeline = () => {
-		if (paginator.fetching.value) return;
+		if (isViewDeactivated.value || pageScrollRestoring?.value) {
+			pendingStandaloneCatchUpOnActivate = true;
+			return;
+		}
+		if (paginator.fetching.value || paginator.refreshing.value) return;
 		if (paginator.error.value && paginator.items.value.length === 0) {
 			void paginator.init();
 			return;
 		}
-		if (paginator.items.value.length === 0) return;
+		if (paginator.hasEmptyCatchUpGap?.() || paginator.items.value.length === 0) {
+			if (!paginator.hasEmptyCatchUpGap?.() && paginator.queuedAheadItemsCount.value === 0) return;
+			void paginator.softReload({ preserveLiveItems: true });
+			return;
+		}
 		void paginator.fetchNewer({
 			catchUp: true,
-			toQueue: () => !isTop() || isPausingUpdate,
-			trim: true,
+			toQueue: () => !isActivelyAtTop() || isPausingUpdate,
+			trim: isActivelyAtTop(),
 		});
+	};
+
+	watch([paginator.fetching, paginator.refreshing, paginator.fetchingNewer], ([fetching, refreshing, fetchingNewer]) => {
+		if (fetching || refreshing || fetchingNewer || paginator.error.value) return;
+		if (!paginator.hasPendingCatchUpGap?.() || paginator.syncError?.value != null) return;
+		if (isViewDeactivated.value || pageScrollRestoring?.value) {
+			pendingStandaloneCatchUpOnActivate = true;
+			return;
+		}
+		if (window.document.visibilityState !== 'visible') {
+			pendingStandaloneRecoveryWhileHidden = true;
+			return;
+		}
+		catchUpStandaloneTimeline();
+	}, { flush: 'post' });
+
+	onStandaloneActivated = () => {
+		if (isViewDeactivated.value || pageScrollRestoring?.value) return;
+		syncScrollTopState();
+		if ((pendingStandaloneCatchUpOnActivate || Boolean(paginator.hasPendingCatchUpGap?.())) && (pendingStandaloneOnlineRetryOnActivate || paginator.syncError?.value == null)) {
+			pendingStandaloneOnlineRetryOnActivate = false;
+			pendingStandaloneCatchUpOnActivate = false;
+			catchUpStandaloneTimeline();
+		}
 	};
 
 	onStandaloneQueueReleased = () => {
@@ -685,17 +746,30 @@ if (hasCacheEntry) {
 		if (visibility.value === 'hidden') {
 			isPausingUpdate = true;
 			hiddenSinceAt = Date.now();
+			hiddenSinceCursor = paginator.getNewestCursorId?.() ?? null;
 		} else {
 			const wasStaleHidden = hiddenSinceAt > 0 && Date.now() - hiddenSinceAt >= 30_000;
+			const staleHiddenCursor = hiddenSinceCursor;
 			hiddenSinceAt = 0;
+			hiddenSinceCursor = null;
+			if (wasStaleHidden) {
+				paginator.markCatchUpGap?.(staleHiddenCursor);
+			}
 			flushPendingPrependsNow?.();
 			isPausingUpdate = false;
-			if (isTop() && paginator.queuedAheadItemsCount.value > 0) {
-				paginator.releaseQueue();
-			}
 			const allowRecovery = pendingStandaloneRecoveryWhileHidden;
 			pendingStandaloneRecoveryWhileHidden = false;
-			if (((wasStaleHidden || hasStreamOverflowGap) && paginator.syncError?.value == null) || allowRecovery) {
+			if (isViewDeactivated.value || pageScrollRestoring?.value) {
+				if (wasStaleHidden || hasStreamOverflowGap || allowRecovery) {
+					hasStreamOverflowGap = false;
+					pendingStandaloneCatchUpOnActivate = true;
+				}
+				return;
+			}
+			if (isActivelyAtTop() && paginator.queuedAheadItemsCount.value > 0) {
+				paginator.releaseQueue();
+			}
+			if (((wasStaleHidden || hasStreamOverflowGap || Boolean(paginator.hasPendingCatchUpGap?.())) && paginator.syncError?.value == null) || allowRecovery) {
 				hasStreamOverflowGap = false;
 				catchUpStandaloneTimeline();
 			}
@@ -711,10 +785,11 @@ if (hasCacheEntry) {
 
 	if (!store.s.realtimeMode) {
 		useInterval(async () => {
+			if (isViewDeactivated.value) return;
 			paginator.fetchNewer({
 				silent: paginator.syncError?.value != null,
-				toQueue: () => !isTop() || isPausingUpdate,
-				trim: true,
+				toQueue: () => !isActivelyAtTop() || isPausingUpdate,
+				trim: isActivelyAtTop(),
 			});
 		}, POLLING_INTERVAL, {
 			immediate: false,
@@ -722,9 +797,13 @@ if (hasCacheEntry) {
 		});
 
 		useGlobalEvent('notePosted', () => {
+			if (isViewDeactivated.value) {
+				pendingStandaloneCatchUpOnActivate = true;
+				return;
+			}
 			paginator.fetchNewer({
-				toQueue: () => !isTop() || isPausingUpdate,
-				trim: true,
+				toQueue: () => !isActivelyAtTop() || isPausingUpdate,
+				trim: isActivelyAtTop(),
 			});
 		});
 	}
@@ -778,12 +857,14 @@ if (hasCacheEntry) {
 	const flushPendingPrepends = () => {
 		cancelPendingPrependSchedule();
 		if (pendingPrependNotes.size === 0) return;
+		const preFlushCursor = paginator.getNewestCursorId?.() ?? null;
 		const { items: batch, overflowed } = pendingPrependNotes.flush();
 		if (overflowed) {
+			paginator.markCatchUpGap?.(preFlushCursor);
 			hasStreamOverflowGap = true;
 		}
 
-		if (isTop() && !isPausingUpdate) {
+		if (isActivelyAtTop() && !isPausingUpdate) {
 			paginator.unshiftItems(batch.length === 1 ? batch : [...batch].reverse());
 			if (hasStreamOverflowGap) {
 				hasStreamOverflowGap = false;
@@ -791,6 +872,7 @@ if (hasCacheEntry) {
 			}
 		} else {
 			if (paginator.queuedAheadItemsCount.value + batch.length > 100) {
+				paginator.markCatchUpGap?.(preFlushCursor);
 				hasStreamOverflowGap = true;
 			}
 			for (let i = 0; i < batch.length; i++) {
@@ -799,7 +881,7 @@ if (hasCacheEntry) {
 		}
 
 		const lastNote = batch[batch.length - 1];
-		if (lastNote && !isPausingUpdate) {
+		if (lastNote && !isPausingUpdate && !isViewDeactivated.value && props.active) {
 			playNoteSound(lastNote);
 		}
 	};
@@ -908,13 +990,20 @@ if (hasCacheEntry) {
 	};
 
 	let streamWasDisconnected = false;
+	let streamDisconnectCursor: string | null = null;
 	const onStreamDisconnected = () => {
+		if (!streamWasDisconnected) {
+			streamDisconnectCursor = paginator.getNewestCursorId?.() ?? null;
+		}
 		streamWasDisconnected = true;
 	};
 	const onStreamConnected = () => {
 		maybeBridgeStandaloneBootPrefetch();
 		if (!streamWasDisconnected) return;
 		streamWasDisconnected = false;
+		const gapCursor = streamDisconnectCursor;
+		streamDisconnectCursor = null;
+		paginator.markCatchUpGap?.(gapCursor);
 		if (window.document.visibilityState !== 'visible') {
 			pendingStandaloneRecoveryWhileHidden = true;
 			return;
@@ -924,6 +1013,11 @@ if (hasCacheEntry) {
 	};
 	const onStandaloneOnline = () => {
 		if (paginator.syncError?.value == null) return;
+		if (isViewDeactivated.value || pageScrollRestoring?.value) {
+			pendingStandaloneOnlineRetryOnActivate = true;
+			pendingStandaloneCatchUpOnActivate = true;
+			return;
+		}
 		if (window.document.visibilityState !== 'visible') {
 			pendingStandaloneRecoveryWhileHidden = true;
 			return;
@@ -1109,6 +1203,7 @@ onActivated(() => {
 	if (props.cacheEntry && virtualListRef.value && props.cacheEntry.measuredHeights.size > 0) {
 		virtualListRef.value.restoreHeights(props.cacheEntry.measuredHeights);
 	}
+	onStandaloneActivated?.();
 	syncLookaheadObserver();
 });
 
@@ -1156,6 +1251,7 @@ onUnmounted(() => {
 		pendingPrependNotes.clear();
 		flushPendingPrependsNow = null;
 		onStandaloneQueueReleased = null;
+		onStandaloneActivated = null;
 	}
 });
 

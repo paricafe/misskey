@@ -1590,4 +1590,247 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 		expect(authPurged).toHaveBeenCalledWith(401);
 		entry.dispose();
 	});
+
+	test('standalone list timeline inside KeepAlive queues background notes and preserves >30 items until pageScrollRestoring settles', async () => {
+		const initial35 = Array.from({ length: 35 }, (_, idx) => makeNote(100 - idx));
+		vi.mocked(misskeyApi).mockImplementation(async (ep: string, params?: Record<string, unknown>) => {
+			if (ep === 'notes/show-partial-bulk') {
+				const ids = (params?.noteIds as string[] | undefined) ?? [];
+				return ids.map(id => ({ id, updatedAt: null, reactions: {}, reactionEmojis: {} })) as never;
+			}
+			if (params && 'untilId' in params) {
+				return initial35.slice(10) as never;
+			}
+			if (params && 'sinceId' in params) {
+				return [makeNote(205)] as never;
+			}
+			return initial35.slice(0, 10) as never;
+		});
+
+		const scrollBox = document.createElement('div');
+		scrollBox.style.overflowY = 'auto';
+		document.body.append(scrollBox);
+		Object.defineProperty(scrollBox, 'clientHeight', { value: 400, configurable: true });
+		Object.defineProperty(scrollBox, 'clientTop', { value: 0, configurable: true });
+
+		const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === scrollBox) {
+				return { x: 0, y: 0, top: 0, bottom: 400, left: 0, right: 360, width: 360, height: 400, toJSON: () => ({}) } as DOMRect;
+			}
+			if (this.hasAttribute('data-virtual-item')) {
+				return { x: 0, y: 0, top: 0, bottom: 200, left: 0, right: 360, width: 360, height: 200, toJSON: () => ({}) } as DOMRect;
+			}
+			const top = 60 - scrollBox.scrollTop;
+			return { x: 0, y: top, top: top, bottom: top + 7000, left: 0, right: 360, width: 360, height: 7000, toJSON: () => ({}) } as DOMRect;
+		});
+
+		const activePage = ref<'list' | 'home'>('list');
+		const pageScrollRestoring = ref(false);
+		const Host = defineComponent({
+			setup() {
+				provide(DI.pageScrollRestoring, pageScrollRestoring);
+				return () => h(KeepAlive, null, {
+					default: () => activePage.value === 'list'
+						? h(MkStreamingNotesTimeline, {
+							key: 'list-tl',
+							src: 'list',
+							list: 'list-1',
+							active: true,
+						})
+						: h('div', { key: 'home-view' }, 'Home'),
+				});
+			},
+		});
+
+		const app = createApp(Host);
+		app.directive('appear', {});
+		app.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkResult', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		app.provide(DI.currentStickyTop, ref(51));
+
+		const mountEl = document.createElement('div');
+		scrollBox.append(mountEl);
+		app.mount(mountEl);
+		await flush();
+		await flush();
+
+		try {
+			const loadMoreBtn = Array.from(scrollBox.querySelectorAll('button')).find(b => b.classList.contains('_button'))!;
+			expect(loadMoreBtn).toBeTruthy();
+			loadMoreBtn.click();
+			await flush();
+			expect(scrollBox.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+
+			scrollBox.scrollTop = 640;
+			scrollBox.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			pageScrollRestoring.value = true;
+			activePage.value = 'home';
+			await flush();
+
+			const listChannel = mockChannels.find(c => c.channel === 'userList')!;
+			expect(listChannel).toBeTruthy();
+			listChannel.emit('note', makeNote(201));
+			listChannel.emit('note', makeNote(202));
+			await flush();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			window.document.dispatchEvent(new Event('visibilitychange'));
+			await vi.advanceTimersByTimeAsync(40_000);
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			window.document.dispatchEvent(new Event('visibilitychange'));
+			await flush();
+
+			scrollBox.scrollTop = 0;
+			activePage.value = 'list';
+			await nextTick();
+			expect(scrollBox.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+
+			scrollBox.scrollTop = 640;
+			pageScrollRestoring.value = false;
+			await flush();
+			await flush();
+
+			expect(scrollBox.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+			expect(getNewNoteButton(scrollBox)).not.toBeNull();
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			app.unmount();
+			rectSpy.mockRestore();
+			scrollBox.remove();
+		}
+
+		vi.mocked(misskeyApi).mockResolvedValue([] as never);
+		const emptyHost = document.createElement('div');
+		document.body.append(emptyHost);
+		const emptyApp = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'antenna',
+				antenna: 'ant-empty',
+				active: true,
+			}),
+		});
+		emptyApp.directive('appear', {});
+		emptyApp.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		emptyApp.component('MkResult', defineComponent({ setup: () => () => h('div', { 'data-empty': 'true' }, 'empty') }));
+		emptyApp.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		emptyApp.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		emptyApp.mount(emptyHost);
+		await flush();
+		await flush();
+
+		try {
+			expect(emptyHost.querySelector('[data-empty="true"]')).not.toBeNull();
+			const emptyAntChannel = mockChannels.find(c => c.channel === 'antenna' && c.params?.antennaId === 'ant-empty')!;
+			emptyAntChannel.emit('note', makeNote(301));
+			await flush();
+			expect(emptyHost.querySelector('[data-mock-note="00301"]')).not.toBeNull();
+		} finally {
+			emptyApp.unmount();
+			emptyHost.remove();
+		}
+
+		let emptyListPhase = 0;
+		vi.mocked(misskeyApi).mockImplementation(async (ep: string, params?: Record<string, unknown>) => {
+			if (ep === 'notes/show-partial-bulk') {
+				const ids = (params?.noteIds as string[] | undefined) ?? [];
+				return ids.map(id => ({ id, updatedAt: null, reactions: {}, reactionEmojis: {} })) as never;
+			}
+			emptyListPhase += 1;
+			if (emptyListPhase === 1) return [] as never;
+			return [makeNote(402), makeNote(401)] as never;
+		});
+		const gapHost = document.createElement('div');
+		document.body.append(gapHost);
+		const gapActive = ref<'list' | 'other'>('list');
+		const gapApp = createApp({
+			render: () => h(KeepAlive, null, {
+				default: () => gapActive.value === 'list'
+					? h(MkStreamingNotesTimeline, { key: 'gap-list', src: 'list', list: 'list-gap', active: true })
+					: h('div', { key: 'other' }, 'other'),
+			}),
+		});
+		gapApp.directive('appear', {});
+		gapApp.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		gapApp.component('MkResult', defineComponent({ setup: () => () => h('div', { 'data-empty': 'true' }, 'empty') }));
+		gapApp.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		gapApp.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		gapApp.mount(gapHost);
+		await flush();
+		await flush();
+
+		try {
+			expect(gapHost.querySelector('[data-empty="true"]')).not.toBeNull();
+			gapActive.value = 'other';
+			await flush();
+
+			const dcHandler = mockStream.on.mock.calls.filter(c => c[0] === '_disconnected_').at(-1)?.[1] as (() => void) | undefined;
+			const rcHandler = mockStream.on.mock.calls.filter(c => c[0] === '_connected_').at(-1)?.[1] as (() => void) | undefined;
+			dcHandler?.();
+			rcHandler?.();
+
+			const gapChannel = mockChannels.find(c => c.channel === 'userList' && c.params?.listId === 'list-gap')!;
+			gapChannel.emit('note', makeNote(402));
+			await flush();
+
+			gapActive.value = 'list';
+			await flush();
+			await flush();
+			expect(gapHost.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('2');
+		} finally {
+			gapApp.unmount();
+			gapHost.remove();
+		}
+
+		let resolveInitialInFlight!: (notes: Note[]) => void;
+		let inFlightListCalls = 0;
+		vi.mocked(misskeyApi).mockImplementation((ep: string, params?: Record<string, unknown>) => {
+			if (ep === 'notes/show-partial-bulk') {
+				const ids = (params?.noteIds as string[] | undefined) ?? [];
+				return Promise.resolve(ids.map(id => ({ id, updatedAt: null, reactions: {}, reactionEmojis: {} })) as never);
+			}
+			inFlightListCalls += 1;
+			if (inFlightListCalls === 1) {
+				return new Promise<Note[]>((resolve) => {
+					resolveInitialInFlight = resolve;
+				}) as never;
+			}
+			return Promise.resolve([makeNote(502), makeNote(501)] as never);
+		});
+		const inFlightHost = document.createElement('div');
+		document.body.append(inFlightHost);
+		const inFlightApp = createApp({
+			render: () => h(MkStreamingNotesTimeline, { src: 'list', list: 'list-inflight', active: true }),
+		});
+		inFlightApp.directive('appear', {});
+		inFlightApp.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		inFlightApp.component('MkResult', defineComponent({ setup: () => () => h('div', { 'data-empty': 'true' }, 'empty') }));
+		inFlightApp.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		inFlightApp.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		inFlightApp.mount(inFlightHost);
+		await flush();
+
+		try {
+			expect(inFlightListCalls).toBe(1);
+			const dcInFlight = mockStream.on.mock.calls.filter(c => c[0] === '_disconnected_').at(-1)?.[1] as (() => void) | undefined;
+			const rcInFlight = mockStream.on.mock.calls.filter(c => c[0] === '_connected_').at(-1)?.[1] as (() => void) | undefined;
+			dcInFlight?.();
+			rcInFlight?.();
+			await flush();
+			expect(inFlightListCalls).toBe(1);
+
+			resolveInitialInFlight([]);
+			await flush();
+			await flush();
+
+			expect(inFlightListCalls).toBe(2);
+			expect(inFlightHost.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('2');
+		} finally {
+			inFlightApp.unmount();
+			inFlightHost.remove();
+		}
+	});
 });

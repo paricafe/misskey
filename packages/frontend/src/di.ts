@@ -29,4 +29,5 @@ export const DI = {
 	timelineSwipeHint: Symbol() as InjectionKey<ShallowRef<{ fromKey: string; toKey: string; progress: number } | null>>,
 	emojiPickerScrollController: Symbol() as InjectionKey<EmojiPickerScrollController>,
 	emojiPickerRetryEpoch: Symbol() as InjectionKey<Ref<number>>,
+	pageScrollRestoring: Symbol() as InjectionKey<Ref<boolean>>,
 };

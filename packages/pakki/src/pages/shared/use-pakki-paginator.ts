@@ -191,6 +191,7 @@ export type PakkiPaginatorFetchNewerOptions = {
 	catchUp?: boolean;
 	directional?: boolean;
 	fromVisible?: boolean;
+	includeQueueCursor?: boolean;
 	silent?: boolean;
 	requestParams?: Record<string, unknown>;
 };
@@ -1519,7 +1520,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const catchUp = Boolean(options.catchUp && limit > 0 && !cfg.offsetMode && orderRef.current === 'newest');
 		const isDirectional = Boolean(options.directional);
 		const params = buildBaseParams();
-		const useVisibleCursor = Boolean(options.fromVisible) || (!catchUp && orderRef.current === 'newest');
+		const useVisibleCursor = Boolean(options.fromVisible) || (!options.includeQueueCursor && !catchUp && orderRef.current === 'newest');
 		const visibleStart = getNewestId(true);
 		const start = options.fromVisible
 			? (catchUp && retryCursor.current?.sinceId != null && (visibleStart == null || retryCursor.current.sinceId < visibleStart)

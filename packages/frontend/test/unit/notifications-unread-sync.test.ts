@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createApp, defineComponent, h, KeepAlive, nextTick, ref } from 'vue';
+import { createApp, defineComponent, h, KeepAlive, nextTick, provide, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { DI } from '@/di.js';
 import { preferState } from '../setup.unit.js';
 
 const mocks = vi.hoisted(() => {
@@ -22,8 +23,12 @@ const mocks = vi.hoisted(() => {
 	const streamSend = vi.fn();
 	const apiMock = vi.fn();
 	const clearUnreadMock = vi.fn();
+	const storeState = {
+		realtimeMode: true,
+	};
 	return {
 		account: rawAccount,
+		storeState,
 		channelHandlers,
 		streamSend,
 		apiMock,
@@ -54,8 +59,8 @@ vi.mock('@/accounts.js', () => ({
 
 vi.mock('@/store.js', () => ({
 	store: {
-		s: {
-			realtimeMode: true,
+		get s() {
+			return mocks.storeState;
 		},
 	},
 }));
@@ -67,8 +72,17 @@ vi.mock('@/utility/misskey-api.js', () => ({
 vi.mock('@/stream.js', () => ({
 	useStream: () => ({
 		send: (...args: unknown[]) => mocks.streamSend(...args),
-		on: vi.fn(),
-		off: vi.fn(),
+		on: (ev: string, fn: (payload?: unknown) => void) => {
+			let set = mocks.channelHandlers.get(`stream:${ev}`);
+			if (!set) {
+				set = new Set();
+				mocks.channelHandlers.set(`stream:${ev}`, set);
+			}
+			set.add(fn as (payload: unknown) => void);
+		},
+		off: (ev: string, fn: (payload?: unknown) => void) => {
+			mocks.channelHandlers.get(`stream:${ev}`)?.delete(fn as (payload: unknown) => void);
+		},
 		useChannel: () => ({
 			on: (ev: string, fn: (payload: unknown) => void) => {
 				let set = mocks.channelHandlers.get(ev);
@@ -136,6 +150,7 @@ describe('MkStreamingNotificationsTimeline unread indicator sync', () => {
 		preferState.enableInfiniteScroll = false;
 		preferState.animation = false;
 		preferState.pollingInterval = 3;
+		mocks.storeState.realtimeMode = true;
 
 		mocks.account.hasUnreadNotification = true;
 		mocks.account.unreadNotificationsCount = 2;
@@ -424,6 +439,287 @@ describe('MkStreamingNotificationsTimeline unread indicator sync', () => {
 			}
 		} finally {
 			vi.stubGlobal('requestAnimationFrame', origRaf);
+			vi.useRealTimers();
+		}
+	});
+
+	test('always passes markAsRead:false, ignores >=30s background return while KeepAlive-deactivated, and preserves >30 items during scroll restoration', async () => {
+		vi.useFakeTimers();
+		try {
+			const initial35 = Array.from({ length: 35 }, (_, idx) => ({
+				id: `notif-${String(35 - idx).padStart(5, '0')}`,
+				createdAt: new Date(1_700_000_000_000 + (35 - idx) * 1000).toISOString(),
+				type: 'follow',
+				user: { id: `u-${idx}`, username: `u${idx}`, host: null },
+			}));
+			mocks.apiMock.mockReset().mockImplementation(async (_ep: string, params?: Record<string, unknown>) => {
+				if (params && 'untilId' in params) {
+					return initial35.slice(20);
+				}
+				if (params && 'sinceId' in params) {
+					return [{
+						id: 'notif-00099',
+						createdAt: new Date(1_700_000_099_000).toISOString(),
+						type: 'follow',
+						user: { id: 'u-99', username: 'u99', host: null },
+					}];
+				}
+				return initial35.slice(0, 20);
+			});
+
+			const activeView = ref<'notifications' | 'home'>('notifications');
+			const pageScrollRestoring = ref(false);
+			const scrollBox = window.document.createElement('div');
+			scrollBox.style.overflowY = 'auto';
+			Object.defineProperty(scrollBox, 'clientHeight', { value: 400, configurable: true });
+			window.document.body.appendChild(scrollBox);
+
+			const Host = defineComponent({
+				setup() {
+					provide(DI.pageScrollRestoring, pageScrollRestoring);
+					return () => h(KeepAlive, null, {
+						default: () => activeView.value === 'notifications'
+							? h(MkStreamingNotificationsTimeline, { key: 'notifs' })
+							: h('div', { key: 'home' }, 'Home'),
+					});
+				},
+			});
+
+			const app = createApp(Host);
+			app.component('MkLoading', { render: () => h('div', 'loading') });
+			app.component('MkError', { render: () => h('div', 'error') });
+			app.component('MkResult', { render: () => h('div', 'empty') });
+			app.directive('appear', {});
+			app.mount(scrollBox);
+			mountedApps.push({ unmount: () => app.unmount(), container: scrollBox });
+			await flushAsync();
+
+			expect(mocks.apiMock.mock.calls[0]?.[0]).toBe('i/notifications-grouped');
+			expect(mocks.apiMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ markAsRead: false }));
+
+			const loadMoreBtn = Array.from(scrollBox.querySelectorAll('button')).find((b) => b.classList.contains('_button'));
+			expect(loadMoreBtn).toBeTruthy();
+			loadMoreBtn!.click();
+			await flushAsync();
+			expect(scrollBox.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+
+			scrollBox.scrollTop = 720;
+			scrollBox.dispatchEvent(new Event('scroll'));
+			await flushAsync();
+
+			pageScrollRestoring.value = true;
+			activeView.value = 'home';
+			await flushAsync();
+
+			mocks.apiMock.mockClear();
+			mocks.streamSend.mockClear();
+			mocks.clearUnreadMock.mockClear();
+			mocks.account.hasUnreadNotification = true;
+			mocks.account.unreadNotificationsCount = 2;
+
+			setDocumentVisibility('hidden');
+			await vi.advanceTimersByTimeAsync(45_000);
+			emitMainChannel('notification', {
+				id: 'notif-00098',
+				createdAt: new Date(1_700_000_098_000).toISOString(),
+				type: 'follow',
+				user: { id: 'u-98', username: 'u98', host: null },
+			});
+			await vi.advanceTimersByTimeAsync(200);
+			setDocumentVisibility('visible');
+			await flushAsync();
+
+			expect(mocks.apiMock).not.toHaveBeenCalled();
+			expect(mocks.streamSend).not.toHaveBeenCalled();
+			expect(mocks.clearUnreadMock).not.toHaveBeenCalled();
+			expect(mocks.account.hasUnreadNotification).toBe(true);
+
+			scrollBox.scrollTop = 0;
+			activeView.value = 'notifications';
+			await flushAsync();
+
+			expect(scrollBox.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+			expect(mocks.apiMock).not.toHaveBeenCalled();
+
+			scrollBox.scrollTop = 720;
+			pageScrollRestoring.value = false;
+			await flushAsync();
+			await flushAsync();
+
+			expect(scrollBox.querySelector('[data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+			expect(mocks.apiMock.mock.calls.some(
+				(call) => call[0] === 'i/notifications-grouped'
+					&& Boolean((call[1] as { sinceId?: string } | undefined)?.sinceId)
+					&& (call[1] as { markAsRead?: boolean } | undefined)?.markAsRead === false,
+			)).toBe(true);
+			expect(mocks.streamSend).toHaveBeenCalledWith('readNotification');
+			expect(mocks.account.hasUnreadNotification).toBe(false);
+
+			mocks.apiMock.mockClear();
+			mocks.streamSend.mockClear();
+			pageScrollRestoring.value = true;
+			activeView.value = 'home';
+			await flushAsync();
+
+			emitMainChannel('stream:_disconnected_', undefined);
+			emitMainChannel('stream:_connected_', undefined);
+			emitMainChannel('notification', {
+				id: 'notif-00105',
+				createdAt: new Date(1_700_000_105_000).toISOString(),
+				type: 'follow',
+				user: { id: 'u-105', username: 'u105', host: null },
+			});
+			await vi.advanceTimersByTimeAsync(200);
+			await flushAsync();
+
+			scrollBox.scrollTop = 720;
+			activeView.value = 'notifications';
+			pageScrollRestoring.value = false;
+			await flushAsync();
+			await flushAsync();
+
+			expect(mocks.apiMock).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'notif-00099', markAsRead: false }),
+				undefined,
+				expect.anything(),
+			);
+
+			let resolveGapCatchUp!: (items: unknown[]) => void;
+			mocks.apiMock.mockImplementationOnce(() => new Promise((resolve) => {
+				resolveGapCatchUp = resolve;
+			}));
+			mocks.streamSend.mockClear();
+			mocks.account.hasUnreadNotification = true;
+			mocks.account.unreadNotificationsCount = 1;
+
+			emitMainChannel('stream:_disconnected_', undefined);
+			emitMainChannel('stream:_connected_', undefined);
+			await flushAsync();
+
+			emitMainChannel('notification', {
+				id: 'notif-00110',
+				createdAt: new Date(1_700_000_110_000).toISOString(),
+				type: 'follow',
+				user: { id: 'u-110', username: 'u110', host: null },
+			});
+			await vi.advanceTimersByTimeAsync(50);
+			await flushAsync();
+			expect(mocks.streamSend).not.toHaveBeenCalled();
+
+			resolveGapCatchUp([{
+				id: 'notif-00109',
+				createdAt: new Date(1_700_000_109_000).toISOString(),
+				type: 'follow',
+				user: { id: 'u-109', username: 'u109', host: null },
+			}]);
+			await flushAsync();
+			await flushAsync();
+			expect(mocks.streamSend).toHaveBeenCalledWith('readNotification');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('drains pending catch-up gap recorded during in-flight initial fetch before acknowledging server read state', async () => {
+		let resolveInitial!: (items: unknown[]) => void;
+		let fetchCount = 0;
+		mocks.apiMock.mockReset().mockImplementation(() => {
+			fetchCount += 1;
+			if (fetchCount === 1) {
+				return new Promise((resolve) => {
+					resolveInitial = resolve;
+				});
+			}
+			return Promise.resolve([{
+				id: 'notif-post-reconnect',
+				createdAt: '2026-12-18T09:00:00.000Z',
+				type: 'follow',
+				user: { id: 'u-rec', username: 'rec', host: null },
+			}]);
+		});
+
+		const Host = defineComponent({
+			setup() {
+				return () => h(MkStreamingNotificationsTimeline);
+			},
+		});
+
+		mountHost(Host);
+		await flushAsync();
+
+		expect(fetchCount).toBe(1);
+		emitMainChannel('stream:_disconnected_', undefined);
+		emitMainChannel('stream:_connected_', undefined);
+		await flushAsync();
+
+		expect(fetchCount).toBe(1);
+		expect(mocks.streamSend).not.toHaveBeenCalled();
+
+		resolveInitial([]);
+		await flushAsync();
+		await flushAsync();
+
+		expect(fetchCount).toBe(2);
+		expect(document.querySelector('[data-notification-item="notif-post-reconnect"]')).not.toBeNull();
+		expect(mocks.streamSend).toHaveBeenCalledTimes(1);
+		expect(mocks.streamSend).toHaveBeenCalledWith('readNotification');
+	});
+
+	test('acknowledges first notification loaded via empty-list manual refresh in non-realtime mode without duplicate acks on empty polls', async () => {
+		vi.useFakeTimers();
+		try {
+			mocks.storeState.realtimeMode = false;
+			let notifFetchCount = 0;
+			mocks.apiMock.mockReset().mockImplementation(async (ep: string) => {
+				if (ep === 'notifications/mark-all-as-read') {
+					return undefined;
+				}
+				notifFetchCount += 1;
+				if (notifFetchCount === 1) {
+					return [];
+				}
+				if (notifFetchCount === 2) {
+					return [{
+						id: 'notif-first-pull',
+						createdAt: '2026-12-18T09:30:00.000Z',
+						type: 'follow',
+						user: { id: 'u-pull', username: 'pull', host: null },
+					}];
+				}
+				return [];
+			});
+
+			const tlRef = ref<{ refreshNotifications: () => Promise<void> } | null>(null);
+			const Host = defineComponent({
+				setup() {
+					return () => h(MkStreamingNotificationsTimeline, { ref: tlRef });
+				},
+			});
+
+			mountHost(Host);
+			await flushAsync();
+			await flushAsync();
+
+			const countMarkAllRead = () => mocks.apiMock.mock.calls.filter((c) => c[0] === 'notifications/mark-all-as-read').length;
+			expect(countMarkAllRead()).toBe(1);
+			expect(mocks.account.hasUnreadNotification).toBe(false);
+			expect(mocks.account.unreadNotificationsCount).toBe(0);
+
+			await tlRef.value!.refreshNotifications();
+			await flushAsync();
+			await flushAsync();
+
+			expect(document.querySelector('[data-notification-item="notif-first-pull"]')).not.toBeNull();
+			expect(countMarkAllRead()).toBe(2);
+
+			await vi.advanceTimersByTimeAsync(11_000);
+			await flushAsync();
+			await flushAsync();
+
+			expect(notifFetchCount).toBe(3);
+			expect(countMarkAllRead()).toBe(2);
+		} finally {
 			vi.useRealTimers();
 		}
 	});

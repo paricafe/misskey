@@ -4,7 +4,7 @@
  */
 
 import { throttle } from 'throttle-debounce';
-import { inject, nextTick, onActivated, onDeactivated, onMounted, onScopeDispose, toValue, watch } from 'vue';
+import { inject, nextTick, onActivated, onDeactivated, onMounted, onScopeDispose, provide, ref, toValue, watch } from 'vue';
 import {
 	captureVisibleDomAnchor,
 	computeAnchorScrollDelta,
@@ -58,6 +58,11 @@ export function useScrollPositionKeeper(
 	let savedScrollTop = initialPersisted?.scrollTop ?? 0;
 	let savedAxis: ScrollAxis = initialPersisted?.axis ?? 'normal';
 	let ready = initialPersisted == null;
+	const restoringRef = ref(
+		initialPersisted != null
+		&& Boolean(initialPersisted.anchorId || hasNonOriginScroll(initialPersisted.scrollTop, initialPersisted.axis)),
+	);
+	provide(DI.pageScrollRestoring, restoringRef);
 	let active = true;
 	let restoreGen = 0;
 	let restoreTimerId: number | null = null;
@@ -92,6 +97,7 @@ export function useScrollPositionKeeper(
 		lastRestoredScrollTop = null;
 		if (markReady) {
 			ready = true;
+			restoringRef.value = false;
 		}
 	};
 
@@ -265,9 +271,11 @@ export function useScrollPositionKeeper(
 				el.scrollTop = savedScrollTop;
 			}
 			ready = true;
+			restoringRef.value = false;
 			return;
 		}
 		ready = false;
+		restoringRef.value = true;
 		restoreTelemetryPending = true;
 		const gen = restoreGen;
 		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -283,6 +291,7 @@ export function useScrollPositionKeeper(
 		nextTick(() => {
 			if (gen !== restoreGen || !active) return;
 			restore();
+			restoringRef.value = false;
 			if (restoreTelemetryPending) {
 				restoreTelemetryPending = false;
 				recordScrollRestore(restorePath, {
@@ -298,6 +307,7 @@ export function useScrollPositionKeeper(
 			}
 			if (gen !== restoreGen || !active) return;
 			restore();
+			restoringRef.value = false;
 			if (restoreTelemetryPending) {
 				restoreTelemetryPending = false;
 				recordScrollRestore(restorePath, {
@@ -332,6 +342,7 @@ export function useScrollPositionKeeper(
 		}
 		active = false;
 		ready = false;
+		restoringRef.value = true;
 		cancelPendingRestore(false);
 	});
 
@@ -354,6 +365,7 @@ export function useScrollPositionKeeper(
 
 	onScopeDispose(() => {
 		active = false;
+		restoringRef.value = false;
 		stopBeforeHistoryListener?.();
 		cancelPendingRestore(false);
 	});
