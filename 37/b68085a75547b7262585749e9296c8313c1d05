@@ -1,0 +1,51 @@
+packages/backend/ormconfig.js
+  2c3406a36fa18430 11
+packages/backend/migration/1727998351591-after-increase-character-limits.js
+  2c3406a36fa18430 10,14
+packages/backend/migration/1727542814599-Pgroonga.js
+  2c3406a36fa18430 10-13,17-20
+packages/backend/migration/1792049504336-NoteSearchTextIdIndex.js
+  2c3406a36fa18430 28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "37b68085a75547b7262585749e9296c8313c1d05",
+  "prompts": {
+    "2c3406a36fa18430": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc97-d4e7-75b1-b3dd-b89183144fcf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 60,
+      "accepted_lines": 13,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/ormconfig.js": {
+          "additions": 1,
+          "deletions": 26,
+          "accepted_lines": 1
+        },
+        "packages/backend/migration/1792049504336-NoteSearchTextIdIndex.js": {
+          "additions": 2,
+          "deletions": 17,
+          "accepted_lines": 2
+        },
+        "packages/backend/migration/1727542814599-Pgroonga.js": {
+          "additions": 8,
+          "deletions": 9,
+          "accepted_lines": 8
+        },
+        "packages/backend/migration/1727998351591-after-increase-character-limits.js": {
+          "additions": 2,
+          "deletions": 8,
+          "accepted_lines": 2
+        }
+      }
+    }
+  }
+}
