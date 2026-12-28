@@ -1,0 +1,618 @@
+packages/frontend/src/components/MkPagination.vue
+  96b912245187f5b1 7
+  e65c6a467af8ce63 20,71,108
+packages/backend/src/core/telemetry/client-telemetry-schema.test.ts
+  e65c6a467af8ce63 1-46
+packages/frontend/test/unit/telemetry-export.test.ts
+  e65c6a467af8ce63 1-40
+packages/backend/src/server/api/stream/Connection.ts
+  e65c6a467af8ce63 9-10,70,176-179,318
+packages/backend/src/core/telemetry/RuntimeDiagnosticsService.test.ts
+  e65c6a467af8ce63 1-105
+packages/backend/src/core/telemetry/ServerErrorTelemetryService.ts
+  e65c6a467af8ce63 7,12,149,200,228-231,260-263,317-318,344,410,413,430,534
+packages/pakki/src/pages/shared/PakkiNotesTimeline.ts
+  e65c6a467af8ce63 8,187
+packages/backend/src/server/api/endpoints/admin-telemetry.ts
+  e65c6a467af8ce63 42-43
+packages/backend/src/core/telemetry/FrontendErrorTelemetryService.test.ts
+  e65c6a467af8ce63 459,483
+packages/backend/src/core/telemetry/FrontendErrorTelemetryService.ts
+  e65c6a467af8ce63 7,11,129,158,180,234-235,255,306,309,327,434
+packages/frontend/test/unit/drive-upload.test.ts
+  e65c6a467af8ce63 7,104-128
+packages/pakki/test/pakki-runtime-main-stream.test.ts
+  e65c6a467af8ce63 7,78-97,100-112
+packages/backend/src/core/telemetry/client-telemetry-schema.ts
+  e65c6a467af8ce63 183-184,217-234,258-260,412-413,416-443,538-539,548,556-564,599-602
+packages/pakki/src/runtime/api.ts
+  e65c6a467af8ce63 9,368,372,397,402,413,423,491,738,743,763-766,830,990-991
+locales/ja-JP.yml
+  e65c6a467af8ce63 4142-4156
+packages/pakki/src/pages/shared/PakkiLoadMoreSentinel.ts
+  e65c6a467af8ce63 7,18,98-101
+packages/frontend/test/unit/experience-telemetry.test.ts
+  e65c6a467af8ce63 7-8,22-23,40-124,655,704,707,777,781,787
+packages/backend/src/server/api/ApiServerService.ts
+  e65c6a467af8ce63 17,32-41,122,137,139,144,146-147,150-158,196,203-208,257-258,274
+packages/misskey-js/etc/misskey-js.api.md
+  e65c6a467af8ce63 3797,4057
+packages/frontend-shared/js/telemetry/index.ts
+  e65c6a467af8ce63 26,43,46,61,320-350,384-390,423,446-447,449,454,456-459,466-469,477,481,503-504
+packages/i18n/src/autogen/locale.ts
+  e65c6a467af8ce63 15568-15626
+packages/frontend-shared/js/telemetry/diagnostic-display.ts
+  e65c6a467af8ce63 1-79
+packages/backend/src/core/telemetry/RuntimeDiagnosticsService.ts
+  e65c6a467af8ce63 1-313
+packages/pakki/test/pakki-timeline-snapshot.test.ts
+  e65c6a467af8ce63 12,104-135,360,851,863
+packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts
+  e65c6a467af8ce63 11,21-22,362,617,737,739,768-769,778-784,787,798-804,815-822,874-875,914-938,962
+packages/frontend-shared/js/telemetry/export-format.ts
+  e65c6a467af8ce63 6-8,22-37,53-54,71,85,136,141,164-174,183,209-243,251-254
+packages/backend/src/queue/QueueProcessorService.test.ts
+  e65c6a467af8ce63 7,12,17,21-22,38-39,47-49,58-107,115,126-127,131-134,140,147,152-154
+packages/frontend/src/boot/common.ts
+  e65c6a467af8ce63 11,445-453,553
+packages/frontend/test/unit/stream.test.ts
+  e65c6a467af8ce63 25,27,37,42,144-160
+packages/frontend/test/unit/paginator.fetch-older.test.ts
+  96b912245187f5b1 10,116-143
+packages/backend/src/queue/QueueProcessorService.ts
+  e65c6a467af8ce63 6,9,101-111,159,304-305,307-310,312,317-318,334,355-356,365-370,372-375
+packages/frontend/src/stream.ts
+  e65c6a467af8ce63 11,23-24,105,229-232,238-239,292,308
+packages/backend/src/server/api/StreamingApiServerService.ts
+  e65c6a467af8ce63 6,10,63,73-76,90,97,147-150,154,158,170,172-175,210-216,229-234,241
+packages/backend/src/core/telemetry/ClientTelemetryService.ts
+  e65c6a467af8ce63 13,51,88,167,266,277-279,287-288,292-293,325,341,344-351,354-358,360-362,434,452-453,489,495-496,499-501,503-504,602,625,629-630,673,718,739,831,840,893,895-898,935-941
+packages/backend/src/core/telemetry/diagnostic-export.ts
+  e65c6a467af8ce63 1-203
+packages/frontend/test/unit/paginator.test.ts
+  e65c6a467af8ce63 8,58-91
+packages/frontend-shared/js/telemetry/flows.ts
+  e65c6a467af8ce63 1-91
+packages/backend/src/core/telemetry/client-telemetry-aggregator.ts
+  e65c6a467af8ce63 176-219,231-232,249-250,261-271,353-358,474,548-550,602,619-650,653-655,690-692,704-710,714-719,795-809,880,901-906,934,944,954,972,979-980,984,986-991,997
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  e65c6a467af8ce63 6-8,372
+packages/backend/src/server/api/ApiCallService.ts
+  e65c6a467af8ce63 21,90,124,126,135-142,216,232,234,239-240,249,344-347,353,356,360-364
+packages/backend/src/core/telemetry/diagnostic-export.test.ts
+  e65c6a467af8ce63 1-108
+packages/backend/src/boot/common.ts
+  e65c6a467af8ce63 38
+packages/backend/src/daemons/QueueStatsService.ts
+  e65c6a467af8ce63 6,11,25-29,41,51-66
+packages/misskey-js/src/streaming.ts
+  e65c6a467af8ce63 23,57,213-216
+packages/frontend-shared/js/telemetry/buffer.ts
+  e65c6a467af8ce63 11,39,47,66,114-122,177,190,192,197-198
+packages/frontend-shared/js/telemetry/protocol.ts
+  e65c6a467af8ce63 70-71,106-107,140-157
+packages/misskey-js/src/autogen/types.ts
+  e65c6a467af8ce63 13810-13811,13924-13925,14037-14038,14150-14151,14263-14264,14376-14377,14489-14490,14602-14603,14715-14716,14922-14923
+packages/backend/src/core/telemetry/ServerErrorTelemetryService.test.ts
+  e65c6a467af8ce63 10-11
+packages/frontend/src/pages/admin/telemetry.vue
+  e65c6a467af8ce63 71,355-356,387-393,396,407-413,424-431,501-519,521-526,547,584
+packages/frontend/src/utility/paginator.ts
+  e65c6a467af8ce63 10-11,279,354
+packages/misskey-js/test/streaming.ts
+  e65c6a467af8ce63 6-23
+packages/pakki/src/boot.tsx
+  e65c6a467af8ce63 31,686-694,733
+packages/backend/test/unit/server/ApiCallService.ts
+  e65c6a467af8ce63 12,31,51-53,59-96
+packages/backend/test/unit/server/ApiServerService.ts
+  e65c6a467af8ce63 30-32,41-43,68-69,79-89
+packages/pakki/test/pakki-upload-telemetry.test.ts
+  e65c6a467af8ce63 1-53
+packages/frontend-shared/js/network.ts
+  e65c6a467af8ce63 11,585-603,623,628,643
+packages/frontend/src/utility/drive.ts
+  e65c6a467af8ce63 9,57,59,63-64,91,100,104,108-110,125,183
+packages/frontend/src/components/MkStreamingNotesTimeline.vue
+  96b912245187f5b1 7
+  e65c6a467af8ce63 10
+packages/backend/src/core/CoreModule.ts
+  e65c6a467af8ce63 119,126
+packages/backend/src/core/telemetry/ClientTelemetryService.test.ts
+  e65c6a467af8ce63 349,403-404,407-409,412,416
+packages/backend/test/unit/server/api/stream/StreamingApiServerService.ts
+  e65c6a467af8ce63 46,49,76,123-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "ad1ae117f452d6c8b22444b86859e3ce821927b1",
+  "prompts": {
+    "96b912245187f5b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bac4-a0a4-7d12-9679-f567abbd46d5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 754,
+      "total_deletions": 720,
+      "accepted_lines": 258,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 713,
+          "deletions": 708,
+          "accepted_lines": 217
+        },
+        "packages/frontend/test/unit/paginator.fetch-older.test.ts": {
+          "additions": 31,
+          "accepted_lines": 31
+        },
+        "packages/frontend/src/components/MkPagination.vue": {
+          "additions": 10,
+          "deletions": 12,
+          "accepted_lines": 10
+        }
+      }
+    },
+    "db8b010373b9065e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba99-d84a-7d51-8b30-4b52095158e6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 170,
+      "total_deletions": 10,
+      "accepted_lines": 158,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 79,
+          "deletions": 4,
+          "accepted_lines": 79
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 27,
+          "deletions": 6,
+          "accepted_lines": 16
+        },
+        "packages/frontend/src/components/MkSyncErrorBanner.vue": {
+          "additions": 64,
+          "accepted_lines": 63
+        }
+      }
+    },
+    "e65c6a467af8ce63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2baa8-86d9-7e62-8c6c-96da6a82420f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 12221,
+      "total_deletions": 8926,
+      "accepted_lines": 3969,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 62,
+          "deletions": 35,
+          "accepted_lines": 59
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 41,
+          "deletions": 32,
+          "accepted_lines": 31
+        },
+        "packages/misskey-js/etc/misskey-js.api.md": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/telemetry/RuntimeDiagnosticsService.ts": {
+          "additions": 334,
+          "deletions": 21,
+          "accepted_lines": 313
+        },
+        "packages/.flow-verify-qf_hrv5m/src/pages/shared/PakkiTimelineQueue.ts": {
+          "additions": 157,
+          "deletions": 157
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 95,
+          "deletions": 8,
+          "accepted_lines": 95
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "additions": 62,
+          "deletions": 55,
+          "accepted_lines": 62
+        },
+        "packages/pakki/src/pages/shared/PakkiLoadMoreSentinel.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/daemons/QueueStatsService.ts": {
+          "additions": 25,
+          "deletions": 3,
+          "accepted_lines": 24
+        },
+        "packages/frontend/test/unit/detail-error-handling.test.ts": {
+          "additions": 133,
+          "accepted_lines": 133
+        },
+        "packages/backend/test/unit/server/ApiCallService.ts": {
+          "additions": 43,
+          "deletions": 1,
+          "accepted_lines": 43
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 160,
+          "deletions": 124,
+          "accepted_lines": 157
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 8,
+          "deletions": 6,
+          "accepted_lines": 8
+        },
+        "packages/pakki/test/pakki-upload-telemetry.test.ts": {
+          "additions": 53,
+          "accepted_lines": 53
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 30,
+          "deletions": 14,
+          "accepted_lines": 29
+        },
+        "packages/backend/src/core/telemetry/ServerErrorTelemetryService.ts": {
+          "additions": 19,
+          "deletions": 6,
+          "accepted_lines": 19
+        },
+        "packages/.flow-verify-qf_hrv5m/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 1945,
+          "deletions": 1945
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 11,
+          "deletions": 8,
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 39,
+          "deletions": 8,
+          "accepted_lines": 38
+        },
+        "packages/frontend/src/pages/user/index.vue": {
+          "additions": 53,
+          "deletions": 15,
+          "accepted_lines": 53
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 19,
+          "deletions": 6,
+          "accepted_lines": 17
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 22,
+          "accepted_lines": 22
+        },
+        "packages/pakki/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "additions": 64,
+          "deletions": 11,
+          "accepted_lines": 62
+        },
+        "packages/.flow-verify-qf_hrv5m/test/pakki-upload-telemetry.test.ts": {
+          "additions": 53,
+          "deletions": 53
+        },
+        "packages/pakki/test/pakki-note-page-error.test.ts": {
+          "additions": 103,
+          "accepted_lines": 103
+        },
+        "packages/frontend-shared/js/telemetry/flows.ts": {
+          "additions": 102,
+          "deletions": 11,
+          "accepted_lines": 91
+        },
+        "packages/frontend/test/unit/telemetry-export.test.ts": {
+          "additions": 41,
+          "deletions": 1,
+          "accepted_lines": 40
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 56,
+          "deletions": 25,
+          "accepted_lines": 54
+        },
+        "packages/backend/src/core/telemetry/FrontendErrorTelemetryService.ts": {
+          "additions": 12,
+          "deletions": 3,
+          "accepted_lines": 12
+        },
+        "packages/backend/test/unit/server/api/stream/StreamingApiServerService.ts": {
+          "additions": 16,
+          "accepted_lines": 16
+        },
+        "packages/.flow-verify-qf_hrv5m/src/pages/shared/PakkiNotesTimeline.ts": {
+          "additions": 279,
+          "deletions": 279
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.test.ts": {
+          "additions": 46,
+          "accepted_lines": 46
+        },
+        "locales/zh-CN.yml": {
+          "additions": 15,
+          "deletions": 15
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 20,
+          "deletions": 10,
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 11,
+          "deletions": 9,
+          "accepted_lines": 11
+        },
+        "locales/en-US.yml": {
+          "additions": 15,
+          "deletions": 15
+        },
+        "packages/.flow-verify-qf_hrv5m/src/pages/admin/overview/PakkiAdminTelemetryPage.ts": {
+          "additions": 1077,
+          "deletions": 1077
+        },
+        "packages/misskey-js/test/streaming.ts": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
+        "packages/backend/src/core/telemetry/FrontendErrorTelemetryService.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/test/unit/server/ApiServerService.ts": {
+          "additions": 21,
+          "accepted_lines": 21
+        },
+        "packages/backend/src/core/telemetry/diagnostic-export.test.ts": {
+          "additions": 112,
+          "deletions": 4,
+          "accepted_lines": 108
+        },
+        "packages/backend/src/queue/QueueProcessorService.test.ts": {
+          "additions": 77,
+          "deletions": 14,
+          "accepted_lines": 73
+        },
+        "packages/.flow-verify-qf_hrv5m/test/pakki-timeline-snapshot.test.ts": {
+          "additions": 907,
+          "deletions": 907
+        },
+        "packages/frontend/test/unit/stream.test.ts": {
+          "additions": 22,
+          "deletions": 4,
+          "accepted_lines": 22
+        },
+        "packages/frontend-shared/js/telemetry/export-format.ts": {
+          "additions": 82,
+          "deletions": 9,
+          "accepted_lines": 81
+        },
+        "packages/backend/src/core/telemetry/RuntimeDiagnosticsService.test.ts": {
+          "additions": 107,
+          "deletions": 2,
+          "accepted_lines": 105
+        },
+        "locales/ja-JP.yml": {
+          "additions": 15,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/ui/PakkiSyncErrorBanner.ts": {
+          "additions": 60,
+          "accepted_lines": 60
+        },
+        "packages/frontend/test/unit/drive-upload.test.ts": {
+          "additions": 26,
+          "accepted_lines": 26
+        },
+        "packages/pakki/test/pakki-timeline-snapshot.test.ts": {
+          "additions": 37,
+          "deletions": 2,
+          "accepted_lines": 36
+        },
+        "packages/backend/src/server/api/endpoints/admin-telemetry.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-runtime-main-stream.test.ts": {
+          "additions": 36,
+          "accepted_lines": 36
+        },
+        "packages/pakki/src/pages/shared/PakkiNotesTimeline.ts": {
+          "additions": 29,
+          "deletions": 5,
+          "accepted_lines": 27
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 192,
+          "deletions": 73,
+          "accepted_lines": 174
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 48,
+          "deletions": 23,
+          "accepted_lines": 37
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 72,
+          "deletions": 16,
+          "accepted_lines": 61
+        },
+        "packages/pakki/src/pages/shared/PakkiTimelineQueue.ts": {
+          "additions": 15,
+          "deletions": 16,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "additions": 24,
+          "deletions": 8,
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/pages/note.vue": {
+          "additions": 90,
+          "deletions": 36,
+          "accepted_lines": 86
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "additions": 132,
+          "deletions": 32,
+          "accepted_lines": 132
+        },
+        "packages/frontend/test/unit/timeline-cache.test.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkPagination.vue": {
+          "additions": 60,
+          "deletions": 12,
+          "accepted_lines": 50
+        },
+        "packages/frontend/test/unit/paginator.fetch-older.test.ts": {
+          "additions": 8,
+          "deletions": 8,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/pages/user/PakkiUserPage.ts": {
+          "additions": 86,
+          "deletions": 27,
+          "accepted_lines": 86
+        },
+        "packages/.flow-verify-qf_hrv5m/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 2279,
+          "deletions": 2279
+        },
+        "packages/frontend-shared/js/telemetry/buffer.ts": {
+          "additions": 19,
+          "deletions": 17,
+          "accepted_lines": 18
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 60,
+          "accepted_lines": 60
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "additions": 161,
+          "deletions": 4,
+          "accepted_lines": 157
+        },
+        "packages/misskey-js/src/streaming.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/pages/admin/telemetry.vue": {
+          "additions": 57,
+          "deletions": 8,
+          "accepted_lines": 55
+        },
+        "packages/backend/src/core/CoreModule.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/queue/QueueProcessorService.ts": {
+          "additions": 39,
+          "deletions": 11,
+          "accepted_lines": 36
+        },
+        "packages/frontend/src/utility/drive.ts": {
+          "additions": 18,
+          "deletions": 10,
+          "accepted_lines": 13
+        },
+        "packages/backend/src/core/telemetry/diagnostic-export.ts": {
+          "additions": 222,
+          "deletions": 19,
+          "accepted_lines": 203
+        },
+        "packages/frontend-shared/js/telemetry/diagnostic-display.ts": {
+          "additions": 81,
+          "deletions": 2,
+          "accepted_lines": 79
+        },
+        "packages/.flow-verify-qf_hrv5m/test/pakki-runtime-main-stream.test.ts": {
+          "additions": 174,
+          "deletions": 174
+        },
+        "packages/frontend/src/stream.ts": {
+          "additions": 13,
+          "deletions": 5,
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/components/MkSyncErrorBanner.vue": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/streaming-notes-timeline.test.ts": {
+          "additions": 63,
+          "deletions": 4,
+          "accepted_lines": 59
+        },
+        "packages/backend/src/boot/common.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/telemetry/ServerErrorTelemetryService.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/.flow-verify-qf_hrv5m/src/runtime/api.ts": {
+          "additions": 1170,
+          "deletions": 1170
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 137,
+          "deletions": 34,
+          "accepted_lines": 137
+        },
+        "packages/frontend/test/unit/paginator.test.ts": {
+          "additions": 35,
+          "accepted_lines": 35
+        },
+        "packages/pakki/src/pages/note/PakkiNotePage.ts": {
+          "additions": 53,
+          "deletions": 14,
+          "accepted_lines": 53
+        },
+        "packages/backend/src/server/api/StreamingApiServerService.ts": {
+          "additions": 34,
+          "deletions": 6,
+          "accepted_lines": 34
+        },
+        "packages/backend/src/server/api/stream/Connection.ts": {
+          "additions": 8,
+          "deletions": 2,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 71,
+          "deletions": 2,
+          "accepted_lines": 71
+        }
+      }
+    }
+  }
+}
