@@ -14,7 +14,7 @@ import { usePakkiPref } from '../core/settings-context.js';
 import { isHorizontalFlick } from '../ui/shared-gesture-state.js';
 import { syncPointerCapture } from './drawer-gesture.js';
 import { cx, Fragment, h } from './h.js';
-import { isRouteActive, shouldHideMobileFab } from './layout-rules.js';
+import { isRouteActive, isTimelinePath, shouldHideMobileFab } from './layout-rules.js';
 import shellStyles from './pakki-shell.module.scss';
 import styles from './pakki-mobile.module.scss';
 import { usePakkiNavIndicator } from './use-pakki-nav-indicator.js';
@@ -32,12 +32,14 @@ type PakkiMobileNavProps = {
 type MobileDockTab = {
 	id: string;
 	route: string;
-	exact?: boolean;
 	icon: string;
 	label: string;
 	dot?: boolean;
-	scrollToTopOnActive?: boolean;
 };
+
+function isDockTabActive(fullPath: string, tab: MobileDockTab): boolean {
+	return tab.id === 'timeline' ? isTimelinePath(fullPath) : isRouteActive(fullPath, tab.route);
+}
 
 type DockDragState = {
 	pointerId: number;
@@ -139,10 +141,8 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		{
 			id: 'timeline',
 			route: '/',
-			exact: true,
 			icon: 'ti ti-home',
 			label: i18n.ts.timeline,
-			scrollToTopOnActive: true,
 		},
 		{
 			id: 'explore',
@@ -172,7 +172,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		},
 	];
 
-	const activeIndex = tabs.findIndex((tab) => isRouteActive(activeFullPath, tab.route, tab.exact));
+	const activeIndex = tabs.findIndex((tab) => isDockTabActive(activeFullPath, tab));
 	const layoutKey = `${fourthRoute}:${fifthRoute}`;
 	const previous = useRef({ activeIndex, isDockDragging, layoutKey });
 	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
@@ -229,13 +229,13 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	}, [cancelDockDrag]);
 
 	const activateTab = useCallback((tab: MobileDockTab) => {
-		if (isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
-			if (tab.scrollToTopOnActive && isRouteActive(activeFullPath, tab.route, tab.exact)) {
+		if (isDockTabActive(snapshot.fullPath, tab)) {
+			if (tab.id === 'timeline' && isTimelinePath(activeFullPath)) {
 				onScrollToTop();
 			}
 			return;
 		}
-		actions.navigate(tab.route, { mode: 'peer' });
+		actions.navigate(tab.route, tab.id === 'timeline' ? { mode: 'peer', restoreTimeline: true } : { mode: 'peer' });
 	}, [actions, activeFullPath, onScrollToTop, snapshot.fullPath]);
 
 	const handleDockPointerDown = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
@@ -380,7 +380,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				targetIndex = clampSlot(activeIndex + Math.sign(dx), tabs.length - 1);
 			}
 			const targetTab = tabs[targetIndex];
-			if (!canceled && targetTab && !isRouteActive(snapshot.fullPath, targetTab.route, targetTab.exact)) {
+			if (!canceled && targetTab && !isDockTabActive(snapshot.fullPath, targetTab)) {
 				if (haptics && ev.pointerType === 'touch' && targetIndex !== Math.round(drag.targetSlot)) actions.triggerHaptic?.('step');
 				actions.navigate(targetTab.route, { mode: 'peer' });
 			}

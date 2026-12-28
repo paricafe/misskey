@@ -339,6 +339,11 @@ export type PakkiPostFormOptions = {
 
 export type PakkiNavigationMode = 'peer' | 'push' | 'replace';
 
+export type PakkiNavigationOptions = {
+	mode?: PakkiNavigationMode;
+	restoreTimeline?: boolean;
+};
+
 export type PakkiAsUiPostFormProps = {
 	text: string;
 	cw?: string;
@@ -662,7 +667,7 @@ export type PakkiGamesHostBridge = {
 };
 
 export type PakkiBridgeActions = {
-	navigate: (path: string, options?: { mode?: PakkiNavigationMode }) => void;
+	navigate: (path: string, options?: PakkiNavigationOptions) => void;
 	goBack: () => void;
 	openCompose: (opts?: PakkiPostFormOptions) => Promise<void>;
 	publishQuickNote: (payload: PakkiQuickNotePayload) => Promise<boolean>;

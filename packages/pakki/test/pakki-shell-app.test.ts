@@ -1749,6 +1749,56 @@ describe('pakki nav customization', () => {
 		expect(indicator.style.transitionProperty).toBe('none');
 	});
 
+	test('returns from notifications to the saved timeline position before a second Home tap scrolls to the top', async () => {
+		initRouter();
+		navigateTo('/', { mode: 'replace' });
+		const timelineKey = window.history.state.pakkiKey;
+		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }), { deferRouteScroll: true });
+		const shell = container.querySelector<HTMLElement>('[data-pakki-shell]')!;
+		Object.defineProperty(shell, 'scrollHeight', { value: 2400 });
+		Object.defineProperty(shell, 'clientHeight', { value: 800 });
+		const scroll = vi.spyOn(shell, 'scrollTo');
+		vi.mocked(actions.navigate).mockImplementation((path, options) => {
+			navigateTo(path, options);
+			updateSnapshot({ fullPath: getCurrentFullPath(), isTimelineRoute: isTimelinePath(getCurrentFullPath()) });
+		});
+		const buttons = container.querySelectorAll<HTMLButtonElement>('[data-pakki-mobile-dock] button');
+		shell.scrollTop = 920;
+		await act(async () => { buttons[3]!.click(); });
+		expect(getCurrentFullPath()).toBe('/my/notifications');
+		shell.scrollTop = 140;
+		await act(async () => {
+			buttons[0]!.click();
+			expect(shell.scrollTop).toBe(140);
+		});
+		expect(getCurrentFullPath()).toBe('/');
+		expect(shell.scrollTop).toBe(920);
+		expect(window.history.state.pakkiKey).toBe(timelineKey);
+		expect(scroll).not.toHaveBeenCalled();
+
+		await act(async () => { buttons[0]!.click(); });
+		expect(actions.navigate).toHaveBeenCalledTimes(2);
+		expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'smooth' });
+	});
+
+	test.each(['/', '/timeline?src=local#latest'])('scrolls only when tapping Home on the current timeline at %s', async (fullPath) => {
+		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+			viewport: 'mobile', fullPath: '/my/notifications', isTimelineRoute: false,
+		}));
+		const home = container.querySelector<HTMLButtonElement>('[data-pakki-mobile-dock] button')!;
+		const scroll = vi.spyOn(container.querySelector<HTMLElement>('[data-pakki-shell]')!, 'scrollTo');
+
+		await act(async () => { home.click(); });
+		expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/', { mode: 'peer', restoreTimeline: true });
+		await act(async () => { updateSnapshot({ fullPath, isTimelineRoute: true }); });
+		expect(scroll).not.toHaveBeenCalled();
+		expect(home.getAttribute('aria-current')).toBe('page');
+
+		await act(async () => { home.click(); });
+		expect(actions.navigate).toHaveBeenCalledOnce();
+		expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'smooth' });
+	});
+
 	test('confirms a dock tap once when it changes the route, excluding current, keyboard and mouse clicks', async () => {
 		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
 		const buttons = container.querySelectorAll<HTMLButtonElement>('[data-pakki-mobile-dock] button');
@@ -1786,7 +1836,7 @@ describe('pakki nav customization', () => {
 		await act(async () => {
 			labels[0]!.control!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 		});
-		expect(actions.navigate).toHaveBeenLastCalledWith('/', { mode: 'peer' });
+		expect(actions.navigate).toHaveBeenLastCalledWith('/', { mode: 'peer', restoreTimeline: true });
 		pref.mockReturnValue([false, vi.fn()]);
 		await act(async () => { updateSnapshot({ fullPath: '/' }); });
 		expect(dock.querySelector('[switch]')).toBeNull();

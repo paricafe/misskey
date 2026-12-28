@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</button>
 
-	<button :class="$style.item" class="_button" @click="mainRouter.replace('/')">
+	<button :class="$style.item" class="_button" @click="onHomeClick">
 		<div :class="$style.itemInner">
 			<i :class="$style.itemIcon" class="ti ti-home"></i>
 		</div>
@@ -79,6 +79,15 @@ const menuIndicated = computed(() => {
 	}
 	return false;
 });
+
+function onHomeClick() {
+	const { path } = mainRouter.currentRoute.value;
+	if (path === '/timeline' || (path === '/' && $i != null)) {
+		mainRouter.emit('same');
+		return;
+	}
+	mainRouter.replace('/');
+}
 
 function prefetchNotificationsHover() {
 	prefetchResolvedRouteOnHover(mainRouter.resolve('/my/notifications'));

@@ -155,6 +155,7 @@ useScrollPositionKeeper(rootEl, { reversed: () => props.reversed });
 const router = useRouter();
 
 router.useListener('same', () => {
+	if (!(rootEl.value ?? overlayHeaderEl.value)?.isConnected) return;
 	scrollToTop();
 });
 

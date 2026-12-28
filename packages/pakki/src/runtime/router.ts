@@ -13,7 +13,8 @@ import {
 import { recordNavSwitch, recordScrollRestore } from '@@/js/telemetry/index.js';
 import { handleOverlayBack, isStaleOverlayEntry, setHistoryUnwinding } from './overlay-history.js';
 import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
-import type { PakkiNavigationMode } from '@/runtime/types.js';
+import type { PakkiNavigationOptions } from '@/runtime/types.js';
+import { getPakkiTimelineCacheVersion } from '@/core/entity-store.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
 import { subscribePakkiWheel } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
@@ -37,6 +38,7 @@ const SCROLL_ABORT_EVENTS = ['touchstart', 'pointerdown'] as const;
 const SCROLL_ABORT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 let pakkiHistoryKeySeq = 0;
+let lastTimeline: { key: string; accountId: string | undefined; cacheVersion: number } | null = null;
 let shellElement: HTMLElement | null = null;
 let deferRouteScroll = false;
 let committedFullPath: string | null = null;
@@ -100,6 +102,7 @@ let currentHistoryKey = getScrollCacheHistoryKey();
 
 export function clearPakkiRouterScrollCacheForTest(): void {
 	scrollCache.clear();
+	lastTimeline = null;
 }
 
 function readShellStickyTop(el: HTMLElement): number {
@@ -129,6 +132,11 @@ function saveCurrentScroll(targetKey = currentHistoryKey): void {
 		};
 		scrollCache.delete(targetKey);
 		scrollCache.set(targetKey, entry);
+		if (isTimelinePath(currentFullPath)) {
+			lastTimeline = scrollTop > 0 && !currentFullPath.includes('?')
+				? { key: targetKey, accountId: getAccount()?.id, cacheVersion: getPakkiTimelineCacheVersion() }
+				: null;
+		}
 		while (scrollCache.size > MAX_SCROLL_CACHE_ENTRIES) {
 			const oldest = scrollCache.keys().next().value;
 			if (oldest === undefined) break;
@@ -540,23 +548,26 @@ function syncFromWindow(restoreScroll: boolean): void {
 	currentFullPath = nextPath;
 	currentHistoryIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
 	currentHistoryKey = getScrollCacheHistoryKey();
-	const savedEntry = restoreScroll ? (scrollCache.get(currentHistoryKey) ?? null) : null;
-	const targetY = restoreScroll ? (savedEntry?.scrollTop ?? 0) : null;
-	const targetAnchor = restoreScroll ? (savedEntry?.anchor ?? null) : null;
 	if (isTimelinePath(nextPath) && currentHistoryIdx > 0) {
 		navigateTo(nextPath, { mode: 'peer' });
 		return;
 	}
+	publishHistoryRoute(restoreScroll, scrollCache.get(currentHistoryKey));
+}
+
+function publishHistoryRoute(restoreScroll: boolean, savedEntry?: PakkiHistoryScrollEntry): void {
+	const targetY = restoreScroll ? (savedEntry?.scrollTop ?? 0) : null;
+	const targetAnchor = restoreScroll ? (savedEntry?.anchor ?? null) : null;
 	pendingScrollTarget = targetY;
 	pendingScrollAnchor = targetAnchor;
-	pendingScrollMode = restoreScroll && targetY != null ? 'restore' : null;
-	if (pendingScrollMode === 'restore' && shellElement && targetY != null && targetY > 0) {
+	pendingScrollMode = restoreScroll ? 'restore' : null;
+	if (shellElement && targetY != null && targetY > 0) {
 		shellElement.dataset.pakkiScrollRestoring = 'true';
 	}
 	updateDocumentTitle();
 	notifyRouteListeners();
-	const alreadyCommitted = nextPath === committedFullPath;
-	if (restoreScroll && shellElement && targetY != null && (!deferRouteScroll || alreadyCommitted)) {
+	const alreadyCommitted = currentFullPath === committedFullPath;
+	if (pendingScrollMode === 'restore' && shellElement && targetY != null && (!deferRouteScroll || alreadyCommitted)) {
 		pendingScrollMode = null;
 		scheduleScrollRestore(shellElement, targetY, alreadyCommitted, targetAnchor);
 	}
@@ -656,7 +667,7 @@ export function initRouter(): () => void {
 	return () => {};
 }
 
-export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = {}): void {
+export function navigateTo(path: string, opts: PakkiNavigationOptions = {}): void {
 	if (typeof window === 'undefined') return;
 	const safeHref = sanitizeNavigationUrl(path, window.location.origin);
 	if (!safeHref) return;
@@ -678,12 +689,17 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	const home = isTimelinePath(normalized);
 	const mode = home && (currentHistoryIdx > 0 || opts.mode !== 'replace') ? 'peer' : opts.mode ?? 'push';
 	if (mode === 'push' || mode === 'peer') saveCurrentScroll(currentHistoryKey);
+	const timeline = home && opts.restoreTimeline && lastTimeline
+		&& lastTimeline.accountId === getAccount()?.id && lastTimeline.cacheVersion === getPakkiTimelineCacheVersion()
+		? lastTimeline : null;
+	const savedScroll = timeline && scrollCache.get(timeline.key);
 	if (home) {
 		scrollCache.clear();
+		lastTimeline = null;
 		discardForward = true;
 	}
 	cancelPendingRestore();
-	const nextAllocatedKey = allocatePakkiHistoryKey(normalized);
+	const nextAllocatedKey = savedScroll ? timeline.key : allocatePakkiHistoryKey(normalized);
 
 	if (pendingPeerUnwind) {
 		if (mode === 'peer') {
@@ -757,6 +773,10 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	}
 
 	currentFullPath = normalized;
+	if (savedScroll) {
+		publishHistoryRoute(true, savedScroll);
+		return;
+	}
 	updateDocumentTitle();
 	notifyRouteListeners();
 	const alreadyCommitted = normalized === committedFullPath;
