@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import * as WebSocket from 'ws';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
+import { RuntimeDiagnosticsService } from '@/core/telemetry/RuntimeDiagnosticsService.js';
 import { DI } from '@/di-symbols.js';
 import type { MiAccessToken } from '@/models/_.js';
 import { bindThis } from '@/decorators.js';
@@ -59,6 +60,7 @@ export class StreamingApiServerService {
 		private moduleRef: ModuleRef,
 		private authenticateService: AuthenticateService,
 		private usersService: UserService,
+		@Optional() private runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {}
 
 	@bindThis
@@ -68,7 +70,10 @@ export class StreamingApiServerService {
 		const events = new ChannelEventBus();
 
 		const handleUpgrade = async (request: http.IncomingMessage, socket: Duplex, head: Buffer) => {
-			if (request.url == null) return rejectUpgrade(socket, ['HTTP/1.1 400 Bad Request']);
+			if (request.url == null) {
+				this.runtimeDiagnostics?.count('ws.upgrade.bad_request');
+				return rejectUpgrade(socket, ['HTTP/1.1 400 Bad Request']);
+			}
 			if (!isNativeStreamingPath(request.url)) return;
 
 			const q = new URL(request.url, `http://${request.headers.host}`).searchParams;
@@ -82,12 +87,14 @@ export class StreamingApiServerService {
 					throw new AuthenticationError('Your app does not have necessary permissions to use websocket API.');
 				}
 			} catch (e) {
+				this.runtimeDiagnostics?.count(e instanceof AuthenticationError ? 'ws.upgrade.unauthorized' : 'ws.upgrade.auth_error');
 				return rejectUpgrade(socket, e instanceof AuthenticationError
 					? ['HTTP/1.1 401 Unauthorized', 'WWW-Authenticate: Bearer realm="Misskey", error="invalid_token", error_description="Failed to authenticate"']
 					: ['HTTP/1.1 500 Internal Server Error']);
 			}
 
 			if (user?.isSuspended || user?.isDeleted || user?.approved === false) {
+				this.runtimeDiagnostics?.count('ws.upgrade.forbidden');
 				return rejectUpgrade(socket, ['HTTP/1.1 403 Forbidden']);
 			}
 
@@ -137,13 +144,18 @@ export class StreamingApiServerService {
 				stream.bindSubscriber?.(ev);
 				await stream.init();
 				await authorize(false);
-				if (invalidated || this.#detaching || socket.destroyed) return;
+				if (invalidated || this.#detaching || socket.destroyed) {
+					this.runtimeDiagnostics?.count(invalidated ? 'ws.upgrade.revalidation_failed' : 'ws.upgrade.aborted');
+					return;
+				}
 				this.#wss.handleUpgrade(request, socket, head, ws => {
 					connection = ws;
 					adopted = true;
+					this.runtimeDiagnostics?.count('ws.upgrade.connected');
 					if (user) this.#authorizations.set(ws, authorize);
 					this.#wss.emit('connection', ws, request, { stream, user, app, ev });
 				});
+				if (!adopted) this.runtimeDiagnostics?.count('ws.upgrade.rejected');
 			} finally {
 				if (!adopted) {
 					ev.removeAllListeners();
@@ -155,8 +167,12 @@ export class StreamingApiServerService {
 		this.#upgradeListener = (request, socket, head) => {
 			if (request.url != null && !isNativeStreamingPath(request.url)) return;
 			if (this.#detaching) { socket.destroy(); return; }
+			this.runtimeDiagnostics?.count('ws.upgrade.attempt');
 			this.#pendingUpgrades.add(socket);
-			const initialization = handleUpgrade(request, socket, head).catch(() => socket.destroy()).then(() => undefined).finally(() => {
+			const initialization = handleUpgrade(request, socket, head).catch(() => {
+				this.runtimeDiagnostics?.count('ws.upgrade.init_error');
+				socket.destroy();
+			}).finally(() => {
 				this.#pendingUpgrades.delete(socket);
 				this.#pendingInitializations.delete(initialization);
 			});
@@ -191,7 +207,13 @@ export class StreamingApiServerService {
 			const { stream, user, ev } = ctx;
 			this.#connections.set(connection, Date.now());
 			if (user) this.onUserConnected(user);
-			connection.once('close', () => {
+			connection.once('close', code => {
+				const reason = this.#detaching ? 'shutdown'
+					: code === 1000 || code === 1001 ? 'normal'
+					: code === 1008 ? 'policy'
+					: code === 1006 ? 'abnormal'
+					: 'other';
+				this.runtimeDiagnostics?.count(`ws.close.${reason}`);
 				ev.removeAllListeners();
 				stream.dispose();
 				this.#connections.delete(connection);
@@ -204,13 +226,19 @@ export class StreamingApiServerService {
 					this.#connections.set(connection, Date.now());
 				}
 			});
-			await stream.listen(ev, connection);
+			try {
+				await stream.listen(ev, connection);
+			} catch {
+				this.runtimeDiagnostics?.count('ws.terminate.listen_error');
+				connection.terminate();
+			}
 		});
 
 		this.#cleanConnectionsIntervalId = setInterval(() => {
 			const now = Date.now();
 			for (const [connection, lastActive] of this.#connections.entries()) {
 				if (now - lastActive > 120_000) {
+					this.runtimeDiagnostics?.count('ws.terminate.heartbeat_timeout');
 					connection.terminate();
 					this.#connections.delete(connection);
 				} else {

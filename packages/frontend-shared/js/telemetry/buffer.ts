@@ -8,6 +8,7 @@ import {
 	TELEMETRY_SCHEMA_VERSION,
 } from './protocol.js';
 import type {
+	ApiRetryReason,
 	CounterMetricName,
 	HistogramMetricName,
 	TelemetryClient,
@@ -28,7 +29,6 @@ export interface WireHistogramEntry {
 	scope: string;
 	bins: Record<string, number>;
 	sum: number;
-	count: number;
 	max: number;
 }
 
@@ -36,6 +36,7 @@ export interface WireCounterEntry {
 	name: CounterMetricName;
 	scope: string;
 	value: number;
+	retry?: Partial<Record<ApiRetryReason | 'recovered', number>>;
 }
 
 export interface TelemetryIngestPayload {
@@ -43,6 +44,7 @@ export interface TelemetryIngestPayload {
 	ctx: TelemetryContext;
 	histograms: WireHistogramEntry[];
 	counters: WireCounterEntry[];
+	retryDetails?: true;
 	crashSamples?: WireCrashSample[];
 }
 
@@ -51,7 +53,6 @@ interface HistBucket {
 	scope: string;
 	counts: number[];
 	sum: number;
-	count: number;
 	max: number;
 }
 
@@ -62,7 +63,7 @@ const MAX_BUFFERED_CRASH_SAMPLES = 16;
 
 export class TelemetryBuffer {
 	private readonly histograms = new Map<string, HistBucket>();
-	private readonly counters = new Map<string, { name: CounterMetricName; scope: string; value: number }>();
+	private readonly counters = new Map<string, WireCounterEntry>();
 	private readonly crashSamples = new Map<string, WireCrashSample>();
 
 	public recordHistogram(name: HistogramMetricName, scope: string, rawValue: number): void {
@@ -78,7 +79,6 @@ export class TelemetryBuffer {
 				scope,
 				counts: new Array<number>(bounds.length).fill(0),
 				sum: 0,
-				count: 0,
 				max: 0,
 			};
 			this.histograms.set(key, bucket);
@@ -94,7 +94,6 @@ export class TelemetryBuffer {
 		}
 
 		bucket.counts[binIdx] += 1;
-		bucket.count += 1;
 		bucket.sum += value;
 		if (value > bucket.max) bucket.max = value;
 	}
@@ -110,6 +109,15 @@ export class TelemetryBuffer {
 		} else {
 			this.counters.set(key, { name, scope, value: n });
 		}
+	}
+
+	public recordApiTotal(scope: string, reason: ApiRetryReason | undefined, recovered: boolean): void {
+		this.recordCounter('api_total', scope);
+		if (!reason) return;
+		const entry = this.counters.get(`api_total|${scope}`)!;
+		const retry = entry.retry ??= {};
+		retry[reason] = (retry[reason] ?? 0) + 1;
+		if (recovered) retry.recovered = (retry.recovered ?? 0) + 1;
 	}
 
 	public recordCrashSample(sample: Omit<WireCrashSample, 'count'>, delta = 1): void {
@@ -162,20 +170,11 @@ export class TelemetryBuffer {
 				scope: bucket.scope,
 				bins,
 				sum: bucket.sum,
-				count: bucket.count,
 				max: bucket.max,
 			});
 		}
 
-		const cntList: WireCounterEntry[] = [];
-		for (const entry of this.counters.values()) {
-			cntList.push({
-				name: entry.name,
-				scope: entry.scope,
-				value: entry.value,
-			});
-		}
-
+		const cntList = [...this.counters.values()];
 		const crashList: WireCrashSample[] = [...this.crashSamples.values()];
 
 		this.histograms.clear();
@@ -188,12 +187,15 @@ export class TelemetryBuffer {
 			Math.ceil(cntList.length / MAX_CNT_PER_BATCH),
 		);
 
+		const counterBatchSize = Math.ceil(cntList.length / Math.max(1, metricBatchCount));
 		for (let i = 0; i < metricBatchCount; i++) {
+			const counters = cntList.slice(i * counterBatchSize, (i + 1) * counterBatchSize);
 			payloads.push({
 				schemaVersion: TELEMETRY_SCHEMA_VERSION,
 				ctx,
 				histograms: histList.slice(i * MAX_HIST_PER_BATCH, (i + 1) * MAX_HIST_PER_BATCH),
-				counters: cntList.slice(i * MAX_CNT_PER_BATCH, (i + 1) * MAX_CNT_PER_BATCH),
+				counters,
+				...(counters.some(c => c.name === 'api_total') ? { retryDetails: true as const } : {}),
 			});
 		}
 

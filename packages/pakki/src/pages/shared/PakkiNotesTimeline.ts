@@ -5,6 +5,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as Misskey from 'misskey-js';
+import { runTimelineRetry } from '@@/js/telemetry/flows.js';
 import { isPakkiTimelineItemDeleted, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -183,7 +184,7 @@ export function PakkiNotesTimeline({
 					rounded: true,
 					inline: true,
 					onClick: () => {
-						void paginator.init();
+						runTimelineRetry(paginator.timelineTelemetry, () => paginator.init());
 					},
 				}, pakkiI18n.ts.retry),
 			);

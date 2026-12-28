@@ -3,6 +3,24 @@ import WS from 'vitest-websocket-mock';
 import Stream, { Connection as ChannelConnection } from '../src/streaming.js';
 
 describe('Streaming', () => {
+	test('reports a failed handshake without disconnecting a session that never opened', async () => {
+		const server = new WS('wss://offline.test/streaming', { verifyClient: () => false });
+		const stream = new Stream('https://offline.test', null, { minReconnectionDelay: 10 });
+		let failures = 0;
+		let disconnects = 0;
+		stream.on('_initialConnectionFailed_', () => { failures++; });
+		stream.on('_disconnected_', () => { disconnects++; });
+		try {
+			await new Promise<void>(resolve => stream.once('_initialConnectionFailed_', () => resolve()));
+			expect(stream.state).toBe('initializing');
+			expect(failures).toBe(1);
+			expect(disconnects).toBe(0);
+		} finally {
+			stream.close();
+			server.close();
+		}
+	});
+
 	test('useChannel', async () => {
 		const server = new WS('wss://misskey.test/streaming');
 		const stream = new Stream('https://misskey.test', { token: 'TOKEN' });

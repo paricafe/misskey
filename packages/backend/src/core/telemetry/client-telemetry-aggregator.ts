@@ -173,6 +173,50 @@ export function extractOrderedVersions(
 	return sorted;
 }
 
+type CounterTotals = Partial<Record<CounterMetricName, number>>;
+
+function addCounter(totals: CounterTotals, row: CounterRowLike): void {
+	const key = row.metric as CounterMetricName;
+	totals[key] = (totals[key] ?? 0) + row.totalCount;
+}
+
+export function sumCounters(rows: readonly CounterRowLike[], predicate?: (row: CounterRowLike) => boolean): CounterTotals {
+	const totals: CounterTotals = Object.create(null);
+	for (const row of rows) {
+		if (!predicate || predicate(row)) addCounter(totals, row);
+	}
+	return totals;
+}
+
+export function apiCounts(c: CounterTotals, fallbackTotal = 0) {
+	const retrySampleCount = c.api_retry_observed ?? 0;
+	const total = (retrySampleCount + (c.api_total ?? 0)) || fallbackTotal;
+	const firstRetryCause = {
+		gateway: c.api_retry_gateway ?? 0,
+		timeout: c.api_retry_timeout ?? 0,
+		network: c.api_retry_network ?? 0,
+		stream: c.api_retry_stream ?? 0,
+	};
+	const retried = Math.min(retrySampleCount, firstRetryCause.gateway + firstRetryCause.timeout + firstRetryCause.network + firstRetryCause.stream);
+	const recovered = Math.min(retried, c.api_retry_recovered ?? 0);
+	const err5xx = c.api_err_5xx ?? 0;
+	const timeouts = c.api_timeout ?? 0;
+	const invalidJson = c.api_invalid_json ?? 0;
+	const failed = Math.min(total, c.api_failed ?? (err5xx + timeouts + invalidJson));
+	const dedupSaved = c.api_dedup_saved ?? 0;
+	return {
+		total, failed, timeouts, err4xx: c.api_err_4xx ?? 0, err5xx, invalidJson,
+		rateLimited: c.api_err_429 ?? 0,
+		networkErrors: c.api_network_error ?? 0,
+		streamErrors: c.api_stream_error ?? 0,
+		retries: c.api_retry ?? 0, retrySampleCount, retried, recovered, unrecovered: retried - recovered, firstRetryCause,
+		failureRatePct: roundPct(failed, total),
+		retryRatePct: retrySampleCount ? roundPct(retried, retrySampleCount) : null,
+		recoveryRatePct: retried ? roundPct(recovered, retried) : null,
+		dedupSaved, dedupRatePct: roundPct(dedupSaved, total + dedupSaved),
+	};
+}
+
 export interface TelemetryHealthHeadline {
 	bootFirstNote: QuantileSummary;
 	lcp: QuantileSummary;
@@ -184,7 +228,8 @@ export interface TelemetryHealthHeadline {
 	apiNetwork: QuantileSummary;
 	apiTotal: number;
 	apiErrorRatePct: number;
-	apiRetryRatePct: number;
+	apiRetryRatePct: number | null;
+	apiRetrySampleCount: number;
 	apiTimeoutRatePct: number;
 	apiDedupSavedRatePct: number;
 	wsFgDisconnects: number;
@@ -201,18 +246,8 @@ export function buildHealthHeadline(
 	cntRows: readonly CounterRowLike[],
 	predicate?: (row: { client: string; version: string; platform: string; netClass: string }) => boolean,
 ): TelemetryHealthHeadline {
-	const apiTotal = sumCounterRows(cntRows, 'api_total', predicate);
-	const apiFailedExplicit = sumCounterRows(cntRows, 'api_failed', predicate);
-	const apiFailedFallback = Math.min(
-		apiTotal,
-		sumCounterRows(cntRows, 'api_err_5xx', predicate)
-		+ sumCounterRows(cntRows, 'api_timeout', predicate)
-		+ sumCounterRows(cntRows, 'api_invalid_json', predicate),
-	);
-	const apiErr = apiFailedExplicit > 0 ? Math.min(apiTotal, apiFailedExplicit) : apiFailedFallback;
-	const apiRetry = sumCounterRows(cntRows, 'api_retry', predicate);
-	const apiTimeout = sumCounterRows(cntRows, 'api_timeout', predicate);
-	const apiDedup = sumCounterRows(cntRows, 'api_dedup_saved', predicate);
+	const totals = sumCounters(cntRows, predicate);
+	const api = apiCounts(totals);
 
 	return {
 		bootFirstNote: summarizeHistogramRows(histRows, 'boot_first_note_ms', predicate),
@@ -223,16 +258,17 @@ export function buildHealthHeadline(
 		apiLatency: summarizeHistogramRows(histRows, 'api_latency_ms', predicate),
 		apiServer: summarizeHistogramRows(histRows, 'api_server_ms', predicate),
 		apiNetwork: summarizeHistogramRows(histRows, 'api_network_ms', predicate),
-		apiTotal,
-		apiErrorRatePct: roundPct(apiErr, apiTotal),
-		apiRetryRatePct: roundPct(apiRetry, apiTotal),
-		apiTimeoutRatePct: roundPct(apiTimeout, apiTotal),
-		apiDedupSavedRatePct: roundPct(apiDedup, apiTotal + apiDedup),
-		wsFgDisconnects: sumCounterRows(cntRows, 'ws_fg_disconnect', predicate),
-		wsProbeReconnects: sumCounterRows(cntRows, 'ws_probe_timeout_reconnect', predicate),
-		chunkFailCount: sumCounterRows(cntRows, 'chunk_fail', predicate),
-		uiCrashCount: sumCounterRows(cntRows, 'ui_crash', predicate),
-		outboxRollbackCount: sumCounterRows(cntRows, 'outbox_rollback', predicate),
+		apiTotal: api.total,
+		apiErrorRatePct: api.failureRatePct,
+		apiRetryRatePct: api.retryRatePct,
+		apiRetrySampleCount: api.retrySampleCount,
+		apiTimeoutRatePct: roundPct(api.timeouts, api.total),
+		apiDedupSavedRatePct: api.dedupRatePct,
+		wsFgDisconnects: totals.ws_fg_disconnect ?? 0,
+		wsProbeReconnects: totals.ws_probe_timeout_reconnect ?? 0,
+		chunkFailCount: totals.chunk_fail ?? 0,
+		uiCrashCount: totals.ui_crash ?? 0,
+		outboxRollbackCount: totals.outbox_rollback ?? 0,
 		jsHeapMb: summarizeHistogramRows(histRows, 'js_heap_mb', predicate),
 		storageUsageMb: summarizeHistogramRows(histRows, 'storage_usage_mb', predicate),
 	};
@@ -313,8 +349,13 @@ export function buildVersionDiff(
 		currSamples: number;
 	}> = [
 		{ metric: 'api_error_rate', label: 'API Failure Rate', prevVal: prev.apiErrorRatePct, currVal: curr.apiErrorRatePct, prevSamples: prev.apiTotal, currSamples: curr.apiTotal },
-		{ metric: 'api_retry_rate', label: 'API Retry Rate', prevVal: prev.apiRetryRatePct, currVal: curr.apiRetryRatePct, prevSamples: prev.apiTotal, currSamples: curr.apiTotal },
 	];
+	if (prev.apiRetryRatePct !== null && curr.apiRetryRatePct !== null) {
+		rateItems.push({
+			metric: 'api_retry_rate', label: 'API Retry Rate', prevVal: prev.apiRetryRatePct, currVal: curr.apiRetryRatePct,
+			prevSamples: prev.apiRetrySampleCount, currSamples: curr.apiRetrySampleCount,
+		});
+	}
 
 	for (const entry of rateItems) {
 		const deltaPct = computeDeltaPct(entry.prevVal, entry.currVal);
@@ -430,6 +471,7 @@ export function buildPerformanceBreakdown(
 
 	const routeKeys = new Set<string>([
 		...navMap.keys(),
+		...navChunkMap.keys(),
 		...lcpMap.keys(),
 		...clsMap.keys(),
 		...scrollRestoreMap.keys(),
@@ -503,6 +545,9 @@ export function buildInteractionBreakdown(
 		...blockingMap.keys(),
 		...scrollJankMap.keys(),
 		...loaf100Map.keys(),
+		...loaf250Map.keys(),
+		...loafJsMap.keys(),
+		...loafRenderMap.keys(),
 		...droppedMap.keys(),
 	]);
 
@@ -554,8 +599,7 @@ export function buildInteractionBreakdown(
 				count,
 			};
 		})
-		.sort((a, b) => b.count - a.count)
-		.slice(0, 30);
+		.sort((a, b) => b.count - a.count);
 
 	return {
 		actions,
@@ -572,55 +616,43 @@ export function buildNetworkBreakdown(
 	const latMap = groupHistogramByScope(histRows, 'api_latency_ms');
 	const srvMap = groupHistogramByScope(histRows, 'api_server_ms');
 	const netMap = groupHistogramByScope(histRows, 'api_network_ms');
-	const totalMap = groupCounterByScope(cntRows, 'api_total');
-	const failedMap = groupCounterByScope(cntRows, 'api_failed');
-	const retryMap = groupCounterByScope(cntRows, 'api_retry');
-	const timeoutMap = groupCounterByScope(cntRows, 'api_timeout');
-	const err4xxMap = groupCounterByScope(cntRows, 'api_err_4xx');
-	const err5xxMap = groupCounterByScope(cntRows, 'api_err_5xx');
-	const invalidJsonMap = groupCounterByScope(cntRows, 'api_invalid_json');
-	const dedupMap = groupCounterByScope(cntRows, 'api_dedup_saved');
+	const byEndpoint = new Map<string, CounterTotals>();
+	const totals = sumCounters(cntRows);
+	for (const row of cntRows) {
+		if (!row.metric.startsWith('api_')) continue;
+		let current = byEndpoint.get(row.scope);
+		if (!current) {
+			current = {};
+			byEndpoint.set(row.scope, current);
+		}
+		addCounter(current, row);
+	}
+	const endpointKeys = new Set([...latMap.keys(), ...srvMap.keys(), ...netMap.keys(), ...byEndpoint.keys()]);
+	const apis = [...endpointKeys].map(endpoint => ({
+		endpoint,
+		...apiCounts(byEndpoint.get(endpoint) ?? {}, latMap.get(endpoint)?.count),
+		latency: latMap.get(endpoint) ?? computeQuantileSummary('api_latency_ms', [], 0, 0, 0),
+		serverMs: srvMap.get(endpoint) ?? computeQuantileSummary('api_server_ms', [], 0, 0, 0),
+		networkMs: netMap.get(endpoint) ?? computeQuantileSummary('api_network_ms', [], 0, 0, 0),
+	})).sort((a, b) => b.latency.p95 - a.latency.p95 || b.total - a.total);
 
-	const endpointKeys = new Set<string>([
-		...latMap.keys(),
-		...totalMap.keys(),
-		...failedMap.keys(),
-		...retryMap.keys(),
-		...timeoutMap.keys(),
-		...err5xxMap.keys(),
-	]);
-
-	const apis = [...endpointKeys].map((endpoint) => {
-		const total = totalMap.get(endpoint) ?? latMap.get(endpoint)?.count ?? 0;
-		const retries = retryMap.get(endpoint) ?? 0;
-		const timeouts = timeoutMap.get(endpoint) ?? 0;
-		const err4xx = err4xxMap.get(endpoint) ?? 0;
-		const err5xx = err5xxMap.get(endpoint) ?? 0;
-		const invalidJson = invalidJsonMap.get(endpoint) ?? 0;
-		const dedupSaved = dedupMap.get(endpoint) ?? 0;
-		const explicitFailed = failedMap.get(endpoint) ?? 0;
-		const failedCount = explicitFailed > 0
-			? Math.min(total, explicitFailed)
-			: Math.min(total, err5xx + timeouts + invalidJson);
-		return {
-			endpoint,
-			total,
-			latency: latMap.get(endpoint) ?? computeQuantileSummary('api_latency_ms', [], 0, 0, 0),
-			serverMs: srvMap.get(endpoint) ?? computeQuantileSummary('api_server_ms', [], 0, 0, 0),
-			networkMs: netMap.get(endpoint) ?? computeQuantileSummary('api_network_ms', [], 0, 0, 0),
-			retries,
-			timeouts,
-			err4xx,
-			err5xx,
-			invalidJson,
-			dedupSaved,
-			failureRatePct: roundPct(failedCount, total),
-			retryRatePct: roundPct(retries, total),
-			dedupRatePct: roundPct(dedupSaved, total + dedupSaved),
-		};
-	}).sort((a, b) => b.latency.p95 - a.latency.p95 || b.total - a.total);
+	const timeline = {
+		failures: totals.tl_sync_fail ?? 0,
+		cacheFallbacks: totals.tl_cache_fallback ?? 0,
+		manualRetryOk: totals.tl_retry_ok ?? 0,
+		manualRetryFailed: totals.tl_retry_fail ?? 0,
+		recovery: summarizeHistogramRows(histRows, 'tl_sync_recover_ms'),
+	};
+	const uploads = {
+		ok: totals.upload_ok ?? 0, failed: totals.upload_fail ?? 0, stalled: totals.upload_stall ?? 0, cancelled: totals.upload_cancel ?? 0,
+		networkErrors: totals.upload_network ?? 0, err4xx: totals.upload_4xx ?? 0, err5xx: totals.upload_5xx ?? 0,
+		duration: summarizeHistogramRows(histRows, 'upload_duration_ms'),
+	};
 
 	const websocket = {
+		initialAttempts: totals.ws_initial_attempt ?? 0,
+		initialFailures: totals.ws_initial_fail ?? 0,
+		initialRecovered: totals.ws_initial_recovered ?? 0,
 		connect: summarizeHistogramRows(histRows, 'ws_connect_ms'),
 		pongRtt: summarizeHistogramRows(histRows, 'ws_pong_rtt_ms'),
 		resumeRecover: summarizeHistogramRows(histRows, 'ws_resume_recover_ms'),
@@ -655,6 +687,9 @@ export function buildNetworkBreakdown(
 
 	return {
 		apis,
+		api: apiCounts(totals),
+		timeline,
+		uploads,
 		websocket,
 		media,
 		httpCacheHitRatioX1000,
@@ -666,22 +701,22 @@ export function buildEnvironmentMatrix(
 	histRows: readonly HistogramRowLike[],
 	cntRows: readonly CounterRowLike[],
 ) {
-	const pairKeys = new Set<string>();
-	for (const r of histRows) pairKeys.add(`${r.platform}|${r.netClass}`);
-	for (const r of cntRows) pairKeys.add(`${r.platform}|${r.netClass}`);
-
-	return [...pairKeys].map((key) => {
-		const [platform, netClass] = key.split('|');
-		const pred = (r: { platform: string; netClass: string }) => r.platform === platform && r.netClass === netClass;
+	const key = (row: { platform: string; netClass: string }) => `${row.platform}|${row.netClass}`;
+	const hist = Map.groupBy(histRows, key);
+	const cnt = Map.groupBy(cntRows, key);
+	return [...new Set([...hist.keys(), ...cnt.keys()])].map(pair => {
+		const [platform, netClass] = pair.split('|');
+		const rows = hist.get(pair) ?? [];
+		const totals = sumCounters(cnt.get(pair) ?? []);
 		return {
 			platform,
 			netClass,
-			bootFirstNote: summarizeHistogramRows(histRows, 'boot_first_note_ms', pred),
-			inp: summarizeHistogramRows(histRows, 'inp_ms', pred),
-			scrollJankRatioX1000: summarizeHistogramRows(histRows, 'scroll_jank_ratio_x1000', pred),
-			apiLatency: summarizeHistogramRows(histRows, 'api_latency_ms', pred),
-			apiTotal: sumCounterRows(cntRows, 'api_total', pred),
-			uiCrashes: sumCounterRows(cntRows, 'ui_crash', pred),
+			bootFirstNote: summarizeHistogramRows(rows, 'boot_first_note_ms'),
+			inp: summarizeHistogramRows(rows, 'inp_ms'),
+			scrollJankRatioX1000: summarizeHistogramRows(rows, 'scroll_jank_ratio_x1000'),
+			apiLatency: summarizeHistogramRows(rows, 'api_latency_ms'),
+			apiTotal: (totals.api_total ?? 0) + (totals.api_retry_observed ?? 0),
+			uiCrashes: totals.ui_crash ?? 0,
 		};
 	}).sort((a, b) => (b.apiTotal + b.inp.count) - (a.apiTotal + a.inp.count));
 }
@@ -757,7 +792,21 @@ export function detectAnomalies(
 		});
 	}
 
-	for (const api of network.apis.slice(0, 10)) {
+	for (const api of network.apis) {
+		if (api.total >= LOW_CONFIDENCE_SAMPLE_THRESHOLD && api.failureRatePct > TELEMETRY_BUDGETS.api_error_rate_pct) {
+			out.push({
+				severity: 'high', type: 'budget_exceeded', metric: 'api_error_rate', scope: api.endpoint,
+				detail: api.endpoint + ' failed ' + api.failed + '/' + api.total + ' requests',
+				currentValue: api.failureRatePct, referenceValue: TELEMETRY_BUDGETS.api_error_rate_pct, sampleCount: api.total,
+			});
+		}
+		if (api.retryRatePct !== null && api.retrySampleCount >= LOW_CONFIDENCE_SAMPLE_THRESHOLD && api.retryRatePct > TELEMETRY_BUDGETS.api_retry_rate_pct) {
+			out.push({
+				severity: 'medium', type: 'budget_exceeded', metric: 'api_retry_rate', scope: api.endpoint,
+				detail: api.endpoint + ' retried ' + api.retried + '/' + api.retrySampleCount + ' requests, recovered ' + api.recovered,
+				currentValue: api.retryRatePct, referenceValue: TELEMETRY_BUDGETS.api_retry_rate_pct, sampleCount: api.retrySampleCount,
+			});
+		}
 		if (!api.latency.lowConfidence && api.latency.p95 > TELEMETRY_BUDGETS.api_latency_ms_p95 * 1.5) {
 			out.push({
 				severity: 'medium',
@@ -828,7 +877,7 @@ export function detectAnomalies(
 		});
 	}
 
-	return out.slice(0, 30);
+	return out;
 }
 
 export function buildHardwareProfile(cntRows: readonly CounterRowLike[]) {
@@ -849,18 +898,12 @@ export function buildClientComparison(
 	histRows: readonly HistogramRowLike[],
 	cntRows: readonly CounterRowLike[],
 ): Record<TelemetryClient, TelemetryHealthHeadline> {
-	const matchesClient = (target: TelemetryClient) => (r: { client: string; platform: string }) =>
-		(normalizeTelemetryClient(r.client, r.platform) ?? r.client) === target;
-	return {
-		'pakki-web-pc': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-web-pc')),
-		'pakki-web-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-web-mobile')),
-		'pakki-pwa-pc': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-pwa-pc')),
-		'pakki-pwa-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('pakki-pwa-mobile')),
-		'classic-web-pc': buildHealthHeadline(histRows, cntRows, matchesClient('classic-web-pc')),
-		'classic-web-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('classic-web-mobile')),
-		'classic-pwa-pc': buildHealthHeadline(histRows, cntRows, matchesClient('classic-pwa-pc')),
-		'classic-pwa-mobile': buildHealthHeadline(histRows, cntRows, matchesClient('classic-pwa-mobile')),
-	};
+	const key = (r: { client: string; platform: string }) => normalizeTelemetryClient(r.client, r.platform) ?? r.client;
+	const hist = Map.groupBy(histRows, key);
+	const cnt = Map.groupBy(cntRows, key);
+	return Object.fromEntries(TELEMETRY_CLIENTS.map(client => [
+		client, buildHealthHeadline(hist.get(client) ?? [], cnt.get(client) ?? []),
+	])) as Record<TelemetryClient, TelemetryHealthHeadline>;
 }
 
 export function buildAiExportBundle(params: {
@@ -888,7 +931,7 @@ export function buildAiExportBundle(params: {
 	const interaction = buildInteractionBreakdown(params.histRows, params.cntRows);
 	const network = buildNetworkBreakdown(params.histRows, params.cntRows);
 	const hardwareProfile = buildHardwareProfile(params.cntRows);
-	const environmentMatrix = buildEnvironmentMatrix(params.histRows, params.cntRows).slice(0, 30);
+	const environmentMatrix = buildEnvironmentMatrix(params.histRows, params.cntRows);
 	const anomalies = detectAnomalies(headline, versionDiff, network, interaction, performance.bootAndCache);
 	if (params.serverErrors) {
 		for (const item of params.serverErrors.items.slice(0, 5)) {
@@ -898,7 +941,7 @@ export function buildAiExportBundle(params: {
 					type: 'crash_spike',
 					metric: 'server_error',
 					scope: `${item.logger}:${item.errorType}`,
-					detail: `[${item.level}] ${item.logger} ${item.errorType}: ${item.sampleMessage} (${item.count}x)`,
+					detail: `[${item.level}] ${item.logger} ${item.errorType} (${item.count}x)`,
 					currentValue: item.count,
 					referenceValue: 0,
 					sampleCount: item.count,
@@ -908,7 +951,7 @@ export function buildAiExportBundle(params: {
 	}
 
 	return {
-		schemaVersion: 1,
+		schemaVersion: 2,
 		exportedAt: new Date().toISOString(),
 		window: {
 			range: params.filters.range,
@@ -926,39 +969,32 @@ export function buildAiExportBundle(params: {
 			previous: params.previousVersion,
 		},
 		budgets: TELEMETRY_BUDGETS,
-		anomalies: anomalies.slice(0, 35),
+		anomalies: anomalies.sort((a, b) => Number(b.severity === 'high') - Number(a.severity === 'high') || b.sampleCount - a.sampleCount),
 		headline,
 		overviewByClient,
 		versionDiff,
 		breakdowns: {
 			bootStages: performance.bootStages,
 			webVitals: performance.webVitals,
-			routes: performance.routes.slice(0, 30),
-			clsRegions: performance.clsRegions.slice(0, 10),
+			routes: performance.routes,
+			clsRegions: performance.clsRegions,
 			chunks: performance.chunks,
 			bootAndCache: performance.bootAndCache,
 			interactions: interaction.actions,
-			interactionByRoute: interaction.byRoute.slice(0, 30),
+			interactionByRoute: interaction.byRoute,
 			outbox: interaction.outbox,
-			crashes: interaction.crashes.slice(0, 30),
-			...(params.crashFingerprints ? {
-				crashFingerprints: {
-					...params.crashFingerprints,
-					items: params.crashFingerprints.items.slice(0, 20),
-				},
-			} : {}),
-			apis: network.apis.slice(0, 30),
+			crashes: interaction.crashes,
+			crashFingerprints: params.crashFingerprints,
+			apis: network.apis,
+			api: network.api,
+			timeline: network.timeline,
+			uploads: network.uploads,
 			websocket: network.websocket,
 			media: network.media,
 			httpCacheHitRatioX1000: network.httpCacheHitRatioX1000,
 			pwaHandoff: network.pwaHandoff,
 			hardwareProfile,
-			...(params.serverErrors ? {
-				serverErrors: {
-					...params.serverErrors,
-					items: params.serverErrors.items.slice(0, 20),
-				},
-			} : {}),
+			serverErrors: params.serverErrors,
 		},
 		environmentMatrix,
 	};

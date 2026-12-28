@@ -8,6 +8,7 @@ import {
 	downloadTelemetryBundleJson,
 	formatTelemetryBundleMarkdown,
 } from '@@/js/telemetry/export-format.js';
+import { causeCounts, flowRows, fmtRate, runtimeRows } from '@@/js/telemetry/diagnostic-display.js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
 import { pakkiAlert, pakkiConfirm, pakkiSuccess } from '../../../overlays/PakkiOverlayHost.js';
@@ -15,9 +16,10 @@ import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import styles from './pakki-admin-telemetry.module.scss';
+import type { ApiReliability, FlowDiagnostics, RuntimeDiagnostics } from '@@/js/telemetry/diagnostic-display.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import type * as Misskey from 'misskey-js';
 
 type TelemetryTabKey = 'overview' | 'versions' | 'performance' | 'interaction' | 'network' | 'server-errors';
@@ -357,7 +359,7 @@ export function PakkiAdminTelemetryPage() {
 			{
 				label: t.apiErrorRate,
 				value: `${hl.apiErrorRatePct}%`,
-				meta: `${t.apiRetryRate}: ${hl.apiRetryRatePct}% · n=${hl.apiTotal}`,
+				meta: `${t.apiRetryRate}: ${fmtRate(hl.apiRetryRatePct)} · n=${hl.apiRetrySampleCount}`,
 				warn: hl.apiTotal >= 30 && hl.apiErrorRatePct > overview.budgets.api_error_rate_pct,
 			},
 			{
@@ -612,6 +614,7 @@ export function PakkiAdminTelemetryPage() {
 			outbox?: Array<{ kind: string; enqueued: number; retries: number; rollbacks: number; rollbackRatePct: number; commitMs: QuantileSummary }>;
 			crashes?: Array<{ scope: string; routeGroup: string; errorType: string; count: number }>;
 			crashFingerprints?: {
+				partial?: boolean;
 				totalCount: number;
 				uniqueFingerprints: number;
 				retentionDays: number;
@@ -731,8 +734,9 @@ export function PakkiAdminTelemetryPage() {
 					}, h('i', { className: 'ti ti-trash' }), ' ', t.clearFrontendErrors),
 				),
 				h('div', { className: styles.metricLabel }, t.crashFingerprintsHint),
+				inter.crashFingerprints?.partial && h('div', { className: styles.metricLabel }, t.partialData),
 				fpItems.length === 0
-					? h('div', { className: styles.empty }, t.noCrashFingerprints)
+					? h('div', { className: styles.empty }, inter.crashFingerprints?.partial ? t.noData : t.noCrashFingerprints)
 					: h('div', { className: styles.serverErrList },
 						fpItems.map((item) => h('div', { key: item.fingerprint, className: styles.serverErrItem },
 							h('div', { className: styles.serverErrHead },
@@ -761,8 +765,8 @@ export function PakkiAdminTelemetryPage() {
 	};
 
 	const renderNetworkTab = () => {
-		const net = breakdown?.network as {
-			apis?: Array<{ endpoint: string; total: number; latency: QuantileSummary; serverMs: QuantileSummary; networkMs: QuantileSummary; failureRatePct: number; retryRatePct: number; dedupRatePct: number }>;
+		const net = breakdown?.network as FlowDiagnostics & {
+			apis?: Array<ApiReliability & { endpoint: string; total: number; latency: QuantileSummary; serverMs: QuantileSummary; networkMs: QuantileSummary; failureRatePct: number; dedupRatePct: number }>;
 			websocket?: { connect: QuantileSummary; pongRtt: QuantileSummary; resumeRecover: QuantileSummary; fgDisconnects: number; probeTimeoutReconnects: number };
 			media?: Array<{ group: string; load: QuantileSummary; fails: number; failRatePct: number }>;
 			httpCacheHitRatioX1000?: QuantileSummary;
@@ -771,8 +775,16 @@ export function PakkiAdminTelemetryPage() {
 		if (!net) return h('div', { className: styles.empty }, t.noData);
 
 		return h('div', { className: styles.root },
+			h('div', { className: styles.cardGrid }, flowRows(net, t).map(row =>
+				h('div', { key: row.label, className: styles.metricCard },
+					h('div', { className: styles.metricLabel }, row.label),
+					h('div', { className: styles.metricValue }, row.value),
+					row.detail && h('div', { className: styles.metricMeta }, row.detail),
+				),
+			)),
 			h('div', { className: styles.section },
 				h('div', { className: styles.sectionTitle }, t.apiBreakdown),
+				h('div', { className: styles.metricLabel }, t.retryHint),
 				h('div', { className: styles.tableWrap },
 					h('table', { className: styles.table },
 						h('thead', null,
@@ -783,7 +795,13 @@ export function PakkiAdminTelemetryPage() {
 								h('th', null, 'Server P95'),
 								h('th', null, 'Net P95'),
 								h('th', null, 'Fail %'),
-								h('th', null, 'Retry %'),
+								h('th', null, t.apiRetryRate),
+								h('th', null, t.apiRecovery),
+								h('th', null, '4xx / 429 / 5xx'),
+								h('th', null, t.apiTimeouts),
+								h('th', null, t.apiInvalidJson),
+								h('th', null, t.apiNetworkRead),
+								h('th', null, t.retryCauses),
 								h('th', null, 'Dedup %'),
 							),
 						),
@@ -794,8 +812,14 @@ export function PakkiAdminTelemetryPage() {
 								h('td', null, `${fmtMs(a.latency, 'p75')} / ${fmtMs(a.latency, 'p95')}`),
 								h('td', null, fmtMs(a.serverMs, 'p95')),
 								h('td', null, fmtMs(a.networkMs, 'p95')),
-								h('td', null, `${a.failureRatePct}%`),
-								h('td', null, `${a.retryRatePct}%`),
+								h('td', null, a.total ? fmtRate(a.failureRatePct) : '—'),
+								h('td', null, fmtRate(a.retryRatePct) + ' (n=' + a.retrySampleCount + ')'),
+								h('td', null, fmtRate(a.recoveryRatePct)),
+								h('td', null, [a.err4xx, a.rateLimited, a.err5xx].join(' / ')),
+								h('td', null, a.timeouts),
+								h('td', null, a.invalidJson),
+								h('td', null, [a.networkErrors, a.streamErrors].join(' / ')),
+								h('td', null, causeCounts(a)),
 								h('td', null, `${a.dedupRatePct}%`),
 							)),
 						),
@@ -847,6 +871,8 @@ export function PakkiAdminTelemetryPage() {
 
 	const renderServerErrorsTab = () => {
 		const srv = breakdown?.serverErrors as {
+			partial?: boolean;
+			runtime?: RuntimeDiagnostics | null;
 			totalCount?: number;
 			fatalCount?: number;
 			uniqueFingerprints?: number;
@@ -885,6 +911,33 @@ export function PakkiAdminTelemetryPage() {
 					h('div', { className: styles.metricValue }, String(srv.uniqueFingerprints ?? 0)),
 				),
 			),
+			(srv.partial || !srv.runtime) && h('div', { className: styles.metricLabel }, t.partialData),
+			srv.runtime && h('div', { className: styles.section },
+				h('div', { className: styles.sectionTitle }, t.runtime),
+				!srv.runtime.trend.length && h('div', { className: styles.empty }, t.noData),
+				srv.runtime.apis.length > 0 && h('div', { className: styles.tableWrap, style: { maxHeight: '48vh' } },
+					h('table', { className: styles.table },
+						h('thead', null, h('tr', null,
+							h('th', null, 'Endpoint'), h('th', null, 'Total'), h('th', null, '4xx / 429 / 5xx'),
+							h('th', null, 'P95'), h('th', null, t.apiFailures),
+						)),
+						h('tbody', null, srv.runtime.apis.map(a =>
+							h('tr', { key: a.endpoint },
+								h('td', null, a.endpoint), h('td', null, a.total),
+								h('td', null, [a.err4xx, a.rateLimited, a.err5xx].join(' / ')),
+								h('td', null, a.latency.count ? a.latency.p95 + 'ms' : '—'),
+								h('td', null, Object.entries(a.failureStages).map(([k, n]) => k + ' × ' + n).join(', ')),
+							),
+						)),
+					),
+				),
+				h('details', null,
+					h('summary', null, t.collectionHealth),
+					runtimeRows(srv.runtime).map(row => h('div', { key: row.label, className: styles.profileRow },
+						h('span', null, row.label), h('span', null, row.value),
+					)),
+				),
+			),
 			byLogger.length > 0 && h('div', { className: styles.section },
 				h('div', { className: styles.sectionTitle }, t.serverErrorsByLogger),
 				h('div', { className: styles.profileGrid },
@@ -906,7 +959,7 @@ export function PakkiAdminTelemetryPage() {
 				),
 				h('div', { className: styles.metricLabel }, t.serverErrorsHint),
 				items.length === 0
-					? h('div', { className: styles.empty }, t.noServerErrors)
+					? h('div', { className: styles.empty }, srv.partial ? t.noData : t.noServerErrors)
 					: h('div', { className: styles.serverErrList },
 						items.map((item) => h('div', { key: item.fingerprint, className: styles.serverErrItem },
 							h('div', { className: styles.serverErrHead },

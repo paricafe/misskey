@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as telemetry from '@@/js/telemetry/index.js';
 import { uploadFile, UploadAbortedError } from '@/utility/drive.js';
 import { i18n } from '@/i18n.js';
 
@@ -100,6 +101,31 @@ afterEach(() => {
 });
 
 describe('drive upload transport failures', () => {
+	test('records one result and duration per attempted upload including late cancellation', async () => {
+		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+		const histogram = vi.spyOn(telemetry, 'recordTelemetryHistogram');
+		try {
+			for (const result of [200, 413, 502, 'error', 'timeout', 'cancel'] as const) {
+				const { filePromise, abort, xhr } = startUpload();
+				if (typeof result === 'number') xhr.respond(result, '{"id":"file"}');
+				else if (result === 'cancel') abort();
+				else xhr[result === 'error' ? 'onerror' : 'ontimeout']?.();
+				if (result === 200) await expect(filePromise).resolves.toMatchObject({ id: 'file' });
+				else await expect(filePromise).rejects.not.toBe(null);
+				abort();
+			}
+			expect(counter.mock.calls.map(([name]) => name)).toEqual([
+				'upload_ok', 'upload_fail', 'upload_4xx', 'upload_fail', 'upload_5xx',
+				'upload_fail', 'upload_network', 'upload_stall', 'upload_cancel',
+			]);
+			expect(histogram).toHaveBeenCalledTimes(6);
+			expect(histogram).toHaveBeenCalledWith('upload_duration_ms', 'global', expect.any(Number));
+		} finally {
+			counter.mockRestore();
+			histogram.mockRestore();
+		}
+	});
+
 	test.each(['error', 'timeout'] as const)('rejects a transport %s without retrying', async (event) => {
 		const { filePromise, xhr } = startUpload();
 		const rejected = expect(filePromise).rejects.toThrow(i18n.ts.serverIsDead);

@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationShutdown, Optional } from '@nestjs/common';
 import * as Bull from 'bullmq';
 import type { Config } from '@/config.js';
+import { RuntimeDiagnosticsService } from '@/core/telemetry/RuntimeDiagnosticsService.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
@@ -97,6 +98,17 @@ function renderJob(job?: Bull.Job) {
 	};
 }
 
+const intentionalSkip = /^(?:skip\b|Blocked request\b|Old keyId\b)/i;
+
+function federationOutcome(queue: QueueName, result: string) {
+	if (result === (queue === QUEUE.DELIVER ? 'Success' : 'ok')) return 'completed';
+	if (intentionalSkip.test(result) || result.startsWith('Ignored announce target ')
+		|| result === 'blocked notes with prohibited words'
+		|| result === 'actor has been suspended'
+		|| result === 'note contains too many mentions') return 'skipped';
+	return 'rejected';
+}
+
 @Injectable()
 export class QueueProcessorService implements OnApplicationShutdown {
 	private workers: Bull.Worker[];
@@ -144,6 +156,7 @@ export class QueueProcessorService implements OnApplicationShutdown {
 		private checkModeratorsActivityProcessorService: CheckModeratorsActivityProcessorService,
 		private cleanProcessorService: CleanProcessorService,
 		private cleanRemoteNotesProcessorService: CleanRemoteNotesProcessorService,
+		@Optional() private runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {
 		const dispatch = (
 			queueLabel: string,
@@ -288,16 +301,21 @@ export class QueueProcessorService implements OnApplicationShutdown {
 		},
 	): Bull.Worker {
 		const logger = this.queueLoggerService.logger.createSubLogger(subLogger);
+		const isFederation = queueName === QUEUE.DELIVER || queueName === QUEUE.INBOX;
+		const metrics = isFederation ? this.runtimeDiagnostics : undefined;
 		const worker = new Bull.Worker(queueName, (job) => {
+			const started = metrics ? performance.now() : 0;
+			if (metrics && job.attemptsMade === 0 && !job.opts.delay) {
+				metrics.recordTiming(`queue.${queueName}.wait_ms`, Date.now() - job.timestamp);
+			}
 			const prefix = opts.includeJobNameInTelemetry ? `Queue: ${telemetryLabel}: ${job.name}` : `Queue: ${telemetryLabel}`;
-			return runQueueJob(
+			const result = runQueueJob(
 				this.telemetryService,
 				prefix,
 				() => opts.processor(job),
 				err => {
-					const isIntentionalSkip = err instanceof Bull.UnrecoverableError
-						&& /^(?:skip\b|Blocked request\b|Old keyId\b)/i.test(err.message);
-					if (isIntentionalSkip) {
+					if (err instanceof Bull.UnrecoverableError && intentionalSkip.test(err.message)) {
+						metrics?.count(`queue.${queueName}.skipped`);
 						const infoFn = logger.info ?? logger.debug ?? logger.warn;
 						if (typeof infoFn === 'function') {
 							infoFn.call(
@@ -313,6 +331,7 @@ export class QueueProcessorService implements OnApplicationShutdown {
 					const hasRetriesRemaining = !(err instanceof Bull.UnrecoverableError)
 						&& maxAttempts > 1
 						&& (typeof job.attemptsMade === 'number' ? job.attemptsMade + 1 < maxAttempts : false);
+					metrics?.count(`queue.${queueName}.${hasRetriesRemaining ? 'retry' : 'failed'}`);
 					if (hasRetriesRemaining) {
 						const warnFn = logger.warn ?? logger.error;
 						if (opts.httpStyleLog) {
@@ -333,6 +352,8 @@ export class QueueProcessorService implements OnApplicationShutdown {
 					});
 				},
 			);
+			if (!metrics) return result;
+			return result.finally(() => metrics.recordTiming(`queue.${queueName}.run_ms`, performance.now() - started));
 		}, {
 			...baseWorkerOptions(this.config, queueName),
 			autorun: false,
@@ -341,10 +362,17 @@ export class QueueProcessorService implements OnApplicationShutdown {
 
 		if (opts.attachEvents !== false) {
 			worker
-				.on('active', (job) => logger.debug(opts.httpStyleLog ? `active ${getJobInfo(job, true)} to=${job.data.to}` : `active id=${job.id}`))
-				.on('completed', (job, result) => logger.debug(opts.httpStyleLog ? `completed(${result}) ${getJobInfo(job, true)} to=${job.data.to}` : `completed(${result}) id=${job.id}`))
+				.on('active', (job) => logger.debug(() => opts.httpStyleLog ? `active ${getJobInfo(job, true)} to=${job.data.to}` : `active id=${job.id}`))
+				.on('completed', (job, result) => {
+					const outcome = isFederation ? federationOutcome(queueName, result) : 'completed';
+					metrics?.count(`queue.${queueName}.${outcome}`);
+					logger.debug(() => opts.httpStyleLog ? `${outcome}(${result}) ${getJobInfo(job, true)} to=${job.data.to}` : `completed(${result}) id=${job.id}`);
+				})
 				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
+				.on('stalled', (jobId) => {
+					metrics?.count(`queue.${queueName}.stalled`);
+					logger.warn(`stalled id=${jobId}`);
+				});
 		}
 
 		return worker;

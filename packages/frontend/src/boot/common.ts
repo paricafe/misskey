@@ -8,6 +8,7 @@ import { compareVersions } from 'compare-versions';
 import { apiUrl, version, lang, isSafeMode } from '@@/js/config.js';
 import {
 	initExperienceTelemetry,
+	startExperienceTelemetryCollectors,
 	markBootPhase,
 	recordPreloadRecovery,
 	recordUiBoundaryCrash,
@@ -441,6 +442,15 @@ export async function common(
 		miLocalStorage.setItem('lastVersion', version);
 	}
 
+	initExperienceTelemetry({
+		ui: 'classic',
+		deferCollectors: true,
+		version,
+		apiUrl,
+		sampleRate: (instance as { clientTelemetrySampleRate?: number }).clientTelemetrySampleRate ?? 1.0,
+		isDev: _DEV_,
+		getRoutePath: () => window.location.pathname,
+	});
 	app.mount(rootEl);
 	markBootPhase('app_mount');
 	isAppMounted = true;
@@ -540,14 +550,7 @@ export async function common(
 			return () => cancelFrontendWarmup('boot:emojis-sync');
 		});
 		void initTelemetry(instance, app).catch(error => console.error('Failed to initialize telemetry:', error));
-		initExperienceTelemetry({
-			ui: 'classic',
-			version,
-			apiUrl,
-			sampleRate: (instance as { clientTelemetrySampleRate?: number }).clientTelemetrySampleRate ?? 1.0,
-			isDev: _DEV_,
-			getRoutePath: () => window.location.pathname,
-		});
+		startExperienceTelemetryCollectors();
 		void launchPlugins();
 	};
 	if (window.requestIdleCallback) window.requestIdleCallback(initializeExtras, { timeout: 1000 });

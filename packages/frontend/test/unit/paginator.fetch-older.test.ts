@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/vue';
 import { afterEach, expect, test, vi } from 'vitest';
 import { computed, ref } from 'vue';
 import type { DirectiveBinding } from 'vue';
+import * as telemetry from '@@/js/telemetry/index.js';
 import type { MisskeyEntity } from '@/utility/paginator.js';
 import MkPagination from '@/components/MkPagination.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -110,6 +111,36 @@ test.each([
 	await currentFetch;
 	expect(paginator[loading].value).toBe(false);
 	expect(paginator.items.value.map(item => item.id)).toEqual(direction === 'older' ? ['04', '03'] : ['05', '04']);
+});
+
+test('counts manual timeline retries after a failed page and ignores normal load-more clicks', async () => {
+	const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+	const histogram = vi.spyOn(telemetry, 'recordTelemetryHistogram');
+	try {
+		api.mockResolvedValueOnce(page('04')).mockRejectedValueOnce(rateLimitError)
+			.mockRejectedValueOnce(rateLimitError).mockResolvedValueOnce(page('03'));
+		const paginator = new Paginator('notes/timeline', {});
+		const view = render(MkPagination, {
+			props: { paginator, direction: 'down' },
+			global: {
+				directives: { appear: {} },
+				stubs: { MkLoading: true, MkError: true, MkResult: true },
+			},
+		});
+		const more = await view.findByRole('button');
+		await fireEvent.click(more);
+		await waitFor(() => expect(paginator.fetchOlderFailed.value).toBe(true));
+		await fireEvent.click(more);
+		await waitFor(() => expect(counter).toHaveBeenCalledWith('tl_retry_fail', 'global'));
+		await fireEvent.click(more);
+		await waitFor(() => expect(counter).toHaveBeenCalledWith('tl_retry_ok', 'global'));
+		expect(counter.mock.calls).toEqual([['tl_sync_fail', 'global'], ['tl_retry_fail', 'global'], ['tl_retry_ok', 'global']]);
+		expect(histogram).toHaveBeenCalledExactlyOnceWith('tl_sync_recover_ms', 'global', expect.any(Number));
+		expect(api).toHaveBeenCalledTimes(4);
+	} finally {
+		counter.mockRestore();
+		histogram.mockRestore();
+	}
 });
 
 test('MkPagination keeps the load-more button mounted in-place while fetchingOlder is in flight', async () => {

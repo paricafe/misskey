@@ -4,6 +4,8 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { fetchJsonWithRetry, fetchWithRetry, NetworkTimeoutError, ResponseStreamReadError } from '@@/js/network.js';
+import type { TelemetryIngestPayload } from '@@/js/telemetry/buffer.js';
 import {
 	disposeExperienceTelemetry,
 	initExperienceTelemetry,
@@ -17,6 +19,8 @@ import {
 	recordNavSwitch,
 	recordPreloadRecovery,
 	recordPwaHandoffTelemetry,
+	recordUiBoundaryCrash,
+	startExperienceTelemetryCollectors,
 	TelemetryBuffer,
 } from '@@/js/telemetry/index.js';
 import {
@@ -31,6 +35,91 @@ describe('frontend-shared experience telemetry', () => {
 		disposeExperienceTelemetry();
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
+	});
+
+	function collectBeacons(roll: number) {
+		const beacons: Blob[] = [];
+		vi.stubGlobal('__PARI_TELEMETRY_ROLL__', roll);
+		vi.spyOn(navigator, 'sendBeacon').mockImplementation((_url, data) => {
+			if (data instanceof Blob) beacons.push(data);
+			return true;
+		});
+		return async () => {
+			disposeExperienceTelemetry({ flush: true });
+			return await Promise.all(beacons.map(async b => JSON.parse(await b.text()) as TelemetryIngestPayload));
+		};
+	}
+
+	test.each(['classic', 'pakki'] as const)('captures sanitized %s mount failures before idle collectors start', async (ui) => {
+		const finish = collectBeacons(0.25);
+		initExperienceTelemetry({ ui, apiUrl: '/api', version: '1.2.3', deferCollectors: true, getRoutePath: () => '/notes/123' });
+		const failure = new TypeError('Mount failed token=example-secret');
+		recordUiBoundaryCrash(failure, 'Timeline');
+		recordUiBoundaryCrash(failure, 'Timeline');
+		window.dispatchEvent(new ErrorEvent('error', { error: new RangeError('idle startup error'), message: 'idle startup error' }));
+		startExperienceTelemetryCollectors();
+		startExperienceTelemetryCollectors();
+		const packets = await finish();
+		expect(JSON.stringify(packets)).not.toContain('example-secret');
+		expect(packets.flatMap(p => p.crashSamples ?? [])).toEqual([
+			expect.objectContaining({ errorType: 'TypeError', count: 2, route: 'note:detail', topFrame: expect.stringContaining('Timeline') }),
+			expect.objectContaining({ errorType: 'RangeError', count: 1 }),
+		]);
+		expect(packets.flatMap(p => p.counters).some(c => c.name === 'perf_sampled')).toBe(false);
+	});
+
+	test('respects page sampling during mount and scales heavy collectors inside that sample', async () => {
+		const opts = { ui: 'classic' as const, version: '1.2.3', apiUrl: '/api', deferCollectors: true, sampleRate: 0.2 };
+		for (const roll of [0.01, 0.05, 0.21]) {
+			const finish = collectBeacons(roll);
+			initExperienceTelemetry(opts);
+			recordUiBoundaryCrash(new Error('synthetic'));
+			startExperienceTelemetryCollectors();
+			const packets = await finish();
+			expect(packets.length > 0).toBe(roll < 0.2);
+			expect(packets.flatMap(p => p.counters).some(c => c.name === 'perf_sampled')).toBe(roll < 0.02);
+		}
+	});
+
+	test('separates retry attempts, logical requests, first causes, successful recoveries and final errors', async () => {
+		const finish = collectBeacons(0.5);
+		initExperienceTelemetry({ ui: 'pakki', apiUrl: '/api', version: '1.2.3' });
+		const endpoint = '/api/notes/timeline';
+		const run = (...results: Array<number | Error | string>) => fetchJsonWithRetry(endpoint, undefined, {
+			timeoutMs: 0,
+			retryable: true,
+			baseDelayMs: 0,
+			fetchImpl: async () => {
+				const result = results.shift();
+				if (result instanceof Error) throw result;
+				if (typeof result === 'string') return new Response(result);
+				return new Response('{}', { status: result });
+			},
+		});
+		await run(502, 503, 200);
+		await run(new NetworkTimeoutError(1), 200);
+		await run(new ResponseStreamReadError(), '<html>');
+		await run(429);
+		await expect(run(new TypeError(), new TypeError())).rejects.toBeInstanceOf(TypeError);
+		await expect(run(502, new ResponseStreamReadError())).rejects.toBeInstanceOf(ResponseStreamReadError);
+		let calls = 0;
+		await fetchWithRetry(endpoint, undefined, {
+			timeoutMs: 0,
+			retryable: true,
+			baseDelayMs: 0,
+			fetchImpl: async () => new Response(null, { status: ++calls === 1 ? 503 : 204 }),
+		});
+		const packets = await finish();
+		expect(packets).toHaveLength(1);
+		expect(packets[0].retryDetails).toBe(true);
+		const counts = packets[0].counters;
+		expect(counts.find(c => c.name === 'api_total')).toEqual({
+			name: 'api_total', scope: 'notes/timeline', value: 7,
+			retry: { gateway: 3, timeout: 1, network: 1, stream: 1, recovered: 3 },
+		});
+		expect(Object.fromEntries(counts.map(c => [c.name, c.value]))).toMatchObject({
+			api_retry: 7, api_network_error: 1, api_stream_error: 1, api_err_429: 1, api_err_4xx: 1, api_failed: 2,
+		});
 	});
 
 	test('normalizes route paths and API endpoints into bounded whitelists', () => {
@@ -72,7 +161,6 @@ describe('frontend-shared experience telemetry', () => {
 			scope: 'notes/timeline',
 			bins: { '50': 1, '200': 1, '300': 1 },
 			sum: 445,
-			count: 3,
 			max: 220,
 		});
 		expect(payloads[0].counters[0]).toEqual({
@@ -564,6 +652,7 @@ describe('frontend-shared experience telemetry', () => {
 			clearTimeout: globalThis.clearTimeout.bind(globalThis),
 			setInterval: globalThis.setInterval.bind(globalThis),
 			clearInterval: globalThis.clearInterval.bind(globalThis),
+			__PARI_TELEMETRY_ROLL__: 0.01,
 			requestAnimationFrame: (cb: FrameRequestCallback) => {
 				const id = ++rafId;
 				rafQueue.set(id, cb);
@@ -612,10 +701,10 @@ describe('frontend-shared experience telemetry', () => {
 		await new Promise((r) => setTimeout(r, 10));
 
 		expect(sendBeacon).toHaveBeenCalledTimes(1);
-		const payload = JSON.parse(sentBodies[0]) as { histograms: Array<{ name: string; count: number; sum: number }> };
+		const payload = JSON.parse(sentBodies[0]) as TelemetryIngestPayload;
 		expect(payload.histograms).toContainEqual(expect.objectContaining({
 			name: 'scroll_jank_ratio_x1000',
-			count: 1,
+			bins: { '1000': 1 },
 			sum: 1000,
 		}));
 	});
@@ -685,19 +774,17 @@ describe('frontend-shared experience telemetry', () => {
 
 		disposeExperienceTelemetry({ flush: true });
 		expect(beacons).toHaveLength(1);
-		const payload = JSON.parse(await beacons[0]!.text()) as {
-			histograms: Array<{ name: string; scope: string; count: number; sum: number }>;
-		};
+		const payload = JSON.parse(await beacons[0]!.text()) as TelemetryIngestPayload;
 		expect(payload.histograms).toContainEqual(expect.objectContaining({
 			name: 'cwv_cls_x1000',
 			scope: 'notifications',
-			count: 1,
+			bins: { '10': 1 },
 			sum: 0,
 		}));
 		expect(payload.histograms).toContainEqual(expect.objectContaining({
 			name: 'media_load_ms',
 			scope: 'drive',
-			count: 1,
+			bins: { '50': 1 },
 			sum: 0,
 		}));
 		expect(payload.histograms.some((h) => h.name === 'boot_first_note_ms')).toBe(false);

@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { runTimelineRetry } from '@@/js/telemetry/flows.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -14,7 +15,7 @@ import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 type Props = {
 	paginator: Pick<PakkiPaginatorHandle, 'items' | 'fetching' | 'moreFetching' | 'canFetchOlder' | 'canFetchNewer'
 		| 'autoFetchOlderPaused' | 'autoFetchNewerPaused' | 'fetchOlder' | 'fetchNewer'
-		| 'canSpeculativePrefetchOlder' | 'prefetchOlder'>;
+		| 'canSpeculativePrefetchOlder' | 'prefetchOlder' | 'timelineTelemetry'>;
 	newer?: boolean;
 	automatic?: boolean;
 	throttled?: boolean;
@@ -94,7 +95,10 @@ export function PakkiLoadMoreSentinel({
 		wait: waiting,
 		className: buttonClassName,
 		style: { position: 'relative' },
-		onClick: () => { void loadMore(); },
+		onClick: () => {
+			if (paused) runTimelineRetry(paginator.timelineTelemetry, loadMore);
+			else void loadMore();
+		},
 	},
 	h('span', { style: waiting ? { visibility: 'hidden' } : undefined }, paused ? pakkiI18n.ts.retry : pakkiI18n.ts.loadMore),
 	waiting && h('span', {

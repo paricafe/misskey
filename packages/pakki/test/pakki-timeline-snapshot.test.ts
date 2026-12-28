@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import * as mfm from 'mfm-js';
 import type * as Misskey from 'misskey-js';
 import type { Root } from 'react-dom/client';
+import * as telemetry from '@@/js/telemetry/index.js';
 import {
 	TIMELINE_SNAPSHOT_STORE_NAME,
 	captureTimelineSnapshotScope,
@@ -100,6 +101,38 @@ afterEach(() => {
 });
 
 describe('Pakki timeline snapshot support', () => {
+	it('measures a cached outage until recovery without counting aborted or no-op retries', async () => {
+		let handle!: PakkiPaginatorHandle<Misskey.entities.Note>;
+		const fetcher = vi.fn(async () => [makeNote('n10')])
+			.mockRejectedValueOnce(new Error('network'))
+			.mockRejectedValueOnce(new Error('network'))
+			.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'));
+
+		function Harness() {
+			handle = usePakkiPaginator<Misskey.entities.Note>({ endpoint: 'notes/timeline', params: {}, enabled: false, fetcher });
+			return null;
+		}
+
+		const el = window.document.createElement('div');
+		els.push(el);
+		const root = createRoot(el);
+		roots.push(root);
+		act(() => root.render(createElement(Harness)));
+		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+		const histogram = vi.spyOn(telemetry, 'recordTelemetryHistogram');
+		act(() => handle.hydrateFromSnapshot!([makeNote('n09')], { canFetchOlder: false, rawOldestCursor: 'n09' }));
+		const catchUp = async () => { await handle.catchUpFromSnapshot!({ atTopAtCommit: () => true }); };
+		await act(catchUp);
+		await act(() => handle.timelineTelemetry!.retry(catchUp));
+		await act(() => handle.timelineTelemetry!.retry(catchUp));
+		await act(() => handle.timelineTelemetry!.retry(() => {}));
+		await act(() => handle.timelineTelemetry!.retry(catchUp));
+		expect(counter.mock.calls).toEqual([
+			['tl_sync_fail', 'global'], ['tl_cache_fallback', 'global'], ['tl_retry_fail', 'global'], ['tl_retry_ok', 'global'],
+		]);
+		expect(histogram).toHaveBeenCalledExactlyOnceWith('tl_sync_recover_ms', 'global', expect.any(Number));
+	});
+
 	it('seeds Pakki MFM cache so parseMfmCached performs zero mfm.parse calls', () => {
 		const note = makeNote('n1', { text: 'Pakki **MFM**' });
 		const preParsed = mfm.parse(note.text!);
@@ -324,7 +357,7 @@ describe('Pakki timeline snapshot support', () => {
 				useRecordedBaselines: false,
 			});
 			flushPendingTimelineSnapshots();
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await new Promise((resolve) => window.setTimeout(resolve, 20));
 			const updated = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
 			expect(updated?.notes[0]?.myReaction).toBe('👍');
 			expect(updated?.notes[0]?.reactions['👍']).toBe(3);
@@ -815,6 +848,7 @@ describe('Pakki timeline snapshot support', () => {
 			const sinceId = typeof params.sinceId === 'string' ? params.sinceId : '';
 			return fullItems.filter((n) => n.id > sinceId).reverse().slice(0, 30);
 		});
+
 		function PullHarness() {
 			pullHandle = usePakkiPaginator<Misskey.entities.Note>({
 				endpoint: 'notes/local-timeline',
@@ -826,6 +860,7 @@ describe('Pakki timeline snapshot support', () => {
 			});
 			return null;
 		}
+
 		const pullEl = window.document.createElement('div');
 		window.document.body.appendChild(pullEl);
 		els.push(pullEl);

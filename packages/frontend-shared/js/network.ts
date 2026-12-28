@@ -8,6 +8,7 @@ import {
 	recordApiTelemetry,
 	recordChunkTelemetry,
 } from './telemetry/index.js';
+import type { ApiRetryReason } from './telemetry/protocol.js';
 
 export const DEFAULT_API_TIMEOUT_MS = 20_000;
 export const SLOW_API_TIMEOUT_MS = 35_000;
@@ -581,6 +582,25 @@ function extractApiEndpointFromInput(input: RequestInfo | URL): string | null {
 	return ep;
 }
 
+function transportFailureReason(err: unknown): ApiRetryReason {
+	if (isNetworkTimeoutError(err)) return 'timeout';
+	return isResponseStreamReadError(err) ? 'stream' : 'network';
+}
+
+function recordApiFailure(endpoint: string, startedAt: number, retries: number, firstRetryReason: ApiRetryReason | undefined, err: unknown): void {
+	const reason = transportFailureReason(err);
+	recordApiTelemetry({
+		endpoint,
+		durationMs: Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+		retries,
+		firstRetryReason,
+		timedOut: reason === 'timeout',
+		streamError: reason === 'stream',
+		networkError: reason === 'network',
+		failed: true,
+	});
+}
+
 export async function fetchWithRetry(
 	input: RequestInfo | URL,
 	init?: ExtendedRequestInit,
@@ -600,10 +620,12 @@ export async function fetchWithRetry(
 	const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
 	let attempt = 0;
+	let firstRetryReason: ApiRetryReason | undefined;
 	for (;;) {
 		try {
 			const res = await fetchWithTimeout(input, init, timeoutMs, fetchImpl);
 			if (canRetry && attempt < maxRetries && isTransientProxyStatus(res.status) && !externalSignal?.aborted && isNavigatorOnline()) {
+				firstRetryReason ??= 'gateway';
 				responseAbortGuards.get(res)?.cleanup();
 				void res.body?.cancel().catch(() => undefined);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
@@ -618,28 +640,21 @@ export async function fetchWithRetry(
 					durationMs: dur,
 					status: res.status,
 					retries: attempt,
+					firstRetryReason,
 				});
 			}
 			return res;
 		} catch (err) {
 			const allowedAttempts = isNetworkTimeoutError(err) ? maxRetries : Math.min(1, maxRetries);
 			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
+				firstRetryReason ??= transportFailureReason(err);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
 				attempt += 1;
 				await sleepWithAbort(delay, externalSignal);
 				continue;
 			}
 			if (telemetryEndpoint && !externalSignal?.aborted) {
-				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
-				const timedOut = isNetworkTimeoutError(err);
-				recordApiTelemetry({
-					endpoint: telemetryEndpoint,
-					durationMs: dur,
-					retries: attempt,
-					timedOut,
-					networkError: !timedOut,
-					failed: true,
-				});
+				recordApiFailure(telemetryEndpoint, startedAt, attempt, firstRetryReason, err);
 			}
 			throw err;
 		}
@@ -724,11 +739,13 @@ export async function fetchJsonWithRetry(
 	const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
 	let attempt = 0;
+	let firstRetryReason: ApiRetryReason | undefined;
 	for (;;) {
 		let afterHeaders = false;
 		try {
 			const res = await fetchWithTimeout(input, init, timeoutMs, fetchImpl);
 			if (canRetry && attempt < maxRetries && isTransientProxyStatus(res.status) && !externalSignal?.aborted && isNavigatorOnline()) {
+				firstRetryReason ??= 'gateway';
 				responseAbortGuards.get(res)?.cleanup();
 				void res.body?.cancel().catch(() => undefined);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
@@ -744,7 +761,9 @@ export async function fetchJsonWithRetry(
 					endpoint: telemetryEndpoint,
 					durationMs: dur,
 					status: res.status,
+					responseValid: res.status === 204 || res.status === 304 || parsed.kind === 'json',
 					retries: attempt,
+					firstRetryReason,
 				});
 			}
 			return { res, parsed };
@@ -753,22 +772,14 @@ export async function fetchJsonWithRetry(
 				? Math.min(1, maxRetries)
 				: (isNetworkTimeoutError(err) ? maxRetries : Math.min(1, maxRetries));
 			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
+				firstRetryReason ??= transportFailureReason(err);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
 				attempt += 1;
 				await sleepWithAbort(delay, externalSignal);
 				continue;
 			}
 			if (telemetryEndpoint && !externalSignal?.aborted) {
-				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
-				const timedOut = isNetworkTimeoutError(err);
-				recordApiTelemetry({
-					endpoint: telemetryEndpoint,
-					durationMs: dur,
-					retries: attempt,
-					timedOut,
-					networkError: !timedOut,
-					failed: true,
-				});
+				recordApiFailure(telemetryEndpoint, startedAt, attempt, firstRetryReason, err);
 			}
 			throw err;
 		}

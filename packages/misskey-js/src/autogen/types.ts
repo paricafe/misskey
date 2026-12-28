@@ -13807,7 +13807,8 @@ export interface operations {
                             };
                             apiTotal: number;
                             apiErrorRatePct: number;
-                            apiRetryRatePct: number;
+                            apiRetryRatePct: number | null;
+                            apiRetrySampleCount: number;
                             apiTimeoutRatePct: number;
                             apiDedupSavedRatePct: number;
                             wsFgDisconnects: number;
@@ -13920,7 +13921,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14032,7 +14034,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14144,7 +14147,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14256,7 +14260,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14368,7 +14373,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14480,7 +14486,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14592,7 +14599,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14704,7 +14712,8 @@ export interface operations {
                                 };
                                 apiTotal: number;
                                 apiErrorRatePct: number;
-                                apiRetryRatePct: number;
+                                apiRetryRatePct: number | null;
+                                apiRetrySampleCount: number;
                                 apiTimeoutRatePct: number;
                                 apiDedupSavedRatePct: number;
                                 wsFgDisconnects: number;
@@ -14910,7 +14919,8 @@ export interface operations {
                             };
                             apiTotal: number;
                             apiErrorRatePct: number;
-                            apiRetryRatePct: number;
+                            apiRetryRatePct: number | null;
+                            apiRetrySampleCount: number;
                             apiTimeoutRatePct: number;
                             apiDedupSavedRatePct: number;
                             wsFgDisconnects: number;

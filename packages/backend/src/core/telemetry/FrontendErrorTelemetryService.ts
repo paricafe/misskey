@@ -4,10 +4,11 @@
  */
 
 import * as crypto from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type * as Redis from 'ioredis';
 import { bindThis } from '@/decorators.js';
 import { DI } from '@/di-symbols.js';
+import { RuntimeDiagnosticsService } from './RuntimeDiagnosticsService.js';
 import {
 	normalizeErrorTemplate,
 	redactSensitiveText,
@@ -125,6 +126,7 @@ export interface FrontendErrorItem {
 }
 
 export interface FrontendErrorSummary {
+	partial?: boolean;
 	totalCount: number;
 	uniqueFingerprints: number;
 	retentionDays: number;
@@ -153,6 +155,7 @@ export class FrontendErrorTelemetryService {
 
 	constructor(
 		@Inject(DI.redis) private readonly redis: Redis.Redis,
+		@Optional() private readonly runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {}
 
 	@bindThis
@@ -174,6 +177,7 @@ export class FrontendErrorTelemetryService {
 			this.rateCount = 0;
 		}
 		const allowed = Math.max(0, MAX_SAMPLES_PER_SEC - this.rateCount);
+		if (allowed < samples.length) this.runtimeDiagnostics?.count('frontend_errors.rate_limited', samples.length - allowed);
 		if (allowed <= 0) return 0;
 
 		const batch = samples.slice(0, allowed);
@@ -227,7 +231,8 @@ export class FrontendErrorTelemetryService {
 			}
 			pipe.expire(INDEX_KEY, REDIS_TTL_SEC);
 			pipe.zremrangebyscore(INDEX_KEY, '-inf', nowMs - RETENTION_MS);
-			await pipe.exec();
+			const result = await pipe.exec();
+			if (!result || result.some(([err]) => err)) throw new Error('Frontend error telemetry write failed');
 
 			const evicted = await this.redis.zrange(INDEX_KEY, 0, -(FRONTEND_ERROR_MAX_FINGERPRINTS + 1)).catch(() => [] as string[]);
 			if (evicted.length > 0) {
@@ -247,6 +252,7 @@ export class FrontendErrorTelemetryService {
 
 			return batch.length;
 		} catch {
+			this.runtimeDiagnostics?.count('frontend_errors.storage_failure', batch.length);
 			return 0;
 		}
 	}
@@ -297,9 +303,10 @@ export class FrontendErrorTelemetryService {
 		const allowedClients = resolveClientFilterList(filters.client);
 		const allowedClientSet = allowedClients ? new Set<string>(allowedClients) : null;
 
+		let partial = false;
 		const rawIndexWithScores = await this.redis
 			.zrevrangebyscore(INDEX_KEY, '+inf', cutoffMs, 'WITHSCORES', 'LIMIT', 0, FRONTEND_ERROR_MAX_FINGERPRINTS)
-			.catch(() => [] as string[]);
+			.catch(() => { partial = true; return [] as string[]; });
 
 		const indexedEntries: Array<{ fp: string; score: number }> = [];
 		for (let i = 0; i + 1 < rawIndexWithScores.length; i += 2) {
@@ -317,6 +324,7 @@ export class FrontendErrorTelemetryService {
 				pipe.hgetall(`${HOUR_PREFIX}${fp}`);
 			}
 			const replies = await pipe.exec().catch(() => null);
+			if (!replies || replies.some(([err]) => err)) partial = true;
 			if (replies) {
 				for (let i = 0; i < indexedEntries.length; i++) {
 					const { fp, score } = indexedEntries[i];
@@ -423,6 +431,7 @@ export class FrontendErrorTelemetryService {
 		const totalCount = items.reduce((sum, item) => sum + item.count, 0);
 
 		return {
+			...(partial ? { partial } : {}),
 			totalCount,
 			uniqueFingerprints: items.length,
 			retentionDays: FRONTEND_ERROR_RETENTION_DAYS,

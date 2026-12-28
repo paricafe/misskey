@@ -43,8 +43,10 @@ describe('StreamingApiServerService', () => {
 	let service: StreamingApiServerService;
 	let port: number;
 	const clients: WebSocket.WebSocket[] = [];
+	const count = vi.fn();
 
 	beforeEach(async () => {
+		count.mockReset();
 		redisForSub = new EventEmitter();
 		credentials = new Map();
 
@@ -71,6 +73,7 @@ describe('StreamingApiServerService', () => {
 			moduleRef as unknown as ModuleRef,
 			authenticateService as unknown as AuthenticateService,
 			userService as unknown as UserService,
+			{ count } as never,
 		);
 
 		server = http.createServer();
@@ -116,6 +119,19 @@ describe('StreamingApiServerService', () => {
 		await new Promise(resolve => setTimeout(resolve, 100));
 		expect(client.readyState).toBe(WebSocket.WebSocket.OPEN);
 	}
+
+	test('counts rejected upgrades and established socket closures without raw credentials', async () => {
+		credentials.set('bad', [createUser('alice', 'bad', { isSuspended: true }), null]);
+		await expect(connect('bad')).rejects.toThrow('403');
+		const socket = await connect(null);
+		const closed = waitForClose(socket);
+		socket.close(1000);
+		await closed;
+		await vi.waitFor(() => expect(count).toHaveBeenCalledWith('ws.close.normal'));
+		expect(count.mock.calls).toEqual([
+			['ws.upgrade.attempt'], ['ws.upgrade.forbidden'], ['ws.upgrade.attempt'], ['ws.upgrade.connected'], ['ws.close.normal'],
+		]);
+	});
 
 	test('closes all connections of a user when the user is suspended', async () => {
 		const alice = createUser('alice', 'aliceToken');

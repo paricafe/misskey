@@ -5,6 +5,7 @@
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type * as Misskey from 'misskey-js';
+import * as telemetry from '@@/js/telemetry/index.js';
 import { Paginator } from '@/utility/paginator.js';
 import { globalEvents } from '@/events.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -54,6 +55,40 @@ beforeEach(() => {
 });
 
 describe('Paginator request generations', () => {
+	test('records one continuous cached outage with manual retry outcomes, skipping discarded requests', async () => {
+		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
+		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+		const histogram = vi.spyOn(telemetry, 'recordTelemetryHistogram');
+		const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+		try {
+			paginator.hydrateFromSnapshot(notes(100), { canFetchOlder: false, rawOldestCursor: '0100' });
+			const catchUp = async () => { await paginator.catchUpFromSnapshot({ atTopAtCommit: () => true }); };
+			const start = catchUp();
+			requests.at(-1)!.reject(new Error('offline'));
+			await start;
+			now.mockReturnValue(1500);
+			const failed = paginator.timelineTelemetry!.retry(catchUp);
+			requests.at(-1)!.reject(new Error('offline'));
+			await failed;
+			now.mockReturnValue(3500);
+			const recovered = paginator.timelineTelemetry!.retry(catchUp);
+			requests.at(-1)!.resolve(notes(101));
+			await recovered;
+			const discarded = paginator.timelineTelemetry!.retry(catchUp);
+			paginator.dispose();
+			requests.at(-1)!.reject(new Error('aborted'));
+			await discarded;
+			expect(counter.mock.calls).toEqual([
+				['tl_sync_fail', 'global'], ['tl_cache_fallback', 'global'], ['tl_retry_fail', 'global'], ['tl_retry_ok', 'global'],
+			]);
+			expect(histogram).toHaveBeenCalledExactlyOnceWith('tl_sync_recover_ms', 'global', 2500);
+		} finally {
+			now.mockRestore();
+			counter.mockRestore();
+			histogram.mockRestore();
+		}
+	});
+
 	test('aborts requests from the previous generation without aborting or failing the replacement', async () => {
 		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
 		await initialize(paginator);

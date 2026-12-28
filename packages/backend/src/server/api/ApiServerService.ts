@@ -14,6 +14,7 @@ import type { Config } from '@/config.js';
 import type { AccessTokensRepository, InstancesRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
+import { RuntimeDiagnosticsService } from '@/core/telemetry/RuntimeDiagnosticsService.js';
 import { ClientTelemetryService } from '@/core/telemetry/ClientTelemetryService.js';
 import { bindThis } from '@/decorators.js';
 import { endpointRegistry, type EndpointHandler, type RegisteredEndpoint } from './endpoint-registry.js';
@@ -27,6 +28,16 @@ import { PARI_WIRE_HEADER } from './pari-wire.js';
 
 const MULTIPART_MAX_FIELDS = 16;
 const MULTIPART_MAX_FIELD_SIZE = 16 * 1024;
+
+const apiStartedAt = Symbol('apiStartedAt');
+const apiEndpoint = Symbol('apiEndpoint');
+
+declare module 'fastify' {
+	interface FastifyRequest {
+		[apiStartedAt]?: number;
+		[apiEndpoint]?: string;
+	}
+}
 
 type CaptchaBody = {
 	'hcaptcha-response'?: string;
@@ -108,6 +119,7 @@ export class ApiServerService {
 		private signinApiService: SigninApiService,
 		private signinWithPasskeyApiService: SigninWithPasskeyApiService,
 		@Optional() private clientTelemetryService?: ClientTelemetryService,
+		@Optional() private runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {}
 
 	@bindThis
@@ -122,18 +134,28 @@ export class ApiServerService {
 				parts: MULTIPART_MAX_FIELDS + 1,
 			},
 		});
-		const requestStartTimes = new WeakMap<object, number>();
+		const routeOffset = fastify.prefix.length + 1;
 		fastify.addHook('onRequest', (request, reply, next) => {
-			requestStartTimes.set(request, performance.now());
+			request[apiStartedAt] = performance.now();
 			reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
 			next();
 		});
 		fastify.addHook('onSend', (request, reply, payload, doneSend) => {
-			const startedAt = requestStartTimes.get(request);
+			const startedAt = request[apiStartedAt];
 			if (startedAt !== undefined) {
-				const dur = Math.max(0, Math.round((performance.now() - startedAt) * 10) / 10);
+				const elapsed = performance.now() - startedAt;
+				const dur = Math.max(0, Math.round(elapsed * 10) / 10);
 				reply.header('Server-Timing', `app;dur=${dur}`);
 				reply.header('Timing-Allow-Origin', '*');
+				if (this.runtimeDiagnostics && request.method !== 'OPTIONS') {
+					const route = request[apiEndpoint] ?? request.routeOptions.url?.slice(routeOffset);
+					if (route === 'telemetry/ingest') {
+						if (reply.statusCode >= 400) this.runtimeDiagnostics.count(reply.statusCode === 413 ? 'ingest.too_large' : 'ingest.http_rejected');
+					} else {
+						const endpoint = route === '*' ? getEndpoint(request)?.name : route;
+						this.runtimeDiagnostics.recordApi(endpoint ?? 'other', reply.statusCode, elapsed);
+					}
+				}
 			}
 			doneSend(null, payload);
 		});
@@ -171,17 +193,19 @@ export class ApiServerService {
 				try {
 					body = JSON.parse(body);
 				} catch {
+					this.runtimeDiagnostics?.count('ingest.invalid_json');
 					reply.code(204).send();
 					return reply;
 				}
 			}
 			const origin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
 			const referer = typeof request.headers.referer === 'string' ? request.headers.referer : undefined;
-			await this.clientTelemetryService?.ingest(body, {
-				ip: request.ip,
-				origin,
-				referer,
-			}).catch(() => undefined);
+			try {
+				const result = await this.clientTelemetryService?.ingest(body, { ip: request.ip, origin, referer });
+				this.runtimeDiagnostics?.count(result == null ? 'ingest.unavailable' : result.accepted ? 'ingest.accepted' : `ingest.${result.reason}`);
+			} catch {
+				this.runtimeDiagnostics?.count('ingest.exception');
+			}
 			reply.code(204).send();
 			return reply;
 		});
@@ -230,8 +254,8 @@ export class ApiServerService {
 			bodyLimit: 1024 * 1024,
 			config: {
 				getAccessLogRoute: request => {
-					const endpoint = getEndpoint(request);
-					return endpoint && fastify.prefix + '/' + endpoint.name;
+					const endpoint = request[apiEndpoint] ?? getEndpoint(request)?.name;
+					return endpoint && fastify.prefix + '/' + endpoint;
 				},
 			},
 			handler: async (request, reply) => {
@@ -247,6 +271,7 @@ export class ApiServerService {
 					});
 				}
 
+				request[apiEndpoint] = endpoint.name;
 				if (request.method === 'GET' && !endpoint.meta.allowGet) {
 					return reply.code(405).send();
 				}

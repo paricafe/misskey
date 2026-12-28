@@ -67,6 +67,8 @@ export type TelemetryCrashErrorType =
 	| 'UnhandledRejection'
 	| 'Other';
 
+export type ApiRetryReason = 'gateway' | 'timeout' | 'network' | 'stream';
+
 export interface WireCrashSample {
 	route: TelemetryRouteGroup;
 	errorType: TelemetryCrashErrorType;
@@ -101,6 +103,8 @@ export const HISTOGRAM_BIN_KIND = {
 	action_inp_ms: 'interaction',
 	blocking_ms_per_min: 'interaction',
 	scroll_jank_ratio_x1000: 'ratio',
+	tl_sync_recover_ms: 'latency',
+	upload_duration_ms: 'latency',
 	api_latency_ms: 'latency',
 	api_server_ms: 'latency',
 	api_network_ms: 'latency',
@@ -133,6 +137,24 @@ export type CounterMetricName =
 	| 'loaf_js_heavy'
 	| 'loaf_render_heavy'
 	| 'scroll_frames_dropped'
+	| 'perf_sampled'
+	| 'tl_sync_fail'
+	| 'tl_cache_fallback'
+	| 'tl_retry_ok'
+	| 'tl_retry_fail'
+	| 'ws_initial_attempt'
+	| 'ws_initial_fail'
+	| 'ws_initial_recovered'
+	| 'upload_ok'
+	| 'upload_fail'
+	| 'upload_stall'
+	| 'upload_cancel'
+	| 'upload_network'
+	| 'upload_4xx'
+	| 'upload_5xx'
+	| 'api_err_429'
+	| 'api_network_error'
+	| 'api_stream_error'
 	| 'api_total'
 	| 'api_failed'
 	| 'api_retry'

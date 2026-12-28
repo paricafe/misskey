@@ -180,6 +180,8 @@ export const HISTOGRAM_METRIC_SPECS = {
 	action_inp_ms: { binKind: 'interaction', scopeKind: 'action', maxValue: 60_000 },
 	blocking_ms_per_min: { binKind: 'interaction', scopeKind: 'route', maxValue: 60_000 },
 	scroll_jank_ratio_x1000: { binKind: 'ratio', scopeKind: 'route', maxValue: 1_000 },
+	tl_sync_recover_ms: { binKind: 'latency', scopeKind: 'global', maxValue: 120_000 },
+	upload_duration_ms: { binKind: 'latency', scopeKind: 'global', maxValue: 120_000 },
 	api_latency_ms: { binKind: 'latency', scopeKind: 'endpoint', maxValue: 120_000 },
 	api_server_ms: { binKind: 'latency', scopeKind: 'endpoint', maxValue: 120_000 },
 	api_network_ms: { binKind: 'latency', scopeKind: 'endpoint', maxValue: 120_000 },
@@ -212,6 +214,24 @@ export const COUNTER_METRIC_SPECS = {
 	loaf_js_heavy: { scopeKind: 'route', maxPerBatch: 500 },
 	loaf_render_heavy: { scopeKind: 'route', maxPerBatch: 500 },
 	scroll_frames_dropped: { scopeKind: 'route', maxPerBatch: 2000 },
+	perf_sampled: { scopeKind: 'global', maxPerBatch: 1 },
+	tl_sync_fail: { scopeKind: 'global', maxPerBatch: 100 },
+	tl_cache_fallback: { scopeKind: 'global', maxPerBatch: 100 },
+	tl_retry_ok: { scopeKind: 'global', maxPerBatch: 100 },
+	tl_retry_fail: { scopeKind: 'global', maxPerBatch: 100 },
+	ws_initial_attempt: { scopeKind: 'global', maxPerBatch: 100 },
+	ws_initial_fail: { scopeKind: 'global', maxPerBatch: 100 },
+	ws_initial_recovered: { scopeKind: 'global', maxPerBatch: 100 },
+	upload_ok: { scopeKind: 'global', maxPerBatch: 100 },
+	upload_fail: { scopeKind: 'global', maxPerBatch: 100 },
+	upload_stall: { scopeKind: 'global', maxPerBatch: 100 },
+	upload_cancel: { scopeKind: 'global', maxPerBatch: 100 },
+	upload_network: { scopeKind: 'global', maxPerBatch: 100 },
+	upload_4xx: { scopeKind: 'global', maxPerBatch: 100 },
+	upload_5xx: { scopeKind: 'global', maxPerBatch: 100 },
+	api_err_429: { scopeKind: 'endpoint', maxPerBatch: 500 },
+	api_network_error: { scopeKind: 'endpoint', maxPerBatch: 500 },
+	api_stream_error: { scopeKind: 'endpoint', maxPerBatch: 500 },
 	api_total: { scopeKind: 'endpoint', maxPerBatch: 1000 },
 	api_failed: { scopeKind: 'endpoint', maxPerBatch: 1000 },
 	api_retry: { scopeKind: 'endpoint', maxPerBatch: 500 },
@@ -235,7 +255,9 @@ export const COUNTER_METRIC_SPECS = {
 	env_mem_tier: { scopeKind: 'env_mem', maxPerBatch: 10 },
 } as const satisfies Record<string, CounterMetricSpec>;
 
-export type CounterMetricName = keyof typeof COUNTER_METRIC_SPECS;
+const RETRY_REASONS = ['gateway', 'timeout', 'network', 'stream'] as const;
+type RetryMetric = `api_retry_${typeof RETRY_REASONS[number] | 'observed' | 'recovered'}`;
+export type CounterMetricName = keyof typeof COUNTER_METRIC_SPECS | RetryMetric;
 
 export const MAX_HISTOGRAMS_PER_BATCH = 32;
 export const MAX_COUNTERS_PER_BATCH = 32;
@@ -387,6 +409,38 @@ export interface NormalizedTelemetryBatch {
 	histograms: NormalizedHistogramEntry[];
 	counters: NormalizedCounterEntry[];
 	crashSamples: NormalizedCrashSample[];
+	droppedEntries: number;
+	droppedRetryRequests: number;
+}
+
+function appendRetryDetails(
+	counters: NormalizedCounterEntry[],
+	scope: string,
+	total: number,
+	raw: unknown,
+	available: number,
+): boolean {
+	if (raw === undefined) return true;
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+	const details = raw as Record<string, unknown>;
+	const entries: NormalizedCounterEntry[] = [];
+	let retried = 0;
+	for (const reason of RETRY_REASONS) {
+		const n = details[reason];
+		if (n === undefined) continue;
+		if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) return false;
+		retried += n;
+		if (retried > total) return false;
+		entries.push({ name: `api_retry_${reason}`, scope, value: n });
+	}
+	const recovered = details.recovered;
+	if (recovered !== undefined) {
+		if (typeof recovered !== 'number' || !Number.isInteger(recovered) || recovered <= 0 || recovered > retried) return false;
+		entries.push({ name: 'api_retry_recovered', scope, value: recovered });
+	}
+	if (entries.length > available) return false;
+	counters.push(...entries);
+	return true;
 }
 
 export function validateAndNormalizeIngestPayload(
@@ -481,6 +535,8 @@ export function validateAndNormalizeIngestPayload(
 	}
 
 	const counters: NormalizedCounterEntry[] = [];
+	let acceptedCounters = 0;
+	let droppedRetryRequests = 0;
 	if (Array.isArray(body.counters)) {
 		const limit = Math.min(body.counters.length, MAX_COUNTERS_PER_BATCH);
 		for (let i = 0; i < limit; i++) {
@@ -489,7 +545,7 @@ export function validateAndNormalizeIngestPayload(
 			const rec = item as Record<string, unknown>;
 			if (typeof rec.name !== 'string' || !Object.hasOwn(COUNTER_METRIC_SPECS, rec.name)) continue;
 
-			const name = rec.name as CounterMetricName;
+			const name = rec.name as keyof typeof COUNTER_METRIC_SPECS;
 			const spec = COUNTER_METRIC_SPECS[name];
 			if (typeof rec.value !== 'number' || !Number.isFinite(rec.value) || rec.value <= 0) continue;
 
@@ -497,6 +553,15 @@ export function validateAndNormalizeIngestPayload(
 			if (value <= 0) continue;
 
 			const scope = normalizeScope(spec.scopeKind, rec.scope);
+			acceptedCounters++;
+			if (name === 'api_total' && body.retryDetails === true) {
+				const available = MAX_COUNTERS_PER_BATCH - counters.length - (limit - i);
+				if (appendRetryDetails(counters, scope, value, rec.retry, available)) {
+					counters.push({ name: 'api_retry_observed', scope, value });
+					continue;
+				}
+				droppedRetryRequests += value;
+			}
 			counters.push({ name, scope, value });
 		}
 	}
@@ -531,6 +596,10 @@ export function validateAndNormalizeIngestPayload(
 		histograms,
 		counters,
 		crashSamples,
+		droppedEntries: (Array.isArray(body.histograms) ? body.histograms.length - histograms.length : 0)
+			+ (Array.isArray(body.counters) ? body.counters.length - acceptedCounters : 0)
+			+ (Array.isArray(body.crashSamples) ? body.crashSamples.length - crashSamples.length : 0),
+		droppedRetryRequests,
 	};
 }
 

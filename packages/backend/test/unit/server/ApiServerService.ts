@@ -27,6 +27,9 @@ vi.mock('@/server/api/endpoint-registry.js', () => ({
 describe('ApiServerService routing', () => {
 	let fastify: FastifyInstance;
 	const writeAccess = vi.fn();
+	const count = vi.fn();
+	const recordApi = vi.fn();
+	const ingest = vi.fn();
 	const findOneBy = vi.fn().mockResolvedValue(null);
 	const create = vi.fn(async (Handler: new () => EndpointHandler) => new Handler());
 	const handleRequest = vi.fn<ApiCallService['handleRequest']>(async (endpoint, request, reply) => {
@@ -35,6 +38,9 @@ describe('ApiServerService routing', () => {
 	});
 
 	beforeEach(async () => {
+		count.mockReset();
+		recordApi.mockReset();
+		ingest.mockReset();
 		create.mockReset();
 		handleRequest.mockReset();
 		fastify = Fastify();
@@ -59,6 +65,8 @@ describe('ApiServerService routing', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			{ ingest } as never,
+			{ count, recordApi } as never,
 		);
 		fastify.register(service.createServer, { prefix: '/api' });
 		await fastify.ready();
@@ -66,6 +74,19 @@ describe('ApiServerService routing', () => {
 
 	afterEach(async () => {
 		await fastify.close();
+	});
+
+	test('records only registered templates and never counts telemetry itself as application traffic', async () => {
+		await fastify.inject('/api/unknown/private-value');
+		await fastify.inject('/api/emoji?name=private-value');
+		await fastify.inject({ method: 'POST', url: '/api/miauth/private-value/check' });
+		expect(recordApi.mock.calls.map(([name, status]) => [name, status])).toEqual([['other', 404], ['emoji', 200], ['miauth/:session/check', 200]]);
+		const send = (payload: string) => fastify.inject({ method: 'POST', url: '/api/telemetry/ingest', headers: { 'content-type': 'text/plain' }, payload });
+		ingest.mockResolvedValueOnce({ accepted: true }).mockResolvedValueOnce({ accepted: false, reason: 'rate_limited' }).mockRejectedValueOnce(new Error('unavailable'));
+		for (const body of ['{}', '{}', '{}', '{']) expect((await send(body)).statusCode).toBe(204);
+		expect((await send('x'.repeat(16 * 1024 + 1))).statusCode).toBe(413);
+		expect(recordApi).toHaveBeenCalledTimes(3);
+		expect(count.mock.calls).toEqual([['ingest.accepted'], ['ingest.rate_limited'], ['ingest.exception'], ['ingest.invalid_json'], ['ingest.too_large']]);
 	});
 
 	test('does not instantiate handlers during registration or before execution', async () => {

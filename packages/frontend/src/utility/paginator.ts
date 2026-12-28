@@ -7,6 +7,8 @@ import { ref, shallowRef, triggerRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { CursorWindowCore } from '@@/js/cursor-window.js';
 import { hasMfmCached, seedSpeculativeMfmAstBatch, warmMfmCached } from '@@/js/mfm-renderer.js';
+import { createTimelineTelemetry } from '@@/js/telemetry/flows.js';
+import type { TimelineTelemetry } from '@@/js/telemetry/flows.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import {
 	TIMELINE_SNAPSHOT_CATCHUP_LIMIT,
@@ -202,6 +204,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	canFetchNewer: Ref<boolean>;
 	canSearch: boolean;
 	error: Ref<boolean>;
+	readonly timelineTelemetry?: TimelineTelemetry;
 	lastErrorHttpStatus?: number | null;
 	lastErrorCode?: string | null;
 	fetchOlderFailed: Ref<boolean>;
@@ -273,6 +276,7 @@ export class Paginator<
 	public canFetchNewer = ref(false);
 	public canSearch = false;
 	public error = ref(false);
+	public readonly timelineTelemetry: TimelineTelemetry;
 	public lastErrorHttpStatus: number | null = null;
 	public lastErrorCode: string | null = null;
 	public fetchOlderFailed = ref(false);
@@ -347,6 +351,7 @@ export class Paginator<
 		initialItemsConsumer?: (req: E['req']) => T[] | Promise<T[]> | null;
 	}) {
 		this.endpoint = endpoint;
+		this.timelineTelemetry = createTimelineTelemetry(endpoint);
 		this.initialItemsConsumer = props.initialItemsConsumer;
 		this.warmup = props.warmup ?? {
 			enqueue: enqueueFrontendWarmup,
@@ -679,6 +684,12 @@ export class Paginator<
 		this.cursorCore.syncTailCursor(oldest);
 	}
 
+	private recordTimelineFailure(error: unknown, cached = false): void {
+		if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return;
+		this.timelineTelemetry?.failure();
+		if (cached) this.timelineTelemetry?.fallback();
+	}
+
 	public async init(options?: { background?: boolean; silent?: boolean; preserveLiveItems?: boolean }): Promise<void> {
 		const earlyLive = options?.preserveLiveItems
 			? [...this.items.value, ...this.aheadQueue]
@@ -735,6 +746,7 @@ export class Paginator<
 					?? (misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions) as Promise<T[]>)))
 		).catch((err: unknown) => {
 			if (generation === this.requestGeneration) {
+				if (!options?.background) this.recordTimelineFailure(err);
 				const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
 					? (err as { httpStatus?: unknown }).httpStatus
 					: undefined;
@@ -786,6 +798,7 @@ export class Paginator<
 		this.updateInitialCanFetch(apiRes.length, this.limit ?? FIRST_FETCH_LIMIT);
 
 		this.lastCommittedGeneration = generation;
+		if (!options?.background && seeded == null) this.timelineTelemetry?.success();
 		this.lastErrorHttpStatus = null;
 		this.lastErrorCode = null;
 		this.error.value = false;
@@ -850,6 +863,7 @@ export class Paginator<
 
 		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal, requestOptions).catch((err) => {
 			if (generation === this.requestGeneration) {
+				if (!options?.background) this.recordTimelineFailure(err);
 				const httpStatus = err && typeof err === 'object' && 'httpStatus' in err
 					? (err as { httpStatus?: unknown }).httpStatus
 					: undefined;
@@ -939,6 +953,7 @@ export class Paginator<
 		this.updateInitialCanFetch(apiRes.length, this.limit ?? FIRST_FETCH_LIMIT);
 
 		this.lastCommittedGeneration = generation;
+		if (!options?.background) this.timelineTelemetry?.success();
 		this.error.value = false;
 		this.fetchOlderFailed.value = false;
 		this.fetchNewerFailed.value = false;
@@ -955,6 +970,7 @@ export class Paginator<
 		this.fetchingOlder.value = true;
 
 		let apiRes: T[] | null | undefined;
+		let fetchErr: unknown;
 		const slot = this.prefetchedOlder;
 		const slotMatches = !this.offsetMode
 			&& requestedUntilId != null
@@ -1013,7 +1029,8 @@ export class Paginator<
 				}),
 			};
 
-			apiRes = (await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch(_ => {
+			apiRes = (await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch((err: unknown) => {
+				fetchErr = err;
 				return null;
 			})) as T[] | null;
 		}
@@ -1023,9 +1040,11 @@ export class Paginator<
 		this.fetchingOlder.value = false;
 
 		if (apiRes == null) {
+			this.recordTimelineFailure(fetchErr);
 			this.fetchOlderFailed.value = true;
 			return;
 		}
+		this.timelineTelemetry?.success();
 
 		let rawOldest: string | null = null;
 		for (let i = 0; i < apiRes.length; i++) {
@@ -1090,6 +1109,7 @@ export class Paginator<
 			});
 			if (generation !== this.requestGeneration) return;
 			if (batch == null) {
+				this.recordTimelineFailure(fetchErr);
 				const httpStatus = fetchErr && typeof fetchErr === 'object' && 'httpStatus' in fetchErr
 					? (fetchErr as { httpStatus?: unknown }).httpStatus
 					: undefined;
@@ -1133,6 +1153,7 @@ export class Paginator<
 			}
 		}
 		this.retrySinceId = undefined;
+		this.timelineTelemetry?.success();
 
 		if (apiRes.length === 0) {
 			this.fetchNewerFailed.value = false;
@@ -1320,7 +1341,9 @@ export class Paginator<
 			this.lastErrorHttpStatus = typeof httpStatus === 'number' ? httpStatus : null;
 			this.lastErrorCode = typeof errCode === 'string' ? errCode : null;
 			const isDisabled = isTimelineDisabledErrorCode(errCode);
-			if (isDisabled || httpStatus === 401 || httpStatus === 403) {
+			const denied = isDisabled || httpStatus === 401 || httpStatus === 403;
+			this.recordTimelineFailure(err, !denied);
+			if (denied) {
 				this.stagedGapPage = null;
 				this.hydratedCeilingId = null;
 				this.hydratedIds = null;
@@ -1343,6 +1366,7 @@ export class Paginator<
 		}
 		if (generation !== this.requestGeneration) return false;
 		if (!Array.isArray(apiRes)) {
+			this.recordTimelineFailure(null, true);
 			this.refreshing.value = false;
 			return false;
 		}
@@ -1396,6 +1420,7 @@ export class Paginator<
 			this.cursorCore.syncTailCursor(reconciled.rawOldestCursor);
 		}
 		this.canFetchOlder.value = reconciled.canFetchOlder && !this.noPaging;
+		this.timelineTelemetry?.success();
 		this.error.value = false;
 		this.refreshing.value = false;
 		if (this.useShallowRef) triggerRef(this.items);
@@ -1670,6 +1695,7 @@ export class Paginator<
 
 	public clear(): void {
 		this.cancelPending();
+		this.timelineTelemetry?.reset();
 		this.items.value = [];
 		this.itemIds.clear();
 		this.cursorCore.reset();
@@ -1736,6 +1762,7 @@ export class Paginator<
 		if (snapshot.items.length === 0) return false;
 
 		this.cancelPending();
+		this.timelineTelemetry?.reset();
 		this.stagedGapPage = null;
 		this.hydratedCeilingId = null;
 		this.hydratedIds = null;

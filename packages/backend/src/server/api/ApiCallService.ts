@@ -18,6 +18,7 @@ import { createTemp } from '@/misc/create-temp.js';
 import { bindThis } from '@/decorators.js';
 import { RoleService } from '@/core/RoleService.js';
 import { ClientUsageStatsService } from '@/core/ClientUsageStatsService.js';
+import { RuntimeDiagnosticsService, type ApiFailureStage } from '@/core/telemetry/RuntimeDiagnosticsService.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
 import type { Config } from '@/config.js';
 import { ApiError } from './error.js';
@@ -86,6 +87,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		private telemetryService: TelemetryService,
 		@Optional() private apiIdempotencyService?: ApiIdempotencyService,
 		@Optional() private clientUsageStatsService?: ClientUsageStatsService,
+		@Optional() private runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {
 		this.logger = this.apiLoggerService.logger;
 		this.userIpHistoriesClearIntervalId = setInterval(() => { this.userIpHistories.clear(); }, 1000 * 60 * 60).unref();
@@ -119,8 +121,9 @@ export class ApiCallService implements OnApplicationShutdown {
 		this.send(reply, statusCode, err);
 	}
 
-	#sendAuthenticationError(reply: FastifyReply, err: unknown): void {
+	#sendFailure(reply: FastifyReply, err: unknown, endpoint: string, stage: ApiFailureStage): void {
 		if (err instanceof ApiError) {
+			if (err.httpStatusCode != null ? err.httpStatusCode >= 500 : err.kind === 'server') this.runtimeDiagnostics?.recordApiFailure(endpoint, stage);
 			this.#sendApiError(reply, err);
 			return;
 		}
@@ -129,6 +132,14 @@ export class ApiCallService implements OnApplicationShutdown {
 			reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="invalid_token", error_description="${message}"`);
 			this.send(reply, 401, new ApiError({ message, code: 'AUTHENTICATION_FAILED', id: 'b0a7f5f8-dc2f-4171-b91f-de88ad238e14' }));
 		} else {
+			if (this.runtimeDiagnostics?.recordApiFailure(endpoint, stage)) {
+				this.logger.write({
+					level: 'error',
+					eventName: 'api.stage.failed',
+					message: `Internal error during ${stage} in ${endpoint}`,
+					attributes: { 'api.endpoint': endpoint, 'api.stage': stage },
+				});
+			}
 			this.send(reply, 500, new ApiError());
 		}
 	}
@@ -202,6 +213,7 @@ export class ApiCallService implements OnApplicationShutdown {
 				&& request.headers['x-pari-wire'] === PARI_WIRE_VERSION
 				&& !isPariWireExcludedEndpoint(endpoint.name);
 
+			let stage: ApiFailureStage = 'access';
 			const call = (async () => {
 				const idempotencyCandidate = this.resolveIdempotencyCandidate(endpoint, user, request);
 				await this.checkAccess(endpoint, user, app, request, idempotencyCandidate != null);
@@ -217,13 +229,15 @@ export class ApiCallService implements OnApplicationShutdown {
 						}
 					}
 				}
+				stage = 'execution';
 				const res = await this.call(endpoint, user, app, data, null, request, idempotencyCandidate);
+				stage = 'response';
 				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
 					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
 				}
 				this.send(reply, res, undefined, allowPariWire);
-			})().catch((err: ApiError) => {
-				this.#sendApiError(reply, err);
+			})().catch((err: unknown) => {
+				this.#sendFailure(reply, err, endpoint.name, stage);
 			});
 
 			if (user) {
@@ -232,7 +246,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			}
 			return call;
 		}).catch(err => {
-			this.#sendAuthenticationError(reply, err);
+			this.#sendFailure(reply, err, endpoint.name, 'authentication');
 		}));
 	}
 
@@ -327,25 +341,27 @@ export class ApiCallService implements OnApplicationShutdown {
 					fields[k] = typeof v === 'object' && 'value' in v ? v.value : undefined;
 				}
 
-				return await this.call(endpoint, user, app, fields, { name: multipartData.filename, path }, request, null)
-					.then(res => { this.send(reply, res); })
-					.catch((err: ApiError) => { this.#sendApiError(reply, err); });
+				stage = 'execution';
+				const res = await this.call(endpoint, user, app, fields, { name: multipartData.filename, path }, request, null);
+				stage = 'response';
+				this.send(reply, res);
 			} finally {
 				cleanup();
 			}
 		};
 
+		let stage: ApiFailureStage = 'authentication';
 		const onAccessError = (err: unknown) => {
 			multipartData.file.resume();
-			if (err instanceof ApiError) {
-				this.#sendApiError(reply, err);
-			} else {
-				this.#sendAuthenticationError(reply, err);
-			}
+			this.#sendFailure(reply, err, endpoint.name, stage);
 		};
 
 		return await this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(([user, app]) => {
-			const call = this.checkAccess(endpoint, user, app, request, false).then(() => handleFile(user, app), onAccessError);
+			stage = 'access';
+			const call = this.checkAccess(endpoint, user, app, request, false).then(() => {
+				stage = 'upload';
+				return handleFile(user, app);
+			}).catch(onAccessError);
 
 			if (user) {
 				this.logIp(request, user);

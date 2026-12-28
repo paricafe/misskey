@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh && pullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => paginator.reload()" @contextmenu.prevent.stop="onContextmenu">
+<component :is="prefer.s.enablePullToRefresh && pullToRefresh ? MkPullToRefresh : 'div'" :refresher="refreshPaginator" @contextmenu.prevent.stop="onContextmenu">
 	<div>
 		<MkPaginationControl v-if="props.withControl" :paginator="paginator" style="margin-bottom: 10px"/>
 
@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		>
 			<MkLoading v-if="paginator.fetching.value"/>
 
-			<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
+			<MkError v-else-if="paginator.error.value" @retry="runTimelineRetry(paginator.timelineTelemetry, () => paginator.init())"/>
 
 			<div v-else-if="paginator.items.value.length === 0" key="_empty_">
 				<slot name="empty"><MkResult type="empty"/></slot>
@@ -68,6 +68,7 @@ export type MkPaginationOptions = {
 <script lang="ts" setup generic="T extends IPaginator">
 import { isLink } from '@@/js/is-link.js';
 import { getScrollContainer } from '@@/js/scroll.js';
+import { runTimelineRetry } from '@@/js/telemetry/flows.js';
 import { onMounted, onActivated, onDeactivated, onBeforeUnmount, inject, computed, watch, unref, useTemplateRef } from 'vue';
 import type { UnwrapRef } from 'vue';
 import type { IPaginator } from '@/utility/paginator.js';
@@ -104,6 +105,11 @@ const shouldEnableInfiniteScroll = computed(() => {
 	return prefer.r.enableInfiniteScroll.value && !props.forceDisableInfiniteScroll;
 });
 
+function refreshPaginator() {
+	const paginator = props.paginator;
+	return paginator.timelineTelemetry?.retry(() => paginator.reload()) ?? paginator.reload();
+}
+
 function onContextmenu(ev: PointerEvent) {
 	if (ev.target && isLink(ev.target as HTMLElement)) return;
 	if (window.getSelection()?.toString() !== '') return;
@@ -112,7 +118,7 @@ function onContextmenu(ev: PointerEvent) {
 		icon: 'ti ti-refresh',
 		text: i18n.ts.reload,
 		action: () => {
-			props.paginator.reload();
+			void refreshPaginator();
 		},
 	}], ev);
 }
@@ -223,11 +229,10 @@ function onUpButtonAppear() {
 }
 
 function upButtonClick() {
-	if (props.paginator.order.value === 'oldest') {
-		props.paginator.fetchOlder();
-	} else {
-		props.paginator.fetchNewer();
-	}
+	const paginator = props.paginator;
+	const load = () => paginator.order.value === 'oldest' ? paginator.fetchOlder() : paginator.fetchNewer();
+	if (upButtonFetchFailed.value) runTimelineRetry(paginator.timelineTelemetry, load);
+	else void load();
 }
 
 const downButtonVisible = computed(() => {
@@ -248,11 +253,10 @@ function onDownButtonAppear() {
 }
 
 function downButtonClick() {
-	if (props.paginator.order.value === 'oldest') {
-		props.paginator.fetchNewer();
-	} else {
-		props.paginator.fetchOlder();
-	}
+	const paginator = props.paginator;
+	const load = () => paginator.order.value === 'oldest' ? paginator.fetchNewer() : paginator.fetchOlder();
+	if (downButtonFetchFailed.value) runTimelineRetry(paginator.timelineTelemetry, load);
+	else void load();
 }
 
 const downWrapEl = useTemplateRef<HTMLElement>('downWrapEl');

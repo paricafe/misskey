@@ -22,9 +22,9 @@ class FakeStreamTarget implements StreamLifecycleTarget {
 	public pingCount = 0;
 	public heartbeatCount = 0;
 	public reconnectCount = 0;
-	private listeners = new Map<'_connected_' | '_disconnected_' | '_pong_', Set<() => void>>();
+	private listeners = new Map<'_connected_' | '_initialConnectionFailed_' | '_disconnected_' | '_pong_', Set<() => void>>();
 
-	public on(event: '_connected_' | '_disconnected_' | '_pong_', fn: () => void): this {
+	public on(event: '_connected_' | '_initialConnectionFailed_' | '_disconnected_' | '_pong_', fn: () => void): this {
 		let set = this.listeners.get(event);
 		if (!set) {
 			set = new Set();
@@ -34,12 +34,12 @@ class FakeStreamTarget implements StreamLifecycleTarget {
 		return this;
 	}
 
-	public off(event: '_connected_' | '_disconnected_' | '_pong_', fn: () => void): this {
+	public off(event: '_connected_' | '_initialConnectionFailed_' | '_disconnected_' | '_pong_', fn: () => void): this {
 		this.listeners.get(event)?.delete(fn);
 		return this;
 	}
 
-	public emitEvent(event: '_connected_' | '_disconnected_' | '_pong_'): void {
+	public emitEvent(event: '_connected_' | '_initialConnectionFailed_' | '_disconnected_' | '_pong_'): void {
 		if (event === '_connected_') {
 			this.state = 'connected';
 			this.lastActivityAt = Date.now();
@@ -140,6 +140,24 @@ describe('attachStreamLifecycle watchdog & network recovery', () => {
 	function triggerNetworkChange(): void {
 		for (const cb of [...networkListeners]) cb();
 	}
+
+	test('counts failed first connection and recovery only once across socket retries', () => {
+		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+		const stream = vi.spyOn(telemetry, 'recordStreamTelemetry');
+		try {
+			target.emitEvent('_initialConnectionFailed_');
+			vi.advanceTimersByTime(250);
+			target.emitEvent('_initialConnectionFailed_');
+			target.emitEvent('_connected_');
+			target.emitEvent('_disconnected_');
+			target.emitEvent('_connected_');
+			expect(counter.mock.calls).toEqual([['ws_initial_fail', 'global'], ['ws_initial_recovered', 'global']]);
+			expect(stream).toHaveBeenCalledWith({ type: 'connect', durationMs: 250 });
+		} finally {
+			counter.mockRestore();
+			stream.mockRestore();
+		}
+	});
 
 	test('probes capability on _connected_, detects zombie connections after 25s idle + 5s timeout, and stays alive on _pong_', () => {
 		target.emitEvent('_connected_');

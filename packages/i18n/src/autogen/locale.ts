@@ -15565,6 +15565,66 @@ export interface Locale extends ILocale {
          */
         "crashBreakdown": string;
         /**
+         * 失敗の内訳
+         */
+        "apiFailures": string;
+        /**
+         * タイムアウト
+         */
+        "apiTimeouts": string;
+        /**
+         * 不正な JSON
+         */
+        "apiInvalidJson": string;
+        /**
+         * 通信 / 読み込み中断
+         */
+        "apiNetworkRead": string;
+        /**
+         * リトライ回復率
+         */
+        "apiRecovery": string;
+        /**
+         * 初回リトライ要因（ゲートウェイ / タイムアウト / 通信 / 読み込み中断）
+         */
+        "retryCauses": string;
+        /**
+         * リトライ率の対象は原因を記録できたリクエストで、再試行したものを各1件として数えます。4xx は 429 を含みます。
+         */
+        "retryHint": string;
+        /**
+         * タイムライン同期失敗 / キャッシュ利用
+         */
+        "timelineHealth": string;
+        /**
+         * 手動再試行の成功 / 失敗
+         */
+        "manualRetry": string;
+        /**
+         * 回復時間
+         */
+        "recoveryTime": string;
+        /**
+         * 初回接続の試行 / 失敗 / 回復
+         */
+        "wsInitial": string;
+        /**
+         * アップロードの成功 / 失敗 / 停滞 / キャンセル
+         */
+        "uploadHealth": string;
+        /**
+         * サーバー稼働状況（全体）
+         */
+        "runtime": string;
+        /**
+         * 収集・稼働カウンター
+         */
+        "collectionHealth": string;
+        /**
+         * 一部の診断データを取得できず、件数が少なく表示される場合があります。
+         */
+        "partialData": string;
+        /**
          * API エンドポイント別
          */
         "apiBreakdown": string;

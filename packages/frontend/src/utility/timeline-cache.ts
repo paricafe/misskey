@@ -668,6 +668,7 @@ export class TimelineCacheEntry {
 									canFetchOlder: fallbackSnapshot.canFetchOlder,
 									rawOldestCursor: fallbackSnapshot.rawOldestCursor,
 								});
+								this.paginator.timelineTelemetry?.fallback();
 								this.loadedSnapshotScope = null;
 								this.needsSnapshotAuthCatchUp = true;
 								this.initialized.value = true;

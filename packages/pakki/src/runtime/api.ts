@@ -6,6 +6,7 @@
 import { apiUrl, wsOrigin } from '@@/js/config.js';
 import { PARI_CLIENT_HEADER, resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import { PARI_WIRE_HEADER, PARI_WIRE_VERSION, unpackPariWirePayload } from '@@/js/pari-wire.js';
+import { startInitialConnectionTelemetry, startUploadTelemetry } from '@@/js/telemetry/flows.js';
 import {
 	recordApiResponseParseFailure,
 	recordStreamTelemetry,
@@ -364,9 +365,11 @@ export function pakkiUploadFileWithProgress(
 	};
 
 	const filePromise = new Promise<Misskey.entities.DriveFile>((resolve, reject) => {
+		const finishUpload = startUploadTelemetry();
 		const onUploadStalled = () => {
 			if (aborted) return;
 			timedOut = true;
+			finishUpload('stall');
 			xhr.abort();
 			const err = new PakkiApiError(0, { code: 'NETWORK_TIMEOUT', message: i18n.ts.failedToUpload });
 			opts.onError?.(err);
@@ -391,10 +394,12 @@ export function pakkiUploadFileWithProgress(
 			}
 			if (xhr.status >= 200 && xhr.status < 300 && parsed && typeof parsed === 'object') {
 				const driveFile = parsed as Misskey.entities.DriveFile;
+				finishUpload('ok');
 				emitGlobalEvent('driveFileCreated', driveFile);
 				resolve(driveFile);
 				return;
 			}
+			finishUpload(xhr.status);
 			const errBody = parsed && typeof parsed === 'object' && 'error' in parsed
 				? (parsed as { error?: { code?: string; message?: string; id?: string } }).error ?? {}
 				: {};
@@ -405,6 +410,7 @@ export function pakkiUploadFileWithProgress(
 		xhr.addEventListener('error', () => {
 			clearIdleTimer();
 			if (!aborted && !timedOut) {
+				finishUpload('network');
 				const err = new PakkiApiError(xhr.status || 0, { message: i18n.ts.failedToUpload });
 				opts.onError?.(err);
 				reject(err);
@@ -414,6 +420,7 @@ export function pakkiUploadFileWithProgress(
 			clearIdleTimer();
 			if (timedOut) return;
 			aborted = true;
+			finishUpload('cancel');
 			const err = new PakkiUploadAbortedError();
 			opts.onError?.(err);
 			reject(err);
@@ -481,7 +488,7 @@ let detachWakeListeners: (() => void) | null = null;
 let lastSocketActivityAt = 0;
 let pongProbeSentAt = 0;
 let pongSupported = false;
-let wsConnectStartedAt = 0;
+let initialConnection: ReturnType<typeof startInitialConnectionTelemetry> | null = null;
 let wsResumeStartedAt: number | null = null;
 let wsLastVisibleAt = -Infinity;
 let reconnectAttempt = 0;
@@ -728,11 +735,12 @@ export function ensureStreamConnected(): void {
 	ensureWakeListenersBound();
 
 	let socket: WebSocket;
-	wsConnectStartedAt = Date.now();
+	if (!hasConnectedOnce) initialConnection ??= startInitialConnectionTelemetry();
 	try {
 		socket = new WebSocket(url);
 		ws = socket;
 	} catch {
+		initialConnection?.fail(!window.document.hidden);
 		return;
 	}
 
@@ -752,8 +760,10 @@ export function ensureStreamConnected(): void {
 		reconnectAttempt = 0;
 		const firstConnect = !hasConnectedOnce;
 		hasConnectedOnce = true;
-		if (firstConnect && wsConnectStartedAt > 0) {
-			recordStreamTelemetry({ type: 'connect', durationMs: Math.max(0, Date.now() - wsConnectStartedAt) });
+		if (firstConnect) {
+			initialConnection?.connected();
+			initialConnection = null;
+			wsResumeStartedAt = null;
 		} else if (wsResumeStartedAt !== null) {
 			recordStreamTelemetry({ type: 'resume_recover', durationMs: Math.max(0, Date.now() - wsResumeStartedAt) });
 			wsResumeStartedAt = null;
@@ -817,6 +827,7 @@ export function ensureStreamConnected(): void {
 		if (ws !== socket) return;
 		ws = null;
 		clearSocketWatchdogTimers();
+		initialConnection?.fail(!window.document.hidden);
 		if (hasConnectedOnce && typeof window !== 'undefined' && !window.document.hidden && isNavigatorOnline()) {
 			const now = Date.now();
 			if (now - wsLastVisibleAt >= WS_RESUME_DISCONNECT_GRACE_MS) {
@@ -976,6 +987,8 @@ export function disposeStream(): void {
 	unsubscribeStreamSession = null;
 	disposeMainBindings = null;
 	hasConnectedOnce = false;
+	initialConnection = null;
+	wsResumeStartedAt = null;
 	setReconnecting(false);
 	reconnectAttempt = 0;
 	clearOnlineListener();

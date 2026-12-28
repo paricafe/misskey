@@ -9,6 +9,7 @@ import Fastify from 'fastify';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import multipart from '@fastify/multipart';
 import { ApiCallService } from '@/server/api/ApiCallService.js';
+import { ApiError } from '@/server/api/error.js';
 import { AuthenticationError } from '@/server/api/AuthenticateService.js';
 import * as temp from '@/misc/create-temp.js';
 import Logger from '@/logger.js';
@@ -27,7 +28,7 @@ function createReply() {
 	};
 }
 
-function createService() {
+function createService(diagnostics?: { recordApiFailure: ReturnType<typeof vi.fn> }) {
 	const authenticateService = {
 		authenticate: vi.fn().mockResolvedValue([null, null]),
 	};
@@ -47,11 +48,52 @@ function createService() {
 		{ getUserPolicies: async () => ({ rateLimitFactor: 1 }) } as never,
 		apiLoggerService as never,
 		telemetryService as never,
+		undefined,
+		undefined,
+		diagnostics as never,
 	);
 	return { service, telemetryService, authenticate: authenticateService.authenticate, limit };
 }
 
 describe('ApiCallService structured error logging', () => {
+	test('attributes unexpected pre-execution failures and leaves credential rejections out of error counters', async () => {
+		const diagnostics = { recordApiFailure: vi.fn(() => false) };
+		const { service, authenticate } = createService(diagnostics);
+		const endpoint = { name: 'notes/timeline', meta: {}, params: {}, exec: vi.fn() };
+		const request = { method: 'POST', headers: {}, body: {} };
+		try {
+			authenticate.mockRejectedValueOnce(new AuthenticationError('invalid')).mockRejectedValueOnce(new Error('connection failed'));
+			const denied = createReply();
+			await service.handleRequest(endpoint as never, request as never, denied as never);
+			expect(denied.code).toHaveBeenCalledWith(401);
+			expect(diagnostics.recordApiFailure).not.toHaveBeenCalled();
+			const failed = createReply();
+			await service.handleRequest(endpoint as never, request as never, failed as never);
+			expect(failed.code).toHaveBeenCalledWith(500);
+			expect(diagnostics.recordApiFailure).toHaveBeenCalledExactlyOnceWith('notes/timeline', 'authentication');
+			expect(endpoint.exec).not.toHaveBeenCalled();
+		} finally {
+			service.dispose();
+		}
+	});
+
+	test('counts only 5xx execution failures when an API error carries an explicit status', async () => {
+		const diagnostics = { recordApiFailure: vi.fn(() => false) };
+		const { service } = createService(diagnostics);
+		const endpoint = { name: 'fetch-rss', meta: {}, params: {}, exec: vi.fn() };
+		try {
+			for (const httpStatusCode of [422, 503]) {
+				const reply = createReply();
+				endpoint.exec.mockRejectedValueOnce(new ApiError({ message: 'Fetch failed', id: 'test', code: 'FETCH_RSS_FAILED', kind: 'server', httpStatusCode }));
+				await service.handleRequest(endpoint as never, { method: 'POST', headers: {}, body: {} } as never, reply as never);
+				expect(reply.code).toHaveBeenCalledWith(httpStatusCode);
+			}
+			expect(diagnostics.recordApiFailure).toHaveBeenCalledExactlyOnceWith('fetch-rss', 'execution');
+		} finally {
+			service.dispose();
+		}
+	});
+
 	test('redacts API credentials and serializes the endpoint error', async () => {
 		const write = vi.fn<LogBackend['write']>();
 		logManager.setBackend({ write });

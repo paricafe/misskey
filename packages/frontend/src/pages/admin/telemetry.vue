@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<div :class="$style.metricCard">
 							<div :class="$style.metricLabel">{{ t.apiErrorRate }}</div>
 							<div :class="$style.metricValue">{{ overview.headline.apiErrorRatePct }}%</div>
-							<div :class="$style.metricMeta">{{ t.apiRetryRate }}: {{ overview.headline.apiRetryRatePct }}% · n={{ overview.headline.apiTotal }}</div>
+							<div :class="$style.metricMeta">{{ t.apiRetryRate }}: {{ fmtRate(overview.headline.apiRetryRatePct) }} · n={{ overview.headline.apiRetrySampleCount }}</div>
 						</div>
 						<div :class="$style.metricCard">
 							<div :class="$style.metricLabel">{{ t.wsDisconnects }}</div>
@@ -352,7 +352,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkButton>
 						</div>
 						<div :class="$style.metricLabel">{{ t.crashFingerprintsHint }}</div>
-						<div v-if="(interData.crashFingerprints?.items ?? []).length === 0" :class="$style.empty">{{ t.noCrashFingerprints }}</div>
+						<div v-if="interData.crashFingerprints?.partial" :class="$style.metricLabel">{{ t.partialData }}</div>
+						<div v-if="(interData.crashFingerprints?.items ?? []).length === 0" :class="$style.empty">{{ interData.crashFingerprints?.partial ? t.noData : t.noCrashFingerprints }}</div>
 						<div v-else :class="$style.serverErrList">
 							<div v-for="item in interData.crashFingerprints.items" :key="item.fingerprint" :class="$style.serverErrItem">
 								<div :class="$style.serverErrHead">
@@ -383,8 +384,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<template v-else-if="tab === 'network'">
 				<div v-if="!netData" :class="$style.empty">{{ t.noData }}</div>
 				<template v-else>
+					<div :class="$style.cardGrid">
+						<div v-for="row in flowRows(netData, t)" :key="row.label" :class="$style.metricCard">
+							<div :class="$style.metricLabel">{{ row.label }}</div>
+							<div :class="$style.metricValue">{{ row.value }}</div>
+							<div v-if="row.detail" :class="$style.metricMeta">{{ row.detail }}</div>
+						</div>
+					</div>
 					<div :class="$style.section">
 						<div :class="$style.sectionTitle">{{ t.apiBreakdown }}</div>
+						<div :class="$style.metricLabel">{{ t.retryHint }}</div>
 						<div :class="$style.tableWrap">
 							<table :class="$style.table">
 								<thead>
@@ -395,7 +404,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 										<th>Server P95</th>
 										<th>Net P95</th>
 										<th>Fail %</th>
-										<th>Retry %</th>
+										<th>{{ t.apiRetryRate }}</th>
+										<th>{{ t.apiRecovery }}</th>
+										<th>4xx / 429 / 5xx</th>
+										<th>{{ t.apiTimeouts }}</th>
+										<th>{{ t.apiInvalidJson }}</th>
+										<th>{{ t.apiNetworkRead }}</th>
+										<th>{{ t.retryCauses }}</th>
 										<th>Dedup %</th>
 									</tr>
 								</thead>
@@ -406,8 +421,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 										<td>{{ fmtMs(a.latency, 'p75') }} / {{ fmtMs(a.latency, 'p95') }}</td>
 										<td>{{ fmtMs(a.serverMs, 'p95') }}</td>
 										<td>{{ fmtMs(a.networkMs, 'p95') }}</td>
-										<td>{{ a.failureRatePct }}%</td>
-										<td>{{ a.retryRatePct }}%</td>
+										<td>{{ a.total ? fmtRate(a.failureRatePct) : '—' }}</td>
+										<td>{{ fmtRate(a.retryRatePct) }} (n={{ a.retrySampleCount }})</td>
+										<td>{{ fmtRate(a.recoveryRatePct) }}</td>
+										<td>{{ a.err4xx }} / {{ a.rateLimited }} / {{ a.err5xx }}</td>
+										<td>{{ a.timeouts }}</td>
+										<td>{{ a.invalidJson }}</td>
+										<td>{{ a.networkErrors }} / {{ a.streamErrors }}</td>
+										<td>{{ causeCounts(a) }}</td>
 										<td>{{ a.dedupRatePct }}%</td>
 									</tr>
 								</tbody>
@@ -477,6 +498,33 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<div :class="$style.metricValue">{{ srvErrData.uniqueFingerprints ?? 0 }}</div>
 						</div>
 					</div>
+					<div v-if="srvErrData.partial || !srvErrData.runtime" :class="$style.metricLabel">{{ t.partialData }}</div>
+					<div v-if="srvErrData.runtime" :class="$style.section">
+						<div :class="$style.sectionTitle">{{ t.runtime }}</div>
+						<div v-if="!srvErrData.runtime.trend.length" :class="$style.empty">{{ t.noData }}</div>
+						<div v-if="srvErrData.runtime.apis.length" :class="$style.tableWrap" style="max-height: 48vh;">
+							<table :class="$style.table">
+								<thead>
+									<tr><th>Endpoint</th><th>Total</th><th>4xx / 429 / 5xx</th><th>P95</th><th>{{ t.apiFailures }}</th></tr>
+								</thead>
+								<tbody>
+									<tr v-for="a in srvErrData.runtime.apis" :key="a.endpoint">
+										<td>{{ a.endpoint }}</td>
+										<td>{{ a.total }}</td>
+										<td>{{ a.err4xx }} / {{ a.rateLimited }} / {{ a.err5xx }}</td>
+										<td>{{ fmtMs(a.latency, 'p95') }}</td>
+										<td><span v-for="(n, stage) in a.failureStages" :key="stage">{{ stage }} × {{ n }} </span></td>
+									</tr>
+								</tbody>
+							</table>
+						</div>
+						<details>
+							<summary>{{ t.collectionHealth }}</summary>
+							<div v-for="row in runtimeRows(srvErrData.runtime)" :key="row.label" :class="$style.profileRow">
+								<span>{{ row.label }}</span><span>{{ row.value }}</span>
+							</div>
+						</details>
+					</div>
 					<div v-if="(srvErrData.byLogger ?? []).length > 0" :class="$style.section">
 						<div :class="$style.sectionTitle">{{ t.serverErrorsByLogger }}</div>
 						<div :class="$style.profileGrid">
@@ -496,7 +544,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkButton>
 						</div>
 						<div :class="$style.metricLabel">{{ t.serverErrorsHint }}</div>
-						<div v-if="(srvErrData.items ?? []).length === 0" :class="$style.empty">{{ t.noServerErrors }}</div>
+						<div v-if="(srvErrData.items ?? []).length === 0" :class="$style.empty">{{ srvErrData.partial ? t.noData : t.noServerErrors }}</div>
 						<div v-else :class="$style.serverErrList">
 							<div v-for="item in srvErrData.items" :key="item.fingerprint" :class="$style.serverErrItem">
 								<div :class="$style.serverErrHead">
@@ -533,6 +581,7 @@ import {
 	downloadTelemetryBundleJson,
 	formatTelemetryBundleMarkdown,
 } from '@@/js/telemetry/export-format.js';
+import { causeCounts, flowRows, fmtRate, runtimeRows } from '@@/js/telemetry/diagnostic-display.js';
 import MkButton from '@/components/MkButton.vue';
 import MkLoading from '@/components/global/MkLoading.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';

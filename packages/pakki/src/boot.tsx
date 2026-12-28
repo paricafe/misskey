@@ -28,6 +28,7 @@ import { requestSwBootShellWarmup, scheduleSplashHandoff } from '@@/js/splash-ha
 import {
 	disposeExperienceTelemetry,
 	initExperienceTelemetry,
+	startExperienceTelemetryCollectors,
 	markBootPhase,
 } from '@@/js/telemetry/index.js';
 import type { Root } from 'react-dom/client';
@@ -682,6 +683,15 @@ async function bootPakki(): Promise<void> {
 	const unsubBootDescSession = subscribeSession(syncPakkiSwBootDescriptor);
 
 	const mountEl = getOrCreateMountRoot();
+	initExperienceTelemetry({
+		ui: 'pakki',
+		deferCollectors: true,
+		version: PAKKI_VERSION,
+		apiUrl,
+		sampleRate: (getInstance() as { clientTelemetrySampleRate?: number } | null)?.clientTelemetrySampleRate ?? 1.0,
+		isDev: _DEV_,
+		getRoutePath: () => getCurrentFullPath(),
+	});
 	const reactRoot: Root = createRoot(mountEl);
 	reactRoot.render(createElement(PakkiStandaloneRoot, { bridge }));
 	isAppMounted = true;
@@ -720,15 +730,7 @@ async function bootPakki(): Promise<void> {
 				},
 			});
 		}
-		const inst = getInstance();
-		initExperienceTelemetry({
-			ui: 'pakki',
-			version: PAKKI_VERSION,
-			apiUrl,
-			sampleRate: (inst as { clientTelemetrySampleRate?: number } | null)?.clientTelemetrySampleRate ?? 1.0,
-			isDev: _DEV_,
-			getRoutePath: () => getCurrentFullPath(),
-		});
+		startExperienceTelemetryCollectors();
 		enqueuePakkiWarmup({
 			id: 'boot:instance-meta',
 			group: 'boot:sync',

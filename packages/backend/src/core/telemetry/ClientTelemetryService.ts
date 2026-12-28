@@ -10,6 +10,7 @@ import type { DataSource } from 'typeorm';
 import type { Config } from '@/config.js';
 import { bindThis } from '@/decorators.js';
 import { DI } from '@/di-symbols.js';
+import { RuntimeDiagnosticsService } from './RuntimeDiagnosticsService.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { MetaService } from '@/core/MetaService.js';
 import type Logger from '@/logger.js';
@@ -47,6 +48,7 @@ import {
 	type TelemetryQueryFilters,
 	type TelemetryRangeKey,
 } from './client-telemetry-aggregator.js';
+import { createDiagnosticExport } from './diagnostic-export.js';
 import { ServerErrorTelemetryService } from './ServerErrorTelemetryService.js';
 import { FrontendErrorTelemetryService } from './FrontendErrorTelemetryService.js';
 
@@ -60,7 +62,6 @@ const PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const IP_RATE_LIMIT_PER_MIN = 12;
 const GLOBAL_RATE_LIMIT_PER_MIN = 5000;
 const MAX_ACTIVE_VERSIONS = 5;
-const MAX_EXPORT_BYTES = 512 * 1024;
 
 // Atomically read a histogram hash and delete it so concurrent workers never double-count on rollup.
 // Pass the unprefixed dirty-set member via ARGV[1] because ioredis prepends keyPrefix to KEYS[*] only.
@@ -84,7 +85,7 @@ return val
 
 export type IngestResult =
 	| { accepted: true; histograms: number; counters: number }
-	| { accepted: false; reason: 'disabled' | 'origin_mismatch' | 'rate_limited' | 'global_limit' | 'invalid_payload' };
+	| { accepted: false; reason: 'disabled' | 'origin_mismatch' | 'rate_limited' | 'global_limit' | 'invalid_payload' | 'storage_failure' | 'samples_dropped' };
 
 interface ParsedRedisDimensionKey {
 	kind: 'h' | 'c';
@@ -163,6 +164,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 		loggerService: LoggerService,
 		@Optional() private serverErrorTelemetryService?: ServerErrorTelemetryService,
 		@Optional() private frontendErrorTelemetryService?: FrontendErrorTelemetryService,
+		@Optional() private readonly runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {
 		this.logger = loggerService.getLogger('clientTelemetry', 'cyan');
 	}
@@ -261,6 +263,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 				rlPipe.expire(ipKey, 120);
 			}
 			const rlRes = await rlPipe.exec();
+			if (!rlRes || rlRes.some(([err]) => err)) throw new Error('Rate-limit pipeline failed');
 			const globalCount = Number(rlRes?.[0]?.[1] ?? 0);
 			if (globalCount > GLOBAL_RATE_LIMIT_PER_MIN) {
 				return { accepted: false, reason: 'global_limit' };
@@ -271,9 +274,9 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 					return { accepted: false, reason: 'rate_limited' };
 				}
 			}
-		} catch (err) {
-			this.logger.warn(`Rate-limit check failed, dropping telemetry batch: ${String(err)}`);
-			return { accepted: false, reason: 'global_limit' };
+		} catch {
+			this.runtimeDiagnostics?.count('ingest.redis_failure');
+			return { accepted: false, reason: 'storage_failure' };
 		}
 
 		const batch = validateAndNormalizeIngestPayload(rawBody);
@@ -281,9 +284,13 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			return { accepted: false, reason: 'invalid_payload' };
 		}
 
+		if (batch.droppedEntries) this.runtimeDiagnostics?.count('ingest.dropped_entries', batch.droppedEntries);
+		if (batch.droppedRetryRequests) this.runtimeDiagnostics?.count('ingest.dropped_retry_requests', batch.droppedRetryRequests);
 		const hourEpoch = toHourEpoch(nowMs);
 		batch.ctx.version = this.recordAndResolveVersion(batch.ctx.version, hourEpoch);
 		const pipe = this.redis.pipeline();
+		const histogramKeys: string[] = [];
+		const counterKeys: string[] = [];
 
 		for (const h of batch.histograms) {
 			const key = buildDimKey(
@@ -315,7 +322,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 				);
 			}
 			pipe.expire(key, REDIS_BUCKET_TTL_SEC);
-			pipe.sadd(DIRTY_HIST_KEY, key);
+			histogramKeys.push(key);
 		}
 
 		for (const c of batch.counters) {
@@ -331,17 +338,28 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			);
 			pipe.incrby(key, c.value);
 			pipe.expire(key, REDIS_BUCKET_TTL_SEC);
-			pipe.sadd(DIRTY_CNT_KEY, key);
+			counterKeys.push(key);
 		}
 
-		if (batch.histograms.length > 0) pipe.expire(DIRTY_HIST_KEY, REDIS_BUCKET_TTL_SEC);
-		if (batch.counters.length > 0) pipe.expire(DIRTY_CNT_KEY, REDIS_BUCKET_TTL_SEC);
+		if (histogramKeys.length) {
+			pipe.sadd(DIRTY_HIST_KEY, ...histogramKeys);
+			pipe.expire(DIRTY_HIST_KEY, REDIS_BUCKET_TTL_SEC);
+		}
+		if (counterKeys.length) {
+			pipe.sadd(DIRTY_CNT_KEY, ...counterKeys);
+			pipe.expire(DIRTY_CNT_KEY, REDIS_BUCKET_TTL_SEC);
+		}
 
 		if (batch.histograms.length > 0 || batch.counters.length > 0) {
-			await pipe.exec();
+			const replies = await pipe.exec().catch(() => null);
+			if (!replies || replies.some(([err]) => err)) {
+				this.runtimeDiagnostics?.count('ingest.redis_failure');
+				return { accepted: false, reason: 'storage_failure' };
+			}
 		}
-		if (batch.crashSamples.length > 0 && this.frontendErrorTelemetryService) {
-			await this.frontendErrorTelemetryService.ingestSamples(batch.ctx, batch.crashSamples).catch(() => undefined);
+		if (batch.crashSamples.length > 0) {
+			const accepted = await this.frontendErrorTelemetryService?.ingestSamples(batch.ctx, batch.crashSamples);
+			if (!accepted) return { accepted: false, reason: 'samples_dropped' };
 		}
 
 		return {
@@ -413,6 +431,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 					);
 					histogramsFlushed += 1;
 				} catch (err) {
+					this.runtimeDiagnostics?.count('ingest.rollup_failure');
 					this.logger.warn(`Failed to upsert histogram bucket ${key}, restoring to Redis: ${String(err)}`);
 					const restore = this.redis.pipeline();
 					restore.hincrby(key, 'cnt', Math.trunc(count));
@@ -430,7 +449,8 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 					}
 					restore.expire(key, REDIS_BUCKET_TTL_SEC);
 					restore.sadd(DIRTY_HIST_KEY, key);
-					await restore.exec().catch(() => undefined);
+					const restored = await restore.exec().catch(() => null);
+					if (!restored || restored.some(([err]) => err)) this.runtimeDiagnostics?.count('ingest.restore_failure');
 				}
 			}
 
@@ -466,15 +486,22 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 					);
 					countersFlushed += 1;
 				} catch (err) {
+					this.runtimeDiagnostics?.count('ingest.rollup_failure');
 					this.logger.warn(`Failed to upsert counter bucket ${key}, restoring to Redis: ${String(err)}`);
 					const restore = this.redis.pipeline();
 					restore.incrby(key, Math.trunc(count));
 					restore.expire(key, REDIS_BUCKET_TTL_SEC);
 					restore.sadd(DIRTY_CNT_KEY, key);
-					await restore.exec().catch(() => undefined);
+					const restored = await restore.exec().catch(() => null);
+					if (!restored || restored.some(([err]) => err)) this.runtimeDiagnostics?.count('ingest.restore_failure');
 				}
 			}
+		} catch (err) {
+			this.runtimeDiagnostics?.count('ingest.rollup_failure');
+			throw err;
 		} finally {
+			if (histogramsFlushed) this.runtimeDiagnostics?.count('ingest.persisted_histograms', histogramsFlushed);
+			if (countersFlushed) this.runtimeDiagnostics?.count('ingest.persisted_counters', countersFlushed);
 			this.flushing = false;
 		}
 
@@ -572,7 +599,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	private async loadCombinedRows(
 		filters: TelemetryQueryFilters,
 		opts: { ignoreVersion?: boolean } = {},
-	): Promise<{ from: Date; to: Date; histRows: HistogramRowLike[]; cntRows: CounterRowLike[] }> {
+	): Promise<{ from: Date; to: Date; pendingDataPartial: boolean; histRows: HistogramRowLike[]; cntRows: CounterRowLike[] }> {
 		const to = new Date();
 		const fromMs = to.getTime() - rangeKeyToMs(filters.range);
 		const from = new Date(fromMs);
@@ -595,11 +622,12 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			cntQb.andWhere('c.version = :version', { version: filters.version });
 		}
 
+		let pendingDataPartial = false;
 		const [dbHist, dbCnt, dirtyHistKeys, dirtyCntKeys] = await Promise.all([
 			histQb.getMany(),
 			cntQb.getMany(),
-			this.redis.smembers(DIRTY_HIST_KEY).catch(() => [] as string[]),
-			this.redis.smembers(DIRTY_CNT_KEY).catch(() => [] as string[]),
+			this.redis.smembers(DIRTY_HIST_KEY).catch(() => { pendingDataPartial = true; return [] as string[]; }),
+			this.redis.smembers(DIRTY_CNT_KEY).catch(() => { pendingDataPartial = true; return [] as string[]; }),
 		]);
 
 		const histRows: HistogramRowLike[] = dbHist.map((r) => ({
@@ -642,6 +670,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 				const pipe = this.redis.pipeline();
 				for (const key of matchingKeys) pipe.hgetall(key);
 				const replies = await pipe.exec().catch(() => null);
+				if (!replies || replies.some(([err]) => err)) pendingDataPartial = true;
 				if (replies) {
 					for (let i = 0; i < matching.length; i++) {
 						const parsed = matching[i];
@@ -686,6 +715,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 				const pipe = this.redis.pipeline();
 				for (const key of matchingKeys) pipe.get(key);
 				const replies = await pipe.exec().catch(() => null);
+				if (!replies || replies.some(([err]) => err)) pendingDataPartial = true;
 				if (replies) {
 					for (let i = 0; i < matching.length; i++) {
 						const parsed = matching[i];
@@ -706,7 +736,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			}
 		}
 
-		return { from, to, histRows, cntRows };
+		return { from, to, pendingDataPartial, histRows, cntRows };
 	}
 
 	@bindThis
@@ -798,6 +828,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 		if (tab === 'server-errors') {
 			const to = new Date();
 			const from = new Date(to.getTime() - rangeKeyToMs(filters.range));
+			const runtime = await this.runtimeDiagnostics?.getSummary(filters.range).catch(() => null);
 			const serverErrors = this.serverErrorTelemetryService
 				? await this.serverErrorTelemetryService.getSummary(filters.range)
 				: { totalCount: 0, fatalCount: 0, uniqueFingerprints: 0, retentionDays: 7, byLogger: [], items: [] };
@@ -806,7 +837,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 				range: filters.range,
 				from: from.toISOString(),
 				to: to.toISOString(),
-				serverErrors,
+				serverErrors: { ...serverErrors, runtime },
 			};
 		}
 
@@ -859,14 +890,12 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			previousVersion?: string;
 		},
 	) {
-		const [{ from, to, histRows, cntRows }, serverErrors, crashFingerprints] = await Promise.all([
+		const [{ from, to, pendingDataPartial, histRows, cntRows }, serverErrors, crashFingerprints, runtime, meta] = await Promise.all([
 			this.loadCombinedRows(filters, { ignoreVersion: true }),
-			this.serverErrorTelemetryService
-				? this.serverErrorTelemetryService.getSummary(filters.range).catch(() => undefined)
-				: Promise.resolve(undefined),
-			this.frontendErrorTelemetryService
-				? this.frontendErrorTelemetryService.getSummary(filters).catch(() => undefined)
-				: Promise.resolve(undefined),
+			this.serverErrorTelemetryService?.getSummary(filters.range).catch(() => undefined),
+			this.frontendErrorTelemetryService?.getSummary(filters).catch(() => undefined),
+			this.runtimeDiagnostics?.getSummary(filters.range).catch(() => null),
+			this.metaService.fetch(),
 		]);
 		const versions = extractOrderedVersions(histRows, cntRows, this.config.version);
 		const currentVersion = (filters.currentVersion && (versions.length === 0 || versions.includes(filters.currentVersion))
@@ -903,34 +932,12 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			crashFingerprints,
 		});
 
-		// Enforce hard 512 KB ceiling for LLM context safety
-		const serialized = JSON.stringify(bundle);
-		if (Buffer.byteLength(serialized, 'utf8') <= MAX_EXPORT_BYTES) {
-			return bundle;
-		}
-		return {
-			...bundle,
-			truncated: true,
-			breakdowns: {
-				...bundle.breakdowns,
-				routes: bundle.breakdowns.routes.slice(0, 12),
-				interactionByRoute: bundle.breakdowns.interactionByRoute.slice(0, 12),
-				apis: bundle.breakdowns.apis.slice(0, 15),
-				crashes: bundle.breakdowns.crashes.slice(0, 12),
-				...(bundle.breakdowns.crashFingerprints ? {
-					crashFingerprints: {
-						...bundle.breakdowns.crashFingerprints,
-						items: bundle.breakdowns.crashFingerprints.items.slice(0, 10),
-					},
-				} : {}),
-				...(bundle.breakdowns.serverErrors ? {
-					serverErrors: {
-						...bundle.breakdowns.serverErrors,
-						items: bundle.breakdowns.serverErrors.items.slice(0, 10),
-					},
-				} : {}),
-			},
-			environmentMatrix: bundle.environmentMatrix.slice(0, 12),
-		};
+		return createDiagnosticExport(bundle, {
+			runtime: runtime ?? null, pendingDataPartial,
+			sampleRate: meta.clientTelemetrySampleRate ?? 1,
+			retentionDays: meta.clientTelemetryRetentionDays ?? 30,
+			serverVersion: this.config.version,
+			histRows: filteredHist, cntRows: filteredCnt,
+		});
 	}
 }

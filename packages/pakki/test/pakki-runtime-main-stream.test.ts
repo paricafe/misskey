@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as telemetry from '@@/js/telemetry/index.js';
 import { connectStreamChannel, disposeStream, initMainStreamBindings, sendStreamChannelMessage } from '@/runtime/api.js';
 import { subscribeGlobalEvent } from '@/runtime/global-events.js';
 import * as session from '@/runtime/session.js';
@@ -72,6 +73,41 @@ describe('Pakki main stream', () => {
 		vi.clearAllMocks();
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
+	});
+
+	it('records one initial failure, including retry backoff in time to first connection', () => {
+		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+		const stream = vi.spyOn(telemetry, 'recordStreamTelemetry');
+		connectStreamChannel('homeTimeline', undefined, () => {});
+		sockets[0].close();
+		vi.advanceTimersByTime(100);
+		window.dispatchEvent(new window.Event('online'));
+		sockets[1].open();
+		disposeStream();
+		expect(counter.mock.calls).toEqual([
+			['ws_initial_attempt', 'global'], ['ws_initial_fail', 'global'], ['ws_initial_recovered', 'global'],
+		]);
+		expect(stream).toHaveBeenCalledWith({ type: 'connect', durationMs: 100 });
+	});
+
+	it('ignores deliberate shutdown before first connection', () => {
+		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+		connectStreamChannel('homeTimeline', undefined, () => {});
+		disposeStream();
+		expect(counter.mock.calls).toEqual([['ws_initial_attempt', 'global']]);
+	});
+
+	it('excludes a hidden initial handshake from foreground failures and recoveries', () => {
+		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');
+		const hidden = vi.spyOn(window.document, 'hidden', 'get').mockReturnValue(true);
+		connectStreamChannel('homeTimeline', undefined, () => {});
+		sockets[0].close();
+		hidden.mockReturnValue(false);
+		window.dispatchEvent(new window.Event('online'));
+		sockets[1].close();
+		window.dispatchEvent(new window.Event('online'));
+		sockets[2].open();
+		expect(counter.mock.calls).toEqual([['ws_initial_attempt', 'global']]);
 	});
 
 	it('waits for server confirmation once per main subscription, including after a reconnect', () => {

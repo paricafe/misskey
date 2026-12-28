@@ -8,6 +8,7 @@ import { markRaw } from 'vue';
 import { $i } from '@/i.js';
 import { wsOrigin } from '@@/js/config.js';
 import { recordStreamTelemetry } from '@@/js/telemetry/index.js';
+import { startInitialConnectionTelemetry } from '@@/js/telemetry/flows.js';
 
 export const IDLE_PROBE_INTERVAL_MS = 25_000;
 export const IDLE_PROBE_TIMEOUT_MS = 8_000;
@@ -19,8 +20,8 @@ export const MIN_RECONNECT_GAP_MS = 2_000;
 export type StreamLifecycleTarget = {
 	readonly state: Misskey.IStream['state'];
 	readonly lastActivityAt: number;
-	on: (event: '_connected_' | '_disconnected_' | '_pong_', fn: () => void) => unknown;
-	off: (event: '_connected_' | '_disconnected_' | '_pong_', fn: () => void) => unknown;
+	on: (event: '_connected_' | '_initialConnectionFailed_' | '_disconnected_' | '_pong_', fn: () => void) => unknown;
+	off: (event: '_connected_' | '_initialConnectionFailed_' | '_disconnected_' | '_pong_', fn: () => void) => unknown;
 	ping: () => void;
 	heartbeat: () => void;
 	reconnect: () => void;
@@ -101,7 +102,7 @@ export function attachStreamLifecycle(
 	let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 	let lastForcedReconnectAt = -Infinity;
 	let probeSentAt = 0;
-	const createdAt = deps.now();
+	const initialConnection = startInitialConnectionTelemetry(deps.now());
 	let everConnected = false;
 	let resumeStartedAt: number | null = null;
 	let lastVisibleAt = -Infinity;
@@ -225,12 +226,17 @@ export function attachStreamLifecycle(
 		}, RECOVERY_DEBOUNCE_MS);
 	};
 
+	const onInitialConnectionFailed = () => {
+		if (!disposed && !everConnected) initialConnection.fail(deps.getVisibilityState() === 'visible');
+	};
+
 	const onConnected = () => {
 		if (disposed) return;
 		clearProbeTimer();
 		if (!everConnected) {
 			everConnected = true;
-			recordStreamTelemetry({ type: 'connect', durationMs: Math.max(0, deps.now() - createdAt) });
+			initialConnection.connected(deps.now());
+			resumeStartedAt = null;
 		} else if (resumeStartedAt !== null) {
 			recordStreamTelemetry({ type: 'resume_recover', durationMs: Math.max(0, deps.now() - resumeStartedAt) });
 			resumeStartedAt = null;
@@ -283,6 +289,7 @@ export function attachStreamLifecycle(
 	};
 
 	target.on('_connected_', onConnected);
+	target.on('_initialConnectionFailed_', onInitialConnectionFailed);
 	target.on('_disconnected_', onDisconnected);
 	target.on('_pong_', onPong);
 	deps.addDocumentListener('visibilitychange', onVisibilityChange);
@@ -298,6 +305,7 @@ export function attachStreamLifecycle(
 		disposed = true;
 		clearTimers();
 		target.off('_connected_', onConnected);
+		target.off('_initialConnectionFailed_', onInitialConnectionFailed);
 		target.off('_disconnected_', onDisconnected);
 		target.off('_pong_', onPong);
 		deps.removeDocumentListener('visibilitychange', onVisibilityChange);

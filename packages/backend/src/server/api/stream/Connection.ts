@@ -6,7 +6,8 @@
 import * as WebSocket from 'ws';
 import promiseLimit from 'promise-limit';
 import { ContextIdFactory, ModuleRef, REQUEST } from '@nestjs/core';
-import { Inject, Injectable, Scope } from '@nestjs/common';
+import { Inject, Injectable, Optional, Scope } from '@nestjs/common';
+import { RuntimeDiagnosticsService } from '@/core/telemetry/RuntimeDiagnosticsService.js';
 import { DI } from '@/di-symbols.js';
 import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isJsonObject, type JsonObject, type JsonValue } from '@/misc/json-value.js';
@@ -66,6 +67,7 @@ export default class Connection {
 		private authenticateService: AuthenticateService,
 		@Inject(DI.meta) private meta: MiMeta,
 		@Inject(REQUEST) request: ConnectionRequest,
+		@Optional() private runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {
 		if (request.user) this.user = request.user;
 		if (request.token) this.token = request.token;
@@ -171,7 +173,10 @@ export default class Connection {
 		this.bindSubscriber(subscriber);
 		this.wsConnection = wsConnection;
 		this.wsConnection.on('message', data => {
-			void this.messageQueue(() => this.onWsConnectionMessage(data)).catch(() => this.wsConnection.terminate());
+			void this.messageQueue(() => this.onWsConnectionMessage(data)).catch(() => {
+				this.runtimeDiagnostics?.count('ws.terminate.message_error');
+				this.wsConnection.terminate();
+			});
 		});
 		this.subscriber.on('broadcast', data => this.sendMessageToWs(data.type, data.body));
 		if (this.user != null && !this.fetchIntervalId) {
@@ -310,6 +315,7 @@ export default class Connection {
 		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
 		const message = JSON.stringify({ type, body: payload });
 		if (this.wsConnection.bufferedAmount + Buffer.byteLength(message) > MAX_BUFFERED_AMOUNT_PER_CONNECTION) {
+			this.runtimeDiagnostics?.count('ws.terminate.backpressure');
 			this.wsConnection.terminate();
 			return;
 		}

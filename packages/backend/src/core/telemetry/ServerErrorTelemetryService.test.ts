@@ -7,7 +7,8 @@ import { describe, expect, test } from 'vitest';
 import type * as Redis from 'ioredis';
 import type { Config } from '@/config.js';
 import { LogManager } from '@/logging/LogManager.js';
-import type { LogBackend, LogRecord } from '@/logging/types.js';
+import type { LogBackend } from '@/logging/LogBackend.js';
+import type { LogRecord } from '@/logging/types.js';
 import { buildAiExportBundle } from './client-telemetry-aggregator.js';
 import {
 	buildServerErrorFingerprint,
@@ -20,7 +21,6 @@ import {
 
 function makeLogRecord(overrides: Partial<LogRecord> = {}): LogRecord {
 	return {
-		type: 'log',
 		level: 'error',
 		message: 'Database query failed',
 		context: [{ name: 'api' }],

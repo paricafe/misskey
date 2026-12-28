@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createTimelineTelemetry } from '@@/js/telemetry/flows.js';
+import type { TimelineTelemetry } from '@@/js/telemetry/flows.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
 import {
 	extractSpeculativeNoteMfmTexts,
@@ -367,6 +369,7 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	getItems?: () => readonly T[];
 	getAheadQueueItems?: () => readonly T[];
 	error: boolean;
+	readonly timelineTelemetry?: TimelineTelemetry;
 	order: 'newest' | 'oldest';
 	initialDate: number | null;
 	searchQuery: string | null;
@@ -454,11 +457,16 @@ export function computeDateSeparatorPair(
 	};
 }
 
+function isTimelineAbort(error: unknown, signal: AbortSignal): boolean {
+	return signal.aborted || (error instanceof Error && error.name === 'AbortError');
+}
+
 export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	config: PakkiPaginatorConfig<T>,
 ): PakkiPaginatorHandle<T> {
 	const enabled = config.enabled ?? true;
 	const historyCacheEnabled = config.historyCache ?? true;
+	const timelineTelemetry = useMemo(() => createTimelineTelemetry(config.endpoint), [config.endpoint, config.reloadKey]);
 	const activeHistoryKeyRef = useRef<string | null>(getExplicitPakkiHistoryKey());
 
 	const [autoInitialResume] = useState<PakkiPaginatorSnapshot<T> | undefined>(() => {
@@ -729,7 +737,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		signal: AbortSignal,
 		catchUp = false,
 		requestOptions?: PakkiPaginatorRequestOptions,
-	): Promise<T[] | null> => {
+	): Promise<T[] | null | undefined> => {
 		const cfg = configRef.current;
 		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal, opts?: PakkiPaginatorRequestOptions) => pakkiApi<T[]>(ep, p, sig, undefined, opts));
 		lastFetchErrorStatusRef.current = null;
@@ -753,7 +761,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			lastFetchErrorStatusRef.current = status;
 			lastFetchErrorCodeRef.current = code;
 			if (catchUp && !signal.aborted) console.warn('[pakki] Timeline catch-up failed', cfg.endpoint, err);
-			return null;
+			return isTimelineAbort(err, signal) ? undefined : null;
 		}
 	}, []);
 
@@ -859,7 +867,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		};
 
 		const apiRes = await runFetch(requestParams, signal, false, requestOptions);
-		if (apiRes == null) return null;
+		if (apiRes == null) return apiRes;
 		const ordered = (initialId != null || date != null) && direction === 'newer'
 			? [...apiRes].reverse()
 			: apiRes;
@@ -1099,6 +1107,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		}
 
 		if (!page) {
+			if (!background && page === null) timelineTelemetry?.failure();
 			setError(true);
 			setFetchingSync(false);
 			configRef.current.onInit?.('error', {
@@ -1145,6 +1154,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		setError(false);
 		setFetchingSync(false);
+		if (!background) timelineTelemetry?.success();
 		configRef.current.onInit?.('success', { background });
 	}, [
 		clearPrefetchedOlder,
@@ -1159,6 +1169,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		timelineTelemetry,
 	]);
 
 	const reload = useCallback(async (options?: { keepItems?: boolean }) => {
@@ -1169,7 +1180,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const generation = requestGenerationRef.current;
 		const controller = requestControllerRef.current ??= new AbortController();
 		const page = await firstPage(controller.signal, 'reload');
-		if (!page || generation !== requestGenerationRef.current) return;
+		if (generation !== requestGenerationRef.current) return;
+		if (!page) {
+			if (page === null) timelineTelemetry?.failure();
+			return;
+		}
+		timelineTelemetry?.success();
 
 		const cfg = configRef.current;
 		if (!cfg.offsetMode && itemsRef.current.length > 0 && page.ordered.length >= page.limit) {
@@ -1230,6 +1246,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		timelineTelemetry,
 		unshiftItems,
 	]);
 
@@ -1315,11 +1332,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		setFetchingOlderSync(false);
 		if (apiRes == null) {
+			if (apiRes === null) timelineTelemetry?.failure();
 			autoFetchOlderPausedRef.current = true;
 			setAutoFetchOlderPaused(true);
 			return;
 		}
 
+		timelineTelemetry?.success();
 		let rawOldest: string | null = null;
 		for (let i = 0; i < apiRes.length; i++) {
 			const id = apiRes[i]!.id;
@@ -1368,6 +1387,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		runFetch,
 		setCanFetchOlderSync,
 		setFetchingOlderSync,
+		timelineTelemetry,
 		unshiftItems,
 	]);
 
@@ -1408,6 +1428,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				}, controller.signal, catchUp);
 				if (generation !== requestGenerationRef.current) return;
 				if (batch == null) {
+					if (batch === null) timelineTelemetry?.failure();
 					if (isTimelineDisabledErrorCode(lastFetchErrorCodeRef.current)) {
 						const deniedCode = lastFetchErrorCodeRef.current!;
 						clearPrefetchedOlder();
@@ -1443,6 +1464,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				// Once the queue is full, also fetch the latest window so older notes remain pageable.
 				sinceId = page * limit >= MAX_QUEUE_ITEMS ? undefined : next;
 			}
+			timelineTelemetry?.success();
 			let pendingRelease: { trim: boolean } | null = null;
 			if (catchUp) {
 				pendingRelease = pendingReleaseAfterCatchUpRef.current;
@@ -1531,6 +1553,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setCanFetchNewerSync,
 		setFetchingNewerSync,
 		setHasCatchUpGapSync,
+		timelineTelemetry,
 		unshiftItems,
 	]);
 
@@ -1637,6 +1660,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				? err.code
 				: undefined;
 			const isDisabled = isTimelineDisabledErrorCode(code);
+			if (!isTimelineAbort(err, controller.signal)) {
+				timelineTelemetry?.failure();
+				if (!isDisabled && status !== 401 && status !== 403) timelineTelemetry?.fallback();
+			}
 			if (isDisabled || status === 401 || status === 403) {
 				stagedGapPageRef.current = null;
 				hydratedCeilingIdRef.current = null;
@@ -1660,6 +1687,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		parentSignal?.removeEventListener('abort', onParentAbort);
 		if (generation !== requestGenerationRef.current || catchUpSeq !== catchUpSeqRef.current) return false;
 		if (!Array.isArray(rawItems)) {
+			timelineTelemetry?.failure();
+			timelineTelemetry?.fallback();
 			setFetchingNewerSync(false);
 			return false;
 		}
@@ -1708,6 +1737,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setCanFetchOlderSync(reconciled.canFetchOlder && !cfg.noPaging);
 		setError(false);
 		setFetchingNewerSync(false);
+		timelineTelemetry?.success();
 		const snapshotTarget = reconciled.stagedGapPage ?? reconciled.snapshotWindow ?? {
 			items: reconciled.items,
 			canFetchOlder: reconciled.canFetchOlder,
@@ -1726,6 +1756,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		timelineTelemetry,
 	]);
 
 	const releaseQueue = useCallback((trim = true) => {
@@ -2172,6 +2203,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		getItems,
 		getAheadQueueItems,
 		error,
+		timelineTelemetry,
 		canFetchOlder,
 		canFetchNewer,
 		order,

@@ -20,6 +20,7 @@ type AnyOf<T extends Record<PropertyKey, unknown>> = T[keyof T];
 
 export type StreamEvents = {
 	_connected_: void;
+	_initialConnectionFailed_: void;
 	_disconnected_: void;
 	_pong_: void;
 } & BroadcastEvents;
@@ -53,6 +54,7 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 	private idCounter = 0;
 	private readonly createSocket: () => ReconnectingWebSocket;
 	private closedByUser = false;
+	private initialConnectionFailed = false;
 	private needsResubscribeOnOpen = false;
 
 	constructor(origin: string, user: { token: string; } | null, options?: {
@@ -208,6 +210,10 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 	}
 
 	private onClose(): void {
+		if (this.state === 'initializing' && !this.initialConnectionFailed) {
+			this.initialConnectionFailed = true;
+			this.emit('_initialConnectionFailed_');
+		}
 		if (this.state === 'connected') {
 			this.state = 'reconnecting';
 			for (const p of this.sharedConnectionPoolsByChannel.values()) p.markDisconnected();

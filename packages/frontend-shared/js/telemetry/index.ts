@@ -23,12 +23,12 @@ import {
 	normalizeRouteGroup,
 } from './protocol.js';
 import type {
+	ApiRetryReason,
 	CounterMetricName,
 	HistogramMetricName,
 	TelemetryActionGroup,
 	TelemetryOutboxKind,
 	TelemetryRouteGroup,
-	WireCrashSample,
 } from './protocol.js';
 
 export type BootPhase = 'start' | 'css_ready' | 'app_mount' | 'splash_dismiss' | 'first_note';
@@ -40,8 +40,10 @@ export interface InitExperienceTelemetryOptions {
 	sampleRate?: number;
 	isDev?: boolean;
 	getRoutePath?: () => string;
+	deferCollectors?: boolean;
 }
 
+const FOOTPRINT_SAMPLE_RATE = 0.1;
 const INITIAL_FLUSH_DELAY_MS = 8_000;
 const FLUSH_INTERVAL_MS = 60_000;
 const ACTION_CORRELATION_WINDOW_MS = 1_500;
@@ -56,6 +58,7 @@ const emittedBootPhases = new Set<BootPhase>();
 
 let initialized = false;
 let enabled = false;
+let sampleFootprint = false;
 let ingestEndpoint = '/api/telemetry/ingest';
 let currentUi: PariUiEdition = 'classic';
 let currentVersion = 'other';
@@ -314,6 +317,37 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		return disposeExperienceTelemetry;
 	}
 
+	sampleFootprint = roll < rate * FOOTPRINT_SAMPLE_RATE;
+	collectorCleanups.push(startCrashAndMediaErrorCollector({
+		recordCounter: recordTelemetryCounter,
+		recordCrashSample: sample => buffer.recordCrashSample(sample),
+		getRouteGroup: getCurrentRouteGroup,
+	}));
+	if (!opts.deferCollectors) startExperienceTelemetryCollectors();
+
+	if (typeof window !== 'undefined') {
+		initialFlushTimerId = window.setTimeout(() => {
+			initialFlushTimerId = null;
+			scheduleIdleFlush();
+		}, INITIAL_FLUSH_DELAY_MS);
+		flushIntervalId = window.setInterval(scheduleIdleFlush, FLUSH_INTERVAL_MS);
+		const onVisChange = () => {
+			if (window.document?.visibilityState === 'hidden') flushCollectorsAndBuffer();
+		};
+		const onPageHide = () => flushCollectorsAndBuffer();
+		window.document?.addEventListener('visibilitychange', onVisChange);
+		window.addEventListener('pagehide', onPageHide);
+		collectorCleanups.push(() => {
+			window.document?.removeEventListener('visibilitychange', onVisChange);
+			window.removeEventListener('pagehide', onPageHide);
+		});
+	}
+
+	return disposeExperienceTelemetry;
+}
+
+export function startExperienceTelemetryCollectors(): void {
+	if (!enabled || collectorFlushers.length > 0) return;
 	consumePendingPwaHandoff(true);
 	consumePendingPreloadRecovery(true);
 	consumePendingSwShellSkewEvict(true);
@@ -341,43 +375,20 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		recordCounter: (name: CounterMetricName, scope: string, delta = 1) => {
 			if (enabled) buffer.recordCounter(name, scope, delta);
 		},
-		recordCrashSample: (sample: Omit<WireCrashSample, 'count'>) => {
-			if (enabled) buffer.recordCrashSample(sample, 1);
-		},
 		getRouteGroup: getCurrentRouteGroup,
 		getActiveAction: () => (nowMs() <= activeActionUntil ? activeAction : null),
 		isInitialVisible: () => initialVisibilityVisible,
 	};
 
 	const webVitalsCollector = startWebVitalsAndResourceCollectors(cb);
-	const scrollCollector = startScrollJankCollector(cb);
-	collectorFlushers = [webVitalsCollector.flush, scrollCollector.flush];
-	collectorCleanups = [
-		webVitalsCollector.dispose,
-		scrollCollector.dispose,
-		startCrashAndMediaErrorCollector(cb),
-		startResourceFootprintCollector(cb),
-	];
-
-	if (typeof window !== 'undefined') {
-		initialFlushTimerId = window.setTimeout(() => {
-			initialFlushTimerId = null;
-			scheduleIdleFlush();
-		}, INITIAL_FLUSH_DELAY_MS);
-		flushIntervalId = window.setInterval(scheduleIdleFlush, FLUSH_INTERVAL_MS);
-		const onVisChange = () => {
-			if (window.document?.visibilityState === 'hidden') flushCollectorsAndBuffer();
-		};
-		const onPageHide = () => flushCollectorsAndBuffer();
-		window.document?.addEventListener('visibilitychange', onVisChange);
-		window.addEventListener('pagehide', onPageHide);
-		collectorCleanups.push(() => {
-			window.document?.removeEventListener('visibilitychange', onVisChange);
-			window.removeEventListener('pagehide', onPageHide);
-		});
+	collectorFlushers.push(webVitalsCollector.flush);
+	collectorCleanups.push(webVitalsCollector.dispose);
+	if (sampleFootprint) {
+		buffer.recordCounter('perf_sampled', 'global');
+		const scrollCollector = startScrollJankCollector(cb);
+		collectorFlushers.push(scrollCollector.flush);
+		collectorCleanups.push(scrollCollector.dispose, startResourceFootprintCollector(cb));
 	}
-
-	return disposeExperienceTelemetry;
 }
 
 export function disposeExperienceTelemetry(opts?: { flush?: boolean }): void {
@@ -409,6 +420,7 @@ export function disposeExperienceTelemetry(opts?: { flush?: boolean }): void {
 	firstNoteBootEligible = true;
 	initialized = false;
 	enabled = false;
+	sampleFootprint = false;
 }
 
 export function recordTelemetryHistogram(name: HistogramMetricName, scope: string, value: number): void {
@@ -431,19 +443,30 @@ export function recordApiTelemetry(params: {
 	durationMs: number;
 	status?: number;
 	retries?: number;
+	firstRetryReason?: ApiRetryReason;
+	responseValid?: boolean;
 	timedOut?: boolean;
+	streamError?: boolean;
 	networkError?: boolean;
 	invalidJson?: boolean;
 	failed?: boolean;
 }): void {
+	if (initialized && !enabled) return;
 	const ep = normalizeEndpointGroup(params.endpoint);
-	recordTelemetryCounter('api_total', ep, 1);
+	const recovered = params.firstRetryReason !== undefined
+		&& params.responseValid !== false && !params.invalidJson && !params.failed
+		&& params.status !== undefined && ((params.status >= 200 && params.status < 300) || params.status === 304);
+	buffer.recordApiTotal(ep, params.firstRetryReason, recovered);
 	recordTelemetryHistogram('api_latency_ms', ep, params.durationMs);
 	if (params.retries && params.retries > 0) {
 		recordTelemetryCounter('api_retry', ep, params.retries);
 	}
 	if (params.timedOut) {
 		recordTelemetryCounter('api_timeout', ep, 1);
+	} else if (params.streamError) {
+		recordTelemetryCounter('api_stream_error', ep, 1);
+	} else if (params.networkError) {
+		recordTelemetryCounter('api_network_error', ep, 1);
 	}
 	if (params.invalidJson) {
 		recordTelemetryCounter('api_invalid_json', ep, 1);
@@ -451,9 +474,11 @@ export function recordApiTelemetry(params: {
 	if (typeof params.status === 'number') {
 		if (params.status >= 500) recordTelemetryCounter('api_err_5xx', ep, 1);
 		else if (params.status >= 400) recordTelemetryCounter('api_err_4xx', ep, 1);
+		if (params.status === 429) recordTelemetryCounter('api_err_429', ep, 1);
 	}
 	const isFailed = params.failed === true
 		|| Boolean(params.timedOut)
+		|| Boolean(params.streamError)
 		|| Boolean(params.networkError)
 		|| Boolean(params.invalidJson)
 		|| (typeof params.status === 'number' && params.status >= 500);
@@ -475,6 +500,8 @@ export function recordApiResponseParseFailure(
 		recordTelemetryCounter('api_invalid_json', ep, 1);
 	} else if (reason === 'timeout') {
 		recordTelemetryCounter('api_timeout', ep, 1);
+	} else {
+		recordTelemetryCounter('api_stream_error', ep, 1);
 	}
 	if (status < 500) {
 		recordTelemetryCounter('api_failed', ep, 1);

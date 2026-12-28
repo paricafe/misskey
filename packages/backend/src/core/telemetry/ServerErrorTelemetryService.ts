@@ -4,11 +4,12 @@
  */
 
 import * as crypto from 'node:crypto';
-import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestjs/common';
 import type * as Redis from 'ioredis';
 import type { Config } from '@/config.js';
 import { bindThis } from '@/decorators.js';
 import { DI } from '@/di-symbols.js';
+import { RuntimeDiagnosticsService } from './RuntimeDiagnosticsService.js';
 import { addLogRecordListener } from '@/logging/logging-runtime.js';
 import type { LogRecord } from '@/logging/types.js';
 import type { TelemetryRangeKey } from './client-telemetry-aggregator.js';
@@ -145,6 +146,7 @@ export interface ServerErrorItem {
 }
 
 export interface ServerErrorSummary {
+	partial?: boolean;
 	totalCount: number;
 	fatalCount: number;
 	uniqueFingerprints: number;
@@ -195,6 +197,7 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 	constructor(
 		@Inject(DI.config) private readonly config: Config,
 		@Inject(DI.redis) private readonly redis: Redis.Redis,
+		@Optional() private readonly runtimeDiagnostics?: RuntimeDiagnosticsService,
 	) {}
 
 	@bindThis
@@ -222,7 +225,10 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 			this.rateCount = 0;
 		}
 		this.rateCount += 1;
-		if (this.rateCount > MAX_EVENTS_PER_SEC) return;
+		if (this.rateCount > MAX_EVENTS_PER_SEC) {
+			this.runtimeDiagnostics?.count('server_errors.rate_limited');
+			return;
+		}
 
 		const errorType = record.error?.type || (record.level === 'fatal' ? 'FatalError' : 'LogError');
 		const rawMessage = record.error?.message && !record.message.includes(record.error.message)
@@ -251,7 +257,10 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 
 		if (this.pending.size >= SERVER_ERROR_MAX_FINGERPRINTS) {
 			const oldestKey = this.pending.keys().next().value;
-			if (oldestKey) this.pending.delete(oldestKey);
+			if (oldestKey) {
+				this.pending.delete(oldestKey);
+				this.runtimeDiagnostics?.count('server_errors.evicted');
+			}
 		}
 		this.pending.set(fp.fingerprint, {
 			fingerprint: fp.fingerprint,
@@ -305,7 +314,8 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 				}
 				pipe.expire(INDEX_KEY, REDIS_TTL_SEC);
 				pipe.zremrangebyscore(INDEX_KEY, '-inf', nowMs - RETENTION_MS);
-				await pipe.exec();
+				const result = await pipe.exec();
+				if (!result || result.some(([err]) => err)) throw new Error('Server error telemetry write failed');
 
 				if (this.clearGeneration !== gen) {
 					return 0;
@@ -331,7 +341,7 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 
 				return batch.length;
 			} catch {
-				// Drop on Redis failure; never log recursively
+				this.runtimeDiagnostics?.count('server_errors.storage_failure', batch.length);
 				return 0;
 			} finally {
 				this.flushPromise = null;
@@ -397,9 +407,10 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 			lastVersion: string;
 		}>();
 
+		let partial = false;
 		const rawIndexWithScores = await this.redis
 			.zrevrangebyscore(INDEX_KEY, '+inf', cutoffMs, 'WITHSCORES', 'LIMIT', 0, SERVER_ERROR_MAX_FINGERPRINTS)
-			.catch(() => [] as string[]);
+			.catch(() => { partial = true; return [] as string[]; });
 
 		const indexedEntries: Array<{ fp: string; score: number }> = [];
 		for (let i = 0; i + 1 < rawIndexWithScores.length; i += 2) {
@@ -416,6 +427,7 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 				pipe.hgetall(`${HOUR_PREFIX}${fp}`);
 			}
 			const replies = await pipe.exec().catch(() => null);
+			if (!replies || replies.some(([err]) => err)) partial = true;
 			if (replies) {
 				for (let i = 0; i < indexedEntries.length; i++) {
 					const { fp, score } = indexedEntries[i];
@@ -519,6 +531,7 @@ export class ServerErrorTelemetryService implements OnApplicationShutdown {
 			.sort((a, b) => b.count - a.count);
 
 		return {
+			...(partial ? { partial } : {}),
 			totalCount,
 			fatalCount,
 			uniqueFingerprints: items.length,

@@ -4,10 +4,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reloadTimeline()">
+<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => paginator.timelineTelemetry?.retry(reloadTimeline) ?? reloadTimeline()">
 	<MkSkeletonNote v-if="paginator.fetching.value" :count="5"/>
 
-	<MkError v-else-if="paginator.error.value" @retry="props.cacheEntry ? props.cacheEntry.ensureInitialized() : paginator.init()"/>
+	<MkError v-else-if="paginator.error.value" @retry="retryTimelineSync"/>
 
 	<div v-else-if="virtualItems.length === 0 && (backingItemCount === 0 || !paginator.canFetchOlder.value)" key="_empty_">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
@@ -53,7 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				aria-hidden="true"
 				:class="$style.sentinel"
 			></div>
-			<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
+			<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="loadOlder">
 				<span :class="{ [$style.moreLabelHidden]: paginator.fetchingOlder.value }">{{ i18n.ts.loadMore }}</span>
 				<span v-if="paginator.fetchingOlder.value" :class="$style.moreSpinner"><MkLoading :em="true"/></span>
 			</button>
@@ -69,6 +69,7 @@ import { useInterval } from '@@/js/use-interval.js';
 import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
 import { createBoundedIncomingBuffer } from '@@/js/bounded-incoming-buffer.js';
 import { getScrollContainer } from '@@/js/scroll.js';
+import { runTimelineRetry } from '@@/js/telemetry/flows.js';
 import type { BasicTimelineType } from '@/timelines.js';
 import type { SoundStore } from '@/preferences/def.js';
 import type { JsonLike } from '@/utility/deep-equal.js';
@@ -411,6 +412,11 @@ let scrollStateFrame: number | null = null;
 let cachedRootOffsetTop = 0;
 let scrollToTopToken = 0;
 let cleanupScrollToTop: (() => void) | null = null;
+
+function loadOlder() {
+	if (paginator.fetchOlderFailed.value) runTimelineRetry(paginator.timelineTelemetry, () => paginator.fetchOlder());
+	else void paginator.fetchOlder();
+}
 
 function onReachBottom() {
 	if (!props.active) return;
@@ -1117,6 +1123,10 @@ onUnmounted(() => {
 		onStandaloneQueueReleased = null;
 	}
 });
+
+function retryTimelineSync() {
+	runTimelineRetry(paginator.timelineTelemetry, () => props.cacheEntry ? props.cacheEntry.ensureInitialized() : paginator.init());
+}
 
 function reloadTimeline() {
 	if (props.cacheEntry) {

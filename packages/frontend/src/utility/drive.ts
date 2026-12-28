@@ -6,6 +6,7 @@
 import { defineAsyncComponent } from 'vue';
 import * as Misskey from 'misskey-js';
 import { apiUrl } from '@@/js/config.js';
+import { startUploadTelemetry } from '@@/js/telemetry/flows.js';
 import type { UploaderFeatures } from '@/composables/use-uploader.js';
 import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -53,11 +54,14 @@ export function uploadFile(file: File | Blob, options: {
 			return reject();
 		}
 
+		const finishUpload = startUploadTelemetry();
 		signal.addEventListener('abort', () => {
+			finishUpload('cancel');
 			reject(new UploadAbortedError());
 		}, { once: true });
 
-		const failUpload = (error: Error) => {
+		const failUpload = (error: Error, outcome: 'network' | 'stall' | number = xhr.status) => {
+			finishUpload(outcome);
 			reject(error);
 			os.alert({
 				type: 'error',
@@ -84,7 +88,7 @@ export function uploadFile(file: File | Blob, options: {
 			idleTimer = window.setTimeout(() => {
 				timedOutByIdle = true;
 				xhr.abort();
-				failUpload(new Error(i18n.ts.serverIsDead));
+				failUpload(new Error(i18n.ts.serverIsDead), 'stall');
 			}, UPLOAD_IDLE_TIMEOUT_MS);
 		};
 
@@ -93,15 +97,17 @@ export function uploadFile(file: File | Blob, options: {
 		xhr.upload?.addEventListener?.('progress', resetIdleWatchdog);
 		xhr.onerror = () => {
 			clearIdleWatchdog();
-			failUpload(new Error(i18n.ts.serverIsDead));
+			failUpload(new Error(i18n.ts.serverIsDead), 'network');
 		};
 		xhr.ontimeout = () => {
 			clearIdleWatchdog();
-			failUpload(new Error(i18n.ts.serverIsDead));
+			failUpload(new Error(i18n.ts.serverIsDead), 'stall');
 		};
 		xhr.onabort = () => {
 			clearIdleWatchdog();
-			if (!timedOutByIdle) reject(new UploadAbortedError());
+			if (timedOutByIdle) return;
+			finishUpload('cancel');
+			reject(new UploadAbortedError());
 		};
 		xhr.onload = ((ev: ProgressEvent<XMLHttpRequest>) => {
 			clearIdleWatchdog();
@@ -116,6 +122,7 @@ export function uploadFile(file: File | Blob, options: {
 			}
 
 			if (xhr.status !== 200 || ev.target == null || ev.target.response == null) {
+				finishUpload(xhr.status);
 				if (xhr.status === 413) {
 					os.alert({
 						type: 'error',
@@ -173,6 +180,7 @@ export function uploadFile(file: File | Blob, options: {
 			}
 
 			const driveFile = response;
+			finishUpload('ok');
 			globalEvents.emit('driveFileCreated', driveFile);
 			resolve(driveFile);
 		}) as (ev: ProgressEvent<EventTarget>) => void;

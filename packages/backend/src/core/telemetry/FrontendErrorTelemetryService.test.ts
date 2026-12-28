@@ -456,7 +456,7 @@ describe('FrontendErrorTelemetryService', () => {
 		const t2 = Date.parse('2026-12-20T10:15:00.000Z');
 
 		await svc.ingestSamples(
-			{ client: 'classic-web-pc', version: '2026.12.0-pari.59', platform: 'desktop-firefox', netClass: 'slow' },
+			{ client: 'classic-web-pc', version: '2026.12.0-pari.59', platform: 'desktop-gecko', netClass: 'slow' },
 			[{
 				route: 'user:profile',
 				errorType: 'ReferenceError',
@@ -480,7 +480,7 @@ describe('FrontendErrorTelemetryService', () => {
 			t2,
 		);
 
-		const firefoxFiltered = await svc.getSummary({ range: '7d', platform: 'desktop-firefox' }, t2 + 1000);
+		const firefoxFiltered = await svc.getSummary({ range: '7d', platform: 'desktop-gecko' }, t2 + 1000);
 		expect(firefoxFiltered.items).toHaveLength(1);
 		expect(firefoxFiltered.items[0].count).toBe(2);
 		expect(firefoxFiltered.items[0].stack).toBe('');

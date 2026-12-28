@@ -346,7 +346,7 @@ describe('ClientTelemetryService', () => {
 							kvStore.set(k, String(Number(kvStore.get(k) ?? '0') + Number(op.args[1])));
 						} else if (op.op === 'sadd') {
 							// ioredis does NOT prefix set members
-							dirtySet.add(String(op.args[1]));
+							for (const member of op.args.slice(1)) dirtySet.add(String(member));
 						}
 					}
 					return ops.map(() => [null, 'OK']);
@@ -400,18 +400,20 @@ describe('ClientTelemetryService', () => {
 				platform: 'desktop-chromium',
 				netClass: 'fast',
 			},
-			counters: [{ name: 'api_total', scope: 'notes/timeline', value: 4 }],
+			retryDetails: true,
+			counters: [{ name: 'api_total', scope: 'notes/timeline', value: 4, retry: { network: 1, recovered: 1 } }],
 		}, { ip: '127.0.0.1', origin: 'https://example.test' });
 
-		expect(ok).toEqual({ accepted: true, histograms: 0, counters: 1 });
-		expect(dirtySet.size).toBe(1);
+		expect(ok).toEqual({ accepted: true, histograms: 0, counters: 3 });
+		expect(dirtySet.size).toBe(3);
+		expect(pipeOps.filter(op => op.op === 'sadd')).toHaveLength(1);
 
 		const flushed = await service.flushRedisToDb();
-		expect(flushed).toEqual({ histogramsFlushed: 0, countersFlushed: 1 });
+		expect(flushed).toEqual({ histogramsFlushed: 0, countersFlushed: 3 });
 		expect(dirtySet.size).toBe(0);
 		// Verify ARGV[1] (args[2] after numKeys) equals the unprefixed key
 		expect(evalCalls[0]?.[3]).toBe(evalCalls[0]?.[1]);
-		expect(dbQuery).toHaveBeenCalledTimes(1);
+		expect(dbQuery).toHaveBeenCalledTimes(3);
 
 		meta.clientTelemetrySampleRate = 0;
 		const disabled = await service.ingest({ schemaVersion: 1 }, { origin: 'https://example.test' });
