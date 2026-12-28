@@ -1228,4 +1228,153 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		expect(fbEl.textContent).toContain('Fallback depth 2');
 		expect(fbEl.textContent).toContain('Fallback depth 3');
 	});
+
+	it('does not issue duplicate per-item notes/children requests alongside batch previews when returning via history to a 2-page thread', async () => {
+		const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
+		const prevHistoryState = window.history.state;
+		clearPakkiPaginatorHistoryCache();
+
+		const rootNote = makeNote({ id: 'n-hist-2p-root', text: 'History 2-page root', repliesCount: 50 });
+		const page1Replies = Array.from({ length: 30 }, (_, idx) => makeNote({
+			id: `r-${String(50 - idx).padStart(4, '0')}`,
+			replyId: rootNote.id,
+			text: `Hist page 1 reply ${idx}`,
+			repliesCount: 1,
+		}));
+		const page2Replies = Array.from({ length: 20 }, (_, idx) => makeNote({
+			id: `r-${String(20 - idx).padStart(4, '0')}`,
+			replyId: rootNote.id,
+			text: `Hist page 2 reply ${idx}`,
+			repliesCount: 1,
+		}));
+
+		const { apiCalls } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/detail') {
+				return makeDetailResponse(rootNote, {
+					children: page1Replies,
+					childrenPreviews: Object.fromEntries(page1Replies.map((r) => [r.id, []])),
+					hasChildrenNoteIds: [],
+				});
+			}
+			if (endpoint === 'notes/children' && params.noteId === rootNote.id && params.untilId) {
+				return page2Replies;
+			}
+			if (endpoint === 'notes/children-previews') {
+				const ids = (params.noteIds as string[]) ?? [];
+				return {
+					childrenPreviews: Object.fromEntries(ids.map((id) => [id, [makeNote({ id: `${id}-sub`, replyId: id, text: `Sub of ${id}` })]])),
+					hasChildrenNoteIds: [],
+				};
+			}
+			return [];
+		});
+
+		const detailHistKey = '/notes/n-hist-2p-root#1';
+		window.history.replaceState({ pakkiKey: detailHistKey, pakkiNavIdx: 1 }, '');
+
+		try {
+			const container = mount(withProviders(createElement(PakkiNotePage, { noteId: rootNote.id })));
+			const root = roots.at(-1)!;
+			await flushAsync();
+
+			const loadMoreBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Load more'));
+			expect(loadMoreBtn).toBeDefined();
+			await act(async () => {
+				loadMoreBtn!.click();
+			});
+			await flushAsync();
+			expect(container.textContent).toContain('Hist page 2 reply 0');
+
+			act(() => {
+				window.dispatchEvent(new window.Event('pakki:before-history-save'));
+				window.history.replaceState({ pakkiKey: '/notes/other#2', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'away'));
+			});
+			await flushAsync();
+
+			apiCalls.length = 0;
+			act(() => {
+				window.history.replaceState({ pakkiKey: detailHistKey, pakkiNavIdx: 1 }, '');
+				root.render(withProviders(createElement(PakkiNotePage, { noteId: rootNote.id })));
+			});
+			await flushAsync();
+			await flushAsync();
+
+			expect(container.textContent).toContain('Sub of r-0020');
+			expect(apiCalls.filter((c) => c.endpoint === 'notes/children')).toHaveLength(0);
+			const batchCalls = apiCalls.filter((c) => c.endpoint === 'notes/children-previews');
+			expect(batchCalls).toHaveLength(1);
+			expect((batchCalls[0]!.params.noteIds as string[]).length).toBe(20);
+		} finally {
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevHistoryState, '');
+		}
+
+		const fallbackPageGate = Promise.withResolvers<Misskey.entities.Note[]>();
+		const root3 = makeNote({ id: 'n-3p-root', text: '3-page root', repliesCount: 70 });
+		const p1 = Array.from({ length: 30 }, (_, idx) => makeNote({ id: `t-${String(70 - idx).padStart(4, '0')}`, replyId: root3.id, text: `P1 ${idx}` }));
+		const p2 = Array.from({ length: 30 }, (_, idx) => makeNote({ id: `t-${String(40 - idx).padStart(4, '0')}`, replyId: root3.id, text: `P2 ${idx}` }));
+		const p3 = Array.from({ length: 10 }, (_, idx) => makeNote({ id: `t-${String(10 - idx).padStart(4, '0')}`, replyId: root3.id, text: `P3 ${idx}` }));
+		let batchAttempt = 0;
+
+		const { apiCalls: calls3 } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/detail') {
+				return makeDetailResponse(root3, {
+					children: p1,
+					childrenPreviews: Object.fromEntries(p1.map((r) => [r.id, []])),
+					hasChildrenNoteIds: [],
+				});
+			}
+			if (endpoint === 'notes/children' && params.noteId === root3.id) {
+				if (params.untilId === p1.at(-1)!.id) return p2;
+				if (params.untilId === p2.at(-1)!.id) return p3;
+				return [];
+			}
+			if (endpoint === 'notes/children') {
+				return fallbackPageGate.promise;
+			}
+			if (endpoint === 'notes/children-previews') {
+				batchAttempt += 1;
+				if (batchAttempt === 1) {
+					throw Object.assign(new Error('Service Unavailable'), { httpStatus: 503 });
+				}
+				const ids = (params.noteIds as string[]) ?? [];
+				return {
+					childrenPreviews: Object.fromEntries(ids.map((id) => [id, []])),
+					hasChildrenNoteIds: [],
+				};
+			}
+			return [];
+		});
+
+		const el3 = mount(withProviders(createElement(PakkiNotePage, { noteId: root3.id })));
+		await flushAsync();
+
+		const moreBtn1 = Array.from(el3.querySelectorAll('button')).find((b) => b.textContent?.includes('Load more'))!;
+		await act(async () => {
+			moreBtn1.click();
+		});
+		await flushAsync();
+		await flushAsync();
+
+		const moreBtn2 = Array.from(el3.querySelectorAll('button')).find((b) => b.textContent?.includes('Load more'))!;
+		await act(async () => {
+			moreBtn2.click();
+		});
+		await flushAsync();
+
+		const batchNoteIdBatches = calls3
+			.filter((c) => c.endpoint === 'notes/children-previews')
+			.map((c) => c.params.noteIds as string[]);
+		expect(batchNoteIdBatches).toHaveLength(2);
+		expect(batchNoteIdBatches[0]).toHaveLength(30);
+		expect(batchNoteIdBatches[1]).toHaveLength(10);
+		const p2Set = new Set(p2.map((r) => r.id));
+		expect(batchNoteIdBatches[1]!.some((id) => p2Set.has(id))).toBe(false);
+
+		await act(async () => {
+			fallbackPageGate.resolve([]);
+		});
+		await flushAsync();
+	});
 });
