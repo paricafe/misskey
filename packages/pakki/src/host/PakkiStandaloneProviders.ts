@@ -6,6 +6,7 @@
 import { createElement, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { host as instanceHost, url as instanceUrl } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
+import { InFlightRequestDeduplicator } from '@@/js/network.js';
 import type { ReactNode } from 'react';
 import type * as Misskey from 'misskey-js';
 import type { PakkiDriveContextValue } from '@/drive/drive-types.js';
@@ -424,6 +425,7 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 	const composerVersion = usePakkiSliceVersion(COMPOSER_SLICE_STORE);
 	const suppressHostDriveEchoRef = useRef(false);
 	const settingsHandle = useMemo(() => createStandalonePakkiSettingsBridge(), []);
+	const previewRequests = useMemo(() => new InFlightRequestDeduplicator(), []);
 
 	useEffect(() => {
 		return () => {
@@ -798,15 +800,15 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				});
 			},
 			fetchThreadConversation: fetchThreadConversationCached,
-			fetchUrlPreview: async (targetUrl: string, lang?: string) => {
+			fetchUrlPreview: (targetUrl, lang = versatileLang) => previewRequests.run(JSON.stringify([targetUrl, lang]), async () => {
 				try {
-					const res = await window.fetch(`/url?url=${encodeURIComponent(targetUrl)}&lang=${encodeURIComponent(lang ?? versatileLang)}`);
+					const res = await window.fetch(`/url?url=${encodeURIComponent(targetUrl)}&lang=${encodeURIComponent(lang)}`);
 					if (!res.ok) return null;
 					return (await res.json()) as PakkiUrlPreviewSummary;
 				} catch {
 					return null;
 				}
-			},
+			}),
 			onPlayReactionEffect: (reaction: string, buttonEl: HTMLElement) => {
 				if (!getPref('animation')) return;
 				const rect = buttonEl.getBoundingClientRect();
@@ -835,7 +837,7 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			},
 			subscribeRouteChange: subscribeRoute,
 		};
-	}, [noteVersion]);
+	}, [noteVersion, previewRequests]);
 
 	const composerValue = useMemo<Partial<PakkiPostFormRuntime>>(() => {
 		void composerVersion;

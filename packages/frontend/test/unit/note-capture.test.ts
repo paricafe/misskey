@@ -29,6 +29,7 @@ import * as os from '@/os.js';
 const mocks = vi.hoisted(() => {
 	const listeners = new Map<string, Set<(data?: unknown) => void>>();
 	const connection = {
+		state: 'connected' as Misskey.IStream['state'],
 		send: vi.fn(),
 		on: vi.fn((event: string, listener: (data?: unknown) => void) => {
 			const eventListeners = listeners.get(event) ?? new Set();
@@ -42,6 +43,7 @@ const mocks = vi.hoisted(() => {
 			for (const listener of listeners.get(event) ?? []) listener(data);
 		},
 		reset: () => {
+			connection.state = 'connected';
 			listeners.clear();
 			connection.send.mockClear();
 			connection.on.mockClear();
@@ -216,6 +218,35 @@ describe('useNoteCapture counts', () => {
 		mountedApps.splice(mountedApps.indexOf(second.app), 1);
 		expect(mocks.connection.send).toHaveBeenCalledWith('un', { id: first.note.id });
 		expect(mocks.connection.send).toHaveBeenCalledTimes(2);
+	});
+
+	test('replays only live note subscriptions once per open without queuing stale messages', () => {
+		mocks.realtimeMode = true;
+		const stream = mocks.connection;
+		stream.state = 'initializing';
+		const first = mountCapture({ mock: false });
+		const same = mountCapture({ mock: false });
+		const removed = mountCapture({ note: { ...makeNote(), id: 'removed' }, mock: false });
+		removed.capture.dispose();
+		expect(stream.send).not.toHaveBeenCalled();
+
+		stream.state = 'connected';
+		stream.emit('_connected_');
+		first.capture.dispose();
+		expect(stream.send).toHaveBeenCalledExactlyOnceWith('sr', { id: first.note.id });
+
+		stream.state = 'reconnecting';
+		same.capture.dispose();
+		const next = mountCapture({ note: { ...makeNote(), id: 'next' }, mock: false });
+		expect(stream.send).toHaveBeenCalledTimes(1);
+		stream.state = 'connected';
+		stream.emit('_connected_');
+		next.capture.dispose();
+		expect(stream.send.mock.calls).toEqual([
+			['sr', { id: first.note.id }],
+			['sr', { id: 'next' }],
+			['un', { id: 'next' }],
+		]);
 	});
 
 	test('uses one stream listener for all captured notes and resubscribes them on reconnect', () => {

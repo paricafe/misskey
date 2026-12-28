@@ -73,7 +73,7 @@ describe('attachStreamLifecycle watchdog & network recovery', () => {
 	let target: FakeStreamTarget;
 	let visibility: DocumentVisibilityState;
 	let online: boolean;
-	let windowListeners: Map<'online' | 'pageshow', Set<() => void>>;
+	let windowListeners: Map<'online' | 'pageshow', Set<(event: Event) => void>>;
 	let documentListeners: Map<'visibilitychange', Set<() => void>>;
 	let networkListeners: Set<() => void>;
 	let detach: () => void;
@@ -128,8 +128,9 @@ describe('attachStreamLifecycle watchdog & network recovery', () => {
 		vi.useRealTimers();
 	});
 
-	function triggerWindow(event: 'online' | 'pageshow'): void {
-		for (const cb of [...(windowListeners.get(event) ?? [])]) cb();
+	function triggerWindow(event: 'online' | 'pageshow', persisted = false): void {
+		const ev = Object.assign(new Event(event), { persisted });
+		for (const cb of [...(windowListeners.get(event) ?? [])]) cb(ev);
 	}
 
 	function triggerVisibility(next: DocumentVisibilityState): void {
@@ -140,6 +141,17 @@ describe('attachStreamLifecycle watchdog & network recovery', () => {
 	function triggerNetworkChange(): void {
 		for (const cb of [...networkListeners]) cb();
 	}
+
+	test('keeps an initial handshake alive on pageshow but recovers on a back-forward cache restore', () => {
+		triggerWindow('pageshow');
+		vi.advanceTimersByTime(RECOVERY_DEBOUNCE_MS);
+		expect(target.reconnectCount).toBe(0);
+		triggerWindow('pageshow', true);
+		vi.advanceTimersByTime(RECOVERY_DEBOUNCE_MS);
+		expect(target.reconnectCount).toBe(1);
+		detach();
+		expect(windowListeners.get('pageshow')?.size).toBe(0);
+	});
 
 	test('counts failed first connection and recovery only once across socket retries', () => {
 		const counter = vi.spyOn(telemetry, 'recordTelemetryCounter');

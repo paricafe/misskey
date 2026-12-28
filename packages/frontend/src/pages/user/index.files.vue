@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkLoading v-if="fetching"/>
 		<div v-if="!fetching && notes.length > 0" class="_gaps_s">
 			<div :class="$style.stream">
-				<MkNoteMediaGrid v-for="note in notes" :note="note"/>
+				<MkNoteMediaGrid v-for="note in previewNotes" :key="note.id" :note="note"/>
 			</div>
 			<MkButton rounded full @click="emit('showMore')">{{ i18n.ts.showMore }} <i class="ti ti-arrow-right"></i></MkButton>
 		</div>
@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import MkButton from '@/components/MkButton.vue';
@@ -42,6 +42,20 @@ const emit = defineEmits<{
 
 const fetching = ref(true);
 const notes = ref<Misskey.entities.Note[]>([]);
+const previewNotes = computed(() => {
+	const preview: Misskey.entities.Note[] = [];
+	let remaining = 8;
+	for (const note of notes.value) {
+		if (note.files && note.files.length > remaining) {
+			preview.push({ ...note, files: note.files.slice(0, remaining), fileIds: note.fileIds?.slice(0, remaining) });
+			break;
+		}
+		preview.push(note);
+		remaining -= note.files?.length ?? 0;
+		if (remaining === 0) break;
+	}
+	return preview;
+});
 
 onMounted(() => {
 	const seeded = props.consumeInitialNotes?.(props.user.id) ?? null;
@@ -71,9 +85,5 @@ onMounted(() => {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 	grid-gap: 6px;
-
-	>:nth-child(n+9) {
-		display: none;
-	}
 }
 </style>

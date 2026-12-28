@@ -949,7 +949,7 @@ function realtimeSubscribe(props: {
 	}
 	const count = referenceCounts.get(id) ?? 0;
 	referenceCounts.set(id, count + 1);
-	if (count === 0) connection.send('sr', { id });
+	if (count === 0 && connection.state === 'connected') connection.send('sr', { id });
 
 	return () => {
 		const remaining = referenceCounts.get(id)! - 1;
@@ -958,7 +958,7 @@ function realtimeSubscribe(props: {
 			return;
 		}
 		referenceCounts.delete(id);
-		connection.send('un', { id });
+		if (connection.state === 'connected') connection.send('un', { id });
 		if (referenceCounts.size === 0) {
 			connection.off('noteUpdated', onNoteUpdated);
 			connection.off('_connected_', onConnected);

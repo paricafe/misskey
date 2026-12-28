@@ -284,6 +284,53 @@ describe('Pakki Batch 5 white-screen, ErrorBoundary, and null-safety hardening',
 		expect(container.textContent).toContain('趋势');
 	});
 
+	it('pauses trend requests in hidden tabs and resumes at the original deadline or immediately when stale', async () => {
+		setPakkiI18n(createTestPakkiI18n());
+		const snapshot = createSnapshot();
+		const loadTrends = vi.fn<PakkiBridgeActions['loadTrends']>().mockResolvedValue([]);
+		const { actions } = createBridge(snapshot, { loadTrends });
+		const visibility = vi.spyOn(window.document, 'visibilityState', 'get').mockReturnValue('hidden');
+		const show = (state: DocumentVisibilityState) => {
+			visibility.mockReturnValue(state);
+			window.document.dispatchEvent(new window.Event('visibilitychange'));
+		};
+		vi.useFakeTimers();
+		try {
+			await act(async () => {
+				root.render(createElement(PakkiRightRail, {
+					snapshot, actions, hidden: false, searchInputRef: () => {}, onSetOverlay: () => {},
+				}));
+			});
+			vi.advanceTimersByTime(90_000);
+			expect(loadTrends).not.toHaveBeenCalled();
+			await act(async () => show('visible'));
+			expect(loadTrends).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ background: false }));
+			vi.advanceTimersByTime(20_000);
+			show('hidden');
+			vi.advanceTimersByTime(30_000);
+			show('visible');
+			vi.advanceTimersByTime(9_999);
+			expect(loadTrends).toHaveBeenCalledTimes(1);
+			await act(async () => { vi.advanceTimersByTime(1); });
+			expect(loadTrends).toHaveBeenCalledTimes(2);
+			expect(loadTrends).toHaveBeenLastCalledWith(expect.objectContaining({ background: true }));
+			show('hidden');
+			vi.advanceTimersByTime(180_000);
+			expect(loadTrends).toHaveBeenCalledTimes(2);
+			await act(async () => show('visible'));
+			expect(loadTrends).toHaveBeenCalledTimes(3);
+			await act(async () => { vi.advanceTimersByTime(60_000); });
+			expect(loadTrends).toHaveBeenCalledTimes(4);
+			await act(async () => root.render(null));
+			show('visible');
+			vi.advanceTimersByTime(60_000);
+			expect(loadTrends).toHaveBeenCalledTimes(4);
+		} finally {
+			visibility.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
 	it('renders PakkiUiSwitcher with non-empty zh-CN labels across all three options', async () => {
 		setPakkiI18n(createZhProdLikeProvider() as unknown as Parameters<typeof setPakkiI18n>[0]);
 		await act(async () => {

@@ -21,6 +21,8 @@ import { onPageExit } from '@/runtime/page-exit.js';
 import { getAccount, registerUiSwitchHistoryRewind, setAccount, switchUiMode } from '@/runtime/session.js';
 import type { AccountWithToken } from '@/runtime/session.js';
 import { PakkiStandaloneProviders } from '@/host/PakkiStandaloneProviders.js';
+import { usePakkiNoteContext } from '@/note/note-context.js';
+import type { PakkiNoteContextValue } from '@/note/note-context.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
 import { buildAdminSearchIndex, buildSettingsSearchIndex } from '@/host/search-indexes.js';
 import { createStandalonePakkiSettingsBridge } from '@/host/create-settings-bridge.js';
@@ -41,6 +43,38 @@ describe('pakki zero-Vue host and bridge', () => {
 		mountedEl?.remove();
 		mountedEl = null;
 		vi.restoreAllMocks();
+	});
+
+	it('shares only pending preview requests with the same URL and language and clears failures', async () => {
+		let fetchPreview!: NonNullable<PakkiNoteContextValue['fetchUrlPreview']>;
+
+		function Probe() {
+			fetchPreview = usePakkiNoteContext()!.fetchUrlPreview!;
+			return null;
+		}
+
+		mountedEl = window.document.createElement('div');
+		mountedRoot = createRoot(mountedEl);
+		await act(async () => {
+			mountedRoot!.render(createElement(PakkiStandaloneProviders, null, createElement(Probe)));
+		});
+		const pending = Promise.withResolvers<Response>();
+		const fetch = vi.spyOn(window, 'fetch').mockReturnValueOnce(pending.promise)
+			.mockImplementation(async () => Response.json({ title: 'other' }));
+		const url = 'https://example.com/preview?a=1&b=2';
+		const first = fetchPreview(url, 'ja-JP');
+		const second = fetchPreview(url, 'ja-JP');
+		expect(fetch).toHaveBeenCalledExactlyOnceWith(`/url?url=${encodeURIComponent(url)}&lang=ja-JP`);
+		await fetchPreview(url, 'en-US');
+		await fetchPreview('https://example.com/next', 'ja-JP');
+		expect(fetch).toHaveBeenCalledTimes(3);
+		pending.resolve(Response.json({ title: 'shared' }));
+		expect(await Promise.all([first, second])).toEqual([{ title: 'shared' }, { title: 'shared' }]);
+
+		fetch.mockRejectedValueOnce(new Error('offline'));
+		expect(await Promise.all([fetchPreview(url, 'ja-JP'), fetchPreview(url, 'ja-JP')])).toEqual([null, null]);
+		expect(await fetchPreview(url, 'ja-JP')).toEqual({ title: 'other' });
+		expect(fetch).toHaveBeenCalledTimes(5);
 	});
 
 	it('routes search results to the Pakki pages that actually contain each option', () => {

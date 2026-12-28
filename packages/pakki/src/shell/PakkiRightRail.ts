@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { onPakkiBootSettled } from '../core/pakki-warmup.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
@@ -32,44 +32,42 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 }) => {
 	const [query, setQuery] = useState('');
 	const [trends, setTrends] = useState<PakkiTrendItem[]>([]);
-	const mountedRef = useRef(true);
-
-	const refreshTrends = useCallback(async (options?: { background?: boolean; signal?: AbortSignal }) => {
-		try {
-			const data = await actions.loadTrends(options);
-			if (mountedRef.current && !options?.signal?.aborted) {
-				setTrends(data.slice(0, 4));
-			}
-		} catch {
-			if (mountedRef.current && !options?.signal?.aborted) {
-				setTrends([]);
-			}
-		}
-	}, [actions]);
 
 	useEffect(() => {
-		mountedRef.current = true;
-		if (hidden) {
-			return () => {
-				mountedRef.current = false;
-			};
-		}
+		if (hidden) return;
 		const controller = new AbortController();
-		const detachBoot = onPakkiBootSettled(() => {
-			if (mountedRef.current && !controller.signal.aborted) {
-				void refreshTrends({ background: false, signal: controller.signal });
+		let nextRefreshAt: number | undefined;
+		let timerId: number | undefined;
+
+		const refreshTrends = async (background: boolean) => {
+			try {
+				const data = await actions.loadTrends(background ? { background } : { background, signal: controller.signal });
+				if (!controller.signal.aborted) setTrends(data.slice(0, 4));
+			} catch {
+				if (!controller.signal.aborted) setTrends([]);
 			}
+		};
+		const schedule = () => {
+			window.clearTimeout(timerId);
+			if (window.document.visibilityState !== 'visible') return;
+			const now = Date.now();
+			if (nextRefreshAt == null || now >= nextRefreshAt) {
+				void refreshTrends(nextRefreshAt != null);
+				nextRefreshAt = now + 60_000;
+			}
+			timerId = window.setTimeout(schedule, nextRefreshAt - now);
+		};
+		const detachBoot = onPakkiBootSettled(() => {
+			window.document.addEventListener('visibilitychange', schedule);
+			schedule();
 		});
-		const timerId = window.setInterval(() => {
-			void refreshTrends({ background: true });
-		}, 60_000);
 		return () => {
-			mountedRef.current = false;
 			detachBoot();
 			controller.abort();
-			window.clearInterval(timerId);
+			window.document.removeEventListener('visibilitychange', schedule);
+			window.clearTimeout(timerId);
 		};
-	}, [hidden, refreshTrends]);
+	}, [hidden, actions]);
 
 	const handleSearchSubmit = useCallback((ev: { preventDefault: () => void }) => {
 		ev.preventDefault();

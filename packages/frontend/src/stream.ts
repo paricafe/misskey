@@ -31,8 +31,8 @@ export type StreamLifecycleDeps = {
 	getVisibilityState: () => DocumentVisibilityState;
 	isOnline: () => boolean;
 	now: () => number;
-	addWindowListener: (event: 'online' | 'pageshow', cb: () => void) => void;
-	removeWindowListener: (event: 'online' | 'pageshow', cb: () => void) => void;
+	addWindowListener: (event: 'online' | 'pageshow', cb: (event: Event) => void) => void;
+	removeWindowListener: (event: 'online' | 'pageshow', cb: (event: Event) => void) => void;
 	addDocumentListener: (event: 'visibilitychange', cb: () => void) => void;
 	removeDocumentListener: (event: 'visibilitychange', cb: () => void) => void;
 	addNetworkChangeListener: (cb: () => void) => (() => void) | null;
@@ -288,13 +288,17 @@ export function attachStreamLifecycle(
 		}
 	};
 
+	const onPageShow = (event: Event) => {
+		if ((event as PageTransitionEvent).persisted) onNetworkWake();
+	};
+
 	target.on('_connected_', onConnected);
 	target.on('_initialConnectionFailed_', onInitialConnectionFailed);
 	target.on('_disconnected_', onDisconnected);
 	target.on('_pong_', onPong);
 	deps.addDocumentListener('visibilitychange', onVisibilityChange);
 	deps.addWindowListener('online', onNetworkWake);
-	deps.addWindowListener('pageshow', onNetworkWake);
+	deps.addWindowListener('pageshow', onPageShow);
 	const removeNetworkListener = deps.addNetworkChangeListener(onNetworkWake);
 
 	if (target.state === 'connected' && deps.getVisibilityState() === 'visible') {
@@ -310,7 +314,7 @@ export function attachStreamLifecycle(
 		target.off('_pong_', onPong);
 		deps.removeDocumentListener('visibilitychange', onVisibilityChange);
 		deps.removeWindowListener('online', onNetworkWake);
-		deps.removeWindowListener('pageshow', onNetworkWake);
+		deps.removeWindowListener('pageshow', onPageShow);
 		removeNetworkListener?.();
 	};
 }

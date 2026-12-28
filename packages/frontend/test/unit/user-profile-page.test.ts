@@ -214,6 +214,40 @@ describe('Classic user profile 1-RTT load-before-render behavior', () => {
 		}
 	});
 
+	test.each(['seed', 'fetch'])('mounts only the first eight file previews in order without trimming the %s records', async source => {
+		const user = makeUserDetailed('alice');
+		const notes = [3, 6, 1].map((count, i) => {
+			const note = makeNote(String(i), user);
+			note.fileIds = Array.from({ length: count }, (_, j) => `${i}-${j}`);
+			note.files = note.fileIds.map(id => ({ id, type: 'image/jpeg' } as Misskey.entities.DriveFile));
+			return note;
+		});
+		notes.unshift({ ...notes[0], id: 'hidden', files: undefined, fileIds: undefined });
+		notes[2].fileIds = undefined;
+		mocks.api.mockResolvedValueOnce(notes);
+		const rendered = render(UserFiles, {
+			props: { user, consumeInitialNotes: () => source === 'seed' ? notes : null },
+			global: {
+				stubs: {
+					MkContainer: { template: '<div><slot/></div>' },
+					MkLoading: true,
+					MkButton: { template: '<button><slot/></button>' },
+					MkA: { template: '<a><slot/></a>' },
+					MkDriveFileThumbnail: { props: ['file'], template: '<img :alt="file.id"/>' },
+				},
+			},
+		});
+		await vi.waitFor(() => {
+			expect(rendered.getAllByRole('img', { hidden: true }).map(image => image.getAttribute('alt'))).toEqual([
+				'0-0', '0-1', '0-2', '1-0', '1-1', '1-2', '1-3', '1-4',
+			]);
+		});
+		expect(mocks.api).toHaveBeenCalledTimes(source === 'seed' ? 0 : 1);
+		expect(notes.map(note => note.files?.length)).toEqual([undefined, 3, 6, 1]);
+		rendered.getByRole('button').click();
+		expect(rendered.emitted('showMore')).toHaveLength(1);
+	});
+
 	test('deleteCachedUserDetailed also clears UserLite cache entry', () => {
 		const bob = makeUserDetailed('bob');
 		setCachedUserDetailed(bob);
