@@ -720,4 +720,99 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 		expect(pool.findNoteById('00077')).toBe(targetReply);
 		expect(pool.findNoteById('99999')).toBeNull();
 	});
+
+	test('preserves pre-disconnect catch-up cursor when background reconnect receives live notes before foreground wake and staggered sync', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'list:l1'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		await vi.advanceTimersByTimeAsync(200);
+		expect(requests).toHaveLength(2);
+		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+
+		const homeEntry = pool.getEntry('home');
+		const listEntry = pool.getEntry('list:l1');
+
+		visibilityState = 'hidden';
+		window.document.dispatchEvent(new Event('visibilitychange'));
+
+		fakeStream.emitEvent('_disconnected_');
+		fakeStream.emitEvent('_connected_');
+
+		const homeChannel = fakeStream.channels.find(c => c.channel === 'homeTimeline' && !c.disposed)!;
+		homeChannel.emit('note', makeNote(102));
+		await vi.advanceTimersByTimeAsync(150);
+		expect(requests).toHaveLength(2);
+
+		visibilityState = 'visible';
+		window.document.dispatchEvent(new Event('visibilitychange'));
+
+		expect(requests).toHaveLength(3);
+		expect(requests[2].endpoint).toBe('notes/timeline');
+		expect(requests[2].data.sinceId).toBe('00100');
+		requests[2].resolve([makeNote(102), makeNote(101)]);
+		await flushMicrotasks();
+
+		expect(homeEntry.paginator.items.value.map(n => n.id)).toEqual(['00102', '00101', '00100']);
+
+		const listChannel = fakeStream.channels.find(c => c.channel === 'userList' && !c.disposed)!;
+		listChannel.emit('note', makeNote(202));
+		listEntry.flushPendingPrepends();
+
+		await vi.advanceTimersByTimeAsync(120);
+		expect(requests).toHaveLength(4);
+		expect(requests[3].endpoint).toBe('notes/user-list-timeline');
+		expect(requests[3].data.sinceId).toBe('00200');
+		requests[3].resolve([makeNote(202), makeNote(201)]);
+		await flushMicrotasks();
+
+		expect(listEntry.paginator.items.value.map(n => n.id)).toEqual(['00202', '00201', '00200']);
+	});
+
+	test('recovers gap when online fires before WS reconnect and drains inactive high-traffic tab gap on quick switch back', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'global'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+
+		const globalEntry = pool.setActive('global');
+		requests[1].resolve([makeNote(500)]);
+		await flushMicrotasks();
+
+		const homeEntry = pool.setActive('home');
+		fakeStream.emitEvent('_disconnected_');
+		window.dispatchEvent(new Event('online'));
+		expect(requests).toHaveLength(3);
+		expect(requests[2].data.sinceId).toBe('00100');
+
+		fakeStream.emitEvent('_connected_');
+		const homeChannel = fakeStream.channels.find(c => c.channel === 'homeTimeline' && !c.disposed)!;
+		homeChannel.emit('note', makeNote(102));
+		homeEntry.flushPendingPrepends();
+
+		requests[2].resolve([]);
+		await flushMicrotasks();
+		await flushMicrotasks();
+
+		expect(requests).toHaveLength(4);
+		expect(requests[3].endpoint).toBe('notes/timeline');
+		expect(requests[3].data.sinceId).toBe('00100');
+		requests[3].resolve([makeNote(102), makeNote(101)]);
+		await flushMicrotasks();
+		expect(homeEntry.paginator.items.value.map(n => n.id)).toEqual(['00102', '00101', '00100']);
+
+		await vi.advanceTimersByTimeAsync(500);
+		expect(requests).toHaveLength(4);
+		expect(globalEntry.disconnectedWhileInactive).toBe(false);
+
+		currentNow += 1_000;
+		pool.setActive('global');
+		expect(requests).toHaveLength(5);
+		expect(requests[4].endpoint).toBe('notes/global-timeline');
+		expect(requests[4].data.sinceId).toBe('00500');
+		requests[4].resolve([makeNote(501)]);
+		await flushMicrotasks();
+		expect(globalEntry.paginator.items.value.map(n => n.id)).toEqual(['00501', '00500']);
+	});
 });

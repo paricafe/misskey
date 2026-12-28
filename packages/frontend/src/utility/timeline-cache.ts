@@ -452,6 +452,15 @@ export class TimelineCacheEntry {
 		this.maybeBridgeBootPrefetch();
 	}
 
+	public markStreamDisconnectGap(cursorOverride?: string | null): void {
+		if (this.disposed) return;
+		if (!this.initialized.value && this.initPromise == null) return;
+		const cursor = cursorOverride !== undefined
+			? cursorOverride
+			: (this.paginator.getNewestCursorId?.() ?? null);
+		this.paginator.markCatchUpGap?.(cursor);
+	}
+
 	private maybeBridgeBootPrefetch(): void {
 		if (this.disposed || !this.initialized.value || this.paginator.error.value) return;
 		if (!this.deps.isRealtimeMode() || this.channelConn == null) return;
@@ -635,6 +644,9 @@ export class TimelineCacheEntry {
 							this.loadedSnapshotScope = null;
 						}
 						this.maybeBridgeBootPrefetch();
+						if (this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
+							void this.syncNewer();
+						}
 					} else {
 						this.loadedSnapshotScope = null;
 						const errStatus = this.paginator.lastErrorHttpStatus ?? null;
@@ -755,6 +767,9 @@ export class TimelineCacheEntry {
 					}
 				}
 				this.maybeBridgeBootPrefetch();
+				if (this.initialized.value && this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
+					void this.syncNewer();
+				}
 			} finally {
 				releaseHold();
 				if (!this.disposed && this.isActive.value) {
@@ -780,10 +795,13 @@ export class TimelineCacheEntry {
 			}
 			return Promise.resolve();
 		}
-		if (this.paginator.fetching.value || this.paginator.error.value) {
+		if (this.paginator.fetching.value || this.paginator.refreshing.value || this.paginator.error.value) {
 			return Promise.resolve();
 		}
 		if (this.needsRefresh) return this.softRefresh({ silent: options?.silent });
+		if (this.paginator.hasEmptyCatchUpGap?.()) {
+			return this.softRefresh({ silent: options?.silent, preserveLiveItems: true });
+		}
 		const generation = this.filterGeneration;
 		const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
 		return this.paginator.fetchNewer({
@@ -798,7 +816,7 @@ export class TimelineCacheEntry {
 				this.initialized.value = false;
 				void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
 			},
-		}).then(() => {
+		}).then(async () => {
 			if (this.disposed || generation !== this.filterGeneration) return;
 			if (this.paginator.error.value) {
 				this.needsSnapshotAuthCatchUp = false;
@@ -818,12 +836,16 @@ export class TimelineCacheEntry {
 			if (this.paginator.syncError?.value != null) {
 				return;
 			}
+			if (this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
+				await this.syncNewer({ silent: options?.silent });
+				return;
+			}
 			this.lastSyncedAt = this.deps.now();
 			this.scheduleSnapshotPersist();
 		});
 	}
 
-	public softRefresh(options?: { background?: boolean; silent?: boolean }): Promise<void> {
+	public softRefresh(options?: { background?: boolean; silent?: boolean; preserveLiveItems?: boolean }): Promise<void> {
 		if (this.disposed) return Promise.resolve();
 		this.adInsertionCounter = 0;
 		this.needsRefresh = false;
@@ -918,6 +940,9 @@ export class TimelineCacheEntry {
 			} else {
 				this.loadedSnapshotScope = null;
 			}
+			if (!isBackground && this.initialized.value && this.paginator.hasPendingCatchUpGap?.() && this.deps.getVisibilityState() === 'visible') {
+				void this.syncNewer({ silent: isSilent });
+			}
 		}).finally(() => {
 			if (isBackground && this.backgroundRefreshGeneration === refreshGen) {
 				this.backgroundRefreshActive = false;
@@ -998,6 +1023,7 @@ export class TimelineCacheEntry {
 			if (this.channelConn != null) {
 				this.disconnectChannel();
 				this.disconnectedWhileInactive = true;
+				this.markStreamDisconnectGap();
 			}
 		}, Math.max(0, this.deps.highTrafficDisconnectDelayMs)) as unknown as number;
 	}
@@ -1229,6 +1255,7 @@ export class TimelineCachePool {
 	private wasDisconnected = false;
 	private pendingRecoveryWhileHidden = false;
 	private lastHiddenAt = 0;
+	private readonly hiddenEntryCursors = new Map<TimelineCacheSrc, string | null>();
 	private unwatchRealtime: WatchStopHandle | null = null;
 	private onVisibilityBound: (() => void) | null = null;
 	private onOnlineBound: (() => void) | null = null;
@@ -1361,18 +1388,31 @@ export class TimelineCachePool {
 				const visible = this.deps.getVisibilityState() === 'visible';
 				if (!visible) {
 					this.lastHiddenAt = this.deps.now();
+					this.hiddenEntryCursors.clear();
 					for (const entry of this.entries.values()) {
+						if (entry.initialized.value || entry.hasInFlightInit()) {
+							this.hiddenEntryCursors.set(entry.src, entry.paginator.getNewestCursorId?.() ?? null);
+						}
 						entry.onVisibilityChange(false);
 					}
 					return;
 				}
 				const hiddenDuration = this.lastHiddenAt > 0 ? this.deps.now() - this.lastHiddenAt : 0;
+				const isStaleHidden = hiddenDuration >= STALE_SYNC_THRESHOLD_MS;
 				const allowSyncError = this.pendingRecoveryWhileHidden;
 				this.pendingRecoveryWhileHidden = false;
+				if (isStaleHidden) {
+					for (const entry of this.entries.values()) {
+						if (this.hiddenEntryCursors.has(entry.src)) {
+							entry.markStreamDisconnectGap(this.hiddenEntryCursors.get(entry.src) ?? null);
+						}
+					}
+				}
+				this.hiddenEntryCursors.clear();
 				for (const entry of this.entries.values()) {
 					entry.onVisibilityChange(true);
 				}
-				this.syncStaleEntries(hiddenDuration >= STALE_SYNC_THRESHOLD_MS || allowSyncError, allowSyncError);
+				this.syncStaleEntries(isStaleHidden || allowSyncError, allowSyncError);
 			};
 			window.document.addEventListener('visibilitychange', this.onVisibilityBound);
 		}
@@ -1394,9 +1434,19 @@ export class TimelineCachePool {
 		const stream = this.deps.getStream();
 		this.subscribedStream = stream;
 		this.onStreamDisconnectedBound = () => {
+			if (!this.wasDisconnected) {
+				for (const entry of this.entries.values()) {
+					entry.markStreamDisconnectGap();
+				}
+			}
 			this.wasDisconnected = true;
 		};
 		this.onStreamConnectedBound = () => {
+			if (this.wasDisconnected) {
+				for (const entry of this.entries.values()) {
+					entry.markStreamDisconnectGap();
+				}
+			}
 			for (const entry of this.entries.values()) {
 				entry.onStreamConnected();
 			}
@@ -1434,7 +1484,7 @@ export class TimelineCachePool {
 		let staggerIndex = 0;
 
 		if (active && active.initialized.value && (allowWhenSyncError || active.paginator.syncError?.value == null)) {
-			if (forceCatchup || now - active.lastSyncedAt >= STALE_SYNC_THRESHOLD_MS) {
+			if (forceCatchup || Boolean(active.paginator.hasPendingCatchUpGap?.()) || now - active.lastSyncedAt >= STALE_SYNC_THRESHOLD_MS) {
 				void active.syncNewer();
 			}
 		}
@@ -1443,7 +1493,7 @@ export class TimelineCachePool {
 			if (entry === active || !entry.initialized.value) continue;
 			if (!allowWhenSyncError && entry.paginator.syncError?.value != null) continue;
 			if (entry.highTraffic && !entry.isActive.value) continue;
-			if (!forceCatchup && now - entry.lastSyncedAt < STALE_SYNC_THRESHOLD_MS) continue;
+			if (!forceCatchup && !entry.paginator.hasPendingCatchUpGap?.() && now - entry.lastSyncedAt < STALE_SYNC_THRESHOLD_MS) continue;
 			const delay = ++staggerIndex * this.deps.reconnectStaggerMs;
 			this.scheduleTimeout(() => {
 				if (this.entries.get(entry.src) === entry && (allowWhenSyncError || entry.paginator.syncError?.value == null)) {
@@ -1668,6 +1718,7 @@ export class TimelineCachePool {
 			activeEntry.paginator.syncError?.value == null
 			&& (
 				wasDisconnectedIdle
+				|| Boolean(activeEntry.paginator.hasPendingCatchUpGap?.())
 				|| ((!this.deps.isRealtimeMode() || activeEntry.highTraffic) && now - activeEntry.lastSyncedAt >= SWITCH_STALE_THRESHOLD_MS)
 			)
 		) {
