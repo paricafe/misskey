@@ -45,6 +45,7 @@ import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiAvatar, getPakkiUserPagePath } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiSyncErrorBanner } from '../../ui/PakkiSyncErrorBanner.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { PakkiUserCardMini } from '../shared/PakkiUserCard.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
@@ -53,7 +54,7 @@ import type { PakkiPaginatorHandle } from '../shared/use-pakki-paginator.js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiNoteDetailedTab = 'replies' | 'renotes' | 'reactions' | 'clips';
-export type PakkiNoteDetailContextState = 'loading' | 'ready' | 'forbidden' | 'fallback';
+export type PakkiNoteDetailContextState = 'loading' | 'ready' | 'forbidden' | 'fallback' | 'error';
 
 export type PakkiNoteDetailContextSeed = {
 	appearNoteId: string;
@@ -74,7 +75,9 @@ export type PakkiNoteDetailedProps = {
 	mock?: boolean;
 	pluginsReady?: boolean;
 	className?: string;
+	retryingContext?: boolean;
 	onTabChange?: (tab: PakkiNoteDetailedTab) => void;
+	onRetryContext?: () => void;
 };
 
 const CHILDREN_REFRESH_THROTTLE_MS = 1000;
@@ -131,8 +134,19 @@ function renderPaginatedTabContent<T extends { id: string; createdAt?: string }>
 	}
 	if (paginator.items.length === 0) return h(PakkiResult, { type: 'empty', text: emptyText });
 	return h(Fragment, null,
+		paginator.syncError != null && h(PakkiSyncErrorBanner, {
+			kind: paginator.syncError,
+			retrying: paginator.moreFetching,
+			onRetry: () => { void paginator.reload({ keepItems: true }); },
+			style: { marginBottom: '10px' },
+		}),
 		renderItems(paginator.items),
 		paginator.canFetchOlder && h('div', { className: styles.moreWrap },
+			paginator.fetchOlderError != null && h(PakkiSyncErrorBanner, {
+				kind: paginator.fetchOlderError,
+				showRetry: false,
+				style: { marginBottom: '8px' },
+			}),
 			h(PakkiButton, { primary: true, rounded: true, wait: paginator.moreFetching, onClick: () => { void paginator.fetchOlder(); } }, pakkiI18n.ts.loadMore),
 		),
 	);
@@ -214,7 +228,9 @@ function PakkiNoteDetailedBody({
 	skipAutoConversation = false,
 	mock = false,
 	className,
+	retryingContext = false,
 	onTabChange,
+	onRetryContext,
 }: Omit<PakkiNoteDetailedProps, 'pluginsReady'>) {
 	const bridge = useOptionalPakkiBridge();
 	const noteCtx = usePakkiNoteContext();
@@ -311,7 +327,7 @@ function PakkiNoteDetailedBody({
 				rawOldestCursor: activeSeed.children.at(-1)?.id ?? null,
 			}
 			: null,
-		enabled: !mock && !isMissingRenoteTarget && !isDeleted && contextState !== 'forbidden',
+		enabled: !mock && !isMissingRenoteTarget && !isDeleted && contextState !== 'forbidden' && contextState !== 'error',
 	});
 	const renotesPaginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: 'notes/renotes',
@@ -361,14 +377,14 @@ function PakkiNoteDetailedBody({
 
 	const { hydrateServerState } = ctrl.pakkiRenote;
 	useEffect(() => {
-		if (!mock && ctrl.isPakkiUi && ctrl.noteCtx?.currentUser != null && contextState !== 'loading' && contextState !== 'forbidden') {
+		if (!mock && ctrl.isPakkiUi && ctrl.noteCtx?.currentUser != null && contextState !== 'loading' && contextState !== 'forbidden' && contextState !== 'error') {
 			void hydrateServerState();
 		}
 	}, [contextState, ctrl.appearNote.id, ctrl.isPakkiUi, ctrl.noteCtx?.currentUser, hydrateServerState, mock]);
 
 	const scheduleChildrenRefresh = useCallback(() => {
 		const state = refreshStateRef.current;
-		if (state.disposed || !state.dirty || state.running || state.timer != null || tabRef.current !== 'replies' || mock || isDeleted || isMissingRenoteTarget || contextState === 'loading' || contextState === 'forbidden') {
+		if (state.disposed || !state.dirty || state.running || state.timer != null || tabRef.current !== 'replies' || mock || isDeleted || isMissingRenoteTarget || contextState === 'loading' || contextState === 'forbidden' || contextState === 'error') {
 			return;
 		}
 		state.timer = window.setTimeout(() => {
@@ -379,13 +395,18 @@ function PakkiNoteDetailedBody({
 			state.invalidatedWhileRunning = false;
 			const paginator = repliesPaginatorRef.current;
 			const task = paginator.items.length > 0 && !paginator.error ? paginator.fetchNewer() : paginator.reload();
+			let threw = false;
 			void task.catch(() => {
-				state.dirty = true;
+				threw = true;
 			}).finally(() => {
 				state.running = false;
-				if (state.dirty || state.invalidatedWhileRunning) {
+				const failed = threw || Boolean(paginator.error || paginator.getSyncError?.() != null);
+				if (!failed && (state.dirty || state.invalidatedWhileRunning)) {
 					state.dirty = true;
 					scheduleChildrenRefreshRef.current();
+				} else if (failed) {
+					state.dirty = false;
+					state.invalidatedWhileRunning = false;
 				}
 			});
 		}, CHILDREN_REFRESH_THROTTLE_MS);
@@ -394,7 +415,7 @@ function PakkiNoteDetailedBody({
 	scheduleChildrenRefreshRef.current = scheduleChildrenRefresh;
 
 	useEffect(() => {
-		if (tab === 'replies' && contextState !== 'loading' && contextState !== 'forbidden') {
+		if (tab === 'replies' && contextState !== 'loading' && contextState !== 'forbidden' && contextState !== 'error') {
 			scheduleChildrenRefresh();
 		}
 	}, [contextState, scheduleChildrenRefresh, tab]);
@@ -474,10 +495,20 @@ function PakkiNoteDetailedBody({
 	}, [ctrl.appearNote.id, isDeleted, isMissingRenoteTarget, mock, propClips]);
 
 	useEffect(() => {
-		if (tab === 'clips' && propClips === undefined && !propClipsLoading && !mock && !isMissingRenoteTarget && !isDeleted) {
+		if (
+			tab === 'clips'
+			&& propClips === undefined
+			&& !propClipsLoading
+			&& !mock
+			&& !isMissingRenoteTarget
+			&& !isDeleted
+			&& contextState !== 'loading'
+			&& contextState !== 'error'
+			&& contextState !== 'forbidden'
+		) {
 			fetchClipsForTab();
 		}
-	}, [fetchClipsForTab, isDeleted, isMissingRenoteTarget, mock, propClips, propClipsLoading, tab]);
+	}, [contextState, fetchClipsForTab, isDeleted, isMissingRenoteTarget, mock, propClips, propClipsLoading, tab]);
 
 	const selectTab = useCallback((nextTab: PakkiNoteDetailedTab) => {
 		setTab(nextTab);
@@ -570,6 +601,8 @@ function PakkiNoteDetailedBody({
 		clipsLoading: clipsLoading || propClipsLoading,
 		clipsError,
 		fetchClipsForTab,
+		retryingContext,
+		onRetryContext,
 	}),
 	ctrl.drawerOpen && ctrl.drawerOriginEl && ctrl.drawerItems && h(PakkiNoteActionDrawer, {
 		originEl: ctrl.drawerOriginEl,
@@ -771,7 +804,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 
 function PakkiNoteDetailTabs({
 	ctrl, tab, selectTab, mock, contextState, activeSeed, repliesPaginator, renotesPaginator, reactionsPaginator,
-	reactionTabType, setReactionTabType, loadedClips, clipsLoading, clipsError, fetchClipsForTab,
+	reactionTabType, setReactionTabType, loadedClips, clipsLoading, clipsError, fetchClipsForTab, retryingContext, onRetryContext,
 }: {
 	ctrl: PakkiNoteControllerResult;
 	tab: PakkiNoteDetailedTab;
@@ -788,6 +821,8 @@ function PakkiNoteDetailTabs({
 	clipsLoading: boolean;
 	clipsError: boolean;
 	fetchClipsForTab: () => void;
+	retryingContext?: boolean;
+	onRetryContext?: () => void;
 }) {
 	const reactionEntries = Object.entries(ctrl.reactions).filter(([, count]) => count > 0);
 	const tabSpecs: ReadonlyArray<{ key: PakkiNoteDetailedTab; icon: string; label: string }> = [
@@ -805,19 +840,32 @@ function PakkiNoteDetailTabs({
 		),
 		h('div', null,
 			tab === 'replies' && h('div', { 'data-pakki-note-tab-panel': 'replies' },
-				renderPaginatedTabContent(repliesPaginator, pakkiI18n.ts.noNotes, (items) => items.map((replyNote) => {
-					const hasSeededPreview = activeSeed != null && Object.hasOwn(activeSeed.childrenPreviews, replyNote.id);
-					return h(PakkiNoteSub, {
-						key: replyNote.id,
-						note: replyNote,
-						className: styles.reply,
-						detail: !mock,
-						initialReplies: mock ? [] : (hasSeededPreview ? activeSeed.childrenPreviews[replyNote.id] : undefined),
-						hasChildrenNoteIds: hasSeededPreview ? activeSeed.hasChildrenNoteIds : undefined,
-						deferAutoReplies: !mock && contextState === 'loading' && !hasSeededPreview,
-						mock,
-					});
-				})),
+				contextState === 'error' && activeSeed == null && repliesPaginator.items.length === 0
+					? h(PakkiResult, { type: 'error' },
+						h(PakkiButton, {
+							primary: true,
+							rounded: true,
+							inline: true,
+							wait: retryingContext,
+							onClick: () => {
+								if (onRetryContext) onRetryContext();
+								else void repliesPaginator.init();
+							},
+						}, pakkiI18n.ts.retry),
+					)
+					: renderPaginatedTabContent(repliesPaginator, pakkiI18n.ts.noNotes, (items) => items.map((replyNote) => {
+						const hasSeededPreview = activeSeed != null && Object.hasOwn(activeSeed.childrenPreviews, replyNote.id);
+						return h(PakkiNoteSub, {
+							key: replyNote.id,
+							note: replyNote,
+							className: styles.reply,
+							detail: !mock,
+							initialReplies: mock ? [] : (hasSeededPreview ? activeSeed.childrenPreviews[replyNote.id] : undefined),
+							hasChildrenNoteIds: hasSeededPreview ? activeSeed.hasChildrenNoteIds : undefined,
+							deferAutoReplies: !mock && contextState === 'loading' && !hasSeededPreview,
+							mock,
+						});
+					})),
 			),
 			tab === 'renotes' && h('div', { className: styles.tabRenotes, 'data-pakki-note-tab-panel': 'renotes' },
 				renderPaginatedTabContent(renotesPaginator, undefined, (items) => h('div', { className: styles.userGrid },
@@ -856,8 +904,17 @@ function PakkiNoteDetailTabs({
 			tab === 'clips' && h('div', { className: styles.tabClips, 'data-pakki-note-tab-panel': 'clips' },
 				clipsLoading
 					? h(PakkiLoading)
-					: clipsError
-						? h(PakkiResult, { type: 'error' }, h(PakkiButton, { primary: true, rounded: true, inline: true, onClick: fetchClipsForTab }, pakkiI18n.ts.retry))
+					: (clipsError || (contextState === 'error' && loadedClips.length === 0))
+						? h(PakkiResult, { type: 'error' }, h(PakkiButton, {
+							primary: true,
+							rounded: true,
+							inline: true,
+							wait: contextState === 'error' ? retryingContext : false,
+							onClick: () => {
+								if (contextState === 'error' && onRetryContext) onRetryContext();
+								else fetchClipsForTab();
+							},
+						}, pakkiI18n.ts.retry))
 						: loadedClips.length === 0
 							? h(PakkiResult, { type: 'empty' })
 							: h('div', { className: '_gaps' }, loadedClips.map((clip) => h(PakkiNoteClipPreview, {

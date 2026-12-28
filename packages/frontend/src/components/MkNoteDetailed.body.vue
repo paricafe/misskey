@@ -212,7 +212,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div>
 			<div v-if="tab === 'replies'">
 				<div v-if="!repliesLoaded" style="padding: 16px">
-					<MkButton v-if="!isContextLoading" style="margin: 0 auto;" primary rounded @click="loadReplies">{{ i18n.ts.loadReplies }}</MkButton>
+					<MkError v-if="props.contextState === 'error'" @retry="props.onRetryContext ? props.onRetryContext() : loadReplies()"/>
+					<MkButton v-else-if="!isContextLoading" style="margin: 0 auto;" primary rounded @click="loadReplies">{{ i18n.ts.loadReplies }}</MkButton>
 					<MkLoading v-else mini/>
 				</div>
 				<MkNoteSub
@@ -306,6 +307,7 @@ const props = withDefaults(defineProps<{
 	initialTab?: 'replies' | 'renotes' | 'reactions';
 	contextState?: NoteDetailContextState;
 	detailContext?: NoteDetailContextSeed | null;
+	onRetryContext?: () => void;
 }>(), {
 	initialTab: 'replies',
 });
@@ -510,7 +512,7 @@ async function applySeededContext(ctx: NoteDetailContextSeed): Promise<void> {
 }
 
 function syncContextState(): void {
-	if (props.contextState === 'loading' || props.contextState === 'forbidden') return;
+	if (props.contextState === 'loading' || props.contextState === 'forbidden' || props.contextState === 'error') return;
 	if (props.contextState === 'ready' && props.detailContext) {
 		if (props.detailContext.appearNoteId === appearNote.id) {
 			void applySeededContext(props.detailContext);

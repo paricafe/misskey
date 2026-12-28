@@ -18,6 +18,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<MkButton rounded :class="$style.loadButton" @click="showNext = 'user'"><i class="ti ti-chevron-up"></i> <i class="ti ti-user"></i></MkButton>
 					</div>
 					<div class="_margin _gaps_s">
+						<MkSyncErrorBanner
+							v-if="syncError"
+							:kind="syncError"
+							:retrying="retryingSync"
+							@retry="fetchNote({ bypassIntentCache: true })"
+						/>
 						<MkRemoteCaution v-if="note.user.host != null" :href="note.url ?? note.uri"/>
 						<MkNoteDetailed
 							:key="`${note.id}:${getAppearNote(note)?.id ?? ''}:${note.isHidden ? '1' : '0'}:${getAppearNote(note)?.isHidden ? '1' : '0'}`"
@@ -25,6 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							:initialTab="initialTab"
 							:contextState="detailContextState"
 							:detailContext="detailContext"
+							:onRetryContext="() => fetchNote({ bypassIntentCache: true })"
 							:class="$style.note"
 						/>
 					</div>
@@ -44,7 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<MkNotesTimeline :withControl="false" :pullToRefresh="false" class="" :paginator="showPrev === 'channel' ? prevChannelPaginator : prevUserPaginator" :noGap="true"/>
 				</div>
 			</div>
-			<MkError v-else-if="error" @retry="fetchNote()"/>
+			<MkError v-else-if="error" @retry="fetchNote({ bypassIntentCache: true })"/>
 			<MkLoading v-else/>
 		</Transition>
 	</div>
@@ -55,10 +62,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, watch, ref, shallowRef, markRaw, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 import * as Misskey from 'misskey-js';
 import { host } from '@@/js/config.js';
+import {
+	classifyApiSyncError,
+	extractApiErrorStatusAndCode,
+	isCallerAbortError,
+	isMissingApiEndpointError,
+} from '@@/js/network.js';
+import type { ApiSyncErrorKind } from '@@/js/network.js';
 import MkNoteDetailed from '@/components/MkNoteDetailed.vue';
 import type { NoteDetailContextSeed, NoteDetailContextState } from '@/components/MkNoteDetailed.vue';
 import MkNotesTimeline from '@/components/MkNotesTimeline.vue';
 import MkRemoteCaution from '@/components/MkRemoteCaution.vue';
+import MkSyncErrorBanner from '@/components/MkSyncErrorBanner.vue';
 import MkButton from '@/components/MkButton.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { fetchClassicNoteDetailWithIntent } from '@/utility/route-warmup.js';
@@ -94,6 +109,8 @@ const initialTab = computed<'reactions' | 'replies' | 'renotes' | undefined>(() 
 	return undefined;
 });
 const error = ref();
+const syncError = ref<ApiSyncErrorKind | null>(null);
+const retryingSync = ref(false);
 
 const prevUserPaginator = markRaw(new Paginator('users/notes', {
 	limit: 10,
@@ -185,6 +202,7 @@ function isSigninRequiredError(id: string | null, code: string | null): boolean 
 }
 
 function isDefinitiveNoteError(err: unknown): boolean {
+	if (isMissingApiEndpointError(err)) return false;
 	const { id, code, status } = getNoteErrorFields(err);
 	if (id != null && (NO_SUCH_NOTE_ERROR_IDS.has(id) || SIGNIN_REQUIRED_ERROR_IDS.has(id))) return true;
 	if (status === 401 || status === 403 || status === 404) return true;
@@ -199,34 +217,56 @@ function isDefinitiveNoteError(err: unknown): boolean {
 let fetchNoteToken = 0;
 let fetchNotePending = false;
 let refetchNoteOnActivate = false;
+let cacheBlockedNoteId: string | null = null;
 
 function shouldFetchFallbackClips(appearNote: Misskey.entities.Note): boolean {
 	return (appearNote.clippedCount ?? 0) > 0 || new Date(appearNote.createdAt).getTime() < new Date('2023-10-01').getTime();
 }
 
-function fetchNote() {
+function fetchNote(options?: { bypassIntentCache?: boolean }) {
+	const targetId = props.noteId;
+	if (cacheBlockedNoteId !== null && cacheBlockedNoteId !== targetId) {
+		cacheBlockedNoteId = null;
+	}
+	const isRetry = Boolean(options?.bypassIntentCache) && note.value != null && note.value.id === targetId;
+	if (isRetry && retryingSync.value) return;
 	const token = ++fetchNoteToken;
 	fetchNotePending = false;
 	refetchNoteOnActivate = false;
-	const targetId = props.noteId;
-	showPrev.value = false;
-	showNext.value = false;
-	clips.value = undefined;
-	detailContext.value = null;
-	detailContextState.value = 'loading';
+	if (isRetry) {
+		retryingSync.value = true;
+		if (detailContextState.value !== 'error') {
+			detailContextState.value = 'loading';
+		}
+	} else {
+		showPrev.value = false;
+		showNext.value = false;
+		clips.value = undefined;
+		detailContext.value = null;
+		syncError.value = null;
+		retryingSync.value = false;
+		const previewNote = cacheBlockedNoteId === targetId
+			? null
+			: (CTX_NOTE && CTX_NOTE.id === targetId
+				? CTX_NOTE
+				: timelineCachePool.findNoteById(targetId));
+		note.value = previewNote;
+		detailContextState.value = 'loading';
+	}
 	error.value = undefined;
-
-	const previewNote = CTX_NOTE && CTX_NOTE.id === targetId
-		? CTX_NOTE
-		: timelineCachePool.findNoteById(targetId);
-	note.value = previewNote;
 	fetchNotePending = true;
 
-	fetchClassicNoteDetailWithIntent({
-		noteId: targetId,
-	}).then(res => {
+	fetchClassicNoteDetailWithIntent(
+		{ noteId: targetId },
+		options,
+	).then(res => {
 		if (token !== fetchNoteToken) return;
+		if (cacheBlockedNoteId === targetId) {
+			cacheBlockedNoteId = null;
+		}
 		fetchNotePending = false;
+		retryingSync.value = false;
+		syncError.value = null;
 		note.value = res.note;
 		clips.value = res.clips ?? undefined;
 		const appearNote = getAppearNote(res.note) ?? res.note;
@@ -241,7 +281,9 @@ function fetchNote() {
 	}).catch(err => {
 		if (token !== fetchNoteToken) return;
 		fetchNotePending = false;
-		const { id: errId, code: errCode } = getNoteErrorFields(err);
+		retryingSync.value = false;
+		if (isCallerAbortError(err)) return;
+		const { id: errId, code: errCode, status: errStatus } = getNoteErrorFields(err);
 		if (isSigninRequiredError(errId, errCode)) {
 			pleaseLogin({
 				path: '/',
@@ -253,6 +295,8 @@ function fetchNote() {
 			});
 		}
 		if (isDefinitiveNoteError(err)) {
+			cacheBlockedNoteId = targetId;
+			syncError.value = null;
 			note.value = null;
 			clips.value = undefined;
 			detailContext.value = null;
@@ -261,24 +305,32 @@ function fetchNote() {
 			return;
 		}
 		if (note.value == null) {
+			syncError.value = null;
 			error.value = err;
 			return;
 		}
-		detailContextState.value = 'fallback';
-		const appearNote = getAppearNote(note.value) ?? note.value;
-		if (shouldFetchFallbackClips(appearNote)) {
-			misskeyApi('notes/clips', {
-				noteId: appearNote.id,
-			}).then((_clips) => {
-				if (token === fetchNoteToken) {
-					clips.value = _clips;
-				}
-			}).catch(() => {
-				if (token === fetchNoteToken && clips.value === undefined) {
-					clips.value = [];
-				}
-			});
+		if (isMissingApiEndpointError(err)) {
+			syncError.value = null;
+			detailContextState.value = 'fallback';
+			const appearNote = getAppearNote(note.value) ?? note.value;
+			if (shouldFetchFallbackClips(appearNote)) {
+				misskeyApi('notes/clips', {
+					noteId: appearNote.id,
+				}).then((_clips) => {
+					if (token === fetchNoteToken) {
+						clips.value = _clips;
+					}
+				}).catch(() => {
+					if (token === fetchNoteToken && clips.value === undefined) {
+						clips.value = [];
+					}
+				});
+			}
+			return;
 		}
+		const { httpStatus, errorCode } = extractApiErrorStatusAndCode(err);
+		detailContextState.value = 'error';
+		syncError.value = classifyApiSyncError(httpStatus ?? errStatus, errorCode ?? errCode);
 	});
 }
 
@@ -290,6 +342,7 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
+	retryingSync.value = false;
 	if (fetchNotePending) {
 		fetchNotePending = false;
 		refetchNoteOnActivate = true;
@@ -298,12 +351,13 @@ onDeactivated(() => {
 });
 
 onBeforeUnmount(() => {
+	retryingSync.value = false;
 	fetchNotePending = false;
 	refetchNoteOnActivate = false;
 	fetchNoteToken++;
 });
 
-watch(() => props.noteId, fetchNote, {
+watch(() => props.noteId, () => fetchNote(), {
 	immediate: true,
 });
 

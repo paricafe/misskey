@@ -7,13 +7,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 <component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => paginator.timelineTelemetry?.retry(reloadTimeline) ?? reloadTimeline()">
 	<MkSkeletonNote v-if="paginator.fetching.value" :count="5"/>
 
-	<MkError v-else-if="paginator.error.value" @retry="retryTimelineSync"/>
+	<MkError v-else-if="paginator.error.value" @retry="retryTimelineSync()"/>
 
 	<div v-else-if="virtualItems.length === 0 && (backingItemCount === 0 || !paginator.canFetchOlder.value)" key="_empty_">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
 	</div>
 
 	<div v-else ref="rootEl" :class="$style.root">
+		<div v-if="paginator.syncError?.value" :class="$style.syncError">
+			<MkSyncErrorBanner
+				:kind="paginator.syncError.value"
+				:retrying="isSyncingNow"
+				@retry="retryTimelineSync()"
+			/>
+		</div>
 		<div v-if="showNewButton" :class="$style.new">
 			<button class="_button" :class="$style.newButton" @click="releaseQueue()"><i class="ti ti-circle-arrow-up"></i> {{ i18n.ts.newNote }}</button>
 		</div>
@@ -47,8 +54,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkNote v-else :class="$style.note" :note="note" :withHardMute="true"/>
 		</MkVirtualList>
 		<div ref="tailEl" :class="$style.tail">
+			<div v-if="paginator.fetchOlderError?.value" :class="$style.syncError">
+				<MkSyncErrorBanner
+					:kind="paginator.fetchOlderError.value"
+					:showRetry="false"
+				/>
+			</div>
 			<div
-				v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
+				v-if="prefer.s.enableInfiniteScroll && paginator.syncError?.value == null && paginator.fetchOlderError?.value == null && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
 				v-appear="onReachBottom"
 				aria-hidden="true"
 				:class="$style.sentinel"
@@ -87,6 +100,7 @@ import MkNote from '@/components/MkNote.vue';
 import MkSkeletonNote from '@/components/MkSkeletonNote.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import MkButton from '@/components/MkButton.vue';
+import MkSyncErrorBanner from '@/components/MkSyncErrorBanner.vue';
 import { i18n } from '@/i18n.js';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
@@ -354,8 +368,12 @@ watch(isPanelVisible, (visible, wasVisible) => {
 
 const SYNC_SHOW_DELAY_MS = 150;
 const SYNC_MIN_VISIBLE_MS = 250;
+const isSyncingNow = computed(() => (
+	props.cacheEntry ? props.cacheEntry.isSyncing.value : (paginator.fetchingNewer.value || paginator.refreshing.value)
+));
 const isSyncingOverlay = computed(() => (
-	(props.cacheEntry ? props.cacheEntry.isSyncing.value : (paginator.fetchingNewer.value || paginator.refreshing.value))
+	isSyncingNow.value
+	&& paginator.syncError?.value == null
 	&& virtualItems.value.length > 0
 ));
 const showSyncOverlay = ref(false);
@@ -413,11 +431,6 @@ let cachedRootOffsetTop = 0;
 let scrollToTopToken = 0;
 let cleanupScrollToTop: (() => void) | null = null;
 
-function loadOlder() {
-	if (paginator.fetchOlderFailed.value) runTimelineRetry(paginator.timelineTelemetry, () => paginator.fetchOlder());
-	else void paginator.fetchOlder();
-}
-
 function onReachBottom() {
 	if (!props.active) return;
 	void paginator.fetchOlder();
@@ -441,6 +454,7 @@ function syncLookaheadObserver(): void {
 		|| !props.active
 		|| isViewDeactivated.value
 		|| !prefer.s.enableInfiniteScroll
+		|| paginator.syncError?.value != null
 		|| !paginator.canFetchOlder.value
 		|| paginator.fetchingOlder.value
 		|| paginator.fetchOlderFailed.value
@@ -465,6 +479,7 @@ watch(
 		() => paginator.canFetchOlder.value,
 		() => paginator.fetchingOlder.value,
 		() => paginator.fetchOlderFailed.value,
+		() => paginator.syncError?.value,
 		() => paginator.fetching.value,
 		() => paginator.items.value.length,
 	],
@@ -644,6 +659,7 @@ if (hasCacheEntry) {
 	const visibility = useDocumentVisibility();
 	let isPausingUpdate = false;
 	let hiddenSinceAt = 0;
+	let pendingStandaloneRecoveryWhileHidden = false;
 
 	const catchUpStandaloneTimeline = () => {
 		if (paginator.fetching.value) return;
@@ -677,7 +693,9 @@ if (hasCacheEntry) {
 			if (isTop() && paginator.queuedAheadItemsCount.value > 0) {
 				paginator.releaseQueue();
 			}
-			if (wasStaleHidden || hasStreamOverflowGap) {
+			const allowRecovery = pendingStandaloneRecoveryWhileHidden;
+			pendingStandaloneRecoveryWhileHidden = false;
+			if (((wasStaleHidden || hasStreamOverflowGap) && paginator.syncError?.value == null) || allowRecovery) {
 				hasStreamOverflowGap = false;
 				catchUpStandaloneTimeline();
 			}
@@ -694,6 +712,7 @@ if (hasCacheEntry) {
 	if (!store.s.realtimeMode) {
 		useInterval(async () => {
 			paginator.fetchNewer({
+				silent: paginator.syncError?.value != null,
 				toQueue: () => !isTop() || isPausingUpdate,
 				trim: true,
 			});
@@ -896,8 +915,23 @@ if (hasCacheEntry) {
 		maybeBridgeStandaloneBootPrefetch();
 		if (!streamWasDisconnected) return;
 		streamWasDisconnected = false;
+		if (window.document.visibilityState !== 'visible') {
+			pendingStandaloneRecoveryWhileHidden = true;
+			return;
+		}
+		pendingStandaloneRecoveryWhileHidden = false;
 		catchUpStandaloneTimeline();
 	};
+	const onStandaloneOnline = () => {
+		if (paginator.syncError?.value == null) return;
+		if (window.document.visibilityState !== 'visible') {
+			pendingStandaloneRecoveryWhileHidden = true;
+			return;
+		}
+		pendingStandaloneRecoveryWhileHidden = false;
+		catchUpStandaloneTimeline();
+	};
+	window.addEventListener('online', onStandaloneOnline);
 	if (stream != null && typeof stream.on === 'function') {
 		stream.on('_disconnected_', onStreamDisconnected);
 		stream.on('_connected_', onStreamConnected);
@@ -914,6 +948,7 @@ if (hasCacheEntry) {
 	};
 	disconnectLegacyChannel = () => {
 		disconnectChannel();
+		window.removeEventListener('online', onStandaloneOnline);
 		if (stream != null && typeof stream.off === 'function') {
 			stream.off('_disconnected_', onStreamDisconnected);
 			stream.off('_connected_', onStreamConnected);
@@ -1124,17 +1159,27 @@ onUnmounted(() => {
 	}
 });
 
+function loadOlder() {
+	if (paginator.fetchOlderFailed.value) runTimelineRetry(paginator.timelineTelemetry, () => paginator.fetchOlder());
+	else void paginator.fetchOlder();
+}
+
 function retryTimelineSync() {
-	runTimelineRetry(paginator.timelineTelemetry, () => props.cacheEntry ? props.cacheEntry.ensureInitialized() : paginator.init());
+	runTimelineRetry(paginator.timelineTelemetry, () => {
+		if (paginator.error.value) return props.cacheEntry ? props.cacheEntry.ensureInitialized() : paginator.init();
+		return reloadTimeline();
+	});
 }
 
 function reloadTimeline() {
 	if (props.cacheEntry) {
 		return props.cacheEntry.softRefresh();
 	}
+	adInsertionCounter = 0;
+	if (paginator.items.value.length > 0 && !paginator.error.value) {
+		return paginator.softReload({ preserveLiveItems: true }).then(() => {});
+	}
 	return new Promise<void>((res) => {
-		adInsertionCounter = 0;
-
 		paginator.reload().then(() => {
 			res();
 		});
@@ -1150,6 +1195,12 @@ defineExpose({
 <style lang="scss" module>
 .root {
 	overflow-anchor: none;
+}
+
+.syncError {
+	padding: 8px 12px;
+	background: var(--MI_THEME-panel);
+	border-bottom: solid 0.5px var(--MI_THEME-divider);
 }
 
 .notes {

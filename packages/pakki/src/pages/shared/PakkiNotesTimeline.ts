@@ -18,6 +18,7 @@ import { buildTimelineThreadEntries } from '../../timeline/timeline-thread.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
+import { PakkiSyncErrorBanner } from '../../ui/PakkiSyncErrorBanner.js';
 import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { PakkiDateSeparator } from './PakkiDateSeparator.js';
@@ -48,6 +49,8 @@ export type PakkiNotesTimelineProps = {
 	disableMotion?: boolean;
 	emptyText?: string;
 	groupThreads?: boolean;
+	retryingSync?: boolean;
+	onRetrySync?: () => Promise<void> | void;
 	className?: string;
 };
 
@@ -87,6 +90,8 @@ export function PakkiNotesTimeline({
 	disableMotion = false,
 	emptyText,
 	groupThreads,
+	retryingSync,
+	onRetrySync,
 	className,
 }: PakkiNotesTimelineProps) {
 	const bridge = useOptionalPakkiBridge();
@@ -216,20 +221,42 @@ export function PakkiNotesTimeline({
 			}),
 		});
 
+		const moreControlError = isLoadingNewer ? paginator.fetchNewerError : paginator.fetchOlderError;
 		const moreControl = !suspended && h(PakkiLoadMoreSentinel, {
 			paginator: direction === 'down' && paginator.order === 'newest' && paginator.fetchingOlder != null
 				? { ...paginator, moreFetching: paginator.fetchingOlder } : paginator,
-			newer: direction === 'up' ? paginator.order === 'newest' : paginator.order === 'oldest',
-			automatic: infiniteScrollEnabled,
+			newer: isLoadingNewer,
+			automatic: infiniteScrollEnabled && !paginator.syncError && !moreControlError,
 			throttled: true,
 			lead: 260,
 			className: styles.timelineMoreWrap,
 			buttonClassName: styles.timelineMoreButton,
 		});
 
+		const syncErrorBanner = !suspended && paginator.syncError != null && h(PakkiSyncErrorBanner, {
+			kind: paginator.syncError,
+			retrying: retryingSync ?? Boolean(paginator.moreFetching),
+			onRetry: () => runTimelineRetry(paginator.timelineTelemetry, onRetrySync ?? (() => {
+				return paginator.reload({ keepItems: true });
+			})),
+			className: styles.timelineSyncError,
+		});
+		const tailErrorBanner = !suspended && moreControlError != null && canContinuePaging && h(PakkiSyncErrorBanner, {
+			kind: moreControlError,
+			showRetry: false,
+			className: styles.timelineSyncError,
+		});
+
 		const upwardNewer = paginator.order === 'newest';
 		const canFetchUpward = upwardNewer ? paginator.canFetchNewer : paginator.canFetchOlder;
-		const topMoreControl = (!live || Boolean(paginator.hasTrimmedHead)) && direction === 'down' && !suspended && canFetchUpward && h(PakkiLoadMoreSentinel, {
+		const topMoreError = upwardNewer ? paginator.fetchNewerError : paginator.fetchOlderError;
+		const showTopMore = (!live || Boolean(paginator.hasTrimmedHead)) && direction === 'down' && !suspended && canFetchUpward;
+		const topMoreErrorBanner = showTopMore && topMoreError != null && h(PakkiSyncErrorBanner, {
+			kind: topMoreError,
+			showRetry: false,
+			className: styles.timelineSyncError,
+		});
+		const topMoreControl = showTopMore && h(PakkiLoadMoreSentinel, {
 			paginator,
 			newer: upwardNewer,
 			automatic: false,
@@ -239,10 +266,13 @@ export function PakkiNotesTimeline({
 		});
 
 		return h(Fragment, null,
+			syncErrorBanner,
+			direction === 'up' && tailErrorBanner,
 			direction === 'up' && moreControl,
+			topMoreErrorBanner,
 			topMoreControl,
 			virtualList,
-			direction === 'down' && !suspended && h('div', { className: styles.timelineTail }, moreControl),
+			direction === 'down' && !suspended && h('div', { className: styles.timelineTail }, tailErrorBanner, moreControl),
 		);
 	};
 

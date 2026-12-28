@@ -56,10 +56,12 @@ const tick = () => {
 	misskeyApi('notes/user-list-timeline', {
 		listId: props.userListId,
 		excludeDirectMessages: true,
-	}).then(res => {
+	}, undefined, undefined, { silent: true }).then(res => {
 		notes.value = res;
 		fetching.value = false;
 		key.value++;
+	}).catch(() => {
+		fetching.value = false;
 	});
 };
 

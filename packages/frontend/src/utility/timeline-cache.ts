@@ -19,6 +19,7 @@ import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { host } from '@@/js/config.js';
+import { classifyApiSyncError } from '@@/js/network.js';
 import {
 	collectClassicMfmAstEntriesForNotes,
 	hasMfmCached,
@@ -319,6 +320,15 @@ export class TimelineCacheEntry {
 		this.filterRef = shallowRef(effective);
 		this.filterSignature = serializeEffectiveFilter(effective);
 		this.paginator = deps.createPaginator(src, this.filterRef);
+		this.paginator.onAuthError ??= () => {
+			const accountId = this.loadedSnapshotScope?.accountId ?? $i?.id ?? null;
+			this.loadedSnapshotScope = null;
+			this.needsSnapshotAuthCatchUp = false;
+			this.initialized.value = false;
+			if (accountId) {
+				void purgeAccountTimelineSnapshots(host, accountId);
+			}
+		};
 		this.isSyncing = computed(() => this.paginator.fetchingNewer.value || this.paginator.refreshing.value);
 		this.lastUsedAt = deps.now();
 	}
@@ -667,8 +677,8 @@ export class TimelineCacheEntry {
 								this.paginator.hydrateFromSnapshot!(fallbackSnapshot.notes, {
 									canFetchOlder: fallbackSnapshot.canFetchOlder,
 									rawOldestCursor: fallbackSnapshot.rawOldestCursor,
+									syncError: classifyApiSyncError(errStatus, errCode),
 								});
-								this.paginator.timelineTelemetry?.fallback();
 								this.loadedSnapshotScope = null;
 								this.needsSnapshotAuthCatchUp = true;
 								this.initialized.value = true;
@@ -762,7 +772,7 @@ export class TimelineCacheEntry {
 		return run;
 	}
 
-	public syncNewer(): Promise<void> {
+	public syncNewer(options?: { silent?: boolean }): Promise<void> {
 		if (this.disposed) return Promise.resolve();
 		if (!this.initialized.value) {
 			if (this.paginator.error.value && !this.paginator.fetching.value) {
@@ -773,21 +783,29 @@ export class TimelineCacheEntry {
 		if (this.paginator.fetching.value || this.paginator.error.value) {
 			return Promise.resolve();
 		}
-		if (this.needsRefresh) return this.softRefresh();
+		if (this.needsRefresh) return this.softRefresh({ silent: options?.silent });
 		const generation = this.filterGeneration;
 		const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
 		return this.paginator.fetchNewer({
 			catchUp: true,
+			silent: options?.silent,
 			toQueue: () => this.shouldQueueIncoming(),
 			trim: true,
+			onAuthError: () => {
+				this.needsSnapshotAuthCatchUp = false;
+				this.needsRefresh = false;
+				this.loadedSnapshotScope = null;
+				this.initialized.value = false;
+				void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
+			},
 		}).then(() => {
 			if (this.disposed || generation !== this.filterGeneration) return;
 			if (this.paginator.error.value) {
+				this.needsSnapshotAuthCatchUp = false;
+				this.needsRefresh = false;
+				this.loadedSnapshotScope = null;
+				this.initialized.value = false;
 				if (isTimelineDisabledErrorCode(this.paginator.lastErrorCode)) {
-					this.needsSnapshotAuthCatchUp = false;
-					this.needsRefresh = false;
-					this.loadedSnapshotScope = null;
-					this.initialized.value = false;
 					void deleteTimelineSnapshotKey({
 						scope: fetchScope,
 						feedKey: this.src,
@@ -797,22 +815,27 @@ export class TimelineCacheEntry {
 				}
 				return;
 			}
+			if (this.paginator.syncError?.value != null) {
+				return;
+			}
 			this.lastSyncedAt = this.deps.now();
 			this.scheduleSnapshotPersist();
 		});
 	}
 
-	public softRefresh(options?: { background?: boolean }): Promise<void> {
+	public softRefresh(options?: { background?: boolean; silent?: boolean }): Promise<void> {
 		if (this.disposed) return Promise.resolve();
 		this.adInsertionCounter = 0;
 		this.needsRefresh = false;
 		const isBackground = options?.background === true;
+		const isSilent = isBackground || options?.silent === true;
 		const refreshGen = isBackground ? ++this.backgroundRefreshGeneration : 0;
 		if (isBackground) this.backgroundRefreshActive = true;
 		const generation = this.filterGeneration;
 		const fetchScope = captureTimelineSnapshotScope(host, $i?.id ?? null);
 		if (this.needsSnapshotAuthCatchUp && this.paginator.catchUpFromSnapshot != null) {
 			return this.paginator.catchUpFromSnapshot({
+				silent: isSilent,
 				atTopAtCommit: () => !this.shouldQueueIncoming(),
 				onAuthError: () => {
 					this.needsSnapshotAuthCatchUp = false;
@@ -856,6 +879,13 @@ export class TimelineCacheEntry {
 		}
 		return this.paginator.softReload({
 			...options,
+			onAuthError: () => {
+				this.needsSnapshotAuthCatchUp = false;
+				this.needsRefresh = false;
+				this.loadedSnapshotScope = null;
+				this.initialized.value = false;
+				void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
+			},
 			onFeedDenied: () => {
 				this.needsSnapshotAuthCatchUp = false;
 				this.needsRefresh = false;
@@ -1158,7 +1188,8 @@ export class TimelineCacheEntry {
 		this.pollTimeoutId = globalThis.setTimeout(() => {
 			this.pollTimeoutId = null;
 			if (this.disposed || this.deps.isRealtimeMode() || this.deps.getVisibilityState() === 'hidden') return;
-			void this.syncNewer().finally(() => {
+			const silent = this.paginator.syncError?.value != null;
+			void this.syncNewer({ silent }).finally(() => {
 				if (!this.disposed && !this.deps.isRealtimeMode() && this.deps.getVisibilityState() === 'visible') {
 					this.schedulePolling();
 				}
@@ -1196,9 +1227,11 @@ export class TimelineCachePool {
 	private viewActive = false;
 	private hooksInitialized = false;
 	private wasDisconnected = false;
+	private pendingRecoveryWhileHidden = false;
 	private lastHiddenAt = 0;
 	private unwatchRealtime: WatchStopHandle | null = null;
 	private onVisibilityBound: (() => void) | null = null;
+	private onOnlineBound: (() => void) | null = null;
 	private onNoteUpdatedBound: ((note: Misskey.entities.Note) => void) | null = null;
 	private onNoteStreamUpdatedBound: ((payload: NoteStreamUpdatedPayload) => void) | null = null;
 	private onNoteDeletedBound: ((noteId: string) => void) | null = null;
@@ -1334,12 +1367,25 @@ export class TimelineCachePool {
 					return;
 				}
 				const hiddenDuration = this.lastHiddenAt > 0 ? this.deps.now() - this.lastHiddenAt : 0;
+				const allowSyncError = this.pendingRecoveryWhileHidden;
+				this.pendingRecoveryWhileHidden = false;
 				for (const entry of this.entries.values()) {
 					entry.onVisibilityChange(true);
 				}
-				this.syncStaleEntries(hiddenDuration >= STALE_SYNC_THRESHOLD_MS);
+				this.syncStaleEntries(hiddenDuration >= STALE_SYNC_THRESHOLD_MS || allowSyncError, allowSyncError);
 			};
 			window.document.addEventListener('visibilitychange', this.onVisibilityBound);
+		}
+		if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+			this.onOnlineBound = () => {
+				if (this.deps.getVisibilityState() !== 'visible') {
+					this.pendingRecoveryWhileHidden = true;
+					return;
+				}
+				this.pendingRecoveryWhileHidden = false;
+				this.syncStaleEntries(true, true);
+			};
+			window.addEventListener('online', this.onOnlineBound);
 		}
 	}
 
@@ -1356,7 +1402,12 @@ export class TimelineCachePool {
 			}
 			if (!this.wasDisconnected) return;
 			this.wasDisconnected = false;
-			this.syncStaleEntries(true);
+			if (this.deps.getVisibilityState() !== 'visible') {
+				this.pendingRecoveryWhileHidden = true;
+				return;
+			}
+			this.pendingRecoveryWhileHidden = false;
+			this.syncStaleEntries(true, true);
 		};
 		stream.on('_disconnected_', this.onStreamDisconnectedBound);
 		stream.on('_connected_', this.onStreamConnectedBound);
@@ -1377,12 +1428,12 @@ export class TimelineCachePool {
 		this.staggerTimers.add(id);
 	}
 
-	private syncStaleEntries(forceCatchup: boolean): void {
+	private syncStaleEntries(forceCatchup: boolean, allowWhenSyncError = false): void {
 		const now = this.deps.now();
 		const active = this.activeSrc ? this.entries.get(this.activeSrc) : undefined;
 		let staggerIndex = 0;
 
-		if (active && active.initialized.value) {
+		if (active && active.initialized.value && (allowWhenSyncError || active.paginator.syncError?.value == null)) {
 			if (forceCatchup || now - active.lastSyncedAt >= STALE_SYNC_THRESHOLD_MS) {
 				void active.syncNewer();
 			}
@@ -1390,11 +1441,12 @@ export class TimelineCachePool {
 
 		for (const entry of this.entries.values()) {
 			if (entry === active || !entry.initialized.value) continue;
+			if (!allowWhenSyncError && entry.paginator.syncError?.value != null) continue;
 			if (entry.highTraffic && !entry.isActive.value) continue;
 			if (!forceCatchup && now - entry.lastSyncedAt < STALE_SYNC_THRESHOLD_MS) continue;
 			const delay = ++staggerIndex * this.deps.reconnectStaggerMs;
 			this.scheduleTimeout(() => {
-				if (this.entries.get(entry.src) === entry) {
+				if (this.entries.get(entry.src) === entry && (allowWhenSyncError || entry.paginator.syncError?.value == null)) {
 					void entry.syncNewer();
 				}
 			}, delay);
@@ -1610,11 +1662,14 @@ export class TimelineCachePool {
 		}
 		if (!activeEntry.initialized.value || activeEntry.paginator.error.value) {
 			void activeEntry.ensureInitialized();
-		} else if (activeEntry.needsRefresh) {
+		} else if (activeEntry.needsRefresh && activeEntry.paginator.syncError?.value == null) {
 			void activeEntry.softRefresh();
 		} else if (
-			wasDisconnectedIdle
-			|| ((!this.deps.isRealtimeMode() || activeEntry.highTraffic) && now - activeEntry.lastSyncedAt >= SWITCH_STALE_THRESHOLD_MS)
+			activeEntry.paginator.syncError?.value == null
+			&& (
+				wasDisconnectedIdle
+				|| ((!this.deps.isRealtimeMode() || activeEntry.highTraffic) && now - activeEntry.lastSyncedAt >= SWITCH_STALE_THRESHOLD_MS)
+			)
 		) {
 			void activeEntry.syncNewer();
 		}
@@ -1724,6 +1779,11 @@ export class TimelineCachePool {
 			if (this.onVisibilityBound && typeof window !== 'undefined' && typeof window.document !== 'undefined') {
 				window.document.removeEventListener('visibilitychange', this.onVisibilityBound);
 			}
+			if (this.onOnlineBound && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+				window.removeEventListener('online', this.onOnlineBound);
+			}
+			this.onOnlineBound = null;
+			this.pendingRecoveryWhileHidden = false;
 			if (this.subscribedStream?.off) {
 				if (this.onStreamDisconnectedBound) this.subscribedStream.off('_disconnected_', this.onStreamDisconnectedBound);
 				if (this.onStreamConnectedBound) this.subscribedStream.off('_connected_', this.onStreamConnectedBound);

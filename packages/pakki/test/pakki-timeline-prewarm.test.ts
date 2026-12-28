@@ -1016,4 +1016,182 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 		expect(requestMock).toHaveBeenCalledTimes(1);
 		clearPakkiBootTimelinePrefetch();
 	});
+
+	it('renders explicit sync error banner over cached snapshot on 5xx, blocks auto infinite-scroll and stuck spinner, and recovers on retry', async () => {
+		const stores = new Map<string, Map<string, unknown>>();
+		const getStore = (name: string) => {
+			let map = stores.get(name);
+			if (!map) {
+				map = new Map();
+				stores.set(name, map);
+			}
+			return map;
+		};
+		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
+		const makeReq = <T,>(run: () => T) => {
+			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
+			queueMicrotask(() => {
+				req.result = run();
+				(req.onsuccess as (() => void) | null)?.();
+			});
+			return req;
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const db = {
+						objectStoreNames: { contains: (s: string) => stores.has(s) },
+						createObjectStore: (s: string) => {
+							getStore(s);
+							return {};
+						},
+						close: () => {},
+						onversionchange: null,
+						transaction: (s: string) => {
+							const map = getStore(s);
+							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
+							let scheduled = false;
+							const done = () => {
+								if (scheduled) return;
+								scheduled = true;
+								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
+							};
+							tx.objectStore = () => ({
+								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
+								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
+								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
+								delete: (k: string) => { map.delete(k); done(); },
+								clear: () => { map.clear(); done(); },
+							});
+							return tx;
+						},
+					};
+					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
+					queueMicrotask(() => {
+						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						(req.onsuccess as (() => void) | null)?.();
+					});
+					return req;
+				},
+				deleteDatabase: () => makeReq(() => undefined),
+			} as unknown as IDBFactory,
+		});
+		const prevAccount = window.localStorage.getItem('account');
+		window.localStorage.setItem('account', JSON.stringify({ id: 'me' }));
+
+		try {
+			const scope = captureTimelineSnapshotScope(configHost, 'me');
+			await writeTimelineSnapshot({
+				scope,
+				feedKey: 'home',
+				filterSig: '1|0|0',
+				notes: [makeNote('h-502', 'Cached 502 home note')],
+				canFetchOlder: true,
+				rawOldestCursor: 'h-502',
+				mfmAsts: [],
+			});
+
+			let serverDown = true;
+			const timelineCalls: Array<Record<string, unknown>> = [];
+			setPakkiApiRuntime({
+				request: vi.fn(async (endpoint, params, _signal, _token, options) => {
+					if (endpoint === 'notes/local-timeline' && options?.priority === 'low') {
+						return [] as never;
+					}
+					if (endpoint === 'notes/timeline') {
+						timelineCalls.push({ ...(params as Record<string, unknown>) });
+						if (serverDown) {
+							throw new PakkiApiError(502, { code: 'PROXY_GATEWAY_ERROR' });
+						}
+						return [
+							makeNote('h-503', 'Recovered fresh home note'),
+							makeNote('h-502', 'Cached 502 home note'),
+						] as never;
+					}
+					return [] as never;
+				}),
+				requestGet: vi.fn(async () => [] as never),
+				connectChannel: () => makeDummyConnection(),
+				subscribeNote: () => () => {},
+			});
+
+			armPakkiBootGate(3000);
+			const mock = createMockBridge('home');
+			const realtimeSnap = {
+				...mock.bridge.getSnapshot(),
+				realtimeMode: true,
+				enableInfiniteScroll: true,
+			};
+			vi.spyOn(mock.bridge, 'getSnapshot').mockReturnValue(realtimeSnap);
+
+			const el = window.document.createElement('div');
+			window.document.body.appendChild(el);
+			const root = createRoot(el);
+			roots.push(root);
+			containers.push(el);
+
+			await act(async () => {
+				root.render(
+					createElement(PakkiHostProvider, { bridge: mock.bridge },
+						createElement(PakkiMfmProvider, { value: {} },
+							createElement(PakkiNoteProvider, { value: { pluginsReady: true } },
+								createElement(PakkiTimelinePage),
+							),
+						),
+					),
+				);
+			});
+			await act(async () => {
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+
+			expect(el.textContent).toContain('Cached 502 home note');
+			const banner = el.querySelector('[data-testid="pakki-sync-error-banner"]');
+			expect(banner).not.toBeNull();
+			expect(banner?.getAttribute('role')).toBe('alert');
+			expect(banner?.getAttribute('data-pakki-sync-error')).toBe('server');
+			expect(el.querySelector('[data-pakki-timeline-queue]')).toBeNull();
+			expect(timelineCalls.some((p) => p.untilId != null)).toBe(false);
+
+			serverDown = false;
+			const retryBtn = banner?.querySelector('button');
+			expect(retryBtn).not.toBeNull();
+			await act(async () => {
+				retryBtn!.click();
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+
+			expect(el.querySelector('[data-testid="pakki-sync-error-banner"]')).toBeNull();
+			expect(el.textContent).toContain('Recovered fresh home note');
+
+			let rejectWith401 = false;
+			setPakkiApiRuntime({
+				request: vi.fn(async (endpoint) => {
+					if (endpoint === 'notes/timeline' && rejectWith401) {
+						throw new PakkiApiError(401, { code: 'AUTHENTICATION_FAILED' });
+					}
+					return [] as never;
+				}),
+				requestGet: vi.fn(async () => [] as never),
+				connectChannel: () => makeDummyConnection(),
+				subscribeNote: () => () => {},
+			});
+			rejectWith401 = true;
+			await act(async () => {
+				window.document.dispatchEvent(new Event('visibilitychange'));
+				for (let i = 0; i < 12; i++) await Promise.resolve();
+			});
+			expect(el.textContent).not.toContain('Recovered fresh home note');
+			expect(el.textContent).not.toContain('Cached 502 home note');
+			expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		} finally {
+			clearPakkiBootTimelinePrefetch();
+			closeTimelineSnapshotDbForTest();
+			if (prevAccount == null) window.localStorage.removeItem('account');
+			else window.localStorage.setItem('account', prevAccount);
+			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
+			else Reflect.deleteProperty(window, 'indexedDB');
+		}
+	});
 });

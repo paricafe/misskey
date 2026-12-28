@@ -1774,4 +1774,46 @@ describe('PakkiUserFollowPage pagination, visibility, and states', () => {
 		await flushAsync();
 		expect(request).toHaveBeenCalledWith('users/notes', expect.objectContaining({ sinceId: 'hn-0239' }), expect.anything());
 	});
+
+	it('blocks cached user preview heading while retrying after 403 and across transient retry failure', async () => {
+		const { ingestPakkiUsers } = await import('../src/core/entity-store.js');
+		const restrictedUser = makeUserDetailed({ id: 'u-restricted', username: 'secretprofile', name: 'Secret Cached Name' });
+		ingestPakkiUsers([restrictedUser]);
+
+		let attempt = 0;
+		const retryGate = Promise.withResolvers<never>();
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint: string) => {
+				if (endpoint === 'users/detail' || endpoint === 'users/show') {
+					attempt += 1;
+					if (attempt === 1) {
+						throw Object.assign(new Error('Forbidden'), { code: 'ACCESS_DENIED', httpStatus: 403 });
+					}
+					return retryGate.promise;
+				}
+				return [];
+			}),
+			uploadFile: vi.fn(),
+			subscribeNote: () => () => {},
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+		} as unknown as PakkiApiRuntime);
+
+		const host = mount(withProviders(createElement(PakkiUserPage, { acct: 'secretprofile' })));
+		await flushAsync();
+		expect(host.textContent).not.toContain('Secret Cached Name');
+		expect(host.querySelector('[data-pakki-user-profile-card="preview"]')).toBeNull();
+
+		const retryButton = host.querySelector('[data-pakki-result="error"] button');
+		expect(retryButton).not.toBeNull();
+		await act(async () => { clickEl(retryButton); });
+		expect(host.querySelector('[data-pakki-user-profile-card="preview"]')).toBeNull();
+		expect(host.textContent).not.toContain('Secret Cached Name');
+
+		await act(async () => {
+			retryGate.reject(Object.assign(new Error('Gateway error'), { code: 'PROXY_GATEWAY_ERROR', httpStatus: 502 }));
+		});
+		await flushAsync();
+		expect(host.textContent).not.toContain('Secret Cached Name');
+		expect(host.querySelector('[data-pakki-result="error"]')).not.toBeNull();
+	});
 });

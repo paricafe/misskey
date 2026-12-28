@@ -14,7 +14,7 @@ import MkLoading from '@/components/global/MkLoading.vue';
 import { pluginsReady } from '@/plugin.js';
 import NoteBody from './MkNoteDetailed.body.vue';
 
-export type NoteDetailContextState = 'loading' | 'ready' | 'forbidden' | 'fallback';
+export type NoteDetailContextState = 'loading' | 'ready' | 'forbidden' | 'fallback' | 'error';
 
 export type NoteDetailContextSeed = {
 	appearNoteId: string;
@@ -29,6 +29,7 @@ defineProps<{
 	initialTab?: 'replies' | 'renotes' | 'reactions';
 	contextState?: NoteDetailContextState;
 	detailContext?: NoteDetailContextSeed | null;
+	onRetryContext?: () => void;
 }>();
 
 </script>

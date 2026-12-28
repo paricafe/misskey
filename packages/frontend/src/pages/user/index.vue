@@ -6,6 +6,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <PageWithHeader v-model:tab="tab" :tabs="headerTabs" :actions="headerActions" :swipable="true">
 	<div v-if="user">
+		<div v-if="syncError" class="_spacer" style="--MI_SPACER-w: 1100px; padding-bottom: 0;">
+			<MkSyncErrorBanner
+				:kind="syncError"
+				:retrying="retryingSync"
+				@retry="fetchUser({ background: true, bypassIntentCache: true })"
+			/>
+		</div>
 		<XHome
 			v-if="tab === 'home'"
 			:user="user"
@@ -27,7 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<XGallery v-else-if="tab === 'gallery'" :user="user"/>
 		<XRaw v-else-if="tab === 'raw'" :user="user"/>
 	</div>
-	<MkError v-else-if="error" @retry="fetchUser()"/>
+	<MkError v-else-if="error" @retry="fetchUser({ bypassIntentCache: true })"/>
 	<MkLoading v-else/>
 </PageWithHeader>
 </template>
@@ -37,6 +44,14 @@ import { defineAsyncComponent, computed, watch, ref, shallowRef, toRaw, onActiva
 import * as Misskey from 'misskey-js';
 import { acct as getAcct } from '@@/js/user.js';
 import { host as localHost } from '@@/js/config.js';
+import {
+	classifyApiSyncError,
+	extractApiErrorStatusAndCode,
+	isCallerAbortError,
+	isMissingApiEndpointError,
+} from '@@/js/network.js';
+import type { ApiSyncErrorKind } from '@@/js/network.js';
+import MkSyncErrorBanner from '@/components/MkSyncErrorBanner.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { fetchClassicUserDetailWithIntent } from '@/utility/route-warmup.js';
 import { useRouter } from '@/router.js';
@@ -88,6 +103,8 @@ const initialOverviewSeed = shallowRef<{
 	mediaNotes: Misskey.entities.Note[] | null;
 } | null>(null);
 const error = ref<any>(null);
+const syncError = ref<ApiSyncErrorKind | null>(null);
+const retryingSync = ref(false);
 
 function consumeOverviewNotesSeed(userId: string): Misskey.entities.Note[] | null {
 	const seed = initialOverviewSeed.value;
@@ -109,6 +126,7 @@ let fetchUserToken = 0;
 let fetchUserPending = false;
 let refetchUserOnActivate = false;
 let wasDeactivated = false;
+let cacheBlockedUserKey: string | null = null;
 
 const NO_SUCH_USER_ERROR_ID = '4362f8dc-731f-4ad8-a694-be5a88922a24';
 
@@ -116,39 +134,31 @@ function getApiErrorFields(err: unknown): { id: string | null; code: string | nu
 	if (!err || typeof err !== 'object') return { id: null, code: null, kind: null, status: null };
 	const candidate = err as {
 		id?: unknown;
-		code?: unknown;
 		kind?: unknown;
-		status?: unknown;
-		statusCode?: unknown;
-		httpStatusCode?: unknown;
-		info?: { id?: unknown; code?: unknown; kind?: unknown; httpStatusCode?: unknown };
+		info?: { id?: unknown; kind?: unknown };
 	};
 	const id = typeof candidate.id === 'string'
 		? candidate.id
 		: typeof candidate.info?.id === 'string'
 			? candidate.info.id
 			: null;
-	const code = typeof candidate.code === 'string'
-		? candidate.code
-		: typeof candidate.info?.code === 'string'
-			? candidate.info.code
-			: null;
 	const kind = typeof candidate.kind === 'string'
 		? candidate.kind
 		: typeof candidate.info?.kind === 'string'
 			? candidate.info.kind
 			: null;
-	const rawStatus = candidate.httpStatusCode ?? candidate.statusCode ?? candidate.status ?? candidate.info?.httpStatusCode;
-	const status = typeof rawStatus === 'number' ? rawStatus : null;
-	return { id, code, kind, status };
+	const { httpStatus, errorCode } = extractApiErrorStatusAndCode(err);
+	return { id, code: errorCode, kind, status: httpStatus };
 }
 
 function isNoSuchUserError(err: unknown): boolean {
+	if (isMissingApiEndpointError(err)) return false;
 	const { id, code, status } = getApiErrorFields(err);
 	return code === 'NO_SUCH_USER' || id === NO_SUCH_USER_ERROR_ID || status === 404;
 }
 
 function isDefinitiveUserError(err: unknown): boolean {
+	if (isMissingApiEndpointError(err)) return false;
 	if (isNoSuchUserError(err)) return true;
 	const { code, kind, status } = getApiErrorFields(err);
 	if (kind === 'permission' || status === 401 || status === 403) return true;
@@ -168,29 +178,41 @@ function stripAccountToken<T extends object>(value: T): Omit<T, 'token'> {
 	return copy as Omit<T, 'token'>;
 }
 
-function fetchUser(options?: { background?: boolean }): void {
+function fetchUser(options?: { background?: boolean; bypassIntentCache?: boolean }): void {
 	const background = Boolean(options?.background);
+	if (background && options?.bypassIntentCache && retryingSync.value) return;
 	const token = ++fetchUserToken;
 	fetchUserPending = false;
 	refetchUserOnActivate = false;
 	const { username, host } = Misskey.acct.parse(props.acct);
 	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
 	const normalizedHost = isLocal ? null : host;
+	const userCacheKey = `${username.toLowerCase()}@${(normalizedHost ?? '').toLowerCase()}`;
+	if (cacheBlockedUserKey !== null && cacheBlockedUserKey !== userCacheKey) {
+		cacheBlockedUserKey = null;
+	}
+	const isCacheBlocked = cacheBlockedUserKey === userCacheKey;
 
-	if (!background && CTX_USER && CTX_USER.username === username && CTX_USER.host === normalizedHost) {
+	if (!background && !isCacheBlocked && CTX_USER && CTX_USER.username === username && CTX_USER.host === normalizedHost) {
 		user.value = CTX_USER;
 		initialOverviewSeed.value = null;
+		syncError.value = null;
+		retryingSync.value = false;
 		return;
 	}
 
 	if (!background) {
-		const selfMatch: Misskey.entities.UserDetailed | null = isLocal && $i && $i.username.toLowerCase() === username.toLowerCase()
+		const selfMatch: Misskey.entities.UserDetailed | null = !isCacheBlocked && isLocal && $i && $i.username.toLowerCase() === username.toLowerCase()
 			? stripAccountToken($i)
 			: null;
-		const cached = getCachedUserDetailed(username, normalizedHost) ?? selfMatch;
+		const cached = isCacheBlocked ? null : (getCachedUserDetailed(username, normalizedHost) ?? selfMatch);
 		user.value = cached;
 		initialOverviewSeed.value = null;
 		error.value = null;
+		syncError.value = null;
+		retryingSync.value = false;
+	} else if (options?.bypassIntentCache && user.value != null) {
+		retryingSync.value = true;
 	}
 
 	const wantHomeFeeds = tab.value === 'home';
@@ -210,15 +232,22 @@ function fetchUser(options?: { background?: boolean }): void {
 		host: normalizedHost,
 		notesLimit: needSeedFeeds ? 10 : 0,
 		filesLimit: wantDesktopFiles ? 10 : 0,
+	}, {
+		bypassIntentCache: options?.bypassIntentCache,
 	}).then(async res => {
 		if (needSeedFeeds) {
 			await homeChunkPromise;
 		}
 		if (token !== fetchUserToken) return;
+		if (cacheBlockedUserKey === userCacheKey) {
+			cacheBlockedUserKey = null;
+		}
 		setCachedUserDetailed(res.user);
 		if (res.notes.length > 0) ingestClassicUsersFromPayload(res.notes);
 		if (res.mediaNotes && res.mediaNotes.length > 0) ingestClassicUsersFromPayload(res.mediaNotes);
 		fetchUserPending = false;
+		retryingSync.value = false;
+		syncError.value = null;
 		error.value = null;
 		if (needSeedFeeds && tab.value === 'home') {
 			initialOverviewSeed.value = {
@@ -232,26 +261,38 @@ function fetchUser(options?: { background?: boolean }): void {
 		user.value = res.user;
 	}).catch(async err => {
 		if (token !== fetchUserToken) return;
+		retryingSync.value = false;
+		if (isCallerAbortError(err)) {
+			fetchUserPending = false;
+			return;
+		}
 		if (isLocal && username.toLowerCase().startsWith('ch_') && isNoSuchUserError(err)) {
 			const channel = await misskeyApi('channels/show', { handle: username }).catch(() => null);
 			if (token !== fetchUserToken) return;
 			if (channel != null) {
 				fetchUserPending = false;
+				syncError.value = null;
 				router.replace('/channels/:channelId', { params: { channelId: channel.id } });
 				return;
 			}
 		}
 		fetchUserPending = false;
 		if (isDefinitiveUserError(err)) {
+			cacheBlockedUserKey = userCacheKey;
 			deleteCachedUserDetailed(username, normalizedHost);
+			syncError.value = null;
 			user.value = null;
 			initialOverviewSeed.value = null;
 			error.value = err;
 			return;
 		}
 		if (user.value == null) {
+			syncError.value = null;
 			error.value = err;
+			return;
 		}
+		const { status, code } = getApiErrorFields(err);
+		syncError.value = classifyApiSyncError(status, code);
 	});
 }
 
@@ -261,13 +302,14 @@ onActivated(() => {
 	if (refetchUserOnActivate) {
 		refetchUserOnActivate = false;
 		fetchUser({ background: user.value != null });
-	} else if (returningFromCache) {
+	} else if (returningFromCache && syncError.value == null) {
 		fetchUser({ background: user.value != null });
 	}
 });
 
 onDeactivated(() => {
 	wasDeactivated = true;
+	retryingSync.value = false;
 	if (fetchUserPending) {
 		fetchUserPending = false;
 		refetchUserOnActivate = true;
@@ -276,6 +318,7 @@ onDeactivated(() => {
 });
 
 onBeforeUnmount(() => {
+	retryingSync.value = false;
 	fetchUserPending = false;
 	refetchUserOnActivate = false;
 	fetchUserToken++;
@@ -302,22 +345,33 @@ async function refreshUser(): Promise<void> {
 	const { username, host } = Misskey.acct.parse(props.acct);
 	const isLocal = host == null || host.toLowerCase() === localHost.toLowerCase();
 	const normalizedHost = isLocal ? null : host;
+	const userCacheKey = `${username.toLowerCase()}@${(normalizedHost ?? '').toLowerCase()}`;
 	try {
 		const refreshed = await misskeyApi('users/show', { username, host: normalizedHost });
 		if (token !== fetchUserToken) return;
+		if (cacheBlockedUserKey === userCacheKey) {
+			cacheBlockedUserKey = null;
+		}
 		fetchUserPending = false;
 		setCachedUserDetailed(refreshed);
+		syncError.value = null;
 		error.value = null;
 		user.value = refreshed;
 	} catch (err) {
 		if (token !== fetchUserToken) return;
 		fetchUserPending = false;
 		if (isDefinitiveUserError(err)) {
+			cacheBlockedUserKey = userCacheKey;
 			deleteCachedUserDetailed(username, normalizedHost);
+			syncError.value = null;
 			user.value = null;
 			error.value = err;
 		} else if (user.value == null) {
+			syncError.value = null;
 			error.value = err;
+		} else if (!isCallerAbortError(err)) {
+			const { status, code } = getApiErrorFields(err);
+			syncError.value = classifyApiSyncError(status, code);
 		}
 		throw err;
 	}

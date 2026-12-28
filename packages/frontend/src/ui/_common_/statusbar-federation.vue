@@ -54,10 +54,12 @@ const tick = () => {
 	misskeyApi('federation/instances', {
 		sort: '+latestRequestReceivedAt',
 		limit: 30,
-	}).then(res => {
+	}, undefined, undefined, { silent: true }).then(res => {
 		instances.value = res;
 		fetching.value = false;
 		key.value++;
+	}).catch(() => {
+		fetching.value = false;
 	});
 };
 

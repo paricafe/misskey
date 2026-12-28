@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi, sendPakkiStream } from '../../core/api-client.js';
+import { isStreamReconnecting, subscribeStreamStatus } from '../../runtime/api.js';
 import { ingestPakkiNotes, visiblePageItems } from '../../core/entity-store.js';
 import { isDirectMessageNote } from '../chat/pakki-chat-route.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -17,6 +18,7 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
+import { PakkiSyncErrorBanner } from '../../ui/PakkiSyncErrorBanner.js';
 import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import { PakkiDateSeparator } from '../shared/PakkiDateSeparator.js';
@@ -124,6 +126,7 @@ export function PakkiStreamingNotificationsTimeline({
 
 	const scrollContainerRef = useRef<HTMLElement | null>(null);
 	const isPausingUpdateRef = useRef(false);
+	const pendingHiddenRecoveryRef = useRef(false);
 
 	const excludeTypesRef = useRef(excludeTypes);
 	excludeTypesRef.current = excludeTypes;
@@ -274,6 +277,30 @@ export function PakkiStreamingNotificationsTimeline({
 		};
 	}, [isTop, paginator.items.length]);
 
+	const recoverNotificationsCatchUp = useCallback(() => {
+		const cur = paginatorRef.current;
+		if (!cur || cur.fetching) return;
+		if (typeof window !== 'undefined' && window.document.visibilityState === 'hidden') {
+			pendingHiddenRecoveryRef.current = true;
+			return;
+		}
+		pendingHiddenRecoveryRef.current = false;
+		if (cur.error) {
+			void cur.init();
+			return;
+		}
+		const beforeIds = snapshotLiveIds();
+		void cur.fetchNewer({
+			catchUp: true,
+			requestParams: { markAsRead: false },
+			toQueue: () => !isTop(),
+		}).finally(() => {
+			if (!shouldHoldServerRead() && cur.getSyncError?.() == null) {
+				flushNotificationReadAck(hasNewLiveIdsSince(beforeIds));
+			}
+		});
+	}, [flushNotificationReadAck, hasNewLiveIdsSince, isTop, shouldHoldServerRead, snapshotLiveIds]);
+
 	useEffect(() => {
 		if (typeof window === 'undefined' || !window.document) return undefined;
 		const onVisibilityChange = () => {
@@ -284,23 +311,38 @@ export function PakkiStreamingNotificationsTimeline({
 				if (isTop() && paginatorRef.current.aheadQueueCount > 0) {
 					releaseQueue();
 				}
+				if (pendingHiddenRecoveryRef.current) {
+					pendingHiddenRecoveryRef.current = false;
+					if (paginatorRef.current.getSyncError?.() != null || hasActiveCatchUpGap()) {
+						recoverNotificationsCatchUp();
+					}
+				}
+			}
+		};
+		const onOnline = () => {
+			if (paginatorRef.current.getSyncError?.() != null || hasActiveCatchUpGap()) {
+				recoverNotificationsCatchUp();
 			}
 		};
 		window.document.addEventListener('visibilitychange', onVisibilityChange);
+		window.addEventListener('online', onOnline);
 		return () => {
 			window.document.removeEventListener('visibilitychange', onVisibilityChange);
+			window.removeEventListener('online', onOnline);
 		};
-	}, [isTop, releaseQueue]);
+	}, [hasActiveCatchUpGap, isTop, recoverNotificationsCatchUp, releaseQueue]);
 
 	useEffect(() => {
 		if (!realtimeMode) {
 			if (typeof window === 'undefined') return undefined;
 			const intervalMs = computePollingIntervalMs(snapshot?.pollingInterval);
 			const timer = window.setInterval(() => {
+				const silent = paginatorRef.current.getSyncError?.() != null;
 				if (shouldHoldServerRead()) {
 					const beforeIds = snapshotLiveIds();
 					void paginatorRef.current.fetchNewer({
 						catchUp: true,
+						silent,
 						requestParams: { markAsRead: false },
 						toQueue: () => !isTop(),
 					}).finally(() => {
@@ -310,7 +352,7 @@ export function PakkiStreamingNotificationsTimeline({
 					});
 					return;
 				}
-				void paginatorRef.current.fetchNewer({ toQueue: false });
+				void paginatorRef.current.fetchNewer({ silent, toQueue: false });
 			}, intervalMs);
 			return () => {
 				window.clearInterval(timer);
@@ -361,12 +403,24 @@ export function PakkiStreamingNotificationsTimeline({
 			// Ignore when realtime channel is unavailable in static/test environments
 		}
 
+		let wasReconnecting = isStreamReconnecting();
+		const unsubStreamStatus = subscribeStreamStatus(() => {
+			const nowReconnecting = isStreamReconnecting();
+			if (wasReconnecting && !nowReconnecting) {
+				if (paginatorRef.current.getSyncError?.() != null || hasActiveCatchUpGap()) {
+					recoverNotificationsCatchUp();
+				}
+			}
+			wasReconnecting = nowReconnecting;
+		});
+
 		return () => {
+			unsubStreamStatus();
 			connection?.off('notification', onNotification);
 			connection?.off('notificationFlushed', onFlushed);
 			connection?.dispose();
 		};
-	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, realtimeMode, shouldHoldServerRead, snapshot?.pollingInterval, snapshotLiveIds]);
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, realtimeMode, recoverNotificationsCatchUp, shouldHoldServerRead, snapshot?.pollingInterval, snapshotLiveIds]);
 
 	const handlePullRefresh = useCallback(async () => {
 		const page = paginatorRef.current;
@@ -377,13 +431,15 @@ export function PakkiStreamingNotificationsTimeline({
 				requestParams: { markAsRead: false },
 				toQueue: () => !isTop(),
 			});
-			if (!shouldHoldServerRead()) {
+			if (!shouldHoldServerRead() && page.getSyncError?.() == null && !page.error) {
 				flushNotificationReadAck(hasNewLiveIdsSince(beforeIds));
 			}
 		} else {
 			await page.reload({ keepItems: true });
 		}
-		if (isTop()) page.releaseQueue(false);
+		if (isTop() && page.getSyncError?.() == null && !page.error && !page.getHasCatchUpGap?.()) {
+			page.releaseQueue(false);
+		}
 	}, [flushNotificationReadAck, hasNewLiveIdsSince, isTop, shouldHoldServerRead, snapshotLiveIds]);
 
 	const renderBody = () => {
@@ -416,6 +472,14 @@ export function PakkiStreamingNotificationsTimeline({
 			style,
 			'data-pakki-notifications-timeline': 'true',
 		},
+		paginator.syncError != null && h(PakkiSyncErrorBanner, {
+			kind: paginator.syncError,
+			retrying: paginator.moreFetching,
+			onRetry: () => {
+				void handlePullRefresh();
+			},
+			className: styles.syncError,
+		}),
 		h(PakkiVirtualList<Misskey.entities.Notification>, {
 			items: paginator.items,
 			estimatedHeight: 120,
@@ -457,9 +521,14 @@ export function PakkiStreamingNotificationsTimeline({
 				);
 			},
 		}),
+		paginator.fetchOlderError != null && paginator.canFetchOlder && h(PakkiSyncErrorBanner, {
+			kind: paginator.fetchOlderError,
+			showRetry: false,
+			className: styles.syncError,
+		}),
 		h(PakkiLoadMoreSentinel, {
 			paginator,
-			automatic: infiniteScrollEnabled,
+			automatic: infiniteScrollEnabled && !paginator.syncError && !paginator.fetchOlderError,
 			throttled: true,
 			className: styles.moreWrap,
 			buttonClassName: styles.moreButton,

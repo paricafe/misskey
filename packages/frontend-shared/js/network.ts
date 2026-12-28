@@ -645,7 +645,7 @@ export async function fetchWithRetry(
 			}
 			return res;
 		} catch (err) {
-			const allowedAttempts = isNetworkTimeoutError(err) ? maxRetries : Math.min(1, maxRetries);
+			const allowedAttempts = Math.min(1, maxRetries);
 			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
 				firstRetryReason ??= transportFailureReason(err);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
@@ -741,7 +741,6 @@ export async function fetchJsonWithRetry(
 	let attempt = 0;
 	let firstRetryReason: ApiRetryReason | undefined;
 	for (;;) {
-		let afterHeaders = false;
 		try {
 			const res = await fetchWithTimeout(input, init, timeoutMs, fetchImpl);
 			if (canRetry && attempt < maxRetries && isTransientProxyStatus(res.status) && !externalSignal?.aborted && isNavigatorOnline()) {
@@ -753,7 +752,6 @@ export async function fetchJsonWithRetry(
 				await sleepWithAbort(delay, externalSignal);
 				continue;
 			}
-			afterHeaders = true;
 			const parsed = await parseJsonResponseSafe(res);
 			if (telemetryEndpoint) {
 				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
@@ -768,9 +766,7 @@ export async function fetchJsonWithRetry(
 			}
 			return { res, parsed };
 		} catch (err) {
-			const allowedAttempts = afterHeaders
-				? Math.min(1, maxRetries)
-				: (isNetworkTimeoutError(err) ? maxRetries : Math.min(1, maxRetries));
+			const allowedAttempts = Math.min(1, maxRetries);
 			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
 				firstRetryReason ??= transportFailureReason(err);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
@@ -794,6 +790,83 @@ export type NormalizedMisskeyError = {
 	info: Record<string, unknown>;
 	httpStatus: number;
 };
+
+export type ApiSyncErrorKind = 'server' | 'offline' | 'error';
+
+export function extractApiErrorStatusAndCode(error: unknown): {
+	httpStatus: number | null;
+	errorCode: string | null;
+} {
+	if (!error || typeof error !== 'object') {
+		return { httpStatus: null, errorCode: null };
+	}
+	const candidate = error as {
+		httpStatus?: unknown;
+		status?: unknown;
+		statusCode?: unknown;
+		httpStatusCode?: unknown;
+		code?: unknown;
+		info?: {
+			httpStatus?: unknown;
+			httpStatusCode?: unknown;
+			code?: unknown;
+		};
+	};
+	const rawStatus = candidate.httpStatus
+		?? candidate.status
+		?? candidate.statusCode
+		?? candidate.httpStatusCode
+		?? candidate.info?.httpStatus
+		?? candidate.info?.httpStatusCode;
+	const rawCode = typeof candidate.code === 'string'
+		? candidate.code
+		: (typeof candidate.info?.code === 'string' ? candidate.info.code : null);
+	return {
+		httpStatus: typeof rawStatus === 'number' && Number.isFinite(rawStatus) ? rawStatus : null,
+		errorCode: rawCode,
+	};
+}
+
+export function isCallerAbortError(error: unknown, externalSignal?: AbortSignal): boolean {
+	if (isNetworkTimeoutError(error)) return false;
+	if (externalSignal?.aborted) return true;
+	return Boolean(
+		error
+		&& typeof error === 'object'
+		&& 'name' in error
+		&& String((error as { name?: unknown }).name) === 'AbortError',
+	);
+}
+
+export function isMissingApiEndpointError(error: unknown): boolean {
+	const { errorCode } = extractApiErrorStatusAndCode(error);
+	return errorCode === 'NO_SUCH_ENDPOINT';
+}
+
+export function classifyApiSyncError(
+	httpStatus: number | null | undefined,
+	errorCode?: string | null,
+	online: boolean = isNavigatorOnline(),
+): ApiSyncErrorKind {
+	if (httpStatus != null && httpStatus >= 500) {
+		return 'server';
+	}
+	if (!online) {
+		return 'offline';
+	}
+	if (
+		httpStatus == null
+		|| httpStatus <= 0
+		|| httpStatus === 408
+		|| errorCode === 'NETWORK_TIMEOUT'
+		|| errorCode === 'RESPONSE_STREAM_READ_ERROR'
+		|| errorCode === 'INTERNAL_ERROR'
+		|| errorCode === 'PROXY_GATEWAY_ERROR'
+	) {
+		return 'server';
+	}
+	return 'error';
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);

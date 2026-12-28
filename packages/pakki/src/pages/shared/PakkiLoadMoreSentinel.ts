@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { runTimelineRetry } from '@@/js/telemetry/flows.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
@@ -33,7 +33,8 @@ export function PakkiLoadMoreSentinel({
 	const lastTrigger = useRef<number | null>(null);
 	const canFetch = newer ? paginator.canFetchNewer : paginator.canFetchOlder;
 	const paused = newer ? paginator.autoFetchNewerPaused : paginator.autoFetchOlderPaused;
-	const loadMore = newer ? paginator.fetchNewer : paginator.fetchOlder;
+	const { fetchNewer, fetchOlder } = paginator;
+	const loadMore = useCallback(() => (newer ? fetchNewer({ directional: true }) : fetchOlder()), [fetchNewer, fetchOlder, newer]);
 	const observe = automatic && canFetch && !paused && !paginator.fetching && !paginator.moreFetching;
 
 	useEffect(() => {

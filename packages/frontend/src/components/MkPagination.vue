@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh && pullToRefresh ? MkPullToRefresh : 'div'" :refresher="refreshPaginator" @contextmenu.prevent.stop="onContextmenu">
+<component :is="prefer.s.enablePullToRefresh && pullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => paginator.timelineTelemetry?.retry(refreshPagination) ?? refreshPagination()" @contextmenu.prevent.stop="onContextmenu">
 	<div>
 		<MkPaginationControl v-if="props.withControl" :paginator="paginator" style="margin-bottom: 10px"/>
 
@@ -17,14 +17,26 @@ SPDX-License-Identifier: AGPL-3.0-only
 		>
 			<MkLoading v-if="paginator.fetching.value"/>
 
-			<MkError v-else-if="paginator.error.value" @retry="runTimelineRetry(paginator.timelineTelemetry, () => paginator.init())"/>
+			<MkError v-else-if="paginator.error.value" @retry="retrySync"/>
 
 			<div v-else-if="paginator.items.value.length === 0" key="_empty_">
 				<slot name="empty"><MkResult type="empty"/></slot>
 			</div>
 
 			<div v-else key="_root_" class="_gaps">
+				<MkSyncErrorBanner
+					v-if="paginator.syncError?.value"
+					:kind="paginator.syncError.value"
+					:retrying="paginator.refreshing.value || paginator.fetchingNewer.value"
+					@retry="retrySync"
+				/>
 				<div v-if="direction === 'up' || direction === 'both' || upButtonVisible" v-show="upButtonVisible" :class="$style.moreWrap">
+					<MkSyncErrorBanner
+						v-if="upButtonFetchError"
+						:kind="upButtonFetchError"
+						:showRetry="false"
+						style="margin-bottom: 8px;"
+					/>
 					<div
 						v-if="!upButtonLoading"
 						v-appear="shouldEnableInfiniteScroll && !upButtonFetchFailed ? onUpButtonAppear : null"
@@ -38,6 +50,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 				<slot :items="getValue(paginator.items)" :fetching="paginator.fetching.value || paginator.fetchingOlder.value"></slot>
 				<div v-if="direction === 'down' || direction === 'both'" v-show="downButtonVisible" ref="downWrapEl" :class="$style.moreWrap">
+					<MkSyncErrorBanner
+						v-if="downButtonFetchError"
+						:kind="downButtonFetchError"
+						:showRetry="false"
+						style="margin-bottom: 8px;"
+					/>
 					<div
 						v-if="!downButtonLoading"
 						v-appear="shouldEnableInfiniteScroll && !downButtonFetchFailed ? onDownButtonAppear : null"
@@ -73,6 +91,7 @@ import { onMounted, onActivated, onDeactivated, onBeforeUnmount, inject, compute
 import type { UnwrapRef } from 'vue';
 import type { IPaginator } from '@/utility/paginator.js';
 import MkButton from '@/components/MkButton.vue';
+import MkSyncErrorBanner from '@/components/MkSyncErrorBanner.vue';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
@@ -102,12 +121,25 @@ const props = withDefaults(defineProps<MkPaginationOptions & {
 });
 
 const shouldEnableInfiniteScroll = computed(() => {
-	return prefer.r.enableInfiniteScroll.value && !props.forceDisableInfiniteScroll;
+	return prefer.r.enableInfiniteScroll.value
+		&& !props.forceDisableInfiniteScroll
+		&& props.paginator.syncError?.value == null;
 });
 
-function refreshPaginator() {
+function refreshPagination() {
 	const paginator = props.paginator;
-	return paginator.timelineTelemetry?.retry(() => paginator.reload()) ?? paginator.reload();
+	if (paginator.items.value.length > 0 && !paginator.error.value) {
+		return paginator.softReload().then(() => {});
+	}
+	return paginator.reload();
+}
+
+function retrySync() {
+	const paginator = props.paginator;
+	runTimelineRetry(paginator.timelineTelemetry, () => {
+		if (paginator.error.value) return paginator.init();
+		return paginator.softReload();
+	});
 }
 
 function onContextmenu(ev: PointerEvent) {
@@ -118,7 +150,7 @@ function onContextmenu(ev: PointerEvent) {
 		icon: 'ti ti-refresh',
 		text: i18n.ts.reload,
 		action: () => {
-			void refreshPaginator();
+			runTimelineRetry(props.paginator.timelineTelemetry, () => props.paginator.reload());
 		},
 	}], ev);
 }
@@ -222,6 +254,11 @@ const upButtonFetchFailed = computed(() => {
 		? props.paginator.fetchOlderFailed.value
 		: Boolean(props.paginator.fetchNewerFailed?.value);
 });
+const upButtonFetchError = computed(() => {
+	return props.paginator.order.value === 'oldest'
+		? (props.paginator.fetchOlderError?.value ?? null)
+		: (props.paginator.fetchNewerError?.value ?? null);
+});
 
 function onUpButtonAppear() {
 	if (upButtonFetchFailed.value) return;
@@ -230,7 +267,7 @@ function onUpButtonAppear() {
 
 function upButtonClick() {
 	const paginator = props.paginator;
-	const load = () => paginator.order.value === 'oldest' ? paginator.fetchOlder() : paginator.fetchNewer();
+	const load = () => paginator.order.value === 'oldest' ? paginator.fetchOlder() : paginator.fetchNewer({ directional: true });
 	if (upButtonFetchFailed.value) runTimelineRetry(paginator.timelineTelemetry, load);
 	else void load();
 }
@@ -246,6 +283,11 @@ const downButtonFetchFailed = computed(() => {
 		? Boolean(props.paginator.fetchNewerFailed?.value)
 		: props.paginator.fetchOlderFailed.value;
 });
+const downButtonFetchError = computed(() => {
+	return props.paginator.order.value === 'oldest'
+		? (props.paginator.fetchNewerError?.value ?? null)
+		: (props.paginator.fetchOlderError?.value ?? null);
+});
 
 function onDownButtonAppear() {
 	if (downButtonFetchFailed.value) return;
@@ -254,7 +296,7 @@ function onDownButtonAppear() {
 
 function downButtonClick() {
 	const paginator = props.paginator;
-	const load = () => paginator.order.value === 'oldest' ? paginator.fetchNewer() : paginator.fetchOlder();
+	const load = () => paginator.order.value === 'oldest' ? paginator.fetchNewer({ directional: true }) : paginator.fetchOlder();
 	if (downButtonFetchFailed.value) runTimelineRetry(paginator.timelineTelemetry, load);
 	else void load();
 }

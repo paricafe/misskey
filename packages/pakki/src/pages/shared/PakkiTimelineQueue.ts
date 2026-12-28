@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { shouldAnimatePakki } from '../../core/pakki-motion.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import { isStreamReconnecting, subscribeStreamStatus } from '../../runtime/api.js';
+import { isStreamReconnecting } from '../../runtime/api.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
@@ -22,43 +22,48 @@ export function usePakkiTimelineRecovery(
 	realtime: boolean,
 	source: string,
 	animate: boolean,
-	overrideRecover?: () => Promise<void> | undefined,
+	overrideRecover?: (options?: { keepPosition?: boolean }) => Promise<void> | undefined,
 ) {
-	const reconnecting = useSyncExternalStore(subscribeStreamStatus, isStreamReconnecting, () => false);
 	const [syncing, setSyncing] = useState(false);
 	const pending = useRef<Promise<void> | null>(null);
-	const holdAtTop = useRef(false);
+	const holdQueuedAtTop = useRef(false);
+	const pendingRecoveryWhileHidden = useRef(false);
 	const scroller = useRef<HTMLElement | null>(null);
 	const overrideRecoverRef = useRef(overrideRecover);
 	overrideRecoverRef.current = overrideRecover;
 	const atTop = useCallback(() => (scroller.current?.scrollTop ?? window.scrollY) <= 0, []);
 	const paused = useCallback(() => window.document.hidden || pending.current != null || (realtime && isStreamReconnecting()), [realtime]);
-	const recover = useCallback(() => {
+	const recover = useCallback((options?: { keepPosition?: boolean }) => {
 		const cur = page.current;
-		if (!active || cur.fetching || window.document.hidden) return;
-		if (cur.error) {
-			void cur.reload();
+		if (!active) return;
+		if (window.document.hidden) {
+			pendingRecoveryWhileHidden.current = true;
 			return;
 		}
-		// Socket deliveries during the HTTP catch-up belong to the same batch.
-		holdAtTop.current = atTop();
-		const overridden = overrideRecoverRef.current?.();
+		if (cur.fetching) return;
+		pendingRecoveryWhileHidden.current = false;
+		if (cur.error) return cur.reload();
+		const keepPosition = options?.keepPosition ?? true;
+		holdQueuedAtTop.current = keepPosition && atTop();
+		const overridden = overrideRecoverRef.current?.({ keepPosition });
 		if (overridden) {
 			if (pending.current === overridden) return;
 			pending.current = overridden;
 			setSyncing(true);
-			void overridden.finally(() => {
+			return overridden.finally(() => {
 				if (pending.current !== overridden) return;
 				pending.current = null;
 				setSyncing(false);
 			});
-			return;
 		}
-		const task = cur.fetchNewer({ catchUp: true, toQueue: true });
+		const task = cur.fetchNewer({
+			catchUp: true,
+			toQueue: keepPosition ? true : () => !atTop(),
+		});
 		if (pending.current === task) return;
 		pending.current = task;
 		setSyncing(true);
-		void task.finally(() => {
+		return task.finally(() => {
 			if (pending.current !== task) return;
 			pending.current = null;
 			setSyncing(false);
@@ -70,11 +75,16 @@ export function usePakkiTimelineRecovery(
 		scroller.current = getPakkiScrollContainer(root.current);
 		const target = scroller.current ?? window;
 		const onScroll = () => {
-			if (!atTop()) holdAtTop.current = false;
-			else if (!paused() && !holdAtTop.current && (page.current.aheadQueueCount || page.current.hasCatchUpGap)) page.current.releaseQueue();
+			if (!atTop()) holdQueuedAtTop.current = false;
+			else if (!paused() && !holdQueuedAtTop.current && (page.current.aheadQueueCount || page.current.hasCatchUpGap)) page.current.releaseQueue();
 		};
 		const resume = () => {
-			if (!window.document.hidden && realtime && !isStreamReconnecting()) recover();
+			if (window.document.hidden) return;
+			const hadPendingHiddenRecovery = pendingRecoveryWhileHidden.current;
+			pendingRecoveryWhileHidden.current = false;
+			if ((realtime && !isStreamReconnecting() && !page.current.syncError) || hadPendingHiddenRecovery) {
+				void recover();
+			}
 		};
 		target.addEventListener('scroll', onScroll, { passive: true });
 		window.document.addEventListener('visibilitychange', resume);
@@ -88,7 +98,7 @@ export function usePakkiTimelineRecovery(
 
 	const show = useCallback(() => {
 		if (!root.current) return;
-		holdAtTop.current = false;
+		holdQueuedAtTop.current = false;
 		const overridden = overrideRecoverRef.current?.();
 		if (overridden) {
 			scrollPakkiToTop(root.current, { behavior: animate && shouldAnimatePakki() ? 'smooth' : 'instant' });
@@ -107,7 +117,7 @@ export function usePakkiTimelineRecovery(
 		if (atTop()) page.current.releaseQueue();
 	}, [animate, atTop, root, page]);
 
-	return { paused, atTop, recover, show, syncing: syncing || (realtime && reconnecting) };
+	return { paused, atTop, recover, show, syncing };
 }
 
 export function PakkiTimelineQueue({ count, hasGap = false, syncing, show, managed }: {

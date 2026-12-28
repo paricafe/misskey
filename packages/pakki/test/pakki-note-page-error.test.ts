@@ -155,4 +155,146 @@ describe('PakkiNotePage definitive error handling over cached store notes', () =
 		expect(attempt).toBe(2);
 		expect(container.textContent).not.toContain('stale cached note text');
 	});
+
+	test('surfaces alert banner over cached note on 5xx without cascading requests and clears banner on retry', async () => {
+		const noteId = 'pakki-502-cached-note';
+		ingestPakkiNotes([makeCachedNote(noteId)]);
+
+		let serverDown = true;
+		const endpointsCalled: string[] = [];
+		const apiRequest = vi.fn(async (endpoint: string) => {
+			endpointsCalled.push(endpoint);
+			if (endpoint === 'notes/detail') {
+				if (serverDown) {
+					throw Object.assign(new Error('Upstream gateway error'), {
+						code: 'PROXY_GATEWAY_ERROR',
+						httpStatus: 502,
+					});
+				}
+				return {
+					note: {
+						...makeCachedNote(noteId),
+						text: 'fresh recovered note text',
+					},
+					conversation: [],
+					children: [],
+					childrenPreviews: {},
+					hasChildrenNoteIds: [],
+					clips: [],
+					state: { myRenoteId: null },
+				};
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request: apiRequest as never,
+			requestGet: apiRequest as never,
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+			subscribeNote: () => () => {},
+		});
+
+		container = window.document.createElement('div');
+		window.document.body.appendChild(container);
+		root = createRoot(container);
+
+		await act(async () => {
+			root!.render(createElement(PakkiNotePage, { noteId }));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(container.textContent).toContain('stale cached note text');
+		const banner = container.querySelector('[data-testid="pakki-sync-error-banner"]');
+		expect(banner).not.toBeNull();
+		expect(banner?.getAttribute('role')).toBe('alert');
+		expect(banner?.getAttribute('data-pakki-sync-error')).toBe('server');
+		expect(endpointsCalled).toEqual(['notes/detail']);
+
+		serverDown = false;
+		const retryButton = banner?.querySelector('button');
+		expect(retryButton).toBeTruthy();
+		await act(async () => {
+			retryButton!.click();
+			for (let i = 0; i < 6; i++) await Promise.resolve();
+		});
+
+		expect(container.querySelector('[data-testid="pakki-sync-error-banner"]')).toBeNull();
+		expect(container.textContent).toContain('fresh recovered note text');
+	});
+
+	test('falls back to legacy endpoints without error banner when server lacks notes/detail', async () => {
+		const noteId = 'pakki-legacy-endpoint-note';
+		ingestPakkiNotes([makeCachedNote(noteId)]);
+
+		const endpointsCalled: string[] = [];
+		const apiRequest = vi.fn(async (endpoint: string) => {
+			endpointsCalled.push(endpoint);
+			if (endpoint === 'notes/detail') {
+				throw Object.assign(new Error('No such endpoint'), {
+					code: 'NO_SUCH_ENDPOINT',
+					httpStatus: 404,
+				});
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request: apiRequest as never,
+			requestGet: apiRequest as never,
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+			subscribeNote: () => () => {},
+		});
+
+		container = window.document.createElement('div');
+		window.document.body.appendChild(container);
+		root = createRoot(container);
+
+		await act(async () => {
+			root!.render(createElement(PakkiNotePage, { noteId }));
+			for (let i = 0; i < 6; i++) await Promise.resolve();
+		});
+
+		expect(container.textContent).toContain('stale cached note text');
+		expect(container.querySelector('[data-testid="pakki-sync-error-banner"]')).toBeNull();
+		expect(endpointsCalled).toContain('notes/children');
+		expect(endpointsCalled).toContain('notes/conversation');
+	});
+
+	test('does not cascade into notes/clips when initialTab is clips and notes/detail rejects with 5xx', async () => {
+		const noteId = 'pakki-502-clips-tab-note';
+		const cached = {
+			...makeCachedNote(noteId),
+			clippedCount: 2,
+		} as Misskey.entities.Note;
+		ingestPakkiNotes([cached]);
+
+		const endpointsCalled: string[] = [];
+		const apiRequest = vi.fn(async (endpoint: string) => {
+			endpointsCalled.push(endpoint);
+			if (endpoint === 'notes/detail') {
+				throw Object.assign(new Error('Upstream gateway error'), {
+					code: 'PROXY_GATEWAY_ERROR',
+					httpStatus: 502,
+				});
+			}
+			return [];
+		});
+		setPakkiApiRuntime({
+			request: apiRequest as never,
+			requestGet: apiRequest as never,
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+			subscribeNote: () => () => {},
+		});
+
+		container = window.document.createElement('div');
+		window.document.body.appendChild(container);
+		root = createRoot(container);
+
+		await act(async () => {
+			root!.render(createElement(PakkiNotePage, { noteId, initialTab: 'clips' }));
+			for (let i = 0; i < 6; i++) await Promise.resolve();
+		});
+
+		expect(endpointsCalled).toEqual(['notes/detail']);
+		expect(container.querySelector('[data-testid="pakki-sync-error-banner"]')).not.toBeNull();
+	});
 });

@@ -21,6 +21,7 @@ import {
 import { cancelPakkiWarmup, enqueuePakkiWarmup, holdPakkiBootGate, isPakkiBootManaged, markPakkiBootSettled } from '../../core/pakki-warmup.js';
 import { collectPakkiMfmAstEntriesForNotes, seedPakkiMfmParseCache } from '../../mfm/mfm-context.js';
 import { host as localHost } from '@@/js/config.js';
+import { classifyApiSyncError } from '@@/js/network.js';
 import {
 	canUseTimelineSnapshotStorage,
 	captureTimelineSnapshotScope,
@@ -1081,6 +1082,7 @@ function TimelinePane({
 						paginatorRef.current.hydrateFromSnapshot?.(restored, {
 							canFetchOlder: snapshot.canFetchOlder,
 							rawOldestCursor: snapshot.rawOldestCursor,
+							syncError: classifyApiSyncError(meta?.httpStatus, meta?.errorCode),
 						});
 						paginatorRef.current.markSnapshotCatchUpPending?.();
 					}
@@ -1140,6 +1142,14 @@ function TimelinePane({
 	} else if (prevActiveRef.current !== active) {
 		prevActiveRef.current = active;
 	}
+	const handlePaginatorAuthError = useCallback(() => {
+		const scope = confirmedScopeRef.current
+			?? pendingScopeRef.current
+			?? captureTimelineSnapshotScope(localHost, liveRef.current.currentUserId || null);
+		needsOfflineSnapshotRevalidateRef.current = null;
+		confirmedScopeRef.current = null;
+		void purgeAccountTimelineSnapshots(localHost, scope.accountId);
+	}, []);
 	const handlePaginatorFeedDenied = useCallback(() => {
 		const scope = confirmedScopeRef.current
 			?? pendingScopeRef.current
@@ -1168,6 +1178,7 @@ function TimelinePane({
 		allowSpeculativePrefetch: true,
 		onItemsFetched: filterFetchedItems,
 		onInit: handlePaginatorInit,
+		onAuthError: handlePaginatorAuthError,
 		onFeedDenied: handlePaginatorFeedDenied,
 	});
 	const paginatorRef = useRef(paginator);
@@ -1419,7 +1430,7 @@ function TimelinePane({
 	const timelineContainerRef = useRef<HTMLDivElement | null>(null);
 	const [postedId, setPostedId] = useState<string>();
 	const recoveryCallbacksRef = useRef<{ atTop: () => boolean; paused: () => boolean }>({ atTop: () => true, paused: () => false });
-	const revalidateOfflineSnapshot = useCallback((keepPosition = false): Promise<void> | undefined => {
+	const revalidateOfflineSnapshot = useCallback((keepPosition = false, silent = false): Promise<void> | undefined => {
 		const cur = paginatorRef.current;
 		const key = liveRef.current.reloadKey;
 		if (needsOfflineSnapshotRevalidateRef.current !== key || !cur.catchUpFromSnapshot) {
@@ -1432,7 +1443,8 @@ function TimelinePane({
 		const activeFeed = liveRef.current.feed;
 		const filterSigNow = `${activeFeed.filter.withRenotes ? 1 : 0}|${activeFeed.filter.withReplies ? 1 : 0}|${activeFeed.filter.onlyFiles ? 1 : 0}`;
 		const run = cur.catchUpFromSnapshot({
-			atTopAtCommit: () => !keepPosition && liveRef.current.active && recoveryCallbacksRef.current.atTop() && !recoveryCallbacksRef.current.paused(),
+			silent,
+			atTopAtCommit: () => !keepPosition && liveRef.current.active && recoveryCallbacksRef.current.atTop() && (typeof window === 'undefined' || !window.document.hidden),
 			onAuthError: () => {
 				if (needsOfflineSnapshotRevalidateRef.current === key) {
 					needsOfflineSnapshotRevalidateRef.current = null;
@@ -1474,7 +1486,7 @@ function TimelinePane({
 	}, [persistSnapshotNow]);
 	const { paused, atTop, recover, syncing, show } = usePakkiTimelineRecovery(
 		timelineContainerRef, paginatorRef, active && feed.enabled, realtimeMode, reloadKey, snapshotAnimation,
-		() => revalidateOfflineSnapshot(true),
+		(opts) => revalidateOfflineSnapshot(opts?.keepPosition ?? true),
 	);
 	recoveryCallbacksRef.current = { atTop, paused };
 
@@ -1634,6 +1646,10 @@ function TimelinePane({
 			returning.current = false;
 			return;
 		}
+		if (paginatorRef.current.getSyncError?.() != null) {
+			returning.current = false;
+			return;
+		}
 		catchUp(returning.current);
 		returning.current = false;
 	}, [active, catchUp, feed.enabled]);
@@ -1649,17 +1665,30 @@ function TimelinePane({
 	}, [active, cacheVersion, feed.enabled, reloadKey]);
 
 	useEffect(() => {
+		if (!active || !feed.enabled || typeof window === 'undefined') return undefined;
+		const onOnline = () => {
+			if (paginatorRef.current.getSyncError?.() != null) {
+				void recover();
+			}
+		};
+		window.addEventListener('online', onOnline);
+		return () => window.removeEventListener('online', onOnline);
+	}, [active, feed.enabled, recover]);
+
+	useEffect(() => {
 		if (!active || !feed.enabled) return undefined;
 		if (!realtimeMode) {
 			bootPrefetchBridgeRef.current = null;
 			const timerId = window.setInterval(() => {
-				const revalidating = revalidateOfflineSnapshot(false);
+				const silent = paginatorRef.current.getSyncError?.() != null;
+				const revalidating = revalidateOfflineSnapshot(false, silent);
 				if (revalidating) {
 					void revalidating;
 					return;
 				}
 				void paginatorRef.current.fetchNewer({
 					catchUp: true,
+					silent,
 					toQueue: () => Boolean(paginatorRef.current.getHasTrimmedHead?.()) || !liveRef.current.active || !atTop() || paused(),
 					trim: true,
 				});
@@ -1878,10 +1907,10 @@ function TimelinePane({
 	!feed.enabled
 		? h(PakkiResult, { type: 'empty', emptyIcon: 'notes', text: pakkiI18n.ts.noNotes })
 		: h('div', { className: styles.feedContainer },
-			visible && !displayedPaginator.fetching && !displayedPaginator.error && h(PakkiTimelineQueue, {
+			visible && !displayedPaginator.fetching && !displayedPaginator.error && (!displayedPaginator.syncError || displayedPaginator.aheadQueueCount > 0) && h(PakkiTimelineQueue, {
 				count: displayedPaginator.aheadQueueCount,
-				hasGap: Boolean(displayedPaginator.hasCatchUpGap),
-				syncing,
+				hasGap: Boolean(displayedPaginator.hasCatchUpGap) && !displayedPaginator.syncError,
+				syncing: syncing && !displayedPaginator.syncError,
 				show,
 				managed: isManagedTimeline,
 			}),
@@ -1896,6 +1925,8 @@ function TimelinePane({
 					suspended: !visible,
 					disableMotion: showingPreview,
 					forceDisableInfiniteScroll: !active,
+					retryingSync: syncing || Boolean(displayedPaginator.moreFetching),
+					onRetrySync: () => recover({ keepPosition: !atTop() }),
 					emptyText: signedIn && feed.kind === 'home' ? pakkiI18n.ts._signup.homeTimelineEmptyHint : pakkiI18n.ts.noNotes,
 				}),
 			),

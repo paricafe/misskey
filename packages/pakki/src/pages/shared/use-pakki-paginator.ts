@@ -4,6 +4,12 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+	classifyApiSyncError,
+	extractApiErrorStatusAndCode,
+	isCallerAbortError,
+} from '@@/js/network.js';
+import type { ApiSyncErrorKind } from '@@/js/network.js';
 import { createTimelineTelemetry } from '@@/js/telemetry/flows.js';
 import type { TimelineTelemetry } from '@@/js/telemetry/flows.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
@@ -183,7 +189,9 @@ export type PakkiPaginatorFetchNewerOptions = {
 	toQueue?: boolean | (() => boolean);
 	trim?: boolean;
 	catchUp?: boolean;
+	directional?: boolean;
 	fromVisible?: boolean;
+	silent?: boolean;
 	requestParams?: Record<string, unknown>;
 };
 
@@ -337,6 +345,7 @@ export type PakkiPaginatorConfig<T extends { id: string; createdAt?: string }> =
 	getTransientRequestParams?: (kind: 'init' | 'reload' | 'older' | 'newer') => Record<string, unknown> | undefined;
 	onItemsFetched?: (items: T[]) => T[] | void;
 	onInit?: (phase: 'start' | 'success' | 'error' | 'aborted', options?: { background?: boolean; httpStatus?: number | null; errorCode?: string | null }) => void;
+	onAuthError?: (status: 401 | 403) => void;
 	onFeedDenied?: (code: string) => void;
 };
 
@@ -369,15 +378,20 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	getItems?: () => readonly T[];
 	getAheadQueueItems?: () => readonly T[];
 	error: boolean;
+	syncError?: ApiSyncErrorKind | null;
+	fetchOlderError?: ApiSyncErrorKind | null;
+	fetchNewerError?: ApiSyncErrorKind | null;
 	readonly timelineTelemetry?: TimelineTelemetry;
+	getSyncError?: () => ApiSyncErrorKind | null;
 	order: 'newest' | 'oldest';
 	initialDate: number | null;
 	searchQuery: string | null;
 	init: (options?: PakkiPaginatorInitOptions) => Promise<void>;
 	reload: (options?: { keepItems?: boolean }) => Promise<void>;
-	hydrateFromSnapshot?: (notes: T[], options: { canFetchOlder: boolean; rawOldestCursor: string | null }) => void;
+	hydrateFromSnapshot?: (notes: T[], options: { canFetchOlder: boolean; rawOldestCursor: string | null; syncError?: ApiSyncErrorKind | null }) => void;
 	catchUpFromSnapshot?: (options: {
 		atTopAtCommit: () => boolean;
+		silent?: boolean;
 		onAuthError?: (status: 401 | 403) => void;
 		onFeedDenied?: (code: string) => void;
 		onReconciled?: (items: T[], canFetchOlder: boolean, rawOldestCursor: string | null) => void;
@@ -457,10 +471,6 @@ export function computeDateSeparatorPair(
 	};
 }
 
-function isTimelineAbort(error: unknown, signal: AbortSignal): boolean {
-	return signal.aborted || (error instanceof Error && error.name === 'AbortError');
-}
-
 export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	config: PakkiPaginatorConfig<T>,
 ): PakkiPaginatorHandle<T> {
@@ -503,8 +513,28 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const [autoFetchOlderPaused, setAutoFetchOlderPaused] = useState(false);
 	const [autoFetchNewerPaused, setAutoFetchNewerPaused] = useState(false);
 	const [error, setError] = useState(false);
+	const [syncError, setSyncErrorState] = useState<ApiSyncErrorKind | null>(null);
+	const syncErrorRef = useRef<ApiSyncErrorKind | null>(null);
+	const setSyncErrorSync = useCallback((next: ApiSyncErrorKind | null) => {
+		syncErrorRef.current = next;
+		setSyncErrorState(next);
+	}, []);
+	const [fetchOlderError, setFetchOlderErrorState] = useState<ApiSyncErrorKind | null>(null);
+	const fetchOlderErrorRef = useRef<ApiSyncErrorKind | null>(null);
+	const setFetchOlderErrorSync = useCallback((next: ApiSyncErrorKind | null) => {
+		fetchOlderErrorRef.current = next;
+		setFetchOlderErrorState(next);
+	}, []);
+	const [fetchNewerError, setFetchNewerErrorState] = useState<ApiSyncErrorKind | null>(null);
+	const fetchNewerErrorRef = useRef<ApiSyncErrorKind | null>(null);
+	const setFetchNewerErrorSync = useCallback((next: ApiSyncErrorKind | null) => {
+		fetchNewerErrorRef.current = next;
+		setFetchNewerErrorState(next);
+	}, []);
+	const getSyncError = useCallback(() => syncErrorRef.current, []);
 	const lastFetchErrorStatusRef = useRef<number | null>(null);
 	const lastFetchErrorCodeRef = useRef<string | null>(null);
+	const lastFetchAbortedRef = useRef(false);
 	const [canFetchOlder, setCanFetchOlder] = useState(initialSeed ? (initialSeed.canFetchOlder && !config.noPaging) : (resume?.canFetchOlder ?? false));
 	const [canFetchNewer, setCanFetchNewer] = useState(resume?.canFetchNewer ?? false);
 	const [order, setOrderState] = useState<'newest' | 'oldest'>(() => resume?.order ?? config.order ?? 'newest');
@@ -737,11 +767,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		signal: AbortSignal,
 		catchUp = false,
 		requestOptions?: PakkiPaginatorRequestOptions,
-	): Promise<T[] | null | undefined> => {
+	): Promise<T[] | null> => {
 		const cfg = configRef.current;
 		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal, opts?: PakkiPaginatorRequestOptions) => pakkiApi<T[]>(ep, p, sig, undefined, opts));
 		lastFetchErrorStatusRef.current = null;
 		lastFetchErrorCodeRef.current = null;
+		lastFetchAbortedRef.current = false;
 		try {
 			const res = requestOptions !== undefined
 				? await fetcher(cfg.endpoint, params, signal, requestOptions)
@@ -750,18 +781,15 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			if (catchUp) console.warn('[pakki] Invalid timeline catch-up response', cfg.endpoint);
 			return null;
 		} catch (err) {
-			const status = err && typeof err === 'object'
-				? ('status' in err && typeof err.status === 'number'
-					? err.status
-					: ('httpStatus' in err && typeof err.httpStatus === 'number' ? err.httpStatus : null))
-				: null;
-			const code = err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
-				? err.code
-				: null;
-			lastFetchErrorStatusRef.current = status;
-			lastFetchErrorCodeRef.current = code;
+			if (isCallerAbortError(err, signal)) {
+				lastFetchAbortedRef.current = true;
+				return null;
+			}
+			const { httpStatus, errorCode } = extractApiErrorStatusAndCode(err);
+			lastFetchErrorStatusRef.current = httpStatus;
+			lastFetchErrorCodeRef.current = errorCode;
 			if (catchUp && !signal.aborted) console.warn('[pakki] Timeline catch-up failed', cfg.endpoint, err);
-			return isTimelineAbort(err, signal) ? undefined : null;
+			return null;
 		}
 	}, []);
 
@@ -867,7 +895,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		};
 
 		const apiRes = await runFetch(requestParams, signal, false, requestOptions);
-		if (apiRes == null) return apiRes;
+		if (apiRes == null) return null;
 		const ordered = (initialId != null || date != null) && direction === 'newer'
 			? [...apiRes].reverse()
 			: apiRes;
@@ -886,6 +914,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			&& !fetchingRef.current
 			&& !fetchingOlderRef.current
 			&& !errorRef.current
+			&& syncErrorRef.current == null
+			&& fetchOlderErrorRef.current == null
 			&& !autoFetchOlderPausedRef.current
 			&& itemsRef.current.length > 0
 			&& getOldestId() != null;
@@ -1086,6 +1116,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setAutoFetchNewerPaused(false);
 		setCanFetchOlderSync(false);
 		setCanFetchNewerSync(false);
+		setSyncErrorSync(null);
+		setFetchOlderErrorSync(null);
+		setFetchNewerErrorSync(null);
 		setError(false);
 		setFetchingSync(true);
 
@@ -1107,7 +1140,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		}
 
 		if (!page) {
-			if (!background && page === null) timelineTelemetry?.failure();
+			if (!background && !lastFetchAbortedRef.current) timelineTelemetry?.failure();
+			setSyncErrorSync(null);
 			setError(true);
 			setFetchingSync(false);
 			configRef.current.onInit?.('error', {
@@ -1152,6 +1186,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			setCanFetchNewerSync(canMore);
 		}
 
+		setSyncErrorSync(null);
+		setFetchOlderErrorSync(null);
+		setFetchNewerErrorSync(null);
 		setError(false);
 		setFetchingSync(false);
 		if (!background) timelineTelemetry?.success();
@@ -1163,13 +1200,59 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		pushItems,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
 		setFetchingNewerSync,
 		setFetchingOlderSync,
 		setFetchingSync,
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		setSyncErrorSync,
 		timelineTelemetry,
+	]);
+
+	const evictOnDefinitiveAccessFailure = useCallback((errStatus: number | null, errCode: string | null): boolean => {
+		const isDisabled = isTimelineDisabledErrorCode(errCode);
+		if (!isDisabled && errStatus !== 401 && errStatus !== 403) {
+			return false;
+		}
+		clearPrefetchedOlder();
+		stagedGapPageRef.current = null;
+		hydratedCeilingIdRef.current = null;
+		hydratedIdsRef.current = null;
+		headCursorIdRef.current = null;
+		pendingReleaseAfterCatchUpRef.current = null;
+		retryCursor.current = null;
+		setHasCatchUpGapSync(false);
+		setItemsSync([]);
+		setQueueSync([]);
+		setCanFetchOlderSync(false);
+		setCanFetchNewerSync(false);
+		autoFetchOlderPausedRef.current = false;
+		setAutoFetchOlderPaused(false);
+		setAutoFetchNewerPaused(false);
+		setSyncErrorSync(null);
+		setFetchOlderErrorSync(null);
+		setFetchNewerErrorSync(null);
+		setError(true);
+		if (isDisabled) {
+			if (configRef.current.onFeedDenied) configRef.current.onFeedDenied(errCode!);
+			else configRef.current.onAuthError?.(403);
+		} else {
+			configRef.current.onAuthError?.((errStatus === 401 ? 401 : 403));
+		}
+		return true;
+	}, [
+		clearPrefetchedOlder,
+		setCanFetchNewerSync,
+		setCanFetchOlderSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
+		setHasCatchUpGapSync,
+		setItemsSync,
+		setQueueSync,
+		setSyncErrorSync,
 	]);
 
 	const reload = useCallback(async (options?: { keepItems?: boolean }) => {
@@ -1179,13 +1262,28 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		if (fetchingRef.current) return;
 		const generation = requestGenerationRef.current;
 		const controller = requestControllerRef.current ??= new AbortController();
-		const page = await firstPage(controller.signal, 'reload');
+		setFetchingNewerSync(true);
+		const page = await firstPage(controller.signal, 'reload').finally(() => {
+			if (generation === requestGenerationRef.current) {
+				setFetchingNewerSync(false);
+			}
+		});
 		if (generation !== requestGenerationRef.current) return;
 		if (!page) {
-			if (page === null) timelineTelemetry?.failure();
+			if (lastFetchAbortedRef.current) return;
+			timelineTelemetry?.failure();
+			const errStatus = lastFetchErrorStatusRef.current;
+			const errCode = lastFetchErrorCodeRef.current;
+			if (evictOnDefinitiveAccessFailure(errStatus, errCode)) {
+				return;
+			}
+			setSyncErrorSync(classifyApiSyncError(errStatus, errCode));
 			return;
 		}
 		timelineTelemetry?.success();
+		setSyncErrorSync(null);
+		setFetchOlderErrorSync(null);
+		setFetchNewerErrorSync(null);
 
 		const cfg = configRef.current;
 		if (!cfg.offsetMode && itemsRef.current.length > 0 && page.ordered.length >= page.limit) {
@@ -1237,15 +1335,20 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	}, [
 		clearPrefetchedOlder,
 		error,
+		evictOnDefinitiveAccessFailure,
 		firstPage,
 		init,
 		processFetchedItems,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
+		setFetchingNewerSync,
 		setFetchingOlderSync,
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		setSyncErrorSync,
 		timelineTelemetry,
 		unshiftItems,
 	]);
@@ -1332,13 +1435,19 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		setFetchingOlderSync(false);
 		if (apiRes == null) {
-			if (apiRes === null) timelineTelemetry?.failure();
+			if (lastFetchAbortedRef.current) return;
+			timelineTelemetry?.failure();
+			if (evictOnDefinitiveAccessFailure(lastFetchErrorStatusRef.current, lastFetchErrorCodeRef.current)) {
+				return;
+			}
 			autoFetchOlderPausedRef.current = true;
 			setAutoFetchOlderPaused(true);
+			setFetchOlderErrorSync(classifyApiSyncError(lastFetchErrorStatusRef.current, lastFetchErrorCodeRef.current));
 			return;
 		}
-
 		timelineTelemetry?.success();
+		setFetchOlderErrorSync(null);
+
 		let rawOldest: string | null = null;
 		for (let i = 0; i < apiRes.length; i++) {
 			const id = apiRes[i]!.id;
@@ -1380,12 +1489,14 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		buildBaseParams,
 		cancelPrefetchTask,
 		clearPrefetchedOlder,
+		evictOnDefinitiveAccessFailure,
 		getOldestId,
 		getWarmupAdapter,
 		processFetchedItems,
 		pushItems,
 		runFetch,
 		setCanFetchOlderSync,
+		setFetchOlderErrorSync,
 		setFetchingOlderSync,
 		timelineTelemetry,
 		unshiftItems,
@@ -1399,11 +1510,14 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const generation = requestGenerationRef.current;
 		const controller = requestControllerRef.current ?? new AbortController();
 		requestControllerRef.current = controller;
-		setFetchingNewerSync(true);
+		if (!options.silent) {
+			setFetchingNewerSync(true);
+		}
 
 		const cfg = configRef.current;
 		const limit = cfg.subsequentLimit ?? SECOND_FETCH_LIMIT;
 		const catchUp = Boolean(options.catchUp && limit > 0 && !cfg.offsetMode && orderRef.current === 'newest');
+		const isDirectional = Boolean(options.directional);
 		const params = buildBaseParams();
 		const useVisibleCursor = Boolean(options.fromVisible) || (!catchUp && orderRef.current === 'newest');
 		const visibleStart = getNewestId(true);
@@ -1419,40 +1533,37 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			let sinceId = start;
 			for (let page = 1; ; page++) {
 				const transientParams = cfg.getTransientRequestParams?.('newer') ?? {};
-				const batch = await runFetch({
-					...params,
-					...transientParams,
-					...(options.requestParams ?? {}),
-					limit: page > 1 && sinceId == null ? Math.max(limit, MAX_ITEMS) : limit,
-					...(cfg.offsetMode ? { offset } : { sinceId }),
-				}, controller.signal, catchUp);
+				const batch = await runFetch(
+					{
+						...params,
+						...transientParams,
+						...(options.requestParams ?? {}),
+						limit: page > 1 && sinceId == null ? Math.max(limit, MAX_ITEMS) : limit,
+						...(cfg.offsetMode ? { offset } : { sinceId }),
+					},
+					controller.signal,
+					catchUp,
+					options.silent ? { silent: true, priority: 'low' } : undefined,
+				);
 				if (generation !== requestGenerationRef.current) return;
 				if (batch == null) {
-					if (batch === null) timelineTelemetry?.failure();
-					if (isTimelineDisabledErrorCode(lastFetchErrorCodeRef.current)) {
-						const deniedCode = lastFetchErrorCodeRef.current!;
-						clearPrefetchedOlder();
-						stagedGapPageRef.current = null;
-						hydratedCeilingIdRef.current = null;
-						hydratedIdsRef.current = null;
-						headCursorIdRef.current = null;
-						pendingReleaseAfterCatchUpRef.current = null;
-						retryCursor.current = null;
-						setHasCatchUpGapSync(false);
-						setItemsSync([]);
-						setQueueSync([]);
-						setCanFetchOlderSync(false);
-						setCanFetchNewerSync(false);
-						setError(true);
-						configRef.current.onFeedDenied?.(deniedCode);
+					if (lastFetchAbortedRef.current) return;
+					timelineTelemetry?.failure();
+					const errStatus = lastFetchErrorStatusRef.current;
+					const errCode = lastFetchErrorCodeRef.current;
+					if (evictOnDefinitiveAccessFailure(errStatus, errCode)) {
 						return;
 					}
-					if (catchUp) {
-						pendingReleaseAfterCatchUpRef.current = null;
-						retryCursor.current = { sinceId: start };
-						setHasCatchUpGapSync(true);
+					if (!isDirectional) {
+						if (catchUp) {
+							pendingReleaseAfterCatchUpRef.current = null;
+							retryCursor.current = { sinceId: start };
+							setHasCatchUpGapSync(true);
+						}
+						setSyncErrorSync(classifyApiSyncError(errStatus, errCode));
 					} else {
 						setAutoFetchNewerPaused(true);
+						setFetchNewerErrorSync(classifyApiSyncError(errStatus, errCode));
 					}
 					return;
 				}
@@ -1464,13 +1575,18 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				// Once the queue is full, also fetch the latest window so older notes remain pageable.
 				sinceId = page * limit >= MAX_QUEUE_ITEMS ? undefined : next;
 			}
-			timelineTelemetry?.success();
 			let pendingRelease: { trim: boolean } | null = null;
-			if (catchUp) {
-				pendingRelease = pendingReleaseAfterCatchUpRef.current;
-				pendingReleaseAfterCatchUpRef.current = null;
-				retryCursor.current = null;
-				setHasCatchUpGapSync(false);
+			timelineTelemetry?.success();
+			if (!isDirectional) {
+				setSyncErrorSync(null);
+				if (catchUp) {
+					pendingRelease = pendingReleaseAfterCatchUpRef.current;
+					pendingReleaseAfterCatchUpRef.current = null;
+					retryCursor.current = null;
+					setHasCatchUpGapSync(false);
+				}
+			} else {
+				setFetchNewerErrorSync(null);
 			}
 			const bridgedFromVisibleHead = Boolean(options.fromVisible)
 				&& (visibleStart == null || start == null || start <= visibleStart);
@@ -1486,7 +1602,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				if ((bridgedFromVisibleHead || !catchUp) && orderRef.current === 'newest') {
 					headCursorIdRef.current = null;
 				}
-				setAutoFetchNewerPaused(false);
+				if (isDirectional) {
+					setAutoFetchNewerPaused(false);
+				}
 				setCanFetchNewerSync(getHasTrimmedHead());
 				return;
 			}
@@ -1523,7 +1641,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			}
 
 			const advanced = cfg.offsetMode || start == null ? itemsRef.current.length > offset : processed.some(item => item.id > start);
-			setAutoFetchNewerPaused(!advanced);
+			setAutoFetchNewerPaused(isDirectional && !advanced);
 			if (catchUp) {
 				setCanFetchNewerSync(getHasTrimmedHead());
 			} else if (cfg.canFetchDetection === 'limit') {
@@ -1551,8 +1669,11 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		pushItems,
 		runFetch,
 		setCanFetchNewerSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
 		setFetchingNewerSync,
 		setHasCatchUpGapSync,
+		setSyncErrorSync,
 		timelineTelemetry,
 		unshiftItems,
 	]);
@@ -1571,7 +1692,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 	const hydrateFromSnapshot = useCallback((
 		notes: T[],
-		options: { canFetchOlder: boolean; rawOldestCursor: string | null },
+		options: { canFetchOlder: boolean; rawOldestCursor: string | null; syncError?: ApiSyncErrorKind | null },
 	) => {
 		const earlyLive = [...itemsRef.current, ...aheadQueueRef.current];
 		clearPrefetchedOlder();
@@ -1605,6 +1726,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setQueueSync([]);
 		setCanFetchOlderSync(options.canFetchOlder && !configRef.current.noPaging);
 		setCanFetchNewerSync(false);
+		setSyncErrorSync(options.syncError ?? null);
+		setFetchOlderErrorSync(null);
+		setFetchNewerErrorSync(null);
+		if (options.syncError != null) timelineTelemetry?.fallback();
 		setError(false);
 		setFetchingSync(false);
 		settledReloadKeyRef.current = configRef.current.reloadKey ?? configRef.current.endpoint;
@@ -1613,15 +1738,20 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		clearPrefetchedOlder,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
 		setFetchingNewerSync,
 		setFetchingOlderSync,
 		setFetchingSync,
 		setItemsSync,
 		setQueueSync,
+		setSyncErrorSync,
+		timelineTelemetry,
 	]);
 
 	const catchUpFromSnapshot = useCallback(async (options: {
 		atTopAtCommit: () => boolean;
+		silent?: boolean;
 		onAuthError?: (status: 401 | 403) => void;
 		onFeedDenied?: (code: string) => void;
 		onReconciled?: (items: T[], canFetchOlder: boolean, rawOldestCursor: string | null) => void;
@@ -1636,34 +1766,29 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const parentSignal = requestControllerRef.current?.signal;
 		const onParentAbort = () => controller.abort();
 		parentSignal?.addEventListener('abort', onParentAbort, { once: true });
-		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal) => pakkiApi<T[]>(ep, p, sig));
+		const fetcher = cfg.fetcher ?? ((ep: string, p: Record<string, unknown>, sig?: AbortSignal, reqOpts?: PakkiPaginatorRequestOptions) => pakkiApi<T[]>(ep, p, sig, undefined, reqOpts));
 		const params: Record<string, unknown> = {
 			...buildBaseParams(),
 			...(cfg.getTransientRequestParams?.('reload') ?? {}),
 			limit: TIMELINE_SNAPSHOT_CATCHUP_LIMIT,
 			allowPartial: false,
 		};
-		setFetchingNewerSync(true);
+		if (!options.silent) {
+			setFetchingNewerSync(true);
+		}
 		let rawItems: T[];
 		try {
-			rawItems = await fetcher(cfg.endpoint, params, controller.signal);
+			rawItems = options.silent
+				? await fetcher(cfg.endpoint, params, controller.signal, { silent: true, priority: 'low' })
+				: await fetcher(cfg.endpoint, params, controller.signal);
 		} catch (err) {
 			parentSignal?.removeEventListener('abort', onParentAbort);
 			if (generation !== requestGenerationRef.current || catchUpSeq !== catchUpSeqRef.current) return false;
 			setFetchingNewerSync(false);
-			const status = err && typeof err === 'object'
-				? ('status' in err && typeof err.status === 'number'
-					? err.status
-					: ('httpStatus' in err && typeof err.httpStatus === 'number' ? err.httpStatus : undefined))
-				: undefined;
-			const code = err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
-				? err.code
-				: undefined;
+			if (isCallerAbortError(err, controller.signal)) return false;
+			timelineTelemetry?.failure();
+			const { httpStatus: status, errorCode: code } = extractApiErrorStatusAndCode(err);
 			const isDisabled = isTimelineDisabledErrorCode(code);
-			if (!isTimelineAbort(err, controller.signal)) {
-				timelineTelemetry?.failure();
-				if (!isDisabled && status !== 401 && status !== 403) timelineTelemetry?.fallback();
-			}
 			if (isDisabled || status === 401 || status === 403) {
 				stagedGapPageRef.current = null;
 				hydratedCeilingIdRef.current = null;
@@ -1674,6 +1799,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				setItemsSync([]);
 				setQueueSync([]);
 				setCanFetchOlderSync(false);
+				setSyncErrorSync(null);
+				setFetchOlderErrorSync(null);
+				setFetchNewerErrorSync(null);
 				setError(true);
 				if (isDisabled) {
 					if (options.onFeedDenied) options.onFeedDenied(code);
@@ -1681,6 +1809,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				} else {
 					options.onAuthError?.(status as 401 | 403);
 				}
+			} else {
+				timelineTelemetry?.fallback();
+				setSyncErrorSync(classifyApiSyncError(status, code));
 			}
 			return false;
 		}
@@ -1729,15 +1860,18 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			autoFetchOlderPausedRef.current = false;
 			setAutoFetchOlderPaused(false);
 			setAutoFetchNewerPaused(false);
+			setFetchOlderErrorSync(null);
+			setFetchNewerErrorSync(null);
 		}
 		if (reconciled.rawOldestCursor && reconciled.stagedGapPage == null) {
 			rawOldestCursorRef.current = reconciled.rawOldestCursor;
 		}
 		setHasCatchUpGapSync(reconciled.stagedGapPage != null);
 		setCanFetchOlderSync(reconciled.canFetchOlder && !cfg.noPaging);
+		timelineTelemetry?.success();
+		setSyncErrorSync(null);
 		setError(false);
 		setFetchingNewerSync(false);
-		timelineTelemetry?.success();
 		const snapshotTarget = reconciled.stagedGapPage ?? reconciled.snapshotWindow ?? {
 			items: reconciled.items,
 			canFetchOlder: reconciled.canFetchOlder,
@@ -1750,12 +1884,15 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		clearPrefetchedOlder,
 		processFetchedItems,
 		setCanFetchOlderSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
 		setFetchingNewerSync,
 		setFetchingOlderSync,
 		setFetchingSync,
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		setSyncErrorSync,
 		timelineTelemetry,
 	]);
 
@@ -2084,6 +2221,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				setCanFetchOlderSync(seed.canFetchOlder && !configRef.current.noPaging);
 			}
 			setCanFetchNewerSync(false);
+			setSyncErrorSync(null);
+			setFetchOlderErrorSync(null);
+			setFetchNewerErrorSync(null);
 			setError(false);
 			setFetchingSync(false);
 			settledSeedKeyRef.current = seed.key;
@@ -2140,6 +2280,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 						resumed.current = true;
 					}
 					setResumedFromHistory(true);
+					setSyncErrorSync(null);
+					setFetchOlderErrorSync(null);
+					setFetchNewerErrorSync(null);
 					setError(false);
 					setFetchingSync(false);
 					return;
@@ -2165,12 +2308,15 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		searchQuery,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
+		setFetchNewerErrorSync,
+		setFetchOlderErrorSync,
 		setFetchingNewerSync,
 		setFetchingOlderSync,
 		setFetchingSync,
 		setHasCatchUpGapSync,
 		setItemsSync,
 		setQueueSync,
+		setSyncErrorSync,
 	]);
 
 	useEffect(() => () => {
@@ -2203,7 +2349,11 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		getItems,
 		getAheadQueueItems,
 		error,
+		syncError,
+		fetchOlderError,
+		fetchNewerError,
 		timelineTelemetry,
+		getSyncError,
 		canFetchOlder,
 		canFetchNewer,
 		order,

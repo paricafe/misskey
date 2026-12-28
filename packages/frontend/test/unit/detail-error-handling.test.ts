@@ -193,4 +193,210 @@ describe('Classic detail pages error & redirect handling', () => {
 		expect(rendered.queryByTestId('note-detail')).toBeNull();
 		expect(rendered.getByTestId('note-error')).toBeTruthy();
 	});
+
+	test('note.vue surfaces sync error banner over cached note on 5xx without cascading requests and recovers on retry', async () => {
+		const cached = makeNote('cached-502-note');
+		(cached as Misskey.entities.Note & { clippedCount?: number }).clippedCount = 2;
+		mocks.cachedNote = cached;
+		mocks.api.mockRejectedValueOnce({ code: 'PROXY_GATEWAY_ERROR', httpStatus: 502 });
+
+		const rendered = render(NotePage, {
+			props: { noteId: 'cached-502-note' },
+			global: {
+				stubs: {
+					PageWithHeader: { template: '<div><slot/></div>' },
+					MkNoteDetailed: {
+						props: ['contextState', 'note'],
+						template: '<div data-testid="note-detail" :data-context-state="contextState">{{ note.text }}</div>',
+					},
+					MkNotesTimeline: true,
+					MkRemoteCaution: true,
+					MkClipPreview: true,
+					MkError: { template: '<div data-testid="note-error">error</div>' },
+					MkLoading: true,
+				},
+			},
+		});
+
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+
+		expect(mocks.api).toHaveBeenCalledTimes(1);
+		expect(mocks.api).toHaveBeenCalledWith('notes/detail', { noteId: 'cached-502-note' });
+		const banner = rendered.getByTestId('mk-sync-error-banner');
+		expect(banner.getAttribute('role')).toBe('alert');
+		expect(banner.getAttribute('data-sync-error')).toBe('server');
+		expect(rendered.getByTestId('note-detail').getAttribute('data-context-state')).toBe('error');
+		expect(rendered.getByTestId('note-detail').textContent).toContain('cached body');
+		expect(rendered.queryByTestId('note-error')).toBeNull();
+
+		const freshNote = { ...cached, text: 'fresh server body' };
+		mocks.api.mockResolvedValueOnce({
+			note: freshNote,
+			conversation: [],
+			children: [],
+			childrenPreviews: {},
+			hasChildrenNoteIds: [],
+			clips: [],
+		});
+
+		const retryButton = banner.querySelector('button');
+		expect(retryButton).toBeTruthy();
+		retryButton!.click();
+
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+
+		expect(rendered.queryByTestId('mk-sync-error-banner')).toBeNull();
+		expect(rendered.getByTestId('note-detail').getAttribute('data-context-state')).toBe('ready');
+		expect(rendered.getByTestId('note-detail').textContent).toContain('fresh server body');
+	});
+
+	test('user/index.vue surfaces sync error banner over cached user on 5xx, clears on retry, and honors normalized httpStatus 404', async () => {
+		setCachedUserDetailed(makeUser('cachedalice'));
+		mocks.api.mockRejectedValueOnce({ code: 'INTERNAL_ERROR', httpStatus: 503 });
+
+		const rendered = render(UserIndex, {
+			props: { acct: 'cachedalice', page: 'home' },
+			global: {
+				stubs: {
+					PageWithHeader: { template: '<div><slot/></div>' },
+					XHome: {
+						props: ['user'],
+						template: '<div data-testid="user-home">{{ user.name }}</div>',
+					},
+					MkError: { template: '<div data-testid="user-error">error</div>' },
+					MkLoading: true,
+				},
+			},
+		});
+
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+
+		const banner = rendered.getByTestId('mk-sync-error-banner');
+		expect(banner.getAttribute('role')).toBe('alert');
+		expect(banner.getAttribute('data-sync-error')).toBe('server');
+		expect(rendered.getByTestId('user-home').textContent).toContain('cachedalice');
+
+		const updatedUser = { ...makeUser('cachedalice'), name: 'Alice Fresh' };
+		mocks.api.mockResolvedValueOnce({
+			user: updatedUser,
+			notes: [],
+			mediaNotes: null,
+		});
+
+		const retryButton = banner.querySelector('button');
+		expect(retryButton).toBeTruthy();
+		retryButton!.click();
+
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+
+		expect(rendered.queryByTestId('mk-sync-error-banner')).toBeNull();
+		expect(rendered.getByTestId('user-home').textContent).toContain('Alice Fresh');
+
+		rendered.unmount();
+		mocks.api.mockReset();
+		setCachedUserDetailed(makeUser('gone404'));
+		mocks.api.mockRejectedValueOnce({ code: 'HTTP_404', httpStatus: 404 });
+
+		const second = render(UserIndex, {
+			props: { acct: 'gone404', page: 'home' },
+			global: {
+				stubs: {
+					PageWithHeader: { template: '<div><slot/></div>' },
+					XHome: { template: '<div data-testid="user-home">home</div>' },
+					MkError: { template: '<div data-testid="user-error">error</div>' },
+					MkLoading: true,
+				},
+			},
+		});
+
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+
+		expect(second.queryByTestId('user-home')).toBeNull();
+		expect(second.queryByTestId('mk-sync-error-banner')).toBeNull();
+		expect(second.getByTestId('user-error')).toBeTruthy();
+		expect(getCachedUserDetailed('gone404', null)).toBeNull();
+	});
+
+	test('note.vue and user/index.vue do not resurrect restricted cached data on retry 5xx after 403 or 404', async () => {
+		mocks.cachedNote = makeNote('forbidden-retry-note');
+		mocks.api
+			.mockRejectedValueOnce({ code: 'HTTP_403', httpStatus: 403 })
+			.mockRejectedValueOnce({ code: 'PROXY_GATEWAY_ERROR', httpStatus: 502 });
+
+		const noteView = render(NotePage, {
+			props: { noteId: 'forbidden-retry-note' },
+			global: {
+				stubs: {
+					PageWithHeader: { template: '<div><slot/></div>' },
+					MkNoteDetailed: { template: '<div data-testid="note-detail">detail</div>' },
+					MkNotesTimeline: true,
+					MkRemoteCaution: true,
+					MkButton: true,
+					MkClipPreview: true,
+					MkError: {
+						emits: ['retry'],
+						template: '<button data-testid="note-error-retry" @click="$emit(\'retry\')">retry</button>',
+					},
+					MkLoading: true,
+				},
+			},
+		});
+
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+		expect(noteView.queryByTestId('note-detail')).toBeNull();
+
+		noteView.getByTestId('note-error-retry').click();
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+		expect(noteView.queryByTestId('note-detail')).toBeNull();
+		expect(noteView.getByTestId('note-error-retry')).toBeTruthy();
+		noteView.unmount();
+
+		mocks.api.mockReset();
+		setCachedUserDetailed(makeUser('blockedretry'));
+		mocks.api
+			.mockRejectedValueOnce({ code: 'HTTP_403', httpStatus: 403 })
+			.mockRejectedValueOnce({ code: 'PROXY_GATEWAY_ERROR', httpStatus: 502 });
+
+		const userView = render(UserIndex, {
+			props: { acct: 'blockedretry', page: 'home' },
+			global: {
+				stubs: {
+					PageWithHeader: { template: '<div><slot/></div>' },
+					XHome: { template: '<div data-testid="user-home">home</div>' },
+					MkError: {
+						emits: ['retry'],
+						template: '<button data-testid="user-error-retry" @click="$emit(\'retry\')">retry</button>',
+					},
+					MkLoading: true,
+				},
+			},
+		});
+
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+		expect(userView.queryByTestId('user-home')).toBeNull();
+
+		setCachedUserDetailed(makeUser('blockedretry'));
+		userView.getByTestId('user-error-retry').click();
+		await Promise.resolve();
+		await Promise.resolve();
+		await nextTick();
+		expect(userView.queryByTestId('user-home')).toBeNull();
+		expect(userView.getByTestId('user-error-retry')).toBeTruthy();
+	});
 });

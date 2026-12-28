@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" ref="outerEl" :refresher="() => reload()">
+<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" ref="outerEl" :refresher="() => refreshNotifications()">
 	<MkLoading v-if="paginator.fetching.value"/>
 
 	<MkError v-else-if="paginator.error.value" @retry="reload()"/>
@@ -14,6 +14,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<div v-else ref="rootEl" :class="$style.root">
+		<div v-if="paginator.syncError.value" :class="$style.syncError">
+			<MkSyncErrorBanner
+				:kind="paginator.syncError.value"
+				:retrying="paginator.refreshing.value || paginator.fetchingNewer.value"
+				@retry="retryNotificationsSync()"
+			/>
+		</div>
 		<MkVirtualList v-slot="{ item: notification, index: i }" :items="virtualItems" :estimatedHeight="120" :animate="prefer.s.animation" :class="$style.notifications">
 			<div :class="$style.item">
 				<div v-if="rowSeparators[i]" :class="$style.date">
@@ -26,8 +33,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</MkVirtualList>
 		<div :class="$style.tail">
+			<div v-if="paginator.fetchOlderError.value" :class="$style.syncError">
+				<MkSyncErrorBanner
+					:kind="paginator.fetchOlderError.value"
+					:showRetry="false"
+				/>
+			</div>
 			<div
-				v-if="hasAuthoritativeSync && prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
+				v-if="hasAuthoritativeSync && prefer.s.enableInfiniteScroll && paginator.syncError.value == null && paginator.fetchOlderError.value == null && paginator.canFetchOlder.value && !paginator.fetchingOlder.value && !paginator.fetchOlderFailed.value"
 				v-appear="paginator.fetchOlder"
 				aria-hidden="true"
 				:class="$style.sentinel"
@@ -59,6 +72,7 @@ import { createBoundedIncomingBuffer } from '@@/js/bounded-incoming-buffer.js';
 import { getScrollContainer, scrollToTop } from '@@/js/scroll.js';
 import XNotification from '@/components/MkNotification.vue';
 import MkNote from '@/components/MkNote.vue';
+import MkSyncErrorBanner from '@/components/MkSyncErrorBanner.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import { DI } from '@/di.js';
 import { $i } from '@/i.js';
@@ -128,6 +142,13 @@ function isTimelineActivelyVisible(): boolean {
 	return isElementChainVisible(el);
 }
 
+function purgeCurrentNotificationSnapshots(): void {
+	const accountId = activeSnapshotScope?.accountId ?? $i?.id ?? null;
+	if (accountId) {
+		void purgeAccountTimelineSnapshots(host, accountId);
+	}
+}
+
 const paginator = currentGroupedFlag ? markRaw(new Paginator('i/notifications-grouped', {
 	limit: 20,
 	computedParams: computed(() => ({
@@ -136,6 +157,7 @@ const paginator = currentGroupedFlag ? markRaw(new Paginator('i/notifications-gr
 		markAsRead: props.deferBoot ? false : undefined,
 	})),
 	useShallowRef: true,
+	onAuthError: purgeCurrentNotificationSnapshots,
 })) : markRaw(new Paginator('i/notifications', {
 	limit: 20,
 	computedParams: computed(() => ({
@@ -144,6 +166,7 @@ const paginator = currentGroupedFlag ? markRaw(new Paginator('i/notifications-gr
 		markAsRead: props.deferBoot ? false : undefined,
 	})),
 	useShallowRef: true,
+	onAuthError: purgeCurrentNotificationSnapshots,
 }));
 
 if (props.deferBoot && activeSnapshotScope != null) {
@@ -254,9 +277,12 @@ if (!store.s.realtimeMode) {
 			return;
 		}
 		await paginator.fetchNewer({
+			silent: paginator.syncError.value != null,
 			toQueue: () => !isTop(),
 		});
-		persistWidgetSnapshot();
+		if (!paginator.error.value && paginator.syncError.value == null) {
+			persistWidgetSnapshot();
+		}
 	}, POLLING_INTERVAL, {
 		immediate: false,
 		afterMounted: true,
@@ -290,7 +316,7 @@ function catchUpNotifications() {
 		toQueue: () => !isTop(),
 		trim: isTop(),
 	}).then(() => {
-		if (!isUnmounted && !paginator.error.value) {
+		if (!isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
 			persistWidgetSnapshot();
 		}
 	});
@@ -331,6 +357,8 @@ watch(rootEl, (el) => {
 const visibility = useDocumentVisibility();
 let isPausingUpdate = false;
 let hasNotificationOverflowGap = false;
+let pendingRecoveryWhileHidden = false;
+let deferredSyncPromise: Promise<void> | null = null;
 
 const pendingNotifications = createBoundedIncomingBuffer<Misskey.entities.Notification>({ maxItems: 100 });
 let notificationFrame: number | null = null;
@@ -353,9 +381,15 @@ watch(visibility, () => {
 	} else {
 		flushNotifications();
 		isPausingUpdate = false;
+		const allowHiddenRecovery = pendingRecoveryWhileHidden;
+		pendingRecoveryWhileHidden = false;
 		if (isTop()) {
+			const hadOverflowGap = hasNotificationOverflowGap;
 			releaseQueue();
-		} else if (hasNotificationOverflowGap) {
+			if (allowHiddenRecovery && !hadOverflowGap) {
+				catchUpNotifications();
+			}
+		} else if ((hasNotificationOverflowGap && paginator.syncError.value == null) || allowHiddenRecovery) {
 			hasNotificationOverflowGap = false;
 			catchUpNotifications();
 		}
@@ -431,6 +465,34 @@ function clearResizeVisibilityWait() {
 	}
 }
 
+function refreshNotifications() {
+	if (!hasAuthoritativeSync.value) {
+		return performDeferredInitialSync({ silent: false });
+	}
+	if (paginator.items.value.length > 0 && !paginator.error.value) {
+		const syncScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
+		activeSnapshotScope = syncScope;
+		return paginator.softReload({
+			preserveLiveItems: true,
+			onAuthError: () => {
+				if (syncScope) {
+					void purgeAccountTimelineSnapshots(host, syncScope.accountId);
+				}
+			},
+		}).then((ok) => {
+			if (ok && !isUnmounted && !paginator.error.value) {
+				persistWidgetSnapshot();
+				acknowledgeVisibleNotifications({ syncServer: true });
+			}
+		});
+	}
+	return reload();
+}
+
+function retryNotificationsSync() {
+	void refreshNotifications();
+}
+
 function reload() {
 	detachBootSettled?.();
 	detachBootSettled = null;
@@ -449,35 +511,43 @@ function reload() {
 	});
 }
 
-async function performDeferredInitialSync() {
-	if (isUnmounted || isDeactivated) return;
-	const syncScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
-	activeSnapshotScope = syncScope;
-	if (paginator.items.value.length > 0) {
-		const ok = await paginator.softReload({
-			silent: true,
-			preserveLiveItems: true,
-			onAuthError: () => {
-				paginator.clear?.();
-				paginator.error.value = true;
-				if (syncScope) {
-					void purgeAccountTimelineSnapshots(host, syncScope.accountId);
-				}
-			},
-		});
-		if (ok && !isUnmounted && !isDeactivated && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
+function performDeferredInitialSync(options?: { silent?: boolean }): Promise<void> {
+	if (isUnmounted || isDeactivated) return Promise.resolve();
+	if (deferredSyncPromise != null) return deferredSyncPromise;
+	const silent = options?.silent ?? true;
+	const run = (async () => {
+		const syncScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
+		activeSnapshotScope = syncScope;
+		if (paginator.items.value.length > 0) {
+			const ok = await paginator.softReload({
+				silent,
+				preserveLiveItems: true,
+				onAuthError: () => {
+					if (syncScope) {
+						void purgeAccountTimelineSnapshots(host, syncScope.accountId);
+					}
+				},
+			});
+			if (ok && !isUnmounted && !isDeactivated && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
+				hasAuthoritativeSync.value = true;
+				persistWidgetSnapshot();
+				acknowledgeVisibleNotifications({ syncServer: true });
+			}
+			return;
+		}
+		await paginator.init({ silent, preserveLiveItems: true });
+		if (!isUnmounted && !isDeactivated && !paginator.error.value && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
 			hasAuthoritativeSync.value = true;
 			persistWidgetSnapshot();
 			acknowledgeVisibleNotifications({ syncServer: true });
 		}
-		return;
-	}
-	await paginator.init({ silent: true, preserveLiveItems: true });
-	if (!isUnmounted && !isDeactivated && !paginator.error.value && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
-		hasAuthoritativeSync.value = true;
-		persistWidgetSnapshot();
-		acknowledgeVisibleNotifications({ syncServer: true });
-	}
+	})().finally(() => {
+		if (deferredSyncPromise === run) {
+			deferredSyncPromise = null;
+		}
+	});
+	deferredSyncPromise = run;
+	return run;
 }
 
 function onResizeCheckDeferredBoot() {
@@ -553,12 +623,17 @@ onMounted(() => {
 		const onConnected = () => {
 			if (!wasDisconnected) return;
 			wasDisconnected = false;
+			if (window.document.visibilityState !== 'visible') {
+				pendingRecoveryWhileHidden = true;
+				return;
+			}
+			pendingRecoveryWhileHidden = false;
 			catchUpNotifications();
 		};
 		const onVisibilityChange = () => {
 			if (window.document.visibilityState === 'hidden') {
 				hiddenAt = Date.now();
-			} else if (hiddenAt > 0 && Date.now() - hiddenAt >= 30_000) {
+			} else if (!pendingRecoveryWhileHidden && hiddenAt > 0 && Date.now() - hiddenAt >= 30_000 && paginator.syncError.value == null) {
 				hiddenAt = 0;
 				hasNotificationOverflowGap = false;
 				catchUpNotifications();
@@ -566,17 +641,42 @@ onMounted(() => {
 				hiddenAt = 0;
 			}
 		};
+		const onOnline = () => {
+			if (paginator.syncError.value == null) return;
+			if (window.document.visibilityState !== 'visible') {
+				pendingRecoveryWhileHidden = true;
+				return;
+			}
+			pendingRecoveryWhileHidden = false;
+			catchUpNotifications();
+		};
 		if (typeof stream.on === 'function') {
 			stream.on('_disconnected_', onDisconnected);
 			stream.on('_connected_', onConnected);
 		}
 		window.document.addEventListener('visibilitychange', onVisibilityChange);
+		window.addEventListener('online', onOnline);
 		detachStreamRecovery = () => {
 			if (typeof stream.off === 'function') {
 				stream.off('_disconnected_', onDisconnected);
 				stream.off('_connected_', onConnected);
 			}
 			window.document.removeEventListener('visibilitychange', onVisibilityChange);
+			window.removeEventListener('online', onOnline);
+		};
+	} else {
+		const onOnline = () => {
+			if (paginator.syncError.value == null) return;
+			if (window.document.visibilityState !== 'visible') {
+				pendingRecoveryWhileHidden = true;
+				return;
+			}
+			pendingRecoveryWhileHidden = false;
+			catchUpNotifications();
+		};
+		window.addEventListener('online', onOnline);
+		detachStreamRecovery = () => {
+			window.removeEventListener('online', onOnline);
 		};
 	}
 });
@@ -592,7 +692,7 @@ onActivated(() => {
 		|| $i?.hasUnreadNotification
 		|| ($i?.unreadNotificationsCount ?? 0) > 0,
 	);
-	if (needsSync && !paginator.fetching.value && !paginator.refreshing.value) {
+	if (needsSync && !paginator.fetching.value && !paginator.refreshing.value && paginator.syncError.value == null) {
 		hasNotificationOverflowGap = false;
 		if (!hasAuthoritativeSync.value) {
 			if (!bootWaitPending && !waitingVisibleOnResize) {
@@ -647,6 +747,12 @@ defineExpose({
 <style lang="scss" module>
 .root {
 	overflow-anchor: none;
+}
+
+.syncError {
+	padding: 8px 12px;
+	background: var(--MI_THEME-panel);
+	border-bottom: solid 0.5px var(--MI_THEME-divider);
 }
 
 .notifications {

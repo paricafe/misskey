@@ -6,6 +6,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { host as localHost } from '@@/js/config.js';
+import {
+	classifyApiSyncError,
+	extractApiErrorStatusAndCode,
+	isCallerAbortError,
+	isMissingApiEndpointError,
+} from '@@/js/network.js';
+import type { ApiSyncErrorKind } from '@@/js/network.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { fetchPakkiUserDetailWithIntent } from '../../core/pakki-warmup.js';
 import { findPakkiUserByAcct, getPakkiTimelineCacheVersion, ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
@@ -15,10 +22,11 @@ import { normalizeAsciiHost } from '../../mfm/instance-info.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { getPakkiSavedScrollAnchorId } from '../../runtime/router.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
-import { cx, h } from '../../shell/h.js';
+import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiSyncErrorBanner } from '../../ui/PakkiSyncErrorBanner.js';
 import { usePakkiProfileArrival } from '../../ui/pakki-profile-motion.js';
 import { historyKey } from '../../ui/pakki-profile-origin.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
@@ -122,33 +130,39 @@ export function resolvePakkiUserTab(rawPage?: string | null): PakkiUserTabKey {
 }
 
 export function isMissingUserError(err: unknown): boolean {
+	if (isMissingApiEndpointError(err)) return false;
 	if (err instanceof Error && /\b404\b/.test(err.message)) {
 		return true;
 	}
 	if (!err || typeof err !== 'object') return false;
 	const candidate = err as {
 		id?: unknown;
-		code?: unknown;
-		status?: unknown;
-		statusCode?: unknown;
-		httpStatusCode?: unknown;
-		info?: { id?: unknown; code?: unknown };
+		info?: { id?: unknown };
 	};
 	const id = typeof candidate.id === 'string'
 		? candidate.id
 		: typeof candidate.info?.id === 'string'
 			? candidate.info.id
 			: null;
-	const code = typeof candidate.code === 'string'
-		? candidate.code
-		: typeof candidate.info?.code === 'string'
-			? candidate.info.code
-			: null;
+	const { httpStatus, errorCode } = extractApiErrorStatusAndCode(err);
 
-	if (code === 'NO_SUCH_USER') return true;
+	if (errorCode === 'NO_SUCH_USER') return true;
 	if (id && NO_SUCH_USER_ERROR_IDS.has(id)) return true;
-	if (candidate.status === 404 || candidate.statusCode === 404 || candidate.httpStatusCode === 404) return true;
+	if (httpStatus === 404) return true;
 	return false;
+}
+
+function isDefinitivePakkiUserAccessError(err: unknown): boolean {
+	if (isMissingApiEndpointError(err)) return false;
+	if (isMissingUserError(err)) return true;
+	const { httpStatus, errorCode } = extractApiErrorStatusAndCode(err);
+	if (httpStatus === 401 || httpStatus === 403) return true;
+	return errorCode === 'ACCESS_DENIED'
+		|| errorCode === 'PERMISSION_DENIED'
+		|| errorCode === 'AUTHENTICATION_FAILED'
+		|| errorCode === 'CREDENTIAL_REQUIRED'
+		|| errorCode === 'YOUR_ACCOUNT_SUSPENDED'
+		|| errorCode === 'YOUR_ACCOUNT_DELETED';
 }
 
 export function usePakkiUserLoader(
@@ -202,6 +216,13 @@ export function usePakkiUserLoader(
 	const [seededNotes, setSeededNotes] = useState<{ userId: string; notes: Misskey.entities.Note[] } | null>(null);
 	const [loading, setLoading] = useState<boolean>(() => Boolean(parsedAcct.username) && initialContextUser == null);
 	const [errorKind, setErrorKind] = useState<PakkiUserLoadErrorKind>(() => (parsedAcct.username ? null : 'notFound'));
+	const [syncError, setSyncError] = useState<ApiSyncErrorKind | null>(null);
+	const [retryingSync, setRetryingSync] = useState(false);
+	const retryingSyncRef = useRef(false);
+	retryingSyncRef.current = retryingSync;
+	const [cacheBlockedKey, setCacheBlockedKey] = useState<string | null>(null);
+	const cacheBlockedKeyRef = useRef<string | null>(null);
+	const currentAcctKeyMemo = `${parsedAcct.username.toLowerCase()}@${(normalizedHost ?? '').toLowerCase()}`;
 
 	const userRef = useRef(user);
 	userRef.current = user;
@@ -226,16 +247,26 @@ export function usePakkiUserLoader(
 	}, [initialContextUser]);
 
 	const fetchUser = useCallback(async (opts?: { preserveExisting?: boolean; bypassIntentCache?: boolean }): Promise<void> => {
+		if (opts?.bypassIntentCache && retryingSyncRef.current) return;
 		const gen = ++requestGenRef.current;
 		if (!parsedAcct.username) {
 			setUserState(null);
 			setLoading(false);
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
+			setSyncError(null);
 			setErrorKind('notFound');
 			return;
 		}
+		const currentAcctKey = `${parsedAcct.username.toLowerCase()}@${(normalizedHost ?? '').toLowerCase()}`;
+		if (cacheBlockedKeyRef.current !== null && cacheBlockedKeyRef.current !== currentAcctKey) {
+			cacheBlockedKeyRef.current = null;
+			setCacheBlockedKey(null);
+		}
+		const isCacheBlocked = cacheBlockedKeyRef.current === currentAcctKey;
 
-		let hydrated = opts?.preserveExisting ? userRef.current : null;
-		if (!hydrated) {
+		let hydrated = !isCacheBlocked && opts?.preserveExisting ? userRef.current : null;
+		if (!hydrated && !isCacheBlocked) {
 			hydrated = resolveMatchingContextUser();
 		}
 
@@ -246,8 +277,19 @@ export function usePakkiUserLoader(
 			}
 			setUserState(hydrated);
 			setLoading(false);
+			if (opts?.bypassIntentCache) {
+				retryingSyncRef.current = true;
+				setRetryingSync(true);
+			} else {
+				setSyncError(null);
+				retryingSyncRef.current = false;
+				setRetryingSync(false);
+			}
 		} else {
 			setUserState(null);
+			setSyncError(null);
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
 			setLoading(true);
 		}
 		setErrorKind(null);
@@ -280,13 +322,26 @@ export function usePakkiUserLoader(
 			if (fetchedNotes?.length) {
 				ingestPakkiNotes(fetchedNotes);
 			}
+			if (cacheBlockedKeyRef.current === currentAcctKey) {
+				cacheBlockedKeyRef.current = null;
+				setCacheBlockedKey(null);
+			}
 			setSeededNotes(fetchedNotes != null ? { userId: res.id, notes: fetchedNotes } : null);
 			setUserState(res);
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
+			setSyncError(null);
 			setLoading(false);
 			setErrorKind(null);
 			onUserFetchedRef.current?.(res);
 		} catch (err) {
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
+			if (isCallerAbortError(err)) {
+				setLoading(false);
+				return;
+			}
 			const isLocal = normalizedHost == null;
 			if (hydrated == null && isMissingUserError(err) && isLocal && parsedAcct.username.toLowerCase().startsWith('ch_')) {
 				const channel = await pakkiApi<Misskey.entities.Channel>('channels/show', {
@@ -294,14 +349,26 @@ export function usePakkiUserLoader(
 				}).catch(() => null);
 				if (!mountedRef.current || gen !== requestGenRef.current) return;
 				if (channel != null && bridge?.actions.navigate) {
+					setSyncError(null);
 					bridge.actions.navigate(`/channels/${channel.id}`, { mode: 'replace' });
 					return;
 				}
 			}
 			setLoading(false);
-			if (hydrated != null) {
+			if (isDefinitivePakkiUserAccessError(err)) {
+				cacheBlockedKeyRef.current = currentAcctKey;
+				setCacheBlockedKey(currentAcctKey);
+				setSyncError(null);
+				setUserState(null);
+				setErrorKind(isMissingUserError(err) ? 'notFound' : 'error');
 				return;
 			}
+			if (hydrated != null) {
+				const { httpStatus, errorCode } = extractApiErrorStatusAndCode(err);
+				setSyncError(classifyApiSyncError(httpStatus, errorCode));
+				return;
+			}
+			setSyncError(null);
 			setErrorKind(isMissingUserError(err) ? 'notFound' : 'error');
 		}
 	}, [bridge, normalizedHost, parsedAcct.username, resolveMatchingContextUser]);
@@ -332,7 +399,7 @@ export function usePakkiUserLoader(
 	}, []);
 
 	const retry = useCallback(() => {
-		void fetchUser({ bypassIntentCache: true });
+		void fetchUser({ preserveExisting: userRef.current != null, bypassIntentCache: true });
 	}, [fetchUser]);
 
 	const refresh = useCallback(async () => {
@@ -347,6 +414,9 @@ export function usePakkiUserLoader(
 		patchUser,
 		loading,
 		errorKind,
+		syncError,
+		retryingSync,
+		cacheBlocked: Boolean(parsedAcct.username) && cacheBlockedKey === currentAcctKeyMemo,
 		retry,
 		refresh,
 	};
@@ -541,6 +611,9 @@ function PakkiUserPageInner({
 		patchUser: patchLoaderUser,
 		loading,
 		errorKind,
+		syncError,
+		retryingSync,
+		cacheBlocked,
 		retry,
 		refresh,
 	} = usePakkiUserLoader(acct, savedReturn?.user, {
@@ -759,13 +832,13 @@ function PakkiUserPageInner({
 		}
 	}, [snapshot?.fullPath]);
 
-	const { pageRef, arrival, hasOrigin } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && snapshot?.animation !== false, user?.id);
+	const { pageRef, arrival, hasOrigin } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && !cacheBlocked && snapshot?.animation !== false, user?.id);
 
 	const preview = useMemo(() => {
-		if (!loading) return null;
+		if (!loading || cacheBlocked) return null;
 		if (arrival) return arrival.user ?? { ...parsedAcct, name: arrival.name, avatarUrl: arrival.avatarUrl };
 		return findPakkiUserByAcct(canonicalAcct) ?? null;
-	}, [arrival, canonicalAcct, loading, parsedAcct]);
+	}, [arrival, cacheBlocked, canonicalAcct, loading, parsedAcct]);
 
 	const headerTabs = useMemo(() => (
 		user || preview
@@ -868,20 +941,32 @@ function PakkiUserPageInner({
 
 	const renderBody = () => {
 		if (user) {
-			return h(PakkiTabDeck<PakkiUserTabKey>, {
-				key: user.id,
-				kind: 'user',
-				selected: activeTab,
-				tabs: headerTabs,
-				tab: activeTab,
-				onTabChange: handleTabChange,
-				animation: snapshot?.animation ?? true,
-				enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
-				renderPane: (key, state) => {
-					const tab = resolvePakkiUserTab(key);
-					return h(PakkiUserPaneContext.Provider, { value: { ...state, tab, initialNotes, savedSession } }, renderTab(user, tab));
+			return h(Fragment, null,
+				syncError != null && h('div', {
+					className: cx('_spacer', styles.pageSpacer),
+					style: { paddingBottom: 0 },
 				},
-			});
+				h(PakkiSyncErrorBanner, {
+					kind: syncError,
+					retrying: retryingSync,
+					onRetry: retry,
+				}),
+				),
+				h(PakkiTabDeck<PakkiUserTabKey>, {
+					key: user.id,
+					kind: 'user',
+					selected: activeTab,
+					tabs: headerTabs,
+					tab: activeTab,
+					onTabChange: handleTabChange,
+					animation: snapshot?.animation ?? true,
+					enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+					renderPane: (key, state) => {
+						const tab = resolvePakkiUserTab(key);
+						return h(PakkiUserPaneContext.Provider, { value: { ...state, tab, initialNotes, savedSession } }, renderTab(user, tab));
+					},
+				}),
+			);
 		}
 
 		if (errorKind === 'notFound') {

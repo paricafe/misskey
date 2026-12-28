@@ -6,6 +6,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { host as configHost } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
+import {
+	classifyApiSyncError,
+	extractApiErrorStatusAndCode,
+	isCallerAbortError,
+	isMissingApiEndpointError,
+} from '@@/js/network.js';
+import type { ApiSyncErrorKind } from '@@/js/network.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { fetchPakkiNoteDetailWithIntent } from '../../core/pakki-warmup.js';
 import {
@@ -29,6 +36,7 @@ import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
+import { PakkiSyncErrorBanner } from '../../ui/PakkiSyncErrorBanner.js';
 import { getPakkiDiscussionPreview, usePakkiNoteMotion } from '../../ui/pakki-note-motion.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
@@ -103,6 +111,7 @@ function getApiErrorStatus(err: unknown): number | null {
 }
 
 function isMissingNoteError(err: unknown): boolean {
+	if (isMissingApiEndpointError(err)) return false;
 	if (err instanceof Error && /\b404\b/.test(err.message)) {
 		return true;
 	}
@@ -117,6 +126,7 @@ function isMissingNoteError(err: unknown): boolean {
 }
 
 function isDefinitiveNoteAccessError(err: unknown): boolean {
+	if (isMissingApiEndpointError(err)) return false;
 	if (isMissingNoteError(err)) return true;
 	const errId = getApiErrorId(err);
 	if (errId && (SIGNIN_REQUIRED_BY_AUTHOR_IDS.has(errId) || SIGNIN_REQUIRED_BY_SERVER_IDS.has(errId))) return true;
@@ -175,6 +185,10 @@ function PakkiNotePageInner({
 	const [showPrev, setShowPrev] = useState<'user' | 'channel' | false>(false);
 	const [showNext, setShowNext] = useState<'user' | 'channel' | false>(false);
 	const [errorKind, setErrorKind] = useState<NoteLoadErrorKind>(null);
+	const [syncError, setSyncError] = useState<ApiSyncErrorKind | null>(null);
+	const [retryingSync, setRetryingSync] = useState(false);
+	const retryingSyncRef = useRef(false);
+	retryingSyncRef.current = retryingSync;
 	const [cacheBlocked, setCacheBlocked] = useState(false);
 	const [deleted, setDeleted] = useState(() => isPakkiNotePermanentlyDeleted(noteId));
 
@@ -267,16 +281,17 @@ function PakkiNotePageInner({
 	}, [startClipsFetch, startRawConversationFetch]);
 
 	const loadNote = useCallback(async (opts?: { bypassIntentCache?: boolean }) => {
+		if (opts?.bypassIntentCache && retryingSyncRef.current) return;
 		const gen = ++requestGenRef.current;
-		setShowPrev(false);
-		setShowNext(false);
-		setErrorKind(null);
-		setContextState('loading');
-		setDetailSeed(null);
 		const permanentlyDeleted = isPakkiNotePermanentlyDeleted(noteId);
 		setDeleted(permanentlyDeleted);
+		setErrorKind(null);
 
 		if (mock || permanentlyDeleted) {
+			setContextState('loading');
+			setSyncError(null);
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
 			return;
 		}
 
@@ -284,13 +299,27 @@ function PakkiNotePageInner({
 		const cachedPreview = currentCtxNote && currentCtxNote.id === noteId
 			? currentCtxNote
 			: (cacheBlockedRef.current ? null : (getPakkiNote(noteId) ?? preview?.note ?? null));
-		if (currentCtxNote && currentCtxNote.id === noteId) {
-			ingestPakkiNotes([currentCtxNote]);
-			setFetchedNote(currentCtxNote);
+		const isRetryWithCachedNote = Boolean(opts?.bypassIntentCache) && cachedPreview != null;
+		if (isRetryWithCachedNote) {
+			retryingSyncRef.current = true;
+			setRetryingSync(true);
+			setContextState((prev) => (prev === 'error' ? prev : 'loading'));
 		} else {
-			setFetchedNote(null);
-			setClips(undefined);
-			setConversation(undefined);
+			setContextState('loading');
+			setShowPrev(false);
+			setShowNext(false);
+			setDetailSeed(null);
+			setSyncError(null);
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
+			if (currentCtxNote && currentCtxNote.id === noteId) {
+				ingestPakkiNotes([currentCtxNote]);
+				setFetchedNote(currentCtxNote);
+			} else {
+				setFetchedNote(null);
+				setClips(undefined);
+				setConversation(undefined);
+			}
 		}
 
 		const preAppearId = cachedPreview ? getPakkiAppearNote(cachedPreview).id : null;
@@ -333,10 +362,16 @@ function PakkiNotePageInner({
 				childrenPreviews: res.childrenPreviews,
 				hasChildrenNoteIds: new Set(res.hasChildrenNoteIds),
 			});
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
+			setSyncError(null);
 			setContextState('ready');
 			setErrorKind(null);
 		} catch (err) {
 			if (!mountedRef.current || gen !== requestGenRef.current) return;
+			retryingSyncRef.current = false;
+			setRetryingSync(false);
+			if (isCallerAbortError(err)) return;
 			const definitive = isDefinitiveNoteAccessError(err);
 			const fallbackNote = !definitive && !cacheBlockedRef.current
 				? (fetchedNoteRef.current?.id === noteId
@@ -344,10 +379,18 @@ function PakkiNotePageInner({
 					: (getPakkiNote(noteId) ?? (preview?.note?.id === noteId ? preview.note : null)))
 				: null;
 			if (fallbackNote) {
-				setContextState('fallback');
-				void fetchClipsAndConversation(fallbackNote, gen);
+				if (isMissingApiEndpointError(err)) {
+					setSyncError(null);
+					setContextState('fallback');
+					void fetchClipsAndConversation(fallbackNote, gen);
+					return;
+				}
+				const { httpStatus, errorCode } = extractApiErrorStatusAndCode(err);
+				setContextState('error');
+				setSyncError(classifyApiSyncError(httpStatus, errorCode));
 				return;
 			}
+			setSyncError(null);
 			const nextErrorKind: NoteLoadErrorKind = isMissingNoteError(err) ? 'notFound' : 'error';
 			if (definitive) {
 				cacheBlockedRef.current = true;
@@ -497,6 +540,11 @@ function PakkiNotePageInner({
 						}, h('i', { className: 'ti ti-chevron-up' }), ' ', h('i', { className: 'ti ti-user' })),
 					),
 					h('div', { className: '_margin _gaps_s' },
+						syncError != null && h(PakkiSyncErrorBanner, {
+							kind: syncError,
+							retrying: retryingSync,
+							onRetry: () => { void loadNote({ bypassIntentCache: true }); },
+						}),
 						note.user.host != null && h('div', {
 							className: styles.remoteCaution,
 							'data-pakki-remote-caution': 'true',
@@ -515,14 +563,16 @@ function PakkiNotePageInner({
 							note,
 							initialTab,
 							clips,
-							clipsLoading: !mock && contextState === 'loading' && clips === undefined,
+							clipsLoading: !mock && contextState === 'loading' && !retryingSync && clips === undefined,
 							conversation: conversation ?? preview?.ancestors,
 							contextState: mock ? undefined : contextState,
 							detailSeed: mock ? null : detailSeed,
 							skipAutoConversation: !mock && conversation === undefined,
 							mock,
 							className: styles.pageNote,
+							retryingContext: retryingSync,
 							onTabChange: setActiveTab,
+							onRetryContext: () => { void loadNote({ bypassIntentCache: true }); },
 						}),
 					),
 					clips && clips.length > 0 && activeTab !== 'clips' && h('div', {

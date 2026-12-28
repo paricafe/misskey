@@ -68,9 +68,9 @@ const { widgetProps, configure, save } = useWidgetPropsManager(name,
 
 const meta = ref<Misskey.entities.ServerInfoResponse | null>(null);
 
-misskeyApiGet('server-info', {}).then(res => {
+misskeyApiGet('server-info', {}, { silent: true }).then(res => {
 	meta.value = res;
-});
+}).catch(() => {});
 
 const toggleView = () => {
 	if (widgetProps.view === 4) {

@@ -1175,6 +1175,20 @@
 	padding: 4px;
 }
 
+.syncErrorBanner {
+	gap: 10px;
+}
+
+.syncErrorIcon {
+	margin-right: 0;
+}
+
+.syncErrorRetry {
+	flex-shrink: 0;
+	margin-left: auto;
+	min-width: auto;
+}
+
 /* ============================================================
  * PakkiLoading
  * ============================================================ */

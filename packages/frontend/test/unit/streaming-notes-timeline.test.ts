@@ -1492,4 +1492,102 @@ describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
 			entry.dispose();
 		}
 	});
+
+	test('surfaces alert banner over cached notes on 5xx refresh failure, suppresses infinite scroll and sync pill, and recovers on retry', async () => {
+		(prefer.s as Record<string, unknown>).enableInfiniteScroll = true;
+		let appearHook: (() => void) | null = null;
+		const entry = createTestCacheEntry([makeNote(10), makeNote(9), makeNote(8)]);
+		entry.paginator.canFetchOlder.value = true;
+
+		vi.mocked(misskeyApi).mockRejectedValueOnce({ code: 'PROXY_GATEWAY_ERROR', httpStatus: 502 });
+		await entry.softRefresh();
+		expect(entry.paginator.syncError?.value).toBe('server');
+		expect(entry.isSyncing.value).toBe(false);
+		expect(entry.paginator.canSpeculativePrefetchOlder?.()).toBe(false);
+
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'home',
+				cacheEntry: entry,
+				active: true,
+			}),
+		});
+		app.component('MkLoading', { render: () => h('div', { 'data-mock-loading': 'true' }) });
+		app.component('MkError', { render: () => h('div', { 'data-mock-error': 'true' }) });
+		app.component('MkResult', { render: () => h('div') });
+		app.directive('appear', {
+			mounted(_el, binding) {
+				if (typeof binding.value === 'function') {
+					appearHook = binding.value as () => void;
+				}
+			},
+		});
+		app.mount(container);
+
+		try {
+			await flush();
+			const banner = container.querySelector('[data-testid="mk-sync-error-banner"]');
+			expect(banner).not.toBeNull();
+			expect(banner?.getAttribute('role')).toBe('alert');
+			expect(banner?.getAttribute('data-sync-error')).toBe('server');
+			expect(container.querySelector('[role="status"]')).toBeNull();
+			expect(appearHook).toBeNull();
+			expect(container.querySelectorAll('[data-mock-note]').length).toBeGreaterThan(0);
+
+			vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote(11), makeNote(10), makeNote(9)] as never);
+			const retryBtn = banner?.querySelector('button');
+			expect(retryBtn).not.toBeNull();
+			retryBtn!.click();
+
+			await flush();
+			expect(entry.paginator.syncError?.value).toBeNull();
+			expect(container.querySelector('[data-testid="mk-sync-error-banner"]')).toBeNull();
+			expect(container.textContent).toContain('00011');
+		} finally {
+			app.unmount();
+			container.remove();
+			entry.dispose();
+		}
+	});
+
+	test('keeps fetchOlderError independent from empty fetchNewer polls and evicts items on in-session 401', async () => {
+		const entry = createTestCacheEntry([makeNote(10), makeNote(9)]);
+		entry.paginator.canFetchOlder.value = true;
+
+		vi.mocked(misskeyApi).mockRejectedValueOnce({ code: 'PROXY_GATEWAY_ERROR', httpStatus: 502 });
+		await entry.paginator.fetchOlder();
+		expect(entry.paginator.fetchOlderError?.value).toBe('server');
+		expect(entry.paginator.syncError?.value).toBeNull();
+
+		vi.mocked(misskeyApi).mockResolvedValueOnce([] as never);
+		await entry.paginator.fetchNewer({ catchUp: true, silent: true });
+		expect(entry.paginator.fetchOlderError?.value).toBe('server');
+
+		vi.mocked(misskeyApi).mockRejectedValueOnce({ code: 'PROXY_GATEWAY_ERROR', httpStatus: 503 });
+		await entry.paginator.fetchNewer({ silent: true });
+		expect(entry.paginator.syncError?.value).toBe('server');
+		expect(entry.paginator.fetchOlderError?.value).toBe('server');
+
+		vi.mocked(misskeyApi).mockResolvedValueOnce([] as never);
+		await entry.paginator.fetchNewer({ silent: true });
+		expect(entry.paginator.syncError?.value).toBeNull();
+		expect(entry.paginator.fetchOlderError?.value).toBe('server');
+
+		vi.mocked(misskeyApi).mockResolvedValueOnce([makeNote(8)] as never);
+		await entry.paginator.fetchOlder();
+		expect(entry.paginator.fetchOlderError?.value).toBeNull();
+
+		const authPurged = vi.fn();
+		entry.paginator.onAuthError = authPurged;
+		entry.paginator.canFetchOlder.value = true;
+		vi.mocked(misskeyApi).mockRejectedValueOnce({ code: 'AUTHENTICATION_FAILED', httpStatus: 401 });
+		await entry.paginator.fetchOlder();
+		expect(entry.paginator.items.value).toHaveLength(0);
+		expect(entry.paginator.error.value).toBe(true);
+		expect(entry.paginator.fetchOlderError?.value).toBeNull();
+		expect(authPurged).toHaveBeenCalledWith(401);
+		entry.dispose();
+	});
 });
