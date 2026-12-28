@@ -1,0 +1,71 @@
+packages/frontend/src/components/global/PageWithHeader.vue
+  4767d368c56e3bcf 158
+packages/frontend/src/ui/_common_/mobile-footer-menu.vue
+  4767d368c56e3bcf 14,83-90
+packages/pakki/src/core/types.ts
+  4767d368c56e3bcf 342-346,670
+packages/pakki/test/pakki-shell-app.test.ts
+  4767d368c56e3bcf 1752-1801,1839
+packages/pakki/src/shell/PakkiMobileNav.ts
+  4767d368c56e3bcf 17,40-43,175,232-233,238,383
+packages/pakki/src/runtime/router.ts
+  4767d368c56e3bcf 16-17,41,105,135-139,555-560,563-564,569-570,670,692-695,698,702,776-779
+packages/frontend/test/unit/mobile-footer-menu.test.ts
+  4767d368c56e3bcf 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "705e0ec25cf99530eaeed2989f13f6510e0698d3",
+  "prompts": {
+    "4767d368c56e3bcf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb75-3dfa-7453-b945-2bc5beb21199",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 164,
+      "total_deletions": 28,
+      "accepted_lines": 159,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/shell/PakkiMobileNav.ts": {
+          "additions": 10,
+          "deletions": 10,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/runtime/router.ts": {
+          "additions": 31,
+          "deletions": 11,
+          "accepted_lines": 30
+        },
+        "packages/pakki/test/pakki-shell-app.test.ts": {
+          "additions": 52,
+          "deletions": 2,
+          "accepted_lines": 51
+        },
+        "packages/pakki/src/core/types.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/unit/mobile-footer-menu.test.ts": {
+          "additions": 54,
+          "deletions": 3,
+          "accepted_lines": 51
+        },
+        "packages/frontend/src/ui/_common_/mobile-footer-menu.vue": {
+          "additions": 10,
+          "deletions": 1,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/components/global/PageWithHeader.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}
