@@ -1,0 +1,65 @@
+packages/pakki/test/pakki-page-notifications.test.ts
+  72e09a6e20f2c8c0 1667-2187
+packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts
+  72e09a6e20f2c8c0 146-156,169-172,175-209,219-221,233,235-236,240-243,289-290,302-312,321-326,348-373,377-421,424-431,439,509-510,513-519,523,525-530,539-545,555,559-561,567,604,632-636,639-647,658,663,672-675,677,684,687
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "e348edd2100af38b78fb1b3089a1c65abe630aad",
+  "prompts": {
+    "72e09a6e20f2c8c0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb5d-0aae-7842-944a-c17da68f2af3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1340,
+      "total_deletions": 201,
+      "accepted_lines": 1261,
+      "overriden_lines": 1,
+      "per_file_stats": {
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 60,
+          "deletions": 9,
+          "accepted_lines": 57
+        },
+        "packages/pakki/test/pakki-page-note-detail.test.ts": {
+          "additions": 149,
+          "accepted_lines": 149
+        },
+        "packages/frontend/test/unit/timeline-cache.test.ts": {
+          "additions": 100,
+          "deletions": 5,
+          "accepted_lines": 95
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 63,
+          "deletions": 37,
+          "accepted_lines": 32
+        },
+        "packages/pakki/src/pages/note/PakkiNoteDetailed.ts": {
+          "additions": 157,
+          "deletions": 49,
+          "accepted_lines": 157
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "additions": 254,
+          "deletions": 101,
+          "accepted_lines": 214,
+          "overriden_lines": 1
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "additions": 521,
+          "accepted_lines": 521
+        },
+        "packages/frontend/test/unit/paginator.test.ts": {
+          "additions": 36,
+          "accepted_lines": 36
+        }
+      }
+    }
+  }
+}
