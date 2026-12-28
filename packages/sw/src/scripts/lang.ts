@@ -6,7 +6,7 @@
 import { get, set } from 'idb-keyval';
 import { I18n } from '@@/js/i18n.js';
 import { FETCH_TIMEOUT_MS } from '@/const.js';
-import type { Locale } from 'i18n';
+import type { SwLocale } from 'i18n';
 
 class SwLang {
 	public static readonly cachePrefix = 'mk-cache-';
@@ -17,16 +17,23 @@ class SwLang {
 		return prelang;
 	});
 
-	public setLang(newLang: string): Promise<I18n<Locale>> {
+	private initializingLang: string | null = null;
+
+	public setLang(newLang: string, preferFull = false): Promise<I18n<SwLocale>> {
+		if (this.initializingLang === newLang && this.i18n) return this.i18n;
+		this.initializingLang = newLang;
 		this.lang = Promise.resolve(newLang);
 		set('lang', newLang).catch(() => {});
-		return this.fetchLocale();
+		const pending = this.fetchLocale(preferFull);
+		return pending.finally(() => {
+			if (this.i18n === pending || this.i18n === null) this.initializingLang = null;
+		});
 	}
 
-	public i18n: Promise<I18n<Locale>> | null = null;
+	public i18n: Promise<I18n<SwLocale>> | null = null;
 
-	public fetchLocale(): Promise<I18n<Locale>> {
-		const pending = this._fetch().catch(err => {
+	public fetchLocale(preferFull = false): Promise<I18n<SwLocale>> {
+		const pending = this._fetch(preferFull).catch(err => {
 			if (this.i18n === pending) {
 				this.i18n = null;
 			}
@@ -36,31 +43,41 @@ class SwLang {
 		return pending;
 	}
 
-	private async _fetch(): Promise<I18n<Locale>> {
-		const localeUrl = `/assets/locales/${await this.lang}.${_VERSION_}.json`;
-		let localeRes = await caches.match(localeUrl);
-
-		if (!localeRes || _DEV_) {
-			const controller = new AbortController();
-			const timeout = globalThis.setTimeout(() => {
-				controller.abort('locale-fetch-timeout');
-			}, FETCH_TIMEOUT_MS);
-
-			try {
-				localeRes = await fetch(localeUrl, { signal: controller.signal });
-
-				if (!localeRes.ok) throw new Error('locale fetching error');
-				const clone = localeRes.clone();
-
-				await caches.open(this.cacheName)
-					.then(cache => cache.put(localeUrl, clone))
-					.catch(() => {});
-			} finally {
-				globalThis.clearTimeout(timeout);
-			}
+	private async _fetch(preferFull: boolean): Promise<I18n<SwLocale>> {
+		const lang = await this.lang;
+		const fullUrl = `/assets/locales/${lang}.${_VERSION_}.json`;
+		const compactUrl = `/assets/locales/${lang}.sw.${_VERSION_}.json`;
+		if (!_DEV_) {
+			const cached = await caches.match(fullUrl) ?? await caches.match(compactUrl);
+			if (cached) return new I18n<SwLocale>(await cached.json());
 		}
 
-		return new I18n<Locale>(await localeRes.json());
+		const controller = new AbortController();
+		const timeout = globalThis.setTimeout(() => controller.abort('locale-fetch-timeout'), FETCH_TIMEOUT_MS);
+		try {
+			if (!preferFull && !_DEV_) {
+				try {
+					return await this.loadLocale(compactUrl, controller.signal);
+				} catch (err) {
+					if (controller.signal.aborted) throw err;
+				}
+			}
+			return await this.loadLocale(fullUrl, controller.signal);
+		} finally {
+			globalThis.clearTimeout(timeout);
+		}
+	}
+
+	private async loadLocale(url: string, signal: AbortSignal): Promise<I18n<SwLocale>> {
+		const response = await fetch(url, { signal });
+		if (!response.ok) throw new Error('locale fetching error');
+		const copy = response.clone();
+		const locale = await response.json();
+		if (!locale._notification || !locale._offlineScreen) throw new Error('invalid locale');
+		await caches.open(this.cacheName)
+			.then(cache => cache.put(url, copy))
+			.catch(() => {});
+		return new I18n<SwLocale>(locale);
 	}
 }
 

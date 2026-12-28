@@ -91,6 +91,14 @@ const locales = build() as {
 	[lang: string]: Locale;
 };
 
+const swLocaleKeys = [
+	'_lang_', '_achievements', '_notification', '_offlineScreen', 'accept', 'antennas',
+	'blockedUsers', 'clips', 'customEmojis', 'directMessage', 'favorites', 'following',
+	'lists', 'markAllAsRead', 'mutedUsers', 'notes', 'notificationSettings', 'reject', 'reload',
+] as const;
+
+export type SwLocale = Pick<Locale, typeof swLocaleKeys[number]>;
+
 async function writeFrontendLocalesJson(destDir: string, version: string): Promise<void> {
 	const { mkdir, writeFile } = await import('node:fs/promises');
 	const { resolve } = await import('node:path');
@@ -101,6 +109,12 @@ async function writeFrontendLocalesJson(destDir: string, version: string): Promi
 	const v = { '_version_': version };
 
 	for (const [lang, locale] of Object.entries(builtLocales)) {
+		const swLocale = Object.fromEntries(swLocaleKeys.map(key => [key, locale[key]]));
+		await writeFile(
+			resolve(destDir, `${lang}.sw.${version}.json`),
+			JSON.stringify({ ...swLocale, ...v }),
+			'utf-8',
+		);
 		await writeFile(
 			resolve(destDir, `${lang}.${version}.json`),
 			JSON.stringify({ ...locale, ...v }),

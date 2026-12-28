@@ -4,7 +4,7 @@
  */
 
 import * as Misskey from 'misskey-js';
-import { fetchWithTimeout } from '@@/js/network.js';
+import { fetchWithTimeout } from '@@/js/network-transport.js';
 import { FETCH_TIMEOUT_MS } from '@/const.js';
 import type { SwMessage, SwMessageOrderType } from '@/types.js';
 import { getAccountFromId } from '@/scripts/get-account-from-id.js';

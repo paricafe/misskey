@@ -8,8 +8,8 @@ import * as Misskey from 'misskey-js';
 import { FETCH_TIMEOUT_MS, NAVIGATION_FETCH_TIMEOUT_MS } from '@/const.js';
 import type { PushNotificationDataMap } from '@/types.js';
 import type { I18n } from '@@/js/i18n.js';
-import type { Locale } from 'i18n';
-import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network.js';
+import type { SwLocale } from 'i18n';
+import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network-transport.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
 	SW_BOOT_PREFETCH_PATH,
@@ -874,7 +874,7 @@ async function respondToNavigation(
 }
 
 async function offlineContentHTML() {
-	let i18n: Partial<I18n<Locale>> = {};
+	let i18n: Partial<I18n<SwLocale>> = {};
 	let activeLang = 'en';
 	try {
 		activeLang = (await swLang.lang) || 'en';
@@ -1149,7 +1149,7 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 
 			if (otype === 'object') {
 				if (ev.data.msg === 'initialize') {
-					await swLang.setLang(ev.data.lang).catch(() => {});
+					await swLang.setLang(ev.data.lang, ev.data.fullLocale === true).catch(() => {});
 				} else if (ev.data.msg === 'clearBootPrefetch') {
 					clearAllSwBootPrefetchSlots();
 					if (ev.data.deleteDescriptor === true) {

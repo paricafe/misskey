@@ -4,7 +4,7 @@
  */
 
 import type { BadgeNames, PushNotificationDataMap } from '@/types.js';
-import { fetchWithTimeout } from '@@/js/network.js';
+import { fetchWithTimeout } from '@@/js/network-transport.js';
 import { char2fileName } from '@/scripts/twemoji-base.js';
 import { cli } from '@/scripts/operations.js';
 import { getAccountFromId } from '@/scripts/get-account-from-id.js';

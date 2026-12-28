@@ -24,6 +24,7 @@ export function initializeSw(): void {
 		void navigator.serviceWorker.ready.then((registration) => {
 			registration.active?.postMessage({
 				msg: 'initialize',
+				fullLocale: true,
 				lang,
 				version: PAKKI_VERSION,
 			});

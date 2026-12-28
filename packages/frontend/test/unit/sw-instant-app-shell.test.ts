@@ -124,6 +124,13 @@ async function createSwHarness(idbData: Map<string, unknown>) {
 		};
 	};
 	const fakeCaches = {
+		match: vi.fn(async (key: string) => {
+			for (const cache of cacheBuckets.values()) {
+				const response = cache.get(key);
+				if (response) return response.clone();
+			}
+			return undefined;
+		}),
 		open: vi.fn(async (name: string) => makeCacheHandle(name)),
 		keys: vi.fn(async () => [...cacheBuckets.keys()]),
 		delete: vi.fn(async (name: string) => cacheBuckets.delete(name)),
@@ -224,6 +231,48 @@ describe('SW network-first boot shell helpers', () => {
 		vi.restoreAllMocks();
 		window.localStorage.clear();
 		window.document.getElementById('misskey_meta')?.remove();
+	});
+
+	test('SW shares locale initialization, reuses the full cached locale and isolates languages', async () => {
+		const { listeners, getBucket, fakeFetch } = await createSwHarness(new Map());
+		const cache = getBucket('mk-cache-2026.1.0');
+		const locale = { _notification: {}, _offlineScreen: {}, reload: 'Reload' };
+		const initialize = (lang: string, fullLocale = false) => {
+			const waits: Promise<unknown>[] = [];
+			listeners.get('message')?.({
+				data: { msg: 'initialize', lang, fullLocale },
+				waitUntil: (p: Promise<unknown>) => waits.push(p),
+			});
+			return Promise.all(waits);
+		};
+		cache.set('/assets/locales/ja-JP.2026.1.0.json', Response.json(locale));
+		await initialize('ja-JP');
+		expect(fakeFetch).not.toHaveBeenCalled();
+		fakeFetch.mockImplementation(async () => Response.json(locale));
+		await Promise.all([initialize('en-US'), initialize('en-US')]);
+		await initialize('en-US');
+		expect(fakeFetch).toHaveBeenCalledTimes(1);
+		expect(await cache.get('/assets/locales/en-US.sw.2026.1.0.json')?.json()).toEqual(locale);
+		await initialize('zh-CN', true);
+		expect(fakeFetch).toHaveBeenCalledTimes(2);
+		expect(fakeFetch.mock.calls[1][0]).toBe('/assets/locales/zh-CN.2026.1.0.json');
+	});
+
+	test.each(['missing', 'invalid', 'network'])('SW falls back to a full locale for a %s compact response', async reason => {
+		const { listeners, getBucket, fakeFetch } = await createSwHarness(new Map());
+		const locale = { _notification: {}, _offlineScreen: {}, reload: 'Reload' };
+		if (reason === 'network') fakeFetch.mockRejectedValueOnce(new TypeError('unavailable'));
+		else fakeFetch.mockResolvedValueOnce(reason === 'missing' ? new Response(null, { status: 404 }) : Response.json({}));
+		fakeFetch.mockResolvedValueOnce(Response.json(locale));
+		const waits: Promise<unknown>[] = [];
+		listeners.get('message')?.({
+			data: { msg: 'initialize', lang: 'en-US' },
+			waitUntil: (p: Promise<unknown>) => waits.push(p),
+		});
+		await Promise.all(waits);
+		const cache = getBucket('mk-cache-2026.1.0');
+		expect(cache.has('/assets/locales/en-US.sw.2026.1.0.json')).toBe(false);
+		expect(await cache.get('/assets/locales/en-US.2026.1.0.json')?.json()).toEqual(locale);
 	});
 
 	test('classifies boot-shell eligibility, SSR deep links, and channel redirect paths', () => {
