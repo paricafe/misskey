@@ -1,0 +1,220 @@
+packages/backend/src/core/FanoutTimelineService.ts
+  0530cff0d2da7f27 11-12,138-196
+packages/backend/src/core/NoteDeleteService.ts
+  0530cff0d2da7f27 32,69
+packages/frontend-shared/js/grouped-notification-cursor.ts
+  0530cff0d2da7f27 144,149-151,153,156-157,172-173,203,231,280,290,321-322,421
+packages/backend/src/queue/processors/maintenance-processors.ts
+  0530cff0d2da7f27 294
+packages/backend/src/core/NotificationService.dm.test.ts
+  0530cff0d2da7f27 162-170,174,230,251-254,421-422,471,478,481,501,723-795
+packages/backend/src/server/api/endpoints/users-query.ts
+  0530cff0d2da7f27 12,484-485
+packages/backend/src/core/activitypub/models/ApQuestionService.ts
+  0530cff0d2da7f27 7,12,24-34,48,53-62,65-81,135-136,138,140-143,146,150-152,159,161-170,172-182,184-185,187
+packages/backend/src/core/NoteUpdateService.ts
+  0530cff0d2da7f27 26-27,225-226,473-477,479,533-563,566-601,801-807,810-812,828-835,837-838,842
+packages/backend/src/core/ReactionService.ts
+  0530cff0d2da7f27 34,88
+packages/backend/src/core/activitypub/models/ApNoteService.ts
+  0530cff0d2da7f27 10-11,20,33,364-379,384-386,389-436,438,447,451-503,530-532
+packages/backend/src/core/entities/NoteEntityService.ts
+  0530cff0d2da7f27 22-23,117-121,134-138,784,787-789
+packages/backend/src/core/note-stream-helper.ts
+  0530cff0d2da7f27 1-56
+packages/pakki/test/pakki-page-notifications.test.ts
+  0530cff0d2da7f27 2434,2539
+packages/backend/src/core/activitypub/models/ApNoteService.test.ts
+  0530cff0d2da7f27 28,89-90,134,172,220-222,231,249-251,263,284-286,294,322,345,433,781-783,921-975,977-1168
+packages/frontend/test/unit/notifications-unread-sync.test.ts
+  0530cff0d2da7f27 870-883,885-888,890-891,893-935
+packages/backend/src/core/PollVoteService.ts
+  0530cff0d2da7f27 23,83
+packages/backend/src/core/NoteCreateService.ts
+  0530cff0d2da7f27 53-54,665,805-816,819,821,825-827,830,836
+packages/backend/src/server/api/endpoints/i-core.ts
+  0530cff0d2da7f27 10,70,189,195,212,216-217,221,243-244,247-266,268
+packages/backend/src/server/api/note-detail.ts
+  0530cff0d2da7f27 10,128-143,258-259,366-367,373-377,484
+packages/backend/src/server/api/user-detail.ts
+  0530cff0d2da7f27 296-297,299-302,308,313,324,328,331-362
+packages/frontend/src/utility/widget-swr-cache.ts
+  0530cff0d2da7f27 17-18,99-101,237-244,250,360,379
+packages/backend/src/misc/should-hide-note-by-time.ts
+  0530cff0d2da7f27 22-42
+packages/backend/src/server/api/endpoints/notes-core.ts
+  0530cff0d2da7f27 21,203
+packages/backend/src/core/activitypub/ApInboxService.ts
+  0530cff0d2da7f27 589,595,603-605
+packages/frontend/test/unit/post-form-draft-storage.test.ts
+  0530cff0d2da7f27 71,93
+packages/backend/src/core/NotificationService.ts
+  0530cff0d2da7f27 27,29,123,204
+packages/backend/src/core/activitypub/ApInboxService.test.ts
+  0530cff0d2da7f27 158,166-167,189
+packages/backend/src/core/NoteCreateService.silent.test.ts
+  0530cff0d2da7f27 287,340,396
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "6f177de529b54badc98576ec19a902dde46e4682",
+  "prompts": {
+    "0530cff0d2da7f27": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc84-f7af-7012-b9a8-f41b14409414",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1188,
+      "total_deletions": 946,
+      "accepted_lines": 1139,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/activitypub/models/ApQuestionService.ts": {
+          "additions": 88,
+          "deletions": 87,
+          "accepted_lines": 80
+        },
+        "packages/backend/src/core/NoteDeleteService.ts": {
+          "additions": 2,
+          "deletions": 32,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/NotificationService.ts": {
+          "additions": 4,
+          "deletions": 5,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/NotificationService.dm.test.ts": {
+          "additions": 94,
+          "deletions": 21,
+          "accepted_lines": 94
+        },
+        "packages/frontend/test/unit/post-form-draft-storage.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/note-stream-helper.ts": {
+          "additions": 56,
+          "accepted_lines": 56
+        },
+        "packages/backend/src/server/api/endpoints/users-query.ts": {
+          "additions": 3,
+          "deletions": 34,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/core/activitypub/ApInboxService.test.ts": {
+          "additions": 4,
+          "deletions": 6,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/activitypub/ApInboxService.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/NoteCreateService.ts": {
+          "additions": 22,
+          "deletions": 67,
+          "accepted_lines": 22
+        },
+        "packages/backend/src/core/NoteUpdateService.ts": {
+          "additions": 109,
+          "deletions": 58,
+          "accepted_lines": 100
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.ts": {
+          "additions": 153,
+          "deletions": 30,
+          "accepted_lines": 130
+        },
+        "packages/backend/src/core/entities/NoteEntityService.ts": {
+          "additions": 16,
+          "deletions": 28,
+          "accepted_lines": 16
+        },
+        "packages/backend/src/core/ReactionService.ts": {
+          "additions": 2,
+          "deletions": 27,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/i-core.ts": {
+          "additions": 33,
+          "deletions": 29,
+          "accepted_lines": 32
+        },
+        "packages/backend/src/misc/should-hide-note-by-time.ts": {
+          "additions": 21,
+          "accepted_lines": 21
+        },
+        "packages/backend/src/server/api/note-detail.ts": {
+          "additions": 27,
+          "deletions": 31,
+          "accepted_lines": 27
+        },
+        "packages/backend/src/core/PollVoteService.ts": {
+          "additions": 2,
+          "deletions": 28,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkStreamingNotificationsTimeline.vue": {
+          "deletions": 25
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "additions": 2,
+          "deletions": 10,
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "additions": 2,
+          "deletions": 56,
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/grouped-notification-cursor.ts": {
+          "additions": 74,
+          "deletions": 127,
+          "accepted_lines": 69
+        },
+        "packages/backend/src/queue/processors/maintenance-processors.ts": {
+          "additions": 1,
+          "deletions": 3,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.test.ts": {
+          "additions": 271,
+          "deletions": 31,
+          "accepted_lines": 271
+        },
+        "packages/frontend/src/utility/widget-swr-cache.ts": {
+          "additions": 16,
+          "deletions": 5,
+          "accepted_lines": 16
+        },
+        "packages/backend/src/server/api/user-detail.ts": {
+          "additions": 42,
+          "deletions": 20,
+          "accepted_lines": 42
+        },
+        "packages/backend/src/core/NoteCreateService.silent.test.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/notifications-unread-sync.test.ts": {
+          "additions": 68,
+          "deletions": 177,
+          "accepted_lines": 68
+        },
+        "packages/backend/src/core/FanoutTimelineService.ts": {
+          "additions": 65,
+          "deletions": 3,
+          "accepted_lines": 62
+        }
+      }
+    }
+  }
+}
