@@ -1,0 +1,159 @@
+packages/pakki/test/pakki-chunk-warmup.test.ts
+  fdc04177ffdbaea3 17
+packages/frontend/src/composables/use-note-capture.ts
+  fdc04177ffdbaea3 14,29
+packages/frontend/src/utility/achievements.ts
+  fdc04177ffdbaea3 6-7,11-12,14,18
+packages/frontend/src/utility/core-warmup.ts
+  fdc04177ffdbaea3 6
+packages/backend/src/core/entities/NoteEntityService.ts
+  fdc04177ffdbaea3 824-826
+packages/frontend/src/utility/misskey-api.ts
+  fdc04177ffdbaea3 109
+packages/frontend/test/unit/sw-instant-app-shell.test.ts
+  fdc04177ffdbaea3 603,653,655,714-722
+packages/pakki/src/runtime/api.ts
+  fdc04177ffdbaea3 227
+packages/frontend/src/components/MkEmojiPicker.vue
+  fdc04177ffdbaea3 62
+packages/sw/src/sw.ts
+  fdc04177ffdbaea3 52
+packages/backend/src/server/api/ApiCallService.ts
+  fdc04177ffdbaea3 229,367
+packages/frontend-shared/js/sw-boot-descriptor.ts
+  fdc04177ffdbaea3 89,93-95
+packages/backend/src/server/api/ApiServerService.ts
+  fdc04177ffdbaea3 126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "d11882bc12a64e511dbe30c5383802647307c1ea",
+  "prompts": {
+    "fdc04177ffdbaea3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc4f-61b0-7d82-aa09-f02653351b94",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 36,
+      "total_deletions": 3608,
+      "accepted_lines": 36,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/sw/src/sw.ts": {
+          "additions": 1,
+          "deletions": 6,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 2,
+          "deletions": 19,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/cursor-window.test.ts": {
+          "deletions": 193
+        },
+        "packages/frontend/test/unit/pari-wire-api.test.ts": {
+          "deletions": 135
+        },
+        "packages/frontend-shared/js/sw-boot-descriptor.ts": {
+          "additions": 4,
+          "deletions": 7,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/pari-wire.test.ts": {
+          "deletions": 588
+        },
+        "packages/backend/src/server/api/pari-wire.ts": {
+          "deletions": 717
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 1,
+          "deletions": 2,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/cursor-window.ts": {
+          "deletions": 264
+        },
+        "packages/frontend/src/utility/achievements.ts": {
+          "additions": 6,
+          "deletions": 475,
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-pari-wire.test.ts": {
+          "deletions": 134
+        },
+        "packages/frontend/src/utility/boot-timeline-prefetch.ts": {
+          "deletions": 2
+        },
+        "packages/pakki/src/boot.tsx": {
+          "deletions": 2
+        },
+        "packages/frontend-shared/js/pari-wire.ts": {
+          "deletions": 717
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "deletions": 3
+        },
+        "packages/frontend-shared/js/history-scroll-types.ts": {
+          "deletions": 17
+        },
+        "packages/frontend/src/components/MkEmojiPicker.vue": {
+          "additions": 1,
+          "deletions": 24,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 1,
+          "deletions": 9,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 1,
+          "deletions": 14,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/intl-const.ts": {
+          "deletions": 48
+        },
+        "packages/backend/src/server/api/endpoints/notes-core.ts": {
+          "deletions": 8
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 2,
+          "deletions": 6,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/entities/NoteEntityService.ts": {
+          "additions": 3,
+          "deletions": 10,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/core-warmup.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "deletions": 23
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 12,
+          "deletions": 8,
+          "accepted_lines": 12
+        },
+        "packages/pakki/test/pakki-chunk-warmup.test.ts": {
+          "additions": 1,
+          "deletions": 93,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/chunk-warmup.ts": {
+          "deletions": 83
+        }
+      }
+    }
+  }
+}
