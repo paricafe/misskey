@@ -42,6 +42,7 @@ export type OffthreadSearchResult = {
 export type OffthreadComputeClient = {
 	syncCustomCatalog: (version: number, emojis: readonly { name: string; aliases?: readonly string[] }[]) => void;
 	searchEmojis: (options: OffthreadSearchOptions) => Promise<OffthreadSearchResult | null>;
+	searchEmojisSync: (options: OffthreadSearchOptions) => OffthreadSearchResult | null;
 	parseMfmBatch: (
 		items: readonly MfmBatchParseItem[],
 		options?: { allowMainThreadFallback?: boolean },
@@ -155,20 +156,30 @@ export function createOffthreadComputeClient(options: {
 		return latestUnicodeExtraVersion;
 	};
 
-	const runFallbackSearch = (req: PendingSearch): OffthreadSearchResult | null => {
+	const executeSearchSyncOrFallback = (req: PendingSearch): OffthreadSearchResult | null => {
 		if (disposed || req.reqId !== latestSearchReqId) return null;
+		return computeFallbackSearch(req.query, req.rawQuery, req.max, req.includeCustom, req.includeUnicode);
+	};
+
+	const computeFallbackSearch = (
+		query: string,
+		rawQuery: string,
+		max: number,
+		includeCustom: boolean,
+		includeUnicode: boolean,
+	): OffthreadSearchResult => {
 		let customIndices: number[] = [];
-		if (req.includeCustom && latestCustomSource) {
+		if (includeCustom && latestCustomSource) {
 			if (!fallbackCustomIndex || fallbackCustomVersion !== latestCustomVersion) {
 				latestCustomCompact ??= toCompactCustomEmojis(latestCustomSource);
 				fallbackCustomIndex = compileCustomEmojiIndex(latestCustomCompact);
 				fallbackCustomVersion = latestCustomVersion;
 				latestCustomCompact = null;
 			}
-			customIndices = searchCompiledCustomEmojis(fallbackCustomIndex, req.query, req.max, req.rawQuery);
+			customIndices = searchCompiledCustomEmojis(fallbackCustomIndex, query, max, rawQuery);
 		}
 		let unicodeIndices: number[] = [];
-		if (req.includeUnicode && latestUnicodeBaseSource) {
+		if (includeUnicode && latestUnicodeBaseSource) {
 			if (
 				!fallbackUnicodeIndex
 				|| fallbackUnicodeBaseVersion !== latestUnicodeBaseVersion
@@ -182,10 +193,12 @@ export function createOffthreadComputeClient(options: {
 				latestUnicodeBaseCompact = null;
 				latestUnicodeExtraCompact = null;
 			}
-			unicodeIndices = searchCompiledUnicodeEmojis(fallbackUnicodeIndex, req.query, req.max);
+			unicodeIndices = searchCompiledUnicodeEmojis(fallbackUnicodeIndex, query, max);
 		}
 		return { customIndices, unicodeIndices };
 	};
+
+	const runFallbackSearch = executeSearchSyncOrFallback;
 
 	const degradeToFallback = () => {
 		if (workerFailed) return;
@@ -326,6 +339,29 @@ export function createOffthreadComputeClient(options: {
 			if (activeWorker) {
 				syncCustomIfNeeded(activeWorker);
 			}
+		},
+
+		searchEmojisSync(opts) {
+			if (disposed) return null;
+			const rawQuery = opts.query.replace(/:/g, '');
+			const normalized = rawQuery.toLowerCase();
+			if (normalized === '') return { customIndices: [], unicodeIndices: [] };
+			const max = opts.max ?? 100;
+			const includeCustom = Boolean(opts.customEmojis && opts.customEmojis.length > 0 && opts.customVersion !== undefined);
+			const includeUnicode = Boolean(opts.unicodeBase && opts.unicodeBase.length > 0);
+			if (includeCustom && opts.customEmojis && opts.customVersion !== undefined) {
+				recordCustomCatalog(opts.customVersion, opts.customEmojis);
+			}
+			if (includeUnicode && opts.unicodeBase) {
+				const baseVer = getUnicodeBaseVersion(opts.unicodeBase);
+				if (baseVer !== latestUnicodeBaseVersion || latestUnicodeBaseSource !== opts.unicodeBase) {
+					latestUnicodeBaseVersion = baseVer;
+					latestUnicodeBaseSource = opts.unicodeBase;
+					latestUnicodeBaseCompact = null;
+				}
+				resolveExtraVersion(opts.additionalUnicodeIndexes ?? []);
+			}
+			return computeFallbackSearch(normalized, rawQuery, max, includeCustom, includeUnicode);
 		},
 
 		searchEmojis(opts) {

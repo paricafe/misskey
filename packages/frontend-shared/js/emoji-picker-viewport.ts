@@ -43,21 +43,6 @@ export function abortUnloadedEmojiImg(img: HTMLImageElement | null | undefined):
 	img.src = '';
 }
 
-export function computeRandomMountedCap(
-	scrollLeft: number,
-	clientWidth: number,
-	scrollWidth: number,
-	totalCount: number,
-	currentCap: number,
-): number {
-	if (totalCount <= 0) return 0;
-	const minCap = Math.min(totalCount, Math.max(currentCap, RANDOM_INITIAL_MOUNT_COUNT));
-	if (clientWidth <= 0 || scrollWidth <= 0) return minCap;
-	const itemWidth = Math.max(32, scrollWidth / totalCount);
-	const needed = Math.ceil((scrollLeft + clientWidth + itemWidth * 4) / itemWidth);
-	return Math.min(totalCount, Math.max(minCap, needed));
-}
-
 export type VirtualHorizontalStripWindowOptions = {
 	itemCount: number;
 	itemStridePx: number;
@@ -233,13 +218,6 @@ export type EmojiPickerScrollController = {
 	dispose: () => void;
 };
 
-function isSyntheticNonLayoutEnvironment(): boolean {
-	if (typeof window === 'undefined') return true;
-	if (typeof window.IntersectionObserver === 'undefined') return true;
-	if ((window as { happyDOM?: unknown }).happyDOM) return true;
-	return window.navigator.userAgent.includes('jsdom');
-}
-
 export function createEmojiPickerScrollController(
 	options: EmojiPickerScrollControllerOptions = {},
 ): EmojiPickerScrollController {
@@ -338,7 +316,7 @@ export function createEmojiPickerScrollController(
 			return;
 		}
 		if (!scroller) return;
-		if (isSyntheticNonLayoutEnvironment()) {
+		if (scroller.clientHeight <= 0) {
 			revealHeader(el);
 			return;
 		}
@@ -346,6 +324,8 @@ export function createEmojiPickerScrollController(
 		if (intersectionObserver && !observedHeaders.has(el)) {
 			observedHeaders.add(el);
 			intersectionObserver.observe(el);
+		} else if (!intersectionObserver) {
+			revealHeader(el);
 		}
 	};
 

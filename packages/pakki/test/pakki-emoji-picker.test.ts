@@ -1230,13 +1230,15 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 
 		const firstImg = initialButtons[0]!.querySelector('img')!;
 		const peekImg = initialButtons[8]!.querySelector('img')!;
-		const deferredBtn = initialButtons[10]!;
+		const tenthBtn = initialButtons[10]!;
+		const tenthImg = tenthBtn.querySelector('img')!;
 		expect(firstImg.getAttribute('loading')).toBe('eager');
 		expect(firstImg.getAttribute('fetchpriority')).toBeNull();
 		expect(peekImg.getAttribute('loading')).toBe('eager');
 		expect(peekImg.getAttribute('fetchpriority')).toBe('low');
-		expect(deferredBtn.querySelector('img')).toBeNull();
-		expect(deferredBtn.querySelector('[data-deferred-emoji="true"]')).not.toBeNull();
+		expect(tenthImg.getAttribute('loading')).toBe('eager');
+		expect(tenthImg.getAttribute('fetchpriority')).toBe('low');
+		expect(tenthBtn.querySelector('[data-deferred-emoji="true"]')).toBeNull();
 
 		Object.defineProperty(track, 'clientWidth', { configurable: true, value: 240 });
 		Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 1440 });

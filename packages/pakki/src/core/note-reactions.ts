@@ -12,8 +12,7 @@ import {
 	readStoredCurrentAccountId,
 } from '@@/js/note-reaction-outbox.js';
 import { onPakkiApiRuntimeReset, pakkiApi } from './api-client.js';
-import type { NoteReactionOutboxMeta } from '@@/js/note-reaction-outbox.js';
-import type { PersistedIntentRecord } from '@@/js/persistent-intent-outbox.js';
+import type { NoteReactionOutboxMeta, PersistedIntentRecord } from '@@/js/note-reaction-outbox.js';
 import type { entities } from 'misskey-js';
 
 export function normalizeReactionKey(raw: string): string {

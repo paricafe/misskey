@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, h, nextTick, ref, vShow, withDirectives } from 'vue';
 import type { Ref } from 'vue';
 import {
-	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
 	computeVirtualHorizontalStripWindow,
 	createEmojiPickerScrollController,
@@ -152,9 +151,6 @@ describe('emoji-picker-viewport utilities', () => {
 			expect(win.startIndex).toBe(startRow * columns);
 			expect(win.endIndex).toBe(Math.min(totalItems, endRow * columns));
 		}
-
-		expect(computeRandomMountedCap(0, 240, 1440, 32, 10)).toBe(10);
-		expect(computeRandomMountedCap(600, 240, 1440, 32, 10)).toBeGreaterThan(10);
 
 		const tailWin = computeVirtualEmojiGridWindow({
 			totalItems: 100,

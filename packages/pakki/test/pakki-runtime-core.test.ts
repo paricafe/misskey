@@ -9,8 +9,7 @@ import type { AccountWithToken } from '@/runtime/session.js';
 import { createPakkiProfileFromExisting, isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { getPakkiTheme } from '@/core/pakki-palette.js';
 import { compileTheme } from '@/runtime/theme-compiler.js';
-import { createNoteReactionOutbox, NOTE_REACTION_OUTBOX_NAMESPACE } from '@@/js/note-reaction-outbox.js';
-import { makePersistentOutboxStorageKey } from '@@/js/persistent-intent-outbox.js';
+import { createNoteReactionOutbox, makePersistentOutboxStorageKey, NOTE_REACTION_OUTBOX_NAMESPACE } from '@@/js/note-reaction-outbox.js';
 import { isPakkiNoteReactionPending } from '@/core/note-reactions.js';
 import {
 	PAKKI_MAX_CACHED_NOTES,

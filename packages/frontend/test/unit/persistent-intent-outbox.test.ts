@@ -9,9 +9,9 @@ import {
 	applyOverlayNoteReaction,
 	clearNoteReactionOutboxForAccount,
 	createNoteReactionOutbox,
+	makePersistentOutboxStorageKey,
 	NOTE_REACTION_OUTBOX_NAMESPACE,
 } from '@@/js/note-reaction-outbox.js';
-import { makePersistentOutboxStorageKey } from '@@/js/persistent-intent-outbox.js';
 
 describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 	let online = true;

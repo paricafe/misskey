@@ -21,8 +21,8 @@ export {
 } from './network-transport.js';
 export type { ExtendedRequestInit, ParsedApiBody } from './network-transport.js';
 
-export const DEFAULT_API_TIMEOUT_MS = 20_000;
-export const SLOW_API_TIMEOUT_MS = 35_000;
+const DEFAULT_API_TIMEOUT_MS = 20_000;
+const SLOW_API_TIMEOUT_MS = 35_000;
 export const BACKGROUND_API_TIMEOUT_MS = 15_000;
 export const BOOT_CHECK_TIMEOUT_MS = 8_000;
 export const CHUNK_IMPORT_TIMEOUT_MS = 25_000;
@@ -66,7 +66,7 @@ function canonicalizeSubmissionPayload(value: unknown): unknown {
 	return sorted;
 }
 
-export function buildSubmissionIdempotencyFingerprint(
+function buildSubmissionIdempotencyFingerprint(
 	endpoint: string,
 	payload: Record<string, unknown>,
 	scopeKey = '',
@@ -88,7 +88,7 @@ export function isIdempotencyKeyTerminalError(error: unknown): boolean {
 	return code === 'IDEMPOTENCY_KEY_CONFLICT' || code === 'INVALID_IDEMPOTENCY_KEY';
 }
 
-export type ResolvedIdempotentSubmission<TPayload extends Record<string, unknown>> = {
+type ResolvedIdempotentSubmission<TPayload extends Record<string, unknown>> = {
 	idempotencyKey: string;
 	payload: TPayload;
 };
@@ -310,15 +310,7 @@ export function resolveMisskeyApiTimeoutMs(endpoint: string): number {
 	return DEFAULT_API_TIMEOUT_MS;
 }
 
-function isFakeTimerActive(): boolean {
-	const timerFn: object = globalThis.setTimeout;
-	return (
-		('clock' in timerFn && timerFn.clock !== undefined)
-		|| ('_isMockFunction' in timerFn && timerFn._isMockFunction === true)
-	);
-}
-
-export function isTransientFetchFailure(error: unknown, externalSignal?: AbortSignal): boolean {
+function isTransientFetchFailure(error: unknown, externalSignal?: AbortSignal): boolean {
 	if (externalSignal?.aborted) return false;
 	if (!isNavigatorOnline()) return false;
 	if (isNetworkTimeoutError(error) || isResponseStreamReadError(error)) return true;
@@ -364,7 +356,6 @@ export type FetchWithRetryOptions = {
 	retryable?: boolean;
 	maxRetries?: number;
 	baseDelayMs?: number;
-	allowUnderFakeTimers?: boolean;
 	fetchImpl?: typeof fetch;
 };
 
@@ -399,21 +390,27 @@ function recordApiFailure(endpoint: string, startedAt: number, retries: number, 
 	});
 }
 
-export async function fetchWithRetry(
+async function executeFetchWithRetry<T>(
 	input: RequestInfo | URL,
-	init?: ExtendedRequestInit,
-	options: FetchWithRetryOptions = {},
-): Promise<Response> {
+	init: ExtendedRequestInit | undefined,
+	options: FetchWithRetryOptions,
+	finish: (
+		res: Response,
+		telemetryEndpoint: string | null,
+		startedAt: number,
+		attempt: number,
+		firstRetryReason: ApiRetryReason | undefined,
+	) => Promise<T>,
+): Promise<T> {
 	const {
 		timeoutMs = DEFAULT_API_TIMEOUT_MS,
 		retryable = false,
 		maxRetries = 2,
 		baseDelayMs = 200,
-		allowUnderFakeTimers = false,
 		fetchImpl = globalThis.fetch.bind(globalThis),
 	} = options;
 	const externalSignal = init?.signal ?? undefined;
-	const canRetry = retryable && maxRetries > 0 && (allowUnderFakeTimers || !isFakeTimerActive());
+	const canRetry = retryable && maxRetries > 0;
 	const telemetryEndpoint = extractApiEndpointFromInput(input);
 	const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
@@ -431,17 +428,7 @@ export async function fetchWithRetry(
 				await sleepWithAbort(delay, externalSignal);
 				continue;
 			}
-			if (telemetryEndpoint) {
-				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
-				recordApiTelemetry({
-					endpoint: telemetryEndpoint,
-					durationMs: dur,
-					status: res.status,
-					retries: attempt,
-					firstRetryReason,
-				});
-			}
-			return res;
+			return await finish(res, telemetryEndpoint, startedAt, attempt, firstRetryReason);
 		} catch (err) {
 			const allowedAttempts = Math.min(1, maxRetries);
 			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
@@ -457,6 +444,26 @@ export async function fetchWithRetry(
 			throw err;
 		}
 	}
+}
+
+export async function fetchWithRetry(
+	input: RequestInfo | URL,
+	init?: ExtendedRequestInit,
+	options: FetchWithRetryOptions = {},
+): Promise<Response> {
+	return await executeFetchWithRetry(input, init, options, async (res, telemetryEndpoint, startedAt, attempt, firstRetryReason) => {
+		if (telemetryEndpoint) {
+			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+			recordApiTelemetry({
+				endpoint: telemetryEndpoint,
+				durationMs: dur,
+				status: res.status,
+				retries: attempt,
+				firstRetryReason,
+			});
+		}
+		return res;
+	});
 }
 
 export async function fetchJsonWithRetry(
@@ -464,64 +471,24 @@ export async function fetchJsonWithRetry(
 	init?: ExtendedRequestInit,
 	options: FetchWithRetryOptions = {},
 ): Promise<{ res: Response; parsed: ParsedApiBody }> {
-	const {
-		timeoutMs = DEFAULT_API_TIMEOUT_MS,
-		retryable = false,
-		maxRetries = 2,
-		baseDelayMs = 200,
-		allowUnderFakeTimers = false,
-		fetchImpl = globalThis.fetch.bind(globalThis),
-	} = options;
-	const externalSignal = init?.signal ?? undefined;
-	const canRetry = retryable && maxRetries > 0 && (allowUnderFakeTimers || !isFakeTimerActive());
-	const telemetryEndpoint = extractApiEndpointFromInput(input);
-	const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-
-	let attempt = 0;
-	let firstRetryReason: ApiRetryReason | undefined;
-	for (;;) {
-		try {
-			const res = await fetchWithTimeout(input, init, timeoutMs, fetchImpl);
-			if (canRetry && attempt < maxRetries && isTransientProxyStatus(res.status) && !externalSignal?.aborted && isNavigatorOnline()) {
-				firstRetryReason ??= 'gateway';
-				cleanupResponseTimeout(res);
-				void res.body?.cancel().catch(() => undefined);
-				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
-				attempt += 1;
-				await sleepWithAbort(delay, externalSignal);
-				continue;
-			}
-			const parsed = await parseJsonResponseSafe(res);
-			if (telemetryEndpoint) {
-				const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
-				recordApiTelemetry({
-					endpoint: telemetryEndpoint,
-					durationMs: dur,
-					status: res.status,
-					responseValid: res.status === 204 || res.status === 304 || parsed.kind === 'json',
-					retries: attempt,
-					firstRetryReason,
-				});
-			}
-			return { res, parsed };
-		} catch (err) {
-			const allowedAttempts = Math.min(1, maxRetries);
-			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
-				firstRetryReason ??= transportFailureReason(err);
-				const delay = computeRetryBackoffMs(attempt, baseDelayMs);
-				attempt += 1;
-				await sleepWithAbort(delay, externalSignal);
-				continue;
-			}
-			if (telemetryEndpoint && !externalSignal?.aborted) {
-				recordApiFailure(telemetryEndpoint, startedAt, attempt, firstRetryReason, err);
-			}
-			throw err;
+	return await executeFetchWithRetry(input, init, options, async (res, telemetryEndpoint, startedAt, attempt, firstRetryReason) => {
+		const parsed = await parseJsonResponseSafe(res);
+		if (telemetryEndpoint) {
+			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+			recordApiTelemetry({
+				endpoint: telemetryEndpoint,
+				durationMs: dur,
+				status: res.status,
+				responseValid: res.status === 204 || res.status === 304 || parsed.kind === 'json',
+				retries: attempt,
+				firstRetryReason,
+			});
 		}
-	}
+		return { res, parsed };
+	});
 }
 
-export type NormalizedMisskeyError = {
+type NormalizedMisskeyError = {
 	id: string;
 	code: string;
 	message: string;
@@ -670,10 +637,6 @@ export class InFlightRequestDeduplicator {
 		return promise;
 	}
 
-	public get size(): number {
-		return this.inflight.size;
-	}
-
 	public clear(): void {
 		this.inflight.clear();
 	}
@@ -697,18 +660,15 @@ export async function retryDynamicImport<T>(
 		maxRetries?: number;
 		baseDelayMs?: number;
 		timeoutMs?: number;
-		allowUnderFakeTimers?: boolean;
 	} = {},
 ): Promise<T> {
 	const {
 		maxRetries = 2,
 		baseDelayMs = 250,
 		timeoutMs = CHUNK_IMPORT_TIMEOUT_MS,
-		allowUnderFakeTimers = false,
 	} = options;
-	const fakeTimers = isFakeTimerActive();
-	const canRetry = maxRetries > 0 && (allowUnderFakeTimers || !fakeTimers);
-	const applyTimeout = timeoutMs > 0 && !fakeTimers;
+	const canRetry = maxRetries > 0;
+	const applyTimeout = timeoutMs > 0;
 
 	const runOnce = (): Promise<T> => {
 		if (!applyTimeout) return loader();

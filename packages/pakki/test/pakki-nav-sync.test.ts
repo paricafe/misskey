@@ -64,6 +64,7 @@ describe('account sidebar layout sync', () => {
 		remote = undefined;
 		request = async () => {};
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.spyOn(window.navigator, 'onLine', 'get').mockImplementation(() => !offline);
 		vi.spyOn(window, 'fetch').mockImplementation(async (url, init) => {
 			const endpoint = String(url).split('/api/').at(-1)!;
 			const params = JSON.parse(String(init?.body));

@@ -137,7 +137,6 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 			retryable: true,
 			maxRetries: 1,
 			baseDelayMs: 100,
-			allowUnderFakeTimers: true,
 			fetchImpl: hungFetch,
 		});
 

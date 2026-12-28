@@ -119,8 +119,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 									class="emoji"
 									:name="getKey(entry.emoji)"
 									:normal="true"
-									:eager="randomStripWindow.startIndex + offset < randomLoadedCap"
-									:deferLoad="randomStripWindow.startIndex + offset >= randomLoadedCap"
+									:eager="true"
 									:fetchPriority="randomStripWindow.startIndex + offset >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
 								/>
 								<MkEmoji
@@ -128,7 +127,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 									class="emoji"
 									:emoji="getKey(entry.emoji)"
 									:normal="true"
-									:eager="randomStripWindow.startIndex + offset < randomLoadedCap"
+									:eager="true"
 									:fetchPriority="randomStripWindow.startIndex + offset >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined"
 								/>
 							</button>
@@ -192,20 +191,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts">
 import type * as Misskey from 'misskey-js';
 import type { UnicodeEmojiDef } from '@@/js/emojilist.js';
-import type { CompiledCustomEmojiIndex, CompiledUnicodeEmojiIndex } from '@@/js/offthread-compute-core.js';
-
-const fallbackCustomIndexCache = new WeakMap<readonly Misskey.entities.EmojiSimple[], CompiledCustomEmojiIndex>();
-let fallbackUnicodeBaseRef: readonly UnicodeEmojiDef[] | null = null;
-let fallbackUnicodeExtraRefs: readonly Record<string, readonly string[]>[] = [];
-let fallbackUnicodeIndex: CompiledUnicodeEmojiIndex | null = null;
 </script>
 
 <script lang="ts" setup>
 import { ref, shallowRef, useTemplateRef, computed, watch, onMounted, onUnmounted, provide, nextTick } from 'vue';
 import {
-	RANDOM_INITIAL_MOUNT_COUNT,
 	VIRTUAL_EMOJI_THRESHOLD,
-	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
 	computeVirtualHorizontalStripWindow,
 	createEmojiPickerScrollController,
@@ -245,14 +236,6 @@ import {
 	notifyClassicPickerClosed,
 } from '@/utility/emoji-warmup.js';
 import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
-import {
-	compileCustomEmojiIndex,
-	compileUnicodeEmojiIndex,
-	searchCompiledCustomEmojis,
-	searchCompiledUnicodeEmojis,
-	toCompactCustomEmojis,
-	toCompactUnicodeEmojis,
-} from '@@/js/offthread-compute-core.js';
 
 const router = useRouter();
 
@@ -338,7 +321,6 @@ const MAX_RANDOM_SESSION_ITEMS = 1200;
 
 let randomDeck: StagingEmojiDeck<RandomPickerEmoji> = createRandomEmojiDeck();
 const randomEmojis = shallowRef<RandomEmojiEntry[]>([]);
-const randomLoadedCap = ref(RANDOM_INITIAL_MOUNT_COUNT);
 const randomFadeLeft = ref(0);
 const randomCanScrollPrev = ref(false);
 const randomScrollLeft = ref(0);
@@ -471,36 +453,24 @@ function isCompletedResultFresh(rawQ: string): boolean {
 		&& isSameExtraRefs(completedResultKey.extraRefs, Object.values(store.s.additionalUnicodeEmojiIndexes));
 }
 
-function findFirstFallbackEmojiMatch(rawQ: string, normalizedQ: string): Misskey.entities.EmojiSimple | UnicodeEmojiDef | null {
+function findFirstFallbackEmojiMatch(rawQ: string): Misskey.entities.EmojiSimple | UnicodeEmojiDef | null {
 	const currentCustom = customEmojis.value;
-	let customIndex = fallbackCustomIndexCache.get(currentCustom);
-	if (!customIndex) {
-		customIndex = compileCustomEmojiIndex(toCompactCustomEmojis(currentCustom));
-		fallbackCustomIndexCache.set(currentCustom, customIndex);
-	}
-	const customHits = searchCompiledCustomEmojis(customIndex, normalizedQ, 1, rawQ);
-	if (customHits.length > 0) {
-		const hit = currentCustom[customHits[0]!];
+	const extra = Object.values(store.s.additionalUnicodeEmojiIndexes);
+	const res = getSharedOffthreadComputeClient().searchEmojisSync({
+		query: rawQ,
+		max: 1,
+		customVersion: getClassicEmojiListVersion(currentCustom),
+		customEmojis: currentCustom,
+		unicodeBase: emojilist,
+		additionalUnicodeIndexes: extra,
+	});
+	if (!res) return null;
+	if (res.customIndices.length > 0) {
+		const hit = currentCustom[res.customIndices[0]!];
 		if (hit) return hit;
 	}
-	const extra = Object.values(store.s.additionalUnicodeEmojiIndexes);
-	let sameExtra = fallbackUnicodeBaseRef === emojilist && extra.length === fallbackUnicodeExtraRefs.length;
-	if (sameExtra) {
-		for (let i = 0; i < extra.length; i++) {
-			if (extra[i] !== fallbackUnicodeExtraRefs[i]) {
-				sameExtra = false;
-				break;
-			}
-		}
-	}
-	if (!sameExtra || !fallbackUnicodeIndex) {
-		fallbackUnicodeBaseRef = emojilist;
-		fallbackUnicodeExtraRefs = [...extra];
-		fallbackUnicodeIndex = compileUnicodeEmojiIndex(toCompactUnicodeEmojis(emojilist), fallbackUnicodeExtraRefs);
-	}
-	const unicodeHits = searchCompiledUnicodeEmojis(fallbackUnicodeIndex, normalizedQ, 1);
-	if (unicodeHits.length > 0) {
-		const hit = emojilist[unicodeHits[0]!];
+	if (res.unicodeIndices.length > 0) {
+		const hit = emojilist[res.unicodeIndices[0]!];
 		if (hit) return hit;
 	}
 	return null;
@@ -630,8 +600,7 @@ function resetRandomEmojis(force = false) {
 		randomFadeLeft.value = 0;
 		randomCanScrollPrev.value = false;
 		randomScrollLeft.value = 0;
-		randomLoadedCap.value = RANDOM_INITIAL_MOUNT_COUNT;
-		if (randomTrackEl.value) {
+			if (randomTrackEl.value) {
 			randomTrackEl.value.scrollLeft = 0;
 			randomViewportWidth.value = randomTrackEl.value.clientWidth;
 		}
@@ -655,7 +624,6 @@ function resetRandomEmojis(force = false) {
 	if (
 		resetKey === lastAppliedRandomResetKey
 		&& randomScrollLeft.value === 0
-		&& randomLoadedCap.value === RANDOM_INITIAL_MOUNT_COUNT
 		&& randomEmojis.value.length > 0
 	) {
 		if (randomViewportWidth.value <= 0 && randomTrackEl.value) {
@@ -673,7 +641,6 @@ function resetRandomEmojis(force = false) {
 	randomFadeLeft.value = 0;
 	randomCanScrollPrev.value = false;
 	randomScrollLeft.value = 0;
-	randomLoadedCap.value = RANDOM_INITIAL_MOUNT_COUNT;
 	if (randomTrackEl.value) {
 		randomTrackEl.value.scrollLeft = 0;
 		randomViewportWidth.value = randomTrackEl.value.clientWidth;
@@ -733,7 +700,6 @@ function syncRandomTrackScrollState() {
 	randomViewportWidth.value = cw;
 	randomFadeLeft.value = Math.round(Math.min(1, sl / 26) * 30);
 	randomCanScrollPrev.value = sl > 6;
-	randomLoadedCap.value = computeRandomMountedCap(sl, cw, sw, randomEmojis.value.length, randomLoadedCap.value);
 	const needed = computeRandomLookaheadCount(sl, cw, sw, randomEmojis.value.length);
 	if (needed > 0) {
 		appendRandomEmojis(needed);
@@ -757,9 +723,6 @@ function onRandomTrackWheel(ev: WheelEvent) {
 }
 
 function onRandomItemFocus(idx: number) {
-	if (idx + 5 > randomLoadedCap.value) {
-		randomLoadedCap.value = Math.min(randomEmojis.value.length, Math.max(randomLoadedCap.value, idx + 5));
-	}
 	if (idx >= randomEmojis.value.length - 12) {
 		appendRandomEmojis();
 	}
@@ -771,13 +734,6 @@ function scrollRandomTrack(direction: -1 | 1) {
 	const cw = track.clientWidth;
 	const step = Math.max(120, Math.round(cw * 0.65));
 	if (direction > 0) {
-		randomLoadedCap.value = computeRandomMountedCap(
-			track.scrollLeft + step,
-			cw,
-			track.scrollWidth,
-			randomEmojis.value.length,
-			randomLoadedCap.value,
-		);
 		const needed = computeRandomLookaheadCount(track.scrollLeft + step, cw, track.scrollWidth, randomEmojis.value.length);
 		if (needed > 0) {
 			appendRandomEmojis(needed);
@@ -952,7 +908,7 @@ function done(query?: string): boolean | void {
 			return true;
 		}
 	} else if (usingCurrentQuery && normalizedQ !== '') {
-		const fallbackHit = findFirstFallbackEmojiMatch(q2, normalizedQ);
+		const fallbackHit = findFirstFallbackEmojiMatch(q2);
 		if (fallbackHit) {
 			chosen(fallbackHit);
 			return true;
@@ -990,7 +946,6 @@ function trimOnClose() {
 	randomFadeLeft.value = 0;
 	randomCanScrollPrev.value = false;
 	randomScrollLeft.value = 0;
-	randomLoadedCap.value = RANDOM_INITIAL_MOUNT_COUNT;
 	if (randomTrackEl.value) {
 		randomTrackEl.value.scrollLeft = 0;
 	}

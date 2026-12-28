@@ -14,9 +14,7 @@ import {
 } from 'react';
 import { DEFAULT_EMOJIS } from '@@/js/const.js';
 import {
-	RANDOM_INITIAL_MOUNT_COUNT,
 	VIRTUAL_EMOJI_THRESHOLD,
-	computeRandomMountedCap,
 	computeVirtualEmojiGridWindow,
 	computeVirtualHorizontalStripWindow,
 	createEmojiPickerScrollController,
@@ -167,7 +165,6 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const [tab, setTab] = useState<'index' | 'custom' | 'unicode' | 'tags'>('index');
 	const [settingsTipRendered, setSettingsTipRendered] = useState(false);
 	const [settingsTipShowing, setSettingsTipShowing] = useState(false);
-	const [randomLoadedCap, setRandomLoadedCap] = useState(RANDOM_INITIAL_MOUNT_COUNT);
 	const [randomFadeLeft, setRandomFadeLeft] = useState(0);
 	const [randomCanScrollPrev, setRandomCanScrollPrev] = useState(false);
 	const [randomScrollLeft, setRandomScrollLeft] = useState(0);
@@ -261,7 +258,6 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		setRandomFadeLeft(0);
 		setRandomCanScrollPrev(false);
 		setRandomScrollLeft(0);
-		setRandomLoadedCap(RANDOM_INITIAL_MOUNT_COUNT);
 		if (randomTrackElRef.current) {
 			randomTrackElRef.current.scrollLeft = 0;
 			setRandomViewportWidth(randomTrackElRef.current.clientWidth);
@@ -318,7 +314,6 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		setRandomViewportWidth(cw);
 		setRandomFadeLeft(Math.round(Math.min(1, sl / 26) * 30));
 		setRandomCanScrollPrev(sl > 6);
-		setRandomLoadedCap((prev) => computeRandomMountedCap(sl, cw, sw, randomEmojis.length, prev));
 		const needed = computeRandomLookaheadCount(sl, cw, sw, randomEmojis.length);
 		if (needed > 0) {
 			appendRandomEmojis(needed);
@@ -339,13 +334,10 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	}, [syncRandomTrackScrollState]);
 
 	const handleRandomItemFocus = useCallback((idx: number) => {
-		if (idx + 5 > randomLoadedCap) {
-			setRandomLoadedCap((prev) => Math.min(randomEmojis.length, Math.max(prev, idx + 5)));
-		}
 		if (idx >= randomEmojis.length - 12) {
 			appendRandomEmojis();
 		}
-	}, [appendRandomEmojis, randomEmojis.length, randomLoadedCap]);
+	}, [appendRandomEmojis, randomEmojis.length]);
 
 	const scrollRandomTrack = useCallback((direction: -1 | 1) => {
 		const track = randomTrackElRef.current;
@@ -353,13 +345,6 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		const cw = track.clientWidth;
 		const step = Math.max(120, Math.round(cw * 0.65));
 		if (direction > 0) {
-			setRandomLoadedCap((prev) => computeRandomMountedCap(
-				track.scrollLeft + step,
-				cw,
-				track.scrollWidth,
-				randomEmojis.length,
-				prev,
-			));
 			const needed = computeRandomLookaheadCount(track.scrollLeft + step, cw, track.scrollWidth, randomEmojis.length);
 			if (needed > 0) {
 				appendRandomEmojis(needed);
@@ -986,8 +971,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 								onFocus: () => handleRandomItemFocus(idx),
 								onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => chosen(entry.emoji, ev),
 							}, renderEmojiGlyph(entry.emoji, true, true, {
-								eager: idx < randomLoadedCap,
-								deferLoad: idx >= randomLoadedCap,
+								eager: true,
 								fetchPriority: idx >= RANDOM_VISIBLE_PRIORITY_COUNT ? 'low' : undefined,
 							}));
 						}),

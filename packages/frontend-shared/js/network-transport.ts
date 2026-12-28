@@ -155,7 +155,6 @@ function attachResponseAbortGuard(res: Response, guard: ResponseAbortGuard): Res
 	wrapBodyMethod('json');
 	wrapBodyMethod('arrayBuffer');
 	wrapBodyMethod('blob');
-	wrapBodyMethod('bytes');
 	return res;
 }
 

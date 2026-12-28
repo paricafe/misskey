@@ -24,6 +24,7 @@ describe('account timeline layout sync', () => {
 	let remote: { version: number; tabs: string[] } | undefined;
 	let writes: unknown[];
 	let offline: boolean;
+	let navigatorOnline: boolean;
 	let request: (endpoint: string) => Promise<void>;
 	let reads: number;
 	const keys = () => bridge.getSnapshot().timelineTabs.map(tab => tab.key);
@@ -48,10 +49,12 @@ describe('account timeline layout sync', () => {
 		setAccount(account('a'));
 		reloadPreferencesFromStorage();
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.spyOn(window.navigator, 'onLine', 'get').mockImplementation(() => navigatorOnline);
 		reads = 0;
 		remote = undefined;
 		writes = [];
 		offline = false;
+		navigatorOnline = true;
 		request = async () => {};
 		vi.spyOn(window, 'fetch').mockImplementation(async (url, init) => {
 			const endpoint = String(url).split('/api/').at(-1)!;
@@ -149,6 +152,7 @@ describe('account timeline layout sync', () => {
 		remote = { version: 1, tabs: [...defaults, 'list:l1'] };
 		await tick();
 		offline = true;
+		navigatorOnline = false;
 		bridge.actions.setTimelineTabOrder!(['local', 'home', 'global', 'list:l1']);
 		await tick(200);
 		restart();
@@ -156,6 +160,7 @@ describe('account timeline layout sync', () => {
 		expect(keys()).toEqual(['local', 'home', 'global', 'list:l1']);
 		remote = { version: 1, tabs: [...defaults, 'antenna:a1'] };
 		offline = false;
+		navigatorOnline = true;
 		window.dispatchEvent(new Event('online'));
 		await tick();
 		expect(keys()).toEqual(['local', 'home', 'global', 'antenna:a1']);

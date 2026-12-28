@@ -4,7 +4,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div ref="el" :class="[$style.tabs, { [$style.centered]: props.centered }]" :style="{ '--tabAnchorName': tabAnchorName }">
+<div
+	ref="el"
+	:class="[$style.tabs, { [$style.centered]: props.centered, [$style.pageHeader]: props.pageHeader }]"
+	:style="{ '--tabAnchorName': tabAnchorName }"
+	@wheel="onTabWheel"
+>
 	<div :class="$style.tabsInner">
 		<button
 			v-for="t in tabs"
@@ -12,9 +17,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			v-tooltip.noDelay="t.title"
 			class="_button"
 			:class="[$style.tab, {
-				[$style.active]: t.key != null && t.key === tab,
+				[$style.active]: t.key != null && t.key === props.tab,
 				[$style.animate]: prefer.s.animation,
 			}]"
+			:aria-label="t.hideTitle ? t.title : undefined"
 			:style="getTabStyle(t)"
 			@mousedown="(ev) => onTabMousedown(t, ev)"
 			@click="(ev) => onTabClick(t, ev)"
@@ -33,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<i v-else-if="t.icon" :class="[$style.tabIcon, t.icon]"></i>
 				<template v-if="!t.hideTitle">
 					<div
-						v-if="!t.iconOnly || (!prefer.s.animation && t.key === tab)"
+						v-if="!t.iconOnly || (!prefer.s.animation && t.key === props.tab)"
 						:ref="(el) => { if (t.key != null) tabTitleRefs[t.key] = (el as HTMLElement | null); }"
 						:class="$style.tabTitle"
 					>
@@ -48,7 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						@leaveCancelled="onTransitionCancel"
 					>
 						<div
-							v-show="swipingFromKey != null ? (t.key === swipingFromKey || t.key === swipingToKey) : t.key === tab"
+							v-show="swipingFromKey != null ? (t.key === swipingFromKey || t.key === swipingToKey) : t.key === props.tab"
 							:ref="(el) => { if (t.key != null) tabTitleRefs[t.key] = (el as HTMLElement | null); }"
 							:class="[$style.tabTitle, $style.animate]"
 						>{{ t.title }}</div>
@@ -87,17 +93,20 @@ const tabAnchorName = `--${genId()}-currentTab`;
 
 const props = withDefaults(defineProps<{
 	tabs?: T[];
+	tab?: T['key'];
 	centered?: boolean;
 	tabHighlightUpper?: boolean;
+	rootEl?: HTMLElement | null;
+	wheelScroll?: boolean;
+	pageHeader?: boolean;
 }>(), {
 	tabs: () => ([] as T[]),
 });
 
 const emit = defineEmits<{
+	(ev: 'update:tab', key: T['key']): void;
 	(ev: 'tabClick', key: string, alreadyActive: boolean): void;
 }>();
-
-const tab = defineModel<T['key']>('tab');
 
 const el = useTemplateRef('el');
 const tabHighlightEl = useTemplateRef('tabHighlightEl');
@@ -200,7 +209,7 @@ function restoreTitleStyle(titleEl: HTMLElement | null, isActive: boolean): void
 }
 
 function restoreAllSwipeTitles(pair: SwipePairState | null): void {
-	const activeKey = tab.value;
+	const activeKey = props.tab;
 	const affected = new Set<HTMLElement>();
 	if (pair?.fromTitle.el) {
 		restoreTitleStyle(pair.fromTitle.el, activeKey === pair.fromKey);
@@ -250,7 +259,7 @@ function collapseOtherIconOnlyTitles(fromKey: string, toKey: string): void {
 
 function revealActiveTab(smooth: boolean): void {
 	const container = el.value;
-	const activeKey = tab.value;
+	const activeKey = props.tab;
 	const tabEl = activeKey ? tabRefs[activeKey] : null;
 	if (!container || !tabEl || container.scrollWidth <= container.clientWidth + 1) return;
 	const maxScroll = container.scrollWidth - container.clientWidth;
@@ -418,7 +427,7 @@ if (swipeHint) {
 
 function getTabStyle(t: Tab): Record<string, string> {
 	if (!cssAnchorSupported) return {};
-	if (t.key === tab.value) {
+	if (t.key === props.tab) {
 		return {
 			anchorName: tabAnchorName,
 		};
@@ -428,14 +437,14 @@ function getTabStyle(t: Tab): Record<string, string> {
 }
 
 function onTabMousedown(selectedTab: Tab, _ev: MouseEvent): void {
-	mousedownWasActive = selectedTab.key != null && selectedTab.key === tab.value;
+	mousedownWasActive = selectedTab.key != null && selectedTab.key === props.tab;
 	if (selectedTab.key) {
-		tab.value = selectedTab.key;
+		emit('update:tab', selectedTab.key);
 	}
 }
 
 function onTabClick(t: Tab, ev: PointerEvent): void {
-	const alreadyActive = mousedownWasActive ?? (t.key != null && t.key === tab.value);
+	const alreadyActive = mousedownWasActive ?? (t.key != null && t.key === props.tab);
 	mousedownWasActive = null;
 	emit('tabClick', t.key, alreadyActive);
 
@@ -446,20 +455,33 @@ function onTabClick(t: Tab, ev: PointerEvent): void {
 	}
 
 	if (t.key) {
-		tab.value = t.key;
+		emit('update:tab', t.key);
 	}
 }
 
 function renderTab() {
 	if (cssAnchorSupported) return;
 
-	const tabEl = tab.value ? tabRefs[tab.value] : undefined;
+	const tabEl = props.tab ? tabRefs[props.tab] : undefined;
 	if (tabEl && tabHighlightEl.value && tabHighlightEl.value.parentElement) {
 		const parentRect = tabHighlightEl.value.parentElement.getBoundingClientRect();
 		const rect = tabEl.getBoundingClientRect();
 		tabHighlightEl.value.style.width = rect.width + 'px';
 		tabHighlightEl.value.style.left = (rect.left - parentRect.left + tabHighlightEl.value.parentElement.scrollLeft) + 'px';
 	}
+}
+
+function onTabWheel(ev: WheelEvent) {
+	if (!props.wheelScroll) return;
+	if (ev.deltaY !== 0 && ev.deltaX === 0) {
+		ev.preventDefault();
+		ev.stopPropagation();
+		(ev.currentTarget as HTMLElement).scrollBy({
+			left: ev.deltaY,
+			behavior: 'instant',
+		});
+	}
+	return false;
 }
 
 let entering = false;
@@ -571,9 +593,11 @@ function onTransitionCancel(el: Element) {
 	}
 }
 
+let ro2: ResizeObserver | null = null;
+
 onMounted(() => {
 	let initialized = false;
-	watch([tab, () => props.tabs], () => {
+	watch([() => props.tab, () => props.tabs], () => {
 		const smooth = initialized;
 		initialized = true;
 		nextTick(() => {
@@ -584,9 +608,19 @@ onMounted(() => {
 			revealActiveTab(smooth);
 		});
 	}, { immediate: true });
+
+	if (!cssAnchorSupported && props.rootEl) {
+		ro2 = new ResizeObserver(() => {
+			if (window.document.body.contains(el.value as HTMLElement)) {
+				nextTick(() => renderTab());
+			}
+		});
+		ro2.observe(props.rootEl);
+	}
 });
 
 onUnmounted(() => {
+	if (ro2) ro2.disconnect();
 	swipeSuppressedTitles.clear();
 	for (const abort of [...pendingTitleTransitions.values()]) {
 		abort();
@@ -610,10 +644,16 @@ onUnmounted(() => {
 	&.centered {
 		text-align: center;
 	}
+
+	&.pageHeader {
+		--height: inherit;
+		font-size: 0.8em;
+		text-align: center;
+	}
 }
 
 @container (max-width: 450px) {
-	.tabs {
+	.tabs:not(.pageHeader) {
 		font-size: 80%;
 	}
 }
