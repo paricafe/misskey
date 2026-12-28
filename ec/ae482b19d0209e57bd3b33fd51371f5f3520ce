@@ -1,0 +1,58 @@
+packages/frontend/src/utility/paginator.ts
+  eb3a24554dbce856 10-18,59,194,661,734-735,737-740,829,845-847,856,858,989,991,994,1226-1227,1234,1266-1268,1271,1273-1276,1278-1279,1298-1346,1348-1378,1389-1390,1393,1395,1399-1401,1410,1412,1508,1511,1697-1698
+packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts
+  eb3a24554dbce856 8-11,191,195,279-288,295-296
+packages/pakki/src/pages/shared/use-pakki-paginator.ts
+  eb3a24554dbce856 13-22,441,444,697-698,702,800-801,1170-1171,1290-1298,1311-1319,1324,1343-1350,1352-1355,1357-1361,1568-1569,1607-1609,1613-1616,1618-1619,1640-1710,1721,1727,1736,1749-1750,1756-1758,1763,1765,1780,1782,1789,1793,1795-1796,1826,1829,2023-2024,2458
+packages/frontend-shared/js/grouped-notification-cursor.ts
+  eb3a24554dbce856 1-550
+packages/pakki/test/pakki-page-notifications.test.ts
+  eb3a24554dbce856 2320-2699
+packages/frontend/test/unit/notifications-unread-sync.test.ts
+  eb3a24554dbce856 726-1045
+packages/frontend/src/utility/widget-swr-cache.ts
+  eb3a24554dbce856 7,95,109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "ecae482b19d0209e57bd3b33fd51371f5f3520ce",
+  "prompts": {
+    "eb3a24554dbce856": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb8b-027e-7411-a330-d3b6b0684446",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1569,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/utility/widget-swr-cache.ts": {
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/notifications-unread-sync.test.ts": {
+          "accepted_lines": 320
+        },
+        "packages/frontend-shared/js/grouped-notification-cursor.ts": {
+          "accepted_lines": 550
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "accepted_lines": 137
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "accepted_lines": 380
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "accepted_lines": 18
+        },
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "accepted_lines": 161
+        }
+      }
+    }
+  }
+}
