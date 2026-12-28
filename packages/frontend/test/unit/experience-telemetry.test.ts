@@ -135,6 +135,7 @@ describe('frontend-shared experience telemetry', () => {
 		expect(normalizeEndpointGroup('/api/notes/show?noteId=123')).toBe('notes/show');
 		expect(normalizeEndpointGroup('/api/notes/detail')).toBe('notes/detail');
 		expect(normalizeEndpointGroup('/api/users/detail')).toBe('users/detail');
+		expect(normalizeEndpointGroup('/api/chat/history-combined')).toBe('chat/history');
 		expect(normalizeEndpointGroup('chat/messages/room-timeline')).toBe('chat/*');
 		expect(normalizeEndpointGroup('drive/files/create')).toBe('drive/*');
 		expect(normalizeEndpointGroup('admin/meta')).toBe('admin/*');

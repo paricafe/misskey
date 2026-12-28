@@ -5,6 +5,7 @@
 
 import type * as Misskey from 'misskey-js';
 import { normalizeLocalReaction } from '@@/js/emoji-name.js';
+import { extractApiErrorStatusAndCode, isMissingApiEndpointError } from '@@/js/network.js';
 import { fetchUsersByIds } from '@/utility/fetch-users-by-ids.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { miLocalStorage } from '@/local-storage.js';
@@ -595,16 +596,35 @@ function upsertHistoryRecord(
 	entryByKey.set(entry.key, entry);
 }
 
+let combinedHistoryAvailable = true;
+
+async function fetchHistorySources(canLocalChat: boolean): Promise<[Misskey.entities.ChatMessage[], Misskey.entities.ChatMessage[], Misskey.entities.Note[]]> {
+	const directNotes = () => misskeyApi('notes/direct-messages', { history: true, limit: 50 }).catch(() => []);
+	if (!canLocalChat) return [[], [], await directNotes()];
+
+	if (combinedHistoryAvailable) {
+		try {
+			const { users, rooms, notes } = await misskeyApi('chat/history-combined', { limit: 50 });
+			return [users ?? [], rooms ?? [], notes ?? []];
+		} catch (error) {
+			if (extractApiErrorStatusAndCode(error).errorCode === 'PERMISSION_DENIED') return [[], [], await directNotes()];
+			if (!isMissingApiEndpointError(error)) return [[], [], []];
+			combinedHistoryAvailable = false;
+		}
+	}
+
+	return Promise.all([
+		misskeyApi('chat/history', { room: false, limit: 50 }).catch(() => []),
+		misskeyApi('chat/history', { room: true, limit: 50 }).catch(() => []),
+		directNotes(),
+	]);
+}
+
 export async function fetchUnifiedChatHistory(
 	me: Misskey.entities.UserLite,
 	canLocalChat: boolean,
 ): Promise<UnifiedChatHistoryEntry[]> {
-	const [userMsgs, roomMsgs, directNotes] = await Promise.all([
-		canLocalChat ? misskeyApi('chat/history', { room: false, limit: 50 }).catch(() => []) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
-		canLocalChat ? misskeyApi('chat/history', { room: true, limit: 50 }).catch(() => []) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
-		misskeyApi('notes/direct-messages', { history: true, limit: 50 }).catch(() => [] as Misskey.entities.Note[]),
-	]);
-
+	const [userMsgs, roomMsgs, directNotes] = await fetchHistorySources(canLocalChat);
 	const safeNotes = Array.isArray(directNotes) ? directNotes : [];
 	const peerMap = await resolveDirectNotePeers(safeNotes, me.id);
 	const entryByKey = new Map<string, UnifiedChatHistoryEntry>();

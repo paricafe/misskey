@@ -5,10 +5,12 @@
 
 import ms from 'ms';
 import { ChatMessageAccessError } from '@/core/ChatService.js';
+import { canTokenReadDirectMessages } from '@/misc/is-direct-message-note.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { type ApiErrorSpec, getUserOr, pageBounds } from '@/server/api/endpoint-helpers.js';
+import { fetchDirectMessageHistory } from './notes-dm.js';
 import type { BackendContext } from '@/server/api/endpoint-context.js';
 import type { MiChatRoom } from '@/models/_.js';
 import type { MiLocalUser } from '@/models/User.js';
@@ -30,21 +32,46 @@ async function reactOrThrow(op: Promise<unknown>, noSuchMessage: ApiErrorSpec) {
 	try { await op; } catch (e) { if (e instanceof ChatMessageAccessError) throw new ApiError(noSuchMessage); throw e; }
 }
 
+async function fetchChatHistory(ctx: BackendContext, me: MiLocalUser, room: boolean, limit: number) {
+	const history = room ? await ctx.chatService.roomHistory(me.id, limit) : await ctx.chatService.userHistory(me.id, limit);
+	const packed = await ctx.chatEntityService.packMessagesDetailed(history, me);
+	const readStateMap = room
+		? await ctx.chatService.getRoomReadStateMap(me.id, history.map(m => m.toRoomId!))
+		: await ctx.chatService.getUserReadStateMap(me.id, history.map(m => m.fromUserId === me.id ? m.toUserId! : m.fromUserId!));
+	for (const msg of packed) {
+		const key = room ? msg.toRoomId! : (msg.fromUserId === me.id ? msg.toUserId! : msg.fromUserId!);
+		msg.isRead = readStateMap[key] ?? false;
+	}
+	return packed;
+}
+
 export const chatEndpoints = {
 	'chat/history': defineEndpoint({
 		tags: ['chat'], requireCredential: true, kind: 'read:chat', res: s.arr(s.ref('ChatMessage')), errors: {},
 	}, p.obj({ limit: p.int({ minimum: 1, maximum: 100, default: 10 }), room: p.bool({ default: false }) }), async (ps, me, ctx) => {
 		await ctx.chatService.checkChatAvailability(me.id, 'read');
-		const history = ps.room ? await ctx.chatService.roomHistory(me.id, ps.limit) : await ctx.chatService.userHistory(me.id, ps.limit);
-		const packed = await ctx.chatEntityService.packMessagesDetailed(history, me);
-		const readStateMap = ps.room
-			? await ctx.chatService.getRoomReadStateMap(me.id, history.map(m => m.toRoomId!))
-			: await ctx.chatService.getUserReadStateMap(me.id, history.map(m => m.fromUserId === me.id ? m.toUserId! : m.fromUserId!));
-		for (const msg of packed) {
-			const key = ps.room ? msg.toRoomId! : (msg.fromUserId === me.id ? msg.toUserId! : msg.fromUserId!);
-			msg.isRead = readStateMap[key] ?? false;
-		}
-		return packed;
+		return fetchChatHistory(ctx, me, ps.room, ps.limit);
+	}),
+	'chat/history-combined': defineEndpoint({
+		tags: ['chat'], requireCredential: true, kind: 'read:chat',
+		res: s.obj({
+			users: s.arrN(s.ref('ChatMessage')),
+			rooms: s.arrN(s.ref('ChatMessage')),
+			notes: s.arrN(s.ref('Note')),
+		}),
+	}, p.obj({ limit: p.int({ minimum: 1, maximum: 100, default: 10 }) }), async (ps, me, ctx, ext) => {
+		const failed = (message: string) => (error: unknown) => {
+			ctx.apiLoggerService.logger.warn({ message, error });
+			return null;
+		};
+		const availability = ctx.chatService.getChatAvailability(me.id).catch(failed('Failed to check chat availability'));
+		const localHistory = async (room: boolean) => (await availability)?.read ? fetchChatHistory(ctx, me, room, ps.limit) : null;
+		const [users, rooms, notes] = await Promise.all([
+			localHistory(false).catch(failed('Failed to load user chat history')),
+			localHistory(true).catch(failed('Failed to load room chat history')),
+			canTokenReadDirectMessages(ext.token) ? fetchDirectMessageHistory(ctx, me, ps.limit).catch(failed('Failed to load direct message history')) : null,
+		]);
+		return { users, rooms, notes };
 	}),
 	'chat/messages/create-to-room': defineEndpoint({
 		tags: ['chat'], requireCredential: true, prohibitMoved: true, kind: 'write:chat', limit: { duration: ms('1hour'), max: 500 },

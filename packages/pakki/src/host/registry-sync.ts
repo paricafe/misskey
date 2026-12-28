@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isMissingApiEndpointError } from '@@/js/network.js';
 import { cancelPakkiWarmup, enqueuePakkiWarmup, isPakkiBootGatePending } from '@/core/pakki-warmup.js';
 import { pakkiApi, PakkiApiError } from '@/runtime/api.js';
 import { subscribeGlobalEvent } from '@/runtime/global-events.js';
@@ -26,10 +27,76 @@ type RegistryHandler<T> = {
 
 type RegistrySetup<T> = (session: RegistrySession<T>) => RegistryHandler<Record<string, T>>;
 
+type SyncOptions = {
+	externalSignal?: AbortSignal;
+	bulk?: Promise<Record<string, unknown> | null | undefined>;
+};
+
+type RegistryTask = {
+	scope: string[];
+	signal: AbortSignal;
+	current: () => boolean;
+	run: (options?: SyncOptions) => Promise<void>;
+};
+
+const ready = new Set<RegistryTask>();
+const deferred = new Set<RegistryTask>();
+let readyTimer: number | undefined;
+let bulkAvailable = true;
+
+async function fetchRegistryScopes(tasks: RegistryTask[], token: string, externalSignal?: AbortSignal) {
+	const controller = new window.AbortController();
+	const abort = () => {
+		if (externalSignal?.aborted || tasks.every(task => task.signal.aborted)) controller.abort();
+	};
+	externalSignal?.addEventListener('abort', abort, { once: true });
+	for (const task of tasks) task.signal.addEventListener('abort', abort, { once: true });
+	try {
+		const values = await pakkiApi<(Record<string, unknown> | null)[]>(
+			'i/registry/get-all-bulk',
+			{ scopes: tasks.map(task => task.scope) },
+			token,
+			controller.signal,
+			externalSignal ? { priority: 'low', silent: true } : undefined,
+		);
+		if (!Array.isArray(values) || values.length !== tasks.length) throw new Error('Invalid registry batch response');
+		return values;
+	} catch (error) {
+		if (!isMissingApiEndpointError(error)) throw error;
+		bulkAvailable = false;
+		return undefined;
+	} finally {
+		externalSignal?.removeEventListener('abort', abort);
+		for (const task of tasks) task.signal.removeEventListener('abort', abort);
+	}
+}
+
+async function runRegistryTasks(queue: Set<RegistryTask>, externalSignal?: AbortSignal) {
+	const tasks = [...queue].filter(task => task.current());
+	queue.clear();
+	const token = getAccount()?.token;
+	const bulk = token && !externalSignal?.aborted && window.navigator.onLine !== false && bulkAvailable && tasks.length >= 2 && tasks.length <= 3
+		? fetchRegistryScopes(tasks, token, externalSignal)
+		: undefined;
+	await Promise.all(tasks.map((task, index) => task.run({
+		externalSignal,
+		bulk: bulk?.then(values => values?.[index]),
+	})));
+}
+
+function enqueueReady(task: RegistryTask) {
+	ready.add(task);
+	readyTimer ??= window.setTimeout(() => {
+		readyTimer = undefined;
+		void runRegistryTasks(ready);
+	}, 0);
+}
+
 function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setup: RegistrySetup<T>, id: string, token: string) {
 	const controller = new window.AbortController();
 	const { signal } = controller;
-	const warmupId = `boot:registry:${id}:${scope.join(':')}`;
+	const warmupId = `boot:registry:${id}`;
+	const task = { scope, signal, current, run };
 	let running = false;
 	let rerun = false;
 	let timer: number | undefined;
@@ -46,7 +113,8 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 	function cancelBootWarmup() {
 		if (!pendingBootWarmup) return;
 		pendingBootWarmup = false;
-		cancelPakkiWarmup(warmupId);
+		deferred.delete(task);
+		if (deferred.size === 0) cancelPakkiWarmup(warmupId);
 	}
 
 	function schedule(delay = 0) {
@@ -57,9 +125,12 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 			return;
 		}
 		window.clearTimeout(timer);
-		timer = window.setTimeout(() => {
-			void run();
-		}, delay);
+		if (delay > 0) {
+			ready.delete(task);
+			timer = window.setTimeout(() => enqueueReady(task), delay);
+		} else {
+			enqueueReady(task);
+		}
 	}
 
 	const handler = setup({
@@ -70,27 +141,33 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 		save: (key, value) => pakkiApi<void>('i/registry/set', { scope, key, value }, token, signal),
 	});
 
-	async function reconcile(requestSignal: AbortSignal, background: boolean) {
+	async function reconcile(requestSignal: AbortSignal, options: SyncOptions) {
 		initialFetchStarted = true;
-		const registry = await pakkiApi<Record<string, T>>(
+		const values = options.bulk && await options.bulk;
+		requestSignal.throwIfAborted();
+		if (!current() || rerun) return;
+		if (values === null) throw new Error('Registry scope unavailable');
+		const registry = values !== undefined ? values : await pakkiApi<Record<string, T>>(
 			'i/registry/get-all',
 			{ scope },
 			token,
 			requestSignal,
-			background ? { priority: 'low', silent: true } : undefined,
+			options.externalSignal ? { priority: 'low', silent: true } : undefined,
 		);
+		requestSignal.throwIfAborted();
 		if (!current() || rerun) return;
 		if (!registry || typeof registry !== 'object' || Array.isArray(registry)) throw new Error('Invalid registry response');
-		await handler.reconcile(registry);
+		await handler.reconcile(registry as Record<string, T>);
 	}
 
-	async function run(options?: { background?: boolean; externalSignal?: AbortSignal }) {
+	async function run(options: SyncOptions = {}) {
+		pendingBootWarmup = false;
 		if (!current() || window.navigator.onLine === false) return;
-		if (options?.externalSignal?.aborted) return;
-		const runController = options?.externalSignal ? new window.AbortController() : null;
+		if (options.externalSignal?.aborted) return;
+		const runController = options.externalSignal ? new window.AbortController() : null;
 		const onExternalAbort = () => runController?.abort();
 		const onMainAbort = () => runController?.abort();
-		if (runController && options?.externalSignal) {
+		if (runController && options.externalSignal) {
 			options.externalSignal.addEventListener('abort', onExternalAbort, { once: true });
 			signal.addEventListener('abort', onMainAbort, { once: true });
 		}
@@ -98,11 +175,11 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 		let failed = false;
 		let abortedByExternal = false;
 		try {
-			await reconcile(runController?.signal ?? signal, Boolean(options?.background));
+			await reconcile(runController?.signal ?? signal, options);
 			retryMs = 1000;
 		} catch (error) {
 			if (!current()) return;
-			if (options?.externalSignal?.aborted) {
+			if (options.externalSignal?.aborted) {
 				abortedByExternal = true;
 				return;
 			}
@@ -113,7 +190,7 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 			failed = true;
 			if (retryMs === 1000) console.warn('[pakki] Registry sync failed, will retry', error);
 		} finally {
-			if (runController && options?.externalSignal) {
+			if (runController && options.externalSignal) {
 				options.externalSignal.removeEventListener('abort', onExternalAbort);
 				signal.removeEventListener('abort', onMainAbort);
 			}
@@ -134,6 +211,7 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 	}
 
 	const enqueueBootSync = () => {
+		deferred.add(task);
 		enqueuePakkiWarmup({
 			id: warmupId,
 			group: 'boot:registry',
@@ -143,11 +221,7 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 			resource: 'network',
 			allowOnSaveData: true,
 			interTaskDelayMs: 120,
-			run: async (externalSignal) => {
-				if (!pendingBootWarmup || !current() || externalSignal.aborted) return;
-				pendingBootWarmup = false;
-				await run({ background: true, externalSignal });
-			},
+			run: externalSignal => runRegistryTasks(deferred, externalSignal),
 		});
 	};
 
@@ -160,7 +234,7 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 		if (pendingBootWarmup && !initialFetchStarted) {
 			return;
 		}
-		if (timer !== undefined) {
+		if (timer !== undefined || ready.has(task)) {
 			schedule();
 			return;
 		}
@@ -191,6 +265,11 @@ function syncAccount<T>(scope: string[], accepts: (key: string) => boolean, setu
 	return () => {
 		cancelBootWarmup();
 		controller.abort();
+		ready.delete(task);
+		if (ready.size === 0) {
+			window.clearTimeout(readyTimer);
+			readyTimer = undefined;
+		}
 		window.clearTimeout(timer);
 		handler.dispose();
 		connected();

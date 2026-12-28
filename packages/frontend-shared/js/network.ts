@@ -197,6 +197,7 @@ const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
 	'channels/show': true,
 	'channels/timeline': true,
 	'chat/history': true,
+	'chat/history-combined': true,
 	'chat/messages/room-timeline': true,
 	'chat/messages/show': true,
 	'chat/messages/user-timeline': true,
@@ -248,6 +249,7 @@ const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
 	'i/page-likes': true,
 	'i/registry/get': true,
 	'i/registry/get-all': true,
+	'i/registry/get-all-bulk': true,
 	'i/registry/get-detail': true,
 	'i/registry/keys': true,
 	'i/registry/keys-with-type': true,
@@ -310,6 +312,7 @@ const BACKGROUND_ENDPOINTS: Record<string, true> = {
 	'emojis': true,
 	'i/claim-achievement': true,
 	'i/registry/get-all': true,
+	'i/registry/get-all-bulk': true,
 	'i/registry/keys': true,
 };
 
@@ -840,7 +843,7 @@ export function isCallerAbortError(error: unknown, externalSignal?: AbortSignal)
 
 export function isMissingApiEndpointError(error: unknown): boolean {
 	const { errorCode } = extractApiErrorStatusAndCode(error);
-	return errorCode === 'NO_SUCH_ENDPOINT';
+	return errorCode === 'NO_SUCH_ENDPOINT' || errorCode === 'UNKNOWN_API_ENDPOINT';
 }
 
 export function classifyApiSyncError(

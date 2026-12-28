@@ -10,6 +10,16 @@ import { err, p, s } from '@/misc/schema-dsl.js';
 import { webhookEventTypes } from '@/models/system-models.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
+import type { BackendContext } from '@/server/api/endpoint-context.js';
+
+async function getRegistryValues(ctx: BackendContext, userId: string, domain: string | null, scope: string[]) {
+	const items = await ctx.registryApiService.getAllItemsOfScope(userId, domain, scope);
+	const values: Record<string, unknown> = {};
+	for (const item of items) {
+		values[item.key] = item.value;
+	}
+	return values;
+}
 
 export const iAppsWebhooksEndpoints = {
 	'i/apps': defineEndpoint({
@@ -84,15 +94,18 @@ export const iAppsWebhooksEndpoints = {
 		scope: p.arr(p.str({ pattern: /^[a-zA-Z0-9_]+$/.toString().slice(1, -1) }), { default: [] }),
 		domain: p.strN(),
 	}, ['scope']), async (ps, me, ctx, ext) => {
-		const items = await ctx.registryApiService.getAllItemsOfScope(me.id, ext.token != null ? ext.token.id : (ps.domain ?? null), ps.scope);
-
-		const res = {} as Record<string, any>;
-
-		for (const item of items) {
-			res[item.key] = item.value;
-		}
-
-		return res;
+		return getRegistryValues(ctx, me.id, ext.token?.id ?? ps.domain ?? null, ps.scope);
+	}),
+	'i/registry/get-all-bulk': defineEndpoint({
+		requireCredential: true, kind: 'read:account',
+		res: s.arr(s.objN({}, { additionalProperties: true })),
+	}, p.obj({
+		scopes: p.arr(p.arr(p.str({ pattern: '^[a-zA-Z0-9_]+$' })), { minItems: 2, maxItems: 3, uniqueItems: true }),
+	}, ['scopes']), async (ps, me, ctx, ext) => {
+		return Promise.all(ps.scopes.map(scope => getRegistryValues(ctx, me.id, ext.token?.id ?? null, scope).catch(error => {
+			ctx.apiLoggerService.logger.warn({ message: 'Failed to load registry scope', error });
+			return null;
+		})));
 	}),
 	'i/registry/get-detail': defineEndpoint({
 		requireCredential: true,

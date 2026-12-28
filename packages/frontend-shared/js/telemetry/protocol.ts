@@ -238,6 +238,7 @@ export function normalizeEndpointGroup(rawEndpoint: string | null | undefined): 
 	if (!rawEndpoint) return 'other';
 	const cleaned = rawEndpoint.replace(/^\/+/, '').replace(/^api\//, '').split('?', 1)[0];
 	if (EXACT_ENDPOINTS.has(cleaned)) return cleaned;
+	if (cleaned === 'chat/history-combined') return 'chat/history';
 	if (cleaned.startsWith('chat/')) return 'chat/*';
 	if (cleaned.startsWith('channels/')) return 'channels/*';
 	if (cleaned.startsWith('drive/')) return 'drive/*';

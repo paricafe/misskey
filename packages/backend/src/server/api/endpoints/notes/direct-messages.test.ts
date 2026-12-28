@@ -92,7 +92,7 @@ describe('notes/direct-messages', () => {
 		});
 	});
 
-	test('groups latest direct messages across canonical participant sets when history is true', async () => {
+	test.each(['notes/direct-messages', 'chat/history-combined'] as const)('%s groups the latest direct messages across canonical participant sets', async name => {
 		const ds = new DataSource({ type: 'postgres' });
 		const latestQuery = ds.createQueryBuilder().from('note', 'note');
 		vi.spyOn(latestQuery, 'innerJoin').mockReturnValue(latestQuery);
@@ -110,15 +110,16 @@ describe('notes/direct-messages', () => {
 			.mockReturnValueOnce(fetchQuery);
 
 		const packMany = vi.fn().mockResolvedValue(packedRows);
-		const endpoint = endpointRegistry['notes/direct-messages'].create({
+		const endpoint = endpointRegistry[name].create({
 			notesRepository: { createQueryBuilder },
 			noteEntityService: { packMany },
 			queryService: createQueryServiceMock(latestQuery),
 			getterService: { getUser: vi.fn() },
-			chatService: { readDirectMessage: vi.fn() },
+			chatService: { getChatAvailability: vi.fn().mockResolvedValue({ read: false }) },
 		} as never);
 
-		const result = await endpoint.exec({ history: true, limit: 15 }, { id: 'me-1' } as never, null);
+		const params = name === 'notes/direct-messages' ? { history: true, limit: 15 } : { limit: 15 };
+		const result = await endpoint.exec(params, { id: 'me-1' } as never, null);
 		const [latestSql] = latestQuery.getQueryAndParameters();
 		const [fetchSql, fetchParams] = fetchQuery.getQueryAndParameters();
 
@@ -129,7 +130,37 @@ describe('notes/direct-messages', () => {
 		expect(fetchParams).toContain('n2');
 		expect(fetchParams).toContain('n1');
 		expect(packMany).toHaveBeenCalledWith(packedRows, { id: 'me-1' });
-		expect(result).toEqual(packedRows);
+		expect(result).toEqual(name === 'notes/direct-messages' ? packedRows : { users: null, rooms: null, notes: packedRows });
+	});
+
+	test('combined history keeps read states and never queries direct notes without read:account', async () => {
+		const users = [{ fromUserId: 'me', toUserId: 'peer' }, { fromUserId: 'another', toUserId: 'me' }];
+		const rooms = [{ toRoomId: 'room' }];
+		const chatService = {
+			getChatAvailability: vi.fn().mockResolvedValue({ read: true }),
+			userHistory: vi.fn().mockResolvedValue(users),
+			roomHistory: vi.fn().mockResolvedValue(rooms),
+			getUserReadStateMap: vi.fn().mockResolvedValue({ peer: true }),
+			getRoomReadStateMap: vi.fn().mockResolvedValue({ room: true }),
+		};
+		const createQueryBuilder = vi.fn();
+		const endpoint = endpointRegistry['chat/history-combined'].create({
+			chatService,
+			chatEntityService: { packMessagesDetailed: structuredClone },
+			notesRepository: { createQueryBuilder },
+		} as never);
+		const result = await endpoint.exec({ limit: 50 }, { id: 'me' } as never, { permission: ['read:chat'] } as never);
+		expect(chatService.getChatAvailability).toHaveBeenCalledExactlyOnceWith('me');
+		expect(chatService.userHistory).toHaveBeenCalledWith('me', 50);
+		expect(chatService.roomHistory).toHaveBeenCalledWith('me', 50);
+		expect(chatService.getUserReadStateMap).toHaveBeenCalledWith('me', ['peer', 'another']);
+		expect(chatService.getRoomReadStateMap).toHaveBeenCalledWith('me', ['room']);
+		expect(createQueryBuilder).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			users: [{ ...users[0], isRead: true }, { ...users[1], isRead: false }],
+			rooms: [{ ...rooms[0], isRead: true }],
+			notes: null,
+		});
 	});
 
 	test.each([true, false])('filters the inbox before pagination without marking read (receivedOnly=%s)', async receivedOnly => {

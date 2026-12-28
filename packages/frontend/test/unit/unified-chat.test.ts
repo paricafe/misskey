@@ -4,8 +4,10 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
+import { misskeyApi } from '@/utility/misskey-api.js';
 import {
 	beginFederatedDmReadAll,
+	fetchUnifiedChatHistory,
 	getDirectMessageOtherIds,
 	handleReadAllDirectMessagesEvent,
 	isFederatedDmRead,
@@ -31,6 +33,60 @@ const makeUser = (id: string) => ({
 	onlineStatus: 'unknown',
 	badgeRoles: [],
 }) as never;
+
+describe('fetchUnifiedChatHistory', () => {
+	const me = makeUser('me');
+	const api = vi.mocked(misskeyApi);
+	const users = [{ id: 'a', fromUserId: 'bob', fromUser: makeUser('bob'), toUserId: 'me', isRead: true, createdAt: '2026-01-01T00:00:00Z' }];
+	const rooms = [{ id: 'b', fromUserId: 'bob', fromUser: makeUser('bob'), toRoomId: 'room', isRead: false, createdAt: '2026-01-02T00:00:00Z' }];
+	const notes = [{
+		id: 'c', userId: 'eve', user: makeUser('eve'), visibility: 'specified', visibleUserIds: ['me'],
+		createdAt: '2026-01-03T00:00:00Z', text: 'hello', reactions: {}, files: [],
+	}];
+
+	test('merges all three sources with one request and preserves read states', async () => {
+		api.mockReset().mockResolvedValueOnce({ users, rooms, notes } as never);
+		expect(await fetchUnifiedChatHistory(me, true)).toMatchObject([
+			{ key: 'user:eve' },
+			{ key: 'room:room', isRead: false },
+			{ key: 'user:bob', isRead: true },
+		]);
+		expect(api).toHaveBeenCalledExactlyOnceWith('chat/history-combined', { limit: 50 });
+	});
+
+	test('keeps successful sources on partial failure and only reads notes when local chat is disabled', async () => {
+		api.mockReset().mockResolvedValueOnce({ users, rooms: null, notes } as never).mockResolvedValueOnce(notes as never);
+		expect(await fetchUnifiedChatHistory(me, true)).toMatchObject([{ key: 'user:eve' }, { key: 'user:bob' }]);
+		expect(await fetchUnifiedChatHistory(me, false)).toMatchObject([{ key: 'user:eve' }]);
+		expect(api).toHaveBeenCalledTimes(2);
+		expect(api).toHaveBeenLastCalledWith('notes/direct-messages', { history: true, limit: 50 });
+	});
+
+	test.each([{ status: 404, code: 'NO_SUCH_USER' }, { status: 429, code: 'RATE_LIMIT_EXCEEDED' }])('does not fan out on %j', async error => {
+		api.mockReset().mockRejectedValueOnce(error);
+		expect(await fetchUnifiedChatHistory(me, true)).toEqual([]);
+		expect(api).toHaveBeenCalledOnce();
+	});
+
+	test('preserves direct notes if the token lacks permission to read local chat', async () => {
+		api.mockReset().mockRejectedValueOnce({ status: 403, code: 'PERMISSION_DENIED' }).mockResolvedValueOnce(notes as never);
+		expect(await fetchUnifiedChatHistory(me, true)).toMatchObject([{ key: 'user:eve' }]);
+		expect(api.mock.calls.map(([name]) => name)).toEqual(['chat/history-combined', 'notes/direct-messages']);
+	});
+
+	test('uses legacy requests on old servers without reprobing each poll', async () => {
+		api.mockReset().mockRejectedValueOnce({ status: 404, code: 'UNKNOWN_API_ENDPOINT' });
+		for (let i = 0; i < 2; i++) {
+			api.mockResolvedValueOnce(users as never).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(notes as never);
+			expect(await fetchUnifiedChatHistory(me, true)).toMatchObject([{ key: 'user:eve' }, { key: 'user:bob' }]);
+		}
+		expect(api.mock.calls.map(([name]) => name)).toEqual([
+			'chat/history-combined',
+			'chat/history', 'chat/history', 'notes/direct-messages',
+			'chat/history', 'chat/history', 'notes/direct-messages',
+		]);
+	});
+});
 
 describe('noteToUnifiedMessage', () => {
 	test('does not attribute peer reactions on group DMs to me', () => {

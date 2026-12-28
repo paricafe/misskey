@@ -1226,6 +1226,12 @@ type ChartsUsersRequest = operations['charts___users']['requestBody']['content']
 type ChartsUsersResponse = operations['charts___users']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type ChatHistoryCombinedRequest = operations['chat___history-combined']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChatHistoryCombinedResponse = operations['chat___history-combined']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type ChatHistoryRequest = operations['chat___history']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1928,6 +1934,8 @@ declare namespace entities {
         ChartsUsersResponse,
         ChatHistoryRequest,
         ChatHistoryResponse,
+        ChatHistoryCombinedRequest,
+        ChatHistoryCombinedResponse,
         ChatMessagesCreateToRoomRequest,
         ChatMessagesCreateToRoomResponse,
         ChatMessagesCreateToUserRequest,
@@ -2157,6 +2165,8 @@ declare namespace entities {
         IRegistryGetResponse,
         IRegistryGetAllRequest,
         IRegistryGetAllResponse,
+        IRegistryGetAllBulkRequest,
+        IRegistryGetAllBulkResponse,
         IRegistryGetDetailRequest,
         IRegistryGetDetailResponse,
         IRegistryKeysRequest,
@@ -2932,6 +2942,12 @@ type IRecapShowResponse = operations['i___recap___show']['responses']['200']['co
 
 // @public (undocumented)
 type IRegenerateTokenRequest = operations['i___regenerate-token']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IRegistryGetAllBulkRequest = operations['i___registry___get-all-bulk']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type IRegistryGetAllBulkResponse = operations['i___registry___get-all-bulk']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type IRegistryGetAllRequest = operations['i___registry___get-all']['requestBody']['content']['application/json'];

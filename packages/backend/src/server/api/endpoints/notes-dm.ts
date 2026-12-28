@@ -8,10 +8,70 @@ import { err, p, s } from '@/misc/schema-dsl.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { defineEndpointWith } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
+import type { BackendContext } from '@/server/api/endpoint-context.js';
 import type { NotesRepository } from '@/models/_.js';
 import type { MiUser } from '@/models/User.js';
 
 const CANONICAL_PARTICIPANTS_SQL = 'ARRAY(SELECT DISTINCT pid::text FROM unnest(array_append("note"."visibleUserIds", "note"."userId")) AS pid ORDER BY pid::text)';
+
+function applyNoteJoins(query: ReturnType<NotesRepository['createQueryBuilder']>, selectAll: boolean) {
+	if (selectAll) {
+		return query
+			.innerJoinAndSelect('note.user', 'user')
+			.leftJoinAndSelect('note.reply', 'reply')
+			.leftJoinAndSelect('note.renote', 'renote')
+			.leftJoinAndSelect('reply.user', 'replyUser')
+			.leftJoinAndSelect('renote.user', 'renoteUser');
+	}
+	return query
+		.innerJoin('note.user', 'user')
+		.leftJoin('note.reply', 'reply')
+		.leftJoin('note.renote', 'renote')
+		.leftJoin('reply.user', 'replyUser')
+		.leftJoin('renote.user', 'renoteUser');
+}
+
+function applyDirectMessageFilter(query: ReturnType<NotesRepository['createQueryBuilder']>, me: Pick<MiUser, 'id'>) {
+	return query
+		.andWhere('note.visibility = \'specified\'')
+		.andWhere('note.channelId IS NULL')
+		.andWhere(new Brackets(qb => {
+			qb
+				.where('note.userId = :meId')
+				.orWhere(':meIdAsList <@ note.visibleUserIds');
+		}))
+		.andWhere('cardinality(array_remove(note.visibleUserIds, note.userId)) >= 1')
+		.setParameter('meId', me.id)
+		.setParameter('meIdAsList', [me.id]);
+}
+
+export async function fetchDirectMessageHistory(ctx: BackendContext, me: MiUser, limit: number) {
+	const latestQuery = ctx.notesRepository.createQueryBuilder('note');
+	applyNoteJoins(latestQuery, false);
+	applyDirectMessageFilter(latestQuery, me);
+
+	ctx.queryService.generateVisibilityQuery(latestQuery, me);
+	ctx.queryService.generateBaseNoteFilteringQuery(latestQuery, me);
+	ctx.queryService.generateMutedNoteThreadQuery(latestQuery, me);
+
+	const latestRows = await latestQuery
+		.select('MAX(note.id)', 'latestId')
+		.groupBy(CANONICAL_PARTICIPANTS_SQL)
+		.orderBy('MAX(note.id)', 'DESC')
+		.limit(limit)
+		.getRawMany<{ latestId: string }>();
+
+	const latestIds = latestRows.map(row => row.latestId).filter(Boolean);
+	if (latestIds.length === 0) return [];
+
+	const notesQuery = ctx.notesRepository.createQueryBuilder('note')
+		.where('note.id IN (:...latestIds)', { latestIds })
+		.orderBy('note.id', 'DESC');
+	applyNoteJoins(notesQuery, true);
+
+	const notes = await notesQuery.getMany();
+	return await ctx.noteEntityService.packMany(notes, me);
+}
 
 export const notesDmEndpoints = {
 	'notes/direct-messages': defineEndpointWith({
@@ -27,37 +87,6 @@ export const notesDmEndpoints = {
 		receivedOnly: p.bool({ default: false }),
 		query: p.str({ minLength: 1, maxLength: 256 }),
 	}, [], 20), (ctx, errors) => {
-		function applyNoteJoins(query: ReturnType<NotesRepository['createQueryBuilder']>, selectAll: boolean) {
-			if (selectAll) {
-				return query
-					.innerJoinAndSelect('note.user', 'user')
-					.leftJoinAndSelect('note.reply', 'reply')
-					.leftJoinAndSelect('note.renote', 'renote')
-					.leftJoinAndSelect('reply.user', 'replyUser')
-					.leftJoinAndSelect('renote.user', 'renoteUser');
-			}
-			return query
-				.innerJoin('note.user', 'user')
-				.leftJoin('note.reply', 'reply')
-				.leftJoin('note.renote', 'renote')
-				.leftJoin('reply.user', 'replyUser')
-				.leftJoin('renote.user', 'renoteUser');
-		}
-
-		function applyDirectMessageFilter(query: ReturnType<NotesRepository['createQueryBuilder']>, me: Pick<MiUser, 'id'>) {
-			return query
-				.andWhere('note.visibility = \'specified\'')
-				.andWhere('note.channelId IS NULL')
-				.andWhere(new Brackets(qb => {
-					qb
-						.where('note.userId = :meId')
-						.orWhere(':meIdAsList <@ note.visibleUserIds');
-				}))
-				.andWhere('cardinality(array_remove(note.visibleUserIds, note.userId)) >= 1')
-				.setParameter('meId', me.id)
-				.setParameter('meIdAsList', [me.id]);
-		}
-
 		async function fetchConversation(ps: {
 			userId?: string;
 			query?: string;
@@ -162,34 +191,6 @@ export const notesDmEndpoints = {
 			return await ctx.noteEntityService.packMany(notes, me);
 		}
 
-		async function fetchHistory(limit: number, me: MiUser) {
-			const latestQuery = ctx.notesRepository.createQueryBuilder('note');
-			applyNoteJoins(latestQuery, false);
-			applyDirectMessageFilter(latestQuery, me);
-
-			ctx.queryService.generateVisibilityQuery(latestQuery, me);
-			ctx.queryService.generateBaseNoteFilteringQuery(latestQuery, me);
-			ctx.queryService.generateMutedNoteThreadQuery(latestQuery, me);
-
-			const latestRows = await latestQuery
-				.select('MAX(note.id)', 'latestId')
-				.groupBy(CANONICAL_PARTICIPANTS_SQL)
-				.orderBy('MAX(note.id)', 'DESC')
-				.limit(limit)
-				.getRawMany<{ latestId: string }>();
-
-			const latestIds = latestRows.map(row => row.latestId).filter(Boolean);
-			if (latestIds.length === 0) return [];
-
-			const notesQuery = ctx.notesRepository.createQueryBuilder('note')
-				.where('note.id IN (:...latestIds)', { latestIds })
-				.orderBy('note.id', 'DESC');
-			applyNoteJoins(notesQuery, true);
-
-			const notes = await notesQuery.getMany();
-			return await ctx.noteEntityService.packMany(notes, me);
-		}
-
 		async function fetchDirectMessageNotes(ps: {
 			receivedOnly: boolean;
 			query?: string;
@@ -232,7 +233,7 @@ export const notesDmEndpoints = {
 					return await fetchConversation(ps, me);
 				}
 				if (ps.history) {
-					return await fetchHistory(ps.limit, me);
+					return await fetchDirectMessageHistory(ctx, me, ps.limit);
 				}
 				return await fetchDirectMessageNotes(ps, me);
 			},
