@@ -1,0 +1,103 @@
+packages/misskey-js/src/autogen/types.ts
+  eb3a24554dbce856 5108-5109,5122-5123
+packages/backend/src/core/entities/NotificationEntityService.ts
+  eb3a24554dbce856 81-88,93-100,140-147,159-180
+packages/backend/src/server/api/endpoints/i-core.ts
+  eb3a24554dbce856 164-168,172-185,187-198,200,202-216,218,220-223,225-227,229-241,243-245,248-249
+packages/backend/src/core/NotificationService.dm.test.ts
+  eb3a24554dbce856 519-698,722
+packages/backend/src/core/entities/NotificationEntityService.test.ts
+  eb3a24554dbce856 160-224
+packages/backend/src/models/json-schema/notification.ts
+  eb3a24554dbce856 54,58
+packages/backend/src/models/Notification.ts
+  eb3a24554dbce856 35-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "166bdaa1b1dd44d71cda59bafd878bf3dd07081f",
+  "prompts": {
+    "eb3a24554dbce856": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb8b-027e-7411-a330-d3b6b0684446",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 2027,
+      "total_deletions": 224,
+      "accepted_lines": 1942,
+      "overriden_lines": 5,
+      "per_file_stats": {
+        "packages/pakki/src/pages/shared/use-pakki-paginator.ts": {
+          "additions": 176,
+          "deletions": 69,
+          "accepted_lines": 161
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 153,
+          "deletions": 70,
+          "accepted_lines": 137
+        },
+        "packages/backend/src/core/entities/NotificationEntityService.test.ts": {
+          "additions": 65,
+          "accepted_lines": 65
+        },
+        "packages/backend/src/models/json-schema/notification.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/models/Notification.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/notifications-unread-sync.test.ts": {
+          "additions": 320,
+          "accepted_lines": 320
+        },
+        "packages/pakki/src/pages/notifications/PakkiNotificationsPage.ts": {
+          "additions": 24,
+          "deletions": 10,
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/utility/widget-swr-cache.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/frontend-shared/js/grouped-notification-cursor.ts": {
+          "additions": 581,
+          "deletions": 31,
+          "accepted_lines": 550
+        },
+        "packages/backend/src/core/entities/NotificationEntityService.ts": {
+          "additions": 46,
+          "deletions": 4,
+          "accepted_lines": 46
+        },
+        "packages/backend/src/server/api/endpoints/i-core.ts": {
+          "additions": 89,
+          "deletions": 35,
+          "accepted_lines": 73,
+          "overriden_lines": 5
+        },
+        "packages/pakki/test/pakki-page-notifications.test.ts": {
+          "additions": 380,
+          "accepted_lines": 380
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/NotificationService.dm.test.ts": {
+          "additions": 181,
+          "accepted_lines": 181
+        }
+      }
+    }
+  }
+}
