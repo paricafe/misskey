@@ -51,6 +51,7 @@ export class FileServerService {
 
 	@bindThis
 	public createServer(fastify: FastifyInstance, _options: FastifyPluginOptions, done: (err?: Error) => void) {
+		fastify.addHook('onClose', async () => this.fileResolver.clearVideoRanges());
 		fastify.addHook('onRequest', (_request, reply, next) => {
 			reply.header('Content-Security-Policy', 'default-src \'none\'; img-src \'self\'; media-src \'self\'; style-src \'unsafe-inline\'');
 			if (process.env.NODE_ENV === 'development') reply.header('Access-Control-Allow-Origin', '*');

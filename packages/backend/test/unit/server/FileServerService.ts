@@ -36,6 +36,13 @@ async function createRemoteFileServer() {
 		create: { width: 8, height: 8, channels: 3, background: { r: 0, g: 0, b: 0 } },
 	}).png().toBuffer();
 	const server = Fastify();
+	const videoRequests = vi.fn();
+
+	server.get('/dummy.mp4', async (request, reply) => {
+		videoRequests();
+		reply.header('Cache-Control', request.url.includes('private') ? 'no-store' : 'max-age=31536000, immutable');
+		return reply.type('video/mp4').send(dummyBuffer);
+	});
 
 	server.get('/dummy.png', async (_request, reply) => {
 		reply.header('Content-Type', 'image/png');
@@ -65,6 +72,8 @@ async function createRemoteFileServer() {
 
 	return {
 		server,
+		videoRequests,
+		videoUrl: `${baseUrl}/dummy.mp4`,
 		pngUrl: `${baseUrl}/dummy.png`,
 		svgUrl: `${baseUrl}/dummy.svg`,
 		textUrl: `${baseUrl}/dummy.txt`,
@@ -84,6 +93,9 @@ describe('FileServerService', () => {
 	let fileResolver: FileServerFileResolver;
 	let externalFileServerService: FileServerService;
 	let remoteServer: FastifyInstance;
+	let videoRequests: ReturnType<typeof vi.fn>;
+	let remoteVideoUrl: string;
+	let fileInfoService: FileInfoService;
 	let remotePngUrl: string;
 	let remoteSvgUrl: string;
 	let remoteTextUrl: string;
@@ -151,7 +163,7 @@ describe('FileServerService', () => {
 			detectSensitive: async () => null,
 			detectSensitiveMany: async (sources: Buffer[]) => sources.map(() => null),
 		} as unknown as SensitiveMediaDetectionService;
-		const fileInfoService = new FileInfoService(sensitiveMediaDetectionService, loggerService);
+		fileInfoService = new FileInfoService(sensitiveMediaDetectionService, loggerService);
 		const httpRequestService = new HttpRequestService(config);
 		const downloadService = new DownloadService(config, httpRequestService, loggerService);
 		const imageProcessingService = new ImageProcessingService();
@@ -203,6 +215,8 @@ describe('FileServerService', () => {
 
 		const remoteServerInfo = await createRemoteFileServer();
 		remoteServer = remoteServerInfo.server;
+		videoRequests = remoteServerInfo.videoRequests;
+		remoteVideoUrl = remoteServerInfo.videoUrl;
 		remotePngUrl = remoteServerInfo.pngUrl;
 		remoteSvgUrl = remoteServerInfo.svgUrl;
 		remoteTextUrl = remoteServerInfo.textUrl;
@@ -572,6 +586,82 @@ describe('FileServerService', () => {
 			expect(res.headers['content-length']).toBe('4');
 			expect(res.headers['content-type']).toBe('image/png');
 			expect(res.headers['cache-control']).toBe('max-age=31536000, immutable');
+		});
+
+		test('shares validated video bytes across ranges but rechecks file identity and deletion', async () => {
+			videoRequests.mockClear();
+			vi.spyOn(fileInfoService, 'detectType').mockResolvedValue({ mime: 'video/mp4', ext: 'mp4' });
+			const accessKey = randomString();
+			const webpublicAccessKey = randomString();
+			const url = `/files/${webpublicAccessKey}`;
+			await insertDriveFile({ accessKey, webpublicAccessKey, storedInternal: false, isLink: true, uri: remoteVideoUrl, type: 'video/mp4', size: 1 });
+			const getRange = (range: string) => fastify.inject({ url, headers: { range } });
+			const [start, end] = await Promise.all([getRange('bytes=0-1'), getRange('bytes=-64')]);
+			expect(start.statusCode).toBe(206);
+			expect(start.headers['content-range']).toBe(`bytes 0-1/${dummySize}`);
+			expect(start.rawPayload).toEqual(dummyBuffer.subarray(0, 2));
+			expect(end.rawPayload).toEqual(dummyBuffer.subarray(-64));
+			expect((await getRange('bytes=2-301')).rawPayload).toEqual(dummyBuffer.subarray(2, 302));
+			expect((await getRange('bytes=9999999-')).statusCode).toBe(416);
+			expect(videoRequests).toHaveBeenCalledTimes(1);
+			await fastify.inject({ url, headers: { range: 'bytes=0-1', 'cache-control': 'no-cache' } });
+			expect((await fastify.inject({ url })).statusCode).toBe(200);
+			expect(videoRequests).toHaveBeenCalledTimes(3);
+			await driveFilesRepository.update({ accessKey }, { uri: remoteVideoUrl + '?private' });
+			const [a, b] = await Promise.all([getRange('bytes=0-1'), getRange('bytes=2-3')]);
+			expect(a.rawPayload).toEqual(dummyBuffer.subarray(0, 2));
+			expect(b.rawPayload).toEqual(dummyBuffer.subarray(2, 4));
+			expect(videoRequests).toHaveBeenCalledTimes(5);
+			await driveFilesRepository.delete({ accessKey });
+			expect((await getRange('bytes=0-1')).statusCode).toBe(404);
+			expect(videoRequests).toHaveBeenCalledTimes(5);
+		});
+
+		test('starts independent ranges as soon as the upstream forbids sharing, before the body arrives', async () => {
+			vi.spyOn(fileInfoService, 'detectType').mockResolvedValue({ mime: 'video/mp4', ext: 'mp4' });
+			const origin = Fastify();
+			const release = Promise.withResolvers<void>();
+			const requests = vi.fn();
+			origin.get('/video.mp4', async (_request, reply) => {
+				reply.hijack();
+				reply.raw.writeHead(200, { 'Cache-Control': 'private, no-store', 'Content-Type': 'video/mp4' });
+				reply.raw.flushHeaders();
+				requests();
+				await release.promise;
+				reply.raw.end(dummyBuffer);
+			});
+			const base = await origin.listen({ port: 0, host: '127.0.0.1' });
+			try {
+				const accessKey = randomString();
+				await insertDriveFile({ accessKey, storedInternal: false, isLink: true, uri: base + '/video.mp4', type: 'video/mp4' });
+				const getRange = (range: string) => fastify.inject({ url: `/files/${accessKey}`, headers: { range } });
+				const pending = [getRange('bytes=0-1'), getRange('bytes=2-3')];
+				try {
+					await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(2), { timeout: 2000 });
+					pending.push(getRange('bytes=4-5'));
+					await vi.waitFor(() => expect(requests).toHaveBeenCalledTimes(3), { timeout: 2000 });
+				} finally {
+					release.resolve();
+				}
+				const [first, second, late] = await Promise.all(pending);
+				expect(first.rawPayload).toEqual(dummyBuffer.subarray(0, 2));
+				expect(second.rawPayload).toEqual(dummyBuffer.subarray(2, 4));
+				expect(late.rawPayload).toEqual(dummyBuffer.subarray(4, 6));
+			} finally {
+				await origin.close();
+			}
+		});
+
+		test('does not retain non-video content returned for a video link', async () => {
+			videoRequests.mockClear();
+			const accessKey = randomString();
+			await insertDriveFile({ accessKey, storedInternal: false, isLink: true, uri: remoteVideoUrl, type: 'video/mp4' });
+			const results = await Promise.all(['bytes=0-1', 'bytes=-64'].map(range =>
+				fastify.inject({ url: `/files/${accessKey}`, headers: { range } })));
+			for (const result of results) {
+				expect(result.headers['content-type']).toBe('image/png');
+			}
+			expect(videoRequests).toHaveBeenCalledTimes(2);
 		});
 
 		test('GET /files/:key thumbnail は mediaProxy/static.webp にリダイレクトする', async () => {

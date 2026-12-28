@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs';
 import * as stream from 'node:stream/promises';
+import type { IncomingHttpHeaders } from 'node:http';
 import { Inject, Injectable } from '@nestjs/common';
 import chalk from 'chalk';
 import got, * as Got from 'got';
@@ -39,7 +40,12 @@ export class DownloadService {
 	}
 
 	@bindThis
-	public async downloadUrl(url: string, path: string, options: { timeout?: number; operationTimeout?: number; maxSize?: number } = {}): Promise<{ filename: string }> {
+	public async downloadUrl(url: string, path: string, options: {
+		timeout?: number;
+		operationTimeout?: number;
+		maxSize?: number;
+		onResponseHeaders?: (headers: IncomingHttpHeaders) => void;
+	} = {}): Promise<{ filename: string }> {
 		this.logger.info(`Downloading ${chalk.cyan(url)} to ${chalk.cyanBright(path)} ...`);
 		const timeout = options.timeout ?? 30 * 1000;
 		const operationTimeout = options.operationTimeout ?? 60 * 1000;
@@ -60,6 +66,7 @@ export class DownloadService {
 			retry: { limit: 0 },
 			enableUnixSockets: false,
 		}).on('response', (res: Got.Response) => {
+			options.onResponseHeaders?.(res.headers);
 			const contentLength = res.headers['content-length'];
 			if (contentLength != null && Number(contentLength) > maxSize) {
 				this.logger.warn(`maxSize exceeded (${Number(contentLength)} > ${maxSize}) on response`);

@@ -24,7 +24,9 @@ export class FileServerDriveHandler {
 	) {}
 
 	public async handle(request: FastifyRequest<{ Params: { key: string } }>, reply: FastifyReply) {
-		const file = await this.fileResolver.resolveFileByAccessKey(request.params.key);
+		const canShareRange = request.method === 'GET' && !!request.headers.range
+			&& !request.headers['if-range'] && !request.headers['cache-control'] && !request.headers.pragma;
+		const file = await this.fileResolver.resolveFileByAccessKey(request.params.key, canShareRange);
 		if (file.kind === 'not-found') { reply.code(404).header('Cache-Control', 'max-age=86400'); return reply.sendFile('/dummy.png', this.assetsPath); }
 		if (file.kind === 'unavailable') { reply.code(204).header('Cache-Control', 'max-age=86400'); return; }
 
