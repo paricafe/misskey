@@ -205,8 +205,10 @@ export class ClientServerService {
 			done();
 		});
 
+		const preCompressed = process.env.NODE_ENV === 'production';
+		const assetPath = (root: string, file: string) => relative(root, file).replaceAll('\\', '/').replace(/\.(?:br|gz|zst)$/, '');
 		const createViteSetHeaders = (rootDir: string) => (reply: FastifyReply, filePath: string) => {
-			const relPath = relative(rootDir, filePath).replaceAll('\\', '/');
+			const relPath = assetPath(rootDir, filePath);
 			const isUnhashed = relPath === 'manifest.json' || relPath.startsWith('loader/');
 			reply.header('Cache-Control', isUnhashed ? 'public, no-cache' : 'public, max-age=31536000, immutable');
 		};
@@ -214,7 +216,7 @@ export class ClientServerService {
 		const registerViteStatic = (mounts: ReadonlyArray<readonly [string, string]>) => {
 			fastify.register((f, _opts, done) => {
 				for (const [root, prefix] of mounts) {
-					f.register(fastifyStatic, { root, prefix, cacheControl: false, setHeaders: createViteSetHeaders(root), decorateReply: false });
+					f.register(fastifyStatic, { root, prefix, preCompressed, index: false, cacheControl: false, setHeaders: createViteSetHeaders(root), decorateReply: false });
 				}
 				f.addHook('onRequest', handleRequestRedirectToOmitSearch);
 				done();
@@ -250,9 +252,11 @@ export class ClientServerService {
 			fastify.register(fastifyStatic, {
 				root,
 				prefix,
+				preCompressed: preCompressed && prefix === '/assets/',
+				index: prefix === '/assets/' ? false : undefined,
 				cacheControl: false,
 				setHeaders: (reply, filePath) => {
-					const relPath = relative(root, filePath).replaceAll('\\', '/');
+					const relPath = assetPath(root, filePath);
 					const isImmutableFontChunk = prefix === '/static-assets/' && /^fonts\/[^/]+\/chunks\/[0-9a-f]{32,64}\.woff2$/i.test(relPath);
 					const isImmutableAsset = isImmutableFontChunk
 						|| (prefix === '/assets/' && relPath.startsWith('locales/') && relPath.endsWith(versionedLocaleSuffix));
@@ -291,9 +295,9 @@ export class ClientServerService {
 			return buffer;
 		});
 
-		fastify.get('/sw.js', async (_req, reply) => {
-			reply.header('Cache-Control', 'no-cache');
-			return await reply.sendFile('/sw.js', this.swAssets, { cacheControl: false });
+		fastify.register(async f => {
+			await f.register(fastifyStatic, { root: this.swAssets, serve: false, preCompressed, index: false, cacheControl: false });
+			f.get('/sw.js', (_req, reply) => reply.header('Cache-Control', 'no-cache').sendFile('/sw.js'));
 		});
 		fastify.get<{ Querystring: { pwa_handoff?: string } }>('/manifest.json', async (req, reply) => await this.manifestHandler(reply, req.query?.pwa_handoff));
 

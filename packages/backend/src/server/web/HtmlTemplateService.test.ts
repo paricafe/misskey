@@ -6,6 +6,8 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { brotliCompressSync, gzipSync, zstdCompressSync } from 'node:zlib';
+import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ClientServerService } from './ClientServerService.js';
@@ -333,22 +335,7 @@ describe('HtmlTemplateService', () => {
 		}
 	});
 
-	test('serves content-hashed font chunks across all localized font families as 1-year immutable while keeping unhashed fonts short-lived', async () => {
-		const { rootDir } = await createFixture();
-		const chunkHash64 = 'a'.repeat(64);
-		const chunkHash32 = 'b'.repeat(32);
-		const wenkaiChunkDir = path.join(rootDir, 'packages/backend/assets/fonts/LXGWWenKai/chunks');
-		const jhlstChunkDir = path.join(rootDir, 'packages/backend/assets/fonts/KingHwaOldSong/chunks');
-		await fs.mkdir(wenkaiChunkDir, { recursive: true });
-		await fs.mkdir(jhlstChunkDir, { recursive: true });
-		await fs.mkdir(path.join(rootDir, 'packages/frontend/assets'), { recursive: true });
-		await fs.mkdir(path.join(rootDir, 'built/_frontend_dist_'), { recursive: true });
-		await fs.mkdir(path.join(rootDir, 'built/tarball'), { recursive: true });
-
-		await fs.writeFile(path.join(wenkaiChunkDir, `${chunkHash64}.woff2`), 'woff2-64');
-		await fs.writeFile(path.join(jhlstChunkDir, `${chunkHash32}.woff2`), 'woff2-32');
-		await fs.writeFile(path.join(rootDir, 'packages/backend/assets/fonts/Lexend-VariableFont_wght.woff2'), 'woff2-unhashed');
-
+	async function createStaticServer(rootDir: string) {
 		const config = {
 			rootDir,
 			version: '2026.12.0',
@@ -399,6 +386,119 @@ describe('HtmlTemplateService', () => {
 
 		const fastify = Fastify();
 		await fastify.register(clientServer.createServer);
+		return fastify;
+	}
+
+	test('serves small Vite assets in one pass when no compressed variants exist', async () => {
+		const { feDir } = await createFixture();
+		const allowedPath = vi.fn(() => true);
+		const fastify = Fastify();
+		await fastify.register(fastifyStatic, { root: feDir, prefix: '/vite/', preCompressed: true, index: false, allowedPath });
+		try {
+			const response = await fastify.inject({
+				url: '/vite/loader/boot.js',
+				headers: { 'accept-encoding': 'gzip, deflate, br, zstd' },
+			});
+			expect(response.body).toBe('console.log("fe");');
+			expect(allowedPath).toHaveBeenCalledTimes(1);
+		} finally {
+			await fastify.close();
+		}
+	});
+
+	test('negotiates precompressed assets without changing MIME, validation or cache lifetimes', async () => {
+		const { rootDir, feDir, embedDir, pakkiDir } = await createFixture();
+		const files = [
+			[feDir, '/vite/', 'manifest.json', 'application/json', 'public, no-cache'],
+			[feDir, '/vite/', 'loader/style.css', 'text/css', 'public, no-cache'],
+			[embedDir, '/embed_vite/', 'bundle.js', 'javascript', 'public, max-age=31536000, immutable'],
+			[pakkiDir, '/pakki_vite/', 'bundle.js', 'javascript', 'public, max-age=31536000, immutable'],
+			[path.join(rootDir, 'built/_frontend_dist_'), '/assets/', 'locales/ja-JP.sw.2026.12.0.json', 'application/json', 'public, max-age=31536000, immutable'],
+			[path.join(rootDir, 'built/_sw_dist_'), '/', 'sw.js', 'javascript', 'no-cache'],
+		];
+		const body = Buffer.from('misskey'.repeat(500));
+		const br = brotliCompressSync(body);
+		const gz = gzipSync(body);
+		const zstd = zstdCompressSync(body);
+		for (const [dir, , file] of files) {
+			const target = path.join(dir, file);
+			await fs.mkdir(path.dirname(target), { recursive: true });
+			await fs.writeFile(target, body);
+			await fs.writeFile(target + '.br', br);
+			await fs.writeFile(target + '.gz', gz);
+			await fs.writeFile(target + '.zst', zstd);
+		}
+		vi.stubEnv('NODE_ENV', 'production');
+		try {
+			const fastify = await createStaticServer(rootDir);
+			try {
+				for (const [, prefix, file, mime, policy] of files) {
+					const url = prefix + file;
+					const headers = { 'accept-encoding': 'gzip, deflate, br, zstd' };
+					const encoded = await fastify.inject({ url, headers });
+					expect(encoded.statusCode).toBe(200);
+					expect(encoded.headers['content-encoding']).toBe('br');
+					expect(encoded.headers['content-type']).toContain(mime);
+					expect(encoded.headers['cache-control']).toBe(policy);
+					expect(encoded.headers.vary).toMatch(/accept-encoding/i);
+					expect(encoded.rawPayload.equals(br)).toBe(true);
+					const checked = await fastify.inject({ url, headers: { ...headers, 'if-none-match': encoded.headers.etag } });
+					expect(checked.statusCode).toBe(304);
+					const zstdHeaders = { 'accept-encoding': 'br;q=0.7, zstd, gzip;q=0.5' };
+					const compressed = await fastify.inject({ url, headers: zstdHeaders });
+					expect(compressed.statusCode).toBe(200);
+					expect(compressed.headers['content-encoding']).toBe('zstd');
+					expect(compressed.headers['content-type']).toContain(mime);
+					expect(compressed.headers['cache-control']).toBe(policy);
+					expect(compressed.headers.vary).toMatch(/accept-encoding/i);
+					expect(compressed.rawPayload.equals(zstd)).toBe(true);
+					const validated = await fastify.inject({ url, headers: { ...zstdHeaders, 'if-none-match': compressed.headers.etag } });
+					expect(validated.statusCode).toBe(304);
+					const gzip = await fastify.inject({ url, headers: { 'accept-encoding': 'br;q=0, zstd;q=0, gzip' } });
+					expect(gzip.headers['content-encoding']).toBe('gzip');
+					expect(gzip.rawPayload.equals(gz)).toBe(true);
+					const plain = await fastify.inject({ url, headers: { 'accept-encoding': 'identity, zstd;q=0.3' } });
+					expect(plain.headers['content-encoding']).toBeUndefined();
+					expect(plain.rawPayload.equals(body)).toBe(true);
+				}
+				const url = '/pakki_vite/bundle.js';
+				const headers = { 'accept-encoding': 'gzip, zstd' };
+				const head = await fastify.inject({ url, method: 'HEAD', headers });
+				expect(head.headers['content-encoding']).toBe('zstd');
+				expect(head.headers['content-length']).toBe(String(zstd.length));
+				expect(head.body).toBe('');
+				await fs.unlink(path.join(pakkiDir, 'bundle.js.zst'));
+				const fallback = await fastify.inject({ url, headers });
+				expect(fallback.headers['content-encoding']).toBe('gzip');
+				expect(fallback.rawPayload.equals(gz)).toBe(true);
+				const small = await fastify.inject({ url: '/vite/loader/boot.js', headers: { 'accept-encoding': 'br, zstd, gzip' } });
+				expect(small.body).toBe('console.log("fe");');
+				expect(small.headers['content-encoding']).toBeUndefined();
+			} finally {
+				await fastify.close();
+			}
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	test('serves content-hashed font chunks across all localized font families as 1-year immutable while keeping unhashed fonts short-lived', async () => {
+		const { rootDir } = await createFixture();
+		const chunkHash64 = 'a'.repeat(64);
+		const chunkHash32 = 'b'.repeat(32);
+		const wenkaiChunkDir = path.join(rootDir, 'packages/backend/assets/fonts/LXGWWenKai/chunks');
+		const jhlstChunkDir = path.join(rootDir, 'packages/backend/assets/fonts/KingHwaOldSong/chunks');
+		await fs.mkdir(wenkaiChunkDir, { recursive: true });
+		await fs.mkdir(jhlstChunkDir, { recursive: true });
+		await fs.mkdir(path.join(rootDir, 'packages/frontend/assets'), { recursive: true });
+		await fs.mkdir(path.join(rootDir, 'built/_frontend_dist_'), { recursive: true });
+		await fs.mkdir(path.join(rootDir, 'built/tarball'), { recursive: true });
+
+		await fs.writeFile(path.join(wenkaiChunkDir, `${chunkHash64}.woff2`), 'woff2-64');
+		await fs.writeFile(path.join(jhlstChunkDir, `${chunkHash32}.woff2`), 'woff2-32');
+		await fs.writeFile(path.join(rootDir, 'packages/backend/assets/fonts/Lexend-VariableFont_wght.woff2'), 'woff2-unhashed');
+
+		const fastify = await createStaticServer(rootDir);
 		try {
 			const wenkaiRes = await fastify.inject({
 				method: 'GET',

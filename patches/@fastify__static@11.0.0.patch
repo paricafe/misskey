@@ -1,0 +1,119 @@
+diff --git a/index.js b/index.js
+index 45a91aca4610cb2f36010dadf87297a57b0a6c23..97b60993fe50ca7999697bbac0115cbeb85f683d 100644
+--- a/index.js
++++ b/index.js
+@@ -27,10 +27,11 @@ const leadingDotDotSegmentRegex = /^\/?\.\.(?:[\\/]|$)/u
+ const encodedHashOrQuestionMarkRegex = /%(?:23|3f)/giu
+ const finalPathDenied = Symbol('finalPathDenied')
+
+-const supportedEncodings = ['br', 'gzip', 'deflate']
++const supportedEncodings = ['br', 'zstd', 'gzip', 'deflate', 'identity']
+ send.mime.default_type = 'application/octet-stream'
+ const encodingExtensionMap = {
+   br: '.br',
++  zstd: '.zst',
+   gzip: '.gz',
+   deflate: '.deflate'
+ }
+@@ -47,6 +48,17 @@ async function fastifyStatic (fastify, opts) {
+     checkRootPathForErrors(fastify, opts.root, suppressWarning)
+   }
+
++  const pendingListings = new Map()
++  function listDirectory (parent) {
++    if (!opts.preCompressed) return readdir(parent)
++    let entries = pendingListings.get(parent)
++    if (!entries) {
++      entries = readdir(parent).finally(() => pendingListings.delete(parent))
++      pendingListings.set(parent, entries)
++    }
++    return entries
++  }
++
+   const setHeaders = opts.setHeaders
+   if (setHeaders !== undefined && typeof setHeaders !== 'function') {
+     throw new FST_STATIC_INVALID_OPTION_VALUE('setHeaders', 'must be a function')
+@@ -314,10 +326,10 @@ async function fastifyStatic (fastify, opts) {
+       return reply.send(forbiddenPathError())
+     }
+
+-    let basePathSpellingStatus
++    let basePathSpelling
+     if (validatePathSpelling && !isWindowsFilesystemPath) {
+-      basePathSpellingStatus = (await getPathSpellingStatus(pathname, options.root)).status
+-      if (basePathSpellingStatus === 'alias' || basePathSpellingStatus === 'unverifiable') {
++      basePathSpelling = await getPathSpellingStatus(pathname, options.root, listDirectory)
++      if (basePathSpelling.status === 'alias' || basePathSpelling.status === 'unverifiable') {
+         return reply.send(forbiddenPathError())
+       }
+     }
+@@ -333,6 +345,13 @@ async function fastifyStatic (fastify, opts) {
+       checkedEncodings ??= new Set()
+
+       encoding = getEncodingHeader(request.headers, checkedEncodings)
++      if (basePathSpelling?.entries && !pathname.endsWith('/')) {
++        const name = basename(pathname)
++        while (encoding && !basePathSpelling.entries.includes(name + encodingExtensionMap[encoding])) {
++          checkedEncodings.add(encoding)
++          encoding = getEncodingHeader(request.headers, checkedEncodings)
++        }
++      }
+
+       if (encoding) {
+         if (pathname.endsWith('/')) {
+@@ -356,7 +375,7 @@ async function fastifyStatic (fastify, opts) {
+     if (
+       validatePathSpelling &&
+       !isWindowsFilesystemPath &&
+-      basePathSpellingStatus !== 'exact'
++      basePathSpelling.status !== 'exact'
+     ) {
+       const pathSpellingStatus = await getSendPathSpellingStatus(
+         pathnameForSend,
+@@ -760,20 +779,20 @@ function isNonCanonicalPathname (pathname) {
+ /**
+  * @param {string} pathname
+  * @param {*} root
+- * @returns {Promise<{ status: 'exact'|'missing'|'alias'|'unverifiable' }>}
++ * @returns {Promise<{ status: 'exact'|'missing'|'alias'|'unverifiable', entries?: string[] }>}
+  */
+-async function getPathSpellingStatus (pathname, root) {
++async function getPathSpellingStatus (pathname, root, listDirectory = readdir) {
+   if (typeof root !== 'string') {
+     return { status: 'exact' }
+   }
+
+   const segments = pathname.split('/').filter(Boolean)
+   let parent = root
++  let entries
+
+   for (const segment of segments) {
+-    let entries
+     try {
+-      entries = await readdir(parent)
++      entries = await listDirectory(parent)
+     } catch (error) {
+       return { status: isMissingPathError(error) ? 'missing' : 'unverifiable' }
+     }
+@@ -791,7 +810,7 @@ async function getPathSpellingStatus (pathname, root) {
+     parent = path.join(parent, segment)
+   }
+
+-  return { status: 'exact' }
++  return { status: 'exact', entries }
+ }
+
+ /**
+@@ -879,10 +898,11 @@ function getEncodingHeader (headers, checked) {
+   // consider the no-preference token as gzip for downstream compat
+   const header = headers['accept-encoding'].toLowerCase().replace(asteriskRegex, 'gzip')
+
+-  return encodingNegotiator.negotiate(
++  const encoding = encodingNegotiator.negotiate(
+     header,
+     supportedEncodings.filter((enc) => !checked.has(enc))
+   )
++  return encoding === 'identity' ? undefined : encoding
+ }
+
+ /**

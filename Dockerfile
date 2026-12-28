@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store,sharing=locked \
 
 FROM deps AS shared-libs
 
-COPY --link ["scripts/build-pre.mjs", "./scripts/"]
+COPY --link ["scripts/build-pre.mjs", "scripts/precompress.mjs", "./scripts/"]
 COPY --link ["packages/mastodon-compat", "./packages/mastodon-compat"]
 COPY --link ["packages/misskey-js", "./packages/misskey-js"]
 COPY --link ["packages/misskey-reversi", "./packages/misskey-reversi"]

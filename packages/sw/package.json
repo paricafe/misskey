@@ -3,7 +3,7 @@
 	"private": true,
 	"scripts": {
 		"watch": "nodemon -w ../../package.json -e json --exec \"node build.js watch\"",
-		"build": "node build.js",
+		"build": "node build.js && node ../../scripts/precompress.mjs _sw_dist_",
 		"typecheck": "tsrs --noEmit",
 		"eslint": "eslint --quiet src/**/*.ts",
 		"lint": "pnpm typecheck && pnpm eslint"

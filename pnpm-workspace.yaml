@@ -67,3 +67,5 @@ overrides:
 engineStrict: true
 saveExact: true
 shellEmulator: true
+patchedDependencies:
+  '@fastify/static@11.0.0': patches/@fastify__static@11.0.0.patch
