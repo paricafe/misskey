@@ -320,26 +320,16 @@ describe('SW network-first boot shell helpers', () => {
 		expect(validateCandidateAppShell({
 			response: baseRes,
 			html: validShellHtml('2026.9.9'),
-			expectedOrigin: ORIGIN,
 		})).toEqual({ ok: true, version: '2026.9.9' });
 
 		expect(validateCandidateAppShell({
 			response: baseRes,
-			html: validShellHtml('2026.9.9'),
-			expectedVersion: '2026.1.0',
-			expectedOrigin: ORIGIN,
-		})).toEqual({ ok: false, reason: 'version-skew', detectedVersion: '2026.9.9' });
-
-		expect(validateCandidateAppShell({
-			response: baseRes,
 			html: `<div id="misskey_clientCtx"></div>${validShellHtml()}`,
-			expectedOrigin: ORIGIN,
 		})).toEqual({ ok: false, reason: 'ssr-ctx' });
 
 		expect(validateCandidateAppShell({
 			response: baseRes,
 			html: '<html>maintenance</html>',
-			expectedOrigin: ORIGIN,
 		})).toEqual({ ok: false, reason: 'missing-entry', detectedVersion: null });
 
 		const cachedHeaders = new Headers({

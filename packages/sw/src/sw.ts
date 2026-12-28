@@ -338,11 +338,9 @@ async function readCachedBootShell(): Promise<StoredBootShell | null> {
 				status: cached.status,
 				redirected: false,
 				type: cached.type,
-				url: '',
 				headers: cached.headers,
 			},
 			html,
-			skipUrlCheck: true,
 		});
 		if (!validation.ok) {
 			await cache.delete(BOOT_SHELL_CACHE_KEY).catch(() => {});
@@ -483,7 +481,6 @@ async function fetchBootShellUnconditional(
 		const validation = validateCandidateAppShell({
 			response: res,
 			html,
-			skipUrlCheck: true,
 		});
 		if (!validation.ok) {
 			return new Response(html, { status: 200, headers: res.headers });
@@ -662,7 +659,6 @@ async function respondToNavigation(
 									const validation = validateCandidateAppShell({
 										response,
 										html,
-										skipUrlCheck: true,
 									});
 									if (validation.ok) {
 										const freshHeaders = pickPreservedAppShellHeaders(response.headers);
@@ -733,13 +729,8 @@ async function respondToNavigation(
 				headers: activeCachedShell.preservedHeaders,
 			});
 		}
-		const sendIfNoneMatch = Boolean(cachedShell?.etag && cachedSplit !== null);
 		for (let attempt = 0; attempt < 2; attempt++) {
 			try {
-				const reqHeaders: Record<string, string> = {};
-				if (sendIfNoneMatch && cachedShell?.etag) {
-					reqHeaders['If-None-Match'] = cachedShell.etag;
-				}
 				const loaded = await fetchTimedWithBody(
 					BOOT_SHELL_ENDPOINT_PATH,
 					NAVIGATION_FETCH_TIMEOUT_MS,
@@ -748,7 +739,6 @@ async function respondToNavigation(
 						credentials: 'same-origin',
 						cache: 'no-store',
 						redirect: 'manual',
-						...(sendIfNoneMatch ? { headers: reqHeaders } : {}),
 					},
 					async (res) => {
 						if (res.status === 200 && res.type !== 'opaqueredirect') {
@@ -758,31 +748,6 @@ async function respondToNavigation(
 					},
 				);
 				const { response, html } = loaded;
-				if (response.status === 304) {
-					if (cachedShell) {
-						const mergedHeaders = mergePreservedAppShellHeaders(cachedShell.rawHeaders, response.headers);
-						const freshEtag = response.headers.get('etag')?.trim() || null;
-						const nextEtag = freshEtag ?? cachedShell.etag;
-						const headersChanged = Object.keys(mergedHeaders).length !== Object.keys(cachedShell.preservedHeaders).length
-							|| Object.entries(mergedHeaders).some(([key, value]) => cachedShell!.preservedHeaders[key] !== value);
-						if ((freshEtag && freshEtag !== cachedShell.etag) || headersChanged) {
-							scheduleWaitUntil(
-								writeCachedBootShell(cachedShell.html, nextEtag, new Headers(mergedHeaders), expectedGen),
-								options?.registerWaitUntil,
-							);
-						}
-						triggerSwUpdateIfSkewed(cachedShell.version);
-						return new Response(injectSwShellHitMarker(cachedShell.html), {
-							status: 200,
-							headers: mergedHeaders,
-						});
-					}
-					const refetched = await fetchBootShellUnconditional(expectedGen, options?.registerWaitUntil);
-					if (refetched && refetched.status === 200) return refetched;
-					sawTransientFailure = refetched == null || isTransientProxyStatus(refetched.status);
-					lastServerResponse = refetched;
-					break;
-				}
 				if (response.type === 'opaqueredirect') {
 					return response;
 				}
@@ -790,7 +755,6 @@ async function respondToNavigation(
 					const validation = validateCandidateAppShell({
 						response,
 						html,
-						skipUrlCheck: true,
 					});
 					if (validation.ok) {
 						scheduleWaitUntil(

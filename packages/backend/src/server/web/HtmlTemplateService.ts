@@ -374,7 +374,15 @@ export class HtmlTemplateService implements OnApplicationShutdown {
 				}
 				return refreshed;
 			}
-			const html = String(await BasePage({ ...baseProps, now: generatedAt }));
+			const html = canonicalHtml
+				.replace(
+					'<script type="application/json" id="misskey_meta" data-generated-at="0">',
+					`<script type="application/json" id="misskey_meta" data-generated-at="${generatedAt}">`,
+				)
+				.replace(
+					'<script type="application/json" id="misskey_clientCtx" data-generated-at="0">',
+					`<script type="application/json" id="misskey_clientCtx" data-generated-at="${generatedAt}">`,
+				);
 			const digest = createHash('sha256').update(html).digest('base64url').slice(0, 24);
 			const entry: CachedBaseShell & { fingerprint: string; contentDigest: string; checkedAt: number } = {
 				html,

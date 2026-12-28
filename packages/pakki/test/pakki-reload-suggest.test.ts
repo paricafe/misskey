@@ -5,7 +5,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activateWaitingSwBeforeReload } from '@@/js/sw-update.js';
-import { initSwOrderListener, resetSwOrderListenerForTests } from '@/runtime/account-ops.js';
 import { dismissReloadSuggestion, getReloadSuggested, suggestReload, watchModuleLoadFailures } from '@/runtime/reload-suggest.js';
 
 describe('Pakki runtime module failures', () => {
@@ -16,7 +15,6 @@ describe('Pakki runtime module failures', () => {
 		stop?.();
 		stop = null;
 		dismissReloadSuggestion();
-		resetSwOrderListenerForTests();
 		Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
 		vi.restoreAllMocks();
 	});
@@ -51,25 +49,6 @@ describe('Pakki runtime module failures', () => {
 		fail();
 		await new Promise<void>(resolve => window.setTimeout(resolve, 0));
 		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(getReloadSuggested()).toBeNull();
-	});
-
-	it('surfaces version banner once per skew version received from SW', async () => {
-		const listeners: Array<(ev: MessageEvent) => void> = [];
-		Object.defineProperty(window.navigator, 'serviceWorker', {
-			value: {
-				addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => listeners.push(fn),
-				startMessages: vi.fn(),
-			},
-			configurable: true,
-		});
-
-		initSwOrderListener();
-		listeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.99.0' } } as MessageEvent);
-		await vi.waitFor(() => expect(getReloadSuggested()).toBe('version'));
-		dismissReloadSuggestion();
-		listeners[0]?.({ data: { type: 'order', order: 'suggestReload', version: '2026.99.0' } } as MessageEvent);
-		await new Promise<void>(resolve => window.setTimeout(resolve, 0));
 		expect(getReloadSuggested()).toBeNull();
 	});
 

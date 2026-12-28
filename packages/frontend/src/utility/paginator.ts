@@ -24,8 +24,8 @@ import {
 import type { ApiSyncErrorKind } from '@@/js/network.js';
 import { createTimelineTelemetry } from '@@/js/telemetry/flows.js';
 import type { TimelineTelemetry } from '@@/js/telemetry/flows.js';
-import { hasMfmCached, seedSpeculativeMfmAstBatch, warmMfmCached } from '@@/js/mfm-renderer.js';
-import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
+import { warmMfmCached } from '@@/js/mfm-renderer.js';
+import { enqueueClassicMfmWarmup } from '@/utility/mfm-warmup.js';
 import {
 	TIMELINE_SNAPSHOT_CATCHUP_LIMIT,
 	isTimelineDisabledErrorCode,
@@ -48,7 +48,6 @@ import { consumeClassicBootTimelinePrefetch } from '@/utility/boot-timeline-pref
 import {
 	cancelFrontendWarmup,
 	cancelFrontendWarmupGroup,
-	enqueueFrontendChunkedCpu,
 	enqueueFrontendWarmup,
 } from '@/utility/route-warmup.js';
 
@@ -348,6 +347,7 @@ export class Paginator<
 	private readonly prefetchTaskGroup = `${this.prefetchTaskId}:`;
 	private readonly warmup: PaginatorWarmupAdapter;
 	private readonly initialItemsConsumer?: (req: E['req']) => T[] | Promise<T[]> | null;
+	private readonly allowBootPrefetch: boolean;
 	private hasAttemptedInitialSeed = false;
 	private prefetchedOlder: PrefetchedOlderSlot<T> | null = null;
 	private stagedGapPage: StagedGapPage<T> | null = null;
@@ -383,49 +383,19 @@ export class Paginator<
 		searchParamName?: keyof E['req'];
 		warmup?: PaginatorWarmupAdapter;
 		initialItemsConsumer?: (req: E['req']) => T[] | Promise<T[]> | null;
+		allowBootPrefetch?: boolean;
 		onAuthError?: (status: 401 | 403) => void;
 	}) {
 		this.endpoint = endpoint;
 		this.timelineTelemetry = createTimelineTelemetry(endpoint);
 		this.initialItemsConsumer = props.initialItemsConsumer;
+		this.allowBootPrefetch = props.allowBootPrefetch === true;
 		this.onAuthError = props.onAuthError;
 		this.warmup = props.warmup ?? {
 			enqueue: enqueueFrontendWarmup,
 			cancel: cancelFrontendWarmup,
 			cancelGroup: cancelFrontendWarmupGroup,
-			warmupMfmTexts: (id, texts) => {
-				const client = getSharedOffthreadComputeClient();
-				if (!client.canUseWorker()) {
-					enqueueFrontendChunkedCpu({
-						id,
-						group: 'prep:mfm',
-						priority: 1,
-						sliceBudgetMs: 5,
-						items: texts,
-						processItem: (text) => warmMfmCached(text, false),
-					});
-					return;
-				}
-				enqueueFrontendWarmup({
-					id,
-					group: 'prep:mfm',
-					lane: 'idle',
-					priority: 1,
-					mode: 'repeatable',
-					resource: 'cpu',
-					run: async (signal) => {
-						if (signal.aborted) return;
-						const items = texts
-							.filter((text) => !hasMfmCached(text, false))
-							.map((text) => ({ mode: 'full' as const, text }));
-						if (items.length === 0) return;
-						const results = await client.parseMfmBatch(items, { allowMainThreadFallback: false });
-						if (!signal.aborted && results.length > 0) {
-							seedSpeculativeMfmAstBatch(results);
-						}
-					},
-				});
-			},
+			warmupMfmTexts: enqueueClassicMfmWarmup,
 		};
 		this.useShallowRef = (props.useShallowRef ?? false) as SRef;
 		if (this.useShallowRef) {
@@ -794,7 +764,7 @@ export class Paginator<
 		const seeded = allowSeed
 			? (this.initialItemsConsumer?.(data) ?? null)
 			: null;
-		const prefetched = seeded == null && !options?.background
+		const prefetched = this.allowBootPrefetch && seeded == null && !options?.background
 			? consumeClassicBootTimelinePrefetch(this.endpoint, data as Record<string, unknown>, this.requestController.signal)
 			: null;
 

@@ -12,7 +12,6 @@ import {
 } from '@@/js/timeline-snapshot-cache.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
 import { SW_BOOT_DESCRIPTOR_IDB_KEY } from '@@/js/sw-boot-descriptor.js';
-import { recordTelemetryCounter } from '@@/js/telemetry/index.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPostFormOptions } from '@/runtime/types.js';
 import { pakkiPost } from '@/composer/post-form-controller.js';
@@ -22,20 +21,13 @@ import { idbClearKeyval, idbDel, idbGet, isSigningOut, postReloadSignal } from '
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
 import { getCurrentFullPath, navigateTo } from '@/runtime/router.js';
-import { suggestReload } from '@/runtime/reload-suggest.js';
-import { PAKKI_VERSION, beginSignoutState, getAccount, setAccount } from '@/runtime/session.js';
+import { beginSignoutState, getAccount, setAccount } from '@/runtime/session.js';
 import { clearPakkiBootTimelinePrefetch } from '@/pages/timeline/PakkiTimelinePage.js';
 
 let swOrderBound = false;
-let lastNotifiedSkewVersion: string | null = null;
 
 function encodePushKey(buffer: ArrayBuffer | null): string {
 	return window.btoa(String.fromCharCode(...(buffer != null ? new Uint8Array(buffer) : [])));
-}
-
-export function resetSwOrderListenerForTests(): void {
-	swOrderBound = false;
-	lastNotifiedSkewVersion = null;
 }
 
 export function initSwOrderListener(): void {
@@ -45,10 +37,6 @@ export function initSwOrderListener(): void {
 	window.navigator.serviceWorker.addEventListener('message', (ev: MessageEvent<any>) => {
 		const data = ev.data;
 		if (!data || typeof data !== 'object') return;
-		if (data.type === 'telemetry' && data.counter === 'sw_shell_skew_evict') {
-			recordTelemetryCounter('sw_shell_skew_evict', 'global', typeof data.count === 'number' && data.count > 0 ? data.count : 1);
-			return;
-		}
 		if (data.type !== 'order') return;
 		void handleSwOrderMessage(data);
 	});
@@ -58,20 +46,10 @@ export function initSwOrderListener(): void {
 async function handleSwOrderMessage(data: {
 	order?: string;
 	url?: string;
-	version?: unknown;
 	loginId?: string;
 	options?: { initialText?: string; reply?: { id?: string }; renote?: { id?: string } };
 }): Promise<void> {
 	if (isSigningOut()) return;
-	if (data.order === 'suggestReload') {
-		if (typeof data.version !== 'string' || data.version !== PAKKI_VERSION) {
-			const target = typeof data.version === 'string' && data.version.length > 0 ? data.version : '__unknown__';
-			if (lastNotifiedSkewVersion === target) return;
-			lastNotifiedSkewVersion = target;
-			suggestReload('version', { evictShell: false });
-		}
-		return;
-	}
 	const current = getAccount();
 	if (typeof data.loginId === 'string' && data.loginId.length > 0 && data.loginId !== current?.id) {
 		const stored = await readStoredAccounts(idbGet, host);

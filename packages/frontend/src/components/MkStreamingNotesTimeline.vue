@@ -650,26 +650,8 @@ if (hasCacheEntry) {
 		props.cacheEntry?.setSoundHandler(soundEnabled && activeNow ? playNoteSound : null);
 	}, { immediate: true });
 } else {
-	const maybeBridgeStandaloneBootPrefetch = () => {
-		if (!store.s.realtimeMode || stream == null) return;
-		if (stream.state !== undefined && stream.state !== 'connected') return;
-		const bridge = paginator.claimBootPrefetchCatchUp?.() ?? null;
-		if (!bridge) return;
-		if (bridge.kind === 'empty') {
-			void paginator.softReload({ preserveLiveItems: true });
-		} else {
-			void paginator.fetchNewer({
-				catchUp: true,
-				toQueue: () => !isActivelyAtTop() || isPausingUpdate,
-				trim: isActivelyAtTop(),
-			});
-		}
-	};
-
 	onMounted(() => {
-		void paginator.init().then(() => {
-			maybeBridgeStandaloneBootPrefetch();
-		});
+		void paginator.init();
 
 		if (paginator.computedParams) {
 			let lastParams = cloneJsonLike(paginator.computedParams.value as JsonLike);
@@ -998,7 +980,6 @@ if (hasCacheEntry) {
 		streamWasDisconnected = true;
 	};
 	const onStreamConnected = () => {
-		maybeBridgeStandaloneBootPrefetch();
 		if (!streamWasDisconnected) return;
 		streamWasDisconnected = false;
 		const gapCursor = streamDisconnectCursor;

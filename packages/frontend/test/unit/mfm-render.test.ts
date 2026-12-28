@@ -201,32 +201,4 @@ describe('MFM component identity', () => {
 			expect(getMfmAstCacheStatsForTest().foregroundCost).toBe(0);
 		}
 	});
-
-	test('collects and seeds Classic MFM AST entries using MfmNode arrays', async () => {
-		const {
-			clearMfmAstCachesForTest,
-			collectClassicMfmAstEntriesForNotes,
-			parseMfmCached,
-			seedClassicMfmAstCache,
-		} = await import('@@/js/mfm-renderer.js');
-		clearMfmAstCachesForTest();
-		try {
-			const note = {
-				text: 'Classic **MFM** snapshot',
-				cw: null,
-				user: { name: 'Alice' },
-			} as unknown as Misskey.entities.Note;
-			const parsed = parseMfmCached(note.text!);
-			const entries = collectClassicMfmAstEntriesForNotes([note]);
-			expect(entries.length).toBe(1);
-			expect(Array.isArray(entries[0]?.ast)).toBe(true);
-			expect(entries[0]?.ast).toBe(parsed);
-
-			clearMfmAstCachesForTest();
-			seedClassicMfmAstCache(entries);
-			expect(parseMfmCached(note.text!)).toBe(parsed);
-		} finally {
-			clearMfmAstCachesForTest();
-		}
-	});
 });

@@ -448,7 +448,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 				notes: [makeNote('l-snap', 'Cached local snapshot')],
 				canFetchOlder: false,
 				rawOldestCursor: 'l-snap',
-				mfmAsts: [],
 			});
 
 			let bgSignalAborted = false;
@@ -596,7 +595,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 				notes: [makeNote('h-stale', 'Stale home snapshot')],
 				canFetchOlder: false,
 				rawOldestCursor: 'h-stale',
-				mfmAsts: [],
 			});
 			await writeTimelineSnapshot({
 				scope,
@@ -605,7 +603,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 				notes: [makeNote('l-snap', 'Cached local snapshot')],
 				canFetchOlder: false,
 				rawOldestCursor: 'l-snap',
-				mfmAsts: [],
 			});
 
 			const homeDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
@@ -763,7 +760,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 				notes: [makeNote('h-offline', 'Offline home snapshot')],
 				canFetchOlder: false,
 				rawOldestCursor: 'h-offline',
-				mfmAsts: [],
 			});
 
 			let rejectRevalidate = false;
@@ -842,7 +838,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 				notes: [makeNote('h-bg-403', 'Home before bg 403')],
 				canFetchOlder: false,
 				rawOldestCursor: 'h-bg-403',
-				mfmAsts: [],
 			});
 			setPakkiApiRuntime({
 				request: vi.fn(async (endpoint, _params, _signal, _token, options) => {
@@ -890,7 +885,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 				notes: [makeNote('h-offline', 'Offline home snapshot')],
 				canFetchOlder: false,
 				rawOldestCursor: 'h-offline',
-				mfmAsts: [],
 			});
 			setPakkiApiRuntime({
 				request: vi.fn(async () => {
@@ -1089,7 +1083,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 				notes: [makeNote('h-502', 'Cached 502 home note')],
 				canFetchOlder: true,
 				rawOldestCursor: 'h-502',
-				mfmAsts: [],
 			});
 
 			let serverDown = true;

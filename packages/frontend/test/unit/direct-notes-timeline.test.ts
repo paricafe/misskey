@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createApp, ref } from 'vue';
+import { createApp, nextTick, ref } from 'vue';
 import type * as Misskey from 'misskey-js';
 import { Paginator } from '@/utility/paginator.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
@@ -31,7 +31,7 @@ describe('direct notes and mentions', () => {
 		vi.useRealTimers();
 	});
 
-	test.each(['mentions', 'directs'] as const)('%s matches the received history when streaming', src => {
+	test.each(['mentions', 'directs'] as const)('%s matches the received history when streaming', async src => {
 		vi.useFakeTimers();
 		const prepend = vi.spyOn(Paginator.prototype, 'unshiftItems').mockImplementation(() => {});
 		const app = createApp(MkStreamingNotesTimeline, { src });
@@ -40,8 +40,12 @@ describe('direct notes and mentions', () => {
 		app.component('MkAd', () => null);
 		app.component('MkLoading', () => null);
 		app.directive('appear', {});
-		app.mount(document.createElement('div'));
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		app.mount(host);
 		try {
+			await vi.advanceTimersByTimeAsync(0);
+			await nextTick();
 			const mention = channel.on.mock.calls.find(([event]) => event === 'mention')![1];
 			const notes = [
 				{ id: 'public', userId: 'user', visibility: 'public' },
@@ -52,7 +56,7 @@ describe('direct notes and mentions', () => {
 				{ id: 'unrelated', userId: 'user', visibility: 'specified', visibleUserIds: ['other'] },
 			] satisfies Partial<Misskey.entities.Note>[];
 			notes.forEach(note => mention(note));
-			vi.advanceTimersByTime(30);
+			await vi.advanceTimersByTimeAsync(30);
 			expect(prepend.mock.calls.flatMap(([batch]) => batch.map(note => note.id))).toEqual(
 				src === 'directs' ? ['group', 'received'] : ['self-only', 'public'],
 			);
@@ -62,6 +66,7 @@ describe('direct notes and mentions', () => {
 			else expect(params).toMatchObject({ excludeDirectMessages: true });
 		} finally {
 			app.unmount();
+			host.remove();
 		}
 	});
 });

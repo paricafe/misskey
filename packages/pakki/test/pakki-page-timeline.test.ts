@@ -2418,7 +2418,6 @@ describe('PakkiTimelinePage component behavior', () => {
 				notes: [coldNote],
 				canFetchOlder: false,
 				rawOldestCursor: 'n-cold',
-				mfmAsts: [],
 			});
 			failInitialOffline = true;
 

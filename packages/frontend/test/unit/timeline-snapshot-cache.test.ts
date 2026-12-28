@@ -4,10 +4,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import * as mfm from 'mfm-js';
 import type * as Misskey from 'misskey-js';
 import {
-	TIMELINE_SNAPSHOT_MFM_VERSION,
 	TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT,
 	TIMELINE_SNAPSHOT_SCHEMA_VERSION,
 	TIMELINE_SNAPSHOT_STORE_NAME,
@@ -26,15 +24,8 @@ import {
 	reconcileTimelineSnapshotCatchUp,
 	recordRawServerNotesForSnapshot,
 	scheduleTimelineSnapshotSave,
-	validatePersistedMfmAst,
 	writeTimelineSnapshot,
 } from '@@/js/timeline-snapshot-cache.js';
-import {
-	clearMfmAstCachesForTest,
-	collectClassicMfmAstEntriesForNotes,
-	parseMfmCached,
-	seedClassicMfmAstCache,
-} from '@@/js/mfm-renderer.js';
 import * as telemetryMod from '@@/js/telemetry/index.js';
 import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
 import {
@@ -206,7 +197,6 @@ beforeEach(() => {
 	const { factory, stores } = createMemoryIdbFactory();
 	lastMemoryStores = stores;
 	Object.defineProperty(window, 'indexedDB', { configurable: true, value: factory });
-	clearMfmAstCachesForTest();
 	vi.mocked(misskeyApi).mockReset();
 });
 
@@ -239,7 +229,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n10', { visibility: 'followers', text: 'Secret A' })],
 			canFetchOlder: true,
 			rawOldestCursor: 'n10',
-			mfmAsts: [],
 		});
 
 		window.localStorage.setItem('account', JSON.stringify({ id: 'acc-b' }));
@@ -254,11 +243,8 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(leakedA).toBeNull();
 	});
 
-	test('drops expired snapshots and invalid MFM AST links while preserving valid notes', async () => {
+	test('drops expired snapshots while preserving valid notes', async () => {
 		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
-		expect(validatePersistedMfmAst([{ type: 'url', props: { url: 'javascript:alert(1)' } }])).toBe(false);
-		expect(validatePersistedMfmAst([{ type: 'link', props: { url: 'data:text/html,hi' }, children: [] }])).toBe(false);
-		expect(validatePersistedMfmAst([{ type: 'url', props: { url: 'https://example.com' } }])).toBe(true);
 
 		await writeTimelineSnapshot({
 			scope,
@@ -267,15 +253,9 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n20', { text: 'ok' }), makeNote('n19', { text: 'bad' })],
 			canFetchOlder: true,
 			rawOldestCursor: 'n19',
-			mfmAsts: [
-				{ mode: 'full', text: 'bad', ast: [{ type: 'url', props: { url: 'javascript:alert(1)' } }] as mfm.MfmNode[] },
-				{ mode: 'full', text: 'ok', ast: [{ type: 'text', props: { text: 'ok' } }] as mfm.MfmNode[] },
-			],
 		});
 		const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
 		expect(loaded?.notes.map((n) => n.id)).toEqual(['n20', 'n19']);
-		expect(loaded?.mfmAsts).toHaveLength(1);
-		expect(loaded?.mfmAsts[0]?.text).toBe('ok');
 
 		const expired = await readTimelineSnapshot({
 			scope,
@@ -307,14 +287,12 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: hugeNotes,
 			canFetchOlder: false,
 			rawOldestCursor: hugeNotes.at(-1)!.id,
-			mfmAsts: [],
 		});
 		const trimmed = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
 		expect(trimmed).not.toBeNull();
 		expect(trimmed!.notes.length).toBeLessThan(15);
 		expect(trimmed!.canFetchOlder).toBe(true);
 		expect(trimmed!.schemaVersion).toBe(TIMELINE_SNAPSHOT_SCHEMA_VERSION);
-		expect(trimmed!.mfmVersion).toBe(TIMELINE_SNAPSHOT_MFM_VERSION);
 		expect(trimmed!.storageKey).toBe(buildTimelineSnapshotStorageKey(scope.accountScope, 'home', '1|1|0'));
 	});
 
@@ -366,17 +344,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(scrolled.stagedGapPage?.items).toHaveLength(16);
 		expect(scrolled.stagedGapPage?.rawOldestCursor).toBe('n35');
 		expect(scrolled.aheadQueue[0]?.id).toBe('n60');
-	});
-
-	test('seeds Classic MFM cache so parseMfmCached performs zero mfm.parse calls', () => {
-		const note = makeNote('n1', { text: 'Hello **world**' });
-		const preParsed = mfm.parse(note.text!);
-		vi.mocked(mfm.parse).mockClear();
-		seedClassicMfmAstCache([{ mode: 'full', text: note.text!, ast: preParsed }]);
-		const hit = parseMfmCached(note.text!);
-		expect(hit).toBe(preParsed);
-		expect(mfm.parse).not.toHaveBeenCalled();
-		expect(collectClassicMfmAstEntriesForNotes([note])).toHaveLength(1);
 	});
 
 	test('holds WarmupScheduler boot gate until catch-up hold releases or fallback expires', async () => {
@@ -519,7 +486,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n10')],
 			canFetchOlder: false,
 			rawOldestCursor: 'n10',
-			mfmAsts: [],
 		});
 		const emptyWithLive = reconcileTimelineSnapshotCatchUp({
 			items: [makeNote('n11'), makeNote('n10')],
@@ -577,7 +543,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes,
 			canFetchOlder: false,
 			rawOldestCursor: 'n01',
-			mfmAsts: [],
 		});
 		flushPendingTimelineSnapshots();
 		await vi.advanceTimersByTimeAsync(10);
@@ -601,19 +566,14 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			],
 			canFetchOlder: false,
 			rawOldestCursor: 'n19',
-			mfmAsts: [
-				{ mode: 'full', text: 'public-ok', ast: [{ type: 'text', props: { text: 'public-ok' } }] as mfm.MfmNode[] },
-				{ mode: 'full', text: 'secret-dm', ast: [{ type: 'text', props: { text: 'secret-dm' } }] as mfm.MfmNode[] },
-			],
 		});
 		const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
 		expect(loaded?.notes.map((n) => n.id)).toEqual(['n20']);
-		expect(loaded?.mfmAsts.map((a) => a.text)).toEqual(['public-ok']);
 
 		await Promise.all([
-			writeTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0', notes: [makeNote('n30')], canFetchOlder: false, rawOldestCursor: 'n30', mfmAsts: [], now: 1000 }),
-			writeTimelineSnapshot({ scope, feedKey: 'social', filterSig: '1|1|0', notes: [makeNote('n31')], canFetchOlder: false, rawOldestCursor: 'n31', mfmAsts: [], now: 2000 }),
-			writeTimelineSnapshot({ scope, feedKey: 'hybrid', filterSig: '1|1|0', notes: [makeNote('n32')], canFetchOlder: false, rawOldestCursor: 'n32', mfmAsts: [], now: 3000 }),
+			writeTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0', notes: [makeNote('n30')], canFetchOlder: false, rawOldestCursor: 'n30', now: 1000 }),
+			writeTimelineSnapshot({ scope, feedKey: 'social', filterSig: '1|1|0', notes: [makeNote('n31')], canFetchOlder: false, rawOldestCursor: 'n31', now: 2000 }),
+			writeTimelineSnapshot({ scope, feedKey: 'hybrid', filterSig: '1|1|0', notes: [makeNote('n32')], canFetchOlder: false, rawOldestCursor: 'n32', now: 3000 }),
 		]);
 		const existingKeys = (await Promise.all(['home', 'local', 'social', 'hybrid'].map((feedKey) =>
 			readTimelineSnapshot({ scope, feedKey, filterSig: '1|1|0', now: 3500 }).then((r) => (r ? feedKey : null)),
@@ -734,7 +694,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n20')],
 			canFetchOlder: false,
 			rawOldestCursor: 'n20',
-			mfmAsts: [],
 		});
 
 		let resolveEmpty!: (v: Misskey.entities.Note[]) => void;
@@ -767,7 +726,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n99')],
 			canFetchOlder: false,
 			rawOldestCursor: 'n99',
-			mfmAsts: [],
 		});
 		const purgePromise = purgeAccountTimelineSnapshots(host, 'acc-a');
 		const immediateRead = await readTimelineSnapshot({
@@ -851,7 +809,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n10', { text: 'initial' })],
 			canFetchOlder: true,
 			rawOldestCursor: 'n10',
-			mfmAsts: [],
 		});
 		await vi.advanceTimersByTimeAsync(2000);
 		scheduleTimelineSnapshotSave({
@@ -861,7 +818,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n11', { text: 'coalesced' })],
 			canFetchOlder: true,
 			rawOldestCursor: 'n11',
-			mfmAsts: [],
 		});
 		await vi.advanceTimersByTimeAsync(500);
 		const afterDeadline = lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.get(storageKey) as { notes?: Array<{ id: string; text: string }> } | undefined;
@@ -875,7 +831,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n12', { text: 'flushed-sync' })],
 			canFetchOlder: true,
 			rawOldestCursor: 'n12',
-			mfmAsts: [],
 		});
 		flushPendingTimelineSnapshots();
 		const afterSyncFlush = lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.get(storageKey) as { notes?: Array<{ id: string; text: string }> } | undefined;
@@ -907,7 +862,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('l10', { text: 'cached-local' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'l10',
-			mfmAsts: [],
 		});
 
 		const bgLocal = Promise.withResolvers<Misskey.entities.Note[]>();
@@ -982,7 +936,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('n10', { text: 'valid' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'n10',
-			mfmAsts: [],
 			now: 1000,
 		});
 		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0', now: 2000 })).not.toBeNull();
@@ -1000,7 +953,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.set(key, {
 			storageKey: key,
 			schemaVersion: TIMELINE_SNAPSHOT_SCHEMA_VERSION,
-			mfmVersion: TIMELINE_SNAPSHOT_MFM_VERSION,
 			accountScope: scope.accountScope,
 			feedKey: 'home',
 			filterSig: '1|0|0',
@@ -1053,7 +1005,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 				notes: [makeNote('n20', { text: 'err-abort' })],
 				canFetchOlder: false,
 				rawOldestCursor: 'n20',
-				mfmAsts: [],
 			});
 			const errCalls = counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err');
 			expect(errCalls).toHaveLength(1);
@@ -1210,7 +1161,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('h-stale', { text: 'stale-home' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'h-stale',
-			mfmAsts: [],
 		});
 		await writeTimelineSnapshot({
 			scope,
@@ -1219,7 +1169,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('l-10', { text: 'cached-local' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'l-10',
-			mfmAsts: [],
 		});
 
 		const homeDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
@@ -1276,7 +1225,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('h-offline', { text: 'offline-home' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'h-offline',
-			mfmAsts: [],
 		});
 
 		const poolNetErr = new TimelineCachePool({
@@ -1315,7 +1263,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('h-offline-filter', { text: 'offline-home-filter' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'h-offline-filter',
-			mfmAsts: [],
 		});
 		const poolFilterAuth = new TimelineCachePool({
 			getStream: () => stream,
@@ -1355,7 +1302,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('h-text-only', { text: 'text-only-offline' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'h-text-only',
-			mfmAsts: [],
 		});
 		const poolFilterEmpty = new TimelineCachePool({
 			getStream: () => stream,
@@ -1397,7 +1343,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('l-403', { text: 'forbidden-local' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'l-403',
-			mfmAsts: [],
 		});
 		const poolBgAuth = new TimelineCachePool({
 			getStream: () => stream,
@@ -1423,7 +1368,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('h-offline', { text: 'offline-home' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'h-offline',
-			mfmAsts: [],
 		});
 
 		const poolAuthErr = new TimelineCachePool({
@@ -1526,7 +1470,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 				notes: [makeNote('n-rec-1', { text: 'first' })],
 				canFetchOlder: false,
 				rawOldestCursor: 'n-rec-1',
-				mfmAsts: [],
 			});
 			expect(firstWrite).toBe(false);
 			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(1);
@@ -1539,7 +1482,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 				notes: [makeNote('n-rec-2', { text: 'recovered' })],
 				canFetchOlder: false,
 				rawOldestCursor: 'n-rec-2',
-				mfmAsts: [],
 			});
 			expect(secondWrite).toBe(true);
 			expect(openCalls).toBe(2);
@@ -1552,7 +1494,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 				notes: [makeNote('n-rec-3', { text: 'reopened-on-flush' })],
 				canFetchOlder: false,
 				rawOldestCursor: 'n-rec-3',
-				mfmAsts: [],
 				debounceMs: 10_000,
 			});
 			flushPendingTimelineSnapshots();
@@ -1592,7 +1533,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 					notes: [makeNote(`n-coalesce-${i}`, { text: `v${i}` })],
 					canFetchOlder: false,
 					rawOldestCursor: `n-coalesce-${i}`,
-					mfmAsts: [],
 					debounceMs: 200,
 				});
 				await Promise.resolve();
@@ -1630,7 +1570,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 				notes: [makeNote('n-overlap-1', { text: 'overlap' })],
 				canFetchOlder: false,
 				rawOldestCursor: 'n-overlap-1',
-				mfmAsts: [],
 				debounceMs: 5_000,
 			});
 			flushPendingTimelineSnapshots();
@@ -1696,7 +1635,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('l-110', { text: 'old-110' }), makeNote('l-109', { text: 'old-109' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'l-109',
-			mfmAsts: [],
 		});
 		await writeTimelineSnapshot({
 			scope,
@@ -1705,7 +1643,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('s-010', { text: 'stale-social' })],
 			canFetchOlder: false,
 			rawOldestCursor: 's-010',
-			mfmAsts: [],
 		});
 
 		let localFailOnce = true;
@@ -1912,7 +1849,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [leafWithSpecifiedRoot],
 			canFetchOlder: false,
 			rawOldestCursor: 'leaf-dm-root',
-			mfmAsts: [],
 		});
 		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' })).toBeNull();
 
@@ -1983,7 +1919,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			notes: [makeNote('cold-offline-1', { text: 'offline fallback note' })],
 			canFetchOlder: false,
 			rawOldestCursor: 'cold-offline-1',
-			mfmAsts: [],
 		});
 		vi.mocked(misskeyApi).mockRejectedValue(new TypeError('Failed to fetch'));
 		const offlinePool = new TimelineCachePool({

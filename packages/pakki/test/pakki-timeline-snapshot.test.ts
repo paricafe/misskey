@@ -6,7 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import * as mfm from 'mfm-js';
 import type * as Misskey from 'misskey-js';
 import type { Root } from 'react-dom/client';
 import * as telemetry from '@@/js/telemetry/index.js';
@@ -36,24 +35,12 @@ import {
 } from '../src/core/entity-store.js';
 import {
 	clearMfmParseCacheForTest,
-	collectPakkiMfmAstEntriesForNotes,
-	parseMfmCached,
-	seedPakkiMfmParseCache,
 } from '../src/mfm/mfm-context.js';
 import { trimPakkiSnapshotWindow, usePakkiPaginator } from '../src/pages/shared/use-pakki-paginator.js';
 import type { PakkiPaginatorHandle } from '../src/pages/shared/use-pakki-paginator.js';
 import { PakkiTimelineQueue } from '../src/pages/shared/PakkiTimelineQueue.js';
 import { PakkiApiError } from '../src/runtime/api.js';
 import { setPakkiReactionRemoteSyncHandler } from '../src/core/note-reactions.js';
-
-vi.mock('mfm-js', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('mfm-js')>();
-	return {
-		...actual,
-		parse: vi.fn(actual.parse),
-		parseSimple: vi.fn(actual.parseSimple),
-	};
-});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -131,16 +118,6 @@ describe('Pakki timeline snapshot support', () => {
 			['tl_sync_fail', 'global'], ['tl_cache_fallback', 'global'], ['tl_retry_fail', 'global'], ['tl_retry_ok', 'global'],
 		]);
 		expect(histogram).toHaveBeenCalledExactlyOnceWith('tl_sync_recover_ms', 'global', expect.any(Number));
-	});
-
-	it('seeds Pakki MFM cache so parseMfmCached performs zero mfm.parse calls', () => {
-		const note = makeNote('n1', { text: 'Pakki **MFM**' });
-		const preParsed = mfm.parse(note.text!);
-		vi.mocked(mfm.parse).mockClear();
-		seedPakkiMfmParseCache([{ mode: 'full', text: note.text!, ast: preParsed }]);
-		expect(parseMfmCached(note.text!, false)).toBe(preParsed);
-		expect(mfm.parse).not.toHaveBeenCalled();
-		expect(collectPakkiMfmAstEntriesForNotes([note])).toHaveLength(1);
 	});
 
 	it('keeps raw un-overlaid server note separately from optimistic reaction patches', () => {
@@ -336,7 +313,6 @@ describe('Pakki timeline snapshot support', () => {
 				notes: [makeNote('n10', { myReaction: null, reactions: { '👍': 1 }, reactionCount: 1 })],
 				canFetchOlder: false,
 				rawOldestCursor: 'n10',
-				mfmAsts: [],
 			});
 			const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
 			expect(loaded?.notes[0]?.myReaction).toBeNull();
@@ -353,7 +329,6 @@ describe('Pakki timeline snapshot support', () => {
 				notes: [getPakkiRawServerNote('n10')!],
 				canFetchOlder: false,
 				rawOldestCursor: 'n10',
-				mfmAsts: [],
 				useRecordedBaselines: false,
 			});
 			flushPendingTimelineSnapshots();

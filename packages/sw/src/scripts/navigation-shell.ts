@@ -79,7 +79,7 @@ export type AppShellValidationResult =
 	| { ok: true; version: string }
 	| {
 		ok: false;
-		reason: 'status' | 'redirected' | 'content-type' | 'url' | 'ssr-ctx' | 'missing-entry' | 'version-skew';
+		reason: 'status' | 'redirected' | 'content-type' | 'ssr-ctx' | 'missing-entry';
 		detectedVersion?: string | null;
 	};
 
@@ -164,14 +164,10 @@ export function extractHtmlShellVersion(html: string): string | null {
 }
 
 export function validateCandidateAppShell(params: {
-	response: Pick<Response, 'status' | 'redirected' | 'type' | 'url' | 'headers'>;
+	response: Pick<Response, 'status' | 'redirected' | 'type' | 'headers'>;
 	html: string;
-	expectedVersion?: string;
-	expectedOrigin?: string;
-	skipUrlCheck?: boolean;
 }): AppShellValidationResult {
-	const { response, html, expectedVersion, skipUrlCheck } = params;
-	const expectedOrigin = params.expectedOrigin ?? globalThis.location.origin;
+	const { response, html } = params;
 	if (response.status !== 200) {
 		return { ok: false, reason: 'status' };
 	}
@@ -182,25 +178,12 @@ export function validateCandidateAppShell(params: {
 	if (!contentType.toLowerCase().includes('text/html')) {
 		return { ok: false, reason: 'content-type' };
 	}
-	if (!skipUrlCheck && response.url) {
-		try {
-			const responseUrl = new URL(response.url, expectedOrigin);
-			if (!isCleanRootNavigation(responseUrl, expectedOrigin) && responseUrl.pathname !== BOOT_SHELL_ENDPOINT_PATH) {
-				return { ok: false, reason: 'url' };
-			}
-		} catch {
-			return { ok: false, reason: 'url' };
-		}
-	}
 	if (html.includes('id="misskey_clientCtx"')) {
 		return { ok: false, reason: 'ssr-ctx' };
 	}
 	const detectedVersion = extractHtmlShellVersion(html);
 	if (!detectedVersion || (!CLIENT_ENTRY_RE.test(html) && !PAKKI_ENTRY_RE.test(html))) {
 		return { ok: false, reason: 'missing-entry', detectedVersion };
-	}
-	if (expectedVersion !== undefined && detectedVersion !== expectedVersion) {
-		return { ok: false, reason: 'version-skew', detectedVersion };
 	}
 	return { ok: true, version: detectedVersion };
 }

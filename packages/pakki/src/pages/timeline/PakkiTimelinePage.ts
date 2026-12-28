@@ -19,7 +19,6 @@ import {
 	createBootTimelinePrefetchController,
 } from '@@/js/boot-timeline-prefetch.js';
 import { cancelPakkiWarmup, enqueuePakkiWarmup, holdPakkiBootGate, isPakkiBootManaged, markPakkiBootSettled } from '../../core/pakki-warmup.js';
-import { collectPakkiMfmAstEntriesForNotes, seedPakkiMfmParseCache } from '../../mfm/mfm-context.js';
 import { host as localHost } from '@@/js/config.js';
 import { classifyApiSyncError } from '@@/js/network.js';
 import {
@@ -1074,7 +1073,6 @@ function TimelinePane({
 						&& snapshot
 						&& isTimelineSnapshotScopeCurrent(errScope, isSigningOut)
 					) {
-						seedPakkiMfmParseCache(snapshot.mfmAsts);
 						ingestPakkiNotes(snapshot.notes);
 						const restored = snapshot.notes.map((item) => getPakkiNote(item.id) ?? item);
 						confirmedScopeRef.current = null;
@@ -1220,7 +1218,6 @@ function TimelinePane({
 			});
 			return;
 		}
-		const mfmAsts = collectPakkiMfmAstEntriesForNotes(rawNotes);
 		scheduleTimelineSnapshotSave({
 			scope,
 			feedKey: activeFeed.key,
@@ -1228,7 +1225,6 @@ function TimelinePane({
 			notes: rawNotes,
 			canFetchOlder: canFetchOlderOverride ?? paginatorRef.current.canFetchOlder,
 			rawOldestCursor: rawOldestOverride ?? paginatorRef.current.rawOldestCursor ?? rawNotes.at(-1)?.id ?? null,
-			mfmAsts,
 			useRecordedBaselines: false,
 			isSigningOut,
 		});
@@ -1593,7 +1589,6 @@ function TimelinePane({
 					if (liveRef.current.active) {
 						snapshotHydratedRef.current = true;
 					}
-					seedPakkiMfmParseCache(snapshot.mfmAsts);
 					ingestPakkiNotes(snapshot.notes);
 					const restored = snapshot.notes.map((item) => getPakkiNote(item.id) ?? item);
 					paginatorRef.current.hydrateFromSnapshot?.(restored, {

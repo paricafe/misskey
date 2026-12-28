@@ -3,14 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as mfm from 'mfm-js';
 import type * as Misskey from 'misskey-js';
+import { readStoredCurrentAccountId } from './note-reaction-outbox.js';
 import { recordTelemetryCounter } from './telemetry/index.js';
 
 export const TIMELINE_SNAPSHOT_DB_NAME = 'mk-timeline-snapshots-v1';
 export const TIMELINE_SNAPSHOT_STORE_NAME = 'snapshots';
 export const TIMELINE_SNAPSHOT_SCHEMA_VERSION = 1;
-export const TIMELINE_SNAPSHOT_MFM_VERSION = '0.28.0';
 export const TIMELINE_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
 export const TIMELINE_SNAPSHOT_MAX_FUTURE_SKEW_MS = 60 * 1000;
 export const TIMELINE_SNAPSHOT_MAX_NOTES = 15;
@@ -18,40 +17,12 @@ export const TIMELINE_SNAPSHOT_CATCHUP_LIMIT = 16;
 export const TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT = 2;
 export const TIMELINE_SNAPSHOT_MAX_TOTAL_RECORDS = 6;
 export const TIMELINE_SNAPSHOT_MAX_BYTES = 120 * 1024;
-export const TIMELINE_SNAPSHOT_MAX_MFM_TEXT_LEN = 4096;
-export const TIMELINE_SNAPSHOT_MAX_MFM_NODES = 512;
-export const TIMELINE_SNAPSHOT_MAX_MFM_DEPTH = 16;
 export const TIMELINE_SNAPSHOT_SAVE_DEBOUNCE_MS = 2500;
 
 const MAX_RAW_BASELINES_PER_SCOPE = 256;
 const VISIBILITY_EPOCH_KEY_PREFIX = 'mk_tl_snap_vis:';
 const GLOBAL_VISIBILITY_EPOCH_KEY = 'mk_tl_snap_vis_all';
 const ELIGIBLE_LIST_KEY_RE = /^list:[A-Za-z0-9_-]+$/;
-const SAFE_RELATIVE_URL_RE = /^[/?#]/;
-const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-
-const VALID_MFM_NODE_TYPES = new Set<string>([
-	'text',
-	'plain',
-	'bold',
-	'small',
-	'italic',
-	'strike',
-	'quote',
-	'center',
-	'fn',
-	'blockCode',
-	'inlineCode',
-	'mathBlock',
-	'mathInline',
-	'mention',
-	'hashtag',
-	'url',
-	'link',
-	'emojiCode',
-	'unicodeEmoji',
-	'search',
-]);
 
 export const TIMELINE_VISIBILITY_MUTATION_ENDPOINTS: ReadonlySet<string> = new Set([
 	'mute/create',
@@ -94,12 +65,6 @@ export function isTimelineVisibilityMutatingEndpoint(
 	return false;
 }
 
-export type PersistedMfmAstEntry = {
-	mode: 'full' | 'simple';
-	text: string;
-	ast: mfm.MfmNode[];
-};
-
 export type TimelineSnapshotScope = {
 	host: string;
 	accountId: string | null;
@@ -111,7 +76,6 @@ export type TimelineSnapshotScope = {
 export type TimelineSnapshotRecord<T extends { id: string } = Misskey.entities.Note> = {
 	storageKey: string;
 	schemaVersion: number;
-	mfmVersion: string;
 	host: string;
 	accountId: string | null;
 	accountScope: string;
@@ -122,7 +86,6 @@ export type TimelineSnapshotRecord<T extends { id: string } = Misskey.entities.N
 	canFetchOlder: boolean;
 	rawOldestCursor: string | null;
 	notes: T[];
-	mfmAsts: PersistedMfmAstEntry[];
 };
 
 export type StagedGapPage<T extends { id: string }> = {
@@ -162,7 +125,6 @@ type PendingSaveEntry = {
 	canFetchOlder: boolean;
 	rawOldestCursor: string | null;
 	notes: Misskey.entities.Note[];
-	mfmAsts: PersistedMfmAstEntry[];
 	useRecordedBaselines: boolean;
 	isSigningOut?: () => boolean;
 	timerId: number | null;
@@ -279,22 +241,6 @@ export function registerTimelineSnapshotPurgeListener(
 	};
 }
 
-function readStoredCurrentAccountId(): string | null {
-	if (typeof window === 'undefined') return null;
-	try {
-		const raw = window.localStorage?.getItem('account');
-		if (!raw) return null;
-		const parsed = JSON.parse(raw) as unknown;
-		if (parsed && typeof parsed === 'object' && 'id' in parsed && typeof (parsed as { id?: unknown }).id === 'string') {
-			const id = (parsed as { id: string }).id;
-			return id.length > 0 ? id : null;
-		}
-	} catch {
-		return null;
-	}
-	return null;
-}
-
 export function canUseTimelineSnapshotStorage(): boolean {
 	return typeof window !== 'undefined' && window.indexedDB != null && typeof window.indexedDB.open === 'function';
 }
@@ -373,103 +319,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
 	const proto = Object.getPrototypeOf(value);
 	return proto === Object.prototype || proto === null;
-}
-
-function isSafeMfmUrl(rawUrl: unknown): boolean {
-	if (typeof rawUrl !== 'string' || rawUrl.length === 0) return false;
-	const trimmed = rawUrl.trim();
-	if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return false;
-	if (SAFE_RELATIVE_URL_RE.test(trimmed)) return true;
-	try {
-		const parsed = new URL(trimmed);
-		return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:';
-	} catch {
-		return false;
-	}
-}
-
-function validateMfmNodeList(
-	nodes: unknown,
-	depth: number,
-	counter: { count: number },
-): boolean {
-	if (!Array.isArray(nodes) || depth > TIMELINE_SNAPSHOT_MAX_MFM_DEPTH) return false;
-	for (let i = 0; i < nodes.length; i++) {
-		counter.count += 1;
-		if (counter.count > TIMELINE_SNAPSHOT_MAX_MFM_NODES) return false;
-		const node = nodes[i];
-		if (!isPlainRecord(node) || typeof node.type !== 'string' || !VALID_MFM_NODE_TYPES.has(node.type)) {
-			return false;
-		}
-		switch (node.type) {
-			case 'text':
-				if (!isPlainRecord(node.props) || typeof node.props.text !== 'string') return false;
-				break;
-			case 'url':
-			case 'link':
-				if (!isPlainRecord(node.props) || !isSafeMfmUrl(node.props.url)) return false;
-				if (node.type === 'link' && node.children !== undefined && !validateMfmNodeList(node.children, depth + 1, counter)) {
-					return false;
-				}
-				break;
-			case 'fn':
-				if (!isPlainRecord(node.props) || typeof node.props.name !== 'string' || !isPlainRecord(node.props.args)) {
-					return false;
-				}
-				if (!validateMfmNodeList(node.children, depth + 1, counter)) return false;
-				break;
-			case 'mention':
-				if (!isPlainRecord(node.props) || typeof node.props.username !== 'string' || typeof node.props.acct !== 'string') {
-					return false;
-				}
-				break;
-			case 'hashtag':
-				if (!isPlainRecord(node.props) || typeof node.props.hashtag !== 'string') return false;
-				break;
-			case 'emojiCode':
-				if (!isPlainRecord(node.props) || typeof node.props.name !== 'string') return false;
-				break;
-			case 'unicodeEmoji':
-				if (!isPlainRecord(node.props) || typeof node.props.emoji !== 'string') return false;
-				break;
-			case 'blockCode':
-			case 'inlineCode':
-				if (!isPlainRecord(node.props) || typeof node.props.code !== 'string') return false;
-				break;
-			case 'mathBlock':
-			case 'mathInline':
-				if (!isPlainRecord(node.props) || typeof node.props.formula !== 'string') return false;
-				break;
-			case 'search':
-				if (!isPlainRecord(node.props) || typeof node.props.query !== 'string') return false;
-				break;
-			default:
-				if (node.children !== undefined && !validateMfmNodeList(node.children, depth + 1, counter)) {
-					return false;
-				}
-				break;
-		}
-	}
-	return true;
-}
-
-export function validatePersistedMfmAst(nodes: unknown): nodes is mfm.MfmNode[] {
-	return validateMfmNodeList(nodes, 0, { count: 0 });
-}
-
-function sanitizePersistedMfmAstEntries(raw: unknown): PersistedMfmAstEntry[] {
-	if (!Array.isArray(raw)) return [];
-	const out: PersistedMfmAstEntry[] = [];
-	for (const entry of raw) {
-		if (!isPlainRecord(entry)) continue;
-		const mode = entry.mode;
-		const text = entry.text;
-		if ((mode !== 'full' && mode !== 'simple') || typeof text !== 'string') continue;
-		if (text.length === 0 || text.length > TIMELINE_SNAPSHOT_MAX_MFM_TEXT_LEN) continue;
-		if (!validatePersistedMfmAst(entry.ast)) continue;
-		out.push({ mode, text, ast: entry.ast });
-	}
-	return out;
 }
 
 function isValidSnapshotNote(raw: unknown, depth = 0): raw is Misskey.entities.Note {
@@ -633,50 +482,6 @@ export function prepareNotesForTimelineSnapshot(
 	return prepareNotesWindowForTimelineSnapshot(accountScope, notes, maxNotes).notes;
 }
 
-function buildMfmAstKey(mode: 'full' | 'simple', text: string): string {
-	return `${mode}:${text}`;
-}
-
-function collectAllowedMfmKeysForNote(note: Misskey.entities.Note, out: Set<string>, depth = 0): void {
-	if (depth > 2 || !note) return;
-	if (typeof note.cw === 'string' && note.cw.length > 0 && note.cw.length <= TIMELINE_SNAPSHOT_MAX_MFM_TEXT_LEN) {
-		out.add(buildMfmAstKey('full', note.cw));
-	}
-	if (typeof note.text === 'string' && note.text.length > 0 && note.text.length <= TIMELINE_SNAPSHOT_MAX_MFM_TEXT_LEN) {
-		out.add(buildMfmAstKey('full', note.text));
-	}
-	if (typeof note.user?.name === 'string' && note.user.name.length > 0 && note.user.name.length <= TIMELINE_SNAPSHOT_MAX_MFM_TEXT_LEN) {
-		out.add(buildMfmAstKey('simple', note.user.name));
-	}
-	if (Array.isArray(note.poll?.choices)) {
-		for (const choice of note.poll.choices) {
-			if (typeof choice?.text === 'string' && choice.text.length > 0 && choice.text.length <= TIMELINE_SNAPSHOT_MAX_MFM_TEXT_LEN) {
-				out.add(buildMfmAstKey('full', choice.text));
-			}
-		}
-	}
-	if (note.reply) collectAllowedMfmKeysForNote(note.reply, out, depth + 1);
-	if (note.renote) collectAllowedMfmKeysForNote(note.renote, out, depth + 1);
-	if (note.threadRoot) collectAllowedMfmKeysForNote(note.threadRoot, out, depth + 1);
-}
-
-function collectAllowedMfmKeysForNotes(notes: readonly Misskey.entities.Note[]): Set<string> {
-	const allowed = new Set<string>();
-	for (const note of notes) {
-		collectAllowedMfmKeysForNote(note, allowed, 0);
-	}
-	return allowed;
-}
-
-function filterMfmAstsForNotes(
-	mfmAsts: readonly PersistedMfmAstEntry[],
-	notes: readonly Misskey.entities.Note[],
-): PersistedMfmAstEntry[] {
-	if (mfmAsts.length === 0 || notes.length === 0) return [];
-	const allowed = collectAllowedMfmKeysForNotes(notes);
-	return mfmAsts.filter((entry) => allowed.has(buildMfmAstKey(entry.mode, entry.text)));
-}
-
 function estimateJsonByteLength(value: unknown): number {
 	const json = JSON.stringify(value);
 	if (typeof TextEncoder === 'function') {
@@ -690,14 +495,8 @@ function trimSnapshotToByteLimit(record: TimelineSnapshotRecord): TimelineSnapsh
 	let current: TimelineSnapshotRecord = {
 		...record,
 		notes: initialNotes,
-		mfmAsts: filterMfmAstsForNotes(record.mfmAsts, initialNotes),
 	};
 	if (current.notes.length === 0) return null;
-	if (estimateJsonByteLength(current) <= TIMELINE_SNAPSHOT_MAX_BYTES) return current;
-
-	while (current.mfmAsts.length > 0 && estimateJsonByteLength(current) > TIMELINE_SNAPSHOT_MAX_BYTES) {
-		current = { ...current, mfmAsts: current.mfmAsts.slice(0, Math.floor(current.mfmAsts.length / 2)) };
-	}
 	if (estimateJsonByteLength(current) <= TIMELINE_SNAPSHOT_MAX_BYTES) return current;
 
 	while (current.notes.length > 1 && estimateJsonByteLength(current) > TIMELINE_SNAPSHOT_MAX_BYTES) {
@@ -705,7 +504,6 @@ function trimSnapshotToByteLimit(record: TimelineSnapshotRecord): TimelineSnapsh
 		current = {
 			...current,
 			notes: nextNotes,
-			mfmAsts: filterMfmAstsForNotes(current.mfmAsts, nextNotes),
 			canFetchOlder: true,
 			rawOldestCursor: nextNotes.at(-1)?.id ?? null,
 		};
@@ -910,7 +708,6 @@ export async function readTimelineSnapshot(params: {
 		? raw.visibilityEpoch
 		: 0;
 	const isLifecycleMiss = raw.schemaVersion !== TIMELINE_SNAPSHOT_SCHEMA_VERSION
-		|| raw.mfmVersion !== TIMELINE_SNAPSHOT_MFM_VERSION
 		|| recordVisibilityEpoch < scope.visibilityEpoch
 		|| (typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && now - raw.savedAt > TIMELINE_SNAPSHOT_TTL_MS);
 	const invalid = isLifecycleMiss
@@ -936,9 +733,18 @@ export async function readTimelineSnapshot(params: {
 	}
 
 	const sanitized: TimelineSnapshotRecord = {
-		...raw,
-		mfmAsts: filterMfmAstsForNotes(sanitizePersistedMfmAstEntries(raw.mfmAsts), raw.notes),
+		storageKey: raw.storageKey,
+		schemaVersion: raw.schemaVersion,
+		host: raw.host,
+		accountId: raw.accountId,
+		accountScope: raw.accountScope,
+		feedKey: raw.feedKey,
+		filterSig: raw.filterSig,
+		savedAt: raw.savedAt,
+		visibilityEpoch: raw.visibilityEpoch,
+		canFetchOlder: raw.canFetchOlder,
 		rawOldestCursor: typeof raw.rawOldestCursor === 'string' ? raw.rawOldestCursor : (raw.notes.at(-1)?.id ?? null),
+		notes: raw.notes,
 	};
 	recordTelemetryCounter('tl_snapshot_hit', 'global', 1);
 	return sanitized;
@@ -968,7 +774,6 @@ function buildBoundedSnapshotRecord(params: {
 	notes: readonly Misskey.entities.Note[];
 	canFetchOlder: boolean;
 	rawOldestCursor: string | null;
-	mfmAsts: readonly PersistedMfmAstEntry[];
 	useRecordedBaselines?: boolean;
 	now?: number;
 	isSigningOut?: () => boolean;
@@ -987,11 +792,9 @@ function buildBoundedSnapshotRecord(params: {
 	if (preparedNotes.length === 0 || !isDescendingNoteIds(preparedNotes)) return null;
 
 	const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, feedKey, filterSig);
-	const sanitizedAsts = filterMfmAstsForNotes(sanitizePersistedMfmAstEntries(params.mfmAsts), preparedNotes);
 	const candidate: TimelineSnapshotRecord = {
 		storageKey,
 		schemaVersion: TIMELINE_SNAPSHOT_SCHEMA_VERSION,
-		mfmVersion: TIMELINE_SNAPSHOT_MFM_VERSION,
 		host: scope.host,
 		accountId: scope.accountId,
 		accountScope: scope.accountScope,
@@ -1004,7 +807,6 @@ function buildBoundedSnapshotRecord(params: {
 			? (preparedNotes.at(-1)?.id ?? null)
 			: (params.rawOldestCursor ?? preparedNotes.at(-1)?.id ?? null),
 		notes: preparedNotes,
-		mfmAsts: sanitizedAsts,
 	};
 
 	const bounded = trimSnapshotToByteLimit(candidate);
@@ -1019,7 +821,6 @@ export async function writeTimelineSnapshot(params: {
 	notes: readonly Misskey.entities.Note[];
 	canFetchOlder: boolean;
 	rawOldestCursor: string | null;
-	mfmAsts: readonly PersistedMfmAstEntry[];
 	useRecordedBaselines?: boolean;
 	now?: number;
 	isSigningOut?: () => boolean;
@@ -1143,7 +944,6 @@ export function scheduleTimelineSnapshotSave(params: {
 	notes: readonly Misskey.entities.Note[];
 	canFetchOlder: boolean;
 	rawOldestCursor: string | null;
-	mfmAsts: readonly PersistedMfmAstEntry[];
 	useRecordedBaselines?: boolean;
 	debounceMs?: number;
 	isSigningOut?: () => boolean;
@@ -1160,7 +960,6 @@ export function scheduleTimelineSnapshotSave(params: {
 	const slicedNotes = truncated ? params.notes.slice(0, TIMELINE_SNAPSHOT_MAX_NOTES) : params.notes.slice();
 	const nextCanFetchOlder = params.canFetchOlder || truncated;
 	const nextRawOldestCursor = truncated ? (slicedNotes.at(-1)?.id ?? null) : params.rawOldestCursor;
-	const nextMfmAsts = filterMfmAstsForNotes(params.mfmAsts, slicedNotes);
 	const nextUseRecordedBaselines = params.useRecordedBaselines !== false;
 
 	const prev = pendingSaves.get(storageKey);
@@ -1171,7 +970,6 @@ export function scheduleTimelineSnapshotSave(params: {
 		prev.canFetchOlder = nextCanFetchOlder;
 		prev.rawOldestCursor = nextRawOldestCursor;
 		prev.notes = slicedNotes;
-		prev.mfmAsts = nextMfmAsts;
 		prev.useRecordedBaselines = nextUseRecordedBaselines;
 		prev.isSigningOut = params.isSigningOut;
 		return;
@@ -1190,7 +988,6 @@ export function scheduleTimelineSnapshotSave(params: {
 		canFetchOlder: nextCanFetchOlder,
 		rawOldestCursor: nextRawOldestCursor,
 		notes: slicedNotes,
-		mfmAsts: nextMfmAsts,
 		useRecordedBaselines: nextUseRecordedBaselines,
 		isSigningOut: params.isSigningOut,
 		timerId: null,
@@ -1207,7 +1004,6 @@ export function scheduleTimelineSnapshotSave(params: {
 			notes: entry.notes,
 			canFetchOlder: entry.canFetchOlder,
 			rawOldestCursor: entry.rawOldestCursor,
-			mfmAsts: entry.mfmAsts,
 			useRecordedBaselines: entry.useRecordedBaselines,
 			isSigningOut: entry.isSigningOut,
 		});
@@ -1231,7 +1027,6 @@ export function flushPendingTimelineSnapshots(): void {
 			notes: entry.notes,
 			canFetchOlder: entry.canFetchOlder,
 			rawOldestCursor: entry.rawOldestCursor,
-			mfmAsts: entry.mfmAsts,
 			useRecordedBaselines: entry.useRecordedBaselines,
 			isSigningOut: entry.isSigningOut,
 		};

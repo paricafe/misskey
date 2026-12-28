@@ -20,14 +20,7 @@ import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { host } from '@@/js/config.js';
 import { classifyApiSyncError } from '@@/js/network.js';
-import {
-	collectClassicMfmAstEntriesForNotes,
-	hasMfmCached,
-	seedClassicMfmAstCache,
-	seedSpeculativeMfmAstBatch,
-	warmMfmCached,
-} from '@@/js/mfm-renderer.js';
-import { getSharedOffthreadComputeClient } from '@@/js/offthread-compute-client.js';
+import { enqueueClassicMfmWarmup } from '@/utility/mfm-warmup.js';
 import { extractSpeculativeNoteMfmTexts } from '@@/js/speculative-note-endpoints.js';
 import {
 	buildTimelineSnapshotAccountScope,
@@ -52,7 +45,6 @@ import { isSigningOut } from '@/signout-state.js';
 import {
 	cancelFrontendWarmup,
 	cancelFrontendWarmupGroup,
-	enqueueFrontendChunkedCpu,
 	enqueueFrontendWarmup,
 	holdFrontendBootGate,
 	markFrontendBootSettled,
@@ -165,6 +157,7 @@ function defaultCreatePaginator(
 				excludeDirectMessages: true,
 			})),
 			useShallowRef: true,
+			allowBootPrefetch: true,
 		}));
 	}
 	if (src === 'local') {
@@ -175,6 +168,7 @@ function defaultCreatePaginator(
 				withFiles: filterRef.value.onlyFiles ? true : undefined,
 			})),
 			useShallowRef: true,
+			allowBootPrefetch: true,
 		}));
 	}
 	if (src === 'social') {
@@ -186,6 +180,7 @@ function defaultCreatePaginator(
 				excludeDirectMessages: true,
 			})),
 			useShallowRef: true,
+			allowBootPrefetch: true,
 		}));
 	}
 	if (src === 'global') {
@@ -195,6 +190,7 @@ function defaultCreatePaginator(
 				withFiles: filterRef.value.onlyFiles ? true : undefined,
 			})),
 			useShallowRef: true,
+			allowBootPrefetch: true,
 		}));
 	}
 	const listId = src.slice('list:'.length);
@@ -206,6 +202,7 @@ function defaultCreatePaginator(
 			excludeDirectMessages: true,
 		})),
 		useShallowRef: true,
+		allowBootPrefetch: true,
 	}));
 }
 
@@ -239,39 +236,7 @@ function createDefaultDeps(): TimelineCacheDeps {
 		cancelPrewarmTasks: () => {
 			cancelFrontendWarmupGroup('timeline:bg-tabs');
 		},
-		enqueueMfmWarmup: (id, texts) => {
-			const client = getSharedOffthreadComputeClient();
-			if (!client.canUseWorker()) {
-				enqueueFrontendChunkedCpu({
-					id,
-					group: 'prep:mfm',
-					priority: 1,
-					sliceBudgetMs: 5,
-					items: texts,
-					processItem: (text) => warmMfmCached(text, false),
-				});
-				return;
-			}
-			enqueueFrontendWarmup({
-				id,
-				group: 'prep:mfm',
-				lane: 'idle',
-				priority: 1,
-				mode: 'repeatable',
-				resource: 'cpu',
-				run: async (signal) => {
-					if (signal.aborted) return;
-					const items = texts
-						.filter((text) => !hasMfmCached(text, false))
-						.map((text) => ({ mode: 'full' as const, text }));
-					if (items.length === 0) return;
-					const results = await client.parseMfmBatch(items, { allowMainThreadFallback: false });
-					if (!signal.aborted && results.length > 0) {
-						seedSpeculativeMfmAstBatch(results);
-					}
-				},
-			});
-		},
+		enqueueMfmWarmup: enqueueClassicMfmWarmup,
 	};
 }
 
@@ -431,7 +396,6 @@ export class TimelineCacheEntry {
 		}
 		if (itemsOverride === undefined && (this.paginator.hasStagedGapPage?.() || this.paginator.queuedAheadItemsCount.value > 0)) return;
 		if (!allowInactive && !this.isActive.value) return;
-		const mfmAsts = collectClassicMfmAstEntriesForNotes(items);
 		scheduleTimelineSnapshotSave({
 			scope,
 			feedKey: this.src,
@@ -439,7 +403,6 @@ export class TimelineCacheEntry {
 			notes: items,
 			canFetchOlder: canFetchOlderOverride ?? this.paginator.canFetchOlder.value,
 			rawOldestCursor: rawOldestOverride ?? items.at(-1)?.id ?? null,
-			mfmAsts,
 			isSigningOut,
 		});
 	}
@@ -486,23 +449,11 @@ export class TimelineCacheEntry {
 		void this.syncNewer();
 	}
 
-	private runSnapshotHydrationAndCatchUp(
-		scope: TimelineSnapshotScope,
-		snapshot: NonNullable<Awaited<ReturnType<typeof readTimelineSnapshot>>>,
-	): Promise<void> {
-		seedClassicMfmAstCache(snapshot.mfmAsts);
-		ingestClassicUsersFromPayload(snapshot.notes);
-		this.paginator.hydrateFromSnapshot!(snapshot.notes, {
-			canFetchOlder: snapshot.canFetchOlder,
-			rawOldestCursor: snapshot.rawOldestCursor,
-		});
-		this.loadedSnapshotScope = null;
-		this.needsSnapshotAuthCatchUp = true;
-		this.initialized.value = true;
-		this.needsRefresh = false;
-		this.lastSyncedAt = this.deps.now();
-		return this.paginator.catchUpFromSnapshot!({
-			atTopAtCommit: () => !this.shouldQueueIncoming(),
+	private createSnapshotRejectionHandlers(scope: TimelineSnapshotScope): {
+		onAuthError: () => void;
+		onFeedDenied: () => void;
+	} {
+		return {
 			onAuthError: () => {
 				this.needsSnapshotAuthCatchUp = false;
 				this.needsRefresh = false;
@@ -522,6 +473,26 @@ export class TimelineCacheEntry {
 					isSigningOut,
 				});
 			},
+		};
+	}
+
+	private runSnapshotHydrationAndCatchUp(
+		scope: TimelineSnapshotScope,
+		snapshot: NonNullable<Awaited<ReturnType<typeof readTimelineSnapshot>>>,
+	): Promise<void> {
+		ingestClassicUsersFromPayload(snapshot.notes);
+		this.paginator.hydrateFromSnapshot!(snapshot.notes, {
+			canFetchOlder: snapshot.canFetchOlder,
+			rawOldestCursor: snapshot.rawOldestCursor,
+		});
+		this.loadedSnapshotScope = null;
+		this.needsSnapshotAuthCatchUp = true;
+		this.initialized.value = true;
+		this.needsRefresh = false;
+		this.lastSyncedAt = this.deps.now();
+		return this.paginator.catchUpFromSnapshot!({
+			atTopAtCommit: () => !this.shouldQueueIncoming(),
+			...this.createSnapshotRejectionHandlers(scope),
 			onReconciled: (items, canFetchOlder, rawOldestCursor) => {
 				if (this.disposed || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
 				this.needsSnapshotAuthCatchUp = false;
@@ -685,7 +656,6 @@ export class TimelineCacheEntry {
 								&& isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)
 								&& fallbackSnapshot
 							) {
-								seedClassicMfmAstCache(fallbackSnapshot.mfmAsts);
 								this.paginator.hydrateFromSnapshot!(fallbackSnapshot.notes, {
 									canFetchOlder: fallbackSnapshot.canFetchOlder,
 									rawOldestCursor: fallbackSnapshot.rawOldestCursor,
@@ -859,25 +829,7 @@ export class TimelineCacheEntry {
 			return this.paginator.catchUpFromSnapshot({
 				silent: isSilent,
 				atTopAtCommit: () => !this.shouldQueueIncoming(),
-				onAuthError: () => {
-					this.needsSnapshotAuthCatchUp = false;
-					this.needsRefresh = false;
-					this.loadedSnapshotScope = null;
-					this.initialized.value = false;
-					void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
-				},
-				onFeedDenied: () => {
-					this.needsSnapshotAuthCatchUp = false;
-					this.needsRefresh = false;
-					this.loadedSnapshotScope = null;
-					this.initialized.value = false;
-					void deleteTimelineSnapshotKey({
-						scope: fetchScope,
-						feedKey: this.src,
-						filterSig: this.filterSignature,
-						isSigningOut,
-					});
-				},
+				...this.createSnapshotRejectionHandlers(fetchScope),
 				onReconciled: (items, canFetchOlder, rawOldestCursor) => {
 					if (this.disposed || generation !== this.filterGeneration || !isTimelineSnapshotScopeCurrent(fetchScope, isSigningOut)) return;
 					this.needsSnapshotAuthCatchUp = false;
@@ -901,25 +853,7 @@ export class TimelineCacheEntry {
 		}
 		return this.paginator.softReload({
 			...options,
-			onAuthError: () => {
-				this.needsSnapshotAuthCatchUp = false;
-				this.needsRefresh = false;
-				this.loadedSnapshotScope = null;
-				this.initialized.value = false;
-				void purgeAccountTimelineSnapshots(host, fetchScope.accountId);
-			},
-			onFeedDenied: () => {
-				this.needsSnapshotAuthCatchUp = false;
-				this.needsRefresh = false;
-				this.loadedSnapshotScope = null;
-				this.initialized.value = false;
-				void deleteTimelineSnapshotKey({
-					scope: fetchScope,
-					feedKey: this.src,
-					filterSig: this.filterSignature,
-					isSigningOut,
-				});
-			},
+			...this.createSnapshotRejectionHandlers(fetchScope),
 		}).then((committed) => {
 			if (this.disposed || generation !== this.filterGeneration) return;
 			if (committed === false) {

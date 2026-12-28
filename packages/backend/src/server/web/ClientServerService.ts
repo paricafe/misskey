@@ -117,7 +117,7 @@ export class ClientServerService {
 			short_name: this.meta.shortName || this.meta.name || this.config.host,
 			// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
 			name: this.meta.name || this.config.host,
-			start_url: handoffTicket ? `/?pwa_handoff=${encodeURIComponent(handoffTicket)}` : '/',
+			start_url: '/',
 			display: 'standalone',
 			background_color: '#313a42',
 			// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
@@ -344,20 +344,8 @@ export class ClientServerService {
 			);
 		});
 
-		const hasPwaHandoffParam = (request: FastifyReply['request'] | undefined): boolean => {
-			if (!request) return false;
-			if (request.query != null && typeof request.query === 'object' && Object.hasOwn(request.query, 'pwa_handoff')) {
-				return true;
-			}
-			if (typeof request.url === 'string' && request.url.includes('pwa_handoff')) {
-				try {
-					return new URL(request.url, 'http://localhost').searchParams.has('pwa_handoff');
-				} catch {
-					return false;
-				}
-			}
-			return false;
-		};
+		const hasPwaHandoffParam = (request: FastifyReply['request'] | undefined): boolean =>
+			request?.query != null && typeof request.query === 'object' && Object.hasOwn(request.query, 'pwa_handoff');
 
 		const renderPage = async (
 			reply: FastifyReply,
