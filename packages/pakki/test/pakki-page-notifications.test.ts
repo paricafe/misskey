@@ -1664,4 +1664,657 @@ describe('PakkiNotificationItem', () => {
 			window.history.replaceState(prevState, '');
 		}
 	});
+
+	it('catches up missed notifications from pre-disconnect cursor on stream reconnect before acknowledging refreshed account unread count', async () => {
+		vi.useFakeTimers();
+		const { connectStreamChannel, disposeStream } = await import('../src/runtime/api.js');
+		const sessionMod = await import('../src/runtime/session.js');
+		const prevAccount = sessionMod.getAccount();
+		const sockets: Array<{
+			readyState: number;
+			onopen: (() => void) | null;
+			onmessage: ((ev: { data: string }) => void) | null;
+			onclose: (() => void) | null;
+			onerror: (() => void) | null;
+			open: () => void;
+			close: () => void;
+		}> = [];
+
+		class ReconnectTestSocket {
+			public static readonly CONNECTING = 0;
+			public static readonly OPEN = 1;
+			public readyState = 0;
+			public onopen: (() => void) | null = null;
+			public onmessage: ((ev: { data: string }) => void) | null = null;
+			public onclose: (() => void) | null = null;
+			public onerror: (() => void) | null = null;
+
+			constructor(_url: string) {
+				sockets.push(this);
+			}
+
+			public open(): void {
+				this.readyState = 1;
+				this.onopen?.();
+			}
+
+			public send(_data: string): void {}
+
+			public close(): void {
+				this.readyState = 3;
+				this.onclose?.();
+			}
+		}
+
+		vi.stubGlobal('WebSocket', ReconnectTestSocket);
+		vi.spyOn(sessionMod, 'refreshCurrentAccount').mockResolvedValue(null);
+		sessionMod.setAccount({ id: 'me-1', token: 'token-reconnect' } as never);
+
+		const catchUpGate = Promise.withResolvers<Misskey.entities.Notification[]>();
+		const { request, sendStream, channels } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				if (params?.sinceId === 'n-400') {
+					return catchUpGate.promise;
+				}
+				return [{
+					id: 'n-400',
+					createdAt: '2026-03-16T12:00:00.000Z',
+					type: 'follow',
+					userId: 'u-400',
+					user: makeUserLite({ id: 'u-400', username: 'u400' }),
+				}];
+			}
+			return [];
+		});
+
+		const releaseWsSub = connectStreamChannel('main', undefined, () => {});
+		expect(sockets.length).toBe(1);
+		sockets[0]!.open();
+
+		const { bridge, emitSnapshot } = makeTestBridge({ realtimeMode: true });
+
+		try {
+			const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+			await flushMicrotasks();
+
+			expect(container.querySelector('[data-pakki-notification="n-400"]')).not.toBeNull();
+			sendStream.mockClear();
+			request.mockClear();
+
+			act(() => {
+				sockets[0]!.close();
+			});
+
+			act(() => {
+				vi.advanceTimersByTime(5_000);
+			});
+			expect(sockets.length).toBe(2);
+
+			act(() => {
+				sockets[1]!.open();
+				emitSnapshot({
+					user: {
+						...bridge.getSnapshot().user!,
+						hasUnreadNotification: true,
+						unreadNotificationsCount: 1,
+					},
+				});
+				channels.at(-1)?.emit('notification', {
+					id: 'n-402',
+					createdAt: '2026-03-16T12:02:00.000Z',
+					type: 'follow',
+					userId: 'u-402',
+					user: makeUserLite({ id: 'u-402', username: 'u402' }),
+				} satisfies Misskey.entities.Notification);
+			});
+			await flushMicrotasks();
+
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-400', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(sendStream).not.toHaveBeenCalledWith('readNotification', undefined);
+
+			await act(async () => {
+				catchUpGate.resolve([{
+					id: 'n-401',
+					createdAt: '2026-03-16T12:01:00.000Z',
+					type: 'follow',
+					userId: 'u-401',
+					user: makeUserLite({ id: 'u-401', username: 'u401' }),
+				}]);
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(container.querySelector('[data-pakki-notification="n-401"]')).not.toBeNull();
+			expect(container.querySelector('[data-pakki-notification="n-402"]')).not.toBeNull();
+			expect(sendStream).toHaveBeenCalledTimes(1);
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		} finally {
+			releaseWsSub();
+			disposeStream();
+			sessionMod.setAccount(prevAccount);
+		}
+	});
+
+	it('holds read ack when empty-list reconnect init fails, deduplicates delayed account unread refresh, and gates >=30s hidden wake in polling mode', async () => {
+		vi.useFakeTimers();
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { connectStreamChannel, disposeStream } = await import('../src/runtime/api.js');
+		const sessionMod = await import('../src/runtime/session.js');
+		const prevAccount = sessionMod.getAccount();
+		const sockets: Array<{
+			readyState: number;
+			onopen: (() => void) | null;
+			onmessage: ((ev: { data: string }) => void) | null;
+			onclose: (() => void) | null;
+			onerror: (() => void) | null;
+			open: () => void;
+			close: () => void;
+		}> = [];
+
+		class EdgeTestSocket {
+			public static readonly CONNECTING = 0;
+			public static readonly OPEN = 1;
+			public readyState = 0;
+			public onopen: (() => void) | null = null;
+			public onmessage: ((ev: { data: string }) => void) | null = null;
+			public onclose: (() => void) | null = null;
+			public onerror: (() => void) | null = null;
+
+			constructor(_url: string) {
+				sockets.push(this);
+			}
+
+			public open(): void {
+				this.readyState = 1;
+				this.onopen?.();
+			}
+
+			public send(_data: string): void {}
+
+			public close(): void {
+				this.readyState = 3;
+				this.onclose?.();
+			}
+		}
+
+		vi.stubGlobal('WebSocket', EdgeTestSocket);
+		vi.spyOn(sessionMod, 'refreshCurrentAccount').mockResolvedValue(null);
+		sessionMod.setAccount({ id: 'me-1', token: 'token-edge' } as never);
+
+		let phase = 0;
+		const { request, sendStream } = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'notifications/mark-all-as-read') {
+				return undefined;
+			}
+			if (endpoint === 'i/notifications-grouped') {
+				phase += 1;
+				if (phase === 1) return [];
+				if (phase === 2) throw new Error('offline');
+				if (phase === 3) {
+					return [{
+						id: 'n-501',
+						createdAt: '2026-03-16T13:01:00.000Z',
+						type: 'follow',
+						userId: 'u-501',
+						user: makeUserLite({ id: 'u-501', username: 'u501' }),
+					}];
+				}
+				return [{
+					id: 'n-502',
+					createdAt: '2026-03-16T13:02:00.000Z',
+					type: 'follow',
+					userId: 'u-502',
+					user: makeUserLite({ id: 'u-502', username: 'u502' }),
+				}];
+			}
+			return [];
+		});
+
+		const releaseWsSub = connectStreamChannel('main', undefined, () => {});
+		sockets[0]!.open();
+		const { bridge, emitSnapshot } = makeTestBridge({ realtimeMode: true });
+
+		try {
+			const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+			await flushMicrotasks();
+			sendStream.mockClear();
+
+			act(() => {
+				sockets[0]!.close();
+				window.dispatchEvent(new window.Event('online'));
+			});
+			expect(phase).toBe(1);
+
+			act(() => {
+				vi.advanceTimersByTime(5_000);
+			});
+			act(() => {
+				sockets[1]!.open();
+				emitSnapshot({
+					user: {
+						...bridge.getSnapshot().user!,
+						hasUnreadNotification: true,
+						unreadNotificationsCount: 1,
+					},
+				});
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(phase).toBe(2);
+			expect(sendStream).not.toHaveBeenCalled();
+
+			const retryBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Retry');
+			expect(retryBtn).toBeDefined();
+			act(() => {
+				emitSnapshot({
+					user: {
+						...bridge.getSnapshot().user!,
+						hasUnreadNotification: false,
+						unreadNotificationsCount: 0,
+					},
+				});
+			});
+			await flushMicrotasks();
+
+			act(() => {
+				sockets[1]!.close();
+			});
+			act(() => {
+				vi.advanceTimersByTime(5_000);
+			});
+			act(() => {
+				sockets[2]!.open();
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(container.querySelector('[data-pakki-notification="n-501"]')).not.toBeNull();
+			expect(sendStream).toHaveBeenCalledTimes(1);
+
+			act(() => {
+				emitSnapshot({
+					user: {
+						...bridge.getSnapshot().user!,
+						hasUnreadNotification: true,
+						unreadNotificationsCount: 1,
+					},
+				});
+			});
+			await flushMicrotasks();
+			expect(sendStream).toHaveBeenCalledTimes(1);
+
+			act(() => {
+				emitSnapshot({
+					realtimeMode: false,
+					user: {
+						...bridge.getSnapshot().user!,
+						hasUnreadNotification: false,
+						unreadNotificationsCount: 0,
+					},
+				});
+			});
+			await flushMicrotasks();
+
+			const countMarkRead = () => request.mock.calls.filter((c) => c[0] === 'notifications/mark-all-as-read').length;
+			const baseMarkRead = countMarkRead();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			window.document.dispatchEvent(new window.Event('visibilitychange'));
+			await act(async () => {
+				vi.advanceTimersByTime(35_000);
+			});
+			await flushMicrotasks();
+			expect(countMarkRead()).toBe(baseMarkRead);
+
+			let wakeCatchUpGate = Promise.withResolvers<Misskey.entities.Notification[]>();
+			request.mockImplementation(async (endpoint) => {
+				if (endpoint === 'notifications/mark-all-as-read') return undefined;
+				if (endpoint === 'i/notifications-grouped') return wakeCatchUpGate.promise;
+				return [];
+			});
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			await flushMicrotasks();
+			expect(countMarkRead()).toBe(baseMarkRead);
+
+			await act(async () => {
+				wakeCatchUpGate.resolve([{
+					id: 'n-503',
+					createdAt: '2026-03-16T13:03:00.000Z',
+					type: 'follow',
+					userId: 'u-503',
+					user: makeUserLite({ id: 'u-503', username: 'u503' }),
+				}]);
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+			expect(countMarkRead()).toBe(baseMarkRead + 1);
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			warnSpy.mockRestore();
+			releaseWsSub();
+			disposeStream();
+			sessionMod.setAccount(prevAccount);
+		}
+	});
+
+	it('drains reconnect gap overlapping history resume catch-up and deduplicates delayed account refresh after in-flight live arrival', async () => {
+		vi.useFakeTimers();
+		const { clearPakkiPaginatorHistoryCache } = await import('../src/pages/shared/use-pakki-paginator.js');
+		const { connectStreamChannel, disposeStream } = await import('../src/runtime/api.js');
+		const sessionMod = await import('../src/runtime/session.js');
+		const prevAccount = sessionMod.getAccount();
+		const prevHistState = window.history.state;
+		clearPakkiPaginatorHistoryCache();
+
+		const sockets: Array<{
+			readyState: number;
+			onopen: (() => void) | null;
+			onmessage: ((ev: { data: string }) => void) | null;
+			onclose: (() => void) | null;
+			onerror: (() => void) | null;
+			open: () => void;
+			close: () => void;
+		}> = [];
+
+		class OverlapTestSocket {
+			public static readonly CONNECTING = 0;
+			public static readonly OPEN = 1;
+			public readyState = 0;
+			public onopen: (() => void) | null = null;
+			public onmessage: ((ev: { data: string }) => void) | null = null;
+			public onclose: (() => void) | null = null;
+			public onerror: (() => void) | null = null;
+
+			constructor(_url: string) {
+				sockets.push(this);
+			}
+
+			public open(): void {
+				this.readyState = 1;
+				this.onopen?.();
+			}
+
+			public send(_data: string): void {}
+
+			public close(): void {
+				this.readyState = 3;
+				this.onclose?.();
+			}
+		}
+
+		vi.stubGlobal('WebSocket', OverlapTestSocket);
+		vi.spyOn(sessionMod, 'refreshCurrentAccount').mockResolvedValue(null);
+		sessionMod.setAccount({ id: 'me-1', token: 'token-overlap' } as never);
+
+		const historyResumeGate = Promise.withResolvers<Misskey.entities.Notification[]>();
+		const postReconnectGate = Promise.withResolvers<Misskey.entities.Notification[]>();
+		let since600Count = 0;
+
+		const { request, sendStream, channels } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				if (params?.sinceId === 'n-600') {
+					since600Count += 1;
+					if (since600Count === 1) return historyResumeGate.promise;
+					return postReconnectGate.promise;
+				}
+				return [{
+					id: 'n-600',
+					createdAt: '2026-03-16T14:00:00.000Z',
+					type: 'follow',
+					userId: 'u-600',
+					user: makeUserLite({ id: 'u-600', username: 'u600' }),
+				}];
+			}
+			return [];
+		});
+
+		const releaseWsSub = connectStreamChannel('main', undefined, () => {});
+		sockets[0]!.open();
+		const histKey = '/my/notifications#hist-overlap';
+		window.history.replaceState({ pakkiKey: histKey, pakkiNavIdx: 1 }, '');
+		const { bridge, emitSnapshot } = makeTestBridge({ realtimeMode: true, enablePullToRefresh: false });
+
+		try {
+			const container = mount(withProviders(createElement(PakkiStreamingNotificationsTimeline), { bridge }));
+			const root = roots.at(-1)!;
+			await flushMicrotasks();
+			expect(container.querySelector('[data-pakki-notification="n-600"]')).not.toBeNull();
+
+			act(() => {
+				window.dispatchEvent(new window.Event('pakki:before-history-save'));
+				window.history.replaceState({ pakkiKey: '/notes/away#2', pakkiNavIdx: 2 }, '');
+				root.render(createElement('div', null, 'away'));
+			});
+			await flushMicrotasks();
+
+			sendStream.mockClear();
+			act(() => {
+				window.history.replaceState({ pakkiKey: histKey, pakkiNavIdx: 1 }, '');
+				root.render(withProviders(createElement(PakkiStreamingNotificationsTimeline), { bridge }));
+			});
+			await flushMicrotasks();
+			expect(since600Count).toBe(1);
+
+			act(() => {
+				sockets[0]!.close();
+			});
+			act(() => {
+				vi.advanceTimersByTime(5_000);
+			});
+			act(() => {
+				sockets[1]!.open();
+			});
+			await flushMicrotasks();
+			expect(since600Count).toBe(1);
+
+			await act(async () => {
+				historyResumeGate.resolve([]);
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(since600Count).toBe(2);
+			expect(sendStream).not.toHaveBeenCalled();
+
+			act(() => {
+				channels.at(-1)?.emit('notification', {
+					id: 'n-602',
+					createdAt: '2026-03-16T14:02:00.000Z',
+					type: 'follow',
+					userId: 'u-602',
+					user: makeUserLite({ id: 'u-602', username: 'u602' }),
+				} satisfies Misskey.entities.Notification);
+			});
+			await flushMicrotasks();
+			expect(sendStream).not.toHaveBeenCalled();
+
+			await act(async () => {
+				postReconnectGate.resolve([{
+					id: 'n-601',
+					createdAt: '2026-03-16T14:01:00.000Z',
+					type: 'follow',
+					userId: 'u-601',
+					user: makeUserLite({ id: 'u-601', username: 'u601' }),
+				}]);
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(container.querySelector('[data-pakki-notification="n-601"]')).not.toBeNull();
+			expect(container.querySelector('[data-pakki-notification="n-602"]')).not.toBeNull();
+			expect(sendStream).toHaveBeenCalledTimes(1);
+
+			act(() => {
+				emitSnapshot({
+					user: {
+						...bridge.getSnapshot().user!,
+						hasUnreadNotification: true,
+						unreadNotificationsCount: 1,
+					},
+				});
+			});
+			await flushMicrotasks();
+			expect(sendStream).toHaveBeenCalledTimes(1);
+
+			act(() => {
+				channels.at(-1)?.emit('notification', {
+					id: 'n-603',
+					createdAt: '2026-03-16T14:03:00.000Z',
+					type: 'follow',
+					userId: 'u-603',
+					user: makeUserLite({ id: 'u-603', username: 'u603' }),
+				} satisfies Misskey.entities.Notification);
+			});
+			await flushMicrotasks();
+			expect(sendStream).toHaveBeenCalledTimes(2);
+			expect(request).toHaveBeenCalledTimes(3);
+		} finally {
+			clearPakkiPaginatorHistoryCache();
+			window.history.replaceState(prevHistState, '');
+			releaseWsSub();
+			disposeStream();
+			sessionMod.setAccount(prevAccount);
+		}
+	});
+
+	it('terminates cleanly without infinite reload when empty hidden cursor coexists with background reconnect cursor', async () => {
+		vi.useFakeTimers();
+		const { connectStreamChannel, disposeStream } = await import('../src/runtime/api.js');
+		const sessionMod = await import('../src/runtime/session.js');
+		const prevAccount = sessionMod.getAccount();
+		const sockets: Array<{
+			readyState: number;
+			onopen: (() => void) | null;
+			onmessage: ((ev: { data: string }) => void) | null;
+			onclose: (() => void) | null;
+			onerror: (() => void) | null;
+			open: () => void;
+			close: () => void;
+		}> = [];
+
+		class CoexistTestSocket {
+			public static readonly CONNECTING = 0;
+			public static readonly OPEN = 1;
+			public readyState = 0;
+			public onopen: (() => void) | null = null;
+			public onmessage: ((ev: { data: string }) => void) | null = null;
+			public onclose: (() => void) | null = null;
+			public onerror: (() => void) | null = null;
+
+			constructor(_url: string) {
+				sockets.push(this);
+			}
+
+			public open(): void {
+				this.readyState = 1;
+				this.onopen?.();
+			}
+
+			public send(_data: string): void {}
+
+			public close(): void {
+				this.readyState = 3;
+				this.onclose?.();
+			}
+		}
+
+		vi.stubGlobal('WebSocket', CoexistTestSocket);
+		vi.spyOn(sessionMod, 'refreshCurrentAccount').mockResolvedValue(null);
+		sessionMod.setAccount({ id: 'me-1', token: 'token-coexist' } as never);
+
+		const initialGate = Promise.withResolvers<Misskey.entities.Notification[]>();
+		const { request, sendStream } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'i/notifications-grouped') {
+				if (request.mock.calls.length === 1) {
+					return initialGate.promise;
+				}
+				if (params?.sinceId === 'n-700') {
+					return [{
+						id: 'n-701',
+						createdAt: '2026-03-16T15:01:00.000Z',
+						type: 'follow',
+						userId: 'u-701',
+						user: makeUserLite({ id: 'u-701', username: 'u701' }),
+					}];
+				}
+				return [{
+					id: 'n-700',
+					createdAt: '2026-03-16T15:00:00.000Z',
+					type: 'follow',
+					userId: 'u-700',
+					user: makeUserLite({ id: 'u-700', username: 'u700' }),
+				}];
+			}
+			return [];
+		});
+
+		const releaseWsSub = connectStreamChannel('main', undefined, () => {});
+		sockets[0]!.open();
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+
+		try {
+			const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+			await flushMicrotasks();
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+			window.document.dispatchEvent(new window.Event('visibilitychange'));
+
+			await act(async () => {
+				initialGate.resolve([{
+					id: 'n-700',
+					createdAt: '2026-03-16T15:00:00.000Z',
+					type: 'follow',
+					userId: 'u-700',
+					user: makeUserLite({ id: 'u-700', username: 'u700' }),
+				}]);
+			});
+			await flushMicrotasks();
+
+			act(() => {
+				sockets[0]!.close();
+			});
+			act(() => {
+				vi.advanceTimersByTime(5_000);
+			});
+			act(() => {
+				sockets[1]!.open();
+			});
+			act(() => {
+				vi.advanceTimersByTime(30_000);
+			});
+
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			act(() => {
+				window.document.dispatchEvent(new window.Event('visibilitychange'));
+			});
+			await flushMicrotasks();
+			await flushMicrotasks();
+			await flushMicrotasks();
+			await flushMicrotasks();
+
+			expect(request.mock.calls.length).toBe(3);
+			expect(request).toHaveBeenCalledWith(
+				'i/notifications-grouped',
+				expect.objectContaining({ sinceId: 'n-700', markAsRead: false }),
+				expect.anything(),
+			);
+			expect(container.querySelector('[data-pakki-notification="n-701"]')).not.toBeNull();
+			expect(sendStream).toHaveBeenCalledTimes(1);
+			expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		} finally {
+			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+			releaseWsSub();
+			disposeStream();
+			sessionMod.setAccount(prevAccount);
+		}
+	});
 });

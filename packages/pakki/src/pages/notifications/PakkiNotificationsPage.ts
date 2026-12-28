@@ -143,6 +143,17 @@ export function PakkiStreamingNotificationsTimeline({
 	reloadKeyRef.current = reloadKey;
 
 	const resumeCatchUpPendingRef = useRef(false);
+	const reconnectCatchUpPendingRef = useRef(false);
+	const emptyReconnectGapRef = useRef(false);
+	const recoverInFlightRef = useRef(false);
+	const unmountedRef = useRef(false);
+	const disconnectEpochRef = useRef(0);
+	const initStartEpochRef = useRef(0);
+	const reconnectAccountRefreshPendingEpochRef = useRef<number | null>(null);
+	const suppressDelayedAccountUnreadEpochRef = useRef<number | null>(null);
+	const streamDisconnectedRef = useRef(realtimeMode && isStreamReconnecting());
+	const hiddenAtRef = useRef(0);
+	const hiddenCursorRef = useRef<string | null>(null);
 	const pendingReadAfterCatchUpRef = useRef(false);
 	const didResumeCatchUpRef = useRef(false);
 	const prevReloadKeyRef = useRef(reloadKey);
@@ -155,7 +166,46 @@ export function PakkiStreamingNotificationsTimeline({
 	if (prevReloadKeyRef.current !== reloadKey) {
 		prevReloadKeyRef.current = reloadKey;
 		loadedReloadKeyRef.current = null;
+		reconnectCatchUpPendingRef.current = false;
+		emptyReconnectGapRef.current = false;
+		reconnectAccountRefreshPendingEpochRef.current = null;
+		suppressDelayedAccountUnreadEpochRef.current = null;
 	}
+
+	useEffect(() => {
+		unmountedRef.current = false;
+		return () => {
+			unmountedRef.current = true;
+		};
+	}, []);
+
+	const resolveCurrentNewestCursor = useCallback((): string | null => {
+		const cur = paginatorRef.current as PakkiPaginatorHandle<Misskey.entities.Notification> | null;
+		if (!cur) return null;
+		const liveQueue = cur.getAheadQueueItems ? cur.getAheadQueueItems() : cur.aheadQueueItems;
+		if (liveQueue.length > 0) {
+			return liveQueue.reduce((max, item) => (item.id > max ? item.id : max), liveQueue[0]!.id);
+		}
+		const liveItems = cur.getItems ? cur.getItems() : cur.items;
+		if (liveItems.length > 0) {
+			return liveItems.reduce((max, item) => (item.id > max ? item.id : max), liveItems[0]!.id);
+		}
+		return cur.getHeadCursorId?.() ?? null;
+	}, []);
+
+	const markNotificationDisconnectGap = useCallback((cursorOverride?: string | null): void => {
+		disconnectEpochRef.current += 1;
+		suppressDelayedAccountUnreadEpochRef.current = null;
+		reconnectCatchUpPendingRef.current = true;
+		const cur = paginatorRef.current as PakkiPaginatorHandle<Misskey.entities.Notification> | null;
+		const cursor = cursorOverride !== undefined ? cursorOverride : resolveCurrentNewestCursor();
+		if (cursor != null) {
+			cur?.seedRetrySinceId?.(cursor);
+			cur?.markSnapshotCatchUpPending?.();
+		} else {
+			emptyReconnectGapRef.current = true;
+		}
+	}, [resolveCurrentNewestCursor]);
 
 	const hasActiveCatchUpGap = useCallback((): boolean => {
 		const cur = paginatorRef.current as PakkiPaginatorHandle<Misskey.entities.Notification> | null;
@@ -166,6 +216,9 @@ export function PakkiStreamingNotificationsTimeline({
 	const shouldHoldServerRead = useCallback((): boolean => (
 		(paginatorRef.current?.resumedFromHistory && !didResumeCatchUpRef.current)
 		|| resumeCatchUpPendingRef.current
+		|| reconnectCatchUpPendingRef.current
+		|| emptyReconnectGapRef.current
+		|| streamDisconnectedRef.current
 		|| hasActiveCatchUpGap()
 	), [hasActiveCatchUpGap]);
 
@@ -177,10 +230,17 @@ export function PakkiStreamingNotificationsTimeline({
 			: { excludeDirectMessages: true, markAsRead: false }),
 		reloadKey,
 		onInit: (phase) => {
-			if (phase === 'start' || phase === 'error' || phase === 'aborted') {
+			if (phase === 'start') {
+				loadedReloadKeyRef.current = null;
+				initStartEpochRef.current = disconnectEpochRef.current;
+			} else if (phase === 'error' || phase === 'aborted') {
 				loadedReloadKeyRef.current = null;
 			} else if (phase === 'success') {
 				loadedReloadKeyRef.current = reloadKeyRef.current;
+				if (!streamDisconnectedRef.current && disconnectEpochRef.current === initStartEpochRef.current) {
+					emptyReconnectGapRef.current = false;
+					reconnectCatchUpPendingRef.current = false;
+				}
 			}
 		},
 		onItemsFetched: (items) => {
@@ -226,7 +286,8 @@ export function PakkiStreamingNotificationsTimeline({
 		const cur = paginatorRef.current as PakkiPaginatorHandle<Misskey.entities.Notification> | null;
 		if (!cur) return;
 		const isFetchingNow = cur.getFetching ? cur.getFetching() : cur.fetching;
-		if (isFetchingNow || cur.error || cur.getSyncError?.() != null || shouldHoldServerRead()) return;
+		const hasCurError = cur.getError ? cur.getError() : cur.error;
+		if (isFetchingNow || hasCurError || cur.getSyncError?.() != null || shouldHoldServerRead()) return;
 		const currentKey = reloadKeyRef.current;
 		if (loadedReloadKeyRef.current !== currentKey) return;
 		if (typeof window === 'undefined' || window.document.visibilityState !== 'visible') return;
@@ -238,6 +299,17 @@ export function PakkiStreamingNotificationsTimeline({
 			|| (userSnap?.unreadNotificationsCount ?? 0) > 0,
 		);
 		const unreadSig = `${currentKey}:${userSnap?.hasUnreadNotification ? 1 : 0}:${userSnap?.unreadNotificationsCount ?? 0}`;
+		if (
+			!force
+			&& !pendingReadAfterCatchUpRef.current
+			&& initialAckedKeyRef.current === currentKey
+			&& hasUnreadFlag
+			&& suppressDelayedAccountUnreadEpochRef.current === disconnectEpochRef.current
+		) {
+			ackedUnreadSignatureRef.current = unreadSig;
+			suppressDelayedAccountUnreadEpochRef.current = null;
+			return;
+		}
 		const hasUnackedSnapshot = hasUnreadFlag && ackedUnreadSignatureRef.current !== unreadSig;
 		const needsInitial = initialAckedKeyRef.current !== currentKey;
 		const shouldSend = pendingReadAfterCatchUpRef.current || force || needsInitial || hasUnackedSnapshot;
@@ -246,6 +318,12 @@ export function PakkiStreamingNotificationsTimeline({
 			pendingReadAfterCatchUpRef.current = false;
 			initialAckedKeyRef.current = currentKey;
 			ackedUnreadSignatureRef.current = hasUnreadFlag ? unreadSig : null;
+			if (!hasUnreadFlag && reconnectAccountRefreshPendingEpochRef.current === disconnectEpochRef.current) {
+				suppressDelayedAccountUnreadEpochRef.current = disconnectEpochRef.current;
+			} else {
+				suppressDelayedAccountUnreadEpochRef.current = null;
+			}
+			reconnectAccountRefreshPendingEpochRef.current = null;
 			sendPakkiStream('readNotification');
 		} else {
 			if (markReadInFlightRef.current) return;
@@ -267,14 +345,98 @@ export function PakkiStreamingNotificationsTimeline({
 	const userHasUnread = snapshot?.user?.hasUnreadNotification ?? false;
 	const userUnreadCount = snapshot?.user?.unreadNotificationsCount ?? 0;
 
+	const recoverNotificationsCatchUp = useCallback(() => {
+		const cur = paginatorRef.current;
+		if (!cur || unmountedRef.current || recoverInFlightRef.current) return;
+		const isFetchingNow = cur.getFetching ? cur.getFetching() : cur.fetching;
+		if (isFetchingNow) return;
+		if (typeof window !== 'undefined' && window.document.visibilityState === 'hidden') {
+			pendingHiddenRecoveryRef.current = true;
+			return;
+		}
+		pendingHiddenRecoveryRef.current = false;
+		const hasCurError = cur.getError ? cur.getError() : cur.error;
+		recoverInFlightRef.current = true;
+		const recoveryEpoch = disconnectEpochRef.current;
+		const beforeIds = snapshotLiveIds();
+		const curItems = cur.getItems ? cur.getItems() : cur.items;
+		if (hasCurError || emptyReconnectGapRef.current || (curItems.length === 0 && !cur.getRetrySinceId?.())) {
+			const isReloadKeep = !hasCurError && curItems.length > 0;
+			const runPromise = isReloadKeep ? cur.reload({ keepItems: true }) : cur.init();
+			void runPromise.finally(() => {
+				recoverInFlightRef.current = false;
+				if (unmountedRef.current) return;
+				const postError = cur.getError ? cur.getError() : cur.error;
+				const succeeded = cur.getSyncError?.() == null
+					&& !postError
+					&& (isReloadKeep || loadedReloadKeyRef.current === reloadKeyRef.current);
+				if (!succeeded) return;
+				if (disconnectEpochRef.current === recoveryEpoch) {
+					emptyReconnectGapRef.current = false;
+				}
+				if (disconnectEpochRef.current !== recoveryEpoch || hasActiveCatchUpGap()) {
+					if (!streamDisconnectedRef.current) {
+						recoverNotificationsCatchUp();
+					}
+					return;
+				}
+				reconnectCatchUpPendingRef.current = false;
+				loadedReloadKeyRef.current = reloadKeyRef.current;
+				if (hasNewLiveIdsSince(beforeIds)) {
+					pendingReadAfterCatchUpRef.current = true;
+				}
+				if (!shouldHoldServerRead()) {
+					flushNotificationReadAck(false);
+				}
+			});
+			return;
+		}
+		void cur.fetchNewer({
+			catchUp: true,
+			requestParams: { markAsRead: false },
+			toQueue: () => !isTop(),
+		}).finally(() => {
+			recoverInFlightRef.current = false;
+			if (unmountedRef.current) return;
+			const postError = cur.getError ? cur.getError() : cur.error;
+			if (disconnectEpochRef.current !== recoveryEpoch || hasActiveCatchUpGap()) {
+				if (!streamDisconnectedRef.current && cur.getSyncError?.() == null && !postError) {
+					recoverNotificationsCatchUp();
+				}
+				return;
+			}
+			if (cur.getSyncError?.() == null && !postError) {
+				reconnectCatchUpPendingRef.current = false;
+			}
+			if (!shouldHoldServerRead() && cur.getSyncError?.() == null && !postError) {
+				if (cur.resumedFromHistory) {
+					loadedReloadKeyRef.current = reloadKeyRef.current;
+				}
+				if (hasNewLiveIdsSince(beforeIds)) {
+					pendingReadAfterCatchUpRef.current = true;
+				}
+				flushNotificationReadAck(false);
+			}
+		});
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, shouldHoldServerRead, snapshotLiveIds]);
+
 	useEffect(() => {
-		if (paginator.resumedFromHistory || paginator.fetching || paginator.error || shouldHoldServerRead()) return;
+		if ((userHasUnread || userUnreadCount > 0) && shouldHoldServerRead()) {
+			reconnectAccountRefreshPendingEpochRef.current = null;
+		}
+		if (paginator.fetching || paginator.error) return;
+		if ((reconnectCatchUpPendingRef.current || emptyReconnectGapRef.current) && !streamDisconnectedRef.current && paginatorRef.current.getSyncError?.() == null) {
+			recoverNotificationsCatchUp();
+			return;
+		}
+		if (shouldHoldServerRead()) return;
 		flushNotificationReadAck(false);
 	}, [
 		flushNotificationReadAck,
 		paginator.error,
 		paginator.fetching,
 		paginator.resumedFromHistory,
+		recoverNotificationsCatchUp,
 		reloadKey,
 		shouldHoldServerRead,
 		userHasUnread,
@@ -339,49 +501,33 @@ export function PakkiStreamingNotificationsTimeline({
 		};
 	}, [isTop, paginator.items.length]);
 
-	const recoverNotificationsCatchUp = useCallback(() => {
-		const cur = paginatorRef.current;
-		if (!cur || cur.fetching) return;
-		if (typeof window !== 'undefined' && window.document.visibilityState === 'hidden') {
-			pendingHiddenRecoveryRef.current = true;
-			return;
-		}
-		pendingHiddenRecoveryRef.current = false;
-		if (cur.error) {
-			void cur.init();
-			return;
-		}
-		const beforeIds = snapshotLiveIds();
-		void cur.fetchNewer({
-			catchUp: true,
-			requestParams: { markAsRead: false },
-			toQueue: () => !isTop(),
-		}).finally(() => {
-			if (!shouldHoldServerRead() && cur.getSyncError?.() == null) {
-				if (cur.resumedFromHistory) {
-					loadedReloadKeyRef.current = reloadKeyRef.current;
-				}
-				if (hasNewLiveIdsSince(beforeIds)) {
-					pendingReadAfterCatchUpRef.current = true;
-				}
-				flushNotificationReadAck(false);
-			}
-		});
-	}, [flushNotificationReadAck, hasNewLiveIdsSince, isTop, shouldHoldServerRead, snapshotLiveIds]);
-
 	useEffect(() => {
 		if (typeof window === 'undefined' || !window.document) return undefined;
 		const onVisibilityChange = () => {
 			if (window.document.visibilityState === 'hidden') {
 				isPausingUpdateRef.current = true;
+				hiddenAtRef.current = Date.now();
+				hiddenCursorRef.current = resolveCurrentNewestCursor();
 			} else {
 				isPausingUpdateRef.current = false;
+				const wasStaleHidden = hiddenAtRef.current > 0 && Date.now() - hiddenAtRef.current >= 30_000;
+				const staleCursor = hiddenCursorRef.current;
+				hiddenAtRef.current = 0;
+				hiddenCursorRef.current = null;
+				if (wasStaleHidden && paginatorRef.current.getSyncError?.() == null) {
+					markNotificationDisconnectGap(staleCursor);
+				}
 				if (isTop() && paginatorRef.current.aheadQueueCount > 0) {
 					releaseQueue();
 				}
-				if (pendingHiddenRecoveryRef.current) {
+				if (pendingHiddenRecoveryRef.current || wasStaleHidden) {
 					pendingHiddenRecoveryRef.current = false;
-					if (paginatorRef.current.getSyncError?.() != null || hasActiveCatchUpGap()) {
+					if (
+						paginatorRef.current.getSyncError?.() != null
+						|| hasActiveCatchUpGap()
+						|| reconnectCatchUpPendingRef.current
+						|| emptyReconnectGapRef.current
+					) {
 						recoverNotificationsCatchUp();
 						return;
 					}
@@ -390,7 +536,13 @@ export function PakkiStreamingNotificationsTimeline({
 			}
 		};
 		const onOnline = () => {
-			if (paginatorRef.current.getSyncError?.() != null || hasActiveCatchUpGap()) {
+			if (realtimeModeRef.current && streamDisconnectedRef.current) return;
+			if (
+				paginatorRef.current.getSyncError?.() != null
+				|| hasActiveCatchUpGap()
+				|| reconnectCatchUpPendingRef.current
+				|| emptyReconnectGapRef.current
+			) {
 				recoverNotificationsCatchUp();
 			}
 		};
@@ -400,32 +552,19 @@ export function PakkiStreamingNotificationsTimeline({
 			window.document.removeEventListener('visibilitychange', onVisibilityChange);
 			window.removeEventListener('online', onOnline);
 		};
-	}, [flushNotificationReadAck, hasActiveCatchUpGap, isTop, recoverNotificationsCatchUp, releaseQueue, shouldHoldServerRead]);
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, isTop, markNotificationDisconnectGap, recoverNotificationsCatchUp, releaseQueue, resolveCurrentNewestCursor, shouldHoldServerRead]);
 
 	useEffect(() => {
 		if (!realtimeMode) {
+			streamDisconnectedRef.current = false;
+			reconnectAccountRefreshPendingEpochRef.current = null;
+			suppressDelayedAccountUnreadEpochRef.current = null;
 			if (typeof window === 'undefined') return undefined;
 			const intervalMs = computePollingIntervalMs(snapshot?.pollingInterval);
 			const timer = window.setInterval(() => {
 				const silent = paginatorRef.current.getSyncError?.() != null;
 				if (shouldHoldServerRead()) {
-					const beforeIds = snapshotLiveIds();
-					void paginatorRef.current.fetchNewer({
-						catchUp: true,
-						silent,
-						requestParams: { markAsRead: false },
-						toQueue: () => !isTop(),
-					}).finally(() => {
-						if (!shouldHoldServerRead() && paginatorRef.current.getSyncError?.() == null) {
-							if (paginatorRef.current.resumedFromHistory) {
-								loadedReloadKeyRef.current = reloadKeyRef.current;
-							}
-							if (hasNewLiveIdsSince(beforeIds)) {
-								pendingReadAfterCatchUpRef.current = true;
-							}
-							flushNotificationReadAck(false);
-						}
-					});
+					recoverNotificationsCatchUp();
 					return;
 				}
 				const beforeIds = snapshotLiveIds();
@@ -462,6 +601,7 @@ export function PakkiStreamingNotificationsTimeline({
 				? mutedTypes.includes(notification.type as NotificationType)
 				: false;
 			if (!hasTypeFilter && !isMuted) {
+				suppressDelayedAccountUnreadEpochRef.current = null;
 				pendingReadAfterCatchUpRef.current = true;
 				flushNotificationReadAck(false);
 			}
@@ -489,12 +629,22 @@ export function PakkiStreamingNotificationsTimeline({
 		}
 
 		let wasReconnecting = isStreamReconnecting();
+		streamDisconnectedRef.current = wasReconnecting;
+		let disconnectCursor: string | null = wasReconnecting ? resolveCurrentNewestCursor() : null;
+		if (wasReconnecting) {
+			markNotificationDisconnectGap(disconnectCursor);
+		}
 		const unsubStreamStatus = subscribeStreamStatus(() => {
 			const nowReconnecting = isStreamReconnecting();
-			if (wasReconnecting && !nowReconnecting) {
-				if (paginatorRef.current.getSyncError?.() != null || hasActiveCatchUpGap()) {
-					recoverNotificationsCatchUp();
-				}
+			streamDisconnectedRef.current = nowReconnecting;
+			if (!wasReconnecting && nowReconnecting) {
+				disconnectCursor = resolveCurrentNewestCursor();
+				markNotificationDisconnectGap(disconnectCursor);
+			} else if (wasReconnecting && !nowReconnecting) {
+				markNotificationDisconnectGap(disconnectCursor);
+				reconnectAccountRefreshPendingEpochRef.current = disconnectEpochRef.current;
+				disconnectCursor = null;
+				recoverNotificationsCatchUp();
 			}
 			wasReconnecting = nowReconnecting;
 		});
@@ -505,12 +655,12 @@ export function PakkiStreamingNotificationsTimeline({
 			connection?.off('notificationFlushed', onFlushed);
 			connection?.dispose();
 		};
-	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, realtimeMode, recoverNotificationsCatchUp, shouldHoldServerRead, snapshot?.pollingInterval, snapshotLiveIds]);
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, markNotificationDisconnectGap, realtimeMode, recoverNotificationsCatchUp, resolveCurrentNewestCursor, shouldHoldServerRead, snapshot?.pollingInterval, snapshotLiveIds]);
 
 	const handlePullRefresh = useCallback(async () => {
 		const page = paginatorRef.current;
 		const beforeIds = snapshotLiveIds();
-		if (shouldHoldServerRead()) {
+		if (shouldHoldServerRead() && !emptyReconnectGapRef.current && (page.getItems ? page.getItems().length : page.items.length) > 0) {
 			await page.fetchNewer({
 				catchUp: true,
 				requestParams: { markAsRead: false },
@@ -519,17 +669,22 @@ export function PakkiStreamingNotificationsTimeline({
 		} else {
 			await page.reload({ keepItems: true });
 		}
-		if (!shouldHoldServerRead() && page.getSyncError?.() == null && !page.error) {
+		const postError = page.getError ? page.getError() : page.error;
+		if (page.getSyncError?.() == null && !postError && !hasActiveCatchUpGap()) {
+			emptyReconnectGapRef.current = false;
+			reconnectCatchUpPendingRef.current = false;
+		}
+		if (!shouldHoldServerRead() && page.getSyncError?.() == null && !postError) {
 			loadedReloadKeyRef.current = reloadKeyRef.current;
 			if (hasNewLiveIdsSince(beforeIds)) {
 				pendingReadAfterCatchUpRef.current = true;
 			}
 			flushNotificationReadAck(false);
 		}
-		if (isTop() && page.getSyncError?.() == null && !page.error && !page.getHasCatchUpGap?.()) {
+		if (isTop() && page.getSyncError?.() == null && !postError && !page.getHasCatchUpGap?.()) {
 			page.releaseQueue(false);
 		}
-	}, [flushNotificationReadAck, hasNewLiveIdsSince, isTop, shouldHoldServerRead, snapshotLiveIds]);
+	}, [flushNotificationReadAck, hasActiveCatchUpGap, hasNewLiveIdsSince, isTop, shouldHoldServerRead, snapshotLiveIds]);
 
 	const renderBody = () => {
 		if (paginator.fetching) {

@@ -378,6 +378,7 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	hasStagedGapPage?: () => boolean;
 	getItems?: () => readonly T[];
 	getAheadQueueItems?: () => readonly T[];
+	getError?: () => boolean;
 	error: boolean;
 	syncError?: ApiSyncErrorKind | null;
 	fetchOlderError?: ApiSyncErrorKind | null;
@@ -513,7 +514,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const [fetchingNewer, setFetchingNewer] = useState(false);
 	const [autoFetchOlderPaused, setAutoFetchOlderPaused] = useState(false);
 	const [autoFetchNewerPaused, setAutoFetchNewerPaused] = useState(false);
-	const [error, setError] = useState(false);
+	const [error, setErrorState] = useState(false);
+	const errorRef = useRef(false);
+	const setError = useCallback((next: boolean) => {
+		errorRef.current = next;
+		setErrorState(next);
+	}, []);
+	const getError = useCallback(() => errorRef.current, []);
 	const [syncError, setSyncErrorState] = useState<ApiSyncErrorKind | null>(null);
 	const syncErrorRef = useRef<ApiSyncErrorKind | null>(null);
 	const setSyncErrorSync = useCallback((next: ApiSyncErrorKind | null) => {
@@ -629,8 +636,6 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const fetchingRef = useRef<boolean>(fetching);
 	const fetchingOlderRef = useRef<boolean>(fetchingOlder);
 	const fetchingNewerRef = useRef<boolean>(fetchingNewer);
-	const errorRef = useRef<boolean>(error);
-	errorRef.current = error;
 	const queueDuringRecovery = useRef(false);
 	const canFetchOlderRef = useRef<boolean>(canFetchOlder);
 	const canFetchNewerRef = useRef<boolean>(canFetchNewer);
@@ -673,6 +678,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const hydratedIdsRef = useRef<Set<string> | null>(null);
 	const requestControllerRef = useRef<AbortController | null>(null);
 	const catchUpSeqRef = useRef(0);
+	const catchUpGapEpochRef = useRef(0);
 	const catchUpControllerRef = useRef<AbortController | null>(null);
 	const fetchNewerPromiseRef = useRef<Promise<void> | null>(null);
 	const retryCursor = useRef<{ sinceId?: string } | null>(
@@ -684,11 +690,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const getRawOldestCursor = useCallback(() => rawOldestCursorRef.current, []);
 	const seedRetrySinceId = useCallback((sinceId: string) => {
 		if (!sinceId) return;
+		catchUpGapEpochRef.current += 1;
 		if (retryCursor.current?.sinceId == null || sinceId < retryCursor.current.sinceId) {
 			retryCursor.current = { sinceId };
 		}
 	}, []);
 	const markSnapshotCatchUpPending = useCallback(() => {
+		catchUpGapEpochRef.current += 1;
 		setHasCatchUpGapSync(true);
 	}, [setHasCatchUpGapSync]);
 	const getHasTrimmedHead = useCallback(() => {
@@ -1528,6 +1536,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				: visibleStart)
 			: (catchUp && retryCursor.current ? retryCursor.current.sinceId : getNewestId(useVisibleCursor));
 		const offset = itemsRef.current.length;
+		const requestGapEpoch = catchUpGapEpochRef.current;
 
 		const fetchPages = async () => {
 			const apiRes: T[] = [];
@@ -1583,8 +1592,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				if (catchUp) {
 					pendingRelease = pendingReleaseAfterCatchUpRef.current;
 					pendingReleaseAfterCatchUpRef.current = null;
-					retryCursor.current = null;
-					setHasCatchUpGapSync(false);
+					if (catchUpGapEpochRef.current === requestGapEpoch) {
+						retryCursor.current = null;
+						setHasCatchUpGapSync(false);
+					}
 				}
 			} else {
 				setFetchNewerErrorSync(null);
@@ -2349,6 +2360,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		hasStagedGapPage,
 		getItems,
 		getAheadQueueItems,
+		getError,
 		error,
 		syncError,
 		fetchOlderError,
