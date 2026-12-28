@@ -33,6 +33,7 @@ export type Keys = (
 	'pakkiBootTheme' |
 	'customCss' |
 	'chatMessageDrafts' |
+	`chatMessageDrafts:${string}` |
 	'scratchpad' |
 	'debug' |
 	'preferences' |

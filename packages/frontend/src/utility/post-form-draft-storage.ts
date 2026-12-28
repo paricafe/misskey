@@ -36,6 +36,23 @@ export type StoredDraftsMap = Record<string, StoredDraftEntry>;
 
 export const MAX_STORED_HASHTAGS = 64;
 
+export function buildPostFormDraftKey(opts: {
+	userId: string;
+	channelId?: string | null;
+	renoteId?: string | null;
+	replyId?: string | null;
+}): string {
+	let key = opts.channelId ? `channel:${opts.channelId}` : '';
+	if (opts.renoteId) {
+		key += `renote:${opts.renoteId}:${opts.userId}`;
+	} else if (opts.replyId) {
+		key += `reply:${opts.replyId}:${opts.userId}`;
+	} else {
+		key += `note:${opts.userId}`;
+	}
+	return key;
+}
+
 function compactDraftDriveFile(file: Misskey.entities.DriveFile): Misskey.entities.DriveFile {
 	if (!file || typeof file !== 'object') return file;
 	return {

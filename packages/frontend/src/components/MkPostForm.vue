@@ -183,6 +183,7 @@ import { deepClone } from '@/utility/clone.js';
 import MkRippleEffect from '@/components/MkRippleEffect.vue';
 import { miLocalStorage } from '@/local-storage.js';
 import {
+	buildPostFormDraftKey,
 	deleteLocalDraft,
 	readLocalDraft,
 	saveLocalDraft,
@@ -372,19 +373,12 @@ uploader.events.on('itemUploaded', ctx => {
 	uploader.removeItem(ctx.item);
 });
 
-const draftKey = computed((): string => {
-	let key = targetChannel.value ? `channel:${targetChannel.value.id}` : '';
-
-	if (renoteTargetNote.value) {
-		key += `renote:${renoteTargetNote.value.id}`;
-	} else if (replyTargetNote.value) {
-		key += `reply:${replyTargetNote.value.id}`;
-	} else {
-		key += `note:${$i.id}`;
-	}
-
-	return key;
-});
+const draftKey = computed((): string => buildPostFormDraftKey({
+	userId: $i.id,
+	channelId: targetChannel.value?.id,
+	renoteId: renoteTargetNote.value?.id,
+	replyId: replyTargetNote.value?.id,
+}));
 
 const placeholder = computed((): string => {
 	if (renoteTargetNote.value) {
