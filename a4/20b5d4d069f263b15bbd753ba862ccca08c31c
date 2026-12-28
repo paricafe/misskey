@@ -1,0 +1,140 @@
+packages/pakki/src/runtime/account-ops.ts
+  d7695d754b96e5db 24
+packages/frontend/src/utility/mfm-warmup.ts
+  d7695d754b96e5db 1-42
+packages/frontend/src/utility/timeline-cache.ts
+  d7695d754b96e5db 23,160,171,183,193,205,239,452-456,476-495,832,856
+packages/frontend-shared/js/timeline-snapshot-cache.ts
+  d7695d754b96e5db 7,736-745,747
+packages/backend/src/server/web/HtmlTemplateService.ts
+  d7695d754b96e5db 377-385
+packages/pakki/src/mfm/mfm-context.ts
+  d7695d754b96e5db 239-244
+packages/frontend/test/unit/direct-notes-timeline.test.ts
+  d7695d754b96e5db 7,34,43-45,47-48,59,69
+packages/frontend/src/utility/paginator.ts
+  d7695d754b96e5db 27-28,350,386,392,398,767
+packages/backend/src/server/web/ClientServerService.ts
+  d7695d754b96e5db 120,347-348
+packages/sw/src/scripts/navigation-shell.ts
+  d7695d754b96e5db 82,167,170
+packages/frontend/src/components/MkStreamingNotesTimeline.vue
+  d7695d754b96e5db 654
+packages/frontend-shared/js/mfm-renderer.ts
+  d7695d754b96e5db 190-195
+packages/frontend/test/unit/timeline-snapshot-cache.test.ts
+  d7695d754b96e5db 246,574-576
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "a420b5d4d069f263b15bbd753ba862ccca08c31c",
+  "prompts": {
+    "d7695d754b96e5db": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc78-1504-7f01-a529-8177d96c031d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 137,
+      "total_deletions": 771,
+      "accepted_lines": 137,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 12,
+          "deletions": 217,
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/utility/initialize-sw.ts": {
+          "deletions": 25
+        },
+        "packages/frontend/src/utility/paginator.ts": {
+          "additions": 7,
+          "deletions": 35,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/mfm/mfm-context.ts": {
+          "additions": 6,
+          "deletions": 62,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.ts": {
+          "additions": 9,
+          "deletions": 1,
+          "accepted_lines": 9
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "deletions": 10
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "deletions": 1
+        },
+        "packages/frontend-shared/js/mfm-renderer.ts": {
+          "additions": 6,
+          "deletions": 61,
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "deletions": 7
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 4,
+          "deletions": 69,
+          "accepted_lines": 4
+        },
+        "packages/sw/src/sw.ts": {
+          "deletions": 36
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 34,
+          "deletions": 100,
+          "accepted_lines": 34
+        },
+        "packages/pakki/src/runtime/account-ops.ts": {
+          "additions": 1,
+          "deletions": 19,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-timeline-snapshot.test.ts": {
+          "deletions": 15
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 3,
+          "deletions": 15,
+          "accepted_lines": 3
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 3,
+          "deletions": 20,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/mfm-warmup.ts": {
+          "additions": 42,
+          "accepted_lines": 42
+        },
+        "packages/frontend/test/unit/direct-notes-timeline.test.ts": {
+          "additions": 9,
+          "deletions": 4,
+          "accepted_lines": 9
+        },
+        "packages/frontend/src/components/MkStreamingNotesTimeline.vue": {
+          "additions": 1,
+          "deletions": 20,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/mfm-render.test.ts": {
+          "deletions": 28
+        },
+        "packages/pakki/test/pakki-reload-suggest.test.ts": {
+          "deletions": 21
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "deletions": 5
+        }
+      }
+    }
+  }
+}
