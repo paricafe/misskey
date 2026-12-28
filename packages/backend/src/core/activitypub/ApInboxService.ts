@@ -586,18 +586,23 @@ export class ApInboxService {
 			return 'ok: Person updated';
 		}
 		if (getApType(object) === 'Question') {
-			if (typeof object.updated === 'string') {
+			if (object.updated !== undefined) {
 				try {
 					const noteRes = await this.apNoteService.updateNote(object, resolver);
 					if (typeof noteRes === 'string' && noteRes.startsWith('skip:')) {
 						return noteRes;
 					}
+					return 'ok: Question updated';
 				} catch (err) {
 					if (err instanceof IdentifiableError) {
 						return `skip: ${err.message}`;
 					}
 					if (err instanceof StatusError && !err.isRetryable) {
 						return `skip: ${err.statusCode}`;
+					}
+					if (isPermanentQuestionValidationError(err)) {
+						this.logWarn(`Skipped invalid Question update ${getApId(object)}: ${err}`);
+						return `skip: ${err instanceof Error ? err.message : String(err)}`;
 					}
 					throw err;
 				}

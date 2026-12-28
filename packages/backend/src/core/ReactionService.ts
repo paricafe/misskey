@@ -31,6 +31,7 @@ import { isQuote, isRenote } from '@/misc/is-renote.js';
 import { ReactionsBufferingService } from '@/core/ReactionsBufferingService.js';
 import { PER_NOTE_REACTION_USER_PAIR_CACHE_MAX } from '@/const.js';
 import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { prepareStreamNote } from '@/core/note-stream-helper.js';
 import type { IActivity } from '@/core/activitypub/type.js';
 
 const FALLBACK = '\u2764';
@@ -84,33 +85,7 @@ export class ReactionService {
 	) {}
 
 	private async prepareStreamNote(note: MiNote): Promise<MiNote & { createdAt?: string }> {
-		let createdAt = (note as MiNote & { createdAt?: string }).createdAt;
-		if (createdAt == null && typeof note.id === 'string' && typeof this.idService?.parse === 'function') {
-			try {
-				const parsed = this.idService.parse(note.id).date;
-				if (!Number.isNaN(parsed.getTime())) {
-					createdAt = parsed.toISOString();
-				}
-			} catch {
-			}
-		}
-		let author = note.user ?? null;
-		if (author == null && typeof this.usersRepository?.findOne === 'function') {
-			author = await this.usersRepository.findOne({
-				where: { id: note.userId },
-				select: {
-					id: true,
-					requireSigninToViewContents: true,
-					makeNotesFollowersOnlyBefore: true,
-					makeNotesHiddenBefore: true,
-				},
-			});
-		}
-		return {
-			...note,
-			...(createdAt != null ? { createdAt } : {}),
-			...(author != null ? { user: author } : {}),
-		};
+		return prepareStreamNote(note, { idService: this.idService, usersRepository: this.usersRepository });
 	}
 
 	@bindThis

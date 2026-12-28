@@ -7,7 +7,7 @@ import { Brackets, In } from 'typeorm';
 import type { Packed } from '@/misc/json-schema.js';
 import { canTokenReadDirectMessages, excludeDirectMessages, getSpecifiedOtherRecipientIds, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
-import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
+import { isNoteHiddenFromVisitor, resolveEffectiveNoteVisibilityByTime, shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
 import { ApiError } from '@/server/api/error.js';
@@ -125,6 +125,22 @@ export function sanitizePackedNoteTreeForViewer(
 	}
 }
 
+export async function fetchNoteState(
+	ctx: Pick<BackendContext, 'noteFavoritesRepository' | 'noteThreadMutingsRepository' | 'notesRepository'>,
+	meId: string,
+	note: Pick<MiNote, 'id' | 'threadId'>,
+): Promise<{ isFavorited: boolean; isMutedThread: boolean; myRenoteId: string | null }> {
+	const [favorite, threadMuting, myRenote] = await Promise.all([
+		ctx.noteFavoritesRepository.count({ where: { userId: meId, noteId: note.id }, take: 1 }),
+		ctx.noteThreadMutingsRepository.count({ where: { userId: meId, threadId: note.threadId ?? note.id }, take: 1 }),
+		ctx.notesRepository.createQueryBuilder('renote').select('renote.id')
+			.where('renote.userId = :userId', { userId: meId }).andWhere('renote.renoteId = :noteId', { noteId: note.id })
+			.andWhere('renote.replyId IS NULL').andWhere('renote.text IS NULL').andWhere('renote.cw IS NULL')
+			.andWhere('renote.hasPoll = FALSE').andWhere('renote.fileIds = \'{}\'').orderBy('renote.id', 'DESC').limit(1).getOne(),
+	]);
+	return { isFavorited: favorite !== 0, isMutedThread: threadMuting !== 0, myRenoteId: myRenote?.id ?? null };
+}
+
 export async function sanitizePackedNotesForViewer(
 	packedNotes: Packed<'Note'>[],
 	rawNotes: readonly MiNote[],
@@ -239,8 +255,8 @@ export async function executeNotesChildrenPreviews(
 			if (shouldHideNoteByTime(parent.user?.makeNotesHiddenBefore, createdIso)) continue;
 			if (me != null && blockedSet?.has(parent.userId)) continue;
 			if (
-				(parent.visibility === 'public' || parent.visibility === 'home')
-				&& shouldHideNoteByTime(parent.user?.makeNotesFollowersOnlyBefore, createdIso)
+				resolveEffectiveNoteVisibilityByTime(parent.visibility, parent.user?.makeNotesFollowersOnlyBefore, createdIso) === 'followers'
+				&& parent.visibility !== 'followers'
 			) {
 				if (me == null) continue;
 				if (parent.replyUserId !== me.id && !parent.mentions?.includes(me.id)) {
@@ -347,19 +363,18 @@ export async function executeNoteDetail(
 
 	const canAccessContextTarget = async (target: MiNote, targetUser: MiUser | null | undefined): Promise<boolean> => {
 		if (isDirectMessageNote(target) && !canReadDm) return false;
-		if (me == null) {
-			if (ctx.serverSettings.ugcVisibilityForVisitor === 'none') return false;
-			if (ctx.serverSettings.ugcVisibilityForVisitor === 'local' && target.userHost != null) return false;
-			if (targetUser?.requireSigninToViewContents) return false;
+		if (me == null && isNoteHiddenFromVisitor(ctx.serverSettings.ugcVisibilityForVisitor, target.userHost, targetUser?.requireSigninToViewContents)) {
+			return false;
 		}
 		const createdIso = ctx.idService.parse(target.id).date.toISOString();
 		if (me?.id !== target.userId) {
 			if (shouldHideNoteByTime(targetUser?.makeNotesHiddenBefore, createdIso)) return false;
 			if (me != null && blockedSet?.has(target.userId)) return false;
-			const effectiveVisibility = (target.visibility === 'public' || target.visibility === 'home')
-				&& shouldHideNoteByTime(targetUser?.makeNotesFollowersOnlyBefore, createdIso)
-				? 'followers'
-				: target.visibility;
+			const effectiveVisibility = resolveEffectiveNoteVisibilityByTime(
+				target.visibility,
+				targetUser?.makeNotesFollowersOnlyBefore,
+				createdIso,
+			);
 			if (effectiveVisibility === 'specified') {
 				return me != null && target.visibleUserIds.includes(me.id);
 			}
@@ -466,26 +481,7 @@ export async function executeNoteDetail(
 
 	const loadState = async (): Promise<NoteDetailState | null> => {
 		if (me == null || !canTokenReadAccount(ext.token)) return null;
-		const [favorite, threadMuting, myRenote] = await Promise.all([
-			ctx.noteFavoritesRepository.count({ where: { userId: me.id, noteId: rawAppear.id }, take: 1 }),
-			ctx.noteThreadMutingsRepository.count({ where: { userId: me.id, threadId: rawAppear.threadId ?? rawAppear.id }, take: 1 }),
-			ctx.notesRepository.createQueryBuilder('renote').select('renote.id')
-				.where('renote.userId = :userId', { userId: me.id })
-				.andWhere('renote.renoteId = :noteId', { noteId: rawAppear.id })
-				.andWhere('renote.replyId IS NULL')
-				.andWhere('renote.text IS NULL')
-				.andWhere('renote.cw IS NULL')
-				.andWhere('renote.hasPoll = FALSE')
-				.andWhere('renote.fileIds = \'{}\'')
-				.orderBy('renote.id', 'DESC')
-				.limit(1)
-				.getOne(),
-		]);
-		return {
-			isFavorited: favorite !== 0,
-			isMutedThread: threadMuting !== 0,
-			myRenoteId: myRenote?.id ?? null,
-		};
+		return await fetchNoteState(ctx, me.id, rawAppear);
 	};
 
 	const [ancestorIds, childrenRaw, clips, state] = await Promise.all([

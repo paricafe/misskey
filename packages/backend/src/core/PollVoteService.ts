@@ -20,6 +20,7 @@ import { PollService } from '@/core/PollService.js';
 import { QueueService } from '@/core/QueueService.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
+import { prepareStreamNote } from '@/core/note-stream-helper.js';
 
 export const pollVoteErrors = {
 	noSuchNote: { message: 'No such note.', code: 'NO_SUCH_NOTE', id: 'ecafbd2e-c283-4d6d-aecb-1a0a33b75396' },
@@ -78,35 +79,8 @@ export class PollVoteService {
 		return true;
 	}
 
-	private resolveNoteCreatedAtIso(noteId: MiNote['id']): string | undefined {
-		if (typeof noteId !== 'string' || typeof this.idService?.parse !== 'function') return undefined;
-		try {
-			const parsed = this.idService.parse(noteId).date;
-			return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
-		} catch {
-			return undefined;
-		}
-	}
-
 	private async prepareStreamNote(committedNote: MiNote, fallbackUser: MiUser | null | undefined): Promise<MiNote & { createdAt?: string }> {
-		const createdAt = this.resolveNoteCreatedAtIso(committedNote.id);
-		let author = committedNote.user ?? fallbackUser ?? null;
-		if (author == null && typeof this.usersRepository?.findOne === 'function') {
-			author = await this.usersRepository.findOne({
-				where: { id: committedNote.userId },
-				select: {
-					id: true,
-					requireSigninToViewContents: true,
-					makeNotesFollowersOnlyBefore: true,
-					makeNotesHiddenBefore: true,
-				},
-			});
-		}
-		return {
-			...committedNote,
-			...(createdAt != null ? { createdAt } : {}),
-			...(author != null ? { user: author } : {}),
-		};
+		return prepareStreamNote(committedNote, { idService: this.idService, usersRepository: this.usersRepository }, fallbackUser);
 	}
 
 	@bindThis

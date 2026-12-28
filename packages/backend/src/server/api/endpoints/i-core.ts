@@ -7,8 +7,7 @@ import { findOne } from 'domutils';
 import * as mfm from 'mfm-js';
 import ms from 'ms';
 import RE2 from 're2';
-import { In } from 'typeorm';
-import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { canTokenReadDirectMessages } from '@/misc/is-direct-message-note.js';
 import { RolePolicies } from '@/core/RoleService.js';
 import * as Acct from '@/misc/acct.js';
 import { extractCustomEmojisFromMfm, extractCustomEmojisFromProfileFields } from '@/misc/extract-custom-emojis-from-mfm.js';
@@ -67,25 +66,8 @@ async function fetchNotificationsPage<T extends typeof groupedNotificationTypes[
 		});
 		if (batch.length === 0) break;
 
-		const untaggedNoteIds = [...new Set(
-			batch
-				.filter(n => (n as { isDirectMessage?: boolean }).isDirectMessage === undefined)
-				.map(n => ('noteId' in n ? n.noteId : null))
-				.filter((id): id is string => id != null),
-		)];
-		let dmNoteIds = new Set<string>();
-		if (untaggedNoteIds.length > 0) {
-			const notes = await ctx.notesRepository.find({
-				where: { id: In(untaggedNoteIds) },
-				select: { id: true, userId: true, visibility: true, visibleUserIds: true, channelId: true },
-			});
-			dmNoteIds = new Set(notes.filter(isDirectMessageNote).map(n => n.id));
-		}
-
 		for (const n of batch) {
-			const taggedDm = (n as { isDirectMessage?: boolean }).isDirectMessage;
-			if (taggedDm === true) continue;
-			if (taggedDm === undefined && 'noteId' in n && n.noteId != null && dmNoteIds.has(n.noteId)) continue;
+			if ((n as { isDirectMessage?: boolean }).isDirectMessage === true) continue;
 			collected.push(n);
 			if (collected.length >= ps.limit) break;
 		}
@@ -204,14 +186,13 @@ export const iCoreEndpoints = {
 			let count = 0;
 			for (const item of items) {
 				if (item && typeof item === 'object' && 'type' in item) {
-					const rec = item as { type?: unknown; reactions?: unknown; users?: unknown; userIds?: unknown };
+					const rec = item as { type?: unknown; reactions?: unknown; users?: unknown };
 					if (rec.type === 'reaction:grouped') {
 						count += Math.max(2, Array.isArray(rec.reactions) ? rec.reactions.length : 2);
 						continue;
 					}
 					if (rec.type === 'renote:grouped') {
-						const list = Array.isArray(rec.users) ? rec.users : Array.isArray(rec.userIds) ? rec.userIds : null;
-						count += Math.max(2, list ? list.length : 2);
+						count += Math.max(2, Array.isArray(rec.users) ? rec.users.length : 2);
 						continue;
 					}
 				}
@@ -228,15 +209,16 @@ export const iCoreEndpoints = {
 		)).slice(0, ps.limit);
 		for (let extraScan = 0; extraScan < 3 && lastBatchFull && packed.length < ps.limit && countPackedRaw(packed) < ps.limit; extraScan++) {
 			const deficit = Math.max(1, ps.limit - countPackedRaw(packed));
+			const extraLimit = shouldExcludeDirectMessages ? Math.max(deficit, 32) : deficit;
 			const extra = await fetchNotificationsPage<typeof groupedNotificationTypes[number]>(
 				ctx,
 				isAscending
-					? { ...ps, sinceId: boundaryId, sinceDate: undefined, limit: deficit, markAsRead: false, excludeDirectMessages: shouldExcludeDirectMessages }
-					: { ...ps, untilId: boundaryId, untilDate: undefined, limit: deficit, markAsRead: false, excludeDirectMessages: shouldExcludeDirectMessages },
+					? { ...ps, sinceId: boundaryId, sinceDate: undefined, limit: extraLimit, markAsRead: false, excludeDirectMessages: shouldExcludeDirectMessages }
+					: { ...ps, untilId: boundaryId, untilDate: undefined, limit: extraLimit, markAsRead: false, excludeDirectMessages: shouldExcludeDirectMessages },
 				me,
 			);
 			if (!extra || extra.length === 0) break;
-			lastBatchFull = extra.length >= deficit;
+			lastBatchFull = extra.length >= extraLimit;
 			boundaryId = extra[extra.length - 1]!.id;
 			rawNotifications = [...rawNotifications, ...extra];
 			packed = (await ctx.notificationEntityService.packGroupedMany(
@@ -258,10 +240,32 @@ export const iCoreEndpoints = {
 		excludeDirectMessages: p.bool({ default: false }),
 	}, []), async (ps, me, ctx, ext) => {
 		const shouldExcludeDirectMessages = ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token);
+		const { sinceId, untilId } = pageBounds(ps, ctx);
+		const isAscending = Boolean(sinceId && !untilId);
 		const notifications = await fetchNotificationsPage<typeof notificationTypes[number]>(ctx, { ...ps, excludeDirectMessages: shouldExcludeDirectMessages }, me);
 		if (!notifications) return [];
+		let packed = await ctx.notificationEntityService.packMany(notifications, me.id, { excludeDirectMessages: shouldExcludeDirectMessages });
+		if (shouldExcludeDirectMessages) {
+			let lastBatchFull = notifications.length >= ps.limit;
+			let boundaryId = notifications.at(-1)?.id;
+			for (let extraScan = 0; extraScan < 3 && lastBatchFull && packed.length < ps.limit && boundaryId != null; extraScan++) {
+				const extraLimit = Math.max(ps.limit - packed.length, 32);
+				const extra = await fetchNotificationsPage<typeof notificationTypes[number]>(
+					ctx,
+					isAscending
+						? { ...ps, sinceId: boundaryId, sinceDate: undefined, limit: extraLimit, markAsRead: false, excludeDirectMessages: true }
+						: { ...ps, untilId: boundaryId, untilDate: undefined, limit: extraLimit, markAsRead: false, excludeDirectMessages: true },
+					me,
+				);
+				if (!extra || extra.length === 0) break;
+				lastBatchFull = extra.length >= extraLimit;
+				boundaryId = extra.at(-1)!.id;
+				const extraPacked = await ctx.notificationEntityService.packMany(extra, me.id, { excludeDirectMessages: true });
+				packed = [...packed, ...extraPacked].slice(0, ps.limit);
+			}
+		}
 		if (ps.markAsRead && notifications.length === 0) ctx.notificationService.readAllNotification(me.id);
-		return await ctx.notificationEntityService.packMany(notifications, me.id, { excludeDirectMessages: shouldExcludeDirectMessages });
+		return packed;
 	}),
 	'i/pin': defineEndpoint({
 		tags: ['account', 'notes'], requireCredential: true, prohibitMoved: true, kind: 'write:account',

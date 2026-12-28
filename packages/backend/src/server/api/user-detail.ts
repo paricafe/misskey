@@ -293,28 +293,24 @@ export async function executeUserFeaturedNotes(
 	return await sanitizePackedNotesForViewer(packed, notes, me, ctx, token);
 }
 
-export async function executeUserDetail(
-	ps: UserDetailParams,
+export async function resolveVisibleUserForViewer(
+	ps: ({ userId: string } | { username: string }) & { host?: string | null },
 	me: MiLocalUser | null,
-	ctx: BackendContext,
-	ext: {
-		token: { permission?: readonly string[] } | null;
-		ip?: string | null;
-		errors: UserDetailErrors;
-	},
-): Promise<UserDetailResult> {
+	isModerator: boolean,
+	ctx: Pick<BackendContext, 'serverSettings' | 'remoteUserResolveService' | 'apiLoggerService' | 'usersRepository'>,
+	errors: UserDetailErrors,
+): Promise<MiUser> {
 	let user: MiUser | null;
-	const isModerator = await ctx.roleService.isModerator(me);
 	const rawUsername = 'username' in ps ? ps.username.trim() : null;
 
 	if (typeof ps.host === 'string' && rawUsername !== null) {
 		if (ctx.serverSettings.ugcVisibilityForVisitor === 'local' && me == null) {
-			throw new ApiError(ext.errors.noSuchUser);
+			throw new ApiError(errors.noSuchUser);
 		}
 
 		user = await ctx.remoteUserResolveService.resolveUser(rawUsername, ps.host).catch(err => {
 			ctx.apiLoggerService.logger.warn(`failed to resolve remote user: ${err}`);
-			throw new ApiError(ext.errors.failedToResolveRemoteUser);
+			throw new ApiError(errors.failedToResolveRemoteUser);
 		});
 	} else {
 		const where: FindOptionsWhere<MiUser> = 'userId' in ps
@@ -325,19 +321,45 @@ export async function executeUserDetail(
 	}
 
 	if (user == null || (!isModerator && user.isSuspended)) {
-		throw new ApiError(ext.errors.noSuchUser);
+		throw new ApiError(errors.noSuchUser);
 	}
 
 	if (ctx.serverSettings.ugcVisibilityForVisitor === 'local' && user.host != null && me == null) {
-		throw new ApiError(ext.errors.noSuchUser);
+		throw new ApiError(errors.noSuchUser);
 	}
 
-	if (!ps.skipViewCount && user.host == null) {
-		if (me == null && ext.ip != null) {
-			ctx.perUserPvChart.commitByVisitor(user, ext.ip);
-		} else if (me && me.id !== user.id) {
-			ctx.perUserPvChart.commitByUser(user, me.id);
-		}
+	return user;
+}
+
+export function commitUserProfileView(
+	ctx: Pick<BackendContext, 'perUserPvChart'>,
+	user: MiUser,
+	me: MiLocalUser | null,
+	ip?: string | null,
+): void {
+	if (user.host != null) return;
+	if (me == null && ip != null) {
+		ctx.perUserPvChart.commitByVisitor(user, ip);
+	} else if (me && me.id !== user.id) {
+		ctx.perUserPvChart.commitByUser(user, me.id);
+	}
+}
+
+export async function executeUserDetail(
+	ps: UserDetailParams,
+	me: MiLocalUser | null,
+	ctx: BackendContext,
+	ext: {
+		token: { permission?: readonly string[] } | null;
+		ip?: string | null;
+		errors: UserDetailErrors;
+	},
+): Promise<UserDetailResult> {
+	const isModerator = await ctx.roleService.isModerator(me);
+	const user = await resolveVisibleUserForViewer(ps, me, isModerator, ctx, ext.errors);
+
+	if (!ps.skipViewCount) {
+		commitUserProfileView(ctx, user, me, ext.ip);
 	}
 
 	const [packedUser, notes, mediaNotes, featuredNotes] = await Promise.all([

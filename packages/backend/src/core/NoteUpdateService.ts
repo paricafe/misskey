@@ -23,7 +23,8 @@ import type {
 } from '@/models/_.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { FeaturedService } from '@/core/FeaturedService.js';
-import { FanoutTimelineService, type FanoutTimelineName } from '@/core/FanoutTimelineService.js';
+import { FanoutTimelineService, resolveNoteFanoutTargets, type FanoutTimelineName } from '@/core/FanoutTimelineService.js';
+import { prepareStreamNote } from '@/core/note-stream-helper.js';
 import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isReply } from '@/misc/is-reply.js';
 import { RelayService } from '@/core/RelayService.js';
@@ -221,13 +222,8 @@ export class NoteUpdateService {
 		const clampRemotePublic = (
 			candidate: { visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] },
 			channelId: MiNote['channelId'],
-		): { visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] } => {
-			if (user.host == null || candidate.visibility !== 'public') return candidate;
-			if (hasSensitiveWords) return { visibility: 'home', visibleUserIds: [] };
-			if (disallowPublicByRole) return { visibility: channelId != null ? 'home' : 'followers', visibleUserIds: [] };
-			if (remoteSilenced) return { visibility: 'home', visibleUserIds: [] };
-			return candidate;
-		};
+		): { visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] } =>
+			this.clampRemoteVisibility(user, candidate, channelId, { hasSensitiveWords, disallowPublicByRole, remoteSilenced });
 
 		const pollChoices = data.poll?.choices ?? (
 			note.hasPoll && (!data.apHashtags || !data.apEmojis || data.apMentions == null)
@@ -474,17 +470,14 @@ export class NoteUpdateService {
 		}
 
 		if (!quiet) {
+			const baseStreamNote = await prepareStreamNote(
+				updatedNote,
+				{ idService: this.idService, usersRepository: this.usersRepository },
+				user as unknown as Partial<MiUser>,
+			);
 			const streamNote = {
-				...updatedNote,
-				createdAt: this.idService.parse(updatedNote.id).date.toISOString(),
+				...baseStreamNote,
 				previousVisibility: result.previousVisibility,
-				user: updatedNote.user ?? (
-					user.requireSigninToViewContents !== undefined
-					|| user.makeNotesFollowersOnlyBefore !== undefined
-					|| user.makeNotesHiddenBefore !== undefined
-						? (user as unknown as MiUser)
-						: null
-				),
 			};
 			this.globalEventService.publishNoteStream(streamNote, 'updated', await awaitAll({
 				fileIds: updatedNote.fileIds,
@@ -535,6 +528,75 @@ export class NoteUpdateService {
 	async withHistory<T extends Pick<MiNote, 'id'>>(note: T, notesRepository: Pick<NotesRepository, 'findOne'> = this.notesRepository): Promise<T & Pick<MiNote, 'history'>> {
 		const row = await notesRepository.findOne({ where: { id: note.id }, select: { id: true, history: true } });
 		return { ...note, history: row?.history ?? null };
+	}
+
+	private clampRemoteVisibility(
+		user: { host: MiUser['host'] },
+		candidate: { visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] },
+		channelId: MiNote['channelId'],
+		flags: { hasSensitiveWords: boolean; disallowPublicByRole: boolean; remoteSilenced: boolean },
+	): { visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds'] } {
+		if (user.host == null || candidate.visibility !== 'public') return candidate;
+		if (flags.hasSensitiveWords) return { visibility: 'home', visibleUserIds: [] };
+		if (flags.disallowPublicByRole) return { visibility: channelId != null ? 'home' : 'followers', visibleUserIds: [] };
+		if (flags.remoteSilenced) return { visibility: 'home', visibleUserIds: [] };
+		return candidate;
+	}
+
+	async resolveEffectiveRemoteAudience(
+		user: { id: MiUser['id']; host: MiUser['host'] },
+		note: Pick<MiNote, 'channelId' | 'visibility' | 'visibleUserIds'>,
+		candidate: { visibility?: MiNote['visibility']; visibleUserIds?: MiNote['visibleUserIds'] },
+		cw: string | null,
+		text: string | null,
+	): Promise<{ visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds']; mediaSilenced: boolean }> {
+		const meta = await this.metaService.fetch();
+		const sensitiveWordsTarget = cw ?? text ?? '';
+		const hasSensitiveWords = meta.sensitiveWords.length > 0 &&
+			this.utilityService.isKeyWordIncluded([sensitiveWordsTarget, ...extractUrlsForKeyWordCheck(sensitiveWordsTarget)].join('\n'), meta.sensitiveWords);
+		const remoteSilenced = user.host != null && Array.isArray(meta.silencedHosts) && this.utilityService.isSilencedHost(meta.silencedHosts, user.host);
+		const remoteMediaSilenced = user.host != null && Array.isArray(meta.mediaSilencedHosts) && this.utilityService.isMediaSilencedHost(meta.mediaSilencedHosts, user.host);
+		const userPolicies = this.roleService != null ? await this.roleService.getUserPolicies(user.id) : null;
+		const disallowPublicByRole = user.host != null && userPolicies?.canPublicNote === false;
+		const resolved = await this.resolveUpdatedAudience(note, candidate);
+		const clamped = this.clampRemoteVisibility(user, resolved, note.channelId, { hasSensitiveWords, disallowPublicByRole, remoteSilenced });
+		return { ...clamped, mediaSilenced: remoteMediaSilenced };
+	}
+
+	async assertHistoryLimit(
+		user: { id: MiUser['id'] },
+		note: Pick<MiNote, 'id' | 'userId' | 'history' | 'updatedAt' | 'cw' | 'text' | 'fileIds' | 'tags' | 'visibility' | 'visibleUserIds' | 'hasPoll'> & Partial<Pick<MiNote, 'mentions' | 'emojis'>>,
+	): Promise<void> {
+		this.assertNoteOwner(user, note);
+		const history = note.history ?? [];
+		if (history.length >= MAX_NOTE_HISTORY_REVISIONS) {
+			throw new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.');
+		}
+		const syntheticRevision = {
+			createdAt: (note.updatedAt ?? new Date(0)).toISOString(),
+			cw: note.cw ?? null,
+			text: note.text ?? null,
+			mentions: [],
+			fileIds: note.fileIds ?? [],
+			files: [],
+			sensitive: false,
+			emojis: [],
+			emojiUrls: {},
+			renoteId: null,
+			visibility: note.visibility ?? 'public',
+			...(note.visibility === 'specified' ? { visibleUserIds: note.visibleUserIds ?? [] } : {}),
+		};
+		const projectedBytes = Buffer.byteLength(JSON.stringify([...history, syntheticRevision]), 'utf8');
+		if (projectedBytes > MAX_NOTE_HISTORY_BYTES) {
+			throw new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.');
+		}
+		const marginBytes = 4096
+			+ (note.fileIds?.length ?? 0) * 4096
+			+ (note.mentions?.length ?? 0) * 256
+			+ (note.emojis?.length ?? 0) * 256;
+		if (projectedBytes + marginBytes > MAX_NOTE_HISTORY_BYTES) {
+			await this.prepareUpdate(user, note as MiNote);
+		}
 	}
 
 	async prepareUpdate(
@@ -736,21 +798,17 @@ export class NoteUpdateService {
 					})
 					: Promise.resolve([]),
 			]);
-			const targetHomeIds = new Set<string>(channelFollowings.map(cf => cf.followerId));
-			if (broadcastPublic) {
-				if (updatedNote.userHost == null) {
-					targetHomeIds.add(user.id);
-					if (!isReply(updatedNote)) {
-						tls.set('localTimelineWithFiles', 500);
-					}
-				}
-				for (const f of authorFollowings) {
-					if (isReply(updatedNote, f.followerId) && !f.withReplies) continue;
-					targetHomeIds.add(f.followerId);
-				}
-			}
-			for (const uid of targetHomeIds) {
+			const targets = resolveNoteFanoutTargets({
+				note: updatedNote,
+				authorId: user.id,
+				channelFollowerIds: channelFollowings.map(cf => cf.followerId),
+				followings: authorFollowings,
+			});
+			for (const uid of targets.homeUserIds) {
 				tls.set(`homeTimelineWithFiles:${uid}`, homeMax);
+			}
+			if (targets.includeLocalTimeline && !isReply(updatedNote)) {
+				tls.set('localTimelineWithFiles', 500);
 			}
 		} else if (!isDirectMessageNote(updatedNote)) {
 			const [followings, rawMemberships] = await Promise.all([
@@ -767,28 +825,21 @@ export class NoteUpdateService {
 					})
 					: Promise.resolve([]),
 			]);
-			const memberships = updatedNote.visibility === 'followers'
-				? (() => {
-					const followerIds = new Set(followings.map(f => f.followerId));
-					return rawMemberships.filter(x => x.userListUserId === user.id || followerIds.has(x.userListUserId));
-				})()
-				: rawMemberships;
-			for (const f of followings) {
-				if (updatedNote.visibility === 'specified' && !updatedNote.visibleUserIds.includes(f.followerId)) continue;
-				if (isReply(updatedNote, f.followerId) && !f.withReplies) continue;
-				tls.set(`homeTimelineWithFiles:${f.followerId}`, homeMax);
+			const targets = resolveNoteFanoutTargets({
+				note: updatedNote,
+				authorId: user.id,
+				followings,
+				memberships: rawMemberships,
+			});
+			for (const uid of targets.homeUserIds) {
+				tls.set(`homeTimelineWithFiles:${uid}`, homeMax);
 			}
-			for (const m of memberships) {
-				if (updatedNote.visibility === 'specified' && updatedNote.userId !== m.userListUserId && !updatedNote.visibleUserIds.includes(m.userListUserId)) continue;
-				if (isReply(updatedNote, m.userListUserId) && !m.withReplies) continue;
-				tls.set(`userListTimelineWithFiles:${m.userListId}`, listMax);
-			}
-			if (updatedNote.userHost == null && (updatedNote.visibility !== 'specified' || !updatedNote.visibleUserIds.includes(user.id))) {
-				tls.set(`homeTimelineWithFiles:${user.id}`, homeMax);
+			for (const listId of targets.userListIds) {
+				tls.set(`userListTimelineWithFiles:${listId}`, listMax);
 			}
 			if (!isReply(updatedNote)) {
 				tls.set(`userTimelineWithFiles:${user.id}`, userTlMax);
-				if (updatedNote.visibility === 'public' && updatedNote.userHost == null) {
+				if (targets.includeLocalTimeline) {
 					tls.set('localTimelineWithFiles', 500);
 				}
 			}

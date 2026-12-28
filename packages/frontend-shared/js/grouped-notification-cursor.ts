@@ -15,7 +15,6 @@ type GroupedUserEntry = {
 type NotificationCursorRecord = {
 	id: string;
 	newestId?: unknown;
-	createdAt?: unknown;
 	type?: unknown;
 	note?: {
 		id?: unknown;
@@ -139,51 +138,23 @@ function extractRenoteUserIds(rec: NotificationCursorRecord): string[] | null {
 	return null;
 }
 
-function isCreatedAtNotAfter(candidate: unknown, ceiling: unknown): boolean {
-	if (typeof candidate !== 'string' || typeof ceiling !== 'string') return true;
-	const candidateMs = Date.parse(candidate);
-	const ceilingMs = Date.parse(ceiling);
-	if (Number.isFinite(candidateMs) && Number.isFinite(ceilingMs)) {
-		return candidateMs <= ceilingMs;
-	}
-	return candidate <= ceiling;
-}
-
 type GroupCoverageBudget = {
 	kind: 'reaction' | 'renote';
 	minId: string;
-	maxId: string | null;
-	upperExclusiveId: string | null;
-	createdAt: unknown;
+	maxId: string;
 	targetId: string;
 	counts: Map<string, number>;
 };
 
-function resolveUpperExclusiveId(groupId: string, existing: readonly { id: string }[]): string | null {
-	let ceiling: string | null = null;
-	for (const other of existing) {
-		if (other.id > groupId && (ceiling == null || other.id < ceiling)) {
-			ceiling = other.id;
-		}
+function buildGroupCoverageBudget(group: NotificationCursorRecord): GroupCoverageBudget | null {
+	if (typeof group.newestId !== 'string' || group.newestId.length === 0 || group.newestId < group.id) {
+		return null;
 	}
-	return ceiling;
-}
-
-function buildGroupCoverageBudget(
-	group: NotificationCursorRecord,
-	existing: readonly { id: string }[],
-	excludeOldestWhenLegacy: boolean,
-): GroupCoverageBudget | null {
-	const maxId = typeof group.newestId === 'string' && group.newestId.length > 0 && group.newestId >= group.id
-		? group.newestId
-		: null;
-	const upperExclusiveId = maxId == null ? resolveUpperExclusiveId(group.id, existing) : null;
+	const maxId = group.newestId;
 	if (group.type === 'reaction:grouped') {
 		const targetId = extractNoteId(group);
-		const rawKeys = extractReactionKeys(group);
-		if (!targetId || !rawKeys) return null;
-		const keys = maxId == null && excludeOldestWhenLegacy ? rawKeys.slice(0, -1) : rawKeys;
-		if (keys.length === 0) return null;
+		const keys = extractReactionKeys(group);
+		if (!targetId || !keys || keys.length === 0) return null;
 		const counts = new Map<string, number>();
 		for (const key of keys) {
 			counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -192,18 +163,14 @@ function buildGroupCoverageBudget(
 			kind: 'reaction',
 			minId: group.id,
 			maxId,
-			upperExclusiveId,
-			createdAt: group.createdAt,
 			targetId,
 			counts,
 		};
 	}
 	if (group.type === 'renote:grouped') {
 		const targetId = extractRenoteTargetId(group);
-		const rawIds = extractRenoteUserIds(group);
-		if (!targetId || !rawIds) return null;
-		const userIds = maxId == null && excludeOldestWhenLegacy ? rawIds.slice(0, -1) : rawIds;
-		if (userIds.length === 0) return null;
+		const userIds = extractRenoteUserIds(group);
+		if (!targetId || !userIds || userIds.length === 0) return null;
 		const counts = new Map<string, number>();
 		for (const uid of userIds) {
 			counts.set(uid, (counts.get(uid) ?? 0) + 1);
@@ -212,8 +179,6 @@ function buildGroupCoverageBudget(
 			kind: 'renote',
 			minId: group.id,
 			maxId,
-			upperExclusiveId,
-			createdAt: group.createdAt,
 			targetId,
 			counts,
 		};
@@ -235,15 +200,7 @@ function matchesTarget(budget: GroupCoverageBudget, candidate: NotificationCurso
 
 function tryConsumeCoverageBudget(budget: GroupCoverageBudget, candidate: NotificationCursorRecord): boolean {
 	const candidateNewest = getEntityNewestCursorId(candidate);
-	if (budget.maxId != null) {
-		if (candidate.id < budget.minId || candidateNewest > budget.maxId) return false;
-	} else {
-		if (candidate.id <= budget.minId) return false;
-		if (budget.upperExclusiveId != null && candidateNewest >= budget.upperExclusiveId) return false;
-		if (budget.kind === 'reaction' && !isCreatedAtNotAfter(candidate.createdAt, budget.createdAt)) {
-			return false;
-		}
-	}
+	if (candidate.id < budget.minId || candidateNewest > budget.maxId) return false;
 	if (!matchesTarget(budget, candidate)) return false;
 
 	const keys = budget.kind === 'reaction'
@@ -271,12 +228,7 @@ function trimCoveredTailFromGroupedCandidate<T extends { id: string }>(
 	const rec = item as unknown as NotificationCursorRecord;
 	if (!isGroupedNotificationRecord(rec) || !matchesTarget(budget, rec)) return item;
 	const itemMaxId = getEntityNewestCursorId(item);
-	if (budget.maxId != null) {
-		if (item.id > budget.maxId || itemMaxId <= budget.maxId) return item;
-	} else {
-		if (item.id <= budget.minId) return item;
-		if (budget.upperExclusiveId != null && item.id >= budget.upperExclusiveId) return item;
-	}
+	if (item.id > budget.maxId || itemMaxId <= budget.maxId) return item;
 
 	if (budget.kind === 'reaction' && rec.type === 'reaction:grouped' && Array.isArray(rec.reactions)) {
 		let end = rec.reactions.length;
@@ -325,7 +277,7 @@ export function filterRedundantGroupedNotifications<T extends { id: string }>(
 	const budgets: GroupCoverageBudget[] = [];
 	for (const item of existing) {
 		if (!isGroupedNotificationRecord(item)) continue;
-		const budget = buildGroupCoverageBudget(item, existing, true);
+		const budget = buildGroupCoverageBudget(item);
 		if (budget) budgets.push(budget);
 	}
 	if (budgets.length === 0) return [...incoming];
@@ -335,8 +287,7 @@ export function filterRedundantGroupedNotifications<T extends { id: string }>(
 		let current: T | null = item;
 		for (const budget of budgets) {
 			if (!current) break;
-			const rec = current as unknown as NotificationCursorRecord;
-			if (tryConsumeCoverageBudget(budget, rec)) {
+			if (tryConsumeCoverageBudget(budget, current as unknown as NotificationCursorRecord)) {
 				current = null;
 				break;
 			}
@@ -367,8 +318,8 @@ export function mergeFetchedGroupedNotificationsIntoExisting<T extends { id: str
 	for (const item of fetched) {
 		if (!isGroupedNotificationRecord(item)) continue;
 		groupedById.set(item.id, item);
-		const budget = buildGroupCoverageBudget(item, fetched, false);
-		if (budget && budget.maxId != null) {
+		const budget = buildGroupCoverageBudget(item);
+		if (budget) {
 			budgets.push(budget);
 		}
 	}
@@ -467,7 +418,7 @@ function buildLatestWindowItemBudget(raw: unknown): GroupCoverageBudget | null {
 	if (!raw || typeof raw !== 'object' || !('id' in raw)) return null;
 	const item = raw as NotificationCursorRecord;
 	if (item.type === 'reaction:grouped' || item.type === 'renote:grouped') {
-		return buildGroupCoverageBudget(item, [], false);
+		return buildGroupCoverageBudget(item);
 	}
 	if (item.type === 'reaction') {
 		const targetId = extractNoteId(item);
@@ -477,8 +428,6 @@ function buildLatestWindowItemBudget(raw: unknown): GroupCoverageBudget | null {
 			kind: 'reaction',
 			minId: item.id,
 			maxId: item.id,
-			upperExclusiveId: null,
-			createdAt: item.createdAt,
 			targetId,
 			counts: new Map([[keys[0]!, 1]]),
 		};
@@ -491,8 +440,6 @@ function buildLatestWindowItemBudget(raw: unknown): GroupCoverageBudget | null {
 			kind: 'renote',
 			minId: item.id,
 			maxId: item.id,
-			upperExclusiveId: null,
-			createdAt: item.createdAt,
 			targetId,
 			counts: new Map([[userIds[0]!, 1]]),
 		};

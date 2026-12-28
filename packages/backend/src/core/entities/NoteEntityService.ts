@@ -19,7 +19,8 @@ import { canTokenReadDirectMessages, isDirectMessageNote } from '@/misc/is-direc
 import type { Packed } from '@/misc/json-schema.js';
 import { DebounceLoader } from '@/misc/loader.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
-import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
+import { resolveNoteCreatedAtIso } from '@/core/note-stream-helper.js';
+import { isNoteHiddenFromVisitor, resolveEffectiveNoteVisibilityByTime, shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 import type {
 	ChannelsRepository,
 	FollowingsRepository,
@@ -113,10 +114,11 @@ export class NoteEntityService implements OnModuleInit {
 
 	@bindThis
 	private treatVisibility(packedNote: Packed<'Note'>): Packed<'Note'>['visibility'] {
-		if ((packedNote.visibility === 'public' || packedNote.visibility === 'home')
-			&& shouldHideNoteByTime(packedNote.user.makeNotesFollowersOnlyBefore, packedNote.createdAt)) {
-			packedNote.visibility = 'followers';
-		}
+		packedNote.visibility = resolveEffectiveNoteVisibilityByTime(
+			packedNote.visibility,
+			packedNote.user.makeNotesFollowersOnlyBefore,
+			packedNote.createdAt,
+		);
 		return packedNote.visibility;
 	}
 
@@ -129,10 +131,11 @@ export class NoteEntityService implements OnModuleInit {
 	): Promise<boolean> {
 		if (meId === packedNote.userId) return false;
 		if (
-			meId == null && (
-				this.meta.ugcVisibilityForVisitor === 'none'
-				|| (this.meta.ugcVisibilityForVisitor === 'local' && packedNote.user.host != null)
-				|| packedNote.user.requireSigninToViewContents
+			meId == null
+			&& isNoteHiddenFromVisitor(
+				this.meta.ugcVisibilityForVisitor,
+				packedNote.user.host,
+				packedNote.user.requireSigninToViewContents,
 			)
 		) return true;
 		if (shouldHideNoteByTime(packedNote.user.makeNotesHiddenBefore, packedNote.createdAt)) return true;
@@ -720,16 +723,6 @@ export class NoteEntityService implements OnModuleInit {
 		return this.notesRepository.findOneOrFail({ where: { id }, relations: { user: true, renote: true, reply: true } });
 	}
 
-	private resolveNoteCreatedAtIso(noteId: MiNote['id']): string | null {
-		if (typeof noteId !== 'string') return null;
-		try {
-			const parsed = this.idService.parse(noteId).date;
-			return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-		} catch {
-			return null;
-		}
-	}
-
 	@bindThis
 	public async fetchDiffs(
 		noteIds: MiNote['id'][],
@@ -788,17 +781,12 @@ export class NoteEntityService implements OnModuleInit {
 			if (meId != null && blockedSet?.has(note.userId)) continue;
 			const authorPolicy = authorPolicyMap.get(note.userId) ?? note.user ?? undefined;
 			if (meId == null && authorPolicy?.requireSigninToViewContents) continue;
-			const createdAtIso = this.resolveNoteCreatedAtIso(note.id);
+			const createdAtIso = resolveNoteCreatedAtIso(this.idService, note.id) ?? null;
 			if (createdAtIso != null && shouldHideNoteByTime(authorPolicy?.makeNotesHiddenBefore, createdAtIso)) continue;
 
-			let effectiveVisibility = note.visibility;
-			if (
-				(effectiveVisibility === 'public' || effectiveVisibility === 'home')
-				&& createdAtIso != null
-				&& shouldHideNoteByTime(authorPolicy?.makeNotesFollowersOnlyBefore, createdAtIso)
-			) {
-				effectiveVisibility = 'followers';
-			}
+			const effectiveVisibility = createdAtIso != null
+				? resolveEffectiveNoteVisibilityByTime(note.visibility, authorPolicy?.makeNotesFollowersOnlyBefore, createdAtIso)
+				: note.visibility;
 
 			if (effectiveVisibility === 'specified') {
 				if (meId != null && Array.isArray(note.visibleUserIds) && note.visibleUserIds.includes(meId)) {

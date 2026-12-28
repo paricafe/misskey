@@ -9,10 +9,9 @@ import { maximum } from '@/misc/prelude/array.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
-import { executeUserDetail } from '@/server/api/user-detail.js';
+import { commitUserProfileView, executeUserDetail, resolveVisibleUserForViewer } from '@/server/api/user-detail.js';
 import type { Packed } from '@/misc/json-schema.js';
 import type { MiUser } from '@/models/User.js';
-import type { FindOptionsWhere } from 'typeorm';
 
 const MAX_USER_IDS = 100;
 
@@ -482,38 +481,8 @@ export const usersQueryEndpoints = {
 				.then(users => new Map(users.map(u => [u.id, u])));
 			return _users.map(u => _userMap.get(u.id)!);
 		} else {
-			if (typeof ps.host === 'string' && 'username' in ps) {
-				if (ctx.serverSettings.ugcVisibilityForVisitor === 'local' && me == null) {
-					throw new ApiError(ext.errors.noSuchUser);
-				}
-
-				user = await ctx.remoteUserResolveService.resolveUser(ps.username, ps.host).catch(err => {
-					ctx.apiLoggerService.logger.warn(`failed to resolve remote user: ${err}`);
-					throw new ApiError(ext.errors.failedToResolveRemoteUser);
-				});
-			} else {
-				const q: FindOptionsWhere<MiUser> = 'userId' in ps
-					? { id: ps.userId }
-					: { usernameLower: ps.username!.toLowerCase(), host: IsNull() };
-
-				user = await ctx.usersRepository.findOneBy(q);
-			}
-
-			if (user == null || (!isModerator && user.isSuspended)) {
-				throw new ApiError(ext.errors.noSuchUser);
-			}
-
-			if (ctx.serverSettings.ugcVisibilityForVisitor === 'local' && user.host != null && me == null) {
-				throw new ApiError(ext.errors.noSuchUser);
-			}
-
-			if (user.host == null) {
-				if (me == null && ext.ip != null) {
-					ctx.perUserPvChart.commitByVisitor(user, ext.ip);
-				} else if (me && me.id !== user.id) {
-					ctx.perUserPvChart.commitByUser(user, me.id);
-				}
-			}
+			user = await resolveVisibleUserForViewer(ps, me, isModerator, ctx, ext.errors);
+			commitUserProfileView(ctx, user, me, ext.ip);
 
 			return await ctx.userEntityService.pack(user, me, {
 				schema: 'UserDetailed',

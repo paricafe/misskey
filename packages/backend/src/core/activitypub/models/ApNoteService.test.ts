@@ -20,13 +20,12 @@ import { ApNoteService } from './ApNoteService.js';
 import { ApQuestionService } from './ApQuestionService.js';
 
 function createService(originNoteOverrides: Record<string, unknown> = {}) {
-	const preparedUpdate = { noteId: 'origin-note', history: [] };
 	const noteUpdateService = {
 		isUpdateAlreadyApplied: vi.fn((
 			note: { updatedAt?: Date | null; history?: Array<{ createdAt: string }> | null },
 			updatedAt: Date,
 		) => NoteUpdateService.prototype.isUpdateAlreadyApplied(note as never, updatedAt)),
-		prepareUpdate: vi.fn().mockResolvedValue(preparedUpdate),
+		assertHistoryLimit: vi.fn(),
 		assertMentionLimit: vi.fn().mockResolvedValue(undefined),
 		update: vi.fn().mockResolvedValue(undefined),
 		withHistory: vi.fn(async (note: unknown) => note),
@@ -87,6 +86,8 @@ function createService(originNoteOverrides: Record<string, unknown> = {}) {
 		apMentionService,
 		apImageService,
 		noteUpdateService,
+		utilityService: { isMediaSilencedHost: () => false },
+		meta: { mediaSilencedHosts: [] },
 		logger: { info: vi.fn() },
 	});
 	Object.defineProperty(service, 'extractEmojis', {
@@ -103,7 +104,6 @@ function createService(originNoteOverrides: Record<string, unknown> = {}) {
 		apMfmService,
 		extractEmojis,
 		originNote,
-		preparedUpdate,
 		redisClient,
 		notesRepository,
 	};
@@ -131,7 +131,7 @@ describe(ApNoteService, () => {
 			attachment: [{ type: 'Document', url: 'https://remote.example/files/new.png' }],
 		} as never)).rejects.toThrow('note author does not match');
 
-		expect(noteUpdateService.prepareUpdate).not.toHaveBeenCalled();
+		expect(noteUpdateService.assertHistoryLimit).not.toHaveBeenCalled();
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 		expect(extractEmojis).not.toHaveBeenCalled();
 		expect(noteUpdateService.update).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe(ApNoteService, () => {
 		const option = noteUpdateService.update.mock.calls[0]?.[2];
 		expect(option.files).toBeUndefined();
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
-		expect(noteUpdateService.prepareUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'remote-user' }), originNote);
+		expect(noteUpdateService.assertHistoryLimit).toHaveBeenCalledWith(expect.objectContaining({ id: 'remote-user' }), originNote);
 		expect(noteUpdateService.update.mock.calls[0]).toHaveLength(4);
 	});
 
@@ -217,9 +217,9 @@ describe(ApNoteService, () => {
 		}],
 	])('rejects a %s overflow before resolving incoming attachments', async (_label, originNoteOverrides) => {
 		const { service, noteUpdateService, apImageService } = createService(originNoteOverrides);
-		noteUpdateService.prepareUpdate.mockRejectedValueOnce(
-			new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.'),
-		);
+		noteUpdateService.assertHistoryLimit.mockImplementationOnce(() => {
+			throw new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.');
+		});
 
 		await expect(service.updateNote({
 			...update,
@@ -228,7 +228,7 @@ describe(ApNoteService, () => {
 			id: NOTE_HISTORY_LIMIT_ERROR_ID,
 		});
 
-		expect(noteUpdateService.prepareUpdate).toHaveBeenCalledOnce();
+		expect(noteUpdateService.assertHistoryLimit).toHaveBeenCalledOnce();
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 		expect(noteUpdateService.update).not.toHaveBeenCalled();
 	});
@@ -246,9 +246,9 @@ describe(ApNoteService, () => {
 			extractEmojis,
 			originNote,
 		} = createService({ history });
-		noteUpdateService.prepareUpdate.mockRejectedValueOnce(
-			new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.'),
-		);
+		noteUpdateService.assertHistoryLimit.mockImplementationOnce(() => {
+			throw new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.');
+		});
 
 		await expect(service.updateNote({
 			...update,
@@ -260,7 +260,7 @@ describe(ApNoteService, () => {
 			new Date(update.updated),
 		);
 		expect(apPersonService.resolvePerson).toHaveBeenCalledOnce();
-		expect(noteUpdateService.prepareUpdate).not.toHaveBeenCalled();
+		expect(noteUpdateService.assertHistoryLimit).not.toHaveBeenCalled();
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 		expect(extractEmojis).not.toHaveBeenCalled();
 		expect(noteUpdateService.update).not.toHaveBeenCalled();
@@ -281,9 +281,9 @@ describe(ApNoteService, () => {
 			updatedAt: new Date(update.updated),
 			history,
 		});
-		noteUpdateService.prepareUpdate.mockRejectedValueOnce(
-			new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.'),
-		);
+		noteUpdateService.assertHistoryLimit.mockImplementationOnce(() => {
+			throw new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.');
+		});
 
 		await expect(service.updateNote({
 			...update,
@@ -291,7 +291,7 @@ describe(ApNoteService, () => {
 		} as never)).resolves.toBeUndefined();
 
 		expect(apPersonService.resolvePerson).toHaveBeenCalledOnce();
-		expect(noteUpdateService.prepareUpdate).not.toHaveBeenCalled();
+		expect(noteUpdateService.assertHistoryLimit).not.toHaveBeenCalled();
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 		expect(extractEmojis).not.toHaveBeenCalled();
 		expect(noteUpdateService.update).not.toHaveBeenCalled();
@@ -319,7 +319,7 @@ describe(ApNoteService, () => {
 
 		expect(noteUpdateService.isUpdateAlreadyApplied).toHaveBeenCalledTimes(2);
 		expect(apPersonService.resolvePerson).toHaveBeenCalledTimes(2);
-		expect(noteUpdateService.prepareUpdate).not.toHaveBeenCalled();
+		expect(noteUpdateService.assertHistoryLimit).not.toHaveBeenCalled();
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 		expect(extractEmojis).not.toHaveBeenCalled();
 		expect(noteUpdateService.update).not.toHaveBeenCalled();
@@ -342,7 +342,7 @@ describe(ApNoteService, () => {
 			attachment: [{ type: 'Document', url: 'https://remote.example/files/new.png' }],
 		} as never)).rejects.toThrow('note author does not match');
 
-		expect(noteUpdateService.prepareUpdate).not.toHaveBeenCalled();
+		expect(noteUpdateService.assertHistoryLimit).not.toHaveBeenCalled();
 		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 		expect(extractEmojis).not.toHaveBeenCalled();
 		expect(noteUpdateService.update).not.toHaveBeenCalled();
@@ -430,7 +430,7 @@ describe(ApNoteService, () => {
 
 		expect(notesRepository.findOneBy).toHaveBeenCalledTimes(2);
 		expect(noteUpdateService.update).toHaveBeenCalledOnce();
-		expect(noteUpdateService.prepareUpdate).toHaveBeenCalledOnce();
+		expect(noteUpdateService.assertHistoryLimit).toHaveBeenCalledOnce();
 		expect(apImageService.resolveImage).toHaveBeenCalledOnce();
 	});
 
@@ -778,17 +778,9 @@ describe('ActivityPub poll vote dispatch', () => {
 		);
 
 		const changed = await apQuestionService.updateQuestion(editedQuestion as never, { uri: editedQuestion.attributedTo } as never);
-		expect(changed).toBe(true);
-		expect(pollVotesRepository.delete).toHaveBeenCalledWith({ noteId: 'origin-note' });
-		expect(pollsRepository.update).toHaveBeenCalledWith(
-			{ noteId: 'origin-note' },
-			{
-				choices: ['New 1', 'New 2', 'New 3'],
-				multiple: true,
-				expiresAt: new Date('2026-12-31T00:00:00.000Z'),
-				votes: [0, 0, 0],
-			},
-		);
+		expect(changed).toBe(false);
+		expect(pollVotesRepository.delete).not.toHaveBeenCalled();
+		expect(pollsRepository.update).not.toHaveBeenCalled();
 
 		pollVotesRepository.delete.mockClear();
 		pollsRepository.update.mockClear();
@@ -925,5 +917,253 @@ describe('ActivityPub poll vote dispatch', () => {
 		);
 		expect(inboxRes).toContain('skip:');
 		expect(updateQuestionSpy).not.toHaveBeenCalled();
+	});
+
+	test('delegates unchanged timestamped Question vote-tally updates to apQuestionService without calling NoteUpdateService.update', async () => {
+		const { service, noteUpdateService, apMfmService, apMentionService, apAudienceService } = createService({
+			hasPoll: true,
+			text: 'Original poll',
+			cw: null,
+			tags: ['poll'],
+			emojis: [],
+			mentions: [],
+			visibility: 'public',
+			visibleUserIds: [],
+		});
+		apMfmService.htmlToMfm.mockReturnValue('Original poll');
+		apAudienceService.parseAudience.mockResolvedValue({ visibility: 'public', visibleUsers: [] });
+		apMentionService.extractApMentions.mockResolvedValue([]);
+		const updateQuestion = vi.fn().mockResolvedValue(true);
+		const extractPollFromQuestion = vi.fn().mockResolvedValue({
+			choices: ['A', 'B'],
+			multiple: false,
+			expiresAt: new Date('2026-12-31T00:00:00.000Z'),
+			votes: [5, 2],
+		});
+		Object.assign(service, {
+			apQuestionService: { updateQuestion, extractPollFromQuestion },
+			utilityService: { isMediaSilencedHost: () => false },
+			meta: { mediaSilencedHosts: [] },
+			pollsRepository: {
+				findOneBy: vi.fn().mockResolvedValue({
+					noteId: 'origin-note',
+					choices: ['A', 'B'],
+					multiple: false,
+					expiresAt: new Date('2026-12-31T00:00:00.000Z'),
+					votes: [1, 0],
+				}),
+			},
+		});
+		const tallyOnly = {
+			id: 'https://remote.example/notes/1',
+			type: 'Question',
+			attributedTo: 'https://remote.example/users/alice',
+			updated: '2025-02-02T00:00:00.000Z',
+			content: '<p>Original poll</p>',
+			tag: [{ type: 'Hashtag', name: '#poll' }],
+			to: ['https://www.w3.org/ns/activitystreams#Public'],
+			oneOf: [
+				{ type: 'Note', name: 'A', replies: { type: 'Collection', totalItems: 5 } },
+				{ type: 'Note', name: 'B', replies: { type: 'Collection', totalItems: 2 } },
+			],
+		};
+
+		await service.updateNote(tallyOnly as never);
+
+		expect(updateQuestion).toHaveBeenCalledOnce();
+		expect(noteUpdateService.assertHistoryLimit).not.toHaveBeenCalled();
+		expect(noteUpdateService.update).not.toHaveBeenCalled();
+	});
+
+	test('blocks out-of-order Question tallies/edits after a newer pure tally, honors silenced-host clamping, enforces near-limit history bytes, and reads _misskey_votes', async () => {
+		const watermarkStore = new Map<string, string>();
+		const watermarkRedis = {
+			get: vi.fn(async (key: string) => watermarkStore.get(key) ?? null),
+			set: vi.fn(async (key: string, val: string) => {
+				watermarkStore.set(key, val);
+				return 'OK';
+			}),
+		};
+		let currentPoll = {
+			noteId: 'origin-note',
+			userId: 'remote-user',
+			choices: ['A', 'B'],
+			multiple: false,
+			expiresAt: new Date('2026-12-31T00:00:00.000Z'),
+			votes: [1, 0],
+		};
+		const noteRecord = {
+			id: 'origin-note',
+			uri: 'https://remote.example/notes/1',
+			userId: 'remote-user',
+			fileIds: [],
+			hasPoll: true,
+			text: 'Original poll',
+			cw: null,
+			tags: ['poll'],
+			emojis: [],
+			mentions: [],
+			visibility: 'public',
+			visibleUserIds: [],
+			channelId: null,
+			updatedAt: null as Date | null,
+		};
+		const pollsRepo = {
+			findOneBy: vi.fn(async () => ({ ...currentPoll })),
+			findOne: vi.fn(async () => ({ ...currentPoll })),
+			update: vi.fn(async (_w: unknown, patch: Partial<typeof currentPoll>) => {
+				currentPoll = { ...currentPoll, ...patch };
+			}),
+			manager: {
+				transaction: vi.fn(async (cb: (em: { getRepository: (entity: unknown) => unknown }) => Promise<unknown>) =>
+					cb({
+						getRepository: (entity: unknown) => {
+							if (entity === MiNote) return { findOne: vi.fn(async () => ({ ...noteRecord })) };
+							return pollsRepo;
+						},
+					})),
+			},
+		};
+		const questionService = Object.create(ApQuestionService.prototype) as ApQuestionService;
+		Object.assign(questionService, {
+			redisClient: watermarkRedis,
+			notesRepository: { findOneBy: vi.fn(async () => ({ ...noteRecord })) },
+			pollsRepository: pollsRepo,
+			usersRepository: { findOneBy: vi.fn(async () => ({ id: 'remote-user', uri: 'https://remote.example/users/alice' })) },
+			apResolverService: { createResolver: vi.fn(async () => ({ resolve: async (v: unknown) => v })) },
+			utilityService: { isUriLocal: () => false },
+			idService: { parse: () => ({ date: new Date('2025-01-01T00:00:00.000Z') }) },
+			logger: { debug: vi.fn() },
+		});
+
+		const { service, noteUpdateService, apMfmService, apMentionService, apAudienceService, apImageService, apPersonService, notesRepository } = createService(noteRecord);
+		apPersonService.resolvePerson.mockResolvedValue({
+			id: 'remote-user',
+			host: 'remote.example',
+			uri: 'https://remote.example/users/alice',
+		});
+		notesRepository.findOneBy.mockImplementation(async () => ({ ...noteRecord }));
+		apMfmService.htmlToMfm.mockReturnValue('Original poll');
+		apAudienceService.parseAudience.mockResolvedValue({ visibility: 'public', visibleUsers: [] });
+		apMentionService.extractApMentions.mockResolvedValue([]);
+		Object.assign(service, {
+			apQuestionService: questionService,
+			pollsRepository: pollsRepo,
+		});
+
+		const makeQuestion = (updated: string, votes: [number, number], content = '<p>Original poll</p>', useExtOnly = false) => ({
+			id: noteRecord.uri,
+			type: 'Question',
+			attributedTo: 'https://remote.example/users/alice',
+			updated,
+			endTime: '2026-12-31T00:00:00.000Z',
+			content,
+			tag: [{ type: 'Hashtag', name: '#poll' }],
+			to: ['https://www.w3.org/ns/activitystreams#Public'],
+			oneOf: [
+				useExtOnly
+					? { type: 'Note', name: 'A', _misskey_votes: votes[0] }
+					: { type: 'Note', name: 'A', replies: { type: 'Collection', totalItems: votes[0] } },
+				useExtOnly
+					? { type: 'Note', name: 'B', _misskey_votes: votes[1] }
+					: { type: 'Note', name: 'B', replies: { type: 'Collection', totalItems: votes[1] } },
+			],
+		});
+
+		await service.updateNote(makeQuestion('2025-01-03T00:00:00.000Z', [5, 0], '<p>Original poll</p>', true) as never);
+		expect(currentPoll.votes).toEqual([5, 0]);
+		expect(noteRecord.updatedAt).toBeNull();
+		expect(noteUpdateService.update).not.toHaveBeenCalled();
+
+		await service.updateNote(makeQuestion('2025-01-02T00:00:00.000Z', [2, 0]) as never);
+		expect(currentPoll.votes).toEqual([5, 0]);
+
+		apMfmService.htmlToMfm.mockReturnValue('Stale reverted text');
+		await service.updateNote(makeQuestion('2025-01-02T00:00:00.000Z', [2, 0], '<p>Stale reverted text</p>') as never);
+		expect(noteUpdateService.update).not.toHaveBeenCalled();
+
+		apMfmService.htmlToMfm.mockReturnValue('Original poll');
+		Object.assign(noteUpdateService, {
+			resolveEffectiveRemoteAudience: vi.fn().mockResolvedValue({ visibility: 'home', visibleUserIds: [], mediaSilenced: false }),
+		});
+		await service.updateNote(makeQuestion('2025-01-04T00:00:00.000Z', [6, 0]) as never);
+		expect(noteUpdateService.update).toHaveBeenCalledOnce();
+
+		const padHistory = [{ createdAt: '2024-01-01T00:00:00.000Z', text: 'x'.repeat(MAX_NOTE_HISTORY_BYTES - 1024) }];
+		const realNoteUpdate = Object.create(NoteUpdateService.prototype) as NoteUpdateService;
+		await expect(realNoteUpdate.assertHistoryLimit(
+			{ id: 'remote-user' },
+			{ ...noteRecord, text: 'y'.repeat(2048), history: padHistory, hasPoll: false } as never,
+		)).rejects.toMatchObject({ id: NOTE_HISTORY_LIMIT_ERROR_ID });
+		expect(apImageService.resolveImage).not.toHaveBeenCalled();
+
+		const channelAudienceNoteUpdate = Object.create(NoteUpdateService.prototype) as NoteUpdateService;
+		Object.assign(channelAudienceNoteUpdate, {
+			metaService: { fetch: vi.fn().mockResolvedValue({ sensitiveWords: [], silencedHosts: [], mediaSilencedHosts: [] }) },
+			utilityService: {
+				isKeyWordIncluded: () => false,
+				isSilencedHost: () => false,
+				isMediaSilencedHost: () => false,
+			},
+			roleService: { getUserPolicies: vi.fn().mockResolvedValue({ canPublicNote: true }) },
+			channelsRepository: { findOne: vi.fn().mockResolvedValue({ id: 'ch-1', broadcastToPublicTimeline: false }) },
+		});
+		await expect(channelAudienceNoteUpdate.resolveEffectiveRemoteAudience(
+			{ id: 'remote-user', host: 'remote.example' },
+			{ channelId: 'ch-1', visibility: 'home', visibleUserIds: [] },
+			{ visibility: 'public', visibleUserIds: [] },
+			null,
+			'Original poll',
+		)).resolves.toEqual({ visibility: 'home', visibleUserIds: [], mediaSilenced: false });
+
+		const replaceCtx = createService({
+			...noteRecord,
+			fileIds: ['old-file-1'],
+			history: Array.from({ length: MAX_NOTE_HISTORY_REVISIONS }, (_, i) => ({ createdAt: `2024-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z` })),
+		});
+		Object.assign(replaceCtx.notesRepository, {
+			manager: {
+				getRepository: () => ({
+					findBy: vi.fn().mockResolvedValue([{
+						id: 'old-file-1',
+						uri: 'https://remote.example/old.png',
+						url: 'https://remote.example/old.png',
+						name: 'old.png',
+						comment: null,
+						isSensitive: false,
+					}]),
+				}),
+			},
+		});
+		replaceCtx.apPersonService.resolvePerson.mockResolvedValue({ id: 'remote-user', host: 'remote.example', uri: 'https://remote.example/users/alice' });
+		replaceCtx.apMfmService.htmlToMfm.mockReturnValue('Original poll');
+		const realReplaceNoteUpdate = Object.create(NoteUpdateService.prototype) as NoteUpdateService;
+		replaceCtx.noteUpdateService.assertHistoryLimit.mockImplementation(
+			(user: { id: string }, note: never) => realReplaceNoteUpdate.assertHistoryLimit(user, note),
+		);
+		Object.assign(replaceCtx.service, { apQuestionService: questionService, pollsRepository: pollsRepo });
+		await expect(replaceCtx.service.updateNote({
+			...makeQuestion('2025-01-05T00:00:00.000Z', [5, 0]),
+			attachment: [{ type: 'Image', url: 'https://remote.example/new.png' }],
+		} as never)).rejects.toMatchObject({ id: NOTE_HISTORY_LIMIT_ERROR_ID });
+		expect(replaceCtx.apImageService.resolveImage).not.toHaveBeenCalled();
+
+		const ordinaryHistory = [{ createdAt: '2024-01-01T00:00:00.000Z', text: 'a'.repeat(MAX_NOTE_HISTORY_BYTES - 1000) }];
+		const ordinaryNoteUpdate = Object.create(NoteUpdateService.prototype) as NoteUpdateService;
+		const prepareSpy = vi.spyOn(ordinaryNoteUpdate, 'prepareUpdate').mockRejectedValue(
+			new IdentifiableError(NOTE_HISTORY_LIMIT_ERROR_ID, 'Note edit history limit exceeded.'),
+		);
+		await expect(ordinaryNoteUpdate.assertHistoryLimit(
+			{ id: 'remote-user' },
+			{
+				...noteRecord,
+				text: 'short',
+				fileIds: ['file-with-metadata'],
+				hasPoll: false,
+				history: ordinaryHistory,
+			} as never,
+		)).rejects.toMatchObject({ id: NOTE_HISTORY_LIMIT_ERROR_ID });
+		expect(prepareSpy).toHaveBeenCalledOnce();
+		expect(apImageService.resolveImage).not.toHaveBeenCalled();
 	});
 });

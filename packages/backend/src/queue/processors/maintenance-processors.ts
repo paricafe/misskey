@@ -24,7 +24,6 @@ import { UserMutingService } from '@/core/UserMutingService.js';
 import { ChartManagementService } from '@/core/chart/ChartManagementService.js';
 import { DriveChart, NotesChart, UsersChart } from '@/core/chart/charts.js';
 import { DI } from '@/di-symbols.js';
-import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { bindThis } from '@/decorators.js';
 import { deepClone } from '@/misc/clone.js';
 import { isDuplicateKeyValueError } from '@/misc/is-duplicate-key-value-error.js';
@@ -285,7 +284,6 @@ export class EndedPollNotificationProcessorService {
 			}
 		}
 		const votes = await this.pollVotesRepository.createQueryBuilder('vote').select('vote.userId').where('vote.noteId = :noteId', { noteId: note.id }).innerJoinAndSelect('vote.user', 'user').andWhere('user.host IS NULL').getMany();
-		const isDirectMessage = isDirectMessageNote(note);
 		for (const userId of new Set([note.userId, ...votes.map(v => v.userId)])) {
 			if ((await this.cacheService.userProfileCache.fetch(userId)).userHost === null) {
 				void this.notificationService.createNotification(
@@ -293,7 +291,7 @@ export class EndedPollNotificationProcessorService {
 					'pollEnded',
 					{ noteId: note.id },
 					undefined,
-					isDirectMessage ? { isDirectMessage: true, note } : note,
+					note,
 				);
 			}
 		}

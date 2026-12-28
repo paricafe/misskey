@@ -24,8 +24,9 @@ import { UserListService } from '@/core/UserListService.js';
 import type { FilterUnionByProperty } from '@/types.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
 import { checkWordMute } from '@/misc/check-word-mute.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
-import { shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
+import { resolveEffectiveNoteVisibilityByTime, shouldHideNoteByTime } from '@/misc/should-hide-note-by-time.js';
 
 export type CreateNotificationOptions = {
 	isDirectMessage?: boolean;
@@ -119,7 +120,7 @@ export class NotificationService implements OnApplicationShutdown {
 			}
 		}
 
-		const isDirectMessage = options?.isDirectMessage === true;
+		const isDirectMessage = options?.isDirectMessage ?? (note != null ? isDirectMessageNote(note) : false);
 		const directConversationKey = isDirectMessage ? (options?.directConversationKey ?? null) : null;
 		const createdAt = new Date();
 		let notification: FilterUnionByProperty<MiNotification, 'type', T>;
@@ -200,9 +201,7 @@ export class NotificationService implements OnApplicationShutdown {
 
 		if (shouldHideNoteByTime(author.makeNotesHiddenBefore, createdAt)) return false;
 
-		const visibility = (note.visibility === 'public' || note.visibility === 'home') && shouldHideNoteByTime(author.makeNotesFollowersOnlyBefore, createdAt)
-			? 'followers'
-			: note.visibility;
+		const visibility = resolveEffectiveNoteVisibilityByTime(note.visibility, author.makeNotesFollowersOnlyBefore, createdAt);
 
 		return this.noteEntityService ? await this.noteEntityService.isVisibleForMe({ ...note, visibility }, userId) : true;
 	}

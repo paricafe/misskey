@@ -2429,64 +2429,9 @@ describe('PakkiNotificationItem', () => {
 		} finally {
 			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
 		}
-
-		const legacyGroupedTop: Misskey.entities.Notification = {
-			id: 'n-100',
-			createdAt: '2026-12-28T10:00:05.000Z',
-			type: 'reaction:grouped',
-			note: targetNote,
-			reactions: [
-				{ user: bob, reaction: '🎉' },
-				{ user: alice, reaction: '❤️' },
-			],
-		};
-		const legacyRuntime = makeApiRuntime(async (endpoint, params) => {
-			if (endpoint === 'i/notifications-grouped') {
-				if (params?.sinceId === 'n-100') {
-					return [{
-						id: 'n-200',
-						createdAt: '2026-12-28T10:00:05.000Z',
-						type: 'reaction',
-						userId: bob.id,
-						user: bob,
-						note: targetNote,
-						reaction: '🎉',
-					}];
-				}
-				return [legacyGroupedTop];
-			}
-			return [];
-		});
-		const legacyBridge = makeTestBridge({ realtimeMode: true });
-		try {
-			const legacyContainer = mount(withProviders(createElement(PakkiNotificationsPage), { bridge: legacyBridge.bridge }));
-			await flushMicrotasks();
-
-			expect(legacyContainer.querySelectorAll('[data-pakki-notification]').length).toBe(1);
-			legacyRuntime.sendStream.mockClear();
-
-			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-			act(() => {
-				window.document.dispatchEvent(new window.Event('visibilitychange'));
-			});
-			act(() => {
-				vi.advanceTimersByTime(35_000);
-			});
-			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
-			act(() => {
-				window.document.dispatchEvent(new window.Event('visibilitychange'));
-			});
-			await flushMicrotasks();
-			await flushMicrotasks();
-
-			expect(legacyContainer.querySelectorAll('[data-pakki-notification]').length).toBe(1);
-			expect(legacyRuntime.sendStream).not.toHaveBeenCalled();
-		} finally {
-			Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
-		}
 	});
 
-	it('reconciles live single reactions overlapping catch-up grouped notifications, preserves new renotes above legacy groups, and handles >120 multi-page grouped reactions without gaps', async () => {
+	it('reconciles live single reactions overlapping catch-up grouped notifications, preserves new renotes above groups, and handles >120 multi-page grouped reactions without gaps', async () => {
 		vi.useFakeTimers();
 		const targetNote = makeNote({ id: 'note-overlap', text: 'Overlap note' });
 		const alice = makeUserLite({ id: 'u-alice', username: 'alice', name: 'Alice' });
@@ -2591,6 +2536,7 @@ describe('PakkiNotificationItem', () => {
 					},
 					{
 						id: 'n-201',
+						newestId: 'n-202',
 						createdAt: '2026-12-28T10:00:01.000Z',
 						type: 'renote:grouped',
 						note: renoteWrapper,

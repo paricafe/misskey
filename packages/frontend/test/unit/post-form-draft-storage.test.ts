@@ -68,7 +68,7 @@ describe('post-form-draft-storage', () => {
 	});
 
 	test('evicts expendable caches to save a new draft without pruning existing drafts', () => {
-		window.localStorage.setItem('mk_widget_notifs_v1:u1', 'x'.repeat(2500));
+		window.localStorage.setItem('mk_widget_notifs_v2:u1', 'x'.repeat(2500));
 		window.localStorage.setItem('idbfallback::emojis', 'y'.repeat(2500));
 		for (let i = 0; i < 4; i++) {
 			saveLocalDraft(`reply:old-${i}`, makeDraftData(`saved-${i}`), new Date(1_700_000_000_000 + i * 1000).toISOString());
@@ -90,7 +90,7 @@ describe('post-form-draft-storage', () => {
 
 		const res = saveLocalDraft('note:me', makeDraftData('active important draft'), '2026-12-27T00:00:00.000Z');
 		expect(res).toEqual({ ok: true, quotaExceeded: false });
-		expect(window.localStorage.getItem('mk_widget_notifs_v1:u1')).toBeNull();
+		expect(window.localStorage.getItem('mk_widget_notifs_v2:u1')).toBeNull();
 		expect(window.localStorage.getItem('idbfallback::emojis')).toBeNull();
 		for (let i = 0; i < 4; i++) {
 			expect(readLocalDraft(`reply:old-${i}`)?.data.text).toBe(`saved-${i}`);

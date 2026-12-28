@@ -14,7 +14,8 @@ import { isSigningOut } from '@/signout-state.js';
 import { isDirectMessageNote } from '@/utility/unified-chat.js';
 
 const TRENDS_KEY_PREFIX = 'mk_widget_trends_v1:';
-const NOTIFS_KEY_PREFIX = 'mk_widget_notifs_v1:';
+const NOTIFS_KEY_PREFIX = 'mk_widget_notifs_v2:';
+const LEGACY_NOTIFS_KEY_PREFIX = 'mk_widget_notifs_v1:';
 const TRENDS_TTL_MS = 30 * 60 * 1000;
 const NOTIFS_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_FUTURE_SKEW_MS = 60_000;
@@ -95,6 +96,9 @@ function isValidNotificationItem(item: unknown): item is Misskey.entities.Notifi
 	if ('newestId' in item && item.newestId !== undefined && (typeof item.newestId !== 'string' || item.newestId.length === 0)) return false;
 	if (typeof item.createdAt !== 'string' || item.createdAt.length === 0) return false;
 	if (typeof item.type !== 'string' || item.type.length === 0) return false;
+	if (item.type === 'reaction:grouped' || item.type === 'renote:grouped') {
+		if (typeof item.newestId !== 'string' || item.newestId.length === 0) return false;
+	}
 	if ('note' in item && item.note != null) {
 		if (!isPlainRecord(item.note)) return false;
 		if (typeof item.note.id !== 'string' || item.note.id.length === 0) return false;
@@ -230,12 +234,20 @@ export function readCachedWidgetNotifications(params: {
 	};
 }
 
+function isNotifsCacheKeyForScope(key: string, accountScope: string | null): boolean {
+	if (accountScope == null) {
+		return key.startsWith(NOTIFS_KEY_PREFIX) || key.startsWith(LEGACY_NOTIFS_KEY_PREFIX);
+	}
+	return key.startsWith(`${NOTIFS_KEY_PREFIX}${accountScope}|`)
+		|| key.startsWith(`${LEGACY_NOTIFS_KEY_PREFIX}${accountScope}|`);
+}
+
 function evictOverflowNotificationKeys(storage: Storage, accountScope: string, incomingKey: string): void {
 	const sameAccount: Array<{ key: string; savedAt: number }> = [];
 	try {
 		for (let i = 0; i < storage.length; i++) {
 			const key = storage.key(i);
-			if (!key || !key.startsWith(`${NOTIFS_KEY_PREFIX}${accountScope}|`) || key === incomingKey) continue;
+			if (!key || !isNotifsCacheKeyForScope(key, accountScope) || key === incomingKey) continue;
 			let savedAt = 0;
 			try {
 				const parsed = JSON.parse(storage.getItem(key) ?? 'null') as unknown;
@@ -341,12 +353,11 @@ export function deleteCachedWidgetNotifications(params: {
 export function purgeWidgetNotificationsForAccountScope(accountScope: string | null): void {
 	const storage = getStorage();
 	if (!storage) return;
-	const prefix = accountScope == null ? NOTIFS_KEY_PREFIX : `${NOTIFS_KEY_PREFIX}${accountScope}|`;
 	const toRemove: string[] = [];
 	try {
 		for (let i = 0; i < storage.length; i++) {
 			const key = storage.key(i);
-			if (key && key.startsWith(prefix)) {
+			if (key && isNotifsCacheKeyForScope(key, accountScope)) {
 				toRemove.push(key);
 			}
 		}
@@ -365,7 +376,7 @@ export function clearAllWidgetSwrCaches(): void {
 	try {
 		for (let i = 0; i < storage.length; i++) {
 			const key = storage.key(i);
-			if (key && (key.startsWith(TRENDS_KEY_PREFIX) || key.startsWith(NOTIFS_KEY_PREFIX))) {
+			if (key && (key.startsWith(TRENDS_KEY_PREFIX) || isNotifsCacheKeyForScope(key, null))) {
 				toRemove.push(key);
 			}
 		}

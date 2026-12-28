@@ -29,6 +29,7 @@ import { resolveNoteMentions } from '@/misc/resolve-note-mentions.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
 import { ChatService } from '@/core/ChatService.js';
 import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { prepareStreamNote } from '@/core/note-stream-helper.js';
 import { runPostCommit } from '@/misc/post-commit.js';
 import Logger from '@/logger.js';
 
@@ -65,38 +66,7 @@ export class NoteDeleteService {
 		target: MiNote,
 		fallbackUser?: Partial<MiUser> | null,
 	): Promise<MiNote & { createdAt?: string }> {
-		let createdAt = (target as MiNote & { createdAt?: string }).createdAt;
-		if (createdAt == null && typeof target.id === 'string' && typeof this.idService?.parse === 'function') {
-			try {
-				const parsed = this.idService.parse(target.id).date;
-				if (!Number.isNaN(parsed.getTime())) {
-					createdAt = parsed.toISOString();
-				}
-			} catch {
-			}
-		}
-		const candidateFallback = fallbackUser && (
-			fallbackUser.requireSigninToViewContents !== undefined
-			|| fallbackUser.makeNotesFollowersOnlyBefore !== undefined
-			|| fallbackUser.makeNotesHiddenBefore !== undefined
-		) ? (fallbackUser as MiUser) : null;
-		let author = target.user ?? candidateFallback;
-		if (author == null && typeof this.usersRepository?.findOne === 'function') {
-			author = await this.usersRepository.findOne({
-				where: { id: target.userId },
-				select: {
-					id: true,
-					requireSigninToViewContents: true,
-					makeNotesFollowersOnlyBefore: true,
-					makeNotesHiddenBefore: true,
-				},
-			});
-		}
-		return {
-			...target,
-			...(createdAt != null ? { createdAt } : {}),
-			...(author != null ? { user: author } : {}),
-		};
+		return prepareStreamNote(target, { idService: this.idService, usersRepository: this.usersRepository }, fallbackUser);
 	}
 
 	async delete(user: Pick<MiUser, 'id' | 'uri' | 'host' | 'isBot'>, note: MiNote, quiet = false, deleter?: MiUser) {

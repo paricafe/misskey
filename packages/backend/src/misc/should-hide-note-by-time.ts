@@ -19,3 +19,24 @@ export function shouldHideNoteByTime(hiddenBefore: number | null | undefined, cr
 		return createdAtSeconds <= hiddenBefore;
 	}
 }
+
+export function isNoteHiddenFromVisitor(
+	ugcVisibilityForVisitor: 'all' | 'local' | 'none',
+	userHost: string | null | undefined,
+	requireSigninToViewContents: boolean | null | undefined,
+): boolean {
+	return ugcVisibilityForVisitor === 'none'
+		|| (ugcVisibilityForVisitor === 'local' && userHost != null)
+		|| Boolean(requireSigninToViewContents);
+}
+
+export function resolveEffectiveNoteVisibilityByTime<V extends string>(
+	visibility: V,
+	makeNotesFollowersOnlyBefore: number | null | undefined,
+	createdAt: string | Date,
+): V | 'followers' {
+	if ((visibility === 'public' || visibility === 'home') && shouldHideNoteByTime(makeNotesFollowersOnlyBefore, createdAt)) {
+		return 'followers';
+	}
+	return visibility;
+}

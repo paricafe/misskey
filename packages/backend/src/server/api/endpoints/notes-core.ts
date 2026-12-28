@@ -18,7 +18,7 @@ import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import { type ApiErrorSpec, catchIds, getNoteOr } from '@/server/api/endpoint-helpers.js';
-import { executeNoteDetail, executeNotesChildrenPreviews, sanitizePackedNotesForViewer } from '@/server/api/note-detail.js';
+import { executeNoteDetail, executeNotesChildrenPreviews, fetchNoteState, sanitizePackedNotesForViewer } from '@/server/api/note-detail.js';
 import type { MiDriveFile } from '@/models/_.js';
 import type { MiNote } from '@/models/Note.js';
 
@@ -200,15 +200,7 @@ export const notesCoreEndpoints = {
 	}, p.obj({ noteId: p.id() }, ['noteId']), async (ps, me, ctx, ext) => {
 		const note = await ctx.notesRepository.findOneBy({ id: ps.noteId });
 		if (note == null) throw new ApiError(ext.errors.noSuchNote);
-		const [favorite, threadMuting, myRenote] = await Promise.all([
-			ctx.noteFavoritesRepository.count({ where: { userId: me.id, noteId: note.id }, take: 1 }),
-			ctx.noteThreadMutingsRepository.count({ where: { userId: me.id, threadId: note.threadId ?? note.id }, take: 1 }),
-			ctx.notesRepository.createQueryBuilder('renote').select('renote.id')
-				.where('renote.userId = :userId', { userId: me.id }).andWhere('renote.renoteId = :noteId', { noteId: note.id })
-				.andWhere('renote.replyId IS NULL').andWhere('renote.text IS NULL').andWhere('renote.cw IS NULL')
-				.andWhere('renote.hasPoll = FALSE').andWhere('renote.fileIds = \'{}\'').orderBy('renote.id', 'DESC').limit(1).getOne(),
-		]);
-		return { isFavorited: favorite !== 0, isMutedThread: threadMuting !== 0, myRenoteId: myRenote?.id ?? null };
+		return await fetchNoteState(ctx, me.id, note);
 	}),
 	'notes/states': defineEndpoint({
 		tags: ['notes'], requireCredential: true, kind: 'read:account',

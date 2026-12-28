@@ -159,9 +159,19 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 
 		service.createNotification('alice', 'mention', { noteId: 'pub-1' }, 'bob');
 		service.createNotification('alice', 'follow', {}, 'bob');
+		service.createNotification('alice', 'mention', { noteId: 'dm-auto' }, 'bob', {
+			note: {
+				id: 'dm-auto',
+				userId: 'bob',
+				visibility: 'specified',
+				visibleUserIds: ['alice'],
+				channelId: null,
+			} as never,
+		});
 		await new Promise(resolve => setTimeout(resolve, 0));
 		expect(JSON.parse(String(xaddCalls[2][6])).isDirectMessage).toBe(false);
 		expect(JSON.parse(String(xaddCalls[3][6])).isDirectMessage).toBeUndefined();
+		expect(JSON.parse(String(xaddCalls[4][6])).isDirectMessage).toBe(true);
 	});
 
 	test('PostScheduledNoteProcessorService tags scheduledNotePosted as isDirectMessage for scheduled DMs', async () => {
@@ -217,14 +227,9 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		const ep = iCoreEndpoints['i/notifications-grouped'].create({
 			notificationService: {
 				getNotifications: vi.fn().mockResolvedValue([
-					{ id: 'n1', type: 'mention', noteId: 'dm-1' },
+					{ id: 'n1', type: 'mention', noteId: 'dm-1', isDirectMessage: true },
 				]),
 				readAllNotification,
-			},
-			notesRepository: {
-				find: vi.fn().mockResolvedValue([
-					{ id: 'dm-1', userId: 'bob', visibility: 'specified', visibleUserIds: ['alice'], channelId: null },
-				]),
 			},
 			notificationEntityService: { packGroupedMany: vi.fn() },
 			idService: { gen: vi.fn() },
@@ -243,7 +248,10 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		const dmIds = Array.from({ length: 40 }, (_, i) => `dm${String(40 - i).padStart(2, '0')}`);
 		const allIds = [...dmIds, 'pub01'];
 		const dbNotesById = new Map<string, { id: string; visibility: string; userId: string; visibleUserIds: string[]; channelId: null }>([
-			...dmIds.map(id => [id, { id, visibility: 'specified', userId: 'bob', visibleUserIds: ['alice'], channelId: null }] as const),
+			...dmIds.map((id): [string, { id: string; visibility: string; userId: string; visibleUserIds: string[]; channelId: null }] => [
+				id,
+				{ id, visibility: 'specified', userId: 'bob', visibleUserIds: ['alice'], channelId: null },
+			]),
 			['pub01', { id: 'pub01', visibility: 'public', userId: 'bob', visibleUserIds: [], channelId: null }],
 		]);
 
@@ -410,8 +418,8 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		expect(permittedWs).toHaveBeenCalledOnce();
 
 		// 4. i/notifications and i/notifications-grouped enforce excludeDirectMessages without read:account
-		const dmNotif = { id: 'n-dm', type: 'mention', noteId: 'dm-1' };
-		const pubNotif = { id: 'n-pub', type: 'mention', noteId: 'pub-1' };
+		const dmNotif = { id: 'n-dm', type: 'mention', noteId: 'dm-1', isDirectMessage: true };
+		const pubNotif = { id: 'n-pub', type: 'mention', noteId: 'pub-1', isDirectMessage: false };
 		const makeNotifCtx = () => {
 			const packMany = vi.fn(async (list: unknown[]) => list);
 			const packGroupedMany = vi.fn(async (list: unknown[]) => list);
@@ -422,12 +430,6 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 					notificationService: {
 						getNotifications: vi.fn().mockResolvedValue([dmNotif, pubNotif]),
 						readAllNotification: vi.fn(),
-					},
-					notesRepository: {
-						find: vi.fn().mockResolvedValue([
-							{ id: 'dm-1', userId: 'bob', visibility: 'specified', visibleUserIds: ['alice'], channelId: null },
-							{ id: 'pub-1', userId: 'bob', visibility: 'public', visibleUserIds: [], channelId: null },
-						]),
 					},
 					notificationEntityService: { packMany, packGroupedMany },
 					idService: { gen: vi.fn() },
@@ -466,19 +468,17 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		expect(groupedRestricted.packGroupedMany).toHaveBeenCalledWith([pubNotif], 'alice', { excludeDirectMessages: true });
 	});
 
-	test('skips pre-pack notesRepository query for explicitly tagged notifications while still checking untagged legacy notifications and expanding scan batch on page 2', async () => {
+	test('filters tagged DM notifications without querying notesRepository and expands scan batch on page 2', async () => {
 		const getNotifications = vi.fn()
 			.mockResolvedValueOnce([
 				{ id: 'n-pub-1', type: 'mention', noteId: 'pub-1', isDirectMessage: false },
 				{ id: 'n-dm-1', type: 'mention', noteId: 'dm-1', isDirectMessage: true },
 			])
 			.mockResolvedValueOnce([
-				{ id: 'n-legacy-dm', type: 'mention', noteId: 'legacy-dm' },
+				{ id: 'n-dm-2', type: 'mention', noteId: 'dm-2', isDirectMessage: true },
 				{ id: 'n-pub-2', type: 'reaction', noteId: 'pub-2', isDirectMessage: false },
 			]);
-		const notesFind = vi.fn().mockResolvedValue([
-			{ id: 'legacy-dm', userId: 'bob', visibility: 'specified', visibleUserIds: ['alice'], channelId: null },
-		]);
+		const notesFind = vi.fn();
 		const packGroupedMany = vi.fn(async (list: unknown[]) => list);
 		const ep = iCoreEndpoints['i/notifications-grouped'].create({
 			notificationService: {
@@ -498,7 +498,7 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 
 		expect(getNotifications).toHaveBeenNthCalledWith(1, 'alice', expect.objectContaining({ limit: 2 }));
 		expect(getNotifications).toHaveBeenNthCalledWith(2, 'alice', expect.objectContaining({ untilId: 'n-dm-1', limit: 64 }));
-		expect(notesFind).toHaveBeenCalledTimes(1);
+		expect(notesFind).not.toHaveBeenCalled();
 		expect(res.map((x: { id: string }) => x.id)).toEqual(['n-pub-1', 'n-pub-2']);
 
 		notesFind.mockClear();
@@ -719,5 +719,78 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		) as Array<{ id: string }>;
 
 		expect(resSingleDeleted.map((x) => x.id)).toEqual(['a000000201', 'a000000203', 'a000000204']);
+	});
+
+	test('i/notifications tops up after packMany filters out untagged historical DM records', async () => {
+		const rawDesc = [
+			{ id: 'n-0002', createdAt: '2026-12-28T10:00:02.000Z', type: 'mention' as const, notifierId: 'bob', noteId: 'dm-1' },
+			{ id: 'n-0001', createdAt: '2026-12-28T10:00:01.000Z', type: 'follow' as const, notifierId: 'carol' },
+		];
+		const getNotifications = vi.fn(async (_userId: string, opts: { untilId?: string; limit?: number }) => {
+			return rawDesc
+				.filter((item) => !opts.untilId || item.id < opts.untilId)
+				.slice(0, opts.limit ?? 20);
+		});
+		const packMany = vi.fn(async (list: Array<{ id: string }>) => list.filter((item) => item.id !== 'n-0002'));
+		const readAllNotification = vi.fn();
+		const ep = iCoreEndpoints['i/notifications'].create({
+			notificationService: { getNotifications, readAllNotification },
+			notificationEntityService: { packMany },
+			idService: { gen: vi.fn() },
+		} as never);
+
+		const res = await ep.exec(
+			{ limit: 1, markAsRead: true, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		) as Array<{ id: string }>;
+
+		expect(res.map((x) => x.id)).toEqual(['n-0001']);
+		expect(readAllNotification).toHaveBeenCalledTimes(1);
+
+		const groupedLegacyRaw = [
+			{ id: 'n-0015', createdAt: '2026-12-28T10:00:05.000Z', type: 'mention' as const, notifierId: 'bob', noteId: 'dm-4' },
+			{ id: 'n-0014', createdAt: '2026-12-28T10:00:04.000Z', type: 'mention' as const, notifierId: 'bob', noteId: 'dm-3' },
+			{ id: 'n-0013', createdAt: '2026-12-28T10:00:03.000Z', type: 'mention' as const, notifierId: 'bob', noteId: 'dm-2' },
+			{ id: 'n-0012', createdAt: '2026-12-28T10:00:02.000Z', type: 'mention' as const, notifierId: 'bob', noteId: 'dm-1' },
+			{ id: 'n-0011', createdAt: '2026-12-28T10:00:01.000Z', type: 'follow' as const, notifierId: 'carol' },
+		];
+		const getGroupedNotifs = vi.fn(async (_userId: string, opts: { untilId?: string; limit?: number }) => (
+			groupedLegacyRaw
+				.filter((item) => !opts.untilId || item.id < opts.untilId)
+				.slice(0, opts.limit ?? 20)
+		));
+		const packGroupedMany = vi.fn(async (list: Array<{ id: string; noteId?: string }>) => (
+			list.filter((item) => !item.noteId?.startsWith('dm-'))
+		));
+		const groupedEp = iCoreEndpoints['i/notifications-grouped'].create({
+			notificationService: { getNotifications: getGroupedNotifs, readAllNotification: vi.fn() },
+			notificationEntityService: { packGroupedMany },
+			idService: { gen: vi.fn() },
+		} as never);
+		const groupedRes = await groupedEp.exec(
+			{ limit: 1, markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		) as Array<{ id: string }>;
+		expect(groupedRes.map((x) => x.id)).toEqual(['n-0011']);
+
+		readAllNotification.mockClear();
+		const packAllFiltered = vi.fn(async () => []);
+		const readOnceEp = iCoreEndpoints['i/notifications'].create({
+			notificationService: {
+				getNotifications: vi.fn(async () => [{ id: 'n-0021', createdAt: '2026-12-28T10:00:01.000Z', type: 'mention' as const, notifierId: 'bob', noteId: 'deleted-note' }]),
+				readAllNotification,
+			},
+			notificationEntityService: { packMany: packAllFiltered },
+			idService: { gen: vi.fn() },
+		} as never);
+		const filteredRes = await readOnceEp.exec(
+			{ limit: 1, markAsRead: true, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		) as Array<{ id: string }>;
+		expect(filteredRes).toEqual([]);
+		expect(readAllNotification).toHaveBeenCalledTimes(1);
 	});
 });

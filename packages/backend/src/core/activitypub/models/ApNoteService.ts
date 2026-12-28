@@ -7,7 +7,8 @@ import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
 import { In } from 'typeorm';
 import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
-import { DB_MAX_IMAGE_COMMENT_LENGTH } from '@/const.js';
+import { DB_MAX_IMAGE_COMMENT_LENGTH, DB_MAX_NOTE_TEXT_LENGTH } from '@/const.js';
+import { normalizeTag } from '@/misc/normalize-tag.js';
 import { truncate } from '@/misc/truncate.js';
 import type { PollsRepository, EmojisRepository, NotesRepository, MiMeta } from '@/models/_.js';
 import type { Config } from '@/config.js';
@@ -16,7 +17,7 @@ import type { MiNote } from '@/models/Note.js';
 import { acquireApObjectLock } from '@/misc/distributed-lock.js';
 import { toArray, toSingle, unique } from '@/misc/prelude/array.js';
 import type { MiEmoji } from '@/models/moderation-models.js';
-import type { MiDriveFile } from '@/models/DriveFile.js';
+import { MiDriveFile } from '@/models/DriveFile.js';
 import { NoteCreateService } from '@/core/NoteCreateService.js';
 import { NoteUpdateService } from '@/core/NoteUpdateService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
@@ -29,7 +30,7 @@ import { bindThis } from '@/decorators.js';
 import { checkHttps } from '@/misc/check-https.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { ApiError } from '@/server/api/error.js';
-import { getOneApId, getApId, getApIds, getOneApHrefNullable, validPost, isEmoji, isQuestion, getApType } from '../type.js';
+import { getOneApId, getApId, getApIds, getOneApHrefNullable, validPost, isDocument, isEmoji, isQuestion, getApType } from '../type.js';
 import { ApLoggerService } from '../ApLoggerService.js';
 import { ChannelFederationService } from '@/core/ChannelFederationService.js';
 import { ApMfmService } from '../ApMfmService.js';
@@ -360,16 +361,81 @@ export class ApNoteService {
 		if (actor.id !== originNote.userId) {
 			throw new IdentifiableError(INVALID_NOTE_ID, 'invalid Note: note author does not match the cached note owner');
 		}
-		if (this.noteUpdateService.isUpdateAlreadyApplied(originNote, updatedAt)) return;
+		const isPollNote = originNote.hasPoll && isQuestion(note) && this.apQuestionService != null;
+		const questionWatermarkMs = isPollNote
+			? (await this.apQuestionService.getQuestionWatermarkMs?.(originNote.id) ?? null)
+			: null;
+		if (questionWatermarkMs != null && updatedAt.getTime() < questionWatermarkMs) {
+			return;
+		}
+		if (
+			this.noteUpdateService.isUpdateAlreadyApplied(originNote, updatedAt)
+			|| (questionWatermarkMs != null && updatedAt.getTime() === questionWatermarkMs)
+		) {
+			if (isPollNote) {
+				await this.apQuestionService.updateQuestion(note, actor, resolver);
+			}
+			return;
+		}
 
 		const apHashtags = extractApHashtags(note.tag);
 		const cw = note.summary || null;
 		const text = this.extractNoteText(note);
+		const trimmedText = text?.trim();
+		const normText = trimmedText && trimmedText.length > 0 ? trimmedText.slice(0, DB_MAX_NOTE_TEXT_LENGTH) : null;
+		const normCw = cw != null && cw.length > 0 ? cw : null;
 		const apMentionRawCount = new Set(this.apMentionService.extractApMentionObjects(note.tag).map(x => x.href)).size;
 		await this.noteUpdateService.assertMentionLimit(actor.id, apMentionRawCount);
-		await this.noteUpdateService.prepareUpdate(actor, originNote);
+		let prematchedAttachmentMeta: {
+			files: MiDriveFile[];
+			fileComments: Array<{ fileId: MiDriveFile['id']; comment: string | null }>;
+			fileSensitives: Array<{ fileId: MiDriveFile['id']; isSensitive: boolean }>;
+		} | undefined;
+		if (isPollNote && Object.hasOwn(note, 'attachment')) {
+			const rawAttachments = toArray(note.attachment);
+			const originFileIds = originNote.fileIds ?? [];
+			if (rawAttachments.length === 0 && originFileIds.length === 0) {
+				prematchedAttachmentMeta = { files: [], fileComments: [], fileSensitives: [] };
+			} else if (rawAttachments.length > 0 && rawAttachments.length === originFileIds.length && typeof this.notesRepository.manager?.getRepository === 'function') {
+				const existingFiles = await this.notesRepository.manager.getRepository(MiDriveFile).findBy({ id: In(originFileIds) });
+				const existingById = new Map(existingFiles.map(f => [f.id, f]));
+				const orderedExisting: MiDriveFile[] = [];
+				let allMatched = true;
+				for (let i = 0; i < rawAttachments.length; i++) {
+					const attach = rawAttachments[i];
+					const existing = existingById.get(originFileIds[i]);
+					if (!existing || !isDocument(attach) || typeof attach.url !== 'string' || (existing.uri !== attach.url && existing.url !== attach.url)) {
+						allMatched = false;
+						break;
+					}
+					const explicitSensitive = typeof attach.sensitive === 'boolean'
+						? attach.sensitive
+						: typeof note.sensitive === 'boolean'
+							? note.sensitive
+							: undefined;
+					const rawComment = truncate(attach.name ?? undefined, DB_MAX_IMAGE_COMMENT_LENGTH) ?? null;
+					const desiredComment = rawComment != null && rawComment !== existing.name && rawComment.length > 0 ? rawComment : null;
+					if ((existing.comment ?? null) !== desiredComment || (explicitSensitive !== undefined && Boolean(existing.isSensitive) !== explicitSensitive)) {
+						allMatched = false;
+						break;
+					}
+					orderedExisting.push(existing);
+				}
+				if (allMatched) {
+					prematchedAttachmentMeta = { files: orderedExisting, fileComments: [], fileSensitives: [] };
+				}
+			}
+		}
+		const attachmentDefinitelyUnchanged = !Object.hasOwn(note, 'attachment') || prematchedAttachmentMeta != null;
+		const preliminaryEdit = !isPollNote
+			|| normText !== (originNote.text ?? null)
+			|| normCw !== (originNote.cw ?? null)
+			|| !attachmentDefinitelyUnchanged;
+		if (preliminaryEdit) {
+			await this.noteUpdateService.assertHistoryLimit(actor, originNote);
+		}
 
-		const resolvedAttachmentMeta = Object.hasOwn(note, 'attachment') ? await this.resolveAttachmentsWithMeta(actor, note) : undefined;
+		const resolvedAttachmentMeta = prematchedAttachmentMeta ?? (Object.hasOwn(note, 'attachment') ? await this.resolveAttachmentsWithMeta(actor, note) : undefined);
 		const files = resolvedAttachmentMeta?.files;
 		const apEmojis = await this.extractEmojiNames(note.tag, actor.host);
 
@@ -378,9 +444,63 @@ export class ApNoteService {
 		const hasAudience = Object.hasOwn(note, 'to') || Object.hasOwn(note, 'cc');
 		const noteAudience = hasAudience ? await this.apAudienceService.parseAudience(actor, note.to, note.cc, resolver) : null;
 		const apMentions = await this.apMentionService.extractApMentions(note.tag, resolver);
-		const apPoll = originNote.hasPoll && isQuestion(note) && this.apQuestionService
+		const apPoll = isPollNote
 			? await this.apQuestionService.extractPollFromQuestion(note, resolver).catch(() => undefined)
 			: undefined;
+
+		if (isPollNote) {
+			const sameStringList = (a: readonly string[], b: readonly string[]) => (
+				a.length === b.length && a.every((v, idx) => v === b[idx])
+			);
+			const sameStringSet = (a: readonly string[], b: readonly string[]) => (
+				sameStringList([...new Set(a)].sort(), [...new Set(b)].sort())
+			);
+			const contentChanged = normText !== (originNote.text ?? null) || normCw !== (originNote.cw ?? null);
+			const attachmentChanged = resolvedAttachmentMeta != null && (
+				!sameStringList(resolvedAttachmentMeta.files.map(f => f.id), originNote.fileIds ?? [])
+				|| resolvedAttachmentMeta.fileComments.length > 0
+				|| resolvedAttachmentMeta.fileSensitives.length > 0
+			);
+			const normTags = [...new Set(apHashtags.filter(tag => Array.from(tag).length <= 128).map(normalizeTag))].slice(0, 32);
+			const tagsChanged = !sameStringSet(normTags, originNote.tags ?? []);
+			const rawCandidateAudience = {
+				visibility: noteAudience?.visibility,
+				visibleUserIds: noteAudience != null ? noteAudience.visibleUsers.map(u => u.id) : undefined,
+			};
+			const effectiveAudience = typeof this.noteUpdateService.resolveEffectiveRemoteAudience === 'function'
+				? await this.noteUpdateService.resolveEffectiveRemoteAudience(actor, originNote, rawCandidateAudience, normCw, normText)
+				: {
+					visibility: rawCandidateAudience.visibility ?? originNote.visibility,
+					visibleUserIds: rawCandidateAudience.visibleUserIds ?? originNote.visibleUserIds ?? [],
+					mediaSilenced: Boolean(this.utilityService.isMediaSilencedHost?.(this.meta?.mediaSilencedHosts ?? [], actor.host)),
+				};
+			const normEmojis = effectiveAudience.mediaSilenced ? [] : apEmojis;
+			const emojisChanged = !sameStringSet(normEmojis, originNote.emojis ?? []);
+			const audienceChanged = effectiveAudience.visibility !== originNote.visibility
+				|| !sameStringSet(effectiveAudience.visibleUserIds, originNote.visibleUserIds ?? []);
+			const audienceIds = [...new Set([...effectiveAudience.visibleUserIds, ...(originNote.replyUserId && originNote.replyUserId !== actor.id ? [originNote.replyUserId] : [])])];
+			const rawMentionIds = [...apMentions.map(u => u.id), ...audienceIds];
+			const normMentionIds = effectiveAudience.visibility === 'specified'
+				? rawMentionIds.filter(id => audienceIds.includes(id))
+				: rawMentionIds;
+			const mentionsChanged = !sameStringSet(normMentionIds, originNote.mentions ?? []);
+			const existingPoll = typeof this.pollsRepository?.findOneBy === 'function'
+				? await this.pollsRepository.findOneBy({ noteId: originNote.id })
+				: null;
+			const pollStructureChanged = existingPoll != null && apPoll != null && apPoll.choices.length >= 2 && (
+				!sameStringList(existingPoll.choices, apPoll.choices)
+				|| existingPoll.multiple !== apPoll.multiple
+				|| (existingPoll.expiresAt?.getTime() ?? null) !== (apPoll.expiresAt?.getTime() ?? null)
+			);
+			if (!contentChanged && !attachmentChanged && !tagsChanged && !emojisChanged && !audienceChanged && !mentionsChanged && !pollStructureChanged) {
+				await assertLockOwned();
+				await this.apQuestionService.updateQuestion(note, actor, resolver);
+				return undefined;
+			}
+			if (!preliminaryEdit) {
+				await this.noteUpdateService.assertHistoryLimit(actor, originNote);
+			}
+		}
 
 		await assertLockOwned();
 		await this.noteUpdateService.update(actor, originNote, {
@@ -407,6 +527,9 @@ export class ApNoteService {
 			} : {}),
 			updatedAt,
 		}, silent);
+		if (isPollNote) {
+			await this.apQuestionService.advanceQuestionWatermarkMs?.(originNote.id, updatedAt.getTime());
+		}
 		return undefined;
 	}
 

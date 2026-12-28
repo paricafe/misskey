@@ -50,7 +50,8 @@ import { DB_MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { RoleService } from '@/core/RoleService.js';
 import { SearchService } from '@/core/SearchService.js';
 import { FeaturedService } from '@/core/FeaturedService.js';
-import { FanoutTimelineService } from '@/core/FanoutTimelineService.js';
+import { FanoutTimelineService, resolveNoteFanoutTargets } from '@/core/FanoutTimelineService.js';
+import { prepareStreamNote } from '@/core/note-stream-helper.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
 import { isReply } from '@/misc/is-reply.js';
@@ -134,7 +135,6 @@ class NotificationManager {
 			const data = x.reason === 'renote' ? { noteId: this.note.id, targetNoteId: this.note.renoteId! } : { noteId: this.note.id };
 			if (this.isDirectMessage) {
 				this.notificationService.createNotification(x.target, x.reason, data, this.notifier.id, {
-					isDirectMessage: true,
 					directConversationKey: this.directConversationKeys.get(x.target) ?? null,
 					note: this.note,
 				});
@@ -662,33 +662,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 	}
 
 	private async prepareStreamNote(target: MiNote): Promise<MiNote & { createdAt?: string }> {
-		let createdAt = (target as MiNote & { createdAt?: string }).createdAt;
-		if (createdAt == null && typeof target.id === 'string' && typeof this.idService?.parse === 'function') {
-			try {
-				const parsed = this.idService.parse(target.id).date;
-				if (!Number.isNaN(parsed.getTime())) {
-					createdAt = parsed.toISOString();
-				}
-			} catch {
-			}
-		}
-		let author = target.user ?? null;
-		if (author == null && typeof this.usersRepository?.findOne === 'function') {
-			author = await this.usersRepository.findOne({
-				where: { id: target.userId },
-				select: {
-					id: true,
-					requireSigninToViewContents: true,
-					makeNotesFollowersOnlyBefore: true,
-					makeNotesHiddenBefore: true,
-				},
-			});
-		}
-		return {
-			...target,
-			...(createdAt != null ? { createdAt } : {}),
-			...(author != null ? { user: author } : {}),
-		};
+		return prepareStreamNote(target, { idService: this.idService, usersRepository: this.usersRepository });
 	}
 
 	@bindThis
@@ -828,57 +802,38 @@ export class NoteCreateService implements OnApplicationShutdown {
 					})
 					: Promise.resolve([]),
 			]);
-			const targetHomeIds = new Set<string>(channelFollowings.map(cf => cf.followerId));
-			if (broadcastPublic) {
-				if (note.userHost == null) targetHomeIds.add(user.id);
-				for (const f of authorFollowings) {
-					if (isReply(note, f.followerId) && !f.withReplies) continue;
-					targetHomeIds.add(f.followerId);
-				}
-				if (note.userHost == null) {
-					if (isReply(note)) {
-						this.fanoutTimelineService.push('localTimelineWithReplies', note.id, 300, r);
-						if (note.replyUserHost == null) this.fanoutTimelineService.push(`localTimelineWithReplyTo:${note.replyUserId}`, note.id, 300 / 10, r);
-					} else {
-						pushPair('localTimeline', 'localTimelineWithFiles', 1000);
-					}
+			const targets = resolveNoteFanoutTargets({
+				note,
+				authorId: user.id,
+				channelFollowerIds: channelFollowings.map(cf => cf.followerId),
+				followings: authorFollowings,
+			});
+			if (targets.includeLocalTimeline) {
+				if (isReply(note)) {
+					this.fanoutTimelineService.push('localTimelineWithReplies', note.id, 300, r);
+					if (note.replyUserHost == null) this.fanoutTimelineService.push(`localTimelineWithReplyTo:${note.replyUserId}`, note.id, 300 / 10, r);
+				} else {
+					pushPair('localTimeline', 'localTimelineWithFiles', 1000);
 				}
 			}
-			for (const uid of targetHomeIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
+			for (const uid of targets.homeUserIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
 		} else {
-			// eslint-disable-next-line prefer-const
-			let [followings, memberships] = await Promise.all([
+			const [followings, memberships] = await Promise.all([
 				this.followingsRepository.find({ where: { followeeId: user.id, followerHost: IsNull(), isFollowerHibernated: false }, select: { followerId: true, withReplies: true } }),
 				this.userListMembershipsRepository.find({ where: { userId: user.id }, select: { userListId: true, userListUserId: true, withReplies: true } }),
 			]);
-			if (note.visibility === 'followers') {
-				const followerIds = new Set(followings.map(f => f.followerId));
-				memberships = memberships.filter(x => x.userListUserId === user.id || followerIds.has(x.userListUserId));
-			}
-
-			for (const f of followings) {
-				if (note.visibility === 'specified' && !note.visibleUserIds.includes(f.followerId)) continue;
-				if (isReply(note, f.followerId) && !f.withReplies) continue;
-				pushPair(`homeTimeline:${f.followerId}`, `homeTimelineWithFiles:${f.followerId}`, this.meta.perUserHomeTimelineCacheMax);
-			}
-			for (const m of memberships) {
-				if (note.visibility === 'specified' && note.userId !== m.userListUserId && !note.visibleUserIds.includes(m.userListUserId)) continue;
-				if (isReply(note, m.userListUserId) && !m.withReplies) continue;
-				pushPair(`userListTimeline:${m.userListId}`, `userListTimelineWithFiles:${m.userListId}`, this.meta.perUserListTimelineCacheMax);
-			}
-
-			if (note.userHost == null && (note.visibility !== 'specified' || !note.visibleUserIds.includes(user.id))) {
-				pushPair(`homeTimeline:${user.id}`, `homeTimelineWithFiles:${user.id}`, this.meta.perUserHomeTimelineCacheMax);
-			}
+			const targets = resolveNoteFanoutTargets({ note, authorId: user.id, followings, memberships });
+			for (const uid of targets.homeUserIds) pushPair(`homeTimeline:${uid}`, `homeTimelineWithFiles:${uid}`, this.meta.perUserHomeTimelineCacheMax);
+			for (const listId of targets.userListIds) pushPair(`userListTimeline:${listId}`, `userListTimelineWithFiles:${listId}`, this.meta.perUserListTimelineCacheMax);
 			if (isReply(note)) {
 				this.fanoutTimelineService.push(`userTimelineWithReplies:${user.id}`, note.id, userTlMax, r);
-				if (note.visibility === 'public' && note.userHost == null) {
+				if (targets.includeLocalTimeline) {
 					this.fanoutTimelineService.push('localTimelineWithReplies', note.id, 300, r);
 					if (note.replyUserHost == null) this.fanoutTimelineService.push(`localTimelineWithReplyTo:${note.replyUserId}`, note.id, 300 / 10, r);
 				}
 			} else {
 				pushPair(`userTimeline:${user.id}`, `userTimelineWithFiles:${user.id}`, userTlMax);
-				if (note.visibility === 'public' && note.userHost == null) pushPair('localTimeline', 'localTimelineWithFiles', 1000);
+				if (targets.includeLocalTimeline) pushPair('localTimeline', 'localTimelineWithFiles', 1000);
 			}
 
 			if (Math.random() < 0.1) process.nextTick(() => this.checkHibernation(followings));

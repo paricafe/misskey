@@ -8,6 +8,8 @@ import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
+import { isReply } from '@/misc/is-reply.js';
+import type { MiNote } from '@/models/Note.js';
 
 export type FanoutTimelineName = (
 	| `homeTimeline:${string}`
@@ -132,4 +134,64 @@ export class FanoutTimelineService {
 	public remove(name: FanoutTimelineName, id: string) {
 		return this.redisForTimelines.lrem('list:' + name, 0, id);
 	}
+}
+
+export function resolveNoteFanoutTargets(params: {
+	note: Pick<MiNote, 'userId' | 'userHost' | 'channelId' | 'visibility' | 'visibleUserIds' | 'replyUserId' | 'replyUserHost'>;
+	authorId: string;
+	channelFollowerIds?: readonly string[];
+	followings?: readonly { followerId: string; withReplies: boolean }[];
+	memberships?: readonly { userListId: string; userListUserId: string; withReplies: boolean }[];
+}): {
+	homeUserIds: string[];
+	userListIds: string[];
+	includeLocalTimeline: boolean;
+} {
+	const { note, authorId, channelFollowerIds = [], followings = [], memberships = [] } = params;
+	if (note.channelId != null) {
+		const targetHomeIds = new Set<string>(channelFollowerIds);
+		const broadcastPublic = note.visibility === 'public';
+		if (broadcastPublic) {
+			if (note.userHost == null) targetHomeIds.add(authorId);
+			for (const f of followings) {
+				if (isReply(note, f.followerId) && !f.withReplies) continue;
+				targetHomeIds.add(f.followerId);
+			}
+		}
+		return {
+			homeUserIds: [...targetHomeIds],
+			userListIds: [],
+			includeLocalTimeline: broadcastPublic && note.userHost == null,
+		};
+	}
+
+	const filteredMemberships = note.visibility === 'followers'
+		? (() => {
+			const followerIds = new Set(followings.map(f => f.followerId));
+			return memberships.filter(x => x.userListUserId === authorId || followerIds.has(x.userListUserId));
+		})()
+		: memberships;
+
+	const homeIds = new Set<string>();
+	for (const f of followings) {
+		if (note.visibility === 'specified' && !note.visibleUserIds.includes(f.followerId)) continue;
+		if (isReply(note, f.followerId) && !f.withReplies) continue;
+		homeIds.add(f.followerId);
+	}
+	if (note.userHost == null && (note.visibility !== 'specified' || !note.visibleUserIds.includes(authorId))) {
+		homeIds.add(authorId);
+	}
+
+	const userListIds: string[] = [];
+	for (const m of filteredMemberships) {
+		if (note.visibility === 'specified' && note.userId !== m.userListUserId && !note.visibleUserIds.includes(m.userListUserId)) continue;
+		if (isReply(note, m.userListUserId) && !m.withReplies) continue;
+		userListIds.push(m.userListId);
+	}
+
+	return {
+		homeUserIds: [...homeIds],
+		userListIds,
+		includeLocalTimeline: note.visibility === 'public' && note.userHost == null,
+	};
 }

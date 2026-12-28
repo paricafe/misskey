@@ -794,63 +794,6 @@ describe('MkStreamingNotificationsTimeline unread indicator sync', () => {
 		expect(mocks.streamSend).not.toHaveBeenCalled();
 	});
 
-	test('deduplicates legacy unpatched grouped notification snapshots without newestId on reconnect catch-up', async () => {
-		const targetNote = {
-			id: 'note-grp-legacy',
-			createdAt: '2026-12-28T09:59:00.000Z',
-			userId: 'me',
-			user: { id: 'me', username: 'me', host: null },
-			text: 'Legacy grouped note',
-			visibility: 'public',
-		};
-		const alice = { id: 'u-alice', username: 'alice', host: null };
-		const bob = { id: 'u-bob', username: 'bob', host: null };
-
-		mocks.apiMock.mockReset().mockImplementation(async (_ep: string, params?: { sinceId?: string }) => {
-			if (params?.sinceId === 'notif-0100') {
-				return [{
-					id: 'notif-0200',
-					createdAt: '2026-12-28T10:00:05.000Z',
-					type: 'reaction',
-					user: bob,
-					note: targetNote,
-					reaction: '🎉',
-				}];
-			}
-			return [{
-				id: 'notif-0100',
-				createdAt: '2026-12-28T10:00:05.000Z',
-				type: 'reaction:grouped',
-				note: targetNote,
-				reactions: [
-					{ user: bob, reaction: '🎉' },
-					{ user: alice, reaction: '❤️' },
-				],
-			}];
-		});
-
-		const Host = defineComponent({
-			setup() {
-				return () => h(MkStreamingNotificationsTimeline);
-			},
-		});
-
-		mountHost(Host);
-		await flushAsync();
-		await flushAsync();
-
-		expect(document.querySelectorAll('[data-notification-item]').length).toBe(1);
-		mocks.streamSend.mockClear();
-
-		emitMainChannel('stream:_disconnected_', undefined);
-		emitMainChannel('stream:_connected_', undefined);
-		await flushAsync();
-		await flushAsync();
-
-		expect(document.querySelectorAll('[data-notification-item]').length).toBe(1);
-		expect(mocks.streamSend).not.toHaveBeenCalled();
-	});
-
 	test('merges overlapping live WebSocket single reactions with catch-up reaction:grouped without dropping or duplicating constituents', async () => {
 		const targetNote = {
 			id: 'note-grp-overlap',
@@ -924,123 +867,71 @@ describe('MkStreamingNotificationsTimeline unread indicator sync', () => {
 		expect(renderedIds).toEqual(['notif-0103', 'notif-0101', 'notif-0100']);
 	});
 
-	test('preserves partially overlapping new reaction after legacy grouped snapshot and avoids duplicate read acks on legacy renote:grouped newestId backfill', async () => {
-		const targetNote = {
-			id: 'note-grp-r2',
-			createdAt: '2026-12-28T09:59:00.000Z',
-			userId: 'me',
-			user: { id: 'me', username: 'me', host: null },
-			text: 'R2 grouped note',
-			visibility: 'public',
-		};
-		const renoteWrapper = {
-			id: 'rn-wrap-r2',
-			createdAt: '2026-12-28T10:00:05.000Z',
-			userId: 'u-bob',
-			user: { id: 'u-bob', username: 'bob', host: null },
-			text: null,
-			renoteId: targetNote.id,
-			renote: targetNote,
-			visibility: 'public',
-		};
-		const alice = { id: 'u-alice', username: 'alice', host: null };
-		const bob = { id: 'u-bob', username: 'bob', host: null };
-		const carol = { id: 'u-carol', username: 'carol', host: null };
+	test('trims valid newestId-bounded partial overlap without duplicating reactions and cleans legacy v1 widget caches', async () => {
+		const { filterRedundantGroupedNotifications } = await import('@@/js/grouped-notification-cursor.js');
+		const { clearAllWidgetSwrCaches, purgeWidgetNotificationsForAccountScope } = await import('@/utility/widget-swr-cache.js');
 
-		let phase: 'initial' | 'backfill' = 'initial';
-		mocks.apiMock.mockReset().mockImplementation(async (_ep: string, params?: { sinceId?: string }) => {
-			if (params?.sinceId === 'notif-0101') {
-				return [
-					{
-						id: 'notif-0102',
-						newestId: 'notif-0103',
-						createdAt: '2026-12-28T10:00:10.000Z',
-						type: 'reaction:grouped',
-						note: targetNote,
-						reactions: [
-							{ user: bob, reaction: '🎉' },
-							{ user: bob, reaction: '🎉' },
-						],
-					},
-					{
-						id: 'notif-0104',
-						createdAt: '2026-12-28T10:00:12.000Z',
-						type: 'follow',
-						user: carol,
-					},
-				];
-			}
-			if (phase === 'backfill') {
-				return [{
-					id: 'notif-0201',
-					newestId: 'notif-0202',
-					createdAt: '2026-12-28T10:00:05.000Z',
-					type: 'renote:grouped',
-					note: renoteWrapper,
-					users: [bob, alice],
-				}];
-			}
-			return [{
-				id: 'notif-0101',
-				createdAt: '2026-12-28T10:00:05.000Z',
+		const note = { id: 'note-ov' };
+		const makeR = (n: number) => ({ user: { id: `u-${String(n).padStart(2, '0')}` }, reaction: '👍' });
+		type TestGroupedNotif = {
+			id: string;
+			newestId?: string;
+			type: string;
+			note: { id: string };
+			reactions?: Array<{ user: { id: string }; reaction: string }>;
+			user?: { id: string };
+			reaction?: string;
+		};
+		const existing: TestGroupedNotif[] = [
+			{
+				id: 'n-01',
+				newestId: 'n-20',
 				type: 'reaction:grouped',
-				note: targetNote,
-				reactions: [
-					{ user: bob, reaction: '🎉' },
-					{ user: alice, reaction: '❤️' },
-				],
-			}];
-		});
-
-		const tlRef = ref<{ refreshNotifications: () => Promise<void> } | null>(null);
-		const Host = defineComponent({
-			setup() {
-				return () => h(MkStreamingNotificationsTimeline, { ref: tlRef });
+				note,
+				reactions: Array.from({ length: 20 }, (_, i) => makeR(20 - i)),
 			},
-		});
+			{
+				id: 'n-21',
+				type: 'reaction',
+				note,
+				user: { id: 'u-21' },
+				reaction: '👍',
+			},
+		];
+		const incoming: TestGroupedNotif[] = [
+			{
+				id: 'n-02',
+				newestId: 'n-21',
+				type: 'reaction:grouped',
+				note,
+				reactions: Array.from({ length: 20 }, (_, i) => makeR(21 - i)),
+			},
+		];
 
-		mountHost(Host);
-		await flushAsync();
-		await flushAsync();
+		const filtered = filterRedundantGroupedNotifications(incoming, existing);
+		const existingIds = new Set(existing.map((item) => item.id));
+		const merged = [...existing, ...filtered.filter((item) => !existingIds.has(item.id))];
+		const total = merged.reduce(
+			(sum, item) => sum + ('reactions' in item && Array.isArray(item.reactions) ? item.reactions.length : 1),
+			0,
+		);
+		expect(total).toBe(21);
+		expect(filtered).toEqual([{
+			id: 'n-21',
+			newestId: 'n-21',
+			type: 'reaction:grouped',
+			note,
+			reactions: [makeR(21)],
+		}]);
 
-		emitMainChannel('stream:_disconnected_', undefined);
-		emitMainChannel('stream:_connected_', undefined);
-		await flushAsync();
-		await flushAsync();
+		window.localStorage.setItem('mk_widget_notifs_v1:host/acc|g|', '{"old":true}');
+		window.localStorage.setItem('mk_widget_notifs_v2:host/acc|g|', '{"new":true}');
+		purgeWidgetNotificationsForAccountScope('host/acc');
+		expect(window.localStorage.getItem('mk_widget_notifs_v1:host/acc|g|')).toBeNull();
+		expect(window.localStorage.getItem('mk_widget_notifs_v2:host/acc|g|')).toBeNull();
 
-		const idsAfterCatchUp = [...document.querySelectorAll('[data-notification-item]')].map((el) => el.getAttribute('data-notification-item'));
-		expect(idsAfterCatchUp).toEqual(['notif-0104', 'notif-0103', 'notif-0101']);
-
-		mocks.apiMock.mockReset().mockImplementation(async () => {
-			if (phase === 'initial') {
-				return [{
-					id: 'notif-0201',
-					createdAt: '2026-12-28T10:00:01.000Z',
-					type: 'renote:grouped',
-					note: renoteWrapper,
-					users: [bob, alice],
-				}];
-			}
-			return [{
-				id: 'notif-0201',
-				newestId: 'notif-0202',
-				createdAt: '2026-12-28T10:00:05.000Z',
-				type: 'renote:grouped',
-				note: renoteWrapper,
-				users: [bob, alice],
-			}];
-		});
-
-		phase = 'initial';
-		await tlRef.value!.refreshNotifications();
-		await flushAsync();
-		await flushAsync();
-		mocks.streamSend.mockClear();
-
-		phase = 'backfill';
-		await tlRef.value!.refreshNotifications();
-		await flushAsync();
-		await flushAsync();
-		expect(mocks.streamSend).not.toHaveBeenCalled();
+		window.localStorage.setItem('mk_widget_notifs_v1:host/other|g|', '{"old":true}');
+		clearAllWidgetSwrCaches();
+		expect(window.localStorage.getItem('mk_widget_notifs_v1:host/other|g|')).toBeNull();
 	});
 });
