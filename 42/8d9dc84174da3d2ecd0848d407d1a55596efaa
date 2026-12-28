@@ -1,0 +1,293 @@
+packages/backend/src/core/PollVoteService.test.ts
+  3d4b3adb47484450 55-58,104,129-131,564,586,612,665
+packages/backend/src/core/ReactionService.ts
+  3d4b3adb47484450 162-166,168-170,172,174-179
+packages/backend/src/server/api/stream/channels/chat-room.test.ts
+  3d4b3adb47484450 20
+packages/backend/src/server/api/stream/channels/feature-channels.ts
+  3d4b3adb47484450 246
+packages/backend/test/unit/server/api/stream/Connection.ts
+  3d4b3adb47484450 16,86
+packages/backend/src/server/web/HtmlTemplateService.test.ts
+  3d4b3adb47484450 739-760
+packages/backend/src/server/api/user-detail.ts
+  3d4b3adb47484450 279-280
+packages/backend/src/core/entities/UserEntityService.perf.test.ts
+  3d4b3adb47484450 221
+packages/backend/src/misc/cache.ts
+  3d4b3adb47484450 48,57,68-69,196-197
+packages/backend/src/core/telemetry/client-telemetry-aggregator.ts
+  3d4b3adb47484450 900-901
+packages/backend/src/core/NoteUpdateService.test.ts
+  3d4b3adb47484450 66-72,685,717-724
+packages/backend/src/core/telemetry/client-telemetry-schema.ts
+  3d4b3adb47484450 324,462,482,485-492
+packages/backend/src/server/api/ApiServerService.ts
+  3d4b3adb47484450 50,214-215,220
+packages/backend/src/server/api/endpoint-registry.ts
+  3d4b3adb47484450 6,11
+packages/backend/src/core/telemetry/ServerErrorTelemetryService.ts
+  3d4b3adb47484450 16,339-345
+packages/backend/src/core/ReactionsBufferingService.ts
+  3d4b3adb47484450 41,44,50-52,62-64,112-113,116,126,134,155-156,159,161,203,209,215
+packages/backend/src/core/telemetry/FrontendErrorTelemetryService.ts
+  3d4b3adb47484450 28,244-250
+packages/backend/src/core/telemetry/telemetry-redis-utils.ts
+  3d4b3adb47484450 6,8-9,12-24,26-62
+packages/backend/src/core/NoteUpdateService.ts
+  3d4b3adb47484450 239-241,243-244,253,301-302,309
+packages/backend/src/core/telemetry/ClientTelemetryService.test.ts
+  3d4b3adb47484450 70,87,92,97,253,258,262,266,270,296,517-518,522
+packages/backend/src/server/api/stream/Connection.test.ts
+  3d4b3adb47484450 14
+packages/backend/src/server/web/HtmlTemplateService.ts
+  3d4b3adb47484450 323-336
+packages/backend/src/core/entities/UserEntityService.test.ts
+  3d4b3adb47484450 357
+packages/backend/src/core/entities/UserEntityService.ts
+  3d4b3adb47484450 375,494-495
+packages/backend/src/core/ChatService.ts
+  3d4b3adb47484450 136,141,145-147,150,166-167,271-272,287,297,300,311,655,664,671,708,756,763,771
+packages/backend/src/core/ClientUsageStatsService.test.ts
+  3d4b3adb47484450 113-116,139,153,158,162,171
+packages/backend/src/core/ClientUsageStatsService.ts
+  3d4b3adb47484450 167-170
+packages/backend/src/core/PollVoteService.ts
+  3d4b3adb47484450 120,134-137,139-140,143,145
+packages/backend/src/core/ChatService.test.ts
+  3d4b3adb47484450 83-84,89,101-102,254-257,290-293,341,343-344
+packages/backend/src/core/activitypub/models/ApQuestionService.ts
+  3d4b3adb47484450 156-164,166,168-172
+packages/backend/src/server/api/ApiCallService.ts
+  3d4b3adb47484450 422
+packages/backend/src/core/ReactionsBufferingService.test.ts
+  3d4b3adb47484450 66,72-75,78
+packages/backend/src/misc/cache.test.ts
+  3d4b3adb47484450 76,85-98
+packages/backend/src/core/telemetry/ClientTelemetryService.ts
+  3d4b3adb47484450 31,401,459,542,556-557,560,599,613,652,690
+packages/backend/src/core/ReactionService.test.ts
+  3d4b3adb47484450 15,20,22-27,65,68,75,79,102,111,131,240,279,292
+packages/backend/src/core/entities/NoteEntityService.ts
+  3d4b3adb47484450 724
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "428d9dc84174da3d2ecd0848d407d1a55596efaa",
+  "prompts": {
+    "3d4b3adb47484450": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc5d-170c-7ca3-8e24-52f46ea4177d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 368,
+      "total_deletions": 1062,
+      "accepted_lines": 364,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/ReactionsBufferingService.ts": {
+          "additions": 20,
+          "deletions": 23,
+          "accepted_lines": 20
+        },
+        "packages/backend/src/core/telemetry/telemetry-redis-utils.ts": {
+          "additions": 62,
+          "accepted_lines": 62
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-aggregator.ts": {
+          "additions": 2,
+          "deletions": 4,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/AuthenticateService.ts": {
+          "deletions": 14
+        },
+        "packages/backend/src/server/api/user-detail.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoint-base.test.ts": {
+          "deletions": 56
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.ts": {
+          "additions": 14,
+          "deletions": 47,
+          "accepted_lines": 14
+        },
+        "packages/backend/src/core/ChatService.ts": {
+          "additions": 21,
+          "deletions": 113,
+          "accepted_lines": 21
+        },
+        "packages/backend/src/core/telemetry/ServerErrorTelemetryService.ts": {
+          "additions": 8,
+          "deletions": 48,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/core/telemetry/client-telemetry-schema.ts": {
+          "additions": 11,
+          "deletions": 27,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 4,
+          "deletions": 23,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/telemetry/FrontendErrorTelemetryService.ts": {
+          "additions": 8,
+          "deletions": 48,
+          "accepted_lines": 8
+        },
+        "packages/backend/src/core/PollVoteService.test.ts": {
+          "additions": 12,
+          "deletions": 4,
+          "accepted_lines": 12
+        },
+        "packages/backend/src/server/api/stream/channels/feature-channels.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/server/api/AuthenticateService.ts": {
+          "deletions": 109
+        },
+        "packages/backend/src/core/ClientUsageStatsService.ts": {
+          "additions": 4,
+          "deletions": 41,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/activitypub/models/ApQuestionService.ts": {
+          "additions": 15,
+          "deletions": 28,
+          "accepted_lines": 15
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 13,
+          "deletions": 15,
+          "accepted_lines": 13
+        },
+        "packages/backend/src/server/api/StreamingApiServerService.ts": {
+          "deletions": 1
+        },
+        "packages/backend/src/server/api/stream/Connection.ts": {
+          "deletions": 22
+        },
+        "packages/backend/src/core/ChatService.test.ts": {
+          "additions": 16,
+          "deletions": 52,
+          "accepted_lines": 16
+        },
+        "packages/backend/src/core/NoteUpdateService.test.ts": {
+          "additions": 19,
+          "deletions": 13,
+          "accepted_lines": 16
+        },
+        "packages/backend/src/server/api/stream/Connection.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/test/unit/server/api/stream/Connection.ts": {
+          "additions": 2,
+          "deletions": 57,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/stream/channels/chat-room.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoint-registry.ts": {
+          "additions": 2,
+          "deletions": 5,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/misc/cache.test.ts": {
+          "additions": 17,
+          "accepted_lines": 17
+        },
+        "packages/backend/src/server/api/endpoint-base.ts": {
+          "deletions": 5
+        },
+        "packages/backend/src/core/ReactionService.test.ts": {
+          "additions": 19,
+          "deletions": 19,
+          "accepted_lines": 18
+        },
+        "packages/backend/src/core/entities/UserEntityService.perf.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "additions": 11,
+          "deletions": 47,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/PollVoteService.ts": {
+          "additions": 9,
+          "deletions": 35,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 1,
+          "deletions": 3,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/entities/UserEntityService.test.ts": {
+          "additions": 1,
+          "deletions": 5,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/ClientUsageStatsService.test.ts": {
+          "additions": 9,
+          "deletions": 12,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/misc/cache.ts": {
+          "additions": 6,
+          "deletions": 48,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/test/unit/server/api/endpoint-base.ts": {
+          "deletions": 70
+        },
+        "packages/backend/src/core/ReactionsBufferingService.test.ts": {
+          "additions": 6,
+          "deletions": 7,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 22,
+          "accepted_lines": 22
+        },
+        "packages/backend/src/core/entities/NoteEntityService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/NoteUpdateService.ts": {
+          "additions": 9,
+          "deletions": 20,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/core/ReactionService.ts": {
+          "additions": 15,
+          "deletions": 31,
+          "accepted_lines": 15
+        }
+      }
+    }
+  }
+}
