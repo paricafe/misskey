@@ -51,10 +51,11 @@ export const packedNotificationSchema = {
 		notif('createToken'),
 		notif('app', { body: s.str(), header: s.strN(), icon: s.strN() }),
 		notif('reaction:grouped', {
+			newestId: s.idO(),
 			note: s.ref('Note'),
 			reactions: s.arr(s.bareObj({ user: s.ref('UserLite'), reaction: s.str() }, { required: ['user', 'reaction'] })),
 		}),
-		notif('renote:grouped', { note: s.ref('Note'), users: s.arr(s.ref('UserLite')) }),
+		notif('renote:grouped', { newestId: s.idO(), note: s.ref('Note'), users: s.arr(s.ref('UserLite')) }),
 		notif('test'),
 	],
 } as const;

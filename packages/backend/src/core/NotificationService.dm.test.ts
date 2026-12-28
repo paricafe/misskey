@@ -516,4 +516,208 @@ describe('DM notification, push, pagination, and token scope isolation', () => {
 		expect(notesFind).not.toHaveBeenCalled();
 		expect(fastRes.map((x: { id: string }) => x.id)).toEqual(['n-fast-1', 'n-fast-2']);
 	});
+
+	test('i/notifications-grouped preserves oldest id for untilId, exposes newestId for sinceId, and normalizes ascending sinceId batches', async () => {
+		const storedDesc = [
+			{
+				id: 'a000000200',
+				createdAt: '2026-12-28T10:00:05.000Z',
+				type: 'reaction' as const,
+				notifierId: 'bob',
+				noteId: 'note1',
+				reaction: '🎉',
+				isDirectMessage: false,
+			},
+			{
+				id: 'a000000100',
+				createdAt: '2026-12-28T10:00:01.000Z',
+				type: 'reaction' as const,
+				notifierId: 'carol',
+				noteId: 'note1',
+				reaction: '❤️',
+				isDirectMessage: false,
+			},
+		];
+
+		const getNotifications = vi.fn(async (_userId: string, opts: { sinceId?: string; untilId?: string }) => {
+			if (opts.sinceId && !opts.untilId) {
+				return [...storedDesc]
+					.reverse()
+					.filter((item) => item.id > opts.sinceId!);
+			}
+			if (opts.untilId && !opts.sinceId) {
+				return storedDesc.filter((item) => item.id < opts.untilId!);
+			}
+			return [...storedDesc];
+		});
+		const packGroupedMany = vi.fn(async (list: unknown[]) => list);
+		const ep = iCoreEndpoints['i/notifications-grouped'].create({
+			notificationService: {
+				getNotifications,
+				readAllNotification: vi.fn(),
+			},
+			notesRepository: { find: vi.fn().mockResolvedValue([]) },
+			notificationEntityService: { packGroupedMany },
+			idService: { gen: vi.fn() },
+		} as never);
+
+		const initial = await ep.exec(
+			{ limit: 20, markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		) as Array<{ id: string; newestId?: string; createdAt: string; type: string; reactions?: Array<{ userId: string; reaction: string }>; userIds?: string[] }>;
+
+		expect(initial).toEqual([{
+			type: 'reaction:grouped',
+			id: 'a000000100',
+			newestId: 'a000000200',
+			createdAt: '2026-12-28T10:00:05.000Z',
+			noteId: 'note1',
+			reactions: [
+				{ userId: 'bob', reaction: '🎉' },
+				{ userId: 'carol', reaction: '❤️' },
+			],
+		}]);
+
+		const catchUpNone = await ep.exec(
+			{ limit: 20, sinceId: initial[0]!.newestId, markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		);
+		expect(catchUpNone).toEqual([]);
+
+		storedDesc.unshift(
+			{
+				id: 'a000000600',
+				createdAt: '2026-12-28T10:02:05.000Z',
+				type: 'renote' as never,
+				notifierId: 'erin',
+				noteId: 'rn2',
+				targetNoteId: 'target9',
+				isDirectMessage: false,
+			} as never,
+			{
+				id: 'a000000500',
+				createdAt: '2026-12-28T10:02:01.000Z',
+				type: 'renote' as never,
+				notifierId: 'dave',
+				noteId: 'rn1',
+				targetNoteId: 'target9',
+				isDirectMessage: false,
+			} as never,
+			{
+				id: 'a000000400',
+				createdAt: '2026-12-28T10:01:05.000Z',
+				type: 'reaction' as const,
+				notifierId: 'dave',
+				noteId: 'note2',
+				reaction: '👍',
+				isDirectMessage: false,
+			},
+			{
+				id: 'a000000300',
+				createdAt: '2026-12-28T10:01:01.000Z',
+				type: 'reaction' as const,
+				notifierId: 'bob',
+				noteId: 'note2',
+				reaction: '🔥',
+				isDirectMessage: false,
+			},
+		);
+
+		const catchUpAsc = await ep.exec(
+			{ limit: 20, sinceId: initial[0]!.newestId, markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		) as Array<{ id: string; newestId?: string; createdAt: string; type: string; noteId?: string; reactions?: Array<{ userId: string; reaction: string }>; userIds?: string[] }>;
+
+		expect(catchUpAsc).toEqual([
+			{
+				type: 'reaction:grouped',
+				id: 'a000000300',
+				newestId: 'a000000400',
+				createdAt: '2026-12-28T10:01:05.000Z',
+				noteId: 'note2',
+				reactions: [
+					{ userId: 'dave', reaction: '👍' },
+					{ userId: 'bob', reaction: '🔥' },
+				],
+			},
+			{
+				type: 'renote:grouped',
+				id: 'a000000500',
+				newestId: 'a000000600',
+				createdAt: '2026-12-28T10:02:05.000Z',
+				noteId: 'rn2',
+				renoteNoteIds: ['rn2', 'rn1'],
+				userIds: ['erin', 'dave'],
+			},
+		]);
+	});
+
+	test('i/notifications-grouped tops up full raw pages when deleted renote members reduce packed raw count below limit', async () => {
+		const rawAsc = [
+			{ id: 'a000000101', createdAt: '2026-12-28T10:00:01.000Z', type: 'follow' as const, notifierId: 'u1' },
+			{ id: 'a000000102', createdAt: '2026-12-28T10:00:02.000Z', type: 'renote' as const, notifierId: 'u2', noteId: 'rn1', targetNoteId: 'target1', isDirectMessage: false },
+			{ id: 'a000000103', createdAt: '2026-12-28T10:00:03.000Z', type: 'renote' as const, notifierId: 'u3', noteId: 'rnDeleted', targetNoteId: 'target1', isDirectMessage: false },
+			{ id: 'a000000104', createdAt: '2026-12-28T10:00:04.000Z', type: 'renote' as const, notifierId: 'u4', noteId: 'rn3', targetNoteId: 'target1', isDirectMessage: false },
+			{ id: 'a000000105', createdAt: '2026-12-28T10:00:05.000Z', type: 'follow' as const, notifierId: 'u5' },
+		];
+		const getNotifications = vi.fn(async (_userId: string, opts: { sinceId?: string; limit?: number }) => {
+			return rawAsc
+				.filter((item) => !opts.sinceId || item.id > opts.sinceId)
+				.slice(0, opts.limit ?? 20);
+		});
+		const packGroupedMany = vi.fn(async (list: Array<{ id: string; type: string; renoteNoteIds?: string[]; userIds?: string[] }>) => {
+			return list.map((item) => {
+				if (item.type === 'renote:grouped' && item.renoteNoteIds && item.userIds) {
+					const users = item.userIds
+						.filter((_, idx) => item.renoteNoteIds![idx] !== 'rnDeleted')
+						.map((id) => ({ id }));
+					return { ...item, users };
+				}
+				return item;
+			});
+		});
+		const ep = iCoreEndpoints['i/notifications-grouped'].create({
+			notificationService: {
+				getNotifications,
+				readAllNotification: vi.fn(),
+			},
+			notesRepository: { find: vi.fn().mockResolvedValue([]) },
+			notificationEntityService: { packGroupedMany },
+			idService: { gen: vi.fn() },
+		} as never);
+
+		const res = await ep.exec(
+			{ limit: 4, sinceId: 'a000000100', markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		) as Array<{ id: string }>;
+
+		expect(res.map((x) => x.id)).toEqual(['a000000101', 'a000000102', 'a000000105']);
+
+		const singleDeletedRaw = [
+			{ id: 'a000000201', createdAt: '2026-12-28T10:01:01.000Z', type: 'follow' as const, notifierId: 'u1' },
+			{ id: 'a000000202', createdAt: '2026-12-28T10:01:02.000Z', type: 'renote' as const, notifierId: 'u2', noteId: 'rnSingleDeleted', targetNoteId: 'targetSolo', isDirectMessage: false },
+			{ id: 'a000000203', createdAt: '2026-12-28T10:01:03.000Z', type: 'follow' as const, notifierId: 'u3' },
+			{ id: 'a000000204', createdAt: '2026-12-28T10:01:04.000Z', type: 'follow' as const, notifierId: 'u4' },
+		];
+		getNotifications.mockImplementation(async (_userId: string, opts: { sinceId?: string; limit?: number }) => {
+			return singleDeletedRaw
+				.filter((item) => !opts.sinceId || item.id > opts.sinceId)
+				.slice(0, opts.limit ?? 20);
+		});
+		packGroupedMany.mockImplementation(async (list: Array<{ id: string; type: string; noteId?: string }>) => {
+			return list.filter((item) => item.noteId !== 'rnSingleDeleted');
+		});
+
+		const resSingleDeleted = await ep.exec(
+			{ limit: 3, sinceId: 'a000000200', markAsRead: false, excludeDirectMessages: true },
+			{ id: 'alice' } as never,
+			null,
+		) as Array<{ id: string }>;
+
+		expect(resSingleDeleted.map((x) => x.id)).toEqual(['a000000201', 'a000000203', 'a000000204']);
+	});
 });

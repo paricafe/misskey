@@ -129,6 +129,9 @@ function extractGroupedCandidate(
 	accountId: string,
 ): GroupedCandidate | null {
 	const id = string(row.id);
+	const newestId = string(row.newestId);
+	const maxId = newestId && compareIds(newestId, id) > 0 ? newestId : id;
+	const memberIds = maxId !== id ? [maxId, id] : [id];
 	const createdAt = isoDate(row.createdAt);
 	if (row.type === 'reaction:grouped') {
 		if ((types.length && !types.includes('favourite')) || excluded.includes('favourite')) return null;
@@ -150,9 +153,9 @@ function extractGroupedCandidate(
 			targetNote,
 			actors,
 			count: actors.length,
-			memberIds: [id],
+			memberIds,
 			minId: id,
-			maxId: id,
+			maxId,
 			latestAt: createdAt,
 			nativeGrouped: true,
 		};
@@ -174,9 +177,9 @@ function extractGroupedCandidate(
 			targetNote,
 			actors,
 			count: actors.length,
-			memberIds: [id],
+			memberIds,
 			minId: id,
-			maxId: id,
+			maxId,
 			latestAt: createdAt,
 			nativeGrouped: true,
 		};
@@ -269,50 +272,141 @@ async function readGroupedPage(
 	const seen = new Set<string>();
 	const visited = new Set<string>();
 	let pages = 0;
+	const rowUpperId = (row: Json): string => {
+		const id = string(row.id);
+		const newestId = string(row.newestId);
+		return newestId && compareIds(newestId, id) > 0 ? newestId : id;
+	};
+	const pushRowCursors = (row: Json): void => {
+		const id = string(row.id);
+		const upperId = rowUpperId(row);
+		cursors.push(row);
+		if (upperId !== id) {
+			cursors.push({ id: upperId });
+		}
+	};
 	while (groups.length < limit && pages++ < MAX_SCAN_PAGES) {
 		if (visited.has(cursor)) break;
 		visited.add(cursor);
 		const batchLimit = !hydrate && (types.length > 0 || excluded.length > 0 || accountId.length > 0) ? 100 : Math.min(100, Math.max(limit - groups.length, 20));
 		const rows = await c.call<Json[]>('i/notifications-grouped', { limit: batchLimit, markAsRead: false, ...(cursor ? { [ascending ? 'sinceId' : 'untilId']: cursor } : {}) });
 		if (!rows.length) break;
-		const ordered = [...rows].sort((a, b) => (ascending ? 1 : -1) * compareIds(string(a.id), string(b.id)));
-		const candidates: Json[] = [];
+		const ordered = [...rows].sort((a, b) => {
+			const cmp = compareIds(rowUpperId(a), rowUpperId(b));
+			return (ascending ? 1 : -1) * (cmp !== 0 ? cmp : compareIds(string(a.id), string(b.id)));
+		});
+		const expandedRows: Json[] = [];
 		let crossedBound = false;
-		let reachedLimit = false;
 		for (const row of ordered) {
 			const id = string(row.id);
-			if ((ascending && maxId && compareIds(id, maxId) >= 0) || (!ascending && lowerBound && compareIds(id, lowerBound) <= 0)) { crossedBound = true; break; }
-			if (seen.has(id)) continue;
-			seen.add(id);
+			const upperId = rowUpperId(row);
+			const isNativeGroup = (row.type === 'reaction:grouped' || row.type === 'renote:grouped') && compareIds(upperId, id) > 0;
+			const straddlesLower = Boolean(lowerBound && compareIds(id, lowerBound) <= 0 && compareIds(upperId, lowerBound) > 0);
+			const straddlesMax = Boolean(maxId && compareIds(id, maxId) < 0 && compareIds(upperId, maxId) >= 0);
+			if (isNativeGroup && (straddlesLower || straddlesMax)) {
+				const rawSlice = await c.call<Json[]>(
+					'i/notifications',
+					straddlesLower
+						? { limit: 100, markAsRead: false, sinceId: lowerBound }
+						: { limit: 100, markAsRead: false, untilId: maxId },
+				);
+				const inRangeDesc = rawSlice
+					.filter(item => {
+						const itemId = string(item.id);
+						return compareIds(itemId, id) >= 0
+							&& compareIds(itemId, upperId) <= 0
+							&& (!lowerBound || compareIds(itemId, lowerBound) > 0)
+							&& (!maxId || compareIds(itemId, maxId) < 0);
+					})
+					.sort((a, b) => compareIds(string(b.id), string(a.id)));
+				if (inRangeDesc.length >= 2 && row.type === 'reaction:grouped') {
+					const reactions = inRangeDesc
+						.filter(item => isObject(item.user) && typeof item.reaction === 'string')
+						.map(item => ({ user: item.user, reaction: item.reaction }));
+					if (reactions.length > 0) {
+						expandedRows.push({
+							...row,
+							id: string(inRangeDesc.at(-1)!.id),
+							newestId: string(inRangeDesc[0]!.id),
+							createdAt: inRangeDesc[0]!.createdAt ?? row.createdAt,
+							reactions,
+						});
+					}
+				} else if (inRangeDesc.length >= 2 && row.type === 'renote:grouped') {
+					const users = inRangeDesc
+						.map(item => (isObject(item.user) ? item.user : null))
+						.filter((u): u is Json => u != null);
+					if (users.length > 0) {
+						expandedRows.push({
+							...row,
+							id: string(inRangeDesc.at(-1)!.id),
+							newestId: string(inRangeDesc[0]!.id),
+							createdAt: inRangeDesc[0]!.createdAt ?? row.createdAt,
+							note: isObject(inRangeDesc[0]!.note) ? inRangeDesc[0]!.note : row.note,
+							users,
+						});
+					}
+				} else {
+					const orderedSlice = ascending ? [...inRangeDesc].reverse() : inRangeDesc;
+					expandedRows.push(...orderedSlice);
+				}
+				if ((!ascending && straddlesLower) || (ascending && straddlesMax)) {
+					crossedBound = true;
+					break;
+				}
+				continue;
+			}
+			expandedRows.push(row);
+		}
+		const candidates: Json[] = [];
+		let reachedLimit = false;
+		for (const row of expandedRows) {
+			const id = string(row.id);
+			const upperId = rowUpperId(row);
+			if ((ascending && maxId && compareIds(upperId, maxId) >= 0) || (!ascending && lowerBound && compareIds(upperId, lowerBound) <= 0)) { crossedBound = true; break; }
+			const seenKey = `${id}:${upperId}`;
+			if (seen.has(seenKey)) continue;
+			seen.add(seenKey);
 			candidates.push(row);
 		}
 		if (candidates.length) {
 			const dismissKeys: Array<{ namespace: string; owner: string; key: string }> = [];
 			for (const row of candidates) {
 				const id = string(row.id);
+				const upperId = rowUpperId(row);
 				dismissKeys.push({ namespace: 'dismissed-notification', owner: c.userId, key: id });
+				if (upperId !== id) {
+					dismissKeys.push({ namespace: 'dismissed-notification', owner: c.userId, key: upperId });
+				}
 				if (row.type === 'reaction' || row.type === 'reaction:grouped') {
 					dismissKeys.push({ namespace: 'dismissed-notification', owner: c.userId, key: `grouped-favourite-${id}` });
+					if (upperId !== id) {
+						dismissKeys.push({ namespace: 'dismissed-notification', owner: c.userId, key: `grouped-favourite-${upperId}` });
+					}
 				} else if (row.type === 'renote' || row.type === 'renote:grouped') {
 					dismissKeys.push({ namespace: 'dismissed-notification', owner: c.userId, key: `grouped-reblog-${id}` });
+					if (upperId !== id) {
+						dismissKeys.push({ namespace: 'dismissed-notification', owner: c.userId, key: `grouped-reblog-${upperId}` });
+					}
 				}
 			}
 			const dismissedEntries = await routes.deps.store.getMany(dismissKeys);
 			const dismissed = new Set(dismissedEntries.map(entry => entry.key));
 			for (const row of candidates) {
 				const id = string(row.id);
-				if ((cleared && compareIds(id, cleared) <= 0) || dismissed.has(id)) {
-					cursors.push(row);
+				const upperId = rowUpperId(row);
+				if ((cleared && compareIds(upperId, cleared) <= 0) || dismissed.has(id) || dismissed.has(upperId)) {
+					pushRowCursors(row);
 					continue;
 				}
 				const extracted = extractGroupedCandidate(routes, c, row, types, excluded, accountId);
 				if (!extracted) {
-					cursors.push(row);
+					pushRowCursors(row);
 					continue;
 				}
 				const groupKey = resolveGroupKey(extracted.type, extracted.maxId, extracted.count, groupedTypes);
 				if (dismissed.has(groupKey)) {
-					cursors.push(row);
+					pushRowCursors(row);
 					continue;
 				}
 				const canMerge = extracted.statusId != null
@@ -323,12 +417,13 @@ async function readGroupedPage(
 					reachedLimit = true;
 					break;
 				}
-				cursors.push(row);
+				pushRowCursors(row);
 				appendCandidate(groups, mergeMap, extracted, groupedTypes);
 			}
 		}
 		if (crossedBound || reachedLimit || groups.length >= limit || rows.length < batchLimit) break;
-		const next = string(ordered.at(-1)!.id);
+		const lastRow = ordered.at(-1)!;
+		const next = ascending ? rowUpperId(lastRow) : string(lastRow.id);
 		if (cursor && (ascending ? compareIds(next, cursor) <= 0 : compareIds(next, cursor) >= 0)) break;
 		cursor = next;
 	}

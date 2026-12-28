@@ -32,5 +32,5 @@ export type MiNotification =
 
 export type MiGroupedNotification =
 	| MiNotification
-	| Notif<'reaction:grouped', { noteId: MiNote['id']; reactions: { userId: string; reaction: string }[] }>
-	| Notif<'renote:grouped', { noteId: MiNote['id']; userIds: string[] }>;
+	| Notif<'reaction:grouped', { newestId?: string; noteId: MiNote['id']; reactions: { userId: string; reaction: string }[] }>
+	| Notif<'renote:grouped', { newestId?: string; noteId: MiNote['id']; renoteNoteIds?: MiNote['id'][]; userIds: string[] }>;

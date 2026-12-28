@@ -161,38 +161,92 @@ export const iCoreEndpoints = {
 		excludeDirectMessages: p.bool({ default: false }),
 	}, []), async (ps, me, ctx, ext) => {
 		const shouldExcludeDirectMessages = ps.excludeDirectMessages || !canTokenReadDirectMessages(ext.token);
-		const notifications = await fetchNotificationsPage<typeof groupedNotificationTypes[number]>(ctx, { ...ps, excludeDirectMessages: shouldExcludeDirectMessages }, me);
-		if (!notifications) return [];
-		if (notifications.length === 0) {
+		const { sinceId, untilId } = pageBounds(ps, ctx);
+		const isAscending = Boolean(sinceId && !untilId);
+		let rawNotifications = await fetchNotificationsPage<typeof groupedNotificationTypes[number]>(ctx, { ...ps, excludeDirectMessages: shouldExcludeDirectMessages }, me);
+		if (!rawNotifications) return [];
+		if (rawNotifications.length === 0) {
 			if (ps.markAsRead) ctx.notificationService.readAllNotification(me.id);
 			return [];
 		}
-		let grouped = [notifications[0]] as MiGroupedNotification[];
-		for (let i = 1; i < notifications.length; i++) {
-			const n = notifications[i], prev = notifications[i - 1];
-			let last = grouped.at(-1)!;
-			if (prev.type === 'reaction' && n.type === 'reaction' && prev.noteId === n.noteId) {
-				if (last.type !== 'reaction:grouped') {
-					grouped[grouped.length - 1] = { type: 'reaction:grouped', id: '', createdAt: prev.createdAt, noteId: prev.noteId!, reactions: [{ userId: prev.notifierId!, reaction: prev.reaction! }] };
-					last = grouped.at(-1)!;
+		const buildGrouped = (source: readonly MiNotification[]): MiGroupedNotification[] => {
+			const ordered = isAscending ? [...source].reverse() : source;
+			const acc = [ordered[0]] as MiGroupedNotification[];
+			for (let i = 1; i < ordered.length; i++) {
+				const n = ordered[i], prev = ordered[i - 1];
+				let last = acc.at(-1)!;
+				if (prev.type === 'reaction' && n.type === 'reaction' && prev.noteId === n.noteId) {
+					if (last.type !== 'reaction:grouped') {
+						acc[acc.length - 1] = { type: 'reaction:grouped', id: '', newestId: prev.id, createdAt: prev.createdAt, noteId: prev.noteId!, reactions: [{ userId: prev.notifierId!, reaction: prev.reaction! }] };
+						last = acc.at(-1)!;
+					}
+					(last as FilterUnionByProperty<MiGroupedNotification, 'type', 'reaction:grouped'>).reactions.push({ userId: n.notifierId!, reaction: n.reaction! });
+					last.id = n.id;
+					continue;
 				}
-				(last as FilterUnionByProperty<MiGroupedNotification, 'type', 'reaction:grouped'>).reactions.push({ userId: n.notifierId!, reaction: n.reaction! });
-				last.id = n.id;
-				continue;
-			}
-			if (prev.type === 'renote' && n.type === 'renote' && prev.targetNoteId === n.targetNoteId) {
-				if (last.type !== 'renote:grouped') {
-					grouped[grouped.length - 1] = { type: 'renote:grouped', id: '', createdAt: n.createdAt, noteId: prev.noteId!, userIds: [prev.notifierId!] };
-					last = grouped.at(-1)!;
+				if (prev.type === 'renote' && n.type === 'renote' && prev.targetNoteId === n.targetNoteId) {
+					if (last.type !== 'renote:grouped') {
+						acc[acc.length - 1] = { type: 'renote:grouped', id: '', newestId: prev.id, createdAt: prev.createdAt, noteId: prev.noteId!, renoteNoteIds: [prev.noteId!], userIds: [prev.notifierId!] };
+						last = acc.at(-1)!;
+					}
+					const renoteGroup = last as FilterUnionByProperty<MiGroupedNotification, 'type', 'renote:grouped'>;
+					renoteGroup.userIds.push(n.notifierId!);
+					renoteGroup.renoteNoteIds!.push(n.noteId!);
+					last.id = n.id;
+					continue;
 				}
-				(last as FilterUnionByProperty<MiGroupedNotification, 'type', 'renote:grouped'>).userIds.push(n.notifierId!);
-				last.id = n.id;
-				continue;
+				acc.push(n);
 			}
-			grouped.push(n);
+			if (isAscending) acc.reverse();
+			return acc;
+		};
+		const countPackedRaw = (items: readonly unknown[]): number => {
+			let count = 0;
+			for (const item of items) {
+				if (item && typeof item === 'object' && 'type' in item) {
+					const rec = item as { type?: unknown; reactions?: unknown; users?: unknown; userIds?: unknown };
+					if (rec.type === 'reaction:grouped') {
+						count += Math.max(2, Array.isArray(rec.reactions) ? rec.reactions.length : 2);
+						continue;
+					}
+					if (rec.type === 'renote:grouped') {
+						const list = Array.isArray(rec.users) ? rec.users : Array.isArray(rec.userIds) ? rec.userIds : null;
+						count += Math.max(2, list ? list.length : 2);
+						continue;
+					}
+				}
+				count += 1;
+			}
+			return count;
+		};
+		let lastBatchFull = rawNotifications.length >= ps.limit;
+		let boundaryId = rawNotifications[rawNotifications.length - 1]!.id;
+		let packed = (await ctx.notificationEntityService.packGroupedMany(
+			buildGrouped(rawNotifications),
+			me.id,
+			{ excludeDirectMessages: shouldExcludeDirectMessages },
+		)).slice(0, ps.limit);
+		for (let extraScan = 0; extraScan < 3 && lastBatchFull && packed.length < ps.limit && countPackedRaw(packed) < ps.limit; extraScan++) {
+			const deficit = Math.max(1, ps.limit - countPackedRaw(packed));
+			const extra = await fetchNotificationsPage<typeof groupedNotificationTypes[number]>(
+				ctx,
+				isAscending
+					? { ...ps, sinceId: boundaryId, sinceDate: undefined, limit: deficit, markAsRead: false, excludeDirectMessages: shouldExcludeDirectMessages }
+					: { ...ps, untilId: boundaryId, untilDate: undefined, limit: deficit, markAsRead: false, excludeDirectMessages: shouldExcludeDirectMessages },
+				me,
+			);
+			if (!extra || extra.length === 0) break;
+			lastBatchFull = extra.length >= deficit;
+			boundaryId = extra[extra.length - 1]!.id;
+			rawNotifications = [...rawNotifications, ...extra];
+			packed = (await ctx.notificationEntityService.packGroupedMany(
+				buildGrouped(rawNotifications),
+				me.id,
+				{ excludeDirectMessages: shouldExcludeDirectMessages },
+			)).slice(0, ps.limit);
 		}
-		grouped = grouped.slice(0, ps.limit);
-		return await ctx.notificationEntityService.packGroupedMany(grouped, me.id, { excludeDirectMessages: shouldExcludeDirectMessages });
+		if (ps.markAsRead && packed.length === 0) ctx.notificationService.readAllNotification(me.id);
+		return packed;
 	}),
 	'i/notifications': defineEndpoint({
 		tags: ['account', 'notifications'], requireCredential: true, limit: { duration: 30000, max: 30 },

@@ -78,12 +78,26 @@ export class NotificationEntityService implements OnModuleInit {
 			const reactions = (await Promise.all(notification.reactions.map(async r => ({ user: await resolveUser(r.userId), reaction: r.reaction }))))
 				.filter((r): r is { user: Packed<'UserLite'>; reaction: string } => r.user != null);
 			if (reactions.length === 0) return null;
-			return awaitAll({ id: notification.id, createdAt, type: notification.type, note: noteIfNeed, reactions });
+			return awaitAll({
+				id: notification.id,
+				...(notification.newestId != null ? { newestId: notification.newestId } : {}),
+				createdAt,
+				type: notification.type,
+				note: noteIfNeed,
+				reactions,
+			});
 		}
 		if (notification.type === 'renote:grouped') {
 			const users = (await Promise.all(notification.userIds.map(resolveUser))).filter((x): x is Packed<'UserLite'> => x != null);
 			if (users.length === 0) return null;
-			return awaitAll({ id: notification.id, createdAt, type: notification.type, note: noteIfNeed, users });
+			return awaitAll({
+				id: notification.id,
+				...(notification.newestId != null ? { newestId: notification.newestId } : {}),
+				createdAt,
+				type: notification.type,
+				note: noteIfNeed,
+				users,
+			});
 		}
 
 		const role = notification.type === 'roleAssigned' ? await this.roleEntityService.pack(notification.roleId) : undefined;
@@ -123,7 +137,14 @@ export class NotificationEntityService implements OnModuleInit {
 
 		const followRequestNotifications = validNotifications.filter((x): x is FilterUnionByProperty<T, 'type', 'receiveFollowRequest'> => x.type === 'receiveFollowRequest');
 		const requesterIds = followRequestNotifications.length > 0 ? [...new Set(followRequestNotifications.map(x => x.notifierId))] : [];
-		const noteIds = [...new Set(validNotifications.map(x => 'noteId' in x ? x.noteId : null).filter((x): x is string => x != null))];
+		const noteIdSet = new Set<string>();
+		for (const x of validNotifications) {
+			if ('noteId' in x && x.noteId != null) noteIdSet.add(x.noteId);
+			if (x.type === 'renote:grouped' && x.renoteNoteIds) {
+				for (const rnId of x.renoteNoteIds) noteIdSet.add(rnId);
+			}
+		}
+		const noteIds = [...noteIdSet];
 
 		const [notes, activeReqs] = await Promise.all([
 			noteIds.length > 0
@@ -135,7 +156,28 @@ export class NotificationEntityService implements OnModuleInit {
 		]);
 		const visibleNotes = options?.excludeDirectMessages ? notes.filter(n => !isDirectMessageNote(n)) : notes;
 		const packedNotes = indexBy(await this.noteEntityService.packMany(visibleNotes, { id: meId }, { detail: true }), p => p.id);
-		validNotifications = validNotifications.filter(x => !('noteId' in x) || packedNotes.has(x.noteId));
+		validNotifications = validNotifications.flatMap((x): T[] => {
+			if (x.type === 'renote:grouped' && x.renoteNoteIds && x.renoteNoteIds.length === x.userIds.length) {
+				const liveUserIds: string[] = [];
+				const liveNoteIds: string[] = [];
+				for (let idx = 0; idx < x.renoteNoteIds.length; idx++) {
+					const rnId = x.renoteNoteIds[idx]!;
+					if (packedNotes.has(rnId)) {
+						liveNoteIds.push(rnId);
+						liveUserIds.push(x.userIds[idx]!);
+					}
+				}
+				if (liveNoteIds.length === 0) return [];
+				if (liveNoteIds.length === x.renoteNoteIds.length && x.noteId === liveNoteIds[0]) return [x];
+				return [{
+					...x,
+					noteId: liveNoteIds[0]!,
+					renoteNoteIds: liveNoteIds,
+					userIds: liveUserIds,
+				}];
+			}
+			return !('noteId' in x) || packedNotes.has(x.noteId) ? [x] : [];
+		});
 		if (followRequestNotifications.length > 0) {
 			const activeRequesterIds = new Set(activeReqs.map(r => r.followerId));
 			validNotifications = validNotifications.filter(x => x.type !== 'receiveFollowRequest' || activeRequesterIds.has(x.notifierId));

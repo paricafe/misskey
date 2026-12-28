@@ -157,4 +157,69 @@ describe('NotificationEntityService followeeId filtering and notifier reuse', ()
 		const packedFiltered = await service.packMany(notifications, 'user-a', { excludeDirectMessages: true });
 		expect(packedFiltered.map(x => x.id)).toEqual(['n-public']);
 	});
+
+	test('packs newestId on reaction:grouped and renote:grouped notifications when present', async () => {
+		const { service } = createService([]);
+
+		const packed = await service.packGroupedMany([
+			{
+				id: 'n-100',
+				newestId: 'n-200',
+				createdAt: '2026-12-28T10:00:05.000Z',
+				type: 'reaction:grouped',
+				noteId: 'note-1',
+				reactions: [
+					{ userId: 'requester', reaction: '👍' },
+					{ userId: 'liker', reaction: '❤️' },
+				],
+			},
+			{
+				id: 'n-300',
+				newestId: 'n-400',
+				createdAt: '2026-12-28T10:01:05.000Z',
+				type: 'renote:grouped',
+				noteId: 'note-1',
+				userIds: ['requester', 'liker'],
+			},
+		], 'user-a');
+
+		expect(packed).toEqual([
+			expect.objectContaining({
+				id: 'n-100',
+				newestId: 'n-200',
+				type: 'reaction:grouped',
+			}),
+			expect.objectContaining({
+				id: 'n-300',
+				newestId: 'n-400',
+				type: 'renote:grouped',
+			}),
+		]);
+	});
+
+	test('falls back to surviving renoteNoteIds and filters deleted renote users in renote:grouped', async () => {
+		const { service } = createService([]);
+
+		const packed = await service.packGroupedMany([
+			{
+				id: 'n-300',
+				newestId: 'n-400',
+				createdAt: '2026-12-28T10:01:05.000Z',
+				type: 'renote:grouped',
+				noteId: 'deleted-rn',
+				renoteNoteIds: ['deleted-rn', 'note-1'],
+				userIds: ['requester', 'liker'],
+			},
+		], 'user-a');
+
+		expect(packed).toEqual([
+			expect.objectContaining({
+				id: 'n-300',
+				newestId: 'n-400',
+				type: 'renote:grouped',
+				note: expect.objectContaining({ id: 'note-1' }),
+				users: [expect.objectContaining({ id: 'liker' })],
+			}),
+		]);
+	});
 });

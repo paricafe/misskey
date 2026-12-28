@@ -5105,6 +5105,8 @@ export type components = {
             createdAt: string;
             /** @enum {string} */
             type: 'reaction:grouped';
+            /** Format: id */
+            newestId?: string;
             note: components['schemas']['Note'];
             reactions: {
                 user: components['schemas']['UserLite'];
@@ -5117,6 +5119,8 @@ export type components = {
             createdAt: string;
             /** @enum {string} */
             type: 'renote:grouped';
+            /** Format: id */
+            newestId?: string;
             note: components['schemas']['Note'];
             users: components['schemas']['UserLite'][];
         } | {
