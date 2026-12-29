@@ -1,0 +1,110 @@
+packages/frontend-shared/js/telemetry/index.ts
+  ca7695158707cc2f 40,66,286-316,324,359,416,460
+packages/backend/src/core/entities/UserEntityService.ts
+  ca7695158707cc2f 100-101,118-126,276-284,427,456
+packages/backend/src/core/entities/UserEntityService.test.ts
+  ca7695158707cc2f 477-578
+packages/frontend-shared/js/telemetry/protocol.ts
+  ca7695158707cc2f 471-472,475,483,485-489,491-499,501-507
+packages/frontend-shared/js/telemetry/collectors.ts
+  ca7695158707cc2f 28,363,514,523
+packages/frontend/test/unit/experience-telemetry.test.ts
+  ca7695158707cc2f 439-442,444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "3ee1bb3f89c8fda67f7fc7c22920af16495b5312",
+  "prompts": {
+    "ca7695158707cc2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c135-2160-7323-9703-0c18c52bc200",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1042,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/boot/main-boot.ts": {
+          "accepted_lines": 23
+        },
+        "packages/backend/src/core/entities/UserEntityService.test.ts": {
+          "accepted_lines": 102
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "accepted_lines": 24
+        },
+        "packages/frontend/src/utility/boot-timeline-prefetch.ts": {
+          "accepted_lines": 52
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "accepted_lines": 13
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "accepted_lines": 168
+        },
+        "packages/frontend/test/unit/boot-deferred.test.ts": {
+          "accepted_lines": 27
+        },
+        "packages/pakki/src/boot.tsx": {
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "accepted_lines": 48
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "accepted_lines": 11
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "accepted_lines": 37
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "accepted_lines": 5
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "accepted_lines": 4
+        },
+        "packages/pakki/test/pakki-preference-sync.test.ts": {
+          "accepted_lines": 114
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "accepted_lines": 27
+        },
+        "packages/frontend-shared/js/sw-boot-descriptor.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "accepted_lines": 20
+        },
+        "packages/frontend-shared/js/boot-timeline-prefetch.ts": {
+          "accepted_lines": 8
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "accepted_lines": 88
+        },
+        "packages/pakki/src/runtime/preferences.ts": {
+          "accepted_lines": 48
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "accepted_lines": 95
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "accepted_lines": 76
+        },
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "accepted_lines": 25
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "accepted_lines": 7
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "accepted_lines": 12
+        }
+      }
+    }
+  }
+}
