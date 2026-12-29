@@ -12,6 +12,8 @@
 		"test": "vitest --run --globals --config vitest.config.unit.ts",
 		"test-and-coverage": "vitest --run --coverage --globals --config vitest.config.unit.ts",
 		"test:e2e": "playwright test --config playwright.config.ts",
+		"test:e2e:pari-dev": "playwright test --config playwright.pari-dev.config.ts",
+		"test:e2e:pari-dev:public": "playwright test --config playwright.pari-dev.config.ts --project=public-smoke",
 		"test:browser": "vitest --run --globals --config vitest.config.browser.ts",
 		"typecheck": "vue-tsc --noEmit",
 		"eslint": "eslint --quiet \"src/**/*.{ts,vue}\"",

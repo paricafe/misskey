@@ -46,6 +46,8 @@
 		"lint": "pnpm --no-bail -r lint && pnpm check-dts",
 		"e2e": "pnpm start-server-and-test start:test http://localhost:61812 \"pnpm --filter frontend test:e2e\"",
 		"e2e-dev-container": "ncp ./.config/playwright-devcontainer.yml ./.config/test.yml && pnpm start-server-and-test start:test http://localhost:61812 \"pnpm --filter frontend test:e2e\"",
+		"test:e2e:pari-dev": "pnpm --filter frontend test:e2e:pari-dev",
+		"test:e2e:pari-dev:public": "pnpm --filter frontend test:e2e:pari-dev:public",
 		"backend-unit-test": "cd packages/backend && pnpm test",
 		"backend-unit-test-and-coverage": "cd packages/backend && pnpm test-and-coverage",
 		"test": "pnpm -r test",

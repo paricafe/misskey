@@ -25,6 +25,8 @@ packages/sw/.yarn/cache
 
 # Playwright
 packages/frontend/test/e2e/artifacts
+packages/frontend/test/pari-dev/.auth/
+packages/frontend/test/pari-dev/artifacts/
 
 # Coverage
 coverage
