@@ -1,0 +1,406 @@
+packages/pakki/src/runtime/session.ts
+  7169f9c109b73b7c 316,318,321,328,330,333,340,342,345,596-603,682
+packages/frontend/src/custom-emojis.ts
+  7169f9c109b73b7c 215-218,220-225,227-230,250-252,256,267,273,279,347
+packages/pakki/test/pakki-emojis-cache.test.ts
+  7169f9c109b73b7c 172,191,198-205,207-218
+packages/frontend/test/unit/custom-emojis.test.ts
+  7169f9c109b73b7c 260,269,272-292,294-298,300-313
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "0dfb52ebf7e19d9bc4fab88bd6c2e687ae765227",
+  "prompts": {
+    "7169f9c109b73b7c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c153-f442-7423-84e7-eebb109e61b4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1702,
+      "total_deletions": 289,
+      "accepted_lines": 1676,
+      "overriden_lines": 25,
+      "per_file_stats": {
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/endpoints/stats.test.ts": {
+          "additions": 18,
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/preferences/manager.ts": {
+          "additions": 6,
+          "deletions": 1,
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-batch5-routes.test.ts": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/ui/_common_/statusbar-rss.vue": {
+          "additions": 10,
+          "deletions": 4,
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/pages/about.overview.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/chat/XMessage.vue": {
+          "additions": 12,
+          "deletions": 2,
+          "accepted_lines": 2,
+          "overriden_lines": 4
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "additions": 18,
+          "deletions": 10,
+          "accepted_lines": 18
+        },
+        "packages/pakki/test/pakki-note-components.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetInstanceCloud.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/welcome.entrance.classic.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-batch5-hardening.test.ts": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/pages/admin/overview.vue": {
+          "additions": 5,
+          "deletions": 5,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "additions": 276,
+          "deletions": 58,
+          "accepted_lines": 275,
+          "overriden_lines": 1
+        },
+        "packages/frontend/test/unit/persistent-intent-outbox.test.ts": {
+          "additions": 39,
+          "accepted_lines": 39
+        },
+        "packages/frontend/src/pages/user/index.files.vue": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-emojis-cache.test.ts": {
+          "additions": 22,
+          "deletions": 2,
+          "accepted_lines": 22
+        },
+        "packages/frontend/src/pages/admin/overview.active-users.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/endpoints/public-meta.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetActivity.vue": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/host/registry-sync.ts": {
+          "additions": 82,
+          "deletions": 12,
+          "accepted_lines": 82
+        },
+        "scripts/check-endpoints.mjs": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/achievements.ts": {
+          "additions": 13,
+          "deletions": 1,
+          "accepted_lines": 13
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/utility/registry-bulk-loader.ts": {
+          "additions": 231,
+          "accepted_lines": 231
+        },
+        "packages/pakki/src/core/note-reactions.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/test/unit/weak-network-resilience.test.ts": {
+          "additions": 42,
+          "accepted_lines": 42
+        },
+        "packages/frontend/src/components/MkHeatmap.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/widgets/WidgetUserList.vue": {
+          "additions": 6,
+          "deletions": 5,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/components/MkNoteDraftsDialog.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetRssTicker.vue": {
+          "additions": 8,
+          "deletions": 2,
+          "accepted_lines": 8
+        },
+        "packages/pakki/test/pakki-client-usage-stats.test.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/pakki/src/pages/chat/PakkiChatMessageItem.ts": {
+          "additions": 12,
+          "deletions": 2,
+          "accepted_lines": 2,
+          "overriden_lines": 10
+        },
+        "packages/frontend/test/pari-dev/auth.setup.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/pakki/test/pakki-page-chat.test.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 6,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/components/MkInstanceCardMini.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 31,
+          "deletions": 13,
+          "accepted_lines": 30,
+          "overriden_lines": 1
+        },
+        "packages/frontend/test/unit/custom-emojis.test.ts": {
+          "additions": 43,
+          "deletions": 4,
+          "accepted_lines": 43
+        },
+        "packages/pakki/src/pages/auth/PakkiWelcomePage.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/api/endpoints/charts.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/note-detail-page.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/pizzax-boot-defer.test.ts": {
+          "additions": 34,
+          "accepted_lines": 34
+        },
+        "packages/frontend/src/components/MkNoteSub.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-batch5-community.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/core/api-client.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkAccountMoved.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/note-reaction-outbox.ts": {
+          "additions": 34,
+          "deletions": 2,
+          "accepted_lines": 34
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/background-load-failed-resilience.test.ts": {
+          "additions": 88,
+          "accepted_lines": 88
+        },
+        "packages/frontend/src/widgets/WidgetRss.vue": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/components/MkVisitorDashboard.vue": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "additions": 189,
+          "deletions": 41,
+          "accepted_lines": 189
+        },
+        "packages/frontend/src/preferences.ts": {
+          "additions": 21,
+          "deletions": 6,
+          "accepted_lines": 18,
+          "overriden_lines": 7
+        },
+        "packages/frontend/test/unit/registry-bulk-loader.test.ts": {
+          "additions": 107,
+          "accepted_lines": 107
+        },
+        "packages/pakki/src/pages/community/about/PakkiAboutOverviewTab.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 84,
+          "deletions": 2,
+          "accepted_lines": 83,
+          "overriden_lines": 1
+        },
+        "packages/frontend/src/lib/pizzax.ts": {
+          "additions": 46,
+          "deletions": 14,
+          "accepted_lines": 46
+        },
+        "packages/pakki/test/pakki-registry-bulk.test.ts": {
+          "additions": 40,
+          "deletions": 1,
+          "accepted_lines": 40
+        },
+        "packages/backend/src/server/api/endpoint-helpers.ts": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "packages/pakki/test/pakki-batch5-auth.test.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/components/MkInstanceStats.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetSlideshow.vue": {
+          "additions": 6,
+          "deletions": 4,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/pages/community/about/PakkiAboutChartsTab.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetFederation.vue": {
+          "additions": 12,
+          "deletions": 8,
+          "accepted_lines": 12
+        },
+        "packages/pakki/test/pakki-batch5b-overview.test.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-note-full.test.ts": {
+          "additions": 4,
+          "deletions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/pages/admin/overview.federation.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetPhotos.vue": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkAchievements.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkChatHistories.vue": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/components/MkVisitorDashboard.ActiveUsersChart.vue": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/welcome.timeline.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "additions": 22,
+          "deletions": 19,
+          "accepted_lines": 22
+        }
+      }
+    }
+  }
+}
