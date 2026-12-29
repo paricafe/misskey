@@ -4,9 +4,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<KeepAlive :max="4">
+<KeepAlive :max="keepAliveMax" :include="keepAliveInclude">
 	<Suspense :timeout="120">
-		<component :is="currentPageComponent" :key="key" v-bind="currentPagePropsObj"/>
+		<component :is="currentSlotWrapper" :key="key" :pageProps="currentPagePropsObj"/>
 
 		<template #fallback>
 			<MkLoading/>
@@ -16,7 +16,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, inject, onActivated, provide, ref, shallowRef } from 'vue';
+import { computed, defineComponent, h, inject, markRaw, onActivated, onDeactivated, provide, ref, shallowRef } from 'vue';
+import type { Component } from 'vue';
 import type { Router } from '@/router.js';
 import type { PathResolvedResult } from '@/lib/nirax.js';
 import MkLoadingPage from '@/pages/_loading_.vue';
@@ -128,28 +129,91 @@ function matchesOwner(resolved: PathResolvedResult): boolean {
 	return props.ownerPath != null;
 }
 
+type SlotEntry = {
+	slotName: string;
+	component: Component;
+	wrapper: Component;
+};
+
+const MAX_ACTIVE_SLOT_ENTRIES = 8;
+const slotEntriesByKey = new Map<string, SlotEntry>();
+let nextSlotId = 0;
+
+function resolveSlotEntry(cacheKey: string, pageComp: Component): SlotEntry {
+	const existing = slotEntriesByKey.get(cacheKey);
+	if (existing && existing.component === pageComp) {
+		slotEntriesByKey.delete(cacheKey);
+		slotEntriesByKey.set(cacheKey, existing);
+		return existing;
+	}
+	const slotName = `NestedRouteSlot_${++nextSlotId}`;
+	const rawPageComp = markRaw(pageComp as object) as Component;
+	const wrapper = markRaw(defineComponent({
+		name: slotName,
+		props: {
+			pageProps: {
+				type: Object,
+				required: true,
+			},
+		},
+		setup(slotProps) {
+			return () => h(rawPageComp, slotProps.pageProps);
+		},
+	}));
+	const entry: SlotEntry = {
+		slotName,
+		component: pageComp,
+		wrapper,
+	};
+	slotEntriesByKey.set(cacheKey, entry);
+	while (slotEntriesByKey.size > MAX_ACTIVE_SLOT_ENTRIES) {
+		const oldestKey = slotEntriesByKey.keys().next().value;
+		if (oldestKey === undefined || oldestKey === cacheKey) break;
+		slotEntriesByKey.delete(oldestKey);
+	}
+	return entry;
+}
+
 const initialCurrent = matchesOwner(router.current) ? resolveNested(router.current) : null;
-const currentPageComponent = shallowRef(
-	initialCurrent != null && 'component' in initialCurrent.route ? initialCurrent.route.component : MkLoadingPage,
-);
+const initialKey = initialCurrent != null ? resolveNestedCacheKey(initialCurrent) : '';
+const initialComponent = initialCurrent != null && 'component' in initialCurrent.route ? initialCurrent.route.component : MkLoadingPage;
+const initialSlot = resolveSlotEntry(initialKey, initialComponent);
 const currentPageProps = shallowRef(initialCurrent?.props ?? new Map());
 const currentPagePropsObj = computed(() => Object.fromEntries(currentPageProps.value));
-const key = ref(initialCurrent != null ? resolveNestedCacheKey(initialCurrent) : '');
+const key = ref(initialKey);
+const currentSlotWrapper = shallowRef<Component>(initialSlot.wrapper);
+const currentSlotName = ref(initialSlot.slotName);
+const isParentDeactivated = ref(false);
+const keepAliveMax = computed(() => (isParentDeactivated.value ? 1 : 4));
+const keepAliveInclude = computed(() => (isParentDeactivated.value ? (currentSlotName.value ? [currentSlotName.value] : []) : undefined));
 
 function syncFromResolved(resolved: PathResolvedResult): void {
 	if (!matchesOwner(resolved)) return;
 	const next = resolveNested(resolved);
 	if (next == null || 'redirect' in next.route) return;
-	currentPageComponent.value = next.route.component;
+	const nextKey = resolveNestedCacheKey(next);
+	const slot = resolveSlotEntry(nextKey, next.route.component);
+	currentSlotWrapper.value = slot.wrapper;
+	currentSlotName.value = slot.slotName;
 	currentPageProps.value = next.props;
-	key.value = resolveNestedCacheKey(next);
+	key.value = nextKey;
 }
 
 router.useListener('change', ({ resolved }) => {
 	syncFromResolved(resolved);
 });
 
+onDeactivated(() => {
+	isParentDeactivated.value = true;
+	for (const k of [...slotEntriesByKey.keys()]) {
+		if (k !== key.value) {
+			slotEntriesByKey.delete(k);
+		}
+	}
+});
+
 onActivated(() => {
+	isParentDeactivated.value = false;
 	syncFromResolved(router.current);
 });
 </script>

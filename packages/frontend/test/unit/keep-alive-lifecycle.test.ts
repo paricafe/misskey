@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { computed, createApp, defineComponent, h, KeepAlive, markRaw, nextTick, ref, shallowRef, watch } from 'vue';
+import { computed, createApp, defineComponent, h, KeepAlive, markRaw, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const streamMocks = vi.hoisted(() => ({
@@ -266,6 +266,182 @@ describe('Classic KeepAlive lifecycle fixes', () => {
 		} finally {
 			app2.unmount();
 			container2.remove();
+		}
+	});
+
+	test('NestedRouterView tightens internal KeepAlive to retain only the active sub-tab when parent deactivates, then restores max 4 on activation', async () => {
+		const counts = {
+			a: { mount: 0, unmount: 0, activated: 0, deactivated: 0 },
+			b: { mount: 0, unmount: 0, activated: 0, deactivated: 0 },
+			c: { mount: 0, unmount: 0, activated: 0, deactivated: 0 },
+			d: { mount: 0, unmount: 0, activated: 0, deactivated: 0 },
+		};
+		const makeTab = (id: keyof typeof counts) => defineComponent({
+			name: `Tab_${id}`,
+			setup() {
+				const localNote = ref(`state-${id}`);
+				onMounted(() => { counts[id].mount++; });
+				onUnmounted(() => { counts[id].unmount++; });
+				onActivated(() => { counts[id].activated++; });
+				onDeactivated(() => { counts[id].deactivated++; });
+				return () => h('div', { 'data-tab': id }, localNote.value);
+			},
+		});
+
+		const settingsRoute = { path: '/settings', name: 'settings', component: {} };
+		const otherRoute = { path: '/other', name: 'other', component: {} };
+		const tabRoutes = {
+			a: { path: '/a', component: makeTab('a') },
+			b: { path: '/b', component: makeTab('b') },
+			c: { path: '/c', component: makeTab('c') },
+			d: { path: '/d', component: makeTab('d') },
+		};
+
+		let currentFullPath = '/settings/a';
+		const listeners = new Set<(payload: { resolved: any }) => void>();
+		const fakeRouter: any = {
+			current: { route: settingsRoute, props: new Map(), child: { route: tabRoutes.a, props: new Map() } },
+			getCurrentFullPath: () => currentFullPath,
+			useListener: (_ev: string, fn: (payload: { resolved: any }) => void) => { listeners.add(fn); },
+		};
+		const navigate = (resolved: any, fullPath: string) => {
+			currentFullPath = fullPath;
+			fakeRouter.current = resolved;
+			for (const fn of listeners) fn({ resolved });
+		};
+
+		const showSettings = ref(true);
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp(defineComponent({
+			setup() {
+				return () => h(KeepAlive, null, {
+					default: () => showSettings.value
+						? h(NestedRouterView, { key: 'settings', router: fakeRouter })
+						: h('div', { 'data-page': 'away' }, 'Away'),
+				});
+			},
+		}));
+		app.provide(DI.routerCurrentDepth, 1);
+		app.mount(container);
+
+		try {
+			await nextTick();
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.b, props: new Map() } }, '/settings/b');
+			await nextTick();
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.c, props: new Map() } }, '/settings/c');
+			await nextTick();
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.d, props: new Map() } }, '/settings/d');
+			await nextTick();
+
+			expect([counts.a.mount, counts.b.mount, counts.c.mount, counts.d.mount]).toEqual([1, 1, 1, 1]);
+			expect([counts.a.unmount, counts.b.unmount, counts.c.unmount, counts.d.unmount]).toEqual([0, 0, 0, 0]);
+
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.a, props: new Map() } }, '/settings/a');
+			await nextTick();
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.d, props: new Map() } }, '/settings/d');
+			await nextTick();
+			expect([counts.a.mount, counts.b.mount, counts.c.mount, counts.d.mount]).toEqual([1, 1, 1, 1]);
+
+			showSettings.value = false;
+			navigate({ route: otherRoute, props: new Map() }, '/other');
+			await nextTick();
+			await nextTick();
+
+			expect(counts.a.unmount).toBe(1);
+			expect(counts.b.unmount).toBe(1);
+			expect(counts.c.unmount).toBe(1);
+			expect(counts.d.unmount).toBe(0);
+
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.d, props: new Map() } }, '/settings/d');
+			showSettings.value = true;
+			await nextTick();
+			await nextTick();
+
+			expect(counts.d.mount).toBe(1);
+			expect(container.querySelector('[data-tab="d"]')).not.toBeNull();
+
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.a, props: new Map() } }, '/settings/a');
+			await nextTick();
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.b, props: new Map() } }, '/settings/b');
+			await nextTick();
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.c, props: new Map() } }, '/settings/c');
+			await nextTick();
+			navigate({ route: settingsRoute, props: new Map(), child: { route: tabRoutes.d, props: new Map() } }, '/settings/d');
+			await nextTick();
+
+			expect(counts.d.mount).toBe(1);
+			expect([counts.a.mount, counts.b.mount, counts.c.mount]).toEqual([2, 2, 2]);
+			expect([counts.a.unmount, counts.b.unmount, counts.c.unmount]).toEqual([1, 1, 1]);
+		} finally {
+			app.unmount();
+			container.remove();
+		}
+	});
+
+	test('NestedRouterView prunes inactive parameterized sibling sharing the same component definition', async () => {
+		const mountedIds: string[] = [];
+		const unmountedIds: string[] = [];
+		const SharedChild = defineComponent({
+			name: 'SharedChild',
+			props: { id: { type: String, required: true } },
+			setup(props) {
+				onMounted(() => { mountedIds.push(props.id); });
+				onUnmounted(() => { unmountedIds.push(props.id); });
+				return () => h('div', { 'data-shared-id': props.id }, props.id);
+			},
+		});
+
+		const parentRoute = { path: '/admin', component: {} };
+		const childRoute = { path: '/roles/:id', component: SharedChild };
+		let currentFullPath = '/admin/roles/1';
+		const listeners = new Set<(payload: { resolved: any }) => void>();
+		const fakeRouter: any = {
+			current: { route: parentRoute, props: new Map(), child: { route: childRoute, props: new Map([['id', '1']]) } },
+			getCurrentFullPath: () => currentFullPath,
+			useListener: (_ev: string, fn: (payload: { resolved: any }) => void) => { listeners.add(fn); },
+		};
+		const navigate = (resolved: any, fullPath: string) => {
+			currentFullPath = fullPath;
+			fakeRouter.current = resolved;
+			for (const fn of listeners) fn({ resolved });
+		};
+
+		const showParent = ref(true);
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		const app = createApp(defineComponent({
+			setup() {
+				return () => h(KeepAlive, null, {
+					default: () => showParent.value
+						? h(NestedRouterView, { key: 'admin', router: fakeRouter })
+						: h('div', { 'data-away': 'true' }),
+				});
+			},
+		}));
+		app.provide(DI.routerCurrentDepth, 1);
+		app.mount(container);
+
+		try {
+			await nextTick();
+			navigate({ route: parentRoute, props: new Map(), child: { route: childRoute, props: new Map([['id', '2']]) } }, '/admin/roles/2');
+			await nextTick();
+			expect(mountedIds).toEqual(['1', '2']);
+			expect(unmountedIds).toEqual([]);
+
+			showParent.value = false;
+			await nextTick();
+			await nextTick();
+
+			expect(unmountedIds).toEqual(['1']);
+
+			showParent.value = true;
+			await nextTick();
+			expect(container.querySelector('[data-shared-id="2"]')).not.toBeNull();
+			expect(mountedIds).toEqual(['1', '2']);
+		} finally {
+			app.unmount();
+			container.remove();
 		}
 	});
 
