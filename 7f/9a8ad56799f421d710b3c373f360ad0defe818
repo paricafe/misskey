@@ -1,0 +1,190 @@
+packages/backend/src/misc/same-origin-request.ts
+  ca7695158707cc2f 1-174
+packages/backend/src/core/telemetry/ClientTelemetryService.ts
+  ca7695158707cc2f 13,171-187,225-234,242,359-366
+packages/backend/src/server/api/ApiServerService.ts
+  ca7695158707cc2f 190-197
+packages/frontend/test/unit/boot-loader.test.ts
+  ca7695158707cc2f 683-750
+packages/frontend/public/loader/boot.js
+  ca7695158707cc2f 736-746,753,757-760,764-767
+packages/frontend/public/loader/theme.js
+  ca7695158707cc2f 27-37,44,48-51,55-58
+packages/backend/src/core/telemetry/ClientTelemetryService.test.ts
+  ca7695158707cc2f 636-777
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "7f9a8ad56799f421d710b3c373f360ad0defe818",
+  "prompts": {
+    "ca7695158707cc2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c135-2160-7323-9703-0c18c52bc200",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1511,
+      "total_deletions": 1672,
+      "accepted_lines": 1502,
+      "overriden_lines": 11,
+      "per_file_stats": {
+        "packages/frontend-shared/js/telemetry/protocol.ts": {
+          "additions": 25,
+          "deletions": 4,
+          "accepted_lines": 23,
+          "overriden_lines": 2
+        },
+        "packages/frontend/src/utility/timeline-cache.ts": {
+          "additions": 49,
+          "deletions": 534,
+          "accepted_lines": 48
+        },
+        "packages/pakki/src/pages/timeline/PakkiTimelinePage.ts": {
+          "additions": 13,
+          "deletions": 469,
+          "accepted_lines": 13
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "additions": 68,
+          "accepted_lines": 68
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 24,
+          "deletions": 3,
+          "accepted_lines": 24
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/frontend/test/unit/sw-instant-app-shell.test.ts": {
+          "additions": 20,
+          "deletions": 1,
+          "accepted_lines": 20
+        },
+        "packages/frontend-shared/js/sw-boot-descriptor.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-preference-sync.test.ts": {
+          "additions": 114,
+          "deletions": 1,
+          "accepted_lines": 114
+        },
+        "packages/sw/src/scripts/navigation-shell.ts": {
+          "additions": 27,
+          "deletions": 3,
+          "accepted_lines": 27
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/runtime/preferences.ts": {
+          "additions": 48,
+          "deletions": 27,
+          "accepted_lines": 48
+        },
+        "packages/backend/src/misc/same-origin-request.ts": {
+          "additions": 174,
+          "accepted_lines": 174
+        },
+        "packages/pakki/test/pakki-page-timeline.test.ts": {
+          "additions": 11,
+          "deletions": 30,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.test.ts": {
+          "additions": 142,
+          "accepted_lines": 142
+        },
+        "packages/frontend-shared/js/telemetry/collectors.ts": {
+          "additions": 4,
+          "deletions": 3,
+          "accepted_lines": 4
+        },
+        "packages/frontend-shared/js/timeline-snapshot-cache.ts": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/frontend/test/unit/boot-deferred.test.ts": {
+          "additions": 27,
+          "deletions": 1,
+          "accepted_lines": 27
+        },
+        "packages/frontend-shared/js/telemetry/index.ts": {
+          "additions": 37,
+          "accepted_lines": 37
+        },
+        "packages/frontend/public/loader/theme.js": {
+          "additions": 20,
+          "accepted_lines": 20
+        },
+        "packages/frontend/test/unit/experience-telemetry.test.ts": {
+          "additions": 5,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 168,
+          "deletions": 3,
+          "accepted_lines": 168
+        },
+        "packages/frontend-shared/js/boot-timeline-prefetch.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend/test/unit/timeline-snapshot-cache.test.ts": {
+          "additions": 76,
+          "deletions": 290,
+          "accepted_lines": 76
+        },
+        "packages/backend/src/core/entities/UserEntityService.test.ts": {
+          "additions": 102,
+          "accepted_lines": 102
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 23,
+          "deletions": 2,
+          "accepted_lines": 23
+        },
+        "packages/backend/src/core/telemetry/ClientTelemetryService.ts": {
+          "additions": 39,
+          "deletions": 16,
+          "accepted_lines": 39
+        },
+        "packages/frontend/src/utility/boot-timeline-prefetch.ts": {
+          "additions": 48,
+          "deletions": 4,
+          "accepted_lines": 49,
+          "overriden_lines": 3
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 7,
+          "deletions": 3,
+          "accepted_lines": 5,
+          "overriden_lines": 2
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 96,
+          "deletions": 11,
+          "accepted_lines": 91,
+          "overriden_lines": 4
+        },
+        "packages/pakki/test/pakki-timeline-prewarm.test.ts": {
+          "additions": 88,
+          "deletions": 265,
+          "accepted_lines": 88
+        }
+      }
+    }
+  }
+}
