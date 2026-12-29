@@ -101,7 +101,11 @@ export class Pizzax<T extends StateDef> {
 	private readonly hasAccountKeys: boolean;
 	private readonly cachedAccountKeys = new Set<keyof T>();
 	private readonly dirtyAccountKeys = new Set<keyof T>();
+	private readonly preInitWrittenKeys = new Set<keyof T>();
 	private readonly remoteConfirmedListeners = new Set<() => void>();
+	private initialized = false;
+	private unknownDeviceState: Record<string, unknown> | null = null;
+	private unknownDeviceAccountState: Record<string, unknown> | null = null;
 
 	public readonly s: State<T>;
 
@@ -169,8 +173,15 @@ export class Pizzax<T extends StateDef> {
 		const deviceAccountState = rawDeviceAccountState || {};
 		const registryCache = rawRegistryCache || {};
 
+		this.unknownDeviceState = this.captureUnknownKeys(deviceState);
+		this.unknownDeviceAccountState = this.captureUnknownKeys(deviceAccountState);
+
 		for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
-			if (v.where === 'device' && Object.prototype.hasOwnProperty.call(deviceState, k)) {
+			if (this.preInitWrittenKeys.has(k)) {
+				if (v.where === 'account' && $i) {
+					this.cachedAccountKeys.add(k);
+				}
+			} else if (v.where === 'device' && Object.prototype.hasOwnProperty.call(deviceState, k)) {
 				this.r[k].value = this.s[k] = this.mergeState<T[keyof T]['default']>(deviceState[k], v.default);
 			} else if (v.where === 'account' && $i && Object.prototype.hasOwnProperty.call(registryCache, k)) {
 				this.cachedAccountKeys.add(k);
@@ -181,6 +192,9 @@ export class Pizzax<T extends StateDef> {
 				this.r[k].value = this.s[k] = deepClone(v.default);
 			}
 		}
+
+		this.preInitWrittenKeys.clear();
+		this.initialized = true;
 
 		if (!this.hasAccountKeys || !$i) {
 			this.remoteSyncState = 'confirmed';
@@ -275,16 +289,52 @@ export class Pizzax<T extends StateDef> {
 		});
 	}
 
+	private captureUnknownKeys(raw: Record<string, unknown>): Record<string, unknown> | null {
+		let captured: Record<string, unknown> | null = null;
+		for (const k of Object.keys(raw)) {
+			if (!Object.prototype.hasOwnProperty.call(this.def, k)) {
+				if (captured === null) captured = {};
+				captured[k] = raw[k];
+			}
+		}
+		return captured;
+	}
+
+	private buildPersistedPartition(where: 'device' | 'deviceAccount'): Record<string, unknown> {
+		const unknown = where === 'device' ? this.unknownDeviceState : this.unknownDeviceAccountState;
+		const out: Record<string, unknown> = unknown ? { ...unknown } : {};
+		for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
+			if (v.where === where) {
+				out[k as string] = this.s[k];
+			}
+		}
+		return out;
+	}
+
+	private buildPersistedAccountCache(): Partial<T> {
+		const cache: Partial<T> = {};
+		for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
+			if (v.where === 'account' && this.cachedAccountKeys.has(k)) {
+				cache[k] = this.s[k];
+			}
+		}
+		return cache;
+	}
+
 	public set<K extends keyof T>(key: K, value: T[K]['default']): Promise<void> {
 		const rawValue = deepClone(value);
 
 		this.r[key].value = this.s[key] = rawValue;
+		if (!this.initialized) {
+			this.preInitWrittenKeys.add(key);
+		}
 		if (this.def[key].where === 'account') {
 			this.dirtyAccountKeys.add(key);
 			this.cachedAccountKeys.add(key);
 		}
 
 		return this.addIdbSetJob(async () => {
+			await this.ready;
 			switch (this.def[key].where) {
 				case 'device': {
 					this.pizzaxChannel.postMessage({
@@ -292,9 +342,7 @@ export class Pizzax<T extends StateDef> {
 						key,
 						value: rawValue,
 					});
-					const deviceState = await get(this.deviceStateKeyName) || {};
-					deviceState[key] = rawValue;
-					await set(this.deviceStateKeyName, deviceState);
+					await set(this.deviceStateKeyName, this.buildPersistedPartition('device'));
 					break;
 				}
 				case 'deviceAccount': {
@@ -305,16 +353,12 @@ export class Pizzax<T extends StateDef> {
 						value: rawValue,
 						userId: $i.id,
 					});
-					const deviceAccountState = await get(this.deviceAccountStateKeyName) || {};
-					deviceAccountState[key] = rawValue;
-					await set(this.deviceAccountStateKeyName, deviceAccountState);
+					await set(this.deviceAccountStateKeyName, this.buildPersistedPartition('deviceAccount'));
 					break;
 				}
 				case 'account': {
 					if ($i == null) break;
-					const cache = await get(this.registryCacheKeyName) || {};
-					cache[key] = rawValue;
-					await set(this.registryCacheKeyName, cache);
+					await set(this.registryCacheKeyName, this.buildPersistedAccountCache());
 					await misskeyApi('i/registry/set', {
 						scope: ['client', this.key],
 						key: key.toString(),

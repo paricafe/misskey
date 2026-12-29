@@ -70,7 +70,7 @@ function isRegenerableCacheKey(key: string): boolean {
 }
 
 export async function get(key: string) {
-	if (memoryCache.has(key)) {
+	if (memoryOnlyKeys.has(key) && memoryCache.has(key)) {
 		return memoryCache.get(key);
 	}
 	const pending = inFlightReads.get(key);
@@ -82,23 +82,18 @@ export async function get(key: string) {
 		const fallbackKey = `${PREFIX}${key}` as const;
 		const initialFallback = readFallbackJson(fallbackKey);
 		if (initialFallback.found) {
-			memoryCache.set(key, initialFallback.value);
 			return initialFallback.value;
 		}
 		if (isIdbActive()) {
 			try {
 				const val = await iget(key);
 				idbDisabledUntil = 0;
-				memoryCache.set(key, val);
 				return val;
 			} catch (err) {
 				handleIdbError(err);
 			}
 		}
 		const fallback = readFallbackJson(fallbackKey);
-		if (fallback.found) {
-			memoryCache.set(key, fallback.value);
-		}
 		return fallback.value;
 	})().finally(() => {
 		inFlightReads.delete(key);
@@ -122,6 +117,7 @@ export async function set(key: string, val: any): Promise<void> {
 			} catch {
 			}
 		}
+		memoryOnlyKeys.add(key);
 		memoryCache.set(key, val);
 		return;
 	}
@@ -132,7 +128,6 @@ export async function set(key: string, val: any): Promise<void> {
 			memoryOnlyKeys.delete(key);
 			writtenFallbackKeys.delete(fallbackKey);
 			miLocalStorage.removeItem(fallbackKey);
-			memoryCache.set(key, val);
 			return;
 		} catch (err) {
 			handleIdbError(err);
@@ -152,6 +147,8 @@ export async function set(key: string, val: any): Promise<void> {
 			}
 		}
 		if (key === 'emojis') {
+			memoryOnlyKeys.delete('emojisEtag');
+			memoryOnlyKeys.delete('lastEmojisFetchedAt');
 			memoryCache.delete('emojisEtag');
 			memoryCache.delete('lastEmojisFetchedAt');
 			writtenFallbackKeys.delete(`${PREFIX}emojisEtag`);
@@ -174,7 +171,6 @@ export async function set(key: string, val: any): Promise<void> {
 	memoryOnlyKeys.delete(key);
 	miLocalStorage.setItem(fallbackKey, serialized ?? 'null');
 	writtenFallbackKeys.add(fallbackKey);
-	memoryCache.set(key, val);
 	if (shouldClearStaleIdb) {
 		try {
 			await idel(key);

@@ -17,6 +17,7 @@ vi.mock('@/utility/typed-broadcast-channel.js', () => ({
 		addEventListener(_event: string, listener: (event: { data: Message }) => void) {
 			mocks.listeners.push(message => listener({ data: message }));
 		}
+		postMessage() {}
 	},
 }));
 vi.mock('@/i.js', () => ({ get $i() { return mocks.account; } }));
@@ -89,5 +90,45 @@ describe('Pizzax cross-tab synchronization', () => {
 		pending.forEach(fn => fn());
 		await state.ready;
 		getMock.mockReset();
+	});
+
+	test('persists partitions from memory without calling idb.get after init and preserves unknown keys', async () => {
+		const { get, set } = await import('@/utility/idb-proxy.js');
+		const getMock = vi.mocked(get);
+		const setMock = vi.mocked(set);
+		getMock.mockReset().mockImplementation(async (key) => {
+			if (key === 'pizzax::direct') return { darkMode: false, legacyDeviceKey: 'keep-me' };
+			if (key === 'pizzax::direct::account-A') return { visibility: 'public', legacyAccountKey: 42 };
+			if (key === 'pizzax::direct::cache::account-A') return { cachedMemo: 'cached' };
+			return null;
+		});
+		setMock.mockReset().mockResolvedValue(undefined);
+
+		const state = new Pizzax('direct', {
+			darkMode: { where: 'device', default: false },
+			visibility: { where: 'deviceAccount', default: 'public' },
+			cachedMemo: { where: 'account', default: '' },
+			coldMemo: { where: 'account', default: 'cold-default' },
+		});
+		await state.ready;
+		getMock.mockClear();
+		setMock.mockClear();
+
+		await state.set('darkMode', true);
+		await state.set('visibility', 'followers');
+		await state.set('cachedMemo', 'updated');
+
+		expect(getMock).not.toHaveBeenCalled();
+		expect(setMock).toHaveBeenCalledWith('pizzax::direct', {
+			legacyDeviceKey: 'keep-me',
+			darkMode: true,
+		});
+		expect(setMock).toHaveBeenCalledWith('pizzax::direct::account-A', {
+			legacyAccountKey: 42,
+			visibility: 'followers',
+		});
+		expect(setMock).toHaveBeenCalledWith('pizzax::direct::cache::account-A', {
+			cachedMemo: 'updated',
+		});
 	});
 });

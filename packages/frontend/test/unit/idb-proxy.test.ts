@@ -154,4 +154,25 @@ describe('idb-proxy', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	test('does not retain values in memoryCache during normal IndexedDB mode while coalescing concurrent reads', async () => {
+		const idb = await import('@/utility/idb-proxy.js');
+		const firstCatalog = [{ name: 'cat' }];
+		const secondCatalog = [{ name: 'dog' }];
+		isetMock.mockResolvedValue(undefined);
+		await idb.set('emojis', firstCatalog);
+
+		const deferred = Promise.withResolvers<unknown>();
+		igetMock.mockReturnValueOnce(deferred.promise);
+		const r1 = idb.get('emojis');
+		const r2 = idb.get('emojis');
+		expect(igetMock).toHaveBeenCalledTimes(1);
+		deferred.resolve(secondCatalog);
+		await expect(Promise.all([r1, r2])).resolves.toEqual([secondCatalog, secondCatalog]);
+
+		const thirdCatalog = [{ name: 'fox' }];
+		igetMock.mockResolvedValueOnce(thirdCatalog);
+		await expect(idb.get('emojis')).resolves.toEqual(thirdCatalog);
+		expect(igetMock).toHaveBeenCalledTimes(2);
+	});
 });
