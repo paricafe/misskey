@@ -2,7 +2,7 @@
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.2.8-ntes.10",
-  "base_commit_sha": "5547f5593f7ec8a050434f678c766d849e8aaa1d",
+  "base_commit_sha": "6b6288bae2472fc48186ae880671b2a2136d45fd",
   "prompts": {
     "050625019cca3762": {
       "agent_id": {
