@@ -41,15 +41,15 @@ vi.mock('@/i.js', () => ({
 vi.mock('@/preferences.js', () => ({
 	prefer: { s: mocks.preferState },
 }));
-vi.mock('@/utility/isWebpSupported.js', () => ({
-	isWebpSupported: () => true,
-}));
-vi.mock('is-file-animated', () => ({
-	default: async () => false,
-}));
-vi.mock('@misskey-dev/browser-image-resizer', () => ({
-	readAndCompressImage: (...args: unknown[]) => mocks.readAndCompressImage(...args),
-}));
+vi.mock('@@/js/image-upload-preprocess.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@@/js/image-upload-preprocess.js')>();
+	return {
+		...actual,
+		isWebpEncodeSupported: () => true,
+		isImageBlobAnimated: async () => false,
+		resizeAndCompressImageBlob: (...args: unknown[]) => mocks.readAndCompressImage(...args),
+	};
+});
 vi.mock('@/utility/watermark/WatermarkRenderer.js', () => ({
 	WatermarkRenderer: class MockWatermarkRenderer {
 		render = mocks.watermarkRender;

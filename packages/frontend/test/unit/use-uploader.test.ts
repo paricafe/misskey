@@ -5,12 +5,20 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp } from 'vue';
+import {
+	getMediaPreprocessConcurrency,
+	hasImagePrivacyMetadata,
+	isImageBlobAnimated,
+	resetWebpEncodeSupportForTest,
+	resizeAndCompressImageBlob,
+} from '@@/js/image-upload-preprocess.js';
 import { useUploader } from '@/composables/use-uploader.js';
 import type { UploaderItem } from '@/composables/use-uploader.js';
 import { prefer } from '@/preferences.js';
 
 const mocks = vi.hoisted(() => ({
-	compressImage: vi.fn<() => Promise<Blob>>(),
+	compressImage: null as ((...args: unknown[]) => Promise<Blob>) | null,
+	webpSupported: false,
 	user: { policies: { watermarkAvailable: false } },
 	renderWatermark: vi.fn(),
 	destroyWatermark: vi.fn(),
@@ -20,9 +28,16 @@ const mocks = vi.hoisted(() => ({
 	uploadFile: vi.fn(),
 }));
 
-vi.mock('@misskey-dev/browser-image-resizer', () => ({ readAndCompressImage: mocks.compressImage }));
-vi.mock('is-file-animated', () => ({ default: async () => false }));
-vi.mock('@/utility/isWebpSupported.js', () => ({ isWebpSupported: () => false }));
+vi.mock('@@/js/image-upload-preprocess.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@@/js/image-upload-preprocess.js')>();
+	return {
+		...actual,
+		isWebpEncodeSupported: () => mocks.webpSupported,
+		resizeAndCompressImageBlob: (...args: Parameters<typeof actual.resizeAndCompressImageBlob>) => (
+			mocks.compressImage ? mocks.compressImage(...args) : actual.resizeAndCompressImageBlob(...args)
+		),
+	};
+});
 vi.mock('@/i.js', () => ({ ensureSignin: () => mocks.user }));
 vi.mock('@/utility/drive.js', () => ({ uploadFile: mocks.uploadFile, UploadAbortedError: class extends Error {} }));
 vi.mock('@/utility/lightbox.js', () => ({ isPreviewable: () => false, getType: vi.fn() }));
@@ -88,6 +103,9 @@ function compressionActions(uploader: ReturnType<typeof useUploader>, item: Uplo
 
 beforeEach(() => {
 	allocatedUrls.clear();
+	mocks.compressImage = null;
+	mocks.webpSupported = false;
+	resetWebpEncodeSupportForTest();
 	mocks.user.policies.watermarkAvailable = false;
 	mocks.renderWatermark.mockResolvedValue(undefined);
 	Object.assign(prefer.s, {
@@ -110,7 +128,9 @@ afterEach(() => {
 	for (const cleanup of cleanups.splice(0)) cleanup();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-	mocks.compressImage.mockReset();
+	mocks.compressImage = null;
+	mocks.webpSupported = false;
+	resetWebpEncodeSupportForTest();
 	mocks.renderWatermark.mockReset();
 	mocks.destroyWatermark.mockReset();
 	mocks.initializeConversion.mockReset();
@@ -147,11 +167,12 @@ describe('uploader preprocessing lifecycle', () => {
 		const actions = compressionActions(uploader, item);
 		const older = deferred<Blob>();
 		const newer = deferred<Blob>();
-		mocks.compressImage.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+		const compressSpy = vi.fn<() => Promise<Blob>>().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+		mocks.compressImage = compressSpy;
 		actions[1]();
-		await vi.waitFor(() => expect(mocks.compressImage).toHaveBeenCalledTimes(1));
+		await vi.waitFor(() => expect(compressSpy).toHaveBeenCalledTimes(1));
 		actions[3]();
-		await vi.waitFor(() => expect(mocks.compressImage).toHaveBeenCalledTimes(2));
+		await vi.waitFor(() => expect(compressSpy).toHaveBeenCalledTimes(2));
 		const newestResult = new Blob(['new'], { type: 'image/jpeg' });
 		newer.resolve(newestResult);
 		await vi.waitFor(() => expect(item.preprocessing).toBe(false));
@@ -174,9 +195,10 @@ describe('uploader preprocessing lifecycle', () => {
 		const originalUrl = item.objectUrl;
 		const originalFile = item.preprocessedFile;
 		const compression = deferred<Blob>();
-		mocks.compressImage.mockReturnValueOnce(compression.promise);
+		const compressSpy = vi.fn<() => Promise<Blob>>().mockReturnValueOnce(compression.promise);
+		mocks.compressImage = compressSpy;
 		compressionActions(uploader, item)[1]();
-		await vi.waitFor(() => expect(mocks.compressImage).toHaveBeenCalledOnce());
+		await vi.waitFor(() => expect(compressSpy).toHaveBeenCalledOnce());
 		uploader.abortAll();
 		compression.resolve(new Blob(['new'], { type: 'image/jpeg' }));
 		await new Promise(resolve => window.setTimeout(resolve, 0));
@@ -266,5 +288,310 @@ describe('uploader preprocessing lifecycle', () => {
 		expect(current().preprocessedFile).toBeNull();
 		await uploader.upload();
 		expect(mocks.uploadFile).toHaveBeenCalledWith(cropped, expect.any(Object));
+	});
+});
+
+function writeUint32BE(target: Uint8Array, offset: number, value: number): void {
+	new DataView(target.buffer, target.byteOffset, target.byteLength).setUint32(offset, value, false);
+}
+
+function writeUint32LE(target: Uint8Array, offset: number, value: number): void {
+	new DataView(target.buffer, target.byteOffset, target.byteLength).setUint32(offset, value, true);
+}
+
+function writeAscii(target: Uint8Array, offset: number, text: string): void {
+	for (let i = 0; i < text.length; i++) {
+		target[offset + i] = text.charCodeAt(i);
+	}
+}
+
+function buildGuardedBlob(bytes: Uint8Array, type: string) {
+	const raw = new Blob([bytes as unknown as BlobPart], { type });
+	let totalSlicedBytes = 0;
+	let maxSliceBytes = 0;
+	let rootArrayBufferCalls = 0;
+	const blob = {
+		size: raw.size,
+		type: raw.type,
+		arrayBuffer() {
+			rootArrayBufferCalls += 1;
+			throw new Error('full arrayBuffer forbidden');
+		},
+		slice(start?: number, end?: number, contentType?: string) {
+			const s = Math.max(0, start ?? 0);
+			const endPos = Math.min(raw.size, end ?? raw.size);
+			const len = Math.max(0, endPos - s);
+			totalSlicedBytes += len;
+			if (len > maxSliceBytes) maxSliceBytes = len;
+			return raw.slice(s, endPos, contentType);
+		},
+	} as unknown as Blob;
+	return {
+		blob,
+		stats: () => ({ totalSlicedBytes, maxSliceBytes, rootArrayBufferCalls }),
+	};
+}
+
+function buildJpegWithSegment(marker: number, options?: { prefixApp2Len?: number; fillBytes?: boolean }): Uint8Array {
+	const prefixLen = options?.prefixApp2Len ?? 0;
+	const extraFill = options?.fillBytes ? 3 : 0;
+	const prefixChunk = prefixLen > 0 ? 2 + 2 + prefixLen : 0;
+	const segChunk = marker === 0 ? 0 : 2 + extraFill + 2 + 6;
+	const out = new Uint8Array(2 + prefixChunk + segChunk + 2);
+	out[0] = 0xff;
+	out[1] = 0xd8;
+	let pos = 2;
+	if (prefixLen > 0) {
+		out[pos] = 0xff;
+		out[pos + 1] = 0xe2;
+		const app2SegLen = prefixLen + 2;
+		out[pos + 2] = (app2SegLen >> 8) & 0xff;
+		out[pos + 3] = app2SegLen & 0xff;
+		pos += 2 + app2SegLen;
+	}
+	if (marker !== 0) {
+		out[pos] = 0xff;
+		pos += 1;
+		for (let i = 0; i < extraFill; i++) {
+			out[pos++] = 0xff;
+		}
+		out[pos++] = marker;
+		out[pos++] = 0x00;
+		out[pos++] = 0x08;
+		writeAscii(out, pos, 'META00');
+		pos += 6;
+	}
+	out[pos] = 0xff;
+	out[pos + 1] = 0xda;
+	return out;
+}
+
+function buildWebpContainer(chunks: Array<{ fourCc: string; payloadSize: number; firstByte?: number }>): Uint8Array {
+	const bodySize = chunks.reduce((acc, c) => acc + 8 + c.payloadSize + (c.payloadSize & 1), 0);
+	const out = new Uint8Array(12 + bodySize);
+	writeAscii(out, 0, 'RIFF');
+	writeUint32LE(out, 4, 4 + bodySize);
+	writeAscii(out, 8, 'WEBP');
+	let pos = 12;
+	for (const chunk of chunks) {
+		writeAscii(out, pos, chunk.fourCc);
+		writeUint32LE(out, pos + 4, chunk.payloadSize);
+		if (chunk.firstByte !== undefined && chunk.payloadSize > 0) {
+			out[pos + 8] = chunk.firstByte;
+		}
+		pos += 8 + chunk.payloadSize + (chunk.payloadSize & 1);
+	}
+	return out;
+}
+
+function buildPngContainer(chunks: Array<{ type: string; payloadSize: number }>): Uint8Array {
+	const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	const bodySize = chunks.reduce((acc, c) => acc + 8 + c.payloadSize + 4, 0);
+	const out = new Uint8Array(sig.byteLength + bodySize);
+	out.set(sig, 0);
+	let pos = sig.byteLength;
+	for (const chunk of chunks) {
+		writeUint32BE(out, pos, chunk.payloadSize);
+		writeAscii(out, pos + 4, chunk.type);
+		pos += 8 + chunk.payloadSize + 4;
+	}
+	return out;
+}
+
+describe('shared image upload preprocess primitives and Classic integration', () => {
+	test('scans privacy metadata via bounded Blob.slice windows under 4KB without calling root arrayBuffer', async () => {
+		for (const marker of [0xe1, 0xed, 0xfe]) {
+			const guarded = buildGuardedBlob(buildJpegWithSegment(marker, { prefixApp2Len: 60_000, fillBytes: true }), 'image/jpeg');
+			expect(await hasImagePrivacyMetadata(guarded.blob)).toBe(true);
+			expect(guarded.stats().rootArrayBufferCalls).toBe(0);
+			expect(guarded.stats().maxSliceBytes).toBeLessThanOrEqual(256);
+			expect(guarded.stats().totalSlicedBytes).toBeLessThan(4096);
+		}
+		const cleanJpeg = buildGuardedBlob(buildJpegWithSegment(0), 'image/jpeg');
+		expect(await hasImagePrivacyMetadata(cleanJpeg.blob)).toBe(false);
+		expect(cleanJpeg.stats().rootArrayBufferCalls).toBe(0);
+
+		for (const fourCc of ['EXIF', 'XMP ']) {
+			const guarded = buildGuardedBlob(buildWebpContainer([
+				{ fourCc: 'VP8 ', payloadSize: 80_000 },
+				{ fourCc, payloadSize: 16 },
+			]), 'image/webp');
+			expect(await hasImagePrivacyMetadata(guarded.blob)).toBe(true);
+			expect(guarded.stats().rootArrayBufferCalls).toBe(0);
+			expect(guarded.stats().maxSliceBytes).toBeLessThanOrEqual(256);
+			expect(guarded.stats().totalSlicedBytes).toBeLessThan(4096);
+		}
+		const cleanWebp = buildGuardedBlob(buildWebpContainer([{ fourCc: 'VP8 ', payloadSize: 32 }]), 'image/webp');
+		expect(await hasImagePrivacyMetadata(cleanWebp.blob)).toBe(false);
+
+		for (const type of ['eXIf', 'tEXt', 'zTXt', 'iTXt']) {
+			const guarded = buildGuardedBlob(buildPngContainer([
+				{ type: 'IHDR', payloadSize: 13 },
+				{ type: 'IDAT', payloadSize: 80_000 },
+				{ type, payloadSize: 16 },
+				{ type: 'IEND', payloadSize: 0 },
+			]), 'image/png');
+			expect(await hasImagePrivacyMetadata(guarded.blob)).toBe(true);
+			expect(guarded.stats().rootArrayBufferCalls).toBe(0);
+			expect(guarded.stats().maxSliceBytes).toBeLessThanOrEqual(256);
+			expect(guarded.stats().totalSlicedBytes).toBeLessThan(4096);
+		}
+		const cleanPng = buildGuardedBlob(buildPngContainer([
+			{ type: 'IHDR', payloadSize: 13 },
+			{ type: 'IDAT', payloadSize: 32 },
+			{ type: 'IEND', payloadSize: 0 },
+		]), 'image/png');
+		expect(await hasImagePrivacyMetadata(cleanPng.blob)).toBe(false);
+	});
+
+	test('detects animated WebP with ICCP preceding ANIM/ANMF even when VP8X animation flag is unset', async () => {
+		const animWithFlag = buildWebpContainer([
+			{ fourCc: 'VP8X', payloadSize: 10, firstByte: 0x22 },
+			{ fourCc: 'ICCP', payloadSize: 600 },
+			{ fourCc: 'ANIM', payloadSize: 6 },
+		]);
+		const animWithoutFlag = buildWebpContainer([
+			{ fourCc: 'VP8X', payloadSize: 10, firstByte: 0x20 },
+			{ fourCc: 'ICCP', payloadSize: 600 },
+			{ fourCc: 'ANMF', payloadSize: 24 },
+		]);
+		const staticWithIccp = buildWebpContainer([
+			{ fourCc: 'VP8X', payloadSize: 10, firstByte: 0x20 },
+			{ fourCc: 'ICCP', payloadSize: 600 },
+			{ fourCc: 'VP8 ', payloadSize: 32 },
+		]);
+		expect(await isImageBlobAnimated(new Blob([animWithFlag as unknown as BlobPart], { type: 'image/webp' }))).toBe(true);
+		expect(await isImageBlobAnimated(new Blob([animWithoutFlag as unknown as BlobPart], { type: 'image/webp' }))).toBe(true);
+		expect(await isImageBlobAnimated(new Blob([staticWithIccp as unknown as BlobPart], { type: 'image/webp' }))).toBe(false);
+	});
+
+	test('locks concurrency to 1 and caps canvases to 16MP on iOS and desktop-class iPadOS', async () => {
+		const origDeviceMemory = Object.getOwnPropertyDescriptor(window.navigator, 'deviceMemory');
+		delete (window.navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+		vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)');
+		expect(getMediaPreprocessConcurrency()).toBe(1);
+
+		vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+		vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+		vi.spyOn(window.navigator, 'maxTouchPoints', 'get').mockReturnValue(5);
+		expect(getMediaPreprocessConcurrency()).toBe(1);
+
+		const createdCanvases: HTMLCanvasElement[] = [];
+		const observedDimensions: Array<{ width: number; height: number }> = [];
+		const origCreateElement = window.document.createElement.bind(window.document);
+		vi.spyOn(window.document, 'createElement').mockImplementation(((tagName: string) => {
+			const el = origCreateElement(tagName);
+			if (tagName.toLowerCase() === 'canvas') createdCanvases.push(el as HTMLCanvasElement);
+			return el;
+		}) as typeof window.document.createElement);
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((ctxId: string) => (
+			ctxId === '2d'
+				? { imageSmoothingEnabled: true, imageSmoothingQuality: 'high', drawImage: vi.fn() } as unknown as CanvasRenderingContext2D
+				: null
+		));
+		vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, cb: BlobCallback, mime?: string) {
+			observedDimensions.push({ width: this.width, height: this.height });
+			for (const c of createdCanvases.slice(0, -1)) {
+				expect(c.width).toBe(0);
+				expect(c.height).toBe(0);
+			}
+			cb(new Blob(['ok'], { type: mime ?? 'image/jpeg' }));
+		});
+
+		const decoded = { width: 6000, height: 4000, close: vi.fn() } as unknown as ImageBitmap;
+		vi.mocked(createImageBitmap).mockResolvedValueOnce(decoded);
+		await resizeAndCompressImageBlob(new Blob(['huge'], { type: 'image/jpeg' }), {
+			maxWidth: 6000,
+			maxHeight: 4000,
+			mimeType: 'image/jpeg',
+			quality: 0.8,
+		});
+		expect(decoded.close).toHaveBeenCalledTimes(1);
+		expect(observedDimensions.every((d) => d.width * d.height <= 16_777_216)).toBe(true);
+		expect(createdCanvases.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+
+		let active = 0;
+		let maxActive = 0;
+		const queue: Array<() => void> = [];
+		mocks.compressImage = () => {
+			active += 1;
+			maxActive = Math.max(maxActive, active);
+			return new Promise<Blob>((resolve) => {
+				queue.push(() => {
+					active -= 1;
+					resolve(new Blob(['s'], { type: 'image/jpeg' }));
+				});
+			});
+		};
+		Object.assign(prefer.s, { defaultImageCompressionLevel: 1 });
+		const uploader = mountUploader();
+		uploader.addFiles([
+			new File([new Uint8Array(100)], '1.jpg', { type: 'image/jpeg' }),
+			new File([new Uint8Array(100)], '2.jpg', { type: 'image/jpeg' }),
+		]);
+		await vi.waitFor(() => expect(queue).toHaveLength(1));
+		expect(maxActive).toBe(1);
+		while (queue.length > 0) {
+			queue.shift()!();
+			await new Promise((r) => window.setTimeout(r, 10));
+		}
+		expect(maxActive).toBe(1);
+		if (origDeviceMemory) Object.defineProperty(window.navigator, 'deviceMemory', origDeviceMemory);
+	});
+
+	test('falls back to JPEG on Safari WebP MIME mismatch and avoids WebP inflation and negative compression ratios while stripping EXIF', async () => {
+		vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((ctxId: string) => (
+			ctxId === '2d'
+				? { imageSmoothingEnabled: true, imageSmoothingQuality: 'high', drawImage: vi.fn() } as unknown as CanvasRenderingContext2D
+				: null
+		));
+		const toBlobCalls: Array<{ mime?: string; quality?: number }> = [];
+		vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, cb: BlobCallback, mime?: string, quality?: number) {
+			toBlobCalls.push({ mime, quality });
+			if (mime === 'image/webp') {
+				cb(new Blob(['0123456789012345678901234567890123456789'], { type: 'image/png' }));
+			} else {
+				cb(new Blob(['0123456789012345678901234567890123456789'], { type: mime ?? 'image/jpeg' }));
+			}
+		});
+
+		Object.assign(prefer.s, { defaultImageCompressionLevel: 2 });
+		mocks.webpSupported = true;
+		const uploader = mountUploader();
+
+		const cleanSmallWebp = new File([buildWebpContainer([{ fourCc: 'VP8 ', payloadSize: 8 }]) as unknown as BlobPart], 'clean.webp', { type: 'image/webp' });
+		uploader.addFiles([cleanSmallWebp]);
+		await vi.waitFor(() => expect(uploader.items.value[0].preprocessing).toBe(false));
+		expect(toBlobCalls).toEqual([
+			{ mime: 'image/webp', quality: 0.85 },
+			{ mime: 'image/jpeg', quality: 0.8 },
+		]);
+		expect(uploader.items.value[0].preprocessedFile?.type).toBe('image/jpeg');
+		expect(uploader.items.value[0].suffix).toBe('.jpg');
+		expect(uploader.items.value[0].compressedSize).toBeNull();
+
+		vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb: BlobCallback, mime?: string) => {
+			cb(new Blob([new Uint8Array(64)], { type: mime ?? 'image/webp' }));
+		});
+		const keptWebp = new File([buildWebpContainer([{ fourCc: 'VP8 ', payloadSize: 8 }]) as unknown as BlobPart], 'small.webp', { type: 'image/webp' });
+		uploader.addFiles([keptWebp]);
+		await vi.waitFor(() => expect(uploader.items.value[1].preprocessing).toBe(false));
+		expect(uploader.items.value[1].preprocessedFile).toBe(keptWebp);
+		expect(uploader.items.value[1].suffix).toBe('');
+		expect(uploader.items.value[1].compressedSize).toBeNull();
+
+		const tinyExifJpeg = new File([buildJpegWithSegment(0xe1) as unknown as BlobPart], 'gps.jpg', { type: 'image/jpeg' });
+		uploader.addFiles([tinyExifJpeg]);
+		await vi.waitFor(() => expect(uploader.items.value[2].preprocessing).toBe(false));
+		expect(uploader.items.value[2].preprocessedFile).not.toBe(tinyExifJpeg);
+		expect(uploader.items.value[2].preprocessedFile?.type).toBe('image/webp');
+		expect(uploader.items.value[2].suffix).toBe('.webp');
+		expect(uploader.items.value[2].compressedSize).toBeNull();
+
+		const bigExifJpeg = new File([buildJpegWithSegment(0xe1, { prefixApp2Len: 4000 }) as unknown as BlobPart], 'big.jpg', { type: 'image/jpeg' });
+		uploader.addFiles([bigExifJpeg]);
+		await vi.waitFor(() => expect(uploader.items.value[3].preprocessing).toBe(false));
+		expect(uploader.items.value[3].compressedSize).toBe(64);
+		expect(uploader.items.value[3].suffix).toBe('.webp');
 	});
 });

@@ -13,7 +13,13 @@ import type { Content } from '@/components/MkLightbox.item.vue';
 import { genId } from '@/utility/id.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
-import { isWebpSupported } from '@/utility/isWebpSupported.js';
+import {
+	getMediaPreprocessConcurrency,
+	hasImagePrivacyMetadata,
+	isImageBlobAnimated,
+	isWebpEncodeSupported,
+	resizeAndCompressImageBlob,
+} from '@@/js/image-upload-preprocess.js';
 import { uploadFile, UploadAbortedError } from '@/utility/drive.js';
 import * as os from '@/os.js';
 import { isPreviewable, getType } from '@/utility/lightbox.js';
@@ -109,23 +115,13 @@ function getCompressionSettings(level: 0 | 1 | 2 | 3) {
 	}
 }
 
-function getMaxPreprocessConcurrency(): number {
-	if (typeof navigator !== 'undefined' && 'deviceMemory' in navigator) {
-		const mem = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
-		if (Number.isFinite(mem) && mem > 0 && mem <= 4) {
-			return 1;
-		}
-	}
-	return 2;
-}
-
 export function useUploader(options: {
 	folderId?: string | null;
 	multiple?: boolean;
 	features?: UploaderFeatures;
 } = {}) {
 	const $i = ensureSignin();
-	const maxPreprocessConcurrency = getMaxPreprocessConcurrency();
+	const maxPreprocessConcurrency = getMediaPreprocessConcurrency();
 	let activePreprocessCount = 0;
 	const preprocessWaiters: Array<{ resolve: () => void; reject: (err: unknown) => void; cleanup: () => void }> = [];
 
@@ -834,26 +830,31 @@ export function useUploader(options: {
 
 		const compressionSettings = getCompressionSettings(item.compressionLevel);
 		const canCompress = item.compressionLevel !== 0 && compressionSettings && IMAGE_EDITING_SUPPORTED_TYPES.includes(preprocessedFile.type);
-		const isAnimated = canCompress ? (await import('is-file-animated')).default : null;
-		const needsCompress = canCompress && isAnimated && !(await isAnimated(preprocessedFile));
+		const needsCompress = canCompress && !(await isImageBlobAnimated(preprocessedFile));
 		signal.throwIfAborted();
 
 		if (needsCompress) {
-			const config = {
-				mimeType: (isWebpSupported() ? 'image/webp' : 'image/jpeg') as 'image/webp' | 'image/jpeg',
-				maxWidth: compressionSettings.maxWidth,
-				maxHeight: compressionSettings.maxHeight,
-				quality: isWebpSupported() ? 0.85 : 0.8,
-			};
+			const webpSupported = isWebpEncodeSupported();
+			const mimeType: 'image/webp' | 'image/jpeg' = webpSupported ? 'image/webp' : 'image/jpeg';
 
 			try {
-				const { readAndCompressImage } = await import('@misskey-dev/browser-image-resizer');
-				const result = await readAndCompressImage(preprocessedFile, config);
+				const result = await resizeAndCompressImageBlob(preprocessedFile, {
+					mimeType,
+					maxWidth: compressionSettings.maxWidth,
+					maxHeight: compressionSettings.maxHeight,
+					quality: webpSupported ? 0.85 : 0.8,
+					signal,
+				});
+				const effectiveWebpSupported = webpSupported && result.type === 'image/webp';
+				const keepResult = result.size < preprocessedFile.size
+					|| (!effectiveWebpSupported && preprocessedFile.type === 'image/webp')
+					|| await hasImagePrivacyMetadata(preprocessedFile);
 				signal.throwIfAborted();
-				if (result.size < preprocessedFile.size || preprocessedFile.type === 'image/webp') {
+				if (keepResult) {
+					const outputMime: 'image/webp' | 'image/jpeg' = result.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+					item.compressedSize = result.size < preprocessedFile.size && result.size < item.file.size ? result.size : null;
 					preprocessedFile = result;
-					item.compressedSize = result.size;
-					item.suffix = '.' + mimeTypeMap[config.mimeType];
+					item.suffix = '.' + mimeTypeMap[outputMime];
 				}
 			} catch (err) {
 				if (signal.aborted) throw err;

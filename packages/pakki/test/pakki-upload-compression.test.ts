@@ -78,6 +78,7 @@ function buildWebpBytes(animated: boolean): Uint8Array<ArrayBuffer> {
 	for (let i = 0; i < ascii.length; i++) {
 		buf[i] = ascii.charCodeAt(i);
 	}
+	buf[16] = 10;
 	buf[20] = animated ? 0x02 : 0x00;
 	return buf;
 }
@@ -505,5 +506,58 @@ describe('Pakki client-side upload compression', () => {
 		await resizePromise;
 		expect(encodeCanvas.width).toBe(0);
 		expect(encodeCanvas.height).toBe(0);
+	});
+
+	it('detects ICCP animated WebP, falls back to JPEG on Safari WebP MIME mismatch, and scans privacy metadata via Blob.slice', async () => {
+		const buildIccpWebp = (fourCcAfterIccp: 'ANIM' | 'VP8 ', vp8xFlags: number): Uint8Array<ArrayBuffer> => {
+			const buf = new Uint8Array(new ArrayBuffer(700));
+			const write = (pos: number, s: string) => {
+				for (let i = 0; i < s.length; i++) buf[pos + i] = s.charCodeAt(i);
+			};
+			const view = new DataView(buf.buffer);
+			write(0, 'RIFF');
+			view.setUint32(4, buf.byteLength - 8, true);
+			write(8, 'WEBP');
+			write(12, 'VP8X');
+			view.setUint32(16, 10, true);
+			buf[20] = vp8xFlags;
+			write(30, 'ICCP');
+			view.setUint32(34, 600, true);
+			write(638, fourCcAfterIccp);
+			view.setUint32(642, 16, true);
+			return buf;
+		};
+
+		expect(await isPakkiImageBlobAnimated(new Blob([buildIccpWebp('ANIM', 0x20)], { type: 'image/webp' }))).toBe(true);
+		expect(await isPakkiImageBlobAnimated(new Blob([buildIccpWebp('VP8 ', 0x20)], { type: 'image/webp' }))).toBe(false);
+
+		const exifJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0xff, 0xda]);
+		const raw = new Blob([exifJpeg], { type: 'image/jpeg' });
+		let rootRead = 0;
+		const guarded = {
+			size: raw.size,
+			type: raw.type,
+			arrayBuffer: () => {
+				rootRead += 1;
+				throw new Error('full arrayBuffer forbidden');
+			},
+			slice: (start?: number, end?: number, ct?: string) => raw.slice(start, end, ct),
+		} as unknown as Blob;
+		expect(await hasPakkiImagePrivacyMetadata(guarded)).toBe(true);
+		expect(rootRead).toBe(0);
+
+		installCanvasAndBitmapMocks({ srcWidth: 3200, srcHeight: 2400, webpSupported: true });
+		vi.spyOn(window.HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, cb: BlobCallback, mime?: string) {
+			if (mime === 'image/webp') {
+				cb(new Blob(['silent-png'], { type: 'image/png' }));
+			} else {
+				cb(new Blob(['jpg'], { type: mime ?? 'image/jpeg' }));
+			}
+		});
+		const bigJpeg = new File([new Uint8Array(100_000)], 'safari.jpg', { type: 'image/jpeg' });
+		const res = await preprocessPakkiUploadItem(makeMockUploadItem(bigJpeg, 2), new AbortController().signal, () => {});
+		expect(res).not.toBeNull();
+		expect(res!.blob.type).toBe('image/jpeg');
+		expect(res!.suffix).toBe('.jpg');
 	});
 });

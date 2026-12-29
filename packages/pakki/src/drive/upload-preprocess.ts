@@ -3,7 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { isIOSWebKit } from '@@/js/device-dark-mode.js';
+import {
+	getImageCompressionSettings,
+	getMediaPreprocessConcurrency,
+	hasImagePrivacyMetadata,
+	isImageBlobAnimated,
+	isWebpEncodeSupported,
+	resetWebpEncodeSupportForTest,
+	resizeAndCompressImageBlob,
+} from '@@/js/image-upload-preprocess.js';
+import type { ImageCompressionBounds } from '@@/js/image-upload-preprocess.js';
 import { retryDynamicImport } from '@@/js/network.js';
 import type { PakkiUploadItem, PakkiWatermarkPresetLike } from './drive-types.js';
 import type {
@@ -30,14 +39,16 @@ const MIME_EXTENSION_MAP: Record<'image/webp' | 'image/jpeg' | 'image/png', stri
 	'image/png': 'png',
 };
 
-const MAX_IOS_CANVAS_PIXELS = 16_777_216;
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+export type PakkiImageCompressionBounds = ImageCompressionBounds;
 
-let webpEncodeSupportedCache: boolean | undefined;
-
-export type PakkiImageCompressionBounds = {
-	maxWidth: number;
-	maxHeight: number;
+export {
+	getImageCompressionSettings as getPakkiImageCompressionSettings,
+	getMediaPreprocessConcurrency as getDefaultPakkiPreprocessConcurrency,
+	hasImagePrivacyMetadata as hasPakkiImagePrivacyMetadata,
+	isImageBlobAnimated as isPakkiImageBlobAnimated,
+	isWebpEncodeSupported as isPakkiWebpEncodeSupported,
+	resetWebpEncodeSupportForTest as resetPakkiWebpEncodeSupportForTest,
+	resizeAndCompressImageBlob as resizeAndCompressPakkiImageBlob,
 };
 
 export type PakkiPreprocessFileResult = {
@@ -89,105 +100,6 @@ export function canPakkiRuntimePreprocessMedia(mime: string): boolean {
 	return false;
 }
 
-export function getPakkiImageCompressionSettings(level: 0 | 1 | 2 | 3): PakkiImageCompressionBounds | null {
-	if (level === 1) {
-		return { maxWidth: 2000, maxHeight: 2000 };
-	}
-	if (level === 2) {
-		return { maxWidth: 2000 * 0.75, maxHeight: 2000 * 0.75 };
-	}
-	if (level === 3) {
-		return { maxWidth: 2000 * 0.75 * 0.75, maxHeight: 2000 * 0.75 * 0.75 };
-	}
-	return null;
-}
-
-export function isPakkiWebpEncodeSupported(): boolean {
-	if (webpEncodeSupportedCache !== undefined) {
-		return webpEncodeSupportedCache;
-	}
-	if (typeof window === 'undefined' || typeof window.document === 'undefined') {
-		return false;
-	}
-	try {
-		const canvas = window.document.createElement('canvas');
-		canvas.width = 1;
-		canvas.height = 1;
-		webpEncodeSupportedCache = canvas.toDataURL('image/webp').startsWith('data:image/webp');
-	} catch {
-		webpEncodeSupportedCache = false;
-	}
-	return webpEncodeSupportedCache;
-}
-
-export function resetPakkiWebpEncodeSupportForTest(): void {
-	webpEncodeSupportedCache = undefined;
-}
-
-function readAscii(bytes: Uint8Array, offset: number, length: number): string {
-	if (offset < 0 || offset + length > bytes.byteLength) return '';
-	let out = '';
-	for (let i = 0; i < length; i++) {
-		out += String.fromCharCode(bytes[offset + i]!);
-	}
-	return out;
-}
-
-export async function isPakkiImageBlobAnimated(blob: Blob): Promise<boolean> {
-	if (blob.type === 'image/gif') return true;
-	if (blob.size < 16) return false;
-
-	try {
-		const headBuf = await blob.slice(0, 64).arrayBuffer();
-		const head = new Uint8Array(headBuf);
-
-		// WebP container: RIFF <size> WEBP
-		if (
-			head.byteLength >= 21
-			&& readAscii(head, 0, 4) === 'RIFF'
-			&& readAscii(head, 8, 4) === 'WEBP'
-		) {
-			const chunkFourCc = readAscii(head, 12, 4);
-			if (chunkFourCc === 'VP8X' && (head[20]! & 0x02) !== 0) {
-				return true;
-			}
-			if (head.byteLength >= 34 && readAscii(head, 30, 4) === 'ANIM') {
-				return true;
-			}
-			return false;
-		}
-
-		// PNG container: scan chunk headers before IDAT for acTL (APNG)
-		let isPng = head.byteLength >= PNG_SIGNATURE.length;
-		for (let i = 0; isPng && i < PNG_SIGNATURE.length; i++) {
-			if (head[i] !== PNG_SIGNATURE[i]) isPng = false;
-		}
-		if (!isPng) return false;
-
-		let offset = 8;
-		let chunksScanned = 0;
-		while (offset + 8 <= blob.size && chunksScanned < 256) {
-			chunksScanned += 1;
-			const chunkHeader = new Uint8Array(await blob.slice(offset, offset + 8).arrayBuffer());
-			if (chunkHeader.byteLength < 8) return false;
-			const view = new DataView(chunkHeader.buffer, chunkHeader.byteOffset, chunkHeader.byteLength);
-			const chunkLength = view.getUint32(0, false);
-			const chunkType = readAscii(chunkHeader, 4, 4);
-
-			if (chunkType === 'acTL') return true;
-			if (chunkType === 'IDAT' || chunkType === 'IEND') return false;
-
-			const nextOffset = offset + 8 + chunkLength + 4;
-			if (!Number.isFinite(nextOffset) || nextOffset <= offset) return false;
-			offset = nextOffset;
-		}
-	} catch {
-		return false;
-	}
-
-	return false;
-}
-
 function canvasToBlob(
 	canvas: HTMLCanvasElement,
 	mimeType: string,
@@ -204,100 +116,13 @@ function canvasToBlob(
 	});
 }
 
-export async function hasPakkiImagePrivacyMetadata(blob: Blob): Promise<boolean> {
-	if (blob.size < 12) return false;
-	try {
-		const bytes = new Uint8Array(await blob.arrayBuffer());
-
-		// JPEG: SOI (0xFF 0xD8) -> scan markers before SOS (0xDA) / EOI (0xD9) for APP1 (Exif/XMP), APP13 (IPTC), or COM
-		if (bytes.byteLength >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-			let offset = 2;
-			while (offset + 4 <= bytes.byteLength) {
-				if (bytes[offset] !== 0xff) break;
-				while (offset < bytes.byteLength && bytes[offset] === 0xff) {
-					offset += 1;
-				}
-				if (offset >= bytes.byteLength) break;
-				const marker = bytes[offset]!;
-				offset += 1;
-				if (marker === 0xd9 || marker === 0xda) break;
-				if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
-				if (offset + 2 > bytes.byteLength) break;
-				const segLen = (bytes[offset]! << 8) | bytes[offset + 1]!;
-				if (segLen < 2) break;
-				if (marker === 0xe1 || marker === 0xed || marker === 0xfe) {
-					return true;
-				}
-				offset += segLen;
-			}
-			return false;
-		}
-
-		// WebP: RIFF <size> WEBP -> scan chunks for EXIF or 'XMP '
-		if (
-			bytes.byteLength >= 20
-			&& readAscii(bytes, 0, 4) === 'RIFF'
-			&& readAscii(bytes, 8, 4) === 'WEBP'
-		) {
-			const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-			let offset = 12;
-			while (offset + 8 <= bytes.byteLength) {
-				const chunkFourCc = readAscii(bytes, offset, 4);
-				const chunkSize = view.getUint32(offset + 4, true);
-				if (chunkFourCc === 'EXIF' || chunkFourCc === 'XMP ') {
-					return true;
-				}
-				const nextOffset = offset + 8 + chunkSize + (chunkSize & 1);
-				if (!Number.isFinite(nextOffset) || nextOffset <= offset) break;
-				offset = nextOffset;
-			}
-			return false;
-		}
-
-		// PNG: scan chunks for eXIf / tEXt / zTXt / iTXt
-		let isPng = bytes.byteLength >= PNG_SIGNATURE.length;
-		for (let i = 0; isPng && i < PNG_SIGNATURE.length; i++) {
-			if (bytes[i] !== PNG_SIGNATURE[i]) isPng = false;
-		}
-		if (isPng) {
-			const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-			let offset = 8;
-			while (offset + 8 <= bytes.byteLength) {
-				const chunkLen = view.getUint32(offset, false);
-				const chunkType = readAscii(bytes, offset + 4, 4);
-				if (chunkType === 'eXIf' || chunkType === 'tEXt' || chunkType === 'zTXt' || chunkType === 'iTXt') {
-					return true;
-				}
-				if (chunkType === 'IEND') break;
-				const nextOffset = offset + 8 + chunkLen + 4;
-				if (!Number.isFinite(nextOffset) || nextOffset <= offset) break;
-				offset = nextOffset;
-			}
-		}
-	} catch {
-		return false;
-	}
-	return false;
-}
-
 function releaseCanvas(canvas: HTMLCanvasElement): void {
 	canvas.width = 0;
 	canvas.height = 0;
 }
 
-export function getDefaultPakkiPreprocessConcurrency(): number {
-	if (isIOSWebKit()) return 1;
-	if (typeof navigator !== 'undefined' && 'deviceMemory' in navigator) {
-		const mem = Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory);
-		if (Number.isFinite(mem) && mem > 0 && mem <= 4) {
-			return 1;
-		}
-	}
-	return 2;
-}
-
 export function createPakkiPreprocessConcurrencyLimiter(
-	getMaxConcurrency: () => number = getDefaultPakkiPreprocessConcurrency,
+	getMaxConcurrency: () => number = getMediaPreprocessConcurrency,
 ) {
 	let activeCount = 0;
 	const waiters: Array<{ resolve: () => void; reject: (err: unknown) => void; cleanup: () => void }> = [];
@@ -355,118 +180,6 @@ export function createPakkiPreprocessConcurrencyLimiter(
 
 const defaultPakkiPreprocessLimiter = createPakkiPreprocessConcurrencyLimiter();
 
-export async function resizeAndCompressPakkiImageBlob(
-	sourceBlob: Blob,
-	options: {
-		maxWidth: number;
-		maxHeight: number;
-		mimeType: 'image/webp' | 'image/jpeg';
-		quality: number;
-		signal?: AbortSignal;
-	},
-): Promise<Blob> {
-	options.signal?.throwIfAborted();
-	const bitmap = await globalThis.createImageBitmap(sourceBlob);
-	let bitmapClosed = false;
-	const closeBitmapOnce = (): void => {
-		if (!bitmapClosed) {
-			bitmapClosed = true;
-			bitmap.close();
-		}
-	};
-	const canvasesToRelease: HTMLCanvasElement[] = [];
-
-	try {
-		options.signal?.throwIfAborted();
-		const srcW = Math.max(1, bitmap.width);
-		const srcH = Math.max(1, bitmap.height);
-
-		const iosWebKit = isIOSWebKit();
-		let scale = Math.min(1, options.maxWidth / srcW, options.maxHeight / srcH);
-		if (iosWebKit && (srcW * scale) * (srcH * scale) > MAX_IOS_CANVAS_PIXELS) {
-			scale = Math.min(scale, Math.sqrt(MAX_IOS_CANVAS_PIXELS / (srcW * srcH)));
-		}
-
-		const targetW = Math.max(1, Math.floor(srcW * scale));
-		const targetH = Math.max(1, Math.floor(srcH * scale));
-
-		let curSource: CanvasImageSource = bitmap;
-		let curW = srcW;
-		let curH = srcH;
-
-		if (iosWebKit && curW * curH > MAX_IOS_CANVAS_PIXELS) {
-			const capScale = Math.sqrt(MAX_IOS_CANVAS_PIXELS / (curW * curH));
-			const cappedCanvas = window.document.createElement('canvas');
-			canvasesToRelease.push(cappedCanvas);
-			cappedCanvas.width = Math.max(targetW, Math.floor(curW * capScale));
-			cappedCanvas.height = Math.max(targetH, Math.floor(curH * capScale));
-			const cappedCtx = cappedCanvas.getContext('2d');
-			if (!cappedCtx) throw new Error('Canvas 2D context is unavailable');
-			cappedCtx.imageSmoothingEnabled = true;
-			cappedCtx.imageSmoothingQuality = 'high';
-			cappedCtx.drawImage(curSource, 0, 0, cappedCanvas.width, cappedCanvas.height);
-			closeBitmapOnce();
-			curSource = cappedCanvas;
-			curW = cappedCanvas.width;
-			curH = cappedCanvas.height;
-		}
-
-		while (curW * 0.5 >= targetW && curH * 0.5 >= targetH) {
-			options.signal?.throwIfAborted();
-			const stepW = Math.max(targetW, Math.floor(curW * 0.5));
-			const stepH = Math.max(targetH, Math.floor(curH * 0.5));
-			const stepCanvas = window.document.createElement('canvas');
-			canvasesToRelease.push(stepCanvas);
-			stepCanvas.width = stepW;
-			stepCanvas.height = stepH;
-			const stepCtx = stepCanvas.getContext('2d');
-			if (!stepCtx) throw new Error('Canvas 2D context is unavailable');
-			stepCtx.imageSmoothingEnabled = true;
-			stepCtx.imageSmoothingQuality = 'high';
-			stepCtx.drawImage(curSource, 0, 0, stepW, stepH);
-			if (curSource === bitmap) {
-				closeBitmapOnce();
-			} else if (canvasesToRelease.length > 1) {
-				releaseCanvas(canvasesToRelease[canvasesToRelease.length - 2]!);
-			}
-			curSource = stepCanvas;
-			curW = stepW;
-			curH = stepH;
-		}
-
-		options.signal?.throwIfAborted();
-		let encodeCanvas: HTMLCanvasElement;
-		if (curSource !== bitmap && curW === targetW && curH === targetH) {
-			encodeCanvas = curSource as HTMLCanvasElement;
-		} else {
-			const destCanvas = window.document.createElement('canvas');
-			canvasesToRelease.push(destCanvas);
-			destCanvas.width = targetW;
-			destCanvas.height = targetH;
-			const destCtx = destCanvas.getContext('2d');
-			if (!destCtx) throw new Error('Canvas 2D context is unavailable');
-			destCtx.imageSmoothingEnabled = true;
-			destCtx.imageSmoothingQuality = 'high';
-			destCtx.drawImage(curSource, 0, 0, targetW, targetH);
-			if (curSource === bitmap) {
-				closeBitmapOnce();
-			} else {
-				releaseCanvas(curSource as HTMLCanvasElement);
-			}
-			encodeCanvas = destCanvas;
-		}
-
-		const blob = await canvasToBlob(encodeCanvas, options.mimeType, options.quality);
-		options.signal?.throwIfAborted();
-		return blob;
-	} finally {
-		closeBitmapOnce();
-		for (const c of canvasesToRelease) {
-			releaseCanvas(c);
-		}
-	}
-}
-
 async function preprocessImageItem(
 	item: PakkiUploadItem,
 	signal: AbortSignal,
@@ -486,7 +199,7 @@ async function preprocessImageItem(
 		? (item.imageFrameParams as PakkiImageFrameParams)
 		: null;
 	const needsFrame = frameParams != null && isPakkiImagePreprocessType(item.file.type);
-	const compressionSettings = getPakkiImageCompressionSettings(item.compressionLevel);
+	const compressionSettings = getImageCompressionSettings(item.compressionLevel);
 	const canCompress = item.compressionLevel !== 0
 		&& compressionSettings != null
 		&& isPakkiImagePreprocessType(item.file.type);
@@ -495,7 +208,7 @@ async function preprocessImageItem(
 		return null;
 	}
 
-	if (!needsWatermark && !needsFrame && canCompress && await isPakkiImageBlobAnimated(item.file)) {
+	if (!needsWatermark && !needsFrame && canCompress && await isImageBlobAnimated(item.file)) {
 		return null;
 	}
 
@@ -585,24 +298,25 @@ async function preprocessImageItem(
 
 	signal.throwIfAborted();
 	if (canCompress && compressionSettings != null && isPakkiImagePreprocessType(workingBlob.type)) {
-		const animated = modifiedByOverlay ? false : await isPakkiImageBlobAnimated(workingBlob);
+		const animated = modifiedByOverlay ? false : await isImageBlobAnimated(workingBlob);
 		signal.throwIfAborted();
 		if (!animated) {
-			const webpSupported = isPakkiWebpEncodeSupported();
+			const webpSupported = isWebpEncodeSupported();
 			const mimeType: 'image/webp' | 'image/jpeg' = webpSupported ? 'image/webp' : 'image/jpeg';
 			const quality = webpSupported ? 0.85 : 0.8;
 			try {
-				const compressed = await resizeAndCompressPakkiImageBlob(workingBlob, {
+				const compressed = await resizeAndCompressImageBlob(workingBlob, {
 					maxWidth: compressionSettings.maxWidth,
 					maxHeight: compressionSettings.maxHeight,
 					mimeType,
 					quality,
 					signal,
 				});
-				if (compressed.size < workingBlob.size || await hasPakkiImagePrivacyMetadata(workingBlob)) {
+				if (compressed.size < workingBlob.size || await hasImagePrivacyMetadata(workingBlob)) {
+					const outputMime: 'image/webp' | 'image/jpeg' = compressed.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
 					return {
 						blob: compressed,
-						suffix: `.${MIME_EXTENSION_MAP[mimeType]}`,
+						suffix: `.${MIME_EXTENSION_MAP[outputMime]}`,
 					};
 				}
 			} catch (err) {

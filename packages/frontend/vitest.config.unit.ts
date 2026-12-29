@@ -6,15 +6,6 @@ export default mergeConfig(getConfig(), defineConfig({
 		include: ['./test/unit/**/*.test.ts'],
 		environment: 'happy-dom',
 		setupFiles: ['./test/setup.unit.ts'],
-		deps: {
-			optimizer: {
-				web: {
-					include: [
-						'browser-image-resizer',
-					],
-				},
-			},
-		},
 		includeSource: ['src/**/*.ts'],
 	},
 }));
