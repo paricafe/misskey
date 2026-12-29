@@ -150,16 +150,45 @@ const customPaths = [
 	'narrowVisibilityConfirmWarn',
 	'editPollResetVotesConfirmWarn',
 	'_emojiPalette.showRandomEmojis',
+	'_telemetry.apiFailures',
+	'_telemetry.apiTimeouts',
+	'_telemetry.apiInvalidJson',
+	'_telemetry.apiNetworkRead',
+	'_telemetry.apiRecovery',
+	'_telemetry.retryCauses',
+	'_telemetry.retryHint',
+	'_telemetry.timelineHealth',
+	'_telemetry.manualRetry',
+	'_telemetry.recoveryTime',
+	'_telemetry.wsInitial',
+	'_telemetry.uploadHealth',
+	'_telemetry.runtime',
+	'_telemetry.collectionHealth',
+	'_telemetry.partialData',
 	...leafEntries(japanese._mfm as ILocale, '_mfm.').map(([path]) => path),
 ];
 
 describe('Pari custom locales', () => {
-	test('retains the 170 custom source fields, including unused and historical keys', () => {
-		expect(customPaths).toHaveLength(170);
+	test('retains the 185 custom source fields, including unused and historical keys', () => {
+		expect(customPaths).toHaveLength(185);
 		expect(new Set(customPaths).size).toBe(customPaths.length);
 		for (const path of customPaths) {
 			expect(japaneseLeaves.get(path)?.trim(), path).toBeTruthy();
 		}
+	});
+
+	test.each(languages)('%s translates every _telemetry field without Japanese fallback', language => {
+		const baseTelemetry = (readLocale(language)._telemetry ?? {}) as ILocale;
+		const overrideTelemetry = (customLocales[language]._telemetry ?? {}) as ILocale;
+		const merged = new Map(leafEntries({ ...baseTelemetry, ...overrideTelemetry }, '_telemetry.'));
+		const telemetryPaths = leafEntries(japanese._telemetry as ILocale, '_telemetry.').map(([path]) => path);
+		expect(telemetryPaths.filter(path => !merged.get(path)?.trim())).toEqual([]);
+	});
+
+	test('zh-TW explicitly translates every _telemetry field without zh-CN fallback', () => {
+		const zhTwTelemetry = new Map(leafEntries(customLocales['zh-TW']._telemetry as ILocale, '_telemetry.'));
+		const telemetryPaths = leafEntries(japanese._telemetry as ILocale, '_telemetry.').map(([path]) => path);
+		expect(telemetryPaths.filter(path => !zhTwTelemetry.get(path)?.trim())).toEqual([]);
 	});
 
 	test.each(languages)('%s explicitly translates every custom field without Japanese fallback', language => {
