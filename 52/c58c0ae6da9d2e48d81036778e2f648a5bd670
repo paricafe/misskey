@@ -1,0 +1,293 @@
+packages/frontend/src/preferences/manager.ts
+  7169f9c109b73b7c 356-361
+packages/frontend/src/widgets/WidgetSlideshow.vue
+  7169f9c109b73b7c 88,90-92,94-95
+packages/frontend/src/components/MkAccountMoved.vue
+  7169f9c109b73b7c 28
+packages/frontend/src/components/MkNoteSub.vue
+  7169f9c109b73b7c 182
+packages/frontend/src/pages/admin/overview.federation.vue
+  7169f9c109b73b7c 99
+packages/frontend/src/widgets/WidgetFederation.vue
+  7169f9c109b73b7c 67-78
+packages/frontend/src/widgets/WidgetInstanceCloud.vue
+  7169f9c109b73b7c 66,69
+packages/frontend/src/components/MkAchievements.vue
+  7169f9c109b73b7c 83
+packages/frontend/src/widgets/WidgetPhotos.vue
+  7169f9c109b73b7c 83,85
+packages/frontend/src/pages/welcome.entrance.classic.vue
+  7169f9c109b73b7c 58
+packages/frontend/public/loader/boot.js
+  7169f9c109b73b7c 554-557,562,564,567,575,578,580,582-584,594,596,605-617,674
+packages/frontend/src/widgets/WidgetUserList.vue
+  7169f9c109b73b7c 94,96-100
+packages/frontend/src/widgets/WidgetRssTicker.vue
+  7169f9c109b73b7c 122-125,133-136
+packages/frontend/src/pages/admin/overview.vue
+  7169f9c109b73b7c 137,162,166,173,180
+packages/frontend/test/unit/boot-loader.test.ts
+  7169f9c109b73b7c 590,596,751-787,797-837,850-851
+packages/frontend/src/utility/achievements.ts
+  7169f9c109b73b7c 28-40
+packages/frontend/src/components/MkNoteDraftsDialog.vue
+  7169f9c109b73b7c 198
+packages/frontend/src/components/MkInstanceCardMini.vue
+  7169f9c109b73b7c 33
+packages/frontend/src/widgets/WidgetActivity.vue
+  7169f9c109b73b7c 88,95
+packages/frontend/test/unit/background-load-failed-resilience.test.ts
+  7169f9c109b73b7c 1-88
+packages/frontend/src/pages/welcome.timeline.vue
+  7169f9c109b73b7c 36
+packages/frontend/src/widgets/WidgetRss.vue
+  7169f9c109b73b7c 82-85,92-94
+packages/frontend/src/boot/common.ts
+  7169f9c109b73b7c 215,362,371,391
+packages/frontend/src/ui/_common_/statusbar-rss.vue
+  7169f9c109b73b7c 52-57,67-70
+packages/frontend/src/pages/user/index.files.vue
+  7169f9c109b73b7c 74
+packages/frontend/src/components/MkChatHistories.vue
+  7169f9c109b73b7c 57-60,62,68-70
+packages/frontend/src/components/MkInstanceStats.vue
+  7169f9c109b73b7c 275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "52c58c0ae6da9d2e48d81036778e2f648a5bd670",
+  "prompts": {
+    "7169f9c109b73b7c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c153-f442-7423-84e7-eebb109e61b4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 1598,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/ui/_common_/statusbar-rss.vue": {
+          "accepted_lines": 10
+        },
+        "packages/frontend/src/components/MkNoteSub.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/note-detail-page.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/admin/overview.vue": {
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/components/MkChatHistories.vue": {
+          "accepted_lines": 8
+        },
+        "packages/pakki/test/pakki-batch5b-overview.test.ts": {
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/widgets/WidgetPhotos.vue": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-page-chat.test.ts": {
+          "accepted_lines": 7
+        },
+        "packages/pakki/test/pakki-registry-bulk.test.ts": {
+          "accepted_lines": 40
+        },
+        "packages/backend/src/server/api/endpoint-helpers.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkInstanceCardMini.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetActivity.vue": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "accepted_lines": 31
+        },
+        "packages/pakki/test/pakki-note-components.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkInstanceStats.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkHeatmap.vue": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/pari-dev/auth.setup.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/pages/admin/overview.stats.vue": {
+          "accepted_lines": 3
+        },
+        "scripts/check-endpoints.mjs": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/components/MkVisitorDashboard.vue": {
+          "accepted_lines": 3
+        },
+        "packages/frontend/test/unit/registry-bulk-loader.test.ts": {
+          "accepted_lines": 107
+        },
+        "packages/pakki/src/pages/chat/PakkiChatMessageItem.ts": {
+          "accepted_lines": 12
+        },
+        "packages/pakki/src/core/api-client.ts": {
+          "accepted_lines": 4
+        },
+        "packages/pakki/test/pakki-batch5-routes.test.ts": {
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/core/note-reactions.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/test/unit/persistent-intent-outbox.test.ts": {
+          "accepted_lines": 39
+        },
+        "packages/frontend/src/widgets/WidgetUserList.vue": {
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/unit/pizzax-boot-defer.test.ts": {
+          "accepted_lines": 34
+        },
+        "packages/frontend/src/pages/chat/XMessage.vue": {
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/pages/welcome.timeline.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/about.overview.vue": {
+          "accepted_lines": 2
+        },
+        "packages/frontend-shared/js/network.ts": {
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/widgets/WidgetRss.vue": {
+          "accepted_lines": 7
+        },
+        "packages/pakki/test/pakki-batch5-auth.test.ts": {
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/components/MkVisitorDashboard.ActiveUsersChart.vue": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/boot-loader.test.ts": {
+          "accepted_lines": 84
+        },
+        "packages/pakki/test/pakki-batch5-community.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/utility/misskey-api.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/pages/admin/overview/OverviewStatsWidgets.ts": {
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/registry-bulk-loader.ts": {
+          "accepted_lines": 231
+        },
+        "packages/frontend/src/pages/welcome.entrance.classic.vue": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/api.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/pages/auth/PakkiWelcomePage.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/note-capture.test.ts": {
+          "accepted_lines": 189
+        },
+        "packages/frontend/src/widgets/WidgetInstanceCloud.vue": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/achievements.ts": {
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/preferences.ts": {
+          "accepted_lines": 25
+        },
+        "packages/frontend/src/components/MkNoteDraftsDialog.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/admin/overview.federation.vue": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/community/about/PakkiAboutChartsTab.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/pages/community/about/PakkiAboutOverviewTab.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkAccountMoved.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetRssTicker.vue": {
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "accepted_lines": 4
+        },
+        "packages/pakki/test/pakki-client-usage-stats.test.ts": {
+          "accepted_lines": 24
+        },
+        "packages/pakki/src/host/registry-sync.ts": {
+          "accepted_lines": 82
+        },
+        "packages/frontend/test/unit/background-load-failed-resilience.test.ts": {
+          "accepted_lines": 88
+        },
+        "packages/backend/src/server/api/endpoints/stats.test.ts": {
+          "accepted_lines": 18
+        },
+        "packages/frontend/src/pages/admin/overview.active-users.vue": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkAchievements.vue": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/test/pakki-batch5-hardening.test.ts": {
+          "accepted_lines": 5
+        },
+        "packages/frontend/src/preferences/manager.ts": {
+          "accepted_lines": 6
+        },
+        "packages/frontend/test/unit/weak-network-resilience.test.ts": {
+          "accepted_lines": 42
+        },
+        "packages/backend/src/server/api/endpoints/charts.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/user/index.files.vue": {
+          "accepted_lines": 1
+        },
+        "packages/frontend-shared/js/note-reaction-outbox.ts": {
+          "accepted_lines": 34
+        },
+        "packages/frontend/src/widgets/WidgetSlideshow.vue": {
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-note-full.test.ts": {
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/composables/use-note-capture.ts": {
+          "accepted_lines": 276
+        },
+        "packages/backend/src/server/api/endpoints/public-meta.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/widgets/WidgetFederation.vue": {
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/lib/pizzax.ts": {
+          "accepted_lines": 46
+        }
+      }
+    }
+  }
+}
