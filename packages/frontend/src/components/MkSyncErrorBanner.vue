@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div role="alert" data-testid="mk-sync-error-banner" :data-sync-error="props.kind" :class="$style.root">
+<div role="alert" data-testid="mk-sync-error-banner" data-telemetry-region="banner" :data-sync-error="props.kind" :class="$style.root">
 	<i class="ti ti-alert-triangle" :class="$style.icon" aria-hidden="true"></i>
 	<span :class="$style.text">{{ messageText }}</span>
 	<MkButton v-if="props.showRetry" small primary rounded inline :wait="props.retrying" :class="$style.retry" @click="emit('retry')">{{ i18n.ts.retry }}</MkButton>

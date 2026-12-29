@@ -370,6 +370,7 @@ export function PakkiNoteBody({
 		return h('div', {
 			ref: floating ? undefined : ctrl.rootElRef,
 			'data-pakki-reaction-origin': !floating && !embeddedInThread ? 'true' : undefined,
+			'data-telemetry-region': !floating && !embeddedInThread ? 'timeline-item' : undefined,
 			tabIndex: floating ? undefined : 0,
 			'data-pakki-drawer-live-root': floating ? 'true' : undefined,
 			className: cx(

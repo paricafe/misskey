@@ -56,7 +56,7 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 	const index = keys.indexOf(selected);
 	const ordered = index < 0 ? [selected] : keys;
 	const animate = animation && shouldAnimatePakki();
-	const pending = !ready.has(selected) && ready.has(previous) && ordered.includes(previous);
+	const pending = (kind === 'timeline' || animate) && !ready.has(selected) && ready.has(previous) && ordered.includes(previous);
 	// Rapid tab clicks queue a third page. A new drag takes over the visible seam instead.
 	const queued = animate && neighbor != null && previous !== selected && neighbor !== selected && ordered.includes(previous);
 	const shown = pending || queued ? previous : selected;
@@ -170,10 +170,11 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 		return () => window.clearTimeout(id);
 	}, [dragging, neighbor, shown, settle]);
 
+	const canSwipe = swipe.enableHorizontalSwipe !== false;
 	const first = Math.max(0, Math.min(index - Math.floor(MAX_PANES / 2), ordered.length - MAX_PANES));
 	const warmFirst = Math.max(0, Math.min(index - 1, ordered.length - MAX_WARM_TIMELINE_PANES));
 	const warm = kind !== 'timeline'
-		? ordered.filter((key, i) => ready.has(key) || (deckActive && ready.has(shown) && Math.abs(i - shownIndex) === 1))
+		? ordered.filter((key, i) => ready.has(key) || (canSwipe && deckActive && ready.has(shown) && Math.abs(i - shownIndex) === 1))
 		: ready.size > 0
 			? ordered.slice(first, first + MAX_PANES).filter((key) => ready.has(key) || ordered.slice(warmFirst, warmFirst + MAX_WARM_TIMELINE_PANES).includes(key))
 			: [];

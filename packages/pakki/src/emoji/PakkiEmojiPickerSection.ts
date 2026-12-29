@@ -34,6 +34,7 @@ export const PakkiEmojiScrollContext = createContext<EmojiPickerScrollController
 export type PakkiEmojiPickerSectionProps = {
 	emojis: readonly string[];
 	disabledEmojis?: ReadonlySet<string>;
+	canReactKey?: (emoji: string) => boolean;
 	initialShown?: boolean;
 	hasChildSection?: boolean;
 	customEmojiTree?: readonly PakkiCustomEmojiFolderNode[];
@@ -55,6 +56,7 @@ function resolveCustomUrl(
 export function PakkiEmojiPickerSection({
 	emojis,
 	disabledEmojis,
+	canReactKey,
 	initialShown = false,
 	hasChildSection = false,
 	customEmojiTree,
@@ -165,8 +167,8 @@ export function PakkiEmojiPickerSection({
 		: emojis;
 
 	const isDisabled = useCallback((emoji: string): boolean => {
-		return disabledEmojis?.has(emoji) ?? false;
-	}, [disabledEmojis]);
+		return (disabledEmojis?.has(emoji) ?? false) || (canReactKey != null && !canReactKey(emoji));
+	}, [canReactKey, disabledEmojis]);
 
 	const computeButtonTitle = useCallback((ev: ReactPointerEvent<HTMLButtonElement> | ReactMouseEvent<HTMLButtonElement>) => {
 		const elm = ev.currentTarget;
@@ -292,6 +294,7 @@ export function PakkiEmojiPickerSection({
 			initialShown,
 			emojis: getCategoryEmojiNames?.(child.category) ?? EMPTY_EMOJI_LIST,
 			disabledEmojis,
+			canReactKey,
 			hasChildSection: child.children.length !== 0,
 			customEmojiTree: child.children,
 			customEmojisMap,

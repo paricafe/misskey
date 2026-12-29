@@ -18,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		@paste.stop="paste"
 		@keydown="onKeydown"
 	>
-	<div ref="emojisEl" class="emojis" tabindex="-1">
+	<div ref="emojisEl" class="emojis" tabindex="-1" @scroll.passive="onEmojisScroll">
 		<section class="result">
 			<div v-if="searchResultCustom.length > 0" ref="searchCustomBodyEl" class="body" :class="{ virtualized: isCustomSearchVirtualized }">
 				<div v-if="isCustomSearchVirtualized && customSearchWindow.topPadPx > 0" class="virtual-spacer" :style="{ gridColumn: '1 / -1', width: '100%', height: `${customSearchWindow.topPadPx}px` }"></div>
@@ -166,11 +166,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div class="group">
 			<header class="_acrylic">{{ i18n.ts.customEmojis }}</header>
 			<XSection
-				v-for="child in customEmojiFolderRoot.children"
+				v-for="child in visibleCustomEmojiFolders"
 				:key="`custom:${child.value}`"
-				v-memo="[child, i18n.ts.other, customCollapseSignal]"
+				v-memo="[child, getCategoryEmojiNames(child.category), i18n.ts.other, customCollapseSignal]"
 				:initialShown="false"
-				:emojis="getCategoryEmojiNames(child.value)"
+				:emojis="getCategoryEmojiNames(child.category)"
 				:canReact="canReactToEmoji"
 				:hasChildSection="child.children.length !== 0"
 				:customEmojiTree="child.children"
@@ -311,6 +311,7 @@ const q = ref<string>('');
 const searchResultCustom = shallowRef<Misskey.entities.EmojiSimple[]>([]);
 const searchResultUnicode = shallowRef<UnicodeEmojiDef[]>([]);
 
+const INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET = 16;
 const EMPTY_EMOJI_LIST: string[] = [];
 const APPEND_RANDOM_BATCH = 24;
 const MAX_RANDOM_APPEND_BATCH = 48;
@@ -327,6 +328,58 @@ const randomScrollLeft = ref(0);
 const randomViewportWidth = ref(0);
 const randomItemStridePx = ref(36);
 const customCollapseSignal = ref(0);
+const allCustomCategoriesRevealed = ref(customEmojiFolderRoot.value.children.length <= INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET);
+let customCategoriesRevealRaf: number | null = null;
+
+function cancelCustomCategoriesReveal() {
+	if (customCategoriesRevealRaf !== null) {
+		window.cancelAnimationFrame(customCategoriesRevealRaf);
+		customCategoriesRevealRaf = null;
+	}
+}
+
+function scheduleCustomCategoriesReveal() {
+	if (allCustomCategoriesRevealed.value || !props.active) return;
+	if (customEmojiFolderRoot.value.children.length <= INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET) {
+		cancelCustomCategoriesReveal();
+		allCustomCategoriesRevealed.value = true;
+		return;
+	}
+	if (customCategoriesRevealRaf !== null) return;
+	if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+		customCategoriesRevealRaf = window.requestAnimationFrame(() => {
+			customCategoriesRevealRaf = null;
+			allCustomCategoriesRevealed.value = true;
+		});
+	} else {
+		allCustomCategoriesRevealed.value = true;
+	}
+}
+
+function onEmojisScroll() {
+	if (!allCustomCategoriesRevealed.value) {
+		cancelCustomCategoriesReveal();
+		allCustomCategoriesRevealed.value = true;
+	}
+}
+
+const visibleCustomEmojiFolders = computed(() => {
+	const children = customEmojiFolderRoot.value.children;
+	if (allCustomCategoriesRevealed.value || children.length <= INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET) {
+		return children;
+	}
+	return children.slice(0, INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET);
+});
+
+watch(() => customEmojiFolderRoot.value.children, (children) => {
+	cancelCustomCategoriesReveal();
+	if (children.length <= INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET) {
+		allCustomCategoriesRevealed.value = true;
+		return;
+	}
+	allCustomCategoriesRevealed.value = false;
+	scheduleCustomCategoriesReveal();
+});
 const randomStripWindow = computed(() => computeVirtualHorizontalStripWindow({
 	itemCount: randomEmojis.value.length,
 	itemStridePx: randomItemStridePx.value,
@@ -419,8 +472,8 @@ watch([searchResultCustom, searchResultUnicode], () => {
 	}
 });
 
-function getCategoryEmojiNames(category: string) {
-	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
+function getCategoryEmojiNames(category: string): string[] {
+	return customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST;
 }
 
 const completedResultKey = {
@@ -571,6 +624,7 @@ onUnmounted(() => {
 		window.cancelAnimationFrame(randomScrollRaf);
 		randomScrollRaf = null;
 	}
+	cancelCustomCategoriesReveal();
 	if (localSessionToken != null) {
 		notifyClassicPickerClosed({ superseded: false, sessionToken: localSessionToken });
 		localSessionToken = null;
@@ -638,6 +692,7 @@ function resetRandomEmojis(force = false) {
 		window.cancelAnimationFrame(randomScrollRaf);
 		randomScrollRaf = null;
 	}
+	cancelCustomCategoriesReveal();
 	randomFadeLeft.value = 0;
 	randomCanScrollPrev.value = false;
 	randomScrollLeft.value = 0;
@@ -783,7 +838,9 @@ watch(customEmojis, (next) => {
 watch(() => props.active, (isActive, wasActive) => {
 	if (isActive && !wasActive) {
 		resetRandomEmojis(true);
+		scheduleCustomCategoriesReveal();
 	} else if (!isActive) {
+		cancelCustomCategoriesReveal();
 		lastAppliedRandomResetKey = null;
 		randomViewportWidth.value = 0;
 	}
@@ -929,6 +986,7 @@ onMounted(() => {
 	if (props.active) {
 		localSessionToken = ensureClassicPickerSessionOpen();
 		resetRandomEmojis();
+		scheduleCustomCategoriesReveal();
 		focus();
 	}
 });
@@ -940,6 +998,7 @@ function trimOnClose() {
 		window.cancelAnimationFrame(randomScrollRaf);
 		randomScrollRaf = null;
 	}
+	cancelCustomCategoriesReveal();
 	if (randomEmojis.value.length > 32) {
 		randomEmojis.value = randomEmojis.value.slice(0, 32);
 	}
@@ -950,6 +1009,8 @@ function trimOnClose() {
 		randomTrackEl.value.scrollLeft = 0;
 	}
 	customCollapseSignal.value += 1;
+	cancelCustomCategoriesReveal();
+	allCustomCategoriesRevealed.value = customEmojiFolderRoot.value.children.length <= INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET;
 }
 
 defineExpose({

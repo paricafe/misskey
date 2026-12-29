@@ -149,7 +149,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 			<div v-if="!narrow" class="sub _gaps" style="container-type: inline-size;">
 				<XFiles :key="user.id" :user="user" :consumeInitialNotes="consumeMediaNotes" @showMore="emit('showMoreFiles')"/>
-				<XActivity :key="user.id" :user="user"/>
+				<MkLazy>
+					<XActivity :key="user.id" :user="user"/>
+				</MkLazy>
 			</div>
 		</div>
 	</div>
@@ -325,6 +327,7 @@ async function reload() {
 }
 
 let bannerParallaxResizeObserver: ResizeObserver | null = null;
+let bannerParallaxRafId: number | null = null;
 
 function calcBannerParallax() {
 	if (!bannerEl.value || !CSS.supports('view-timeline-inset', 'auto 100px')) return;
@@ -339,16 +342,25 @@ function calcBannerParallax() {
 }
 
 function initCalcBannerParallax() {
+	disposeBannerParallaxResizeObserver();
 	const scrollEl = bannerEl.value ? getScrollContainer(bannerEl.value) : null;
 	if (scrollEl != null && CSS.supports('view-timeline-inset', 'auto 100px')) {
 		bannerParallaxResizeObserver = new ResizeObserver(() => {
-			calcBannerParallax();
+			if (bannerParallaxRafId !== null) return;
+			bannerParallaxRafId = window.requestAnimationFrame(() => {
+				bannerParallaxRafId = null;
+				calcBannerParallax();
+			});
 		});
 		bannerParallaxResizeObserver.observe(scrollEl);
 	}
 }
 
 function disposeBannerParallaxResizeObserver() {
+	if (bannerParallaxRafId !== null) {
+		window.cancelAnimationFrame(bannerParallaxRafId);
+		bannerParallaxRafId = null;
+	}
 	if (bannerParallaxResizeObserver) {
 		bannerParallaxResizeObserver.disconnect();
 		bannerParallaxResizeObserver = null;

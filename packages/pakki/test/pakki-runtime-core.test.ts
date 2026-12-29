@@ -1358,4 +1358,91 @@ describe('Pakki router history scroll, peer unwind key stability, and paginator 
 		expect(listener).not.toHaveBeenCalled();
 		expect(getPakkiNote('edit-sync-1')?.text).toBe('After stream edit');
 	});
+
+	it('records nav_chunk_ms as 0 on warm routes and measures cold lazy route preload latency', async () => {
+		const { act, createElement } = await import('react');
+		const {
+			disposeExperienceTelemetry,
+			initExperienceTelemetry,
+		} = await import('@@/js/telemetry/index.js');
+		const { registerPakkiReactRoute } = await import('@/core/route-registry.js');
+		const { lazyNamedExport } = await import('@/pages/shared/lazy-route.js');
+		const { commitRouteScroll, navigateTo } = await import('@/runtime/router.js');
+
+		const beacons: Blob[] = [];
+		const sendBeaconSpy = vi.spyOn(navigator, 'sendBeacon').mockImplementation((_url, data) => {
+			if (data instanceof Blob) beacons.push(data);
+			return true;
+		});
+		Object.defineProperty(window.document, 'visibilityState', { configurable: true, value: 'visible' });
+		const origRaf = window.requestAnimationFrame;
+		window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+			cb(16);
+			return 1;
+		};
+
+		let resolveChunk: (() => void) | null = null;
+		const ColdPage = lazyNamedExport(
+			() => new Promise<{ ColdPage: () => null }>((resolve) => {
+				resolveChunk = () => resolve({ ColdPage: () => null });
+			}),
+			'ColdPage',
+		);
+		const disposeStatic = registerPakkiReactRoute({
+			id: 'test-static-nav-chunk',
+			match: (p) => (p === '/explore' ? {} : null),
+			render: () => createElement('div'),
+		});
+		const disposeLazy = registerPakkiReactRoute({
+			id: 'test-lazy-nav-chunk',
+			match: (p) => (p === '/settings/profile' ? {} : null),
+			render: () => createElement(ColdPage),
+		});
+
+		try {
+			initExperienceTelemetry({
+				ui: 'pakki',
+				version: '1.2.3',
+				apiUrl: '/api',
+				sampleRate: 1.0,
+				getRoutePath: () => window.location.pathname,
+			});
+
+			navigateTo('/explore');
+			commitRouteScroll('/explore');
+
+			navigateTo('/settings/profile');
+			commitRouteScroll('/settings/profile');
+			expect(ColdPage.isLoaded?.()).toBe(false);
+			await act(async () => {
+				await new Promise((r) => window.setTimeout(r, 20));
+				resolveChunk?.();
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(ColdPage.isLoaded?.()).toBe(true);
+
+			disposeExperienceTelemetry({ flush: true });
+			const packets = await Promise.all(beacons.map(async (b) => JSON.parse(await b.text()) as {
+				histograms: Array<{ name: string; scope: string; sum: number; max: number }>;
+			}));
+			const histograms = packets.flatMap((p) => p.histograms);
+			expect(histograms).toContainEqual(expect.objectContaining({
+				name: 'nav_chunk_ms',
+				scope: 'explore',
+				sum: 0,
+				max: 0,
+			}));
+			const settingsChunk = histograms.find((h) => h.name === 'nav_chunk_ms' && h.scope === 'settings');
+			expect(settingsChunk).toBeDefined();
+			expect(settingsChunk!.sum).toBeGreaterThanOrEqual(10);
+		} finally {
+			disposeStatic();
+			disposeLazy();
+			disposeExperienceTelemetry();
+			window.requestAnimationFrame = origRaf;
+			sendBeaconSpy.mockRestore();
+			navigateTo('/', { mode: 'replace' });
+		}
+	});
 });

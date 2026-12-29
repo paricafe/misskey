@@ -849,6 +849,8 @@ describe('PakkiUserPage tab gestures', () => {
 		expect(deck.querySelector('[data-pakki-user-pane="notes"]')).not.toBeNull();
 		expect(apiCalls.filter(call => call.endpoint === 'users/detail')).toHaveLength(1);
 		expect(apiCalls.filter(call => call.endpoint === 'users/notes' && call.params.withRenotes === true)).toHaveLength(0);
+		expect(apiCalls.filter(call => call.endpoint === 'users/notes' && call.params.withRenotes === false)).toHaveLength(0);
+		expect(apiCalls.filter(call => call.endpoint === 'users/notes' && call.params.withFiles === true)).toHaveLength(0);
 		expect(apiCalls.some(call => call.endpoint === 'users/clips' || call.endpoint === 'users/lists/list')).toBe(false);
 		const indicator = host.querySelector<HTMLElement>('[data-pakki-tab-indicator]')!;
 		const buttons = indicator.parentElement!.querySelectorAll('button');

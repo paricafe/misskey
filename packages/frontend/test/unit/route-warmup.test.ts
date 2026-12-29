@@ -89,4 +89,33 @@ describe('Classic Vue route warmup & intent prefetch', () => {
 		await Promise.resolve();
 		expect(gameLoader).toHaveBeenCalledTimes(1);
 	});
+
+	it('tracks isLoaded transitions across success and failure for route loaders', async () => {
+		let shouldFail = true;
+		let isResolved = false;
+		let cached: Promise<unknown> | null = null;
+		const failingLoader: AsyncComponentLoader = () => (
+			cached ??= Promise.resolve().then(async () => {
+				if (shouldFail) throw new Error('chunk fail');
+				return defineComponent({ name: 'Recovered', render: () => null });
+			}).then((mod) => {
+				isResolved = true;
+				return mod;
+			}).catch((err) => {
+				cached = null;
+				isResolved = false;
+				throw err;
+			})
+		) as ReturnType<AsyncComponentLoader>;
+		const comp = defineAsyncComponent({ loader: failingLoader });
+		registerAsyncRouteComponentLoader(comp as object, () => failingLoader(), () => isResolved);
+		const router = new Nirax([{ path: '/lazy', component: comp }], '/lazy', true, comp);
+		const [entry] = collectResolvedRouteLoaders(router.resolve('/lazy'));
+		expect(entry?.isLoaded?.()).toBe(false);
+		await expect(entry!.loader()).rejects.toThrow('chunk fail');
+		expect(entry?.isLoaded?.()).toBe(false);
+		shouldFail = false;
+		await entry!.loader();
+		expect(entry?.isLoaded?.()).toBe(true);
+	});
 });

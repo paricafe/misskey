@@ -609,4 +609,99 @@ describe('Classic emoji picker viewport components', () => {
 			}
 		}
 	});
+
+	test('progressively reveals custom emoji categories beyond 16 on the next animation frame', async () => {
+		class NoopIO {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		}
+		class NoopRO {
+			observe() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('IntersectionObserver', NoopIO);
+		vi.stubGlobal('ResizeObserver', NoopRO);
+
+		const rafCallbacks: FrameRequestCallback[] = [];
+		const origRaf = window.requestAnimationFrame;
+		const origCancelRaf = window.cancelAnimationFrame;
+		window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+			rafCallbacks.push(cb);
+			return rafCallbacks.length;
+		};
+		window.cancelAnimationFrame = () => {};
+
+		const prevState = {
+			emojiPickerScale: preferState.emojiPickerScale,
+			emojiPickerWidth: preferState.emojiPickerWidth,
+			emojiPickerHeight: preferState.emojiPickerHeight,
+			emojiPickerShowRandom: preferState.emojiPickerShowRandom,
+			emojiPalettes: preferState.emojiPalettes,
+			emojiPaletteForReaction: preferState.emojiPaletteForReaction,
+			emojiPaletteForMain: preferState.emojiPaletteForMain,
+		};
+		const prevReactive = {
+			emojiPickerScale: preferReactive.emojiPickerScale,
+			emojiPickerWidth: preferReactive.emojiPickerWidth,
+			emojiPickerHeight: preferReactive.emojiPickerHeight,
+			emojiPickerShowRandom: preferReactive.emojiPickerShowRandom,
+		};
+		preferState.emojiPickerScale = 1;
+		preferState.emojiPickerWidth = 2;
+		preferState.emojiPickerHeight = 2;
+		preferState.emojiPickerShowRandom = false;
+		preferState.emojiPalettes = [{ id: 'default', emojis: [] }];
+		preferState.emojiPaletteForReaction = null;
+		preferState.emojiPaletteForMain = null;
+		preferReactive.emojiPickerScale = ref(1);
+		preferReactive.emojiPickerWidth = ref(2);
+		preferReactive.emojiPickerHeight = ref(2);
+		preferReactive.emojiPickerShowRandom = ref(false);
+
+		const categories = Array.from({ length: 22 }, (_, i) => `Cat${i}`);
+		const emojis = categories.map((cat, i) => ({
+			name: `e_${i}`,
+			aliases: [],
+			category: cat,
+			url: `https://example.com/e_${i}.webp`,
+		}));
+		customEmojisMap.clear();
+		for (const emoji of emojis) customEmojisMap.set(emoji.name, emoji);
+		customEmojis.value = emojis;
+		mutableCategoryMap.value = new Map(categories.map((cat, i) => [cat, [`:e_${i}:`]]));
+		mutableFolderRoot.value = {
+			value: '',
+			category: '',
+			children: categories.map((cat) => ({ value: cat, category: cat, children: [] })),
+		};
+
+		try {
+			const { root } = mountApp({
+				render: () => h(MkEmojiPicker, { active: true }),
+			});
+			await nextTick();
+
+			const countCatHeaders = () => Array.from(root.querySelectorAll<HTMLElement>('.group section > header'))
+				.filter((el) => el.textContent?.includes('Cat')).length;
+
+			expect(countCatHeaders()).toBe(16);
+			expect(rafCallbacks.length).toBeGreaterThan(0);
+
+			for (const cb of rafCallbacks.splice(0)) cb(16);
+			await nextTick();
+			expect(countCatHeaders()).toBe(22);
+		} finally {
+			window.requestAnimationFrame = origRaf;
+			window.cancelAnimationFrame = origCancelRaf;
+			for (const [k, v] of Object.entries(prevState)) {
+				if (v === undefined) delete preferState[k];
+				else preferState[k] = v;
+			}
+			for (const [k, v] of Object.entries(prevReactive)) {
+				if (v === undefined) delete preferReactive[k];
+				else preferReactive[k] = v;
+			}
+		}
+	});
 });

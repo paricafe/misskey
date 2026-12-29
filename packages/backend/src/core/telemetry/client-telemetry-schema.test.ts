@@ -43,4 +43,37 @@ describe('client telemetry retry coverage', () => {
 		expect(mixed).toMatchObject({ droppedEntries: 1, droppedRetryRequests: 4 });
 		expect(read([{ ...total, retry }, ...other.slice(1)], true)).toHaveLength(MAX_COUNTERS_PER_BATCH);
 	});
+
+	test('preserves newly whitelisted endpoints and accepts nav_chunk_ms histograms', () => {
+		const addedEndpoints = [
+			'notes/show-partial-bulk',
+			'i/registry/get-all',
+			'i/registry/get-all-bulk',
+			'stats',
+			'charts/active-users',
+			'notes/state',
+			'hashtags/trend',
+		];
+		const normalized = validateAndNormalizeIngestPayload({
+			schemaVersion: 1,
+			ctx,
+			counters: addedEndpoints.map((ep) => ({ name: 'api_total', scope: ep, value: 1 })),
+			histograms: [{
+				name: 'nav_chunk_ms',
+				scope: 'user:profile',
+				bins: { '50': 1 },
+				sum: 18,
+				max: 18,
+			}],
+		});
+		expect(normalized?.counters.map((c) => c.scope)).toEqual(addedEndpoints);
+		expect(normalized?.histograms).toEqual([{
+			name: 'nav_chunk_ms',
+			scope: 'user:profile',
+			bins: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+			count: 1,
+			sum: 18,
+			max: 18,
+		}]);
+	});
 });

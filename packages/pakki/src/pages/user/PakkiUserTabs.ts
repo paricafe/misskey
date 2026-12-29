@@ -68,11 +68,13 @@ export type PakkiUserSavedSession = {
 	flushers?: Set<() => void>;
 };
 
-export const PakkiUserPaneContext = createContext<(PakkiTabPaneState & {
+type PakkiUserPaneContextValue = (PakkiTabPaneState & {
 	tab: PakkiUserTabKey;
 	initialNotes: Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>;
 	savedSession?: PakkiUserSavedSession;
-}) | null>(null);
+}) | null;
+
+export const PakkiUserPaneContext = createContext<PakkiUserPaneContextValue>(null);
 
 export function usePakkiUserPane(ready: boolean) {
 	const pane = useContext(PakkiUserPaneContext);
@@ -229,17 +231,45 @@ export function PakkiUserNotesTimeline(props: PakkiUserNotesTimelineProps) {
 	);
 }
 
-function PakkiUserNotesPane({
-	user, filter, active, visible, onReady, setLoaded, refreshNotes,
-	withControl = true, pullToRefresh = true, noGap = false,
-}: PakkiUserNotesTimelineProps & PakkiTabPaneState & {
+function PakkiUserNotesPane(props: PakkiUserNotesTimelineProps & PakkiTabPaneState & {
 	filter: PakkiUserNotesSubTab;
 	setLoaded: (loaded: boolean) => void;
 }) {
 	const pane = useContext(PakkiUserPaneContext);
+	const outerEngaged = pane == null || pane.active || pane.visible;
+	const engaged = outerEngaged && (props.active || props.visible);
+	const paneNoteKey = `${pane?.tab ?? 'notes'}:${props.filter}`;
+	const hasSeededData = Boolean(pane?.savedSession?.notes.has(paneNoteKey) || pane?.initialNotes?.has(props.filter));
+	const [activated, setActivated] = useState(() => engaged);
+	if (engaged && !activated) {
+		setActivated(true);
+	}
+	useLayoutEffect(() => {
+		if (!activated && hasSeededData) {
+			props.onReady(props.filter, true);
+			if (props.active) props.setLoaded(true);
+		}
+	}, [activated, hasSeededData, props.active, props.filter, props.onReady, props.setLoaded]);
+	useLayoutEffect(() => () => props.onReady(props.filter, false), [props.filter, props.onReady]);
+
+	if (!activated) {
+		return h('div', null);
+	}
+	return h(PakkiUserNotesPaneActive, { ...props, pane, paneNoteKey });
+}
+
+function PakkiUserNotesPaneActive({
+	user, filter, active, visible, onReady, setLoaded, refreshNotes,
+	pane, paneNoteKey,
+	withControl = true, pullToRefresh = true, noGap = false,
+}: PakkiUserNotesTimelineProps & PakkiTabPaneState & {
+	filter: PakkiUserNotesSubTab;
+	setLoaded: (loaded: boolean) => void;
+	pane: PakkiUserPaneContextValue;
+	paneNoteKey: string;
+}) {
 	const initialNotes = pane?.initialNotes;
 	const savedSession = pane?.savedSession;
-	const paneNoteKey = `${pane?.tab ?? 'notes'}:${filter}`;
 	const [savedFeed] = useState(() => savedSession?.notes.get(paneNoteKey) ?? null);
 	const listSnapshot = useRef<PakkiVirtualListSnapshot | null>(savedFeed?.list ?? null);
 	const resumeSnapshot = useMemo(() => {
@@ -286,7 +316,6 @@ function PakkiUserNotesPane({
 		};
 	}, [paneNoteKey, savedSession]);
 
-	// Overview and Notes share the first response per filter, then paginate independently.
 	useLayoutEffect(() => {
 		if (!initialNotes || initialNotes.has(filter) || paginator.fetching || paginator.error) return;
 		const { items, aheadQueueItems, canFetchOlder, canFetchNewer } = paginator;
@@ -302,7 +331,6 @@ function PakkiUserNotesPane({
 		onReady(filter, true);
 		if (active) setLoaded(true);
 	}, [filter, onReady, active, setLoaded, paginator.fetching]);
-	useLayoutEffect(() => () => onReady(filter, false), [filter, onReady]);
 
 	return h(PakkiNotesTimeline, {
 		paginator,

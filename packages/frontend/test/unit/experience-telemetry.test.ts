@@ -139,6 +139,13 @@ describe('frontend-shared experience telemetry', () => {
 		expect(normalizeEndpointGroup('chat/messages/room-timeline')).toBe('chat/*');
 		expect(normalizeEndpointGroup('drive/files/create')).toBe('drive/*');
 		expect(normalizeEndpointGroup('admin/meta')).toBe('admin/*');
+		expect(normalizeEndpointGroup('notes/show-partial-bulk')).toBe('notes/show-partial-bulk');
+		expect(normalizeEndpointGroup('i/registry/get-all')).toBe('i/registry/get-all');
+		expect(normalizeEndpointGroup('i/registry/get-all-bulk')).toBe('i/registry/get-all-bulk');
+		expect(normalizeEndpointGroup('stats')).toBe('stats');
+		expect(normalizeEndpointGroup('charts/active-users')).toBe('charts/active-users');
+		expect(normalizeEndpointGroup('notes/state')).toBe('notes/state');
+		expect(normalizeEndpointGroup('hashtags/trend')).toBe('hashtags/trend');
 		expect(normalizeEndpointGroup('federation/instances')).toBe('other');
 	});
 
@@ -777,11 +784,24 @@ describe('frontend-shared experience telemetry', () => {
 
 		currentRoute = '/';
 		recordNavSwitch('/', 35);
+		recordNavSwitch('/@alice', 42, 18);
 		markBootPhase('first_note');
 
 		disposeExperienceTelemetry({ flush: true });
 		expect(beacons).toHaveLength(1);
 		const payload = JSON.parse(await beacons[0]!.text()) as TelemetryIngestPayload;
+		expect(payload.histograms).toContainEqual(expect.objectContaining({
+			name: 'nav_switch_ms',
+			scope: 'user:profile',
+			sum: 42,
+			max: 42,
+		}));
+		expect(payload.histograms).toContainEqual(expect.objectContaining({
+			name: 'nav_chunk_ms',
+			scope: 'user:profile',
+			sum: 18,
+			max: 18,
+		}));
 		expect(payload.histograms).toContainEqual(expect.objectContaining({
 			name: 'cwv_cls_x1000',
 			scope: 'notifications',

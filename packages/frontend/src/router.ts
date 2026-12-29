@@ -12,7 +12,7 @@ import { analytics } from '@/analytics.js';
 import { recordNavSwitch } from '@@/js/telemetry/index.js';
 import { DI } from '@/di.js';
 import { registerUiSwitchHistoryRewind } from '@/ui/ui-modes.js';
-import { cancelFrontendWarmupGroup } from '@/utility/route-warmup.js';
+import { cancelFrontendWarmupGroup, collectResolvedRouteLoaders } from '@/utility/route-warmup.js';
 import {
 	allocateClassicHistoryEntryId,
 	getClassicSessionHistoryEntryId,
@@ -183,13 +183,19 @@ mainRouter.addListener('change', ctx => {
 		&& typeof window.requestAnimationFrame === 'function'
 		&& window.document?.visibilityState === 'visible'
 	) {
-		const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+		const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+		const startedAt = now();
 		const path = ctx.fullPath;
+		const unloaded = collectResolvedRouteLoaders(ctx.resolved).filter((item) => item.isLoaded?.() === false);
 		let cancelled = false;
+		let rafId = 0;
 		const cancelNavTiming = () => {
 			if (cancelled) return;
 			cancelled = true;
-			window.cancelAnimationFrame(rafId);
+			if (rafId !== 0) {
+				window.cancelAnimationFrame(rafId);
+				rafId = 0;
+			}
 			window.document?.removeEventListener('visibilitychange', onVisibilityChange);
 			if (pendingNavSwitchCancel === cancelNavTiming) {
 				pendingNavSwitchCancel = null;
@@ -200,17 +206,31 @@ mainRouter.addListener('change', ctx => {
 				cancelNavTiming();
 			}
 		};
-		window.document?.addEventListener('visibilitychange', onVisibilityChange);
-		const rafId = window.requestAnimationFrame(() => {
-			window.document?.removeEventListener('visibilitychange', onVisibilityChange);
-			if (pendingNavSwitchCancel === cancelNavTiming) {
-				pendingNavSwitchCancel = null;
-			}
+		const scheduleRecord = (chunkMs: number) => {
 			if (cancelled || window.document?.visibilityState !== 'visible') return;
-			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
-			recordNavSwitch(path, dur);
-		});
+			rafId = window.requestAnimationFrame(() => {
+				rafId = 0;
+				window.document?.removeEventListener('visibilitychange', onVisibilityChange);
+				if (pendingNavSwitchCancel === cancelNavTiming) {
+					pendingNavSwitchCancel = null;
+				}
+				if (cancelled || window.document?.visibilityState !== 'visible') return;
+				const dur = Math.max(0, now() - startedAt);
+				recordNavSwitch(path, dur, chunkMs);
+			});
+		};
+		window.document?.addEventListener('visibilitychange', onVisibilityChange);
 		pendingNavSwitchCancel = cancelNavTiming;
+		if (unloaded.length === 0) {
+			scheduleRecord(0);
+		} else {
+			const chunkStartedAt = now();
+			void Promise.all(unloaded.map((item) => item.loader())).then(() => {
+				scheduleRecord(Math.max(0, now() - chunkStartedAt));
+			}, () => {
+				cancelNavTiming();
+			});
+		}
 	}
 	analytics.page({
 		path: ctx.fullPath,

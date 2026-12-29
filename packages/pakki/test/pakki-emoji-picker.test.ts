@@ -1416,4 +1416,65 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 			resetKnownLoadedEmojiUrlsForTest();
 		}
 	});
+
+	it('progressively reveals custom categories beyond 16 and lazily enforces reaction permissions', () => {
+		const rafCallbacks: FrameRequestCallback[] = [];
+		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+			rafCallbacks.push(cb);
+			return rafCallbacks.length;
+		});
+		const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+		const categories = Array.from({ length: 22 }, (_, i) => `ProgCat${i}`);
+		const customEmojis = categories.map((cat, i) => makeEmoji({
+			name: `prog_${i}`,
+			category: cat,
+			localOnly: i === 0,
+		}));
+		const remoteNote = {
+			id: 'rn-1',
+			userId: 'u-remote',
+			user: { id: 'u-remote', username: 'bob', host: 'remote.example' },
+			createdAt: '2026-01-01T00:00:00.000Z',
+			reactions: {},
+			reactionEmojis: {},
+			localOnly: false,
+		} as unknown as Misskey.entities.Note;
+
+		try {
+			const host = mount(createElement(PakkiEmojiPickerProvider, {
+				value: {
+					customEmojis,
+					emojiPickerShowRandom: false,
+					currentUser: { id: 'me', username: 'alice', host: null } as Misskey.entities.MeDetailed,
+				},
+			}, createElement(PakkiEmojiPicker, {
+				showPinned: false,
+				asReactionPicker: true,
+				targetNote: remoteNote,
+			})));
+
+			const countProgHeaders = () => Array.from(host.querySelectorAll('section > button[aria-expanded]'))
+				.filter((el) => el.textContent?.includes('ProgCat')).length;
+
+			expect(countProgHeaders()).toBe(16);
+			expect(rafCallbacks.length).toBeGreaterThan(0);
+
+			act(() => {
+				for (const cb of rafCallbacks.splice(0)) cb(16);
+			});
+			expect(countProgHeaders()).toBe(22);
+
+			const restrictedHeader = Array.from(host.querySelectorAll('section > button[aria-expanded]'))
+				.find((el) => el.textContent?.includes('ProgCat0')) as HTMLButtonElement;
+			act(() => {
+				restrictedHeader.click();
+			});
+			const restrictedBtn = restrictedHeader.parentElement!.querySelector('button[data-emoji=":prog_0:"]') as HTMLButtonElement;
+			expect(restrictedBtn.disabled).toBe(true);
+		} finally {
+			rafSpy.mockRestore();
+			cancelRafSpy.mockRestore();
+		}
+	});
 });

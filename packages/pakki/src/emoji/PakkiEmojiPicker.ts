@@ -86,8 +86,8 @@ export type PakkiEmojiPickerProps = {
 	onEsc?: () => void;
 };
 
+export const INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET = 16;
 const EMPTY_EMOJI_LIST: string[] = [];
-const EMPTY_DISABLED_SET: ReadonlySet<string> = new Set();
 const APPEND_RANDOM_BATCH = 24;
 const MAX_RANDOM_APPEND_BATCH = 48;
 const RANDOM_VISIBLE_PRIORITY_COUNT = 8;
@@ -211,6 +211,36 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		() => buildPakkiCustomEmojiCatalog(runtime.customEmojis),
 		[runtime.customEmojis],
 	);
+	const allCustomFolders = customEmojiCatalog.customEmojiFolderRoot.children;
+	const needsProgressiveCustomReveal = allCustomFolders.length > INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET;
+	const [revealedFolderSource, setRevealedFolderSource] = useState<typeof allCustomFolders | null>(() => (
+		needsProgressiveCustomReveal ? null : allCustomFolders
+	));
+	const showAllCustomCategories = !needsProgressiveCustomReveal || revealedFolderSource === allCustomFolders || tab === 'custom';
+
+	useEffect(() => {
+		if (showAllCustomCategories) return;
+		if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+			const rafId = window.requestAnimationFrame(() => {
+				setRevealedFolderSource(allCustomFolders);
+			});
+			return () => window.cancelAnimationFrame(rafId);
+		}
+		const timerId = globalThis.setTimeout(() => {
+			setRevealedFolderSource(allCustomFolders);
+		}, 0);
+		return () => globalThis.clearTimeout(timerId);
+	}, [allCustomFolders, showAllCustomCategories]);
+
+	const handleEmojisScroll = useCallback(() => {
+		if (!showAllCustomCategories) {
+			setRevealedFolderSource(allCustomFolders);
+		}
+	}, [allCustomFolders, showAllCustomCategories]);
+
+	const visibleCustomFolders = showAllCustomCategories
+		? allCustomFolders
+		: allCustomFolders.slice(0, INITIAL_CUSTOM_CATEGORY_RENDER_BUDGET);
 
 	const canReact = useCallback((emoji: Misskey.entities.EmojiSimple | UnicodeEmojiDef | string): boolean => {
 		return !targetNote || checkPakkiReactionPermissions(runtime.currentUser, targetNote, emoji);
@@ -408,16 +438,9 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		};
 	}, [handleRandomTrackScroll, randomEmojis.length, showRandomSection, tab]);
 
-	const disabledCustomEmojis = useMemo<ReadonlySet<string>>(() => {
-		if (!targetNote) return EMPTY_DISABLED_SET;
-		const disabled = new Set<string>();
-		for (const emoji of runtime.customEmojis) {
-			if (!canReact(emoji)) {
-				disabled.add(`:${emoji.name}:`);
-			}
-		}
-		return disabled;
-	}, [canReact, runtime.customEmojis, targetNote]);
+	const canReactEmojiKey = useCallback((emojiKey: string): boolean => {
+		return !targetNote || canReact(getPakkiEmojiDef(emojiKey, customEmojiCatalog.customEmojisMap));
+	}, [canReact, customEmojiCatalog.customEmojisMap, targetNote]);
 
 	const recentlyUsedEmojisDef = useMemo(
 		() => recentlyUsedEmojis.map((emoji) => getPakkiEmojiDef(emoji, customEmojiCatalog.customEmojisMap)),
@@ -828,6 +851,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		ref: emojisElRef,
 		className: styles.emojis,
 		tabIndex: -1,
+		onScroll: handleEmojisScroll,
 	},
 	h('section', { className: cx(styles.section, styles.result) },
 		searchResultCustom.length > 0 && h('div', {
@@ -1019,13 +1043,13 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	),
 	(!inNoteDrawer || customEmojiCatalog.customEmojisMap.size > 0) && h('div', { className: styles.group },
 		h('header', { className: cx('_acrylic', styles.groupHeader) }, pakkiI18n.ts.customEmojis),
-		customEmojiCatalog.customEmojiFolderRoot.children.map((child) => (
+		visibleCustomFolders.map((child) => (
 			!inNoteDrawer || child.children.length > 0 || getCategoryEmojiNames(child.category).length > 0
 		) && h(PakkiEmojiPickerSection, {
 			key: `custom:${child.category || child.value}`,
 			initialShown: false,
 			emojis: getCategoryEmojiNames(child.category),
-			disabledEmojis: disabledCustomEmojis,
+			canReactKey: targetNote ? canReactEmojiKey : undefined,
 			hasChildSection: child.children.length !== 0,
 			customEmojiTree: child.children,
 			customEmojisMap: customEmojiCatalog.customEmojisMap,

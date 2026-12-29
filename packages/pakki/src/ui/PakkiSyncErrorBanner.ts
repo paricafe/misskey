@@ -37,6 +37,7 @@ export function PakkiSyncErrorBanner({
 	return h('div', {
 		role: 'alert',
 		'data-testid': 'pakki-sync-error-banner',
+		'data-telemetry-region': 'banner',
 		'data-pakki-sync-error': kind,
 		className: cx('_selectable', styles.infoRoot, styles.infoWarn, styles.syncErrorBanner, className),
 		style,

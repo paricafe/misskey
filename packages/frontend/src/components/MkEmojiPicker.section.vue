@@ -234,8 +234,8 @@ onUnmounted(() => {
 	lastMetrics = null;
 });
 
-function getCategoryEmojiNames(category: string) {
-	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
+function getCategoryEmojiNames(category: string): string[] {
+	return customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST;
 }
 
 function computeButtonTitle(ev: PointerEvent): void {

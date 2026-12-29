@@ -12,6 +12,12 @@ type AnyReactComponent = ComponentType<any>;
 
 export type PreloadableLazyRouteComponent<P> = ComponentType<P> & {
 	preload: () => Promise<unknown>;
+	isLoaded?: () => boolean;
+};
+
+export type LazyRouteDescriptor = {
+	preload: () => Promise<unknown>;
+	isLoaded: () => boolean;
 };
 
 export function lazyNamedExport<M extends Record<string, unknown>, K extends keyof M>(
@@ -20,10 +26,15 @@ export function lazyNamedExport<M extends Record<string, unknown>, K extends key
 ): PreloadableLazyRouteComponent<ComponentProps<Extract<M[K], AnyReactComponent>>> {
 	type TargetComponent = Extract<M[K], AnyReactComponent>;
 	let failed = false;
+	let loaded = false;
 	let inFlightModule: Promise<M> | null = null;
 
 	const loadModule = (): Promise<M> => (
-		inFlightModule ??= retryDynamicImport(loader).catch((err) => {
+		inFlightModule ??= retryDynamicImport(loader).then((mod) => {
+			loaded = true;
+			return mod;
+		}).catch((err) => {
+			loaded = false;
 			inFlightModule = null;
 			throw err;
 		})
@@ -54,12 +65,13 @@ export function lazyNamedExport<M extends Record<string, unknown>, K extends key
 
 	ResilientLazyRoute.displayName = `LazyRoute(${String(exportName)})`;
 	ResilientLazyRoute.preload = (): Promise<unknown> => loadModule();
+	ResilientLazyRoute.isLoaded = (): boolean => loaded;
 
 	return ResilientLazyRoute;
 }
 
-export function extractLazyRoutePreloaders(node: ReactNode): Array<() => Promise<unknown>> {
-	const found: Array<() => Promise<unknown>> = [];
+export function extractLazyRouteDescriptors(node: ReactNode): LazyRouteDescriptor[] {
+	const found: LazyRouteDescriptor[] = [];
 	const seen = new Set<() => Promise<unknown>>();
 
 	const visit = (cur: ReactNode): void => {
@@ -69,12 +81,15 @@ export function extractLazyRoutePreloaders(node: ReactNode): Array<() => Promise
 			return;
 		}
 		if (!isValidElement(cur)) return;
-		const compType = cur.type as unknown as { preload?: unknown } | null;
+		const compType = cur.type as unknown as { preload?: unknown; isLoaded?: unknown } | null;
 		if (compType && (typeof compType === 'function' || typeof compType === 'object') && typeof compType.preload === 'function') {
 			const fn = compType.preload as () => Promise<unknown>;
 			if (!seen.has(fn)) {
 				seen.add(fn);
-				found.push(fn);
+				const isLoaded = typeof compType.isLoaded === 'function'
+					? (compType.isLoaded as () => boolean)
+					: () => false;
+				found.push({ preload: fn, isLoaded });
 			}
 		}
 		const props = cur.props as { children?: ReactNode } | null;
@@ -85,4 +100,8 @@ export function extractLazyRoutePreloaders(node: ReactNode): Array<() => Promise
 
 	visit(node);
 	return found;
+}
+
+export function extractLazyRoutePreloaders(node: ReactNode): Array<() => Promise<unknown>> {
+	return extractLazyRouteDescriptors(node).map((item) => item.preload);
 }

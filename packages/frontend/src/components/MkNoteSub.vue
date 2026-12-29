@@ -4,10 +4,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div v-if="liveNote == null" :class="$style.deleted">
+<div v-if="liveNote == null" :class="$style.deleted" data-telemetry-region="reply-ancestor">
 	{{ i18n.ts.deletedNote }}
 </div>
-<div v-else-if="!muted" :class="[$style.root, { [$style.children]: depth > 1 }]">
+<div v-else-if="!muted" :class="[$style.root, { [$style.children]: depth > 1 }]" data-telemetry-region="reply-ancestor">
 	<div :class="$style.main">
 		<div v-if="liveNote.channel" :class="$style.colorBar" :style="{ background: liveNote.channel.color }"></div>
 		<MkAvatar :class="$style.avatar" :user="liveNote.user" link preview/>
@@ -43,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkA class="_link" :to="notePage(liveNote)">{{ i18n.ts.continueThread }} <i class="ti ti-chevrons-right"></i></MkA>
 	</div>
 </div>
-<div v-else :class="$style.muted" @click="muted = false">
+<div v-else :class="$style.muted" data-telemetry-region="reply-ancestor" @click="muted = false">
 	<I18n :src="i18n.ts.userSaysSomething" tag="small">
 		<template #name>
 			<MkA v-user-preview="liveNote.userId" :to="userPage(liveNote.user)">

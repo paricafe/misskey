@@ -50,7 +50,7 @@ const EXCLUDED_IDLE_PREFIXES = [
 	'/debug',
 ] as const;
 
-const routeComponentLoaders = new WeakMap<object, { id: string; loader: () => Promise<unknown> }>();
+const routeComponentLoaders = new WeakMap<object, { id: string; loader: () => Promise<unknown>; isLoaded?: () => boolean }>();
 let nextRouteLoaderId = 0;
 let activeScheduler: WarmupScheduler | null = null;
 let activeUserActivity: UserActivityMonitor | null = null;
@@ -98,17 +98,22 @@ function getScheduler(): WarmupScheduler {
 	return activeScheduler;
 }
 
-export function registerAsyncRouteComponentLoader(component: object, loader: () => Promise<unknown>): void {
+export function registerAsyncRouteComponentLoader(
+	component: object,
+	loader: () => Promise<unknown>,
+	isLoaded?: () => boolean,
+): void {
 	routeComponentLoaders.set(component, {
 		id: `vue-route:${nextRouteLoaderId++}`,
 		loader,
+		isLoaded,
 	});
 }
 
 export function collectResolvedRouteLoaders(
 	resolved: PathResolvedResult | null | undefined,
-): Array<{ id: string; loader: () => Promise<unknown> }> {
-	const out: Array<{ id: string; loader: () => Promise<unknown> }> = [];
+): Array<{ id: string; loader: () => Promise<unknown>; isLoaded?: () => boolean }> {
+	const out: Array<{ id: string; loader: () => Promise<unknown>; isLoaded?: () => boolean }> = [];
 	let cur: PathResolvedResult | undefined = resolved ?? undefined;
 	while (cur) {
 		if ('component' in cur.route && cur.route.component && typeof cur.route.component === 'object') {

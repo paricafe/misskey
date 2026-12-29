@@ -454,6 +454,7 @@ export function PakkiNotificationItem({
 			className,
 		),
 		style,
+		'data-telemetry-region': 'timeline-item',
 		'data-pakki-notification': notification.id,
 		'data-pakki-notification-type': notification.type,
 	},

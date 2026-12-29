@@ -16,6 +16,7 @@ import type { DomScrollAnchor } from '@@/js/dom-scroll-anchor.js';
 import type { PakkiNavigationOptions } from '@/runtime/types.js';
 import { getPakkiTimelineCacheVersion } from '@/core/entity-store.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
+import { extractLazyRouteDescriptors } from '@/pages/shared/lazy-route.js';
 import { subscribePakkiWheel } from '@/core/pakki-motion.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance, registerUiSwitchHistoryRewind } from '@/runtime/session.js';
@@ -201,9 +202,29 @@ export function bindShellScrollElement(el: HTMLElement | null, opts?: { deferRou
 	}
 }
 
-let pendingNavStartAt: number | null = null;
-let pendingNavTargetPath: string | null = null;
+type PendingNavTiming = {
+	id: number;
+	startedAt: number;
+	targetPath: string;
+	chunkPromise: Promise<number> | null;
+	rafId: number | null;
+};
+
+const settledEntryPreloads = new WeakSet<() => Promise<unknown>>();
+let nextPendingNavId = 0;
+let pendingNavTiming: PendingNavTiming | null = null;
 let navVisibilityListenerBound = false;
+
+function nowMs(): number {
+	return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+function clearPendingNavTiming(): void {
+	if (pendingNavTiming?.rafId != null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+		window.cancelAnimationFrame(pendingNavTiming.rafId);
+	}
+	pendingNavTiming = null;
+}
 
 function ensureNavVisibilityGuard(): void {
 	if (navVisibilityListenerBound || typeof window === 'undefined' || typeof window.document?.addEventListener !== 'function') {
@@ -212,22 +233,90 @@ function ensureNavVisibilityGuard(): void {
 	navVisibilityListenerBound = true;
 	window.document.addEventListener('visibilitychange', () => {
 		if (window.document?.visibilityState !== 'visible') {
-			pendingNavStartAt = null;
-			pendingNavTargetPath = null;
+			clearPendingNavTiming();
 		}
 	});
 }
 
+function startPendingNavTiming(targetPath: string): void {
+	clearPendingNavTiming();
+	ensureNavVisibilityGuard();
+	if (typeof window === 'undefined' || (window.document && window.document.visibilityState !== 'visible')) {
+		return;
+	}
+	const unloaded: Array<() => Promise<unknown>> = [];
+	const matched = matchPakkiReactRoute(targetPath);
+	if (matched) {
+		try {
+			const rendered = matched.entry.render(matched.params, matched.context);
+			for (const descriptor of extractLazyRouteDescriptors(rendered)) {
+				if (!descriptor.isLoaded()) {
+					unloaded.push(descriptor.preload);
+				}
+			}
+		} catch {
+		}
+		const entryPreload = matched.entry.preload;
+		if (unloaded.length === 0 && entryPreload && !settledEntryPreloads.has(entryPreload)) {
+			unloaded.push(() => entryPreload().then((value) => {
+				settledEntryPreloads.add(entryPreload);
+				return value;
+			}));
+		}
+	}
+	const chunkPromise = unloaded.length > 0
+		? (() => {
+			const chunkStartedAt = nowMs();
+			return Promise.all(unloaded.map((fn) => fn())).then(() => Math.max(0, nowMs() - chunkStartedAt));
+		})()
+		: null;
+	pendingNavTiming = {
+		id: ++nextPendingNavId,
+		startedAt: nowMs(),
+		targetPath,
+		chunkPromise,
+		rafId: null,
+	};
+}
+
 export function commitRouteScroll(shownFullPath: string): void {
 	committedFullPath = shownFullPath;
-	if (pendingNavStartAt !== null && shownFullPath === currentFullPath) {
+	if (pendingNavTiming !== null && shownFullPath === currentFullPath) {
+		const nav = pendingNavTiming;
+		pendingNavTiming = null;
 		const isVisible = typeof window === 'undefined' || !window.document || window.document.visibilityState === 'visible';
-		if (isVisible) {
-			const dur = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - pendingNavStartAt);
-			recordNavSwitch(pendingNavTargetPath ?? shownFullPath, dur);
+		if (nav.chunkPromise === null) {
+			if (isVisible) {
+				recordNavSwitch(nav.targetPath, Math.max(0, nowMs() - nav.startedAt), 0);
+			}
+		} else if (isVisible) {
+			pendingNavTiming = nav;
+			void nav.chunkPromise.then((chunkMs) => {
+				if (pendingNavTiming !== nav || shownFullPath !== currentFullPath) return;
+				const stillVisible = typeof window === 'undefined' || !window.document || window.document.visibilityState === 'visible';
+				if (!stillVisible) {
+					pendingNavTiming = null;
+					return;
+				}
+				if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+					nav.rafId = window.requestAnimationFrame(() => {
+						nav.rafId = null;
+						if (pendingNavTiming !== nav || shownFullPath !== currentFullPath) return;
+						pendingNavTiming = null;
+						if (!window.document || window.document.visibilityState === 'visible') {
+							recordNavSwitch(nav.targetPath, Math.max(0, nowMs() - nav.startedAt), chunkMs);
+						}
+					});
+				} else {
+					pendingNavTiming = null;
+					recordNavSwitch(nav.targetPath, Math.max(0, nowMs() - nav.startedAt), chunkMs);
+				}
+			}, () => {
+				if (pendingNavTiming === nav) {
+					pendingNavTiming = null;
+				}
+			});
 		}
-		pendingNavStartAt = null;
-		pendingNavTargetPath = null;
 	}
 	if (shownFullPath !== currentFullPath || !shellElement || pendingScrollTarget == null) return;
 	const target = pendingScrollTarget;
@@ -552,6 +641,7 @@ function syncFromWindow(restoreScroll: boolean): void {
 		navigateTo(nextPath, { mode: 'peer' });
 		return;
 	}
+	startPendingNavTiming(nextPath);
 	publishHistoryRoute(restoreScroll, scrollCache.get(currentHistoryKey));
 }
 
@@ -674,14 +764,7 @@ export function navigateTo(path: string, opts: PakkiNavigationOptions = {}): voi
 	const url = new URL(safeHref);
 	const pathname = url.pathname.replace(/\/+$/, '') || '/';
 	const normalized = `${url.pathname}${url.search}${url.hash}`;
-	ensureNavVisibilityGuard();
-	if (!window.document || window.document.visibilityState === 'visible') {
-		pendingNavStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-		pendingNavTargetPath = normalized;
-	} else {
-		pendingNavStartAt = null;
-		pendingNavTargetPath = null;
-	}
+	startPendingNavTiming(normalized);
 	if (url.origin !== window.location.origin || pathname === '/oauth/authorize') {
 		window.location.assign(url.origin === window.location.origin ? `${pathname}${url.search}${url.hash}` : url.href);
 		return;

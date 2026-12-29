@@ -15,9 +15,14 @@ import { registerAsyncRouteComponentLoader } from '@/utility/route-warmup.js';
 
 export const page = (loader: AsyncComponentLoader) => {
 	let cachedPromise: Promise<unknown> | null = null;
+	let isResolved = false;
 	const sharedLoader: AsyncComponentLoader = () => (
-		cachedPromise ??= Promise.resolve(loader()).catch((err) => {
+		cachedPromise ??= Promise.resolve(loader()).then((mod) => {
+			isResolved = true;
+			return mod;
+		}).catch((err) => {
 			cachedPromise = null;
+			isResolved = false;
 			throw err;
 		})
 	) as ReturnType<AsyncComponentLoader>;
@@ -34,7 +39,7 @@ export const page = (loader: AsyncComponentLoader) => {
 			fail();
 		},
 	});
-	registerAsyncRouteComponentLoader(comp as object, () => sharedLoader());
+	registerAsyncRouteComponentLoader(comp as object, () => sharedLoader(), () => isResolved);
 	return comp;
 };
 

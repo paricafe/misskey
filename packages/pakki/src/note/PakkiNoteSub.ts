@@ -139,7 +139,7 @@ export function PakkiNoteSub({
 	};
 
 	if (note == null) {
-		return h('div', { className: cx(styles.subDeleted, className) }, pakkiI18n.ts.deletedNote);
+		return h('div', { className: cx(styles.subDeleted, className), 'data-telemetry-region': 'reply-ancestor' }, pakkiI18n.ts.deletedNote);
 	}
 
 	const navigatePath = (path: string, ev: ReactMouseEvent<HTMLAnchorElement>) => {
@@ -159,6 +159,7 @@ export function PakkiNoteSub({
 		const userMarker = '__PAKKI_SUB_USER__';
 		return h('div', {
 			className: cx(styles.muted, className),
+			'data-telemetry-region': 'reply-ancestor',
 			onClick: () => setMuted(false),
 		},
 		h('small', null,
@@ -199,6 +200,7 @@ export function PakkiNoteSub({
 
 	return h('div', {
 		className: cx(styles.subRoot, depth > 1 && styles.children, className),
+		'data-telemetry-region': 'reply-ancestor',
 		'data-pakki-thread-node': isPakkiUi ? 'true' : undefined,
 		'data-pakki-thread-root': dataPakkiThreadRoot,
 		'data-pakki-thread-parent': dataPakkiThreadParent,

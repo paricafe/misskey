@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div :class="$style.root">
+<div :class="$style.root" data-telemetry-region="media">
 	<XBanner v-for="media in medias.nonPreviewable" :key="media.id" :media="media"/>
 	<div v-if="count > 0" :class="$style.container">
 		<div
