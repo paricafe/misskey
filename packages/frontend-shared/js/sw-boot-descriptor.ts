@@ -5,6 +5,7 @@
 
 export const SW_BOOT_DESCRIPTOR_IDB_KEY = 'pari::swBootDescriptor';
 export const SW_BOOT_PREFETCH_PATH = '/_sw_boot_prefetch_';
+export const SW_BOOT_PREFETCH_STATUS_HEADER = 'x-mk-sw-prefetch';
 export const SW_BOOT_PREFETCH_TTL_MS = 15_000;
 
 export const ALLOWED_SW_BOOT_TIMELINE_ENDPOINTS = new Set<string>([
@@ -66,14 +67,19 @@ export function isValidSwBootPrefetchDescriptor(
 	return true;
 }
 
-export async function claimSwBootTimelinePrefetch<TItem>(opts: {
+export type SwBootTimelinePrefetchClaimResult<TItem> =
+	| { status: 'hit'; items: TItem[] }
+	| { status: 'attempt-failed'; reason: 'timeout' | 'failed' }
+	| { status: 'miss' };
+
+export async function claimSwBootTimelinePrefetchDetailed<TItem>(opts: {
 	key: string;
 	signal?: AbortSignal;
 	fetchImpl?: typeof fetch;
 	onIngest?: (data: unknown) => void;
-}): Promise<TItem[] | null> {
+}): Promise<SwBootTimelinePrefetchClaimResult<TItem>> {
 	if (typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) {
-		return null;
+		return { status: 'miss' };
 	}
 	if (opts.signal?.aborted) {
 		throw opts.signal.reason ?? new DOMException('Aborted', 'AbortError');
@@ -86,18 +92,35 @@ export async function claimSwBootTimelinePrefetch<TItem>(opts: {
 			cache: 'no-store',
 			signal: opts.signal,
 		});
-		if (res.status !== 200) return null;
-		if (res.headers.get('x-pari-wire') !== null) return null;
+		if (res.status === 204) {
+			const header = (res.headers.get(SW_BOOT_PREFETCH_STATUS_HEADER) ?? '').toLowerCase();
+			if (header === 'timeout' || header === 'failed') {
+				return { status: 'attempt-failed', reason: header };
+			}
+			return { status: 'miss' };
+		}
+		if (res.status !== 200) return { status: 'miss' };
+		if (res.headers.get('x-pari-wire') !== null) return { status: 'miss' };
 		const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-		if (!contentType.includes('application/json')) return null;
+		if (!contentType.includes('application/json')) return { status: 'miss' };
 		const rawJson: unknown = await res.json();
-		if (!Array.isArray(rawJson)) return null;
+		if (!Array.isArray(rawJson)) return { status: 'miss' };
 		opts.onIngest?.(rawJson);
-		return rawJson as TItem[];
+		return { status: 'hit', items: rawJson as TItem[] };
 	} catch (error) {
 		if (opts.signal?.aborted) {
 			throw error;
 		}
-		return null;
+		return { status: 'miss' };
 	}
+}
+
+export async function claimSwBootTimelinePrefetch<TItem>(opts: {
+	key: string;
+	signal?: AbortSignal;
+	fetchImpl?: typeof fetch;
+	onIngest?: (data: unknown) => void;
+}): Promise<TItem[] | null> {
+	const result = await claimSwBootTimelinePrefetchDetailed<TItem>(opts);
+	return result.status === 'hit' ? result.items : null;
 }

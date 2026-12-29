@@ -8,6 +8,8 @@ import {
 	classifyApiSyncError,
 	extractApiErrorStatusAndCode,
 	isCallerAbortError,
+	isTimelineFeedEndpoint,
+	resolveInitialTimelineRequestBudget,
 } from '@@/js/network.js';
 import type { ApiSyncErrorKind } from '@@/js/network.js';
 import {
@@ -186,6 +188,9 @@ export function trimPakkiSnapshotWindow<T extends { id: string }>(
 export type PakkiPaginatorRequestOptions = {
 	priority?: 'low' | 'high' | 'auto';
 	silent?: boolean;
+	timeoutMs?: number;
+	maxRetries?: number;
+	maxTransportRetries?: number;
 };
 
 export type PakkiPaginatorFetcher<T> = (
@@ -1125,10 +1130,17 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setError(false);
 		setFetchingSync(true);
 
+		const baseInitRequestOptions = background ? { priority: 'low' as const, silent: true } : undefined;
+		const timelineBudget = isTimelineFeedEndpoint(configRef.current.endpoint)
+			? resolveInitialTimelineRequestBudget({ background })
+			: undefined;
+		const initRequestOptions = timelineBudget
+			? { ...baseInitRequestOptions, ...timelineBudget }
+			: baseInitRequestOptions;
 		const page = await firstPage(
 			controller.signal,
 			'init',
-			background ? { priority: 'low', silent: true } : undefined,
+			initRequestOptions,
 		).finally(() => {
 			externalSignal?.removeEventListener('abort', onExternalAbort);
 		});

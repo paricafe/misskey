@@ -436,4 +436,97 @@ describe('Pakki weak-network and unstable-proxy resilience', () => {
 		});
 		expect(stalledAuthCalls).toBe(1);
 	});
+
+	it('forwards maxRetries and maxTransportRetries through pakkiApi without retrying mutations', async () => {
+		let readCalls = 0;
+		vi.spyOn(window, 'fetch').mockImplementation(async () => {
+			readCalls += 1;
+			return new Response('<html>502 Bad Gateway</html>', { status: 502 });
+		});
+
+		await expect(pakkiApi('notes/timeline', { limit: 15 }, undefined, undefined, {
+			timeoutMs: 11_000,
+			maxRetries: 0,
+			maxTransportRetries: 0,
+		})).rejects.toMatchObject({ status: 502, code: 'PROXY_GATEWAY_ERROR' });
+		expect(readCalls).toBe(1);
+
+		readCalls = 0;
+		await expect(pakkiApi('notes/timeline', { limit: 15 }, undefined, undefined, {
+			timeoutMs: 11_000,
+			maxRetries: 1,
+			maxTransportRetries: 1,
+		})).rejects.toMatchObject({ status: 502, code: 'PROXY_GATEWAY_ERROR' });
+		expect(readCalls).toBe(2);
+	});
+
+	it('applies 11s budget to Pakki initial timeline load and keeps reload, non-timeline, and mutations isolated', async () => {
+		const { usePakkiPaginator } = await import('@/pages/shared/use-pakki-paginator.js');
+		const calls: Array<{ endpoint: string; options: unknown }> = [];
+		const fetcher = vi.fn(async (endpoint: string, _params: Record<string, unknown>, _signal?: AbortSignal, options?: unknown) => {
+			calls.push({ endpoint, options });
+			return [{ id: 'n1', createdAt: '2026-01-01T00:00:00.000Z' }];
+		});
+
+		let timelineApi!: ReturnType<typeof usePakkiPaginator<{ id: string; createdAt: string }>>;
+		let notifApi!: ReturnType<typeof usePakkiPaginator<{ id: string; createdAt: string }>>;
+		function Harness() {
+			timelineApi = usePakkiPaginator({
+				endpoint: 'notes/timeline',
+				params: {},
+				fetcher,
+				holdAutoInit: true,
+			});
+			notifApi = usePakkiPaginator({
+				endpoint: 'i/notifications',
+				params: {},
+				fetcher,
+				holdAutoInit: true,
+			});
+
+			return null;
+		}
+
+		const host = window.document.body.appendChild(window.document.createElement('div'));
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(createElement(Harness));
+			});
+			await act(async () => {
+				await timelineApi.init();
+			});
+			expect(calls.at(-1)).toEqual({
+				endpoint: 'notes/timeline',
+				options: { timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
+			});
+
+			await act(async () => {
+				await timelineApi.reload({ keepItems: true });
+			});
+			expect(calls.at(-1)).toEqual({
+				endpoint: 'notes/timeline',
+				options: undefined,
+			});
+
+			await act(async () => {
+				await timelineApi.init({ background: true });
+			});
+			expect(calls.at(-1)).toEqual({
+				endpoint: 'notes/timeline',
+				options: { priority: 'low', silent: true, timeoutMs: 11_000, maxRetries: 0, maxTransportRetries: 0 },
+			});
+
+			await act(async () => {
+				await notifApi.init();
+			});
+			expect(calls.at(-1)).toEqual({
+				endpoint: 'i/notifications',
+				options: undefined,
+			});
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+		}
+	});
 });

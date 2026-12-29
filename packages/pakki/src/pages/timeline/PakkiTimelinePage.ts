@@ -14,6 +14,8 @@ import {
 	subscribePakkiTimelineCacheInvalidation, visiblePageItems, visiblePakkiNote,
 } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiShownRoute, usePakkiSnapshotField, usePakkiSnapshotSelector } from '../../core/host-context.js';
+import { resolveInitialTimelineRequestBudget } from '@@/js/network.js';
+import type { SwBootTimelinePrefetchClaimResult } from '@@/js/sw-boot-descriptor.js';
 import {
 	buildBootTimelinePrefetchKey,
 	createBootTimelinePrefetchController,
@@ -50,7 +52,7 @@ import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import type { BasicTimelineType, PakkiTimelineFilter, PakkiTimelineSrc } from '../../core/types.js';
 import type { PakkiReactRouteRenderContext } from '../../core/route-registry.js';
 import type { PakkiVirtualListSnapshot } from '../../ui/PakkiVirtualList.js';
-import type { PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
+import type { PakkiPaginatorRequestOptions, PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
 import type { CSSProperties, Dispatch, MouseEvent as ReactMouseEvent, ReactNode, RefObject, SetStateAction } from 'react';
 
 export type PakkiTimelineResolvedFeedKind = BasicTimelineType | 'list' | 'antenna' | 'channel';
@@ -207,7 +209,7 @@ export function startPakkiBootTimelinePrefetch(opts: {
 	gtlAvailable: boolean;
 	timelineSrc: string;
 	rawFilter: PakkiTimelineFilter;
-	claimPrefetch?: (key: string, signal: AbortSignal) => Promise<Misskey.entities.Note[] | null>;
+	claimPrefetch?: (key: string, signal: AbortSignal) => Promise<Misskey.entities.Note[] | SwBootTimelinePrefetchClaimResult<Misskey.entities.Note> | null>;
 }): boolean {
 	const target = resolvePakkiBootTimelineTarget(opts);
 	if (!target) return false;
@@ -216,11 +218,17 @@ export function startPakkiBootTimelinePrefetch(opts: {
 		accountId: opts.accountId,
 		holdBootGate: () => holdPakkiBootGate('boot:timeline-prefetch'),
 		run: async (signal) => {
+			let swAttemptFailed = false;
 			if (opts.claimPrefetch) {
 				const claimed = await opts.claimPrefetch(target.key, signal);
-				if (claimed !== null) return claimed;
+				if (Array.isArray(claimed)) return claimed;
+				if (claimed && typeof claimed === 'object' && 'status' in claimed) {
+					if (claimed.status === 'hit') return claimed.items;
+					swAttemptFailed = claimed.status === 'attempt-failed';
+				}
 			}
-			return await pakkiApi<Misskey.entities.Note[]>(target.endpoint, target.requestParams, signal);
+			const budget = resolveInitialTimelineRequestBudget({ swAttemptFailed });
+			return await pakkiApi<Misskey.entities.Note[]>(target.endpoint, target.requestParams, signal, undefined, budget);
 		},
 	});
 	return true;
@@ -798,7 +806,7 @@ function TimelinePane({
 		endpoint: string,
 		params: Record<string, unknown>,
 		signal?: AbortSignal,
-		options?: { priority?: 'low' | 'high' | 'auto'; silent?: boolean },
+		options?: PakkiPaginatorRequestOptions,
 	): Promise<Misskey.entities.Note[]> => {
 		try {
 			if (options?.priority !== 'low') {

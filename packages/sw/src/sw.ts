@@ -5,7 +5,7 @@
 
 import { del, get } from 'idb-keyval';
 import * as Misskey from 'misskey-js';
-import { FETCH_TIMEOUT_MS, NAVIGATION_FETCH_TIMEOUT_MS } from '@/const.js';
+import { FETCH_TIMEOUT_MS, NAVIGATION_FETCH_TIMEOUT_MS, SW_BOOT_PREFETCH_TIMEOUT_MS } from '@/const.js';
 import type { PushNotificationDataMap } from '@/types.js';
 import type { I18n } from '@@/js/i18n.js';
 import type { SwLocale } from 'i18n';
@@ -13,6 +13,7 @@ import { isNavigatorOnline, isTransientProxyStatus } from '@@/js/network-transpo
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
 	SW_BOOT_PREFETCH_PATH,
+	SW_BOOT_PREFETCH_STATUS_HEADER,
 	SW_BOOT_PREFETCH_TTL_MS,
 	isValidSwBootPrefetchDescriptor,
 } from '@@/js/sw-boot-descriptor.js';
@@ -49,7 +50,7 @@ let consecutiveHeaderReloads = 0;
 
 type SwBootPrefetchOutcome =
 	| { ok: true; bodyBuffer: ArrayBuffer; contentType: string }
-	| { ok: false };
+	| { ok: false; reason: 'timeout' | 'failed' };
 
 type SwBootPrefetchSlot = {
 	resultingClientId: string;
@@ -135,9 +136,11 @@ function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId
 		const bodyText = JSON.stringify(payload);
 
 		const promise = (async (): Promise<SwBootPrefetchOutcome> => {
+			let timedOut = false;
 			const timeout = globalThis.setTimeout(() => {
+				timedOut = true;
 				controller.abort('sw-boot-prefetch-timeout');
-			}, FETCH_TIMEOUT_MS);
+			}, SW_BOOT_PREFETCH_TIMEOUT_MS);
 			try {
 				const res = await fetch(endpointUrl, {
 					method: 'POST',
@@ -148,11 +151,11 @@ function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId
 					signal: controller.signal,
 				});
 				if (res.status !== 200) {
-					return { ok: false };
+					return { ok: false, reason: 'failed' };
 				}
 				const contentType = res.headers.get('content-type') ?? '';
 				if (!contentType.toLowerCase().includes('application/json')) {
-					return { ok: false };
+					return { ok: false, reason: 'failed' };
 				}
 				const bodyBuffer = await res.arrayBuffer();
 				return {
@@ -161,7 +164,7 @@ function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId
 					contentType,
 				};
 			} catch {
-				return { ok: false };
+				return { ok: false, reason: timedOut ? 'timeout' : 'failed' };
 			} finally {
 				globalThis.clearTimeout(timeout);
 				activeSwBootPrefetchControllers.delete(controller);
@@ -178,18 +181,18 @@ function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId
 		};
 		swBootPrefetchSlots.push(slot);
 
-		const outcome = await promise;
-		if (!outcome.ok) {
-			const idx = swBootPrefetchSlots.indexOf(slot);
-			if (idx >= 0) {
-				swBootPrefetchSlots.splice(idx, 1);
-			}
-		}
+		await promise;
 	})();
 }
 
 async function handleSwBootPrefetchClaim(url: URL, callerClientId: string, request: Request): Promise<Response> {
-	const noContent = () => new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+	const noContent = (status: 'miss' | 'timeout' | 'failed' = 'miss') => new Response(null, {
+		status: 204,
+		headers: {
+			'cache-control': 'no-store',
+			[SW_BOOT_PREFETCH_STATUS_HEADER]: status,
+		},
+	});
 	if (request.mode === 'navigate' || request.headers.get('sec-fetch-dest') === 'document' || !callerClientId) {
 		return noContent();
 	}
@@ -209,8 +212,11 @@ async function handleSwBootPrefetchClaim(url: URL, callerClientId: string, reque
 	}
 	const slot = swBootPrefetchSlots.splice(matchedIdx, 1)[0]!;
 	const outcome = await slot.promise;
-	if (!outcome.ok || slot.generation !== bootPrefetchGeneration) {
+	if (slot.generation !== bootPrefetchGeneration) {
 		return noContent();
+	}
+	if (!outcome.ok) {
+		return noContent(outcome.reason);
 	}
 	const headers: Record<string, string> = {
 		'content-type': outcome.contentType,

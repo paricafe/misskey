@@ -10,7 +10,9 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
 	SW_BOOT_PREFETCH_PATH,
+	SW_BOOT_PREFETCH_STATUS_HEADER,
 	claimSwBootTimelinePrefetch,
+	claimSwBootTimelinePrefetchDetailed,
 	isValidSwBootPrefetchDescriptor,
 } from '@@/js/sw-boot-descriptor.js';
 import {
@@ -171,8 +173,8 @@ async function createSwHarness(idbData: Map<string, unknown>) {
 		AbortController,
 		TextEncoder,
 		TextDecoder,
-		setTimeout,
-		clearTimeout,
+		setTimeout: (...args: Parameters<typeof setTimeout>) => globalThis.setTimeout(...args),
+		clearTimeout: (...args: Parameters<typeof clearTimeout>) => globalThis.clearTimeout(...args),
 		console,
 		Date,
 		Promise,
@@ -228,6 +230,7 @@ function makeNavRequest(url: string): Request {
 
 describe('SW network-first boot shell helpers', () => {
 	afterEach(() => {
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 		window.localStorage.clear();
 		window.document.getElementById('misskey_meta')?.remove();
@@ -781,6 +784,7 @@ describe('SW network-first boot shell helpers', () => {
 			waitUntil: () => {},
 		});
 		expect((await mismatchClaim).status).toBe(204);
+		expect((await mismatchClaim).headers.get(SW_BOOT_PREFETCH_STATUS_HEADER)).toBe('miss');
 
 		fakeFetch.mockClear();
 		idbData.set(SW_BOOT_DESCRIPTOR_IDB_KEY, {
@@ -885,7 +889,130 @@ describe('SW network-first boot shell helpers', () => {
 		expect(inFlightSignal?.aborted).toBe(true);
 		resolveInFlightPrefetch(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }));
 		expect((await claimedInFlightResp).status).toBe(204);
+		expect((await claimedInFlightResp).headers.get(SW_BOOT_PREFETCH_STATUS_HEADER)).toBe('miss');
 		await Promise.all(raceWaits);
+	});
+
+	test('SW retains failed and timed-out boot prefetch slots for one-shot x-mk-sw-prefetch claims', async () => {
+		const idbData = new Map<string, unknown>();
+		const timelineKey = 'classic:u1:notes/timeline:[["limit",15]]';
+		idbData.set(SW_BOOT_DESCRIPTOR_IDB_KEY, {
+			v: 1,
+			host: 'example.com',
+			ui: 'classic',
+			accountId: 'u1',
+			token: 'tok-secret',
+			clientHeader: 'classic-pwa-mobile',
+			timeline: {
+				endpoint: 'notes/timeline',
+				body: { limit: 15 },
+				key: timelineKey,
+				supportsRootPath: true,
+			},
+			updatedAt: Date.now(),
+		});
+		const { listeners, getBucket, fakeFetch } = await createSwHarness(idbData);
+		getBucket(BOOT_SHELL_CACHE_NAME).set(BOOT_SHELL_CACHE_KEY, new Response(streamableShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"e-prefetch"' },
+		}));
+
+		const claimWithSw = async (clientId: string, key = timelineKey) => {
+			let claimResp!: Promise<Response>;
+			listeners.get('fetch')?.({
+				request: new Request(`${ORIGIN}${SW_BOOT_PREFETCH_PATH}?key=${encodeURIComponent(key)}`, { method: 'GET' }),
+				clientId,
+				respondWith: (p: Promise<Response>) => { claimResp = p; },
+				waitUntil: () => {},
+			});
+			return await claimResp;
+		};
+
+		fakeFetch.mockImplementation(async (input: RequestInfo | URL) => {
+			if (input === BOOT_SHELL_ENDPOINT_PATH) return new Response(null, { status: 304 });
+			return new Response('bad gateway', { status: 502 });
+		});
+		const failWaits: Promise<unknown>[] = [];
+		let failNavResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: 'win-fail',
+			respondWith: (p: Promise<Response>) => { failNavResp = p; },
+			waitUntil: (p: Promise<unknown>) => failWaits.push(p),
+		});
+		await (await failNavResp).text();
+		await Promise.all(failWaits);
+
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: { controller: { postMessage: vi.fn() } },
+			configurable: true,
+		});
+		try {
+			const failedDetail = await claimSwBootTimelinePrefetchDetailed({
+				key: timelineKey,
+				fetchImpl: (async (input: RequestInfo | URL) => claimWithSw('win-fail', new URL(String(input), ORIGIN).searchParams.get('key') ?? '')) as unknown as typeof fetch,
+			});
+			expect(failedDetail).toEqual({ status: 'attempt-failed', reason: 'failed' });
+
+			const secondMiss = await claimSwBootTimelinePrefetchDetailed({
+				key: timelineKey,
+				fetchImpl: (async (input: RequestInfo | URL) => claimWithSw('win-fail', new URL(String(input), ORIGIN).searchParams.get('key') ?? '')) as unknown as typeof fetch,
+			});
+			expect(secondMiss).toEqual({ status: 'miss' });
+
+			const timeoutDetail = await claimSwBootTimelinePrefetchDetailed({
+				key: timelineKey,
+				fetchImpl: (async () => new Response(null, {
+					status: 204,
+					headers: { [SW_BOOT_PREFETCH_STATUS_HEADER]: 'timeout' },
+				})) as unknown as typeof fetch,
+			});
+			expect(timeoutDetail).toEqual({ status: 'attempt-failed', reason: 'timeout' });
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+		}
+
+		const timeoutHarness = await createSwHarness(idbData);
+		timeoutHarness.getBucket(BOOT_SHELL_CACHE_NAME).set(BOOT_SHELL_CACHE_KEY, new Response(streamableShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"e-to"' },
+		}));
+		timeoutHarness.fakeFetch.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+			if (input === BOOT_SHELL_ENDPOINT_PATH) return Promise.resolve(new Response(null, { status: 304 }));
+			return new Promise<Response>((_resolve, reject) => {
+				init?.signal?.addEventListener('abort', () => {
+					reject(init.signal?.reason ?? new Error('timeout'));
+				}, { once: true });
+			});
+		});
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const timeoutWaits: Promise<unknown>[] = [];
+			let timeoutNavResp!: Promise<Response>;
+			timeoutHarness.listeners.get('fetch')?.({
+				request: makeNavRequest(`${ORIGIN}/`),
+				resultingClientId: 'win-timeout',
+				respondWith: (p: Promise<Response>) => { timeoutNavResp = p; },
+				waitUntil: (p: Promise<unknown>) => timeoutWaits.push(p),
+			});
+			await (await timeoutNavResp).text();
+			for (let i = 0; i < 6; i++) await Promise.resolve();
+			expect(timeoutHarness.fakeFetch.mock.calls.some(call => call[0] === '/api/notes/timeline')).toBe(true);
+			await vi.advanceTimersByTimeAsync(11_000);
+			await Promise.all(timeoutWaits);
+			let timeoutClaimResp!: Promise<Response>;
+			timeoutHarness.listeners.get('fetch')?.({
+				request: new Request(`${ORIGIN}${SW_BOOT_PREFETCH_PATH}?key=${encodeURIComponent(timelineKey)}`, { method: 'GET' }),
+				clientId: 'win-timeout',
+				respondWith: (p: Promise<Response>) => { timeoutClaimResp = p; },
+				waitUntil: () => {},
+			});
+			const res = await timeoutClaimResp;
+			expect(res.status).toBe(204);
+			expect(res.headers.get(SW_BOOT_PREFETCH_STATUS_HEADER)).toBe('timeout');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	test('SW streams splash prefix immediately, swaps new version suffix in-stream, upgrades legacy cache, handles maintenance eviction, and warms on message', async () => {

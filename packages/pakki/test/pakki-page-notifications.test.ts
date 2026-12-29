@@ -449,7 +449,13 @@ describe('PakkiNotificationsPage', () => {
 
 		expect(container.querySelector('button[aria-label="Filter"]')).toBeNull();
 		expect(container.querySelector('button[aria-label="Mark all as read"]')).toBeNull();
-		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10, excludeDirectMessages: true }, expect.anything());
+		expect(request).toHaveBeenCalledWith(
+			'notes/mentions',
+			{ limit: 10, excludeDirectMessages: true },
+			expect.anything(),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
+		);
 		expect(container.querySelector('img[src="/avatar/@viewer@example.com"]')).not.toBeNull();
 		expect(container.textContent).toContain('hi');
 
@@ -466,6 +472,8 @@ describe('PakkiNotificationsPage', () => {
 			'notes/direct-messages',
 			{ receivedOnly: true, limit: 10 },
 			expect.anything(),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
 		);
 	});
 
@@ -479,7 +487,13 @@ describe('PakkiNotificationsPage', () => {
 		mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
 		await flushMicrotasks();
 
-		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10, excludeDirectMessages: true }, expect.anything());
+		expect(request).toHaveBeenCalledWith(
+			'notes/mentions',
+			{ limit: 10, excludeDirectMessages: true },
+			expect.anything(),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
+		);
 
 		const { bridge: bridge2 } = makeTestBridge({
 			fullPath: '/my/notifications',

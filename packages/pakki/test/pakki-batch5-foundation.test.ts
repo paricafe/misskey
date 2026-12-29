@@ -436,6 +436,8 @@ describe('Pakki Batch 5 foundation primitives', () => {
 			'notes/user-list-timeline',
 			expect.objectContaining({ listId: 'list-1', withReplies: false }),
 			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
 		);
 		const initialRequests = requestMock.mock.calls.length;
 
@@ -473,6 +475,8 @@ describe('Pakki Batch 5 foundation primitives', () => {
 			'notes/user-list-timeline',
 			expect.objectContaining({ listId: 'list-2' }),
 			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
 		);
 	});
 });

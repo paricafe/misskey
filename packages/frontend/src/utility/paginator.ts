@@ -20,6 +20,8 @@ import {
 	classifyApiSyncError,
 	extractApiErrorStatusAndCode,
 	isCallerAbortError,
+	isTimelineFeedEndpoint,
+	resolveInitialTimelineRequestBudget,
 } from '@@/js/network.js';
 import type { ApiSyncErrorKind } from '@@/js/network.js';
 import { createTimelineTelemetry } from '@@/js/telemetry/flows.js';
@@ -754,11 +756,17 @@ export class Paginator<
 		this.fetching.value = true;
 
 		const data = this.buildInitialRequestData();
-		const requestOptions = options?.background
+		const baseRequestOptions = options?.background
 			? { silent: true, priority: 'low' as const }
 			: options?.silent
 				? { silent: true }
 				: undefined;
+		const timelineBudget = isTimelineFeedEndpoint(this.endpoint)
+			? resolveInitialTimelineRequestBudget({ background: options?.background })
+			: undefined;
+		const requestOptions = timelineBudget
+			? { ...baseRequestOptions, ...timelineBudget }
+			: baseRequestOptions;
 		const allowSeed = !options?.background && !this.hasAttemptedInitialSeed;
 		this.hasAttemptedInitialSeed = true;
 		const seeded = allowSeed

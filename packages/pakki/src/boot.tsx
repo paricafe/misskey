@@ -17,7 +17,7 @@ import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
 import { cleanupLegacyTimelineSnapshotDatabase } from '@@/js/timeline-snapshot-cache.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
-	claimSwBootTimelinePrefetch,
+	claimSwBootTimelinePrefetchDetailed,
 } from '@@/js/sw-boot-descriptor.js';
 import type { SwBootPrefetchDescriptor } from '@@/js/sw-boot-descriptor.js';
 import { retryDynamicImport } from '@@/js/network.js';
@@ -559,7 +559,7 @@ async function bootPakki(): Promise<void> {
 			gtlAvailable: bootInstance.policies?.gtlAvailable ?? true,
 			timelineSrc: resolvePakkiTimelineSrc(bootTl.src),
 			rawFilter: bootTl.filter,
-			claimPrefetch: (key, signal) => claimSwBootTimelinePrefetch<Misskey.entities.Note>({
+			claimPrefetch: (key, signal) => claimSwBootTimelinePrefetchDetailed<Misskey.entities.Note>({
 				key,
 				signal,
 				onIngest: ingestPakkiApiPayload,

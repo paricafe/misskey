@@ -8,11 +8,15 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/vue';
 import { nextTick } from 'vue';
 import {
 	fetchWithRetry,
+	isIdempotentMisskeyReadEndpoint,
 	isNetworkTimeoutError,
 	isResponseStreamReadError,
+	isTimelineFeedEndpoint,
 	parseJsonResponseSafe,
+	resolveInitialTimelineRequestBudget,
 	retryDynamicImport,
 } from '@@/js/network.js';
+import { SW_BOOT_PREFETCH_STATUS_HEADER } from '@@/js/sw-boot-descriptor.js';
 import MkImgWithBlurhash from '@/components/MkImgWithBlurhash.vue';
 import MkDriveFileThumbnail from '@/components/MkDriveFileThumbnail.vue';
 import MkAvatar from '@/components/global/MkAvatar.vue';
@@ -585,6 +589,76 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 			});
 			view.unmount();
 		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+		}
+	});
+
+	test('classifies timeline feed endpoints, marks notes/direct-messages idempotent read, and deducts SW prefetch attempt', async () => {
+		const timelineEndpoints = [
+			'notes/timeline',
+			'notes/local-timeline',
+			'notes/hybrid-timeline',
+			'notes/global-timeline',
+			'notes/user-list-timeline',
+			'antennas/notes',
+			'channels/timeline',
+			'roles/notes',
+			'notes/mentions',
+			'notes/direct-messages',
+		];
+		for (const ep of timelineEndpoints) {
+			expect(isTimelineFeedEndpoint(ep)).toBe(true);
+			expect(isIdempotentMisskeyReadEndpoint(ep)).toBe(true);
+		}
+		expect(isTimelineFeedEndpoint('i/notifications')).toBe(false);
+		expect(isTimelineFeedEndpoint('notes/detail')).toBe(false);
+		expect(isTimelineFeedEndpoint('notes/create')).toBe(false);
+		expect(resolveInitialTimelineRequestBudget()).toEqual({ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 });
+		expect(resolveInitialTimelineRequestBudget({ swAttemptFailed: true })).toEqual({ timeoutMs: 11_000, maxRetries: 0, maxTransportRetries: 0 });
+		expect(resolveInitialTimelineRequestBudget({ background: true })).toEqual({ timeoutMs: 11_000, maxRetries: 0, maxTransportRetries: 0 });
+
+		vi.resetModules();
+		const el = window.document.createElement('script');
+		el.type = 'application/json';
+		el.id = 'misskey_meta';
+		el.textContent = JSON.stringify({
+			version: '2026.12.1-pari.4',
+			policies: { ltlAvailable: true, gtlAvailable: true },
+		});
+		window.document.head.appendChild(el);
+		const bootPrefetch = await import('@/utility/boot-timeline-prefetch.js');
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: { controller: { postMessage: vi.fn() } },
+			configurable: true,
+		});
+		const calls: string[] = [];
+		const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (input) => {
+			const url = String(input);
+			calls.push(url);
+			if (url.includes('/_sw_boot_prefetch_')) {
+				return new Response(null, {
+					status: 204,
+					headers: { [SW_BOOT_PREFETCH_STATUS_HEADER]: 'timeout' },
+				});
+			}
+			return new Response('bad gateway', { status: 502 });
+		});
+
+		try {
+			bootPrefetch.startClassicBootTimelinePrefetch('/timeline');
+			const pending = bootPrefetch.consumeClassicBootTimelinePrefetch('notes/local-timeline', {
+				withRenotes: true,
+				withReplies: false,
+				limit: 15,
+				allowPartial: true,
+			});
+			expect(pending).not.toBeNull();
+			await expect(pending!).rejects.toMatchObject({ httpStatus: 502 });
+			expect(calls.filter(u => u.includes('/api/notes/local-timeline'))).toHaveLength(1);
+			expect(fetchSpy).toHaveBeenCalledTimes(2);
+		} finally {
+			el.remove();
+			bootPrefetch.clearClassicBootTimelinePrefetch();
 			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
 		}
 	});

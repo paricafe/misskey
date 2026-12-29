@@ -1036,6 +1036,8 @@ describe('PakkiTimelinePage component behavior', () => {
 			'notes/timeline',
 			expect.objectContaining({ withRenotes: true, limit: 15 }),
 			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
 		);
 		expect(channels.latest()?.channel).toBe('homeTimeline');
 		expect(setPageMetadata).toHaveBeenCalledWith({ title: 'Timeline', icon: 'ti ti-home' });
@@ -1443,7 +1445,13 @@ describe('PakkiTimelinePage component behavior', () => {
 		const container = mount(withProviders(createElement(PakkiTimelinePage), bridge));
 		await flushMicrotasks();
 
-		expect(requestMock).toHaveBeenCalledWith('antennas/notes', expect.objectContaining({ antennaId: 'ant-1' }), expect.any(AbortSignal));
+		expect(requestMock).toHaveBeenCalledWith(
+			'antennas/notes',
+			expect.objectContaining({ antennaId: 'ant-1' }),
+			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
+		);
 		expect(channels.latest()?.channel).toBe('antenna');
 		expect(channels.latest()?.params).toEqual({ antennaId: 'ant-1' });
 		expect(setPageMetadata).toHaveBeenCalledWith({ title: 'Timeline', icon: 'ti ti-antenna' });
@@ -1466,7 +1474,13 @@ describe('PakkiTimelinePage component behavior', () => {
 		});
 		await flushMicrotasks();
 		expect(setTimelineSrc).toHaveBeenCalledWith('home');
-		expect(requestMock).toHaveBeenCalledWith('notes/timeline', expect.anything(), expect.any(AbortSignal));
+		expect(requestMock).toHaveBeenCalledWith(
+			'notes/timeline',
+			expect.anything(),
+			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
+		);
 		expect(container.textContent).toContain('Home fallback note');
 
 		// Switch to local and test notePosted + reloadTimeline
@@ -1510,6 +1524,8 @@ describe('PakkiTimelinePage component behavior', () => {
 			'notes/user-list-timeline',
 			expect.objectContaining({ listId: 'list-9' }),
 			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
 		);
 		expect(channels.latest()?.channel).toBe('userList');
 	});
@@ -1559,7 +1575,13 @@ describe('PakkiTimelinePage component behavior', () => {
 		const guestContainer = mount(withProviders(createElement(PakkiTimelinePage), guestBridge));
 		await flushMicrotasks();
 
-		expect(requestMock).toHaveBeenCalledWith('notes/local-timeline', expect.anything(), expect.any(AbortSignal));
+		expect(requestMock).toHaveBeenCalledWith(
+			'notes/local-timeline',
+			expect.anything(),
+			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
+		);
 		expect(guestContainer.querySelector('[data-sticky-container-header]')).not.toBeNull();
 		expect(guestContainer.querySelector('[data-pakki-tip-key]')).toBeNull();
 	});

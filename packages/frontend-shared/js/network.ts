@@ -26,6 +26,8 @@ const SLOW_API_TIMEOUT_MS = 35_000;
 export const BACKGROUND_API_TIMEOUT_MS = 15_000;
 export const BOOT_CHECK_TIMEOUT_MS = 8_000;
 export const CHUNK_IMPORT_TIMEOUT_MS = 25_000;
+export const TIMELINE_INITIAL_TIMEOUT_MS = 11_000;
+export const TIMELINE_INITIAL_MAX_RETRIES = 1;
 
 const IDEMPOTENT_FAST_TIMEOUT_STEPS_MS = [6_000, 8_000, 10_000, 12_000] as const;
 const PERSISTENT_BACKOFF_STEPS_MS = [250, 750, 2_500, 8_000, 20_000, 60_000] as const;
@@ -231,6 +233,7 @@ const IDEMPOTENT_READ_ENDPOINTS: Record<string, true> = {
 	'notes/clips': true,
 	'notes/conversation': true,
 	'notes/detail': true,
+	'notes/direct-messages': true,
 	'notes/featured': true,
 	'notes/global-timeline': true,
 	'notes/hybrid-timeline': true,
@@ -286,6 +289,47 @@ const BACKGROUND_ENDPOINTS: Record<string, true> = {
 	'i/registry/get-all-bulk': true,
 	'i/registry/keys': true,
 };
+
+const TIMELINE_FEED_ENDPOINTS: Record<string, true> = {
+	'notes/timeline': true,
+	'notes/local-timeline': true,
+	'notes/hybrid-timeline': true,
+	'notes/global-timeline': true,
+	'notes/user-list-timeline': true,
+	'antennas/notes': true,
+	'channels/timeline': true,
+	'roles/notes': true,
+	'notes/mentions': true,
+	'notes/direct-messages': true,
+};
+
+export type InitialTimelineRequestBudget = {
+	timeoutMs: number;
+	maxRetries: number;
+	maxTransportRetries: number;
+};
+
+export function isTimelineFeedEndpoint(endpoint: string): boolean {
+	return Object.hasOwn(TIMELINE_FEED_ENDPOINTS, endpoint);
+}
+
+export function resolveInitialTimelineRequestBudget(options?: {
+	swAttemptFailed?: boolean;
+	background?: boolean;
+}): InitialTimelineRequestBudget {
+	if (options?.background === true || options?.swAttemptFailed === true) {
+		return {
+			timeoutMs: TIMELINE_INITIAL_TIMEOUT_MS,
+			maxRetries: 0,
+			maxTransportRetries: 0,
+		};
+	}
+	return {
+		timeoutMs: TIMELINE_INITIAL_TIMEOUT_MS,
+		maxRetries: TIMELINE_INITIAL_MAX_RETRIES,
+		maxTransportRetries: TIMELINE_INITIAL_MAX_RETRIES,
+	};
+}
 
 export function isIdempotentMisskeyReadEndpoint(endpoint: string): boolean {
 	return Object.hasOwn(IDEMPOTENT_READ_ENDPOINTS, endpoint) || endpoint.startsWith('charts/');

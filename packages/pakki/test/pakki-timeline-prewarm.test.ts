@@ -902,6 +902,38 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 		});
 		expect(claimMiss).toHaveBeenCalledWith(target!.key, expect.any(AbortSignal));
 		expect(requestMock).toHaveBeenCalledTimes(1);
+		expect(requestMock).toHaveBeenLastCalledWith(
+			'notes/timeline',
+			expect.objectContaining({ limit: 15, allowPartial: true }),
+			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 1, maxTransportRetries: 1 },
+		);
+		clearPakkiBootTimelinePrefetch();
+
+		const claimAttemptFailed = vi.fn(async () => ({ status: 'attempt-failed' as const, reason: 'timeout' as const }));
+		armPakkiBootGate(3000);
+		startPakkiBootTimelinePrefetch({
+			fullPath: '/',
+			accountId: 'me',
+			signedIn: true,
+			ltlAvailable: true,
+			gtlAvailable: true,
+			timelineSrc: 'home',
+			rawFilter: { withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+			claimPrefetch: claimAttemptFailed,
+		});
+		await act(async () => {
+			for (let i = 0; i < 8; i++) await Promise.resolve();
+		});
+		expect(claimAttemptFailed).toHaveBeenCalledWith(target!.key, expect.any(AbortSignal));
+		expect(requestMock).toHaveBeenLastCalledWith(
+			'notes/timeline',
+			expect.objectContaining({ limit: 15, allowPartial: true }),
+			expect.any(AbortSignal),
+			undefined,
+			{ timeoutMs: 11_000, maxRetries: 0, maxTransportRetries: 0 },
+		);
 		clearPakkiBootTimelinePrefetch();
 	});
 

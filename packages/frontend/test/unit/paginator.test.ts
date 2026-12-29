@@ -438,6 +438,47 @@ describe('Paginator softReload and dispose', () => {
 		paginator.dispose();
 	});
 
+	test('applies 11s initial budget only to timeline feed init, leaving softReload, fetchOlder, and non-timeline endpoints unchanged', async () => {
+		const timelinePaginator = new Paginator('notes/timeline', { useShallowRef: true });
+		const initLoad = timelinePaginator.init();
+		expect(requests.at(-1)!.options).toEqual({
+			timeoutMs: 11_000,
+			maxRetries: 1,
+			maxTransportRetries: 1,
+		});
+		requests.at(-1)!.resolve(notes(100, 15).toReversed());
+		await initLoad;
+
+		const softReloadLoad = timelinePaginator.softReload();
+		expect(requests.at(-1)!.options).toBeUndefined();
+		requests.at(-1)!.resolve(notes(120, 15).toReversed());
+		await softReloadLoad;
+
+		const olderLoad = timelinePaginator.fetchOlder();
+		expect(requests.at(-1)!.options).toBeUndefined();
+		requests.at(-1)!.resolve(notes(80, 15).toReversed());
+		await olderLoad;
+
+		const bgInit = timelinePaginator.init({ background: true });
+		expect(requests.at(-1)!.options).toEqual({
+			silent: true,
+			priority: 'low',
+			timeoutMs: 11_000,
+			maxRetries: 0,
+			maxTransportRetries: 0,
+		});
+		requests.at(-1)!.resolve(notes(100, 15).toReversed());
+		await bgInit;
+		timelinePaginator.dispose();
+
+		const notificationsPaginator = new Paginator('i/notifications', { useShallowRef: true });
+		const notifInit = notificationsPaginator.init();
+		expect(requests.at(-1)!.options).toBeUndefined();
+		requests.at(-1)!.resolve([]);
+		await notifInit;
+		notificationsPaginator.dispose();
+	});
+
 	test('joins an in-flight prefetchOlder request and invalidates prefetch when tail trims or reloads', async () => {
 		let cancelCount = 0;
 		const paginator = new Paginator('notes/timeline', {

@@ -350,7 +350,13 @@ describe('TimelineCachePool caching and 2A prewarm', () => {
 
 		await vi.advanceTimersByTimeAsync(120);
 		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline', 'notes/local-timeline']);
-		expect(requests[1].options).toEqual({ silent: true, priority: 'low' });
+		expect(requests[1].options).toEqual({
+			silent: true,
+			priority: 'low',
+			timeoutMs: 11_000,
+			maxRetries: 0,
+			maxTransportRetries: 0,
+		});
 
 		await vi.advanceTimersByTimeAsync(1_000);
 		expect(requests).toHaveLength(2);
@@ -366,7 +372,13 @@ describe('TimelineCachePool caching and 2A prewarm', () => {
 			'notes/local-timeline',
 			'notes/user-list-timeline',
 		]);
-		expect(requests[2].options).toEqual({ silent: true, priority: 'low' });
+		expect(requests[2].options).toEqual({
+			silent: true,
+			priority: 'low',
+			timeoutMs: 11_000,
+			maxRetries: 0,
+			maxTransportRetries: 0,
+		});
 
 		pool.disposeAll();
 		expect(requests[2].signal?.aborted).toBe(true);

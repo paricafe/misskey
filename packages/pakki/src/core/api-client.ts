@@ -57,6 +57,8 @@ export class PakkiUploadAbortedError extends Error {
 export type PakkiApiRequestOptions = {
 	idempotencyKey?: string;
 	timeoutMs?: number;
+	maxRetries?: number;
+	maxTransportRetries?: number;
 	keepalive?: boolean;
 	expectedAccountId?: string;
 	priority?: 'high' | 'low' | 'auto';
@@ -229,6 +231,8 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 						...(!isIdempotentMisskeyReadEndpoint(endpoint) && options?.idempotencyKey && !options?.keepalive
 							? { maxRetries: 2, maxTransportRetries: 2, baseDelayMs: 180 }
 							: {}),
+						...(options?.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
+						...(options?.maxTransportRetries !== undefined ? { maxTransportRetries: options.maxTransportRetries } : {}),
 						fetchImpl: (input, init) => window.fetch(input, init),
 					},
 				);

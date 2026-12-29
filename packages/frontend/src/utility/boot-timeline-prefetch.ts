@@ -10,9 +10,10 @@ import {
 } from '@@/js/boot-timeline-prefetch.js';
 import { isSafeMode } from '@@/js/config.js';
 import { resolvePariClientHeader } from '@@/js/client-telemetry.js';
+import { resolveInitialTimelineRequestBudget } from '@@/js/network.js';
 import {
 	SW_BOOT_DESCRIPTOR_IDB_KEY,
-	claimSwBootTimelinePrefetch,
+	claimSwBootTimelinePrefetchDetailed,
 } from '@@/js/sw-boot-descriptor.js';
 import type { SwBootPrefetchDescriptor } from '@@/js/sw-boot-descriptor.js';
 import { ingestClassicUsersFromPayload } from '@/cache.js';
@@ -183,17 +184,21 @@ export function startClassicBootTimelinePrefetch(
 		accountId,
 		holdBootGate: () => holdFrontendBootGate('boot:timeline-prefetch'),
 		run: async (signal) => {
-			const claimed = await claimSwBootTimelinePrefetch<Misskey.entities.Note>({
+			const claimed = await claimSwBootTimelinePrefetchDetailed<Misskey.entities.Note>({
 				key,
 				signal,
 				onIngest: ingestClassicUsersFromPayload,
 			});
-			if (claimed !== null) return claimed;
+			if (claimed.status === 'hit') return claimed.items;
+			const budget = resolveInitialTimelineRequestBudget({
+				swAttemptFailed: claimed.status === 'attempt-failed',
+			});
 			return await (misskeyApi(
 				target.endpoint,
 				target.data as Misskey.Endpoints[typeof target.endpoint]['req'],
 				undefined,
 				signal,
+				budget,
 			) as Promise<Misskey.entities.Note[]>);
 		},
 	});
