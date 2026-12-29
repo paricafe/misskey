@@ -3,9 +3,17 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import coverage from '../src/emoji/assets/coverage.json';
+import {
+	ensurePakkiNotoEmojiFontLoaded,
+	isPakkiNotoEmojiFontRequested,
+	resetPakkiNotoEmojiFontForTest,
+} from '../src/emoji/emoji-glyphs.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
@@ -672,5 +680,67 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 		expect(host.querySelector('img[alt="😄"]')?.getAttribute('src')).toBe('/client-assets/unknown.png');
 		act(() => heart.click());
 		expect(window.document.body.textContent).toContain('Add to emoji palette');
+	});
+
+	it('loads noto-emoji-500.woff2 on demand with an exact emoji unicode-range', async () => {
+		const mfmScss = readFileSync(resolve(import.meta.dirname, '../src/mfm/pakki-mfm.module.scss'), 'utf-8');
+		const notoFontCss = readFileSync(resolve(import.meta.dirname, '../src/emoji/pakki-noto-emoji-font.css'), 'utf-8');
+		expect(mfmScss).not.toContain('noto-emoji-500.woff2');
+		expect(notoFontCss).toContain("font-family: 'Pakki Noto Emoji'");
+		expect(notoFontCss).toContain('./assets/noto-emoji-500.woff2');
+
+		const rangeMatch = notoFontCss.match(/unicode-range:\s*([^;]+);/i);
+		expect(rangeMatch).not.toBeNull();
+		const intervals = rangeMatch![1]!.split(',').map((token) => {
+			const match = token.trim().match(/^U\+([0-9A-F]+)(?:-([0-9A-F]+))?$/i);
+			expect(match).not.toBeNull();
+			const start = Number.parseInt(match![1]!, 16);
+			const end = match![2] ? Number.parseInt(match![2], 16) : start;
+			return [start, end] as const;
+		});
+		const isCovered = (cp: number) => intervals.some(([start, end]) => cp >= start && cp <= end);
+
+		for (const seq of `${coverage.common} ${coverage.noto}`.split(' ').filter(Boolean)) {
+			for (const ch of seq) {
+				expect(isCovered(ch.codePointAt(0)!)).toBe(true);
+			}
+		}
+		expect(isCovered('A'.codePointAt(0)!)).toBe(false);
+		expect(isCovered('z'.codePointAt(0)!)).toBe(false);
+		expect(isCovered(' '.codePointAt(0)!)).toBe(false);
+		expect(isCovered('漢'.codePointAt(0)!)).toBe(false);
+
+		resetPakkiNotoEmojiFontForTest();
+		mount(createElement(PakkiMfmProvider, { value: { emojiStyle: 'twemoji' } },
+			createElement(PakkiEmoji, { emoji: '❤️' }),
+		));
+		mount(createElement(PakkiMfmProvider, { value: { emojiStyle: 'native' } },
+			createElement(PakkiEmoji, { emoji: '❤️' }),
+		));
+		mount(createElement(PakkiMfmProvider, { value: { emojiStyle: 'fluent' } },
+			createElement(PakkiEmoji, { emoji: '❤️' }),
+		));
+		mount(createElement(PakkiMfmProvider, { value: { emojiStyle: 'blobmoji' } },
+			createElement(PakkiEmoji, { emoji: '❤️' }),
+		));
+		mount(createElement(PakkiMfmProvider, { value: { emojiStyle: 'noto', isEmojiMuted: () => true } },
+			createElement(PakkiEmoji, { emoji: '❤️' }),
+		));
+		mount(createElement(PakkiMfmProvider, { value: { emojiStyle: 'noto' } },
+			createElement(PakkiMfm, { text: 'hello :custom:' }),
+		));
+		expect(isPakkiNotoEmojiFontRequested()).toBe(false);
+
+		const failingImporter = vi.fn().mockRejectedValueOnce(new Error('network error')).mockResolvedValueOnce(undefined);
+		await ensurePakkiNotoEmojiFontLoaded(failingImporter);
+		expect(isPakkiNotoEmojiFontRequested()).toBe(false);
+		await ensurePakkiNotoEmojiFontLoaded(failingImporter);
+		expect(isPakkiNotoEmojiFontRequested()).toBe(true);
+
+		resetPakkiNotoEmojiFontForTest();
+		mount(createElement(PakkiMfmProvider, { value: { emojiStyle: 'noto' } },
+			createElement(PakkiEmoji, { emoji: '❤️' }),
+		));
+		expect(isPakkiNotoEmojiFontRequested()).toBe(true);
 	});
 });

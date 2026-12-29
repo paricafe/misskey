@@ -14,7 +14,7 @@ import { abortUnloadedEmojiImg, isEmojiImageKnownLoaded, markEmojiImageLoaded } 
 import { resolveCustomEmojiRenderUrl } from '@@/js/emoji-render-url.js';
 import { colorizeEmoji, getEmojiName } from '@@/js/emojilist.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { getBlobmojiStyle, getNotoGlyph } from '../emoji/emoji-glyphs.js';
+import { ensurePakkiNotoEmojiFontLoaded, getBlobmojiStyle, getNotoGlyph } from '../emoji/emoji-glyphs.js';
 import { DEFAULT_PAKKI_EMOJI_STYLE } from '../emoji/emoji-styles.js';
 import { pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
@@ -57,6 +57,13 @@ export function PakkiEmoji({
 	const emojiStyle = mfmCtx?.emojiStyle ?? DEFAULT_PAKKI_EMOJI_STYLE;
 	const isMuted = Boolean(mfmCtx?.isEmojiMuted?.(emoji));
 	const shouldMute = isMuted && !ignoreMuted;
+	const notoGlyph = !shouldMute && emojiStyle === 'noto' ? getNotoGlyph(emoji) : null;
+
+	useEffect(() => {
+		if (notoGlyph) {
+			void ensurePakkiNotoEmojiFontLoaded();
+		}
+	}, [notoGlyph]);
 
 	const computeTitle = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
 		ev.currentTarget.title = getEmojiName(emoji);
@@ -127,8 +134,7 @@ export function PakkiEmoji({
 
 	if (!shouldMute && (emojiStyle === 'blobmoji' || emojiStyle === 'noto')) {
 		const tile = emojiStyle === 'blobmoji' ? getBlobmojiStyle(emoji) : null;
-		const glyph = emojiStyle === 'noto' ? getNotoGlyph(emoji) : null;
-		if (tile || glyph) {
+		if (tile || notoGlyph) {
 			return h('span', {
 				...props,
 				className: cx(styles.emojiGlyph, !noStyle && styles.emojiRoot, className),
@@ -136,7 +142,7 @@ export function PakkiEmoji({
 				'aria-label': emoji,
 			}, tile
 				? h('span', { className: styles.blobmoji, style: tile })
-				: h('span', { className: styles.notoEmoji }, glyph));
+				: h('span', { className: styles.notoEmoji }, notoGlyph));
 		}
 	}
 

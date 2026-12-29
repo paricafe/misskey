@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { retryDynamicImport } from '@@/js/network.js';
 import coverage from './assets/coverage.json';
 import type { CSSProperties } from 'react';
 
@@ -11,6 +12,32 @@ const columns = 8;
 const pageSize = columns * columns;
 let blobIndex: Map<string, number> | undefined;
 let notoGlyphs: Set<string> | undefined;
+let notoFontRequested = false;
+let notoFontLoadPromise: Promise<void> | null = null;
+
+export function isPakkiNotoEmojiFontRequested(): boolean {
+	return notoFontRequested;
+}
+
+export function resetPakkiNotoEmojiFontForTest(): void {
+	notoFontRequested = false;
+	notoFontLoadPromise = null;
+}
+
+export function ensurePakkiNotoEmojiFontLoaded(
+	importer: () => Promise<unknown> = () => import('./pakki-noto-emoji-font.css'),
+): Promise<void> {
+	if (notoFontLoadPromise != null) return notoFontLoadPromise;
+	notoFontRequested = true;
+	notoFontLoadPromise = retryDynamicImport(importer).then(
+		() => undefined,
+		() => {
+			notoFontRequested = false;
+			notoFontLoadPromise = null;
+		},
+	);
+	return notoFontLoadPromise;
+}
 
 export function getNotoGlyph(emoji: string): string | null {
 	notoGlyphs ??= new Set((coverage.common + ' ' + coverage.noto).split(' '));

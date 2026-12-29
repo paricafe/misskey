@@ -53,6 +53,10 @@ import { FlushPage } from './views/flush.js';
 import { ErrorPage } from './views/error.js';
 import type { FastifyError, FastifyInstance, FastifyPluginOptions, FastifyReply } from 'fastify';
 
+export function isImmutableStaticFontAsset(relPath: string): boolean {
+	return /^fonts\/(?:[^/]+\/chunks\/[0-9a-f]{32,64}|Lexend-VariableFont_wght(?:\.[0-9a-f]{8,64})?)\.woff2$/i.test(relPath);
+}
+
 @Injectable()
 export class ClientServerService {
 	private readonly staticAssets: string;
@@ -259,8 +263,7 @@ export class ClientServerService {
 				cacheControl: false,
 				setHeaders: (reply, filePath) => {
 					const relPath = assetPath(root, filePath);
-					const isImmutableFontChunk = prefix === '/static-assets/' && /^fonts\/[^/]+\/chunks\/[0-9a-f]{32,64}\.woff2$/i.test(relPath);
-					const isImmutableAsset = isImmutableFontChunk
+					const isImmutableAsset = (prefix === '/static-assets/' && isImmutableStaticFontAsset(relPath))
 						|| (prefix === '/assets/' && relPath.startsWith('locales/') && relPath.endsWith(versionedLocaleSuffix));
 					reply.header('Cache-Control', isImmutableAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=604800');
 				},

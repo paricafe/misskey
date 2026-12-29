@@ -10,7 +10,7 @@ import { brotliCompressSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ClientServerService } from './ClientServerService.js';
+import { ClientServerService, isImmutableStaticFontAsset } from './ClientServerService.js';
 import { HtmlTemplateService, matchesIfNoneMatch } from './HtmlTemplateService.js';
 import { BasePage, BOOT_SHELL_STREAM_BOUNDARY } from './views/base.js';
 import { BaseEmbed } from './views/base-embed.js';
@@ -482,7 +482,7 @@ describe('HtmlTemplateService', () => {
 		}
 	});
 
-	test('serves content-hashed font chunks across all localized font families as 1-year immutable while keeping unhashed fonts short-lived', async () => {
+	test('serves content-hashed font chunks and Lexend variable font as 1-year immutable while keeping other unhashed fonts short-lived', async () => {
 		const { rootDir } = await createFixture();
 		const chunkHash64 = 'a'.repeat(64);
 		const chunkHash32 = 'b'.repeat(32);
@@ -496,7 +496,14 @@ describe('HtmlTemplateService', () => {
 
 		await fs.writeFile(path.join(wenkaiChunkDir, `${chunkHash64}.woff2`), 'woff2-64');
 		await fs.writeFile(path.join(jhlstChunkDir, `${chunkHash32}.woff2`), 'woff2-32');
-		await fs.writeFile(path.join(rootDir, 'packages/backend/assets/fonts/Lexend-VariableFont_wght.woff2'), 'woff2-unhashed');
+		await fs.writeFile(path.join(rootDir, 'packages/backend/assets/fonts/Lexend-VariableFont_wght.woff2'), 'woff2-lexend');
+		await fs.writeFile(path.join(rootDir, 'packages/backend/assets/fonts/CustomUnhashed.woff2'), 'woff2-unhashed');
+
+		expect(isImmutableStaticFontAsset(`fonts/LXGWWenKai/chunks/${chunkHash64}.woff2`)).toBe(true);
+		expect(isImmutableStaticFontAsset('fonts/Lexend-VariableFont_wght.woff2')).toBe(true);
+		expect(isImmutableStaticFontAsset('fonts/Lexend-VariableFont_wght.deadbeef.woff2')).toBe(true);
+		expect(isImmutableStaticFontAsset('fonts/CustomUnhashed.woff2')).toBe(false);
+		expect(isImmutableStaticFontAsset('fonts/Lexend-VariableFont_wght.css')).toBe(false);
 
 		const fastify = await createStaticServer(rootDir);
 		try {
@@ -514,9 +521,23 @@ describe('HtmlTemplateService', () => {
 			expect(jhlstRes.statusCode).toBe(200);
 			expect(jhlstRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
 
-			const unhashedRes = await fastify.inject({
+			const lexendRes = await fastify.inject({
 				method: 'GET',
 				url: '/static-assets/fonts/Lexend-VariableFont_wght.woff2',
+			});
+			expect(lexendRes.statusCode).toBe(200);
+			expect(lexendRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+			const lexendVersionedRes = await fastify.inject({
+				method: 'GET',
+				url: '/static-assets/fonts/Lexend-VariableFont_wght.woff2?v=1',
+			});
+			expect(lexendVersionedRes.statusCode).toBe(200);
+			expect(lexendVersionedRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+
+			const unhashedRes = await fastify.inject({
+				method: 'GET',
+				url: '/static-assets/fonts/CustomUnhashed.woff2',
 			});
 			expect(unhashedRes.statusCode).toBe(200);
 			expect(unhashedRes.headers['cache-control']).toBe('public, max-age=604800');
