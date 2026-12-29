@@ -54,7 +54,6 @@ type LocalPollVoteRecord = {
 };
 
 const notesById = new Map<string, Misskey.entities.Note>();
-const rawServerNotesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
 const deletedNoteIds = new Set<string>();
 const retractedNoteIds = new Set<string>();
@@ -319,12 +318,9 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
 	if (note.threadRoot && visible.threadRoot) ingestSingleNote(note.threadRoot, visible.threadRoot);
 	const prev = notesById.get(note.id);
-	const rawPrev = rawServerNotesById.get(note.id);
 	const rawPrevForPoll = prev?.poll != null
 		? prev
-		: (rawPrev?.poll != null
-			? rawPrev
-			: lastKnownPollByNoteId.get(note.id));
+		: lastKnownPollByNoteId.get(note.id);
 	if (
 		rawPrevForPoll?.poll
 		&& visible.poll
@@ -371,52 +367,19 @@ function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNot
 	const hasAuthoritativeDetail = visible.myReaction !== undefined
 		|| typeof visible.clippedCount === 'number';
 	const reconciledVisible = reconcileIncomingPollWithLocalVotes(note.id, visible);
-	const preserveNewerRawEdit = rawPrev != null
-		&& !rawPrev.isHidden
+	const preserveNewerStoredEdit = prev != null
+		&& !prev.isHidden
 		&& !reconciledVisible.isHidden
-		&& rawPrev.updatedAt != null
-		&& (reconciledVisible.updatedAt == null || reconciledVisible.updatedAt < rawPrev.updatedAt);
-	const baseRawIncoming = rawPrev != null && !rawPrev.isHidden && !reconciledVisible.isHidden && !hasAuthoritativeDetail
-		? {
-			...reconciledVisible,
-			...(reconciledVisible.myReaction === undefined && rawPrev.myReaction !== undefined ? { myReaction: rawPrev.myReaction } : {}),
-			...(reconciledVisible.clippedCount === undefined && rawPrev.clippedCount !== undefined ? { clippedCount: rawPrev.clippedCount } : {}),
-			...(reconciledVisible.poll === undefined
-				&& rawPrev.poll !== undefined
-				&& reconciledVisible.hasPoll !== false
-				&& (reconciledVisible.updatedAt ?? null) === (rawPrev.updatedAt ?? null)
-				? { poll: rawPrev.poll }
-				: {}),
-			...(reconciledVisible.reply === undefined && rawPrev.reply !== undefined ? { reply: rawPrev.reply && visiblePakkiNote(rawPrev.reply) } : {}),
-			...(reconciledVisible.renote === undefined && rawPrev.renote !== undefined ? { renote: (rawPrev.renote && visiblePakkiNote(rawPrev.renote)) ?? undefined } : {}),
-			...(reconciledVisible.threadRoot === undefined && rawPrev.threadRoot !== undefined ? { threadRoot: rawPrev.threadRoot && visiblePakkiNote(rawPrev.threadRoot) } : {}),
-		}
-		: reconciledVisible;
-	const nextRawVisible = preserveNewerRawEdit
-		? {
-			...baseRawIncoming,
-			updatedAt: rawPrev.updatedAt,
-			visibility: rawPrev.visibility,
-			text: rawPrev.text,
-			cw: rawPrev.cw,
-			files: rawPrev.files,
-			fileIds: rawPrev.fileIds,
-			tags: rawPrev.tags,
-			emojis: rawPrev.emojis,
-			hasPoll: rawPrev.hasPoll,
-			...(rawPrev.poll !== undefined ? { poll: rawPrev.poll } : {}),
-		}
-		: baseRawIncoming;
-	touchMapEntry(rawServerNotesById, note.id, nextRawVisible);
-	evictOldestUnpinned(rawServerNotesById, PAKKI_MAX_CACHED_NOTES, new Map());
-	const priorWithPoll = rawPrev?.poll != null
-		? rawPrev
-		: (prev?.poll != null ? prev : lastKnownPollByNoteId.get(note.id));
+		&& prev.updatedAt != null
+		&& (reconciledVisible.updatedAt == null || reconciledVisible.updatedAt < prev.updatedAt);
+	const priorWithPoll = prev?.poll != null
+		? prev
+		: lastKnownPollByNoteId.get(note.id);
 	if (
 		priorWithPoll != null
 		&& !reconciledVisible.isHidden
 		&& !hasAuthoritativeDetail
-		&& !preserveNewerRawEdit
+		&& !preserveNewerStoredEdit
 		&& reconciledVisible.hasPoll === true
 		&& reconciledVisible.poll === undefined
 		&& (reconciledVisible.updatedAt ?? null) !== (priorWithPoll.updatedAt ?? null)
@@ -508,63 +471,6 @@ export function getPakkiNote(noteId: string | null | undefined): Misskey.entitie
 	return notesById.get(noteId);
 }
 
-export function getPakkiRawServerNote(noteId: string | null | undefined): Misskey.entities.Note | undefined {
-	if (!noteId || isPakkiNoteDeleted(noteId)) return undefined;
-	return rawServerNotesById.get(noteId);
-}
-
-export function getPakkiHydratedRawServerNote(
-	note: Misskey.entities.Note | null | undefined,
-	depth = 0,
-): Misskey.entities.Note | null {
-	if (!note?.id || isPakkiTimelineItemDeleted(note)) return null;
-	const base = rawServerNotesById.get(note.id) ?? note;
-	if (isPakkiTimelineItemDeleted(base)) return null;
-	if (depth >= 2) {
-		if (base.reply === undefined && base.renote === undefined && base.threadRoot === undefined) {
-			return base;
-		}
-		const { reply: _reply, renote: _renote, threadRoot: _threadRoot, ...shallowBase } = base;
-		return shallowBase as Misskey.entities.Note;
-	}
-	let nextReply = base.reply;
-	let nextRenote = base.renote;
-	let nextThreadRoot = base.threadRoot;
-	let changed = false;
-	if (base.reply != null) {
-		const hydratedReply = getPakkiHydratedRawServerNote(base.reply, depth + 1);
-		if (hydratedReply !== base.reply) {
-			nextReply = hydratedReply;
-			changed = true;
-		}
-	}
-	if (base.renote != null) {
-		const hydratedRenote = getPakkiHydratedRawServerNote(base.renote, depth + 1);
-		const normalizedRenote = hydratedRenote ?? undefined;
-		if (normalizedRenote !== base.renote) {
-			nextRenote = normalizedRenote;
-			changed = true;
-		}
-	} else if (base.renote === null) {
-		nextRenote = undefined;
-		changed = true;
-	}
-	if (base.threadRoot != null) {
-		const hydratedThreadRoot = getPakkiHydratedRawServerNote(base.threadRoot, depth + 1);
-		if (hydratedThreadRoot !== base.threadRoot) {
-			nextThreadRoot = hydratedThreadRoot;
-			changed = true;
-		}
-	}
-	if (!changed) return base;
-	return {
-		...base,
-		...(base.reply !== undefined ? { reply: nextReply } : {}),
-		...(base.renote !== undefined ? { renote: nextRenote } : {}),
-		...(base.threadRoot !== undefined ? { threadRoot: nextThreadRoot } : {}),
-	};
-}
-
 export function getPakkiUser(userId: string | null | undefined): PakkiStoredUser | undefined {
 	if (!userId) return undefined;
 	return usersById.get(userId);
@@ -646,14 +552,6 @@ function scrubNestedDeletedNoteFromStoreMaps(): void {
 			notifyIds.add(id);
 		}
 	}
-	for (const [id, entry] of rawServerNotesById) {
-		const scrubbed = visiblePakkiNote(entry);
-		if (!scrubbed) {
-			rawServerNotesById.delete(id);
-		} else if (scrubbed !== entry) {
-			rawServerNotesById.set(id, scrubbed);
-		}
-	}
 	for (const id of notifyIds) {
 		notifyNoteMutation(id);
 		notifyNote(id);
@@ -671,7 +569,6 @@ export function markPakkiNoteDeleted(noteId: string): void {
 		deletedNoteIds.delete(oldest);
 	}
 	notesById.delete(noteId);
-	rawServerNotesById.delete(noteId);
 	scrubNestedDeletedNoteFromStoreMaps();
 	notifyNote(noteId);
 	for (const fn of [...noteDeletedListeners]) {
@@ -690,7 +587,6 @@ export function markPakkiNoteRetracted(noteId: string): void {
 		retractedNoteIds.delete(oldest);
 	}
 	notesById.delete(noteId);
-	rawServerNotesById.delete(noteId);
 	scrubNestedDeletedNoteFromStoreMaps();
 	notifyNote(noteId);
 	for (const fn of [...noteDeletedListeners]) {
@@ -947,7 +843,7 @@ export function recordPakkiLocalPollVote(
 	if (expectedEpoch !== undefined && getPakkiPollResetEpoch(noteId) !== expectedEpoch) {
 		return false;
 	}
-	const refNote = notesById.get(noteId) ?? rawServerNotesById.get(noteId);
+	const refNote = notesById.get(noteId);
 	if (refNote?.poll) {
 		const currentChoice = refNote.poll.choices[choiceIdx];
 		if (!currentChoice || (choiceText != null && currentChoice.text !== choiceText)) {
@@ -974,13 +870,6 @@ export function recordPakkiLocalPollVote(
 			},
 		};
 	};
-	const rawPrev = rawServerNotesById.get(noteId);
-	if (rawPrev?.poll) {
-		const rawNext = applyLocalVote(rawPrev);
-		if (rawNext !== rawPrev) {
-			touchMapEntry(rawServerNotesById, noteId, rawNext);
-		}
-	}
 	patchPakkiNote(noteId, applyLocalVote);
 	return true;
 }
@@ -1022,7 +911,7 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		if (prev?.updatedAt != null && event.body.updatedAt < prev.updatedAt) {
 			return;
 		}
-		const refForPollEdit = prev ?? rawServerNotesById.get(event.id);
+		const refForPollEdit = prev ?? lastKnownPollByNoteId.get(event.id);
 		const pollShapeChangedOnEdit = Boolean(
 			refForPollEdit?.poll
 			&& event.body.poll
@@ -1072,13 +961,6 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 				} : {}),
 			};
 		};
-		const rawPrev = rawServerNotesById.get(event.id);
-		if (rawPrev && !isPakkiNoteDeleted(event.id)) {
-			const rawNext = applyEditedFields(rawPrev);
-			if (rawNext !== rawPrev) {
-				touchMapEntry(rawServerNotesById, event.id, rawNext);
-			}
-		}
 		if (prev) {
 			patchPakkiNote(event.id, applyEditedFields);
 		}
@@ -1088,14 +970,6 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 
 	if (event.type === 'reacted' || event.type === 'unreacted') {
 		if (prev) {
-			const rawPrev = rawServerNotesById.get(event.id);
-			if (rawPrev) {
-				touchMapEntry(rawServerNotesById, event.id, updateNoteReaction(rawPrev, {
-					...event.body,
-					remove: event.type === 'unreacted',
-					own: !!myUserId && event.body.userId === myUserId,
-				}));
-			}
 			patchPakkiNote(event.id, (current) => updateNoteReaction(current, {
 				...event.body,
 				remove: event.type === 'unreacted',
@@ -1110,7 +984,7 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		const choiceIdx = event.body.choice;
 		const isOwnVote = Boolean(myUserId) && event.body.userId === myUserId;
 		if (isOwnVote && choiceIdx >= 0) {
-			const refNote = prev ?? rawServerNotesById.get(event.id);
+			const refNote = prev;
 			upsertLocalPollVoteRecord(
 				event.id,
 				choiceIdx,
@@ -1140,10 +1014,6 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 					},
 				};
 			};
-			const rawPrev = rawServerNotesById.get(event.id);
-			if (rawPrev?.poll && !isPakkiNoteDeleted(event.id)) {
-				touchMapEntry(rawServerNotesById, event.id, applyVote(rawPrev));
-			}
 			patchPakkiNote(event.id, applyVote);
 		}
 		notifyEventListeners();
@@ -1153,7 +1023,6 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 export function clearPakkiEntityStore(): void {
 	entityStoreGeneration += 1;
 	notesById.clear();
-	rawServerNotesById.clear();
 	ingestedNotes = new WeakSet();
 	usersById.clear();
 	deletedNoteIds.clear();

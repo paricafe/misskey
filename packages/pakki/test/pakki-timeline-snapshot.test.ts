@@ -22,9 +22,7 @@ import {
 import {
 	applyNoteUpdatedEvent,
 	clearPakkiEntityStore,
-	getPakkiHydratedRawServerNote,
 	getPakkiNote,
-	getPakkiRawServerNote,
 	ingestPakkiNotes,
 	invalidatePakkiTimelineCache,
 	isPakkiNoteDeleted,
@@ -120,10 +118,9 @@ describe('Pakki timeline snapshot support', () => {
 		expect(histogram).toHaveBeenCalledExactlyOnceWith('tl_sync_recover_ms', 'global', expect.any(Number));
 	});
 
-	it('keeps raw un-overlaid server note separately from optimistic reaction patches', () => {
+	it('stores ingested server note and preserves reaction baseline without a duplicate rawServerNotesById pool', () => {
 		const server = makeNote('n9', { myReaction: null, reactions: { '👍': 1 }, reactionCount: 1 });
 		ingestPakkiNotes([server]);
-		expect(getPakkiRawServerNote('n9')?.myReaction).toBeNull();
 		expect(getPakkiNote('n9')?.myReaction).toBeNull();
 		invalidatePakkiTimelineCache();
 		expect(typeof setPakkiReactionRemoteSyncHandler).toBe('function');
@@ -320,13 +317,13 @@ describe('Pakki timeline snapshot support', () => {
 			const fresh = makeNote('n10', { myReaction: '👍', reactions: { '👍': 3 }, reactionCount: 3 });
 			ingestPakkiNotes([fresh]);
 			applyNoteUpdatedEvent({ type: 'reacted', id: 'n10', body: { userId: 'u2', reaction: '🎉' } }, 'acc-p');
-			expect(getPakkiRawServerNote('n10')?.reactions['🎉']).toBe(1);
+			expect(getPakkiNote('n10')?.reactions['🎉']).toBe(1);
 
 			scheduleTimelineSnapshotSave({
 				scope,
 				feedKey: 'home',
 				filterSig: '1|1|0',
-				notes: [getPakkiRawServerNote('n10')!],
+				notes: [getPakkiNote('n10')!],
 				canFetchOlder: false,
 				rawOldestCursor: 'n10',
 				useRecordedBaselines: false,
@@ -437,7 +434,7 @@ describe('Pakki timeline snapshot support', () => {
 		expect(handle.items.map((n) => n.id)).toEqual(['n99', 'n10', 'n09']);
 	});
 
-	it('C9 & F7: syncs edited text and poll votes to rawServerNotesById and recovers visibility-retracted notes after timeline cache invalidation while keeping explicit deletions tombstoned', () => {
+	it('C9 & F7: syncs edited text and poll votes to notesById and recovers visibility-retracted notes after timeline cache invalidation while keeping explicit deletions tombstoned', () => {
 		const initial = makeNote('n-edit-1', {
 			text: 'Before edit',
 			poll: {
@@ -471,8 +468,7 @@ describe('Pakki timeline snapshot support', () => {
 		}, 'acc-p');
 
 		expect(getPakkiNote('n-edit-1')?.text).toBe('After edit');
-		expect(getPakkiRawServerNote('n-edit-1')?.text).toBe('After edit');
-		expect(getPakkiRawServerNote('n-edit-1')?.poll?.choices[1]).toEqual({
+		expect(getPakkiNote('n-edit-1')?.poll?.choices[1]).toEqual({
 			text: 'Blue',
 			votes: 1,
 			isVoted: true,
@@ -610,9 +606,9 @@ describe('Pakki timeline snapshot support', () => {
 		let observedIsVotedInListener = false;
 		const unsubEvents = subscribeNoteEvents((ev) => {
 			if (ev.type === 'pollVoted' && ev.id === 'child-1') {
-				const hydrated = getPakkiHydratedRawServerNote(parentQuote);
-				observedVotesInListener = hydrated?.renote?.poll?.choices[0]?.votes ?? -1;
-				observedIsVotedInListener = Boolean(hydrated?.renote?.poll?.choices[0]?.isVoted);
+				const storedChild = getPakkiNote('child-1');
+				observedVotesInListener = storedChild?.poll?.choices[0]?.votes ?? -1;
+				observedIsVotedInListener = Boolean(storedChild?.poll?.choices[0]?.isVoted);
 			}
 		});
 		applyNoteUpdatedEvent({
@@ -629,7 +625,7 @@ describe('Pakki timeline snapshot support', () => {
 			type: 'updated',
 			body: { cw: null, text: 'Child v2', updatedAt: '2026-03-15T12:00:00.000Z' },
 		});
-		expect(getPakkiHydratedRawServerNote(parentQuote)?.renote?.text).toBe('Child v2');
+		expect(getPakkiNote('child-1')?.text).toBe('Child v2');
 
 		const rootPollFull = makeNote('root-poll-full', {
 			text: 'Root with poll',
@@ -656,12 +652,12 @@ describe('Pakki timeline snapshot support', () => {
 			}),
 		});
 		ingestPakkiNotes([secondReplyWithSummaryRoot]);
-		expect(getPakkiHydratedRawServerNote(rootPollFull)?.poll?.choices[0]).toEqual({
+		expect(getPakkiNote('root-poll-full')?.poll?.choices[0]).toEqual({
 			text: 'Keep me',
 			votes: 3,
 			isVoted: true,
 		});
-		expect(getPakkiHydratedRawServerNote(rootPollFull)?.myReaction).toBe('👍');
+		expect(getPakkiNote('root-poll-full')?.myReaction).toBe('👍');
 
 		const editedSummaryRoot = JSON.parse(JSON.stringify(makeNote('root-poll-full', {
 			text: 'Root with reset poll options',
@@ -677,8 +673,6 @@ describe('Pakki timeline snapshot support', () => {
 			threadId: 'root-poll-full',
 			threadRoot: editedSummaryRoot,
 		})]);
-		expect(getPakkiHydratedRawServerNote(rootPollFull)?.text).toBe('Root with reset poll options');
-		expect(getPakkiHydratedRawServerNote(rootPollFull)?.poll).toBeUndefined();
 		expect(getPakkiNote('root-poll-full')?.text).toBe('Root with reset poll options');
 		expect(getPakkiNote('root-poll-full')?.poll).toBeUndefined();
 
@@ -706,15 +700,15 @@ describe('Pakki timeline snapshot support', () => {
 			myReaction: null,
 		});
 		ingestPakkiNotes([chainA, chainB, chainC, chainD]);
-		const hydratedD = getPakkiHydratedRawServerNote(chainD);
-		expect(hydratedD?.reply?.id).toBe(chainC.id);
-		expect(hydratedD?.reply?.reply?.id).toBe(chainB.id);
-		expect(hydratedD?.reply?.reply?.replyId).toBe(chainA.id);
-		expect(hydratedD?.reply?.reply?.myReaction).toBe('❤️');
-		expect(hydratedD?.reply?.reply?.reply).toBeUndefined();
+		const storedD = getPakkiNote(chainD.id);
+		expect(storedD?.reply?.id).toBe(chainC.id);
+		expect(storedD?.reply?.replyId).toBe(chainB.id);
+		expect(getPakkiNote(chainC.id)?.reply?.id).toBe(chainB.id);
+		expect(getPakkiNote(chainB.id)?.reply?.id).toBe(chainA.id);
+		expect(getPakkiNote(chainB.id)?.myReaction).toBe('❤️');
 		const windowForChain = prepareNotesWindowForTimelineSnapshot(
 			'https://pari.example::viewer-1',
-			[hydratedD!, getPakkiHydratedRawServerNote(chainC)!, getPakkiHydratedRawServerNote(chainB)!, getPakkiHydratedRawServerNote(chainA)!],
+			[storedD!, getPakkiNote(chainC.id)!, getPakkiNote(chainB.id)!, getPakkiNote(chainA.id)!],
 		);
 		expect(windowForChain.notes.map((n) => n.id)).toEqual([chainD.id, chainC.id, chainB.id, chainA.id]);
 
@@ -725,7 +719,7 @@ describe('Pakki timeline snapshot support', () => {
 		});
 		expect(isPakkiNoteDeleted('child-1')).toBe(true);
 		expect(isPakkiNotePermanentlyDeleted('child-1')).toBe(false);
-		expect(getPakkiHydratedRawServerNote(parentQuote)?.renote).toBeUndefined();
+		expect(getPakkiNote(parentQuote.id)?.renote ?? undefined).toBeUndefined();
 		invalidatePakkiTimelineCache();
 		expect(isPakkiNoteDeleted('child-1')).toBe(false);
 
