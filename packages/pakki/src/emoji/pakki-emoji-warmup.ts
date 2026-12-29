@@ -97,6 +97,32 @@ let unsubscribeRuntime: (() => void) | null = null;
 let lastEmojiVersion = -1;
 let lastPrefSignature = '';
 let lastRecentSignature = '';
+const activeWorkerHolds = new Map<number, () => void>();
+
+function retainWorkerForSession(sessionToken: number): void {
+	if (activeWorkerHolds.has(sessionToken)) return;
+	const nextRelease = getSharedOffthreadComputeClient().retainWorker();
+	for (const [prevToken, prevRelease] of activeWorkerHolds) {
+		activeWorkerHolds.delete(prevToken);
+		prevRelease();
+	}
+	activeWorkerHolds.set(sessionToken, nextRelease);
+}
+
+function releaseWorkerForSession(sessionToken?: number): void {
+	if (sessionToken !== undefined) {
+		const release = activeWorkerHolds.get(sessionToken);
+		if (release) {
+			activeWorkerHolds.delete(sessionToken);
+			release();
+		}
+		return;
+	}
+	for (const [token, release] of activeWorkerHolds) {
+		activeWorkerHolds.delete(token);
+		release();
+	}
+}
 
 export function warmPakkiEmojiSearchIntent(): void {
 	catalogIntentActivated = true;
@@ -180,15 +206,20 @@ export function initPakkiEmojiWarmup(): void {
 
 export function notifyPakkiPickerOpened(): number {
 	warmPakkiEmojiSearchIntent();
-	return controller.notifyPickerOpened();
+	const sessionToken = controller.notifyPickerOpened();
+	retainWorkerForSession(sessionToken);
+	return sessionToken;
 }
 
 export function ensurePakkiPickerSessionOpen(): number {
-	return controller.ensurePickerSessionOpen();
+	const sessionToken = controller.ensurePickerSessionOpen();
+	retainWorkerForSession(sessionToken);
+	return sessionToken;
 }
 
 export function notifyPakkiPickerClosed(opts: { superseded: boolean; sessionToken?: number }): void {
 	controller.notifyPickerClosed(opts);
+	releaseWorkerForSession(opts.sessionToken);
 }
 
 export function acquirePakkiInitialRandomBatch<TPoolItem>(
@@ -211,5 +242,6 @@ export function disposePakkiEmojiWarmup(): void {
 	lastEmojiVersion = -1;
 	lastPrefSignature = '';
 	lastRecentSignature = '';
+	releaseWorkerForSession();
 	controller.dispose();
 }

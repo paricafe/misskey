@@ -14,6 +14,15 @@ vi.mock('mfm-js', async (importOriginal) => {
 	};
 });
 
+vi.mock('@@/js/offthread-compute-core.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@@/js/offthread-compute-core.js')>();
+	return {
+		...actual,
+		compileCustomEmojiIndex: vi.fn(actual.compileCustomEmojiIndex),
+		compileUnicodeEmojiIndex: vi.fn(actual.compileUnicodeEmojiIndex),
+	};
+});
+
 import * as mfm from 'mfm-js';
 import { emojilist } from '@@/js/emojilist.js';
 import {
@@ -43,10 +52,18 @@ import {
 	createOffthreadComputeClient,
 	disposeOffthreadComputeClientForTest,
 } from '@@/js/offthread-compute-client.js';
+import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
 import { enqueueClassicMfmWarmup } from '@/utility/mfm-warmup.js';
 import * as routeWarmup from '@/utility/route-warmup.js';
 import { customEmojiNamesByCategory, customEmojis } from '@/custom-emojis.js';
-import { disposeClassicEmojiWarmup, initClassicEmojiWarmup, warmClassicEmojiSearchIntent } from '@/utility/emoji-warmup.js';
+import {
+	disposeClassicEmojiWarmup,
+	ensureClassicPickerSessionOpen,
+	initClassicEmojiWarmup,
+	notifyClassicPickerClosed,
+	notifyClassicPickerOpened,
+	warmClassicEmojiSearchIntent,
+} from '@/utility/emoji-warmup.js';
 
 function make12kCustomEmojis(): CompactCustomEmojiItem[] {
 	const items: CompactCustomEmojiItem[] = [
@@ -200,6 +217,7 @@ function createFakeWorkerBridge(options?: { deferResponses?: boolean }) {
 
 describe('offthread compute core and client', () => {
 	afterEach(() => {
+		vi.useRealTimers();
 		clearMfmAstCachesForTest();
 		disposeOffthreadComputeClientForTest();
 		vi.restoreAllMocks();
@@ -487,6 +505,338 @@ describe('offthread compute core and client', () => {
 			customEmojis.value = prevEmojis;
 			sharedSpy.mockRestore();
 			enqueueSpy.mockRestore();
+			client.dispose();
+		}
+	});
+
+	test('auto-recycles idle worker after 300s, clears fallback indexes, and rebuilds from retained memory sources with zero re-sync calls', async () => {
+		vi.useFakeTimers();
+		const bridges: ReturnType<typeof createFakeWorkerBridge>[] = [];
+		const createWorker = vi.fn(() => {
+			const b = createFakeWorkerBridge();
+			bridges.push(b);
+			return b.worker;
+		});
+		const client = createOffthreadComputeClient({ createWorker });
+		const custom = [{ name: 'recycle_cat', aliases: ['neko'] }];
+		const extra = [{ '🐱': ['recycle_neko'] }];
+
+		client.syncCustomCatalog(1, custom);
+		client.syncUnicodeCatalog(emojilist, extra);
+
+		const compileCustomMock = vi.mocked(compileCustomEmojiIndex);
+		const compileUnicodeMock = vi.mocked(compileUnicodeEmojiIndex);
+		compileCustomMock.mockClear();
+		compileUnicodeMock.mockClear();
+
+		expect(client.searchEmojisSync({ query: 'recycle_cat', customVersion: 1, customEmojis: custom, unicodeBase: emojilist, additionalUnicodeIndexes: extra })?.customIndices).toEqual([0]);
+		expect(client.searchEmojisSync({ query: 'recycle_cat', customVersion: 1, customEmojis: custom, unicodeBase: emojilist, additionalUnicodeIndexes: extra })?.customIndices).toEqual([0]);
+		expect(compileCustomMock).toHaveBeenCalledTimes(1);
+		expect(compileUnicodeMock).toHaveBeenCalledTimes(1);
+
+		const firstRes = await client.searchEmojis({ query: 'recycle_neko', customVersion: 1, customEmojis: custom, unicodeBase: emojilist, additionalUnicodeIndexes: extra });
+		expect(firstRes?.unicodeIndices.map((idx) => emojilist[idx]!.char)).toContain('🐱');
+		expect(createWorker).toHaveBeenCalledTimes(1);
+		expect(client.isWorkerRunning()).toBe(true);
+
+		vi.advanceTimersByTime(299_999);
+		expect(client.isWorkerRunning()).toBe(true);
+		expect(bridges[0]!.terminated).not.toHaveBeenCalled();
+
+		vi.advanceTimersByTime(1);
+		expect(client.isWorkerRunning()).toBe(false);
+		expect(client.canUseWorker()).toBe(true);
+		expect(bridges[0]!.terminated).toHaveBeenCalledTimes(1);
+		expect(bridges[0]!.rawWorker.onmessage).toBeNull();
+		expect(bridges[0]!.rawWorker.onerror).toBeNull();
+
+		compileCustomMock.mockClear();
+		compileUnicodeMock.mockClear();
+		expect(client.searchEmojisSync({ query: 'recycle_cat', customVersion: 1, customEmojis: custom, unicodeBase: emojilist, additionalUnicodeIndexes: extra })?.customIndices).toEqual([0]);
+		expect(compileCustomMock).toHaveBeenCalledTimes(1);
+		expect(compileUnicodeMock).toHaveBeenCalledTimes(1);
+
+		const rebuiltRes = await client.searchEmojis({ query: 'neko' });
+		expect(rebuiltRes).toEqual({ customIndices: [], unicodeIndices: [] });
+		const rebuiltResCustom = await client.searchEmojis({ query: 'recycle_cat', customVersion: 1, customEmojis: custom, unicodeBase: emojilist, additionalUnicodeIndexes: extra });
+		expect(rebuiltResCustom?.customIndices).toEqual([0]);
+		const rebuiltResUnicode = await client.searchEmojis({ query: 'recycle_neko', customVersion: 1, customEmojis: custom, unicodeBase: emojilist, additionalUnicodeIndexes: extra });
+		expect(rebuiltResUnicode?.unicodeIndices.map((idx) => emojilist[idx]!.char)).toContain('🐱');
+		expect(createWorker).toHaveBeenCalledTimes(2);
+		expect(bridges[1]!.sentMessages.filter((m) => m.type === 'sync-custom')).toHaveLength(1);
+		expect(bridges[1]!.sentMessages.filter((m) => m.type === 'sync-unicode')).toHaveLength(1);
+		client.dispose();
+	});
+
+	test('rebuilds worker cleanly from retained references without passing catalogs again on search', async () => {
+		vi.useFakeTimers();
+		const bridges: ReturnType<typeof createFakeWorkerBridge>[] = [];
+		const client = createOffthreadComputeClient({
+			createWorker: () => {
+				const b = createFakeWorkerBridge();
+				bridges.push(b);
+				return b.worker;
+			},
+			idleTimeoutMs: 1_000,
+		});
+		const custom = [{ name: 'retained_cat', aliases: [] }];
+		client.syncCustomCatalog(7, custom);
+		client.syncUnicodeCatalog(emojilist, [{ '🐱': ['retained_neko'] }]);
+		expect(client.ensureWorkerReady()).toBe(true);
+		expect(bridges[0]!.sentMessages.filter((m) => m.type === 'sync-custom')).toHaveLength(1);
+		expect(bridges[0]!.sentMessages.filter((m) => m.type === 'sync-unicode')).toHaveLength(1);
+
+		vi.advanceTimersByTime(1_000);
+		expect(client.isWorkerRunning()).toBe(false);
+
+		expect(client.ensureWorkerReady()).toBe(true);
+		expect(bridges).toHaveLength(2);
+		expect(bridges[1]!.sentMessages.filter((m) => m.type === 'sync-custom')).toHaveLength(1);
+		expect(bridges[1]!.sentMessages.filter((m) => m.type === 'sync-unicode')).toHaveLength(1);
+		client.dispose();
+	});
+
+	test('protects worker during retainWorker holds, picker open sessions, superseded replacements, and dispose cleanup', () => {
+		vi.useFakeTimers();
+		const bridges: ReturnType<typeof createFakeWorkerBridge>[] = [];
+		const client = createOffthreadComputeClient({
+			createWorker: () => {
+				const b = createFakeWorkerBridge();
+				bridges.push(b);
+				return b.worker;
+			},
+			idleTimeoutMs: 300_000,
+			hiddenIdleTimeoutMs: 60_000,
+		});
+		const sharedSpy = vi.spyOn(offthreadClientModule, 'getSharedOffthreadComputeClient').mockReturnValue(client);
+		const enqueueSpy = vi.spyOn(routeWarmup, 'enqueueFrontendWarmup').mockImplementation(() => {});
+		const prevEmojis = customEmojis.value;
+		customEmojis.value = [{
+			name: 'held_cat',
+			aliases: [],
+			category: 'cats',
+			url: 'https://example.com/held_cat.png',
+		}];
+
+		try {
+			const token1 = notifyClassicPickerOpened();
+			expect(client.isWorkerRunning()).toBe(true);
+			vi.advanceTimersByTime(600_000);
+			expect(client.isWorkerRunning()).toBe(true);
+
+			const token2 = notifyClassicPickerOpened();
+			expect(token2).not.toBe(token1);
+			notifyClassicPickerClosed({ superseded: true, sessionToken: token1 });
+			vi.advanceTimersByTime(600_000);
+			expect(client.isWorkerRunning()).toBe(true);
+
+			expect(ensureClassicPickerSessionOpen()).toBe(token2);
+			notifyClassicPickerClosed({ superseded: false, sessionToken: token2 });
+			notifyClassicPickerClosed({ superseded: false, sessionToken: token2 });
+			vi.advanceTimersByTime(299_999);
+			expect(client.isWorkerRunning()).toBe(true);
+			vi.advanceTimersByTime(1);
+			expect(client.isWorkerRunning()).toBe(false);
+
+			notifyClassicPickerOpened();
+			expect(client.isWorkerRunning()).toBe(true);
+			disposeClassicEmojiWarmup();
+			vi.advanceTimersByTime(300_000);
+			expect(client.isWorkerRunning()).toBe(false);
+
+			const releaseA = client.retainWorker();
+			const releaseB = client.retainWorker();
+			expect(client.ensureWorkerReady()).toBe(true);
+			releaseA();
+			releaseA();
+			vi.advanceTimersByTime(400_000);
+			expect(client.isWorkerRunning()).toBe(true);
+			releaseB();
+			vi.advanceTimersByTime(300_000);
+			expect(client.isWorkerRunning()).toBe(false);
+		} finally {
+			disposeClassicEmojiWarmup();
+			customEmojis.value = prevEmojis;
+			sharedSpy.mockRestore();
+			enqueueSpy.mockRestore();
+			client.dispose();
+		}
+	});
+
+	test('prevents idle termination while search or MFM batch requests are in flight and re-arms after settlement or clear', async () => {
+		vi.useFakeTimers();
+		const bridge = createFakeWorkerBridge({ deferResponses: true });
+		const client = createOffthreadComputeClient({
+			createWorker: () => bridge.worker,
+			idleTimeoutMs: 5_000,
+		});
+		const custom = [{ name: 'inflight_cat', aliases: [] }];
+
+		const pSearch = client.searchEmojis({ query: 'inflight', customVersion: 1, customEmojis: custom });
+		const pMfm = client.parseMfmBatch([{ mode: 'full', text: '**inflight**' }]);
+		vi.advanceTimersByTime(20_000);
+		expect(client.isWorkerRunning()).toBe(true);
+		expect(bridge.terminated).not.toHaveBeenCalled();
+
+		bridge.deferredQueue.shift()!();
+		expect((await pSearch)?.customIndices).toEqual([0]);
+		vi.advanceTimersByTime(20_000);
+		expect(client.isWorkerRunning()).toBe(true);
+
+		bridge.deferredQueue.shift()!();
+		expect(await pMfm).toHaveLength(1);
+		vi.advanceTimersByTime(4_999);
+		expect(client.isWorkerRunning()).toBe(true);
+		vi.advanceTimersByTime(1);
+		expect(client.isWorkerRunning()).toBe(false);
+
+		const pCleared = client.searchEmojis({ query: 'clearme', customVersion: 1, customEmojis: custom });
+		expect(await client.searchEmojis({ query: '' })).toEqual({ customIndices: [], unicodeIndices: [] });
+		expect(await pCleared).toBeNull();
+		vi.advanceTimersByTime(5_000);
+		expect(client.isWorkerRunning()).toBe(false);
+		client.dispose();
+	});
+
+	test('accelerates recycle to 60s on visibilitychange hidden and pagehide without thrashing on quick switch', () => {
+		vi.useFakeTimers();
+		let visibility: DocumentVisibilityState = 'visible';
+		vi.spyOn(window.document, 'visibilityState', 'get').mockImplementation(() => visibility);
+		vi.spyOn(window.document, 'hidden', 'get').mockImplementation(() => visibility === 'hidden');
+
+		const docAddSpy = vi.spyOn(window.document, 'addEventListener');
+		const docRemoveSpy = vi.spyOn(window.document, 'removeEventListener');
+		const winAddSpy = vi.spyOn(window, 'addEventListener');
+		const winRemoveSpy = vi.spyOn(window, 'removeEventListener');
+
+		const bridges: ReturnType<typeof createFakeWorkerBridge>[] = [];
+		const client = createOffthreadComputeClient({
+			createWorker: () => {
+				const b = createFakeWorkerBridge();
+				bridges.push(b);
+				return b.worker;
+			},
+		});
+
+		expect(docAddSpy.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+		expect(winAddSpy.mock.calls.filter(([type]) => type === 'pagehide')).toHaveLength(1);
+
+		expect(client.ensureWorkerReady()).toBe(true);
+		vi.advanceTimersByTime(120_000);
+		visibility = 'hidden';
+		window.document.dispatchEvent(new Event('visibilitychange'));
+		expect(client.isWorkerRunning()).toBe(true);
+
+		vi.advanceTimersByTime(59_999);
+		expect(client.isWorkerRunning()).toBe(true);
+		vi.advanceTimersByTime(1);
+		expect(client.isWorkerRunning()).toBe(false);
+
+		expect(client.ensureWorkerReady()).toBe(true);
+		expect(docAddSpy.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+		expect(winAddSpy.mock.calls.filter(([type]) => type === 'pagehide')).toHaveLength(1);
+
+		visibility = 'visible';
+		window.document.dispatchEvent(new Event('visibilitychange'));
+		window.dispatchEvent(new Event('pagehide'));
+		vi.advanceTimersByTime(59_999);
+		expect(client.isWorkerRunning()).toBe(true);
+		vi.advanceTimersByTime(1);
+		expect(client.isWorkerRunning()).toBe(false);
+
+		visibility = 'visible';
+		window.document.dispatchEvent(new Event('visibilitychange'));
+		expect(client.ensureWorkerReady()).toBe(true);
+		vi.advanceTimersByTime(280_000);
+		visibility = 'hidden';
+		window.document.dispatchEvent(new Event('visibilitychange'));
+		vi.advanceTimersByTime(19_999);
+		expect(client.isWorkerRunning()).toBe(true);
+		vi.advanceTimersByTime(1);
+		expect(client.isWorkerRunning()).toBe(false);
+
+		client.dispose();
+		expect(docRemoveSpy.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+		expect(winRemoveSpy.mock.calls.filter(([type]) => type === 'pagehide')).toHaveLength(1);
+	});
+
+	test('serializes concurrent search and MFM requests on fresh worker right after idle recycle and ignores detached old worker', async () => {
+		vi.useFakeTimers();
+		const bridges: ReturnType<typeof createFakeWorkerBridge>[] = [];
+		const client = createOffthreadComputeClient({
+			createWorker: () => {
+				const b = createFakeWorkerBridge({ deferResponses: true });
+				bridges.push(b);
+				return b.worker;
+			},
+			idleTimeoutMs: 500,
+		});
+		const custom = [{ name: 'serial_cat', aliases: [] }];
+		client.syncCustomCatalog(1, custom);
+		client.syncUnicodeCatalog(emojilist, []);
+		expect(client.ensureWorkerReady()).toBe(true);
+		const oldOnMessage = bridges[0]!.rawWorker.onmessage;
+		const oldOnError = bridges[0]!.rawWorker.onerror;
+
+		vi.advanceTimersByTime(500);
+		expect(client.isWorkerRunning()).toBe(false);
+		expect(oldOnMessage).not.toBeNull();
+		expect(bridges[0]!.rawWorker.onmessage).toBeNull();
+		expect(bridges[0]!.rawWorker.onerror).toBeNull();
+
+		const pSearch = client.searchEmojis({ query: 'serial', customVersion: 1, customEmojis: custom, unicodeBase: emojilist });
+		const pBatch = client.parseMfmBatch([{ mode: 'full', text: '**after recycle**' }]);
+		expect(bridges).toHaveLength(2);
+		expect(bridges[1]!.sentMessages.map((m) => m.type)).toEqual([
+			'sync-custom',
+			'sync-unicode',
+			'search',
+			'parse-mfm-batch',
+		]);
+
+		oldOnError?.(new Event('error'));
+		expect(client.isWorkerRunning()).toBe(true);
+
+		for (const flush of bridges[1]!.deferredQueue.splice(0)) {
+			flush();
+		}
+		expect((await pSearch)?.customIndices).toEqual([0]);
+		expect(await pBatch).toHaveLength(1);
+		client.dispose();
+	});
+
+	test('falls back to chunked CPU MFM warmup when worker idle-recycles before idle callback runs', async () => {
+		vi.useFakeTimers();
+		const bridge = createFakeWorkerBridge();
+		const createWorker = vi.fn(() => bridge.worker);
+		const client = createOffthreadComputeClient({
+			createWorker,
+			idleTimeoutMs: 50,
+		});
+		const scheduler = createWarmupScheduler({ initialDelayMs: 0 });
+		const sharedSpy = vi.spyOn(offthreadClientModule, 'getSharedOffthreadComputeClient').mockReturnValue(client);
+		const enqueueSpy = vi.spyOn(routeWarmup, 'enqueueFrontendWarmup').mockImplementation((spec) => scheduler.enqueue(spec));
+		const chunkedSpy = vi.spyOn(routeWarmup, 'enqueueFrontendChunkedCpu').mockImplementation((spec) => scheduler.enqueueChunkedCpu(spec));
+
+		try {
+			expect(client.ensureWorkerReady()).toBe(true);
+			enqueueClassicMfmWarmup('tl:race', ['**recycled fallback**']);
+			expect(enqueueSpy).toHaveBeenCalledTimes(1);
+			expect(chunkedSpy).not.toHaveBeenCalled();
+
+			vi.advanceTimersByTime(50);
+			expect(client.isWorkerRunning()).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(400);
+			expect(chunkedSpy).toHaveBeenCalledTimes(1);
+			expect(chunkedSpy.mock.calls[0]![0].id).toBe('tl:race:chunked');
+			expect(hasMfmCached('**recycled fallback**', false)).toBe(true);
+			expect(createWorker).toHaveBeenCalledTimes(1);
+		} finally {
+			scheduler.dispose();
+			sharedSpy.mockRestore();
+			enqueueSpy.mockRestore();
+			chunkedSpy.mockRestore();
 			client.dispose();
 		}
 	});

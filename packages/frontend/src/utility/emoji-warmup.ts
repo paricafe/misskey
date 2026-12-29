@@ -85,6 +85,32 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 let initialized = false;
 let catalogIntentActivated = false;
 let stopWatchers: Array<() => void> = [];
+const activeWorkerHolds = new Map<number, () => void>();
+
+function retainWorkerForSession(sessionToken: number): void {
+	if (activeWorkerHolds.has(sessionToken)) return;
+	const nextRelease = getSharedOffthreadComputeClient().retainWorker();
+	for (const [prevToken, prevRelease] of activeWorkerHolds) {
+		activeWorkerHolds.delete(prevToken);
+		prevRelease();
+	}
+	activeWorkerHolds.set(sessionToken, nextRelease);
+}
+
+function releaseWorkerForSession(sessionToken?: number): void {
+	if (sessionToken !== undefined) {
+		const release = activeWorkerHolds.get(sessionToken);
+		if (release) {
+			activeWorkerHolds.delete(sessionToken);
+			release();
+		}
+		return;
+	}
+	for (const [token, release] of activeWorkerHolds) {
+		activeWorkerHolds.delete(token);
+		release();
+	}
+}
 
 export function warmClassicEmojiSearchIntent(): void {
 	catalogIntentActivated = true;
@@ -155,15 +181,20 @@ export function initClassicEmojiWarmup(): void {
 
 export function notifyClassicPickerOpened(): number {
 	warmClassicEmojiSearchIntent();
-	return controller.notifyPickerOpened();
+	const sessionToken = controller.notifyPickerOpened();
+	retainWorkerForSession(sessionToken);
+	return sessionToken;
 }
 
 export function ensureClassicPickerSessionOpen(): number {
-	return controller.ensurePickerSessionOpen();
+	const sessionToken = controller.ensurePickerSessionOpen();
+	retainWorkerForSession(sessionToken);
+	return sessionToken;
 }
 
 export function notifyClassicPickerClosed(opts: { superseded: boolean; sessionToken?: number }): void {
 	controller.notifyPickerClosed(opts);
+	releaseWorkerForSession(opts.sessionToken);
 }
 
 export function acquireClassicInitialRandomBatch<TPoolItem>(
@@ -177,5 +208,6 @@ export function disposeClassicEmojiWarmup(): void {
 	catalogIntentActivated = false;
 	for (const stop of stopWatchers) stop();
 	stopWatchers = [];
+	releaseWorkerForSession();
 	controller.dispose();
 }

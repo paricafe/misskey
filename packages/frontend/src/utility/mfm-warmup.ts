@@ -28,7 +28,21 @@ export function enqueueClassicMfmWarmup(id: string, texts: readonly string[]): v
 		mode: 'repeatable',
 		resource: 'cpu',
 		run: async (signal) => {
-			if (signal.aborted || !client.isWorkerRunning()) return;
+			if (signal.aborted) return;
+			if (!client.isWorkerRunning()) {
+				const uncached = texts.filter((text) => !hasMfmCached(text, false));
+				if (uncached.length > 0) {
+					enqueueFrontendChunkedCpu({
+						id: `${id}:chunked`,
+						group: 'prep:mfm',
+						priority: 1,
+						sliceBudgetMs: 5,
+						items: uncached,
+						processItem: (text) => warmMfmCached(text, false),
+					});
+				}
+				return;
+			}
 			const items = texts
 				.filter((text) => !hasMfmCached(text, false))
 				.map((text) => ({ mode: 'full' as const, text }));

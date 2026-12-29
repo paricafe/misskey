@@ -586,7 +586,21 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					mode: 'repeatable',
 					resource: 'cpu',
 					run: async (signal) => {
-						if (signal.aborted || !client.isWorkerRunning()) return;
+						if (signal.aborted) return;
+						if (!client.isWorkerRunning()) {
+							const uncached = texts.filter((text) => !hasPakkiMfmCached(text, false));
+							if (uncached.length > 0) {
+								enqueuePakkiChunkedCpu({
+									id: `${id}:chunked`,
+									group: 'prep:mfm',
+									priority: 1,
+									sliceBudgetMs: 5,
+									items: uncached,
+									processItem: (text) => warmPakkiMfmCached(text, false),
+								});
+							}
+							return;
+						}
 						const items = texts
 							.filter((text) => !hasPakkiMfmCached(text, false))
 							.map((text) => ({ mode: 'full' as const, text }));

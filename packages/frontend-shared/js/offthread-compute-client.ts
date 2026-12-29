@@ -24,6 +24,8 @@ import type {
 } from './offthread-compute-core.js';
 
 const MAX_MFM_BATCH_TEXT_LEN = 8192;
+const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
+const DEFAULT_HIDDEN_IDLE_TIMEOUT_MS = 60_000;
 
 export type OffthreadSearchOptions = {
 	query: string;
@@ -55,6 +57,7 @@ export type OffthreadComputeClient = {
 	canUseWorker: () => boolean;
 	isWorkerRunning: () => boolean;
 	isUsingWorker: () => boolean;
+	retainWorker: () => () => void;
 	dispose: () => void;
 };
 
@@ -103,12 +106,24 @@ function defaultCreateWorker(): Worker | null {
 
 export function createOffthreadComputeClient(options: {
 	createWorker?: () => Worker | null;
+	idleTimeoutMs?: number;
+	hiddenIdleTimeoutMs?: number;
 } = {}): OffthreadComputeClient {
 	const createWorker = options.createWorker ?? defaultCreateWorker;
+	const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+	const hiddenIdleTimeoutMs = options.hiddenIdleTimeoutMs ?? DEFAULT_HIDDEN_IDLE_TIMEOUT_MS;
+	const isDocumentHidden = (): boolean => typeof window !== 'undefined'
+		&& typeof window.document !== 'undefined'
+		&& (window.document.visibilityState === 'hidden' || Boolean(window.document.hidden));
 	let worker: Worker | null = null;
 	let workerAttempted = false;
 	let workerFailed = false;
 	let disposed = false;
+	let activeHolds = 0;
+	let idleTimer: ReturnType<(typeof globalThis)['setTimeout']> | null = null;
+	let lastActivityAt = Date.now();
+	let hiddenSince: number | null = isDocumentHidden() ? lastActivityAt : null;
+	let pageHiddenForced = false;
 
 	let nextReqId = 1;
 	let latestSearchReqId = 0;
@@ -136,6 +151,118 @@ export function createOffthreadComputeClient(options: {
 
 	let pendingSearch: PendingSearch | null = null;
 	const pendingMfmBatches = new Map<number, PendingMfmBatch>();
+
+	const hasInFlight = (): boolean => pendingSearch !== null || pendingMfmBatches.size > 0;
+
+	const hasRecyclableState = (): boolean => (
+		(worker !== null && !workerFailed)
+		|| fallbackCustomIndex !== null
+		|| fallbackUnicodeIndex !== null
+	);
+
+	const clearIdleTimer = (): void => {
+		if (idleTimer !== null) {
+			globalThis.clearTimeout(idleTimer);
+			idleTimer = null;
+		}
+	};
+
+	const recycleIdleWorker = (): void => {
+		clearIdleTimer();
+		if (disposed || activeHolds > 0 || hasInFlight()) {
+			return;
+		}
+		if (worker !== null) {
+			const old = worker;
+			worker = null;
+			old.onmessage = null;
+			old.onerror = null;
+			try {
+				old.terminate();
+			} catch {
+			}
+		}
+		workerAttempted = false;
+		workerCustomVersion = -1;
+		workerUnicodeBaseVersion = -1;
+		workerUnicodeExtraVersion = -1;
+		latestCustomCompact = null;
+		latestUnicodeBaseCompact = null;
+		latestUnicodeExtraCompact = null;
+		fallbackCustomIndex = null;
+		fallbackCustomVersion = -1;
+		fallbackUnicodeIndex = null;
+		fallbackUnicodeBaseVersion = -1;
+		fallbackUnicodeExtraVersion = -1;
+	};
+
+	const scheduleIdleRecycle = (): void => {
+		clearIdleTimer();
+		if (disposed || activeHolds > 0 || hasInFlight() || !hasRecyclableState()) {
+			return;
+		}
+		const now = Date.now();
+		const hidden = pageHiddenForced || isDocumentHidden();
+		const fgValid = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0;
+		const bgValid = Number.isFinite(hiddenIdleTimeoutMs) && hiddenIdleTimeoutMs > 0;
+		let deadline: number | null = null;
+		if (hidden) {
+			if (bgValid) {
+				const enteredHiddenAt = hiddenSince ?? now;
+				const bgDeadline = Math.max(lastActivityAt, enteredHiddenAt) + hiddenIdleTimeoutMs;
+				deadline = fgValid ? Math.min(lastActivityAt + idleTimeoutMs, bgDeadline) : bgDeadline;
+			} else if (fgValid) {
+				deadline = lastActivityAt + idleTimeoutMs;
+			}
+		} else if (fgValid) {
+			deadline = lastActivityAt + idleTimeoutMs;
+		}
+		if (deadline === null) {
+			return;
+		}
+		const delayMs = Math.max(0, deadline - now);
+		idleTimer = globalThis.setTimeout(() => {
+			idleTimer = null;
+			recycleIdleWorker();
+		}, delayMs);
+	};
+
+	const touchActivity = (): void => {
+		lastActivityAt = Date.now();
+		if (!pageHiddenForced && !isDocumentHidden()) {
+			hiddenSince = null;
+		} else {
+			hiddenSince ??= lastActivityAt;
+		}
+		scheduleIdleRecycle();
+	};
+
+	const onVisibilityChange = (): void => {
+		if (disposed) return;
+		if (isDocumentHidden()) {
+			hiddenSince ??= Date.now();
+		} else {
+			pageHiddenForced = false;
+			hiddenSince = null;
+		}
+		scheduleIdleRecycle();
+	};
+
+	const onPageHide = (): void => {
+		if (disposed) return;
+		pageHiddenForced = true;
+		hiddenSince ??= Date.now();
+		scheduleIdleRecycle();
+	};
+
+	const canBindDoc = typeof window !== 'undefined' && typeof window.document?.addEventListener === 'function';
+	const canBindWin = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+	if (canBindDoc) {
+		window.document.addEventListener('visibilitychange', onVisibilityChange);
+	}
+	if (canBindWin) {
+		window.addEventListener('pagehide', onPageHide);
+	}
 
 	const getUnicodeBaseVersion = (base: readonly { name: string; char: string }[]): number => {
 		const existing = unicodeBaseVersions.get(base);
@@ -201,6 +328,7 @@ export function createOffthreadComputeClient(options: {
 			}
 			unicodeIndices = searchCompiledUnicodeEmojis(fallbackUnicodeIndex, query, max);
 		}
+		touchActivity();
 		return { customIndices, unicodeIndices };
 	};
 
@@ -209,12 +337,16 @@ export function createOffthreadComputeClient(options: {
 	const degradeToFallback = () => {
 		if (workerFailed) return;
 		workerFailed = true;
+		clearIdleTimer();
 		if (worker) {
+			const old = worker;
+			worker = null;
+			old.onmessage = null;
+			old.onerror = null;
 			try {
-				worker.terminate();
+				old.terminate();
 			} catch {
 			}
-			worker = null;
 		}
 		workerCustomVersion = -1;
 		workerUnicodeBaseVersion = -1;
@@ -225,6 +357,7 @@ export function createOffthreadComputeClient(options: {
 		if (inflightSearch && inflightSearch.reqId === latestSearchReqId) {
 			Promise.resolve().then(() => {
 				inflightSearch.resolve(runFallbackSearch(inflightSearch));
+				if (!hasInFlight()) touchActivity();
 			});
 		} else if (inflightSearch) {
 			inflightSearch.resolve(null);
@@ -237,6 +370,7 @@ export function createOffthreadComputeClient(options: {
 				for (const batch of batches) {
 					batch.resolve(disposed || !batch.allowMainThreadFallback ? [] : parseMfmBatchItems(batch.items));
 				}
+				if (!hasInFlight()) touchActivity();
 			});
 		}
 	};
@@ -300,8 +434,8 @@ export function createOffthreadComputeClient(options: {
 			return null;
 		}
 		worker = created;
-		worker.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
-			if (disposed) return;
+		created.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
+			if (disposed || worker !== created) return;
 			const msg = event.data;
 			if (!msg || typeof msg !== 'object') return;
 			if (msg.type === 'search-result') {
@@ -315,21 +449,31 @@ export function createOffthreadComputeClient(options: {
 						customIndices: msg.customIndices,
 						unicodeIndices: msg.unicodeIndices,
 					});
+					touchActivity();
+				} else if (!hasInFlight()) {
+					scheduleIdleRecycle();
 				}
 			} else if (msg.type === 'parse-mfm-batch-result') {
 				const pending = pendingMfmBatches.get(msg.reqId);
 				if (pending) {
 					pendingMfmBatches.delete(msg.reqId);
 					pending.resolve(msg.results);
+					touchActivity();
+				} else if (!hasInFlight()) {
+					scheduleIdleRecycle();
 				}
 			}
 		};
-		worker.onerror = () => {
+		created.onerror = () => {
+			if (disposed || worker !== created) return;
 			degradeToFallback();
 		};
 		syncCustomIfNeeded(created);
 		if (!workerFailed) {
 			syncUnicodeIfNeeded(created);
+		}
+		if (!workerFailed) {
+			touchActivity();
 		}
 		return workerFailed ? null : worker;
 	};
@@ -360,6 +504,7 @@ export function createOffthreadComputeClient(options: {
 			recordCustomCatalog(version, emojis);
 			if (worker !== null && !workerFailed) {
 				syncCustomIfNeeded(worker);
+				if (!workerFailed) touchActivity();
 			}
 		},
 
@@ -368,12 +513,17 @@ export function createOffthreadComputeClient(options: {
 			recordUnicodeCatalog(unicodeBase, additionalUnicodeIndexes);
 			if (worker !== null && !workerFailed) {
 				syncUnicodeIfNeeded(worker);
+				if (!workerFailed) touchActivity();
 			}
 		},
 
 		ensureWorkerReady() {
 			const active = ensureWorker();
-			return active !== null && !workerFailed;
+			if (active !== null && !workerFailed) {
+				touchActivity();
+				return true;
+			}
+			return false;
 		},
 
 		searchEmojisSync(opts) {
@@ -408,6 +558,7 @@ export function createOffthreadComputeClient(options: {
 					const superseded = pendingSearch;
 					pendingSearch = null;
 					superseded.resolve(null);
+					touchActivity();
 				}
 				latestSearchReqId = ++nextReqId;
 				return Promise.resolve({ customIndices: [], unicodeIndices: [] });
@@ -453,12 +604,14 @@ export function createOffthreadComputeClient(options: {
 				req.resolve = resolve;
 			});
 			pendingSearch = req;
+			clearIdleTimer();
 
 			const activeWorker = ensureWorker();
 			if (!activeWorker) {
 				Promise.resolve().then(() => {
 					if (pendingSearch === req) pendingSearch = null;
 					req.resolve(runFallbackSearch(req));
+					if (!hasInFlight()) scheduleIdleRecycle();
 				});
 				return promise;
 			}
@@ -505,6 +658,7 @@ export function createOffthreadComputeClient(options: {
 			const reqId = ++nextReqId;
 			return new Promise<MfmBatchParseResult[]>((resolve) => {
 				pendingMfmBatches.set(reqId, { items: filtered, allowMainThreadFallback, resolve });
+				clearIdleTimer();
 				postMessageSafe(activeWorker, {
 					type: 'parse-mfm-batch',
 					reqId,
@@ -527,14 +681,42 @@ export function createOffthreadComputeClient(options: {
 			return worker !== null && !workerFailed && !disposed;
 		},
 
+		retainWorker() {
+			if (disposed) {
+				return () => {};
+			}
+			activeHolds += 1;
+			clearIdleTimer();
+			let released = false;
+			return () => {
+				if (released) return;
+				released = true;
+				activeHolds = Math.max(0, activeHolds - 1);
+				if (!disposed && activeHolds === 0) {
+					touchActivity();
+				}
+			};
+		},
+
 		dispose() {
 			disposed = true;
+			activeHolds = 0;
+			clearIdleTimer();
+			if (canBindDoc) {
+				window.document.removeEventListener('visibilitychange', onVisibilityChange);
+			}
+			if (canBindWin) {
+				window.removeEventListener('pagehide', onPageHide);
+			}
 			if (worker) {
+				const old = worker;
+				worker = null;
+				old.onmessage = null;
+				old.onerror = null;
 				try {
-					worker.terminate();
+					old.terminate();
 				} catch {
 				}
-				worker = null;
 			}
 			if (pendingSearch) {
 				const active = pendingSearch;

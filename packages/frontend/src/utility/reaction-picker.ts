@@ -23,6 +23,7 @@ class ReactionPicker {
 	private disposePopup: (() => void) | null = null;
 	private idleDisposeTimer: number | undefined;
 	private popupGeneration = 0;
+	private activeSessionToken: number | null = null;
 	private onChosen?: (reaction: string) => void;
 	private onClosed?: () => void;
 
@@ -76,11 +77,13 @@ class ReactionPicker {
 		}
 
 		const onPreviousClosed = this.onClosed;
+		const prevToken = this.activeSessionToken;
 		const wasShowing = this.showing.value;
+		this.activeSessionToken = null;
 		if (wasShowing || onPreviousClosed) {
-			notifyClassicPickerClosed({ superseded: true });
+			notifyClassicPickerClosed({ superseded: true, sessionToken: prevToken ?? undefined });
 		}
-		notifyClassicPickerOpened();
+		this.activeSessionToken = notifyClassicPickerOpened();
 		this.clearIdleDisposeTimer();
 		this.anchorElement.value = anchorElement;
 		this.targetNote.value = targetNote;
@@ -120,10 +123,12 @@ class ReactionPicker {
 				if (generation !== this.popupGeneration) return;
 				if (this.showing.value) return;
 				const callback = this.onClosed;
+				const sessionToken = this.activeSessionToken;
 				this.onClosed = undefined;
+				this.activeSessionToken = null;
 				this.anchorElement.value = null;
 				this.targetNote.value = null;
-				notifyClassicPickerClosed({ superseded: false });
+				notifyClassicPickerClosed({ superseded: false, sessionToken: sessionToken ?? undefined });
 				this.scheduleIdleDispose();
 				callback?.();
 			},
@@ -141,8 +146,13 @@ class ReactionPicker {
 		this.targetNote.value = null;
 		this.showing.value = false;
 		this.registered = false;
+		const sessionToken = this.activeSessionToken;
+		this.activeSessionToken = null;
 		this.onChosen = undefined;
 		this.onClosed = undefined;
+		if (sessionToken !== null) {
+			notifyClassicPickerClosed({ superseded: false, sessionToken });
+		}
 		dispose?.();
 	}
 }

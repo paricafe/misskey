@@ -94,8 +94,10 @@ class PakkiPickerSessionManager {
 	}
 
 	public resetForTest(): void {
+		const prev = this.activeSession;
 		this.activeSession = null;
 		this.pendingShowId = 0;
+		prev?.closeSuperseded();
 	}
 }
 

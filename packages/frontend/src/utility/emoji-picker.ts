@@ -145,9 +145,13 @@ class EmojiPicker {
 		this.anchorElement.value = null;
 		this.showing.value = false;
 		this.registered = false;
+		const sessionToken = this.activeSessionToken;
 		this.activeSessionToken = null;
 		this.onChosen = undefined;
 		this.onClosed = undefined;
+		if (sessionToken !== null) {
+			notifyClassicPickerClosed({ superseded: false, sessionToken });
+		}
 		dispose?.();
 	}
 }
