@@ -82,9 +82,13 @@ function getJobInfo(job: Bull.Job | undefined, increment = false): string {
 	return `id=${job.id} attempts=${currentAttempts}/${maxAttempts} age=${formated}`;
 }
 
+function isUnrecoverableQueueError(err: Error): boolean {
+	return err instanceof Bull.UnrecoverableError || err.name === 'UnrecoverableError';
+}
+
 function renderError(e?: Error) {
 	if (!e) return '?';
-	if (e instanceof Bull.UnrecoverableError || e.name === 'AbortError') return `${e.name}: ${e.message}`;
+	if (isUnrecoverableQueueError(e) || e.name === 'AbortError') return `${e.name}: ${e.message}`;
 	return { stack: e.stack, message: e.message, name: e.name };
 }
 
@@ -314,21 +318,22 @@ export class QueueProcessorService implements OnApplicationShutdown {
 				prefix,
 				() => opts.processor(job),
 				err => {
-					if (err instanceof Bull.UnrecoverableError && intentionalSkip.test(err.message)) {
+					if (isUnrecoverableQueueError(err) && (err.message.startsWith('skip:') || intentionalSkip.test(err.message))) {
 						metrics?.count(`queue.${queueName}.skipped`);
-						const infoFn = logger.info ?? logger.debug ?? logger.warn;
-						if (typeof infoFn === 'function') {
-							infoFn.call(
-								logger,
-								opts.httpStyleLog
-									? `skipped(${err.message}) ${getJobInfo(job)} to=${job.data.to}`
-									: `skipped(${err.message}) id=${job.id}`,
-							);
+						const skipMessage = opts.httpStyleLog
+							? `skipped(${err.message}) ${getJobInfo(job)} to=${job.data.to}`
+							: `skipped(${err.message}) id=${job.id}`;
+						if (typeof logger.debug === 'function') {
+							logger.debug(skipMessage);
+						} else if (typeof logger.info === 'function') {
+							logger.info(skipMessage);
+						} else if (typeof logger.warn === 'function') {
+							logger.warn(skipMessage);
 						}
 						return;
 					}
 					const maxAttempts = typeof job.opts?.attempts === 'number' && job.opts.attempts > 0 ? job.opts.attempts : 1;
-					const hasRetriesRemaining = !(err instanceof Bull.UnrecoverableError)
+					const hasRetriesRemaining = !isUnrecoverableQueueError(err)
 						&& maxAttempts > 1
 						&& (typeof job.attemptsMade === 'number' ? job.attemptsMade + 1 < maxAttempts : false);
 					metrics?.count(`queue.${queueName}.${hasRetriesRemaining ? 'retry' : 'failed'}`);

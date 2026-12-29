@@ -5,7 +5,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import * as Bull from 'bullmq';
-import { Not } from 'typeorm';
+import { EntityNotFoundError, Not } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { InstancesRepository, MiMeta } from '@/models/_.js';
 import type Logger from '@/logger.js';
@@ -18,6 +18,12 @@ import { UtilityService } from '@/core/UtilityService.js';
 import { bindThis } from '@/decorators.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
 import type { DeliverJobData } from '../types.js';
+
+function isMissingLocalSenderKeyError(err: unknown): boolean {
+	if (err instanceof EntityNotFoundError) return true;
+	if (!(err instanceof Error)) return false;
+	return err.name === 'EntityNotFoundError' || /^Channel .+ has no privateKeyPem$/.test(err.message);
+}
 
 @Injectable()
 export class DeliverProcessorService {
@@ -92,6 +98,10 @@ export class DeliverProcessorService {
 
 			return 'Success';
 		} catch (res) {
+			if (isMissingLocalSenderKeyError(res)) {
+				throw new Bull.UnrecoverableError(`skip: missing actor keypair for ${job.data.user.id}`);
+			}
+
 			this.apRequestChart.deliverFail();
 			this.federationChart.deliverd(host, false);
 

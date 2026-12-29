@@ -4,8 +4,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
+<span v-if="urlForDisplay == null" :class="$style.root">{{ props.url }}</span>
 <component
-	:is="self ? 'MkA' : 'a'" ref="el" :class="$style.root" class="_link" :[attr]="maybeRelativeUrl" :rel="rel ?? 'nofollow noopener'" :target="target"
+	:is="self ? 'MkA' : 'a'"
+	v-else
+	ref="el" :class="$style.root" class="_link" :[attr]="maybeRelativeUrl" :rel="rel ?? 'nofollow noopener'" :target="target"
 	:behavior="props.navigationBehavior"
 	@contextmenu.stop="() => {}"
 	@click.stop
@@ -45,8 +48,14 @@ const props = withDefaults(defineProps<{
 });
 
 const maybeRelativeUrl = computed(() => maybeMakeRelative(props.url, local));
-const self = computed(() => maybeRelativeUrl.value !== props.url);
-const urlForDisplay = computed(() => parseUrlForDisplay(props.url));
+const self = computed(() => maybeRelativeUrl.value !== '' && maybeRelativeUrl.value !== props.url);
+const urlForDisplay = computed(() => {
+	try {
+		return parseUrlForDisplay(props.url);
+	} catch {
+		return null;
+	}
+});
 const attr = computed(() => self.value ? 'to' : 'href');
 const target = computed(() => self.value ? null : '_blank');
 
@@ -60,6 +69,7 @@ if (props.showUrlPreview && isEnabledUrlPreview.value) {
 	});
 
 	useTooltip(el, (showing) => {
+		if (urlForDisplay.value == null) return;
 		previewShowing = showing;
 		const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkUrlPreviewPopup.vue')), {
 			showing,

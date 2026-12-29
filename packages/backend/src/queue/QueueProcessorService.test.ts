@@ -153,4 +153,57 @@ describe('federation queue telemetry', () => {
 		expect(metrics.recordTiming.mock.calls.map(([key]) => key)).toEqual(['queue.inbox.wait_ms', 'queue.inbox.run_ms', 'queue.inbox.run_ms', 'queue.inbox.run_ms']);
 		expect(metrics.recordTiming.mock.calls[0][1]).toBeGreaterThanOrEqual(500);
 	});
+
+	test('downgrades name-matched skip UnrecoverableError to debug and keeps non-skip UnrecoverableError at error', async () => {
+		const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn(), createSubLogger: vi.fn() };
+		logger.createSubLogger.mockReturnValue(logger);
+		const captureMessage = vi.fn();
+		const telemetry = { startSpan: (_name: string, run: () => unknown) => run(), captureMessage };
+		const metrics = { count: vi.fn(), recordTiming: vi.fn() };
+		const nameMatchedSkipErr = Object.assign(
+			new Error('skip: http-signature verification failed and no LD-Signature'),
+			{ name: 'UnrecoverableError' },
+		);
+		const nonSkipInstanceErr = new Bull.UnrecoverableError('invalid payload');
+		const nonSkipNameErr = Object.assign(new Error('410 Gone'), { name: 'UnrecoverableError' });
+		const processor = {
+			process: vi.fn()
+				.mockRejectedValueOnce(nameMatchedSkipErr)
+				.mockRejectedValueOnce(nonSkipInstanceErr)
+				.mockRejectedValueOnce(nonSkipNameErr),
+		};
+		const dependencies = [
+			{ redisForJobQueue: {} }, { logger }, telemetry,
+			...Array.from({ length: QueueProcessorService.length - 4 }, () => processor),
+			metrics,
+		] as unknown as ConstructorParameters<typeof QueueProcessorService>;
+		new QueueProcessorService(...dependencies);
+
+		const run = workers.get(QUEUE.INBOX);
+		assert.isDefined(run);
+
+		await expect(run({
+			id: 'j-skip-name', timestamp: Date.now(), attemptsMade: 0, opts: { attempts: 8 }, data: {},
+		})).rejects.toBe(nameMatchedSkipErr);
+		expect(logger.debug).toHaveBeenCalledTimes(1);
+		expect(logger.error).not.toHaveBeenCalled();
+		expect(captureMessage).not.toHaveBeenCalled();
+
+		await expect(run({
+			id: 'j-hard-fail-1', timestamp: Date.now(), attemptsMade: 0, opts: { attempts: 8 }, data: {},
+		})).rejects.toBe(nonSkipInstanceErr);
+		expect(logger.error).toHaveBeenCalledTimes(1);
+		expect(captureMessage).toHaveBeenCalledTimes(1);
+
+		await expect(run({
+			id: 'j-hard-fail-2', timestamp: Date.now(), attemptsMade: 0, opts: { attempts: 8 }, data: {},
+		})).rejects.toBe(nonSkipNameErr);
+		expect(logger.error).toHaveBeenCalledTimes(2);
+		expect(captureMessage).toHaveBeenCalledTimes(2);
+		expect(metrics.count.mock.calls).toEqual([
+			['queue.inbox.skipped'],
+			['queue.inbox.failed'],
+			['queue.inbox.failed'],
+		]);
+	});
 });

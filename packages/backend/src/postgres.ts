@@ -44,11 +44,24 @@ const isDev = process.env.NODE_ENV !== 'production';
 const isTest = process.env.NODE_ENV === 'test';
 const connOpts = (c: Config['db']) => ({ host: c.host, port: c.port, username: c.user, password: c.pass, database: c.db });
 
+export const DEFAULT_POSTGRES_POOL_MAX = 25;
+export const DEFAULT_POSTGRES_CONNECTION_TIMEOUT_MS = 10_000;
+export const DEFAULT_POSTGRES_STATEMENT_TIMEOUT_MS = 10_000;
+
+export function buildPostgresExtraOptions(extra?: Record<string, unknown>): Record<string, unknown> {
+	return {
+		...extra,
+		max: extra?.max ?? DEFAULT_POSTGRES_POOL_MAX,
+		connectionTimeoutMillis: extra?.connectionTimeoutMillis ?? DEFAULT_POSTGRES_CONNECTION_TIMEOUT_MS,
+		statement_timeout: extra?.statement_timeout ?? DEFAULT_POSTGRES_STATEMENT_TIMEOUT_MS,
+	};
+}
+
 export function createPostgresDataSource(config: Config) {
 	return new DataSource({
 		type: 'postgres',
 		...connOpts(config.db),
-		extra: { statement_timeout: 1000 * 10, ...config.db.extra },
+		extra: buildPostgresExtraOptions(config.db.extra),
 		invalidWhereValuesBehavior: { null: 'ignore', undefined: 'ignore' },
 		...(config.dbReplications ? { replication: { master: connOpts(config.db), slaves: config.dbSlaves!.map(connOpts) } } : {}),
 		synchronize: isTest,

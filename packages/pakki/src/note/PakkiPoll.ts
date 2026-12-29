@@ -4,16 +4,18 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { extractApiErrorStatusAndCode } from '@@/js/network.js';
 import { pakkiApi } from '../core/api-client.js';
 import {
 	getPakkiPollResetEpoch,
+	ingestPakkiNotes,
 	recordPakkiLocalPollVote,
 	resolvePakkiPollChoices,
 } from '../core/entity-store.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { usePakkiLowresTime } from '../mfm/mfm-context.js';
-import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
+import { pakkiConfirm, pakkiToast } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
 import { usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-poll.module.scss';
@@ -33,6 +35,16 @@ export type PakkiPollProps = {
 	author?: Misskey.entities.UserLite;
 	onVote?: (choiceId: number) => Promise<void> | void;
 };
+
+const ALREADY_VOTED_ERROR_ID = '0963fc77-efac-419b-9424-b391608dc6d8';
+
+function isAlreadyVotedError(err: unknown): boolean {
+	if (err && typeof err === 'object') {
+		const rec = err as { id?: unknown; info?: { id?: unknown } };
+		if (rec.id === ALREADY_VOTED_ERROR_ID || rec.info?.id === ALREADY_VOTED_ERROR_ID) return true;
+	}
+	return extractApiErrorStatusAndCode(err).errorCode === 'ALREADY_VOTED';
+}
 
 export function PakkiPoll({
 	noteId,
@@ -138,16 +150,37 @@ export function PakkiPoll({
 			return;
 		}
 
-		if (onVote) {
-			await onVote(id);
-		} else if (noteCtx?.onVotePoll) {
-			await noteCtx.onVotePoll(noteId, id);
-		} else {
-			await pakkiApi('notes/polls/vote', {
-				noteId,
-				choice: id,
-				choiceText: selectedText,
-			});
+		try {
+			if (onVote) {
+				await onVote(id);
+			} else if (noteCtx?.onVotePoll) {
+				await noteCtx.onVotePoll(noteId, id);
+			} else {
+				await pakkiApi('notes/polls/vote', {
+					noteId,
+					choice: id,
+					choiceText: selectedText,
+				});
+			}
+		} catch (err) {
+			if (!isAlreadyVotedError(err)) throw err;
+			pakkiToast(pakkiI18n.ts._poll.voted);
+			setShowResult(true);
+			if (noteId && !mock) {
+				const fresh = await pakkiApi<Misskey.entities.Note>('notes/show', { noteId }, undefined, undefined, { silent: true }).catch(() => null);
+				if (voteEpoch !== undefined && getPakkiPollResetEpoch(noteId) !== voteEpoch) {
+					return;
+				}
+				if (fresh?.poll) {
+					ingestPakkiNotes([fresh]);
+					setLocalChoices(fresh.poll.choices.map((item) => ({ ...item })));
+					return;
+				}
+			}
+			if (!multiple) {
+				setLocalChoices((prev) => prev.map((item, idx) => (idx === id ? { ...item, isVoted: true } : item)));
+			}
+			return;
 		}
 
 		if (voteEpoch !== undefined && getPakkiPollResetEpoch(noteId) !== voteEpoch) {

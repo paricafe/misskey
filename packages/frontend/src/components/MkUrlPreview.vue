@@ -68,9 +68,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<p v-else-if="summalyResult?.description" :class="$style.text" :title="summalyResult.description">{{ summalyResult.description.length > 85 ? summalyResult.description.slice(0, 85) + '…' : summalyResult.description }}</p>
 			<footer :class="$style.footer">
 				<img v-if="summalyResult?.icon && isPanelActive" :class="$style.siteIcon" :src="summalyResult.icon" loading="lazy" decoding="async"/>
-				<p v-if="unknownUrl" :class="$style.siteName">{{ requestUrl.host }}</p>
+				<p v-if="unknownUrl" :class="$style.siteName">{{ requestUrl?.host ?? props.url }}</p>
 				<p v-else-if="fetching" :class="$style.siteName"><MkEllipsis/></p>
-				<p v-else :class="$style.siteName" :title="summalyResult?.sitename ?? requestUrl.host">{{ summalyResult?.sitename ?? requestUrl.host }}</p>
+				<p v-else :class="$style.siteName" :title="summalyResult?.sitename ?? requestUrl?.host ?? props.url">{{ summalyResult?.sitename ?? requestUrl?.host ?? props.url }}</p>
 			</footer>
 		</article>
 	</component>
@@ -102,7 +102,7 @@ import { computed, defineAsyncComponent, inject, onActivated, onDeactivated, onU
 import * as Misskey from 'misskey-js';
 import { url as local } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
-import { maybeMakeRelative } from '@@/js/url.js';
+import { maybeMakeRelative, tryParseUrl } from '@@/js/url.js';
 import { fetchWithTimeout, isTransientProxyStatus } from '@@/js/network.js';
 import MkNoteSimple from './MkNoteSimple.vue';
 import type { SummalyResult } from '@misskey-dev/summaly';
@@ -138,7 +138,7 @@ const MOBILE_THRESHOLD = 500;
 const isMobile = ref(deviceKind === 'smartphone' || window.innerWidth <= MOBILE_THRESHOLD);
 
 const maybeRelativeUrl = maybeMakeRelative(props.url, local);
-const self = maybeRelativeUrl !== props.url;
+const self = maybeRelativeUrl !== '' && maybeRelativeUrl !== props.url;
 const attr = self ? 'to' : 'href';
 const target = self ? null : '_blank';
 const fetching = ref(true);
@@ -172,26 +172,30 @@ onDeactivated(() => {
 	playerEnabled.value = false;
 });
 
-const requestUrl = new URL(props.url, window.location.href);
-if (!['http:', 'https:'].includes(requestUrl.protocol)) throw new Error('invalid url');
+const parsedRequestUrl = tryParseUrl(props.url, window.location.href);
+const requestUrl = parsedRequestUrl && ['http:', 'https:'].includes(parsedRequestUrl.protocol) ? parsedRequestUrl : null;
+if (requestUrl == null) {
+	unknownUrl.value = true;
+	fetching.value = false;
+} else {
+	if (requestUrl.hostname === 'twitter.com' || requestUrl.hostname === 'mobile.twitter.com' || requestUrl.hostname === 'x.com' || requestUrl.hostname === 'mobile.x.com') {
+		const m = requestUrl.pathname.match(/^\/.+\/status(?:es)?\/(\d+)/);
+		if (m) tweetId.value = m[1];
+	}
 
-if (requestUrl.hostname === 'twitter.com' || requestUrl.hostname === 'mobile.twitter.com' || requestUrl.hostname === 'x.com' || requestUrl.hostname === 'mobile.x.com') {
-	const m = requestUrl.pathname.match(/^\/.+\/status(?:es)?\/(\d+)/);
-	if (m) tweetId.value = m[1];
+	if (requestUrl.hostname === 'music.youtube.com' && requestUrl.pathname.match('^/(?:watch|channel)')) {
+		requestUrl.hostname = 'www.youtube.com';
+	}
+
+	requestUrl.hash = '';
 }
 
-if (requestUrl.hostname === 'music.youtube.com' && requestUrl.pathname.match('^/(?:watch|channel)')) {
-	requestUrl.hostname = 'www.youtube.com';
-}
-
-requestUrl.hash = '';
-
-const cacheKey = `${requestUrl.href}\0${versatileLang}`;
+const cacheKey = requestUrl ? `${requestUrl.href}\0${versatileLang}` : '';
 
 let fetchStarted = false;
 
 function startFetch() {
-	if (fetchStarted) return;
+	if (fetchStarted || requestUrl == null) return;
 	fetchStarted = true;
 	fetchUrlPreviewCached(cacheKey, () => fetchWithTimeout(
 		`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`,
@@ -251,12 +255,8 @@ watch(
 
 const canExpandApNote = computed(() => {
 	const apUrl = summalyResult.value?.activityPub;
-	if ($i == null || apUrl == null) return false;
-	try {
-		return new URL(apUrl).host === requestUrl.host;
-	} catch {
-		return false;
-	}
+	if ($i == null || apUrl == null || requestUrl == null) return false;
+	return tryParseUrl(apUrl)?.host === requestUrl.host;
 });
 
 async function expandApNote() {

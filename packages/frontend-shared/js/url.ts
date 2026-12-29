@@ -32,6 +32,41 @@ export function tryParseUrl(url: string | URL, base?: string | URL): URL | null 
 	}
 }
 
+export type SafeLinkTarget =
+	| { kind: 'internal'; path: string }
+	| { kind: 'external'; href: string }
+	| { kind: 'invalid' };
+
+export function resolveSafeLinkTarget(rawTo: string, baseUrl: string): SafeLinkTarget {
+	if (typeof rawTo !== 'string') return { kind: 'invalid' };
+	const trimmed = rawTo.trim();
+	if (trimmed === '' || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+		return { kind: 'invalid' };
+	}
+	if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+		return tryParseUrl(trimmed, 'https://localhost') ? { kind: 'internal', path: trimmed } : { kind: 'invalid' };
+	}
+	if (trimmed.startsWith('#') || trimmed.startsWith('?')) {
+		return tryParseUrl(trimmed, 'https://localhost/') ? { kind: 'internal', path: trimmed } : { kind: 'invalid' };
+	}
+	const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
+	if (schemeMatch) {
+		const scheme = schemeMatch[1].toLowerCase();
+		if (scheme !== 'http' && scheme !== 'https') {
+			return { kind: 'invalid' };
+		}
+	}
+	const parsed = tryParseUrl(trimmed);
+	if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+		return { kind: 'invalid' };
+	}
+	const baseObj = tryParseUrl(baseUrl);
+	if (baseObj && parsed.origin === baseObj.origin) {
+		return { kind: 'internal', path: (parsed.pathname || '/') + parsed.search + parsed.hash };
+	}
+	return { kind: 'external', href: parsed.href };
+}
+
 export function maybeMakeRelative(urlStr: string, baseStr: string): string {
 	try {
 		const baseObj = new URL(baseStr);

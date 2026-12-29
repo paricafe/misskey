@@ -191,4 +191,39 @@ describe('SearchService sqlPgroonga adaptive probe and NoteFilterContext', () =>
 		expect(res.map(n => n.id)).toEqual(idsDesc.slice(0, 5));
 		expect(candidateSqlCalls.length).toBeGreaterThan(2);
 	});
+
+	test('short-circuits blank queries and hidden visitor UGC without touching SQL', async () => {
+		const { service, candidateSqlCalls, hydrationCalls } = createPgroongaHarness([]);
+		expect(await service.searchNote('   ', null, {}, { limit: 10 })).toEqual([]);
+		expect(candidateSqlCalls).toHaveLength(0);
+		expect(hydrationCalls).toHaveLength(0);
+
+		const idService = new IdService({ id: 'aid' } as never);
+		const hiddenMeta = { blockedHosts: [], ugcVisibilityForVisitor: 'none' };
+		const hiddenService = new SearchService(
+			{ fulltextSearch: { provider: 'sqlPgroonga' } } as never,
+			null,
+			{ manager: { createQueryBuilder: vi.fn() }, createQueryBuilder: vi.fn() } as never,
+			{} as never,
+			new QueryService({} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, hiddenMeta as never, idService),
+			idService,
+			{ getLogger: () => ({ info: vi.fn() }) } as never,
+			hiddenMeta as never,
+		);
+		expect(await hiddenService.searchNote('hello', null, {}, { limit: 10 })).toEqual([]);
+	});
+
+	test('pushes visitor local-only predicate and excludeDirectMessages into the PGroonga CTE', async () => {
+		const idService = new IdService({ id: 'aid' } as never);
+		const localMeta = { blockedHosts: [], ugcVisibilityForVisitor: 'local' };
+		const { service, candidateSqlCalls } = createPgroongaHarness([]);
+		(service as unknown as { meta: typeof localMeta }).meta = localMeta;
+
+		await service.searchNote('hello', null, { excludeDirectMessages: true }, { limit: 10 });
+
+		expect(candidateSqlCalls.length).toBeGreaterThan(0);
+		const cteSql = candidateSqlCalls[0]!.sql;
+		expect(cteSql).toMatch(/(?:"note"|note)\.(?:"userHost"|userHost)\s+IS\s+NULL/i);
+		expect(cteSql).toMatch(/(?:"note"|note)\.(?:"visibility"|visibility)\s*!=/i);
+	});
 });

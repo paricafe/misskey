@@ -138,6 +138,8 @@ export class SearchService {
 
 	@bindThis
 	public async searchNote(q: string, me: MiUser | null, opts: SearchOpts, pagination: SearchPagination): Promise<MiNote[]> {
+		if (q.trim() === '') return [];
+		if (me == null && this.meta.ugcVisibilityForVisitor === 'none') return [];
 		switch (this.provider) {
 			case 'sqlLike':
 			case 'sqlPgroonga': return this.searchNoteByLike(q, me, opts, pagination);
@@ -157,6 +159,10 @@ export class SearchService {
 		}
 		if (opts.rangeStartAt != null) query.andWhere('note.id > :rangeStartAt', { rangeStartAt: this.idService.gen(opts.rangeStartAt - 1) });
 		if (opts.rangeEndAt != null) query.andWhere('note.id < :rangeEndAt', { rangeEndAt: this.idService.gen(opts.rangeEndAt + 1) });
+		if (opts.excludeDirectMessages) excludeDirectMessages(query);
+		if (me == null && this.meta.ugcVisibilityForVisitor === 'local') {
+			query.andWhere('note.userHost IS NULL');
+		}
 
 		let matches: SelectQueryBuilder<MiNote> | undefined;
 		if (this.provider === 'sqlPgroonga') {
@@ -172,7 +178,6 @@ export class SearchService {
 
 		this.joinNoteRelations(query);
 		this.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext?.followingUserIds });
-		if (opts.excludeDirectMessages) excludeDirectMessages(query);
 		if (me == null) this.queryService.generateUgcVisibilityQueryForVisitor(query);
 		this.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
 
@@ -273,9 +278,10 @@ export class SearchService {
 			if (this.meta.ugcVisibilityForVisitor === 'local') qs.push({ op: 'is null', k: 'userHost' });
 		}
 
+		const ascending = Boolean(pagination.sinceId && !pagination.untilId);
 		const [res, [muting, blocking]] = await Promise.all([
 			this.meilisearchNoteIndex.search(q, {
-				sort: ['createdAt:desc'], matchingStrategy: 'all', attributesToRetrieve: ['id', 'createdAt'],
+				sort: [ascending ? 'createdAt:asc' : 'createdAt:desc'], matchingStrategy: 'all', attributesToRetrieve: ['id'],
 				filter: compileQuery({ op: 'and', qs }), limit: pagination.limit,
 			}),
 			me
@@ -294,6 +300,6 @@ export class SearchService {
 
 		return (await query.getMany())
 			.filter(note => !me || (!isUserRelated(note, blocking) && !isUserRelated(note, muting)))
-			.sort((a, b) => a.id > b.id ? -1 : 1);
+			.sort((a, b) => (a.id > b.id ? 1 : a.id < b.id ? -1 : 0) * (ascending ? 1 : -1));
 	}
 }

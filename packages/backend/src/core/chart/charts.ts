@@ -214,6 +214,13 @@ export class NotesChart extends Chart<typeof notesSchema> {
 	}
 
 	protected async tickMajor(): Promise<Partial<KVs<typeof notesSchema>>> {
+		if (typeof this.notesRepository.createQueryBuilder === 'function') {
+			const row = await this.notesRepository.createQueryBuilder('note')
+				.select('COUNT(*) FILTER (WHERE note.userHost IS NULL)', 'local')
+				.addSelect('COUNT(*) FILTER (WHERE note.userHost IS NOT NULL)', 'remote')
+				.getRawOne<{ local?: string | number; remote?: string | number }>();
+			return { 'local.total': Number(row?.local ?? 0), 'remote.total': Number(row?.remote ?? 0) };
+		}
 		const [localCount, remoteCount] = await Promise.all([this.notesRepository.countBy({ userHost: IsNull() }), this.notesRepository.countBy({ userHost: Not(IsNull()) })]);
 		return { 'local.total': localCount, 'remote.total': remoteCount };
 	}
@@ -328,6 +335,13 @@ export class UsersChart extends Chart<typeof usersSchema> {
 	}
 
 	protected async tickMajor(): Promise<Partial<KVs<typeof usersSchema>>> {
+		if (typeof this.usersRepository.createQueryBuilder === 'function') {
+			const row = await this.usersRepository.createQueryBuilder('user')
+				.select('COUNT(*) FILTER (WHERE user.host IS NULL)', 'local')
+				.addSelect('COUNT(*) FILTER (WHERE user.host IS NOT NULL)', 'remote')
+				.getRawOne<{ local?: string | number; remote?: string | number }>();
+			return { 'local.total': Number(row?.local ?? 0), 'remote.total': Number(row?.remote ?? 0) };
+		}
 		const [localCount, remoteCount] = await Promise.all([this.usersRepository.countBy({ host: IsNull() }), this.usersRepository.countBy({ host: Not(IsNull()) })]);
 		return { 'local.total': localCount, 'remote.total': remoteCount };
 	}

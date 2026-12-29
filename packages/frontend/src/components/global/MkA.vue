@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <a
 	ref="el"
-	:href="to"
+	:href="href"
 	:class="active ? activeClass : null"
 	@pointerenter="onPrefetchHover"
 	@pointerleave="onPrefetchLeave"
@@ -25,6 +25,7 @@ export type MkABehavior = 'window' | 'browser' | null;
 <script lang="ts" setup>
 import { computed, inject, onBeforeUnmount, useTemplateRef, watch } from 'vue';
 import { url } from '@@/js/config.js';
+import { resolveSafeLinkTarget } from '@@/js/url.js';
 import * as os from '@/os.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { cancelResolvedRouteHover, prefetchResolvedRoute, prefetchResolvedRouteOnHover } from '@/utility/route-warmup.js';
@@ -50,9 +51,18 @@ defineExpose({ $el: el });
 
 const router = useRouter();
 
+const target = computed(() => resolveSafeLinkTarget(props.to, url));
+const href = computed(() => {
+	const t = target.value;
+	if (t.kind === 'internal') return t.path;
+	if (t.kind === 'external') return t.href;
+	return undefined;
+});
+const internalPath = computed(() => (target.value.kind === 'internal' ? target.value.path : null));
+
 const active = computed(() => {
-	if (props.activeClass == null) return false;
-	const resolved = router.resolve(props.to);
+	if (props.activeClass == null || internalPath.value == null) return false;
+	const resolved = router.resolve(internalPath.value);
 	if (resolved == null) return false;
 	if (resolved.route.path === router.currentRoute.value.path) return true;
 	if (resolved.route.name == null) return false;
@@ -61,82 +71,118 @@ const active = computed(() => {
 });
 
 function onContextmenu(ev: PointerEvent) {
+	const t = target.value;
+	if (t.kind === 'invalid') return;
 	const selection = window.getSelection();
 	if (selection && selection.toString() !== '') return;
+	if (t.kind === 'external') {
+		os.contextMenu([{
+			type: 'label',
+			text: t.href,
+		}, {
+			icon: 'ti ti-external-link',
+			text: i18n.ts.openInNewTab,
+			action: () => {
+				window.open(t.href, '_blank', 'noopener');
+			},
+		}, {
+			icon: 'ti ti-link',
+			text: i18n.ts.copyLink,
+			action: () => {
+				copyToClipboard(t.href);
+			},
+		}], ev);
+		return;
+	}
 	os.contextMenu([{
 		type: 'label',
-		text: props.to,
+		text: t.path,
 	}, {
 		icon: 'ti ti-app-window',
 		text: i18n.ts.openInWindow,
 		action: () => {
-			os.pageWindow(props.to);
+			os.pageWindow(t.path);
 		},
 	}, {
 		icon: 'ti ti-player-eject',
 		text: i18n.ts.showInPage,
 		action: () => {
-			router.pushByPath(props.to, 'forcePage');
+			router.pushByPath(t.path, 'forcePage');
 		},
 	}, { type: 'divider' }, {
 		icon: 'ti ti-external-link',
 		text: i18n.ts.openInNewTab,
 		action: () => {
-			window.open(props.to, '_blank', 'noopener');
+			window.open(t.path, '_blank', 'noopener');
 		},
 	}, {
 		icon: 'ti ti-link',
 		text: i18n.ts.copyLink,
 		action: () => {
-			copyToClipboard(`${url}${props.to}`);
+			copyToClipboard(`${url}${t.path}`);
 		},
 	}], ev);
 }
 
 function openWindow() {
-	os.pageWindow(props.to);
+	if (internalPath.value == null) return;
+	os.pageWindow(internalPath.value);
 }
 
 function onPrefetchHover(ev: PointerEvent) {
 	if (ev.pointerType && ev.pointerType !== 'mouse') return;
-	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
-	prefetchResolvedRouteOnHover(router.resolve(props.to), props.to);
+	const p = internalPath.value;
+	if (behavior.value === 'browser' || p == null || !p.startsWith('/')) return;
+	prefetchResolvedRouteOnHover(router.resolve(p), p);
 }
 
 function onPrefetchLeave() {
-	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
-	cancelResolvedRouteHover(props.to);
+	const p = internalPath.value;
+	if (behavior.value === 'browser' || p == null || !p.startsWith('/')) return;
+	cancelResolvedRouteHover(p);
 }
 
 function onPrefetchPress(ev: PointerEvent) {
 	if (ev.pointerType && ev.pointerType !== 'mouse') return;
 	if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-	if (behavior.value === 'browser' || !props.to.startsWith('/')) return;
-	prefetchResolvedRoute(router.resolve(props.to), props.to);
+	const p = internalPath.value;
+	if (behavior.value === 'browser' || p == null || !p.startsWith('/')) return;
+	prefetchResolvedRoute(router.resolve(p), p);
 }
 
-watch(() => props.to, (_next, prev) => {
+watch(() => internalPath.value, (_next, prev) => {
 	if (prev && prev.startsWith('/')) {
 		cancelResolvedRouteHover(prev);
 	}
 });
 
 onBeforeUnmount(() => {
-	if (behavior.value !== 'browser' && props.to.startsWith('/')) {
-		cancelResolvedRouteHover(props.to);
+	const p = internalPath.value;
+	if (behavior.value !== 'browser' && p && p.startsWith('/')) {
+		cancelResolvedRouteHover(p);
 	}
 });
 
 function nav(ev: PointerEvent) {
+	const t = target.value;
+	if (t.kind === 'invalid') {
+		ev.preventDefault();
+		return;
+	}
 	if (ev.metaKey || ev.altKey || ev.ctrlKey) return;
 
 	ev.preventDefault();
 
+	if (t.kind === 'external') {
+		window.open(t.href, '_blank', 'noopener');
+		return;
+	}
+
 	if (behavior.value === 'browser') {
 		if (isWindow) {
-			window.open(props.to, '_blank', 'noopener');
+			window.open(t.path, '_blank', 'noopener');
 		} else {
-			window.location.href = props.to;
+			window.location.href = t.path;
 		}
 		return;
 	}
@@ -149,6 +195,6 @@ function nav(ev: PointerEvent) {
 		return openWindow();
 	}
 
-	router.pushByPath(props.to, ev.ctrlKey ? 'forcePage' : null);
+	router.pushByPath(t.path, ev.ctrlKey ? 'forcePage' : null);
 }
 </script>

@@ -35,6 +35,8 @@ import { sum } from '@/utility/array.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import * as os from '@/os.js';
 import { $i } from '@/i.js';
+import { extractApiErrorStatusAndCode } from '@@/js/network.js';
+import { globalEvents } from '@/events.js';
 import { noteEvents } from '@/composables/use-note-capture.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
@@ -94,6 +96,16 @@ const pleaseLoginContext = computed<OpenOnRemoteOptions>(() => ({
 	url: `https://${host}/notes/${props.noteId}`,
 }));
 
+const ALREADY_VOTED_ERROR_ID = '0963fc77-efac-419b-9424-b391608dc6d8';
+
+function isAlreadyVotedError(err: unknown): boolean {
+	if (err && typeof err === 'object') {
+		const rec = err as { id?: unknown; info?: { id?: unknown } };
+		if (rec.id === ALREADY_VOTED_ERROR_ID || rec.info?.id === ALREADY_VOTED_ERROR_ID) return true;
+	}
+	return extractApiErrorStatusAndCode(err).errorCode === 'ALREADY_VOTED';
+}
+
 const vote = async (id: number) => {
 	if (props.readOnly || closed.value || isVoted.value) return;
 	const targetChoice = props.choices[id];
@@ -111,11 +123,38 @@ const vote = async (id: number) => {
 	if (canceled) return;
 	if (props.readOnly || closed.value || isVoted.value || props.choices[id]?.text !== selectedText) return;
 
-	await misskeyApi('notes/polls/vote', {
-		noteId: props.noteId,
-		choice: id,
-		choiceText: selectedText,
-	});
+	try {
+		await misskeyApi('notes/polls/vote', {
+			noteId: props.noteId,
+			choice: id,
+			choiceText: selectedText,
+		});
+	} catch (err) {
+		if (!isAlreadyVotedError(err)) throw err;
+		showResult.value = true;
+		os.toast(i18n.ts._poll.voted);
+		const fresh = await misskeyApi('notes/show', { noteId: props.noteId }, undefined, undefined, { silent: true }).catch(() => null);
+		if (fresh?.poll != null) {
+			noteEvents.emit(`updated:${props.noteId}`, {
+				cw: fresh.cw ?? null,
+				text: fresh.text ?? '',
+				updatedAt: fresh.updatedAt ?? fresh.createdAt,
+				visibility: fresh.visibility,
+				tags: fresh.tags,
+				emojis: fresh.emojis,
+				fileIds: fresh.fileIds,
+				files: fresh.files,
+				poll: fresh.poll,
+			});
+			globalEvents.emit('noteUpdated', fresh);
+		} else if ($i && !props.choices[id]?.isVoted && !props.choices.some(c => c.isVoted)) {
+			noteEvents.emit(`pollVoted:${props.noteId}`, {
+				userId: $i.id,
+				choice: id,
+			});
+		}
+		return;
+	}
 	if ($i) {
 		noteEvents.emit(`pollVoted:${props.noteId}`, {
 			userId: $i.id,

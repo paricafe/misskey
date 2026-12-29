@@ -4,8 +4,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
+<span v-if="!isValid" style="word-break: break-all;">
+	<slot></slot>
+</span>
 <component
-	:is="self ? 'MkA' : 'a'" ref="el" style="word-break: break-all;" class="_link" :[attr]="maybeRelativeUrl" :rel="rel ?? 'nofollow noopener'" :target="target"
+	:is="self ? 'MkA' : 'a'"
+	v-else
+	ref="el" style="word-break: break-all;" class="_link" :[attr]="resolvedAttrValue" :rel="rel ?? 'nofollow noopener'" :target="target"
 	:behavior="props.navigationBehavior"
 	:title="url"
 	@click.stop
@@ -19,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { url as local } from '@@/js/config.js';
-import { maybeMakeRelative } from '@@/js/url.js';
+import { maybeMakeRelative, tryParseUrl } from '@@/js/url.js';
 import type { MkABehavior } from '@/components/global/MkA.vue';
 import { useTooltip } from '@/composables/use-tooltip.js';
 import * as os from '@/os.js';
@@ -32,8 +37,14 @@ const props = withDefaults(defineProps<{
 }>(), {
 });
 
+const parsedUrl = computed(() => {
+	const parsed = tryParseUrl(props.url);
+	return parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed : null;
+});
 const maybeRelativeUrl = computed(() => maybeMakeRelative(props.url, local));
-const self = computed(() => maybeRelativeUrl.value !== props.url);
+const self = computed(() => parsedUrl.value != null && maybeRelativeUrl.value !== '' && maybeRelativeUrl.value !== props.url);
+const isValid = computed(() => parsedUrl.value != null);
+const resolvedAttrValue = computed(() => (self.value ? maybeRelativeUrl.value : parsedUrl.value?.href ?? ''));
 const attr = computed(() => (self.value ? 'to' : 'href'));
 const target = computed(() => (self.value ? null : '_blank'));
 
@@ -47,6 +58,7 @@ if (isEnabledUrlPreview.value) {
 	});
 
 	useTooltip(el, (showing) => {
+		if (!isValid.value) return;
 		const anchorElement = el.value instanceof HTMLElement ? el.value : el.value?.$el;
 		if (anchorElement == null) return;
 		previewShowing = showing;

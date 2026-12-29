@@ -501,6 +501,67 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(el.textContent).toContain('Voted');
 	});
 
+	it('converges cleanly when PakkiPoll vote returns ALREADY_VOTED', async () => {
+		const fetchSpy = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: new window.Headers({ 'content-type': 'application/json' }),
+			json: async () => ({
+				id: 'poll-already',
+				createdAt: '2026-12-29T00:00:00.000Z',
+				userId: 'u1',
+				user: makeUser(),
+				visibility: 'public',
+				poll: {
+					multiple: false,
+					expiresAt: null,
+					choices: [
+						{ text: 'Tea', votes: 4, isVoted: true },
+						{ text: 'Coffee', votes: 3, isVoted: false },
+					],
+				},
+			}),
+		});
+		const prevFetch = globalThis.fetch;
+		globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
+		const voteSpy = vi.fn().mockRejectedValue({
+			code: 'ALREADY_VOTED',
+			id: '0963fc77-efac-419b-9424-b391608dc6d8',
+		});
+		try {
+			const el = mount(createElement(PakkiNoteProvider, { value: { currentUser: makeUser(), onVotePoll: voteSpy } },
+				createElement('div', null,
+					createElement(PakkiOverlayHost),
+					createElement(PakkiPoll, {
+						noteId: 'poll-already',
+						multiple: false,
+						expiresAt: null,
+						choices: [
+							{ text: 'Tea', votes: 2, isVoted: false },
+							{ text: 'Coffee', votes: 3, isVoted: false },
+						],
+					}),
+				),
+			));
+			await act(async () => {
+				el.querySelector('li')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+				await Promise.resolve();
+			});
+			const okBtn = window.document.body.querySelector('[data-testid="modal-dialog-ok"]') as HTMLButtonElement | null;
+			await act(async () => {
+				okBtn?.click();
+				await Promise.resolve();
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(voteSpy).toHaveBeenCalledWith('poll-already', 0);
+			expect(el.textContent).toContain('Voted');
+			expect(el.textContent).toContain('(4)');
+		} finally {
+			globalThis.fetch = prevFetch;
+		}
+	});
+
 	it('shows the original destination and opens the external menu from compact preview cards only for external links', () => {
 		const onNavigate = vi.fn();
 		const url = 'https://music.youtube.com/watch?v=3#part';
