@@ -71,4 +71,79 @@ describe('i18n', () => {
 		expect(i18n.ts.foo).toBe('foo-ja');
 		expect(i18n.tsx.bar.qux({ 0: 'v2' })).toBe('qux-ja v2');
 	});
+	it('lazily compiles only accessed paths and memoizes proxies and leaf functions in production mode', async () => {
+		let adminReads = 0;
+		let settingsReads = 0;
+		let descriptionReads = 0;
+		const locale = {
+			plain: 'hello',
+			unclosed: 'literal {brace',
+			_selfXssPrevention: {
+				get description3() {
+					descriptionReads++;
+					return 'stop {name}';
+				},
+			},
+			get admin() {
+				adminReads++;
+				return { msg: 'admin {id}' };
+			},
+			get settings() {
+				settingsReads++;
+				return { label: 'setting {key}' };
+			},
+		} as unknown as {
+			plain: string;
+			unclosed: string;
+			_selfXssPrevention: { description3: ParameterizedString<'name'> };
+			admin: { msg: ParameterizedString<'id'> };
+			settings: { label: ParameterizedString<'key'> };
+		};
+
+		const i18n = new I18n(locale, false);
+		const root = i18n.tsx;
+		expect(adminReads).toBe(0);
+		expect(settingsReads).toBe(0);
+		expect(descriptionReads).toBe(0);
+
+		const ns1 = root._selfXssPrevention;
+		const ns2 = i18n.tsx._selfXssPrevention;
+		expect(ns1).toBe(ns2);
+		expect(descriptionReads).toBe(0);
+
+		const fn1 = ns1.description3;
+		const fn2 = i18n.tsx._selfXssPrevention.description3;
+		expect(fn1).toBe(fn2);
+		expect(descriptionReads).toBe(1);
+		expect(fn1({ name: 'alice' })).toBe('stop alice');
+		expect(adminReads).toBe(0);
+		expect(settingsReads).toBe(0);
+
+		expect((root as unknown as Record<string, unknown>).plain).toBeUndefined();
+		expect((root as unknown as Record<string, unknown>).unclosed).toBeUndefined();
+		expect((root as unknown as Record<PropertyKey, unknown>)[Symbol.toStringTag]).toBeUndefined();
+		expect((root as unknown as Record<string, unknown>).then).toBeUndefined();
+		expect((root as unknown as Record<string, unknown>).__v_isRef).toBeUndefined();
+		expect(typeof (root as unknown as Record<string, unknown>).toString).toBe('function');
+		await expect(Promise.resolve(root)).resolves.toBe(root);
+
+		const fallbackProxy = new Proxy({}, {
+			get(_target, prop) {
+				if (typeof prop === 'symbol') return undefined;
+				if (prop === 'nUsers') return '{n} users';
+				return undefined;
+			},
+		});
+		const fallbackI18n = new I18n(fallbackProxy as unknown as { nUsers: ParameterizedString<'n'> }, false);
+		expect(fallbackI18n.tsx.nUsers({ n: 7 })).toBe('7 users');
+		expect(fallbackI18n.tsx.nUsers).toBe(fallbackI18n.tsx.nUsers);
+
+		const spreadSource = new I18n({
+			a: 'a {n}' as unknown as ParameterizedString<'n'>,
+			b: 'plain',
+		}, false);
+		const spread = { ...spreadSource.tsx };
+		expect(spread.a({ n: 3 })).toBe('a 3');
+		expect((spread as unknown as Record<string, unknown>).b).toBeUndefined();
+	});
 });

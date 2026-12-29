@@ -34,6 +34,80 @@ type Tsx<T extends ILocale> = {
 		: Tsx<T[K]>;
 };
 
+function compileParameterizedTemplate(value: string): ((arg: TODO) => string) | undefined {
+	const quasis: string[] = [];
+	const expressions: string[] = [];
+	let cursor = 0;
+
+	while (~cursor) {
+		const start = value.indexOf('{', cursor);
+
+		if (!~start) {
+			quasis.push(value.slice(cursor));
+			break;
+		}
+
+		quasis.push(value.slice(cursor, start));
+
+		const end = value.indexOf('}', start);
+
+		if (!~end) {
+			quasis.push(value.slice(start));
+			break;
+		}
+
+		expressions.push(value.slice(start + 1, end));
+
+		cursor = end + 1;
+	}
+
+	if (!expressions.length) {
+		return undefined;
+	}
+
+	return (arg: TODO) => {
+		let str = quasis[0];
+
+		for (let i = 0; i < expressions.length; i++) {
+			str += arg[expressions[i]] + quasis[i + 1];
+		}
+
+		return str;
+	};
+}
+
+function createLazyTsxProxy<TTarget extends ILocale>(nodeTarget: TTarget): Tsx<TTarget> {
+	const cache = new Map<string, unknown>();
+	return new Proxy(nodeTarget, {
+		get(target, p, receiver) {
+			if (typeof p === 'symbol') {
+				return Reflect.get(target, p, receiver);
+			}
+			if (cache.has(p)) {
+				return cache.get(p);
+			}
+			if (
+				!Object.hasOwn(target, p)
+				&& (p === 'then' || p === 'toJSON' || p.startsWith('__v_') || p in Object.prototype)
+			) {
+				return Reflect.get(target, p, receiver);
+			}
+			const value = target[p as keyof TTarget];
+			if (value !== null && typeof value === 'object') {
+				const childProxy = createLazyTsxProxy(value as ILocale);
+				cache.set(p, childProxy);
+				return childProxy;
+			}
+			if (typeof value === 'string') {
+				const compiled = compileParameterizedTemplate(value);
+				cache.set(p, compiled);
+				return compiled;
+			}
+			return undefined;
+		},
+	}) as unknown as Tsx<TTarget>;
+}
+
 export class I18n<T extends ILocale> {
 	private tsxCache?: Tsx<T>;
 	private devMode: boolean;
@@ -157,59 +231,7 @@ export class I18n<T extends ILocale> {
 			return this.tsxCache;
 		}
 
-		function build(target: ILocale): Tsx<T> {
-			const result = {} as Tsx<T>;
-
-			for (const k in target) {
-				if (!Object.hasOwn(target, k)) {
-					continue;
-				}
-
-				const value = target[k as keyof typeof target];
-
-				if (typeof value === 'object') {
-					(result as TODO)[k] = build(value as ILocale);
-				} else if (typeof value === 'string') {
-					const quasis: string[] = [];
-					const expressions: string[] = [];
-					let cursor = 0;
-
-					while (~cursor) {
-						const start = value.indexOf('{', cursor);
-
-						if (!~start) {
-							quasis.push(value.slice(cursor));
-							break;
-						}
-
-						quasis.push(value.slice(cursor, start));
-
-						const end = value.indexOf('}', start);
-
-						expressions.push(value.slice(start + 1, end));
-
-						cursor = end + 1;
-					}
-
-					if (!expressions.length) {
-						continue;
-					}
-
-					(result as TODO)[k] = (arg: TODO) => {
-						let str = quasis[0];
-
-						for (let i = 0; i < expressions.length; i++) {
-							str += arg[expressions[i]] + quasis[i + 1];
-						}
-
-						return str;
-					};
-				}
-			}
-			return result;
-		}
-
-		return this.tsxCache = build(this.locale);
+		return this.tsxCache = createLazyTsxProxy(this.locale);
 	}
 
 	/**
