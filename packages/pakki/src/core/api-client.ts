@@ -225,7 +225,10 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 					},
 					{
 						timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
-						retryable: isIdempotentMisskeyReadEndpoint(endpoint),
+						retryable: isIdempotentMisskeyReadEndpoint(endpoint) || Boolean(options?.idempotencyKey && !options?.keepalive),
+						...(!isIdempotentMisskeyReadEndpoint(endpoint) && options?.idempotencyKey && !options?.keepalive
+							? { maxRetries: 2, maxTransportRetries: 2, baseDelayMs: 180 }
+							: {}),
 						fetchImpl: (input, init) => window.fetch(input, init),
 					},
 				);

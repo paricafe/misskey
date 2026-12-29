@@ -27,8 +27,8 @@ export const BACKGROUND_API_TIMEOUT_MS = 15_000;
 export const BOOT_CHECK_TIMEOUT_MS = 8_000;
 export const CHUNK_IMPORT_TIMEOUT_MS = 25_000;
 
-const IDEMPOTENT_FAST_TIMEOUT_STEPS_MS = [4_500, 6_000, 8_000, 10_000] as const;
-const PERSISTENT_BACKOFF_STEPS_MS = [400, 1_200, 3_000, 8_000, 20_000, 60_000] as const;
+const IDEMPOTENT_FAST_TIMEOUT_STEPS_MS = [6_000, 8_000, 10_000, 12_000] as const;
+const PERSISTENT_BACKOFF_STEPS_MS = [250, 750, 2_500, 8_000, 20_000, 60_000] as const;
 
 export function generateIdempotencyKey(): string {
 	if (typeof globalThis.crypto !== 'undefined') {
@@ -355,6 +355,7 @@ export type FetchWithRetryOptions = {
 	timeoutMs?: number;
 	retryable?: boolean;
 	maxRetries?: number;
+	maxTransportRetries?: number;
 	baseDelayMs?: number;
 	fetchImpl?: typeof fetch;
 };
@@ -406,6 +407,7 @@ async function executeFetchWithRetry<T>(
 		timeoutMs = DEFAULT_API_TIMEOUT_MS,
 		retryable = false,
 		maxRetries = 2,
+		maxTransportRetries = 1,
 		baseDelayMs = 200,
 		fetchImpl = globalThis.fetch.bind(globalThis),
 	} = options;
@@ -430,7 +432,7 @@ async function executeFetchWithRetry<T>(
 			}
 			return await finish(res, telemetryEndpoint, startedAt, attempt, firstRetryReason);
 		} catch (err) {
-			const allowedAttempts = Math.min(1, maxRetries);
+			const allowedAttempts = Math.min(maxTransportRetries, maxRetries);
 			if (canRetry && attempt < allowedAttempts && isTransientFetchFailure(err, externalSignal)) {
 				firstRetryReason ??= transportFailureReason(err);
 				const delay = computeRetryBackoffMs(attempt, baseDelayMs);

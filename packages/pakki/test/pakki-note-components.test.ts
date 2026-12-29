@@ -1052,7 +1052,7 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			expect(requestMock).toHaveBeenCalledWith(
 				'notes/reactions/create',
 				{ noteId: 'n-fail-2', reaction: '🔥' },
-				undefined,
+				expect.any(AbortSignal),
 				undefined,
 				expect.objectContaining({ idempotencyKey: expect.any(String) }),
 			);

@@ -1621,7 +1621,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			expect(requestMock).toHaveBeenLastCalledWith(
 				'notes/reactions/create',
 				{ noteId: 'react-lock-1', reaction: '🔥' },
-				undefined,
+				expect.any(AbortSignal),
 				undefined,
 				expect.objectContaining({ idempotencyKey: expect.any(String), keepalive: false }),
 			);
@@ -1653,7 +1653,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			expect(requestMock).toHaveBeenLastCalledWith(
 				'notes/reactions/create',
 				{ noteId: 'react-lock-2', reaction: '👍' },
-				undefined,
+				expect.any(AbortSignal),
 				undefined,
 				expect.objectContaining({ idempotencyKey: expect.any(String) }),
 			);
@@ -1667,7 +1667,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			expect(requestMock).toHaveBeenLastCalledWith(
 				'notes/reactions/delete',
 				{ noteId: 'react-lock-1' },
-				undefined,
+				expect.any(AbortSignal),
 				undefined,
 				expect.objectContaining({ idempotencyKey: expect.any(String) }),
 			);
@@ -1688,7 +1688,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			expect(requestMock).toHaveBeenLastCalledWith(
 				'notes/reactions/create',
 				{ noteId: 'react-lock-1', reaction: '🎉' },
-				undefined,
+				expect.any(AbortSignal),
 				undefined,
 				expect.objectContaining({ idempotencyKey: expect.any(String) }),
 			);

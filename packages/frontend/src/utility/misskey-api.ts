@@ -67,6 +67,7 @@ export function misskeyApi<
 
 	const bodyText = JSON.stringify(payload);
 	const isReadOnly = isIdempotentMisskeyReadEndpoint(endpoint);
+	const isIdempotentMutation = !isReadOnly && Boolean(options?.idempotencyKey && !options?.keepalive);
 	if (!isReadOnly) {
 		classicIntentPrefetchStore.clear();
 		readDeduplicator.clear();
@@ -95,7 +96,8 @@ export function misskeyApi<
 				},
 				{
 					timeoutMs: options?.timeoutMs ?? resolveMisskeyApiTimeoutMs(endpoint),
-					retryable: isReadOnly,
+					retryable: isReadOnly || isIdempotentMutation,
+					...(isIdempotentMutation ? { maxRetries: 2, maxTransportRetries: 2, baseDelayMs: 180 } : {}),
 					fetchImpl: (input, init) => window.fetch(input, init),
 				},
 			);

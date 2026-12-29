@@ -83,6 +83,48 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 		expect(pendingApiRequestsCount.value).toBe(0);
 	});
 
+	test('fast-retries idempotent notes/reactions/create with identical Idempotency-Key on Load failed and never retries 4xx business errors', async () => {
+		const seenKeys: Array<string | null> = [];
+		const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (_input, init) => {
+			const headers = new Headers(init?.headers);
+			seenKeys.push(headers.get('Idempotency-Key'));
+			if (seenKeys.length <= 2) {
+				throw new TypeError('Load failed');
+			}
+			return new Response(null, { status: 204 });
+		});
+
+		await misskeyApi('notes/reactions/create', { noteId: 'n1', reaction: '👍' }, undefined, undefined, {
+			idempotencyKey: 'idemp-reaction-1',
+			timeoutMs: 6_000,
+			silent: true,
+		});
+
+		expect(fetchSpy).toHaveBeenCalledTimes(3);
+		expect(seenKeys).toEqual(['idemp-reaction-1', 'idemp-reaction-1', 'idemp-reaction-1']);
+
+		fetchSpy.mockClear();
+		fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({
+			error: {
+				id: 'block-err',
+				code: 'YOU_HAVE_BEEN_BLOCKED',
+				message: 'Blocked',
+				kind: 'client',
+				info: {},
+			},
+		}), {
+			status: 400,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+
+		await expect(misskeyApi('notes/reactions/create', { noteId: 'n2', reaction: '👍' }, undefined, undefined, {
+			idempotencyKey: 'idemp-reaction-2',
+			timeoutMs: 6_000,
+			silent: true,
+		})).rejects.toMatchObject({ code: 'YOU_HAVE_BEEN_BLOCKED', httpStatus: 400 });
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+	});
+
 	test('rejects captive-portal 200 HTML on /api/* instead of poisoning callers with undefined/SyntaxError', async () => {
 		vi.spyOn(window, 'fetch').mockResolvedValue(
 			new Response('<!DOCTYPE html><html>Captive Portal Login</html>', {

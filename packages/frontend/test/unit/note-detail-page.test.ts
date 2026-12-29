@@ -260,7 +260,7 @@ describe('Classic note detail 1-RTT integration', () => {
 				'notes/reactions/delete',
 				expect.objectContaining({ noteId: 'baseline-n1' }),
 				undefined,
-				undefined,
+				expect.any(AbortSignal),
 				expect.anything(),
 			);
 		});

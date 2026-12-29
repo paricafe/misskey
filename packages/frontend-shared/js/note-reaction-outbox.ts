@@ -299,6 +299,7 @@ export function createNoteReactionOutbox(params: {
 		idempotencyKey: string;
 		timeoutMs: number;
 		keepalive: boolean;
+		signal?: AbortSignal;
 	}) => Promise<void>;
 	sendDelete: (args: {
 		accountId: string;
@@ -306,6 +307,7 @@ export function createNoteReactionOutbox(params: {
 		idempotencyKey: string;
 		timeoutMs: number;
 		keepalive: boolean;
+		signal?: AbortSignal;
 	}) => Promise<void>;
 	onSettled?: (event: {
 		accountId: string;
@@ -330,6 +332,7 @@ export function createNoteReactionOutbox(params: {
 				idempotencyKey: ctx.idempotencyKey,
 				timeoutMs: ctx.timeoutMs,
 				keepalive: ctx.keepalive,
+				signal: ctx.signal,
 			});
 			return;
 		}
@@ -339,6 +342,7 @@ export function createNoteReactionOutbox(params: {
 			idempotencyKey: ctx.idempotencyKey,
 			timeoutMs: ctx.timeoutMs,
 			keepalive: ctx.keepalive,
+			signal: ctx.signal,
 		});
 	};
 
@@ -423,6 +427,7 @@ export type OutboxExecuteContext<TState, TMeta = undefined> = {
 	attempt: number;
 	timeoutMs: number;
 	keepalive: boolean;
+	signal?: AbortSignal;
 };
 
 export type PersistentIntentOutboxOptions<TState, TMeta = undefined> = {
@@ -534,6 +539,21 @@ function createPersistentIntentOutbox<TState, TMeta = undefined>(
 	let disposed = false;
 	const slots = new Map<string, TargetSlot<TState, TMeta>>();
 	const inFlightKeys = new Set<string>();
+	const inFlightControllers = new Map<string, AbortController>();
+
+	const abortInFlight = (targetKey: string): void => {
+		const controller = inFlightControllers.get(targetKey);
+		if (!controller) return;
+		inFlightControllers.delete(targetKey);
+		controller.abort();
+	};
+
+	const abortAllInFlight = (): void => {
+		for (const controller of inFlightControllers.values()) {
+			controller.abort();
+		}
+		inFlightControllers.clear();
+	};
 
 	const isStoppedForAccount = (accountId: string): boolean =>
 		disposed || loadedAccountId !== accountId || options.getAccountId() !== accountId;
@@ -564,11 +584,13 @@ function createPersistentIntentOutbox<TState, TMeta = undefined>(
 		const slot = slots.get(targetKey);
 		if (!slot) return;
 		clearSlotTimer(slot);
+		abortInFlight(targetKey);
 		slots.delete(targetKey);
 	};
 
 	const clearAllSlots = (): void => {
 		clearAllTimers();
+		abortAllInFlight();
 		slots.clear();
 		inFlightKeys.clear();
 	};
@@ -913,6 +935,10 @@ function createPersistentIntentOutbox<TState, TMeta = undefined>(
 					}) === 'stopped') return;
 				}
 
+				const controller = typeof AbortController === 'function' ? new AbortController() : null;
+				if (controller) {
+					inFlightControllers.set(targetKey, controller);
+				}
 				try {
 					await options.execute({
 						accountId,
@@ -924,9 +950,10 @@ function createPersistentIntentOutbox<TState, TMeta = undefined>(
 						attempt,
 						timeoutMs: resolveIdempotentAttemptTimeoutMs(attempt),
 						keepalive: false,
+						signal: controller?.signal,
 					});
 				} catch (err) {
-					if (isStoppedForAccount(accountId)) return;
+					if (controller?.signal.aborted || isStoppedForAccount(accountId)) return;
 					const latest = slots.get(targetKey);
 					if (!latest) return;
 
@@ -977,9 +1004,13 @@ function createPersistentIntentOutbox<TState, TMeta = undefined>(
 					inFlightKeys.delete(targetKey);
 					scheduleDispatch(accountId, targetKey, delay);
 					return;
+				} finally {
+					if (controller && inFlightControllers.get(targetKey) === controller) {
+						inFlightControllers.delete(targetKey);
+					}
 				}
 
-				if (isStoppedForAccount(accountId)) return;
+				if (controller?.signal.aborted || isStoppedForAccount(accountId)) return;
 				const latest = slots.get(targetKey);
 				if (!latest) return;
 
@@ -1256,6 +1287,7 @@ function createPersistentIntentOutbox<TState, TMeta = undefined>(
 			disposed = true;
 			liveOutboxes.delete(liveHandle);
 			clearAllTimers();
+			abortAllInFlight();
 			if (typeof window !== 'undefined') {
 				window.removeEventListener('online', onOnline);
 				window.removeEventListener('pageshow', onPageShow);

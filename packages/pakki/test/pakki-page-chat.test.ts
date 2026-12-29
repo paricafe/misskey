@@ -1887,7 +1887,13 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		await act(async () => { chip.click(); });
 		await flushMicrotasks(4);
 
-		expect(request).toHaveBeenCalledWith('notes/reactions/create', { noteId: 'group-dm-react', reaction: '👍' }, undefined);
+		expect(request).toHaveBeenCalledWith(
+			'notes/reactions/create',
+			{ noteId: 'group-dm-react', reaction: '👍' },
+			expect.any(AbortSignal),
+			undefined,
+			expect.objectContaining({ idempotencyKey: expect.any(String) }),
+		);
 	});
 
 	it('reuses Idempotency-Key across manual retries of a failed chat send and rotates on edit or after success', async () => {

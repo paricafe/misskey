@@ -58,6 +58,8 @@ import * as Misskey from 'misskey-js';
 import { url } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import { normalizeLocalReaction } from '@@/js/emoji-name.js';
+import { generateIdempotencyKey } from '@@/js/network.js';
+import { classifyNoteReactionError } from '@@/js/note-reaction-outbox.js';
 import type { MenuItem } from '@/types/menu.js';
 import type { NormalizedChatMessage } from '@/utility/unified-chat.js';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
@@ -102,18 +104,67 @@ const mediaFiles = computed<Misskey.entities.DriveFile[]>(() => {
 const parsed = computed(() => props.message.text ? mfm.parse(props.message.text) : null);
 const urls = computed(() => parsed.value ? extractUrlFromMfm(parsed.value) : []);
 
+const federatedReactionStates = new Map<string, {
+	controller: AbortController;
+	chain: Promise<void>;
+	latestSeq: number;
+}>();
+
+function enqueueFederatedReaction(
+	accountId: string,
+	messageId: string,
+	run: (signal: AbortSignal) => Promise<void>,
+	onSuccess: () => void,
+	onError: (err: unknown) => void,
+): void {
+	const key = `${accountId}:${messageId}`;
+	const prev = federatedReactionStates.get(key);
+	prev?.controller.abort();
+	const controller = new AbortController();
+	const seq = (prev?.latestSeq ?? 0) + 1;
+	const base = prev ? prev.chain.catch(() => {}) : Promise.resolve();
+	const chain = base.then(async () => {
+		if (controller.signal.aborted || $i.id !== accountId) return;
+		try {
+			await run(controller.signal);
+			if (!controller.signal.aborted && federatedReactionStates.get(key)?.latestSeq === seq) {
+				onSuccess();
+			}
+		} catch (err) {
+			if (!controller.signal.aborted && federatedReactionStates.get(key)?.latestSeq === seq) {
+				onError(err);
+			}
+		}
+	}).finally(() => {
+		if (federatedReactionStates.get(key)?.latestSeq === seq) {
+			federatedReactionStates.delete(key);
+		}
+	});
+	federatedReactionStates.set(key, { controller, chain, latestSeq: seq });
+}
+
 function sendReaction(reaction: string) {
 	if (!canReact.value) return;
 	sound.playMisskeySfx('reaction');
 	if (isFederated.value) {
-		misskeyApi('notes/reactions/create', {
-			noteId: props.message.id,
-			reaction,
-		}).then(() => {
-			emit('reacted', { messageId: props.message.id, reaction });
-		}).catch(err => {
-			console.error(err);
-		});
+		enqueueFederatedReaction(
+			$i.id,
+			props.message.id,
+			async (signal) => {
+				try {
+					await misskeyApi('notes/reactions/create', {
+						noteId: props.message.id,
+						reaction,
+					}, undefined, signal, { idempotencyKey: generateIdempotencyKey() });
+				} catch (err) {
+					if (classifyNoteReactionError(err, reaction).kind !== 'converged') {
+						throw err;
+					}
+				}
+			},
+			() => emit('reacted', { messageId: props.message.id, reaction }),
+			(err) => console.error(err),
+		);
 		return;
 	}
 	misskeyApi('chat/messages/react', {
@@ -129,13 +180,23 @@ function sendReaction(reaction: string) {
 function removeReaction(reaction: string) {
 	if (!canReact.value) return;
 	if (isFederated.value) {
-		misskeyApi('notes/reactions/delete', {
-			noteId: props.message.id,
-		}).then(() => {
-			emit('unreacted', { messageId: props.message.id, reaction });
-		}).catch(err => {
-			console.error(err);
-		});
+		enqueueFederatedReaction(
+			$i.id,
+			props.message.id,
+			async (signal) => {
+				try {
+					await misskeyApi('notes/reactions/delete', {
+						noteId: props.message.id,
+					}, undefined, signal, { idempotencyKey: generateIdempotencyKey() });
+				} catch (err) {
+					if (classifyNoteReactionError(err, null).kind !== 'converged') {
+						throw err;
+					}
+				}
+			},
+			() => emit('unreacted', { messageId: props.message.id, reaction }),
+			(err) => console.error(err),
+		);
 		return;
 	}
 	misskeyApi('chat/messages/unreact', {

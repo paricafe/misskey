@@ -3,12 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { url as configUrl } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import { normalizeLocalReaction } from '@@/js/emoji-name.js';
-import { pakkiApi } from '../../core/api-client.js';
-import { useOptionalPakkiBridge, usePakkiSnapshotField } from '../../core/host-context.js';
+import { generateIdempotencyKey } from '@@/js/network.js';
+import { classifyNoteReactionError } from '@@/js/note-reaction-outbox.js';
+import { onPakkiApiRuntimeReset, pakkiApi } from '../../core/api-client.js';
+import { useOptionalPakkiBridge, useOptionalPakkiSnapshot, usePakkiSnapshotField } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { isPakkiMobile } from '../../core/viewport.js';
 import { pakkiReactionPicker } from '../../emoji/emoji-picker-controller.js';
@@ -34,6 +36,59 @@ import type { PakkiUnifiedChatMessage } from './pakki-chat-types.js';
 import type { PakkiMenuItemInput } from '../../overlays/pakki-menu-types.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
+
+const federatedReactionStates = new Map<string, {
+	accountId: string | null;
+	controller: AbortController;
+	chain: Promise<void>;
+	latestSeq: number;
+}>();
+
+function abortAllFederatedChatReactions(exceptAccountId?: string | null): void {
+	for (const [key, state] of federatedReactionStates) {
+		if (exceptAccountId !== undefined && state.accountId === exceptAccountId) continue;
+		state.controller.abort();
+		federatedReactionStates.delete(key);
+	}
+}
+
+onPakkiApiRuntimeReset(() => {
+	abortAllFederatedChatReactions();
+});
+
+function enqueueFederatedChatReaction(
+	accountId: string | null,
+	messageId: string,
+	getCurrentAccountId: () => string | null,
+	run: (signal: AbortSignal) => Promise<void>,
+	onSuccess: () => void,
+	onError: (err: unknown) => void,
+): void {
+	const key = `${accountId ?? 'anon'}:${messageId}`;
+	const prev = federatedReactionStates.get(key);
+	prev?.controller.abort();
+	const controller = new AbortController();
+	const seq = (prev?.latestSeq ?? 0) + 1;
+	const base = prev ? prev.chain.catch(() => {}) : Promise.resolve();
+	const chain = base.then(async () => {
+		if (controller.signal.aborted || getCurrentAccountId() !== accountId) return;
+		try {
+			await run(controller.signal);
+			if (!controller.signal.aborted && federatedReactionStates.get(key)?.latestSeq === seq) {
+				onSuccess();
+			}
+		} catch (err) {
+			if (!controller.signal.aborted && federatedReactionStates.get(key)?.latestSeq === seq) {
+				onError(err);
+			}
+		}
+	}).finally(() => {
+		if (federatedReactionStates.get(key)?.latestSeq === seq) {
+			federatedReactionStates.delete(key);
+		}
+	});
+	federatedReactionStates.set(key, { accountId, controller, chain, latestSeq: seq });
+}
 
 export type PakkiChatMessageItemProps = {
 	message: PakkiUnifiedChatMessage | Misskey.entities.ChatMessage;
@@ -124,18 +179,40 @@ export function PakkiChatMessageItem({
 		}
 	}, [bridge, onNavigate]);
 
+	const snapshot = useOptionalPakkiSnapshot();
+	const currentAccountId = snapshot?.user?.id ?? null;
+	useEffect(() => {
+		if (currentAccountId !== null) {
+			abortAllFederatedChatReactions(currentAccountId);
+		}
+	}, [currentAccountId]);
+
 	const sendReaction = useCallback((reaction: string) => {
 		if (!canReact) return;
 		bridge?.actions.playSfx?.('reaction');
 		if (isFederated) {
-			void pakkiApi('notes/reactions/create', {
-				noteId: message.id,
-				reaction,
-			}).then(() => {
-				onReacted?.({ messageId: message.id, reaction });
-			}).catch((err: unknown) => {
-				pakkiToast(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened));
-			});
+			enqueueFederatedChatReaction(
+				currentAccountId,
+				message.id,
+				() => (bridge ? (bridge.getSnapshot().user?.id ?? null) : currentAccountId),
+				async (signal) => {
+					try {
+						await pakkiApi('notes/reactions/create', {
+							noteId: message.id,
+							reaction,
+						}, signal, undefined, {
+							idempotencyKey: generateIdempotencyKey(),
+							...(currentAccountId ? { expectedAccountId: currentAccountId } : {}),
+						});
+					} catch (err: unknown) {
+						if (classifyNoteReactionError(err, reaction).kind !== 'converged') {
+							throw err;
+						}
+					}
+				},
+				() => onReacted?.({ messageId: message.id, reaction }),
+				(err: unknown) => pakkiToast(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened)),
+			);
 			return;
 		}
 		void pakkiApi('chat/messages/react', {
@@ -146,18 +223,32 @@ export function PakkiChatMessageItem({
 		}).catch((err: unknown) => {
 			pakkiToast(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened));
 		});
-	}, [bridge, canReact, isFederated, message.id, onReacted]);
+	}, [bridge, canReact, currentAccountId, isFederated, message.id, onReacted]);
 
 	const removeReaction = useCallback((reaction: string) => {
 		if (!canReact) return;
 		if (isFederated) {
-			void pakkiApi('notes/reactions/delete', {
-				noteId: message.id,
-			}).then(() => {
-				onUnreacted?.({ messageId: message.id, reaction });
-			}).catch((err: unknown) => {
-				pakkiToast(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened));
-			});
+			enqueueFederatedChatReaction(
+				currentAccountId,
+				message.id,
+				() => (bridge ? (bridge.getSnapshot().user?.id ?? null) : currentAccountId),
+				async (signal) => {
+					try {
+						await pakkiApi('notes/reactions/delete', {
+							noteId: message.id,
+						}, signal, undefined, {
+							idempotencyKey: generateIdempotencyKey(),
+							...(currentAccountId ? { expectedAccountId: currentAccountId } : {}),
+						});
+					} catch (err: unknown) {
+						if (classifyNoteReactionError(err, null).kind !== 'converged') {
+							throw err;
+						}
+					}
+				},
+				() => onUnreacted?.({ messageId: message.id, reaction }),
+				(err: unknown) => pakkiToast(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened)),
+			);
 			return;
 		}
 		void pakkiApi('chat/messages/unreact', {
@@ -168,7 +259,7 @@ export function PakkiChatMessageItem({
 		}).catch((err: unknown) => {
 			pakkiToast(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened));
 		});
-	}, [canReact, isFederated, message.id, onUnreacted]);
+	}, [bridge, canReact, currentAccountId, isFederated, message.id, onUnreacted]);
 
 	const mfmCtxValue = useMemo(() => ({
 		...(parentMfmCtx ?? {}),

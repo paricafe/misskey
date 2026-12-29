@@ -126,16 +126,16 @@ export function recordPakkiConfirmedNoteReaction(noteId: string, reaction: strin
 
 const pakkiNoteReactionOutbox = createNoteReactionOutbox({
 	getAccountId: () => resolvePakkiReactionAccountId(),
-	sendCreate: async ({ accountId, noteId, reaction, idempotencyKey, timeoutMs, keepalive }) => {
-		await pakkiApi('notes/reactions/create', { noteId, reaction }, undefined, undefined, {
+	sendCreate: async ({ accountId, noteId, reaction, idempotencyKey, timeoutMs, keepalive, signal }) => {
+		await pakkiApi('notes/reactions/create', { noteId, reaction }, signal, undefined, {
 			idempotencyKey,
 			timeoutMs,
 			keepalive,
 			expectedAccountId: accountId,
 		});
 	},
-	sendDelete: async ({ accountId, noteId, idempotencyKey, timeoutMs, keepalive }) => {
-		await pakkiApi('notes/reactions/delete', { noteId }, undefined, undefined, {
+	sendDelete: async ({ accountId, noteId, idempotencyKey, timeoutMs, keepalive, signal }) => {
+		await pakkiApi('notes/reactions/delete', { noteId }, signal, undefined, {
 			idempotencyKey,
 			timeoutMs,
 			keepalive,

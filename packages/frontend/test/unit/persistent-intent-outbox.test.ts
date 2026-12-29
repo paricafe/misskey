@@ -689,4 +689,43 @@ describe('PersistentIntentOutbox + NoteReactionOutbox', () => {
 		expect(serverNote).toBe('🎉');
 		tabB.dispose();
 	});
+
+	test('aborts in-flight execute signal when switching accounts or clearing account and converges ALREADY_REACTED / NOT_REACTED without rollback', async () => {
+		let activeAccount = 'acc-1';
+		let abortedSignal: AbortSignal | undefined;
+		const settled: Array<{ noteId: string; outcome: string }> = [];
+		const outbox = createNoteReactionOutbox({
+			getAccountId: () => activeAccount,
+			sendCreate: async ({ noteId, signal }) => {
+				if (noteId === 'note-abort') {
+					abortedSignal = signal;
+					await new Promise<void>((_, reject) => {
+						signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+					});
+					return;
+				}
+				throw { httpStatus: 400, code: 'ALREADY_REACTED', kind: 'client' };
+			},
+			sendDelete: async () => {
+				throw { httpStatus: 400, code: 'NOT_REACTED', kind: 'client' };
+			},
+			onSettled: ({ noteId, outcome }) => settled.push({ noteId, outcome }),
+		});
+
+		outbox.enqueue({ targetKey: 'note-abort', currentConfirmed: null, desired: '👍', accountId: 'acc-1' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(abortedSignal?.aborted).toBe(false);
+		activeAccount = 'acc-2';
+		outbox.clearAccount('acc-1');
+		expect(abortedSignal?.aborted).toBe(true);
+
+		outbox.enqueue({ targetKey: 'note-already', currentConfirmed: null, desired: '🎉', accountId: 'acc-2' });
+		outbox.enqueue({ targetKey: 'note-not-reacted', currentConfirmed: '👍', desired: null, accountId: 'acc-2' });
+		await vi.advanceTimersByTimeAsync(10);
+		expect(settled).toEqual([
+			{ noteId: 'note-already', outcome: 'converged' },
+			{ noteId: 'note-not-reacted', outcome: 'converged' },
+		]);
+		outbox.dispose();
+	});
 });
