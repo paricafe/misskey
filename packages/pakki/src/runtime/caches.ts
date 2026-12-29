@@ -89,6 +89,14 @@ export class LruCache<K, V> {
 		this.map.delete(key);
 	}
 
+	public deleteWhere(predicate: (key: K, value: V) => boolean): void {
+		for (const [key, value] of this.map.entries()) {
+			if (predicate(key, value)) {
+				this.map.delete(key);
+			}
+		}
+	}
+
 	public clear(): void {
 		this.map.clear();
 	}

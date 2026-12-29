@@ -6,7 +6,10 @@
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/vue';
 import { nextTick } from 'vue';
-import { searchEmoji } from '@/utility/search-emoji.js';
+import {
+	compileCustomEmojiIndex,
+	searchCompiledCustomEmojis,
+} from '@@/js/offthread-compute-core.js';
 
 const { apiMock, customEmojisRef } = vi.hoisted(() => ({
 	apiMock: vi.fn(),
@@ -29,29 +32,34 @@ vi.mock('@/preferences.js', async () => {
 });
 
 describe('emoji autocomplete', () => {
-	test('名前の完全一致は名前の前方一致より優先される', async () => {
-		const result = searchEmoji('foooo', [{ emoji: ':foooo:', name: 'foooo' }, { emoji: ':foooobaaar:', name: 'foooobaaar' }]);
-		assert.equal(result[0].emoji, ':foooo:');
+	const rank = (query: string, items: Array<{ name: string; aliases?: string[] }>) => {
+		const index = compileCustomEmojiIndex(items.map((item) => ({ name: item.name, aliases: item.aliases ?? [] })));
+		return searchCompiledCustomEmojis(index, query.toLowerCase(), 30, query).map((i) => items[i]!);
+	};
+
+	test('名前の完全一致は名前の前方一致より優先される', () => {
+		const result = rank('foooo', [{ name: 'foooobaaar' }, { name: 'foooo' }]);
+		assert.equal(result[0].name, 'foooo');
 	});
 
-	test('名前の前方一致は名前の部分一致より優先される', async () => {
-		const result = searchEmoji('baaa', [{ emoji: ':baaar:', name: 'baaar' }, { emoji: ':foooobaaar:', name: 'foooobaaar' }]);
-		assert.equal(result[0].emoji, ':baaar:');
+	test('名前の前方一致は名前の部分一致より優先される', () => {
+		const result = rank('baaa', [{ name: 'foooobaaar' }, { name: 'baaar' }]);
+		assert.equal(result[0].name, 'baaar');
 	});
 
-	test('名前の完全一致はタグの完全一致より優先される', async () => {
-		const result = searchEmoji('foooo', [{ emoji: ':foooo:', name: 'foooo' }, { emoji: ':baaar:', name: 'foooo', aliasOf: 'baaar' }]);
-		assert.equal(result[0].emoji, ':foooo:');
+	test('名前の完全一致はタグの完全一致より優先される', () => {
+		const result = rank('foooo', [{ name: 'baaar', aliases: ['foooo'] }, { name: 'foooo' }]);
+		assert.equal(result[0].name, 'foooo');
 	});
 
-	test('名前の前方一致はタグの前方一致より優先される', async () => {
-		const result = searchEmoji('foo', [{ emoji: ':foooo:', name: 'foooo' }, { emoji: ':baaar:', name: 'foooo', aliasOf: 'baaar' }]);
-		assert.equal(result[0].emoji, ':foooo:');
+	test('名前の前方一致はタグの前方一致より優先される', () => {
+		const result = rank('foo', [{ name: 'baaar', aliases: ['foooo'] }, { name: 'foooo' }]);
+		assert.equal(result[0].name, 'foooo');
 	});
 
-	test('名前の部分一致はタグの部分一致より優先される', async () => {
-		const result = searchEmoji('oooo', [{ emoji: ':foooo:', name: 'foooo' }, { emoji: ':baaar:', name: 'foooo', aliasOf: 'baaar' }]);
-		assert.equal(result[0].emoji, ':foooo:');
+	test('名前の部分一致はタグの部分一致より優先される', () => {
+		const result = rank('oooo', [{ name: 'baaar', aliases: ['foooo'] }, { name: 'foooo' }]);
+		assert.equal(result[0].name, 'foooo');
 	});
 });
 

@@ -25,10 +25,10 @@ import {
 	pakkiSuccess,
 } from '@/overlays/PakkiOverlayHost.js';
 import { pakkiApi } from '@/runtime/api.js';
-import { LruCache } from '@/runtime/caches.js';
 import { i18n } from '@/runtime/i18n.js';
 import { commitPref, getPref } from '@/runtime/preferences.js';
 import { getAccount, getInstance } from '@/runtime/session.js';
+import { fetchPakkiThreadConversation, getPakkiThreadConversation } from '@/note/pakki-note-actions.js';
 
 let cachedMediaProxyInstance: InstanceMetaWithEmojis | null = null;
 let cachedMediaProxy: MediaProxy | null = null;
@@ -101,21 +101,13 @@ export async function fetchRemoteInstanceCached(
 	return req;
 }
 
-const threadConversationCache = new LruCache<string, Misskey.entities.Note[]>(64);
-
 export function getCachedThreadConversation(noteId: string): Misskey.entities.Note[] | null {
-	return threadConversationCache.get(noteId) ?? null;
+	return getPakkiThreadConversation(noteId);
 }
 
 export async function fetchThreadConversationCached(noteId: string): Promise<Misskey.entities.Note[]> {
-	const cached = threadConversationCache.get(noteId);
-	if (cached) return cached;
-	const conversation = await pakkiApi<Misskey.entities.Note[]>('notes/conversation', {
-		noteId,
-		limit: 100,
-	});
-	threadConversationCache.set(noteId, conversation);
-	return conversation;
+	const ordered = await fetchPakkiThreadConversation(noteId);
+	return [...ordered].reverse();
 }
 
 export async function addToEmojiPalette(emoji: string): Promise<void> {

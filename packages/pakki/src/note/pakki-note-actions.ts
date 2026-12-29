@@ -7,9 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import * as Misskey from 'misskey-js';
 import { getScrollContainer, getScrollPosition, getStickyBottom, getStickyTop } from '@@/js/scroll.js';
 import { pakkiApi } from '../core/api-client.js';
+import { getPakkiNote, ingestPakkiNotes } from '../core/entity-store.js';
 import { formatPakkiNumber } from '../core/locale-format.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { getPakkiCachedThreadConversation } from '../timeline/thread-lookup.js';
+import { LruCache } from '../runtime/caches.js';
 import { checkPakkiWordMute } from './note-context.js';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
@@ -366,8 +367,8 @@ export function usePakkiRenote(options: UsePakkiRenoteOptions) {
 	};
 }
 
-const MAX_CONVERSATION_CACHE_ENTRIES = 200;
-const conversationCache = new Map<string, Misskey.entities.Note[]>();
+const CONVERSATION_CACHE_MAX_ENTRIES = 64;
+const conversationIdCache = new LruCache<string, string[]>(CONVERSATION_CACHE_MAX_ENTRIES);
 const inflightConversationRequests = new Map<string, Promise<Misskey.entities.Note[]>>();
 
 function normalizeConversationOrder(notes: readonly Misskey.entities.Note[]): Misskey.entities.Note[] {
@@ -383,11 +384,26 @@ function normalizeConversationOrder(notes: readonly Misskey.entities.Note[]): Mi
 	return ordered;
 }
 
+function hydrateCachedConversation(noteId: string): Misskey.entities.Note[] | null {
+	const ids = conversationIdCache.get(noteId);
+	if (!ids) return null;
+	const hydrated: Misskey.entities.Note[] = [];
+	for (let i = 0; i < ids.length; i++) {
+		const note = getPakkiNote(ids[i]!);
+		if (!note) {
+			conversationIdCache.delete(noteId);
+			return null;
+		}
+		hydrated.push(note);
+	}
+	return hydrated;
+}
+
 export async function fetchPakkiThreadConversation(
 	noteId: string,
 	customFetcher?: (id: string) => Promise<Misskey.entities.Note[]>,
 ): Promise<Misskey.entities.Note[]> {
-	const cached = conversationCache.get(noteId) ?? getPakkiCachedThreadConversation(noteId);
+	const cached = hydrateCachedConversation(noteId);
 	if (cached) return cached;
 
 	const existing = inflightConversationRequests.get(noteId);
@@ -401,15 +417,12 @@ export async function fetchPakkiThreadConversation(
 				limit: 100,
 			})
 	).then((res) => {
+		const alreadyHydrated = hydrateCachedConversation(noteId);
+		if (alreadyHydrated) return alreadyHydrated;
 		const ordered = normalizeConversationOrder(res);
-		if (conversationCache.size >= MAX_CONVERSATION_CACHE_ENTRIES) {
-			const oldestKey = conversationCache.keys().next().value;
-			if (oldestKey !== undefined) {
-				conversationCache.delete(oldestKey);
-			}
-		}
-		conversationCache.set(noteId, ordered);
-		return ordered;
+		ingestPakkiNotes(ordered);
+		conversationIdCache.set(noteId, ordered.map((item) => item.id));
+		return ordered.map((item) => getPakkiNote(item.id) ?? item);
 	}).finally(() => {
 		inflightConversationRequests.delete(noteId);
 	});
@@ -419,20 +432,16 @@ export async function fetchPakkiThreadConversation(
 }
 
 export function getPakkiThreadConversation(noteId: string): Misskey.entities.Note[] | null {
-	return conversationCache.get(noteId) ?? getPakkiCachedThreadConversation(noteId);
+	return hydrateCachedConversation(noteId);
 }
 
 export function invalidatePakkiThreadConversationNote(noteId: string): void {
-	conversationCache.delete(noteId);
-	for (const [key, notes] of conversationCache.entries()) {
-		if (notes.some((item) => item.id === noteId)) {
-			conversationCache.delete(key);
-		}
-	}
+	conversationIdCache.delete(noteId);
+	conversationIdCache.deleteWhere((_key, ids) => ids.includes(noteId));
 }
 
 export function clearPakkiThreadConversationCache(): void {
-	conversationCache.clear();
+	conversationIdCache.clear();
 	inflightConversationRequests.clear();
 }
 

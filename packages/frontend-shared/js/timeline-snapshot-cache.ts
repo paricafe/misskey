@@ -3,23 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { readStoredCurrentAccountId } from './note-reaction-outbox.js';
-import { recordTelemetryCounter } from './telemetry/index.js';
 
 export const TIMELINE_SNAPSHOT_DB_NAME = 'mk-timeline-snapshots-v1';
-export const TIMELINE_SNAPSHOT_STORE_NAME = 'snapshots';
-export const TIMELINE_SNAPSHOT_SCHEMA_VERSION = 1;
-export const TIMELINE_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
-export const TIMELINE_SNAPSHOT_MAX_FUTURE_SKEW_MS = 60 * 1000;
-export const TIMELINE_SNAPSHOT_MAX_NOTES = 15;
 export const TIMELINE_SNAPSHOT_CATCHUP_LIMIT = 16;
-export const TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT = 2;
-export const TIMELINE_SNAPSHOT_MAX_TOTAL_RECORDS = 6;
-export const TIMELINE_SNAPSHOT_MAX_BYTES = 120 * 1024;
-export const TIMELINE_SNAPSHOT_SAVE_DEBOUNCE_MS = 2500;
 
-const MAX_RAW_BASELINES_PER_SCOPE = 256;
 const VISIBILITY_EPOCH_KEY_PREFIX = 'mk_tl_snap_vis:';
 const GLOBAL_VISIBILITY_EPOCH_KEY = 'mk_tl_snap_vis_all';
 const ELIGIBLE_LIST_KEY_RE = /^list:[A-Za-z0-9_-]+$/;
@@ -73,21 +61,6 @@ export type TimelineSnapshotScope = {
 	visibilityEpoch: number;
 };
 
-export type TimelineSnapshotRecord<T extends { id: string } = Misskey.entities.Note> = {
-	storageKey: string;
-	schemaVersion: number;
-	host: string;
-	accountId: string | null;
-	accountScope: string;
-	feedKey: string;
-	filterSig: string;
-	savedAt: number;
-	visibilityEpoch?: number;
-	canFetchOlder: boolean;
-	rawOldestCursor: string | null;
-	notes: T[];
-};
-
 export type StagedGapPage<T extends { id: string }> = {
 	items: T[];
 	ceilingId: string;
@@ -110,37 +83,10 @@ export type ReconcileCatchUpResult<T extends { id: string }> = {
 	} | null;
 };
 
-type RawReactionBaseline = {
-	myReaction: string | null | undefined;
-	reactions: Record<string, number>;
-	reactionCount: number | undefined;
-	reactionEmojis: Record<string, string> | undefined;
-};
-
-type PendingSaveEntry = {
-	storageKey: string;
-	scope: TimelineSnapshotScope;
-	feedKey: string;
-	filterSig: string;
-	canFetchOlder: boolean;
-	rawOldestCursor: string | null;
-	notes: Misskey.entities.Note[];
-	useRecordedBaselines: boolean;
-	isSigningOut?: () => boolean;
-	timerId: number | null;
-	dueAt: number;
-};
-
 let sessionGeneration = 0;
 let globalVisibilityFloor = 0;
-let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
-let cachedDbFactory: IDBFactory | null = null;
-let resolvedSnapshotDb: IDBDatabase | null = null;
-const pendingSaves = new Map<string, PendingSaveEntry>();
-const rawBaselinesByScope = new Map<string, Map<string, RawReactionBaseline>>();
 const visibilityEpochByScope = new Map<string, number>();
 const purgeListeners = new Set<(accountScope: string | null) => void>();
-let flushListenersBound = false;
 let storageListenerBound = false;
 
 function readStoredEpoch(key: string): number {
@@ -225,7 +171,6 @@ function ensureStorageListener(): void {
 			if (stored > (visibilityEpochByScope.get(accountScope) ?? 0)) {
 				visibilityEpochByScope.set(accountScope, stored);
 			}
-			cancelPendingSavesMatching((entry) => entry.scope.accountScope === accountScope);
 			notifyPurgeListeners(accountScope);
 		}
 	});
@@ -241,10 +186,6 @@ export function registerTimelineSnapshotPurgeListener(
 	};
 }
 
-export function canUseTimelineSnapshotStorage(): boolean {
-	return typeof window !== 'undefined' && window.indexedDB != null && typeof window.indexedDB.open === 'function';
-}
-
 export function isEligibleTimelineSnapshotFeed(feedKey: string, signedIn: boolean): boolean {
 	if (signedIn) {
 		return feedKey === 'home'
@@ -258,14 +199,6 @@ export function isEligibleTimelineSnapshotFeed(feedKey: string, signedIn: boolea
 
 export function buildTimelineSnapshotAccountScope(host: string, accountId: string | null): string {
 	return `${host}/${accountId ?? 'guest'}`;
-}
-
-export function buildTimelineSnapshotStorageKey(
-	accountScope: string,
-	feedKey: string,
-	filterSig: string,
-): string {
-	return `${accountScope}|${feedKey}|${filterSig}`;
 }
 
 export function captureTimelineSnapshotScope(host: string, accountId: string | null): TimelineSnapshotScope {
@@ -289,103 +222,8 @@ export function isTimelineSnapshotScopeCurrent(
 	return readStoredCurrentAccountId() === scope.accountId;
 }
 
-function cancelPendingSavesMatching(predicate: (entry: PendingSaveEntry) => boolean): void {
-	for (const [key, entry] of [...pendingSaves.entries()]) {
-		if (!predicate(entry)) continue;
-		if (entry.timerId !== null) {
-			window.clearTimeout(entry.timerId);
-			entry.timerId = null;
-		}
-		pendingSaves.delete(key);
-	}
-}
-
 export function invalidateTimelineSnapshotSession(): void {
 	sessionGeneration += 1;
-	cancelPendingSavesMatching(() => true);
-}
-
-function clonePlainObject<T>(value: T): T {
-	if (typeof globalThis.structuredClone === 'function') {
-		try {
-			return globalThis.structuredClone(value);
-		} catch {
-		}
-	}
-	return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-	const proto = Object.getPrototypeOf(value);
-	return proto === Object.prototype || proto === null;
-}
-
-function isValidSnapshotNote(raw: unknown, depth = 0): raw is Misskey.entities.Note {
-	if (depth > 2 || !isPlainRecord(raw)) return false;
-	if (typeof raw.id !== 'string' || raw.id.length === 0) return false;
-	if (typeof raw.createdAt !== 'string' || raw.createdAt.length === 0) return false;
-	if (typeof raw.userId !== 'string' || raw.userId.length === 0) return false;
-	if (raw.visibility === 'specified') return false;
-	if (typeof raw.visibility !== 'string') return false;
-	if (!isPlainRecord(raw.user) || typeof raw.user.id !== 'string' || typeof raw.user.username !== 'string') {
-		return false;
-	}
-	if (!isPlainRecord(raw.reactions)) return false;
-	if (typeof raw.repliesCount !== 'number' || !Number.isFinite(raw.repliesCount)) return false;
-	if (typeof raw.renoteCount !== 'number' || !Number.isFinite(raw.renoteCount)) return false;
-	if (raw.reply != null && !isValidSnapshotNote(raw.reply, depth + 1)) return false;
-	if (raw.renote != null && !isValidSnapshotNote(raw.renote, depth + 1)) return false;
-	if (raw.threadRoot != null && !isValidSnapshotNote(raw.threadRoot, depth + 1)) return false;
-	return true;
-}
-
-function isDescendingNoteIds(notes: readonly { id: string }[]): boolean {
-	for (let i = 1; i < notes.length; i++) {
-		if (notes[i]!.id > notes[i - 1]!.id) return false;
-	}
-	return true;
-}
-
-function recordBaselineForNote(scopeMap: Map<string, RawReactionBaseline>, note: Misskey.entities.Note, depth = 0): void {
-	if (depth > 2 || !note || typeof note.id !== 'string' || !isPlainRecord(note.reactions)) return;
-	const reactions: Record<string, number> = {};
-	for (const [k, v] of Object.entries(note.reactions)) {
-		if (typeof v === 'number' && Number.isFinite(v)) reactions[k] = v;
-	}
-	const reactionEmojis = isPlainRecord(note.reactionEmojis)
-		? Object.fromEntries(Object.entries(note.reactionEmojis).filter(([, v]) => typeof v === 'string')) as Record<string, string>
-		: undefined;
-	scopeMap.delete(note.id);
-	scopeMap.set(note.id, {
-		myReaction: typeof note.myReaction === 'string' || note.myReaction === null ? note.myReaction : undefined,
-		reactions,
-		reactionCount: typeof note.reactionCount === 'number' && Number.isFinite(note.reactionCount) ? note.reactionCount : undefined,
-		reactionEmojis,
-	});
-	while (scopeMap.size > MAX_RAW_BASELINES_PER_SCOPE) {
-		const oldest = scopeMap.keys().next().value;
-		if (oldest === undefined) break;
-		scopeMap.delete(oldest);
-	}
-	if (note.reply) recordBaselineForNote(scopeMap, note.reply, depth + 1);
-	if (note.renote) recordBaselineForNote(scopeMap, note.renote, depth + 1);
-	if (note.threadRoot) recordBaselineForNote(scopeMap, note.threadRoot, depth + 1);
-}
-
-export function recordRawServerNotesForSnapshot(
-	accountScope: string,
-	notes: readonly (Misskey.entities.Note | null | undefined)[],
-): void {
-	if (!accountScope || !Array.isArray(notes) || notes.length === 0) return;
-	let scopeMap = rawBaselinesByScope.get(accountScope);
-	if (!scopeMap) {
-		scopeMap = new Map();
-		rawBaselinesByScope.set(accountScope, scopeMap);
-	}
-	for (const note of notes) {
-		if (note) recordBaselineForNote(scopeMap, note, 0);
-	}
 }
 
 const TIMELINE_DISABLED_ERROR_CODES = new Set([
@@ -408,692 +246,23 @@ export function isRecoverableTimelineOfflineFallbackError(
 	return httpStatus >= 500;
 }
 
-export function deleteRawServerNoteBaseline(accountScope: string, noteId: string): void {
-	if (!accountScope || !noteId) return;
-	const scopeMap = rawBaselinesByScope.get(accountScope);
-	if (!scopeMap) return;
-	scopeMap.delete(noteId);
-	if (scopeMap.size === 0) {
-		rawBaselinesByScope.delete(accountScope);
-	}
-}
-
-export function clearRawServerNoteBaselines(accountScope?: string): void {
-	if (accountScope) {
-		rawBaselinesByScope.delete(accountScope);
-	} else {
-		rawBaselinesByScope.clear();
-	}
-}
-
-function sanitizeNoteForSnapshot(
-	note: Misskey.entities.Note,
-	scopeMap: Map<string, RawReactionBaseline> | undefined,
-	depth = 0,
-): Misskey.entities.Note {
-	const raw = clonePlainObject(note) as Misskey.entities.Note & { _shouldInsertAd_?: boolean };
-	delete raw._shouldInsertAd_;
-	const baseline = scopeMap?.get(raw.id);
-	if (baseline) {
-		raw.reactions = { ...baseline.reactions };
-		if (baseline.reactionEmojis !== undefined) {
-			raw.reactionEmojis = { ...baseline.reactionEmojis };
-		}
-		if (baseline.myReaction !== undefined) {
-			raw.myReaction = baseline.myReaction;
-		}
-		if (baseline.reactionCount !== undefined) {
-			raw.reactionCount = baseline.reactionCount;
-		}
-	}
-	if (depth < 2) {
-		if (raw.reply) raw.reply = sanitizeNoteForSnapshot(raw.reply, scopeMap, depth + 1);
-		if (raw.renote) raw.renote = sanitizeNoteForSnapshot(raw.renote, scopeMap, depth + 1);
-		if (raw.threadRoot) raw.threadRoot = sanitizeNoteForSnapshot(raw.threadRoot, scopeMap, depth + 1);
-	}
-	return raw;
-}
-
-export function prepareNotesWindowForTimelineSnapshot(
-	accountScope: string,
-	notes: readonly Misskey.entities.Note[],
-	maxNotes = TIMELINE_SNAPSHOT_MAX_NOTES,
-	options?: { useRecordedBaselines?: boolean },
-): { notes: Misskey.entities.Note[]; truncatedTail: boolean } {
-	const scopeMap = options?.useRecordedBaselines === false ? undefined : rawBaselinesByScope.get(accountScope);
-	const out: Misskey.entities.Note[] = [];
-	let truncatedTail = false;
-	for (const note of notes) {
-		if (!isValidSnapshotNote(note)) continue;
-		if (out.length >= maxNotes) {
-			truncatedTail = true;
-			break;
-		}
-		out.push(sanitizeNoteForSnapshot(note, scopeMap, 0));
-	}
-	return { notes: out, truncatedTail };
-}
-
-export function prepareNotesForTimelineSnapshot(
-	accountScope: string,
-	notes: readonly Misskey.entities.Note[],
-	maxNotes = TIMELINE_SNAPSHOT_MAX_NOTES,
-): Misskey.entities.Note[] {
-	return prepareNotesWindowForTimelineSnapshot(accountScope, notes, maxNotes).notes;
-}
-
-function estimateJsonByteLength(value: unknown): number {
-	const json = JSON.stringify(value);
-	if (typeof TextEncoder === 'function') {
-		return new TextEncoder().encode(json).byteLength;
-	}
-	return json.length * 2;
-}
-
-function trimSnapshotToByteLimit(record: TimelineSnapshotRecord): TimelineSnapshotRecord | null {
-	const initialNotes = record.notes.slice(0, TIMELINE_SNAPSHOT_MAX_NOTES);
-	let current: TimelineSnapshotRecord = {
-		...record,
-		notes: initialNotes,
-	};
-	if (current.notes.length === 0) return null;
-	if (estimateJsonByteLength(current) <= TIMELINE_SNAPSHOT_MAX_BYTES) return current;
-
-	while (current.notes.length > 1 && estimateJsonByteLength(current) > TIMELINE_SNAPSHOT_MAX_BYTES) {
-		const nextNotes = current.notes.slice(0, current.notes.length - 1);
-		current = {
-			...current,
-			notes: nextNotes,
-			canFetchOlder: true,
-			rawOldestCursor: nextNotes.at(-1)?.id ?? null,
-		};
-	}
-	if (estimateJsonByteLength(current) > TIMELINE_SNAPSHOT_MAX_BYTES) return null;
-	return current;
-}
-
-let prewarmOpenFailed = false;
-let cachedDbReportError = false;
-
-function invalidateCachedSnapshotDb(db?: IDBDatabase | null): void {
-	if (!db || resolvedSnapshotDb === db) {
-		resolvedSnapshotDb = null;
-	}
-	cachedDbPromise = null;
-	cachedDbReportError = false;
-}
-
-function openSnapshotDb(opts?: { silentError?: boolean }): Promise<IDBDatabase | null> {
-	if (!canUseTimelineSnapshotStorage()) return Promise.resolve(null);
-	const silentError = opts?.silentError === true;
-	const factory = window.indexedDB;
-	if (cachedDbPromise && cachedDbFactory === factory) {
-		if (!silentError) {
-			cachedDbReportError = true;
-		}
-		return cachedDbPromise;
-	}
-	resolvedSnapshotDb = null;
-	cachedDbFactory = factory;
-	cachedDbReportError = !silentError;
-	let settledFailed = false;
-	let promise: Promise<IDBDatabase | null> | null = null;
-	const handleFailure = () => {
-		settledFailed = true;
-		const isCurrentPromise = promise !== null && cachedDbPromise === promise;
-		const shouldReport = !silentError || (isCurrentPromise && cachedDbReportError);
-		if (shouldReport) {
-			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-		} else {
-			prewarmOpenFailed = true;
-		}
-		if (isCurrentPromise) {
-			cachedDbPromise = null;
-			cachedDbReportError = false;
-		}
-	};
-	promise = new Promise<IDBDatabase | null>((resolve) => {
-		try {
-			const req = factory.open(TIMELINE_SNAPSHOT_DB_NAME, TIMELINE_SNAPSHOT_SCHEMA_VERSION);
-			req.onupgradeneeded = () => {
-				const db = req.result;
-				if (!db.objectStoreNames.contains(TIMELINE_SNAPSHOT_STORE_NAME)) {
-					db.createObjectStore(TIMELINE_SNAPSHOT_STORE_NAME, { keyPath: 'storageKey' });
-				}
-			};
-			req.onsuccess = () => {
-				const db = req.result;
-				prewarmOpenFailed = false;
-				if (cachedDbPromise === promise) {
-					resolvedSnapshotDb = db;
-				}
-				const clearClosedDb = () => {
-					if (resolvedSnapshotDb === db) {
-						resolvedSnapshotDb = null;
-					}
-					if (cachedDbPromise === promise) {
-						cachedDbPromise = null;
-					}
-				};
-				db.onclose = clearClosedDb;
-				db.onversionchange = () => {
-					try {
-						db.close();
-					} catch {
-					}
-					clearClosedDb();
-				};
-				resolve(db);
-			};
-			req.onerror = () => {
-				handleFailure();
-				resolve(null);
-			};
-			req.onblocked = () => {
-				handleFailure();
-				resolve(null);
-			};
-		} catch {
-			handleFailure();
-			resolve(null);
-		}
-	});
-	if (!settledFailed) {
-		cachedDbPromise = promise;
-	}
-	return promise;
-}
-
 export function closeTimelineSnapshotDbForTest(): void {
 	invalidateTimelineSnapshotSession();
-	clearRawServerNoteBaselines();
 	globalVisibilityFloor = 0;
 	visibilityEpochByScope.clear();
-	prewarmOpenFailed = false;
-	cachedDbReportError = false;
-	resolvedSnapshotDb = null;
-	if (cachedDbPromise) {
-		void cachedDbPromise.then((db) => {
-			try {
-				db?.close();
-			} catch {
-			}
-		});
-	}
-	cachedDbPromise = null;
-	cachedDbFactory = null;
-}
-
-function deleteKeysInStore(db: IDBDatabase, keys: string[]): Promise<void> {
-	if (keys.length === 0) return Promise.resolve();
-	return new Promise<void>((resolve) => {
-		try {
-			const tx = db.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
-			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
-			for (const key of keys) {
-				store.delete(key);
-			}
-			tx.oncomplete = () => resolve();
-			tx.onerror = () => resolve();
-			tx.onabort = () => resolve();
-		} catch {
-			resolve();
-		}
-	});
-}
-
-function getAllRecords(db: IDBDatabase): Promise<TimelineSnapshotRecord[]> {
-	return new Promise<TimelineSnapshotRecord[]>((resolve) => {
-		try {
-			const tx = db.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readonly');
-			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
-			const req = store.getAll();
-			req.onsuccess = () => resolve(Array.isArray(req.result) ? (req.result as TimelineSnapshotRecord[]) : []);
-			req.onerror = () => resolve([]);
-		} catch {
-			resolve([]);
-		}
-	});
-}
-
-function getRecordByKey(db: IDBDatabase, key: string): Promise<{ value: TimelineSnapshotRecord | undefined; staleDb: boolean }> {
-	return new Promise<{ value: TimelineSnapshotRecord | undefined; staleDb: boolean }>((resolve) => {
-		try {
-			const tx = db.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readonly');
-			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
-			const req = store.get(key);
-			req.onsuccess = () => resolve({ value: req.result as TimelineSnapshotRecord | undefined, staleDb: false });
-			req.onerror = () => {
-				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-				resolve({ value: undefined, staleDb: false });
-			};
-		} catch {
-			invalidateCachedSnapshotDb(db);
-			resolve({ value: undefined, staleDb: true });
-		}
-	});
-}
-
-export async function readTimelineSnapshot(params: {
-	scope: TimelineSnapshotScope;
-	feedKey: string;
-	filterSig: string;
-	now?: number;
-	isSigningOut?: () => boolean;
-}): Promise<TimelineSnapshotRecord | null> {
-	const { scope, feedKey, filterSig, isSigningOut } = params;
-	if (!canUseTimelineSnapshotStorage()) return null;
-	if (!isEligibleTimelineSnapshotFeed(feedKey, scope.accountId !== null)) return null;
-	if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
-
-	let db = await openSnapshotDb();
-	if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
-
-	const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, feedKey, filterSig);
-	let lookup = await getRecordByKey(db, storageKey);
-	if (lookup.staleDb) {
-		db = await openSnapshotDb();
-		if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
-		lookup = await getRecordByKey(db, storageKey);
-		if (lookup.staleDb) {
-			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-			return null;
-		}
-	}
-	const raw = lookup.value;
-	if (!raw || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
-
-	const now = params.now ?? Date.now();
-	const recordVisibilityEpoch = typeof raw.visibilityEpoch === 'number' && Number.isFinite(raw.visibilityEpoch)
-		? raw.visibilityEpoch
-		: 0;
-	const isLifecycleMiss = raw.schemaVersion !== TIMELINE_SNAPSHOT_SCHEMA_VERSION
-		|| recordVisibilityEpoch < scope.visibilityEpoch
-		|| (typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && now - raw.savedAt > TIMELINE_SNAPSHOT_TTL_MS);
-	const invalid = isLifecycleMiss
-		|| raw.storageKey !== storageKey
-		|| raw.accountScope !== scope.accountScope
-		|| raw.feedKey !== feedKey
-		|| raw.filterSig !== filterSig
-		|| typeof raw.savedAt !== 'number'
-		|| !Number.isFinite(raw.savedAt)
-		|| raw.savedAt > now + TIMELINE_SNAPSHOT_MAX_FUTURE_SKEW_MS
-		|| !Array.isArray(raw.notes)
-		|| raw.notes.length === 0
-		|| raw.notes.length > TIMELINE_SNAPSHOT_MAX_NOTES
-		|| !isDescendingNoteIds(raw.notes)
-		|| !raw.notes.every((n) => isValidSnapshotNote(n, 0));
-
-	if (invalid) {
-		if (!isLifecycleMiss) {
-			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-		}
-		await deleteKeysInStore(db, [storageKey]);
-		return null;
-	}
-
-	const sanitized: TimelineSnapshotRecord = {
-		storageKey: raw.storageKey,
-		schemaVersion: raw.schemaVersion,
-		host: raw.host,
-		accountId: raw.accountId,
-		accountScope: raw.accountScope,
-		feedKey: raw.feedKey,
-		filterSig: raw.filterSig,
-		savedAt: raw.savedAt,
-		visibilityEpoch: raw.visibilityEpoch,
-		canFetchOlder: raw.canFetchOlder,
-		rawOldestCursor: typeof raw.rawOldestCursor === 'string' ? raw.rawOldestCursor : (raw.notes.at(-1)?.id ?? null),
-		notes: raw.notes,
-	};
-	recordTelemetryCounter('tl_snapshot_hit', 'global', 1);
-	return sanitized;
-}
-
-export async function deleteTimelineSnapshotKey(params: {
-	scope: TimelineSnapshotScope;
-	feedKey: string;
-	filterSig: string;
-	isSigningOut?: () => boolean;
-}): Promise<void> {
-	const { scope, feedKey, filterSig, isSigningOut } = params;
-	const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, feedKey, filterSig);
-	cancelPendingSavesMatching((entry) => entry.storageKey === storageKey);
-	if (!canUseTimelineSnapshotStorage()) return;
-	if (!isEligibleTimelineSnapshotFeed(feedKey, scope.accountId !== null)) return;
-	if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
-	const db = await openSnapshotDb();
-	if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
-	await deleteKeysInStore(db, [storageKey]);
-}
-
-function buildBoundedSnapshotRecord(params: {
-	scope: TimelineSnapshotScope;
-	feedKey: string;
-	filterSig: string;
-	notes: readonly Misskey.entities.Note[];
-	canFetchOlder: boolean;
-	rawOldestCursor: string | null;
-	useRecordedBaselines?: boolean;
-	now?: number;
-	isSigningOut?: () => boolean;
-}): { storageKey: string; bounded: TimelineSnapshotRecord } | null {
-	const { scope, feedKey, filterSig, isSigningOut } = params;
-	if (!canUseTimelineSnapshotStorage()) return null;
-	if (!isEligibleTimelineSnapshotFeed(feedKey, scope.accountId !== null)) return null;
-	if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return null;
-
-	const { notes: preparedNotes, truncatedTail } = prepareNotesWindowForTimelineSnapshot(
-		scope.accountScope,
-		params.notes,
-		TIMELINE_SNAPSHOT_MAX_NOTES,
-		{ useRecordedBaselines: params.useRecordedBaselines },
-	);
-	if (preparedNotes.length === 0 || !isDescendingNoteIds(preparedNotes)) return null;
-
-	const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, feedKey, filterSig);
-	const candidate: TimelineSnapshotRecord = {
-		storageKey,
-		schemaVersion: TIMELINE_SNAPSHOT_SCHEMA_VERSION,
-		host: scope.host,
-		accountId: scope.accountId,
-		accountScope: scope.accountScope,
-		feedKey,
-		filterSig,
-		savedAt: params.now ?? Date.now(),
-		visibilityEpoch: scope.visibilityEpoch,
-		canFetchOlder: params.canFetchOlder || truncatedTail,
-		rawOldestCursor: truncatedTail
-			? (preparedNotes.at(-1)?.id ?? null)
-			: (params.rawOldestCursor ?? preparedNotes.at(-1)?.id ?? null),
-		notes: preparedNotes,
-	};
-
-	const bounded = trimSnapshotToByteLimit(candidate);
-	if (!bounded) return null;
-	return { storageKey, bounded };
-}
-
-export async function writeTimelineSnapshot(params: {
-	scope: TimelineSnapshotScope;
-	feedKey: string;
-	filterSig: string;
-	notes: readonly Misskey.entities.Note[];
-	canFetchOlder: boolean;
-	rawOldestCursor: string | null;
-	useRecordedBaselines?: boolean;
-	now?: number;
-	isSigningOut?: () => boolean;
-}): Promise<boolean> {
-	const built = buildBoundedSnapshotRecord(params);
-	if (!built) return false;
-	const { storageKey, bounded } = built;
-	const { scope, isSigningOut } = params;
-
-	const db = await openSnapshotDb();
-	if (!db || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return false;
-
-	const runWriteOnDb = (targetDb: IDBDatabase, allowReopenOnThrow: boolean): Promise<{ ok: boolean; staleDb: boolean }> => new Promise((resolve) => {
-		if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
-			resolve({ ok: false, staleDb: false });
-			return;
-		}
-		let done = false;
-		let abortedIntentionally = false;
-		let errorRecorded = false;
-		const recordWriteError = () => {
-			if (errorRecorded) return;
-			errorRecorded = true;
-			recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-		};
-		const finish = (ok: boolean, staleDb = false) => {
-			if (done) return;
-			done = true;
-			resolve({ ok, staleDb });
-		};
-		try {
-			const tx = targetDb.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
-			const store = tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME);
-			tx.oncomplete = () => finish(true);
-			tx.onerror = () => {
-				recordWriteError();
-				finish(false);
-			};
-			tx.onabort = () => {
-				if (!abortedIntentionally) {
-					recordWriteError();
-				}
-				finish(false);
-			};
-			const getAllReq = store.getAll();
-			getAllReq.onerror = () => {
-				recordWriteError();
-				abortedIntentionally = true;
-				try {
-					tx.abort();
-				} catch {
-				}
-				finish(false);
-			};
-			getAllReq.onsuccess = () => {
-				if (!isTimelineSnapshotScopeCurrent(scope, isSigningOut)) {
-					abortedIntentionally = true;
-					try {
-						tx.abort();
-					} catch {
-					}
-					finish(false);
-					return;
-				}
-				const existing = Array.isArray(getAllReq.result) ? (getAllReq.result as TimelineSnapshotRecord[]) : [];
-				const others = existing.filter((rec) => rec.storageKey !== storageKey);
-				const sameAccount = others.filter((rec) => rec.accountScope === scope.accountScope).sort((a, b) => a.savedAt - b.savedAt);
-				const toDelete = new Set<string>();
-				while (sameAccount.length >= TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT) {
-					const evicted = sameAccount.shift();
-					if (evicted) toDelete.add(evicted.storageKey);
-				}
-				const remaining = others.filter((rec) => !toDelete.has(rec.storageKey)).sort((a, b) => a.savedAt - b.savedAt);
-				while (remaining.length >= TIMELINE_SNAPSHOT_MAX_TOTAL_RECORDS) {
-					const evicted = remaining.shift();
-					if (evicted) toDelete.add(evicted.storageKey);
-				}
-				for (const key of toDelete) {
-					store.delete(key);
-				}
-				store.put(bounded);
-			};
-		} catch {
-			invalidateCachedSnapshotDb(targetDb);
-			if (!allowReopenOnThrow) {
-				recordWriteError();
-			}
-			finish(false, allowReopenOnThrow);
-		}
-	});
-
-	const firstAttempt = await runWriteOnDb(db, true);
-	if (!firstAttempt.staleDb) {
-		return firstAttempt.ok;
-	}
-	const reopenedDb = await openSnapshotDb();
-	if (!reopenedDb || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return false;
-	const retryAttempt = await runWriteOnDb(reopenedDb, false);
-	return retryAttempt.ok;
-}
-
-function ensureFlushListeners(): void {
-	if (flushListenersBound || typeof window === 'undefined') return;
-	flushListenersBound = true;
-	ensureStorageListener();
-	const onFlush = () => {
-		flushPendingTimelineSnapshots();
-	};
-	window.addEventListener('pagehide', onFlush);
-	window.document?.addEventListener('visibilitychange', () => {
-		if (window.document.visibilityState === 'hidden') {
-			onFlush();
-		}
-	});
-}
-
-export function scheduleTimelineSnapshotSave(params: {
-	scope: TimelineSnapshotScope;
-	feedKey: string;
-	filterSig: string;
-	notes: readonly Misskey.entities.Note[];
-	canFetchOlder: boolean;
-	rawOldestCursor: string | null;
-	useRecordedBaselines?: boolean;
-	debounceMs?: number;
-	isSigningOut?: () => boolean;
-}): void {
-	if (!canUseTimelineSnapshotStorage()) return;
-	if (!isEligibleTimelineSnapshotFeed(params.feedKey, params.scope.accountId !== null)) return;
-	if (!isTimelineSnapshotScopeCurrent(params.scope, params.isSigningOut)) return;
-
-	ensureFlushListeners();
-	const storageKey = buildTimelineSnapshotStorageKey(params.scope.accountScope, params.feedKey, params.filterSig);
-	const delayMs = params.debounceMs ?? TIMELINE_SNAPSHOT_SAVE_DEBOUNCE_MS;
-	const requestedDueAt = Date.now() + delayMs;
-	const truncated = params.notes.length > TIMELINE_SNAPSHOT_MAX_NOTES;
-	const slicedNotes = truncated ? params.notes.slice(0, TIMELINE_SNAPSHOT_MAX_NOTES) : params.notes.slice();
-	const nextCanFetchOlder = params.canFetchOlder || truncated;
-	const nextRawOldestCursor = truncated ? (slicedNotes.at(-1)?.id ?? null) : params.rawOldestCursor;
-	const nextUseRecordedBaselines = params.useRecordedBaselines !== false;
-
-	const prev = pendingSaves.get(storageKey);
-	if (prev?.timerId !== null && prev?.timerId !== undefined && requestedDueAt + 10 >= prev.dueAt) {
-		prev.scope = params.scope;
-		prev.feedKey = params.feedKey;
-		prev.filterSig = params.filterSig;
-		prev.canFetchOlder = nextCanFetchOlder;
-		prev.rawOldestCursor = nextRawOldestCursor;
-		prev.notes = slicedNotes;
-		prev.useRecordedBaselines = nextUseRecordedBaselines;
-		prev.isSigningOut = params.isSigningOut;
-		return;
-	}
-	if (resolvedSnapshotDb === null && cachedDbPromise === null && !prewarmOpenFailed) {
-		void openSnapshotDb({ silentError: true });
-	}
-	if (prev?.timerId !== null && prev?.timerId !== undefined) {
-		window.clearTimeout(prev.timerId);
-	}
-	const entry: PendingSaveEntry = {
-		storageKey,
-		scope: params.scope,
-		feedKey: params.feedKey,
-		filterSig: params.filterSig,
-		canFetchOlder: nextCanFetchOlder,
-		rawOldestCursor: nextRawOldestCursor,
-		notes: slicedNotes,
-		useRecordedBaselines: nextUseRecordedBaselines,
-		isSigningOut: params.isSigningOut,
-		timerId: null,
-		dueAt: requestedDueAt,
-	};
-	entry.timerId = window.setTimeout(() => {
-		const current = pendingSaves.get(storageKey);
-		if (current !== entry) return;
-		pendingSaves.delete(storageKey);
-		void writeTimelineSnapshot({
-			scope: entry.scope,
-			feedKey: entry.feedKey,
-			filterSig: entry.filterSig,
-			notes: entry.notes,
-			canFetchOlder: entry.canFetchOlder,
-			rawOldestCursor: entry.rawOldestCursor,
-			useRecordedBaselines: entry.useRecordedBaselines,
-			isSigningOut: entry.isSigningOut,
-		});
-	}, delayMs);
-	pendingSaves.set(storageKey, entry);
-}
-
-export function flushPendingTimelineSnapshots(): void {
-	const entries = [...pendingSaves.values()];
-	pendingSaves.clear();
-	for (const entry of entries) {
-		if (entry.timerId !== null) {
-			window.clearTimeout(entry.timerId);
-			entry.timerId = null;
-		}
-		if (!isTimelineSnapshotScopeCurrent(entry.scope, entry.isSigningOut)) continue;
-		const writeParams = {
-			scope: entry.scope,
-			feedKey: entry.feedKey,
-			filterSig: entry.filterSig,
-			notes: entry.notes,
-			canFetchOlder: entry.canFetchOlder,
-			rawOldestCursor: entry.rawOldestCursor,
-			useRecordedBaselines: entry.useRecordedBaselines,
-			isSigningOut: entry.isSigningOut,
-		};
-		if (resolvedSnapshotDb !== null) {
-			const activeDb = resolvedSnapshotDb;
-			const built = buildBoundedSnapshotRecord(writeParams);
-			if (!built) continue;
-			let flushErrorRecorded = false;
-			const recordFlushError = () => {
-				if (flushErrorRecorded) return;
-				flushErrorRecorded = true;
-				recordTelemetryCounter('tl_snapshot_err', 'global', 1);
-			};
-			try {
-				const tx = activeDb.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
-				tx.onerror = recordFlushError;
-				tx.onabort = recordFlushError;
-				tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME).put(built.bounded);
-				continue;
-			} catch {
-				invalidateCachedSnapshotDb(activeDb);
-			}
-		}
-		void writeTimelineSnapshot(writeParams);
-	}
-}
-
-export function cancelPendingTimelineSnapshotSaves(accountScope?: string): void {
-	cancelPendingSavesMatching((entry) => !accountScope || entry.scope.accountScope === accountScope);
 }
 
 export async function purgeAccountTimelineSnapshots(host: string, accountId: string | null): Promise<void> {
 	const accountScope = buildTimelineSnapshotAccountScope(host, accountId);
 	bumpVisibilityEpoch(accountScope);
-	cancelPendingSavesMatching((entry) => entry.scope.accountScope === accountScope);
-	rawBaselinesByScope.delete(accountScope);
 	notifyPurgeListeners(accountScope);
-	if (!canUseTimelineSnapshotStorage()) return;
-	if (resolvedSnapshotDb === null && cachedDbPromise === null) return;
-	const db = await openSnapshotDb();
-	if (!db) return;
-	const all = await getAllRecords(db);
-	const keys = all.filter((rec) => rec.accountScope === accountScope).map((rec) => rec.storageKey);
-	await deleteKeysInStore(db, keys);
 }
 
 export async function clearAllTimelineSnapshots(): Promise<void> {
 	sessionGeneration += 1;
 	bumpVisibilityEpoch(null);
-	cancelPendingSavesMatching(() => true);
-	rawBaselinesByScope.clear();
 	notifyPurgeListeners(null);
-	if (!canUseTimelineSnapshotStorage()) return;
-	if (resolvedSnapshotDb === null && cachedDbPromise === null) return;
-	const db = await openSnapshotDb();
-	if (!db) return;
-	await new Promise<void>((resolve) => {
-		try {
-			const tx = db.transaction(TIMELINE_SNAPSHOT_STORE_NAME, 'readwrite');
-			tx.objectStore(TIMELINE_SNAPSHOT_STORE_NAME).clear();
-			tx.oncomplete = () => resolve();
-			tx.onerror = () => resolve();
-			tx.onabort = () => resolve();
-		} catch {
-			resolve();
-		}
-	});
+	cleanupLegacyTimelineSnapshotDatabase();
 }
 
 export function cleanupLegacyTimelineSnapshotDatabase(): void {
@@ -1109,20 +278,10 @@ export function cleanupLegacyTimelineSnapshotDatabase(): void {
 export function deleteTimelineSnapshotDatabase(): Promise<void> {
 	sessionGeneration += 1;
 	bumpVisibilityEpoch(null);
-	cancelPendingSavesMatching(() => true);
-	rawBaselinesByScope.clear();
 	notifyPurgeListeners(null);
-	resolvedSnapshotDb = null;
-	if (cachedDbPromise) {
-		void cachedDbPromise.then((db) => {
-			try {
-				db?.close();
-			} catch {
-			}
-		});
-		cachedDbPromise = null;
+	if (typeof window === 'undefined' || !window.indexedDB || typeof window.indexedDB.deleteDatabase !== 'function') {
+		return Promise.resolve();
 	}
-	if (!canUseTimelineSnapshotStorage()) return Promise.resolve();
 	return new Promise<void>((resolve) => {
 		try {
 			const req = window.indexedDB.deleteDatabase(TIMELINE_SNAPSHOT_DB_NAME);

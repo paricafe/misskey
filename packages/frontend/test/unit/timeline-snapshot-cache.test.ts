@@ -6,27 +6,18 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type * as Misskey from 'misskey-js';
 import {
-	TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT,
-	TIMELINE_SNAPSHOT_SCHEMA_VERSION,
-	TIMELINE_SNAPSHOT_STORE_NAME,
-	TIMELINE_SNAPSHOT_TTL_MS,
-	buildTimelineSnapshotStorageKey,
+	TIMELINE_SNAPSHOT_DB_NAME,
 	captureTimelineSnapshotScope,
+	cleanupLegacyTimelineSnapshotDatabase,
+	clearAllTimelineSnapshots,
 	closeTimelineSnapshotDbForTest,
-	deleteTimelineSnapshotKey,
-	flushPendingTimelineSnapshots,
+	deleteTimelineSnapshotDatabase,
 	isEligibleTimelineSnapshotFeed,
 	isTimelineSnapshotScopeCurrent,
 	isTimelineVisibilityMutatingEndpoint,
-	prepareNotesForTimelineSnapshot,
 	purgeAccountTimelineSnapshots,
-	readTimelineSnapshot,
 	reconcileTimelineSnapshotCatchUp,
-	recordRawServerNotesForSnapshot,
-	scheduleTimelineSnapshotSave,
-	writeTimelineSnapshot,
 } from '@@/js/timeline-snapshot-cache.js';
-import * as telemetryMod from '@@/js/telemetry/index.js';
 import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
 import {
 	MAX_BOOT_TIMELINE_PREFETCH_AGE_MS,
@@ -56,105 +47,22 @@ vi.mock('mfm-js', async (importOriginal) => {
 });
 
 function createMemoryIdbFactory() {
-	const stores = new Map<string, Map<string, unknown>>();
-	const getStore = (name: string) => {
-		let map = stores.get(name);
-		if (!map) {
-			map = new Map();
-			stores.set(name, map);
-		}
-		return map;
-	};
-	const makeReq = <T,>(run: () => T) => {
-		const req: Record<string, unknown> = { result: undefined, error: null, onsuccess: null, onerror: null };
-		queueMicrotask(() => {
-			try {
-				req.result = run();
-				(req.onsuccess as (() => void) | null)?.();
-			} catch (err) {
-				req.error = err;
-				(req.onerror as (() => void) | null)?.();
-			}
-		});
-		return req;
-	};
+	const openSpy = vi.fn(() => {
+		throw new Error('indexedDB.open should not be called for retired timeline snapshots');
+	});
+	const deletedDbs: string[] = [];
 	const factory = {
-		open: (_name: string, _version?: number) => {
-			const db = {
-				objectStoreNames: { contains: (s: string) => stores.has(s) },
-				createObjectStore: (s: string) => {
-					getStore(s);
-					return {};
-				},
-				close: () => {},
-				onversionchange: null,
-				transaction: (storeName: string) => {
-					const map = getStore(storeName);
-					const snapshot = new Map(map);
-					const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null };
-					let scheduled = false;
-					let aborted = false;
-					tx.abort = () => {
-						if (aborted) return;
-						aborted = true;
-						stores.set(storeName, snapshot);
-						queueMicrotask(() => (tx.onabort as (() => void) | null)?.());
-					};
-					const scheduleComplete = () => {
-						if (scheduled || aborted) return;
-						scheduled = true;
-						queueMicrotask(() => queueMicrotask(() => {
-							if (!aborted) (tx.oncomplete as (() => void) | null)?.();
-						}));
-					};
-					tx.objectStore = () => ({
-						get: (key: string) => {
-							const req = makeReq(() => structuredClone(map.get(key)));
-							scheduleComplete();
-							return req;
-						},
-						getAll: () => {
-							const req = makeReq(() => [...map.values()].map((v) => structuredClone(v)));
-							scheduleComplete();
-							return req;
-						},
-						put: (value: { storageKey: string }) => {
-							if (!aborted) map.set(value.storageKey, structuredClone(value));
-							scheduleComplete();
-						},
-						delete: (key: string) => {
-							if (!aborted) map.delete(key);
-							scheduleComplete();
-						},
-						clear: () => {
-							if (!aborted) map.clear();
-							scheduleComplete();
-						},
-					});
-					return tx;
-				},
-			};
-			const req: Record<string, unknown> = {
-				result: db,
-				onsuccess: null,
-				onerror: null,
-				onupgradeneeded: null,
-				onblocked: null,
-			};
+		open: openSpy,
+		deleteDatabase: (name: string) => {
+			deletedDbs.push(name);
+			const req: Record<string, unknown> = { result: undefined, error: null, onsuccess: null, onerror: null, onblocked: null };
 			queueMicrotask(() => {
-				if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) {
-					(req.onupgradeneeded as (() => void) | null)?.();
-				}
 				(req.onsuccess as (() => void) | null)?.();
 			});
 			return req;
 		},
-		deleteDatabase: () => {
-			stores.clear();
-			return makeReq(() => undefined);
-		},
 	} as unknown as IDBFactory;
-	return { factory, stores };
+	return { factory, openSpy, deletedDbs };
 }
 
 function makeNote(id: string, overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
@@ -188,14 +96,16 @@ function makeNote(id: string, overrides: Partial<Misskey.entities.Note> = {}): M
 
 const originalIndexedDb = window.indexedDB;
 
-let lastMemoryStores: Map<string, Map<string, unknown>> | null = null;
+let lastOpenSpy: ReturnType<typeof vi.fn> | null = null;
+let lastDeletedDbs: string[] = [];
 
 beforeEach(() => {
 	vi.useFakeTimers();
 	window.localStorage.clear();
 	window.localStorage.setItem('account', JSON.stringify({ id: 'acc-a' }));
-	const { factory, stores } = createMemoryIdbFactory();
-	lastMemoryStores = stores;
+	const { factory, openSpy, deletedDbs } = createMemoryIdbFactory();
+	lastOpenSpy = openSpy;
+	lastDeletedDbs = deletedDbs;
 	Object.defineProperty(window, 'indexedDB', { configurable: true, value: factory });
 	vi.mocked(misskeyApi).mockReset();
 });
@@ -220,80 +130,32 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(isTimelineVisibilityMutatingEndpoint('i/update', { name: 'Alice' })).toBe(false);
 	});
 
-	test('blocks Account A debounced/pagehide writes after switching to Account B', async () => {
+	test('fences account scopes, bumps visibility epochs, and deletes legacy snapshot DB without opening it', async () => {
 		const scopeA = captureTimelineSnapshotScope('example.com', 'acc-a');
-		scheduleTimelineSnapshotSave({
-			scope: scopeA,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: [makeNote('n10', { visibility: 'followers', text: 'Secret A' })],
-			canFetchOlder: true,
-			rawOldestCursor: 'n10',
-		});
+		expect(isTimelineSnapshotScopeCurrent(scopeA)).toBe(true);
 
 		window.localStorage.setItem('account', JSON.stringify({ id: 'acc-b' }));
-		await purgeAccountTimelineSnapshots('example.com', 'acc-a');
-		flushPendingTimelineSnapshots();
+		expect(isTimelineSnapshotScopeCurrent(scopeA)).toBe(false);
 
-		const scopeB = captureTimelineSnapshotScope('example.com', 'acc-b');
-		const leakedB = await readTimelineSnapshot({ scope: scopeB, feedKey: 'home', filterSig: '1|1|0' });
-		expect(leakedB).toBeNull();
 		window.localStorage.setItem('account', JSON.stringify({ id: 'acc-a' }));
-		const leakedA = await readTimelineSnapshot({ scope: captureTimelineSnapshotScope('example.com', 'acc-a'), feedKey: 'home', filterSig: '1|1|0' });
-		expect(leakedA).toBeNull();
-	});
+		await purgeAccountTimelineSnapshots('example.com', 'acc-a');
+		expect(isTimelineSnapshotScopeCurrent(scopeA)).toBe(false);
 
-	test('drops expired snapshots while preserving valid notes', async () => {
-		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
+		const scopeA2 = captureTimelineSnapshotScope('example.com', 'acc-a');
+		expect(scopeA2.visibilityEpoch).toBe(scopeA.visibilityEpoch + 1);
+		expect(isTimelineSnapshotScopeCurrent(scopeA2)).toBe(true);
 
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: [makeNote('n20', { text: 'ok' }), makeNote('n19', { text: 'bad' })],
-			canFetchOlder: true,
-			rawOldestCursor: 'n19',
-		});
-		const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-		expect(loaded?.notes.map((n) => n.id)).toEqual(['n20', 'n19']);
+		cleanupLegacyTimelineSnapshotDatabase();
+		await clearAllTimelineSnapshots();
+		await deleteTimelineSnapshotDatabase();
 
-		const expired = await readTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			now: Date.now() + TIMELINE_SNAPSHOT_TTL_MS + 10_000,
-		});
-		expect(expired).toBeNull();
-	});
-
-	test('preserves raw un-overlaid server reaction baseline on snapshot serialization', () => {
-		const accountScope = 'example.com/acc-a';
-		const serverNote = makeNote('n5', { myReaction: null, reactions: { '👍': 1 }, reactionCount: 1 });
-		recordRawServerNotesForSnapshot(accountScope, [serverNote]);
-		const optimistic = { ...serverNote, myReaction: '❤️', reactions: { '👍': 1, '❤️': 1 }, reactionCount: 2, _shouldInsertAd_: true };
-		const [prepared] = prepareNotesForTimelineSnapshot(accountScope, [optimistic]);
-		expect(prepared?.myReaction).toBeNull();
-		expect(prepared?.reactions).toEqual({ '👍': 1 });
-		expect('_shouldInsertAd_' in (prepared ?? {})).toBe(false);
-	});
-
-	test('enforces byte, per-account, and total LRU record caps', async () => {
-		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
-		const hugeNotes = Array.from({ length: 15 }, (_, i) => makeNote(`n${String(100 - i).padStart(3, '0')}`, { text: 'x'.repeat(12_000) }));
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: hugeNotes,
-			canFetchOlder: false,
-			rawOldestCursor: hugeNotes.at(-1)!.id,
-		});
-		const trimmed = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-		expect(trimmed).not.toBeNull();
-		expect(trimmed!.notes.length).toBeLessThan(15);
-		expect(trimmed!.canFetchOlder).toBe(true);
-		expect(trimmed!.schemaVersion).toBe(TIMELINE_SNAPSHOT_SCHEMA_VERSION);
-		expect(trimmed!.storageKey).toBe(buildTimelineSnapshotStorageKey(scope.accountScope, 'home', '1|1|0'));
+		expect(isTimelineSnapshotScopeCurrent(scopeA2)).toBe(false);
+		expect(lastOpenSpy).not.toHaveBeenCalled();
+		expect(lastDeletedDbs).toEqual([
+			TIMELINE_SNAPSHOT_DB_NAME,
+			TIMELINE_SNAPSHOT_DB_NAME,
+			TIMELINE_SNAPSHOT_DB_NAME,
+		]);
 	});
 
 	test('reconciles overlap with covered-span deletion purge and preserves live WS notes', () => {
@@ -413,13 +275,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		const scopeBefore = captureTimelineSnapshotScope(host, 'acc-a');
 		expect(scopeBefore.visibilityEpoch).toBe(0);
 
-		const priorLoaded = await readTimelineSnapshot({
-			scope: scopeBefore,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-		});
-		expect(priorLoaded).toBeNull();
-
 		const callsBeforePurge = vi.mocked(misskeyApi).mock.calls.length;
 		vi.mocked(misskeyApi).mockImplementation(() => new Promise(() => {}));
 		await purgeAccountTimelineSnapshots(host, 'acc-a');
@@ -429,13 +284,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		entry.enqueueIncomingNote(makeNote('n11', { userId: 'other-user' }));
 		entry.flushPendingPrepends();
 		await vi.advanceTimersByTimeAsync(2600);
-
-		const afterPurge = await readTimelineSnapshot({
-			scope: captureTimelineSnapshotScope(host, 'acc-a'),
-			feedKey: 'home',
-			filterSig: '1|0|0',
-		});
-		expect(afterPurge).toBeNull();
+		expect(lastOpenSpy).not.toHaveBeenCalled();
 		pool.disposeAll();
 	});
 
@@ -479,16 +328,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(backfill.rawOldestCursor).toBe('n06');
 	});
 
-	test('P1-3 & P1-6: confirmed empty catch-up preserves only live arrivals and deletes disk snapshot', async () => {
-		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('n10')],
-			canFetchOlder: false,
-			rawOldestCursor: 'n10',
-		});
+	test('P1-3: confirmed empty catch-up preserves only live arrivals', () => {
 		const emptyWithLive = reconcileTimelineSnapshotCatchUp({
 			items: [makeNote('n11'), makeNote('n10')],
 			aheadQueue: [makeNote('n12')],
@@ -500,9 +340,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		});
 		expect(emptyWithLive.items.map((n) => n.id)).toEqual(['n11']);
 		expect(emptyWithLive.aheadQueue.map((n) => n.id)).toEqual(['n12']);
-
-		await deleteTimelineSnapshotKey({ scope, feedKey: 'home', filterSig: '1|0|0' });
-		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
 	});
 
 	test('P1-4 & P1-6: Classic releaseQueue preserves visible live WS note and resets fetchingOlder after staged gap commit', async () => {
@@ -535,54 +372,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(paginator.items.value.at(-1)?.id).toBe('n34');
 	});
 
-	test('P1-5: truncating 30 notes to 15 updates rawOldestCursor to 16 and forces canFetchOlder', async () => {
-		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
-		const notes = Array.from({ length: 30 }, (_, i) => makeNote(`n${String(30 - i).padStart(2, '0')}`));
-		scheduleTimelineSnapshotSave({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes,
-			canFetchOlder: false,
-			rawOldestCursor: 'n01',
-		});
-		flushPendingTimelineSnapshots();
-		await vi.advanceTimersByTimeAsync(10);
-
-		const saved = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-		expect(saved?.notes).toHaveLength(15);
-		expect(saved?.notes.at(-1)?.id).toBe('n16');
-		expect(saved?.rawOldestCursor).toBe('n16');
-		expect(saved?.canFetchOlder).toBe(true);
-	});
-
-	test('P2-9 & P2-10: excludes filtered specified note ASTs and enforces per-account cap under concurrent writes', async () => {
-		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: [
-				makeNote('n20', { text: 'public-ok' }),
-				makeNote('n19', { visibility: 'specified', text: 'secret-dm' }),
-			],
-			canFetchOlder: false,
-			rawOldestCursor: 'n19',
-		});
-		const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-		expect(loaded?.notes.map((n) => n.id)).toEqual(['n20']);
-
-		await Promise.all([
-			writeTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0', notes: [makeNote('n30')], canFetchOlder: false, rawOldestCursor: 'n30', now: 1000 }),
-			writeTimelineSnapshot({ scope, feedKey: 'social', filterSig: '1|1|0', notes: [makeNote('n31')], canFetchOlder: false, rawOldestCursor: 'n31', now: 2000 }),
-			writeTimelineSnapshot({ scope, feedKey: 'hybrid', filterSig: '1|1|0', notes: [makeNote('n32')], canFetchOlder: false, rawOldestCursor: 'n32', now: 3000 }),
-		]);
-		const existingKeys = (await Promise.all(['home', 'local', 'social', 'hybrid'].map((feedKey) =>
-			readTimelineSnapshot({ scope, feedKey, filterSig: '1|1|0', now: 3500 }).then((r) => (r ? feedKey : null)),
-		))).filter(Boolean);
-		expect(existingKeys.length).toBeLessThanOrEqual(TIMELINE_SNAPSHOT_MAX_FEEDS_PER_ACCOUNT);
-	});
-
 	test('P2-11: Classic active and background timeline loads keep in-memory cache without persisting IDB snapshots', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
@@ -613,10 +402,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(home.paginator.items.value.map((n) => n.id)).toEqual(['n10']);
 		expect(local.paginator.items.value.map((n) => n.id)).toEqual(['n20']);
 		expect(social.paginator.items.value.map((n) => n.id)).toEqual(['n30']);
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
-		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
-		expect(await readTimelineSnapshot({ scope, feedKey: 'local', filterSig: '1|1|0' })).toBeNull();
-		expect(await readTimelineSnapshot({ scope, feedKey: 'social', filterSig: '1|1|0' })).toBeNull();
+		expect(lastOpenSpy).not.toHaveBeenCalled();
 		pool.disposeAll();
 	});
 
@@ -643,11 +429,9 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('network down'));
 		await purgeAccountTimelineSnapshots(host, 'acc-a');
 		await vi.advanceTimersByTimeAsync(2600);
-		flushPendingTimelineSnapshots();
-		await vi.advanceTimersByTimeAsync(50);
 
 		expect(entry.needsRefresh).toBe(true);
-		expect(await readTimelineSnapshot({ scope: captureTimelineSnapshotScope(host, 'acc-a'), feedKey: 'home', filterSig: '1|0|0' })).toBeNull();
+		expect(lastOpenSpy).not.toHaveBeenCalled();
 		pool.disposeAll();
 	});
 
@@ -692,16 +476,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			getVisibilityState: () => 'visible',
 		});
 		pool.setViewActive(true);
-		const scopeA = captureTimelineSnapshotScope(host, 'acc-a');
-		await writeTimelineSnapshot({
-			scope: scopeA,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('n20')],
-			canFetchOlder: false,
-			rawOldestCursor: 'n20',
-		});
-
 		let resolveEmpty!: (v: Misskey.entities.Note[]) => void;
 		vi.mocked(misskeyApi).mockImplementationOnce(() => new Promise((r) => {
 			resolveEmpty = r as (v: Misskey.entities.Note[]) => void;
@@ -725,22 +499,8 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		pool.disposeAll();
 
 		const oldScope = captureTimelineSnapshotScope(host, 'acc-a');
-		await writeTimelineSnapshot({
-			scope: oldScope,
-			feedKey: 'local',
-			filterSig: '1|1|0',
-			notes: [makeNote('n99')],
-			canFetchOlder: false,
-			rawOldestCursor: 'n99',
-		});
-		const purgePromise = purgeAccountTimelineSnapshots(host, 'acc-a');
-		const immediateRead = await readTimelineSnapshot({
-			scope: captureTimelineSnapshotScope(host, 'acc-a'),
-			feedKey: 'local',
-			filterSig: '1|1|0',
-		});
-		expect(immediateRead).toBeNull();
-		await purgePromise;
+		await purgeAccountTimelineSnapshots(host, 'acc-a');
+		expect(isTimelineSnapshotScopeCurrent(oldScope)).toBe(false);
 
 		const gapPag = new Paginator('notes/timeline', { limit: 15, useShallowRef: true });
 		gapPag.hydrateFromSnapshot(
@@ -804,46 +564,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		expect(classicPag.items.value.map((n) => n.id)).toEqual(['n21', 'n20', 'n19']);
 	});
 
-	test('coalesces repeated saves without postponing deadline and flushes synchronously once DB is open', async () => {
-		const scope = captureTimelineSnapshotScope('example.com', 'acc-a');
-		const storageKey = buildTimelineSnapshotStorageKey(scope.accountScope, 'home', '1|1|0');
-
-		scheduleTimelineSnapshotSave({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: [makeNote('n10', { text: 'initial' })],
-			canFetchOlder: true,
-			rawOldestCursor: 'n10',
-		});
-		await vi.advanceTimersByTimeAsync(2000);
-		scheduleTimelineSnapshotSave({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: [makeNote('n11', { text: 'coalesced' })],
-			canFetchOlder: true,
-			rawOldestCursor: 'n11',
-		});
-		await vi.advanceTimersByTimeAsync(500);
-		const afterDeadline = lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.get(storageKey) as { notes?: Array<{ id: string; text: string }> } | undefined;
-		expect(afterDeadline?.notes?.[0]?.id).toBe('n11');
-		expect(afterDeadline?.notes?.[0]?.text).toBe('coalesced');
-
-		scheduleTimelineSnapshotSave({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: [makeNote('n12', { text: 'flushed-sync' })],
-			canFetchOlder: true,
-			rawOldestCursor: 'n12',
-		});
-		flushPendingTimelineSnapshots();
-		const afterSyncFlush = lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.get(storageKey) as { notes?: Array<{ id: string; text: string }> } | undefined;
-		expect(afterSyncFlush?.notes?.[0]?.id).toBe('n12');
-		expect(afterSyncFlush?.notes?.[0]?.text).toBe('flushed-sync');
-	});
-
 	test('setActive skips IDB snapshots and joins in-flight background prewarm on tab switch', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
@@ -859,15 +579,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			getNotesPerOneAd: () => 0,
 			getVisibilityState: () => 'visible',
 			cancelPrewarmTask,
-		});
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'local',
-			filterSig: '1|1|0',
-			notes: [makeNote('l10', { text: 'stale-local' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'l10',
 		});
 
 		const bgLocal = Promise.withResolvers<Misskey.entities.Note[]>();
@@ -917,97 +628,8 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		await vi.waitFor(() => {
 			expect(socialEntry.paginator.items.value.map((n) => n.id)).toEqual(['s10']);
 		});
+		expect(lastOpenSpy).not.toHaveBeenCalled();
 		pool.disposeAll();
-	});
-
-	test('records tl_snapshot_hit on valid read, tl_snapshot_err on corrupt record, and skips err on TTL expiry', async () => {
-		const counterSpy = vi.spyOn(telemetryMod, 'recordTelemetryCounter');
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
-		const key = buildTimelineSnapshotStorageKey(scope.accountScope, 'home', '1|0|0');
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('n10', { text: 'valid' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'n10',
-			now: 1000,
-		});
-		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0', now: 2000 })).not.toBeNull();
-		expect(counterSpy).toHaveBeenCalledWith('tl_snapshot_hit', 'global', 1);
-
-		counterSpy.mockClear();
-		expect(await readTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			now: 1000 + TIMELINE_SNAPSHOT_TTL_MS + 1,
-		})).toBeNull();
-		expect(counterSpy).not.toHaveBeenCalledWith('tl_snapshot_err', 'global', 1);
-
-		lastMemoryStores?.get(TIMELINE_SNAPSHOT_STORE_NAME)?.set(key, {
-			storageKey: key,
-			schemaVersion: TIMELINE_SNAPSHOT_SCHEMA_VERSION,
-			accountScope: scope.accountScope,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			savedAt: 2000,
-			notes: 'corrupted-payload',
-		});
-		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0', now: 2000 })).toBeNull();
-		expect(counterSpy).toHaveBeenCalledWith('tl_snapshot_err', 'global', 1);
-
-		counterSpy.mockClear();
-		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
-		closeTimelineSnapshotDbForTest();
-		Object.defineProperty(window, 'indexedDB', {
-			configurable: true,
-			value: {
-				open: () => {
-					const db = {
-						objectStoreNames: { contains: () => true },
-						createObjectStore: () => ({}),
-						close: () => {},
-						onversionchange: null,
-						transaction: () => {
-							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
-							tx.objectStore = () => ({
-								getAll: () => {
-									const req: Record<string, unknown> = { result: [], onsuccess: null, onerror: null };
-									queueMicrotask(() => {
-										(tx.onerror as (() => void) | null)?.();
-										(tx.onabort as (() => void) | null)?.();
-									});
-									return req;
-								},
-								put: () => {},
-								delete: () => {},
-							});
-							return tx;
-						},
-					};
-					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
-					queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
-					return req;
-				},
-			} as unknown as IDBFactory,
-		});
-		try {
-			await writeTimelineSnapshot({
-				scope: captureTimelineSnapshotScope(host, 'acc-a'),
-				feedKey: 'home',
-				filterSig: '1|0|0',
-				notes: [makeNote('n20', { text: 'err-abort' })],
-				canFetchOlder: false,
-				rawOldestCursor: 'n20',
-			});
-			const errCalls = counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err');
-			expect(errCalls).toHaveLength(1);
-		} finally {
-			closeTimelineSnapshotDbForTest();
-			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
-		}
-		counterSpy.mockRestore();
 	});
 
 	test('boot timeline prefetch controller enforces canonical key, single-use consume, no unhandled rejection, abort propagation, age limit, and boot gate release', async () => {
@@ -1149,23 +771,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			getNotesPerOneAd: () => 0,
 			getVisibilityState: () => 'visible',
 		});
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('h-stale', { text: 'stale-home' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'h-stale',
-		});
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'local',
-			filterSig: '1|1|0',
-			notes: [makeNote('l-10', { text: 'stale-local' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'l-10',
-		});
 
 		const homeDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
 		const localDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
@@ -1220,15 +825,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			on: () => {},
 			off: () => {},
 		} as unknown as TimelineStreamLike;
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('h-offline', { text: 'offline-home' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'h-offline',
-		});
 
 		const cases = [
 			new Error('network down'),
@@ -1257,197 +853,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 				pool.disposeAll();
 			}
 		}
-	});
-
-	test('recovers snapshot IDB after transient open failure or closed connection without double-counting tl_snapshot_err', async () => {
-		const counterSpy = vi.spyOn(telemetryMod, 'recordTelemetryCounter');
-		const prevIdb = Object.getOwnPropertyDescriptor(window, 'indexedDB');
-		closeTimelineSnapshotDbForTest();
-
-		const storeMap = new Map<string, unknown>();
-		let openCalls = 0;
-		let failFirstOpen = true;
-		let closedFirstDb = false;
-
-		Object.defineProperty(window, 'indexedDB', {
-			configurable: true,
-			value: {
-				open: () => {
-					openCalls += 1;
-					const callIdx = openCalls;
-					const req: Record<string, unknown> = {
-						result: null,
-						onsuccess: null,
-						onupgradeneeded: null,
-						onerror: null,
-						onblocked: null,
-					};
-					if (failFirstOpen) {
-						failFirstOpen = false;
-						queueMicrotask(() => (req.onerror as (() => void) | null)?.());
-						return req;
-					}
-					const db: Record<string, unknown> = {
-						objectStoreNames: { contains: () => true },
-						createObjectStore: () => ({}),
-						close: () => {},
-						onclose: null,
-						onversionchange: null,
-						transaction: () => {
-							if (callIdx === 2 && closedFirstDb) {
-								throw new DOMException('The database connection is closing.', 'InvalidStateError');
-							}
-							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
-							tx.objectStore = () => ({
-								getAll: () => {
-									const r: Record<string, unknown> = { result: [...storeMap.values()], onsuccess: null, onerror: null };
-									queueMicrotask(() => (r.onsuccess as (() => void) | null)?.());
-									return r;
-								},
-								get: (k: string) => {
-									const r: Record<string, unknown> = { result: storeMap.get(k), onsuccess: null, onerror: null };
-									queueMicrotask(() => (r.onsuccess as (() => void) | null)?.());
-									return r;
-								},
-								put: (val: { storageKey: string }) => {
-									storeMap.set(val.storageKey, val);
-									queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.());
-								},
-								delete: (k: string) => {
-									storeMap.delete(k);
-								},
-							});
-							return tx;
-						},
-					};
-					req.result = db;
-					queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
-					return req;
-				},
-			} as unknown as IDBFactory,
-		});
-
-		try {
-			const scope = captureTimelineSnapshotScope(host, 'acc-a');
-			const firstWrite = await writeTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-				notes: [makeNote('n-rec-1', { text: 'first' })],
-				canFetchOlder: false,
-				rawOldestCursor: 'n-rec-1',
-			});
-			expect(firstWrite).toBe(false);
-			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(1);
-
-			counterSpy.mockClear();
-			const secondWrite = await writeTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-				notes: [makeNote('n-rec-2', { text: 'recovered' })],
-				canFetchOlder: false,
-				rawOldestCursor: 'n-rec-2',
-			});
-			expect(secondWrite).toBe(true);
-			expect(openCalls).toBe(2);
-
-			closedFirstDb = true;
-			scheduleTimelineSnapshotSave({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-				notes: [makeNote('n-rec-3', { text: 'reopened-on-flush' })],
-				canFetchOlder: false,
-				rawOldestCursor: 'n-rec-3',
-				debounceMs: 10_000,
-			});
-			flushPendingTimelineSnapshots();
-			await vi.waitFor(async () => {
-				const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|0|0' });
-				expect(loaded?.notes[0]?.id).toBe('n-rec-3');
-			});
-			expect(openCalls).toBeGreaterThanOrEqual(3);
-			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(0);
-
-			closeTimelineSnapshotDbForTest();
-			const coalesceScope = captureTimelineSnapshotScope(host, 'acc-a');
-			counterSpy.mockClear();
-			openCalls = 0;
-			Object.defineProperty(window, 'indexedDB', {
-				configurable: true,
-				value: {
-					open: () => {
-						openCalls += 1;
-						const req: Record<string, unknown> = {
-							result: null,
-							onsuccess: null,
-							onupgradeneeded: null,
-							onerror: null,
-							onblocked: null,
-						};
-						queueMicrotask(() => (req.onerror as (() => void) | null)?.());
-						return req;
-					},
-				} as unknown as IDBFactory,
-			});
-			for (let i = 0; i < 5; i++) {
-				scheduleTimelineSnapshotSave({
-					scope: coalesceScope,
-					feedKey: 'home',
-					filterSig: '1|0|0',
-					notes: [makeNote(`n-coalesce-${i}`, { text: `v${i}` })],
-					canFetchOlder: false,
-					rawOldestCursor: `n-coalesce-${i}`,
-					debounceMs: 200,
-				});
-				await Promise.resolve();
-			}
-			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(0);
-			await vi.advanceTimersByTimeAsync(250);
-			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(1);
-
-			closeTimelineSnapshotDbForTest();
-			const overlapScope = captureTimelineSnapshotScope(host, 'acc-a');
-			counterSpy.mockClear();
-			openCalls = 0;
-			const openTrigger: { fire?: () => void } = {};
-			Object.defineProperty(window, 'indexedDB', {
-				configurable: true,
-				value: {
-					open: () => {
-						openCalls += 1;
-						const req: Record<string, unknown> = {
-							result: null,
-							onsuccess: null,
-							onupgradeneeded: null,
-							onerror: null,
-							onblocked: null,
-						};
-						openTrigger.fire = () => (req.onerror as (() => void) | null)?.();
-						return req;
-					},
-				} as unknown as IDBFactory,
-			});
-			scheduleTimelineSnapshotSave({
-				scope: overlapScope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-				notes: [makeNote('n-overlap-1', { text: 'overlap' })],
-				canFetchOlder: false,
-				rawOldestCursor: 'n-overlap-1',
-				debounceMs: 5_000,
-			});
-			flushPendingTimelineSnapshots();
-			expect(openCalls).toBe(1);
-			openTrigger.fire?.();
-			await Promise.resolve();
-			expect(counterSpy.mock.calls.filter(([name]) => name === 'tl_snapshot_err')).toHaveLength(1);
-		} finally {
-			closeTimelineSnapshotDbForTest();
-			if (prevIdb) Object.defineProperty(window, 'indexedDB', prevIdb);
-			counterSpy.mockRestore();
-		}
+		expect(lastOpenSpy).not.toHaveBeenCalled();
 	});
 
 	test('Classic in-memory pool syncs stream edits/deletions, bridges boot prefetch gap on first stream connect, and surfaces disabled feeds', async () => {
@@ -1631,24 +1037,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 		}
 	});
 
-	test('rejects specified threadRoot in pure snapshot API, scrubs/updates nested threadRoot in memory, and never shows stale snapshot offline', async () => {
-		const scope = captureTimelineSnapshotScope(host, 'acc-a');
-		const specifiedRoot = makeNote('root-dm', { visibility: 'specified', text: 'secret dm root' });
-		const leafWithSpecifiedRoot = makeNote('leaf-dm-root', {
-			replyId: 'mid-1',
-			threadId: 'root-dm',
-			threadRoot: specifiedRoot,
-		});
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|1|0',
-			notes: [leafWithSpecifiedRoot],
-			canFetchOlder: false,
-			rawOldestCursor: 'leaf-dm-root',
-		});
-		expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' })).toBeNull();
-
+	test('scrubs/updates nested threadRoot in memory and never opens retired snapshot IDB offline', async () => {
 		const stream = {
 			useChannel: () => ({ on: () => {}, dispose: () => {} }),
 			on: () => {},
@@ -1704,14 +1093,6 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			pool.disposeAll();
 		}
 
-		await writeTimelineSnapshot({
-			scope,
-			feedKey: 'home',
-			filterSig: '1|0|0',
-			notes: [makeNote('cold-offline-1', { text: 'offline fallback note' })],
-			canFetchOlder: false,
-			rawOldestCursor: 'cold-offline-1',
-		});
 		vi.mocked(misskeyApi).mockRejectedValue(new TypeError('Failed to fetch'));
 		const offlinePool = new TimelineCachePool({
 			getStream: () => stream,
@@ -1733,6 +1114,7 @@ describe('timeline-snapshot-cache persistence, security, and fencing', () => {
 			await vi.advanceTimersByTimeAsync(50);
 			expect(offlineHome.paginator.items.value).toHaveLength(0);
 			expect(offlineHome.paginator.error.value).toBe(true);
+			expect(lastOpenSpy).not.toHaveBeenCalled();
 		} finally {
 			offlinePool.disposeAll();
 		}

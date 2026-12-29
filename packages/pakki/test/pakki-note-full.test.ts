@@ -276,7 +276,13 @@ describe('Batch 1.5 pure logic & helpers', () => {
 		)).toBe('sensitiveMute');
 	});
 
-	it('caches and reverses thread conversations and invalidates deleted notes', async () => {
+	it('caches unified conversation note IDs, hydrates live entity-store notes, caps LRU at 64, and invalidates deleted notes', async () => {
+		const { clearPakkiEntityStore, getPakkiNote, ingestPakkiNotes } = await import('../src/core/entity-store.js');
+		const { fetchThreadConversationCached, getCachedThreadConversation } = await import('../src/host/media-and-emoji-helpers.js');
+		const { resetPakkiApiRuntime, setPakkiApiRuntime } = await import('../src/core/api-client.js');
+
+		clearPakkiEntityStore();
+		clearPakkiThreadConversationCache();
 		const fetchSpy = vi.fn().mockResolvedValue([
 			makeNote({ id: 'mid-2', text: 'Middle 2' }),
 			makeNote({ id: 'mid-1', text: 'Middle 1' }),
@@ -288,11 +294,52 @@ describe('Batch 1.5 pure logic & helpers', () => {
 
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
 		expect(first.map((n) => n.id)).toEqual(['mid-1', 'mid-2']);
-		expect(second).toBe(first);
+		expect(second).toEqual(first);
+		expect(second[0]).toBe(getPakkiNote('mid-1'));
 		expect(getPakkiThreadConversation('target-1')?.map((n) => n.id)).toEqual(['mid-1', 'mid-2']);
+		expect(getCachedThreadConversation('target-1')?.map((n) => n.id)).toEqual(['mid-1', 'mid-2']);
+
+		ingestPakkiNotes([makeNote({ id: 'mid-1', text: 'Middle 1 edited', updatedAt: '2026-12-29T10:00:00.000Z' })]);
+		expect(getPakkiThreadConversation('target-1')?.[0]?.text).toBe('Middle 1 edited');
+		expect(getCachedThreadConversation('target-1')?.[0]?.text).toBe('Middle 1 edited');
 
 		invalidatePakkiThreadConversationNote('mid-2');
 		expect(getPakkiThreadConversation('target-1')).toBeNull();
+		expect(getCachedThreadConversation('target-1')).toBeNull();
+
+		const apiSpy = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			const id = String(params.noteId);
+			return [
+				makeNote({ id: `anc-${id}-b`, text: `B ${id}` }),
+				makeNote({ id: `anc-${id}-a`, text: `A ${id}` }),
+			];
+		});
+		setPakkiApiRuntime({
+			request: apiSpy as never,
+			requestGet: vi.fn(async () => []) as never,
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+			subscribeNote: () => () => {},
+		});
+		try {
+			const rawOrder = await fetchThreadConversationCached('shared-1');
+			expect(rawOrder.map((n) => n.id)).toEqual(['anc-shared-1-b', 'anc-shared-1-a']);
+			expect(getPakkiThreadConversation('shared-1')?.map((n) => n.id)).toEqual(['anc-shared-1-a', 'anc-shared-1-b']);
+			const foldHit = await fetchPakkiThreadConversation('shared-1', fetchThreadConversationCached);
+			expect(foldHit.map((n) => n.id)).toEqual(['anc-shared-1-a', 'anc-shared-1-b']);
+			expect(apiSpy).toHaveBeenCalledTimes(1);
+
+			clearPakkiEntityStore();
+			expect(getPakkiThreadConversation('shared-1')).toBeNull();
+
+			for (let i = 0; i < 65; i++) {
+				await fetchPakkiThreadConversation(`lru-${i}`, async () => [makeNote({ id: `lru-anc-${i}`, text: `L${i}` })]);
+			}
+			expect(getPakkiThreadConversation('lru-0')).toBeNull();
+			expect(getPakkiThreadConversation('lru-64')?.[0]?.id).toBe('lru-anc-64');
+		} finally {
+			resetPakkiApiRuntime();
+			clearPakkiEntityStore();
+		}
 	});
 
 	it.each([1, 2, 3])('extends the thread line into each dot before revealing %i replies', count => {

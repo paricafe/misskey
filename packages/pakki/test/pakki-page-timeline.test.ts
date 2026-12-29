@@ -2263,70 +2263,19 @@ describe('PakkiTimelinePage component behavior', () => {
 
 	it('updates and scrubs in-memory savedFeeds across history-back resume and threadRoot deletion without writing or reading IDB snapshots', async () => {
 		const {
-			TIMELINE_SNAPSHOT_STORE_NAME,
-			captureTimelineSnapshotScope,
 			closeTimelineSnapshotDbForTest,
-			flushPendingTimelineSnapshots,
-			readTimelineSnapshot,
-			writeTimelineSnapshot,
 		} = await import('@@/js/timeline-snapshot-cache.js');
-		const { host: localHost } = await import('@@/js/config.js');
 		const { ingestPakkiNotes } = await import('../src/core/entity-store.js');
 
 		const prevIdb = window.indexedDB;
-		const stores = new Map<string, Map<string, unknown>>();
-		const getStore = (s: string) => {
-			let m = stores.get(s);
-			if (!m) {
-				m = new Map();
-				stores.set(s, m);
-			}
-			return m;
-		};
-		const makeReq = <T,>(run: () => T) => {
-			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
-			queueMicrotask(() => {
-				req.result = run();
-				(req.onsuccess as (() => void) | null)?.();
-			});
-			return req;
-		};
+		const openSpy = vi.fn(() => {
+			throw new Error('indexedDB.open should not be called for retired timeline snapshots');
+		});
 		Object.defineProperty(window, 'indexedDB', {
 			configurable: true,
 			value: {
-				open: () => {
-					const db = {
-						objectStoreNames: { contains: (s: string) => stores.has(s) },
-						createObjectStore: (s: string) => { getStore(s); return {}; },
-						close: () => {},
-						onversionchange: null,
-						transaction: (s: string) => {
-							const map = getStore(s);
-							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
-							let scheduled = false;
-							const done = () => {
-								if (scheduled) return;
-								scheduled = true;
-								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
-							};
-							tx.objectStore = () => ({
-								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
-								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
-								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
-								delete: (k: string) => { map.delete(k); done(); },
-								clear: () => { map.clear(); done(); },
-							});
-							return tx;
-						},
-					};
-					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
-					queueMicrotask(() => {
-						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
-						(req.onsuccess as (() => void) | null)?.();
-					});
-					return req;
-				},
-				deleteDatabase: () => makeReq(() => undefined),
+				open: openSpy,
+				deleteDatabase: () => ({ onsuccess: null, onerror: null }),
 			} as unknown as IDBFactory,
 		});
 		window.localStorage.setItem('account', JSON.stringify({ id: 'me-1' }));
@@ -2370,11 +2319,8 @@ describe('PakkiTimelinePage component behavior', () => {
 				root.render(withProviders(createElement(PakkiTimelinePage, { savedFeeds }), bridge));
 			});
 			await flushMicrotasks();
-			flushPendingTimelineSnapshots();
-			await flushMicrotasks();
 
-			const scope = captureTimelineSnapshotScope(localHost, 'me-1');
-			expect(await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' })).toBeNull();
+			expect(openSpy).not.toHaveBeenCalled();
 
 			act(() => {
 				root.render(null);
@@ -2413,8 +2359,6 @@ describe('PakkiTimelinePage component behavior', () => {
 				markPakkiNoteDeleted('n-top');
 			});
 			await flushMicrotasks();
-			flushPendingTimelineSnapshots();
-			await flushMicrotasks();
 
 			expect(getPakkiNote('n-leaf')?.threadRoot).toBeNull();
 			ingestPakkiNotes([{ ...leafNote, threadRoot: undefined, myReaction: undefined, clippedCount: undefined }]);
@@ -2429,15 +2373,6 @@ describe('PakkiTimelinePage component behavior', () => {
 			expect(postDeleteHome?.page.items[0]?.threadRoot).toBeNull();
 			savedFeeds.clear();
 
-			const coldNote = makeNote({ id: 'n-cold', text: 'Cold cached note' });
-			await writeTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|1|0',
-				notes: [coldNote],
-				canFetchOlder: false,
-				rawOldestCursor: 'n-cold',
-			});
 			failInitialOffline = true;
 
 			act(() => {
@@ -2445,7 +2380,7 @@ describe('PakkiTimelinePage component behavior', () => {
 			});
 			await flushMicrotasks();
 			await flushMicrotasks();
-			expect(host.textContent).not.toContain('Cold cached note');
+			expect(openSpy).not.toHaveBeenCalled();
 			expect(host.querySelector('button')).not.toBeNull();
 		} finally {
 			closeTimelineSnapshotDbForTest();
@@ -2456,68 +2391,18 @@ describe('PakkiTimelinePage component behavior', () => {
 
 	it('drops stale poll details on cross-version threadRoot summary and refreshes reset poll in memory', async () => {
 		const {
-			TIMELINE_SNAPSHOT_STORE_NAME,
-			captureTimelineSnapshotScope,
 			closeTimelineSnapshotDbForTest,
-			flushPendingTimelineSnapshots,
-			readTimelineSnapshot,
 		} = await import('@@/js/timeline-snapshot-cache.js');
-		const { host: localHost } = await import('@@/js/config.js');
 
 		const prevIdb = window.indexedDB;
-		const stores = new Map<string, Map<string, unknown>>();
-		const getStore = (s: string) => {
-			let m = stores.get(s);
-			if (!m) {
-				m = new Map();
-				stores.set(s, m);
-			}
-			return m;
-		};
-		const makeReq = <T,>(run: () => T) => {
-			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
-			queueMicrotask(() => {
-				req.result = run();
-				(req.onsuccess as (() => void) | null)?.();
-			});
-			return req;
-		};
+		const openSpy = vi.fn(() => {
+			throw new Error('indexedDB.open should not be called for retired timeline snapshots');
+		});
 		Object.defineProperty(window, 'indexedDB', {
 			configurable: true,
 			value: {
-				open: () => {
-					const db = {
-						objectStoreNames: { contains: (s: string) => stores.has(s) },
-						createObjectStore: (s: string) => { getStore(s); return {}; },
-						close: () => {},
-						onversionchange: null,
-						transaction: (s: string) => {
-							const map = getStore(s);
-							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
-							let scheduled = false;
-							const done = () => {
-								if (scheduled) return;
-								scheduled = true;
-								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
-							};
-							tx.objectStore = () => ({
-								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
-								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
-								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
-								delete: (k: string) => { map.delete(k); done(); },
-								clear: () => { map.clear(); done(); },
-							});
-							return tx;
-						},
-					};
-					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
-					queueMicrotask(() => {
-						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
-						(req.onsuccess as (() => void) | null)?.();
-					});
-					return req;
-				},
-				deleteDatabase: () => makeReq(() => undefined),
+				open: openSpy,
+				deleteDatabase: () => ({ onsuccess: null, onerror: null }),
 			} as unknown as IDBFactory,
 		});
 		closeTimelineSnapshotDbForTest();

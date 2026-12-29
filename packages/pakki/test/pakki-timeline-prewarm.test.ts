@@ -15,11 +15,8 @@ import { clearPakkiEntityStore } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { host as configHost } from '@@/js/config.js';
 import {
-	TIMELINE_SNAPSHOT_STORE_NAME,
-	captureTimelineSnapshotScope,
+	TIMELINE_SNAPSHOT_DB_NAME,
 	closeTimelineSnapshotDbForTest,
-	readTimelineSnapshot,
-	writeTimelineSnapshot,
 } from '@@/js/timeline-snapshot-cache.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import * as pakkiWarmup from '../src/core/pakki-warmup.js';
@@ -428,7 +425,7 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 					};
 					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
 					queueMicrotask(() => {
-						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						if (!stores.has(TIMELINE_SNAPSHOT_DB_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
 						(req.onsuccess as (() => void) | null)?.();
 					});
 					return req;
@@ -440,16 +437,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 		window.localStorage.setItem('account', JSON.stringify({ id: 'me' }));
 
 		try {
-			const scope = captureTimelineSnapshotScope(configHost, 'me');
-			await writeTimelineSnapshot({
-				scope,
-				feedKey: 'local',
-				filterSig: '1|0|0',
-				notes: [makeNote('l-snap', 'Stale local snapshot')],
-				canFetchOlder: false,
-				rawOldestCursor: 'l-snap',
-			});
-
 			let bgSignalAborted = false;
 			const bgLocalDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
 			const calls: Array<{ endpoint: string; priority?: string; allowPartial?: unknown }> = [];
@@ -571,7 +558,7 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 					};
 					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
 					queueMicrotask(() => {
-						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						if (!stores.has(TIMELINE_SNAPSHOT_DB_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
 						(req.onsuccess as (() => void) | null)?.();
 					});
 					return req;
@@ -583,24 +570,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 		window.localStorage.setItem('account', JSON.stringify({ id: 'me' }));
 
 		try {
-			const scope = captureTimelineSnapshotScope(configHost, 'me');
-			await writeTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-				notes: [makeNote('h-stale', 'Stale home snapshot')],
-				canFetchOlder: false,
-				rawOldestCursor: 'h-stale',
-			});
-			await writeTimelineSnapshot({
-				scope,
-				feedKey: 'local',
-				filterSig: '1|0|0',
-				notes: [makeNote('l-snap', 'Stale local snapshot')],
-				canFetchOlder: false,
-				rawOldestCursor: 'l-snap',
-			});
-
 			const homeDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
 			const localDeferred = Promise.withResolvers<Misskey.entities.Note[]>();
 			const settledSpy = vi.spyOn(pakkiWarmup, 'markPakkiBootSettled');
@@ -736,7 +705,7 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 					};
 					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
 					queueMicrotask(() => {
-						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
+						if (!stores.has(TIMELINE_SNAPSHOT_DB_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
 						(req.onsuccess as (() => void) | null)?.();
 					});
 					return req;
@@ -748,16 +717,6 @@ describe('PakkiTimelinePage inactive tab serialization and promotion', () => {
 		window.localStorage.setItem('account', JSON.stringify({ id: 'me' }));
 
 		try {
-			const scope = captureTimelineSnapshotScope(configHost, 'me');
-			await writeTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|0|0',
-				notes: [makeNote('h-offline', 'Stale offline snapshot')],
-				canFetchOlder: false,
-				rawOldestCursor: 'h-offline',
-			});
-
 			const failures = [
 				new Error('network down'),
 				new PakkiApiError(502, { code: 'PROXY_GATEWAY_ERROR' }),

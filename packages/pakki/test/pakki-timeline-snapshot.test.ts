@@ -10,14 +10,7 @@ import type * as Misskey from 'misskey-js';
 import type { Root } from 'react-dom/client';
 import * as telemetry from '@@/js/telemetry/index.js';
 import {
-	TIMELINE_SNAPSHOT_STORE_NAME,
-	captureTimelineSnapshotScope,
 	closeTimelineSnapshotDbForTest,
-	flushPendingTimelineSnapshots,
-	prepareNotesWindowForTimelineSnapshot,
-	readTimelineSnapshot,
-	scheduleTimelineSnapshotSave,
-	writeTimelineSnapshot,
 } from '@@/js/timeline-snapshot-cache.js';
 import {
 	applyNoteUpdatedEvent,
@@ -243,102 +236,14 @@ describe('Pakki timeline snapshot support', () => {
 		expect(handle.items.at(-1)?.id).toBe('n34');
 	});
 
-	it('P1-8: useRecordedBaselines=false prevents stale snapshot baseline from overwriting fresh Pakki server reactions', async () => {
-		const stores = new Map<string, Map<string, unknown>>();
-		const getStore = (n: string) => {
-			let s = stores.get(n);
-			if (!s) {
-				s = new Map();
-				stores.set(n, s);
-			}
-			return s;
-		};
-		const prevIdb = window.indexedDB;
-		const makeReq = <T,>(run: () => T) => {
-			const req: Record<string, unknown> = { result: undefined, onsuccess: null, onerror: null };
-			queueMicrotask(() => {
-				req.result = run();
-				(req.onsuccess as (() => void) | null)?.();
-			});
-			return req;
-		};
-		Object.defineProperty(window, 'indexedDB', {
-			configurable: true,
-			value: {
-				open: () => {
-					const db = {
-						objectStoreNames: { contains: (s: string) => stores.has(s) },
-						createObjectStore: (s: string) => { getStore(s); return {}; },
-						close: () => {},
-						onversionchange: null,
-						transaction: (s: string) => {
-							const map = getStore(s);
-							const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, abort: () => {} };
-							let scheduled = false;
-							const done = () => {
-								if (scheduled) return;
-								scheduled = true;
-								queueMicrotask(() => queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.()));
-							};
-							tx.objectStore = () => ({
-								get: (k: string) => { const r = makeReq(() => structuredClone(map.get(k))); done(); return r; },
-								getAll: () => { const r = makeReq(() => [...map.values()].map((v) => structuredClone(v))); done(); return r; },
-								put: (v: { storageKey: string }) => { map.set(v.storageKey, structuredClone(v)); done(); },
-								delete: (k: string) => { map.delete(k); done(); },
-								clear: () => { map.clear(); done(); },
-							});
-							return tx;
-						},
-					};
-					const req: Record<string, unknown> = { result: db, onsuccess: null, onupgradeneeded: null, onerror: null, onblocked: null };
-					queueMicrotask(() => {
-						if (!stores.has(TIMELINE_SNAPSHOT_STORE_NAME)) (req.onupgradeneeded as (() => void) | null)?.();
-						(req.onsuccess as (() => void) | null)?.();
-					});
-					return req;
-				},
-				deleteDatabase: () => makeReq(() => undefined),
-			} as unknown as IDBFactory,
-		});
-		window.localStorage.setItem('account', JSON.stringify({ id: 'acc-p' }));
-		try {
-			const scope = captureTimelineSnapshotScope('example.com', 'acc-p');
-			await writeTimelineSnapshot({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|1|0',
-				notes: [makeNote('n10', { myReaction: null, reactions: { '👍': 1 }, reactionCount: 1 })],
-				canFetchOlder: false,
-				rawOldestCursor: 'n10',
-			});
-			const loaded = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-			expect(loaded?.notes[0]?.myReaction).toBeNull();
-
-			const fresh = makeNote('n10', { myReaction: '👍', reactions: { '👍': 3 }, reactionCount: 3 });
-			ingestPakkiNotes([fresh]);
-			applyNoteUpdatedEvent({ type: 'reacted', id: 'n10', body: { userId: 'u2', reaction: '🎉' } }, 'acc-p');
-			expect(getPakkiNote('n10')?.reactions['🎉']).toBe(1);
-
-			scheduleTimelineSnapshotSave({
-				scope,
-				feedKey: 'home',
-				filterSig: '1|1|0',
-				notes: [getPakkiNote('n10')!],
-				canFetchOlder: false,
-				rawOldestCursor: 'n10',
-				useRecordedBaselines: false,
-			});
-			flushPendingTimelineSnapshots();
-			await new Promise((resolve) => window.setTimeout(resolve, 20));
-			const updated = await readTimelineSnapshot({ scope, feedKey: 'home', filterSig: '1|1|0' });
-			expect(updated?.notes[0]?.myReaction).toBe('👍');
-			expect(updated?.notes[0]?.reactions['👍']).toBe(3);
-			expect(updated?.notes[0]?.reactions['🎉']).toBe(1);
-		} finally {
-			closeTimelineSnapshotDbForTest();
-			window.localStorage.clear();
-			Object.defineProperty(window, 'indexedDB', { configurable: true, value: prevIdb });
-		}
+	it('P1-8: applies live reacted event on top of ingested server note in entity-store', () => {
+		const fresh = makeNote('n10', { myReaction: '👍', reactions: { '👍': 3 }, reactionCount: 3 });
+		ingestPakkiNotes([fresh]);
+		applyNoteUpdatedEvent({ type: 'reacted', id: 'n10', body: { userId: 'u2', reaction: '🎉' } }, 'acc-p');
+		expect(getPakkiNote('n10')?.myReaction).toBe('👍');
+		expect(getPakkiNote('n10')?.reactions['👍']).toBe(3);
+		expect(getPakkiNote('n10')?.reactions['🎉']).toBe(1);
+		expect(getPakkiNote('n10')?.reactionCount).toBe(4);
 	});
 
 	it('R2-4 & R2-7: resets fetchingOlder on top resetCursor and preserves early live WS notes on miss init', async () => {
@@ -706,11 +611,8 @@ describe('Pakki timeline snapshot support', () => {
 		expect(getPakkiNote(chainC.id)?.reply?.id).toBe(chainB.id);
 		expect(getPakkiNote(chainB.id)?.reply?.id).toBe(chainA.id);
 		expect(getPakkiNote(chainB.id)?.myReaction).toBe('❤️');
-		const windowForChain = prepareNotesWindowForTimelineSnapshot(
-			'https://pari.example::viewer-1',
-			[storedD!, getPakkiNote(chainC.id)!, getPakkiNote(chainB.id)!, getPakkiNote(chainA.id)!],
-		);
-		expect(windowForChain.notes.map((n) => n.id)).toEqual([chainD.id, chainC.id, chainB.id, chainA.id]);
+		expect([storedD!, getPakkiNote(chainC.id)!, getPakkiNote(chainB.id)!, getPakkiNote(chainA.id)!].map((n) => n.id))
+			.toEqual([chainD.id, chainC.id, chainB.id, chainA.id]);
 
 		applyNoteUpdatedEvent({
 			id: 'child-1',
