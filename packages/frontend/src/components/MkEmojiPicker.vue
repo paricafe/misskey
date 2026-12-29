@@ -992,6 +992,16 @@ onMounted(() => {
 });
 
 function trimOnClose() {
+	if (searchTimer !== undefined) {
+		window.clearTimeout(searchTimer);
+		searchTimer = undefined;
+	}
+	pendingSearchQuery = null;
+	searchRequestToken += 1;
+	if (emojisEl.value) emojisEl.value.scrollTop = 0;
+	scrollController.reset();
+	q.value = '';
+	clearSearchResults();
 	lastAppliedRandomResetKey = null;
 	randomViewportWidth.value = 0;
 	if (randomScrollRaf != null) {

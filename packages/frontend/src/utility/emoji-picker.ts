@@ -10,12 +10,17 @@ import { notifyClassicPickerClosed, notifyClassicPickerOpened, warmClassicEmojiS
 import { popup } from '@/os.js';
 import { prefer } from '@/preferences.js';
 
+export const PICKER_IDLE_DISPOSE_MS = 45_000;
+
 class EmojiPicker {
 	private emojisRef = ref<string[]>([]);
 	private pendingShowId = 0;
 	private anchorElement = shallowRef<HTMLElement | null>(null);
 	private showing = ref(false);
 	private registered = false;
+	private disposePopup: (() => void) | null = null;
+	private idleDisposeTimer: number | undefined;
+	private popupGeneration = 0;
 	private activeSessionToken: number | null = null;
 	private onChosen?: (emoji: string) => void;
 	private onClosed?: (superseded?: boolean) => void;
@@ -29,6 +34,27 @@ class EmojiPicker {
 		}, {
 			immediate: true,
 		});
+	}
+
+	private clearIdleDisposeTimer() {
+		if (this.idleDisposeTimer !== undefined) {
+			window.clearTimeout(this.idleDisposeTimer);
+			this.idleDisposeTimer = undefined;
+		}
+	}
+
+	private scheduleIdleDispose() {
+		this.clearIdleDisposeTimer();
+		if (this.showing.value || !this.registered) return;
+		this.idleDisposeTimer = window.setTimeout(() => {
+			this.idleDisposeTimer = undefined;
+			if (this.showing.value || !this.registered) return;
+			this.registered = false;
+			this.popupGeneration++;
+			const dispose = this.disposePopup;
+			this.disposePopup = null;
+			dispose?.();
+		}, PICKER_IDLE_DISPOSE_MS);
 	}
 
 	public show(
@@ -61,6 +87,7 @@ class EmojiPicker {
 			notifyClassicPickerClosed({ superseded: true, sessionToken: prevToken ?? undefined });
 		}
 		this.activeSessionToken = notifyClassicPickerOpened();
+		this.clearIdleDisposeTimer();
 		this.anchorElement.value = anchorElement;
 		this.onChosen = onChosen;
 		this.onClosed = onClosed;
@@ -75,7 +102,8 @@ class EmojiPicker {
 	}
 
 	private registerPopup(MkEmojiPickerDialog: NonNullable<ReturnType<typeof getEmojiPicker>>) {
-		popup(MkEmojiPickerDialog, {
+		const generation = ++this.popupGeneration;
+		const handle = popup(MkEmojiPickerDialog, {
 			anchorElement: this.anchorElement,
 			pinnedEmojis: this.emojisRef,
 			asReactionPicker: false,
@@ -83,13 +111,17 @@ class EmojiPicker {
 			manualShowing: this.showing,
 		}, {
 			done: (emoji: string) => {
+				if (generation !== this.popupGeneration) return;
 				if (this.showing.value) this.onChosen?.(emoji);
 			},
 			close: () => {
+				if (generation !== this.popupGeneration) return;
 				this.showing.value = false;
 				this.onChosen = undefined;
+				this.scheduleIdleDispose();
 			},
 			closed: () => {
+				if (generation !== this.popupGeneration) return;
 				if (this.showing.value) return;
 				const callback = this.onClosed;
 				const sessionToken = this.activeSessionToken;
@@ -97,12 +129,18 @@ class EmojiPicker {
 				this.activeSessionToken = null;
 				this.anchorElement.value = null;
 				notifyClassicPickerClosed({ superseded: false, sessionToken: sessionToken ?? undefined });
+				this.scheduleIdleDispose();
 				callback?.(false);
 			},
 		});
+		this.disposePopup = handle.dispose;
 	}
 
 	public resetForTest() {
+		this.clearIdleDisposeTimer();
+		this.popupGeneration++;
+		const dispose = this.disposePopup;
+		this.disposePopup = null;
 		this.pendingShowId = 0;
 		this.anchorElement.value = null;
 		this.showing.value = false;
@@ -110,6 +148,7 @@ class EmojiPicker {
 		this.activeSessionToken = null;
 		this.onChosen = undefined;
 		this.onClosed = undefined;
+		dispose?.();
 	}
 }
 

@@ -11,6 +11,8 @@ import { notifyClassicPickerClosed, notifyClassicPickerOpened, warmClassicEmojiS
 import { popup } from '@/os.js';
 import { prefer } from '@/preferences.js';
 
+export const PICKER_IDLE_DISPOSE_MS = 45_000;
+
 class ReactionPicker {
 	private reactionsRef = ref<string[]>([]);
 	private pendingShowId = 0;
@@ -18,6 +20,9 @@ class ReactionPicker {
 	private targetNote = shallowRef<Misskey.entities.Note | null>(null);
 	private showing = ref(false);
 	private registered = false;
+	private disposePopup: (() => void) | null = null;
+	private idleDisposeTimer: number | undefined;
+	private popupGeneration = 0;
 	private onChosen?: (reaction: string) => void;
 	private onClosed?: () => void;
 
@@ -27,6 +32,27 @@ class ReactionPicker {
 		}, {
 			immediate: true,
 		});
+	}
+
+	private clearIdleDisposeTimer() {
+		if (this.idleDisposeTimer !== undefined) {
+			window.clearTimeout(this.idleDisposeTimer);
+			this.idleDisposeTimer = undefined;
+		}
+	}
+
+	private scheduleIdleDispose() {
+		this.clearIdleDisposeTimer();
+		if (this.showing.value || !this.registered) return;
+		this.idleDisposeTimer = window.setTimeout(() => {
+			this.idleDisposeTimer = undefined;
+			if (this.showing.value || !this.registered) return;
+			this.registered = false;
+			this.popupGeneration++;
+			const dispose = this.disposePopup;
+			this.disposePopup = null;
+			dispose?.();
+		}, PICKER_IDLE_DISPOSE_MS);
 	}
 
 	public show(
@@ -55,6 +81,7 @@ class ReactionPicker {
 			notifyClassicPickerClosed({ superseded: true });
 		}
 		notifyClassicPickerOpened();
+		this.clearIdleDisposeTimer();
 		this.anchorElement.value = anchorElement;
 		this.targetNote.value = targetNote;
 		this.onChosen = onChosen;
@@ -70,8 +97,9 @@ class ReactionPicker {
 	}
 
 	private registerPopup(MkEmojiPickerDialog: NonNullable<ReturnType<typeof getEmojiPicker>>) {
+		const generation = ++this.popupGeneration;
 		// defineAsyncComponentはiOS等でユーザーアクティベーションが失われてfocusが効かなくなるため使用不可
-		popup(MkEmojiPickerDialog, {
+		const handle = popup(MkEmojiPickerDialog, {
 			anchorElement: this.anchorElement,
 			pinnedEmojis: this.reactionsRef,
 			asReactionPicker: true,
@@ -79,22 +107,43 @@ class ReactionPicker {
 			manualShowing: this.showing,
 		}, {
 			done: reaction => {
+				if (generation !== this.popupGeneration) return;
 				if (this.showing.value) this.onChosen?.(reaction);
 			},
 			close: () => {
+				if (generation !== this.popupGeneration) return;
 				this.showing.value = false;
 				this.onChosen = undefined;
+				this.scheduleIdleDispose();
 			},
 			closed: () => {
+				if (generation !== this.popupGeneration) return;
 				if (this.showing.value) return;
 				const callback = this.onClosed;
 				this.onClosed = undefined;
 				this.anchorElement.value = null;
 				this.targetNote.value = null;
 				notifyClassicPickerClosed({ superseded: false });
+				this.scheduleIdleDispose();
 				callback?.();
 			},
 		});
+		this.disposePopup = handle.dispose;
+	}
+
+	public resetForTest() {
+		this.clearIdleDisposeTimer();
+		this.popupGeneration++;
+		const dispose = this.disposePopup;
+		this.disposePopup = null;
+		this.pendingShowId = 0;
+		this.anchorElement.value = null;
+		this.targetNote.value = null;
+		this.showing.value = false;
+		this.registered = false;
+		this.onChosen = undefined;
+		this.onClosed = undefined;
+		dispose?.();
 	}
 }
 
