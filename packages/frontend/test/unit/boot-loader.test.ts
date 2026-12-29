@@ -680,4 +680,72 @@ describe('boot.js stylesheet ordering and error handling', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	test('theme.js and boot.js fall back to instance_url meta host for server-scoped preferences on mirror domains', () => {
+		const prevLocation = window.location;
+		Object.defineProperty(window, 'location', {
+			value: {
+				...prevLocation,
+				host: 'pari.icu',
+				hostname: 'pari.icu',
+				origin: 'https://pari.icu',
+				href: 'https://pari.icu/',
+				pathname: '/',
+				search: '',
+				hash: '',
+			},
+			configurable: true,
+		});
+		vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+			matches: query === '(prefers-color-scheme: dark)',
+			media: query,
+			onchange: null,
+			addListener: () => {},
+			removeListener: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			dispatchEvent: () => false,
+		}));
+		try {
+			document.head.innerHTML = [
+				'<meta property="instance_url" content="https://pari.cafe/">',
+				'<meta name="theme-color" content="#ff82ab">',
+			].join('');
+			localStorage.setItem('account', JSON.stringify({ id: 'u-mirror' }));
+			localStorage.setItem('preferences', JSON.stringify({
+				preferences: {
+					syncDeviceDarkMode: [
+						[{ account: 'u-mirror', server: 'pari.cafe' }, false],
+					],
+				},
+			}));
+			localStorage.setItem('colorScheme', 'light');
+			localStorage.setItem('themes:bootLight', JSON.stringify({
+				bg: '#fefefe',
+				fg: '#222222',
+				accent: '#ff4488',
+				htmlThemeColor: '#fefefe',
+			}));
+
+			runThemeLoader();
+			expect(document.documentElement.dataset.colorScheme).toBe('light');
+			expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#fefefe');
+
+			document.documentElement.style.cssText = '';
+			document.documentElement.removeAttribute('data-color-scheme');
+			localStorage.setItem('preferences', JSON.stringify({
+				preferences: {
+					syncDeviceDarkMode: [
+						[{ server: 'pari.cafe' }, false],
+					],
+				},
+			}));
+
+			runBootLoader({ readyState: 'loading', clientCss: [] });
+			expect(document.documentElement.dataset.colorScheme).toBe('light');
+			expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#fefefe');
+		} finally {
+			Object.defineProperty(window, 'location', { value: prevLocation, configurable: true });
+		}
+	});
 });

@@ -10,6 +10,7 @@ import type { DataSource } from 'typeorm';
 import type { Config } from '@/config.js';
 import { bindThis } from '@/decorators.js';
 import { DI } from '@/di-symbols.js';
+import { classifySameOriginHostBucket, isSameOriginBrowserRequest } from '@/misc/same-origin-request.js';
 import { RuntimeDiagnosticsService } from './RuntimeDiagnosticsService.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { MetaService } from '@/core/MetaService.js';
@@ -167,20 +168,23 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			.slice(0, 22);
 	}
 
-	private isOriginAllowed(origin?: string, referer?: string): boolean {
-		const expectedOrigin = this.config.url;
-		if (!expectedOrigin) return true;
-		if (origin && origin.length > 0) {
-			return origin === expectedOrigin;
-		}
-		if (referer && referer.length > 0) {
-			try {
-				return new URL(referer).origin === expectedOrigin;
-			} catch {
-				return false;
-			}
-		}
-		return true;
+	private isOriginAllowed(opts: {
+		origin?: string;
+		referer?: string;
+		secFetchSite?: string | string[];
+		host?: string | string[];
+		forwardedHost?: string | string[];
+		protocol?: string;
+	}): boolean {
+		return isSameOriginBrowserRequest({
+			configUrl: this.config.url,
+			secFetchSite: opts.secFetchSite,
+			origin: opts.origin,
+			referer: opts.referer,
+			host: opts.host,
+			forwardedHost: opts.forwardedHost,
+			protocol: opts.protocol,
+		});
 	}
 
 	private recordAndResolveVersion(candidateVersion: string, hourEpoch: number): string {
@@ -218,7 +222,16 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 	@bindThis
 	public async ingest(
 		rawBody: unknown,
-		opts: { ip?: string; origin?: string; referer?: string; nowMs?: number } = {},
+		opts: {
+			ip?: string;
+			origin?: string;
+			referer?: string;
+			secFetchSite?: string | string[];
+			host?: string | string[];
+			forwardedHost?: string | string[];
+			protocol?: string;
+			nowMs?: number;
+		} = {},
 	): Promise<IngestResult> {
 		const nowMs = opts.nowMs ?? Date.now();
 		const meta = await this.metaService.fetch();
@@ -226,7 +239,7 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 			return { accepted: false, reason: 'disabled' };
 		}
 
-		if (!this.isOriginAllowed(opts.origin, opts.referer)) {
+		if (!this.isOriginAllowed(opts)) {
 			return { accepted: false, reason: 'origin_mismatch' };
 		}
 
@@ -341,6 +354,16 @@ export class ClientTelemetryService implements OnApplicationShutdown {
 		if (batch.crashSamples.length > 0) {
 			const accepted = await this.frontendErrorTelemetryService?.ingestSamples(batch.ctx, batch.crashSamples);
 			if (!accepted) return { accepted: false, reason: 'samples_dropped' };
+		}
+
+		const hostBucket = classifySameOriginHostBucket({
+			configUrl: this.config.url,
+			origin: opts.origin,
+			referer: opts.referer,
+			host: typeof opts.host === 'string' ? opts.host : undefined,
+		});
+		if (hostBucket) {
+			this.runtimeDiagnostics?.count(`ingest.accepted.${hostBucket}`);
 		}
 
 		return {

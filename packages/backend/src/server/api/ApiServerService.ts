@@ -187,7 +187,14 @@ export class ApiServerService {
 			const origin = typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
 			const referer = typeof request.headers.referer === 'string' ? request.headers.referer : undefined;
 			try {
-				const result = await this.clientTelemetryService?.ingest(body, { ip: request.ip, origin, referer });
+				const result = await this.clientTelemetryService?.ingest(body, {
+					ip: request.ip,
+					origin,
+					referer,
+					secFetchSite: request.headers['sec-fetch-site'],
+					host: request.host,
+					protocol: request.protocol,
+				});
 				this.runtimeDiagnostics?.count(result == null ? 'ingest.unavailable' : result.accepted ? 'ingest.accepted' : `ingest.${result.reason}`);
 			} catch {
 				this.runtimeDiagnostics?.count('ingest.exception');

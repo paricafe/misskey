@@ -24,18 +24,38 @@
 
 		const isUnsetScopeField = (value) => value === null || value === undefined;
 
+		const resolveInstanceHost = () => {
+			try {
+				const tag = document.querySelector && document.querySelector('meta[property="instance_url"]');
+				const raw = tag && tag.getAttribute('content');
+				if (!raw) return null;
+				return new URL(raw, window.location.href).host;
+			} catch {
+				return null;
+			}
+		};
+
 		const resolveStoredPrefValue = (profile, key, accountId, fallback) => {
 			const records = profile && profile.preferences && Array.isArray(profile.preferences[key])
 				? profile.preferences[key]
 				: null;
 			if (!records || records.length === 0) return fallback;
 			const currentHost = window.location.host;
+			const instanceHost = resolveInstanceHost();
 			if (accountId) {
 				const exact = records.find((rec) => Array.isArray(rec) && rec[0] && rec[0].server === currentHost && rec[0].account === accountId && isUnsetScopeField(rec[0].device));
 				if (exact) return exact[1];
+				if (instanceHost && instanceHost !== currentHost) {
+					const exactInstance = records.find((rec) => Array.isArray(rec) && rec[0] && rec[0].server === instanceHost && rec[0].account === accountId && isUnsetScopeField(rec[0].device));
+					if (exactInstance) return exactInstance[1];
+				}
 			}
 			const byServer = records.find((rec) => Array.isArray(rec) && rec[0] && rec[0].server === currentHost && isUnsetScopeField(rec[0].account) && isUnsetScopeField(rec[0].device));
 			if (byServer) return byServer[1];
+			if (instanceHost && instanceHost !== currentHost) {
+				const byInstanceServer = records.find((rec) => Array.isArray(rec) && rec[0] && rec[0].server === instanceHost && isUnsetScopeField(rec[0].account) && isUnsetScopeField(rec[0].device));
+				if (byInstanceServer) return byInstanceServer[1];
+			}
 			const globalRec = records.find((rec) => Array.isArray(rec) && (!rec[0] || (isUnsetScopeField(rec[0].server) && isUnsetScopeField(rec[0].account) && isUnsetScopeField(rec[0].device))));
 			if (globalRec) return globalRec[1];
 			return fallback;

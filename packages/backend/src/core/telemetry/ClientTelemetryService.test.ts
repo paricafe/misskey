@@ -633,4 +633,146 @@ describe('ClientTelemetryService', () => {
 		expect(serverDiff?.deltaPct).toBeGreaterThanOrEqual(15);
 		expect(serverDiff?.regressed).toBe(false);
 	});
+
+	test('allows same-origin mirror ingest via Sec-Fetch-Site and safe fallback while blocking cross-site and malformed hosts', async () => {
+		const runtimeCounts: string[] = [];
+		const makePipe = () => {
+			const ops: Array<{ op: string }> = [];
+			const p: any = {
+				incr: () => { ops.push({ op: 'incr' }); return p; },
+				incrby: () => { ops.push({ op: 'incrby' }); return p; },
+				expire: () => { ops.push({ op: 'expire' }); return p; },
+				sadd: () => { ops.push({ op: 'sadd' }); return p; },
+				exec: async () => ops[0]?.op === 'incr'
+					? [[null, 1], [null, 1], [null, 1], [null, 1]]
+					: ops.map(() => [null, 'OK']),
+			};
+			return p;
+		};
+		const service = new ClientTelemetryService(
+			{ url: 'https://pari.cafe', version: '2026.12.0-pari.78' } as never,
+			{ pipeline: makePipe } as never,
+			{ query: vi.fn() } as never,
+			{} as never,
+			{} as never,
+			{ fetch: async () => ({ clientTelemetrySampleRate: 1.0, clientTelemetryRetentionDays: 30 }) } as never,
+			{ getLogger: () => ({ warn: vi.fn(), info: vi.fn() }) } as never,
+			undefined,
+			undefined,
+			{ count: (name: string) => runtimeCounts.push(name) } as never,
+		);
+		const validBody = {
+			schemaVersion: 1,
+			ctx: { client: 'classic-web-pc', version: '2026.12.0-pari.78', platform: 'desktop-chromium', netClass: 'fast' },
+			counters: [{ name: 'api_total', scope: 'notes/timeline', value: 1 }],
+		};
+
+		const primary = await service.ingest(validBody, {
+			ip: '10.0.0.1',
+			secFetchSite: 'same-origin',
+			origin: 'https://pari.cafe',
+			host: 'pari.cafe',
+			protocol: 'https',
+		});
+		expect(primary.accepted).toBe(true);
+
+		const mirror = await service.ingest(validBody, {
+			ip: '10.0.0.2',
+			secFetchSite: 'same-origin',
+			origin: 'https://pari.icu',
+			host: 'pari.icu',
+			protocol: 'https',
+		});
+		expect(mirror.accepted).toBe(true);
+
+		const crossSite = await service.ingest(validBody, {
+			ip: '10.0.0.3',
+			secFetchSite: 'cross-site',
+			origin: 'https://pari.cafe',
+			host: 'pari.cafe',
+			protocol: 'https',
+		});
+		expect(crossSite).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		const sameSite = await service.ingest(validBody, {
+			ip: '10.0.0.4',
+			secFetchSite: 'same-site',
+			origin: 'https://pari.icu',
+			host: 'pari.icu',
+			protocol: 'https',
+		});
+		expect(sameSite).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		const fallbackConfig = await service.ingest(validBody, {
+			ip: '10.0.0.5',
+			origin: 'https://pari.cafe',
+			host: 'pari.icu',
+			protocol: 'https',
+		});
+		expect(fallbackConfig.accepted).toBe(true);
+
+		const fallbackHost = await service.ingest(validBody, {
+			ip: '10.0.0.6',
+			origin: 'https://pari.icu',
+			host: 'pari.icu',
+			protocol: 'https',
+		});
+		expect(fallbackHost.accepted).toBe(true);
+
+		const fallbackForwardedHost = await service.ingest(validBody, {
+			ip: '10.0.0.7',
+			referer: 'https://pari.icu/timeline',
+			forwardedHost: 'pari.icu, edge.proxy.internal',
+			protocol: 'https',
+		});
+		expect(fallbackForwardedHost.accepted).toBe(true);
+
+		const fallbackProtoMismatch = await service.ingest(validBody, {
+			ip: '10.0.0.8',
+			origin: 'http://pari.icu',
+			host: 'pari.icu',
+			protocol: 'https',
+		});
+		expect(fallbackProtoMismatch).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		const fallbackCrossOrigin = await service.ingest(validBody, {
+			ip: '10.0.0.9',
+			origin: 'https://evil.example',
+			host: 'pari.icu',
+			protocol: 'https',
+		});
+		expect(fallbackCrossOrigin).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		const fallbackWildcard = await service.ingest(validBody, {
+			ip: '10.0.0.10',
+			origin: 'https://evil.pari.icu',
+			forwardedHost: '*.pari.icu',
+			protocol: 'https',
+		});
+		expect(fallbackWildcard).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		const fallbackBadHost = await service.ingest(validBody, {
+			ip: '10.0.0.11',
+			origin: 'https://evil.com',
+			forwardedHost: 'evil.com/path',
+			protocol: 'https',
+		});
+		expect(fallbackBadHost).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		const fallbackNullOrigin = await service.ingest(validBody, {
+			ip: '10.0.0.12',
+			origin: 'null',
+			host: 'pari.cafe',
+			protocol: 'https',
+		});
+		expect(fallbackNullOrigin).toEqual({ accepted: false, reason: 'origin_mismatch' });
+
+		expect(runtimeCounts).toEqual([
+			'ingest.accepted.primary',
+			'ingest.accepted.mirror',
+			'ingest.accepted.primary',
+			'ingest.accepted.mirror',
+			'ingest.accepted.mirror',
+		]);
+	});
 });
