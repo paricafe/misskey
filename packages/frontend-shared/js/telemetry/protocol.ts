@@ -468,9 +468,11 @@ export function detectNetClass(): TelemetryNetClass {
 	return 'unknown';
 }
 
+const MEDIA_PROXY_ROOT_PATH_RE = /^\/(?:image|static|preview|avatar|emoji|svg)\.(?:webp|png)$/i;
+
 export function classifyMediaUrl(
 	urlStr: string,
-	opts?: { isMediaElement?: boolean; pageOrigin?: string },
+	opts?: { isMediaElement?: boolean; pageOrigin?: string; mediaProxy?: string | null },
 ): TelemetryMediaGroup | null {
 	try {
 		if (!urlStr || urlStr.startsWith('data:') || urlStr.startsWith('blob:')) return null;
@@ -478,10 +480,33 @@ export function classifyMediaUrl(
 		const url = new URL(urlStr, pageOrigin);
 		if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
 		const p = url.pathname;
-		if (p.startsWith('/proxy/') || p.includes('/proxy/')) return 'proxy';
-		if (p.includes('/emoji') || p.includes('/twemoji') || p.includes('/fluent-emoji')) return 'emoji';
-		if (p.startsWith('/files/') || p.includes('/drive/')) return 'drive';
-		// External object-storage / CDN drive media loaded directly via <img>/<video>/<audio>
+		let matchesConfiguredMediaProxy = false;
+		let configuredProxyPath = '';
+		if (typeof opts?.mediaProxy === 'string' && opts.mediaProxy.trim().length > 0) {
+			try {
+				const proxyUrl = new URL(opts.mediaProxy.trim(), pageOrigin);
+				const proxyPath = proxyUrl.pathname.replace(/\/+$/, '');
+				if ((proxyUrl.protocol === 'https:' || proxyUrl.protocol === 'http:') && !(proxyUrl.origin === pageOrigin && proxyPath === '')) {
+					configuredProxyPath = proxyPath;
+					matchesConfiguredMediaProxy = url.origin === proxyUrl.origin && (proxyPath === '' || p === proxyPath || p.startsWith(`${proxyPath}/`));
+				}
+			} catch {
+			}
+		}
+		const isExplicitMediaProxy = (matchesConfiguredMediaProxy && configuredProxyPath !== '')
+			|| p.startsWith('/proxy/')
+			|| p.includes('/proxy/')
+			|| (MEDIA_PROXY_ROOT_PATH_RE.test(p) && url.searchParams.has('url'));
+		const isObjectStoragePath = p.startsWith('/files/') || p.includes('/drive/');
+		const isEmoji = p.includes('/emoji')
+			|| p.includes('/twemoji')
+			|| p.includes('/fluent-emoji')
+			|| url.searchParams.get('emoji') === '1'
+			|| url.searchParams.get('badge') === '1';
+		if (isEmoji) return 'emoji';
+		if (isExplicitMediaProxy) return 'proxy';
+		if (isObjectStoragePath) return 'drive';
+		if (matchesConfiguredMediaProxy) return 'proxy';
 		if (opts?.isMediaElement && url.origin !== pageOrigin) return 'drive';
 		return null;
 	} catch {

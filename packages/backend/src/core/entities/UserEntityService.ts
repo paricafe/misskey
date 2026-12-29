@@ -97,6 +97,8 @@ export class UserEntityService implements OnModuleInit {
 	private avatarDecorationService: AvatarDecorationService;
 	private cacheService: CacheService;
 	private chatService: ChatService;
+	private readonly legacyProxyPrefixLower: string | null;
+	private readonly externalMediaProxyBase: string | null;
 
 	constructor(
 		private moduleRef: ModuleRef,
@@ -113,7 +115,15 @@ export class UserEntityService implements OnModuleInit {
 		@Inject(DI.userNotePiningsRepository) private userNotePiningsRepository: UserNotePiningsRepository,
 		@Inject(DI.userProfilesRepository) private userProfilesRepository: UserProfilesRepository,
 		@Inject(DI.userMemosRepository) private userMemosRepository: UserMemoRepository,
-	) {}
+	) {
+		const canRewrite = this.config.externalMediaProxyEnabled === true
+			&& typeof this.config.mediaProxy === 'string'
+			&& this.config.mediaProxy.length > 0
+			&& typeof this.config.url === 'string'
+			&& this.config.url.length > 0;
+		this.legacyProxyPrefixLower = canRewrite ? `${this.config.url.replace(/\/+$/, '').toLowerCase()}/proxy/` : null;
+		this.externalMediaProxyBase = canRewrite ? `${this.config.mediaProxy.replace(/\/+$/, '')}/` : null;
+	}
 
 	onModuleInit() {
 		this.apPersonService = this.moduleRef.get('ApPersonService');
@@ -263,6 +273,17 @@ export class UserEntityService implements OnModuleInit {
 		return elapsed < USER_ONLINE_THRESHOLD ? 'online' : elapsed < USER_ACTIVE_THRESHOLD ? 'active' : 'offline';
 	}
 
+	private rewriteLegacyInternalProxyUrl(rawUrl: string | null | undefined): string | null {
+		if (!rawUrl) return null;
+		if (this.legacyProxyPrefixLower === null || this.externalMediaProxyBase === null) return rawUrl;
+		if (rawUrl.length <= this.legacyProxyPrefixLower.length) return rawUrl;
+		if (rawUrl.slice(0, this.legacyProxyPrefixLower.length).toLowerCase() !== this.legacyProxyPrefixLower) return rawUrl;
+		if (/[?&]origin(?:=|&|$)/.test(rawUrl)) return rawUrl;
+		const suffix = rawUrl.slice(this.legacyProxyPrefixLower.length).replace(/^[\\/]+/, '');
+		if (suffix.length === 0) return rawUrl;
+		return `${this.externalMediaProxyBase}${suffix}`;
+	}
+
 	@bindThis
 	public getIdenticonUrl(user: MiUser): string {
 		if ((user.host == null || user.host === this.config.host) && user.username.includes('.') && this.meta.iconUrl) {
@@ -403,7 +424,7 @@ export class UserEntityService implements OnModuleInit {
 			name: user.name,
 			username: user.username,
 			host: user.host,
-			avatarUrl: (user.avatarId == null ? null : user.avatarUrl) ?? this.getIdenticonUrl(user),
+			avatarUrl: (user.avatarId == null ? null : this.rewriteLegacyInternalProxyUrl(user.avatarUrl)) ?? this.getIdenticonUrl(user),
 			avatarBlurhash: user.avatarId == null ? null : user.avatarBlurhash,
 			avatarDecorations,
 			isBot: user.isBot,
@@ -432,7 +453,7 @@ export class UserEntityService implements OnModuleInit {
 				createdAt: isoIdDate(this.idService, user.id),
 				updatedAt: user.updatedAt ? user.updatedAt.toISOString() : null,
 				lastFetchedAt: user.lastFetchedAt ? user.lastFetchedAt.toISOString() : null,
-				bannerUrl: user.bannerId == null ? null : user.bannerUrl,
+				bannerUrl: user.bannerId == null ? null : this.rewriteLegacyInternalProxyUrl(user.bannerUrl),
 				bannerBlurhash: user.bannerId == null ? null : user.bannerBlurhash,
 				isLocked: user.isLocked,
 				isSilenced: userPoliciesPromise!.then(r => !r.canPublicNote),

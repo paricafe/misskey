@@ -37,6 +37,7 @@ export interface InitExperienceTelemetryOptions {
 	ui: PariUiEdition;
 	version: string;
 	apiUrl: string;
+	mediaProxy?: string | null;
 	sampleRate?: number;
 	isDev?: boolean;
 	getRoutePath?: () => string;
@@ -62,6 +63,7 @@ let sampleFootprint = false;
 let ingestEndpoint = '/api/telemetry/ingest';
 let currentUi: PariUiEdition = 'classic';
 let currentVersion = 'other';
+let currentMediaProxy: string | null = null;
 let devMode = false;
 let routePathProvider: () => string = () => (typeof window !== 'undefined' ? window.location.pathname : '/');
 let initialVisibilityVisible = typeof window === 'undefined' || typeof window.document === 'undefined'
@@ -281,6 +283,37 @@ export function markBootPhase(phase: BootPhase): void {
 	}
 }
 
+function resolveRuntimeMediaProxy(explicit?: string | null): string | null {
+	if (typeof explicit === 'string' && explicit.trim().length > 0) {
+		return explicit.trim();
+	}
+	try {
+		if (typeof window !== 'undefined' && typeof window.document !== 'undefined' && typeof window.document.getElementById === 'function') {
+			const metaEl = window.document.getElementById('misskey_meta');
+			if (metaEl?.textContent) {
+				const parsed = JSON.parse(metaEl.textContent) as { mediaProxy?: unknown };
+				if (typeof parsed?.mediaProxy === 'string' && parsed.mediaProxy.trim().length > 0) {
+					return parsed.mediaProxy.trim();
+				}
+			}
+		}
+	} catch {
+	}
+	try {
+		if (typeof localStorage !== 'undefined') {
+			const raw = localStorage.getItem('instance');
+			if (raw) {
+				const parsed = JSON.parse(raw) as { mediaProxy?: unknown };
+				if (typeof parsed?.mediaProxy === 'string' && parsed.mediaProxy.trim().length > 0) {
+					return parsed.mediaProxy.trim();
+				}
+			}
+		}
+	} catch {
+	}
+	return null;
+}
+
 export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): () => void {
 	if (initialized) {
 		return disposeExperienceTelemetry;
@@ -288,6 +321,7 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 	initialized = true;
 	currentUi = opts.ui;
 	currentVersion = opts.version || 'other';
+	currentMediaProxy = resolveRuntimeMediaProxy(opts.mediaProxy);
 	devMode = Boolean(opts.isDev);
 	ingestEndpoint = `${opts.apiUrl.replace(/\/+$/, '')}/telemetry/ingest`;
 	if (opts.getRoutePath) {
@@ -322,6 +356,7 @@ export function initExperienceTelemetry(opts: InitExperienceTelemetryOptions): (
 		recordCounter: recordTelemetryCounter,
 		recordCrashSample: sample => buffer.recordCrashSample(sample),
 		getRouteGroup: getCurrentRouteGroup,
+		getMediaProxy: () => currentMediaProxy,
 	}));
 	if (!opts.deferCollectors) startExperienceTelemetryCollectors();
 
@@ -378,6 +413,7 @@ export function startExperienceTelemetryCollectors(): void {
 		getRouteGroup: getCurrentRouteGroup,
 		getActiveAction: () => (nowMs() <= activeActionUntil ? activeAction : null),
 		isInitialVisible: () => initialVisibilityVisible,
+		getMediaProxy: () => currentMediaProxy,
 	};
 
 	const webVitalsCollector = startWebVitalsAndResourceCollectors(cb);
@@ -421,6 +457,7 @@ export function disposeExperienceTelemetry(opts?: { flush?: boolean }): void {
 	initialized = false;
 	enabled = false;
 	sampleFootprint = false;
+	currentMediaProxy = null;
 }
 
 export function recordTelemetryHistogram(name: HistogramMetricName, scope: string, value: number): void {

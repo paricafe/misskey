@@ -436,6 +436,12 @@ describe('frontend-shared experience telemetry', () => {
 		expect(classifyMediaUrl('https://cdn.pari.example/media/abc.webp', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBe('drive');
 		expect(classifyMediaUrl('https://cdn.pari.example/scripts/app.js', { isMediaElement: false, pageOrigin: 'https://pari.cafe' })).toBeNull();
 		expect(classifyMediaUrl('https://pari.cafe/proxy/image.webp?url=https://remote.example/a.png', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBe('proxy');
+		expect(classifyMediaUrl('https://resp.pari.network/image.webp?url=https://remote.example/a.png', { isMediaElement: true, pageOrigin: 'https://pari.cafe', mediaProxy: 'https://resp.pari.network' })).toBe('proxy');
+		expect(classifyMediaUrl('https://resp.pari.network/image.webp?url=https://remote.example/a.png&emoji=1', { isMediaElement: true, pageOrigin: 'https://pari.cafe', mediaProxy: 'https://resp.pari.network' })).toBe('emoji');
+		expect(classifyMediaUrl('https://resp.pari.network/emoji.png?url=https://remote.example/e.png&badge=1', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBe('emoji');
+		expect(classifyMediaUrl('https://resp.pari.network/remote/avatar.png', { isMediaElement: true, pageOrigin: 'https://pari.cafe', mediaProxy: 'https://resp.pari.network' })).toBe('proxy');
+		expect(classifyMediaUrl('https://resp.pari.network/files/abc.webp', { isMediaElement: true, pageOrigin: 'https://pari.cafe', mediaProxy: 'https://resp.pari.network' })).toBe('drive');
+		expect(classifyMediaUrl('https://eu-federal-media.pari.network/files/abc.webp', { isMediaElement: true, pageOrigin: 'https://pari.cafe', mediaProxy: 'https://resp.pari.network' })).toBe('drive');
 		expect(classifyMediaUrl('https://cdn.pari.example/emoji/cat.webp', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBe('emoji');
 		expect(classifyMediaUrl('blob:https://pari.cafe/123', { isMediaElement: true, pageOrigin: 'https://pari.cafe' })).toBeNull();
 

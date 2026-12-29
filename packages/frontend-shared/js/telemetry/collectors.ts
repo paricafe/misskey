@@ -25,6 +25,7 @@ export interface CollectorCallbacks {
 	getRouteGroup: () => TelemetryRouteGroup;
 	getActiveAction: () => TelemetryActionGroup | null;
 	isInitialVisible: () => boolean;
+	getMediaProxy?: () => string | null;
 }
 
 function findClosestClsRegion(node: Node | null | undefined): string {
@@ -359,7 +360,7 @@ export function startWebVitalsAndResourceCollectors(cb: CollectorCallbacks): { f
 				|| entry.initiatorType === 'image'
 				|| entry.initiatorType === 'video'
 				|| entry.initiatorType === 'audio';
-			const mediaGroup = classifyMediaUrl(entry.name, { isMediaElement });
+			const mediaGroup = classifyMediaUrl(entry.name, { isMediaElement, mediaProxy: cb.getMediaProxy?.() ?? null });
 			if (mediaGroup && Number.isFinite(entry.duration) && entry.duration >= 0) {
 				cb.recordHistogram('media_load_ms', mediaGroup, entry.duration);
 				continue;
@@ -510,7 +511,7 @@ function isBrowserExtensionError(err: unknown, fallbackMessage: string, filename
 	return false;
 }
 
-export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'recordCounter' | 'recordCrashSample' | 'getRouteGroup'>): () => void {
+export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'recordCounter' | 'recordCrashSample' | 'getRouteGroup' | 'getMediaProxy'>): () => void {
 	if (typeof window === 'undefined') return () => {};
 
 	const onErrorCapture = (event: Event) => {
@@ -519,7 +520,7 @@ export function startCrashAndMediaErrorCollector(cb: Pick<CollectorCallbacks, 'r
 			const tag = target.tagName;
 			if (tag === 'IMG' || tag === 'VIDEO' || tag === 'AUDIO') {
 				const src = (target as HTMLImageElement).currentSrc || target.getAttribute('src') || '';
-				const group = classifyMediaUrl(src, { isMediaElement: true });
+				const group = classifyMediaUrl(src, { isMediaElement: true, mediaProxy: cb.getMediaProxy?.() ?? null });
 				if (group) {
 					cb.recordCounter('media_fail', group, 1);
 				}

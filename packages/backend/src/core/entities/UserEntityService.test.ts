@@ -474,4 +474,106 @@ describe(UserEntityService, () => {
 		expect(apPerson.resolvePerson).not.toHaveBeenCalled();
 		expect(apPerson.fetchPerson).not.toHaveBeenCalled();
 	});
+
+	test('rewrites legacy internal /proxy/ avatarUrl and bannerUrl only when externalMediaProxyEnabled is true', async () => {
+		const makeWithConfig = (cfg: Record<string, unknown>) => {
+			const profiles = {
+				findBy: vi.fn().mockResolvedValue([{ userId: 'u-legacy', followingVisibility: 'public', followersVisibility: 'public' }]),
+				findOneByOrFail: vi.fn().mockResolvedValue({ userId: 'u-legacy', followingVisibility: 'public', followersVisibility: 'public' }),
+			};
+			const pins = { createQueryBuilder: vi.fn().mockReturnValue(createQuery()) };
+			const services: Record<string, unknown> = {
+				RoleService: {
+					isModerator: vi.fn().mockResolvedValue(false),
+					getUserBadgeRoles: vi.fn().mockResolvedValue([]),
+					getUserPolicies: vi.fn().mockResolvedValue({ canPublicNote: true, chatAvailability: 'available' }),
+					getUserRoles: vi.fn().mockResolvedValue([]),
+				},
+				CustomEmojiService: { populateEmojis: vi.fn().mockResolvedValue({}), prefetchEmojis: vi.fn().mockResolvedValue(undefined) },
+				IdService: { parse: vi.fn().mockReturnValue({ date: new Date('2026-01-01T00:00:00Z') }) },
+				NoteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
+			};
+			const service = new UserEntityService(
+				{ get: (name: string) => services[name] } as never,
+				cfg as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				pins as never,
+				profiles as never,
+				{ findBy: vi.fn().mockResolvedValue([]) } as never,
+			);
+			service.onModuleInit();
+			return service;
+		};
+
+		const legacyUser = {
+			...user,
+			id: 'u-legacy',
+			avatarId: 'av-1',
+			avatarUrl: 'HTTPS://pari.cafe/proxy/image.webp?url=https%3A%2F%2Fremote.example%2Fa.png',
+			bannerId: 'bn-1',
+			bannerUrl: 'https://pari.cafe/proxy/avatar.webp?url=https%3A%2F%2Fremote.example%2Fb.png',
+		} as unknown as MiUser;
+		const originUser = {
+			...user,
+			id: 'u-origin',
+			avatarId: 'av-2',
+			avatarUrl: 'https://pari.cafe/proxy/image.webp?url=https%3A%2F%2Fremote.example%2Fa.png&origin=1',
+			bannerId: 'bn-2',
+			bannerUrl: 'https://eu-federal-media.pari.network/files/banner.webp',
+		} as unknown as MiUser;
+		const localPathUser = {
+			...user,
+			id: 'u-local-path',
+			avatarId: 'av-3',
+			avatarUrl: 'https://pari.cafe/files/avatar.webp',
+			bannerId: null,
+			bannerUrl: null,
+		} as unknown as MiUser;
+		const identiconUser = {
+			...user,
+			id: 'u-identicon',
+			avatarId: null,
+			avatarUrl: 'https://pari.cafe/proxy/unused.webp',
+		} as unknown as MiUser;
+
+		const enabledSvc = makeWithConfig({
+			url: 'https://pari.cafe/',
+			host: 'pari.cafe',
+			externalMediaProxyEnabled: true,
+			mediaProxy: 'https://resp.pari.network/',
+		});
+		const packedLite = await enabledSvc.pack(legacyUser, null, { schema: 'UserLite' });
+		expect(packedLite.avatarUrl).toBe('https://resp.pari.network/image.webp?url=https%3A%2F%2Fremote.example%2Fa.png');
+
+		const [packedDetailed] = await enabledSvc.packMany([legacyUser], null, { schema: 'UserDetailed' });
+		expect(packedDetailed.avatarUrl).toBe('https://resp.pari.network/image.webp?url=https%3A%2F%2Fremote.example%2Fa.png');
+		expect(packedDetailed.bannerUrl).toBe('https://resp.pari.network/avatar.webp?url=https%3A%2F%2Fremote.example%2Fb.png');
+
+		const [packedOrigin] = await enabledSvc.packMany([originUser], null, { schema: 'UserDetailed' });
+		expect(packedOrigin.avatarUrl).toBe(originUser.avatarUrl);
+		expect(packedOrigin.bannerUrl).toBe(originUser.bannerUrl);
+
+		const packedLocalPath = await enabledSvc.pack(localPathUser, null, { schema: 'UserLite' });
+		expect(packedLocalPath.avatarUrl).toBe('https://pari.cafe/files/avatar.webp');
+
+		const packedIdenticon = await enabledSvc.pack(identiconUser, null, { schema: 'UserLite' });
+		expect(packedIdenticon.avatarUrl).toBe(enabledSvc.getIdenticonUrl(identiconUser));
+
+		const disabledSvc = makeWithConfig({
+			url: 'https://pari.cafe',
+			host: 'pari.cafe',
+			externalMediaProxyEnabled: false,
+			mediaProxy: 'https://resp.pari.network',
+		});
+		const disabledLite = await disabledSvc.pack(legacyUser, null, { schema: 'UserLite' });
+		expect(disabledLite.avatarUrl).toBe(legacyUser.avatarUrl);
+	});
 });
