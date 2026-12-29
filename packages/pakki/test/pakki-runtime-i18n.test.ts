@@ -295,3 +295,34 @@ describe('loader boot.js language detection', () => {
 		expect(await runBootJsProbe({ navigatorLanguages: ['tlh-AQ', 'eo'] })).toBe('en-US');
 	});
 });
+
+describe('pakki emergency fallback locale timeout', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		vi.doUnmock('virtual:pakki-fallback-locale');
+	});
+
+	it('falls back to inline emergency locale after 8s if virtual fallback locale hangs', async () => {
+		vi.useFakeTimers();
+		vi.resetModules();
+		vi.doMock('virtual:pakki-fallback-locale', () => new Promise(() => {}));
+		window.localStorage.setItem('lang', 'en-US');
+		vi.spyOn(window, 'fetch').mockRejectedValue(new Error('offline'));
+		const freshI18n = await import('@/runtime/i18n.js');
+
+		let settled = false;
+		const initPromise = freshI18n.initI18n().then((res) => {
+			settled = true;
+			return res;
+		});
+
+		await vi.advanceTimersByTimeAsync(7_999);
+		expect(settled).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(1);
+		const fallback = await initPromise;
+		expect(settled).toBe(true);
+		expect(typeof fallback._ago.minutesAgo).toBe('string');
+	});
+});

@@ -25,6 +25,7 @@ function runBootLoader(opts: {
 	pakkiCss?: string[];
 	customCss?: string;
 	version?: string;
+	importImpl?: (url: string) => Promise<unknown>;
 }): void {
 	Object.defineProperty(document, 'readyState', {
 		value: opts.readyState,
@@ -33,8 +34,7 @@ function runBootLoader(opts: {
 	if (opts.customCss != null) {
 		localStorage.setItem('customCss', opts.customCss);
 	}
-	// Replace dynamic import() with a resolved promise so jsdom doesn't try to load real app chunks.
-	const script = BOOT_JS_RAW.replace('await import(appEntryUrl)', 'await Promise.resolve()');
+	const script = BOOT_JS_RAW.replace('return import(url);', 'return __TEST_IMPORT__(url);');
 	const fn = new Function(
 		'LANGS',
 		'VERSION',
@@ -44,6 +44,7 @@ function runBootLoader(opts: {
 		'PAKKI_ENTRY',
 		'PAKKI_PRELOADS',
 		'PAKKI_CSS',
+		'__TEST_IMPORT__',
 		script,
 	);
 	fn(
@@ -55,6 +56,7 @@ function runBootLoader(opts: {
 		opts.pakkiEntry ?? null,
 		[],
 		opts.pakkiCss ?? [],
+		opts.importImpl ?? (() => Promise.resolve()),
 	);
 }
 
@@ -74,6 +76,8 @@ afterEach(() => {
 	delete (window as Window & { __MISSKEY_BOOT_CSS_READY__?: unknown }).__MISSKEY_BOOT_CSS_READY__;
 	delete (window as Window & { __MISSKEY_DISARM_BOOT_WATCHDOG__?: unknown }).__MISSKEY_DISARM_BOOT_WATCHDOG__;
 	delete (window as Window & { __MISSKEY_APP_MOUNTED__?: unknown }).__MISSKEY_APP_MOUNTED__;
+	delete (window as Window & { __MISSKEY_ENTRY_EXECUTING__?: unknown }).__MISSKEY_ENTRY_EXECUTING__;
+	delete (window as Window & { __MISSKEY_BOOT_ABORTED__?: unknown }).__MISSKEY_BOOT_ABORTED__;
 	delete (window as Window & { __PARI_TELEMETRY_ROLL__?: unknown }).__PARI_TELEMETRY_ROLL__;
 	delete (window as Window & { __MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__?: unknown }).__MISSKEY_TRY_COLD_BOOT_SW_UPGRADE__;
 	delete (window as Window & { __MISSKEY_SW_AUTO_UPGRADING__?: unknown }).__MISSKEY_SW_AUTO_UPGRADING__;
@@ -214,7 +218,7 @@ describe('boot.js stylesheet ordering and error handling', () => {
 			// Late stylesheet error after timeout must still trigger recovery check and surface CSS_LOAD once /api/meta times out.
 			stylesheetLink!.dispatchEvent(new Event('error'));
 			expect(metaFetchSpy).toHaveBeenCalledTimes(1);
-			await vi.advanceTimersByTimeAsync(5000);
+			await vi.advanceTimersByTimeAsync(3500);
 			expect(document.body.textContent).toContain('CSS_LOAD');
 			expect(document.body.textContent).toContain('/vite/assets/slow.css');
 		} finally {
@@ -850,5 +854,154 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	test('times out hung entry import at 12s without SW, checks meta for 3.5s, retries ?retry= once, and marks __MISSKEY_BOOT_ABORTED__', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const importCalls: string[] = [];
+		const metaSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ version: '2026.12.0-pari.36' }), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+
+		try {
+			runBootLoader({
+				readyState: 'complete',
+				clientCss: [],
+				importImpl: (url) => {
+					importCalls.push(url);
+					return new Promise(() => {});
+				},
+			});
+
+			await vi.advanceTimersByTimeAsync(11_999);
+			expect(importCalls).toHaveLength(1);
+			expect(metaSpy).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(1);
+			await vi.waitFor(() => {
+				expect(metaSpy).toHaveBeenCalledTimes(1);
+			});
+
+			await vi.advanceTimersByTimeAsync(400);
+			expect(importCalls).toHaveLength(2);
+			expect(importCalls[1]).toContain('?retry=');
+
+			await vi.advanceTimersByTimeAsync(12_000);
+			expect((window as Window & { __MISSKEY_BOOT_ABORTED__?: boolean }).__MISSKEY_BOOT_ABORTED__).toBe(true);
+			expect(document.body.textContent).toContain('APP_IMPORT');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('times out hung entry import at 22s with SW controller and skips redundant third ?retry= import', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const importCalls: string[] = [];
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: { controller: { postMessage: vi.fn() } },
+			configurable: true,
+		});
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ version: '2026.12.0-pari.36' }), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+
+		try {
+			runBootLoader({
+				readyState: 'complete',
+				clientCss: [],
+				importImpl: (url) => {
+					importCalls.push(url);
+					return new Promise(() => {});
+				},
+			});
+
+			await vi.advanceTimersByTimeAsync(21_999);
+			expect(document.body.textContent).not.toContain('APP_IMPORT');
+
+			await vi.advanceTimersByTimeAsync(1);
+			await vi.waitFor(() => {
+				expect(document.body.textContent).toContain('APP_IMPORT');
+			});
+			expect(importCalls).toHaveLength(1);
+			expect((window as Window & { __MISSKEY_BOOT_ABORTED__?: boolean }).__MISSKEY_BOOT_ABORTED__).toBe(true);
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+			vi.useRealTimers();
+		}
+	});
+
+	test('does not time out or re-import when __MISSKEY_ENTRY_EXECUTING__ is set, and still recovers if mainBoot rejects', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const importCalls: string[] = [];
+		const metaSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ version: '2026.99.0' }), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+		const replaceSpy = vi.fn();
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: { controller: { postMessage: vi.fn() } },
+			configurable: true,
+		});
+		const prevLocation = window.location;
+		Object.defineProperty(window, 'location', {
+			value: { ...prevLocation, href: 'https://example.com/', pathname: '/', search: '', hash: '', replace: replaceSpy, reload: vi.fn() },
+			configurable: true,
+		});
+		let rejectMainBoot!: (err: Error) => void;
+
+		try {
+			runBootLoader({
+				readyState: 'complete',
+				clientCss: [],
+				importImpl: (url) => {
+					importCalls.push(url);
+					(window as Window & { __MISSKEY_ENTRY_EXECUTING__?: boolean }).__MISSKEY_ENTRY_EXECUTING__ = true;
+					return new Promise((_resolve, reject) => {
+						rejectMainBoot = reject;
+					});
+				},
+			});
+
+			await vi.advanceTimersByTimeAsync(25_000);
+			expect(importCalls).toHaveLength(1);
+			expect(document.body.textContent).not.toContain('APP_IMPORT');
+			expect(metaSpy).not.toHaveBeenCalled();
+
+			rejectMainBoot(new Error('root ui chunk failed'));
+			await vi.waitFor(() => {
+				expect(replaceSpy).toHaveBeenCalledWith('https://example.com/?__mk_sw_bypass=1');
+			});
+			expect(sessionStorage.getItem('misskey_boot_reload_at')).toBeTruthy();
+			expect(sessionStorage.getItem('misskey_preload_reload_at')).toBeTruthy();
+		} finally {
+			Object.defineProperty(window, 'location', { value: prevLocation, configurable: true });
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+			vi.useRealTimers();
+		}
+	});
+
+	test('shares 60s reload cooldown with misskey_preload_reload_at', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ version: '2026.99.0' }), {
+			status: 200,
+			headers: { 'Content-Type': 'application/json' },
+		}));
+		sessionStorage.setItem('misskey_preload_reload_at', String(Date.now()));
+
+		runBootLoader({
+			readyState: 'complete',
+			clientCss: [],
+			importImpl: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')),
+		});
+
+		await vi.waitFor(() => {
+			expect(document.body.textContent).toContain('APP_IMPORT');
+		});
+		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 });

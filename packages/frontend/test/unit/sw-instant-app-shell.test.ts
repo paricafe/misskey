@@ -1243,4 +1243,70 @@ describe('SW network-first boot shell helpers', () => {
 		expect(recoverHtml).toContain("const VERSION = '2026.1.0'");
 		expect(recoverHtml).not.toContain('id="mk-sw-offline"');
 	});
+
+	test('SW normalizes immutable asset ?retry= requests without redirect or HTML cache poisoning', async () => {
+		const { listeners, getBucket, fakeFetch } = await createSwHarness(new Map());
+		const cache = getBucket('mk-cache-2026.1.0');
+
+		fakeFetch.mockResolvedValueOnce(new Response('export const ok = 1;', {
+			status: 200,
+			headers: {
+				'content-type': 'application/javascript; charset=utf-8',
+				'cache-control': 'public, max-age=31536000, immutable',
+			},
+		}));
+		let retryResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: new Request(`${ORIGIN}/vite/assets/chunk.js?retry=123456`, { method: 'GET' }),
+			respondWith: (p: Promise<Response>) => { retryResp = p; },
+			waitUntil: () => {},
+		});
+		const okRes = await retryResp;
+		expect(okRes.status).toBe(200);
+		expect(await okRes.text()).toBe('export const ok = 1;');
+		expect(fakeFetch).toHaveBeenCalledTimes(1);
+		expect(fakeFetch).toHaveBeenCalledWith(`${ORIGIN}/vite/assets/chunk.js`, expect.objectContaining({
+			method: 'GET',
+			credentials: 'same-origin',
+			cache: 'reload',
+		}));
+		await Promise.resolve();
+		expect(cache.has(`${ORIGIN}/vite/assets/chunk.js`)).toBe(true);
+		expect(cache.has(`${ORIGIN}/vite/assets/chunk.js?retry=123456`)).toBe(false);
+
+		fakeFetch.mockClear();
+		fakeFetch.mockResolvedValueOnce(new Response('bad gateway', { status: 502 }));
+		let singleRetryFail!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: new Request(`${ORIGIN}/vite/assets/fail.js?retry=789`, { method: 'GET' }),
+			respondWith: (p: Promise<Response>) => { singleRetryFail = p; },
+			waitUntil: () => {},
+		});
+		expect((await singleRetryFail).status).toBe(502);
+		expect(fakeFetch).toHaveBeenCalledTimes(1);
+
+		fakeFetch.mockClear();
+		fakeFetch.mockResolvedValueOnce(new Response('<!doctype html><html>portal</html>', {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		let portalResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: new Request(`${ORIGIN}/vite/assets/portal.js`, { method: 'GET' }),
+			respondWith: (p: Promise<Response>) => { portalResp = p; },
+			waitUntil: () => {},
+		});
+		expect((await portalResp).status).toBe(200);
+		await Promise.resolve();
+		expect(cache.has(`${ORIGIN}/vite/assets/portal.js`)).toBe(false);
+
+		fakeFetch.mockClear();
+		let unrelatedQueryHandled = false;
+		listeners.get('fetch')?.({
+			request: new Request(`${ORIGIN}/vite/assets/other.js?foo=1`, { method: 'GET' }),
+			respondWith: () => { unrelatedQueryHandled = true; },
+			waitUntil: () => {},
+		});
+		expect(unrelatedQueryHandled).toBe(false);
+	});
 });

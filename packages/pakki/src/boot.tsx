@@ -514,6 +514,14 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 }
 
 async function bootPakki(): Promise<void> {
+	const bootWindow = window as Window & {
+		__MISSKEY_BOOT_ABORTED__?: boolean;
+		__MISSKEY_ENTRY_EXECUTING__?: boolean;
+	};
+	if (bootWindow.__MISSKEY_BOOT_ABORTED__ || bootWindow.__MISSKEY_ENTRY_EXECUTING__) {
+		return;
+	}
+	bootWindow.__MISSKEY_ENTRY_EXECUTING__ = true;
 	markBootPhase('start');
 	let isAppMounted = false;
 	const stopModuleLoadWatch = watchModuleLoadFailures(PAKKI_VERSION, { isMounted: () => isAppMounted });

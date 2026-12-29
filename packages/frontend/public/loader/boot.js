@@ -455,19 +455,28 @@
 
 	let buildMismatchRecoveryPromise = null;
 
+	function isReloadCooldownActive(now) {
+		try {
+			const keys = ['misskey_boot_reload_at', 'misskey_preload_reload_at'];
+			for (const cooldownKey of keys) {
+				const last = Number.parseInt(sessionStorage.getItem(cooldownKey) || '0', 10);
+				if (Number.isFinite(last) && last > 0 && now - last < 60000) {
+					return true;
+				}
+			}
+			return false;
+		} catch {
+			return true;
+		}
+	}
+
 	async function tryRecoverFromBuildMismatch() {
 		if (window.__MISSKEY_APP_MOUNTED__ === true) return false;
 		if (buildMismatchReloading) return true;
 		if (buildMismatchRecoveryPromise) return buildMismatchRecoveryPromise;
 		if (!(isPakkiBoot ? pakkiEntry : CLIENT_ENTRY)) return false;
-		const key = 'misskey_boot_reload_at';
 		const now = Date.now();
-		try {
-			const last = Number.parseInt(sessionStorage.getItem(key) || '0', 10);
-			if (Number.isFinite(last) && last > 0 && now - last < 60000) {
-				return false;
-			}
-		} catch {
+		if (isReloadCooldownActive(now)) {
 			return false;
 		}
 		buildMismatchRecoveryPromise = (async () => {
@@ -489,17 +498,22 @@
 							abortTimer = null;
 							controller?.abort();
 							reject(new Error('meta check timed out'));
-						}, 5000);
+						}, 3500);
 					}),
 				]);
 				if (window.__MISSKEY_APP_MOUNTED__ === true) {
 					return false;
 				}
 				if (typeof meta?.version === 'string' && meta.version !== VERSION) {
+					const reloadNow = Date.now();
+					if (isReloadCooldownActive(reloadNow)) {
+						return false;
+					}
 					buildMismatchReloading = true;
 					disarmBootWatchdog();
 					try {
-						sessionStorage.setItem(key, String(now));
+						sessionStorage.setItem('misskey_boot_reload_at', String(reloadNow));
+						sessionStorage.setItem('misskey_preload_reload_at', String(reloadNow));
 						const rawPending = sessionStorage.getItem('pari:telemetry:pending_preload_recovery');
 						const prevPending = rawPending ? Number.parseInt(rawPending, 10) : 0;
 						const nextPending = Math.min(10, (Number.isFinite(prevPending) && prevPending > 0 ? prevPending : 0) + 1);
@@ -719,24 +733,110 @@
 		});
 	}
 
+	function loadEntryModule(url) {
+		return import(url);
+	}
+
+	function importEntryWithTimeout(url, timeoutMs) {
+		const rawPromise = loadEntryModule(url);
+		let rawSettled = false;
+		rawPromise.then(
+			() => {
+				rawSettled = true;
+			},
+			() => {
+				rawSettled = true;
+			},
+		);
+		const promise = new Promise((resolve, reject) => {
+			let settled = false;
+			const timer = window.setTimeout(() => {
+				if (settled) return;
+				if (window.__MISSKEY_ENTRY_EXECUTING__ === true || window.__MISSKEY_APP_MOUNTED__ === true) {
+					return;
+				}
+				settled = true;
+				rawPromise.catch(() => {});
+				reject(new Error(`Entry module import timed out after ${timeoutMs}ms: ${url}`));
+			}, timeoutMs);
+			rawPromise.then(
+				(value) => {
+					window.clearTimeout(timer);
+					if (settled) return;
+					settled = true;
+					resolve(value);
+				},
+				(err) => {
+					window.clearTimeout(timer);
+					if (settled) return;
+					settled = true;
+					reject(err);
+				},
+			);
+		});
+		return {
+			promise,
+			rawPromise,
+			isRawSettled: () => rawSettled,
+		};
+	}
+
 	async function importAppScript() {
 		attachBootStylesheets();
-		await import(appEntryUrl)
-			.catch(async e => {
-				console.error(e);
-				if (await tryRecoverFromBuildMismatch()) return;
-				if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+		const hasSwController = Boolean(typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller);
+		const initialTimeoutMs = hasSwController ? 22000 : 12000;
+		const firstStartedAt = Date.now();
+		const firstAttempt = importEntryWithTimeout(appEntryUrl, initialTimeoutMs);
+		try {
+			await firstAttempt.promise;
+		} catch (e) {
+			console.error(e);
+			const elapsed = Date.now() - firstStartedAt;
+			if (window.__MISSKEY_APP_MOUNTED__ === true) return;
+			let activeError = e;
+			if (await tryRecoverFromBuildMismatch()) return;
+			if (window.__MISSKEY_APP_MOUNTED__ === true || buildMismatchReloading) return;
+			if (window.__MISSKEY_ENTRY_EXECUTING__ === true && !firstAttempt.isRawSettled()) {
+				try {
+					await firstAttempt.rawPromise;
+					return;
+				} catch (lateErr) {
+					console.error(lateErr);
+					activeError = lateErr;
+					if (await tryRecoverFromBuildMismatch()) return;
+				}
+			} else if (
+				(typeof navigator === 'undefined' || navigator.onLine !== false)
+				&& window.__MISSKEY_ENTRY_EXECUTING__ !== true
+				&& !(hasSwController && elapsed >= 18000)
+			) {
+				await new Promise(resolve => window.setTimeout(resolve, 400));
+				if (window.__MISSKEY_APP_MOUNTED__ === true || buildMismatchReloading) return;
+				if (window.__MISSKEY_ENTRY_EXECUTING__ === true && !firstAttempt.isRawSettled()) {
 					try {
-						await new Promise(resolve => window.setTimeout(resolve, 400));
-						const retrySep = appEntryUrl.includes('?') ? '&' : '?';
-						await import(`${appEntryUrl}${retrySep}retry=${Date.now()}`);
+						await firstAttempt.rawPromise;
+						return;
+					} catch (lateErr) {
+						console.error(lateErr);
+						activeError = lateErr;
+						if (await tryRecoverFromBuildMismatch()) return;
+					}
+				} else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+					const retrySep = appEntryUrl.includes('?') ? '&' : '?';
+					const retryAttempt = importEntryWithTimeout(`${appEntryUrl}${retrySep}retry=${Date.now()}`, 12000);
+					try {
+						await retryAttempt.promise;
 						return;
 					} catch (retryErr) {
 						console.error(retryErr);
+						activeError = retryErr;
 					}
 				}
-				renderError('APP_IMPORT', e);
-			});
+			}
+			if (window.__MISSKEY_APP_MOUNTED__ === true || buildMismatchReloading) return;
+			window.__MISSKEY_BOOT_ABORTED__ = true;
+			renderError('APP_IMPORT', activeError);
+		}
 	}
 
 	if (document.readyState !== 'loading') {

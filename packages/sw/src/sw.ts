@@ -227,8 +227,12 @@ function escapeHtmlText(raw: string): string {
 		.replaceAll('"', '&quot;');
 }
 
+function isRetryCacheBustSearch(search: string): boolean {
+	return /^\?retry=\d+$/.test(search);
+}
+
 function isImmutableStaticAsset(url: URL): boolean {
-	if (_DEV_ || url.origin !== globalThis.location.origin || url.search.length > 0) {
+	if (_DEV_ || url.origin !== globalThis.location.origin || (url.search.length > 0 && !isRetryCacheBustSearch(url.search))) {
 		return false;
 	}
 	const { pathname } = url;
@@ -417,32 +421,45 @@ function triggerSwUpdateIfSkewed(shellVersion: string): void {
 }
 
 async function respondToImmutableAsset(request: Request): Promise<Response> {
+	const url = new URL(request.url);
+	const isRetry = isRetryCacheBustSearch(url.search);
 	const cache = await caches.open(swLang.cacheName).catch(() => null);
-	const cached = await cache?.match(request).catch(() => undefined);
-	if (cached) return cached;
+	if (!isRetry) {
+		const cached = await cache?.match(request).catch(() => undefined);
+		if (cached) return cached;
+	}
 
-	const pathname = new URL(request.url).pathname;
+	const { pathname } = url;
+	const canonicalUrl = isRetry ? new URL(pathname, url.origin).toString() : request.url;
 	const requiresImmutableHeader = pathname.startsWith('/assets/locales/') && !pathname.endsWith(`.${_VERSION_}.json`);
+	const maxAttempts = isRetry ? 1 : 2;
 
 	let lastResponse: Response | null = null;
-	for (let attempt = 0; attempt < 2; attempt++) {
+	for (let attempt = 0; attempt < maxAttempts; attempt++) {
 		try {
-			const res = await fetchTimed(request, FETCH_TIMEOUT_MS);
+			const res = isRetry
+				? await fetchTimed(canonicalUrl, FETCH_TIMEOUT_MS, {
+					method: 'GET',
+					credentials: 'same-origin',
+					cache: 'reload',
+				})
+				: await fetchTimed(request, FETCH_TIMEOUT_MS);
 			if (res.status === 200) {
+				const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
 				const cacheControl = (res.headers.get('cache-control') ?? '').toLowerCase();
-				if (!requiresImmutableHeader || cacheControl.includes('immutable')) {
-					void cache?.put(request, res.clone()).catch(() => {});
+				if (!contentType.includes('text/html') && (!requiresImmutableHeader || cacheControl.includes('immutable'))) {
+					void cache?.put(isRetry ? canonicalUrl : request, res.clone()).catch(() => {});
 				}
 				return res;
 			}
 			lastResponse = res;
-			if (attempt === 0 && isTransientProxyStatus(res.status) && isNavigatorOnline()) {
+			if (!isRetry && attempt === 0 && isTransientProxyStatus(res.status) && isNavigatorOnline()) {
 				await delayMs(250);
 				continue;
 			}
 			return res;
 		} catch (err) {
-			if (attempt === 0 && isNavigatorOnline()) {
+			if (!isRetry && attempt === 0 && isNavigatorOnline()) {
 				await delayMs(250);
 				continue;
 			}

@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/vue';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/vue';
 import { nextTick } from 'vue';
 import {
 	fetchWithRetry,
@@ -16,6 +16,8 @@ import {
 import MkImgWithBlurhash from '@/components/MkImgWithBlurhash.vue';
 import MkDriveFileThumbnail from '@/components/MkDriveFileThumbnail.vue';
 import MkAvatar from '@/components/global/MkAvatar.vue';
+import MkErrorPage from '@/pages/_error_.vue';
+import * as unisonReloadModule from '@/utility/unison-reload.js';
 import { Cache } from '@/utility/cache.js';
 import { misskeyApi, misskeyApiGet, pendingApiRequestsCount } from '@/utility/misskey-api.js';
 import { preferState } from '../setup.unit.js';
@@ -528,5 +530,62 @@ describe('Classic weak-network and unstable-proxy resilience', () => {
 			code: 'HTTP_403',
 		});
 		expect(stalledForbiddenCalls).toBe(1);
+	});
+
+	test('_error_.vue renders immediately without blocking on meta and forces SW bypass reload on version skew', async () => {
+		let resolveMeta!: (res: Response) => void;
+		const postMessage = vi.fn();
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			value: {
+				controller: { postMessage },
+				getRegistration: vi.fn(async () => null),
+			},
+			configurable: true,
+		});
+		const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation((_input, init) => new Promise<Response>((resolve, reject) => {
+			resolveMeta = resolve;
+			init?.signal?.addEventListener('abort', () => {
+				reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+			}, { once: true });
+		}));
+		const reloadSpy = vi.spyOn(unisonReloadModule, 'unisonReload').mockImplementation(() => {});
+
+		try {
+			const view = render(MkErrorPage, {
+				props: { error: new Error('chunk missing') },
+				global: {
+					stubs: {
+						MkButton: {
+							template: '<button type="button" @click="$emit(\'click\')"><slot/></button>',
+						},
+						MkLink: {
+							template: '<a><slot/></a>',
+						},
+					},
+				},
+			});
+
+			const initialButton = view.container.querySelector('button');
+			expect(initialButton).not.toBeNull();
+			expect(view.container.textContent).toContain('chunk missing');
+			expect(pendingApiRequestsCount.value).toBe(0);
+			expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+			resolveMeta(new Response(JSON.stringify({ version: '2099.0.0-skew' }), {
+				status: 200,
+				headers: { 'Content-Type': 'application/json' },
+			}));
+			await waitFor(() => {
+				expect(postMessage).toHaveBeenCalledWith({ msg: 'evictAppShell' });
+			});
+
+			await fireEvent.click(initialButton!);
+			await waitFor(() => {
+				expect(reloadSpy).toHaveBeenCalledWith(expect.stringContaining('__mk_sw_bypass=1'), true);
+			});
+			view.unmount();
+		} finally {
+			Reflect.deleteProperty(window.navigator as Navigator & { serviceWorker?: unknown }, 'serviceWorker');
+		}
 	});
 });

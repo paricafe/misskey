@@ -5,7 +5,7 @@
 
 import { lang, version } from '@@/js/config.js';
 import { I18n } from '@@/js/i18n.js';
-import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout } from '@@/js/network.js';
+import { BOOT_CHECK_TIMEOUT_MS, fetchWithTimeout, retryDynamicImport } from '@@/js/network.js';
 import type { Locale } from 'i18n';
 import { setPakkiActiveLocaleResolver } from '@/core/locale-format.js';
 import { setPakkiI18n } from '@/core/runtime.js';
@@ -35,7 +35,10 @@ function createFallbackLocaleProxy(seed?: Record<string, unknown>): Locale {
 
 async function loadEmergencyFallbackLocale(): Promise<Locale> {
 	try {
-		const mod = await import('virtual:pakki-fallback-locale');
+		const mod = await retryDynamicImport(() => import('virtual:pakki-fallback-locale'), {
+			timeoutMs: BOOT_CHECK_TIMEOUT_MS,
+			maxRetries: 0,
+		});
 		return mod.default;
 	} catch {
 		return createFallbackLocaleProxy(JSON.parse(_PAKKI_EMERGENCY_LOCALE_) as Record<string, unknown>);

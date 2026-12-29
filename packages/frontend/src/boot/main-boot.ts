@@ -7,6 +7,7 @@ import { createApp, defineAsyncComponent, markRaw, watch } from 'vue';
 import { ui } from '@@/js/config.js';
 import * as Misskey from 'misskey-js';
 import { compareVersions } from 'compare-versions';
+import { retryDynamicImport } from '@@/js/network.js';
 import { common } from './common.js';
 import { resolveMainBootUiStyle } from './resolve-ui-style.js';
 import type { Component } from 'vue';
@@ -53,6 +54,28 @@ import {
 	markFrontendBootSettled,
 } from '@/utility/route-warmup.js';
 
+const BOOT_ROOT_UI_IMPORT_OPTIONS = {
+	timeoutMs: 10_000,
+	maxRetries: 1,
+	baseDelayMs: 300,
+} as const;
+
+const BOOT_TIMELINE_CHUNK_IMPORT_OPTIONS = {
+	timeoutMs: 8_000,
+	maxRetries: 0,
+} as const;
+
+function loadBootRootUiChunk(style: ReturnType<typeof resolveMainBootUiStyle>): Promise<{ default: Component }> {
+	return retryDynamicImport(() => {
+		switch (style) {
+			case 'zen': return import('@/ui/zen.vue');
+			case 'deck': return import('@/ui/deck.vue');
+			case 'visitor': return import('@/ui/visitor.vue');
+			default: return import('@/ui/universal.vue');
+		}
+	}, BOOT_ROOT_UI_IMPORT_OPTIONS);
+}
+
 function prefetchLikelyBootChunks() {
 	const sp = new URLSearchParams(window.location.search);
 	const hasCachedAccount = miLocalStorage.getItem('account') != null;
@@ -64,17 +87,11 @@ function prefetchLikelyBootChunks() {
 		useSimpleUiForNonRootPages: Boolean(prefer.s['deck.useSimpleUiForNonRootPages']),
 	});
 
-	const uiChunkPromise = (() => {
-		switch (predictedUi) {
-			case 'zen': return import('@/ui/zen.vue');
-			case 'deck': return import('@/ui/deck.vue');
-			case 'visitor': return import('@/ui/visitor.vue');
-			default: return import('@/ui/universal.vue');
-		}
-	})().catch(() => null);
+	const uiChunkPromise = loadBootRootUiChunk(predictedUi);
+	uiChunkPromise.catch(() => {});
 
 	const timelineChunkPromise = hasCachedAccount && predictedUi !== 'deck' && ['/', '/timeline'].includes(window.location.pathname)
-		? import('@/pages/timeline.vue').catch(() => null)
+		? retryDynamicImport(() => import('@/pages/timeline.vue'), BOOT_TIMELINE_CHUNK_IMPORT_OPTIONS).catch(() => null)
 		: null;
 
 	return { predictedUi, uiChunkPromise, timelineChunkPromise };
@@ -135,35 +152,15 @@ export async function mainBoot() {
 			preloadWidgetComponents(prefer.s.widgets.filter(w => w.place !== 'left').map(w => w.name));
 		}
 		const timelineReady = $i && uiStyle !== 'deck' && ['/', '/timeline'].includes(window.location.pathname)
-			? (prefetched.timelineChunkPromise ?? import('@/pages/timeline.vue').catch(() => {}))
-			: Promise.resolve();
+			? (prefetched.timelineChunkPromise ?? retryDynamicImport(() => import('@/pages/timeline.vue'), BOOT_TIMELINE_CHUNK_IMPORT_OPTIONS).catch(() => null))
+			: Promise.resolve(null);
 
-		let rootComponent: Component;
-		if (uiStyle === prefetched.predictedUi) {
-			const preloaded = await prefetched.uiChunkPromise;
-			if (preloaded) {
-				rootComponent = preloaded.default;
-				await timelineReady;
-				return createApp(rootComponent);
-			}
-		}
-		switch (uiStyle) {
-			case 'zen':
-				rootComponent = await import('@/ui/zen.vue').then(x => x.default);
-				break;
-			case 'deck':
-				rootComponent = await import('@/ui/deck.vue').then(x => x.default);
-				break;
-			case 'visitor':
-				rootComponent = await import('@/ui/visitor.vue').then(x => x.default);
-				break;
-			default:
-				rootComponent = await import('@/ui/universal.vue').then(x => x.default);
-				break;
-		}
+		const rootModule = uiStyle === prefetched.predictedUi
+			? await prefetched.uiChunkPromise
+			: await loadBootRootUiChunk(uiStyle);
 
 		await timelineReady;
-		return createApp(rootComponent);
+		return createApp(rootModule.default);
 	}, {
 		shouldAwaitBootSettledForSplash: () => didStartBootTimelinePrefetch,
 	});
