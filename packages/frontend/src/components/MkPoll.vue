@@ -18,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<p v-if="!readOnly" :class="$style.info">
 		<span>{{ i18n.tsx._poll.totalVotes({ n: total }) }}</span>
 		<span> · </span>
-		<a v-if="!closed && !isVoted" style="color: inherit;" @click="showResult = !showResult">{{ showResult ? i18n.ts._poll.vote : i18n.ts._poll.showResult }}</a>
+		<a v-if="!closed && !isVoted" style="color: inherit;" @click="toggleShowResult">{{ showResult ? i18n.ts._poll.vote : i18n.ts._poll.showResult }}</a>
 		<span v-if="isVoted">{{ i18n.ts._poll.voted }}</span>
 		<span v-else-if="closed">{{ i18n.ts._poll.closed }}</span>
 		<span v-if="remaining > 0"> · {{ timer }}</span>
@@ -81,7 +81,11 @@ const showResult = cachedResults?.get(props.noteId) ?? ref(props.readOnly || isV
 if (props.readOnly || isVoted.value || closed.value) {
 	showResult.value = true;
 }
-cachedResults?.set(props.noteId, showResult);
+
+function toggleShowResult(): void {
+	showResult.value = !showResult.value;
+	cachedResults?.set(props.noteId, showResult);
+}
 
 watch([closed, isVoted], ([isClosed, hasVoted], [wasClosed, wasVoted]) => {
 	if (isClosed || hasVoted) {
@@ -132,6 +136,7 @@ const vote = async (id: number) => {
 	} catch (err) {
 		if (!isAlreadyVotedError(err)) throw err;
 		showResult.value = true;
+		cachedResults?.set(props.noteId, showResult);
 		os.toast(i18n.ts._poll.voted);
 		const fresh = await misskeyApi('notes/show', { noteId: props.noteId }, undefined, undefined, { silent: true }).catch(() => null);
 		if (fresh?.poll != null) {
@@ -162,6 +167,7 @@ const vote = async (id: number) => {
 		});
 	}
 	if (!showResult.value) showResult.value = !props.multiple;
+	cachedResults?.set(props.noteId, showResult);
 };
 </script>
 

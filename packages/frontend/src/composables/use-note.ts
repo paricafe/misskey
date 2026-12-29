@@ -89,10 +89,27 @@ export interface UseNoteOptions {
 	forceNoteCapture?: boolean;
 }
 
+function hasPollChoicesDiverged(
+	liveChoices: readonly NonNullable<Misskey.entities.Note['poll']>['choices'][number][],
+	baseChoices: readonly NonNullable<Misskey.entities.Note['poll']>['choices'][number][],
+): boolean {
+	if (liveChoices.length !== baseChoices.length) return false;
+	for (let i = 0; i < liveChoices.length; i++) {
+		const live = liveChoices[i];
+		const base = baseChoices[i];
+		if (!live || !base) return false;
+		if (live.votes !== base.votes || live.isVoted !== base.isVoted || live.text !== base.text) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export type NoteViewState = {
 	note: Misskey.entities.Note;
 	capture: NoteCapture | null;
 	hideByPlugin: boolean;
+	dirtyView: boolean;
 	showContent: boolean;
 	collapsed: boolean;
 	renoteCollapsed: boolean;
@@ -210,7 +227,7 @@ export function useNote(
 	}
 
 	const hadSavedLiveCapture = savedState?.capture != null;
-	if (savedState && !hadSavedLiveCapture) {
+	if (!hadSavedLiveCapture && !props.mock) {
 		const liveMerged = mergeLiveNoteCapture(appearNote);
 		if (liveMerged !== appearNote) {
 			if (liveMerged.renote !== appearNote.renote) appearNote.renote = liveMerged.renote;
@@ -247,7 +264,7 @@ export function useNote(
 		retain: viewStateCache != null,
 	});
 	const capture = viewStateCache
-		? viewStateCache.acquireCapture(rawNote.id, createCapture)
+		? viewStateCache.acquireCapture(rawNote.id, createCapture, appearNote.id)
 		: createCapture();
 	const { $note: $appearNote, subscribe: subscribeManuallyToNoteCapture } = capture;
 	if (syncedPollFromProps && appearNote.poll) {
@@ -256,7 +273,13 @@ export function useNote(
 		$appearNote.pollChoices = savedState.flushedPollChoices.map(choice => ({ ...choice }));
 	}
 
+	let dirtyView = savedState?.dirtyView ?? false;
+	let autoResettingCw = false;
+	let syncingContentGuards = false;
 	const showContent = ref(savedState?.showContent ?? false);
+	watch(showContent, () => {
+		if (!autoResettingCw) dirtyView = true;
+	}, { flush: 'sync' });
 	const isDeleted = ref(false);
 	const translating = savedState?.translating ?? ref(false);
 	const translation = savedState?.translation ?? ref<Misskey.entities.NotesTranslateResponse | null>(null);
@@ -275,15 +298,22 @@ export function useNote(
 	const computeSoftMute = () => ($i ? checkNoteWordMute(appearNote, $i, $i.mutedWords) || sensitiveMute.value : false);
 	const computeHardMute = () => (props.withHardMute && $i ? checkNoteWordMute(appearNote, $i, $i.hardMutedWords) : false);
 	const muted = ref(savedState && !syncedEditedFromProps && savedState.sensitiveMute === sensitiveMute.value ? savedState.muted : computeSoftMute());
+	watch(muted, () => {
+		if (!syncingContentGuards) dirtyView = true;
+	}, { flush: 'sync' });
 	if (inTimeline) {
 		watch(sensitiveMute, () => {
+			syncingContentGuards = true;
 			muted.value = computeSoftMute();
+			syncingContentGuards = false;
 		}, { flush: 'sync' });
 	}
 	const hardMuted = ref(computeHardMute());
 	const inReplyToCollapsed = ref(savedState?.inReplyToCollapsed ?? prefer.s.collapseNotesRepliedTo);
 	const reapplyContentGuards = () => {
+		syncingContentGuards = true;
 		muted.value = computeSoftMute();
+		syncingContentGuards = false;
 		hardMuted.value = computeHardMute();
 		const interruptors = getPluginHandlers('note_view_interruptor');
 		if (interruptors.length > 0) {
@@ -314,6 +344,9 @@ export function useNote(
 			($appearNote.myReaction != null)
 		))),
 	);
+	watch([collapsed, renoteCollapsed, inReplyToCollapsed], () => {
+		dirtyView = true;
+	}, { flush: 'sync' });
 
 	watch(() => props.note, (nextNote) => {
 		if (nextNote.id !== rawNote.id) return;
@@ -369,7 +402,9 @@ export function useNote(
 		() => [appearNote.text, appearNote.cw, appearNote.updatedAt, appearNote.fileIds?.join('\0') ?? '', appearNote.files?.some(f => f.isSensitive) ?? false] as const,
 		([, nextCw], [, prevCw]) => {
 			if (nextCw != null && nextCw !== prevCw) {
+				autoResettingCw = true;
 				showContent.value = false;
+				autoResettingCw = false;
 			}
 			translation.value = null;
 			translationVersion.value = null;
@@ -378,25 +413,35 @@ export function useNote(
 	);
 
 	if (viewStateCache) {
-		const buildState = () => ({
-			note: rawNote,
-			capture,
-			hideByPlugin: hideByPlugin.value,
-			showContent: showContent.value,
-			collapsed: collapsed.value,
-			renoteCollapsed: renoteCollapsed.value,
-			inReplyToCollapsed: inReplyToCollapsed.value,
-			muted: muted.value,
-			sensitiveMute: sensitiveMute.value,
-			translation,
-			translationVersion,
-			translating,
-			pollResults,
-			mediaHidden,
-			flushedPollChoices: appearNote.poll != null && $appearNote.pollChoices.length === appearNote.poll.choices.length
+		const buildState = () => {
+			const pollDiverged = appearNote.poll != null
+				&& $appearNote.pollChoices.length === appearNote.poll.choices.length
+				&& hasPollChoicesDiverged($appearNote.pollChoices, appearNote.poll.choices);
+			const flushedPollChoices = pollDiverged
 				? $appearNote.pollChoices.map(choice => ({ ...choice }))
-				: savedState?.flushedPollChoices,
-		});
+				: savedState?.flushedPollChoices;
+			if (flushedPollChoices != null) {
+				dirtyView = true;
+			}
+			return {
+				note: rawNote,
+				capture,
+				hideByPlugin: hideByPlugin.value,
+				dirtyView,
+				showContent: showContent.value,
+				collapsed: collapsed.value,
+				renoteCollapsed: renoteCollapsed.value,
+				inReplyToCollapsed: inReplyToCollapsed.value,
+				muted: muted.value,
+				sensitiveMute: sensitiveMute.value,
+				translation,
+				translationVersion,
+				translating,
+				pollResults,
+				mediaHidden,
+				flushedPollChoices,
+			};
+		};
 		viewStateCache.set(rawNote.id, buildState());
 		onBeforeUnmount(() => {
 			viewStateCache.releaseCapture(rawNote.id, buildState());

@@ -109,6 +109,7 @@ import { checkNoteWordMute } from '@/utility/check-word-mute.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { Paginator } from '@/utility/paginator.js';
+import { trimTimelinePaginatorForBackground } from '@/utility/timeline-cache.js';
 import type { TimelineCacheEntry } from '@/utility/timeline-cache.js';
 
 const props = withDefaults(defineProps<{
@@ -252,6 +253,8 @@ if (displayedItems != null) {
 				displayedItems.value = [...items];
 				hasInitialSnapshot = items.length > 0;
 			}
+		} else if (paginator.items.value.length < displayedItems.value.length) {
+			displayedItems.value = [...paginator.items.value];
 		}
 	});
 }
@@ -292,6 +295,9 @@ watch(isPanelVisible, (visible, wasVisible) => {
 	if (!visible) {
 		if (wasVisible && backingItemCount.value > 0) {
 			hadPanelDeactivationGap = true;
+		}
+		if (wasVisible) {
+			trimTimelineForBackground();
 		}
 		return;
 	}
@@ -645,7 +651,38 @@ function cancelPendingPrependSchedule() {
 	}
 }
 
+function resolvePaginatorAnchorEndIndex(): number {
+	const vEnd = virtualListRef.value?.getViewportEndIndex() ?? 0;
+	const vItems = virtualItems.value;
+	if (vEnd <= 0 || vItems.length === 0) return 0;
+	if (vEnd >= vItems.length) return paginator.items.value.length;
+	const anchorItem = vItems[Math.min(vItems.length - 1, vEnd - 1)];
+	const rawIdx = anchorItem ? paginator.items.value.findIndex(n => n.id === anchorItem.id) : -1;
+	return rawIdx >= 0 ? rawIdx + 1 : vEnd;
+}
+
+function trimTimelineForBackground(): void {
+	if (isScrollingToTop.value || props.restoringScroll || Boolean(pageScrollRestoring?.value)) {
+		return;
+	}
+	const anchorEndIndex = resolvePaginatorAnchorEndIndex();
+	if (props.cacheEntry != null) {
+		props.cacheEntry.trimForBackground(anchorEndIndex);
+	} else {
+		const target = resolveScrollTarget();
+		const atTopStationary = isTop() && getTargetScrollTop(target) <= TOP_TOLERANCE_PX;
+		trimTimelinePaginatorForBackground(paginator, { atTopStationary, anchorEndIndex });
+	}
+	if (displayedItems != null && displayedItems.value.length !== paginator.items.value.length) {
+		displayedItems.value = [...paginator.items.value];
+	}
+}
+
 if (hasCacheEntry) {
+	props.cacheEntry?.setViewportHooks({
+		getAnchorEndIndex: resolvePaginatorAnchorEndIndex,
+		isPanelVisible: () => isPanelVisible.value,
+	});
 	watch(() => [props.sound, props.active] as const, ([soundEnabled, activeNow]) => {
 		props.cacheEntry?.setSoundHandler(soundEnabled && activeNow ? playNoteSound : null);
 	}, { immediate: true });
@@ -1200,6 +1237,7 @@ onDeactivated(() => {
 		props.cacheEntry.measuredHeights = virtualListRef.value.snapshotHeights();
 	}
 	cancelScrollToTop(false);
+	trimTimelineForBackground();
 	disconnectLookaheadObserver();
 	paginator.cancelPrefetchedOlder?.();
 	if (scrollStateFrame != null) {
@@ -1211,6 +1249,9 @@ onDeactivated(() => {
 onBeforeUnmount(() => {
 	if (props.cacheEntry && virtualListRef.value) {
 		props.cacheEntry.measuredHeights = virtualListRef.value.snapshotHeights();
+	}
+	if (props.cacheEntry) {
+		trimTimelineForBackground();
 	}
 });
 
@@ -1225,6 +1266,7 @@ onUnmounted(() => {
 	}
 	bindScrollContainer(null);
 	if (hasCacheEntry) {
+		props.cacheEntry?.setViewportHooks(null);
 		props.cacheEntry?.setSoundHandler(null);
 	} else {
 		disconnectLegacyChannel?.();

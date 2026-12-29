@@ -97,16 +97,20 @@ describe('Paginator request generations', () => {
 		const olderRequest = requests.at(-1)!;
 		const newerLoad = paginator.fetchNewer({ toQueue: true });
 		const newerRequest = requests.at(-1)!;
-		expect(olderRequest.signal).toBe(initialSignal);
+		const olderSignal = olderRequest.signal!;
 		expect(newerRequest.signal).toBe(initialSignal);
-		initialSignal.addEventListener('abort', () => {
+		expect(olderSignal).not.toBe(initialSignal);
+		olderSignal.addEventListener('abort', () => {
 			olderRequest.reject(new Error('Request aborted'));
+		});
+		initialSignal.addEventListener('abort', () => {
 			newerRequest.reject(new Error('Request aborted'));
 		});
 
 		const replacementLoad = paginator.reload();
 		const replacement = requests.at(-1)!;
 		expect(initialSignal.aborted).toBe(true);
+		expect(olderSignal.aborted).toBe(true);
 		expect(replacement.signal).not.toBe(initialSignal);
 		expect(replacement.signal!.aborted).toBe(false);
 		await Promise.all([olderLoad, newerLoad]);

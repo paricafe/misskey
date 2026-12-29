@@ -11,11 +11,15 @@ import { globalEvents } from '@/events.js';
 import { createWarmupScheduler } from '@@/js/warmup-scheduler.js';
 import type { WarmupScheduler } from '@@/js/warmup-scheduler.js';
 import {
+	BACKGROUND_ANCHOR_TAIL_BUFFER,
+	BACKGROUND_MIDWAY_TRIM_THRESHOLD,
 	MAX_BACKGROUND_ENTRIES,
 	TimelineCachePool,
+	trimTimelinePaginatorForBackground,
 	type TimelineFilter,
 	type TimelineStreamLike,
 } from '@/utility/timeline-cache.js';
+import { Paginator } from '@/utility/paginator.js';
 
 vi.mock('@/utility/misskey-api.js', () => ({
 	misskeyApi: vi.fn(),
@@ -826,5 +830,96 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 		requests[4].resolve([makeNote(501)]);
 		await flushMicrotasks();
 		expect(globalEntry.paginator.items.value.map(n => n.id)).toEqual(['00501', '00500']);
+	});
+
+	test('P1-4: trims stationary at-top background timelines to 30 and midway timelines with anchor buffer while isolating fetchOlder aborts', async () => {
+		const apiMock = vi.mocked(misskeyApi);
+		const pool = new TimelineCachePool({
+			getStream: () => new FakeStream(),
+			isRealtimeMode: () => false,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 60_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+			createPaginator: () => new Paginator('notes/timeline', { limit: 15, useShallowRef: true }),
+			now: () => 1_000,
+			prewarmAfterInitDelayMs: 100,
+			prewarmStaggerMs: 100,
+			reconnectStaggerMs: 100,
+			highTrafficDisconnectDelayMs: 100,
+		});
+
+		const makeBatch = (count: number, startId: number) => Array.from({ length: count }, (_, i) => makeNote(startId - i));
+
+		const atTopEntry = pool.getEntry('home', { withRenotes: true, withReplies: true, withSensitive: true, onlyFiles: false });
+		atTopEntry.paginator.items.value = makeBatch(60, 60);
+		atTopEntry.paginator.canFetchOlder.value = false;
+		atTopEntry.isAtTop.value = true;
+		atTopEntry.scrollTop = 0;
+		for (const item of atTopEntry.paginator.items.value) {
+			atTopEntry.measuredHeights.set(item.id, 120);
+		}
+		expect(atTopEntry.trimForBackground(0)).toBe(true);
+		expect(atTopEntry.paginator.items.value).toHaveLength(30);
+		expect(atTopEntry.paginator.items.value.at(-1)?.id).toBe('00031');
+		expect(atTopEntry.paginator.canFetchOlder.value).toBe(true);
+		expect(atTopEntry.measuredHeights.size).toBe(30);
+
+		let olderSignal: AbortSignal | undefined;
+		let newerSignal: AbortSignal | undefined;
+		let resolveNewer!: (notes: Note[]) => void;
+		apiMock.mockImplementation(async (_ep, data, _token, signal) => {
+			const req = data as { untilId?: string; sinceId?: string };
+			if (req.untilId != null) {
+				olderSignal = signal;
+				return await new Promise<Note[]>((_resolve, reject) => {
+					signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+				});
+			}
+			if (req.sinceId != null) {
+				newerSignal = signal;
+				return await new Promise<Note[]>((resolve) => {
+					resolveNewer = resolve;
+				});
+			}
+			return [];
+		});
+
+		const midwayPag = new Paginator('notes/timeline', { limit: 15, useShallowRef: true });
+		midwayPag.fetching.value = false;
+		midwayPag.items.value = makeBatch(180, 180);
+		midwayPag.canFetchOlder.value = true;
+		expect(trimTimelinePaginatorForBackground(midwayPag, {
+			atTopStationary: false,
+			anchorEndIndex: 140,
+		})).toBe(false);
+
+		const olderReq = midwayPag.fetchOlder();
+		const newerReq = midwayPag.fetchNewer();
+		expect(midwayPag.trimTo(50 + BACKGROUND_ANCHOR_TAIL_BUFFER)).toBe(true);
+		expect(midwayPag.items.value).toHaveLength(95);
+		expect(midwayPag.items.value.at(-1)?.id).toBe('00086');
+		expect(midwayPag.canFetchOlder.value).toBe(true);
+		expect(midwayPag.fetchingOlder.value).toBe(false);
+		expect(olderSignal?.aborted).toBe(true);
+		expect(newerSignal?.aborted).toBe(false);
+
+		resolveNewer([makeNote(181)]);
+		await Promise.allSettled([olderReq, newerReq]);
+		expect(midwayPag.items.value[0]?.id).toBe('00181');
+		expect(midwayPag.items.value).toHaveLength(96);
+
+		const smallMidwayPag = new Paginator('notes/timeline', { limit: 15, useShallowRef: true });
+		smallMidwayPag.items.value = makeBatch(BACKGROUND_MIDWAY_TRIM_THRESHOLD, BACKGROUND_MIDWAY_TRIM_THRESHOLD);
+		expect(trimTimelinePaginatorForBackground(smallMidwayPag, { atTopStationary: false, anchorEndIndex: 40 })).toBe(false);
+
+		const poolEntry = pool.getEntry('local', { withRenotes: true, withReplies: true, withSensitive: true, onlyFiles: false });
+		poolEntry.paginator.items.value = makeBatch(50, 50);
+		poolEntry.isAtTop.value = true;
+		poolEntry.scrollTop = 0;
+		pool.setViewActive(false);
+		expect(poolEntry.paginator.items.value).toHaveLength(30);
+
+		pool.disposeAll();
 	});
 });

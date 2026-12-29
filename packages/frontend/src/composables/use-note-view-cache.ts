@@ -19,6 +19,16 @@ function getAppearTarget(note: Misskey.entities.Note): Misskey.entities.Note {
 	return note;
 }
 
+function isRetainedOffscreenViewState(state: NoteViewState): boolean {
+	return state.dirtyView
+		|| state.showContent
+		|| state.translation.value != null
+		|| state.translating.value
+		|| state.pollResults.size > 0
+		|| state.mediaHidden.size > 0
+		|| state.flushedPollChoices != null;
+}
+
 function flushCaptureSnapshot(state: NoteViewState, capture: NoteCapture): void {
 	const target = getAppearTarget(state.note);
 	const snap = capture.$note;
@@ -28,14 +38,23 @@ function flushCaptureSnapshot(state: NoteViewState, capture: NoteCapture): void 
 	target.myReaction = snap.myReaction;
 	target.reactions = { ...snap.reactions };
 	target.reactionEmojis = { ...snap.reactionEmojis };
-	if (target.poll != null && snap.pollChoices.length === target.poll.choices.length) {
+	if (
+		target.poll != null
+		&& snap.pollChoices.length === target.poll.choices.length
+		&& (state.flushedPollChoices != null || snap.pollChoices.some((c, i) => {
+			const b = target.poll!.choices[i];
+			return !b || c.votes !== b.votes || c.isVoted !== b.isVoted || c.text !== b.text;
+		}))
+	) {
 		state.flushedPollChoices = snap.pollChoices.map(choice => ({ ...choice }));
+		state.dirtyView = true;
 	}
 }
 
 export class NoteViewStateCache extends Map<string, NoteViewState> {
 	private readonly mountedCounts = new Map<string, number>();
 	private readonly offscreenLru = new Map<string, NoteCapture>();
+	private readonly evictedIds = new Set<string>();
 
 	constructor(private readonly maxOffscreenCaptures = MAX_OFFSCREEN_CAPTURES) {
 		super();
@@ -71,9 +90,10 @@ export class NoteViewStateCache extends Map<string, NoteViewState> {
 		}
 	}
 
-	public acquireCapture(id: string, factory: () => NoteCapture): NoteCapture {
+	public acquireCapture(id: string, factory: () => NoteCapture, appearTargetId?: string): NoteCapture {
 		this.mountedCounts.set(id, (this.mountedCounts.get(id) ?? 0) + 1);
 		this.offscreenLru.delete(id);
+		const wasEvicted = this.evictedIds.delete(id);
 		const existing = this.get(id);
 		if (existing?.capture != null) {
 			if (existing.capture.needsRevalidation?.()) {
@@ -90,6 +110,11 @@ export class NoteViewStateCache extends Map<string, NoteViewState> {
 			const target = getAppearTarget(existing.note);
 			if (target.id !== id) {
 				scheduleUnsubscribedNoteRevalidation(target.id);
+			}
+		} else if (wasEvicted) {
+			scheduleUnsubscribedNoteRevalidation(id);
+			if (appearTargetId != null && appearTargetId !== id) {
+				scheduleUnsubscribedNoteRevalidation(appearTargetId);
 			}
 		}
 		const capture = factory();
@@ -138,10 +163,17 @@ export class NoteViewStateCache extends Map<string, NoteViewState> {
 				}
 			}
 			evictCapture.dispose();
+			if (evictState != null && !this.mountedCounts.has(evictId) && !isRetainedOffscreenViewState(evictState)) {
+				this.delete(evictId);
+				this.evictedIds.add(evictId);
+			}
 		}
 	}
 
 	public prune(retained: ReadonlySet<string>): void {
+		for (const id of this.evictedIds) {
+			if (!retained.has(id)) this.evictedIds.delete(id);
+		}
 		for (const [id, state] of this) {
 			if (retained.has(id)) continue;
 			this.offscreenLru.delete(id);
@@ -169,6 +201,7 @@ export class NoteViewStateCache extends Map<string, NoteViewState> {
 		}
 		this.offscreenLru.clear();
 		this.mountedCounts.clear();
+		this.evictedIds.clear();
 		this.clear();
 	}
 }

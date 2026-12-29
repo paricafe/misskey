@@ -53,6 +53,30 @@ export type TimelineSoundHandler = (note: Misskey.entities.Note) => void;
 
 export const MAX_BACKGROUND_ENTRIES = 8;
 export const MAX_PREWARM_PINNED_LISTS = 4;
+export const BACKGROUND_TOP_SCROLL_TOLERANCE_PX = 4;
+export const BACKGROUND_MIDWAY_TRIM_THRESHOLD = 120;
+export const BACKGROUND_ANCHOR_TAIL_BUFFER = 45;
+
+export function trimTimelinePaginatorForBackground(
+	paginator: IPaginator<Misskey.entities.Note>,
+	options: { atTopStationary: boolean; anchorEndIndex: number },
+): boolean {
+	const len = paginator.items.value.length;
+	if (options.atTopStationary) {
+		if (len <= 30) return false;
+		if (paginator.trimTo) {
+			return paginator.trimTo(30);
+		}
+		paginator.trim();
+		return paginator.items.value.length < len;
+	}
+	if (len <= BACKGROUND_MIDWAY_TRIM_THRESHOLD || options.anchorEndIndex <= 0) {
+		return false;
+	}
+	const keepCount = Math.max(30, options.anchorEndIndex + BACKGROUND_ANCHOR_TAIL_BUFFER);
+	if (keepCount >= len) return false;
+	return paginator.trimTo?.(keepCount) ?? false;
+}
 
 export function isHighTrafficTimeline(src: TimelineCacheSrc): boolean {
 	return src === 'global';
@@ -232,6 +256,7 @@ export class TimelineCacheEntry {
 	public readonly isSyncing: ComputedRef<boolean>;
 	public readonly highTraffic: boolean;
 	public scrollTop = 0;
+	public lastAnchorEndIndex = 0;
 	public measuredHeights = new Map<string, number>();
 	public lastSyncedAt = 0;
 	public lastUsedAt = 0;
@@ -250,6 +275,8 @@ export class TimelineCacheEntry {
 	private idleDisconnectTimer: number | null = null;
 	private initPromise: Promise<void> | null = null;
 	private soundHandler: TimelineSoundHandler | null = null;
+	private anchorEndIndexProvider: (() => number) | null = null;
+	private panelVisibleProvider: (() => boolean) | null = null;
 	private channelConn: { dispose: () => void } | null = null;
 	private disposed = false;
 	private pollStaggerIndex = 0;
@@ -273,6 +300,40 @@ export class TimelineCacheEntry {
 
 	public setSoundHandler(handler: TimelineSoundHandler | null): void {
 		this.soundHandler = handler;
+	}
+
+	public setViewportHooks(hooks: { getAnchorEndIndex: () => number; isPanelVisible: () => boolean } | null): void {
+		this.anchorEndIndexProvider = hooks?.getAnchorEndIndex ?? null;
+		this.panelVisibleProvider = hooks?.isPanelVisible ?? null;
+	}
+
+	public isPanelMountedVisible(): boolean {
+		return this.panelVisibleProvider?.() ?? false;
+	}
+
+	public trimForBackground(anchorEndIndexOverride?: number): boolean {
+		if (this.disposed) return false;
+		const anchorEndIndex = anchorEndIndexOverride ?? this.anchorEndIndexProvider?.() ?? this.lastAnchorEndIndex;
+		if (anchorEndIndex > 0) {
+			this.lastAnchorEndIndex = anchorEndIndex;
+		}
+		const atTopStationary = this.isAtTop.value && this.scrollTop <= BACKGROUND_TOP_SCROLL_TOLERANCE_PX;
+		const trimmed = trimTimelinePaginatorForBackground(this.paginator, {
+			atTopStationary,
+			anchorEndIndex,
+		});
+		if (trimmed && this.measuredHeights.size > this.paginator.items.value.length) {
+			const retainedIds = new Set(this.paginator.items.value.map(item => item.id));
+			for (const id of this.measuredHeights.keys()) {
+				if (!retainedIds.has(id)) {
+					this.measuredHeights.delete(id);
+				}
+			}
+		}
+		if (atTopStationary) {
+			this.lastAnchorEndIndex = 0;
+		}
+		return trimmed;
 	}
 
 	public setPollStaggerIndex(index: number): void {
@@ -706,6 +767,8 @@ export class TimelineCacheEntry {
 		this.disposed = true;
 		this.isActive.value = false;
 		this.soundHandler = null;
+		this.anchorEndIndexProvider = null;
+		this.panelVisibleProvider = null;
 		this.clearIdleDisconnectTimer();
 		this.cancelPrependFlush();
 		this.pendingPrependNotes = [];
@@ -1149,6 +1212,9 @@ export class TimelineCachePool {
 
 		for (const entry of this.entries.values()) {
 			entry.isActive.value = this.viewActive && entry.src === src;
+			if (entry.src !== src && !entry.isPanelMountedVisible()) {
+				entry.trimForBackground();
+			}
 			if ((!this.deps.isRealtimeMode() && entry.initialized.value) || entry.highTraffic) {
 				entry.syncTransport();
 			}
@@ -1195,8 +1261,13 @@ export class TimelineCachePool {
 		this.viewActive = visible;
 		for (const entry of this.entries.values()) {
 			entry.isActive.value = visible && entry.src === this.activeSrc;
-			if (!visible && entry.highTraffic) {
-				entry.syncTransport();
+			if (!visible) {
+				if (!entry.isPanelMountedVisible()) {
+					entry.trimForBackground();
+				}
+				if (entry.highTraffic) {
+					entry.syncTransport();
+				}
 			}
 		}
 		if (visible && this.activeSrc != null) {

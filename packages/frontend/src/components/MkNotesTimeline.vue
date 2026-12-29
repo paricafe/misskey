@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template #empty><MkResult type="empty" :text="i18n.ts.noNotes"/></template>
 
 	<template #default>
-		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :gap="noGap ? 0 : 16" :class="[$style.root, { [$style.noGap]: noGap }]">
+		<MkVirtualList ref="virtualListRef" v-slot="{ item: note, index: i }" :items="virtualItems" :gap="noGap ? 0 : 16" :class="[$style.root, { [$style.noGap]: noGap }]">
 			<div
 				v-if="rowSeparators[i]"
 				:class="{ '_gaps': !noGap }"
@@ -37,9 +37,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup generic="T extends IPaginator<Misskey.entities.Note>">
 import * as Misskey from 'misskey-js';
-import { computed, provide } from 'vue';
+import { computed, inject, onDeactivated, provide, useTemplateRef } from 'vue';
 import type { MkPaginationOptions } from '@/components/MkPagination.vue';
 import type { IPaginator } from '@/utility/paginator.js';
+import { BACKGROUND_TOP_SCROLL_TOLERANCE_PX, trimTimelinePaginatorForBackground } from '@/utility/timeline-cache.js';
 import MkNote from '@/components/MkNote.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import { DI } from '@/di.js';
@@ -87,6 +88,26 @@ const rowSeparators = computed(() => {
 	return list;
 });
 provide(DI.noteViewStateCache, useNoteViewStateCache(props.paginator.items));
+const virtualListRef = useTemplateRef('virtualListRef');
+const pageScrollRestoring = inject(DI.pageScrollRestoring, null);
+
+onDeactivated(() => {
+	if (props.direction !== 'down' || pageScrollRestoring?.value) return;
+	const list = virtualListRef.value;
+	if (!list) return;
+	const atTopStationary = list.getViewportTop() <= BACKGROUND_TOP_SCROLL_TOLERANCE_PX;
+	const vEnd = list.getViewportEndIndex();
+	const vItems = virtualItems.value;
+	let anchorEndIndex = 0;
+	if (vEnd >= vItems.length && vItems.length > 0) {
+		anchorEndIndex = props.paginator.items.value.length;
+	} else if (vEnd > 0 && vItems.length > 0) {
+		const anchorItem = vItems[Math.min(vItems.length - 1, vEnd - 1)];
+		const rawIdx = anchorItem ? props.paginator.items.value.findIndex(n => n.id === anchorItem.id) : -1;
+		anchorEndIndex = rawIdx >= 0 ? rawIdx + 1 : vEnd;
+	}
+	trimTimelinePaginatorForBackground(props.paginator, { atTopStationary, anchorEndIndex });
+});
 
 useGlobalEvent('noteDeleted', (noteId) => {
 	props.paginator.removeItem(noteId);

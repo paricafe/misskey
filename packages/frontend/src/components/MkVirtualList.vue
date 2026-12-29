@@ -928,10 +928,21 @@ onBeforeUnmount(() => {
 	stop();
 });
 
+function getViewportTop(): number {
+	return viewport.value.top;
+}
+
+function getViewportEndIndex(): number {
+	if (props.reversed) return props.items.length;
+	return Math.max(range.value.end, layout.range(viewport.value.top, viewport.value.height, 0, 0).end);
+}
+
 defineExpose({
 	setAnchoringSuppressed,
 	snapshotHeights,
 	restoreHeights,
+	getViewportTop,
+	getViewportEndIndex,
 });
 </script>
 

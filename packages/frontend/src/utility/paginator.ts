@@ -253,6 +253,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	fetchOlder(): Promise<void>;
 	fetchNewer(options?: FetchNewerOptions): Promise<void>;
 	trim(trigger?: boolean): void;
+	trimTo?(maxItems: number, trigger?: boolean): boolean;
 	unshiftItems(newItems: (_T)[], trim?: boolean): void;
 	pushItems(oldItems: (_T)[]): void;
 	prepend(item: _T): void;
@@ -343,6 +344,7 @@ export class Paginator<
 	private retryFromEmpty = false;
 	private catchUpGapEpoch = 0;
 	private requestController = new AbortController();
+	private olderRequestController = new AbortController();
 	private fetchNewerPromise: Promise<void> | null = null;
 	private disposed = false;
 	private readonly prefetchTaskId = `page:older:classic:${++nextPaginatorWarmupId}`;
@@ -734,6 +736,8 @@ export class Paginator<
 		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
 		this.requestController = new AbortController();
+		this.olderRequestController.abort();
+		this.olderRequestController = new AbortController();
 		this.items.value = [];
 		this.aheadQueue = [];
 		this.sortQueueById = false;
@@ -911,6 +915,8 @@ export class Paginator<
 		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
 		this.requestController = new AbortController();
+		this.olderRequestController.abort();
+		this.olderRequestController = new AbortController();
 		this.fetchNewerPromise = null;
 		this.fetchingOlder.value = false;
 		this.fetchingNewer.value = false;
@@ -1040,7 +1046,7 @@ export class Paginator<
 				apiRes = filterDeletedNoteItems(settledItems, deleted);
 			} else if (slot.inFlightStarted && slot.promise != null) {
 				slot.joinedByForeground = true;
-				const fgSignal = this.requestController.signal;
+				const fgSignal = this.olderRequestController.signal;
 				const onFgAbort = () => slot.controller.abort();
 				if (fgSignal.aborted) {
 					slot.controller.abort();
@@ -1069,7 +1075,7 @@ export class Paginator<
 		}
 
 		let fetchErr: unknown = null;
-		const requestSignal = this.requestController.signal;
+		const requestSignal = this.olderRequestController.signal;
 		if (apiRes === undefined) {
 			const data: E['req'] = {
 				...(typeof this.params === 'function' ? this.params() : this.params),
@@ -1390,28 +1396,49 @@ export class Paginator<
 		}
 	}
 
-	private trimInternal(trigger = true): boolean {
+	private trimInternal(trigger = true, maxItems = MAX_ITEMS): boolean {
+		const targetMax = Math.max(MAX_ITEMS, Math.floor(maxItems));
 		const len = this.items.value.length;
-		if (len >= MAX_ITEMS) this.canFetchOlder.value = true;
-		if (len <= MAX_ITEMS) {
+		if (len >= targetMax && !this.noPaging) this.canFetchOlder.value = true;
+		if (len <= targetMax) {
 			if (this.useShallowRef && trigger) triggerRef(this.items);
 			return false;
 		}
-		for (let i = MAX_ITEMS; i < len; i++) {
+		for (let i = targetMax; i < len; i++) {
 			this.itemIds.delete(this.items.value[i].id);
 		}
-		this.items.value = this.items.value.slice(0, MAX_ITEMS);
+		this.items.value = this.items.value.slice(0, targetMax);
+		this.olderRequestController.abort();
+		if (!this.disposed) {
+			this.olderRequestController = new AbortController();
+		}
 		this.clearPrefetchedOlder();
 		this.cursorCore.bumpEpoch();
-		this.cursorCore.syncTailCursor(this.items.value.at(-1)?.id ?? null);
+		let oldestRetainedId: string | null = null;
+		for (let i = 0; i < this.items.value.length; i++) {
+			const id = this.items.value[i]!.id;
+			if (oldestRetainedId == null || id < oldestRetainedId) {
+				oldestRetainedId = id;
+			}
+		}
+		this.cursorCore.syncTailCursor(oldestRetainedId);
+		this.canFetchOlder.value = !this.noPaging;
 		this.fetchingOlder.value = false;
 		this.fetchOlderFailed.value = false;
+		this.fetchOlderError.value = null;
 		if (this.useShallowRef && trigger) triggerRef(this.items);
 		return true;
 	}
 
 	public trim(trigger = true): void {
 		this.trimInternal(trigger);
+	}
+
+	public trimTo(maxItems: number, trigger = true): boolean {
+		if (this.noPaging || this.offsetMode || this.order.value !== 'newest' || this.initialDirection !== 'older') {
+			return false;
+		}
+		return this.trimInternal(trigger, maxItems);
 	}
 
 	public unshiftItems(newItems: T[], trim = true, sortById = false): void {
@@ -1614,8 +1641,10 @@ export class Paginator<
 			this.retryFromEmpty = false;
 			this.requestGeneration++;
 			this.requestController.abort();
+			this.olderRequestController.abort();
 			if (!this.disposed) {
 				this.requestController = new AbortController();
+				this.olderRequestController = new AbortController();
 			}
 			this.fetchNewerPromise = null;
 			this.fetching.value = false;
@@ -1686,8 +1715,10 @@ export class Paginator<
 			this.requestGeneration++;
 			this.cursorCore.reset();
 			this.requestController.abort();
+			this.olderRequestController.abort();
 			if (!this.disposed) {
 				this.requestController = new AbortController();
+				this.olderRequestController = new AbortController();
 			}
 			this.fetchNewerPromise = null;
 			this.fetching.value = false;
@@ -1898,8 +1929,10 @@ export class Paginator<
 		this.requestGeneration++;
 		this.cursorCore.bumpEpoch();
 		this.requestController.abort();
+		this.olderRequestController.abort();
 		if (!this.disposed) {
 			this.requestController = new AbortController();
+			this.olderRequestController = new AbortController();
 		}
 		this.fetchNewerPromise = null;
 		this.fetching.value = false;

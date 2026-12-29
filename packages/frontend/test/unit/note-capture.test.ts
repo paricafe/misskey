@@ -1256,7 +1256,7 @@ test('R1 & NC4: preserves live reactions and poll votes across >64 offscreen ren
 
 	mountedIndices.value = [list.length - 1];
 	await nextTick();
-	expect(cache.get(pureRenoteX.id)?.capture).toBeNull();
+	expect(cache.has(pureRenoteX.id)).toBe(false);
 
 	await submitNoteReaction(targetNote.id, null, '👍');
 	await Promise.resolve();
@@ -1710,6 +1710,158 @@ test('adaptive fallback polling relaxes interval, pauses when hidden, backs off 
 		} else {
 			Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 		}
+		vi.useRealTimers();
+	}
+});
+
+test('P1-4: evicts pure-default offscreen NoteViewState entries while retaining dirty views and revalidating evicted notes on remount', async () => {
+	vi.useFakeTimers();
+	mocks.realtimeMode = true;
+	try {
+		const longText = 'x'.repeat(600);
+		const cleanLong = { ...makeNote(), id: 'clean-long', text: longText } as Misskey.entities.Note;
+		const cleanPoll = {
+			...makeNote(),
+			id: 'clean-poll',
+			text: 'Untouched poll',
+			poll: { expiresAt: null, multiple: false, choices: [{ text: 'Yes', votes: 1, isVoted: false }] },
+		} as Misskey.entities.Note;
+		const dirtyCollapsed = { ...makeNote(), id: 'dirty-collapsed', text: longText } as Misskey.entities.Note;
+		const dirtyRenoteCollapsed = { ...makeNote(), id: 'dirty-renote-collapsed', text: 'renote toggle' } as Misskey.entities.Note;
+		const dirtyReplyCollapsed = { ...makeNote(), id: 'dirty-reply-collapsed', text: 'reply toggle' } as Misskey.entities.Note;
+		const dirtyMuted = { ...makeNote(), id: 'dirty-muted', text: 'muted toggle' } as Misskey.entities.Note;
+		const dirtyShowContent = { ...makeNote(), id: 'dirty-cw', cw: 'warn', text: 'hidden' } as Misskey.entities.Note;
+		const dirtyTranslation = { ...makeNote(), id: 'dirty-translation', text: 'hello' } as Misskey.entities.Note;
+		const dirtyPollResult = {
+			...makeNote(),
+			id: 'dirty-poll-result',
+			text: 'poll result toggle',
+			poll: { expiresAt: null, multiple: false, choices: [{ text: 'A', votes: 2, isVoted: false }] },
+		} as Misskey.entities.Note;
+		const dirtyMediaHidden = { ...makeNote(), id: 'dirty-media', text: 'media toggle' } as Misskey.entities.Note;
+		const dirtyVotedPoll = {
+			...makeNote(),
+			id: 'dirty-voted-poll',
+			text: 'voted poll',
+			poll: { expiresAt: null, multiple: false, choices: [{ text: 'Opt', votes: 0, isVoted: false }] },
+		} as Misskey.entities.Note;
+		const fillers = Array.from({ length: 66 }, (_, i) => ({
+			...makeNote(),
+			id: `clean-filler-${i}`,
+			text: `Filler ${i}`,
+		} as Misskey.entities.Note));
+
+		const list = [
+			cleanLong,
+			cleanPoll,
+			dirtyCollapsed,
+			dirtyRenoteCollapsed,
+			dirtyReplyCollapsed,
+			dirtyMuted,
+			dirtyShowContent,
+			dirtyTranslation,
+			dirtyPollResult,
+			dirtyMediaHidden,
+			dirtyVotedPoll,
+			...fillers,
+		];
+		const notes = shallowRef(list);
+		const mountedIndices = ref<number[]>(list.map((_, i) => i));
+		const views = new Map<string, ReturnType<typeof useNote>>();
+		const pollMaps = new Map<string, Map<string, ReturnType<typeof ref<boolean>>>>();
+		const mediaMaps = new Map<string, Map<string, boolean>>();
+		let cache!: ReturnType<typeof useNoteViewStateCache>;
+		const revalidatedIds: string[] = [];
+
+		vi.mocked(misskeyApi).mockImplementation(async (endpoint, data) => {
+			if (endpoint === 'notes/show-partial-bulk') {
+				const ids = ((data as { noteIds: string[] }).noteIds) ?? [];
+				revalidatedIds.push(...ids);
+				return ids.map((id) => ({
+					id,
+					reactions: {},
+					reactionEmojis: {},
+					repliesCount: 0,
+					renoteCount: 0,
+					updatedAt: null,
+					myReaction: null,
+				})) as never;
+			}
+			return undefined as never;
+		});
+
+		const Row = defineComponent({
+			props: { idx: { type: Number, required: true } },
+			setup(props) {
+				const item = list[props.idx]!;
+				const view = useNote({ note: item }, {}, { inTimeline: true });
+				views.set(item.id, view);
+				const state = cache.get(item.id);
+				if (state) {
+					pollMaps.set(item.id, state.pollResults);
+					mediaMaps.set(item.id, state.mediaHidden);
+				}
+				return () => h('div');
+			},
+		});
+		const app = createApp(defineComponent({
+			setup() {
+				cache = useNoteViewStateCache(notes);
+				provide(DI.noteViewStateCache, cache);
+				return () => mountedIndices.value.map((idx) => h(Row, { key: list[idx]!.id, idx }));
+			},
+		}));
+		app.mount(document.createElement('div'));
+		mountedApps.push(app);
+
+		views.get(dirtyCollapsed.id)!.collapsed.value = false;
+		views.get(dirtyRenoteCollapsed.id)!.renoteCollapsed.value = true;
+		views.get(dirtyReplyCollapsed.id)!.inReplyToCollapsed.value = true;
+		views.get(dirtyMuted.id)!.muted.value = 'sensitiveMute';
+		views.get(dirtyShowContent.id)!.showContent.value = true;
+		views.get(dirtyTranslation.id)!.translation.value = { sourceLang: 'en', text: 'translated' };
+		cache.get(dirtyTranslation.id)!.translationVersion.value = '\0hello\0';
+		pollMaps.get(dirtyPollResult.id)!.set(dirtyPollResult.id, ref(true));
+		mediaMaps.get(dirtyMediaHidden.id)!.set('file-1', false);
+		noteEvents.emit(`pollVoted:${dirtyVotedPoll.id}`, { userId: 'viewer', choice: 0 });
+		noteEvents.emit(`reacted:${cleanLong.id}`, { userId: 'alice', reaction: '🎉' });
+
+		mountedIndices.value = [];
+		await nextTick();
+
+		expect(cache.offscreenCaptureCount).toBe(64);
+		expect(cache.has(cleanLong.id)).toBe(false);
+		expect(cache.has(cleanPoll.id)).toBe(false);
+		expect(cache.has(dirtyCollapsed.id)).toBe(true);
+		expect(cache.has(dirtyRenoteCollapsed.id)).toBe(true);
+		expect(cache.has(dirtyReplyCollapsed.id)).toBe(true);
+		expect(cache.has(dirtyMuted.id)).toBe(true);
+		expect(cache.has(dirtyShowContent.id)).toBe(true);
+		expect(cache.has(dirtyTranslation.id)).toBe(true);
+		expect(cache.has(dirtyPollResult.id)).toBe(true);
+		expect(cache.has(dirtyMediaHidden.id)).toBe(true);
+		expect(cache.has(dirtyVotedPoll.id)).toBe(true);
+
+		revalidatedIds.length = 0;
+		mountedIndices.value = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+		await nextTick();
+		expect(views.get(cleanLong.id)!.$appearNote.reactionCount).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(200);
+		expect(revalidatedIds).toContain(cleanLong.id);
+		expect(views.get(dirtyCollapsed.id)!.collapsed.value).toBe(false);
+		expect(views.get(dirtyRenoteCollapsed.id)!.renoteCollapsed.value).toBe(true);
+		expect(views.get(dirtyReplyCollapsed.id)!.inReplyToCollapsed.value).toBe(true);
+		expect(views.get(dirtyMuted.id)!.muted.value).toBe('sensitiveMute');
+		expect(views.get(dirtyShowContent.id)!.showContent.value).toBe(true);
+		expect(views.get(dirtyTranslation.id)!.translation.value?.text).toBe('translated');
+		expect(views.get(dirtyVotedPoll.id)!.$appearNote.pollChoices[0]).toEqual({ text: 'Opt', votes: 1, isVoted: true });
+		expect(cache.get(dirtyPollResult.id)?.pollResults.get(dirtyPollResult.id)?.value).toBe(true);
+		expect(cache.get(dirtyMediaHidden.id)?.mediaHidden.get('file-1')).toBe(false);
+
+		app.unmount();
+		mountedApps.splice(mountedApps.indexOf(app), 1);
+	} finally {
 		vi.useRealTimers();
 	}
 });
