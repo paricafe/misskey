@@ -139,7 +139,8 @@ test('authenticate once and persist native storage state', async ({ page }) => {
 		if (response.request().method() !== 'POST') return false;
 		try {
 			const parsed = new URL(response.url());
-			return parsed.origin === targetOrigin && parsed.pathname === '/api/i/registry/get-all';
+			return parsed.origin === targetOrigin
+				&& (parsed.pathname === '/api/i/registry/get-all' || parsed.pathname === '/api/i/registry/get-all-bulk');
 		} catch {
 			return false;
 		}

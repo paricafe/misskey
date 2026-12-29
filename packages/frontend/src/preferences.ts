@@ -12,9 +12,13 @@ import { store } from '@/store.js';
 import { $i } from '@/i.js';
 import { TypedBroadcastChannel as BroadcastChannel } from '@/utility/typed-broadcast-channel.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { fetchRegistryScopeAll } from '@/utility/registry-bulk-loader.js';
+import { scheduleClassicRegistryRemoteLoad } from '@/lib/pizzax.js';
 import { TAB_ID } from '@/tab-id.js';
 
 const syncGroup = 'default';
+const CLOUD_BULK_BOOT_TIMEOUT_MS = 15_000;
+let initialCloudBulkScheduled = false;
 
 const io: StorageProvider = {
 	load: () => {
@@ -81,13 +85,46 @@ const io: StorageProvider = {
 	},
 
 	cloudGetBulk: async (ctx) => {
-		const fetchings = ctx.needs.map(need => io.cloudGet(need).then(res => [need.key, res] as const));
-		const cloudDatas = await Promise.all(fetchings);
+		if ($i == null || ctx.needs.length === 0) return {};
+		let scopeRecord: Record<string, unknown>;
+		if (!initialCloudBulkScheduled) {
+			initialCloudBulkScheduled = true;
+			scopeRecord = await new Promise<Record<string, unknown>>((resolve, reject) => {
+				let settled = false;
+				const timeoutId = window.setTimeout(() => {
+					if (settled) return;
+					settled = true;
+					reject(new Error('Preferences cloud sync timed out'));
+				}, CLOUD_BULK_BOOT_TIMEOUT_MS);
+				scheduleClassicRegistryRemoteLoad('boot:preferences:sync', async (signal) => {
+					if (settled) return;
+					try {
+						const data = await fetchRegistryScopeAll(['client', 'preferences', 'sync'], { signal });
+						if (settled) return;
+						settled = true;
+						window.clearTimeout(timeoutId);
+						resolve(data);
+					} catch (err) {
+						if (settled) return;
+						settled = true;
+						window.clearTimeout(timeoutId);
+						reject(err);
+					}
+				});
+			});
+		} else {
+			scopeRecord = await fetchRegistryScopeAll(['client', 'preferences', 'sync']);
+		}
 
 		const res = {} as Partial<Record<string, any>>;
-		for (const cloudData of cloudDatas) {
-			if (cloudData[1] != null) {
-				res[cloudData[0]] = cloudData[1].value;
+		for (const need of ctx.needs) {
+			const rawKey = `${syncGroup}:${need.key}`;
+			if (!Object.prototype.hasOwnProperty.call(scopeRecord, rawKey)) continue;
+			const cloudData = scopeRecord[rawKey];
+			if (!Array.isArray(cloudData)) continue;
+			const target = (cloudData as [any, any][]).find(([scope]) => isSameScope(scope, need.scope));
+			if (target != null) {
+				res[need.key] = target[1];
 			}
 		}
 
@@ -145,7 +182,7 @@ createVisibilityAwareInterval(() => {
 
 	cloudBackup().then(() => {
 		latestBackupAt = Date.now();
-	});
+	}).catch(() => {});
 }, 1000 * 60 * 3);
 
 if (_DEV_) {

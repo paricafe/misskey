@@ -8,6 +8,7 @@ import type { Ref } from 'vue';
 import { $i } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { get, set } from '@/utility/idb-proxy.js';
+import { fetchRegistryScopeAll } from '@/utility/registry-bulk-loader.js';
 import { store } from '@/store.js';
 import { TypedBroadcastChannel as BroadcastChannel } from '@/utility/typed-broadcast-channel.js';
 import { deepClone } from '@/utility/clone.js';
@@ -36,8 +37,51 @@ export type PizzaxRemoteSyncState = 'pending' | 'confirmed' | 'cached' | 'unavai
 
 let remoteLoadScheduler: PizzaxRemoteLoadScheduler | null = null;
 
+type QueuedRemoteLoad = {
+	id: string;
+	run: (signal?: AbortSignal) => Promise<void>;
+};
+
+let queuedRemoteLoads: QueuedRemoteLoad[] = [];
+let queuedRemoteLoadTimer: number | null = null;
+
+function flushClassicRegistryRemoteLoads(): void {
+	queuedRemoteLoadTimer = null;
+	if (queuedRemoteLoads.length === 0) return;
+	const batch = queuedRemoteLoads;
+	queuedRemoteLoads = [];
+	if (!remoteLoadScheduler) {
+		for (const item of batch) {
+			void item.run();
+		}
+		return;
+	}
+	if (batch.length === 1) {
+		const only = batch[0]!;
+		remoteLoadScheduler(only.id, (signal) => only.run(signal));
+		return;
+	}
+	remoteLoadScheduler(batch[0]!.id, async (signal) => {
+		await Promise.all(batch.map(item => item.run(signal)));
+	});
+}
+
+export function scheduleClassicRegistryRemoteLoad(id: string, run: (signal?: AbortSignal) => Promise<void>): void {
+	queuedRemoteLoads.push({ id, run });
+	if (queuedRemoteLoadTimer == null) {
+		queuedRemoteLoadTimer = window.setTimeout(flushClassicRegistryRemoteLoads, 1);
+	}
+}
+
 export function configurePizzaxRemoteLoadScheduler(scheduler: PizzaxRemoteLoadScheduler | null): void {
 	remoteLoadScheduler = scheduler;
+	if (scheduler === null) {
+		queuedRemoteLoads = [];
+		if (queuedRemoteLoadTimer != null) {
+			window.clearTimeout(queuedRemoteLoadTimer);
+			queuedRemoteLoadTimer = null;
+		}
+	}
 }
 
 const REMOTE_LOAD_SETTLE_TIMEOUT_MS = 8000;
@@ -199,13 +243,7 @@ export class Pizzax<T extends StateDef> {
 			const runRemoteSync = async (signal?: AbortSignal) => {
 				try {
 					await store.ready;
-					const kvs = await misskeyApi(
-						'i/registry/get-all',
-						{ scope: ['client', this.key] },
-						undefined,
-						signal,
-						{ priority: 'low', silent: true },
-					);
+					const kvs = await fetchRegistryScopeAll(['client', this.key], { signal });
 					const cache: Partial<T> = {};
 					for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
 						if (v.where === 'account') {
@@ -233,13 +271,7 @@ export class Pizzax<T extends StateDef> {
 				}
 			};
 
-			window.setTimeout(() => {
-				if (remoteLoadScheduler) {
-					remoteLoadScheduler(`boot:pizzax:${this.key}`, (signal) => runRemoteSync(signal));
-					return;
-				}
-				void runRemoteSync();
-			}, 1);
+			scheduleClassicRegistryRemoteLoad(`boot:pizzax:${this.key}`, (signal) => runRemoteSync(signal));
 		});
 	}
 

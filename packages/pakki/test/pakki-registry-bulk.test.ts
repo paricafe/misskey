@@ -7,7 +7,7 @@ import './setup-runtime-i18n.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountWithToken } from '@/runtime/session.js';
 import { armPakkiBootGate, cancelPakkiWarmupGroup, disposePakkiWarmup, markPakkiBootSettled } from '@/core/pakki-warmup.js';
-import { startPakkiRegistrySync } from '@/host/registry-sync.js';
+import { resetPakkiRegistrySyncForTest, startPakkiRegistrySync } from '@/host/registry-sync.js';
 import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { setAccount } from '@/runtime/session.js';
 
@@ -40,6 +40,7 @@ describe('Pakki registry reads', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		disposePakkiWarmup();
+		resetPakkiRegistrySyncForTest();
 		window.localStorage.clear();
 		setAccount(null);
 		setAccount(account('a'));
@@ -148,5 +149,54 @@ describe('Pakki registry reads', () => {
 		await vi.advanceTimersByTimeAsync(20);
 		expect(reads().map(read => read.endpoint)).toEqual([bulk, single, single, single, single, single, single]);
 		expect(reconciled).toHaveBeenCalledTimes(6);
+	});
+
+	it('coalesces sibling scopes into one bulk read when a slow reconcile overlaps reconnect and throttles passive visibility wakes', async () => {
+		const releaseSlowReconcile = Promise.withResolvers<void>();
+		let slowFirst = true;
+		for (const scope of scopes) {
+			stops.push(startPakkiRegistrySync(scope, () => true, ({ id }) => ({
+				reconcile: async record => {
+					reconciled(id, scope, record);
+					if (scope[2] === 'timeline' && slowFirst) {
+						slowFirst = false;
+						await releaseSlowReconcile.promise;
+					}
+				},
+				dispose: () => {},
+			})));
+		}
+
+		await vi.advanceTimersByTimeAsync(20);
+		expect(reads().map(read => read.endpoint)).toEqual([bulk]);
+
+		emitGlobalEvent('mainStreamConnected');
+		await vi.advanceTimersByTimeAsync(20);
+		expect(reads().map(read => read.endpoint)).toEqual([bulk]);
+
+		releaseSlowReconcile.resolve();
+		await vi.advanceTimersByTimeAsync(20);
+		expect(reads().map(read => read.endpoint)).toEqual([bulk, bulk]);
+
+		Object.defineProperty(window.document, 'hidden', { value: false, configurable: true });
+		window.document.dispatchEvent(new window.Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(20);
+		expect(reads().map(read => read.endpoint)).toEqual([bulk, bulk]);
+
+		await vi.advanceTimersByTimeAsync(15_100);
+		window.document.dispatchEvent(new window.Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(20);
+		expect(reads().map(read => read.endpoint)).toEqual([bulk, bulk, bulk]);
+
+		emitGlobalEvent('registryUpdated', { scope: scopes[0], key: 'n', value: 5 });
+		await vi.advanceTimersByTimeAsync(20);
+		vi.mocked(window.fetch).mockResolvedValueOnce(Response.json({ error: { code: 'RATE_LIMIT_EXCEEDED' } }, { status: 429 }));
+		emitGlobalEvent('registryUpdated', { scope: scopes[0], key: 'n', value: 6 });
+		await vi.advanceTimersByTimeAsync(1_100);
+		const countAfterRetry = reads().length;
+		await vi.advanceTimersByTimeAsync(15_100);
+		window.document.dispatchEvent(new window.Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(20);
+		expect(reads().length).toBeGreaterThan(countAfterRetry);
 	});
 });

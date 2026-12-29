@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Pizzax, configurePizzaxRemoteLoadScheduler } from '@/lib/pizzax.js';
+import { resetRegistryBulkLoaderForTest } from '@/utility/registry-bulk-loader.js';
 import { get, set } from '@/utility/idb-proxy.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 
@@ -30,10 +31,12 @@ beforeEach(() => {
 	vi.mocked(set).mockReset().mockResolvedValue(undefined);
 	vi.mocked(misskeyApi).mockReset();
 	configurePizzaxRemoteLoadScheduler(null);
+	resetRegistryBulkLoaderForTest();
 });
 
 afterEach(() => {
 	configurePizzaxRemoteLoadScheduler(null);
+	resetRegistryBulkLoaderForTest();
 	vi.useRealTimers();
 });
 
@@ -161,5 +164,36 @@ describe('Pizzax deferred remote sync and dirty-key protection', () => {
 		expect(state.remoteSyncState).toBe('confirmed');
 		expect(state.isAccountKeyConfirmed('accountSetupWizard')).toBe(true);
 		expect(confirmed).toHaveBeenCalledOnce();
+	});
+
+	test('coalesces concurrent Pizzax stores into one scheduled get-all-bulk request', async () => {
+		const queued: Array<{ id: string; run: (signal: AbortSignal) => Promise<void> }> = [];
+		configurePizzaxRemoteLoadScheduler((id, run) => {
+			queued.push({ id, run });
+		});
+		vi.mocked(misskeyApi).mockResolvedValueOnce([
+			{ memo: 'base-memo' },
+			{ theme: 'dark' },
+		]);
+
+		const base = new Pizzax('base', { memo: { where: 'account', default: '' } });
+		const deck = new Pizzax('deck', { theme: { where: 'account', default: 'light' } });
+		await Promise.all([base.ready, deck.ready]);
+		await vi.advanceTimersByTimeAsync(10);
+
+		expect(queued).toHaveLength(1);
+		await queued[0]!.run(new AbortController().signal);
+		await Promise.all([base.loaded, deck.loaded]);
+
+		expect(misskeyApi).toHaveBeenCalledTimes(1);
+		expect(misskeyApi).toHaveBeenCalledWith(
+			'i/registry/get-all-bulk',
+			{ scopes: [['client', 'base'], ['client', 'deck']] },
+			undefined,
+			expect.any(AbortSignal),
+			{ priority: 'low', silent: true },
+		);
+		expect(base.s.memo).toBe('base-memo');
+		expect(deck.s.theme).toBe('dark');
 	});
 });
