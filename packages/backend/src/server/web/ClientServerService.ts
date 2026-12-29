@@ -24,8 +24,10 @@ import type {
 } from '@/models/_.js';
 import { handleRequestRedirectToOmitSearch } from '@/misc/fastify-hook-handlers.js';
 import { htmlSafeJsonStringify } from '@/misc/json-stringify-html-safe.js';
+import { isSameOriginBrowserRequest } from '@/misc/same-origin-request.js';
 import { bindThis } from '@/decorators.js';
 import { AnnouncementEntityService } from '@/core/entities/moderation-entities.js';
+import { resolveObjectStorageEndpointUrl } from '@/core/S3Service.js';
 import { htmlToPlainText } from '@/misc/html-to-plain-text.js';
 import { FeedService } from './FeedService.js';
 import { UrlPreviewService } from './UrlPreviewService.js';
@@ -347,6 +349,84 @@ export class ClientServerService {
 		const hasPwaHandoffParam = (request: FastifyReply['request'] | undefined): boolean =>
 			request?.query != null && typeof request.query === 'object' && Object.hasOwn(request.query, 'pwa_handoff');
 
+		const EDGE_CACHED_SHELL_CACHE_CONTROL = 'public, max-age=0, s-maxage=60, must-revalidate';
+
+		const buildRootEarlyHintsLinkHeader = (request: FastifyReply['request'] | undefined): string | null => {
+			const rawUrl = request?.url ?? '';
+			if ((rawUrl !== '/' && !rawUrl.startsWith('/?')) || hasPwaHandoffParam(request)) return null;
+			const links: string[] = [];
+			const preconnectOrigins = new Set<string>();
+			if (typeof this.config.mediaProxy === 'string' && this.config.mediaProxy.length > 0) {
+				try {
+					const proxyUrl = new URL(this.config.mediaProxy);
+					if ((proxyUrl.protocol === 'https:' || proxyUrl.protocol === 'http:') && proxyUrl.origin !== configUrl.origin) {
+						preconnectOrigins.add(proxyUrl.origin);
+					}
+				} catch {
+				}
+			}
+			if (this.meta.useObjectStorage === true) {
+				try {
+					const rawStorageUrl = typeof this.meta.objectStorageBaseUrl === 'string' && this.meta.objectStorageBaseUrl.trim().length > 0
+						? this.meta.objectStorageBaseUrl.trim()
+						: (this.meta.objectStorageEndpoint
+							? resolveObjectStorageEndpointUrl(this.meta).origin
+							: null);
+					if (rawStorageUrl) {
+						const storageUrl = new URL(rawStorageUrl);
+						if ((storageUrl.protocol === 'https:' || storageUrl.protocol === 'http:') && storageUrl.origin !== configUrl.origin) {
+							preconnectOrigins.add(storageUrl.origin);
+						}
+					}
+				} catch {
+				}
+			}
+			for (const origin of preconnectOrigins) {
+				links.push(`<${origin}>; rel=preconnect`);
+			}
+			const rawIcon = typeof this.meta.iconUrl === 'string' ? this.meta.iconUrl.trim() : '';
+			if (!rawIcon) {
+				links.push('</static-assets/splash.png>; rel=preload; as=image');
+			} else if (!/[\r\n<>]/.test(rawIcon)) {
+				try {
+					if (rawIcon.startsWith('/') && !rawIcon.startsWith('//')) {
+						const iconUrl = new URL(rawIcon, configUrl.origin);
+						links.push(`<${iconUrl.pathname}${iconUrl.search}>; rel=preload; as=image`);
+					} else {
+						const iconUrl = new URL(rawIcon);
+						if (
+							(iconUrl.protocol === 'https:' || iconUrl.protocol === 'http:')
+							&& iconUrl.origin === configUrl.origin
+							&& (!request?.host || iconUrl.host.toLowerCase() === request.host.toLowerCase())
+						) {
+							links.push(`<${iconUrl.pathname}${iconUrl.search}>; rel=preload; as=image`);
+						}
+					}
+				} catch {
+				}
+			}
+			if (rawUrl.startsWith('/?')) {
+				const sp = new URLSearchParams(rawUrl.slice(1));
+				const pUi = sp.get('ui');
+				const pPakki = sp.get('pakki');
+				const isSafe = sp.get('safemode') === 'true';
+				const expLegacy = pUi === 'default' || pUi === 'deck' || pUi === 'universal' || sp.has('zen');
+				const isExplicitPakkiQuery = !isSafe && !expLegacy && (pUi === 'pakki' || pUi === 'pakki-standalone' || pPakki === 'standalone');
+				const pakkiFiles = this.htmlTemplateService.pakkiViteFiles;
+				if (isExplicitPakkiQuery && pakkiFiles) {
+					for (const cssHref of pakkiFiles.css) {
+						if (typeof cssHref === 'string' && cssHref.length > 0 && !/[\r\n<>]/.test(cssHref)) {
+							links.push(`</pakki_vite/${cssHref}>; rel=preload; as=style`);
+						}
+					}
+					if (typeof pakkiFiles.entryJs === 'string' && pakkiFiles.entryJs.length > 0 && !/[\r\n<>]/.test(pakkiFiles.entryJs)) {
+						links.push(`</pakki_vite/${pakkiFiles.entryJs}>; rel=modulepreload`);
+					}
+				}
+			}
+			return links.length > 0 ? links.join(', ') : null;
+		};
+
 		const renderPage = async (
 			reply: FastifyReply,
 			render: (common: Awaited<ReturnType<HtmlTemplateService['getCommonData']>>) => string | Promise<string>,
@@ -373,7 +453,10 @@ export class ClientServerService {
 			if (!hasPwaHandoffParam(reply.request) && Object.keys(data).length === 0) {
 				const shell = await this.htmlTemplateService.getCachedBaseShell();
 				if (shell != null) {
-					reply.header('Cache-Control', 'public, no-cache');
+					const isExactCleanRoot = reply.request?.url === '/';
+					reply.header('Cache-Control', isExactCleanRoot ? EDGE_CACHED_SHELL_CACHE_CONTROL : 'public, no-cache');
+					const linkHeader = buildRootEarlyHintsLinkHeader(reply.request);
+					if (linkHeader) reply.header('Link', linkHeader);
 					reply.header('ETag', shell.etag);
 					if (matchesIfNoneMatch(reply.request?.headers['if-none-match'], shell.etag)) {
 						return await reply.code(304).send();
@@ -570,7 +653,8 @@ export class ClientServerService {
 		});
 
 		fastify.get('/_boot_shell_', async (request, reply) => {
-			reply.header('Cache-Control', 'private, no-cache, must-revalidate');
+			const isExactBootShell = request.url === '/_boot_shell_';
+			reply.header('Cache-Control', isExactBootShell ? EDGE_CACHED_SHELL_CACHE_CONTROL : 'private, no-cache, must-revalidate');
 			reply.header('X-Robots-Tag', 'noindex');
 			const shell = await this.htmlTemplateService.getCachedBaseShell();
 			reply.header('ETag', shell.etag);
@@ -593,15 +677,16 @@ export class ClientServerService {
 		fastify.get('/cli', (_req, reply) => HtmlTemplateService.replyHtml(reply, CliPage({ version: this.config.version })));
 
 		fastify.get('/flush', async (request, reply) => {
-			let sendHeader = true;
-			if (request.headers['origin']) {
-				try {
-					const originURL = new URL(request.headers['origin']);
-					if (originURL.protocol !== 'https:' || originURL.host !== configUrl.host) sendHeader = false;
-				} catch {
-					sendHeader = false;
-				}
-			}
+			let sendHeader = isSameOriginBrowserRequest({
+				configUrl: this.config.url,
+				secFetchSite: request.headers['sec-fetch-site'],
+				allowDirectNavigationNone: true,
+				requireHttpsWhenConfigHttps: true,
+				origin: request.headers['origin'],
+				referer: request.headers['referer'],
+				host: request.host,
+				protocol: request.protocol,
+			});
 			const secFetchDest = request.headers['sec-fetch-dest'];
 			const secFetchMode = request.headers['sec-fetch-mode'];
 			if ((secFetchDest != null && secFetchDest !== 'document') || (secFetchMode != null && secFetchMode !== 'navigate')) {

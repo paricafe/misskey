@@ -318,7 +318,7 @@ describe('HtmlTemplateService', () => {
 		try {
 			const normalRes = await fastify.inject({ method: 'GET', url: '/' });
 			expect(normalRes.statusCode).toBe(200);
-			expect(normalRes.headers['cache-control']).toBe('public, no-cache');
+			expect(normalRes.headers['cache-control']).toBe('public, max-age=0, s-maxage=60, must-revalidate');
 			expect(normalRes.headers['referrer-policy']).toBeUndefined();
 			expect(normalRes.body).toContain('<meta name="referrer" content="origin"/>');
 			expect(normalRes.body).not.toContain('name="referer"');
@@ -614,7 +614,7 @@ describe('HtmlTemplateService', () => {
 
 			const firstShell = await fastify.inject({ method: 'GET', url: '/_boot_shell_' });
 			expect(firstShell.statusCode).toBe(200);
-			expect(firstShell.headers['cache-control']).toBe('private, no-cache, must-revalidate');
+			expect(firstShell.headers['cache-control']).toBe('public, max-age=0, s-maxage=60, must-revalidate');
 			expect(firstShell.headers['x-robots-tag']).toBe('noindex');
 			const etag = firstShell.headers['etag'];
 			expect(typeof etag).toBe('string');
@@ -645,7 +645,7 @@ describe('HtmlTemplateService', () => {
 				headers: { 'if-none-match': `W/${etag}` },
 			});
 			expect(root304.statusCode).toBe(304);
-			expect(root304.headers['cache-control']).toBe('public, no-cache');
+			expect(root304.headers['cache-control']).toBe('public, max-age=0, s-maxage=60, must-revalidate');
 			expect(packDetailed).toHaveBeenCalledTimes(1);
 
 			const ticket = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
@@ -812,6 +812,180 @@ describe('HtmlTemplateService', () => {
 			expect(shellAReconverged.html).toBe(shellBAfterExpiry.html);
 		} finally {
 			vi.useRealTimers();
+		}
+	});
+
+	test('enforces safe edge caching boundaries, emits Early Hints Link headers, and checks /flush same-origin with mirrors', async () => {
+		const { rootDir } = await createFixture();
+		await Promise.all([
+			fs.mkdir(path.join(rootDir, 'packages/backend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'packages/frontend/assets'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_frontend_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/_sw_dist_'), { recursive: true }),
+			fs.mkdir(path.join(rootDir, 'built/tarball'), { recursive: true }),
+		]);
+
+		const config = {
+			rootDir,
+			version: '2026.12.0',
+			url: 'https://pari.cafe',
+			host: 'pari.cafe',
+			mediaProxy: 'https://resp.pari.network',
+			frontendManifestExists: true,
+			frontendEmbedManifestExists: true,
+			pakkiManifestExists: true,
+		};
+		const meta: Record<string, unknown> = {
+			name: 'Edge Hints',
+			federation: 'all',
+			manifestJsonOverride: '',
+			ugcVisibilityForVisitor: 'all',
+			useObjectStorage: true,
+			objectStorageBaseUrl: 'https://eu-federal-media.pari.network',
+			iconUrl: null,
+		};
+		const templateService = new HtmlTemplateService(
+			config as never,
+			meta as never,
+			{ packDetailed: vi.fn().mockResolvedValue({ version: '2026.12.0' }) } as never,
+		);
+		const clientServer = new ClientServerService(
+			config as never,
+			meta as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			templateService,
+			{ logger: { info: vi.fn(), error: vi.fn() } } as never,
+		);
+		const fastify = Fastify({ trustProxy: true });
+		await fastify.register(clientServer.createServer);
+		try {
+			const cleanRoot = await fastify.inject({ method: 'GET', url: '/' });
+			expect(cleanRoot.statusCode).toBe(200);
+			expect(cleanRoot.headers['cache-control']).toBe('public, max-age=0, s-maxage=60, must-revalidate');
+			expect(cleanRoot.headers['link']).toBe(
+				'<https://resp.pari.network>; rel=preconnect, <https://eu-federal-media.pari.network>; rel=preconnect, </static-assets/splash.png>; rel=preload; as=image',
+			);
+			expect(String(cleanRoot.headers['link'])).not.toContain('/vite/');
+			expect(String(cleanRoot.headers['link'])).not.toContain('/pakki_vite/');
+
+			meta.objectStorageBaseUrl = 'https://resp.pari.network';
+			meta.iconUrl = 'https://pari.cafe/custom-icon.png';
+			const sameOriginIconRoot = await fastify.inject({
+				method: 'GET',
+				url: '/',
+				headers: { host: 'pari.cafe' },
+			});
+			expect(sameOriginIconRoot.headers['link']).toBe(
+				'<https://resp.pari.network>; rel=preconnect, </custom-icon.png>; rel=preload; as=image',
+			);
+
+			meta.iconUrl = 'https://cdn.other.example/custom-icon.png';
+			const crossOriginIconRoot = await fastify.inject({ method: 'GET', url: '/' });
+			expect(crossOriginIconRoot.headers['link']).toBe('<https://resp.pari.network>; rel=preconnect');
+
+			meta.iconUrl = null;
+			meta.objectStorageBaseUrl = '';
+			meta.objectStorageEndpoint = 'http://[bad';
+			const malformedEndpointRoot = await fastify.inject({ method: 'GET', url: '/' });
+			expect(malformedEndpointRoot.statusCode).toBe(200);
+			expect(malformedEndpointRoot.headers['link']).toBe(
+				'<https://resp.pari.network>; rel=preconnect, </static-assets/splash.png>; rel=preload; as=image',
+			);
+			meta.objectStorageEndpoint = null;
+
+			const pakkiQuery = await fastify.inject({ method: 'GET', url: '/?ui=pakki' });
+			expect(String(pakkiQuery.headers['cache-control'])).not.toContain('s-maxage');
+			expect(String(pakkiQuery.headers['link'])).toContain('</pakki_vite/assets/pakki.css>; rel=preload; as=style');
+			expect(String(pakkiQuery.headers['link'])).toContain('</pakki_vite/scripts/pakki-entry.js>; rel=modulepreload');
+
+			const pakkiStandalone = await fastify.inject({ method: 'GET', url: '/?pakki=standalone' });
+			expect(String(pakkiStandalone.headers['cache-control'])).not.toContain('s-maxage');
+			expect(String(pakkiStandalone.headers['link'])).toContain('</pakki_vite/scripts/pakki-entry.js>; rel=modulepreload');
+
+			for (const url of ['/?pwa_handoff=abc123', '/?__mk_sw_bypass=1', '/timeline', '/notes/123']) {
+				const res = await fastify.inject({ method: 'GET', url });
+				expect(String(res.headers['cache-control'] ?? '')).not.toContain('s-maxage');
+			}
+
+			const bootShellQuery = await fastify.inject({ method: 'GET', url: '/_boot_shell_?v=1' });
+			expect(bootShellQuery.headers['cache-control']).toBe('private, no-cache, must-revalidate');
+
+			const flushMirror = await fastify.inject({
+				method: 'GET',
+				url: '/flush',
+				headers: {
+					'x-forwarded-proto': 'https',
+					'x-forwarded-host': 'pari.icu',
+					'sec-fetch-site': 'same-origin',
+					'sec-fetch-dest': 'document',
+					'sec-fetch-mode': 'navigate',
+					origin: 'https://pari.icu',
+				},
+			});
+			expect(flushMirror.headers['clear-site-data']).toBe('"*"');
+
+			const flushDirect = await fastify.inject({
+				method: 'GET',
+				url: '/flush',
+				headers: {
+					'x-forwarded-proto': 'https',
+					host: 'pari.icu',
+					'sec-fetch-site': 'none',
+					'sec-fetch-dest': 'document',
+					'sec-fetch-mode': 'navigate',
+				},
+			});
+			expect(flushDirect.headers['clear-site-data']).toBe('"*"');
+
+			const flushCrossSite = await fastify.inject({
+				method: 'GET',
+				url: '/flush',
+				headers: {
+					'x-forwarded-proto': 'https',
+					host: 'pari.icu',
+					'sec-fetch-site': 'cross-site',
+					'sec-fetch-dest': 'document',
+					'sec-fetch-mode': 'navigate',
+					origin: 'https://evil.example',
+				},
+			});
+			expect(flushCrossSite.headers['clear-site-data']).toBeUndefined();
+
+			const flushCrossReferer = await fastify.inject({
+				method: 'GET',
+				url: '/flush',
+				headers: {
+					'x-forwarded-proto': 'https',
+					host: 'pari.icu',
+					'sec-fetch-dest': 'document',
+					'sec-fetch-mode': 'navigate',
+					referer: 'https://evil.example/page',
+				},
+			});
+			expect(flushCrossReferer.headers['clear-site-data']).toBeUndefined();
+		} finally {
+			templateService.dispose();
+			await fastify.close();
 		}
 	});
 });
