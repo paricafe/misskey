@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { isReactive, isShallow, watch } from 'vue';
 import { Pizzax } from '@/lib/pizzax.js';
 
 type Message = { where: 'device' | 'deviceAccount'; key: string; value: unknown; userId?: string };
@@ -130,5 +131,25 @@ describe('Pizzax cross-tab synchronization', () => {
 		expect(setMock).toHaveBeenCalledWith('pizzax::direct::cache::account-A', {
 			cachedMemo: 'updated',
 		});
+	});
+
+	test('P1-5: uses shallowRef for Pizzax.r while preserving watch and model reactivity on set', async () => {
+		const state = new Pizzax('shallow', {
+			nested: { where: 'device', default: { items: [{ id: 'a' }] } },
+		});
+		await state.ready;
+		expect(isShallow(state.r.nested)).toBe(true);
+		expect(isReactive(state.r.nested.value)).toBe(false);
+		expect(isReactive(state.r.nested.value.items)).toBe(false);
+
+		const observed: string[] = [];
+		const model = state.model('nested');
+		const stop = watch(state.r.nested, (v) => observed.push(v.items[0]!.id), { flush: 'sync' });
+		await state.set('nested', { items: [{ id: 'b' }] });
+		stop();
+
+		expect(observed).toEqual(['b']);
+		expect(model.value.items[0]!.id).toBe('b');
+		expect(isReactive(state.r.nested.value)).toBe(false);
 	});
 });

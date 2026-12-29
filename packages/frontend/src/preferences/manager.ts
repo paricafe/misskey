@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { customRef, ref, watch, onScopeDispose } from 'vue';
+import { customRef, ref, shallowRef, watch, onScopeDispose } from 'vue';
 import { EventEmitter } from 'eventemitter3';
 import { host, version } from '@@/js/config.js';
 import { PREF_DEF } from './def.js';
-import type { Ref } from 'vue';
+import type { Ref, ShallowRef } from 'vue';
 import type { MenuItem } from '@/types/menu.js';
 import { genId } from '@/utility/id.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
@@ -209,7 +209,7 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 	};
 
 	public r = {} as {
-		[K in keyof PREF]: Ref<ValueOf<K>>;
+		[K in keyof PREF]: ShallowRef<ValueOf<K>>;
 	};
 
 	constructor(io: StorageProvider, currentAccount: { id: string } | null) {
@@ -228,7 +228,7 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 
 		for (const key in states) {
 			(this.s[key as keyof PREF] as any) = states[key as keyof PREF];
-			(this.r[key as keyof PREF] as Ref<any>) = ref(this.s[key as keyof PREF]);
+			(this.r[key as keyof PREF] as ShallowRef<any>) = shallowRef(this.s[key as keyof PREF]);
 		}
 
 		if (!deepEqual(loadedProfile, this.profile)) {

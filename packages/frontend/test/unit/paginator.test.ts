@@ -4,6 +4,7 @@
  */
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { isReactive, isShallow } from 'vue';
 import type * as Misskey from 'misskey-js';
 import * as telemetry from '@@/js/telemetry/index.js';
 import { Paginator } from '@/utility/paginator.js';
@@ -632,5 +633,19 @@ describe('Paginator softReload and dispose', () => {
 		defaultInitPaginator.releaseQueue();
 		expect(defaultInitPaginator.items.value.map((x) => x.id)).toEqual(['0102', '0101', '0100']);
 		defaultInitPaginator.dispose();
+	});
+
+	test('P1-5: defaults Paginator items to shallowRef while allowing explicit useShallowRef false', async () => {
+		const defaultPag = new Paginator('notes/timeline', {});
+		await initialize(defaultPag, [notes(10)[0]!]);
+		expect(isShallow(defaultPag.items)).toBe(true);
+		expect(isReactive(defaultPag.items.value[0])).toBe(false);
+		defaultPag.dispose();
+
+		const deepPag = new Paginator('notes/timeline', { useShallowRef: false });
+		await initialize(deepPag, [notes(11)[0]!]);
+		expect(isShallow(deepPag.items)).toBe(false);
+		expect(isReactive(deepPag.items.value[0])).toBe(true);
+		deepPag.dispose();
 	});
 });

@@ -159,7 +159,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, computed, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, watch, ref, useTemplateRef } from 'vue';
+import { defineAsyncComponent, computed, isShallow, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, shallowReactive, shallowRef, toRaw, watch, ref, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import MkNote from '@/components/MkNote.vue';
@@ -244,7 +244,17 @@ const emit = defineEmits<{
 
 const router = useRouter();
 
-const user = ref(props.user);
+function toShallowReactiveUser(target: Misskey.entities.UserDetailed): Misskey.entities.UserDetailed {
+	return isShallow(target) ? target : shallowReactive({ ...toRaw(target) });
+}
+
+const userState = shallowRef<Misskey.entities.UserDetailed>(toShallowReactiveUser(props.user));
+const user = computed<Misskey.entities.UserDetailed>({
+	get: () => userState.value,
+	set: (next) => {
+		userState.value = toShallowReactiveUser(next);
+	},
+});
 const narrow = ref<null | boolean>(typeof window !== 'undefined' ? window.innerWidth < 1000 : null);
 const rootEl = useTemplateRef('rootEl');
 const bannerEl = useTemplateRef('bannerEl');

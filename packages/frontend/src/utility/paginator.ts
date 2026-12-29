@@ -293,7 +293,7 @@ export class Paginator<
 	Endpoint extends PaginatorCompatibleEndpointPaths,
 	E extends PaginatorCompatibleEndpoints[Endpoint] = PaginatorCompatibleEndpoints[Endpoint],
 	T extends E['res'][number] & MisskeyEntity = E['res'][number] & MisskeyEntity,
-	SRef extends boolean = false,
+	SRef extends boolean = true,
 > implements IPaginator {
 	public items: SRef extends true ? ShallowRef<T[]> : Ref<T[]>;
 
@@ -401,7 +401,7 @@ export class Paginator<
 			cancelGroup: cancelFrontendWarmupGroup,
 			warmupMfmTexts: enqueueClassicMfmWarmup,
 		};
-		this.useShallowRef = (props.useShallowRef ?? false) as SRef;
+		this.useShallowRef = (props.useShallowRef ?? true) as SRef;
 		if (this.useShallowRef) {
 			this.items = shallowRef<T[]>([]);
 		} else {

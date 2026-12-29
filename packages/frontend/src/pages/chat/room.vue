@@ -92,7 +92,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref, shallowRef, nextTick, useTemplateRef, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue';
+import { ref, isShallow, shallowReactive, shallowRef, toRaw, nextTick, useTemplateRef, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue';
 import * as Misskey from 'misskey-js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import XMessage from './XMessage.vue';
@@ -152,12 +152,18 @@ const messages = shallowRef<NormalizedChatMessage[]>([]);
 const canFetchMore = ref(false);
 const canFetchMoreChat = ref(false);
 const canFetchMoreDirect = ref(false);
-const user = ref<Misskey.entities.UserDetailed | null>(null);
-const directParticipantIds = ref<string[]>([]);
-const directPeers = ref<Misskey.entities.UserLite[]>([]);
-const room = ref<Misskey.entities.ChatRoom | null>(null);
-const connection = ref<Misskey.IChannelConnection<Misskey.Channels['chatUser']> | Misskey.IChannelConnection<Misskey.Channels['chatRoom']> | null>(null);
-const mainConnection = ref<Misskey.IChannelConnection<Misskey.Channels['main']> | null>(null);
+
+function toShallowReactivePeer(target: Misskey.entities.UserDetailed | null): Misskey.entities.UserDetailed | null {
+	if (target == null) return null;
+	return isShallow(target) ? target : shallowReactive({ ...toRaw(target) });
+}
+
+const user = shallowRef<Misskey.entities.UserDetailed | null>(null);
+const directParticipantIds = shallowRef<string[]>([]);
+const directPeers = shallowRef<Misskey.entities.UserLite[]>([]);
+const room = shallowRef<Misskey.entities.ChatRoom | null>(null);
+const connection = shallowRef<Misskey.IChannelConnection<Misskey.Channels['chatUser']> | Misskey.IChannelConnection<Misskey.Channels['chatRoom']> | null>(null);
+const mainConnection = shallowRef<Misskey.IChannelConnection<Misskey.Channels['main']> | null>(null);
 const showIndicator = ref(false);
 const timelineEl = useTemplateRef('timelineEl');
 
@@ -362,7 +368,7 @@ async function initialize() {
 			return;
 		}
 
-		user.value = targetUser;
+		user.value = toShallowReactivePeer(targetUser);
 
 		if (getDirectMessageTransport(targetUser) === 'federated') {
 			const notes = await misskeyApi('notes/direct-messages', { userId: targetUser.id, limit: LIMIT }).catch(err => {

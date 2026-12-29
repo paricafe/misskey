@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { customRef, ref, watch, onScopeDispose } from 'vue';
-import type { Ref } from 'vue';
+import { customRef, shallowRef, watch, onScopeDispose } from 'vue';
+import type { Ref, ShallowRef } from 'vue';
 import { $i } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { get, set } from '@/utility/idb-proxy.js';
@@ -20,7 +20,7 @@ type StateDef = Record<string, {
 }>;
 
 type State<T extends StateDef> = { [K in keyof T]: T[K]['default']; };
-type ReactiveState<T extends StateDef> = { [K in keyof T]: Ref<T[K]['default']>; };
+type ReactiveState<T extends StateDef> = { [K in keyof T]: ShallowRef<T[K]['default']>; };
 
 type ArrayElement<A> = A extends readonly (infer T)[] ? T : never;
 
@@ -139,7 +139,7 @@ export class Pizzax<T extends StateDef> {
 		for (const [k, v] of Object.entries(def) as [keyof T, T[keyof T]['default']][]) {
 			const defaultValue = deepClone(v.default);
 			this.s[k] = defaultValue;
-			this.r[k] = ref(defaultValue);
+			this.r[k] = shallowRef(defaultValue);
 		}
 
 		this.ready = this.init();

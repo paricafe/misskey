@@ -96,8 +96,8 @@ const props = defineProps<{
 	initialTab?: string;
 }>();
 
-const note = ref<null | Misskey.entities.Note>(CTX_NOTE);
-const clips = ref<Misskey.entities.Clip[]>();
+const note = shallowRef<null | Misskey.entities.Note>(CTX_NOTE);
+const clips = shallowRef<Misskey.entities.Clip[]>();
 const detailContextState = ref<NoteDetailContextState>('loading');
 const detailContext = shallowRef<NoteDetailContextSeed | null>(null);
 const showPrev = ref<'user' | 'channel' | false>(false);

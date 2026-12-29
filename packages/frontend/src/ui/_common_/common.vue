@@ -107,7 +107,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, ref, TransitionGroup } from 'vue';
+import { defineAsyncComponent, shallowRef, TransitionGroup } from 'vue';
 import * as Misskey from 'misskey-js';
 import { isSafeMode } from '@@/js/config.js';
 import { swInject } from './sw-inject.js';
@@ -134,7 +134,7 @@ const widgetsShowing = defineModel<boolean>('widgetsShowing');
 
 const dev = _DEV_;
 
-const notifications = ref<Misskey.entities.Notification[]>([]);
+const notifications = shallowRef<Misskey.entities.Notification[]>([]);
 
 function onNotification(notification: Misskey.entities.Notification, isClient = false) {
 	if ('note' in notification && isDirectMessageNote(notification.note)) return;
@@ -145,9 +145,11 @@ function onNotification(notification: Misskey.entities.Notification, isClient = 
 			}
 		}
 
-		notifications.value.unshift(notification);
+		notifications.value = [notification, ...notifications.value];
 		window.setTimeout(() => {
-			if (notifications.value.length > 3) notifications.value.pop();
+			if (notifications.value.length > 3) {
+				notifications.value = notifications.value.slice(0, -1);
+			}
 		}, 500);
 
 		window.setTimeout(() => {

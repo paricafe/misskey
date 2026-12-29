@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, computed, watch, ref, shallowRef, toRaw, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
+import { defineAsyncComponent, computed, isShallow, watch, ref, shallowReactive, shallowRef, toRaw, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 import * as Misskey from 'misskey-js';
 import { acct as getAcct } from '@@/js/user.js';
 import { host as localHost } from '@@/js/config.js';
@@ -96,7 +96,12 @@ const props = withDefaults(defineProps<{
 const router = useRouter();
 const tab = ref(props.page);
 
-const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
+function toShallowReactiveUser(target: Misskey.entities.UserDetailed | null): Misskey.entities.UserDetailed | null {
+	if (target == null) return null;
+	return isShallow(target) ? target : shallowReactive({ ...toRaw(target) });
+}
+
+const user = shallowRef<null | Misskey.entities.UserDetailed>(toShallowReactiveUser(CTX_USER));
 const initialOverviewSeed = shallowRef<{
 	userId: string;
 	notes: Misskey.entities.Note[] | null;
@@ -194,7 +199,7 @@ function fetchUser(options?: { background?: boolean; bypassIntentCache?: boolean
 	const isCacheBlocked = cacheBlockedUserKey === userCacheKey;
 
 	if (!background && !isCacheBlocked && CTX_USER && CTX_USER.username === username && CTX_USER.host === normalizedHost) {
-		user.value = CTX_USER;
+		user.value = toShallowReactiveUser(CTX_USER);
 		initialOverviewSeed.value = null;
 		syncError.value = null;
 		retryingSync.value = false;
@@ -206,7 +211,7 @@ function fetchUser(options?: { background?: boolean; bypassIntentCache?: boolean
 			? stripAccountToken($i)
 			: null;
 		const cached = isCacheBlocked ? null : (getCachedUserDetailed(username, normalizedHost) ?? selfMatch);
-		user.value = cached;
+		user.value = toShallowReactiveUser(cached);
 		initialOverviewSeed.value = null;
 		error.value = null;
 		syncError.value = null;
@@ -258,7 +263,7 @@ function fetchUser(options?: { background?: boolean; bypassIntentCache?: boolean
 		} else {
 			initialOverviewSeed.value = null;
 		}
-		user.value = res.user;
+		user.value = toShallowReactiveUser(res.user);
 	}).catch(async err => {
 		if (token !== fetchUserToken) return;
 		retryingSync.value = false;
@@ -356,7 +361,7 @@ async function refreshUser(): Promise<void> {
 		setCachedUserDetailed(refreshed);
 		syncError.value = null;
 		error.value = null;
-		user.value = refreshed;
+		user.value = toShallowReactiveUser(refreshed);
 	} catch (err) {
 		if (token !== fetchUserToken) return;
 		fetchUserPending = false;
