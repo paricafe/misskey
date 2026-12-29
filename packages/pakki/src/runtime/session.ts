@@ -245,7 +245,10 @@ const preHydrationEmojiMutations: PakkiEmojiMutation[] = [];
 let emojisHydrated = customEmojisList.length > 0;
 let hasAuthoritativeEmojiCatalog = customEmojisList.length > 0;
 let lastEmojisValidatedAt = 0;
+let lastEmojisFullFetchedAt = 0;
+let emojisEtagDirty = false;
 let emojiFetchGeneration = 0;
+const CUSTOM_EMOJIS_FULL_RECONCILE_INTERVAL_MS = 1000 * 60 * 60 * 24;
 
 function applyPakkiEmojiMutation(list: Misskey.entities.EmojiSimple[], mutation: PakkiEmojiMutation): Misskey.entities.EmojiSimple[] {
 	switch (mutation.type) {
@@ -266,6 +269,7 @@ function recordPakkiEmojiMutation(mutation: PakkiEmojiMutation): void {
 	if (!emojisHydrated) {
 		preHydrationEmojiMutations.push(mutation);
 	}
+	emojisEtagDirty = true;
 	for (const queue of activeEmojiFetchMutations) {
 		queue.push(mutation);
 	}
@@ -309,33 +313,36 @@ export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple): void {
 	if (isSigningOut()) return;
 	const mutation: PakkiEmojiMutation = { type: 'add', emoji };
 	recordPakkiEmojiMutation(mutation);
+	const next = applyPakkiEmojiMutation(customEmojisList, mutation);
 	if (!emojisHydrated) {
-		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
+		applyCustomEmojisInMemory(next);
 		return;
 	}
-	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), null, { updateValidatedAt: false });
+	setCustomEmojis(next, next.length === 0 ? null : undefined, { updateValidatedAt: false });
 }
 
 export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
 	if (isSigningOut() || emojis.length === 0) return;
 	const mutation: PakkiEmojiMutation = { type: 'update', emojis };
 	recordPakkiEmojiMutation(mutation);
+	const next = applyPakkiEmojiMutation(customEmojisList, mutation);
 	if (!emojisHydrated) {
-		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
+		applyCustomEmojisInMemory(next);
 		return;
 	}
-	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), null, { updateValidatedAt: false });
+	setCustomEmojis(next, next.length === 0 ? null : undefined, { updateValidatedAt: false });
 }
 
 export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
 	if (isSigningOut() || emojis.length === 0) return;
 	const mutation: PakkiEmojiMutation = { type: 'remove', emojis };
 	recordPakkiEmojiMutation(mutation);
+	const next = applyPakkiEmojiMutation(customEmojisList, mutation);
 	if (!emojisHydrated) {
-		applyCustomEmojisInMemory(applyPakkiEmojiMutation(customEmojisList, mutation));
+		applyCustomEmojisInMemory(next);
 		return;
 	}
-	setCustomEmojis(applyPakkiEmojiMutation(customEmojisList, mutation), null, { updateValidatedAt: false });
+	setCustomEmojis(next, next.length === 0 ? null : undefined, { updateValidatedAt: false });
 }
 
 export function getCustomEmojis(): Misskey.entities.EmojiSimple[] {
@@ -586,9 +593,14 @@ async function hydrateCustomEmojisStorageOnly(): Promise<string | null> {
 			hasAuthoritativeEmojiCatalog = true;
 			applyCustomEmojisInMemory(hydrated);
 			if (pendingEarly.length > 0) {
-				void idbSet('emojis', hydrated).catch(() => {});
-				void idbDel('emojisEtag').catch(() => {});
-				return null;
+				if (hydrated.length === 0) {
+					void idbSet('emojis', hydrated).catch(() => {});
+					void idbDel('emojisEtag').catch(() => {});
+					return null;
+				}
+				void idbSet('emojis', hydrated).catch(() => {
+					void idbDel('emojisEtag').catch(() => {});
+				});
 			}
 		}
 	} else if (!emojisHydrated) {
@@ -626,8 +638,13 @@ export async function fetchCustomEmojisIfNeeded(
 				}
 			}
 
+			const now = Date.now();
 			const hasCached = hasAuthoritativeEmojiCatalog && customEmojisList.length > 0;
-			const sendEtag = !force && hasCached ? cachedEtag : null;
+			const baselineFullAt = lastEmojisFullFetchedAt > 0
+				? lastEmojisFullFetchedAt
+				: (lastEmojisValidatedAt > 0 ? lastEmojisValidatedAt : now);
+			const needsFullReconcile = emojisEtagDirty && (now - baselineFullAt) >= CUSTOM_EMOJIS_FULL_RECONCILE_INTERVAL_MS;
+			const sendEtag = !force && hasCached && !needsFullReconcile ? cachedEtag : null;
 			const res = await fetchWithTimeout(
 				`${apiUrl}/emojis`,
 				{
@@ -660,7 +677,9 @@ export async function fetchCustomEmojisIfNeeded(
 						nextEmojis = applyPakkiEmojiMutation(nextEmojis, m);
 					}
 					hasAuthoritativeEmojiCatalog = true;
-					setCustomEmojis(nextEmojis, mutations.length > 0 ? null : (nextEtag ?? null), { updateValidatedAt: true });
+					lastEmojisFullFetchedAt = Date.now();
+					emojisEtagDirty = mutations.length > 0;
+					setCustomEmojis(nextEmojis, nextEmojis.length > 0 ? (nextEtag ?? null) : null, { updateValidatedAt: true });
 				}
 			}
 		} catch {

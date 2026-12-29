@@ -257,7 +257,7 @@ describe('custom emoji bootstrap', () => {
 		});
 	});
 
-	test('clears stored ETag and persists merged catalog when mutation arrives before non-empty hydration', async () => {
+	test('preserves stored ETag and persists merged catalog when mutation arrives before non-empty hydration', async () => {
 		mocks.cache = [{ name: 'cached', aliases: [], category: null, url: 'https://example.com/cached.png' }];
 		mocks.etag = 'W/"old-etag"';
 		mocks.lastFetchedAt = Date.now() - 1000 * 60 * 60 * 7;
@@ -266,12 +266,51 @@ describe('custom emoji bootstrap', () => {
 		await customEmojisReady;
 
 		expect(customEmojis.value.map(x => x.name)).toEqual(['early', 'cached']);
-		expect(mocks.del).toHaveBeenCalledWith('emojisEtag');
+		expect(mocks.del).not.toHaveBeenCalledWith('emojisEtag');
 		expect(mocks.set).toHaveBeenCalledWith('emojis', customEmojis.value);
 
-		mocks.fetch.mockResolvedValueOnce({ emojis: [emoji('https://example.com/fresh.png')] });
+		mocks.fetchConditional.mockResolvedValueOnce({ notModified: true, etag: 'W/"old-etag"' });
 		await fetchCustomEmojis();
-		expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, null);
+		expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, 'W/"old-etag"');
+	});
+
+	test('preserves ETag across add, update, and remove WS mutations and clears it when emptied or IDB write fails', async () => {
+		const alpha = { name: 'alpha', aliases: [], category: null, url: 'https://example.com/alpha.png' };
+		const beta = { name: 'beta', aliases: [], category: null, url: 'https://example.com/beta.png' };
+		mocks.cache = [alpha, beta];
+		mocks.etag = 'W/"etag-v1"';
+		mocks.lastFetchedAt = Date.now() - 1000 * 60 * 60 * 7;
+		const { addCustomEmoji, updateCustomEmojis, removeCustomEmojis, customEmojis, customEmojisReady, fetchCustomEmojis } = await import('@/custom-emojis.js');
+		await customEmojisReady;
+
+		addCustomEmoji({ name: 'gamma', aliases: [], category: null, url: 'https://example.com/gamma.png' });
+		updateCustomEmojis([{ name: 'alpha', aliases: ['a'], category: null, url: 'https://example.com/alpha-2.png' }]);
+		removeCustomEmojis([beta]);
+		await Promise.resolve();
+		expect(customEmojis.value.map(x => x.name)).toEqual(['gamma', 'alpha']);
+		expect(customEmojis.value.find(x => x.name === 'alpha')?.url).toBe('https://example.com/alpha-2.png');
+		expect(mocks.del).not.toHaveBeenCalledWith('emojisEtag');
+
+		mocks.fetchConditional.mockResolvedValueOnce({
+			notModified: false,
+			data: { emojis: [alpha, beta] },
+			etag: 'W/"etag-v2"',
+		});
+		await fetchCustomEmojis();
+		expect(mocks.fetchConditional).toHaveBeenCalledWith('emojis', {}, 'W/"etag-v1"');
+		expect(mocks.set).toHaveBeenCalledWith('emojisEtag', 'W/"etag-v2"');
+
+		removeCustomEmojis([alpha, beta]);
+		await Promise.resolve();
+		expect(customEmojis.value).toEqual([]);
+		expect(mocks.del).toHaveBeenCalledWith('emojisEtag');
+
+		mocks.del.mockClear();
+		mocks.set.mockRejectedValueOnce(new Error('QuotaExceededError'));
+		addCustomEmoji(alpha);
+		await vi.waitFor(() => {
+			expect(mocks.del).toHaveBeenCalledWith('emojisEtag');
+		});
 	});
 
 	test('cancels queued boot warmup and deduplicates immediate foreground catalog fetch when opening emoji UI cold', async () => {

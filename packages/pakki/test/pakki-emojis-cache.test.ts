@@ -169,7 +169,7 @@ describe('Pakki custom emojis caching', () => {
 		fetchSpy.mockRestore();
 	});
 
-	test('invalidates ETag on realtime mutation and when writing the catalog to IDB fails', async () => {
+	test('preserves ETag on realtime mutations and invalidates it when writing the catalog to IDB fails or list empties', async () => {
 		idbStore.set('emojis', [makeEmoji('v1')]);
 		idbStore.set('emojisEtag', 'W/"etag-v1"');
 		idbStore.set('lastEmojisFetchedAt', Date.now() - 1000 * 60 * 60 * 7);
@@ -188,14 +188,34 @@ describe('Pakki custom emojis caching', () => {
 			json: async () => ({ emojis: [makeEmoji('v2')] }),
 		} as unknown as Response);
 
-		const { addCustomEmoji, fetchCustomEmojisIfNeeded } = await import('../src/runtime/session.js');
+		const { addCustomEmoji, updateCustomEmojis, removeCustomEmojis, fetchCustomEmojisIfNeeded, getCustomEmojis } = await import('../src/runtime/session.js');
 		await fetchCustomEmojisIfNeeded();
 		await vi.waitFor(() => expect(idbStore.has('emojisEtag')).toBe(false));
 
 		if (origSet) vi.mocked(idbMod.idbSet).mockImplementation(origSet);
 		idbStore.set('emojisEtag', 'W/"etag-v2"');
 		addCustomEmoji(makeEmoji('mutated'));
+		updateCustomEmojis([{ ...makeEmoji('mutated'), aliases: ['m'] }]);
+		removeCustomEmojis([makeEmoji('v2')]);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(getCustomEmojis().map((e) => e.name)).toEqual(['mutated']);
+		expect(idbStore.get('emojisEtag')).toBe('W/"etag-v2"');
+
+		removeCustomEmojis([makeEmoji('mutated')]);
 		await vi.waitFor(() => expect(idbStore.has('emojisEtag')).toBe(false));
+
+		idbStore.set('emojisEtag', 'W/"etag-v3"');
+		fetchSpy.mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			headers: new Headers({ etag: 'W/"etag-v4"' }),
+			json: async () => ({ emojis: [makeEmoji('forced')] }),
+		} as unknown as Response);
+		await fetchCustomEmojisIfNeeded(true);
+		const [, forceInit] = fetchSpy.mock.calls[fetchSpy.mock.calls.length - 1] as [string, RequestInit];
+		expect(forceInit.cache).toBe('reload');
+		expect((forceInit.headers as Record<string, string> | undefined)?.['If-None-Match']).toBeUndefined();
 		fetchSpy.mockRestore();
 	});
 
