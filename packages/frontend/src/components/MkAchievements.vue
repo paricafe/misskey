@@ -45,6 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</template>
 	</div>
+	<MkError v-else-if="fetchFailed" @retry="_fetch_()"/>
 	<div v-else>
 		<MkLoading/>
 	</div>
@@ -68,15 +69,19 @@ const props = withDefaults(defineProps<{
 });
 
 const achievements = ref<Misskey.entities.UsersAchievementsResponse | null>(null);
+const fetchFailed = ref(false);
 const lockedAchievements = computed(() => ACHIEVEMENT_TYPES.filter(x => !(achievements.value ?? []).some(a => a.name === x)));
 
 function _fetch_() {
+	fetchFailed.value = false;
 	misskeyApi('users/achievements', { userId: props.user.id }).then(res => {
 		achievements.value = [];
 		for (const t of ACHIEVEMENT_TYPES) {
 			const a = res.find(x => x.name === t);
 			if (a) achievements.value.push(a);
 		}
+	}).catch(() => {
+		fetchFailed.value = true;
 	});
 }
 

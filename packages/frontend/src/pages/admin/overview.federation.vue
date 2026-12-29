@@ -96,7 +96,7 @@ onMounted(async () => {
 			})),
 			{ name: '(other)', color: '#80808080', value: res.otherFollowingCount },
 		];
-	});
+	}).catch(() => {});
 
 	fetching.value = false;
 });

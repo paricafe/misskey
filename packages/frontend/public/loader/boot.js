@@ -551,19 +551,20 @@
 				resolve(result);
 			};
 
-			const retrySingleStylesheet = async (url) => {
-				if (retriedUrls.has(url) || typeof fetch !== 'function') return false;
-				if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-				retriedUrls.add(url);
+			const CSS_RETRY_TIMEOUT_MS = 9000;
+			const CSS_RETRY_BACKOFF_MS = 500;
+
+			const attemptStylesheetFetch = async (url, bypassCache) => {
 				let abortTimer = null;
 				const controller = typeof AbortController === 'function' ? new AbortController() : null;
 				try {
 					const sep = url.includes('?') ? '&' : '?';
+					const targetUrl = bypassCache ? `${url}${sep}retry=${Date.now()}` : url;
 					const res = await Promise.race([
-						fetch(`${url}${sep}retry=${Date.now()}`, {
+						fetch(targetUrl, {
 							method: 'GET',
 							credentials: 'same-origin',
-							cache: 'reload',
+							cache: bypassCache ? 'reload' : 'default',
 							...(controller ? { signal: controller.signal } : {}),
 						}),
 						new Promise((_, reject) => {
@@ -571,14 +572,16 @@
 								abortTimer = null;
 								controller?.abort();
 								reject(new Error('css retry timed out'));
-							}, 4000);
+							}, CSS_RETRY_TIMEOUT_MS);
 						}),
 					]);
-					if (!res || !res.ok) return false;
+					if (!res || !res.ok) return { ok: false, corrupted: true };
 					const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
-					if (ct.includes('text/html') || ct.includes('application/json')) return false;
+					if (ct.includes('text/html') || ct.includes('application/json')) return { ok: false, corrupted: true };
 					const cssText = await res.text();
-					if (/^\s*<!doctype\s+html|^\s*<html/i.test(cssText)) return false;
+					if (/^\uFEFF?\s*(?:<!doctype\s+html|<html)/i.test(cssText) || (cssText.trim().length === 0 && !ct.includes('text/css'))) {
+						return { ok: false, corrupted: true };
+					}
 					const styleEl = document.createElement('style');
 					styleEl.dataset.misskeyBootCssRetry = url;
 					styleEl.appendChild(document.createTextNode(cssText));
@@ -588,15 +591,30 @@
 					} else {
 						document.head.appendChild(styleEl);
 					}
-					return true;
+					return { ok: true, corrupted: false };
 				} catch {
-					return false;
+					return { ok: false, corrupted: false };
 				} finally {
 					if (abortTimer != null) {
 						window.clearTimeout(abortTimer);
 						abortTimer = null;
 					}
 				}
+			};
+
+			const retrySingleStylesheet = async (url) => {
+				if (retriedUrls.has(url) || typeof fetch !== 'function') return false;
+				if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+				retriedUrls.add(url);
+				const first = await attemptStylesheetFetch(url, false);
+				if (first.ok) return true;
+				if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+				await new Promise((resolve) => {
+					window.setTimeout(resolve, CSS_RETRY_BACKOFF_MS);
+				});
+				if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+				const second = await attemptStylesheetFetch(url, first.corrupted);
+				return second.ok;
 			};
 
 			const armStylesheetTimeout = (ms) => {
@@ -653,7 +671,7 @@
 							if (loadedCount >= total) {
 								finish({ ok: true, timedOut: false, failedUrls: [] });
 							} else if (window.__MISSKEY_APP_MOUNTED__ !== true && !timedOut) {
-								armStylesheetTimeout(4000);
+								armStylesheetTimeout(CSS_RETRY_TIMEOUT_MS);
 							}
 							return;
 						}

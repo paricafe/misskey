@@ -91,12 +91,13 @@ const fetch = () => {
 
 	misskeyApi('users/lists/show', {
 		listId: widgetProps.listId,
-	}).then(_list => {
+	}, undefined, undefined, { silent: true }).then(_list => {
 		list.value = _list;
-		fetchUsersByIds(list.value.userIds ?? []).then(_users => {
-			users.value = _users;
-			fetching.value = false;
-		});
+		return fetchUsersByIds(list.value.userIds ?? []);
+	}).then(_users => {
+		users.value = _users;
+	}).catch(() => {}).finally(() => {
+		fetching.value = false;
 	});
 };
 

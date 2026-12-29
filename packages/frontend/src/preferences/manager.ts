@@ -353,7 +353,12 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 			}
 		}
 
-		const cloudValues = await this.io.cloudGetBulk({ needs });
+		let cloudValues: Partial<Record<keyof PREF, any>>;
+		try {
+			cloudValues = await this.io.cloudGetBulk({ needs });
+		} catch {
+			return;
+		}
 		let changed = false;
 
 		for (const _key in PREF_DEF) {

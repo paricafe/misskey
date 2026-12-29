@@ -25,7 +25,19 @@ export async function claimAchievement(type: AchievementType) {
 	window.setTimeout(() => {
 		claimingQueue.delete(type);
 	}, 500);
-	misskeyApi('i/claim-achievement', { name: type });
+	misskeyApi('i/claim-achievement', { name: type }, undefined, undefined, { silent: true }).catch((err: unknown) => {
+		const status = (err as { httpStatus?: number; status?: number } | null)?.httpStatus
+			?? (err as { status?: number } | null)?.status;
+		const isTransient = err instanceof TypeError
+			|| status === 0
+			|| status === 429
+			|| (typeof status === 'number' && status >= 500)
+			|| (err != null && typeof err === 'object' && 'isNetworkError' in err);
+		if (isTransient) {
+			const idx = claimedAchievements.indexOf(type);
+			if (idx !== -1) claimedAchievements.splice(idx, 1);
+		}
+	});
 }
 
 if (_DEV_) {

@@ -195,7 +195,7 @@ const scheduledPaginator = markRaw(new Paginator('notes/drafts/list', {
 const currentDraftsCount = ref(0);
 misskeyApi('notes/drafts/count').then((count) => {
 	currentDraftsCount.value = count;
-});
+}).catch(() => {});
 
 const dialogEl = shallowRef<InstanceType<typeof MkModalWindow>>();
 

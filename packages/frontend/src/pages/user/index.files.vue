@@ -71,6 +71,7 @@ onMounted(() => {
 		excludeDirectMessages: true,
 	}).then(_notes => {
 		notes.value = _notes;
+	}).catch(() => {}).finally(() => {
 		fetching.value = false;
 	});
 });

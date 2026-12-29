@@ -212,7 +212,7 @@ export async function common(
 		if (instance.version) {
 			miLocalStorage.setItem('v', instance.version);
 		}
-	});
+	}).catch(() => {});
 
 	const params = new URLSearchParams(window.location.search);
 	const loginId = params.get('loginId');
@@ -359,7 +359,7 @@ export async function common(
 
 	const onVisibilityChange = () => window.document.addEventListener('visibilitychange', () => {
 		if (window.document.visibilityState === 'visible') {
-			navigator.wakeLock.request('screen');
+			navigator.wakeLock.request('screen').catch(() => {});
 		}
 	});
 	if (prefer.s.keepScreenOn && 'wakeLock' in navigator) {
@@ -368,7 +368,7 @@ export async function common(
 			.catch(() => {
 				window.document.addEventListener(
 					'click',
-					() => navigator.wakeLock.request('screen').then(onVisibilityChange),
+					() => navigator.wakeLock.request('screen').then(onVisibilityChange).catch(() => {}),
 					{ once: true },
 				);
 			});
@@ -388,7 +388,7 @@ export async function common(
 		analytics.page({
 			path: window.location.pathname,
 		});
-	});
+	}).catch(() => {});
 
 	const app = await createVue();
 

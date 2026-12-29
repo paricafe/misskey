@@ -30,7 +30,7 @@ const chartValues = ref<number[] | null>(null);
 misskeyApiGet('charts/instance', { host: props.instance.host, limit: 16 + 1, span: 'day' }).then(res => {
 	res.requests.received.splice(0, 1);
 	chartValues.value = res.requests.received;
-});
+}).catch(() => {});
 
 function getInstanceIcon(instance: Misskey.entities.FederationInstance): string {
 	return getProxiedImageUrlNullable(instance.iconUrl, 'preview') ?? getProxiedImageUrlNullable(instance.faviconUrl, 'preview') ?? '/client-assets/dummy.png';

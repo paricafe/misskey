@@ -54,13 +54,20 @@ const history = ref<UnifiedChatHistoryEntry[]>([]);
 const initializing = ref(true);
 const fetching = ref(false);
 
-async function fetchHistory() {
+const CHAT_HISTORY_ERROR_BACKOFF_MS = 15_000;
+let lastHistoryErrorAt = 0;
+
+async function fetchHistory(force = false) {
 	if (fetching.value) return;
+	if (!force && lastHistoryErrorAt > 0 && (Date.now() - lastHistoryErrorAt) < CHAT_HISTORY_ERROR_BACKOFF_MS) return;
 
 	fetching.value = true;
 
 	try {
 		history.value = await fetchUnifiedChatHistory($i, $i.policies.chatAvailability !== 'unavailable');
+		lastHistoryErrorAt = 0;
+	} catch {
+		lastHistoryErrorAt = Date.now();
 	} finally {
 		fetching.value = false;
 		initializing.value = false;

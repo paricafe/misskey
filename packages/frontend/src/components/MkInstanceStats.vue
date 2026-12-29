@@ -272,7 +272,7 @@ onMounted(() => {
 		if (pubDoughnutEl.value != null) {
 			pubDoughnutChartInstance = createDoughnut(pubDoughnutEl.value, externalTooltipHandler2, pubs);
 		}
-	});
+	}).catch(() => {});
 });
 
 onUnmounted(() => {

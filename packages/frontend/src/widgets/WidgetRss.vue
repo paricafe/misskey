@@ -79,13 +79,19 @@ const fetchEndpoint = computed(() => {
 
 const tick = () => {
 	window.fetch(fetchEndpoint.value, {})
-		.then(res => res.json())
+		.then(res => {
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			return res.json();
+		})
 		.then((feed: Misskey.entities.FetchRssResponse) => {
 			rawItems.value = feed.items.filter((item) => {
 				if (!item.link) return false;
 				const itemUrl = tryParseUrl(item.link, base);
 				return itemUrl != null && ['http:', 'https:'].includes(itemUrl.protocol);
 			});
+		})
+		.catch(() => {})
+		.finally(() => {
 			fetching.value = false;
 		});
 };

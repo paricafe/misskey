@@ -80,8 +80,9 @@ const thumbnail = (image: Misskey.entities.DriveFile): string => {
 misskeyApi('drive/stream', {
 	type: 'image/*',
 	limit: 9,
-}).then(res => {
+}, undefined, undefined, { silent: true }).then(res => {
 	images.value = res;
+}).catch(() => {}).finally(() => {
 	fetching.value = false;
 });
 

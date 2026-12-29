@@ -33,7 +33,7 @@ const notesMainContainerEl = useTemplateRef('notesMainContainerEl');
 
 misskeyApiGet('notes/featured').then(_notes => {
 	notes.value = _notes;
-});
+}).catch(() => {});
 
 function changeScrollState() {
 	if (scrollState.value !== 'loop') {

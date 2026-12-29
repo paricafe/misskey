@@ -587,13 +587,13 @@ describe('boot.js stylesheet ordering and error handling', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-			if (url.includes('/vite/assets/late-a.css?retry=')) {
+			if (url.includes('/vite/assets/late-a.css')) {
 				return new Response('.late-a { color: coral; }', {
 					status: 200,
 					headers: { 'Content-Type': 'text/css; charset=utf-8' },
 				});
 			}
-			if (url.includes('/vite/assets/late-b.css?retry=')) {
+			if (url.includes('/vite/assets/late-b.css')) {
 				return new Response('.late-b { display: flex; }', {
 					status: 200,
 					headers: { 'Content-Type': 'text/css; charset=utf-8' },
@@ -746,6 +746,109 @@ describe('boot.js stylesheet ordering and error handling', () => {
 			expect(document.documentElement.style.getPropertyValue('--MI_THEME-bg')).toBe('#fefefe');
 		} finally {
 			Object.defineProperty(window, 'location', { value: prevLocation, configurable: true });
+		}
+	});
+
+	test('retries failed CSS with 9s timeout, default cache first, reload only on corrupted response, and backoff on transient drop', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const calls: Array<{ url: string; cache?: RequestCache }> = [];
+		let mode: 'slow-ok' | 'html-then-ok' | 'drop-then-ok' | 'empty-then-ok' = 'slow-ok';
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (url.endsWith('/api/meta')) {
+				return new Response(JSON.stringify({ version: '2026.12.0-pari.36' }), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' },
+				});
+			}
+			calls.push({ url, cache: init?.cache });
+			if (mode === 'slow-ok') {
+				return await new Promise<Response>((resolve) => {
+					window.setTimeout(() => {
+						resolve(new Response('.slow { color: green; }', {
+							status: 200,
+							headers: { 'Content-Type': 'text/css' },
+						}));
+					}, 6500);
+				});
+			}
+			if (mode === 'html-then-ok') {
+				if (calls.length === 1) {
+					return new Response('<!doctype html><html>error</html>', {
+						status: 200,
+						headers: { 'Content-Type': 'text/html' },
+					});
+				}
+				return new Response('.reloaded { color: blue; }', {
+					status: 200,
+					headers: { 'Content-Type': 'text/css' },
+				});
+			}
+			if (mode === 'empty-then-ok') {
+				if (calls.length === 1) {
+					return new Response(null, { status: 204 });
+				}
+				return new Response('.reloaded-empty { color: navy; }', {
+					status: 200,
+					headers: { 'Content-Type': 'text/css' },
+				});
+			}
+			if (calls.length === 1) {
+				throw new TypeError('Load failed');
+			}
+			return new Response('.recovered { color: teal; }', {
+				status: 200,
+				headers: { 'Content-Type': 'text/css' },
+			});
+		});
+
+		try {
+			runBootLoader({ readyState: 'complete', clientCss: ['assets/slow-ok.css'] });
+			document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.dispatchEvent(new Event('error'));
+			await vi.advanceTimersByTimeAsync(6600);
+			const res1 = await (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<{ ok: boolean }> }).__MISSKEY_BOOT_CSS_READY__;
+			expect(res1?.ok).toBe(true);
+			expect(calls).toEqual([{ url: '/vite/assets/slow-ok.css', cache: 'default' }]);
+
+			calls.length = 0;
+			mode = 'html-then-ok';
+			document.head.innerHTML = '';
+			runBootLoader({ readyState: 'complete', clientCss: ['assets/corrupt.css'] });
+			document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.dispatchEvent(new Event('error'));
+			await vi.advanceTimersByTimeAsync(600);
+			const res2 = await (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<{ ok: boolean }> }).__MISSKEY_BOOT_CSS_READY__;
+			expect(res2?.ok).toBe(true);
+			expect(calls[0]).toEqual({ url: '/vite/assets/corrupt.css', cache: 'default' });
+			expect(calls[1]?.cache).toBe('reload');
+			expect(calls[1]?.url).toContain('/vite/assets/corrupt.css?retry=');
+
+			calls.length = 0;
+			mode = 'drop-then-ok';
+			document.head.innerHTML = '';
+			runBootLoader({ readyState: 'complete', clientCss: ['assets/drop.css'] });
+			document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.dispatchEvent(new Event('error'));
+			await vi.advanceTimersByTimeAsync(600);
+			const res3 = await (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<{ ok: boolean }> }).__MISSKEY_BOOT_CSS_READY__;
+			expect(res3?.ok).toBe(true);
+			expect(calls).toEqual([
+				{ url: '/vite/assets/drop.css', cache: 'default' },
+				{ url: '/vite/assets/drop.css', cache: 'default' },
+			]);
+
+			calls.length = 0;
+			mode = 'empty-then-ok';
+			document.head.innerHTML = '';
+			runBootLoader({ readyState: 'complete', clientCss: ['assets/empty.css'] });
+			document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.dispatchEvent(new Event('error'));
+			await vi.advanceTimersByTimeAsync(600);
+			const res4 = await (window as Window & { __MISSKEY_BOOT_CSS_READY__?: Promise<{ ok: boolean }> }).__MISSKEY_BOOT_CSS_READY__;
+			expect(res4?.ok).toBe(true);
+			expect(calls[0]).toEqual({ url: '/vite/assets/empty.css', cache: 'default' });
+			expect(calls[1]?.cache).toBe('reload');
+			expect(calls[1]?.url).toContain('/vite/assets/empty.css?retry=');
+		} finally {
+			vi.useRealTimers();
 		}
 	});
 });

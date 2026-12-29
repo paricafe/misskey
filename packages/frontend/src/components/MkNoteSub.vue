@@ -179,7 +179,7 @@ if (props.detail && props.note && props.depth < 5 && props.initialReplies === un
 		limit: 5,
 	}).then(res => {
 		replies.value = res;
-	});
+	}).catch(() => {});
 }
 </script>
 

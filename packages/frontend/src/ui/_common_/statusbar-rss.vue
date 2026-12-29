@@ -49,8 +49,12 @@ const fetching = ref(true);
 const key = ref(0);
 
 const tick = () => {
-	window.fetch(`/api/fetch-rss?url=${encodeURIComponent(props.url)}`, {}).then(res => {
-		res.json().then((feed: Misskey.entities.FetchRssResponse) => {
+	window.fetch(`/api/fetch-rss?url=${encodeURIComponent(props.url)}`, {})
+		.then(res => {
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			return res.json();
+		})
+		.then((feed: Misskey.entities.FetchRssResponse) => {
 			if (props.shuffle) {
 				shuffle(feed.items);
 			}
@@ -59,10 +63,12 @@ const tick = () => {
 				const itemUrl = tryParseUrl(item.link, baseUrl);
 				return itemUrl != null && ['http:', 'https:'].includes(itemUrl.protocol);
 			});
-			fetching.value = false;
 			key.value++;
+		})
+		.catch(() => {})
+		.finally(() => {
+			fetching.value = false;
 		});
-	});
 };
 
 useInterval(tick, Math.max(5000, props.refreshIntervalSec * 1000), {

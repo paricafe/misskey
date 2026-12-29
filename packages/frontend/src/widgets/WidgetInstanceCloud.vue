@@ -63,10 +63,10 @@ useInterval(() => {
 	misskeyApi('federation/instances', {
 		sort: '+latestRequestReceivedAt',
 		limit: 25,
-	}).then(res => {
+	}, undefined, undefined, { silent: true }).then(res => {
 		activeInstances.value = res;
 		if (cloud.value) cloud.value.update();
-	});
+	}).catch(() => {});
 }, 1000 * 60 * 3, {
 	immediate: true,
 	afterMounted: true,

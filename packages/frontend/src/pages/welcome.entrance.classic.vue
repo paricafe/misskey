@@ -55,7 +55,7 @@ misskeyApiGet('federation/instances', {
 	blocked: false,
 }).then(_instances => {
 	instances.value = _instances;
-});
+}).catch(() => {});
 </script>
 
 <style lang="scss" module>

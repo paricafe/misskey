@@ -64,14 +64,18 @@ const charts = ref<Misskey.entities.ChartsInstanceResponse[]>([]);
 const fetching = ref(true);
 
 async function fetchInstances() {
-	const fetchedInstances = await misskeyApi('federation/instances', {
-		sort: '+latestRequestReceivedAt',
-		limit: 5,
-	});
-	const fetchedCharts = await Promise.all(fetchedInstances.map(i => misskeyApiGet('charts/instance', { host: i.host, limit: 16, span: 'hour' })));
-	instances.value = fetchedInstances;
-	charts.value = fetchedCharts;
-	fetching.value = false;
+	try {
+		const fetchedInstances = await misskeyApi('federation/instances', {
+			sort: '+latestRequestReceivedAt',
+			limit: 5,
+		}, undefined, undefined, { silent: true });
+		const fetchedCharts = await Promise.all(fetchedInstances.map(i => misskeyApiGet('charts/instance', { host: i.host, limit: 16, span: 'hour' }, { silent: true })));
+		instances.value = fetchedInstances;
+		charts.value = fetchedCharts;
+	} catch {
+	} finally {
+		fetching.value = false;
+	}
 }
 
 useInterval(fetchInstances, 1000 * 60, {

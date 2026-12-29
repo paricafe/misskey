@@ -85,12 +85,14 @@ const fetch = () => {
 		folderId: widgetProps.folderId,
 		type: 'image/*',
 		limit: 100,
-	}).then(res => {
+	}, undefined, undefined, { silent: true }).then(res => {
 		images.value = res;
-		fetching.value = false;
-		slideA.value!.style.backgroundImage = '';
-		slideB.value!.style.backgroundImage = '';
+		if (slideA.value == null || slideB.value == null) return;
+		slideA.value.style.backgroundImage = '';
+		slideB.value.style.backgroundImage = '';
 		change();
+	}).catch(() => {}).finally(() => {
+		fetching.value = false;
 	});
 };
 
