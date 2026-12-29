@@ -66,6 +66,7 @@ vi.mock('@/store.js', () => ({
 }));
 
 vi.mock('@/utility/misskey-api.js', () => ({
+	pendingApiRequestsCount: { value: 0 },
 	misskeyApi: (...args: unknown[]) => mocks.apiMock(...args),
 }));
 
@@ -933,5 +934,193 @@ describe('MkStreamingNotificationsTimeline unread indicator sync', () => {
 		window.localStorage.setItem('mk_widget_notifs_v1:host/other|g|', '{"old":true}');
 		clearAllWidgetSwrCaches();
 		expect(window.localStorage.getItem('mk_widget_notifs_v1:host/other|g|')).toBeNull();
+	});
+
+	test('shares one paginator and stream between WidgetNotifications and page, diverges cleanly on filter change, and auto-trims only when safe', async () => {
+		const { clearSharedNotificationsPoolForTest, getSharedNotificationsPoolSizeForTest } = await import('@/utility/notifications-timeline-cache.js');
+		const { armFrontendBootGate, disposeFrontendWarmup, markFrontendBootSettled } = await import('@/utility/route-warmup.js');
+		window.localStorage.removeItem('account');
+		clearSharedNotificationsPoolForTest();
+
+		const initial35 = Array.from({ length: 35 }, (_, idx) => ({
+			id: `notif-${String(35 - idx).padStart(5, '0')}`,
+			createdAt: new Date(1_700_000_000_000 + (35 - idx) * 1000).toISOString(),
+			type: 'follow',
+			user: { id: `u-${idx}`, username: `u${idx}`, host: null },
+		}));
+		mocks.apiMock.mockReset().mockImplementation(async (_ep: string, params?: { untilId?: string; excludeTypes?: string[] }) => {
+			if (params?.excludeTypes?.includes('reaction')) {
+				return [{
+					id: 'notif-filt-1',
+					createdAt: new Date(1_700_000_200_000).toISOString(),
+					type: 'follow',
+					user: { id: 'u-f', username: 'filtered', host: null },
+				}];
+			}
+			if (params?.untilId) {
+				return initial35.slice(20);
+			}
+			return initial35.slice(0, 20);
+		});
+
+		const pageExcludeTypes = ref<string[] | null>(null);
+		const showWidget = ref(true);
+		const showPage = ref(true);
+
+		const widgetScrollEl = window.document.createElement('div');
+		widgetScrollEl.style.overflowY = 'auto';
+		window.document.body.appendChild(widgetScrollEl);
+		const pageScrollEl = window.document.createElement('div');
+		pageScrollEl.style.overflowY = 'auto';
+		window.document.body.appendChild(pageScrollEl);
+
+		const app = createApp(defineComponent({
+			setup() {
+				return () => h('div', [
+					showWidget.value ? h('div', { id: 'widget-wrap' }, [
+						h(MkStreamingNotificationsTimeline, {
+							excludeTypes: [],
+							deferBoot: true,
+							autoTrim: true,
+						}),
+					]) : null,
+					showPage.value ? h('div', { id: 'page-wrap' }, [
+						h(MkStreamingNotificationsTimeline, {
+							excludeTypes: pageExcludeTypes.value as never,
+						}),
+					]) : null,
+				]);
+			},
+		}));
+		app.component('MkLoading', { render: () => h('div', 'loading') });
+		app.component('MkError', { render: () => h('div', 'error') });
+		app.component('MkResult', { render: () => h('div', 'empty') });
+		app.directive('appear', {});
+
+		const root = window.document.createElement('div');
+		window.document.body.appendChild(root);
+		app.mount(root);
+		mountedApps.push({
+			unmount: () => {
+				app.unmount();
+				widgetScrollEl.remove();
+				pageScrollEl.remove();
+				clearSharedNotificationsPoolForTest();
+				disposeFrontendWarmup();
+			},
+			container: root,
+		});
+
+		try {
+			armFrontendBootGate(3000);
+			await flushAsync();
+			markFrontendBootSettled();
+			await flushAsync();
+
+			expect(getSharedNotificationsPoolSizeForTest()).toBe(1);
+			expect(mocks.apiMock).toHaveBeenCalledTimes(1);
+
+			emitMainChannel('notification', {
+				id: 'notif-00099',
+				createdAt: new Date(1_700_000_099_000).toISOString(),
+				type: 'follow',
+				user: { id: 'u-99', username: 'live', host: null },
+			});
+			await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+			await flushAsync();
+
+			expect(root.querySelector('#widget-wrap [data-notification-item="notif-00099"]')).not.toBeNull();
+			expect(root.querySelector('#page-wrap [data-notification-item="notif-00099"]')).not.toBeNull();
+
+			pageExcludeTypes.value = ['reaction'];
+			await flushAsync();
+			await flushAsync();
+			expect(getSharedNotificationsPoolSizeForTest()).toBe(2);
+			expect(root.querySelector('#page-wrap [data-notification-item="notif-filt-1"]')).not.toBeNull();
+			expect(root.querySelector('#widget-wrap [data-notification-item="notif-filt-1"]')).toBeNull();
+
+			pageExcludeTypes.value = null;
+			await flushAsync();
+			await flushAsync();
+			expect(getSharedNotificationsPoolSizeForTest()).toBe(1);
+			expect(mocks.apiMock).toHaveBeenCalledTimes(2);
+
+			const widgetMoreBtn = root.querySelector<HTMLButtonElement>('#widget-wrap button._button');
+			expect(widgetMoreBtn).not.toBeNull();
+			widgetMoreBtn!.click();
+			await flushAsync();
+			await flushAsync();
+
+			expect(root.querySelector('#widget-wrap [data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+			expect(root.querySelector('#page-wrap [data-virtual-list]')?.getAttribute('data-total-items')).toBe('35');
+
+		const pageWrap = root.querySelector<HTMLElement>('#page-wrap')!;
+		const widgetWrap = root.querySelector<HTMLElement>('#widget-wrap')!;
+		pageWrap.style.overflowY = 'auto';
+		widgetWrap.style.overflowY = 'auto';
+		pageWrap.scrollTop = 400;
+		widgetWrap.scrollTop = 0;
+
+		const pageOuter = pageWrap.firstElementChild as HTMLElement;
+		pageOuter.style.overflowY = 'auto';
+		pageOuter.scrollTop = 400;
+		const widgetOuter = widgetWrap.firstElementChild as HTMLElement;
+		widgetOuter.style.overflowY = 'auto';
+		widgetOuter.scrollTop = 0;
+
+		pageWrap.dispatchEvent(new Event('scroll'));
+		widgetWrap.dispatchEvent(new Event('scroll'));
+		await flushAsync();
+
+		const { acquireSharedNotificationsEntry } = await import('@/utility/notifications-timeline-cache.js');
+		const probe = acquireSharedNotificationsEntry({
+			excludeTypes: null,
+			deferBoot: false,
+			hooks: {
+				autoTrim: true,
+				deferBoot: false,
+				isDeactivated: () => false,
+				isPageScrollRestoring: () => false,
+				isActivelyVisible: () => true,
+				isActivelyAtTop: () => true,
+				isParkedOffTop: () => false,
+				isWaitingInitialBoot: () => false,
+				onStateUpdated: () => {},
+				onPurged: () => {},
+			},
+		});
+		expect(probe.entry.paginator.items.value.length).toBe(35);
+
+		const parkedGuard = acquireSharedNotificationsEntry({
+			excludeTypes: null,
+			deferBoot: false,
+			hooks: {
+				autoTrim: false,
+				deferBoot: false,
+				isDeactivated: () => true,
+				isPageScrollRestoring: () => false,
+				isActivelyVisible: () => false,
+				isActivelyAtTop: () => false,
+				isParkedOffTop: () => true,
+				isWaitingInitialBoot: () => false,
+				onStateUpdated: () => {},
+				onPurged: () => {},
+			},
+		});
+		expect(probe.entry.tryAutoTrim()).toBe(false);
+		expect(probe.entry.paginator.items.value.length).toBe(35);
+
+		parkedGuard.release();
+		widgetOuter.style.display = 'none';
+		window.dispatchEvent(new Event('resize'));
+		await flushAsync();
+		expect(probe.entry.paginator.items.value.length).toBe(20);
+		expect(probe.entry.paginator.canFetchOlder.value).toBe(true);
+		widgetOuter.style.display = '';
+		probe.release();
+		} finally {
+			showWidget.value = false;
+			showPage.value = false;
+		}
 	});
 });

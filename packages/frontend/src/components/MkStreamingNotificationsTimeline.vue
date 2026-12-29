@@ -55,20 +55,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onUnmounted, onMounted, onActivated, onDeactivated, nextTick, computed, inject, provide, ref, useTemplateRef, markRaw, watch } from 'vue';
-import * as Misskey from 'misskey-js';
-import { notificationTypes } from 'misskey-js';
-import { host } from '@@/js/config.js';
-import {
-	captureTimelineSnapshotScope,
-	isTimelineSnapshotScopeCurrent,
-	purgeAccountTimelineSnapshots,
-	registerTimelineSnapshotPurgeListener,
-} from '@@/js/timeline-snapshot-cache.js';
-import type { TimelineSnapshotScope } from '@@/js/timeline-snapshot-cache.js';
-import { useInterval } from '@@/js/use-interval.js';
-import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
-import { createBoundedIncomingBuffer } from '@@/js/bounded-incoming-buffer.js';
+import { onUnmounted, onMounted, onActivated, onDeactivated, nextTick, computed, inject, provide, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import type { notificationTypes } from 'misskey-js';
 import { getScrollContainer, scrollToTop } from '@@/js/scroll.js';
 import XNotification from '@/components/MkNotification.vue';
 import MkNote from '@/components/MkNote.vue';
@@ -76,30 +64,30 @@ import MkSyncErrorBanner from '@/components/MkSyncErrorBanner.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import { DI } from '@/di.js';
 import { $i } from '@/i.js';
-import { isSigningOut } from '@/signout-state.js';
 import { clearUnreadNotifications } from '@/accounts.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { useStream } from '@/stream.js';
-import { isDirectMessageNote } from '@/utility/unified-chat.js';
 import { i18n } from '@/i18n.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
-import { cloneJsonLike, deepEqual } from '@/utility/deep-equal.js';
-import type { JsonLike } from '@/utility/deep-equal.js';
-import { Paginator } from '@/utility/paginator.js';
-import { onFrontendBootSettled } from '@/utility/route-warmup.js';
 import {
-	deleteCachedWidgetNotifications,
-	readCachedWidgetNotifications,
-	writeCachedWidgetNotifications,
-} from '@/utility/widget-swr-cache.js';
+	acquireSharedNotificationsEntry,
+	normalizeNotificationExcludeTypesKey,
+} from '@/utility/notifications-timeline-cache.js';
+import type {
+	NotificationsConsumerHooks,
+	SharedNotificationsEntry,
+	SharedNotificationsHandle,
+} from '@/utility/notifications-timeline-cache.js';
+import { onFrontendBootSettled } from '@/utility/route-warmup.js';
 
 const props = defineProps<{
 	excludeTypes?: typeof notificationTypes[number][] | null;
 	deferBoot?: boolean;
+	autoTrim?: boolean;
 }>();
 
 const outerEl = useTemplateRef<HTMLElement | { $el?: HTMLElement }>('outerEl');
@@ -108,21 +96,12 @@ const emptyEl = useTemplateRef('emptyEl');
 const pageScrollRestoring = inject(DI.pageScrollRestoring, null);
 let isDeactivated = false;
 let isUnmounted = false;
-let hasUnacknowledgedStreamNotification = false;
 let hasInitialVisibleAck = Boolean(props.deferBoot);
-let lastAcknowledgedStateKey: string | null = null;
-let markReadInFlight = false;
-let pendingCatchUpOnActivate = false;
-let pendingOnlineRetryOnActivate = false;
-const hasAuthoritativeSync = ref(!props.deferBoot);
 let detachBootSettled: (() => void) | null = null;
-let detachSnapshotPurge: (() => void) | null = null;
 let bootWaitPending = false;
 let waitingVisibleOnResize = false;
-const currentGroupedFlag = Boolean(prefer.s.useGroupedNotifications);
-let activeSnapshotScope: TimelineSnapshotScope | null = props.deferBoot && $i != null
-	? captureTimelineSnapshotScope(host, $i.id)
-	: null;
+let lastKnownAtTop = true;
+let scrollContainer: HTMLElement | null = null;
 
 function resolveOuterElement(): HTMLElement | null {
 	const raw = outerEl.value;
@@ -148,70 +127,94 @@ function isTimelineActivelyVisible(): boolean {
 	return isElementChainVisible(el);
 }
 
-function purgeCurrentNotificationSnapshots(): void {
-	const accountId = activeSnapshotScope?.accountId ?? $i?.id ?? null;
-	if (accountId) {
-		void purgeAccountTimelineSnapshots(host, accountId);
-	}
+function isTop() {
+	if (scrollContainer == null) return true;
+	if (rootEl.value == null) return true;
+	const scrollTop = scrollContainer.scrollTop;
+	if (scrollTop <= 0) return true;
+	const tlTop = rootEl.value.offsetTop - scrollContainer.offsetTop;
+	return scrollTop <= tlTop;
 }
 
-const paginator = currentGroupedFlag ? markRaw(new Paginator('i/notifications-grouped', {
-	limit: 20,
-	computedParams: computed(() => ({
-		excludeTypes: props.excludeTypes ?? undefined,
-		excludeDirectMessages: true,
-		markAsRead: false,
-	})),
-	useShallowRef: true,
-	onAuthError: purgeCurrentNotificationSnapshots,
-})) : markRaw(new Paginator('i/notifications', {
-	limit: 20,
-	computedParams: computed(() => ({
-		excludeTypes: props.excludeTypes ?? undefined,
-		excludeDirectMessages: true,
-		markAsRead: false,
-	})),
-	useShallowRef: true,
-	onAuthError: purgeCurrentNotificationSnapshots,
-}));
-
-if (props.deferBoot && activeSnapshotScope != null) {
-	const initialCached = readCachedWidgetNotifications({
-		scope: activeSnapshotScope,
-		grouped: currentGroupedFlag,
-		excludeTypes: props.excludeTypes,
-	});
-	if (initialCached != null) {
-		paginator.hydrateFromSnapshot!(initialCached.notifications, {
-			canFetchOlder: initialCached.canFetchOlder,
-			rawOldestCursor: initialCached.rawOldestCursor,
-		});
-	}
+function isActivelyAtTop(): boolean {
+	if (isDeactivated || pageScrollRestoring?.value) return false;
+	const el = rootEl.value ?? emptyEl.value;
+	if (el != null && !el.isConnected) return false;
+	const atTop = isTop();
+	lastKnownAtTop = atTop;
+	return atTop;
 }
 
-function persistWidgetSnapshot(): void {
-	if (!props.deferBoot || !$i || !hasAuthoritativeSync.value || paginator.error.value) return;
-	const scope = activeSnapshotScope;
-	if (!scope || !isTimelineSnapshotScopeCurrent(scope, isSigningOut)) return;
-	if (paginator.items.value.length === 0) {
-		deleteCachedWidgetNotifications({
-			scope,
-			grouped: currentGroupedFlag,
-			excludeTypes: props.excludeTypes,
-		});
-		return;
-	}
-	writeCachedWidgetNotifications({
-		scope,
-		grouped: currentGroupedFlag,
-		excludeTypes: props.excludeTypes,
-		notifications: paginator.items.value,
-		canFetchOlder: paginator.canFetchOlder.value,
-		rawOldestCursor: paginator.items.value.at(-1)?.id ?? null,
-	});
+function isParkedOffTop(): boolean {
+	if (pageScrollRestoring?.value) return true;
+	if (isDeactivated) return !lastKnownAtTop;
+	if (!isElementChainVisible(rootEl.value ?? emptyEl.value)) return false;
+	return !isTop();
 }
 
-const virtualItems = computed(() => [...paginator.items.value]);
+let stopEntryWatchers: (() => void) | null = null;
+let sharedHandle: SharedNotificationsHandle | null = null;
+
+const consumerHooks: NotificationsConsumerHooks = {
+	autoTrim: Boolean(props.autoTrim),
+	deferBoot: Boolean(props.deferBoot),
+	isDeactivated: () => isDeactivated,
+	isPageScrollRestoring: () => Boolean(pageScrollRestoring?.value),
+	isActivelyVisible: isTimelineActivelyVisible,
+	isActivelyAtTop,
+	isParkedOffTop,
+	isWaitingInitialBoot: () => bootWaitPending || waitingVisibleOnResize,
+	onStateUpdated: () => {
+		acknowledgeVisibleNotifications({ syncServer: true });
+	},
+	onPurged: () => {
+		if (isUnmounted) return;
+		if (!props.deferBoot) return;
+		hasInitialVisibleAck = Boolean(props.deferBoot);
+	},
+};
+
+function bindEntry(nextHandle: SharedNotificationsHandle): void {
+	sharedHandle = nextHandle;
+	entryRef.value = nextHandle.entry;
+	stopEntryWatchers?.();
+	const entry = nextHandle.entry;
+	const stopSyncWatch = watch(
+		[entry.paginator.fetching, entry.paginator.refreshing, entry.paginator.fetchingNewer, entry.hasAuthoritativeSync],
+		([fetching, refreshing, fetchingNewer, authoritative]) => {
+			if (fetching || refreshing || fetchingNewer || entry.paginator.error.value) return;
+			if (entry.paginator.hasPendingCatchUpGap() && entry.paginator.syncError.value == null) {
+				if (isDeactivated || pageScrollRestoring?.value) {
+					entry.settleActivatedConsumer(consumerHooks);
+					return;
+				}
+				if (window.document.visibilityState !== 'visible') {
+					return;
+				}
+				if (authoritative) {
+					entry.catchUp();
+					return;
+				}
+			}
+			acknowledgeVisibleNotifications({ syncServer: true });
+		},
+		{ flush: 'post' },
+	);
+	stopEntryWatchers = stopSyncWatch;
+}
+
+const initialHandle = acquireSharedNotificationsEntry({
+	excludeTypes: props.excludeTypes,
+	deferBoot: Boolean(props.deferBoot),
+	hooks: consumerHooks,
+});
+const entryRef = shallowRef<SharedNotificationsEntry>(initialHandle.entry);
+bindEntry(initialHandle);
+
+const paginator = computed(() => entryRef.value.paginator);
+const hasAuthoritativeSync = computed(() => !props.deferBoot || entryRef.value.hasAuthoritativeSync.value);
+
+const virtualItems = computed(() => [...paginator.value.items.value]);
 const rowSeparators = computed(() => {
 	const items = virtualItems.value;
 	const list = new Array<ReturnType<typeof getSeparatorInfo>>(items.length);
@@ -226,87 +229,62 @@ const rowSeparators = computed(() => {
 	return list;
 });
 const notificationNotes = computed(() =>
-	paginator.items.value.flatMap(notification => (['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification ? [notification.note] : [])),
+	paginator.value.items.value.flatMap(notification => (['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification ? [notification.note] : [])),
 );
 provide(DI.noteViewStateCache, useNoteViewStateCache(notificationNotes));
 
-const MIN_POLLING_INTERVAL = 1000 * 10;
-const POLLING_INTERVAL =
-	prefer.s.pollingInterval === 1 ? MIN_POLLING_INTERVAL * 1.5 * 1.5 :
-	prefer.s.pollingInterval === 2 ? MIN_POLLING_INTERVAL * 1.5 :
-	prefer.s.pollingInterval === 3 ? MIN_POLLING_INTERVAL :
-	MIN_POLLING_INTERVAL;
-
 function acknowledgeVisibleNotifications(options?: { syncServer?: boolean }) {
+	const entry = entryRef.value;
 	if (!hasAuthoritativeSync.value) return;
-	if ((props.excludeTypes?.length ?? 0) > 0) return;
+	if (entry.hasTypeFilter()) return;
 	if (
-		paginator.fetching.value
-		|| paginator.fetchingNewer.value
-		|| paginator.refreshing.value
-		|| paginator.error.value
-		|| paginator.syncError.value != null
+		entry.paginator.fetching.value
+		|| entry.paginator.fetchingNewer.value
+		|| entry.paginator.refreshing.value
+		|| entry.paginator.error.value
+		|| entry.paginator.syncError.value != null
 	) {
 		return;
 	}
-	if (pendingCatchUpOnActivate || hasNotificationOverflowGap || paginator.hasPendingCatchUpGap()) {
+	if (entry.hasNotificationOverflowGap.value || entry.paginator.hasPendingCatchUpGap()) {
 		return;
 	}
 	if (!isTimelineActivelyVisible()) return;
 
 	const hadUnread = Boolean(
-		hasUnacknowledgedStreamNotification
+		entry.hasUnacknowledgedStreamNotification.value
 		|| $i?.hasUnreadNotification
 		|| ($i?.unreadNotificationsCount ?? 0) > 0,
 	);
 	const needsInitialAck = !hasInitialVisibleAck;
 
 	if (options?.syncServer && (hadUnread || needsInitialAck)) {
-		const stateKey = currentNotificationStateKey();
+		const stateKey = entry.currentStateKey();
 		if (store.s.realtimeMode) {
 			hasInitialVisibleAck = true;
-			hasUnacknowledgedStreamNotification = false;
-			lastAcknowledgedStateKey = stateKey;
+			entry.hasUnacknowledgedStreamNotification.value = false;
+			entry.lastAcknowledgedStateKey = stateKey;
 			useStream().send('readNotification');
 		} else {
-			if (markReadInFlight) return;
-			markReadInFlight = true;
+			if (entry.markReadInFlight) return;
+			entry.markReadInFlight = true;
 			void misskeyApi('notifications/mark-all-as-read', {}).then(() => {
 				hasInitialVisibleAck = true;
-				hasUnacknowledgedStreamNotification = false;
-				lastAcknowledgedStateKey = stateKey;
+				entry.hasUnacknowledgedStreamNotification.value = false;
+				entry.lastAcknowledgedStateKey = stateKey;
 			}).catch(() => {
-				hasUnacknowledgedStreamNotification = true;
+				entry.hasUnacknowledgedStreamNotification.value = true;
 			}).finally(() => {
-				markReadInFlight = false;
+				entry.markReadInFlight = false;
 			});
 		}
 	} else {
 		hasInitialVisibleAck = true;
-		hasUnacknowledgedStreamNotification = false;
+		entry.hasUnacknowledgedStreamNotification.value = false;
 	}
 
 	clearUnreadNotifications();
 }
-
-watch([paginator.fetching, paginator.refreshing, paginator.fetchingNewer, hasAuthoritativeSync], ([fetching, refreshing, fetchingNewer, authoritative]) => {
-	if (fetching || refreshing || fetchingNewer || paginator.error.value) return;
-	if (paginator.hasPendingCatchUpGap() && paginator.syncError.value == null) {
-		if (isDeactivated || pageScrollRestoring?.value) {
-			pendingCatchUpOnActivate = true;
-			return;
-		}
-		if (window.document.visibilityState !== 'visible') {
-			pendingRecoveryWhileHidden = true;
-			return;
-		}
-		if (authoritative) {
-			catchUpNotifications();
-			return;
-		}
-	}
-	acknowledgeVisibleNotifications({ syncServer: true });
-}, { flush: 'post' });
 
 watch(() => Boolean($i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?? 0) > 0), (hasUnread) => {
 	if (hasUnread) {
@@ -314,134 +292,20 @@ watch(() => Boolean($i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?
 	}
 }, { flush: 'post' });
 
-type NotificationHeadSnapshot = {
-	newestId: string | null;
-	total: number;
-};
-
-function currentNotificationStateKey(): string {
-	return `${paginator.getNewestCursorId() ?? ''}:${paginator.items.value.length + paginator.queuedAheadItemsCount.value}`;
-}
-
-function snapshotNotificationCountAndHead(): NotificationHeadSnapshot {
-	return {
-		newestId: paginator.getNewestCursorId(),
-		total: paginator.items.value.length + paginator.queuedAheadItemsCount.value,
-	};
-}
-
-function recordFetchedNewNotificationsIfChanged(before: NotificationHeadSnapshot): void {
-	const afterNewest = paginator.getNewestCursorId();
-	const afterTotal = paginator.items.value.length + paginator.queuedAheadItemsCount.value;
-	if ((afterNewest !== before.newestId || afterTotal > before.total) && currentNotificationStateKey() !== lastAcknowledgedStateKey) {
-		hasUnacknowledgedStreamNotification = true;
-	}
-}
-
-if (!store.s.realtimeMode) {
-	useInterval(async () => {
-		if (!isTimelineActivelyVisible()) return;
-		if (!hasAuthoritativeSync.value) {
-			if (!bootWaitPending && !waitingVisibleOnResize && !paginator.fetching.value && !paginator.refreshing.value) {
-				await performDeferredInitialSync();
-			}
-			return;
-		}
-		const before = snapshotNotificationCountAndHead();
-		await paginator.fetchNewer({
-			silent: paginator.syncError.value != null,
-			toQueue: () => !isActivelyAtTop(),
-		});
-		if (!paginator.error.value && paginator.syncError.value == null) {
-			recordFetchedNewNotificationsIfChanged(before);
-			acknowledgeVisibleNotifications({ syncServer: true });
-			persistWidgetSnapshot();
-		}
-	}, POLLING_INTERVAL, {
-		immediate: false,
-		afterMounted: true,
-	});
-}
-
-function isTop() {
-	if (scrollContainer == null) return true;
-	if (rootEl.value == null) return true;
-	const scrollTop = scrollContainer.scrollTop;
-	if (scrollTop <= 0) return true;
-	const tlTop = rootEl.value.offsetTop - scrollContainer.offsetTop;
-	return scrollTop <= tlTop;
-}
-
-function isActivelyAtTop(): boolean {
-	if (isDeactivated || pageScrollRestoring?.value) return false;
-	const el = rootEl.value ?? emptyEl.value;
-	if (el != null && !el.isConnected) return false;
-	return isTop();
-}
-
-function catchUpNotifications() {
-	if (isDeactivated || pageScrollRestoring?.value) {
-		pendingCatchUpOnActivate = true;
-		return;
-	}
-	if (paginator.fetching.value || paginator.refreshing.value) return;
-	if (!hasAuthoritativeSync.value) {
-		if (!bootWaitPending && !waitingVisibleOnResize) {
-			void performDeferredInitialSync();
-		}
-		return;
-	}
-	if (paginator.error.value && paginator.items.value.length === 0) {
-		void reload();
-		return;
-	}
-	if (paginator.hasEmptyCatchUpGap() || paginator.items.value.length === 0) {
-		if (!paginator.hasEmptyCatchUpGap() && paginator.queuedAheadItemsCount.value === 0) return;
-		const before = snapshotNotificationCountAndHead();
-		void paginator.softReload({ preserveLiveItems: true }).then((ok) => {
-			if (ok && !isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
-				recordFetchedNewNotificationsIfChanged(before);
-				persistWidgetSnapshot();
-				acknowledgeVisibleNotifications({ syncServer: true });
-			}
-		});
-		return;
-	}
-	const before = snapshotNotificationCountAndHead();
-	void paginator.fetchNewer({
-		catchUp: true,
-		toQueue: () => !isActivelyAtTop(),
-		trim: isActivelyAtTop(),
-	}).then(() => {
-		if (!isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
-			recordFetchedNewNotificationsIfChanged(before);
-			persistWidgetSnapshot();
-			acknowledgeVisibleNotifications({ syncServer: true });
-		}
-	});
-}
-
 function releaseQueue() {
-	paginator.releaseQueue();
-	if (hasNotificationOverflowGap && !isPausingUpdate) {
-		hasNotificationOverflowGap = false;
-		catchUpNotifications();
-	}
+	entryRef.value.releaseQueue();
 	if (rootEl.value) {
 		scrollToTop(rootEl.value);
 	}
 }
 
-let scrollContainer: HTMLElement | null = null;
-
 function onScrollContainerScroll() {
-	if (paginator.queuedAheadItemsCount.value === 0 && !hasNotificationOverflowGap) return;
-	if (isActivelyAtTop()) {
-		paginator.releaseQueue();
-		if (hasNotificationOverflowGap && !isPausingUpdate) {
-			hasNotificationOverflowGap = false;
-			catchUpNotifications();
+	const atTop = isActivelyAtTop();
+	if (atTop) {
+		if (entryRef.value.paginator.queuedAheadItemsCount.value > 0 || entryRef.value.hasNotificationOverflowGap.value) {
+			entryRef.value.releaseQueue();
 		}
+		entryRef.value.tryAutoTrim();
 	}
 }
 
@@ -453,112 +317,6 @@ watch(rootEl, (el) => {
 	}
 }, { immediate: true });
 
-const visibility = useDocumentVisibility();
-let isPausingUpdate = false;
-let hasNotificationOverflowGap = false;
-let pendingRecoveryWhileHidden = false;
-let deferredSyncPromise: Promise<void> | null = null;
-
-const pendingNotifications = createBoundedIncomingBuffer<Misskey.entities.Notification>({ maxItems: 100 });
-let notificationFrame: number | null = null;
-let notificationHiddenTimer: number | null = null;
-
-function cancelNotificationSchedule() {
-	if (notificationFrame != null) {
-		window.cancelAnimationFrame(notificationFrame);
-		notificationFrame = null;
-	}
-	if (notificationHiddenTimer != null) {
-		window.clearTimeout(notificationHiddenTimer);
-		notificationHiddenTimer = null;
-	}
-}
-
-watch(visibility, () => {
-	if (visibility.value === 'hidden') {
-		isPausingUpdate = true;
-	} else {
-		flushNotifications();
-		isPausingUpdate = false;
-		const allowHiddenRecovery = pendingRecoveryWhileHidden;
-		pendingRecoveryWhileHidden = false;
-		if (isDeactivated || pageScrollRestoring?.value) {
-			if (allowHiddenRecovery) {
-				pendingCatchUpOnActivate = true;
-			}
-			return;
-		}
-		if (isActivelyAtTop()) {
-			const hadOverflowGap = hasNotificationOverflowGap;
-			releaseQueue();
-			if ((allowHiddenRecovery || (paginator.hasPendingCatchUpGap() && paginator.syncError.value == null)) && !hadOverflowGap) {
-				catchUpNotifications();
-			}
-		} else if (((hasNotificationOverflowGap || paginator.hasPendingCatchUpGap()) && paginator.syncError.value == null) || allowHiddenRecovery) {
-			hasNotificationOverflowGap = false;
-			catchUpNotifications();
-		}
-		acknowledgeVisibleNotifications({ syncServer: true });
-	}
-}, { flush: 'post' });
-
-function flushNotifications() {
-	cancelNotificationSchedule();
-	if (pendingNotifications.size === 0) return;
-	const preFlushCursor = paginator.getNewestCursorId();
-	const { items: batch, overflowed } = pendingNotifications.flush();
-	if (overflowed) {
-		paginator.markCatchUpGap(preFlushCursor);
-		hasNotificationOverflowGap = true;
-	}
-	if (isActivelyAtTop() && !isPausingUpdate) {
-		paginator.unshiftItems(batch.length === 1 ? batch : [...batch].reverse());
-		persistWidgetSnapshot();
-		if (hasNotificationOverflowGap) {
-			hasNotificationOverflowGap = false;
-			catchUpNotifications();
-		}
-	} else {
-		if (paginator.queuedAheadItemsCount.value + batch.length > 100) {
-			paginator.markCatchUpGap(preFlushCursor);
-			hasNotificationOverflowGap = true;
-		}
-		for (let i = 0; i < batch.length; i++) {
-			paginator.enqueue(batch[i]);
-		}
-	}
-}
-
-function scheduleNotificationFlush() {
-	if (notificationFrame != null || notificationHiddenTimer != null) return;
-	if (window.document.visibilityState === 'hidden') {
-		notificationHiddenTimer = window.setTimeout(flushNotifications, 120);
-	} else {
-		notificationFrame = window.requestAnimationFrame(flushNotifications);
-	}
-}
-
-function onNotification(notification: Misskey.entities.Notification) {
-	if ('note' in notification && isDirectMessageNote(notification.note)) return;
-	const hasTypeFilter = (props.excludeTypes?.length ?? 0) > 0;
-	const isMuted = hasTypeFilter ? props.excludeTypes!.includes(notification.type as typeof notificationTypes[number]) : false;
-	if (!hasTypeFilter && !isMuted) {
-		hasUnacknowledgedStreamNotification = true;
-		acknowledgeVisibleNotifications({ syncServer: true });
-	}
-
-	if (!isMuted) {
-		pendingNotifications.push(notification);
-		scheduleNotificationFlush();
-	}
-}
-
-function onWindowResize() {
-	if (hasUnacknowledgedStreamNotification || $i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?? 0) > 0) {
-		acknowledgeVisibleNotifications({ syncServer: true });
-	}
-}
-
 function clearResizeVisibilityWait() {
 	if (waitingVisibleOnResize) {
 		waitingVisibleOnResize = false;
@@ -566,30 +324,18 @@ function clearResizeVisibilityWait() {
 	}
 }
 
+function onWindowResize() {
+	if (props.autoTrim && !isElementChainVisible(resolveOuterElement())) {
+		entryRef.value.tryAutoTrim();
+	}
+	const entry = entryRef.value;
+	if (entry.hasUnacknowledgedStreamNotification.value || $i?.hasUnreadNotification || ($i?.unreadNotificationsCount ?? 0) > 0) {
+		acknowledgeVisibleNotifications({ syncServer: true });
+	}
+}
+
 function refreshNotifications() {
-	if (!hasAuthoritativeSync.value) {
-		return performDeferredInitialSync({ silent: false });
-	}
-	if (paginator.items.value.length > 0 && !paginator.error.value) {
-		const syncScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
-		activeSnapshotScope = syncScope;
-		const before = snapshotNotificationCountAndHead();
-		return paginator.softReload({
-			preserveLiveItems: true,
-			onAuthError: () => {
-				if (syncScope) {
-					void purgeAccountTimelineSnapshots(host, syncScope.accountId);
-				}
-			},
-		}).then((ok) => {
-			if (ok && !isUnmounted && !paginator.error.value) {
-				recordFetchedNewNotificationsIfChanged(before);
-				persistWidgetSnapshot();
-				acknowledgeVisibleNotifications({ syncServer: true });
-			}
-		});
-	}
-	return reload();
+	return entryRef.value.refresh();
 }
 
 function retryNotificationsSync() {
@@ -601,68 +347,14 @@ function reload() {
 	detachBootSettled = null;
 	bootWaitPending = false;
 	clearResizeVisibilityWait();
-	const reqScope = props.deferBoot && $i != null
-		? captureTimelineSnapshotScope(host, $i.id)
-		: null;
-	activeSnapshotScope = reqScope;
-	const before = snapshotNotificationCountAndHead();
-	return paginator.reload().then(() => {
-		if (isUnmounted || paginator.error.value) return;
-		if (props.deferBoot && (!reqScope || reqScope !== activeSnapshotScope || !isTimelineSnapshotScopeCurrent(reqScope, isSigningOut))) return;
-		recordFetchedNewNotificationsIfChanged(before);
-		hasAuthoritativeSync.value = true;
-		persistWidgetSnapshot();
-		acknowledgeVisibleNotifications({ syncServer: true });
-	});
-}
-
-function performDeferredInitialSync(options?: { silent?: boolean }): Promise<void> {
-	if (isUnmounted || isDeactivated) return Promise.resolve();
-	if (deferredSyncPromise != null) return deferredSyncPromise;
-	const silent = options?.silent ?? true;
-	const run = (async () => {
-		const syncScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
-		activeSnapshotScope = syncScope;
-		const before = snapshotNotificationCountAndHead();
-		if (paginator.items.value.length > 0) {
-			const ok = await paginator.softReload({
-				silent,
-				preserveLiveItems: true,
-				onAuthError: () => {
-					if (syncScope) {
-						void purgeAccountTimelineSnapshots(host, syncScope.accountId);
-					}
-				},
-			});
-			if (ok && !isUnmounted && !isDeactivated && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
-				recordFetchedNewNotificationsIfChanged(before);
-				hasAuthoritativeSync.value = true;
-				persistWidgetSnapshot();
-				acknowledgeVisibleNotifications({ syncServer: true });
-			}
-			return;
-		}
-		await paginator.init({ silent, preserveLiveItems: true });
-		if (!isUnmounted && !isDeactivated && !paginator.error.value && syncScope != null && syncScope === activeSnapshotScope && isTimelineSnapshotScopeCurrent(syncScope, isSigningOut)) {
-			recordFetchedNewNotificationsIfChanged(before);
-			hasAuthoritativeSync.value = true;
-			persistWidgetSnapshot();
-			acknowledgeVisibleNotifications({ syncServer: true });
-		}
-	})().finally(() => {
-		if (deferredSyncPromise === run) {
-			deferredSyncPromise = null;
-		}
-	});
-	deferredSyncPromise = run;
-	return run;
+	return entryRef.value.reload();
 }
 
 function onResizeCheckDeferredBoot() {
 	if (!waitingVisibleOnResize || isUnmounted || isDeactivated) return;
 	if (!isElementChainVisible(resolveOuterElement())) return;
 	clearResizeVisibilityWait();
-	void performDeferredInitialSync();
+	void entryRef.value.performDeferredInitialSync();
 }
 
 function runDeferredInitialSync() {
@@ -670,7 +362,7 @@ function runDeferredInitialSync() {
 	detachBootSettled = null;
 	if (isUnmounted || isDeactivated) return;
 	if (isElementChainVisible(resolveOuterElement())) {
-		void performDeferredInitialSync();
+		void entryRef.value.performDeferredInitialSync();
 		return;
 	}
 	if (!waitingVisibleOnResize) {
@@ -679,196 +371,72 @@ function runDeferredInitialSync() {
 	}
 }
 
-let connection: Misskey.IChannelConnection<Misskey.Channels['main']> | null = null;
-let detachStreamRecovery: (() => void) | null = null;
+let lastExcludeTypesKey = normalizeNotificationExcludeTypesKey(props.excludeTypes);
+
+function reacquireIfFilterChanged(): void {
+	const nextKey = normalizeNotificationExcludeTypesKey(props.excludeTypes);
+	if (nextKey === lastExcludeTypesKey) return;
+	lastExcludeTypesKey = nextKey;
+	detachBootSettled?.();
+	detachBootSettled = null;
+	bootWaitPending = false;
+	clearResizeVisibilityWait();
+	const prevHandle = sharedHandle;
+	const nextHandle = acquireSharedNotificationsEntry({
+		excludeTypes: props.excludeTypes,
+		deferBoot: Boolean(props.deferBoot),
+		hooks: consumerHooks,
+	});
+	bindEntry(nextHandle);
+	prevHandle?.release();
+	hasInitialVisibleAck = Boolean(props.deferBoot);
+	if (!nextHandle.entry.hasAuthoritativeSync.value) {
+		if (props.deferBoot) {
+			if (isElementChainVisible(resolveOuterElement())) {
+				void nextHandle.entry.performDeferredInitialSync();
+			} else if (!waitingVisibleOnResize) {
+				waitingVisibleOnResize = true;
+				window.addEventListener('resize', onResizeCheckDeferredBoot, { passive: true });
+			}
+		} else {
+			void nextHandle.entry.performDeferredInitialSync({ silent: false, forceImmediate: true });
+		}
+	} else {
+		void nextTick(() => {
+			acknowledgeVisibleNotifications({ syncServer: true });
+		});
+	}
+}
+
+watch(() => normalizeNotificationExcludeTypesKey(props.excludeTypes), () => {
+	reacquireIfFilterChanged();
+});
 
 onMounted(() => {
 	isDeactivated = false;
 	isUnmounted = false;
 	window.addEventListener('resize', onWindowResize, { passive: true });
 	if (props.deferBoot) {
-		detachSnapshotPurge = registerTimelineSnapshotPurgeListener((accountScope) => {
-			if (isUnmounted) return;
-			const currentScope = activeSnapshotScope;
-			if (accountScope != null && currentScope != null && accountScope !== currentScope.accountScope) return;
-			cancelNotificationSchedule();
-			pendingNotifications.clear();
-			hasNotificationOverflowGap = false;
-			lastAcknowledgedStateKey = null;
-			hasAuthoritativeSync.value = false;
-			paginator.clear?.();
-			activeSnapshotScope = $i != null ? captureTimelineSnapshotScope(host, $i.id) : null;
-			if (!bootWaitPending && !waitingVisibleOnResize && !isDeactivated) {
-				void reload();
-			}
-		});
-		bootWaitPending = true;
-		detachBootSettled = onFrontendBootSettled(runDeferredInitialSync);
-	} else {
-		paginator.init();
-	}
-
-	if (paginator.computedParams) {
-		let lastParams = cloneJsonLike(paginator.computedParams.value as JsonLike);
-		watch(paginator.computedParams, (next) => {
-			const nextJson = next as JsonLike;
-			if (deepEqual(nextJson, lastParams)) return;
-			lastParams = cloneJsonLike(nextJson);
-			reload();
-		}, { immediate: false, deep: true });
-	}
-
-	if (store.s.realtimeMode) {
-		const stream = useStream();
-		connection = stream.useChannel('main');
-		connection.on('notification', onNotification);
-		connection.on('notificationFlushed', reload);
-
-		let wasDisconnected = false;
-		let disconnectCursor: string | null = null;
-		let hiddenAt = 0;
-		let hiddenCursor: string | null = null;
-		const onDisconnected = () => {
-			if (!wasDisconnected) {
-				disconnectCursor = paginator.getNewestCursorId();
-			}
-			wasDisconnected = true;
-		};
-		const onConnected = () => {
-			if (!wasDisconnected) return;
-			wasDisconnected = false;
-			const gapCursor = disconnectCursor;
-			disconnectCursor = null;
-			paginator.markCatchUpGap(gapCursor);
-			if (isDeactivated) {
-				pendingCatchUpOnActivate = true;
-				return;
-			}
-			if (window.document.visibilityState !== 'visible') {
-				pendingRecoveryWhileHidden = true;
-				return;
-			}
-			pendingRecoveryWhileHidden = false;
-			catchUpNotifications();
-		};
-		const onVisibilityChange = () => {
-			if (window.document.visibilityState === 'hidden') {
-				hiddenAt = Date.now();
-				hiddenCursor = paginator.getNewestCursorId();
-			} else if (!pendingRecoveryWhileHidden && hiddenAt > 0 && Date.now() - hiddenAt >= 30_000 && paginator.syncError.value == null) {
-				hiddenAt = 0;
-				const gapCursor = hiddenCursor;
-				hiddenCursor = null;
-				paginator.markCatchUpGap(gapCursor);
-				if (isDeactivated) {
-					pendingCatchUpOnActivate = true;
-					return;
-				}
-				hasNotificationOverflowGap = false;
-				catchUpNotifications();
-			} else {
-				hiddenAt = 0;
-				hiddenCursor = null;
-			}
-		};
-		const onOnline = () => {
-			if (paginator.syncError.value == null) return;
-			if (isDeactivated) {
-				pendingOnlineRetryOnActivate = true;
-				pendingCatchUpOnActivate = true;
-				return;
-			}
-			if (window.document.visibilityState !== 'visible') {
-				pendingRecoveryWhileHidden = true;
-				return;
-			}
-			pendingRecoveryWhileHidden = false;
-			catchUpNotifications();
-		};
-		if (typeof stream.on === 'function') {
-			stream.on('_disconnected_', onDisconnected);
-			stream.on('_connected_', onConnected);
+		if (!entryRef.value.hasAuthoritativeSync.value) {
+			bootWaitPending = true;
+			detachBootSettled = onFrontendBootSettled(runDeferredInitialSync);
+		} else {
+			void nextTick(() => {
+				acknowledgeVisibleNotifications({ syncServer: true });
+			});
 		}
-		window.document.addEventListener('visibilitychange', onVisibilityChange);
-		window.addEventListener('online', onOnline);
-		detachStreamRecovery = () => {
-			if (typeof stream.off === 'function') {
-				stream.off('_disconnected_', onDisconnected);
-				stream.off('_connected_', onConnected);
-			}
-			window.document.removeEventListener('visibilitychange', onVisibilityChange);
-			window.removeEventListener('online', onOnline);
-		};
+	} else if (!entryRef.value.hasAuthoritativeSync.value) {
+		void entryRef.value.performDeferredInitialSync({ silent: false, forceImmediate: true });
 	} else {
-		const onOnline = () => {
-			if (paginator.syncError.value == null) return;
-			if (isDeactivated) {
-				pendingOnlineRetryOnActivate = true;
-				pendingCatchUpOnActivate = true;
-				return;
-			}
-			if (window.document.visibilityState !== 'visible') {
-				pendingRecoveryWhileHidden = true;
-				return;
-			}
-			pendingRecoveryWhileHidden = false;
-			catchUpNotifications();
-		};
-		window.addEventListener('online', onOnline);
-		detachStreamRecovery = () => {
-			window.removeEventListener('online', onOnline);
-		};
+		void nextTick(() => {
+			acknowledgeVisibleNotifications({ syncServer: true });
+		});
 	}
 });
 
 function settleActivatedNotifications() {
 	if (isDeactivated || isUnmounted || pageScrollRestoring?.value) return;
-	if (isActivelyAtTop() && paginator.queuedAheadItemsCount.value > 0) {
-		paginator.releaseQueue();
-	}
-	const needsSync = Boolean(
-		pendingCatchUpOnActivate
-		|| hasNotificationOverflowGap
-		|| paginator.hasPendingCatchUpGap()
-		|| hasUnacknowledgedStreamNotification
-		|| $i?.hasUnreadNotification
-		|| ($i?.unreadNotificationsCount ?? 0) > 0,
-	);
-	const allowSync = pendingOnlineRetryOnActivate || paginator.syncError.value == null;
-	if (needsSync && !paginator.fetching.value && !paginator.refreshing.value && allowSync) {
-		pendingOnlineRetryOnActivate = false;
-		pendingCatchUpOnActivate = false;
-		hasNotificationOverflowGap = false;
-		if (!hasAuthoritativeSync.value) {
-			if (!bootWaitPending && !waitingVisibleOnResize) {
-				void performDeferredInitialSync();
-			}
-		} else if (!paginator.hasEmptyCatchUpGap() && paginator.items.value.length > 0) {
-			const before = snapshotNotificationCountAndHead();
-			void paginator.fetchNewer({
-				catchUp: true,
-				toQueue: () => !isActivelyAtTop(),
-				trim: isActivelyAtTop(),
-			}).then(() => {
-				if (!isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
-					recordFetchedNewNotificationsIfChanged(before);
-					persistWidgetSnapshot();
-					acknowledgeVisibleNotifications({ syncServer: true });
-				}
-			});
-		} else if (paginator.hasEmptyCatchUpGap()) {
-			const before = snapshotNotificationCountAndHead();
-			void paginator.softReload({ preserveLiveItems: true }).then((ok) => {
-				if (ok && !isUnmounted && !paginator.error.value && paginator.syncError.value == null) {
-					recordFetchedNewNotificationsIfChanged(before);
-					persistWidgetSnapshot();
-					acknowledgeVisibleNotifications({ syncServer: true });
-				}
-			});
-		} else {
-			void reload();
-		}
-	}
+	entryRef.value.settleActivatedConsumer(consumerHooks);
 	void nextTick(() => {
 		acknowledgeVisibleNotifications({ syncServer: true });
 	});
@@ -888,25 +456,28 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
+	if (scrollContainer != null && rootEl.value != null) {
+		lastKnownAtTop = isTop();
+	}
 	isDeactivated = true;
+	if (props.autoTrim || lastKnownAtTop) {
+		entryRef.value.tryAutoTrim();
+	}
 });
 
 onUnmounted(() => {
 	isUnmounted = true;
 	detachBootSettled?.();
 	detachBootSettled = null;
-	detachSnapshotPurge?.();
-	detachSnapshotPurge = null;
 	clearResizeVisibilityWait();
 	window.removeEventListener('resize', onWindowResize);
-	detachStreamRecovery?.();
-	detachStreamRecovery = null;
-	if (connection) connection.dispose();
-	cancelNotificationSchedule();
-	pendingNotifications.clear();
+	stopEntryWatchers?.();
+	stopEntryWatchers = null;
 	if (scrollContainer != null) {
 		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
 	}
+	sharedHandle?.release();
+	sharedHandle = null;
 });
 
 defineExpose({

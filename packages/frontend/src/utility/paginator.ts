@@ -1397,7 +1397,8 @@ export class Paginator<
 	}
 
 	private trimInternal(trigger = true, maxItems = MAX_ITEMS): boolean {
-		const targetMax = Math.max(MAX_ITEMS, Math.floor(maxItems));
+		const minFloor = Math.min(this.limit, MAX_ITEMS);
+		const targetMax = Math.max(minFloor, Math.floor(maxItems));
 		const len = this.items.value.length;
 		if (len >= targetMax && !this.noPaging) this.canFetchOlder.value = true;
 		if (len <= targetMax) {
