@@ -18,6 +18,28 @@ class SwLang {
 	});
 
 	private initializingLang: string | null = null;
+	private resolvedLocale: { lang: string; i18n: I18n<SwLocale> } | null = null;
+
+	public async readCachedLocale(): Promise<I18n<SwLocale> | null> {
+		try {
+			const lang = await this.lang;
+			if (this.resolvedLocale?.lang === lang) {
+				return this.resolvedLocale.i18n;
+			}
+			if (_DEV_) return null;
+			const fullUrl = `/assets/locales/${lang}.${_VERSION_}.json`;
+			const compactUrl = `/assets/locales/${lang}.sw.${_VERSION_}.json`;
+			const cached = await caches.match(fullUrl) ?? await caches.match(compactUrl);
+			if (!cached) return null;
+			const locale = await cached.json();
+			if (!locale || !locale._notification || !locale._offlineScreen) return null;
+			const resolved = new I18n<SwLocale>(locale);
+			this.resolvedLocale = { lang, i18n: resolved };
+			return resolved;
+		} catch {
+			return null;
+		}
+	}
 
 	public setLang(newLang: string, preferFull = false): Promise<I18n<SwLocale>> {
 		if (this.initializingLang === newLang && this.i18n) return this.i18n;
@@ -49,7 +71,12 @@ class SwLang {
 		const compactUrl = `/assets/locales/${lang}.sw.${_VERSION_}.json`;
 		if (!_DEV_) {
 			const cached = await caches.match(fullUrl) ?? await caches.match(compactUrl);
-			if (cached) return new I18n<SwLocale>(await cached.json());
+			if (cached) {
+				const locale = await cached.json();
+				const resolved = new I18n<SwLocale>(locale);
+				this.resolvedLocale = { lang, i18n: resolved };
+				return resolved;
+			}
 		}
 
 		const controller = new AbortController();
@@ -57,18 +84,18 @@ class SwLang {
 		try {
 			if (!preferFull && !_DEV_) {
 				try {
-					return await this.loadLocale(compactUrl, controller.signal);
+					return await this.loadLocale(lang, compactUrl, controller.signal);
 				} catch (err) {
 					if (controller.signal.aborted) throw err;
 				}
 			}
-			return await this.loadLocale(fullUrl, controller.signal);
+			return await this.loadLocale(lang, fullUrl, controller.signal);
 		} finally {
 			globalThis.clearTimeout(timeout);
 		}
 	}
 
-	private async loadLocale(url: string, signal: AbortSignal): Promise<I18n<SwLocale>> {
+	private async loadLocale(lang: string, url: string, signal: AbortSignal): Promise<I18n<SwLocale>> {
 		const response = await fetch(url, { signal });
 		if (!response.ok) throw new Error('locale fetching error');
 		const copy = response.clone();
@@ -77,7 +104,9 @@ class SwLang {
 		await caches.open(this.cacheName)
 			.then(cache => cache.put(url, copy))
 			.catch(() => {});
-		return new I18n<SwLocale>(locale);
+		const resolved = new I18n<SwLocale>(locale);
+		this.resolvedLocale = { lang, i18n: resolved };
+		return resolved;
 	}
 }
 

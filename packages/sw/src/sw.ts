@@ -30,7 +30,6 @@ import {
 	hasPerRequestDynamicPreservedHeaders,
 	injectSwShellHitMarker,
 	isCleanRootNavigation,
-	isEligibleForAppShellFallback,
 	mergePreservedAppShellHeaders,
 	pickPreservedAppShellHeaders,
 	shouldValidateViaBootShellEndpoint,
@@ -85,6 +84,16 @@ function clearAllSwBootPrefetchSlots(): void {
 		controller.abort('sw-boot-prefetch-cleared');
 	}
 	activeSwBootPrefetchControllers.clear();
+}
+
+function abortSwBootPrefetchForClient(clientId: string): void {
+	if (!clientId) return;
+	for (let i = swBootPrefetchSlots.length - 1; i >= 0; i--) {
+		if (swBootPrefetchSlots[i]!.resultingClientId === clientId) {
+			const slot = swBootPrefetchSlots.splice(i, 1)[0]!;
+			slot.controller.abort('sw-boot-prefetch-nav-failed');
+		}
+	}
 }
 
 function startSwParallelBootTimelinePrefetch(pathname: string, resultingClientId: string): Promise<void> {
@@ -538,14 +547,14 @@ async function fetchDirectNavigation(
 
 async function respondToNavigation(
 	request: Request,
-	options?: { bypassCache?: boolean; registerWaitUntil?: (promise: Promise<unknown>) => void },
+	options?: { bypassCache?: boolean; registerWaitUntil?: (promise: Promise<unknown>) => void; resultingClientId?: string },
 ): Promise<Response> {
 	const url = new URL(request.url);
 	if (options?.bypassCache) {
 		await evictCachedAppShells();
-		const { response } = await fetchDirectNavigation(request);
-		if (response) return response;
-		const html = await offlineContentHTML();
+		const { response, sawTransientFailure } = await fetchDirectNavigation(request);
+		if (response && !sawTransientFailure) return response;
+		const html = await offlineContentHTML({ cacheOnly: true });
 		return new Response(html, {
 			status: 200,
 			headers: {
@@ -695,9 +704,11 @@ async function respondToNavigation(
 										await delayMs(NAVIGATION_RETRY_DELAY_MS);
 										continue;
 									}
-									finishWithSuffix(activeCachedSplit.suffix);
+									abortSwBootPrefetchForClient(options?.resultingClientId ?? '');
+									finishWithSuffix(await buildStreamedOfflineSuffix());
 									return;
 								}
+								abortSwBootPrefetchForClient(options?.resultingClientId ?? '');
 								finishWithSuffix(buildSwBypassReloadSuffix());
 								return;
 							} catch (error) {
@@ -710,18 +721,21 @@ async function respondToNavigation(
 									continue;
 								}
 								if (_DEV_) {
-									console.warn('streaming boot shell fetch failed; falling back to cached suffix', error);
+									console.warn('streaming boot shell fetch failed; rendering inline offline screen', error);
 								}
-								finishWithSuffix(activeCachedSplit.suffix);
+								abortSwBootPrefetchForClient(options?.resultingClientId ?? '');
+								finishWithSuffix(await buildStreamedOfflineSuffix());
 								return;
 							}
 						}
-						finishWithSuffix(activeCachedSplit.suffix);
+						abortSwBootPrefetchForClient(options?.resultingClientId ?? '');
+						finishWithSuffix(await buildStreamedOfflineSuffix());
 					})();
 					scheduleWaitUntil(pumpPromise, options?.registerWaitUntil);
 				},
 				cancel() {
 					streamAbort.abort('sw-nav-stream-cancelled');
+					abortSwBootPrefetchForClient(options?.resultingClientId ?? '');
 				},
 			});
 			return new Response(stream, {
@@ -808,21 +822,12 @@ async function respondToNavigation(
 		sawTransientFailure = direct.sawTransientFailure;
 	}
 
-	if (sawTransientFailure && isEligibleForAppShellFallback(url)) {
-		const fallbackShell = cachedShell ?? await readCachedBootShell();
-		if (fallbackShell) {
-			return new Response(injectSwShellHitMarker(fallbackShell.html), {
-				status: 200,
-				headers: fallbackShell.preservedHeaders,
-			});
-		}
-	}
-
 	if (lastServerResponse && !sawTransientFailure) {
 		return lastServerResponse;
 	}
 
-	const html = await offlineContentHTML();
+	abortSwBootPrefetchForClient(options?.resultingClientId ?? '');
+	const html = await offlineContentHTML({ cacheOnly: sawTransientFailure });
 	return new Response(html, {
 		status: 200,
 		headers: {
@@ -832,16 +837,27 @@ async function respondToNavigation(
 	});
 }
 
-async function offlineContentHTML() {
+const OFFLINE_CONTAINER_CSS = '#mk-sw-offline{background-color:#0c1210;color:#dee7e4;font-family:Hiragino Maru Gothic Pro,BIZ UDGothic,Roboto,HelveticaNeue,Arial,sans-serif;line-height:1.35;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;width:100%;margin:0;padding:24px;box-sizing:border-box}#mk-sw-offline .icon{max-width:120px;width:100%;height:auto;margin-bottom:20px}#mk-sw-offline .message{text-align:center;font-size:20px;font-weight:700;margin-bottom:20px}#mk-sw-offline .version{text-align:center;font-size:90%;margin-bottom:20px}#mk-sw-offline button{padding:7px 14px;min-width:100px;font-weight:700;font-family:Hiragino Maru Gothic Pro,BIZ UDGothic,Roboto,HelveticaNeue,Arial,sans-serif;line-height:1.35;border-radius:99rem;background-color:#b4e900;color:#192320;border:none;cursor:pointer;-webkit-tap-highlight-color:transparent}#mk-sw-offline button:hover{background-color:#c6ff03}';
+
+function buildOfflineContainerHtml(messages: { header: string; reload: string }): string {
+	return `<div id="mk-sw-offline"><svg class="icon" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M0 0h24v24H0z" fill="none" stroke="none"/><path d="M9.58 5.548c.24 -.11 .492 -.207 .752 -.286c1.88 -.572 3.956 -.193 5.444 1c1.488 1.19 2.162 3.007 1.77 4.769h.99c1.913 0 3.464 1.56 3.464 3.486c0 .957 -.383 1.824 -1.003 2.454m-2.997 1.033h-11.343c-2.572 -.004 -4.657 -2.011 -4.657 -4.487c0 -2.475 2.085 -4.482 4.657 -4.482c.13 -.582 .37 -1.128 .7 -1.62"/><path d="M3 3l18 18"/></svg><div class="message">${messages.header}</div><div class="version">v${_VERSION_}</div><button type="button" id="mk-sw-offline-reload">${messages.reload}</button></div>`;
+}
+
+async function resolveOfflineScreenMessages(options?: { cacheOnly?: boolean }) {
 	let i18n: Partial<I18n<SwLocale>> = {};
 	let activeLang = 'en';
 	try {
 		activeLang = (await swLang.lang) || 'en';
-		const localeDeadline = delayMs(OFFLINE_LOCALE_DEADLINE_MS).then(() => null);
-		const resolved = await Promise.race([
-			swLang.i18n ?? swLang.fetchLocale(),
-			localeDeadline,
-		]);
+		let resolved: I18n<SwLocale> | null;
+		if (options?.cacheOnly === true) {
+			resolved = await swLang.readCachedLocale();
+		} else {
+			const localeDeadline = delayMs(OFFLINE_LOCALE_DEADLINE_MS).then(() => null);
+			resolved = await Promise.race([
+				swLang.i18n ?? swLang.fetchLocale(),
+				localeDeadline,
+			]);
+		}
 		if (resolved) {
 			i18n = resolved;
 		}
@@ -849,13 +865,28 @@ async function offlineContentHTML() {
 		i18n = {};
 	}
 
-	const messages = {
-		title: escapeHtmlText(i18n.ts?._offlineScreen.title ?? 'Offline - Could not connect to server'),
-		header: escapeHtmlText(i18n.ts?._offlineScreen.header ?? 'Could not connect to server'),
-		reload: escapeHtmlText(i18n.ts?.reload ?? 'Reload'),
+	const rawTitle = i18n.ts?._offlineScreen.title ?? 'Offline - Could not connect to server';
+	const rawHeader = i18n.ts?._offlineScreen.header ?? 'Could not connect to server';
+	const rawReload = i18n.ts?.reload ?? 'Reload';
+	return {
+		activeLang,
+		rawTitle,
+		title: escapeHtmlText(rawTitle),
+		header: escapeHtmlText(rawHeader),
+		reload: escapeHtmlText(rawReload),
 	};
+}
 
-	return `<!DOCTYPE html><html lang="${escapeHtmlText(activeLang)}"><head><meta charset="UTF-8"><meta content="width=device-width,initial-scale=1"name="viewport"><title>${messages.title}</title><style>body{background-color:#0c1210;color:#dee7e4;font-family:Hiragino Maru Gothic Pro,BIZ UDGothic,Roboto,HelveticaNeue,Arial,sans-serif;line-height:1.35;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box}.icon{max-width:120px;width:100%;height:auto;margin-bottom:20px;}.message{text-align:center;font-size:20px;font-weight:700;margin-bottom:20px}.version{text-align:center;font-size:90%;margin-bottom:20px}button{padding:7px 14px;min-width:100px;font-weight:700;font-family:Hiragino Maru Gothic Pro,BIZ UDGothic,Roboto,HelveticaNeue,Arial,sans-serif;line-height:1.35;border-radius:99rem;background-color:#b4e900;color:#192320;border:none;cursor:pointer;-webkit-tap-highlight-color:transparent}button:hover{background-color:#c6ff03}</style></head><body><svg class="icon"fill="none"height="24"stroke="currentColor"stroke-linecap="round"stroke-linejoin="round"stroke-width="2"viewBox="0 0 24 24"width="24"xmlns="http://www.w3.org/2000/svg"><path d="M0 0h24v24H0z"fill="none"stroke="none"/><path d="M9.58 5.548c.24 -.11 .492 -.207 .752 -.286c1.88 -.572 3.956 -.193 5.444 1c1.488 1.19 2.162 3.007 1.77 4.769h.99c1.913 0 3.464 1.56 3.464 3.486c0 .957 -.383 1.824 -1.003 2.454m-2.997 1.033h-11.343c-2.572 -.004 -4.657 -2.011 -4.657 -4.487c0 -2.475 2.085 -4.482 4.657 -4.482c.13 -.582 .37 -1.128 .7 -1.62"/><path d="M3 3l18 18"/></svg><div class="message">${messages.header}</div><div class="version">v${_VERSION_}</div><button onclick="reloadPage()">${messages.reload}</button><script>function reloadPage(){location.reload(!0)}</script></body></html>`;
+async function offlineContentHTML(options?: { cacheOnly?: boolean }) {
+	const messages = await resolveOfflineScreenMessages(options);
+	return `<!DOCTYPE html><html lang="${escapeHtmlText(messages.activeLang)}"><head><meta charset="UTF-8"><meta content="width=device-width,initial-scale=1" name="viewport"><title>${messages.title}</title><style>html,body{background-color:#0c1210;color:#dee7e4;color-scheme:dark;margin:0;padding:0;min-height:100vh}${OFFLINE_CONTAINER_CSS}</style></head><body>${buildOfflineContainerHtml(messages)}<script>document.getElementById("mk-sw-offline-reload")?.addEventListener("click",function(){window.location.reload()});</script></body></html>`;
+}
+
+async function buildStreamedOfflineSuffix(): Promise<string> {
+	const messages = await resolveOfflineScreenMessages({ cacheOnly: true });
+	const safeTitleJson = JSON.stringify(messages.rawTitle).replaceAll('<', '\\u003c');
+	const safeLangJson = JSON.stringify(messages.activeLang).replaceAll('<', '\\u003c');
+	return `<style id="mk-sw-offline-style">#splash,noscript{display:none!important}html,body{background-color:#0c1210!important;color:#dee7e4!important;color-scheme:dark!important;margin:0;padding:0;min-height:100vh}${OFFLINE_CONTAINER_CSS}</style>${buildOfflineContainerHtml(messages)}<script>(function(){try{document.getElementById("splash")?.remove();document.querySelector("style[data-misskey-custom-css]")?.remove();document.title=${safeTitleJson};document.documentElement.lang=${safeLangJson};document.documentElement.style.setProperty("color-scheme","dark");var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#0c1210");}catch(e){}document.getElementById("mk-sw-offline-reload")?.addEventListener("click",function(){window.location.reload()});})();</script></body></html>`;
 }
 
 globalThis.addEventListener('install', (ev) => {
@@ -917,15 +948,16 @@ globalThis.addEventListener('fetch', ev => {
 		const registerWaitUntil = (promise: Promise<unknown>) => {
 			ev.waitUntil(promise);
 		};
+		const resultingClientId = ev.resultingClientId || '';
 		if (url.searchParams.has(SW_BYPASS_SEARCH_PARAM)) {
 			clearAllSwBootPrefetchSlots();
-			ev.respondWith(respondToNavigation(ev.request, { bypassCache: true, registerWaitUntil }));
+			ev.respondWith(respondToNavigation(ev.request, { bypassCache: true, registerWaitUntil, resultingClientId }));
 			return;
 		}
 		if (!_DEV_ && isCleanRootNavigation(url)) {
-			ev.waitUntil(startSwParallelBootTimelinePrefetch(url.pathname, ev.resultingClientId || ''));
+			ev.waitUntil(startSwParallelBootTimelinePrefetch(url.pathname, resultingClientId));
 		}
-		ev.respondWith(respondToNavigation(ev.request, { registerWaitUntil }));
+		ev.respondWith(respondToNavigation(ev.request, { registerWaitUntil, resultingClientId }));
 		return;
 	}
 

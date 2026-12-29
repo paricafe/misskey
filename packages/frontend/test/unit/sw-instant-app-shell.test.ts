@@ -535,12 +535,19 @@ describe('SW network-first boot shell helpers', () => {
 		let outageResp!: Promise<Response>;
 		listeners.get('fetch')?.({
 			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: 'win-outage',
 			respondWith: (p: Promise<Response>) => { outageResp = p; },
 			waitUntil: () => {},
 		});
 		const outageHtml = await (await outageResp).text();
-		expect(outageHtml).toContain("const VERSION = '2026.2.0'");
 		expect(outageHtml).toContain(SW_SHELL_HIT_META_TAG);
+		expect(outageHtml).toContain('id="mk-sw-offline"');
+		expect(outageHtml).toContain('id="mk-sw-offline-style"');
+		expect(outageHtml).toContain('id="mk-sw-offline-reload"');
+		expect(outageHtml).not.toContain('const VERSION =');
+		expect(outageHtml).not.toContain('CLIENT_ENTRY');
+		expect(outageHtml).not.toContain('onclick=');
+		expect(getBucket(BOOT_SHELL_CACHE_NAME).has(BOOT_SHELL_CACHE_KEY)).toBe(true);
 
 		const bypassWaits: Promise<unknown>[] = [];
 		fakeFetch.mockResolvedValueOnce(new Response('<html>bypass</html>', {
@@ -555,6 +562,24 @@ describe('SW network-first boot shell helpers', () => {
 		});
 		expect(await (await bypassResp).text()).toBe('<html>bypass</html>');
 		expect(cacheBuckets.has(BOOT_SHELL_CACHE_NAME)).toBe(false);
+
+		fakeFetch.mockResolvedValueOnce(new Response('<html>cf-502</html>', {
+			status: 502,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		fakeFetch.mockResolvedValueOnce(new Response('<html>cf-502</html>', {
+			status: 502,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		let bypass502Resp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/?__mk_sw_bypass=1`),
+			respondWith: (p: Promise<Response>) => { bypass502Resp = p; },
+			waitUntil: () => {},
+		});
+		const bypass502Html = await (await bypass502Resp).text();
+		expect(bypass502Html).toContain('id="mk-sw-offline"');
+		expect(bypass502Html).not.toContain('cf-502');
 
 		fakeFetch.mockResolvedValueOnce(new Response('{"hello":"v2"}', {
 			status: 200,
@@ -963,7 +988,11 @@ describe('SW network-first boot shell helpers', () => {
 		const offlineHtml = await (await offlineResp).text();
 		await Promise.all(offlineWaits);
 		expect(offlineHtml).toContain(SW_SHELL_HIT_META_TAG);
-		expect(offlineHtml).toContain("const VERSION = '2026.2.0'");
+		expect(offlineHtml).toContain('id="mk-sw-offline"');
+		expect(offlineHtml).toContain('id="mk-sw-offline-style"');
+		expect(offlineHtml).not.toContain('const VERSION =');
+		expect(offlineHtml).not.toContain('CLIENT_ENTRY');
+		expect(getBucket(BOOT_SHELL_CACHE_NAME).has(BOOT_SHELL_CACHE_KEY)).toBe(true);
 
 		fakeFetch.mockReset();
 		fakeFetch.mockResolvedValueOnce(new Response('<html>maintenance</html>', {
@@ -1094,5 +1123,124 @@ describe('SW network-first boot shell helpers', () => {
 		await Promise.all(osc2Waits);
 		expect(osc2Html).toContain('__mk_sw_bypass');
 		expect(cacheBuckets.has(BOOT_SHELL_CACHE_NAME)).toBe(false);
+	});
+
+	test('SW preserves origin 500 bypass, avoids stale shell fallback and locale fetch on outage, and aborts prefetch on nav failure', async () => {
+		const idbData = new Map<string, unknown>();
+		const timelineKey = 'classic:u1:notes/timeline:[["limit",15]]';
+		idbData.set(SW_BOOT_DESCRIPTOR_IDB_KEY, {
+			v: 1,
+			host: 'example.com',
+			ui: 'classic',
+			accountId: 'u1',
+			token: 'tok-secret',
+			clientHeader: 'classic-pwa-mobile',
+			timeline: {
+				endpoint: 'notes/timeline',
+				body: { limit: 15 },
+				key: timelineKey,
+				supportsRootPath: true,
+			},
+			updatedAt: Date.now(),
+		});
+		const { listeners, getBucket, fakeFetch } = await createSwHarness(idbData);
+		getBucket(BOOT_SHELL_CACHE_NAME).set(BOOT_SHELL_CACHE_KEY, new Response(streamableShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"e-500"' },
+		}));
+
+		fakeFetch.mockImplementation(async (input: RequestInfo | URL) => {
+			if (input === BOOT_SHELL_ENDPOINT_PATH) {
+				return new Response('fastify error', {
+					status: 500,
+					headers: { 'content-type': 'text/html; charset=utf-8' },
+				});
+			}
+			return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+		});
+		const s500Waits: Promise<unknown>[] = [];
+		let s500Resp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/timeline`),
+			resultingClientId: 'win-500',
+			respondWith: (p: Promise<Response>) => { s500Resp = p; },
+			waitUntil: (p: Promise<unknown>) => s500Waits.push(p),
+		});
+		const s500Html = await (await s500Resp).text();
+		await Promise.all(s500Waits);
+		expect(s500Html).toContain('__mk_sw_bypass');
+		expect(s500Html).not.toContain('id="mk-sw-offline"');
+
+		let prefetchSignal: AbortSignal | undefined;
+		fakeFetch.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+			if (input === '/api/notes/timeline') {
+				prefetchSignal = init?.signal as AbortSignal | undefined;
+				return new Promise<Response>((_resolve, reject) => {
+					prefetchSignal?.addEventListener('abort', () => {
+						reject(prefetchSignal?.reason ?? new Error('aborted'));
+					}, { once: true });
+				});
+			}
+			return Promise.resolve(new Response('bad gateway', { status: 502 }));
+		});
+		const abortWaits: Promise<unknown>[] = [];
+		let abortResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			resultingClientId: 'win-abort',
+			respondWith: (p: Promise<Response>) => { abortResp = p; },
+			waitUntil: (p: Promise<unknown>) => abortWaits.push(p),
+		});
+		const abortHtml = await (await abortResp).text();
+		await Promise.all(abortWaits);
+		expect(abortHtml).toContain('id="mk-sw-offline"');
+		expect(prefetchSignal?.aborted).toBe(true);
+		expect(fakeFetch.mock.calls.some(call => String(call[0]).includes('/assets/locales/'))).toBe(false);
+		expect(getBucket(BOOT_SHELL_CACHE_NAME).has(BOOT_SHELL_CACHE_KEY)).toBe(true);
+
+		getBucket(BOOT_SHELL_CACHE_NAME).set(BOOT_SHELL_CACHE_KEY, new Response(validShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		}));
+		fakeFetch.mockClear();
+		fakeFetch.mockResolvedValue(new Response('bad gateway', { status: 502 }));
+		let legacyMissResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/timeline`),
+			respondWith: (p: Promise<Response>) => { legacyMissResp = p; },
+			waitUntil: () => {},
+		});
+		const legacyMissHtml = await (await legacyMissResp).text();
+		expect(legacyMissHtml).toContain('id="mk-sw-offline"');
+		expect(legacyMissHtml).not.toContain('const VERSION =');
+		expect(fakeFetch.mock.calls.some(call => String(call[0]).includes('/assets/locales/'))).toBe(false);
+
+		fakeFetch.mockClear();
+		let guestDeepOutageResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/notes/xyz`),
+			respondWith: (p: Promise<Response>) => { guestDeepOutageResp = p; },
+			waitUntil: () => {},
+		});
+		const guestDeepOutageHtml = await (await guestDeepOutageResp).text();
+		expect(guestDeepOutageHtml).toContain('id="mk-sw-offline"');
+		expect(guestDeepOutageHtml).not.toContain('const VERSION =');
+		expect(fakeFetch.mock.calls.some(call => String(call[0]).includes('/assets/locales/'))).toBe(false);
+
+		getBucket(BOOT_SHELL_CACHE_NAME).set(BOOT_SHELL_CACHE_KEY, new Response(streamableShellHtml('2026.1.0'), {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8', 'etag': '"e-rec"' },
+		}));
+		fakeFetch.mockClear();
+		fakeFetch.mockResolvedValueOnce(new Response(null, { status: 304 }));
+		let recoverResp!: Promise<Response>;
+		listeners.get('fetch')?.({
+			request: makeNavRequest(`${ORIGIN}/`),
+			respondWith: (p: Promise<Response>) => { recoverResp = p; },
+			waitUntil: () => {},
+		});
+		const recoverHtml = await (await recoverResp).text();
+		expect(recoverHtml).toContain("const VERSION = '2026.1.0'");
+		expect(recoverHtml).not.toContain('id="mk-sw-offline"');
 	});
 });
