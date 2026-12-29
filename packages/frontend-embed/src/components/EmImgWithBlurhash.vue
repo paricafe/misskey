@@ -10,54 +10,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </div>
 </template>
 
-<script lang="ts">
-import DrawBlurhash from '@/workers/draw-blurhash?worker';
-import TestWebGL2 from '@/workers/test-webgl2?worker';
-import { WorkerMultiDispatch } from '@@/js/worker-multi-dispatch.js';
-import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
-
-const canvasPromise = new Promise<WorkerMultiDispatch | HTMLCanvasElement>(resolve => {
-	if (import.meta.env.MODE === 'test') {
-		const canvas = window.document.createElement('canvas');
-		canvas.width = 64;
-		canvas.height = 64;
-		resolve(canvas);
-		return;
-	}
-	let settled = false;
-	const testWorker = new TestWebGL2();
-	const finish = (renderer: WorkerMultiDispatch | HTMLCanvasElement) => {
-		if (settled) return;
-		settled = true;
-		resolve(renderer);
-		testWorker.terminate();
-	};
-	testWorker.addEventListener('message', event => {
-		if (event.data?.result) {
-			const workers = new WorkerMultiDispatch(
-				() => new DrawBlurhash(),
-				Math.max(1, Math.min((navigator.hardwareConcurrency || 2) - 1, 4)),
-			);
-			finish(workers);
-		} else {
-			const canvas = window.document.createElement('canvas');
-			canvas.width = 64;
-			canvas.height = 64;
-			finish(canvas);
-		}
-	});
-	testWorker.addEventListener('error', () => {
-		const canvas = window.document.createElement('canvas');
-		canvas.width = 64;
-		canvas.height = 64;
-		finish(canvas);
-	});
-});
-</script>
-
 <script lang="ts" setup>
-import { computed, nextTick, onMounted, onUnmounted, shallowRef, watch, ref } from 'vue';
-import { v4 as uuid } from 'uuid';
+import { computed, onMounted, shallowRef, watch, ref } from 'vue';
+import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
 import { renderBlurhashToCanvas } from '@@/js/blurhash-pixels.js';
 
 const props = withDefaults(defineProps<{
@@ -81,7 +36,6 @@ const props = withDefaults(defineProps<{
 	onlyAvgColor: false,
 });
 
-const viewId = uuid();
 const canvas = shallowRef<HTMLCanvasElement>();
 const root = shallowRef<HTMLDivElement>();
 const img = shallowRef<HTMLImageElement>();
@@ -90,7 +44,6 @@ const canvasWidth = ref(64);
 const canvasHeight = ref(64);
 const imgWidth = ref(props.width);
 const imgHeight = ref(props.height);
-const bitmapTmp = ref<CanvasImageSource | undefined>();
 const hide = computed(() => !loaded.value || props.forceBlurhash);
 const imgStyle = computed(() => {
 	if (hide.value && !props.forceBlurhash) {
@@ -151,18 +104,6 @@ watch([() => props.width, () => props.height, root], () => {
 	immediate: true,
 });
 
-function drawImage(bitmap: CanvasImageSource) {
-	if (!canvas.value) {
-		bitmapTmp.value = bitmap;
-		return;
-	}
-
-	bitmapTmp.value = undefined;
-	const ctx = canvas.value.getContext('2d');
-	if (!ctx) return;
-	ctx.drawImage(bitmap, 0, 0, canvasWidth.value, canvasHeight.value);
-}
-
 function drawAvg() {
 	if (!canvas.value) return;
 
@@ -176,69 +117,33 @@ function drawAvg() {
 	ctx.fillRect(0, 0, canvasWidth.value, canvasHeight.value);
 }
 
-async function draw() {
+function draw() {
+	if (!canvas.value) return;
 	if (import.meta.env.MODE === 'test' && props.hash == null) return;
 
-	drawAvg();
-
-	if (props.hash == null) return;
-
-	if (props.onlyAvgColor) return;
-
-	const work = await canvasPromise;
-	if (work instanceof WorkerMultiDispatch) {
-		work.postMessage(
-			{
-				id: viewId,
-				hash: props.hash,
-			},
-			undefined,
-		);
-	} else {
+	if (props.hash != null && !props.onlyAvgColor) {
 		try {
-			if (renderBlurhashToCanvas(props.hash, work)) {
-				drawImage(work);
+			if (renderBlurhashToCanvas(props.hash, canvas.value)) {
+				return;
 			}
 		} catch (error) {
 			console.error('Error occurred during drawing blurhash', error);
 		}
 	}
+	drawAvg();
 }
-
-function workerOnMessage(event: MessageEvent) {
-	if (event.data?.id !== viewId || event.data.bitmap == null) return;
-	drawImage(event.data.bitmap as ImageBitmap);
-}
-
-canvasPromise.then(work => {
-	if (work instanceof WorkerMultiDispatch) {
-		work.addListener(workerOnMessage);
-	}
-
-	draw();
-});
 
 watch(() => props.src, () => {
 	waitForDecode();
 });
 
-watch(() => props.hash, () => {
+watch([() => props.hash, () => props.onlyAvgColor, canvasWidth, canvasHeight], () => {
 	draw();
-});
+}, { flush: 'post' });
 
 onMounted(() => {
-	if (bitmapTmp.value) {
-		drawImage(bitmapTmp.value);
-	}
+	draw();
 	waitForDecode();
-});
-
-onUnmounted(() => {
-	canvasPromise.then(work => {
-		if (work instanceof WorkerMultiDispatch) {
-			work.removeListener(workerOnMessage);
-		}
-	});
 });
 </script>
 
