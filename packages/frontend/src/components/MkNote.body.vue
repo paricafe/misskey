@@ -160,7 +160,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<button v-if="prefer.s.enableFallbackReactButton && $appearNote.myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer" ref="likeButton" :class="$style.footerButton" class="_button" @click.stop="like()">
 					<i class="ti ti-heart"></i>
 				</button>
-				<button ref="reactButton" :class="$style.footerButton" class="_button" @click="handleToggleReact()">
+				<button ref="reactButton" :class="$style.footerButton" class="_button" @pointerenter="onReactButtonIntent" @focus="onReactButtonIntent" @click="handleToggleReact()">
 					<i v-if="(appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) && $appearNote.myReaction != null" class="ti ti-heart-filled" style="color: var(--MI_THEME-love);"></i>
 					<i v-else-if="$appearNote.myReaction != null" class="ti ti-minus" style="color: var(--MI_THEME-accent);"></i>
 					<i v-else-if="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer" class="ti ti-heart"></i>
@@ -224,6 +224,7 @@ import number from '@/filters/number.js';
 import { DI } from '@/di.js';
 import { useRouter } from '@/router';
 import { prefetchResolvedRoute } from '@/utility/route-warmup.js';
+import { warmClassicEmojiSearchIntent } from '@/utility/emoji-warmup.js';
 
 import MkNoteSub from '@/components/MkNoteSub.vue';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
@@ -249,6 +250,12 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+
+function onReactButtonIntent() {
+	if (appearNote.reactionAcceptance !== 'likeOnly' && !prefer.s.disableReactionsViewer) {
+		warmClassicEmojiSearchIntent();
+	}
+}
 
 provide(DI.mock, props.mock);
 

@@ -189,7 +189,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<button v-if="prefer.s.enableFallbackReactButton && $appearNote.myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer" ref="likeButton" :class="$style.noteFooterButton" class="_button" @click="like()">
 						<i class="ti ti-heart"></i>
 					</button>
-					<button ref="reactButton" :class="$style.noteFooterButton" class="_button" @click="toggleReact()">
+					<button ref="reactButton" :class="$style.noteFooterButton" class="_button" @pointerenter="onReactButtonIntent" @focus="onReactButtonIntent" @click="toggleReact()">
 						<i v-if="(appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) && $appearNote.myReaction != null" class="ti ti-heart-filled" style="color: var(--MI_THEME-love);"></i>
 						<i v-else-if="$appearNote.myReaction != null" class="ti ti-minus" style="color: var(--MI_THEME-accent);"></i>
 						<i v-else-if="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer" class="ti ti-heart"></i>
@@ -287,6 +287,7 @@ import { Paginator } from '@/utility/paginator.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import number from '@/filters/number.js';
 import { DI } from '@/di.js';
+import { warmClassicEmojiSearchIntent } from '@/utility/emoji-warmup.js';
 import type { Keymap } from '@/utility/hotkey.js';
 
 import MkNoteSub from '@/components/MkNoteSub.vue';
@@ -312,6 +313,12 @@ const props = withDefaults(defineProps<{
 }>(), {
 	initialTab: 'replies',
 });
+
+function onReactButtonIntent() {
+	if (appearNote.reactionAcceptance !== 'likeOnly' && !prefer.s.disableReactionsViewer) {
+		warmClassicEmojiSearchIntent();
+	}
+}
 
 const inChannel = inject(DI.inChannel, null);
 

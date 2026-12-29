@@ -75,17 +75,38 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 		void customEmojiNamesByCategory.value;
 		const emojis = customEmojis.value;
 		if (emojis.length > 0) {
-			getSharedOffthreadComputeClient().syncCustomCatalog(getClassicEmojiListVersion(emojis), emojis);
+			const client = getSharedOffthreadComputeClient();
+			client.syncCustomCatalog(getClassicEmojiListVersion(emojis), emojis);
+			client.ensureWorkerReady();
 		}
 	},
 });
 
 let initialized = false;
+let catalogIntentActivated = false;
 let stopWatchers: Array<() => void> = [];
 
+export function warmClassicEmojiSearchIntent(): void {
+	catalogIntentActivated = true;
+	const emojis = customEmojis.value;
+	if (emojis.length > 0) {
+		void customEmojiFolderRoot.value;
+		void customEmojiNamesByCategory.value;
+		const client = getSharedOffthreadComputeClient();
+		client.syncCustomCatalog(getClassicEmojiListVersion(emojis), emojis);
+		client.ensureWorkerReady();
+	} else {
+		controller.scheduleCatalogCpuWarmup();
+	}
+}
+
 function triggerWarmupFromCurrentState(): void {
-	if (customEmojis.value.length === 0) return;
-	controller.scheduleCatalogCpuWarmup();
+	const emojis = customEmojis.value;
+	if (emojis.length === 0) return;
+	getSharedOffthreadComputeClient().syncCustomCatalog(getClassicEmojiListVersion(emojis), emojis);
+	if (catalogIntentActivated) {
+		controller.scheduleCatalogCpuWarmup();
+	}
 	controller.schedulePinnedWarmup();
 	controller.scheduleRecentWarmup();
 	controller.scheduleStaging();
@@ -133,6 +154,7 @@ export function initClassicEmojiWarmup(): void {
 }
 
 export function notifyClassicPickerOpened(): number {
+	warmClassicEmojiSearchIntent();
 	return controller.notifyPickerOpened();
 }
 
@@ -152,6 +174,7 @@ export function acquireClassicInitialRandomBatch<TPoolItem>(
 
 export function disposeClassicEmojiWarmup(): void {
 	initialized = false;
+	catalogIntentActivated = false;
 	for (const stop of stopWatchers) stop();
 	stopWatchers = [];
 	controller.dispose();

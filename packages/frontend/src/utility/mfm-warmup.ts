@@ -9,7 +9,7 @@ import { enqueueFrontendChunkedCpu, enqueueFrontendWarmup } from '@/utility/rout
 
 export function enqueueClassicMfmWarmup(id: string, texts: readonly string[]): void {
 	const client = getSharedOffthreadComputeClient();
-	if (!client.canUseWorker()) {
+	if (!client.isWorkerRunning()) {
 		enqueueFrontendChunkedCpu({
 			id,
 			group: 'prep:mfm',
@@ -28,7 +28,7 @@ export function enqueueClassicMfmWarmup(id: string, texts: readonly string[]): v
 		mode: 'repeatable',
 		resource: 'cpu',
 		run: async (signal) => {
-			if (signal.aborted) return;
+			if (signal.aborted || !client.isWorkerRunning()) return;
 			const items = texts
 				.filter((text) => !hasMfmCached(text, false))
 				.map((text) => ({ mode: 'full' as const, text }));

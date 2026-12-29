@@ -19,7 +19,19 @@ import type {
 	WorkerRequestMessage,
 	WorkerResponseMessage,
 } from '@@/js/offthread-compute-core.js';
-import { disposeOffthreadComputeClientForTest } from '@@/js/offthread-compute-client.js';
+import * as offthreadClientModule from '@@/js/offthread-compute-client.js';
+import {
+	createOffthreadComputeClient,
+	disposeOffthreadComputeClientForTest,
+} from '@@/js/offthread-compute-client.js';
+import { setCustomEmojis } from '../src/runtime/session.js';
+import * as pakkiWarmup from '../src/core/pakki-warmup.js';
+import {
+	disposePakkiEmojiWarmup,
+	initPakkiEmojiWarmup,
+	warmPakkiEmojiSearchIntent,
+} from '../src/emoji/pakki-emoji-warmup.js';
+import { usePakkiPaginator } from '../src/pages/shared/use-pakki-paginator.js';
 import {
 	PakkiEmojiPicker,
 	PakkiEmojiPickerProvider,
@@ -208,5 +220,67 @@ describe('pakki offthread compute integration', () => {
 		expect(hasPakkiMfmCached('**pakki batch note**', false)).toBe(true);
 		expect(hasPakkiMfmCached('alice :blobcat:', true)).toBe(true);
 		expect(parseMfmCached('**pakki batch note**', false).length).toBeGreaterThan(0);
+	});
+
+	it('defers Pakki offthread worker boot until search intent and uses chunked CPU MFM warmup before worker startup', async () => {
+		const sentMessages: WorkerRequestMessage[] = [];
+		const fakeWorker = {
+			onmessage: null as ((ev: MessageEvent<WorkerResponseMessage>) => void) | null,
+			onerror: null as ((ev: Event) => void) | null,
+			postMessage(msg: WorkerRequestMessage) {
+				sentMessages.push(msg);
+			},
+			terminate: vi.fn(),
+		} as unknown as Worker;
+		const createWorker = vi.fn(() => fakeWorker);
+		const client = createOffthreadComputeClient({ createWorker });
+		const sharedSpy = vi.spyOn(offthreadClientModule, 'getSharedOffthreadComputeClient').mockReturnValue(client);
+		const chunkedSpy = vi.spyOn(pakkiWarmup, 'enqueuePakkiChunkedCpu').mockImplementation(() => {});
+		const idleSpy = vi.spyOn(pakkiWarmup, 'enqueuePakkiWarmup').mockImplementation(() => {});
+
+		try {
+			setCustomEmojis([makeEmoji('pakki_lazy_cat')]);
+			initPakkiEmojiWarmup();
+			expect(createWorker).not.toHaveBeenCalled();
+			expect(client.isWorkerRunning()).toBe(false);
+			expect(idleSpy.mock.calls.some(([spec]) => spec.group === 'emoji:catalog-cpu')).toBe(false);
+
+			const container = document.createElement('div');
+			document.body.appendChild(container);
+			const root = createRoot(container);
+			const Probe = () => {
+				usePakkiPaginator({
+					endpoint: 'notes/timeline',
+					params: {},
+					allowSpeculativePrefetch: true,
+					fetcher: async () => [{
+						id: 'n1',
+						createdAt: '2026-01-01T00:00:00.000Z',
+						text: '**pakki chunked**',
+					}],
+				});
+				return null;
+			};
+			await act(async () => {
+				root.render(createElement(Probe));
+				await Promise.resolve();
+			});
+			expect(createWorker).not.toHaveBeenCalled();
+			expect(idleSpy.mock.calls.some(([spec]) => spec.group === 'prep:mfm')).toBe(false);
+			root.unmount();
+			container.remove();
+
+			warmPakkiEmojiSearchIntent();
+			expect(createWorker).toHaveBeenCalledTimes(1);
+			expect(client.isWorkerRunning()).toBe(true);
+			expect(sentMessages.filter((m) => m.type === 'sync-custom')).toHaveLength(1);
+		} finally {
+			disposePakkiEmojiWarmup();
+			setCustomEmojis([]);
+			sharedSpy.mockRestore();
+			chunkedSpy.mockRestore();
+			idleSpy.mockRestore();
+			client.dispose();
+		}
 	});
 });

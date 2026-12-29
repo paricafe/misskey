@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
+import { warmPakkiEmojiSearchIntent } from '../emoji/pakki-emoji-warmup.js';
 import { PakkiTooltip } from '../overlays/PakkiTooltip.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
@@ -318,6 +319,16 @@ export function PakkiNoteFooter({
 					type: 'button',
 					className: cx('_button', styles.footerButton),
 					...likes.handlers,
+					onPointerEnter: () => {
+						if (appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer) {
+							warmPakkiEmojiSearchIntent();
+						}
+					},
+					onFocus: () => {
+						if (appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer) {
+							warmPakkiEmojiSearchIntent();
+						}
+					},
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 						ev.stopPropagation();
 						onToggleReact();
@@ -339,7 +350,11 @@ export function PakkiNoteFooter({
 			'data-pakki-reaction-picker-button': 'true',
 			'aria-label': pakkiI18n.ts.doReaction,
 			title: pakkiI18n.ts.doReaction,
-			onPointerEnter: playFooterIcon,
+			onPointerEnter: (ev: ReactPointerEvent<HTMLButtonElement>) => {
+				playFooterIcon(ev);
+				warmPakkiEmojiSearchIntent();
+			},
+			onFocus: warmPakkiEmojiSearchIntent,
 			className: cx('_button', styles.footerButton),
 			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 				ev.stopPropagation();

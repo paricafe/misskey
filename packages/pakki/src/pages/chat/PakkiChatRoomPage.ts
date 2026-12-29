@@ -18,6 +18,7 @@ import {
 	resolveDropEffectForDrag,
 } from '../../drive/PakkiDriveProvider.js';
 import { PakkiEmojiPicker } from '../../emoji/PakkiEmojiPicker.js';
+import { warmPakkiEmojiSearchIntent } from '../../emoji/pakki-emoji-warmup.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
@@ -919,9 +920,9 @@ function ChatRoom({
 	if (isRoutePolicyGated) return renderRoomGuardShell(h(PakkiResult, { type: 'notFound' }));
 
 	const showComposer = initialized && (!hasFederatedParticipant || snapshot?.federation !== 'none');
-	const iconBtn = (testId: string, label: string, icon: string, onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void, extra?: { cls?: string; disabled?: boolean; child?: ReactNode }) => h('button', {
+	const iconBtn = (testId: string, label: string, icon: string, onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void, extra?: { cls?: string; disabled?: boolean; child?: ReactNode; onIntent?: () => void }) => h('button', {
 		type: 'button', className: cx('_button', styles.composerButton, extra?.cls), title: label, 'aria-label': label,
-		disabled: extra?.disabled ?? roomComposerDisabled, 'data-testid': testId, onClick,
+		disabled: extra?.disabled ?? roomComposerDisabled, 'data-testid': testId, onPointerEnter: extra?.onIntent, onFocus: extra?.onIntent, onClick,
 	}, extra?.child ?? h('i', { className: icon }));
 
 	const footerNode = tab === 'chat'
@@ -948,7 +949,7 @@ function ChatRoom({
 							h('div', { ref: emojiWrapRef, className: styles.composerButtons },
 								iconBtn('chat-attach-button', pakkiI18n.ts.attachFile, 'ti ti-photo-plus', openAttachMenu),
 								iconBtn('chat-drive-button', pakkiI18n.ts.fromDrive, 'ti ti-cloud', () => { void pickFromDrive(); }),
-								iconBtn('chat-emoji-button', pakkiI18n.ts.emoji, 'ti ti-mood-happy', togglePakkiEmojiPickerPopover),
+								iconBtn('chat-emoji-button', pakkiI18n.ts.emoji, 'ti ti-mood-happy', togglePakkiEmojiPickerPopover, { onIntent: warmPakkiEmojiSearchIntent }),
 								iconBtn('chat-send-button', pakkiI18n.ts.send, 'ti ti-send', () => { void sendMessage(); }, {
 									cls: styles.composerSend, disabled: !canSend, child: sending ? h(PakkiLoading, { em: true, inline: true }) : undefined,
 								}),

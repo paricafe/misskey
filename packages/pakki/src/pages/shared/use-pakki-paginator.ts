@@ -567,7 +567,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			cancelGroup: cancelPakkiWarmupGroup,
 			warmupMfmTexts: (id, texts) => {
 				const client = getSharedOffthreadComputeClient();
-				if (!client.canUseWorker()) {
+				if (!client.isWorkerRunning()) {
 					enqueuePakkiChunkedCpu({
 						id,
 						group: 'prep:mfm',
@@ -586,7 +586,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 					mode: 'repeatable',
 					resource: 'cpu',
 					run: async (signal) => {
-						if (signal.aborted) return;
+						if (signal.aborted || !client.isWorkerRunning()) return;
 						const items = texts
 							.filter((text) => !hasPakkiMfmCached(text, false))
 							.map((text) => ({ mode: 'full' as const, text }));

@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { PakkiAttachmentButton } from '../composer/PakkiAttachmentButton.js';
 import { PakkiPostFormTextCounter } from '../composer/PakkiPostFormTextCounter.js';
 import { i18n } from '../core/runtime.js';
+import { warmPakkiEmojiSearchIntent } from '../emoji/pakki-emoji-warmup.js';
 import { cx, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
 import type { ChangeEvent } from 'react';
@@ -106,6 +107,8 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 					className: composerStyles.pillToggle,
 					title: i18n.ts.emoji,
 					'aria-label': i18n.ts.emoji,
+					onPointerEnter: warmPakkiEmojiSearchIntent,
+					onFocus: warmPakkiEmojiSearchIntent,
 					onClick: (ev) => onPickEmoji(ev.currentTarget),
 				}, h('i', { className: 'ti ti-mood-happy' })),
 				h('button', {

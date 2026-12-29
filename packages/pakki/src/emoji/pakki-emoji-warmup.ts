@@ -81,12 +81,15 @@ const controller = createRandomEmojiStagingController<Misskey.entities.EmojiSimp
 		const emojis = getCustomEmojis();
 		if (emojis.length > 0) {
 			buildPakkiCustomEmojiCatalog(emojis);
-			getSharedOffthreadComputeClient().syncCustomCatalog(getPakkiEmojiListVersion(emojis), emojis);
+			const client = getSharedOffthreadComputeClient();
+			client.syncCustomCatalog(getPakkiEmojiListVersion(emojis), emojis);
+			client.ensureWorkerReady();
 		}
 	},
 });
 
 let initialized = false;
+let catalogIntentActivated = false;
 let unsubscribeSession: (() => void) | null = null;
 let unsubscribePref: (() => void) | null = null;
 let unsubscribeStore: (() => void) | null = null;
@@ -94,6 +97,19 @@ let unsubscribeRuntime: (() => void) | null = null;
 let lastEmojiVersion = -1;
 let lastPrefSignature = '';
 let lastRecentSignature = '';
+
+export function warmPakkiEmojiSearchIntent(): void {
+	catalogIntentActivated = true;
+	const emojis = getCustomEmojis();
+	if (emojis.length > 0) {
+		buildPakkiCustomEmojiCatalog(emojis);
+		const client = getSharedOffthreadComputeClient();
+		client.syncCustomCatalog(getPakkiEmojiListVersion(emojis), emojis);
+		client.ensureWorkerReady();
+	} else {
+		controller.scheduleCatalogCpuWarmup();
+	}
+}
 
 function readPrefSignature(): string {
 	const showRandom = getPref('emojiPickerShowRandom');
@@ -108,8 +124,12 @@ function readPrefSignature(): string {
 }
 
 function triggerWarmupFromCurrentState(): void {
-	if (getCustomEmojis().length === 0) return;
-	controller.scheduleCatalogCpuWarmup();
+	const emojis = getCustomEmojis();
+	if (emojis.length === 0) return;
+	getSharedOffthreadComputeClient().syncCustomCatalog(getPakkiEmojiListVersion(emojis), emojis);
+	if (catalogIntentActivated) {
+		controller.scheduleCatalogCpuWarmup();
+	}
 	controller.schedulePinnedWarmup();
 	controller.scheduleRecentWarmup();
 	controller.scheduleStaging();
@@ -159,6 +179,7 @@ export function initPakkiEmojiWarmup(): void {
 }
 
 export function notifyPakkiPickerOpened(): number {
+	warmPakkiEmojiSearchIntent();
 	return controller.notifyPickerOpened();
 }
 
@@ -178,6 +199,7 @@ export function acquirePakkiInitialRandomBatch<TPoolItem>(
 
 export function disposePakkiEmojiWarmup(): void {
 	initialized = false;
+	catalogIntentActivated = false;
 	unsubscribeSession?.();
 	unsubscribeSession = null;
 	unsubscribePref?.();

@@ -41,6 +41,11 @@ export type OffthreadSearchResult = {
 
 export type OffthreadComputeClient = {
 	syncCustomCatalog: (version: number, emojis: readonly { name: string; aliases?: readonly string[] }[]) => void;
+	syncUnicodeCatalog: (
+		unicodeBase: readonly { name: string; char: string }[],
+		additionalUnicodeIndexes?: readonly Record<string, readonly string[]>[],
+	) => void;
+	ensureWorkerReady: () => boolean;
 	searchEmojis: (options: OffthreadSearchOptions) => Promise<OffthreadSearchResult | null>;
 	searchEmojisSync: (options: OffthreadSearchOptions) => OffthreadSearchResult | null;
 	parseMfmBatch: (
@@ -48,6 +53,7 @@ export type OffthreadComputeClient = {
 		options?: { allowMainThreadFallback?: boolean },
 	) => Promise<MfmBatchParseResult[]>;
 	canUseWorker: () => boolean;
+	isWorkerRunning: () => boolean;
 	isUsingWorker: () => boolean;
 	dispose: () => void;
 };
@@ -235,46 +241,6 @@ export function createOffthreadComputeClient(options: {
 		}
 	};
 
-	const ensureWorker = (): Worker | null => {
-		if (disposed || workerFailed) return null;
-		if (workerAttempted) return worker;
-		workerAttempted = true;
-		const created = createWorker();
-		if (!created) {
-			workerFailed = true;
-			return null;
-		}
-		worker = created;
-		worker.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
-			if (disposed) return;
-			const msg = event.data;
-			if (!msg || typeof msg !== 'object') return;
-			if (msg.type === 'search-result') {
-				if (pendingSearch && msg.reqId === pendingSearch.reqId) {
-					const active = pendingSearch;
-					pendingSearch = null;
-					const stale = msg.reqId !== latestSearchReqId
-						|| (active.includeCustom && msg.customVersion !== latestCustomVersion)
-						|| (active.includeUnicode && (msg.unicodeBaseVersion !== latestUnicodeBaseVersion || msg.unicodeExtraVersion !== latestUnicodeExtraVersion));
-					active.resolve(stale ? null : {
-						customIndices: msg.customIndices,
-						unicodeIndices: msg.unicodeIndices,
-					});
-				}
-			} else if (msg.type === 'parse-mfm-batch-result') {
-				const pending = pendingMfmBatches.get(msg.reqId);
-				if (pending) {
-					pendingMfmBatches.delete(msg.reqId);
-					pending.resolve(msg.results);
-				}
-			}
-		};
-		worker.onerror = () => {
-			degradeToFallback();
-		};
-		return worker;
-	};
-
 	const postMessageSafe = (target: Worker, message: WorkerRequestMessage): boolean => {
 		try {
 			target.postMessage(message);
@@ -324,6 +290,50 @@ export function createOffthreadComputeClient(options: {
 		}
 	};
 
+	const ensureWorker = (): Worker | null => {
+		if (disposed || workerFailed) return null;
+		if (workerAttempted) return worker;
+		workerAttempted = true;
+		const created = createWorker();
+		if (!created) {
+			workerFailed = true;
+			return null;
+		}
+		worker = created;
+		worker.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
+			if (disposed) return;
+			const msg = event.data;
+			if (!msg || typeof msg !== 'object') return;
+			if (msg.type === 'search-result') {
+				if (pendingSearch && msg.reqId === pendingSearch.reqId) {
+					const active = pendingSearch;
+					pendingSearch = null;
+					const stale = msg.reqId !== latestSearchReqId
+						|| (active.includeCustom && msg.customVersion !== latestCustomVersion)
+						|| (active.includeUnicode && (msg.unicodeBaseVersion !== latestUnicodeBaseVersion || msg.unicodeExtraVersion !== latestUnicodeExtraVersion));
+					active.resolve(stale ? null : {
+						customIndices: msg.customIndices,
+						unicodeIndices: msg.unicodeIndices,
+					});
+				}
+			} else if (msg.type === 'parse-mfm-batch-result') {
+				const pending = pendingMfmBatches.get(msg.reqId);
+				if (pending) {
+					pendingMfmBatches.delete(msg.reqId);
+					pending.resolve(msg.results);
+				}
+			}
+		};
+		worker.onerror = () => {
+			degradeToFallback();
+		};
+		syncCustomIfNeeded(created);
+		if (!workerFailed) {
+			syncUnicodeIfNeeded(created);
+		}
+		return workerFailed ? null : worker;
+	};
+
 	const recordCustomCatalog = (version: number, emojis: readonly { name: string; aliases?: readonly string[] }[]) => {
 		if (latestCustomVersion === version && latestCustomSource === emojis) return;
 		latestCustomVersion = version;
@@ -331,14 +341,39 @@ export function createOffthreadComputeClient(options: {
 		latestCustomCompact = null;
 	};
 
+	const recordUnicodeCatalog = (
+		unicodeBase: readonly { name: string; char: string }[],
+		additionalUnicodeIndexes: readonly Record<string, readonly string[]>[],
+	) => {
+		const baseVer = getUnicodeBaseVersion(unicodeBase);
+		if (baseVer !== latestUnicodeBaseVersion || latestUnicodeBaseSource !== unicodeBase) {
+			latestUnicodeBaseVersion = baseVer;
+			latestUnicodeBaseSource = unicodeBase;
+			latestUnicodeBaseCompact = null;
+		}
+		resolveExtraVersion(additionalUnicodeIndexes);
+	};
+
 	return {
 		syncCustomCatalog(version, emojis) {
 			if (disposed) return;
 			recordCustomCatalog(version, emojis);
-			const activeWorker = ensureWorker();
-			if (activeWorker) {
-				syncCustomIfNeeded(activeWorker);
+			if (worker !== null && !workerFailed) {
+				syncCustomIfNeeded(worker);
 			}
+		},
+
+		syncUnicodeCatalog(unicodeBase, additionalUnicodeIndexes = []) {
+			if (disposed) return;
+			recordUnicodeCatalog(unicodeBase, additionalUnicodeIndexes);
+			if (worker !== null && !workerFailed) {
+				syncUnicodeIfNeeded(worker);
+			}
+		},
+
+		ensureWorkerReady() {
+			const active = ensureWorker();
+			return active !== null && !workerFailed;
 		},
 
 		searchEmojisSync(opts) {
@@ -482,6 +517,10 @@ export function createOffthreadComputeClient(options: {
 			if (disposed || workerFailed) return false;
 			if (workerAttempted) return worker !== null;
 			return options.createWorker ? true : typeof Worker === 'function';
+		},
+
+		isWorkerRunning() {
+			return worker !== null && !workerFailed && !disposed;
 		},
 
 		isUsingWorker() {

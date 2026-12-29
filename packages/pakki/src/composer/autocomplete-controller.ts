@@ -4,6 +4,7 @@
  */
 
 import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
+import { warmPakkiEmojiSearchIntent } from '../emoji/pakki-emoji-warmup.js';
 import { h } from '../shell/h.js';
 import { PakkiAutocomplete } from './PakkiAutocomplete.js';
 import {
@@ -77,10 +78,15 @@ export class PakkiAutocompleteController {
 		this.runtimeHooks = options?.runtimeHooks ?? {};
 
 		this.onInput = this.onInput.bind(this);
+		this.onEmojiIntent = this.onEmojiIntent.bind(this);
 		this.close = this.close.bind(this);
 		this.complete = this.complete.bind(this);
 
 		this.attach();
+	}
+
+	private onEmojiIntent(): void {
+		warmPakkiEmojiSearchIntent();
 	}
 
 	public setRuntimeHooks(nextHooks: PakkiAutocompleteRuntimeHooks): void {
@@ -94,12 +100,20 @@ export class PakkiAutocompleteController {
 		if (this.attached) return;
 		this.attached = true;
 		this.hostElement.addEventListener('input', this.onInput);
+		if (this.onlyType.includes('emoji')) {
+			this.hostElement.addEventListener('focusin', this.onEmojiIntent);
+			this.hostElement.addEventListener('pointerenter', this.onEmojiIntent);
+		}
 	}
 
 	public detach(): void {
 		if (!this.attached) return;
 		this.attached = false;
 		this.hostElement.removeEventListener('input', this.onInput);
+		if (this.onlyType.includes('emoji')) {
+			this.hostElement.removeEventListener('focusin', this.onEmojiIntent);
+			this.hostElement.removeEventListener('pointerenter', this.onEmojiIntent);
+		}
 		this.close(false);
 	}
 
@@ -164,6 +178,9 @@ export class PakkiAutocompleteController {
 	}
 
 	private open(match: PakkiAutocompleteMatch): void {
+		if (match.type === 'emoji' || match.type === 'emojiComplete') {
+			warmPakkiEmojiSearchIntent();
+		}
 		if (this.currentMatch && this.currentMatch.type !== match.type) {
 			this.close(false);
 		}

@@ -10,6 +10,7 @@ import type { Ref } from 'vue';
 import type { CompleteInfo } from '@/components/MkAutocomplete.vue';
 import { popup } from '@/os.js';
 import { prefer } from '@/preferences.js';
+import { warmClassicEmojiSearchIntent } from '@/utility/emoji-warmup.js';
 
 /** 末尾が `$[タグ名.引数` の形になっているかを判定する。1: タグ名, 2: 引数部分 */
 const MFM_PARAM_QUERY_REGEX = /\$\[([a-zA-Z0-9]+)\.([^\s\]]*)$/;
@@ -64,6 +65,7 @@ export class Autocomplete {
 
 	constructor(textarea: AutocompleteTarget, textRef: Ref<string | number | null>, onlyType?: SuggestionType[]) {
 		this.onInput = this.onInput.bind(this);
+		this.onEmojiIntent = this.onEmojiIntent.bind(this);
 		this.complete = this.complete.bind(this);
 		this.close = this.close.bind(this);
 
@@ -77,12 +79,24 @@ export class Autocomplete {
 		this.attach();
 	}
 
+	private onEmojiIntent() {
+		warmClassicEmojiSearchIntent();
+	}
+
 	public attach() {
 		this.hostElement.addEventListener('input', this.onInput);
+		if (this.onlyType.includes('emoji')) {
+			this.hostElement.addEventListener('focusin', this.onEmojiIntent);
+			this.hostElement.addEventListener('pointerenter', this.onEmojiIntent);
+		}
 	}
 
 	public detach() {
 		this.hostElement.removeEventListener('input', this.onInput);
+		if (this.onlyType.includes('emoji')) {
+			this.hostElement.removeEventListener('focusin', this.onEmojiIntent);
+			this.hostElement.removeEventListener('pointerenter', this.onEmojiIntent);
+		}
 		this.close();
 	}
 
@@ -185,6 +199,9 @@ export class Autocomplete {
 	}
 
 	private async open<T extends keyof CompleteInfo>(type: T, q: CompleteInfo[T]['query']) {
+		if (type === 'emoji' || type === 'emojiComplete') {
+			warmClassicEmojiSearchIntent();
+		}
 		if (type !== this.currentType) {
 			this.close();
 		}

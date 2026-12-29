@@ -38,10 +38,15 @@ import type {
 	WorkerRequestMessage,
 	WorkerResponseMessage,
 } from '@@/js/offthread-compute-core.js';
+import * as offthreadClientModule from '@@/js/offthread-compute-client.js';
 import {
 	createOffthreadComputeClient,
 	disposeOffthreadComputeClientForTest,
 } from '@@/js/offthread-compute-client.js';
+import { enqueueClassicMfmWarmup } from '@/utility/mfm-warmup.js';
+import * as routeWarmup from '@/utility/route-warmup.js';
+import { customEmojiNamesByCategory, customEmojis } from '@/custom-emojis.js';
+import { disposeClassicEmojiWarmup, initClassicEmojiWarmup, warmClassicEmojiSearchIntent } from '@/utility/emoji-warmup.js';
 
 function make12kCustomEmojis(): CompactCustomEmojiItem[] {
 	const items: CompactCustomEmojiItem[] = [
@@ -407,5 +412,82 @@ describe('offthread compute core and client', () => {
 		const cjkHits = searchCompiledUnicodeEmojis(index, '家', 30);
 		expect(cjkHits).toHaveLength(30);
 		expect(cjkHits[0]).toBe(35);
+	});
+
+	test('registers catalogs lazily without booting Worker until ensureWorkerReady or search, and routes MFM warmup to chunked CPU while idle', async () => {
+		const bridge = createFakeWorkerBridge();
+		const createWorker = vi.fn(() => bridge.worker);
+		const client = createOffthreadComputeClient({ createWorker });
+		const custom = [{ name: 'lazy_cat', aliases: [] }];
+
+		client.syncCustomCatalog(1, custom);
+		client.syncUnicodeCatalog(emojilist, []);
+		expect(client.canUseWorker()).toBe(true);
+		expect(client.isWorkerRunning()).toBe(false);
+		expect(createWorker).not.toHaveBeenCalled();
+
+		const sharedSpy = vi.spyOn(offthreadClientModule, 'getSharedOffthreadComputeClient').mockReturnValue(client);
+		const chunkedSpy = vi.spyOn(routeWarmup, 'enqueueFrontendChunkedCpu').mockImplementation(() => {});
+		const idleSpy = vi.spyOn(routeWarmup, 'enqueueFrontendWarmup').mockImplementation(() => {});
+
+		enqueueClassicMfmWarmup('tl:home', ['**lazy**']);
+		expect(chunkedSpy).toHaveBeenCalledTimes(1);
+		expect(idleSpy).not.toHaveBeenCalled();
+		expect(createWorker).not.toHaveBeenCalled();
+
+		expect(client.ensureWorkerReady()).toBe(true);
+		expect(client.isWorkerRunning()).toBe(true);
+		expect(createWorker).toHaveBeenCalledTimes(1);
+		expect(bridge.sentMessages.filter((m) => m.type === 'sync-custom')).toHaveLength(1);
+		expect(bridge.sentMessages.filter((m) => m.type === 'sync-unicode')).toHaveLength(1);
+
+		enqueueClassicMfmWarmup('tl:local', ['**with worker**']);
+		expect(chunkedSpy).toHaveBeenCalledTimes(1);
+		expect(idleSpy).toHaveBeenCalledTimes(1);
+		const idleSpec = idleSpy.mock.calls[0]![0];
+		await idleSpec.run(new AbortController().signal);
+		expect(bridge.sentMessages.some((m) => m.type === 'parse-mfm-batch')).toBe(true);
+
+		sharedSpy.mockRestore();
+		chunkedSpy.mockRestore();
+		idleSpy.mockRestore();
+		client.dispose();
+	});
+
+	test('keeps Classic emoji catalog and worker cold on initClassicEmojiWarmup until warmClassicEmojiSearchIntent fires', () => {
+		const bridge = createFakeWorkerBridge();
+		const createWorker = vi.fn(() => bridge.worker);
+		const client = createOffthreadComputeClient({ createWorker });
+		const sharedSpy = vi.spyOn(offthreadClientModule, 'getSharedOffthreadComputeClient').mockReturnValue(client);
+		const enqueueSpy = vi.spyOn(routeWarmup, 'enqueueFrontendWarmup').mockImplementation(() => {});
+		const prevEmojis = customEmojis.value;
+		customEmojis.value = [{
+			name: 'intent_cat',
+			aliases: [],
+			category: 'cats',
+			url: 'https://example.com/intent_cat.png',
+		}];
+
+		try {
+			const categorySpy = vi.spyOn(customEmojiNamesByCategory, 'value', 'get');
+			initClassicEmojiWarmup();
+			expect(createWorker).not.toHaveBeenCalled();
+			expect(client.isWorkerRunning()).toBe(false);
+			expect(enqueueSpy.mock.calls.some(([spec]) => spec.group === 'emoji:catalog-cpu')).toBe(false);
+			expect(categorySpy).not.toHaveBeenCalled();
+
+			warmClassicEmojiSearchIntent();
+			expect(createWorker).toHaveBeenCalledTimes(1);
+			expect(client.isWorkerRunning()).toBe(true);
+			expect(bridge.sentMessages.filter((m) => m.type === 'sync-custom')).toHaveLength(1);
+			expect(categorySpy).toHaveBeenCalled();
+			categorySpy.mockRestore();
+		} finally {
+			disposeClassicEmojiWarmup();
+			customEmojis.value = prevEmojis;
+			sharedSpy.mockRestore();
+			enqueueSpy.mockRestore();
+			client.dispose();
+		}
 	});
 });

@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div v-if="file" :class="$style.file" @click="file = null">{{ file.name }}</div>
 		<div :class="$style.buttons">
 			<button class="_button" :class="$style.button" :disabled="disabled" @click="chooseFile"><i class="ti ti-photo-plus"></i></button>
-			<button class="_button" :class="$style.button" :disabled="disabled" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
+			<button class="_button" :class="$style.button" :disabled="disabled" @pointerenter="warmClassicEmojiSearchIntent" @focus="warmClassicEmojiSearchIntent" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
 			<button class="_button" :class="[$style.button, $style.send]" :disabled="disabled || !canSend || sending" :title="i18n.ts.send" @click="send">
 				<template v-if="!sending"><i class="ti ti-send"></i></template><template v-if="sending"><MkLoading :em="true"/></template>
 			</button>
@@ -52,6 +52,7 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { prefer } from '@/preferences.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
+import { warmClassicEmojiSearchIntent } from '@/utility/emoji-warmup.js';
 import { checkDragDataType, getDragData } from '@/drag-and-drop.js';
 import { ensureSignin } from '@/i.js';
 import { createSubmissionIdempotencyTracker, isIdempotencyKeyTerminalError } from '@@/js/network.js';
