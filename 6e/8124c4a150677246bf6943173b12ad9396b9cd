@@ -1,0 +1,47 @@
+packages/frontend/playwright.pari-dev.config.ts
+  80ad5ea17dd5a78b 1-41,43-53,55-68,71-79,82-85
+package.json
+  80ad5ea17dd5a78b 49-50
+packages/frontend/package.json
+  80ad5ea17dd5a78b 15-16
+.gitignore
+  80ad5ea17dd5a78b 28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "6e8124c4a150677246bf6943173b12ad9396b9cd",
+  "prompts": {
+    "80ad5ea17dd5a78b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0ac-841f-7af0-875d-15860d72d5ee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 85,
+      "total_deletions": 0,
+      "accepted_lines": 85,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/package.json": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/playwright.pari-dev.config.ts": {
+          "additions": 79,
+          "accepted_lines": 79
+        },
+        "package.json": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        ".gitignore": {
+          "additions": 2,
+          "accepted_lines": 2
+        }
+      }
+    }
+  }
+}
